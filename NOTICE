@@ -1,0 +1,38 @@
+DZ World Editor
+Copyright (C) 2026 MrKamil404
+https://github.com/MrKamil404/DZWorldEditor
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option)
+any later version. The full text is in the LICENSE file.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+
+Additional terms (GNU GPL version 3, section 7)
+-----------------------------------------------
+
+These terms apply to this program from the first version released with this
+NOTICE file. They are allowed by section 7(b) and 7(c) of the GNU GPL
+version 3.
+
+1. Author attribution (section 7(b)). A modified version, and any program
+   that contains this program or a part of it, must keep the following text
+   where its users can see it: in its About window, or, if it has no About
+   window, in a similar place in its interface, and in its README or main
+   documentation:
+
+       Based on DZ World Editor by MrKamil404
+       https://github.com/MrKamil404/DZWorldEditor
+
+   The link must stay in a form users can open or copy.
+
+2. Marking of modified versions (section 7(c)). A modified version must not
+   be presented as the original DZ World Editor or as released by
+   MrKamil404. It must state that it was changed, by whom, and when.
+
+These terms must be kept, together with this NOTICE file, in every copy of
+the program and of its source code.

@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! DZ World Editor: terrain, objects and roads for DayZ maps.
+//! Copyright (C) 2026 MrKamil404. Licensed under the GNU GPL version 3 or later, with the
+//! additional terms of section 7 in the NOTICE file (author attribution in the About window).
 mod app;
 mod asset_browser;
 mod brush_ground;

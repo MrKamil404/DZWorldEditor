@@ -169,6 +169,17 @@ The editor starts in the language of Windows when it has it, and in English othe
 A `v*` tag runs `.github/workflows/release.yml`, which tests the code and publishes `DZWorldEditor.exe`.
 The program checks for the latest release at start and can install it.
 
+## License
+
+Copyright (C) 2026 MrKamil404.
+
+DZ World Editor is free software under the [GNU General Public License version 3](LICENSE), with no warranty.
+The [NOTICE](NOTICE) file adds two terms allowed by section 7 of the license. A changed version or a program
+built from this one must:
+
+- show **Based on DZ World Editor by MrKamil404** with a link to this repository in its About window and in its README,
+- say that it was changed, by whom and when, and not present itself as the original DZ World Editor.
+
 ## Support
 
 DZ World Editor is free to use. If it helps you build your map, you can support further development:

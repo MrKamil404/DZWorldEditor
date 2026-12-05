@@ -468,6 +468,10 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui) {
 
 /// Where the project lives, and where it can be supported.
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
+/// The original project and its licence terms, shown in the About window. Kept as written here,
+/// not taken from `Cargo.toml`, because the NOTICE file asks changed versions to keep them.
+pub const ORIGINAL_REPOSITORY: &str = "https://github.com/MrKamil404/DZWorldEditor";
+const NOTICE_URL: &str = "https://github.com/MrKamil404/DZWorldEditor/blob/main/NOTICE";
 pub const BUY_ME_A_COFFEE: &str = "https://buymeacoffee.com/mrkamil404";
 
 /// A small button that opens the Buy Me a Coffee page.
@@ -3787,6 +3791,11 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                 ui.heading("DZ World Editor");
                 ui.label(format!("{} {}", t("Version"), crate::updater::version()));
                 ui.label(t("Built on the DayZForests and DayZ Road Studio engines."));
+                ui.add_space(6.0);
+                ui.label("Copyright (C) 2026 MrKamil404");
+                ui.hyperlink_to(ORIGINAL_REPOSITORY, ORIGINAL_REPOSITORY);
+                ui.label(t("Free software under the GNU GPL version 3, with no warranty."));
+                ui.hyperlink_to(t("License and terms for changed versions"), NOTICE_URL).on_hover_text(NOTICE_URL);
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.label(icons::GITHUB_LOGO);
