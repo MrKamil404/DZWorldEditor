@@ -10,12 +10,19 @@
 //! * Snow falls from above, so it lies on what can be seen from above: the building's most
 //!   detailed visual LOD is looked at from the top on a grid, and each point of the grid keeps the
 //!   highest surface there. Roofs, sills and ledges are found; nothing under an eave or inside.
-//!   See-through faces (`_ca` textures: glass, nets, ivy) are left out.
+//!   See-through faces (`_ca` textures: nets, grates, ivy) are left out; glass is not, as snow
+//!   lies on a windscreen or a sunroof as on the roof round it.
+//! * Gaps and grooves narrower than 0.3 m (between logs, boards or the parts of a car's body)
+//!   are filled up to the surfaces on both sides, as the snow bridges them.
 //! * A cell of the grid holds snow when its four corners lie on one surface no steeper than the
 //!   slope limit. Where that surface ends in a drop (an eave, the end of a sill) the snow comes
-//!   down to nothing over `edge` metres, so it has a soft rounded edge. Where it meets a surface
-//!   that rises (a chimney, a wall over a lower roof) it stays deep and runs into it, as snow
-//!   lies against a wall.
+//!   down to nothing over `edge` metres, so it has a soft rounded edge: wherever the surface
+//!   next to it goes down, gets too steep or is covered. Only where it meets a surface that
+//!   rises (a chimney, a wall over a lower roof) it stays deep and runs into it, as snow lies
+//!   against a wall; it goes on one cell under that thing, with points shared by those cells, so
+//!   it has no cracks there.
+//! * Snow thinner than 1.5 cm all over a cell is left out, so it does not flicker with the
+//!   surface under it on steep faces.
 //! * Things narrower than 0.3 m on a surface (wires, masts, brackets) are left out of that
 //!   view, so the snow goes on under them.
 //! * On slopes it gets thinner from 70% of the slope limit and is gone at the limit.
@@ -72,6 +79,9 @@ pub struct SnowMesh {
 /// Things narrower than this many metres do not stop the snow.
 const THIN: f32 = 0.3;
 
+/// Gaps narrower than this many metres are bridged by the snow.
+const GAP: f32 = 0.3;
+
 /// A triangle, its three corners.
 pub type Tri = [[f32; 3]; 3];
 
@@ -106,9 +116,66 @@ struct Top {
     height: Vec<f32>,
     /// How much that surface faces up: the cosine of its slope.
     up: Vec<f32>,
+    /// Height of the highest surface in the middle of each cell (between four points).
+    middle: Vec<f32>,
+}
+
+/// The height of the highest of `triangles` at each point of a grid, `NEG_INFINITY` where there
+/// is none, and how much it faces up there (the cosine of its slope).
+fn raster(triangles: &[Tri], lo: [f32; 2], step: f32, cols: usize, rows: usize) -> (Vec<f32>, Vec<f32>) {
+    let (mut height, mut ups) = (vec![f32::NEG_INFINITY; cols * rows], vec![0.0; cols * rows]);
+    for t in triangles {
+        let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+        let len = dot(n, n).sqrt();
+        // Walls are seen edge on from above.
+        if len < 1e-9 || n[1].abs() < len * 0.02 {
+            continue;
+        }
+        let up = n[1].abs() / len;
+        let (x0, x1) = (t.iter().map(|p| p[0]).fold(f32::MAX, f32::min), t.iter().map(|p| p[0]).fold(f32::MIN, f32::max));
+        let (z0, z1) = (t.iter().map(|p| p[2]).fold(f32::MAX, f32::min), t.iter().map(|p| p[2]).fold(f32::MIN, f32::max));
+        if x1 < lo[0] || z1 < lo[1] {
+            continue;
+        }
+        let i0 = ((x0 - lo[0]) / step).ceil().max(0.0) as usize;
+        let i1 = (((x1 - lo[0]) / step).floor() as usize).min(cols - 1);
+        let j0 = ((z0 - lo[1]) / step).ceil().max(0.0) as usize;
+        let j1 = (((z1 - lo[1]) / step).floor() as usize).min(rows - 1);
+        // Barycentric weights in plan.
+        let d = (t[1][0] - t[0][0]) * (t[2][2] - t[0][2]) - (t[2][0] - t[0][0]) * (t[1][2] - t[0][2]);
+        for j in j0..=j1.max(j0) {
+            for i in i0..=i1.max(i0) {
+                if i > i1 || j > j1 {
+                    continue;
+                }
+                let (x, z) = (lo[0] + i as f32 * step, lo[1] + j as f32 * step);
+                let b = ((x - t[0][0]) * (t[2][2] - t[0][2]) - (t[2][0] - t[0][0]) * (z - t[0][2])) / d;
+                let c = ((t[1][0] - t[0][0]) * (z - t[0][2]) - (x - t[0][0]) * (t[1][2] - t[0][2])) / d;
+                const IN: f32 = -1e-4;
+                if b < IN || c < IN || b + c > 1.0 - IN {
+                    continue;
+                }
+                let y = t[0][1] + b * (t[1][1] - t[0][1]) + c * (t[2][1] - t[0][1]);
+                let k = j * cols + i;
+                if y > height[k] {
+                    height[k] = y;
+                    ups[k] = up;
+                }
+            }
+        }
+    }
+    (height, ups)
 }
 
 impl Top {
+    /// What snow can lie on: [`Top::new`] without thin things and with narrow gaps filled.
+    fn surface(triangles: &[Tri], step: f32) -> Option<Top> {
+        let mut top = Top::new(triangles, step)?;
+        top.without_thin(THIN);
+        top.close_gaps(GAP);
+        Some(top)
+    }
+
     fn new(triangles: &[[[f32; 3]; 3]], step: f32) -> Option<Top> {
         let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
         for p in triangles.iter().flatten() {
@@ -123,44 +190,9 @@ impl Top {
         let lo = [lo[0] - step, lo[1] - step];
         let cols = ((hi[0] - lo[0]) / step).ceil() as usize + 2;
         let rows = ((hi[1] - lo[1]) / step).ceil() as usize + 2;
-        let mut top = Top { lo, step, cols, rows, height: vec![f32::NEG_INFINITY; cols * rows], up: vec![0.0; cols * rows] };
-        for t in triangles {
-            let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
-            let len = dot(n, n).sqrt();
-            // Walls are seen edge on from above.
-            if len < 1e-9 || n[1].abs() < len * 0.02 {
-                continue;
-            }
-            let up = n[1].abs() / len;
-            let (x0, x1) = (t.iter().map(|p| p[0]).fold(f32::MAX, f32::min), t.iter().map(|p| p[0]).fold(f32::MIN, f32::max));
-            let (z0, z1) = (t.iter().map(|p| p[2]).fold(f32::MAX, f32::min), t.iter().map(|p| p[2]).fold(f32::MIN, f32::max));
-            let i0 = ((x0 - lo[0]) / step).ceil().max(0.0) as usize;
-            let i1 = (((x1 - lo[0]) / step).floor() as usize).min(cols - 1);
-            let j0 = ((z0 - lo[1]) / step).ceil().max(0.0) as usize;
-            let j1 = (((z1 - lo[1]) / step).floor() as usize).min(rows - 1);
-            // Barycentric weights in plan.
-            let d = (t[1][0] - t[0][0]) * (t[2][2] - t[0][2]) - (t[2][0] - t[0][0]) * (t[1][2] - t[0][2]);
-            for j in j0..=j1.max(j0) {
-                for i in i0..=i1.max(i0) {
-                    if i > i1 || j > j1 {
-                        continue;
-                    }
-                    let (x, z) = (lo[0] + i as f32 * step, lo[1] + j as f32 * step);
-                    let b = ((x - t[0][0]) * (t[2][2] - t[0][2]) - (t[2][0] - t[0][0]) * (z - t[0][2])) / d;
-                    let c = ((t[1][0] - t[0][0]) * (z - t[0][2]) - (x - t[0][0]) * (t[1][2] - t[0][2])) / d;
-                    const IN: f32 = -1e-4;
-                    if b < IN || c < IN || b + c > 1.0 - IN {
-                        continue;
-                    }
-                    let y = t[0][1] + b * (t[1][1] - t[0][1]) + c * (t[2][1] - t[0][1]);
-                    let k = j * cols + i;
-                    if y > top.height[k] {
-                        top.height[k] = y;
-                        top.up[k] = up;
-                    }
-                }
-            }
-        }
+        let (height, up) = raster(triangles, lo, step, cols, rows);
+        let middle = raster(triangles, [lo[0] + step * 0.5, lo[1] + step * 0.5], step, cols - 1, rows - 1).0;
+        let top = Top { lo, step, cols, rows, height, up, middle };
         Some(top)
     }
 
@@ -189,10 +221,18 @@ impl Top {
                         if ha == f32::NEG_INFINITY || hb == f32::NEG_INFINITY {
                             continue;
                         }
-                        let mid = (ha + hb) * 0.5;
-                        // Both sides on one surface, and this point well over it.
-                        let span = (m as f32 * self.step * 2.0).hypot(0.0) * if di != 0 && dj != 0 { std::f32::consts::SQRT_2 } else { 1.0 };
-                        if before[k] > mid + 0.03 && (ha - hb).abs() < span * 1.2 && best.is_none_or(|b| mid < b.0) {
+                        let along = self.step * if di != 0 && dj != 0 { std::f32::consts::SQRT_2 } else { 1.0 };
+                        // The surface on each side, carried on to this point as it slopes there.
+                        let carried = |h: f32, (x, y): (i64, i64)| {
+                            let next = if x < 0 || y < 0 || x >= cols || y >= rows { f32::NEG_INFINITY } else { before[(y * cols + x) as usize] };
+                            if next == f32::NEG_INFINITY || (h - next).abs() > along * 1.2 { h } else { h + (h - next) * m as f32 }
+                        };
+                        let (ea, eb) = (carried(ha, (a.0 - di, a.1 - dj)), carried(hb, (b.0 + di, b.1 + dj)));
+                        let mid = (ea + eb) * 0.5;
+                        // Both sides on one surface, and this point well over it on both: a bend
+                        // or a ridge of the surface itself is not over it.
+                        let span = m as f32 * along * 2.0;
+                        if before[k] > ea.max(eb) + 0.03 && (ha - hb).abs() < span * 1.2 && best.is_none_or(|b| mid < b.0) {
                             best = Some((mid, (up[ka] + up[kb]) * 0.5));
                         }
                     }
@@ -202,6 +242,61 @@ impl Top {
                     self.up[k] = u;
                 }
             }
+        }
+    }
+
+    /// Fills gaps and grooves narrower than `width` metres (between logs, boards, the parts of a
+    /// car's body) up to the surfaces on both sides, as snow bridges them. Steps, edges and
+    /// wider holes keep their shape.
+    fn close_gaps(&mut self, width: f32) {
+        let r = (width * 0.5 / self.step + 1e-3).floor() as usize;
+        if r == 0 {
+            return;
+        }
+        let (cols, rows) = (self.cols, self.rows);
+        // The highest (or lowest) value within `r` points along and across; off the grid counts
+        // as nothing there.
+        let pass = |src: &[f32], along_x: bool, most: bool| -> Vec<f32> {
+            let mut out = src.to_vec();
+            let (n, m) = if along_x { (rows, cols) } else { (cols, rows) };
+            for a in 0..n {
+                let k = |b: usize| if along_x { a * cols + b } else { b * cols + a };
+                for b in 0..m {
+                    let (from, to) = (b as i64 - r as i64, b + r);
+                    let mut v = if most { f32::NEG_INFINITY } else { f32::INFINITY };
+                    if !most && (from < 0 || to >= m) {
+                        v = f32::NEG_INFINITY;
+                    }
+                    for c in from.max(0) as usize..=to.min(m - 1) {
+                        v = if most { v.max(src[k(c)]) } else { v.min(src[k(c)]) };
+                    }
+                    out[k(b)] = v;
+                }
+            }
+            out
+        };
+        let grown = pass(&pass(&self.height, true, true), false, true);
+        let closed = pass(&pass(&grown, true, false), false, false);
+        let before = self.height.clone();
+        let mut changed = Vec::new();
+        for (k, c) in closed.iter().enumerate() {
+            if *c > before[k] + 1e-4 {
+                self.height[k] = *c;
+                changed.push(k);
+            }
+        }
+        // The filled points face up as the surface they make.
+        let h = &self.height;
+        let step = self.step;
+        for k in changed {
+            let (i, j) = (k % cols, k / cols);
+            let slope = |a: Option<usize>, b: Option<usize>| match (a.map(|a| h[a]), b.map(|b| h[b])) {
+                (Some(x), Some(y)) if x > f32::NEG_INFINITY && y > f32::NEG_INFINITY => (y - x) / (2.0 * step),
+                _ => 0.0,
+            };
+            let gx = slope(i.checked_sub(1).map(|i| j * cols + i), (i + 1 < cols).then_some(k + 1));
+            let gz = slope(j.checked_sub(1).map(|j| j * cols + i), (j + 1 < rows).then_some(k + cols));
+            self.up[k] = 1.0 / (1.0 + gx * gx + gz * gz).sqrt();
         }
     }
 }
@@ -247,40 +342,9 @@ fn covered(top: &Top, cover: &[Tri]) -> Vec<bool> {
     if cover.is_empty() {
         return out;
     }
-    for t in cover {
-        let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
-        let len = dot(n, n).sqrt();
-        if len < 1e-9 || n[1].abs() < len * 0.02 {
-            continue;
-        }
-        let (x0, x1) = (t.iter().map(|p| p[0]).fold(f32::MAX, f32::min), t.iter().map(|p| p[0]).fold(f32::MIN, f32::max));
-        let (z0, z1) = (t.iter().map(|p| p[2]).fold(f32::MAX, f32::min), t.iter().map(|p| p[2]).fold(f32::MIN, f32::max));
-        if x1 < lo[0] || z1 < lo[1] {
-            continue;
-        }
-        let i0 = ((x0 - lo[0]) / step).ceil().max(0.0) as usize;
-        let i1 = (((x1 - lo[0]) / step).floor().max(-1.0) as i64).min(cols as i64 - 1);
-        let j0 = ((z0 - lo[1]) / step).ceil().max(0.0) as usize;
-        let j1 = (((z1 - lo[1]) / step).floor().max(-1.0) as i64).min(rows as i64 - 1);
-        if i1 < i0 as i64 || j1 < j0 as i64 {
-            continue;
-        }
-        let d = (t[1][0] - t[0][0]) * (t[2][2] - t[0][2]) - (t[2][0] - t[0][0]) * (t[1][2] - t[0][2]);
-        for j in j0..=j1 as usize {
-            for i in i0..=i1 as usize {
-                let (x, z) = (lo[0] + i as f32 * step, lo[1] + j as f32 * step);
-                let b = ((x - t[0][0]) * (t[2][2] - t[0][2]) - (t[2][0] - t[0][0]) * (z - t[0][2])) / d;
-                let c = ((t[1][0] - t[0][0]) * (z - t[0][2]) - (x - t[0][0]) * (t[1][2] - t[0][2])) / d;
-                if b < -1e-4 || c < -1e-4 || b + c > 1.0 + 1e-4 {
-                    continue;
-                }
-                let y = t[0][1] + b * (t[1][1] - t[0][1]) + c * (t[2][1] - t[0][1]);
-                let k = j * cols + i;
-                if top.height[k] != f32::NEG_INFINITY && y > top.height[k] + OVER {
-                    out[k] = true;
-                }
-            }
-        }
+    let over = raster(cover, lo, step, cols, rows).0;
+    for (k, o) in out.iter_mut().enumerate() {
+        *o = top.height[k] != f32::NEG_INFINITY && over[k] > top.height[k] + OVER;
     }
     // Opening: what is narrower than THIN goes, the rest keeps its outline.
     // On coarse grids a point is wider than the things to leave out.
@@ -327,8 +391,7 @@ pub fn cover_matters(triangles: &[Tri], cover: &[Tri], s: &SnowSettings) -> bool
     if cover.is_empty() {
         return false;
     }
-    let Some(mut top) = Top::new(triangles, LODS[0].1) else { return false };
-    top.without_thin(THIN);
+    let Some(top) = Top::surface(triangles, LODS[0].1) else { return false };
     let min_up = s.max_slope.clamp(1.0, 89.0).to_radians().cos() * 0.98;
     covered(&top, cover).iter().enumerate().any(|(k, c)| *c && top.up[k] >= min_up)
 }
@@ -342,12 +405,12 @@ pub fn snow_mesh(triangles: &[[[f32; 3]; 3]], s: &SnowSettings, step: f32) -> Sn
 /// [`snow_mesh`] where other things (`cover`, in the same coordinates) are over parts of it:
 /// no snow lies under them.
 pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step: f32) -> SnowMesh {
-    let Some(mut top) = Top::new(triangles, step.max(0.02)) else { return SnowMesh::default() };
-    top.without_thin(THIN);
+    let Some(top) = Top::surface(triangles, step.max(0.02)) else { return SnowMesh::default() };
     let hidden = covered(&top, cover);
     let (cols, rows, step) = (top.cols, top.rows, top.step);
     let h = &top.height;
     let at = |i: usize, j: usize| j * cols + i;
+    let corners = |i: usize, j: usize| [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
     let tan = s.max_slope.clamp(1.0, 89.0).to_radians().tan();
     let min_up = s.max_slope.clamp(1.0, 89.0).to_radians().cos();
     // A cell holds snow when its corners lie on one surface that is not too steep.
@@ -355,7 +418,7 @@ pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step:
     let mut cell = vec![false; ccols * crows];
     for j in 0..crows {
         for i in 0..ccols {
-            let c = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
+            let c = corners(i, j);
             if c.iter().any(|&k| h[k] == f32::NEG_INFINITY || hidden[k] || top.up[k] < min_up * 0.98) {
                 continue;
             }
@@ -366,28 +429,71 @@ pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step:
             cell[j * ccols + i] = (gx * gx + gz * gz).sqrt() <= tan * 1.02 && bend < step * tan;
         }
     }
+    // A cell between cells with snow, whose corners are all theirs and not far apart (a ridge, a
+    // small dent), holds snow too: no hole is left there.
+    let mut snow_point = vec![false; cols * rows];
+    for j in 0..crows {
+        for i in 0..ccols {
+            if cell[j * ccols + i] {
+                corners(i, j).iter().for_each(|&k| snow_point[k] = true);
+            }
+        }
+    }
+    for j in 0..crows {
+        for i in 0..ccols {
+            let c = corners(i, j);
+            if !cell[j * ccols + i] && c.iter().all(|&k| snow_point[k]) {
+                let (lo, hi) = c.iter().fold((f32::MAX, f32::MIN), |(l, u), &k| (l.min(h[k]), u.max(h[k])));
+                cell[j * ccols + i] = hi - lo <= 2.0 * step * tan;
+            }
+        }
+    }
     let has = |i: i64, j: i64| i >= 0 && j >= 0 && (i as usize) < ccols && (j as usize) < crows && cell[j as usize * ccols + i as usize];
-    // Points where the snow ends at a drop: next to a cell without snow that goes down from
-    // there, or that has nothing under it.
-    let drop_by = step * tan + 0.05;
+    // How the surface of each cell with snow goes up along x and z.
+    let grad = |i: usize, j: usize| {
+        let c = corners(i, j);
+        ((h[c[1]] - h[c[0]] + h[c[3]] - h[c[2]]) * 0.5 / step, (h[c[2]] - h[c[0]] + h[c[3]] - h[c[1]]) * 0.5 / step)
+    };
+    // Metres a surface must go up from the snow's to be something it lies against, or down to be
+    // a drop it ends at.
+    let wall = 0.02 + step * 0.1;
+    // How far the corners of cell (i, j) are over the plane through point `k` going up by `g`;
+    // `None` when there is nothing under one, or it is under cover.
+    let over_plane = |i: usize, j: usize, k: usize, g: (f32, f32)| -> Option<[f32; 4]> {
+        let (pi, pj) = ((k % cols) as f32, (k / cols) as f32);
+        let mut out = [0.0; 4];
+        for (n, (ci, cj)) in [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)].into_iter().enumerate() {
+            let c = at(ci, cj);
+            if h[c] == f32::NEG_INFINITY || hidden[c] {
+                return None;
+            }
+            out[n] = h[c] - (h[k] + g.0 * (ci as f32 - pi) * step + g.1 * (cj as f32 - pj) * step);
+        }
+        Some(out)
+    };
+    // Whether a cell without snow next to the snow rises from it (a chimney, a wall over a lower
+    // roof), so the snow runs into it, and does not go down anywhere.
+    let rises = |over: Option<[f32; 4]>| over.is_some_and(|o| o.iter().all(|&d| d >= -wall) && o.iter().any(|&d| d > wall));
+    // Points where the snow ends: on the edge of the grid, with nothing under them or under cover,
+    // and next to a cell without snow that does not rise from it (an eave, a roof that gets too
+    // steep, a dent). There the snow comes down to nothing.
     let mut edge_point = vec![false; cols * rows];
     for j in 0..rows {
         for i in 0..cols {
             let k = at(i, j);
-            if h[k] == f32::NEG_INFINITY || hidden[k] {
+            let around = [(i as i64 - 1, j as i64 - 1), (i as i64, j as i64 - 1), (i as i64 - 1, j as i64), (i as i64, j as i64)];
+            let snowy: Vec<(usize, usize)> = around.iter().filter(|c| has(c.0, c.1)).map(|c| (c.0 as usize, c.1 as usize)).collect();
+            if h[k] == f32::NEG_INFINITY || hidden[k] || snowy.is_empty() {
                 edge_point[k] = true;
                 continue;
             }
-            for (ci, cj) in [(i as i64 - 1, j as i64 - 1), (i as i64, j as i64 - 1), (i as i64 - 1, j as i64), (i as i64, j as i64)] {
+            let g = snowy.iter().map(|&(a, b)| grad(a, b)).fold((0.0, 0.0), |s, g| (s.0 + g.0, s.1 + g.1));
+            let g = (g.0 / snowy.len() as f32, g.1 / snowy.len() as f32);
+            for (ci, cj) in around {
                 if has(ci, cj) {
                     continue;
                 }
-                if ci < 0 || cj < 0 || ci as usize >= ccols || cj as usize >= crows {
-                    edge_point[k] = true;
-                    break;
-                }
-                let (ci, cj) = (ci as usize, cj as usize);
-                if [at(ci, cj), at(ci + 1, cj), at(ci, cj + 1), at(ci + 1, cj + 1)].iter().any(|&c| h[c] < h[k] - drop_by) {
+                if ci < 0 || cj < 0 || ci as usize >= ccols || cj as usize >= crows || !rises(over_plane(ci as usize, cj as usize, k, g)) {
                     edge_point[k] = true;
                     break;
                 }
@@ -396,6 +502,7 @@ pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step:
     }
     // Distance to the nearest of those points over the same surface, in two passes over the
     // grid: the edge of a chimney's top is no edge for the roof beside it.
+    let drop_by = step * tan + 0.05;
     let joined = |k: usize, n: usize| (h[k] - h[n]).abs() <= drop_by * 1.5;
     let mut dist: Vec<f32> = edge_point.iter().map(|e| if *e { 0.0 } else { f32::MAX }).collect();
     let diag = step * std::f32::consts::SQRT_2;
@@ -451,7 +558,7 @@ pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step:
     let held: Vec<f32> = (0..cols * rows).map(|k| 1.0 - smoothstep(slope_start, s.max_slope, top.up[k].clamp(0.0, 1.0).acos().to_degrees())).collect();
     // How much a slope holds, evened out over half a metre: a narrow flat strip on a steep roof
     // holds no more than the roof round it.
-    let held = blur(&held, &h, cols, rows, (SLOPE_SPREAD / step).round() as usize);
+    let held = blur(&held, h, cols, rows, (SLOPE_SPREAD / step).round() as usize);
     let depth: Vec<f32> = (0..cols * rows)
         .map(|k| {
             if h[k] == f32::NEG_INFINITY {
@@ -462,18 +569,51 @@ pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step:
             s.depth.max(0.0) * rounded * held[k]
         })
         .collect();
-    let lit = |i: usize, j: usize| {
-        let c = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
-        cell[j * ccols + i] && c.iter().any(|&k| depth[k] > 0.002)
-    };
+    // Snow thinner than this all over a cell is left out: it would flicker with the surface.
+    const THINNEST: f32 = 0.015;
+    let mut lit_cells: Vec<bool> = (0..ccols * crows).map(|c| cell[c] && corners(c % ccols, c / ccols).iter().any(|&k| depth[k] > THINNEST)).collect();
+    // Bits of snow smaller than this many square metres are left out: a speck on a steep
+    // windscreen, a block in a groove between logs.
+    const SMALLEST: f32 = 0.1;
+    let fewest = (SMALLEST / (step * step)).ceil() as usize;
+    if fewest > 1 {
+        let mut seen = vec![false; ccols * crows];
+        for start in 0..ccols * crows {
+            if !lit_cells[start] || seen[start] {
+                continue;
+            }
+            seen[start] = true;
+            let mut part = vec![start];
+            let mut n = 0;
+            while n < part.len() {
+                let c = part[n];
+                n += 1;
+                let (i, j) = (c % ccols, c / ccols);
+                for (a, b) in [(i.wrapping_sub(1), j), (i + 1, j), (i, j.wrapping_sub(1)), (i, j + 1)] {
+                    if a < ccols && b < crows && lit_cells[b * ccols + a] && !seen[b * ccols + a] {
+                        seen[b * ccols + a] = true;
+                        part.push(b * ccols + a);
+                    }
+                }
+            }
+            if part.len() < fewest {
+                part.iter().for_each(|&c| lit_cells[c] = false);
+            }
+        }
+    }
+    let lit = |i: usize, j: usize| lit_cells[j * ccols + i];
     // Cells next to the snow where something rises out of the surface (a chimney, a mast, the
     // wall of a dormer) take the surface on under it, one cell far: the snow then meets the
-    // thing where it really stands, not at the edge of a cell. Each keeps the cell it goes on
-    // from, and the heights of its corners on that surface.
-    let mut under: Vec<Option<(usize, [f32; 4])>> = vec![None; ccols * crows];
+    // thing where it really stands, not at the edge of a cell. Each keeps the heights of the
+    // surface it goes on at its corners, and of the snow: no higher than the thing, so it does
+    // not stick out of something lower than the snow. Their points are shared, each at the mean
+    // of what the cells on the same surface give it.
+    let mut under: Vec<Option<([f32; 4], [f32; 4])>> = vec![None; ccols * crows];
+    // Per point: the sums of the heights of the surface and of the snow over it, and how many.
+    let mut ext: Vec<(f32, f32, f32)> = vec![(0.0, 0.0, 0.0); cols * rows];
     for j in 0..crows {
         for i in 0..ccols {
-            if cell[j * ccols + i] || [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)].iter().any(|&k| hidden[k]) {
+            if cell[j * ccols + i] {
                 continue;
             }
             for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
@@ -482,25 +622,23 @@ pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step:
                     continue;
                 }
                 let (li, lj) = (li as usize, lj as usize);
-                let base = h[at(li, lj)];
-                let gx = (h[at(li + 1, lj)] - base + h[at(li + 1, lj + 1)] - h[at(li, lj + 1)]) * 0.5 / step;
-                let gz = (h[at(li, lj + 1)] - base + h[at(li + 1, lj + 1)] - h[at(li + 1, lj)]) * 0.5 / step;
-                let mut corners = [0.0f32; 4];
-                let mut rises = true;
-                for (n, (ci, cj)) in [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)].into_iter().enumerate() {
-                    let plane = base + gx * (ci as f32 - li as f32) * step + gz * (cj as f32 - lj as f32) * step;
-                    let real = h[at(ci, cj)];
-                    // Going down there is an edge, not something rising.
-                    if real < plane - drop_by * 0.5 {
-                        rises = false;
-                        break;
-                    }
-                    corners[n] = real.min(plane);
+                let base = at(li, lj);
+                let over = over_plane(i, j, base, grad(li, lj));
+                if !rises(over) {
+                    continue;
                 }
-                if rises {
-                    under[j * ccols + i] = Some((lj * ccols + li, corners));
-                    break;
+                let over = over.unwrap();
+                let full = corners(li, lj).iter().map(|&k| depth[k]).fold(0.0f32, f32::max);
+                let (mut plane, mut snow) = ([0.0; 4], [0.0; 4]);
+                for (n, &k) in corners(i, j).iter().enumerate() {
+                    plane[n] = h[k] - over[n];
+                    snow[n] = if over[n] > wall { (plane[n] + full).min(h[k]) } else { plane[n] + full };
+                    ext[k].0 += plane[n];
+                    ext[k].1 += snow[n];
+                    ext[k].2 += 1.0;
                 }
+                under[j * ccols + i] = Some((plane, snow));
+                break;
             }
         }
     }
@@ -531,8 +669,18 @@ pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step:
                 continue;
             }
             let [p00, p10, p01, p11] = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)].map(|(a, b)| point(&mut out, a, b, false));
-            face(&mut out, [p00, p10, p01], [0.0, 1.0, 0.0]);
-            face(&mut out, [p11, p01, p10], [0.0, 1.0, 0.0]);
+            // Split along the diagonal that runs closer to the surface in the middle of the
+            // cell, so a ridge or a valley across the grid stays one straight line.
+            let c = corners(i, j);
+            let mid = top.middle[j * ccols + i];
+            let off = |a: usize, b: usize| ((h[c[a]] + h[c[b]]) * 0.5 - mid).abs();
+            if mid > f32::NEG_INFINITY && off(0, 3) + 1e-4 < off(1, 2) {
+                face(&mut out, [p00, p10, p11], [0.0, 1.0, 0.0]);
+                face(&mut out, [p00, p11, p01], [0.0, 1.0, 0.0]);
+            } else {
+                face(&mut out, [p00, p10, p01], [0.0, 1.0, 0.0]);
+                face(&mut out, [p11, p01, p10], [0.0, 1.0, 0.0]);
+            }
             // Sides next to cells without snow, where the cover is not down to nothing.
             for (di, dj, a, b, out_dir) in [(0i64, -1i64, (i, j), (i + 1, j), [0.0, 0.0, -1.0]), (1, 0, (i + 1, j), (i + 1, j + 1), [1.0, 0.0, 0.0]), (0, 1, (i + 1, j + 1), (i, j + 1), [0.0, 0.0, 1.0]), (-1, 0, (i, j + 1), (i, j), [-1.0, 0.0, 0.0])] {
                 let (ni, nj) = (i as i64 + di, j as i64 + dj);
@@ -549,19 +697,28 @@ pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step:
             }
         }
     }
+    let mut shared = vec![u32::MAX; cols * rows];
     for j in 0..crows {
         for i in 0..ccols {
-            let Some((from, corners)) = under[j * ccols + i] else { continue };
-            let (fi, fj) = (from % ccols, from / ccols);
-            let full = [(fi, fj), (fi + 1, fj), (fi, fj + 1), (fi + 1, fj + 1)].iter().map(|&(a, b)| depth[at(a, b)]).fold(0.0f32, f32::max);
+            let Some((plane, snow)) = under[j * ccols + i] else { continue };
             let mut p = [0u32; 4];
             for (n, (ci, cj)) in [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)].into_iter().enumerate() {
                 let k = at(ci, cj);
-                // Corners the snow shares with the cell it goes on from are its own points.
-                p[n] = if index[k] != u32::MAX && (h[k] - corners[n]).abs() < 1e-4 {
+                let mean = (ext[k].0 / ext[k].2, ext[k].1 / ext[k].2);
+                let xz = (top.lo[0] + ci as f32 * step, top.lo[1] + cj as f32 * step);
+                // Corners the snow shares with cells of snow on that surface are their points;
+                // the snow on top of the thing is not.
+                p[n] = if index[k] != u32::MAX && (h[k] - plane[n]).abs() <= wall {
                     index[k]
+                } else if (mean.0 - plane[n]).abs() <= wall {
+                    if shared[k] == u32::MAX {
+                        out.points.push([xz.0, mean.1, xz.1]);
+                        shared[k] = out.points.len() as u32 - 1;
+                    }
+                    shared[k]
                 } else {
-                    out.points.push([top.lo[0] + ci as f32 * step, corners[n] + full, top.lo[1] + cj as f32 * step]);
+                    // Cells on other surfaces meet here too: this one keeps its own point.
+                    out.points.push([xz.0, snow[n], xz.1]);
                     out.points.len() as u32 - 1
                 };
             }
@@ -674,7 +831,8 @@ pub fn snow_model(lods: &[(f32, SnowMesh)], look: &SnowLook) -> forest_core::mlo
     model
 }
 /// The surfaces of a building that snow can lie on, in its model's coordinates: the triangles of
-/// its most detailed visual LOD without the see-through ones. `None` when it cannot be read.
+/// its most detailed visual LOD without the see-through ones (nets, grates, leaves), but with
+/// glass, as snow lies on a windscreen or a glass roof. `None` when it cannot be read.
 pub fn model_triangles(db: &ModelDb, model: &str) -> Option<Vec<[[f32; 3]; 3]>> {
     let file = db.file(model);
     let bytes = std::fs::read(&file).ok()?;
@@ -683,7 +841,7 @@ pub fn model_triangles(db: &ModelDb, model: &str) -> Option<Vec<[[f32; 3]; 3]>> 
     let c = if bytes.starts_with(b"ODOL") { db.get(model).center } else { [0.0; 3] };
     let see_through = |t: &str| {
         let t = t.to_ascii_lowercase();
-        t.contains("_ca.") || t.ends_with("_ca") || t.contains("glass") || t.contains("ca)")
+        (t.contains("_ca.") || t.ends_with("_ca") || t.contains("ca)")) && !t.contains("glass")
     };
     let mut out = Vec::new();
     for s in mesh.surfaces.iter().filter(|s| !see_through(&s.texture)) {
@@ -801,7 +959,7 @@ pub fn model_name(map_id: &str, building: &str, g: &SnowGen) -> String {
 }
 
 /// Bumped when the way the cover is made changes, so models of earlier versions are made again.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// Whether `model` is a snow model made by this generator.
 pub fn is_snow(model: &str) -> bool {
@@ -1233,6 +1391,80 @@ mod tests {
         assert!(snow_at(&m, 3.0, 3.0).unwrap() < 4.2);
         // Nothing reaches the sill under the overhang.
         assert!(m.points.iter().all(|p| p[1] > 2.9));
+        // The snow that goes on under the chimney is one piece with the rest: no point of it
+        // stands apart from the others at the same place.
+        for (a, p) in m.points.iter().enumerate() {
+            let twins = m.points.iter().enumerate().filter(|(b, q)| *b != a && (q[0] - p[0]).abs() < 1e-4 && (q[2] - p[2]).abs() < 1e-4);
+            assert!(twins.into_iter().all(|(_, q)| (q[1] - p[1]).abs() > 0.05 || (q[1] - p[1]).abs() < 1e-5), "{p:?}");
+        }
+    }
+
+    /// Triangles of the cover that stand up (the small walls on its open sides), as how tall.
+    fn walls(m: &SnowMesh) -> impl Iterator<Item = f32> + '_ {
+        m.triangles.iter().filter_map(|t| {
+            let [a, b, c] = t.map(|k| m.points[k as usize]);
+            let n = cross(sub(b, a), sub(c, a));
+            (n[1].abs() < 0.1 * dot(n, n).sqrt()).then(|| a[1].max(b[1]).max(c[1]) - a[1].min(b[1]).min(c[1]))
+        })
+    }
+
+    #[test]
+    fn snow_comes_down_to_nothing_where_a_surface_rounds_off_and_sticks_out_nowhere() {
+        let s = SnowSettings { depth: 0.2, max_slope: 50.0, edge: 0.4 };
+        // A car's bonnet: a flat top that bends down at 55° on one side, just steeper than the
+        // limit, over a body.
+        let mut car = cuboid([-0.5, 0.0, 0.0], [2.35, 0.5, 2.0]);
+        car.extend(cuboid([-0.5, 0.5, 0.0], [2.0, 1.0, 2.0]));
+        car.push([[2.0, 1.0, 0.0], [2.35, 0.5, 2.0], [2.35, 0.5, 0.0]]);
+        car.push([[2.0, 1.0, 0.0], [2.0, 1.0, 2.0], [2.35, 0.5, 2.0]]);
+        let m = snow_mesh(&car, &s, 0.1);
+        assert!((snow_at(&m, 0.8, 1.0).unwrap() - 1.2).abs() < 1e-3);
+        // Down to nothing at the bend, and nothing beyond it.
+        assert!(m.points.iter().all(|p| p[0] < 2.0 + 1e-3), "a flap over the bend");
+        assert!(m.points.iter().filter(|p| p[0] > 1.99).all(|p| p[1] < 1.0 + 1e-3));
+        // No wall of snow where it ends.
+        assert!(walls(&m).all(|h| h < 0.01));
+    }
+
+    #[test]
+    fn snow_bridges_narrow_gaps_but_not_wide_ones() {
+        let s = SnowSettings { depth: 0.2, max_slope: 50.0, edge: 0.4 };
+        let two = |gap: f32| {
+            let mut t = cuboid([0.0, 0.0, 0.0], [2.0, 1.0, 2.0]);
+            t.extend(cuboid([2.0 + gap, 0.0, 0.0], [4.0 + gap, 1.0, 2.0]));
+            snow_mesh(&t, &s, 0.1)
+        };
+        // Over a gap of 20 cm the snow goes on at its full depth.
+        let narrow = two(0.2);
+        assert!((snow_at(&narrow, 2.1, 1.0).unwrap() - 1.2).abs() < 1e-3);
+        // Over one of 60 cm there is none, and it comes down to nothing on both sides.
+        let wide = two(0.6);
+        assert!(snow_at(&wide, 2.3, 1.0).is_none());
+        let last = wide.points.iter().filter(|p| p[0] < 2.3).fold([f32::MIN; 3], |a, p| if p[0] > a[0] { *p } else { a });
+        let first = wide.points.iter().filter(|p| p[0] > 2.3).fold([f32::MAX; 3], |a, p| if p[0] < a[0] { *p } else { a });
+        assert!(last[0] > 1.85 && last[1] < 1.0 + 1e-3, "{last:?}");
+        assert!(first[0] < 2.8 && first[1] < 1.0 + 1e-3, "{first:?}");
+    }
+
+    #[test]
+    fn glass_holds_snow_but_nets_and_leaves_do_not() {
+        let root = tempfile::tempdir().unwrap();
+        let mut lod = forest_core::mlod::Lod::new(1.0);
+        let quad = |y: f32| [[0.0, y, 0.0], [1.0, y, 0.0], [1.0, y, 1.0], [0.0, y, 1.0]];
+        let faces = [[0, 1, 2], [0, 2, 3]];
+        lod.add_triangles(&quad(1.0), &[[0.0; 2]; 4], &faces, 0, r"dz\data\roof_co.paa", "");
+        lod.add_triangles(&quad(2.0), &[[0.0; 2]; 4], &faces, 0, r"dz\data\car_glass_ca.paa", "");
+        lod.add_triangles(&quad(3.0), &[[0.0; 2]; 4], &faces, 0, r"dz\data\camonet_ca.paa", "");
+        let mut model = forest_core::mlod::Model::default();
+        model.lods.push(lod);
+        let path = r"dz\structures\test_glass.p3d";
+        let file = root.path().join("dz/structures/test_glass.p3d");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, model.write()).unwrap();
+        let t = model_triangles(&ModelDb::new(root.path()), path).unwrap();
+        let mut heights: Vec<f32> = t.iter().map(|t| t[0][1]).collect();
+        heights.dedup();
+        assert_eq!(heights, [1.0, 2.0]);
     }
 
     #[test]

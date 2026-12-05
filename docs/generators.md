@@ -135,7 +135,10 @@ vanilla layers for you.
   piles of wood, crates, rubbish), *Wrecks*, *Walls and fences* and *Rocks and stones*. Trees and
   bushes never get snow. The snow is made from each thing's own model: it lies where snow falls
   from above, not under eaves, runs deep against chimneys and walls, thins out on steep roofs and
-  comes down softly to nothing at the edges. Where a roof, a shelter or another thing is over
+  comes down softly to nothing at the edges and where a roof gets too steep. It bridges gaps
+  narrower than 30 cm (between logs, boards or the parts of a car), lies on glass (a windscreen,
+  a sunroof) as on the roof round it, and leaves out bits too small or too thin to see well.
+  Where a roof, a shelter or another thing is over
   something (a car under a carport, timbers half under a shed), no snow lies under it; trees,
   wires and poles do not keep snow off. Set **Snow depth**,
   **Max roof slope** (steeper roofs stay bare) and **Soft edge**. **Smooth edges** shades the snow smoothly over gentle bends, like *Shade Auto Smooth* in Blender, and keeps sharp edges sharp; turned off, every face of the snow is flat, like *Shade Flat*. Each kind of building gets one
