@@ -257,21 +257,50 @@ fn line_ui(ui: &mut egui::Ui, o: &mut LineOptions) {
     number(ui, t("Distance from the line"), &mut o.offset, -60.0..=60.0);
 }
 
-/// Wicket, gate in one object or gate of two leaves.
-fn opening_kind(ui: &mut egui::Ui, o: &mut dz_core::library::FenceOpening, room: f32) {
-    let current = match (o.gate, o.two_leaves) { (false, _) => 0, (true, false) => 1, (true, true) => 2 };
-    let names = [t("Wicket"), t("Gate in one object"), t("Gate of two leaves")];
+/// Wicket, gate in one object or gate of two leaves; with `gaps`, also an empty gap or a
+/// damaged stretch.
+fn opening_kind(ui: &mut egui::Ui, o: &mut dz_core::library::FenceOpening, room: f32, gaps: bool) {
+    use dz_core::library::OpeningKind;
+    let current = match (o.kind, o.gate, o.two_leaves) {
+        (OpeningKind::Gap, ..) => 3,
+        (OpeningKind::Damaged, ..) => 4,
+        (_, false, _) => 0,
+        (_, true, false) => 1,
+        (_, true, true) => 2,
+    };
+    let names = [t("Wicket"), t("Gate in one object"), t("Gate of two leaves"), t("Empty gap"), t("Damaged stretch")];
+    let shown = if gaps || current > 2 { names.len() } else { 3 };
     let mut chosen = current;
     egui::ComboBox::from_id_salt("opening_kind").width((ui.available_width() - room).clamp(90.0, 170.0)).selected_text(names[current].clone()).show_ui(ui, |ui| {
-        for (k, n) in names.iter().enumerate() { ui.selectable_value(&mut chosen, k, n); }
+        for (k, n) in names.iter().enumerate().take(shown) { ui.selectable_value(&mut chosen, k, n); }
     });
     if chosen != current {
-        (o.gate, o.two_leaves) = match chosen { 0 => (false, false), 1 => (true, false), _ => (true, true) };
+        match chosen {
+            3 => o.set_kind(OpeningKind::Gap, false),
+            4 => o.set_kind(OpeningKind::Damaged, false),
+            k => {
+                o.set_kind(OpeningKind::Object, k > 0);
+                o.two_leaves = k == 2;
+            }
+        }
     }
 }
 
-/// The models, width and side of a wicket or gate.
+/// The models, width and side of a wicket or gate, or the width of a gap or damaged stretch.
 fn opening_ui(ui: &mut egui::Ui, o: &mut dz_core::library::FenceOpening, cx: &KindContext) {
+    match o.kind {
+        dz_core::library::OpeningKind::Gap => {
+            number(ui, t("Gap width m (0 = one fence piece)"), &mut o.width, 0.0..=200.0);
+            return;
+        }
+        dz_core::library::OpeningKind::Damaged => {
+            number(ui, t("Stretch length m (0 = one piece)"), &mut o.width, 0.0..=500.0);
+            model_field(ui, t("Damaged piece"), &mut o.damaged_model, cx);
+            ui.weak(t("Left empty, the damaged pieces of the fence's object preset are used, else the game's damaged copies of its pieces."));
+            return;
+        }
+        dz_core::library::OpeningKind::Object => {}
+    }
     if o.two_leaves {
         model_field(ui, t("Left leaf"), &mut o.left, cx);
         model_field(ui, t("Right leaf"), &mut o.right, cx);
@@ -709,14 +738,15 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 }
             });
             let openings = g.openings.len() + usize::from(g.road_gate.is_some());
-            group(ui, "fence_openings", format!("{} ({openings})", t("Wickets and gates")), false, |ui| {
+            group(ui, "fence_openings", format!("{} ({openings})", t("Wickets, gates and gaps")), false, |ui| {
             ui.weak(t("Each leaves a gap in the fence with its own object, or two leaves of a gate."));
+            ui.weak(t("A gap is left empty. A damaged stretch lays damaged pieces in place of the whole ones."));
             let mut drop = None;
             for (k, o) in g.openings.iter_mut().enumerate() {
                 ui.push_id(("opening", k), |ui| {
                     egui::Frame::group(ui.style()).show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            opening_kind(ui, o, 64.0);
+                            opening_kind(ui, o, 64.0, true);
                             if cx.can_pick && ui.small_button(crate::icons::MAP_PIN).on_hover_text(t("Place it with a click on the fence")).clicked() { cx.pick.set(Some(k)); }
                             if ui.small_button(crate::icons::TRASH).on_hover_text(t("Delete")).clicked() { drop = Some(k); }
                         });
@@ -732,6 +762,16 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 if ui.button(format!("+ {}", t("Wicket"))).clicked() { g.openings.push(dz_core::library::FenceOpening { at, ..Default::default() }); if cx.can_pick { cx.pick.set(Some(g.openings.len() - 1)); } }
                 if ui.button(format!("+ {}", t("Gate"))).clicked() { g.openings.push(dz_core::library::FenceOpening { at, gate: true, ..Default::default() }); if cx.can_pick { cx.pick.set(Some(g.openings.len() - 1)); } }
             });
+            ui.horizontal(|ui| {
+                let at = g.openings.last().map_or(10.0, |o| o.at + 20.0);
+                use dz_core::library::OpeningKind;
+                for (kind, name) in [(OpeningKind::Gap, t("Empty gap")), (OpeningKind::Damaged, t("Damaged stretch"))] {
+                    if ui.button(format!("+ {name}")).clicked() {
+                        g.openings.push(dz_core::library::FenceOpening { at, kind, ..Default::default() });
+                        if cx.can_pick { cx.pick.set(Some(g.openings.len() - 1)); }
+                    }
+                }
+            });
             let mut road_gate = g.road_gate.is_some();
             if ui.checkbox(&mut road_gate, t("A gate where a road or track crosses the fence")).changed() {
                 g.road_gate = road_gate.then(|| dz_core::library::FenceOpening { gate: true, width: 8.0, ..Default::default() });
@@ -739,7 +779,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             if let Some(o) = &mut g.road_gate {
                 ui.push_id("road_gate", |ui| {
                     egui::Frame::group(ui.style()).show(ui, |ui| {
-                        opening_kind(ui, o, 8.0);
+                        opening_kind(ui, o, 8.0, false);
                         opening_ui(ui, o, cx);
                     });
                 });
@@ -2249,18 +2289,7 @@ pub fn place_opening(app: &mut App, at: [f32; 2]) {
     let Some((id, k)) = app.pick_opening.take() else { return };
     let Some(d) = app.doc.as_mut() else { return };
     let Some(g) = d.world.generators.iter().find(|g| g.id == id).cloned() else { return };
-    let mut best: Option<(f32, f32)> = None;
-    for line in fence_lines(&d.world, &g) {
-        let mut run = 0.0;
-        for s in line.windows(2) {
-            let (ab, ap) = ([s[1][0] - s[0][0], s[1][1] - s[0][1]], [at[0] - s[0][0], at[1] - s[0][1]]);
-            let len = ab[0].hypot(ab[1]);
-            let u = ((ap[0] * ab[0] + ap[1] * ab[1]) / (len * len).max(1e-6)).clamp(0.0, 1.0);
-            let off = (ap[0] - ab[0] * u).hypot(ap[1] - ab[1] * u);
-            if best.is_none_or(|b| off < b.0) { best = Some((off, run + u * len)); }
-            run += len;
-        }
-    }
+    let best = fence_lines(&d.world, &g).iter().filter_map(|line| gen::nearest_along(line, at)).min_by(|a, b| a.0.total_cmp(&b.0));
     let Some((off, along)) = best else { return };
     if off > 30.0 {
         app.warn(t("Click nearer to the fence"));

@@ -199,6 +199,11 @@
   "pl": "Folder, który Dropbox, Google Drive, OneDrive lub Syncthing utrzymuje taki sam na każdym komputerze. Sam projekt trzymaj poza nim.",
   "ru": "Папка, которую Dropbox, Google Drive, OneDrive или Syncthing держат одинаковой на всех компьютерах. Сам проект храните вне неё."
  },
+ "A gap is left empty. A damaged stretch lays damaged pieces in place of the whole ones.": {
+  "de": "Eine Lücke bleibt leer. Ein beschädigter Abschnitt legt beschädigte Teile statt der ganzen.",
+  "pl": "Przerwa zostaje pusta. Uszkodzony odcinek kładzie uszkodzone elementy w miejscu całych.",
+  "ru": "Проём остаётся пустым. На повреждённом участке вместо целых секций ставятся повреждённые."
+ },
  "A gate where a road or track crosses the fence": {
   "de": "Ein Tor, wo eine Straße oder ein Gleis den Zaun kreuzt",
   "pl": "Brama tam, gdzie płot przecina droga lub tor",
@@ -2609,6 +2614,16 @@
   "pl": "Niszczenie butów",
   "ru": "Износ обуви"
  },
+ "Damaged piece": {
+  "de": "Beschädigtes Teil",
+  "pl": "Uszkodzony element",
+  "ru": "Повреждённая секция"
+ },
+ "Damaged stretch": {
+  "de": "Beschädigter Abschnitt",
+  "pl": "Uszkodzony odcinek",
+  "ru": "Повреждённый участок"
+ },
  "Darken": {
   "de": "Abdunkeln",
   "pl": "Przyciemnij",
@@ -3433,6 +3448,11 @@
   "de": "Emission",
   "pl": "Emisja",
   "ru": "Свечение (emissive)"
+ },
+ "Empty gap": {
+  "de": "Lücke",
+  "pl": "Przerwa",
+  "ru": "Проём"
  },
  "Empty. Drag models here to make templates of them.": {
   "de": "Leer. Modelle hierher ziehen, um Vorlagen daraus zu machen.",
@@ -4308,6 +4328,11 @@
   "de": "Breite der Lücke m (0 = des Modells)",
   "pl": "Szerokość przerwy m (0 = jak model)",
   "ru": "Ширина проёма, м (0 = по модели)"
+ },
+ "Gap width m (0 = one fence piece)": {
+  "de": "Breite der Lücke m (0 = ein Zaunteil)",
+  "pl": "Szerokość przerwy m (0 = jeden element płotu)",
+  "ru": "Ширина проёма, м (0 = одна секция забора)"
  },
  "Gate": {
   "de": "Tor",
@@ -5418,6 +5443,11 @@
   "de": "Links",
   "pl": "W lewo",
   "ru": "Влево"
+ },
+ "Left empty, the damaged pieces of the fence's object preset are used, else the game's damaged copies of its pieces.": {
+  "de": "Leer werden die beschädigten Teile aus der Objektvorlage des Zauns genommen, sonst die beschädigten Kopien seiner Teile aus dem Spiel.",
+  "pl": "Gdy puste, używane są uszkodzone elementy z presetu obiektów płotu, a jeśli ich nie ma, uszkodzone kopie jego elementów z gry.",
+  "ru": "Если пусто, берутся повреждённые секции из пресета объектов забора, а если их нет — повреждённые копии его секций из игры."
  },
  "Left leaf": {
   "de": "Linker Flügel",
@@ -10744,6 +10774,11 @@
   "pl": "Materiał sztormowego morza",
   "ru": "Материал штормового моря"
  },
+ "Stretch length m (0 = one piece)": {
+  "de": "Länge des Abschnitts m (0 = ein Teil)",
+  "pl": "Długość odcinka m (0 = jeden element)",
+  "ru": "Длина участка, м (0 = одна секция)"
+ },
  "Terrain normal power": {
   "de": "Gelände-Normalenstärke",
   "pl": "Siła mapy normalnych terenu",
@@ -12439,10 +12474,10 @@
   "pl": "Furtka",
   "ru": "Калитка"
  },
- "Wickets and gates": {
-  "de": "Pforten und Tore",
-  "pl": "Furtki i bramy",
-  "ru": "Калитки и ворота"
+ "Wickets, gates and gaps": {
+  "de": "Pforten, Tore und Lücken",
+  "pl": "Furtki, bramy i przerwy",
+  "ru": "Калитки, ворота и проёмы"
  },
  "Widen the layer": {
   "de": "Ebene verbreitern",

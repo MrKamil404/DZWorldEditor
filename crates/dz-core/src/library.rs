@@ -178,10 +178,39 @@ pub struct FenceGen {
     pub roads: Vec<Vec<[f32; 2]>>,
 }
 
-/// A wicket or gate in a fence: a gap with its own object or objects.
+/// What a [`FenceOpening`] puts into the fence.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum OpeningKind {
+    /// An empty gap.
+    Gap,
+    /// A stretch of damaged pieces in place of the whole ones.
+    Damaged,
+    /// A wicket or gate: a gap with its own object or objects. Also a kind from a newer version.
+    #[default]
+    #[serde(other)]
+    Object,
+}
+
+impl OpeningKind {
+    fn is_object(&self) -> bool {
+        *self == OpeningKind::Object
+    }
+}
+
+/// A wicket or gate in a fence: a gap with its own object or objects. Also an empty gap or a
+/// damaged stretch, see [`OpeningKind`].
+///
+/// Version 0.7.0 and older know only wickets and gates. A gap or a damaged stretch keeps
+/// `model`, `left` and `right` empty, so they skip it and lay a whole fence there instead.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct FenceOpening {
+    #[serde(default, skip_serializing_if = "OpeningKind::is_object")]
+    pub kind: OpeningKind,
+    /// For a damaged stretch: the model laid in it, chosen by hand. Empty takes the damaged
+    /// pieces of the fence's preset, or else the damaged copies of its pieces on the work drive.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub damaged_model: String,
     /// A gate rather than a wicket; only its name in the editor tells them apart.
     pub gate: bool,
     /// Metres from the start of the line to the middle of the opening.
@@ -211,7 +240,22 @@ pub struct FenceOpening {
 
 impl Default for FenceOpening {
     fn default() -> Self {
-        Self { gate: false, at: 10.0, two_leaves: false, model: String::new(), left: String::new(), right: String::new(), width: 0.0, flip: false, turn: 0.0, turn_right: 0.0, upright: true }
+        Self { kind: OpeningKind::Object, damaged_model: String::new(), gate: false, at: 10.0, two_leaves: false, model: String::new(), left: String::new(), right: String::new(), width: 0.0, flip: false, turn: 0.0, turn_right: 0.0, upright: true }
+    }
+}
+
+impl FenceOpening {
+    /// Makes this a gap or a damaged stretch, or a wicket or gate again. A gap and a damaged
+    /// stretch drop the objects of a wicket, so older versions lay a whole fence there.
+    pub fn set_kind(&mut self, kind: OpeningKind, gate: bool) {
+        self.kind = kind;
+        self.gate = gate && kind == OpeningKind::Object;
+        if kind != OpeningKind::Object {
+            self.two_leaves = false;
+            self.model.clear();
+            self.left.clear();
+            self.right.clear();
+        }
     }
 }
 
@@ -1455,6 +1499,30 @@ mod bundle_tests {
         std::fs::write(&path, br#"{"generators":[]}"#).unwrap();
         assert!(LibraryBundle::load(&path).is_err());
     }
+
+    #[test]
+    fn gaps_and_damaged_stretches_leave_older_versions_a_whole_fence() {
+        // A wicket as 0.7.0 writes it still reads.
+        let old: FenceOpening = serde_json::from_str(r#"{"gate":false,"at":12.0,"two_leaves":false,"model":"w.p3d","left":"","right":"","width":0.0,"flip":false,"upright":true}"#).unwrap();
+        assert_eq!((old.kind, old.model.as_str()), (OpeningKind::Object, "w.p3d"));
+        // A wicket writes nothing new.
+        let text = serde_json::to_string(&old).unwrap();
+        assert!(!text.contains("kind") && !text.contains("damaged_model"), "{text}");
+        // A wicket turned into a gap or a damaged stretch drops its objects, so 0.7.0, which
+        // skips an opening without them, lays the fence there.
+        for kind in [OpeningKind::Gap, OpeningKind::Damaged] {
+            let mut o = FenceOpening { two_leaves: true, left: "l.p3d".into(), right: "r.p3d".into(), ..old.clone() };
+            o.set_kind(kind, false);
+            o.damaged_model = "d.p3d".into();
+            let v: serde_json::Value = serde_json::to_value(&o).unwrap();
+            assert_eq!((v["model"].as_str(), v["left"].as_str(), v["right"].as_str(), v["two_leaves"].as_bool()), (Some(""), Some(""), Some(""), Some(false)));
+            let back: FenceOpening = serde_json::from_value(v).unwrap();
+            assert_eq!(back, o);
+        }
+        // A kind from a newer version reads as a wicket.
+        let newer: FenceOpening = serde_json::from_str(r#"{"kind":"Mailbox","at":3.0}"#).unwrap();
+        assert_eq!(newer.kind, OpeningKind::Object);
+    }
 }
 
 /// The generators every installation starts with; they cannot be changed, only copied.
@@ -2191,6 +2259,13 @@ mod tests {
                     s.contains("_d.") || s.contains("_d_") || s.contains("1d_") || s.contains("stoned.") || s.contains("stone2d.") || s.contains("hole")
                 }).map(|(_, w)| *w).sum();
                 assert!(broken / total <= 0.12, "damaged share too high in {}: {:.1}%", p.name, broken / total * 100.0);
+                // Damaged stretches of a fence find these pieces by their names.
+                for (m, _) in &p.items {
+                    let s = m.to_ascii_lowercase();
+                    let damaged = s.contains("_d.") || s.contains("_d_") || s.contains("1d_") || s.contains("stoned.") || s.contains("stone2d.") || s.contains("hole");
+                    let copy = p.items.iter().any(|(o, _)| o != m && crate::model_info::is_damaged_copy(m, o));
+                    assert_eq!(copy, damaged, "{m} in {}", p.name);
+                }
             }
         }
         // Built-in presets resolve through Library::all_objects and Library::find_object.

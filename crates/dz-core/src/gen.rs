@@ -2137,6 +2137,24 @@ pub fn point_along(line: &[[f32; 2]], t: f32) -> [f32; 2] {
     *line.last().unwrap_or(&[0.0, 0.0])
 }
 
+/// The point of a polyline nearest to `p`: how far `p` lies from it, and how many metres along
+/// the line that point is. None for a line without segments.
+pub fn nearest_along(line: &[[f32; 2]], p: [f32; 2]) -> Option<(f32, f32)> {
+    let mut best: Option<(f32, f32)> = None;
+    let mut run = 0.0;
+    for s in line.windows(2) {
+        let (ab, ap) = ([s[1][0] - s[0][0], s[1][1] - s[0][1]], [p[0] - s[0][0], p[1] - s[0][1]]);
+        let len = ab[0].hypot(ab[1]);
+        let u = ((ap[0] * ab[0] + ap[1] * ab[1]) / (len * len).max(1e-6)).clamp(0.0, 1.0);
+        let off = (ap[0] - ab[0] * u).hypot(ap[1] - ab[1] * u);
+        if best.is_none_or(|b| off < b.0) {
+            best = Some((off, run + u * len));
+        }
+        run += len;
+    }
+    best
+}
+
 /// The part of a polyline from `a` to `b` metres along it.
 pub fn cut_line(line: &[[f32; 2]], a: f32, b: f32) -> Vec<[f32; 2]> {
     let mut out = vec![point_along(line, a)];
@@ -2303,7 +2321,7 @@ pub fn corner_reach(ends: [f32; 2], turn: f32) -> [f32; 2] {
 
 /// Objects at regular steps along a line. Walls and fences have their pieces joined at corners.
 pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[f32; 2]], g: &crate::library::FenceGen) -> Vec<Obj> {
-    use crate::library::LineMode;
+    use crate::library::{LineMode, OpeningKind};
     // `across` moves the model's middle onto the line; fence pieces keep their origin on it.
     // `ends`: its thickness where it starts and where it ends along the line.
     struct Piece { model: u32, length: f32, /* across the line */ depth: f32, ends: [f32; 2], along_x: bool, shift: f32, across: f32, weight: f32, skews: bool }
@@ -2329,7 +2347,8 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
     };
     let piece_of = |w: &mut World, path: &str, weight: f32| piece_along(w, path, weight, None);
     let list: Vec<(String, f32)> = if g.resolved.is_empty() { vec![(g.model.clone(), 1.0)] } else { g.resolved.clone() };
-    let pieces: Vec<Piece> = list.iter().filter(|m| !m.0.is_empty() && m.1 > 0.0).map(|(m, k)| piece_of(w, m, *k)).collect();
+    let used: Vec<&(String, f32)> = list.iter().filter(|m| !m.0.is_empty() && m.1 > 0.0).collect();
+    let pieces: Vec<Piece> = used.iter().map(|(m, k)| piece_of(w, m, *k)).collect();
     // Wickets and gates come from the same sets as the fence: they lie along its axis, whatever
     // their own box says (an open gate is deeper than it is wide), and stand centred on the line.
     let axis = pieces.first().map(|p| p.along_x);
@@ -2354,7 +2373,12 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
     for o in &wanted {
         // Each object with the stretch of the gap it fills and its turn in degrees.
         let legacy = if o.flip { 180.0 } else { 0.0 };
-        let leaves: Vec<(Piece, f32, f32)> = if o.two_leaves {
+        let leaves: Vec<(Piece, f32, f32)> = if o.kind == OpeningKind::Damaged {
+            // Laid with the fence and broken afterwards.
+            continue;
+        } else if o.kind == OpeningKind::Gap {
+            Vec::new()
+        } else if o.two_leaves {
             let (l, r) = (o.left.trim(), o.right.trim());
             if l.is_empty() && r.is_empty() { continue; }
             let (pl, pr) = (gate_of(w, if l.is_empty() { r } else { l }), gate_of(w, if r.is_empty() { l } else { r }));
@@ -2375,7 +2399,8 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
             let (sin, cos) = turn.to_radians().sin_cos();
             span * ((p.length * cos.abs() + p.depth * sin.abs()) / p.length).min(1.0)
         }).collect();
-        let width: f32 = spans.iter().sum();
+        // An empty gap is as wide as asked, or one fence piece.
+        let width: f32 = if leaves.is_empty() { if o.width > 0.0 { o.width } else { pieces.first().map_or(4.0, |p| p.length) } } else { spans.iter().sum() };
         let mut from_edge = -width * 0.5;
         let mut parts = Vec::new();
         for ((p, _, turn), span) in leaves.into_iter().zip(spans) {
@@ -2481,6 +2506,8 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
         (post - reach[0], post - reach[1])
     };
     let corner_level = crate::library::FenceGen { follow_slope: false, ..g.clone() };
+    // The fence pieces as laid: where in `out`, which piece, and its two ends.
+    let mut laid: Vec<(usize, usize, [f32; 2], [f32; 2])> = Vec::new();
     // A closed line, such as the outline of a polygon, starts and ends on the same corner.
     let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.05;
     let n_full = full.len();
@@ -2528,7 +2555,9 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
             if chosen.len() == 1 {
                 let middle = [(s[0][0] + s[1][0]) * 0.5, (s[0][1] + s[1][1]) * 0.5];
                 let half = pieces[last].length * 0.5;
-                place(w, g, &mut out, &mut rng, &pieces[last], [middle[0] - ux * half, middle[1] - uz * half], [middle[0] + ux * half, middle[1] + uz * half]);
+                let (a, b) = ([middle[0] - ux * half, middle[1] - uz * half], [middle[0] + ux * half, middle[1] + uz * half]);
+                laid.push((out.len(), last, a, b));
+                place(w, g, &mut out, &mut rng, &pieces[last], a, b);
                 continue;
             }
             let nominal: f32 = chosen[..chosen.len() - 1].iter().map(|i| pitch(&pieces[*i])).sum();
@@ -2536,7 +2565,9 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
             let mut t = 0.0;
             for i in chosen {
                 let p = &pieces[i];
-                place(w, g, &mut out, &mut rng, p, [s[0][0] + ux * t, s[0][1] + uz * t], [s[0][0] + ux * (t + p.length), s[0][1] + uz * (t + p.length)]);
+                let (a, b) = ([s[0][0] + ux * t, s[0][1] + uz * t], [s[0][0] + ux * (t + p.length), s[0][1] + uz * (t + p.length)]);
+                laid.push((out.len(), i, a, b));
+                place(w, g, &mut out, &mut rng, p, a, b);
                 t += pitch(p) * squeeze;
             }
         }
@@ -2549,6 +2580,7 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
             let p = &pieces[k];
             match chord(line, from, i, p.length) {
                 Some((to, at)) => {
+                    laid.push((out.len(), k, from, to));
                     place(w, g, &mut out, &mut rng, p, from, to);
                     let gap = g.spacing.max(0.2 - p.length);
                     if gap > 0.0 {
@@ -2571,13 +2603,69 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
                     let (dx, dz) = (end[0] - from[0], end[1] - from[1]);
                     let d = (dx * dx + dz * dz).sqrt();
                     if g.join_corners && d > p.length * 0.25 {
-                        place(w, g, &mut out, &mut rng, p, [end[0] - dx / d * p.length, end[1] - dz / d * p.length], end);
+                        let a = [end[0] - dx / d * p.length, end[1] - dz / d * p.length];
+                        laid.push((out.len(), k, a, end));
+                        place(w, g, &mut out, &mut rng, p, a, end);
                     }
                     break;
                 }
             }
         }
     }
+    }
+    // Damaged stretches: each piece whose middle lies in one, or the piece nearest to it when it
+    // has no width, is laid again over the same span as a damaged piece. That is the model
+    // chosen by hand; else a damaged copy of the piece from the preset, or any damaged piece of
+    // the preset (named as a damaged copy of another of its pieces, so the preset can keep it
+    // rare elsewhere); else the damaged copies of the piece on the work drive.
+    let broken: Vec<&crate::library::FenceOpening> = g.openings.iter().filter(|o| o.kind == OpeningKind::Damaged).collect();
+    if !broken.is_empty() && !laid.is_empty() {
+        let middles: Vec<f32> = laid.iter().map(|(_, _, a, b)| nearest_along(&full, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]).map_or(0.0, |n| n.1)).collect();
+        let named: Vec<&str> = list.iter().map(|m| m.0.trim()).filter(|m| !m.is_empty()).collect();
+        let copy = crate::model_info::is_damaged_copy;
+        let is_damaged = |m: &str| named.iter().any(|o| *o != m && copy(m, o));
+        let preset_damaged: Vec<&str> = named.iter().copied().filter(|m| is_damaged(m)).collect();
+        let mut stand_ins: Vec<Option<Vec<Piece>>> = (0..pieces.len()).map(|_| None).collect();
+        for o in broken {
+            let hand = (!o.damaged_model.trim().is_empty()).then(|| piece_of(w, o.damaged_model.trim(), 1.0));
+            let off = |i: usize| (middles[i] - o.at).abs();
+            let hit: Vec<usize> = if o.width > 0.0 {
+                (0..laid.len()).filter(|&i| off(i) <= o.width * 0.5).collect()
+            } else {
+                (0..laid.len()).min_by(|&a, &b| off(a).total_cmp(&off(b))).into_iter().collect()
+            };
+            for i in hit {
+                let (slot, k, a, b) = laid[i];
+                let path = used[k].0.trim();
+                let p = match &hand {
+                    Some(h) => h,
+                    None => {
+                        if is_damaged(path) {
+                            continue;
+                        }
+                        let found = stand_ins[k].get_or_insert_with(|| {
+                            let own: Vec<String> = named.iter().filter(|m| copy(m, path)).map(|m| m.to_string()).collect();
+                            let names = if !own.is_empty() {
+                                own
+                            } else if !preset_damaged.is_empty() {
+                                preset_damaged.iter().map(|m| m.to_string()).collect()
+                            } else {
+                                db.damaged_variants(&crate::objects::ObjectStore::normalize_path(path))
+                            };
+                            names.iter().map(|m| piece_of(w, m, 1.0)).collect()
+                        });
+                        if found.is_empty() {
+                            continue;
+                        }
+                        let n = rng.gen_range(0..found.len());
+                        &found[n]
+                    }
+                };
+                let mut one = Vec::with_capacity(1);
+                place(w, g, &mut one, &mut rng, p, a, b);
+                out[slot] = one[0];
+            }
+        }
     }
     // The wickets and gates, in line with the fence.
     // An upright gate stands level on the ground at its middle, however the fence leans.
@@ -3808,6 +3896,49 @@ mod tests {
         let g = FenceGen { openings: vec![crate::library::FenceOpening { upright: false, ..g.openings[0].clone() }], ..g };
         let objects = fence_objects(&mut hill, &db, &line, &g);
         assert!(objects.iter().filter(|o| hill.objects.models[o.model as usize].path == "gate.p3d").all(|o| o.pitch.abs() + o.roll.abs() > 1.0));
+    }
+
+    #[test]
+    fn gaps_stay_empty_and_damaged_stretches_take_the_damaged_pieces() {
+        use crate::library::{FenceGen, FenceOpening, OpeningKind};
+        let db = crate::model_info::ModelDb::new("Z:/none");
+        // Unknown models are 4 m long, so 25 pieces fill the line, their middles at 2, 6, 10...
+        let line = [[0.0, 50.0], [100.0, 50.0]];
+        let opening = |kind, at, width| FenceOpening { kind, at, width, ..Default::default() };
+        let lay = |db: &crate::model_info::ModelDb, g: &FenceGen| {
+            let mut w = World::new(crate::world::WorldMeta::new("F", 64, 4.0), 10.0);
+            let objects = fence_objects(&mut w, db, &line, g);
+            objects.iter().map(|o| (w.objects.models[o.model as usize].path.clone(), o.x)).collect::<Vec<_>>()
+        };
+        // An 8 m gap at 30 m and a gap one piece wide at 70 m stay empty.
+        let g = FenceGen { model: "wall.p3d".into(), openings: vec![opening(OpeningKind::Gap, 30.0, 8.0), opening(OpeningKind::Gap, 70.0, 0.0)], ..Default::default() };
+        let laid = lay(&db, &g);
+        assert!(laid.iter().all(|(m, x)| m == "wall.p3d" && !(26.5..33.5).contains(x) && !(68.5..71.5).contains(x)), "{laid:?}");
+        // The preset's damaged piece, which it never lays by chance, fills a 12 m stretch at 50 m
+        // (the pieces at 46, 50 and 54 m) and the one piece nearest to 10 m.
+        let preset = vec![(r"dz\walls\Wall_Fen3_4.p3d".to_string(), 1.0), (r"dz\walls\Wall_Fen3_D.p3d".to_string(), 0.0)];
+        let plain = FenceGen { resolved: preset.clone(), ..Default::default() };
+        let broken = |m: &(String, f32)| m.0.ends_with("_d.p3d");
+        assert!(!lay(&db, &plain).iter().any(broken));
+        let g = FenceGen { openings: vec![opening(OpeningKind::Damaged, 50.0, 12.0), opening(OpeningKind::Damaged, 10.0, 0.0)], ..plain.clone() };
+        let laid = lay(&db, &g);
+        assert_eq!(laid.len(), 25);
+        let mut at: Vec<f32> = laid.iter().filter(|m| broken(m)).map(|m| m.1.round()).collect();
+        at.sort_by(f32::total_cmp);
+        assert_eq!(at, vec![10.0, 46.0, 50.0, 54.0]);
+        // A model chosen by hand comes first.
+        let g = FenceGen { openings: vec![FenceOpening { damaged_model: "broken.p3d".into(), ..opening(OpeningKind::Damaged, 50.0, 12.0) }], ..plain };
+        assert_eq!(lay(&db, &g).iter().filter(|m| m.0 == "broken.p3d").count(), 3);
+        // Without damaged pieces in the preset, the damaged copy on the work drive.
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("dz/w")).unwrap();
+        for f in ["Wall_X_5.p3d", "Wall_X_5_D.p3d"] {
+            std::fs::write(root.path().join("dz/w").join(f), b"").unwrap();
+        }
+        let drive = crate::model_info::ModelDb::new(root.path());
+        let g = FenceGen { model: r"dz\w\wall_x_5.p3d".into(), openings: vec![opening(OpeningKind::Damaged, 50.0, 0.0)], ..Default::default() };
+        let laid = lay(&drive, &g);
+        assert_eq!(laid.iter().filter(|m| broken(m)).count(), 1, "{laid:?}");
     }
 
     #[test]
