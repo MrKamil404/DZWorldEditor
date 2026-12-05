@@ -219,6 +219,11 @@
   "pl": "Duży obraz: potrzebuje około {0} GB pamięci.",
   "ru": "Большое изображение: ему нужно около {0} ГБ памяти."
  },
+ "A layer of snow on the roofs, sills and ledges of the buildings already on the map, made from each building's own model. Each kind of building gets one snow model, packed with the map at Build.": {
+  "de": "Eine Schneeschicht auf Dächern, Fensterbänken und Simsen der Gebäude, die schon auf der Karte stehen, aus dem eigenen Modell jedes Gebäudes gemacht. Jede Gebäudeart bekommt ein Schneemodell, das beim Build mit der Karte gepackt wird.",
+  "pl": "Warstwa śniegu na dachach, parapetach i gzymsach budynków, które już stoją na mapie, zrobiona z modelu każdego budynku. Każdy rodzaj budynku dostaje jeden model śniegu, pakowany z mapą przy Build.",
+  "ru": "Слой снега на крышах, подоконниках и карнизах зданий, которые уже стоят на карте, сделанный по модели каждого здания. Каждый вид здания получает одну модель снега, которая упаковывается с картой при Build."
+ },
  "A list of objects Terrain Builder imports.": {
   "de": "Eine Objektliste, die Terrain Builder importiert.",
   "pl": "Lista obiektów do importu w Terrain Builderze.",
@@ -6039,6 +6044,11 @@
   "pl": "Maks. promień",
   "ru": "Макс. радиус"
  },
+ "Max roof slope °": {
+  "de": "Max. Dachneigung °",
+  "pl": "Maks. nachylenie dachu °",
+  "ru": "Макс. уклон крыши °"
+ },
  "Max scale": {
   "de": "Max. Skalierung",
   "pl": "Maks. skala",
@@ -7014,6 +7024,11 @@
   "pl": "Wzdłuż tej linii nie ma części drogi",
   "ru": "Вдоль этой линии не лежит ни одной части дороги"
  },
+ "No roof here is flat enough to hold snow": {
+  "de": "Kein Dach hier ist flach genug, um Schnee zu halten",
+  "pl": "Żaden dach tutaj nie jest dość płaski, żeby utrzymać śnieg",
+  "ru": "Ни одна крыша здесь не достаточно пологая, чтобы держать снег"
+ },
  "No roundabout of this size can be laid from this road type": {
   "de": "Aus diesem Straßentyp lässt sich kein Kreisverkehr dieser Größe legen",
   "pl": "Z tego typu drogi nie da się ułożyć ronda tej wielkości",
@@ -7623,6 +7638,11 @@
   "de": "Über das ganze Bild.",
   "pl": "Na całym obrazie.",
   "ru": "По всему изображению."
+ },
+ "Over this distance from an eave or the end of a ledge the snow comes down to nothing.": {
+  "de": "Auf dieser Strecke von einer Traufe oder dem Ende eines Simses wird der Schnee bis auf nichts dünner.",
+  "pl": "Na tej odległości od okapu albo końca gzymsu śnieg schodzi do zera.",
+  "ru": "На этом расстоянии от свеса крыши или края карниза снег сходит на нет."
  },
  "Overcast": {
   "de": "Bedeckt",
@@ -10869,15 +10889,40 @@
   "pl": "Usunięcie wyeksportowanego gruntu",
   "ru": "Удаление экспортированного грунта"
  },
+ "Sakhal is part of the Frostline DLC. Without this the snow has its own texture, packed with the map.": {
+  "de": "Sakhal gehört zum DLC Frostline. Ohne diese Option hat der Schnee eine eigene Textur, die mit der Karte gepackt wird.",
+  "pl": "Sakhal jest częścią DLC Frostline. Bez tej opcji śnieg ma własną teksturę, pakowaną z mapą.",
+  "ru": "Sakhal входит в DLC Frostline. Без этой опции у снега своя текстура, упакованная с картой."
+ },
  "Sea and waves": {
   "de": "Meer und Wellen",
   "pl": "Morze i fale",
   "ru": "Море и волны"
  },
+ "Set the work drive in the settings first": {
+  "de": "Lege zuerst das Arbeitslaufwerk in den Einstellungen fest",
+  "pl": "Najpierw ustaw dysk roboczy w ustawieniach",
+  "ru": "Сначала укажите рабочий диск в настройках"
+ },
  "Shorter piece": {
   "de": "Kürzeres Teil",
   "pl": "Krótszy element",
   "ru": "Короткая секция"
+ },
+ "Snow depth m": {
+  "de": "Schneehöhe m",
+  "pl": "Grubość śniegu m",
+  "ru": "Толщина снега м"
+ },
+ "Snow on buildings": {
+  "de": "Schnee auf Gebäuden",
+  "pl": "Śnieg na budynkach",
+  "ru": "Снег на зданиях"
+ },
+ "Snow textures of Sakhal": {
+  "de": "Schneetexturen von Sakhal",
+  "pl": "Tekstury śniegu z Sakhalu",
+  "ru": "Текстуры снега Сахала"
  },
  "Soft bushes": {
   "de": "Weiche Büsche",
@@ -11863,6 +11908,11 @@
   "de": "Dann hinter diesem Ende auf die Karte klicken; Strg+Klick wählt das nähere Ende selbst.",
   "pl": "Potem kliknij na mapie za tym końcem; Ctrl+klik sam wybiera bliższy koniec.",
   "ru": "Затем щёлкните по карте за этим концом; Ctrl+щелчок сам выбирает ближний конец."
+ },
+ "There are no buildings here to cover with snow": {
+  "de": "Hier gibt es keine Gebäude, die mit Schnee bedeckt werden können",
+  "pl": "Nie ma tu budynków do pokrycia śniegiem",
+  "ru": "Здесь нет зданий, которые можно покрыть снегом"
  },
  "There are no buildings here to dress": {
   "de": "Hier gibt es keine Gebäude zum Ausstatten",

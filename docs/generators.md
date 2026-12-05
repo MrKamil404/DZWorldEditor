@@ -128,6 +128,15 @@ vanilla layers for you.
   buildings, hay and logs at farms. Some stand against the walls, along them, the others free
   nearby; none inside another building or on a road. The game's models do not say where their
   doors are, so a thing can end up in front of one: move it, or run again with another seed.
+* **Snow on buildings** lays a layer of snow on the roofs, sills, porches and ledges of the
+  buildings already on the map (in **Built-in > Generators > Objects in areas**). Drop it on the
+  map, or on a polygon to cover only the buildings inside it. The snow is made from each building's
+  own model: it lies where snow falls from above, not under eaves, runs deep against chimneys and
+  walls, thins out on steep roofs and comes down softly to nothing at the edges. Set **Snow depth**,
+  **Max roof slope** (steeper roofs stay bare) and **Soft edge**. Each kind of building gets one
+  snow model, with LODs, written into `P:\<map id>\generated_snow`; Build packs that folder into
+  `generated_snow.pbo`. The snow has its own texture; **Snow textures of Sakhal** uses the game's
+  instead (Sakhal is part of the Frostline DLC). Run the generator again after you add buildings.
 * **Road damage zones** are the same generator laid on polygons: draw a shape over a part of the
   map and drop *Road damage zone: light*, *medium* or *heavy* (in **Built-in > Generators > Objects
   in areas**) on it. Only the roads inside the polygon are hurt, classic and generated ones;

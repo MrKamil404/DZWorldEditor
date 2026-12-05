@@ -503,7 +503,7 @@ mod tests {
             mk(1, GeneratorKind::Fields(Default::default())),
             mk(2, bends()),
             mk(3, GeneratorKind::Orchard(Default::default())),
-            mk(4, bends()),
+            mk(4, GeneratorKind::Snow(Default::default())),
             mk(5, GeneratorKind::Coast(Default::default())),
         ];
         let ids = |g: &[GeneratorInstance]| g.iter().map(|g| g.id).collect::<Vec<_>>();
@@ -512,6 +512,7 @@ mod tests {
         let file = read();
         for list in ["generators", "extra_generators"] {
             assert!(!file[list].to_string().contains("BendLine"), "{list} is read by 0.6.1");
+            assert!(!file[list].to_string().contains("Snow"), "{list} is read by 0.7.0");
         }
         // 0.6.1 puts its two lists together in the order the generators were in.
         let list = |name: &str| file[name].clone();

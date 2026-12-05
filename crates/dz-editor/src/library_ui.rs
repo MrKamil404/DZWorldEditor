@@ -1362,6 +1362,15 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             group(ui, "dressing_farms", t("Farms"), false, |ui| objects_ui(ui, &mut g.farm, cx));
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
         }
+        GeneratorKind::Snow(g) => {
+            ui.weak(t("A layer of snow on the roofs, sills and ledges of the buildings already on the map, made from each building's own model. Each kind of building gets one snow model, packed with the map at Build."));
+            number(ui, t("Snow depth m"), &mut g.depth, 0.01..=1.0);
+            number(ui, t("Max roof slope °"), &mut g.max_slope, 5.0..=80.0);
+            number(ui, t("Soft edge m"), &mut g.edge, 0.0..=2.0);
+            ui.weak(t("Over this distance from an eave or the end of a ledge the snow comes down to nothing."));
+            ui.checkbox(&mut g.sakhal, t("Snow textures of Sakhal"));
+            ui.weak(t("Sakhal is part of the Frostline DLC. Without this the snow has its own texture, packed with the map."));
+        }
     }
     sample
 }
@@ -1416,6 +1425,7 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::Trench(_) => ("Z", Color32::from_rgb(104, 86, 62)),
         GeneratorKind::Trail(_) => ("T", Color32::from_rgb(138, 104, 62)),
         GeneratorKind::BendLine(_) => ("B", Color32::from_rgb(84, 110, 128)),
+        GeneratorKind::Snow(_) => ("S", Color32::from_rgb(120, 140, 160)),
     }
 }
 
@@ -1473,7 +1483,7 @@ pub(crate) fn preview_of(app: &App, kind: &GeneratorKind) -> Preview {
     };
     match model {
         Some(m) => Preview::Model(ObjectStore::normalize_path(&m)),
-        None if matches!(kind, GeneratorKind::Forest(_) | GeneratorKind::Scatter(_) | GeneratorKind::Settlement(_) | GeneratorKind::Fence(_) | GeneratorKind::PowerLine(_) | GeneratorKind::Area(_) | GeneratorKind::Line(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Coast(_) | GeneratorKind::Fields(_) | GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::Dressing(_) | GeneratorKind::Orchard(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Wetland(_) | GeneratorKind::Roadblock(_) | GeneratorKind::GridArea(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::BendLine(_)) => Preview::Nothing,
+        None if matches!(kind, GeneratorKind::Forest(_) | GeneratorKind::Scatter(_) | GeneratorKind::Settlement(_) | GeneratorKind::Fence(_) | GeneratorKind::PowerLine(_) | GeneratorKind::Area(_) | GeneratorKind::Line(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Coast(_) | GeneratorKind::Fields(_) | GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::Dressing(_) | GeneratorKind::Orchard(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Wetland(_) | GeneratorKind::Roadblock(_) | GeneratorKind::GridArea(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::BendLine(_) | GeneratorKind::Snow(_)) => Preview::Nothing,
         None => {
             let key = match kind {
                 GeneratorKind::Terrain(p) => format!("terrain {p:?}"),
@@ -2626,7 +2636,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 }) as Finish)
             });
         }
-        kind @ (GeneratorKind::Wrecks(_) | GeneratorKind::Dressing(_)) => run_dressing(app, id, label, kind, &g_target, polygons),
+        kind @ (GeneratorKind::Wrecks(_) | GeneratorKind::Dressing(_) | GeneratorKind::Snow(_)) => run_dressing(app, id, label, kind, &g_target, polygons),
         GeneratorKind::Roadside(mut g) => {
             g.plants = g.plants.resolved(&presets);
             g.signs = g.signs.resolved(&presets);
@@ -2873,6 +2883,28 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
                 let objects = dz_core::dressing::dress_objects(&mut lite, &db, &g, &buildings, &taken, &roads, job)?;
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| { store_generated(a, id, models, objects); }) as Finish)
+            });
+        }
+        GeneratorKind::Snow(g) => {
+            let root = app.settings.tools.work_drive.clone();
+            if !root.is_dir() {
+                app.warn(t("Set the work drive in the settings first"));
+                return;
+            }
+            let (area, _) = area_bounds(&polygons, world.meta.size_m());
+            let buildings = dz_core::snow::buildings(world, &db, area.as_ref());
+            if buildings.is_empty() {
+                app.warn(t("There are no buildings here to cover with snow"));
+                return;
+            }
+            app.spawn(label, move |job| {
+                let objects = dz_core::snow::snow_objects(&mut lite, &db, &g, &buildings, &root, job)?;
+                let models = model_list(&lite);
+                let none = objects.is_empty();
+                Ok(Box::new(move |a: &mut App| {
+                    store_generated(a, id, models, objects);
+                    if none { a.warn(t("No roof here is flat enough to hold snow")); }
+                }) as Finish)
             });
         }
         _ => {}

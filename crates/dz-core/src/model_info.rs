@@ -526,6 +526,11 @@ impl ModelDb {
         self.cache.lock().unwrap().insert(model.to_string(), info);
         info
     }
+    /// Reads a model again next time it is asked for, after its file was written.
+    pub fn forget(&self, model: &str) {
+        self.cache.lock().unwrap().remove(model);
+        self.visual.lock().unwrap().remove(model);
+    }
     /// Makes a model known without a file, for tests.
     #[cfg(test)]
     pub(crate) fn put(&self, model: &str, info: ModelInfo) {

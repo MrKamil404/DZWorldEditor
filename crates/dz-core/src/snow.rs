@@ -23,7 +23,21 @@
 //!   cannot be seen through from the side.
 //! * The model is counted from the origin of the building's model: a binarised model is stored
 //!   round its centre, which `ModelInfo::center` gives, so its points are moved by it.
+//!
+//! The generator "Snow on buildings" writes one snow model per kind of building into
+//! `P:\<map id>\generated_snow` (with its texture and materials in `data`) and places it with
+//! each building. Build packs that folder; the export makes models that are missing again.
 use crate::model_info::ModelDb;
+use crate::objects::Obj;
+use crate::shapes::PolygonIndex;
+use crate::world::World;
+use crate::Job;
+use anyhow::Result;
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// How the snow lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -540,6 +554,245 @@ pub fn model_triangles(db: &ModelDb, model: &str) -> Option<Vec<[[f32; 3]; 3]>> 
     (!out.is_empty()).then_some(out)
 }
 
+/// The folder of the map (`P:\<map id>\generated_snow`) the snow models are written to. It is
+/// packed into a PBO of its own at Build (`build::MAP_PARTS`).
+pub const FOLDER: &str = "generated_snow";
+
+/// The generator "Snow on buildings": a cover of snow on every building in its area.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SnowGen {
+    /// Metres of snow on flat roofs.
+    pub depth: f32,
+    /// Degrees; steeper roofs hold no snow.
+    pub max_slope: f32,
+    /// Metres from an edge to where the snow is at its full depth.
+    pub edge: f32,
+    /// The snow textures of Sakhal instead of the map's own (Sakhal is part of the Frostline DLC).
+    pub sakhal: bool,
+}
+
+impl Default for SnowGen {
+    fn default() -> SnowGen {
+        let s = SnowSettings::default();
+        SnowGen { depth: s.depth, max_slope: s.max_slope, edge: s.edge, sakhal: false }
+    }
+}
+
+impl SnowGen {
+    pub fn settings(&self) -> SnowSettings {
+        SnowSettings { depth: self.depth.clamp(0.01, 2.0), max_slope: self.max_slope.clamp(1.0, 85.0), edge: self.edge.clamp(0.0, 5.0) }
+    }
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// The model of the snow on `building` (a path on the work drive) made with `g`: named after the
+/// building and the settings, so another depth makes another model and the same one is made once.
+pub fn model_name(map_id: &str, building: &str, g: &SnowGen) -> String {
+    let building = crate::objects::ObjectStore::normalize_path(building);
+    let stem = building.rsplit('\\').next().unwrap_or(&building).trim_end_matches(".p3d");
+    let s = g.settings();
+    let key = format!("{building}|{}|{}|{}|{}|{}", s.depth, s.max_slope, s.edge, g.sakhal, VERSION);
+    format!("{}\\{FOLDER}\\{stem}_{:08x}.p3d", map_id.to_ascii_lowercase(), fnv(key.as_bytes()) as u32)
+}
+
+/// Bumped when the way the cover is made changes, so models of earlier versions are made again.
+const VERSION: u32 = 1;
+
+/// Whether `model` is a snow model made by this generator.
+pub fn is_snow(model: &str) -> bool {
+    let m = crate::objects::ObjectStore::normalize_path(model);
+    m.contains(&format!("\\{FOLDER}\\"))
+}
+
+/// The buildings of a world that can hold snow, with their models, inside `area`: houses, halls,
+/// sheds and towers, not walls, piles, ruins or props.
+pub fn buildings(w: &World, db: &ModelDb, area: Option<&PolygonIndex>) -> Vec<(Obj, String)> {
+    w.objects
+        .iter()
+        .filter(|(_, o)| w.object_exported(o) && area.is_none_or(|a| a.contains(o.x, o.z)))
+        .filter_map(|(_, o)| {
+            let path = w.objects.model_path(o);
+            (!is_snow(path) && crate::world::object_group(path) == Some(1) && crate::check::is_house(path, &db.get(path))).then(|| (*o, path.to_string()))
+        })
+        .collect()
+}
+
+/// The look of the snow of a map: its own texture and material, or those of Sakhal.
+fn look(map_id: &str, sakhal: bool) -> SnowLook {
+    let data = format!("{}\\{FOLDER}\\data", map_id.to_ascii_lowercase());
+    if sakhal {
+        SnowLook { texture: SAKHAL_SNOW.into(), material: format!("{data}\\snow_sakhal.rvmat"), tile: 4.0 }
+    } else {
+        SnowLook { texture: format!("{data}\\snow_co.paa"), material: format!("{data}\\snow.rvmat"), tile: 4.0 }
+    }
+}
+
+/// A picture of snow that repeats without seams: white with a blue tint, a few soft dents and
+/// fine grain.
+fn snow_picture(size: usize) -> Vec<u8> {
+    // Value noise on a grid that wraps round, `cells` across.
+    let noise = |x: f32, y: f32, cells: usize, seed: u64| -> f32 {
+        let value = |i: usize, j: usize| {
+            let h = fnv(&[(i % cells) as u64, (j % cells) as u64, seed].map(|v| v.to_le_bytes()).concat());
+            (h >> 40) as f32 / (1u64 << 24) as f32
+        };
+        let (fx, fy) = (x * cells as f32, y * cells as f32);
+        let (i, j) = (fx.floor() as usize, fy.floor() as usize);
+        let (tx, ty) = (fx - i as f32, fy - j as f32);
+        let (sx, sy) = (tx * tx * (3.0 - 2.0 * tx), ty * ty * (3.0 - 2.0 * ty));
+        let top = value(i, j) * (1.0 - sx) + value(i + 1, j) * sx;
+        let bottom = value(i, j + 1) * (1.0 - sx) + value(i + 1, j + 1) * sx;
+        top * (1.0 - sy) + bottom * sy
+    };
+    let mut out = Vec::with_capacity(size * size * 4);
+    for y in 0..size {
+        for x in 0..size {
+            let (u, v) = (x as f32 / size as f32, y as f32 / size as f32);
+            let soft = noise(u, v, 4, 1) * 0.5 + noise(u, v, 8, 2) * 0.3 + noise(u, v, 16, 3) * 0.2;
+            let grain = noise(u, v, 128, 4);
+            let shade = 0.84 + (soft - 0.5) * 0.06 + (grain - 0.5) * 0.03;
+            let c = |base: f32| (base * shade * 255.0).clamp(0.0, 255.0) as u8;
+            out.extend([c(0.95), c(0.97), c(1.0), 255]);
+        }
+    }
+    out
+}
+
+/// Writes the textures and materials of the snow and the folder's config into `dir`
+/// (`P:\<map id>\generated_snow`), where they are not there as they should be already.
+fn write_look(dir: &Path, map_id: &str) -> Result<()> {
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data)?;
+    let flat = "#(argb,8,8,3)color(0.5,0.5,1,1,NOHQ)";
+    let files: [(&str, Box<dyn Fn() -> Vec<u8>>); 3] = [
+        ("snow_co.paa", Box::new(|| crate::paa_write::encode(&snow_picture(256), 256, 256, crate::paa_write::Format::Dxt1))),
+        ("snow.rvmat", Box::new(move || crate::road_net::structure::snow_material(flat).into_bytes())),
+        ("snow_sakhal.rvmat", Box::new(|| crate::road_net::structure::snow_material(SAKHAL_SNOW_NORMAL).into_bytes())),
+    ];
+    for (name, make) in files {
+        let file = data.join(name);
+        let bytes = make();
+        if std::fs::read(&file).ok().as_ref() != Some(&bytes) {
+            crate::fsutil::atomic_write(&file, &bytes)?;
+        }
+    }
+    let config = format!(
+        "class CfgPatches\n{{\n\tclass {}_{FOLDER}\n\t{{\n\t\tunits[]={{}};\n\t\tweapons[]={{}};\n\t\trequiredVersion=0.1;\n\t\trequiredAddons[]={{\"DZ_Data\"}};\n\t}};\n}};\n",
+        map_id
+    );
+    let file = dir.join("config.cpp");
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(config.as_str()) {
+        crate::fsutil::atomic_write(&file, config.as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Makes the snow model `name` for `building` on the work drive `root`, unless it is there.
+/// Returns whether there is one: a building no snow can lie on gets none.
+fn make_model(db: &ModelDb, root: &Path, map_id: &str, name: &str, building: &str, g: &SnowGen) -> Result<bool> {
+    let file = root.join(name.replace('\\', "/"));
+    if file.is_file() {
+        return Ok(true);
+    }
+    let Some(triangles) = model_triangles(db, building) else { return Ok(false) };
+    let lods = snow_lods(&triangles, &g.settings());
+    if lods.is_empty() {
+        return Ok(false);
+    }
+    let bytes = snow_model(&lods, &look(map_id, g.sakhal)).write();
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    crate::fsutil::atomic_write(&file, &bytes)?;
+    db.forget(name);
+    Ok(true)
+}
+
+/// Puts snow on `buildings`: writes a snow model for each kind of building into the map's folder
+/// on the work drive `root` (those made before with the same settings are kept), and returns an
+/// object of it for each building, standing just as the building does.
+pub fn snow_objects(w: &mut World, db: &ModelDb, g: &SnowGen, buildings: &[(Obj, String)], root: &Path, job: &Job) -> Result<Vec<Obj>> {
+    let map_id = w.meta.map_id.clone();
+    anyhow::ensure!(!map_id.is_empty(), "The map has no id yet");
+    anyhow::ensure!(root.is_dir(), "Work drive {} is not available", root.display());
+    let dir = root.join(&map_id).join(FOLDER);
+    write_look(&dir, &map_id)?;
+    let kinds: BTreeSet<&str> = buildings.iter().map(|(_, m)| m.as_str()).collect();
+    let kinds: Vec<&str> = kinds.into_iter().collect();
+    let done = AtomicUsize::new(0);
+    let made: Vec<(String, Option<String>)> = kinds
+        .par_iter()
+        .map(|&building| -> Result<(String, Option<String>)> {
+            job.check()?;
+            let name = model_name(&map_id, building, g);
+            let has = make_model(db, root, &map_id, &name, building, g)?;
+            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+            job.set_progress(n as f32 / kinds.len() as f32);
+            Ok((building.to_string(), has.then_some(name)))
+        })
+        .collect::<Result<_>>()?;
+    let made: HashMap<String, String> = made.into_iter().filter_map(|(b, n)| n.map(|n| (b, n))).collect();
+    let mut out = Vec::new();
+    for (o, building) in buildings {
+        if let Some(name) = made.get(building) {
+            out.push(Obj { model: w.objects.intern(name), ..*o });
+        }
+    }
+    Ok(out)
+}
+
+/// Before the map is written: makes the snow models the map's objects use that are not on the work
+/// drive `root` (made on another computer, or deleted), from the building each stands on and the
+/// settings of its generator, and takes away the snow models no object uses any more. With no
+/// snow left, the folder goes, so Build leaves its PBO out. Returns the models made.
+pub fn write_models(w: &World, db: &ModelDb, root: &Path) -> Result<usize> {
+    let map_id = &w.meta.map_id;
+    let dir = root.join(map_id).join(FOLDER);
+    let used: HashSet<String> = w.objects.iter().filter(|(_, o)| w.object_exported(o)).map(|(_, o)| w.objects.model_path(o)).filter(|m| is_snow(m)).map(str::to_string).collect();
+    if used.is_empty() {
+        if dir.is_dir() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        return Ok(0);
+    }
+    write_look(&dir, map_id)?;
+    // The buildings by where they stand, to find the one under each snow model.
+    let key = |o: &Obj| ((o.x * 100.0).round() as i64, (o.z * 100.0).round() as i64);
+    let mut at: HashMap<(i64, i64), Vec<&str>> = HashMap::new();
+    for (_, o) in w.objects.iter() {
+        let path = w.objects.model_path(o);
+        if !is_snow(path) {
+            at.entry(key(o)).or_default().push(path);
+        }
+    }
+    let mut todo: HashMap<String, (String, SnowGen)> = HashMap::new();
+    for gen in &w.generators {
+        let crate::library::GeneratorKind::Snow(g) = &gen.kind else { continue };
+        for o in gen.objects.iter().filter_map(|&i| w.objects.get(i)) {
+            let name = w.objects.model_path(o);
+            if !is_snow(name) || todo.contains_key(name) || root.join(name.replace('\\', "/")).is_file() {
+                continue;
+            }
+            if let Some(building) = at.get(&key(o)).into_iter().flatten().find(|b| model_name(map_id, b, g) == name) {
+                todo.insert(name.to_string(), (building.to_string(), g.clone()));
+            }
+        }
+    }
+    let made = todo.par_iter().map(|(name, (building, g))| make_model(db, root, map_id, name, building, g)).collect::<Result<Vec<bool>>>()?;
+    // Models of earlier settings.
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.ends_with(".p3d") && !used.contains(&format!("{}\\{FOLDER}\\{name}", map_id.to_ascii_lowercase())) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    Ok(made.into_iter().filter(|m| *m).count())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -648,6 +901,71 @@ mod tests {
         // Walls only.
         let wall = vec![[[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 3.0, 0.0]]];
         assert!(snow_mesh(&wall, &SnowSettings::default(), 0.1).triangles.is_empty());
+    }
+
+    #[test]
+    fn the_generator_writes_snow_into_the_map_and_the_export_keeps_it_as_the_objects_need() {
+        let root = tempfile::tempdir().unwrap();
+        // A house of 6 by 8 m with a flat roof, as a source model on the work drive.
+        let mut lod = forest_core::mlod::Lod::new(1.0);
+        for t in cuboid([-3.0, 0.0, -4.0], [3.0, 4.0, 4.0]) {
+            lod.add_triangles(&t, &[[0.0; 2]; 3], &[[0, 1, 2]], 0, "", "");
+        }
+        let mut house = forest_core::mlod::Model::default();
+        house.lods.push(lod);
+        let building = r"dz\structures\residential\test_house.p3d";
+        let file = root.path().join(building.replace('\\', "/"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, house.write()).unwrap();
+        let db = ModelDb::new(root.path());
+        let mut w = World::new(crate::world::WorldMeta::new("Test", 64, 2.0), 0.0);
+        let model = w.objects.intern(building);
+        let at = Obj { x: 30.0, z: 40.0, elevation: 0.5, yaw: 30.0, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: 0 };
+        w.objects.insert(at);
+
+        let found = buildings(&w, &db, None);
+        assert_eq!(found.len(), 1);
+        let g = SnowGen { depth: 0.3, ..Default::default() };
+        let snow = snow_objects(&mut w, &db, &g, &found, root.path(), &Job::default()).unwrap();
+        assert_eq!(snow.len(), 1);
+        // It stands just as the house does.
+        assert_eq!(Obj { model, ..snow[0] }, at);
+        let name = w.objects.models[snow[0].model as usize].path.clone();
+        assert_eq!(name, model_name("Test", building, &g));
+        assert!(is_snow(&name) && name.starts_with(r"test\generated_snow\test_house_"), "{name}");
+        let dir = root.path().join("Test").join(FOLDER);
+        for f in ["config.cpp", "data/snow_co.paa", "data/snow.rvmat", "data/snow_sakhal.rvmat"] {
+            assert!(dir.join(f).is_file(), "{f}");
+        }
+        let p3d = root.path().join(name.replace('\\', "/"));
+        let read = dayz_road_tool::mesh3d::parse(&std::fs::read(&p3d).unwrap()).unwrap();
+        let top = read.surfaces.iter().flat_map(|s| s.positions.iter()).map(|p| p[1]).fold(0.0f32, f32::max);
+        assert!((top - 4.3).abs() < 0.01, "{top}");
+        // The snow is not a building to cover again, and another depth is another model.
+        let id = w.objects.insert(snow[0]);
+        assert_eq!(buildings(&w, &db, None).len(), 1);
+        assert_ne!(model_name("Test", building, &SnowGen { depth: 0.2, ..g.clone() }), name);
+
+        // The export makes a model that is missing again from the house under it.
+        w.generators.push(crate::library::GeneratorInstance {
+            id: 1,
+            name: "Snow".into(),
+            kind: crate::library::GeneratorKind::Snow(g.clone()),
+            target: crate::library::GenTarget::Map,
+            objects: vec![id],
+            modifier: None,
+            removed: Vec::new(),
+            mask_modifier: None,
+        });
+        std::fs::remove_file(&p3d).unwrap();
+        std::fs::write(dir.join("old_snow.p3d"), b"x").unwrap();
+        assert_eq!(write_models(&w, &db, root.path()).unwrap(), 1);
+        assert!(p3d.is_file());
+        assert!(!dir.join("old_snow.p3d").exists(), "models no object uses go");
+        // With no snow left on the map, the folder goes, so Build leaves its PBO out.
+        w.objects.remove(id);
+        assert_eq!(write_models(&w, &db, root.path()).unwrap(), 0);
+        assert!(!dir.exists());
     }
 }
 

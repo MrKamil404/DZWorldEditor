@@ -1077,6 +1077,10 @@ fn run_within(w: &World, db: &ModelDb, opts: &ExportOptions, job: &Job, max_mate
             material_index[(*j * land + *i) as usize] = *m;
         }
         let elevations: Vec<f32> = w.height.data.par_iter().map(|h| h - w.meta.sea_level).collect();
+        let snow = crate::snow::write_models(w, db, &opts.root)?;
+        if snow > 0 {
+            job.log(format!("{snow} snow models made again in {}.", crate::snow::FOLDER));
+        }
         let (mut objects, mut missing) = wrp_objects(w, db);
         let (generated, signs_missing) = generated_road_objects(w, db, &opts.root, objects.len() as u32)?;
         objects.extend(generated);
