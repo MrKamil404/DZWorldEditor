@@ -183,6 +183,13 @@ pub struct FenceGen {
     /// Lines of fences laid before, filled in when the generator runs.
     #[serde(skip)]
     pub laid_before: Vec<Vec<[f32; 2]>>,
+    /// Ends each stretch with shorter pieces that fit what is left, instead of pushing all its
+    /// pieces over each other. They come from the pieces of the fence, the same fence in other
+    /// lengths on the work drive, and `short_piece`.
+    #[serde(default)]
+    pub fill_with_shorter: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub short_piece: String,
 }
 
 fn yes() -> bool {
@@ -272,7 +279,7 @@ impl FenceOpening {
 
 impl Default for FenceGen {
     fn default() -> Self {
-        Self { model: r"dz\structures\walls\wall_cnc_5.p3d".into(), preset: None, resolved: Vec::new(), spacing: 0.0, yaw_offset: 0.0, random_rotation: false, follow_slope: true, join_corners: true, start_model: String::new(), end_model: String::new(), flip_start: false, flip_end: false, ends_inside: false, close_corners: false, corner_model: String::new(), corner_by_hand: false, corner_reach: [0.0; 2], seed: 1, line: LineOptions::default(), openings: Vec::new(), road_gate: None, roads: Vec::new(), one_fence_on_shared_borders: true, laid_before: Vec::new() }
+        Self { model: r"dz\structures\walls\wall_cnc_5.p3d".into(), preset: None, resolved: Vec::new(), spacing: 0.0, yaw_offset: 0.0, random_rotation: false, follow_slope: true, join_corners: true, start_model: String::new(), end_model: String::new(), flip_start: false, flip_end: false, ends_inside: false, close_corners: false, corner_model: String::new(), corner_by_hand: false, corner_reach: [0.0; 2], seed: 1, line: LineOptions::default(), openings: Vec::new(), road_gate: None, roads: Vec::new(), one_fence_on_shared_borders: true, laid_before: Vec::new(), fill_with_shorter: false, short_piece: String::new() }
     }
 }
 

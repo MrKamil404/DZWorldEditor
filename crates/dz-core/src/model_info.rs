@@ -540,6 +540,10 @@ impl ModelDb {
     pub fn damaged_variants(&self, model: &str) -> Vec<String> {
         damaged_variants(&self.root, model)
     }
+    /// The same wall or fence in other lengths next to it on the work drive. See [`length_variants`].
+    pub fn length_variants(&self, model: &str) -> Vec<String> {
+        length_variants(&self.root, model)
+    }
 }
 
 /// The damaged copies of a wall or fence that BI ships next to it, spelled as on the disk. They
@@ -560,6 +564,32 @@ pub fn damaged_variants(root: &Path, model: &str) -> Vec<String> {
             out.push(f);
         }
     }
+    out
+}
+
+/// The pieces of the same wall or fence in other lengths or looks, next to it on the disk and
+/// spelled as there: those whose name differs only in one number, such as `wall_fen3_8` for
+/// `wall_fen3_4`, or `wall_indfnc_3` for `wall_indfnc_9`.
+pub fn length_variants(root: &Path, model: &str) -> Vec<String> {
+    let (folder, file) = split_model(model);
+    let lower = file.to_ascii_lowercase();
+    let stem = lower.strip_suffix(".p3d").unwrap_or(&lower);
+    let parts: Vec<&str> = stem.split('_').collect();
+    let number = |p: &str| { let d = p.strip_suffix('m').unwrap_or(p); !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()) };
+    if !parts.iter().skip(1).any(|p| number(p)) {
+        return Vec::new();
+    }
+    let Ok(dir) = std::fs::read_dir(root.join(folder.replace('\\', "/"))) else { return Vec::new() };
+    let mut out: Vec<String> = dir.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| {
+        let l = n.to_ascii_lowercase();
+        let Some(other) = l.strip_suffix(".p3d") else { return false };
+        let theirs: Vec<&str> = other.split('_').collect();
+        theirs.len() == parts.len() && other != stem && {
+            let differ: Vec<usize> = (0..parts.len()).filter(|&i| parts[i] != theirs[i]).collect();
+            differ.len() == 1 && differ[0] > 0 && number(parts[differ[0]]) && number(theirs[differ[0]])
+        }
+    }).map(|n| format!("{folder}{n}")).collect();
+    out.sort();
     out
 }
 
@@ -664,6 +694,19 @@ mod tests {
         assert!(is_damaged_copy(r"dz\walls\Wall_IndCnc3_1_D.p3d", r"dz\walls\Wall_IndCnc3_1_4.p3d"));
         assert!(is_damaged_copy(r"dz\walls\Wall_VilVar2_4_D.p3d", r"dz\walls\Wall_VilVar2_4_2.p3d"));
     }
+    #[test]
+    fn other_lengths_of_a_fence_are_found_next_to_it() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("dz/walls")).unwrap();
+        for f in ["Wall_IndFnc_3.p3d", "Wall_IndFnc_9.p3d", "Wall_IndFnc_3_D.p3d", "Wall_IndFnc_Pole.p3d", "Wall_IndCnc3_1_4.p3d", "Wall_IndCnc3_2_4.p3d", "Wall_IndCnc3_1_D.p3d", "wall_stone.p3d"] {
+            std::fs::write(root.path().join("dz/walls").join(f), b"").unwrap();
+        }
+        let other = |m: &str| length_variants(root.path(), &format!(r"dz\walls\{m}"));
+        assert_eq!(other("wall_indfnc_9.p3d"), vec![r"dz\walls\Wall_IndFnc_3.p3d"]);
+        assert_eq!(other("wall_indcnc3_1_4.p3d"), vec![r"dz\walls\Wall_IndCnc3_2_4.p3d"]);
+        assert!(other("wall_stone.p3d").is_empty());
+    }
+
     #[test]
     fn a_wall_with_a_pillar_is_thicker_at_that_end() {
         // Two boxes as triangles: a 0.7 m pillar at x -3..-2.3 and a 0.3 m slab on to x 3.

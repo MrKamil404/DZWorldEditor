@@ -2523,6 +2523,92 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
     };
     // From one end of a piece to the next, never standing still whatever the overlap.
     let pitch = |p: &Piece| (p.length + g.spacing).max(0.2);
+    // Shorter pieces that end a stretch: the piece chosen by hand, the other pieces of the preset
+    // and the same fence in other lengths on the work drive; never a damaged one. They follow the
+    // fence's own pieces in their numbering.
+    let fillers: Vec<Piece> = if g.fill_with_shorter && !pieces.is_empty() {
+        let norm = crate::objects::ObjectStore::normalize_path;
+        let own: Vec<String> = used.iter().map(|u| norm(&u.0)).collect();
+        let mut names: Vec<String> = std::iter::once(g.short_piece.trim().to_string()).filter(|m| !m.is_empty()).collect();
+        names.extend(list.iter().map(|m| m.0.trim().to_string()));
+        for u in &used {
+            names.extend(db.length_variants(&norm(&u.0)));
+        }
+        let mut seen = own.clone();
+        let mut out = Vec::new();
+        for n in names {
+            let key = norm(&n);
+            if n.is_empty() || seen.contains(&key) || own.iter().any(|o| crate::model_info::is_damaged_copy(&key, o)) {
+                continue;
+            }
+            seen.push(key);
+            out.push(piece_of(w, &n, 0.0));
+        }
+        out
+    } else {
+        Vec::new()
+    };
+    let n_own = pieces.len();
+    let piece_at = |i: usize| if i < n_own { &pieces[i] } else { &fillers[i - n_own] };
+    // One of each length, longest first and the fence's own pieces before the others.
+    let mut longest: Vec<usize> = Vec::new();
+    let mut by_length: Vec<usize> = (0..n_own + fillers.len()).collect();
+    by_length.sort_by(|a, b| piece_at(*b).length.total_cmp(&piece_at(*a).length).then(a.cmp(b)));
+    for i in by_length {
+        if !longest.iter().any(|&j| (piece_at(j).length - piece_at(i).length).abs() < 0.02) {
+            longest.push(i);
+        }
+    }
+    const FIT: f32 = 0.15;
+    let lengths: Vec<f32> = longest.iter().map(|&i| piece_at(i).length).collect();
+    let pitches: Vec<f32> = longest.iter().map(|&i| pitch(piece_at(i))).collect();
+    // Drops the pieces of `chosen` that run past `len`, then up to three more, until the fewest
+    // pieces that fit end the stretch. False when no way fits.
+    let fill = |chosen: &mut Vec<usize>, len: f32| -> bool {
+        let mut base = chosen.clone();
+        let start = |c: &[usize]| c.iter().map(|i| pitch(piece_at(*i))).sum::<f32>();
+        while !base.is_empty() && start(&base[..base.len() - 1]) + piece_at(base[base.len() - 1]).length > len + FIT {
+            base.pop();
+        }
+        for _ in 0..4 {
+            let ends = base.last().map_or(0.0, |&i| start(&base[..base.len() - 1]) + piece_at(i).length);
+            if !base.is_empty() && (ends - len).abs() <= FIT {
+                *chosen = base;
+                return true;
+            }
+            let mut best = None;
+            fill_rest(&lengths, &pitches, start(&base), len, 0, 6, &mut Vec::new(), &mut best);
+            if let Some(rest) = best {
+                base.extend(rest.into_iter().map(|c| longest[c]));
+                *chosen = base;
+                return true;
+            }
+            if base.pop().is_none() {
+                break;
+            }
+        }
+        false
+    };
+    // The fewest pieces, of `lengths` and `pitches` (longest first), that starting at `start`
+    // end within FIT of `len`, in at most `depth` pieces.
+    fn fill_rest(lengths: &[f32], pitches: &[f32], start: f32, len: f32, from: usize, depth: usize, trial: &mut Vec<usize>, best: &mut Option<Vec<usize>>) {
+        for c in from..lengths.len() {
+            if best.as_ref().is_some_and(|b: &Vec<usize>| b.len() <= trial.len() + 1) {
+                return;
+            }
+            let end = start + lengths[c];
+            if end > len + FIT {
+                continue;
+            }
+            trial.push(c);
+            if (end - len).abs() <= FIT {
+                *best = Some(trial.clone());
+            } else if depth > 1 {
+                fill_rest(lengths, pitches, start + pitches[c], len, c, depth - 1, trial, best);
+            }
+            trial.pop();
+        }
+    }
     // One piece, spanning from `a` to `b`.
     fn place(w: &World, g: &crate::library::FenceGen, out: &mut Vec<Obj>, rng: &mut StdRng, p: &Piece, a: [f32; 2], b: [f32; 2]) {
         let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
@@ -2634,20 +2720,23 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
                 if covered >= len || chosen.len() > 200_000 { break; }
                 covered += g.spacing.max(0.2 - pieces[i].length);
             }
+            if !fillers.is_empty() {
+                fill(&mut chosen, len);
+            }
             let Some(&last) = chosen.last() else { break };
             if chosen.len() == 1 {
                 let middle = [(s[0][0] + s[1][0]) * 0.5, (s[0][1] + s[1][1]) * 0.5];
-                let half = pieces[last].length * 0.5;
+                let half = piece_at(last).length * 0.5;
                 let (a, b) = ([middle[0] - ux * half, middle[1] - uz * half], [middle[0] + ux * half, middle[1] + uz * half]);
                 laid.push((out.len(), last, a, b));
-                place(w, g, &mut out, &mut rng, &pieces[last], a, b);
+                place(w, g, &mut out, &mut rng, piece_at(last), a, b);
                 continue;
             }
-            let nominal: f32 = chosen[..chosen.len() - 1].iter().map(|i| pitch(&pieces[*i])).sum();
-            let squeeze = (len - pieces[last].length) / nominal.max(0.01);
+            let nominal: f32 = chosen[..chosen.len() - 1].iter().map(|i| pitch(piece_at(*i))).sum();
+            let squeeze = (len - piece_at(last).length) / nominal.max(0.01);
             let mut t = 0.0;
             for i in chosen {
-                let p = &pieces[i];
+                let p = piece_at(i);
                 let (a, b) = ([s[0][0] + ux * t, s[0][1] + uz * t], [s[0][0] + ux * (t + p.length), s[0][1] + uz * (t + p.length)]);
                 laid.push((out.len(), i, a, b));
                 place(w, g, &mut out, &mut rng, p, a, b);
@@ -2660,6 +2749,25 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
         let mut guard = 0;
         while let (true, Some(k)) = (i + 1 < line.len() && guard < 400_000, choose(&mut rng)) {
             guard += 1;
+            // Near the end, the last pieces are chosen together so they end on it.
+            if !fillers.is_empty() {
+                let rest = (line[i + 1][0] - from[0]).hypot(line[i + 1][1] - from[1]) + line[i + 1..].windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum::<f32>();
+                let mut plan = Vec::new();
+                if rest <= pitches.first().copied().unwrap_or(0.0) * 4.0 && fill(&mut plan, rest) {
+                    for f in plan {
+                        let q = piece_at(f);
+                        let (to, at) = chord(line, from, i, q.length).unwrap_or((*line.last().unwrap(), line.len() - 2));
+                        laid.push((out.len(), f, from, to));
+                        place(w, g, &mut out, &mut rng, q, from, to);
+                        (from, i) = (to, at);
+                        let gap = g.spacing.max(0.2 - q.length);
+                        if gap > 0.0 {
+                            if let Some((next, j)) = chord(line, from, i, gap) { (from, i) = (next, j); }
+                        }
+                    }
+                    break;
+                }
+            }
             let p = &pieces[k];
             match chord(line, from, i, p.length) {
                 Some((to, at)) => {
@@ -2681,8 +2789,28 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
                     }
                 }
                 None => {
-                    // The last, shorter stretch: one more piece ending on the line's end.
                     let end = *line.last().unwrap();
+                    // The last, shorter stretch: shorter pieces that fit it, one after another.
+                    let left = |from: [f32; 2]| (end[0] - from[0]).hypot(end[1] - from[1]);
+                    while !fillers.is_empty() && left(from) > FIT {
+                        let Some(&f) = longest.iter().find(|&&f| piece_at(f).length <= left(from) + FIT) else { break };
+                        let q = piece_at(f);
+                        let to = chord(line, from, i, q.length.min(left(from))).map_or((end, line.len() - 2), |c| c);
+                        laid.push((out.len(), f, from, to.0));
+                        place(w, g, &mut out, &mut rng, q, from, to.0);
+                        (from, i) = (to.0, to.1);
+                        let gap = g.spacing.max(0.2 - q.length);
+                        if gap > 0.0 {
+                            match chord(line, from, i, gap) {
+                                Some((next, j)) => (from, i) = (next, j),
+                                None => from = end,
+                            }
+                        }
+                    }
+                    if !fillers.is_empty() && left(from) <= FIT {
+                        break;
+                    }
+                    // Else one more piece ending on the line's end.
                     let (dx, dz) = (end[0] - from[0], end[1] - from[1]);
                     let d = (dx * dx + dz * dz).sqrt();
                     if g.join_corners && d > p.length * 0.25 {
@@ -2719,7 +2847,8 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
             };
             for i in hit {
                 let (slot, k, a, b) = laid[i];
-                let path = used[k].0.trim();
+                // A shorter piece ending a stretch stays whole: the damaged pieces are longer.
+                let Some(path) = used.get(k).map(|u| u.0.trim()) else { continue };
                 let p = match &hand {
                     Some(h) => h,
                     None => {
@@ -3979,6 +4108,41 @@ mod tests {
         let g = FenceGen { openings: vec![crate::library::FenceOpening { upright: false, ..g.openings[0].clone() }], ..g };
         let objects = fence_objects(&mut hill, &db, &line, &g);
         assert!(objects.iter().filter(|o| hill.objects.models[o.model as usize].path == "gate.p3d").all(|o| o.pitch.abs() + o.roll.abs() > 1.0));
+    }
+
+    #[test]
+    fn shorter_pieces_end_a_stretch_instead_of_overlapping() {
+        use crate::library::{FenceGen, LineMode, LineOptions};
+        use crate::model_info::ModelInfo;
+        let db = crate::model_info::ModelDb::new("Z:/none");
+        let piece = |l: f32| ModelInfo { known: true, min: [-l * 0.5, 0.0, -0.1], max: [l * 0.5, 2.0, 0.1], ..Default::default() };
+        db.put("wall5.p3d", piece(5.0));
+        db.put("wall2.p3d", piece(2.0));
+        let line = [[0.0, 50.0], [21.0, 50.0]];
+        let lay = |g: &FenceGen| {
+            let mut w = World::new(crate::world::WorldMeta::new("F", 64, 4.0), 10.0);
+            let objects = fence_objects(&mut w, &db, &line, g);
+            let mut got: Vec<(String, f32)> = objects.iter().map(|o| (w.objects.models[o.model as usize].path.clone(), o.x)).collect();
+            got.sort_by(|a, b| a.1.total_cmp(&b.1));
+            got
+        };
+        // 21 m of 5 m pieces: five squeezed together, or three whole ones and three of 2 m.
+        let g = FenceGen { model: "wall5.p3d".into(), follow_slope: false, ..Default::default() };
+        assert_eq!(lay(&g).len(), 5);
+        let g = FenceGen { fill_with_shorter: true, short_piece: "wall2.p3d".into(), ..g };
+        let got = lay(&g);
+        let names: Vec<&str> = got.iter().map(|m| m.0.as_str()).collect();
+        assert_eq!(names, ["wall5.p3d", "wall5.p3d", "wall5.p3d", "wall2.p3d", "wall2.p3d", "wall2.p3d"]);
+        // End to end, without overlapping: middles at 2.5, 7.5, 12.5, 16, 18 and 20.
+        let middles: Vec<f32> = got.iter().map(|m| (m.1 * 10.0).round() / 10.0).collect();
+        assert_eq!(middles, [2.5, 7.5, 12.5, 16.0, 18.0, 20.0]);
+        // Along a curve the last stretch takes the shorter pieces too.
+        let g = FenceGen { join_corners: false, line: LineOptions { mode: LineMode::Polyline, offset: 0.0 }, ..g };
+        let got = lay(&g);
+        assert_eq!(got.iter().filter(|m| m.0 == "wall2.p3d").count(), 3, "{got:?}");
+        // Without a piece that fits, the stretch is laid as before.
+        let g = FenceGen { short_piece: String::new(), ..g };
+        assert!(lay(&g).iter().all(|m| m.0 == "wall5.p3d"));
     }
 
     #[test]

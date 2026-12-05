@@ -3474,6 +3474,11 @@
   "pl": "Koniec",
   "ru": "Конец"
  },
+ "End stretches with shorter pieces": {
+  "de": "Abschnitte mit kürzeren Teilen beenden",
+  "pl": "Kończ odcinki krótszymi elementami",
+  "ru": "Заканчивать участки более короткими секциями"
+ },
  "Erase": {
   "de": "Radieren",
   "pl": "Wymazuj",
@@ -10754,6 +10759,11 @@
   "pl": "Morze i fale",
   "ru": "Море и волны"
  },
+ "Shorter piece": {
+  "de": "Kürzeres Teil",
+  "pl": "Krótszy element",
+  "ru": "Короткая секция"
+ },
  "Soft bushes": {
   "de": "Weiche Büsche",
   "pl": "Krzewy miękkie",
@@ -11413,6 +11423,11 @@
   "de": "Die Reihenfolge der usage- und value-Flags ist die Reihenfolge der Bits in areaflags.map.",
   "pl": "Kolejność flag usage i value to kolejność bitów w areaflags.map.",
   "ru": "Порядок флагов usage и value — это порядок битов areaflags.map."
+ },
+ "The other pieces of the preset and the same fence in other lengths from the game are used too.": {
+  "de": "Die anderen Teile der Vorlage und derselbe Zaun in anderen Längen aus dem Spiel werden auch verwendet.",
+  "pl": "Używane są też pozostałe elementy presetu i ten sam płot w innych długościach z gry.",
+  "ru": "Также используются другие секции пресета и тот же забор другой длины из игры."
  },
  "The paper map players carry and the tourist boards; empty fields keep those of the base world.": {
   "de": "Die Papierkarte der Spieler und die Touristentafeln; leere Felder behalten die der Basiswelt.",
@@ -12448,6 +12463,11 @@
   "de": "Wo Wasser fließt und sich sammelt: 0 trockene Kämme, 1 die feuchtesten Talböden. Die Ansicht zeigt es als Wasserfluss.",
   "pl": "Gdzie woda spływa i się zbiera: 0 suche grzbiety, 1 najwilgotniejsze dna dolin. Widok pokazuje to jako Przepływ wody.",
   "ru": "Где вода течёт и собирается: 0 — сухие гребни, 1 — самые влажные днища долин. Вид показывает это как «Поток воды»."
+ },
+ "Where whole pieces do not fit the end of a stretch, shorter ones fill it instead of all pieces being pushed over each other.": {
+  "de": "Wo ganze Teile nicht an das Ende eines Abschnitts passen, füllen kürzere ihn, statt alle Teile übereinanderzuschieben.",
+  "pl": "Gdy całe elementy nie mieszczą się na końcu odcinka, wypełniają go krótsze, zamiast nasuwać wszystkie elementy na siebie.",
+  "ru": "Если целые секции не помещаются в конце участка, его заполняют более короткие, а не все секции наезжают друг на друга."
  },
  "Which parts of the economy start, load, respawn and save.": {
   "de": "Welche Teile der Wirtschaft starten, laden, neu spawnen und speichern.",

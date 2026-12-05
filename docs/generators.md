@@ -149,6 +149,12 @@ vanilla layers for you.
   stands a post or corner piece (for example `Wall_IndVar1_Pole` or `Wall_CBrk_Corner`) on every
   corner and stops the pieces at its sides. Both can be used together.
 
+  *End stretches with shorter pieces* fills the end of each stretch, where a whole piece does not
+  fit, with shorter pieces instead of pushing all pieces over each other. They come from the
+  *Shorter piece* you choose, the other pieces of the preset, and the same fence in other lengths
+  from the game (`Wall_IndFnc_3` for `Wall_IndFnc_9`, `Wall_Fen3_4` for `Wall_Fen3_8`, ...).
+  When no combination fits, the stretch is laid as before.
+
   *One fence on shared borders* (on by default) lays a single fence where neighbouring plots
   meet. When a Fence generator works on a layer of plots, the first plot gets the fence on the
   border it shares with the next one. When two Fence generators meet, the older one keeps the
