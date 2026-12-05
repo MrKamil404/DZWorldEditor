@@ -1486,10 +1486,9 @@ pub fn settlement(w: &mut World, db: &crate::model_info::ModelDb, cx: f32, cz: f
         }
         streets.push(MapLine { name: format!("Street {}", s + 1), family: "street".into(), points, width: 6.0 });
     }
+    // Neighbouring yards that meet share one fence.
     let fence = crate::library::FenceGen { resolved: rule.fences.clone(), ..Default::default() };
-    for line in fenced {
-        objects.extend(fence_objects(w, db, &line, &fence));
-    }
+    objects.extend(fences_along(w, db, &fenced, &fence));
     Ok(Settlement { objects, streets, pads, yards })
 }
 
@@ -2195,6 +2194,84 @@ pub fn line_crossings(line: &[[f32; 2]], others: &[Vec<[f32; 2]>]) -> Vec<f32> {
     out
 }
 
+/// The stretches of a polyline, in metres from its start, that run along one of `others`: no
+/// further than `tolerance` from it and in line with it. Shorter ones, where lines only cross or
+/// touch at a corner, are left out.
+pub fn shared_ranges(line: &[[f32; 2]], others: &[Vec<[f32; 2]>], tolerance: f32) -> Vec<(f32, f32)> {
+    let bounds = |l: &[[f32; 2]]| l.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+    let own = bounds(line);
+    let near: Vec<&Vec<[f32; 2]>> = others.iter().filter(|o| {
+        let b = bounds(o);
+        b[0] <= own[2] + tolerance && b[2] >= own[0] - tolerance && b[1] <= own[3] + tolerance && b[3] >= own[1] - tolerance
+    }).collect();
+    let mut out: Vec<(f32, f32)> = Vec::new();
+    if near.is_empty() {
+        return out;
+    }
+    const STEP: f32 = 0.5;
+    let mut run = 0.0;
+    let mut open: Option<f32> = None;
+    for s in line.windows(2) {
+        let (dx, dz) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+        let len = dx.hypot(dz);
+        if len < 1e-4 {
+            continue;
+        }
+        let (ux, uz) = (dx / len, dz / len);
+        let steps = (len / STEP).ceil() as usize;
+        for k in 0..=steps {
+            let t = (k as f32 * STEP).min(len);
+            let p = [s[0][0] + ux * t, s[0][1] + uz * t];
+            let along = near.iter().any(|o| o.windows(2).any(|q| {
+                let (ex, ez) = (q[1][0] - q[0][0], q[1][1] - q[0][1]);
+                let el = ex.hypot(ez);
+                if el < 1e-4 || (ux * ex + uz * ez).abs() < el * 0.95 {
+                    return false;
+                }
+                // Beside the other line, not beyond its end in line with it.
+                let u = ((p[0] - q[0][0]) * ex + (p[1] - q[0][1]) * ez) / (el * el);
+                (0.0..=1.0).contains(&u) && (q[0][0] + ex * u - p[0]).hypot(q[0][1] + ez * u - p[1]) <= tolerance
+            }));
+            match (along, open) {
+                (true, None) => open = Some(run + t),
+                (false, Some(a)) => {
+                    out.push((a, run + t));
+                    open = None;
+                }
+                _ => {}
+            }
+        }
+        run += len;
+    }
+    if let Some(a) = open {
+        out.push((a, run));
+    }
+    // Joined where a corner of the line splits one stretch in two.
+    let mut joined: Vec<(f32, f32)> = Vec::new();
+    for r in out {
+        match joined.last_mut() {
+            Some(l) if r.0 - l.1 <= STEP * 1.5 => l.1 = l.1.max(r.1),
+            _ => joined.push(r),
+        }
+    }
+    joined.retain(|r| r.1 - r.0 >= 2.0);
+    joined
+}
+
+/// Fences along several lines, each left open where it runs along an earlier one or along
+/// `laid_before`, when the generator asks for one fence on shared borders.
+pub fn fences_along(w: &mut World, db: &crate::model_info::ModelDb, lines: &[Vec<[f32; 2]>], g: &crate::library::FenceGen) -> Vec<Obj> {
+    let mut g = g.clone();
+    let mut out = Vec::new();
+    for l in lines {
+        out.extend(fence_objects(w, db, l, &g));
+        if g.one_fence_on_shared_borders {
+            g.laid_before.push(prepare_line(l, &g.line));
+        }
+    }
+    out
+}
+
 /// Keeps the points that matter to a line's shape, to `tolerance` metres.
 pub fn simplify_line(points: &[[f32; 2]], tolerance: f32) -> Vec<[f32; 2]> {
     fn mark(p: &[[f32; 2]], a: usize, b: usize, t: f32, keep: &mut [bool]) {
@@ -2409,6 +2486,12 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
         }
         let at = o.at.clamp(width * 0.5, (length - width * 0.5).max(width * 0.5));
         openings.push((at - width * 0.5, at + width * 0.5, parts, o.upright));
+    }
+    // Where it runs along a fence laid before, that fence serves both sides. Lines moved to their
+    // right by an offset lie apart by twice the offset along a border two outlines share.
+    if g.one_fence_on_shared_borders && !g.laid_before.is_empty() {
+        let tolerance = 1.5 + 2.0 * g.line.offset.abs();
+        openings.extend(shared_ranges(&full, &g.laid_before, tolerance).into_iter().map(|(a, b)| (a, b, Vec::new(), true)));
     }
     openings.sort_by(|a, b| a.0.total_cmp(&b.0));
     // Objects standing inside the line at its ends take their length off the fence.
@@ -3896,6 +3979,34 @@ mod tests {
         let g = FenceGen { openings: vec![crate::library::FenceOpening { upright: false, ..g.openings[0].clone() }], ..g };
         let objects = fence_objects(&mut hill, &db, &line, &g);
         assert!(objects.iter().filter(|o| hill.objects.models[o.model as usize].path == "gate.p3d").all(|o| o.pitch.abs() + o.roll.abs() > 1.0));
+    }
+
+    #[test]
+    fn neighbouring_plots_share_one_fence() {
+        use crate::library::FenceGen;
+        let db = crate::model_info::ModelDb::new("Z:/none");
+        // Two 20 m plots side by side, both drawn the same way round, so the border they share
+        // runs one way in the first and the other way in the second; and a fence that only
+        // crosses one of them.
+        let left = vec![[100.0, 100.0], [120.0, 100.0], [120.0, 120.0], [100.0, 120.0], [100.0, 100.0]];
+        let right = vec![[120.0, 100.0], [140.0, 100.0], [140.0, 120.0], [120.0, 120.0], [120.0, 100.0]];
+        assert_eq!(shared_ranges(&right, &[left.clone()], 1.5).iter().map(|r| (r.0.round(), r.1.round())).collect::<Vec<_>>(), vec![(60.0, 80.0)]);
+        let across = vec![[110.0, 90.0], [110.0, 130.0]];
+        assert!(shared_ranges(&across, &[left.clone()], 1.5).is_empty());
+        // Pieces whose middle lies on the shared border at x = 120.
+        let lay = |g: &FenceGen| {
+            let mut w = World::new(crate::world::WorldMeta::new("F", 64, 4.0), 10.0);
+            let objects = fences_along(&mut w, &db, &[left.clone(), right.clone()], g);
+            (objects.len(), objects.iter().filter(|o| (o.x - 120.0).abs() < 0.5).count())
+        };
+        let g = FenceGen { model: "wall.p3d".into(), follow_slope: false, ..Default::default() };
+        let (one, on_border) = lay(&g);
+        assert_eq!(on_border, 5, "the first plot's pieces only");
+        let (two, on_border) = lay(&FenceGen { one_fence_on_shared_borders: false, ..g });
+        assert_eq!((two - one, on_border), (5, 10));
+        // Projects from 0.7.0 lay one fence on shared borders when run again.
+        let old: FenceGen = serde_json::from_str(r#"{"model":"wall.p3d"}"#).unwrap();
+        assert!(old.one_fence_on_shared_borders);
     }
 
     #[test]

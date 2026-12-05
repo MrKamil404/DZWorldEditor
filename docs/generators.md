@@ -149,6 +149,11 @@ vanilla layers for you.
   stands a post or corner piece (for example `Wall_IndVar1_Pole` or `Wall_CBrk_Corner`) on every
   corner and stops the pieces at its sides. Both can be used together.
 
+  *One fence on shared borders* (on by default) lays a single fence where neighbouring plots
+  meet. When a Fence generator works on a layer of plots, the first plot gets the fence on the
+  border it shares with the next one. When two Fence generators meet, the older one keeps the
+  fence. Settlement fences its yards the same way.
+
   *Wickets, gates and gaps* puts openings into the fence. Add one with a button, then click the
   fence on the map to place it (or type its distance from the start of the line):
   * **Wicket** and **Gate** leave a gap with their own object, or two leaves of a gate. A gate can

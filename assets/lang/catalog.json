@@ -7304,6 +7304,11 @@
   "pl": "Jeden co m (0 = brak)",
   "ru": "Один каждые м (0 = нет)"
  },
+ "One fence on shared borders": {
+  "de": "Ein Zaun an gemeinsamen Grenzen",
+  "pl": "Jeden płot na wspólnych granicach",
+  "ru": "Один забор на общих границах"
+ },
  "One file for each layer": {
   "de": "Eine Datei pro Ebene",
   "pl": "Osobny plik dla każdej warstwy",
@@ -12428,6 +12433,11 @@
   "de": "Standort, Drehung und Größe bleiben.",
   "pl": "Położenie, obrót i rozmiar zostają.",
   "ru": "Их положение, поворот и размер сохраняются."
+ },
+ "Where two outlines of this generator meet, or the line runs along an older fence generator, only one fence is laid there.": {
+  "de": "Wo sich zwei Umrisse dieses Generators berühren oder die Linie an einem älteren Zaungenerator entlangläuft, wird dort nur ein Zaun gesetzt.",
+  "pl": "Tam, gdzie stykają się dwa obrysy tego generatora albo linia biegnie wzdłuż starszego generatora płotu, stawiany jest tylko jeden płot.",
+  "ru": "Там, где сходятся два контура этого генератора или линия идёт вдоль более старого генератора забора, ставится только один забор."
  },
  "Where two surfaces of the mask meet, the taller parts of their relief show through first; higher makes the border sharper.": {
   "de": "Wo zwei Oberflächen der Maske aufeinandertreffen, zeigen sich zuerst die höheren Teile ihres Reliefs; höher macht die Grenze schärfer.",

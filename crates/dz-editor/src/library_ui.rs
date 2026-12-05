@@ -708,6 +708,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             ui.checkbox(&mut g.random_rotation, t("Random rotation"));
             ui.checkbox(&mut g.follow_slope, t("Follow the slope"));
             ui.checkbox(&mut g.join_corners, t("Join the pieces at corners"));
+            ui.checkbox(&mut g.one_fence_on_shared_borders, t("One fence on shared borders")).on_hover_text(t("Where two outlines of this generator meet, or the line runs along an older fence generator, only one fence is laid there."));
             if g.join_corners && g.line.mode == dz_core::library::LineMode::Polyline {
                 ui.checkbox(&mut g.close_corners, t("Close the corners of thick walls")).on_hover_text(t("At each corner the pieces on both sides reach past it by half the thickness of the fence, so the outer edge of a thick wall closes. Where one end of the wall has a pillar, the pillar stands centred on the corner and the thinner end of the other piece runs into its middle."));
                 if g.close_corners {
@@ -2431,6 +2432,10 @@ pub fn run_generator(app: &mut App, id: u64) {
             });
         }
         GeneratorKind::Fence(mut f) => {
+            // Older fence generators keep the borders this one shares with them.
+            if f.one_fence_on_shared_borders {
+                f.laid_before = world.generators.iter().filter(|o| o.id < id && !o.objects.is_empty() && matches!(o.kind, GeneratorKind::Fence(_))).flat_map(|o| fence_lines(world, o)).collect();
+            }
             f.resolved = f.preset.and_then(|id| presets.iter().find(|p| p.id == id)).map(|p| p.items.clone()).unwrap_or_default();
             if f.road_gate.is_some() {
                 f.roads = app.doc.as_ref().map(|d| d.world.road_lines().into_iter().flat_map(|r| r.on_ground).collect()).unwrap_or_default();
@@ -2440,8 +2445,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 return;
             }
             app.spawn(label, move |_| {
-                let mut objects = Vec::new();
-                for l in &lines { objects.extend(gen::fence_objects(&mut lite, &db, l, &f)); }
+                let objects = gen::fences_along(&mut lite, &db, &lines, &f);
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| { store_generated(a, id, models, objects); }) as Finish)
             });

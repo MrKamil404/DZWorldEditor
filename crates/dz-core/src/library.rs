@@ -176,6 +176,17 @@ pub struct FenceGen {
     /// Centre lines of the roads, filled in when the generator runs.
     #[serde(skip)]
     pub roads: Vec<Vec<[f32; 2]>>,
+    /// Where the line runs along a fence laid before (an earlier outline of the same generator,
+    /// or an older fence generator), it is left open, so neighbouring plots share one fence.
+    #[serde(default = "yes")]
+    pub one_fence_on_shared_borders: bool,
+    /// Lines of fences laid before, filled in when the generator runs.
+    #[serde(skip)]
+    pub laid_before: Vec<Vec<[f32; 2]>>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// What a [`FenceOpening`] puts into the fence.
@@ -261,7 +272,7 @@ impl FenceOpening {
 
 impl Default for FenceGen {
     fn default() -> Self {
-        Self { model: r"dz\structures\walls\wall_cnc_5.p3d".into(), preset: None, resolved: Vec::new(), spacing: 0.0, yaw_offset: 0.0, random_rotation: false, follow_slope: true, join_corners: true, start_model: String::new(), end_model: String::new(), flip_start: false, flip_end: false, ends_inside: false, close_corners: false, corner_model: String::new(), corner_by_hand: false, corner_reach: [0.0; 2], seed: 1, line: LineOptions::default(), openings: Vec::new(), road_gate: None, roads: Vec::new() }
+        Self { model: r"dz\structures\walls\wall_cnc_5.p3d".into(), preset: None, resolved: Vec::new(), spacing: 0.0, yaw_offset: 0.0, random_rotation: false, follow_slope: true, join_corners: true, start_model: String::new(), end_model: String::new(), flip_start: false, flip_end: false, ends_inside: false, close_corners: false, corner_model: String::new(), corner_by_hand: false, corner_reach: [0.0; 2], seed: 1, line: LineOptions::default(), openings: Vec::new(), road_gate: None, roads: Vec::new(), one_fence_on_shared_borders: true, laid_before: Vec::new() }
     }
 }
 

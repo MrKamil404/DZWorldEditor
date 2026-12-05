@@ -5,10 +5,12 @@
 ### New
 
 - **Gaps and damaged stretches in fences.** The Fence generator's *Wickets, gates and gaps* can now leave an **Empty gap** or lay a **Damaged stretch** at a place you click on the fence. A damaged stretch takes the damaged pieces of the fence's object preset (keep them at a small weight, and they show up rarely elsewhere), or else the game's damaged copies of the pieces, or a model you choose.
+- **One fence between neighbouring plots.** Where two plots of a Fence generator meet, or a fence runs along an older Fence generator, only one fence is laid. Settlement fences its yards the same way. Turn it off with *One fence on shared borders*.
 
 ### Good to know
 
 - A project with gaps or damaged stretches still opens in 0.7.0, which lays a whole fence there.
+- Fence generators and settlements from earlier versions lay one fence on shared borders when you run them again.
 
 ## 0.7.0
 
