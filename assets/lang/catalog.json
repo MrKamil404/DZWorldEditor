@@ -10924,6 +10924,16 @@
   "pl": "Krótszy element",
   "ru": "Короткая секция"
  },
+ "Smooth edges": {
+  "de": "Glatte Kanten",
+  "pl": "Wygładzone krawędzie",
+  "ru": "Сглаженные края"
+ },
+ "Smooth shading over gentle bends of the snow, like Shade Auto Smooth in Blender; sharp edges stay sharp. Off, every face is flat.": {
+  "de": "Glatte Schattierung über sanfte Biegungen des Schnees, wie Shade Auto Smooth in Blender; scharfe Kanten bleiben scharf. Aus: jede Fläche ist flach.",
+  "pl": "Gładkie cieniowanie na łagodnych łukach śniegu, jak Shade Auto Smooth w Blenderze; ostre krawędzie zostają ostre. Wyłączone: każda ścianka jest płaska.",
+  "ru": "Гладкое затенение на плавных изгибах снега, как Shade Auto Smooth в Blender; острые края остаются острыми. Если выключено, каждая грань плоская."
+ },
  "Snow depth m": {
   "de": "Schneehöhe m",
   "pl": "Grubość śniegu m",

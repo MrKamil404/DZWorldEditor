@@ -138,7 +138,7 @@ vanilla layers for you.
   comes down softly to nothing at the edges. Where a roof, a shelter or another thing is over
   something (a car under a carport, timbers half under a shed), no snow lies under it; trees,
   wires and poles do not keep snow off. Set **Snow depth**,
-  **Max roof slope** (steeper roofs stay bare) and **Soft edge**. Each kind of building gets one
+  **Max roof slope** (steeper roofs stay bare) and **Soft edge**. **Smooth edges** shades the snow smoothly over gentle bends, like *Shade Auto Smooth* in Blender, and keeps sharp edges sharp; turned off, every face of the snow is flat, like *Shade Flat*. Each kind of building gets one
   snow model, with LODs, written into `P:\<map id>\generated_snow`; Build packs that folder into
   `generated_snow.pbo`. The snow has its own texture; **Snow textures of Sakhal** uses the game's
   instead (Sakhal is part of the Frostline DLC). Run the generator again after you add buildings.

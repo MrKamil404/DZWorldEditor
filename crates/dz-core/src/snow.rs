@@ -603,7 +603,12 @@ pub struct SnowLook {
     pub texture: String,
     pub material: String,
     pub tile: f32,
+    /// Smooth shading over gentle bends; flat faces without.
+    pub smooth: bool,
 }
+
+/// Degrees between two faces beyond which their edge stays sharp when the shading is smooth.
+const SMOOTH_ANGLE: f32 = 40.0;
 
 /// The snow textures of Sakhal.
 pub const SAKHAL_SNOW: &str = r"dz\surfaces_sakhal\data\objects\sakhal_snow_co.paa";
@@ -616,32 +621,51 @@ pub fn snow_model(lods: &[(f32, SnowMesh)], look: &SnowLook) -> forest_core::mlo
     let mut model = Model::default();
     for (resolution, m) in lods {
         let mut lod = Lod::new(*resolution);
-        // Each point's normal, from the triangles round it; stored the other way round, as the
-        // game's own models have them (see `Lod::add_triangles`).
-        let mut normals = vec![[0.0f32; 3]; m.points.len()];
-        for t in &m.triangles {
+        // The normal of each corner of each triangle; stored the other way round, as the game's
+        // own models have them (see `Lod::add_triangles`). Smooth: the mean of the triangles
+        // round the point that face nearly the same way, so sharp edges stay sharp. Flat: the
+        // triangle's own.
+        let unit = |n: [f32; 3]| {
+            let l = dot(n, n).sqrt();
+            if l > 1e-12 { n.map(|v| v / l) } else { [0.0, -1.0, 0.0] }
+        };
+        let faces: Vec<[f32; 3]> = m.triangles.iter().map(|t| {
             let [a, b, c] = t.map(|k| m.points[k as usize]);
-            let n = cross(sub(b, a), sub(c, a));
+            unit(cross(sub(b, a), sub(c, a)))
+        }).collect();
+        let mut round: Vec<Vec<usize>> = vec![Vec::new(); m.points.len()];
+        for (f, t) in m.triangles.iter().enumerate() {
             for &k in t {
-                for (x, v) in normals[k as usize].iter_mut().zip(n) {
-                    *x += v;
-                }
+                round[k as usize].push(f);
             }
         }
-        lod.points = m.points.iter().map(|p| (*p, 0)).collect();
-        lod.normals = normals
-            .into_iter()
-            .map(|n| {
-                let l = dot(n, n).sqrt();
-                if l > 1e-12 { n.map(|v| v / l) } else { [0.0, -1.0, 0.0] }
+        let same = SMOOTH_ANGLE.to_radians().cos();
+        let mut index: HashMap<(u32, [i32; 3]), u32> = HashMap::new();
+        let mut corner = |lod: &mut Lod, f: usize, k: u32| -> u32 {
+            let n = if look.smooth {
+                let mut sum = [0.0f32; 3];
+                for &g in round[k as usize].iter().filter(|&&g| dot(faces[g], faces[f]) >= same) {
+                    for (x, v) in sum.iter_mut().zip(faces[g]) {
+                        *x += v;
+                    }
+                }
+                unit(sum)
+            } else {
+                faces[f]
+            };
+            let key = (k, n.map(|v| (v * 1e4).round() as i32));
+            *index.entry(key).or_insert_with(|| {
+                lod.normals.push(n);
+                lod.normals.len() as u32 - 1
             })
-            .collect();
+        };
+        lod.points = m.points.iter().map(|p| (*p, 0)).collect();
         let tile = look.tile.max(0.1);
-        for t in &m.triangles {
+        for (f, t) in m.triangles.iter().enumerate() {
             let mut vertices = [Vertex::default(); 4];
             for (k, &i) in t.iter().enumerate() {
                 let p = m.points[i as usize];
-                vertices[k] = Vertex { point: i, normal: i, uv: [p[0] / tile, -p[2] / tile] };
+                vertices[k] = Vertex { point: i, normal: corner(&mut lod, f, i), uv: [p[0] / tile, -p[2] / tile] };
             }
             lod.faces.push(Face { count: 3, vertices, flags: 0, texture: look.texture.clone(), material: look.material.clone() });
         }
@@ -649,7 +673,6 @@ pub fn snow_model(lods: &[(f32, SnowMesh)], look: &SnowLook) -> forest_core::mlo
     }
     model
 }
-
 /// The surfaces of a building that snow can lie on, in its model's coordinates: the triangles of
 /// its most detailed visual LOD without the see-through ones. `None` when it cannot be read.
 pub fn model_triangles(db: &ModelDb, model: &str) -> Option<Vec<[[f32; 3]; 3]>> {
@@ -688,6 +711,8 @@ pub struct SnowGen {
     pub edge: f32,
     /// The snow textures of Sakhal instead of the map's own (Sakhal is part of the Frostline DLC).
     pub sakhal: bool,
+    /// Smooth shading of the snow over gentle bends (sharp edges stay sharp); flat faces without.
+    pub smooth: bool,
     /// Houses, halls and towers.
     pub buildings: bool,
     /// Other structures and props: sheds, shelters, containers, tanks, tents, piles, crates.
@@ -703,7 +728,7 @@ pub struct SnowGen {
 impl Default for SnowGen {
     fn default() -> SnowGen {
         let s = SnowSettings::default();
-        SnowGen { depth: s.depth, max_slope: s.max_slope, edge: s.edge, sakhal: false, buildings: true, props: true, wrecks: true, walls: false, rocks: false }
+        SnowGen { depth: s.depth, max_slope: s.max_slope, edge: s.edge, sakhal: false, smooth: true, buildings: true, props: true, wrecks: true, walls: false, rocks: false }
     }
 }
 
@@ -771,7 +796,7 @@ pub fn model_name(map_id: &str, building: &str, g: &SnowGen) -> String {
     let building = crate::objects::ObjectStore::normalize_path(building);
     let stem = building.rsplit('\\').next().unwrap_or(&building).trim_end_matches(".p3d");
     let s = g.settings();
-    let key = format!("{building}|{}|{}|{}|{}|{}", s.depth, s.max_slope, s.edge, g.sakhal, VERSION);
+    let key = format!("{building}|{}|{}|{}|{}|{}|{}", s.depth, s.max_slope, s.edge, g.sakhal, g.smooth, VERSION);
     format!("{}\\{FOLDER}\\{stem}_{:08x}.p3d", map_id.to_ascii_lowercase(), fnv(key.as_bytes()) as u32)
 }
 
@@ -922,12 +947,12 @@ impl<'a> Scene<'a> {
 }
 
 /// The look of the snow of a map: its own texture and material, or those of Sakhal.
-fn look(map_id: &str, sakhal: bool) -> SnowLook {
+fn look(map_id: &str, sakhal: bool, smooth: bool) -> SnowLook {
     let data = format!("{}\\{FOLDER}\\data", map_id.to_ascii_lowercase());
     if sakhal {
-        SnowLook { texture: SAKHAL_SNOW.into(), material: format!("{data}\\snow_sakhal.rvmat"), tile: 4.0 }
+        SnowLook { texture: SAKHAL_SNOW.into(), material: format!("{data}\\snow_sakhal.rvmat"), tile: 4.0, smooth }
     } else {
-        SnowLook { texture: format!("{data}\\snow_co.paa"), material: format!("{data}\\snow.rvmat"), tile: 4.0 }
+        SnowLook { texture: format!("{data}\\snow_co.paa"), material: format!("{data}\\snow.rvmat"), tile: 4.0, smooth }
     }
 }
 
@@ -1003,7 +1028,7 @@ fn make_model(db: &ModelDb, root: &Path, map_id: &str, name: &str, triangles: &[
     if lods.is_empty() {
         return Ok(false);
     }
-    let bytes = snow_model(&lods, &look(map_id, g.sakhal)).write();
+    let bytes = snow_model(&lods, &look(map_id, g.sakhal, g.smooth)).write();
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -1220,8 +1245,25 @@ mod tests {
         // Made of far fewer triangles than the grid, still on the roof.
         assert!(lods[0].1.triangles.len() < snow_mesh(&house, &SnowSettings::default(), 0.15).triangles.len() / 3);
         assert!(lods[0].1.points.iter().all(|p| p[1] >= 3.0 - 1e-4 && p[1] <= 4.0 + 0.12 + 1e-3));
-        let look = SnowLook { texture: SAKHAL_SNOW.into(), material: r"map\snow\snow.rvmat".into(), tile: 4.0 };
+        let look = SnowLook { texture: SAKHAL_SNOW.into(), material: r"map\snow\snow.rvmat".into(), tile: 4.0, smooth: true };
         let bytes = snow_model(&lods, &look).write();
+        // Shading: flat gives each face its own normal; smooth shares them over gentle bends but
+        // keeps the edge between the top and the sides sharp.
+        let flat = snow_model(&lods, &SnowLook { smooth: false, ..look.clone() });
+        let smooth = forest_core::mlod::Model::read(&bytes).unwrap();
+        let normal_of = |l: &forest_core::mlod::Lod, f: &forest_core::mlod::Face, k: usize| l.normals[f.vertices[k].normal as usize];
+        let face_normal = |l: &forest_core::mlod::Lod, f: &forest_core::mlod::Face| {
+            let [a, b, c] = [0, 1, 2].map(|k| l.points[f.vertices[k].point as usize].0);
+            let n = cross(sub(b, a), sub(c, a));
+            n.map(|v| v / dot(n, n).sqrt())
+        };
+        let (fl, sl) = (&flat.lods[0], &smooth.lods[0]);
+        assert!(fl.faces.iter().all(|f| (0..3).all(|k| dot(normal_of(fl, f, k), face_normal(fl, f)) > 0.9999)));
+        assert!(sl.normals.len() < fl.normals.len());
+        // Sides (upright faces) keep normals across, never bent up by the top next to them.
+        for f in sl.faces.iter().filter(|f| face_normal(sl, f)[1].abs() < 0.1) {
+            assert!((0..3).all(|k| normal_of(sl, f, k)[1].abs() < 0.5), "{:?}", (0..3).map(|k| normal_of(sl, f, k)).collect::<Vec<_>>());
+        }
         let back = forest_core::mlod::Model::read(&bytes).unwrap();
         assert_eq!(back.lods.len(), 4);
         assert_eq!(back.lods[0].faces.len(), lods[0].1.triangles.len());

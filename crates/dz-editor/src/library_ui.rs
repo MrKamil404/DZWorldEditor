@@ -1376,6 +1376,8 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Max roof slope °"), &mut g.max_slope, 5.0..=80.0);
             number(ui, t("Soft edge m"), &mut g.edge, 0.0..=2.0);
             ui.weak(t("Over this distance from an eave or the end of a ledge the snow comes down to nothing."));
+            ui.checkbox(&mut g.smooth, t("Smooth edges"));
+            ui.weak(t("Smooth shading over gentle bends of the snow, like Shade Auto Smooth in Blender; sharp edges stay sharp. Off, every face is flat."));
             ui.checkbox(&mut g.sakhal, t("Snow textures of Sakhal"));
             ui.weak(t("Sakhal is part of the Frostline DLC. Without this the snow has its own texture, packed with the map."));
         }
