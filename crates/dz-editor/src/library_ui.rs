@@ -1363,7 +1363,15 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
         }
         GeneratorKind::Snow(g) => {
-            ui.weak(t("A layer of snow on the roofs, sills and ledges of the buildings already on the map, made from each building's own model. Each kind of building gets one snow model, packed with the map at Build."));
+            ui.weak(t("A layer of snow on the roofs, sills and ledges of the buildings and other things already on the map, made from each one's own model. Nothing gets snow where a roof, a shelter or another thing is over it; trees and bushes are left out. Each kind of thing gets one snow model, packed with the map at Build."));
+            group(ui, "snow_groups", t("Put snow on"), true, |ui| {
+                ui.checkbox(&mut g.buildings, t("Buildings"));
+                ui.checkbox(&mut g.props, t("Other structures and props"));
+                ui.weak(t("Sheds, shelters, containers, tanks, tents, piles of wood, crates and rubbish."));
+                ui.checkbox(&mut g.wrecks, t("Wrecks"));
+                ui.checkbox(&mut g.walls, t("Walls and fences"));
+                ui.checkbox(&mut g.rocks, t("Rocks and stones"));
+            });
             number(ui, t("Snow depth m"), &mut g.depth, 0.01..=1.0);
             number(ui, t("Max roof slope °"), &mut g.max_slope, 5.0..=80.0);
             number(ui, t("Soft edge m"), &mut g.edge, 0.0..=2.0);
@@ -2892,11 +2900,13 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
                 return;
             }
             let (area, _) = area_bounds(&polygons, world.meta.size_m());
-            let buildings = dz_core::snow::buildings(world, &db, area.as_ref());
+            let buildings = dz_core::snow::buildings(world, &db, &g, area.as_ref());
             if buildings.is_empty() {
-                app.warn(t("There are no buildings here to cover with snow"));
+                app.warn(t("There is nothing here to cover with snow"));
                 return;
             }
+            // The snow needs to know what stands over what, so it gets all the objects.
+            lite.objects = world.objects.clone();
             app.spawn(label, move |job| {
                 let objects = dz_core::snow::snow_objects(&mut lite, &db, &g, &buildings, &root, job)?;
                 let models = model_list(&lite);

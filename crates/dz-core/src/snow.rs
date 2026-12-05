@@ -27,6 +27,11 @@
 //! The generator "Snow on buildings" writes one snow model per kind of building into
 //! `P:\<map id>\generated_snow` (with its texture and materials in `data`) and places it with
 //! each building. Build packs that folder; the export makes models that are missing again.
+//! It takes buildings and, as chosen, other structures and props, wrecks, walls and rocks
+//! ([`group_of`]); never trees and bushes. Where something else is over a thing (a roof, a
+//! shelter, another thing, but not a tree), no snow lies under it: the surfaces of the other
+//! things are brought into the thing's coordinates, and the points of its grid under them hold no
+//! snow. Such a thing gets a model of its own, named after what is over it too.
 use crate::model_info::ModelDb;
 use crate::objects::Obj;
 use crate::shapes::PolygonIndex;
@@ -35,7 +40,7 @@ use crate::Job;
 use anyhow::Result;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -66,6 +71,9 @@ pub struct SnowMesh {
 
 /// Things narrower than this many metres do not stop the snow.
 const THIN: f32 = 0.3;
+
+/// A triangle, its three corners.
+pub type Tri = [[f32; 3]; 3];
 
 /// Metres over which how much a slope holds is evened out.
 const SLOPE_SPREAD: f32 = 0.45;
@@ -228,11 +236,115 @@ fn blur(v: &[f32], h: &[f32], cols: usize, rows: usize, r: usize) -> Vec<f32> {
     pass(&once, false)
 }
 
+/// Metres something must be over a surface to keep the snow off it.
+const OVER: f32 = 0.1;
+
+/// The points of `top` that something of `cover` is over (a roof, a shelter, another thing),
+/// leaving out things narrower than [`THIN`], as wires and poles do not keep the snow off.
+fn covered(top: &Top, cover: &[Tri]) -> Vec<bool> {
+    let (cols, rows, step, lo) = (top.cols, top.rows, top.step, top.lo);
+    let mut out = vec![false; cols * rows];
+    if cover.is_empty() {
+        return out;
+    }
+    for t in cover {
+        let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+        let len = dot(n, n).sqrt();
+        if len < 1e-9 || n[1].abs() < len * 0.02 {
+            continue;
+        }
+        let (x0, x1) = (t.iter().map(|p| p[0]).fold(f32::MAX, f32::min), t.iter().map(|p| p[0]).fold(f32::MIN, f32::max));
+        let (z0, z1) = (t.iter().map(|p| p[2]).fold(f32::MAX, f32::min), t.iter().map(|p| p[2]).fold(f32::MIN, f32::max));
+        if x1 < lo[0] || z1 < lo[1] {
+            continue;
+        }
+        let i0 = ((x0 - lo[0]) / step).ceil().max(0.0) as usize;
+        let i1 = (((x1 - lo[0]) / step).floor().max(-1.0) as i64).min(cols as i64 - 1);
+        let j0 = ((z0 - lo[1]) / step).ceil().max(0.0) as usize;
+        let j1 = (((z1 - lo[1]) / step).floor().max(-1.0) as i64).min(rows as i64 - 1);
+        if i1 < i0 as i64 || j1 < j0 as i64 {
+            continue;
+        }
+        let d = (t[1][0] - t[0][0]) * (t[2][2] - t[0][2]) - (t[2][0] - t[0][0]) * (t[1][2] - t[0][2]);
+        for j in j0..=j1 as usize {
+            for i in i0..=i1 as usize {
+                let (x, z) = (lo[0] + i as f32 * step, lo[1] + j as f32 * step);
+                let b = ((x - t[0][0]) * (t[2][2] - t[0][2]) - (t[2][0] - t[0][0]) * (z - t[0][2])) / d;
+                let c = ((t[1][0] - t[0][0]) * (z - t[0][2]) - (x - t[0][0]) * (t[1][2] - t[0][2])) / d;
+                if b < -1e-4 || c < -1e-4 || b + c > 1.0 + 1e-4 {
+                    continue;
+                }
+                let y = t[0][1] + b * (t[1][1] - t[0][1]) + c * (t[2][1] - t[0][1]);
+                let k = j * cols + i;
+                if top.height[k] != f32::NEG_INFINITY && y > top.height[k] + OVER {
+                    out[k] = true;
+                }
+            }
+        }
+    }
+    // Opening: what is narrower than THIN goes, the rest keeps its outline.
+    // On coarse grids a point is wider than the things to leave out.
+    let r = (THIN * 0.5 / step + 1e-3).floor() as i64;
+    if r == 0 {
+        return out;
+    }
+    let near = |src: &[bool], all: bool| -> Vec<bool> {
+        let mut o = vec![false; cols * rows];
+        for j in 0..rows as i64 {
+            for i in 0..cols as i64 {
+                let mut v = all;
+                'n: for dj in -r..=r {
+                    for di in -r..=r {
+                        let (a, b) = (i + di, j + dj);
+                        let inside = a >= 0 && b >= 0 && a < cols as i64 && b < rows as i64;
+                        let x = inside && src[b as usize * cols + a as usize];
+                        // Off the grid counts as covered for the shrinking, so a cover at the
+                        // border is kept.
+                        let x = x || (!inside && all);
+                        if all && !x {
+                            v = false;
+                            break 'n;
+                        }
+                        if !all && x {
+                            v = true;
+                            break 'n;
+                        }
+                    }
+                }
+                o[j as usize * cols + i as usize] = v;
+            }
+        }
+        o
+    };
+    let shrunk = near(&out, true);
+    let grown = near(&shrunk, false);
+    // Grown back only where it was.
+    grown.iter().zip(&out).map(|(g, o)| *g && *o).collect()
+}
+
+/// Whether things over a model (`cover`, in its coordinates) keep snow off any of it.
+pub fn cover_matters(triangles: &[Tri], cover: &[Tri], s: &SnowSettings) -> bool {
+    if cover.is_empty() {
+        return false;
+    }
+    let Some(mut top) = Top::new(triangles, LODS[0].1) else { return false };
+    top.without_thin(THIN);
+    let min_up = s.max_slope.clamp(1.0, 89.0).to_radians().cos() * 0.98;
+    covered(&top, cover).iter().enumerate().any(|(k, c)| *c && top.up[k] >= min_up)
+}
+
 /// The snow on `triangles` (a building's surfaces in its model's coordinates), on a grid of
 /// `step` metres: smaller steps follow the roof more closely and make more triangles.
 pub fn snow_mesh(triangles: &[[[f32; 3]; 3]], s: &SnowSettings, step: f32) -> SnowMesh {
+    snow_mesh_under(triangles, &[], s, step)
+}
+
+/// [`snow_mesh`] where other things (`cover`, in the same coordinates) are over parts of it:
+/// no snow lies under them.
+pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step: f32) -> SnowMesh {
     let Some(mut top) = Top::new(triangles, step.max(0.02)) else { return SnowMesh::default() };
     top.without_thin(THIN);
+    let hidden = covered(&top, cover);
     let (cols, rows, step) = (top.cols, top.rows, top.step);
     let h = &top.height;
     let at = |i: usize, j: usize| j * cols + i;
@@ -244,7 +356,7 @@ pub fn snow_mesh(triangles: &[[[f32; 3]; 3]], s: &SnowSettings, step: f32) -> Sn
     for j in 0..crows {
         for i in 0..ccols {
             let c = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
-            if c.iter().any(|&k| h[k] == f32::NEG_INFINITY || top.up[k] < min_up * 0.98) {
+            if c.iter().any(|&k| h[k] == f32::NEG_INFINITY || hidden[k] || top.up[k] < min_up * 0.98) {
                 continue;
             }
             let gx = (h[c[1]] - h[c[0]] + h[c[3]] - h[c[2]]) * 0.5 / step;
@@ -262,7 +374,7 @@ pub fn snow_mesh(triangles: &[[[f32; 3]; 3]], s: &SnowSettings, step: f32) -> Sn
     for j in 0..rows {
         for i in 0..cols {
             let k = at(i, j);
-            if h[k] == f32::NEG_INFINITY {
+            if h[k] == f32::NEG_INFINITY || hidden[k] {
                 edge_point[k] = true;
                 continue;
             }
@@ -361,7 +473,7 @@ pub fn snow_mesh(triangles: &[[[f32; 3]; 3]], s: &SnowSettings, step: f32) -> Sn
     let mut under: Vec<Option<(usize, [f32; 4])>> = vec![None; ccols * crows];
     for j in 0..crows {
         for i in 0..ccols {
-            if cell[j * ccols + i] {
+            if cell[j * ccols + i] || [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)].iter().any(|&k| hidden[k]) {
                 continue;
             }
             for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
@@ -467,9 +579,14 @@ const LODS: [(f32, f32, f32); 4] = [(1.0, 0.15, 0.006), (2.0, 0.3, 0.02), (4.0, 
 /// The snow on `triangles` for each LOD of the model: its resolution and the cover, made of as
 /// few triangles as keep its shape. Empty when no snow lies on them.
 pub fn snow_lods(triangles: &[[[f32; 3]; 3]], s: &SnowSettings) -> Vec<(f32, SnowMesh)> {
+    snow_lods_under(triangles, &[], s)
+}
+
+/// [`snow_lods`] with things over parts of the model (see [`snow_mesh_under`]).
+pub fn snow_lods_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings) -> Vec<(f32, SnowMesh)> {
     let mut out = Vec::new();
     for (resolution, step, tolerance) in LODS {
-        let m = snow_mesh(triangles, s, step);
+        let m = snow_mesh_under(triangles, cover, s, step);
         if m.triangles.is_empty() {
             break;
         }
@@ -558,7 +675,8 @@ pub fn model_triangles(db: &ModelDb, model: &str) -> Option<Vec<[[f32; 3]; 3]>> 
 /// packed into a PBO of its own at Build (`build::MAP_PARTS`).
 pub const FOLDER: &str = "generated_snow";
 
-/// The generator "Snow on buildings": a cover of snow on every building in its area.
+/// The generator "Snow on buildings": a cover of snow on the buildings and other things in its
+/// area, of the groups chosen.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SnowGen {
@@ -570,12 +688,22 @@ pub struct SnowGen {
     pub edge: f32,
     /// The snow textures of Sakhal instead of the map's own (Sakhal is part of the Frostline DLC).
     pub sakhal: bool,
+    /// Houses, halls and towers.
+    pub buildings: bool,
+    /// Other structures and props: sheds, shelters, containers, tanks, tents, piles, crates.
+    pub props: bool,
+    /// Wrecks of cars and other vehicles.
+    pub wrecks: bool,
+    /// Walls and fences.
+    pub walls: bool,
+    /// Rocks and stones.
+    pub rocks: bool,
 }
 
 impl Default for SnowGen {
     fn default() -> SnowGen {
         let s = SnowSettings::default();
-        SnowGen { depth: s.depth, max_slope: s.max_slope, edge: s.edge, sakhal: false }
+        SnowGen { depth: s.depth, max_slope: s.max_slope, edge: s.edge, sakhal: false, buildings: true, props: true, wrecks: true, walls: false, rocks: false }
     }
 }
 
@@ -583,6 +711,54 @@ impl SnowGen {
     pub fn settings(&self) -> SnowSettings {
         SnowSettings { depth: self.depth.clamp(0.01, 2.0), max_slope: self.max_slope.clamp(1.0, 85.0), edge: self.edge.clamp(0.0, 5.0) }
     }
+    /// Whether things of `group` get snow.
+    pub fn takes(&self, group: Group) -> bool {
+        match group {
+            Group::Buildings => self.buildings,
+            Group::Props => self.props,
+            Group::Wrecks => self.wrecks,
+            Group::Walls => self.walls,
+            Group::Rocks => self.rocks,
+        }
+    }
+}
+
+/// The groups of things snow can be put on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Buildings,
+    Props,
+    Wrecks,
+    Walls,
+    Rocks,
+}
+
+/// The group of the model `path`; `None` for what never gets snow nor keeps it off: trees and
+/// bushes, and the snow itself. Roads, rails, water and decals lie flat or under the snow
+/// (`Group` is `None` for them too, but they still keep snow off what is under them, as a bridge
+/// does).
+pub fn group_of(path: &str, info: &crate::model_info::ModelInfo) -> Option<Group> {
+    let p = crate::objects::ObjectStore::normalize_path(path);
+    if is_snow(&p) || crate::check::is_plant(&p) || p.contains("decal") {
+        return None;
+    }
+    // The parts of generated roads, bridges and tunnels.
+    if p.split('\\').nth(1).is_some_and(crate::road_net::packing::is_folder) {
+        return None;
+    }
+    Some(match crate::world::object_group(&p) {
+        Some(0) | Some(3) | Some(6) => return None,
+        Some(2) => Group::Walls,
+        Some(4) => Group::Rocks,
+        Some(5) => Group::Wrecks,
+        Some(1) if crate::check::is_house(&p, info) => Group::Buildings,
+        _ => Group::Props,
+    })
+}
+
+/// Whether a model keeps snow off what is under it: anything but trees, bushes and snow.
+fn shelters(path: &str) -> bool {
+    !is_snow(path) && !crate::check::is_plant(path)
 }
 
 fn fnv(bytes: &[u8]) -> u64 {
@@ -608,17 +784,141 @@ pub fn is_snow(model: &str) -> bool {
     m.contains(&format!("\\{FOLDER}\\"))
 }
 
-/// The buildings of a world that can hold snow, with their models, inside `area`: houses, halls,
-/// sheds and towers, not walls, piles, ruins or props.
-pub fn buildings(w: &World, db: &ModelDb, area: Option<&PolygonIndex>) -> Vec<(Obj, String)> {
+/// The things of a world that get snow with `g`, inside `area`: their ids, the objects and their
+/// models.
+pub fn buildings(w: &World, db: &ModelDb, g: &SnowGen, area: Option<&PolygonIndex>) -> Vec<(u32, Obj, String)> {
     w.objects
         .iter()
         .filter(|(_, o)| w.object_exported(o) && area.is_none_or(|a| a.contains(o.x, o.z)))
-        .filter_map(|(_, o)| {
+        .filter_map(|(id, o)| {
             let path = w.objects.model_path(o);
-            (!is_snow(path) && crate::world::object_group(path) == Some(1) && crate::check::is_house(path, &db.get(path))).then(|| (*o, path.to_string()))
+            let info = db.get(path);
+            (info.known && group_of(path, &info).is_some_and(|k| g.takes(k))).then(|| (id, *o, path.to_string()))
         })
         .collect()
+}
+
+/// The box of `o` in the world, from the box of its model `info` (lowest and highest corner).
+fn world_box(w: &World, o: &Obj, info: &crate::model_info::ModelInfo) -> ([f32; 3], [f32; 3]) {
+    let m = crate::objects::rotation(o.yaw, o.pitch, o.roll, o.scale);
+    let y = crate::objects::ObjectStore::origin_y(o, &w.height);
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for c in 0..8 {
+        let p = [if c & 1 == 0 { info.min[0] } else { info.max[0] }, if c & 2 == 0 { info.min[1] } else { info.max[1] }, if c & 4 == 0 { info.min[2] } else { info.max[2] }];
+        let q = [o.x, y, o.z];
+        for k in 0..3 {
+            let v = q[k] + m[0][k] * p[0] + m[1][k] * p[1] + m[2][k] * p[2];
+            lo[k] = lo[k].min(v);
+            hi[k] = hi[k].max(v);
+        }
+    }
+    (lo, hi)
+}
+
+/// The things of a world that keep snow off what is under them, found by place, with the
+/// surfaces of their models read once.
+struct Scene<'a> {
+    w: &'a World,
+    db: &'a ModelDb,
+    things: Vec<(u32, Obj, &'a str, [f32; 3], [f32; 3])>,
+    grid: HashMap<(i32, i32), Vec<usize>>,
+    surfaces: std::sync::Mutex<HashMap<String, Option<std::sync::Arc<Vec<Tri>>>>>,
+}
+
+/// Metres of a square of [`Scene::grid`].
+const CELL: f32 = 32.0;
+
+impl<'a> Scene<'a> {
+    fn new(w: &'a World, db: &'a ModelDb) -> Scene<'a> {
+        let mut things = Vec::new();
+        let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        for (id, o) in w.objects.iter().filter(|(_, o)| w.object_exported(o)) {
+            let path = w.objects.model_path(o);
+            let info = db.get(path);
+            if !info.known || !shelters(path) {
+                continue;
+            }
+            let (lo, hi) = world_box(w, o, &info);
+            for j in (lo[2] / CELL).floor() as i32..=(hi[2] / CELL).floor() as i32 {
+                for i in (lo[0] / CELL).floor() as i32..=(hi[0] / CELL).floor() as i32 {
+                    grid.entry((i, j)).or_default().push(things.len());
+                }
+            }
+            things.push((id, *o, path, lo, hi));
+        }
+        Scene { w, db, things, grid, surfaces: Default::default() }
+    }
+
+    fn surfaces(&self, model: &str) -> Option<std::sync::Arc<Vec<Tri>>> {
+        if let Some(s) = self.surfaces.lock().unwrap().get(model) {
+            return s.clone();
+        }
+        let s = model_triangles(self.db, model).map(std::sync::Arc::new);
+        self.surfaces.lock().unwrap().insert(model.to_string(), s.clone());
+        s
+    }
+
+    /// The surfaces of other things over object `id` (`o`, of model `path`), in its model's
+    /// coordinates: those of things that reach over it.
+    fn over(&self, id: u32, o: &Obj, path: &str) -> Vec<Tri> {
+        let info = self.db.get(path);
+        let (lo, hi) = world_box(self.w, o, &info);
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        let m = crate::objects::rotation(o.yaw, o.pitch, o.roll, o.scale);
+        let origin = [o.x, crate::objects::ObjectStore::origin_y(o, &self.w.height), o.z];
+        let s2 = (o.scale * o.scale).max(1e-6);
+        // World to the model's coordinates: the columns of `m` are its axes, `scale` long.
+        let local = |q: [f32; 3]| {
+            let d = sub(q, origin);
+            [dot(m[0], d) / s2, dot(m[1], d) / s2, dot(m[2], d) / s2]
+        };
+        for j in (lo[2] / CELL).floor() as i32..=(hi[2] / CELL).floor() as i32 {
+            for i in (lo[0] / CELL).floor() as i32..=(hi[0] / CELL).floor() as i32 {
+                for &t in self.grid.get(&(i, j)).into_iter().flatten() {
+                    let (oid, other, opath, olo, ohi) = &self.things[t];
+                    if *oid == id || !seen.insert(t) {
+                        continue;
+                    }
+                    // Over it in plan, and reaching higher than its bottom.
+                    if olo[0] > hi[0] || ohi[0] < lo[0] || olo[2] > hi[2] || ohi[2] < lo[2] || ohi[1] < lo[1] + OVER {
+                        continue;
+                    }
+                    let Some(tris) = self.surfaces(opath) else { continue };
+                    let om = crate::objects::rotation(other.yaw, other.pitch, other.roll, other.scale);
+                    let oo = [other.x, crate::objects::ObjectStore::origin_y(other, &self.w.height), other.z];
+                    let world = |p: [f32; 3]| [0, 1, 2].map(|k| oo[k] + om[0][k] * p[0] + om[1][k] * p[1] + om[2][k] * p[2]);
+                    for tri in tris.iter() {
+                        let q = tri.map(|p| local(world(p)));
+                        let (x0, x1) = (q.iter().map(|p| p[0]).fold(f32::MAX, f32::min), q.iter().map(|p| p[0]).fold(f32::MIN, f32::max));
+                        let (z0, z1) = (q.iter().map(|p| p[2]).fold(f32::MAX, f32::min), q.iter().map(|p| p[2]).fold(f32::MIN, f32::max));
+                        let y1 = q.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+                        if x1 < info.min[0] || x0 > info.max[0] || z1 < info.min[2] || z0 > info.max[2] || y1 < info.min[1] + OVER {
+                            continue;
+                        }
+                        out.push(q);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The snow model of object `id`, and the surfaces over it when they keep some snow off it
+    /// (then the model is its own, named after them too).
+    fn plan(&self, g: &SnowGen, id: u32, o: &Obj, path: &str) -> (String, Vec<Tri>) {
+        let shared = model_name(&self.w.meta.map_id, path, g);
+        let over = self.over(id, o, path);
+        if over.is_empty() {
+            return (shared, over);
+        }
+        let Some(tris) = self.surfaces(path) else { return (shared, Vec::new()) };
+        if !cover_matters(&tris, &over, &g.settings()) {
+            return (shared, Vec::new());
+        }
+        let bytes: Vec<u8> = over.iter().flatten().flatten().flat_map(|v| ((v * 100.0).round() as i32).to_le_bytes()).collect();
+        (format!("{}_{:08x}.p3d", shared.trim_end_matches(".p3d"), fnv(&bytes) as u32), over)
+    }
 }
 
 /// The look of the snow of a map: its own texture and material, or those of Sakhal.
@@ -691,15 +991,15 @@ fn write_look(dir: &Path, map_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Makes the snow model `name` for `building` on the work drive `root`, unless it is there.
-/// Returns whether there is one: a building no snow can lie on gets none.
-fn make_model(db: &ModelDb, root: &Path, map_id: &str, name: &str, building: &str, g: &SnowGen) -> Result<bool> {
+/// Makes the snow model `name` from `triangles` (with `over` keeping snow off parts of it) on the
+/// work drive `root`, unless it is there. Returns whether there is one: a thing no snow can lie
+/// on gets none.
+fn make_model(db: &ModelDb, root: &Path, map_id: &str, name: &str, triangles: &[Tri], over: &[Tri], g: &SnowGen) -> Result<bool> {
     let file = root.join(name.replace('\\', "/"));
     if file.is_file() {
         return Ok(true);
     }
-    let Some(triangles) = model_triangles(db, building) else { return Ok(false) };
-    let lods = snow_lods(&triangles, &g.settings());
+    let lods = snow_lods_under(triangles, over, &g.settings());
     if lods.is_empty() {
         return Ok(false);
     }
@@ -712,34 +1012,49 @@ fn make_model(db: &ModelDb, root: &Path, map_id: &str, name: &str, building: &st
     Ok(true)
 }
 
-/// Puts snow on `buildings`: writes a snow model for each kind of building into the map's folder
-/// on the work drive `root` (those made before with the same settings are kept), and returns an
-/// object of it for each building, standing just as the building does.
-pub fn snow_objects(w: &mut World, db: &ModelDb, g: &SnowGen, buildings: &[(Obj, String)], root: &Path, job: &Job) -> Result<Vec<Obj>> {
+/// Puts snow on `things` (from [`buildings`]): writes a snow model for each kind of thing into
+/// the map's folder on the work drive `root` (those made before with the same settings are kept),
+/// and returns an object of it for each thing, standing just as the thing does. A thing that
+/// something else is over (a roof, a shelter) gets no snow there, in a model of its own.
+pub fn snow_objects(w: &mut World, db: &ModelDb, g: &SnowGen, things: &[(u32, Obj, String)], root: &Path, job: &Job) -> Result<Vec<Obj>> {
     let map_id = w.meta.map_id.clone();
     anyhow::ensure!(!map_id.is_empty(), "The map has no id yet");
     anyhow::ensure!(root.is_dir(), "Work drive {} is not available", root.display());
     let dir = root.join(&map_id).join(FOLDER);
     write_look(&dir, &map_id)?;
-    let kinds: BTreeSet<&str> = buildings.iter().map(|(_, m)| m.as_str()).collect();
-    let kinds: Vec<&str> = kinds.into_iter().collect();
-    let done = AtomicUsize::new(0);
-    let made: Vec<(String, Option<String>)> = kinds
-        .par_iter()
-        .map(|&building| -> Result<(String, Option<String>)> {
-            job.check()?;
-            let name = model_name(&map_id, building, g);
-            let has = make_model(db, root, &map_id, &name, building, g)?;
-            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            job.set_progress(n as f32 / kinds.len() as f32);
-            Ok((building.to_string(), has.then_some(name)))
-        })
-        .collect::<Result<_>>()?;
-    let made: HashMap<String, String> = made.into_iter().filter_map(|(b, n)| n.map(|n| (b, n))).collect();
+    let (names, made) = {
+        let scene = Scene::new(w, db);
+        job.stage("Finding what is under roofs");
+        let plans: Vec<(String, Vec<Tri>)> = things.par_iter().map(|(id, o, path)| scene.plan(g, *id, o, path)).collect();
+        // One model per name, made from the first thing that has it.
+        let mut todo: Vec<(&str, &str, &[Tri])> = Vec::new();
+        let mut seen = HashSet::new();
+        for ((_, _, path), (name, over)) in things.iter().zip(&plans) {
+            if seen.insert(name.as_str()) {
+                todo.push((name, path, over));
+            }
+        }
+        job.stage(format!("Making {} snow models", todo.len()));
+        let done = AtomicUsize::new(0);
+        let made = todo
+            .par_iter()
+            .map(|&(name, path, over)| -> Result<(String, bool)> {
+                job.check()?;
+                let has = match scene.surfaces(path) {
+                    Some(tris) => make_model(db, root, &map_id, name, &tris, over, g)?,
+                    None => false,
+                };
+                let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                job.set_progress(n as f32 / todo.len() as f32);
+                Ok((name.to_string(), has))
+            })
+            .collect::<Result<HashMap<_, _>>>()?;
+        (plans.into_iter().map(|p| p.0).collect::<Vec<_>>(), made)
+    };
     let mut out = Vec::new();
-    for (o, building) in buildings {
-        if let Some(name) = made.get(building) {
-            out.push(Obj { model: w.objects.intern(name), ..*o });
+    for ((_, o, _), name) in things.iter().zip(names) {
+        if made.get(&name).copied().unwrap_or(false) {
+            out.push(Obj { model: w.objects.intern(&name), ..*o });
         }
     }
     Ok(out)
@@ -760,37 +1075,59 @@ pub fn write_models(w: &World, db: &ModelDb, root: &Path) -> Result<usize> {
         return Ok(0);
     }
     write_look(&dir, map_id)?;
-    // The buildings by where they stand, to find the one under each snow model.
+    // The things by where they stand, to find the one under each snow model.
     let key = |o: &Obj| ((o.x * 100.0).round() as i64, (o.z * 100.0).round() as i64);
-    let mut at: HashMap<(i64, i64), Vec<&str>> = HashMap::new();
-    for (_, o) in w.objects.iter() {
+    let mut at: HashMap<(i64, i64), Vec<(u32, &Obj, &str)>> = HashMap::new();
+    for (id, o) in w.objects.iter() {
         let path = w.objects.model_path(o);
         if !is_snow(path) {
-            at.entry(key(o)).or_default().push(path);
+            at.entry(key(o)).or_default().push((id, o, path));
         }
     }
-    let mut todo: HashMap<String, (String, SnowGen)> = HashMap::new();
+    let mut missing: Vec<(&str, &Obj, &SnowGen)> = Vec::new();
+    let mut seen = HashSet::new();
     for gen in &w.generators {
         let crate::library::GeneratorKind::Snow(g) = &gen.kind else { continue };
         for o in gen.objects.iter().filter_map(|&i| w.objects.get(i)) {
             let name = w.objects.model_path(o);
-            if !is_snow(name) || todo.contains_key(name) || root.join(name.replace('\\', "/")).is_file() {
-                continue;
-            }
-            if let Some(building) = at.get(&key(o)).into_iter().flatten().find(|b| model_name(map_id, b, g) == name) {
-                todo.insert(name.to_string(), (building.to_string(), g.clone()));
+            if is_snow(name) && !root.join(name.replace('\\', "/")).is_file() && seen.insert(name) {
+                missing.push((name, o, g));
             }
         }
     }
-    let made = todo.par_iter().map(|(name, (building, g))| make_model(db, root, map_id, name, building, g)).collect::<Result<Vec<bool>>>()?;
-    // Models of earlier settings.
-    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+    if missing.is_empty() {
+        remove_unused(&dir, map_id, &used);
+        return Ok(0);
+    }
+    let scene = Scene::new(w, db);
+    let made = missing
+        .par_iter()
+        .map(|&(name, o, g)| -> Result<bool> {
+            for &(id, thing, path) in at.get(&key(o)).into_iter().flatten() {
+                if !name.starts_with(model_name(map_id, path, g).trim_end_matches(".p3d")) {
+                    continue;
+                }
+                let (plan, over) = scene.plan(g, id, thing, path);
+                if plan == name {
+                    let Some(tris) = scene.surfaces(path) else { return Ok(false) };
+                    return make_model(db, root, map_id, name, &tris, &over, g);
+                }
+            }
+            Ok(false)
+        })
+        .collect::<Result<Vec<bool>>>()?;
+    remove_unused(&dir, map_id, &used);
+    Ok(made.into_iter().filter(|m| *m).count())
+}
+
+/// Takes away the snow models in `dir` no object uses (`used`): models of earlier settings.
+fn remove_unused(dir: &Path, map_id: &str, used: &HashSet<String>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().to_ascii_lowercase();
         if name.ends_with(".p3d") && !used.contains(&format!("{}\\{FOLDER}\\{name}", map_id.to_ascii_lowercase())) {
             let _ = std::fs::remove_file(e.path());
         }
     }
-    Ok(made.into_iter().filter(|m| *m).count())
 }
 
 #[cfg(test)]
@@ -904,29 +1241,65 @@ mod tests {
     }
 
     #[test]
+    fn no_snow_lies_under_a_roof_over_part_of_a_thing_but_wires_keep_none_off() {
+        let s = SnowSettings { depth: 0.2, max_slope: 50.0, edge: 0.2 };
+        let crate_top = cuboid([0.0, 0.0, 0.0], [4.0, 1.0, 2.0]);
+        // A roof 1.5 m over the west half, and a wire over the east half.
+        let roof = vec![[[-1.0, 2.5, -1.0], [2.0, 2.5, -1.0], [2.0, 2.5, 3.0]], [[-1.0, 2.5, -1.0], [2.0, 2.5, 3.0], [-1.0, 2.5, 3.0]]];
+        let wire = vec![[[3.0, 2.0, -1.0], [3.05, 2.0, -1.0], [3.05, 2.0, 3.0]], [[3.0, 2.0, -1.0], [3.05, 2.0, 3.0], [3.0, 2.0, 3.0]]];
+        let cover: Vec<Tri> = roof.iter().chain(&wire).copied().collect();
+        assert!(cover_matters(&crate_top, &cover, &s));
+        assert!(!cover_matters(&crate_top, &wire, &s), "a wire keeps no snow off");
+        let m = snow_mesh_under(&crate_top, &cover, &s, 0.1);
+        let deep = |p: &[f32; 3]| p[1] > 1.1;
+        assert!(m.points.iter().filter(|p| deep(p)).all(|p| p[0] > 2.0), "none under the roof");
+        assert!(m.points.iter().any(|p| deep(p) && (p[0] - 3.0).abs() < 0.2), "under the wire too");
+        // Something lower than the top keeps nothing off.
+        let low = vec![[[-1.0, 0.5, -1.0], [5.0, 0.5, -1.0], [5.0, 0.5, 3.0]]];
+        assert!(!cover_matters(&crate_top, &low, &s));
+    }
+
+    #[test]
     fn the_generator_writes_snow_into_the_map_and_the_export_keeps_it_as_the_objects_need() {
         let root = tempfile::tempdir().unwrap();
         // A house of 6 by 8 m with a flat roof, as a source model on the work drive.
-        let mut lod = forest_core::mlod::Lod::new(1.0);
-        for t in cuboid([-3.0, 0.0, -4.0], [3.0, 4.0, 4.0]) {
-            lod.add_triangles(&t, &[[0.0; 2]; 3], &[[0, 1, 2]], 0, "", "");
-        }
-        let mut house = forest_core::mlod::Model::default();
-        house.lods.push(lod);
+        let write = |path: &str, lo: [f32; 3], hi: [f32; 3]| {
+            let mut lod = forest_core::mlod::Lod::new(1.0);
+            for t in cuboid(lo, hi) {
+                lod.add_triangles(&t, &[[0.0; 2]; 3], &[[0, 1, 2]], 0, "", "");
+            }
+            let mut m = forest_core::mlod::Model::default();
+            m.lods.push(lod);
+            let file = root.path().join(path.replace('\\', "/"));
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, m.write()).unwrap();
+        };
         let building = r"dz\structures\residential\test_house.p3d";
-        let file = root.path().join(building.replace('\\', "/"));
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, house.write()).unwrap();
+        let crate_model = r"dz\structures\residential\misc\misc_test_crate.p3d";
+        let tree = r"dz\plants\tree\t_test.p3d";
+        write(building, [-3.0, 0.0, -4.0], [3.0, 4.0, 4.0]);
+        write(crate_model, [-0.5, 0.0, -0.5], [0.5, 1.0, 0.5]);
+        write(tree, [-2.0, 0.0, -2.0], [2.0, 8.0, 2.0]);
         let db = ModelDb::new(root.path());
         let mut w = World::new(crate::world::WorldMeta::new("Test", 64, 2.0), 0.0);
         let model = w.objects.intern(building);
         let at = Obj { x: 30.0, z: 40.0, elevation: 0.5, yaw: 30.0, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: 0 };
         w.objects.insert(at);
+        // A crate inside the house, one in the open and one under a tree.
+        let c = w.objects.intern(crate_model);
+        let t = w.objects.intern(tree);
+        w.objects.insert(Obj { model: c, x: 30.5, z: 40.5, elevation: 0.5, ..at });
+        w.objects.insert(Obj { model: c, x: 10.0, z: 10.0, yaw: 0.0, elevation: 0.0, ..at });
+        w.objects.insert(Obj { model: c, x: 50.0, z: 10.0, yaw: 0.0, elevation: 0.0, ..at });
+        w.objects.insert(Obj { model: t, x: 50.0, z: 10.0, yaw: 0.0, elevation: 0.0, ..at });
 
-        let found = buildings(&w, &db, None);
-        assert_eq!(found.len(), 1);
         let g = SnowGen { depth: 0.3, ..Default::default() };
-        let snow = snow_objects(&mut w, &db, &g, &found, root.path(), &Job::default()).unwrap();
+        let found = buildings(&w, &db, &g, None);
+        assert_eq!(found.len(), 4, "the house and the crates, not the tree");
+        // The house alone, when props are left out.
+        let only = buildings(&w, &db, &SnowGen { props: false, ..g.clone() }, None);
+        assert_eq!(only.len(), 1);
+        let snow = snow_objects(&mut w, &db, &g, &only, root.path(), &Job::default()).unwrap();
         assert_eq!(snow.len(), 1);
         // It stands just as the house does.
         assert_eq!(Obj { model, ..snow[0] }, at);
@@ -943,7 +1316,14 @@ mod tests {
         assert!((top - 4.3).abs() < 0.01, "{top}");
         // The snow is not a building to cover again, and another depth is another model.
         let id = w.objects.insert(snow[0]);
-        assert_eq!(buildings(&w, &db, None).len(), 1);
+        assert_eq!(buildings(&w, &db, &g, None).len(), 4);
+        // The crate inside the house gets none, the others the same model: the tree keeps no
+        // snow off.
+        let crates: Vec<(u32, Obj, String)> = found.iter().filter(|f| f.2 == crate_model).cloned().collect();
+        let crate_snow = snow_objects(&mut w, &db, &g, &crates, root.path(), &Job::default()).unwrap();
+        let places: Vec<[f32; 2]> = crate_snow.iter().map(|o| [o.x, o.z]).collect();
+        assert_eq!(places, [[10.0, 10.0], [50.0, 10.0]]);
+        assert_eq!(crate_snow[0].model, crate_snow[1].model);
         assert_ne!(model_name("Test", building, &SnowGen { depth: 0.2, ..g.clone() }), name);
 
         // The export makes a model that is missing again from the house under it.

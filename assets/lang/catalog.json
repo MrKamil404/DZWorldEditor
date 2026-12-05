@@ -219,10 +219,10 @@
   "pl": "Duży obraz: potrzebuje około {0} GB pamięci.",
   "ru": "Большое изображение: ему нужно около {0} ГБ памяти."
  },
- "A layer of snow on the roofs, sills and ledges of the buildings already on the map, made from each building's own model. Each kind of building gets one snow model, packed with the map at Build.": {
-  "de": "Eine Schneeschicht auf Dächern, Fensterbänken und Simsen der Gebäude, die schon auf der Karte stehen, aus dem eigenen Modell jedes Gebäudes gemacht. Jede Gebäudeart bekommt ein Schneemodell, das beim Build mit der Karte gepackt wird.",
-  "pl": "Warstwa śniegu na dachach, parapetach i gzymsach budynków, które już stoją na mapie, zrobiona z modelu każdego budynku. Każdy rodzaj budynku dostaje jeden model śniegu, pakowany z mapą przy Build.",
-  "ru": "Слой снега на крышах, подоконниках и карнизах зданий, которые уже стоят на карте, сделанный по модели каждого здания. Каждый вид здания получает одну модель снега, которая упаковывается с картой при Build."
+ "A layer of snow on the roofs, sills and ledges of the buildings and other things already on the map, made from each one's own model. Nothing gets snow where a roof, a shelter or another thing is over it; trees and bushes are left out. Each kind of thing gets one snow model, packed with the map at Build.": {
+  "de": "Eine Schneeschicht auf Dächern, Fensterbänken und Simsen der Gebäude und anderer Dinge, die schon auf der Karte stehen, aus dem eigenen Modell jedes Dings gemacht. Wo ein Dach, ein Unterstand oder etwas anderes darüber ist, liegt kein Schnee; Bäume und Büsche werden ausgelassen. Jede Art von Ding bekommt ein Schneemodell, das beim Build mit der Karte gepackt wird.",
+  "pl": "Warstwa śniegu na dachach, parapetach i gzymsach budynków i innych obiektów, które już stoją na mapie, zrobiona z modelu każdego z nich. Tam, gdzie nad czymś jest dach, wiata albo inny obiekt, śniegu nie ma; drzewa i krzaki są pomijane. Każdy rodzaj obiektu dostaje jeden model śniegu, pakowany z mapą przy Build.",
+  "ru": "Слой снега на крышах, подоконниках и карнизах зданий и других объектов, которые уже стоят на карте, сделанный по модели каждого из них. Там, где над объектом есть крыша, навес или другой объект, снега нет; деревья и кусты пропускаются. Каждый вид объекта получает одну модель снега, которая упаковывается с картой при Build."
  },
  "A list of objects Terrain Builder imports.": {
   "de": "Eine Objektliste, die Terrain Builder importiert.",
@@ -7609,6 +7609,11 @@
   "pl": "Inne obiekty",
   "ru": "Другие объекты"
  },
+ "Other structures and props": {
+  "de": "Andere Bauten und Requisiten",
+  "pl": "Inne konstrukcje i rekwizyty",
+  "ru": "Другие постройки и предметы"
+ },
  "Outliner": {
   "de": "Gliederung",
   "pl": "Hierarchia",
@@ -8413,6 +8418,11 @@
   "de": "Kreuzung einsetzen",
   "pl": "Wstaw skrzyżowanie",
   "ru": "Вставить перекрёсток"
+ },
+ "Put snow on": {
+  "de": "Schnee auf",
+  "pl": "Śnieg na",
+  "ru": "Снег на"
  },
  "Put the model in place": {
   "de": "Modell an seinen Platz setzen",
@@ -10904,6 +10914,11 @@
   "pl": "Najpierw ustaw dysk roboczy w ustawieniach",
   "ru": "Сначала укажите рабочий диск в настройках"
  },
+ "Sheds, shelters, containers, tanks, tents, piles of wood, crates and rubbish.": {
+  "de": "Schuppen, Unterstände, Container, Tanks, Zelte, Holzstapel, Kisten und Müll.",
+  "pl": "Szopy, wiaty, kontenery, zbiorniki, namioty, stosy drewna, skrzynie i śmieci.",
+  "ru": "Сараи, навесы, контейнеры, баки, палатки, поленницы, ящики и мусор."
+ },
  "Shorter piece": {
   "de": "Kürzeres Teil",
   "pl": "Krótszy element",
@@ -11909,11 +11924,6 @@
   "pl": "Potem kliknij na mapie za tym końcem; Ctrl+klik sam wybiera bliższy koniec.",
   "ru": "Затем щёлкните по карте за этим концом; Ctrl+щелчок сам выбирает ближний конец."
  },
- "There are no buildings here to cover with snow": {
-  "de": "Hier gibt es keine Gebäude, die mit Schnee bedeckt werden können",
-  "pl": "Nie ma tu budynków do pokrycia śniegiem",
-  "ru": "Здесь нет зданий, которые можно покрыть снегом"
- },
  "There are no buildings here to dress": {
   "de": "Hier gibt es keine Gebäude zum Ausstatten",
   "pl": "Nie ma tu budynków do udekorowania",
@@ -11923,6 +11933,11 @@
   "de": "Es gibt keine Straßen zum Folgen",
   "pl": "Nie ma dróg, wzdłuż których można iść",
   "ru": "Нет дорог, за которыми следовать"
+ },
+ "There is nothing here to cover with snow": {
+  "de": "Hier gibt es nichts, was mit Schnee bedeckt werden kann",
+  "pl": "Nie ma tu nic do pokrycia śniegiem",
+  "ru": "Здесь нечего покрыть снегом"
  },
  "Thermal erosion": {
   "de": "Thermische Erosion",

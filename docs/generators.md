@@ -129,10 +129,15 @@ vanilla layers for you.
   nearby; none inside another building or on a road. The game's models do not say where their
   doors are, so a thing can end up in front of one: move it, or run again with another seed.
 * **Snow on buildings** lays a layer of snow on the roofs, sills, porches and ledges of the
-  buildings already on the map (in **Built-in > Generators > Objects in areas**). Drop it on the
-  map, or on a polygon to cover only the buildings inside it. The snow is made from each building's
-  own model: it lies where snow falls from above, not under eaves, runs deep against chimneys and
-  walls, thins out on steep roofs and comes down softly to nothing at the edges. Set **Snow depth**,
+  buildings and other things already on the map (in **Built-in > Generators > Objects in areas**).
+  Drop it on the map, or on a polygon to cover only what is inside it. Under **Put snow on** choose
+  the groups: *Buildings*, *Other structures and props* (sheds, shelters, containers, tanks, tents,
+  piles of wood, crates, rubbish), *Wrecks*, *Walls and fences* and *Rocks and stones*. Trees and
+  bushes never get snow. The snow is made from each thing's own model: it lies where snow falls
+  from above, not under eaves, runs deep against chimneys and walls, thins out on steep roofs and
+  comes down softly to nothing at the edges. Where a roof, a shelter or another thing is over
+  something (a car under a carport, timbers half under a shed), no snow lies under it; trees,
+  wires and poles do not keep snow off. Set **Snow depth**,
   **Max roof slope** (steeper roofs stay bare) and **Soft edge**. Each kind of building gets one
   snow model, with LODs, written into `P:\<map id>\generated_snow`; Build packs that folder into
   `generated_snow.pbo`. The snow has its own texture; **Snow textures of Sakhal** uses the game's
