@@ -19,6 +19,30 @@ much it leaves behind. Landslide lets ground steeper than the **Slope limit** sl
 as long as the button is held, faster with more **Strength**, and each stroke is one step to undo.
 They are the same erosion as the generators, which wear down the whole map or whole shapes.
 
+## Ground for a 3D model (caves, tunnel mouths)
+
+A hole in the terrain needs a model that fills it, such as a cave or the mouth of a tunnel. The
+**Terrain holes** tool helps you make it in Blender:
+
+1. Paint the hole. Under **Ground for a 3D model** the holes of the map are listed; click one to
+   choose it and fly there.
+2. Set **Ground round the hole** (how many metres of ground round it to take) and click
+   **Export the ground (OBJ)...**. Choose a folder. The editor writes `ground_1.obj`, its
+   `ground_1.mtl`, the picture of the ground `ground_1_co.png` (for Blender) and the same picture
+   as `ground_1_co.paa` (for the model in the game).
+3. In Blender, use **File > Import > Wavefront (.obj)** with the default settings. The ground has
+   the same triangles as the game's terrain, and the hole is left open. The edge of the hole comes as
+   its own object, `hole_edge`, so the edge of your model can be snapped to it. Make the model
+   round the origin of Blender, as it came in, and do not move it.
+4. Export the model as a P3D into a folder inside `P:\<map id>` (for example `P:\<map id>\caves`).
+5. Back in the editor, the export is listed under **Exported ground**. Drop the model on
+   **Finished model** and click **Put the model in place**. It stands where the ground came from,
+   unturned, at a fixed height and with the underground flag.
+
+**Export again** writes the files once more from the same place, for example after you changed the
+hole. The place is kept in the project, so the model always goes back to the same spot. Turn on the
+folder of the model in the Build panel, so it is packed with the map.
+
 Larger changes of the terrain are generators (terrain shape — including hills, mountains, highlands,
 moraine, islands, volcanic caldera, fjords, sand desert and karst — plus erosion and terraces) and
 modifiers, which stay editable: they are listed in the outliner and can be changed, hidden or

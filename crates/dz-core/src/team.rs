@@ -506,7 +506,7 @@ fn generator_kind(v: &Value) -> Option<crate::library::GeneratorKind> {
     serde_json::from_value(v.get("kind")?.clone()).ok()
 }
 /// Parts sent whole. All are merged whole too, but for the generated roads: see [`roads`].
-const PARTS: [&str; 7] = ["surfaces", "shapes", "keypoints", "holes", "road_parts", "custom_roads", "road_net"];
+const PARTS: [&str; 8] = ["surfaces", "shapes", "keypoints", "holes", "road_parts", "custom_roads", "road_net", "ground_parts"];
 
 fn list_values(w: &World, name: &str) -> Vec<Value> {
     let v = match name {
@@ -544,6 +544,7 @@ fn part_value(w: &World, name: &str) -> Value {
         "shapes" => serde_json::to_value(&w.shape_layers),
         "keypoints" => serde_json::to_value(&w.keypoints),
         "holes" => serde_json::to_value(&w.holes),
+        "ground_parts" => serde_json::to_value(&w.ground_parts),
         "custom_roads" => serde_json::to_value(&w.custom_roads),
         "road_net" => serde_json::to_value(roads::plain(&w.road_net)),
         _ => serde_json::to_value((&w.road_removed, &w.road_added)),
@@ -561,6 +562,7 @@ fn set_part(w: &mut World, name: &str, v: Value) -> Result<()> {
             w.holes_rev += 1;
         }
         "custom_roads" => w.custom_roads = serde_json::from_value(v)?,
+        "ground_parts" => w.ground_parts = serde_json::from_value(v)?,
         "road_net" => w.road_net = serde_json::from_value(v)?,
         _ => (w.road_removed, w.road_added) = serde_json::from_value(v)?,
     }

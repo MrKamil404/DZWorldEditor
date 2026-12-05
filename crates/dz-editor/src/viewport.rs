@@ -7120,6 +7120,32 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 }
             }
         }
+        // `groundexport <hole> <margin> <folder>`: writes the ground round hole number `hole`
+        // (from 1) into `folder`, as the Holes tool does.
+        "groundexport" if nums.len() >= 2 => {
+            let folder = arg.splitn(3, ' ').nth(2).unwrap_or("").trim().to_string();
+            let cells = app.doc.as_ref().and_then(|d| dz_core::holes::groups(&d.world.holes).get((nums[0] as usize).saturating_sub(1)).cloned());
+            app.ground_parts.margin = nums[1];
+            match cells {
+                Some(cells) => {
+                    crate::ground_ui::export_into(app, &cells, folder.into());
+                    if let Some(p) = app.doc.as_ref().and_then(|d| d.world.ground_parts.last()) { eprintln!("GROUND {} origin {:?} area {:?} status {}", p.name, p.origin, p.area, app.status); }
+                }
+                None => eprintln!("GROUND no hole {}", nums[0]),
+            }
+        }
+        // `groundput <part> <model>`: puts `model` in the place of exported ground `part` (from 1).
+        "groundput" if !nums.is_empty() => {
+            let model = arg.split_whitespace().nth(1).unwrap_or("").to_string();
+            let part = app.doc.as_mut().and_then(|d| d.world.ground_parts.get_mut((nums[0] as usize).saturating_sub(1))).map(|p| {
+                p.model = model;
+                p.clone()
+            });
+            if let Some(p) = part {
+                crate::ground_ui::put_in_place(app, &p);
+                eprintln!("GROUNDPUT {} at {:?} selected {:?}", p.model, p.origin, app.selection);
+            }
+        }
         // Runs generator nums[0] again, or the last one with `last`.
         "genrun" => {
             let last = app.doc.as_ref().map_or(0, |d| d.world.generators.len().saturating_sub(1));
@@ -7356,6 +7382,10 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             if let Some(d) = &app.doc {
                 eprintln!("GENSTATS underground={}", d.world.objects.iter().filter(|(_, o)| o.flags & dz_core::objects::FLAG_UNDERGROUND != 0).count());
             }
+        }
+        "holetool" => {
+            app.mode = Mode::Landscape;
+            app.hole_tool = true;
         }
         "holepaint" if nums.len() >= 2 => {
             app.hole_radius = nums.get(2).copied().unwrap_or(8.0);

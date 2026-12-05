@@ -20,6 +20,7 @@ mod library_ui;
 mod loot_proto_ui;
 mod find_ui;
 mod goto;
+mod ground_ui;
 mod tool_icons;
 mod map_check;
 mod maskmods;
