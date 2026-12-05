@@ -201,6 +201,10 @@ pub struct FenceGen {
     /// right of the line, as a positive offset.
     #[serde(default)]
     pub gate_objects_inside: bool,
+    /// Degrees they are turned by. The game's postbox and bins face away from the fence without
+    /// it; models of your own may need it.
+    #[serde(default)]
+    pub gate_object_turn: f32,
 }
 
 /// The game's postbox on a post and bins. `Misc_PostBox2` hangs on a wall or fence, so it is
@@ -297,7 +301,7 @@ impl FenceOpening {
 
 impl Default for FenceGen {
     fn default() -> Self {
-        Self { model: r"dz\structures\walls\wall_cnc_5.p3d".into(), preset: None, resolved: Vec::new(), spacing: 0.0, yaw_offset: 0.0, random_rotation: false, follow_slope: true, join_corners: true, start_model: String::new(), end_model: String::new(), flip_start: false, flip_end: false, ends_inside: false, close_corners: false, corner_model: String::new(), corner_by_hand: false, corner_reach: [0.0; 2], seed: 1, line: LineOptions::default(), openings: Vec::new(), road_gate: None, roads: Vec::new(), one_fence_on_shared_borders: true, laid_before: Vec::new(), fill_with_shorter: false, short_piece: String::new(), gate_objects: gate_objects(), gate_object_share: 0.0, gate_objects_inside: false }
+        Self { model: r"dz\structures\walls\wall_cnc_5.p3d".into(), preset: None, resolved: Vec::new(), spacing: 0.0, yaw_offset: 0.0, random_rotation: false, follow_slope: true, join_corners: true, start_model: String::new(), end_model: String::new(), flip_start: false, flip_end: false, ends_inside: false, close_corners: false, corner_model: String::new(), corner_by_hand: false, corner_reach: [0.0; 2], seed: 1, line: LineOptions::default(), openings: Vec::new(), road_gate: None, roads: Vec::new(), one_fence_on_shared_borders: true, laid_before: Vec::new(), fill_with_shorter: false, short_piece: String::new(), gate_objects: gate_objects(), gate_object_share: 0.0, gate_objects_inside: false, gate_object_turn: 0.0 }
     }
 }
 

@@ -173,10 +173,12 @@ vanilla layers for you.
     damaged copies of the pieces on the work drive (`Wall_Fen3_D` for `Wall_Fen3_4`,
     `Wall_Fen1_5_Hole` for `Wall_Fen1_5`, ...).
 
-  *Share with a postbox or bin* stands one of the game's postboxes or bins (`Misc_PostBox1`,
-  `Garbage_Bin`, `Garbage_Bin2`, or models and presets of your own) beside that share of the
-  wickets and gates. It stands outside the fence, facing away from it. Outside a closed outline is
-  away from its middle; on an open line it is the right side, and *Inside the fence* turns it round.
+  *Postboxes and bins at wickets and gates* stands one of the game's postboxes or bins
+  (`Misc_PostBox1`, `Garbage_Bin`, `Garbage_Bin2`, or models and presets of your own) beside the
+  wickets and gates; *Share* sets how many of them get one. It stands outside the fence, facing
+  away from it. Outside a closed outline is away from its middle; on an open line it is the right
+  side, and *Inside the fence* turns it round. The game's postbox and bins face the right way by
+  themselves; *Turn °* turns models of your own that do not.
 
   Projects with gaps and damaged stretches still open in 0.7.0, which lays a whole fence there.
 

@@ -2396,6 +2396,19 @@ pub fn corner_reach(ends: [f32; 2], turn: f32) -> [f32; 2] {
     if into > out_of { [into * 0.5, 0.0] } else { [0.0, out_of * 0.5] }
 }
 
+/// Degrees to turn one of the game's postboxes or bins by, from facing +z, so its front faces the
+/// same way. Seen in the editor: `Misc_PostBox1` has its door and sticker on -x, the bins their
+/// sticker on -z. Other models are taken to face +z.
+fn gate_object_front(model: &str) -> f32 {
+    let name = model.rsplit(['\\', '/']).next().unwrap_or(model).to_ascii_lowercase();
+    match name.trim_end_matches(".p3d") {
+        // Turned clockwise by 90°, -x faces where +z did.
+        "misc_postbox1" => 90.0,
+        "garbage_bin" | "garbage_bin2" => 180.0,
+        _ => 0.0,
+    }
+}
+
 /// Objects at regular steps along a line. Walls and fences have their pieces joined at corners.
 pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[f32; 2]], g: &crate::library::FenceGen) -> Vec<Obj> {
     use crate::library::{LineMode, OpeningKind};
@@ -2912,8 +2925,7 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
             let u = unit(point_along(&full, (t - 0.5).max(0.0)), point_along(&full, (t + 0.5).min(length)));
             let n = [u[1] * outside, -u[0] * outside];
             let (at, off) = (point_along(&full, t), thickness * 0.5 + 0.3 + r);
-            // The game's postboxes and bins have their front, the door or the sticker, on -z.
-            let away = n[0].atan2(n[1]).to_degrees() + 180.0;
+            let away = n[0].atan2(n[1]).to_degrees() + gate_object_front(&w.objects.models[model as usize].path) + g.gate_object_turn;
             out.push(picker.object(w, &mut rng, model, at[0] + n[0] * off, at[1] + n[1] * off, (!g.gate_objects.random_yaw).then_some(away)));
         }
     }
@@ -4152,12 +4164,18 @@ mod tests {
             let found = boxes(&g, line);
             assert_eq!(found.len(), 1);
             let b = found[0];
-            // Outside, below the side, beside the 4 m wicket, with its front (-z) to the south.
+            // Outside, below the side, beside the 4 m wicket, its +z turned to the south.
             assert!(b.z < 100.0 && (b.x - 110.0).abs() > 2.0 && (b.x - 110.0).abs() < 4.0, "{b:?}");
-            assert!((b.yaw.rem_euclid(360.0)).abs() < 0.01, "{}", b.yaw);
+            assert!((b.yaw.rem_euclid(360.0) - 180.0).abs() < 0.01, "{}", b.yaw);
         }
         assert!(boxes(&FenceGen { gate_objects_inside: true, ..g.clone() }, &anticlockwise)[0].z > 100.0);
+        assert!((boxes(&FenceGen { gate_object_turn: 30.0, ..g.clone() }, &anticlockwise)[0].yaw - 210.0).abs() < 0.01);
         assert!(boxes(&FenceGen { gate_object_share: 0.0, ..g }, &anticlockwise).is_empty());
+        // The game's postbox has its door on -x. Facing south it is turned clockwise by 270°,
+        // which takes its -x, (-cos, sin) of the turn, to the south.
+        let yaw = (180.0 + gate_object_front(r"dz\structures\residential\misc\Misc_PostBox1.p3d")).to_radians();
+        let door = [-yaw.cos(), yaw.sin()];
+        assert!(door[0].abs() < 1e-5 && (door[1] + 1.0).abs() < 1e-5, "{door:?}");
         // Projects from 0.7.0 get none, with the game's models ready to choose.
         let old: FenceGen = serde_json::from_str(r#"{"model":"wall.p3d"}"#).unwrap();
         assert_eq!((old.gate_object_share, old.gate_objects.models.len()), (0.0, 3));

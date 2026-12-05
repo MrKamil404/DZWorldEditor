@@ -8184,6 +8184,11 @@
   "pl": "Pozycje kopców ziemi; zwykle pusty.",
   "ru": "Позиции куч земли; обычно пусто."
  },
+ "Postboxes and bins at wickets and gates": {
+  "de": "Briefkästen und Mülleimer an Pforten und Toren",
+  "pl": "Skrzynki pocztowe i kosze przy furtkach i bramach",
+  "ru": "Почтовые ящики и урны у калиток и ворот"
+ },
  "Posts in a row": {
   "de": "Pfosten in einer Reihe",
   "pl": "Słupy w rzędzie",
@@ -10764,11 +10769,6 @@
   "pl": "Morze i fale",
   "ru": "Море и волны"
  },
- "Share with a postbox or bin": {
-  "de": "Anteil mit Briefkasten oder Mülleimer",
-  "pl": "Udział ze skrzynką pocztową lub koszem",
-  "ru": "Доля с почтовым ящиком или урной"
- },
  "Shorter piece": {
   "de": "Kürzeres Teil",
   "pl": "Krótszy element",
@@ -11198,6 +11198,11 @@
   "de": "Das Spiel nimmt die Farbe des Bodens aus dem Satellitenbild und von der Oberflächentextur nur das Muster, deshalb bekommt hier jede Oberfläche ihre Farbe.",
   "pl": "Gra bierze kolor terenu ze zdjęcia satelitarnego, a z tekstury powierzchni tylko wzór, dlatego tutaj każda powierzchnia dostaje swój kolor.",
   "ru": "Игра берёт цвет земли из спутникового снимка и только узор из текстуры поверхности, поэтому каждой поверхности здесь задаётся её цвет."
+ },
+ "The game's postbox and bins face away from the fence by themselves. Turn models of your own that do not.": {
+  "de": "Der Briefkasten und die Mülleimer aus dem Spiel stehen von selbst vom Zaun abgewandt. Drehe eigene Modelle, die das nicht tun.",
+  "pl": "Skrzynka i kosze z gry same ustawiają się przodem od płotu. Obróć własne modele, które tego nie robią.",
+  "ru": "Почтовый ящик и урны из игры сами встают лицом от забора. Поверните свои модели, если они стоят иначе."
  },
  "The generators along it and what they made ({0})": {
   "de": "Die Generatoren entlang der Route und was sie erzeugt haben ({0})",

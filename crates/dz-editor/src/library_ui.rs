@@ -790,10 +790,15 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     });
                 });
             }
-            number(ui, t("Share with a postbox or bin"), &mut g.gate_object_share, 0.0..=1.0);
-            if g.gate_object_share > 0.0 {
-                ui.weak(t("Stood beside the wicket or gate, outside the fence and facing away from it."));
+            let mut props = g.gate_object_share > 0.0;
+            if ui.checkbox(&mut props, t("Postboxes and bins at wickets and gates")).on_hover_text(t("Stood beside the wicket or gate, outside the fence and facing away from it.")).changed() {
+                g.gate_object_share = if props { 1.0 } else { 0.0 };
+            }
+            if props {
+                number(ui, t("Share"), &mut g.gate_object_share, 0.01..=1.0);
                 ui.checkbox(&mut g.gate_objects_inside, t("Inside the fence"));
+                number(ui, t("Turn °"), &mut g.gate_object_turn, -180.0..=180.0);
+                ui.weak(t("The game's postbox and bins face away from the fence by themselves. Turn models of your own that do not."));
                 ui.push_id("gate_objects", |ui| objects_ui(ui, &mut g.gate_objects, cx));
             }
             });

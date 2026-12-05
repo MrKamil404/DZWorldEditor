@@ -6,7 +6,7 @@
 
 - **Gaps and damaged stretches in fences.** The Fence generator's *Wickets, gates and gaps* can now leave an **Empty gap** or lay a **Damaged stretch** at a place you click on the fence. A damaged stretch takes the damaged pieces of the fence's object preset (keep them at a small weight, and they show up rarely elsewhere), or else the game's damaged copies of the pieces, or a model you choose.
 - **Shorter pieces at the end of a fence.** With *End stretches with shorter pieces*, the Fence generator fills the end of each stretch with shorter pieces (your own, from the preset, or the same fence in another length from the game) instead of pushing all pieces over each other.
-- **Postboxes and bins at gates.** *Share with a postbox or bin* stands a postbox or bin beside some of the wickets and gates of a Fence generator, outside the fence and facing away from it.
+- **Postboxes and bins at gates.** *Postboxes and bins at wickets and gates* stands a postbox or bin beside all or some of the wickets and gates of a Fence generator, outside the fence and facing away from it.
 - **One fence between neighbouring plots.** Where two plots of a Fence generator meet, or a fence runs along an older Fence generator, only one fence is laid. Settlement fences its yards the same way. Turn it off with *One fence on shared borders*.
 
 ### Good to know
