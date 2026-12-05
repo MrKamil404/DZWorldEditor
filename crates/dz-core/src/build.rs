@@ -99,26 +99,37 @@ impl ToolPaths {
     }
 }
 
+/// Runs a tool, writing what it prints into the log. Cancel stops it at once, also while the
+/// tool prints nothing for a long time (AddonBuilder binarising a big world).
 fn stream(mut cmd: Command, job: &Job) -> Result<i32> {
     let mut child = hide(cmd.stdout(Stdio::piped()).stderr(Stdio::piped())).spawn().context("Could not start the tool")?;
-    let out = child.stdout.take().unwrap();
-    let err = child.stderr.take().unwrap();
-    let j = job.clone();
-    let t = std::thread::spawn(move || {
-        for l in BufReader::new(err).lines().map_while(Result::ok) {
-            j.log(l);
-        }
-    });
-    for l in BufReader::new(out).lines().map_while(Result::ok) {
-        job.log(l);
+    let readers: Vec<_> = [child.stdout.take().map(|o| Box::new(o) as Box<dyn std::io::Read + Send>), child.stderr.take().map(|e| Box::new(e) as Box<dyn std::io::Read + Send>)]
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            let j = job.clone();
+            std::thread::spawn(move || {
+                for l in BufReader::new(r).lines().map_while(Result::ok) {
+                    j.log(l);
+                }
+            })
+        })
+        .collect();
+    let status = loop {
         if job.cancelled() {
             let _ = child.kill();
-            break;
+            let _ = child.wait();
+            bail!("Cancelled");
         }
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    for r in readers {
+        let _ = r.join();
     }
-    let _ = t.join();
-    let code = child.wait()?.code().unwrap_or(-1);
-    Ok(code)
+    Ok(status.code().unwrap_or(-1))
 }
 
 pub fn mod_folder(paths: &ToolPaths, id: &str) -> PathBuf {
@@ -167,6 +178,17 @@ fn normalize(folder: &str) -> String {
     folder.trim().replace('/', "\\").trim_matches('\\').to_string()
 }
 
+/// The folder of the work drive for a normalised prefix. A prefix that leaves the work drive
+/// (`..`, a drive letter) is refused, so a build never packs files from elsewhere.
+fn work_folder(work_drive: &Path, prefix: &str) -> Result<PathBuf> {
+    let mut path = work_drive.to_path_buf();
+    for part in prefix.split('\\') {
+        ensure!(!part.is_empty() && part != "." && part != ".." && !part.contains(':'), "The build folder {prefix} is not inside the work drive");
+        path.push(part);
+    }
+    Ok(path)
+}
+
 /// Folders inside `P:\<id>` that the export does not write, which may hold buildings and other
 /// content of the mod, as `<id>\<folder>`.
 pub fn mod_folders(work_drive: &Path, id: &str) -> Vec<String> {
@@ -207,29 +229,48 @@ fn addon_builder(paths: &ToolPaths, source: &Path, out: &Path, prefix: &str, tem
 /// Binarises what the export wrote in `P:\<id>` with AddonBuilder, one PBO per folder, into
 /// `P:\Mods\@<id>\Addons`, then the folders of `extra` that are switched on. Anything else in
 /// `P:\<id>` is left alone.
+///
+/// The PBOs are built and signed in a folder of their own and only put into `Addons` when all
+/// of them are done, so a failed or cancelled build leaves the mod as the last good build left
+/// it, never half old and half new.
 pub fn build_pbo(paths: &ToolPaths, id: &str, extra: &[BuildFolder], job: &Job) -> Result<PathBuf> {
     ensure!(paths.addon_builder().is_file(), "AddonBuilder.exe not found");
     let root = paths.work_drive.join(id);
     ensure!(root.join("world").is_dir(), "Export the map first: {} does not exist", root.join("world").display());
-    let target = mod_folder(paths, id).join("Addons");
+    let live = mod_folder(paths, id).join("Addons");
+    std::fs::create_dir_all(&live)?;
+    let target = mod_folder(paths, id).join(STAGING);
+    let _ = std::fs::remove_dir_all(&target);
     std::fs::create_dir_all(&target)?;
+    let result = build_into(paths, id, extra, &root, &live, &target, job);
+    let _ = std::fs::remove_dir_all(&target);
+    result
+}
+
+/// Where a build puts its PBOs before they go into `Addons`, inside the mod folder so moving
+/// them is a rename on the same drive.
+const STAGING: &str = ".dzwe_build";
+/// Where the PBOs replaced by a build wait until the new ones are all in place.
+const REPLACED: &str = ".dzwe_replaced";
+
+fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], root: &Path, live: &Path, target: &Path, job: &Job) -> Result<PathBuf> {
     let temp = paths.work_drive.join("temp").join(format!("dzwe_{id}"));
     std::fs::create_dir_all(&temp)?;
     // AddonBuilder only copies listed extensions.
     let include = temp.join("include.lst");
     std::fs::write(&include, "*.paa;*.rvmat;*.wrp;*.nm;*.xml;*.bin;*.cfg;*.hpp;*.csv;*.json;*.txt;*.layout;*.emat;*.edds;*.ptc;*.bisurf;*.ogg;*.wss;*.lip;*.c;*.map")?;
+    // PBOs of the mod that go when the build is put in place, with their signatures.
     // Earlier versions packed the whole map into one PBO, which would now load twice.
-    let _ = std::fs::remove_file(target.join(format!("{id}.pbo")));
+    let mut obsolete = vec![format!("{id}.pbo")];
     let mut first = None;
     let mut built: Vec<PathBuf> = Vec::new();
-    let roads = packing::folders(&root);
+    let roads = packing::folders(root);
     // Roads taken out of the map, or packed into fewer PBOs, must not stay in the mod.
-    for e in std::fs::read_dir(&target)?.flatten() {
+    for e in std::fs::read_dir(live)?.flatten() {
         let pbo = e.path();
         let stem = pbo.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         if pbo.extension().is_some_and(|x| x.eq_ignore_ascii_case("pbo")) && packing::is_folder(&stem) && !roads.iter().any(|r| r.eq_ignore_ascii_case(&stem)) {
-            let _ = std::fs::remove_file(&pbo);
-            remove_signatures(&pbo);
+            obsolete.push(e.file_name().to_string_lossy().to_string());
         }
     }
     let parts: Vec<&str> = MAP_PARTS.into_iter().chain(roads.iter().map(|r| r.as_str())).collect();
@@ -245,16 +286,14 @@ pub fn build_pbo(paths: &ToolPaths, id: &str, extra: &[BuildFolder], job: &Job) 
         if !has_files(&source) {
             // Surfaces or a mission removed from the project must not stay in the mod.
             if part == "surfaces" || part == "ce" {
-                let _ = std::fs::remove_file(&pbo);
-                remove_signatures(&pbo);
+                obsolete.push(format!("{part}.pbo"));
             }
             continue;
         }
-        // A failed build must leave the last good PBO in place.
-        let started = std::time::SystemTime::now() - std::time::Duration::from_secs(2);
         job.stage(format!("Binarising {part} with AddonBuilder"));
-        let code = addon_builder(paths, &source, &target, &format!("{id}\\{part}"), &temp, &include, job)?;
-        ensure!(pbo.metadata().and_then(|m| m.modified()).is_ok_and(|t| t >= started), "AddonBuilder finished with code {code} and produced no new {part}.pbo; see the log above");
+        let code = addon_builder(paths, &source, target, &format!("{id}\\{part}"), &temp, &include, job)?;
+        // The staging folder starts empty, so a PBO there is a new one.
+        ensure!(pbo.metadata().is_ok_and(|m| m.is_file() && m.len() > 0), "AddonBuilder finished with code {code} and produced no new {part}.pbo; see the log above");
         job.log(format!("{} ({:.1} MB)", pbo.display(), pbo.metadata()?.len() as f64 / 1_048_576.0));
         built.push(pbo.clone());
         first.get_or_insert(pbo);
@@ -262,7 +301,7 @@ pub fn build_pbo(paths: &ToolPaths, id: &str, extra: &[BuildFolder], job: &Job) 
     let mut names: Vec<String> = parts.iter().map(|p| p.to_string()).collect();
     for f in extra.iter().filter(|f| f.enabled && !normalize(&f.folder).is_empty()) {
         let prefix = normalize(&f.folder);
-        let source = paths.work_drive.join(&prefix);
+        let source = work_folder(&paths.work_drive, &prefix)?;
         if !has_files(&source) {
             job.log(format!("Skipped {}: the folder is empty or missing", source.display()));
             continue;
@@ -297,7 +336,64 @@ pub fn build_pbo(paths: &ToolPaths, id: &str, extra: &[BuildFolder], job: &Job) 
     if !paths.sign_key.as_os_str().is_empty() {
         sign(paths, id, &built, job)?;
     }
-    first.context("Nothing to pack")
+    let first = first.context("Nothing to pack")?;
+    ensure!(!job.cancelled(), "Cancelled");
+    publish(target, live, &obsolete)?;
+    job.log(format!("The new PBOs are in {}", live.display()));
+    Ok(live.join(first.file_name().unwrap_or_default()))
+}
+
+/// Puts the files of `staged` into `live`. The PBOs they replace, those named in `obsolete` and
+/// the signatures of all of them are moved aside first; if a move fails (DayZ is running and
+/// holds a PBO, for example), everything is put back as it was.
+fn publish(staged: &Path, live: &Path, obsolete: &[String]) -> Result<()> {
+    let incoming: Vec<std::ffi::OsString> = std::fs::read_dir(staged)?.map(|e| e.map(|e| e.file_name())).collect::<std::io::Result<_>>()?;
+    let lower = |n: &std::ffi::OsStr| n.to_string_lossy().to_ascii_lowercase();
+    // PBOs whose files and signatures in `live` go.
+    let gone: Vec<String> = obsolete.iter().map(|n| n.to_ascii_lowercase()).chain(incoming.iter().map(|n| lower(n)).filter(|n| n.ends_with(".pbo"))).collect();
+    let replaced = live.parent().unwrap_or(live).join(REPLACED);
+    let _ = std::fs::remove_dir_all(&replaced);
+    std::fs::create_dir_all(&replaced)?;
+    let mut moved_aside: Vec<std::ffi::OsString> = Vec::new();
+    let mut moved_in: Vec<std::ffi::OsString> = Vec::new();
+    let result = (|| -> Result<()> {
+        for e in std::fs::read_dir(live)? {
+            let e = e?;
+            let name = e.file_name();
+            let n = lower(&name);
+            let goes = incoming.contains(&name) || gone.iter().any(|g| n == *g || (n.starts_with(&format!("{g}.")) && n.ends_with(".bisign")));
+            if goes && e.file_type()?.is_file() {
+                std::fs::rename(e.path(), replaced.join(&name)).with_context(|| format!("Could not replace {}; is the game running?", e.path().display()))?;
+                moved_aside.push(name);
+            }
+        }
+        for name in &incoming {
+            std::fs::rename(staged.join(name), live.join(name)).with_context(|| format!("Could not put {} into {}", name.to_string_lossy(), live.display()))?;
+            moved_in.push(name.clone());
+        }
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let mut lost = Vec::new();
+        for name in moved_in.iter().rev() {
+            if std::fs::rename(live.join(name), staged.join(name)).is_err() {
+                lost.push(name.to_string_lossy().to_string());
+            }
+        }
+        for name in moved_aside.iter().rev() {
+            if std::fs::rename(replaced.join(name), live.join(name)).is_err() {
+                lost.push(name.to_string_lossy().to_string());
+            }
+        }
+        if !lost.is_empty() {
+            // The old files stay where they are, for the user to put back.
+            bail!("{e:#}. The last good PBOs could not all be put back: they are in {}", replaced.display());
+        }
+        let _ = std::fs::remove_dir_all(&replaced);
+        return Err(e);
+    }
+    let _ = std::fs::remove_dir_all(&replaced);
+    Ok(())
 }
 
 /// Signatures of a PBO by any key: `<file>.pbo.<key>.bisign`.
@@ -539,6 +635,62 @@ mod tests {
             std::fs::create_dir_all(d.path().join(f)).unwrap();
         }
         assert_eq!(mod_folders(d.path(), "MyMap"), vec!["MyMap\\Props".to_string(), "MyMap\\structures".to_string()]);
+    }
+    #[test]
+    fn a_build_replaces_its_pbos_and_keeps_the_rest() {
+        let d = tempfile::tempdir().unwrap();
+        let live = d.path().join("Addons");
+        let staged = d.path().join(STAGING);
+        std::fs::create_dir_all(&live).unwrap();
+        std::fs::create_dir_all(&staged).unwrap();
+        for name in ["world.pbo", "world.pbo.oldkey.bisign", "ce.pbo", "ce.pbo.oldkey.bisign", "buildings.pbo", "MyMap.pbo"] {
+            std::fs::write(live.join(name), b"old").unwrap();
+        }
+        for name in ["world.pbo", "world.pbo.newkey.bisign"] {
+            std::fs::write(staged.join(name), b"new").unwrap();
+        }
+        publish(&staged, &live, &["MyMap.pbo".into(), "ce.pbo".into()]).unwrap();
+        let mut names: Vec<String> = std::fs::read_dir(&live).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        names.sort();
+        assert_eq!(names, ["buildings.pbo", "world.pbo", "world.pbo.newkey.bisign"]);
+        assert_eq!(std::fs::read(live.join("world.pbo")).unwrap(), b"new");
+        assert!(!d.path().join(REPLACED).exists());
+    }
+    #[test]
+    fn a_failed_publish_puts_the_last_build_back() {
+        let d = tempfile::tempdir().unwrap();
+        let live = d.path().join("Addons");
+        let staged = d.path().join(STAGING);
+        std::fs::create_dir_all(&live).unwrap();
+        std::fs::create_dir_all(&staged).unwrap();
+        std::fs::write(live.join("world.pbo"), b"old").unwrap();
+        std::fs::write(live.join("data.pbo"), b"old").unwrap();
+        std::fs::write(staged.join("data.pbo"), b"new").unwrap();
+        // A folder where a PBO should go cannot be replaced by a file.
+        std::fs::create_dir_all(live.join("world.pbo.x.bisign")).unwrap();
+        std::fs::write(live.join("world.pbo.x.bisign").join("in_the_way"), b"").unwrap();
+        std::fs::create_dir_all(staged.join("world.pbo.x.bisign")).unwrap();
+        std::fs::write(staged.join("world.pbo"), b"new").unwrap();
+        assert!(publish(&staged, &live, &[]).is_err());
+        assert_eq!(std::fs::read(live.join("world.pbo")).unwrap(), b"old");
+        assert_eq!(std::fs::read(live.join("data.pbo")).unwrap(), b"old");
+    }
+    #[test]
+    fn build_folders_stay_on_the_work_drive() {
+        let root = Path::new("P:\\");
+        assert_eq!(work_folder(root, "MyMap\\houses").unwrap(), root.join("MyMap").join("houses"));
+        assert!(work_folder(root, "MyMap\\..\\..\\Windows").is_err());
+        assert!(work_folder(root, "C:\\Windows").is_err());
+    }
+    #[test]
+    fn cancel_stops_a_silent_tool() {
+        let job = Job::default();
+        job.cancel();
+        let mut c = Command::new("cmd");
+        c.args(["/C", "ping -n 30 127.0.0.1 >NUL"]);
+        let started = std::time::Instant::now();
+        assert!(stream(c, &job).is_err());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
     #[test]
     fn spawn_points_contain_the_position() {
