@@ -4208,7 +4208,13 @@ fn fence_openings(app: &App, painter: &egui::Painter, v: &View, ctx: &egui::Cont
             let Some(c) = at(gen::point_along(line, o.at)) else { continue };
             let waiting = app.pick_opening == Some((g.id, k));
             painter.circle_filled(c, if waiting { 9.0 } else { 7.0 }, if waiting { theme::pal().accent } else { color });
-            painter.text(c + vec2(0.0, -12.0), egui::Align2::CENTER_BOTTOM, if o.gate { t("Gate") } else { t("Wicket") }, egui::FontId::proportional(12.0), Color32::WHITE);
+            let name = match o.kind {
+                dz_core::library::OpeningKind::Gap => t("Empty gap"),
+                dz_core::library::OpeningKind::Damaged => t("Damaged stretch"),
+                dz_core::library::OpeningKind::Object if o.gate => t("Gate"),
+                dz_core::library::OpeningKind::Object => t("Wicket"),
+            };
+            painter.text(c + vec2(0.0, -12.0), egui::Align2::CENTER_BOTTOM, name, egui::FontId::proportional(12.0), Color32::WHITE);
         }
     }
     // While picking, the point of the fence nearest the cursor.
@@ -7114,8 +7120,10 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 }
             }
         }
+        // Runs generator nums[0] again, or the last one with `last`.
         "genrun" => {
-            let index = nums.first().map(|v| *v as usize).unwrap_or(0);
+            let last = app.doc.as_ref().map_or(0, |d| d.world.generators.len().saturating_sub(1));
+            let index = if arg == "last" { last } else { nums.first().map(|v| *v as usize).unwrap_or(0) };
             if let Some(id) = app.doc.as_ref().and_then(|d| d.world.generators.get(index)).map(|g| g.id) {
                 crate::library_ui::run_generator(app, id);
             }
@@ -7209,6 +7217,16 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 let model = arg.split_whitespace().nth(1).unwrap_or("").to_string();
                 x.openings.push(dz_core::library::FenceOpening { at: nums.first().copied().unwrap_or(10.0), model: model.clone(), ..Default::default() });
                 x.road_gate = Some(dz_core::library::FenceOpening { gate: true, two_leaves: true, left: model.clone(), right: model, width: 8.0, ..Default::default() });
+            }
+        }
+        // An empty gap, or a damaged stretch of model `arg` (or the damaged pieces found), at
+        // nums[0] metres and nums[1] long, on the last fence.
+        "fencehole" | "fencedamage" => {
+            if let Some(dz_core::library::GeneratorKind::Fence(x)) = app.doc.as_mut().and_then(|d| d.world.generators.last_mut()).map(|g| &mut g.kind) {
+                use dz_core::library::OpeningKind;
+                let kind = if cmd == "fencehole" { OpeningKind::Gap } else { OpeningKind::Damaged };
+                let damaged_model = arg.split_whitespace().nth(2).unwrap_or("").to_string();
+                x.openings.push(dz_core::library::FenceOpening { kind, at: nums.first().copied().unwrap_or(10.0), width: nums.get(1).copied().unwrap_or(0.0), damaged_model, ..Default::default() });
             }
         }
         "genobjs" => {

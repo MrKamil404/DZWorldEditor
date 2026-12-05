@@ -149,4 +149,19 @@ vanilla layers for you.
   stands a post or corner piece (for example `Wall_IndVar1_Pole` or `Wall_CBrk_Corner`) on every
   corner and stops the pieces at its sides. Both can be used together.
 
+  *Wickets, gates and gaps* puts openings into the fence. Add one with a button, then click the
+  fence on the map to place it (or type its distance from the start of the line):
+  * **Wicket** and **Gate** leave a gap with their own object, or two leaves of a gate. A gate can
+    also go wherever a road or track crosses the fence.
+  * **Empty gap** leaves the fence open, as wide as you set (0 is one fence piece).
+  * **Damaged stretch** lays damaged pieces in place of the whole ones, as long as you set (0 is the
+    one piece nearest to the point). If you leave *Damaged piece* empty, it takes the damaged pieces
+    of the fence's object preset. A preset can keep its damaged piece at a small weight, such as 1
+    for the whole piece and 0.1 for the damaged one (or 0.01 for almost never), so it shows up
+    rarely elsewhere and always in the stretch. Without damaged pieces in the preset, the editor looks for the game's
+    damaged copies of the pieces on the work drive (`Wall_Fen3_D` for `Wall_Fen3_4`,
+    `Wall_Fen1_5_Hole` for `Wall_Fen1_5`, ...).
+
+  Projects with gaps and damaged stretches still open in 0.7.0, which lays a whole fence there.
+
 [Back to the guide](guide.md)

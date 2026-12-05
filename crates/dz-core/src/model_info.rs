@@ -536,6 +536,71 @@ impl ModelDb {
     pub fn free_variant(&self, model: &str) -> Option<String> {
         free_variant(&self.root, model)
     }
+    /// The damaged copies of a wall or fence next to it on the work drive. See [`damaged_variants`].
+    pub fn damaged_variants(&self, model: &str) -> Vec<String> {
+        damaged_variants(&self.root, model)
+    }
+}
+
+/// The damaged copies of a wall or fence that BI ships next to it, spelled as on the disk. They
+/// are named after the piece with `_d` or `_hole`, often in place of its length:
+/// `wall_cbrk_5_d`, `wall_fen3_d` for `wall_fen3_4`, `wall_fen1_5_hole`, `wall_stoned`, and
+/// `wall_indvar1_5_d_2` for the second look `wall_indvar1_5_2`. A piece without land contact
+/// (`_nolc`) gets the damaged copy without it when there is one.
+pub fn damaged_variants(root: &Path, model: &str) -> Vec<String> {
+    let (folder, _) = split_model(model);
+    let (wanted, nolc) = damaged_names(model);
+    let Ok(dir) = std::fs::read_dir(root.join(folder.replace('\\', "/"))) else { return Vec::new() };
+    let names: Vec<String> = dir.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let find = |name: &str| names.iter().find(|n| n.to_ascii_lowercase() == format!("{name}.p3d")).map(|n| format!("{folder}{n}"));
+    let mut out: Vec<String> = Vec::new();
+    for w in &wanted {
+        let found = if nolc { find(&format!("{w}_nolc")).or_else(|| find(w)) } else { find(w) };
+        if let Some(f) = found.filter(|f| !out.contains(f)) {
+            out.push(f);
+        }
+    }
+    out
+}
+
+/// Whether `piece` is a damaged copy of `of` by the names BI gives them (see
+/// [`damaged_variants`]), without looking at the disk. Both stand in the same folder.
+pub fn is_damaged_copy(piece: &str, of: &str) -> bool {
+    let (folder, file) = split_model(piece);
+    if !folder.replace('/', "\\").eq_ignore_ascii_case(&split_model(of).0.replace('/', "\\")) {
+        return false;
+    }
+    let lower = file.to_ascii_lowercase();
+    let stem = lower.strip_suffix(".p3d").unwrap_or(&lower);
+    let stem = stem.strip_suffix("_nolc").unwrap_or(stem);
+    damaged_names(of).0.iter().any(|w| w == stem)
+}
+
+fn split_model(model: &str) -> (&str, &str) {
+    model.split_at(model.rfind(['\\', '/']).map_or(0, |i| i + 1))
+}
+
+/// The names, lower case and without `.p3d` or `_nolc`, a damaged copy of `model` may have, and
+/// whether `model` is the copy without land contact.
+fn damaged_names(model: &str) -> (Vec<String>, bool) {
+    let lower = split_model(model).1.to_ascii_lowercase();
+    let stem = lower.strip_suffix(".p3d").unwrap_or(&lower);
+    let (stem, nolc) = stem.strip_suffix("_nolc").map_or((stem, false), |s| (s, true));
+    // The piece without its last part: its length, or its look (`_2`, `_s`).
+    let base = stem.rsplit_once('_').map(|(b, _)| b);
+    let mut wanted: Vec<String> = Vec::new();
+    for s in std::iter::once(stem).chain(base) {
+        wanted.extend(["_d", "_hole", "d"].iter().map(|end| format!("{s}{end}")));
+    }
+    // `_d` or `d` before the length or look: `wall_indvar1_5_d_2`, `wall_wood1d_5_2`.
+    for (i, _) in stem.match_indices('_') {
+        let (head, tail) = (&stem[..i], &stem[i + 1..]);
+        wanted.push(format!("{head}_d_{tail}"));
+        wanted.push(format!("{head}d_{tail}"));
+    }
+    wanted.retain(|w| w != stem);
+    wanted.dedup();
+    (wanted, nolc)
 }
 
 /// See [`ModelDb::free_variant`].
@@ -568,7 +633,36 @@ mod tests {
         // The copy itself has none.
         assert_eq!(free_variant(&root, r"dz\structures\misc\Wall_A_NoLC.p3d"), None);
         assert_eq!(free_variant(&root, r"dz\nowhere\wall_a.p3d"), None);
-        std::fs::remove_dir_all(&root).ok();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn damaged_copies_are_found_by_the_names_bi_gives_them() {
+        let root = std::env::temp_dir().join(format!("dzwe_damaged_{}", std::process::id()));
+        let dir = root.join("dz/walls");
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["Wall_Fen3_4.p3d", "Wall_Fen3_D.p3d", "wall_fen1_5.p3d", "wall_fen1_5_2.p3d", "Wall_Fen1_5_Hole.p3d", "wall_stone.p3d", "wall_stoned.p3d", "wall_indvar1_5_2.p3d", "wall_indvar1_5_d.p3d", "wall_indvar1_5_d_2.p3d", "wall_fen4_4_nolc.p3d", "wall_fen4_d.p3d", "wall_fen4_d_nolc.p3d", "wall_cnc_5.p3d"] {
+            std::fs::write(dir.join(f), b"").unwrap();
+        }
+        let found = |m: &str| damaged_variants(&root, &format!(r"dz\walls\{m}"));
+        assert_eq!(found("wall_fen3_4.p3d"), vec![r"dz\walls\Wall_Fen3_D.p3d"]);
+        assert_eq!(found("wall_fen1_5.p3d"), vec![r"dz\walls\Wall_Fen1_5_Hole.p3d"]);
+        assert_eq!(found("wall_fen1_5_2.p3d"), vec![r"dz\walls\Wall_Fen1_5_Hole.p3d"]);
+        assert_eq!(found("wall_stone.p3d"), vec![r"dz\walls\wall_stoned.p3d"]);
+        assert_eq!(found("wall_indvar1_5_2.p3d"), vec![r"dz\walls\wall_indvar1_5_d.p3d", r"dz\walls\wall_indvar1_5_d_2.p3d"]);
+        assert_eq!(found("wall_fen4_4_nolc.p3d"), vec![r"dz\walls\wall_fen4_d_nolc.p3d"]);
+        assert!(found("wall_cnc_5.p3d").is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+        // Told by name alone, as in an object preset.
+        assert!(is_damaged_copy(r"dz\walls\Wall_Fen3_D.p3d", r"dz\walls\wall_fen3_4.p3d"));
+        assert!(is_damaged_copy(r"dz\walls\wall_fen4_d_nolc.p3d", r"dz\walls\wall_fen4_4_nolc.p3d"));
+        assert!(!is_damaged_copy(r"dz\walls\wall_fen3_4.p3d", r"dz\walls\wall_fen3_d.p3d"));
+        assert!(!is_damaged_copy(r"dz\other\wall_fen3_d.p3d", r"dz\walls\wall_fen3_4.p3d"));
+        assert!(is_damaged_copy(r"dz\walls\Wall_Wood1D_5.p3d", r"dz\walls\Wall_Wood1_5.p3d"));
+        assert!(is_damaged_copy(r"dz\walls\Wall_Wood1D_5_2.p3d", r"dz\walls\Wall_Wood1_5_2.p3d"));
+        assert!(is_damaged_copy(r"dz\walls\Wall_FenW_7_D.p3d", r"dz\walls\Wall_FenW_7_S.p3d"));
+        assert!(is_damaged_copy(r"dz\walls\Wall_IndCnc3_1_D.p3d", r"dz\walls\Wall_IndCnc3_1_4.p3d"));
+        assert!(is_damaged_copy(r"dz\walls\Wall_VilVar2_4_D.p3d", r"dz\walls\Wall_VilVar2_4_2.p3d"));
     }
     #[test]
     fn a_wall_with_a_pillar_is_thicker_at_that_end() {
