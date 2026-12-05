@@ -1474,6 +1474,16 @@
   "pl": "Oparty na silnikach DayZForests i DayZ Road Studio.",
   "ru": "Создан на движках DayZForests и DayZ Road Studio."
  },
+ "Free software under the GNU GPL version 3, with no warranty.": {
+  "de": "Freie Software unter der GNU GPL Version 3, ohne Gewährleistung.",
+  "pl": "Wolne oprogramowanie na licencji GNU GPL w wersji 3, bez żadnej gwarancji.",
+  "ru": "Свободная программа под лицензией GNU GPL версии 3, без каких-либо гарантий."
+ },
+ "License and terms for changed versions": {
+  "de": "Lizenz und Bedingungen für geänderte Versionen",
+  "pl": "Licencja i warunki dla zmienionych wersji",
+  "ru": "Лицензия и условия для изменённых версий"
+ },
  "Built world (WRP)": {
   "de": "Erstellte Welt (WRP)",
   "pl": "Zbudowany świat (WRP)",
