@@ -120,6 +120,8 @@ Binarised worlds (`OPRW`) cannot be opened.
 one PBO each, into `P:\Mods\@<map id>\Addons`. The map's own surfaces go into `surfaces.pbo` and its own Central Economy
 (the project's mission) into `ce.pbo`. Generated roads, bridges and tunnels get PBOs of their own (`generated_roads`,
 `generated_bridges`, `generated_tunnels`). Anything else in the folder belongs to your mod and is left alone.
+The new PBOs go into `Addons` only when all of them are built and signed. If the build fails or you cancel it, or a PBO
+cannot be replaced because the game is running, the mod stays as the last good build left it.
 
 On the Build tab, **Also built into the mod** adds other folders of the work drive, such as your own buildings: each
 becomes a PBO of its own, binarised or packed as it is. **Signing** signs the PBOs with a `.biprivatekey` made with
