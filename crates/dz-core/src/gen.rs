@@ -2893,6 +2893,30 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
             if let (Some(o), true) = (out.get_mut(before), *turn != 0.0) { turn_about(o, [(s[0] + e[0]) * 0.5, (s[1] + e[1]) * 0.5], *turn); }
         }
     }
+    // Postboxes and bins beside some of the wickets and gates, outside the fence, facing away
+    // from it. Outside a closed line is away from its middle: to the right of a line drawn
+    // anticlockwise (seen from above, x east and z north), else to its left.
+    let picker = if g.gate_object_share > 0.0 { crate::modules::Picker::new(w, &g.gate_objects).ok() } else { None };
+    if let Some(picker) = picker {
+        let area: f32 = full.windows(2).map(|s| s[0][0] * s[1][1] - s[1][0] * s[0][1]).sum();
+        let outside = if closed && area < 0.0 { -1.0 } else { 1.0 } * if g.gate_objects_inside { -1.0 } else { 1.0 };
+        for (a, b, parts, _) in &openings {
+            if parts.is_empty() || rng.gen::<f32>() >= g.gate_object_share {
+                continue;
+            }
+            let model = picker.model(&mut rng);
+            let info = db.get(&crate::objects::ObjectStore::normalize_path(&w.objects.models[model as usize].path));
+            let r = if info.known { let (hx, hz) = info.footprint(); hx.max(hz) } else { 0.4 };
+            // Beside the post on one side or the other of the opening.
+            let t = if rng.gen_bool(0.5) { b + 0.3 + r } else { a - 0.3 - r }.clamp(0.0, length);
+            let u = unit(point_along(&full, (t - 0.5).max(0.0)), point_along(&full, (t + 0.5).min(length)));
+            let n = [u[1] * outside, -u[0] * outside];
+            let (at, off) = (point_along(&full, t), thickness * 0.5 + 0.3 + r);
+            // The game's postboxes and bins have their front, the door or the sticker, on -z.
+            let away = n[0].atan2(n[1]).to_degrees() + 180.0;
+            out.push(picker.object(w, &mut rng, model, at[0] + n[0] * off, at[1] + n[1] * off, (!g.gate_objects.random_yaw).then_some(away)));
+        }
+    }
     let line = full;
     // Objects closing the line, facing along it.
     let ends = [(&g.start_model, line[0], line[1], g.flip_start), (&g.end_model, *line.last().unwrap(), line[line.len() - 2], g.flip_end)];
@@ -4108,6 +4132,35 @@ mod tests {
         let g = FenceGen { openings: vec![crate::library::FenceOpening { upright: false, ..g.openings[0].clone() }], ..g };
         let objects = fence_objects(&mut hill, &db, &line, &g);
         assert!(objects.iter().filter(|o| hill.objects.models[o.model as usize].path == "gate.p3d").all(|o| o.pitch.abs() + o.roll.abs() > 1.0));
+    }
+
+    #[test]
+    fn postboxes_stand_outside_beside_the_gate_and_face_away() {
+        use crate::library::{FenceGen, FenceOpening, ObjectSet};
+        let db = crate::model_info::ModelDb::new("Z:/none");
+        // A 20 m square round (110, 110) with a wicket in the middle of its first side, y = 100.
+        let anticlockwise = vec![[100.0, 100.0], [120.0, 100.0], [120.0, 120.0], [100.0, 120.0], [100.0, 100.0]];
+        let clockwise: Vec<[f32; 2]> = vec![[120.0, 100.0], [100.0, 100.0], [100.0, 120.0], [120.0, 120.0], [120.0, 100.0]];
+        let props = ObjectSet { models: vec![("box.p3d".into(), 1.0)], ..crate::library::gate_objects() };
+        let g = FenceGen { model: "wall.p3d".into(), follow_slope: false, gate_objects: props, gate_object_share: 1.0, openings: vec![FenceOpening { at: 10.0, model: "wicket.p3d".into(), ..Default::default() }], ..Default::default() };
+        let boxes = |g: &FenceGen, line: &[[f32; 2]]| {
+            let mut w = World::new(crate::world::WorldMeta::new("F", 64, 4.0), 10.0);
+            let objects = fence_objects(&mut w, &db, line, g);
+            objects.into_iter().filter(|o| w.objects.models[o.model as usize].path == "box.p3d").collect::<Vec<_>>()
+        };
+        for line in [&anticlockwise, &clockwise] {
+            let found = boxes(&g, line);
+            assert_eq!(found.len(), 1);
+            let b = found[0];
+            // Outside, below the side, beside the 4 m wicket, with its front (-z) to the south.
+            assert!(b.z < 100.0 && (b.x - 110.0).abs() > 2.0 && (b.x - 110.0).abs() < 4.0, "{b:?}");
+            assert!((b.yaw.rem_euclid(360.0)).abs() < 0.01, "{}", b.yaw);
+        }
+        assert!(boxes(&FenceGen { gate_objects_inside: true, ..g.clone() }, &anticlockwise)[0].z > 100.0);
+        assert!(boxes(&FenceGen { gate_object_share: 0.0, ..g }, &anticlockwise).is_empty());
+        // Projects from 0.7.0 get none, with the game's models ready to choose.
+        let old: FenceGen = serde_json::from_str(r#"{"model":"wall.p3d"}"#).unwrap();
+        assert_eq!((old.gate_object_share, old.gate_objects.models.len()), (0.0, 3));
     }
 
     #[test]

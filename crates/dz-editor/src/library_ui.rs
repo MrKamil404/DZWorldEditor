@@ -790,6 +790,12 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     });
                 });
             }
+            number(ui, t("Share with a postbox or bin"), &mut g.gate_object_share, 0.0..=1.0);
+            if g.gate_object_share > 0.0 {
+                ui.weak(t("Stood beside the wicket or gate, outside the fence and facing away from it."));
+                ui.checkbox(&mut g.gate_objects_inside, t("Inside the fence"));
+                ui.push_id("gate_objects", |ui| objects_ui(ui, &mut g.gate_objects, cx));
+            }
             });
             line_ui(ui, &mut g.line);
         }
@@ -2442,6 +2448,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 f.laid_before = world.generators.iter().filter(|o| o.id < id && !o.objects.is_empty() && matches!(o.kind, GeneratorKind::Fence(_))).flat_map(|o| fence_lines(world, o)).collect();
             }
             f.resolved = f.preset.and_then(|id| presets.iter().find(|p| p.id == id)).map(|p| p.items.clone()).unwrap_or_default();
+            f.gate_objects = f.gate_objects.resolved(&presets);
             if f.road_gate.is_some() {
                 f.roads = app.doc.as_ref().map(|d| d.world.road_lines().into_iter().flat_map(|r| r.on_ground).collect()).unwrap_or_default();
             }

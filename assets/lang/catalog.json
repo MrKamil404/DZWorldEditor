@@ -4999,6 +4999,11 @@
   "pl": "Zarażeni",
   "ru": "Заражённые"
  },
+ "Inside the fence": {
+  "de": "Innerhalb des Zauns",
+  "pl": "Po wewnętrznej stronie płotu",
+  "ru": "С внутренней стороны забора"
+ },
  "Inside the line, not beyond its ends": {
   "de": "In der Linie, nicht über ihre Enden hinaus",
   "pl": "W linii, a nie poza jej końcami",
@@ -10759,6 +10764,11 @@
   "pl": "Morze i fale",
   "ru": "Море и волны"
  },
+ "Share with a postbox or bin": {
+  "de": "Anteil mit Briefkasten oder Mülleimer",
+  "pl": "Udział ze skrzynką pocztową lub koszem",
+  "ru": "Доля с почтовым ящиком или урной"
+ },
  "Shorter piece": {
   "de": "Kürzeres Teil",
   "pl": "Krótszy element",
@@ -10783,6 +10793,11 @@
   "de": "Sternenintensität",
   "pl": "Jasność gwiazd",
   "ru": "Яркость звёзд"
+ },
+ "Stood beside the wicket or gate, outside the fence and facing away from it.": {
+  "de": "Steht neben der Pforte oder dem Tor, außerhalb des Zauns und von ihm abgewandt.",
+  "pl": "Stoi obok furtki lub bramy, po zewnętrznej stronie płotu, przodem od niego.",
+  "ru": "Стоит рядом с калиткой или воротами, снаружи забора, лицом от него."
  },
  "Storm sea material": {
   "de": "Material für stürmisches Meer",
