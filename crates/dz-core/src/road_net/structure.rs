@@ -160,6 +160,13 @@ impl Look {
     }
 }
 
+/// The ground of `w` from `lo` to `hi` seen from above, painted from its surfaces (read from the
+/// work drive `root`) and its satellite image, as the ground put back round tunnels is.
+pub fn ground_picture(w: &World, root: Option<&std::path::Path>, lo: P, hi: P) -> junction::Image {
+    let textures = Textures::new(root.unwrap_or(std::path::Path::new("")));
+    super::tunnel::paint(&textures, &Look::of(w, lo, hi), lo, [hi[0] - lo[0], hi[1] - lo[1]])
+}
+
 impl PartialEq for Ground {
     fn eq(&self, o: &Ground) -> bool {
         self.sites.len() == o.sites.len() && self.sites.iter().zip(&o.sites).all(|(a, b)| a.at == b.at && a.heights.cell == b.heights.cell && a.heights.cols == b.heights.cols && a.heights.data == b.heights.data && a.look == b.look)

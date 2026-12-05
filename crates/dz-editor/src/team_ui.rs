@@ -511,6 +511,7 @@ fn part_name(name: &str) -> String {
         "shapes" => "Shapes",
         "keypoints" => "Key points",
         "holes" => "Terrain holes",
+        "ground_parts" => "Ground for models",
         "road_parts" => "Road catalog",
         "mask_modifiers" => "Mask modifiers",
         "modifiers" => "Terrain modifiers",

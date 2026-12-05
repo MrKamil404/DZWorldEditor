@@ -1719,6 +1719,11 @@
   "pl": "Wybierz plik...",
   "ru": "Выбрать файл..."
  },
+ "Choose a folder for the ground": {
+  "de": "Wähle einen Ordner für den Boden",
+  "pl": "Wybierz folder na grunt",
+  "ru": "Выберите папку для грунта"
+ },
  "Choose a folder for the project": {
   "de": "Projektordner wählen",
   "pl": "Wybierz folder projektu",
@@ -1818,6 +1823,11 @@
   "de": "Vollständige Kopie im Teamordner wählen",
   "pl": "Wybierz pełną kopię w folderze zespołu",
   "ru": "Выберите полную копию в папке команды"
+ },
+ "Choose the model made from this ground first.": {
+  "de": "Wähle zuerst das Modell, das auf diesem Boden gemacht wurde.",
+  "pl": "Najpierw wybierz model zrobiony na tym gruncie.",
+  "ru": "Сначала выберите модель, сделанную по этому грунту."
  },
  "Choose the modifier to erase from in the outliner": {
   "de": "Wähle im Outliner den Modifikator, aus dem gelöscht wird",
@@ -1928,6 +1938,11 @@
   "de": "Leert jede Einstellung dieses Fensters, sodass wieder die Werte der Basiswelt gelten.",
   "pl": "Czyści wszystkie ustawienia tego okna, więc znów obowiązują wartości świata bazowego.",
   "ru": "Очищает все настройки этого окна, чтобы снова действовали значения базового мира."
+ },
+ "Click a hole in the list to choose it.": {
+  "de": "Klicke ein Loch in der Liste an, um es zu wählen.",
+  "pl": "Kliknij dziurę na liście, żeby ją wybrać.",
+  "ru": "Нажмите на дыру в списке, чтобы выбрать её."
  },
  "Click a route on the map to edit it.": {
   "de": "Klicke eine Route auf der Karte an, um sie zu bearbeiten.",
@@ -2498,6 +2513,11 @@
   "de": "Updates konnten nicht geprüft werden",
   "pl": "Nie udało się sprawdzić aktualizacji",
   "ru": "Не удалось проверить обновления"
+ },
+ "Could not export the ground: {0}": {
+  "de": "Der Boden konnte nicht exportiert werden: {0}",
+  "pl": "Nie udało się wyeksportować gruntu: {0}",
+  "ru": "Не удалось экспортировать грунт: {0}"
  },
  "Count cells": {
   "de": "Zellen zählen",
@@ -3389,6 +3409,11 @@
   "pl": "Edycja kształtu",
   "ru": "Изменение фигуры"
  },
+ "Edit the exported ground": {
+  "de": "Exportierten Boden ändern",
+  "pl": "Zmiana wyeksportowanego gruntu",
+  "ru": "Изменение экспортированного грунта"
+ },
  "Edit the group": {
   "de": "Gruppe bearbeiten",
   "pl": "Edytuj grupę",
@@ -3659,6 +3684,11 @@
   "pl": "Eksportuj",
   "ru": "Экспортировать"
  },
+ "Export again": {
+  "de": "Erneut exportieren",
+  "pl": "Eksportuj ponownie",
+  "ru": "Экспортировать снова"
+ },
  "Export all of it to a file...": {
   "de": "Alles in eine Datei exportieren...",
   "pl": "Eksportuj całość do pliku...",
@@ -3694,6 +3724,21 @@
   "pl": "Eksportuj kształty (SHP)...",
   "ru": "Экспортировать фигуры (SHP)..."
  },
+ "Export the ground": {
+  "de": "Boden exportieren",
+  "pl": "Eksport gruntu",
+  "ru": "Экспорт грунта"
+ },
+ "Export the ground (OBJ)...": {
+  "de": "Boden exportieren (OBJ)...",
+  "pl": "Eksportuj grunt (OBJ)...",
+  "ru": "Экспортировать грунт (OBJ)..."
+ },
+ "Export the ground round a hole, make a cave or the mouth of a tunnel on it in Blender, then put the finished model back in the same place.": {
+  "de": "Exportiere den Boden um ein Loch, baue darauf in Blender eine Höhle oder ein Tunnelportal und setze das fertige Modell dann an dieselbe Stelle zurück.",
+  "pl": "Wyeksportuj grunt wokół dziury, zrób na nim w Blenderze jaskinię albo wylot tunelu, a potem wstaw gotowy model z powrotem w to samo miejsce.",
+  "ru": "Экспортируйте грунт вокруг дыры, сделайте на нём в Blender пещеру или портал тоннеля, а затем верните готовую модель на то же место."
+ },
  "Export to a file...": {
   "de": "In Datei exportieren...",
   "pl": "Eksportuj do pliku...",
@@ -3713,6 +3758,11 @@
   "de": "Exportieren...",
   "pl": "Eksportuj...",
   "ru": "Экспортировать..."
+ },
+ "Exported ground": {
+  "de": "Exportierter Boden",
+  "pl": "Wyeksportowany grunt",
+  "ru": "Экспортированный грунт"
  },
  "Exported to {0}: {1} tiles, {2} materials, {3} objects": {
   "de": "Exportiert nach {0}: {1} Kacheln, {2} Materialien, {3} Objekte",
@@ -3908,6 +3958,11 @@
   "de": "Straße abschließen",
   "pl": "Zakończ drogę",
   "ru": "Завершить дорогу"
+ },
+ "Finished model": {
+  "de": "Fertiges Modell",
+  "pl": "Gotowy model",
+  "ru": "Готовая модель"
  },
  "First and last object": {
   "de": "Erstes und letztes Objekt",
@@ -4519,6 +4574,21 @@
   "pl": "Teren podąża za obiektem",
   "ru": "Земля следует за объектом"
  },
+ "Ground for a 3D model": {
+  "de": "Boden für ein 3D-Modell",
+  "pl": "Grunt do modelu 3D",
+  "ru": "Грунт для 3D-модели"
+ },
+ "Ground for models": {
+  "de": "Boden für Modelle",
+  "pl": "Grunt do modeli",
+  "ru": "Грунт для моделей"
+ },
+ "Ground round the hole": {
+  "de": "Boden um das Loch",
+  "pl": "Grunt wokół dziury",
+  "ru": "Грунт вокруг дыры"
+ },
  "Ground under the trees": {
   "de": "Boden unter den Bäumen",
   "pl": "Grunt pod drzewami",
@@ -4738,6 +4808,11 @@
   "de": "Taste halten, um Objekte zu malen.",
   "pl": "Przytrzymaj przycisk, aby malować obiekty.",
   "ru": "Удерживайте кнопку, чтобы рисовать объекты."
+ },
+ "Hole {0}": {
+  "de": "Loch {0}",
+  "pl": "Dziura {0}",
+  "ru": "Дыра {0}"
  },
  "Holes": {
   "de": "Löcher",
@@ -7474,6 +7549,11 @@
   "pl": "Otwórz flagi obszarów",
   "ru": "Открыть флаги областей"
  },
+ "Open the folder": {
+  "de": "Ordner öffnen",
+  "pl": "Otwórz folder",
+  "ru": "Открыть папку"
+ },
  "OpenStreetMap shapes": {
   "de": "Formen aus OpenStreetMap",
   "pl": "Kształty z OpenStreetMap",
@@ -7498,6 +7578,11 @@
   "de": "Optionen",
   "pl": "Opcje",
   "ru": "Параметры"
+ },
+ "Origin: {0}, {1}, height {2} m": {
+  "de": "Ursprung: {0}, {1}, Höhe {2} m",
+  "pl": "Punkt zaczepienia: {0}, {1}, wysokość {2} m",
+  "ru": "Начало координат: {0}, {1}, высота {2} м"
  },
  "Other models": {
   "de": "Andere Modelle",
@@ -7593,6 +7678,11 @@
   "de": "Malen",
   "pl": "Malowanie",
   "ru": "Рисование"
+ },
+ "Paint a hole first, then choose it here.": {
+  "de": "Male zuerst ein Loch und wähle es dann hier.",
+  "pl": "Najpierw namaluj dziurę, potem wybierz ją tutaj.",
+  "ru": "Сначала нарисуйте дыру, затем выберите её здесь."
  },
  "Paint area flags": {
   "de": "Gebietsflags malen",
@@ -8304,6 +8394,11 @@
   "pl": "Wstaw skrzyżowanie",
   "ru": "Вставить перекрёсток"
  },
+ "Put the model in place": {
+  "de": "Modell an seinen Platz setzen",
+  "pl": "Wstaw model na miejsce",
+  "ru": "Поставить модель на место"
+ },
  "Puts another model in place of the selected objects; where they stand, how they are turned and their size stay.": {
   "de": "Setzt ein anderes Modell an die Stelle der ausgewählten Objekte; Standort, Drehung und Größe bleiben.",
   "pl": "Wstawia inny model w miejsce zaznaczonych obiektów; położenie, obrót i rozmiar zostają.",
@@ -8318,6 +8413,11 @@
   "de": "Setzt die Kopie ohne Land Contact an die Stelle der ausgewählten Objekte dieser Art. Sie bleiben, wo sie angezeigt werden.",
   "pl": "Wstawia kopię bez land contact w miejsce zaznaczonych obiektów tego rodzaju. Zostają tam, gdzie są widoczne.",
   "ru": "Ставит копию без контакта с землёй на место выбранных объектов этого вида. Они остаются там, где показаны."
+ },
+ "Puts the model where the ground came from, unturned and under the terrain.": {
+  "de": "Setzt das Modell dorthin, wo der Boden herkam, ungedreht und unter dem Gelände.",
+  "pl": "Wstawia model tam, skąd pochodzi grunt, bez obrotu i z flagą pod terenem.",
+  "ru": "Ставит модель туда, откуда взят грунт, без поворота и под рельефом."
  },
  "Putting in a crossroad": {
   "de": "Kreuzung wird eingesetzt",
@@ -10764,6 +10864,11 @@
   "pl": "Nadpisz SoundMapValues",
   "ru": "Переопределить SoundMapValues"
  },
+ "Remove the exported ground": {
+  "de": "Exportierten Boden entfernen",
+  "pl": "Usunięcie wyeksportowanego gruntu",
+  "ru": "Удаление экспортированного грунта"
+ },
  "Sea and waves": {
   "de": "Meer und Wellen",
   "pl": "Morze i fale",
@@ -11164,6 +11269,11 @@
   "pl": "Tego pliku nie ma",
   "ru": "Этого файла нет"
  },
+ "The files and the model stay where they are.": {
+  "de": "Die Dateien und das Modell bleiben, wo sie sind.",
+  "pl": "Pliki i model zostają tam, gdzie są.",
+  "ru": "Файлы и модель остаются на своих местах."
+ },
  "The files of the mission agree with each other.": {
   "de": "Die Dateien der Mission stimmen überein.",
   "pl": "Pliki misji są ze sobą zgodne.",
@@ -11238,6 +11348,11 @@
   "de": "Der Boden zeigt die Oberflächen, die die gebaute Karte haben wird: höchstens so viele, wie eine Texturkachel haben darf, und zwei in jedem Block von 4 Metern, wie die komprimierten Masken des Spiels sie halten. Sprenkel einer dritten Oberfläche an einer Kante verschwinden wie im Spiel. Die Schattierung Maske zeigt dasselbe.",
   "pl": "Teren pokazuje powierzchnie, jakie będzie miała zbudowana mapa: najwyżej tyle, ile może mieć kafel tekstury, i dwie w każdym bloku 4 metrów, tak jak trzymają je skompresowane maski gry. Drobinki trzeciej powierzchni przy krawędzi znikają, jak w grze. Cieniowanie Maska pokazuje to samo.",
   "ru": "Земля показывает поверхности, какие будут в собранной карте: не больше, чем допускает тайл текстур, и по две в каждом блоке 4 м, как их хранят сжатые маски игры. Крапинки третьей поверхности на краю пропадают, как в игре. Затенение «Маска» показывает то же самое."
+ },
+ "The ground went into {0}": {
+  "de": "Der Boden wurde in {0} geschrieben",
+  "pl": "Grunt zapisano do {0}",
+  "ru": "Грунт записан в {0}"
  },
  "The heightmap has {0} columns, the project {1}": {
   "de": "Die Höhenkarte hat {0} Spalten, das Projekt {1}",
@@ -11358,6 +11473,11 @@
   "de": "Die Mission hat {0} Fehler (Tab Mission)",
   "pl": "Misja ma błędy ({0}) (zakładka Misja)",
   "ru": "В миссии ошибок: {0} (вкладка «Миссия»)"
+ },
+ "The model already stands in its place.": {
+  "de": "Das Modell steht schon an seinem Platz.",
+  "pl": "Model już stoi na swoim miejscu.",
+  "ru": "Модель уже стоит на своём месте."
  },
  "The model could not be read": {
   "de": "Das Modell konnte nicht gelesen werden",
@@ -12664,6 +12784,16 @@
   "pl": "Zapisuje klasę gry ponownie w configu mapy, ze zmianami: wszędzie, gdzie mod jest wczytany.",
   "ru": "Снова записывает класс игры в конфиге карты с изменениями: везде, где загружен мод."
  },
+ "Writes the files again from the same place, with the holes and the ground as they are now.": {
+  "de": "Schreibt die Dateien erneut von derselben Stelle, mit den Löchern und dem Boden, wie sie jetzt sind.",
+  "pl": "Zapisuje pliki ponownie z tego samego miejsca, z dziurami i gruntem takimi, jakie są teraz.",
+  "ru": "Записывает файлы заново с того же места, с дырами и грунтом в их нынешнем виде."
+ },
+ "Writes the ground round the chosen hole as an OBJ with its picture, for Blender, and keeps where it came from.": {
+  "de": "Schreibt den Boden um das gewählte Loch als OBJ mit seinem Bild für Blender und merkt sich, woher er stammt.",
+  "pl": "Zapisuje grunt wokół wybranej dziury jako OBJ z teksturą dla Blendera i zapamiętuje, skąd pochodzi.",
+  "ru": "Записывает грунт вокруг выбранной дыры как OBJ с текстурой для Blender и запоминает, откуда он взят."
+ },
  "Writes the terrain, surfaces, objects and config the PBO is made of.": {
   "de": "Schreibt Gelände, Oberflächen, Objekte und Konfiguration, aus denen die PBO besteht.",
   "pl": "Zapisuje teren, powierzchnie, obiekty i config, z których powstaje PBO.",
@@ -12823,6 +12953,11 @@
   "de": "alle",
   "pl": "wszystkie",
   "ru": "все"
+ },
+ "and {0} more": {
+  "de": "und {0} weitere",
+  "pl": "i {0} więcej",
+  "ru": "и ещё {0}"
  },
  "area {0} m² ({1} ha)": {
   "de": "Fläche {0} m² ({1} ha)",
@@ -17173,5 +17308,10 @@
   "de": "Diese Objekte auf den Boden setzen",
   "pl": "Opuść te obiekty na teren",
   "ru": "Опустить эти объекты на землю"
+ },
+ "no model yet": {
+  "de": "noch kein Modell",
+  "pl": "jeszcze bez modelu",
+  "ru": "модели пока нет"
  }
 }

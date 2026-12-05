@@ -1169,6 +1169,7 @@ fn sculpt_mode(app: &mut App, ui: &mut egui::Ui) {
             slider(ui, &t("Radius"), &mut app.hole_radius, 0.5..=100.0, true);
             about(ui, &t("Objects under the terrain need the underground flag, and holes cost performance."));
         });
+        crate::ground_ui::panel(app, ui);
         shortcuts(ui, |ui| brush_hints(app, ui, Some("Remove the holes"), false, false, false));
         return;
     }

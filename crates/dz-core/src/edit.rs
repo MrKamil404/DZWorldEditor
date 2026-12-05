@@ -222,6 +222,7 @@ pub enum Change {
     /// The generated roads as they were.
     RoadNet(crate::road_net::RoadNet),
     Holes(crate::holes::Holes),
+    GroundParts(Vec<crate::ground_parts::GroundPart>),
     KeyPoints(Vec<crate::keypoints::KeyPoint>),
     /// Steps inside the server mission, in the order they undo.
     Mission(Vec<crate::mission::MissionEdit>),
@@ -329,6 +330,7 @@ impl Change {
             }
             Change::Shapes(prev) => std::mem::swap(prev, &mut w.shape_layers),
             Change::KeyPoints(prev) => std::mem::swap(prev, &mut w.keypoints),
+            Change::GroundParts(prev) => std::mem::swap(prev, &mut w.ground_parts),
             Change::Mission(edits) => crate::mission::toggle(&mut w.mission, edits),
             Change::Generators(prev) => std::mem::swap(prev, &mut w.generators),
             Change::Satellite(prev) => t.satellite = w.sat_set_modifiers(prev),
@@ -377,6 +379,7 @@ impl Change {
             Change::Holes(h) => h.len() * 8,
             Change::RoadNet(n) => n.nodes.len() * 32 + n.edges.len() * 48,
             Change::KeyPoints(k) => k.len() * 96,
+            Change::GroundParts(p) => p.len() * 160,
             Change::Mission(e) => e.iter().map(|e| e.bytes()).sum(),
             Change::Generators(l) => l.iter().map(|g| g.objects.len() * 4 + 4096).sum(),
             // Tiles are shared with the live modifiers until one of them is painted on.

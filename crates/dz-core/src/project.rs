@@ -72,6 +72,9 @@ struct ProjectFile {
     holes: crate::holes::Holes,
     #[serde(default)]
     keypoints: Vec<crate::keypoints::KeyPoint>,
+    /// Ground written out round holes for models, and the models. Older versions skip it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ground_parts: Vec<crate::ground_parts::GroundPart>,
     /// Folder name of the server mission, kept in `mission/` of the project.
     #[serde(default)]
     mission: Option<String>,
@@ -158,6 +161,7 @@ pub fn save(w: &World, dir: &Path, parts: SaveParts) -> Result<()> {
         shape_layers: w.shape_layers.clone(),
         holes: w.holes.clone(),
         keypoints: w.keypoints.clone(),
+        ground_parts: w.ground_parts.clone(),
         mission: w.mission.as_ref().map(|m| m.name.clone()),
         authors: w.authors.clone(),
         active_shape_layer: w.active_shape_layer,
@@ -304,6 +308,7 @@ pub fn load_with(dir: &Path, satellite: bool) -> Result<World> {
     w.pictures = crate::pictures::load(dir);
     w.holes = file.holes;
     w.keypoints = file.keypoints;
+    w.ground_parts = file.ground_parts;
     w.authors = file.authors;
     if let Some(name) = file.mission {
         let mdir = dir.join(MISSION_DIR);
@@ -407,6 +412,26 @@ mod tests {
         file.as_object_mut().unwrap().remove("terrain_stamps");
         std::fs::write(d.path().join("project.dzwe"), serde_json::to_vec(&file).unwrap()).unwrap();
         assert_eq!(load(d.path()).unwrap().modifiers.len(), 3);
+    }
+
+    #[test]
+    fn ground_for_models_is_a_field_older_versions_skip() {
+        let d = tempfile::tempdir().unwrap();
+        let mut w = World::new(WorldMeta::new("Cave", 64, 8.0), 10.0);
+        save(&w, d.path(), SaveParts::ALL).unwrap();
+        // Without any the file is as before, and projects from before open with none.
+        let file: serde_json::Value = serde_json::from_slice(&std::fs::read(d.path().join("project.dzwe")).unwrap()).unwrap();
+        assert!(file.get("ground_parts").is_none());
+        assert!(load(d.path()).unwrap().ground_parts.is_empty());
+        w.holes.insert([5, 6]);
+        let mut part = crate::ground_parts::GroundPart::round(&w, &[[5, 6]], 16.0, "Cave").unwrap();
+        part.model = r"mymapvesve.p3d".into();
+        w.ground_parts.push(part);
+        save(&w, d.path(), SaveParts::ALL).unwrap();
+        // A field of plain values, which older versions leave alone.
+        let file: serde_json::Value = serde_json::from_slice(&std::fs::read(d.path().join("project.dzwe")).unwrap()).unwrap();
+        assert_eq!(file["ground_parts"].as_array().unwrap().len(), 1);
+        assert_eq!(load(d.path()).unwrap().ground_parts, w.ground_parts);
     }
 
     #[test]
