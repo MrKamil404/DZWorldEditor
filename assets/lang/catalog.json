@@ -3474,6 +3474,11 @@
   "pl": "Koniec",
   "ru": "Конец"
  },
+ "End stretches with shorter pieces": {
+  "de": "Abschnitte mit kürzeren Teilen beenden",
+  "pl": "Kończ odcinki krótszymi elementami",
+  "ru": "Заканчивать участки более короткими секциями"
+ },
  "Erase": {
   "de": "Radieren",
   "pl": "Wymazuj",
@@ -4993,6 +4998,11 @@
   "de": "Infizierte",
   "pl": "Zarażeni",
   "ru": "Заражённые"
+ },
+ "Inside the fence": {
+  "de": "Innerhalb des Zauns",
+  "pl": "Po wewnętrznej stronie płotu",
+  "ru": "С внутренней стороны забора"
  },
  "Inside the line, not beyond its ends": {
   "de": "In der Linie, nicht über ihre Enden hinaus",
@@ -7304,6 +7314,11 @@
   "pl": "Jeden co m (0 = brak)",
   "ru": "Один каждые м (0 = нет)"
  },
+ "One fence on shared borders": {
+  "de": "Ein Zaun an gemeinsamen Grenzen",
+  "pl": "Jeden płot na wspólnych granicach",
+  "ru": "Один забор на общих границах"
+ },
  "One file for each layer": {
   "de": "Eine Datei pro Ebene",
   "pl": "Osobny plik dla każdej warstwy",
@@ -8168,6 +8183,11 @@
   "de": "Positionen von Erdhaufen; meist leer.",
   "pl": "Pozycje kopców ziemi; zwykle pusty.",
   "ru": "Позиции куч земли; обычно пусто."
+ },
+ "Postboxes and bins at wickets and gates": {
+  "de": "Briefkästen und Mülleimer an Pforten und Toren",
+  "pl": "Skrzynki pocztowe i kosze przy furtkach i bramach",
+  "ru": "Почтовые ящики и урны у калиток и ворот"
  },
  "Posts in a row": {
   "de": "Pfosten in einer Reihe",
@@ -10749,6 +10769,11 @@
   "pl": "Morze i fale",
   "ru": "Море и волны"
  },
+ "Shorter piece": {
+  "de": "Kürzeres Teil",
+  "pl": "Krótszy element",
+  "ru": "Короткая секция"
+ },
  "Soft bushes": {
   "de": "Weiche Büsche",
   "pl": "Krzewy miękkie",
@@ -10768,6 +10793,11 @@
   "de": "Sternenintensität",
   "pl": "Jasność gwiazd",
   "ru": "Яркость звёзд"
+ },
+ "Stood beside the wicket or gate, outside the fence and facing away from it.": {
+  "de": "Steht neben der Pforte oder dem Tor, außerhalb des Zauns und von ihm abgewandt.",
+  "pl": "Stoi obok furtki lub bramy, po zewnętrznej stronie płotu, przodem od niego.",
+  "ru": "Стоит рядом с калиткой или воротами, снаружи забора, лицом от него."
  },
  "Storm sea material": {
   "de": "Material für stürmisches Meer",
@@ -11169,6 +11199,11 @@
   "pl": "Gra bierze kolor terenu ze zdjęcia satelitarnego, a z tekstury powierzchni tylko wzór, dlatego tutaj każda powierzchnia dostaje swój kolor.",
   "ru": "Игра берёт цвет земли из спутникового снимка и только узор из текстуры поверхности, поэтому каждой поверхности здесь задаётся её цвет."
  },
+ "The game's postbox and bins face away from the fence by themselves. Turn models of your own that do not.": {
+  "de": "Der Briefkasten und die Mülleimer aus dem Spiel stehen von selbst vom Zaun abgewandt. Drehe eigene Modelle, die das nicht tun.",
+  "pl": "Skrzynka i kosze z gry same ustawiają się przodem od płotu. Obróć własne modele, które tego nie robią.",
+  "ru": "Почтовый ящик и урны из игры сами встают лицом от забора. Поверните свои модели, если они стоят иначе."
+ },
  "The generators along it and what they made ({0})": {
   "de": "Die Generatoren entlang der Route und was sie erzeugt haben ({0})",
   "pl": "Generatory wzdłuż niej i to, co utworzyły ({0})",
@@ -11408,6 +11443,11 @@
   "de": "Die Reihenfolge der usage- und value-Flags ist die Reihenfolge der Bits in areaflags.map.",
   "pl": "Kolejność flag usage i value to kolejność bitów w areaflags.map.",
   "ru": "Порядок флагов usage и value — это порядок битов areaflags.map."
+ },
+ "The other pieces of the preset and the same fence in other lengths from the game are used too.": {
+  "de": "Die anderen Teile der Vorlage und derselbe Zaun in anderen Längen aus dem Spiel werden auch verwendet.",
+  "pl": "Używane są też pozostałe elementy presetu i ten sam płot w innych długościach z gry.",
+  "ru": "Также используются другие секции пресета и тот же забор другой длины из игры."
  },
  "The paper map players carry and the tourist boards; empty fields keep those of the base world.": {
   "de": "Die Papierkarte der Spieler und die Touristentafeln; leere Felder behalten die der Basiswelt.",
@@ -12429,6 +12469,11 @@
   "pl": "Położenie, obrót i rozmiar zostają.",
   "ru": "Их положение, поворот и размер сохраняются."
  },
+ "Where two outlines of this generator meet, or the line runs along an older fence generator, only one fence is laid there.": {
+  "de": "Wo sich zwei Umrisse dieses Generators berühren oder die Linie an einem älteren Zaungenerator entlangläuft, wird dort nur ein Zaun gesetzt.",
+  "pl": "Tam, gdzie stykają się dwa obrysy tego generatora albo linia biegnie wzdłuż starszego generatora płotu, stawiany jest tylko jeden płot.",
+  "ru": "Там, где сходятся два контура этого генератора или линия идёт вдоль более старого генератора забора, ставится только один забор."
+ },
  "Where two surfaces of the mask meet, the taller parts of their relief show through first; higher makes the border sharper.": {
   "de": "Wo zwei Oberflächen der Maske aufeinandertreffen, zeigen sich zuerst die höheren Teile ihres Reliefs; höher macht die Grenze schärfer.",
   "pl": "Tam, gdzie stykają się dwie powierzchnie maski, najpierw przebijają wyższe części ich reliefu; wyżej daje ostrzejszą granicę.",
@@ -12438,6 +12483,11 @@
   "de": "Wo Wasser fließt und sich sammelt: 0 trockene Kämme, 1 die feuchtesten Talböden. Die Ansicht zeigt es als Wasserfluss.",
   "pl": "Gdzie woda spływa i się zbiera: 0 suche grzbiety, 1 najwilgotniejsze dna dolin. Widok pokazuje to jako Przepływ wody.",
   "ru": "Где вода течёт и собирается: 0 — сухие гребни, 1 — самые влажные днища долин. Вид показывает это как «Поток воды»."
+ },
+ "Where whole pieces do not fit the end of a stretch, shorter ones fill it instead of all pieces being pushed over each other.": {
+  "de": "Wo ganze Teile nicht an das Ende eines Abschnitts passen, füllen kürzere ihn, statt alle Teile übereinanderzuschieben.",
+  "pl": "Gdy całe elementy nie mieszczą się na końcu odcinka, wypełniają go krótsze, zamiast nasuwać wszystkie elementy na siebie.",
+  "ru": "Если целые секции не помещаются в конце участка, его заполняют более короткие, а не все секции наезжают друг на друга."
  },
  "Which parts of the economy start, load, respawn and save.": {
   "de": "Welche Teile der Wirtschaft starten, laden, neu spawnen und speichern.",

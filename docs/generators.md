@@ -149,6 +149,17 @@ vanilla layers for you.
   stands a post or corner piece (for example `Wall_IndVar1_Pole` or `Wall_CBrk_Corner`) on every
   corner and stops the pieces at its sides. Both can be used together.
 
+  *End stretches with shorter pieces* fills the end of each stretch, where a whole piece does not
+  fit, with shorter pieces instead of pushing all pieces over each other. They come from the
+  *Shorter piece* you choose, the other pieces of the preset, and the same fence in other lengths
+  from the game (`Wall_IndFnc_3` for `Wall_IndFnc_9`, `Wall_Fen3_4` for `Wall_Fen3_8`, ...).
+  When no combination fits, the stretch is laid as before.
+
+  *One fence on shared borders* (on by default) lays a single fence where neighbouring plots
+  meet. When a Fence generator works on a layer of plots, the first plot gets the fence on the
+  border it shares with the next one. When two Fence generators meet, the older one keeps the
+  fence. Settlement fences its yards the same way.
+
   *Wickets, gates and gaps* puts openings into the fence. Add one with a button, then click the
   fence on the map to place it (or type its distance from the start of the line):
   * **Wicket** and **Gate** leave a gap with their own object, or two leaves of a gate. A gate can
@@ -161,6 +172,13 @@ vanilla layers for you.
     rarely elsewhere and always in the stretch. Without damaged pieces in the preset, the editor looks for the game's
     damaged copies of the pieces on the work drive (`Wall_Fen3_D` for `Wall_Fen3_4`,
     `Wall_Fen1_5_Hole` for `Wall_Fen1_5`, ...).
+
+  *Postboxes and bins at wickets and gates* stands one of the game's postboxes or bins
+  (`Misc_PostBox1`, `Garbage_Bin`, `Garbage_Bin2`, or models and presets of your own) beside the
+  wickets and gates; *Share* sets how many of them get one. It stands outside the fence, facing
+  away from it. Outside a closed outline is away from its middle; on an open line it is the right
+  side, and *Inside the fence* turns it round. The game's postbox and bins face the right way by
+  themselves; *Turn °* turns models of your own that do not.
 
   Projects with gaps and damaged stretches still open in 0.7.0, which lays a whole fence there.
 

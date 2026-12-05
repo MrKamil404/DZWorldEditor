@@ -708,6 +708,12 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             ui.checkbox(&mut g.random_rotation, t("Random rotation"));
             ui.checkbox(&mut g.follow_slope, t("Follow the slope"));
             ui.checkbox(&mut g.join_corners, t("Join the pieces at corners"));
+            ui.checkbox(&mut g.fill_with_shorter, t("End stretches with shorter pieces")).on_hover_text(t("Where whole pieces do not fit the end of a stretch, shorter ones fill it instead of all pieces being pushed over each other."));
+            if g.fill_with_shorter {
+                model_field(ui, t("Shorter piece"), &mut g.short_piece, cx);
+                ui.weak(t("The other pieces of the preset and the same fence in other lengths from the game are used too."));
+            }
+            ui.checkbox(&mut g.one_fence_on_shared_borders, t("One fence on shared borders")).on_hover_text(t("Where two outlines of this generator meet, or the line runs along an older fence generator, only one fence is laid there."));
             if g.join_corners && g.line.mode == dz_core::library::LineMode::Polyline {
                 ui.checkbox(&mut g.close_corners, t("Close the corners of thick walls")).on_hover_text(t("At each corner the pieces on both sides reach past it by half the thickness of the fence, so the outer edge of a thick wall closes. Where one end of the wall has a pillar, the pillar stands centred on the corner and the thinner end of the other piece runs into its middle."));
                 if g.close_corners {
@@ -783,6 +789,17 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                         opening_ui(ui, o, cx);
                     });
                 });
+            }
+            let mut props = g.gate_object_share > 0.0;
+            if ui.checkbox(&mut props, t("Postboxes and bins at wickets and gates")).on_hover_text(t("Stood beside the wicket or gate, outside the fence and facing away from it.")).changed() {
+                g.gate_object_share = if props { 1.0 } else { 0.0 };
+            }
+            if props {
+                number(ui, t("Share"), &mut g.gate_object_share, 0.01..=1.0);
+                ui.checkbox(&mut g.gate_objects_inside, t("Inside the fence"));
+                number(ui, t("Turn °"), &mut g.gate_object_turn, -180.0..=180.0);
+                ui.weak(t("The game's postbox and bins face away from the fence by themselves. Turn models of your own that do not."));
+                ui.push_id("gate_objects", |ui| objects_ui(ui, &mut g.gate_objects, cx));
             }
             });
             line_ui(ui, &mut g.line);
@@ -2431,7 +2448,12 @@ pub fn run_generator(app: &mut App, id: u64) {
             });
         }
         GeneratorKind::Fence(mut f) => {
+            // Older fence generators keep the borders this one shares with them.
+            if f.one_fence_on_shared_borders {
+                f.laid_before = world.generators.iter().filter(|o| o.id < id && !o.objects.is_empty() && matches!(o.kind, GeneratorKind::Fence(_))).flat_map(|o| fence_lines(world, o)).collect();
+            }
             f.resolved = f.preset.and_then(|id| presets.iter().find(|p| p.id == id)).map(|p| p.items.clone()).unwrap_or_default();
+            f.gate_objects = f.gate_objects.resolved(&presets);
             if f.road_gate.is_some() {
                 f.roads = app.doc.as_ref().map(|d| d.world.road_lines().into_iter().flat_map(|r| r.on_ground).collect()).unwrap_or_default();
             }
@@ -2440,8 +2462,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 return;
             }
             app.spawn(label, move |_| {
-                let mut objects = Vec::new();
-                for l in &lines { objects.extend(gen::fence_objects(&mut lite, &db, l, &f)); }
+                let objects = gen::fences_along(&mut lite, &db, &lines, &f);
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| { store_generated(a, id, models, objects); }) as Finish)
             });

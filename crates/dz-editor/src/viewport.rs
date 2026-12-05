@@ -7219,6 +7219,19 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 x.road_gate = Some(dz_core::library::FenceOpening { gate: true, two_leaves: true, left: model.clone(), right: model, width: 8.0, ..Default::default() });
             }
         }
+        // Postboxes and bins at nums[0] of the wickets and gates of the last fence.
+        "fenceprops" => {
+            if let Some(dz_core::library::GeneratorKind::Fence(x)) = app.doc.as_mut().and_then(|d| d.world.generators.last_mut()).map(|g| &mut g.kind) {
+                x.gate_object_share = nums.first().copied().unwrap_or(1.0);
+            }
+        }
+        // Ends the stretches of the last fence with shorter pieces, of model `arg` if given.
+        "fenceshort" => {
+            if let Some(dz_core::library::GeneratorKind::Fence(x)) = app.doc.as_mut().and_then(|d| d.world.generators.last_mut()).map(|g| &mut g.kind) {
+                x.fill_with_shorter = true;
+                x.short_piece = arg.clone();
+            }
+        }
         // An empty gap, or a damaged stretch of model `arg` (or the damaged pieces found), at
         // nums[0] metres and nums[1] long, on the last fence.
         "fencehole" | "fencedamage" => {
