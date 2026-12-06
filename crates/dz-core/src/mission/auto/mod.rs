@@ -22,9 +22,16 @@
 //!   boar, 24 wolf packs, 13 bears, 39 herds of cattle, 31 of sheep and goats, 30 of pigs, 127
 //!   places with hens, 882 hare zones and 384 fox zones. A herd's zones lie 0.5 to 3 km apart
 //!   and neighbouring herds about 1 to 1.3 km. The numbers of [`KINDS`] come from there.
+//! * Other maps have animals of their own, in files of their own: reindeer on Sakhal
+//!   (`DZDeerGroupBeh`, zones `Graze`, `Rest`, `Water`), mouflons and goats on Nasdara
+//!   (`DZSheepGroupBeh`, `Graze`, `Rest`), dogs (`DZDogGroupBeh`, `HuntingGround`, `Rest`, as the
+//!   wolves) and monitor lizards (`Ambient`, one zone name of their own, `Zone_Monitor`). The
+//!   zones a herd needs follow from its `behavior`, so such an animal is laid out like the
+//!   animal of [`KINDS`] with the same behaviour ([`OwnAnimal`]).
+//! * `zombie_territories` (`ZombieTest`) holds infected, not animals.
 pub mod events;
 
-pub use events::{EventKind, Place, EVENTS};
+pub use events::{EventKind, EventPlan, OwnEvent, Place, EVENTS, OWN_PLACES};
 use super::xml::{fmt_num, Element, Node};
 use super::{file_edit, Mission, MissionEdit};
 use crate::keypoints::KeyPoint;
@@ -658,6 +665,13 @@ pub struct Settings {
     /// Clears the groups and territories that are there before adding the new ones.
     pub replace: bool,
     pub seed: u64,
+    /// Events of the mission that are not in [`EVENTS`]; ticked ones are in `events`.
+    pub own_events: Vec<OwnEvent>,
+    /// Animals of the mission that are not in [`KINDS`]; ticked ones are in `animals`.
+    pub own_animals: Vec<OwnAnimal>,
+    /// What [`Settings::sync`] last found in the mission.
+    #[serde(skip)]
+    pub found: Option<Vec<String>>,
 }
 
 impl Default for Settings {
@@ -675,8 +689,145 @@ impl Default for Settings {
             vehicle_density: 1.0,
             replace: true,
             seed: 1,
+            own_events: Vec::new(),
+            own_animals: Vec::new(),
+            found: None,
         }
     }
+}
+
+impl Settings {
+    /// Brings in the events and animals of the mission that are not the game's own, with a
+    /// guess at where they go, and ticks the animals the mission has. Choices made for them
+    /// stay as long as the mission keeps the same events and animals.
+    pub fn sync(&mut self, m: &Mission) {
+        let events = events::own_events(m);
+        let (animals, used) = own_animals(m);
+        let found: Vec<String> = events.iter().map(|e| format!("e:{}", e.event)).chain(animals.iter().map(|a| format!("a:{}", a.file))).chain(used.iter().map(|f| format!("u:{f}"))).collect();
+        if self.found.as_ref() == Some(&found) {
+            return;
+        }
+        self.found = Some(found);
+        let old_events = std::mem::take(&mut self.own_events);
+        for e in events {
+            match old_events.iter().find(|o| o.event == e.event) {
+                Some(o) => self.own_events.push(o.clone()),
+                None => {
+                    if e.place.is_some() && !self.events.contains(&e.event) {
+                        self.events.push(e.event.clone());
+                    }
+                    self.own_events.push(e);
+                }
+            }
+        }
+        // A mission with animals of its own keeps to them: the game's animals it does not
+        // have (red deer on Sakhal) are left for the user to tick.
+        if !used.is_empty() {
+            self.animals.retain(|a| !KINDS.iter().any(|k| k.file == a) || used.contains(&a.as_str()));
+            for f in &used {
+                if !self.animals.iter().any(|a| a == f) {
+                    self.animals.push(f.to_string());
+                }
+            }
+        }
+        let old_animals = std::mem::take(&mut self.own_animals);
+        for a in animals {
+            match old_animals.iter().find(|o| o.file == a.file) {
+                Some(o) => self.own_animals.push(o.clone()),
+                None => {
+                    if a.like.is_some() && !self.animals.contains(&a.file) {
+                        self.animals.push(a.file.clone());
+                    }
+                    self.own_animals.push(a);
+                }
+            }
+        }
+    }
+}
+
+/// An animal of the mission that is not one of [`KINDS`]: from another map or a mod.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OwnAnimal {
+    /// The territory file, without `env/` and `.xml`.
+    pub file: String,
+    /// The names of its territories in `cfgenvironment.xml`.
+    pub label: String,
+    /// The file of the animal of [`KINDS`] it is laid out like; none places none.
+    pub like: Option<String>,
+    /// The name of its zones, for animals laid out like hens, hares or foxes.
+    pub zone: String,
+    /// `color` of its territories, from its file.
+    pub color: Option<String>,
+}
+
+/// The animals of `cfgenvironment.xml` that are not in [`KINDS`], and the files of [`KINDS`]
+/// it uses.
+pub fn own_animals(m: &Mission) -> (Vec<OwnAnimal>, Vec<&'static str>) {
+    let mut out: Vec<OwnAnimal> = Vec::new();
+    let mut used: Vec<&'static str> = Vec::new();
+    let Some(t) = m.key("cfgenvironment.xml").and_then(|f| m.xml(&f)).and_then(|d| d.root.child("territories")) else { return (out, used) };
+    for e in t.children_named("territory") {
+        let (kind, name, behavior) = (e.attr_or("type", ""), e.attr_or("name", ""), e.attr_or("behavior", ""));
+        let lower = name.to_ascii_lowercase();
+        if !(kind.eq_ignore_ascii_case("herd") || kind.eq_ignore_ascii_case("ambient")) || lower.contains("zombie") || lower.contains("infected") {
+            continue;
+        }
+        for f in e.children_named("file").filter_map(|f| f.attr("usable")) {
+            if let Some(k) = KINDS.iter().find(|k| k.file.eq_ignore_ascii_case(f)) {
+                if !used.contains(&k.file) {
+                    used.push(k.file);
+                }
+                continue;
+            }
+            let shown = name.strip_prefix("Ambient").filter(|n| !n.is_empty()).unwrap_or(name);
+            if let Some(a) = out.iter_mut().find(|a| a.file.eq_ignore_ascii_case(f)) {
+                if !a.label.split(", ").any(|l| l == shown) {
+                    a.label = format!("{}, {shown}", a.label);
+                }
+                continue;
+            }
+            let like = like_of(kind.eq_ignore_ascii_case("ambient"), &lower, &behavior.to_ascii_lowercase());
+            let file = m.key(&format!("env/{f}.xml")).and_then(|p| m.xml(&p));
+            let first = file.and_then(|d| d.root.children_named("territory").next());
+            let zone = first.and_then(|t| t.children_named("zone").find_map(|z| z.attr("name"))).map(str::to_string).unwrap_or_else(|| format!("Zone_{shown}"));
+            let color = first.and_then(|t| t.attr("color")).map(str::to_string);
+            out.push(OwnAnimal { file: f.to_string(), label: shown.to_string(), like: like.map(str::to_string), zone, color });
+        }
+    }
+    (out, used)
+}
+
+/// The animal of [`KINDS`] whose zones an animal of a mod needs, from its behaviour.
+fn like_of(ambient: bool, name: &str, behavior: &str) -> Option<&'static str> {
+    if ambient {
+        return Some(if name.contains("hen") || name.contains("chicken") {
+            "hen_territories"
+        } else if name.contains("fox") {
+            "fox_territories"
+        } else {
+            "hare_territories"
+        });
+    }
+    let has = |w: &str| behavior.contains(w);
+    Some(if has("wolf") || has("dog") {
+        "wolf_territories"
+    } else if has("bear") {
+        "bear_territories"
+    } else if has("deer") {
+        if name.contains("roe") {
+            "roe_deer_territories"
+        } else if name.contains("boar") {
+            "wild_boar_territories"
+        } else {
+            "red_deer_territories"
+        }
+    } else if has("domestic") {
+        "cattle_territories"
+    } else if has("sheep") {
+        if name.contains("pig") { "pig_territories" } else { "sheep_goat_territories" }
+    } else {
+        return None;
+    })
 }
 
 /// Sets of numbers for the kind of server.
@@ -749,10 +900,25 @@ pub struct Plan {
     pub spawns: Vec<SpawnGroup>,
     /// Spawns stand along the coast; else along the edge of the map.
     pub on_coast: bool,
-    /// The territories of each kind (index into [`KINDS`]).
-    pub territories: Vec<(usize, Vec<Vec<Zone>>)>,
-    /// The spawns of each event (index into [`EVENTS`]).
-    pub events: Vec<(usize, Vec<events::EventSpawn>)>,
+    /// The territories of each animal.
+    pub territories: Vec<TerritoryPlan>,
+    /// The spawns of each event.
+    pub events: Vec<EventPlan>,
+}
+
+/// The territories worked out for the animals of one file.
+#[derive(Clone, Debug)]
+pub struct TerritoryPlan {
+    /// The animal of [`KINDS`] they are laid out like.
+    pub kind: usize,
+    /// The territory file, without `env/` and `.xml`.
+    pub file: String,
+    /// An animal of the mission, not one of [`KINDS`].
+    pub own: bool,
+    /// The name of the zones, for an animal of the mission laid out like hens, hares or foxes.
+    pub zone: Option<String>,
+    pub color: String,
+    pub list: Vec<Vec<Zone>>,
 }
 
 impl Plan {
@@ -760,10 +926,10 @@ impl Plan {
         self.spawns.iter().map(|g| g.fresh.len()).sum()
     }
     pub fn event_count(&self) -> usize {
-        self.events.iter().map(|(_, e)| e.len()).sum()
+        self.events.iter().map(|e| e.spawns.len()).sum()
     }
     pub fn zone_count(&self) -> usize {
-        self.territories.iter().flat_map(|(_, t)| t.iter()).map(|t| t.len()).sum()
+        self.territories.iter().flat_map(|t| t.list.iter()).map(|t| t.len()).sum()
     }
 }
 
@@ -774,14 +940,29 @@ pub fn plan(w: &World, layout: &Layout, s: &Settings) -> Plan {
         let mut rng = StdRng::seed_from_u64(s.seed);
         (out.spawns, out.on_coast) = player_spawns(layout, &w.keypoints, s, &mut rng);
     }
-    out.territories = KINDS
-        .par_iter()
-        .enumerate()
-        .filter(|(_, k)| s.animals.iter().any(|a| a == k.file))
-        .map(|(i, k)| {
-            let mut rng = StdRng::seed_from_u64(s.seed.wrapping_mul(1_000_003).wrapping_add(i as u64));
+    // (seed, kind, file, own animal)
+    let mut wanted: Vec<(u64, usize, String, Option<&OwnAnimal>)> = Vec::new();
+    for (i, k) in KINDS.iter().enumerate() {
+        if s.animals.iter().any(|a| a == k.file) {
+            wanted.push((i as u64, i, k.file.to_string(), None));
+        }
+    }
+    for (j, a) in s.own_animals.iter().enumerate() {
+        let Some(i) = a.like.as_deref().and_then(|l| KINDS.iter().position(|k| k.file == l)) else { continue };
+        if s.animals.iter().any(|f| *f == a.file) {
+            wanted.push((100 + j as u64, i, a.file.clone(), Some(a)));
+        }
+    }
+    out.territories = wanted
+        .into_par_iter()
+        .map(|(seed, i, file, own)| {
+            let k = &KINDS[i];
+            let mut rng = StdRng::seed_from_u64(s.seed.wrapping_mul(1_000_003).wrapping_add(seed));
             let density = s.density * if k.predator { s.predators } else { 1.0 };
-            (i, territories(layout, k, density, &mut rng))
+            // Hens, hares and foxes have one kind of zone, named after the animal.
+            let zone = own.filter(|_| k.zones.len() == 1 && k.dynamic != (0, 0)).map(|a| a.zone.clone());
+            let color = own.and_then(|a| a.color.clone()).unwrap_or_else(|| k.color.to_string());
+            TerritoryPlan { kind: i, file, own: own.is_some(), zone, color, list: territories(layout, k, density, &mut rng) }
         })
         .collect();
     out.events = events::plan(w, layout, s);
@@ -999,7 +1180,7 @@ pub fn apply(m: &mut Mission, plan: &Plan, replace: bool) -> Vec<MissionEdit> {
             }
         }));
     }
-    let made: Vec<&(usize, Vec<Vec<Zone>>)> = plan.territories.iter().collect();
+    let made: Vec<&TerritoryPlan> = plan.territories.iter().collect();
     if made.is_empty() {
         return edits;
     }
@@ -1007,13 +1188,14 @@ pub fn apply(m: &mut Mission, plan: &Plan, replace: bool) -> Vec<MissionEdit> {
     edits.push(file_edit(m, &env.clone(), |m| {
         let d = m.ensure_xml(&env, "env");
         let t = d.root.ensure_child("territories");
-        for (i, _) in &made {
-            register(t, &KINDS[*i]);
+        for p in &made {
+            // The territories of an animal of the mission are there already.
+            register(t, &p.file, (!p.own).then_some(KINDS[p.kind].env));
         }
     }));
-    for (i, list) in made {
-        let k = &KINDS[*i];
-        let rel = m.key(&format!("env/{}.xml", k.file)).unwrap_or_else(|| format!("env/{}.xml", k.file));
+    for p in made {
+        let (k, list) = (&KINDS[p.kind], &p.list);
+        let rel = m.key(&format!("env/{}.xml", p.file)).unwrap_or_else(|| format!("env/{}.xml", p.file));
         let fresh = m.file(&rel).is_none();
         edits.push(file_edit(m, &rel.clone(), |m| {
             let d = m.ensure_xml(&rel, "territory-type");
@@ -1021,11 +1203,11 @@ pub fn apply(m: &mut Mission, plan: &Plan, replace: bool) -> Vec<MissionEdit> {
                 d.root.retain_elements(|e| e.name != "territory");
             }
             for zones in list {
-                let mut t = Element::new("territory").with_attr("color", k.color);
+                let mut t = Element::new("territory").with_attr("color", p.color.clone());
                 for z in zones {
                     t.push(
                         Element::new("zone")
-                            .with_attr("name", z.name)
+                            .with_attr("name", p.zone.as_deref().unwrap_or(z.name))
                             .with_attr("smin", "0")
                             .with_attr("smax", "0")
                             .with_attr("dmin", k.dynamic.0.to_string())
@@ -1043,18 +1225,16 @@ pub fn apply(m: &mut Mission, plan: &Plan, replace: bool) -> Vec<MissionEdit> {
 }
 
 /// Lists a territory file under `<territories>` and adds the territories of the game that use
-/// it, unless one there uses it already.
-fn register(t: &mut Element, k: &Kind) {
-    let rel = format!("env/{}.xml", k.file);
+/// it (`env`), unless one there uses it already.
+fn register(t: &mut Element, file: &str, env: Option<&str>) {
+    let rel = format!("env/{file}.xml");
     if !t.children_named("file").any(|f| f.attr("path").is_some_and(|p| p.eq_ignore_ascii_case(&rel))) {
         let at = t.children.iter().rposition(|n| matches!(n, Node::Element(e) if e.name == "file")).map(|i| i + 1).unwrap_or(0);
         t.children.insert(at, Node::Element(Element::new("file").with_attr("path", rel)));
     }
-    let used = t.children_named("territory").any(|e| e.children_named("file").any(|f| f.attr("usable").is_some_and(|u| u.eq_ignore_ascii_case(k.file))));
-    if used {
-        return;
-    }
-    let Ok(doc) = super::xml::parse_str(&format!("<territories>{}</territories>", k.env)) else { return };
+    let used = t.children_named("territory").any(|e| e.children_named("file").any(|f| f.attr("usable").is_some_and(|u| u.eq_ignore_ascii_case(file))));
+    let Some(env) = env.filter(|_| !used) else { return };
+    let Ok(doc) = super::xml::parse_str(&format!("<territories>{env}</territories>")) else { return };
     for e in doc.root.elements() {
         t.push(e.normalized());
     }
@@ -1201,7 +1381,10 @@ pub(crate) mod tests {
         let plan = Plan {
             spawns,
             on_coast: true,
-            territories: vec![(deer, territories(&l, &KINDS[deer], 2.0, &mut rng)), (sheep, territories(&l, &KINDS[sheep], 2.0, &mut rng))],
+            territories: [deer, sheep]
+                .into_iter()
+                .map(|i| TerritoryPlan { kind: i, file: KINDS[i].file.into(), own: false, zone: None, color: KINDS[i].color.into(), list: territories(&l, &KINDS[i], 2.0, &mut rng) })
+                .collect(),
             events: Vec::new(),
         };
         assert!(plan.zone_count() > 0);
@@ -1219,7 +1402,7 @@ pub(crate) mod tests {
         let defs: Vec<&str> = env.root.child("territories").unwrap().children_named("territory").filter_map(|t| t.attr("name")).collect();
         assert_eq!(defs, vec!["Deer", "Goat", "Sheep"]);
         let zones = m.xml("env/red_deer_territories.xml").unwrap().root.children_named("territory").flat_map(|t| t.children_named("zone")).count();
-        assert_eq!(zones, plan.territories[0].1.iter().map(|t| t.len()).sum::<usize>());
+        assert_eq!(zones, plan.territories[0].list.iter().map(|t| t.len()).sum::<usize>());
         assert!(super::super::validate::check(&m, Some(4000.0)).iter().all(|i| i.level != super::super::validate::Level::Error));
 
         // Again: nothing doubles, the definitions are not added twice.
@@ -1233,5 +1416,51 @@ pub(crate) mod tests {
         apply(&mut m, &plan, false);
         let more = m.xml("env/red_deer_territories.xml").unwrap().root.children_named("territory").flat_map(|t| t.children_named("zone")).count();
         assert_eq!(more, zones * 2);
+    }
+
+    #[test]
+    fn animals_of_the_mission_are_laid_out_like_the_games_own() {
+        let mut m = super::super::templates::new_mission(&WorldMeta::new("T", 256, 16.0));
+        let env = r#"<env><territories>
+            <file path="env/wolf_territories.xml"/>
+            <file path="env/reindeer_territories.xml"/>
+            <file path="env/monitor_territories.xml"/>
+            <territory type="Herd" name="Wolf" behavior="DZWolfGroupBeh"><file usable="wolf_territories"/></territory>
+            <territory type="Herd" name="Reindeer" behavior="DZDeerGroupBeh"><file usable="reindeer_territories"/></territory>
+            <territory type="Ambient" name="AmbientLizard" behavior="DZAmbientLifeGroupBeh"><file usable="monitor_territories"/></territory>
+            <territory type="Herd" name="ZombieTest" behavior="DZdomesticGroupBeh"><file usable="zombie_territories"/></territory>
+        </territories></env>"#;
+        m.put("cfgenvironment.xml", super::super::FileData::Xml(super::super::xml::parse_str(env).unwrap()));
+        m.put("env/monitor_territories.xml", super::super::FileData::Xml(super::super::xml::parse_str(r#"<territory-type><territory color="3428794500"><zone name="Zone_Monitor" smin="0" smax="0" dmin="0" dmax="2" x="1" z="1" r="50"/></territory></territory-type>"#).unwrap()));
+        let mut s = Settings { density: 3.0, ..Default::default() };
+        s.sync(&m);
+        let own: Vec<(&str, Option<&str>, &str)> = s.own_animals.iter().map(|a| (a.file.as_str(), a.like.as_deref(), a.zone.as_str())).collect();
+        assert_eq!(own, [("reindeer_territories", Some("red_deer_territories"), "Zone_Reindeer"), ("monitor_territories", Some("hare_territories"), "Zone_Monitor")]);
+        // The game's animals the mission does not have are not ticked; its own are.
+        assert_eq!(s.animals, ["wolf_territories", "reindeer_territories", "monitor_territories"]);
+        // A choice stays while the mission is the same.
+        s.own_animals[0].like = Some("roe_deer_territories".into());
+        s.sync(&m);
+        assert_eq!(s.own_animals[0].like.as_deref(), Some("roe_deer_territories"));
+
+        let plan = plan(&World::new(WorldMeta::new("T", 256, 16.0), 0.0), &layout(), &Settings { player_spawns: false, events: Vec::new(), ..s });
+        let files: Vec<&str> = plan.territories.iter().map(|t| t.file.as_str()).collect();
+        assert_eq!(files, ["wolf_territories", "reindeer_territories", "monitor_territories"]);
+        assert!(plan.territories.iter().all(|t| !t.list.is_empty()), "{files:?}");
+        apply(&mut m, &plan, true);
+        let names = |f: &str| -> Vec<String> {
+            let mut v: Vec<String> = m.xml(f).unwrap().root.children_named("territory").flat_map(|t| t.children_named("zone")).filter_map(|z| z.attr("name").map(str::to_string)).collect();
+            v.sort();
+            v.dedup();
+            v
+        };
+        let deer = names("env/reindeer_territories.xml");
+        assert!(deer.starts_with(&["Graze".to_string(), "Rest".to_string()]) && deer.iter().all(|n| ["Graze", "Rest", "Water"].contains(&n.as_str())), "{deer:?}");
+        assert_eq!(names("env/monitor_territories.xml"), ["Zone_Monitor"]);
+        assert_eq!(m.xml("env/monitor_territories.xml").unwrap().root.child("territory").unwrap().attr("color"), Some("3428794500"));
+        // The territories of the mission are not added again.
+        let t = m.xml("cfgenvironment.xml").unwrap().root.child("territories").unwrap().clone();
+        assert_eq!(t.children_named("territory").count(), 4);
+        assert_eq!(t.children_named("file").count(), 3);
     }
 }

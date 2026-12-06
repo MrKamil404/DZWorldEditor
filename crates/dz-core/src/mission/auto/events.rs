@@ -22,16 +22,21 @@
 //!   its own place: the wrecks follow the road there. Wrecks carry loot (`deloot="1"` with
 //!   `lootmin`/`lootmax`, 2 to 3, police cars up to 4); decals and roadblocks have
 //!   `spawnsecondary="false"`.
+//! * Other maps and mods have events of their own (`StaticAmbulance`, `StaticBoatFishing`,
+//!   `VehicleMilitaryBoat`, `StaticHeliCrashBig`...). Their spawns go where the user says, in the
+//!   places above; the game has no rule for it. Their count starts at the spawns the mission has
+//!   for them, else at 6 for each of their `nominal` (Chernarus has 3 to 30).
 use super::{Layout, Settings, Spacer, Spot};
 use crate::keypoints::KeyPoint;
 use crate::mission::xml::{fmt_num, Element, Node};
 use crate::mission::{file_edit, Mission, MissionEdit};
 use crate::world::World;
 use rand::{rngs::StdRng, seq::SliceRandom, Rng, SeedableRng};
-use std::collections::HashSet;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 /// Where the spawns of an event go.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Place {
     /// Open ground or a forest edge, away from roads and towns.
     Clearing,
@@ -45,6 +50,33 @@ pub enum Place {
     Convoy,
     /// A group of cars, police cars and roadblocks along a road in a town.
     Police,
+}
+
+/// The places an event of the mission can be given: those of single spawns.
+pub const OWN_PLACES: [Place; 4] = [Place::Clearing, Place::TownRoad, Place::Yard, Place::Shore];
+
+impl Place {
+    pub fn label(self) -> &'static str {
+        match self {
+            Place::Clearing => "On clearings near roads",
+            Place::TownRoad => "Beside the roads of towns",
+            Place::Yard => "In yards of towns",
+            Place::Shore => "On the sea off the coast",
+            Place::Convoy => "Along roads in the wild",
+            Place::Police => "Along roads in towns",
+        }
+    }
+    /// Least metres between two spawns of an event of the mission placed here.
+    fn spacing(self) -> f32 {
+        match self {
+            Place::Clearing => 400.0,
+            Place::TownRoad => 250.0,
+            Place::Yard => 200.0,
+            Place::Shore => 300.0,
+            Place::Convoy => 1500.0,
+            Place::Police => 1000.0,
+        }
+    }
 }
 
 /// An event of the game and where its spawns go.
@@ -106,6 +138,81 @@ const CIVIL: [&str; 6] = [
     "Land_wreck_truck01_aban1_orange_DE",
 ];
 
+/// An event of the mission that is not one of [`EVENTS`]: from a mod or another map.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OwnEvent {
+    /// The name in `events.xml`.
+    pub event: String,
+    /// Where its spawns go; none places none.
+    pub place: Option<Place>,
+    /// Spawns on the map at a density of 1.
+    pub count: usize,
+}
+
+/// The events of the mission with fixed spawns that are not in [`EVENTS`], with a guess at
+/// where they go. Animals, infected and loot are left out: they spawn in zones, not at points.
+pub fn own_events(m: &Mission) -> Vec<OwnEvent> {
+    let mut spawns: HashMap<String, usize> = HashMap::new();
+    for f in m.ce_files("eventspawns") {
+        if let Some(d) = m.xml(&f) {
+            for e in d.root.children_named("event") {
+                if let Some(n) = e.attr("name") {
+                    *spawns.entry(n.to_ascii_lowercase()).or_default() += e.children_named("pos").count();
+                }
+            }
+        }
+    }
+    let mut out: Vec<OwnEvent> = Vec::new();
+    for f in m.ce_files("events") {
+        let Some(d) = m.xml(&f) else { continue };
+        for e in d.root.children_named("event") {
+            let Some(name) = e.attr("name") else { continue };
+            let lower = name.to_ascii_lowercase();
+            if EVENTS.iter().any(|k| k.event.eq_ignore_ascii_case(name)) || out.iter().any(|o| o.event.eq_ignore_ascii_case(name)) {
+                continue;
+            }
+            if !e.child_text("position").is_some_and(|p| p.trim().eq_ignore_ascii_case("fixed")) {
+                continue;
+            }
+            if ["animal", "ambient", "infected", "loot", "trajectory"].iter().any(|p| lower.starts_with(p)) {
+                continue;
+            }
+            let nominal = e.child_i64("nominal").unwrap_or(0).max(0) as usize;
+            let have = spawns.get(&lower).copied().unwrap_or(0);
+            let count = if have > 0 { have } else { (nominal * 6).max(10) };
+            out.push(OwnEvent { event: name.to_string(), place: guess(&lower), count });
+        }
+    }
+    out
+}
+
+/// Where an event of a mod most likely goes, from its name.
+fn guess(n: &str) -> Option<Place> {
+    let has = |w: &[&str]| w.iter().any(|w| n.contains(w));
+    if has(&["boat", "ship"]) {
+        Some(Place::Shore)
+    } else if n.starts_with("vehicle") {
+        Some(if has(&["truck"]) { Place::Yard } else { Place::TownRoad })
+    } else if has(&["crash", "crate", "airdrop"]) {
+        Some(Place::Clearing)
+    } else if has(&["police", "ambulance", "car", "truck", "sedan", "van"]) {
+        Some(Place::TownRoad)
+    } else {
+        None
+    }
+}
+
+/// The spawns worked out for an event.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EventPlan {
+    /// The name in `events.xml`.
+    pub event: String,
+    pub place: Place,
+    /// The `<zone>` of a new `<event>` in `cfgeventspawns.xml`.
+    pub zone: Option<(i64, i64, i64, i64, f32)>,
+    pub spawns: Vec<EventSpawn>,
+}
+
 /// A spawn of an event.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EventSpawn {
@@ -119,103 +226,123 @@ pub struct EventSpawn {
 }
 
 /// The spawns of the events the settings ask for.
-pub fn plan(w: &World, l: &Layout, s: &Settings) -> Vec<(usize, Vec<EventSpawn>)> {
+pub fn plan(w: &World, l: &Layout, s: &Settings) -> Vec<EventPlan> {
     let map = l.cols as f32 * l.cell;
     // Vehicles of all kinds keep a little apart from one another.
     let mut parked = Spacer::new(25.0, map);
     let mut names: Vec<String> = Vec::new();
-    let mut out = Vec::new();
+    // (seed, event, place, spawns, spacing, zone)
+    let mut wanted: Vec<(u64, String, Place, usize, f32, Option<(i64, i64, i64, i64, f32)>)> = Vec::new();
     for (i, k) in EVENTS.iter().enumerate() {
-        if !s.events.iter().any(|e| e == k.event) {
-            continue;
+        if s.events.iter().any(|e| e == k.event) {
+            let density = if k.vehicle { s.vehicle_density } else { s.event_density };
+            let n = (k.per_km2 * l.land_km2 * density.max(0.0)).round() as usize;
+            wanted.push((100 + i as u64, k.event.to_string(), k.place, n, k.spacing, k.zone));
         }
-        let mut rng = StdRng::seed_from_u64(s.seed.wrapping_mul(7_919).wrapping_add(100 + i as u64));
-        let density = if k.vehicle { s.vehicle_density } else { s.event_density };
-        let n = (k.per_km2 * l.land_km2 * density.max(0.0)).round() as usize;
+    }
+    for (i, o) in s.own_events.iter().enumerate() {
+        let Some(place) = o.place else { continue };
+        if s.events.iter().any(|e| *e == o.event) {
+            let density = if o.event.to_ascii_lowercase().starts_with("vehicle") { s.vehicle_density } else { s.event_density };
+            let n = (o.count as f32 * density.max(0.0)).round() as usize;
+            wanted.push((1000 + i as u64, o.event.clone(), place, n, place.spacing(), None));
+        }
+    }
+    let mut out = Vec::new();
+    for (seed, event, place, n, spacing, zone) in wanted {
         if n == 0 {
             continue;
         }
-        let ground = |p: [f32; 2]| w.height.sample(p[0], p[1]) - w.meta.sea_level;
-        let mut own = Spacer::new(k.spacing, map);
-        let mut spawns = Vec::new();
-        match k.place {
-            Place::Clearing | Place::Shore => {
-                let mut cells: Vec<usize> = (0..l.cols * l.rows)
-                    .filter(|&c| match k.place {
-                        Place::Clearing => (l.is(c, Spot::Open) || l.is(c, Spot::ForestEdge)) && l.slope[c] <= 10.0 && (40.0..=400.0).contains(&l.road_dist[c]) && l.town_dist[c] >= 200.0,
-                        _ => l.sea_dist[c] == 0.0 && (20.0..=100.0).contains(&l.shore_dist[c]),
-                    })
-                    .collect();
-                cells.shuffle(&mut rng);
-                for c in cells {
-                    if spawns.len() >= n {
-                        break;
-                    }
-                    let q = l.centre(c);
-                    let p = [q[0] + rng.gen_range(-0.4..0.4) * l.cell, q[1] + rng.gen_range(-0.4..0.4) * l.cell];
-                    if own.free(p) {
-                        own.add(p);
-                        let a = (k.place == Place::Clearing).then(|| rng.gen_range(0.0..360.0f32).round());
-                        spawns.push(EventSpawn { at: p, a, y: ground(p), group: None });
-                    }
-                }
-            }
-            Place::TownRoad | Place::Yard | Place::Convoy | Place::Police => {
-                let mut points: Vec<[f32; 3]> = l
-                    .roads
-                    .iter()
-                    .copied()
-                    .filter(|r| {
-                        let Some(c) = l.cell_of([r[0], r[1]]) else { return false };
-                        let td = l.town_dist[c];
-                        !l.wet[c] && l.land[c] == 2 && l.slope[c] <= 12.0 && match k.place {
-                            Place::Convoy => td >= 500.0 && l.slope[c] <= 8.0,
-                            Place::Police => td <= 100.0,
-                            _ => td <= 50.0,
-                        }
-                    })
-                    .collect();
-                points.shuffle(&mut rng);
-                for r in points {
-                    if spawns.len() >= n {
-                        break;
-                    }
-                    if !own.free([r[0], r[1]]) {
-                        continue;
-                    }
-                    let spawn = match k.place {
-                        Place::TownRoad | Place::Yard => {
-                            // Beside the road, on one side or the other, facing either way.
-                            let side = if rng.gen_bool(0.5) { 1.0 } else { -1.0 };
-                            let off = if k.place == Place::Yard { rng.gen_range(8.0..14.0) } else { rng.gen_range(3.5..5.0) };
-                            let h = r[2].to_radians();
-                            let p = [r[0] + h.cos() * off * side, r[1] - h.sin() * off * side];
-                            if !parked.free(p) || l.cell_of(p).is_none_or(|c| l.wet[c]) {
-                                continue;
-                            }
-                            parked.add(p);
-                            let turn = if rng.gen_bool(0.5) { 0.0 } else { 180.0 };
-                            let a = (r[2] + turn + rng.gen_range(-8.0..8.0f32)).rem_euclid(360.0);
-                            EventSpawn { at: p, a: Some(a.round()), y: ground(p), group: None }
-                        }
-                        _ => {
-                            let Some(g) = group_along(l, r, k.place, &mut rng) else { continue };
-                            let name = super::unique(format!("{}_{}", if k.place == Place::Convoy { "Convoy" } else { "Police" }, place_name([r[0], r[1]], &w.keypoints)), &names);
-                            names.push(name.clone());
-                            let at = [r[0], r[1]];
-                            EventSpawn { at, a: Some(0.0), y: ground(at), group: Some(g.with_attr("name", name)) }
-                        }
-                    };
-                    own.add([r[0], r[1]]);
-                    spawns.push(spawn);
-                }
-            }
-        }
+        let mut rng = StdRng::seed_from_u64(s.seed.wrapping_mul(7_919).wrapping_add(seed));
+        let spawns = place_spawns(w, l, place, n, spacing, &mut parked, &mut names, &mut rng);
         if !spawns.is_empty() {
-            out.push((i, spawns));
+            out.push(EventPlan { event, place, zone, spawns });
         }
     }
     out
+}
+
+/// Up to `n` spawns in `place`, at least `spacing` apart.
+#[allow(clippy::too_many_arguments)]
+fn place_spawns(w: &World, l: &Layout, place: Place, n: usize, spacing: f32, parked: &mut Spacer, names: &mut Vec<String>, rng: &mut StdRng) -> Vec<EventSpawn> {
+    let map = l.cols as f32 * l.cell;
+    let ground = |p: [f32; 2]| w.height.sample(p[0], p[1]) - w.meta.sea_level;
+    let mut own = Spacer::new(spacing, map);
+    let mut spawns = Vec::new();
+    match place {
+        Place::Clearing | Place::Shore => {
+            let mut cells: Vec<usize> = (0..l.cols * l.rows)
+                .filter(|&c| match place {
+                    Place::Clearing => (l.is(c, Spot::Open) || l.is(c, Spot::ForestEdge)) && l.slope[c] <= 10.0 && (40.0..=400.0).contains(&l.road_dist[c]) && l.town_dist[c] >= 200.0,
+                    _ => l.sea_dist[c] == 0.0 && (20.0..=100.0).contains(&l.shore_dist[c]),
+                })
+                .collect();
+            cells.shuffle(rng);
+            for c in cells {
+                if spawns.len() >= n {
+                    break;
+                }
+                let q = l.centre(c);
+                let p = [q[0] + rng.gen_range(-0.4..0.4) * l.cell, q[1] + rng.gen_range(-0.4..0.4) * l.cell];
+                if own.free(p) {
+                    own.add(p);
+                    let a = (place == Place::Clearing).then(|| rng.gen_range(0.0..360.0f32).round());
+                    spawns.push(EventSpawn { at: p, a, y: ground(p), group: None });
+                }
+            }
+        }
+        Place::TownRoad | Place::Yard | Place::Convoy | Place::Police => {
+            let mut points: Vec<[f32; 3]> = l
+                .roads
+                .iter()
+                .copied()
+                .filter(|r| {
+                    let Some(c) = l.cell_of([r[0], r[1]]) else { return false };
+                    let td = l.town_dist[c];
+                    !l.wet[c] && l.land[c] == 2 && l.slope[c] <= 12.0 && match place {
+                        Place::Convoy => td >= 500.0 && l.slope[c] <= 8.0,
+                        Place::Police => td <= 100.0,
+                        _ => td <= 50.0,
+                    }
+                })
+                .collect();
+            points.shuffle(rng);
+            for r in points {
+                if spawns.len() >= n {
+                    break;
+                }
+                if !own.free([r[0], r[1]]) {
+                    continue;
+                }
+                let spawn = match place {
+                    Place::TownRoad | Place::Yard => {
+                        // Beside the road, on one side or the other, facing either way.
+                        let side = if rng.gen_bool(0.5) { 1.0 } else { -1.0 };
+                        let off = if place == Place::Yard { rng.gen_range(8.0..14.0) } else { rng.gen_range(3.5..5.0) };
+                        let h = r[2].to_radians();
+                        let p = [r[0] + h.cos() * off * side, r[1] - h.sin() * off * side];
+                        if !parked.free(p) || l.cell_of(p).is_none_or(|c| l.wet[c]) {
+                            continue;
+                        }
+                        parked.add(p);
+                        let turn = if rng.gen_bool(0.5) { 0.0 } else { 180.0 };
+                        let a = (r[2] + turn + rng.gen_range(-8.0..8.0f32)).rem_euclid(360.0);
+                        EventSpawn { at: p, a: Some(a.round()), y: ground(p), group: None }
+                    }
+                    _ => {
+                        let Some(g) = group_along(l, r, place, rng) else { continue };
+                        let name = super::unique(format!("{}_{}", if place == Place::Convoy { "Convoy" } else { "Police" }, place_name([r[0], r[1]], &w.keypoints)), names);
+                        names.push(name.clone());
+                        let at = [r[0], r[1]];
+                        EventSpawn { at, a: Some(0.0), y: ground(at), group: Some(g.with_attr("name", name)) }
+                    }
+                };
+                own.add([r[0], r[1]]);
+                spawns.push(spawn);
+            }
+        }
+    }
+    spawns
 }
 
 /// The name of the town nearest to a point, for the names of groups.
@@ -316,9 +443,9 @@ pub fn missing(m: &Mission, s: &Settings) -> Vec<&'static str> {
 /// Writes the spawns of the events `db/events.xml` has into `cfgeventspawns.xml`, and their
 /// groups into `cfgeventgroups.xml`. With `replace` the spawns of those events go first, with
 /// the groups no other spawn uses.
-pub fn apply(m: &mut Mission, list: &[(usize, Vec<EventSpawn>)], replace: bool, edits: &mut Vec<MissionEdit>) {
+pub fn apply(m: &mut Mission, list: &[EventPlan], replace: bool, edits: &mut Vec<MissionEdit>) {
     let have: HashSet<String> = crate::mission::ce::event_names(m).into_iter().map(|n| n.to_ascii_lowercase()).collect();
-    let list: Vec<&(usize, Vec<EventSpawn>)> = list.iter().filter(|(k, s)| !s.is_empty() && have.contains(&EVENTS[*k].event.to_ascii_lowercase())).collect();
+    let list: Vec<&EventPlan> = list.iter().filter(|p| !p.spawns.is_empty() && have.contains(&p.event.to_ascii_lowercase())).collect();
     if list.is_empty() {
         return;
     }
@@ -328,8 +455,8 @@ pub fn apply(m: &mut Mission, list: &[(usize, Vec<EventSpawn>)], replace: bool, 
     let mut dropped: HashSet<String> = HashSet::new();
     if replace {
         if let Some(d) = m.xml(&file) {
-            for (k, _) in &list {
-                for e in d.root.elements().filter(|e| is_event(e, EVENTS[*k].event)) {
+            for p in &list {
+                for e in d.root.elements().filter(|e| is_event(e, &p.event)) {
                     dropped.extend(e.children_named("pos").filter_map(|p| p.attr("group").map(str::to_ascii_lowercase)));
                 }
             }
@@ -340,10 +467,10 @@ pub fn apply(m: &mut Mission, list: &[(usize, Vec<EventSpawn>)], replace: bool, 
     let kept: Vec<String> = m.xml(&groups_file).map(|d| d.root.children_named("group").filter_map(|g| g.attr("name")).filter(|n| !dropped.contains(&n.to_ascii_lowercase())).map(str::to_string).collect()).unwrap_or_default();
     let mut taken = kept.clone();
     let mut groups: Vec<Element> = Vec::new();
-    let mut named: Vec<(usize, Vec<(EventSpawn, Option<String>)>)> = Vec::new();
-    for (k, spawns) in &list {
+    let mut named: Vec<(&EventPlan, Vec<(EventSpawn, Option<String>)>)> = Vec::new();
+    for p in &list {
         let mut v = Vec::new();
-        for s in spawns {
+        for s in &p.spawns {
             let name = s.group.as_ref().map(|g| {
                 let n = super::unique(g.attr("name").unwrap_or("Group").to_string(), &taken);
                 taken.push(n.clone());
@@ -354,17 +481,16 @@ pub fn apply(m: &mut Mission, list: &[(usize, Vec<EventSpawn>)], replace: bool, 
             });
             v.push((s.clone(), name));
         }
-        named.push((*k, v));
+        named.push((p, v));
     }
     let mut referenced: HashSet<String> = HashSet::new();
     edits.push(file_edit(m, &file.clone(), |m| {
         let d = m.ensure_xml(&file, "eventposdef");
-        for (k, spawns) in &named {
-            let kind = &EVENTS[*k];
-            let at = match d.root.children.iter().position(|n| matches!(n, Node::Element(e) if is_event(e, kind.event))) {
+        for (kind, spawns) in &named {
+            let at = match d.root.children.iter().position(|n| matches!(n, Node::Element(e) if is_event(e, &kind.event))) {
                 Some(i) => i,
                 None => {
-                    let mut e = Element::new("event").with_attr("name", kind.event);
+                    let mut e = Element::new("event").with_attr("name", kind.event.clone());
                     if let Some((smin, smax, dmin, dmax, r)) = kind.zone {
                         e.push(Element::new("zone").with_attr("smin", smin.to_string()).with_attr("smax", smax.to_string()).with_attr("dmin", dmin.to_string()).with_attr("dmax", dmax.to_string()).with_attr("r", fmt_num(r as f64)));
                     }
@@ -443,7 +569,7 @@ mod tests {
         w.meta.sea_level = -100.0;
         let s = Settings { event_density: 5.0, vehicle_density: 5.0, ..Default::default() };
         let plan = plan(&w, &l, &s);
-        let of = |e: &str| plan.iter().find(|(k, _)| EVENTS[*k].event == e).map(|(_, v)| v.clone()).unwrap_or_default();
+        let of = |e: &str| plan.iter().find(|p| p.event == e).map(|p| p.spawns.clone()).unwrap_or_default();
         let heli = of("StaticHeliCrash");
         assert!(!heli.is_empty());
         for h in &heli {
@@ -512,5 +638,49 @@ mod tests {
         assert!(groups.contains(&"Train".to_string()));
         assert_eq!(groups.len(), 1 + convoy.children_named("pos").count());
         assert!(crate::mission::validate::check(&m, Some(4000.0)).iter().all(|i| i.level != crate::mission::validate::Level::Error), "{:?}", crate::mission::validate::check(&m, Some(4000.0)));
+    }
+
+    #[test]
+    fn events_of_the_mission_go_where_they_are_told() {
+        let mut m = crate::mission::templates::new_mission(&crate::world::WorldMeta::new("T", 100, 40.0));
+        let events = m.ce_files("events")[0].clone();
+        let d = m.xml_mut(&events).unwrap();
+        let event = |name: &str, position: &str, nominal: i64| {
+            Element::new("event").with_child(Element::new("nominal").with_text(nominal.to_string())).with_child(Element::new("position").with_text(position)).with_attr("name", name)
+        };
+        d.root.push(event("StaticAmbulance", "fixed", 10));
+        d.root.push(event("StaticBoatFishing", "fixed", 15));
+        d.root.push(event("StaticBonfire", "fixed", 12));
+        d.root.push(event("StaticHeliCrash", "fixed", 3));
+        d.root.push(event("AnimalReindeer", "fixed", 6));
+        d.root.push(event("InfectedCity", "fixed", 6));
+        d.root.push(event("ItemPlanksAnywhere", "player", 5));
+        m.put("cfgeventspawns.xml", crate::mission::FileData::Xml(crate::mission::xml::parse_str(r#"<eventposdef><event name="StaticBonfire"><pos x="1" z="1"/><pos x="2" z="2"/></event></eventposdef>"#).unwrap()));
+        let own = own_events(&m);
+        let names: Vec<&str> = own.iter().map(|o| o.event.as_str()).collect();
+        assert_eq!(names, ["StaticAmbulance", "StaticBoatFishing", "StaticBonfire"]);
+        assert_eq!(own[0].place, Some(Place::TownRoad));
+        assert_eq!(own[0].count, 60);
+        assert_eq!(own[1].place, Some(Place::Shore));
+        // No guess for a bonfire; its count is the spawns the mission has.
+        assert_eq!((own[2].place, own[2].count), (None, 2));
+
+        let l = with_roads(super::super::tests::layout());
+        let w = World::new(crate::world::WorldMeta::new("T", 100, 40.0), 0.0);
+        let mut s = Settings { events: vec!["StaticAmbulance".into(), "StaticBonfire".into()], own_events: own, ..Default::default() };
+        s.own_events[2].place = Some(Place::Clearing);
+        let plan = plan(&w, &l, &s);
+        let of = |e: &str| plan.iter().find(|p| p.event == e).map(|p| p.spawns.clone()).unwrap_or_default();
+        assert!(!of("StaticAmbulance").is_empty());
+        for c in of("StaticAmbulance") {
+            assert!((c.at[1] - 1100.0).abs() < 6.0, "{c:?}");
+        }
+        assert!(!of("StaticBonfire").is_empty() && of("StaticBonfire").len() <= 2);
+        assert!(of("StaticBoatFishing").is_empty(), "not ticked");
+        let mut edits = Vec::new();
+        apply(&mut m, &plan, true, &mut edits);
+        let sp = m.xml("cfgeventspawns.xml").unwrap();
+        let bonfire = sp.root.children_named("event").find(|e| e.attr("name") == Some("StaticBonfire")).unwrap();
+        assert!(bonfire.children_named("pos").all(|p| p.attr_f32("x").unwrap() > 2.0), "the old spawns are replaced");
     }
 }

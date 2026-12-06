@@ -17833,5 +17833,45 @@
   "pl": "Utworzono {0} stref terytoriów i {1} spawnów zdarzeń",
   "de": "{0} Territoriumszonen und {1} Ereignis-Spawns erstellt",
   "ru": "Создано зон территорий: {0}, точек событий: {1}"
+ },
+ "On clearings near roads": {
+  "pl": "Na polanach przy drogach",
+  "de": "Auf Lichtungen nahe Straßen",
+  "ru": "На полянах у дорог"
+ },
+ "Beside the roads of towns": {
+  "pl": "Przy drogach w miastach",
+  "de": "Neben den Straßen von Orten",
+  "ru": "У дорог в городах"
+ },
+ "In yards of towns": {
+  "pl": "Na podwórkach w miastach",
+  "de": "In Höfen von Orten",
+  "ru": "Во дворах в городах"
+ },
+ "On the sea off the coast": {
+  "pl": "Na morzu przy brzegu",
+  "de": "Auf dem Meer vor der Küste",
+  "ru": "В море у берега"
+ },
+ "Animals of the mission, laid out like:": {
+  "pl": "Zwierzęta misji, rozmieszczone jak:",
+  "de": "Tiere der Mission, verteilt wie:",
+  "ru": "Животные миссии, размещаются как:"
+ },
+ "Events of the mission:": {
+  "pl": "Eventy misji:",
+  "de": "Ereignisse der Mission:",
+  "ru": "События миссии:"
+ },
+ "Spawns on the map at a density of 1.": {
+  "pl": "Spawny na mapie przy gęstości 1.",
+  "de": "Spawns auf der Karte bei Dichte 1.",
+  "ru": "Точек на карте при плотности 1."
+ },
+ "The animal of the game whose zones it needs.": {
+  "pl": "Zwierzę z gry, którego strefy są mu potrzebne.",
+  "de": "Das Tier des Spiels, dessen Zonen es braucht.",
+  "ru": "Животное игры, чьи зоны ему нужны."
  }
 }

@@ -2,7 +2,7 @@
 //! editor and draws them over the layout of the map into a picture.
 //!
 //! `cargo run --release -p dz-core --example mission_zones -- <project folder> [picture.png] [events]`
-use dz_core::mission::auto::{self, Layout, Settings, Spot, EVENTS, KINDS};
+use dz_core::mission::auto::{self, Layout, Settings, Spot, KINDS};
 use std::time::Instant;
 
 fn main() -> anyhow::Result<()> {
@@ -29,16 +29,27 @@ fn main() -> anyhow::Result<()> {
         share(Spot::Houses)
     );
     let t = Instant::now();
-    let p = auto::plan(&w, &l, &Settings::default());
+    let mut s = Settings::default();
+    // Events and animals of the project's mission that are not the game's own.
+    if let Some(m) = w.mission.as_deref() {
+        s.sync(m);
+        for e in &s.own_events {
+            println!("  mission event {:28} {:?}, {} spawns{}", e.event, e.place, e.count, if s.events.contains(&e.event) { "" } else { " (not ticked)" });
+        }
+        for a in &s.own_animals {
+            println!("  mission animal {:28} {} like {:?}, zones {}", a.file, a.label, a.like, a.zone);
+        }
+    }
+    let p = auto::plan(&w, &l, &s);
     println!("plan in {:?}: {} spawn groups ({} on the coast: {}), {} zones, {} event spawns, {} road points", t.elapsed(), p.spawns.len(), p.spawn_count(), p.on_coast, p.zone_count(), p.event_count(), l.roads.len());
     for g in &p.spawns {
         println!("  {} {:?}", g.name, g.fresh.iter().map(|q| [q[0] as i32, q[1] as i32]).collect::<Vec<_>>());
     }
-    for (k, t) in &p.territories {
-        println!("  {:16} {:4} territories, {:4} zones", KINDS[*k].label, t.len(), t.iter().map(|z| z.len()).sum::<usize>());
+    for t in &p.territories {
+        println!("  {:28} {:4} territories, {:4} zones (like {})", t.file, t.list.len(), t.list.iter().map(|z| z.len()).sum::<usize>(), KINDS[t.kind].label);
     }
-    for (k, e) in &p.events {
-        println!("  {:24} {:4} spawns, {} groups, first at {:?}", EVENTS[*k].event, e.len(), e.iter().filter(|s| s.group.is_some()).count(), e.first().map(|s| [s.at[0] as i32, s.at[1] as i32]));
+    for e in &p.events {
+        println!("  {:28} {:4} spawns, {} groups, first at {:?}", e.event, e.spawns.len(), e.spawns.iter().filter(|s| s.group.is_some()).count(), e.spawns.first().map(|s| [s.at[0] as i32, s.at[1] as i32]));
     }
     if let Some(out) = args.get(2) {
         let side = l.cols as u32;
@@ -82,20 +93,20 @@ fn main() -> anyhow::Result<()> {
         const COLS: [[u8; 3]; 11] = [[255, 140, 0], [255, 200, 0], [120, 60, 20], [80, 80, 80], [0, 0, 0], [255, 255, 255], [230, 230, 230], [255, 120, 200], [255, 60, 60], [180, 120, 255], [255, 90, 0]];
         // A third argument `events` draws the events alone.
         let only_events = args.get(3).is_some_and(|a| a == "events");
-        for (k, t) in p.territories.iter().filter(|_| !only_events) {
-            for z in t.iter().flatten() {
-                dot(z.at, z.r, COLS[*k]);
+        for t in p.territories.iter().filter(|_| !only_events) {
+            for z in t.list.iter().flatten() {
+                dot(z.at, z.r, COLS[t.kind]);
             }
         }
-        for (k, e) in &p.events {
-            let col = match EVENTS[*k].place {
+        for e in &p.events {
+            let col = match e.place {
                 auto::Place::Clearing => [255, 0, 255],
                 auto::Place::Shore => [0, 200, 255],
                 auto::Place::Convoy | auto::Place::Police => [255, 255, 0],
                 _ => [0, 0, 255],
             };
-            for s in e {
-                dot(s.at, if s.group.is_some() || EVENTS[*k].place == auto::Place::Clearing { 90.0 } else { 25.0 }, col);
+            for s in &e.spawns {
+                dot(s.at, if s.group.is_some() || e.place == auto::Place::Clearing { 90.0 } else { 25.0 }, col);
             }
         }
         for g in &p.spawns {

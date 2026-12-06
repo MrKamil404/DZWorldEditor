@@ -75,6 +75,19 @@ forests, fields, villages and roads. One click is one step of undo.
   (95 helicopter crashes, 23 convoys, 111 trucks...). An event that the mission does not have in
   `db/events.xml` gets no spawns; the card lists them. A mission made with the economy of the game
   has them all.
+* **Animals and events of the mission**: animals and events the mission has that are not
+  the game's own (from another map such as Sakhal or Nasdara, or from a mod) are listed under the
+  game's ones.
+  * An animal is laid out like the animal of the game whose zones it needs, worked out from its
+    `behavior` in `cfgenvironment.xml`: reindeer like red deer, dogs like wolves, mouflons like
+    sheep, monitor lizards like hares (with their own zone name). Pick another one in its list.
+    When the mission has animals in `cfgenvironment.xml`, only those are ticked at first: the
+    game's animals it leaves out (red deer on Sakhal) stay unticked.
+  * An event with fixed spawns gets a place: on clearings near roads, beside the roads of towns,
+    in yards or on the sea. Boats go on the sea, vehicles and police cars beside roads, crashes
+    and crates on clearings. Events with no guess (bonfires, containers) have no place until you
+    pick one. The number is how many spawns it gets at a density of 1: what the mission has, or
+    6 for each of its `nominal`.
 * **Replace what is there** clears the spawn groups, the territories of the files it writes and the
   spawns (and groups) of the events it places before it adds the new ones. Turn it off to add to
   them. A different **Seed** gives other places.

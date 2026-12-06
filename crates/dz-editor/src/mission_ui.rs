@@ -2150,6 +2150,10 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
     section(ui, &icons::with(icons::MAP_TRIFOLD, &t("Zones from the map")), false, |ui| {
         crate::panels::about(ui, &t("Player spawns along the coast (along the edge on a map without sea), animal territories in the forests, fields and villages, and the spawns of crashes, convoys and vehicles, as many for the land as on Chernarus."));
         ui.add_space(4.0);
+        // Events and animals of the mission that are not the game's own (mods, other maps).
+        if let Some(m) = app.doc.as_ref().and_then(|d| d.world.mission.as_deref()) {
+            app.mission.auto.sync(m);
+        }
         let missing = mission(app).map(|m| mission::auto::events::missing(m, &app.mission.auto)).unwrap_or_default();
         let s = &mut app.mission.auto;
         row(ui, &t("Preset"), |ui| {
@@ -2177,6 +2181,32 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         });
+        if !s.own_animals.is_empty() {
+            ui.label(RichText::new(t("Animals of the mission, laid out like:")).small().color(theme::pal().text_dim));
+            egui::Grid::new("zones_own_animals").num_columns(2).spacing([8.0, 2.0]).show(ui, |ui| {
+                for i in 0..s.own_animals.len() {
+                    let a = s.own_animals[i].clone();
+                    let mut on = a.like.is_some() && s.animals.contains(&a.file);
+                    if ui.add_enabled(a.like.is_some(), egui::Checkbox::new(&mut on, &a.label)).on_hover_text(format!("env/{}.xml", a.file)).changed() {
+                        s.animals.retain(|f| *f != a.file);
+                        if on { s.animals.push(a.file.clone()); }
+                    }
+                    let shown = a.like.as_deref().and_then(|l| mission::auto::KINDS.iter().find(|k| k.file == l)).map(|k| t(k.label)).unwrap_or_else(|| t("(none)"));
+                    egui::ComboBox::from_id_salt(("zones_like", i)).width(140.0).selected_text(shown).show_ui(ui, |ui| {
+                        let like = &mut s.own_animals[i].like;
+                        ui.selectable_value(like, None, t("(none)"));
+                        for k in &mission::auto::KINDS {
+                            ui.selectable_value(like, Some(k.file.to_string()), t(k.label));
+                        }
+                    }).response.on_hover_text(t("The animal of the game whose zones it needs."));
+                    // Ticked once it is given a way to live.
+                    if a.like.is_none() && s.own_animals[i].like.is_some() && !s.animals.contains(&a.file) {
+                        s.animals.push(a.file.clone());
+                    }
+                    ui.end_row();
+                }
+            });
+        }
         row(ui, &t("Density"), |ui| { ui.add(theme::ValueField::new(&mut s.density, 0.1..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
         row(ui, &t("Wolves and bears"), |ui| { ui.add(theme::ValueField::new(&mut s.predators, 0.0..=3.0).suffix(" ×")).on_hover_text(t("Against the other animals: 1 is as on Chernarus.")); });
         ui.add_space(4.0);
@@ -2190,6 +2220,32 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         });
+        if !s.own_events.is_empty() {
+            ui.label(RichText::new(t("Events of the mission:")).small().color(theme::pal().text_dim));
+            egui::Grid::new("zones_own_events").num_columns(3).spacing([8.0, 2.0]).show(ui, |ui| {
+                for i in 0..s.own_events.len() {
+                    let e = s.own_events[i].clone();
+                    let mut on = e.place.is_some() && s.events.contains(&e.event);
+                    if ui.add_enabled(e.place.is_some(), egui::Checkbox::new(&mut on, &e.event)).changed() {
+                        s.events.retain(|n| *n != e.event);
+                        if on { s.events.push(e.event.clone()); }
+                    }
+                    let shown = e.place.map(|p| t(p.label())).unwrap_or_else(|| t("(none)"));
+                    egui::ComboBox::from_id_salt(("zones_place", i)).width(170.0).selected_text(shown).show_ui(ui, |ui| {
+                        let place = &mut s.own_events[i].place;
+                        ui.selectable_value(place, None, t("(none)"));
+                        for p in mission::auto::OWN_PLACES {
+                            ui.selectable_value(place, Some(p), t(p.label()));
+                        }
+                    });
+                    if e.place.is_none() && s.own_events[i].place.is_some() && !s.events.contains(&e.event) {
+                        s.events.push(e.event.clone());
+                    }
+                    ui.add(theme::ValueField::new(&mut s.own_events[i].count, 0..=2000)).on_hover_text(t("Spawns on the map at a density of 1."));
+                    ui.end_row();
+                }
+            });
+        }
         row(ui, &t("Crashes and convoys"), |ui| { ui.add(theme::ValueField::new(&mut s.event_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
         row(ui, &t("Vehicles"), |ui| { ui.add(theme::ValueField::new(&mut s.vehicle_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
         if !missing.is_empty() {
@@ -2207,6 +2263,9 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
 
 fn make_zones(app: &mut App) {
     let Some(doc) = &app.doc else { return };
+    if let Some(m) = doc.world.mission.as_deref() {
+        app.mission.auto.sync(m);
+    }
     let mut s = app.mission.auto.clone();
     // Events the mission does not have get no spawns.
     if let Some(m) = doc.world.mission.as_deref() {
