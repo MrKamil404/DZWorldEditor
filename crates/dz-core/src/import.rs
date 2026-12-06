@@ -486,7 +486,8 @@ fn stitch_tiles(wrp: &Wrp, dir: &Path, job: &Job) -> Result<(RgbImage, MaskMap, 
         let mut parts = file.split('_');
         parts.next()?;
         let (c, r) = parts.next()?.split_once('-')?;
-        let slots = parts.map(|p| p.strip_prefix('L').and_then(|n| n.parse().ok())).collect();
+        // Binarised worlds have the names in lower case.
+        let slots = parts.map(|p| p.strip_prefix(['L', 'l']).and_then(|n| n.parse().ok())).collect();
         Some((c.parse().ok()?, r.parse().ok()?, slots))
     };
     // Tile slots: union of all per-cell variants of the tile.

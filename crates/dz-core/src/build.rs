@@ -520,12 +520,13 @@ pub struct Session {
     pub client: Option<std::process::Child>,
 }
 
-/// Writes the local server configuration of the map.
+/// Writes the local server configuration of the map. The server reads the mission's
+/// `cfggameplay.json` (Object Spawner files and gameplay settings) only when it is told to.
 pub fn write_server_config(dir: &Path, id: &str) -> Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join("serverDZ.cfg");
     let text = format!(
-        "hostname = \"DZ World Editor test: {id}\";\npassword = \"\";\npasswordAdmin = \"\";\nmaxPlayers = 4;\nverifySignatures = 0;\nforceSameBuild = 1;\ndisableVoN = 1;\nvonCodecQuality = 7;\ndisable3rdPerson = 0;\ndisableCrosshair = 0;\nserverTime = \"SystemTime\";\nserverTimeAcceleration = 1;\nserverTimePersistent = 0;\nguaranteedUpdates = 1;\nloginQueueConcurrentPlayers = 5;\nloginQueueMaxPlayers = 500;\ninstanceId = 1;\nstorageAutoFix = 1;\nallowFilePatching = 1;\nsteamQueryPort = 2305;\nclass Missions\n{{\n\tclass DayZ\n\t{{\n\t\ttemplate = \"dayzOffline.{id}\";\n\t}};\n}};\n"
+        "hostname = \"DZ World Editor test: {id}\";\npassword = \"\";\npasswordAdmin = \"\";\nmaxPlayers = 4;\nverifySignatures = 0;\nforceSameBuild = 1;\ndisableVoN = 1;\nvonCodecQuality = 7;\ndisable3rdPerson = 0;\ndisableCrosshair = 0;\nserverTime = \"SystemTime\";\nserverTimeAcceleration = 1;\nserverTimePersistent = 0;\nenableCfgGameplayFile = 1;\nguaranteedUpdates = 1;\nloginQueueConcurrentPlayers = 5;\nloginQueueMaxPlayers = 500;\ninstanceId = 1;\nstorageAutoFix = 1;\nallowFilePatching = 1;\nsteamQueryPort = 2305;\nclass Missions\n{{\n\tclass DayZ\n\t{{\n\t\ttemplate = \"dayzOffline.{id}\";\n\t}};\n}};\n"
     );
     crate::fsutil::atomic_write(&path, text.as_bytes())?;
     Ok(path)
@@ -533,15 +534,22 @@ pub fn write_server_config(dir: &Path, id: &str) -> Result<PathBuf> {
 
 /// Starts server and optionally a client connected to it.
 pub fn launch(paths: &ToolPaths, id: &str, session_dir: &Path, with_client: bool, extra_mods: &str, job: &Job) -> Result<Session> {
-    ensure!(paths.diag().is_file(), "DayZDiag_x64.exe not found");
     let mission = paths.dayz.join("mpmissions").join(format!("dayzOffline.{id}"));
+    launch_mission(paths, &mission, Some(&mod_folder(paths, id)), session_dir, with_client, extra_mods, job)
+}
+
+/// Starts a server with a mission folder, with the mod of the map when there is one (a world
+/// of the game needs none), and optionally a client connected to it.
+pub fn launch_mission(paths: &ToolPaths, mission: &Path, map_mod: Option<&Path>, session_dir: &Path, with_client: bool, extra_mods: &str, job: &Job) -> Result<Session> {
+    ensure!(paths.diag().is_file(), "DayZDiag_x64.exe not found");
     ensure!(mission.join("init.c").is_file(), "The test mission is missing");
-    let cfg = write_server_config(session_dir, id)?;
+    let template = mission.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let cfg = write_server_config(session_dir, template.strip_prefix("dayzOffline.").unwrap_or(&template))?;
     let (server_profile, client_profile) = (session_dir.join("server"), session_dir.join("client"));
     std::fs::create_dir_all(&server_profile)?;
     std::fs::create_dir_all(&client_profile)?;
-    let map_mod = mod_folder(paths, id).display().to_string();
-    let mods = if extra_mods.trim().is_empty() { map_mod } else { format!("{};{map_mod}", extra_mods.trim().trim_end_matches(';')) };
+    let mods: Vec<String> = extra_mods.split(';').map(str::trim).filter(|m| !m.is_empty()).map(str::to_string).chain(map_mod.map(|m| m.display().to_string())).collect();
+    let mods = (!mods.is_empty()).then(|| format!("-mod={}", mods.join(";")));
     job.stage("Starting local server");
     let server = Command::new(paths.diag())
         .current_dir(&paths.dayz)
@@ -549,7 +557,7 @@ pub fn launch(paths: &ToolPaths, id: &str, session_dir: &Path, with_client: bool
         .arg(format!("-config={}", cfg.display()))
         .arg(format!("-profiles={}", server_profile.display()))
         .arg(format!("-mission={}", mission.display()))
-        .arg(format!("-mod={mods}"))
+        .args(mods.clone())
         .arg("-port=2302")
         .arg("-doLogs")
         .arg("-newErrorsAreWarnings=1")
@@ -561,7 +569,7 @@ pub fn launch(paths: &ToolPaths, id: &str, session_dir: &Path, with_client: bool
             .current_dir(&paths.dayz)
             .arg("-window")
             .arg(format!("-profiles={}", client_profile.display()))
-            .arg(format!("-mod={mods}"))
+            .args(mods)
             .arg("-connect=127.0.0.1")
             .arg("-port=2302")
             .arg("-doLogs")
@@ -711,5 +719,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let t = std::fs::read_to_string(write_server_config(d.path(), "Foo").unwrap()).unwrap();
         assert!(t.contains("template = \"dayzOffline.Foo\";"));
+        // The Object Spawner files of the mission are read.
+        assert!(t.contains("enableCfgGameplayFile = 1;"));
     }
 }

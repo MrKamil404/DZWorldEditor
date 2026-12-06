@@ -72,6 +72,10 @@ pub struct WorldMeta {
     /// The real place the map was made from, when it was (see `real_terrain`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geo: Option<crate::real_terrain::GeoArea>,
+    /// The world of the game the project is laid on, when it is one (see `game_map`): the
+    /// world stays as the game has it and what is added goes to the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_map: Option<crate::game_map::GameMap>,
 }
 
 /// A place of the 3D camera: where it stands and which way it looks, in degrees.
@@ -264,7 +268,7 @@ impl WorldMeta {
         let map_id = if map_id.is_empty() { "NewMap".to_string() } else { map_id };
         let side = size as f32 * cell;
         Self {
-            max_tile_surfaces: 6, geo: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
+            max_tile_surfaces: 6, geo: None, game_map: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
             sea_level: 0.0, easting: 200000.0, northing: 0.0, tile_px: 512, cells_per_tile: 8, tile_cells: 0,
             spawn: [side / 2.0, side / 2.0], latitude: 54.0, longitude: 23.0, write_underground_flag: true, config: MapConfig::default(),
         }
@@ -1024,6 +1028,9 @@ pub struct ObjectLayer {
     /// Who works on this layer in team work; empty when anyone does.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub owner: String,
+    /// Objects of the game's own world under a project on it: shown, never changed or exported.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub game: bool,
 }
 
 fn yes() -> bool {
@@ -1032,11 +1039,11 @@ fn yes() -> bool {
 
 impl ObjectLayer {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), visible: true, editable: true, export: true, satellite: true, deleted: false, owner: String::new() }
+        Self { name: name.into(), visible: true, editable: true, export: true, satellite: true, deleted: false, owner: String::new(), game: false }
     }
     /// Tools may pick and change the objects of this layer.
     pub fn interactive(&self) -> bool {
-        self.visible && self.editable && !self.deleted
+        self.visible && self.editable && !self.deleted && !self.game
     }
 }
 
@@ -1344,7 +1351,11 @@ impl World {
     }
     #[inline]
     pub fn object_exported(&self, o: &Obj) -> bool {
-        self.object_layer(o).is_none_or(|l| l.export)
+        self.object_layer(o).is_none_or(|l| l.export && !l.game)
+    }
+    /// The object belongs to the game's own world under the project.
+    pub fn object_from_game(&self, o: &Obj) -> bool {
+        self.object_layer(o).is_some_and(|l| l.game)
     }
     /// Layer that new objects go to; falls back to the first one if the active layer is gone.
     pub fn target_layer(&self) -> u16 {
