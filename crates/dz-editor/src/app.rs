@@ -3727,6 +3727,27 @@ impl App {
         });
     }
 
+    /// Opens a world of the game (Chernarus, Livonia...) as a new project to place objects for
+    /// the server on.
+    pub fn open_game_world(&mut self, game: dz_core::game_map::GameWorld) {
+        let (db, drive) = (self.db.clone(), self.settings.tools.work_drive.clone());
+        let title = game.title();
+        self.spawn(tf("Opening {0}", &[&title]), move |job| {
+            let mut w = dz_core::game_map::open(&game, &drive, &db, job)?;
+            translate_object_groups(&mut w);
+            let active = w.active_layer as usize;
+            if let Some(l) = w.object_layers.get_mut(active) {
+                l.name = t(&l.name);
+            }
+            let missing = dz_core::import::layers_without_surface(&w, db.root());
+            Ok(Box::new(move |app: &mut App| {
+                app.open_world(w, None);
+                app.warn_layers_without_surface(&missing);
+                app.info(tf("{0} is open as the game has it. Objects you place go to the server with Build (F7); the ground, the surfaces and the objects of the game stay as they are.", &[&title]));
+            }) as Finish)
+        });
+    }
+
     pub fn import_wrp(&mut self) {
         let Some(f) = rfd::FileDialog::new().add_filter("WRP", &["wrp"]).pick_file() else { return };
         let db = self.db.clone();
@@ -3907,6 +3928,10 @@ impl App {
 
     pub fn export_map(&mut self, source: bool) {
         let Some(doc) = &self.doc else { return };
+        if doc.world.meta.game_map.is_some() {
+            self.warn(t("A world of the game is not exported as a map: Build (F7) writes the placed objects into the server mission."));
+            return;
+        }
         let (w, db, opts) = (doc.world.clone(), self.db.clone(), self.export_options(source));
         self.bottom = BottomTab::Build;
         self.spawn(t("Exporting map"), move |job| {
@@ -3918,6 +3943,11 @@ impl App {
     /// Export, binarise and optionally start the game.
     /// Builds the map (and plays it), after the map check when it is turned on.
     pub fn build(&mut self, run: bool) {
+        // A world of the game is not built: what is placed on it goes to the server.
+        if self.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some()) {
+            self.build_on_game_world(run);
+            return;
+        }
         if self.settings.check_before_build {
             crate::map_check::run(self, Some(run));
         } else {
@@ -3928,6 +3958,10 @@ impl App {
     /// Builds the map (and plays it) without checking it first.
     pub fn build_checked(&mut self, run: bool) {
         let Some(doc) = &self.doc else { return };
+        if doc.world.meta.game_map.is_some() {
+            self.build_on_game_world(run);
+            return;
+        }
         let problems = self.settings.tools.check();
         if !problems.is_empty() {
             for p in problems {
@@ -3968,6 +4002,46 @@ impl App {
         });
     }
 
+    /// Writes the test mission of a project on a world of the game, with the placed objects as
+    /// an Object Spawner file, and optionally starts the game on it.
+    fn build_on_game_world(&mut self, run: bool) {
+        let Some(doc) = &self.doc else { return };
+        let problems = self.settings.tools.check();
+        if !problems.is_empty() {
+            for p in problems {
+                self.error(p);
+            }
+            return;
+        }
+        let mut w = doc.world.export_copy(false);
+        w.mission = doc.world.mission.clone();
+        let paths = self.settings.tools.clone();
+        let (client, mods) = (self.settings.with_client, self.settings.extra_mods.clone());
+        let classes = crate::mission_ui::class_index(self);
+        self.bottom = BottomTab::Build;
+        self.spawn(if run { t("Building and starting map") } else { t("Building map") }, move |job| {
+            let loaded = if classes.is_none() && paths.work_drive.is_dir() {
+                job.stage("Reading the classes of the game");
+                Some(dz_core::mission::classes::ClassIndex::scan_work_drive(&paths.work_drive))
+            } else {
+                None
+            };
+            job.stage("Writing the mission");
+            let (mission, count) = dz_core::game_map::write_mission(&w, &paths, classes.as_deref().or(loaded.as_ref()), job)?;
+            job.log(format!("{}: {count} objects in {}", mission.display(), dz_core::game_map::SPAWNER_FILE));
+            let session = if run {
+                let id = mission.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                Some(dz_core::build::launch_mission(&paths, &mission, None, &data_dir().join("session").join(&id), client, &mods, job)?)
+            } else {
+                None
+            };
+            Ok(Box::new(move |app: &mut App| {
+                app.session = session;
+                app.info(tf("{0} objects written to {1}. On your server, copy that file to the mission folder, add it to objectSpawnersArr in cfggameplay.json and set enableCfgGameplayFile = 1 in the server config.", &[&count.to_string(), &mission.join(dz_core::game_map::SPAWNER_FILE).display().to_string()]));
+            }) as Finish)
+        });
+    }
+
     pub fn stop_session(&mut self) {
         if let Some(mut s) = self.session.take() {
             let _ = s.server.kill();
@@ -3980,6 +4054,10 @@ impl App {
 
     pub fn generate_navmesh(&mut self) {
         let Some(doc) = &self.doc else { return };
+        if doc.world.meta.game_map.is_some() {
+            self.warn(t("A world of the game has its navmesh already."));
+            return;
+        }
         let paths = self.settings.tools.clone();
         let id = doc.world.meta.map_id.clone();
         let spawn = doc.world.meta.spawn;

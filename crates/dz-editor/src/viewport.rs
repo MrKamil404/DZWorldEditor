@@ -5581,6 +5581,15 @@ fn welcome(app: &mut App, ui: &mut egui::Ui) {
         if ui.add_sized(size, egui::Button::new(t("New project from a real place..."))).clicked() {
             app.dialog = crate::panels::real_place_dialog();
         }
+        let game = ui.add_sized(size, egui::Button::new(t("New project on a game map")));
+        let list = ui.make_persistent_id("game_worlds");
+        if game.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(list));
+        }
+        egui::popup::popup_below_widget(ui, list, &game, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+            ui.set_min_width(size.x);
+            crate::panels::game_world_items(app, ui);
+        });
         if ui.add_sized(size, egui::Button::new(t("Open project..."))).clicked() {
             app.pick_and_open();
         }
@@ -6009,6 +6018,13 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             }
         }
         "wrp" => app.import_wrp_file(std::path::PathBuf::from(arg)),
+        // gameworld chernarusplus: a new project on that world of the game.
+        "gameworld" => {
+            match crate::panels::game_worlds(app).into_iter().find(|g| g.world.eq_ignore_ascii_case(&arg)) {
+                Some(g) => app.open_game_world(g),
+                None => eprintln!("no game world {arg}"),
+            }
+        }
         "flat" => {
             let w = dz_core::world::World::new(dz_core::world::WorldMeta::new("Flat", 256, 4.0), 20.0);
             app.open_world(w, None);

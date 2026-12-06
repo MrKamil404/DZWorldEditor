@@ -102,7 +102,12 @@ pub fn open(game: &GameWorld, work_drive: &Path, db: &ModelDb, job: &Job) -> Res
     }
     let config = game.wrp.with_file_name("config.cpp");
     if let Ok(text) = std::fs::read(&config) {
-        let points = names_block(&String::from_utf8_lossy(&text)).map(crate::keypoints::parse_hpp).unwrap_or_default();
+        let mut points = names_block(&String::from_utf8_lossy(&text)).map(crate::keypoints::parse_hpp).unwrap_or_default();
+        for p in &mut points {
+            if let Some(fixed) = undo_double_utf8(&p.text) {
+                p.text = fixed;
+            }
+        }
         job.log(format!("{}: {} named places", config.display(), points.len()));
         crate::keypoints::merge(&mut w, points);
     }
@@ -141,6 +146,15 @@ pub fn lock_game_layers(w: &mut World) {
         }
     }
     w.active_layer = w.add_object_layer("Server objects");
+}
+
+/// Text that was UTF-8 read as Latin-1 and written as UTF-8 again, as the unpacked configs of
+/// the game have their Russian names (`Ð§ÐµÑ...` for `Чер...`), set right. `None` when it is not.
+fn undo_double_utf8(s: &str) -> Option<String> {
+    if s.is_ascii() || s.chars().any(|c| c as u32 > 0xFF) {
+        return None;
+    }
+    String::from_utf8(s.chars().map(|c| c as u8).collect()).ok()
 }
 
 /// The `class Names` of a world's `config.cpp`, braces included.
@@ -274,6 +288,15 @@ mod tests {
         let points = crate::keypoints::parse_hpp(names_block(text).unwrap());
         assert_eq!(points.len(), 1);
         assert_eq!((points[0].name.as_str(), points[0].text.as_str(), points[0].x, points[0].z), ("Settlement_A", "Alpha", 10.5, 20.0));
+    }
+
+    #[test]
+    fn names_written_twice_as_utf8_are_set_right() {
+        let twice: String = "Черногорск".bytes().map(|b| b as char).collect();
+        assert_eq!(undo_double_utf8(&twice).as_deref(), Some("Черногорск"));
+        assert_eq!(undo_double_utf8("Lukow"), None);
+        assert_eq!(undo_double_utf8("Черногорск"), None);
+        assert_eq!(undo_double_utf8("Łuków"), None);
     }
 
     #[test]

@@ -150,6 +150,8 @@ Generators for forests, water, fields, settlements, fences and more, and the Con
 * **New project from a real place**: a map of a real square of the Earth, with its satellite
   picture, heights, OpenStreetMap shapes, a surface mask, buildings, roads and generators. See
   [Maps of real places](real-places.md).
+* **New project on a game map**: one of the game's own worlds (Chernarus, Livonia...), to place
+  objects for a server on it. See [Maps of the game](#maps-of-the-game).
 * **Import**: a Terrain Builder or built map folder, a WRP world, and to an open project a heightmap
   (ASC), satellite image, mask image, `layers.cfg`, Terrain Builder layers (TV4L) and objects (TXT),
   DayZ Editor (`.dze`) and Object Spawner JSON (`cfggameplay.json`),
@@ -193,6 +195,8 @@ is drawn on the map (gizmos, outlines, labels) keeps its colours in every theme.
 
 * **Export files for the PBO**, or **with Terrain Builder sources** as well.
 * **Build PBO** (F7) and **Build and play** (F5): see *Building a map* in the [README](../README.md).
+  On a map of the game they are **Write the server mission** and **Write the mission and play**, see
+  [Maps of the game](#maps-of-the-game).
 * **Generate navmesh** starts the data server and NavMeshGenerator.
 * **Check the map** lists what would break the build or the game (errors: models or surface
   textures missing from the work drive, no satellite image, a wrong map id) and what is most
@@ -214,6 +218,33 @@ The **Build** tab at the bottom shows what the build makes, its latest output an
 * **Signing**: a `.biprivatekey` made with DSUtils signs the built PBOs; the public key is copied into
   `Keys` of the mod.
 * **Playing**: whether **Play** starts the game client too, and other mods to load with the map.
+
+The test server reads the mission's `cfggameplay.json` (`enableCfgGameplayFile = 1`), so its
+gameplay settings and Object Spawner files work in the test as they do on a server.
+
+## Maps of the game
+
+**File > New project on a game map** (also on the start screen) opens one of the game's own worlds
+from `P:\DZ\worlds` as a new project: Chernarus, Livonia and any other world unpacked there. The
+editor reads the game's binarised world file, so you see the real ground, satellite image, surfaces,
+place names and every object of the map (Chernarus has almost 3 million).
+
+This is for servers: you add objects to the map as it is, you do not make a new map.
+
+* The objects of the game sit in locked layers (with a lock icon). They cannot be selected, moved or
+  deleted, and they are never exported. You can hide them.
+* What you place goes to the **Server objects** layer, or to other layers you make.
+* **Build** (F7) does not make a PBO. It writes the server mission of that world into
+  `mpmissions\dayzOffline.<world>` of the game folder: your project's own mission if it has one,
+  otherwise a copy of the server's mission. Your objects go into `dzwe_objects.json`, which is listed in
+  `objectSpawnersArr` of `cfggameplay.json`. **Play** (F5) then starts a local server and the game on it.
+* On your own server, copy `dzwe_objects.json` into the mission folder, add it to `objectSpawnersArr`
+  in `cfggameplay.json` and set `enableCfgGameplayFile = 1` in the server config.
+  **Export > Server mission** does this for the mission of the project too.
+* The game places plants and rocks by their model and everything else by its class name, so a model
+  without a class in the game's configs cannot be spawned this way.
+* Changes to the ground, the surfaces and the satellite image stay in the editor: the game keeps its
+  own.
 
 ### Language
 

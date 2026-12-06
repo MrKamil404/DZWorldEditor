@@ -69,6 +69,11 @@
   "pl": "1. Eksportuj pliki",
   "ru": "1. Экспорт файлов"
  },
+ "1. Write the mission": {
+  "de": "1. Mission schreiben",
+  "pl": "1. Zapisz misję",
+  "ru": "1. Записать миссию"
+ },
  "10 m pixels. CC BY 4.0: may be published, if the attribution is given.": {
   "de": "10-m-Pixel. CC BY 4.0: darf veröffentlicht werden, wenn die Quelle genannt wird.",
   "pl": "Piksele 10 m. CC BY 4.0: można publikować, podając autorów.",
@@ -78,6 +83,11 @@
   "de": "2. PBO erstellen",
   "pl": "2. Zbuduj PBO",
   "ru": "2. Собрать PBO"
+ },
+ "2. Write and play": {
+  "de": "2. Schreiben und spielen",
+  "pl": "2. Zapisz i graj",
+  "ru": "2. Записать и играть"
  },
  "2D view": {
   "de": "2D-Ansicht",
@@ -353,6 +363,16 @@
   "de": "Ein eigenes Fenster, das außerhalb des Programms und auf einem anderen Bildschirm stehen kann",
   "pl": "Osobne okno, które może wyjść poza program i na inny ekran",
   "ru": "Отдельное окно, которое можно вынести за пределы программы на другой экран"
+ },
+ "A world of the game has its navmesh already.": {
+  "de": "Eine Welt des Spiels hat ihr Navmesh bereits.",
+  "pl": "Świat gry ma już swój navmesh.",
+  "ru": "У мира игры уже есть свой navmesh."
+ },
+ "A world of the game is not exported as a map: Build (F7) writes the placed objects into the server mission.": {
+  "de": "Eine Welt des Spiels wird nicht als Karte exportiert: Build (F7) schreibt die platzierten Objekte in die Servermission.",
+  "pl": "Świata gry nie eksportuje się jako mapy: Build (F7) zapisuje postawione obiekty do misji serwera.",
+  "ru": "Мир игры не экспортируется как карта: Build (F7) записывает расставленные объекты в миссию сервера."
  },
  "A zone at each key point of the kinds ticked, in the file and territory of the zone tool.": {
   "de": "Eine Zone an jedem Schlüsselpunkt der gewählten Arten, in Datei und Territorium des Zonenwerkzeugs.",
@@ -6244,25 +6264,50 @@
   "pl": "Wymaga najpierw scalenia wcześniejszych zmian z listy. Użyj Scal wszystkie.",
   "ru": "Сначала нужно слить более ранние изменения из списка. Используйте «Слить всё»."
  },
+ "New project on a game map": {
+  "de": "Neues Projekt auf einer Karte des Spiels",
+  "pl": "Nowy projekt na mapie gry",
+  "ru": "Новый проект на карте игры"
+ },
  "No matching shortcuts.": {
   "de": "Keine passenden Tastenkürzel.",
   "pl": "Brak pasujących skrótów.",
   "ru": "Подходящих ярлыков нет."
+ },
+ "No worlds of the game found on the work drive.": {
+  "de": "Keine Welten des Spiels auf dem Arbeitslaufwerk gefunden.",
+  "pl": "Nie znaleziono światów gry na dysku roboczym.",
+  "ru": "На рабочем диске не найдено миров игры."
  },
  "Nothing was painted: no ground here meets the conditions of the brush": {
   "de": "Nichts wurde gemalt: Kein Boden hier erfüllt die Bedingungen des Pinsels",
   "pl": "Nic nie namalowano: żaden grunt w tym miejscu nie spełnia warunków pędzla",
   "ru": "Ничего не нарисовано: земля здесь не соответствует условиям кисти"
  },
+ "Objects of the game. They stay as the game has them and are not exported.": {
+  "de": "Objekte des Spiels. Sie bleiben wie im Spiel und werden nicht exportiert.",
+  "pl": "Obiekty gry. Zostają takie jak w grze i nie są eksportowane.",
+  "ru": "Объекты игры. Они остаются такими, как в игре, и не экспортируются."
+ },
  "Only the shortcut goes; the folder it leads to stays.": {
   "de": "Nur die Verknüpfung wird entfernt; der Ordner, zu dem sie führt, bleibt.",
   "pl": "Znika tylko skrót; folder, do którego prowadzi, zostaje.",
   "ru": "Удаляется только ярлык; папка, на которую он ведёт, остаётся."
  },
+ "Opening {0}": {
+  "de": "{0} wird geöffnet",
+  "pl": "Otwieranie: {0}",
+  "ru": "Открытие: {0}"
+ },
  "Paint only where": {
   "de": "Nur malen, wo",
   "pl": "Maluj tylko tam, gdzie",
   "ru": "Рисовать только там, где"
+ },
+ "Place objects for a server on a map of the game. Its ground and its own objects stay as they are.": {
+  "de": "Platziere Objekte für einen Server auf einer Karte des Spiels. Ihr Gelände und ihre eigenen Objekte bleiben, wie sie sind.",
+  "pl": "Stawiaj obiekty dla serwera na mapie gry. Jej teren i jej własne obiekty zostają bez zmian.",
+  "ru": "Расставляйте объекты для сервера на карте игры. Её рельеф и её собственные объекты остаются без изменений."
  },
  "Project": {
   "de": "Projekt",
@@ -6308,6 +6353,11 @@
   "de": "Nur ausgewählte Kachel",
   "pl": "Tylko wybrany kafelek",
   "ru": "Только выбранный тайл"
+ },
+ "Server objects": {
+  "de": "Serverobjekte",
+  "pl": "Obiekty serwera",
+  "ru": "Объекты сервера"
  },
  "Surface limit changed. Run Check tiles to find tiles over the limit.": {
   "de": "Flächenlimit geändert. Kacheln prüfen ausführen, um Kacheln über dem Limit zu finden.",
@@ -10674,6 +10724,36 @@
   "pl": "Nachylenie: <20° auta · 20–42° pieszo · >42° stromo",
   "ru": "Уклон: <20° машины · 20–42° пешком · >42° крутой"
  },
+ "Write the mission and play": {
+  "de": "Mission schreiben und spielen",
+  "pl": "Zapisz misję i graj",
+  "ru": "Записать миссию и играть"
+ },
+ "Write the server mission": {
+  "de": "Servermission schreiben",
+  "pl": "Zapisz misję serwera",
+  "ru": "Записать миссию сервера"
+ },
+ "Write the server mission and start the game on it": {
+  "de": "Servermission schreiben und das Spiel darauf starten",
+  "pl": "Zapisz misję serwera i uruchom na niej grę",
+  "ru": "Записать миссию сервера и запустить на ней игру"
+ },
+ "Write the server mission with the placed objects": {
+  "de": "Servermission mit den platzierten Objekten schreiben",
+  "pl": "Zapisz misję serwera z postawionymi obiektami",
+  "ru": "Записать миссию сервера с расставленными объектами"
+ },
+ "Writes the mission, then starts a server on it, and the game if chosen below.": {
+  "de": "Schreibt die Mission, startet dann einen Server darauf und das Spiel, wenn unten gewählt.",
+  "pl": "Zapisuje misję, potem uruchamia na niej serwer, a jeśli wybrano niżej, także grę.",
+  "ru": "Записывает миссию, затем запускает на ней сервер, а также игру, если выбрано ниже."
+ },
+ "Writes the server mission of this world with the placed objects in dzwe_objects.json, listed in cfggameplay.json.": {
+  "de": "Schreibt die Servermission dieser Welt mit den platzierten Objekten in dzwe_objects.json, eingetragen in cfggameplay.json.",
+  "pl": "Zapisuje misję serwera tego świata z postawionymi obiektami w dzwe_objects.json, wpisanym do cfggameplay.json.",
+  "ru": "Записывает миссию сервера этого мира с расставленными объектами в dzwe_objects.json, указанном в cfggameplay.json."
+ },
  "Your own folders and favourites. Drag models, presets or folders here, or add them with the right mouse button.": {
   "de": "Deine eigenen Ordner und Favoriten. Modelle, Presets oder Ordner hierher ziehen oder mit der rechten Maustaste hinzufügen.",
   "pl": "Twoje własne foldery i ulubione. Przeciągnij tu modele, presety lub foldery albo dodaj je prawym przyciskiem myszy.",
@@ -10693,6 +10773,11 @@
   "de": "{0} angepasst",
   "pl": "{0} zmienionych",
   "ru": "Изменено: {0}"
+ },
+ "{0} is open as the game has it. Objects you place go to the server with Build (F7); the ground, the surfaces and the objects of the game stay as they are.": {
+  "de": "{0} ist geöffnet, wie im Spiel. Platzierte Objekte kommen mit Build (F7) auf den Server; Gelände, Oberflächen und Objekte des Spiels bleiben, wie sie sind.",
+  "pl": "Otwarto {0} tak, jak jest w grze. Postawione obiekty trafią na serwer przez Build (F7); teren, powierzchnie i obiekty gry zostają bez zmian.",
+  "ru": "Открыто: {0}, как в игре. Расставленные объекты попадут на сервер через Build (F7); рельеф, поверхности и объекты игры остаются без изменений."
  },
  "{0} objects in one 100 m square (may lower FPS)": {
   "de": "{0} Objekte in einem 100-m-Quadrat (kann FPS senken)",
@@ -13438,6 +13523,11 @@
   "de": "{0} Objekte werden importiert",
   "pl": "Obiekty do wczytania: {0}",
   "ru": "Будет импортировано объектов: {0}"
+ },
+ "{0} objects written to {1}. On your server, copy that file to the mission folder, add it to objectSpawnersArr in cfggameplay.json and set enableCfgGameplayFile = 1 in the server config.": {
+  "de": "{0} Objekte nach {1} geschrieben. Kopiere die Datei auf deinem Server in den Missionsordner, trage sie in objectSpawnersArr in cfggameplay.json ein und setze enableCfgGameplayFile = 1 in der Serverkonfiguration.",
+  "pl": "Zapisano obiekty ({0}) do {1}. Na swoim serwerze skopiuj ten plik do folderu misji, dodaj go do objectSpawnersArr w cfggameplay.json i ustaw enableCfgGameplayFile = 1 w konfiguracji serwera.",
+  "ru": "Записано объектов: {0} в {1}. На своём сервере скопируйте этот файл в папку миссии, добавьте его в objectSpawnersArr в cfggameplay.json и укажите enableCfgGameplayFile = 1 в конфигурации сервера."
  },
  "{0} of the game": {
   "de": "{0} des Spiels",
