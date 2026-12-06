@@ -393,7 +393,7 @@ pub fn render(w: &World, db: &ModelDb, o: &Map2dOptions) -> RgbImage {
             }
             let (px, py) = to_px(kp.x, kp.z);
             let (ix, iy) = (px.round() as i32, py.round() as i32);
-            let (raw_scale, fg, halo, label) = match kp.kind.as_str() {
+            let (raw_scale, fg, halo, label) = match crate::keypoints::tb_kind(&kp.kind) {
                 "NameCityCapital" => (base_scale * 3.0, [20, 20, 22], [255, 252, 242], text.to_uppercase()),
                 "NameCity" => (base_scale * 2.0 + 1.0, [24, 24, 28], [255, 252, 242], text.to_string()),
                 "Airport" => (base_scale * 2.0, [130, 32, 28], [255, 250, 245], text.to_string()),

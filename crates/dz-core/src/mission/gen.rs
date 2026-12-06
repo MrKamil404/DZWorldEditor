@@ -171,7 +171,7 @@ pub fn empty_prototype(class: &str) -> Element {
 
 /// Infected zones at key points: one zone per key point of the kinds given, named `event`.
 pub fn zones_from_keypoints(points: &[crate::keypoints::KeyPoint], kinds: &[&str], event: &str, dmin: i64, dmax: i64) -> Vec<Element> {
-    points.iter().filter(|k| kinds.iter().any(|t| t.eq_ignore_ascii_case(&k.kind))).map(|k| {
+    points.iter().filter(|k| kinds.iter().any(|t| t.eq_ignore_ascii_case(crate::keypoints::tb_kind(&k.kind)))).map(|k| {
         let r = (k.width.max(k.height) * 0.5).clamp(30.0, 400.0);
         super::places::zone(event, k.x, k.z, r, 0, 0, dmin, dmax)
     }).collect()

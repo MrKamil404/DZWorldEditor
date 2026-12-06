@@ -261,6 +261,8 @@ pub struct MissionState {
     last_report: Option<mission::gen::GroupReport>,
     keypoint_kinds: BTreeSet<String>,
     with_clusters: bool,
+    /// What *Zones from the map* makes.
+    auto: mission::auto::Settings,
 }
 
 impl Default for MissionState {
@@ -331,6 +333,7 @@ impl Default for MissionState {
             last_report: None,
             keypoint_kinds: ["NameCity", "NameCityCapital", "NameVillage"].into_iter().map(String::from).collect(),
             with_clusters: true,
+            auto: Default::default(),
         }
     }
 }
@@ -2086,6 +2089,9 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(4.0);
     }
 
+    zones_from_map_ui(app, ui);
+    ui.add_space(6.0);
+
     // Persistence bar.
     theme::card(ui, theme::pal().border, |ui| {
         ui.horizontal(|ui| {
@@ -2135,6 +2141,62 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
                     }
                 });
             });
+    });
+}
+
+/// Player spawns and animal territories worked out from the layout of the map.
+fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
+    section(ui, &icons::with(icons::MAP_TRIFOLD, &t("Zones from the map")), false, |ui| {
+        crate::panels::about(ui, &t("Player spawns along the coast (along the edge on a map without sea) and animal territories in the forests, fields and villages, as many for the land as on Chernarus."));
+        ui.add_space(4.0);
+        let s = &mut app.mission.auto;
+        theme::check_row(ui, &mut s.player_spawns, icons::with(icons::PERSON_SIMPLE_WALK, &t("Player spawns")));
+        if s.player_spawns {
+            row(ui, &t("Groups"), |ui| { ui.add(theme::ValueField::new(&mut s.spawn_groups, 1..=40)); });
+            row(ui, &t("Spawns per group"), |ui| { ui.add(theme::ValueField::new(&mut s.spawns_per_group, 1..=12)); });
+            row(ui, &t("Between groups"), |ui| { ui.add(theme::ValueField::new(&mut s.group_spacing, 300.0..=5000.0).suffix(" m")); });
+        }
+        ui.add_space(4.0);
+        ui.label(RichText::new(icons::with(icons::PAW_PRINT, &t("Animals"))).color(theme::pal().text_dim));
+        ui.horizontal_wrapped(|ui| {
+            for k in &mission::auto::KINDS {
+                let mut on = s.animals.iter().any(|a| a == k.file);
+                if ui.checkbox(&mut on, t(k.label)).on_hover_text(format!("env/{}.xml", k.file)).changed() {
+                    s.animals.retain(|a| a != k.file);
+                    if on { s.animals.push(k.file.to_string()); }
+                }
+            }
+        });
+        row(ui, &t("Density"), |ui| { ui.add(theme::ValueField::new(&mut s.density, 0.1..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
+        row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut s.seed)); });
+        theme::check_row(ui, &mut s.replace, t("Replace what is there")).on_hover_text(t("Clears the spawn groups and the territories of the files it writes first. Off adds the new ones to them."));
+        ui.add_space(4.0);
+        if accent_button(ui, icons::with(icons::MAGIC_WAND, &t("Make zones"))).clicked() {
+            make_zones(app);
+        }
+    });
+}
+
+fn make_zones(app: &mut App) {
+    let Some(doc) = &app.doc else { return };
+    let s = app.mission.auto.clone();
+    let layout = mission::auto::Layout::of(&doc.world, Some(&app.db));
+    let plan = mission::auto::plan(&doc.world, &layout, &s);
+    if plan.spawns.is_empty() && plan.zone_count() == 0 {
+        app.warn(t("The map has no room for these zones: no land, or no forest, fields or villages for the animals ticked."));
+        return;
+    }
+    let edits = mission_mut(app).map(|m| mission::auto::apply(m, &plan, s.replace)).unwrap_or_default();
+    push(app, &t("Zones from the map"), edits);
+    app.mission.shown.insert(PlaceKind::PlayerSpawn);
+    app.mission.shown.insert(PlaceKind::Territory);
+    let (groups, zones) = (plan.spawns.len().to_string(), plan.zone_count().to_string());
+    app.info(if plan.spawns.is_empty() {
+        tf("{0} territory zones made", &[&zones])
+    } else if plan.on_coast {
+        tf("{0} spawn groups along the coast and {1} territory zones made", &[&groups, &zones])
+    } else {
+        tf("{0} spawn groups along the edge of the map and {1} territory zones made", &[&groups, &zones])
     });
 }
 
@@ -2833,7 +2895,7 @@ fn players_tab(app: &mut App, ui: &mut egui::Ui) {
 
 fn spawns_from_keypoints(app: &mut App) {
     let Some(doc) = &app.doc else { return };
-    let points: Vec<_> = doc.world.keypoints.iter().filter(|k| matches!(k.kind.as_str(), "NameCity" | "NameCityCapital" | "NameVillage")).cloned().collect();
+    let points: Vec<_> = doc.world.keypoints.iter().filter(|k| dz_core::keypoints::is_town(&k.kind)).cloned().collect();
     if points.is_empty() {
         app.warn(t("The map has no town or village key points."));
         return;
@@ -2841,7 +2903,7 @@ fn spawns_from_keypoints(app: &mut App) {
     let section = app.mission.section.clone();
     let mut edits = Vec::new();
     for k in &points {
-        let name: String = k.name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let name = dz_core::keypoints::ascii_name(k);
         if let Some(m) = mission_mut(app) { edits.extend(places::add_player_spawn(m, &section, &name, k.x, k.z)); }
     }
     push(app, &t("Groups from key points"), edits);
@@ -3826,6 +3888,7 @@ pub fn script(app: &mut App, arg: &str) {
     let (cmd, rest) = (it.next().unwrap_or(""), it.next().unwrap_or("").trim());
     match cmd {
         "new" => new_mission(app),
+        "zones" => make_zones(app),
         // A mission with the economy of a world of the game, such as chernarusplus.
         "newgame" => new_mission_from_game(app, rest),
         "import" => import_from(app, rest.into(), false),

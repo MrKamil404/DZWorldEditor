@@ -17613,5 +17613,120 @@
   "de": "noch kein Modell",
   "pl": "jeszcze bez modelu",
   "ru": "модели пока нет"
+ },
+ "Zones from the map": {
+  "de": "Zonen aus der Karte",
+  "pl": "Strefy z układu mapy",
+  "ru": "Зоны по карте"
+ },
+ "Player spawns along the coast (along the edge on a map without sea) and animal territories in the forests, fields and villages, as many for the land as on Chernarus.": {
+  "de": "Spieler-Spawns an der Küste (am Kartenrand, wenn die Karte kein Meer hat) und Tierreviere in Wäldern, auf Feldern und in Dörfern, so viele pro Landfläche wie auf Chernarus.",
+  "pl": "Spawny graczy wzdłuż wybrzeża (wzdłuż krawędzi na mapie bez morza) i terytoria zwierząt w lasach, na polach i we wsiach, tyle na powierzchnię lądu, co na Chernarusie.",
+  "ru": "Точки появления игроков вдоль побережья (вдоль края карты, если моря нет) и территории животных в лесах, на полях и в деревнях, столько же на площадь суши, сколько на Чернарусе."
+ },
+ "Spawns per group": {
+  "de": "Spawns pro Gruppe",
+  "pl": "Spawny w grupie",
+  "ru": "Точек в группе"
+ },
+ "Between groups": {
+  "de": "Zwischen Gruppen",
+  "pl": "Między grupami",
+  "ru": "Между группами"
+ },
+ "1 is as many as on Chernarus for the land of the map.": {
+  "de": "1 sind so viele wie auf Chernarus für die Landfläche der Karte.",
+  "pl": "1 to tyle, co na Chernarusie przy tej powierzchni lądu.",
+  "ru": "1 — столько же, сколько на Чернарусе для этой площади суши."
+ },
+ "Replace what is there": {
+  "de": "Vorhandenes ersetzen",
+  "pl": "Zastąp to, co jest",
+  "ru": "Заменить существующее"
+ },
+ "Clears the spawn groups and the territories of the files it writes first. Off adds the new ones to them.": {
+  "de": "Leert zuerst die Spawn-Gruppen und die Reviere der Dateien, die es schreibt. Aus: die neuen kommen dazu.",
+  "pl": "Najpierw czyści grupy spawnów i terytoria w plikach, które zapisuje. Wyłączone dokłada nowe do istniejących.",
+  "ru": "Сначала очищает группы точек появления и территории в записываемых файлах. Если выключено, новые добавляются к существующим."
+ },
+ "Make zones": {
+  "de": "Zonen erstellen",
+  "pl": "Utwórz strefy",
+  "ru": "Создать зоны"
+ },
+ "The map has no room for these zones: no land, or no forest, fields or villages for the animals ticked.": {
+  "de": "Auf der Karte ist kein Platz für diese Zonen: kein Land oder keine Wälder, Felder oder Dörfer für die gewählten Tiere.",
+  "pl": "Na mapie nie ma miejsca na te strefy: brak lądu albo lasów, pól lub wsi dla zaznaczonych zwierząt.",
+  "ru": "На карте нет места для этих зон: нет суши или нет лесов, полей или деревень для выбранных животных."
+ },
+ "{0} territory zones made": {
+  "de": "{0} Revierzonen erstellt",
+  "pl": "Utworzono strefy terytoriów: {0}",
+  "ru": "Создано зон территорий: {0}"
+ },
+ "{0} spawn groups along the coast and {1} territory zones made": {
+  "de": "{0} Spawn-Gruppen an der Küste und {1} Revierzonen erstellt",
+  "pl": "Utworzono grupy spawnów wzdłuż wybrzeża: {0} i strefy terytoriów: {1}",
+  "ru": "Создано групп появления вдоль побережья: {0}, зон территорий: {1}"
+ },
+ "{0} spawn groups along the edge of the map and {1} territory zones made": {
+  "de": "{0} Spawn-Gruppen am Kartenrand und {1} Revierzonen erstellt",
+  "pl": "Utworzono grupy spawnów wzdłuż krawędzi mapy: {0} i strefy terytoriów: {1}",
+  "ru": "Создано групп появления вдоль края карты: {0}, зон территорий: {1}"
+ },
+ "Red deer": {
+  "de": "Rothirsche",
+  "pl": "Jelenie",
+  "ru": "Благородные олени"
+ },
+ "Roe deer": {
+  "de": "Rehe",
+  "pl": "Sarny",
+  "ru": "Косули"
+ },
+ "Wild boar": {
+  "de": "Wildschweine",
+  "pl": "Dziki",
+  "ru": "Кабаны"
+ },
+ "Wolves": {
+  "de": "Wölfe",
+  "pl": "Wilki",
+  "ru": "Волки"
+ },
+ "Bears": {
+  "de": "Bären",
+  "pl": "Niedźwiedzie",
+  "ru": "Медведи"
+ },
+ "Cattle": {
+  "de": "Rinder",
+  "pl": "Krowy",
+  "ru": "Коровы"
+ },
+ "Sheep and goats": {
+  "de": "Schafe und Ziegen",
+  "pl": "Owce i kozy",
+  "ru": "Овцы и козы"
+ },
+ "Pigs": {
+  "de": "Schweine",
+  "pl": "Świnie",
+  "ru": "Свиньи"
+ },
+ "Hens": {
+  "de": "Hühner",
+  "pl": "Kury",
+  "ru": "Куры"
+ },
+ "Hares": {
+  "de": "Hasen",
+  "pl": "Zające",
+  "ru": "Зайцы"
+ },
+ "Foxes": {
+  "de": "Füchse",
+  "pl": "Lisy",
+  "ru": "Лисы"
  }
 }
