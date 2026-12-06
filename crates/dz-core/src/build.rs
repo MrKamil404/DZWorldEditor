@@ -138,8 +138,9 @@ pub fn mod_folder(paths: &ToolPaths, id: &str) -> PathBuf {
 
 /// Folders of the export packed each into a PBO of its own; `surfaces` holds the map's own
 /// and changed surfaces (CfgSurfaces) when it has any. The generated roads have folders of
-/// their own beside these (`road_net::packing`).
-pub const MAP_PARTS: [&str; 5] = ["world", "data", "navmesh", "surfaces", "ce"];
+/// their own beside these (`road_net::packing`), and `generated_snow` holds the snow on
+/// buildings (`snow`).
+pub const MAP_PARTS: [&str; 6] = ["world", "data", "navmesh", "surfaces", "ce", crate::snow::FOLDER];
 
 /// The biggest PBO the game can use.
 const PBO_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
@@ -285,7 +286,7 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], root: &Path, l
         let pbo = target.join(format!("{part}.pbo"));
         if !has_files(&source) {
             // Surfaces or a mission removed from the project must not stay in the mod.
-            if part == "surfaces" || part == "ce" {
+            if part == "surfaces" || part == "ce" || part == crate::snow::FOLDER {
                 obsolete.push(format!("{part}.pbo"));
             }
             continue;

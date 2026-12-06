@@ -673,6 +673,7 @@ pub enum GeneratorKind {
     Trench(crate::landscape::TrenchGen),
     Trail(crate::landscape::TrailGen),
     BendLine(crate::landscape::BendLineGen),
+    Snow(crate::snow::SnowGen),
 }
 
 /// What a generator needs to be pointed at.
@@ -692,7 +693,7 @@ impl GeneratorKind {
         match self {
             GeneratorKind::Forest(_) | GeneratorKind::SurfacePaint { .. } | GeneratorKind::Scatter(_) | GeneratorKind::Area(_) | GeneratorKind::Pond(_) | GeneratorKind::Coast(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Fields(_) | GeneratorKind::Orchard(_) | GeneratorKind::Wetland(_) | GeneratorKind::GridArea(_) => TargetKind::Area,
             GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Roadblock(_) | GeneratorKind::BendLine(_) => TargetKind::Line,
-            GeneratorKind::Dressing(_) => TargetKind::Area,
+            GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) => TargetKind::Area,
             GeneratorKind::Settlement(_) => TargetKind::Point,
             GeneratorKind::Fence(_) | GeneratorKind::PowerLine(_) | GeneratorKind::River(_) | GeneratorKind::Line(_) | GeneratorKind::LineTerrain(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) => TargetKind::Line,
             GeneratorKind::Remove(_) => TargetKind::Any,
@@ -703,7 +704,7 @@ impl GeneratorKind {
     /// Variants added after 0.6.1. Whatever is saved keeps them in a `newer_generators` field
     /// of its own (see [`crate::apart`]), so every new kind goes here and nowhere else.
     pub fn is_newer(&self) -> bool {
-        matches!(self, GeneratorKind::BendLine(_))
+        matches!(self, GeneratorKind::BendLine(_) | GeneratorKind::Snow(_))
     }
     /// Variants of 0.4.4 to 0.6.1 that projects keep in `extra_generators`.
     pub fn is_extended(&self) -> bool {
@@ -761,6 +762,7 @@ impl GeneratorKind {
             GeneratorKind::Trench(_) => "Trenches",
             GeneratorKind::Trail(_) => "Tourist trail",
             GeneratorKind::BendLine(_) => "Objects on bends",
+            GeneratorKind::Snow(_) => "Snow on buildings",
         }
     }
 }
@@ -1616,6 +1618,7 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(44, "Road damage zone: light", GeneratorKind::Wrecks(crate::dressing::WreckGen::damage(crate::dressing::Damage::Light))),
         make(45, "Road damage zone: medium", GeneratorKind::Wrecks(crate::dressing::WreckGen::damage(crate::dressing::Damage::Medium))),
         make(46, "Road damage zone: heavy", GeneratorKind::Wrecks(crate::dressing::WreckGen::damage(crate::dressing::Damage::Heavy))),
+        make(47, "Snow on buildings", GeneratorKind::Snow(Default::default())),
     ]
 }
 
@@ -2260,8 +2263,8 @@ mod tests {
     #[test]
     fn built_ins_cover_every_kind() {
         let names: Vec<&str> = built_in_generators().iter().map(|g| g.kind.type_name()).collect();
-        assert_eq!(names.len(), 46);
-        assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends"));
+        assert_eq!(names.len(), 47);
+        assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings"));
     }
 
     #[test]

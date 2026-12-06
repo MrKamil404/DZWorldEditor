@@ -219,6 +219,11 @@
   "pl": "Duży obraz: potrzebuje około {0} GB pamięci.",
   "ru": "Большое изображение: ему нужно около {0} ГБ памяти."
  },
+ "A layer of snow on the roofs, sills and ledges of the buildings and other things already on the map, made from each one's own model. Nothing gets snow where a roof, a shelter or another thing is over it; trees and bushes are left out. Each kind of thing gets one snow model, packed with the map at Build.": {
+  "de": "Eine Schneeschicht auf Dächern, Fensterbänken und Simsen der Gebäude und anderer Dinge, die schon auf der Karte stehen, aus dem eigenen Modell jedes Dings gemacht. Wo ein Dach, ein Unterstand oder etwas anderes darüber ist, liegt kein Schnee; Bäume und Büsche werden ausgelassen. Jede Art von Ding bekommt ein Schneemodell, das beim Build mit der Karte gepackt wird.",
+  "pl": "Warstwa śniegu na dachach, parapetach i gzymsach budynków i innych obiektów, które już stoją na mapie, zrobiona z modelu każdego z nich. Tam, gdzie nad czymś jest dach, wiata albo inny obiekt, śniegu nie ma; drzewa i krzaki są pomijane. Każdy rodzaj obiektu dostaje jeden model śniegu, pakowany z mapą przy Build.",
+  "ru": "Слой снега на крышах, подоконниках и карнизах зданий и других объектов, которые уже стоят на карте, сделанный по модели каждого из них. Там, где над объектом есть крыша, навес или другой объект, снега нет; деревья и кусты пропускаются. Каждый вид объекта получает одну модель снега, которая упаковывается с картой при Build."
+ },
  "A list of objects Terrain Builder imports.": {
   "de": "Eine Objektliste, die Terrain Builder importiert.",
   "pl": "Lista obiektów do importu w Terrain Builderze.",
@@ -6039,6 +6044,11 @@
   "pl": "Maks. promień",
   "ru": "Макс. радиус"
  },
+ "Max roof slope °": {
+  "de": "Max. Dachneigung °",
+  "pl": "Maks. nachylenie dachu °",
+  "ru": "Макс. уклон крыши °"
+ },
  "Max scale": {
   "de": "Max. Skalierung",
   "pl": "Maks. skala",
@@ -7014,6 +7024,11 @@
   "pl": "Wzdłuż tej linii nie ma części drogi",
   "ru": "Вдоль этой линии не лежит ни одной части дороги"
  },
+ "No roof here is flat enough to hold snow": {
+  "de": "Kein Dach hier ist flach genug, um Schnee zu halten",
+  "pl": "Żaden dach tutaj nie jest dość płaski, żeby utrzymać śnieg",
+  "ru": "Ни одна крыша здесь не достаточно пологая, чтобы держать снег"
+ },
  "No roundabout of this size can be laid from this road type": {
   "de": "Aus diesem Straßentyp lässt sich kein Kreisverkehr dieser Größe legen",
   "pl": "Z tego typu drogi nie da się ułożyć ronda tej wielkości",
@@ -7594,6 +7609,11 @@
   "pl": "Inne obiekty",
   "ru": "Другие объекты"
  },
+ "Other structures and props": {
+  "de": "Andere Bauten und Requisiten",
+  "pl": "Inne konstrukcje i rekwizyty",
+  "ru": "Другие постройки и предметы"
+ },
  "Outliner": {
   "de": "Gliederung",
   "pl": "Hierarchia",
@@ -7623,6 +7643,11 @@
   "de": "Über das ganze Bild.",
   "pl": "Na całym obrazie.",
   "ru": "По всему изображению."
+ },
+ "Over this distance from an eave or the end of a ledge the snow comes down to nothing.": {
+  "de": "Auf dieser Strecke von einer Traufe oder dem Ende eines Simses wird der Schnee bis auf nichts dünner.",
+  "pl": "Na tej odległości od okapu albo końca gzymsu śnieg schodzi do zera.",
+  "ru": "На этом расстоянии от свеса крыши или края карниза снег сходит на нет."
  },
  "Overcast": {
   "de": "Bedeckt",
@@ -8393,6 +8418,11 @@
   "de": "Kreuzung einsetzen",
   "pl": "Wstaw skrzyżowanie",
   "ru": "Вставить перекрёсток"
+ },
+ "Put snow on": {
+  "de": "Schnee auf",
+  "pl": "Śnieg na",
+  "ru": "Снег на"
  },
  "Put the model in place": {
   "de": "Modell an seinen Platz setzen",
@@ -10869,15 +10899,55 @@
   "pl": "Usunięcie wyeksportowanego gruntu",
   "ru": "Удаление экспортированного грунта"
  },
+ "Sakhal is part of the Frostline DLC. Without this the snow has its own texture, packed with the map.": {
+  "de": "Sakhal gehört zum DLC Frostline. Ohne diese Option hat der Schnee eine eigene Textur, die mit der Karte gepackt wird.",
+  "pl": "Sakhal jest częścią DLC Frostline. Bez tej opcji śnieg ma własną teksturę, pakowaną z mapą.",
+  "ru": "Sakhal входит в DLC Frostline. Без этой опции у снега своя текстура, упакованная с картой."
+ },
  "Sea and waves": {
   "de": "Meer und Wellen",
   "pl": "Morze i fale",
   "ru": "Море и волны"
  },
+ "Set the work drive in the settings first": {
+  "de": "Lege zuerst das Arbeitslaufwerk in den Einstellungen fest",
+  "pl": "Najpierw ustaw dysk roboczy w ustawieniach",
+  "ru": "Сначала укажите рабочий диск в настройках"
+ },
+ "Sheds, shelters, containers, tanks, tents, piles of wood, crates and rubbish.": {
+  "de": "Schuppen, Unterstände, Container, Tanks, Zelte, Holzstapel, Kisten und Müll.",
+  "pl": "Szopy, wiaty, kontenery, zbiorniki, namioty, stosy drewna, skrzynie i śmieci.",
+  "ru": "Сараи, навесы, контейнеры, баки, палатки, поленницы, ящики и мусор."
+ },
  "Shorter piece": {
   "de": "Kürzeres Teil",
   "pl": "Krótszy element",
   "ru": "Короткая секция"
+ },
+ "Smooth edges": {
+  "de": "Glatte Kanten",
+  "pl": "Wygładzone krawędzie",
+  "ru": "Сглаженные края"
+ },
+ "Smooth shading over gentle bends of the snow, like Shade Auto Smooth in Blender; sharp edges stay sharp. Off, every face is flat.": {
+  "de": "Glatte Schattierung über sanfte Biegungen des Schnees, wie Shade Auto Smooth in Blender; scharfe Kanten bleiben scharf. Aus: jede Fläche ist flach.",
+  "pl": "Gładkie cieniowanie na łagodnych łukach śniegu, jak Shade Auto Smooth w Blenderze; ostre krawędzie zostają ostre. Wyłączone: każda ścianka jest płaska.",
+  "ru": "Гладкое затенение на плавных изгибах снега, как Shade Auto Smooth в Blender; острые края остаются острыми. Если выключено, каждая грань плоская."
+ },
+ "Snow depth m": {
+  "de": "Schneehöhe m",
+  "pl": "Grubość śniegu m",
+  "ru": "Толщина снега м"
+ },
+ "Snow on buildings": {
+  "de": "Schnee auf Gebäuden",
+  "pl": "Śnieg na budynkach",
+  "ru": "Снег на зданиях"
+ },
+ "Snow textures of Sakhal": {
+  "de": "Schneetexturen von Sakhal",
+  "pl": "Tekstury śniegu z Sakhalu",
+  "ru": "Текстуры снега Сахала"
  },
  "Soft bushes": {
   "de": "Weiche Büsche",
@@ -11873,6 +11943,11 @@
   "de": "Es gibt keine Straßen zum Folgen",
   "pl": "Nie ma dróg, wzdłuż których można iść",
   "ru": "Нет дорог, за которыми следовать"
+ },
+ "There is nothing here to cover with snow": {
+  "de": "Hier gibt es nichts, was mit Schnee bedeckt werden kann",
+  "pl": "Nie ma tu nic do pokrycia śniegiem",
+  "ru": "Здесь нечего покрыть снегом"
  },
  "Thermal erosion": {
   "de": "Thermische Erosion",
