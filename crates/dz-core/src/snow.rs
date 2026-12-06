@@ -962,9 +962,13 @@ pub fn model_name(map_id: &str, building: &str, g: &SnowGen) -> String {
 const VERSION: u32 = 2;
 
 /// The class of a snow model in the config of its folder: `DZWE_Snow_<name of the model>`.
+/// A class name holds only letters, digits and `_`; some models of the game have a dot or a
+/// space in their name (`trailsign_08_nov.petrovka`), which become `_`.
 pub fn class_of(model: &str) -> Option<String> {
     let m = crate::objects::ObjectStore::normalize_path(model);
-    is_snow(&m).then(|| format!("DZWE_Snow_{}", m.rsplit('\\').next().unwrap_or(&m).trim_end_matches(".p3d")))
+    let stem = m.rsplit('\\').next().unwrap_or(&m).trim_end_matches(".p3d");
+    let stem: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
+    is_snow(&m).then(|| format!("DZWE_Snow_{stem}"))
 }
 
 /// Whether `model` is a snow model made by this generator.
@@ -1482,6 +1486,18 @@ mod tests {
         assert!(config.contains(&format!("model=\"{model}\";")), "{config}");
         assert_eq!(crate::dayz_editor::export_name(&model, crate::dayz_editor::DayzObjectFormat::Dze, None), class);
         assert!(class_of(r"dz\structures\house.p3d").is_none());
+        // Some models of the game have a dot or a space in their name, which a class cannot.
+        std::fs::write(dir.join("trailsign_08_nov.petrovka_b11d9a30.p3d"), b"x").unwrap();
+        std::fs::write(dir.join("trailsign_41_pod altarem_415ace19.p3d"), b"x").unwrap();
+        write_look(&dir, "ChernarusPlus").unwrap();
+        let config = std::fs::read_to_string(dir.join("config.cpp")).unwrap();
+        assert!(config.contains("class DZWE_Snow_trailsign_08_nov_petrovka_b11d9a30: HouseNoDestruct"), "{config}");
+        assert!(config.contains("class DZWE_Snow_trailsign_41_pod_altarem_415ace19: HouseNoDestruct"), "{config}");
+        assert!(config.contains(&format!("model=\"chernarusplus\\{FOLDER}\\trailsign_41_pod altarem_415ace19.p3d\";")), "{config}");
+        for line in config.lines().filter_map(|l| l.trim().strip_prefix("class ")) {
+            let name = line.split([':', ';']).next().unwrap().trim();
+            assert!(name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'), "{name}");
+        }
     }
 
     #[test]
