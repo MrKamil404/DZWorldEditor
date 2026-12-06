@@ -147,7 +147,9 @@ pub fn open(game: &GameWorld, work_drive: &Path, db: &ModelDb, job: &Job) -> Res
     let title = game.title();
     let stem = game.wrp.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| game.world.clone());
     w.meta.name = title.clone();
-    w.meta.map_id = stem.clone();
+    // The id names the project's own folder on the work drive and its mod (`@DZWE_ChernarusPlus`,
+    // with the snow on buildings), which must not look like the game's map itself.
+    w.meta.map_id = format!("DZWE_{stem}");
     w.meta.config.base = match game.world.as_str() {
         "chernarusplus" => BaseWorld::ChernarusPlus,
         "enoch" => BaseWorld::Enoch,
@@ -609,6 +611,8 @@ mod tests {
         let w = open(&game, root, &db, &job).unwrap();
         let log = job.take_log();
         assert_eq!(w.meta.game_map.as_ref().map(|g| g.world.as_str()), Some("enoch"));
+        // The mod of the project must not look like the map of the game.
+        assert!(w.meta.map_id.eq_ignore_ascii_case("DZWE_enoch"), "{}", w.meta.map_id);
         assert!(w.objects.len() > 100_000);
         assert!(w.objects.iter().all(|(_, o)| w.object_from_game(o)));
         assert!(w.satellite.is_some(), "{log:#?}");

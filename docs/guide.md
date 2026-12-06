@@ -245,8 +245,9 @@ The world of the game is read-only.
   that layer, brings them back. The **Remove objects** generator hides the game's objects in its area
   the same way.
 * **Snow on buildings** works on the game's buildings too. The snow models go into a small mod of
-  the project, `P:\Mods\@<world>` (for example `@ChernarusPlus`), which the server and the players
-  load beside the game.
+  the project, `P:\Mods\@DZWE_<world>` (for example `@DZWE_ChernarusPlus`), which the server and the
+  players load beside the game. Its name is the **Map ID** in the map settings: give each project on
+  the same world its own.
 * **Build** (F7) writes the server mission of that world into `mpmissions\dayzOffline.<world>` of the
   game folder: your project's own mission if it has one, otherwise a copy of the server's mission.
   **Play** (F5) then starts a local server and the game on it.
@@ -274,7 +275,7 @@ On your own server:
   **Export > Server mission** does this for the mission of the project too.
 * DayZ Editor Loader: copy `EditorFiles\dzwe_objects.dze` into the mission folder and load
   Dabs Framework and DayZ Editor Loader on the server and in the game.
-* With snow on buildings, also load the mod `@<world>` of the project on the server and in the game.
+* With snow on buildings, also load the mod `@DZWE_<world>` of the project on the server and in the game.
 
 **File > Import** reads `.dze` files of the DayZ Editor. On a map of the game, the objects the file
 hides are hidden in the project too.
