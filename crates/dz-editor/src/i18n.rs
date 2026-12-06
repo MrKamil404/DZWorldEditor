@@ -209,6 +209,8 @@ mod tests {
             .chain(dz_core::road_net::bridge::RAILS.iter().chain(dz_core::road_net::tunnel::PORTALS).map(|(_, n)| *n))
             .chain(dz_core::road_net::structure::MATERIALS.iter().map(|m| m.name))
             .chain(dz_core::mission::auto::KINDS.iter().map(|k| k.label))
+            .chain(dz_core::mission::auto::EVENTS.iter().map(|k| k.label))
+            .chain(dz_core::mission::auto::Preset::ALL.iter().flat_map(|p| [p.name(), p.summary()]))
             .chain(crate::commands::names().map(|n| -> &str { n }))
             .chain(["Road signs", "Road markings", "On the ground", "On a bridge", "Through a tunnel", "Bridge or tunnel"])
             .chain(dz_core::gen::SURFACE_BIOMES.iter().flat_map(|b| [b.name, b.summary].into_iter().chain(b.rules.iter().map(|r| r.role))));

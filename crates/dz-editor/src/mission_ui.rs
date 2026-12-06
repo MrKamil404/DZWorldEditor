@@ -429,7 +429,7 @@ pub fn new_mission_from_game(app: &mut App, world: &str) {
         Ok((m, zones)) => {
             set_mission(app, Some(m), &t("New mission"));
             make_groups(app);
-            app.info(tf("A new mission with the economy of {0}: {1} infected zones at the key points of villages and towns. Vehicles, events and area flags are still to be placed on this map.", &[world, &zones.to_string()]));
+            app.info(tf("A new mission with the economy of {0}: {1} infected zones at the key points of villages and towns. Zones from the map on the Overview tab places spawns, animals, vehicles and events; area flags are still to be painted.", &[world, &zones.to_string()]));
         }
         Err(e) => app.error(format!("{}: {e:#}", ce.display())),
     }
@@ -2146,10 +2146,20 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
 
 /// Player spawns and animal territories worked out from the layout of the map.
 fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
+    use mission::auto::Preset;
     section(ui, &icons::with(icons::MAP_TRIFOLD, &t("Zones from the map")), false, |ui| {
-        crate::panels::about(ui, &t("Player spawns along the coast (along the edge on a map without sea) and animal territories in the forests, fields and villages, as many for the land as on Chernarus."));
+        crate::panels::about(ui, &t("Player spawns along the coast (along the edge on a map without sea), animal territories in the forests, fields and villages, and the spawns of crashes, convoys and vehicles, as many for the land as on Chernarus."));
         ui.add_space(4.0);
+        let missing = mission(app).map(|m| mission::auto::events::missing(m, &app.mission.auto)).unwrap_or_default();
         let s = &mut app.mission.auto;
+        row(ui, &t("Preset"), |ui| {
+            let mut p = Preset::of(s);
+            let choices: Vec<(Option<Preset>, String, String)> = Preset::ALL.iter().map(|p| (Some(*p), t(p.name()), t(p.summary()))).collect();
+            if theme::segmented(ui, &mut p, &choices) {
+                if let Some(p) = p { p.apply(s); }
+            }
+        });
+        ui.add_space(4.0);
         theme::check_row(ui, &mut s.player_spawns, icons::with(icons::PERSON_SIMPLE_WALK, &t("Player spawns")));
         if s.player_spawns {
             row(ui, &t("Groups"), |ui| { ui.add(theme::ValueField::new(&mut s.spawn_groups, 1..=40)); });
@@ -2168,8 +2178,26 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         row(ui, &t("Density"), |ui| { ui.add(theme::ValueField::new(&mut s.density, 0.1..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
+        row(ui, &t("Wolves and bears"), |ui| { ui.add(theme::ValueField::new(&mut s.predators, 0.0..=3.0).suffix(" ×")).on_hover_text(t("Against the other animals: 1 is as on Chernarus.")); });
+        ui.add_space(4.0);
+        ui.label(RichText::new(icons::with(icons::LIGHTNING, &t("Events"))).color(theme::pal().text_dim));
+        ui.horizontal_wrapped(|ui| {
+            for k in &mission::auto::EVENTS {
+                let mut on = s.events.iter().any(|e| e == k.event);
+                if ui.checkbox(&mut on, t(k.label)).on_hover_text(k.event).changed() {
+                    s.events.retain(|e| e != k.event);
+                    if on { s.events.push(k.event.to_string()); }
+                }
+            }
+        });
+        row(ui, &t("Crashes and convoys"), |ui| { ui.add(theme::ValueField::new(&mut s.event_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
+        row(ui, &t("Vehicles"), |ui| { ui.add(theme::ValueField::new(&mut s.vehicle_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
+        if !missing.is_empty() {
+            ui.label(RichText::new(tf("Not in db/events.xml, so they get no spawns: {0}. A mission made with the economy of the game has them.", &[&missing.join(", ")])).small().color(theme::pal().warn));
+        }
+        ui.add_space(4.0);
         row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut s.seed)); });
-        theme::check_row(ui, &mut s.replace, t("Replace what is there")).on_hover_text(t("Clears the spawn groups and the territories of the files it writes first. Off adds the new ones to them."));
+        theme::check_row(ui, &mut s.replace, t("Replace what is there")).on_hover_text(t("Clears the spawn groups, the territories of the files it writes and the spawns of the events it places first. Off adds the new ones to them."));
         ui.add_space(4.0);
         if accent_button(ui, icons::with(icons::MAGIC_WAND, &t("Make zones"))).clicked() {
             make_zones(app);
@@ -2179,24 +2207,30 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
 
 fn make_zones(app: &mut App) {
     let Some(doc) = &app.doc else { return };
-    let s = app.mission.auto.clone();
+    let mut s = app.mission.auto.clone();
+    // Events the mission does not have get no spawns.
+    if let Some(m) = doc.world.mission.as_deref() {
+        let missing = mission::auto::events::missing(m, &s);
+        s.events.retain(|e| !missing.contains(&e.as_str()));
+    }
     let layout = mission::auto::Layout::of(&doc.world, Some(&app.db));
     let plan = mission::auto::plan(&doc.world, &layout, &s);
-    if plan.spawns.is_empty() && plan.zone_count() == 0 {
-        app.warn(t("The map has no room for these zones: no land, or no forest, fields or villages for the animals ticked."));
+    if plan.spawns.is_empty() && plan.zone_count() == 0 && plan.event_count() == 0 {
+        app.warn(t("The map has no room for these zones: no land, or no forest, fields, villages or roads for what is ticked."));
         return;
     }
     let edits = mission_mut(app).map(|m| mission::auto::apply(m, &plan, s.replace)).unwrap_or_default();
     push(app, &t("Zones from the map"), edits);
     app.mission.shown.insert(PlaceKind::PlayerSpawn);
     app.mission.shown.insert(PlaceKind::Territory);
-    let (groups, zones) = (plan.spawns.len().to_string(), plan.zone_count().to_string());
+    app.mission.shown.insert(PlaceKind::EventSpawn);
+    let (groups, zones, events) = (plan.spawns.len().to_string(), plan.zone_count().to_string(), plan.event_count().to_string());
     app.info(if plan.spawns.is_empty() {
-        tf("{0} territory zones made", &[&zones])
+        tf("{0} territory zones and {1} event spawns made", &[&zones, &events])
     } else if plan.on_coast {
-        tf("{0} spawn groups along the coast and {1} territory zones made", &[&groups, &zones])
+        tf("{0} spawn groups along the coast, {1} territory zones and {2} event spawns made", &[&groups, &zones, &events])
     } else {
-        tf("{0} spawn groups along the edge of the map and {1} territory zones made", &[&groups, &zones])
+        tf("{0} spawn groups along the edge of the map, {1} territory zones and {2} event spawns made", &[&groups, &zones, &events])
     });
 }
 

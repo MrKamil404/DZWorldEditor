@@ -1,8 +1,8 @@
 //! Works out the mission zones of a project (player spawns, animal territories) without the
 //! editor and draws them over the layout of the map into a picture.
 //!
-//! `cargo run --release -p dz-core --example mission_zones -- <project folder> [picture.png]`
-use dz_core::mission::auto::{self, Layout, Settings, Spot, KINDS};
+//! `cargo run --release -p dz-core --example mission_zones -- <project folder> [picture.png] [events]`
+use dz_core::mission::auto::{self, Layout, Settings, Spot, EVENTS, KINDS};
 use std::time::Instant;
 
 fn main() -> anyhow::Result<()> {
@@ -30,12 +30,15 @@ fn main() -> anyhow::Result<()> {
     );
     let t = Instant::now();
     let p = auto::plan(&w, &l, &Settings::default());
-    println!("plan in {:?}: {} spawn groups ({} on the coast: {}), {} zones", t.elapsed(), p.spawns.len(), p.spawn_count(), p.on_coast, p.zone_count());
+    println!("plan in {:?}: {} spawn groups ({} on the coast: {}), {} zones, {} event spawns, {} road points", t.elapsed(), p.spawns.len(), p.spawn_count(), p.on_coast, p.zone_count(), p.event_count(), l.roads.len());
     for g in &p.spawns {
         println!("  {} {:?}", g.name, g.fresh.iter().map(|q| [q[0] as i32, q[1] as i32]).collect::<Vec<_>>());
     }
     for (k, t) in &p.territories {
         println!("  {:16} {:4} territories, {:4} zones", KINDS[*k].label, t.len(), t.iter().map(|z| z.len()).sum::<usize>());
+    }
+    for (k, e) in &p.events {
+        println!("  {:24} {:4} spawns, {} groups, first at {:?}", EVENTS[*k].event, e.len(), e.iter().filter(|s| s.group.is_some()).count(), e.first().map(|s| [s.at[0] as i32, s.at[1] as i32]));
     }
     if let Some(out) = args.get(2) {
         let side = l.cols as u32;
@@ -77,9 +80,22 @@ fn main() -> anyhow::Result<()> {
             }
         };
         const COLS: [[u8; 3]; 11] = [[255, 140, 0], [255, 200, 0], [120, 60, 20], [80, 80, 80], [0, 0, 0], [255, 255, 255], [230, 230, 230], [255, 120, 200], [255, 60, 60], [180, 120, 255], [255, 90, 0]];
-        for (k, t) in &p.territories {
+        // A third argument `events` draws the events alone.
+        let only_events = args.get(3).is_some_and(|a| a == "events");
+        for (k, t) in p.territories.iter().filter(|_| !only_events) {
             for z in t.iter().flatten() {
                 dot(z.at, z.r, COLS[*k]);
+            }
+        }
+        for (k, e) in &p.events {
+            let col = match EVENTS[*k].place {
+                auto::Place::Clearing => [255, 0, 255],
+                auto::Place::Shore => [0, 200, 255],
+                auto::Place::Convoy | auto::Place::Police => [255, 255, 0],
+                _ => [0, 0, 255],
+            };
+            for s in e {
+                dot(s.at, if s.group.is_some() || EVENTS[*k].place == auto::Place::Clearing { 90.0 } else { 25.0 }, col);
             }
         }
         for g in &p.spawns {

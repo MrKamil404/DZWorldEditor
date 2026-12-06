@@ -22,6 +22,9 @@
 //!   boar, 24 wolf packs, 13 bears, 39 herds of cattle, 31 of sheep and goats, 30 of pigs, 127
 //!   places with hens, 882 hare zones and 384 fox zones. A herd's zones lie 0.5 to 3 km apart
 //!   and neighbouring herds about 1 to 1.3 km. The numbers of [`KINDS`] come from there.
+pub mod events;
+
+pub use events::{EventKind, Place, EVENTS};
 use super::xml::{fmt_num, Element, Node};
 use super::{file_edit, Mission, MissionEdit};
 use crate::keypoints::KeyPoint;
@@ -66,6 +69,16 @@ pub struct Layout {
     pub forest_dist: Vec<f32>,
     /// Metres to a town or village.
     pub town_dist: Vec<f32>,
+    /// Metres to a road.
+    pub road_dist: Vec<f32>,
+    /// Metres to land, for the cells of the sea.
+    pub shore_dist: Vec<f32>,
+    /// Points along the roads every few metres: x, z and the direction of the road, in degrees
+    /// from the north towards the east. From the roads of the project and from the road parts
+    /// placed as objects (the roads of the game's maps are objects).
+    pub roads: Vec<[f32; 3]>,
+    /// Indexes into `roads` by cell: those of cell `c` are `road_at[c]..road_at[c + 1]`.
+    pub road_at: Vec<u32>,
     /// Which piece of land a cell is on: 2 the largest, 1 an island of at least
     /// [`ISLAND_KM2`], 0 the sea or a smaller island. Animals live on 1 and 2, players spawn
     /// only on 2.
@@ -198,6 +211,37 @@ impl Layout {
             }
         }
         let forest: Vec<bool> = trees_ha.iter().map(|t| *t >= FOREST).collect();
+        // Points along the roads.
+        let mut roads: Vec<[f32; 3]> = Vec::new();
+        for r in w.road_lines() {
+            for s in r.line.windows(2) {
+                let (dx, dz) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+                let len = dx.hypot(dz);
+                let heading = dx.atan2(dz).to_degrees();
+                let steps = (len / 8.0).ceil().max(1.0) as usize;
+                for k in 0..steps {
+                    let t = k as f32 / steps as f32;
+                    roads.push([s[0][0] + dx * t, s[0][1] + dz * t, heading]);
+                }
+            }
+        }
+        let road_parts: Vec<bool> = w.objects.models.iter().map(|m| is_road_part(&m.path)).collect();
+        for (_, o) in w.objects.iter() {
+            if w.object_in_world(o) && road_parts.get(o.model as usize).copied().unwrap_or(false) {
+                roads.push([o.x, o.z, super::gen::heading(o)]);
+            }
+        }
+        roads.retain(|r| at(r[0], r[1]).is_some());
+        roads.sort_by_key(|r| at(r[0], r[1]).unwrap());
+        let mut road_at = vec![0u32; n + 1];
+        for r in &roads {
+            road_at[at(r[0], r[1]).unwrap() + 1] += 1;
+        }
+        for c in 0..n {
+            road_at[c + 1] += road_at[c];
+        }
+        let has_road: Vec<bool> = (0..n).map(|c| road_at[c + 1] > road_at[c]).collect();
+        let land_cells: Vec<bool> = sea.iter().map(|s| !*s).collect();
         let dist = |s: &[bool]| crate::analysis::distance_field(s, cols, rows, cell);
         let pieces = land_pieces(&sea, cols, rows, ((ISLAND_KM2 * 1e6) / (cell * cell)) as usize);
         let land = pieces.iter().filter(|s| **s > 0).count() as f32 * cell * cell / 1e6;
@@ -209,6 +253,10 @@ impl Layout {
             water_dist: dist(&wet),
             forest_dist: dist(&forest),
             town_dist: dist(&towns),
+            road_dist: dist(&has_road),
+            shore_dist: dist(&land_cells),
+            roads,
+            road_at,
             trees: trees_ha,
             houses,
             slope,
@@ -238,6 +286,34 @@ impl Layout {
             Spot::Houses => h >= FARM && sl <= 25.0,
             Spot::Wild => wild && sl <= 30.0,
         }
+    }
+
+    /// The cell a point is in.
+    pub fn cell_of(&self, p: [f32; 2]) -> Option<usize> {
+        if p[0] < 0.0 || p[1] < 0.0 {
+            return None;
+        }
+        let (i, j) = ((p[0] / self.cell) as usize, (p[1] / self.cell) as usize);
+        (i < self.cols && j < self.rows).then(|| j * self.cols + i)
+    }
+
+    /// The point of a road nearest to `p` within `r` metres.
+    pub fn road_near(&self, p: [f32; 2], r: f32) -> Option<[f32; 3]> {
+        let rc = (r / self.cell).ceil() as i64;
+        let (ci, cj) = ((p[0] / self.cell) as i64, (p[1] / self.cell) as i64);
+        let mut best: Option<(f32, [f32; 3])> = None;
+        for j in (cj - rc).max(0)..=(cj + rc).min(self.rows as i64 - 1) {
+            for i in (ci - rc).max(0)..=(ci + rc).min(self.cols as i64 - 1) {
+                let c = j as usize * self.cols + i as usize;
+                for q in &self.roads[self.road_at[c] as usize..self.road_at[c + 1] as usize] {
+                    let d = (q[0] - p[0]).hypot(q[1] - p[1]);
+                    if d <= r && best.is_none_or(|b| d < b.0) {
+                        best = Some((d, *q));
+                    }
+                }
+            }
+        }
+        best.map(|b| b.1)
     }
 
     /// Cells of the kind `s` within `r` metres of a point.
@@ -299,6 +375,13 @@ fn land_pieces(sea: &[bool], cols: usize, rows: usize, island: usize) -> Vec<u8>
         .collect()
 }
 
+/// Whether a model is a piece of road (not a railway, a pavement or a crossing).
+fn is_road_part(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    let p = p.replace('/', "\\");
+    p.contains("\\roads\\") && !p.contains("rail") && !p.contains("sidewalk") && !p.contains("crossing") && !p.contains("\\kr_")
+}
+
 fn is_town(k: &KeyPoint) -> bool {
     crate::keypoints::is_town(&k.kind)
 }
@@ -328,6 +411,8 @@ pub struct Kind {
     pub color: &'static str,
     /// Ambient animals keep their zones in one territory (hares, foxes).
     pub one_territory: bool,
+    /// Wolves and bears: their numbers follow [`Settings::predators`].
+    pub predator: bool,
     /// Territories (or zones, with `one_territory`) per square kilometre of land.
     pub per_km2: f32,
     /// Least metres between the middles of two territories (or zones).
@@ -352,6 +437,7 @@ pub const KINDS: [Kind; 11] = [
         file: "red_deer_territories",
         color: "856817408",
         one_territory: false,
+        predator: false,
         per_km2: 0.193,
         spacing: 1000.0,
         range: 750.0,
@@ -366,6 +452,7 @@ pub const KINDS: [Kind; 11] = [
         file: "roe_deer_territories",
         color: "1090576876",
         one_territory: false,
+        predator: false,
         per_km2: 0.221,
         spacing: 900.0,
         range: 600.0,
@@ -380,6 +467,7 @@ pub const KINDS: [Kind; 11] = [
         file: "wild_boar_territories",
         color: "1040187392",
         one_territory: false,
+        predator: false,
         per_km2: 0.166,
         spacing: 1200.0,
         range: 800.0,
@@ -394,6 +482,7 @@ pub const KINDS: [Kind; 11] = [
         file: "wolf_territories",
         color: "4291611852",
         one_territory: false,
+        predator: true,
         per_km2: 0.133,
         spacing: 1200.0,
         range: 1300.0,
@@ -408,6 +497,7 @@ pub const KINDS: [Kind; 11] = [
         file: "bear_territories",
         color: "4294923520",
         one_territory: false,
+        predator: true,
         per_km2: 0.072,
         spacing: 2000.0,
         range: 1000.0,
@@ -422,6 +512,7 @@ pub const KINDS: [Kind; 11] = [
         file: "cattle_territories",
         color: "864420070",
         one_territory: false,
+        predator: false,
         per_km2: 0.215,
         spacing: 1000.0,
         range: 450.0,
@@ -436,6 +527,7 @@ pub const KINDS: [Kind; 11] = [
         file: "sheep_goat_territories",
         color: "872412928",
         one_territory: false,
+        predator: false,
         per_km2: 0.171,
         spacing: 900.0,
         range: 300.0,
@@ -450,6 +542,7 @@ pub const KINDS: [Kind; 11] = [
         file: "pig_territories",
         color: "872381884",
         one_territory: false,
+        predator: false,
         per_km2: 0.166,
         spacing: 1100.0,
         range: 270.0,
@@ -464,6 +557,7 @@ pub const KINDS: [Kind; 11] = [
         file: "hen_territories",
         color: "3556750600",
         one_territory: false,
+        predator: false,
         per_km2: 0.7,
         spacing: 600.0,
         range: 150.0,
@@ -493,6 +587,7 @@ pub const KINDS: [Kind; 11] = [
         file: "hare_territories",
         color: "4289352960",
         one_territory: true,
+        predator: false,
         per_km2: 4.87,
         spacing: 150.0,
         range: 0.0,
@@ -516,6 +611,7 @@ pub const KINDS: [Kind; 11] = [
         file: "fox_territories",
         color: "4294945280",
         one_territory: true,
+        predator: false,
         per_km2: 2.12,
         spacing: 250.0,
         range: 0.0,
@@ -551,6 +647,14 @@ pub struct Settings {
     pub animals: Vec<String>,
     /// Territories against the numbers of Chernarus: 1 is as many for the land.
     pub density: f32,
+    /// Wolves and bears against the other animals: 1 is as on Chernarus.
+    pub predators: f32,
+    /// Events of [`EVENTS`] to place.
+    pub events: Vec<String>,
+    /// Heli crashes, convoys and police situations against the numbers of Chernarus.
+    pub event_density: f32,
+    /// Spawns of vehicles and boats against the numbers of Chernarus.
+    pub vehicle_density: f32,
     /// Clears the groups and territories that are there before adding the new ones.
     pub replace: bool,
     pub seed: u64,
@@ -565,9 +669,60 @@ impl Default for Settings {
             group_spacing: 1500.0,
             animals: KINDS.iter().map(|k| k.file.to_string()).collect(),
             density: 1.0,
+            predators: 1.0,
+            events: EVENTS.iter().map(|e| e.event.to_string()).collect(),
+            event_density: 1.0,
+            vehicle_density: 1.0,
             replace: true,
             seed: 1,
         }
+    }
+}
+
+/// Sets of numbers for the kind of server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Preset {
+    /// As many as on Chernarus.
+    Vanilla,
+    /// Less to eat and to drive, more wolves and bears, players spawn fewer and further apart.
+    Hardcore,
+    /// More crashes, convoys and vehicles, fewer predators, more spawns closer together.
+    Pvp,
+}
+
+impl Preset {
+    pub const ALL: [Preset; 3] = [Preset::Vanilla, Preset::Hardcore, Preset::Pvp];
+    pub fn name(self) -> &'static str {
+        match self {
+            Preset::Vanilla => "Vanilla",
+            Preset::Hardcore => "Hardcore",
+            Preset::Pvp => "PvP",
+        }
+    }
+    pub fn summary(self) -> &'static str {
+        match self {
+            Preset::Vanilla => "As many spawns, animals, crashes and vehicles for the land as Chernarus has.",
+            Preset::Hardcore => "Fewer animals to hunt and vehicles to find, more wolves and bears, fewer crashes and convoys, players spawn in fewer groups far apart.",
+            Preset::Pvp => "More crashes, convoys and vehicles, fewer wolves and bears, more spawn groups closer together.",
+        }
+    }
+    /// The numbers of the preset; what to make (spawns, animals, events) and the seed stay.
+    pub fn apply(self, s: &mut Settings) {
+        let (density, predators, events, vehicles, groups, per, spacing) = match self {
+            Preset::Vanilla => (1.0, 1.0, 1.0, 1.0, 12, 4, 1500.0),
+            Preset::Hardcore => (0.6, 1.6, 0.6, 0.4, 8, 3, 2500.0),
+            Preset::Pvp => (1.2, 0.5, 1.6, 1.5, 16, 4, 1000.0),
+        };
+        (s.density, s.predators, s.event_density, s.vehicle_density) = (density, predators, events, vehicles);
+        (s.spawn_groups, s.spawns_per_group, s.group_spacing) = (groups, per, spacing);
+    }
+    /// The preset whose numbers the settings have.
+    pub fn of(s: &Settings) -> Option<Preset> {
+        Preset::ALL.into_iter().find(|p| {
+            let mut t = s.clone();
+            p.apply(&mut t);
+            t == *s
+        })
     }
 }
 
@@ -596,11 +751,16 @@ pub struct Plan {
     pub on_coast: bool,
     /// The territories of each kind (index into [`KINDS`]).
     pub territories: Vec<(usize, Vec<Vec<Zone>>)>,
+    /// The spawns of each event (index into [`EVENTS`]).
+    pub events: Vec<(usize, Vec<events::EventSpawn>)>,
 }
 
 impl Plan {
     pub fn spawn_count(&self) -> usize {
         self.spawns.iter().map(|g| g.fresh.len()).sum()
+    }
+    pub fn event_count(&self) -> usize {
+        self.events.iter().map(|(_, e)| e.len()).sum()
     }
     pub fn zone_count(&self) -> usize {
         self.territories.iter().flat_map(|(_, t)| t.iter()).map(|t| t.len()).sum()
@@ -620,35 +780,56 @@ pub fn plan(w: &World, layout: &Layout, s: &Settings) -> Plan {
         .filter(|(_, k)| s.animals.iter().any(|a| a == k.file))
         .map(|(i, k)| {
             let mut rng = StdRng::seed_from_u64(s.seed.wrapping_mul(1_000_003).wrapping_add(i as u64));
-            (i, territories(layout, k, s.density, &mut rng))
+            let density = s.density * if k.predator { s.predators } else { 1.0 };
+            (i, territories(layout, k, density, &mut rng))
         })
         .collect();
+    out.events = events::plan(w, layout, s);
     out
 }
 
-/// Picks points from `cells` (shuffled) at least `spacing` apart, also from `taken`, up to `n`.
-fn spread(l: &Layout, cells: &[usize], spacing: f32, n: usize, taken: &[[f32; 2]], rng: &mut StdRng) -> Vec<[f32; 2]> {
-    let mut out: Vec<[f32; 2]> = Vec::new();
-    // A grid of the points picked, so that each test looks only at its neighbours.
-    let g = spacing.max(l.cell);
-    let gc = ((l.cols as f32 * l.cell) / g).ceil() as i64 + 1;
-    let mut grid: std::collections::HashMap<i64, Vec<[f32; 2]>> = std::collections::HashMap::new();
-    let key = |p: [f32; 2]| ((p[1] / g) as i64) * gc + (p[0] / g) as i64;
-    let free = |grid: &std::collections::HashMap<i64, Vec<[f32; 2]>>, p: [f32; 2]| {
-        let (i, j) = ((p[0] / g) as i64, (p[1] / g) as i64);
+/// Points kept at least `spacing` apart, on a grid so that each test looks only at its
+/// neighbours.
+pub(crate) struct Spacer {
+    spacing: f32,
+    size: f32,
+    cols: i64,
+    grid: std::collections::HashMap<i64, Vec<[f32; 2]>>,
+}
+
+impl Spacer {
+    pub(crate) fn new(spacing: f32, map: f32) -> Self {
+        let size = spacing.max(1.0);
+        Spacer { spacing, size, cols: (map / size).ceil() as i64 + 1, grid: Default::default() }
+    }
+    fn key(&self, i: i64, j: i64) -> i64 {
+        j * self.cols + i
+    }
+    pub(crate) fn free(&self, p: [f32; 2]) -> bool {
+        let (i, j) = ((p[0] / self.size) as i64, (p[1] / self.size) as i64);
         for dj in -1..=1 {
             for di in -1..=1 {
-                if let Some(v) = grid.get(&((j + dj) * gc + i + di)) {
-                    if v.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < spacing) {
+                if let Some(v) = self.grid.get(&self.key(i + di, j + dj)) {
+                    if v.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) < self.spacing) {
                         return false;
                     }
                 }
             }
         }
         true
-    };
+    }
+    pub(crate) fn add(&mut self, p: [f32; 2]) {
+        let k = self.key((p[0] / self.size) as i64, (p[1] / self.size) as i64);
+        self.grid.entry(k).or_default().push(p);
+    }
+}
+
+/// Picks points from `cells` (shuffled) at least `spacing` apart, also from `taken`, up to `n`.
+fn spread(l: &Layout, cells: &[usize], spacing: f32, n: usize, taken: &[[f32; 2]], rng: &mut StdRng) -> Vec<[f32; 2]> {
+    let mut out: Vec<[f32; 2]> = Vec::new();
+    let mut sp = Spacer::new(spacing, l.cols as f32 * l.cell);
     for p in taken {
-        grid.entry(key(*p)).or_default().push(*p);
+        sp.add(*p);
     }
     for &c in cells {
         if out.len() >= n {
@@ -657,8 +838,8 @@ fn spread(l: &Layout, cells: &[usize], spacing: f32, n: usize, taken: &[[f32; 2]
         let q = l.centre(c);
         // Somewhere in the cell, so that points do not line up on the grid.
         let p = [q[0] + rng.gen_range(-0.4..0.4) * l.cell, q[1] + rng.gen_range(-0.4..0.4) * l.cell];
-        if free(&grid, p) {
-            grid.entry(key(p)).or_default().push(p);
+        if sp.free(p) {
+            sp.add(p);
             out.push(p);
         }
     }
@@ -752,14 +933,19 @@ fn player_spawns(l: &Layout, keypoints: &[KeyPoint], s: &Settings, rng: &mut Std
 
 /// The name of a group: the town nearest to it, with its side of the town when another group
 /// has the name (`WestCherno` as the game names them).
-fn group_name(p: [f32; 2], keypoints: &[KeyPoint], taken: &[String], number: usize) -> String {
-    let town = keypoints
+/// The town, village or named place nearest to a point, within 2.5 km.
+pub(crate) fn nearest_place<'a>(p: [f32; 2], keypoints: &'a [KeyPoint]) -> Option<&'a KeyPoint> {
+    keypoints
         .iter()
         .filter(|k| is_town(k) || crate::keypoints::tb_kind(&k.kind) == "NameLocal")
         .map(|k| ((k.x - p[0]).hypot(k.z - p[1]), k))
         .filter(|(d, k)| *d <= 2500.0 && !crate::keypoints::ascii_name(k).is_empty())
-        .min_by(|a, b| a.0.total_cmp(&b.0));
-    let Some((_, k)) = town else { return unique(format!("Spawn{number}"), taken) };
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, k)| k)
+}
+
+fn group_name(p: [f32; 2], keypoints: &[KeyPoint], taken: &[String], number: usize) -> String {
+    let Some(k) = nearest_place(p, keypoints) else { return unique(format!("Spawn{number}"), taken) };
     let base = crate::keypoints::ascii_name(k);
     if !taken.contains(&base) {
         return base;
@@ -769,7 +955,7 @@ fn group_name(p: [f32; 2], keypoints: &[KeyPoint], taken: &[String], number: usi
     unique(format!("{side}{base}"), taken)
 }
 
-fn unique(name: String, taken: &[String]) -> String {
+pub(crate) fn unique(name: String, taken: &[String]) -> String {
     if !taken.contains(&name) {
         return name;
     }
@@ -785,6 +971,7 @@ fn coord(v: f32) -> String {
 /// sections and the territories of the files written are cleared first.
 pub fn apply(m: &mut Mission, plan: &Plan, replace: bool) -> Vec<MissionEdit> {
     let mut edits = Vec::new();
+    events::apply(m, &plan.events, replace, &mut edits);
     if !plan.spawns.is_empty() {
         let file = m.key("cfgplayerspawnpoints.xml").unwrap_or_else(|| "cfgplayerspawnpoints.xml".into());
         edits.push(file_edit(m, &file, |m| {
@@ -874,13 +1061,30 @@ fn register(t: &mut Element, k: &Kind) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::world::WorldMeta;
 
+    #[test]
+    fn presets_set_the_numbers_and_are_found_again() {
+        let mut s = Settings::default();
+        assert_eq!(Preset::of(&s), Some(Preset::Vanilla));
+        for p in Preset::ALL {
+            p.apply(&mut s);
+            assert_eq!(Preset::of(&s), Some(p));
+        }
+        s.density = 2.5;
+        assert_eq!(Preset::of(&s), None, "changed numbers belong to no preset");
+        // Ticks and the seed are not part of a preset.
+        Preset::Hardcore.apply(&mut s);
+        s.seed = 7;
+        s.animals.clear();
+        assert_eq!(Preset::of(&s), Some(Preset::Hardcore));
+    }
+
     /// A map 4 km a side: sea in the south, a coast, fields, a forest in the north-west and a
     /// village in the middle.
-    fn layout() -> Layout {
+    pub(crate) fn layout() -> Layout {
         let cell = 50.0;
         let (cols, rows) = (80, 80);
         let n = cols * rows;
@@ -998,6 +1202,7 @@ mod tests {
             spawns,
             on_coast: true,
             territories: vec![(deer, territories(&l, &KINDS[deer], 2.0, &mut rng)), (sheep, territories(&l, &KINDS[sheep], 2.0, &mut rng))],
+            events: Vec::new(),
         };
         assert!(plan.zone_count() > 0);
         let edits = apply(&mut m, &plan, true);

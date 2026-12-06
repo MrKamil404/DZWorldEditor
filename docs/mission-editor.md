@@ -40,10 +40,15 @@ losing anything (`DZWE_CE_DIR=<checkout> cargo test -p dz-core mission`).
 
 ## Zones from the map
 
-**Zones from the map** on the Overview tab makes the player spawns and the animal territories of
-the mission from what the map looks like: its sea, forests, fields and villages. One click is one
-step of undo.
+**Zones from the map** on the Overview tab makes the player spawns, the animal territories and the
+spawns of crashes, convoys and vehicles of the mission from what the map looks like: its sea,
+forests, fields, villages and roads. One click is one step of undo.
 
+* **Preset**: **Vanilla** makes as much of everything for the land of the map as Chernarus has.
+  **Hardcore** has fewer animals to hunt and vehicles to find, more wolves and bears, fewer crashes
+  and convoys, and players spawn in fewer groups far apart. **PvP** has more crashes, convoys and
+  vehicles, fewer wolves and bears and more spawn groups closer together. A preset only sets the
+  numbers below; change any of them after it.
 * **Player spawns**: groups of spawn positions along the coast, near towns, on flat open ground
   that is not in the water, in the forest or on a building. A map without sea gets them along its
   edge. Islands get none. Each group is named after its nearest town key point (`WestCherno`, as
@@ -54,17 +59,31 @@ step of undo.
   goats, pigs and hens at the villages, hares on the fields and foxes at the forest edge. Each herd
   gets its own territory with zones to graze, rest and drink (wolves hunt instead of graze). The
   files are added to `cfgenvironment.xml` with the animal they hold, as the game's missions have
-  them. Islands of at least 4 km² get animals too.
-* **Density** 1 makes as many herds for the land of the map as Chernarus has (35 red deer herds,
-  24 wolf packs, 882 hare zones... on 181 km²). On Chernarus itself the zones come out in the same
-  numbers and much in the same places as the game's own.
-* **Replace what is there** clears the spawn groups and the territories of the files it writes
-  before it adds the new ones. Turn it off to add to them. A different **Seed** gives other
-  places.
+  them. Islands of at least 4 km² get animals too. **Density** 1 makes as many herds for the land
+  of the map as Chernarus has (35 red deer herds, 24 wolf packs, 882 hare zones... on 181 km²).
+  **Wolves and bears** makes more or fewer of them than of the other animals.
+* **Events**: spawn positions in `cfgeventspawns.xml` for the events of `db/events.xml`:
+  * helicopter crashes on clearings and fields near a road, away from towns;
+  * military convoys on roads outside towns: 4 to 6 wrecks one after another along the road, as a
+    group in `cfgeventgroups.xml`;
+  * police situations on roads at the edge of towns: police and civilian cars with a roadblock at
+    each end, also as a group;
+  * cars and motorbikes parked at the side of the roads in towns and villages, trucks in yards next
+    to the road, and boats on the shore.
 
-The forests and buildings are counted from the objects of the map, so place them first. A
-headless run that also draws the result: `cargo run --release -p dz-core --example mission_zones
--- <project folder> picture.png`.
+  **Crashes and convoys** and **Vehicles** set how many: 1 is as many for the land as on Chernarus
+  (95 helicopter crashes, 23 convoys, 111 trucks...). An event that the mission does not have in
+  `db/events.xml` gets no spawns; the card lists them. A mission made with the economy of the game
+  has them all.
+* **Replace what is there** clears the spawn groups, the territories of the files it writes and the
+  spawns (and groups) of the events it places before it adds the new ones. Turn it off to add to
+  them. A different **Seed** gives other places.
+
+On Chernarus itself the zones and spawns come out in the same numbers and much in the same places
+as the game's own. The forests and buildings are counted from the objects of the map and the roads
+from its roads, so place them first. A headless run that also draws the result:
+`cargo run --release -p dz-core --example mission_zones -- <project folder> picture.png` (add
+`events` at the end to draw only the events).
 
 ## Files
 

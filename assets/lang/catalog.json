@@ -274,11 +274,6 @@
   "pl": "Utworzono nową misję dla mapy.",
   "ru": "Для карты создана новая миссия."
  },
- "A new mission with the economy of {0}: {1} infected zones at the key points of villages and towns. Vehicles, events and area flags are still to be placed on this map.": {
-  "de": "Neue Mission mit der Wirtschaft von {0}: {1} Infizierten-Zonen an den Key Points der Dörfer und Städte. Fahrzeuge, Events und Area Flags sind auf dieser Karte noch zu setzen.",
-  "pl": "Nowa misja z ekonomią {0}: {1} stref zombie w key pointach wsi i miast. Pojazdy, eventy i area flags trzeba jeszcze rozstawić na tej mapie.",
-  "ru": "Новая миссия с экономикой {0}: {1} зон заражённых в ключевых точках деревень и городов. Транспорт, события и флаги областей ещё нужно разместить на этой карте."
- },
  "A new modifier": {
   "de": "Ein neuer Modifikator",
   "pl": "Nowy modyfikator",
@@ -17619,11 +17614,6 @@
   "pl": "Strefy z układu mapy",
   "ru": "Зоны по карте"
  },
- "Player spawns along the coast (along the edge on a map without sea) and animal territories in the forests, fields and villages, as many for the land as on Chernarus.": {
-  "de": "Spieler-Spawns an der Küste (am Kartenrand, wenn die Karte kein Meer hat) und Tierreviere in Wäldern, auf Feldern und in Dörfern, so viele pro Landfläche wie auf Chernarus.",
-  "pl": "Spawny graczy wzdłuż wybrzeża (wzdłuż krawędzi na mapie bez morza) i terytoria zwierząt w lasach, na polach i we wsiach, tyle na powierzchnię lądu, co na Chernarusie.",
-  "ru": "Точки появления игроков вдоль побережья (вдоль края карты, если моря нет) и территории животных в лесах, на полях и в деревнях, столько же на площадь суши, сколько на Чернарусе."
- },
  "Spawns per group": {
   "de": "Spawns pro Gruppe",
   "pl": "Spawny w grupie",
@@ -17644,35 +17634,10 @@
   "pl": "Zastąp to, co jest",
   "ru": "Заменить существующее"
  },
- "Clears the spawn groups and the territories of the files it writes first. Off adds the new ones to them.": {
-  "de": "Leert zuerst die Spawn-Gruppen und die Reviere der Dateien, die es schreibt. Aus: die neuen kommen dazu.",
-  "pl": "Najpierw czyści grupy spawnów i terytoria w plikach, które zapisuje. Wyłączone dokłada nowe do istniejących.",
-  "ru": "Сначала очищает группы точек появления и территории в записываемых файлах. Если выключено, новые добавляются к существующим."
- },
  "Make zones": {
   "de": "Zonen erstellen",
   "pl": "Utwórz strefy",
   "ru": "Создать зоны"
- },
- "The map has no room for these zones: no land, or no forest, fields or villages for the animals ticked.": {
-  "de": "Auf der Karte ist kein Platz für diese Zonen: kein Land oder keine Wälder, Felder oder Dörfer für die gewählten Tiere.",
-  "pl": "Na mapie nie ma miejsca na te strefy: brak lądu albo lasów, pól lub wsi dla zaznaczonych zwierząt.",
-  "ru": "На карте нет места для этих зон: нет суши или нет лесов, полей или деревень для выбранных животных."
- },
- "{0} territory zones made": {
-  "de": "{0} Revierzonen erstellt",
-  "pl": "Utworzono strefy terytoriów: {0}",
-  "ru": "Создано зон территорий: {0}"
- },
- "{0} spawn groups along the coast and {1} territory zones made": {
-  "de": "{0} Spawn-Gruppen an der Küste und {1} Revierzonen erstellt",
-  "pl": "Utworzono grupy spawnów wzdłuż wybrzeża: {0} i strefy terytoriów: {1}",
-  "ru": "Создано групп появления вдоль побережья: {0}, зон территорий: {1}"
- },
- "{0} spawn groups along the edge of the map and {1} territory zones made": {
-  "de": "{0} Spawn-Gruppen am Kartenrand und {1} Revierzonen erstellt",
-  "pl": "Utworzono grupy spawnów wzdłuż krawędzi mapy: {0} i strefy terytoriów: {1}",
-  "ru": "Создано групп появления вдоль края карты: {0}, зон территорий: {1}"
  },
  "Red deer": {
   "de": "Rothirsche",
@@ -17728,5 +17693,145 @@
   "de": "Füchse",
   "pl": "Lisy",
   "ru": "Лисы"
+ },
+ "Helicopter crashes": {
+  "pl": "Rozbite helikoptery",
+  "de": "Hubschrauberabstürze",
+  "ru": "Крушения вертолётов"
+ },
+ "Military convoys": {
+  "pl": "Konwoje wojskowe",
+  "de": "Militärkonvois",
+  "ru": "Военные конвои"
+ },
+ "Police situations": {
+  "pl": "Sytuacje policyjne",
+  "de": "Polizeieinsätze",
+  "ru": "Полицейские происшествия"
+ },
+ "Olga 24": {
+  "pl": "Olga 24",
+  "de": "Olga 24",
+  "ru": "Olga 24"
+ },
+ "Sarka 120": {
+  "pl": "Sarka 120",
+  "de": "Sarka 120",
+  "ru": "Sarka 120"
+ },
+ "Gunter 2": {
+  "pl": "Gunter 2",
+  "de": "Gunter 2",
+  "ru": "Gunter 2"
+ },
+ "Ada 4x4": {
+  "pl": "Ada 4x4",
+  "de": "Ada 4x4",
+  "ru": "Ada 4x4"
+ },
+ "Humvee": {
+  "pl": "Humvee",
+  "de": "Humvee",
+  "ru": "Humvee"
+ },
+ "Motorbikes": {
+  "pl": "Motocykle",
+  "de": "Motorräder",
+  "ru": "Мотоциклы"
+ },
+ "M3S trucks": {
+  "pl": "Ciężarówki M3S",
+  "de": "M3S-Lastwagen",
+  "ru": "Грузовики M3S"
+ },
+ "Boats": {
+  "pl": "Łodzie",
+  "de": "Boote",
+  "ru": "Лодки"
+ },
+ "Vanilla": {
+  "pl": "Vanilla",
+  "de": "Vanilla",
+  "ru": "Ванилла"
+ },
+ "Hardcore": {
+  "pl": "Hardcore",
+  "de": "Hardcore",
+  "ru": "Хардкор"
+ },
+ "PvP": {
+  "pl": "PvP",
+  "de": "PvP",
+  "ru": "PvP"
+ },
+ "As many spawns, animals, crashes and vehicles for the land as Chernarus has.": {
+  "pl": "Tyle spawnów, zwierząt, rozbitych maszyn i pojazdów na powierzchnię lądu, ile ma Czarnoruś.",
+  "de": "So viele Spawns, Tiere, Abstürze und Fahrzeuge für die Landfläche wie in Chernarus.",
+  "ru": "Столько же точек появления, животных, крушений и машин на площадь суши, как в Чернаруси."
+ },
+ "Fewer animals to hunt and vehicles to find, more wolves and bears, fewer crashes and convoys, players spawn in fewer groups far apart.": {
+  "pl": "Mniej zwierząt do polowania i pojazdów do znalezienia, więcej wilków i niedźwiedzi, mniej rozbitych maszyn i konwojów, gracze pojawiają się w mniejszej liczbie grup daleko od siebie.",
+  "de": "Weniger Tiere zum Jagen und Fahrzeuge zum Finden, mehr Wölfe und Bären, weniger Abstürze und Konvois, Spieler spawnen in weniger Gruppen weit auseinander.",
+  "ru": "Меньше животных для охоты и машин для поиска, больше волков и медведей, меньше крушений и конвоев, игроки появляются в меньшем числе групп далеко друг от друга."
+ },
+ "More crashes, convoys and vehicles, fewer wolves and bears, more spawn groups closer together.": {
+  "pl": "Więcej rozbitych maszyn, konwojów i pojazdów, mniej wilków i niedźwiedzi, więcej grup spawnów bliżej siebie.",
+  "de": "Mehr Abstürze, Konvois und Fahrzeuge, weniger Wölfe und Bären, mehr Spawn-Gruppen näher beieinander.",
+  "ru": "Больше крушений, конвоев и машин, меньше волков и медведей, больше групп появления ближе друг к другу."
+ },
+ "A new mission with the economy of {0}: {1} infected zones at the key points of villages and towns. Zones from the map on the Overview tab places spawns, animals, vehicles and events; area flags are still to be painted.": {
+  "pl": "Nowa misja z ekonomią {0}: {1} stref zarażonych w punktach kluczowych wsi i miast. Strefy z mapy na karcie Przegląd rozmieszczą spawny, zwierzęta, pojazdy i zdarzenia; flagi obszarów trzeba jeszcze namalować.",
+  "de": "Eine neue Mission mit der Wirtschaft von {0}: {1} Infizierten-Zonen an den Schlüsselpunkten von Dörfern und Städten. Zonen aus der Karte im Reiter Übersicht setzt Spawns, Tiere, Fahrzeuge und Ereignisse; Gebietsflags müssen noch gemalt werden.",
+  "ru": "Новая миссия с экономикой {0}: {1} зон заражённых в ключевых точках деревень и городов. Зоны по карте на вкладке «Обзор» расставят точки появления, животных, машины и события; флаги областей ещё нужно нарисовать."
+ },
+ "Against the other animals: 1 is as on Chernarus.": {
+  "pl": "Względem innych zwierząt: 1 to tyle, co na Czarnorusi.",
+  "de": "Im Verhältnis zu den anderen Tieren: 1 ist wie in Chernarus.",
+  "ru": "Относительно других животных: 1 — как в Чернаруси."
+ },
+ "Clears the spawn groups, the territories of the files it writes and the spawns of the events it places first. Off adds the new ones to them.": {
+  "pl": "Najpierw czyści grupy spawnów, terytoria w plikach, które zapisuje, i spawny zdarzeń, które rozmieszcza. Wyłączone dodaje nowe do istniejących.",
+  "de": "Leert zuerst die Spawn-Gruppen, die Territorien der Dateien, die es schreibt, und die Spawns der Ereignisse, die es setzt. Aus fügt die neuen hinzu.",
+  "ru": "Сначала очищает группы появления, территории в записываемых файлах и точки событий, которые расставляет. Если выключено, новые добавляются к существующим."
+ },
+ "Crashes and convoys": {
+  "pl": "Rozbite maszyny i konwoje",
+  "de": "Abstürze und Konvois",
+  "ru": "Крушения и конвои"
+ },
+ "Not in db/events.xml, so they get no spawns: {0}. A mission made with the economy of the game has them.": {
+  "pl": "Brak w db/events.xml, więc nie dostaną spawnów: {0}. Misja zrobiona z ekonomią gry je ma.",
+  "de": "Nicht in db/events.xml, daher keine Spawns: {0}. Eine Mission mit der Wirtschaft des Spiels hat sie.",
+  "ru": "Нет в db/events.xml, поэтому без точек: {0}. В миссии с экономикой игры они есть."
+ },
+ "Player spawns along the coast (along the edge on a map without sea), animal territories in the forests, fields and villages, and the spawns of crashes, convoys and vehicles, as many for the land as on Chernarus.": {
+  "pl": "Spawny graczy wzdłuż wybrzeża (wzdłuż krawędzi na mapie bez morza), terytoria zwierząt w lasach, na polach i we wsiach oraz spawny rozbitych maszyn, konwojów i pojazdów, tyle na powierzchnię lądu, ile na Czarnorusi.",
+  "de": "Spieler-Spawns entlang der Küste (am Rand bei einer Karte ohne Meer), Tierterritorien in Wäldern, Feldern und Dörfern sowie Spawns von Abstürzen, Konvois und Fahrzeugen, so viele für die Landfläche wie in Chernarus.",
+  "ru": "Точки появления игроков вдоль побережья (вдоль края на карте без моря), территории животных в лесах, на полях и в деревнях, а также точки крушений, конвоев и машин — столько же на площадь суши, как в Чернаруси."
+ },
+ "The map has no room for these zones: no land, or no forest, fields, villages or roads for what is ticked.": {
+  "pl": "Na mapie nie ma miejsca na te strefy: brak lądu albo lasów, pól, wsi lub dróg dla zaznaczonych rzeczy.",
+  "de": "Die Karte hat keinen Platz für diese Zonen: kein Land oder keine Wälder, Felder, Dörfer oder Straßen für das Angekreuzte.",
+  "ru": "На карте нет места для этих зон: нет суши или лесов, полей, деревень либо дорог для отмеченного."
+ },
+ "Wolves and bears": {
+  "pl": "Wilki i niedźwiedzie",
+  "de": "Wölfe und Bären",
+  "ru": "Волки и медведи"
+ },
+ "{0} spawn groups along the coast, {1} territory zones and {2} event spawns made": {
+  "pl": "Utworzono {0} grup spawnów wzdłuż wybrzeża, {1} stref terytoriów i {2} spawnów zdarzeń",
+  "de": "{0} Spawn-Gruppen entlang der Küste, {1} Territoriumszonen und {2} Ereignis-Spawns erstellt",
+  "ru": "Создано групп появления вдоль побережья: {0}, зон территорий: {1}, точек событий: {2}"
+ },
+ "{0} spawn groups along the edge of the map, {1} territory zones and {2} event spawns made": {
+  "pl": "Utworzono {0} grup spawnów wzdłuż krawędzi mapy, {1} stref terytoriów i {2} spawnów zdarzeń",
+  "de": "{0} Spawn-Gruppen entlang des Kartenrands, {1} Territoriumszonen und {2} Ereignis-Spawns erstellt",
+  "ru": "Создано групп появления вдоль края карты: {0}, зон территорий: {1}, точек событий: {2}"
+ },
+ "{0} territory zones and {1} event spawns made": {
+  "pl": "Utworzono {0} stref terytoriów i {1} spawnów zdarzeń",
+  "de": "{0} Territoriumszonen und {1} Ereignis-Spawns erstellt",
+  "ru": "Создано зон территорий: {0}, точек событий: {1}"
  }
 }
