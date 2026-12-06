@@ -1175,7 +1175,8 @@ pub fn draw_map(app: &App, painter: &egui::Painter, v: &crate::camera::View, res
             }
         }
     }
-    if !active && !app.mission.open {
+    // The places of the mission are shown in the Mission mode only, even with its window open.
+    if !active {
         return;
     }
     let c = &app.mission.cache;

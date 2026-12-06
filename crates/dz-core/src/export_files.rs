@@ -253,7 +253,7 @@ pub fn export_with_classes(w: &World, db: &ModelDb, classes: Option<&crate::miss
     }
     if let Some(dz) = &o.dayz_objects {
         job.stage("Writing DayZ objects");
-        out.push(write_dayz(w, dz, &o.selection, classes, dir, &id)?);
+        out.push(write_dayz(w, db, dz, &o.selection, classes, dir, &id)?);
     }
     if let Some(m2) = &o.map2d {
         job.stage("Rendering 2D player map");
@@ -267,7 +267,7 @@ pub fn export_with_classes(w: &World, db: &ModelDb, classes: Option<&crate::miss
         let mut m = (**m).clone();
         // On a world of the game the placed objects reach the server through the mission.
         if w.meta.game_map.is_some() {
-            crate::game_map::add_spawner(&mut m, &crate::game_map::spawner_json(w, classes)?.0)?;
+            crate::game_map::add_server_objects(&mut m, w, db, classes)?;
         }
         out.extend(m.write(&dir.join(&m.name.clone()), false, mo.storage)?);
     }
@@ -446,6 +446,7 @@ fn write_objects(w: &World, db: &ModelDb, o: &ObjectsOptions, selection: &[u32],
 
 fn write_dayz(
     w: &World,
+    db: &ModelDb,
     o: &DayzObjectsOptions,
     selection: &[u32],
     classes: Option<&crate::mission::classes::ClassIndex>,
@@ -461,7 +462,7 @@ fn write_dayz(
         .into_iter()
         .filter(|ob| (!o.exported_layers_only || w.object_exported(ob)) && (!o.visible_only || w.object_visible(ob)) && !w.object_from_game(ob))
         .collect();
-    let json = crate::dayz_editor::write_dayz_objects(w, &filtered, o.format, o.enable_ce_persistency, classes)?;
+    let json = crate::dayz_editor::write_dayz_objects(w, db, &filtered, o.format, o.enable_ce_persistency, classes)?;
     let path = dir.join(format!("{id}_objects.{}", o.format.extension()));
     atomic_write(&path, json.as_bytes())?;
     Ok(path)

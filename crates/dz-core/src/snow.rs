@@ -972,7 +972,7 @@ pub fn is_snow(model: &str) -> bool {
 pub fn buildings(w: &World, db: &ModelDb, g: &SnowGen, area: Option<&PolygonIndex>) -> Vec<(u32, Obj, String)> {
     w.objects
         .iter()
-        .filter(|(_, o)| w.object_exported(o) && area.is_none_or(|a| a.contains(o.x, o.z)))
+        .filter(|(_, o)| w.object_in_world(o) && area.is_none_or(|a| a.contains(o.x, o.z)))
         .filter_map(|(id, o)| {
             let path = w.objects.model_path(o);
             let info = db.get(path);
@@ -1015,7 +1015,7 @@ impl<'a> Scene<'a> {
     fn new(w: &'a World, db: &'a ModelDb) -> Scene<'a> {
         let mut things = Vec::new();
         let mut grid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
-        for (id, o) in w.objects.iter().filter(|(_, o)| w.object_exported(o)) {
+        for (id, o) in w.objects.iter().filter(|(_, o)| w.object_in_world(o)) {
             let path = w.objects.model_path(o);
             let info = db.get(path);
             if !info.known || !shelters(path) {

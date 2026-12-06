@@ -427,7 +427,7 @@ impl DressGen {
 
 /// The buildings of a world that can be dressed, with their models, inside `area`.
 pub fn buildings(w: &World, db: &ModelDb, area: Option<&PolygonIndex>) -> Vec<(Obj, String)> {
-    w.objects.iter().filter(|(_, o)| w.object_exported(o) && area.is_none_or(|a| a.contains(o.x, o.z))).filter_map(|(_, o)| {
+    w.objects.iter().filter(|(_, o)| w.object_in_world(o) && area.is_none_or(|a| a.contains(o.x, o.z))).filter_map(|(_, o)| {
         let path = w.objects.model_path(o);
         let info = db.get(path);
         (crate::world::object_group(path) == Some(1) && is_house(path, &info) && building_kind(path).is_some()).then(|| (*o, path.to_string()))

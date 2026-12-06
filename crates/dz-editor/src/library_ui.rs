@@ -2375,6 +2375,10 @@ pub fn run_generator(app: &mut App, id: u64) {
         app.warn(t("The shape this generator works on no longer exists"));
         return;
     }
+    if app.ground_locked() && g.kind.shapes_ground_only() {
+        app.warn(t("This generator only changes the ground or its surfaces, which a map of the game keeps as the game has them."));
+        return;
+    }
     match g.kind {
         GeneratorKind::Forest(f) => {
             let zones: Vec<(usize, String)> = f.zones.iter().filter_map(|(l, p)| Some((world.layers.iter().position(|x| x.name == *l)?, p.clone()))).collect();
@@ -3011,6 +3015,8 @@ fn height_job(app: &mut App, title: String, area: Option<dz_core::shapes::Polygo
 
 /// Replaces the terrain modifier of a generator with a new one, undone together with its objects.
 fn store_modifier(app: &mut App, id: u64, mut modifier: dz_core::world::TerrainModifier) {
+    // The ground of a map of the game stays as the game has it.
+    if app.ground_locked() { return; }
     let Some(doc) = &mut app.doc else { return };
     let Some(index) = doc.world.generators.iter().position(|g| g.id == id) else { return };
     let before = doc.world.modifiers.clone();

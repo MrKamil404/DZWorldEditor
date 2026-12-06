@@ -1031,6 +1031,9 @@ pub struct ObjectLayer {
     /// Objects of the game's own world under a project on it: shown, never changed or exported.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub game: bool,
+    /// Objects of the game that the server hides (with the DayZ Editor Loader).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 fn yes() -> bool {
@@ -1039,7 +1042,7 @@ fn yes() -> bool {
 
 impl ObjectLayer {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), visible: true, editable: true, export: true, satellite: true, deleted: false, owner: String::new(), game: false }
+        Self { name: name.into(), visible: true, editable: true, export: true, satellite: true, deleted: false, owner: String::new(), game: false, hidden: false }
     }
     /// Tools may pick and change the objects of this layer.
     pub fn interactive(&self) -> bool {
@@ -1235,7 +1238,7 @@ impl World {
         }
     }
     #[inline]
-    fn object_layer(&self, o: &Obj) -> Option<&ObjectLayer> {
+    pub fn object_layer(&self, o: &Obj) -> Option<&ObjectLayer> {
         self.object_layers.get(o.layer() as usize)
     }
     #[inline]
@@ -1352,6 +1355,12 @@ impl World {
     #[inline]
     pub fn object_exported(&self, o: &Obj) -> bool {
         self.object_layer(o).is_none_or(|l| l.export && !l.game)
+    }
+    /// The object is part of the world the game shows: the map's own exported objects, or on a
+    /// world of the game its objects too. Map groups of the mission and the generators that
+    /// work round buildings (snow, dressing) take these.
+    pub fn object_in_world(&self, o: &Obj) -> bool {
+        self.object_layer(o).is_none_or(|l| (l.export || l.game) && !l.hidden)
     }
     /// The object belongs to the game's own world under the project.
     pub fn object_from_game(&self, o: &Obj) -> bool {
