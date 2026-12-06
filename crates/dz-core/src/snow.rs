@@ -961,6 +961,12 @@ pub fn model_name(map_id: &str, building: &str, g: &SnowGen) -> String {
 /// Bumped when the way the cover is made changes, so models of earlier versions are made again.
 const VERSION: u32 = 2;
 
+/// The class of a snow model in the config of its folder: `DZWE_Snow_<name of the model>`.
+pub fn class_of(model: &str) -> Option<String> {
+    let m = crate::objects::ObjectStore::normalize_path(model);
+    is_snow(&m).then(|| format!("DZWE_Snow_{}", m.rsplit('\\').next().unwrap_or(&m).trim_end_matches(".p3d")))
+}
+
 /// Whether `model` is a snow model made by this generator.
 pub fn is_snow(model: &str) -> bool {
     let m = crate::objects::ObjectStore::normalize_path(model);
@@ -1163,10 +1169,23 @@ fn write_look(dir: &Path, map_id: &str) -> Result<()> {
             crate::fsutil::atomic_write(&file, &bytes)?;
         }
     }
-    let config = format!(
+    let mut config = format!(
         "class CfgPatches\n{{\n\tclass {}_{FOLDER}\n\t{{\n\t\tunits[]={{}};\n\t\tweapons[]={{}};\n\t\trequiredVersion=0.1;\n\t\trequiredAddons[]={{\"DZ_Data\"}};\n\t}};\n}};\n",
         map_id
     );
+    // A class for each model in the folder, as the game's own static objects have, so that what
+    // places objects by class (the Object Spawner on a map of the game) can place them too.
+    let mut models: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().to_ascii_lowercase()).filter(|n| n.ends_with(".p3d")).collect();
+    models.sort();
+    if !models.is_empty() {
+        config.push_str("class CfgVehicles\n{\n\tclass HouseNoDestruct;\n");
+        for m in &models {
+            let path = format!("{}\\{FOLDER}\\{m}", map_id.to_ascii_lowercase());
+            let class = class_of(&path).unwrap_or_default();
+            config.push_str(&format!("\tclass {class}: HouseNoDestruct\n\t{{\n\t\tscope=1;\n\t\tmodel=\"{path}\";\n\t}};\n"));
+        }
+        config.push_str("};\n");
+    }
     let file = dir.join("config.cpp");
     if std::fs::read_to_string(&file).ok().as_deref() != Some(config.as_str()) {
         crate::fsutil::atomic_write(&file, config.as_bytes())?;
@@ -1280,6 +1299,7 @@ pub fn write_models(w: &World, db: &ModelDb, root: &Path) -> Result<usize> {
     }
     if missing.is_empty() {
         remove_unused(&dir, map_id, &used);
+        write_look(&dir, map_id)?;
         return Ok(0);
     }
     let scene = Scene::new(w, db);
@@ -1300,6 +1320,7 @@ pub fn write_models(w: &World, db: &ModelDb, root: &Path) -> Result<usize> {
         })
         .collect::<Result<Vec<bool>>>()?;
     remove_unused(&dir, map_id, &used);
+    write_look(&dir, map_id)?;
     Ok(made.into_iter().filter(|m| *m).count())
 }
 
@@ -1444,6 +1465,23 @@ mod tests {
         let first = wide.points.iter().filter(|p| p[0] > 2.3).fold([f32::MAX; 3], |a, p| if p[0] < a[0] { *p } else { a });
         assert!(last[0] > 1.85 && last[1] < 1.0 + 1e-3, "{last:?}");
         assert!(first[0] < 2.8 && first[1] < 1.0 + 1e-3, "{first:?}");
+    }
+
+    #[test]
+    fn each_snow_model_has_a_class_the_server_can_place() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("chernarusplus").join(FOLDER);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("land_house_1w01_0a1b2c3d.p3d"), b"x").unwrap();
+        write_look(&dir, "ChernarusPlus").unwrap();
+        let config = std::fs::read_to_string(dir.join("config.cpp")).unwrap();
+        let model = format!(r"chernarusplus\{FOLDER}\land_house_1w01_0a1b2c3d.p3d");
+        let class = class_of(&model).unwrap();
+        assert_eq!(class, "DZWE_Snow_land_house_1w01_0a1b2c3d");
+        assert!(config.contains(&format!("class {class}: HouseNoDestruct")), "{config}");
+        assert!(config.contains(&format!("model=\"{model}\";")), "{config}");
+        assert_eq!(crate::dayz_editor::export_name(&model, crate::dayz_editor::DayzObjectFormat::Dze, None), class);
+        assert!(class_of(r"dz\structures\house.p3d").is_none());
     }
 
     #[test]

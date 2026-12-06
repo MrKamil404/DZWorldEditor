@@ -4103,17 +4103,28 @@ impl App {
             } else {
                 None
             };
+            // Snow on buildings and folders chosen to be packed go into a mod of the project,
+            // which the server and the players load beside the game's map.
+            job.stage("Making the snow models");
+            let made = dz_core::snow::write_models(&w, &db, &paths.work_drive)?;
+            if made > 0 {
+                job.log(format!("{made} snow models made again in {}.", dz_core::snow::FOLDER));
+            }
+            let map_mod = dz_core::build::build_game_map_mod(&paths, &w.meta.map_id, &w.meta.build_folders, job)?;
             job.stage("Writing the mission");
             let (mission, files) = dz_core::game_map::write_mission(&w, &paths, &db, classes.as_deref().or(loaded.as_ref()), job)?;
             job.log(format!("{}: {} objects placed and {} hidden in {}", mission.display(), files.placed, files.hidden, files.file));
             let session = if run {
                 let id = mission.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                Some(dz_core::build::launch_mission(&paths, &mission, None, &data_dir().join("session").join(&id), client, &mods, job)?)
+                Some(dz_core::build::launch_mission(&paths, &mission, map_mod.as_deref(), &data_dir().join("session").join(&id), client, &mods, job)?)
             } else {
                 None
             };
             Ok(Box::new(move |app: &mut App| {
                 app.session = session;
+                if let Some(m) = &map_mod {
+                    app.info(tf("The mod {0} holds the snow and the packed folders of the project. The server and the players load it beside the game's map.", &[&m.display().to_string()]));
+                }
                 let file = mission.join(files.file).display().to_string();
                 let placed = files.placed.to_string();
                 match server {

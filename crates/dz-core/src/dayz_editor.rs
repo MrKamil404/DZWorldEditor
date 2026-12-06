@@ -185,6 +185,10 @@ fn resolve_model(name: &str, assets: &AssetIndex, classes: Option<&ClassIndex>) 
 
 /// Chooses the best DayZ name (class name or P3D path) for exporting a model.
 pub fn export_name(model_path: &str, format: DayzObjectFormat, classes: Option<&ClassIndex>) -> String {
+    // Snow on buildings has classes of its own in the config of its folder.
+    if let Some(class) = crate::snow::class_of(model_path) {
+        return class;
+    }
     if let Some(cls) = classes.and_then(|c| c.classes_for_model(model_path, false).into_iter().next()) {
         return cls;
     }

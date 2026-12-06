@@ -229,22 +229,55 @@ from `P:\DZ\worlds` as a new project: Chernarus, Livonia and any other world unp
 editor reads the game's binarised world file, so you see the real ground, satellite image, surfaces,
 place names and every object of the map (Chernarus has almost 3 million).
 
-This is for servers: you add objects to the map as it is, you do not make a new map.
+This is for servers: you add objects to the map and change its mission, you do not make a new map.
+The world of the game is read-only.
 
-* The objects of the game sit in locked layers (with a lock icon). They cannot be selected, moved or
-  deleted, and they are never exported. You can hide them.
-* What you place goes to the **Server objects** layer, or to other layers you make.
-* **Build** (F7) does not make a PBO. It writes the server mission of that world into
-  `mpmissions\dayzOffline.<world>` of the game folder: your project's own mission if it has one,
-  otherwise a copy of the server's mission. Your objects go into `dzwe_objects.json`, which is listed in
-  `objectSpawnersArr` of `cfggameplay.json`. **Play** (F5) then starts a local server and the game on it.
-* On your own server, copy `dzwe_objects.json` into the mission folder, add it to `objectSpawnersArr`
-  in `cfggameplay.json` and set `enableCfgGameplayFile = 1` in the server config.
+* **What you cannot change.** **Sculpt**, **Paint**, **Satellite** and **Lines** (roads) are greyed
+  out, and the tooltip says why: the game keeps its own ground, surfaces, satellite image and roads.
+  Generators that only change the ground (surface painting, terrain shape, erosion, terraces, terrain
+  along a line) do not run there. Generators that place objects work as on your own map.
+* **The objects of the game** sit in locked layers (with a lock icon). They cannot be selected, moved
+  or deleted, and they are never exported. Map groups of the mission still find the game's buildings.
+* **What you place** goes to the **Server objects** layer, or to other layers you make.
+* **Hiding objects of the game.** Right-click one of them in the 3D view and choose
+  **Hide on the server**. It moves to the layer **Hidden objects of the game**, which is not drawn.
+  **Show on the server again** in the same menu, or **Show all on the server again** in the menu of
+  that layer, brings them back. The **Remove objects** generator hides the game's objects in its area
+  the same way.
+* **Snow on buildings** works on the game's buildings too. The snow models go into a small mod of
+  the project, `P:\Mods\@<world>` (for example `@ChernarusPlus`), which the server and the players
+  load beside the game.
+* **Build** (F7) writes the server mission of that world into `mpmissions\dayzOffline.<world>` of the
+  game folder: your project's own mission if it has one, otherwise a copy of the server's mission.
+  **Play** (F5) then starts a local server and the game on it.
+* The mission's places are drawn only in the **Mission** mode.
+
+### How the server places your objects
+
+Choose the way in **Build > Server objects** or in the **Build** tab. The tab also shows what the
+chosen way needs.
+
+* **Object Spawner** (built into the game). Your objects go into `dzwe_objects.json`, which is listed
+  in `objectSpawnersArr` of `cfggameplay.json`. No mods are needed. It places plants and rocks by
+  their model and everything else by its class name, so a model without a class in the game's configs
+  is not placed. **It cannot hide the game's objects**: hidden objects stay in the game.
+* **DayZ Editor Loader** (`.dze`). Your objects and the hidden objects of the game go into
+  `EditorFiles\dzwe_objects.dze` in the mission. The server needs the mods **DayZ Editor Loader** and
+  **Dabs Framework** from the Steam Workshop. The players need them too, so that hidden objects are
+  hidden for them. **Play** finds both mods among the mods of DayZ and starts the server and the game
+  with them. It shows an error if one of them is missing.
+
+On your own server:
+
+* Object Spawner: copy `dzwe_objects.json` into the mission folder, add it to `objectSpawnersArr` in
+  `cfggameplay.json` and set `enableCfgGameplayFile = 1` in the server config.
   **Export > Server mission** does this for the mission of the project too.
-* The game places plants and rocks by their model and everything else by its class name, so a model
-  without a class in the game's configs cannot be spawned this way.
-* Changes to the ground, the surfaces and the satellite image stay in the editor: the game keeps its
-  own.
+* DayZ Editor Loader: copy `EditorFiles\dzwe_objects.dze` into the mission folder and load
+  Dabs Framework and DayZ Editor Loader on the server and in the game.
+* With snow on buildings, also load the mod `@<world>` of the project on the server and in the game.
+
+**File > Import** reads `.dze` files of the DayZ Editor. On a map of the game, the objects the file
+hides are hidden in the project too.
 
 ### Language
 

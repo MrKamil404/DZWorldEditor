@@ -6459,6 +6459,11 @@
   "pl": "Sposób samej gry: obiekty są w pliku misji wpisanym do cfggameplay.json. Nie trzeba żadnego moda, ale nie da się ukryć obiektów gry.",
   "ru": "Собственный способ игры: объекты перечислены в файле миссии, указанном в cfggameplay.json. Моды не нужны, но скрыть объекты игры нельзя."
  },
+ "The mod {0} holds the snow and the packed folders of the project. The server and the players load it beside the game's map.": {
+  "de": "Die Mod {0} enthält den Schnee und die gepackten Ordner des Projekts. Server und Spieler laden sie neben der Karte des Spiels.",
+  "pl": "Mod {0} zawiera śnieg i spakowane foldery projektu. Serwer i gracze wczytują go obok mapy gry.",
+  "ru": "Мод {0} содержит снег и упакованные папки проекта. Сервер и игроки загружают его вместе с картой игры."
+ },
  "The number on the right is the ground under the cursor.": {
   "de": "Die Zahl rechts gilt für den Boden unter dem Mauszeiger.",
   "pl": "Liczba po prawej to grunt pod kursorem.",

@@ -235,15 +235,34 @@ fn addon_builder(paths: &ToolPaths, source: &Path, out: &Path, prefix: &str, tem
 /// of them are done, so a failed or cancelled build leaves the mod as the last good build left
 /// it, never half old and half new.
 pub fn build_pbo(paths: &ToolPaths, id: &str, extra: &[BuildFolder], job: &Job) -> Result<PathBuf> {
-    ensure!(paths.addon_builder().is_file(), "AddonBuilder.exe not found");
     let root = paths.work_drive.join(id);
     ensure!(root.join("world").is_dir(), "Export the map first: {} does not exist", root.join("world").display());
+    build_mod(paths, id, extra, true, job)
+}
+
+/// The mod of a project on a world of the game (`@<id>`): what the server and the players load
+/// beside the game's own map, the snow on buildings and the folders chosen to be packed. `None`
+/// when there is nothing to pack.
+pub fn build_game_map_mod(paths: &ToolPaths, id: &str, extra: &[BuildFolder], job: &Job) -> Result<Option<PathBuf>> {
+    let snow = has_files(&paths.work_drive.join(id).join(crate::snow::FOLDER));
+    if !snow && !extra.iter().any(|f| f.enabled && !normalize(&f.folder).is_empty()) {
+        return Ok(None);
+    }
+    build_mod(paths, id, extra, false, job)?;
+    Ok(Some(mod_folder(paths, id)))
+}
+
+/// Packs the mod `@<id>`: the whole map (`whole`), or only what a project on a world of the
+/// game adds to it.
+fn build_mod(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, job: &Job) -> Result<PathBuf> {
+    ensure!(paths.addon_builder().is_file(), "AddonBuilder.exe not found");
+    let root = paths.work_drive.join(id);
     let live = mod_folder(paths, id).join("Addons");
     std::fs::create_dir_all(&live)?;
     let target = mod_folder(paths, id).join(STAGING);
     let _ = std::fs::remove_dir_all(&target);
     std::fs::create_dir_all(&target)?;
-    let result = build_into(paths, id, extra, &root, &live, &target, job);
+    let result = build_into(paths, id, extra, whole, &root, &live, &target, job);
     let _ = std::fs::remove_dir_all(&target);
     result
 }
@@ -254,7 +273,8 @@ const STAGING: &str = ".dzwe_build";
 /// Where the PBOs replaced by a build wait until the new ones are all in place.
 const REPLACED: &str = ".dzwe_replaced";
 
-fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], root: &Path, live: &Path, target: &Path, job: &Job) -> Result<PathBuf> {
+#[allow(clippy::too_many_arguments)]
+fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, root: &Path, live: &Path, target: &Path, job: &Job) -> Result<PathBuf> {
     let temp = paths.work_drive.join("temp").join(format!("dzwe_{id}"));
     std::fs::create_dir_all(&temp)?;
     // AddonBuilder only copies listed extensions.
@@ -263,9 +283,8 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], root: &Path, l
     // PBOs of the mod that go when the build is put in place, with their signatures.
     // Earlier versions packed the whole map into one PBO, which would now load twice.
     let mut obsolete = vec![format!("{id}.pbo")];
-    let mut first = None;
     let mut built: Vec<PathBuf> = Vec::new();
-    let roads = packing::folders(root);
+    let roads = if whole { packing::folders(root) } else { Vec::new() };
     // Roads taken out of the map, or packed into fewer PBOs, must not stay in the mod.
     for e in std::fs::read_dir(live)?.flatten() {
         let pbo = e.path();
@@ -274,7 +293,8 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], root: &Path, l
             obsolete.push(e.file_name().to_string_lossy().to_string());
         }
     }
-    let parts: Vec<&str> = MAP_PARTS.into_iter().chain(roads.iter().map(|r| r.as_str())).collect();
+    let own: &[&str] = if whole { &MAP_PARTS } else { &[crate::snow::FOLDER] };
+    let parts: Vec<&str> = own.iter().copied().chain(roads.iter().map(|r| r.as_str())).collect();
     // AddonBuilder leaves here what it binarised. Roads left by the last build break binarising
     // the world ("can't resize AutoArray to negative size"), and it only clears the folder it
     // is packing.
@@ -296,8 +316,7 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], root: &Path, l
         // The staging folder starts empty, so a PBO there is a new one.
         ensure!(pbo.metadata().is_ok_and(|m| m.is_file() && m.len() > 0), "AddonBuilder finished with code {code} and produced no new {part}.pbo; see the log above");
         job.log(format!("{} ({:.1} MB)", pbo.display(), pbo.metadata()?.len() as f64 / 1_048_576.0));
-        built.push(pbo.clone());
-        first.get_or_insert(pbo);
+        built.push(pbo);
     }
     let mut names: Vec<String> = parts.iter().map(|p| p.to_string()).collect();
     for f in extra.iter().filter(|f| f.enabled && !normalize(&f.folder).is_empty()) {
@@ -337,7 +356,7 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], root: &Path, l
     if !paths.sign_key.as_os_str().is_empty() {
         sign(paths, id, &built, job)?;
     }
-    let first = first.context("Nothing to pack")?;
+    let first = built.first().cloned().context("Nothing to pack")?;
     ensure!(!job.cancelled(), "Cancelled");
     publish(target, live, &obsolete)?;
     job.log(format!("The new PBOs are in {}", live.display()));
