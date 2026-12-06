@@ -412,6 +412,17 @@ fn pick_object(app: &App, v: &View, s: Pos2) -> Option<u32> {
 
 /// The objects under the cursor, nearest first; with `all` false only the nearest is looked for.
 fn pick_hits(app: &App, v: &View, s: Pos2, all: bool) -> Vec<u32> {
+    pick_hits_where(app, v, s, all, &|w, o| w.object_interactive(o))
+}
+
+/// The object of the game under the cursor, on a map of the game: these cannot be picked, but
+/// can be hidden on the server.
+pub(crate) fn pick_game_object(app: &App, v: &View, s: Pos2) -> Option<u32> {
+    pick_hits_where(app, v, s, false, &|w, o| w.object_from_game(o) && w.object_visible(o)).first().copied()
+}
+
+/// [`pick_hits`] among the objects `keep` lets through.
+fn pick_hits_where(app: &App, v: &View, s: Pos2, all: bool, keep: &dyn Fn(&dz_core::world::World, &dz_core::objects::Obj) -> bool) -> Vec<u32> {
     let Some(doc) = app.doc.as_ref() else { return Vec::new() };
     let (o, d) = v.ray(s);
     // A hole lets the ray through to what is underneath.
@@ -436,7 +447,7 @@ fn pick_hits(app: &App, v: &View, s: Pos2, all: bool) -> Vec<u32> {
                 }
                 for &id in world.objects.cell((gx, gz)) {
                     let Some(ob) = world.objects.get(id) else { continue };
-                    if !world.object_interactive(ob) || app.hidden_objects.contains(&id) {
+                    if !keep(world, ob) || app.hidden_objects.contains(&id) {
                         continue;
                     }
                     let path = world.objects.model_path(ob);
@@ -5270,8 +5281,14 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         minimap(app, ui, rect);
     }
     if resp.secondary_clicked() {
+        app.game_pick = None;
         if let Some(m) = ctx.input(|i| i.pointer.interact_pos()) {
-            if let Some(id) = pick_object(app, &v, m) {
+            let picked = pick_object(app, &v, m);
+            // On a map of the game its objects cannot be picked, but can be hidden.
+            if picked.is_none() && app.ground_locked() {
+                app.game_pick = pick_game_object(app, &v, m);
+            }
+            if let Some(id) = picked {
                 if !app.selection.contains(&id) {
                     app.leave_browser();
                     app.selection.clear();
@@ -5289,7 +5306,26 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     let mut make_prefab = false;
     let areas = if app.mode == Mode::Shapes { app.selected_areas() } else { 0 };
     let mut select_inside = None;
+    let mut hide_game = None;
+    let game_pick = app.game_pick.and_then(|id| {
+        let w = &app.doc.as_ref()?.world;
+        let o = w.objects.get(id)?;
+        Some((id, w.objects.model_path(o).to_string(), w.object_layer(o).is_some_and(|l| l.hidden)))
+    });
     resp.context_menu(|ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        if let Some((id, model, hidden)) = &game_pick {
+            ui.label(egui::RichText::new(model.rsplit('\\').next().unwrap_or(model)).weak()).on_hover_text(model.as_str());
+            let (icon, label, tip) = if *hidden {
+                (crate::icons::EYE, t("Show on the server again"), t("The server leaves this object of the game where it is again."))
+            } else {
+                (crate::icons::EYE_SLASH, t("Hide on the server"), t("The server hides this object of the game, with the DayZ Editor Loader (Build > Server objects). It goes to the layer of hidden objects of the game."))
+            };
+            if ui.button(crate::icons::with(icon, &label)).on_hover_text(tip).clicked() {
+                hide_game = Some((*id, !*hidden));
+                ui.close_menu();
+            }
+            ui.separator();
+        }
         if areas > 0 {
             if ui.button(crate::icons::with(crate::icons::SELECTION_ALL, &t("Select objects inside"))).on_hover_text(t("Selects the objects inside the selected areas and opens the Select tool. Hold Shift to add them to what is already selected.")).clicked() {
                 select_inside = Some(ui.input(|i| i.modifiers.shift));
@@ -5331,6 +5367,9 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     });
     if let Some(m) = reveal {
         app.show_in_browser(&m);
+    }
+    if let Some((id, hide)) = hide_game {
+        app.hide_game_objects(&[id], hide);
     }
     if make_prefab {
         app.create_prefab();
@@ -5581,6 +5620,15 @@ fn welcome(app: &mut App, ui: &mut egui::Ui) {
         if ui.add_sized(size, egui::Button::new(t("New project from a real place..."))).clicked() {
             app.dialog = crate::panels::real_place_dialog();
         }
+        let game = ui.add_sized(size, egui::Button::new(t("New project on a game map")));
+        let list = ui.make_persistent_id("game_worlds");
+        if game.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(list));
+        }
+        egui::popup::popup_below_widget(ui, list, &game, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+            ui.set_min_width(size.x);
+            crate::panels::game_world_items(app, ui);
+        });
         if ui.add_sized(size, egui::Button::new(t("Open project..."))).clicked() {
             app.pick_and_open();
         }
@@ -6009,6 +6057,13 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             }
         }
         "wrp" => app.import_wrp_file(std::path::PathBuf::from(arg)),
+        // gameworld chernarusplus: a new project on that world of the game.
+        "gameworld" => {
+            match crate::panels::game_worlds(app).into_iter().find(|g| g.world.eq_ignore_ascii_case(&arg)) {
+                Some(g) => app.open_game_world(g),
+                None => eprintln!("no game world {arg}"),
+            }
+        }
         "flat" => {
             let w = dz_core::world::World::new(dz_core::world::WorldMeta::new("Flat", 256, 4.0), 20.0);
             app.open_world(w, None);
@@ -7078,7 +7133,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "gens" => {
             if let Some(d) = &app.doc {
                 for g in &d.world.generators {
-                    eprintln!("GEN {} {:?} kind={} target={:?} objects={} alive={}", g.id, g.name, g.kind.type_name(), g.target, g.objects.len(), g.objects.iter().filter(|i| d.world.objects.get(**i).is_some()).count());
+                    let models: std::collections::HashSet<u32> = g.objects.iter().filter_map(|i| d.world.objects.get(*i)).map(|o| o.model).collect();
+                    eprintln!("GEN {} {:?} kind={} target={:?} objects={} alive={} models={}", g.id, g.name, g.kind.type_name(), g.target, g.objects.len(), g.objects.iter().filter(|i| d.world.objects.get(**i).is_some()).count(), models.len());
                 }
                 eprintln!("GENS total={} objects={}", d.world.generators.len(), d.world.objects.len());
             }
@@ -7103,6 +7159,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "keypointadd" if nums.len() >= 2 => app.add_keypoint(nums[0], nums[1]),
         "saveto" => { app.save(Some(std::path::PathBuf::from(arg.trim()))); }
+        "mapid" => { if let Some(d) = app.doc.as_mut() { d.world.meta.map_id = arg.trim().to_string(); } }
         "backupnow" => app.start_backup(true),
         "showset" if arg.starts_with("shapes") => app.show_shapes = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("lines") => app.show_lines = nums.first().is_some_and(|v| *v > 0.0),

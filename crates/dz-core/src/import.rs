@@ -152,6 +152,9 @@ fn objects_from_wrp(wrp: &Wrp, height: &Heightmap, sea: f32, db: &ModelDb) -> Ob
         let m3 = [[o.matrix[0], o.matrix[1], o.matrix[2]], [o.matrix[3], o.matrix[4], o.matrix[5]], [o.matrix[6], o.matrix[7], o.matrix[8]]];
         let (yaw, pitch, roll, scale) = angles(&m3);
         let (pitch, roll) = level_below(&info, pitch, roll, WRP_LEVEL_BELOW);
+        // A levelled model keeps its centre where the game has it, so it is written back to the
+        // same place and found there by what looks for it (map groups, the DayZ Editor).
+        let m3 = crate::objects::rotation(yaw, pitch, roll, scale);
         let c = info.center;
         let off = |k: usize| m3[0][k] * c[0] + m3[1][k] * c[1] + m3[2][k] * c[2];
         let (x, y, z) = (o.matrix[9] - off(0), o.matrix[10] - off(1) + sea, o.matrix[11] - off(2));
@@ -486,7 +489,8 @@ fn stitch_tiles(wrp: &Wrp, dir: &Path, job: &Job) -> Result<(RgbImage, MaskMap, 
         let mut parts = file.split('_');
         parts.next()?;
         let (c, r) = parts.next()?.split_once('-')?;
-        let slots = parts.map(|p| p.strip_prefix('L').and_then(|n| n.parse().ok())).collect();
+        // Binarised worlds have the names in lower case.
+        let slots = parts.map(|p| p.strip_prefix(['L', 'l']).and_then(|n| n.parse().ok())).collect();
         Some((c.parse().ok()?, r.parse().ok()?, slots))
     };
     // Tile slots: union of all per-cell variants of the tile.

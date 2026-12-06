@@ -16,6 +16,76 @@ pub fn new_project_dialog() -> Dialog {
     Dialog::NewProject(NewProject { name: "NewMap".into(), preset: 4, base: 60.0, folder: String::new(), real: false, place: Default::default() })
 }
 
+/// The worlds of the game on the work drive, looked for again when the drive changes or none
+/// were found.
+pub fn game_worlds(app: &App) -> Vec<dz_core::game_map::GameWorld> {
+    static FOUND: std::sync::Mutex<Option<(std::path::PathBuf, Vec<dz_core::game_map::GameWorld>)>> = std::sync::Mutex::new(None);
+    let drive = app.settings.tools.work_drive.clone();
+    let mut found = FOUND.lock().unwrap();
+    if found.as_ref().is_none_or(|(d, w)| *d != drive || w.is_empty()) {
+        *found = Some((drive.clone(), dz_core::game_map::find(&drive)));
+    }
+    found.as_ref().map(|(_, w)| w.clone()).unwrap_or_default()
+}
+
+/// The mods of the DayZ Editor Loader among the mods of DayZ, looked for again every few seconds.
+fn loader_mods(app: &App) -> dz_core::game_map::LoaderMods {
+    static FOUND: std::sync::Mutex<Option<(std::path::PathBuf, std::time::Instant, dz_core::game_map::LoaderMods)>> = std::sync::Mutex::new(None);
+    let dayz = app.settings.tools.dayz.clone();
+    let mut found = FOUND.lock().unwrap();
+    if found.as_ref().is_none_or(|(d, at, _)| *d != dayz || at.elapsed().as_secs() > 5) {
+        *found = Some((dayz.clone(), std::time::Instant::now(), dz_core::game_map::LoaderMods::find(&dayz)));
+    }
+    found.as_ref().map(|(_, _, m)| m.clone()).unwrap_or_default()
+}
+
+/// The choice of how the server puts the objects of a project on a map of the game.
+fn server_objects_choice(app: &mut App, ui: &mut egui::Ui) {
+    use dz_core::game_map::ServerObjects;
+    let Some(now) = app.doc.as_ref().and_then(|d| d.world.meta.game_map.as_ref()).map(|g| g.server) else { return };
+    let mut pick = now;
+    ui.radio_value(&mut pick, ServerObjects::ObjectSpawner, t("Object Spawner of the game")).on_hover_text(t("The game's own way: the objects are listed in a file of the mission named in cfggameplay.json. No mod is needed, but objects of the game cannot be hidden."));
+    ui.radio_value(&mut pick, ServerObjects::DayzEditor, t("DayZ Editor Loader (.dze)")).on_hover_text(t("A DayZ Editor file in the EditorFiles folder of the mission, placed by the DayZ Editor Loader mod with the Dabs Framework. It can hide objects of the game; then players need both mods too."));
+    if pick != now { app.set_server_objects(pick); }
+}
+
+/// How the server puts the objects on the map, in words, and whether the mods for it are there.
+fn server_objects_status(app: &App, ui: &mut egui::Ui) {
+    use dz_core::game_map::ServerObjects;
+    let Some(server) = app.doc.as_ref().and_then(|d| d.world.meta.game_map.as_ref()).map(|g| g.server) else { return };
+    let dim = |ui: &mut egui::Ui, text: String| { ui.label(RichText::new(text).small().color(theme::pal().text_dim)); };
+    match server {
+        ServerObjects::ObjectSpawner => dim(ui, tf("The server places the objects with the Object Spawner of the game, from {0} listed in cfggameplay.json. Objects of the game cannot be hidden this way.", &[dz_core::game_map::SPAWNER_FILE])),
+        ServerObjects::DayzEditor => {
+            dim(ui, tf("The server places the objects and hides the objects of the game listed in {0}, with the DayZ Editor Loader mod. Write and play starts it with the mod.", &[dz_core::game_map::DZE_FILE]));
+            let mods = loader_mods(app);
+            for (name, path) in [("DayZ Editor Loader", &mods.loader), ("Dabs Framework", &mods.framework)] {
+                match path {
+                    Some(p) => { ui.label(RichText::new(icons::with(icons::CHECK_CIRCLE, name)).small().color(theme::pal().text_dim)).on_hover_text(p.display().to_string()); }
+                    None => { ui.label(RichText::new(icons::with(icons::WARNING, &tf("{0}: not among the mods of DayZ. Subscribe to it on the Steam Workshop and start the DayZ launcher once.", &[name]))).small().color(theme::pal().warn)); }
+                }
+            }
+        }
+    }
+}
+
+/// The items of "New project on a game map": one for each world of the game found.
+pub fn game_world_items(app: &mut App, ui: &mut egui::Ui) {
+    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+    let worlds = game_worlds(app);
+    if worlds.is_empty() {
+        ui.weak(t("No worlds of the game found on the work drive."));
+        return;
+    }
+    ui.weak(t("Place objects for a server on a map of the game. Its ground and its own objects stay as they are."));
+    for g in worlds {
+        if ui.button(g.title()).on_hover_text(g.wrp.display().to_string()).clicked() {
+            ui.close_menu();
+            app.open_game_world(g);
+        }
+    }
+}
+
 /// The New project window set to make the map of a real place.
 pub fn real_place_dialog() -> Dialog {
     let mut d = new_project_dialog();
@@ -319,6 +389,7 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui) {
             ui.menu_button(t("File"), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); 
                 if ui.add(egui::Button::new(icons::with(icons::FILE_PLUS, &t("New project..."))).shortcut_text(keys.text(Action::NewProject))).clicked() { app.dialog = new_project_dialog(); ui.close_menu(); }
                 if ui.button(icons::with(icons::GLOBE_HEMISPHERE_EAST, &t("New project from a real place..."))).clicked() { app.dialog = real_place_dialog(); ui.close_menu(); }
+                ui.menu_button(icons::with(icons::MAP_TRIFOLD, &t("New project on a game map")), |ui| game_world_items(app, ui));
                 if ui.add(egui::Button::new(icons::with(icons::FOLDER_OPEN, &t("Open project..."))).shortcut_text(keys.text(Action::Open))).clicked() { ui.close_menu(); app.pick_and_open(); }
                 ui.menu_button(icons::with(icons::CLOCK, &t("Recent projects")), |ui| {
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
@@ -418,13 +489,23 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui) {
             });
             ui.menu_button(t("Build"), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); 
                 ui.add_enabled_ui(has, |ui| {
-                    if ui.button(t("Export files for the PBO")).clicked() { ui.close_menu(); app.export_map(false); }
-                    if ui.button(t("Export with Terrain Builder sources")).clicked() { ui.close_menu(); app.export_map(true); }
-                    if ui.add(egui::Button::new(icons::with(icons::HAMMER, &t("Build PBO"))).shortcut_text(keys.text(Action::Build))).clicked() { ui.close_menu(); app.build(false); }
-                    if ui.add(egui::Button::new(icons::with(icons::PLAY, &t("Build and play"))).shortcut_text(keys.text(Action::Play))).clicked() { ui.close_menu(); app.build(true); }
+                    // A world of the game is not built: the placed objects go into the server mission.
+                    let game = app.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some());
+                    ui.add_enabled_ui(!game, |ui| {
+                        if ui.button(t("Export files for the PBO")).clicked() { ui.close_menu(); app.export_map(false); }
+                        if ui.button(t("Export with Terrain Builder sources")).clicked() { ui.close_menu(); app.export_map(true); }
+                    });
+                    let (build, play) = if game { (t("Write the server mission"), t("Write the mission and play")) } else { (t("Build PBO"), t("Build and play")) };
+                    if ui.add(egui::Button::new(icons::with(icons::HAMMER, &build)).shortcut_text(keys.text(Action::Build))).clicked() { ui.close_menu(); app.build(false); }
+                    if ui.add(egui::Button::new(icons::with(icons::PLAY, &play)).shortcut_text(keys.text(Action::Play))).clicked() { ui.close_menu(); app.build(true); }
+                    if game {
+                        ui.menu_button(icons::with(icons::CUBE, &t("Server objects")), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); server_objects_choice(app, ui); });
+                    }
                     ui.separator();
-                    if ui.button(icons::with(icons::LIST_CHECKS, &t("Check the map"))).clicked() { ui.close_menu(); crate::map_check::run(app, None); }
-                    if ui.button(t("Generate navmesh...")).clicked() { ui.close_menu(); app.generate_navmesh(); }
+                    ui.add_enabled_ui(!game, |ui| {
+                        if ui.button(icons::with(icons::LIST_CHECKS, &t("Check the map"))).clicked() { ui.close_menu(); crate::map_check::run(app, None); }
+                        if ui.button(t("Generate navmesh...")).clicked() { ui.close_menu(); app.generate_navmesh(); }
+                    });
                 });
             });
             crate::team_ui::menu(app, ui);
@@ -568,6 +649,11 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
         let named = wide > 1700.0;
         centred(ui, "modes", |ui| theme::tool_group(ui, |ui| {
             for (m, icon, name, action) in MODES {
+                // Modes a map of the game cannot use stay in sight, greyed, with the reason.
+                if let Some(why) = app.mode_locked(m) {
+                    ui.add_enabled_ui(false, |ui| mode_button(ui, false, icon, named.then(|| t(name)).as_deref(), String::new())).inner.on_disabled_hover_text(format!("{}\n{why}", t(name)));
+                    continue;
+                }
                 if !app.mode_enabled(m) { continue; }
                 if mode_button(ui, app.mode == m, icon, named.then(|| t(name)).as_deref(), format!("{}\n{}", t(name), keys.tip(action))).clicked() { app.mode = m; }
             }
@@ -639,10 +725,16 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let free = has && app.task.is_none();
+            let game = app.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some());
+            let (build_tip, play_tip) = if game {
+                (t("Write the server mission with the placed objects"), t("Write the server mission and start the game on it"))
+            } else {
+                (t("Export and binarise the PBO"), t("Export, binarise and start the map in DayZ"))
+            };
             let size = vec2(0.0, 32.0);
             centred(ui, "play", |ui| if app.session.is_some() {
                 if ui.add(egui::Button::new(RichText::new(format!("{}  {}", icons::STOP, t("Stop"))).size(13.5).color(Color32::WHITE)).fill(theme::pal().error).stroke(egui::Stroke::NONE).min_size(size).corner_radius(4)).clicked() { app.stop_session(); }
-            } else if ui.add_enabled(free, egui::Button::new(RichText::new(format!("{}  {}", icons::PLAY, t("Play"))).size(13.5).strong().color(Color32::WHITE)).fill(theme::pal().play).stroke(egui::Stroke::NONE).min_size(size).corner_radius(4)).on_hover_text(format!("{}\n{}", keys.tip(Action::Play), t("Export, binarise and start the map in DayZ"))).clicked() {
+            } else if ui.add_enabled(free, egui::Button::new(RichText::new(format!("{}  {}", icons::PLAY, t("Play"))).size(13.5).strong().color(Color32::WHITE)).fill(theme::pal().play).stroke(egui::Stroke::NONE).min_size(size).corner_radius(4)).on_hover_text(format!("{}\n{}", keys.tip(Action::Play), play_tip)).clicked() {
                 app.build(true);
             });
             // The key of Build, faint after its name.
@@ -651,7 +743,7 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
             let key = keys.text(Action::Build);
             if !key.is_empty() { text.append(&key, 8.0, egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: theme::pal().text_dim, valign: egui::Align::Center, ..Default::default() }); }
             let build = egui::Button::new(text).fill(theme::pal().control_fill).stroke(egui::Stroke::new(1.0_f32, theme::pal().control)).min_size(size).corner_radius(4);
-            centred(ui, "build", |ui| if ui.add_enabled(free, build).on_hover_text(format!("{}\n{}", keys.tip(Action::Build), t("Export and binarise the PBO"))).clicked() { app.build(false); });
+            centred(ui, "build", |ui| if ui.add_enabled(free, build).on_hover_text(format!("{}\n{}", keys.tip(Action::Build), build_tip)).clicked() { app.build(false); });
             // The views: words on a plate, the chosen one grey.
             centred(ui, "views", |ui| view_switch(app, ui, &keys));
         });
@@ -946,7 +1038,8 @@ fn select_mode(app: &mut App, ui: &mut egui::Ui) {
         let w = ui.available_width();
         if ui.add_enabled(!app.selection.is_empty(), egui::Button::new(icons::with(icons::ARROW_LINE_DOWN, &t("Align to the ground"))).min_size(vec2(w, 24.0))).on_hover_text(t("Tilts the selected objects to the ground under them now.")).clicked() { app.align_selection_to_ground(); }
     });
-    section(ui, &icons::with(icons::STACK, &t("Terrain under objects")), false, |ui| {
+    // The ground of a map of the game stays as the game has it.
+    if !app.ground_locked() { section(ui, &icons::with(icons::STACK, &t("Terrain under objects")), false, |ui| {
         about(ui, &t("A modifier levels the ground under the object and follows it. The sculpted terrain stays untouched."));
         let mut changed = pad_sliders(app, ui);
         if theme::check_row(ui, &mut app.place.pad_follow, t("The ground follows the height of the object")).on_hover_text(t("The ground is levelled to the height the object stands at and comes up or down with it. The object keeps a height of its own, so lifting the ground does not lift it again.")).changed() {
@@ -961,7 +1054,7 @@ fn select_mode(app: &mut App, ui: &mut egui::Ui) {
             changed = false;
         }
         if changed { app.update_selected_pads(); }
-    });
+    }); }
     shortcuts(ui, |ui| {
         let k = &app.settings.keys;
         key_hints(ui, &[
@@ -1644,10 +1737,10 @@ fn place_mode(app: &mut App, ui: &mut egui::Ui) {
             (None, false) => (app.place.random_yaw, app.place.align, app.place.scale_min, app.place.scale_max) = (random, align, lo, hi),
         }
     });
-    section(ui, &icons::with(icons::STACK, &t("Terrain under objects")), false, |ui| {
+    if !app.ground_locked() { section(ui, &icons::with(icons::STACK, &t("Terrain under objects")), false, |ui| {
         theme::check_row(ui, &mut app.place.auto_pad, t("Level the ground when placing"));
         slider(ui, &t("Blend"), &mut app.place.pad_falloff, 0.0..=60.0, false);
-    });
+    }); }
     if app.place.brush {
         shortcuts(ui, |ui| brush_hints(app, ui, Some("Remove objects"), false, true, false));
     } else {
@@ -2686,6 +2779,7 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
     let active = doc.world.target_layer();
     let has_selection = !app.selection.is_empty();
     let mut layer_action = None;
+    let mut show_hidden_layer = None;
     // In team work: whose things are shown, and who made each.
     let team = crate::team_ui::active(app);
     let by = |who: &str| if team && !who.is_empty() { format!("  · {who}") } else { String::new() };
@@ -2912,7 +3006,12 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     if theme::row_switch(ui, l.visible, icons::EYE, icons::EYE_SLASH, t("Visible")).clicked() { layer_action = Some(LayerAction::Visible(id)); }
-                    if theme::row_switch(ui, l.editable, icons::PENCIL_SIMPLE, icons::PENCIL_SIMPLE_SLASH, t("Editable")).clicked() { layer_action = Some(LayerAction::Editable(id)); }
+                    if l.game && l.hidden {
+                        ui.add_sized(vec2(18.0, 18.0), egui::Label::new(RichText::new(icons::PROHIBIT).color(theme::pal().warn))).on_hover_text(t("Objects of the game the server hides, with the DayZ Editor Loader. Show the layer to see them; right-click one in the view to put it back."));
+                    } else if l.game {
+                        // The objects of the game's own world: never changed or exported.
+                        ui.add_sized(vec2(18.0, 18.0), egui::Label::new(RichText::new(icons::LOCK_SIMPLE).color(theme::pal().text_dim))).on_hover_text(t("Objects of the game. They stay as the game has them and are not exported."));
+                    } else if theme::row_switch(ui, l.editable, icons::PENCIL_SIMPLE, icons::PENCIL_SIMPLE_SLASH, t("Editable")).clicked() { layer_action = Some(LayerAction::Editable(id)); }
                     // A layer of someone else in team work: locked until unlocked here.
                     if foreign[i] || unlocked[i] {
                         let (icon, tip) = if foreign[i] {
@@ -2935,10 +3034,20 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                     if !layer_open[i] { text = text.weak(); }
                     if !l.export { text = text.italics(); }
                     let row = theme::list_row(ui, active == id, icons::STACK, theme::pal().kind_layer, text, &counts.get(i).copied().unwrap_or(0).to_string()).on_hover_text(t("Click: active layer (new objects go here). Ctrl+click: turn editing on or off."));
-                    if row.clicked() {
+                    if row.clicked() && !l.game {
                         layer_action = Some(if ui.input(|i| i.modifiers.command) { LayerAction::Editable(id) } else { LayerAction::Active(id) });
                     }
-                    row.context_menu(|ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); 
+                    row.context_menu(|ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                        if l.game {
+                            if l.hidden {
+                                ui.weak(t("Objects of the game the server hides, with the DayZ Editor Loader."));
+                                if ui.button(icons::with(icons::EYE, &t("Show all on the server again"))).clicked() { show_hidden_layer = Some(id); ui.close_menu(); }
+                            } else {
+                                ui.weak(t("Objects of the game. They stay as the game has them and are not exported."));
+                            }
+                            if ui.button(t("Rename")).clicked() { start_rename = Some((id, l.name.clone())); ui.close_menu(); }
+                            return;
+                        }
                         if ui.button(t("Edit only this layer")).clicked() { layer_action = Some(LayerAction::Solo(id)); ui.close_menu(); }
                         if ui.button(t("Select objects")).clicked() { layer_action = Some(LayerAction::Select(id)); ui.close_menu(); }
                         if ui.add_enabled(has_selection, egui::Button::new(t("Move selection here"))).clicked() { layer_action = Some(LayerAction::MoveSelection(id)); ui.close_menu(); }
@@ -3005,6 +3114,10 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
     if let Some(m) = select_model {
         let shift = ui.input(|i| i.modifiers.shift);
         app.select_model(m, if shift { crate::app::Pick::Add } else { crate::app::Pick::Replace });
+    }
+    if let Some(l) = show_hidden_layer {
+        let ids: Vec<u32> = app.doc.as_ref().map(|d| d.world.objects.iter().filter(|(_, o)| o.layer() == l).map(|(id, _)| id).collect()).unwrap_or_default();
+        app.hide_game_objects(&ids, false);
     }
     if let Some(a) = layer_action {
         if matches!(a, LayerAction::Rename(..)) { app.layer_rename = None; }
@@ -3543,13 +3656,28 @@ pub(crate) fn build_tab(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(4.0);
             let free = app.doc.is_some() && app.task.is_none();
             // The steps in order, each with what it does; a later step does the earlier ones too.
+            let game = app.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some());
+            if game {
+                ui.label(RichText::new(t("Server objects")).strong());
+                server_objects_choice(app, ui);
+                server_objects_status(app, ui);
+                ui.add_space(6.0);
+            }
             egui::Grid::new("build_steps_grid").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-                let steps: [(&str, &str, u8); 3] = [
-                    ("1. Export files", "Writes the terrain, surfaces, objects and config the PBO is made of.", 0),
-                    ("2. Build PBO", "Exports, then packs the map with DayZ Tools.", 1),
-                    ("3. Build and play", "Builds, then starts a server with the map, and the game if chosen below.", 2),
-                ];
-                for (name, what, k) in steps {
+                // A world of the game is not built: the placed objects go into the server mission.
+                let steps: &[(&str, &str, u8)] = if game {
+                    &[
+                        ("1. Write the mission", "Writes the server mission of this world with the placed objects, as chosen under Server objects.", 1),
+                        ("2. Write and play", "Writes the mission, then starts a server on it, and the game if chosen below.", 2),
+                    ]
+                } else {
+                    &[
+                        ("1. Export files", "Writes the terrain, surfaces, objects and config the PBO is made of.", 0),
+                        ("2. Build PBO", "Exports, then packs the map with DayZ Tools.", 1),
+                        ("3. Build and play", "Builds, then starts a server with the map, and the game if chosen below.", 2),
+                    ]
+                };
+                for &(name, what, k) in steps {
                     let text = if k == 2 { RichText::new(icons::with(icons::PLAY, &t(name))).color(theme::pal().on_accent) } else { RichText::new(t(name)) };
                     let button = if k == 2 { egui::Button::new(text).fill(theme::pal().accent) } else { egui::Button::new(text) };
                     if ui.add_enabled(free, button.min_size(vec2(150.0, 0.0))).clicked() {

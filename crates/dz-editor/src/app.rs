@@ -610,6 +610,8 @@ pub struct App {
     pub selection: BTreeSet<u32>,
     /// Objects temporarily hidden in the view during this session (not saved to the project).
     pub hidden_objects: std::collections::HashSet<u32>,
+    /// The object of the game a right click found, on a map of the game.
+    pub game_pick: Option<u32>,
     pub selected_modifier: Option<u64>,
     pub selection_rev: u64,
     /// The selection the outliner last scrolled to.
@@ -811,7 +813,7 @@ impl App {
             camera: Camera { pos: [0.0, 300.0, 0.0], yaw: 0.8, pitch: -0.4, fov: settings.fov.clamp(20.0, 120.0).to_radians(), speed: camera_speed },
             top_center: [0.0, 0.0], top_mpp: 8.0, view3: Default::default(), view2: Default::default(), view_mini: Default::default(), road_joins: Default::default(),
             impostor_fits: HashMap::new(), sat: Default::default(), mask_tool: Default::default(), applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
-            selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), modifiers_now: egui::Modifiers::NONE, cursor_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], detached: false,
+            selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), modifiers_now: egui::Modifiers::NONE, cursor_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), key_capture: None, focus_search: false, pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, preset_folder: None, sampling: None, lib_dirty: false, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(),
             last_autosave: Instant::now(), saved_at: None, pending_save: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
             settings,
@@ -2183,6 +2185,39 @@ impl App {
         self.upload_mask(None);
     }
 
+    /// Hides objects of the game on the server (`hide`), or shows them again. One undo step.
+    pub fn hide_game_objects(&mut self, ids: &[u32], hide: bool) {
+        let Some(doc) = &mut self.doc else { return };
+        let change = dz_core::game_map::set_hidden(&mut doc.world, ids, hide);
+        if change.is_empty() { return; }
+        // A layer made for them just now gets its name in the language of the editor.
+        for l in doc.world.object_layers.iter_mut().filter(|l| l.hidden && l.name == dz_core::game_map::HIDDEN_LAYER) {
+            l.name = t("Hidden objects of the game");
+        }
+        let n = change.len().to_string();
+        doc.history.push(if hide { t("Hide objects of the game") } else { t("Show objects of the game") }, Change::Objects(change));
+        doc.dirty.objects = true;
+        self.outliner_rev += 1;
+        let spawner = doc.world.meta.game_map.as_ref().is_some_and(|g| g.server == dz_core::game_map::ServerObjects::ObjectSpawner);
+        if !hide {
+            self.info(tf("{0} objects of the game shown again", &[&n]));
+        } else if spawner {
+            self.warn(tf("{0} objects of the game hidden. The Object Spawner cannot hide them on the server: choose the DayZ Editor Loader in Build > Server objects.", &[&n]));
+        } else {
+            self.info(tf("{0} objects of the game hidden. The DayZ Editor Loader hides them on the server; turn on the layer of hidden objects to see them again.", &[&n]));
+        }
+    }
+
+    /// Sets how the server puts the objects of a project on a map of the game.
+    pub fn set_server_objects(&mut self, server: dz_core::game_map::ServerObjects) {
+        let Some(doc) = &mut self.doc else { return };
+        let Some(g) = doc.world.meta.game_map.as_mut() else { return };
+        if g.server != server {
+            g.server = server;
+            doc.history.revision += 1;
+        }
+    }
+
     /// Adds objects made by a generator on a `lite` copy of the world.
     pub fn merge_generated(&mut self, label: &str, models: Vec<String>, objects: Vec<Obj>) -> Vec<u32> {
         let Some(doc) = &mut self.doc else { return Vec::new() };
@@ -2439,7 +2474,20 @@ impl App {
 
     /// Whether a mode is offered: those of experimental features only when they are turned on.
     pub fn mode_enabled(&self, m: Mode) -> bool {
-        m != Mode::Mission || self.settings.experimental
+        (m != Mode::Mission || self.settings.experimental) && self.mode_locked(m).is_none()
+    }
+
+    /// The project is on a map of the game: its ground, surfaces and satellite image are the
+    /// game's and stay as they are.
+    pub fn ground_locked(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some())
+    }
+
+    /// Why a mode cannot be used on this project, when it cannot.
+    pub fn mode_locked(&self, m: Mode) -> Option<String> {
+        (self.ground_locked() && matches!(m, Mode::Landscape | Mode::Paint | Mode::Satellite | Mode::Lines)).then(|| {
+            t("A map of the game keeps its ground, surfaces, satellite image and roads as the game has them, as the game loads its own map. You can make the mission and place objects, by hand or with generators; the server puts them on the map.")
+        })
     }
 
     /// A pick in the view or the outliner takes the details over from the asset browser.
@@ -3076,6 +3124,7 @@ impl App {
     }
 
     pub fn set_modifiers(&mut self, label: &str, f: impl FnOnce(&mut Vec<dz_core::world::TerrainModifier>)) {
+        if self.ground_locked() { return; }
         let Some(doc) = &mut self.doc else { return };
         let before = doc.world.modifiers.clone();
         f(&mut doc.world.modifiers);
@@ -3115,6 +3164,7 @@ impl App {
     }
 
     pub fn add_pads(&mut self, ids: &[u32], falloff: f32) {
+        if self.ground_locked() { return; }
         let Some(doc) = &mut self.doc else { return };
         let before = doc.world.modifiers.clone();
         let mut added = 0;
@@ -3727,6 +3777,27 @@ impl App {
         });
     }
 
+    /// Opens a world of the game (Chernarus, Livonia...) as a new project to place objects for
+    /// the server on.
+    pub fn open_game_world(&mut self, game: dz_core::game_map::GameWorld) {
+        let (db, drive) = (self.db.clone(), self.settings.tools.work_drive.clone());
+        let title = game.title();
+        self.spawn(tf("Opening {0}", &[&title]), move |job| {
+            let mut w = dz_core::game_map::open(&game, &drive, &db, job)?;
+            translate_object_groups(&mut w);
+            let active = w.active_layer as usize;
+            if let Some(l) = w.object_layers.get_mut(active) {
+                l.name = t(&l.name);
+            }
+            let missing = dz_core::import::layers_without_surface(&w, db.root());
+            Ok(Box::new(move |app: &mut App| {
+                app.open_world(w, None);
+                app.warn_layers_without_surface(&missing);
+                app.info(tf("{0} is open as the game has it. Objects you place go to the server with Build (F7); the ground, the surfaces and the objects of the game stay as they are, so Sculpt, Paint, Roads and Satellite are off.", &[&title]));
+            }) as Finish)
+        });
+    }
+
     pub fn import_wrp(&mut self) {
         let Some(f) = rfd::FileDialog::new().add_filter("WRP", &["wrp"]).pick_file() else { return };
         let db = self.db.clone();
@@ -3842,6 +3913,20 @@ impl App {
         let classes = crate::mission_ui::class_index(self);
         let work_drive = self.settings.tools.work_drive.clone();
         let layer_name = f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "DayZ Editor".into());
+        // On a map of the game the objects the file hides are hidden here too.
+        if let Some(doc) = self.doc.as_mut().filter(|d| d.world.meta.game_map.is_some()) {
+            let hidden = dz_core::dayz_editor::parse_hidden(&std::fs::read(&f).unwrap_or_default());
+            if !hidden.is_empty() {
+                let (change, missing) = dz_core::game_map::hide_listed(&mut doc.world, &self.db, &hidden);
+                let found = change.len();
+                if found > 0 {
+                    doc.history.push(t("Hide objects of the game"), Change::Objects(change));
+                    doc.dirty.objects = true;
+                }
+                self.info(tf("{0} objects of the game hidden as the file hides them; {1} not found on this map", &[&found.to_string(), &missing.to_string()]));
+            }
+        }
+        let db = self.db.clone();
         self.import_into_project(t("Import DayZ Editor / Object Spawner"), move |w, a, _| {
             let loaded = if classes.is_none() {
                 let root = PathBuf::from(&work_drive);
@@ -3851,7 +3936,7 @@ impl App {
             };
             let cls = classes.as_deref().or(loaded.as_ref());
             let bytes = std::fs::read(&f)?;
-            let (list, missing) = dz_core::dayz_editor::parse_dayz_objects(&bytes, w, a, cls)?;
+            let (list, missing) = dz_core::dayz_editor::parse_dayz_objects(&bytes, w, &db, a, cls)?;
             if !list.is_empty() {
                 let layer = w.add_object_layer(&layer_name);
                 for mut o in list {
@@ -3907,6 +3992,10 @@ impl App {
 
     pub fn export_map(&mut self, source: bool) {
         let Some(doc) = &self.doc else { return };
+        if doc.world.meta.game_map.is_some() {
+            self.warn(t("A world of the game is not exported as a map: Build (F7) writes the placed objects into the server mission."));
+            return;
+        }
         let (w, db, opts) = (doc.world.clone(), self.db.clone(), self.export_options(source));
         self.bottom = BottomTab::Build;
         self.spawn(t("Exporting map"), move |job| {
@@ -3918,6 +4007,11 @@ impl App {
     /// Export, binarise and optionally start the game.
     /// Builds the map (and plays it), after the map check when it is turned on.
     pub fn build(&mut self, run: bool) {
+        // A world of the game is not built: what is placed on it goes to the server.
+        if self.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some()) {
+            self.build_on_game_world(run);
+            return;
+        }
         if self.settings.check_before_build {
             crate::map_check::run(self, Some(run));
         } else {
@@ -3928,6 +4022,10 @@ impl App {
     /// Builds the map (and plays it) without checking it first.
     pub fn build_checked(&mut self, run: bool) {
         let Some(doc) = &self.doc else { return };
+        if doc.world.meta.game_map.is_some() {
+            self.build_on_game_world(run);
+            return;
+        }
         let problems = self.settings.tools.check();
         if !problems.is_empty() {
             for p in problems {
@@ -3968,6 +4066,82 @@ impl App {
         });
     }
 
+    /// Writes the test mission of a project on a world of the game, with the placed objects as
+    /// an Object Spawner file, and optionally starts the game on it.
+    fn build_on_game_world(&mut self, run: bool) {
+        let Some(doc) = &self.doc else { return };
+        let problems = self.settings.tools.check();
+        if !problems.is_empty() {
+            for p in problems {
+                self.error(p);
+            }
+            return;
+        }
+        let mut w = doc.world.export_copy(false);
+        w.mission = doc.world.mission.clone();
+        // The generators keep what they removed, which the server hides.
+        w.generators = doc.world.generators.clone();
+        let server = w.meta.game_map.as_ref().map(|g| g.server).unwrap_or_default();
+        let paths = self.settings.tools.clone();
+        let (client, mut mods) = (self.settings.with_client, self.settings.extra_mods.clone());
+        // The DayZ Editor Loader runs on the server and, to hide things, in the game too.
+        if run && server == dz_core::game_map::ServerObjects::DayzEditor {
+            let found = dz_core::game_map::LoaderMods::find(&paths.dayz);
+            let Some(loader) = found.mods() else {
+                self.error(t("The DayZ Editor Loader mod or the Dabs Framework it needs is not among the mods of DayZ. Subscribe to both on the Steam Workshop and start the DayZ launcher once, or choose the Object Spawner in Build > Server objects."));
+                return;
+            };
+            mods = [mods.trim().trim_end_matches(';'), &loader].iter().filter(|m| !m.is_empty()).copied().collect::<Vec<_>>().join(";");
+        }
+        let db = self.db.clone();
+        let classes = crate::mission_ui::class_index(self);
+        self.bottom = BottomTab::Build;
+        self.spawn(if run { t("Building and starting map") } else { t("Building map") }, move |job| {
+            let loaded = if classes.is_none() && paths.work_drive.is_dir() {
+                job.stage("Reading the classes of the game");
+                Some(dz_core::mission::classes::ClassIndex::scan_work_drive(&paths.work_drive))
+            } else {
+                None
+            };
+            // Snow on buildings and folders chosen to be packed go into a mod of the project,
+            // which the server and the players load beside the game's map.
+            job.stage("Making the snow models");
+            let made = dz_core::snow::write_models(&w, &db, &paths.work_drive)?;
+            if made > 0 {
+                job.log(format!("{made} snow models made again in {}.", dz_core::snow::FOLDER));
+            }
+            let map_mod = dz_core::build::build_game_map_mod(&paths, &w.meta.map_id, &w.meta.build_folders, job)?;
+            job.stage("Writing the mission");
+            let (mission, files) = dz_core::game_map::write_mission(&w, &paths, &db, classes.as_deref().or(loaded.as_ref()), job)?;
+            job.log(format!("{}: {} objects placed and {} hidden in {}", mission.display(), files.placed, files.hidden, files.file));
+            let session = if run {
+                let id = mission.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                Some(dz_core::build::launch_mission(&paths, &mission, map_mod.as_deref(), &data_dir().join("session").join(&id), client, &mods, job)?)
+            } else {
+                None
+            };
+            Ok(Box::new(move |app: &mut App| {
+                app.session = session;
+                if let Some(m) = &map_mod {
+                    app.info(tf("The mod {0} holds the snow and the packed folders of the project. The server and the players load it beside the game's map.", &[&m.display().to_string()]));
+                }
+                let file = mission.join(files.file).display().to_string();
+                let placed = files.placed.to_string();
+                match server {
+                    dz_core::game_map::ServerObjects::ObjectSpawner => {
+                        app.info(tf("Object Spawner: {0} objects written to {1}. On your server, copy that file to the mission folder, add it to objectSpawnersArr in cfggameplay.json and set enableCfgGameplayFile = 1 in the server config.", &[&placed, &file]));
+                        if files.not_hidden > 0 {
+                            app.warn(tf("{0} objects of the game stay on the server: the Object Spawner cannot hide them. Choose the DayZ Editor Loader in Build > Server objects.", &[&files.not_hidden.to_string()]));
+                        }
+                    }
+                    dz_core::game_map::ServerObjects::DayzEditor => {
+                        app.info(tf("DayZ Editor Loader: {0} objects placed and {1} objects of the game hidden by {2}. On your server, copy that file to EditorFiles in the mission folder and run the server with the DayZ Editor Loader and Dabs Framework mods; players need them too when objects are hidden.", &[&placed, &files.hidden.to_string(), &file]));
+                    }
+                }
+            }) as Finish)
+        });
+    }
+
     pub fn stop_session(&mut self) {
         if let Some(mut s) = self.session.take() {
             let _ = s.server.kill();
@@ -3980,6 +4154,10 @@ impl App {
 
     pub fn generate_navmesh(&mut self) {
         let Some(doc) = &self.doc else { return };
+        if doc.world.meta.game_map.is_some() {
+            self.warn(t("A world of the game has its navmesh already."));
+            return;
+        }
         let paths = self.settings.tools.clone();
         let id = doc.world.meta.map_id.clone();
         let spawn = doc.world.meta.spawn;

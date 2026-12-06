@@ -19,6 +19,7 @@ pub mod find;
 pub mod forest_brush;
 pub mod fsutil;
 pub mod gen;
+pub mod game_map;
 pub mod ground_parts;
 pub mod goto;
 pub mod import;

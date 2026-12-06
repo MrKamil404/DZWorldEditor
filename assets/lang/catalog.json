@@ -69,6 +69,11 @@
   "pl": "1. Eksportuj pliki",
   "ru": "1. Экспорт файлов"
  },
+ "1. Write the mission": {
+  "de": "1. Mission schreiben",
+  "pl": "1. Zapisz misję",
+  "ru": "1. Записать миссию"
+ },
  "10 m pixels. CC BY 4.0: may be published, if the attribution is given.": {
   "de": "10-m-Pixel. CC BY 4.0: darf veröffentlicht werden, wenn die Quelle genannt wird.",
   "pl": "Piksele 10 m. CC BY 4.0: można publikować, podając autorów.",
@@ -78,6 +83,11 @@
   "de": "2. PBO erstellen",
   "pl": "2. Zbuduj PBO",
   "ru": "2. Собрать PBO"
+ },
+ "2. Write and play": {
+  "de": "2. Schreiben und spielen",
+  "pl": "2. Zapisz i graj",
+  "ru": "2. Записать и играть"
  },
  "2D view": {
   "de": "2D-Ansicht",
@@ -103,6 +113,11 @@
   "de": "3D-Sichtweite",
   "pl": "Zasięg widoku 3D",
   "ru": "Дальность 3D-вида"
+ },
+ "A DayZ Editor file in the EditorFiles folder of the mission, placed by the DayZ Editor Loader mod with the Dabs Framework. It can hide objects of the game; then players need both mods too.": {
+  "de": "Eine DayZ-Editor-Datei im Ordner EditorFiles der Mission, deren Objekte die Mod DayZ Editor Loader mit dem Dabs Framework aufstellt. Sie kann Objekte des Spiels ausblenden; dann brauchen auch die Spieler beide Mods.",
+  "pl": "Plik DayZ Editor w folderze EditorFiles misji, z którego obiekty stawia mod DayZ Editor Loader razem z Dabs Framework. Może ukrywać obiekty gry; wtedy gracze też potrzebują obu modów.",
+  "ru": "Файл DayZ Editor в папке EditorFiles миссии; объекты из него ставит мод DayZ Editor Loader вместе с Dabs Framework. Он может скрывать объекты игры; тогда оба мода нужны и игрокам."
  },
  "A PAA, or an image (PNG, TGA, JPG) that is converted, brought to sides of powers of two": {
   "de": "Ein PAA oder ein Bild (PNG, TGA, JPG), das umgewandelt und auf Zweierpotenzen gebracht wird",
@@ -229,6 +244,11 @@
   "pl": "Lista obiektów do importu w Terrain Builderze.",
   "ru": "Список объектов, который импортирует Terrain Builder."
  },
+ "A map of the game keeps its ground, surfaces, satellite image and roads as the game has them, as the game loads its own map. You can make the mission and place objects, by hand or with generators; the server puts them on the map.": {
+  "de": "Eine Karte des Spiels behält Gelände, Oberflächen, Satellitenbild und Straßen so, wie das Spiel sie hat, denn das Spiel lädt seine eigene Karte. Du kannst die Mission erstellen und Objekte setzen, von Hand oder mit Generatoren; der Server stellt sie auf die Karte.",
+  "pl": "Mapa gry zachowuje teren, powierzchnie, zdjęcie satelitarne i drogi takie, jakie ma gra, bo gra wczytuje własną mapę. Możesz tworzyć misję i stawiać obiekty, ręcznie lub generatorami; serwer stawia je na mapie.",
+  "ru": "Карта игры сохраняет рельеф, поверхности, спутниковый снимок и дороги такими, какие они в игре, потому что игра загружает свою карту. Можно делать миссию и ставить объекты, вручную или генераторами; сервер ставит их на карту."
+ },
  "A metre of bridge counts as this many metres of road. Lower it when cheap earthworks lead the road down into valleys instead of over them.": {
   "de": "Ein Meter Brücke zählt so viele Meter Straße. Senken, wenn billige Erdarbeiten die Straße in Täler statt darüber führen.",
   "pl": "Metr mostu liczy się jak tyle metrów drogi. Zmniejsz, gdy tanie roboty ziemne sprowadzają drogę w doliny zamiast nad nimi.",
@@ -353,6 +373,16 @@
   "de": "Ein eigenes Fenster, das außerhalb des Programms und auf einem anderen Bildschirm stehen kann",
   "pl": "Osobne okno, które może wyjść poza program i na inny ekran",
   "ru": "Отдельное окно, которое можно вынести за пределы программы на другой экран"
+ },
+ "A world of the game has its navmesh already.": {
+  "de": "Eine Welt des Spiels hat ihr Navmesh bereits.",
+  "pl": "Świat gry ma już swój navmesh.",
+  "ru": "У мира игры уже есть свой navmesh."
+ },
+ "A world of the game is not exported as a map: Build (F7) writes the placed objects into the server mission.": {
+  "de": "Eine Welt des Spiels wird nicht als Karte exportiert: Build (F7) schreibt die platzierten Objekte in die Servermission.",
+  "pl": "Świata gry nie eksportuje się jako mapy: Build (F7) zapisuje postawione obiekty do misji serwera.",
+  "ru": "Мир игры не экспортируется как карта: Build (F7) записывает расставленные объекты в миссию сервера."
  },
  "A zone at each key point of the kinds ticked, in the file and territory of the zone tool.": {
   "de": "Eine Zone an jedem Schlüsselpunkt der gewählten Arten, in Datei und Territorium des Zonenwerkzeugs.",
@@ -1484,10 +1514,35 @@
   "pl": "Oparty na silnikach DayZForests i DayZ Road Studio.",
   "ru": "Создан на движках DayZForests и DayZ Road Studio."
  },
+ "DayZ Editor Loader (.dze)": {
+  "de": "DayZ Editor Loader (.dze)",
+  "pl": "DayZ Editor Loader (.dze)",
+  "ru": "DayZ Editor Loader (.dze)"
+ },
+ "DayZ Editor Loader: {0} objects placed and {1} objects of the game hidden by {2}. On your server, copy that file to EditorFiles in the mission folder and run the server with the DayZ Editor Loader and Dabs Framework mods; players need them too when objects are hidden.": {
+  "de": "DayZ Editor Loader: {2} stellt {0} Objekte auf und blendet {1} Objekte des Spiels aus. Kopiere diese Datei auf deinem Server nach EditorFiles im Missionsordner und starte den Server mit den Mods DayZ Editor Loader und Dabs Framework; sind Objekte ausgeblendet, brauchen auch die Spieler sie.",
+  "pl": "DayZ Editor Loader: {0} obiektów stawia i {1} obiektów gry ukrywa plik {2}. Na swoim serwerze skopiuj ten plik do EditorFiles w folderze misji i uruchom serwer z modami DayZ Editor Loader i Dabs Framework; gdy obiekty są ukryte, gracze też ich potrzebują.",
+  "ru": "DayZ Editor Loader: файл {2} ставит {0} объектов и скрывает {1} объектов игры. На своём сервере скопируйте этот файл в EditorFiles в папке миссии и запустите сервер с модами DayZ Editor Loader и Dabs Framework; если объекты скрыты, они нужны и игрокам."
+ },
  "Free software under the GNU GPL version 3, with no warranty.": {
   "de": "Freie Software unter der GNU GPL Version 3, ohne Gewährleistung.",
   "pl": "Wolne oprogramowanie na licencji GNU GPL w wersji 3, bez żadnej gwarancji.",
   "ru": "Свободная программа под лицензией GNU GPL версии 3, без каких-либо гарантий."
+ },
+ "Hidden objects of the game": {
+  "de": "Ausgeblendete Objekte des Spiels",
+  "pl": "Ukryte obiekty gry",
+  "ru": "Скрытые объекты игры"
+ },
+ "Hide objects of the game": {
+  "de": "Objekte des Spiels ausblenden",
+  "pl": "Ukryj obiekty gry",
+  "ru": "Скрыть объекты игры"
+ },
+ "Hide on the server": {
+  "de": "Auf dem Server ausblenden",
+  "pl": "Ukryj na serwerze",
+  "ru": "Скрыть на сервере"
  },
  "License and terms for changed versions": {
   "de": "Lizenz und Bedingungen für geänderte Versionen",
@@ -6244,25 +6299,70 @@
   "pl": "Wymaga najpierw scalenia wcześniejszych zmian z listy. Użyj Scal wszystkie.",
   "ru": "Сначала нужно слить более ранние изменения из списка. Используйте «Слить всё»."
  },
+ "New project on a game map": {
+  "de": "Neues Projekt auf einer Karte des Spiels",
+  "pl": "Nowy projekt na mapie gry",
+  "ru": "Новый проект на карте игры"
+ },
  "No matching shortcuts.": {
   "de": "Keine passenden Tastenkürzel.",
   "pl": "Brak pasujących skrótów.",
   "ru": "Подходящих ярлыков нет."
+ },
+ "No worlds of the game found on the work drive.": {
+  "de": "Keine Welten des Spiels auf dem Arbeitslaufwerk gefunden.",
+  "pl": "Nie znaleziono światów gry na dysku roboczym.",
+  "ru": "На рабочем диске не найдено миров игры."
  },
  "Nothing was painted: no ground here meets the conditions of the brush": {
   "de": "Nichts wurde gemalt: Kein Boden hier erfüllt die Bedingungen des Pinsels",
   "pl": "Nic nie namalowano: żaden grunt w tym miejscu nie spełnia warunków pędzla",
   "ru": "Ничего не нарисовано: земля здесь не соответствует условиям кисти"
  },
+ "Object Spawner of the game": {
+  "de": "Object Spawner des Spiels",
+  "pl": "Object Spawner gry",
+  "ru": "Object Spawner игры"
+ },
+ "Object Spawner: {0} objects written to {1}. On your server, copy that file to the mission folder, add it to objectSpawnersArr in cfggameplay.json and set enableCfgGameplayFile = 1 in the server config.": {
+  "de": "Object Spawner: {0} Objekte in {1} geschrieben. Kopiere diese Datei auf deinem Server in den Missionsordner, trage sie in objectSpawnersArr in cfggameplay.json ein und setze enableCfgGameplayFile = 1 in der Serverkonfiguration.",
+  "pl": "Object Spawner: {0} obiektów zapisano w {1}. Na swoim serwerze skopiuj ten plik do folderu misji, dopisz go do objectSpawnersArr w cfggameplay.json i ustaw enableCfgGameplayFile = 1 w konfiguracji serwera.",
+  "ru": "Object Spawner: {0} объектов записано в {1}. На своём сервере скопируйте этот файл в папку миссии, добавьте его в objectSpawnersArr в cfggameplay.json и задайте enableCfgGameplayFile = 1 в конфигурации сервера."
+ },
+ "Objects of the game the server hides, with the DayZ Editor Loader.": {
+  "de": "Objekte des Spiels, die der Server mit dem DayZ Editor Loader ausblendet.",
+  "pl": "Obiekty gry, które serwer ukrywa za pomocą DayZ Editor Loader.",
+  "ru": "Объекты игры, которые сервер скрывает с помощью DayZ Editor Loader."
+ },
+ "Objects of the game the server hides, with the DayZ Editor Loader. Show the layer to see them; right-click one in the view to put it back.": {
+  "de": "Objekte des Spiels, die der Server mit dem DayZ Editor Loader ausblendet. Blende die Ebene ein, um sie zu sehen; klicke eines in der Ansicht mit der rechten Maustaste an, um es zurückzuholen.",
+  "pl": "Obiekty gry, które serwer ukrywa za pomocą DayZ Editor Loader. Włącz widoczność warstwy, żeby je zobaczyć; kliknij jeden prawym przyciskiem w widoku, żeby go przywrócić.",
+  "ru": "Объекты игры, которые сервер скрывает с помощью DayZ Editor Loader. Включите видимость слоя, чтобы их увидеть; щёлкните объект правой кнопкой в окне вида, чтобы вернуть его."
+ },
+ "Objects of the game. They stay as the game has them and are not exported.": {
+  "de": "Objekte des Spiels. Sie bleiben wie im Spiel und werden nicht exportiert.",
+  "pl": "Obiekty gry. Zostają takie jak w grze i nie są eksportowane.",
+  "ru": "Объекты игры. Они остаются такими, как в игре, и не экспортируются."
+ },
  "Only the shortcut goes; the folder it leads to stays.": {
   "de": "Nur die Verknüpfung wird entfernt; der Ordner, zu dem sie führt, bleibt.",
   "pl": "Znika tylko skrót; folder, do którego prowadzi, zostaje.",
   "ru": "Удаляется только ярлык; папка, на которую он ведёт, остаётся."
  },
+ "Opening {0}": {
+  "de": "{0} wird geöffnet",
+  "pl": "Otwieranie: {0}",
+  "ru": "Открытие: {0}"
+ },
  "Paint only where": {
   "de": "Nur malen, wo",
   "pl": "Maluj tylko tam, gdzie",
   "ru": "Рисовать только там, где"
+ },
+ "Place objects for a server on a map of the game. Its ground and its own objects stay as they are.": {
+  "de": "Platziere Objekte für einen Server auf einer Karte des Spiels. Ihr Gelände und ihre eigenen Objekte bleiben, wie sie sind.",
+  "pl": "Stawiaj obiekty dla serwera na mapie gry. Jej teren i jej własne obiekty zostają bez zmian.",
+  "ru": "Расставляйте объекты для сервера на карте игры. Её рельеф и её собственные объекты остаются без изменений."
  },
  "Project": {
   "de": "Projekt",
@@ -6309,6 +6409,26 @@
   "pl": "Tylko wybrany kafelek",
   "ru": "Только выбранный тайл"
  },
+ "Server objects": {
+  "de": "Serverobjekte",
+  "pl": "Obiekty serwera",
+  "ru": "Объекты сервера"
+ },
+ "Show all on the server again": {
+  "de": "Alle auf dem Server wieder zeigen",
+  "pl": "Pokaż wszystkie ponownie na serwerze",
+  "ru": "Снова показать все на сервере"
+ },
+ "Show objects of the game": {
+  "de": "Objekte des Spiels zeigen",
+  "pl": "Pokaż obiekty gry",
+  "ru": "Показать объекты игры"
+ },
+ "Show on the server again": {
+  "de": "Auf dem Server wieder zeigen",
+  "pl": "Pokaż ponownie na serwerze",
+  "ru": "Снова показать на сервере"
+ },
  "Surface limit changed. Run Check tiles to find tiles over the limit.": {
   "de": "Flächenlimit geändert. Kacheln prüfen ausführen, um Kacheln über dem Limit zu finden.",
   "pl": "Zmieniono limit powierzchni. Uruchom Sprawdź kafelki, aby znaleźć kafelki ponad limit.",
@@ -6329,10 +6449,50 @@
   "pl": "Podsumowanie terenu",
   "ru": "Сводка по рельефу"
  },
+ "The DayZ Editor Loader mod or the Dabs Framework it needs is not among the mods of DayZ. Subscribe to both on the Steam Workshop and start the DayZ launcher once, or choose the Object Spawner in Build > Server objects.": {
+  "de": "Die Mod DayZ Editor Loader oder das Dabs Framework, das sie braucht, ist nicht unter den Mods von DayZ. Abonniere beide im Steam Workshop und starte einmal den DayZ-Launcher, oder wähle den Object Spawner unter Build > Server objects.",
+  "pl": "Wśród modów DayZ nie ma moda DayZ Editor Loader albo potrzebnego mu Dabs Framework. Zasubskrybuj oba w Steam Workshop i uruchom raz launcher DayZ albo wybierz Object Spawner w Build > Server objects.",
+  "ru": "Среди модов DayZ нет мода DayZ Editor Loader или нужного ему Dabs Framework. Подпишитесь на оба в Steam Workshop и один раз запустите лаунчер DayZ или выберите Object Spawner в Build > Server objects."
+ },
+ "The game's own way: the objects are listed in a file of the mission named in cfggameplay.json. No mod is needed, but objects of the game cannot be hidden.": {
+  "de": "Der eigene Weg des Spiels: Die Objekte stehen in einer Datei der Mission, die in cfggameplay.json genannt wird. Es braucht keine Mod, aber Objekte des Spiels lassen sich nicht ausblenden.",
+  "pl": "Sposób samej gry: obiekty są w pliku misji wpisanym do cfggameplay.json. Nie trzeba żadnego moda, ale nie da się ukryć obiektów gry.",
+  "ru": "Собственный способ игры: объекты перечислены в файле миссии, указанном в cfggameplay.json. Моды не нужны, но скрыть объекты игры нельзя."
+ },
+ "The mod {0} holds the snow and the packed folders of the project. The server and the players load it beside the game's map.": {
+  "de": "Die Mod {0} enthält den Schnee und die gepackten Ordner des Projekts. Server und Spieler laden sie neben der Karte des Spiels.",
+  "pl": "Mod {0} zawiera śnieg i spakowane foldery projektu. Serwer i gracze wczytują go obok mapy gry.",
+  "ru": "Мод {0} содержит снег и упакованные папки проекта. Сервер и игроки загружают его вместе с картой игры."
+ },
  "The number on the right is the ground under the cursor.": {
   "de": "Die Zahl rechts gilt für den Boden unter dem Mauszeiger.",
   "pl": "Liczba po prawej to grunt pod kursorem.",
   "ru": "Число справа — земля под курсором."
+ },
+ "The server hides this object of the game, with the DayZ Editor Loader (Build > Server objects). It goes to the layer of hidden objects of the game.": {
+  "de": "Der Server blendet dieses Objekt des Spiels mit dem DayZ Editor Loader aus (Build > Server objects). Es kommt in die Ebene der ausgeblendeten Objekte des Spiels.",
+  "pl": "Serwer ukryje ten obiekt gry za pomocą DayZ Editor Loader (Build > Server objects). Obiekt trafia do warstwy ukrytych obiektów gry.",
+  "ru": "Сервер скроет этот объект игры с помощью DayZ Editor Loader (Build > Server objects). Объект переходит в слой скрытых объектов игры."
+ },
+ "The server leaves this object of the game where it is again.": {
+  "de": "Der Server lässt dieses Objekt des Spiels wieder an seinem Platz.",
+  "pl": "Serwer znów zostawi ten obiekt gry na swoim miejscu.",
+  "ru": "Сервер снова оставит этот объект игры на своём месте."
+ },
+ "The server places the objects and hides the objects of the game listed in {0}, with the DayZ Editor Loader mod. Write and play starts it with the mod.": {
+  "de": "Der Server stellt die Objekte auf und blendet die in {0} genannten Objekte des Spiels mit der Mod DayZ Editor Loader aus. Schreiben und spielen startet ihn mit der Mod.",
+  "pl": "Serwer stawia obiekty i ukrywa obiekty gry wymienione w {0} za pomocą moda DayZ Editor Loader. Zapis i gra uruchamia go z tym modem.",
+  "ru": "Сервер ставит объекты и скрывает объекты игры, перечисленные в {0}, с помощью мода DayZ Editor Loader. «Записать и играть» запускает его с этим модом."
+ },
+ "The server places the objects with the Object Spawner of the game, from {0} listed in cfggameplay.json. Objects of the game cannot be hidden this way.": {
+  "de": "Der Server stellt die Objekte mit dem Object Spawner des Spiels auf, aus {0}, das in cfggameplay.json steht. So lassen sich Objekte des Spiels nicht ausblenden.",
+  "pl": "Serwer stawia obiekty przez Object Spawner gry, z pliku {0} wpisanego do cfggameplay.json. Tym sposobem nie da się ukryć obiektów gry.",
+  "ru": "Сервер ставит объекты через Object Spawner игры из файла {0}, указанного в cfggameplay.json. Так скрыть объекты игры нельзя."
+ },
+ "This generator only changes the ground or its surfaces, which a map of the game keeps as the game has them.": {
+  "de": "Dieser Generator ändert nur das Gelände oder seine Oberflächen, und eine Karte des Spiels behält sie so, wie das Spiel sie hat.",
+  "pl": "Ten generator zmienia tylko teren albo jego powierzchnie, a mapa gry zachowuje je takie, jakie ma gra.",
+  "ru": "Этот генератор меняет только рельеф или его поверхности, а карта игры сохраняет их такими, какие они в игре."
  },
  "Tile grid": {
   "de": "Kachelraster",
@@ -10674,6 +10834,36 @@
   "pl": "Nachylenie: <20° auta · 20–42° pieszo · >42° stromo",
   "ru": "Уклон: <20° машины · 20–42° пешком · >42° крутой"
  },
+ "Write the mission and play": {
+  "de": "Mission schreiben und spielen",
+  "pl": "Zapisz misję i graj",
+  "ru": "Записать миссию и играть"
+ },
+ "Write the server mission": {
+  "de": "Servermission schreiben",
+  "pl": "Zapisz misję serwera",
+  "ru": "Записать миссию сервера"
+ },
+ "Write the server mission and start the game on it": {
+  "de": "Servermission schreiben und das Spiel darauf starten",
+  "pl": "Zapisz misję serwera i uruchom na niej grę",
+  "ru": "Записать миссию сервера и запустить на ней игру"
+ },
+ "Write the server mission with the placed objects": {
+  "de": "Servermission mit den platzierten Objekten schreiben",
+  "pl": "Zapisz misję serwera z postawionymi obiektami",
+  "ru": "Записать миссию сервера с расставленными объектами"
+ },
+ "Writes the mission, then starts a server on it, and the game if chosen below.": {
+  "de": "Schreibt die Mission, startet dann einen Server darauf und das Spiel, wenn unten gewählt.",
+  "pl": "Zapisuje misję, potem uruchamia na niej serwer, a jeśli wybrano niżej, także grę.",
+  "ru": "Записывает миссию, затем запускает на ней сервер, а также игру, если выбрано ниже."
+ },
+ "Writes the server mission of this world with the placed objects, as chosen under Server objects.": {
+  "de": "Schreibt die Servermission dieser Welt mit den gesetzten Objekten, wie unter Server objects gewählt.",
+  "pl": "Zapisuje misję serwera tego świata z postawionymi obiektami, tak jak wybrano w Server objects.",
+  "ru": "Записывает миссию сервера этого мира с поставленными объектами так, как выбрано в Server objects."
+ },
  "Your own folders and favourites. Drag models, presets or folders here, or add them with the right mouse button.": {
   "de": "Deine eigenen Ordner und Favoriten. Modelle, Presets oder Ordner hierher ziehen oder mit der rechten Maustaste hinzufügen.",
   "pl": "Twoje własne foldery i ulubione. Przeciągnij tu modele, presety lub foldery albo dodaj je prawym przyciskiem myszy.",
@@ -10693,6 +10883,11 @@
   "de": "{0} angepasst",
   "pl": "{0} zmienionych",
   "ru": "Изменено: {0}"
+ },
+ "{0} is open as the game has it. Objects you place go to the server with Build (F7); the ground, the surfaces and the objects of the game stay as they are, so Sculpt, Paint, Roads and Satellite are off.": {
+  "de": "{0} ist so geöffnet, wie das Spiel sie hat. Objekte, die du setzt, kommen mit Build (F7) auf den Server; Gelände, Oberflächen und Objekte des Spiels bleiben, wie sie sind, daher sind Sculpt, Paint, Roads und Satellite aus.",
+  "pl": "{0} jest otwarta tak, jak ma ją gra. Obiekty, które postawisz, trafiają na serwer przez Build (F7); teren, powierzchnie i obiekty gry zostają bez zmian, więc Sculpt, Paint, Roads i Satellite są wyłączone.",
+  "ru": "{0} открыта такой, какая она в игре. Поставленные объекты попадают на сервер через Build (F7); рельеф, поверхности и объекты игры остаются как есть, поэтому Sculpt, Paint, Roads и Satellite выключены."
  },
  "{0} objects in one 100 m square (may lower FPS)": {
   "de": "{0} Objekte in einem 100-m-Quadrat (kann FPS senken)",
@@ -13419,6 +13614,31 @@
   "pl": "Obiekty modelu, którego nie ma na dysku roboczym ({0}): {1}",
   "ru": "Объектов модели, которой нет на рабочем диске: {0} — {1}"
  },
+ "{0} objects of the game hidden as the file hides them; {1} not found on this map": {
+  "de": "{0} Objekte des Spiels ausgeblendet wie in der Datei; {1} auf dieser Karte nicht gefunden",
+  "pl": "Ukryto {0} obiektów gry tak jak w pliku; {1} nie znaleziono na tej mapie",
+  "ru": "Скрыто {0} объектов игры, как в файле; {1} не найдено на этой карте"
+ },
+ "{0} objects of the game hidden. The DayZ Editor Loader hides them on the server; turn on the layer of hidden objects to see them again.": {
+  "de": "{0} Objekte des Spiels ausgeblendet. Der DayZ Editor Loader blendet sie auf dem Server aus; blende die Ebene der ausgeblendeten Objekte ein, um sie wieder zu sehen.",
+  "pl": "Ukryto {0} obiektów gry. DayZ Editor Loader ukrywa je na serwerze; włącz warstwę ukrytych obiektów, żeby znów je zobaczyć.",
+  "ru": "Скрыто {0} объектов игры. DayZ Editor Loader скрывает их на сервере; включите слой скрытых объектов, чтобы снова их увидеть."
+ },
+ "{0} objects of the game hidden. The Object Spawner cannot hide them on the server: choose the DayZ Editor Loader in Build > Server objects.": {
+  "de": "{0} Objekte des Spiels ausgeblendet. Der Object Spawner kann sie auf dem Server nicht ausblenden: Wähle den DayZ Editor Loader unter Build > Server objects.",
+  "pl": "Ukryto {0} obiektów gry. Object Spawner nie potrafi ukryć ich na serwerze: wybierz DayZ Editor Loader w Build > Server objects.",
+  "ru": "Скрыто {0} объектов игры. Object Spawner не умеет скрывать их на сервере: выберите DayZ Editor Loader в Build > Server objects."
+ },
+ "{0} objects of the game shown again": {
+  "de": "{0} Objekte des Spiels wieder gezeigt",
+  "pl": "Ponownie pokazano {0} obiektów gry",
+  "ru": "Снова показано {0} объектов игры"
+ },
+ "{0} objects of the game stay on the server: the Object Spawner cannot hide them. Choose the DayZ Editor Loader in Build > Server objects.": {
+  "de": "{0} Objekte des Spiels bleiben auf dem Server: Der Object Spawner kann sie nicht ausblenden. Wähle den DayZ Editor Loader unter Build > Server objects.",
+  "pl": "{0} obiektów gry zostaje na serwerze: Object Spawner nie potrafi ich ukryć. Wybierz DayZ Editor Loader w Build > Server objects.",
+  "ru": "{0} объектов игры остаются на сервере: Object Spawner не умеет их скрывать. Выберите DayZ Editor Loader в Build > Server objects."
+ },
  "{0} objects removed": {
   "de": "{0} Objekte entfernt",
   "pl": "Usunięto obiektów: {0}",
@@ -13643,6 +13863,11 @@
   "de": "{0}: Gegenstand {1} ist nicht in den Typendateien",
   "pl": "{0}: przedmiotu {1} nie ma w plikach typów",
   "ru": "{0}: предмета {1} нет в файлах типов"
+ },
+ "{0}: not among the mods of DayZ. Subscribe to it on the Steam Workshop and start the DayZ launcher once.": {
+  "de": "{0}: nicht unter den Mods von DayZ. Abonniere sie im Steam Workshop und starte einmal den DayZ-Launcher.",
+  "pl": "{0}: nie ma wśród modów DayZ. Zasubskrybuj go w Steam Workshop i uruchom raz launcher DayZ.",
+  "ru": "{0}: нет среди модов DayZ. Подпишитесь на него в Steam Workshop и один раз запустите лаунчер DayZ."
  },
  "{0}: preset {1} is not in cfgrandompresets.xml": {
   "de": "{0}: Preset {1} ist nicht in cfgrandompresets.xml",

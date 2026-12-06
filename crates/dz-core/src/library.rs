@@ -701,6 +701,19 @@ impl GeneratorKind {
             GeneratorKind::Terrain(_) | GeneratorKind::Erosion(_) | GeneratorKind::ThermalErosion { .. } | GeneratorKind::Terraces { .. } => TargetKind::Area,
         }
     }
+    /// The generator places nothing and only changes the ground or its surfaces, which a map of
+    /// the game keeps as the game has them.
+    pub fn shapes_ground_only(&self) -> bool {
+        matches!(
+            self,
+            GeneratorKind::SurfacePaint { .. }
+                | GeneratorKind::LineTerrain(_)
+                | GeneratorKind::Terrain(_)
+                | GeneratorKind::Erosion(_)
+                | GeneratorKind::ThermalErosion { .. }
+                | GeneratorKind::Terraces { .. }
+        )
+    }
     /// Variants added after 0.6.1. Whatever is saved keeps them in a `newer_generators` field
     /// of its own (see [`crate::apart`]), so every new kind goes here and nowhere else.
     pub fn is_newer(&self) -> bool {

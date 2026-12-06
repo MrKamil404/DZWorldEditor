@@ -235,15 +235,34 @@ fn addon_builder(paths: &ToolPaths, source: &Path, out: &Path, prefix: &str, tem
 /// of them are done, so a failed or cancelled build leaves the mod as the last good build left
 /// it, never half old and half new.
 pub fn build_pbo(paths: &ToolPaths, id: &str, extra: &[BuildFolder], job: &Job) -> Result<PathBuf> {
-    ensure!(paths.addon_builder().is_file(), "AddonBuilder.exe not found");
     let root = paths.work_drive.join(id);
     ensure!(root.join("world").is_dir(), "Export the map first: {} does not exist", root.join("world").display());
+    build_mod(paths, id, extra, true, job)
+}
+
+/// The mod of a project on a world of the game (`@<id>`): what the server and the players load
+/// beside the game's own map, the snow on buildings and the folders chosen to be packed. `None`
+/// when there is nothing to pack.
+pub fn build_game_map_mod(paths: &ToolPaths, id: &str, extra: &[BuildFolder], job: &Job) -> Result<Option<PathBuf>> {
+    let snow = has_files(&paths.work_drive.join(id).join(crate::snow::FOLDER));
+    if !snow && !extra.iter().any(|f| f.enabled && !normalize(&f.folder).is_empty()) {
+        return Ok(None);
+    }
+    build_mod(paths, id, extra, false, job)?;
+    Ok(Some(mod_folder(paths, id)))
+}
+
+/// Packs the mod `@<id>`: the whole map (`whole`), or only what a project on a world of the
+/// game adds to it.
+fn build_mod(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, job: &Job) -> Result<PathBuf> {
+    ensure!(paths.addon_builder().is_file(), "AddonBuilder.exe not found");
+    let root = paths.work_drive.join(id);
     let live = mod_folder(paths, id).join("Addons");
     std::fs::create_dir_all(&live)?;
     let target = mod_folder(paths, id).join(STAGING);
     let _ = std::fs::remove_dir_all(&target);
     std::fs::create_dir_all(&target)?;
-    let result = build_into(paths, id, extra, &root, &live, &target, job);
+    let result = build_into(paths, id, extra, whole, &root, &live, &target, job);
     let _ = std::fs::remove_dir_all(&target);
     result
 }
@@ -254,7 +273,8 @@ const STAGING: &str = ".dzwe_build";
 /// Where the PBOs replaced by a build wait until the new ones are all in place.
 const REPLACED: &str = ".dzwe_replaced";
 
-fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], root: &Path, live: &Path, target: &Path, job: &Job) -> Result<PathBuf> {
+#[allow(clippy::too_many_arguments)]
+fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, root: &Path, live: &Path, target: &Path, job: &Job) -> Result<PathBuf> {
     let temp = paths.work_drive.join("temp").join(format!("dzwe_{id}"));
     std::fs::create_dir_all(&temp)?;
     // AddonBuilder only copies listed extensions.
@@ -263,9 +283,8 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], root: &Path, l
     // PBOs of the mod that go when the build is put in place, with their signatures.
     // Earlier versions packed the whole map into one PBO, which would now load twice.
     let mut obsolete = vec![format!("{id}.pbo")];
-    let mut first = None;
     let mut built: Vec<PathBuf> = Vec::new();
-    let roads = packing::folders(root);
+    let roads = if whole { packing::folders(root) } else { Vec::new() };
     // Roads taken out of the map, or packed into fewer PBOs, must not stay in the mod.
     for e in std::fs::read_dir(live)?.flatten() {
         let pbo = e.path();
@@ -274,7 +293,8 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], root: &Path, l
             obsolete.push(e.file_name().to_string_lossy().to_string());
         }
     }
-    let parts: Vec<&str> = MAP_PARTS.into_iter().chain(roads.iter().map(|r| r.as_str())).collect();
+    let own: &[&str] = if whole { &MAP_PARTS } else { &[crate::snow::FOLDER] };
+    let parts: Vec<&str> = own.iter().copied().chain(roads.iter().map(|r| r.as_str())).collect();
     // AddonBuilder leaves here what it binarised. Roads left by the last build break binarising
     // the world ("can't resize AutoArray to negative size"), and it only clears the folder it
     // is packing.
@@ -296,8 +316,7 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], root: &Path, l
         // The staging folder starts empty, so a PBO there is a new one.
         ensure!(pbo.metadata().is_ok_and(|m| m.is_file() && m.len() > 0), "AddonBuilder finished with code {code} and produced no new {part}.pbo; see the log above");
         job.log(format!("{} ({:.1} MB)", pbo.display(), pbo.metadata()?.len() as f64 / 1_048_576.0));
-        built.push(pbo.clone());
-        first.get_or_insert(pbo);
+        built.push(pbo);
     }
     let mut names: Vec<String> = parts.iter().map(|p| p.to_string()).collect();
     for f in extra.iter().filter(|f| f.enabled && !normalize(&f.folder).is_empty()) {
@@ -337,7 +356,7 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], root: &Path, l
     if !paths.sign_key.as_os_str().is_empty() {
         sign(paths, id, &built, job)?;
     }
-    let first = first.context("Nothing to pack")?;
+    let first = built.first().cloned().context("Nothing to pack")?;
     ensure!(!job.cancelled(), "Cancelled");
     publish(target, live, &obsolete)?;
     job.log(format!("The new PBOs are in {}", live.display()));
@@ -520,12 +539,13 @@ pub struct Session {
     pub client: Option<std::process::Child>,
 }
 
-/// Writes the local server configuration of the map.
+/// Writes the local server configuration of the map. The server reads the mission's
+/// `cfggameplay.json` (Object Spawner files and gameplay settings) only when it is told to.
 pub fn write_server_config(dir: &Path, id: &str) -> Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join("serverDZ.cfg");
     let text = format!(
-        "hostname = \"DZ World Editor test: {id}\";\npassword = \"\";\npasswordAdmin = \"\";\nmaxPlayers = 4;\nverifySignatures = 0;\nforceSameBuild = 1;\ndisableVoN = 1;\nvonCodecQuality = 7;\ndisable3rdPerson = 0;\ndisableCrosshair = 0;\nserverTime = \"SystemTime\";\nserverTimeAcceleration = 1;\nserverTimePersistent = 0;\nguaranteedUpdates = 1;\nloginQueueConcurrentPlayers = 5;\nloginQueueMaxPlayers = 500;\ninstanceId = 1;\nstorageAutoFix = 1;\nallowFilePatching = 1;\nsteamQueryPort = 2305;\nclass Missions\n{{\n\tclass DayZ\n\t{{\n\t\ttemplate = \"dayzOffline.{id}\";\n\t}};\n}};\n"
+        "hostname = \"DZ World Editor test: {id}\";\npassword = \"\";\npasswordAdmin = \"\";\nmaxPlayers = 4;\nverifySignatures = 0;\nforceSameBuild = 1;\ndisableVoN = 1;\nvonCodecQuality = 7;\ndisable3rdPerson = 0;\ndisableCrosshair = 0;\nserverTime = \"SystemTime\";\nserverTimeAcceleration = 1;\nserverTimePersistent = 0;\nenableCfgGameplayFile = 1;\nguaranteedUpdates = 1;\nloginQueueConcurrentPlayers = 5;\nloginQueueMaxPlayers = 500;\ninstanceId = 1;\nstorageAutoFix = 1;\nallowFilePatching = 1;\nsteamQueryPort = 2305;\nclass Missions\n{{\n\tclass DayZ\n\t{{\n\t\ttemplate = \"dayzOffline.{id}\";\n\t}};\n}};\n"
     );
     crate::fsutil::atomic_write(&path, text.as_bytes())?;
     Ok(path)
@@ -533,15 +553,22 @@ pub fn write_server_config(dir: &Path, id: &str) -> Result<PathBuf> {
 
 /// Starts server and optionally a client connected to it.
 pub fn launch(paths: &ToolPaths, id: &str, session_dir: &Path, with_client: bool, extra_mods: &str, job: &Job) -> Result<Session> {
-    ensure!(paths.diag().is_file(), "DayZDiag_x64.exe not found");
     let mission = paths.dayz.join("mpmissions").join(format!("dayzOffline.{id}"));
+    launch_mission(paths, &mission, Some(&mod_folder(paths, id)), session_dir, with_client, extra_mods, job)
+}
+
+/// Starts a server with a mission folder, with the mod of the map when there is one (a world
+/// of the game needs none), and optionally a client connected to it.
+pub fn launch_mission(paths: &ToolPaths, mission: &Path, map_mod: Option<&Path>, session_dir: &Path, with_client: bool, extra_mods: &str, job: &Job) -> Result<Session> {
+    ensure!(paths.diag().is_file(), "DayZDiag_x64.exe not found");
     ensure!(mission.join("init.c").is_file(), "The test mission is missing");
-    let cfg = write_server_config(session_dir, id)?;
+    let template = mission.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let cfg = write_server_config(session_dir, template.strip_prefix("dayzOffline.").unwrap_or(&template))?;
     let (server_profile, client_profile) = (session_dir.join("server"), session_dir.join("client"));
     std::fs::create_dir_all(&server_profile)?;
     std::fs::create_dir_all(&client_profile)?;
-    let map_mod = mod_folder(paths, id).display().to_string();
-    let mods = if extra_mods.trim().is_empty() { map_mod } else { format!("{};{map_mod}", extra_mods.trim().trim_end_matches(';')) };
+    let mods: Vec<String> = extra_mods.split(';').map(str::trim).filter(|m| !m.is_empty()).map(str::to_string).chain(map_mod.map(|m| m.display().to_string())).collect();
+    let mods = (!mods.is_empty()).then(|| format!("-mod={}", mods.join(";")));
     job.stage("Starting local server");
     let server = Command::new(paths.diag())
         .current_dir(&paths.dayz)
@@ -549,7 +576,7 @@ pub fn launch(paths: &ToolPaths, id: &str, session_dir: &Path, with_client: bool
         .arg(format!("-config={}", cfg.display()))
         .arg(format!("-profiles={}", server_profile.display()))
         .arg(format!("-mission={}", mission.display()))
-        .arg(format!("-mod={mods}"))
+        .args(mods.clone())
         .arg("-port=2302")
         .arg("-doLogs")
         .arg("-newErrorsAreWarnings=1")
@@ -561,7 +588,7 @@ pub fn launch(paths: &ToolPaths, id: &str, session_dir: &Path, with_client: bool
             .current_dir(&paths.dayz)
             .arg("-window")
             .arg(format!("-profiles={}", client_profile.display()))
-            .arg(format!("-mod={mods}"))
+            .args(mods)
             .arg("-connect=127.0.0.1")
             .arg("-port=2302")
             .arg("-doLogs")
@@ -711,5 +738,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let t = std::fs::read_to_string(write_server_config(d.path(), "Foo").unwrap()).unwrap();
         assert!(t.contains("template = \"dayzOffline.Foo\";"));
+        // The Object Spawner files of the mission are read.
+        assert!(t.contains("enableCfgGameplayFile = 1;"));
     }
 }

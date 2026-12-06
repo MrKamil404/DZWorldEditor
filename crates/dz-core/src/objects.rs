@@ -385,8 +385,13 @@ pub fn angles(m: &[[f32; 3]; 3]) -> (f32, f32, f32, f32) {
     }
     let d = [m[2][0] / scale, m[2][1] / scale, m[2][2] / scale];
     let pitch = (-d[1]).clamp(-1.0, 1.0).asin();
+    if pitch.cos() < 1e-3 {
+        // Facing straight up or down, the direction says nothing of the yaw: with no roll,
+        // the right side is [cos yaw, 0, -sin yaw].
+        return ((-m[0][2]).atan2(m[0][0]).to_degrees(), pitch.to_degrees(), 0.0, scale);
+    }
     let yaw = d[0].atan2(d[2]);
-    let roll = if pitch.cos() > 1e-5 { m[0][1].atan2(m[1][1]) } else { 0.0 };
+    let roll = m[0][1].atan2(m[1][1]);
     (yaw.to_degrees(), pitch.to_degrees(), roll.to_degrees(), scale)
 }
 
@@ -705,6 +710,14 @@ mod tests {
         for (y, p, r, s) in [(30.0, 10.0, -5.0, 1.0), (-120.0, -20.0, 40.0, 2.5), (0.0, 0.0, 0.0, 1.0)] {
             let (a, b, c, d) = angles(&rotation(y, p, r, s));
             assert!((a - y).abs() < 1e-3 && (b - p).abs() < 1e-3 && (c - r).abs() < 1e-3 && (d - s).abs() < 1e-3, "{a} {b} {c} {d}");
+        }
+        // Facing straight up or down, yaw and roll turn about the same axis: the turn comes back
+        // the same, read as a yaw (a wall of a canal in Livonia).
+        for (y, p) in [(0.0, -90.0), (35.0, 90.0), (-150.0, -90.0)] {
+            let m = rotation(y, p, 0.0, 1.17);
+            let (a, b, c, d) = angles(&m);
+            let back = rotation(a, b, c, d);
+            assert!(m.iter().flatten().zip(back.iter().flatten()).all(|(u, v)| (u - v).abs() < 1e-3), "{y} {p}: {a} {b} {c}");
         }
     }
     #[test]

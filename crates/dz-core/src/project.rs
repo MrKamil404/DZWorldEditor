@@ -415,6 +415,29 @@ mod tests {
     }
 
     #[test]
+    fn a_project_on_a_game_world_keeps_it_in_fields_older_versions_skip() {
+        let d = tempfile::tempdir().unwrap();
+        let mut w = World::new(WorldMeta::new("Plain", 64, 8.0), 10.0);
+        save(&w, d.path(), SaveParts::ALL).unwrap();
+        // A project of its own writes nothing new.
+        let text = std::fs::read_to_string(d.path().join("project.dzwe")).unwrap();
+        assert!(!text.contains("game_map") && !text.contains("\"game\""), "{text}");
+        // On a game world: plain fields of a struct, which older versions leave out.
+        w.meta.game_map = Some(crate::game_map::GameMap { world: "chernarusplus".into(), wrp: r"DZ\worlds\chernarusplus\world\ChernarusPlus.wrp".into(), server: crate::game_map::ServerObjects::DayzEditor });
+        crate::game_map::lock_game_layers(&mut w);
+        let hidden = crate::game_map::hidden_layer(&mut w);
+        save(&w, d.path(), SaveParts::ALL).unwrap();
+        let r = load(d.path()).unwrap();
+        assert_eq!(r.meta.game_map, w.meta.game_map);
+        assert!(r.object_layers[0].game && !r.object_layers[0].export && !r.object_layers[r.active_layer as usize].game);
+        let l = &r.object_layers[hidden as usize];
+        assert!(l.game && l.hidden && !l.export && !l.editable);
+        // Written before the server's way could be chosen: the Object Spawner.
+        let old: crate::game_map::GameMap = serde_json::from_str(r#"{"world": "enoch", "wrp": "x"}"#).unwrap();
+        assert_eq!(old.server, crate::game_map::ServerObjects::ObjectSpawner);
+    }
+
+    #[test]
     fn ground_for_models_is_a_field_older_versions_skip() {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("Cave", 64, 8.0), 10.0);

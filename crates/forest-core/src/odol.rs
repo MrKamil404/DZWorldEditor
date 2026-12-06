@@ -108,7 +108,7 @@ impl<'a> Reader<'a> {
 }
 
 /// LZO1X decompression of exactly `expected` bytes; returns the data and input consumed.
-pub(crate) fn lzo1x_decompress(input: &[u8], expected: usize) -> Result<(Vec<u8>, usize)> {
+pub fn lzo1x_decompress(input: &[u8], expected: usize) -> Result<(Vec<u8>, usize)> {
     let mut out: Vec<u8> = Vec::with_capacity(expected);
     let mut ip = 0usize;
     let byte = |ip: &mut usize| -> Result<usize> {

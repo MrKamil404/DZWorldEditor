@@ -526,6 +526,11 @@ impl ModelDb {
         self.cache.lock().unwrap().insert(model.to_string(), info);
         info
     }
+    /// Gives a model these facts without reading it (for tests).
+    #[cfg(test)]
+    pub fn know(&self, model: &str, info: ModelInfo) {
+        self.cache.lock().unwrap().insert(model.to_string(), info);
+    }
     /// Reads a model again next time it is asked for, after its file was written.
     pub fn forget(&self, model: &str) {
         self.cache.lock().unwrap().remove(model);

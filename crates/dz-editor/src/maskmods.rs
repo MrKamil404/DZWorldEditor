@@ -50,6 +50,8 @@ pub fn store(app: &mut App, generator: Option<u64>, kind: MaskKind, name: String
 
 /// Like [`store`], into the modifier `known` when it is still there (a new one otherwise).
 pub fn store_in(app: &mut App, known: Option<u32>, generator: Option<u64>, kind: MaskKind, name: String, mut tiles: HashMap<dz_core::maskmod::Key, Tile>) -> Option<u32> {
+    // The surfaces of a map of the game stay as the game has them.
+    if app.ground_locked() { return None; }
     let d = app.doc.as_mut()?;
     let before = d.world.mask_mods.modifiers.clone();
     let known = known.filter(|m| d.world.mask_mods.position(*m).is_some());
