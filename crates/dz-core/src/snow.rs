@@ -124,10 +124,21 @@ struct Top {
 /// is none, and how much it faces up there (the cosine of its slope).
 fn raster(triangles: &[Tri], lo: [f32; 2], step: f32, cols: usize, rows: usize) -> (Vec<f32>, Vec<f32>) {
     let (mut height, mut ups) = (vec![f32::NEG_INFINITY; cols * rows], vec![0.0; cols * rows]);
+    each_point(triangles, lo, step, cols, rows, |k, y, up| {
+        if y > height[k] {
+            height[k] = y;
+            ups[k] = up;
+        }
+    });
+    (height, ups)
+}
+
+/// Calls `f(point, height, up)` for each point of a grid of `step` metres that each of
+/// `triangles` lies over or under, but walls, which are seen edge on from above.
+fn each_point(triangles: &[Tri], lo: [f32; 2], step: f32, cols: usize, rows: usize, mut f: impl FnMut(usize, f32, f32)) {
     for t in triangles {
         let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
         let len = dot(n, n).sqrt();
-        // Walls are seen edge on from above.
         if len < 1e-9 || n[1].abs() < len * 0.02 {
             continue;
         }
@@ -155,16 +166,10 @@ fn raster(triangles: &[Tri], lo: [f32; 2], step: f32, cols: usize, rows: usize) 
                 if b < IN || c < IN || b + c > 1.0 - IN {
                     continue;
                 }
-                let y = t[0][1] + b * (t[1][1] - t[0][1]) + c * (t[2][1] - t[0][1]);
-                let k = j * cols + i;
-                if y > height[k] {
-                    height[k] = y;
-                    ups[k] = up;
-                }
+                f(j * cols + i, t[0][1] + b * (t[1][1] - t[0][1]) + c * (t[2][1] - t[0][1]), up);
             }
         }
     }
-    (height, ups)
 }
 
 impl Top {
@@ -386,14 +391,81 @@ fn covered(top: &Top, cover: &[Tri]) -> Vec<bool> {
     grown.iter().zip(&out).map(|(g, o)| *g && *o).collect()
 }
 
-/// Whether things over a model (`cover`, in its coordinates) keep snow off any of it.
-pub fn cover_matters(triangles: &[Tri], cover: &[Tri], s: &SnowSettings) -> bool {
-    if cover.is_empty() {
+/// Room under a thing over the snow, above the snow itself, for the snow under it to be seen.
+const ROOM: f32 = 0.3;
+/// The top of a thing a model's snow is inside is at most this high over that snow; higher up
+/// it is rather a roof over a room.
+const REACH: f32 = 2.0;
+/// A model gets snow of its own, not the one its kind shares, when at least this much of its
+/// snow (square metres) would be seen under things over it...
+const OWN_AREA: f32 = 1.0;
+/// ...or this share of it.
+const OWN_SHARE: f32 = 0.1;
+
+/// A thing over a model: its surfaces in the model's coordinates, and whether it is solid
+/// through ([`is_solid`]).
+pub type Cover = (Vec<Tri>, bool);
+
+/// Whether things over a model (`cover`) keep off enough of its snow to give it a model of its
+/// own; otherwise it takes the one its kind shares, so that things of a kind standing in a row
+/// (stones of a wall, barriers, blocks) do not each get a model.
+///
+/// What a thing keeps off counts only where the snow would be seen. Snow inside a thing is not:
+/// the thing comes down to the snow or lower there, and above the snow is only its top, near it
+/// (one surface, as when the next block goes into this one). Rocks, stones and stone walls are
+/// solid all through. Snow is seen where there is room under the thing (a shelter, an overhang)
+/// and in a room of a building, which has a ceiling over it (two surfaces, under and over it).
+pub fn cover_matters(triangles: &[Tri], cover: &[Cover], s: &SnowSettings) -> bool {
+    if cover.iter().all(|c| c.0.is_empty()) {
         return false;
     }
     let Some(top) = Top::surface(triangles, LODS[0].1) else { return false };
     let min_up = s.max_slope.clamp(1.0, 89.0).to_radians().cos() * 0.98;
-    covered(&top, cover).iter().enumerate().any(|(k, c)| *c && top.up[k] >= min_up)
+    let all: Vec<Tri> = cover.iter().flat_map(|c| c.0.iter()).copied().collect();
+    let hidden = covered(&top, &all);
+    let (lo, step, cols, rows) = (top.lo, top.step, top.cols, top.rows);
+    let holds = |k: usize| top.height[k] != f32::NEG_INFINITY && top.up[k] >= min_up;
+    // Each thing by the heights of its surfaces at the points it may keep snow off.
+    let things: Vec<(Vec<Vec<f32>>, bool)> = cover
+        .iter()
+        .filter(|c| !c.0.is_empty())
+        .map(|(c, solid)| {
+            let mut at: Vec<Vec<f32>> = vec![Vec::new(); cols * rows];
+            each_point(c, lo, step, cols, rows, |k, y, _| {
+                if hidden[k] && holds(k) {
+                    at[k].push(y);
+                }
+            });
+            (at, *solid)
+        })
+        .collect();
+    let seen_under = |k: usize, ys: &[f32], solid: bool| -> bool {
+        let h = top.height[k];
+        let (low, high) = ys.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), y| (a.min(*y), b.max(*y)));
+        if high <= h + OVER {
+            return false;
+        }
+        if low > h + s.depth + ROOM {
+            return true;
+        }
+        if solid {
+            return false;
+        }
+        // The surfaces over the snow, each once (two triangles meet at a point of their edge).
+        let mut over: Vec<f32> = ys.iter().copied().filter(|y| *y > h + OVER * 0.5).collect();
+        over.sort_by(f32::total_cmp);
+        over.dedup_by(|a, b| (*a - *b).abs() < 0.005);
+        !(over.len() % 2 == 1 && over[0] <= h + REACH)
+    };
+    let cell = step * step;
+    let (mut held, mut seen) = (0.0f32, 0.0f32);
+    for k in (0..top.height.len()).filter(|k| holds(*k)) {
+        held += cell;
+        if hidden[k] && things.iter().any(|(at, solid)| seen_under(k, &at[k], *solid)) {
+            seen += cell;
+        }
+    }
+    seen > 0.0 && (seen >= OWN_AREA || seen >= held * OWN_SHARE)
 }
 
 /// The snow on `triangles` (a building's surfaces in its model's coordinates), on a grid of
@@ -944,6 +1016,14 @@ fn shelters(path: &str) -> bool {
     !is_snow(path) && !crate::check::is_plant(path)
 }
 
+/// Whether a model is solid through, as rocks, stones and stone walls are: what of another
+/// model is inside it cannot be seen. Buildings are not: they have rooms.
+fn is_solid(path: &str) -> bool {
+    let p = crate::objects::ObjectStore::normalize_path(path);
+    let name = p.rsplit('\\').next().unwrap_or(&p);
+    p.split('\\').any(|f| f.starts_with("rocks")) || (p.contains("\\walls\\") && name.starts_with("wall_stone"))
+}
+
 fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3))
 }
@@ -1052,8 +1132,9 @@ impl<'a> Scene<'a> {
     }
 
     /// The surfaces of other things over object `id` (`o`, of model `path`), in its model's
-    /// coordinates: those of things that reach over it.
-    fn over(&self, id: u32, o: &Obj, path: &str) -> Vec<Tri> {
+    /// coordinates, for each thing that reaches over it: all its surfaces over the model in plan,
+    /// so that how low it comes down there is known too.
+    fn over(&self, id: u32, o: &Obj, path: &str) -> Vec<Cover> {
         let info = self.db.get(path);
         let (lo, hi) = world_box(self.w, o, &info);
         let mut seen = HashSet::new();
@@ -1081,15 +1162,21 @@ impl<'a> Scene<'a> {
                     let om = crate::objects::rotation(other.yaw, other.pitch, other.roll, other.scale);
                     let oo = [other.x, crate::objects::ObjectStore::origin_y(other, &self.w.height), other.z];
                     let world = |p: [f32; 3]| [0, 1, 2].map(|k| oo[k] + om[0][k] * p[0] + om[1][k] * p[1] + om[2][k] * p[2]);
+                    let mut thing = Vec::new();
+                    let mut reaches = false;
                     for tri in tris.iter() {
                         let q = tri.map(|p| local(world(p)));
                         let (x0, x1) = (q.iter().map(|p| p[0]).fold(f32::MAX, f32::min), q.iter().map(|p| p[0]).fold(f32::MIN, f32::max));
                         let (z0, z1) = (q.iter().map(|p| p[2]).fold(f32::MAX, f32::min), q.iter().map(|p| p[2]).fold(f32::MIN, f32::max));
                         let y1 = q.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
-                        if x1 < info.min[0] || x0 > info.max[0] || z1 < info.min[2] || z0 > info.max[2] || y1 < info.min[1] + OVER {
+                        if x1 < info.min[0] || x0 > info.max[0] || z1 < info.min[2] || z0 > info.max[2] {
                             continue;
                         }
-                        out.push(q);
+                        reaches |= y1 >= info.min[1] + OVER;
+                        thing.push(q);
+                    }
+                    if reaches {
+                        out.push((thing, is_solid(opath)));
                     }
                 }
             }
@@ -1101,14 +1188,15 @@ impl<'a> Scene<'a> {
     /// (then the model is its own, named after them too).
     fn plan(&self, g: &SnowGen, id: u32, o: &Obj, path: &str) -> (String, Vec<Tri>) {
         let shared = model_name(&self.w.meta.map_id, path, g);
-        let over = self.over(id, o, path);
-        if over.is_empty() {
-            return (shared, over);
-        }
-        let Some(tris) = self.surfaces(path) else { return (shared, Vec::new()) };
-        if !cover_matters(&tris, &over, &g.settings()) {
+        let things = self.over(id, o, path);
+        if things.is_empty() {
             return (shared, Vec::new());
         }
+        let Some(tris) = self.surfaces(path) else { return (shared, Vec::new()) };
+        if !cover_matters(&tris, &things, &g.settings()) {
+            return (shared, Vec::new());
+        }
+        let over: Vec<Tri> = things.into_iter().flat_map(|c| c.0).collect();
         let bytes: Vec<u8> = over.iter().flatten().flatten().flat_map(|v| ((v * 100.0).round() as i32).to_le_bytes()).collect();
         (format!("{}_{:08x}.p3d", shared.trim_end_matches(".p3d"), fnv(&bytes) as u32), over)
     }
@@ -1576,15 +1664,52 @@ mod tests {
         let roof = vec![[[-1.0, 2.5, -1.0], [2.0, 2.5, -1.0], [2.0, 2.5, 3.0]], [[-1.0, 2.5, -1.0], [2.0, 2.5, 3.0], [-1.0, 2.5, 3.0]]];
         let wire = vec![[[3.0, 2.0, -1.0], [3.05, 2.0, -1.0], [3.05, 2.0, 3.0]], [[3.0, 2.0, -1.0], [3.05, 2.0, 3.0], [3.0, 2.0, 3.0]]];
         let cover: Vec<Tri> = roof.iter().chain(&wire).copied().collect();
-        assert!(cover_matters(&crate_top, &cover, &s));
-        assert!(!cover_matters(&crate_top, &wire, &s), "a wire keeps no snow off");
+        assert!(cover_matters(&crate_top, &[(roof.clone(), false), (wire.clone(), false)], &s));
+        assert!(!cover_matters(&crate_top, &[(wire.clone(), false)], &s), "a wire keeps no snow off");
         let m = snow_mesh_under(&crate_top, &cover, &s, 0.1);
         let deep = |p: &[f32; 3]| p[1] > 1.1;
         assert!(m.points.iter().filter(|p| deep(p)).all(|p| p[0] > 2.0), "none under the roof");
         assert!(m.points.iter().any(|p| deep(p) && (p[0] - 3.0).abs() < 0.2), "under the wire too");
         // Something lower than the top keeps nothing off.
         let low = vec![[[-1.0, 0.5, -1.0], [5.0, 0.5, -1.0], [5.0, 0.5, 3.0]]];
-        assert!(!cover_matters(&crate_top, &low, &s));
+        assert!(!cover_matters(&crate_top, &[(low, false)], &s));
+    }
+
+    #[test]
+    fn things_of_a_kind_share_their_snow_unless_it_would_be_seen_under_something() {
+        let s = SnowSettings { depth: 0.2, max_slope: 50.0, edge: 0.2 };
+        let stone = cuboid([0.0, 0.0, 0.0], [4.0, 1.0, 2.0]);
+        // The next stone of a wall goes into this one: its snow there is inside that stone.
+        let next = cuboid([3.0, 0.4, -0.5], [6.0, 1.6, 2.5]);
+        assert!(!cover_matters(&stone, &[(next.clone(), true)], &s));
+        // So does a block of concrete, which is not known to be solid: only its top is over the
+        // snow, near it.
+        assert!(!cover_matters(&stone, &[(next.clone(), false)], &s));
+        // The room of a building, with its floor under the stone and a ceiling over it, shows
+        // the snow.
+        let mut room = cuboid([3.0, -0.5, -0.5], [6.0, 0.0, 2.5]);
+        room.extend(cuboid([3.0, 2.6, -0.5], [6.0, 2.8, 2.5]));
+        assert!(cover_matters(&stone, &[(room.clone(), false)], &s));
+        // A thing high over the snow is a roof more likely than the top of a block.
+        assert!(cover_matters(&stone, &[(cuboid([3.0, 0.4, -0.5], [6.0, 3.5, 2.5]), false)], &s));
+        // Even when it goes into the ground deeper than this one.
+        let deeper = cuboid([3.0, -0.6, -0.5], [6.0, 1.6, 2.5]);
+        assert!(!cover_matters(&stone, &[(deeper, true)], &s));
+        // A shelter roof 1.5 m over the west half shows the snow under it, also with a slab
+        // under the thing and the stone beside it.
+        let roof = vec![[[-1.0, 2.5, -1.0], [2.0, 2.5, -1.0], [2.0, 2.5, 3.0]], [[-1.0, 2.5, -1.0], [2.0, 2.5, 3.0], [-1.0, 2.5, 3.0]]];
+        let slab = cuboid([-2.0, -0.3, -2.0], [8.0, 0.0, 4.0]);
+        assert!(cover_matters(&stone, &[(slab, true), (next.clone(), true), (roof.clone(), false)], &s));
+        // So does an overhang of rock with room under it.
+        assert!(cover_matters(&stone, &[(cuboid([-1.0, 2.5, -1.0], [2.0, 4.0, 3.0]), true)], &s));
+        // A small canopy over a corner of a big roof is not worth a model of its own...
+        let canopy = vec![[[-0.5, 2.5, -0.5], [0.5, 2.5, -0.5], [0.5, 2.5, 0.5]], [[-0.5, 2.5, -0.5], [0.5, 2.5, 0.5], [-0.5, 2.5, 0.5]]];
+        assert!(!cover_matters(&stone, &[(canopy.clone(), false)], &s));
+        // ...but it is over a small thing, where it hides much of its snow.
+        let small = cuboid([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        assert!(cover_matters(&small, &[(canopy, false)], &s));
+        assert!(is_solid(r"DZ\rocks\stone4.p3d") && is_solid(r"dz\rocks_bliss\rock_wallh1.p3d") && is_solid(r"dz\structures\walls\Wall_StoneD.p3d"));
+        assert!(!is_solid(r"dz\structures\residential\houses\house_1w01.p3d") && !is_solid(r"dz\structures\walls\wall_indcnc_4.p3d"));
     }
 
     #[test]

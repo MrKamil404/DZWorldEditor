@@ -7133,7 +7133,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "gens" => {
             if let Some(d) = &app.doc {
                 for g in &d.world.generators {
-                    eprintln!("GEN {} {:?} kind={} target={:?} objects={} alive={}", g.id, g.name, g.kind.type_name(), g.target, g.objects.len(), g.objects.iter().filter(|i| d.world.objects.get(**i).is_some()).count());
+                    let models: std::collections::HashSet<u32> = g.objects.iter().filter_map(|i| d.world.objects.get(*i)).map(|o| o.model).collect();
+                    eprintln!("GEN {} {:?} kind={} target={:?} objects={} alive={} models={}", g.id, g.name, g.kind.type_name(), g.target, g.objects.len(), g.objects.iter().filter(|i| d.world.objects.get(**i).is_some()).count(), models.len());
                 }
                 eprintln!("GENS total={} objects={}", d.world.generators.len(), d.world.objects.len());
             }
@@ -7158,6 +7159,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "keypointadd" if nums.len() >= 2 => app.add_keypoint(nums[0], nums[1]),
         "saveto" => { app.save(Some(std::path::PathBuf::from(arg.trim()))); }
+        "mapid" => { if let Some(d) = app.doc.as_mut() { d.world.meta.map_id = arg.trim().to_string(); } }
         "backupnow" => app.start_backup(true),
         "showset" if arg.starts_with("shapes") => app.show_shapes = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("lines") => app.show_lines = nums.first().is_some_and(|v| *v > 0.0),
