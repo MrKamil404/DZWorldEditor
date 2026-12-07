@@ -50,11 +50,14 @@ pub struct Options {
     /// Whether to turn the model a quarter first; `None` turns a road piece whose road runs
     /// along x. Parts of one kit are all turned as the first of them is, so they stay together.
     pub turn: Option<bool>,
+    /// The road runs inside it, as in a tunnel: of what is walked on, the lowest is its road and
+    /// not the bigger roof over it.
+    pub inside: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { folder: String::new(), name: "model".into(), road: false, map: "road".into(), surface: "concrete_ext".into(), penetration: "concrete".into(), mass: 10000.0, normal_directx: false, lods: 2, turn: None }
+        Options { folder: String::new(), name: "model".into(), road: false, map: "road".into(), surface: "concrete_ext".into(), penetration: "concrete".into(), mass: 10000.0, normal_directx: false, lods: 2, turn: None, inside: false }
     }
 }
 
@@ -79,7 +82,7 @@ pub fn build(scene: &Scene, o: &Options) -> Result<Built> {
     let mut scene = scene.clone();
     let mut warnings = scene.warnings.clone();
     let by_role = |s: &Scene, r: fn(Role) -> bool| -> Vec<Mesh> { s.meshes.iter().filter(|m| r(role(&m.name))).cloned().collect() };
-    if o.turn.unwrap_or(o.road && across(&scene)) {
+    if o.turn.unwrap_or(o.road && across(&scene, o.inside)) {
         scene.turn_quarter();
         warnings.push("The model was turned a quarter so its road runs along z".into());
     }
@@ -148,25 +151,32 @@ pub fn build(scene: &Scene, o: &Options) -> Result<Built> {
     let from = if given.is_empty() { &nearest } else { &given };
     for m in from {
         for piece in pieces(m) {
-            let pts: Vec<[f32; 3]> = piece.iter().map(|&i| m.positions[i as usize]).collect();
-            match hull::hull(&pts).or_else(|| hull::hull(&thickened(&pts))) {
-                Some((hp, ht)) => {
-                    if given.is_empty() {
-                        if let Some(v) = closed_volume(m, &piece) {
-                            let hv = hull::volume(&hp, &ht);
-                            if hv > 1.0 && v < hv * 0.5 {
-                                warnings.push(format!("The collision of {} is much bigger than it: add UCX_ meshes for its parts", m.name));
-                            }
-                        }
-                    }
-                    parts.push((hp, ht));
+            if !given.is_empty() {
+                let pts: Vec<[f32; 3]> = piece.iter().map(|&i| m.positions[i as usize]).collect();
+                match hull::solid(&pts) {
+                    Some(h) => parts.push(h),
+                    None => warnings.push(format!("{} has a part without collision", m.name)),
                 }
-                None => warnings.push(format!("{} has a part without collision", m.name)),
+                continue;
             }
+            // A bent or hollow piece in several parts, so what is inside it stays free.
+            let set: std::collections::HashSet<u32> = piece.iter().copied().collect();
+            let faces = m.triangles.iter().filter(|t| set.contains(&t.points[0])).map(|t| t.points.iter().map(|&k| m.positions[k as usize]).collect()).collect();
+            let made = hull::parts(faces);
+            if made.is_empty() {
+                warnings.push(format!("{} has a part without collision", m.name));
+            }
+            if let Some(v) = closed_volume(m, &piece) {
+                let hv: f64 = made.iter().map(|(p, t)| hull::volume(p, t)).sum();
+                if hv > 1.0 && v < hv * 0.5 {
+                    warnings.push(format!("The collision of {} is much bigger than it: add UCX_ meshes for its parts", m.name));
+                }
+            }
+            parts.extend(made);
         }
     }
     if given.is_empty() {
-        warnings.push("The collision was made from the drawn meshes: one closed convex part for each piece".into());
+        warnings.push("The collision was made from the drawn meshes: closed convex parts, more of them where a piece is bent or hollow".into());
     }
     let solid = |resolution: f32, material: &str| solid_lod(resolution, &parts, material);
     let mut geometry = solid(mlod::LOD_GEOMETRY, "");
@@ -181,7 +191,7 @@ pub fn build(scene: &Scene, o: &Options) -> Result<Built> {
         let tris: Vec<mlod::Triangle> = tris.iter().map(|t| mlod::Triangle { points: t.points, normals: t.normals, uv: t.points.map(|k| [pts[k as usize][0] / 10.0, pts[k as usize][2] / 10.0]) }).collect();
         roadway.add_mesh(pts, &tris, &texture, "");
     }
-    let road_points = main_road(&walked);
+    let road_points = main_road(&walked, o.inside);
     if o.road && road_points.is_empty() {
         bail!("A road piece needs something to drive on: faces looking up, or a mesh named roadway");
     }
@@ -260,10 +270,10 @@ impl Built {
     }
 }
 
-/// A material's name as part of a file name.
-/// Whether the road of a scene runs along x, so a road piece made of it has to be turned.
-pub fn across(scene: &Scene) -> bool {
-    let road = main_road(&walked_on(scene));
+/// Whether the road of a scene runs along x, so a road piece made of it has to be turned;
+/// `inside` as `Options::inside`.
+pub fn across(scene: &Scene, inside: bool) -> bool {
+    let road = main_road(&walked_on(scene), inside);
     bounds(road.iter()).is_some_and(|(lo, hi)| hi[0] - lo[0] > hi[2] - lo[2])
 }
 
@@ -428,13 +438,6 @@ fn closed_volume(m: &Mesh, piece: &[u32]) -> Option<f64> {
     edges.values().all(|&n| n == 0).then_some(volume.abs())
 }
 
-/// Points of something flat, with a copy a little under them, so it has a hull.
-fn thickened(points: &[[f32; 3]]) -> Vec<[f32; 3]> {
-    let mut out = points.to_vec();
-    out.extend(points.iter().map(|p| [p[0], p[1] - 0.1, p[2]]));
-    out
-}
-
 /// What is walked and driven on: the roadway meshes, or else the drawn faces of the nearest
 /// LOD that look up. Their points and triangles, facing up.
 fn walked_on(scene: &Scene) -> Vec<(Vec<[f32; 3]>, Vec<Triangle>)> {
@@ -522,8 +525,8 @@ impl Cover {
 
 /// The points of the biggest joined piece of what is walked on: the road itself, not the tops
 /// of its railings or kerbs.
-fn main_road(walked: &[(Vec<[f32; 3]>, Vec<Triangle>)]) -> Vec<[f32; 3]> {
-    let mut best: (f32, Vec<[f32; 3]>) = (0.0, Vec::new());
+fn main_road(walked: &[(Vec<[f32; 3]>, Vec<Triangle>)], inside: bool) -> Vec<[f32; 3]> {
+    let mut all: Vec<(f32, Vec<[f32; 3]>)> = Vec::new();
     for (pts, tris) in walked {
         let m = Mesh { name: String::new(), positions: pts.clone(), triangles: tris.clone() };
         for piece in pieces(&m) {
@@ -537,12 +540,21 @@ fn main_road(walked: &[(Vec<[f32; 3]>, Vec<Triangle>)]) -> Vec<[f32; 3]> {
                     dot(c, c).sqrt() / 2.0
                 })
                 .sum();
-            if area > best.0 {
-                best = (area, piece.iter().map(|&k| pts[k as usize]).collect());
+            if area > 0.0 {
+                all.push((area, piece.iter().map(|&k| pts[k as usize]).collect()));
             }
         }
     }
-    best.1
+    let most = all.iter().map(|p| p.0).fold(0.0, f32::max);
+    let low = |p: &Vec<[f32; 3]>| p.iter().map(|q| q[1]).sum::<f32>() / p.len().max(1) as f32;
+    let best = if inside {
+        // The lowest of those at least a quarter as big as the biggest.
+        all.into_iter().filter(|p| p.0 >= most * 0.25).min_by(|a, b| low(&a.1).total_cmp(&low(&b.1)))
+    } else {
+        // The biggest, the first of equals.
+        all.into_iter().fold(None, |best: Option<(f32, Vec<[f32; 3]>)>, p| if best.as_ref().is_none_or(|b| p.0 > b.0) { Some(p) } else { best })
+    };
+    best.map(|b| b.1).unwrap_or_default()
 }
 
 /// The face itself looks up, whatever its corners' normals say.

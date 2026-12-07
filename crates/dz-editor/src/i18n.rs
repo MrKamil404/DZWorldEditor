@@ -209,6 +209,7 @@ mod tests {
             .chain(dz_core::road_net::bridge::RAILS.iter().chain(dz_core::road_net::tunnel::PORTALS).map(|(_, n)| *n))
             .chain(dz_core::road_net::structure::MATERIALS.iter().map(|m| m.name))
             .chain(dz_core::road_net::kit::SURFACES.iter().chain(dz_core::road_net::kit::PENETRATIONS).map(|(_, n)| *n))
+            .chain(dz_core::road_net::kit::KINDS.iter().map(|k| k.1))
             .chain(dz_core::mission::auto::KINDS.iter().map(|k| k.label))
             .chain(dz_core::mission::auto::EVENTS.iter().map(|k| k.label))
             .chain(dz_core::mission::auto::OWN_PLACES.iter().map(|p| p.label()))

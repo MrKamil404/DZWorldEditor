@@ -6845,11 +6845,12 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "experimental" => app.settings.experimental = arg == "1",
         // Generated roads: `netsys generated|classic` switches the Roads panel, `net <type> x z x z ...`
         // lays a road through the points, joining nodes already within 2 m.
-        // Bridge kits: `kit new|<library file>` opens the kit window, `kitpart <role> <file>`
-        // gives it a part, `kitsave` saves it to the library; `bridgepick <kind>` shows a bridge
-        // kind in the content browser, `netkit <kind>` makes the first generated road a bridge
-        // of it (a kit of the library as `kit:<file>`).
-        "kit" => crate::kits_ui::open_window(app, (arg != "new").then_some(arg.as_str())),
+        // Kits: `kit new|newtunnel|<library file>` opens the kit window, `kitpart <role> <file>`
+        // gives it a part, `kitsave` saves it to the library; `bridgepick <kind>` shows a kind of
+        // bridge or tunnel in the content browser, `netkit <kind>` makes the first generated road
+        // a bridge or tunnel of it (a kit of the library as `kit:<file>`, a built-in tunnel as
+        // `tunnel:<kind>`).
+        "kit" => crate::kits_ui::open_window(app, (arg != "new" && arg != "newtunnel").then_some(arg.as_str()), arg == "newtunnel"),
         "kitpart" => {
             if let Some((role, file)) = arg.split_once(' ') {
                 crate::kits_ui::set_part(app, role, file);
@@ -6857,7 +6858,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "kitsave" => crate::kits_ui::save(app),
         "bridgepick" => {
-            app.browser.go(crate::asset_browser::Source::Category(crate::asset_browser::Group::BuiltInPresets, crate::asset_browser::BRIDGES));
+            let category = if crate::kits_ui::is_tunnel(app, &arg) { crate::asset_browser::TUNNELS } else { crate::asset_browser::BRIDGES };
+            app.browser.go(crate::asset_browser::Source::Category(crate::asset_browser::Group::BuiltInPresets, category));
             app.browser.selected = vec![crate::asset_browser::Pick::Bridge(arg.clone())];
         }
         "netkit" => {

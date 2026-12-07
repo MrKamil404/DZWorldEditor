@@ -143,6 +143,22 @@ road follows any curve and roads meet at any angle.
   terrain holes are made by themselves, and the ground round the entrance is put back and painted
   like the surfaces there. No grass grows on that part. They follow the road and the terrain, and
   holes painted by hand stay as they are.
+* **Tunnel kits** make tunnels of your own models, the same way as bridge kits. Open **New tunnel
+  kit...** (in the **Kind** list of a tunnel, or in the content browser under **Built-in > Presets >
+  Tunnels**) and choose a file for each part:
+  * **Tube**: a length of tunnel with its road inside, laid along the road. Tubes are laid one
+    after another through the hill, stretched so a whole number of them fills the tunnel, and bent
+    with the road. Of the faces looking up, the lowest big one is its road, not the roof over it.
+  * **Portal** (may be left out): the entrance, its start outside and its end where the first tube
+    begins. One is laid at each end, the far one turned round. Without it the tunnel gets an
+    **Entrance** wall of its own there.
+
+  The outline of the tube, seen along the road, says where the terrain is taken out and where the
+  ground is put back round the tunnel, so the holes fit your model. With **Dug into the slope** the
+  road still runs between walls of the **Entrance material** up to where the tubes begin. The
+  window shows the kit as a short tunnel on flat ground. The kit's tunnels are buildings to the
+  game, like the built-in ones, so rain and sun stay out. Older versions of the editor show such a
+  tunnel as a vaulted one.
 * Roads joined end to end make one bridge or tunnel and are set together. Markings, signs and
   walkways work on them too.
 * Lamps glow but do not light the road. With **Underground trigger** ticked on a tunnel, the editor

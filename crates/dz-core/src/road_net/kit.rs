@@ -1,6 +1,7 @@
-//! Kits: bridges made of one's own models. A kit is a few parts made from FBX, OBJ or glTF
-//! files (see `model_import`), each a P3D model with its pictures and materials:
+//! Kits: bridges and tunnels made of one's own models. A kit is a few parts made from FBX, OBJ
+//! or glTF files (see `model_import`), each a P3D model with its pictures and materials.
 //!
+//! A bridge kit has these parts:
 //! - `span`: a length of bridge with its road on top, laid along z. Its road ends (LB, PB at
 //!   the start, LE, PE at the end) say how long it is, how wide its road is and how high.
 //!   Spans are laid one after another along the bridge, stretched a little so a whole number
@@ -12,12 +13,23 @@
 //!   (under the same road height). One stands where two spans meet; its lower two thirds are
 //!   stretched down to the ground.
 //!
+//! A tunnel kit has these:
+//!
+//! - `tube`: a length of tunnel with its road inside, laid along z with the same road ends as a
+//!   span. Tubes are laid one after another through the hill, stretched and bent the same way.
+//!   Seen along it, its outline is the tunnel's: the ground is taken out and put back round it
+//!   (`tunnel`), so it is kept with the kit (`Manifest::outline`) and with the tunnel.
+//! - `portal` (may be left out): the entrance, its start (LB, PB) outside and its end (LE, PE)
+//!   where the first tube begins. One at each end, the far one turned round; without it the
+//!   tunnel gets a wall of its own there.
+//!
 //! Parts are made as wide as the road of the bridge. Their collision is made again for each
 //! placed part from the points of its convex parts, so it stays convex when a part is bent.
 //!
 //! A kit is one file, `<name>-<hash>.dzkit`, kept in the user's library and copied into the
-//! project (`pictures::keep`, folder `kits\`) when a bridge takes it. A bridge names it as
-//! `kit:<file name>`; versions that do not know kits make such a bridge of beams.
+//! project (`pictures::keep`, folder `kits\`) when a bridge or tunnel takes it. They name it as
+//! `kit:<file name>`; versions that do not know kits make such a bridge of beams and such a
+//! tunnel vaulted.
 //!
 //! In the file, the parts' files are named under `kit\`; a build puts them with the other
 //! generated models of the map, named after the kit.
@@ -37,10 +49,20 @@ use std::sync::Arc;
 pub const EXTENSION: &str = "dzkit";
 /// Folder of kits in the project folder and in the user's library.
 pub const DIR: &str = "kits";
-/// How a bridge names its kit: `kit:<file name>`.
+/// How a bridge or tunnel names its kit: `kit:<file name>`.
 pub const PREFIX: &str = "kit:";
-/// The parts of a bridge kit.
-pub const ROLES: [&str; 3] = ["span", "end", "pier"];
+/// What kits are for: id, name and their parts, the first of which a kit cannot be without.
+pub const KINDS: &[(&str, &str, &[&str])] = &[("bridge", "Bridge", &["span", "end", "pier"]), ("tunnel", "Tunnel", &["tube", "portal"])];
+
+/// The parts of a kit of `kind` (`bridge` or `tunnel`).
+pub fn roles(kind: &str) -> &'static [&'static str] {
+    KINDS.iter().find(|k| k.0 == kind).unwrap_or(&KINDS[0]).2
+}
+
+/// The part a kit of `kind` is laid of again and again: the span or the tube.
+pub fn main_part(kind: &str) -> &'static str {
+    roles(kind)[0]
+}
 /// Roadway textures a kit may take (of `dz\surfaces\data\roadway`): id and name.
 pub const SURFACES: &[(&str, &str)] = &[
     ("concrete_ext", "Concrete"),
@@ -82,7 +104,7 @@ impl Default for Settings {
 #[serde(default)]
 pub struct Manifest {
     pub name: String,
-    /// `bridge`.
+    /// One of `KINDS`; empty for a bridge.
     pub kind: String,
     /// The file each part was made from, by its role.
     pub sources: BTreeMap<String, String>,
@@ -93,6 +115,21 @@ pub struct Manifest {
     pub half: f32,
     /// What was made up or left out when it was made, said plainly.
     pub warnings: Vec<String>,
+    /// Of a tunnel kit: its tube seen along it, from its left foot over the top to its right
+    /// one, as halves of the road's width to the left and metres over the road.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outline: Vec<[f32; 2]>,
+}
+
+impl Manifest {
+    /// Whether it is a tunnel kit.
+    pub fn tunnel(&self) -> bool {
+        self.kind == "tunnel"
+    }
+    /// What it is for: `bridge` or `tunnel`.
+    pub fn kind(&self) -> &'static str {
+        if self.tunnel() { "tunnel" } else { "bridge" }
+    }
 }
 
 /// A kit: its parts, and their pictures and materials by their path under `kit\`.
@@ -123,24 +160,27 @@ fn ends(m: &Model) -> Option<Ends> {
 }
 
 impl Kit {
-    /// Makes a bridge kit called `name` from the files of its parts, by role.
-    pub fn make(name: &str, sources: &[(&str, &Path)], settings: &Settings) -> Result<Kit> {
+    /// Makes a kit of `kind` (`bridge` or `tunnel`) called `name` from the files of its parts, by
+    /// role.
+    pub fn make(name: &str, kind: &str, sources: &[(&str, &Path)], settings: &Settings) -> Result<Kit> {
         let mut scenes = Vec::new();
         for (role, file) in sources {
-            if !ROLES.contains(role) {
-                bail!("{role} is not a part of a bridge kit ({})", ROLES.join(", "));
+            if !roles(kind).contains(role) {
+                bail!("{role} is not a part of a {kind} kit ({})", roles(kind).join(", "));
             }
             scenes.push((role.to_string(), file.to_string_lossy().to_string(), model_import::read(file).with_context(|| file.display().to_string())?));
         }
-        Kit::from_scenes(name, &scenes, settings)
+        Kit::from_scenes(name, kind, &scenes, settings)
     }
 
     /// The same from the scenes read from the files: role, file and scene.
-    pub fn from_scenes(name: &str, scenes: &[(String, String, model_import::Scene)], settings: &Settings) -> Result<Kit> {
-        let Some((_, _, span)) = scenes.iter().find(|s| s.0 == "span") else { bail!("A bridge kit needs a span") };
-        // All parts turned as the span is, so they stay where they were drawn.
-        let turn = p3d::across(span);
-        let mut kit = Kit { manifest: Manifest { name: name.into(), kind: "bridge".into(), settings: settings.clone(), ..Default::default() }, ..Default::default() };
+    pub fn from_scenes(name: &str, kind: &str, scenes: &[(String, String, model_import::Scene)], settings: &Settings) -> Result<Kit> {
+        let kind = if kind == "tunnel" { "tunnel" } else { "bridge" };
+        let main = main_part(kind);
+        let Some((_, _, first)) = scenes.iter().find(|s| s.0 == main) else { bail!("A {kind} kit needs a {main}") };
+        // All parts turned as the main one is, so they stay where they were drawn.
+        let turn = p3d::across(first, kind == "tunnel");
+        let mut kit = Kit { manifest: Manifest { name: name.into(), kind: kind.into(), settings: settings.clone(), ..Default::default() }, ..Default::default() };
         for (role, file, scene) in scenes {
             let o = p3d::Options {
                 folder: FOLDER.into(),
@@ -151,6 +191,7 @@ impl Kit {
                 normal_directx: settings.normal_directx,
                 lods: settings.lods,
                 turn: Some(turn),
+                inside: kind == "tunnel",
                 ..Default::default()
             };
             let built = p3d::build(scene, &o).with_context(|| format!("{role}: {file}"))?;
@@ -160,12 +201,18 @@ impl Kit {
             kit.materials.extend(built.materials);
             kit.parts.insert(role.clone(), built.model);
         }
-        let span = ends(&kit.parts["span"]).context("The span has no road ends")?;
+        let span = ends(&kit.parts[main]).with_context(|| format!("The {main} has no road ends"))?;
         if span.end[2] - span.start[2] < 0.5 {
-            bail!("The span is too short: its road ends are less than half a metre apart");
+            bail!("The {main} is too short: its road ends are less than half a metre apart");
         }
         kit.manifest.level = (span.start[1] + span.end[1]) * 0.5;
         kit.manifest.half = span.half.max(0.5);
+        if kit.manifest.tunnel() {
+            kit.manifest.outline = outline(&kit.parts[main], kit.manifest.level, kit.manifest.half);
+            if kit.manifest.outline.len() < 3 {
+                bail!("The tube has nothing over its road");
+            }
+        }
         Ok(kit)
     }
 
@@ -227,8 +274,9 @@ impl Kit {
                 kit.materials.push((name, String::from_utf8_lossy(data).to_string()));
             }
         }
-        if !kit.parts.contains_key("span") {
-            bail!("The kit has no span");
+        let main = main_part(kit.manifest.kind());
+        if !kit.parts.contains_key(main) {
+            bail!("The kit has no {main}");
         }
         Ok(kit)
     }
@@ -270,14 +318,48 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// The kit file a bridge kind names, if it is one.
+/// The outline of a tube whose road is `level` metres up and `half` metres to each side, seen
+/// along it: the top of all its drawn points, from its left foot (`FOOT` under the road) over to
+/// its right one, as halves of its road's width to the left and metres over the road. Convex.
+fn outline(m: &Model, level: f32, half: f32) -> Vec<[f32; 2]> {
+    const FOOT: f64 = -0.3;
+    let mut pts: Vec<[f64; 2]> = m.visual().map_or(&[][..], |l| &l.points[..]).iter().map(|p| [-p.0[0] as f64, (p.0[1] - level) as f64]).filter(|p| p[1] >= FOOT).collect();
+    pts.sort_by(|a, b| b[0].total_cmp(&a[0]).then(a[1].total_cmp(&b[1])));
+    pts.dedup();
+    // The upper hull from the left (most x) over to the right: each turn goes anticlockwise.
+    let mut top: Vec<[f64; 2]> = Vec::new();
+    for p in pts {
+        while top.len() >= 2 {
+            let (a, b) = (top[top.len() - 2], top[top.len() - 1]);
+            if (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) <= 0.0 {
+                top.pop();
+            } else {
+                break;
+            }
+        }
+        top.push(p);
+    }
+    if top.len() < 2 || top[0][0] - top[top.len() - 1][0] < 0.5 {
+        return Vec::new();
+    }
+    let (l, r) = (top[0][0], top[top.len() - 1][0]);
+    let mut out = vec![[l, FOOT]];
+    out.extend(top.into_iter().filter(|p| p[1] > FOOT + 0.01));
+    out.push([r, FOOT]);
+    out.dedup();
+    out.iter().map(|p| [(p[0] / half as f64) as f32, p[1] as f32]).collect()
+}
+
+/// The kit file a bridge or tunnel kind names, if it is one.
 pub fn name_in(kind: &str) -> Option<&str> {
     kind.strip_prefix(PREFIX).filter(|n| !n.is_empty())
 }
 
-/// The kits the bridges of a network take, by their name in the project.
+/// The kits the bridges and tunnels of a network take, by their name in the project.
 pub fn used(net: &RoadNet) -> BTreeSet<String> {
-    net.edges.iter().filter_map(|e| e.bridge.as_ref()).filter_map(|b| name_in(&b.kind)).map(str::to_string).collect()
+    let bridges = net.edges.iter().filter_map(|e| e.bridge.as_ref()).map(|b| b.kind.as_str());
+    let tunnels = net.edges.iter().filter_map(|e| e.tunnel.as_ref()).map(|t| t.kind.as_str());
+    bridges.chain(tunnels).filter_map(name_in).map(str::to_string).collect()
 }
 
 /// The kits in the library folder `dir`: their file names and what they are, by name.
@@ -313,16 +395,22 @@ pub fn take_from_library(pictures: &mut crate::pictures::Pictures, dir: &Path, n
     Ok(format!("{PREFIX}{name}"))
 }
 
-/// A short straight bridge over a dip, made of the bridge kind `kind` or of `kit`, to show
-/// what it looks like: its models, standing around the middle of the map.
-pub fn sample(kind: &str, kit: Option<Arc<Kit>>) -> Vec<Piece> {
+/// A short straight bridge over a dip or tunnel on flat ground (`tunnel`), made of the kind
+/// `kind` or of `kit`, to show what it looks like: its models, standing around the middle of
+/// the map. A kit says itself whether it is a bridge or a tunnel.
+pub fn sample(tunnel: bool, kind: &str, kit: Option<Arc<Kit>>) -> Vec<Piece> {
+    let tunnel = kit.as_ref().map_or(tunnel, |k| k.manifest.tunnel());
     let (length, depth) = match &kit {
         Some(k) => {
             let long = |role: &str| k.parts.get(role).and_then(ends).map_or(0.0, |e| (e.end[2] - e.start[2]) as f64);
-            ((long("end") * 2.0 + long("span") * 3.0).max(12.0), k.manifest.level as f64 + 2.0)
+            let [main, end] = [0, 1].map(|i| roles(k.manifest.kind())[i]);
+            ((long(end) * 2.0 + long(main) * 3.0).max(12.0), k.manifest.level as f64 + 2.0)
         }
+        None if tunnel => (40.0, 0.0),
         None => (60.0, 8.0),
     };
+    // A tunnel stands on flat ground, so all of it is seen and no ground is taken out.
+    let depth = if tunnel { 0.0 } else { depth };
     let mut h = crate::terrain::Heightmap::new(64, 16, 4.0, 50.0);
     let (from, middle) = (8.0, 8.0 + length * 0.5);
     for j in 0..16 {
@@ -336,6 +424,7 @@ pub fn sample(kind: &str, kit: Option<Arc<Kit>>) -> Vec<Piece> {
     let b = net.add_node([(from + length) as f32, 32.0]);
     net.connect(a, b, "asf2");
     let textures = super::junction::Textures::new(Path::new(""));
+    let outline = kit.as_ref().map(|k| k.manifest.outline.clone()).unwrap_or_default();
     let kind = match kit {
         Some(k) => {
             textures.put_kit("sample", k);
@@ -343,18 +432,24 @@ pub fn sample(kind: &str, kit: Option<Arc<Kit>>) -> Vec<Piece> {
         }
         None => kind.to_string(),
     };
-    net.edges.iter_mut().for_each(|e| e.bridge = Some(super::bridge::Bridge { kind: kind.clone(), ..super::bridge::Bridge::new(&kind) }));
+    for e in &mut net.edges {
+        if tunnel {
+            e.tunnel = Some(super::tunnel::Tunnel { kind: kind.clone(), shape: outline.clone(), underground_trigger: false, ..super::tunnel::Tunnel::new(&kind) });
+        } else {
+            e.bridge = Some(super::bridge::Bridge { kind: kind.clone(), ..super::bridge::Bridge::new(&kind) });
+        }
+    }
     let styles = super::styles(None, &net);
     let ground = Ground::around(&net, &super::layout(&net, &styles), &h);
     super::pieces(&net, &styles, Some(&textures), &ground, "sample").into_iter().filter(|p| p.height.is_some()).collect()
 }
 
-/// How the parts of a kit are laid along one bridge.
+/// How the parts of a kit are laid along one bridge or tunnel.
 pub struct Laying<'a> {
     pub run: &'a Run,
     pub lay: &'a Layout,
     pub ground: &'a Ground,
-    /// Half the width of the bridge's road, m.
+    /// Half the width of its road, m.
     pub half: f64,
     /// The `map` property of its road.
     pub map: String,
@@ -362,73 +457,84 @@ pub struct Laying<'a> {
     pub folder: String,
     /// Where piers may stand: clear of the roads under the bridge.
     pub free: &'a dyn Fn(f64) -> bool,
+    /// Laid as a building (`class=house`), as tunnels are, so rain and the sun stay out.
+    pub house: bool,
 }
 
-/// The models of one bridge made of `kit` (whose file is called `name`).
-pub fn bridge(kit: &Kit, name: &str, l: &Laying) -> Vec<Piece> {
-    let Some(span) = kit.parts.get("span") else { return Vec::new() };
-    let Some(se) = ends(span) else { return Vec::new() };
+/// Lays the part `end` at both ends of the road from `from` to `to` (the far one turned round)
+/// and the part `middle` one after another between them, stretched so a whole number of them
+/// fills it. Gives where parts meet: middle parts each other, and the ends when there are some.
+#[allow(clippy::too_many_arguments)]
+fn line_up(kit: &Kit, middle: &str, end: &str, from: f64, to: f64, tag: &str, l: &Laying, out: &mut Vec<Piece>) -> Vec<f64> {
+    let Some((mid, me)) = kit.parts.get(middle).and_then(|m| Some((m, ends(m)?))) else { return Vec::new() };
     let level = kit.manifest.level as f64;
     let sx = l.half / (kit.manifest.half as f64).max(0.1);
-    let length = l.run.length;
-    let tag = format!("k{:08x}", super::fnv(name.as_bytes()) as u32);
-    let mut out = Vec::new();
     let mut lay_part = |model: &Model, place: &dyn Fn([f32; 3]) -> V| {
-        if let Some(p) = placed(model, place, kit, &tag, l) {
+        if let Some(p) = placed(model, place, kit, tag, l) {
             out.push(p);
         }
     };
     let floor = |t: f64, d: f64| l.run.floor(l.lay, l.ground, t, d.clamp(-l.half, l.half));
     let point = |t: f64, d: f64, y: f64| up(l.run.beside(l.lay, t, d), y);
+    let length = to - from;
 
-    // The ends: no longer than half the bridge each.
-    let end = kit.parts.get("end").and_then(|m| Some((m, ends(m)?)));
+    // The ends: no longer than half the length each.
+    let end = kit.parts.get(end).and_then(|m| Some((m, ends(m)?)));
     let mut reach = 0.0;
     if let Some((m, e)) = &end {
         let long = (e.end[2] - e.start[2]).max(0.1) as f64;
         let k = (length * 0.5 / long).min(1.0);
         reach = long * k;
-        let (z0, ey) = (e.start[2] as f64, level);
+        let z0 = e.start[2] as f64;
         lay_part(m, &|p| {
-            let t = (p[2] as f64 - z0) * k;
-            let d = -p[0] as f64 * sx;
-            point(t, d, floor(t, d) + p[1] as f64 - ey)
-        });
-        lay_part(m, &|p| {
-            let t = length - (p[2] as f64 - z0) * k;
-            let d = p[0] as f64 * sx;
-            point(t, d, floor(t, d) + p[1] as f64 - ey)
-        });
-    }
-
-    // The spans, stretched so a whole number of them fills what is left.
-    let (a, z) = (reach, length - reach);
-    if z - a < 0.1 {
-        return out;
-    }
-    let long = (se.end[2] - se.start[2]) as f64;
-    let n = ((z - a) / long).round().max(1.0) as usize;
-    let step = (z - a) / n as f64;
-    let k = step / long;
-    let z0 = se.start[2] as f64;
-    for i in 0..n {
-        let from = a + step * i as f64;
-        lay_part(span, &|p| {
             let t = from + (p[2] as f64 - z0) * k;
             let d = -p[0] as f64 * sx;
             point(t, d, floor(t, d) + p[1] as f64 - level)
         });
+        lay_part(m, &|p| {
+            let t = to - (p[2] as f64 - z0) * k;
+            let d = p[0] as f64 * sx;
+            point(t, d, floor(t, d) + p[1] as f64 - level)
+        });
     }
+
+    // The middle parts, stretched so a whole number of them fills what is left.
+    let (a, z) = (from + reach, to - reach);
+    if z - a < 0.1 {
+        return Vec::new();
+    }
+    let long = (me.end[2] - me.start[2]) as f64;
+    let n = ((z - a) / long).round().max(1.0) as usize;
+    let step = (z - a) / n as f64;
+    let k = step / long;
+    let z0 = me.start[2] as f64;
+    for i in 0..n {
+        let start = a + step * i as f64;
+        lay_part(mid, &|p| {
+            let t = start + (p[2] as f64 - z0) * k;
+            let d = -p[0] as f64 * sx;
+            point(t, d, floor(t, d) + p[1] as f64 - level)
+        });
+    }
+    (if end.is_some() { 0..=n } else { 1..=n - 1 }).map(|i| a + step * i as f64).collect()
+}
+
+/// The models of one bridge made of `kit` (whose file is called `name`).
+pub fn bridge(kit: &Kit, name: &str, l: &Laying) -> Vec<Piece> {
+    let tag = format!("k{:08x}", super::fnv(name.as_bytes()) as u32);
+    let mut out = Vec::new();
+    let joints = line_up(kit, "span", "end", 0.0, l.run.length, &tag, l, &mut out);
 
     // A pier where two spans meet, and where a span meets an end.
     let Some(pier) = kit.parts.get("pier") else { return out };
     let Some((lo, hi)) = pier.visual().and_then(Lod::bounds) else { return out };
+    let level = kit.manifest.level as f64;
+    let sx = l.half / (kit.manifest.half as f64).max(0.1);
     let (bottom, top) = (lo[1] as f64, hi[1] as f64);
     let keep = top - (top - bottom) / 3.0;
     let zc = (lo[2] + hi[2]) as f64 * 0.5;
-    let joints = (if end.is_some() { 0..=n } else { 1..=n - 1 }).map(|i| a + step * i as f64);
-    for t in joints.filter(|&t| (l.free)(t)) {
-        let deck = floor(t, 0.0) - level;
+    for t in joints.into_iter().filter(|&t| (l.free)(t)) {
+        let deck = l.run.floor(l.lay, l.ground, t, 0.0) - level;
         // The lowest ground under the pier.
         let ground = [lo[0], 0.0, hi[0]]
             .iter()
@@ -438,12 +544,29 @@ pub fn bridge(kit: &Kit, name: &str, l: &Laying) -> Vec<Piece> {
         if neck - foot < 0.5 {
             continue;
         }
-        lay_part(pier, &|p| {
-            let y = p[1] as f64;
-            let y = if y >= keep { deck + y } else { foot + (y - bottom) / (keep - bottom).max(1e-3) * (neck - foot) };
-            point(t + p[2] as f64 - zc, -p[0] as f64 * sx, y)
-        });
+        if let Some(p) = placed(
+            pier,
+            &|p| {
+                let y = p[1] as f64;
+                let y = if y >= keep { deck + y } else { foot + (y - bottom) / (keep - bottom).max(1e-3) * (neck - foot) };
+                up(l.run.beside(l.lay, t + p[2] as f64 - zc, -p[0] as f64 * sx), y)
+            },
+            kit,
+            &tag,
+            l,
+        ) {
+            out.push(p);
+        }
     }
+    out
+}
+
+/// The models of the tube of one tunnel made of `kit` (whose file is called `name`), from `from`
+/// to `to` along its road: its portals at both ends and tubes between them.
+pub fn tunnel(kit: &Kit, name: &str, l: &Laying, from: f64, to: f64) -> Vec<Piece> {
+    let tag = format!("k{:08x}", super::fnv(name.as_bytes()) as u32);
+    let mut out = Vec::new();
+    line_up(kit, "tube", "portal", from, to, &tag, l, &mut out);
     out
 }
 
@@ -479,10 +602,12 @@ fn placed(m: &Model, place: &dyn Fn([f32; 3]) -> V, kit: &Kit, tag: &str, l: &La
             f.texture = rename(&f.texture);
             f.material = rename(&f.material);
         }
-        // The road it carries is the bridge's.
+        // The road it carries is the bridge's or tunnel's.
         if lod.property("map").is_some() {
-            out.tags.retain(|(n, d)| !(n == "#Property#" && d.len() >= 3 && d[..3].eq_ignore_ascii_case(b"map") && d[3] == 0));
-            out.set_property("map", &l.map);
+            reset(&mut out, "map", &l.map);
+        }
+        if l.house && lod.property("class").is_some() {
+            reset(&mut out, "class", "house");
         }
         lods.push(out);
     }
@@ -503,6 +628,13 @@ fn placed(m: &Model, place: &dyn Fn([f32; 3]) -> V, kit: &Kit, tag: &str, l: &La
         .filter(|(path, _)| used.contains(path.as_str()) || named.contains(&path.to_ascii_lowercase()))
         .collect();
     Some(Piece { origin: [origin[0] as f32, origin[2] as f32], height: Some(origin[1] as f32), underground: false, model, textures, materials, over_roads: false, part: super::packing::Part::Bridges })
+}
+
+/// Sets the named property `name` of `lod` to `value` in place of what it was.
+fn reset(lod: &mut Lod, name: &str, value: &str) {
+    let n = name.len();
+    lod.tags.retain(|(t, d)| !(t == "#Property#" && d.len() > n && d[..n].eq_ignore_ascii_case(name.as_bytes()) && d[n] == 0));
+    lod.set_property(name, value);
 }
 
 /// A LOD of faces with its points moved: its normals turned as the space around each point is.
@@ -598,18 +730,58 @@ pub(crate) mod tests {
         let end = scene(&[("deck", [-3.0, 3.6, 0.0], [3.0, 4.0, 3.0]), ("wall", [-3.5, 0.0, 0.0], [3.5, 3.6, 1.0])]);
         let pier = scene(&[("pier", [-2.0, 0.0, -0.5], [2.0, 3.6, 0.5])]);
         let scenes = [("span", span), ("end", end), ("pier", pier)].map(|(r, s)| (r.to_string(), format!("{r}.fbx"), s));
-        Kit::from_scenes("Test bridge", &scenes, &Settings::default()).unwrap()
+        Kit::from_scenes("Test bridge", "bridge", &scenes, &Settings::default()).unwrap()
+    }
+
+    /// A tunnel kit of an 8 m tube with its road at 0 between walls 5 m high under a roof, and
+    /// a 2 m portal.
+    pub(crate) fn test_tunnel_kit() -> Kit {
+        let tube = scene(&[("floor", [-3.0, -0.4, 0.0], [3.0, 0.0, 8.0]), ("wall_l", [-3.5, 0.0, 0.0], [-3.0, 5.0, 8.0]), ("wall_r", [3.0, 0.0, 0.0], [3.5, 5.0, 8.0]), ("roof", [-3.5, 5.0, 0.0], [3.5, 5.5, 8.0])]);
+        let portal = scene(&[("floor", [-3.0, -0.4, 0.0], [3.0, 0.0, 2.0]), ("face_l", [-6.0, -1.0, 0.0], [-3.0, 7.0, 0.5]), ("face_r", [3.0, -1.0, 0.0], [6.0, 7.0, 0.5]), ("face_top", [-3.0, 5.5, 0.0], [3.0, 7.0, 0.5])]);
+        let scenes = [("tube", tube), ("portal", portal)].map(|(r, s)| (r.to_string(), format!("{r}.glb"), s));
+        Kit::from_scenes("Test tunnel", "tunnel", &scenes, &Settings::default()).unwrap()
     }
 
     #[test]
     fn samples_show_kits_and_the_kinds_of_bridges() {
-        let kit = sample("", Some(Arc::new(test_kit())));
+        let kit = sample(false, "", Some(Arc::new(test_kit())));
         // Two ends, three spans and piers.
         assert!(kit.len() >= 6, "{}", kit.len());
         assert!(kit.iter().all(|p| p.model.lods.iter().flat_map(|l| &l.faces).all(|f| !f.material.starts_with("kit\\"))));
         for k in super::super::bridge::KINDS {
-            assert!(!sample(k.id, None).is_empty(), "{}", k.id);
+            assert!(!sample(false, k.id, None).is_empty(), "{}", k.id);
         }
+        // A tunnel kit makes a tunnel, whatever it is asked for.
+        let tunnel = sample(false, "", Some(Arc::new(test_tunnel_kit())));
+        assert!(tunnel.iter().any(|p| p.model.property("class").as_deref() == Some("house")), "{}", tunnel.len());
+        assert!(tunnel.len() >= 5, "{}", tunnel.len());
+        for k in super::super::tunnel::KINDS {
+            assert!(!sample(true, k.id, None).is_empty(), "{}", k.id);
+        }
+    }
+
+    #[test]
+    fn a_tunnel_kit_knows_its_road_and_outline() {
+        let kit = test_tunnel_kit();
+        assert_eq!(kit.manifest.kind(), "tunnel");
+        // The road is the floor, not the roof over it.
+        assert_eq!(kit.manifest.level, 0.0);
+        assert!((kit.manifest.half - 3.0).abs() < 0.01, "{}", kit.manifest.half);
+        let o = &kit.manifest.outline;
+        // From the left foot over the roof to the right one, in halves of the road.
+        assert_eq!(o.first(), Some(&[3.5 / 3.0, -0.3]));
+        assert_eq!(o.last(), Some(&[-3.5 / 3.0, -0.3]));
+        assert_eq!(o.iter().map(|p| p[1]).fold(f32::MIN, f32::max), 5.5);
+        for w in o.windows(3) {
+            let (a, b) = ([w[1][0] - w[0][0], w[1][1] - w[0][1]], [w[2][0] - w[1][0], w[2][1] - w[1][1]]);
+            assert!(a[0] * b[1] - a[1] * b[0] > -1e-6, "{o:?}");
+        }
+        let back = Kit::from_bytes(&kit.to_bytes(), 1024).unwrap();
+        assert_eq!(back.manifest, kit.manifest);
+        assert!(back.parts.contains_key("tube") && back.parts.contains_key("portal"));
+        // A bridge kit has none, and a tunnel kit needs its tube.
+        assert!(test_kit().manifest.outline.is_empty());
+        assert!(Kit::from_scenes("No tube", "tunnel", &[("portal".into(), "p.glb".into(), scene(&[("floor", [-3.0, -0.4, 0.0], [3.0, 0.0, 2.0])]))], &Settings::default()).is_err());
     }
 
     #[test]

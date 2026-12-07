@@ -181,7 +181,7 @@ fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, grou
     let half = run.parts.iter().map(|p| lay.edges[p.shape].half).fold(0.0, f64::max) + b.walk.max(0.0) as f64;
     let map = run.parts.first().and_then(|p| net.edge(lay.edges[p.shape].edge)).and_then(|e| styles.get(&e.family)).map_or_else(|| "road".to_string(), |s| s.map.clone());
     let free = |t: f64| clear_of_roads(run, lay, half, t);
-    let laying = super::kit::Laying { run, lay, ground, half, map, folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free };
+    let laying = super::kit::Laying { run, lay, ground, half, map, folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: false };
     super::kit::bridge(kit, name, &laying)
 }
 

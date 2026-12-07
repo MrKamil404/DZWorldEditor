@@ -10,6 +10,11 @@
 //!
 //! The cells follow from the network and the ground, so they are never saved: they are worked
 //! out for the views and again at Build, beside the holes painted by hand.
+//!
+//! A tunnel may be made of a kit of one's own models (`kit`): its tubes and portals are laid
+//! through the hill instead of the lining, and the outline of its tube, kept with the tunnel
+//! (`Tunnel::shape`), says where the ground is taken out. The cuttings and the walls where the
+//! kit has no portal are made as for the other kinds.
 
 use super::junction::{self, Textures};
 use super::structure::{hump, material, penetration, road_surface, roadway, runs, steps, up, v_add, v_len, v_mul, v_sub, Builder, Ground, RoadLook, Row, Run, Skin, KERB, LIFT, V};
@@ -25,7 +30,7 @@ use std::path::Path;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tunnel {
-    /// One of `KINDS`.
+    /// One of `KINDS`, or `kit:<file>` for a kit of one's own models (`kit::PREFIX`).
     pub kind: String,
     /// A material of `structure::MATERIALS` for the inside; empty for the kind's own.
     pub material: String,
@@ -48,6 +53,10 @@ pub struct Tunnel {
     /// (`cfgundergroundtriggers.json`).
     #[serde(default = "default_true")]
     pub underground_trigger: bool,
+    /// Of a tunnel made of a kit: the outline of its tube (`kit::Manifest::outline`), so the
+    /// ground is taken out round it without reading the kit.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shape: Vec<[f32; 2]>,
 }
 
 fn default_true() -> bool {
@@ -82,7 +91,18 @@ pub fn kind(id: &str) -> &'static Kind {
 impl Tunnel {
     /// A tunnel of the kind `id` as it is usually built.
     pub fn new(id: &str) -> Tunnel {
-        Tunnel { kind: kind(id).id.into(), material: String::new(), portal: "wall".into(), portal_material: String::new(), height: 5.5, walk: 0.3, dip: 0.0, lamps: 0.0, cutting: true, underground_trigger: true }
+        Tunnel { kind: kind(id).id.into(), material: String::new(), portal: "wall".into(), portal_material: String::new(), height: 5.5, walk: 0.3, dip: 0.0, lamps: 0.0, cutting: true, underground_trigger: true, shape: Vec::new() }
+    }
+
+    /// Makes it of the kit kept in the project as `file`, which is `m`.
+    pub fn take_kit(&mut self, file: &str, m: &super::kit::Manifest) {
+        self.kind = format!("{}{file}", super::kit::PREFIX);
+        self.shape = m.outline.clone();
+    }
+
+    /// The kit file it is made of, if it is made of one whose outline it knows.
+    pub fn kit(&self) -> Option<&str> {
+        super::kit::name_in(&self.kind).filter(|_| self.shape.len() >= 3)
     }
 }
 
@@ -179,8 +199,15 @@ struct Site<'a> {
 impl<'a> Site<'a> {
     fn new(run: &'a Run, lay: &'a Layout, ground: &'a Ground, t: &Tunnel) -> Site<'a> {
         let half = run.parts.iter().map(|p| lay.edges[p.shape].half).fold(0.0, f64::max) + t.walk.max(0.0) as f64;
-        let inner = profile(&t.kind, half, (t.height as f64).clamp(2.2, 30.0));
-        let outer = grown(&inner, LINING);
+        let (inner, outer) = if t.kit().is_some() {
+            // The kit's tube is the outside; the ground is cut along the middle of the lining.
+            let outer: Vec<P> = t.shape.iter().map(|p| [p[0] as f64 * half, p[1] as f64]).collect();
+            (grown(&outer, -LINING * 0.5), outer)
+        } else {
+            let inner = profile(&t.kind, half, (t.height as f64).clamp(2.2, 30.0));
+            let outer = grown(&inner, LINING);
+            (inner, outer)
+        };
         let mut lo = [f64::MAX; 2];
         let mut hi = [f64::MIN; 2];
         for p in &run.parts {
@@ -508,7 +535,10 @@ pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, 
     for run in tunnels(net, lay, ground) {
         let Some(t) = settings(net, lay, &run) else { continue };
         let site = Site::new(&run, lay, ground, t);
-        out.extend(tube(net, styles, textures, map_id, &site, t));
+        match t.kit().and_then(|n| Some((n, textures?.kit(n)?))) {
+            Some((name, kit)) => out.extend(of_kit(net, styles, textures, map_id, &site, t, name, &kit)),
+            None => out.extend(tube(net, styles, textures, map_id, &site, t)),
+        }
         out.extend(approach(net, styles, map_id, &site));
         out.extend(around(textures, map_id, &site));
     }
@@ -518,13 +548,41 @@ pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, 
     out
 }
 
-fn tube(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&Textures>, map_id: &str, s: &Site, t: &Tunnel) -> Vec<Piece> {
-    let (run, lay, ground) = (s.run, s.lay, s.ground);
+/// A tunnel made of a kit: its tubes and portals, and the road, cuttings and walls outside the
+/// tube made as for the other kinds.
+#[allow(clippy::too_many_arguments)]
+fn of_kit(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&Textures>, map_id: &str, s: &Site, t: &Tunnel, name: &str, kit: &super::kit::Kit) -> Vec<Piece> {
+    let run = s.run;
     let kind = kind(&t.kind);
-    let stuff = material(&t.material, kind.material);
-    let mut out = Builder::new(map_id, run.length, penetration(stuff));
-    let lining = out.skin_interior(stuff);
+    let mut out = Builder::new(map_id, run.length, penetration(material(&t.portal_material, kind.portal)));
     let face = out.skin(material(&t.portal_material, kind.portal));
+    let (from, to) = s.tube;
+    let extra = road(&mut out, net, styles, textures, map_id, s, t, &[(0.0, from), (to, run.length)]);
+    if from > 0.0 {
+        cutting(&mut out, s, face, 0.0, from);
+    }
+    if to < run.length {
+        cutting(&mut out, s, face, to, run.length);
+    }
+    let concrete = out.skin(material("concrete", ""));
+    ends(&mut out, s, concrete, false);
+    if !kit.parts.contains_key("portal") {
+        for (at, dir) in [(from, -1.0), (to, 1.0)] {
+            portal(&mut out, s, t, face, at, dir);
+        }
+    }
+    let free = |_: f64| true;
+    let laying = super::kit::Laying { run, lay: s.lay, ground: s.ground, half: s.half, map: "hide".into(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: true };
+    let mut pcs = super::kit::tunnel(kit, name, &laying, from, to);
+    pcs.extend(finished(out, &extra));
+    pcs
+}
+
+/// The road through a tunnel where it runs from `a` to `b` for each of `along`, and the
+/// pictures of its road made for inside.
+#[allow(clippy::too_many_arguments)]
+fn road(out: &mut Builder, net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&Textures>, map_id: &str, s: &Site, t: &Tunnel, along: &[(f64, f64)]) -> Vec<(String, std::sync::Arc<junction::Image>)> {
+    let (run, lay, ground) = (s.run, s.lay, s.ground);
     let concrete = out.skin(material("concrete", ""));
     let fallback = RoadStyle::builtin("asf2");
     let width = s.half - t.walk.max(0.0) as f64;
@@ -544,8 +602,8 @@ fn tube(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&Te
             Some(out.road_interior(&tex, &normal))
         });
         let rail_spec = is_rail.then(|| super::rail::RailSpec::for_edge(edge));
-        let rail_ballast = rail_spec.as_ref().map(|spec| super::rail::RailSkins::new(&mut out, spec, true).ballast);
-        let rows: Vec<Row> = run.stations(lay, k).into_iter().map(|t| Row { t, left: left(run.at(lay, t).1), road: half * (1.0 - 2.0 * band.unwrap_or(0.1)), whole: half + s.half - width }).collect();
+        let rail_ballast = rail_spec.as_ref().map(|spec| super::rail::RailSkins::new(out, spec, true).ballast);
+        let stations = run.stations(lay, k);
         let look = RoadLook {
             road: band.map(|u| (style, u)),
             road_inside,
@@ -555,11 +613,79 @@ fn tube(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&Te
             kerb_surface: "concrete_int".into(),
             indoors: Some(s.tube),
         };
-        roadway(&mut out, run, lay, ground, &rows, k, &look);
+        for &(a, b) in along {
+            let rows: Vec<Row> = clip(&stations, a, b).into_iter().map(|t| Row { t, left: left(run.at(lay, t).1), road: half * (1.0 - 2.0 * band.unwrap_or(0.1)), whole: half + s.half - width }).collect();
+            if rows.len() >= 2 {
+                roadway(out, run, lay, ground, &rows, k, &look);
+            }
+        }
         if let Some(spec) = &rail_spec {
-            super::rail::lay_on_deck(&mut out, spec, run, lay, ground, k, Some(s.tube));
+            super::rail::lay_on_deck(out, spec, run, lay, ground, k, Some(s.tube));
         }
     }
+    extra_textures
+}
+
+/// The stations of `ts` from `a` to `b`, with `a` and `b` themselves where they fall among them.
+fn clip(ts: &[f64], a: f64, b: f64) -> Vec<f64> {
+    let (Some(&first), Some(&last)) = (ts.first(), ts.last()) else { return Vec::new() };
+    let (a, b) = (a.max(first), b.min(last));
+    if b - a < 1e-3 {
+        return Vec::new();
+    }
+    let mut out = vec![a];
+    out.extend(ts.iter().copied().filter(|&t| t > a + 1e-6 && t < b - 1e-6));
+    out.push(b);
+    out
+}
+
+/// The edge of the road where it begins over the ground, at both ends, and what is solid under
+/// it; `all` also under the tube, where a kit has its own.
+fn ends(out: &mut Builder, s: &Site, concrete: Skin, all: bool) {
+    let (run, lay, ground) = (s.run, s.lay, s.ground);
+    for (t, dir) in [(0.0, -1.0), (run.length, 1.0)] {
+        let h = v_mul(s.heading(t), dir);
+        for c in steps(-s.half, s.half, s.half * 0.25).windows(2) {
+            let p = |d: f64, o: f64| up(run.beside(lay, t, d), run.floor(lay, ground, t, d) + o);
+            let q = [p(c[0], -0.4), p(c[1], -0.4), p(c[1], -0.002), p(c[0], -0.002)];
+            out.face(t, concrete, &q, &[[c[0], 0.4], [c[1], 0.4], [c[1], 0.0], [c[0], 0.0]], h, false);
+        }
+    }
+    for w in steps(0.0, run.length, 4.0).windows(2) {
+        let mid = (w[0] + w[1]) * 0.5;
+        if !all && !s.open(mid) {
+            continue;
+        }
+        let o = s.half + LINING;
+        let p = |t: f64, d: f64, y: f64| s.point(t, [d, y]);
+        out.hull(mid, [p(w[0], -o, -0.7), p(w[1], -o, -0.7), p(w[1], o, -0.7), p(w[0], o, -0.7), p(w[0], -o, -0.04), p(w[1], -o, -0.04), p(w[1], o, -0.04), p(w[0], o, -0.04)]);
+    }
+}
+
+/// The models of a tunnel's builder, with the pictures of its road made for inside.
+fn finished(out: Builder, extra_textures: &[(String, std::sync::Arc<junction::Image>)]) -> Vec<Piece> {
+    // Vanilla tunnels (`Tunnel_Biathlon_Left`) and bunkers (`Underground_Corridor_*`) use
+    // `class=house` so the engine's building rain occlusion and `CheckUnderRoof` shelter work.
+    let mut pcs = out.pieces("house", "hide");
+    for p in &mut pcs {
+        for (tex, img) in extra_textures {
+            if p.model.lods.iter().flat_map(|l| &l.faces).any(|f| &f.texture == tex) {
+                p.textures.push((tex.clone(), img.clone()));
+            }
+        }
+    }
+    pcs
+}
+
+fn tube(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&Textures>, map_id: &str, s: &Site, t: &Tunnel) -> Vec<Piece> {
+    let run = s.run;
+    let kind = kind(&t.kind);
+    let stuff = material(&t.material, kind.material);
+    let mut out = Builder::new(map_id, run.length, penetration(stuff));
+    let lining = out.skin_interior(stuff);
+    let face = out.skin(material(&t.portal_material, kind.portal));
+    let concrete = out.skin(material("concrete", ""));
+    let extra_textures = road(&mut out, net, styles, textures, map_id, s, t, &[(0.0, run.length)]);
     let (from, to) = s.tube;
     if from > 0.0 {
         cutting(&mut out, s, face, 0.0, from);
@@ -607,22 +733,8 @@ fn tube(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&Te
             out.face(mid, face, &q, &uv, v_sub(c, centre), false);
         }
     }
-    // The edge of the road where it begins over the ground.
-    for (t, dir) in [(0.0, -1.0), (run.length, 1.0)] {
-        let h = v_mul(s.heading(t), dir);
-        for c in steps(-s.half, s.half, s.half * 0.25).windows(2) {
-            let p = |d: f64, o: f64| up(run.beside(lay, t, d), run.floor(lay, ground, t, d) + o);
-            let q = [p(c[0], -0.4), p(c[1], -0.4), p(c[1], -0.002), p(c[0], -0.002)];
-            out.face(t, concrete, &q, &[[c[0], 0.4], [c[1], 0.4], [c[1], 0.0], [c[0], 0.0]], h, false);
-        }
-    }
-    // What is solid: the lining in a few blocks round, and the floor.
-    for w in steps(0.0, run.length, 4.0).windows(2) {
-        let mid = (w[0] + w[1]) * 0.5;
-        let o = s.half + LINING;
-        let p = |t: f64, d: f64, y: f64| s.point(t, [d, y]);
-        out.hull(mid, [p(w[0], -o, -0.7), p(w[1], -o, -0.7), p(w[1], o, -0.7), p(w[0], o, -0.7), p(w[0], -o, -0.04), p(w[1], -o, -0.04), p(w[1], o, -0.04), p(w[0], o, -0.04)]);
-    }
+    // What is solid: the floor, and the lining in a few blocks round.
+    ends(&mut out, s, concrete, true);
     for w in steps(from, to, 4.0).windows(2) {
         let mid = (w[0] + w[1]) * 0.5;
         let n = s.inner.len() - 1;
@@ -689,17 +801,7 @@ fn tube(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&Te
     for (at, dir) in [(from, -1.0), (to, 1.0)] {
         portal(&mut out, s, t, face, at, dir);
     }
-    // Vanilla tunnels (`Tunnel_Biathlon_Left`) and bunkers (`Underground_Corridor_*`) use
-    // `class=house` so the engine's building rain occlusion and `CheckUnderRoof` shelter work.
-    let mut pcs = out.pieces("house", "hide");
-    for p in &mut pcs {
-        for (tex, img) in &extra_textures {
-            if p.model.lods.iter().flat_map(|l| &l.faces).any(|f| &f.texture == tex) {
-                p.textures.push((tex.clone(), img.clone()));
-            }
-        }
-    }
-    pcs
+    finished(out, &extra_textures)
 }
 
 /// Bridges the gap where a normal `on surface` approach road is clipped by the tunnel's terrain
@@ -1292,6 +1394,56 @@ mod tests {
             let list = all(&n, &st, None, &g, "m");
             assert!(list.iter().filter(|p| p.height.is_some()).all(|p| p.underground));
         }
+    }
+
+    #[test]
+    fn a_kit_lays_its_tubes_and_portals_through_the_hill() {
+        let kit = std::sync::Arc::new(super::super::kit::tests::test_tunnel_kit());
+        let mut t = Tunnel::new("box");
+        t.take_kit("Test_tunnel-00000000.dzkit", &kit.manifest);
+        assert_eq!(t.kit(), Some("Test_tunnel-00000000.dzkit"));
+        let (n, h) = ridge(t.clone());
+        let st = styles(None, &n);
+        let lay = layout(&n, &st);
+        let g = Ground::around(&n, &lay, &h);
+        let textures = Textures::new(Path::new(""));
+        textures.put_kit("Test_tunnel-00000000.dzkit", kit.clone());
+        let list = all(&n, &st, Some(&textures), &g, "m");
+        let run = &tunnels(&n, &lay, &g)[0];
+        let site = Site::new(run, &lay, &g, &t);
+        let (from, to) = site.tube;
+        assert!(from > 1.0 && to < run.length - 1.0, "{from} {to}");
+        // The kit's parts, named after it, are buildings down in the ground.
+        let of_kit = |p: &&Piece| p.model.property("class").as_deref() == Some("house") && p.model.lod(forest_core::mlod::LOD_MEMORY).is_some_and(|m| m.selection_centres().iter().any(|(n, _)| *n == "LB"));
+        let kit_parts: Vec<&Piece> = list.iter().filter(of_kit).collect();
+        assert!(kit_parts.len() >= 2 + ((to - from - 4.0) / 8.0).round() as usize - 1, "{}", kit_parts.len());
+        assert!(kit_parts.iter().all(|p| p.model.lods.iter().filter(|l| l.property("map").is_some()).all(|l| l.property("map").as_deref() == Some("hide"))));
+        assert!(kit_parts.iter().all(|p| p.underground && p.model.property("class").as_deref() == Some("house")));
+        // The road of the kit is where the road of the tunnel is.
+        for p in &kit_parts {
+            let m = p.model.lod(forest_core::mlod::LOD_MEMORY).unwrap();
+            for (_, c) in m.selection_centres() {
+                let at = [c[0] as f64 + p.origin[0] as f64, c[2] as f64 + p.origin[1] as f64];
+                let [d, _] = site.locate(at);
+                assert!((c[1] as f64 + p.height.unwrap() as f64 - run.level(d)).abs() < 0.3, "{c:?}");
+            }
+        }
+        // The ground is taken out round the kit's tube, and put back over it.
+        let cells = holes(&n, &lay, &g);
+        assert!(!cells.is_empty() && cells.len() < 60, "{}", cells.len());
+        assert!(site.top() > 5.4 && site.top() < 5.6, "{}", site.top());
+        assert!(list.iter().any(|p| p.part == super::super::packing::Part::Tunnels && p.model.property("class").is_none()));
+        // Without the kit the tunnel is of its own kind.
+        let plain = all(&n, &st, None, &g, "m");
+        assert!(!plain.is_empty() && !plain.iter().any(|p| of_kit(&p)));
+        // Older versions read it as a vaulted tunnel; the outline is kept.
+        let json = serde_json::to_string(&n).unwrap();
+        assert!(json.contains("\"shape\""));
+        let read: RoadNet = serde_json::from_str(&json).unwrap();
+        assert_eq!(read, n);
+        assert_eq!(kind(&read.edges[0].tunnel.as_ref().unwrap().kind).id, "vault");
+        assert!(!serde_json::to_string(&ridge(Tunnel::new("box")).0).unwrap().contains("shape"));
+        assert_eq!(super::super::kit::used(&n).into_iter().collect::<Vec<_>>(), ["Test_tunnel-00000000.dzkit"]);
     }
 
     #[test]

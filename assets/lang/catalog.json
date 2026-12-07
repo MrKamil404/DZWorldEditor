@@ -18498,5 +18498,85 @@
   "de": "Metallplatte",
   "pl": "Blacha",
   "ru": "Металлический лист"
+ },
+ "A length of tunnel with its road inside, laid along the road. Tubes are laid one after another through the hill and bent with the road; the ground is taken out round them.": {
+  "de": "Ein Tunnelstück mit der Straße darin, entlang der Straße gelegt. Röhren werden nacheinander durch den Hügel gelegt und mit der Straße gebogen; das Gelände um sie wird entfernt.",
+  "pl": "Odcinek tunelu z drogą w środku, układany wzdłuż drogi. Rury są układane jedna za drugą przez wzgórze i wyginane razem z drogą; teren wokół nich jest usuwany.",
+  "ru": "Участок тоннеля с дорогой внутри, укладывается вдоль дороги. Трубы укладываются одна за другой сквозь холм и изгибаются вместе с дорогой; земля вокруг них убирается."
+ },
+ "Bridge": {
+  "de": "Brücke",
+  "pl": "Most",
+  "ru": "Мост"
+ },
+ "Built-in tunnel": {
+  "de": "Eingebauter Tunnel",
+  "pl": "Wbudowany tunel",
+  "ru": "Встроенный тоннель"
+ },
+ "Choose the file of the tube to begin.": {
+  "de": "Wähle die Datei der Röhre, um zu beginnen.",
+  "pl": "Wybierz plik rury, aby zacząć.",
+  "ru": "Выберите файл трубы, чтобы начать."
+ },
+ "Made of the parts of the kit: its tubes are laid through the hill, its portals stand at both ends.": {
+  "de": "Aus den Teilen des Bausatzes: Die Röhren werden durch den Hügel gelegt, die Portale stehen an beiden Enden.",
+  "pl": "Zbudowany z części zestawu: rury są układane przez wzgórze, portale stoją na obu końcach.",
+  "ru": "Собран из частей набора: трубы укладываются сквозь холм, порталы стоят на обоих концах."
+ },
+ "My concrete tunnel": {
+  "de": "Mein Betontunnel",
+  "pl": "Mój betonowy tunel",
+  "ru": "Мой бетонный тоннель"
+ },
+ "New tunnel kit...": {
+  "de": "Neuer Tunnelbausatz...",
+  "pl": "Nowy zestaw tunelu...",
+  "ru": "Новый набор тоннеля..."
+ },
+ "Portal": {
+  "de": "Portal",
+  "pl": "Portal",
+  "ru": "Портал"
+ },
+ "Shown as a short tunnel on flat ground, as the generator lays it.": {
+  "de": "Als kurzer Tunnel auf flachem Gelände gezeigt, so wie der Generator ihn legt.",
+  "pl": "Pokazany jako krótki tunel na płaskim terenie, tak jak układa go generator.",
+  "ru": "Показан как короткий тоннель на ровной земле, так, как его укладывает генератор."
+ },
+ "The entrance: its start outside, its end where the first tube begins. Laid at both ends. May be left out: the tunnel then gets a wall of its own there.": {
+  "de": "Die Einfahrt: ihr Anfang draußen, ihr Ende dort, wo die erste Röhre beginnt. An beiden Enden gelegt. Kann fehlen: Der Tunnel bekommt dort dann eine eigene Mauer.",
+  "pl": "Wjazd: jego początek na zewnątrz, koniec tam, gdzie zaczyna się pierwsza rura. Kładziony na obu końcach. Można go pominąć: wtedy tunel dostaje tam własny mur.",
+  "ru": "Въезд: его начало снаружи, конец там, где начинается первая труба. Ставится на обоих концах. Можно не указывать: тогда тоннель получит там собственную стену."
+ },
+ "Tube": {
+  "de": "Röhre",
+  "pl": "Rura",
+  "ru": "Труба"
+ },
+ "Tube {0} m long": {
+  "de": "Röhre {0} m lang",
+  "pl": "Rura ma {0} m długości",
+  "ru": "Труба длиной {0} м"
+ },
+ "Tunnel": {
+  "de": "Tunnel",
+  "pl": "Tunel",
+  "ru": "Тоннель"
+ },
+ "Tunnel kit": {
+  "de": "Tunnelbausatz",
+  "pl": "Zestaw tunelu",
+  "ru": "Набор тоннеля"
+ },
+ "Tunnel kit of your own models": {
+  "de": "Tunnelbausatz aus eigenen Modellen",
+  "pl": "Zestaw tunelu z własnych modeli",
+  "ru": "Набор тоннеля из своих моделей"
+ },
+ "Tunnels": {
+  "de": "Tunnel",
+  "pl": "Tunele",
+  "ru": "Тоннели"
  }
 }

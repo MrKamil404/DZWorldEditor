@@ -31,7 +31,8 @@ pub enum Pick {
     Modifier(usize),
     /// A prefab of the library.
     Prefab(u64),
-    /// A kind of generated bridge: built in (`beams`...) or a kit of the library (`kit:<file>`).
+    /// A kind of generated bridge or tunnel: built in (`beams`..., `tunnel:vault`...) or a kit of
+    /// the library (`kit:<file>`); see `kits_ui`.
     Bridge(String),
 }
 
@@ -79,19 +80,20 @@ pub enum Source {
 fn categories(g: Group) -> &'static [&'static str] {
     match g {
         Group::BuiltInGenerators => &["Terrain", "Surfaces and vegetation", "Objects in areas", "Objects along lines", "Water", "Landscape"],
-        Group::BuiltInPresets => &["Forests", "Roads", "Walls and fences", "Rocks and stones", "Wrecks", "Props and debris", "Street and roadside", "Surface biomes", "Bridges"],
+        Group::BuiltInPresets => &["Forests", "Roads", "Walls and fences", "Rocks and stones", "Wrecks", "Props and debris", "Street and roadside", "Surface biomes", "Bridges", "Tunnels"],
         Group::BuiltInModifiers => &["Levelling", "Raise and lower", "Fill and cut", "Terrain stamps"],
         _ => &[],
     }
 }
 
-/// The category of the built-in presets that holds bridges, shown with the experimental
-/// features (generated roads).
+/// The categories of the built-in presets that hold bridges and tunnels, shown with the
+/// experimental features (generated roads).
 pub const BRIDGES: usize = 8;
+pub const TUNNELS: usize = 9;
 
 /// Whether the category `c` of group `g` is shown.
 fn shown_category(app: &App, g: Group, c: usize) -> bool {
-    g != Group::BuiltInPresets || c != BRIDGES || app.settings.experimental
+    g != Group::BuiltInPresets || (c != BRIDGES && c != TUNNELS) || app.settings.experimental
 }
 
 /// The category of a built-in generator.
@@ -845,10 +847,10 @@ fn look_of(app: &mut App, ctx: &egui::Context, pick: &Pick, layers: &[(String, [
             STRIPE_ROAD
         }
         Pick::Bridge(k) => {
-            (letter, color) = ("B", Color32::from_rgb(78, 74, 66));
+            (letter, color) = (if crate::kits_ui::is_tunnel(app, k) { "T" } else { "B" }, Color32::from_rgb(78, 74, 66));
             let root = app.settings.tools.work_drive.clone();
             images = app.kits.thumb(ctx, k, &root).into_iter().collect();
-            tooltip = format!("{name}\n{}", if dz_core::road_net::kit::name_in(k).is_some() { t("Bridge kit of your own models") } else { t("Built-in bridge") });
+            tooltip = format!("{name}\n{}", crate::kits_ui::sort_of(app, k));
             STRIPE_ROAD
         }
         Pick::Generator(id) => {
@@ -967,7 +969,8 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                     out.extend(app.built_in_objects.iter().filter(|p| named(&t(&p.name))).map(|p| Item::Asset(Pick::Preset(p.id))));
                     out.extend(dz_core::gen::surface_biomes().iter().enumerate().filter(|(_, b)| named(&t(b.name))).map(|(i, _)| Item::Asset(Pick::Biome(i))));
                     if app.settings.experimental {
-                        out.extend(crate::kits_ui::kinds(app).into_iter().filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
+                        let kinds = [false, true].into_iter().flat_map(|tunnels| crate::kits_ui::kinds(app, tunnels));
+                        out.extend(kinds.filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
                     }
                 }
                 Group::BuiltInPrefabs => {
@@ -1016,8 +1019,8 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                     out.extend(app.built_in_objects.iter().filter(|p| p.built_in_category() == Some(cat) && named(&t(&p.name))).map(|p| Item::Asset(Pick::Preset(p.id))));
                 } else if *c == 2 + dz_core::library::BUILT_IN_OBJECT_CATEGORIES.len() {
                     out.extend(dz_core::gen::surface_biomes().iter().enumerate().filter(|(_, b)| named(&t(b.name))).map(|(i, _)| Item::Asset(Pick::Biome(i))));
-                } else if *c == BRIDGES && app.settings.experimental {
-                    out.extend(crate::kits_ui::kinds(app).into_iter().filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
+                } else if (*c == BRIDGES || *c == TUNNELS) && app.settings.experimental {
+                    out.extend(crate::kits_ui::kinds(app, *c == TUNNELS).into_iter().filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
                 }
             }
             Group::BuiltInModifiers => out.extend((0..MODIFIERS.len()).filter(|i| modifier_category(*i) == *c && named(&t(MODIFIERS[*i].name))).map(|i| Item::Asset(Pick::Modifier(i)))),
@@ -2380,7 +2383,7 @@ fn open(app: &mut App, pick: &Pick) {
         Pick::Road(f) => { app.line.family = f.clone(); app.dialog = Dialog::RoadCatalog; }
         Pick::Prefab(id) => { clear(app); app.edit_prefab = Some(*id); }
         Pick::Bridge(k) => {
-            if let Some(file) = dz_core::road_net::kit::name_in(k) { crate::kits_ui::open_window(app, Some(file)); }
+            if let Some(file) = dz_core::road_net::kit::name_in(k) { crate::kits_ui::open_window(app, Some(file), false); }
         }
         Pick::Model(_) | Pick::Modifier(_) => {}
     }
