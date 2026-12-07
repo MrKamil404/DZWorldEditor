@@ -1878,12 +1878,14 @@ fn built_rows(ui: &mut egui::Ui, net: &mut RoadNet, history: &mut dz_core::edit:
         }
         number(ui, t("Rise"), t("How much higher than its ends the middle of the bridge is, in metres: for a road over another road."), &mut b.rise, 0.0..=30.0);
         number(ui, t("Walkways"), t("Metres added on each side of the road."), &mut b.walk, 0.0..=8.0);
-        if kit::name_in(&b.kind).is_none() {
+        let own_kit = kit::name_in(&b.kind).is_some();
+        if !own_kit {
             number(ui, t("Solid below"), t("Where there is less room than this under the bridge, in metres, it is filled with a wall."), &mut b.solid, 0.2..=12.0);
-            row(ui, &t("Surface of its own"), |ui| {
-                ui.checkbox(&mut b.bare, "").on_hover_text(t("Planks, stone or concrete instead of the road's own surface."));
-            });
         }
+        row(ui, &t("Surface of its own"), |ui| {
+            let tip = if own_kit { t("The road surface of the kit's models instead of the road's own.") } else { t("Planks, stone or concrete instead of the road's own surface.") };
+            ui.checkbox(&mut b.bare, "").on_hover_text(tip);
+        });
     }
     if let Some(u) = &mut u {
         let kinds: Vec<(&str, &str)> = tunnel::KINDS.iter().map(|k| (k.id, k.name)).collect();

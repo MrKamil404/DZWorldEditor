@@ -116,7 +116,7 @@ road follows any curve and roads meet at any angle.
   stone or concrete) instead of the road's.
 * **Bridge kits** make bridges of your own models. Open **New bridge kit...** (in the **Kind** list of
   a bridge, or **Make a kit > Bridge...** in the right-click menu of the content browser under
-  **Built-in > Presets > Bridges**) and choose an FBX, OBJ, glTF or P3D file for each part:
+  **Built-in > Presets > Bridges** or **Library > Presets**) and choose an FBX, OBJ, glTF or P3D file for each part:
   * **Span**: a length of bridge with its road on top, laid along the road. Spans are laid one
     after another, stretched a little so a whole number of them fills the bridge, and bent with
     the road. The ends of its road say how long, wide and high it is.
@@ -142,9 +142,12 @@ road follows any curve and roads meet at any angle.
   Set what it is **Driven on like** and **Bullets stopped like**. The window shows
   the kit as a short bridge over a dip while you change it, and lists what it made up or left out.
   **Save to the library** keeps the kit for all your projects. When a bridge takes it, the kit is
-  copied into the project (folder `kits`), so it goes with backups, team work and Build. Parts are
-  made as wide as the road (with its **Walkways**). Older versions of the editor show such a bridge
-  as one of beams.
+  copied into the project (folder `kits`), so it goes with backups, team work and Build. The kits
+  of the library are also listed under **Library > Presets**. The road of a part is made as wide as
+  the paved road; walkways and railings beside it keep their size and move out with the
+  **Walkways** of the bridge. The road's own surface is laid over the kit's road, with kerbs when
+  it has **Walkways**; tick **Surface of its own** to show the road surface of the kit's models
+  instead. Older versions of the editor show such a bridge as one of beams.
 * **Tunnels**: set **The road runs** to **Through a tunnel** and put the ends of the road at the
   foot of the hill, on both sides. Kinds: vaulted, rectangular and round. Set the **Walls**, the
   **Entrance** (wall, stepped wall or frame) and its material, the **Height**, **Walkways**, the
@@ -155,7 +158,7 @@ road follows any curve and roads meet at any angle.
   holes painted by hand stay as they are.
 * **Tunnel kits** make tunnels of your own models, the same way as bridge kits. Open **New tunnel
   kit...** (in the **Kind** list of a tunnel, or **Make a kit > Tunnel...** in the right-click menu of
-  the content browser under **Built-in > Presets > Tunnels**) and choose a file for each part:
+  the content browser under **Built-in > Presets > Tunnels** or **Library > Presets**) and choose a file for each part:
   * **Tube**: a length of tunnel with its road inside, laid along the road. Tubes are laid one
     after another through the hill, stretched so a whole number of them fills the tunnel, and bent
     with the road. Of the faces looking up, the lowest big one is its road, not the roof over it.
@@ -166,7 +169,8 @@ road follows any curve and roads meet at any angle.
   The outline of the tube, seen along the road, says where the terrain is taken out and where the
   ground is put back round the tunnel, so the holes fit your model. With **Dug into the slope** the
   road still runs between walls of the **Entrance material** up to where the tubes begin. The
-  window shows the kit as a short tunnel on flat ground. The kit's tunnels are buildings to the
+  window shows the kit as a short tunnel on flat ground. The road's own surface runs through the
+  tubes. The kit's tunnels are buildings to the
   game, like the built-in ones, so rain and sun stay out. Older versions of the editor show such a
   tunnel as a vaulted one.
 * Roads joined end to end make one bridge or tunnel and are set together. Markings, signs and

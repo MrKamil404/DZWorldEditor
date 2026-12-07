@@ -1061,8 +1061,11 @@ pub fn steps(a: f64, z: f64, step: f64) -> Vec<f64> {
 }
 
 /// The road of part `part` and the kerbs beside it, and what is driven and walked on.
+///
+/// Where the whole width is the road's (no walkways), there are no kerbs.
 pub fn roadway(out: &mut Builder, run: &Run, lay: &Layout, ground: &Ground, rows: &[Row], part: usize, look: &RoadLook) {
     const COLS: [f64; 5] = [-1.0, -0.5, 0.0, 0.5, 1.0];
+    let kerbs = rows.iter().any(|r| r.whole - r.road > 1e-3);
     let skin = look.road.map(|(st, _)| out.road(st));
     let point = |r: &Row, d: f64, over: f64| {
         up(run.beside(lay, r.t, d), run.floor(lay, ground, r.t, d) + over)
@@ -1107,8 +1110,10 @@ pub fn roadway(out: &mut Builder, run: &Run, lay: &Layout, ground: &Ground, rows
             out.walk(mid, &surf_at(surface), [a.0, b.0, b.1, a.1]);
         };
         walk(&look.surface, [0, 1].map(|k| (-w[k].road, w[k].road)), 0.0);
-        walk(&look.kerb_surface, [0, 1].map(|k| (w[k].road, w[k].whole)), KERB);
-        walk(&look.kerb_surface, [0, 1].map(|k| (-w[k].whole, -w[k].road)), KERB);
+        if kerbs {
+            walk(&look.kerb_surface, [0, 1].map(|k| (w[k].road, w[k].whole)), KERB);
+            walk(&look.kerb_surface, [0, 1].map(|k| (-w[k].whole, -w[k].road)), KERB);
+        }
     }
     // At its ends it goes on a little under the road beside it, so no gap shows between them.
     for (r, dir) in [(&rows[0], -1.0), (&rows[rows.len() - 1], 1.0)] {
@@ -1134,6 +1139,9 @@ pub fn roadway(out: &mut Builder, run: &Run, lay: &Layout, ground: &Ground, rows
         }
     }
     // Kerbs: the step up and the top.
+    if !kerbs {
+        return;
+    }
     let ts: Vec<f64> = rows.iter().map(|r| r.t).collect();
     for side in [1.0, -1.0] {
         let line = |whole: bool, over: f64| -> Vec<V> { rows.iter().map(|r| point(r, side * if whole { r.whole } else { r.road }, over)).collect() };

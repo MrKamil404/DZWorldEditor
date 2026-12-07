@@ -984,6 +984,11 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                     if !searching { out.extend(library_subfolders(app, PRESETS_ROOT)); }
                     out.extend(app.library.objects.iter().filter(|p| named(&p.name) && (searching || app.library.library_home(&p.folder, LibraryItem::Preset).is_empty())).map(|p| Item::Asset(Pick::Preset(p.id))));
                     out.extend(app.library.forest_presets.iter().filter(|p| named(&p.name)).map(|p| Item::Asset(Pick::Forest(p.name.clone()))));
+                    // The kits of bridges and tunnels of the library.
+                    if app.settings.experimental {
+                        let kinds = [false, true].into_iter().flat_map(|tunnels| crate::kits_ui::kinds(app, tunnels));
+                        out.extend(kinds.filter(|k| dz_core::road_net::kit::name_in(k).is_some() && named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
+                    }
                 }
                 Group::BuiltInModifiers if !searching => out.extend((0..categories(*g).len()).map(|i| Item::Folder(Source::Category(*g, i)))),
                 Group::BuiltInModifiers => out.extend((0..MODIFIERS.len()).filter(|i| named(&t(MODIFIERS[*i].name))).map(|i| Item::Asset(Pick::Modifier(i)))),
@@ -1469,6 +1474,9 @@ fn library_new_menu(ui: &mut egui::Ui, app: &App, place: &str, acts: &mut Vec<Ac
     }
     if dz_core::library::library_folder_takes(place, LibraryItem::Preset) {
         if ui.button(t("New object preset")).on_hover_text(t("With the models selected in the browser.")).clicked() { acts.push(Act::Go(library_source(place))); acts.push(Act::NewPreset); ui.close_menu(); }
+        if app.settings.experimental && place == PRESETS_ROOT {
+            make_kit_menu(ui, None, acts);
+        }
     }
 }
 
@@ -3061,6 +3069,7 @@ pub fn library_demo(app: &mut App, show: &str) {
         "builtin" => Source::Group(Group::BuiltInGenerators),
         "lines" => Source::Category(Group::BuiltInGenerators, 3),
         "prefabs" => Source::Group(Group::LibraryPrefabs),
+        "presets" => Source::Group(Group::LibraryPresets),
         _ => Source::Group(Group::Library),
     };
     app.browser.go(to);

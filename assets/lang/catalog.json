@@ -18603,5 +18603,10 @@
   "de": "Nur ein P3D, wie Object Builder es speichert (MLOD), kann Teil eines Bausatzes sein. Dieses Modell ist binarisiert (ODOL).",
   "pl": "Częścią zestawu może być tylko P3D zapisany przez Object Builder (MLOD). Ten model jest zbinaryzowany (ODOL).",
   "ru": "Частью набора может быть только P3D в том виде, как его сохраняет Object Builder (MLOD). Эта модель бинаризована (ODOL)."
+ },
+ "The road surface of the kit's models instead of the road's own.": {
+  "de": "Die Fahrbahn aus den Modellen des Bausatzes statt der Fahrbahn der Straße.",
+  "pl": "Nawierzchnia z modeli zestawu zamiast nawierzchni drogi.",
+  "ru": "Покрытие из моделей набора вместо собственного покрытия дороги."
  }
 }

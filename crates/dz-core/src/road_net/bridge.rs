@@ -175,14 +175,56 @@ pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, 
     out
 }
 
-/// A bridge made of the parts of a kit.
+/// A bridge made of the parts of a kit. The road of its parts is stretched to the paved part of
+/// the road, with the road's own surface laid over it (unless the bridge has a surface of its
+/// own); what stands beside it keeps its size, moved out by the walkways.
 #[allow(clippy::too_many_arguments)]
 fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, ground: &Ground, map_id: &str, run: &Run, b: &Bridge, name: &str, kit: &super::kit::Kit) -> Vec<Piece> {
-    let half = run.parts.iter().map(|p| lay.edges[p.shape].half).fold(0.0, f64::max) + b.walk.max(0.0) as f64;
-    let map = run.parts.first().and_then(|p| net.edge(lay.edges[p.shape].edge)).and_then(|e| styles.get(&e.family)).map_or_else(|| "road".to_string(), |s| s.map.clone());
+    let walk = b.walk.max(0.0) as f64;
+    let half = run.parts.iter().map(|p| lay.edges[p.shape].half).fold(0.0, f64::max) + walk;
+    let fallback = RoadStyle::builtin("asf2");
+    let style_of = |p: &super::structure::Part| net.edge(lay.edges[p.shape].edge).map(|e| (e, styles.get(&e.family).unwrap_or(&fallback)));
+    let paved = |p: &super::structure::Part| {
+        let band = style_of(p).and_then(|(e, st)| (!super::rail::is_rail(&e.family)).then(|| super::structure::opaque_band_style(&e.family, st)).flatten());
+        lay.edges[p.shape].half * (1.0 - 2.0 * band.unwrap_or(0.1))
+    };
+    let road = run.parts.iter().map(paved).fold(0.0, f64::max);
+    let map = run.parts.first().and_then(style_of).map_or_else(|| "road".to_string(), |(_, s)| s.map.clone());
+
+    let mut out = Builder::new(map_id, run.length, "concrete");
+    if !b.bare {
+        let concrete = out.skin(material("concrete", ""));
+        for (k, part) in run.parts.iter().enumerate() {
+            let Some((edge, style)) = style_of(part) else { continue };
+            let is_rail = super::rail::is_rail(&edge.family);
+            let band = if is_rail { None } else { super::structure::opaque_band_style(&edge.family, style) };
+            let rail_spec = is_rail.then(|| super::rail::RailSpec::for_edge(edge));
+            let ballast = rail_spec.as_ref().map(|spec| super::rail::RailSkins::new(&mut out, spec, false).ballast);
+            let wide = paved(part);
+            let rows: Vec<Row> = run.stations(lay, k).into_iter().map(|t| Row { t, left: left(run.at(lay, t).1), road: wide, whole: wide + walk }).collect();
+            let look = RoadLook {
+                road: band.map(|u| (style, u)),
+                road_inside: None,
+                bare: ballast.unwrap_or(concrete),
+                kerb: concrete,
+                surface: if is_rail { "gravel_large_ext".to_string() } else if band.is_some() { road_surface(style, false) } else { "concrete_ext".to_string() },
+                kerb_surface: "concrete_ext".into(),
+                indoors: None,
+            };
+            roadway(&mut out, run, lay, ground, &rows, k, &look);
+            if let Some(spec) = &rail_spec {
+                super::rail::lay_on_deck(&mut out, spec, run, lay, ground, k, None);
+            }
+        }
+    }
     let free = |t: f64| clear_of_roads(run, lay, half, t);
-    let laying = super::kit::Laying { run, lay, ground, half, map, folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: false };
-    super::kit::bridge(kit, name, &laying)
+    let sink = if b.bare { 0.0 } else { LIFT };
+    let laying = super::kit::Laying { run, lay, ground, half: road, beside: Some(walk), sink, map: map.clone(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: false };
+    let mut pieces = super::kit::bridge(kit, name, &laying);
+    if !b.bare {
+        pieces.extend(out.pieces("road", &map));
+    }
+    pieces
 }
 
 /// Whether something as wide as the bridge standing under it at `t` keeps off every other road.
@@ -794,6 +836,18 @@ mod tests {
         let textures = super::super::junction::Textures::new(d.path());
         textures.set_pictures(&files);
         let list: Vec<Piece> = all(&n, &st, Some(&textures), &g, "m").into_iter().filter(|p| p.height.is_some()).collect();
+        // The road's own surface is laid over the kit's road, a little higher than it.
+        let (surface, list): (Vec<Piece>, Vec<Piece>) = list.into_iter().partition(|p| p.materials.is_empty());
+        assert!(!surface.is_empty());
+        for p in &surface {
+            let m = forest_core::mlod::Model::read(&p.model.write()).unwrap();
+            let x = p.origin[0] as f64;
+            if (90.0..170.0).contains(&x) {
+                let road = m.lod(forest_core::mlod::LOD_ROADWAY).unwrap();
+                let low = road.points.iter().map(|q| q.0[1] as f64 + p.height.unwrap() as f64).fold(f64::MAX, f64::min);
+                assert!((low - 50.0 - LIFT).abs() < 0.01, "{x} {low}");
+            }
+        }
         let roads = list.iter().filter(|p| p.model.property("class").as_deref() == Some("road")).count();
         // 136 m: two ends of 3 m and 13 spans of 10 m; piers only where the valley is deep enough.
         assert_eq!(roads, 15);
@@ -810,14 +864,14 @@ mod tests {
             assert!(p.model.lods.iter().flat_map(|l| &l.faces).all(|f| !f.material.starts_with("kit\\")));
             let world_y = |q: [f32; 3]| q[1] as f64 + p.height.unwrap() as f64;
             if m.property("class").is_some() {
-                // The road of the middle spans is at the height of the bridge's road.
+                // The road of the middle spans is just under the bridge's road.
                 let road = m.lod(forest_core::mlod::LOD_ROADWAY).unwrap();
                 let x = p.origin[0] as f64;
                 if (90.0..170.0).contains(&x) {
                     let low = road.points.iter().map(|q| world_y(q.0)).fold(f64::MAX, f64::min);
-                    assert!((low - 50.0 - LIFT).abs() < 0.01, "{x} {low}");
+                    assert!((low - 50.0).abs() < 0.01, "{x} {low}");
                     let ends = m.lod(forest_core::mlod::LOD_MEMORY).unwrap().selection_centres();
-                    assert!(ends.iter().all(|(_, q)| (world_y(*q) - 50.0 - LIFT).abs() < 0.01), "{x} {ends:?}");
+                    assert!(ends.iter().all(|(_, q)| (world_y(*q) - 50.0).abs() < 0.01), "{x} {ends:?}");
                 }
                 assert_eq!(m.lod(forest_core::mlod::LOD_MEMORY).unwrap().selection_centres().len(), 4);
             } else {

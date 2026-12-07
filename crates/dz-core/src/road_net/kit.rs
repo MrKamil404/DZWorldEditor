@@ -575,8 +575,13 @@ pub struct Laying<'a> {
     pub run: &'a Run,
     pub lay: &'a Layout,
     pub ground: &'a Ground,
-    /// Half the width of its road, m.
+    /// Half the width the road of the parts is stretched to, m.
     pub half: f64,
+    /// What stands beside the road of the parts (walkways, railings): `None` stretches it with
+    /// the road; `Some(m)` keeps its size and moves it out to the road's edge, and `m` further.
+    pub beside: Option<f64>,
+    /// How much lower than the road the parts are laid, m, so a road laid over them shows.
+    pub sink: f64,
     /// The `map` property of its road.
     pub map: String,
     /// The folder of generated models, `<map>\generated_roads`.
@@ -587,14 +592,32 @@ pub struct Laying<'a> {
     pub house: bool,
 }
 
+impl Laying<'_> {
+    /// Where across the road a point `x` of a part of `kit` goes: its road stretched to `half`,
+    /// and what is beside it as `beside` says.
+    fn across(&self, kit: &Kit, x: f32) -> f64 {
+        across(kit.manifest.half as f64, self.half, self.beside, x as f64)
+    }
+}
+
+/// Where across the road a point `x` of a part whose road is `own` wide each side goes, laid on a
+/// road `half` wide each side, with what is beside it as [`Laying::beside`] says.
+fn across(own: f64, half: f64, beside: Option<f64>, x: f64) -> f64 {
+    let own = own.max(0.1);
+    match beside {
+        Some(more) if x.abs() > own => x.signum() * (half + more + x.abs() - own),
+        _ => x * half / own,
+    }
+}
+
 /// Lays the part `end` at both ends of the road from `from` to `to` (the far one turned round)
 /// and the part `middle` one after another between them, stretched so a whole number of them
 /// fills it. Gives where parts meet: middle parts each other, and the ends when there are some.
 #[allow(clippy::too_many_arguments)]
 fn line_up(kit: &Kit, middle: &str, end: &str, from: f64, to: f64, tag: &str, l: &Laying, out: &mut Vec<Piece>) -> Vec<f64> {
     let Some((mid, me)) = kit.parts.get(middle).and_then(|m| Some((m, ends(m)?))) else { return Vec::new() };
-    let level = kit.manifest.level as f64;
-    let sx = l.half / (kit.manifest.half as f64).max(0.1);
+    let level = kit.manifest.level as f64 + l.sink;
+    let across = |x: f32| l.across(kit, x);
     let mut lay_part = |model: &Model, place: &dyn Fn([f32; 3]) -> V| {
         if let Some(p) = placed(model, place, kit, tag, l) {
             out.push(p);
@@ -614,12 +637,12 @@ fn line_up(kit: &Kit, middle: &str, end: &str, from: f64, to: f64, tag: &str, l:
         let z0 = e.start[2] as f64;
         lay_part(m, &|p| {
             let t = from + (p[2] as f64 - z0) * k;
-            let d = -p[0] as f64 * sx;
+            let d = -across(p[0]);
             point(t, d, floor(t, d) + p[1] as f64 - level)
         });
         lay_part(m, &|p| {
             let t = to - (p[2] as f64 - z0) * k;
-            let d = p[0] as f64 * sx;
+            let d = across(p[0]);
             point(t, d, floor(t, d) + p[1] as f64 - level)
         });
     }
@@ -638,7 +661,7 @@ fn line_up(kit: &Kit, middle: &str, end: &str, from: f64, to: f64, tag: &str, l:
         let start = a + step * i as f64;
         lay_part(mid, &|p| {
             let t = start + (p[2] as f64 - z0) * k;
-            let d = -p[0] as f64 * sx;
+            let d = -across(p[0]);
             point(t, d, floor(t, d) + p[1] as f64 - level)
         });
     }
@@ -654,8 +677,7 @@ pub fn bridge(kit: &Kit, name: &str, l: &Laying) -> Vec<Piece> {
     // A pier where two spans meet, and where a span meets an end.
     let Some(pier) = kit.parts.get("pier") else { return out };
     let Some((lo, hi)) = pier.visual().and_then(Lod::bounds) else { return out };
-    let level = kit.manifest.level as f64;
-    let sx = l.half / (kit.manifest.half as f64).max(0.1);
+    let level = kit.manifest.level as f64 + l.sink;
     let (bottom, top) = (lo[1] as f64, hi[1] as f64);
     let keep = top - (top - bottom) / 3.0;
     let zc = (lo[2] + hi[2]) as f64 * 0.5;
@@ -664,7 +686,7 @@ pub fn bridge(kit: &Kit, name: &str, l: &Laying) -> Vec<Piece> {
         // The lowest ground under the pier.
         let ground = [lo[0], 0.0, hi[0]]
             .iter()
-            .flat_map(|&x| [lo[2], hi[2]].map(|z| l.ground.height(l.run.beside(l.lay, t + z as f64 - zc, -x as f64 * sx))))
+            .flat_map(|&x| [lo[2], hi[2]].map(|z| l.ground.height(l.run.beside(l.lay, t + z as f64 - zc, -l.across(kit, x)))))
             .fold(f64::MAX, f64::min);
         let (foot, neck) = (ground - 0.5, deck + keep);
         if neck - foot < 0.5 {
@@ -675,7 +697,7 @@ pub fn bridge(kit: &Kit, name: &str, l: &Laying) -> Vec<Piece> {
             &|p| {
                 let y = p[1] as f64;
                 let y = if y >= keep { deck + y } else { foot + (y - bottom) / (keep - bottom).max(1e-3) * (neck - foot) };
-                up(l.run.beside(l.lay, t + p[2] as f64 - zc, -p[0] as f64 * sx), y)
+                up(l.run.beside(l.lay, t + p[2] as f64 - zc, -l.across(kit, p[0])), y)
             },
             kit,
             &tag,
@@ -851,6 +873,19 @@ pub(crate) mod tests {
     }
 
     /// A kit of a 10 m span with its road 4 m up, a 3 m end and a pier.
+    #[test]
+    fn only_the_road_of_a_part_is_stretched_across() {
+        // A part with a road 3.5 m each side and a walkway 1.5 m wide, on a road 2.5 m each side.
+        assert!((across(3.5, 2.5, Some(0.0), 3.5) - 2.5).abs() < 1e-9);
+        assert!((across(3.5, 2.5, Some(0.0), 1.75) - 1.25).abs() < 1e-9);
+        // The walkway keeps its 1.5 m and moves out with the road's edge, and with the bridge's
+        // own walkways further.
+        assert!((across(3.5, 2.5, Some(0.0), -5.0) + 4.0).abs() < 1e-9);
+        assert!((across(3.5, 2.5, Some(1.0), 5.0) - 5.0).abs() < 1e-9);
+        // In a tunnel everything is stretched.
+        assert!((across(3.5, 7.0, None, 5.0) - 10.0).abs() < 1e-9);
+    }
+
     pub(crate) fn test_kit() -> Kit {
         let span = scene(&[("deck", [-3.0, 3.6, 0.0], [3.0, 4.0, 10.0]), ("rail_l", [-3.0, 4.0, 0.0], [-2.8, 5.0, 10.0])]);
         let end = scene(&[("deck", [-3.0, 3.6, 0.0], [3.0, 4.0, 3.0]), ("wall", [-3.5, 0.0, 0.0], [3.5, 3.6, 1.0])]);

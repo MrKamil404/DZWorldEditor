@@ -557,7 +557,8 @@ fn of_kit(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&
     let mut out = Builder::new(map_id, run.length, penetration(material(&t.portal_material, kind.portal)));
     let face = out.skin(material(&t.portal_material, kind.portal));
     let (from, to) = s.tube;
-    let extra = road(&mut out, net, styles, textures, map_id, s, t, &[(0.0, from), (to, run.length)]);
+    // The road's own surface runs through the tubes too, laid over theirs.
+    let extra = road(&mut out, net, styles, textures, map_id, s, t, &[(0.0, run.length)]);
     if from > 0.0 {
         cutting(&mut out, s, face, 0.0, from);
     }
@@ -572,7 +573,7 @@ fn of_kit(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&
         }
     }
     let free = |_: f64| true;
-    let laying = super::kit::Laying { run, lay: s.lay, ground: s.ground, half: s.half, map: "hide".into(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: true };
+    let laying = super::kit::Laying { run, lay: s.lay, ground: s.ground, half: s.half, beside: None, sink: LIFT, map: "hide".into(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: true };
     let mut pcs = super::kit::tunnel(kit, name, &laying, from, to);
     pcs.extend(finished(out, &extra));
     pcs

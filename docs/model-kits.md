@@ -56,17 +56,22 @@ Knowing this tells you where detail is worth it and where it gets stretched.
 * **Along the road**, spans and tubes are laid one after another and stretched a little so a whole
   number of them fills the bridge or tunnel. Ends and portals are laid at both ends, the far one
   turned round, and squeezed when the bridge is too short for both.
-* **Across the road**, the whole part is stretched so `LB` and `PB` meet the edges of the road
-  (with the **Walkways** of the bridge). So put them on the edges of the driven road, and model
-  walkways and railings outside them.
+* **Across the road**, only the road between `LB` and `PB` is stretched, so it is as wide as the
+  paved road of the bridge. What stands outside them (walkways, railings, the edges of the deck)
+  keeps its size and is moved out with the road's edge, and further out by the **Walkways** of the
+  bridge. So put `LB` and `PB` on the edges of the driven road, and model walkways and railings
+  outside them. In a tunnel the whole part is stretched to the road with its walkways.
 * **Up and down**, nothing is stretched, except the pier: its top third stays as it is, and its
   lower two thirds reach down to the ground, half a metre into it. Put the detail (cap, bearings)
   in the top third and keep the rest plain.
 * **Curves.** A part is bent to follow the road point by point: a long face with no points in
   between stays straight and cuts the corner. Add loops across the road every 2 m or so, on the
   drawn meshes and on the roadway.
-* **The road surface is yours.** The editor does not lay its own road over a span or inside a
-  tube: model the asphalt (or planks, or stone) as part of it.
+* **The road's own surface is laid on top.** The editor lays the road's texture over the road of
+  a span (with kerbs to the walkways when the bridge has **Walkways**) and through the tubes, and
+  sinks the part a few centimetres under it, so the bridge has the same asphalt as the road. Still
+  model a road surface in the part: it shows when **Surface of its own** of the bridge is ticked,
+  and then the editor lays nothing over it.
 * **Piers** stand where two spans meet, and where a span meets an end, centred on that point. They
   are left out where they would stand on another road.
 
