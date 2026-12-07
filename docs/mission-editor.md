@@ -67,6 +67,10 @@ the navmesh under another name (NavMeshGenerator often leaves out `.nm`), the bu
   files are added to `cfgenvironment.xml` with the animal they hold, as the game's missions have
   them. Islands of at least 4 km² get animals too. **Density** 1 makes as many herds for the land
   of the map as Chernarus has (35 red deer herds, 24 wolf packs, 882 hare zones... on 181 km²).
+  Deer, boar, wolves and bears follow the forest instead: a map with less forest than Chernarus
+  (trees on 61% of its land) gets fewer of them. They rest in the forest and graze on the meadows
+  right at its edge. Small woods count too. Animals drink at ponds, lakes and rivers, not at the
+  sea, and no zone reaches into the water or onto the beach.
   **Wolves and bears** makes more or fewer of them than of the other animals.
 * **Infected**: zones in `env/zombie_territories.xml` over the buildings of the map, a territory
   for each kind, as the game has them. What a building is comes from the folder of its model:
@@ -80,6 +84,8 @@ the navmesh under another name (NavMeshGenerator often leaves out `.nm`), the bu
   and big military bases inland `InfectedArmyHard`. On Chernarus this gives about as many zones
   of each kind as the game's own (840 against 768). **Infected in a zone** sets their `dmin` and
   `dmax`: 1 is as on Chernarus. Kinds the mission has no event for are left out and listed.
+  Police, medics and firefighters keep to their station and its yard (30 to 45 m instead of the
+  50 m of Chernarus), and a zone by the sea or a pond is made smaller so that it stays on land.
 * **Tiers** (off at first): paints the `Tier` value flags of the mission (`Tier1` to `Tier4` as
   `cfglimitsdefinition.xml` lists them) into `areaflags.map`, so that the loot of each tier spawns
   in its part of the map. Each cell gets one tier; tiers painted by hand are replaced, other value

@@ -21,6 +21,9 @@
 //!     health centres and hospitals, police stations, fire stations.
 //!   * `InfectedReligious` (35, 1 to 3): churches and chapels. `InfectedPrisoner` (2, 8 to 12):
 //!     the prison. `InfectedSpooky` (6, 4 to 8): castles.
+//! * Chernarus gives the police, medics and firefighters zones of 50 m, so in a town they spill
+//!   over the streets round the station. The editor keeps them to the station and its yard (30 to
+//!   45 m), and no zone reaches into the water.
 use super::{Layout, Settings, FARM};
 use crate::mission::xml::{fmt_num, Element, Node};
 use crate::mission::{file_edit, Mission, MissionEdit};
@@ -199,9 +202,9 @@ pub fn plan(l: &Layout, s: &Settings) -> Vec<InfectedZone> {
         ("InfectedSolitude", lone, 60.0, 50.0, 80.0, 1),
         ("InfectedArmy", of(Built::Military), 140.0, 50.0, 160.0, 3),
         ("InfectedIndustrial", of(Built::Industry), 100.0, 50.0, 100.0, 4),
-        ("InfectedMedic", of(Built::Medical), 40.0, 50.0, 60.0, 1),
-        ("InfectedPolice", of(Built::Police), 40.0, 50.0, 60.0, 1),
-        ("InfectedFirefighter", of(Built::Fire), 40.0, 50.0, 60.0, 1),
+        ("InfectedMedic", of(Built::Medical), 30.0, 30.0, 45.0, 1),
+        ("InfectedPolice", of(Built::Police), 30.0, 30.0, 45.0, 1),
+        ("InfectedFirefighter", of(Built::Fire), 30.0, 30.0, 45.0, 1),
         ("InfectedReligious", of(Built::Church), 40.0, 50.0, 70.0, 1),
         ("InfectedPrisoner", of(Built::Prison), 80.0, 70.0, 100.0, 1),
         ("InfectedSpooky", of(Built::Castle), 110.0, 80.0, 120.0, 1),
@@ -211,6 +214,11 @@ pub fn plan(l: &Layout, s: &Settings) -> Vec<InfectedZone> {
             continue;
         }
         for (at, r, members) in clusters(&points, reach, rmin, rmax, &mut rng) {
+            // Not into the sea or a pond: a harbour or a house on the shore gets a smaller zone.
+            let r = (l.dry_reach(at, r, false) / 5.0).floor() * 5.0;
+            if r < 25.0 {
+                continue;
+            }
             // A lone guardhouse, workshop or shed is no base, factory or farm.
             if members < fewest {
                 continue;
@@ -453,7 +461,8 @@ mod tests {
         assert_eq!(names("InfectedReligious").len(), 1);
         assert!(!names("InfectedArmyHard").is_empty(), "a big base inland: {zones:?}");
         assert_eq!(names("InfectedSolitude").len(), 1, "the farm, not the lone shed: {zones:?}");
-        assert!(zones.iter().all(|z| (50.0..=160.0).contains(&z.r) && z.d.0 <= z.d.1));
+        assert!(zones.iter().all(|z| (25.0..=160.0).contains(&z.r) && z.d.0 <= z.d.1));
+        assert!(zones.iter().all(|z| l.dry_reach(z.at, z.r, false) >= z.r), "no zone reaches into the water: {zones:?}");
         // More infected in each zone, not more zones.
         let more = plan(&l, &Settings { infected_density: 2.0, ..Default::default() });
         assert_eq!(more.len(), zones.len());

@@ -29,6 +29,10 @@
 //!   zones a herd needs follow from its `behavior`, so such an animal is laid out like the
 //!   animal of [`KINDS`] with the same behaviour ([`OwnAnimal`]).
 //! * `zombie_territories` (`ZombieTest`) holds infected, not animals.
+//! * Deer, boar, wolves and bears live in the forest: on Chernarus trees stand on 61% of the land,
+//!   their `Rest` zones lie in the forest and their `Graze` zones on the meadows at its edge. A
+//!   map with less forest gets as many of them for its forest, not for its land. Their `Water`
+//!   zones lie at ponds, lakes and rivers, never at the sea, and no zone reaches into the water.
 pub mod events;
 pub mod infected;
 pub mod tiers;
@@ -54,6 +58,8 @@ const TOWN: u16 = 6;
 pub const ISLAND_KM2: f32 = 4.0;
 /// Steepest ground, in degrees, a player spawns on.
 const SPAWN_SLOPE: f32 = 15.0;
+/// Share of the land of Chernarus that is forest ([`FOREST`] trees and bushes a hectare).
+const CHERNARUS_FOREST: f32 = 0.61;
 
 /// What the map is like, on a grid of cells over the whole map, row 0 on the south edge.
 #[derive(Clone, Debug, Default)]
@@ -74,6 +80,8 @@ pub struct Layout {
     pub sea_dist: Vec<f32>,
     /// Metres to any water.
     pub water_dist: Vec<f32>,
+    /// Metres to water that is not the sea: ponds, lakes, rivers. Animals drink there.
+    pub fresh_dist: Vec<f32>,
     /// Metres to the forest.
     pub forest_dist: Vec<f32>,
     /// Metres to a town or village.
@@ -103,7 +111,7 @@ pub struct Layout {
 pub enum Spot {
     /// In the forest.
     Forest,
-    /// Open ground at most 250 m from the forest.
+    /// Open ground at most 75 m from the forest.
     ForestEdge,
     /// Fields and meadows: few trees, no buildings, gentle slopes.
     Open,
@@ -183,7 +191,9 @@ impl Layout {
             }
             s
         };
-        let trees_ha: Vec<f32> = (0..n).into_par_iter().map(|c| around(c % cols, c / cols, &|k| trees[k] as f32) / (9.0 * ha)).collect();
+        // The cell itself or the nine round it, whichever is denser: averaging alone would
+        // thin a wood of a few hectares into a field.
+        let trees_ha: Vec<f32> = (0..n).into_par_iter().map(|c| (around(c % cols, c / cols, &|k| trees[k] as f32) / 9.0).max(trees[c] as f32) / ha).collect();
         let houses: Vec<u16> = (0..n).into_par_iter().map(|c| around(c % cols, c / cols, &|k| houses_in[k] as f32).min(u16::MAX as f32) as u16).collect();
         let centre = |c: usize| (((c % cols) as f32 + 0.5) * cell, ((c / cols) as f32 + 0.5) * cell);
         let sea_level = w.meta.sea_level;
@@ -257,6 +267,7 @@ impl Layout {
         }
         let has_road: Vec<bool> = (0..n).map(|c| road_at[c + 1] > road_at[c]).collect();
         let land_cells: Vec<bool> = sea.iter().map(|s| !*s).collect();
+        let fresh: Vec<bool> = wet.iter().zip(&sea).map(|(w, s)| *w && !*s).collect();
         let dist = |s: &[bool]| crate::analysis::distance_field(s, cols, rows, cell);
         let pieces = land_pieces(&sea, cols, rows, ((ISLAND_KM2 * 1e6) / (cell * cell)) as usize);
         let land = pieces.iter().filter(|s| **s > 0).count() as f32 * cell * cell / 1e6;
@@ -266,6 +277,7 @@ impl Layout {
             cell,
             sea_dist: dist(&sea),
             water_dist: dist(&wet),
+            fresh_dist: dist(&fresh),
             forest_dist: dist(&forest),
             town_dist: dist(&towns),
             road_dist: dist(&has_road),
@@ -296,12 +308,49 @@ impl Layout {
         let wild = h < 2;
         match s {
             Spot::Forest => t >= FOREST && sl <= 35.0,
-            Spot::ForestEdge => t < FOREST * 0.5 && wild && sl <= 25.0 && self.forest_dist[c] <= 250.0,
-            Spot::Open => t < FOREST * 0.25 && wild && sl <= 20.0,
-            Spot::Water => self.water_dist[c] <= 80.0 && wild && sl <= 25.0,
+            // The meadow right at the forest, so that a zone takes in its edge; not the beach.
+            Spot::ForestEdge => t < FOREST * 0.5 && wild && sl <= 25.0 && self.forest_dist[c] <= 75.0 && self.sea_dist[c] >= 150.0,
+            Spot::Open => t < FOREST * 0.25 && wild && sl <= 20.0 && self.sea_dist[c] >= 100.0,
+            // Animals drink at ponds, lakes and rivers, not at the sea.
+            Spot::Water => self.fresh_dist[c] <= 80.0 && wild && sl <= 25.0 && self.sea_dist[c] >= 100.0,
             Spot::Houses => h >= FARM && sl <= 25.0,
-            Spot::Wild => wild && sl <= 30.0,
+            Spot::Wild => wild && sl <= 30.0 && self.sea_dist[c] >= 100.0,
         }
+    }
+
+    /// Share of the land that is forest.
+    pub fn forest_share(&self) -> f32 {
+        let (mut land, mut forest) = (0usize, 0usize);
+        for c in 0..self.cols * self.rows {
+            if self.land[c] > 0 && !self.wet[c] {
+                land += 1;
+                forest += (self.trees[c] >= FOREST) as usize;
+            }
+        }
+        forest as f32 / land.max(1) as f32
+    }
+
+    /// How far a zone round `p` may reach, up to `r`, before it gets into the water (into the
+    /// sea only, with `sea_only`): the distance to the nearest edge of a wet cell. 0 when `p`
+    /// is in the water.
+    pub fn dry_reach(&self, p: [f32; 2], r: f32, sea_only: bool) -> f32 {
+        let wet = |c: usize| if sea_only { self.sea_dist[c] == 0.0 } else { self.wet[c] };
+        let rc = (r / self.cell).ceil() as i64 + 1;
+        let (ci, cj) = ((p[0] / self.cell).floor() as i64, (p[1] / self.cell).floor() as i64);
+        let mut best = r;
+        for j in (cj - rc).max(0)..=(cj + rc).min(self.rows as i64 - 1) {
+            for i in (ci - rc).max(0)..=(ci + rc).min(self.cols as i64 - 1) {
+                let c = j as usize * self.cols + i as usize;
+                if !wet(c) {
+                    continue;
+                }
+                let (x0, z0) = (i as f32 * self.cell, j as f32 * self.cell);
+                let dx = (x0 - p[0]).max(p[0] - x0 - self.cell).max(0.0);
+                let dz = (z0 - p[1]).max(p[1] - z0 - self.cell).max(0.0);
+                best = best.min(dx.hypot(dz));
+            }
+        }
+        best
     }
 
     /// The cell a point is in.
@@ -1059,8 +1108,46 @@ fn spread(l: &Layout, cells: &[usize], spacing: f32, n: usize, taken: &[[f32; 2]
     out
 }
 
+/// As [`spread`], but only points where a zone of `rmin` to `rmax` metres stays out of the
+/// water (it may reach into ponds and rivers, not the sea, with `drink`), each with the radius
+/// it may have.
+fn spread_dry(l: &Layout, cells: &[usize], spacing: f32, n: usize, taken: &[[f32; 2]], (rmin, rmax): (f32, f32), drink: bool, rng: &mut StdRng) -> Vec<([f32; 2], f32)> {
+    let mut out = Vec::new();
+    let mut sp = Spacer::new(spacing, l.cols as f32 * l.cell);
+    for p in taken {
+        sp.add(*p);
+    }
+    for &c in cells {
+        if out.len() >= n {
+            break;
+        }
+        let q = l.centre(c);
+        let p = [q[0] + rng.gen_range(-0.4..0.4) * l.cell, q[1] + rng.gen_range(-0.4..0.4) * l.cell];
+        if !sp.free(p) {
+            continue;
+        }
+        // A drinking place is on the shore, but its middle stays on dry land.
+        if drink && l.dry_reach(p, 1.0, false) < 1.0 {
+            continue;
+        }
+        let reach = l.dry_reach(p, rmax, drink);
+        if reach < rmin {
+            continue;
+        }
+        let r = if rmax > rmin { rng.gen_range(rmin..=rmax) } else { rmin };
+        sp.add(p);
+        out.push((p, r.min(reach)));
+    }
+    out
+}
+
 fn territories(l: &Layout, k: &Kind, density: f32, rng: &mut StdRng) -> Vec<Vec<Zone>> {
-    let n = (k.per_km2 * l.land_km2 * density.max(0.0)).round() as usize;
+    let mut n = k.per_km2 * l.land_km2 * density.max(0.0);
+    // Forest animals: as many for the forest of the map as Chernarus has for its forest.
+    if k.home == Spot::Forest {
+        n *= (l.forest_share() / CHERNARUS_FOREST).min(1.0);
+    }
+    let n = n.round() as usize;
     if n == 0 {
         return Vec::new();
     }
@@ -1069,7 +1156,8 @@ fn territories(l: &Layout, k: &Kind, density: f32, rng: &mut StdRng) -> Vec<Vec<
     let centres = spread(l, &homes, k.spacing, n, &[], rng);
     if k.one_territory {
         let r = k.zones[0];
-        return vec![centres.into_iter().map(|p| Zone { name: r.name, at: p, r: r.radius.0 }).collect()];
+        let dry = centres.into_iter().filter(|p| l.dry_reach(*p, r.radius.0, false) >= r.radius.0);
+        return vec![dry.map(|p| Zone { name: r.name, at: p, r: r.radius.0 }).collect()];
     }
     let mut out = Vec::new();
     for c in centres {
@@ -1080,10 +1168,9 @@ fn territories(l: &Layout, k: &Kind, density: f32, rng: &mut StdRng) -> Vec<Vec<
             cells.shuffle(rng);
             let taken: Vec<[f32; 2]> = zones.iter().map(|z| z.at).collect();
             let spacing = (r.radius.0 + r.radius.1) * 0.6;
-            for p in spread(l, &cells, spacing, want, &taken, rng) {
-                let radius = if r.radius.1 > r.radius.0 { rng.gen_range(r.radius.0..=r.radius.1) } else { r.radius.0 };
+            for (p, radius) in spread_dry(l, &cells, spacing, want, &taken, r.radius, r.spot == Spot::Water, rng) {
                 // Radii in steps of 2.5 m, as the game's files have them.
-                zones.push(Zone { name: r.name, at: p, r: (radius / 2.5).round() * 2.5 });
+                zones.push(Zone { name: r.name, at: p, r: (radius / 2.5).floor() * 2.5 });
             }
         }
         // A herd needs somewhere to graze and somewhere to rest.
@@ -1337,6 +1424,8 @@ pub(crate) mod tests {
         let dist = |s: &[bool]| crate::analysis::distance_field(s, cols, rows, cell);
         l.sea_dist = dist(&sea);
         l.water_dist = dist(&wet);
+        let fresh: Vec<bool> = wet.iter().zip(&sea).map(|(w, s)| *w && !*s).collect();
+        l.fresh_dist = dist(&fresh);
         l.forest_dist = dist(&forest);
         l.town_dist = dist(&town);
         l.land = land_pieces(&sea, cols, rows, 100);
@@ -1367,6 +1456,13 @@ pub(crate) mod tests {
         for k in &KINDS {
             for z in territories(&l, k, 3.0, &mut rng).iter().flatten() {
                 assert!(z.at[1] > 500.0, "{} on the island or in the sea: {z:?}", k.label);
+                // No zone reaches into the sea; only drinking places touch the river.
+                let drink = z.name == "Water";
+                assert!(l.dry_reach(z.at, z.r, drink) >= z.r - 0.01, "{} {} reaches into the water: {z:?}", k.label, z.name);
+                if drink {
+                    // The river runs along x = 3000; the sea is 500 m or more away from it.
+                    assert!((z.at[0] - 3025.0).abs() < 150.0, "{} drink at the river, not the sea: {z:?}", k.label);
+                }
             }
         }
         let deer = KINDS.iter().find(|k| k.file == "red_deer_territories").unwrap();
