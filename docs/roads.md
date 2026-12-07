@@ -115,8 +115,8 @@ road follows any curve and roads meet at any angle.
   how low it must be to be **Solid below**, and whether it has a **Surface of its own** (planks,
   stone or concrete) instead of the road's.
 * **Bridge kits** make bridges of your own models. Open **New bridge kit...** (in the **Kind** list of
-  a bridge, or in the content browser under **Built-in > Presets > Bridges**) and choose an FBX, OBJ
-  or glTF file for each part:
+  a bridge, or **Make a kit > Bridge...** in the right-click menu of the content browser under
+  **Built-in > Presets > Bridges**) and choose an FBX, OBJ, glTF or P3D file for each part:
   * **Span**: a length of bridge with its road on top, laid along the road. Spans are laid one
     after another, stretched a little so a whole number of them fills the bridge, and bent with
     the road. The ends of its road say how long, wide and high it is.
@@ -129,6 +129,12 @@ road follows any curve and roads meet at any angle.
   piece, or your `UCX_` meshes), what is driven on (faces looking up, or a mesh named `roadway`),
   the ends of the road (or your empties `LB`, `PB`, `LE` and `PE`) and the textures with their
   `.rvmat`. Meshes ending in `_LOD1`, `_LOD2` are further LODs; without them simpler ones are made.
+  A P3D must be as Object Builder saves it (MLOD); a binarised one (ODOL) is refused. Its LODs,
+  selections and named properties are kept as they are, and only what a part needs and it lacks is
+  added (a geometry LOD, view and fire geometry, the roadway, the road ends). Its textures and
+  `.rvmat` files are read from the work drive and copied into the kit; those of the game (`dz\...`)
+  stay as they are. A P3D of the work drive can also start a kit: right-click it in the content
+  browser and choose **Make a kit**.
   Set what it is **Driven on like** and **Bullets stopped like**. The window shows
   the kit as a short bridge over a dip while you change it, and lists what it made up or left out.
   **Save to the library** keeps the kit for all your projects. When a bridge takes it, the kit is
@@ -144,8 +150,8 @@ road follows any curve and roads meet at any angle.
   like the surfaces there. No grass grows on that part. They follow the road and the terrain, and
   holes painted by hand stay as they are.
 * **Tunnel kits** make tunnels of your own models, the same way as bridge kits. Open **New tunnel
-  kit...** (in the **Kind** list of a tunnel, or in the content browser under **Built-in > Presets >
-  Tunnels**) and choose a file for each part:
+  kit...** (in the **Kind** list of a tunnel, or **Make a kit > Tunnel...** in the right-click menu of
+  the content browser under **Built-in > Presets > Tunnels**) and choose a file for each part:
   * **Tube**: a length of tunnel with its road inside, laid along the road. Tubes are laid one
     after another through the hill, stretched so a whole number of them fills the tunnel, and bent
     with the road. Of the faces looking up, the lowest big one is its road, not the roof over it.

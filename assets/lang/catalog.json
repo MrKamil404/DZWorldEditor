@@ -18299,10 +18299,10 @@
   "pl": "Zatrzymuje kule jak",
   "ru": "Останавливает пули как"
  },
- "Choose a file: FBX, OBJ or glTF": {
-  "de": "Datei wählen: FBX, OBJ oder glTF",
-  "pl": "Wybierz plik: FBX, OBJ albo glTF",
-  "ru": "Выберите файл: FBX, OBJ или glTF"
+ "Choose a file: FBX, OBJ, glTF or P3D as Object Builder saves it (MLOD)": {
+  "de": "Datei wählen: FBX, OBJ, glTF oder P3D, wie Object Builder es speichert (MLOD)",
+  "pl": "Wybierz plik: FBX, OBJ, glTF albo P3D zapisany przez Object Builder (MLOD)",
+  "ru": "Выберите файл: FBX, OBJ, glTF или P3D в том виде, как его сохраняет Object Builder (MLOD)"
  },
  "Choose the file of the span to begin.": {
   "de": "Wähle zuerst die Datei des Brückenfelds.",
@@ -18578,5 +18578,25 @@
   "de": "Tunnel",
   "pl": "Tunele",
   "ru": "Тоннели"
+ },
+ "Make a kit": {
+  "de": "Bausatz erstellen",
+  "pl": "Zrób zestaw",
+  "ru": "Создать набор"
+ },
+ "Bridge...": {
+  "de": "Brücke...",
+  "pl": "Most...",
+  "ru": "Мост..."
+ },
+ "Tunnel...": {
+  "de": "Tunnel...",
+  "pl": "Tunel...",
+  "ru": "Тоннель..."
+ },
+ "Only a P3D as Object Builder saves it (MLOD) can be a part of a kit. This model is binarised (ODOL).": {
+  "de": "Nur ein P3D, wie Object Builder es speichert (MLOD), kann Teil eines Bausatzes sein. Dieses Modell ist binarisiert (ODOL).",
+  "pl": "Częścią zestawu może być tylko P3D zapisany przez Object Builder (MLOD). Ten model jest zbinaryzowany (ODOL).",
+  "ru": "Частью набора может быть только P3D в том виде, как его сохраняет Object Builder (MLOD). Эта модель бинаризована (ODOL)."
  }
 }

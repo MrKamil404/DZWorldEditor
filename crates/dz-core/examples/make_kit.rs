@@ -1,4 +1,4 @@
-//! Makes a bridge or tunnel kit from FBX, OBJ or glTF files and puts it into a library folder;
+//! Makes a bridge or tunnel kit from FBX, OBJ, glTF or P3D (MLOD) files and puts it into a library folder;
 //! with `--lay <out root>` it also lays it over a test valley (or through a test hill) and
 //! writes the models there as a build would (`<out root>\kittest\generated_roads`), to binarise
 //! or look at. A kit with a tube is a tunnel kit.
@@ -17,7 +17,7 @@ fn main() -> anyhow::Result<()> {
     };
     let sources: Vec<(&str, &Path)> = parts.iter().filter_map(|p| p.split_once('=')).map(|(r, f)| (r, Path::new(f))).collect();
     let tunnel = sources.iter().any(|s| s.0 == "tube");
-    let made = kit::Kit::make(name, if tunnel { "tunnel" } else { "bridge" }, &sources, &kit::Settings::default())?;
+    let made = kit::Kit::make(name, if tunnel { "tunnel" } else { "bridge" }, &sources, &kit::Settings::default(), Some(Path::new("P:\\")).filter(|p| p.is_dir()))?;
     println!("{}: road {} m high, {} m wide", made.manifest.name, made.manifest.level, made.manifest.half * 2.0);
     for (role, m) in &made.parts {
         let (lo, hi) = m.bounds().unwrap_or_default();

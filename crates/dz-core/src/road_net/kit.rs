@@ -26,6 +26,9 @@
 //! Parts are made as wide as the road of the bridge. Their collision is made again for each
 //! placed part from the points of its convex parts, so it stays convex when a part is bent.
 //!
+//! A part may also be a P3D model as Object Builder saves it (MLOD): its LODs are kept, and what
+//! it lacks is made (`model_import::adopt`).
+//!
 //! A kit is one file, `<name>-<hash>.dzkit`, kept in the user's library and copied into the
 //! project (`pictures::keep`, folder `kits\`) when a bridge or tunnel takes it. They name it as
 //! `kit:<file name>`; versions that do not know kits make such a bridge of beams and such a
@@ -78,6 +81,28 @@ pub const PENETRATIONS: &[(&str, &str)] = &[("concrete", "Concrete"), ("bricks",
 const FOLDER: &str = "kit";
 /// Start of a kit's file, with its version.
 const MAGIC: &[u8; 8] = b"DZKIT\0\0\x01";
+
+/// The file types a part may be made from, by extension.
+pub const PART_EXTENSIONS: &[&str] = &["fbx", "obj", "gltf", "glb", "p3d"];
+
+/// What the file of a part holds.
+#[derive(Clone, Debug)]
+pub enum Source {
+    /// A model of another program (FBX, OBJ, glTF).
+    Scene(model_import::Scene),
+    /// A P3D model as Object Builder saves it (MLOD).
+    Mlod(Model),
+}
+
+impl Source {
+    /// Reads a part's file, by its extension.
+    pub fn read(path: &Path) -> Result<Source> {
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("p3d")) {
+            return Ok(Source::Mlod(model_import::adopt::read(&std::fs::read(path)?)?));
+        }
+        Ok(Source::Scene(model_import::read(path)?))
+    }
+}
 
 /// How the parts are made from their files.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -161,27 +186,36 @@ fn ends(m: &Model) -> Option<Ends> {
 
 impl Kit {
     /// Makes a kit of `kind` (`bridge` or `tunnel`) called `name` from the files of its parts, by
-    /// role.
-    pub fn make(name: &str, kind: &str, sources: &[(&str, &Path)], settings: &Settings) -> Result<Kit> {
-        let mut scenes = Vec::new();
+    /// role: FBX, OBJ, glTF or P3D (MLOD), whose own files are read from the work drive `root`.
+    pub fn make(name: &str, kind: &str, sources: &[(&str, &Path)], settings: &Settings, root: Option<&Path>) -> Result<Kit> {
+        let mut parts = Vec::new();
         for (role, file) in sources {
             if !roles(kind).contains(role) {
                 bail!("{role} is not a part of a {kind} kit ({})", roles(kind).join(", "));
             }
-            scenes.push((role.to_string(), file.to_string_lossy().to_string(), model_import::read(file).with_context(|| file.display().to_string())?));
+            parts.push((role.to_string(), file.to_string_lossy().to_string(), Source::read(file).with_context(|| file.display().to_string())?));
         }
-        Kit::from_scenes(name, kind, &scenes, settings)
+        Kit::from_parts(name, kind, &parts, settings, root)
     }
 
-    /// The same from the scenes read from the files: role, file and scene.
+    /// The same from scenes read from files: role, file and scene.
     pub fn from_scenes(name: &str, kind: &str, scenes: &[(String, String, model_import::Scene)], settings: &Settings) -> Result<Kit> {
+        let parts: Vec<(String, String, Source)> = scenes.iter().map(|(r, f, s)| (r.clone(), f.clone(), Source::Scene(s.clone()))).collect();
+        Kit::from_parts(name, kind, &parts, settings, None)
+    }
+
+    /// The same from what the files hold: role, file and what it holds.
+    pub fn from_parts(name: &str, kind: &str, parts: &[(String, String, Source)], settings: &Settings, root: Option<&Path>) -> Result<Kit> {
         let kind = if kind == "tunnel" { "tunnel" } else { "bridge" };
         let main = main_part(kind);
-        let Some((_, _, first)) = scenes.iter().find(|s| s.0 == main) else { bail!("A {kind} kit needs a {main}") };
+        let Some((_, _, first)) = parts.iter().find(|s| s.0 == main) else { bail!("A {kind} kit needs a {main}") };
         // All parts turned as the main one is, so they stay where they were drawn.
-        let turn = p3d::across(first, kind == "tunnel");
+        let turn = match first {
+            Source::Scene(s) => p3d::across(s, kind == "tunnel"),
+            Source::Mlod(m) => model_import::adopt::across(m, kind == "tunnel"),
+        };
         let mut kit = Kit { manifest: Manifest { name: name.into(), kind: kind.into(), settings: settings.clone(), ..Default::default() }, ..Default::default() };
-        for (role, file, scene) in scenes {
+        for (role, file, source) in parts {
             let o = p3d::Options {
                 folder: FOLDER.into(),
                 name: role.clone(),
@@ -194,7 +228,11 @@ impl Kit {
                 inside: kind == "tunnel",
                 ..Default::default()
             };
-            let built = p3d::build(scene, &o).with_context(|| format!("{role}: {file}"))?;
+            let built = match source {
+                Source::Scene(scene) => p3d::build(scene, &o),
+                Source::Mlod(m) => model_import::adopt::adopt(m.clone(), &o, root),
+            }
+            .with_context(|| format!("{role}: {file}"))?;
             kit.manifest.warnings.extend(built.warnings.iter().map(|w| format!("{role}: {w}")));
             kit.manifest.sources.insert(role.clone(), file.clone());
             kit.pictures.extend(built.pictures);

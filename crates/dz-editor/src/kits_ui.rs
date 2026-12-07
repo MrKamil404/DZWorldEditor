@@ -238,7 +238,7 @@ fn start(ed: &mut Editor, root: &std::path::Path, made: Option<Arc<kit::Kit>>) {
             Some(k) => Ok(k),
             None => {
                 let files: Vec<(&str, &std::path::Path)> = sources.iter().map(|(r, f)| (r.as_str(), std::path::Path::new(f))).collect();
-                kit::Kit::make(&name, kind, &files, &settings).map(Arc::new).map_err(|e| format!("{e:#}"))
+                kit::Kit::make(&name, kind, &files, &settings, Some(root.as_path()).filter(|p| p.is_dir())).map(Arc::new).map_err(|e| format!("{e:#}"))
             }
         };
         let out = kit.map(|k| {
@@ -330,8 +330,8 @@ pub fn window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                         ui.horizontal(|ui| {
                             let file = ed.sources.get(role).cloned();
                             let shown = file.as_deref().map(|f| f.rsplit(['\\', '/']).next().unwrap_or(f).to_string()).unwrap_or_else(|| t("(none)"));
-                            if ui.button(crate::icons::FOLDER_OPEN).on_hover_text(t("Choose a file: FBX, OBJ or glTF")).clicked() {
-                                let mut dlg = rfd::FileDialog::new().add_filter(t("3D models"), dz_core::model_import::EXTENSIONS);
+                            if ui.button(crate::icons::FOLDER_OPEN).on_hover_text(t("Choose a file: FBX, OBJ, glTF or P3D as Object Builder saves it (MLOD)")).clicked() {
+                                let mut dlg = rfd::FileDialog::new().add_filter(t("3D models"), kit::PART_EXTENSIONS);
                                 if let Some(dir) = file.as_deref().and_then(|f| std::path::Path::new(f).parent()) {
                                     dlg = dlg.set_directory(dir);
                                 }

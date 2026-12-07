@@ -150,30 +150,7 @@ pub fn build(scene: &Scene, o: &Options) -> Result<Built> {
     let mut parts: Vec<(Vec<[f32; 3]>, Vec<[u32; 3]>)> = Vec::new();
     let from = if given.is_empty() { &nearest } else { &given };
     for m in from {
-        for piece in pieces(m) {
-            if !given.is_empty() {
-                let pts: Vec<[f32; 3]> = piece.iter().map(|&i| m.positions[i as usize]).collect();
-                match hull::solid(&pts) {
-                    Some(h) => parts.push(h),
-                    None => warnings.push(format!("{} has a part without collision", m.name)),
-                }
-                continue;
-            }
-            // A bent or hollow piece in several parts, so what is inside it stays free.
-            let set: std::collections::HashSet<u32> = piece.iter().copied().collect();
-            let faces = m.triangles.iter().filter(|t| set.contains(&t.points[0])).map(|t| t.points.iter().map(|&k| m.positions[k as usize]).collect()).collect();
-            let made = hull::parts(faces);
-            if made.is_empty() {
-                warnings.push(format!("{} has a part without collision", m.name));
-            }
-            if let Some(v) = closed_volume(m, &piece) {
-                let hv: f64 = made.iter().map(|(p, t)| hull::volume(p, t)).sum();
-                if hv > 1.0 && v < hv * 0.5 {
-                    warnings.push(format!("The collision of {} is much bigger than it: add UCX_ meshes for its parts", m.name));
-                }
-            }
-            parts.extend(made);
-        }
+        parts.extend(collision(m, !given.is_empty(), &mut warnings));
     }
     if given.is_empty() {
         warnings.push("The collision was made from the drawn meshes: closed convex parts, more of them where a piece is bent or hollow".into());
@@ -185,12 +162,7 @@ pub fn build(scene: &Scene, o: &Options) -> Result<Built> {
 
     // Roadway.
     let walked = walked_on(&scene);
-    let mut roadway = Lod::new(mlod::LOD_ROADWAY);
-    let texture = format!("dz\\surfaces\\data\\roadway\\{}.paa", o.surface);
-    for (pts, tris) in &walked {
-        let tris: Vec<mlod::Triangle> = tris.iter().map(|t| mlod::Triangle { points: t.points, normals: t.normals, uv: t.points.map(|k| [pts[k as usize][0] / 10.0, pts[k as usize][2] / 10.0]) }).collect();
-        roadway.add_mesh(pts, &tris, &texture, "");
-    }
+    let roadway = roadway_lod(&walked, &o.surface);
     let road_points = main_road(&walked, o.inside);
     if o.road && road_points.is_empty() {
         bail!("A road piece needs something to drive on: faces looking up, or a mesh named roadway");
@@ -268,6 +240,47 @@ impl Built {
         }
         Ok(())
     }
+}
+
+/// Closed convex parts of the mesh `m`: one for each piece of a collision mesh (`given`), or
+/// for a drawn one as many as keep what is inside a bent or hollow piece free.
+pub(super) fn collision(m: &Mesh, given: bool, warnings: &mut Vec<String>) -> Vec<(Vec<[f32; 3]>, Vec<[u32; 3]>)> {
+    let mut parts = Vec::new();
+    for piece in pieces(m) {
+        if given {
+            let pts: Vec<[f32; 3]> = piece.iter().map(|&i| m.positions[i as usize]).collect();
+            match hull::solid(&pts) {
+                Some(h) => parts.push(h),
+                None => warnings.push(format!("{} has a part without collision", m.name)),
+            }
+            continue;
+        }
+        let set: std::collections::HashSet<u32> = piece.iter().copied().collect();
+        let faces = m.triangles.iter().filter(|t| set.contains(&t.points[0])).map(|t| t.points.iter().map(|&k| m.positions[k as usize]).collect()).collect();
+        let made = hull::parts(faces);
+        if made.is_empty() {
+            warnings.push(format!("{} has a part without collision", m.name));
+        }
+        if let Some(v) = closed_volume(m, &piece) {
+            let hv: f64 = made.iter().map(|(p, t)| hull::volume(p, t)).sum();
+            if hv > 1.0 && v < hv * 0.5 {
+                warnings.push(format!("The collision of {} is much bigger than it: add UCX_ meshes for its parts", m.name));
+            }
+        }
+        parts.extend(made);
+    }
+    parts
+}
+
+/// The roadway LOD of what is walked on, with the roadway texture `surface`.
+pub(super) fn roadway_lod(walked: &[(Vec<[f32; 3]>, Vec<Triangle>)], surface: &str) -> Lod {
+    let mut roadway = Lod::new(mlod::LOD_ROADWAY);
+    let texture = format!("dz\\surfaces\\data\\roadway\\{surface}.paa");
+    for (pts, tris) in walked {
+        let tris: Vec<mlod::Triangle> = tris.iter().map(|t| mlod::Triangle { points: t.points, normals: t.normals, uv: t.points.map(|k| [pts[k as usize][0] / 10.0, pts[k as usize][2] / 10.0]) }).collect();
+        roadway.add_mesh(pts, &tris, &texture, "");
+    }
+    roadway
 }
 
 /// Whether the road of a scene runs along x, so a road piece made of it has to be turned;
@@ -440,7 +453,7 @@ fn closed_volume(m: &Mesh, piece: &[u32]) -> Option<f64> {
 
 /// What is walked and driven on: the roadway meshes, or else the drawn faces of the nearest
 /// LOD that look up. Their points and triangles, facing up.
-fn walked_on(scene: &Scene) -> Vec<(Vec<[f32; 3]>, Vec<Triangle>)> {
+pub(super) fn walked_on(scene: &Scene) -> Vec<(Vec<[f32; 3]>, Vec<Triangle>)> {
     let named: Vec<&Mesh> = scene.meshes.iter().filter(|m| role(&m.name) == Role::Roadway).collect();
     let up = |t: &Triangle| t.normals.iter().fold(0.0, |s, n| s + n[1]) / 3.0;
     if !named.is_empty() {
@@ -525,7 +538,7 @@ impl Cover {
 
 /// The points of the biggest joined piece of what is walked on: the road itself, not the tops
 /// of its railings or kerbs.
-fn main_road(walked: &[(Vec<[f32; 3]>, Vec<Triangle>)], inside: bool) -> Vec<[f32; 3]> {
+pub(super) fn main_road(walked: &[(Vec<[f32; 3]>, Vec<Triangle>)], inside: bool) -> Vec<[f32; 3]> {
     let mut all: Vec<(f32, Vec<[f32; 3]>)> = Vec::new();
     for (pts, tris) in walked {
         let m = Mesh { name: String::new(), positions: pts.clone(), triangles: tris.clone() };
@@ -584,7 +597,7 @@ fn compact_scene(points: &[[f32; 3]], tris: Vec<Triangle>) -> (Vec<[f32; 3]>, Ve
 }
 
 /// LB, PB, LE and PE: left and right of the roadway at its lowest and highest z, at its top.
-fn ends(points: &[[f32; 3]]) -> Vec<[f32; 3]> {
+pub(super) fn ends(points: &[[f32; 3]]) -> Vec<[f32; 3]> {
     let (lo, hi) = bounds(points.iter()).unwrap_or(([0.0; 3], [0.0; 3]));
     let near = |z: f32| -> Vec<&[f32; 3]> {
         let span = ((hi[2] - lo[2]) * 0.02).max(0.25);

@@ -16,6 +16,7 @@
 //! What is missing is made: collision from the drawn parts, roadway from the faces looking up,
 //! further LODs by simplifying the closest one. See [`p3d::build`].
 
+pub mod adopt;
 pub mod hull;
 pub mod p3d;
 pub mod textures;

@@ -1132,6 +1132,9 @@ enum Act {
     NewPrefab,
     /// Open the 3D loot point editor (`mapgroupproto.xml`) for this model.
     LootPoints(String),
+    /// Open the kit window for a new kit of tunnels (true) or bridges, with this model of the
+    /// work drive as its main part.
+    MakeKit(bool, Option<String>),
 }
 
 /// Menu that assigns the surface painted under models.
@@ -1730,7 +1733,14 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
             bg.context_menu(|ui| library_new_menu(ui, app, &f, &mut acts));
         }
         if matches!(source, Source::Group(Group::BuiltInPresets) | Source::Category(Group::BuiltInPresets, 1)) {
-            bg.context_menu(|ui| { if ui.button(t("Road catalog...")).clicked() { acts.push(Act::RoadCatalog); ui.close_menu(); } });
+            let kits = app.settings.experimental && matches!(source, Source::Group(_));
+            bg.context_menu(|ui| {
+                if ui.button(t("Road catalog...")).clicked() { acts.push(Act::RoadCatalog); ui.close_menu(); }
+                if kits { make_kit_menu(ui, None, &mut acts); }
+            });
+        }
+        if matches!(source, Source::Category(Group::BuiltInPresets, BRIDGES | TUNNELS)) && app.settings.experimental {
+            bg.context_menu(|ui| make_kit_menu(ui, None, &mut acts));
         }
         if let Source::Templates(which) = &source {
             let which = *which;
@@ -1933,8 +1943,19 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                                 }
                                                 ui.separator();
                                             }
+                                            if app.settings.experimental && m.to_ascii_lowercase().ends_with(".p3d") {
+                                                if dz_core::model_import::adopt::is_mlod(&app.settings.tools.work_drive.join(m)) {
+                                                    make_kit_menu(ui, Some(m), &mut acts);
+                                                } else {
+                                                    ui.add_enabled(false, egui::Button::new(t("Make a kit"))).on_disabled_hover_text(t("Only a P3D as Object Builder saves it (MLOD) can be a part of a kit. This model is binarised (ODOL)."));
+                                                }
+                                            }
                                             if ui.button(t("Show in its folder")).clicked() { acts.push(Act::Go(Source::Drive(m.rsplit_once('\\').map_or("", |x| x.0).to_string()))); ui.close_menu(); }
                                             if ui.button(t("Copy the path")).clicked() { ui.ctx().copy_text(m.clone()); ui.close_menu(); }
+                                        }
+                                        if let Pick::Bridge(k) = pick {
+                                            if dz_core::road_net::kit::name_in(k).is_some() && ui.button(t("Edit")).clicked() { acts.push(Act::Open(pick.clone())); ui.close_menu(); }
+                                            make_kit_menu(ui, None, &mut acts);
                                         }
                                         edit_menu(ui, pick, locked, &mut acts);
                                     }
@@ -2074,6 +2095,13 @@ fn apply(app: &mut App, acts: Vec<Act>, picks: &[Pick]) {
                 }
             }
             Act::RoadCatalog => app.dialog = Dialog::RoadCatalog,
+            Act::MakeKit(tunnels, model) => {
+                crate::kits_ui::open_window(app, None, tunnels);
+                if let Some(m) = model {
+                    let file = app.settings.tools.work_drive.join(&m).display().to_string();
+                    crate::kits_ui::set_part(app, dz_core::road_net::kit::main_part(if tunnels { "tunnel" } else { "bridge" }), &file);
+                }
+            }
             Act::Rescan => app.rescan_assets(),
             Act::LibNewFolder(parent) => {
                 let name = app.library.new_library_folder(&parent, &t("New folder"));
@@ -2947,6 +2975,15 @@ pub fn script(app: &mut App, cmd: &str, arg: &str) {
 
 /// Edit, Duplicate and Delete of a generator, preset or prefab of the library; one that comes
 /// with the program is edited as a copy and cannot be deleted.
+/// The menu that makes a new kit of bridges or of tunnels, with `model` as its main part.
+fn make_kit_menu(ui: &mut egui::Ui, model: Option<&str>, acts: &mut Vec<Act>) {
+    ui.menu_button(t("Make a kit"), |ui| {
+        for (tunnels, label) in [(false, t("Bridge...")), (true, t("Tunnel..."))] {
+            if ui.button(label).clicked() { acts.push(Act::MakeKit(tunnels, model.map(str::to_string))); ui.close_menu(); }
+        }
+    });
+}
+
 fn edit_menu(ui: &mut egui::Ui, pick: &Pick, locked: bool, acts: &mut Vec<Act>) {
     if matches!(pick, Pick::Generator(_) | Pick::Forest(_) | Pick::Preset(_) | Pick::Prefab(_)) {
         if ui.button(if locked { t("Edit a copy") } else { t("Edit") }).clicked() { acts.push(if locked { Act::Duplicate(pick.clone()) } else { Act::Open(pick.clone()) }); ui.close_menu(); }
