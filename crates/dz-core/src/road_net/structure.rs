@@ -980,8 +980,9 @@ fn super_material_spec(normal: &str, specular: &str, ambient: &str, spec: [f32; 
     super_material_full(normal, "#(argb,8,8,3)color(0.5,0.5,0.5,1,DT)", specular, ambient, spec, power, (0.85, 0.30), glow)
 }
 
+/// A `Super` material with every stage given; used by imported models too.
 #[allow(clippy::too_many_arguments)]
-fn super_material_full(
+pub(crate) fn super_material_full(
     normal: &str,
     detail: &str,
     specular: &str,

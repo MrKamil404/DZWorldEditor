@@ -81,6 +81,15 @@ pub struct Lod {
     pub tags: Vec<(String, Vec<u8>)>,
 }
 
+/// A triangle for [`Lod::add_mesh`]: its points, and the outward normal and texture
+/// coordinates of each corner.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Triangle {
+    pub points: [u32; 3],
+    pub normals: [[f32; 3]; 3],
+    pub uv: [[f32; 2]; 3],
+}
+
 /// A whole MLOD model.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Model {
@@ -277,6 +286,29 @@ impl Lod {
             let mut vertices = [Vertex::default(); 4];
             for (k, &i) in t.iter().enumerate() {
                 vertices[k] = Vertex { point: base + i, normal: normal_base + i, uv: uv[i as usize] };
+            }
+            self.faces.push(Face { count: 3, vertices, flags: 0, texture: texture.into(), material: material.into() });
+        }
+    }
+
+    /// Adds triangles of `points`, each with the outward normal and texture coordinates of its
+    /// corners, all with the same texture and material. The corners must go round so that
+    /// `(b - a) × (c - a)` points inwards (anticlockwise seen from outside in the left-handed
+    /// space of models); the normals are stored inwards, as the game's own models have them.
+    pub fn add_mesh(&mut self, points: &[[f32; 3]], triangles: &[Triangle], texture: &str, material: &str) {
+        let base = self.points.len() as u32;
+        self.points.extend(points.iter().map(|p| (*p, 0)));
+        let mut normals: std::collections::HashMap<[u32; 3], u32> = std::collections::HashMap::new();
+        for t in triangles {
+            let mut vertices = [Vertex::default(); 4];
+            for k in 0..3 {
+                let n = t.normals[k].map(|c| -c);
+                let key = n.map(f32::to_bits);
+                let normal = *normals.entry(key).or_insert_with(|| {
+                    self.normals.push(n);
+                    self.normals.len() as u32 - 1
+                });
+                vertices[k] = Vertex { point: base + t.points[k], normal, uv: t.uv[k] };
             }
             self.faces.push(Face { count: 3, vertices, flags: 0, texture: texture.into(), material: material.into() });
         }
