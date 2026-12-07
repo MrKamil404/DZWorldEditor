@@ -27,6 +27,22 @@ pub fn bytes_to_f32s(b: &[u8]) -> Vec<f32> {
     b.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()
 }
 
+/// A SHA-1 of the parts together, as hex. Big parts are hashed in pieces at once, so a whole
+/// map (heights, mask, satellite image) takes a fraction of a second.
+pub fn digest(parts: &[&[u8]]) -> String {
+    use rayon::prelude::*;
+    const PIECE: usize = 8 << 20;
+    let mut all = sha1_smol::Sha1::new();
+    for part in parts {
+        all.update(&(part.len() as u64).to_le_bytes());
+        let pieces: Vec<[u8; 20]> = part.par_chunks(PIECE).map(|c| sha1_smol::Sha1::from(c).digest().bytes()).collect();
+        for p in pieces {
+            all.update(&p);
+        }
+    }
+    all.digest().to_string()
+}
+
 /// Copies a directory tree.
 pub fn copy_tree(from: &Path, to: &Path, overwrite: bool) -> Result<()> {
     std::fs::create_dir_all(to)?;

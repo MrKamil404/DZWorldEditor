@@ -129,6 +129,16 @@ becomes a PBO of its own, binarised or packed as it is. **Signing** signs the PB
 DSUtils, and copies the public key into `Keys` of the mod.
 
 **Play** (F5) also creates a test mission, or uses the project's own mission, and starts a `DayZDiag` server and client. Additional mod folders can be added on the Build tab.
+Play builds the map only when it needs to:
+
+* The map was never built: it is built first, as with Build.
+* Nothing that goes into the PBOs changed since the last build: the game starts at once on that build. Only the
+  mission is written again, so changes to the mission alone never need a build.
+* The map changed since the last build (objects, terrain, surfaces, roads, configs, snow, files in the packed folders,
+  and so on): the editor asks whether to **Build and play** or **Play without building**, on the last build.
+
+The editor keeps what each build was made from in `P:\temp\dzwe_<map id>\last_build.json`. A build made by an older
+version of the editor has none, so the first Play after updating asks too.
 
 `File > Map config` sets the world config written to `config.cpp`: the name the game shows, the world it is built on,
 latitude and longitude, the grid of the in-game map and the scenes behind the main menu, which can be taken from the 3D camera.

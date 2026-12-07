@@ -729,7 +729,7 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
             let (build_tip, play_tip) = if game {
                 (t("Write the server mission with the placed objects"), t("Write the server mission and start the game on it"))
             } else {
-                (t("Export and binarise the PBO"), t("Export, binarise and start the map in DayZ"))
+                (t("Export and binarise the PBO"), t("Start the map in DayZ. It is built first when it was never built, and you are asked when it changed since its last build."))
             };
             let size = vec2(0.0, 32.0);
             centred(ui, "play", |ui| if app.session.is_some() {
@@ -3946,6 +3946,47 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                     if ui.button(t("No")).clicked() { close = true; }
                 });
             });
+        }
+        Dialog::BuildBeforePlay { unknown } => {
+            let unknown = *unknown;
+            let mut choice = None;
+            egui::Window::new(icons::with(icons::PLAY, &t("Play")))
+                .collapsible(false)
+                .resizable(false)
+                .min_width(360.0)
+                .max_width(420.0)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    let text = if unknown {
+                        t("The editor cannot tell whether the last build of the map has your latest changes.")
+                    } else {
+                        t("The map has changed since its last build.")
+                    };
+                    ui.label(RichText::new(text).strong());
+                    ui.add_space(4.0);
+                    ui.label(t("Build it before playing? Without building, the game starts on the last build, with only the mission written again."));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let build = egui::Button::new(RichText::new(icons::with(icons::HAMMER, &t("Build and play"))).color(theme::pal().on_accent)).fill(theme::pal().accent);
+                        if ui.add(build).clicked() {
+                            choice = Some(true);
+                            close = true;
+                        }
+                        if ui.button(icons::with(icons::PLAY, &t("Play without building"))).clicked() {
+                            choice = Some(false);
+                            close = true;
+                        }
+                        if ui.button(t("Cancel")).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            match choice {
+                Some(true) => app.build_first(true),
+                Some(false) => app.play_without_build(),
+                None => {}
+            }
         }
         Dialog::BiomeLayers(dlg) => {
             let biome_index = dlg.biome_index;

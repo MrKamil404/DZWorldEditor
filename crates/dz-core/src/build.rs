@@ -240,6 +240,138 @@ pub fn build_pbo(paths: &ToolPaths, id: &str, extra: &[BuildFolder], job: &Job) 
     build_mod(paths, id, extra, true, job)
 }
 
+/// What the last build of a map was made from, kept after the build so Play can tell whether
+/// the map has to be built again. It is kept in the build's temporary folder on the work drive
+/// (`P:\temp\dzwe_<id>`), outside the mod, so it never goes to players.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct BuildStamp {
+    /// The editor version that built it: a newer one may export the map otherwise.
+    pub version: String,
+    /// `project::build_fingerprint` of the world that was built.
+    pub world: String,
+    /// The files that were packed (names, sizes and times), so a file changed on the work drive
+    /// (an export, a navmesh, a building of a packed folder) counts as a change too.
+    pub sources: String,
+    /// The PBOs and signatures of the mod as the build left them.
+    pub pbos: String,
+    /// The key the PBOs were signed with.
+    pub sign_key: PathBuf,
+}
+
+/// How the last build of a map stands against the map as it is now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildState {
+    /// The map has no PBOs yet.
+    None,
+    /// Nothing that goes into the PBOs changed since the last build.
+    Current,
+    /// Something that goes into the PBOs changed since the last build.
+    Changed,
+    /// There are PBOs, but not what they were built from (an older version of the editor built
+    /// them, or the stamp was removed).
+    Unknown,
+}
+
+const STAMP: &str = "last_build.json";
+
+fn stamp_path(paths: &ToolPaths, id: &str) -> PathBuf {
+    paths.work_drive.join("temp").join(format!("dzwe_{id}")).join(STAMP)
+}
+
+/// Names, sizes and times of the files under the folders, for a quick look at whether any changed.
+fn files_digest(roots: &[PathBuf]) -> String {
+    fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let name = format!("{rel}\\{}", e.file_name().to_string_lossy().to_ascii_lowercase());
+            let Ok(meta) = e.metadata() else { continue };
+            if meta.is_dir() {
+                walk(&e.path(), &name, out);
+            } else {
+                let time = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+                out.push(format!("{name}|{}|{time}", meta.len()));
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    for root in roots {
+        walk(root, &root.to_string_lossy().to_ascii_lowercase(), &mut lines);
+    }
+    lines.sort();
+    crate::fsutil::digest(&[lines.join("\n").as_bytes()])
+}
+
+/// The folders a build of the map packs: the parts of the export, its road folders and the
+/// folders of `extra` that are switched on.
+fn packed_folders(paths: &ToolPaths, id: &str, extra: &[BuildFolder]) -> Vec<PathBuf> {
+    let root = paths.work_drive.join(id);
+    let mut out: Vec<PathBuf> = MAP_PARTS.iter().map(|p| root.join(p)).chain(packing::folders(&root).iter().map(|r| root.join(r))).collect();
+    out.extend(extra.iter().filter(|f| f.enabled && !normalize(&f.folder).is_empty()).filter_map(|f| work_folder(&paths.work_drive, &normalize(&f.folder)).ok()));
+    out
+}
+
+/// What is in the mod now, against `world` (a `project::build_fingerprint`).
+fn current_stamp(paths: &ToolPaths, id: &str, extra: &[BuildFolder], world: &str) -> BuildStamp {
+    BuildStamp {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        world: world.to_string(),
+        sources: files_digest(&packed_folders(paths, id, extra)),
+        pbos: files_digest(&[mod_folder(paths, id).join("Addons")]),
+        sign_key: paths.sign_key.clone(),
+    }
+}
+
+/// Keeps what the build just made was made from; `world` is the `project::build_fingerprint` of
+/// the world built.
+pub fn stamp_build(paths: &ToolPaths, id: &str, extra: &[BuildFolder], world: &str) -> Result<()> {
+    let stamp = current_stamp(paths, id, extra, world);
+    crate::fsutil::atomic_write(&stamp_path(paths, id), &serde_json::to_vec_pretty(&stamp)?)
+}
+
+/// Forgets the last build, before a new one changes the files it was made from.
+pub fn forget_build(paths: &ToolPaths, id: &str) {
+    let _ = std::fs::remove_file(stamp_path(paths, id));
+}
+
+/// Whether the map has been built, and whether anything that goes into its PBOs changed since:
+/// `world` is the `project::build_fingerprint` of the map as it is now.
+pub fn build_state(paths: &ToolPaths, id: &str, extra: &[BuildFolder], world: &str) -> BuildState {
+    let addons = mod_folder(paths, id).join("Addons");
+    let built = std::fs::read_dir(&addons).is_ok_and(|rd| rd.flatten().any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("pbo"))));
+    if !built {
+        return BuildState::None;
+    }
+    let Some(last) = std::fs::read(stamp_path(paths, id)).ok().and_then(|b| serde_json::from_slice::<BuildStamp>(&b).ok()) else {
+        return BuildState::Unknown;
+    };
+    let now = current_stamp(paths, id, extra, world);
+    if last.version != now.version {
+        BuildState::Unknown
+    } else if last == now {
+        BuildState::Current
+    } else {
+        BuildState::Changed
+    }
+}
+
+/// Writes the server mission a test session of the map plays: the project's own mission (with
+/// the triggers of its tunnels) when it has one, or else a vanilla mission with a spawn on the map.
+pub fn write_test_mission(paths: &ToolPaths, w: &crate::world::World, job: &Job) -> Result<PathBuf> {
+    let id = &w.meta.map_id;
+    match &w.mission {
+        Some(m) => {
+            let target = paths.dayz.join("mpmissions").join(format!("dayzOffline.{id}"));
+            job.log(format!("Mission: {}", target.display()));
+            let mut m = (**m).clone();
+            crate::road_net::tunnel::sync_mission_triggers(w, Some(&paths.work_drive), &mut m);
+            m.write(&target, false, false)?;
+            Ok(target)
+        }
+        None => prepare_mission(paths, id, w.meta.spawn, job),
+    }
+}
+
 /// The mod of a project on a world of the game (`@<id>`): what the server and the players load
 /// beside the game's own map, the snow on buildings and the folders chosen to be packed. `None`
 /// when there is nothing to pack.
@@ -630,6 +762,42 @@ pub fn launch_navmesh(paths: &ToolPaths, id: &str, session_dir: &Path, job: &Job
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_knows_whether_the_last_build_is_current() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = ToolPaths { work_drive: d.path().to_path_buf(), ..Default::default() };
+        let id = "Stamped";
+        std::fs::create_dir_all(d.path().join("Mine")).unwrap();
+        std::fs::write(d.path().join("Mine/house.p3d"), "a").unwrap();
+        let extra = vec![BuildFolder::new("Mine")];
+        std::fs::create_dir_all(d.path().join(id).join("world")).unwrap();
+        std::fs::write(d.path().join(id).join("world/stamped.wrp"), "w").unwrap();
+        assert_eq!(build_state(&paths, id, &extra, "map"), BuildState::None, "no PBOs yet");
+        let addons = mod_folder(&paths, id).join("Addons");
+        std::fs::create_dir_all(&addons).unwrap();
+        std::fs::write(addons.join("world.pbo"), "pbo").unwrap();
+        assert_eq!(build_state(&paths, id, &extra, "map"), BuildState::Unknown, "PBOs, but not what they were built from");
+        stamp_build(&paths, id, &extra, "map").unwrap();
+        assert_eq!(build_state(&paths, id, &extra, "map"), BuildState::Current);
+        assert_eq!(build_state(&paths, id, &extra, "map changed"), BuildState::Changed);
+        // A file of a packed folder changed on the work drive.
+        std::fs::write(d.path().join("Mine/house.p3d"), "ab").unwrap();
+        assert_eq!(build_state(&paths, id, &extra, "map"), BuildState::Changed);
+        stamp_build(&paths, id, &extra, "map").unwrap();
+        // Another export of the map.
+        std::fs::write(d.path().join(id).join("world/stamped.wrp"), "w2").unwrap();
+        assert_eq!(build_state(&paths, id, &extra, "map"), BuildState::Changed);
+        stamp_build(&paths, id, &extra, "map").unwrap();
+        // A PBO removed from the mod.
+        std::fs::remove_file(addons.join("world.pbo")).unwrap();
+        std::fs::write(addons.join("data.pbo"), "pbo").unwrap();
+        assert_eq!(build_state(&paths, id, &extra, "map"), BuildState::Changed);
+        // A build that starts forgets the last one.
+        forget_build(&paths, id);
+        assert_eq!(build_state(&paths, id, &extra, "map"), BuildState::Unknown);
+    }
+
     #[test]
     fn signing_a_pbo_with_a_real_key() {
         // DZ_SIGN_KEY: a .biprivatekey; DayZ Tools found as the editor finds them.

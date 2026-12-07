@@ -124,6 +124,40 @@ pub fn save(w: &World, dir: &Path, parts: SaveParts) -> Result<()> {
     if parts.objects {
         atomic_write(&dir.join("objects.dzob"), &w.objects.to_bytes())?;
     }
+    let file = project_file(w);
+    // The pictures the road markings and custom roads use, beside the project file.
+    crate::pictures::save(&w.pictures, &crate::pictures::used_in_world(w), dir)?;
+    atomic_write(&dir.join(PROJECT_FILE), &serde_json::to_vec_pretty(&file)?)
+}
+
+/// A fingerprint of everything of the project that goes into the map's PBOs: the same parts
+/// `save` writes, without the mission (Play writes it to the server each time) and without what
+/// only the editor uses (saved views, the player spawn, the active layers, shown and locked
+/// layers, who made what). Two worlds with the same fingerprint build the same map.
+pub fn build_fingerprint(w: &World) -> String {
+    let mut file = project_file(w);
+    file.mission = None;
+    file.authors = None;
+    file.active_layer = 0;
+    file.active_shape_layer = 0;
+    file.meta.views.clear();
+    file.meta.spawn = [0.0; 2];
+    for l in file.object_layers.iter_mut() {
+        l.visible = true;
+        l.editable = true;
+    }
+    for l in file.shape_layers.iter_mut() {
+        l.visible = true;
+    }
+    let json = serde_json::to_vec(&file).unwrap_or_default();
+    let height = f32s_to_bytes(&w.base.data);
+    let satellite: &[u8] = w.satellite.as_ref().map(|s| s.data.as_slice()).unwrap_or(&[]);
+    let (sat, mask_mods, objects) = (w.sat.to_bytes(), w.mask_mods.to_bytes(), w.objects.to_bytes());
+    crate::fsutil::digest(&[&json, &height, &w.mask.data, satellite, &sat, &mask_mods, &objects])
+}
+
+/// The project file of a world, as `save` writes it.
+fn project_file(w: &World) -> ProjectFile {
     // Loading numbers objects in file order, so references are written in that numbering.
     let ordinal: std::collections::HashMap<u32, u32> = if w.routes.is_empty() && w.generators.is_empty() && w.modifiers.iter().all(|m| m.attached.is_none()) {
         Default::default()
@@ -147,7 +181,7 @@ pub fn save(w: &World, dir: &Path, parts: SaveParts) -> Result<()> {
     for r in &mut routes {
         r.objects = r.objects.iter().filter_map(|id| ordinal.get(id).copied()).collect();
     }
-    let file = ProjectFile {
+    ProjectFile {
         version: VERSION,
         meta: w.meta.clone(),
         layers: w.layers.clone(),
@@ -175,10 +209,7 @@ pub fn save(w: &World, dir: &Path, parts: SaveParts) -> Result<()> {
         template_libraries: w.template_libraries.clone(),
         routes,
         road_net: w.road_net.clone(),
-    };
-    // The pictures the road markings and custom roads use, beside the project file.
-    crate::pictures::save(&w.pictures, &crate::pictures::used_in_world(w), dir)?;
-    atomic_write(&dir.join(PROJECT_FILE), &serde_json::to_vec_pretty(&file)?)
+    }
 }
 
 /// Writes `bytes` to `to`, or links the same file of an earlier backup when nothing changed.
@@ -367,6 +398,39 @@ mod tests {
     }
     use crate::objects::Obj;
     use crate::world::{ModMode, ModShape};
+
+    #[test]
+    fn the_build_fingerprint_follows_the_map_and_not_the_mission() {
+        let d = tempfile::tempdir().unwrap();
+        let mut w = World::new(WorldMeta::new("Print", 64, 8.0), 50.0);
+        w.satellite = Some(RgbImage::new(16, 16, [1, 2, 3]));
+        let m = w.objects.intern("dz\\x.p3d");
+        let id = w.objects.insert(Obj { x: 1.0, z: 2.0, elevation: 0.5, yaw: 3.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: m, flags: 0 });
+        let first = build_fingerprint(&w);
+        // The same after saving and opening the project again.
+        save(&w, d.path(), SaveParts::ALL).unwrap();
+        assert_eq!(build_fingerprint(&load(d.path()).unwrap()), first);
+        // The mission, the views and what is shown do not go into the PBOs.
+        w.mission = Some(Box::new(crate::mission::templates::new_mission(&w.meta)));
+        w.meta.views.push(crate::world::SavedView { name: "here".into(), pos: [1.0, 2.0, 3.0], yaw: 0.0, pitch: 0.0 });
+        w.meta.spawn = [5.0, 5.0];
+        w.object_layers[0].visible = false;
+        assert_eq!(build_fingerprint(&w), first);
+        // Objects, heights, the mask and the satellite image do.
+        let mut moved = w.clone();
+        let o = *moved.objects.get(id).unwrap();
+        moved.objects.update(id, Obj { x: 9.0, ..o });
+        let mut raised = w.clone();
+        raised.base.set(3, 3, 60.0);
+        let mut painted = w.clone();
+        painted.mask.data[7] = 3;
+        let mut pictured = w.clone();
+        pictured.satellite.as_mut().unwrap().data[0] = 200;
+        for other in [moved, raised, painted, pictured] {
+            assert_ne!(build_fingerprint(&other), first);
+        }
+    }
+
     #[test]
     fn backups_open_share_what_is_unchanged_and_are_pruned() {
         let d = tempfile::tempdir().unwrap();
