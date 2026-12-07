@@ -1103,7 +1103,7 @@ fn run_within(w: &World, db: &ModelDb, opts: &ExportOptions, job: &Job, max_mate
         job.stage("Writing configs");
         let nm = target.join("navmesh").join("navmesh.nm").is_file();
         if !nm {
-            report.warnings.push("No navmesh yet: AI will not walk until navmesh.nm is generated.".to_string());
+            report.warnings.push("No navmesh yet: the game spawns no infected and no animals until navmesh.nm is generated (Build > Generate navmesh).".to_string());
         }
         write_configs(w, &target, nm)?;
         match write_ce(w, &target) {

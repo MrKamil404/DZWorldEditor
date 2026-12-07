@@ -44,6 +44,10 @@ losing anything (`DZWE_CE_DIR=<checkout> cargo test -p dz-core mission`).
 infected zones and the spawns of crashes, convoys and vehicles of the mission from what the map
 looks like: its sea, forests, fields, buildings and roads. One click is one step of undo.
 
+Infected and animals only appear in the game when the map has a navmesh. Without it the server
+logs "Unable to load navmesh" and places none of them. The card warns you and has a
+**Generate navmesh...** button; the next build packs the navmesh into the map.
+
 * **Preset**: **Vanilla** makes as much of everything for the land of the map as Chernarus has.
   **Hardcore** has fewer animals to hunt and vehicles to find, more wolves, bears and infected,
   fewer crashes and convoys, and players spawn in fewer groups far apart. **PvP** has more crashes,

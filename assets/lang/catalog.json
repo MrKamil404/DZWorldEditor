@@ -7169,11 +7169,6 @@
   "pl": "Nie znaleziono modelu dla {0} klas",
   "ru": "Не найдена модель для классов: {0}"
  },
- "No navmesh yet: AI does not walk until it is generated (Build > Generate navmesh)": {
-  "de": "Noch kein Navmesh: Die KI läuft nicht, bis es erzeugt ist (Bauen > Navmesh erzeugen)",
-  "pl": "Brak jeszcze navmesha: AI nie chodzi, dopóki go nie wygenerujesz (Buduj > Generuj navmesh)",
-  "ru": "Навмеша ещё нет: ИИ не ходит, пока он не сгенерирован (Собрать > Сгенерировать навмеш)"
- },
  "No object ends near the ends of the selection": {
   "de": "An den Enden der Auswahl endet kein Objekt",
   "pl": "Przy końcach zaznaczenia nie kończy się żaden obiekt",
@@ -18108,5 +18103,15 @@
   "pl": "{0} wokół dużych baz wojskowych daleko od startu",
   "de": "{0} um große Militärbasen weit vom Start",
   "ru": "{0} вокруг больших военных баз далеко от старта"
+ },
+ "No navmesh yet: the game spawns no infected and no animals until it is generated (Build > Generate navmesh)": {
+  "pl": "Brak navmesha: gra nie wystawia zombie ani zwierząt, dopóki go nie wygenerujesz (Build > Generate navmesh)",
+  "de": "Noch kein Navmesh: Das Spiel erzeugt keine Infizierten und keine Tiere, bis es erstellt ist (Build > Generate navmesh)",
+  "ru": "Навмеша ещё нет: игра не создаёт заражённых и животных, пока он не сгенерирован (Build > Generate navmesh)"
+ },
+ "The map has no navmesh yet, so the game spawns no infected and no animals. Generate it once; the next build packs it.": {
+  "pl": "Mapa nie ma jeszcze navmesha, więc gra nie wystawia zombie ani zwierząt. Wygeneruj go raz; następny build go spakuje.",
+  "de": "Die Karte hat noch kein Navmesh, daher erzeugt das Spiel keine Infizierten und keine Tiere. Erstelle es einmal; der nächste Build packt es ein.",
+  "ru": "У карты ещё нет навмеша, поэтому игра не создаёт заражённых и животных. Сгенерируйте его один раз; следующая сборка его упакует."
  }
 }

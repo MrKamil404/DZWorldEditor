@@ -69,10 +69,17 @@ impl IssueKind {
         use IssueKind::*;
         match self {
             BadMapId | BadTerrainSize | NoSatellite | MissingLayerTexture | MissingModel => Level::Error,
-            TileSurfaces | Floating | Buried | InSea | Outside | Duplicate | Overlap | PlantInBuilding | PlantOnRoad | EmptyRoad | BadSpawn | Mission | DenseArea => Level::Warning,
-            NoKeyPoints | NoNavmesh => Level::Info,
+            TileSurfaces | Floating | Buried | InSea | Outside | Duplicate | Overlap | PlantInBuilding | PlantOnRoad | EmptyRoad | BadSpawn | Mission | DenseArea | NoNavmesh => Level::Warning,
+            NoKeyPoints => Level::Info,
         }
     }
+}
+
+/// Whether the map has its navmesh (`<work drive>\<map id>\navmesh\navmesh.nm`). A world of the
+/// game brings its own. Without a navmesh the server logs "Unable to load navmesh" and spawns no
+/// infected and no animals: the Central Economy only places AI where they can walk.
+pub fn has_navmesh(w: &World, work_drive: &std::path::Path) -> bool {
+    w.meta.game_map.is_some() || work_drive.join(&w.meta.map_id).join("navmesh").join("navmesh.nm").is_file()
 }
 
 /// One thing found, where it is (x, z) and the objects it is about.
@@ -129,8 +136,7 @@ pub fn check(w: &World, db: &ModelDb, work_drive: Option<&Path>, job: &Job) -> V
                 out.push(Issue { name: l.name.clone(), count: i, ..Issue::new(IssueKind::MissingLayerTexture) });
             }
         }
-        let navmesh = root.join(&meta.map_id).join("navmesh").join("navmesh.nm");
-        if !navmesh.is_file() {
+        if !has_navmesh(w, root) {
             out.push(Issue::new(IssueKind::NoNavmesh));
         }
     }

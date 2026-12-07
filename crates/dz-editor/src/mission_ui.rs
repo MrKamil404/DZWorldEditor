@@ -2090,6 +2090,10 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
     }
 
     zones_from_map_ui(app, ui);
+    // What comes below the zones card is measured, so that the card leaves room for it and the
+    // window does not grow (a guess would make the window taller each frame).
+    let below_top = ui.cursor().top();
+    let mut files_list = 0.0;
     ui.add_space(6.0);
 
     // Persistence bar.
@@ -2120,6 +2124,7 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
             .inner_margin(egui::Margin::same(4))
             .show(ui, |ui| {
                 let list_h = (ui.available_height() - 4.0).max(80.0);
+                files_list = list_h;
                 egui::ScrollArea::vertical().id_salt("ms_files_over").max_height(list_h).auto_shrink([false, false]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     for (idx, (k, dirty, help)) in files.into_iter().enumerate() {
@@ -2142,20 +2147,57 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
                 });
             });
     });
+    // The files list fills what is left, so only its smallest height counts.
+    let below = ui.min_rect().bottom() - below_top - files_list + if files_list > 0.0 { 80.0 } else { 0.0 };
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("zones_from_map_below"), below));
 }
+
+/// Set by the test scripts (`mission zonescard`) to open the Zones from the map card.
+static OPEN_ZONES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Player spawns and animal territories worked out from the layout of the map.
 fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
     use mission::auto::Preset;
-    section(ui, &icons::with(icons::MAP_TRIFOLD, &t("Zones from the map")), false, |ui| {
-        // Scrolls on its own, so that opening it does not make the window taller.
-        let h = (ui.available_height() - 160.0).max(200.0);
+    let title = icons::with(icons::MAP_TRIFOLD, &t("Zones from the map"));
+    if OPEN_ZONES.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), ui.make_persistent_id(&title), false);
+        state.set_open(true);
+        state.store(ui.ctx());
+    }
+    section(ui, &title, false, |ui| {
+        // Scrolls on its own and leaves room for what is below it, so that opening it does not
+        // make the window taller.
+        let below = ui.ctx().data(|d| d.get_temp::<f32>(egui::Id::new("zones_from_map_below"))).unwrap_or(200.0);
+        let h = (ui.available_height() - below - 16.0).max(120.0);
         egui::ScrollArea::vertical().id_salt("zones_from_map").max_height(h).auto_shrink([false, true]).show(ui, |ui| {
             crate::panels::about(ui, &t("Player spawns along the coast (along the edge on a map without sea), animal territories in the forests, fields and villages, infected at the buildings, and the spawns of crashes, convoys and vehicles, as many for the land as on Chernarus."));
             ui.add_space(4.0);
             // Events and animals of the mission that are not the game's own (mods, other maps).
             if let Some(m) = app.doc.as_ref().and_then(|d| d.world.mission.as_deref()) {
                 app.mission.auto.sync(m);
+            }
+            // Without a navmesh the game places no infected and no animals.
+            let no_navmesh = app.doc.as_ref().is_some_and(|d| {
+                let now = ui.input(|i| i.time);
+                let id = egui::Id::new("zones_from_map_navmesh");
+                match ui.ctx().data(|m| m.get_temp::<(f64, bool)>(id)) {
+                    Some((at, has)) if now - at < 2.0 => !has,
+                    _ => {
+                        let has = dz_core::check::has_navmesh(&d.world, &app.settings.tools.work_drive);
+                        ui.ctx().data_mut(|m| m.insert_temp(id, (now, has)));
+                        !has
+                    }
+                }
+            });
+            if no_navmesh {
+                let mut generate = false;
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(theme::pal().warn, icons::WARNING);
+                    ui.label(RichText::new(t("The map has no navmesh yet, so the game spawns no infected and no animals. Generate it once; the next build packs it.")).small().color(theme::pal().warn));
+                    if ui.small_button(t("Generate navmesh...")).clicked() { generate = true; }
+                });
+                if generate { app.generate_navmesh(); }
+                ui.add_space(4.0);
             }
             let missing = mission(app).map(|m| mission::auto::missing(m, &app.mission.auto)).unwrap_or_default();
             let s = &mut app.mission.auto;
@@ -4047,6 +4089,7 @@ pub fn script(app: &mut App, arg: &str) {
         "adapt" => import_from(app, rest.into(), true),
         "export" => export_to(app, std::path::Path::new(rest), false),
         "window" => app.mission.open = rest != "0",
+        "zonescard" => OPEN_ZONES.store(true, std::sync::atomic::Ordering::Relaxed),
         "tab" => { if let Some(t) = Tab::from_name(rest) { app.mission.tab = t; app.mission.open = true; } }
         "tool" => {
             app.mission.tool = match rest { "event" => MapTool::EventSpawn, "player" => MapTool::PlayerSpawn, "zone" => MapTool::Zone, "area" => MapTool::Area, "safe" => MapTool::SafePosition, "trigger" => MapTool::Trigger, "flags" => MapTool::Flags, _ => MapTool::Select };
