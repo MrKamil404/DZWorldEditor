@@ -129,6 +129,7 @@ road follows any curve and roads meet at any angle.
   piece, or your `UCX_` meshes), what is driven on (faces looking up, or a mesh named `roadway`),
   the ends of the road (or your empties `LB`, `PB`, `LE` and `PE`) and the textures with their
   `.rvmat`. Meshes ending in `_LOD1`, `_LOD2` are further LODs; without them simpler ones are made.
+  How to model the parts, with sample files: [Making models for kits](model-kits.md).
   A P3D must be as Object Builder saves it (MLOD); a binarised one (ODOL) is refused. Its LODs,
   selections and named properties are kept as they are, and only what a part needs and it lacks is
   added (a geometry LOD, view and fire geometry, the roadway, the road ends). Its textures and

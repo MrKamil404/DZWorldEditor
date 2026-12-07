@@ -44,7 +44,7 @@ use crate::model_import::{self, hull, p3d};
 use anyhow::{bail, Context, Result};
 use forest_core::mlod::{self, Lod, Model};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -175,6 +175,48 @@ pub struct Kit {
     pub materials: Vec<(String, String)>,
 }
 
+/// Pictures, and then materials, that are the same in several parts kept once: parts made of
+/// the same material in their files get pictures of their own names, but the same pixels.
+fn share(kit: &mut Kit) {
+    let mut moved: HashMap<String, String> = HashMap::new();
+    let mut kept: Vec<(String, Arc<Image>)> = Vec::new();
+    for (path, image) in std::mem::take(&mut kit.pictures) {
+        match kept.iter().find(|(_, k)| k.width == image.width && k.height == image.height && k.rgba == image.rgba) {
+            Some((first, _)) => {
+                moved.insert(path, first.clone());
+            }
+            None => kept.push((path, image)),
+        }
+    }
+    kit.pictures = kept;
+    let mut materials: Vec<(String, String)> = Vec::new();
+    for (path, mut text) in std::mem::take(&mut kit.materials) {
+        for (from, to) in &moved {
+            text = text.replace(from.as_str(), to);
+        }
+        match materials.iter().find(|(_, t)| *t == text) {
+            Some((first, _)) => {
+                moved.insert(path, first.clone());
+            }
+            None => materials.push((path, text)),
+        }
+    }
+    kit.materials = materials;
+    if moved.is_empty() {
+        return;
+    }
+    for lod in kit.parts.values_mut().flat_map(|m| m.lods.iter_mut()) {
+        for f in &mut lod.faces {
+            if let Some(to) = moved.get(&f.texture) {
+                f.texture = to.clone();
+            }
+            if let Some(to) = moved.get(&f.material) {
+                f.material = to.clone();
+            }
+        }
+    }
+}
+
 /// The road ends of a part: the middle of its start (LB, PB) and of its end (LE, PE), and half
 /// its width.
 struct Ends {
@@ -273,6 +315,7 @@ impl Kit {
             kit.materials.extend(built.materials);
             kit.parts.insert(role.clone(), built.model);
         }
+        share(&mut kit);
         let span = ends(&kit.parts[main]).with_context(|| format!("The {main} has no road ends"))?;
         if span.end[2] - span.start[2] < 0.5 {
             bail!("The {main} is too short: its road ends are less than half a metre apart");
@@ -840,6 +883,36 @@ pub(crate) mod tests {
         assert!(tunnel.len() >= 5, "{}", tunnel.len());
         for k in super::super::tunnel::KINDS {
             assert!(!sample(true, k.id, None).is_empty(), "{}", k.id);
+        }
+    }
+
+    #[test]
+    fn parts_of_one_material_keep_its_pictures_once() {
+        let picture = Arc::new(Image { width: 4, height: 4, rgba: (0..64).map(|k| (k * 3) as u8).collect() });
+        let stone = crate::model_import::Material { name: "Stone".into(), base: Some(picture), ..Default::default() };
+        let part = |boxes: &[(&str, [f32; 3], [f32; 3])]| {
+            let mut s = scene(boxes);
+            s.materials = vec![stone.clone()];
+            s.meshes.iter_mut().flat_map(|m| m.triangles.iter_mut()).for_each(|t| t.material = 0);
+            s
+        };
+        let span = part(&[("deck", [-3.0, 3.6, 0.0], [3.0, 4.0, 10.0])]);
+        let end = part(&[("deck", [-3.0, 3.6, 0.0], [3.0, 4.0, 3.0]), ("wall", [-3.5, 0.0, 0.0], [3.5, 3.6, 1.0])]);
+        let scenes = [("span", span), ("end", end)].map(|(r, s)| (r.to_string(), format!("{r}.glb"), s));
+        let kit = Kit::from_scenes("Stone", "bridge", &scenes, &Settings::default()).unwrap();
+        let colours: Vec<&String> = kit.pictures.iter().map(|p| &p.0).filter(|p| p.ends_with("_co.paa")).collect();
+        assert_eq!(colours.len(), 1, "{:?}", kit.pictures.iter().map(|p| &p.0).collect::<Vec<_>>());
+        let stone_materials: Vec<&String> = kit.materials.iter().map(|m| &m.0).filter(|m| m.contains("stone")).collect();
+        assert_eq!(stone_materials.len(), 1, "{stone_materials:?}");
+        // Every face names a picture and a material the kit has.
+        for f in kit.parts.values().flat_map(|m| &m.lods).flat_map(|l| &l.faces) {
+            assert!(!f.texture.starts_with("kit\\") || kit.pictures.iter().any(|p| p.0 == f.texture), "{}", f.texture);
+            assert!(!f.material.starts_with("kit\\") || kit.materials.iter().any(|m| m.0 == f.material), "{}", f.material);
+        }
+        for (_, text) in &kit.materials {
+            for path in text.split('"').filter(|s| s.starts_with("kit\\")) {
+                assert!(kit.pictures.iter().any(|p| p.0 == path), "{path}");
+            }
         }
     }
 

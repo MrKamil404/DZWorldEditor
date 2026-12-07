@@ -21,6 +21,7 @@ PAGES = [
     ("terrain.md", "Terrain"),
     ("surfaces.md", "Surfaces"),
     ("roads.md", "Roads"),
+    ("model-kits.md", "Bridge-and-tunnel-kits"),
     ("shapes.md", "Shapes-and-key-points"),
     ("satellite.md", "Satellite-image"),
     ("generators.md", "Generators-and-the-Content-Browser"),
