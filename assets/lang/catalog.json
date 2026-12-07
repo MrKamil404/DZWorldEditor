@@ -3694,11 +3694,6 @@
   "pl": "Każdy przedmiot, który tworzy ekonomia: nominal, min, lifetime, restock, flagi, kategoria, usage, value i tagi.",
   "ru": "Все предметы, которые создаёт экономика: nominal, min, lifetime, restock, флаги, категория, usage, value и теги."
  },
- "Every object a static event places is drawn as its model at each spawn; the class gives the model through the configs of the work drive.": {
-  "de": "Jedes Objekt, das ein statisches Event setzt, wird an jedem Spawn als sein Modell gezeichnet; das Modell ergibt sich aus der Klasse in den Configs des Arbeitslaufwerks.",
-  "pl": "Każdy obiekt stawiany przez event statyczny jest rysowany jako model przy każdym spawnie; model wynika z klasy w configach dysku roboczego.",
-  "ru": "Каждый объект статического события рисуется своей моделью в каждой точке; класс даёт модель через конфиги рабочего диска."
- },
  "Every placed building whose class has a prototype goes into mapgrouppos.xml, with the position and angles the game would write.": {
   "de": "Jedes platzierte Gebäude, dessen Klasse einen Prototyp hat, kommt in mapgrouppos.xml, mit Position und Winkeln wie vom Spiel geschrieben.",
   "pl": "Każdy postawiony budynek, którego klasa ma prototyp, trafia do mapgrouppos.xml z pozycją i kątami, jakie zapisałaby gra.",
@@ -7463,11 +7458,6 @@
   "de": "Objekte in Terrain-Builder-Ebenen, die mit diesen Vorlagen gesetzt wurden, verlieren dort ihr Modell.",
   "pl": "Obiekty w warstwach Terrain Buildera postawione tymi szablonami stracą tam swój model.",
   "ru": "Объекты слоёв Terrain Builder, размещённые этими шаблонами, теряют там свою модель."
- },
- "Objects of event groups as models": {
-  "de": "Objekte der Eventgruppen als Modelle",
-  "pl": "Obiekty grup eventów jako modele",
-  "ru": "Объекты групп событий моделями"
  },
  "Objects of roads and generators stay. Running again or deleting this generator with its objects brings the removed ones back.": {
   "de": "Objekte von Straßen und Generatoren bleiben. Erneutes Ausführen oder Löschen dieses Generators mit seinen Objekten bringt die entfernten zurück.",
@@ -18268,5 +18258,15 @@
   "pl": "Podwórza i nieużytki wokół miast i wsi. Bezpańskie psy.",
   "de": "Höfe und Brachland um Städte und Dörfer. Streunende Hunde.",
   "ru": "Дворы и пустыри вокруг городов и деревень. Бродячие собаки."
+ },
+ "Objects of events as models": {
+  "pl": "Obiekty eventów jako modele",
+  "de": "Objekte der Events als Modelle",
+  "ru": "Объекты событий моделями"
+ },
+ "What an event places is drawn as its model at each spawn, tinted in the colour of the event spawns: every object of its group, else the object it spawns most of (the car, the wreck). The class gives the model through the configs of the work drive. The 2D view outlines them.": {
+  "pl": "To, co stawia event, jest rysowane jako model przy każdym spawnie, w kolorze spawnów eventów: każdy obiekt jego grupy, a bez grupy obiekt, który spawnuje najczęściej (auto, wrak). Model wynika z klasy w configach dysku roboczego. Widok 2D pokazuje ich obrysy.",
+  "de": "Was ein Event platziert, wird an jedem Spawn als Modell in der Farbe der Event-Spawns gezeichnet: jedes Objekt seiner Gruppe, sonst das Objekt, das es am häufigsten spawnt (das Auto, das Wrack). Das Modell ergibt sich aus der Klasse in den Configs des Arbeitslaufwerks. Die 2D-Ansicht zeigt ihre Umrisse.",
+  "ru": "То, что ставит событие, рисуется моделью на каждом спавне в цвете спавнов событий: каждый объект его группы, а без группы — объект, который оно спавнит чаще всего (машина, обломки). Модель берётся по классу из конфигов рабочего диска. Вид 2D показывает их контуры."
  }
 }

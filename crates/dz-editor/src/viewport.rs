@@ -696,6 +696,9 @@ pub(crate) const PROXY_BASE: u32 = 0x7800_0000;
 const PROXY_RANGE: f32 = 150.0;
 
 const SELECT_TINT: [f32; 4] = [1.0, 0.55, 0.05, 1.0];
+/// What an event places: its textures mixed with the amber of the event spawns, lighter than
+/// the orange of the selection, so that it reads as an object of an event.
+const EVENT_TINT: [f32; 4] = [1.0, 0.8, 0.35, 1.0];
 
 /// Triangles of nearby buildings and rocks drawn on the CPU each time the 3D view's object
 /// list is rebuilt, to find what they hide.
@@ -1034,7 +1037,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                 let want = if v.ortho { 0 } else if d < 80.0 { 0 } else if d < 400.0 { 1 } else { 2 }.min(last);
                 match renderer.best_lod(id, want) {
                     Some((lod, _)) => {
-                        write_instance(instances.entry((id, lod)).or_default(), &m, [gh.x, y, gh.z], [1.0, 0.72, 0.3, 0.3]);
+                        write_instance(instances.entry((id, lod)).or_default(), &m, [gh.x, y, gh.z], EVENT_TINT);
                         if lod != want {
                             ghost_requests.push((gh.model, want));
                         }

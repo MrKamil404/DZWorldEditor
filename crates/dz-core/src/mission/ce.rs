@@ -281,6 +281,24 @@ pub fn event_names(m: &Mission) -> Vec<String> {
     out
 }
 
+/// What each event places at its spawns: the `type` of its children, the ones it spawns most
+/// first, by the name of the event in lower case. A static event without a group places one of
+/// them at each spawn (a car, a wreck, a boat).
+pub fn event_child_types(m: &Mission) -> std::collections::HashMap<String, Vec<String>> {
+    let mut out = std::collections::HashMap::new();
+    for f in m.ce_files("events") {
+        let Some(d) = m.xml(&f) else { continue };
+        for e in d.root.children_named("event") {
+            let r = EventRow::read(e);
+            let mut kids: Vec<&EventChild> = r.children.iter().filter(|c| !c.kind.is_empty()).collect();
+            // Stable: children with the same numbers keep the order of the file.
+            kids.sort_by_key(|c| std::cmp::Reverse(c.max.max(c.min)));
+            out.insert(r.name.to_ascii_lowercase(), kids.into_iter().map(|c| c.kind.clone()).collect());
+        }
+    }
+    out
+}
+
 /// Names of the presets of `cfgrandompresets.xml`: (cargo, attachments).
 pub fn preset_names(m: &Mission) -> (Vec<String>, Vec<String>) {
     let mut cargo = Vec::new();
@@ -493,6 +511,16 @@ pub fn add_territory_file(m: &mut Mission, name: &str) -> Vec<super::MissionEdit
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn events_tell_what_they_place() {
+        let mut m = crate::mission::templates::new_mission(&crate::world::WorldMeta::new("T", 256, 16.0));
+        let events = m.ce_files("events")[0].clone();
+        let d = m.xml_mut(&events).unwrap();
+        d.root.push(super::super::xml::parse_str(r#"<event name="VehicleSedan"><children><child type="Sedan_Wine" min="0" max="1"/><child type="Sedan" min="0" max="3"/><child type="Sedan_Black" min="0" max="3"/></children></event>"#).unwrap().root);
+        let kids = event_child_types(&m);
+        assert_eq!(kids["vehiclesedan"], ["Sedan", "Sedan_Black", "Sedan_Wine"]);
+    }
     use crate::mission::xml;
 
     #[test]
