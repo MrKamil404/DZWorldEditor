@@ -251,8 +251,13 @@ placed on the map: select them, name the group, and the first object becomes the
 names are guessed from the models (`StaticObj_`/`Land_`, optionally `_DE`) and can be changed.
 
 The class of each object gives its model through `CfgVehicles` of the configs of the work
-drive (read once in the background, inheritance included); the Mission mode draws every object
-of every group as its model at each spawn. In the asset browser the context menu of a prefab
+drive (read once in the background, inheritance included). The Mission mode draws what every
+event places as its model at each spawn: every object of the group of a spawn, and at a spawn
+without a group the object the event spawns most of (the car of `VehicleSedan`, the wreck of
+`StaticHeliCrash`). In 3D these models are tinted amber, the colour of
+the event spawns; the 2D view outlines each of them in that colour (lighter when it holds loot),
+so you can tell them from the objects of the map. **Objects of events as models** in the
+Mission panel turns them off. In the asset browser the context menu of a prefab
 makes a new event group laid out as the prefab (its middle stands at the spawn) or adds it to a
 group; the class of each object is the one the configs give
 the model (the `_DE` variant when asked for). The mission editor can be a window of its own

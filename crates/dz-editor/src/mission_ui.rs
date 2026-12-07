@@ -598,7 +598,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
             });
         ui.add_space(4.0);
         theme::check_row(ui, &mut app.mission.show_flags, t("Area flags (2D view)"));
-        theme::check_row(ui, &mut app.mission.show_models, t("Objects of event groups as models")).on_hover_text(t("Every object a static event places is drawn as its model at each spawn; the class gives the model through the configs of the work drive."));
+        theme::check_row(ui, &mut app.mission.show_models, t("Objects of events as models")).on_hover_text(t("What an event places is drawn as its model at each spawn, tinted in the colour of the event spawns: every object of its group, else the object it spawns most of (the car, the wreck). The class gives the model through the configs of the work drive. The 2D view outlines them."));
         let before_dist = app.settings.mission_draw_distance;
         row(ui, &t("3D view distance"), |ui| {
             ui.add(theme::ValueField::new(&mut app.settings.mission_draw_distance, 50.0..=15000.0).logarithmic(true).suffix(" m"))
@@ -948,9 +948,12 @@ pub struct Ghost {
     pub y: Option<f32>,
     /// Direction, from the north towards the east.
     pub yaw: f32,
+    /// It holds loot (a group object with loot).
+    pub loot: bool,
 }
 
-/// The objects of all event groups at their spawns, with the models they show.
+/// The objects the events place at their spawns, with the models they show: every object of
+/// the group of a spawn, else the object the event spawns most of (the car, the wreck).
 #[derive(Default)]
 pub struct Ghosts {
     key: (u64, usize, usize),
@@ -1011,33 +1014,45 @@ fn update_ghosts(app: &mut App) {
     let Some(m) = doc.world.mission.as_deref() else { return };
     let sea = doc.world.meta.sea_level;
     let groups = places::event_groups(m);
+    let placed = mission::ce::event_child_types(m);
     let mut index: HashMap<String, u32> = g.models.iter().enumerate().map(|(i, m)| (m.clone(), i as u32)).collect();
     let mut by_class: HashMap<String, Option<u32>> = HashMap::new();
+    let mut model_of = |class: &str, g: &mut Ghosts| -> Option<u32> {
+        *by_class.entry(class.to_ascii_lowercase()).or_insert_with(|| {
+            let path = model_of_class(classes.as_deref(), &app.assets, class)?;
+            let n = index.len() as u32;
+            Some(*index.entry(path.clone()).or_insert_with(|| {
+                g.models.push(path.clone());
+                g.infos.push(app.db.get(&path));
+                n
+            }))
+        })
+    };
+    let height = &doc.world.height;
     for p in places::collect(m, &[PlaceKind::EventSpawn]) {
-        let Some((_, _, children)) = p.sub.as_ref().and_then(|s| groups.get(&s.to_ascii_lowercase())) else { continue };
-        for c in children {
-            let model = *by_class.entry(c.kind.to_ascii_lowercase()).or_insert_with(|| {
-                let path = model_of_class(classes.as_deref(), &app.assets, &c.kind)?;
-                let n = index.len() as u32;
-                Some(*index.entry(path.clone()).or_insert_with(|| {
-                    g.models.push(path.clone());
-                    g.infos.push(app.db.get(&path));
-                    n
-                }))
-            });
-            let Some(model) = model else {
-                g.unknown.insert(c.kind.clone());
-                continue;
-            };
-            let [x, z] = c.world(p.x, p.z);
-            let y = c.y.and_then(|cy| p.y.map(|py| py + cy + sea));
-            g.list.push(Ghost { model, x, z, y, yaw: c.a });
+        if let Some((_, _, children)) = p.sub.as_ref().and_then(|s| groups.get(&s.to_ascii_lowercase())) {
+            for c in children {
+                let Some(model) = model_of(&c.kind, &mut g) else {
+                    g.unknown.insert(c.kind.clone());
+                    continue;
+                };
+                let [x, z] = c.world(p.x, p.z);
+                let y = c.y.and_then(|cy| p.y.map(|py| py + cy + sea));
+                g.list.push(Ghost { model, x, z, y, yaw: c.a, loot: c.deloot || c.loot.is_some_and(|(_, hi)| hi > 0) });
+            }
+            continue;
         }
+        // A spawn without a group places one of the objects of its event.
+        let Some(kids) = placed.get(&p.group.to_ascii_lowercase()) else { continue };
+        let Some(model) = kids.iter().find_map(|k| model_of(k, &mut g)) else { continue };
+        // Boats float on the sea.
+        let y = (height.sample(p.x, p.z) < sea).then_some(sea);
+        g.list.push(Ghost { model, x: p.x, z: p.z, y, yaw: p.angle.unwrap_or(0.0), loot: false });
     }
     app.mission.ghosts = g;
 }
 
-/// The objects of the event groups to draw in a view, while the Mission mode shows the spawns.
+/// The objects of the events to draw in a view, while the Mission mode shows the spawns.
 pub fn ghosts_of(s: &MissionState, mode: Mode) -> Option<&Ghosts> {
     (mode == Mode::Mission && s.shown.contains(&PlaceKind::EventSpawn) && s.show_models && !s.ghosts.list.is_empty()).then_some(&s.ghosts)
 }
@@ -1134,6 +1149,36 @@ fn ring(world: &dz_core::world::World, v: &crate::camera::View, x: f32, z: f32, 
 /// Draws the places and the area flags over a view.
 /// The objects of an event group around its spawn: a box turned the way the object looks,
 /// filled when the object holds loot of the event, a line back to the spawn.
+/// The box of each object an event places, seen from above, filled with the colour of the
+/// event spawns (loot in the colour of loot), with a tick towards its front.
+fn draw_event_objects(painter: &egui::Painter, v: &crate::camera::View, g: &Ghosts) {
+    let half_x = (v.rect.width() * 0.5 + 40.0) * v.mpp;
+    let half_z = (v.rect.height() * 0.5 + 40.0) * v.mpp;
+    let event = kind_color(PlaceKind::EventSpawn);
+    for gh in &g.list {
+        if (gh.x - v.eye[0]).abs() > half_x || (gh.z - v.eye[2]).abs() > half_z {
+            continue;
+        }
+        let info = &g.infos[gh.model as usize];
+        let col = if gh.loot { Color32::from_rgb(255, 200, 110) } else { event };
+        let (sn, cs) = gh.yaw.to_radians().sin_cos();
+        let corner = |dx: f32, dz: f32| v.project([gh.x + dx * cs + dz * sn, 0.0, gh.z - dx * sn + dz * cs]);
+        let (x0, x1, z0, z1) = (info.min[0].min(-0.5), info.max[0].max(0.5), info.min[2].min(-0.5), info.max[2].max(0.5));
+        let pts: Vec<Pos2> = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)].iter().filter_map(|(dx, dz)| corner(*dx, *dz)).collect();
+        if pts.len() < 4 {
+            continue;
+        }
+        if pts[0].distance(pts[2]) < 3.0 {
+            painter.circle_filled(pts[0], 1.5, col);
+            continue;
+        }
+        painter.add(egui::Shape::convex_polygon(pts, col.gamma_multiply(0.35), Stroke::new(1.2_f32, col)));
+        if let (Some(m), Some(f)) = (corner((x0 + x1) * 0.5, z1 * 0.6), corner((x0 + x1) * 0.5, z1)) {
+            painter.line_segment([m, f], Stroke::new(1.4_f32, col));
+        }
+    }
+}
+
 fn draw_group(painter: &egui::Painter, v: &crate::camera::View, world: &dz_core::world::World, x: f32, z: f32, children: &[places::GroupChild], selected: bool) {
     let Some(center) = v.project(ground(world, x, z)) else { return };
     for c in children {
@@ -1188,6 +1233,13 @@ pub fn draw_map(app: &App, painter: &egui::Painter, v: &crate::camera::View, res
     }
     let clip = v.rect.expand(40.0);
     let detail = !v.ortho || v.mpp < 4.0;
+    // The outlines of what the events place, in the colour of the event spawns, under the
+    // spawn markers: in the 2D view they show which objects come from an event.
+    if v.ortho && detail {
+        if let Some(g) = ghosts_of(&app.mission, app.mode) {
+            draw_event_objects(painter, v, g);
+        }
+    }
     let max_dist = app.settings.mission_draw_distance;
     let half_x = if v.ortho { (v.rect.width() * 0.5 + 40.0) * v.mpp } else { 0.0 };
     let half_z = if v.ortho { (v.rect.height() * 0.5 + 40.0) * v.mpp } else { 0.0 };
@@ -1243,7 +1295,7 @@ pub fn draw_map(app: &App, painter: &egui::Painter, v: &crate::camera::View, res
         }
         // The objects the group of a static event spawn places around it.
         if let Some((_, _, children)) = p.sub.as_ref().and_then(|g| c.groups.get(&g.to_ascii_lowercase())) {
-            if (detail || selected) && (v.ortho || !app.mission.show_models) {
+            if (detail || selected) && !app.mission.show_models {
                 draw_group(painter, v, world, p.x, p.z, children, selected);
             }
         }
@@ -4144,7 +4196,14 @@ pub fn script(app: &mut App, arg: &str) {
                     eprintln!("GROUP {name}: {}", children.iter().map(|c| format!("{}@{},{}", c.kind, c.x, c.z)).collect::<Vec<_>>().join(" "));
                 }
             }
+            if let Some(m) = mission(app) {
+                eprintln!("EVENT SPAWNS {} events placing {}", places::collect(m, &[PlaceKind::EventSpawn]).len(), mission::ce::event_child_types(m).len());
+            }
+            eprintln!("CLASSES {:?}", class_index(app).map(|c| c.len()));
             eprintln!("GHOSTS {} models={} unknown={:?}", app.mission.ghosts.list.len(), app.mission.ghosts.models.len(), app.mission.ghosts.unknown);
+            for gh in app.mission.ghosts.list.iter().step_by((app.mission.ghosts.list.len() / 12).max(1)) {
+                eprintln!("GHOST {} at {:.0},{:.0} yaw {:.0}", app.mission.ghosts.models[gh.model as usize], gh.x, gh.z, gh.yaw);
+            }
         }
         "selgroup" => {
             app.mission.shown.insert(PlaceKind::EventSpawn);
