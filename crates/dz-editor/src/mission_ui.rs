@@ -261,6 +261,8 @@ pub struct MissionState {
     last_report: Option<mission::gen::GroupReport>,
     keypoint_kinds: BTreeSet<String>,
     with_clusters: bool,
+    /// What *Zones from the map* makes.
+    auto: mission::auto::Settings,
 }
 
 impl Default for MissionState {
@@ -331,6 +333,7 @@ impl Default for MissionState {
             last_report: None,
             keypoint_kinds: ["NameCity", "NameCityCapital", "NameVillage"].into_iter().map(String::from).collect(),
             with_clusters: true,
+            auto: Default::default(),
         }
     }
 }
@@ -426,7 +429,7 @@ pub fn new_mission_from_game(app: &mut App, world: &str) {
         Ok((m, zones)) => {
             set_mission(app, Some(m), &t("New mission"));
             make_groups(app);
-            app.info(tf("A new mission with the economy of {0}: {1} infected zones at the key points of villages and towns. Vehicles, events and area flags are still to be placed on this map.", &[world, &zones.to_string()]));
+            app.info(tf("A new mission with the economy of {0}: {1} infected zones at the key points of villages and towns. Zones from the map on the Overview tab places spawns, animals, vehicles and events; area flags are still to be painted.", &[world, &zones.to_string()]));
         }
         Err(e) => app.error(format!("{}: {e:#}", ce.display())),
     }
@@ -2086,6 +2089,9 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(4.0);
     }
 
+    zones_from_map_ui(app, ui);
+    ui.add_space(6.0);
+
     // Persistence bar.
     theme::card(ui, theme::pal().border, |ui| {
         ui.horizontal(|ui| {
@@ -2136,6 +2142,208 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
                 });
             });
     });
+}
+
+/// Player spawns and animal territories worked out from the layout of the map.
+fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
+    use mission::auto::Preset;
+    section(ui, &icons::with(icons::MAP_TRIFOLD, &t("Zones from the map")), false, |ui| {
+        // Scrolls on its own, so that opening it does not make the window taller.
+        let h = (ui.available_height() - 160.0).max(200.0);
+        egui::ScrollArea::vertical().id_salt("zones_from_map").max_height(h).auto_shrink([false, true]).show(ui, |ui| {
+            crate::panels::about(ui, &t("Player spawns along the coast (along the edge on a map without sea), animal territories in the forests, fields and villages, infected at the buildings, and the spawns of crashes, convoys and vehicles, as many for the land as on Chernarus."));
+            ui.add_space(4.0);
+            // Events and animals of the mission that are not the game's own (mods, other maps).
+            if let Some(m) = app.doc.as_ref().and_then(|d| d.world.mission.as_deref()) {
+                app.mission.auto.sync(m);
+            }
+            let missing = mission(app).map(|m| mission::auto::missing(m, &app.mission.auto)).unwrap_or_default();
+            let s = &mut app.mission.auto;
+            row(ui, &t("Preset"), |ui| {
+                let mut p = Preset::of(s);
+                let choices: Vec<(Option<Preset>, String, String)> = Preset::ALL.iter().map(|p| (Some(*p), t(p.name()), t(p.summary()))).collect();
+                if theme::segmented(ui, &mut p, &choices) {
+                    if let Some(p) = p { p.apply(s); }
+                }
+            });
+            ui.add_space(4.0);
+            theme::check_row(ui, &mut s.player_spawns, icons::with(icons::PERSON_SIMPLE_WALK, &t("Player spawns")));
+            if s.player_spawns {
+                row(ui, &t("Groups"), |ui| { ui.add(theme::ValueField::new(&mut s.spawn_groups, 1..=40)); });
+                row(ui, &t("Spawns per group"), |ui| { ui.add(theme::ValueField::new(&mut s.spawns_per_group, 1..=12)); });
+                row(ui, &t("Between groups"), |ui| { ui.add(theme::ValueField::new(&mut s.group_spacing, 300.0..=5000.0).suffix(" m")); });
+            }
+            ui.add_space(4.0);
+            ui.label(RichText::new(icons::with(icons::PAW_PRINT, &t("Animals"))).color(theme::pal().text_dim));
+            ui.horizontal_wrapped(|ui| {
+                for k in &mission::auto::KINDS {
+                    let mut on = s.animals.iter().any(|a| a == k.file);
+                    if ui.checkbox(&mut on, t(k.label)).on_hover_text(format!("env/{}.xml", k.file)).changed() {
+                        s.animals.retain(|a| a != k.file);
+                        if on { s.animals.push(k.file.to_string()); }
+                    }
+                }
+            });
+            if !s.own_animals.is_empty() {
+                ui.label(RichText::new(t("Animals of the mission, laid out like:")).small().color(theme::pal().text_dim));
+                egui::Grid::new("zones_own_animals").num_columns(2).spacing([8.0, 2.0]).show(ui, |ui| {
+                    for i in 0..s.own_animals.len() {
+                        let a = s.own_animals[i].clone();
+                        let mut on = a.like.is_some() && s.animals.contains(&a.file);
+                        if ui.add_enabled(a.like.is_some(), egui::Checkbox::new(&mut on, &a.label)).on_hover_text(format!("env/{}.xml", a.file)).changed() {
+                            s.animals.retain(|f| *f != a.file);
+                            if on { s.animals.push(a.file.clone()); }
+                        }
+                        let shown = a.like.as_deref().and_then(|l| mission::auto::KINDS.iter().find(|k| k.file == l)).map(|k| t(k.label)).unwrap_or_else(|| t("(none)"));
+                        egui::ComboBox::from_id_salt(("zones_like", i)).width(140.0).selected_text(shown).show_ui(ui, |ui| {
+                            let like = &mut s.own_animals[i].like;
+                            ui.selectable_value(like, None, t("(none)"));
+                            for k in &mission::auto::KINDS {
+                                ui.selectable_value(like, Some(k.file.to_string()), t(k.label));
+                            }
+                        }).response.on_hover_text(t("The animal of the game whose zones it needs."));
+                        // Ticked once it is given a way to live.
+                        if a.like.is_none() && s.own_animals[i].like.is_some() && !s.animals.contains(&a.file) {
+                            s.animals.push(a.file.clone());
+                        }
+                        ui.end_row();
+                    }
+                });
+            }
+            row(ui, &t("Density"), |ui| { ui.add(theme::ValueField::new(&mut s.density, 0.1..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
+            row(ui, &t("Wolves and bears"), |ui| { ui.add(theme::ValueField::new(&mut s.predators, 0.0..=3.0).suffix(" ×")).on_hover_text(t("Against the other animals: 1 is as on Chernarus.")); });
+            ui.add_space(4.0);
+            ui.label(RichText::new(icons::with(icons::LIGHTNING, &t("Events"))).color(theme::pal().text_dim));
+            ui.horizontal_wrapped(|ui| {
+                for k in &mission::auto::EVENTS {
+                    let mut on = s.events.iter().any(|e| e == k.event);
+                    if ui.checkbox(&mut on, t(k.label)).on_hover_text(k.event).changed() {
+                        s.events.retain(|e| e != k.event);
+                        if on { s.events.push(k.event.to_string()); }
+                    }
+                }
+            });
+            if !s.own_events.is_empty() {
+                ui.label(RichText::new(t("Events of the mission:")).small().color(theme::pal().text_dim));
+                egui::Grid::new("zones_own_events").num_columns(3).spacing([8.0, 2.0]).show(ui, |ui| {
+                    for i in 0..s.own_events.len() {
+                        let e = s.own_events[i].clone();
+                        let mut on = e.place.is_some() && s.events.contains(&e.event);
+                        if ui.add_enabled(e.place.is_some(), egui::Checkbox::new(&mut on, &e.event)).changed() {
+                            s.events.retain(|n| *n != e.event);
+                            if on { s.events.push(e.event.clone()); }
+                        }
+                        let shown = e.place.map(|p| t(p.label())).unwrap_or_else(|| t("(none)"));
+                        egui::ComboBox::from_id_salt(("zones_place", i)).width(170.0).selected_text(shown).show_ui(ui, |ui| {
+                            let place = &mut s.own_events[i].place;
+                            ui.selectable_value(place, None, t("(none)"));
+                            for p in mission::auto::OWN_PLACES {
+                                ui.selectable_value(place, Some(p), t(p.label()));
+                            }
+                        });
+                        if e.place.is_none() && s.own_events[i].place.is_some() && !s.events.contains(&e.event) {
+                            s.events.push(e.event.clone());
+                        }
+                        ui.add(theme::ValueField::new(&mut s.own_events[i].count, 0..=2000)).on_hover_text(t("Spawns on the map at a density of 1."));
+                        ui.end_row();
+                    }
+                });
+            }
+            row(ui, &t("Crashes and convoys"), |ui| { ui.add(theme::ValueField::new(&mut s.event_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
+            row(ui, &t("Vehicles"), |ui| { ui.add(theme::ValueField::new(&mut s.vehicle_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
+            ui.add_space(4.0);
+            ui.label(RichText::new(icons::with(icons::SKULL, &t("Infected"))).color(theme::pal().text_dim));
+            ui.horizontal_wrapped(|ui| {
+                for k in &mission::auto::infected::INFECTED {
+                    let mut on = s.infected.iter().any(|e| e == k.event);
+                    if ui.checkbox(&mut on, t(k.label)).on_hover_text(format!("{}\n{}", k.event, t(k.over))).changed() {
+                        s.infected.retain(|e| e != k.event);
+                        if on { s.infected.push(k.event.to_string()); }
+                    }
+                }
+            });
+            row(ui, &t("Infected in a zone"), |ui| { ui.add(theme::ValueField::new(&mut s.infected_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("dmin and dmax of each zone: 1 is as on Chernarus.")); });
+            ui.add_space(4.0);
+            ui.label(RichText::new(icons::with(icons::STACK, &t("Tiers"))).color(theme::pal().text_dim));
+            let tiers = s.tiers.names.len();
+            if tiers == 0 {
+                ui.label(RichText::new(t("The mission has no Tier value flags in cfglimitsdefinition.xml.")).small().color(theme::pal().text_dim));
+            } else {
+                let names: Vec<String> = s.tiers.names.iter().map(|(_, n)| n.clone()).collect();
+                theme::check_row(ui, &mut s.tiers.on, tf("Paint the tiers into areaflags.map: {0}", &[&names.join(", ")])).on_hover_text(t("Each cell of the map gets one tier as its value flag, so the loot of each tier spawns there. Tiers painted by hand are replaced; other value flags (Unique) stay."));
+                if s.tiers.on {
+                    row(ui, &t("Count from"), |ui| {
+                        let choices: Vec<(mission::auto::tiers::Start, String, String)> = mission::auto::tiers::Start::ALL.iter().map(|k| (*k, t(k.label()), t(k.hint()))).collect();
+                        theme::segmented(ui, &mut s.tiers.start, &choices);
+                    });
+                    if tiers >= 4 {
+                        let top = names.last().cloned().unwrap_or_default();
+                        if theme::check_row(ui, &mut s.tiers.bases, tf("{0} round big military bases far from the start", &[&top])).on_hover_text(t("As Tier4 on Chernarus: the north-west airfield and Tisy. Off makes it the farthest band.")).changed() {
+                            s.tiers.reset_shares(tiers);
+                        }
+                        if s.tiers.bases {
+                            row(ui, &t("Round the base"), |ui| { ui.add(theme::ValueField::new(&mut s.tiers.base_radius, 50.0..=2000.0).suffix(" m")); });
+                        }
+                    }
+                    let bands = s.tiers.bands(tiers);
+                    if s.tiers.shares.len() != bands {
+                        s.tiers.reset_shares(tiers);
+                    }
+                    for (i, name) in names.iter().take(bands).enumerate() {
+                        row(ui, name, |ui| { ui.add(theme::ValueField::new(&mut s.tiers.shares[i], 0.0..=100.0).suffix(" %")).on_hover_text(t("Share of the land, from the start outwards. The shares are taken against their sum.")); });
+                    }
+                    row(ui, &t("Smooth edges"), |ui| { ui.add(theme::ValueField::new(&mut s.tiers.smooth, 0.0..=5000.0).suffix(" m")).on_hover_text(t("How far the edges between the tiers are smoothed, so that they are soft curves and not the line of the coast.")); });
+                }
+            }
+            if !missing.is_empty() {
+                ui.label(RichText::new(tf("Not in db/events.xml, so they get no spawns: {0}. A mission made with the economy of the game has them.", &[&missing.join(", ")])).small().color(theme::pal().warn));
+            }
+            ui.add_space(4.0);
+            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut s.seed)); });
+            theme::check_row(ui, &mut s.replace, t("Replace what is there")).on_hover_text(t("Clears the spawn groups, the territories of the files it writes, the infected zones of the kinds it places and the spawns of the events it places first. Off adds the new ones to them."));
+            ui.add_space(4.0);
+            if accent_button(ui, icons::with(icons::MAGIC_WAND, &t("Make zones"))).clicked() {
+                make_zones(app);
+            }
+        });
+    });
+}
+
+fn make_zones(app: &mut App) {
+    let Some(doc) = &app.doc else { return };
+    if let Some(m) = doc.world.mission.as_deref() {
+        app.mission.auto.sync(m);
+    }
+    let mut s = app.mission.auto.clone();
+    // Events the mission does not have get no spawns.
+    if let Some(m) = doc.world.mission.as_deref() {
+        let missing = mission::auto::missing(m, &s);
+        s.events.retain(|e| !missing.contains(&e.as_str()));
+        s.infected.retain(|e| !missing.contains(&e.as_str()));
+    }
+    let layout = mission::auto::Layout::of(&doc.world, Some(&app.db));
+    let plan = mission::auto::plan(&doc.world, &layout, &s);
+    if plan.spawns.is_empty() && plan.zone_count() == 0 && plan.event_count() == 0 && plan.infected.is_empty() && plan.tiers.is_none() {
+        app.warn(t("The map has no room for these zones: no land, or no forest, fields, villages or roads for what is ticked."));
+        return;
+    }
+    let edits = mission_mut(app).map(|m| mission::auto::apply(m, &plan, s.replace)).unwrap_or_default();
+    push(app, &t("Zones from the map"), edits);
+    app.mission.shown.insert(PlaceKind::PlayerSpawn);
+    app.mission.shown.insert(PlaceKind::Territory);
+    app.mission.shown.insert(PlaceKind::EventSpawn);
+    let (groups, zones, infected, events) = (plan.spawns.len().to_string(), plan.zone_count().to_string(), plan.infected.len().to_string(), plan.event_count().to_string());
+    let mut said = if plan.spawns.is_empty() {
+        tf("{0} territory zones, {1} infected zones and {2} event spawns made", &[&zones, &infected, &events])
+    } else if plan.on_coast {
+        tf("{0} spawn groups along the coast, {1} territory zones, {2} infected zones and {3} event spawns made", &[&groups, &zones, &infected, &events])
+    } else {
+        tf("{0} spawn groups along the edge of the map, {1} territory zones, {2} infected zones and {3} event spawns made", &[&groups, &zones, &infected, &events])
+    };
+    if let Some(tm) = &plan.tiers {
+        said.push_str(&tf("; {0} tiers painted, counted from: {1}", &[&tm.bits.len().to_string(), &t(tm.start.label())]));
+    }
+    app.info(said);
 }
 
 /// Records a change of the whole mission whose state before is `before`.
@@ -2833,7 +3041,7 @@ fn players_tab(app: &mut App, ui: &mut egui::Ui) {
 
 fn spawns_from_keypoints(app: &mut App) {
     let Some(doc) = &app.doc else { return };
-    let points: Vec<_> = doc.world.keypoints.iter().filter(|k| matches!(k.kind.as_str(), "NameCity" | "NameCityCapital" | "NameVillage")).cloned().collect();
+    let points: Vec<_> = doc.world.keypoints.iter().filter(|k| dz_core::keypoints::is_town(&k.kind)).cloned().collect();
     if points.is_empty() {
         app.warn(t("The map has no town or village key points."));
         return;
@@ -2841,7 +3049,7 @@ fn spawns_from_keypoints(app: &mut App) {
     let section = app.mission.section.clone();
     let mut edits = Vec::new();
     for k in &points {
-        let name: String = k.name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let name = dz_core::keypoints::ascii_name(k);
         if let Some(m) = mission_mut(app) { edits.extend(places::add_player_spawn(m, &section, &name, k.x, k.z)); }
     }
     push(app, &t("Groups from key points"), edits);
@@ -3826,6 +4034,13 @@ pub fn script(app: &mut App, arg: &str) {
     let (cmd, rest) = (it.next().unwrap_or(""), it.next().unwrap_or("").trim());
     match cmd {
         "new" => new_mission(app),
+        // `zones tiers` also paints the tiers.
+        "zones" => {
+            if rest == "tiers" {
+                app.mission.auto.tiers.on = true;
+            }
+            make_zones(app)
+        }
         // A mission with the economy of a world of the game, such as chernarusplus.
         "newgame" => new_mission_from_game(app, rest),
         "import" => import_from(app, rest.into(), false),

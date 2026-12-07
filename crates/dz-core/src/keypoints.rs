@@ -8,6 +8,39 @@ pub const TYPES: [&str; 19] = [
     "NameLocal", "RockArea", "ViewPoint", "StrongpointArea", "FlatArea", "FlatAreaCity", "FlatAreaCitySmall", "CityCenter", "Airport",
 ];
 
+/// The Terrain Builder name of a key point type. The worlds of the game name the places of
+/// their `CfgWorlds` `Names` without `Name` (`Capital`, `City`, `Village`, `Local`, `Marine`),
+/// and their key points keep those types.
+pub fn tb_kind(kind: &str) -> &str {
+    match kind {
+        "Capital" => "NameCityCapital",
+        "City" => "NameCity",
+        "Village" => "NameVillage",
+        "Local" => "NameLocal",
+        "Marine" => "NameMarine",
+        k => k,
+    }
+}
+
+/// Whether a key point type is a town or a village, in either naming.
+pub fn is_town(kind: &str) -> bool {
+    matches!(tb_kind(kind), "NameCityCapital" | "NameCity" | "NameVillage")
+}
+
+/// A name of the place made of ASCII letters and digits, for names in the files of the game:
+/// its text when that is in Latin letters, else its name without a prefix such as
+/// `Settlement_` (the game's own places are named `Settlement_Chernogorsk`, with Russian text).
+pub fn ascii_name(k: &KeyPoint) -> String {
+    let clean = |s: &str| -> String { s.chars().filter(|c| c.is_ascii_alphanumeric()).collect() };
+    if !k.text.trim().is_empty() && k.text.chars().all(|c| c.is_ascii()) {
+        let t = clean(&k.text);
+        if !t.is_empty() {
+            return t;
+        }
+    }
+    clean(k.name.rsplit('_').next().unwrap_or(&k.name))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct KeyPoint {
@@ -177,6 +210,11 @@ mod tests {
         let points = parse_hpp(HPP);
         assert_eq!(points.len(), 2);
         assert_eq!((points[0].name.as_str(), points[0].kind.as_str(), points[0].x, points[0].width), ("Krypinki", "NameVillage", 2184.11, 78.48));
+        assert!(is_town("Capital") && is_town("NameVillage") && !is_town("Local") && !is_town("Hill"));
+        let game = KeyPoint { name: "Settlement_Chernogorsk".into(), kind: "Capital".into(), text: "Черногорск".into(), ..Default::default() };
+        assert_eq!(ascii_name(&game), "Chernogorsk");
+        let tb = KeyPoint { name: "kp_12".into(), text: "Stary Sobor".into(), ..Default::default() };
+        assert_eq!(ascii_name(&tb), "StarySobor");
         assert!(!points[1].show);
         assert_eq!(points[1].properties, "speech[]={};");
         let text = names_text(&points, "");

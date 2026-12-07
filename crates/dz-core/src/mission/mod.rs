@@ -12,6 +12,7 @@
 //! Files nobody edited are copied byte for byte. The typed helpers in the submodules read and
 //! change the trees in place.
 pub mod areaflags;
+pub mod auto;
 pub mod ce;
 pub mod classes;
 pub mod gen;

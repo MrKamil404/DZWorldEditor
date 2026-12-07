@@ -38,6 +38,92 @@ and line ends they had; comments and elements the editor does not know stay wher
 Every vanilla mission of BohemiaInteractive/DayZ-Central-Economy reads and writes back without
 losing anything (`DZWE_CE_DIR=<checkout> cargo test -p dz-core mission`).
 
+## Zones from the map
+
+**Zones from the map** on the Overview tab makes the player spawns, the animal territories, the
+infected zones and the spawns of crashes, convoys and vehicles of the mission from what the map
+looks like: its sea, forests, fields, buildings and roads. One click is one step of undo.
+
+* **Preset**: **Vanilla** makes as much of everything for the land of the map as Chernarus has.
+  **Hardcore** has fewer animals to hunt and vehicles to find, more wolves, bears and infected,
+  fewer crashes and convoys, and players spawn in fewer groups far apart. **PvP** has more crashes,
+  convoys and vehicles, fewer wolves, bears and infected and more spawn groups closer together. A preset only sets the
+  numbers below; change any of them after it.
+* **Player spawns**: groups of spawn positions along the coast, near towns, on flat open ground
+  that is not in the water, in the forest or on a building. A map without sea gets them along its
+  edge. Islands get none. Each group is named after its nearest town key point (`WestCherno`, as
+  the game names them). The same places get a second set of positions for players that change
+  servers (`hop`) or travel (`travel`). **Groups**, **Spawns per group** and **Between groups** set
+  how many there are and how far apart.
+* **Animals**: red deer, roe deer, wild boar, wolves and bears in the forests, cattle, sheep and
+  goats, pigs and hens at the villages, hares on the fields and foxes at the forest edge. Each herd
+  gets its own territory with zones to graze, rest and drink (wolves hunt instead of graze). The
+  files are added to `cfgenvironment.xml` with the animal they hold, as the game's missions have
+  them. Islands of at least 4 km² get animals too. **Density** 1 makes as many herds for the land
+  of the map as Chernarus has (35 red deer herds, 24 wolf packs, 882 hare zones... on 181 km²).
+  **Wolves and bears** makes more or fewer of them than of the other animals.
+* **Infected**: zones in `env/zombie_territories.xml` over the buildings of the map, a territory
+  for each kind, as the game has them. What a building is comes from the folder of its model:
+  * **Towns** (`InfectedCity`): blocks of flats, tenements and shops;
+  * **Villages** (`InfectedVillage`): houses of villages;
+  * **Lone buildings** (`InfectedSolitude`): lone houses and farms in the wild;
+  * **Military** (`InfectedArmy`), **Industry**, **Medical**, **Police**, **Firefighters**,
+    **Churches**, **Prison** and **Castles** (`InfectedSpooky`): their own buildings.
+
+  Towns and villages within about 2 km of the coast get the `Tier1` kinds, where players start,
+  and big military bases inland `InfectedArmyHard`. On Chernarus this gives about as many zones
+  of each kind as the game's own (840 against 768). **Infected in a zone** sets their `dmin` and
+  `dmax`: 1 is as on Chernarus. Kinds the mission has no event for are left out and listed.
+* **Tiers** (off at first): paints the `Tier` value flags of the mission (`Tier1` to `Tier4` as
+  `cfglimitsdefinition.xml` lists them) into `areaflags.map`, so that the loot of each tier spawns
+  in its part of the map. Each cell gets one tier; tiers painted by hand are replaced, other value
+  flags such as `Unique` stay.
+  * **Count from**: the coast (Tier1 along the sea, higher tiers further inland, as on
+    Chernarus), the edge of the map, or the fresh player spawns. **Auto** takes the coast, or the
+    spawns on a map without sea.
+  * Each tier is a band with its **share of the land**, from the start outwards (Chernarus:
+    20 %, 38 %, 42 %). With four tiers or more, the highest one goes round the **big military
+    bases** far from the start instead (as Tier4 round the north-west airfield and Tisy), within
+    **Round the base** metres of their buildings.
+  * **Smooth edges** makes the borders between the bands soft curves instead of the line of the
+    coast. On Chernarus the result has the same tier as the game's own on three quarters of the
+    land.
+* **Events**: spawn positions in `cfgeventspawns.xml` for the events of `db/events.xml`:
+  * helicopter crashes on clearings and fields near a road, away from towns;
+  * military convoys on roads outside towns: 4 to 6 wrecks one after another along the road, as a
+    group in `cfgeventgroups.xml`;
+  * police situations on roads at the edge of towns: police and civilian cars with a roadblock at
+    each end, also as a group;
+  * cars and motorbikes parked at the side of the roads in towns and villages, trucks in yards next
+    to the road, and boats on the shore.
+
+  **Crashes and convoys** and **Vehicles** set how many: 1 is as many for the land as on Chernarus
+  (95 helicopter crashes, 23 convoys, 111 trucks...). An event that the mission does not have in
+  `db/events.xml` gets no spawns; the card lists them. A mission made with the economy of the game
+  has them all.
+* **Animals and events of the mission**: animals and events the mission has that are not
+  the game's own (from another map such as Sakhal or Nasdara, or from a mod) are listed under the
+  game's ones.
+  * An animal is laid out like the animal of the game whose zones it needs, worked out from its
+    `behavior` in `cfgenvironment.xml`: reindeer like red deer, dogs like wolves, mouflons like
+    sheep, monitor lizards like hares (with their own zone name). Pick another one in its list.
+    When the mission has animals in `cfgenvironment.xml`, only those are ticked at first: the
+    game's animals it leaves out (red deer on Sakhal) stay unticked.
+  * An event with fixed spawns gets a place: on clearings near roads, beside the roads of towns,
+    in yards or on the sea. Boats go on the sea, vehicles and police cars beside roads, crashes
+    and crates on clearings. Events with no guess (bonfires, containers) have no place until you
+    pick one. The number is how many spawns it gets at a density of 1: what the mission has, or
+    6 for each of its `nominal`.
+* **Replace what is there** clears the spawn groups, the territories of the files it writes, the
+  infected zones of the kinds it places and the spawns (and groups) of the events it places before it adds the new ones. Turn it off to add to
+  them. A different **Seed** gives other places.
+
+On Chernarus itself the zones and spawns come out in the same numbers and much in the same places
+as the game's own. The forests and buildings are counted from the objects of the map and the roads
+from its roads, so place them first. A headless run that also draws the result:
+`cargo run --release -p dz-core --example mission_zones -- <project folder> picture.png` (add
+`events` at the end to draw only the events).
+
 ## Files
 
 | File | What it controls | Where to edit it |
@@ -47,7 +133,7 @@ losing anything (`DZWE_CE_DIR=<checkout> cargo test -p dz-core mission`).
 | `cfgenvironment.xml` | Which `env` files each animal and infected territory uses | Territories tab |
 | `cfgeventgroups.xml` | Objects an event spawns together (trains with wagons) | Spawnable types tab |
 | `cfgeventspawns.xml` | Where each event may spawn, with zones and groups | Events tab, *Event spawn* tool on the map |
-| `cfgplayerspawnpoints.xml` | Spawns of fresh players, after hopping and after travel, with their parameters | Player spawns tab, *Player spawn* tool, groups from key points |
+| `cfgplayerspawnpoints.xml` | Spawns of fresh players, after hopping and after travel, with their parameters | Player spawns tab, *Player spawn* tool, groups from key points, zones from the map |
 | `cfgrandompresets.xml` | Named sets of cargo and attachments with chances | Spawnable types tab |
 | `cfgspawnabletypes.xml` | Cargo, attachments, damage and hoarder flag items spawn with | Spawnable types tab |
 | `cfgweather.xml` | Overcast, fog, rain, wind, snowfall, storms | Weather tab |
@@ -67,7 +153,7 @@ losing anything (`DZWE_CE_DIR=<checkout> cargo test -p dz-core mission`).
 | `db/globals.xml` | Global numbers of the economy | Economy tab, with what each does |
 | `db/economy.xml` | Which parts start, load, respawn and save | Economy tab |
 | `db/messages.xml` | Server messages | Messages tab |
-| `env/*.xml` | Territory zones of animals and infected | Territories tab, *Territory zone* tool, zones from key points |
+| `env/*.xml` | Territory zones of animals and infected | Territories tab, *Territory zone* tool, zones from key points, zones from the map |
 | `areaflags.map` | Usage and value flags over the map | Area flags tab, *Paint area flags* tool, fill from shapes |
 | `storage_*` | Persistence: what is on the map now | Overview: size, wipe; export copies it only when asked |
 
