@@ -31,6 +31,8 @@ pub enum Pick {
     Modifier(usize),
     /// A prefab of the library.
     Prefab(u64),
+    /// A kind of generated bridge: built in (`beams`...) or a kit of the library (`kit:<file>`).
+    Bridge(String),
 }
 
 /// Several things dragged out of the browser at once.
@@ -77,10 +79,19 @@ pub enum Source {
 fn categories(g: Group) -> &'static [&'static str] {
     match g {
         Group::BuiltInGenerators => &["Terrain", "Surfaces and vegetation", "Objects in areas", "Objects along lines", "Water", "Landscape"],
-        Group::BuiltInPresets => &["Forests", "Roads", "Walls and fences", "Rocks and stones", "Wrecks", "Props and debris", "Street and roadside", "Surface biomes"],
+        Group::BuiltInPresets => &["Forests", "Roads", "Walls and fences", "Rocks and stones", "Wrecks", "Props and debris", "Street and roadside", "Surface biomes", "Bridges"],
         Group::BuiltInModifiers => &["Levelling", "Raise and lower", "Fill and cut", "Terrain stamps"],
         _ => &[],
     }
+}
+
+/// The category of the built-in presets that holds bridges, shown with the experimental
+/// features (generated roads).
+pub const BRIDGES: usize = 8;
+
+/// Whether the category `c` of group `g` is shown.
+fn shown_category(app: &App, g: Group, c: usize) -> bool {
+    g != Group::BuiltInPresets || c != BRIDGES || app.settings.experimental
 }
 
 /// The category of a built-in generator.
@@ -202,6 +213,7 @@ fn pick_link(p: &Pick) -> Option<String> {
         Pick::Prefab(id) => format!("prefab:{id}"),
         Pick::Forest(n) => format!("forest:{n}"),
         Pick::Road(n) => format!("road:{n}"),
+        Pick::Bridge(k) => format!("bridge:{k}"),
         Pick::Biome(i) => format!("biome:{}", dz_core::gen::surface_biomes().get(*i)?.name),
         Pick::Modifier(i) => format!("modifier:{}", MODIFIERS.get(*i)?.name),
     })
@@ -215,6 +227,7 @@ fn link_pick(app: &App, link: &str) -> Option<Pick> {
         "prefab" => Pick::Prefab(v.parse().ok().filter(|id| app.prefab(*id).is_some())?),
         "forest" if app.library.forest_presets.iter().any(|p| p.name == v) || dz_core::gen::forest_preset_names().iter().any(|n| n == v) => Pick::Forest(v.to_string()),
         "road" if app.road_families.iter().any(|f| f == v) => Pick::Road(v.to_string()),
+        "bridge" => Pick::Bridge(v.to_string()),
         "biome" => Pick::Biome(dz_core::gen::surface_biomes().iter().position(|b| b.name == v)?),
         "modifier" => Pick::Modifier(MODIFIERS.iter().position(|m| m.name == v)?),
         _ => return None,
@@ -745,7 +758,7 @@ fn models_of(app: &App, pick: &Pick) -> Vec<String> {
         Pick::Preset(id) => app.object_preset(*id).map(|p| p.items.iter().map(|i| dz_core::objects::ObjectStore::normalize_path(&i.0)).collect()).unwrap_or_default(),
         Pick::Forest(n) => forest_models(app, n),
         Pick::Road(f) => crate::library_ui::road_model(app, f).into_iter().collect(),
-        Pick::Generator(_) | Pick::Modifier(_) | Pick::Biome(_) => Vec::new(),
+        Pick::Generator(_) | Pick::Modifier(_) | Pick::Biome(_) | Pick::Bridge(_) => Vec::new(),
         Pick::Prefab(id) => {
             let mut seen = std::collections::HashSet::new();
             app.prefab(*id).map(|p| p.items.iter().map(|i| dz_core::objects::ObjectStore::normalize_path(&i.model)).filter(|m| seen.insert(m.clone())).collect()).unwrap_or_default()
@@ -764,6 +777,7 @@ fn is_locked(app: &App, pick: &Pick) -> bool {
         Pick::Prefab(id) => app.built_in_prefabs.iter().any(|p| p.id == *id),
         Pick::Forest(n) => !app.library.forest_presets.iter().any(|p| p.name == *n),
         Pick::Road(_) | Pick::Modifier(_) | Pick::Biome(_) => true,
+        Pick::Bridge(k) => dz_core::road_net::kit::name_in(k).is_none(),
         Pick::Model(_) => false,
     }
 }
@@ -777,6 +791,7 @@ fn name_of(app: &App, pick: &Pick) -> String {
         Pick::Biome(i) => dz_core::gen::surface_biomes().get(*i).map(|b| t(b.name)).unwrap_or_default(),
         Pick::Modifier(i) => t(MODIFIERS[*i].name),
         Pick::Prefab(id) => app.prefab(*id).map(|p| app.prefab_name(p)).unwrap_or_default(),
+        Pick::Bridge(k) => crate::kits_ui::kind_name(app, k),
     }
 }
 
@@ -827,6 +842,13 @@ fn look_of(app: &mut App, ctx: &egui::Context, pick: &Pick, layers: &[(String, [
         Pick::Road(_) => {
             (letter, color) = ("R", Color32::from_rgb(70, 72, 78));
             images.truncate(1);
+            STRIPE_ROAD
+        }
+        Pick::Bridge(k) => {
+            (letter, color) = ("B", Color32::from_rgb(78, 74, 66));
+            let root = app.settings.tools.work_drive.clone();
+            images = app.kits.thumb(ctx, k, &root).into_iter().collect();
+            tooltip = format!("{name}\n{}", if dz_core::road_net::kit::name_in(k).is_some() { t("Bridge kit of your own models") } else { t("Built-in bridge") });
             STRIPE_ROAD
         }
         Pick::Generator(id) => {
@@ -937,13 +959,16 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                     if !searching { out.extend(library_subfolders(app, GENERATORS_ROOT)); }
                     out.extend(app.library.generators.iter().filter(|x| named(&x.name) && (searching || app.library.library_home(&x.folder, LibraryItem::Generator).is_empty())).map(|x| Item::Asset(Pick::Generator(x.id))));
                 }
-                Group::BuiltInPresets if !searching => out.extend((0..categories(*g).len()).map(|i| Item::Folder(Source::Category(*g, i)))),
+                Group::BuiltInPresets if !searching => out.extend((0..categories(*g).len()).filter(|&i| shown_category(app, *g, i)).map(|i| Item::Folder(Source::Category(*g, i)))),
                 Group::BuiltInPresets => {
                     let own: Vec<&str> = app.library.forest_presets.iter().map(|p| p.name.as_str()).collect();
                     out.extend(dz_core::gen::forest_preset_names().into_iter().filter(|n| !own.contains(&n.as_str()) && named(n)).map(|n| Item::Asset(Pick::Forest(n))));
                     out.extend(app.road_families.iter().filter(|f| named(f)).map(|f| Item::Asset(Pick::Road(f.clone()))));
                     out.extend(app.built_in_objects.iter().filter(|p| named(&t(&p.name))).map(|p| Item::Asset(Pick::Preset(p.id))));
                     out.extend(dz_core::gen::surface_biomes().iter().enumerate().filter(|(_, b)| named(&t(b.name))).map(|(i, _)| Item::Asset(Pick::Biome(i))));
+                    if app.settings.experimental {
+                        out.extend(crate::kits_ui::kinds(app).into_iter().filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
+                    }
                 }
                 Group::BuiltInPrefabs => {
                     out.extend(app.built_in_prefabs.iter().filter(|p| named(&t(&p.name))).map(|p| Item::Asset(Pick::Prefab(p.id))));
@@ -991,6 +1016,8 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                     out.extend(app.built_in_objects.iter().filter(|p| p.built_in_category() == Some(cat) && named(&t(&p.name))).map(|p| Item::Asset(Pick::Preset(p.id))));
                 } else if *c == 2 + dz_core::library::BUILT_IN_OBJECT_CATEGORIES.len() {
                     out.extend(dz_core::gen::surface_biomes().iter().enumerate().filter(|(_, b)| named(&t(b.name))).map(|(i, _)| Item::Asset(Pick::Biome(i))));
+                } else if *c == BRIDGES && app.settings.experimental {
+                    out.extend(crate::kits_ui::kinds(app).into_iter().filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
                 }
             }
             Group::BuiltInModifiers => out.extend((0..MODIFIERS.len()).filter(|i| modifier_category(*i) == *c && named(&t(MODIFIERS[*i].name))).map(|i| Item::Asset(Pick::Modifier(i)))),
@@ -1809,7 +1836,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                         Pick::Prefab(id) => resp.dnd_set_drag_payload(LibDrag::Prefab(*id)),
                                         Pick::Forest(n) => resp.dnd_set_drag_payload(LibDrag::ForestPreset(n.clone())),
                                         Pick::Biome(i) => resp.dnd_set_drag_payload(LibDrag::SurfaceBiome(*i)),
-                                        Pick::Road(_) | Pick::Modifier(_) => resp.dnd_set_drag_payload(Dragged(group.clone())),
+                                        Pick::Road(_) | Pick::Modifier(_) | Pick::Bridge(_) => resp.dnd_set_drag_payload(Dragged(group.clone())),
                                     }
                                 }
                                 if resp.drag_started() {
@@ -2332,7 +2359,7 @@ fn activate(app: &mut App, pick: &Pick, single: bool) {
             }
             if single && matches!(app.mode, Mode::Select | Mode::Place) { app.mode = Mode::Forest; }
         }
-        Pick::Generator(_) | Pick::Biome(_) | Pick::Modifier(_) => {}
+        Pick::Generator(_) | Pick::Biome(_) | Pick::Modifier(_) | Pick::Bridge(_) => {}
     }
 }
 
@@ -2352,6 +2379,9 @@ fn open(app: &mut App, pick: &Pick) {
         Pick::Biome(i) => { crate::library_ui::add_biome(app, *i, None); }
         Pick::Road(f) => { app.line.family = f.clone(); app.dialog = Dialog::RoadCatalog; }
         Pick::Prefab(id) => { clear(app); app.edit_prefab = Some(*id); }
+        Pick::Bridge(k) => {
+            if let Some(file) = dz_core::road_net::kit::name_in(k) { crate::kits_ui::open_window(app, Some(file)); }
+        }
         Pick::Model(_) | Pick::Modifier(_) => {}
     }
 }
@@ -2400,39 +2430,62 @@ fn info_rows(ui: &mut egui::Ui, rows: &[(String, String)]) {
 
 /// The big turning view of a model.
 fn preview(app: &mut App, ui: &mut egui::Ui, model: &str) {
-    let ctx = ui.ctx().clone();
     let db = app.db.clone();
-    let p = &mut app.browser.preview;
-    p.poll(&ctx, &db);
-    p.request(model, &ctx, &db);
-    let w = ui.available_width().clamp(120.0, PREVIEW as f32);
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, w), egui::Sense::click_and_drag());
-    ui.painter().rect_filled(rect, 4.0, theme::pal().tile);
-    if resp.dragged() {
-        let d = resp.drag_delta();
-        p.yaw = (p.yaw - d.x * 0.6).rem_euclid(360.0);
-        p.pitch = (p.pitch + d.y * 0.4).clamp(-10.0, 89.0);
-    }
-    if resp.double_clicked() {
-        (p.yaw, p.pitch) = (35.0, 12.0);
-    }
-    let showing = p.shown.as_ref().is_some_and(|s| s.0 == model);
-    match (&p.texture, showing) {
-        (Some(tex), true) if p.failed.as_deref() != Some(model) => {
-            ui.painter().image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    let under = app.thumbs.get(model).map(|t| t.id());
+    app.browser.preview.view(ui, model, &db, under);
+}
+
+impl Preview3d {
+    /// Shows `mesh` as the model `key`: something made in the editor, not a file.
+    pub fn show_mesh(&mut self, key: &str, mesh: Arc<forest_core::model3d::ModelMesh>) {
+        *self.mesh.lock().unwrap() = Some((key.to_string(), mesh));
+        if self.shown.as_ref().is_some_and(|s| s.0 == key) {
+            self.shown = None;
         }
-        _ if p.failed.as_deref() == Some(model) => {
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, t("The model could not be read"), egui::FontId::proportional(12.0), theme::pal().text_dim);
+    }
+
+    /// Shows `mesh` as the model `key`, unless it is already.
+    pub fn show_mesh_once(&mut self, key: &str, mesh: Arc<forest_core::model3d::ModelMesh>) {
+        if self.mesh.lock().unwrap().as_ref().is_none_or(|m| m.0 != key) {
+            self.show_mesh(key, mesh);
         }
-        _ => {
-            if let Some(tex) = app.thumbs.get(model) {
-                ui.painter().image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(140));
+    }
+
+    /// The view of model `key`, turned by dragging it; `under` is shown while it is made.
+    pub fn view(&mut self, ui: &mut egui::Ui, key: &str, db: &dz_core::model_info::ModelDb, under: Option<egui::TextureId>) {
+        let ctx = ui.ctx().clone();
+        let p = self;
+        p.poll(&ctx, db);
+        p.request(key, &ctx, db);
+        let w = ui.available_width().clamp(120.0, PREVIEW as f32);
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, w), egui::Sense::click_and_drag());
+        ui.painter().rect_filled(rect, 4.0, theme::pal().tile);
+        if resp.dragged() {
+            let d = resp.drag_delta();
+            p.yaw = (p.yaw - d.x * 0.6).rem_euclid(360.0);
+            p.pitch = (p.pitch + d.y * 0.4).clamp(-10.0, 89.0);
+        }
+        if resp.double_clicked() {
+            (p.yaw, p.pitch) = (35.0, 12.0);
+        }
+        let showing = p.shown.as_ref().is_some_and(|s| s.0 == key);
+        match (&p.texture, showing) {
+            (Some(tex), true) if p.failed.as_deref() != Some(key) => {
+                ui.painter().image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
-            ui.put(Rect::from_center_size(rect.center(), vec2(24.0, 24.0)), egui::Spinner::new());
+            _ if p.failed.as_deref() == Some(key) => {
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, t("The model could not be read"), egui::FontId::proportional(12.0), theme::pal().text_dim);
+            }
+            _ => {
+                if let Some(tex) = under {
+                    ui.painter().image(tex, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(140));
+                }
+                ui.put(Rect::from_center_size(rect.center(), vec2(24.0, 24.0)), egui::Spinner::new());
+            }
         }
+        if p.busy { ctx.request_repaint(); }
+        let _ = resp.on_hover_text(t("Drag to turn the model, double-click to reset the view."));
     }
-    if p.busy { ctx.request_repaint(); }
-    let _ = resp.on_hover_text(t("Drag to turn the model, double-click to reset the view."));
 }
 
 fn model_details(app: &mut App, ui: &mut egui::Ui, m: &str, layers: &[(String, [u8; 3])], acts: &mut Vec<Act>) {
@@ -2501,6 +2554,7 @@ fn details(app: &mut App, ui: &mut egui::Ui, layers: &[(String, [u8; 3])], acts:
             ui.weak(t("Select models or presets to see them here. Ctrl and Shift select several; drag them onto the map to place them all."));
         }
         [Pick::Model(m)] => model_details(app, ui, m, layers, acts),
+        [Pick::Bridge(k)] => crate::kits_ui::details(app, ui, k),
         [one] => {
             let models = models_of(app, one);
             let locked = is_locked(app, one);
@@ -2584,7 +2638,7 @@ fn details(app: &mut App, ui: &mut egui::Ui, layers: &[(String, [u8; 3])], acts:
                         ui.weak(t("Click on the map to place it; it can also be dragged onto the map."));
                     }
                 }
-                Pick::Model(_) => {}
+                Pick::Model(_) | Pick::Bridge(_) => {}
             }
             if locked { locked_note(ui); }
             ui.horizontal_wrapped(|ui| {
@@ -2786,6 +2840,9 @@ pub fn drop_many(app: &mut App, picks: &[Pick], x: f32, z: f32, surface_y: Optio
                 app.line.family = f.clone();
                 app.line.action = LineAction::Road;
                 app.mode = Mode::Lines;
+            }
+            Pick::Bridge(k) => {
+                if app.net.selected_edge.is_some() { crate::kits_ui::use_for_selected(app, k); } else { app.status = t("Select a generated road first."); }
             }
         }
     }

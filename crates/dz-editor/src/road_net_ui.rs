@@ -1123,6 +1123,8 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
     let mut tunnel_sync: Option<bool> = None;
     let mut open_catalog: Option<RoadCatalogTab> = None;
     let root = app.settings.tools.work_drive.clone();
+    let kits = crate::kits_ui::choices(app);
+    let mut open_kit: Option<Option<String>> = None;
     if let (Some(doc), Some(edge)) = (&mut app.doc, app.net.selected_edge) {
         if let Some(e) = doc.world.road_net.edge(edge).cloned() {
             section(ui, &crate::icons::with(crate::icons::PATH, &t("Selected road")), true, |ui| {
@@ -1143,7 +1145,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                     doc.world.road_net.edges.iter_mut().filter(|x| parts.contains(&x.id)).for_each(|x| x.family = current.clone());
                     doc.history.push(t("Road type"), Change::RoadNet(before));
                 }
-                tunnel_sync = built_rows(ui, &mut doc.world.road_net, &mut doc.history, &mut app.net.mark_before, edge);
+                tunnel_sync = built_rows(ui, &mut doc.world.road_net, &mut doc.history, &mut app.net.mark_before, edge, &kits, &mut doc.world.pictures, &mut open_kit);
                 if road_net::rail::is_rail(&e.family) {
                     rail_rows(ui, &mut doc.world.road_net, &mut doc.history, &mut app.net.mark_before, &parts, edge);
                 } else {
@@ -1161,6 +1163,9 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
         }
+    }
+    if let Some(file) = open_kit {
+        crate::kits_ui::open_window(app, file.as_deref());
     }
     if let Some(trigger_enabled) = tunnel_sync {
         let root = app.settings.tools.work_drive.clone();
@@ -1772,7 +1777,11 @@ fn choice(ui: &mut egui::Ui, salt: &str, label: &str, value: &mut String, usual:
 /// Whether road `edge` lies on the ground, on a bridge or in a tunnel, and how those are built.
 /// Returns `Some(trigger_enabled)` when tunnel settings changed so the mission's underground
 /// triggers can be synced (or warned about when there is no mission).
-fn built_rows(ui: &mut egui::Ui, net: &mut RoadNet, history: &mut dz_core::edit::History, before: &mut Option<RoadNet>, edge: u64) -> Option<bool> {
+/// `kits` are the kits a bridge may take (file, name, kept in the project already), and
+/// `pictures` the project's files, which a kit of the library is copied into when it is taken;
+/// `open_kit` asks for the kit window (with the library kit to change, if any).
+#[allow(clippy::too_many_arguments)]
+fn built_rows(ui: &mut egui::Ui, net: &mut RoadNet, history: &mut dz_core::edit::History, before: &mut Option<RoadNet>, edge: u64, kits: &[(String, String, bool)], pictures: &mut dz_core::pictures::Pictures, open_kit: &mut Option<Option<String>>) -> Option<bool> {
     use road_net::{bridge, tunnel};
     let Some((mut b, mut u)) = net.edge(edge).map(|e| (e.bridge.clone(), e.tunnel.clone())) else { return None };
     let prev_tunnel = u.clone();
@@ -1792,20 +1801,70 @@ fn built_rows(ui: &mut egui::Ui, net: &mut RoadNet, history: &mut dz_core::edit:
         _ => (b, u) = (None, None),
     }
     if let Some(b) = &mut b {
-        let mut kind = bridge::kind(&b.kind).id.to_string();
-        choice(ui, "net_bridge_kind", &t("Kind"), &mut kind, false, &bridge::KINDS.iter().map(|k| (k.id, k.name)).collect::<Vec<_>>());
-        if kind != bridge::kind(&b.kind).id {
-            *b = bridge::Bridge { rise: b.rise, walk: b.walk, ..bridge::Bridge::new(&kind) };
+        use road_net::kit;
+        let own = kit::name_in(&b.kind).map(str::to_string);
+        let shown = match &own {
+            Some(f) => kits.iter().find(|k| k.0 == *f).map_or_else(|| dz_core::pictures::shown_name(f), |k| k.1.clone()),
+            None => t(bridge::kind(&b.kind).name),
+        };
+        let mut chosen: Option<String> = None;
+        row(ui, &t("Kind"), |ui| {
+            let w = ui.available_width();
+            egui::ComboBox::from_id_salt("net_bridge_kind").selected_text(shown).width(w).truncate().show_ui(ui, |ui| {
+                for k in bridge::KINDS {
+                    if ui.selectable_label(own.is_none() && bridge::kind(&b.kind).id == k.id, t(k.name)).clicked() {
+                        chosen = Some(k.id.to_string());
+                    }
+                }
+                if !kits.is_empty() {
+                    ui.separator();
+                    ui.weak(t("Kits of your own models"));
+                    for (file, name, kept) in kits {
+                        let label = if *kept { name.clone() } else { tf("{0} (library)", &[name]) };
+                        if ui.selectable_label(own.as_deref() == Some(file.as_str()), label).clicked() {
+                            chosen = Some(format!("{}{file}", kit::PREFIX));
+                        }
+                    }
+                }
+                ui.separator();
+                if ui.selectable_label(false, format!("+ {}", t("New bridge kit..."))).clicked() {
+                    *open_kit = Some(None);
+                }
+            });
+        });
+        if let Some(k) = chosen.filter(|k| *k != b.kind) {
+            let taken = match kit::name_in(&k) {
+                Some(f) => kit::take_from_library(pictures, &crate::kits_ui::library_dir(), f).is_ok() || pictures.contains_key(f),
+                None => true,
+            };
+            if taken {
+                *b = bridge::Bridge { kind: k.clone(), rise: b.rise, walk: b.walk, ..bridge::Bridge::new(&k) };
+            }
         }
-        choice(ui, "net_bridge_material", &t("Material"), &mut b.material, true, &materials);
-        choice(ui, "net_bridge_rail", &t("Railing"), &mut b.rail, true, bridge::RAILS);
-        number(ui, t("Between piers"), t("Metres from pier to pier."), &mut b.span, 4.0..=80.0);
+        if let Some(f) = kit::name_in(&b.kind) {
+            hint(ui, &t("Made of the parts of the kit: its spans are laid along the road, piers stand where they meet."));
+            let in_library = crate::kits_ui::library_dir().join(f).is_file();
+            ui.horizontal_wrapped(|ui| {
+                if in_library && ui.button(t("Edit the kit...")).clicked() {
+                    *open_kit = Some(Some(f.to_string()));
+                }
+                if ui.button(format!("+ {}", t("New bridge kit..."))).clicked() {
+                    *open_kit = Some(None);
+                }
+            });
+        } else {
+            choice(ui, "net_bridge_material", &t("Material"), &mut b.material, true, &materials);
+            choice(ui, "net_bridge_rail", &t("Railing"), &mut b.rail, true, bridge::RAILS);
+            number(ui, t("Between piers"), t("Metres from pier to pier."), &mut b.span, 4.0..=80.0);
+        }
         number(ui, t("Rise"), t("How much higher than its ends the middle of the bridge is, in metres: for a road over another road."), &mut b.rise, 0.0..=30.0);
         number(ui, t("Walkways"), t("Metres added on each side of the road."), &mut b.walk, 0.0..=8.0);
-        number(ui, t("Solid below"), t("Where there is less room than this under the bridge, in metres, it is filled with a wall."), &mut b.solid, 0.2..=12.0);
-        row(ui, &t("Surface of its own"), |ui| {
-            ui.checkbox(&mut b.bare, "").on_hover_text(t("Planks, stone or concrete instead of the road's own surface."));
-        });
+        if kit::name_in(&b.kind).is_none() {
+            number(ui, t("Solid below"), t("Where there is less room than this under the bridge, in metres, it is filled with a wall."), &mut b.solid, 0.2..=12.0);
+            row(ui, &t("Surface of its own"), |ui| {
+                ui.checkbox(&mut b.bare, "").on_hover_text(t("Planks, stone or concrete instead of the road's own surface."));
+            });
+        }
     }
     if let Some(u) = &mut u {
         let mut kind = tunnel::kind(&u.kind).id.to_string();

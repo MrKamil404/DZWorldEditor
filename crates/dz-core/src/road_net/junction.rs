@@ -269,6 +269,11 @@ impl Textures {
         kit
     }
 
+    /// Takes `kit` as the kit kept in the project as `name`, as it is being made.
+    pub fn put_kit(&self, name: &str, kit: Arc<super::kit::Kit>) {
+        self.kits.lock().unwrap().insert(name.to_string(), Some(kit));
+    }
+
     /// The maps of road style `st`: its texture, and the normal and specular maps of its
     /// material (stages 1 and 2) when that is a text file that names them.
     pub(super) fn source(&self, st: &RoadStyle) -> Option<Source> {

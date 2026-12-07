@@ -114,6 +114,27 @@ road follows any curve and roads meet at any angle.
   piers**, the **Rise** of its middle (for a road over another road), **Walkways** on both sides,
   how low it must be to be **Solid below**, and whether it has a **Surface of its own** (planks,
   stone or concrete) instead of the road's.
+* **Bridge kits** make bridges of your own models. Open **New bridge kit...** (in the **Kind** list of
+  a bridge, or in the content browser under **Built-in > Presets > Bridges**) and choose an FBX, OBJ
+  or glTF file for each part:
+  * **Span**: a length of bridge with its road on top, laid along the road. Spans are laid one
+    after another, stretched a little so a whole number of them fills the bridge, and bent with
+    the road. The ends of its road say how long, wide and high it is.
+  * **End of the bridge** (may be left out): where the bridge meets the bank, its start on the bank
+    and its end where the first span begins. One is laid at each end, the far one turned round.
+  * **Pier** (may be left out): drawn under the span, as it stands under it. One stands where two
+    spans meet, and its lower two thirds reach down to the ground. Piers keep off roads below.
+
+  The editor makes the P3D models itself: the LODs, the collision (one convex part for each
+  piece, or your `UCX_` meshes), what is driven on (faces looking up, or a mesh named `roadway`),
+  the ends of the road (or your empties `LB`, `PB`, `LE` and `PE`) and the textures with their
+  `.rvmat`. Meshes ending in `_LOD1`, `_LOD2` are further LODs; without them simpler ones are made.
+  Set what it is **Driven on like** and **Bullets stopped like**. The window shows
+  the kit as a short bridge over a dip while you change it, and lists what it made up or left out.
+  **Save to the library** keeps the kit for all your projects. When a bridge takes it, the kit is
+  copied into the project (folder `kits`), so it goes with backups, team work and Build. Parts are
+  made as wide as the road (with its **Walkways**). Older versions of the editor show such a bridge
+  as one of beams.
 * **Tunnels**: set **The road runs** to **Through a tunnel** and put the ends of the road at the
   foot of the hill, on both sides. Kinds: vaulted, rectangular and round. Set the **Walls**, the
   **Entrance** (wall, stepped wall or frame) and its material, the **Height**, **Walkways**, the

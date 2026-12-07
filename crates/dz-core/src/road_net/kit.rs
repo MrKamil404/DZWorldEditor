@@ -41,6 +41,17 @@ pub const DIR: &str = "kits";
 pub const PREFIX: &str = "kit:";
 /// The parts of a bridge kit.
 pub const ROLES: [&str; 3] = ["span", "end", "pier"];
+/// Roadway textures a kit may take (of `dz\surfaces\data\roadway`): id and name.
+pub const SURFACES: &[(&str, &str)] = &[
+    ("concrete_ext", "Concrete"),
+    ("asphalt_ext", "Asphalt"),
+    ("stone_ext", "Stone"),
+    ("wood_planks_ext", "Wooden planks"),
+    ("metal_thick_ext", "Thick metal"),
+    ("gravel_large_ext", "Gravel"),
+];
+/// What stops a bullet (materials of `dz\data\data\penetration`): id and name.
+pub const PENETRATIONS: &[(&str, &str)] = &[("concrete", "Concrete"), ("bricks", "Bricks"), ("granite", "Stone"), ("wood", "Wood"), ("iron", "Iron"), ("metalplate", "Metal plate")];
 /// Folder the parts' files are named under inside a kit.
 const FOLDER: &str = "kit";
 /// Start of a kit's file, with its version.
@@ -302,6 +313,42 @@ pub fn take_from_library(pictures: &mut crate::pictures::Pictures, dir: &Path, n
     Ok(format!("{PREFIX}{name}"))
 }
 
+/// A short straight bridge over a dip, made of the bridge kind `kind` or of `kit`, to show
+/// what it looks like: its models, standing around the middle of the map.
+pub fn sample(kind: &str, kit: Option<Arc<Kit>>) -> Vec<Piece> {
+    let (length, depth) = match &kit {
+        Some(k) => {
+            let long = |role: &str| k.parts.get(role).and_then(ends).map_or(0.0, |e| (e.end[2] - e.start[2]) as f64);
+            ((long("end") * 2.0 + long("span") * 3.0).max(12.0), k.manifest.level as f64 + 2.0)
+        }
+        None => (60.0, 8.0),
+    };
+    let mut h = crate::terrain::Heightmap::new(64, 16, 4.0, 50.0);
+    let (from, middle) = (8.0, 8.0 + length * 0.5);
+    for j in 0..16 {
+        for i in 0..64 {
+            let x = (i as f64 * 4.0 - middle) / (length * 0.5 - 4.0).max(2.0);
+            h.set(i, j, (50.0 - (1.0 - x * x).max(0.0).sqrt() * depth) as f32);
+        }
+    }
+    let mut net = RoadNet::default();
+    let a = net.add_node([from as f32, 32.0]);
+    let b = net.add_node([(from + length) as f32, 32.0]);
+    net.connect(a, b, "asf2");
+    let textures = super::junction::Textures::new(Path::new(""));
+    let kind = match kit {
+        Some(k) => {
+            textures.put_kit("sample", k);
+            format!("{PREFIX}sample")
+        }
+        None => kind.to_string(),
+    };
+    net.edges.iter_mut().for_each(|e| e.bridge = Some(super::bridge::Bridge { kind: kind.clone(), ..super::bridge::Bridge::new(&kind) }));
+    let styles = super::styles(None, &net);
+    let ground = Ground::around(&net, &super::layout(&net, &styles), &h);
+    super::pieces(&net, &styles, Some(&textures), &ground, "sample").into_iter().filter(|p| p.height.is_some()).collect()
+}
+
 /// How the parts of a kit are laid along one bridge.
 pub struct Laying<'a> {
     pub run: &'a Run,
@@ -552,6 +599,17 @@ pub(crate) mod tests {
         let pier = scene(&[("pier", [-2.0, 0.0, -0.5], [2.0, 3.6, 0.5])]);
         let scenes = [("span", span), ("end", end), ("pier", pier)].map(|(r, s)| (r.to_string(), format!("{r}.fbx"), s));
         Kit::from_scenes("Test bridge", &scenes, &Settings::default()).unwrap()
+    }
+
+    #[test]
+    fn samples_show_kits_and_the_kinds_of_bridges() {
+        let kit = sample("", Some(Arc::new(test_kit())));
+        // Two ends, three spans and piers.
+        assert!(kit.len() >= 6, "{}", kit.len());
+        assert!(kit.iter().all(|p| p.model.lods.iter().flat_map(|l| &l.faces).all(|f| !f.material.starts_with("kit\\"))));
+        for k in super::super::bridge::KINDS {
+            assert!(!sample(k.id, None).is_empty(), "{}", k.id);
+        }
     }
 
     #[test]
