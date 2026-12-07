@@ -1,7 +1,7 @@
 //! Works out the mission zones of a project (player spawns, animal territories) without the
 //! editor and draws them over the layout of the map into a picture.
 //!
-//! `cargo run --release -p dz-core --example mission_zones -- <project folder> [picture.png] [events]`
+//! `cargo run --release -p dz-core --example mission_zones -- <project folder> [picture.png] [events | infected]`
 use dz_core::mission::auto::{self, Layout, Settings, Spot, KINDS};
 use std::time::Instant;
 
@@ -51,6 +51,16 @@ fn main() -> anyhow::Result<()> {
     for e in &p.events {
         println!("  {:28} {:4} spawns, {} groups, first at {:?}", e.event, e.spawns.len(), e.spawns.iter().filter(|s| s.group.is_some()).count(), e.spawns.first().map(|s| [s.at[0] as i32, s.at[1] as i32]));
     }
+    let mut infected: Vec<(&str, usize, f32)> = Vec::new();
+    for z in &p.infected {
+        match infected.iter_mut().find(|(n, _, _)| *n == z.name) {
+            Some(e) => (e.1, e.2) = (e.1 + 1, e.2 + z.r),
+            None => infected.push((z.name, 1, z.r)),
+        }
+    }
+    for (n, c, r) in &infected {
+        println!("  {n:28} {c:4} infected zones, radius {:.0} m on average", r / *c as f32);
+    }
     if let Some(out) = args.get(2) {
         let side = l.cols as u32;
         let scale = 3u32;
@@ -93,12 +103,12 @@ fn main() -> anyhow::Result<()> {
         const COLS: [[u8; 3]; 11] = [[255, 140, 0], [255, 200, 0], [120, 60, 20], [80, 80, 80], [0, 0, 0], [255, 255, 255], [230, 230, 230], [255, 120, 200], [255, 60, 60], [180, 120, 255], [255, 90, 0]];
         // A third argument `events` draws the events alone.
         let only_events = args.get(3).is_some_and(|a| a == "events");
-        for t in p.territories.iter().filter(|_| !only_events) {
+        for t in p.territories.iter().filter(|_| !only_events && args.get(3).is_none_or(|a| a != "infected")) {
             for z in t.list.iter().flatten() {
                 dot(z.at, z.r, COLS[t.kind]);
             }
         }
-        for e in &p.events {
+        for e in p.events.iter().filter(|_| args.get(3).is_none_or(|a| a != "infected")) {
             let col = match e.place {
                 auto::Place::Clearing => [255, 0, 255],
                 auto::Place::Shore => [0, 200, 255],
@@ -108,6 +118,9 @@ fn main() -> anyhow::Result<()> {
             for s in &e.spawns {
                 dot(s.at, if s.group.is_some() || e.place == auto::Place::Clearing { 90.0 } else { 25.0 }, col);
             }
+        }
+        for z in p.infected.iter().filter(|_| args.get(3).is_some_and(|a| a == "infected")) {
+            dot(z.at, z.r, if z.name.contains("Army") { [255, 0, 0] } else if z.name.contains("City") { [255, 255, 0] } else if z.name.contains("Village") { [255, 140, 0] } else { [255, 0, 255] });
         }
         for g in &p.spawns {
             for q in g.fresh.iter() {

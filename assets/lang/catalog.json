@@ -17764,21 +17764,6 @@
   "de": "PvP",
   "ru": "PvP"
  },
- "As many spawns, animals, crashes and vehicles for the land as Chernarus has.": {
-  "pl": "Tyle spawnów, zwierząt, rozbitych maszyn i pojazdów na powierzchnię lądu, ile ma Czarnoruś.",
-  "de": "So viele Spawns, Tiere, Abstürze und Fahrzeuge für die Landfläche wie in Chernarus.",
-  "ru": "Столько же точек появления, животных, крушений и машин на площадь суши, как в Чернаруси."
- },
- "Fewer animals to hunt and vehicles to find, more wolves and bears, fewer crashes and convoys, players spawn in fewer groups far apart.": {
-  "pl": "Mniej zwierząt do polowania i pojazdów do znalezienia, więcej wilków i niedźwiedzi, mniej rozbitych maszyn i konwojów, gracze pojawiają się w mniejszej liczbie grup daleko od siebie.",
-  "de": "Weniger Tiere zum Jagen und Fahrzeuge zum Finden, mehr Wölfe und Bären, weniger Abstürze und Konvois, Spieler spawnen in weniger Gruppen weit auseinander.",
-  "ru": "Меньше животных для охоты и машин для поиска, больше волков и медведей, меньше крушений и конвоев, игроки появляются в меньшем числе групп далеко друг от друга."
- },
- "More crashes, convoys and vehicles, fewer wolves and bears, more spawn groups closer together.": {
-  "pl": "Więcej rozbitych maszyn, konwojów i pojazdów, mniej wilków i niedźwiedzi, więcej grup spawnów bliżej siebie.",
-  "de": "Mehr Abstürze, Konvois und Fahrzeuge, weniger Wölfe und Bären, mehr Spawn-Gruppen näher beieinander.",
-  "ru": "Больше крушений, конвоев и машин, меньше волков и медведей, больше групп появления ближе друг к другу."
- },
  "A new mission with the economy of {0}: {1} infected zones at the key points of villages and towns. Zones from the map on the Overview tab places spawns, animals, vehicles and events; area flags are still to be painted.": {
   "pl": "Nowa misja z ekonomią {0}: {1} stref zarażonych w punktach kluczowych wsi i miast. Strefy z mapy na karcie Przegląd rozmieszczą spawny, zwierzęta, pojazdy i zdarzenia; flagi obszarów trzeba jeszcze namalować.",
   "de": "Eine neue Mission mit der Wirtschaft von {0}: {1} Infizierten-Zonen an den Schlüsselpunkten von Dörfern und Städten. Zonen aus der Karte im Reiter Übersicht setzt Spawns, Tiere, Fahrzeuge und Ereignisse; Gebietsflags müssen noch gemalt werden.",
@@ -17788,11 +17773,6 @@
   "pl": "Względem innych zwierząt: 1 to tyle, co na Czarnorusi.",
   "de": "Im Verhältnis zu den anderen Tieren: 1 ist wie in Chernarus.",
   "ru": "Относительно других животных: 1 — как в Чернаруси."
- },
- "Clears the spawn groups, the territories of the files it writes and the spawns of the events it places first. Off adds the new ones to them.": {
-  "pl": "Najpierw czyści grupy spawnów, terytoria w plikach, które zapisuje, i spawny zdarzeń, które rozmieszcza. Wyłączone dodaje nowe do istniejących.",
-  "de": "Leert zuerst die Spawn-Gruppen, die Territorien der Dateien, die es schreibt, und die Spawns der Ereignisse, die es setzt. Aus fügt die neuen hinzu.",
-  "ru": "Сначала очищает группы появления, территории в записываемых файлах и точки событий, которые расставляет. Если выключено, новые добавляются к существующим."
  },
  "Crashes and convoys": {
   "pl": "Rozbite maszyny i konwoje",
@@ -17804,11 +17784,6 @@
   "de": "Nicht in db/events.xml, daher keine Spawns: {0}. Eine Mission mit der Wirtschaft des Spiels hat sie.",
   "ru": "Нет в db/events.xml, поэтому без точек: {0}. В миссии с экономикой игры они есть."
  },
- "Player spawns along the coast (along the edge on a map without sea), animal territories in the forests, fields and villages, and the spawns of crashes, convoys and vehicles, as many for the land as on Chernarus.": {
-  "pl": "Spawny graczy wzdłuż wybrzeża (wzdłuż krawędzi na mapie bez morza), terytoria zwierząt w lasach, na polach i we wsiach oraz spawny rozbitych maszyn, konwojów i pojazdów, tyle na powierzchnię lądu, ile na Czarnorusi.",
-  "de": "Spieler-Spawns entlang der Küste (am Rand bei einer Karte ohne Meer), Tierterritorien in Wäldern, Feldern und Dörfern sowie Spawns von Abstürzen, Konvois und Fahrzeugen, so viele für die Landfläche wie in Chernarus.",
-  "ru": "Точки появления игроков вдоль побережья (вдоль края на карте без моря), территории животных в лесах, на полях и в деревнях, а также точки крушений, конвоев и машин — столько же на площадь суши, как в Чернаруси."
- },
  "The map has no room for these zones: no land, or no forest, fields, villages or roads for what is ticked.": {
   "pl": "Na mapie nie ma miejsca na te strefy: brak lądu albo lasów, pól, wsi lub dróg dla zaznaczonych rzeczy.",
   "de": "Die Karte hat keinen Platz für diese Zonen: kein Land oder keine Wälder, Felder, Dörfer oder Straßen für das Angekreuzte.",
@@ -17818,21 +17793,6 @@
   "pl": "Wilki i niedźwiedzie",
   "de": "Wölfe und Bären",
   "ru": "Волки и медведи"
- },
- "{0} spawn groups along the coast, {1} territory zones and {2} event spawns made": {
-  "pl": "Utworzono {0} grup spawnów wzdłuż wybrzeża, {1} stref terytoriów i {2} spawnów zdarzeń",
-  "de": "{0} Spawn-Gruppen entlang der Küste, {1} Territoriumszonen und {2} Ereignis-Spawns erstellt",
-  "ru": "Создано групп появления вдоль побережья: {0}, зон территорий: {1}, точек событий: {2}"
- },
- "{0} spawn groups along the edge of the map, {1} territory zones and {2} event spawns made": {
-  "pl": "Utworzono {0} grup spawnów wzdłuż krawędzi mapy, {1} stref terytoriów i {2} spawnów zdarzeń",
-  "de": "{0} Spawn-Gruppen entlang des Kartenrands, {1} Territoriumszonen und {2} Ereignis-Spawns erstellt",
-  "ru": "Создано групп появления вдоль края карты: {0}, зон территорий: {1}, точек событий: {2}"
- },
- "{0} territory zones and {1} event spawns made": {
-  "pl": "Utworzono {0} stref terytoriów i {1} spawnów zdarzeń",
-  "de": "{0} Territoriumszonen und {1} Ereignis-Spawns erstellt",
-  "ru": "Создано зон территорий: {0}, точек событий: {1}"
  },
  "On clearings near roads": {
   "pl": "Na polanach przy drogach",
@@ -17873,5 +17833,160 @@
   "pl": "Zwierzę z gry, którego strefy są mu potrzebne.",
   "de": "Das Tier des Spiels, dessen Zonen es braucht.",
   "ru": "Животное игры, чьи зоны ему нужны."
+ },
+ "Towns": {
+  "pl": "Miasta",
+  "de": "Städte",
+  "ru": "Города"
+ },
+ "Blocks of flats, tenements and shops; InfectedCityTier1 near the coast.": {
+  "pl": "Bloki, kamienice i sklepy; InfectedCityTier1 blisko wybrzeża.",
+  "de": "Wohnblöcke, Mietshäuser und Läden; InfectedCityTier1 nahe der Küste.",
+  "ru": "Многоэтажки, доходные дома и магазины; InfectedCityTier1 у побережья."
+ },
+ "Villages": {
+  "pl": "Wsie",
+  "de": "Dörfer",
+  "ru": "Деревни"
+ },
+ "Houses of villages; InfectedVillageTier1 near the coast.": {
+  "pl": "Domy we wsiach; InfectedVillageTier1 blisko wybrzeża.",
+  "de": "Häuser in Dörfern; InfectedVillageTier1 nahe der Küste.",
+  "ru": "Дома в деревнях; InfectedVillageTier1 у побережья."
+ },
+ "Lone buildings": {
+  "pl": "Samotne zabudowania",
+  "de": "Einzelne Gebäude",
+  "ru": "Отдельные постройки"
+ },
+ "Lone houses, farms and sheds in the wild.": {
+  "pl": "Samotne domy, gospodarstwa i szopy z dala od wsi.",
+  "de": "Einzelne Häuser, Höfe und Schuppen in der Wildnis.",
+  "ru": "Отдельные дома, фермы и сараи вдали от деревень."
+ },
+ "Military buildings; InfectedArmyHard on big bases inland.": {
+  "pl": "Budynki wojskowe; InfectedArmyHard w dużych bazach w głębi lądu.",
+  "de": "Militärgebäude; InfectedArmyHard auf großen Basen im Landesinneren.",
+  "ru": "Военные здания; InfectedArmyHard на больших базах вглубь суши."
+ },
+ "Industry": {
+  "pl": "Przemysł",
+  "de": "Industrie",
+  "ru": "Промышленность"
+ },
+ "Factories and workshops.": {
+  "pl": "Fabryki i warsztaty.",
+  "de": "Fabriken und Werkstätten.",
+  "ru": "Заводы и мастерские."
+ },
+ "Medical": {
+  "pl": "Medyczne",
+  "de": "Medizin",
+  "ru": "Медицина"
+ },
+ "Hospitals and health centres.": {
+  "pl": "Szpitale i ośrodki zdrowia.",
+  "de": "Krankenhäuser und Gesundheitszentren.",
+  "ru": "Больницы и медпункты."
+ },
+ "Police": {
+  "pl": "Policja",
+  "de": "Polizei",
+  "ru": "Полиция"
+ },
+ "Police stations.": {
+  "pl": "Posterunki policji.",
+  "de": "Polizeistationen.",
+  "ru": "Полицейские участки."
+ },
+ "Firefighters": {
+  "pl": "Straż pożarna",
+  "de": "Feuerwehr",
+  "ru": "Пожарные"
+ },
+ "Fire stations.": {
+  "pl": "Remizy strażackie.",
+  "de": "Feuerwachen.",
+  "ru": "Пожарные части."
+ },
+ "Churches": {
+  "pl": "Kościoły",
+  "de": "Kirchen",
+  "ru": "Церкви"
+ },
+ "Churches and chapels.": {
+  "pl": "Kościoły i kaplice.",
+  "de": "Kirchen und Kapellen.",
+  "ru": "Церкви и часовни."
+ },
+ "Prison": {
+  "pl": "Więzienie",
+  "de": "Gefängnis",
+  "ru": "Тюрьма"
+ },
+ "Prisons.": {
+  "pl": "Więzienia.",
+  "de": "Gefängnisse.",
+  "ru": "Тюрьмы."
+ },
+ "Castles": {
+  "pl": "Zamki",
+  "de": "Burgen",
+  "ru": "Замки"
+ },
+ "Castles.": {
+  "pl": "Zamki.",
+  "de": "Burgen.",
+  "ru": "Замки."
+ },
+ "As many spawns, animals, infected, crashes and vehicles for the land as Chernarus has.": {
+  "pl": "Tyle spawnów, zwierząt, zarażonych, rozbitych maszyn i pojazdów na powierzchnię lądu, ile ma Czarnoruś.",
+  "de": "So viele Spawns, Tiere, Infizierte, Abstürze und Fahrzeuge für die Landfläche wie in Chernarus.",
+  "ru": "Столько же точек появления, животных, заражённых, крушений и машин на площадь суши, как в Чернаруси."
+ },
+ "Fewer animals to hunt and vehicles to find, more wolves, bears and infected, fewer crashes and convoys, players spawn in fewer groups far apart.": {
+  "pl": "Mniej zwierząt do polowania i pojazdów do znalezienia, więcej wilków, niedźwiedzi i zarażonych, mniej rozbitych maszyn i konwojów, gracze pojawiają się w mniejszej liczbie grup daleko od siebie.",
+  "de": "Weniger Tiere zum Jagen und Fahrzeuge zum Finden, mehr Wölfe, Bären und Infizierte, weniger Abstürze und Konvois, Spieler spawnen in weniger Gruppen weit auseinander.",
+  "ru": "Меньше животных для охоты и машин для поиска, больше волков, медведей и заражённых, меньше крушений и конвоев, игроки появляются в меньшем числе групп далеко друг от друга."
+ },
+ "More crashes, convoys and vehicles, fewer wolves, bears and infected, more spawn groups closer together.": {
+  "pl": "Więcej rozbitych maszyn, konwojów i pojazdów, mniej wilków, niedźwiedzi i zarażonych, więcej grup spawnów bliżej siebie.",
+  "de": "Mehr Abstürze, Konvois und Fahrzeuge, weniger Wölfe, Bären und Infizierte, mehr Spawn-Gruppen näher beieinander.",
+  "ru": "Больше крушений, конвоев и машин, меньше волков, медведей и заражённых, больше групп появления ближе друг к другу."
+ },
+ "Clears the spawn groups, the territories of the files it writes, the infected zones of the kinds it places and the spawns of the events it places first. Off adds the new ones to them.": {
+  "pl": "Najpierw czyści grupy spawnów, terytoria w plikach, które zapisuje, strefy zarażonych rozmieszczanych rodzajów i spawny zdarzeń, które rozmieszcza. Wyłączone dodaje nowe do istniejących.",
+  "de": "Leert zuerst die Spawn-Gruppen, die Territorien der Dateien, die es schreibt, die Infizierten-Zonen der Arten, die es setzt, und die Spawns der Ereignisse, die es setzt. Aus fügt die neuen hinzu.",
+  "ru": "Сначала очищает группы появления, территории в записываемых файлах, зоны заражённых расставляемых видов и точки событий, которые расставляет. Если выключено, новые добавляются к существующим."
+ },
+ "Infected in a zone": {
+  "pl": "Zarażeni w strefie",
+  "de": "Infizierte pro Zone",
+  "ru": "Заражённых в зоне"
+ },
+ "Player spawns along the coast (along the edge on a map without sea), animal territories in the forests, fields and villages, infected at the buildings, and the spawns of crashes, convoys and vehicles, as many for the land as on Chernarus.": {
+  "pl": "Spawny graczy wzdłuż wybrzeża (wzdłuż krawędzi na mapie bez morza), terytoria zwierząt w lasach, na polach i we wsiach, zarażeni przy budynkach oraz spawny rozbitych maszyn, konwojów i pojazdów, tyle na powierzchnię lądu, ile na Czarnorusi.",
+  "de": "Spieler-Spawns entlang der Küste (am Rand bei einer Karte ohne Meer), Tierterritorien in Wäldern, Feldern und Dörfern, Infizierte an den Gebäuden sowie Spawns von Abstürzen, Konvois und Fahrzeugen, so viele für die Landfläche wie in Chernarus.",
+  "ru": "Точки появления игроков вдоль побережья (вдоль края на карте без моря), территории животных в лесах, на полях и в деревнях, заражённые у зданий, а также точки крушений, конвоев и машин — столько же на площадь суши, как в Чернаруси."
+ },
+ "dmin and dmax of each zone: 1 is as on Chernarus.": {
+  "pl": "dmin i dmax każdej strefy: 1 to tyle, co na Czarnorusi.",
+  "de": "dmin und dmax jeder Zone: 1 ist wie in Chernarus.",
+  "ru": "dmin и dmax каждой зоны: 1 — как в Чернаруси."
+ },
+ "{0} spawn groups along the coast, {1} territory zones, {2} infected zones and {3} event spawns made": {
+  "pl": "Utworzono {0} grup spawnów wzdłuż wybrzeża, {1} stref terytoriów, {2} stref zarażonych i {3} spawnów zdarzeń",
+  "de": "{0} Spawn-Gruppen entlang der Küste, {1} Territoriumszonen, {2} Infizierten-Zonen und {3} Ereignis-Spawns erstellt",
+  "ru": "Создано групп появления вдоль побережья: {0}, зон территорий: {1}, зон заражённых: {2}, точек событий: {3}"
+ },
+ "{0} spawn groups along the edge of the map, {1} territory zones, {2} infected zones and {3} event spawns made": {
+  "pl": "Utworzono {0} grup spawnów wzdłuż krawędzi mapy, {1} stref terytoriów, {2} stref zarażonych i {3} spawnów zdarzeń",
+  "de": "{0} Spawn-Gruppen entlang des Kartenrands, {1} Territoriumszonen, {2} Infizierten-Zonen und {3} Ereignis-Spawns erstellt",
+  "ru": "Создано групп появления вдоль края карты: {0}, зон территорий: {1}, зон заражённых: {2}, точек событий: {3}"
+ },
+ "{0} territory zones, {1} infected zones and {2} event spawns made": {
+  "pl": "Utworzono {0} stref terytoriów, {1} stref zarażonych i {2} spawnów zdarzeń",
+  "de": "{0} Territoriumszonen, {1} Infizierten-Zonen und {2} Ereignis-Spawns erstellt",
+  "ru": "Создано зон территорий: {0}, зон заражённых: {1}, точек событий: {2}"
  }
 }

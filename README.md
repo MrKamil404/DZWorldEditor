@@ -33,7 +33,7 @@ generate forests and rivers, edit the server mission, then build the map and sta
 - **Everything in the mod**: the map's own surfaces and Central Economy, extra folders such as your own buildings, and signed PBOs
 - **Themes**: dark, light and others, one that follows Windows, your own colours and any accent colour
 - **Automatic backups** and a built-in updater
-- **Mission editor** (experimental): the economy, loot, events, spawns, player spawns, animal territories, crashes, convoys and vehicles made from the layout of the map with Vanilla, Hardcore and PvP presets, a standalone 3D loot point editor for `mapgroupproto.xml` from the Content Browser, and the rest of the server mission, see [docs/mission-editor.md](docs/mission-editor.md)
+- **Mission editor** (experimental): the economy, loot, events, spawns, player spawns, animal territories, infected zones, crashes, convoys and vehicles made from the layout of the map with Vanilla, Hardcore and PvP presets, a standalone 3D loot point editor for `mapgroupproto.xml` from the Content Browser, and the rest of the server mission, see [docs/mission-editor.md](docs/mission-editor.md)
 - **Team work**: several people work on their own copies, preview incoming patches directly on the map (Visual Diff), and merge their changes in order through a shared folder, see [docs/team-work.md](docs/team-work.md)
 
 The [editor guide](docs/guide.md) describes the window, the views and the menus, with a page for each part: [objects](docs/objects.md), [terrain](docs/terrain.md), [surfaces](docs/surfaces.md), [roads](docs/roads.md), [shapes and key points](docs/shapes.md), [satellite image](docs/satellite.md), [generators and the Content Browser](docs/generators.md) and [maps of real places](docs/real-places.md).

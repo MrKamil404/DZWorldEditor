@@ -40,14 +40,14 @@ losing anything (`DZWE_CE_DIR=<checkout> cargo test -p dz-core mission`).
 
 ## Zones from the map
 
-**Zones from the map** on the Overview tab makes the player spawns, the animal territories and the
-spawns of crashes, convoys and vehicles of the mission from what the map looks like: its sea,
-forests, fields, villages and roads. One click is one step of undo.
+**Zones from the map** on the Overview tab makes the player spawns, the animal territories, the
+infected zones and the spawns of crashes, convoys and vehicles of the mission from what the map
+looks like: its sea, forests, fields, buildings and roads. One click is one step of undo.
 
 * **Preset**: **Vanilla** makes as much of everything for the land of the map as Chernarus has.
-  **Hardcore** has fewer animals to hunt and vehicles to find, more wolves and bears, fewer crashes
-  and convoys, and players spawn in fewer groups far apart. **PvP** has more crashes, convoys and
-  vehicles, fewer wolves and bears and more spawn groups closer together. A preset only sets the
+  **Hardcore** has fewer animals to hunt and vehicles to find, more wolves, bears and infected,
+  fewer crashes and convoys, and players spawn in fewer groups far apart. **PvP** has more crashes,
+  convoys and vehicles, fewer wolves, bears and infected and more spawn groups closer together. A preset only sets the
   numbers below; change any of them after it.
 * **Player spawns**: groups of spawn positions along the coast, near towns, on flat open ground
   that is not in the water, in the forest or on a building. A map without sea gets them along its
@@ -62,6 +62,18 @@ forests, fields, villages and roads. One click is one step of undo.
   them. Islands of at least 4 km² get animals too. **Density** 1 makes as many herds for the land
   of the map as Chernarus has (35 red deer herds, 24 wolf packs, 882 hare zones... on 181 km²).
   **Wolves and bears** makes more or fewer of them than of the other animals.
+* **Infected**: zones in `env/zombie_territories.xml` over the buildings of the map, a territory
+  for each kind, as the game has them. What a building is comes from the folder of its model:
+  * **Towns** (`InfectedCity`): blocks of flats, tenements and shops;
+  * **Villages** (`InfectedVillage`): houses of villages;
+  * **Lone buildings** (`InfectedSolitude`): lone houses and farms in the wild;
+  * **Military** (`InfectedArmy`), **Industry**, **Medical**, **Police**, **Firefighters**,
+    **Churches**, **Prison** and **Castles** (`InfectedSpooky`): their own buildings.
+
+  Towns and villages within about 2 km of the coast get the `Tier1` kinds, where players start,
+  and big military bases inland `InfectedArmyHard`. On Chernarus this gives about as many zones
+  of each kind as the game's own (840 against 768). **Infected in a zone** sets their `dmin` and
+  `dmax`: 1 is as on Chernarus. Kinds the mission has no event for are left out and listed.
 * **Events**: spawn positions in `cfgeventspawns.xml` for the events of `db/events.xml`:
   * helicopter crashes on clearings and fields near a road, away from towns;
   * military convoys on roads outside towns: 4 to 6 wrecks one after another along the road, as a
@@ -88,8 +100,8 @@ forests, fields, villages and roads. One click is one step of undo.
     and crates on clearings. Events with no guess (bonfires, containers) have no place until you
     pick one. The number is how many spawns it gets at a density of 1: what the mission has, or
     6 for each of its `nominal`.
-* **Replace what is there** clears the spawn groups, the territories of the files it writes and the
-  spawns (and groups) of the events it places before it adds the new ones. Turn it off to add to
+* **Replace what is there** clears the spawn groups, the territories of the files it writes, the
+  infected zones of the kinds it places and the spawns (and groups) of the events it places before it adds the new ones. Turn it off to add to
   them. A different **Seed** gives other places.
 
 On Chernarus itself the zones and spawns come out in the same numbers and much in the same places

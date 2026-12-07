@@ -2148,13 +2148,13 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
 fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
     use mission::auto::Preset;
     section(ui, &icons::with(icons::MAP_TRIFOLD, &t("Zones from the map")), false, |ui| {
-        crate::panels::about(ui, &t("Player spawns along the coast (along the edge on a map without sea), animal territories in the forests, fields and villages, and the spawns of crashes, convoys and vehicles, as many for the land as on Chernarus."));
+        crate::panels::about(ui, &t("Player spawns along the coast (along the edge on a map without sea), animal territories in the forests, fields and villages, infected at the buildings, and the spawns of crashes, convoys and vehicles, as many for the land as on Chernarus."));
         ui.add_space(4.0);
         // Events and animals of the mission that are not the game's own (mods, other maps).
         if let Some(m) = app.doc.as_ref().and_then(|d| d.world.mission.as_deref()) {
             app.mission.auto.sync(m);
         }
-        let missing = mission(app).map(|m| mission::auto::events::missing(m, &app.mission.auto)).unwrap_or_default();
+        let missing = mission(app).map(|m| mission::auto::missing(m, &app.mission.auto)).unwrap_or_default();
         let s = &mut app.mission.auto;
         row(ui, &t("Preset"), |ui| {
             let mut p = Preset::of(s);
@@ -2248,12 +2248,24 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
         }
         row(ui, &t("Crashes and convoys"), |ui| { ui.add(theme::ValueField::new(&mut s.event_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
         row(ui, &t("Vehicles"), |ui| { ui.add(theme::ValueField::new(&mut s.vehicle_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
+        ui.add_space(4.0);
+        ui.label(RichText::new(icons::with(icons::SKULL, &t("Infected"))).color(theme::pal().text_dim));
+        ui.horizontal_wrapped(|ui| {
+            for k in &mission::auto::infected::INFECTED {
+                let mut on = s.infected.iter().any(|e| e == k.event);
+                if ui.checkbox(&mut on, t(k.label)).on_hover_text(format!("{}\n{}", k.event, t(k.over))).changed() {
+                    s.infected.retain(|e| e != k.event);
+                    if on { s.infected.push(k.event.to_string()); }
+                }
+            }
+        });
+        row(ui, &t("Infected in a zone"), |ui| { ui.add(theme::ValueField::new(&mut s.infected_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("dmin and dmax of each zone: 1 is as on Chernarus.")); });
         if !missing.is_empty() {
             ui.label(RichText::new(tf("Not in db/events.xml, so they get no spawns: {0}. A mission made with the economy of the game has them.", &[&missing.join(", ")])).small().color(theme::pal().warn));
         }
         ui.add_space(4.0);
         row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut s.seed)); });
-        theme::check_row(ui, &mut s.replace, t("Replace what is there")).on_hover_text(t("Clears the spawn groups, the territories of the files it writes and the spawns of the events it places first. Off adds the new ones to them."));
+        theme::check_row(ui, &mut s.replace, t("Replace what is there")).on_hover_text(t("Clears the spawn groups, the territories of the files it writes, the infected zones of the kinds it places and the spawns of the events it places first. Off adds the new ones to them."));
         ui.add_space(4.0);
         if accent_button(ui, icons::with(icons::MAGIC_WAND, &t("Make zones"))).clicked() {
             make_zones(app);
@@ -2269,12 +2281,13 @@ fn make_zones(app: &mut App) {
     let mut s = app.mission.auto.clone();
     // Events the mission does not have get no spawns.
     if let Some(m) = doc.world.mission.as_deref() {
-        let missing = mission::auto::events::missing(m, &s);
+        let missing = mission::auto::missing(m, &s);
         s.events.retain(|e| !missing.contains(&e.as_str()));
+        s.infected.retain(|e| !missing.contains(&e.as_str()));
     }
     let layout = mission::auto::Layout::of(&doc.world, Some(&app.db));
     let plan = mission::auto::plan(&doc.world, &layout, &s);
-    if plan.spawns.is_empty() && plan.zone_count() == 0 && plan.event_count() == 0 {
+    if plan.spawns.is_empty() && plan.zone_count() == 0 && plan.event_count() == 0 && plan.infected.is_empty() {
         app.warn(t("The map has no room for these zones: no land, or no forest, fields, villages or roads for what is ticked."));
         return;
     }
@@ -2283,13 +2296,13 @@ fn make_zones(app: &mut App) {
     app.mission.shown.insert(PlaceKind::PlayerSpawn);
     app.mission.shown.insert(PlaceKind::Territory);
     app.mission.shown.insert(PlaceKind::EventSpawn);
-    let (groups, zones, events) = (plan.spawns.len().to_string(), plan.zone_count().to_string(), plan.event_count().to_string());
+    let (groups, zones, infected, events) = (plan.spawns.len().to_string(), plan.zone_count().to_string(), plan.infected.len().to_string(), plan.event_count().to_string());
     app.info(if plan.spawns.is_empty() {
-        tf("{0} territory zones and {1} event spawns made", &[&zones, &events])
+        tf("{0} territory zones, {1} infected zones and {2} event spawns made", &[&zones, &infected, &events])
     } else if plan.on_coast {
-        tf("{0} spawn groups along the coast, {1} territory zones and {2} event spawns made", &[&groups, &zones, &events])
+        tf("{0} spawn groups along the coast, {1} territory zones, {2} infected zones and {3} event spawns made", &[&groups, &zones, &infected, &events])
     } else {
-        tf("{0} spawn groups along the edge of the map, {1} territory zones and {2} event spawns made", &[&groups, &zones, &events])
+        tf("{0} spawn groups along the edge of the map, {1} territory zones, {2} infected zones and {3} event spawns made", &[&groups, &zones, &infected, &events])
     });
 }
 

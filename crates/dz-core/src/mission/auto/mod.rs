@@ -30,6 +30,7 @@
 //!   animal of [`KINDS`] with the same behaviour ([`OwnAnimal`]).
 //! * `zombie_territories` (`ZombieTest`) holds infected, not animals.
 pub mod events;
+pub mod infected;
 
 pub use events::{EventKind, EventPlan, OwnEvent, Place, EVENTS, OWN_PLACES};
 use super::xml::{fmt_num, Element, Node};
@@ -92,6 +93,8 @@ pub struct Layout {
     pub land: Vec<u8>,
     /// Square kilometres of land the animals use.
     pub land_km2: f32,
+    /// The buildings of the map and what they are, for the infected.
+    pub buildings: Vec<([f32; 2], infected::Built)>,
 }
 
 /// Where in the land a zone or a spawn goes.
@@ -126,14 +129,14 @@ impl Layout {
             let (i, j) = ((x / cell) as usize, (z / cell) as usize);
             (i < cols && j < rows).then(|| j * cols + i)
         };
-        // What each model is, worked out once.
-        let kinds: Vec<u8> = w
+        // What each model is, worked out once: 1 a plant, 2 a building.
+        let kinds: Vec<(u8, infected::Built)> = w
             .objects
             .models
             .par_iter()
             .map(|m| {
                 if crate::check::is_plant(&m.path) {
-                    1
+                    (1, infected::Built::Other)
                 } else if crate::world::object_group(&m.path) == Some(1) {
                     let house = match db {
                         Some(db) => {
@@ -142,22 +145,26 @@ impl Layout {
                         }
                         None => true,
                     };
-                    if house { 2 } else { 0 }
+                    if house { (2, infected::Built::of(&m.path)) } else { (0, infected::Built::Other) }
                 } else {
-                    0
+                    (0, infected::Built::Other)
                 }
             })
             .collect();
         let mut trees = vec![0u32; n];
         let mut houses_in = vec![0u16; n];
+        let mut buildings = Vec::new();
         for (_, o) in w.objects.iter() {
             if !w.object_in_world(o) {
                 continue;
             }
             let Some(c) = at(o.x, o.z) else { continue };
             match kinds.get(o.model as usize) {
-                Some(1) => trees[c] += 1,
-                Some(2) => houses_in[c] = houses_in[c].saturating_add(1),
+                Some((1, _)) => trees[c] += 1,
+                Some((2, b)) => {
+                    houses_in[c] = houses_in[c].saturating_add(1);
+                    buildings.push(([o.x, o.z], *b));
+                }
                 _ => {}
             }
         }
@@ -270,6 +277,7 @@ impl Layout {
             wet,
             land: pieces,
             land_km2: land,
+            buildings,
         }
     }
 
@@ -665,6 +673,10 @@ pub struct Settings {
     /// Clears the groups and territories that are there before adding the new ones.
     pub replace: bool,
     pub seed: u64,
+    /// Kinds of [`infected::INFECTED`] to lay over the buildings.
+    pub infected: Vec<String>,
+    /// Infected in each zone against the numbers of Chernarus.
+    pub infected_density: f32,
     /// Events of the mission that are not in [`EVENTS`]; ticked ones are in `events`.
     pub own_events: Vec<OwnEvent>,
     /// Animals of the mission that are not in [`KINDS`]; ticked ones are in `animals`.
@@ -689,6 +701,8 @@ impl Default for Settings {
             vehicle_density: 1.0,
             replace: true,
             seed: 1,
+            infected: infected::INFECTED.iter().map(|k| k.event.to_string()).collect(),
+            infected_density: 1.0,
             own_events: Vec::new(),
             own_animals: Vec::new(),
             found: None,
@@ -852,19 +866,19 @@ impl Preset {
     }
     pub fn summary(self) -> &'static str {
         match self {
-            Preset::Vanilla => "As many spawns, animals, crashes and vehicles for the land as Chernarus has.",
-            Preset::Hardcore => "Fewer animals to hunt and vehicles to find, more wolves and bears, fewer crashes and convoys, players spawn in fewer groups far apart.",
-            Preset::Pvp => "More crashes, convoys and vehicles, fewer wolves and bears, more spawn groups closer together.",
+            Preset::Vanilla => "As many spawns, animals, infected, crashes and vehicles for the land as Chernarus has.",
+            Preset::Hardcore => "Fewer animals to hunt and vehicles to find, more wolves, bears and infected, fewer crashes and convoys, players spawn in fewer groups far apart.",
+            Preset::Pvp => "More crashes, convoys and vehicles, fewer wolves, bears and infected, more spawn groups closer together.",
         }
     }
     /// The numbers of the preset; what to make (spawns, animals, events) and the seed stay.
     pub fn apply(self, s: &mut Settings) {
-        let (density, predators, events, vehicles, groups, per, spacing) = match self {
-            Preset::Vanilla => (1.0, 1.0, 1.0, 1.0, 12, 4, 1500.0),
-            Preset::Hardcore => (0.6, 1.6, 0.6, 0.4, 8, 3, 2500.0),
-            Preset::Pvp => (1.2, 0.5, 1.6, 1.5, 16, 4, 1000.0),
+        let (density, predators, events, vehicles, infected, groups, per, spacing) = match self {
+            Preset::Vanilla => (1.0, 1.0, 1.0, 1.0, 1.0, 12, 4, 1500.0),
+            Preset::Hardcore => (0.6, 1.6, 0.6, 0.4, 1.5, 8, 3, 2500.0),
+            Preset::Pvp => (1.2, 0.5, 1.6, 1.5, 0.7, 16, 4, 1000.0),
         };
-        (s.density, s.predators, s.event_density, s.vehicle_density) = (density, predators, events, vehicles);
+        (s.density, s.predators, s.event_density, s.vehicle_density, s.infected_density) = (density, predators, events, vehicles, infected);
         (s.spawn_groups, s.spawns_per_group, s.group_spacing) = (groups, per, spacing);
     }
     /// The preset whose numbers the settings have.
@@ -904,6 +918,7 @@ pub struct Plan {
     pub territories: Vec<TerritoryPlan>,
     /// The spawns of each event.
     pub events: Vec<EventPlan>,
+    pub infected: Vec<infected::InfectedZone>,
 }
 
 /// The territories worked out for the animals of one file.
@@ -966,6 +981,14 @@ pub fn plan(w: &World, layout: &Layout, s: &Settings) -> Plan {
         })
         .collect();
     out.events = events::plan(w, layout, s);
+    out.infected = infected::plan(layout, s);
+    out
+}
+
+/// Events and infected kinds the settings ask for that `db/events.xml` does not have.
+pub fn missing(m: &Mission, s: &Settings) -> Vec<&'static str> {
+    let mut out = events::missing(m, s);
+    out.extend(infected::missing(m, s));
     out
 }
 
@@ -1153,6 +1176,7 @@ fn coord(v: f32) -> String {
 pub fn apply(m: &mut Mission, plan: &Plan, replace: bool) -> Vec<MissionEdit> {
     let mut edits = Vec::new();
     events::apply(m, &plan.events, replace, &mut edits);
+    infected::apply(m, &plan.infected, replace, &mut edits);
     if !plan.spawns.is_empty() {
         let file = m.key("cfgplayerspawnpoints.xml").unwrap_or_else(|| "cfgplayerspawnpoints.xml".into());
         edits.push(file_edit(m, &file, |m| {
@@ -1386,6 +1410,7 @@ pub(crate) mod tests {
                 .map(|i| TerritoryPlan { kind: i, file: KINDS[i].file.into(), own: false, zone: None, color: KINDS[i].color.into(), list: territories(&l, &KINDS[i], 2.0, &mut rng) })
                 .collect(),
             events: Vec::new(),
+            infected: Vec::new(),
         };
         assert!(plan.zone_count() > 0);
         let edits = apply(&mut m, &plan, true);
