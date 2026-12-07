@@ -75,11 +75,12 @@ impl IssueKind {
     }
 }
 
-/// Whether the map has its navmesh (`<work drive>\<map id>\navmesh\navmesh.nm`). A world of the
+/// Whether the map has its navmesh (`<work drive>\<map id>\navmesh\navmesh.nm`, or a navmesh saved
+/// there under another name, which the build renames). A world of the
 /// game brings its own. Without a navmesh the server logs "Unable to load navmesh" and spawns no
 /// infected and no animals: the Central Economy only places AI where they can walk.
 pub fn has_navmesh(w: &World, work_drive: &std::path::Path) -> bool {
-    w.meta.game_map.is_some() || work_drive.join(&w.meta.map_id).join("navmesh").join("navmesh.nm").is_file()
+    w.meta.game_map.is_some() || crate::export::find_navmesh(&work_drive.join(&w.meta.map_id).join("navmesh")).is_some()
 }
 
 /// One thing found, where it is (x, z) and the objects it is about.

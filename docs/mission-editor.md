@@ -46,7 +46,9 @@ looks like: its sea, forests, fields, buildings and roads. One click is one step
 
 Infected and animals only appear in the game when the map has a navmesh. Without it the server
 logs "Unable to load navmesh" and places none of them. The card warns you and has a
-**Generate navmesh...** button; the next build packs the navmesh into the map.
+**Generate navmesh...** button; the next build packs the navmesh into the map. If you saved
+the navmesh under another name (NavMeshGenerator often leaves out `.nm`), the build renames it
+`navmesh.nm`, the name the game reads.
 
 * **Preset**: **Vanilla** makes as much of everything for the land of the map as Chernarus has.
   **Hardcore** has fewer animals to hunt and vehicles to find, more wolves, bears and infected,

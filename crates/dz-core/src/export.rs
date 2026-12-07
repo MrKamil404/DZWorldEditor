@@ -982,6 +982,42 @@ pub fn write_ce(w: &World, target: &Path) -> Result<bool> {
     Ok(true)
 }
 
+/// The navmesh of a map is `<map>\navmesh\navmesh.nm`: the build packs `*.nm` files and the
+/// world config points at that name. NavMeshGenerator saves under whatever name is typed, often
+/// without the extension, so a navmesh is known by its first bytes ("TESM", a Recast tile set).
+const NAVMESH_MAGIC: &[u8; 4] = b"TESM";
+
+fn is_navmesh(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 4];
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == NAVMESH_MAGIC
+}
+
+/// The navmesh in the navmesh folder of a map: `navmesh.nm`, or else the newest file that starts
+/// like a navmesh, whatever its name.
+pub fn find_navmesh(dir: &Path) -> Option<PathBuf> {
+    let nm = dir.join("navmesh.nm");
+    if nm.is_file() {
+        return Some(nm);
+    }
+    std::fs::read_dir(dir).ok()?.flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()) && is_navmesh(&e.path()))
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+        .map(|e| e.path())
+}
+
+/// Gives a navmesh saved under another name the name the game reads (`navmesh.nm`). Returns the
+/// old name when it renamed one.
+pub fn adopt_navmesh(dir: &Path) -> Result<Option<String>> {
+    let Some(found) = find_navmesh(dir) else { return Ok(None) };
+    let name = found.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    if name.eq_ignore_ascii_case("navmesh.nm") {
+        return Ok(None);
+    }
+    std::fs::rename(&found, dir.join("navmesh.nm")).with_context(|| format!("Could not rename the navmesh {}", found.display()))?;
+    Ok(Some(name))
+}
+
 pub fn write_configs(w: &World, target: &Path, has_navmesh: bool) -> Result<()> {
     let id = &w.meta.map_id;
     let world = world_config_text(w, target.parent(), has_navmesh);
@@ -1101,7 +1137,11 @@ fn run_within(w: &World, db: &ModelDb, opts: &ExportOptions, job: &Job, max_mate
     }
     if opts.config {
         job.stage("Writing configs");
-        let nm = target.join("navmesh").join("navmesh.nm").is_file();
+        let nav = target.join("navmesh");
+        if let Some(old) = adopt_navmesh(&nav)? {
+            job.log(format!("The navmesh saved as {old} is renamed navmesh.nm, the name the game reads."));
+        }
+        let nm = nav.join("navmesh.nm").is_file();
         if !nm {
             report.warnings.push("No navmesh yet: the game spawns no infected and no animals until navmesh.nm is generated (Build > Generate navmesh).".to_string());
         }
@@ -1168,6 +1208,24 @@ pub fn write_source(w: &World, db: &ModelDb, dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_navmesh_saved_under_another_name_is_renamed_for_the_game() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        std::fs::write(dir.join("config.cpp"), "class CfgPatches {};").unwrap();
+        assert_eq!(find_navmesh(dir), None);
+        assert_eq!(adopt_navmesh(dir).unwrap(), None);
+        // NavMeshGenerator saved it without the extension.
+        std::fs::write(dir.join("balticrus"), b"TESM\x09\0\0\0rest of the mesh").unwrap();
+        assert_eq!(find_navmesh(dir), Some(dir.join("balticrus")));
+        assert_eq!(adopt_navmesh(dir).unwrap().as_deref(), Some("balticrus"));
+        assert!(dir.join("navmesh.nm").is_file() && !dir.join("balticrus").exists());
+        assert!(dir.join("config.cpp").is_file(), "other files stay");
+        // Once it has its name there is nothing more to do.
+        assert_eq!(adopt_navmesh(dir).unwrap(), None);
+        assert_eq!(find_navmesh(dir), Some(dir.join("navmesh.nm")));
+    }
 
     #[test]
     fn the_game_mask_is_what_the_exported_tiles_hold() {
