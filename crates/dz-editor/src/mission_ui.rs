@@ -2263,6 +2263,38 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
             row(ui, &t("Infected in a zone"), |ui| { ui.add(theme::ValueField::new(&mut s.infected_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("dmin and dmax of each zone: 1 is as on Chernarus.")); });
+            ui.add_space(4.0);
+            ui.label(RichText::new(icons::with(icons::STACK, &t("Tiers"))).color(theme::pal().text_dim));
+            let tiers = s.tiers.names.len();
+            if tiers == 0 {
+                ui.label(RichText::new(t("The mission has no Tier value flags in cfglimitsdefinition.xml.")).small().color(theme::pal().text_dim));
+            } else {
+                let names: Vec<String> = s.tiers.names.iter().map(|(_, n)| n.clone()).collect();
+                theme::check_row(ui, &mut s.tiers.on, tf("Paint the tiers into areaflags.map: {0}", &[&names.join(", ")])).on_hover_text(t("Each cell of the map gets one tier as its value flag, so the loot of each tier spawns there. Tiers painted by hand are replaced; other value flags (Unique) stay."));
+                if s.tiers.on {
+                    row(ui, &t("Count from"), |ui| {
+                        let choices: Vec<(mission::auto::tiers::Start, String, String)> = mission::auto::tiers::Start::ALL.iter().map(|k| (*k, t(k.label()), t(k.hint()))).collect();
+                        theme::segmented(ui, &mut s.tiers.start, &choices);
+                    });
+                    if tiers >= 4 {
+                        let top = names.last().cloned().unwrap_or_default();
+                        if theme::check_row(ui, &mut s.tiers.bases, tf("{0} round big military bases far from the start", &[&top])).on_hover_text(t("As Tier4 on Chernarus: the north-west airfield and Tisy. Off makes it the farthest band.")).changed() {
+                            s.tiers.reset_shares(tiers);
+                        }
+                        if s.tiers.bases {
+                            row(ui, &t("Round the base"), |ui| { ui.add(theme::ValueField::new(&mut s.tiers.base_radius, 50.0..=2000.0).suffix(" m")); });
+                        }
+                    }
+                    let bands = s.tiers.bands(tiers);
+                    if s.tiers.shares.len() != bands {
+                        s.tiers.reset_shares(tiers);
+                    }
+                    for (i, name) in names.iter().take(bands).enumerate() {
+                        row(ui, name, |ui| { ui.add(theme::ValueField::new(&mut s.tiers.shares[i], 0.0..=100.0).suffix(" %")).on_hover_text(t("Share of the land, from the start outwards. The shares are taken against their sum.")); });
+                    }
+                    row(ui, &t("Smooth edges"), |ui| { ui.add(theme::ValueField::new(&mut s.tiers.smooth, 0.0..=5000.0).suffix(" m")).on_hover_text(t("How far the edges between the tiers are smoothed, so that they are soft curves and not the line of the coast.")); });
+                }
+            }
             if !missing.is_empty() {
                 ui.label(RichText::new(tf("Not in db/events.xml, so they get no spawns: {0}. A mission made with the economy of the game has them.", &[&missing.join(", ")])).small().color(theme::pal().warn));
             }
@@ -2291,7 +2323,7 @@ fn make_zones(app: &mut App) {
     }
     let layout = mission::auto::Layout::of(&doc.world, Some(&app.db));
     let plan = mission::auto::plan(&doc.world, &layout, &s);
-    if plan.spawns.is_empty() && plan.zone_count() == 0 && plan.event_count() == 0 && plan.infected.is_empty() {
+    if plan.spawns.is_empty() && plan.zone_count() == 0 && plan.event_count() == 0 && plan.infected.is_empty() && plan.tiers.is_none() {
         app.warn(t("The map has no room for these zones: no land, or no forest, fields, villages or roads for what is ticked."));
         return;
     }
@@ -2301,13 +2333,17 @@ fn make_zones(app: &mut App) {
     app.mission.shown.insert(PlaceKind::Territory);
     app.mission.shown.insert(PlaceKind::EventSpawn);
     let (groups, zones, infected, events) = (plan.spawns.len().to_string(), plan.zone_count().to_string(), plan.infected.len().to_string(), plan.event_count().to_string());
-    app.info(if plan.spawns.is_empty() {
+    let mut said = if plan.spawns.is_empty() {
         tf("{0} territory zones, {1} infected zones and {2} event spawns made", &[&zones, &infected, &events])
     } else if plan.on_coast {
         tf("{0} spawn groups along the coast, {1} territory zones, {2} infected zones and {3} event spawns made", &[&groups, &zones, &infected, &events])
     } else {
         tf("{0} spawn groups along the edge of the map, {1} territory zones, {2} infected zones and {3} event spawns made", &[&groups, &zones, &infected, &events])
-    });
+    };
+    if let Some(tm) = &plan.tiers {
+        said.push_str(&tf("; {0} tiers painted, counted from: {1}", &[&tm.bits.len().to_string(), &t(tm.start.label())]));
+    }
+    app.info(said);
 }
 
 /// Records a change of the whole mission whose state before is `before`.
@@ -3998,7 +4034,13 @@ pub fn script(app: &mut App, arg: &str) {
     let (cmd, rest) = (it.next().unwrap_or(""), it.next().unwrap_or("").trim());
     match cmd {
         "new" => new_mission(app),
-        "zones" => make_zones(app),
+        // `zones tiers` also paints the tiers.
+        "zones" => {
+            if rest == "tiers" {
+                app.mission.auto.tiers.on = true;
+            }
+            make_zones(app)
+        }
         // A mission with the economy of a world of the game, such as chernarusplus.
         "newgame" => new_mission_from_game(app, rest),
         "import" => import_from(app, rest.into(), false),

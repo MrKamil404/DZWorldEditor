@@ -31,6 +31,7 @@
 //! * `zombie_territories` (`ZombieTest`) holds infected, not animals.
 pub mod events;
 pub mod infected;
+pub mod tiers;
 
 pub use events::{EventKind, EventPlan, OwnEvent, Place, EVENTS, OWN_PLACES};
 use super::xml::{fmt_num, Element, Node};
@@ -677,6 +678,8 @@ pub struct Settings {
     pub infected: Vec<String>,
     /// Infected in each zone against the numbers of Chernarus.
     pub infected_density: f32,
+    /// Tiers painted into the value flags of `areaflags.map`.
+    pub tiers: tiers::TierSettings,
     /// Events of the mission that are not in [`EVENTS`]; ticked ones are in `events`.
     pub own_events: Vec<OwnEvent>,
     /// Animals of the mission that are not in [`KINDS`]; ticked ones are in `animals`.
@@ -703,6 +706,7 @@ impl Default for Settings {
             seed: 1,
             infected: infected::INFECTED.iter().map(|k| k.event.to_string()).collect(),
             infected_density: 1.0,
+            tiers: Default::default(),
             own_events: Vec::new(),
             own_animals: Vec::new(),
             found: None,
@@ -715,6 +719,7 @@ impl Settings {
     /// guess at where they go, and ticks the animals the mission has. Choices made for them
     /// stay as long as the mission keeps the same events and animals.
     pub fn sync(&mut self, m: &Mission) {
+        self.tiers.sync(m);
         let events = events::own_events(m);
         let (animals, used) = own_animals(m);
         let found: Vec<String> = events.iter().map(|e| format!("e:{}", e.event)).chain(animals.iter().map(|a| format!("a:{}", a.file))).chain(used.iter().map(|f| format!("u:{f}"))).collect();
@@ -919,6 +924,7 @@ pub struct Plan {
     /// The spawns of each event.
     pub events: Vec<EventPlan>,
     pub infected: Vec<infected::InfectedZone>,
+    pub tiers: Option<tiers::TierMap>,
 }
 
 /// The territories worked out for the animals of one file.
@@ -982,6 +988,9 @@ pub fn plan(w: &World, layout: &Layout, s: &Settings) -> Plan {
         .collect();
     out.events = events::plan(w, layout, s);
     out.infected = infected::plan(layout, s);
+    // Tiers count from the spawns just made, else from those of the mission.
+    let fresh: Vec<[f32; 2]> = out.spawns.iter().flat_map(|g| g.fresh.iter().copied()).collect();
+    out.tiers = tiers::plan(layout, &w.meta, &s.tiers, if fresh.is_empty() { &s.tiers.spawns } else { &fresh });
     out
 }
 
@@ -1177,6 +1186,9 @@ pub fn apply(m: &mut Mission, plan: &Plan, replace: bool) -> Vec<MissionEdit> {
     let mut edits = Vec::new();
     events::apply(m, &plan.events, replace, &mut edits);
     infected::apply(m, &plan.infected, replace, &mut edits);
+    if let Some(t) = &plan.tiers {
+        tiers::apply(m, t, &mut edits);
+    }
     if !plan.spawns.is_empty() {
         let file = m.key("cfgplayerspawnpoints.xml").unwrap_or_else(|| "cfgplayerspawnpoints.xml".into());
         edits.push(file_edit(m, &file, |m| {
@@ -1411,6 +1423,7 @@ pub(crate) mod tests {
                 .collect(),
             events: Vec::new(),
             infected: Vec::new(),
+            tiers: None,
         };
         assert!(plan.zone_count() > 0);
         let edits = apply(&mut m, &plan, true);

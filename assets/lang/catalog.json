@@ -17988,5 +17988,85 @@
   "pl": "Utworzono {0} stref terytoriów, {1} stref zarażonych i {2} spawnów zdarzeń",
   "de": "{0} Territoriumszonen, {1} Infizierten-Zonen und {2} Ereignis-Spawns erstellt",
   "ru": "Создано зон территорий: {0}, зон заражённых: {1}, точек событий: {2}"
+ },
+ "The coast if the map has sea, else the player spawns of the mission, else the edge of the map.": {
+  "pl": "Wybrzeże, jeśli mapa ma morze, w przeciwnym razie spawny graczy z misji, a bez nich krawędź mapy.",
+  "de": "Die Küste, wenn die Karte Meer hat, sonst die Spieler-Spawns der Mission, sonst der Kartenrand.",
+  "ru": "Побережье, если на карте есть море, иначе точки появления игроков миссии, иначе край карты."
+ },
+ "Tier1 along the sea, the higher tiers further inland, as on Chernarus.": {
+  "pl": "Tier1 wzdłuż morza, wyższe tiery dalej w głąb lądu, jak na Czarnorusi.",
+  "de": "Tier1 am Meer, die höheren Tiers weiter im Landesinneren, wie in Chernarus.",
+  "ru": "Tier1 вдоль моря, более высокие тиры дальше вглубь суши, как в Чернаруси."
+ },
+ "Map edge": {
+  "pl": "Krawędź mapy",
+  "de": "Kartenrand",
+  "ru": "Край карты"
+ },
+ "Tier1 along the edge of the map, the higher tiers towards the middle.": {
+  "pl": "Tier1 wzdłuż krawędzi mapy, wyższe tiery w stronę środka.",
+  "de": "Tier1 am Kartenrand, die höheren Tiers zur Mitte hin.",
+  "ru": "Tier1 вдоль края карты, более высокие тиры ближе к центру."
+ },
+ "Tier1 round the fresh player spawns, the higher tiers further away from them.": {
+  "pl": "Tier1 wokół spawnów świeżych graczy, wyższe tiery dalej od nich.",
+  "de": "Tier1 um die Spawns neuer Spieler, die höheren Tiers weiter davon entfernt.",
+  "ru": "Tier1 вокруг точек появления новых игроков, более высокие тиры дальше от них."
+ },
+ "; {0} tiers painted, counted from: {1}": {
+  "pl": "; namalowano {0} tierów, liczone od: {1}",
+  "de": "; {0} Tiers gemalt, gezählt ab: {1}",
+  "ru": "; нарисовано тиров: {0}, отсчёт от: {1}"
+ },
+ "As Tier4 on Chernarus: the north-west airfield and Tisy. Off makes it the farthest band.": {
+  "pl": "Jak Tier4 na Czarnorusi: lotnisko północno-zachodnie i Tisy. Wyłączone robi z niego najdalszy pas.",
+  "de": "Wie Tier4 in Chernarus: der Nordwest-Flugplatz und Tisy. Aus macht ihn zum äußersten Band.",
+  "ru": "Как Tier4 в Чернаруси: северо-западный аэродром и Тисы. Если выключено, это самая дальняя полоса."
+ },
+ "Count from": {
+  "pl": "Licz od",
+  "de": "Zählen ab",
+  "ru": "Отсчёт от"
+ },
+ "Each cell of the map gets one tier as its value flag, so the loot of each tier spawns there. Tiers painted by hand are replaced; other value flags (Unique) stay.": {
+  "pl": "Każda komórka mapy dostaje jeden tier jako flagę wartości, więc tam pojawia się loot tego tieru. Tiery namalowane ręcznie zostaną zastąpione; inne flagi wartości (Unique) zostają.",
+  "de": "Jede Zelle der Karte bekommt einen Tier als Wertflag, damit dort die Beute dieses Tiers spawnt. Von Hand gemalte Tiers werden ersetzt; andere Wertflags (Unique) bleiben.",
+  "ru": "Каждая клетка карты получает один тир как флаг ценности, и там появляется лут этого тира. Нарисованные вручную тиры заменяются; другие флаги ценности (Unique) остаются."
+ },
+ "How far the edges between the tiers are smoothed, so that they are soft curves and not the line of the coast.": {
+  "pl": "Na jakiej odległości wygładzane są granice między tierami, żeby były łagodnymi łukami, a nie linią brzegu.",
+  "de": "Wie weit die Grenzen zwischen den Tiers geglättet werden, damit sie weiche Kurven sind und nicht der Küstenlinie folgen.",
+  "ru": "На каком расстоянии сглаживаются границы между тирами, чтобы они были плавными кривыми, а не линией берега."
+ },
+ "Paint the tiers into areaflags.map: {0}": {
+  "pl": "Namaluj tiery w areaflags.map: {0}",
+  "de": "Tiers in areaflags.map malen: {0}",
+  "ru": "Нарисовать тиры в areaflags.map: {0}"
+ },
+ "Round the base": {
+  "pl": "Wokół bazy",
+  "de": "Um die Basis",
+  "ru": "Вокруг базы"
+ },
+ "Share of the land, from the start outwards. The shares are taken against their sum.": {
+  "pl": "Udział w powierzchni lądu, od punktu startu na zewnątrz. Udziały są liczone względem ich sumy.",
+  "de": "Anteil an der Landfläche, vom Start nach außen. Die Anteile werden gegen ihre Summe gerechnet.",
+  "ru": "Доля площади суши, от старта наружу. Доли считаются относительно их суммы."
+ },
+ "The mission has no Tier value flags in cfglimitsdefinition.xml.": {
+  "pl": "Misja nie ma flag wartości Tier w cfglimitsdefinition.xml.",
+  "de": "Die Mission hat keine Tier-Wertflags in cfglimitsdefinition.xml.",
+  "ru": "В миссии нет флагов ценности Tier в cfglimitsdefinition.xml."
+ },
+ "Tiers": {
+  "pl": "Tiery",
+  "de": "Tiers",
+  "ru": "Тиры"
+ },
+ "{0} round big military bases far from the start": {
+  "pl": "{0} wokół dużych baz wojskowych daleko od startu",
+  "de": "{0} um große Militärbasen weit vom Start",
+  "ru": "{0} вокруг больших военных баз далеко от старта"
  }
 }

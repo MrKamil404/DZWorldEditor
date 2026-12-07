@@ -74,6 +74,20 @@ looks like: its sea, forests, fields, buildings and roads. One click is one step
   and big military bases inland `InfectedArmyHard`. On Chernarus this gives about as many zones
   of each kind as the game's own (840 against 768). **Infected in a zone** sets their `dmin` and
   `dmax`: 1 is as on Chernarus. Kinds the mission has no event for are left out and listed.
+* **Tiers** (off at first): paints the `Tier` value flags of the mission (`Tier1` to `Tier4` as
+  `cfglimitsdefinition.xml` lists them) into `areaflags.map`, so that the loot of each tier spawns
+  in its part of the map. Each cell gets one tier; tiers painted by hand are replaced, other value
+  flags such as `Unique` stay.
+  * **Count from**: the coast (Tier1 along the sea, higher tiers further inland, as on
+    Chernarus), the edge of the map, or the fresh player spawns. **Auto** takes the coast, or the
+    spawns on a map without sea.
+  * Each tier is a band with its **share of the land**, from the start outwards (Chernarus:
+    20 %, 38 %, 42 %). With four tiers or more, the highest one goes round the **big military
+    bases** far from the start instead (as Tier4 round the north-west airfield and Tisy), within
+    **Round the base** metres of their buildings.
+  * **Smooth edges** makes the borders between the bands soft curves instead of the line of the
+    coast. On Chernarus the result has the same tier as the game's own on three quarters of the
+    land.
 * **Events**: spawn positions in `cfgeventspawns.xml` for the events of `db/events.xml`:
   * helicopter crashes on clearings and fields near a road, away from towns;
   * military convoys on roads outside towns: 4 to 6 wrecks one after another along the road, as a
