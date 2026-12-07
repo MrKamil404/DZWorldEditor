@@ -72,6 +72,22 @@ the navmesh under another name (NavMeshGenerator often leaves out `.nm`), the bu
   right at its edge. Small woods count too. Animals drink at ponds, lakes and rivers, not at the
   sea, and no zone reaches into the water or onto the beach.
   **Wolves and bears** makes more or fewer of them than of the other animals.
+* **Where it lives**: next to each animal a habitat preset says where its territories lie and
+  where it feeds and rests. Every animal of the game has its own, chosen from field studies of
+  the real animal; pick another one for any animal, including the animals of a mod:
+  * **Forest and its edge** (red deer), **Woods and fields** (roe deer), **Forest by water**
+    (wild boar), **Remote forest** (wolves), **Mountain forest** (bears);
+  * **Pastures by villages** (cattle), **Hill pastures** (sheep and goats), **Farmyards** (pigs),
+    **In villages** (hens), **Fields and meadows** (hares), **Edges and scrub** (foxes);
+  * for animals of mods and other maps: **Rocky highland** (mouflons, wild goats),
+    **Open country** (reindeer, bison), **Riverbanks and wetlands** (monitor lizards, beavers)
+    and **Edges of towns** (stray dogs).
+
+  An animal of a mod gets a guess from its name (a mouflon the rocky highland, a reindeer the
+  open country), else the habitat of the animal it is laid out like. Each habitat lists the
+  places it likes best first; where the map has none of them near a territory, the next ones
+  are used. Forest habitats get as many herds for the forest of the map as Chernarus has for
+  its forest.
 * **Infected**: zones in `env/zombie_territories.xml` over the buildings of the map, a territory
   for each kind, as the game has them. What a building is comes from the folder of its model:
   * **Towns** (`InfectedCity`): blocks of flats, tenements and shops;

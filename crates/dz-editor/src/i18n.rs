@@ -213,6 +213,7 @@ mod tests {
             .chain(dz_core::mission::auto::OWN_PLACES.iter().map(|p| p.label()))
             .chain(dz_core::mission::auto::infected::INFECTED.iter().flat_map(|k| [k.label, k.over]))
             .chain(dz_core::mission::auto::tiers::Start::ALL.iter().flat_map(|k| [k.label(), k.hint()]))
+            .chain(dz_core::mission::auto::habitat::HABITATS.iter().flat_map(|h| [h.label, h.about]))
             .chain(dz_core::mission::auto::Preset::ALL.iter().flat_map(|p| [p.name(), p.summary()]))
             .chain(crate::commands::names().map(|n| -> &str { n }))
             .chain(["Road signs", "Road markings", "On the ground", "On a bridge", "Through a tunnel", "Bridge or tunnel"])

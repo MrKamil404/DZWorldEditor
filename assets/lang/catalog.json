@@ -15125,8 +15125,8 @@
   "ru": "Альпийский луг"
  },
  "Mountain forest": {
-  "de": "Bergwald",
   "pl": "Las górski",
+  "de": "Bergwald",
   "ru": "Горный лес"
  },
  "Scree": {
@@ -17849,11 +17849,6 @@
   "de": "Auf dem Meer vor der Küste",
   "ru": "В море у берега"
  },
- "Animals of the mission, laid out like:": {
-  "pl": "Zwierzęta misji, rozmieszczone jak:",
-  "de": "Tiere der Mission, verteilt wie:",
-  "ru": "Животные миссии, размещаются как:"
- },
  "Events of the mission:": {
   "pl": "Eventy misji:",
   "de": "Ereignisse der Mission:",
@@ -18113,5 +18108,165 @@
   "pl": "Mapa nie ma jeszcze navmesha, więc gra nie wystawia zombie ani zwierząt. Wygeneruj go raz; następny build go spakuje.",
   "de": "Die Karte hat noch kein Navmesh, daher erzeugt das Spiel keine Infizierten und keine Tiere. Erstelle es einmal; der nächste Build packt es ein.",
   "ru": "У карты ещё нет навмеша, поэтому игра не создаёт заражённых и животных. Сгенерируйте его один раз; следующая сборка его упакует."
+ },
+ "Animals of the mission: whose zones they need and where they live": {
+  "pl": "Zwierzęta misji: czyich stref potrzebują i gdzie żyją",
+  "de": "Tiere der Mission: wessen Zonen sie brauchen und wo sie leben",
+  "ru": "Животные миссии: чьи зоны им нужны и где они живут"
+ },
+ "{0} (its own)": {
+  "pl": "{0} (własne)",
+  "de": "{0} (eigenes)",
+  "ru": "{0} (своё)"
+ },
+ "Where it lives: {0}": {
+  "pl": "Gdzie żyje: {0}",
+  "de": "Wo es lebt: {0}",
+  "ru": "Где живёт: {0}"
+ },
+ "Forest and its edge": {
+  "pl": "Las i jego skraj",
+  "de": "Wald und Waldrand",
+  "ru": "Лес и опушка"
+ },
+ "Rest in the forest, feed on the meadows at its edge. Red deer.": {
+  "pl": "Odpoczywa w lesie, żeruje na łąkach przy jego skraju. Jeleń szlachetny.",
+  "de": "Ruht im Wald, äst auf den Wiesen am Waldrand. Rothirsch.",
+  "ru": "Отдыхает в лесу, кормится на лугах у опушки. Благородный олень."
+ },
+ "Woods and fields": {
+  "pl": "Zagajniki i pola",
+  "de": "Wäldchen und Felder",
+  "ru": "Перелески и поля"
+ },
+ "Small woods, hedges and the fields round them. Roe deer.": {
+  "pl": "Małe lasy, żywopłoty i pola wokół nich. Sarna.",
+  "de": "Kleine Wälder, Hecken und die Felder darum. Reh.",
+  "ru": "Небольшие леса, живые изгороди и поля вокруг. Косуля."
+ },
+ "Forest by water": {
+  "pl": "Las przy wodzie",
+  "de": "Wald am Wasser",
+  "ru": "Лес у воды"
+ },
+ "Forest near ponds, lakes and rivers, feeding at its edge. Wild boar.": {
+  "pl": "Las blisko stawów, jezior i rzek, żerowanie na jego skraju. Dzik.",
+  "de": "Wald nahe an Teichen, Seen und Flüssen, Nahrungssuche am Waldrand. Wildschwein.",
+  "ru": "Лес у прудов, озёр и рек, кормёжка на опушке. Кабан."
+ },
+ "Remote forest": {
+  "pl": "Odludny las",
+  "de": "Abgelegener Wald",
+  "ru": "Глухой лес"
+ },
+ "Deep forest far from towns and roads, hunting over wild land. Wolves.": {
+  "pl": "Głęboki las daleko od miast i dróg, polowanie na dzikich terenach. Wilki.",
+  "de": "Tiefer Wald fern von Städten und Straßen, Jagd im wilden Land. Wölfe.",
+  "ru": "Глубокий лес вдали от городов и дорог, охота на диких землях. Волки."
+ },
+ "High, steep forest far from people. Bears.": {
+  "pl": "Wysoko położony, stromy las z dala od ludzi. Niedźwiedzie.",
+  "de": "Hoher, steiler Wald fern von Menschen. Bären.",
+  "ru": "Высокий крутой лес вдали от людей. Медведи."
+ },
+ "Pastures by villages": {
+  "pl": "Pastwiska przy wsiach",
+  "de": "Weiden bei Dörfern",
+  "ru": "Пастбища у деревень"
+ },
+ "Meadows near villages and farms. Cattle.": {
+  "pl": "Łąki blisko wsi i gospodarstw. Krowy.",
+  "de": "Wiesen nahe Dörfern und Höfen. Rinder.",
+  "ru": "Луга рядом с деревнями и фермами. Коровы."
+ },
+ "Hill pastures": {
+  "pl": "Pastwiska na wzgórzach",
+  "de": "Bergweiden",
+  "ru": "Горные пастбища"
+ },
+ "Open hills and sloping meadows not far from villages. Sheep and goats.": {
+  "pl": "Odkryte wzgórza i łąki na zboczach niedaleko wsi. Owce i kozy.",
+  "de": "Offene Hügel und Hangwiesen nicht weit von Dörfern. Schafe und Ziegen.",
+  "ru": "Открытые холмы и луга на склонах недалеко от деревень. Овцы и козы."
+ },
+ "Farmyards": {
+  "pl": "Podwórza",
+  "de": "Hofplätze",
+  "ru": "Подворья"
+ },
+ "Open ground round the houses of villages and farms. Pigs.": {
+  "pl": "Otwarty teren wokół domów we wsiach i gospodarstwach. Świnie.",
+  "de": "Offenes Gelände um die Häuser von Dörfern und Höfen. Schweine.",
+  "ru": "Открытая земля вокруг домов деревень и ферм. Свиньи."
+ },
+ "In villages": {
+  "pl": "We wsiach",
+  "de": "In Dörfern",
+  "ru": "В деревнях"
+ },
+ "Among the houses. Hens.": {
+  "pl": "Między domami. Kury.",
+  "de": "Zwischen den Häusern. Hühner.",
+  "ru": "Среди домов. Куры."
+ },
+ "Fields and meadows": {
+  "pl": "Pola i łąki",
+  "de": "Felder und Wiesen",
+  "ru": "Поля и луга"
+ },
+ "Open farmland and grassland away from towns. Hares.": {
+  "pl": "Otwarte pola uprawne i łąki z dala od miast. Zające.",
+  "de": "Offenes Ackerland und Grasland fern von Städten. Hasen.",
+  "ru": "Открытые пашни и луга вдали от городов. Зайцы."
+ },
+ "Edges and scrub": {
+  "pl": "Skraje i zarośla",
+  "de": "Ränder und Gebüsch",
+  "ru": "Опушки и кустарники"
+ },
+ "Forest edges, bushes and hedges. Foxes.": {
+  "pl": "Skraje lasów, krzaki i żywopłoty. Lisy.",
+  "de": "Waldränder, Büsche und Hecken. Füchse.",
+  "ru": "Опушки, кусты и живые изгороди. Лисы."
+ },
+ "Rocky highland": {
+  "pl": "Skaliste wyżyny",
+  "de": "Felsiges Hochland",
+  "ru": "Скалистое нагорье"
+ },
+ "High, steep ground with few trees. Mouflons, wild goats, chamois.": {
+  "pl": "Wysoki, stromy teren z niewieloma drzewami. Muflony, dzikie kozy, kozice.",
+  "de": "Hohes, steiles Gelände mit wenigen Bäumen. Mufflons, Wildziegen, Gämsen.",
+  "ru": "Высокая крутая местность с редкими деревьями. Муфлоны, дикие козы, серны."
+ },
+ "Open country": {
+  "pl": "Otwarte przestrzenie",
+  "de": "Offenes Land",
+  "ru": "Открытая местность"
+ },
+ "Wide open land with sparse woods, far from towns. Reindeer, bison.": {
+  "pl": "Rozległy otwarty teren z rzadkimi lasami, daleko od miast. Renifery, żubry.",
+  "de": "Weites offenes Land mit lichten Wäldern, fern von Städten. Rentiere, Bisons.",
+  "ru": "Обширная открытая местность с редкими лесами, вдали от городов. Северные олени, бизоны."
+ },
+ "Riverbanks and wetlands": {
+  "pl": "Brzegi rzek i mokradła",
+  "de": "Flussufer und Feuchtgebiete",
+  "ru": "Берега рек и болота"
+ },
+ "Flat land by ponds, lakes and rivers. Monitor lizards, beavers, ducks.": {
+  "pl": "Płaski teren przy stawach, jeziorach i rzekach. Warany, bobry, kaczki.",
+  "de": "Flaches Land an Teichen, Seen und Flüssen. Warane, Biber, Enten.",
+  "ru": "Ровная местность у прудов, озёр и рек. Вараны, бобры, утки."
+ },
+ "Edges of towns": {
+  "pl": "Obrzeża miast",
+  "de": "Stadtränder",
+  "ru": "Окраины городов"
+ },
+ "Yards and waste ground round towns and villages. Stray dogs.": {
+  "pl": "Podwórza i nieużytki wokół miast i wsi. Bezpańskie psy.",
+  "de": "Höfe und Brachland um Städte und Dörfer. Streunende Hunde.",
+  "ru": "Дворы и пустыри вокруг городов и деревень. Бродячие собаки."
  }
 }

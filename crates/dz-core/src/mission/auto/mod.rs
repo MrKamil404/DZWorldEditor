@@ -34,6 +34,7 @@
 //!   map with less forest gets as many of them for its forest, not for its land. Their `Water`
 //!   zones lie at ponds, lakes and rivers, never at the sea, and no zone reaches into the water.
 pub mod events;
+pub mod habitat;
 pub mod infected;
 pub mod tiers;
 
@@ -58,6 +59,8 @@ const TOWN: u16 = 6;
 pub const ISLAND_KM2: f32 = 4.0;
 /// Steepest ground, in degrees, a player spawns on.
 const SPAWN_SLOPE: f32 = 15.0;
+/// Habitat of an animal nothing is known about.
+const HABITAT_FALLBACK: &str = "fields";
 /// Share of the land of Chernarus that is forest ([`FOREST`] trees and bushes a hectare).
 const CHERNARUS_FOREST: f32 = 0.61;
 
@@ -84,6 +87,10 @@ pub struct Layout {
     pub fresh_dist: Vec<f32>,
     /// Metres to the forest.
     pub forest_dist: Vec<f32>,
+    /// Metres into the forest: to the nearest cell that is not forest.
+    pub inside: Vec<f32>,
+    /// How high the cell lies among the land of the map: 0 the lowest, 1 the highest.
+    pub high: Vec<f32>,
     /// Metres to a town or village.
     pub town_dist: Vec<f32>,
     /// Metres to a road.
@@ -111,16 +118,36 @@ pub struct Layout {
 pub enum Spot {
     /// In the forest.
     Forest,
+    /// At least 150 m inside the forest.
+    DeepForest,
+    /// Forest in the upper half of the land or on a slope.
+    HighForest,
+    /// Forest at most 600 m from a pond, lake or river.
+    WetForest,
     /// Open ground at most 75 m from the forest.
     ForestEdge,
+    /// Fields and meadows at most 300 m from the forest: the mix of woods and fields.
+    Mosaic,
+    /// Bushes, hedges and sparse woods.
+    Scrub,
     /// Fields and meadows: few trees, no buildings, gentle slopes.
     Open,
-    /// Dry land at most 80 m from water.
+    /// Open hills: the upper part of the land or sloping meadows.
+    Hills,
+    /// High, steep, rocky ground with few trees.
+    Highland,
+    /// Dry land at most 80 m from a pond, lake or river.
     Water,
+    /// Flat land at most 150 m from a pond, lake or river.
+    Wetland,
     /// Among buildings.
     Houses,
+    /// Open ground round the houses of villages and farms.
+    Yard,
     /// Any land that is not too steep and has no buildings.
     Wild,
+    /// Wild land at least 1 km from towns and 150 m from roads.
+    Remote,
 }
 
 impl Layout {
@@ -271,6 +298,15 @@ impl Layout {
         let dist = |s: &[bool]| crate::analysis::distance_field(s, cols, rows, cell);
         let pieces = land_pieces(&sea, cols, rows, ((ISLAND_KM2 * 1e6) / (cell * cell)) as usize);
         let land = pieces.iter().filter(|s| **s > 0).count() as f32 * cell * cell / 1e6;
+        // How high each cell lies among the land.
+        let heights: Vec<f32> = (0..n).into_par_iter().map(|c| {
+            let (x, z) = centre(c);
+            w.height.sample(x, z)
+        }).collect();
+        let mut sorted: Vec<f32> = heights.iter().zip(&sea).filter(|(_, s)| !**s).map(|(h, _)| *h).collect();
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        let high: Vec<f32> = heights.par_iter().map(|h| sorted.partition_point(|v| v < h) as f32 / sorted.len().max(1) as f32).collect();
+        let not_forest: Vec<bool> = forest.iter().map(|f| !*f).collect();
         Layout {
             cols,
             rows,
@@ -279,6 +315,8 @@ impl Layout {
             water_dist: dist(&wet),
             fresh_dist: dist(&fresh),
             forest_dist: dist(&forest),
+            inside: dist(&not_forest),
+            high,
             town_dist: dist(&towns),
             road_dist: dist(&has_road),
             shore_dist: dist(&land_cells),
@@ -306,8 +344,20 @@ impl Layout {
         }
         let (t, h, sl) = (self.trees[c], self.houses[c], self.slope[c]);
         let wild = h < 2;
+        let forest = t >= FOREST && sl <= 35.0;
+        let high = self.high.get(c).copied().unwrap_or(0.0);
         match s {
-            Spot::Forest => t >= FOREST && sl <= 35.0,
+            Spot::Forest => forest,
+            Spot::DeepForest => forest && self.inside.get(c).copied().unwrap_or(0.0) >= 150.0,
+            Spot::HighForest => forest && (high >= 0.5 || sl >= 12.0),
+            Spot::WetForest => forest && self.fresh_dist[c] <= 600.0,
+            Spot::Mosaic => t < FOREST * 0.5 && wild && sl <= 25.0 && self.forest_dist[c] <= 300.0 && self.sea_dist[c] >= 150.0,
+            Spot::Scrub => (FOREST * 0.25..FOREST).contains(&t) && wild && sl <= 30.0 && self.sea_dist[c] >= 100.0,
+            Spot::Hills => t < FOREST * 0.5 && wild && sl <= 30.0 && (high >= 0.6 || sl >= 8.0) && self.sea_dist[c] >= 150.0,
+            Spot::Highland => t < FOREST && wild && sl <= 45.0 && (high >= 0.75 || sl >= 18.0) && self.sea_dist[c] >= 150.0,
+            Spot::Wetland => self.fresh_dist[c] <= 150.0 && wild && sl <= 15.0 && self.sea_dist[c] >= 100.0,
+            Spot::Yard => self.town_dist[c] <= 200.0 && h < TOWN && t < FOREST * 0.5 && sl <= 20.0,
+            Spot::Remote => wild && sl <= 30.0 && self.town_dist[c] >= 1000.0 && self.road_dist.get(c).is_none_or(|d| *d >= 150.0) && self.sea_dist[c] >= 100.0,
             // The meadow right at the forest, so that a zone takes in its edge; not the beach.
             Spot::ForestEdge => t < FOREST * 0.5 && wild && sl <= 25.0 && self.forest_dist[c] <= 75.0 && self.sea_dist[c] >= 150.0,
             Spot::Open => t < FOREST * 0.25 && wild && sl <= 20.0 && self.sea_dist[c] >= 100.0,
@@ -381,8 +431,8 @@ impl Layout {
         best.map(|b| b.1)
     }
 
-    /// Cells of the kind `s` within `r` metres of a point.
-    fn near(&self, p: [f32; 2], r: f32, s: Spot) -> Vec<usize> {
+    /// Cells within `r` metres of a point.
+    fn near(&self, p: [f32; 2], r: f32) -> Vec<usize> {
         let rc = (r / self.cell).ceil() as i64;
         let (ci, cj) = ((p[0] / self.cell) as i64, (p[1] / self.cell) as i64);
         let mut out = Vec::new();
@@ -390,7 +440,7 @@ impl Layout {
             for i in (ci - rc).max(0)..=(ci + rc).min(self.cols as i64 - 1) {
                 let c = j as usize * self.cols + i as usize;
                 let q = self.centre(c);
-                if (q[0] - p[0]).hypot(q[1] - p[1]) <= r && self.is(c, s) {
+                if (q[0] - p[0]).hypot(q[1] - p[1]) <= r {
                     out.push(c);
                 }
             }
@@ -451,18 +501,29 @@ fn is_town(k: &KeyPoint) -> bool {
     crate::keypoints::is_town(&k.kind)
 }
 
-/// A kind of zone of a territory: its name, where it goes, how many a territory has and how big
-/// they are.
+/// A kind of zone of a territory: its name, how many a territory has and how big they are.
+/// Where it goes follows from its name and the habitat: `Water` at ponds and rivers, `Rest`
+/// where the animal rests, any other where it feeds.
 #[derive(Clone, Copy, Debug)]
 pub struct ZoneRole {
     pub name: &'static str,
-    pub spot: Spot,
     pub count: (u32, u32),
     pub radius: (f32, f32),
 }
 
-const fn role(name: &'static str, spot: Spot, count: (u32, u32), radius: (f32, f32)) -> ZoneRole {
-    ZoneRole { name, spot, count, radius }
+const fn role(name: &'static str, count: (u32, u32), radius: (f32, f32)) -> ZoneRole {
+    ZoneRole { name, count, radius }
+}
+
+impl ZoneRole {
+    /// Where the zone goes in a habitat.
+    pub fn spots(&self, h: &habitat::Habitat) -> &'static [Spot] {
+        match self.name {
+            "Water" => &[Spot::Water],
+            "Rest" => h.rest,
+            _ => h.feed,
+        }
+    }
 }
 
 /// An animal of the game and how its territories are laid out.
@@ -484,10 +545,8 @@ pub struct Kind {
     pub spacing: f32,
     /// How far from its middle a territory reaches.
     pub range: f32,
-    /// Where the middle of a territory lies.
-    pub home: Spot,
-    /// How far the middle lies from towns and villages, in metres.
-    pub town: (f32, f32),
+    /// The id of its [`habitat::Habitat`] by default.
+    pub habitat: &'static str,
     pub zones: &'static [ZoneRole],
     /// `dmin` and `dmax` of the zones.
     pub dynamic: (i64, i64),
@@ -506,9 +565,8 @@ pub const KINDS: [Kind; 11] = [
         per_km2: 0.193,
         spacing: 1000.0,
         range: 750.0,
-        home: Spot::Forest,
-        town: (500.0, f32::MAX),
-        zones: &[role("Graze", Spot::ForestEdge, (3, 5), (50.0, 165.0)), role("Rest", Spot::Forest, (2, 3), (50.0, 140.0)), role("Water", Spot::Water, (1, 2), (50.0, 120.0))],
+        habitat: "forest_edge",
+        zones: &[role("Graze", (3, 5), (50.0, 165.0)), role("Rest", (2, 3), (50.0, 140.0)), role("Water", (1, 2), (50.0, 120.0))],
         dynamic: (0, 0),
         env: r#"<territory type="Herd" name="Deer" behavior="DZDeerGroupBeh"><file usable="red_deer_territories" /></territory>"#,
     },
@@ -521,9 +579,8 @@ pub const KINDS: [Kind; 11] = [
         per_km2: 0.221,
         spacing: 900.0,
         range: 600.0,
-        home: Spot::Forest,
-        town: (300.0, f32::MAX),
-        zones: &[role("Graze", Spot::ForestEdge, (3, 5), (55.0, 195.0)), role("Rest", Spot::Forest, (2, 3), (50.0, 150.0)), role("Water", Spot::Water, (1, 2), (60.0, 120.0))],
+        habitat: "woods_fields",
+        zones: &[role("Graze", (3, 5), (55.0, 195.0)), role("Rest", (2, 3), (50.0, 150.0)), role("Water", (1, 2), (60.0, 120.0))],
         dynamic: (0, 0),
         env: r#"<territory type="Herd" name="RoeDeer" behavior="DZDeerGroupBeh"><file usable="roe_deer_territories" /></territory>"#,
     },
@@ -536,9 +593,8 @@ pub const KINDS: [Kind; 11] = [
         per_km2: 0.166,
         spacing: 1200.0,
         range: 800.0,
-        home: Spot::Forest,
-        town: (400.0, f32::MAX),
-        zones: &[role("Graze", Spot::ForestEdge, (3, 4), (50.0, 200.0)), role("Rest", Spot::Forest, (2, 3), (50.0, 150.0)), role("Water", Spot::Water, (1, 1), (60.0, 120.0))],
+        habitat: "forest_water",
+        zones: &[role("Graze", (3, 4), (50.0, 200.0)), role("Rest", (2, 3), (50.0, 150.0)), role("Water", (1, 1), (60.0, 120.0))],
         dynamic: (0, 0),
         env: r#"<territory type="Herd" name="WildBoar" behavior="DZDeerGroupBeh"><file usable="wild_boar_territories" /></territory>"#,
     },
@@ -551,9 +607,8 @@ pub const KINDS: [Kind; 11] = [
         per_km2: 0.133,
         spacing: 1200.0,
         range: 1300.0,
-        home: Spot::Forest,
-        town: (800.0, f32::MAX),
-        zones: &[role("HuntingGround", Spot::Wild, (5, 9), (160.0, 300.0)), role("Rest", Spot::Forest, (2, 4), (160.0, 250.0)), role("Water", Spot::Water, (1, 3), (45.0, 90.0))],
+        habitat: "remote_forest",
+        zones: &[role("HuntingGround", (5, 9), (160.0, 300.0)), role("Rest", (2, 4), (160.0, 250.0)), role("Water", (1, 3), (45.0, 90.0))],
         dynamic: (0, 0),
         env: r#"<territory type="Herd" name="Wolf" behavior="DZWolfGroupBeh"><file usable="wolf_territories" /></territory>"#,
     },
@@ -566,9 +621,8 @@ pub const KINDS: [Kind; 11] = [
         per_km2: 0.072,
         spacing: 2000.0,
         range: 1000.0,
-        home: Spot::Forest,
-        town: (1000.0, f32::MAX),
-        zones: &[role("Graze", Spot::Forest, (4, 8), (100.0, 300.0))],
+        habitat: "mountain_forest",
+        zones: &[role("Graze", (4, 8), (100.0, 300.0))],
         dynamic: (0, 0),
         env: r#"<territory type="Herd" name="Bear" behavior="BlissBearGroupBeh"><file usable="bear_territories" /></territory>"#,
     },
@@ -581,9 +635,8 @@ pub const KINDS: [Kind; 11] = [
         per_km2: 0.215,
         spacing: 1000.0,
         range: 450.0,
-        home: Spot::Open,
-        town: (100.0, 900.0),
-        zones: &[role("Graze", Spot::Open, (2, 3), (60.0, 200.0)), role("Rest", Spot::Open, (1, 2), (50.0, 120.0)), role("Water", Spot::Water, (1, 1), (60.0, 120.0))],
+        habitat: "pasture",
+        zones: &[role("Graze", (2, 3), (60.0, 200.0)), role("Rest", (1, 2), (50.0, 120.0)), role("Water", (1, 1), (60.0, 120.0))],
         dynamic: (0, 0),
         env: r#"<territory type="Herd" name="Cow" behavior="DZdomesticGroupBeh"><file usable="cattle_territories" /></territory>"#,
     },
@@ -596,9 +649,8 @@ pub const KINDS: [Kind; 11] = [
         per_km2: 0.171,
         spacing: 900.0,
         range: 300.0,
-        home: Spot::Open,
-        town: (50.0, 600.0),
-        zones: &[role("Graze", Spot::Open, (2, 3), (50.0, 150.0)), role("Rest", Spot::Open, (1, 2), (60.0, 130.0))],
+        habitat: "hill_pasture",
+        zones: &[role("Graze", (2, 3), (50.0, 150.0)), role("Rest", (1, 2), (60.0, 130.0))],
         dynamic: (0, 0),
         env: r#"<territory type="Herd" name="Goat" behavior="DZSheepGroupBeh"><file usable="sheep_goat_territories" /></territory><territory type="Herd" name="Sheep" behavior="DZSheepGroupBeh"><file usable="sheep_goat_territories" /></territory>"#,
     },
@@ -611,9 +663,8 @@ pub const KINDS: [Kind; 11] = [
         per_km2: 0.166,
         spacing: 1100.0,
         range: 270.0,
-        home: Spot::Open,
-        town: (0.0, 300.0),
-        zones: &[role("Graze", Spot::Open, (2, 3), (50.0, 100.0)), role("Rest", Spot::Open, (2, 2), (50.0, 90.0)), role("Water", Spot::Water, (1, 1), (50.0, 80.0))],
+        habitat: "farmyard",
+        zones: &[role("Graze", (2, 3), (50.0, 100.0)), role("Rest", (2, 2), (50.0, 90.0)), role("Water", (1, 1), (50.0, 80.0))],
         dynamic: (0, 0),
         env: r#"<territory type="Herd" name="Pig" behavior="DZSheepGroupBeh"><file usable="pig_territories" /></territory>"#,
     },
@@ -626,9 +677,8 @@ pub const KINDS: [Kind; 11] = [
         per_km2: 0.7,
         spacing: 600.0,
         range: 150.0,
-        home: Spot::Houses,
-        town: (0.0, 100.0),
-        zones: &[role("Zone_hen", Spot::Houses, (1, 4), (75.0, 150.0))],
+        habitat: "village",
+        zones: &[role("Zone_hen", (1, 4), (75.0, 150.0))],
         dynamic: (0, 2),
         env: r#"<territory type="Ambient" name="AmbientHen" behavior="DZAmbientLifeGroupBeh">
 			<file usable="hen_territories" />
@@ -656,9 +706,8 @@ pub const KINDS: [Kind; 11] = [
         per_km2: 4.87,
         spacing: 150.0,
         range: 0.0,
-        home: Spot::Open,
-        town: (100.0, f32::MAX),
-        zones: &[role("Zone_Hare", Spot::Open, (1, 1), (50.0, 50.0))],
+        habitat: "fields",
+        zones: &[role("Zone_Hare", (1, 1), (50.0, 50.0))],
         dynamic: (0, 2),
         env: r#"<territory type="Ambient" name="AmbientHare" behavior="DZAmbientLifeGroupBeh">
 			<file usable="hare_territories" />
@@ -680,9 +729,8 @@ pub const KINDS: [Kind; 11] = [
         per_km2: 2.12,
         spacing: 250.0,
         range: 0.0,
-        home: Spot::ForestEdge,
-        town: (200.0, f32::MAX),
-        zones: &[role("Zone_fox", Spot::ForestEdge, (1, 1), (50.0, 50.0))],
+        habitat: "edges",
+        zones: &[role("Zone_fox", (1, 1), (50.0, 50.0))],
         dynamic: (0, 2),
         env: r#"<territory type="Ambient" name="AmbientFox" behavior="DZAmbientLifeGroupBeh">
 			<file usable="fox_territories" />
@@ -733,6 +781,8 @@ pub struct Settings {
     pub own_events: Vec<OwnEvent>,
     /// Animals of the mission that are not in [`KINDS`]; ticked ones are in `animals`.
     pub own_animals: Vec<OwnAnimal>,
+    /// The habitat chosen for an animal, by its territory file; the others have their own.
+    pub habitats: std::collections::BTreeMap<String, String>,
     /// What [`Settings::sync`] last found in the mission.
     #[serde(skip)]
     pub found: Option<Vec<String>>,
@@ -758,12 +808,33 @@ impl Default for Settings {
             tiers: Default::default(),
             own_events: Vec::new(),
             own_animals: Vec::new(),
+            habitats: Default::default(),
             found: None,
         }
     }
 }
 
 impl Settings {
+    /// Where the animal of a territory file lives: the habitat chosen for it, else its own (an
+    /// animal of a mod: a guess from its name, else that of the animal it is laid out like).
+    pub fn habitat(&self, file: &str) -> &'static habitat::Habitat {
+        if let Some(h) = self.habitats.get(file).and_then(|id| habitat::get(id)) {
+            return h;
+        }
+        habitat::get(self.default_habitat(file)).unwrap_or(&habitat::HABITATS[0])
+    }
+
+    /// The habitat an animal has when none is chosen.
+    pub fn default_habitat(&self, file: &str) -> &'static str {
+        if let Some(k) = KINDS.iter().find(|k| k.file == file) {
+            return k.habitat;
+        }
+        let own = self.own_animals.iter().find(|a| a.file == file);
+        own.and_then(|a| habitat::guess(&a.label).or_else(|| habitat::guess(&a.file)))
+            .or_else(|| own.and_then(|a| a.like.as_deref()).and_then(|l| KINDS.iter().find(|k| k.file == l)).map(|k| k.habitat))
+            .unwrap_or(HABITAT_FALLBACK)
+    }
+
     /// Brings in the events and animals of the mission that are not the game's own, with a
     /// guess at where they go, and ticks the animals the mission has. Choices made for them
     /// stay as long as the mission keeps the same events and animals.
@@ -1032,7 +1103,8 @@ pub fn plan(w: &World, layout: &Layout, s: &Settings) -> Plan {
             // Hens, hares and foxes have one kind of zone, named after the animal.
             let zone = own.filter(|_| k.zones.len() == 1 && k.dynamic != (0, 0)).map(|a| a.zone.clone());
             let color = own.and_then(|a| a.color.clone()).unwrap_or_else(|| k.color.to_string());
-            TerritoryPlan { kind: i, file, own: own.is_some(), zone, color, list: territories(layout, k, density, &mut rng) }
+            let list = territories(layout, k, s.habitat(&file), density, &mut rng);
+            TerritoryPlan { kind: i, file, own: own.is_some(), zone, color, list }
         })
         .collect();
     out.events = events::plan(w, layout, s);
@@ -1141,18 +1213,31 @@ fn spread_dry(l: &Layout, cells: &[usize], spacing: f32, n: usize, taken: &[[f32
     out
 }
 
-fn territories(l: &Layout, k: &Kind, density: f32, rng: &mut StdRng) -> Vec<Vec<Zone>> {
+/// Cells of the first kind of place, then of the next and so on, each kind shuffled, so that
+/// what an animal likes best is taken first and the rest fills in.
+fn by_liking(l: &Layout, spots: &[Spot], keep: impl Fn(usize) -> bool, cells: impl Iterator<Item = usize> + Clone, rng: &mut StdRng) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for s in spots {
+        let mut tier: Vec<usize> = cells.clone().filter(|&c| !seen.contains(&c) && keep(c) && l.is(c, *s)).collect();
+        tier.shuffle(rng);
+        seen.extend(tier.iter().copied());
+        out.extend(tier);
+    }
+    out
+}
+
+fn territories(l: &Layout, k: &Kind, h: &habitat::Habitat, density: f32, rng: &mut StdRng) -> Vec<Vec<Zone>> {
     let mut n = k.per_km2 * l.land_km2 * density.max(0.0);
     // Forest animals: as many for the forest of the map as Chernarus has for its forest.
-    if k.home == Spot::Forest {
+    if h.forest {
         n *= (l.forest_share() / CHERNARUS_FOREST).min(1.0);
     }
     let n = n.round() as usize;
     if n == 0 {
         return Vec::new();
     }
-    let mut homes: Vec<usize> = (0..l.cols * l.rows).filter(|&c| l.is(c, k.home) && l.town_dist[c] >= k.town.0 && l.town_dist[c] <= k.town.1).collect();
-    homes.shuffle(rng);
+    let homes = by_liking(l, h.home, |c| (h.town.0..=h.town.1).contains(&l.town_dist[c]), 0..l.cols * l.rows, rng);
     let centres = spread(l, &homes, k.spacing, n, &[], rng);
     if k.one_territory {
         let r = k.zones[0];
@@ -1162,21 +1247,21 @@ fn territories(l: &Layout, k: &Kind, density: f32, rng: &mut StdRng) -> Vec<Vec<
     let mut out = Vec::new();
     for c in centres {
         let mut zones: Vec<Zone> = Vec::new();
+        let around = l.near(c, k.range);
         for r in k.zones {
             let want = rng.gen_range(r.count.0..=r.count.1) as usize;
-            let mut cells = l.near(c, k.range, r.spot);
-            cells.shuffle(rng);
+            let spots = r.spots(h);
+            let cells = by_liking(l, spots, |_| true, around.iter().copied(), rng);
             let taken: Vec<[f32; 2]> = zones.iter().map(|z| z.at).collect();
             let spacing = (r.radius.0 + r.radius.1) * 0.6;
-            for (p, radius) in spread_dry(l, &cells, spacing, want, &taken, r.radius, r.spot == Spot::Water, rng) {
+            for (p, radius) in spread_dry(l, &cells, spacing, want, &taken, r.radius, r.name == "Water", rng) {
                 // Radii in steps of 2.5 m, as the game's files have them.
                 zones.push(Zone { name: r.name, at: p, r: (radius / 2.5).floor() * 2.5 });
             }
         }
-        // A herd needs somewhere to graze and somewhere to rest.
-        let roles = k.zones.iter().filter(|r| r.spot != Spot::Water && zones.iter().any(|z| z.name == r.name)).count();
-        let needed = k.zones.iter().filter(|r| r.spot != Spot::Water).count();
-        if roles == needed && !zones.is_empty() {
+        // A herd needs somewhere to feed and somewhere to rest.
+        let needed = k.zones.iter().filter(|r| r.name != "Water");
+        if needed.clone().all(|r| zones.iter().any(|z| z.name == r.name)) && !zones.is_empty() {
             out.push(zones);
         }
     }
@@ -1427,6 +1512,9 @@ pub(crate) mod tests {
         let fresh: Vec<bool> = wet.iter().zip(&sea).map(|(w, s)| *w && !*s).collect();
         l.fresh_dist = dist(&fresh);
         l.forest_dist = dist(&forest);
+        l.inside = dist(&forest.iter().map(|f| !*f).collect::<Vec<_>>());
+        // The land rises to the north.
+        l.high = (0..n).map(|c| (c / cols) as f32 / rows as f32).collect();
         l.town_dist = dist(&town);
         l.land = land_pieces(&sea, cols, rows, 100);
         l.land_km2 = 70.0 * 80.0 * cell * cell / 1e6;
@@ -1454,7 +1542,7 @@ pub(crate) mod tests {
         assert_eq!(names.len(), groups.len());
 
         for k in &KINDS {
-            for z in territories(&l, k, 3.0, &mut rng).iter().flatten() {
+            for z in territories(&l, k, habitat::get(k.habitat).unwrap(), 3.0, &mut rng).iter().flatten() {
                 assert!(z.at[1] > 500.0, "{} on the island or in the sea: {z:?}", k.label);
                 // No zone reaches into the sea; only drinking places touch the river.
                 let drink = z.name == "Water";
@@ -1466,7 +1554,7 @@ pub(crate) mod tests {
             }
         }
         let deer = KINDS.iter().find(|k| k.file == "red_deer_territories").unwrap();
-        let herds = territories(&l, deer, 3.0, &mut rng);
+        let herds = territories(&l, deer, habitat::get(deer.habitat).unwrap(), 3.0, &mut rng);
         assert!(!herds.is_empty());
         for h in &herds {
             for z in h.iter().filter(|z| z.name == "Rest") {
@@ -1476,11 +1564,44 @@ pub(crate) mod tests {
             assert!(h.iter().any(|z| z.name == "Graze"));
         }
         let hens = KINDS.iter().find(|k| k.file == "hen_territories").unwrap();
-        for h in territories(&l, hens, 3.0, &mut rng) {
+        for h in territories(&l, hens, habitat::get(hens.habitat).unwrap(), 3.0, &mut rng) {
             for z in h {
                 assert!((1800.0..2200.0).contains(&z.at[0]) && (900.0..1300.0).contains(&z.at[1]), "hens in the village: {z:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_habitat_decides_where_an_animal_lives() {
+        let l = layout();
+        let mut rng = StdRng::seed_from_u64(3);
+        let sheep = KINDS.iter().find(|k| k.file == "sheep_goat_territories").unwrap();
+        // The land rises to the north; the forest is in the north-west, so the bare high
+        // ground is in the north-east.
+        let high = habitat::get("highland").unwrap();
+        let herds = territories(&l, sheep, high, 3.0, &mut rng);
+        assert!(!herds.is_empty());
+        for z in herds.iter().flatten() {
+            let c = l.cell_of(z.at).unwrap();
+            assert!(l.high[c] >= 0.6 && l.trees[c] < FOREST, "on the high ground: {z:?}");
+        }
+        // Hares put in the villages.
+        let hares = KINDS.iter().find(|k| k.file == "hare_territories").unwrap();
+        for z in territories(&l, hares, habitat::get("village").unwrap(), 3.0, &mut rng).iter().flatten() {
+            assert!((1800.0..2200.0).contains(&z.at[0]) && (900.0..1300.0).contains(&z.at[1]), "in the village: {z:?}");
+        }
+        // A choice is kept by the file, an animal of a mod gets a guess from its name.
+        let mut s = Settings::default();
+        assert_eq!(s.habitat("wolf_territories").id, "remote_forest");
+        s.habitats.insert("wolf_territories".into(), "highland".into());
+        assert_eq!(s.habitat("wolf_territories").id, "highland");
+        s.own_animals.push(OwnAnimal { file: "mouflon_territories".into(), label: "Mouflon".into(), like: Some("sheep_goat_territories".into()), zone: "Graze".into(), color: None });
+        s.own_animals.push(OwnAnimal { file: "x_territories".into(), label: "Xyz".into(), like: Some("red_deer_territories".into()), zone: "Graze".into(), color: None });
+        assert_eq!(s.habitat("mouflon_territories").id, "highland");
+        assert_eq!(s.habitat("x_territories").id, "forest_edge", "else like the animal it is laid out like");
+        // An id a newer version wrote falls back to the animal's own.
+        s.habitats.insert("x_territories".into(), "from_the_future".into());
+        assert_eq!(s.habitat("x_territories").id, "forest_edge");
     }
 
     #[test]
@@ -1515,7 +1636,7 @@ pub(crate) mod tests {
             on_coast: true,
             territories: [deer, sheep]
                 .into_iter()
-                .map(|i| TerritoryPlan { kind: i, file: KINDS[i].file.into(), own: false, zone: None, color: KINDS[i].color.into(), list: territories(&l, &KINDS[i], 2.0, &mut rng) })
+                .map(|i| TerritoryPlan { kind: i, file: KINDS[i].file.into(), own: false, zone: None, color: KINDS[i].color.into(), list: territories(&l, &KINDS[i], habitat::get(KINDS[i].habitat).unwrap(), 2.0, &mut rng) })
                 .collect(),
             events: Vec::new(),
             infected: Vec::new(),

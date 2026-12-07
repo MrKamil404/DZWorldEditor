@@ -2152,6 +2152,25 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("zones_from_map_below"), below));
 }
 
+/// Where an animal lives: the habitat presets, the animal's own marked.
+fn habitat_combo(ui: &mut egui::Ui, s: &mut mission::auto::Settings, file: &str) {
+    use mission::auto::habitat::HABITATS;
+    let current = s.habitat(file);
+    let own = s.default_habitat(file);
+    let label = |id: &str, name: &str| if id == own { tf("{0} (its own)", &[&t(name)]) } else { t(name) };
+    egui::ComboBox::from_id_salt(("zones_habitat", file)).width(190.0).selected_text(label(current.id, current.label)).show_ui(ui, |ui| {
+        for h in &HABITATS {
+            if ui.selectable_label(current.id == h.id, label(h.id, h.label)).on_hover_text(t(h.about)).clicked() {
+                if h.id == own {
+                    s.habitats.remove(file);
+                } else {
+                    s.habitats.insert(file.to_string(), h.id.to_string());
+                }
+            }
+        }
+    }).response.on_hover_text(tf("Where it lives: {0}", &[&t(current.about)]));
+}
+
 /// Set by the test scripts (`mission zonescard`) to open the Zones from the map card.
 static OPEN_ZONES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -2217,18 +2236,21 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
             }
             ui.add_space(4.0);
             ui.label(RichText::new(icons::with(icons::PAW_PRINT, &t("Animals"))).color(theme::pal().text_dim));
-            ui.horizontal_wrapped(|ui| {
+            // Each animal and where it lives.
+            egui::Grid::new("zones_animals").num_columns(2).spacing([8.0, 2.0]).show(ui, |ui| {
                 for k in &mission::auto::KINDS {
                     let mut on = s.animals.iter().any(|a| a == k.file);
                     if ui.checkbox(&mut on, t(k.label)).on_hover_text(format!("env/{}.xml", k.file)).changed() {
                         s.animals.retain(|a| a != k.file);
                         if on { s.animals.push(k.file.to_string()); }
                     }
+                    ui.add_enabled_ui(on, |ui| habitat_combo(ui, s, k.file));
+                    ui.end_row();
                 }
             });
             if !s.own_animals.is_empty() {
-                ui.label(RichText::new(t("Animals of the mission, laid out like:")).small().color(theme::pal().text_dim));
-                egui::Grid::new("zones_own_animals").num_columns(2).spacing([8.0, 2.0]).show(ui, |ui| {
+                ui.label(RichText::new(t("Animals of the mission: whose zones they need and where they live")).small().color(theme::pal().text_dim));
+                egui::Grid::new("zones_own_animals").num_columns(3).spacing([8.0, 2.0]).show(ui, |ui| {
                     for i in 0..s.own_animals.len() {
                         let a = s.own_animals[i].clone();
                         let mut on = a.like.is_some() && s.animals.contains(&a.file);
@@ -2248,6 +2270,7 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
                         if a.like.is_none() && s.own_animals[i].like.is_some() && !s.animals.contains(&a.file) {
                             s.animals.push(a.file.clone());
                         }
+                        ui.add_enabled_ui(on, |ui| habitat_combo(ui, s, &a.file));
                         ui.end_row();
                     }
                 });
