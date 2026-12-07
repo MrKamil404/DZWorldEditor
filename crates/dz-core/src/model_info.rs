@@ -117,24 +117,16 @@ fn from_mesh(vertices: impl Iterator<Item = [f32; 3]>) -> Option<ModelInfo> {
 
 /// Vertices of the first LOD of an MLOD file.
 fn parse_mlod(b: &[u8]) -> Option<ModelInfo> {
-    if !b.starts_with(b"MLOD") {
+    if !forest_core::mlod::Model::is_mlod(b) {
         return None;
     }
-    // MLOD: sig, version, lod count; first LOD: P3DM, 2 versions, nPoints, nNormals, nFaces, flags.
-    if b.get(12..16)? != b"P3DM" {
-        return None;
-    }
-    let count = u32::from_le_bytes(b.get(24..28)?.try_into().ok()?) as usize;
-    let start = 40;
-    b.get(start..start + count * 16)?;
-    let mut info = from_mesh((0..count).map(|i| {
-        let p = start + i * 16;
-        [f(b, p).unwrap_or(0.0), f(b, p + 4).unwrap_or(0.0), f(b, p + 8).unwrap_or(0.0)]
-    }))?;
+    let model = forest_core::mlod::Model::read(b).ok()?;
+    let mut info = from_mesh(model.lods.first()?.points.iter().map(|p| p.0))?;
     // The centre the game will use once the model is binarised: none with `autocenter=0`,
     // otherwise the middle of the box around all LODs.
-    let (mn, mx) = mlod_bounds(b).unwrap_or((info.min, info.max));
-    info.center = if named_property(b, b"autocenter").is_some_and(|v| v == b"0" || v == b"false") { [0.0; 3] } else { [(mn[0] + mx[0]) * 0.5, (mn[1] + mx[1]) * 0.5, (mn[2] + mx[2]) * 0.5] };
+    let (mn, mx) = model.bounds().unwrap_or((info.min, info.max));
+    let fixed = model.property("autocenter").is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("false"));
+    info.center = if fixed { [0.0; 3] } else { [(mn[0] + mx[0]) * 0.5, (mn[1] + mx[1]) * 0.5, (mn[2] + mx[2]) * 0.5] };
     Some(info)
 }
 
@@ -149,44 +141,6 @@ fn named_property(file: &[u8], name: &[u8]) -> Option<Vec<u8>> {
         p += 1;
     }
     Some(file[p..].iter().take(32).take_while(|c| **c != 0).map(u8::to_ascii_lowercase).collect())
-}
-
-/// Box around the points of every LOD of an MLOD file.
-fn mlod_bounds(b: &[u8]) -> Option<([f32; 3], [f32; 3])> {
-    let int = |p: usize| Some(u32::from_le_bytes(b.get(p..p + 4)?.try_into().ok()?) as usize);
-    let skip_text = |mut p: usize| { while *b.get(p)? != 0 { p += 1; } Some(p + 1) };
-    let (mut mn, mut mx, mut any) = ([f32::MAX; 3], [f32::MIN; 3], false);
-    let mut p = 12;
-    for _ in 0..int(8)? {
-        if b.get(p..p + 4)? != b"P3DM" {
-            return None;
-        }
-        let (points, normals, faces) = (int(p + 12)?, int(p + 16)?, int(p + 20)?);
-        p += 28;
-        for i in 0..points {
-            for c in 0..3 {
-                let v = f(b, p + i * 16 + c * 4)?;
-                (mn[c], mx[c]) = (mn[c].min(v), mx[c].max(v));
-            }
-            any = true;
-        }
-        p += points * 16 + normals * 12;
-        for _ in 0..faces {
-            p = skip_text(skip_text(p + 72)?)?;
-        }
-        p += 4; // TAGG
-        loop {
-            let name = p + 1;
-            let end = skip_text(name)?;
-            let last = b.get(name..end - 1)? == b"#EndOfFile#";
-            p = end + 4 + int(end)?;
-            if last {
-                break;
-            }
-        }
-        p += 4; // resolution
-    }
-    any.then_some((mn, mx))
 }
 
 pub fn read_file(path: &Path) -> Option<ModelInfo> {
@@ -762,34 +716,19 @@ mod tests {
     }
 
     fn mlod(lods: &[&[[f32; 3]]], property: Option<&str>) -> Vec<u8> {
-        let mut b = b"MLOD".to_vec();
-        b.extend(257u32.to_le_bytes());
-        b.extend((lods.len() as u32).to_le_bytes());
-        for points in lods {
-            b.extend(b"P3DM");
-            b.extend([0u8; 8]);
-            b.extend((points.len() as u32).to_le_bytes());
-            b.extend([0u8; 12]);
-            for p in *points {
-                for v in p { b.extend(v.to_le_bytes()); }
-                b.extend([0u8; 4]);
-            }
-            b.extend(b"TAGG");
-            if let Some(v) = property {
-                b.push(1);
-                b.extend(b"#Property#\0");
-                b.extend(128u32.to_le_bytes());
-                let mut text = [0u8; 128];
-                text[..10].copy_from_slice(b"autocenter");
-                text[64..64 + v.len()].copy_from_slice(v.as_bytes());
-                b.extend(text);
-            }
-            b.push(1);
-            b.extend(b"#EndOfFile#\0");
-            b.extend(0u32.to_le_bytes());
-            b.extend(1.0f32.to_le_bytes());
-        }
-        b
+        use forest_core::mlod::{Lod, Model};
+        let lods = lods
+            .iter()
+            .map(|points| {
+                let mut l = Lod::new(1.0);
+                l.add_points(points, 0);
+                if let Some(v) = property {
+                    l.set_property("autocenter", v);
+                }
+                l
+            })
+            .collect();
+        Model { lods }.write()
     }
 
     #[test]

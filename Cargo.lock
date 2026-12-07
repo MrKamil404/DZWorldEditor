@@ -2879,6 +2879,7 @@ dependencies = [
  "anyhow",
  "crc32fast",
  "flate2",
+ "forest-core",
  "image",
  "memmap2",
  "png",
