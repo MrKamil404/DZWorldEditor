@@ -161,7 +161,7 @@ pub fn build(scene: &Scene, o: &Options) -> Result<Built> {
     geometry.add_mass(o.mass);
 
     // Roadway.
-    let walked = walked_on(&scene);
+    let walked = walked_on(&scene, o.inside);
     let roadway = roadway_lod(&walked, &o.surface);
     let road_points = main_road(&walked, o.inside);
     if o.road && road_points.is_empty() {
@@ -286,7 +286,7 @@ pub(super) fn roadway_lod(walked: &[(Vec<[f32; 3]>, Vec<Triangle>)], surface: &s
 /// Whether the road of a scene runs along x, so a road piece made of it has to be turned;
 /// `inside` as `Options::inside`.
 pub fn across(scene: &Scene, inside: bool) -> bool {
-    let road = main_road(&walked_on(scene), inside);
+    let road = main_road(&walked_on(scene, inside), inside);
     bounds(road.iter()).is_some_and(|(lo, hi)| hi[0] - lo[0] > hi[2] - lo[2])
 }
 
@@ -453,7 +453,10 @@ fn closed_volume(m: &Mesh, piece: &[u32]) -> Option<f64> {
 
 /// What is walked and driven on: the roadway meshes, or else the drawn faces of the nearest
 /// LOD that look up. Their points and triangles, facing up.
-pub(super) fn walked_on(scene: &Scene) -> Vec<(Vec<[f32; 3]>, Vec<Triangle>)> {
+///
+/// A face with something drawn close over it is not walked on, unless the piece is `inside`
+/// (a tube), whose road is under its roof however low that is.
+pub(super) fn walked_on(scene: &Scene, inside: bool) -> Vec<(Vec<[f32; 3]>, Vec<Triangle>)> {
     let named: Vec<&Mesh> = scene.meshes.iter().filter(|m| role(&m.name) == Role::Roadway).collect();
     let up = |t: &Triangle| t.normals.iter().fold(0.0, |s, n| s + n[1]) / 3.0;
     if !named.is_empty() {
@@ -470,7 +473,7 @@ pub(super) fn walked_on(scene: &Scene) -> Vec<(Vec<[f32; 3]>, Vec<Triangle>)> {
     drawn
         .iter()
         .map(|m| {
-            let tris: Vec<Triangle> = m.triangles.iter().filter(|t| up(t) > 0.8 && face_up(m, t) && !cover.over(m, t)).map(|t| Triangle { normals: [[0.0, 1.0, 0.0]; 3], ..*t }).collect();
+            let tris: Vec<Triangle> = m.triangles.iter().filter(|t| up(t) > 0.8 && face_up(m, t) && (inside || !cover.over(m, t))).map(|t| Triangle { normals: [[0.0, 1.0, 0.0]; 3], ..*t }).collect();
             compact_scene(&m.positions, tris)
         })
         .filter(|(_, t)| !t.is_empty())

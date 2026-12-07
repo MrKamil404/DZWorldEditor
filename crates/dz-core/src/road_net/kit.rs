@@ -104,6 +104,12 @@ impl Source {
     }
 }
 
+/// The narrowest and widest road a part may have before the kit warns that its model is most
+/// likely not in metres, m.
+const WIDEST: (f32, f32) = (2.5, 40.0);
+/// The lowest a tube may be over its road before the kit warns the same, m.
+const LOWEST_TUBE: f32 = 3.5;
+
 /// How the parts are made from their files.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -116,11 +122,14 @@ pub struct Settings {
     pub normal_directx: bool,
     /// Further LODs made for parts whose files have none of their own.
     pub lods: u32,
+    /// How many times bigger the parts are made than in their files, for models not made in
+    /// metres (1 metre to 1 unit of the file).
+    pub scale: f32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { surface: "concrete_ext".into(), penetration: "concrete".into(), normal_directx: false, lods: 2 }
+        Settings { surface: "concrete_ext".into(), penetration: "concrete".into(), normal_directx: false, lods: 2, scale: 1.0 }
     }
 }
 
@@ -208,6 +217,31 @@ impl Kit {
     pub fn from_parts(name: &str, kind: &str, parts: &[(String, String, Source)], settings: &Settings, root: Option<&Path>) -> Result<Kit> {
         let kind = if kind == "tunnel" { "tunnel" } else { "bridge" };
         let main = main_part(kind);
+        let scale = if settings.scale.is_finite() && settings.scale > 0.0 { settings.scale } else { 1.0 };
+        let scaled: Vec<(String, String, Source)>;
+        let parts = if scale == 1.0 {
+            parts
+        } else {
+            scaled = parts
+                .iter()
+                .map(|(r, f, s)| {
+                    let s = match s {
+                        Source::Scene(s) => Source::Scene({
+                            let mut s = s.clone();
+                            s.scale(scale);
+                            s
+                        }),
+                        Source::Mlod(m) => Source::Mlod({
+                            let mut m = m.clone();
+                            model_import::adopt::scale(&mut m, scale);
+                            m
+                        }),
+                    };
+                    (r.clone(), f.clone(), s)
+                })
+                .collect();
+            &scaled[..]
+        };
         let Some((_, _, first)) = parts.iter().find(|s| s.0 == main) else { bail!("A {kind} kit needs a {main}") };
         // All parts turned as the main one is, so they stay where they were drawn.
         let turn = match first {
@@ -243,12 +277,23 @@ impl Kit {
         if span.end[2] - span.start[2] < 0.5 {
             bail!("The {main} is too short: its road ends are less than half a metre apart");
         }
+        // A road this narrow or wide is most likely of a model not made in metres.
+        let wide = span.half * 2.0;
+        if !(WIDEST.0..=WIDEST.1).contains(&wide) {
+            let set = scale * 7.0 / wide.max(0.01);
+            kit.manifest.warnings.push(format!("The road of the {main} is {wide:.1} m wide, so the model is most likely not in metres: set the Scale to about {set:.2} for a road 7 m wide"));
+        }
         kit.manifest.level = (span.start[1] + span.end[1]) * 0.5;
         kit.manifest.half = span.half.max(0.5);
         if kit.manifest.tunnel() {
             kit.manifest.outline = outline(&kit.parts[main], kit.manifest.level, kit.manifest.half);
             if kit.manifest.outline.len() < 3 {
                 bail!("The tube has nothing over its road");
+            }
+            let high = kit.manifest.outline.iter().map(|p| p[1]).fold(0.0, f32::max);
+            if high < LOWEST_TUBE && (WIDEST.0..=WIDEST.1).contains(&wide) {
+                let set = scale * 6.0 / high.max(0.01);
+                kit.manifest.warnings.push(format!("The tube is only {high:.1} m high over its road, so the model is most likely not in metres: set the Scale to about {set:.2} for a tube 6 m high"));
             }
         }
         Ok(kit)
@@ -796,6 +841,29 @@ pub(crate) mod tests {
         for k in super::super::tunnel::KINDS {
             assert!(!sample(true, k.id, None).is_empty(), "{}", k.id);
         }
+    }
+
+    #[test]
+    fn a_model_made_small_is_warned_about_and_scaled() {
+        // A game tile: a deck 1 m wide and a tube 2 m wide and 1 m high over a road 0.5 m up,
+        // with the tube's roof less than 2 m over it.
+        let small = || [("span".to_string(), "span.obj".to_string(), scene(&[("deck", [-0.5, 0.45, 0.0], [0.5, 0.5, 1.0])]))];
+        let tiny = Kit::from_scenes("Tile", "bridge", &small(), &Settings::default()).unwrap();
+        assert!((tiny.manifest.half - 0.5).abs() < 0.01, "{}", tiny.manifest.half);
+        assert!(tiny.manifest.warnings.iter().any(|w| w.contains("Scale to about 7.00")), "{:?}", tiny.manifest.warnings);
+        let big = Kit::from_scenes("Tile", "bridge", &small(), &Settings { scale: 7.0, ..Default::default() }).unwrap();
+        assert!((big.manifest.half - 3.5).abs() < 0.05 && (big.manifest.level - 3.5).abs() < 0.05, "{} {}", big.manifest.half, big.manifest.level);
+        assert!(!big.manifest.warnings.iter().any(|w| w.contains("Scale")), "{:?}", big.manifest.warnings);
+
+        let tube = scene(&[("floor", [-1.0, 0.4, 0.0], [1.0, 0.5, 2.0]), ("wall_l", [-1.2, 0.5, 0.0], [-1.0, 1.5, 2.0]), ("wall_r", [1.0, 0.5, 0.0], [1.2, 1.5, 2.0]), ("roof", [-1.2, 1.5, 0.0], [1.2, 1.7, 2.0])]);
+        let tube = || [("tube".to_string(), "tube.obj".to_string(), tube.clone())];
+        // The road is found under the low roof, not taken from the roof's top.
+        let low = Kit::from_scenes("Tile", "tunnel", &tube(), &Settings::default()).unwrap();
+        assert!((low.manifest.level - 0.5).abs() < 0.01, "{}", low.manifest.level);
+        assert!(low.manifest.warnings.iter().any(|w| w.contains("Scale")), "{:?}", low.manifest.warnings);
+        let high = Kit::from_scenes("Tile", "tunnel", &tube(), &Settings { scale: 4.0, ..Default::default() }).unwrap();
+        assert!((high.manifest.level - 2.0).abs() < 0.05, "{}", high.manifest.level);
+        assert!(!high.manifest.warnings.iter().any(|w| w.contains("Scale")), "{:?}", high.manifest.warnings);
     }
 
     #[test]

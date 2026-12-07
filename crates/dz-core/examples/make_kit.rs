@@ -5,6 +5,8 @@
 //!
 //! cargo run --release -p dz-core --example make_kit -- <name> <library dir> span=<file> [end=<file>] [pier=<file>] [--lay <out root>]
 //! cargo run --release -p dz-core --example make_kit -- <name> <library dir> tube=<file> [portal=<file>] [--lay <out root>]
+//!
+//! `--scale <times>` makes the parts that many times bigger than in their files.
 
 use dz_core::road_net::{self, kit, structure::Ground, RoadNet};
 use std::path::Path;
@@ -12,12 +14,14 @@ use std::path::Path;
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let lay = args.iter().position(|a| a == "--lay").and_then(|k| args.get(k + 1)).cloned();
+    let scale: f32 = args.iter().position(|a| a == "--scale").and_then(|k| args.get(k + 1)).and_then(|s| s.parse().ok()).unwrap_or(1.0);
+    let settings = kit::Settings { scale, ..Default::default() };
     let [name, library, parts @ ..] = &args[..] else {
         anyhow::bail!("usage: make_kit <name> <library dir> span=<file> [end=<file>] [pier=<file>] | tube=<file> [portal=<file>] [--lay <out root>]");
     };
     let sources: Vec<(&str, &Path)> = parts.iter().filter_map(|p| p.split_once('=')).map(|(r, f)| (r, Path::new(f))).collect();
     let tunnel = sources.iter().any(|s| s.0 == "tube");
-    let made = kit::Kit::make(name, if tunnel { "tunnel" } else { "bridge" }, &sources, &kit::Settings::default(), Some(Path::new("P:\\")).filter(|p| p.is_dir()))?;
+    let made = kit::Kit::make(name, if tunnel { "tunnel" } else { "bridge" }, &sources, &settings, Some(Path::new("P:\\")).filter(|p| p.is_dir()))?;
     println!("{}: road {} m high, {} m wide", made.manifest.name, made.manifest.level, made.manifest.half * 2.0);
     for (role, m) in &made.parts {
         let (lo, hi) = m.bounds().unwrap_or_default();

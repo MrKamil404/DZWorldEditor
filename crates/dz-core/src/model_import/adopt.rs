@@ -26,6 +26,13 @@ pub fn read(bytes: &[u8]) -> Result<Model> {
     Model::read(bytes).map_err(anyhow::Error::msg)
 }
 
+/// Makes the points of every LOD `f` times as big, for a model not made in metres.
+pub fn scale(m: &mut Model, f: f32) {
+    for lod in &mut m.lods {
+        lod.points.iter_mut().for_each(|p| p.0 = p.0.map(|v| v * f));
+    }
+}
+
 /// Whether the file is a P3D model as Object Builder saves it (MLOD), by its first bytes.
 pub fn is_mlod(path: &Path) -> bool {
     use std::io::Read;
@@ -42,7 +49,7 @@ pub fn across(m: &Model, inside: bool) -> bool {
             return (le[0] - lb[0]).abs() > (le[2] - lb[2]).abs();
         }
     }
-    let road = p3d::main_road(&walked(m), inside);
+    let road = p3d::main_road(&walked(m, inside), inside);
     let (lo, hi) = road.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), q| ([0, 1, 2].map(|k| lo[k].min(q[k])), [0, 1, 2].map(|k| hi[k].max(q[k]))));
     !road.is_empty() && hi[0] - lo[0] > hi[2] - lo[2]
 }
@@ -97,7 +104,7 @@ pub fn adopt(mut model: Model, o: &Options, root: Option<&Path>) -> Result<Built
 
     // What is driven on, and where the road begins and ends.
     if o.road {
-        let walked = walked(&model);
+        let walked = walked(&model, o.inside);
         let road = p3d::main_road(&walked, o.inside);
         if road.is_empty() {
             bail!("A road piece needs something to drive on: a roadway LOD or faces looking up");
@@ -158,12 +165,12 @@ fn turn_quarter(m: &mut Model) {
 }
 
 /// What is walked on: the roadway LOD, or else the faces of the nearest LOD that look up.
-fn walked(m: &Model) -> Vec<(Vec<[f32; 3]>, Vec<Triangle>)> {
+fn walked(m: &Model, inside: bool) -> Vec<(Vec<[f32; 3]>, Vec<Triangle>)> {
     let mesh = match m.lod(mlod::LOD_ROADWAY).filter(|l| !l.faces.is_empty()) {
         Some(r) => mesh_of(r, "roadway"),
         None => mesh_of(m.visual().unwrap_or(&Lod::default()), "model"),
     };
-    p3d::walked_on(&Scene { meshes: vec![mesh], ..Default::default() })
+    p3d::walked_on(&Scene { meshes: vec![mesh], ..Default::default() }, inside)
 }
 
 /// The faces of a LOD as a mesh of triangles, with the normals their winding gives.

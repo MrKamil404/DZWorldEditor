@@ -135,6 +135,9 @@ road follows any curve and roads meet at any angle.
   `.rvmat` files are read from the work drive and copied into the kit; those of the game (`dz\...`)
   stay as they are. A P3D of the work drive can also start a kit: right-click it in the content
   browser and choose **Make a kit**.
+  The file is read in metres. If the model was made smaller or bigger (game tiles often have
+  1 unit to a tile), set its **Scale**: the window warns when the road of the span comes out
+  narrower than 2.5 m or wider than 40 m, or the tube lower than 3.5 m, and says what to set.
   Set what it is **Driven on like** and **Bullets stopped like**. The window shows
   the kit as a short bridge over a dip while you change it, and lists what it made up or left out.
   **Save to the library** keeps the kit for all your projects. When a bridge takes it, the kit is

@@ -148,6 +148,16 @@ impl Scene {
         Some((lo, hi))
     }
 
+    /// Makes everything `f` times as big, for a model not made in metres.
+    pub fn scale(&mut self, f: f32) {
+        for m in &mut self.meshes {
+            m.positions.iter_mut().for_each(|p| *p = p.map(|v| v * f));
+        }
+        for p in &mut self.points {
+            p.1 = p.1.map(|v| v * f);
+        }
+    }
+
     /// Turns everything about the y axis by a quarter: x becomes z and z becomes -x.
     pub fn turn_quarter(&mut self) {
         let turn = |p: [f32; 3]| [-p[2], p[1], p[0]];

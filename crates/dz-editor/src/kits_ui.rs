@@ -362,6 +362,10 @@ pub fn window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                 };
                 row(ui, &t("Driven on like"), |ui| combo(ui, "kit_surface", &mut ed.settings.surface, kit::SURFACES));
                 row(ui, &t("Bullets stopped like"), |ui| combo(ui, "kit_penetration", &mut ed.settings.penetration, kit::PENETRATIONS));
+                row(ui, &t("Scale"), |ui| {
+                    ui.add(crate::theme::ValueField::new(&mut ed.settings.scale, 0.01..=100.0).logarithmic(true).custom_formatter(|v, _| format!("× {v:.2}")).custom_parser(|s| s.trim().trim_start_matches(['×', 'x']).trim().parse::<f64>().ok()))
+                        .on_hover_text(t("How many times bigger the parts are than in their files. 1 when the model was made in metres; set more for models made smaller, such as game tiles."));
+                });
                 row(ui, &t("Further LODs"), |ui| {
                     ui.add(crate::theme::ValueField::new(&mut ed.settings.lods, 0..=4)).on_hover_text(t("How many simpler LODs to make for parts whose files have none."));
                 });

@@ -18589,6 +18589,11 @@
   "pl": "Most...",
   "ru": "Мост..."
  },
+ "How many times bigger the parts are than in their files. 1 when the model was made in metres; set more for models made smaller, such as game tiles.": {
+  "de": "Wie viel Mal größer die Teile als in ihren Dateien sind. 1, wenn das Modell in Metern gebaut ist; mehr für kleiner gebaute Modelle, etwa Spielkacheln.",
+  "pl": "Ile razy większe są części niż w swoich plikach. 1, gdy model zrobiono w metrach; więcej dla modeli zrobionych mniejszymi, np. kafelków z gier.",
+  "ru": "Во сколько раз части больше, чем в своих файлах. 1, если модель сделана в метрах; больше для моделей, сделанных меньше, например игровых плиток."
+ },
  "Tunnel...": {
   "de": "Tunnel...",
   "pl": "Tunel...",
