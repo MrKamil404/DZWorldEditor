@@ -195,6 +195,8 @@ is drawn on the map (gizmos, outlines, labels) keeps its colours in every theme.
 
 * **Export files for the PBO**, or **with Terrain Builder sources** as well.
 * **Build PBO** (F7) and **Build and play** (F5): see *Building a map* in the [README](../README.md).
+  Play skips the build when nothing that goes into the PBOs changed since the last one, and writes only the mission.
+  When the map changed, it asks whether to build first.
   On a map of the game they are **Write the server mission** and **Write the mission and play**, see
   [Maps of the game](#maps-of-the-game).
 * **Generate navmesh** starts the data server and NavMeshGenerator.

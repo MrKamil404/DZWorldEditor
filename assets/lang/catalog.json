@@ -1434,6 +1434,11 @@
   "pl": "Budowanie zakończone",
   "ru": "Сборка завершена"
  },
+ "Build it before playing? Without building, the game starts on the last build, with only the mission written again.": {
+  "de": "Vor dem Spielen bauen? Ohne Build startet das Spiel mit dem letzten Build, und nur die Mission wird neu geschrieben.",
+  "pl": "Zbudować ją przed grą? Bez budowania gra wystartuje na ostatnim buildzie, a zapisana zostanie tylko misja.",
+  "ru": "Собрать её перед игрой? Без сборки игра запустится на последней сборке, и заново запишется только миссия."
+ },
  "Build road": {
   "de": "Straße bauen",
   "pl": "Zbuduj drogę",
@@ -1508,6 +1513,11 @@
   "de": "Basiert auf den Engines von DayZForests und DayZ Road Studio.",
   "pl": "Oparty na silnikach DayZForests i DayZ Road Studio.",
   "ru": "Создан на движках DayZForests и DayZ Road Studio."
+ },
+ "Checking the last build": {
+  "de": "Letzten Build prüfen",
+  "pl": "Sprawdzanie ostatniego buildu",
+  "ru": "Проверка последней сборки"
  },
  "DayZ Editor Loader (.dze)": {
   "de": "DayZ Editor Loader (.dze)",
@@ -3803,11 +3813,6 @@
   "de": "Mit Terrain-Builder-Quellen exportieren",
   "pl": "Eksportuj ze źródłami Terrain Buildera",
   "ru": "Экспортировать с исходниками Terrain Builder"
- },
- "Export, binarise and start the map in DayZ": {
-  "de": "Exportieren, binarisieren und Karte in DayZ starten",
-  "pl": "Eksportuj, zbinaryzuj i uruchom mapę w DayZ",
-  "ru": "Экспортировать, бинаризовать и запустить карту в DayZ"
  },
  "Export...": {
   "de": "Exportieren...",
@@ -6359,6 +6364,11 @@
   "pl": "Stawiaj obiekty dla serwera na mapie gry. Jej teren i jej własne obiekty zostają bez zmian.",
   "ru": "Расставляйте объекты для сервера на карте игры. Её рельеф и её собственные объекты остаются без изменений."
  },
+ "Play without building": {
+  "de": "Ohne Build spielen",
+  "pl": "Graj bez budowania",
+  "ru": "Играть без сборки"
+ },
  "Project": {
   "de": "Projekt",
   "pl": "Projekt",
@@ -6424,6 +6434,16 @@
   "pl": "Pokaż ponownie na serwerze",
   "ru": "Снова показать на сервере"
  },
+ "Start the map in DayZ. It is built first when it was never built, and you are asked when it changed since its last build.": {
+  "de": "Startet die Karte in DayZ. Sie wird zuerst gebaut, wenn sie noch nie gebaut wurde, und du wirst gefragt, wenn sie sich seit dem letzten Build geändert hat.",
+  "pl": "Uruchamia mapę w DayZ. Jeśli nie była jeszcze zbudowana, najpierw zostanie zbudowana, a jeśli zmieniła się od ostatniego buildu, edytor zapyta, czy ją zbudować.",
+  "ru": "Запускает карту в DayZ. Если карта ещё не собиралась, она сначала собирается, а если изменилась после последней сборки, редактор спросит, собрать ли её."
+ },
+ "Starting map": {
+  "de": "Karte wird gestartet",
+  "pl": "Uruchamianie mapy",
+  "ru": "Запуск карты"
+ },
  "Surface limit changed. Run Check tiles to find tiles over the limit.": {
   "de": "Flächenlimit geändert. Kacheln prüfen ausführen, um Kacheln über dem Limit zu finden.",
   "pl": "Zmieniono limit powierzchni. Uruchom Sprawdź kafelki, aby znaleźć kafelki ponad limit.",
@@ -6449,10 +6469,30 @@
   "pl": "Wśród modów DayZ nie ma moda DayZ Editor Loader albo potrzebnego mu Dabs Framework. Zasubskrybuj oba w Steam Workshop i uruchom raz launcher DayZ albo wybierz Object Spawner w Build > Server objects.",
   "ru": "Среди модов DayZ нет мода DayZ Editor Loader или нужного ему Dabs Framework. Подпишитесь на оба в Steam Workshop и один раз запустите лаунчер DayZ или выберите Object Spawner в Build > Server objects."
  },
+ "The editor cannot tell whether the last build of the map has your latest changes.": {
+  "de": "Der Editor kann nicht erkennen, ob der letzte Build der Karte deine neuesten Änderungen enthält.",
+  "pl": "Edytor nie wie, czy ostatni build mapy ma Twoje najnowsze zmiany.",
+  "ru": "Редактор не может определить, есть ли в последней сборке карты ваши последние изменения."
+ },
+ "The game starts on the last build of the map. Only the mission is written.": {
+  "de": "Das Spiel startet mit dem letzten Build der Karte. Nur die Mission wird geschrieben.",
+  "pl": "Gra startuje na ostatnim buildzie mapy. Zapisywana jest tylko misja.",
+  "ru": "Игра запускается на последней сборке карты. Записывается только миссия."
+ },
  "The game's own way: the objects are listed in a file of the mission named in cfggameplay.json. No mod is needed, but objects of the game cannot be hidden.": {
   "de": "Der eigene Weg des Spiels: Die Objekte stehen in einer Datei der Mission, die in cfggameplay.json genannt wird. Es braucht keine Mod, aber Objekte des Spiels lassen sich nicht ausblenden.",
   "pl": "Sposób samej gry: obiekty są w pliku misji wpisanym do cfggameplay.json. Nie trzeba żadnego moda, ale nie da się ukryć obiektów gry.",
   "ru": "Собственный способ игры: объекты перечислены в файле миссии, указанном в cfggameplay.json. Моды не нужны, но скрыть объекты игры нельзя."
+ },
+ "The map has changed since its last build.": {
+  "de": "Die Karte hat sich seit dem letzten Build geändert.",
+  "pl": "Mapa zmieniła się od ostatniego buildu.",
+  "ru": "Карта изменилась после последней сборки."
+ },
+ "The map has not changed since its last build, so the game starts without building it. Only the mission is written.": {
+  "de": "Die Karte hat sich seit dem letzten Build nicht geändert, daher startet das Spiel ohne Build. Nur die Mission wird geschrieben.",
+  "pl": "Mapa nie zmieniła się od ostatniego buildu, więc gra startuje bez budowania. Zapisywana jest tylko misja.",
+  "ru": "Карта не менялась после последней сборки, поэтому игра запускается без сборки. Записывается только миссия."
  },
  "The mod {0} holds the snow and the packed folders of the project. The server and the players load it beside the game's map.": {
   "de": "Die Mod {0} enthält den Schnee und die gepackten Ordner des Projekts. Server und Spieler laden sie neben der Karte des Spiels.",

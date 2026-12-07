@@ -403,6 +403,9 @@ pub enum Dialog {
     Delete(crate::deleting::Plan),
     BiomeLayers(BiomeLayersDialog),
     Confirm { text: String, action: fn(&mut App) },
+    /// Play when the map changed since its last build (or it is not known whether it did):
+    /// build first, play the last build, or neither.
+    BuildBeforePlay { unknown: bool },
     /// Removing a surface layer: which, and the layer its ground becomes.
     DeleteLayer { layer: usize, into: usize },
     /// Confirming conversion of a generated/baked modifier into a hand-editable brush layer.
@@ -4012,11 +4015,70 @@ impl App {
             self.build_on_game_world(run);
             return;
         }
+        if run {
+            self.play();
+        } else {
+            self.build_first(false);
+        }
+    }
+
+    /// Builds the map (and plays it), after the map check when it is turned on.
+    pub fn build_first(&mut self, run: bool) {
         if self.settings.check_before_build {
             crate::map_check::run(self, Some(run));
         } else {
             self.build_checked(run);
         }
+    }
+
+    /// Plays the map. When it was built and nothing that goes into its PBOs changed since, only
+    /// the mission is written and the game starts; when it changed, the user is asked whether to
+    /// build it first; when it was never built, it is built.
+    fn play(&mut self) {
+        let Some(doc) = &self.doc else { return };
+        let problems = self.settings.tools.check();
+        if !problems.is_empty() {
+            for p in problems {
+                self.error(p);
+            }
+            return;
+        }
+        let (w, paths) = (doc.world.clone(), self.settings.tools.clone());
+        let (client, mods) = (self.settings.with_client, self.settings.extra_mods.clone());
+        self.bottom = BottomTab::Build;
+        self.spawn(t("Checking the last build"), move |job| {
+            job.stage("Checking the last build");
+            let id = w.meta.map_id.clone();
+            let fingerprint = dz_core::project::build_fingerprint(&w);
+            let state = dz_core::build::build_state(&paths, &id, &w.meta.build_folders, &fingerprint);
+            if state != dz_core::build::BuildState::Current {
+                return Ok(Box::new(move |app: &mut App| match state {
+                    dz_core::build::BuildState::None => app.build_first(true),
+                    _ => app.dialog = Dialog::BuildBeforePlay { unknown: state == dz_core::build::BuildState::Unknown },
+                }) as Finish);
+            }
+            job.log("The map has not changed since its last build: only the mission is written.");
+            let session = start_test(&w, &paths, client, &mods, job)?;
+            Ok(Box::new(move |app: &mut App| {
+                app.session = Some(session);
+                app.info(t("The map has not changed since its last build, so the game starts without building it. Only the mission is written."));
+            }) as Finish)
+        });
+    }
+
+    /// Writes the mission and starts the game on the map as it was last built.
+    pub fn play_without_build(&mut self) {
+        let Some(doc) = &self.doc else { return };
+        let (w, paths) = (doc.world.clone(), self.settings.tools.clone());
+        let (client, mods) = (self.settings.with_client, self.settings.extra_mods.clone());
+        self.bottom = BottomTab::Build;
+        self.spawn(t("Starting map"), move |job| {
+            let session = start_test(&w, &paths, client, &mods, job)?;
+            Ok(Box::new(move |app: &mut App| {
+                app.session = Some(session);
+                app.info(t("The game starts on the last build of the map. Only the mission is written."));
+            }) as Finish)
+        });
     }
 
     /// Builds the map (and plays it) without checking it first.
@@ -4037,27 +4099,16 @@ impl App {
         let (client, mods) = (self.settings.with_client, self.settings.extra_mods.clone());
         self.bottom = BottomTab::Build;
         self.spawn(if run { t("Building and starting map") } else { t("Building map") }, move |job| {
-            let report = dz_core::export::run(&w, &db, &opts, job)?;
             let id = w.meta.map_id.clone();
+            // What this build is made from, kept with it so Play can tell when it is needed again.
+            let fingerprint = dz_core::project::build_fingerprint(&w);
+            dz_core::build::forget_build(&paths, &id);
+            let report = dz_core::export::run(&w, &db, &opts, job)?;
             dz_core::build::build_pbo(&paths, &id, &w.meta.build_folders, job)?;
-            let session = if run {
-                match &w.mission {
-                    // The mission of the project, when it has one.
-                    Some(m) => {
-                        let target = paths.dayz.join("mpmissions").join(format!("dayzOffline.{id}"));
-                        job.log(format!("Mission: {}", target.display()));
-                        let mut m = (**m).clone();
-                        dz_core::road_net::tunnel::sync_mission_triggers(&w, Some(&opts.root), &mut m);
-                        m.write(&target, false, false)?;
-                    }
-                    None => {
-                        dz_core::build::prepare_mission(&paths, &id, w.meta.spawn, job)?;
-                    }
-                }
-                Some(dz_core::build::launch(&paths, &id, &data_dir().join("session").join(&id), client, &mods, job)?)
-            } else {
-                None
-            };
+            if let Err(e) = dz_core::build::stamp_build(&paths, &id, &w.meta.build_folders, &fingerprint) {
+                job.log(format!("Could not keep what the build was made from, so Play will ask to build again: {e:#}"));
+            }
+            let session = if run { Some(start_test(&w, &paths, client, &mods, job)?) } else { None };
             Ok(Box::new(move |app: &mut App| {
                 app.report(report);
                 app.session = session;
@@ -4202,6 +4253,14 @@ impl App {
         self.settings.language = code.to_string();
         self.settings.save();
     }
+}
+
+/// Writes the test mission of a map and starts the server (and the game) on it, with the mod of
+/// the map as it was last built.
+fn start_test(w: &dz_core::world::World, paths: &dz_core::build::ToolPaths, client: bool, mods: &str, job: &dz_core::Job) -> anyhow::Result<dz_core::build::Session> {
+    let id = &w.meta.map_id;
+    dz_core::build::write_test_mission(paths, w, job)?;
+    dz_core::build::launch(paths, id, &data_dir().join("session").join(id), client, mods, job)
 }
 
 /// Bridges of a road, and the points where it has to meet what it crosses.
