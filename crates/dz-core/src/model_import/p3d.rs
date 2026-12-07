@@ -47,11 +47,14 @@ pub struct Options {
     pub normal_directx: bool,
     /// How many further LODs to make when the file has none of its own.
     pub lods: u32,
+    /// Whether to turn the model a quarter first; `None` turns a road piece whose road runs
+    /// along x. Parts of one kit are all turned as the first of them is, so they stay together.
+    pub turn: Option<bool>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { folder: String::new(), name: "model".into(), road: false, map: "road".into(), surface: "concrete_ext".into(), penetration: "concrete".into(), mass: 10000.0, normal_directx: false, lods: 2 }
+        Options { folder: String::new(), name: "model".into(), road: false, map: "road".into(), surface: "concrete_ext".into(), penetration: "concrete".into(), mass: 10000.0, normal_directx: false, lods: 2, turn: None }
     }
 }
 
@@ -76,15 +79,9 @@ pub fn build(scene: &Scene, o: &Options) -> Result<Built> {
     let mut scene = scene.clone();
     let mut warnings = scene.warnings.clone();
     let by_role = |s: &Scene, r: fn(Role) -> bool| -> Vec<Mesh> { s.meshes.iter().filter(|m| r(role(&m.name))).cloned().collect() };
-    if o.road {
-        // Along z: turned a quarter when longer across.
-        let road = main_road(&walked_on(&scene));
-        if let Some((lo, hi)) = bounds(road.iter()) {
-            if hi[0] - lo[0] > hi[2] - lo[2] {
-                scene.turn_quarter();
-                warnings.push("The model was turned a quarter so its road runs along z".into());
-            }
-        }
+    if o.turn.unwrap_or(o.road && across(&scene)) {
+        scene.turn_quarter();
+        warnings.push("The model was turned a quarter so its road runs along z".into());
     }
     let visual = by_role(&scene, |r| matches!(r, Role::Visual(_)));
     if visual.is_empty() {
@@ -171,23 +168,7 @@ pub fn build(scene: &Scene, o: &Options) -> Result<Built> {
     if given.is_empty() {
         warnings.push("The collision was made from the drawn meshes: one closed convex part for each piece".into());
     }
-    let solid = |resolution: f32, material: &str| {
-        let mut l = Lod::new(resolution);
-        for (pts, tris) in &parts {
-            let tris: Vec<mlod::Triangle> = tris
-                .iter()
-                .map(|t| {
-                    let p = t.map(|k| pts[k as usize]);
-                    let out = super::unit(super::cross(super::sub(p[1], p[0]), super::sub(p[2], p[0])));
-                    // The hull goes round outwards; P3D models the other way.
-                    mlod::Triangle { points: [t[0], t[2], t[1]], normals: [out; 3], uv: [[0.0; 2]; 3] }
-                })
-                .collect();
-            l.add_mesh(pts, &tris, "", material);
-        }
-        l.add_components();
-        l
-    };
+    let solid = |resolution: f32, material: &str| solid_lod(resolution, &parts, material);
     let mut geometry = solid(mlod::LOD_GEOMETRY, "");
     geometry.set_property("autocenter", "0");
     geometry.add_mass(o.mass);
@@ -280,6 +261,32 @@ impl Built {
 }
 
 /// A material's name as part of a file name.
+/// Whether the road of a scene runs along x, so a road piece made of it has to be turned.
+pub fn across(scene: &Scene) -> bool {
+    let road = main_road(&walked_on(scene));
+    bounds(road.iter()).is_some_and(|(lo, hi)| hi[0] - lo[0] > hi[2] - lo[2])
+}
+
+/// A LOD of closed convex parts, each as `hull::hull` gives it (going round outwards), with a
+/// `ComponentNN` selection for each, all faces with `material`.
+pub fn solid_lod(resolution: f32, parts: &[(Vec<[f32; 3]>, Vec<[u32; 3]>)], material: &str) -> Lod {
+    let mut l = Lod::new(resolution);
+    for (pts, tris) in parts {
+        let tris: Vec<mlod::Triangle> = tris
+            .iter()
+            .map(|t| {
+                let p = t.map(|k| pts[k as usize]);
+                let out = super::unit(super::cross(super::sub(p[1], p[0]), super::sub(p[2], p[0])));
+                // The hull goes round outwards; P3D models the other way.
+                mlod::Triangle { points: [t[0], t[2], t[1]], normals: [out; 3], uv: [[0.0; 2]; 3] }
+            })
+            .collect();
+        l.add_mesh(pts, &tris, "", material);
+    }
+    l.add_components();
+    l
+}
+
 fn file_name(name: &str, k: u32) -> String {
     let s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
     let s = s.trim_matches('_').to_string();
@@ -584,12 +591,13 @@ fn ends(points: &[[f32; 3]]) -> Vec<[f32; 3]> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::super::p3d_triangle;
     use super::*;
 
     /// A box in glTF space, as files have them: each side its own points.
-    fn cuboid(name: &str, lo: [f32; 3], hi: [f32; 3], material: u32) -> Mesh {
+    /// A box of a scene, by its corners in the file's space (glTF: z towards the viewer).
+    pub(crate) fn cuboid(name: &str, lo: [f32; 3], hi: [f32; 3], material: u32) -> Mesh {
         let mut m = Mesh { name: name.into(), ..Default::default() };
         let c = |x: usize, y: usize, z: usize| [if x == 1 { hi[0] } else { lo[0] }, if y == 1 { hi[1] } else { lo[1] }, if z == 1 { hi[2] } else { lo[2] }];
         // Sides, anticlockwise seen from outside in a right-handed space.

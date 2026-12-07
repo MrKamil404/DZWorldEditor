@@ -159,15 +159,39 @@ impl Site<'_> {
     }
 }
 
-/// The models of every bridge of the network.
-pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, ground: &Ground, map_id: &str) -> Vec<Piece> {
+/// The models of every bridge of the network. Kits of one's own models are read with
+/// `textures`; without them, or when a kit cannot be read, such a bridge is made of beams.
+pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textures: Option<&super::junction::Textures>, ground: &Ground, map_id: &str) -> Vec<Piece> {
     let mut out = Vec::new();
     for run in bridges(net, lay, ground) {
         if let Some(b) = settings(net, lay, &run) {
-            out.extend(model(net, lay, styles, ground, map_id, &run, b));
+            let kit = super::kit::name_in(&b.kind).and_then(|name| Some((name, textures?.kit(name)?)));
+            match kit {
+                Some((name, kit)) => out.extend(of_kit(net, lay, styles, ground, map_id, &run, b, name, &kit)),
+                None => out.extend(model(net, lay, styles, ground, map_id, &run, b)),
+            }
         }
     }
     out
+}
+
+/// A bridge made of the parts of a kit.
+#[allow(clippy::too_many_arguments)]
+fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, ground: &Ground, map_id: &str, run: &Run, b: &Bridge, name: &str, kit: &super::kit::Kit) -> Vec<Piece> {
+    let half = run.parts.iter().map(|p| lay.edges[p.shape].half).fold(0.0, f64::max) + b.walk.max(0.0) as f64;
+    let map = run.parts.first().and_then(|p| net.edge(lay.edges[p.shape].edge)).and_then(|e| styles.get(&e.family)).map_or_else(|| "road".to_string(), |s| s.map.clone());
+    let free = |t: f64| clear_of_roads(run, lay, half, t);
+    let laying = super::kit::Laying { run, lay, ground, half, map, folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free };
+    super::kit::bridge(kit, name, &laying)
+}
+
+/// Whether something as wide as the bridge standing under it at `t` keeps off every other road.
+fn clear_of_roads(run: &Run, lay: &Layout, half: f64, t: f64) -> bool {
+    let own: Vec<usize> = run.parts.iter().map(|p| p.shape).collect();
+    (-2..=2).all(|i| {
+        let p = run.beside(lay, t, half * i as f64 * 0.5);
+        lay.edges.iter().enumerate().filter(|(i, _)| !own.contains(i)).all(|(_, e)| super::structure::nearest(&e.curve, p).1 > e.half + 1.0)
+    })
 }
 
 fn model(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, ground: &Ground, map_id: &str, run: &Run, b: &Bridge) -> Vec<Piece> {
@@ -263,14 +287,8 @@ fn supports(s: &Site, b: &Bridge, (a, z): (f64, f64)) -> Vec<f64> {
     }
     let n = ((z - a) / b.span as f64).round().max(1.0) as usize;
     let step = (z - a) / n as f64;
-    let own: Vec<usize> = s.run.parts.iter().map(|p| p.shape).collect();
     // The whole pier clear of every road it could stand on.
-    let free = |t: f64| {
-        (-2..=2).all(|i| {
-            let p = s.point(t, s.half * i as f64 * 0.5);
-            s.lay.edges.iter().enumerate().filter(|(i, _)| !own.contains(i)).all(|(_, e)| super::structure::nearest(&e.curve, p).1 > e.half + 1.0)
-        })
-    };
+    let free = |t: f64| clear_of_roads(s.run, s.lay, s.half, t);
     let mut out = vec![a];
     for k in 1..n {
         let t = a + step * k as f64;
@@ -761,6 +779,65 @@ mod tests {
         let mut plain = n.clone();
         plain.edges.iter_mut().for_each(|e| e.bridge = None);
         assert!(!serde_json::to_string(&plain).unwrap().contains("bridge"));
+    }
+
+    #[test]
+    fn a_kit_lays_its_spans_ends_and_piers_along_the_bridge() {
+        let kit = super::super::kit::tests::test_kit();
+        let mut files = crate::pictures::Pictures::new();
+        let name = kit.keep(&mut files);
+        let (n, h) = valley(Bridge { kind: format!("kit:{name}"), ..Bridge::new("beams") });
+        let st = styles(None, &n);
+        let lay = layout(&n, &st);
+        let g = Ground::around(&n, &lay, &h);
+        let d = tempfile::tempdir().unwrap();
+        let textures = super::super::junction::Textures::new(d.path());
+        textures.set_pictures(&files);
+        let list: Vec<Piece> = all(&n, &st, Some(&textures), &g, "m").into_iter().filter(|p| p.height.is_some()).collect();
+        let roads = list.iter().filter(|p| p.model.property("class").as_deref() == Some("road")).count();
+        // 136 m: two ends of 3 m and 13 spans of 10 m; piers only where the valley is deep enough.
+        assert_eq!(roads, 15);
+        let piers = list.len() - roads;
+        assert!((3..=8).contains(&piers), "{piers}");
+        for p in &list {
+            let m = forest_core::mlod::Model::read(&p.model.write()).unwrap();
+            assert!(m.lods.iter().all(|l| l.points.iter().all(|(q, _)| q.iter().all(|v| v.is_finite()))));
+            assert!(!m.lod(forest_core::mlod::LOD_GEOMETRY).unwrap().selection("Component01").is_empty());
+            for (path, text) in &p.materials {
+                assert!(path.starts_with("m\\generated_roads\\k"), "{path}");
+                assert!(!text.contains("\"kit\\"), "{text}");
+            }
+            assert!(p.model.lods.iter().flat_map(|l| &l.faces).all(|f| !f.material.starts_with("kit\\")));
+            let world_y = |q: [f32; 3]| q[1] as f64 + p.height.unwrap() as f64;
+            if m.property("class").is_some() {
+                // The road of the middle spans is at the height of the bridge's road.
+                let road = m.lod(forest_core::mlod::LOD_ROADWAY).unwrap();
+                let x = p.origin[0] as f64;
+                if (90.0..170.0).contains(&x) {
+                    let low = road.points.iter().map(|q| world_y(q.0)).fold(f64::MAX, f64::min);
+                    assert!((low - 50.0 - LIFT).abs() < 0.01, "{x} {low}");
+                    let ends = m.lod(forest_core::mlod::LOD_MEMORY).unwrap().selection_centres();
+                    assert!(ends.iter().all(|(_, q)| (world_y(*q) - 50.0 - LIFT).abs() < 0.01), "{x} {ends:?}");
+                }
+                assert_eq!(m.lod(forest_core::mlod::LOD_MEMORY).unwrap().selection_centres().len(), 4);
+            } else {
+                // Piers reach into the ground.
+                let low = m.lod(1.0).unwrap().points.iter().map(|q| world_y(q.0)).fold(f64::MAX, f64::min);
+                let ground = g.height([p.origin[0] as f64, p.origin[1] as f64]);
+                assert!((low - (ground - 0.5)).abs() < 0.6, "{low} {ground}");
+            }
+        }
+        // Without the kit, it is a bridge of beams.
+        let plain = all(&n, &st, None, &g, "m");
+        assert!(plain.iter().filter(|p| p.height.is_some()).all(|p| p.model.lods.iter().flat_map(|l| &l.faces).all(|f| !f.material.contains("\\k"))));
+        assert_eq!(kind(&n.edges[0].bridge.as_ref().unwrap().kind).id, "beams");
+        // The project keeps the kit, in a folder older versions leave alone.
+        assert!(crate::pictures::used(&n).contains(&name));
+        let project = d.path().join("project");
+        crate::pictures::save(&files, &crate::pictures::used(&n), &project).unwrap();
+        assert!(project.join("kits").join(&name).is_file());
+        assert!(!project.join(crate::pictures::DIR).exists());
+        assert_eq!(crate::pictures::load(&project), files);
     }
 
     #[test]
