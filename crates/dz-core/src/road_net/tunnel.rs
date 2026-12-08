@@ -573,7 +573,7 @@ fn of_kit(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&
         }
     }
     let free = |_: f64| true;
-    let laying = super::kit::Laying { run, lay: s.lay, ground: s.ground, half: s.half, beside: None, sink: LIFT, map: "hide".into(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: true };
+    let laying = super::kit::Laying { run, lay: s.lay, ground: s.ground, half: s.half, beside: None, sink: LIFT, map: "hide".into(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: true, towers: Vec::new() };
     let mut pcs = super::kit::tunnel(kit, name, &laying, from, to);
     pcs.extend(finished(out, &extra));
     pcs

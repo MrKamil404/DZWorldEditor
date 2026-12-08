@@ -181,6 +181,7 @@ pub fn role_name(role: &str) -> String {
         "span" => t("Span"),
         "end" => t("End of the bridge"),
         "pier" => t("Pier"),
+        "tower" => t("Pylon"),
         "tube" => t("Tube"),
         _ => t("Portal"),
     }
@@ -322,6 +323,7 @@ pub fn window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                         ("span", t("A length of bridge with its road on top, laid along the road. Spans are laid one after another and bent with the road.")),
                         ("end", t("Where the bridge meets the bank: its start on the bank, its end where the first span begins. Laid at both ends. May be left out.")),
                         ("pier", t("What holds the spans up, drawn under the span as it stands under it. Stands where two spans meet and reaches down to the ground. May be left out.")),
+                        ("tower", t("For a bridge hanging from cables: drawn standing over the road, its legs beside it. Two stand on the bridge and the editor hangs the cables between them; empties LC and PC mark where the cables lie on it. May be left out.")),
                     ]
                 };
                 for (role, tip) in parts {

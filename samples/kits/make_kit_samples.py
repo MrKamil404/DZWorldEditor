@@ -7,6 +7,7 @@ Run it with Blender (4.2 or newer):
 It writes, into the out folder:
 
 - bridge-span.gltf, bridge-end.gltf, bridge-pier.gltf: the parts of a concrete girder bridge;
+- bridge-tower.gltf: a pylon, to make the same bridge hang from cables;
 - tunnel-tube.gltf, tunnel-portal.gltf: the parts of a concrete tunnel;
 - textures/: the pictures they share (concrete and asphalt, colour, normal and roughness);
 - <part>.blend: each part on its own, to change and export again (one file each, as the names
@@ -49,6 +50,12 @@ SPAN = 20.0
 END = 6.0
 STEP = 2.0      # loops along the road
 CUT = 5.0       # length of each collision part along the road
+
+# The pylon of a bridge hanging from cables: two legs beside the deck, struts between them.
+LEG_IN = 5.45   # inner face of the legs, just outside the deck
+PYLON = 45.0    # top of the legs over the road
+PYLON_FOOT = -20.0
+CABLE_X = 5.15  # where the cables lie: over the edge of the deck, outside the railing
 
 # The tunnel: walls and a round vault over the road and two walkways.
 INNER = 4.6     # half the inner width, and the radius of the vault
@@ -415,6 +422,60 @@ def bridge_pier(mats):
     return p
 
 
+def leg(side):
+    """The corners of a leg, as hexa takes them: its inner face upright, the outer one leaning
+    in, and thinner along the road at the top."""
+    def share(z):
+        return (z - PYLON_FOOT) / (PYLON - PYLON_FOOT)
+
+    def xs(z):
+        return sorted((side * LEG_IN, side * (LEG_IN + 2.6 - 1.2 * share(z))))
+
+    def deep(z):
+        return 1.6 - 0.5 * share(z)
+
+    return [[[(xs(z)[i], (-1 if j == 0 else 1) * deep(z), z) for z in (PYLON_FOOT, PYLON)] for j in range(2)] for i in range(2)]
+
+
+def bridge_tower(mats):
+    """A pylon of a bridge hanging from cables, standing over the road at Y = 0: two legs beside
+    the deck from 20 m under the road to 45 m over it, struts between them over the traffic and
+    one under the deck, and a saddle on each leg the cable lies on (empties LC and PC). The
+    editor keeps what is over the road and the top third of what is under it as it is, and
+    stretches the rest to the ground."""
+    p = Part()
+    struts = [(-3.4, -1.8), (12.0, 14.0), (27.0, 29.0), (41.0, PYLON)]
+
+    def build(bm, lod):
+        for side in (-1, 1):
+            hexa(bm, leg(side))
+            # The saddle, reaching in over the edge of the deck.
+            x0, x1 = sorted((side * (CABLE_X - 0.5), side * (LEG_IN + 1.4)))
+            box(bm, (x0, -0.8, PYLON), (x1, 0.8, PYLON + 1.0))
+            # The footing.
+            x0, x1 = sorted((side * (LEG_IN - 0.4), side * (LEG_IN + 3.0)))
+            box(bm, (x0, -1.4, PYLON_FOOT - 1.0), (x1, 1.4, PYLON_FOOT))
+        for lo, hi in struts:
+            box(bm, (-LEG_IN, -0.6, lo), (LEG_IN, 0.6, hi))
+            if lod == 0 and hi < PYLON:
+                # A haunch under each strut, where it meets the legs.
+                for side in (-1, 1):
+                    x0, x1 = sorted((side * LEG_IN, side * (LEG_IN - 1.2)))
+                    hexa(bm, [[[(x, y, z) for z in ((lo - 1.2 if x == side * LEG_IN else lo), lo)] for y in (-0.6, 0.6)] for x in (x0, x1)])
+
+    for lod, suffix in ((0, ""), (1, "_LOD1")):
+        p.mesh("pylon" + suffix, lambda bm, lod=lod: build(bm, lod), mats["concrete"])
+    for side, name in ((-1, "L"), (1, "R")):
+        p.mesh(f"UCX_leg{name}", lambda bm, side=side: hexa(bm, leg(side)))
+        x0, x1 = sorted((side * (CABLE_X - 0.5), side * (LEG_IN + 1.4)))
+        p.mesh(f"UCX_saddle{name}", lambda bm, x0=x0, x1=x1: box(bm, (x0, -0.8, PYLON), (x1, 0.8, PYLON + 1.0)))
+    for k, (lo, hi) in enumerate(struts):
+        p.mesh(f"UCX_strut_{k}", lambda bm, lo=lo, hi=hi: box(bm, (-LEG_IN, -0.6, lo), (LEG_IN, 0.6, hi)))
+    p.empty("LC", (-CABLE_X, 0.0, PYLON + 1.0))
+    p.empty("PC", (CABLE_X, 0.0, PYLON + 1.0))
+    return p
+
+
 # --- The tunnel --------------------------------------------------------------------------------
 
 def vault(r, segments, right_to_left=True):
@@ -571,7 +632,7 @@ def main():
     save("asphalt_color", a, True, "JPEG")
     save("asphalt_normal", an, False, "JPEG")
     save("asphalt_roughness", ar[::2, ::2], False, "JPEG")
-    for name, make in (("bridge-span", bridge_span), ("bridge-end", bridge_end), ("bridge-pier", bridge_pier), ("tunnel-tube", tunnel_tube), ("tunnel-portal", tunnel_portal)):
+    for name, make in (("bridge-span", bridge_span), ("bridge-end", bridge_end), ("bridge-pier", bridge_pier), ("bridge-tower", bridge_tower), ("tunnel-tube", tunnel_tube), ("tunnel-portal", tunnel_portal)):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         scene = bpy.context.scene
         scene.unit_settings.system = "METRIC"

@@ -12,6 +12,14 @@
 //! - `pier` (may be left out): what holds the spans up, drawn in the same place as the span
 //!   (under the same road height). One stands where two spans meet; its lower two thirds are
 //!   stretched down to the ground.
+//! - `tower` (may be left out): with it, the bridge hangs from cables. Drawn standing over the
+//!   road at the same road height, its legs beside it. Two stand on the bridge (where its
+//!   `towers` setting says), the lower two thirds of what is under the road stretched down to
+//!   the ground; the main
+//!   cables are made by the editor (`cables`), from the top of one tower to the other and down
+//!   to a block at each end, with a hanger to the deck every few metres. They lie on the towers
+//!   at the empties `LC` and `PC` (left and right), or else over the highest point of each side.
+//!   No piers stand between the towers.
 //!
 //! A tunnel kit has these:
 //!
@@ -38,7 +46,7 @@
 //! generated models of the map, named after the kit.
 
 use super::junction::Image;
-use super::structure::{up, Ground, Run, V};
+use super::structure::{beam_corners, steps, up, Builder, Ground, Run, Skin, V};
 use super::{Layout, Piece, RoadNet};
 use crate::model_import::{self, hull, p3d};
 use anyhow::{bail, Context, Result};
@@ -55,7 +63,7 @@ pub const DIR: &str = "kits";
 /// How a bridge or tunnel names its kit: `kit:<file name>`.
 pub const PREFIX: &str = "kit:";
 /// What kits are for: id, name and their parts, the first of which a kit cannot be without.
-pub const KINDS: &[(&str, &str, &[&str])] = &[("bridge", "Bridge", &["span", "end", "pier"]), ("tunnel", "Tunnel", &["tube", "portal"])];
+pub const KINDS: &[(&str, &str, &[&str])] = &[("bridge", "Bridge", &["span", "end", "pier", "tower"]), ("tunnel", "Tunnel", &["tube", "portal"])];
 
 /// The parts of a kit of `kind` (`bridge` or `tunnel`).
 pub fn roles(kind: &str) -> &'static [&'static str] {
@@ -163,6 +171,10 @@ impl Manifest {
     /// What it is for: `bridge` or `tunnel`.
     pub fn kind(&self) -> &'static str {
         if self.tunnel() { "tunnel" } else { "bridge" }
+    }
+    /// Whether its bridges hang from cables between towers.
+    pub fn suspended(&self) -> bool {
+        !self.tunnel() && self.sources.contains_key("tower")
     }
 }
 
@@ -295,7 +307,7 @@ impl Kit {
             let o = p3d::Options {
                 folder: FOLDER.into(),
                 name: role.clone(),
-                road: role != "pier",
+                road: role != "pier" && role != "tower",
                 surface: settings.surface.clone(),
                 penetration: settings.penetration.clone(),
                 normal_directx: settings.normal_directx,
@@ -530,17 +542,26 @@ pub fn sample(tunnel: bool, kind: &str, kit: Option<Arc<Kit>>) -> Vec<Piece> {
         Some(k) => {
             let long = |role: &str| k.parts.get(role).and_then(ends).map_or(0.0, |e| (e.end[2] - e.start[2]) as f64);
             let [main, end] = [0, 1].map(|i| roles(k.manifest.kind())[i]);
-            ((long(end) * 2.0 + long(main) * 3.0).max(12.0), k.manifest.level as f64 + 2.0)
+            let short = ((long(end) * 2.0 + long(main) * 3.0).max(12.0), k.manifest.level as f64 + 2.0);
+            // A bridge hanging from towers is about twelve times as long as they are high.
+            match saddles(k) {
+                Some(s) => {
+                    let high = s.iter().map(|s| (s[1] - k.manifest.level) as f64).fold(0.0, f64::max).max(5.0);
+                    (short.0.max(high * 12.0).min(1200.0), short.1.max(high * 0.6))
+                }
+                None => short,
+            }
         }
         None if tunnel => (40.0, 0.0),
         None => (60.0, 8.0),
     };
     // A tunnel stands on flat ground, so all of it is seen and no ground is taken out.
     let depth = if tunnel { 0.0 } else { depth };
-    let mut h = crate::terrain::Heightmap::new(64, 16, 4.0, 50.0);
+    let cells = ((length + 24.0) / 4.0).ceil().max(64.0) as usize;
+    let mut h = crate::terrain::Heightmap::new(cells, 16, 4.0, 50.0);
     let (from, middle) = (8.0, 8.0 + length * 0.5);
     for j in 0..16 {
-        for i in 0..64 {
+        for i in 0..cells {
             let x = (i as f64 * 4.0 - middle) / (length * 0.5 - 4.0).max(2.0);
             h.set(i, j, (50.0 - (1.0 - x * x).max(0.0).sqrt() * depth) as f32);
         }
@@ -590,6 +611,8 @@ pub struct Laying<'a> {
     pub free: &'a dyn Fn(f64) -> bool,
     /// Laid as a building (`class=house`), as tunnels are, so rain and the sun stay out.
     pub house: bool,
+    /// Where along it the towers of a bridge hanging from cables stand, m.
+    pub towers: Vec<f64>,
 }
 
 impl Laying<'_> {
@@ -674,39 +697,171 @@ pub fn bridge(kit: &Kit, name: &str, l: &Laying) -> Vec<Piece> {
     let mut out = Vec::new();
     let joints = line_up(kit, "span", "end", 0.0, l.run.length, &tag, l, &mut out);
 
-    // A pier where two spans meet, and where a span meets an end.
+    // The towers: what is over their road and the top third of what is under it as it is, the
+    // rest stretched to the ground.
+    let tower = kit.parts.get("tower").filter(|_| l.towers.len() == 2);
+    if let Some((tower, (lo, _))) = tower.and_then(|t| Some((t, t.visual().and_then(Lod::bounds)?))) {
+        let level = kit.manifest.level as f64;
+        let keep = level - (level - lo[1] as f64).max(0.0) / 3.0;
+        for &t in &l.towers {
+            out.extend(stand(kit, tower, t, keep, true, &tag, l));
+        }
+    }
+    // Nothing else stands between the towers or right by them.
+    let between = |t: f64| tower.is_some() && l.towers.first().is_some_and(|&a| t > a - 3.0) && l.towers.last().is_some_and(|&z| t < z + 3.0);
+
+    // A pier where two spans meet, and where a span meets an end: its top third as it is.
     let Some(pier) = kit.parts.get("pier") else { return out };
     let Some((lo, hi)) = pier.visual().and_then(Lod::bounds) else { return out };
+    let keep = hi[1] as f64 - (hi[1] - lo[1]) as f64 / 3.0;
+    for t in joints.into_iter().filter(|&t| (l.free)(t) && !between(t)) {
+        out.extend(stand(kit, pier, t, keep, false, &tag, l));
+    }
+    out
+}
+
+/// A part of `kit` standing at `t` along the bridge (pier or tower): what is higher than `keep`
+/// in the part as it is, what is lower stretched down to half a metre into the lowest ground
+/// under it. Where the ground is too close for that, a pier is left out and a tower (`always`)
+/// stands on it as it is.
+fn stand(kit: &Kit, part: &Model, t: f64, keep: f64, always: bool, tag: &str, l: &Laying) -> Option<Piece> {
+    let (lo, hi) = part.visual().and_then(Lod::bounds)?;
     let level = kit.manifest.level as f64 + l.sink;
-    let (bottom, top) = (lo[1] as f64, hi[1] as f64);
-    let keep = top - (top - bottom) / 3.0;
+    let bottom = lo[1] as f64;
     let zc = (lo[2] + hi[2]) as f64 * 0.5;
-    for t in joints.into_iter().filter(|&t| (l.free)(t)) {
-        let deck = l.run.floor(l.lay, l.ground, t, 0.0) - level;
-        // The lowest ground under the pier.
-        let ground = [lo[0], 0.0, hi[0]]
-            .iter()
-            .flat_map(|&x| [lo[2], hi[2]].map(|z| l.ground.height(l.run.beside(l.lay, t + z as f64 - zc, -l.across(kit, x)))))
-            .fold(f64::MAX, f64::min);
-        let (foot, neck) = (ground - 0.5, deck + keep);
-        if neck - foot < 0.5 {
+    let deck = l.run.floor(l.lay, l.ground, t, 0.0) - level;
+    // The lowest ground under it.
+    let ground = [lo[0], 0.0, hi[0]]
+        .iter()
+        .flat_map(|&x| [lo[2], hi[2]].map(|z| l.ground.height(l.run.beside(l.lay, t + z as f64 - zc, -l.across(kit, x)))))
+        .fold(f64::MAX, f64::min);
+    let neck = deck + keep;
+    let mut foot = ground - 0.5;
+    if neck - foot < 0.5 {
+        if !always {
+            return None;
+        }
+        foot = neck - 0.5;
+    }
+    placed(
+        part,
+        &|p| {
+            let y = p[1] as f64;
+            let y = if y >= keep || bottom >= keep { deck + y } else { foot + (y - bottom) / (keep - bottom).max(1e-3) * (neck - foot) };
+            up(l.run.beside(l.lay, t + p[2] as f64 - zc, -l.across(kit, p[0])), y)
+        },
+        kit,
+        tag,
+        l,
+    )
+}
+
+/// Where the main cables lie on the tower of `kit`, as x and height in the part: the left one,
+/// then the right one. The empties `LC` and `PC`, or else the highest point of each side.
+pub fn saddles(kit: &Kit) -> Option<[[f32; 2]; 2]> {
+    let tower = kit.parts.get("tower")?;
+    let named = tower.lod(mlod::LOD_MEMORY).map(|l| l.selection_centres()).unwrap_or_default();
+    let get = |n: &str| named.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)).map(|c| [c.1[0], c.1[1]]);
+    let points = &tower.visual()?.points;
+    let top = |left: bool| points.iter().map(|p| p.0).filter(|p| (p[0] < 0.0) == left).max_by(|a, b| a[1].total_cmp(&b[1])).map(|p| [p[0], p[1]]);
+    Some([get("LC").or_else(|| top(true))?, get("PC").or_else(|| top(false))?])
+}
+
+/// How far over the road the main cables come down in the middle, m: over the railings.
+pub const CABLE_CLEAR: f64 = 1.5;
+/// How far the blocks the cables are anchored in reach past the ends of the bridge, m.
+const ANCHOR_OUT: f64 = 6.0;
+
+/// The heights of a cable along a bridge hanging from towers at `t1` and `t2` on a bridge
+/// `length` long: its top `y1` and `y2` on the towers, `ya` and `yz` at the anchors at both ends,
+/// and the top of the road under it. It hangs as a cable under an even load does (a parabola),
+/// as low as `CABLE_CLEAR` over the road; the spans beside the towers are pulled as hard, so
+/// they sag as the square of their length.
+fn cable_line(t1: f64, t2: f64, length: f64, (y1, y2): (f64, f64), (ya, yz): (f64, f64), road: &dyn Fn(f64) -> f64) -> Vec<(f64, f64)> {
+    let bow = |a: f64, b: f64, t: f64| {
+        let u = ((t - a) / (b - a).max(1e-6)).clamp(0.0, 1.0);
+        4.0 * u * (1.0 - u)
+    };
+    let chord = |a: f64, ya: f64, b: f64, yb: f64, t: f64| ya + (yb - ya) * ((t - a) / (b - a).max(1e-6)).clamp(0.0, 1.0);
+    let main = (t2 - t1).max(1e-6);
+    let sag = steps(t1, t2, 2.0).into_iter().filter(|&t| bow(t1, t2, t) > 0.2).map(|t| (chord(t1, y1, t2, y2, t) - road(t) - CABLE_CLEAR) / bow(t1, t2, t)).fold(f64::MAX, f64::min);
+    let sag = if sag.is_finite() { sag.max(0.0) } else { 0.0 };
+    let (a, z) = (-ANCHOR_OUT * 0.5, length + ANCHOR_OUT * 0.5);
+    let side = |l: f64| sag * (l / main).powi(2);
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (from, to, yf, yt) in [(a, t1, ya, y1), (t1, t2, y1, y2), (t2, z, y2, yz)] {
+        if to - from < 0.1 {
             continue;
         }
-        if let Some(p) = placed(
-            pier,
-            &|p| {
-                let y = p[1] as f64;
-                let y = if y >= keep { deck + y } else { foot + (y - bottom) / (keep - bottom).max(1e-3) * (neck - foot) };
-                up(l.run.beside(l.lay, t + p[2] as f64 - zc, -l.across(kit, p[0])), y)
-            },
-            kit,
-            &tag,
-            l,
-        ) {
-            out.push(p);
+        let s = if from == t1 { sag } else { side(to - from) };
+        for t in steps(from, to, 2.0) {
+            if out.last().is_some_and(|p| (p.0 - t).abs() < 1e-6) {
+                continue;
+            }
+            let y = chord(from, yf, to, yt, t) - s * bow(from, to, t);
+            // Beside the towers it stays over the road too, coming down to the anchors.
+            let near = (t.min(length - t) / 6.0).clamp(0.0, 1.0);
+            let y = if from == t1 { y } else { y.max(road(t.clamp(0.0, length)) + CABLE_CLEAR * near) };
+            out.push((t, y));
         }
     }
     out
+}
+
+/// The main cables of a bridge of `kit` hanging from its towers, and the hangers from them to
+/// the deck, of `steel`; and the blocks of `concrete` they are anchored in past both ends.
+pub fn cables(kit: &Kit, l: &Laying, out: &mut Builder, steel: Skin, concrete: Skin) {
+    let [t1, t2] = match l.towers[..] {
+        [a, z] if z - a > 1.0 => [a, z],
+        _ => return,
+    };
+    let Some(saddles) = saddles(kit) else { return };
+    let length = l.run.length;
+    let level = kit.manifest.level as f64 + l.sink;
+    let main = t2 - t1;
+    let thick = (main / 400.0).clamp(0.25, 0.9);
+    let every = (main / 60.0).clamp(4.0, 12.0);
+    for s in saddles {
+        let d = -l.across(kit, s[0]);
+        let at = |t: f64| l.run.beside(l.lay, t, d);
+        // The top of the road under the cable.
+        let road = |t: f64| l.run.floor(l.lay, l.ground, t, d.clamp(-l.half, l.half)) - l.sink;
+        let top = |t: f64| l.run.floor(l.lay, l.ground, t, 0.0) - level + s[1] as f64;
+        let anchor = |t: f64| road(t) + 1.0;
+        let line = cable_line(t1, t2, length, (top(t1), top(t2)), (anchor(0.0), anchor(length)), &road);
+        let ts: Vec<f64> = line.iter().map(|p| p.0).collect();
+        let pts: Vec<V> = line.iter().map(|&(t, y)| up(at(t), y)).collect();
+        out.chain(&ts, steel, &pts, thick, thick);
+        for (k, w) in pts.windows(2).enumerate() {
+            out.hull((ts[k] + ts[k + 1]) * 0.5, beam_corners(w[0], w[1], thick, thick));
+        }
+        // The hangers.
+        let height = |t: f64| {
+            let k = ts.partition_point(|&x| x < t).clamp(1, ts.len() - 1);
+            let u = ((t - ts[k - 1]) / (ts[k] - ts[k - 1]).max(1e-9)).clamp(0.0, 1.0);
+            line[k - 1].1 + (line[k].1 - line[k - 1].1) * u
+        };
+        for t in steps(0.0, length, every) {
+            if t < 1.0 || t > length - 1.0 || (t - t1).abs() < 2.0 || (t - t2).abs() < 2.0 {
+                continue;
+            }
+            let (low, high) = (road(t), height(t) - thick * 0.5);
+            if high - low > 1.0 {
+                out.beam(t, steel, up(at(t), low), up(at(t), high), 0.1, 0.1, true);
+            }
+        }
+        // The blocks the cable goes into, past both ends.
+        for (end, out_way) in [(0.0, -1.0), (length, 1.0)] {
+            let (near, far) = (end - out_way * 1.0, end + out_way * ANCHOR_OUT);
+            let low = [near, far].map(|t| l.ground.height(at(t))).into_iter().fold(f64::MAX, f64::min) - 1.0;
+            let high = anchor(end) + 0.8;
+            let c = |t: f64, e: f64, y: f64| up(l.run.beside(l.lay, t, d + e), y);
+            let w = 1.4;
+            let corners = [c(near, -w, low), c(far, -w, low), c(far, w, low), c(near, w, low), c(near, -w, high), c(far, -w, high), c(far, w, high), c(near, w, high)];
+            out.solid(end, concrete, &corners, 1, false);
+            out.hull(end, corners);
+        }
+    }
 }
 
 /// The models of the tube of one tunnel made of `kit` (whose file is called `name`), from `from`
@@ -884,6 +1039,42 @@ pub(crate) mod tests {
         assert!((across(3.5, 2.5, Some(1.0), 5.0) - 5.0).abs() < 1e-9);
         // In a tunnel everything is stretched.
         assert!((across(3.5, 7.0, None, 5.0) - 10.0).abs() < 1e-9);
+    }
+
+    /// The test bridge with a tower: two legs 1 m thick beside its road, from 14 m under it to
+    /// 26 m over it, and a beam between them at the top.
+    pub(crate) fn test_suspension_kit() -> Kit {
+        let span = scene(&[("deck", [-3.0, 3.6, 0.0], [3.0, 4.0, 10.0]), ("rail_l", [-3.0, 4.0, 0.0], [-2.8, 5.0, 10.0])]);
+        let pier = scene(&[("pier", [-2.0, 0.0, -0.5], [2.0, 3.6, 0.5])]);
+        let tower = scene(&[("leg_l", [-4.5, -10.0, -0.5], [-3.5, 30.0, 0.5]), ("leg_r", [3.5, -10.0, -0.5], [4.5, 30.0, 0.5]), ("beam", [-3.5, 26.0, -0.5], [3.5, 28.0, 0.5])]);
+        let scenes = [("span", span), ("pier", pier), ("tower", tower)].map(|(r, s)| (r.to_string(), format!("{r}.fbx"), s));
+        Kit::from_scenes("Test suspension bridge", "bridge", &scenes, &Settings::default()).unwrap()
+    }
+
+    #[test]
+    fn a_cable_hangs_from_tower_to_tower_and_down_to_its_anchors() {
+        // A level road at 0, towers at 30 and 106 m with their tops 26 m up, anchors 1 m up.
+        let line = cable_line(30.0, 106.0, 136.0, (26.0, 26.0), (1.0, 1.0), &|_| 0.0);
+        let at = |t: f64| line.iter().min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs())).unwrap().1;
+        assert!((at(30.0) - 26.0).abs() < 1e-6 && (at(106.0) - 26.0).abs() < 1e-6);
+        // Lowest in the middle, as far over the road as it may come.
+        assert!((at(68.0) - CABLE_CLEAR).abs() < 0.05, "{}", at(68.0));
+        let main: Vec<f64> = line.iter().filter(|p| p.0 > 30.0 && p.0 < 106.0).map(|p| p.1).collect();
+        assert!(main.iter().all(|&y| y >= CABLE_CLEAR - 1e-6 && y <= 26.0));
+        // Down to the anchors past both ends, over the road all the way.
+        assert!((line[0].1 - 1.0).abs() < 1e-6 && (line[line.len() - 1].1 - 1.0).abs() < 1e-6);
+        assert!(line[0].0 < 0.0 && line[line.len() - 1].0 > 136.0);
+        assert!(line.iter().filter(|p| (0.0..=136.0).contains(&p.0)).all(|p| p.1 >= 0.0));
+        // The spans beside the towers sag less, by the square of their length (4.6 m here).
+        let (t, y) = *line.iter().min_by(|a, b| (a.0 - 13.5).abs().total_cmp(&(b.0 - 13.5).abs())).unwrap();
+        let (chord, u) = (1.0 + 25.0 * (t + 3.0) / 33.0, (t + 3.0) / 33.0);
+        let sag = (26.0 - CABLE_CLEAR) * (33.0f64 / 76.0).powi(2);
+        assert!((y - (chord - sag * 4.0 * u * (1.0 - u))).abs() < 1e-6, "{y} {chord}");
+        // The towers' saddles of the test kit are at the tops of its legs.
+        let kit = test_suspension_kit();
+        assert!(kit.manifest.suspended());
+        let s = saddles(&kit).unwrap();
+        assert!(s[0][0] < -3.0 && s[1][0] > 3.0 && s.iter().all(|s| (s[1] - 30.0).abs() < 1e-3), "{s:?}");
     }
 
     pub(crate) fn test_kit() -> Kit {

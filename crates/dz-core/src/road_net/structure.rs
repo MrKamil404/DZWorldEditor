@@ -737,14 +737,8 @@ impl Builder {
     /// A beam from `a` to `b`, `w` wide (level) and `h` high, its middle on the line.
     #[allow(clippy::too_many_arguments)]
     pub fn beam(&mut self, t: f64, skin: Skin, a: V, b: V, w: f64, h: f64, detail: bool) -> [V; 8] {
-        let d = v_unit(v_sub(b, a));
-        let side = v_cross(d, [0.0, 1.0, 0.0]);
-        let side = if v_len(side) < 1e-3 { [1.0, 0.0, 0.0] } else { v_unit(side) };
-        let top = v_unit(v_cross(side, d));
-        let (s, u) = (v_mul(side, w * 0.5), v_mul(top, h * 0.5));
-        let low = |p: V, k: f64| v_sub(v_add(p, v_mul(s, k)), u);
-        let high = |p: V, k: f64| v_add(v_add(p, v_mul(s, k)), u);
-        let c = [low(a, -1.0), low(b, -1.0), low(b, 1.0), low(a, 1.0), high(a, -1.0), high(b, -1.0), high(b, 1.0), high(a, 1.0)];
+        let c = beam_corners(a, b, w, h);
+        let (s, u) = (v_mul(v_sub(c[3], c[0]), 0.5), v_mul(v_sub(c[4], c[0]), 0.5));
         let mid = v_mul(v_add(a, b), 0.5);
         let length = v_len(v_sub(b, a));
         // The grain runs along the beam on its four long sides.
@@ -905,6 +899,19 @@ impl Builder {
             })
             .collect()
     }
+}
+
+/// The corners of a beam from `a` to `b`, `w` wide (level) and `h` high, its middle on the line,
+/// as `Builder::solid` takes them.
+pub fn beam_corners(a: V, b: V, w: f64, h: f64) -> [V; 8] {
+    let d = v_unit(v_sub(b, a));
+    let side = v_cross(d, [0.0, 1.0, 0.0]);
+    let side = if v_len(side) < 1e-3 { [1.0, 0.0, 0.0] } else { v_unit(side) };
+    let top = v_unit(v_cross(side, d));
+    let (s, u) = (v_mul(side, w * 0.5), v_mul(top, h * 0.5));
+    let low = |p: V, k: f64| v_sub(v_add(p, v_mul(s, k)), u);
+    let high = |p: V, k: f64| v_add(v_add(p, v_mul(s, k)), u);
+    [low(a, -1.0), low(b, -1.0), low(b, 1.0), low(a, 1.0), high(a, -1.0), high(b, -1.0), high(b, 1.0), high(a, 1.0)]
 }
 
 /// Left and right of the road where a model begins and ends: the ends of what is walked on.

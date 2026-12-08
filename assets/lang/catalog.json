@@ -18608,5 +18608,30 @@
   "de": "Die Fahrbahn aus den Modellen des Bausatzes statt der Fahrbahn der Straße.",
   "pl": "Nawierzchnia z modeli zestawu zamiast nawierzchni drogi.",
   "ru": "Покрытие из моделей набора вместо собственного покрытия дороги."
+ },
+ "For a bridge hanging from cables: drawn standing over the road, its legs beside it. Two stand on the bridge and the editor hangs the cables between them; empties LC and PC mark where the cables lie on it. May be left out.": {
+  "de": "Für eine Brücke, die an Seilen hängt: stehend über der Straße gezeichnet, die Beine neben ihr. Zwei stehen auf der Brücke, und der Editor hängt die Seile zwischen sie; die Empties LC und PC markieren, wo die Seile auf ihm liegen. Kann weggelassen werden.",
+  "pl": "Do mostu wiszącego na linach: narysowany tak, jak stoi nad drogą, z nogami obok niej. Na moście stoją dwa, a edytor wiesza między nimi liny; puste obiekty LC i PC wyznaczają, gdzie liny na nim leżą. Można go pominąć.",
+  "ru": "Для моста, висящего на тросах: нарисован стоящим над дорогой, его опоры по бокам от неё. На мосту стоят два, и редактор натягивает между ними тросы; пустые объекты LC и PC отмечают, где тросы лежат на нём. Можно не указывать."
+ },
+ "Pylons at": {
+  "de": "Pylone bei",
+  "pl": "Pylony w",
+  "ru": "Пилоны на"
+ },
+ "Where the two pylons stand, in hundredths of the bridge's length from each end. The cables hang between them and go down to blocks past both ends. Looks right on a straight road.": {
+  "de": "Wo die beiden Pylone stehen, in Hundertsteln der Brückenlänge von jedem Ende. Die Seile hängen zwischen ihnen und führen zu Blöcken hinter beiden Enden hinab. Sieht auf einer geraden Straße richtig aus.",
+  "pl": "Gdzie stoją dwa pylony, w setnych częściach długości mostu od każdego końca. Liny wiszą między nimi i schodzą do bloków za oboma końcami. Dobrze wygląda na prostej drodze.",
+  "ru": "Где стоят два пилона, в сотых долях длины моста от каждого конца. Тросы висят между ними и спускаются к блокам за обоими концами. Хорошо смотрится на прямой дороге."
+ },
+ "Cables": {
+  "de": "Seile",
+  "pl": "Liny",
+  "ru": "Тросы"
+ },
+ "Pylon": {
+  "de": "Pylon",
+  "pl": "Pylon",
+  "ru": "Пилон"
  }
 }

@@ -16,6 +16,7 @@ the repository has a sample bridge and a sample tunnel, made the way this page d
 | `bridge-span.gltf` | Span | 20 m of a concrete girder bridge: road, walkways, railings, three girders |
 | `bridge-end.gltf` | End | 6 m of deck on the bank, on a wall with wing walls |
 | `bridge-pier.gltf` | Pier | a cap beam on two round columns and a footing |
+| `bridge-tower.gltf` | Pylon | two legs 45 m over the road with struts between them, for a bridge hanging from cables |
 | `tunnel-tube.gltf` | Tube | 12 m of a vaulted concrete tunnel with walkways and lamps |
 | `tunnel-portal.gltf` | Portal | the head wall round the entrance and the first 3.5 m of the tunnel |
 
@@ -85,6 +86,39 @@ Knowing this tells you where detail is worth it and where it gets stretched.
   walls); they go down into the ground, so make them deep enough (5 m or more).
 * **Pier** (may be left out): drawn as it stands under the span, at the same road height, around
   Y = 0. Make it as tall as you like; the lower two thirds are stretched to the ground anyway.
+* **Pylon** (may be left out): with it, the bridge hangs from cables, like the big suspension
+  bridges. See below.
+
+## Bridges hanging from cables
+
+A bridge kit with a **Pylon** makes a suspension bridge. You model the pylon; the editor makes the
+rest, so it fits any length of bridge:
+
+* Two pylons stand on the bridge. **Pylons at** in the bridge's settings says where, in hundredths
+  of its length from each end (22 by default). No piers stand between them.
+* The **main cables** hang from the top of one pylon to the other, as low as 1.5 m over the road in
+  the middle, and go down from the pylons to a concrete block past each end of the bridge, where
+  they are anchored. The higher the pylons, the deeper the cables hang. Their thickness follows the
+  length between the pylons.
+* A **hanger** goes from each cable straight down to the road every few metres.
+* **Cables** in the bridge's settings sets their material (bridge steel by default).
+
+How to model the pylon:
+
+* Draw it standing over the road, at the same road height as the span (Z = 0 for the road), its
+  middle at Y = 0. The road goes between its legs: keep the legs outside the deck, and anything
+  across the road (struts) high enough for traffic.
+* Mark where each cable lies on it with an empty: `LC` on the left (-X) and `PC` on the right.
+  Put them over the edge of the deck, where the hangers should hold it: the hangers go straight
+  down from the cables. Without them the cables lie on the highest point of each side.
+* What is over the road stays as it is. Of what is under the road, the top third stays as it is
+  (a strut under the deck), and the rest is stretched to the ground, half a metre into it. Make
+  the legs go down 15 to 20 m.
+* The pylon is not stretched across the road: it keeps its size and is moved out with the edges
+  of the road, as walkways are.
+* The bridge looks right on a straight road. Cables of a bent bridge follow the road.
+* For proportions like the big bridges, make the bridge about twelve times as long as the pylons
+  are high over the road. The sample pylon is 45 m high, for a bridge of about 550 m.
 
 ## Tunnel parts
 
@@ -108,7 +142,7 @@ Knowing this tells you where detail is worth it and where it gets stretched.
 | `roadway` (anywhere in the name) | What is driven and walked on: the road and the walkways. Not drawn. Without it, the drawn faces that look up are used. |
 | `UCX_...` | Collision: each separate piece of such a mesh is one closed convex part. Without them, the editor makes convex parts from the drawn meshes, cutting bent or hollow pieces into several. |
 | `..._LOD1`, `..._LOD2` | Simpler looks for further away. Without them, the editor makes **Further LODs** by simplifying the closest one. |
-| an empty (no mesh) | A memory point of the model, such as `LB`, `PB`, `LE`, `PE`. |
+| an empty (no mesh) | A memory point of the model, such as `LB`, `PB`, `LE`, `PE`, and `LC`, `PC` on a pylon. |
 | anything else | Drawn in the closest LOD. |
 
 ### Collision

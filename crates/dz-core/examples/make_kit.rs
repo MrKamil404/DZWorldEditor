@@ -3,7 +3,7 @@
 //! writes the models there as a build would (`<out root>\kittest\generated_roads`), to binarise
 //! or look at. A kit with a tube is a tunnel kit.
 //!
-//! cargo run --release -p dz-core --example make_kit -- <name> <library dir> span=<file> [end=<file>] [pier=<file>] [--lay <out root>]
+//! cargo run --release -p dz-core --example make_kit -- <name> <library dir> span=<file> [end=<file>] [pier=<file>] [tower=<file>] [--lay <out root>]
 //! cargo run --release -p dz-core --example make_kit -- <name> <library dir> tube=<file> [portal=<file>] [--lay <out root>]
 //!
 //! `--scale <times>` makes the parts that many times bigger than in their files.
@@ -17,7 +17,7 @@ fn main() -> anyhow::Result<()> {
     let scale: f32 = args.iter().position(|a| a == "--scale").and_then(|k| args.get(k + 1)).and_then(|s| s.parse().ok()).unwrap_or(1.0);
     let settings = kit::Settings { scale, ..Default::default() };
     let [name, library, parts @ ..] = &args[..] else {
-        anyhow::bail!("usage: make_kit <name> <library dir> span=<file> [end=<file>] [pier=<file>] | tube=<file> [portal=<file>] [--lay <out root>]");
+        anyhow::bail!("usage: make_kit <name> <library dir> span=<file> [end=<file>] [pier=<file>] [tower=<file>] | tube=<file> [portal=<file>] [--lay <out root>]");
     };
     let sources: Vec<(&str, &Path)> = parts.iter().filter_map(|p| p.split_once('=')).map(|(r, f)| (r, Path::new(f))).collect();
     let tunnel = sources.iter().any(|s| s.0 == "tube");

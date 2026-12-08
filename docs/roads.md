@@ -124,6 +124,10 @@ road follows any curve and roads meet at any angle.
     and its end where the first span begins. One is laid at each end, the far one turned round.
   * **Pier** (may be left out): drawn under the span, as it stands under it. One stands where two
     spans meet, and its lower two thirds reach down to the ground. Piers keep off roads below.
+  * **Pylon** (may be left out): makes a bridge that hangs from cables. Two pylons stand on the
+    bridge, where **Pylons at** says (in hundredths of its length from each end), and the editor
+    hangs the main cables between them, down to blocks past both ends, with hangers to the road.
+    Set their material with **Cables**. See [Bridges hanging from cables](model-kits.md#bridges-hanging-from-cables).
 
   The editor makes the P3D models itself: the LODs, the collision (one convex part for each
   piece, or your `UCX_` meshes), what is driven on (faces looking up, or a mesh named `roadway`),

@@ -1876,6 +1876,12 @@ fn built_rows(ui: &mut egui::Ui, net: &mut RoadNet, history: &mut dz_core::edit:
             choice(ui, "net_bridge_rail", &t("Railing"), &mut b.rail, true, bridge::RAILS);
             number(ui, t("Between piers"), t("Metres from pier to pier."), &mut b.span, 4.0..=80.0);
         }
+        // A kit with towers hangs from cables between them.
+        let hanging = kit::name_in(&b.kind).is_some_and(|f| kits.iter().any(|(file, m, _)| file == f && m.suspended()));
+        if hanging {
+            number(ui, t("Pylons at"), t("Where the two pylons stand, in hundredths of the bridge's length from each end. The cables hang between them and go down to blocks past both ends. Looks right on a straight road."), &mut b.towers, 2.0..=45.0);
+            choice(ui, "net_bridge_cables", &t("Cables"), &mut b.material, true, &materials);
+        }
         number(ui, t("Rise"), t("How much higher than its ends the middle of the bridge is, in metres: for a road over another road."), &mut b.rise, 0.0..=30.0);
         number(ui, t("Walkways"), t("Metres added on each side of the road."), &mut b.walk, 0.0..=8.0);
         let own_kit = kit::name_in(&b.kind).is_some();

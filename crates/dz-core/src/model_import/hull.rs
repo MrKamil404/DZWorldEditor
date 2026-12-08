@@ -61,10 +61,12 @@ pub fn hull(points: &[[f32; 3]]) -> Option<(Vec<[f32; 3]>, Vec<[u32; 3]>)> {
         if !seen.contains(&true) {
             continue;
         }
-        let edges: HashSet<(usize, usize)> = faces.iter().zip(&seen).filter(|(_, s)| **s).flat_map(|(f, _)| [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])]).collect();
+        // In the order of the faces, so the same points always make the same model.
+        let mut known: HashSet<(usize, usize)> = HashSet::new();
+        let edges: Vec<(usize, usize)> = faces.iter().zip(&seen).filter(|(_, s)| **s).flat_map(|(f, _)| [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])]).filter(|e| known.insert(*e)).collect();
         let mut kept: Vec<[usize; 3]> = faces.iter().zip(&seen).filter(|(_, s)| !**s).map(|(f, _)| *f).collect();
         // The rim: edges of seen faces whose other side is not seen.
-        kept.extend(edges.iter().filter(|(u, v)| !edges.contains(&(*v, *u))).map(|&(u, v)| [u, v, i]));
+        kept.extend(edges.iter().filter(|(u, v)| !known.contains(&(*v, *u))).map(|&(u, v)| [u, v, i]));
         faces = kept;
     }
     let mut index = vec![u32::MAX; p.len()];
@@ -242,6 +244,10 @@ mod tests {
         let (kept, tris) = hull(&points).unwrap();
         let v = volume(&kept, &tris);
         assert!(v > 3.9 && v < 4.19, "{v}");
+        // The same points always make the same hull, so a kit made again is the same file.
+        for _ in 0..4 {
+            assert_eq!(hull(&points).unwrap(), (kept.clone(), tris.clone()));
+        }
         assert!(hull(&[[0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0]]).is_none());
     }
 

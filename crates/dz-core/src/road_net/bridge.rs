@@ -33,6 +33,9 @@ pub struct Bridge {
     pub solid: f32,
     /// The deck of the bridge's own material instead of the road's surface.
     pub bare: bool,
+    /// Of a kit with towers: where they stand, in hundredths of the bridge's length from each
+    /// end.
+    pub towers: f32,
 }
 
 impl Default for Bridge {
@@ -73,7 +76,7 @@ impl Bridge {
     /// A bridge of the kind `id` as it is usually built.
     pub fn new(id: &str) -> Bridge {
         let k = kind(id);
-        Bridge { kind: k.id.into(), material: String::new(), rail: String::new(), span: k.span, rise: 0.0, walk: 0.0, solid: 1.0, bare: k.bare }
+        Bridge { kind: k.id.into(), material: String::new(), rail: String::new(), span: k.span, rise: 0.0, walk: 0.0, solid: 1.0, bare: k.bare, towers: 22.0 }
     }
 }
 
@@ -219,11 +222,19 @@ fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, grou
     }
     let free = |t: f64| clear_of_roads(run, lay, half, t);
     let sink = if b.bare { 0.0 } else { LIFT };
-    let laying = super::kit::Laying { run, lay, ground, half: road, beside: Some(walk), sink, map: map.clone(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: false };
+    // A kit with towers hangs from cables between them.
+    let share = (b.towers as f64 / 100.0).clamp(0.02, 0.45);
+    let towers = if kit.parts.contains_key("tower") { vec![run.length * share, run.length * (1.0 - share)] } else { Vec::new() };
+    let laying = super::kit::Laying { run, lay, ground, half: road, beside: Some(walk), sink, map: map.clone(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: false, towers };
     let mut pieces = super::kit::bridge(kit, name, &laying);
     if !b.bare {
         pieces.extend(out.pieces("road", &map));
     }
+    let mut cables = Builder::new(map_id, run.length, "iron");
+    let steel = cables.skin(material(&b.material, "steel_bridge"));
+    let concrete = cables.skin(material("concrete", ""));
+    super::kit::cables(kit, &laying, &mut cables, steel, concrete);
+    pieces.extend(cables.pieces("", &map));
     pieces
 }
 
@@ -892,6 +903,57 @@ mod tests {
         assert!(project.join("kits").join(&name).is_file());
         assert!(!project.join(crate::pictures::DIR).exists());
         assert_eq!(crate::pictures::load(&project), files);
+    }
+
+    #[test]
+    fn a_kit_with_towers_hangs_from_cables() {
+        let kit = super::super::kit::tests::test_suspension_kit();
+        let mut files = crate::pictures::Pictures::new();
+        let name = kit.keep(&mut files);
+        // 136 m from x 60 to 196: towers at 22 hundredths from each end, at x 89.9 and 166.1.
+        let (n, h) = valley(Bridge { kind: format!("kit:{name}"), ..Bridge::new("beams") });
+        assert_eq!(n.edges[0].bridge.as_ref().unwrap().towers, 22.0);
+        let st = styles(None, &n);
+        let lay = layout(&n, &st);
+        let g = Ground::around(&n, &lay, &h);
+        let d = tempfile::tempdir().unwrap();
+        let textures = super::super::junction::Textures::new(d.path());
+        textures.set_pictures(&files);
+        let list: Vec<Piece> = all(&n, &st, Some(&textures), &g, "m").into_iter().filter(|p| p.height.is_some()).collect();
+        let world = |p: &Piece| {
+            let m = forest_core::mlod::Model::read(&p.model.write()).unwrap();
+            let pts: Vec<[f64; 3]> = m.visual().unwrap().points.iter().map(|q| [q.0[0] as f64 + p.origin[0] as f64, q.0[1] as f64 + p.height.unwrap() as f64, q.0[2] as f64 + p.origin[1] as f64]).collect();
+            pts
+        };
+        let of_kit = |p: &Piece| p.materials.iter().any(|m| m.0.starts_with("m\\generated_roads\\k"));
+        let cables = |p: &Piece| p.materials.iter().any(|m| m.0.contains("s_steel_bridge"));
+        // Two towers, from under the ground in the valley to 26 m over the road.
+        let towers: Vec<&Piece> = list.iter().filter(|p| of_kit(p) && p.model.property("class").is_none() && world(p).iter().any(|q| q[1] > 70.0)).collect();
+        assert_eq!(towers.len(), 2);
+        for (p, x) in towers.iter().zip([89.9, 166.1]) {
+            assert!((p.origin[0] as f64 - x).abs() < 0.5, "{:?}", p.origin);
+            let (low, high) = world(p).iter().fold((f64::MAX, f64::MIN), |(lo, hi), q| (lo.min(q[1]), hi.max(q[1])));
+            assert!((high - 76.0).abs() < 0.1 && low < g.height([x, 100.0]), "{low} {high}");
+        }
+        // No piers between them.
+        let piers: Vec<f32> = list.iter().filter(|p| of_kit(p) && p.model.property("class").is_none() && !towers.iter().any(|t| std::ptr::eq(*t, *p))).map(|p| p.origin[0]).collect();
+        assert!(piers.iter().all(|&x| !(87.0..169.0).contains(&x)), "{piers:?}");
+        // The cables (over their hangers): down to 1.5 m over the road in the middle, up to the
+        // tops of the towers.
+        let cable: Vec<[f64; 3]> = list.iter().filter(|p| cables(p)).flat_map(world).collect();
+        assert!(!cable.is_empty());
+        let middle = cable.iter().filter(|q| (q[0] - 128.0).abs() < 1.0 && q[1] > 50.5).map(|q| q[1]).fold(f64::MAX, f64::min);
+        assert!((middle - (50.0 + super::super::kit::CABLE_CLEAR)).abs() < 1.0, "{middle}");
+        assert!(cable.iter().all(|q| q[1] < 77.0));
+        // Anchored past both ends.
+        assert!(cable.iter().any(|q| q[0] < 57.0) && cable.iter().any(|q| q[0] > 199.0));
+        // Without towers in the kit, no cables.
+        let plain = super::super::kit::tests::test_kit();
+        let mut files = crate::pictures::Pictures::new();
+        let name = plain.keep(&mut files);
+        let (n, _) = valley(Bridge { kind: format!("kit:{name}"), ..Bridge::new("beams") });
+        textures.set_pictures(&files);
+        assert!(!all(&n, &st, Some(&textures), &g, "m").iter().any(cables));
     }
 
     #[test]

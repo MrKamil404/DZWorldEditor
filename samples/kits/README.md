@@ -1,7 +1,7 @@
 # Sample bridge and tunnel kit parts
 
 Sample parts for the bridge and tunnel kits of DZ World Editor: a concrete girder bridge (span,
-end, pier) and a vaulted concrete tunnel (tube, portal), as glTF files with their textures, and a
+end, pier), a pylon that makes the same bridge hang from cables, and a vaulted concrete tunnel (tube, portal), as glTF files with their textures, and a
 Blender file for each part.
 
 Open **Make a kit > Bridge...** or **Tunnel...** in the content browser of the editor and choose
