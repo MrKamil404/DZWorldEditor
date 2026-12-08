@@ -23,7 +23,7 @@ page describes:
 | `tunnel-portal.gltf` | Portal | the head wall round the entrance and the first 3.5 m of the tunnel |
 | `track-track.gltf` | Track | 12 m of track: gravel ballast, timber sleepers every 0.65 m, two rails 1.5 m apart |
 | `track-buffer.gltf` | Buffer stop | a steel frame on the rails with a timber beam across |
-| `track-crossing.gltf` | Level crossing | 4 m of timber boards between and beside the rails, 15 cm over the road |
+| `track-crossing.gltf` | Level crossing | 4 m of timber boards between and beside the rails, as high as their tops |
 | `track-deck.gltf` | Track on bridges | 12 m of sleepers and rails without ballast |
 
 Each part also has a `.blend` file to open in Blender, change and export again. The textures are
@@ -168,12 +168,14 @@ The parts:
 * **Buffer stop** (may be left out): stands at the free ends of railways that have **Buffer
   stops** ticked. Draw it standing on the end of a track that comes from -Y and ends at Y = 0,
   on the rails at the height of the track part. Without it the editor makes its own buffer stop.
-* **Level crossing** (may be left out): laid where a road crosses the railway, stretched along
-  the track to the width of the road. Draw it like a track, but with Z = 0 as the road: at a
-  crossing the editor lets the track down so the tops of the rails are 15 cm over the road. So
-  model the boards up to 15 cm, with gaps for the wheels beside the rails, and slope them down to
-  the road outside. The rails themselves come from the track part, so leave them out. Without it
-  the editor lays concrete or timber slabs.
+* **Level crossing** (may be left out): laid on the track where a road crosses the railway,
+  stretched along the track to the width of the road. The track keeps its height there, as at
+  real crossings: the editor brings the road up to the rails, level to 1.15 m outside the rails
+  (1.9 m from the middle of a standard track) and down from there at a gentle slope (7 %). Draw
+  the crossing like a track, with the ground at Z = 0: boards between the rails and beside them,
+  as high as the tops of the rails, with gaps for the wheels, out to 1.15 m outside the rails.
+  The rails and sleepers come from the track part, so leave them out. Without it the editor lays
+  concrete or timber slabs.
 * **Track on bridges** (may be left out): the track as it lies on the deck of a bridge or the
   floor of a tunnel: sleepers and rails without ballast, drawn with the deck at Z = 0. Without it
   the editor lays its own sleepers and rails there.

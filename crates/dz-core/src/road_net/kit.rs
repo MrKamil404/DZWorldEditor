@@ -48,10 +48,12 @@
 //! - `buffer` (may be left out): a buffer stop, drawn standing on the end of a track that comes
 //!   from -z and ends at z = 0. One stands at each free end of a railway that asks for a buffer
 //!   stop.
-//! - `crossing` (may be left out): a level crossing, drawn like a track with the road at 0. Laid
-//!   where a road crosses the railway, stretched to the road's width; the track is let down
-//!   there so the tops of its rails are `RAILS_OVER_ROAD` over the road, so draw its boards that
-//!   high. Without it the editor makes concrete or timber slabs.
+//! - `crossing` (may be left out): a level crossing, drawn like a track with the ground at 0 and
+//!   its boards as high as the tops of the rails. Laid on the track where a road crosses the
+//!   railway, stretched to the road's width. The track keeps its height there, as at real
+//!   crossings: the editor brings the road up to the rails, level to `rail::deck_half` from the
+//!   middle of the track and down from there at a gentle slope. Without it the editor makes
+//!   concrete or timber slabs.
 //! - `deck` (may be left out): the track as it lies on a bridge or in a tunnel, without ballast,
 //!   with the deck at 0. Without it the editor lays its own sleepers and rails there.
 //!
@@ -83,9 +85,6 @@ pub const PREFIX: &str = "kit:";
 /// What kits are for: id, name and their parts, the first of which a kit cannot be without.
 pub const KINDS: &[(&str, &str, &[&str])] =
     &[("bridge", "Bridge", &["span", "end", "pier", "tower"]), ("tunnel", "Tunnel", &["tube", "portal"]), ("track", "Track", &["track", "buffer", "crossing", "deck"])];
-
-/// How high the tops of the rails of a track kit are over a road that crosses it, m.
-pub const RAILS_OVER_ROAD: f64 = 0.15;
 
 /// The parts of a kit of `kind` (`bridge`, `tunnel` or `track`).
 pub fn roles(kind: &str) -> &'static [&'static str] {

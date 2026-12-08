@@ -192,7 +192,8 @@ road follows any curve and roads meet at any angle.
 * **Railways (`Rail_Track*`)**: choosing `Rail_Track` (wooden sleepers), `Rail_TrackE` (concrete
   sleepers) or `Rail_TrackSmall` (narrow gauge) generates full 3D railway track models—ballast
   embankment, sleepers, twin steel rails, walkable gravel roadway and collision—using the game's
-  own textures. Road–rail crossings taper down to road level with crossing deck planks, and railway
+  own textures. At road–rail crossings the track keeps its height and the road comes up to the
+  rails at a gentle slope, with concrete slabs or timber planks over the track, and railway
   bridges and tunnels carry sleepers and rails across their decks and floors.
 * **Switches**: where railways meet, the two that run on most straight are the line, and the
   others leave it. A leaving track sets off along the line, lies on the line's sleepers while the
@@ -205,8 +206,8 @@ road follows any curve and roads meet at any angle.
   * **Track**: a length of track with its ballast, drawn with the ground at height 0. Tracks are
     laid one after another, bent with the railway and following the ground.
   * **Buffer stop** (may be left out): stands at free ends of railways with **Buffer stops** ticked.
-  * **Level crossing** (may be left out): laid where a road crosses the railway. The rails are let
-    down there to 15 cm over the road, so its boards are drawn that high.
+  * **Level crossing** (may be left out): boards laid on the track where a road crosses the
+    railway, as high as the tops of the rails. The editor brings the road up to them.
   * **Track on bridges** (may be left out): the track on bridges and in tunnels, without ballast.
 
   Parts left out are made by the editor. The kit window shows the rails it found (how far apart,

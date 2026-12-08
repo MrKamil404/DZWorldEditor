@@ -18644,11 +18644,6 @@
   "pl": "Odcinek toru z podsypką, kładziony wzdłuż linii kolejowej, narysowany z ziemią na wysokości 0: to, co niżej, wchodzi w ziemię, więc niech podsypka sięga około metra w dół. Odcinki są kładzione jeden za drugim, wyginane z torem i idą po terenie.",
   "ru": "Отрезок пути с балластом, укладывается вдоль железной дороги, нарисован с землёй на высоте 0: всё, что ниже, уходит в землю, поэтому пусть балласт идёт примерно на метр вниз. Отрезки кладутся один за другим, изгибаются вместе с путём и следуют рельефу."
  },
- "A level crossing, drawn like a track with the road at height 0. Laid where a road crosses the railway, as wide as the road; the rails are let down there to 15 cm over the road, so draw its boards that high. May be left out: the editor lays concrete or timber slabs.": {
-  "de": "Ein Bahnübergang, gezeichnet wie ein Gleis mit der Straße auf Höhe 0. Wird gelegt, wo eine Straße die Strecke kreuzt, so breit wie die Straße; die Schienen werden dort auf 15 cm über die Straße abgesenkt, also die Bohlen so hoch zeichnen. Kann fehlen: dann legt der Editor Beton- oder Holzplatten.",
-  "pl": "Przejazd kolejowy, narysowany jak tor, z drogą na wysokości 0. Kładziony tam, gdzie droga przecina tor, tak szeroki jak droga; szyny są tam obniżane do 15 cm nad drogą, więc narysuj jego płyty na tej wysokości. Może go nie być: wtedy edytor kładzie płyty betonowe albo drewniane.",
-  "ru": "Переезд, нарисованный как путь, с дорогой на высоте 0. Кладётся там, где дорога пересекает путь, шириной с дорогу; рельсы там опускаются до 15 см над дорогой, поэтому нарисуйте настил такой высоты. Можно не задавать: тогда редактор положит бетонные или деревянные плиты."
- },
  "Adds kit files (.dzkit) others made to the library.": {
   "de": "Fügt Bausatz-Dateien (.dzkit), die andere gemacht haben, der Bibliothek hinzu.",
   "pl": "Dodaje do biblioteki pliki kitów (.dzkit) zrobione przez innych.",
@@ -18798,5 +18793,10 @@
   "de": "{0} m auseinander, {1} m hoch",
   "pl": "{0} m rozstawu, {1} m wysokości",
   "ru": "{0} м между ними, высота {1} м"
+ },
+ "A level crossing: boards on the track, drawn like a track with the ground at height 0 and the boards as high as the tops of the rails. Laid where a road crosses the railway, as wide as the road; the editor brings the road up to the rails beside it. May be left out: the editor lays concrete or timber slabs.": {
+  "pl": "Przejazd kolejowy: deski na torze, narysowane jak tor, z ziemią na wysokości 0 i deskami na wysokości główek szyn. Kładziony tam, gdzie droga przecina tor, tak szeroki jak droga; edytor podnosi drogę obok niego do wysokości szyn. Można pominąć: edytor położy płyty betonowe albo drewniane.",
+  "de": "Ein Bahnübergang: Bohlen auf dem Gleis, gezeichnet wie ein Gleis mit dem Boden auf Höhe 0 und den Bohlen so hoch wie die Schienenköpfe. Wird gelegt, wo eine Straße die Strecke kreuzt, so breit wie die Straße; der Editor führt die Straße daneben bis auf die Höhe der Schienen hinauf. Kann fehlen: Der Editor legt Beton- oder Holzplatten.",
+  "ru": "Переезд: настил на пути, нарисованный как путь, с землёй на высоте 0 и настилом на высоте головок рельсов. Кладётся там, где дорога пересекает путь, шириной с дорогу; редактор поднимает дорогу рядом с ним до высоты рельсов. Можно не задавать: редактор положит бетонные или деревянные плиты."
  }
 }

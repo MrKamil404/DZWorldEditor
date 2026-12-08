@@ -737,22 +737,24 @@ def track_buffer(mats):
 
 
 def track_crossing(mats):
-    """A level crossing: timber boards between the rails and beside them as high as the rails'
-    tops (15 cm over the road, where the editor lets the rails down to), with gaps for the
-    wheels, sloping down to the road outside."""
+    """A level crossing: timber boards on the sleepers between the rails and beside them, as
+    high as the rails' tops, with gaps for the wheels. The track keeps its height at a crossing
+    and the editor brings the road up to the boards' outer edges, 1.15 m outside the rails."""
     p = Part()
-    level = 0.15
+    level = SLEEPER[3] + RAIL_H
     inner = GAUGE * 0.5 - 0.08
     outer = GAUGE * 0.5 + 0.08
+    edge = GAUGE * 0.5 + 1.15
+    low = BALLAST - 0.1
 
     def boards(bm):
-        prism(bm, rect(-inner, inner, -0.1, level), 0.0, CROSSING)
+        box(bm, (-inner, 0.0, SLEEPER[3]), (inner, CROSSING, level))
         for side in (-1, 1):
-            a, b, c = side * outer, side * 2.4, side * 2.9
-            prism(bm, [(a, -0.1), (b, -0.1), (c, 0.0), (b, level), (a, level)] if side > 0 else [(c, 0.0), (b, -0.1), (a, -0.1), (a, level), (b, level)], 0.0, CROSSING)
+            a, b = sorted((side * outer, side * edge))
+            box(bm, (a, 0.0, low), (b, CROSSING, level))
     p.mesh("boards", boards, mats["timber"])
-    p.mesh("roadway", lambda bm: [strip(bm, x0, x1, level, 0.0, CROSSING) for x0, x1 in ((-2.4, -outer), (-inner, inner), (outer, 2.4))])
-    p.mesh("UCX_boards", lambda bm: box(bm, (-2.4, 0.0, -0.1), (2.4, CROSSING, level)))
+    p.mesh("roadway", lambda bm: [strip(bm, x0, x1, level, 0.0, CROSSING) for x0, x1 in ((-edge, -outer), (-inner, inner), (outer, edge))])
+    p.mesh("UCX_boards", lambda bm: box(bm, (-edge, 0.0, low), (edge, CROSSING, level)))
     track_ends(p, 0.0, CROSSING)
     return p
 

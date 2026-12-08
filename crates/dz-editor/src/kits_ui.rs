@@ -381,7 +381,7 @@ pub fn window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                     vec![
                         ("track", t("A length of railway track with its ballast, laid along the railway, drawn with the ground at height 0: what is lower goes into the ground, so let the ballast reach about a metre down. Tracks are laid one after another, bent with the railway and following the ground.")),
                         ("buffer", t("A buffer stop, drawn standing on the end of a track that comes from -z and ends at z = 0. Stands at the free ends of railways that ask for buffer stops. May be left out: the editor makes one.")),
-                        ("crossing", t("A level crossing, drawn like a track with the road at height 0. Laid where a road crosses the railway, as wide as the road; the rails are let down there to 15 cm over the road, so draw its boards that high. May be left out: the editor lays concrete or timber slabs.")),
+                        ("crossing", t("A level crossing: boards on the track, drawn like a track with the ground at height 0 and the boards as high as the tops of the rails. Laid where a road crosses the railway, as wide as the road; the editor brings the road up to the rails beside it. May be left out: the editor lays concrete or timber slabs.")),
                         ("deck", t("The track as it lies on a bridge or in a tunnel, without ballast, drawn with the deck at height 0. May be left out: the editor lays its own sleepers and rails there.")),
                     ]
                 } else if ed.kind == "tunnel" {
