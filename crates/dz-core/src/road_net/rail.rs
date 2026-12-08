@@ -1354,6 +1354,15 @@ fn crossing_slabs(out: &mut Builder, shape: &EdgeShape, spec: &RailSpec, skins: 
 const RAMP_GRADE: f64 = 0.07;
 /// Shortest and longest the road takes to come up to the rails, m.
 const RAMP_LENGTH: (f64, f64) = (4.0, 20.0);
+/// Metres out for every metre down of the banks beside the ramp: gentle, so they look like
+/// the ground brought up to the road and not like a shadow under it.
+const RAMP_BANK: f64 = 3.0;
+/// How much of the way down its banks the road's edge goes on as a shoulder of earth.
+const SHOULDER: f64 = 0.35;
+
+fn lerp_v(a: V, b: V, t: f64) -> V {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
 
 /// The road brought up to the rails at level crossing `c`, as real crossings are: as high as
 /// the rails (`top` along the track) across the deck, and down along the road at a gentle
@@ -1403,13 +1412,14 @@ fn crossing_ramp(c: &LevelCrossing, lay: &Layout, style: &RoadStyle, spec: &Rail
     const COLS: [f64; 9] = [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0];
     let span = steps(a, z, 1.0);
     // The ground round it, for its banks.
+    let margin = 1.0 + (rise + 0.3) * RAMP_BANK;
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     for &s in &[a, c.road_s.clamp(a, z), z] {
         for side in [-1.0, 1.0] {
             let q = pt(s, side).0;
             for (k, v) in [q[0], q[2]].into_iter().enumerate() {
-                lo[k] = lo[k].min(v - 3.0);
-                hi[k] = hi[k].max(v + 3.0);
+                lo[k] = lo[k].min(v - margin);
+                hi[k] = hi[k].max(v + margin);
             }
         }
     }
@@ -1440,20 +1450,26 @@ fn crossing_ramp(c: &LevelCrossing, lay: &Layout, style: &RoadStyle, spec: &Rail
             let out = mul(sub(l, r), side / len(sub(l, r)).max(1e-6));
             let foot = |v: V| {
                 let here = ground.height([v[0], v[2]]);
-                let q = add([v[0], v[2]], mul(out, ((v[1] - here).max(0.0) + 0.3) * 1.5));
+                let q = add([v[0], v[2]], mul(out, ((v[1] - here).max(0.0) + 0.3) * RAMP_BANK));
                 up(q, ground.height(q).min(here) - 0.3)
             };
-            let (e0, e1) = (pt(w[0], side).0, pt(w[1], side).0);
+            let ((e0, uv0), (e1, uv1)) = (pt(w[0], side), pt(w[1], side));
             if from_track(e0).max(from_track(e1)) < flat {
                 continue;
             }
             let (f0, f1) = (foot(e0), foot(e1));
-            let gravel = gravel.filter(|_| (from_track(e0) + from_track(e1)) * 0.5 < spec.ballast_bot_half);
-            let uv = match gravel {
-                Some(_) => [[w[0], 0.0], [w[1], 0.0], [w[1], 1.0], [w[0], 1.0]],
-                None => [e0, e1, f1, f0].map(bank_uv),
-            };
-            b.face(mid, gravel.unwrap_or(bank), &[e0, e1, f1, f0], &uv, [out[0], 0.7, out[1]], false);
+            let slope = [out[0], 0.7, out[1]];
+            if let Some(gravel) = gravel.filter(|_| (from_track(e0) + from_track(e1)) * 0.5 < spec.ballast_bot_half) {
+                b.face(mid, gravel, &[e0, e1, f1, f0], &[[w[0], 0.0], [w[1], 0.0], [w[1], 1.0], [w[0], 1.0]], slope, false);
+                continue;
+            }
+            // The top of the bank is the road's own edge going on down as a shoulder of earth,
+            // so the road does not end in a lip over the grass; then the ground.
+            let (m0, m1) = (lerp_v(e0, f0, SHOULDER), lerp_v(e1, f1, SHOULDER));
+            // (The earth of its edge, a little in from the very edge of the texture, which fades out.)
+            let earth = |uv: [f64; 2], k: f64| [uv[0] + (0.5 - uv[0]) * k, uv[1]];
+            b.face(mid, skin, &[e0, e1, m1, m0], &[earth(uv0, 0.06), earth(uv1, 0.06), earth(uv1, 0.035), earth(uv0, 0.035)], slope, false);
+            b.face(mid, bank, &[m0, m1, f1, f0], &[m0, m1, f1, f0].map(bank_uv), slope, false);
         }
     }
     // Collision: a part for every 2 m along it and a quarter of its width.
