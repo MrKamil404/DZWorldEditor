@@ -39,6 +39,12 @@
 //! shelter, another thing, but not a tree), no snow lies under it: the surfaces of the other
 //! things are brought into the thing's coordinates, and the points of its grid under them hold no
 //! snow. Such a thing gets a model of its own, named after what is over it too.
+//!
+//! The model has a roadway LOD of the snow facing up with the texture
+//! `dz\surfaces_sakhal\data\terrain\sakhal_snow_ca.paa`. The game finds the surface of a roadway
+//! by the name of its texture (`files` of `CfgSurfaces`), here the class `sakhal_snow`: steps on
+//! the snow sound and leave particles as on the snow of Sakhal, on every map. The snowy rocks of
+//! Sakhal (`stone6_snow.p3d`) do the same.
 use crate::model_info::ModelDb;
 use crate::objects::Obj;
 use crate::shapes::PolygonIndex;
@@ -900,8 +906,36 @@ pub fn snow_model(lods: &[(f32, SnowMesh)], look: &SnowLook) -> forest_core::mlo
         }
         model.lods.push(lod);
     }
+    // What is walked on: the snow facing up, of the finest LOD, so it is where the snow is seen.
+    if let Some((_, m)) = lods.first() {
+        let up: Vec<[u32; 3]> = m
+            .triangles
+            .iter()
+            .copied()
+            .filter(|t| {
+                let [a, b, c] = t.map(|k| m.points[k as usize]);
+                let n = cross(sub(b, a), sub(c, a));
+                // Stored the other way round (see above): a face looking up has its y below 0.
+                -n[1] > ROADWAY_UP * dot(n, n).sqrt()
+            })
+            .collect();
+        if !up.is_empty() {
+            let mut road = Lod::new(forest_core::mlod::LOD_ROADWAY);
+            let uv: Vec<[f32; 2]> = m.points.iter().map(|p| [p[0], -p[2]]).collect();
+            road.add_triangles(&m.points, &uv, &up, 0, SNOW_ROADWAY, "");
+            model.lods.push(road);
+        }
+    }
     model
 }
+
+/// The roadway texture of the snow: its name matches `sakhal_snow_ca*` of the class `sakhal_snow`
+/// of `CfgSurfaces` (in `DZ\surfaces_sakhal\config.cpp`, which the game always loads), so walking
+/// on it sounds and looks like walking on snow. The snowy rocks of Sakhal use it the same way.
+pub const SNOW_ROADWAY: &str = r"dz\surfaces_sakhal\data\terrain\sakhal_snow_ca.paa";
+
+/// Faces of the snow less steep than this (the cosine of their slope) are walked on.
+const ROADWAY_UP: f32 = 0.3;
 /// The surfaces of a building that snow can lie on, in its model's coordinates: the triangles of
 /// its most detailed visual LOD without the see-through ones (nets, grates, leaves), but with
 /// glass, as snow lies on a windscreen or a glass roof. `None` when it cannot be read.
@@ -1039,7 +1073,7 @@ pub fn model_name(map_id: &str, building: &str, g: &SnowGen) -> String {
 }
 
 /// Bumped when the way the cover is made changes, so models of earlier versions are made again.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// The class of a snow model in the config of its folder: `DZWE_Snow_<name of the model>`.
 /// A class name holds only letters, digits and `_`; some models of the game have a dot or a
@@ -1639,8 +1673,16 @@ mod tests {
             assert!((0..3).all(|k| normal_of(sl, f, k)[1].abs() < 0.5), "{:?}", (0..3).map(|k| normal_of(sl, f, k)).collect::<Vec<_>>());
         }
         let back = forest_core::mlod::Model::read(&bytes).unwrap();
-        assert_eq!(back.lods.len(), 4);
+        assert_eq!(back.lods.len(), 5);
         assert_eq!(back.lods[0].faces.len(), lods[0].1.triangles.len());
+        // A roadway of snow, so walking on it sounds like snow: the top of the finest LOD, on
+        // the roof (3 m) and the chimney (4 m), without the small walls round the edges.
+        let road = back.lod(forest_core::mlod::LOD_ROADWAY).expect("a roadway LOD");
+        assert!(!road.faces.is_empty() && road.faces.len() <= lods[0].1.triangles.len());
+        assert!(road.faces.iter().all(|f| f.texture == SNOW_ROADWAY && f.material.is_empty()));
+        assert!(road.faces.iter().all(|f| face_normal(road, f)[1] < -ROADWAY_UP));
+        let tops: Vec<f32> = road.faces.iter().flat_map(|f| (0..3).map(|k| road.points[f.vertices[k].point as usize].0[1])).collect();
+        assert!(tops.iter().any(|&y| y < 3.5) && tops.iter().any(|&y| y > 4.0), "{tops:?}");
         assert!(back.lods[0].faces.iter().all(|f| f.texture == SAKHAL_SNOW && f.material == look.material));
         // The editor reads it as any model, with its points where they were made.
         let mesh = dayz_road_tool::mesh3d::parse(&bytes).unwrap();
