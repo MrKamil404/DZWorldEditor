@@ -254,6 +254,10 @@ right-click menu, or press **Export...** in the kit window. They add it with **M
 Import kits...**, or by dropping the `.dzkit` files on the editor's window. The kit is then in
 their library, ready for their bridges, tunnels and railways.
 
+Kits, like presets, can be put into folders of **Library > Presets**: drag them onto a folder, or
+choose **Move to library folder** in their right-click menu. Forest presets of the library go
+into folders the same way.
+
 ## Checking a kit
 
 The kit window tells you what it made of your files:

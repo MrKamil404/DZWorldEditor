@@ -836,6 +836,11 @@ pub struct Library {
     pub library_folders: Vec<String>,
     /// Sets of objects placed as one, made from a selection.
     pub prefabs: Vec<Prefab>,
+    /// Folders of the presets of the library that things kept in files of their own were put
+    /// in: kits of bridges, tunnels and tracks (`kit:<file>`) and forest presets
+    /// (`forest:<name>`), by that key. Those not here lie in the presets themselves.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub homes: std::collections::BTreeMap<String, String>,
 }
 
 /// One object of a prefab, placed relative to the middle of the set.
@@ -1159,6 +1164,7 @@ impl Library {
         self.generators.iter_mut().for_each(|g| moved(&mut g.folder));
         self.objects.iter_mut().for_each(|p| moved(&mut p.folder));
         self.prefabs.iter_mut().for_each(|p| moved(&mut p.folder));
+        self.homes.values_mut().for_each(moved);
         // Shortcuts to the folder and to those inside it follow it.
         for l in self.asset_folders.iter_mut().flat_map(|f| f.links.iter_mut()) {
             if let Some(mut name) = l.strip_prefix(LINK_LIBRARY).map(str::to_string) {
@@ -1194,6 +1200,30 @@ impl Library {
                 p.folder.clear();
             }
         }
+        self.homes.retain(|_, f| !in_folder(f, name));
+    }
+    /// The folder of the presets a kit or a forest preset (by its key, see `homes`) is shown
+    /// in, or "" for the presets themselves.
+    pub fn home(&self, key: &str) -> &str {
+        self.homes.get(key).map_or("", |f| self.library_home(f, LibraryItem::Preset))
+    }
+    /// Puts kits and forest presets (by their keys, see `homes`) into a folder of the library
+    /// that takes presets, or back into the presets. Returns how many moved.
+    pub fn move_homes_to_library_folder(&mut self, name: &str, keys: &[String]) -> usize {
+        let to = if name == PRESETS_ROOT {
+            None
+        } else if self.library_folders.iter().any(|f| f == name) && library_folder_takes(name, LibraryItem::Preset) {
+            Some(name.to_string())
+        } else {
+            return 0;
+        };
+        for k in keys {
+            match &to {
+                Some(f) => self.homes.insert(k.clone(), f.clone()),
+                None => self.homes.remove(k),
+            };
+        }
+        keys.len()
     }
     /// Puts prefabs into a folder of the library that takes them, or back into their group.
     pub fn move_prefabs_to_library_folder(&mut self, name: &str, prefabs: &[u64]) -> usize {
@@ -2191,6 +2221,29 @@ mod tests {
         assert_eq!(l.generators[0].folder, "");
         // A folder that is gone shows its things in the group.
         assert_eq!(l.library_home("Gone", LibraryItem::Generator), "");
+    }
+
+    #[test]
+    fn kits_and_forest_presets_go_into_folders_of_the_presets() {
+        let mut l = Library::default();
+        let rails = l.new_library_folder(PRESETS_ROOT, "Rails");
+        let gens = l.new_library_folder(GENERATORS_ROOT, "Roads");
+        let keys = ["kit:Timber-1.dzkit".to_string(), "forest:Pines".to_string()];
+        assert_eq!(l.move_homes_to_library_folder(&gens, &keys), 0, "not among the generators");
+        assert_eq!(l.move_homes_to_library_folder(&rails, &keys), 2);
+        assert_eq!((l.home(&keys[0]), l.home(&keys[1]), l.home("kit:other.dzkit")), ("#presets/Rails", "#presets/Rails", ""));
+        // Kept in the library file, and a file without it still loads.
+        let back: Library = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
+        assert_eq!(back.home(&keys[0]), "#presets/Rails");
+        assert!(serde_json::from_str::<Library>("{}").unwrap().homes.is_empty());
+        assert!(!serde_json::to_string(&Library::default()).unwrap().contains("homes"));
+        // They follow their folder, and go back to the presets with it or when moved there.
+        assert!(l.rename_library_folder(&rails, "Tracks"));
+        assert_eq!(l.home(&keys[0]), "#presets/Tracks");
+        l.move_homes_to_library_folder(PRESETS_ROOT, &keys[..1]);
+        assert_eq!(l.home(&keys[0]), "");
+        l.delete_library_folder("#presets/Tracks");
+        assert_eq!(l.home(&keys[1]), "");
     }
 
     #[test]

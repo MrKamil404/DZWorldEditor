@@ -998,12 +998,7 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                 Group::LibraryPresets => {
                     if !searching { out.extend(library_subfolders(app, PRESETS_ROOT)); }
                     out.extend(app.library.objects.iter().filter(|p| named(&p.name) && (searching || app.library.library_home(&p.folder, LibraryItem::Preset).is_empty())).map(|p| Item::Asset(Pick::Preset(p.id))));
-                    out.extend(app.library.forest_presets.iter().filter(|p| named(&p.name)).map(|p| Item::Asset(Pick::Forest(p.name.clone()))));
-                    // The kits of bridges, tunnels and tracks of the library.
-                    if app.settings.experimental {
-                        let kinds = ["bridge", "tunnel", "track"].into_iter().flat_map(|of| crate::kits_ui::kinds(app, of));
-                        out.extend(kinds.filter(|k| dz_core::road_net::kit::name_in(k).is_some() && named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
-                    }
+                    out.extend(homed(app, "", &named, searching));
                 }
                 Group::BuiltInModifiers if !searching => out.extend((0..categories(*g).len()).map(|i| Item::Folder(Source::Category(*g, i)))),
                 Group::BuiltInModifiers => out.extend((0..MODIFIERS.len()).filter(|i| named(&t(MODIFIERS[*i].name))).map(|i| Item::Asset(Pick::Modifier(i)))),
@@ -1052,9 +1047,36 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
             out.extend(app.library.generators.iter().filter(|x| named(&x.name) && here(app.library.library_home(&x.folder, LibraryItem::Generator))).map(|x| Item::Asset(Pick::Generator(x.id))));
             out.extend(app.library.objects.iter().filter(|p| named(&p.name) && here(app.library.library_home(&p.folder, LibraryItem::Preset))).map(|p| Item::Asset(Pick::Preset(p.id))));
             out.extend(app.library.prefabs.iter().filter(|p| named(&p.name) && here(app.library.library_home(&p.folder, LibraryItem::Prefab))).map(|p| Item::Asset(Pick::Prefab(p.id))));
+            out.extend(homed(app, n, &named, searching));
         }
     }
     out
+}
+
+/// The key a kit of the library or a forest preset is put into a folder of the presets by
+/// (see `Library::homes`).
+fn home_key(p: &Pick) -> Option<String> {
+    match p {
+        Pick::Bridge(k) if dz_core::road_net::kit::name_in(k).is_some() => Some(k.clone()),
+        Pick::Forest(n) => Some(format!("forest:{n}")),
+        _ => None,
+    }
+}
+
+/// The forest presets and the kits of bridges, tunnels and tracks of the library that lie in
+/// the folder `folder` of its presets ("" for the presets themselves), or in it and the folders
+/// inside it when `searching`.
+fn homed(app: &App, folder: &str, named: &dyn Fn(&str) -> bool, searching: bool) -> Vec<Item> {
+    let here = |p: &Pick| {
+        let home = home_key(p).map_or("", |k| app.library.home(&k));
+        if searching { folder.is_empty() || in_folder(home, folder) } else { home == folder }
+    };
+    let mut out: Vec<Pick> = app.library.forest_presets.iter().filter(|p| named(&p.name)).map(|p| Pick::Forest(p.name.clone())).collect();
+    if app.settings.experimental {
+        let kinds = ["bridge", "tunnel", "track"].into_iter().flat_map(|of| crate::kits_ui::kinds(app, of));
+        out.extend(kinds.filter(|k| dz_core::road_net::kit::name_in(k).is_some() && named(&crate::kits_ui::kind_name(app, k))).map(Pick::Bridge));
+    }
+    out.into_iter().filter(here).map(Item::Asset).collect()
 }
 
 /// The folders of the library right inside `parent`.
@@ -1079,15 +1101,16 @@ fn library_targets(app: &App, kind: LibraryItem) -> Vec<(String, String)> {
 
 /// Takes generators and presets of the library dropped on one of its folders.
 fn take_library_drop(resp: &egui::Response, folder: &str, acts: &mut Vec<Act>) {
-    let dragging = egui::DragAndDrop::payload::<LibDrag>(&resp.ctx).is_some_and(|d| matches!(*d, LibDrag::ObjectPreset(_) | LibDrag::Generator(_) | LibDrag::Prefab(_)))
-        || egui::DragAndDrop::payload::<Dragged>(&resp.ctx).is_some_and(|d| d.0.iter().any(|p| matches!(p, Pick::Generator(_) | Pick::Preset(_) | Pick::Prefab(_))));
+    let dragging = egui::DragAndDrop::payload::<LibDrag>(&resp.ctx).is_some_and(|d| matches!(*d, LibDrag::ObjectPreset(_) | LibDrag::Generator(_) | LibDrag::Prefab(_) | LibDrag::ForestPreset(_)))
+        || egui::DragAndDrop::payload::<Dragged>(&resp.ctx).is_some_and(|d| d.0.iter().any(|p| matches!(p, Pick::Generator(_) | Pick::Preset(_) | Pick::Prefab(_)) || home_key(p).is_some()));
     theme::drop_zone(resp, dragging);
     if let Some(d) = crate::theme::take::<LibDrag>(resp) {
-        match *d {
-            LibDrag::Generator(id) => acts.push(Act::LibMove(folder.to_string(), vec![id], Vec::new())),
-            LibDrag::ObjectPreset(id) => acts.push(Act::LibMove(folder.to_string(), Vec::new(), vec![id])),
-            LibDrag::Prefab(id) => acts.push(Act::LibMovePrefabs(folder.to_string(), vec![id])),
-            LibDrag::ForestPreset(_) | LibDrag::SurfaceBiome(_) => {}
+        match &*d {
+            LibDrag::Generator(id) => acts.push(Act::LibMove(folder.to_string(), vec![*id], Vec::new())),
+            LibDrag::ObjectPreset(id) => acts.push(Act::LibMove(folder.to_string(), Vec::new(), vec![*id])),
+            LibDrag::Prefab(id) => acts.push(Act::LibMovePrefabs(folder.to_string(), vec![*id])),
+            LibDrag::ForestPreset(n) => acts.push(Act::LibMoveHomes(folder.to_string(), vec![format!("forest:{n}")])),
+            LibDrag::SurfaceBiome(_) => {}
         }
     }
     if let Some(d) = crate::theme::take::<Dragged>(resp) {
@@ -1096,6 +1119,8 @@ fn take_library_drop(resp: &egui::Response, folder: &str, acts: &mut Vec<Act>) {
         acts.push(Act::LibMove(folder.to_string(), gens, presets));
         let prefabs: Vec<u64> = d.0.iter().filter_map(|p| if let Pick::Prefab(id) = p { Some(*id) } else { None }).collect();
         if !prefabs.is_empty() { acts.push(Act::LibMovePrefabs(folder.to_string(), prefabs)); }
+        let homes: Vec<String> = d.0.iter().filter_map(home_key).collect();
+        if !homes.is_empty() { acts.push(Act::LibMoveHomes(folder.to_string(), homes)); }
     }
 }
 
@@ -1148,6 +1173,9 @@ enum Act {
     /// Generators and presets into a folder of the library.
     LibMove(String, Vec<u64>, Vec<u64>),
     LibMovePrefabs(String, Vec<u64>),
+    /// Kits and forest presets of the library (by their keys, see `Library::homes`) into a
+    /// folder of its presets.
+    LibMoveHomes(String, Vec<String>),
     /// A prefab of the selected objects.
     NewPrefab,
     /// Open the 3D loot point editor (`mapgroupproto.xml`) for this model.
@@ -1928,8 +1956,10 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                     // Generators and presets of the library go into its folders.
                                     let lib_gens: Vec<u64> = group.iter().filter_map(|p| if let Pick::Generator(id) = p { app.library.generators.iter().any(|g| g.id == *id).then_some(*id) } else { None }).collect();
                                     let lib_presets: Vec<u64> = presets.clone();
-                                    if !lib_gens.is_empty() || !lib_presets.is_empty() {
-                                        let kind = if lib_presets.is_empty() { Some(LibraryItem::Generator) } else if lib_gens.is_empty() { Some(LibraryItem::Preset) } else { None };
+                                    // Of the library's own forest presets and kits.
+                                    let lib_homes: Vec<String> = group.iter().filter(|p| !matches!(p, Pick::Forest(n) if !app.library.forest_presets.iter().any(|f| f.name == *n))).filter_map(home_key).collect();
+                                    if !lib_gens.is_empty() || !lib_presets.is_empty() || !lib_homes.is_empty() {
+                                        let kind = if lib_presets.is_empty() && lib_homes.is_empty() { Some(LibraryItem::Generator) } else if lib_gens.is_empty() { Some(LibraryItem::Preset) } else { None };
                                         ui.menu_button(t("Move to library folder"), |ui| {
                                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                                             // A mix of both goes only to the folders at the top, which take both.
@@ -1938,7 +1968,11 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                                 None => app.library.library_folders.iter().filter(|f| dz_core::library::library_folder_takes(f, LibraryItem::Generator) && dz_core::library::library_folder_takes(f, LibraryItem::Preset)).map(|f| (f.clone(), f.replace('/', " › "))).collect(),
                                             };
                                             for (name, label) in targets {
-                                                if ui.button(label).clicked() { acts.push(Act::LibMove(name, lib_gens.clone(), lib_presets.clone())); ui.close_menu(); }
+                                                if ui.button(label).clicked() {
+                                                    if !lib_homes.is_empty() { acts.push(Act::LibMoveHomes(name.clone(), lib_homes.clone())); }
+                                                    acts.push(Act::LibMove(name, lib_gens.clone(), lib_presets.clone()));
+                                                    ui.close_menu();
+                                                }
                                             }
                                         });
                                     }
@@ -2178,6 +2212,13 @@ fn apply(app: &mut App, acts: Vec<Act>, picks: &[Pick]) {
             Act::NewPrefab => { app.create_prefab(); }
             Act::LibMovePrefabs(folder, ids) => {
                 let n = app.library.move_prefabs_to_library_folder(&folder, &ids);
+                if n > 0 {
+                    app.lib_dirty = true;
+                    app.status = tf("Moved {0} to {1}", &[&n.to_string(), &library_source(&folder).label()]);
+                }
+            }
+            Act::LibMoveHomes(folder, keys) => {
+                let n = app.library.move_homes_to_library_folder(&folder, &keys);
                 if n > 0 {
                     app.lib_dirty = true;
                     app.status = tf("Moved {0} to {1}", &[&n.to_string(), &library_source(&folder).label()]);
