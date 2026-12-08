@@ -1274,15 +1274,15 @@ pub(crate) mod tests {
     #[test]
     fn kits_are_shared_as_their_files() {
         let dir = std::env::temp_dir().join(format!("dzwe_kit_share_{}", std::process::id()));
-        let (library, other) = (dir.join("library"), dir.join("other"));
+        let (mine, other) = (dir.join("library"), dir.join("other"));
         let _ = std::fs::remove_dir_all(&dir);
-        let file = save_to_library(&test_track_kit(), &library).unwrap();
+        let file = save_to_library(&test_track_kit(), &mine).unwrap();
         // Exported under a name of the user's, and imported into another library as it was.
         let given = dir.join("My railway.dzkit");
-        export(&library, &file, &given).unwrap();
+        export(&mine, &file, &given).unwrap();
         let back = import(&given, &other).unwrap();
         assert_eq!(back, file);
-        assert_eq!(std::fs::read(other.join(&back)).unwrap(), std::fs::read(library.join(&file)).unwrap());
+        assert_eq!(std::fs::read(other.join(&back)).unwrap(), std::fs::read(mine.join(&file)).unwrap());
         assert_eq!(library(&other).len(), 1);
         // Imported again it is there once; what is not a kit is not taken.
         assert_eq!(import(&given, &other).unwrap(), file);

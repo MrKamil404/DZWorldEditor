@@ -6874,10 +6874,14 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             app.browser.selected = vec![crate::asset_browser::Pick::Bridge(arg.clone())];
         }
         "netkit" => {
+            // A track kit is laid on every railway, a bridge or tunnel on the first road.
             let track = crate::kits_ui::kind_of(app, &arg) == "track";
-            app.net.selected_edge = app.doc.as_ref().and_then(|d| d.world.road_net.edges.iter().find(|e| !track || dz_core::road_net::rail::is_rail(&e.family))).map(|e| e.id);
+            let edges: Vec<u64> = app.doc.as_ref().map(|d| d.world.road_net.edges.iter().filter(|e| !track || dz_core::road_net::rail::is_rail(&e.family)).map(|e| e.id).take(if track { usize::MAX } else { 1 }).collect()).unwrap_or_default();
             app.line.action = LineAction::Edit;
-            crate::kits_ui::use_for_selected(app, &arg);
+            for id in edges {
+                app.net.selected_edge = Some(id);
+                crate::kits_ui::use_for_selected(app, &arg);
+            }
         }
         "netsys" => app.net.system = if arg == "generated" { crate::road_net_ui::RoadSystem::Generated } else { crate::road_net_ui::RoadSystem::Classic },
         "net" => {

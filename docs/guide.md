@@ -6,7 +6,7 @@ tab has a page of its own:
 * [Objects](objects.md): Select, Place and Forest, snapping objects to each other, rows of walls and fences
 * [Terrain](terrain.md): Sculpt
 * [Surfaces](surfaces.md): Paint, surfaces from the satellite, map surfaces
-* [Roads](roads.md), and [making models for bridge and tunnel kits](model-kits.md)
+* [Roads](roads.md), and [making models for bridge, tunnel and track kits](model-kits.md)
 * [Shapes and key points](shapes.md)
 * [Satellite image](satellite.md)
 * [Generators and the Content Browser](generators.md)

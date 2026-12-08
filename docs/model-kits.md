@@ -1,15 +1,17 @@
-# Making models for bridge and tunnel kits
+# Making models for bridge, tunnel and track kits
 
-A kit makes the bridges or tunnels of generated roads out of your own models (see
-[Roads](roads.md#generated-roads-experimental) for how to make a kit and give it to a bridge or a
-tunnel). This page says how to model the parts so they fit any road and look right in the game.
+A kit makes the bridges or tunnels of generated roads, or the track of generated railways, out of
+your own models (see [Roads](roads.md#generated-roads-experimental) for how to make a kit and give
+it to a bridge, a tunnel or a railway). This page says how to model the parts so they fit any road
+and look right in the game.
 
 Kits are an experimental feature: turn on `Edit > Settings > General > Show experimental features`.
 
 ## Sample models
 
 The folder [`samples/kits`](https://github.com/MrKamil404/DZWorldEditor/tree/main/samples/kits) of
-the repository has a sample bridge and a sample tunnel, made the way this page describes:
+the repository has a sample bridge, a sample tunnel and a sample railway track, made the way this
+page describes:
 
 | File | Part | What it is |
 | --- | --- | --- |
@@ -19,11 +21,16 @@ the repository has a sample bridge and a sample tunnel, made the way this page d
 | `bridge-tower.gltf` | Pylon | two legs 45 m over the road with struts between them, for a bridge hanging from cables |
 | `tunnel-tube.gltf` | Tube | 12 m of a vaulted concrete tunnel with walkways and lamps |
 | `tunnel-portal.gltf` | Portal | the head wall round the entrance and the first 3.5 m of the tunnel |
+| `track-track.gltf` | Track | 12 m of track: gravel ballast, timber sleepers every 0.65 m, two rails 1.5 m apart |
+| `track-buffer.gltf` | Buffer stop | a steel frame on the rails with a timber beam across |
+| `track-crossing.gltf` | Level crossing | 4 m of timber boards between and beside the rails, 15 cm over the road |
+| `track-deck.gltf` | Track on bridges | 12 m of sleepers and rails without ballast |
 
 Each part also has a `.blend` file to open in Blender, change and export again. The textures are
-in `textures`. To try them, open **Make a kit > Bridge...** (or **Tunnel...**) in the content
-browser and choose the files for the parts. The window should show a road 7.0 m wide at a height of
-0.0 m, and no lines about anything it had to make up.
+in `textures`. To try them, open **Make a kit > Bridge...** (or **Tunnel...**, or **Railway
+track...**) in the content browser and choose the files for the parts. For the bridge the window
+should show a road 7.0 m wide at a height of 0.0 m, for the track rails 1.50 m apart with their
+tops 0.65 m over the ground, and no lines about anything it had to make up.
 
 `make_kit_samples.py` is the Blender script that made them. Change its sizes and run it again:
 
@@ -43,6 +50,7 @@ These are the things the editor needs to fit a part to a road.
   says so), but it is clearer to model it the right way.
 * **The middle of the road is at X = 0.** The editor lays the part along the middle of the road.
 * **Put the top of the road at Z = 0.** Any height works, but 0 makes the rest easy to read.
+  Track parts are different: there Z = 0 is the ground (see [Track parts](#track-parts)).
 * **Mark the ends of the road** with empties named `LB` and `PB` (left and right edge where the
   road begins) and `LE` and `PE` (where it ends). Left is -X. They say how long the part is, how
   wide its road is and how high. Without them the editor puts them at the ends of what is driven
@@ -135,6 +143,48 @@ How to model the pylon:
 * Of what looks up inside a tube, the lowest big piece is taken as the road, not the roof. A mesh
   named `roadway` settles it for sure.
 
+## Track parts
+
+A track kit lays the track of a generated railway (`Rail_Track...`) out of your own models, in
+place of the sleepers and rails the editor makes. The railway still runs where you drew it, with
+its switches, bridges and tunnels.
+
+* **Z = 0 is the ground**, not the top of the track. The track is laid on the ground and follows
+  it; what is lower than 0 goes into the ground. So model the ballast down to about a metre under
+  0, and it meets the ground where the ground leans across the track.
+* **The rails**: the editor takes the highest points near the middle of the track (between 0.2 m
+  and 1.6 m from it) as the tops of the rails. The kit window says how far apart they are and how
+  high (**Rails ... m apart, their tops ... m over the ground**) and warns when they are less
+  than 0.5 m or more than 2.2 m apart. Keep anything higher than the rails (signs, posts) out of
+  the track part.
+* `LB`, `PB`, `LE`, `PE` give the start and the end of the part along the track. Their height
+  does not matter.
+
+The parts:
+
+* **Track** (needed): a length of track with its ballast, sleepers and rails, laid one after
+  another along the railway and bent with it. Make it 10 to 20 m long, with loops every 2 m or so
+  for the curves. The sample is 12 m.
+* **Buffer stop** (may be left out): stands at the free ends of railways that have **Buffer
+  stops** ticked. Draw it standing on the end of a track that comes from -Y and ends at Y = 0,
+  on the rails at the height of the track part. Without it the editor makes its own buffer stop.
+* **Level crossing** (may be left out): laid where a road crosses the railway, stretched along
+  the track to the width of the road. Draw it like a track, but with Z = 0 as the road: at a
+  crossing the editor lets the track down so the tops of the rails are 15 cm over the road. So
+  model the boards up to 15 cm, with gaps for the wheels beside the rails, and slope them down to
+  the road outside. The rails themselves come from the track part, so leave them out. Without it
+  the editor lays concrete or timber slabs.
+* **Track on bridges** (may be left out): the track as it lies on the deck of a bridge or the
+  floor of a tunnel: sleepers and rails without ballast, drawn with the deck at Z = 0. Without it
+  the editor lays its own sleepers and rails there.
+
+At a switch, where one track leaves another, the leaving track sets off along the line and is
+laid a little lower where the two overlap, so their rails meet. The sleepers of the line stay as
+they are; draw them long enough for a few centimetres of gap at each end.
+
+The window shows the kit as a short railway with a switch, a level crossing and buffer stops, the
+way the generator lays it.
+
 ## Names of meshes
 
 | Name | What it does |
@@ -194,6 +244,14 @@ fewer sides than you think at the distance a bridge is seen from; the sample col
   properties are kept and only what is missing is added; its textures and `.rvmat` files are read
   from the work drive and copied into the kit. A binarised P3D (ODOL) cannot be used.
 
+## Sharing kits
+
+A kit is one file (`.dzkit`) with its models, textures and settings. To give a kit to someone,
+select it in the content browser (**Library > Presets**) and choose **Export...** in its
+right-click menu, or press **Export...** in the kit window. They add it with **Make a kit >
+Import kits...**, or by dropping the `.dzkit` files on the editor's window. The kit is then in
+their library, ready for their bridges, tunnels and railways.
+
 ## Checking a kit
 
 The kit window tells you what it made of your files:
@@ -202,9 +260,10 @@ The kit window tells you what it made of your files:
   modelled. A wrong width or height means the empties or the roadway are not where you think.
 * The lines under them list what it had to make up (collision, road ends, LODs) and what looks wrong (the
   size). With the sample files there are none.
-* The preview shows a short bridge over a dip, or a short tunnel, laid the way a bridge is.
+* The preview shows a short bridge over a dip, a short tunnel, or a short railway, laid the way the
+  generator lays them.
 
-Then give the kit to a bridge or tunnel on a curved road, look at it from below and from inside,
-and **Build** (`F7`).
+Then give the kit to a bridge or tunnel on a curved road, or to a curved railway over hills, look
+at it from below and from inside, and **Build** (`F7`).
 
 [Back to the guide](guide.md)
