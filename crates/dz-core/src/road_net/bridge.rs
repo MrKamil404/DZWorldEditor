@@ -170,9 +170,10 @@ pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, 
         if let Some(b) = settings(net, lay, &run) {
             let kit = super::kit::name_in(&b.kind).and_then(|name| Some((name, textures?.kit(name)?)));
             match kit {
-                Some((name, kit)) => out.extend(of_kit(net, lay, styles, ground, map_id, &run, b, name, &kit)),
-                None => out.extend(model(net, lay, styles, ground, map_id, &run, b)),
+                Some((name, kit)) => out.extend(of_kit(net, lay, styles, textures, ground, map_id, &run, b, name, &kit)),
+                None => out.extend(model(net, lay, styles, textures, ground, map_id, &run, b)),
             }
+            out.extend(super::rail::decks(net, lay, ground, &run, textures, map_id, "railway"));
         }
     }
     out
@@ -182,7 +183,7 @@ pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, 
 /// the road, with the road's own surface laid over it (unless the bridge has a surface of its
 /// own); what stands beside it keeps its size, moved out by the walkways.
 #[allow(clippy::too_many_arguments)]
-fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, ground: &Ground, map_id: &str, run: &Run, b: &Bridge, name: &str, kit: &super::kit::Kit) -> Vec<Piece> {
+fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textures: Option<&super::junction::Textures>, ground: &Ground, map_id: &str, run: &Run, b: &Bridge, name: &str, kit: &super::kit::Kit) -> Vec<Piece> {
     let walk = b.walk.max(0.0) as f64;
     let half = run.parts.iter().map(|p| lay.edges[p.shape].half).fold(0.0, f64::max) + walk;
     let fallback = RoadStyle::builtin("asf2");
@@ -215,7 +216,7 @@ fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, grou
                 indoors: None,
             };
             roadway(&mut out, run, lay, ground, &rows, k, &look);
-            if let Some(spec) = &rail_spec {
+            if let Some(spec) = rail_spec.as_ref().filter(|_| super::rail::deck_kit(edge, textures).is_none()) {
                 super::rail::lay_on_deck(&mut out, spec, run, lay, ground, k, None);
             }
         }
@@ -225,7 +226,7 @@ fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, grou
     // A kit with towers hangs from cables between them.
     let share = (b.towers as f64 / 100.0).clamp(0.02, 0.45);
     let towers = if kit.parts.contains_key("tower") { vec![run.length * share, run.length * (1.0 - share)] } else { Vec::new() };
-    let laying = super::kit::Laying { run, lay, ground, half: road, beside: Some(walk), sink, map: map.clone(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: false, towers };
+    let laying = super::kit::Laying { run, lay, ground, half: road, beside: Some(walk), sink, map: map.clone(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: false, towers, track: None };
     let mut pieces = super::kit::bridge(kit, name, &laying);
     if !b.bare {
         pieces.extend(out.pieces("road", &map));
@@ -247,7 +248,8 @@ fn clear_of_roads(run: &Run, lay: &Layout, half: f64, t: f64) -> bool {
     })
 }
 
-fn model(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, ground: &Ground, map_id: &str, run: &Run, b: &Bridge) -> Vec<Piece> {
+#[allow(clippy::too_many_arguments)]
+fn model(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textures: Option<&super::junction::Textures>, ground: &Ground, map_id: &str, run: &Run, b: &Bridge) -> Vec<Piece> {
     let kind = kind(&b.kind);
     let stuff = material(&b.material, kind.material);
     let mut out = Builder::new(map_id, run.length, penetration(stuff));
@@ -311,7 +313,7 @@ fn model(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, groun
             indoors: None,
         };
         roadway(&mut out, run, lay, ground, &rows, k, &look);
-        if let Some(spec) = &rail_spec {
+        if let Some(spec) = rail_spec.as_ref().filter(|_| super::rail::deck_kit(edge, textures).is_none()) {
             super::rail::lay_on_deck(&mut out, spec, run, lay, ground, k, None);
         }
         deck(&mut out, &site, &rows);

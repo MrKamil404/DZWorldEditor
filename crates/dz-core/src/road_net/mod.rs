@@ -1126,6 +1126,27 @@ struct Lines<'a> {
     shapes: Vec<EdgeShape>,
 }
 
+/// How far from the way a railway runs a track may leave its switch and still set off along it, °.
+const SWITCH_TURN: f64 = 50.0;
+
+/// The way a track leaves a switch: a track that does not run through the node, where two
+/// tracks do, sets off the way they run (as the track a turnout turns trains onto does) and
+/// bends away after. `None` for other roads, and for a track that leaves at a sharp angle.
+fn switch_way(list: &[Arm], arm: &Arm, pair: Option<&[(usize, bool); 2]>, edges: &[&NetEdge]) -> Option<P> {
+    let pair = pair?;
+    if list.len() < 3 || !rail::is_rail(&edges[arm.edge].family) || pair.contains(&(arm.edge, arm.starts)) || !pair.iter().all(|&(e, _)| rail::is_rail(&edges[e].family)) {
+        return None;
+    }
+    let outs: Vec<P> = pair.iter().filter_map(|o| list.iter().find(|a| (a.edge, a.starts) == *o).map(|a| a.out)).collect();
+    let [a, b] = outs[..] else { return None };
+    let way = if dot(a, arm.out) >= dot(b, arm.out) { sub(a, b) } else { sub(b, a) };
+    if len(way) < 1e-3 {
+        return None;
+    }
+    let way = unit(way);
+    (dot(way, arm.out) > SWITCH_TURN.to_radians().cos()).then_some(way)
+}
+
 fn lines<'a>(net: &'a RoadNet, styles: &HashMap<String, RoadStyle>) -> Lines<'a> {
     let pos: HashMap<u64, P> = net.nodes.iter().map(|n| (n.id, [n.pos[0] as f64, n.pos[1] as f64])).collect();
     let edges: Vec<&NetEdge> = net.edges.iter().filter(|e| matches!((pos.get(&e.a), pos.get(&e.b)), (Some(a), Some(b)) if len(sub(*a, *b)) > 0.1)).collect();
@@ -1143,6 +1164,15 @@ fn lines<'a>(net: &'a RoadNet, styles: &HashMap<String, RoadStyle>) -> Lines<'a>
     let mut through_pairs: HashMap<u64, [(usize, bool); 2]> = HashMap::new();
     for (node, list) in &arms {
         if list.len() < 3 {
+            continue;
+        }
+        // Where only tracks meet, the two that go on straightest are the line the others leave.
+        if list.iter().all(|a| rail::is_rail(&edges[a.edge].family)) {
+            let pairs = (0..list.len()).flat_map(|a| (a + 1..list.len()).map(move |b| (a, b)));
+            let straightest = pairs.min_by(|&(a, b), &(c, d)| dot(list[a].out, list[b].out).total_cmp(&dot(list[c].out, list[d].out)));
+            if let Some((a, b)) = straightest.filter(|&(a, b)| dot(list[a].out, list[b].out) < -(THROUGH_TURN.to_radians().cos())) {
+                through_pairs.insert(*node, [(list[a].edge, list[a].starts), (list[b].edge, list[b].starts)]);
+            }
             continue;
         }
         let partner = |m: usize| {
@@ -1201,7 +1231,9 @@ fn lines<'a>(net: &'a RoadNet, styles: &HashMap<String, RoadStyle>) -> Lines<'a>
                     })
             };
             let bend = net.node(*node).map_or(1.0, |n| n.bend as f64);
-            let t = if let Some(other) = other {
+            let t = if let Some(way) = switch_way(list, arm, pair, &edges) {
+                (way, bend)
+            } else if let Some(other) = other {
                 let t = sub(arm.out, other);
                 let straight = -dot(arm.out, other);
                 (if len(t) < 1e-3 { arm.out } else { unit(t) }, (0.5 * (1.0 + straight)).clamp(0.1, 1.0) * bend)
@@ -1680,7 +1712,7 @@ pub fn pieces(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Opti
     }
     // 3D railway track models for all on-ground `Rail_Track*` edges.
     if net.edges.iter().any(|e| rail::is_rail(&e.family) && e.bridge.is_none() && e.tunnel.is_none()) {
-        let mut tracks = rail::pieces(net, &lay, &packed_styles, ground, map_id);
+        let mut tracks = rail::pieces(net, &lay, &packed_styles, textures, ground, map_id);
         if !tunnel_holes.is_empty() {
             for p in &mut tracks {
                 let touches = p.model.lods.iter().flat_map(|l| &l.points).any(|(q, _)| {

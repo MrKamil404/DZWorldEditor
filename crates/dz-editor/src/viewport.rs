@@ -6845,12 +6845,19 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "experimental" => app.settings.experimental = arg == "1",
         // Generated roads: `netsys generated|classic` switches the Roads panel, `net <type> x z x z ...`
         // lays a road through the points, joining nodes already within 2 m.
-        // Kits: `kit new|newtunnel|<library file>` opens the kit window, `kitpart <role> <file>`
-        // gives it a part, `kitsave` saves it to the library; `bridgepick <kind>` shows a kind of
-        // bridge or tunnel in the content browser, `netkit <kind>` makes the first generated road
-        // a bridge or tunnel of it (a kit of the library as `kit:<file>`, a built-in tunnel as
-        // `tunnel:<kind>`).
-        "kit" => crate::kits_ui::open_window(app, (arg != "new" && arg != "newtunnel").then_some(arg.as_str()), arg == "newtunnel"),
+        // Kits: `kit new|newtunnel|newtrack|<library file>` opens the kit window, `kitpart <role>
+        // <file>` gives it a part, `kitsave` saves it to the library, `kitimport <file>` adds a
+        // kit file to the library; `bridgepick <kind>` shows a kind of bridge, tunnel or track in
+        // the content browser, `netkit <kind>` makes the first generated road a bridge or tunnel
+        // of it, or lays the first railway of it (a kit of the library as `kit:<file>`, a
+        // built-in tunnel as `tunnel:<kind>`, the editor's own track as `track:`).
+        "kit" => match arg.as_str() {
+            "new" => crate::kits_ui::open_window(app, None, "bridge"),
+            "newtunnel" => crate::kits_ui::open_window(app, None, "tunnel"),
+            "newtrack" => crate::kits_ui::open_window(app, None, "track"),
+            file => crate::kits_ui::open_window(app, Some(file), "bridge"),
+        },
+        "kitimport" => crate::kits_ui::import_files(app, &[std::path::PathBuf::from(&arg)]),
         "kitpart" => {
             if let Some((role, file)) = arg.split_once(' ') {
                 crate::kits_ui::set_part(app, role, file);
@@ -6858,12 +6865,17 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "kitsave" => crate::kits_ui::save(app),
         "bridgepick" => {
-            let category = if crate::kits_ui::is_tunnel(app, &arg) { crate::asset_browser::TUNNELS } else { crate::asset_browser::BRIDGES };
+            let category = match crate::kits_ui::kind_of(app, &arg) {
+                "tunnel" => crate::asset_browser::TUNNELS,
+                "track" => crate::asset_browser::TRACKS,
+                _ => crate::asset_browser::BRIDGES,
+            };
             app.browser.go(crate::asset_browser::Source::Category(crate::asset_browser::Group::BuiltInPresets, category));
             app.browser.selected = vec![crate::asset_browser::Pick::Bridge(arg.clone())];
         }
         "netkit" => {
-            app.net.selected_edge = app.doc.as_ref().and_then(|d| d.world.road_net.edges.first()).map(|e| e.id);
+            let track = crate::kits_ui::kind_of(app, &arg) == "track";
+            app.net.selected_edge = app.doc.as_ref().and_then(|d| d.world.road_net.edges.iter().find(|e| !track || dz_core::road_net::rail::is_rail(&e.family))).map(|e| e.id);
             app.line.action = LineAction::Edit;
             crate::kits_ui::use_for_selected(app, &arg);
         }

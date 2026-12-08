@@ -3939,10 +3939,12 @@ fn save_catalog(app: &mut App, base: PathBuf) {
 pub fn handle_file_drop(app: &mut App, ctx: &egui::Context) {
     let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
     let mut shapes = Vec::new();
+    let mut kits = Vec::new();
     for p in files {
         let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         match ext.as_str() {
             "shp" | "tv4s" if app.doc.is_some() => shapes.push(p),
+            e if e == dz_core::road_net::kit::EXTENSION => kits.push(p),
             "tv4p" => app.scan_for_import(p),
             "wrp" => app.import_wrp_file(p),
             "dzwe" => app.open_project(dz_core::project::project_dir_of(&p)),
@@ -3953,4 +3955,5 @@ pub fn handle_file_drop(app: &mut App, ctx: &egui::Context) {
         }
     }
     if !shapes.is_empty() { app.load_shape_files(shapes); }
+    if !kits.is_empty() { crate::kits_ui::import_files(app, &kits); }
 }

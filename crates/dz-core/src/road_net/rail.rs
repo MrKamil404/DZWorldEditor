@@ -12,10 +12,13 @@
 //! (`gravel_dayz`, `rubble02`, `ground_01`, `wood_planks_brown_old`, `wood_barkstripped`,
 //! `Concrete_dirty`, `Metalrust1`, `Metalclean1`, `bridge_wood_planks`) through `Super` materials.
 
+use super::junction::Textures;
+use super::kit::{self, Kit, Laying};
 use super::structure::{steps, up, Builder, Ground, Run, Skin, V};
-use super::{add, left, mul, sub, EdgeShape, Layout, NetEdge, Piece, RoadNet, RoadStyle, P};
+use super::{add, dot, left, len, mul, sub, EdgeShape, Layout, NetEdge, Piece, RoadNet, RoadStyle, P};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Whether `family` is a railway track family (`Rail_Track`, `Rail_TrackE`, `Rail_TrackSmall`, ...).
 pub fn is_rail(family: &str) -> bool {
@@ -72,6 +75,9 @@ pub struct Rail {
     pub sleeper_spacing: f32,
     /// Place a 3D railway buffer stop at free dead ends of this track.
     pub buffer_stop: bool,
+    /// The track kit it is laid of (`kit:<file>`), or empty for the track the editor makes.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub kit: String,
 }
 
 impl Default for Rail {
@@ -93,6 +99,7 @@ impl Rail {
             ballast_width: (spec.ballast_bot_half * 2.0) as f32,
             sleeper_spacing: spec.sleeper_spacing as f32,
             buffer_stop: false,
+            kit: String::new(),
         }
     }
 }
@@ -606,15 +613,243 @@ fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// How much lower a track that leaves a switch lies where it is over the line it leaves, m, so
+/// the line's ballast and rails show and not both at once.
+const SWITCH_SINK: f64 = 0.012;
+/// How far from a switch tracks are made to meet as a switch, m.
+const SWITCH_REACH: f64 = 40.0;
+/// How far from the way of a track another may run and still be beside it, °.
+const BESIDE_TURN: f64 = 30.0;
+
+/// Where tracks leave a railway: at the node `at`, the two tracks of the line that goes on
+/// through it and the ones that leave it there, as roads of the layout.
+struct Switch {
+    at: P,
+    line: [usize; 2],
+    leaving: Vec<usize>,
+}
+
+/// The switches of the railways of `net`: nodes where three or more tracks meet. The two that go
+/// on straightest are the line (as the layout lays them, `switch_way`).
+fn switches(net: &RoadNet, lay: &Layout) -> Vec<Switch> {
+    let shape_of: HashMap<u64, usize> = lay.edges.iter().enumerate().map(|(i, s)| (s.edge, i)).collect();
+    let pos = |id: u64| net.node(id).map(|n| [n.pos[0] as f64, n.pos[1] as f64]);
+    let mut out = Vec::new();
+    for node in &net.nodes {
+        let at = [node.pos[0] as f64, node.pos[1] as f64];
+        let arms: Vec<(usize, P)> = net
+            .edges
+            .iter()
+            .filter(|e| e.a != e.b && (e.a == node.id || e.b == node.id) && is_rail(&e.family))
+            .filter_map(|e| {
+                let far = pos(if e.a == node.id { e.b } else { e.a })?;
+                let way = sub(far, at);
+                (len(way) > 0.1).then_some((*shape_of.get(&e.id)?, mul(way, 1.0 / len(way))))
+            })
+            .collect();
+        if arms.len() < 3 {
+            continue;
+        }
+        let pairs = (0..arms.len()).flat_map(|a| (a + 1..arms.len()).map(move |b| (a, b)));
+        let Some((a, b)) = pairs.min_by(|&(a, b), &(c, d)| dot(arms[a].1, arms[b].1).total_cmp(&dot(arms[c].1, arms[d].1))) else { continue };
+        if dot(arms[a].1, arms[b].1) > -(45f64.to_radians().cos()) {
+            continue;
+        }
+        let leaving = (0..arms.len()).filter(|&k| k != a && k != b).map(|k| arms[k].0).collect();
+        out.push(Switch { at, line: [arms[a].0, arms[b].0], leaving });
+    }
+    out
+}
+
+/// The switches one track takes part in: the tracks of the line it leaves, the tracks that leave
+/// it, and where the switches are.
+#[derive(Default)]
+struct Meets {
+    line: Vec<usize>,
+    leaving: Vec<usize>,
+    at: Vec<P>,
+}
+
+impl Meets {
+    fn of(switches: &[Switch], shape: usize) -> Meets {
+        let mut m = Meets::default();
+        for s in switches {
+            if s.leaving.contains(&shape) {
+                m.line.extend(s.line);
+                m.at.push(s.at);
+            }
+            if s.line.contains(&shape) {
+                m.leaving.extend(&s.leaving);
+                m.at.push(s.at);
+            }
+        }
+        m
+    }
+
+    fn near(&self, p: P) -> bool {
+        self.at.iter().any(|a| len(sub(*a, p)) < SWITCH_REACH)
+    }
+}
+
+/// How far `p` is from the nearest of the tracks `shapes` of `lay` (not counting their ends), to
+/// which side of the way `h` (1 to its left, -1 to its right), and whether that track runs about
+/// the same way there.
+fn gap(lay: &Layout, shapes: &[usize], p: P, h: P) -> Option<(f64, f64, bool)> {
+    shapes
+        .iter()
+        .filter_map(|&i| {
+            let c = &lay.edges[i].curve;
+            let (s, d) = super::structure::nearest(c, p);
+            if s < 0.05 || s > c.length() - 0.05 {
+                return None;
+            }
+            let (q, way) = c.at(s);
+            Some((d, dot(sub(q, p), left(h)).signum(), dot(way, h).abs() > BESIDE_TURN.to_radians().cos()))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// One track on the ground, and what it meets.
+#[derive(Clone, Copy)]
+struct Track<'a> {
+    shape_idx: usize,
+    shape: &'a EdgeShape,
+    spec: &'a RailSpec,
+    lay: &'a Layout,
+    ground: &'a Ground,
+    map_id: &'a str,
+    /// Its ends are free (no other road there).
+    free: (bool, bool),
+    /// Its ends meet other roads.
+    joined: (bool, bool),
+    /// Roads crossing it: how far along, half their width, paved.
+    crossings: &'a [(f64, f64, bool)],
+    /// Its ends meet a bridge or tunnel.
+    built_end: (bool, bool),
+    meets: &'a Meets,
+}
+
+impl Track<'_> {
+    /// Height of the ground under it at `s`: the highest under its rails, converging to the
+    /// ground under its middle near joined ends so tracks meet at the same height.
+    fn follow(&self, s: f64) -> f64 {
+        let (p, h) = self.shape.curve.at(s);
+        let l = left(h);
+        let half_g = self.spec.gauge * 0.5;
+        let g = self.ground;
+        let y_mid = g.height(p);
+        let y_side = y_mid.max(g.height(add(p, mul(l, half_g)))).max(g.height(sub(p, mul(l, half_g))));
+        let mut blend = 1.0;
+        if self.joined.0 {
+            blend *= smoothstep(0.0, 2.0, s - self.shape.from);
+        }
+        if self.joined.1 {
+            blend *= smoothstep(0.0, 2.0, self.shape.to - s);
+        }
+        y_mid + (y_side - y_mid) * blend
+    }
+
+    /// Of a track leaving a switch: how far it is from the line it leaves at `s`, as `gap`.
+    fn line_gap(&self, s: f64) -> Option<(f64, f64, bool)> {
+        if self.meets.line.is_empty() {
+            return None;
+        }
+        let (p, h) = self.shape.curve.at(s);
+        if !self.meets.near(p) {
+            return None;
+        }
+        gap(self.lay, &self.meets.line, p, h)
+    }
+
+    /// How much lower it lies at `s` for being over the line it leaves.
+    fn sunk(&self, s: f64) -> f64 {
+        let wide = self.spec.ballast_top_half * 2.0;
+        self.line_gap(s).map_or(0.0, |(d, _, _)| SWITCH_SINK * (1.0 - smoothstep(wide, wide + 1.0, d)))
+    }
+
+    /// Whether a sleeper of its own at `s` would lie on the line's: the line's sleepers are made
+    /// longer to carry it there, as the timbers of a switch are.
+    fn on_line_sleepers(&self, s: f64) -> bool {
+        let l = self.spec.sleeper_len;
+        self.line_gap(s).is_some_and(|(d, _, beside)| d < if beside { l } else { l * 0.5 + 0.3 })
+    }
+
+    /// Of the line of a switch: how much longer its sleeper at `s` is to its left and right to
+    /// carry the tracks leaving it.
+    fn stretch(&self, s: f64) -> (f64, f64) {
+        let mut out = (0.0, 0.0);
+        if self.meets.leaving.is_empty() {
+            return out;
+        }
+        let (p, h) = self.shape.curve.at(s);
+        if !self.meets.near(p) {
+            return out;
+        }
+        for &i in &self.meets.leaving {
+            if let Some((d, side, true)) = gap(self.lay, &[i], p, h) {
+                if d < self.spec.sleeper_len {
+                    if side > 0.0 {
+                        out.0 = f64::max(out.0, d);
+                    } else {
+                        out.1 = f64::max(out.1, d);
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The track kit `edge` is laid of, if it names one the project has: its file name and the kit.
+pub fn kit_of<'a>(edge: &'a NetEdge, textures: Option<&Textures>) -> Option<(&'a str, Arc<Kit>)> {
+    let name = kit::name_in(&edge.rail.as_ref()?.kit)?;
+    let k = textures?.kit(name)?;
+    k.manifest.track().then_some((name, k))
+}
+
+/// The track kit `edge` is laid of on bridges and in tunnels: one with a `deck` part.
+pub fn deck_kit<'a>(edge: &'a NetEdge, textures: Option<&Textures>) -> Option<(&'a str, Arc<Kit>)> {
+    kit_of(edge, textures).filter(|(_, k)| k.parts.contains_key("deck"))
+}
+
+/// The tracks of a bridge or tunnel `run` laid of the deck part of their kits, on its floor (the
+/// others the bridge or tunnel lays itself, `lay_on_deck`). `map` is what maps show them as.
+pub fn decks(net: &RoadNet, lay: &Layout, ground: &Ground, run: &Run, textures: Option<&Textures>, map_id: &str, map: &str) -> Vec<Piece> {
+    let mut out = Vec::new();
+    let floor = |t: f64| run.floor(lay, ground, t, 0.0);
+    for part in &run.parts {
+        let s = &lay.edges[part.shape];
+        let Some((name, k)) = net.edge(s.edge).and_then(|e| deck_kit(e, textures)) else { continue };
+        let laying = Laying {
+            run,
+            lay,
+            ground,
+            half: k.manifest.half as f64,
+            beside: None,
+            sink: 0.0,
+            map: map.into(),
+            folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER),
+            free: &|_| true,
+            house: true,
+            towers: Vec::new(),
+            track: Some(&floor),
+        };
+        out.extend(kit::track(&k, name, &laying, "deck", part.start, part.start + s.to - s.from));
+    }
+    out
+}
+
 /// Builds 3D railway track models for every on-ground rail edge in `net`.
 pub fn pieces(
     net: &RoadNet,
     lay: &Layout,
     styles: &HashMap<String, RoadStyle>,
+    textures: Option<&Textures>,
     ground: &Ground,
     map_id: &str,
 ) -> Vec<Piece> {
     let all_crossings = road_rail_crossings(net, lay, styles);
+    let switches = switches(net, lay);
     let mut out = Vec::new();
     for (idx, shape) in lay.edges.iter().enumerate() {
         let Some(edge) = net.edge(shape.edge) else { continue };
@@ -642,7 +877,24 @@ pub fn pieces(
         let built_b = meets_built_at(net, edge.b);
         let joined_a = net.degree(edge.a) >= 2;
         let joined_b = net.degree(edge.b) >= 2;
-        let mut built = build_ground_edge(shape, &spec, ground, map_id, (free_a, free_b), (joined_a, joined_b), &spots, (built_a, built_b));
+        let meets = Meets::of(&switches, idx);
+        let track = Track {
+            shape_idx: idx,
+            shape,
+            spec: &spec,
+            lay,
+            ground,
+            map_id,
+            free: (free_a, free_b),
+            joined: (joined_a, joined_b),
+            crossings: &spots,
+            built_end: (built_a, built_b),
+            meets: &meets,
+        };
+        let mut built = match kit_of(edge, textures) {
+            Some((name, k)) => of_kit(&track, &k, name),
+            None => build_ground_edge(&track),
+        };
         for p in &mut built {
             for l in p.model.lods.iter_mut().filter(|l| l.resolution < 1000.0) {
                 l.set_property("lodnoshadow", "1");
@@ -650,21 +902,114 @@ pub fn pieces(
         }
         out.extend(built);
     }
+    for s in &switches {
+        out.extend(switch_stand(net, lay, ground, map_id, s));
+    }
+    out
+}
+
+/// The lever that sets a switch, beside the line where each track leaves it, on the other side.
+fn switch_stand(net: &RoadNet, lay: &Layout, ground: &Ground, map_id: &str, s: &Switch) -> Vec<Piece> {
+    let Some(edge) = net.edge(lay.edges[s.line[0]].edge) else { return Vec::new() };
+    let spec = RailSpec::for_edge(edge);
+    let mut out = Builder::new(map_id, 2.0, "iron");
+    let skins = RailSkins::new(&mut out, &spec, false);
+    for &leaving in &s.leaving {
+        // The way the track leaving sets off, and the line it sets off along.
+        let way = |i: usize| {
+            let c = &lay.edges[i].curve;
+            let (p0, _) = c.at(0.0);
+            if len(sub(p0, s.at)) < len(sub(c.at(c.length()).0, s.at)) { c.at(2.0) } else { let (p, h) = c.at(c.length() - 2.0); (p, mul(h, -1.0)) }
+        };
+        let (gone, _) = way(leaving);
+        let (along, h) = (0..2).map(|k| way(s.line[k])).max_by(|a, b| dot(sub(a.0, s.at), sub(gone, s.at)).total_cmp(&dot(sub(b.0, s.at), sub(gone, s.at)))).unwrap_or((s.at, [1.0, 0.0]));
+        let side = if dot(sub(gone, along), left(h)) > 0.0 { -1.0 } else { 1.0 };
+        let d = side * (spec.gauge * 0.5 + 1.8);
+        let foot = add(add(s.at, mul(h, 1.2)), mul(left(h), d));
+        let y = ground.height(foot);
+        let at = |a: f64, c: f64, dy: f64| up(add(add(foot, mul(h, a)), mul(left(h), c)), y + dy);
+        let block = [at(-0.35, -0.25, -0.2), at(0.35, -0.25, -0.2), at(0.35, 0.25, -0.2), at(-0.35, 0.25, -0.2), at(-0.35, -0.25, 0.25), at(0.35, -0.25, 0.25), at(0.35, 0.25, 0.25), at(-0.35, 0.25, 0.25)];
+        out.solid(0.0, skins.sleeper, &block, 1, false);
+        out.hull(0.0, block);
+        let post = out.beam(0.0, skins.rail_web, at(0.0, 0.0, 0.2), at(0.0, 0.0, 1.05), 0.1, 0.1, false);
+        out.hull(0.0, post);
+        out.beam(0.0, skins.rail_web, at(0.0, 0.0, 0.3), at(0.55, -side * 0.15, 0.75), 0.05, 0.05, true);
+        // The target that shows which way it is set.
+        out.beam(0.0, skins.tie_plate, at(-0.2, 0.0, 1.05), at(0.2, 0.0, 1.05), 0.04, 0.4, true);
+    }
+    out.pieces("house", "railway")
+}
+
+/// A track laid of the parts of a kit: its track parts along it on the ground, its buffer stops,
+/// and its level crossings (the kit's, or slabs the editor makes). The track is let down at
+/// level crossings so its rails are `RAILS_OVER_ROAD` over the road, and comes to the height of
+/// the rails of a bridge or tunnel it meets.
+fn of_kit(tr: &Track, kit: &Kit, name: &str) -> Vec<Piece> {
+    let Track { shape_idx, shape, spec, lay, ground, map_id, free, crossings, built_end, .. } = *tr;
+    let rails = kit.manifest.rails as f64;
+    let deck_rails = kit::rails_of(kit, "deck").map_or(spec.sleeper_expose + 0.014 + spec.rail_h, |r| r.1);
+    let height = |s: f64| {
+        let low = crossings.iter().fold(1.0, |k, &(cs, hw, _)| k * smoothstep(hw, hw + 4.5, (s - cs).abs()));
+        let mut y = tr.follow(s) - (rails - kit::RAILS_OVER_ROAD).max(0.0) * (1.0 - low);
+        if built_end.0 {
+            y += (deck_rails - rails) * (1.0 - smoothstep(0.0, 4.5, s - shape.from));
+        }
+        if built_end.1 {
+            y += (deck_rails - rails) * (1.0 - smoothstep(0.0, 4.5, shape.to - s));
+        }
+        y - tr.sunk(s)
+    };
+    let run = Run::alone(lay, shape_idx);
+    let along = |t: f64| height(shape.from + t);
+    let road = |t: f64| tr.follow(shape.from + t);
+    let folder = format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER);
+    let on_track = Laying { run: &run, lay, ground, half: kit.manifest.half as f64, beside: None, sink: 0.0, map: "railway".into(), folder: folder.clone(), free: &|_| true, house: true, towers: Vec::new(), track: Some(&along) };
+    let on_road = Laying { track: Some(&road), map: "railway".into(), folder: folder.clone(), towers: Vec::new(), ..on_track };
+    let mut out = kit::track(kit, name, &on_track, "track", 0.0, run.length);
+
+    // What the kit does not have, the editor makes.
+    let mut spec = spec.clone();
+    if kit.manifest.gauge > 0.3 {
+        spec.gauge = kit.manifest.gauge as f64;
+    }
+    let mut made = Builder::new(map_id, run.length, "dirt");
+    let skins = RailSkins::new(&mut made, &spec, false);
+    if spec.buffer_stop && run.length >= 2.2 {
+        for (is_free, at_end) in [(free.0, false), (free.1, true)] {
+            if !is_free {
+                continue;
+            }
+            if kit.parts.contains_key("buffer") {
+                out.extend(kit::buffer(kit, name, &on_track, at_end));
+                continue;
+            }
+            let (end, inward) = if at_end { (shape.to, -1.0) } else { (shape.from, 1.0) };
+            let s_at = (end + inward * 0.55).clamp(shape.from, shape.to);
+            let (p, h) = shape.curve.at(s_at);
+            add_buffer_stop(&mut made, s_at - shape.from, &spec, &skins, p, mul(h, inward), height(s_at) + rails);
+        }
+    }
+    for &(cs, hw, paved) in crossings {
+        let (a, z) = ((cs - hw - 0.35).max(shape.from), (cs + hw + 0.35).min(shape.to));
+        if z - a < 0.3 {
+            continue;
+        }
+        if kit.parts.contains_key("crossing") {
+            out.extend(kit::track(kit, name, &on_road, "crossing", a - shape.from, z - shape.from));
+        } else {
+            crossing_slabs(&mut made, shape, &spec, &skins, ground, (a, z, paved), &|s| tr.follow(s), kit::RAILS_OVER_ROAD - 0.008);
+        }
+    }
+    for p in &mut out {
+        p.part = super::packing::Part::Roads;
+    }
+    out.extend(made.pieces("house", "railway"));
     out
 }
 
 /// Builds a ground-following 3D railway track along `shape`.
-#[allow(clippy::too_many_arguments)]
-fn build_ground_edge(
-    shape: &EdgeShape,
-    spec: &RailSpec,
-    ground: &Ground,
-    map_id: &str,
-    free: (bool, bool),
-    joined: (bool, bool),
-    crossings: &[(f64, f64, bool)],
-    built_end: (bool, bool),
-) -> Vec<Piece> {
+fn build_ground_edge(tr: &Track) -> Vec<Piece> {
+    let Track { shape, spec, ground, map_id, free, crossings, built_end, .. } = *tr;
     let total = shape.to - shape.from;
     let mut out = Builder::new(map_id, total, "dirt");
     let skins = RailSkins::new(&mut out, spec, false);
@@ -707,24 +1052,7 @@ fn build_ground_edge(
         spec.ballast_height * factor
     };
 
-    let track_top_y = |s: f64| -> f64 {
-        let (p, h) = shape.curve.at(s);
-        let l = left(h);
-        let half_g = spec.gauge * 0.5;
-        let y_mid = ground.height(p);
-        let y_side = y_mid.max(ground.height(add(p, mul(l, half_g)))).max(ground.height(sub(p, mul(l, half_g))));
-        // Near connected nodes (switches, crossings, continuations), converge strictly to
-        // `ground.height(p)` so joining tracks meet at the exact same elevation.
-        let mut blend = 1.0;
-        if joined.0 {
-            blend *= smoothstep(0.0, 2.0, s - shape.from);
-        }
-        if joined.1 {
-            blend *= smoothstep(0.0, 2.0, shape.to - s);
-        }
-        let base = y_mid + (y_side - y_mid) * blend;
-        base + ballast_lift(s)
-    };
+    let track_top_y = |s: f64| -> f64 { tr.follow(s) + ballast_lift(s) - tr.sunk(s) };
 
     // 1. Beveled gravel ballast embankment (flat crown -> soft rounded shoulder -> wide gentle
     // slope down to terrain -> buried toe skirt so steep side-slopes never show gaps).
@@ -893,7 +1221,7 @@ fn build_ground_edge(
 
     // 3. Sleepers, tie-plates, and twin 3D I-beam steel rails.
     let in_crossing = |s: f64| -> bool {
-        crossings.iter().any(|&(cs, hw, _)| (s - cs).abs() < hw + 0.45)
+        crossings.iter().any(|&(cs, hw, _)| (s - cs).abs() < hw + 0.45) || tr.on_line_sleepers(s)
     };
     lay_sleepers_and_rails(
         &mut out,
@@ -906,6 +1234,7 @@ fn build_ground_edge(
             (p, h, track_top_y(s))
         },
         &in_crossing,
+        &|s| tr.stretch(s),
         true,
     );
 
@@ -923,18 +1252,27 @@ fn build_ground_edge(
         }
     }
 
-    // 5. DayZ-style level-crossing deck slabs (concrete slabs for paved roads, timber planks for
-    // unpaved roads) with flangeway grooves along both rails and smooth entry/exit ramps.
+    // 5. Level-crossing deck slabs.
     for &(cs, hw, paved) in crossings {
         let s0 = (cs - hw - 0.35).max(shape.from);
         let s1 = (cs + hw + 0.35).min(shape.to);
-        if s1 - s0 < 0.3 {
-            continue;
+        if s1 - s0 >= 0.3 {
+            crossing_slabs(&mut out, shape, spec, &skins, ground, (s0, s1, paved), &track_top_y, spec.sleeper_expose + spec.rail_h - 0.008);
         }
+    }
+
+    out.pieces("house", "railway")
+}
+
+/// DayZ-style level-crossing deck slabs from `s0` to `s1` along `shape` (concrete slabs for paved
+/// roads, timber planks for unpaved roads), `deck_h` over `base`, with flangeway grooves along
+/// both rails and smooth ramps down to the ground beside them.
+#[allow(clippy::too_many_arguments)]
+fn crossing_slabs(out: &mut Builder, shape: &EdgeShape, spec: &RailSpec, skins: &RailSkins, ground: &Ground, (s0, s1, paved): (f64, f64, bool), base: &dyn Fn(f64) -> f64, deck_h: f64) {
+    {
         let c_st = steps(s0, s1, 1.2);
         let c_ts: Vec<f64> = c_st.iter().map(|s| s - shape.from).collect();
         let half_g = spec.gauge * 0.5;
-        let deck_h = spec.sleeper_expose + spec.rail_h - 0.008;
         let groove = 0.045;
         let inner_w = (half_g - spec.rail_head_half - groove).max(0.15);
         let outer_in = half_g + spec.rail_head_half + 0.03;
@@ -943,7 +1281,7 @@ fn build_ground_edge(
         let rw_name = if paved { "concrete_ext" } else { "wood_planks_ext" };
         let pt = |s: f64, d: f64, dy: f64| {
             let (p, h) = shape.curve.at(s);
-            up(add(p, mul(left(h), d)), track_top_y(s) + dy)
+            up(add(p, mul(left(h), d)), base(s) + dy)
         };
         let il: Vec<V> = c_st.iter().map(|&s| pt(s, inner_w, deck_h)).collect();
         let ir: Vec<V> = c_st.iter().map(|&s| pt(s, -inner_w, deck_h)).collect();
@@ -1005,8 +1343,6 @@ fn build_ground_edge(
             out.walk(mid, rw_name, [ramp_r[k - 1], ramp_r[k], ramp_l[k], ramp_l[k - 1]]);
         }
     }
-
-    out.pieces("house", "railway")
 }
 
 /// Builds a 3D steel-and-timber railway buffer stop (kozioł oporowy) standing on the rails at `p`,
@@ -1067,6 +1403,7 @@ pub fn lay_on_deck(
             (pos, heading, y)
         },
         &|_| false,
+        &|_| (0.0, 0.0),
         false,
     );
 }
@@ -1082,6 +1419,7 @@ fn lay_sleepers_and_rails(
     ts: &[f64],
     sample: impl Fn(f64) -> (P, P, f64),
     skip_sleeper: &dyn Fn(f64) -> bool,
+    stretch: &dyn Fn(f64) -> (f64, f64),
     cap_ends: bool,
 ) {
     if st.len() < 2 {
@@ -1111,15 +1449,18 @@ fn lay_sleepers_and_rails(
             let y0 = y_top - 0.03;
             let y1 = y_top + spec.sleeper_expose;
             let corner = |along: f64, across: f64, y: f64| up(add(add(p, mul(h, along)), mul(l, across)), y);
+            // Longer where it also carries a track leaving at a switch.
+            let (more_l, more_r) = stretch(s);
+            let (to_l, to_r) = (half_l + more_l, -half_l - more_r);
             let box8 = [
-                corner(-half_w, -half_l, y0),
-                corner(half_w, -half_l, y0),
-                corner(half_w, half_l, y0),
-                corner(-half_w, half_l, y0),
-                corner(-half_w, -half_l, y1),
-                corner(half_w, -half_l, y1),
-                corner(half_w, half_l, y1),
-                corner(-half_w, half_l, y1),
+                corner(-half_w, to_r, y0),
+                corner(half_w, to_r, y0),
+                corner(half_w, to_l, y0),
+                corner(-half_w, to_l, y0),
+                corner(-half_w, to_r, y1),
+                corner(half_w, to_r, y1),
+                corner(half_w, to_l, y1),
+                corner(-half_w, to_l, y1),
             ];
             out.solid(t, skins.sleeper, &box8, 1, true);
 
@@ -1325,6 +1666,7 @@ mod tests {
             ballast_width: 4.5,
             sleeper_spacing: 0.85,
             buffer_stop: true,
+            kit: String::new(),
         };
         net.set_rail(e, Some(custom.clone()));
         let json = serde_json::to_string(&net).unwrap();
@@ -1406,6 +1748,96 @@ mod tests {
                 assert!((avg_z - 200.0).abs() > 2.5, "ballast face should not protrude under level crossing (avg_z = {avg_z})");
             }
         }
+    }
+
+    /// The points of the drawn LOD of `p` where they are in the world: x, height, z.
+    fn world(p: &Piece) -> Vec<[f64; 3]> {
+        let y = p.height.unwrap_or(0.0) as f64;
+        p.model.lods[0].points.iter().map(|(q, _)| [p.origin[0] as f64 + q[0] as f64, y + q[1] as f64, p.origin[1] as f64 + q[2] as f64]).collect()
+    }
+
+    #[test]
+    fn a_track_kit_lays_its_parts_along_the_railway() {
+        let mut net = RoadNet::default();
+        let a = net.add_node([100.0, 100.0]);
+        let b = net.add_node([160.0, 100.0]);
+        let e = net.connect(a, b, "Rail_Track").unwrap();
+        net.set_rail(e, Some(Rail { kit: "kit:t".into(), buffer_stop: true, ..Default::default() }));
+        let r0 = net.add_node([130.0, 70.0]);
+        let r1 = net.add_node([130.0, 130.0]);
+        net.connect(r0, r1, "asf2");
+        assert!(kit::used(&net).contains("t"));
+        let textures = Textures::new(std::path::Path::new(""));
+        textures.put_kit("t", Arc::new(crate::road_net::kit::tests::test_track_kit()));
+        let styles = super::super::styles(None, &net);
+        let lay = super::super::layout(&net, &styles);
+        let h = Heightmap::new(64, 64, 8.0, 20.0);
+        let ground = Ground::around(&net, &lay, &h);
+        let made: Vec<Piece> = super::super::pieces(&net, &styles, Some(&textures), &ground, "KitRail").into_iter().filter(|p| p.height.is_some()).collect();
+        let pts: Vec<[f64; 3]> = made.iter().flat_map(world).collect();
+        let top = |x0: f64, x1: f64| pts.iter().filter(|p| (x0..x1).contains(&p[0]) && (p[2] - 100.0).abs() < 3.0).map(|p| p[1]).fold(f64::MIN, f64::max);
+        // The rails 0.65 m over the ground, and let down to 0.15 m over the road it crosses,
+        // where the kit's crossing lies.
+        assert!((top(108.0, 118.0) - 20.65).abs() < 0.02, "{}", top(108.0, 118.0));
+        assert!((top(129.5, 130.5) - 20.15).abs() < 0.02, "{}", top(129.5, 130.5));
+        // The ballast goes into the ground.
+        assert!(pts.iter().any(|p| (p[1] - 19.0).abs() < 0.05));
+        // A buffer stop at both ends.
+        assert!(top(98.0, 102.0) > 21.5 && top(158.0, 162.0) > 21.5, "{} {}", top(98.0, 102.0), top(158.0, 162.0));
+        // Shown as a railway on maps, and nothing made by the editor in its place.
+        assert!(made.iter().all(|p| p.model.property("map").is_none_or(|m| m == "railway")));
+        assert!(made.iter().all(|p| p.model.lods[0].faces.iter().all(|f| !f.texture.contains("concrete_panels_dirty_co") && !f.texture.contains("metalclean1_co"))));
+
+        // A kit without a crossing gets the editor's slabs, as high as its rails there.
+        let mut plain = crate::road_net::kit::tests::test_track_kit();
+        plain.parts.remove("crossing");
+        textures.put_kit("t", Arc::new(plain));
+        let made = super::super::pieces(&net, &styles, Some(&textures), &ground, "KitRail");
+        let slabs: Vec<[f64; 3]> = made.iter().filter(|p| p.model.lods[0].faces.iter().any(|f| f.texture.contains("concrete_panels_dirty_co"))).flat_map(world).collect();
+        let high = slabs.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
+        assert!((high - 20.15).abs() < 0.02, "{high}");
+    }
+
+    #[test]
+    fn a_track_leaves_a_switch_along_the_line_on_its_sleepers() {
+        let mut net = RoadNet::default();
+        let c = net.add_node([200.0, 200.0]);
+        let ends: Vec<u64> = [[140.0, 200.0], [260.0, 200.0], [260.0, 215.0]].iter().map(|&p| net.add_node(p)).collect();
+        let edges: Vec<u64> = ends.iter().map(|&n| net.connect(c, n, "Rail_Track").unwrap()).collect();
+        let styles = super::super::styles(None, &net);
+        let lay = super::super::layout(&net, &styles);
+        let shape = |e: u64| lay.edges.iter().position(|s| s.edge == e).unwrap();
+        let (line, branch) = (shape(edges[1]), shape(edges[2]));
+        // The track leaving sets off the way the line runs, and bends away after.
+        let way = lay.edges[branch].curve.at(0.0).1;
+        assert!(dot(way, [1.0, 0.0]) > 0.999, "{way:?}");
+        assert!(lay.edges[branch].curve.at(lay.edges[branch].curve.length()).0[1] > 214.0);
+        // The two going on straight are the line.
+        let switches = switches(&net, &lay);
+        assert_eq!(switches.len(), 1);
+        assert!(switches[0].line.contains(&line) && switches[0].line.contains(&shape(edges[0])));
+        assert_eq!(switches[0].leaving, vec![branch]);
+
+        let h = Heightmap::new(64, 64, 8.0, 20.0);
+        let ground = Ground::around(&net, &lay, &h);
+        let spec = RailSpec::of("Rail_Track");
+        let track = |i: usize, meets: &Meets| -> Vec<f64> {
+            let t = Track { shape_idx: i, shape: &lay.edges[i], spec: &spec, lay: &lay, ground: &ground, map_id: "T", free: (false, true), joined: (true, false), crossings: &[], built_end: (false, false), meets };
+            [3.0, 8.0, 50.0].iter().flat_map(|&s| [t.sunk(s), t.on_line_sleepers(s) as u8 as f64, t.stretch(s).0 + t.stretch(s).1]).collect()
+        };
+        let (on_line, on_branch) = (Meets::of(&switches, line), Meets::of(&switches, branch));
+        let l = track(line, &on_line);
+        let b = track(branch, &on_branch);
+        // Near the switch the line's sleepers are longer and carry the track leaving it, which
+        // lies a little lower over the line and has no sleepers of its own there; far on, both
+        // are as they are.
+        assert!(l[2] > 0.0 && l[5] > 0.0 && l[8] == 0.0, "{l:?}");
+        assert!(b[0] > 0.0 && b[1] == 1.0 && b[6] == 0.0 && b[7] == 0.0, "{b:?}");
+        assert!(l[0] == 0.0 && l[1] == 0.0);
+        // A lever beside the line, on the other side from the track leaving it.
+        let made = super::super::pieces(&net, &styles, None, &ground, "Switch");
+        let lever: Vec<[f64; 3]> = made.iter().filter(|p| p.height.is_some()).flat_map(world).filter(|p| p[1] > 20.9 && (p[0] - 201.2).abs() < 1.0).collect();
+        assert!(!lever.is_empty() && lever.iter().all(|p| p[2] < 198.0), "{lever:?}");
     }
 
     #[test]

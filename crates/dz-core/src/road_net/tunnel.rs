@@ -539,6 +539,7 @@ pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, 
             Some((name, kit)) => out.extend(of_kit(net, styles, textures, map_id, &site, t, name, &kit)),
             None => out.extend(tube(net, styles, textures, map_id, &site, t)),
         }
+        out.extend(super::rail::decks(net, lay, ground, &run, textures, map_id, "hide"));
         out.extend(approach(net, styles, map_id, &site));
         out.extend(around(textures, map_id, &site));
     }
@@ -573,7 +574,7 @@ fn of_kit(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&
         }
     }
     let free = |_: f64| true;
-    let laying = super::kit::Laying { run, lay: s.lay, ground: s.ground, half: s.half, beside: None, sink: LIFT, map: "hide".into(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: true, towers: Vec::new() };
+    let laying = super::kit::Laying { run, lay: s.lay, ground: s.ground, half: s.half, beside: None, sink: LIFT, map: "hide".into(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: true, towers: Vec::new(), track: None };
     let mut pcs = super::kit::tunnel(kit, name, &laying, from, to);
     pcs.extend(finished(out, &extra));
     pcs
@@ -620,7 +621,7 @@ fn road(out: &mut Builder, net: &RoadNet, styles: &HashMap<String, RoadStyle>, t
                 roadway(out, run, lay, ground, &rows, k, &look);
             }
         }
-        if let Some(spec) = &rail_spec {
+        if let Some(spec) = rail_spec.as_ref().filter(|_| super::rail::deck_kit(edge, textures).is_none()) {
             super::rail::lay_on_deck(out, spec, run, lay, ground, k, Some(s.tube));
         }
     }

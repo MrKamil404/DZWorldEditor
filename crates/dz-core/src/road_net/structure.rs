@@ -324,6 +324,12 @@ pub fn runs(net: &RoadNet, lay: &Layout, pick: impl Fn(&NetEdge) -> bool) -> Vec
 }
 
 impl Run {
+    /// The road `shape` of the layout on its own, from where its line begins, under the ground.
+    pub fn alone(lay: &Layout, shape: usize) -> Run {
+        let s = &lay.edges[shape];
+        Run { parts: vec![Part { shape, forward: true, start: 0.0 }], length: s.to - s.from, level: Vec::new(), buried: true }
+    }
+
     /// The part at `t` metres, and the distance along its road there.
     fn part(&self, lay: &Layout, t: f64) -> (&Part, f64) {
         let k = self.parts.partition_point(|p| p.start <= t).clamp(1, self.parts.len()) - 1;
