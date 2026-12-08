@@ -212,8 +212,7 @@ impl Ground {
         Ground { sites }
     }
 
-    /// The same for a whole map, with what its ground looks like round the tunnels and the
-    /// level crossings, whose ramps have banks of that ground.
+    /// The same for a whole map, with what its ground looks like round the tunnels.
     pub fn of(w: &World, lay: &Layout) -> Ground {
         let mut g = Ground::around(&w.road_net, lay, &w.height);
         for s in g.sites.iter_mut().filter(|s| s.tunnel) {
@@ -221,28 +220,8 @@ impl Ground {
             let lo = s.at.map(|v| v as f64 * c);
             s.look = Some(Look::of(w, lo, [lo[0] + (s.heights.cols - 1) as f64 * c, lo[1] + (s.heights.rows - 1) as f64 * c]));
         }
-        if w.road_net.edges.iter().any(|e| super::rail::is_rail(&e.family)) {
-            let styles = super::styles_for(None, w);
-            let mut done: Vec<P> = Vec::new();
-            for c in super::rail::road_rail_crossings(&w.road_net, lay, &styles) {
-                let at = lay.edges[c.rail_idx].curve.at(c.rail_s).0;
-                if done.iter().any(|d| super::len(sub(*d, at)) < 20.0) {
-                    continue;
-                }
-                done.push(at);
-                let (lo, hi) = (sub(at, [Self::CROSSING; 2]), add(at, [Self::CROSSING; 2]));
-                let mut site = Site::cut(&w.height, lo, hi, false);
-                let c = site.heights.cell as f64;
-                let lo = site.at.map(|v| v as f64 * c);
-                site.look = Some(Look::of(w, lo, [lo[0] + (site.heights.cols - 1) as f64 * c, lo[1] + (site.heights.rows - 1) as f64 * c]));
-                g.sites.push(site);
-            }
-        }
         g
     }
-
-    /// Metres round a level crossing whose look is kept.
-    const CROSSING: f64 = 32.0;
 
     /// The ground seen from above from `lo` on, `size` metres: the texture's path, and the
     /// texture when there is something to paint it from.
