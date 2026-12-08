@@ -536,15 +536,10 @@ pub fn crossing_signs(net: &RoadNet, lay: &Layout, signs: &[PlacedSign]) -> Vec<
         // Coming along the road (1) and against it (-1): the cross before the track, and the
         // posts that count down to it (G-1a, b, c) where the road runs that far to it.
         let signs_of = [(model.as_str(), c.road_half_span + CROSSING_SIGN_BACK, "sign_rail_crossing"), (posts[0].as_str(), 80.0, "sign_railcross_80m"), (posts[1].as_str(), 160.0, "sign_railcross_160m"), (posts[2].as_str(), 240.0, "sign_railcross_240m")];
-        for way in [1.0, -1.0] {
+        for way in [-1.0, 1.0] {
             for &(model, back_m, kind) in &signs_of {
-                let s = c.road_s - way * back_m;
-                if s < shape.from || s > shape.to {
-                    continue;
-                }
-                let (p, h) = shape.curve.at(s);
-                let back = mul(h, -way);
-                let at = add(p, mul(left(back), shape.half + 0.6));
+                let Some((p, back, half)) = along_road(net, lay, c.road_idx, c.road_s, way, back_m) else { continue };
+                let at = add(p, mul(left(back), half + 0.6));
                 let near = |q: &PlacedSign| q.model.to_ascii_lowercase().contains(kind) && super::len(sub([q.x as f64, q.z as f64], at)) < 8.0;
                 if signs.iter().any(near) || out.iter().any(near) {
                     continue;
@@ -555,6 +550,35 @@ pub fn crossing_signs(net: &RoadNet, lay: &Layout, signs: &[PlacedSign]) -> Vec<
         }
     }
     out
+}
+
+/// The point `dist` metres from `s` along the road `lay.edges[idx]`, going towards its start
+/// (`way` -1) or its end (1), on into the next part of the same road where a point joins just
+/// the two (not at a junction, a railway, a bridge or a tunnel): the point, the way it went there,
+/// and the road's half width there. None where the road does not run that far.
+fn along_road(net: &RoadNet, lay: &Layout, mut idx: usize, mut s: f64, mut way: f64, mut dist: f64) -> Option<(P, P, f64)> {
+    for _ in 0..64 {
+        let shape = &lay.edges[idx];
+        let room = if way < 0.0 { s - shape.from } else { shape.to - s };
+        if dist <= room {
+            let (p, h) = shape.curve.at(s + way * dist);
+            return Some((p, mul(h, way), shape.half));
+        }
+        dist -= room.max(0.0);
+        let edge = net.edge(shape.edge)?;
+        let node = if way < 0.0 { edge.a } else { edge.b };
+        if net.degree(node) != 2 {
+            return None;
+        }
+        let next = net.edges.iter().find(|e| e.id != edge.id && (e.a == node || e.b == node))?;
+        if rail::is_rail(&next.family) || next.bridge.is_some() || next.tunnel.is_some() {
+            return None;
+        }
+        idx = lay.edges.iter().position(|x| x.edge == next.id)?;
+        let shape = &lay.edges[idx];
+        (s, way) = if next.a == node { (shape.from, 1.0) } else { (shape.to, -1.0) };
+    }
+    None
 }
 
 /// Every sign of the network where it stands, by the layout made for it and the ground round its
@@ -705,6 +729,24 @@ mod tests {
         for (m, d) in [("80m", 80.0), ("160m", 160.0), ("240m", 240.0)] {
             assert_eq!(all.iter().filter(|s| s.model.contains(m) && ((s.x - 250.0).abs() - d).abs() < 0.5).count(), 2, "{m}");
         }
+        // The same road drawn through a point every 50 m (some parts drawn the other way): the
+        // distance runs on through its points.
+        let mut drawn = RoadNet::default();
+        let (r0, r1) = (drawn.add_node([255.0, 100.0]), drawn.add_node([255.0, 400.0]));
+        drawn.connect(r0, r1, "Rail_TrackE");
+        let points: Vec<_> = (0..=10).map(|i| drawn.add_node([i as f32 * 50.0, 200.0])).collect();
+        for (i, w) in points.windows(2).enumerate() {
+            if i % 3 == 1 { drawn.connect(w[1], w[0], "asf2") } else { drawn.connect(w[0], w[1], "asf2") };
+        }
+        let all = posts(&drawn);
+        assert_eq!(all.len(), 6, "{all:?}");
+        for (m, d) in [("80m", 80.0), ("160m", 160.0), ("240m", 240.0)] {
+            let at: Vec<_> = all.iter().filter(|s| s.model.contains(m) && ((s.x - 255.0).abs() - d).abs() < 0.5).collect();
+            assert_eq!(at.len(), 2, "{m} {all:?}");
+            // On the right of the driver coming to the track.
+            assert!(at.iter().all(|s| (s.z as f64 - 200.0) * if s.x < 255.0 { 1.0 } else { -1.0 } < -4.0), "{at:?}");
+        }
+        assert_eq!(crosses(&drawn).len(), 2);
         // A sign set by hand there stands alone.
         let mut by_hand = n.clone();
         let e = by_hand.edges.iter_mut().find(|e| e.id == road).unwrap();
