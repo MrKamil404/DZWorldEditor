@@ -40,11 +40,16 @@
 //! things are brought into the thing's coordinates, and the points of its grid under them hold no
 //! snow. Such a thing gets a model of its own, named after what is over it too.
 //!
-//! The model has a roadway LOD of the snow facing up with the texture
-//! `dz\surfaces_sakhal\data\terrain\sakhal_snow_ca.paa`. The game finds the surface of a roadway
-//! by the name of its texture (`files` of `CfgSurfaces`), here the class `sakhal_snow`: steps on
-//! the snow sound and leave particles as on the snow of Sakhal, on every map. The snowy rocks of
-//! Sakhal (`stone6_snow.p3d`) do the same.
+//! The model has a roadway LOD of the snow facing up. The game finds the surface of a roadway by
+//! the name of its texture (`files` of `CfgSurfaces`); the snowy rocks of Sakhal (`stone6_snow.p3d`)
+//! use `dz\surfaces_sakhal\data\terrain\sakhal_snow_ca.paa`, so the class `sakhal_snow`. That class
+//! lets a stash be dug, which must not be on a roof, so the snow has a class of its own in the
+//! config of its folder (`dzwe_<map id>_snow`, [`surface_config`]): the values of `sakhal_snow`
+//! with `isDigable=0`, and a texture named for it (`data\dzwe_<map id>_snow_ext.paa`). Steps on
+//! the snow sound and leave particles as on the snow of Sakhal. The Frostline DLC is an
+//! entitlement, not content: Steam installs `sakhal\Addons` for everyone in the one depot of the
+//! game, and the game checks the DLC only for the world of a server (`ContentDLC`). Even so the
+//! class names only things of the base game.
 use crate::model_info::ModelDb;
 use crate::objects::Obj;
 use crate::shapes::PolygonIndex;
@@ -840,6 +845,8 @@ pub struct SnowLook {
     pub tile: f32,
     /// Smooth shading over gentle bends; flat faces without.
     pub smooth: bool,
+    /// Texture of the roadway LOD: its name sets what walking on the snow is like.
+    pub roadway: String,
 }
 
 /// Degrees between two faces beyond which their edge stays sharp when the shading is smooth.
@@ -922,20 +929,61 @@ pub fn snow_model(lods: &[(f32, SnowMesh)], look: &SnowLook) -> forest_core::mlo
         if !up.is_empty() {
             let mut road = Lod::new(forest_core::mlod::LOD_ROADWAY);
             let uv: Vec<[f32; 2]> = m.points.iter().map(|p| [p[0], -p[2]]).collect();
-            road.add_triangles(&m.points, &uv, &up, 0, SNOW_ROADWAY, "");
+            road.add_triangles(&m.points, &uv, &up, 0, &look.roadway, "");
             model.lods.push(road);
         }
     }
     model
 }
 
-/// The roadway texture of the snow: its name matches `sakhal_snow_ca*` of the class `sakhal_snow`
-/// of `CfgSurfaces` (in `DZ\surfaces_sakhal\config.cpp`, which the game always loads), so walking
-/// on it sounds and looks like walking on snow. The snowy rocks of Sakhal use it the same way.
-pub const SNOW_ROADWAY: &str = r"dz\surfaces_sakhal\data\terrain\sakhal_snow_ca.paa";
-
 /// Faces of the snow less steep than this (the cosine of their slope) are walked on.
 const ROADWAY_UP: f32 = 0.3;
+
+/// The class of `CfgSurfaces` of the snow of a map, which is also the start of the name of its
+/// roadway texture (`files`). Both are the map's own, so they meet no other map's.
+fn surface_of(map_id: &str) -> String {
+    let id: String = map_id.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    format!("dzwe_{id}_snow")
+}
+
+/// The roadway texture of the snow of a map: `<surface>_ext.paa` in the data of the snow folder.
+fn roadway_of(map_id: &str) -> String {
+    format!("{}\\{FOLDER}\\data\\{}_ext.paa", map_id.to_ascii_lowercase(), surface_of(map_id))
+}
+
+/// The class of the snow in `CfgSurfaces`: walked on as the snow of Sakhal (`sakhal_snow` in
+/// `DZ\surfaces_sakhal\config.cpp`) with its steps, sound, particles and grip, but no stash can be
+/// dug in it (`isDigable=0`), as it lies on roofs. What it names is of the base game (`DZ\surfaces`,
+/// `DZ\sounds`, `DZ\gear`, the particles of the scripts), so it needs nothing of Sakhal.
+fn surface_config(map_id: &str) -> String {
+    let class = surface_of(map_id);
+    let values = [
+        ("files", format!("\"{class}_ext*\"")),
+        ("deflection", "0.1".into()),
+        ("friction", "0.98".into()),
+        ("restitution", "0.55".into()),
+        ("isLiquid", "0".into()),
+        ("liquidType", "131072".into()),
+        ("wheelParticle", "\"vehicle_wheel_snow\"".into()),
+        ("stepParticle", "\"step_snow\"".into()),
+        ("soundEnviron", "\"snow\"".into()),
+        ("soundHit", "\"snow\"".into()),
+        ("character", "\"empty\"".into()),
+        ("footDamage", "0.117".into()),
+        ("audibility", "0.8".into()),
+        ("impact", "\"Hit_Snow\"".into()),
+        ("isDigable", "0".into()),
+        ("isFertile", "0".into()),
+        ("vpSurface", "\"Snow\"".into()),
+        ("underObjectDecal", "\"StaticObj_fireplace_spot_snow\"".into()),
+    ];
+    let mut out = format!("class CfgSurfaces\n{{\n\tclass DZ_SurfacesExt;\n\tclass {class}: DZ_SurfacesExt\n\t{{\n");
+    for (key, value) in values {
+        out.push_str(&format!("\t\t{key}={value};\n"));
+    }
+    out.push_str("\t};\n};\n");
+    out
+}
 /// The surfaces of a building that snow can lie on, in its model's coordinates: the triangles of
 /// its most detailed visual LOD without the see-through ones (nets, grates, leaves), but with
 /// glass, as snow lies on a windscreen or a glass roof. `None` when it cannot be read.
@@ -1073,7 +1121,7 @@ pub fn model_name(map_id: &str, building: &str, g: &SnowGen) -> String {
 }
 
 /// Bumped when the way the cover is made changes, so models of earlier versions are made again.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// The class of a snow model in the config of its folder: `DZWE_Snow_<name of the model>`.
 /// A class name holds only letters, digits and `_`; some models of the game have a dot or a
@@ -1240,9 +1288,9 @@ impl<'a> Scene<'a> {
 fn look(map_id: &str, sakhal: bool, smooth: bool) -> SnowLook {
     let data = format!("{}\\{FOLDER}\\data", map_id.to_ascii_lowercase());
     if sakhal {
-        SnowLook { texture: SAKHAL_SNOW.into(), material: format!("{data}\\snow_sakhal.rvmat"), tile: 4.0, smooth }
+        SnowLook { texture: SAKHAL_SNOW.into(), material: format!("{data}\\snow_sakhal.rvmat"), tile: 4.0, smooth, roadway: roadway_of(map_id) }
     } else {
-        SnowLook { texture: format!("{data}\\snow_co.paa"), material: format!("{data}\\snow.rvmat"), tile: 4.0, smooth }
+        SnowLook { texture: format!("{data}\\snow_co.paa"), material: format!("{data}\\snow.rvmat"), tile: 4.0, smooth, roadway: roadway_of(map_id) }
     }
 }
 
@@ -1283,10 +1331,13 @@ fn write_look(dir: &Path, map_id: &str) -> Result<()> {
     let data = dir.join("data");
     std::fs::create_dir_all(&data)?;
     let flat = "#(argb,8,8,3)color(0.5,0.5,1,1,NOHQ)";
-    let files: [(&str, Box<dyn Fn() -> Vec<u8>>); 3] = [
+    let roadway = format!("{}_ext.paa", surface_of(map_id));
+    let files: [(&str, Box<dyn Fn() -> Vec<u8>>); 4] = [
         ("snow_co.paa", Box::new(|| crate::paa_write::encode(&snow_picture(256), 256, 256, crate::paa_write::Format::Dxt1))),
         ("snow.rvmat", Box::new(move || crate::road_net::structure::snow_material(flat).into_bytes())),
         ("snow_sakhal.rvmat", Box::new(|| crate::road_net::structure::snow_material(SAKHAL_SNOW_NORMAL).into_bytes())),
+        // Never drawn, only its name counts: a small white picture.
+        (&roadway, Box::new(|| crate::paa_write::encode(&[255u8; 8 * 8 * 4], 8, 8, crate::paa_write::Format::Dxt1))),
     ];
     for (name, make) in files {
         let file = data.join(name);
@@ -1296,9 +1347,10 @@ fn write_look(dir: &Path, map_id: &str) -> Result<()> {
         }
     }
     let mut config = format!(
-        "class CfgPatches\n{{\n\tclass {}_{FOLDER}\n\t{{\n\t\tunits[]={{}};\n\t\tweapons[]={{}};\n\t\trequiredVersion=0.1;\n\t\trequiredAddons[]={{\"DZ_Data\"}};\n\t}};\n}};\n",
+        "class CfgPatches\n{{\n\tclass {}_{FOLDER}\n\t{{\n\t\tunits[]={{}};\n\t\tweapons[]={{}};\n\t\trequiredVersion=0.1;\n\t\trequiredAddons[]={{\"DZ_Data\",\"DZ_Surfaces\"}};\n\t}};\n}};\n",
         map_id
     );
+    config.push_str(&surface_config(map_id));
     // A class for each model in the folder, as the game's own static objects have, so that what
     // places objects by class (the Object Spawner on a map of the game) can place them too.
     let mut models: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().to_ascii_lowercase()).filter(|n| n.ends_with(".p3d")).collect();
@@ -1608,6 +1660,15 @@ mod tests {
         assert!(config.contains(&format!("model=\"{model}\";")), "{config}");
         assert_eq!(crate::dayz_editor::export_name(&model, crate::dayz_editor::DayzObjectFormat::Dze, None), class);
         assert!(class_of(r"dz\structures\house.p3d").is_none());
+        // The snow's own surface: walked on as snow, but no stash can be dug in it; its texture
+        // is in the folder, named so that the class takes it.
+        assert!(config.contains("requiredAddons[]={\"DZ_Data\",\"DZ_Surfaces\"};"), "{config}");
+        assert!(config.contains("class dzwe_chernarusplus_snow: DZ_SurfacesExt"), "{config}");
+        assert!(config.contains("files=\"dzwe_chernarusplus_snow_ext*\";"), "{config}");
+        assert!(config.contains("isDigable=0;") && config.contains("soundEnviron=\"snow\";"), "{config}");
+        assert!(!config.contains("digPile"), "{config}");
+        assert!(dir.join("data").join("dzwe_chernarusplus_snow_ext.paa").is_file());
+        assert_eq!(roadway_of("ChernarusPlus"), format!(r"chernarusplus\{FOLDER}\data\dzwe_chernarusplus_snow_ext.paa"));
         // Some models of the game have a dot or a space in their name, which a class cannot.
         std::fs::write(dir.join("trailsign_08_nov.petrovka_b11d9a30.p3d"), b"x").unwrap();
         std::fs::write(dir.join("trailsign_41_pod altarem_415ace19.p3d"), b"x").unwrap();
@@ -1653,7 +1714,7 @@ mod tests {
         // Made of far fewer triangles than the grid, still on the roof.
         assert!(lods[0].1.triangles.len() < snow_mesh(&house, &SnowSettings::default(), 0.15).triangles.len() / 3);
         assert!(lods[0].1.points.iter().all(|p| p[1] >= 3.0 - 1e-4 && p[1] <= 4.0 + 0.12 + 1e-3));
-        let look = SnowLook { texture: SAKHAL_SNOW.into(), material: r"map\snow\snow.rvmat".into(), tile: 4.0, smooth: true };
+        let look = SnowLook { texture: SAKHAL_SNOW.into(), material: r"map\snow\snow.rvmat".into(), tile: 4.0, smooth: true, roadway: roadway_of("Map") };
         let bytes = snow_model(&lods, &look).write();
         // Shading: flat gives each face its own normal; smooth shares them over gentle bends but
         // keeps the edge between the top and the sides sharp.
@@ -1679,7 +1740,7 @@ mod tests {
         // the roof (3 m) and the chimney (4 m), without the small walls round the edges.
         let road = back.lod(forest_core::mlod::LOD_ROADWAY).expect("a roadway LOD");
         assert!(!road.faces.is_empty() && road.faces.len() <= lods[0].1.triangles.len());
-        assert!(road.faces.iter().all(|f| f.texture == SNOW_ROADWAY && f.material.is_empty()));
+        assert!(road.faces.iter().all(|f| f.texture == r"map\generated_snow\data\dzwe_map_snow_ext.paa" && f.material.is_empty()));
         assert!(road.faces.iter().all(|f| face_normal(road, f)[1] < -ROADWAY_UP));
         let tops: Vec<f32> = road.faces.iter().flat_map(|f| (0..3).map(|k| road.points[f.vertices[k].point as usize].0[1])).collect();
         assert!(tops.iter().any(|&y| y < 3.5) && tops.iter().any(|&y| y > 4.0), "{tops:?}");
