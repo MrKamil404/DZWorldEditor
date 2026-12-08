@@ -195,7 +195,10 @@ road follows any curve and roads meet at any angle.
   own textures. At road–rail crossings the track keeps its height and the road comes up to the
   rails at a gentle slope, between low walls of the crossing's concrete (or timber), with
   concrete slabs or timber planks over the track as wide as the road's asphalt, and railway
-  bridges and tunnels carry sleepers and rails across their decks and floors.
+  bridges and tunnels carry sleepers and rails across their decks and floors. Dirt and gravel
+  roads come up on a concrete approach instead, and the road ends before it; **Level
+  crossings** in the Selected road panel chooses this for each road (Automatic, Concrete
+  approach, The road comes up).
 * **Switches**: where railways meet, the two that run on most straight are the line, and the
   others leave it. A leaving track sets off along the line, lies on the line's sleepers while the
   two overlap (the sleepers there are made longer to carry both) and then turns away. A switch

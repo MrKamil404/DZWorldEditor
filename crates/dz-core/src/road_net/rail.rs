@@ -861,10 +861,23 @@ pub fn decks(net: &RoadNet, lay: &Layout, ground: &Ground, run: &Run, textures: 
     out
 }
 
-/// How far in from its edges, as u, the texture of the road `road` stops being see-through:
-/// where the deck of a level crossing and the road coming up to it end, as on bridges.
-fn solid_band(net: &RoadNet, styles: &HashMap<String, RoadStyle>, road: &EdgeShape) -> f64 {
-    net.edge(road.edge).and_then(|e| super::structure::opaque_band_style(&e.family, styles.get(&e.family)?)).unwrap_or(0.1)
+/// True when road `edge` comes up to the rails on a concrete approach where it crosses a
+/// railway, the road ending before it: as set for it, or where it is not paved (a dirt or
+/// gravel road, whose texture would show what is under it).
+pub fn concrete_approach(edge: &NetEdge, style: Option<&RoadStyle>) -> bool {
+    edge.concrete_approach.unwrap_or_else(|| style.is_some_and(|s| !s.paved))
+}
+
+/// How the road `road` comes up to a level crossing: on concrete, and how far in from its
+/// edges, as u, its deck and the road coming up to it end. That is where the road's texture
+/// stops being see-through (as on bridges), or its edges for a concrete approach.
+fn approach(net: &RoadNet, styles: &HashMap<String, RoadStyle>, road: &EdgeShape) -> (bool, f64) {
+    let Some(e) = net.edge(road.edge) else { return (false, 0.1) };
+    let style = styles.get(&e.family);
+    if concrete_approach(e, style) {
+        return (true, 0.0);
+    }
+    (false, style.and_then(|s| super::structure::opaque_band_style(&e.family, s)).unwrap_or(0.1))
 }
 
 /// Builds 3D railway track models for every on-ground rail edge in `net`.
@@ -876,9 +889,23 @@ pub fn pieces(
     ground: &Ground,
     map_id: &str,
 ) -> Vec<Piece> {
+    pieces_and_approaches(net, lay, styles, textures, ground, map_id).0
+}
+
+/// The same, and where along the roads (index in `lay.edges`, from, to) concrete approaches
+/// lie, where the roads end before them.
+pub fn pieces_and_approaches(
+    net: &RoadNet,
+    lay: &Layout,
+    styles: &HashMap<String, RoadStyle>,
+    textures: Option<&Textures>,
+    ground: &Ground,
+    map_id: &str,
+) -> (Vec<Piece>, Vec<(usize, f64, f64)>) {
     let all_crossings = road_rail_crossings(net, lay, styles);
     let switches = switches(net, lay);
     let mut out = Vec::new();
+    let mut approaches = Vec::new();
     let mut ramped = std::collections::HashSet::new();
     let fallback = RoadStyle::builtin("asf2");
     for (idx, shape) in lay.edges.iter().enumerate() {
@@ -901,7 +928,7 @@ pub fn pieces(
             let sin = cross(hr, hd);
             let sin = if sin < 0.0 { sin.min(-0.45) } else { sin.max(0.45) };
             // As wide as the road is drawn and not see-through, so the deck ends at its edges.
-            let half = (road.half * (1.0 - 2.0 * solid_band(net, styles, road)) / sin.abs()).min(14.0);
+            let half = (road.half * (1.0 - 2.0 * approach(net, styles, road).1) / sin.abs()).min(14.0);
             if let Some(prev) = spots.iter_mut().find(|(s, _, _, _)| (*s - c.rail_s).abs() < 1.5) {
                 prev.1 = prev.1.max(half);
                 prev.2 |= c.paved;
@@ -946,7 +973,7 @@ pub fn pieces(
                 continue;
             }
             let style = net.edge(lay.edges[c.road_idx].edge).and_then(|e| styles.get(&e.family)).unwrap_or(&fallback);
-            built.extend(crossing_ramp(c, lay, style, solid_band(net, styles, &lay.edges[c.road_idx]), &deck_spec, ground, map_id, &top));
+            built.extend(crossing_ramp(c, lay, style, approach(net, styles, &lay.edges[c.road_idx]), &deck_spec, ground, map_id, &top, &mut approaches));
         }
         for p in &mut built {
             for l in p.model.lods.iter_mut().filter(|l| l.resolution < 1000.0) {
@@ -958,7 +985,7 @@ pub fn pieces(
     for s in &switches {
         out.extend(switch_stand(net, lay, ground, map_id, s));
     }
-    out
+    (out, approaches)
 }
 
 /// The lever that sets a switch, beside the line where each track leaves it, on the other side.
@@ -1360,6 +1387,9 @@ fn crossing_slabs(out: &mut Builder, shape: &EdgeShape, spec: &RailSpec, skins: 
 const RAMP_GRADE: f64 = 0.07;
 /// Shortest and longest the road takes to come up to the rails, m.
 const RAMP_LENGTH: (f64, f64) = (4.0, 20.0);
+/// How high a concrete approach stands over the road where it starts, m: the road ends at
+/// its edge.
+const APPROACH_LIP: f64 = 0.06;
 /// The road brought up to the rails at level crossing `c`, as real crossings are: as high as
 /// the rails (`top` along the track) across the deck, and down along the road at a gentle
 /// slope to the road on the ground beyond, with walls at its sides of the concrete (or timber)
@@ -1367,9 +1397,11 @@ const RAMP_LENGTH: (f64, f64) = (4.0, 20.0);
 /// roadway so cars and people go over the track. It lies over the road and the ballast under it,
 /// as wide as the part of the road's texture that is not see-through (`band` in from its edges,
 /// as u), so nothing is seen through its edges and the road's ragged shoulders on the ground
-/// show at the foot of its walls.
+/// show at the foot of its walls. A concrete approach (`concrete`) is of concrete instead, as
+/// wide as the whole road, and starts a little over it, so the road ends before it: where along
+/// the road it lies goes to `approaches`, and the road is cut there.
 #[allow(clippy::too_many_arguments)]
-fn crossing_ramp(c: &LevelCrossing, lay: &Layout, style: &RoadStyle, band: f64, spec: &RailSpec, ground: &Ground, map_id: &str, top: &dyn Fn(f64) -> f64) -> Vec<Piece> {
+fn crossing_ramp(c: &LevelCrossing, lay: &Layout, style: &RoadStyle, (concrete, band): (bool, f64), spec: &RailSpec, ground: &Ground, map_id: &str, top: &dyn Fn(f64) -> f64, approaches: &mut Vec<(usize, f64, f64)>) -> Vec<Piece> {
     let rail = &lay.edges[c.rail_idx];
     let road = &lay.edges[c.road_idx];
     let (pr, hr) = rail.curve.at(c.rail_s);
@@ -1393,26 +1425,40 @@ fn crossing_ramp(c: &LevelCrossing, lay: &Layout, style: &RoadStyle, band: f64, 
     let height = |p: P| {
         let v = sub(p, pr);
         let rails = top((c.rail_s + dot(v, hr)).clamp(rail.from, rail.to)) - 0.03;
-        let road_y = ground.height(p) + 0.02;
+        let road_y = ground.height(p) + if concrete { APPROACH_LIP } else { 0.02 };
         let k = smoothstep(0.0, long, (cross(hr, v).abs() - flat).max(0.0) / sin_a);
         (rails + (road_y - rails) * k).max(road_y)
     };
     let mut b = Builder::new(map_id, z - a, "dirt");
-    let skin = b.road(style);
-    let surface = super::structure::road_surface(style, false);
+    let skins = RailSkins::new(&mut b, spec, false);
+    let skin = if concrete { skins.crossing_concrete } else { b.road(style) };
+    let surface = if concrete { "concrete_ext".to_string() } else { super::structure::road_surface(style, false) };
+    // Metres across a concrete approach, for its texture.
+    let across = road.half * (1.0 - 2.0 * band);
     let (ul, ur) = road.u_pair();
     let pt = |s: f64, c: f64| -> (V, [f64; 2]) {
         let (l, r) = road.section(s);
         let t = 0.5 + c * (0.5 - band);
         let p = [r[0] + (l[0] - r[0]) * t, r[1] + (l[1] - r[1]) * t];
-        (up(p, height(p)), [ur as f64 + (ul as f64 - ur as f64) * t, road.v_at(s)])
+        let uv = if concrete { [c * across, s] } else { [ur as f64 + (ul as f64 - ur as f64) * t, road.v_at(s)] };
+        (up(p, height(p)), uv)
     };
     const COLS: [f64; 9] = [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0];
     let span = steps(a, z, 1.0);
-    let wall = {
-        let skins = RailSkins::new(&mut b, spec, false);
-        if c.paved { skins.crossing_concrete } else { skins.crossing }
-    };
+    let wall = if c.paved || concrete { skins.crossing_concrete } else { skins.crossing };
+    // The ends of a concrete approach, where the road comes to it.
+    if concrete {
+        approaches.push((c.road_idx, a, z));
+        for (s, sign) in [(a, -1.0), (z, 1.0)] {
+            let heading = road.curve.at(s).1;
+            let line: Vec<V> = COLS.iter().map(|&cc| pt(s, cc).0).collect();
+            let feet: Vec<V> = line.iter().map(|v| up([v[0], v[2]], ground.height([v[0], v[2]]) - 0.3)).collect();
+            for k in 1..line.len() {
+                let uv = [[COLS[k - 1] * across, 0.0], [COLS[k] * across, 0.0], [COLS[k] * across, line[k][1] - feet[k][1]], [COLS[k - 1] * across, line[k - 1][1] - feet[k - 1][1]]];
+                b.face(s - a, wall, &[line[k - 1], line[k], feet[k], feet[k - 1]], &uv, [heading[0] * sign, 0.0, heading[1] * sign], false);
+            }
+        }
+    }
     for w in span.windows(2) {
         let mid = (w[0] + w[1]) * 0.5 - a;
         for cc in COLS.windows(2) {
@@ -1883,6 +1929,56 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn dirt_roads_come_up_to_the_rails_on_concrete_unless_set_otherwise() {
+        let mut net = RoadNet::default();
+        let (r0, r1) = (net.add_node([200.0, 100.0]), net.add_node([200.0, 300.0]));
+        let (d0, d1) = (net.add_node([100.0, 200.0]), net.add_node([300.0, 200.0]));
+        net.connect(r0, r1, "Rail_TrackE");
+        let road = net.connect(d0, d1, "mud");
+        let ground = |net: &RoadNet| {
+            let st = super::super::styles(None, net);
+            let lay = super::super::layout(net, &st);
+            let g = Ground::around(net, &lay, &Heightmap::new(64, 64, 8.0, 20.0));
+            let made = super::super::pieces(net, &st, None, &g, "Approach");
+            made.into_iter().filter(|p| p.model.property("map").is_some_and(|m| m == "hide")).collect::<Vec<_>>()
+        };
+        let mud = |ps: &[Piece]| ps.iter().flat_map(|p| &p.model.lods[0].faces).any(|f| f.texture.to_ascii_lowercase().contains("mud"));
+        // A dirt road: on concrete as wide as the road, which starts a little over it.
+        let ramps = ground(&net);
+        assert!(!ramps.is_empty() && !mud(&ramps));
+        let pts: Vec<[f64; 3]> = ramps.iter().flat_map(world).collect();
+        let half = super::super::RoadStyle::builtin("mud").width as f64 * 0.5;
+        let wide = pts.iter().map(|p| (p[2] - 200.0).abs()).fold(0.0, f64::max);
+        assert!((wide - half).abs() < 0.05, "{wide} {half}");
+        let reach = pts.iter().map(|p| (p[0] - 200.0).abs()).fold(0.0, f64::max);
+        let start = pts.iter().filter(|p| (p[0] - 200.0).abs() > reach - 0.01).map(|p| p[1]).fold(f64::MIN, f64::max);
+        assert!((start - (20.0 + APPROACH_LIP)).abs() < 0.01, "{start}");
+        // The road ends where the concrete starts: none of it lies on it.
+        let st = super::super::styles(None, &net);
+        let lay = super::super::layout(&net, &st);
+        let g = Ground::around(&net, &lay, &Heightmap::new(64, 64, 8.0, 20.0));
+        let road_pts: Vec<[f64; 3]> = super::super::pieces(&net, &st, None, &g, "Approach").iter().filter(|p| p.height.is_none() && p.model.lods[0].faces.iter().any(|f| f.texture.to_ascii_lowercase().contains("mud"))).flat_map(world).collect();
+        assert!(road_pts.iter().any(|p| (p[0] - 200.0).abs() > reach), "the road goes on beyond it");
+        assert!(road_pts.iter().all(|p| (p[0] - 200.0).abs() > reach - 0.01), "the road on the concrete");
+        // Set to come up itself, it does.
+        net.edges.iter_mut().filter(|e| Some(e.id) == road).for_each(|e| e.concrete_approach = Some(false));
+        assert!(mud(&ground(&net)));
+        // An asphalt road comes up itself, unless set to concrete.
+        let e = net.edges.iter_mut().find(|e| Some(e.id) == road).unwrap();
+        (e.family, e.concrete_approach) = ("asf2".into(), None);
+        assert!(!concrete_approach(e, Some(&super::super::RoadStyle::builtin("asf2"))));
+        e.concrete_approach = Some(true);
+        assert!(concrete_approach(e, Some(&super::super::RoadStyle::builtin("asf2"))));
+        // Kept in the project apart, so older versions open it; roads without it still load.
+        let saved = serde_json::to_string(&*e).unwrap();
+        assert!(saved.contains("\"concrete_approach\":true"));
+        e.concrete_approach = None;
+        let plain = serde_json::to_string(&*e).unwrap();
+        assert!(!plain.contains("concrete_approach"));
+        assert_eq!(serde_json::from_str::<super::super::NetEdge>(&plain).unwrap().concrete_approach, None);
     }
 
     /// The points of the drawn LOD of `p` where they are in the world: x, height, z.

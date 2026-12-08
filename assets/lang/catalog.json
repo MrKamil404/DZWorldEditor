@@ -18798,5 +18798,45 @@
   "pl": "Przejazd kolejowy: deski na torze, narysowane jak tor, z ziemią na wysokości 0 i deskami na wysokości główek szyn. Kładziony tam, gdzie droga przecina tor, tak szeroki jak droga; edytor podnosi drogę obok niego do wysokości szyn. Można pominąć: edytor położy płyty betonowe albo drewniane.",
   "de": "Ein Bahnübergang: Bohlen auf dem Gleis, gezeichnet wie ein Gleis mit dem Boden auf Höhe 0 und den Bohlen so hoch wie die Schienenköpfe. Wird gelegt, wo eine Straße die Strecke kreuzt, so breit wie die Straße; der Editor führt die Straße daneben bis auf die Höhe der Schienen hinauf. Kann fehlen: Der Editor legt Beton- oder Holzplatten.",
   "ru": "Переезд: настил на пути, нарисованный как путь, с землёй на высоте 0 и настилом на высоте головок рельсов. Кладётся там, где дорога пересекает путь, шириной с дорогу; редактор поднимает дорогу рядом с ним до высоты рельсов. Можно не задавать: редактор положит бетонные или деревянные плиты."
+ },
+ "Making the generated roads...": {
+  "pl": "Tworzenie generowanych dróg...",
+  "de": "Generierte Straßen werden erstellt...",
+  "ru": "Создание сгенерированных дорог..."
+ },
+ "Level crossings": {
+  "pl": "Przejazdy kolejowe",
+  "de": "Bahnübergänge",
+  "ru": "Железнодорожные переезды"
+ },
+ "Automatic: {0}": {
+  "pl": "Automatycznie: {0}",
+  "de": "Automatisch: {0}",
+  "ru": "Автоматически: {0}"
+ },
+ "concrete approach": {
+  "pl": "betonowy podjazd",
+  "de": "Betonrampe",
+  "ru": "бетонный подъезд"
+ },
+ "the road comes up": {
+  "pl": "droga podjeżdża sama",
+  "de": "die Straße steigt selbst an",
+  "ru": "дорога поднимается сама"
+ },
+ "Concrete approach": {
+  "pl": "Betonowy podjazd",
+  "de": "Betonrampe",
+  "ru": "Бетонный подъезд"
+ },
+ "The road comes up": {
+  "pl": "Droga podjeżdża sama",
+  "de": "Die Straße steigt selbst an",
+  "ru": "Дорога поднимается сама"
+ },
+ "Where the road crosses a railway it comes up to the rails: on a concrete approach, the road ending before it, or itself. Automatic: on concrete for dirt and gravel roads.": {
+  "pl": "Tam, gdzie droga przecina tory, podnosi się do wysokości szyn: po betonowym podjeździe (droga kończy się przed nim) albo sama. Automatycznie: beton dla dróg gruntowych i żwirowych.",
+  "de": "Wo die Straße eine Bahnstrecke kreuzt, steigt sie bis zu den Schienen an: über eine Betonrampe, vor der die Straße endet, oder selbst. Automatisch: Beton für Feld- und Schotterwege.",
+  "ru": "Там, где дорога пересекает железную дорогу, она поднимается до рельсов: по бетонному подъезду (дорога заканчивается перед ним) или сама. Автоматически: бетон для грунтовых и гравийных дорог."
  }
 }

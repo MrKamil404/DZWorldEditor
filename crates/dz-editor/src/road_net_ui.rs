@@ -253,6 +253,11 @@ pub fn pick(app: &App, v: &View, mouse: Pos2) -> Option<u64> {
     road_at(app, v, mouse, crate::viewport::pick_terrain(&app.doc.as_ref()?.world.height, o, d, v.ortho)?)
 }
 
+/// Models of the generated roads are being made in the background.
+pub fn building(app: &App) -> bool {
+    app.net.job.is_some()
+}
+
 /// The generated roads tool is in use.
 pub fn active(app: &App) -> bool {
     app.mode == crate::app::Mode::Lines && app.settings.experimental && app.net.system == RoadSystem::Generated
@@ -1149,6 +1154,29 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                 if road_net::rail::is_rail(&e.family) {
                     rail_rows(ui, &mut doc.world.road_net, &mut doc.history, &mut app.net.mark_before, &parts, edge, &kits, &mut doc.world.pictures, &mut open_kit);
                 } else {
+                    // How it comes up to the rails where it crosses a railway.
+                    if doc.world.road_net.edges.iter().any(|x| road_net::rail::is_rail(&x.family)) {
+                        let auto = road_net::rail::concrete_approach(&road_net::NetEdge { concrete_approach: None, ..e.clone() }, app.net.styles.get(&e.family));
+                        let name = |v: Option<bool>| match v {
+                            None => tf("Automatic: {0}", &[&if auto { t("concrete approach") } else { t("the road comes up") }]),
+                            Some(true) => t("Concrete approach"),
+                            Some(false) => t("The road comes up"),
+                        };
+                        let mut v = e.concrete_approach;
+                        row(ui, &t("Level crossings"), |ui| {
+                            let w = ui.available_width();
+                            egui::ComboBox::from_id_salt("net_edge_approach").selected_text(name(v)).width(w).truncate().show_ui(ui, |ui| {
+                                for o in [None, Some(true), Some(false)] {
+                                    ui.selectable_value(&mut v, o, name(o));
+                                }
+                            }).response.on_hover_text(t("Where the road crosses a railway it comes up to the rails: on a concrete approach, the road ending before it, or itself. Automatic: on concrete for dirt and gravel roads."));
+                        });
+                        if v != e.concrete_approach {
+                            let before = doc.world.road_net.clone();
+                            doc.world.road_net.edges.iter_mut().filter(|x| parts.contains(&x.id)).for_each(|x| x.concrete_approach = v);
+                            doc.history.push(t("Level crossings"), Change::RoadNet(before));
+                        }
+                    }
                     let length = app.net.layout.edges.iter().find(|s| s.edge == edge).map_or(50.0, |s| s.length() as f32);
                     let half = app.net.styles.get(&e.family).map_or(4.5, |s| s.width * 0.5);
                     if mark_rows(ui, &mut app.net, &root, &mut doc.world.road_net, &mut doc.history, edge, length, half, &mut doc.world.pictures, &mut app.status) {
