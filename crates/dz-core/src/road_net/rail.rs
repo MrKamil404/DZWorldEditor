@@ -722,8 +722,9 @@ struct Track<'a> {
     free: (bool, bool),
     /// Its ends meet other roads.
     joined: (bool, bool),
-    /// Roads crossing it: how far along, half their width, paved.
-    crossings: &'a [(f64, f64, bool)],
+    /// Roads crossing it: how far along, half their width along it, paved, and how far along
+    /// their edges move for each metre to its left (0 when they cross at a right angle).
+    crossings: &'a [(f64, f64, bool, f64)],
     /// Its ends meet a bridge or tunnel.
     built_end: (bool, bool),
     meets: &'a Meets,
@@ -887,13 +888,19 @@ pub fn pieces(
         let free_a = net.degree(edge.a) == 1;
         let free_b = net.degree(edge.b) == 1;
         // Collect all road–rail crossings along this track (shared nodes AND mid-edge intersections).
-        let mut spots: Vec<(f64, f64, bool)> = Vec::new();
+        let mut spots: Vec<(f64, f64, bool, f64)> = Vec::new();
         for c in all_crossings.iter().filter(|c| c.rail_idx == idx) {
-            if let Some(prev) = spots.iter_mut().find(|(s, _, _)| (*s - c.rail_s).abs() < 1.5) {
-                prev.1 = prev.1.max(c.rail_half_span);
+            let road = &lay.edges[c.road_idx];
+            let (hr, hd) = (shape.curve.at(c.rail_s).1, road.curve.at(c.road_s).1);
+            let sin = cross(hr, hd);
+            let sin = if sin < 0.0 { sin.min(-0.45) } else { sin.max(0.45) };
+            // As wide as the road is drawn, so the deck ends at its edges.
+            let half = (road.half / sin.abs()).min(14.0);
+            if let Some(prev) = spots.iter_mut().find(|(s, _, _, _)| (*s - c.rail_s).abs() < 1.5) {
+                prev.1 = prev.1.max(half);
                 prev.2 |= c.paved;
             } else {
-                spots.push((c.rail_s, c.rail_half_span, c.paved));
+                spots.push((c.rail_s, half, c.paved, dot(hr, hd) / sin));
             }
         }
         let built_a = meets_built_at(net, edge.a);
@@ -933,7 +940,7 @@ pub fn pieces(
                 continue;
             }
             let style = net.edge(lay.edges[c.road_idx].edge).and_then(|e| styles.get(&e.family)).unwrap_or(&fallback);
-            built.extend(crossing_ramp(c, lay, style, &deck_spec, ground, map_id, &top));
+            built.extend(crossing_ramp(c, lay, style, &deck_spec, kit.is_none(), ground, textures, map_id, &top));
         }
         for p in &mut built {
             for l in p.model.lods.iter_mut().filter(|l| l.resolution < 1000.0) {
@@ -1030,15 +1037,15 @@ fn of_kit(tr: &Track, kit: &Kit, name: &str) -> Vec<Piece> {
             add_buffer_stop(&mut made, s_at - shape.from, &spec, &skins, p, mul(h, inward), height(s_at) + rails);
         }
     }
-    for &(cs, hw, paved) in crossings {
-        let (a, z) = ((cs - hw - 0.35).max(shape.from), (cs + hw + 0.35).min(shape.to));
+    for &(cs, hw, paved, skew) in crossings {
+        let (a, z) = ((cs - hw).max(shape.from), (cs + hw).min(shape.to));
         if z - a < 0.3 {
             continue;
         }
         if kit.parts.contains_key("crossing") {
             out.extend(kit::track(kit, name, &on_track, "crossing", a - shape.from, z - shape.from));
         } else {
-            crossing_slabs(&mut made, shape, &spec, &skins, (a, z, paved), &height, rails - 0.008);
+            crossing_slabs(&mut made, shape, &spec, &skins, (a, z, paved, skew), &height, rails - 0.008);
         }
     }
     for p in &mut out {
@@ -1058,8 +1065,8 @@ fn build_ground_edge(tr: &Track) -> Vec<Piece> {
     let step = 1.5;
     let mut st = steps(shape.from, shape.to, step);
     // Stations at the ends of every crossing deck, where its sleepers stop.
-    for &(cs, hw, _) in crossings {
-        for edge_s in [cs - hw - 0.35, cs + hw + 0.35] {
+    for &(cs, hw, _, _) in crossings {
+        for edge_s in [cs - hw, cs + hw] {
             if edge_s > shape.from + 0.05 && edge_s < shape.to - 0.05 {
                 st.push(edge_s);
             }
@@ -1211,7 +1218,7 @@ fn build_ground_edge(tr: &Track) -> Vec<Piece> {
 
     // 3. Sleepers, tie-plates, and twin 3D I-beam steel rails.
     let in_crossing = |s: f64| -> bool {
-        crossings.iter().any(|&(cs, hw, _)| (s - cs).abs() < hw + 0.45) || tr.on_line_sleepers(s)
+        crossings.iter().any(|&(cs, hw, _, _)| (s - cs).abs() < hw - 0.2) || tr.on_line_sleepers(s)
     };
     lay_sleepers_and_rails(
         &mut out,
@@ -1243,11 +1250,11 @@ fn build_ground_edge(tr: &Track) -> Vec<Piece> {
     }
 
     // 5. Level-crossing deck slabs.
-    for &(cs, hw, paved) in crossings {
-        let s0 = (cs - hw - 0.35).max(shape.from);
-        let s1 = (cs + hw + 0.35).min(shape.to);
+    for &(cs, hw, paved, skew) in crossings {
+        let s0 = (cs - hw).max(shape.from);
+        let s1 = (cs + hw).min(shape.to);
         if s1 - s0 >= 0.3 {
-            crossing_slabs(&mut out, shape, spec, &skins, (s0, s1, paved), &track_top_y, spec.sleeper_expose + spec.rail_h - 0.008);
+            crossing_slabs(&mut out, shape, spec, &skins, (s0, s1, paved, skew), &track_top_y, spec.sleeper_expose + spec.rail_h - 0.008);
         }
     }
 
@@ -1261,8 +1268,9 @@ fn deck_half(spec: &RailSpec) -> f64 {
 
 /// DayZ-style level-crossing deck slabs from `s0` to `s1` along `shape` (concrete slabs for paved
 /// roads, timber planks for unpaved roads), `deck_h` over `base`, with flangeway grooves along
-/// both rails. They are level out to `deck_half`, where the road's ramps meet them.
-fn crossing_slabs(out: &mut Builder, shape: &EdgeShape, spec: &RailSpec, skins: &RailSkins, (s0, s1, paved): (f64, f64, bool), base: &dyn Fn(f64) -> f64, deck_h: f64) {
+/// both rails. They are level out to `deck_half`, where the road's ramps meet them, and their
+/// ends run along the road's edges: each metre to the left they move `skew` metres along.
+fn crossing_slabs(out: &mut Builder, shape: &EdgeShape, spec: &RailSpec, skins: &RailSkins, (s0, s1, paved, skew): (f64, f64, bool, f64), base: &dyn Fn(f64) -> f64, deck_h: f64) {
     {
         let c_st = steps(s0, s1, 1.2);
         let c_ts: Vec<f64> = c_st.iter().map(|s| s - shape.from).collect();
@@ -1274,6 +1282,7 @@ fn crossing_slabs(out: &mut Builder, shape: &EdgeShape, spec: &RailSpec, skins: 
         let deck_skin = if paved { skins.crossing_concrete } else { skins.crossing };
         let rw_name = if paved { "concrete_ext" } else { "wood_planks_ext" };
         let pt = |s: f64, d: f64, dy: f64| {
+            let s = s + d * skew;
             let (p, h) = shape.curve.at(s);
             up(add(p, mul(left(h), d)), base(s) + dy)
         };
@@ -1348,10 +1357,12 @@ const RAMP_LENGTH: (f64, f64) = (4.0, 20.0);
 
 /// The road brought up to the rails at level crossing `c`, as real crossings are: as high as
 /// the rails (`top` along the track) across the deck, and down along the road at a gentle
-/// slope to the road on the ground beyond, with gravel sides, collision and a roadway so cars
-/// and people go over the track. It lies over the road and the ballast under it.
+/// slope to the road on the ground beyond, with banks of the ground round it (as the map's
+/// surfaces and satellite image paint it there, `Ground::of`), of gravel where they are over the
+/// ballast of a track the editor makes (`gravel`), collision and a roadway so cars and people go
+/// over the track. It lies over the road and the ballast under it.
 #[allow(clippy::too_many_arguments)]
-fn crossing_ramp(c: &LevelCrossing, lay: &Layout, style: &RoadStyle, spec: &RailSpec, ground: &Ground, map_id: &str, top: &dyn Fn(f64) -> f64) -> Vec<Piece> {
+fn crossing_ramp(c: &LevelCrossing, lay: &Layout, style: &RoadStyle, spec: &RailSpec, gravel: bool, ground: &Ground, textures: Option<&Textures>, map_id: &str, top: &dyn Fn(f64) -> f64) -> Vec<Piece> {
     let rail = &lay.edges[c.rail_idx];
     let road = &lay.edges[c.road_idx];
     let (pr, hr) = rail.curve.at(c.rail_s);
@@ -1381,7 +1392,6 @@ fn crossing_ramp(c: &LevelCrossing, lay: &Layout, style: &RoadStyle, spec: &Rail
     };
     let mut b = Builder::new(map_id, z - a, "dirt");
     let skin = b.road(style);
-    let skins = RailSkins::new(&mut b, spec, false);
     let surface = super::structure::road_surface(style, false);
     let (ul, ur) = road.u_pair();
     let pt = |s: f64, c: f64| -> (V, [f64; 2]) {
@@ -1392,6 +1402,23 @@ fn crossing_ramp(c: &LevelCrossing, lay: &Layout, style: &RoadStyle, spec: &Rail
     };
     const COLS: [f64; 9] = [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0];
     let span = steps(a, z, 1.0);
+    // The ground round it, for its banks.
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for &s in &[a, c.road_s.clamp(a, z), z] {
+        for side in [-1.0, 1.0] {
+            let q = pt(s, side).0;
+            for (k, v) in [q[0], q[2]].into_iter().enumerate() {
+                lo[k] = lo[k].min(v - 3.0);
+                hi[k] = hi[k].max(v + 3.0);
+            }
+        }
+    }
+    let size = [hi[0] - lo[0], hi[1] - lo[1]];
+    let (picture, image) = ground.picture(textures, map_id, lo, size);
+    let material = format!("{}\\{}\\s_ground.rvmat", map_id.to_ascii_lowercase(), super::MODEL_FOLDER);
+    let bank = b.add_skin(&picture, &material, 1.0, Some(super::structure::ground_material()));
+    let gravel = gravel.then(|| RailSkins::new(&mut b, spec, false).ballast);
+    let bank_uv = |v: V| [(v[0] - lo[0]) / size[0], (hi[1] - v[2]) / size[1]];
     for w in span.windows(2) {
         let mid = (w[0] + w[1]) * 0.5 - a;
         for cc in COLS.windows(2) {
@@ -1403,18 +1430,30 @@ fn crossing_ramp(c: &LevelCrossing, lay: &Layout, style: &RoadStyle, spec: &Rail
             b.face(mid, skin, &[p0, p2, p3], &[uv0, uv2, uv3], [0.0, 1.0, 0.0], false);
             b.walk(mid, &surface, [p0, p1, p2, p3]);
         }
-        // Gravel sides down into the ground beside it.
+        // Banks down into the ground beside it, gentle and well into the ground at their foot:
+        // of the ground round it, and of gravel over the ballast, which comes up to the road
+        // there. Over the track there is none: the end of the deck is there, and the track goes
+        // on out under it.
+        let from_track = |v: V| cross(hr, sub([v[0], v[2]], pr)).abs();
         for side in [-1.0, 1.0] {
             let (l, r) = road.section(w[0]);
             let out = mul(sub(l, r), side / len(sub(l, r)).max(1e-6));
             let foot = |v: V| {
-                let q = add([v[0], v[2]], mul(out, (v[1] - ground.height([v[0], v[2]])).max(0.0) + 0.3));
-                up(q, ground.height(q) - 0.3)
+                let here = ground.height([v[0], v[2]]);
+                let q = add([v[0], v[2]], mul(out, ((v[1] - here).max(0.0) + 0.3) * 1.5));
+                up(q, ground.height(q).min(here) - 0.3)
             };
             let (e0, e1) = (pt(w[0], side).0, pt(w[1], side).0);
+            if from_track(e0).max(from_track(e1)) < flat {
+                continue;
+            }
             let (f0, f1) = (foot(e0), foot(e1));
-            let across = (e0[1] - f0[1]).hypot(len(sub([e0[0], e0[2]], [f0[0], f0[2]])));
-            b.face(mid, skins.ballast, &[e0, e1, f1, f0], &[[w[0], 0.0], [w[1], 0.0], [w[1], across], [w[0], across]], [out[0], 0.7, out[1]], false);
+            let gravel = gravel.filter(|_| (from_track(e0) + from_track(e1)) * 0.5 < spec.ballast_bot_half);
+            let uv = match gravel {
+                Some(_) => [[w[0], 0.0], [w[1], 0.0], [w[1], 1.0], [w[0], 1.0]],
+                None => [e0, e1, f1, f0].map(bank_uv),
+            };
+            b.face(mid, gravel.unwrap_or(bank), &[e0, e1, f1, f0], &uv, [out[0], 0.7, out[1]], false);
         }
     }
     // Collision: a part for every 2 m along it and a quarter of its width.
@@ -1430,6 +1469,9 @@ fn crossing_ramp(c: &LevelCrossing, lay: &Layout, style: &RoadStyle, spec: &Rail
     for p in &mut out {
         for l in p.model.lods.iter_mut().filter(|l| l.resolution < 1000.0) {
             l.set_property("lodnoshadow", "1");
+        }
+        if let Some(i) = &image {
+            p.textures.push((picture.clone(), i.clone()));
         }
     }
     out

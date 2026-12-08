@@ -193,7 +193,8 @@ road follows any curve and roads meet at any angle.
   sleepers) or `Rail_TrackSmall` (narrow gauge) generates full 3D railway track models—ballast
   embankment, sleepers, twin steel rails, walkable gravel roadway and collision—using the game's
   own textures. At road–rail crossings the track keeps its height and the road comes up to the
-  rails at a gentle slope, with concrete slabs or timber planks over the track, and railway
+  rails at a gentle slope, with banks of the ground (and of gravel over the ballast) beside it
+  and concrete slabs or timber planks over the track as wide as the road, and railway
   bridges and tunnels carry sleepers and rails across their decks and floors.
 * **Switches**: where railways meet, the two that run on most straight are the line, and the
   others leave it. A leaving track sets off along the line, lies on the line's sleepers while the

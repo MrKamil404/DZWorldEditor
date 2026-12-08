@@ -112,6 +112,24 @@ struct Site {
     look: Option<Look>,
 }
 
+impl Site {
+    /// The heights of `h` from `lo` to `hi`, whole cells.
+    fn cut(h: &Heightmap, lo: P, hi: P, tunnel: bool) -> Site {
+        let cell = h.cell as f64;
+        let index = |v: f64, n: usize| (v / cell).floor().clamp(0.0, n as f64 - 1.0) as usize;
+        let (x0, z0) = (index(lo[0], h.cols), index(lo[1], h.rows));
+        let (x1, z1) = ((index(hi[0], h.cols) + 1).min(h.cols - 1), (index(hi[1], h.rows) + 1).min(h.rows - 1));
+        let mut cut = Heightmap::new(x1 + 1 - x0, z1 + 1 - z0, h.cell, 0.0);
+        for j in z0..=z1 {
+            let row = j * h.cols;
+            let to = (j - z0) * cut.cols;
+            let n = cut.cols;
+            cut.data[to..to + n].copy_from_slice(&h.data[row + x0..row + x0 + n]);
+        }
+        Site { at: [x0, z0], heights: cut, tunnel, look: None }
+    }
+}
+
 /// What the ground looks like: its surfaces and its satellite image, on a grid.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
@@ -189,23 +207,13 @@ impl Ground {
                     hi[k] = hi[k].max(p[k] + Self::MARGIN);
                 }
             }
-            let cell = h.cell as f64;
-            let index = |v: f64, n: usize| (v / cell).floor().clamp(0.0, n as f64 - 1.0) as usize;
-            let (x0, z0) = (index(lo[0], h.cols), index(lo[1], h.rows));
-            let (x1, z1) = ((index(hi[0], h.cols) + 1).min(h.cols - 1), (index(hi[1], h.rows) + 1).min(h.rows - 1));
-            let mut cut = Heightmap::new(x1 + 1 - x0, z1 + 1 - z0, h.cell, 0.0);
-            for j in z0..=z1 {
-                let row = j * h.cols;
-                let to = (j - z0) * cut.cols;
-                let n = cut.cols;
-                cut.data[to..to + n].copy_from_slice(&h.data[row + x0..row + x0 + n]);
-            }
-            sites.push(Site { at: [x0, z0], heights: cut, tunnel: edge.tunnel.is_some(), look: None });
+            sites.push(Site::cut(h, lo, hi, edge.tunnel.is_some()));
         }
         Ground { sites }
     }
 
-    /// The same for a whole map, with what its ground looks like round the tunnels.
+    /// The same for a whole map, with what its ground looks like round the tunnels and the
+    /// level crossings, whose ramps have banks of that ground.
     pub fn of(w: &World, lay: &Layout) -> Ground {
         let mut g = Ground::around(&w.road_net, lay, &w.height);
         for s in g.sites.iter_mut().filter(|s| s.tunnel) {
@@ -213,8 +221,28 @@ impl Ground {
             let lo = s.at.map(|v| v as f64 * c);
             s.look = Some(Look::of(w, lo, [lo[0] + (s.heights.cols - 1) as f64 * c, lo[1] + (s.heights.rows - 1) as f64 * c]));
         }
+        if w.road_net.edges.iter().any(|e| super::rail::is_rail(&e.family)) {
+            let styles = super::styles_for(None, w);
+            let mut done: Vec<P> = Vec::new();
+            for c in super::rail::road_rail_crossings(&w.road_net, lay, &styles) {
+                let at = lay.edges[c.rail_idx].curve.at(c.rail_s).0;
+                if done.iter().any(|d| super::len(sub(*d, at)) < 20.0) {
+                    continue;
+                }
+                done.push(at);
+                let (lo, hi) = (sub(at, [Self::CROSSING; 2]), add(at, [Self::CROSSING; 2]));
+                let mut site = Site::cut(&w.height, lo, hi, false);
+                let c = site.heights.cell as f64;
+                let lo = site.at.map(|v| v as f64 * c);
+                site.look = Some(Look::of(w, lo, [lo[0] + (site.heights.cols - 1) as f64 * c, lo[1] + (site.heights.rows - 1) as f64 * c]));
+                g.sites.push(site);
+            }
+        }
         g
     }
+
+    /// Metres round a level crossing whose look is kept.
+    const CROSSING: f64 = 32.0;
 
     /// The ground seen from above from `lo` on, `size` metres: the texture's path, and the
     /// texture when there is something to paint it from.

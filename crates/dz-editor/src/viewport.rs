@@ -6071,6 +6071,17 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             let w = dz_core::world::World::new(dz_core::world::WorldMeta::new("Flat", 256, 4.0), 20.0);
             app.open_world(w, None);
         }
+        // `bumpy`: as `flat`, with gentle slopes and bumps, to see how things lie on uneven ground.
+        "bumpy" => {
+            let mut w = dz_core::world::World::new(dz_core::world::WorldMeta::new("Bumpy", 256, 4.0), 20.0);
+            let (cols, cell) = (w.base.cols, w.base.cell);
+            for (k, h) in w.base.data.iter_mut().enumerate() {
+                let (x, z) = ((k % cols) as f32 * cell, (k / cols) as f32 * cell);
+                *h = 20.0 + 0.03 * x + 1.5 * (x / 23.0).sin() * (z / 17.0).cos();
+            }
+            w.recompose(None);
+            app.open_world(w, None);
+        }
         "demo" => {
             let mut w = dz_core::world::World::new(dz_core::world::WorldMeta::new("Demo", 2048, 5.0), 60.0);
             let params = gen::TerrainParams { kind: gen::TerrainKind::Island, ..Default::default() };
@@ -7204,6 +7215,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "backupnow" => app.start_backup(true),
         "showset" if arg.starts_with("shapes") => app.show_shapes = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("lines") => app.show_lines = nums.first().is_some_and(|v| *v > 0.0),
+        "showset" if arg.starts_with("grass") => app.show_grass = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("roadmarkers") => app.show_road_markers = nums.first().is_some_and(|v| *v > 0.0),
         "riverjoin" => {
             if let Some(dz_core::library::GeneratorKind::River(x)) = app.doc.as_mut().and_then(|d| d.world.generators.last_mut()).map(|g| &mut g.kind) { x.join_offset = nums[0]; }
