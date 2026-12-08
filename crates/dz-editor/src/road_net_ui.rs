@@ -253,9 +253,10 @@ pub fn pick(app: &App, v: &View, mouse: Pos2) -> Option<u64> {
     road_at(app, v, mouse, crate::viewport::pick_terrain(&app.doc.as_ref()?.world.height, o, d, v.ortho)?)
 }
 
-/// Models of the generated roads are being made in the background.
-pub fn building(app: &App) -> bool {
-    app.net.job.is_some()
+/// How far the models of the generated roads being made in the background got (0 to 1), and
+/// what is made now; none when nothing is made.
+pub fn building(app: &App) -> Option<(f32, String)> {
+    app.net.job.as_ref().map(|j| (j.progress.progress(), t(&j.progress.current_stage())))
 }
 
 /// The generated roads tool is in use.
@@ -299,13 +300,21 @@ struct Job {
     net: RoadNet,
     ground: structure::Ground,
     done: std::sync::mpsc::Receiver<Built>,
+    progress: dz_core::Job,
 }
 
 /// The models of network `net`, as the views draw them.
-fn make(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: &road_net::junction::Textures, ground: &structure::Ground, map_id: &str) -> Vec<Made> {
+/// How far it got goes to `job`: making the models takes the first part, readying them for the
+/// views the rest.
+fn make(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: &road_net::junction::Textures, ground: &structure::Ground, map_id: &str, job: &dz_core::Job) -> Vec<Made> {
     use rayon::prelude::*;
     use crate::models::Lies;
-    let pieces = road_net::pieces(net, styles, Some(textures), ground, map_id);
+    const MAKING: f32 = 0.75;
+    let pieces = road_net::pieces_told(net, styles, Some(textures), ground, map_id, &|at, stage| {
+        job.set_progress(at * MAKING);
+        job.stage(stage);
+    });
+    job.stage("Readying the models");
     let joints = road_net::joints(net, styles, ground, &pieces);
     let mut pieces: Vec<_> = pieces
         .into_iter()
@@ -319,9 +328,12 @@ fn make(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: &road_net:
         })
         .collect();
     pieces.extend(joints.into_iter().map(|p| (p, Lies::OnDeck)));
+    let (all, done) = (pieces.len().max(1) as f32, std::sync::atomic::AtomicUsize::new(0));
     pieces
         .into_par_iter()
         .filter_map(|(p, lies)| {
+            let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            job.set_progress(MAKING + (1.0 - MAKING) * n as f32 / all);
             let bytes = p.model.write();
             let mesh = dayz_road_tool::mesh3d::parse(&bytes).ok()?;
             let hash = {
@@ -458,11 +470,12 @@ pub fn refresh(app: &mut App) {
         textures.set_pictures(&doc.world.pictures);
         let (tx, rx) = std::sync::mpsc::channel();
         let (net, styles, map_id, ctx) = (net.clone(), tool.styles.clone(), doc.world.meta.map_id.clone(), app.ctx.clone());
-        tool.job = Some(Job { net: net.clone(), ground: ground.clone(), done: rx });
+        let progress = dz_core::Job::default();
+        tool.job = Some(Job { net: net.clone(), ground: ground.clone(), done: rx, progress: progress.clone() });
         std::thread::Builder::new()
             .name("generated roads".into())
             .spawn(move || {
-                let made = make(&net, &styles, &textures, &ground, &map_id);
+                let made = make(&net, &styles, &textures, &ground, &map_id, &progress);
                 let lay = road_net::layout(&net, &styles);
                 let holes = road_net::tunnel::holes(&net, &lay, &ground);
                 let mut under = Vec::new();
@@ -1175,6 +1188,12 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                             let before = doc.world.road_net.clone();
                             doc.world.road_net.edges.iter_mut().filter(|x| parts.contains(&x.id)).for_each(|x| x.concrete_approach = v);
                             doc.history.push(t("Level crossings"), Change::RoadNet(before));
+                        }
+                        let mut signs = !e.no_crossing_signs;
+                        if ui.checkbox(&mut signs, t("Railway crossing signs")).on_hover_text(t("St Andrew's crosses of the game on the right of the road before each level crossing. Where you set a railway crossing sign yourself, it stands alone.")).changed() {
+                            let before = doc.world.road_net.clone();
+                            doc.world.road_net.edges.iter_mut().filter(|x| parts.contains(&x.id)).for_each(|x| x.no_crossing_signs = !signs);
+                            doc.history.push(t("Railway crossing signs"), Change::RoadNet(before));
                         }
                     }
                     let length = app.net.layout.edges.iter().find(|s| s.edge == edge).map_or(50.0, |s| s.length() as f32);

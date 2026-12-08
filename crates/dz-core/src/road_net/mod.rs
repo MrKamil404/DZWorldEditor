@@ -227,6 +227,10 @@ pub struct NetEdge {
     /// is not paved (see `rail::concrete_approach`). Older versions ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub concrete_approach: Option<bool>,
+    /// No railway crossing signs stand by the road where it crosses a railway (see
+    /// `signs::crossing_signs`). Older versions ignore it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_crossing_signs: bool,
 }
 
 /// A marking painted on a road: one of the kinds the editor knows (`marks::KINDS`), or a
@@ -401,7 +405,7 @@ impl RoadNet {
             return None;
         }
         let id = self.new_id();
-        self.edges.push(NetEdge { id, a, b, part_of: None, family: family.to_string(), mark_a: Marking::None, mark_b: Marking::None, custom_mark_a: String::new(), custom_mark_b: String::new(), place_a: MarkPlace::default(), place_b: MarkPlace::default(), marks: Vec::new(), signs_a: Vec::new(), signs_b: Vec::new(), bridge: None, tunnel: None, grade: None, rail: None, concrete_approach: None });
+        self.edges.push(NetEdge { id, a, b, part_of: None, family: family.to_string(), mark_a: Marking::None, mark_b: Marking::None, custom_mark_a: String::new(), custom_mark_b: String::new(), place_a: MarkPlace::default(), place_b: MarkPlace::default(), marks: Vec::new(), signs_a: Vec::new(), signs_b: Vec::new(), bridge: None, tunnel: None, grade: None, rail: None, concrete_approach: None, no_crossing_signs: false });
         Some(id)
     }
 
@@ -524,7 +528,7 @@ impl RoadNet {
         let marks_2 = marks_2.into_iter().map(|m| RoadMark { along: m.along - at, ..m }).collect();
         self.edges.retain(|x| x.id != id);
         // The first part stays the road it was, for what follows it.
-        self.edges.push(NetEdge { id, a: e.a, b: n, part_of: e.part_of, family: e.family.clone(), mark_a: e.mark_a, mark_b: Marking::None, custom_mark_a: e.custom_mark_a.clone(), custom_mark_b: String::new(), place_a: e.place_a, place_b: MarkPlace::default(), marks: marks_1, signs_a: e.signs_a.clone(), signs_b: Vec::new(), bridge: e.bridge.clone(), tunnel: e.tunnel.clone(), grade: e.grade, rail: e.rail.clone(), concrete_approach: e.concrete_approach });
+        self.edges.push(NetEdge { id, a: e.a, b: n, part_of: e.part_of, family: e.family.clone(), mark_a: e.mark_a, mark_b: Marking::None, custom_mark_a: e.custom_mark_a.clone(), custom_mark_b: String::new(), place_a: e.place_a, place_b: MarkPlace::default(), marks: marks_1, signs_a: e.signs_a.clone(), signs_b: Vec::new(), bridge: e.bridge.clone(), tunnel: e.tunnel.clone(), grade: e.grade, rail: e.rail.clone(), concrete_approach: e.concrete_approach, no_crossing_signs: e.no_crossing_signs });
         for c in self.nodes.iter_mut().filter(|n| n.id == e.b).flat_map(|n| &mut n.corners) {
             for k in [&mut c.a, &mut c.b] {
                 if *k == id {
@@ -532,7 +536,7 @@ impl RoadNet {
                 }
             }
         }
-        self.edges.push(NetEdge { id: second, a: n, b: e.b, part_of: e.part_of.or(Some(id)), family: e.family, mark_a: Marking::None, mark_b: e.mark_b, custom_mark_a: String::new(), custom_mark_b: e.custom_mark_b, place_a: MarkPlace::default(), place_b: e.place_b, marks: marks_2, signs_a: Vec::new(), signs_b: e.signs_b, bridge: e.bridge, tunnel: e.tunnel, grade: e.grade, rail: e.rail, concrete_approach: e.concrete_approach });
+        self.edges.push(NetEdge { id: second, a: n, b: e.b, part_of: e.part_of.or(Some(id)), family: e.family, mark_a: Marking::None, mark_b: e.mark_b, custom_mark_a: String::new(), custom_mark_b: e.custom_mark_b, place_a: MarkPlace::default(), place_b: e.place_b, marks: marks_2, signs_a: Vec::new(), signs_b: e.signs_b, bridge: e.bridge, tunnel: e.tunnel, grade: e.grade, rail: e.rail, concrete_approach: e.concrete_approach, no_crossing_signs: e.no_crossing_signs });
         Some(())
     }
 
@@ -1614,11 +1618,20 @@ fn road_model(points: &[P], uv: &[[f32; 2]], triangles: &[[u32; 3]], style: &Roa
     Piece { origin: [origin[0] as f32, origin[1] as f32], height: None, underground: false, model: Model { lods }, textures: Vec::new(), materials: Vec::new(), over_roads: false, part: packing::Part::Roads }
 }
 
+/// What [`pieces_told`] tells it makes, in turn.
+pub const PIECES_STAGES: [&str; 5] = ["Bridges", "Tunnels", "Railways", "Roads", "Junctions and markings"];
+
 /// The models of the whole network, standing on `ground`: each road cut into pieces of about a hundred metres, and
 /// one for each junction (see [`junction`]), whose textures are saved under the map
 /// `map_id`. The road textures are read with `textures`; without them the ends of roads in a
 /// junction do not fade.
 pub fn pieces(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&junction::Textures>, ground: &Ground, map_id: &str) -> Vec<Piece> {
+    pieces_told(net, styles, textures, ground, map_id, &|_, _| {})
+}
+
+/// The same, telling `tell` how far it got (0 to 1) and what it makes now (`PIECES_STAGES`).
+pub fn pieces_told(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&junction::Textures>, ground: &Ground, map_id: &str, tell: &(dyn Fn(f32, &str) + Sync)) -> Vec<Piece> {
+    tell(0.0, PIECES_STAGES[0]);
     let lay = layout(net, styles);
     let fallback = RoadStyle::builtin("asf2");
     let style_of = |family: &str| styles.get(family).unwrap_or(&fallback);
@@ -1653,6 +1666,7 @@ pub fn pieces(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Opti
     };
     let since = textures.map(|t| t.start());
     let mut out = bridge::pieces(net, &lay, &packed_styles, textures, ground, map_id);
+    tell(0.15, PIECES_STAGES[1]);
     out.iter_mut().for_each(|p| {
         p.part = packing::Part::Bridges;
         attach_extra(p);
@@ -1670,9 +1684,11 @@ pub fn pieces(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Opti
     };
     let hole_cell = ground.cell();
     // The railways first: where the roads come up to them on concrete, the roads end.
+    tell(0.3, PIECES_STAGES[2]);
     let has_rails = net.edges.iter().any(|e| rail::is_rail(&e.family) && e.bridge.is_none() && e.tunnel.is_none());
     let (mut tracks, approaches) = if has_rails { rail::pieces_and_approaches(net, &lay, &packed_styles, textures, ground, map_id) } else { Default::default() };
     let mut end_caps: Vec<(&EdgeShape, &RoadStyle, f64, f64, bool)> = Vec::new();
+    tell(0.5, PIECES_STAGES[3]);
     for (k, shape) in lay.edges.iter().enumerate() {
         let Some(edge) = net.edge(shape.edge) else { continue };
         let style = packed_styles.get(&edge.family).unwrap_or(&fallback);
@@ -1741,6 +1757,7 @@ pub fn pieces(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Opti
         out.extend(tracks);
     }
     // Junctions, end caps and markings each on their own core: their textures take the time.
+    tell(0.6, PIECES_STAGES[4]);
     use rayon::prelude::*;
     out.par_extend(lay.junctions.par_iter().map(|j| {
         let mut p = junction::model(j, &lay, styles, textures, map_id);

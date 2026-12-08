@@ -18799,11 +18799,6 @@
   "de": "Ein Bahnübergang: Bohlen auf dem Gleis, gezeichnet wie ein Gleis mit dem Boden auf Höhe 0 und den Bohlen so hoch wie die Schienenköpfe. Wird gelegt, wo eine Straße die Strecke kreuzt, so breit wie die Straße; der Editor führt die Straße daneben bis auf die Höhe der Schienen hinauf. Kann fehlen: Der Editor legt Beton- oder Holzplatten.",
   "ru": "Переезд: настил на пути, нарисованный как путь, с землёй на высоте 0 и настилом на высоте головок рельсов. Кладётся там, где дорога пересекает путь, шириной с дорогу; редактор поднимает дорогу рядом с ним до высоты рельсов. Можно не задавать: редактор положит бетонные или деревянные плиты."
  },
- "Making the generated roads...": {
-  "pl": "Tworzenie generowanych dróg...",
-  "de": "Generierte Straßen werden erstellt...",
-  "ru": "Создание сгенерированных дорог..."
- },
  "Level crossings": {
   "pl": "Przejazdy kolejowe",
   "de": "Bahnübergänge",
@@ -18838,5 +18833,25 @@
   "pl": "Tam, gdzie droga przecina tory, podnosi się do wysokości szyn: po betonowym podjeździe (droga kończy się przed nim) albo sama. Automatycznie: beton dla dróg gruntowych i żwirowych.",
   "de": "Wo die Straße eine Bahnstrecke kreuzt, steigt sie bis zu den Schienen an: über eine Betonrampe, vor der die Straße endet, oder selbst. Automatisch: Beton für Feld- und Schotterwege.",
   "ru": "Там, где дорога пересекает железную дорогу, она поднимается до рельсов: по бетонному подъезду (дорога заканчивается перед ним) или сама. Автоматически: бетон для грунтовых и гравийных дорог."
+ },
+ "Making the generated roads": {
+  "pl": "Tworzenie generowanych dróg",
+  "de": "Generierte Straßen werden erstellt",
+  "ru": "Создание сгенерированных дорог"
+ },
+ "Junctions and markings": {
+  "pl": "Skrzyżowania i oznakowanie",
+  "de": "Kreuzungen und Markierungen",
+  "ru": "Перекрёстки и разметка"
+ },
+ "Readying the models": {
+  "pl": "Przygotowanie modeli",
+  "de": "Modelle werden vorbereitet",
+  "ru": "Подготовка моделей"
+ },
+ "St Andrew's crosses of the game on the right of the road before each level crossing. Where you set a railway crossing sign yourself, it stands alone.": {
+  "pl": "Krzyże św. Andrzeja z gry po prawej stronie drogi przed każdym przejazdem kolejowym. Tam, gdzie sam postawisz znak przejazdu, stoi tylko twój.",
+  "de": "Andreaskreuze aus dem Spiel rechts der Straße vor jedem Bahnübergang. Wo du selbst ein Bahnübergangsschild setzt, steht nur deins.",
+  "ru": "Андреевские кресты из игры справа от дороги перед каждым железнодорожным переездом. Где вы сами поставили знак переезда, стоит только он."
  }
 }

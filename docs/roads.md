@@ -198,7 +198,10 @@ road follows any curve and roads meet at any angle.
   bridges and tunnels carry sleepers and rails across their decks and floors. Dirt and gravel
   roads come up on a concrete approach instead, and the road ends before it; **Level
   crossings** in the Selected road panel chooses this for each road (Automatic, Concrete
-  approach, The road comes up).
+  approach, The road comes up). The game's railway crossing signs (St Andrew's crosses) stand
+  on the right of the road before every level crossing by themselves; **Railway crossing
+  signs** in the same panel turns them off for a road, and a crossing sign you set yourself
+  stands alone.
 * **Switches**: where railways meet, the two that run on most straight are the line, and the
   others leave it. A leaving track sets off along the line, lies on the line's sleepers while the
   two overlap (the sleepers there are made longer to carry both) and then turns away. A switch

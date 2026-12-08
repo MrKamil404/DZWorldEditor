@@ -896,9 +896,9 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
                 ui.spinner();
                 ui.add(egui::ProgressBar::new(task.job.progress()).desired_width(220.0).text(format!("{}: {}", task.title, task.job.current_stage())));
                 cancel = ui.small_button(t("Cancel")).clicked();
-            } else if crate::road_net_ui::building(app) {
+            } else if let Some((at, stage)) = crate::road_net_ui::building(app) {
                 ui.spinner();
-                ui.label(RichText::new(t("Making the generated roads...")).small().strong().color(theme::pal().accent));
+                ui.add(egui::ProgressBar::new(at).desired_width(340.0).text(format!("{}: {stage}", t("Making the generated roads"))));
             } else {
                 // One line: the first of the message, cut to the room left; all of it under the pointer.
                 let first = app.status.lines().next().unwrap_or_default();

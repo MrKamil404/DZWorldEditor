@@ -502,9 +502,67 @@ fn dist_to_poly_edges(poly: &[P], p: P) -> f64 {
     best
 }
 
+/// Metres before the track (beyond the railway, along the road) the railway crossing signs
+/// stand.
+const CROSSING_SIGN_BACK: f64 = 3.0;
+
+/// The railway crossing signs (St Andrew's crosses) that stand by themselves where roads cross
+/// railways: on the right of each way the road comes to the track, a little before it, the
+/// main one by paved roads and the minor one by the others. None where the road is set not to
+/// have them (`no_crossing_signs`), or where a railway crossing sign of the road already stands
+/// close by (`signs`, as placed).
+pub fn crossing_signs(net: &RoadNet, lay: &Layout, signs: &[PlacedSign]) -> Vec<PlacedSign> {
+    if !net.edges.iter().any(|e| rail::is_rail(&e.family)) {
+        return Vec::new();
+    }
+    let styles = super::styles(None, net);
+    let mut out: Vec<PlacedSign> = Vec::new();
+    let mut seen: Vec<(usize, i64)> = Vec::new();
+    for c in rail::road_rail_crossings(net, lay, &styles) {
+        let shape = &lay.edges[c.road_idx];
+        let Some(edge) = net.edge(shape.edge) else { continue };
+        if edge.no_crossing_signs || edge.bridge.is_some() || edge.tunnel.is_some() {
+            continue;
+        }
+        let key = (c.road_idx, (c.road_s * 0.5).round() as i64);
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        let paved = styles.get(&edge.family).map_or_else(|| super::junction::paved(&edge.family), |s| s.paved);
+        let model = preset_model(if paved { "dz\\structures\\signs\\misc\\sign_rail_crossing25.p3d" } else { "dz\\structures\\signs\\misc\\sign_rail_crossing_minor.p3d" });
+        // Coming along the road (1) and against it (-1).
+        for way in [1.0, -1.0] {
+            let s = c.road_s - way * (c.road_half_span + CROSSING_SIGN_BACK);
+            if s < shape.from || s > shape.to {
+                continue;
+            }
+            let (p, h) = shape.curve.at(s);
+            let driving = mul(h, way);
+            let back = mul(driving, -1.0);
+            let at = add(p, mul(left(back), shape.half + 0.6));
+            let near = |q: &PlacedSign| q.model.to_ascii_lowercase().contains("sign_rail_crossing") && super::len(sub([q.x as f64, q.z as f64], at)) < 8.0;
+            if signs.iter().any(near) || out.iter().any(near) {
+                continue;
+            }
+            let yaw = (-back[0]).atan2(-back[1]).to_degrees() + default_turn(&model) as f64;
+            out.push(PlacedSign { model: model.clone(), x: at[0] as f32, z: at[1] as f32, elevation: 0.0, yaw: yaw.rem_euclid(360.0) as f32 });
+        }
+    }
+    out
+}
+
 /// Every sign of the network where it stands, by the layout made for it and the ground round its
-/// bridges and tunnels.
+/// bridges and tunnels, and the railway crossing signs that stand by themselves.
 pub fn placed(net: &RoadNet, lay: &Layout, ground: &Ground) -> Vec<PlacedSign> {
+    let mut out = placed_by_hand(net, lay, ground);
+    let crossing = crossing_signs(net, lay, &out);
+    out.extend(crossing);
+    out
+}
+
+/// The signs set on the roads of the network, where they stand.
+fn placed_by_hand(net: &RoadNet, lay: &Layout, ground: &Ground) -> Vec<PlacedSign> {
     let mut out = Vec::new();
     let decks = Decks::of(net, lay, ground);
     for (i, shape) in lay.edges.iter().enumerate() {
@@ -603,6 +661,41 @@ mod tests {
         let moved = &placed(&n, &lay, &Ground::default())[0];
         assert!(moved.x > 104.5 && moved.z > sign.z + 1.0, "{moved:?} vs {sign:?}");
         assert_eq!(preset_name(&preset_model("sign_main_new")), Some("Priority road (D-1)"));
+    }
+
+    #[test]
+    fn crossing_signs_stand_by_themselves_at_level_crossings() {
+        let mut n = RoadNet::default();
+        let (r0, r1) = (n.add_node([200.0, 100.0]), n.add_node([200.0, 300.0]));
+        let (d0, d1) = (n.add_node([100.0, 200.0]), n.add_node([300.0, 200.0]));
+        n.connect(r0, r1, "Rail_TrackE");
+        let road = n.connect(d0, d1, "asf2").unwrap();
+        let styles = crate::road_net::styles(None, &n);
+        let ground = Ground::around(&n, &layout(&n, &styles), &crate::terrain::Heightmap::new(64, 64, 8.0, 20.0));
+        let crosses = |n: &RoadNet| placed(n, &layout(n, &styles), &ground).into_iter().filter(|s| s.model.to_ascii_lowercase().contains("sign_rail_crossing")).collect::<Vec<_>>();
+        // One on the right of each way to the track, before it, facing the coming driver.
+        let signs = crosses(&n);
+        assert_eq!(signs.len(), 2, "{signs:?}");
+        for s in &signs {
+            let coming: f64 = if s.x < 200.0 { 1.0 } else { -1.0 };
+            assert!((s.x - 200.0).abs() > 3.0 && (s.x - 200.0).abs() < 12.0, "{s:?}");
+            // Driving +x the right is -z; facing back the way the driver comes.
+            assert!((s.z as f64 - 200.0) * coming < -4.0, "{s:?}");
+            let face = [-(s.yaw as f64).to_radians().sin(), -(s.yaw as f64).to_radians().cos()];
+            assert!(face[0] * coming < -0.99, "{s:?}");
+            assert!(s.model.contains("crossing25"));
+        }
+        // A sign set by hand there stands alone.
+        let mut by_hand = n.clone();
+        let e = by_hand.edges.iter_mut().find(|e| e.id == road).unwrap();
+        // (Stored at the road's start, 93 m from it, on the side of those driving away from it.)
+        e.signs_a.push(RoadSign { back: 93.0, left: true, ..RoadSign::new(&preset_model("dz\\structures\\signs\\misc\\sign_rail_crossing25.p3d")) });
+        let signs = crosses(&by_hand);
+        assert_eq!(signs.len(), 2, "{signs:?}");
+        // Switched off for the road.
+        n.edges.iter_mut().find(|e| e.id == road).unwrap().no_crossing_signs = true;
+        assert!(crosses(&n).is_empty());
+        assert!(!serde_json::to_string(&RoadNet::default()).unwrap().contains("no_crossing_signs"));
     }
 
     #[test]
