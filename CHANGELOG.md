@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 ### New
 
+- **Objects for a server on the game's own maps.** **File > New project on a game map** opens Chernarus, Livonia or another world from the work drive, with its ground, satellite image, place names and all its objects. Place your own objects on it, also with generators, and hide objects of the game. Build writes the server mission, and the objects are placed by the game's **Object Spawner** or by **DayZ Editor Loader** (`.dze`, needed to hide objects). The game's ground, surfaces, roads and objects cannot be changed. See [Maps of the game](docs/guide.md#maps-of-the-game).
+- **Your own bridges and tunnels (experimental).** A kit makes the bridges or tunnels of generated roads out of your FBX, OBJ, glTF or P3D (MLOD) models. The editor makes what is missing: LODs, collision, the road surface to drive on, textures and materials. **Make a kit** is in the right-click menu of the content browser, with a live preview, and kits are saved to your library. A bridge with a *Pylon* part hangs from cables. Sample models are in [samples/kits](samples/kits). See [Making models for kits](docs/model-kits.md).
+- **Zones from the map (experimental).** The mission editor can fill a mission from what the map looks like: player spawns on the coast, animal territories with a habitat for every animal, infected zones over the buildings, helicopter crashes, convoys, police roadblocks, vehicles and boats, and, if you want, loot tiers. Choose *Vanilla*, *Hardcore* or *PvP* and change any number. Animals and events of other maps and mods are included. See [Mission editor](docs/mission-editor.md#zones-from-the-map).
+- **See what every event places (experimental).** In the Mission mode every event spawn shows its car, wreck or crash, tinted amber.
+- **Play without waiting.** **Play** starts the game at once when the map has not changed since the last build, and writes only the mission. When the map has changed, it asks whether to build first.
 - **Gaps and damaged stretches in fences.** The Fence generator's *Wickets, gates and gaps* can now leave an **Empty gap** or lay a **Damaged stretch** at a place you click on the fence. A damaged stretch takes the damaged pieces of the fence's object preset (keep them at a small weight, and they show up rarely elsewhere), or else the game's damaged copies of the pieces, or a model you choose.
 - **Shorter pieces at the end of a fence.** With *End stretches with shorter pieces*, the Fence generator fills the end of each stretch with shorter pieces (your own, from the preset, or the same fence in another length from the game) instead of pushing all pieces over each other.
 - **Postboxes and bins at gates.** *Postboxes and bins at wickets and gates* stands a postbox or bin beside all or some of the wickets and gates of a Fence generator, outside the fence and facing away from it.
@@ -11,8 +16,21 @@
 - **Snow on buildings.** A new generator lays a layer of snow on the roofs, sills and ledges of the buildings on the map, or inside a polygon. You choose what gets snow: buildings, other structures and props (sheds, containers, tanks, tents, piles of wood, rubbish), wrecks, walls and fences, rocks. Nothing gets snow under a roof or a shelter, and trees and bushes are left out. **Smooth edges** chooses smooth or flat shading of the snow. You choose how deep the snow is, the steepest roof that holds it and how softly it ends at the edges. The snow is made from each building's own model, so it fits every building, and Build packs it with the map (`generated_snow.pbo`). It ends softly where a roof or a car's body bends down, bridges narrow gaps between logs and boards, lies on windscreens and sunroofs, and has no flaps, cracks or loose bits round beams, bonnets and hips of roofs. See [Generators](docs/generators.md).
 - **One fence between neighbouring plots.** Where two plots of a Fence generator meet, or a fence runs along an older Fence generator, only one fence is laid. Settlement fences its yards the same way. Turn it off with *One fence on shared borders*.
 
+### Fixed
+
+- A build that fails or is cancelled leaves the mod as the last good build left it. **Cancel** stops AddonBuilder at once. Build folders outside the work drive are refused.
+- A navmesh saved under another name (often without `.nm`) is renamed `navmesh.nm` and packed into the map.
+- Towns of the game's maps count as towns for zones and spawn groups from key points and on the 2D map.
+- Russian place names are read correctly.
+- Objects turned straight up or down are loaded turned the right way.
+- The test server reads the mission's `cfggameplay.json`, so its settings work in the test.
+- The About window shows the author and the licence.
+
 ### Good to know
 
+- A project on a game map is for 0.8.0 and newer. 0.7.0 opens it but does not know it is a game map, so do not edit or build it there.
+- Older versions show a bridge made of a kit as a beam bridge, and a tunnel made of a kit as a vaulted tunnel.
+- The first **Play** after updating asks whether to build, because the editor does not know what the old build was made from.
 - A project with gaps or damaged stretches still opens in 0.7.0, which lays a whole fence there.
 - A project with exported ground still opens in 0.7.0, without the list of exported ground. The models already put in place stay.
 - A project with *Snow on buildings* generators still opens in 0.7.0, without those generators. The snow they placed stays; to have it in the game, turn on the `generated_snow` folder in the Build panel of 0.7.0.

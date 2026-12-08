@@ -114,6 +114,44 @@ road follows any curve and roads meet at any angle.
   piers**, the **Rise** of its middle (for a road over another road), **Walkways** on both sides,
   how low it must be to be **Solid below**, and whether it has a **Surface of its own** (planks,
   stone or concrete) instead of the road's.
+* **Bridge kits** make bridges of your own models. Open **New bridge kit...** (in the **Kind** list of
+  a bridge, or **Make a kit > Bridge...** in the right-click menu of the content browser under
+  **Built-in > Presets > Bridges** or **Library > Presets**) and choose an FBX, OBJ, glTF or P3D file for each part:
+  * **Span**: a length of bridge with its road on top, laid along the road. Spans are laid one
+    after another, stretched a little so a whole number of them fills the bridge, and bent with
+    the road. The ends of its road say how long, wide and high it is.
+  * **End of the bridge** (may be left out): where the bridge meets the bank, its start on the bank
+    and its end where the first span begins. One is laid at each end, the far one turned round.
+  * **Pier** (may be left out): drawn under the span, as it stands under it. One stands where two
+    spans meet, and its lower two thirds reach down to the ground. Piers keep off roads below.
+  * **Pylon** (may be left out): makes a bridge that hangs from cables. Two pylons stand on the
+    bridge, where **Pylons at** says (in hundredths of its length from each end), and the editor
+    hangs the main cables between them, down to blocks past both ends, with hangers to the road.
+    Set their material with **Cables**. See [Bridges hanging from cables](model-kits.md#bridges-hanging-from-cables).
+
+  The editor makes the P3D models itself: the LODs, the collision (one convex part for each
+  piece, or your `UCX_` meshes), what is driven on (faces looking up, or a mesh named `roadway`),
+  the ends of the road (or your empties `LB`, `PB`, `LE` and `PE`) and the textures with their
+  `.rvmat`. Meshes ending in `_LOD1`, `_LOD2` are further LODs; without them simpler ones are made.
+  How to model the parts, with sample files: [Making models for kits](model-kits.md).
+  A P3D must be as Object Builder saves it (MLOD); a binarised one (ODOL) is refused. Its LODs,
+  selections and named properties are kept as they are, and only what a part needs and it lacks is
+  added (a geometry LOD, view and fire geometry, the roadway, the road ends). Its textures and
+  `.rvmat` files are read from the work drive and copied into the kit; those of the game (`dz\...`)
+  stay as they are. A P3D of the work drive can also start a kit: right-click it in the content
+  browser and choose **Make a kit**.
+  The file is read in metres. If the model was made smaller or bigger (game tiles often have
+  1 unit to a tile), set its **Scale**: the window warns when the road of the span comes out
+  narrower than 2.5 m or wider than 40 m, or the tube lower than 3.5 m, and says what to set.
+  Set what it is **Driven on like** and **Bullets stopped like**. The window shows
+  the kit as a short bridge over a dip while you change it, and lists what it made up or left out.
+  **Save to the library** keeps the kit for all your projects. When a bridge takes it, the kit is
+  copied into the project (folder `kits`), so it goes with backups, team work and Build. The kits
+  of the library are also listed under **Library > Presets**. The road of a part is made as wide as
+  the paved road; walkways and railings beside it keep their size and move out with the
+  **Walkways** of the bridge. The road's own surface is laid over the kit's road, with kerbs when
+  it has **Walkways**; tick **Surface of its own** to show the road surface of the kit's models
+  instead. Older versions of the editor show such a bridge as one of beams.
 * **Tunnels**: set **The road runs** to **Through a tunnel** and put the ends of the road at the
   foot of the hill, on both sides. Kinds: vaulted, rectangular and round. Set the **Walls**, the
   **Entrance** (wall, stepped wall or frame) and its material, the **Height**, **Walkways**, the
@@ -122,6 +160,23 @@ road follows any curve and roads meet at any angle.
   terrain holes are made by themselves, and the ground round the entrance is put back and painted
   like the surfaces there. No grass grows on that part. They follow the road and the terrain, and
   holes painted by hand stay as they are.
+* **Tunnel kits** make tunnels of your own models, the same way as bridge kits. Open **New tunnel
+  kit...** (in the **Kind** list of a tunnel, or **Make a kit > Tunnel...** in the right-click menu of
+  the content browser under **Built-in > Presets > Tunnels** or **Library > Presets**) and choose a file for each part:
+  * **Tube**: a length of tunnel with its road inside, laid along the road. Tubes are laid one
+    after another through the hill, stretched so a whole number of them fills the tunnel, and bent
+    with the road. Of the faces looking up, the lowest big one is its road, not the roof over it.
+  * **Portal** (may be left out): the entrance, its start outside and its end where the first tube
+    begins. One is laid at each end, the far one turned round. Without it the tunnel gets an
+    **Entrance** wall of its own there.
+
+  The outline of the tube, seen along the road, says where the terrain is taken out and where the
+  ground is put back round the tunnel, so the holes fit your model. With **Dug into the slope** the
+  road still runs between walls of the **Entrance material** up to where the tubes begin. The
+  window shows the kit as a short tunnel on flat ground. The road's own surface runs through the
+  tubes. The kit's tunnels are buildings to the
+  game, like the built-in ones, so rain and sun stay out. Older versions of the editor show such a
+  tunnel as a vaulted one.
 * Roads joined end to end make one bridge or tunnel and are set together. Markings, signs and
   walkways work on them too.
 * Lamps glow but do not light the road. With **Underground trigger** ticked on a tunnel, the editor

@@ -78,6 +78,28 @@ fn neighbours(around: &[Vec<usize>], alive: &[bool], tris: &[[u32; 3]], x: usize
 /// `triangles` of `points` with fewer triangles, no point of the surface moved by more than
 /// about `tolerance`. Returns the points still used and the triangles, in the same winding.
 pub fn simplify(points: &[[f32; 3]], triangles: &[[u32; 3]], tolerance: f32) -> (Vec<[f32; 3]>, Vec<[u32; 3]>) {
+    let tris = collapse(points, triangles, tolerance);
+    // The points left, numbered again.
+    let mut index = vec![u32::MAX; points.len()];
+    let mut out_points = Vec::new();
+    let out_tris = tris
+        .iter()
+        .map(|tri| {
+            tri.map(|w| {
+                if index[w as usize] == u32::MAX {
+                    index[w as usize] = out_points.len() as u32;
+                    out_points.push(points[w as usize]);
+                }
+                index[w as usize]
+            })
+        })
+        .collect();
+    (out_points, out_tris)
+}
+
+/// The same, with the triangles left naming the points as given, so whatever goes with a point
+/// (texture coordinates, normals) can be looked up.
+pub fn collapse(points: &[[f32; 3]], triangles: &[[u32; 3]], tolerance: f32) -> Vec<[u32; 3]> {
     let n = points.len();
     let p: Vec<V3> = points.iter().map(|v| v.map(|c| c as f64)).collect();
     let mut tris: Vec<[u32; 3]> = triangles.to_vec();
@@ -192,23 +214,7 @@ pub fn simplify(points: &[[f32; 3]], triangles: &[[u32; 3]], tolerance: f32) -> 
             push(&mut heap, &q, &stamp, s.to, w);
         }
     }
-    // The points left, numbered again.
-    let mut index = vec![u32::MAX; n];
-    let mut out_points = Vec::new();
-    let mut out_tris = Vec::new();
-    for (t, tri) in tris.iter().enumerate() {
-        if !alive[t] {
-            continue;
-        }
-        out_tris.push(tri.map(|w| {
-            if index[w as usize] == u32::MAX {
-                index[w as usize] = out_points.len() as u32;
-                out_points.push(points[w as usize]);
-            }
-            index[w as usize]
-        }));
-    }
-    (out_points, out_tris)
+    tris.iter().zip(&alive).filter(|(_, a)| **a).map(|(t, _)| *t).collect()
 }
 
 #[cfg(test)]

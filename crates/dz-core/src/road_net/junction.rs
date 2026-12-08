@@ -166,6 +166,8 @@ pub struct Textures {
     /// The layers painted so far, so a change to one junction or line paints again only what
     /// it changed.
     layers: Arc<Mutex<Layers>>,
+    /// Kits of one's own models read so far, by their name in the project.
+    kits: Mutex<HashMap<String, Option<Arc<super::kit::Kit>>>>,
 }
 
 /// One layer's textures and material as `layer` or the junction baker made them.
@@ -227,7 +229,7 @@ impl Layers {
 impl Textures {
     /// Reads the textures from the work drive `root`.
     pub fn new(root: &Path) -> Textures {
-        Textures { root: root.to_path_buf(), full: false, cache: Default::default(), images: Default::default(), pictures: Default::default(), sources: Default::default(), used: Default::default(), layers: Default::default() }
+        Textures { root: root.to_path_buf(), full: false, cache: Default::default(), images: Default::default(), pictures: Default::default(), sources: Default::default(), used: Default::default(), layers: Default::default(), kits: Default::default() }
     }
 
     /// Reads them from the work drive `root` to make what goes into the map.
@@ -252,6 +254,24 @@ impl Textures {
         if *mine != *pictures {
             *mine = pictures.clone();
         }
+    }
+
+    /// The kit kept in the project as `name`, if it is there and can be read.
+    pub fn kit(&self, name: &str) -> Option<Arc<super::kit::Kit>> {
+        if let Some(k) = self.kits.lock().unwrap().get(name) {
+            return k.clone();
+        }
+        let bytes = self.pictures.lock().unwrap().get(name).cloned();
+        // The views show smaller pictures; a build packs them whole.
+        let most = if self.full { 4096 } else { 1024 };
+        let kit = bytes.and_then(|b| super::kit::Kit::from_bytes(&b, most).ok()).map(Arc::new);
+        self.kits.lock().unwrap().insert(name.to_string(), kit.clone());
+        kit
+    }
+
+    /// Takes `kit` as the kit kept in the project as `name`, as it is being made.
+    pub fn put_kit(&self, name: &str, kit: Arc<super::kit::Kit>) {
+        self.kits.lock().unwrap().insert(name.to_string(), Some(kit));
     }
 
     /// The maps of road style `st`: its texture, and the normal and specular maps of its

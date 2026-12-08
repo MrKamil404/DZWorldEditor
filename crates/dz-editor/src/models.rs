@@ -485,27 +485,62 @@ const THUMB: u32 = 128;
 pub(crate) fn thumbnail_mesh(file: &Path, cache: &dayz_road_tool::mesh3d::Cache) -> Option<model3d::ModelMesh> {
     let m = cache.mesh(file)?;
     let mut out = model3d::ModelMesh::default();
-    let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
-    for s in &m.surfaces {
+    add_surfaces(&mut out, &m.surfaces, [0.0; 3], |name| cache.texture(name, file));
+    finished(out)
+}
+
+/// Generated models (such as the parts of a bridge) as one mesh: with the textures made for
+/// them and those of the work drive `root`.
+pub(crate) fn pieces_mesh(pieces: &[dz_core::road_net::Piece], root: &Path) -> Option<model3d::ModelMesh> {
+    let cache = dayz_road_tool::mesh3d::Cache::default();
+    for p in pieces {
+        for (name, image) in &p.textures {
+            cache.put_texture(name, dayz_road_tool::paa::Texture { width: image.width, height: image.height, rgba: image.rgba.clone() });
+        }
+    }
+    let at = root.join("preview.p3d");
+    let mut out = model3d::ModelMesh::default();
+    for p in pieces {
+        let Ok(m) = dayz_road_tool::mesh3d::parse(&p.model.write()) else { continue };
+        add_surfaces(&mut out, &m.surfaces, [p.origin[0], p.height.unwrap_or(0.0), p.origin[1]], |name| cache.texture(name, &at));
+    }
+    finished(out)
+}
+
+/// Adds the faces of `surfaces`, moved by `offset`, each with its texture once.
+fn add_surfaces(out: &mut model3d::ModelMesh, surfaces: &[dayz_road_tool::mesh3d::Surface], offset: [f32; 3], texture: impl Fn(&str) -> Option<Arc<dayz_road_tool::paa::Texture>>) {
+    for s in surfaces {
         let first_index = out.indices.len() as u32;
         for (tri, uv) in s.positions.chunks_exact(3).zip(s.uvs.chunks_exact(3)) {
+            let tri = [0, 1, 2].map(|k| [tri[k][0] + offset[0], tri[k][1] + offset[1], tri[k][2] + offset[2]]);
             let (a, b) = ([tri[1][0] - tri[0][0], tri[1][1] - tri[0][1], tri[1][2] - tri[0][2]], [tri[2][0] - tri[0][0], tri[2][1] - tri[0][1], tri[2][2] - tri[0][2]]);
             let normal = crate::camera::norm(crate::camera::cross(a, b));
             for k in 0..3 {
                 out.indices.push(out.vertices.len() as u32);
                 out.vertices.push(model3d::Vertex { pos: tri[k], normal, uv: uv[k], uv2: uv[k] });
-                for axis in 0..3 {
-                    min[axis] = min[axis].min(tri[k][axis]);
-                    max[axis] = max[axis].max(tri[k][axis]);
-                }
             }
         }
-        let texture = cache.texture(&s.texture, file).map(|t| {
-            out.textures.push(model3d::TextureImage { width: t.width, height: t.height, rgba: t.rgba.clone(), raw: None });
-            out.texture_names.push(s.texture.to_ascii_lowercase());
-            out.textures.len() - 1
-        });
+        let name = s.texture.to_ascii_lowercase();
+        let texture = match out.texture_names.iter().position(|n| *n == name) {
+            Some(k) => Some(k),
+            None => texture(&s.texture).map(|t| {
+                out.textures.push(model3d::TextureImage { width: t.width, height: t.height, rgba: t.rgba.clone(), raw: None });
+                out.texture_names.push(name);
+                out.textures.len() - 1
+            }),
+        };
         out.batches.push(model3d::Batch { first_index, index_count: out.indices.len() as u32 - first_index, texture, shading: None });
+    }
+}
+
+/// The mesh with its bounds, if it has any faces.
+fn finished(mut out: model3d::ModelMesh) -> Option<model3d::ModelMesh> {
+    let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for v in &out.vertices {
+        for axis in 0..3 {
+            min[axis] = min[axis].min(v.pos[axis]);
+            max[axis] = max[axis].max(v.pos[axis]);
+        }
     }
     (out.min, out.max) = (min, max);
     (!out.indices.is_empty()).then_some(out)

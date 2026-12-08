@@ -3898,6 +3898,7 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
             egui::Window::new(t("Import map")).collapsible(false).resizable(true).default_width(760.0).open(&mut open).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| import_window(app, ui, d, &mut close));
         }
         Dialog::RoadCatalog => crate::library_ui::road_catalog_window(app, ctx, &mut open),
+        Dialog::BridgeKit => crate::kits_ui::window(app, ctx, &mut open),
         Dialog::Settings => settings_window(app, ctx, &mut open),
         Dialog::Delete(plan) => {
             if crate::deleting::window(app, ctx, plan, &mut open) { close = true; }

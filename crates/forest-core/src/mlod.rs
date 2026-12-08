@@ -1,5 +1,6 @@
 //! P3D models in the MLOD form Object Builder saves, before binarising: read and written
-//! whole ([`Model`]), and the proxies of a model.
+//! whole ([`Model`]), and the proxies of a model. This is the one MLOD reader and writer of the
+//! workspace: road parts, model previews, bounds and generated models all go through it.
 //!
 //! The file is `MLOD`, a version (257), the number of LODs, then each LOD: `P3DM`, a header
 //! (size 28, version 0x100, points, normals, faces, flags), the points (x, y, z, flags), the
@@ -20,75 +21,24 @@
 /// Proxies of the most detailed visual LOD, in the coordinates of the model as saved (not less
 /// its centre, as in ODOL): the model path, and the axes right, up, forward then the position.
 pub fn visual_proxies(b: &[u8]) -> Result<Vec<(String, [f32; 12])>, String> {
-    let mut r = Reader { b, p: 0 };
-    if r.bytes(4)? != b"MLOD" {
-        return Err("Not an MLOD model".into());
-    }
-    r.u32()?;
-    let lods = r.u32()?;
-    if lods > 1000 {
-        return Err("Too many LODs in the MLOD model".into());
-    }
-    let mut best: Option<(f32, Vec<(String, [f32; 12])>)> = None;
-    for _ in 0..lods {
-        if r.bytes(4)? != b"P3DM" {
-            return Err("Unsupported LOD in the MLOD model".into());
-        }
-        r.bytes(8)?;
-        let (nv, nn, nf) = (r.u32()? as usize, r.u32()? as usize, r.u32()? as usize);
-        r.u32()?;
-        if nv > 4_000_000 || nn > 4_000_000 || nf > 4_000_000 {
-            return Err("The MLOD model is too large".into());
-        }
-        let mut points = Vec::with_capacity(nv);
-        for _ in 0..nv {
-            points.push([r.f32()?, r.f32()?, r.f32()?]);
-            r.u32()?;
-        }
-        r.bytes(nn * 12)?;
-        let mut faces = Vec::with_capacity(nf);
-        for _ in 0..nf {
-            let n = r.u32()? as usize;
-            let mut face = [0usize; 4];
-            for v in &mut face {
-                *v = r.u32()? as usize;
-                r.bytes(12)?;
-            }
-            r.u32()?;
-            r.string()?;
-            r.string()?;
-            faces.push((n, face));
-        }
-        if r.bytes(4)? != b"TAGG" {
-            return Err("No tags in the MLOD model".into());
-        }
-        let mut found = Vec::new();
-        loop {
-            r.bytes(1)?;
-            let name = r.string()?;
-            let len = r.u32()? as usize;
-            let data = r.bytes(len)?;
-            if name == "#EndOfFile#" {
-                break;
-            }
-            let Some(path) = name.get(..6).filter(|p| p.eq_ignore_ascii_case("proxy:")).map(|_| &name[6..]) else { continue };
-            // The selection weights: one byte per point, then one per face.
-            let face = (0..nf).find(|&i| data.get(nv + i).is_some_and(|w| *w != 0)).map(|i| faces[i]);
-            let corners: Vec<usize> = match face {
-                Some((n, f)) if n >= 3 => f[..3].to_vec(),
-                _ => (0..nv).filter(|&i| data.get(i).is_some_and(|w| *w != 0)).take(3).collect(),
-            };
-            let Some(tri) = corners.iter().map(|&i| points.get(i).copied()).collect::<Option<Vec<[f32; 3]>>>().filter(|t| t.len() == 3) else { continue };
-            if let Some(m) = matrix(&tri) {
-                found.push((model_of(path), m));
-            }
-        }
-        let resolution = r.f32()?;
-        if resolution < 1000.0 && best.as_ref().is_none_or(|b| resolution < b.0) {
-            best = Some((resolution, found));
+    let model = Model::read(b)?;
+    let Some(lod) = model.lods.iter().filter(|l| l.is_visual()).min_by(|a, b| a.resolution.total_cmp(&b.resolution)) else { return Ok(Vec::new()) };
+    let mut found = Vec::new();
+    for (name, data) in lod.selections() {
+        let Some(path) = name.get(..6).filter(|p| p.eq_ignore_ascii_case("proxy:")).map(|_| &name[6..]) else { continue };
+        // The selection weights: one byte per point, then one per face.
+        let (nv, nf) = (lod.points.len(), lod.faces.len());
+        let face = (0..nf).find(|&i| data.get(nv + i).is_some_and(|w| *w != 0)).map(|i| &lod.faces[i]);
+        let corners: Vec<usize> = match face {
+            Some(f) if f.count >= 3 => f.vertices[..3].iter().map(|v| v.point as usize).collect(),
+            _ => (0..nv).filter(|&i| data.get(i).is_some_and(|w| *w != 0)).take(3).collect(),
+        };
+        let Some(tri) = corners.iter().map(|&i| lod.points.get(i).map(|p| p.0)).collect::<Option<Vec<[f32; 3]>>>().filter(|t| t.len() == 3) else { continue };
+        if let Some(m) = matrix(&tri) {
+            found.push((model_of(path), m));
         }
     }
-    Ok(best.map(|b| b.1).unwrap_or_default())
+    Ok(found)
 }
 
 /// LOD resolutions with a special meaning.
@@ -131,6 +81,15 @@ pub struct Lod {
     pub tags: Vec<(String, Vec<u8>)>,
 }
 
+/// A triangle for [`Lod::add_mesh`]: its points, and the outward normal and texture
+/// coordinates of each corner.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Triangle {
+    pub points: [u32; 3],
+    pub normals: [[f32; 3]; 3],
+    pub uv: [[f32; 2]; 3],
+}
+
 /// A whole MLOD model.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Model {
@@ -168,9 +127,15 @@ impl Model {
             }
             for _ in 0..nf {
                 let count = r.u32()?;
+                if !(3..=4).contains(&count) {
+                    return Err("A face of the MLOD model has neither three nor four corners".into());
+                }
                 let mut vertices = [Vertex::default(); 4];
                 for v in &mut vertices {
                     *v = Vertex { point: r.u32()?, normal: r.u32()?, uv: [r.f32()?, r.f32()?] };
+                }
+                if vertices[..count as usize].iter().any(|v| v.point as usize >= nv) {
+                    return Err("A face of the MLOD model names a point it does not have".into());
                 }
                 lod.faces.push(Face { count, vertices, flags: r.u32()?, texture: r.string()?, material: r.string()? });
             }
@@ -244,11 +209,69 @@ impl Model {
     pub fn lod(&self, resolution: f32) -> Option<&Lod> {
         self.lods.iter().find(|l| l.resolution == resolution)
     }
+
+    /// The most detailed visual LOD with faces: the one the game draws up close.
+    pub fn visual(&self) -> Option<&Lod> {
+        self.lods.iter().filter(|l| l.is_visual() && !l.faces.is_empty()).min_by(|a, b| a.resolution.total_cmp(&b.resolution))
+    }
+
+    /// Box around the points of every LOD.
+    pub fn bounds(&self) -> Option<([f32; 3], [f32; 3])> {
+        self.lods.iter().filter_map(Lod::bounds).reduce(|(a, b), (c, d)| (std::array::from_fn(|k| a[k].min(c[k])), std::array::from_fn(|k| b[k].max(d[k]))))
+    }
+
+    /// Whether `b` is an MLOD file, before it is read.
+    pub fn is_mlod(b: &[u8]) -> bool {
+        b.starts_with(b"MLOD")
+    }
+}
+
+impl Face {
+    /// The vertices the face uses: three or four.
+    pub fn corners(&self) -> &[Vertex] {
+        &self.vertices[..self.count.clamp(3, 4) as usize]
+    }
 }
 
 impl Lod {
     pub fn new(resolution: f32) -> Self {
         Lod { resolution, ..Default::default() }
+    }
+
+    /// A LOD the game draws (resolution LODs are numbered below 1000); the others are
+    /// geometry, memory, roadway, shadows and so on.
+    pub fn is_visual(&self) -> bool {
+        self.resolution < 1000.0
+    }
+
+    /// Box around the points.
+    pub fn bounds(&self) -> Option<([f32; 3], [f32; 3])> {
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for (p, _) in &self.points {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        (!self.points.is_empty()).then_some((lo, hi))
+    }
+
+    /// Named selections: tags whose name does not start with `#` and whose data has one
+    /// weight per point and per face.
+    pub fn selections(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        let len = self.points.len() + self.faces.len();
+        self.tags.iter().filter(move |(n, d)| !n.starts_with('#') && d.len() == len).map(|(n, d)| (n.as_str(), d.as_slice()))
+    }
+
+    /// The middle of the points of each named selection that has any, by its name.
+    pub fn selection_centres(&self) -> Vec<(&str, [f32; 3])> {
+        self.selections()
+            .filter_map(|(name, data)| {
+                let chosen: Vec<[f32; 3]> = self.points.iter().zip(data).filter(|(_, w)| **w != 0).map(|(p, _)| p.0).collect();
+                let n = chosen.len() as f32;
+                (n > 0.0).then(|| (name, chosen.iter().fold([0.0; 3], |a, p| [a[0] + p[0] / n, a[1] + p[1] / n, a[2] + p[2] / n])))
+            })
+            .collect()
     }
 
     /// Adds triangles that share their points: `uv` per point, faces as three point indices
@@ -263,6 +286,29 @@ impl Lod {
             let mut vertices = [Vertex::default(); 4];
             for (k, &i) in t.iter().enumerate() {
                 vertices[k] = Vertex { point: base + i, normal: normal_base + i, uv: uv[i as usize] };
+            }
+            self.faces.push(Face { count: 3, vertices, flags: 0, texture: texture.into(), material: material.into() });
+        }
+    }
+
+    /// Adds triangles of `points`, each with the outward normal and texture coordinates of its
+    /// corners, all with the same texture and material. The corners must go round so that
+    /// `(b - a) × (c - a)` points inwards (anticlockwise seen from outside in the left-handed
+    /// space of models); the normals are stored inwards, as the game's own models have them.
+    pub fn add_mesh(&mut self, points: &[[f32; 3]], triangles: &[Triangle], texture: &str, material: &str) {
+        let base = self.points.len() as u32;
+        self.points.extend(points.iter().map(|p| (*p, 0)));
+        let mut normals: std::collections::HashMap<[u32; 3], u32> = std::collections::HashMap::new();
+        for t in triangles {
+            let mut vertices = [Vertex::default(); 4];
+            for k in 0..3 {
+                let n = t.normals[k].map(|c| -c);
+                let key = n.map(f32::to_bits);
+                let normal = *normals.entry(key).or_insert_with(|| {
+                    self.normals.push(n);
+                    self.normals.len() as u32 - 1
+                });
+                vertices[k] = Vertex { point: base + t.points[k], normal, uv: t.uv[k] };
             }
             self.faces.push(Face { count: 3, vertices, flags: 0, texture: texture.into(), material: material.into() });
         }
@@ -487,6 +533,41 @@ mod tests {
         let f = &back.lods[0].faces[0];
         assert_eq!([f.vertices[0].point, f.vertices[1].point, f.vertices[2].point], [2, 3, 0]);
         assert_eq!(f.vertices[1].uv, [0.0, 3.0]);
+    }
+
+    #[test]
+    fn the_visual_lod_selections_and_bounds_are_found() {
+        let pts = [[1.0, 0.0, 0.0], [3.0, 0.0, 0.0], [1.0, 2.0, 4.0]];
+        let mut far = Lod::new(2.0);
+        far.add_triangles(&pts, &[[0.0; 2]; 3], &[[0, 1, 2]], 0, "", "");
+        let mut near = Lod::new(1.0);
+        near.add_triangles(&pts, &[[0.0; 2]; 3], &[[0, 1, 2]], 0, "", "");
+        let mut geometry = Lod::new(LOD_GEOMETRY);
+        geometry.add_triangles(&[[-5.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 9.0, 0.0]], &[[0.0; 2]; 3], &[[0, 1, 2]], 0, "", "");
+        let mut memory = Lod::new(LOD_MEMORY);
+        memory.add_points(&pts, 0);
+        memory.add_selection("LB", &[0, 1]);
+        // A tag of the format, as long as a selection would be, is not one.
+        memory.tags.push(("#Special#".into(), vec![1; 3]));
+        let m = Model { lods: vec![far, geometry, near, memory] };
+        assert_eq!(m.visual().unwrap().resolution, 1.0);
+        assert_eq!(m.bounds(), Some(([-5.0, 0.0, 0.0], [3.0, 9.0, 4.0])));
+        let memory = m.lod(LOD_MEMORY).unwrap();
+        assert_eq!(memory.selection_centres(), vec![("LB", [2.0, 0.0, 0.0])]);
+        assert_eq!(m.lods[0].faces[0].corners().len(), 3);
+    }
+
+    #[test]
+    fn broken_faces_are_refused() {
+        let mut l = Lod::new(0.0);
+        l.add_triangles(&[[0.0; 3]; 3], &[[0.0; 2]; 3], &[[0, 1, 2]], 0, "", "");
+        let good = Model { lods: vec![l.clone()] };
+        assert!(Model::read(&good.write()).is_ok());
+        l.faces[0].vertices[2].point = 7;
+        assert!(Model::read(&Model { lods: vec![l.clone()] }.write()).is_err());
+        l.faces[0].vertices[2].point = 2;
+        l.faces[0].count = 5;
+        assert!(Model::read(&Model { lods: vec![l] }.write()).is_err());
     }
 
     #[test]

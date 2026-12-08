@@ -46,38 +46,6 @@ pub struct Model {
     pub file: Option<std::path::PathBuf>,
 }
 
-struct Reader<'a> {
-    b: &'a [u8],
-    p: usize,
-}
-impl<'a> Reader<'a> {
-    fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
-        let e = self.p.checked_add(n).context("MLOD offset overflow")?;
-        let v = self.b.get(self.p..e).context("Truncated MLOD")?;
-        self.p = e;
-        Ok(v)
-    }
-    fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_le_bytes(self.bytes(4)?.try_into()?))
-    }
-    fn f32(&mut self) -> Result<f64> {
-        Ok(f32::from_le_bytes(self.bytes(4)?.try_into()?) as f64)
-    }
-    fn string(&mut self) -> Result<String> {
-        let mut v = Vec::new();
-        loop {
-            let b = self.bytes(1)?[0];
-            if b == 0 {
-                break;
-            }
-            v.push(b);
-            if v.len() > 65536 {
-                bail!("MLOD string too long")
-            }
-        }
-        Ok(String::from_utf8_lossy(&v).into_owned())
-    }
-}
 pub fn read_mlod(path: &Path) -> Result<Model> {
     let bytes = fs::read(path).with_context(|| format!("Cannot read {}", path.display()))?;
     parse_mlod(&bytes).with_context(|| format!("Invalid model {}", path.display()))
@@ -105,109 +73,27 @@ fn parse_mlod(bytes: &[u8]) -> Result<Model> {
         };
         return Err(NonMlod { format }.into());
     }
-    let mut r = Reader { b: bytes, p: 0 };
-    if r.bytes(4)? != b"MLOD" {
-        bail!("Expected MLOD P3D")
-    };
-    if r.u32()? != 257 {
-        bail!("Unsupported MLOD version");
-    }
-    let lods = r.u32()?;
-    if lods > 1000 {
-        bail!("Too many MLOD LODs")
-    }
-    let mut visual: Option<(Vec<Point>, Vec<Vec<usize>>)> = None;
-    let mut memory = HashMap::new();
-    let mut visual_resolution = f64::INFINITY;
-    for _ in 0..lods {
-        if r.bytes(4)? != b"P3DM" {
-            bail!("Unsupported MLOD LOD")
-        };
-        if r.u32()? != 28 || r.u32()? != 256 {
-            bail!("Unsupported P3DM version")
-        }
-        let nv = r.u32()? as usize;
-        let nn = r.u32()? as usize;
-        let nf = r.u32()? as usize;
-        let _flags = r.u32()?;
-        if nv > 2_000_000 || nf > 2_000_000 || nn > 2_000_000 {
-            bail!("MLOD exceeds limits")
-        }
-        let mut verts = Vec::with_capacity(nv);
-        for _ in 0..nv {
-            let x = r.f32()?;
-            let _y = r.f32()?;
-            let z = r.f32()?;
-            r.u32()?;
-            if !x.is_finite() || !z.is_finite() {
-                bail!("Non-finite vertex")
-            };
-            verts.push([x, z]);
-        }
-        r.bytes(nn * 12)?;
-        let mut faces = Vec::new();
-        for _ in 0..nf {
-            let n = r.u32()? as usize;
-            if !(3..=4).contains(&n) {
-                bail!("Unsupported MLOD polygon")
-            };
-            let mut f = Vec::new();
-            for i in 0..4 {
-                let vi = r.u32()? as usize;
-                r.bytes(12)?;
-                if i < n {
-                    if vi >= nv {
-                        bail!("Invalid vertex index")
-                    };
-                    f.push(vi)
-                }
-            }
-            r.u32()?;
-            r.string()?;
-            r.string()?;
-            faces.push(f);
-        }
-        if r.bytes(4)? != b"TAGG" {
-            bail!("Missing TAGG")
-        };
-        let mut selections = HashMap::new();
-        loop {
-            let active = r.bytes(1)?[0] != 0;
-            let name = r.string()?;
-            let len = r.u32()? as usize;
-            let payload = r.bytes(len)?;
-            if name == "#EndOfFile#" {
-                break;
-            };
-            if active && !name.starts_with('#') && len == nv + nf {
-                let chosen: Vec<_> = payload[..nv]
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, v)| **v != 0)
-                    .map(|(i, _)| verts[i])
-                    .collect();
-                if !chosen.is_empty() {
-                    let n = chosen.len() as f64;
-                    selections.insert(
-                        name.to_uppercase(),
-                        mul(chosen.into_iter().fold([0., 0.], add), 1. / n),
-                    );
-                }
-            }
-        }
-        let res = r.f32()?;
-        if res > 9e14 && res < 1.1e15 {
-            memory = selections;
-        }
-        if !faces.is_empty() && res < visual_resolution {
-            visual_resolution = res;
-            visual = Some((verts, faces));
-        }
-    }
-    let (verts, faces) = visual.context("No visual mesh in MLOD")?;
-    let triangles = faces
+    use forest_core::mlod;
+    let model = mlod::Model::read(bytes).map_err(anyhow::Error::msg)?;
+    let flat = |p: [f32; 3]| [p[0] as f64, p[2] as f64];
+    let memory: HashMap<String, Point> = model
+        .lods
         .iter()
-        .flat_map(|f| (1..f.len() - 1).map(|i| [verts[f[0]], verts[f[i]], verts[f[i + 1]]]))
+        .find(|l| (l.resolution / mlod::LOD_MEMORY - 1.).abs() < 0.1)
+        .map(|l| l.selection_centres().into_iter().map(|(name, p)| (name.to_uppercase(), flat(p))).collect())
+        .unwrap_or_default();
+    let visual = model.visual().context("No visual mesh in MLOD")?;
+    let verts: Vec<Point> = visual.points.iter().map(|p| flat(p.0)).collect();
+    if verts.iter().flatten().any(|c| !c.is_finite()) {
+        bail!("Non-finite vertex")
+    }
+    let triangles = visual
+        .faces
+        .iter()
+        .flat_map(|f| {
+            let c = f.corners();
+            (1..c.len() - 1).map(|i| [c[0], c[i], c[i + 1]].map(|v| verts[v.point as usize]))
+        })
         .collect();
     let center = mul(
         verts.iter().copied().fold([0., 0.], add),
@@ -288,60 +174,21 @@ mod tests {
     fn read_realistic_memory_connectors_instead_of_filename_length() {
         // Synthetic standard MLOD with a 6.25 m strip and four named ports.
         // This exercises binary parsing, selection weights and coordinate axes.
-        fn word(b: &mut Vec<u8>, v: u32) {
-            b.extend(v.to_le_bytes());
-        }
-        fn tag(b: &mut Vec<u8>, name: &str, data: &[u8]) {
-            b.push(1);
-            b.extend(name.as_bytes());
-            b.push(0);
-            word(b, data.len() as u32);
-            b.extend(data);
-        }
+        use forest_core::mlod;
         let verts = [
             [4.5f32, 0., 0.],
             [4.5, 0., 6.25],
             [-4.5, 0., 6.25],
             [-4.5, 0., 0.],
         ];
-        let mut b = b"MLOD".to_vec();
-        word(&mut b, 257);
-        word(&mut b, 2);
-        for memory in [false, true] {
-            b.extend(b"P3DM");
-            for v in [28, 256, 4, 0, if memory { 0 } else { 2 }, 0] {
-                word(&mut b, v);
-            }
-            for v in verts {
-                for n in v {
-                    b.extend(n.to_le_bytes());
-                }
-                word(&mut b, 0);
-            }
-            if !memory {
-                for face in [[0, 1, 2], [0, 2, 3]] {
-                    word(&mut b, 3);
-                    for vertex in face.into_iter().chain(std::iter::once(0)) {
-                        word(&mut b, vertex);
-                        for _ in 0..3 {
-                            word(&mut b, 0);
-                        }
-                    }
-                    word(&mut b, 0);
-                    b.extend([0, 0]);
-                }
-            }
-            b.extend(b"TAGG");
-            if memory {
-                for (name, index) in [("LB", 3), ("PB", 0), ("LE", 2), ("PE", 1)] {
-                    let mut weights = [0; 4];
-                    weights[index] = 1;
-                    tag(&mut b, name, &weights);
-                }
-            }
-            tag(&mut b, "#EndOfFile#", &[]);
-            b.extend((if memory { 1e15f32 } else { 0f32 }).to_le_bytes());
+        let mut visual = mlod::Lod::new(0.);
+        visual.add_triangles(&verts, &[[0.; 2]; 4], &[[0, 1, 2], [0, 2, 3]], 0, "", "");
+        let mut memory = mlod::Lod::new(mlod::LOD_MEMORY);
+        memory.add_points(&verts, 0);
+        for (name, index) in [("LB", 3), ("PB", 0), ("LE", 2), ("PE", 1)] {
+            memory.add_selection(name, &[index]);
         }
+        let mut b = mlod::Model { lods: vec![visual, memory] }.write();
         let model = parse_mlod(&b).unwrap();
         assert!((model.length - 6.25).abs() < 1e-8);
         assert_eq!(model.triangles.len(), 2);

@@ -52,7 +52,7 @@ impl ModelMesh {
                     s.positions.push(
                         *vertices
                             .get(v)
-                            .context("Nieprawidłowy indeks wierzchołka")?,
+                            .context("A face names a point the model does not have")?,
                     );
                     s.uvs.push(uv);
                 }
@@ -66,113 +66,24 @@ impl ModelMesh {
     }
 }
 
-struct Reader<'a> {
-    b: &'a [u8],
-    p: usize,
-}
-impl<'a> Reader<'a> {
-    fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
-        let s = self
-            .b
-            .get(self.p..self.p + n)
-            .context("Nieoczekiwany koniec pliku P3D")?;
-        self.p += n;
-        Ok(s)
-    }
-    fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_le_bytes(self.bytes(4)?.try_into()?))
-    }
-    fn f32(&mut self) -> Result<f32> {
-        Ok(f32::from_le_bytes(self.bytes(4)?.try_into()?))
-    }
-    fn string(&mut self) -> Result<String> {
-        let rest = self
-            .b
-            .get(self.p..)
-            .context("Nieoczekiwany koniec pliku P3D")?;
-        let n = rest
-            .iter()
-            .position(|&c| c == 0)
-            .context("Niezakończony napis w P3D")?;
-        let s = String::from_utf8_lossy(&rest[..n]).into_owned();
-        self.p += n + 1;
-        Ok(s)
-    }
-}
-
 type MlodFace = (Vec<(usize, [f32; 2])>, String, String);
 
 fn mlod(b: &[u8]) -> Result<ModelMesh> {
-    let mut r = Reader { b, p: 0 };
-    ensure!(
-        r.bytes(4)? == b"MLOD" && r.u32()? == 257,
-        "Nieobsługiwany MLOD"
-    );
-    let lods = r.u32()?;
-    ensure!(lods <= 1000, "Za dużo LOD w MLOD");
-    let mut best: Option<(f32, Vec<[f32; 3]>, Vec<MlodFace>)> = None;
-    for _ in 0..lods {
-        ensure!(r.bytes(4)? == b"P3DM", "Nieobsługiwany LOD MLOD");
-        r.bytes(8)?;
-        let (nv, nn, nf) = (r.u32()? as usize, r.u32()? as usize, r.u32()? as usize);
-        r.u32()?;
-        ensure!(
-            nv <= 2_000_000 && nn <= 2_000_000 && nf <= 2_000_000,
-            "MLOD przekracza limity"
-        );
-        let mut vertices = Vec::with_capacity(nv);
-        for _ in 0..nv {
-            vertices.push([r.f32()?, r.f32()?, r.f32()?]);
-            r.u32()?;
-        }
-        r.bytes(nn * 12)?;
-        let mut faces = Vec::with_capacity(nf);
-        for _ in 0..nf {
-            let n = r.u32()? as usize;
-            ensure!((3..=4).contains(&n), "Nieobsługiwany wielokąt MLOD");
-            let mut face = Vec::with_capacity(n);
-            for i in 0..4 {
-                let v = r.u32()? as usize;
-                r.u32()?;
-                let uv = [r.f32()?, r.f32()?];
-                if i < n {
-                    face.push((v, uv));
-                }
-            }
-            r.u32()?;
-            let texture = r.string()?;
-            let material = r.string()?;
-            faces.push((face, texture, material));
-        }
-        ensure!(r.bytes(4)? == b"TAGG", "Brak TAGG w MLOD");
-        loop {
-            r.bytes(1)?;
-            let name = r.string()?;
-            let len = r.u32()? as usize;
-            r.bytes(len)?;
-            if name == "#EndOfFile#" {
-                break;
-            }
-        }
-        let resolution = r.f32()?;
-        // Resolution LODs are below 1000; pick the most detailed one.
-        if !faces.is_empty() && resolution < 1000. && best.as_ref().is_none_or(|b| resolution < b.0)
-        {
-            best = Some((resolution, vertices, faces));
-        }
-    }
-    let (_, vertices, faces) = best.context("Brak widocznego LOD w MLOD")?;
-    ModelMesh::from_faces(&vertices, faces.into_iter())
+    let model = forest_core::mlod::Model::read(b).map_err(anyhow::Error::msg)?;
+    let lod = model.visual().context("The MLOD model has no visual LOD")?;
+    let vertices: Vec<[f32; 3]> = lod.points.iter().map(|p| p.0).collect();
+    let faces = lod.faces.iter().map(|f| (f.corners().iter().map(|v| (v.point as usize, v.uv)).collect(), f.texture.clone(), f.material.clone()));
+    ModelMesh::from_faces(&vertices, faces)
 }
 
 fn odol(b: &[u8]) -> Result<ModelMesh> {
     let lod = crate::odol::read(b, |i, _| i == 0)?
         .into_iter()
         .next()
-        .context("Brak LOD w ODOL")?;
+        .context("The ODOL model has no LOD")?;
     ensure!(
         lod.uvs.len() == lod.vertices.len(),
-        "Niezgodna liczba UV w ODOL"
+        "The ODOL model has not one UV per point"
     );
     let faces = lod.faces.iter().zip(&lod.face_textures).map(|(f, &t)| {
         let texture = lod.textures.get(t as usize).cloned().unwrap_or_default();
@@ -195,7 +106,7 @@ fn odol(b: &[u8]) -> Result<ModelMesh> {
 /// Reads the most detailed visual LOD of a P3D file.
 pub fn read(path: &Path) -> Result<ModelMesh> {
     let b =
-        std::fs::read(path).with_context(|| format!("Nie można odczytać {}", path.display()))?;
+        std::fs::read(path).with_context(|| format!("Cannot read {}", path.display()))?;
     parse(&b).with_context(|| path.display().to_string())
 }
 
@@ -206,7 +117,7 @@ pub fn parse(b: &[u8]) -> Result<ModelMesh> {
     } else if b.starts_with(b"ODOL") {
         odol(b)
     } else {
-        bail!("Nieznany format P3D")
+        bail!("Unknown P3D format")
     }
 }
 

@@ -18268,5 +18268,370 @@
   "pl": "To, co stawia event, jest rysowane jako model przy każdym spawnie, w kolorze spawnów eventów: każdy obiekt jego grupy, a bez grupy obiekt, który spawnuje najczęściej (auto, wrak). Model wynika z klasy w configach dysku roboczego. Widok 2D pokazuje ich obrysy.",
   "de": "Was ein Event platziert, wird an jedem Spawn als Modell in der Farbe der Event-Spawns gezeichnet: jedes Objekt seiner Gruppe, sonst das Objekt, das es am häufigsten spawnt (das Auto, das Wrack). Das Modell ergibt sich aus der Klasse in den Configs des Arbeitslaufwerks. Die 2D-Ansicht zeigt ihre Umrisse.",
   "ru": "То, что ставит событие, рисуется моделью на каждом спавне в цвете спавнов событий: каждый объект его группы, а без группы — объект, который оно спавнит чаще всего (машина, обломки). Модель берётся по классу из конфигов рабочего диска. Вид 2D показывает их контуры."
+ },
+ "3D models": {
+  "de": "3D-Modelle",
+  "pl": "Modele 3D",
+  "ru": "3D-модели"
+ },
+ "A double click on a kit opens it for editing.": {
+  "de": "Ein Doppelklick auf einen Bausatz öffnet ihn zum Bearbeiten.",
+  "pl": "Dwuklik na zestawie otwiera go do edycji.",
+  "ru": "Двойной щелчок по набору открывает его для правки."
+ },
+ "Bridge kit": {
+  "de": "Brückenbausatz",
+  "pl": "Zestaw mostu",
+  "ru": "Набор моста"
+ },
+ "Bridge kit of your own models": {
+  "de": "Brückenbausatz aus eigenen Modellen",
+  "pl": "Zestaw mostu z własnych modeli",
+  "ru": "Набор моста из своих моделей"
+ },
+ "Built-in bridge": {
+  "de": "Eingebaute Brücke",
+  "pl": "Wbudowany most",
+  "ru": "Встроенный мост"
+ },
+ "Bullets stopped like": {
+  "de": "Hält Kugeln auf wie",
+  "pl": "Zatrzymuje kule jak",
+  "ru": "Останавливает пули как"
+ },
+ "Choose a file: FBX, OBJ, glTF or P3D as Object Builder saves it (MLOD)": {
+  "de": "Datei wählen: FBX, OBJ, glTF oder P3D, wie Object Builder es speichert (MLOD)",
+  "pl": "Wybierz plik: FBX, OBJ, glTF albo P3D zapisany przez Object Builder (MLOD)",
+  "ru": "Выберите файл: FBX, OBJ, glTF или P3D в том виде, как его сохраняет Object Builder (MLOD)"
+ },
+ "Choose the file of the span to begin.": {
+  "de": "Wähle zuerst die Datei des Brückenfelds.",
+  "pl": "Na początek wybierz plik przęsła.",
+  "ru": "Для начала выберите файл пролёта."
+ },
+ "Delete this kit from the library? Projects that use it keep their own copy.": {
+  "de": "Diesen Bausatz aus der Bibliothek löschen? Projekte, die ihn nutzen, behalten ihre eigene Kopie.",
+  "pl": "Usunąć ten zestaw z biblioteki? Projekty, które go używają, mają własną kopię.",
+  "ru": "Удалить этот набор из библиотеки? Проекты, которые его используют, сохранят свою копию."
+ },
+ "Driven on like": {
+  "de": "Befahren wie",
+  "pl": "Jeździ się po nim jak po",
+  "ru": "Ездят по нему как по"
+ },
+ "Edit the kit...": {
+  "de": "Bausatz bearbeiten...",
+  "pl": "Edytuj zestaw...",
+  "ru": "Изменить набор..."
+ },
+ "Further LODs": {
+  "de": "Weitere LODs",
+  "pl": "Dalsze LOD-y",
+  "ru": "Дальние LOD"
+ },
+ "How many simpler LODs to make for parts whose files have none.": {
+  "de": "Wie viele einfachere LODs für Teile erstellt werden, deren Dateien keine haben.",
+  "pl": "Ile prostszych LOD-ów zrobić dla części, których pliki ich nie mają.",
+  "ru": "Сколько упрощённых LOD сделать для частей, в файлах которых их нет."
+ },
+ "Kits of your own models": {
+  "de": "Bausätze aus eigenen Modellen",
+  "pl": "Zestawy z własnych modeli",
+  "ru": "Наборы из своих моделей"
+ },
+ "Leave it out": {
+  "de": "Weglassen",
+  "pl": "Pomiń",
+  "ru": "Не использовать"
+ },
+ "Made of the parts of the kit: its spans are laid along the road, piers stand where they meet.": {
+  "de": "Aus den Teilen des Bausatzes: Die Brückenfelder liegen entlang der Straße, Pfeiler stehen, wo sie sich treffen.",
+  "pl": "Zbudowany z części zestawu: przęsła leżą wzdłuż drogi, a filary stoją tam, gdzie się łączą.",
+  "ru": "Собран из частей набора: пролёты лежат вдоль дороги, опоры стоят там, где они сходятся."
+ },
+ "Making the kit...": {
+  "de": "Bausatz wird erstellt...",
+  "pl": "Tworzenie zestawu...",
+  "ru": "Создание набора..."
+ },
+ "My stone bridge": {
+  "de": "Meine Steinbrücke",
+  "pl": "Mój kamienny most",
+  "ru": "Мой каменный мост"
+ },
+ "Name meshes UCX_ for collision, _LOD1, _LOD2 for further LODs and roadway for what is driven on; empties LB, PB, LE and PE mark the ends of the road. Whatever is missing is made.": {
+  "de": "Benenne Meshes UCX_ für Kollision, _LOD1, _LOD2 für weitere LODs und roadway für die Fahrbahn; Empties LB, PB, LE und PE markieren die Enden der Straße. Was fehlt, wird erzeugt.",
+  "pl": "Nazwij siatki UCX_ dla kolizji, _LOD1, _LOD2 dla dalszych LOD-ów i roadway dla tego, po czym się jeździ; puste obiekty LB, PB, LE i PE oznaczają końce drogi. Czego brakuje, zostanie zrobione.",
+  "ru": "Называйте сетки UCX_ для коллизии, _LOD1, _LOD2 для дальних LOD и roadway для проезжей части; пустышки LB, PB, LE и PE отмечают концы дороги. Чего нет, будет создано."
+ },
+ "New bridge kit...": {
+  "de": "Neuer Brückenbausatz...",
+  "pl": "Nowy zestaw mostu...",
+  "ru": "Новый набор моста..."
+ },
+ "Normal maps made for DirectX (Unreal)": {
+  "de": "Normal Maps für DirectX (Unreal)",
+  "pl": "Mapy normalnych pod DirectX (Unreal)",
+  "ru": "Карты нормалей для DirectX (Unreal)"
+ },
+ "Parts": {
+  "de": "Teile",
+  "pl": "Części",
+  "ru": "Части"
+ },
+ "Road {0} m wide and {1} m high": {
+  "de": "Straße {0} m breit und {1} m hoch",
+  "pl": "Droga o szerokości {0} m na wysokości {1} m",
+  "ru": "Дорога шириной {0} м на высоте {1} м"
+ },
+ "Save to the library": {
+  "de": "In der Bibliothek speichern",
+  "pl": "Zapisz w bibliotece",
+  "ru": "Сохранить в библиотеке"
+ },
+ "Select a generated road first.": {
+  "de": "Wähle zuerst eine generierte Straße.",
+  "pl": "Najpierw zaznacz generowaną drogę.",
+  "ru": "Сначала выберите сгенерированную дорогу."
+ },
+ "Shown as a short bridge over a dip, as the generator lays it.": {
+  "de": "Als kurze Brücke über einer Senke gezeigt, wie der Generator sie legt.",
+  "pl": "Pokazany jako krótki most nad zagłębieniem, tak jak układa go generator.",
+  "ru": "Показан как короткий мост через низину, так, как его кладёт генератор."
+ },
+ "Span {0} m long": {
+  "de": "Brückenfeld {0} m lang",
+  "pl": "Przęsło o długości {0} m",
+  "ru": "Пролёт длиной {0} м"
+ },
+ "The kit was saved to the library.": {
+  "de": "Der Bausatz wurde in der Bibliothek gespeichert.",
+  "pl": "Zestaw zapisano w bibliotece.",
+  "ru": "Набор сохранён в библиотеке."
+ },
+ "Use for the selected road": {
+  "de": "Für die gewählte Straße verwenden",
+  "pl": "Użyj dla zaznaczonej drogi",
+  "ru": "Использовать для выбранной дороги"
+ },
+ "{0} (library)": {
+  "de": "{0} (Bibliothek)",
+  "pl": "{0} (biblioteka)",
+  "ru": "{0} (библиотека)"
+ },
+ "{0} m wide, {1} m high": {
+  "de": "{0} m breit, {1} m hoch",
+  "pl": "szerokość {0} m, wysokość {1} m",
+  "ru": "ширина {0} м, высота {1} м"
+ },
+ "Span": {
+  "de": "Brückenfeld",
+  "pl": "Przęsło",
+  "ru": "Пролёт"
+ },
+ "Pier": {
+  "de": "Pfeiler",
+  "pl": "Filar",
+  "ru": "Опора"
+ },
+ "End of the bridge": {
+  "de": "Brückenende",
+  "pl": "Przyczółek",
+  "ru": "Устой моста"
+ },
+ "A length of bridge with its road on top, laid along the road. Spans are laid one after another and bent with the road.": {
+  "de": "Ein Stück Brücke mit der Straße darauf, entlang der Straße gelegt. Brückenfelder liegen hintereinander und biegen sich mit der Straße.",
+  "pl": "Odcinek mostu z drogą na górze, ułożony wzdłuż drogi. Przęsła leżą jedno za drugim i wyginają się razem z drogą.",
+  "ru": "Участок моста с дорогой сверху, уложенный вдоль дороги. Пролёты кладутся один за другим и изгибаются вместе с дорогой."
+ },
+ "Where the bridge meets the bank: its start on the bank, its end where the first span begins. Laid at both ends. May be left out.": {
+  "de": "Wo die Brücke auf das Ufer trifft: Anfang am Ufer, Ende dort, wo das erste Brückenfeld beginnt. An beiden Enden gelegt. Kann weggelassen werden.",
+  "pl": "Miejsce, gdzie most styka się z brzegiem: jego początek na brzegu, koniec tam, gdzie zaczyna się pierwsze przęsło. Stawiany na obu końcach. Można go pominąć.",
+  "ru": "Место, где мост встречается с берегом: начало на берегу, конец там, где начинается первый пролёт. Ставится на обоих концах. Можно не использовать."
+ },
+ "What holds the spans up, drawn under the span as it stands under it. Stands where two spans meet and reaches down to the ground. May be left out.": {
+  "de": "Was die Brückenfelder trägt, unter dem Brückenfeld gezeichnet, so wie es darunter steht. Steht, wo zwei Brückenfelder sich treffen, und reicht bis zum Boden. Kann weggelassen werden.",
+  "pl": "To, co podtrzymuje przęsła, narysowane pod przęsłem tak, jak pod nim stoi. Stoi tam, gdzie łączą się dwa przęsła, i sięga do gruntu. Można go pominąć.",
+  "ru": "То, что держит пролёты, нарисованное под пролётом так, как стоит под ним. Стоит там, где сходятся два пролёта, и доходит до земли. Можно не использовать."
+ },
+ "Asphalt": {
+  "de": "Asphalt",
+  "pl": "Asfalt",
+  "ru": "Асфальт"
+ },
+ "Stone": {
+  "de": "Stein",
+  "pl": "Kamień",
+  "ru": "Камень"
+ },
+ "Wooden planks": {
+  "de": "Holzbretter",
+  "pl": "Deski",
+  "ru": "Деревянные доски"
+ },
+ "Thick metal": {
+  "de": "Dickes Metall",
+  "pl": "Gruby metal",
+  "ru": "Толстый металл"
+ },
+ "Gravel": {
+  "de": "Kies",
+  "pl": "Żwir",
+  "ru": "Гравий"
+ },
+ "Bricks": {
+  "de": "Ziegel",
+  "pl": "Cegły",
+  "ru": "Кирпич"
+ },
+ "Wood": {
+  "de": "Holz",
+  "pl": "Drewno",
+  "ru": "Дерево"
+ },
+ "Iron": {
+  "de": "Eisen",
+  "pl": "Żelazo",
+  "ru": "Железо"
+ },
+ "Metal plate": {
+  "de": "Metallplatte",
+  "pl": "Blacha",
+  "ru": "Металлический лист"
+ },
+ "A length of tunnel with its road inside, laid along the road. Tubes are laid one after another through the hill and bent with the road; the ground is taken out round them.": {
+  "de": "Ein Tunnelstück mit der Straße darin, entlang der Straße gelegt. Röhren werden nacheinander durch den Hügel gelegt und mit der Straße gebogen; das Gelände um sie wird entfernt.",
+  "pl": "Odcinek tunelu z drogą w środku, układany wzdłuż drogi. Rury są układane jedna za drugą przez wzgórze i wyginane razem z drogą; teren wokół nich jest usuwany.",
+  "ru": "Участок тоннеля с дорогой внутри, укладывается вдоль дороги. Трубы укладываются одна за другой сквозь холм и изгибаются вместе с дорогой; земля вокруг них убирается."
+ },
+ "Bridge": {
+  "de": "Brücke",
+  "pl": "Most",
+  "ru": "Мост"
+ },
+ "Built-in tunnel": {
+  "de": "Eingebauter Tunnel",
+  "pl": "Wbudowany tunel",
+  "ru": "Встроенный тоннель"
+ },
+ "Choose the file of the tube to begin.": {
+  "de": "Wähle die Datei der Röhre, um zu beginnen.",
+  "pl": "Wybierz plik rury, aby zacząć.",
+  "ru": "Выберите файл трубы, чтобы начать."
+ },
+ "Made of the parts of the kit: its tubes are laid through the hill, its portals stand at both ends.": {
+  "de": "Aus den Teilen des Bausatzes: Die Röhren werden durch den Hügel gelegt, die Portale stehen an beiden Enden.",
+  "pl": "Zbudowany z części zestawu: rury są układane przez wzgórze, portale stoją na obu końcach.",
+  "ru": "Собран из частей набора: трубы укладываются сквозь холм, порталы стоят на обоих концах."
+ },
+ "My concrete tunnel": {
+  "de": "Mein Betontunnel",
+  "pl": "Mój betonowy tunel",
+  "ru": "Мой бетонный тоннель"
+ },
+ "New tunnel kit...": {
+  "de": "Neuer Tunnelbausatz...",
+  "pl": "Nowy zestaw tunelu...",
+  "ru": "Новый набор тоннеля..."
+ },
+ "Portal": {
+  "de": "Portal",
+  "pl": "Portal",
+  "ru": "Портал"
+ },
+ "Shown as a short tunnel on flat ground, as the generator lays it.": {
+  "de": "Als kurzer Tunnel auf flachem Gelände gezeigt, so wie der Generator ihn legt.",
+  "pl": "Pokazany jako krótki tunel na płaskim terenie, tak jak układa go generator.",
+  "ru": "Показан как короткий тоннель на ровной земле, так, как его укладывает генератор."
+ },
+ "The entrance: its start outside, its end where the first tube begins. Laid at both ends. May be left out: the tunnel then gets a wall of its own there.": {
+  "de": "Die Einfahrt: ihr Anfang draußen, ihr Ende dort, wo die erste Röhre beginnt. An beiden Enden gelegt. Kann fehlen: Der Tunnel bekommt dort dann eine eigene Mauer.",
+  "pl": "Wjazd: jego początek na zewnątrz, koniec tam, gdzie zaczyna się pierwsza rura. Kładziony na obu końcach. Można go pominąć: wtedy tunel dostaje tam własny mur.",
+  "ru": "Въезд: его начало снаружи, конец там, где начинается первая труба. Ставится на обоих концах. Можно не указывать: тогда тоннель получит там собственную стену."
+ },
+ "Tube": {
+  "de": "Röhre",
+  "pl": "Rura",
+  "ru": "Труба"
+ },
+ "Tube {0} m long": {
+  "de": "Röhre {0} m lang",
+  "pl": "Rura ma {0} m długości",
+  "ru": "Труба длиной {0} м"
+ },
+ "Tunnel": {
+  "de": "Tunnel",
+  "pl": "Tunel",
+  "ru": "Тоннель"
+ },
+ "Tunnel kit": {
+  "de": "Tunnelbausatz",
+  "pl": "Zestaw tunelu",
+  "ru": "Набор тоннеля"
+ },
+ "Tunnel kit of your own models": {
+  "de": "Tunnelbausatz aus eigenen Modellen",
+  "pl": "Zestaw tunelu z własnych modeli",
+  "ru": "Набор тоннеля из своих моделей"
+ },
+ "Tunnels": {
+  "de": "Tunnel",
+  "pl": "Tunele",
+  "ru": "Тоннели"
+ },
+ "Make a kit": {
+  "de": "Bausatz erstellen",
+  "pl": "Zrób zestaw",
+  "ru": "Создать набор"
+ },
+ "Bridge...": {
+  "de": "Brücke...",
+  "pl": "Most...",
+  "ru": "Мост..."
+ },
+ "How many times bigger the parts are than in their files. 1 when the model was made in metres; set more for models made smaller, such as game tiles.": {
+  "de": "Wie viel Mal größer die Teile als in ihren Dateien sind. 1, wenn das Modell in Metern gebaut ist; mehr für kleiner gebaute Modelle, etwa Spielkacheln.",
+  "pl": "Ile razy większe są części niż w swoich plikach. 1, gdy model zrobiono w metrach; więcej dla modeli zrobionych mniejszymi, np. kafelków z gier.",
+  "ru": "Во сколько раз части больше, чем в своих файлах. 1, если модель сделана в метрах; больше для моделей, сделанных меньше, например игровых плиток."
+ },
+ "Tunnel...": {
+  "de": "Tunnel...",
+  "pl": "Tunel...",
+  "ru": "Тоннель..."
+ },
+ "Only a P3D as Object Builder saves it (MLOD) can be a part of a kit. This model is binarised (ODOL).": {
+  "de": "Nur ein P3D, wie Object Builder es speichert (MLOD), kann Teil eines Bausatzes sein. Dieses Modell ist binarisiert (ODOL).",
+  "pl": "Częścią zestawu może być tylko P3D zapisany przez Object Builder (MLOD). Ten model jest zbinaryzowany (ODOL).",
+  "ru": "Частью набора может быть только P3D в том виде, как его сохраняет Object Builder (MLOD). Эта модель бинаризована (ODOL)."
+ },
+ "The road surface of the kit's models instead of the road's own.": {
+  "de": "Die Fahrbahn aus den Modellen des Bausatzes statt der Fahrbahn der Straße.",
+  "pl": "Nawierzchnia z modeli zestawu zamiast nawierzchni drogi.",
+  "ru": "Покрытие из моделей набора вместо собственного покрытия дороги."
+ },
+ "For a bridge hanging from cables: drawn standing over the road, its legs beside it. Two stand on the bridge and the editor hangs the cables between them; empties LC and PC mark where the cables lie on it. May be left out.": {
+  "de": "Für eine Brücke, die an Seilen hängt: stehend über der Straße gezeichnet, die Beine neben ihr. Zwei stehen auf der Brücke, und der Editor hängt die Seile zwischen sie; die Empties LC und PC markieren, wo die Seile auf ihm liegen. Kann weggelassen werden.",
+  "pl": "Do mostu wiszącego na linach: narysowany tak, jak stoi nad drogą, z nogami obok niej. Na moście stoją dwa, a edytor wiesza między nimi liny; puste obiekty LC i PC wyznaczają, gdzie liny na nim leżą. Można go pominąć.",
+  "ru": "Для моста, висящего на тросах: нарисован стоящим над дорогой, его опоры по бокам от неё. На мосту стоят два, и редактор натягивает между ними тросы; пустые объекты LC и PC отмечают, где тросы лежат на нём. Можно не указывать."
+ },
+ "Pylons at": {
+  "de": "Pylone bei",
+  "pl": "Pylony w",
+  "ru": "Пилоны на"
+ },
+ "Where the two pylons stand, in hundredths of the bridge's length from each end. The cables hang between them and go down to blocks past both ends. Looks right on a straight road.": {
+  "de": "Wo die beiden Pylone stehen, in Hundertsteln der Brückenlänge von jedem Ende. Die Seile hängen zwischen ihnen und führen zu Blöcken hinter beiden Enden hinab. Sieht auf einer geraden Straße richtig aus.",
+  "pl": "Gdzie stoją dwa pylony, w setnych częściach długości mostu od każdego końca. Liny wiszą między nimi i schodzą do bloków za oboma końcami. Dobrze wygląda na prostej drodze.",
+  "ru": "Где стоят два пилона, в сотых долях длины моста от каждого конца. Тросы висят между ними и спускаются к блокам за обоими концами. Хорошо смотрится на прямой дороге."
+ },
+ "Cables": {
+  "de": "Seile",
+  "pl": "Liny",
+  "ru": "Тросы"
+ },
+ "Pylon": {
+  "de": "Pylon",
+  "pl": "Pylon",
+  "ru": "Пилон"
  }
 }

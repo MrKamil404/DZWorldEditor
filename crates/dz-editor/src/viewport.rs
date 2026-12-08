@@ -6845,6 +6845,28 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "experimental" => app.settings.experimental = arg == "1",
         // Generated roads: `netsys generated|classic` switches the Roads panel, `net <type> x z x z ...`
         // lays a road through the points, joining nodes already within 2 m.
+        // Kits: `kit new|newtunnel|<library file>` opens the kit window, `kitpart <role> <file>`
+        // gives it a part, `kitsave` saves it to the library; `bridgepick <kind>` shows a kind of
+        // bridge or tunnel in the content browser, `netkit <kind>` makes the first generated road
+        // a bridge or tunnel of it (a kit of the library as `kit:<file>`, a built-in tunnel as
+        // `tunnel:<kind>`).
+        "kit" => crate::kits_ui::open_window(app, (arg != "new" && arg != "newtunnel").then_some(arg.as_str()), arg == "newtunnel"),
+        "kitpart" => {
+            if let Some((role, file)) = arg.split_once(' ') {
+                crate::kits_ui::set_part(app, role, file);
+            }
+        }
+        "kitsave" => crate::kits_ui::save(app),
+        "bridgepick" => {
+            let category = if crate::kits_ui::is_tunnel(app, &arg) { crate::asset_browser::TUNNELS } else { crate::asset_browser::BRIDGES };
+            app.browser.go(crate::asset_browser::Source::Category(crate::asset_browser::Group::BuiltInPresets, category));
+            app.browser.selected = vec![crate::asset_browser::Pick::Bridge(arg.clone())];
+        }
+        "netkit" => {
+            app.net.selected_edge = app.doc.as_ref().and_then(|d| d.world.road_net.edges.first()).map(|e| e.id);
+            app.line.action = LineAction::Edit;
+            crate::kits_ui::use_for_selected(app, &arg);
+        }
         "netsys" => app.net.system = if arg == "generated" { crate::road_net_ui::RoadSystem::Generated } else { crate::road_net_ui::RoadSystem::Classic },
         "net" => {
             if let Some(doc) = &mut app.doc {

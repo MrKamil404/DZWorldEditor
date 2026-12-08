@@ -24,6 +24,7 @@
 pub mod bed;
 pub mod bridge;
 pub mod junction;
+pub mod kit;
 pub mod marks;
 pub mod packing;
 pub mod rail;
@@ -1614,7 +1615,7 @@ pub fn pieces(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Opti
         }
     };
     let since = textures.map(|t| t.start());
-    let mut out = bridge::pieces(net, &lay, &packed_styles, ground, map_id);
+    let mut out = bridge::pieces(net, &lay, &packed_styles, textures, ground, map_id);
     out.iter_mut().for_each(|p| {
         p.part = packing::Part::Bridges;
         attach_extra(p);

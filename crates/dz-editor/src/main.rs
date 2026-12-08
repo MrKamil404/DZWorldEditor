@@ -13,6 +13,7 @@ mod deleting;
 mod exporting;
 mod forest_tool;
 mod i18n;
+mod kits_ui;
 mod icons;
 mod keys;
 mod layout;

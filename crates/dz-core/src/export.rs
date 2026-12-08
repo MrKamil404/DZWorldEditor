@@ -593,17 +593,8 @@ pub struct TbGeneratedRoads {
 fn mlod_bounds(path: &Path) -> Option<([f32; 3], [f32; 3], [f32; 3])> {
     let bytes = std::fs::read(path).ok()?;
     let m = forest_core::mlod::Model::read(&bytes).ok()?;
-    let visual = m.lods.iter().filter(|l| l.resolution < 1000.0 && !l.points.is_empty()).min_by(|a, b| a.resolution.total_cmp(&b.resolution))?;
-    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-    for (p, _) in &visual.points {
-        for k in 0..3 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
-        }
-    }
-    if !lo[0].is_finite() {
-        return None;
-    }
+    let visual = m.lods.iter().filter(|l| l.is_visual() && !l.points.is_empty()).min_by(|a, b| a.resolution.total_cmp(&b.resolution))?;
+    let (lo, hi) = visual.bounds()?;
     Some((lo, hi, [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5]))
 }
 

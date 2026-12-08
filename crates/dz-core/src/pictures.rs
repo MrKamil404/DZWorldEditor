@@ -4,6 +4,9 @@
 //! carries the pictures the other side has not got; the same name is always the same picture,
 //! so they never clash), and a build packs it into the map. A marking names it as
 //! `project:<name>`; other names are paths on the work drive or on this computer.
+//!
+//! Kits of one's own models (`road_net::kit`) are kept the same way, in a folder of their own
+//! (`kits\`), and a bridge names its kit as `kit:<name>`.
 
 use anyhow::{bail, Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,18 +65,36 @@ pub fn import(pictures: &mut Pictures, file: &Path) -> Result<String> {
     if !EXTENSIONS.contains(&ext.as_str()) {
         bail!("{} is not a picture the editor reads ({})", file.display(), EXTENSIONS.join(", "));
     }
-    let stem: String = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default().chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).take(40).collect();
-    let name = format!("{}-{:08x}.{ext}", if stem.is_empty() { "picture" } else { &stem }, hash(&bytes));
-    if decode(&name, &bytes).is_none() {
+    let stem = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    if decode(&format!("x.{ext}"), &bytes).is_none() {
         bail!("{} cannot be read as a picture", file.display());
     }
+    Ok(format!("{PREFIX}{}", keep(pictures, &stem, &ext, bytes)))
+}
+
+/// Keeps the file `bytes` in the project as `<stem>-<hash>.<ext>` and gives that name. The same
+/// file kept again is the same one.
+pub fn keep(pictures: &mut Pictures, stem: &str, ext: &str, bytes: Vec<u8>) -> String {
+    let stem: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).take(40).collect();
+    let name = format!("{}-{:08x}.{ext}", if stem.is_empty() { "picture" } else { &stem }, hash(&bytes));
     pictures.entry(name.clone()).or_insert_with(|| Arc::new(bytes));
-    Ok(format!("{PREFIX}{name}"))
+    name
+}
+
+/// The folder of the project a file kept in it is in: kits of one's own models (`.dzkit`) have
+/// their own, which older versions do not clear out when they save.
+fn folder_of(name: &str) -> &'static str {
+    if name.to_ascii_lowercase().ends_with(&format!(".{}", crate::road_net::kit::EXTENSION)) {
+        crate::road_net::kit::DIR
+    } else {
+        DIR
+    }
 }
 
 /// The pictures the project's road markings, custom markings and custom entry lines use.
 pub fn used(net: &crate::road_net::RoadNet) -> BTreeSet<String> {
     let mut out: BTreeSet<String> = net.edges.iter().flat_map(|e| e.marks.iter()).filter_map(|m| name_in(&m.kind)).map(str::to_string).collect();
+    out.extend(crate::road_net::kit::used(net));
     for e in &net.edges {
         for s in [&e.custom_mark_a, &e.custom_mark_b] {
             if let Some(n) = name_in(s) {
@@ -108,28 +129,30 @@ pub fn used_in_world(w: &crate::world::World) -> BTreeSet<String> {
 /// Writes the pictures named in `keep` into the project folder `dir`, and takes away the files
 /// of the others (pictures no longer used).
 pub fn save(pictures: &Pictures, keep: &BTreeSet<String>, dir: &Path) -> Result<()> {
-    let folder = dir.join(DIR);
-    let wanted: Vec<(&String, &Arc<Vec<u8>>)> = pictures.iter().filter(|(n, _)| keep.contains(*n)).collect();
-    if !wanted.is_empty() {
-        std::fs::create_dir_all(&folder)?;
-    }
-    for (name, bytes) in &wanted {
-        let file = folder.join(name);
-        // A name is always the same picture: one already there is kept.
-        if !file.is_file() {
-            crate::fsutil::atomic_write(&file, bytes)?;
+    for folder_name in [DIR, crate::road_net::kit::DIR] {
+        let folder = dir.join(folder_name);
+        let wanted: Vec<(&String, &Arc<Vec<u8>>)> = pictures.iter().filter(|(n, _)| keep.contains(*n) && folder_of(n) == folder_name).collect();
+        if !wanted.is_empty() {
+            std::fs::create_dir_all(&folder)?;
         }
-    }
-    if let Ok(rd) = std::fs::read_dir(&folder) {
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            if e.path().is_file() && !keep.contains(&name) {
-                let _ = std::fs::remove_file(e.path());
+        for (name, bytes) in &wanted {
+            let file = folder.join(name);
+            // A name is always the same file: one already there is kept.
+            if !file.is_file() {
+                crate::fsutil::atomic_write(&file, bytes)?;
             }
         }
-    }
-    if wanted.is_empty() {
-        let _ = std::fs::remove_dir(&folder);
+        if let Ok(rd) = std::fs::read_dir(&folder) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if e.path().is_file() && !keep.contains(&name) {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+        if wanted.is_empty() {
+            let _ = std::fs::remove_dir(&folder);
+        }
     }
     Ok(())
 }
@@ -137,8 +160,8 @@ pub fn save(pictures: &Pictures, keep: &BTreeSet<String>, dir: &Path) -> Result<
 /// The pictures in the project folder `dir`.
 pub fn load(dir: &Path) -> Pictures {
     let mut out = Pictures::new();
-    if let Ok(rd) = std::fs::read_dir(dir.join(DIR)) {
-        for e in rd.flatten() {
+    for folder in [DIR, crate::road_net::kit::DIR] {
+        for e in std::fs::read_dir(dir.join(folder)).into_iter().flatten().flatten() {
             if let Ok(bytes) = std::fs::read(e.path()) {
                 out.insert(e.file_name().to_string_lossy().to_string(), Arc::new(bytes));
             }
