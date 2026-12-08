@@ -1190,7 +1190,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                             doc.history.push(t("Level crossings"), Change::RoadNet(before));
                         }
                         let mut signs = !e.no_crossing_signs;
-                        if ui.checkbox(&mut signs, t("Railway crossing signs")).on_hover_text(t("St Andrew's crosses of the game on the right of the road before each level crossing. Where you set a railway crossing sign yourself, it stands alone.")).changed() {
+                        if ui.checkbox(&mut signs, t("Railway crossing signs")).on_hover_text(t("St Andrew's crosses of the game on the right of the road before each level crossing, and the posts 80, 160 and 240 m before it where the road runs that far. Where you set such a sign yourself, it stands alone.")).changed() {
                             let before = doc.world.road_net.clone();
                             doc.world.road_net.edges.iter_mut().filter(|x| parts.contains(&x.id)).for_each(|x| x.no_crossing_signs = !signs);
                             doc.history.push(t("Railway crossing signs"), Change::RoadNet(before));

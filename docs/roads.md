@@ -199,7 +199,8 @@ road follows any curve and roads meet at any angle.
   roads come up on a concrete approach instead, and the road ends before it; **Level
   crossings** in the Selected road panel chooses this for each road (Automatic, Concrete
   approach, The road comes up). The game's railway crossing signs (St Andrew's crosses) stand
-  on the right of the road before every level crossing by themselves; **Railway crossing
+  on the right of the road before every level crossing by themselves, with the posts 80, 160
+  and 240 m before it where the road runs that far; **Railway crossing
   signs** in the same panel turns them off for a road, and a crossing sign you set yourself
   stands alone.
 * **Switches**: where railways meet, the two that run on most straight are the line, and the

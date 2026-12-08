@@ -508,7 +508,8 @@ const CROSSING_SIGN_BACK: f64 = 3.0;
 
 /// The railway crossing signs (St Andrew's crosses) that stand by themselves where roads cross
 /// railways: on the right of each way the road comes to the track, a little before it, the
-/// main one by paved roads and the minor one by the others. None where the road is set not to
+/// main one by paved roads and the minor one by the others, and the posts 80, 160 and 240 m
+/// before it (`sign_railcross_*m`, G-1) where the road runs that far to it. None where the road is set not to
 /// have them (`no_crossing_signs`), or where a railway crossing sign of the road already stands
 /// close by (`signs`, as placed).
 pub fn crossing_signs(net: &RoadNet, lay: &Layout, signs: &[PlacedSign]) -> Vec<PlacedSign> {
@@ -530,23 +531,27 @@ pub fn crossing_signs(net: &RoadNet, lay: &Layout, signs: &[PlacedSign]) -> Vec<
         }
         seen.push(key);
         let paved = styles.get(&edge.family).map_or_else(|| super::junction::paved(&edge.family), |s| s.paved);
+        let posts = ["sign_railcross_80m", "sign_railcross_160m", "sign_railcross_240m"].map(preset_model);
         let model = preset_model(if paved { "dz\\structures\\signs\\misc\\sign_rail_crossing25.p3d" } else { "dz\\structures\\signs\\misc\\sign_rail_crossing_minor.p3d" });
-        // Coming along the road (1) and against it (-1).
+        // Coming along the road (1) and against it (-1): the cross before the track, and the
+        // posts that count down to it (G-1a, b, c) where the road runs that far to it.
+        let signs_of = [(model.as_str(), c.road_half_span + CROSSING_SIGN_BACK, "sign_rail_crossing"), (posts[0].as_str(), 80.0, "sign_railcross_80m"), (posts[1].as_str(), 160.0, "sign_railcross_160m"), (posts[2].as_str(), 240.0, "sign_railcross_240m")];
         for way in [1.0, -1.0] {
-            let s = c.road_s - way * (c.road_half_span + CROSSING_SIGN_BACK);
-            if s < shape.from || s > shape.to {
-                continue;
+            for &(model, back_m, kind) in &signs_of {
+                let s = c.road_s - way * back_m;
+                if s < shape.from || s > shape.to {
+                    continue;
+                }
+                let (p, h) = shape.curve.at(s);
+                let back = mul(h, -way);
+                let at = add(p, mul(left(back), shape.half + 0.6));
+                let near = |q: &PlacedSign| q.model.to_ascii_lowercase().contains(kind) && super::len(sub([q.x as f64, q.z as f64], at)) < 8.0;
+                if signs.iter().any(near) || out.iter().any(near) {
+                    continue;
+                }
+                let yaw = (-back[0]).atan2(-back[1]).to_degrees() + default_turn(model) as f64;
+                out.push(PlacedSign { model: model.to_string(), x: at[0] as f32, z: at[1] as f32, elevation: 0.0, yaw: yaw.rem_euclid(360.0) as f32 });
             }
-            let (p, h) = shape.curve.at(s);
-            let driving = mul(h, way);
-            let back = mul(driving, -1.0);
-            let at = add(p, mul(left(back), shape.half + 0.6));
-            let near = |q: &PlacedSign| q.model.to_ascii_lowercase().contains("sign_rail_crossing") && super::len(sub([q.x as f64, q.z as f64], at)) < 8.0;
-            if signs.iter().any(near) || out.iter().any(near) {
-                continue;
-            }
-            let yaw = (-back[0]).atan2(-back[1]).to_degrees() + default_turn(&model) as f64;
-            out.push(PlacedSign { model: model.clone(), x: at[0] as f32, z: at[1] as f32, elevation: 0.0, yaw: yaw.rem_euclid(360.0) as f32 });
         }
     }
     out
@@ -684,6 +689,21 @@ mod tests {
             let face = [-(s.yaw as f64).to_radians().sin(), -(s.yaw as f64).to_radians().cos()];
             assert!(face[0] * coming < -0.99, "{s:?}");
             assert!(s.model.contains("crossing25"));
+        }
+        // The posts counting down to it, where the road runs that far: here 100 m each way.
+        let posts = |n: &RoadNet| placed(n, &layout(n, &styles), &ground).into_iter().filter(|s| s.model.to_ascii_lowercase().contains("sign_railcross_")).collect::<Vec<_>>();
+        let here = posts(&n);
+        assert_eq!(here.len(), 2, "{here:?}");
+        assert!(here.iter().all(|s| s.model.contains("80m") && ((s.x - 200.0).abs() - 80.0).abs() < 0.5));
+        let mut long = RoadNet::default();
+        let (r0, r1) = (long.add_node([250.0, 100.0]), long.add_node([250.0, 400.0]));
+        let (d0, d1) = (long.add_node([0.0, 200.0]), long.add_node([500.0, 200.0]));
+        long.connect(r0, r1, "Rail_TrackE");
+        long.connect(d0, d1, "asf2");
+        let all = posts(&long);
+        assert_eq!(all.len(), 6, "{all:?}");
+        for (m, d) in [("80m", 80.0), ("160m", 160.0), ("240m", 240.0)] {
+            assert_eq!(all.iter().filter(|s| s.model.contains(m) && ((s.x - 250.0).abs() - d).abs() < 0.5).count(), 2, "{m}");
         }
         // A sign set by hand there stands alone.
         let mut by_hand = n.clone();
