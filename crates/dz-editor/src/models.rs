@@ -210,14 +210,29 @@ fn from_surfaces(m: &dayz_road_tool::mesh3d::ModelMesh, file: &Path, root: &Path
         maps.texture_names.push(name.to_ascii_lowercase());
     }
     let mut shading_of: HashMap<String, Option<usize>> = HashMap::new();
+    let mut vert_map: HashMap<[u32; 8], u32> = HashMap::new();
     for s in &m.surfaces {
         let first = indices.len() as u32;
         for (tri, uv) in s.positions.chunks_exact(3).zip(s.uvs.chunks_exact(3)) {
             let (a, b) = ([tri[1][0] - tri[0][0], tri[1][1] - tri[0][1], tri[1][2] - tri[0][2]], [tri[2][0] - tri[0][0], tri[2][1] - tri[0][1], tri[2][2] - tri[0][2]]);
             let n = crate::camera::norm(crate::camera::cross(a, b));
             for k in 0..3 {
-                indices.push((vertices.len() / 10) as u32);
-                vertices.extend_from_slice(&[tri[k][0], tri[k][1], tri[k][2], n[0], n[1], n[2], uv[k][0], uv[k][1], uv[k][0], uv[k][1]]);
+                let vkey = [
+                    tri[k][0].to_bits(),
+                    tri[k][1].to_bits(),
+                    tri[k][2].to_bits(),
+                    n[0].to_bits(),
+                    n[1].to_bits(),
+                    n[2].to_bits(),
+                    uv[k][0].to_bits(),
+                    uv[k][1].to_bits(),
+                ];
+                let idx = *vert_map.entry(vkey).or_insert_with(|| {
+                    let id = (vertices.len() / 10) as u32;
+                    vertices.extend_from_slice(&[tri[k][0], tri[k][1], tri[k][2], n[0], n[1], n[2], uv[k][0], uv[k][1], uv[k][0], uv[k][1]]);
+                    id
+                });
+                indices.push(idx);
             }
         }
         let tex = cache.texture(&s.texture, file).map(|t| {
