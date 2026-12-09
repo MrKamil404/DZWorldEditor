@@ -166,8 +166,17 @@ pub struct Textures {
     /// The layers painted so far, so a change to one junction or line paints again only what
     /// it changed.
     layers: Arc<Mutex<Layers>>,
+    /// Whole generated pieces cached by deterministic input hash, so editing one road/node
+    /// does not rebuild untouched junctions, end caps, bridges or tunnels.
+    pieces: Mutex<PieceCache>,
     /// Kits of one's own models read so far, by their name in the project.
     kits: Mutex<HashMap<String, Option<Arc<super::kit::Kit>>>>,
+}
+
+#[derive(Default)]
+struct PieceCache {
+    kept: HashMap<u64, (Vec<super::Piece>, u64)>,
+    tick: u64,
 }
 
 /// One layer's textures and material as `layer` or the junction baker made them.
@@ -229,7 +238,7 @@ impl Layers {
 impl Textures {
     /// Reads the textures from the work drive `root`.
     pub fn new(root: &Path) -> Textures {
-        Textures { root: root.to_path_buf(), full: false, cache: Default::default(), images: Default::default(), pictures: Default::default(), sources: Default::default(), used: Default::default(), layers: Default::default(), kits: Default::default() }
+        Textures { root: root.to_path_buf(), full: false, cache: Default::default(), images: Default::default(), pictures: Default::default(), sources: Default::default(), used: Default::default(), layers: Default::default(), pieces: Default::default(), kits: Default::default() }
     }
 
     /// Reads them from the work drive `root` to make what goes into the map.
@@ -239,13 +248,34 @@ impl Textures {
 
     /// Starts making a network's models: returns what `settled` takes when they are made.
     pub(super) fn start(&self) -> u64 {
-        self.layers.lock().unwrap().start()
+        let tick = self.layers.lock().unwrap().start();
+        self.pieces.lock().unwrap().tick = tick;
+        tick
     }
 
     /// The models begun with `start` are made: painted layers they did not use are let go,
     /// all but the latest few.
     pub(super) fn settled(&self, since: u64) {
         self.layers.lock().unwrap().settle(since);
+        let keep_from = since.saturating_sub(2);
+        self.pieces.lock().unwrap().kept.retain(|_, (_, t)| *t >= keep_from);
+    }
+
+    /// Returns cached pieces for `key`, or computes and caches them without holding the lock.
+    pub(super) fn cached_pieces(&self, key: u64, build: impl FnOnce() -> Vec<super::Piece>) -> Vec<super::Piece> {
+        {
+            let mut g = self.pieces.lock().unwrap();
+            let tick = g.tick;
+            if let Some((pieces, t)) = g.kept.get_mut(&key) {
+                *t = tick;
+                return pieces.clone();
+            }
+        }
+        let built = build();
+        let mut g = self.pieces.lock().unwrap();
+        let tick = g.tick;
+        g.kept.insert(key, (built.clone(), tick));
+        built
     }
 
     /// The pictures kept in the project, which markings name as `project:<name>`.
@@ -253,6 +283,8 @@ impl Textures {
         let mut mine = self.pictures.lock().unwrap();
         if *mine != *pictures {
             *mine = pictures.clone();
+            self.kits.lock().unwrap().clear();
+            self.pieces.lock().unwrap().kept.clear();
         }
     }
 

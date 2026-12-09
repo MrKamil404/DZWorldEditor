@@ -1179,11 +1179,22 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                 }
             });
             // Nor does it grow on generated roads.
+            let (min_wx, max_wx) = (ox as f32, (ox + side as i32) as f32);
+            let (min_wz, max_wz) = (oz as f32, (oz + side as i32) as f32);
             for tri in app.net.ground.iter().chain(&app.net.under) {
                 let (lo_x, hi_x) = (tri[0][0].min(tri[1][0]).min(tri[2][0]), tri[0][0].max(tri[1][0]).max(tri[2][0]));
+                if hi_x < min_wx || lo_x > max_wx {
+                    continue;
+                }
                 let (lo_z, hi_z) = (tri[0][1].min(tri[1][1]).min(tri[2][1]), tri[0][1].max(tri[1][1]).max(tri[2][1]));
+                if hi_z < min_wz || lo_z > max_wz {
+                    continue;
+                }
                 let (x0, x1) = ((lo_x.floor() as i32 - ox).max(0), (hi_x.ceil() as i32 - ox).min(side as i32 - 1));
                 let (z0, z1) = ((lo_z.floor() as i32 - oz).max(0), (hi_z.ceil() as i32 - oz).min(side as i32 - 1));
+                if x0 > x1 || z0 > z1 {
+                    continue;
+                }
                 let edge = |a: [f32; 2], b: [f32; 2], p: [f32; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
                 for gz in z0..=z1 {
                     for gx in x0..=x1 {

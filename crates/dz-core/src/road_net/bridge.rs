@@ -169,16 +169,53 @@ pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, 
     bridges(net, lay, ground)
         .into_par_iter()
         .flat_map(|run| {
-            let mut out = Vec::new();
-            if let Some(b) = settings(net, lay, &run) {
+            let Some(b) = settings(net, lay, &run) else { return Vec::new() };
+            let build = || {
+                let mut out = Vec::new();
                 let kit = super::kit::name_in(&b.kind).and_then(|name| Some((name, textures?.kit(name)?)));
                 match kit {
                     Some((name, kit)) => out.extend(of_kit(net, lay, styles, textures, ground, map_id, &run, b, name, &kit)),
                     None => out.extend(model(net, lay, styles, textures, ground, map_id, &run, b)),
                 }
                 out.extend(super::rail::decks(net, lay, ground, &run, textures, map_id, "railway"));
+                out
+            };
+            let Some(t) = textures else { return build() };
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            "bridge".hash(&mut h);
+            map_id.hash(&mut h);
+            run.hash_run(lay, &mut h);
+            ground.hash_for_run(lay, &run, &mut h);
+            if let Ok(json) = serde_json::to_vec(b) {
+                json.hash(&mut h);
             }
-            out
+            let half = run.parts.iter().map(|p| lay.edges[p.shape].half).fold(0.0, f64::max) + b.walk.max(0.0) as f64;
+            for p in &run.parts {
+                if let Some(e) = net.edge(lay.edges[p.shape].edge) {
+                    e.family.hash(&mut h);
+                    if let Some(r) = &e.rail {
+                        if let Ok(json) = serde_json::to_vec(r) {
+                            json.hash(&mut h);
+                        }
+                    }
+                    if let Some(st) = styles.get(&e.family) {
+                        st.texture.hash(&mut h);
+                        st.material.hash(&mut h);
+                        st.width.to_bits().hash(&mut h);
+                        st.map.hash(&mut h);
+                    }
+                }
+            }
+            for eb in nearby_roads(&run, lay, half) {
+                eb.edge.edge.hash(&mut h);
+                eb.edge.half.to_bits().hash(&mut h);
+                for q in &eb.edge.curve.pts {
+                    q[0].to_bits().hash(&mut h);
+                    q[1].to_bits().hash(&mut h);
+                }
+            }
+            t.cached_pieces(h.finish(), build)
         })
         .collect()
 }

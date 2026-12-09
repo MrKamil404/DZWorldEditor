@@ -256,6 +256,44 @@ impl Ground {
         }
         0.0
     }
+
+    /// Hashes only the ground sites overlapping `run`'s bounding box, for incremental piece caching.
+    pub(super) fn hash_for_run(&self, lay: &Layout, run: &Run, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in &run.parts {
+            for q in &lay.edges[p.shape].curve.pts {
+                lo[0] = lo[0].min(q[0] - Self::MARGIN);
+                lo[1] = lo[1].min(q[1] - Self::MARGIN);
+                hi[0] = hi[0].max(q[0] + Self::MARGIN);
+                hi[1] = hi[1].max(q[1] + Self::MARGIN);
+            }
+        }
+        for s in &self.sites {
+            let c = s.heights.cell as f64;
+            let slo = [s.at[0] as f64 * c, s.at[1] as f64 * c];
+            let shi = [(s.at[0] + s.heights.cols) as f64 * c, (s.at[1] + s.heights.rows) as f64 * c];
+            if shi[0] < lo[0] || slo[0] > hi[0] || shi[1] < lo[1] || slo[1] > hi[1] {
+                continue;
+            }
+            s.at.hash(h);
+            s.heights.cell.to_bits().hash(h);
+            s.heights.cols.hash(h);
+            s.heights.rows.hash(h);
+            for v in &s.heights.data {
+                v.to_bits().hash(h);
+            }
+            if let Some(look) = &s.look {
+                look.layers.hash(h);
+                look.tile.to_bits().hash(h);
+                look.lo.map(f64::to_bits).hash(h);
+                look.step.to_bits().hash(h);
+                look.cols.hash(h);
+                look.ids.hash(h);
+                look.sat.hash(h);
+            }
+        }
+    }
 }
 
 /// A road of the network as part of a bridge or tunnel: which one, whether it runs the same
@@ -276,6 +314,34 @@ pub struct Run {
     level: Vec<f64>,
     /// Goes under the ground, so the ground does not lift it.
     pub buried: bool,
+}
+
+impl Run {
+    /// Hashes the geometry, heights and road curves of this run for incremental piece caching.
+    pub(super) fn hash_run(&self, lay: &Layout, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        self.length.to_bits().hash(h);
+        self.buried.hash(h);
+        self.level.len().hash(h);
+        for &v in &self.level {
+            v.to_bits().hash(h);
+        }
+        self.parts.len().hash(h);
+        for p in &self.parts {
+            p.forward.hash(h);
+            p.start.to_bits().hash(h);
+            let e = &lay.edges[p.shape];
+            e.edge.hash(h);
+            e.from.to_bits().hash(h);
+            e.to.to_bits().hash(h);
+            e.half.to_bits().hash(h);
+            e.curve.pts.len().hash(h);
+            for q in &e.curve.pts {
+                q[0].to_bits().hash(h);
+                q[1].to_bits().hash(h);
+            }
+        }
+    }
 }
 
 /// The bridges (or tunnels, or whatever `pick` picks) of a network: roads joined at a node of

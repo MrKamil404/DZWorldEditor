@@ -180,6 +180,7 @@ impl NetTool {
         self.parts.clear();
         self.grades.clear();
         self.styles.clear();
+        self.keys.clear();
         self.signs.clear();
         self.sign_models.clear();
         self.sign_infos.clear();
@@ -507,15 +508,25 @@ pub fn refresh(app: &mut App) {
         let gone = matches!(got, Err(TryRecvError::Disconnected));
         if let Ok(Built { models: made, holes, under, decks, cache }) = got {
             let job = tool.job.take().unwrap();
+            let old_keys: std::collections::HashSet<u32> = tool.pieces.iter().map(|p| p.key).collect();
             tool.pieces.clear();
             tool.over_roads.clear();
+            let mut new_keys: std::collections::HashSet<u32> = std::collections::HashSet::with_capacity(made.len());
             for m in made {
                 let next = GEN_BASE + tool.keys.len() as u32;
                 let key = *tool.keys.entry(m.hash).or_insert(next);
+                new_keys.insert(key);
                 if m.over_roads {
                     tool.over_roads.insert(key);
                 }
                 tool.pieces.push(NetPiece { key, origin: m.origin, height: m.height, lies: m.lies, radius: m.radius, mesh: m.mesh, textures: m.textures, materials: m.materials });
+            }
+            let stale: Vec<(u32, u8)> = old_keys.into_iter().filter(|k| !new_keys.contains(k)).map(|k| (k, 0)).collect();
+            if !stale.is_empty() {
+                for &k in &stale {
+                    app.loader.forget(k);
+                }
+                app.renderer.lock().unwrap().drop_models(stale);
             }
             tool.made_for = Some(job.net);
             tool.made_on = job.ground;
@@ -1048,15 +1059,59 @@ pub fn draw(app: &App, painter: &egui::Painter, v: &View, world: &dz_core::world
     let editing = app.line.action == crate::app::LineAction::Edit;
     let (marked, parts) = if editing { (tool.marked(), tool.parts_marked()) } else { Default::default() };
     let edge_colour = Color32::from_rgba_unmultiplied(255, 190, 90, 110);
+    let draw_planes = (!v.ortho).then(|| v.widened(0.15).planes());
+    let draw_reach = if v.ortho { (v.rect.width().max(v.rect.height()) * v.mpp * 0.85).max(50.0) } else { 2500.0 };
+    let node_pos: HashMap<u64, [f32; 2]> = net.nodes.iter().map(|n| (n.id, n.pos)).collect();
+    let edge_nodes: HashMap<u64, (u64, u64)> = net.edges.iter().map(|e| (e.id, (e.a, e.b))).collect();
     for e in &tool.layout.edges {
+        if !parts.contains(&e.edge) {
+            if let Some(&(na, nb)) = edge_nodes.get(&e.edge) {
+                if let (Some(&a), Some(&b)) = (node_pos.get(&na), node_pos.get(&nb)) {
+                    let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                    let rad = (e.length() * 0.5 + e.half + 20.0) as f32;
+                    let (dx, dz) = (mid[0] - v.eye[0], mid[1] - v.eye[2]);
+                    if v.ortho {
+                        if dx.abs() - rad > draw_reach || dz.abs() - rad > draw_reach {
+                            continue;
+                        }
+                    } else {
+                        if dx.hypot(dz) - rad > draw_reach {
+                            continue;
+                        }
+                        if let Some(planes) = &draw_planes {
+                            let y = world.height.sample(mid[0], mid[1]);
+                            if crate::camera::box_outside(planes, [mid[0] - rad, y - 60.0, mid[1] - rad], [mid[0] + rad, y + 120.0, mid[1] + rad]) {
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         draw_outline(tool, painter, v, world, e, if parts.contains(&e.edge) { picked_stroke() } else { Stroke::new(1.0_f32, edge_colour) });
     }
     for j in &tool.layout.junctions {
+        let selected = marked.contains(&j.node);
+        if !selected {
+            let (dx, dz) = (j.center[0] - v.eye[0], j.center[1] - v.eye[2]);
+            let rad = 60.0_f32;
+            if v.ortho {
+                if dx.abs() - rad > draw_reach || dz.abs() - rad > draw_reach {
+                    continue;
+                }
+            } else if dx.hypot(dz) - rad > draw_reach {
+                continue;
+            } else if let Some(planes) = &draw_planes {
+                let y = world.height.sample(j.center[0], j.center[1]);
+                if crate::camera::box_outside(planes, [j.center[0] - rad, y - 40.0, j.center[1] - rad], [j.center[0] + rad, y + 60.0, j.center[1] + rad]) {
+                    continue;
+                }
+            }
+        }
         let mut outline = j.outline.clone();
         if let Some(first) = outline.first().copied() {
             outline.push(first);
         }
-        let selected = marked.contains(&j.node);
         crate::viewport::draw_polyline(painter, v, world, &outline, Stroke::new(if selected { 2.0_f32 } else { 1.0 }, Color32::from_rgb(120, 190, 255)));
     }
     // The road being drawn, at its width, up to the mouse.
@@ -1081,6 +1136,11 @@ pub fn draw(app: &App, painter: &egui::Painter, v: &View, world: &dz_core::world
         }
     }
     let ends: Vec<u64> = tool.selected_edge.filter(|_| editing).and_then(|e| net.edge(e)).map_or(Vec::new(), |e| vec![e.a, e.b]);
+    let mut degrees: HashMap<u64, usize> = HashMap::with_capacity(net.nodes.len());
+    for e in &net.edges {
+        *degrees.entry(e.a).or_insert(0) += 1;
+        *degrees.entry(e.b).or_insert(0) += 1;
+    }
     for n in &net.nodes {
         let Some(s) = screen(tool, world, v, None, n.pos) else { continue };
         if !v.rect.expand(20.0).contains(s) {
@@ -1088,7 +1148,7 @@ pub fn draw(app: &App, painter: &egui::Painter, v: &View, world: &dz_core::world
         }
         let marked = marked.contains(&n.id);
         let handle = ends.contains(&n.id);
-        let junction = net.degree(n.id) >= 3;
+        let junction = degrees.get(&n.id).copied().unwrap_or(0) >= 3;
         let colour = if marked { Color32::WHITE } else if junction { Color32::from_rgb(120, 190, 255) } else { Color32::from_rgb(255, 170, 40) };
         painter.circle_filled(s, if marked { 7.0 } else if handle { 5.0 } else { 3.5 }, colour);
     }
@@ -1205,12 +1265,21 @@ pub fn outliner(app: &mut App, ui: &mut egui::Ui, filter: &str, terrain: bool) -
 /// has to be loaded.
 pub fn instances(tool: &NetTool, v: &View, world: &dz_core::world::World, mut found: impl FnMut(&NetPiece, [f32; 3])) {
     let half = (v.rect.width().max(v.rect.height()) * v.mpp * 0.75).max(10.0);
+    let planes = (!v.ortho).then(|| v.widened(0.12).planes());
     for p in &tool.pieces {
         let (dx, dz) = (p.origin[0] - v.eye[0], p.origin[1] - v.eye[2]);
         let far = if v.ortho { dx.abs() - p.radius > half || dz.abs() - p.radius > half } else { dx.hypot(dz) - p.radius > 3000.0 };
-        if !far {
-            found(p, [p.origin[0], p.height.unwrap_or_else(|| world.height.sample(p.origin[0], p.origin[1])), p.origin[1]]);
+        if far {
+            continue;
         }
+        let y = p.height.unwrap_or_else(|| world.height.sample(p.origin[0], p.origin[1]));
+        if let Some(planes) = &planes {
+            let r = p.radius + 16.0;
+            if crate::camera::box_outside(planes, [p.origin[0] - r, y - 50.0, p.origin[1] - r], [p.origin[0] + r, y + 100.0, p.origin[1] + r]) {
+                continue;
+            }
+        }
+        found(p, [p.origin[0], y, p.origin[1]]);
     }
 }
 

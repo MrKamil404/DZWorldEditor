@@ -1561,6 +1561,7 @@ fn junction(node: &NetNode, list: &[Arm], edges: &[&NetEdge], styles: &HashMap<S
 }
 
 /// A generated model and where it stands: its origin on the map.
+#[derive(Clone)]
 pub struct Piece {
     pub origin: [f32; 2],
     /// Height its origin is at, when it keeps its shape (bridges, tunnels); the others lie on
@@ -1802,23 +1803,147 @@ pub fn pieces_told(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures:
         out.extend(tracks);
     }
     // Junctions, end caps and markings each on their own core: their textures take the time.
+    // Reuse unchanged pieces via `Textures::cached_pieces` so editing one node/road does not
+    // rebuild untouched junctions, end caps or entry markings.
     tell(0.6, PIECES_STAGES[4]);
-    out.par_extend(lay.junctions.par_iter().map(|j| {
-        let mut p = junction::model(j, &lay, styles, textures, map_id);
-        if !tunnel_holes.is_empty() {
-            lift_piece_over_holes(&mut p, ground, &tunnel_holes, hole_cell);
+    let hash_style = |st: &RoadStyle, h: &mut std::collections::hash_map::DefaultHasher| {
+        use std::hash::Hash;
+        st.texture.hash(h);
+        st.material.hash(h);
+        st.roadway.hash(h);
+        st.width.to_bits().hash(h);
+        st.period.to_bits().hash(h);
+        st.paved.hash(h);
+        st.map.hash(h);
+    };
+    let hash_arm = |a: &JunctionArm, h: &mut std::collections::hash_map::DefaultHasher| {
+        use std::hash::Hash;
+        a.edge.hash(h);
+        a.family.hash(h);
+        a.center.map(f64::to_bits).hash(h);
+        a.out.map(f64::to_bits).hash(h);
+        a.u_axis.map(f64::to_bits).hash(h);
+        a.width.to_bits().hash(h);
+        a.v_cut.to_bits().hash(h);
+        a.v_per_out.to_bits().hash(h);
+        a.mark_at.map(f64::to_bits).hash(h);
+        a.mark_along.map(f64::to_bits).hash(h);
+        a.join.to_bits().hash(h);
+        a.starts.hash(h);
+        if let Ok(json) = serde_json::to_vec(&(&a.marking, &a.custom_marking, &a.mark_place)) {
+            json.hash(h);
         }
-        p
+    };
+    let hash_holes_box = |lo: [f64; 2], hi: [f64; 2], h: &mut std::collections::hash_map::DefaultHasher| {
+        use std::hash::Hash;
+        if tunnel_holes.is_empty() {
+            0u8.hash(h);
+            return;
+        }
+        1u8.hash(h);
+        hole_cell.to_bits().hash(h);
+        let pad = hole_cell * 2.0;
+        let x0 = ((lo[0] - pad) / hole_cell).floor().max(0.0) as u32;
+        let x1 = ((hi[0] + pad) / hole_cell).ceil().max(0.0) as u32;
+        let z0 = ((lo[1] - pad) / hole_cell).floor().max(0.0) as u32;
+        let z1 = ((hi[1] + pad) / hole_cell).ceil().max(0.0) as u32;
+        for c in &tunnel_holes {
+            if c[0] >= x0 && c[0] <= x1 && c[1] >= z0 && c[1] <= z1 {
+                c.hash(h);
+                let cx = (c[0] as f64 + 0.5) * hole_cell;
+                let cz = (c[1] as f64 + 0.5) * hole_cell;
+                ground.height([cx, cz]).to_bits().hash(h);
+            }
+        }
+    };
+    out.par_extend(lay.junctions.par_iter().map(|j| {
+        let build = || {
+            let mut p = junction::model(j, &lay, styles, textures, map_id);
+            if !tunnel_holes.is_empty() {
+                lift_piece_over_holes(&mut p, ground, &tunnel_holes, hole_cell);
+            }
+            p
+        };
+        let Some(t) = textures else { return build() };
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        "junc".hash(&mut h);
+        map_id.hash(&mut h);
+        j.node.hash(&mut h);
+        j.family.hash(&mut h);
+        j.main.hash(&mut h);
+        j.through.hash(&mut h);
+        j.cuts.hash(&mut h);
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in &j.outline {
+            p[0].to_bits().hash(&mut h);
+            p[1].to_bits().hash(&mut h);
+            lo[0] = lo[0].min(p[0] as f64);
+            lo[1] = lo[1].min(p[1] as f64);
+            hi[0] = hi[0].max(p[0] as f64);
+            hi[1] = hi[1].max(p[1] as f64);
+        }
+        for a in &j.arms {
+            hash_arm(a, &mut h);
+            hash_style(style_of(&a.family), &mut h);
+            if let Some(es) = lay.edges.iter().find(|e| e.edge == a.edge) {
+                es.from.to_bits().hash(&mut h);
+                es.to.to_bits().hash(&mut h);
+                for q in &es.curve.pts {
+                    q[0].to_bits().hash(&mut h);
+                    q[1].to_bits().hash(&mut h);
+                }
+            }
+        }
+        hash_holes_box(lo, hi, &mut h);
+        t.cached_pieces(h.finish(), || vec![build()]).into_iter().next().unwrap()
     }));
     out.par_extend(end_caps.par_iter().map(|&(shape, raw_style, from, to, fade_to_start)| {
-        let mut p = junction::end_cap(shape, raw_style, from, to, fade_to_start, textures, map_id);
-        if !tunnel_holes.is_empty() {
-            lift_piece_over_holes(&mut p, ground, &tunnel_holes, hole_cell);
+        let build = || {
+            let mut p = junction::end_cap(shape, raw_style, from, to, fade_to_start, textures, map_id);
+            if !tunnel_holes.is_empty() {
+                lift_piece_over_holes(&mut p, ground, &tunnel_holes, hole_cell);
+            }
+            attach_extra(&mut p);
+            p
+        };
+        let Some(t) = textures else { return build() };
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        "cap".hash(&mut h);
+        map_id.hash(&mut h);
+        shape.edge.hash(&mut h);
+        shape.half.to_bits().hash(&mut h);
+        from.to_bits().hash(&mut h);
+        to.to_bits().hash(&mut h);
+        fade_to_start.hash(&mut h);
+        hash_style(raw_style, &mut h);
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for q in &shape.curve.pts {
+            q[0].to_bits().hash(&mut h);
+            q[1].to_bits().hash(&mut h);
+            lo[0] = lo[0].min(q[0]);
+            lo[1] = lo[1].min(q[1]);
+            hi[0] = hi[0].max(q[0]);
+            hi[1] = hi[1].max(q[1]);
         }
-        attach_extra(&mut p);
-        p
+        hash_holes_box(lo, hi, &mut h);
+        t.cached_pieces(h.finish(), || vec![build()]).into_iter().next().unwrap()
     }));
-    out.par_extend(lay.junctions.par_iter().filter_map(|j| marks::entries(j, styles, textures, map_id)));
+    out.par_extend(lay.junctions.par_iter().filter_map(|j| {
+        let Some(t) = textures else { return marks::entries(j, styles, textures, map_id) };
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        "jmarks".hash(&mut h);
+        map_id.hash(&mut h);
+        j.node.hash(&mut h);
+        j.main.hash(&mut h);
+        for a in &j.arms {
+            hash_arm(a, &mut h);
+            hash_style(style_of(&a.family), &mut h);
+        }
+        t.cached_pieces(h.finish(), || marks::entries(j, styles, textures, map_id).into_iter().collect()).into_iter().next()
+    }));
     let marked: Vec<_> = lay.edges.iter().enumerate().filter_map(|(k, s)| Some((k, s, *edge_by_id.get(&s.edge)?))).filter(|(_, _, e)| !e.marks.is_empty()).collect();
     let decks = structure::Decks::of(net, &lay, ground);
     out.par_extend(marked.par_iter().filter_map(|(k, shape, edge)| {

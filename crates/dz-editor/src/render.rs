@@ -1521,6 +1521,7 @@ enum Upload {
     MapConfigTextures(Box<MapConfigTexturesUpload>),
     Mesh(Box<MeshData>),
     ClearModels,
+    DropModels(Vec<(u32, u8)>),
 }
 
 struct Programs {
@@ -1752,6 +1753,13 @@ unsafe fn set_filter(gl: &glow::Context, target: u32, min: u32, mag: u32, wrap: 
 }
 
 impl Renderer {
+    /// Queues specific GPU models (e.g. replaced generated road pieces) to be freed on the next frame.
+    pub fn drop_models(&mut self, keys: Vec<(u32, u8)>) {
+        if !keys.is_empty() {
+            self.uploads.push(Upload::DropModels(keys));
+        }
+    }
+
     /// The terrain of another project: nothing of the one before stays, its models neither. The
     /// model loader has to be reset along with it, or it will not load them again.
     pub fn reset_terrain(&mut self, h: &Heightmap) {
@@ -2373,6 +2381,27 @@ impl Renderer {
                     self.occluders.clear();
                     self.impostor_layers.clear();
                     self.next_impostor = 0;
+                }
+                Upload::DropModels(keys) => {
+                    for key in keys {
+                        let Some(m) = self.models.remove(&key) else { continue };
+                        gl.delete_vertex_array(m.vao);
+                        gl.delete_buffer(m.vbo);
+                        gl.delete_buffer(m.ebo);
+                        self.gpu_bytes = self.gpu_bytes.saturating_sub(m.bytes);
+                        for name in &m.textures {
+                            let Some(u) = self.shared_use.get_mut(name) else { continue };
+                            u.0 = u.0.saturating_sub(1);
+                            if u.0 == 0 {
+                                let size = u.1;
+                                self.shared_use.remove(name);
+                                if let Some((t, _)) = self.shared.remove(name) {
+                                    gl.delete_texture(t);
+                                }
+                                self.gpu_bytes = self.gpu_bytes.saturating_sub(size);
+                            }
+                        }
+                    }
                 }
                 Upload::Mesh(m) => {
                     // A few per frame keep the interface smooth while models stream in.

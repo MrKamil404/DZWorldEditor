@@ -21,7 +21,8 @@ use std::sync::Arc;
 /// File name inside a project folder.
 pub const FILE: &str = "road_cache.dzrc";
 const MAGIC: &[u8; 4] = b"DZRC";
-const VERSION: u16 = 1;
+const VERSION_V1: u16 = 1;
+const VERSION: u16 = 2;
 
 /// One cached generated road/bridge/tunnel/railway piece, storing its MLOD bytes directly so the
 /// editor can parse meshes for the viewport without an extra read/write round-trip.
@@ -134,90 +135,184 @@ impl RoadCache {
 
     fn compute_digest(&self) -> u64 {
         let mut h: u64 = 0xcbf29ce484222325;
-        let mix = |h: &mut u64, bytes: &[u8]| {
-            *h ^= fnv(bytes);
+        let mix_hash = |h: &mut u64, v: u64| {
+            *h ^= v;
             *h = h.wrapping_mul(0x100000001b3);
         };
+        let mix = |h: &mut u64, bytes: &[u8]| mix_hash(h, fnv(bytes));
+        let (tex_hashes, piece_hashes): (Vec<u64>, Vec<u64>) = rayon::join(
+            || self.textures.par_iter().map(|(_, img)| fnv(&img.rgba)).collect(),
+            || self.pieces.par_iter().map(|cp| fnv(&cp.model_bytes)).collect(),
+        );
         mix(&mut h, &[u8::from(self.full)]);
         for g in &self.game_textures {
             mix(&mut h, g.as_bytes());
         }
-        for (p, img) in &self.textures {
+        for ((p, img), rgba_h) in self.textures.iter().zip(tex_hashes) {
             mix(&mut h, p.as_bytes());
             mix(&mut h, &img.width.to_le_bytes());
             mix(&mut h, &img.height.to_le_bytes());
-            mix(&mut h, &img.rgba);
+            mix_hash(&mut h, rgba_h);
         }
         for (p, txt) in &self.materials {
             mix(&mut h, p.as_bytes());
             mix(&mut h, txt.as_bytes());
         }
-        for cp in &self.pieces {
+        for (cp, model_h) in self.pieces.iter().zip(piece_hashes) {
             mix(&mut h, &cp.origin[0].to_le_bytes());
             mix(&mut h, &cp.origin[1].to_le_bytes());
             mix(&mut h, &cp.height.unwrap_or(f32::NAN).to_le_bytes());
             mix(&mut h, &[u8::from(cp.underground), u8::from(cp.over_roads), part_to_u8(cp.part)]);
-            mix(&mut h, &cp.model_bytes);
+            mix_hash(&mut h, model_h);
         }
         h
     }
 
-    /// Serializes the cache into compressed binary bytes with a versioned header.
+    /// Serializes the cache into compressed binary bytes with a versioned header (v2 compresses
+    /// each texture in parallel for fast save/load).
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
+        let (meta_res, tex_res): (Result<Vec<u8>>, Result<Vec<(String, u32, u32, Vec<u8>)>>) = rayon::join(
+            || {
+                let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
+                write_u8(&mut enc, u8::from(self.full))?;
+                write_u64(&mut enc, self.digest)?;
+                write_u32(&mut enc, self.game_textures.len() as u32)?;
+                for g in &self.game_textures {
+                    write_str(&mut enc, g)?;
+                }
+                write_u32(&mut enc, self.materials.len() as u32)?;
+                for (path, text) in &self.materials {
+                    write_str(&mut enc, path)?;
+                    write_str(&mut enc, text)?;
+                }
+                write_u32(&mut enc, self.pieces.len() as u32)?;
+                for cp in &self.pieces {
+                    write_f32(&mut enc, cp.origin[0])?;
+                    write_f32(&mut enc, cp.origin[1])?;
+                    match cp.height {
+                        Some(y) => {
+                            write_u8(&mut enc, 1)?;
+                            write_f32(&mut enc, y)?;
+                        }
+                        None => write_u8(&mut enc, 0)?,
+                    }
+                    write_u8(&mut enc, u8::from(cp.underground))?;
+                    write_u8(&mut enc, u8::from(cp.over_roads))?;
+                    write_u8(&mut enc, part_to_u8(cp.part))?;
+                    write_bytes(&mut enc, &cp.model_bytes)?;
+                    write_u32(&mut enc, cp.textures.len() as u32)?;
+                    for &i in &cp.textures {
+                        write_u32(&mut enc, i)?;
+                    }
+                    write_u32(&mut enc, cp.materials.len() as u32)?;
+                    for &i in &cp.materials {
+                        write_u32(&mut enc, i)?;
+                    }
+                }
+                enc.finish().context("Compressing road cache metadata")
+            },
+            || {
+                self.textures
+                    .par_iter()
+                    .map(|(path, img)| {
+                        let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
+                        enc.write_all(&img.rgba)?;
+                        let compressed = enc.finish().context("Compressing road cache texture")?;
+                        Ok((path.clone(), img.width, img.height, compressed))
+                    })
+                    .collect()
+            },
+        );
+        let meta = meta_res?;
+        let compressed_tex = tex_res?;
+        let total_est = 14 + meta.len() + compressed_tex.iter().map(|(p, _, _, d)| p.len() + d.len() + 16).sum::<usize>();
+        let mut out = Vec::with_capacity(total_est);
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&VERSION.to_le_bytes());
-        let mut enc = ZlibEncoder::new(out, Compression::fast());
-        write_u8(&mut enc, u8::from(self.full))?;
-        write_u64(&mut enc, self.digest)?;
-        write_u32(&mut enc, self.game_textures.len() as u32)?;
-        for g in &self.game_textures {
-            write_str(&mut enc, g)?;
+        write_bytes(&mut out, &meta)?;
+        write_u32(&mut out, compressed_tex.len() as u32)?;
+        for (path, width, height, data) in compressed_tex {
+            write_str(&mut out, &path)?;
+            write_u32(&mut out, width)?;
+            write_u32(&mut out, height)?;
+            write_bytes(&mut out, &data)?;
         }
-        write_u32(&mut enc, self.textures.len() as u32)?;
-        for (path, img) in &self.textures {
-            write_str(&mut enc, path)?;
-            write_u32(&mut enc, img.width)?;
-            write_u32(&mut enc, img.height)?;
-            write_bytes(&mut enc, &img.rgba)?;
-        }
-        write_u32(&mut enc, self.materials.len() as u32)?;
-        for (path, text) in &self.materials {
-            write_str(&mut enc, path)?;
-            write_str(&mut enc, text)?;
-        }
-        write_u32(&mut enc, self.pieces.len() as u32)?;
-        for cp in &self.pieces {
-            write_f32(&mut enc, cp.origin[0])?;
-            write_f32(&mut enc, cp.origin[1])?;
-            match cp.height {
-                Some(y) => {
-                    write_u8(&mut enc, 1)?;
-                    write_f32(&mut enc, y)?;
-                }
-                None => write_u8(&mut enc, 0)?,
-            }
-            write_u8(&mut enc, u8::from(cp.underground))?;
-            write_u8(&mut enc, u8::from(cp.over_roads))?;
-            write_u8(&mut enc, part_to_u8(cp.part))?;
-            write_bytes(&mut enc, &cp.model_bytes)?;
-            write_u32(&mut enc, cp.textures.len() as u32)?;
-            for &i in &cp.textures {
-                write_u32(&mut enc, i)?;
-            }
-            write_u32(&mut enc, cp.materials.len() as u32)?;
-            for &i in &cp.materials {
-                write_u32(&mut enc, i)?;
-            }
-        }
-        enc.finish().context("Compressing road cache")
+        Ok(out)
     }
 
-    /// Reads a cache written by `to_bytes`.
+    /// Reads a cache written by `to_bytes` (supports both v1 single-stream and v2 parallel format).
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         ensure!(bytes.len() >= 6 && &bytes[..4] == MAGIC, "Not a road cache file");
         let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-        ensure!(version == VERSION, "Unsupported road cache version {version}");
+        if version == VERSION {
+            let mut r = &bytes[6..];
+            let meta_compressed = read_bytes(&mut r)?;
+            let n_tex = read_u32(&mut r)? as usize;
+            let mut raw_tex = Vec::with_capacity(n_tex.min(4096));
+            for _ in 0..n_tex {
+                let path = read_str(&mut r)?;
+                let width = read_u32(&mut r)?;
+                let height = read_u32(&mut r)?;
+                let data = read_bytes(&mut r)?;
+                raw_tex.push((path, width, height, data));
+            }
+            let (meta_res, tex_res): (Result<_>, Result<Vec<(String, Arc<Image>)>>) = rayon::join(
+                || {
+                    let mut dec = ZlibDecoder::new(meta_compressed.as_slice());
+                    let full = read_u8(&mut dec)? != 0;
+                    let digest = read_u64(&mut dec)?;
+                    let n_game = read_u32(&mut dec)? as usize;
+                    let mut game_textures = Vec::with_capacity(n_game.min(1024));
+                    for _ in 0..n_game {
+                        game_textures.push(read_str(&mut dec)?);
+                    }
+                    let n_mat = read_u32(&mut dec)? as usize;
+                    let mut materials = Vec::with_capacity(n_mat.min(4096));
+                    for _ in 0..n_mat {
+                        materials.push((read_str(&mut dec)?, read_str(&mut dec)?));
+                    }
+                    let n_pieces = read_u32(&mut dec)? as usize;
+                    let mut pieces = Vec::with_capacity(n_pieces.min(65536));
+                    for _ in 0..n_pieces {
+                        let origin = [read_f32(&mut dec)?, read_f32(&mut dec)?];
+                        let has_h = read_u8(&mut dec)? != 0;
+                        let height = if has_h { Some(read_f32(&mut dec)?) } else { None };
+                        let underground = read_u8(&mut dec)? != 0;
+                        let over_roads = read_u8(&mut dec)? != 0;
+                        let part = part_from_u8(read_u8(&mut dec)?)?;
+                        let model_bytes = read_bytes(&mut dec)?;
+                        let nt = read_u32(&mut dec)? as usize;
+                        let mut t_idx = Vec::with_capacity(nt.min(256));
+                        for _ in 0..nt {
+                            t_idx.push(read_u32(&mut dec)?);
+                        }
+                        let nm = read_u32(&mut dec)? as usize;
+                        let mut m_idx = Vec::with_capacity(nm.min(256));
+                        for _ in 0..nm {
+                            m_idx.push(read_u32(&mut dec)?);
+                        }
+                        pieces.push(CachedPiece { origin, height, underground, over_roads, part, model_bytes, textures: t_idx, materials: m_idx });
+                    }
+                    Ok((full, digest, game_textures, materials, pieces))
+                },
+                || {
+                    raw_tex
+                        .into_par_iter()
+                        .map(|(path, width, height, data)| {
+                            let expected = width as usize * height as usize * 4;
+                            let mut rgba = Vec::with_capacity(expected);
+                            ZlibDecoder::new(data.as_slice()).read_to_end(&mut rgba)?;
+                            ensure!(rgba.len() == expected, "Texture size mismatch in road cache");
+                            Ok((path, Arc::new(Image { width, height, rgba })))
+                        })
+                        .collect()
+                },
+            );
+            let (full, digest, game_textures, materials, pieces) = meta_res?;
+            let textures = tex_res?;
+            return Ok(Self { full, digest, game_textures, textures, materials, pieces });
+        }
+        ensure!(version == VERSION_V1, "Unsupported road cache version {version}");
         let mut dec = ZlibDecoder::new(&bytes[6..]);
         let full = read_u8(&mut dec)? != 0;
         let digest = read_u64(&mut dec)?;

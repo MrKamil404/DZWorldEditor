@@ -552,17 +552,46 @@ pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, 
     let mut out: Vec<Piece> = tunnels(net, lay, ground)
         .into_par_iter()
         .flat_map(|run| {
-            let mut local = Vec::new();
-            let Some(t) = settings(net, lay, &run) else { return local };
-            let site = Site::new(&run, lay, ground, t);
-            match t.kit().and_then(|n| Some((n, textures?.kit(n)?))) {
-                Some((name, kit)) => local.extend(of_kit(net, styles, textures, map_id, &site, t, name, &kit)),
-                None => local.extend(tube(net, styles, textures, map_id, &site, t)),
+            let Some(t) = settings(net, lay, &run) else { return Vec::new() };
+            let build = || {
+                let mut local = Vec::new();
+                let site = Site::new(&run, lay, ground, t);
+                match t.kit().and_then(|n| Some((n, textures?.kit(n)?))) {
+                    Some((name, kit)) => local.extend(of_kit(net, styles, textures, map_id, &site, t, name, &kit)),
+                    None => local.extend(tube(net, styles, textures, map_id, &site, t)),
+                }
+                local.extend(super::rail::decks(net, lay, ground, &run, textures, map_id, "hide"));
+                local.extend(approach(net, styles, map_id, &site));
+                local.extend(around(textures, map_id, &site));
+                local
+            };
+            let Some(tex) = textures else { return build() };
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            "tunnel".hash(&mut h);
+            map_id.hash(&mut h);
+            run.hash_run(lay, &mut h);
+            ground.hash_for_run(lay, &run, &mut h);
+            if let Ok(json) = serde_json::to_vec(t) {
+                json.hash(&mut h);
             }
-            local.extend(super::rail::decks(net, lay, ground, &run, textures, map_id, "hide"));
-            local.extend(approach(net, styles, map_id, &site));
-            local.extend(around(textures, map_id, &site));
-            local
+            for p in &run.parts {
+                if let Some(e) = net.edge(lay.edges[p.shape].edge) {
+                    e.family.hash(&mut h);
+                    if let Some(r) = &e.rail {
+                        if let Ok(json) = serde_json::to_vec(r) {
+                            json.hash(&mut h);
+                        }
+                    }
+                    if let Some(st) = styles.get(&e.family) {
+                        st.texture.hash(&mut h);
+                        st.material.hash(&mut h);
+                        st.width.to_bits().hash(&mut h);
+                        st.map.hash(&mut h);
+                    }
+                }
+            }
+            tex.cached_pieces(h.finish(), build)
         })
         .collect();
     for p in &mut out {
