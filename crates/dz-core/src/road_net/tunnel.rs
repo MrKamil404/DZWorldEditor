@@ -546,6 +546,54 @@ pub fn all_holes(w: &World, root: Option<&Path>) -> Holes {
     out
 }
 
+/// Scatters surface-matched clutter across the open ground patches (`around`) of every road tunnel.
+/// DayZ does not generate automatic terrain clutter on 3D models covering terrain holes, so these
+/// instances are placed in the WRP to restore seamless grass up to tunnel portals.
+pub fn clutter_on_holes(w: &World, lay: &Layout, ground: &Ground, root: &Path) -> Vec<crate::clutter::PlacedClutter> {
+    if !w.road_net.edges.iter().any(|e| e.tunnel.is_some()) || w.layers.is_empty() {
+        return Vec::new();
+    }
+    let runs = tunnels(&w.road_net, lay, ground);
+    if runs.is_empty() {
+        return Vec::new();
+    }
+    let cat = crate::surfaces::SurfaceCatalog::load(root);
+    let mut out = Vec::new();
+    for run in &runs {
+        let Some(t) = settings(&w.road_net, lay, run) else { continue };
+        let site = Site::new(run, lay, ground, t);
+        let cells = site.cells();
+        if cells.is_empty() {
+            continue;
+        }
+        let pieces = crate::clutter::scatter_on_holes_with_catalog(w, &cat, &cells, |p| {
+            // Keep clear of the tunnel tube, portal headwall, and lining.
+            if site.inside(p) >= -0.45 {
+                return false;
+            }
+            // Keep clear of any road crossing the hole patch.
+            if under_road(&site, p) > 0.001 {
+                return false;
+            }
+            for &idx in &site.approaches {
+                let e = &lay.edges[idx];
+                let (along, off) = super::structure::nearest(&e.curve, p);
+                if along >= e.from - 0.8 && along <= e.to + 0.8 && off < e.half + 0.45 {
+                    return false;
+                }
+            }
+            let [tl, d] = site.locate(p);
+            let outside = tl.min(site.run.length - tl);
+            if outside <= 0.4 && outside >= -60.0 && d.abs() < site.half + 0.45 {
+                return false;
+            }
+            true
+        });
+        out.extend(pieces);
+    }
+    out
+}
+
 /// The models of every tunnel of the network.
 pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textures: Option<&Textures>, ground: &Ground, map_id: &str) -> Vec<Piece> {
     use rayon::prelude::*;
@@ -1333,9 +1381,11 @@ fn cut(s: &Site, tri: [P; 3], mut open: bool, solid: &mut Vec<[P; 3]>, keep: &mu
 /// The surface of the ground in a picture: each surface's own texture, tinted by the satellite
 /// image as the game tints it close up.
 pub(super) fn paint(textures: &Textures, look: &super::structure::Look, lo: P, size: P) -> junction::Image {
-    let side = |m: f64| ((m / 0.04) as u32).next_power_of_two().clamp(64, 512);
+    let (mpp, cap) = if textures.is_full() { (0.012, 2048) } else { (0.04, 512) };
+    let side = |m: f64| ((m / mpp) as u32).next_power_of_two().clamp(128, cap);
     let (w, h) = (side(size[0]), side(size[1]));
-    let layers: Vec<_> = look.layers.iter().enumerate().map(|(k, t)| if look.ids.contains(&(k as u8)) { textures.surface(t, look.tile / size[0] * w as f64) } else { None }).collect();
+    let px_per_tile = (look.tile / size[0].max(1e-3) * w as f64).max(look.tile / size[1].max(1e-3) * h as f64);
+    let layers: Vec<_> = look.layers.iter().enumerate().map(|(k, t)| if look.ids.contains(&(k as u8)) { textures.surface(t, px_per_tile) } else { None }).collect();
     junction::paint(w, h, |x, y| {
         let p = [lo[0] + (x as f64 + 0.5) / w as f64 * size[0], lo[1] + (1.0 - (y as f64 + 0.5) / h as f64) * size[1]];
         let (mut c, mut whole) = ([0.0f64; 3], 0.0);

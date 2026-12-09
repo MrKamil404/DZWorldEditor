@@ -356,9 +356,13 @@ pub fn build_state(paths: &ToolPaths, id: &str, extra: &[BuildFolder], world: &s
 }
 
 /// Writes the server mission a test session of the map plays: the project's own mission (with
-/// the triggers of its tunnels) when it has one, or else a vanilla mission with a spawn on the map.
-pub fn write_test_mission(paths: &ToolPaths, w: &crate::world::World, job: &Job) -> Result<PathBuf> {
+/// the triggers of its tunnels) when it has one, or else a vanilla mission. When
+/// `use_player_start` is true, forces every joining player to teleport to `w.meta.spawn` in
+/// `init.c` (and writes `cfgplayerspawnpoints.xml` when using a vanilla mission); when false,
+/// leaves the vanilla or mission spawn points in place.
+pub fn write_test_mission(paths: &ToolPaths, w: &crate::world::World, use_player_start: bool, job: &Job) -> Result<PathBuf> {
     let id = &w.meta.map_id;
+    let spawn = use_player_start.then_some(w.meta.spawn);
     match &w.mission {
         Some(m) => {
             let target = paths.dayz.join("mpmissions").join(format!("dayzOffline.{id}"));
@@ -366,10 +370,26 @@ pub fn write_test_mission(paths: &ToolPaths, w: &crate::world::World, job: &Job)
             let mut m = (**m).clone();
             crate::road_net::tunnel::sync_mission_triggers(w, Some(&paths.work_drive), &mut m);
             m.write(&target, false, false)?;
+            apply_player_start(&target, spawn)?;
             Ok(target)
         }
-        None => prepare_mission(paths, id, w.meta.spawn, job),
+        None => prepare_mission_with(paths, id, spawn, job),
     }
+}
+
+/// Applies (or removes, when `spawn` is `None`) the editor's Player start teleport in `init.c`
+/// inside `mission_dir`.
+pub fn apply_player_start(mission_dir: &Path, spawn: Option<[f32; 2]>) -> Result<()> {
+    let init = mission_dir.join("init.c");
+    if !init.is_file() {
+        return Ok(());
+    }
+    let text = std::fs::read_to_string(&init).with_context(|| init.display().to_string())?;
+    let updated = crate::mission::initc::set_player_start(&text, spawn);
+    if updated != text {
+        crate::fsutil::atomic_write(&init, updated.as_bytes())?;
+    }
+    Ok(())
 }
 
 /// The mod of a project on a world of the game (`@<id>`): what the server and the players load
@@ -601,23 +621,44 @@ pub fn sign(paths: &ToolPaths, id: &str, pbos: &[PathBuf], job: &Job) -> Result<
 
 /// Prepares `mpmissions/dayzOffline.<id>` from a vanilla mission with a spawn on the new map.
 pub fn prepare_mission(paths: &ToolPaths, id: &str, spawn: [f32; 2], job: &Job) -> Result<PathBuf> {
+    prepare_mission_with(paths, id, Some(spawn), job)
+}
+
+/// Prepares `mpmissions/dayzOffline.<id>` from a vanilla mission. When `spawn` is `Some`, writes
+/// `cfgplayerspawnpoints.xml` at that point and injects a teleport into `init.c`; when `None`,
+/// removes any injected teleport from `init.c` and restores vanilla `cfgplayerspawnpoints.xml`
+/// from the template if available.
+pub fn prepare_mission_with(paths: &ToolPaths, id: &str, spawn: Option<[f32; 2]>, job: &Job) -> Result<PathBuf> {
     let server = paths.dayz.parent().map(|p| p.join("DayZServer").join("mpmissions")).unwrap_or_default();
     let name = format!("dayzOffline.{id}");
     let target = paths.dayz.join("mpmissions").join(&name);
-    if !target.join("init.c").is_file() {
-        let mut template = None;
-        for dir in [paths.dayz.join("mpmissions"), server] {
+    let find_template = || {
+        for dir in [paths.dayz.join("mpmissions"), server.clone()] {
             for t in ["dayzOffline.enoch", "dayzOffline.chernarusplus"] {
-                if template.is_none() && dir.join(t).join("init.c").is_file() {
-                    template = Some(dir.join(t));
+                if dir.join(t).join("init.c").is_file() {
+                    return Some(dir.join(t));
                 }
             }
         }
-        let template = template.context("No vanilla mission (dayzOffline.enoch) found in mpmissions of DayZ or DayZServer")?;
+        None
+    };
+    if !target.join("init.c").is_file() {
+        let template = find_template().context("No vanilla mission (dayzOffline.enoch) found in mpmissions of DayZ or DayZServer")?;
         job.log(format!("Mission template: {}", template.display()));
         copy_mission(&template, &target)?;
     }
-    write_spawn_points(&target.join("cfgplayerspawnpoints.xml"), spawn)?;
+    match spawn {
+        Some(pos) => write_spawn_points(&target.join("cfgplayerspawnpoints.xml"), pos)?,
+        None => {
+            if let Some(template) = find_template() {
+                let vanilla_spawns = template.join("cfgplayerspawnpoints.xml");
+                if vanilla_spawns.is_file() {
+                    let _ = std::fs::copy(&vanilla_spawns, target.join("cfgplayerspawnpoints.xml"));
+                }
+            }
+        }
+    }
+    apply_player_start(&target, spawn)?;
     Ok(target)
 }
 

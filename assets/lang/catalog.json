@@ -19133,5 +19133,15 @@
   "pl": "Odstęp wagoników m",
   "de": "Lorenabstand m",
   "ru": "Шаг вагонеток, м"
+ },
+ "Spawn at Player start": {
+  "pl": "Startuj w punkcie Player start",
+  "de": "Am Spielerstart spawnen",
+  "ru": "Появляться в точке старта игрока"
+ },
+ "Teleports the player to the editor's Player start point on every join. Leave off to use the vanilla or mission spawn points.": {
+  "pl": "Teleportuje postać do punktu Player start ustawionego w edytorze przy każdym wejściu na serwer. Wyłącz, aby używać domyślnych punktów startu z gry lub misji.",
+  "de": "Teleportiert den Spieler bei jedem Beitritt zum Spielerstartpunkt des Editors. Deaktivieren, um die Standard- oder Missions-Spawnpunkte zu verwenden.",
+  "ru": "Телепортирует игрока в точку старта редактора при каждом входе на сервер. Отключите, чтобы использовать стандартные точки спавна игры или миссии."
  }
 }

@@ -592,6 +592,15 @@ pub fn generated_road_objects_with_cache(w: &World, db: &ModelDb, root: &Path, f
         let y = ObjectStore::origin_y(&o, &w.height) - w.meta.sea_level;
         out.push(WrpObject { matrix: object_matrix(&o, info.center, y), id: 0, model: s.model, underground: false });
     }
+    for c in crate::road_net::tunnel::clutter_on_holes(w, &lay, &ground, root) {
+        let info = db.get(&c.model);
+        if !info.known {
+            continue;
+        }
+        let o = crate::objects::Obj { x: c.x, z: c.z, elevation: c.elevation, yaw: c.yaw, pitch: 0.0, roll: 0.0, scale: c.scale, model: 0, flags: 0 };
+        let y = ObjectStore::origin_y(&o, &w.height) - w.meta.sea_level;
+        out.push(WrpObject { matrix: object_matrix(&o, info.center, y), id: 0, model: c.model, underground: false });
+    }
     for (k, o) in out.iter_mut().enumerate() {
         o.id = first + k as u32;
     }
@@ -669,6 +678,28 @@ pub fn export_tb_generated_roads(w: &World, db: &ModelDb, model_root: &Path, ful
             yaw,
             pitch,
             roll,
+            rel_y
+        );
+        count += 1;
+    }
+    for c in crate::road_net::tunnel::clutter_on_holes(w, &lay, &ground, model_root) {
+        let name = if full_path {
+            c.model.as_str()
+        } else {
+            c.model.rsplit('\\').next().unwrap_or(&c.model).trim_end_matches(".p3d")
+        };
+        let (yaw, pitch, roll) = crate::objects::to_terrain_builder(c.yaw, 0.0, 0.0);
+        let o = crate::objects::Obj { x: c.x, z: c.z, elevation: c.elevation, yaw: c.yaw, pitch: 0.0, roll: 0.0, scale: c.scale, model: 0, flags: 0 };
+        let rel_y = ObjectStore::origin_y(&o, &w.height) - w.height.sample(o.x, o.z);
+        let _ = writeln!(
+            lines,
+            "\"{name}\";{:.6};{:.6};{:.6};{:.6};{:.6};{:.6};{:.6};0;",
+            c.x as f64 + ex,
+            c.z as f64 + ey,
+            yaw,
+            pitch,
+            roll,
+            c.scale,
             rel_y
         );
         count += 1;

@@ -219,7 +219,9 @@ The **Build** tab at the bottom shows what the build makes, its latest output an
   Each becomes a PBO of its own with its path as the prefix, binarised or packed as it is.
 * **Signing**: a `.biprivatekey` made with DSUtils signs the built PBOs; the public key is copied into
   `Keys` of the mod.
-* **Playing**: whether **Play** starts the game client too, and other mods to load with the map.
+* **Playing**: whether **Play** starts the game client too, **Spawn at Player start** (teleports your
+  character to the editor's Player start point on every join when ticked, or uses the mission's
+  spawn points when unticked), and other mods to load with the map.
 
 The test server reads the mission's `cfggameplay.json` (`enableCfgGameplayFile = 1`), so its
 gameplay settings and Object Spawner files work in the test as they do on a server.

@@ -88,6 +88,130 @@ fn ensure_p3d(m: &str) -> String {
     if m.ends_with(".p3d") { m.to_string() } else { format!("{m}.p3d") }
 }
 
+/// One clutter instance placed on a terrain-hole ground patch (where DayZ does not grow automatic
+/// terrain clutter because the underlying WRP cell is a hole).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedClutter {
+    pub x: f32,
+    pub z: f32,
+    pub elevation: f32,
+    pub yaw: f32,
+    pub scale: f32,
+    pub model: String,
+}
+
+/// Scatters surface-matched clutter across the open-ground parts of `cells` (terrain hole cells
+/// covered by a ground patch model), matching the map's `CfgSurfaces` / `CfgSurfaceCharacters` /
+/// `clutterGrid` setup.
+///
+/// `is_open` receives each candidate `(x, z)` in world metres and must return `true` only where
+/// the restored ground patch is exposed (outside tunnel/passage walls and outside roads).
+pub fn scatter_on_holes(
+    w: &crate::world::World,
+    root: &Path,
+    cells: &[[u32; 2]],
+    is_open: impl Fn([f64; 2]) -> bool,
+) -> Vec<PlacedClutter> {
+    if cells.is_empty() || w.layers.is_empty() {
+        return Vec::new();
+    }
+    let cat = crate::surfaces::SurfaceCatalog::load(root);
+    scatter_on_holes_with_catalog(w, &cat, cells, is_open)
+}
+
+/// Same as [`scatter_on_holes`], reusing an already-loaded [`crate::surfaces::SurfaceCatalog`].
+pub fn scatter_on_holes_with_catalog(
+    w: &crate::world::World,
+    cat: &crate::surfaces::SurfaceCatalog,
+    cells: &[[u32; 2]],
+    is_open: impl Fn([f64; 2]) -> bool,
+) -> Vec<PlacedClutter> {
+    if cells.is_empty() || w.layers.is_empty() {
+        return Vec::new();
+    }
+    let own = &w.meta.config.surfaces;
+    let layer_clutter: Vec<Vec<(String, f32, f32, f32)>> = w
+        .layers
+        .iter()
+        .map(|l| {
+            let mut sum = 0.0f32;
+            crate::surfaces::clutter_of(&l.texture, own, cat)
+                .into_iter()
+                .filter_map(|(name, p)| {
+                    sum += p;
+                    let kind = cat.clutter_kind(&name)?;
+                    Some((kind.model.clone(), sum, kind.scale[0], kind.scale[1]))
+                })
+                .collect()
+        })
+        .collect();
+    if layer_clutter.iter().all(Vec::is_empty) {
+        return Vec::new();
+    }
+
+    let cell_set: std::collections::HashSet<[u32; 2]> = cells.iter().copied().collect();
+    let cell = w.height.cell as f64;
+    let (mut x0, mut z0) = (f64::MAX, f64::MAX);
+    let (mut x1, mut z1) = (f64::MIN, f64::MIN);
+    for &[cx, cz] in cells {
+        x0 = x0.min(cx as f64 * cell);
+        z0 = z0.min(cz as f64 * cell);
+        x1 = x1.max((cx + 1) as f64 * cell);
+        z1 = z1.max((cz + 1) as f64 * cell);
+    }
+
+    let grid_step = w.meta.config.clutter_grid.unwrap_or(1.0).clamp(0.5, 4.0) as f64;
+    let size = w.meta.size_m();
+    let gx0 = (x0 / grid_step).floor() as i32;
+    let gx1 = (x1 / grid_step).ceil() as i32;
+    let gz0 = (z0 / grid_step).floor() as i32;
+    let gz1 = (z1 / grid_step).ceil() as i32;
+
+    let mut out = Vec::new();
+    for gz in gz0..=gz1 {
+        for gx in gx0..=gx1 {
+            // Same deterministic cell hash as the editor's grass renderer so placement is stable.
+            let h = (gx as u32).wrapping_mul(73856093) ^ (gz as u32).wrapping_mul(19349663);
+            let h = h.wrapping_mul(2654435761);
+            let wx = (gx as f64 + ((h >> 10) & 255) as f64 / 255.0) * grid_step;
+            let wz = (gz as f64 + ((h >> 18) & 255) as f64 / 255.0) * grid_step;
+            if wx < 0.0 || wz < 0.0 || (wx as f32) >= size || (wz as f32) >= size {
+                continue;
+            }
+            let c = [(wx / cell).floor() as u32, (wz / cell).floor() as u32];
+            if !cell_set.contains(&c) || !is_open([wx, wz]) {
+                continue;
+            }
+            let y = w.height.sample(wx as f32, wz as f32);
+            if y < w.meta.sea_level {
+                continue;
+            }
+            // Skip steep cliff faces (> ~45 deg) where terrain clutter does not grow cleanly.
+            let hx = w.height.sample((wx + 0.5) as f32, wz as f32) - w.height.sample((wx - 0.5) as f32, wz as f32);
+            let hz = w.height.sample(wx as f32, (wz + 0.5) as f32) - w.height.sample(wx as f32, (wz - 0.5) as f32);
+            if hx.hypot(hz) > 1.0 {
+                continue;
+            }
+            let r = h.rotate_left(11).wrapping_mul(40503);
+            let pick = (r & 0xFFFF) as f32 / 65535.0;
+            let Some(list) = layer_clutter.get(w.mask.sample(wx as f32, wz as f32, size) as usize) else { continue };
+            let Some((model, _, smin, smax)) = list.iter().find(|e| pick < e.1) else { continue };
+            let k = ((r >> 16) & 1023) as f32 / 1023.0;
+            let scale = smin + (smax - smin) * k;
+            let yaw = ((r >> 5) & 511) as f32 * 0.7045;
+            out.push(PlacedClutter {
+                x: wx as f32,
+                z: wz as f32,
+                elevation: -0.03,
+                yaw,
+                scale,
+                model: model.clone(),
+            });
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,5 +258,24 @@ class CfgWorlds { class CAWorld { class Clutter {
         let list = db.for_texture("dz\\surfaces_bliss\\data\\terrain\\en_grass1_ca.paa");
         assert!(list.len() >= 5, "{list:?}");
         assert!(list.iter().all(|e| root.join(e.model.replace('\\', "/")).is_file()), "{list:?}");
+    }
+
+    #[test]
+    fn scatter_on_holes_respects_cells_and_open_predicate() {
+        let mut cat = crate::surfaces::SurfaceCatalog::default();
+        cat.add_config(SAMPLE);
+        let mut w = crate::world::World::new(crate::world::WorldMeta::new("Test", 64, 4.0), 20.0);
+        w.layers.push(crate::world::SurfaceLayer {
+            name: "grass".into(),
+            color: [0, 255, 0],
+            texture: "dz\\surfaces_bliss\\data\\terrain\\en_grass1_ca.paa".into(),
+            material: String::new(),
+        });
+        let cells = vec![[5, 5], [6, 5]];
+        // Only the east half of cell [5,5]..[6,5] is open ground (x >= 24.0).
+        let placed = scatter_on_holes_with_catalog(&w, &cat, &cells, |p| p[0] >= 24.0);
+        assert!(!placed.is_empty());
+        assert!(placed.iter().all(|c| c.x >= 24.0 && c.x < 28.0 && c.z >= 20.0 && c.z < 24.0));
+        assert!(placed.iter().all(|c| c.model == "dz\\plants\\clutter\\c_short.p3d" || c.model == "dz\\plants\\clutter\\c_tall.p3d"));
     }
 }

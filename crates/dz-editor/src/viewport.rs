@@ -5687,6 +5687,10 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     if resp.secondary_clicked() {
         app.game_pick = None;
         if let Some(m) = ctx.input(|i| i.pointer.interact_pos()) {
+            app.context_ground = app.doc.as_ref().and_then(|d| {
+                let (o, dir) = v.ray(m);
+                pick_terrain(&d.world.height, o, dir, v.ortho)
+            });
             let picked = pick_object(app, &v, m);
             // On a map of the game its objects cannot be picked, but can be hidden.
             if picked.is_none() && app.ground_locked() {
@@ -5748,21 +5752,22 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
             }
             ui.separator();
         }
+        let target = app.context_ground.or(hover);
         if ui.button(t("Set player start here")).clicked() {
-            if let (Some(h), Some(d)) = (hover, app.doc.as_mut()) {
+            if let (Some(h), Some(d)) = (target, app.doc.as_mut()) {
                 d.world.meta.spawn = [h[0], h[2]];
                 d.history.revision += 1;
             }
             ui.close_menu();
         }
         if ui.button(t("Place selected model here")).clicked() {
-            if let (Some(h), Some(m)) = (hover, app.place.model.clone()) {
+            if let (Some(h), Some(m)) = (target, app.place.model.clone()) {
                 place_model(app, &m, h[0], h[2]);
             }
             ui.close_menu();
         }
         if ui.button(t("Move camera here")).clicked() {
-            if let Some(h) = hover {
+            if let Some(h) = target {
                 app.camera.pos = [h[0], h[1] + 25.0, h[2]];
                 app.top_center = [h[0], h[2]];
             }

@@ -182,7 +182,9 @@ road follows any curve and roads meet at any angle.
 * Lamps glow but do not light the road. With **Underground trigger** ticked on a tunnel, the editor
   adds underground darkness and transition triggers for it to the project's mission
   (`cfgundergroundtriggers.json`) automatically, keeping manual triggers untouched. If the project
-  has no mission yet, the Output Log reminds you to add one.
+  has no mission yet, the Output Log reminds you to add one. Exposed ground patches around tunnel
+  portals bake at full sharpness and scatter surface-matched clutter so grass continues smoothly up
+  to the portal.
 * After a change the editor makes the models again in the background, so editing goes on
   without waiting: the views show the new ones as soon as they are ready. Only what changed is
   painted again; moving a line or a sign paints nothing. The finished models are saved with the

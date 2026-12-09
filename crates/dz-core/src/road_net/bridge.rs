@@ -271,7 +271,16 @@ fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, text
     let laying = super::kit::Laying { run, lay, ground, half: road, beside: Some(walk), sink, map: map.clone(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: false, towers, track: None };
     let mut pieces = super::kit::bridge(kit, name, &laying);
     if !b.bare {
-        pieces.extend(out.pieces("road", &map));
+        // Keep `class` empty (not `"road"`): this overlay has no collision hulls of its own
+        // (the kit spans carry collision and `class=road`), and DayZ conforms hull-less
+        // `class=road` models down onto the terrain under the bridge.
+        let mut surface = out.pieces("", &map);
+        for p in &mut surface {
+            for l in p.model.lods.iter_mut().filter(|l| l.resolution < 1000.0) {
+                l.set_property("lodnoshadow", "1");
+            }
+        }
+        pieces.extend(surface);
     }
     let mut cables = Builder::new(map_id, run.length, "iron");
     let steel = cables.skin(material(&b.material, "steel_bridge"));

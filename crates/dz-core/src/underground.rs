@@ -1455,7 +1455,7 @@ pub fn generate_3d(
     let own = map_id.to_ascii_lowercase();
     let owned_look = if look.is_none() { capture_look(w, pts) } else { None };
     let look_ref = look.or(owned_look.as_ref());
-    let textures = crate::road_net::junction::Textures::new(root);
+    let textures = crate::road_net::junction::Textures::in_full(root);
     let (pieces, holes) = build_pieces_with_look(pts, pt_ys, &w.height, g, kit, look_ref, Some(&textures), map_id);
     if pieces.is_empty() {
         return Ok(Generated { objects: Vec::new(), models: Vec::new(), holes });
@@ -1505,6 +1505,30 @@ pub fn generate_3d(
         models.push(rel);
     }
     write_config(&dir, map_id)?;
+    if g.cut_holes && !holes.is_empty() {
+        let spine = build_spine(pts, pt_ys, &w.height, g);
+        if spine.len() >= 2 {
+            let half_w = kit.map_or(g.width as f64 * 0.5, |(_, k)| k.manifest.half as f64).max(1.2);
+            let h_clear = g.height.clamp(2.2, 8.0) as f64;
+            let clutter = crate::clutter::scatter_on_holes(w, root, &holes, |p| {
+                inside_passage(&spine, p, half_w, h_clear, g, 0.35, &w.height) < -0.45
+            });
+            for c in clutter {
+                objects.push(Obj {
+                    x: c.x,
+                    z: c.z,
+                    elevation: c.elevation,
+                    yaw: c.yaw,
+                    pitch: 0.0,
+                    roll: 0.0,
+                    scale: c.scale,
+                    model: 0,
+                    flags: 0,
+                });
+                models.push(c.model);
+            }
+        }
+    }
     Ok(Generated { objects, models, holes })
 }
 

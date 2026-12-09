@@ -144,6 +144,65 @@ pub fn set_export(text: &str, e: CeExport, on: bool, center: [f32; 2], radius: f
     }
 }
 
+/// Marker lines framing the `InvokeOnConnect` teleport block added by the editor.
+const SPAWN_BEGIN: &str = "// DZWE: player start";
+const SPAWN_END: &str = "// DZWE: end player start";
+
+/// Injects (or removes, when `spawn` is `None`) an `InvokeOnConnect` block in `init.c` that
+/// teleports the player to the editor's Player start point on every join (both new and saved
+/// characters). If the mission's `CustomMission` already defines `InvokeOnConnect`, only the
+/// teleport statements are inserted inside it to avoid a duplicate method error in Enforce Script.
+pub fn set_player_start(text: &str, spawn: Option<[f32; 2]>) -> String {
+    let trailing_nl = text.ends_with('\n');
+    // 1. Strip any previous editor player-start block.
+    let mut cleaned = Vec::new();
+    let mut skipping = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed == SPAWN_BEGIN {
+            skipping = true;
+            continue;
+        }
+        if skipping {
+            if trimmed == SPAWN_END {
+                skipping = false;
+            }
+            continue;
+        }
+        cleaned.push(line);
+    }
+    let base = cleaned.join("\n") + if trailing_nl { "\n" } else { "" };
+    let Some([x, z]) = spawn else {
+        return base;
+    };
+
+    // 2. If `InvokeOnConnect(` already exists in the script, inject only the teleport statements inside it.
+    if let Some(fn_at) = base.find("InvokeOnConnect(") {
+        let anchor = base[fn_at..]
+            .find("super.InvokeOnConnect")
+            .and_then(|s| base[fn_at + s..].find('\n').map(|n| fn_at + s + n + 1))
+            .or_else(|| base[fn_at..].find('{').and_then(|b| base[fn_at + b..].find('\n').map(|n| fn_at + b + n + 1)));
+        if let Some(at) = anchor {
+            let block = format!(
+                "\t\t{SPAWN_BEGIN}\n\t\tif (player)\n\t\t{{\n\t\t\tvector dzwePos = Vector({x:.1}, GetGame().SurfaceY({x:.1}, {z:.1}), {z:.1});\n\t\t\tplayer.SetPosition(dzwePos);\n\t\t}}\n\t\t{SPAWN_END}\n"
+            );
+            return format!("{}{}{}", &base[..at], block, &base[at..]);
+        }
+    }
+
+    // 3. Otherwise inject an `override void InvokeOnConnect` right inside `class CustomMission: MissionServer {`.
+    let class_at = base.find("class CustomMission").or_else(|| base.find(": MissionServer"));
+    let anchor = class_at
+        .and_then(|p| base[p..].find('{').and_then(|b| base[p + b..].find('\n').map(|n| p + b + n + 1)));
+    let method = format!(
+        "\t{SPAWN_BEGIN}\n\toverride void InvokeOnConnect(PlayerBase player, PlayerIdentity identity)\n\t{{\n\t\tsuper.InvokeOnConnect(player, identity);\n\t\tif (player)\n\t\t{{\n\t\t\tvector dzwePos = Vector({x:.1}, GetGame().SurfaceY({x:.1}, {z:.1}), {z:.1});\n\t\t\tplayer.SetPosition(dzwePos);\n\t\t}}\n\t}}\n\t{SPAWN_END}\n"
+    );
+    match anchor {
+        Some(at) => format!("{}{}{}", &base[..at], method, &base[at..]),
+        None => base,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,5 +224,29 @@ mod tests {
         let t3 = set_export(&t2, CeExport::ProxyData, false, [0.0; 2], 0.0);
         assert!(!has_export(&t3, CeExport::ProxyData));
         assert_eq!(reset_date(&t3), Some((6, 1)));
+    }
+
+    #[test]
+    fn player_start_injects_updates_and_removes_cleanly() {
+        let base = "void main()\n{\n}\nclass CustomMission: MissionServer\n{\n\toverride void StartingEquipSetup(PlayerBase player, bool clothesChosen)\n\t{\n\t}\n};\n";
+        let with_tp = set_player_start(base, Some([1234.5, 5678.2]));
+        assert!(with_tp.contains("override void InvokeOnConnect"));
+        assert!(with_tp.contains("Vector(1234.5, GetGame().SurfaceY(1234.5, 5678.2), 5678.2)"));
+        assert!(with_tp.contains("player.SetPosition(dzwePos);"));
+        // Updating replaces coordinates without duplicating the method.
+        let updated = set_player_start(&with_tp, Some([100.0, 200.0]));
+        assert_eq!(updated.matches("InvokeOnConnect").count(), 2); // signature + super call
+        assert!(updated.contains("Vector(100.0, GetGame().SurfaceY(100.0, 200.0), 200.0)"));
+        assert!(!updated.contains("1234.5"));
+        // Disabling restores original script cleanly.
+        let removed = set_player_start(&updated, None);
+        assert_eq!(removed, base);
+
+        // Existing InvokeOnConnect: injects statements inside without adding a duplicate override.
+        let custom = "class CustomMission: MissionServer\n{\n\toverride void InvokeOnConnect(PlayerBase player, PlayerIdentity identity)\n\t{\n\t\tsuper.InvokeOnConnect(player, identity);\n\t\tPrint(\"hi\");\n\t}\n};\n";
+        let merged = set_player_start(custom, Some([50.0, 60.0]));
+        assert_eq!(merged.matches("override void InvokeOnConnect").count(), 1);
+        assert!(merged.contains("Vector(50.0, GetGame().SurfaceY(50.0, 60.0), 60.0)"));
+        assert_eq!(set_player_start(&merged, None), custom);
     }
 }

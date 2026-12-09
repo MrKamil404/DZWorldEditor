@@ -3748,6 +3748,8 @@ pub(crate) fn build_tab(app: &mut App, ui: &mut egui::Ui) {
             ui.separator();
             ui.label(RichText::new(t("Playing")).strong());
             ui.checkbox(&mut app.settings.with_client, t("Start the game client too"));
+            ui.checkbox(&mut app.settings.use_player_start, t("Spawn at Player start"))
+                .on_hover_text(t("Teleports the player to the editor's Player start point on every join. Leave off to use the vanilla or mission spawn points."));
             let mut mods: Vec<String> = app.settings.extra_mods.split(';').map(str::trim).filter(|m| !m.is_empty()).map(String::from).collect();
             ui.label(tf("Additional mods ({0})", &[&mods.len().to_string()]));
             let mut remove = None;

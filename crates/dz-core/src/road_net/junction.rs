@@ -242,8 +242,12 @@ impl Textures {
     }
 
     /// Reads them from the work drive `root` to make what goes into the map.
-    pub(super) fn in_full(root: &Path) -> Textures {
+    pub(crate) fn in_full(root: &Path) -> Textures {
         Textures { full: true, ..Textures::new(root) }
+    }
+
+    pub(super) fn is_full(&self) -> bool {
+        self.full
     }
 
     /// Starts making a network's models: returns what `settled` takes when they are made.
@@ -1368,23 +1372,38 @@ struct EdgeChain {
 
 impl EdgeChain {
     /// Nearest point on this chain to `p`: `(dist, s_along, inward_normal)`.
+    ///
+    /// Uses each segment's smooth vertex-normal strip (`in_a`..`in_b`) to parameterise `s_along`
+    /// continuously around convex inner arcs instead of clamping to a constant `s` inside every
+    /// vertex Voronoi wedge (which otherwise smears radial stripes along curved shoulders).
     fn nearest(&self, p: P) -> (f64, f64, P) {
         let mut best_d2 = f64::MAX;
+        let mut best_in_strip = false;
         let mut best_s = 0.0;
         let mut best_in = [0.0, 1.0];
         for seg in &self.segs {
             let dx = if p[0] < seg.bbox[0] { seg.bbox[0] - p[0] } else if p[0] > seg.bbox[1] { p[0] - seg.bbox[1] } else { 0.0 };
             let dz = if p[1] < seg.bbox[2] { seg.bbox[2] - p[1] } else if p[1] > seg.bbox[3] { p[1] - seg.bbox[3] } else { 0.0 };
-            if dx * dx + dz * dz >= best_d2 {
+            if dx * dx + dz * dz > best_d2 + 1e-12 {
                 continue;
             }
             let ab = sub(seg.b, seg.a);
-            let t = (dot(sub(p, seg.a), ab) / (seg.len * seg.len).max(1e-12)).clamp(0.0, 1.0);
-            let q = add(seg.a, mul(ab, t));
+            let t_euc = (dot(sub(p, seg.a), ab) / (seg.len * seg.len).max(1e-12)).clamp(0.0, 1.0);
+            let q = add(seg.a, mul(ab, t_euc));
             let d = sub(p, q);
             let d2 = dot(d, d);
-            if d2 < best_d2 {
+            // Tangents perpendicular to the smooth averaged vertex normals: `edge_in = left(dir)`,
+            // so `dir = [edge_in.y, -edge_in.x]`.
+            let tan_a = [seg.in_a[1], -seg.in_a[0]];
+            let tan_b = [seg.in_b[1], -seg.in_b[0]];
+            let da = dot(sub(p, seg.a), tan_a);
+            let db = -dot(sub(p, seg.b), tan_b);
+            let in_strip = da >= 0.0 && db >= 0.0 && (da + db) > 1e-12;
+            let better = d2 < best_d2 - 1e-12 || ((d2 - best_d2).abs() <= 1e-12 && in_strip && !best_in_strip);
+            if better {
                 best_d2 = d2;
+                best_in_strip = in_strip;
+                let t = if in_strip { (da / (da + db)).clamp(0.0, 1.0) } else { t_euc };
                 best_s = seg.s0 + seg.len * t;
                 best_in = unit(add(mul(seg.in_a, 1.0 - t), mul(seg.in_b, t)));
             }
@@ -2059,19 +2078,16 @@ fn encode_normal(norm: [f32; 3], axis_u: P, axis_v: P) -> [u8; 4] {
 }
 
 /// Chooses power-of-two texture dimensions `(w, h)` matching the junction's physical aspect ratio.
-/// Uses a 1.35x threshold before stepping up to the next power of two so a 14 m junction does not
-/// jump 4x in pixel count from 1024 to 2048.
 fn bake_dimensions(span_u: f64, span_v: f64, full: bool) -> (u32, u32) {
-    let ppm = if full { 60.0 } else { 40.0 };
-    let max_side: u32 = if full { 2048 } else { 1024 };
-    let min_side: u32 = if full { 512 } else { 256 };
+    let ppm = if full { 80.0 } else { 42.0 };
     let cap = |span: f64| -> u32 {
-        let want = (span * ppm).max(min_side as f64);
-        let mut s = min_side;
-        while s < max_side && want > s as f64 * 1.35 {
-            s <<= 1;
-        }
-        s.clamp(min_side, max_side)
+        let max_side = if full {
+            if span > 30.0 { 4096 } else { 2048 }
+        } else {
+            if span > 34.0 { 2048 } else { 1024 }
+        };
+        let min_side = if full { 512 } else { 256 };
+        ((span * ppm).ceil() as u32).next_power_of_two().clamp(min_side, max_side)
     };
     (cap(span_u), cap(span_v))
 }
@@ -2079,9 +2095,9 @@ fn bake_dimensions(span_u: f64, span_v: f64, full: bool) -> (u32, u32) {
 /// Bakes the unified `(colour, normal, specular)` images for `ctx` in a single parallel pass.
 fn bake_junction(ctx: &BakedContext, full: bool) -> (Image, Image, Image) {
     let (w, h) = bake_dimensions(ctx.span_u, ctx.span_v, full);
-    // Normal and specular maps on flat asphalt carry low-frequency shading: capping them at 512
-    // cuts PBO size by 4x on _nohq/_sm while keeping crisp surface lighting.
-    let n_max = 512;
+    // Normal and specular maps carry smooth lighting info: capping them at 1024 (full) / 512
+    // (editor) keeps crisp asphalt grain while avoiding oversized 4K normal maps.
+    let n_max = if full { 1024 } else { 512 };
     let (nw, nh) = (w.min(n_max), h.min(n_max));
     let (sx, sy) = ((w / nw).max(1), (h / nh).max(1));
 
@@ -2932,5 +2948,37 @@ mod tests {
         n.node_mut(c).unwrap().corner = 9.0;
         pieces(&n, &st, Some(&textures), &Default::default(), "test");
         assert!(textures.layers.lock().unwrap().kept.len() > painted);
+    }
+
+    #[test]
+    fn edge_chain_nearest_is_strictly_monotonic_around_inner_arc_vertex() {
+        // Two segments bending right (convex toward the road) around vertex `[1, 0]`.
+        let n0 = [0.0, 1.0];
+        let n1 = [1.0, 0.0];
+        let nv = unit(add(n0, n1));
+        let chain = EdgeChain {
+            arm_a: 0,
+            arm_b: 1,
+            edge_a: (0.0, 0.0, 1.0),
+            edge_b: (0.0, 2.0, 1.0),
+            total_len: 2.0,
+            has_corner: true,
+            corner_s: (0.0, 2.0),
+            segs: vec![
+                EdgeSeg { a: [0.0, 0.0], b: [1.0, 0.0], in_a: n0, in_b: nv, len: 1.0, s0: 0.0, bbox: [0.0, 1.0, 0.0, 0.0] },
+                EdgeSeg { a: [1.0, 0.0], b: [1.0, -1.0], in_a: nv, in_b: n1, len: 1.0, s0: 1.0, bbox: [1.0, 1.0, -1.0, 0.0] },
+            ],
+            bbox: [0.0, 1.0, -1.0, 0.0],
+        };
+        // Sweep across the Voronoi wedge of vertex `[1, 0]` at radius 0.8 m inside the road.
+        let mut prev_s = -1.0;
+        for step in 1..10 {
+            let angle = std::f64::consts::FRAC_PI_2 * (1.0 - step as f64 / 10.0);
+            let p = [1.0 + 0.8 * angle.cos(), 0.8 * angle.sin()];
+            let (dist, s, _) = chain.nearest(p);
+            assert!((dist - 0.8).abs() < 1e-6, "dist={dist}");
+            assert!(s > prev_s + 1e-3, "s stalled or went backwards: prev={prev_s}, s={s} at step {step}");
+            prev_s = s;
+        }
     }
 }

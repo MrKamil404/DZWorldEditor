@@ -679,6 +679,8 @@ pub struct App {
     pub modifiers_now: egui::Modifiers,
     /// The ground under the cursor in a view, last frame.
     pub cursor_ground: Option<[f32; 3]>,
+    /// The ground point where the right-click context menu was opened.
+    pub context_ground: Option<[f32; 3]>,
     /// For automated checks: a screenshot taken once background work is running.
     pub shot_during_task: Option<String>,
     /// What was selected last, laid out as a prefab to be copied again, and the state it was
@@ -869,7 +871,7 @@ impl App {
             camera: Camera { pos: [0.0, 300.0, 0.0], yaw: 0.8, pitch: -0.4, fov: settings.fov.clamp(20.0, 120.0).to_radians(), speed: camera_speed },
             top_center: [0.0, 0.0], top_mpp: 8.0, view3: Default::default(), view2: Default::default(), view_mini: Default::default(), road_joins: Default::default(),
             impostor_fits: HashMap::new(), sat: Default::default(), mask_tool: Default::default(), applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
-            selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), modifiers_now: egui::Modifiers::NONE, cursor_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], detached: false,
+            selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, preset_folder: None, sampling: None, lib_dirty: false, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(),
             last_autosave: Instant::now(), saved_at: None, pending_save: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
             settings,
@@ -4116,7 +4118,7 @@ impl App {
             return;
         }
         let (w, paths) = (doc.world.clone(), self.settings.tools.clone());
-        let (client, mods) = (self.settings.with_client, self.settings.extra_mods.clone());
+        let (client, mods, use_player_start) = (self.settings.with_client, self.settings.extra_mods.clone(), self.settings.use_player_start);
         self.bottom = BottomTab::Build;
         self.spawn(t("Checking the last build"), move |job| {
             job.stage("Checking the last build");
@@ -4130,7 +4132,7 @@ impl App {
                 }) as Finish);
             }
             job.log("The map has not changed since its last build: only the mission is written.");
-            let session = start_test(&w, &paths, client, &mods, job)?;
+            let session = start_test(&w, &paths, client, &mods, use_player_start, job)?;
             Ok(Box::new(move |app: &mut App| {
                 app.session = Some(session);
                 app.info(t("The map has not changed since its last build, so the game starts without building it. Only the mission is written."));
@@ -4142,10 +4144,10 @@ impl App {
     pub fn play_without_build(&mut self) {
         let Some(doc) = &self.doc else { return };
         let (w, paths) = (doc.world.clone(), self.settings.tools.clone());
-        let (client, mods) = (self.settings.with_client, self.settings.extra_mods.clone());
+        let (client, mods, use_player_start) = (self.settings.with_client, self.settings.extra_mods.clone(), self.settings.use_player_start);
         self.bottom = BottomTab::Build;
         self.spawn(t("Starting map"), move |job| {
-            let session = start_test(&w, &paths, client, &mods, job)?;
+            let session = start_test(&w, &paths, client, &mods, use_player_start, job)?;
             Ok(Box::new(move |app: &mut App| {
                 app.session = Some(session);
                 app.info(t("The game starts on the last build of the map. Only the mission is written."));
@@ -4168,7 +4170,7 @@ impl App {
             return;
         }
         let (mut w, db, opts, paths) = (doc.world.clone(), self.db.clone(), self.export_options(false), self.settings.tools.clone());
-        let (client, mods) = (self.settings.with_client, self.settings.extra_mods.clone());
+        let (client, mods, use_player_start) = (self.settings.with_client, self.settings.extra_mods.clone(), self.settings.use_player_start);
         self.bottom = BottomTab::Build;
         self.spawn(if run { t("Building and starting map") } else { t("Building map") }, move |job| {
             let id = w.meta.map_id.clone();
@@ -4184,7 +4186,7 @@ impl App {
             if let Err(e) = dz_core::build::stamp_build(&paths, &id, &w.meta.build_folders, &fingerprint) {
                 job.log(format!("Could not keep what the build was made from, so Play will ask to build again: {e:#}"));
             }
-            let session = if run { Some(start_test(&w, &paths, client, &mods, job)?) } else { None };
+            let session = if run { Some(start_test(&w, &paths, client, &mods, use_player_start, job)?) } else { None };
             Ok(Box::new(move |app: &mut App| {
                 if let (Some(cache), Some(doc)) = (new_cache, &mut app.doc) {
                     doc.world.road_cache = Some(cache);
@@ -4214,7 +4216,7 @@ impl App {
         w.generators = doc.world.generators.clone();
         let server = w.meta.game_map.as_ref().map(|g| g.server).unwrap_or_default();
         let paths = self.settings.tools.clone();
-        let (client, mut mods) = (self.settings.with_client, self.settings.extra_mods.clone());
+        let (client, mut mods, use_player_start) = (self.settings.with_client, self.settings.extra_mods.clone(), self.settings.use_player_start);
         // The DayZ Editor Loader runs on the server and, to hide things, in the game too.
         if run && server == dz_core::game_map::ServerObjects::DayzEditor {
             let found = dz_core::game_map::LoaderMods::find(&paths.dayz);
@@ -4244,6 +4246,7 @@ impl App {
             let map_mod = dz_core::build::build_game_map_mod(&paths, &w.meta.map_id, &w.meta.build_folders, job)?;
             job.stage("Writing the mission");
             let (mission, files) = dz_core::game_map::write_mission(&w, &paths, &db, classes.as_deref().or(loaded.as_ref()), job)?;
+            dz_core::build::apply_player_start(&mission, use_player_start.then_some(w.meta.spawn))?;
             job.log(format!("{}: {} objects placed and {} hidden in {}", mission.display(), files.placed, files.hidden, files.file));
             let session = if run {
                 let id = mission.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -4337,9 +4340,9 @@ impl App {
 
 /// Writes the test mission of a map and starts the server (and the game) on it, with the mod of
 /// the map as it was last built.
-fn start_test(w: &dz_core::world::World, paths: &dz_core::build::ToolPaths, client: bool, mods: &str, job: &dz_core::Job) -> anyhow::Result<dz_core::build::Session> {
+fn start_test(w: &dz_core::world::World, paths: &dz_core::build::ToolPaths, client: bool, mods: &str, use_player_start: bool, job: &dz_core::Job) -> anyhow::Result<dz_core::build::Session> {
     let id = &w.meta.map_id;
-    dz_core::build::write_test_mission(paths, w, job)?;
+    dz_core::build::write_test_mission(paths, w, use_player_start, job)?;
     dz_core::build::launch(paths, id, &data_dir().join("session").join(id), client, mods, job)
 }
 

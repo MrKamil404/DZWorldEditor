@@ -11,7 +11,9 @@
 - **Folders for kits and forest presets in the library.** Kits of bridges, tunnels and tracks and forest presets can be moved into folders of **Library > Presets**, by dragging or with **Move to library folder**.
 - **Zones from the map (experimental).** The mission editor can fill a mission from what the map looks like: player spawns on the coast, animal territories with a habitat for every animal, infected zones over the buildings, helicopter crashes, convoys, police roadblocks, vehicles and boats, and, if you want, loot tiers. Choose *Vanilla*, *Hardcore* or *PvP* and change any number. Animals and events of other maps and mods are included. See [Mission editor](docs/mission-editor.md#zones-from-the-map).
 - **See what every event places (experimental).** In the Mission mode every event spawn shows its car, wreck or crash, tinted amber.
-- **Play without waiting.** **Play** starts the game at once when the map has not changed since the last build, and writes only the mission. When the map has changed, it asks whether to build first.
+- **Play without waiting and Spawn at Player start.** **Play** starts the game at once when the map has not changed since the last build, and writes only the mission. When the map has changed, it asks whether to build first. In **Build > Playing**, **Spawn at Player start** teleports your character to the editor's Player start point on every join; untick it to use the mission's or vanilla spawn points.
+- **Faster generated roads, kits and 3D view, and smaller road PBOs.** Road, bridge, tunnel, kit and PAA generation runs in parallel with an incremental per-piece road cache, welded mesh vertices and DXT1 specular maps for smaller PBOs. The 3D view runs SSAO at half resolution and frustum-culls road overlays, signs, mission ghosts and clutter blocks.
+- **Sharp ground patches with matching clutter around terrain holes.** The ground collars restoring terrain around road tunnel portals and underground passage entrances now bake at full sharpness (up to 2048 px) and automatically scatter surface-matched grass and clutter on their exposed ground.
 - **Gaps and damaged stretches in fences.** The Fence generator's *Wickets, gates and gaps* can now leave an **Empty gap** or lay a **Damaged stretch** at a place you click on the fence. A damaged stretch takes the damaged pieces of the fence's object preset (keep them at a small weight, and they show up rarely elsewhere), or else the game's damaged copies of the pieces, or a model you choose.
 - **Shorter pieces at the end of a fence.** With *End stretches with shorter pieces*, the Fence generator fills the end of each stretch with shorter pieces (your own, from the preset, or the same fence in another length from the game) instead of pushing all pieces over each other.
 - **Postboxes and bins at gates.** *Postboxes and bins at wickets and gates* stands a postbox or bin beside all or some of the wickets and gates of a Fence generator, outside the fence and facing away from it.
@@ -30,6 +32,9 @@
 - Objects turned straight up or down are loaded turned the right way.
 - The test server reads the mission's `cfggameplay.json`, so its settings work in the test.
 - The About window shows the author and the licence.
+- Right-clicking in the 3D view and choosing **Set player start here**, **Place selected model here** or **Move camera here** now uses the clicked ground position.
+- Bridges built from custom kits keep their road surface on the bridge deck instead of conforming it to the terrain underneath.
+- Inner curves of generated road junctions no longer show radial texture striping.
 
 ### Good to know
 
