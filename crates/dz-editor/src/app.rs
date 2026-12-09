@@ -58,15 +58,44 @@ pub enum SelectedWhole {
     NetRoad(u64),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ShapeAxis {
+    X,
+    Y,
+    Z,
+    Plane,
+}
+
+#[derive(Clone, Debug)]
+pub struct ShapeGizmoDrag {
+    pub axis: ShapeAxis,
+    pub start_mouse: egui::Pos2,
+    pub screen_dir: egui::Vec2,
+    pub screen_scale: f32,
+    pub start_ground: Option<[f32; 2]>,
+    pub whole: bool,
+    pub pivot: [f32; 3],
+}
+
 pub struct ShapePanel {
     pub tool: ShapeTool,
     /// Vertices of the shape being drawn.
     pub points: Vec<[f32; 2]>,
+    /// Optional 3D heights of the shape being drawn (used when `snap_to_ground` is off).
+    pub draw_heights: Vec<f32>,
+    /// When true, newly placed shapes cling to the terrain; when false, they use `draw_offset`
+    /// and can be sunk underground right away.
+    pub snap_to_ground: bool,
+    /// Height offset relative to terrain (metres) when placing points with `snap_to_ground` off.
+    pub draw_offset: f32,
     /// (layer, shape)
     pub selection: BTreeSet<(usize, usize)>,
-    pub vertex: Option<usize>,
+    /// Selected vertex indices of the single selected shape (supports multi-select & select-all).
+    pub vertices: BTreeSet<usize>,
     /// Corners of the selection box being dragged, and whether it adds to the selection.
     pub boxing: Option<(egui::Pos2, egui::Pos2, bool)>,
+    /// Active 3D gizmo drag on selected shape vertices or whole shapes.
+    pub gizmo_drag: Option<ShapeGizmoDrag>,
     /// Last ground point of a drag that moves whole shapes.
     pub move_from: Option<[f32; 2]>,
     /// State before the vertex drag in progress, for undo.
@@ -86,7 +115,26 @@ pub struct ShapePanel {
 
 impl Default for ShapePanel {
     fn default() -> Self {
-        Self { keypoint: None, keypoints_before: None, keypoint_filter: String::new(), keypoint_moving: false, keypoint_adding: false, tool: ShapeTool::Edit, points: Vec::new(), selection: BTreeSet::new(), vertex: None, boxing: None, move_from: None, drag_before: None, course_wetness: 0.62, course_length: 300.0 }
+        Self {
+            keypoint: None,
+            keypoints_before: None,
+            keypoint_filter: String::new(),
+            keypoint_moving: false,
+            keypoint_adding: false,
+            tool: ShapeTool::Edit,
+            points: Vec::new(),
+            draw_heights: Vec::new(),
+            snap_to_ground: true,
+            draw_offset: 0.0,
+            selection: BTreeSet::new(),
+            vertices: BTreeSet::new(),
+            boxing: None,
+            gizmo_drag: None,
+            move_from: None,
+            drag_before: None,
+            course_wetness: 0.62,
+            course_length: 300.0,
+        }
     }
 }
 
@@ -306,6 +354,7 @@ pub struct Dirty {
     pub mask: bool,
     pub satellite: bool,
     pub objects: bool,
+    pub road_cache: bool,
 }
 
 pub struct Doc {
@@ -1729,7 +1778,9 @@ impl App {
         {
             let (renderer, fits, picks) = (self.renderer.clone(), &mut self.impostor_fits, &mut self.pick_meshes);
             self.loader.poll(|m| {
-                crate::viewport::remember_pick_mesh(picks, &m);
+                if m.key.0 < crate::road_net_ui::GEN_BASE {
+                    crate::viewport::remember_pick_mesh(picks, &m);
+                }
                 if m.impostor.is_some() {
                     fits.insert(m.key.0, m.impostor_fit);
                 }
@@ -1924,8 +1975,12 @@ impl App {
         self.camera.pos = [(center[0] - side * 0.15).clamp(0.0, side), ground + side * 0.09, (center[1] - side * 0.2).clamp(0.0, side)];
         self.camera.look_at([center[0], ground, center[1]]);
         self.line.points.clear();
+        self.net.reset_for_world();
         self.shape.selection.clear();
+        self.shape.vertices.clear();
         self.shape.points.clear();
+        self.shape.draw_heights.clear();
+        self.shape.gizmo_drag = None;
         self.line.selected_route = None;
         self.line.selected_point = None;
         self.line.point_drag = None;
@@ -2040,7 +2095,7 @@ impl App {
             return false;
         };
         let parts = if same && doc.dir.is_some() {
-            SaveParts { height: doc.dirty.height, mask: doc.dirty.mask, satellite: doc.dirty.satellite, objects: doc.dirty.objects }
+            SaveParts { height: doc.dirty.height, mask: doc.dirty.mask, satellite: doc.dirty.satellite, objects: doc.dirty.objects, road_cache: doc.dirty.road_cache }
         } else {
             SaveParts::ALL
         };
@@ -3322,6 +3377,8 @@ impl App {
             return;
         }
         let points = std::mem::take(&mut self.shape.points);
+        let draw_heights = std::mem::take(&mut self.shape.draw_heights);
+        let heights = if !self.shape.snap_to_ground && draw_heights.len() == points.len() { draw_heights } else { Vec::new() };
         let Some(doc) = &mut self.doc else { return };
         let previous = doc.world.shape_layers.clone();
         let w = &mut doc.world;
@@ -3331,8 +3388,9 @@ impl App {
         w.active_shape_layer = w.active_shape_layer.min(w.shape_layers.len() - 1);
         let layer = &mut w.shape_layers[w.active_shape_layer];
         layer.visible = true;
-        layer.shapes.push(MapShape { holes: Vec::new(), kind, points, attributes: Vec::new() });
+        layer.shapes.push(MapShape { holes: Vec::new(), heights, kind, points, attributes: Vec::new() });
         self.shape.selection = BTreeSet::from([(w.active_shape_layer, layer.shapes.len() - 1)]);
+        self.shape.vertices.clear();
         doc.history.push(t("Add shape"), Change::Shapes(previous));
     }
 
@@ -3353,7 +3411,7 @@ impl App {
                 }
                 let Some(doc) = &mut app.doc else { return };
                 let previous = doc.world.shape_layers.clone();
-                let shapes: Vec<MapShape> = lines.into_iter().map(|points| MapShape { holes: Vec::new(), kind: dz_core::shapes::ShapeKind::Polyline, points, attributes: Vec::new() }).collect();
+                let shapes: Vec<MapShape> = lines.into_iter().map(|points| MapShape { holes: Vec::new(), heights: Vec::new(), kind: dz_core::shapes::ShapeKind::Polyline, points, attributes: Vec::new() }).collect();
                 let n = shapes.len();
                 doc.world.shape_layers.push(ShapeLayer { name: t("Water courses"), visible: true, shapes });
                 doc.world.active_shape_layer = doc.world.shape_layers.len() - 1;
@@ -3440,16 +3498,19 @@ impl App {
         self.pick_objects(found, if add { Pick::Add } else { Pick::Replace });
     }
 
-    /// Removes the selected vertex, or the selected shapes.
+    /// Removes the selected vertices, or the selected shapes.
     pub fn delete_shape_part(&mut self) {
-        let vertex = self.shape.vertex.take();
+        let vertices = std::mem::take(&mut self.shape.vertices);
         let Some(doc) = &mut self.doc else { return };
         let previous = doc.world.shape_layers.clone();
-        if let (1, Some(v)) = (self.shape.selection.len(), vertex) {
+        if self.shape.selection.len() == 1 && !vertices.is_empty() {
             let (l, s) = *self.shape.selection.iter().next().unwrap();
             if let Some(shape) = doc.world.shape_layers.get_mut(l).and_then(|x| x.shapes.get_mut(s)) {
-                if v < shape.points.len() && shape.points.len() > shape.kind.min_points() {
-                    shape.points.remove(v);
+                let valid: Vec<usize> = vertices.into_iter().filter(|&v| v < shape.points.len()).collect();
+                if !valid.is_empty() && shape.points.len().saturating_sub(valid.len()) >= shape.kind.min_points() {
+                    for v in valid.into_iter().rev() {
+                        shape.remove_point(v);
+                    }
                     doc.history.push(t("Edit shape"), Change::Shapes(previous));
                     return;
                 }
@@ -3981,7 +4042,7 @@ impl App {
     // ---- export and build
 
     fn export_options(&self, source: bool) -> dz_core::export::ExportOptions {
-        dz_core::export::ExportOptions { root: self.settings.tools.work_drive.clone(), layers: true, world: true, config: true, source }
+        dz_core::export::ExportOptions { root: self.settings.tools.work_drive.clone(), layers: true, world: true, config: true, source, rebuild_roads: self.settings.rebuild_roads_on_build }
     }
 
     fn report(&mut self, r: dz_core::export::ExportReport) {
@@ -4006,8 +4067,15 @@ impl App {
         let (w, db, opts) = (doc.world.clone(), self.db.clone(), self.export_options(source));
         self.bottom = BottomTab::Build;
         self.spawn(t("Exporting map"), move |job| {
-            let r = dz_core::export::run(&w, &db, &opts, job)?;
-            Ok(Box::new(move |app: &mut App| app.report(r)) as Finish)
+            let mut r = dz_core::export::run(&w, &db, &opts, job)?;
+            let cache = r.road_cache.take();
+            Ok(Box::new(move |app: &mut App| {
+                if let (Some(cache), Some(doc)) = (cache, &mut app.doc) {
+                    doc.world.road_cache = Some(cache);
+                    doc.dirty.road_cache = true;
+                }
+                app.report(r);
+            }) as Finish)
         });
     }
 
@@ -4099,21 +4167,29 @@ impl App {
             }
             return;
         }
-        let (w, db, opts, paths) = (doc.world.clone(), self.db.clone(), self.export_options(false), self.settings.tools.clone());
+        let (mut w, db, opts, paths) = (doc.world.clone(), self.db.clone(), self.export_options(false), self.settings.tools.clone());
         let (client, mods) = (self.settings.with_client, self.settings.extra_mods.clone());
         self.bottom = BottomTab::Build;
         self.spawn(if run { t("Building and starting map") } else { t("Building map") }, move |job| {
             let id = w.meta.map_id.clone();
+            dz_core::build::forget_build(&paths, &id);
+            let mut report = dz_core::export::run(&w, &db, &opts, job)?;
+            let new_cache = report.road_cache.take();
+            if let Some(cache) = &new_cache {
+                w.road_cache = Some(cache.clone());
+            }
             // What this build is made from, kept with it so Play can tell when it is needed again.
             let fingerprint = dz_core::project::build_fingerprint(&w);
-            dz_core::build::forget_build(&paths, &id);
-            let report = dz_core::export::run(&w, &db, &opts, job)?;
             dz_core::build::build_pbo(&paths, &id, &w.meta.build_folders, job)?;
             if let Err(e) = dz_core::build::stamp_build(&paths, &id, &w.meta.build_folders, &fingerprint) {
                 job.log(format!("Could not keep what the build was made from, so Play will ask to build again: {e:#}"));
             }
             let session = if run { Some(start_test(&w, &paths, client, &mods, job)?) } else { None };
             Ok(Box::new(move |app: &mut App| {
+                if let (Some(cache), Some(doc)) = (new_cache, &mut app.doc) {
+                    doc.world.road_cache = Some(cache);
+                    doc.dirty.road_cache = true;
+                }
                 app.report(report);
                 app.session = session;
                 app.info(t("Build finished"));

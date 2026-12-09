@@ -2282,7 +2282,7 @@ mod tests {
         let area = PolygonIndex::new(&crate::shapes::ShapeLayer {
             name: "swamp".into(),
             visible: true,
-            shapes: vec![crate::shapes::MapShape { kind: crate::shapes::ShapeKind::Polygon, points: poly, holes: Vec::new(), attributes: Default::default() }],
+            shapes: vec![crate::shapes::MapShape { kind: crate::shapes::ShapeKind::Polygon, points: poly, holes: Vec::new(), heights: Vec::new(), attributes: Default::default() }],
         });
         let g = WetlandGen { use_wetness: false, ..Default::default() };
         let maps = TerrainMaps::default();

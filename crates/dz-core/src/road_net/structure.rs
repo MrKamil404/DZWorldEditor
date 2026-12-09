@@ -112,6 +112,24 @@ struct Site {
     look: Option<Look>,
 }
 
+impl Site {
+    /// The heights of `h` from `lo` to `hi`, whole cells.
+    fn cut(h: &Heightmap, lo: P, hi: P, tunnel: bool) -> Site {
+        let cell = h.cell as f64;
+        let index = |v: f64, n: usize| (v / cell).floor().clamp(0.0, n as f64 - 1.0) as usize;
+        let (x0, z0) = (index(lo[0], h.cols), index(lo[1], h.rows));
+        let (x1, z1) = ((index(hi[0], h.cols) + 1).min(h.cols - 1), (index(hi[1], h.rows) + 1).min(h.rows - 1));
+        let mut cut = Heightmap::new(x1 + 1 - x0, z1 + 1 - z0, h.cell, 0.0);
+        for j in z0..=z1 {
+            let row = j * h.cols;
+            let to = (j - z0) * cut.cols;
+            let n = cut.cols;
+            cut.data[to..to + n].copy_from_slice(&h.data[row + x0..row + x0 + n]);
+        }
+        Site { at: [x0, z0], heights: cut, tunnel, look: None }
+    }
+}
+
 /// What the ground looks like: its surfaces and its satellite image, on a grid.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
@@ -127,7 +145,7 @@ pub struct Look {
 }
 
 impl Look {
-    fn of(w: &World, lo: P, hi: P) -> Look {
+    pub fn of(w: &World, lo: P, hi: P) -> Look {
         let size = w.meta.size_m() as f64;
         // As fine as the mask, as far as that is not too much.
         let step = (size / w.mask.width.max(1) as f64).max((hi[0] - lo[0]).max(hi[1] - lo[1]) / 256.0).max(0.5);
@@ -189,18 +207,7 @@ impl Ground {
                     hi[k] = hi[k].max(p[k] + Self::MARGIN);
                 }
             }
-            let cell = h.cell as f64;
-            let index = |v: f64, n: usize| (v / cell).floor().clamp(0.0, n as f64 - 1.0) as usize;
-            let (x0, z0) = (index(lo[0], h.cols), index(lo[1], h.rows));
-            let (x1, z1) = ((index(hi[0], h.cols) + 1).min(h.cols - 1), (index(hi[1], h.rows) + 1).min(h.rows - 1));
-            let mut cut = Heightmap::new(x1 + 1 - x0, z1 + 1 - z0, h.cell, 0.0);
-            for j in z0..=z1 {
-                let row = j * h.cols;
-                let to = (j - z0) * cut.cols;
-                let n = cut.cols;
-                cut.data[to..to + n].copy_from_slice(&h.data[row + x0..row + x0 + n]);
-            }
-            sites.push(Site { at: [x0, z0], heights: cut, tunnel: edge.tunnel.is_some(), look: None });
+            sites.push(Site::cut(h, lo, hi, edge.tunnel.is_some()));
         }
         Ground { sites }
     }
@@ -249,6 +256,44 @@ impl Ground {
         }
         0.0
     }
+
+    /// Hashes only the ground sites overlapping `run`'s bounding box, for incremental piece caching.
+    pub(super) fn hash_for_run(&self, lay: &Layout, run: &Run, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in &run.parts {
+            for q in &lay.edges[p.shape].curve.pts {
+                lo[0] = lo[0].min(q[0] - Self::MARGIN);
+                lo[1] = lo[1].min(q[1] - Self::MARGIN);
+                hi[0] = hi[0].max(q[0] + Self::MARGIN);
+                hi[1] = hi[1].max(q[1] + Self::MARGIN);
+            }
+        }
+        for s in &self.sites {
+            let c = s.heights.cell as f64;
+            let slo = [s.at[0] as f64 * c, s.at[1] as f64 * c];
+            let shi = [(s.at[0] + s.heights.cols) as f64 * c, (s.at[1] + s.heights.rows) as f64 * c];
+            if shi[0] < lo[0] || slo[0] > hi[0] || shi[1] < lo[1] || slo[1] > hi[1] {
+                continue;
+            }
+            s.at.hash(h);
+            s.heights.cell.to_bits().hash(h);
+            s.heights.cols.hash(h);
+            s.heights.rows.hash(h);
+            for v in &s.heights.data {
+                v.to_bits().hash(h);
+            }
+            if let Some(look) = &s.look {
+                look.layers.hash(h);
+                look.tile.to_bits().hash(h);
+                look.lo.map(f64::to_bits).hash(h);
+                look.step.to_bits().hash(h);
+                look.cols.hash(h);
+                look.ids.hash(h);
+                look.sat.hash(h);
+            }
+        }
+    }
 }
 
 /// A road of the network as part of a bridge or tunnel: which one, whether it runs the same
@@ -269,6 +314,34 @@ pub struct Run {
     level: Vec<f64>,
     /// Goes under the ground, so the ground does not lift it.
     pub buried: bool,
+}
+
+impl Run {
+    /// Hashes the geometry, heights and road curves of this run for incremental piece caching.
+    pub(super) fn hash_run(&self, lay: &Layout, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        self.length.to_bits().hash(h);
+        self.buried.hash(h);
+        self.level.len().hash(h);
+        for &v in &self.level {
+            v.to_bits().hash(h);
+        }
+        self.parts.len().hash(h);
+        for p in &self.parts {
+            p.forward.hash(h);
+            p.start.to_bits().hash(h);
+            let e = &lay.edges[p.shape];
+            e.edge.hash(h);
+            e.from.to_bits().hash(h);
+            e.to.to_bits().hash(h);
+            e.half.to_bits().hash(h);
+            e.curve.pts.len().hash(h);
+            for q in &e.curve.pts {
+                q[0].to_bits().hash(h);
+                q[1].to_bits().hash(h);
+            }
+        }
+    }
 }
 
 /// The bridges (or tunnels, or whatever `pick` picks) of a network: roads joined at a node of
@@ -324,6 +397,17 @@ pub fn runs(net: &RoadNet, lay: &Layout, pick: impl Fn(&NetEdge) -> bool) -> Vec
 }
 
 impl Run {
+    /// The road `shape` of the layout on its own, from where its line begins, under the ground.
+    pub fn alone(lay: &Layout, shape: usize) -> Run {
+        let s = &lay.edges[shape];
+        Run { parts: vec![Part { shape, forward: true, start: 0.0 }], length: s.to - s.from, level: Vec::new(), buried: true }
+    }
+
+    /// An empty run of `length` metres, used when laying a kit along an arbitrary non-road curve.
+    pub fn empty(length: f64) -> Run {
+        Run { parts: Vec::new(), length, level: Vec::new(), buried: true }
+    }
+
     /// The part at `t` metres, and the distance along its road there.
     fn part(&self, lay: &Layout, t: f64) -> (&Part, f64) {
         let k = self.parts.partition_point(|p| p.start <= t).clamp(1, self.parts.len()) - 1;
@@ -606,6 +690,12 @@ impl Builder {
         Builder { skins: Vec::new(), materials: Vec::new(), chunks: BTreeMap::new(), folder: format!("{}\\{MODEL_FOLDER}", map_id.to_ascii_lowercase()), penetration: penetration.into(), length }
     }
 
+    /// Overrides the subfolder under `<map_id>\` where generated `.rvmat` files live.
+    pub fn in_folder(mut self, map_id: &str, subfolder: &str) -> Builder {
+        self.folder = format!("{}\\{subfolder}", map_id.to_ascii_lowercase());
+        self
+    }
+
     /// The skin of a material of the table; its `.rvmat` goes with the models.
     pub fn skin(&mut self, m: &Material) -> Skin {
         self.skin_shaded(m, false)
@@ -827,13 +917,14 @@ impl Builder {
                 };
                 let visual = |resolution: f32, all: bool| {
                     let mut l = Lod::new(resolution);
+                    let mut weld = Weld::default();
                     // Faces of one skin together, as the views and the game draw them.
                     let mut order: Vec<&MeshFace> = c.faces.iter().filter(|f| all || !f.detail).collect();
                     order.sort_by_key(|f| f.skin.0);
                     for f in order {
                         let s = &skins[f.skin.0];
                         let pts: Vec<[f32; 3]> = f.points.iter().map(local).collect();
-                        add_face(&mut l, &pts, &f.uv, &s.texture, &s.material);
+                        add_face(&mut l, &mut weld, &pts, &f.uv, &s.texture, &s.material);
                     }
                     l
                 };
@@ -845,20 +936,19 @@ impl Builder {
                     properties(l);
                     l.add_uv_set();
                 }
-                let solid = |resolution: f32, material: &str| {
-                    let mut l = Lod::new(resolution);
-                    for h in &c.hulls {
-                        add_hull(&mut l, &h.iter().map(local).collect::<Vec<_>>(), material);
-                    }
-                    l.add_components();
-                    l
-                };
-                let mut geometry = solid(LOD_GEOMETRY, "");
+                // Build collision hulls and ComponentNN selections once and reuse across GEOMETRY, VIEW and FIRE LODs.
+                let mut solid_base = Lod::new(LOD_GEOMETRY);
+                for h in &c.hulls {
+                    add_hull(&mut solid_base, &h.iter().map(local).collect::<Vec<_>>(), "");
+                }
+                solid_base.add_components();
+                solid_base.add_uv_set();
+
+                let mut geometry = solid_base.clone();
                 properties(&mut geometry);
                 // Kept where it is put when binarised, so the models stay together.
                 geometry.set_property("autocenter", "0");
                 geometry.add_mass(1000.0 * c.hulls.len().max(1) as f32);
-                geometry.add_uv_set();
                 lods.push(geometry);
                 if class == "road" {
                     if let Some(ports) = ports(&c, &local) {
@@ -872,6 +962,7 @@ impl Builder {
                     }
                 }
                 let mut road = Lod::new(LOD_ROADWAY);
+                let mut road_weld = Weld::default();
                 for (surface, q) in &c.walk {
                     // Drop duplicate 4th corner (triangles passed as quads) and always face up
                     // so the game's downward footstep/vehicle raycast hits the roadway surface.
@@ -884,15 +975,23 @@ impl Builder {
                     }
                     let pts: Vec<[f32; 3]> = poly.iter().map(local).collect();
                     let uv: Vec<[f32; 2]> = pts.iter().map(|p| [p[0] / 10.0, p[2] / 10.0]).collect();
-                    add_face(&mut road, &pts, &uv, &format!("dz\\surfaces\\data\\roadway\\{surface}.paa"), "");
+                    add_face(&mut road, &mut road_weld, &pts, &uv, &format!("dz\\surfaces\\data\\roadway\\{surface}.paa"), "");
                 }
                 road.add_uv_set();
                 lods.push(road);
-                for (resolution, material) in [(LOD_VIEW, ""), (LOD_FIRE, penetration.as_str())] {
-                    let mut l = solid(resolution, material);
-                    l.add_uv_set();
-                    lods.push(l);
+
+                let mut view = solid_base.clone();
+                view.resolution = LOD_VIEW;
+                lods.push(view);
+
+                let mut fire = solid_base;
+                fire.resolution = LOD_FIRE;
+                if !penetration.is_empty() {
+                    for f in &mut fire.faces {
+                        f.material = penetration.clone();
+                    }
                 }
+                lods.push(fire);
                 let used: Vec<&str> = c.faces.iter().map(|f| skins[f.skin.0].material.as_str()).collect();
                 let materials = materials.iter().filter(|(n, _)| used.contains(&n.as_str())).cloned().collect();
                 Piece { origin: [origin[0] as f32, origin[2] as f32], height: Some(origin[1] as f32), underground: false, model: Model { lods }, textures: Vec::new(), materials, over_roads: false, part: super::packing::Part::Roads }
@@ -932,22 +1031,55 @@ fn normal(p: &[V]) -> V {
     v_mul(v_unit(n), -1.0)
 }
 
-fn add_face(l: &mut Lod, points: &[[f32; 3]], uv: &[[f32; 2]], texture: &str, material: &str) {
-    let base = l.points.len() as u32;
-    let n = normal(&points.iter().map(|p| p.map(f64::from)).collect::<Vec<_>>());
-    l.points.extend(points.iter().map(|p| (*p, 0)));
-    let normal = l.normals.len() as u32;
-    l.normals.push(n.map(|v| -v as f32));
+/// Deduplicates shared vertices and normals within a single LOD (quantised to 0.1 mm / 1e-4).
+#[derive(Default)]
+struct Weld {
+    points: std::collections::HashMap<[i32; 3], u32>,
+    normals: std::collections::HashMap<[i32; 3], u32>,
+}
+
+impl Weld {
+    fn point(&mut self, l: &mut Lod, p: [f32; 3]) -> u32 {
+        let key = [(p[0] * 10_000.0).round() as i32, (p[1] * 10_000.0).round() as i32, (p[2] * 10_000.0).round() as i32];
+        *self.points.entry(key).or_insert_with(|| {
+            let id = l.points.len() as u32;
+            l.points.push((p, 0));
+            id
+        })
+    }
+
+    fn normal(&mut self, l: &mut Lod, n: [f32; 3]) -> u32 {
+        let key = [(n[0] * 10_000.0).round() as i32, (n[1] * 10_000.0).round() as i32, (n[2] * 10_000.0).round() as i32];
+        *self.normals.entry(key).or_insert_with(|| {
+            let id = l.normals.len() as u32;
+            l.normals.push(n);
+            id
+        })
+    }
+}
+
+fn add_face(l: &mut Lod, weld: &mut Weld, points: &[[f32; 3]], uv: &[[f32; 2]], texture: &str, material: &str) {
+    let mut pts64 = [[0.0f64; 3]; 4];
+    let n_pts = points.len().min(4);
+    for (k, p) in points.iter().take(n_pts).enumerate() {
+        pts64[k] = [p[0] as f64, p[1] as f64, p[2] as f64];
+    }
+    let n = normal(&pts64[..n_pts]);
+    let mut pt_ids = [0u32; 4];
+    for (k, &p) in points.iter().take(n_pts).enumerate() {
+        pt_ids[k] = weld.point(l, p);
+    }
+    let normal_id = weld.normal(l, n.map(|v| -v as f32));
     // Four points that are not in one plane are told to the game as the two triangles they are.
-    let flat = points.len() < 4 || {
-        let d = |k: usize| v_sub(points[k].map(f64::from), points[0].map(f64::from));
+    let flat = n_pts < 4 || {
+        let d = |k: usize| v_sub(pts64[k], pts64[0]);
         (v_dot(v_cross(d(1), d(2)), d(3))).abs() < 1e-4
     };
-    let corners: &[&[usize]] = if points.len() < 4 { &[&[0, 1, 2]] } else if flat { &[&[0, 1, 2, 3]] } else { &[&[0, 1, 2], &[0, 2, 3]] };
+    let corners: &[&[usize]] = if n_pts < 4 { &[&[0, 1, 2]] } else if flat { &[&[0, 1, 2, 3]] } else { &[&[0, 1, 2], &[0, 2, 3]] };
     for list in corners {
         let mut vertices = [Vertex::default(); 4];
         for (k, &i) in list.iter().enumerate() {
-            vertices[k] = Vertex { point: base + i as u32, normal, uv: uv[i] };
+            vertices[k] = Vertex { point: pt_ids[i], normal: normal_id, uv: uv[i] };
         }
         l.faces.push(Face { count: list.len() as u32, vertices, flags: 0, texture: texture.into(), material: material.into() });
     }

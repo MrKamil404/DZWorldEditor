@@ -977,7 +977,7 @@ pub fn adopt_old_lines(w: &mut World, lines: Vec<MapLine>) {
         w.routes.push(road_route(format!("Road {}", k + 1), family, points, objects));
     }
     if !plain.is_empty() {
-        let shapes = plain.into_iter().filter(|l| l.points.len() >= 2).map(|l| MapShape { holes: Vec::new(), kind: ShapeKind::Polyline, points: l.points, attributes: vec![("NAME".to_string(), l.name)] }).collect();
+        let shapes = plain.into_iter().filter(|l| l.points.len() >= 2).map(|l| MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Polyline, points: l.points, attributes: vec![("NAME".to_string(), l.name)] }).collect();
         w.shape_layers.push(ShapeLayer { name: "Lines".into(), visible: true, shapes });
     }
 }
@@ -1345,7 +1345,7 @@ mod tests {
         let m = w.objects.intern("dz\\a.p3d");
         w.objects.insert(Obj { x: 500.0, z: 700.0, elevation: 2.0, yaw: 45.0, pitch: 5.0, roll: 0.0, scale: 1.25, model: m, flags: 0 });
         let db = ModelDb::new(d.path());
-        run(&w, &db, &ExportOptions { root: d.path().to_path_buf(), layers: true, world: true, config: true, source: false }, &Job::default()).unwrap();
+        run(&w, &db, &ExportOptions { root: d.path().to_path_buf(), layers: true, world: true, config: true, source: false, rebuild_roads: false }, &Job::default()).unwrap();
         let r = import_wrp(&d.path().join("RoundTrip/world/roundtrip.wrp"), None, &db, &Job::default()).unwrap();
         assert_eq!(r.base.at(100, 100), 90.0);
         assert_eq!(r.objects.len(), 1);
@@ -1368,7 +1368,7 @@ mod tests {
         let (width, per) = (w.mask.width, w.mask.width as f32 / w.meta.size_m());
         for y in 0..w.mask.height { for x in 0..width { w.mask.data[y * width + x] = ((x as f32 / per / 64.0) as usize % 6) as u8; } }
         let db = ModelDb::new(d.path());
-        run(&w, &db, &ExportOptions { root: d.path().to_path_buf(), layers: true, world: true, config: true, source: false }, &Job::default()).unwrap();
+        run(&w, &db, &ExportOptions { root: d.path().to_path_buf(), layers: true, world: true, config: true, source: false, rebuild_roads: false }, &Job::default()).unwrap();
         let wrp = Wrp::parse(&std::fs::read(d.path().join("SixRound/world/sixround.wrp")).unwrap()).unwrap();
         assert!(wrp.materials.iter().all(|m| m.matches("_L").count() + m.matches("_N").count() == 6), "{:?}", &wrp.materials[..2]);
         let r = import_wrp(&d.path().join("SixRound/world/sixround.wrp"), None, &db, &Job::default()).unwrap();

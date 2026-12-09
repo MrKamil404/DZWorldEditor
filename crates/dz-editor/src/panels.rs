@@ -896,6 +896,9 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
                 ui.spinner();
                 ui.add(egui::ProgressBar::new(task.job.progress()).desired_width(220.0).text(format!("{}: {}", task.title, task.job.current_stage())));
                 cancel = ui.small_button(t("Cancel")).clicked();
+            } else if let Some((at, stage)) = crate::road_net_ui::building(app) {
+                ui.spinner();
+                ui.add(egui::ProgressBar::new(at).desired_width(340.0).text(format!("{}: {stage}", t("Making the generated roads"))));
             } else {
                 // One line: the first of the message, cut to the room left; all of it under the pointer.
                 let first = app.status.lines().next().unwrap_or_default();
@@ -1856,6 +1859,7 @@ fn shapes_mode(app: &mut App, ui: &mut egui::Ui) {
                 if crate::tool_icons::tile(ui, app.shape.tool == tool, glyph, &t(name), t(what)).clicked() {
                     app.shape.tool = tool;
                     app.shape.points.clear();
+                    app.shape.draw_heights.clear();
                 }
             }
         });
@@ -1878,6 +1882,15 @@ fn shapes_mode(app: &mut App, ui: &mut egui::Ui) {
             });
             ui.add_space(2.0);
             angle_snap_ui(app, ui);
+        }
+        ui.add_space(4.0);
+        ui.checkbox(&mut app.shape.snap_to_ground, t("Place on ground"))
+            .on_hover_text(t("When off, points keep a 3D height and can be sunk below the terrain for underground passages."));
+        if !app.shape.snap_to_ground {
+            row(ui, &t("Height offset m"), |ui| {
+                ui.add(crate::theme::ValueField::new(&mut app.shape.draw_offset, -50.0..=50.0).suffix(" m"))
+                    .on_hover_text(t("Offset from the ground when placing new points (negative sinks below ground)."));
+            });
         }
         ui.add_space(4.0);
         shape_distance_row(app, ui);
@@ -2089,6 +2102,20 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
         });
     });
     if count == 1 {
+        let height_ref = &doc.world.height;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            if ui.small_button(t("All points")).on_hover_text(t("Select every point of this shape (Ctrl+A).")).clicked() {
+                app.shape.vertices = (0..shape.points.len()).collect();
+            }
+            if !app.shape.vertices.is_empty() && ui.small_button(t("Whole shape")).on_hover_text(t("Move the whole shape with one gizmo.")).clicked() {
+                app.shape.vertices.clear();
+            }
+            if shape.has_heights() && ui.small_button(t("Snap to ground")).on_hover_text(t("Drop every point back onto the terrain surface.")).clicked() {
+                shape.snap_to_ground();
+                changed = true;
+            }
+        });
         theme::subsection(ui, &tf("{0} points", &[&shape.points.len().to_string()]), shape.points.len() <= 12, |ui| {
             egui::Frame::new()
                 .fill(theme::pal().card)
@@ -2098,19 +2125,32 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical().id_salt("shape_point_list").max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        let marked = app.shape.vertex;
-                        for (i, p) in shape.points.iter_mut().enumerate() {
-                            let is_marked = marked == Some(i);
+                        let shift = ui.input(|i| i.modifiers.shift);
+                        for i in 0..shape.points.len() {
+                            let is_marked = app.shape.vertices.contains(&i);
                             let bg = if is_marked { theme::pal().accent_soft } else if i % 2 == 1 { theme::pal().row_alt } else { Color32::TRANSPARENT };
                             egui::Frame::new().fill(bg).corner_radius(2).inner_margin(egui::Margin::symmetric(3, 1)).show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    ui.spacing_mut().item_spacing.x = 3.0;
                                     if ui.add_sized([22.0, 20.0], egui::SelectableLabel::new(is_marked, RichText::new(format!("{}", i + 1)).monospace().small())).clicked() {
-                                        app.shape.vertex = Some(i);
+                                        if shift {
+                                            if !app.shape.vertices.remove(&i) {
+                                                app.shape.vertices.insert(i);
+                                            }
+                                        } else {
+                                            app.shape.vertices.clear();
+                                            app.shape.vertices.insert(i);
+                                        }
                                     }
-                                    let field_w = ((ui.available_width() - 4.0) * 0.5).max(52.0);
-                                    changed |= ui.add_sized([field_w, 20.0], egui::DragValue::new(&mut p[0]).speed(0.1).prefix("X ")).changed();
-                                    changed |= ui.add_sized([field_w, 20.0], egui::DragValue::new(&mut p[1]).speed(0.1).prefix("Z ")).changed();
+                                    let field_w = ((ui.available_width() - 6.0) / 3.0).max(42.0);
+                                    changed |= ui.add_sized([field_w, 20.0], egui::DragValue::new(&mut shape.points[i][0]).speed(0.1).prefix("X ")).changed();
+                                    let mut y = shape.point_y(i, height_ref);
+                                    if ui.add_sized([field_w, 20.0], egui::DragValue::new(&mut y).speed(0.1).prefix("Y ")).changed() {
+                                        shape.ensure_heights(height_ref);
+                                        shape.heights[i] = y;
+                                        changed = true;
+                                    }
+                                    changed |= ui.add_sized([field_w, 20.0], egui::DragValue::new(&mut shape.points[i][1]).speed(0.1).prefix("Z ")).changed();
                                 });
                             });
                         }
@@ -2165,7 +2205,7 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
         // Removing from the same layer earlier shifts what is left, so indices come from the end.
         let end = dest.shapes.len();
         app.shape.selection = (end - n.min(end)..end.max(start)).map(|i| (target, i)).collect();
-        app.shape.vertex = None;
+        app.shape.vertices.clear();
         doc.history.push(t("Edit shape"), dz_core::edit::Change::Shapes(before));
     }
     if let Some(points) = to_line {
@@ -2173,7 +2213,7 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
         app.mode = Mode::Lines;
     }
     if remove {
-        app.shape.vertex = None;
+        app.shape.vertices.clear();
         app.delete_shape_part();
     } else if let Some(add) = select_inside {
         app.select_inside_shapes(add);
@@ -3127,7 +3167,7 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
     if let Some(i) = toggle_open { if !app.shape_open.remove(&i) { app.shape_open.insert(i); } }
     if let Some((l, s, add)) = shape_pick {
         if !add { app.shape.selection.clear(); }
-        app.shape.vertex = None;
+        app.shape.vertices.clear();
         if !app.shape.selection.remove(&(l, s)) { app.shape.selection.insert((l, s)); }
         app.selected_generator = None;
     }
@@ -3688,6 +3728,10 @@ pub(crate) fn build_tab(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
             ui.checkbox(&mut app.settings.check_before_build, t("Check the map before building")).on_hover_text(t("Errors, such as models or surface textures missing from the work drive, stop the build until they are fixed or you build anyway."));
+            if !game && app.doc.as_ref().is_some_and(|d| !d.world.road_net.edges.is_empty()) {
+                ui.checkbox(&mut app.settings.rebuild_roads_on_build, t("Rebuild generated roads"))
+                    .on_hover_text(t("Makes the models of generated roads, bridges, tunnels and railways fresh before packing. Leave off to pack the models already saved in the project, so an editor update does not change them on its own."));
+            }
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 if ui.add_enabled(free, egui::Button::new(icons::with(icons::LIST_CHECKS, &t("Check the map")))).clicked() { crate::map_check::run(app, None); }

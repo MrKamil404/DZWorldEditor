@@ -23,6 +23,7 @@
 
 pub mod bed;
 pub mod bridge;
+pub mod cache;
 pub mod junction;
 pub mod kit;
 pub mod marks;
@@ -222,6 +223,15 @@ pub struct NetEdge {
     /// Per-track customization for `Rail_Track*` families; older versions ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rail: Option<rail::Rail>,
+    /// How the road comes up to the rails where it crosses a railway: on a concrete approach,
+    /// the road ending before it (true), or itself (false); unset, on concrete where the road
+    /// is not paved (see `rail::concrete_approach`). Older versions ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concrete_approach: Option<bool>,
+    /// No railway crossing signs stand by the road where it crosses a railway (see
+    /// `signs::crossing_signs`). Older versions ignore it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_crossing_signs: bool,
 }
 
 /// A marking painted on a road: one of the kinds the editor knows (`marks::KINDS`), or a
@@ -396,7 +406,7 @@ impl RoadNet {
             return None;
         }
         let id = self.new_id();
-        self.edges.push(NetEdge { id, a, b, part_of: None, family: family.to_string(), mark_a: Marking::None, mark_b: Marking::None, custom_mark_a: String::new(), custom_mark_b: String::new(), place_a: MarkPlace::default(), place_b: MarkPlace::default(), marks: Vec::new(), signs_a: Vec::new(), signs_b: Vec::new(), bridge: None, tunnel: None, grade: None, rail: None });
+        self.edges.push(NetEdge { id, a, b, part_of: None, family: family.to_string(), mark_a: Marking::None, mark_b: Marking::None, custom_mark_a: String::new(), custom_mark_b: String::new(), place_a: MarkPlace::default(), place_b: MarkPlace::default(), marks: Vec::new(), signs_a: Vec::new(), signs_b: Vec::new(), bridge: None, tunnel: None, grade: None, rail: None, concrete_approach: None, no_crossing_signs: false });
         Some(id)
     }
 
@@ -519,7 +529,7 @@ impl RoadNet {
         let marks_2 = marks_2.into_iter().map(|m| RoadMark { along: m.along - at, ..m }).collect();
         self.edges.retain(|x| x.id != id);
         // The first part stays the road it was, for what follows it.
-        self.edges.push(NetEdge { id, a: e.a, b: n, part_of: e.part_of, family: e.family.clone(), mark_a: e.mark_a, mark_b: Marking::None, custom_mark_a: e.custom_mark_a.clone(), custom_mark_b: String::new(), place_a: e.place_a, place_b: MarkPlace::default(), marks: marks_1, signs_a: e.signs_a.clone(), signs_b: Vec::new(), bridge: e.bridge.clone(), tunnel: e.tunnel.clone(), grade: e.grade, rail: e.rail.clone() });
+        self.edges.push(NetEdge { id, a: e.a, b: n, part_of: e.part_of, family: e.family.clone(), mark_a: e.mark_a, mark_b: Marking::None, custom_mark_a: e.custom_mark_a.clone(), custom_mark_b: String::new(), place_a: e.place_a, place_b: MarkPlace::default(), marks: marks_1, signs_a: e.signs_a.clone(), signs_b: Vec::new(), bridge: e.bridge.clone(), tunnel: e.tunnel.clone(), grade: e.grade, rail: e.rail.clone(), concrete_approach: e.concrete_approach, no_crossing_signs: e.no_crossing_signs });
         for c in self.nodes.iter_mut().filter(|n| n.id == e.b).flat_map(|n| &mut n.corners) {
             for k in [&mut c.a, &mut c.b] {
                 if *k == id {
@@ -527,7 +537,7 @@ impl RoadNet {
                 }
             }
         }
-        self.edges.push(NetEdge { id: second, a: n, b: e.b, part_of: e.part_of.or(Some(id)), family: e.family, mark_a: Marking::None, mark_b: e.mark_b, custom_mark_a: String::new(), custom_mark_b: e.custom_mark_b, place_a: MarkPlace::default(), place_b: e.place_b, marks: marks_2, signs_a: Vec::new(), signs_b: e.signs_b, bridge: e.bridge, tunnel: e.tunnel, grade: e.grade, rail: e.rail });
+        self.edges.push(NetEdge { id: second, a: n, b: e.b, part_of: e.part_of.or(Some(id)), family: e.family, mark_a: Marking::None, mark_b: e.mark_b, custom_mark_a: String::new(), custom_mark_b: e.custom_mark_b, place_a: MarkPlace::default(), place_b: e.place_b, marks: marks_2, signs_a: Vec::new(), signs_b: e.signs_b, bridge: e.bridge, tunnel: e.tunnel, grade: e.grade, rail: e.rail, concrete_approach: e.concrete_approach, no_crossing_signs: e.no_crossing_signs });
         Some(())
     }
 
@@ -1126,6 +1136,27 @@ struct Lines<'a> {
     shapes: Vec<EdgeShape>,
 }
 
+/// How far from the way a railway runs a track may leave its switch and still set off along it, °.
+const SWITCH_TURN: f64 = 50.0;
+
+/// The way a track leaves a switch: a track that does not run through the node, where two
+/// tracks do, sets off the way they run (as the track a turnout turns trains onto does) and
+/// bends away after. `None` for other roads, and for a track that leaves at a sharp angle.
+fn switch_way(list: &[Arm], arm: &Arm, pair: Option<&[(usize, bool); 2]>, edges: &[&NetEdge]) -> Option<P> {
+    let pair = pair?;
+    if list.len() < 3 || !rail::is_rail(&edges[arm.edge].family) || pair.contains(&(arm.edge, arm.starts)) || !pair.iter().all(|&(e, _)| rail::is_rail(&edges[e].family)) {
+        return None;
+    }
+    let outs: Vec<P> = pair.iter().filter_map(|o| list.iter().find(|a| (a.edge, a.starts) == *o).map(|a| a.out)).collect();
+    let [a, b] = outs[..] else { return None };
+    let way = if dot(a, arm.out) >= dot(b, arm.out) { sub(a, b) } else { sub(b, a) };
+    if len(way) < 1e-3 {
+        return None;
+    }
+    let way = unit(way);
+    (dot(way, arm.out) > SWITCH_TURN.to_radians().cos()).then_some(way)
+}
+
 fn lines<'a>(net: &'a RoadNet, styles: &HashMap<String, RoadStyle>) -> Lines<'a> {
     let pos: HashMap<u64, P> = net.nodes.iter().map(|n| (n.id, [n.pos[0] as f64, n.pos[1] as f64])).collect();
     let edges: Vec<&NetEdge> = net.edges.iter().filter(|e| matches!((pos.get(&e.a), pos.get(&e.b)), (Some(a), Some(b)) if len(sub(*a, *b)) > 0.1)).collect();
@@ -1143,6 +1174,15 @@ fn lines<'a>(net: &'a RoadNet, styles: &HashMap<String, RoadStyle>) -> Lines<'a>
     let mut through_pairs: HashMap<u64, [(usize, bool); 2]> = HashMap::new();
     for (node, list) in &arms {
         if list.len() < 3 {
+            continue;
+        }
+        // Where only tracks meet, the two that go on straightest are the line the others leave.
+        if list.iter().all(|a| rail::is_rail(&edges[a.edge].family)) {
+            let pairs = (0..list.len()).flat_map(|a| (a + 1..list.len()).map(move |b| (a, b)));
+            let straightest = pairs.min_by(|&(a, b), &(c, d)| dot(list[a].out, list[b].out).total_cmp(&dot(list[c].out, list[d].out)));
+            if let Some((a, b)) = straightest.filter(|&(a, b)| dot(list[a].out, list[b].out) < -(THROUGH_TURN.to_radians().cos())) {
+                through_pairs.insert(*node, [(list[a].edge, list[a].starts), (list[b].edge, list[b].starts)]);
+            }
             continue;
         }
         let partner = |m: usize| {
@@ -1201,7 +1241,9 @@ fn lines<'a>(net: &'a RoadNet, styles: &HashMap<String, RoadStyle>) -> Lines<'a>
                     })
             };
             let bend = net.node(*node).map_or(1.0, |n| n.bend as f64);
-            let t = if let Some(other) = other {
+            let t = if let Some(way) = switch_way(list, arm, pair, &edges) {
+                (way, bend)
+            } else if let Some(other) = other {
                 let t = sub(arm.out, other);
                 let straight = -dot(arm.out, other);
                 (if len(t) < 1e-3 { arm.out } else { unit(t) }, (0.5 * (1.0 + straight)).clamp(0.1, 1.0) * bend)
@@ -1519,6 +1561,7 @@ fn junction(node: &NetNode, list: &[Arm], edges: &[&NetEdge], styles: &HashMap<S
 }
 
 /// A generated model and where it stands: its origin on the map.
+#[derive(Clone)]
 pub struct Piece {
     pub origin: [f32; 2],
     /// Height its origin is at, when it keeps its shape (bridges, tunnels); the others lie on
@@ -1577,11 +1620,20 @@ fn road_model(points: &[P], uv: &[[f32; 2]], triangles: &[[u32; 3]], style: &Roa
     Piece { origin: [origin[0] as f32, origin[1] as f32], height: None, underground: false, model: Model { lods }, textures: Vec::new(), materials: Vec::new(), over_roads: false, part: packing::Part::Roads }
 }
 
+/// What [`pieces_told`] tells it makes, in turn.
+pub const PIECES_STAGES: [&str; 5] = ["Bridges", "Tunnels", "Railways", "Roads", "Junctions and markings"];
+
 /// The models of the whole network, standing on `ground`: each road cut into pieces of about a hundred metres, and
 /// one for each junction (see [`junction`]), whose textures are saved under the map
 /// `map_id`. The road textures are read with `textures`; without them the ends of roads in a
 /// junction do not fade.
 pub fn pieces(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&junction::Textures>, ground: &Ground, map_id: &str) -> Vec<Piece> {
+    pieces_told(net, styles, textures, ground, map_id, &|_, _| {})
+}
+
+/// The same, telling `tell` how far it got (0 to 1) and what it makes now (`PIECES_STAGES`).
+pub fn pieces_told(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&junction::Textures>, ground: &Ground, map_id: &str, tell: &(dyn Fn(f32, &str) + Sync)) -> Vec<Piece> {
+    tell(0.0, PIECES_STAGES[0]);
     let lay = layout(net, styles);
     let fallback = RoadStyle::builtin("asf2");
     let style_of = |family: &str| styles.get(family).unwrap_or(&fallback);
@@ -1614,104 +1666,285 @@ pub fn pieces(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Opti
             }
         }
     };
+    use rayon::prelude::*;
     let since = textures.map(|t| t.start());
-    let mut out = bridge::pieces(net, &lay, &packed_styles, textures, ground, map_id);
-    out.iter_mut().for_each(|p| {
-        p.part = packing::Part::Bridges;
-        attach_extra(p);
-    });
-    let bridges = out.len();
-    out.extend(tunnel::pieces(net, &lay, styles, textures, ground, map_id));
-    out[bridges..].iter_mut().for_each(|p| {
-        p.part = packing::Part::Tunnels;
-        attach_extra(p);
-    });
-    let tunnel_holes = if net.edges.iter().any(|e| e.tunnel.is_some()) {
-        tunnel::holes(net, &lay, ground)
-    } else {
-        Default::default()
-    };
+    let has_tunnels = net.edges.iter().any(|e| e.tunnel.is_some());
+    let has_rails = net.edges.iter().any(|e| rail::is_rail(&e.family) && e.bridge.is_none() && e.tunnel.is_none());
+    let ((mut bridge_out, (mut tunnel_out, tunnel_holes)), (mut tracks, approaches)) = rayon::join(
+        || {
+            rayon::join(
+                || {
+                    let mut v = bridge::pieces(net, &lay, &packed_styles, textures, ground, map_id);
+                    v.iter_mut().for_each(|p| {
+                        p.part = packing::Part::Bridges;
+                        attach_extra(p);
+                    });
+                    v
+                },
+                || {
+                    let mut v = tunnel::pieces(net, &lay, styles, textures, ground, map_id);
+                    v.iter_mut().for_each(|p| {
+                        p.part = packing::Part::Tunnels;
+                        attach_extra(p);
+                    });
+                    let holes = if has_tunnels { tunnel::holes(net, &lay, ground) } else { Default::default() };
+                    (v, holes)
+                },
+            )
+        },
+        || {
+            if has_rails {
+                rail::pieces_and_approaches(net, &lay, &packed_styles, textures, ground, map_id)
+            } else {
+                Default::default()
+            }
+        },
+    );
+    tell(0.3, PIECES_STAGES[2]);
+    let mut out = Vec::with_capacity(bridge_out.len() + tunnel_out.len() + tracks.len() + lay.edges.len());
+    out.append(&mut bridge_out);
+    out.append(&mut tunnel_out);
     let hole_cell = ground.cell();
+    tell(0.5, PIECES_STAGES[3]);
+    // Precompute edge lookup and node degrees once (avoids O(E^2) linear scans).
+    let edge_by_id: HashMap<u64, _> = net.edges.iter().map(|e| (e.id, e)).collect();
+    let mut degree_by_id: HashMap<u64, usize> = HashMap::with_capacity(net.nodes.len());
+    for e in &net.edges {
+        *degree_by_id.entry(e.a).or_insert(0) += 1;
+        *degree_by_id.entry(e.b).or_insert(0) += 1;
+    }
+    let mut cuts_by_edge: HashMap<usize, Vec<(f64, f64)>> = HashMap::new();
+    for &(k, lo, hi) in &approaches {
+        cuts_by_edge.entry(k).or_default().push((lo, hi));
+    }
+    for cuts in cuts_by_edge.values_mut() {
+        cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
+    let edge_results: Vec<(Vec<Piece>, Vec<(&EdgeShape, &RoadStyle, f64, f64, bool)>)> = lay
+        .edges
+        .par_iter()
+        .enumerate()
+        .map(|(k, shape)| {
+            let mut local_out = Vec::new();
+            let mut local_caps = Vec::new();
+            let Some(&edge) = edge_by_id.get(&shape.edge) else {
+                return (local_out, local_caps);
+            };
+            let style = packed_styles.get(&edge.family).unwrap_or(&fallback);
+            if shape.to - shape.from < 0.05 || edge.bridge.is_some() || edge.tunnel.is_some() {
+                return (local_out, local_caps);
+            }
+            if rail::is_rail(&edge.family) {
+                // Invisible `on surface` roadway strip underneath the 3D ballast embankment so tall
+                // terrain grass never pokes up through the sleepers in-game.
+                let unseen = RoadStyle { texture: "#(argb,8,8,3)color(0.3,0.3,0.3,0,CA)".into(), ..style_of(&edge.family).clone() };
+                strip(shape, &unseen, &shape.stations(), &mut local_out);
+                return (local_out, local_caps);
+            }
+            // Free road ends (degree 1) get a fading end cap (like DayZ `*_6konec`) so the paving
+            // tapers cleanly instead of stopping with a sharp cut.
+            let avail = shape.to - shape.from;
+            let free_a = degree_by_id.get(&edge.a).copied().unwrap_or(0) == 1 && shape.from <= 1e-3;
+            let free_b = degree_by_id.get(&edge.b).copied().unwrap_or(0) == 1 && (shape.length() - shape.to).abs() <= 1e-3;
+            let share = if free_a && free_b { 0.5 } else { 1.0 };
+            let cap_a = if free_a && avail >= 1.0 { junction::END_CAP_LEN.min(avail * share) } else { 0.0 };
+            let cap_b = if free_b && avail >= 1.0 { junction::END_CAP_LEN.min(avail * share) } else { 0.0 };
+            let main_from = shape.from + cap_a;
+            let main_to = shape.to - cap_b;
+            let raw_style = style_of(&edge.family);
+            if cap_a >= 0.5 {
+                local_caps.push((shape, raw_style, shape.from, main_from, true));
+            }
+            if cap_b >= 0.5 {
+                local_caps.push((shape, raw_style, main_to, shape.to, false));
+            }
+            // Normal roads stay `on surface`; where one crosses a tunnel's hole cells, the tunnel's
+            // `approach()` house model patches the missing stretch over `around()`.
+            // Not onto the concrete: its end goes down into the ground, so no gap shows.
+            let empty_cuts: &[(f64, f64)] = &[];
+            let cuts = cuts_by_edge.get(&k).map(Vec::as_slice).unwrap_or(empty_cuts);
+            let mut from = main_from;
+            for &(lo, hi) in cuts.iter().chain(std::iter::once(&(main_to, f64::MAX))) {
+                let to = lo.min(main_to);
+                if to - from > 0.05 {
+                    let before = local_out.len();
+                    strip(shape, style, &stations_between(from, to), &mut local_out);
+                    local_out[before..].iter_mut().for_each(attach_extra);
+                }
+                from = from.max(hi);
+            }
+            (local_out, local_caps)
+        })
+        .collect();
     let mut end_caps: Vec<(&EdgeShape, &RoadStyle, f64, f64, bool)> = Vec::new();
-    for shape in &lay.edges {
-        let Some(edge) = net.edge(shape.edge) else { continue };
-        let style = packed_styles.get(&edge.family).unwrap_or(&fallback);
-        if shape.to - shape.from < 0.05 || edge.bridge.is_some() || edge.tunnel.is_some() {
-            continue;
-        }
-        if rail::is_rail(&edge.family) {
-            // Invisible `on surface` roadway strip underneath the 3D ballast embankment so tall
-            // terrain grass never pokes up through the sleepers in-game.
-            let unseen = RoadStyle { texture: "#(argb,8,8,3)color(0.3,0.3,0.3,0,CA)".into(), ..style_of(&edge.family).clone() };
-            strip(shape, &unseen, &shape.stations(), &mut out);
-            continue;
-        }
-        // Free road ends (degree 1) get a fading end cap (like DayZ `*_6konec`) so the paving
-        // tapers cleanly instead of stopping with a sharp cut.
-        let avail = shape.to - shape.from;
-        let free_a = net.degree(edge.a) == 1 && shape.from <= 1e-3;
-        let free_b = net.degree(edge.b) == 1 && (shape.length() - shape.to).abs() <= 1e-3;
-        let share = if free_a && free_b { 0.5 } else { 1.0 };
-        let cap_a = if free_a && avail >= 1.0 { junction::END_CAP_LEN.min(avail * share) } else { 0.0 };
-        let cap_b = if free_b && avail >= 1.0 { junction::END_CAP_LEN.min(avail * share) } else { 0.0 };
-        let main_from = shape.from + cap_a;
-        let main_to = shape.to - cap_b;
-        let raw_style = style_of(&edge.family);
-        if cap_a >= 0.5 {
-            end_caps.push((shape, raw_style, shape.from, main_from, true));
-        }
-        if cap_b >= 0.5 {
-            end_caps.push((shape, raw_style, main_to, shape.to, false));
-        }
-        // Normal roads stay `on surface`; where one crosses a tunnel's hole cells, the tunnel's
-        // `approach()` house model patches the missing stretch over `around()`.
-        if main_to - main_from > 0.05 {
-            let before = out.len();
-            strip(shape, style, &stations_between(main_from, main_to), &mut out);
-            out[before..].iter_mut().for_each(attach_extra);
-        }
+    for (mut lo, mut lc) in edge_results {
+        out.append(&mut lo);
+        end_caps.append(&mut lc);
     }
     // Under the ends of bridges and tunnels, where the ground is close to their road: the game
     // grows no grass where there is a road, also one that cannot be seen.
     for (shape, stations) in built_on_ground(net, &lay, ground) {
-        let Some(edge) = net.edge(shape.edge) else { continue };
+        let Some(&edge) = edge_by_id.get(&shape.edge) else { continue };
         let unseen = RoadStyle { texture: "#(argb,8,8,3)color(0.3,0.3,0.3,0,CA)".into(), ..style_of(&edge.family).clone() };
         strip(&shape, &unseen, &stations, &mut out);
     }
     // 3D railway track models for all on-ground `Rail_Track*` edges.
-    if net.edges.iter().any(|e| rail::is_rail(&e.family) && e.bridge.is_none() && e.tunnel.is_none()) {
-        let mut tracks = rail::pieces(net, &lay, &packed_styles, ground, map_id);
+    if has_rails {
         if !tunnel_holes.is_empty() {
-            for p in &mut tracks {
+            tracks.par_iter_mut().for_each(|p| {
                 let touches = p.model.lods.iter().flat_map(|l| &l.points).any(|(q, _)| {
                     point_over_hole([(p.origin[0] + q[0]) as f64, (p.origin[1] + q[2]) as f64], &tunnel_holes, hole_cell)
                 });
                 if touches {
                     p.underground = true;
                 }
-            }
+            });
         }
         out.extend(tracks);
     }
     // Junctions, end caps and markings each on their own core: their textures take the time.
-    use rayon::prelude::*;
-    out.par_extend(lay.junctions.par_iter().map(|j| {
-        let mut p = junction::model(j, &lay, styles, textures, map_id);
-        if !tunnel_holes.is_empty() {
-            lift_piece_over_holes(&mut p, ground, &tunnel_holes, hole_cell);
+    // Reuse unchanged pieces via `Textures::cached_pieces` so editing one node/road does not
+    // rebuild untouched junctions, end caps or entry markings.
+    tell(0.6, PIECES_STAGES[4]);
+    let hash_style = |st: &RoadStyle, h: &mut std::collections::hash_map::DefaultHasher| {
+        use std::hash::Hash;
+        st.texture.hash(h);
+        st.material.hash(h);
+        st.roadway.hash(h);
+        st.width.to_bits().hash(h);
+        st.period.to_bits().hash(h);
+        st.paved.hash(h);
+        st.map.hash(h);
+    };
+    let hash_arm = |a: &JunctionArm, h: &mut std::collections::hash_map::DefaultHasher| {
+        use std::hash::Hash;
+        a.edge.hash(h);
+        a.family.hash(h);
+        a.center.map(f64::to_bits).hash(h);
+        a.out.map(f64::to_bits).hash(h);
+        a.u_axis.map(f64::to_bits).hash(h);
+        a.width.to_bits().hash(h);
+        a.v_cut.to_bits().hash(h);
+        a.v_per_out.to_bits().hash(h);
+        a.mark_at.map(f64::to_bits).hash(h);
+        a.mark_along.map(f64::to_bits).hash(h);
+        a.join.to_bits().hash(h);
+        a.starts.hash(h);
+        if let Ok(json) = serde_json::to_vec(&(&a.marking, &a.custom_marking, &a.mark_place)) {
+            json.hash(h);
         }
-        p
+    };
+    let hash_holes_box = |lo: [f64; 2], hi: [f64; 2], h: &mut std::collections::hash_map::DefaultHasher| {
+        use std::hash::Hash;
+        if tunnel_holes.is_empty() {
+            0u8.hash(h);
+            return;
+        }
+        1u8.hash(h);
+        hole_cell.to_bits().hash(h);
+        let pad = hole_cell * 2.0;
+        let x0 = ((lo[0] - pad) / hole_cell).floor().max(0.0) as u32;
+        let x1 = ((hi[0] + pad) / hole_cell).ceil().max(0.0) as u32;
+        let z0 = ((lo[1] - pad) / hole_cell).floor().max(0.0) as u32;
+        let z1 = ((hi[1] + pad) / hole_cell).ceil().max(0.0) as u32;
+        for c in &tunnel_holes {
+            if c[0] >= x0 && c[0] <= x1 && c[1] >= z0 && c[1] <= z1 {
+                c.hash(h);
+                let cx = (c[0] as f64 + 0.5) * hole_cell;
+                let cz = (c[1] as f64 + 0.5) * hole_cell;
+                ground.height([cx, cz]).to_bits().hash(h);
+            }
+        }
+    };
+    out.par_extend(lay.junctions.par_iter().map(|j| {
+        let build = || {
+            let mut p = junction::model(j, &lay, styles, textures, map_id);
+            if !tunnel_holes.is_empty() {
+                lift_piece_over_holes(&mut p, ground, &tunnel_holes, hole_cell);
+            }
+            p
+        };
+        let Some(t) = textures else { return build() };
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        "junc".hash(&mut h);
+        map_id.hash(&mut h);
+        j.node.hash(&mut h);
+        j.family.hash(&mut h);
+        j.main.hash(&mut h);
+        j.through.hash(&mut h);
+        j.cuts.hash(&mut h);
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for p in &j.outline {
+            p[0].to_bits().hash(&mut h);
+            p[1].to_bits().hash(&mut h);
+            lo[0] = lo[0].min(p[0] as f64);
+            lo[1] = lo[1].min(p[1] as f64);
+            hi[0] = hi[0].max(p[0] as f64);
+            hi[1] = hi[1].max(p[1] as f64);
+        }
+        for a in &j.arms {
+            hash_arm(a, &mut h);
+            hash_style(style_of(&a.family), &mut h);
+            if let Some(es) = lay.edges.iter().find(|e| e.edge == a.edge) {
+                es.from.to_bits().hash(&mut h);
+                es.to.to_bits().hash(&mut h);
+                for q in &es.curve.pts {
+                    q[0].to_bits().hash(&mut h);
+                    q[1].to_bits().hash(&mut h);
+                }
+            }
+        }
+        hash_holes_box(lo, hi, &mut h);
+        t.cached_pieces(h.finish(), || vec![build()]).into_iter().next().unwrap()
     }));
     out.par_extend(end_caps.par_iter().map(|&(shape, raw_style, from, to, fade_to_start)| {
-        let mut p = junction::end_cap(shape, raw_style, from, to, fade_to_start, textures, map_id);
-        if !tunnel_holes.is_empty() {
-            lift_piece_over_holes(&mut p, ground, &tunnel_holes, hole_cell);
+        let build = || {
+            let mut p = junction::end_cap(shape, raw_style, from, to, fade_to_start, textures, map_id);
+            if !tunnel_holes.is_empty() {
+                lift_piece_over_holes(&mut p, ground, &tunnel_holes, hole_cell);
+            }
+            attach_extra(&mut p);
+            p
+        };
+        let Some(t) = textures else { return build() };
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        "cap".hash(&mut h);
+        map_id.hash(&mut h);
+        shape.edge.hash(&mut h);
+        shape.half.to_bits().hash(&mut h);
+        from.to_bits().hash(&mut h);
+        to.to_bits().hash(&mut h);
+        fade_to_start.hash(&mut h);
+        hash_style(raw_style, &mut h);
+        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        for q in &shape.curve.pts {
+            q[0].to_bits().hash(&mut h);
+            q[1].to_bits().hash(&mut h);
+            lo[0] = lo[0].min(q[0]);
+            lo[1] = lo[1].min(q[1]);
+            hi[0] = hi[0].max(q[0]);
+            hi[1] = hi[1].max(q[1]);
         }
-        attach_extra(&mut p);
-        p
+        hash_holes_box(lo, hi, &mut h);
+        t.cached_pieces(h.finish(), || vec![build()]).into_iter().next().unwrap()
     }));
-    out.par_extend(lay.junctions.par_iter().filter_map(|j| marks::entries(j, styles, textures, map_id)));
-    let marked: Vec<_> = lay.edges.iter().enumerate().filter_map(|(k, s)| Some((k, s, net.edge(s.edge)?))).filter(|(_, _, e)| !e.marks.is_empty()).collect();
+    out.par_extend(lay.junctions.par_iter().filter_map(|j| {
+        let Some(t) = textures else { return marks::entries(j, styles, textures, map_id) };
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        "jmarks".hash(&mut h);
+        map_id.hash(&mut h);
+        j.node.hash(&mut h);
+        j.main.hash(&mut h);
+        for a in &j.arms {
+            hash_arm(a, &mut h);
+            hash_style(style_of(&a.family), &mut h);
+        }
+        t.cached_pieces(h.finish(), || marks::entries(j, styles, textures, map_id).into_iter().collect()).into_iter().next()
+    }));
+    let marked: Vec<_> = lay.edges.iter().enumerate().filter_map(|(k, s)| Some((k, s, *edge_by_id.get(&s.edge)?))).filter(|(_, _, e)| !e.marks.is_empty()).collect();
     let decks = structure::Decks::of(net, &lay, ground);
     out.par_extend(marked.par_iter().filter_map(|(k, shape, edge)| {
         let mut p = marks::model(edge, shape, style_of(&edge.family), textures, map_id)?;
@@ -1893,12 +2126,34 @@ fn triangulate(poly: &[P]) -> Vec<[u32; 3]> {
     });
     let mut out = Vec::with_capacity(poly.len());
     let inside = |p: P, a: P, b: P, c: P| cross(sub(b, a), sub(p, a)) >= -1e-12 && cross(sub(c, b), sub(p, b)) >= -1e-12 && cross(sub(a, c), sub(p, c)) >= -1e-12;
+    let mut reflex: Vec<usize> = Vec::with_capacity(left.len());
     while left.len() > 3 {
         let n = left.len();
+        // Only reflex vertices can lie inside a candidate ear triangle of a simple polygon.
+        reflex.clear();
+        for k in 0..n {
+            let (ia, ib, ic) = (left[(k + n - 1) % n], left[k], left[(k + 1) % n]);
+            if cross(sub(poly[ib], poly[ia]), sub(poly[ic], poly[ib])) <= 1e-12 {
+                reflex.push(ib);
+            }
+        }
         let ear = (0..n).find(|&k| {
             let (ia, ib, ic) = (left[(k + n - 1) % n], left[k], left[(k + 1) % n]);
             let (a, b, c) = (poly[ia], poly[ib], poly[ic]);
-            cross(sub(b, a), sub(c, b)) > 1e-12 && !left.iter().any(|&q| q != ia && q != ib && q != ic && inside(poly[q], a, b, c))
+            if cross(sub(b, a), sub(c, b)) <= 1e-12 {
+                return false;
+            }
+            let min_x = a[0].min(b[0]).min(c[0]) - 1e-9;
+            let max_x = a[0].max(b[0]).max(c[0]) + 1e-9;
+            let min_y = a[1].min(b[1]).min(c[1]) - 1e-9;
+            let max_y = a[1].max(b[1]).max(c[1]) + 1e-9;
+            !reflex.iter().any(|&q| {
+                if q == ia || q == ib || q == ic {
+                    return false;
+                }
+                let p = poly[q];
+                p[0] >= min_x && p[0] <= max_x && p[1] >= min_y && p[1] <= max_y && inside(p, a, b, c)
+            })
         });
         // Not simple (roads overlapping where they are very short): what is left as a fan.
         let Some(k) = ear else { break };

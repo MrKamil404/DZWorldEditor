@@ -263,6 +263,7 @@ struct Cell {
 
 /// Lays the beds over `height` within `area`.
 pub fn apply(height: &mut Heightmap, beds: &[Bed], area: Rect) {
+    const TILE: usize = 32;
     let near: Vec<(&Bed, Rect)> = beds
         .iter()
         .filter_map(|b| {
@@ -271,22 +272,30 @@ pub fn apply(height: &mut Heightmap, beds: &[Bed], area: Rect) {
             (r.x0 <= r.x1 && r.y0 <= r.y1).then_some((b, r))
         })
         .collect();
-    let Some(all) = near.iter().map(|n| n.1).reduce(|a, b| a.union(b)) else { return };
-    let width = all.x1 - all.x0 + 1;
-    let mut cells = vec![Cell::default(); width * (all.y1 - all.y0 + 1)];
+    if near.is_empty() {
+        return;
+    }
+    // Sparse 32x32 tile storage avoids allocating a full-map union bounding box when distant roads are graded.
+    let mut cells: HashMap<(usize, usize), Box<[Cell; TILE * TILE]>> = HashMap::new();
     let cell = height.cell;
     for (bed, r) in near {
-        let (w, reach) = (r.x1 - r.x0 + 1, bed.reach());
-        // The nearest point of the line: how far from the edge there, its height, and where along.
-        let mut best = vec![(f32::MAX, 0.0f32, 0.0f32, 0.0f32); w * (r.y1 - r.y0 + 1)];
+        let reach = bed.reach();
+        // Sparse per-bed distance tiles: avoids allocating huge rectangles for long diagonal roads.
+        let mut best: HashMap<(usize, usize), Box<[(f32, f32, f32, f32); TILE * TILE]>> = HashMap::new();
         for k in 0..bed.points.len() - 1 {
             let (a, b) = (bed.points[k], bed.points[k + 1]);
             let range = |a: f32, b: f32, min: usize, max: usize| (((a.min(b) - reach) / cell).floor().max(min as f32) as usize, ((a.max(b) + reach) / cell).ceil().min(max as f32) as usize);
             let ((i0, i1), (j0, j1)) = (range(a[0], b[0], r.x0, r.x1), range(a[1], b[1], r.y0, r.y1));
             for j in j0..=j1 {
+                let (ty, ly) = (j / TILE, j % TILE);
                 for i in i0..=i1 {
                     let (d, t) = segment_distance(a, b, i as f32 * cell, j as f32 * cell);
-                    let slot = &mut best[(j - r.y0) * w + i - r.x0];
+                    if d >= reach {
+                        continue;
+                    }
+                    let (tx, lx) = (i / TILE, i % TILE);
+                    let tile = best.entry((tx, ty)).or_insert_with(|| Box::new([(f32::MAX, 0.0, 0.0, 0.0); TILE * TILE]));
+                    let slot = &mut tile[ly * TILE + lx];
                     if d < slot.0 {
                         let mix = |v: &[f32]| v[k] + (v[k + 1] - v[k]) * t;
                         *slot = (d, mix(&bed.heights), mix(&bed.half), k as f32 + t);
@@ -302,64 +311,84 @@ pub fn apply(height: &mut Heightmap, beds: &[Bed], area: Rect) {
             ((i as f32 * cell - a[0]) * x + (j as f32 * cell - a[1]) * y) / x.hypot(y).max(1e-3)
         };
         let n = bed.points.len() - 1;
-        for j in r.y0..=r.y1 {
-            for i in r.x0..=r.x1 {
-                let (d, mut level, half, along) = best[(j - r.y0) * w + i - r.x0];
-                if d >= half + bed.falloff {
+        for ((tx, ty), tile) in best {
+            let c_tile = cells.entry((tx, ty)).or_insert_with(|| Box::new([Cell::default(); TILE * TILE]));
+            for ly in 0..TILE {
+                let j = ty * TILE + ly;
+                if j < r.y0 || j > r.y1 {
                     continue;
                 }
-                // The ground between two heights is a slope: one left alone right behind the end
-                // would lift it through the road in front of the tunnel. So the bed goes on a
-                // little, climbing as it did.
-                let ends = [(bed.ends[0], along <= 0.0, 0, 1), (bed.ends[1], along >= last, n, n - 1)];
-                if let Some((_, _, a, b)) = ends.into_iter().find(|(e, here, ..)| *e == End::Stop && *here) {
-                    let over = past(bed.points[a], bed.points[b], i, j);
-                    if over > cell * 1.5 {
-                        // Ground lower than the end of the road is filled up beside the tunnel's
-                        // walls; the hill is left alone.
-                        let v = height.at(i, j);
-                        let beside = (d * d - over * over).max(0.0).sqrt();
-                        let left = ((half + bed.falloff - over) / (bed.falloff * 0.5).max(1.0)).clamp(0.0, 1.0);
-                        let new = v + (strip_height(v, level, beside, half, bed.falloff, &bed.bank) - v) * left;
-                        let c = &mut cells[(j - all.y0) * width + i - all.x0];
-                        if new > v && c.fill.is_none_or(|f| new > f.0) {
-                            c.fill = Some((new, d));
-                        }
+                for lx in 0..TILE {
+                    let i = tx * TILE + lx;
+                    if i < r.x0 || i > r.x1 {
                         continue;
                     }
-                    level += (bed.heights[a] - bed.heights[b]) / spacing.max(1e-3) * over.max(0.0);
-                }
-                let c = &mut cells[(j - all.y0) * width + i - all.x0];
-                let edge = half + bed.bank.map_or(0.0, |b| b.shoulder);
-                if d <= edge {
-                    let fade = |e: End, from: f32| if let End::Joined(m) = e { (from * spacing / m).min(1.0) } else { 1.0 };
-                    let share = ((edge - d + 0.01) * (fade(bed.ends[0], along).min(fade(bed.ends[1], last - along)) + 1e-3)) as f64;
-                    c.level += level as f64 * share;
-                    c.share += share;
-                    continue;
-                }
-                let v = height.at(i, j);
-                let new = strip_height(v, level, d, half, bed.falloff, &bed.bank);
-                let run = d - edge;
-                if new > v && c.fill.is_none_or(|f| new > f.0) {
-                    c.fill = Some((new, run));
-                } else if new < v && c.cut.is_none_or(|f| new < f.0) {
-                    c.cut = Some((new, run));
+                    let (d, mut level, half, along) = tile[ly * TILE + lx];
+                    if d >= half + bed.falloff {
+                        continue;
+                    }
+                    let c = &mut c_tile[ly * TILE + lx];
+                    // The ground between two heights is a slope: one left alone right behind the end
+                    // would lift it through the road in front of the tunnel. So the bed goes on a
+                    // little, climbing as it did.
+                    let ends = [(bed.ends[0], along <= 0.0, 0, 1), (bed.ends[1], along >= last, n, n - 1)];
+                    if let Some((_, _, a, b)) = ends.into_iter().find(|(e, here, ..)| *e == End::Stop && *here) {
+                        let over = past(bed.points[a], bed.points[b], i, j);
+                        if over > cell * 1.5 {
+                            // Ground lower than the end of the road is filled up beside the tunnel's
+                            // walls; the hill is left alone.
+                            let v = height.at(i, j);
+                            let beside = (d * d - over * over).max(0.0).sqrt();
+                            let left = ((half + bed.falloff - over) / (bed.falloff * 0.5).max(1.0)).clamp(0.0, 1.0);
+                            let new = v + (strip_height(v, level, beside, half, bed.falloff, &bed.bank) - v) * left;
+                            if new > v && c.fill.is_none_or(|f| new > f.0) {
+                                c.fill = Some((new, d));
+                            }
+                            continue;
+                        }
+                        level += (bed.heights[a] - bed.heights[b]) / spacing.max(1e-3) * over.max(0.0);
+                    }
+                    let edge = half + bed.bank.map_or(0.0, |b| b.shoulder);
+                    if d <= edge {
+                        let fade = |e: End, from: f32| if let End::Joined(m) = e { (from * spacing / m).min(1.0) } else { 1.0 };
+                        let share = ((edge - d + 0.01) * (fade(bed.ends[0], along).min(fade(bed.ends[1], last - along)) + 1e-3)) as f64;
+                        c.level += level as f64 * share;
+                        c.share += share;
+                        continue;
+                    }
+                    let v = height.at(i, j);
+                    let new = strip_height(v, level, d, half, bed.falloff, &bed.bank);
+                    let run = d - edge;
+                    if new > v && c.fill.is_none_or(|f| new > f.0) {
+                        c.fill = Some((new, run));
+                    } else if new < v && c.cut.is_none_or(|f| new < f.0) {
+                        c.cut = Some((new, run));
+                    }
                 }
             }
         }
     }
-    for j in all.y0..=all.y1 {
-        for i in all.x0..=all.x1 {
-            let c = &cells[(j - all.y0) * width + i - all.x0];
-            let new = match (c.share > 0.0, c.fill, c.cut) {
-                (true, ..) => (c.level / c.share) as f32,
-                // Between an embankment and a cutting: more of the one that is nearer.
-                (_, Some((f, a)), Some((u, b))) => (f * b + u * a) / (a + b).max(1e-3),
-                (_, Some((v, _)), None) | (_, None, Some((v, _))) => v,
-                _ => continue,
-            };
-            height.set(i, j, new);
+    for ((tx, ty), tile) in cells {
+        for ly in 0..TILE {
+            let j = ty * TILE + ly;
+            if j < area.y0 || j > area.y1 {
+                continue;
+            }
+            for lx in 0..TILE {
+                let i = tx * TILE + lx;
+                if i < area.x0 || i > area.x1 {
+                    continue;
+                }
+                let c = &tile[ly * TILE + lx];
+                let new = match (c.share > 0.0, c.fill, c.cut) {
+                    (true, ..) => (c.level / c.share) as f32,
+                    // Between an embankment and a cutting: more of the one that is nearer.
+                    (_, Some((f, a)), Some((u, b))) => (f * b + u * a) / (a + b).max(1e-3),
+                    (_, Some((v, _)), None) | (_, None, Some((v, _))) => v,
+                    _ => continue,
+                };
+                height.set(i, j, new);
+            }
         }
     }
 }

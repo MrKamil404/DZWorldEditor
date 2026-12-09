@@ -144,7 +144,16 @@ vanilla layers for you.
   **Max roof slope** (steeper roofs stay bare) and **Soft edge**. **Smooth edges** shades the snow smoothly over gentle bends, like *Shade Auto Smooth* in Blender, and keeps sharp edges sharp; turned off, every face of the snow is flat, like *Shade Flat*. Each kind of building gets one
   snow model, with LODs, written into `P:\<map id>\generated_snow`; Build packs that folder into
   `generated_snow.pbo`. The snow has its own texture; **Snow textures of Sakhal** uses the game's
-  instead (Sakhal is part of the Frostline DLC). Run the generator again after you add buildings.
+  instead (Sakhal is part of the Frostline DLC). Steps on the snow sound like steps on snow and
+  leave the same puffs of snow as on Sakhal, on any map and with either texture. No stash can be
+  dug in the snow on a roof. Run the generator again after you add buildings.
+* **Underground passage** (**Cave**, **Mine adit**, **Underground bunker**, or a custom
+  **Underground** `.dzkit`) lays a hollow, walkable underground passage along a polyline: natural
+  rock caves with 3D organic rock walls, timbered mine adits with wooden frames, lagging, optional
+  narrow-gauge mine rails and lamps, or reinforced concrete bunkers. Open entrances cut terrain
+  holes with a terrain-matched collar, add underground darkness and transition zones to
+  `cfgundergroundtriggers.json` in the mission, and write their models to
+  `P:\<map id>\generated_underground` (packed into `generated_underground.pbo` at Build).
 * **Road damage zones** are the same generator laid on polygons: draw a shape over a part of the
   map and drop *Road damage zone: light*, *medium* or *heavy* (in **Built-in > Generators > Objects
   in areas**) on it. Only the roads inside the polygon are hurt, classic and generated ones;

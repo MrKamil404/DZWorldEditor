@@ -170,6 +170,31 @@ fn generated_road(m: &dayz_road_tool::mesh3d::ModelMesh, root: &Path, cache: &da
     Some(mesh)
 }
 
+type RawPaaCache = std::sync::Mutex<HashMap<(String, u32), Option<Arc<forest_core::paa::Raw>>>>;
+
+/// Cached raw DXT PAA loads from the work drive so generated road pieces sharing the same road
+/// textures do not re-read and re-parse them from disk on every piece.
+fn cached_raw_paa(root: &Path, texture: &str, texture_limit: u32) -> Option<Arc<forest_core::paa::Raw>> {
+    static CACHE: std::sync::OnceLock<RawPaaCache> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+    let key = (texture.to_ascii_lowercase(), texture_limit);
+    if let Ok(g) = cache.lock() {
+        if let Some(hit) = g.get(&key) {
+            return hit.clone();
+        }
+    }
+    let mut full = root.join(texture.trim_start_matches(['\\', '/']).replace('\\', "/"));
+    full.set_extension("paa");
+    let loaded = std::fs::read(full).ok().and_then(|b| forest_core::paa::read_raw(&b, texture_limit).ok()).map(Arc::new);
+    if let Ok(mut g) = cache.lock() {
+        if g.len() > 2048 {
+            g.clear();
+        }
+        g.insert(key, loaded.clone());
+    }
+    loaded
+}
+
 /// The mesh of a model read by the road tool's reader; textures are looked for from `file` up.
 fn from_surfaces(m: &dayz_road_tool::mesh3d::ModelMesh, file: &Path, root: &Path, cache: &dayz_road_tool::mesh3d::Cache, key: (u32, u8), texture_limit: u32, made: &Made) -> Option<MeshData> {
     let mut vertices = Vec::new();
@@ -185,22 +210,37 @@ fn from_surfaces(m: &dayz_road_tool::mesh3d::ModelMesh, file: &Path, root: &Path
         maps.texture_names.push(name.to_ascii_lowercase());
     }
     let mut shading_of: HashMap<String, Option<usize>> = HashMap::new();
+    let mut vert_map: HashMap<[u32; 8], u32> = HashMap::new();
     for s in &m.surfaces {
         let first = indices.len() as u32;
         for (tri, uv) in s.positions.chunks_exact(3).zip(s.uvs.chunks_exact(3)) {
             let (a, b) = ([tri[1][0] - tri[0][0], tri[1][1] - tri[0][1], tri[1][2] - tri[0][2]], [tri[2][0] - tri[0][0], tri[2][1] - tri[0][1], tri[2][2] - tri[0][2]]);
             let n = crate::camera::norm(crate::camera::cross(a, b));
             for k in 0..3 {
-                indices.push((vertices.len() / 10) as u32);
-                vertices.extend_from_slice(&[tri[k][0], tri[k][1], tri[k][2], n[0], n[1], n[2], uv[k][0], uv[k][1], uv[k][0], uv[k][1]]);
+                let vkey = [
+                    tri[k][0].to_bits(),
+                    tri[k][1].to_bits(),
+                    tri[k][2].to_bits(),
+                    n[0].to_bits(),
+                    n[1].to_bits(),
+                    n[2].to_bits(),
+                    uv[k][0].to_bits(),
+                    uv[k][1].to_bits(),
+                ];
+                let idx = *vert_map.entry(vkey).or_insert_with(|| {
+                    let id = (vertices.len() / 10) as u32;
+                    vertices.extend_from_slice(&[tri[k][0], tri[k][1], tri[k][2], n[0], n[1], n[2], uv[k][0], uv[k][1], uv[k][0], uv[k][1]]);
+                    id
+                });
+                indices.push(idx);
             }
         }
         let tex = cache.texture(&s.texture, file).map(|t| {
-            textures.push((s.texture.to_ascii_lowercase(), t.width, t.height, t.rgba.clone()));
-            // The cache keeps a small copy; the card takes the file's own mipmaps.
-            let mut full = root.join(s.texture.trim_start_matches(['\\', '/']).replace('\\', "/"));
-            full.set_extension("paa");
-            raw.push(std::fs::read(full).ok().and_then(|b| forest_core::paa::read_raw(&b, texture_limit).ok()).map(Arc::new));
+            let lower = s.texture.to_ascii_lowercase();
+            let in_memory = maps.texture_names.iter().any(|n| n == &lower);
+            textures.push((lower, t.width, t.height, t.rgba.clone()));
+            // The cache keeps a small copy; the card takes the file's own mipmaps (skip disk lookup for in-memory textures).
+            raw.push(if in_memory { None } else { cached_raw_paa(root, &s.texture, texture_limit) });
             textures.len() - 1
         });
         let shading = *shading_of.entry(s.material.to_ascii_lowercase()).or_insert_with(|| {
@@ -493,15 +533,18 @@ pub(crate) fn thumbnail_mesh(file: &Path, cache: &dayz_road_tool::mesh3d::Cache)
 /// them and those of the work drive `root`.
 pub(crate) fn pieces_mesh(pieces: &[dz_core::road_net::Piece], root: &Path) -> Option<model3d::ModelMesh> {
     let cache = dayz_road_tool::mesh3d::Cache::default();
+    let mut seen_tex = HashSet::new();
     for p in pieces {
         for (name, image) in &p.textures {
-            cache.put_texture(name, dayz_road_tool::paa::Texture { width: image.width, height: image.height, rgba: image.rgba.clone() });
+            if seen_tex.insert(name.to_ascii_lowercase()) {
+                cache.put_texture(name, dayz_road_tool::paa::Texture { width: image.width, height: image.height, rgba: image.rgba.clone() });
+            }
         }
     }
     let at = root.join("preview.p3d");
     let mut out = model3d::ModelMesh::default();
     for p in pieces {
-        let Ok(m) = dayz_road_tool::mesh3d::parse(&p.model.write()) else { continue };
+        let Ok(m) = dayz_road_tool::mesh3d::from_mlod(&p.model) else { continue };
         add_surfaces(&mut out, &m.surfaces, [p.origin[0], p.height.unwrap_or(0.0), p.origin[1]], |name| cache.texture(name, &at));
     }
     finished(out)

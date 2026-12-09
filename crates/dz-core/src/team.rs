@@ -222,7 +222,7 @@ fn write_version_in(versions_root: &Path, w: &World, id: u64, satellite: Option<
     std::fs::create_dir_all(versions_root)?;
     let tmp = versions_root.join(format!("{id:016x}.tmp"));
     let _ = std::fs::remove_dir_all(&tmp);
-    project::save(w, &tmp, SaveParts { height: true, mask: true, satellite: false, objects: true })?;
+    project::save(w, &tmp, SaveParts { height: true, mask: true, satellite: false, objects: true, road_cache: false })?;
     if let Some(m) = &w.mission {
         m.as_ref().clone().write(&tmp.join(MISSION_DIR), false, false).context("mission")?;
     }
@@ -2050,7 +2050,7 @@ pub fn finish(project_dir: &Path, p: Prepared, choices: &HashMap<ConflictKey, Ch
     if new_sat.is_file() {
         std::fs::rename(&new_sat, &satellite)?;
     }
-    project::save(&mine, project_dir, SaveParts { height: true, mask: true, satellite: false, objects: true })?;
+    project::save(&mine, project_dir, SaveParts { height: true, mask: true, satellite: false, objects: true, road_cache: false })?;
     project::save_mission(&mut mine, project_dir)?;
     let _ = std::fs::remove_dir_all(&staging);
     state.base = header.result;
@@ -2285,7 +2285,7 @@ impl MergeBatch {
         if self.sat_changed {
             std::fs::rename(self.sat_dir.join(SATELLITE), &satellite)?;
         }
-        project::save(&self.mine, &self.project_dir, SaveParts { height: true, mask: true, satellite: false, objects: true })?;
+        project::save(&self.mine, &self.project_dir, SaveParts { height: true, mask: true, satellite: false, objects: true, road_cache: false })?;
         project::save_mission(&mut self.mine, &self.project_dir)?;
         let mut state = TeamState::load(&self.project_dir);
         let mut out = BatchResult::default();

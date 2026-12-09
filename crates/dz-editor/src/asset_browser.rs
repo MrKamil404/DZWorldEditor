@@ -80,20 +80,32 @@ pub enum Source {
 fn categories(g: Group) -> &'static [&'static str] {
     match g {
         Group::BuiltInGenerators => &["Terrain", "Surfaces and vegetation", "Objects in areas", "Objects along lines", "Water", "Landscape"],
-        Group::BuiltInPresets => &["Forests", "Roads", "Walls and fences", "Rocks and stones", "Wrecks", "Props and debris", "Street and roadside", "Surface biomes", "Bridges", "Tunnels"],
+        Group::BuiltInPresets => &["Forests", "Roads", "Walls and fences", "Rocks and stones", "Wrecks", "Props and debris", "Street and roadside", "Surface biomes", "Bridges", "Tunnels", "Railway tracks", "Underground"],
         Group::BuiltInModifiers => &["Levelling", "Raise and lower", "Fill and cut", "Terrain stamps"],
         _ => &[],
     }
 }
 
-/// The categories of the built-in presets that hold bridges and tunnels, shown with the
-/// experimental features (generated roads).
+/// The categories of the built-in presets that hold bridges, tunnels and railway tracks, shown
+/// with the experimental features (generated roads).
 pub const BRIDGES: usize = 8;
 pub const TUNNELS: usize = 9;
+pub const TRACKS: usize = 10;
+pub const UNDERGROUND: usize = 11;
+
+/// What the kinds of a category of bridges, tunnels, tracks or underground kits are for.
+pub fn kit_kind(category: usize) -> &'static str {
+    match category {
+        TUNNELS => "tunnel",
+        TRACKS => "track",
+        UNDERGROUND => "underground",
+        _ => "bridge",
+    }
+}
 
 /// Whether the category `c` of group `g` is shown.
 fn shown_category(app: &App, g: Group, c: usize) -> bool {
-    g != Group::BuiltInPresets || (c != BRIDGES && c != TUNNELS) || app.settings.experimental
+    g != Group::BuiltInPresets || !matches!(c, BRIDGES | TUNNELS | TRACKS | UNDERGROUND) || app.settings.experimental
 }
 
 /// The category of a built-in generator.
@@ -105,7 +117,7 @@ fn generator_category(kind: &dz_core::library::GeneratorKind) -> usize {
         K::Terrain(_) | K::Erosion(_) | K::ThermalErosion { .. } | K::Terraces { .. } | K::LineTerrain(_) => 0,
         K::Forest(_) | K::SurfacePaint { .. } => 1,
         K::Settlement(_) | K::Scatter(_) | K::Area(_) | K::Remove(_) | K::GridArea(_) => 2,
-        K::Fence(_) | K::PowerLine(_) | K::Line(_) | K::Roadside(_) | K::Wrecks(_) | K::TreeAlley(_) | K::Roadblock(_) | K::Trench(_) | K::Trail(_) | K::BendLine(_) => 3,
+        K::Fence(_) | K::PowerLine(_) | K::Line(_) | K::Roadside(_) | K::Wrecks(_) | K::TreeAlley(_) | K::Roadblock(_) | K::Trench(_) | K::Trail(_) | K::BendLine(_) | K::Underground(_) | K::Cableway(_) => 3,
         K::Dressing(_) | K::Snow(_) => 2,
         K::River(_) | K::Pond(_) => 4,
         K::Coast(_) | K::Cliffs(_) | K::Fields(_) | K::Orchard(_) | K::Wetland(_) => 5,
@@ -847,7 +859,13 @@ fn look_of(app: &mut App, ctx: &egui::Context, pick: &Pick, layers: &[(String, [
             STRIPE_ROAD
         }
         Pick::Bridge(k) => {
-            (letter, color) = (if crate::kits_ui::is_tunnel(app, k) { "T" } else { "B" }, Color32::from_rgb(78, 74, 66));
+            let letter_of = match crate::kits_ui::kind_of(app, k) {
+                "tunnel" => "T",
+                "track" => "R",
+                "underground" => "U",
+                _ => "B",
+            };
+            (letter, color) = (letter_of, Color32::from_rgb(78, 74, 66));
             let root = app.settings.tools.work_drive.clone();
             images = app.kits.thumb(ctx, k, &root).into_iter().collect();
             tooltip = format!("{name}\n{}", crate::kits_ui::sort_of(app, k));
@@ -969,7 +987,7 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                     out.extend(app.built_in_objects.iter().filter(|p| named(&t(&p.name))).map(|p| Item::Asset(Pick::Preset(p.id))));
                     out.extend(dz_core::gen::surface_biomes().iter().enumerate().filter(|(_, b)| named(&t(b.name))).map(|(i, _)| Item::Asset(Pick::Biome(i))));
                     if app.settings.experimental {
-                        let kinds = [false, true].into_iter().flat_map(|tunnels| crate::kits_ui::kinds(app, tunnels));
+                        let kinds = ["bridge", "tunnel", "track", "underground"].into_iter().flat_map(|of| crate::kits_ui::kinds(app, of));
                         out.extend(kinds.filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
                     }
                 }
@@ -983,12 +1001,7 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                 Group::LibraryPresets => {
                     if !searching { out.extend(library_subfolders(app, PRESETS_ROOT)); }
                     out.extend(app.library.objects.iter().filter(|p| named(&p.name) && (searching || app.library.library_home(&p.folder, LibraryItem::Preset).is_empty())).map(|p| Item::Asset(Pick::Preset(p.id))));
-                    out.extend(app.library.forest_presets.iter().filter(|p| named(&p.name)).map(|p| Item::Asset(Pick::Forest(p.name.clone()))));
-                    // The kits of bridges and tunnels of the library.
-                    if app.settings.experimental {
-                        let kinds = [false, true].into_iter().flat_map(|tunnels| crate::kits_ui::kinds(app, tunnels));
-                        out.extend(kinds.filter(|k| dz_core::road_net::kit::name_in(k).is_some() && named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
-                    }
+                    out.extend(homed(app, "", &named, searching));
                 }
                 Group::BuiltInModifiers if !searching => out.extend((0..categories(*g).len()).map(|i| Item::Folder(Source::Category(*g, i)))),
                 Group::BuiltInModifiers => out.extend((0..MODIFIERS.len()).filter(|i| named(&t(MODIFIERS[*i].name))).map(|i| Item::Asset(Pick::Modifier(i)))),
@@ -1024,8 +1037,8 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                     out.extend(app.built_in_objects.iter().filter(|p| p.built_in_category() == Some(cat) && named(&t(&p.name))).map(|p| Item::Asset(Pick::Preset(p.id))));
                 } else if *c == 2 + dz_core::library::BUILT_IN_OBJECT_CATEGORIES.len() {
                     out.extend(dz_core::gen::surface_biomes().iter().enumerate().filter(|(_, b)| named(&t(b.name))).map(|(i, _)| Item::Asset(Pick::Biome(i))));
-                } else if (*c == BRIDGES || *c == TUNNELS) && app.settings.experimental {
-                    out.extend(crate::kits_ui::kinds(app, *c == TUNNELS).into_iter().filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
+                } else if matches!(*c, BRIDGES | TUNNELS | TRACKS | UNDERGROUND) && app.settings.experimental {
+                    out.extend(crate::kits_ui::kinds(app, kit_kind(*c)).into_iter().filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
                 }
             }
             Group::BuiltInModifiers => out.extend((0..MODIFIERS.len()).filter(|i| modifier_category(*i) == *c && named(&t(MODIFIERS[*i].name))).map(|i| Item::Asset(Pick::Modifier(i)))),
@@ -1037,9 +1050,36 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
             out.extend(app.library.generators.iter().filter(|x| named(&x.name) && here(app.library.library_home(&x.folder, LibraryItem::Generator))).map(|x| Item::Asset(Pick::Generator(x.id))));
             out.extend(app.library.objects.iter().filter(|p| named(&p.name) && here(app.library.library_home(&p.folder, LibraryItem::Preset))).map(|p| Item::Asset(Pick::Preset(p.id))));
             out.extend(app.library.prefabs.iter().filter(|p| named(&p.name) && here(app.library.library_home(&p.folder, LibraryItem::Prefab))).map(|p| Item::Asset(Pick::Prefab(p.id))));
+            out.extend(homed(app, n, &named, searching));
         }
     }
     out
+}
+
+/// The key a kit of the library or a forest preset is put into a folder of the presets by
+/// (see `Library::homes`).
+fn home_key(p: &Pick) -> Option<String> {
+    match p {
+        Pick::Bridge(k) if dz_core::road_net::kit::name_in(k).is_some() => Some(k.clone()),
+        Pick::Forest(n) => Some(format!("forest:{n}")),
+        _ => None,
+    }
+}
+
+/// The forest presets and the kits of bridges, tunnels and tracks of the library that lie in
+/// the folder `folder` of its presets ("" for the presets themselves), or in it and the folders
+/// inside it when `searching`.
+fn homed(app: &App, folder: &str, named: &dyn Fn(&str) -> bool, searching: bool) -> Vec<Item> {
+    let here = |p: &Pick| {
+        let home = home_key(p).map_or("", |k| app.library.home(&k));
+        if searching { folder.is_empty() || in_folder(home, folder) } else { home == folder }
+    };
+    let mut out: Vec<Pick> = app.library.forest_presets.iter().filter(|p| named(&p.name)).map(|p| Pick::Forest(p.name.clone())).collect();
+    if app.settings.experimental {
+        let kinds = ["bridge", "tunnel", "track", "underground"].into_iter().flat_map(|of| crate::kits_ui::kinds(app, of));
+        out.extend(kinds.filter(|k| dz_core::road_net::kit::name_in(k).is_some() && named(&crate::kits_ui::kind_name(app, k))).map(Pick::Bridge));
+    }
+    out.into_iter().filter(here).map(Item::Asset).collect()
 }
 
 /// The folders of the library right inside `parent`.
@@ -1064,15 +1104,16 @@ fn library_targets(app: &App, kind: LibraryItem) -> Vec<(String, String)> {
 
 /// Takes generators and presets of the library dropped on one of its folders.
 fn take_library_drop(resp: &egui::Response, folder: &str, acts: &mut Vec<Act>) {
-    let dragging = egui::DragAndDrop::payload::<LibDrag>(&resp.ctx).is_some_and(|d| matches!(*d, LibDrag::ObjectPreset(_) | LibDrag::Generator(_) | LibDrag::Prefab(_)))
-        || egui::DragAndDrop::payload::<Dragged>(&resp.ctx).is_some_and(|d| d.0.iter().any(|p| matches!(p, Pick::Generator(_) | Pick::Preset(_) | Pick::Prefab(_))));
+    let dragging = egui::DragAndDrop::payload::<LibDrag>(&resp.ctx).is_some_and(|d| matches!(*d, LibDrag::ObjectPreset(_) | LibDrag::Generator(_) | LibDrag::Prefab(_) | LibDrag::ForestPreset(_)))
+        || egui::DragAndDrop::payload::<Dragged>(&resp.ctx).is_some_and(|d| d.0.iter().any(|p| matches!(p, Pick::Generator(_) | Pick::Preset(_) | Pick::Prefab(_)) || home_key(p).is_some()));
     theme::drop_zone(resp, dragging);
     if let Some(d) = crate::theme::take::<LibDrag>(resp) {
-        match *d {
-            LibDrag::Generator(id) => acts.push(Act::LibMove(folder.to_string(), vec![id], Vec::new())),
-            LibDrag::ObjectPreset(id) => acts.push(Act::LibMove(folder.to_string(), Vec::new(), vec![id])),
-            LibDrag::Prefab(id) => acts.push(Act::LibMovePrefabs(folder.to_string(), vec![id])),
-            LibDrag::ForestPreset(_) | LibDrag::SurfaceBiome(_) => {}
+        match &*d {
+            LibDrag::Generator(id) => acts.push(Act::LibMove(folder.to_string(), vec![*id], Vec::new())),
+            LibDrag::ObjectPreset(id) => acts.push(Act::LibMove(folder.to_string(), Vec::new(), vec![*id])),
+            LibDrag::Prefab(id) => acts.push(Act::LibMovePrefabs(folder.to_string(), vec![*id])),
+            LibDrag::ForestPreset(n) => acts.push(Act::LibMoveHomes(folder.to_string(), vec![format!("forest:{n}")])),
+            LibDrag::SurfaceBiome(_) => {}
         }
     }
     if let Some(d) = crate::theme::take::<Dragged>(resp) {
@@ -1081,6 +1122,8 @@ fn take_library_drop(resp: &egui::Response, folder: &str, acts: &mut Vec<Act>) {
         acts.push(Act::LibMove(folder.to_string(), gens, presets));
         let prefabs: Vec<u64> = d.0.iter().filter_map(|p| if let Pick::Prefab(id) = p { Some(*id) } else { None }).collect();
         if !prefabs.is_empty() { acts.push(Act::LibMovePrefabs(folder.to_string(), prefabs)); }
+        let homes: Vec<String> = d.0.iter().filter_map(home_key).collect();
+        if !homes.is_empty() { acts.push(Act::LibMoveHomes(folder.to_string(), homes)); }
     }
 }
 
@@ -1133,13 +1176,20 @@ enum Act {
     /// Generators and presets into a folder of the library.
     LibMove(String, Vec<u64>, Vec<u64>),
     LibMovePrefabs(String, Vec<u64>),
+    /// Kits and forest presets of the library (by their keys, see `Library::homes`) into a
+    /// folder of its presets.
+    LibMoveHomes(String, Vec<String>),
     /// A prefab of the selected objects.
     NewPrefab,
     /// Open the 3D loot point editor (`mapgroupproto.xml`) for this model.
     LootPoints(String),
-    /// Open the kit window for a new kit of tunnels (true) or bridges, with this model of the
+    /// Open the kit window for a new kit of bridges, tunnels or tracks, with this model of the
     /// work drive as its main part.
-    MakeKit(bool, Option<String>),
+    MakeKit(&'static str, Option<String>),
+    /// Ask for kit files and add them to the library.
+    ImportKits,
+    /// Save the kit file of the library as a file to give to others.
+    ExportKit(String),
 }
 
 /// Menu that assigns the surface painted under models.
@@ -1747,7 +1797,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                 if kits { make_kit_menu(ui, None, &mut acts); }
             });
         }
-        if matches!(source, Source::Category(Group::BuiltInPresets, BRIDGES | TUNNELS)) && app.settings.experimental {
+        if matches!(source, Source::Category(Group::BuiltInPresets, BRIDGES | TUNNELS | TRACKS | UNDERGROUND)) && app.settings.experimental {
             bg.context_menu(|ui| make_kit_menu(ui, None, &mut acts));
         }
         if let Source::Templates(which) = &source {
@@ -1909,8 +1959,10 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                     // Generators and presets of the library go into its folders.
                                     let lib_gens: Vec<u64> = group.iter().filter_map(|p| if let Pick::Generator(id) = p { app.library.generators.iter().any(|g| g.id == *id).then_some(*id) } else { None }).collect();
                                     let lib_presets: Vec<u64> = presets.clone();
-                                    if !lib_gens.is_empty() || !lib_presets.is_empty() {
-                                        let kind = if lib_presets.is_empty() { Some(LibraryItem::Generator) } else if lib_gens.is_empty() { Some(LibraryItem::Preset) } else { None };
+                                    // Of the library's own forest presets and kits.
+                                    let lib_homes: Vec<String> = group.iter().filter(|p| !matches!(p, Pick::Forest(n) if !app.library.forest_presets.iter().any(|f| f.name == *n))).filter_map(home_key).collect();
+                                    if !lib_gens.is_empty() || !lib_presets.is_empty() || !lib_homes.is_empty() {
+                                        let kind = if lib_presets.is_empty() && lib_homes.is_empty() { Some(LibraryItem::Generator) } else if lib_gens.is_empty() { Some(LibraryItem::Preset) } else { None };
                                         ui.menu_button(t("Move to library folder"), |ui| {
                                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                                             // A mix of both goes only to the folders at the top, which take both.
@@ -1919,7 +1971,11 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                                 None => app.library.library_folders.iter().filter(|f| dz_core::library::library_folder_takes(f, LibraryItem::Generator) && dz_core::library::library_folder_takes(f, LibraryItem::Preset)).map(|f| (f.clone(), f.replace('/', " › "))).collect(),
                                             };
                                             for (name, label) in targets {
-                                                if ui.button(label).clicked() { acts.push(Act::LibMove(name, lib_gens.clone(), lib_presets.clone())); ui.close_menu(); }
+                                                if ui.button(label).clicked() {
+                                                    if !lib_homes.is_empty() { acts.push(Act::LibMoveHomes(name.clone(), lib_homes.clone())); }
+                                                    acts.push(Act::LibMove(name, lib_gens.clone(), lib_presets.clone()));
+                                                    ui.close_menu();
+                                                }
                                             }
                                         });
                                     }
@@ -1962,7 +2018,10 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                             if ui.button(t("Copy the path")).clicked() { ui.ctx().copy_text(m.clone()); ui.close_menu(); }
                                         }
                                         if let Pick::Bridge(k) = pick {
-                                            if dz_core::road_net::kit::name_in(k).is_some() && ui.button(t("Edit")).clicked() { acts.push(Act::Open(pick.clone())); ui.close_menu(); }
+                                            if let Some(file) = dz_core::road_net::kit::name_in(k) {
+                                                if ui.button(t("Edit")).clicked() { acts.push(Act::Open(pick.clone())); ui.close_menu(); }
+                                                if ui.button(t("Export...")).on_hover_text(t("Saves the kit as a file to give to others. They add it with Import kits.")).clicked() { acts.push(Act::ExportKit(file.to_string())); ui.close_menu(); }
+                                            }
                                             make_kit_menu(ui, None, &mut acts);
                                         }
                                         edit_menu(ui, pick, locked, &mut acts);
@@ -2103,13 +2162,15 @@ fn apply(app: &mut App, acts: Vec<Act>, picks: &[Pick]) {
                 }
             }
             Act::RoadCatalog => app.dialog = Dialog::RoadCatalog,
-            Act::MakeKit(tunnels, model) => {
-                crate::kits_ui::open_window(app, None, tunnels);
+            Act::MakeKit(of, model) => {
+                crate::kits_ui::open_window(app, None, of);
                 if let Some(m) = model {
                     let file = app.settings.tools.work_drive.join(&m).display().to_string();
-                    crate::kits_ui::set_part(app, dz_core::road_net::kit::main_part(if tunnels { "tunnel" } else { "bridge" }), &file);
+                    crate::kits_ui::set_part(app, dz_core::road_net::kit::main_part(of), &file);
                 }
             }
+            Act::ImportKits => crate::kits_ui::import(app),
+            Act::ExportKit(file) => crate::kits_ui::export(app, &file),
             Act::Rescan => app.rescan_assets(),
             Act::LibNewFolder(parent) => {
                 let name = app.library.new_library_folder(&parent, &t("New folder"));
@@ -2154,6 +2215,13 @@ fn apply(app: &mut App, acts: Vec<Act>, picks: &[Pick]) {
             Act::NewPrefab => { app.create_prefab(); }
             Act::LibMovePrefabs(folder, ids) => {
                 let n = app.library.move_prefabs_to_library_folder(&folder, &ids);
+                if n > 0 {
+                    app.lib_dirty = true;
+                    app.status = tf("Moved {0} to {1}", &[&n.to_string(), &library_source(&folder).label()]);
+                }
+            }
+            Act::LibMoveHomes(folder, keys) => {
+                let n = app.library.move_homes_to_library_folder(&folder, &keys);
                 if n > 0 {
                     app.lib_dirty = true;
                     app.status = tf("Moved {0} to {1}", &[&n.to_string(), &library_source(&folder).label()]);
@@ -2419,7 +2487,7 @@ fn open(app: &mut App, pick: &Pick) {
         Pick::Road(f) => { app.line.family = f.clone(); app.dialog = Dialog::RoadCatalog; }
         Pick::Prefab(id) => { clear(app); app.edit_prefab = Some(*id); }
         Pick::Bridge(k) => {
-            if let Some(file) = dz_core::road_net::kit::name_in(k) { crate::kits_ui::open_window(app, Some(file), false); }
+            if let Some(file) = dz_core::road_net::kit::name_in(k) { crate::kits_ui::open_window(app, Some(file), "bridge"); }
         }
         Pick::Model(_) | Pick::Modifier(_) => {}
     }
@@ -2983,13 +3051,18 @@ pub fn script(app: &mut App, cmd: &str, arg: &str) {
 
 /// Edit, Duplicate and Delete of a generator, preset or prefab of the library; one that comes
 /// with the program is edited as a copy and cannot be deleted.
-/// The menu that makes a new kit of bridges or of tunnels, with `model` as its main part.
+/// The menu that makes a new kit of bridges, tunnels or tracks, with `model` as its main part,
+/// or adds kits others made.
 fn make_kit_menu(ui: &mut egui::Ui, model: Option<&str>, acts: &mut Vec<Act>) {
     ui.menu_button(t("Make a kit"), |ui| {
-        for (tunnels, label) in [(false, t("Bridge...")), (true, t("Tunnel..."))] {
-            if ui.button(label).clicked() { acts.push(Act::MakeKit(tunnels, model.map(str::to_string))); ui.close_menu(); }
+        for (of, label) in [("bridge", t("Bridge...")), ("tunnel", t("Tunnel...")), ("track", t("Railway track...")), ("underground", t("Underground..."))] {
+            if ui.button(label).clicked() { acts.push(Act::MakeKit(of, model.map(str::to_string))); ui.close_menu(); }
         }
     });
+    if model.is_none() && ui.button(t("Import kits...")).on_hover_text(t("Adds kit files (.dzkit) others made to the library.")).clicked() {
+        acts.push(Act::ImportKits);
+        ui.close_menu();
+    }
 }
 
 fn edit_menu(ui: &mut egui::Ui, pick: &Pick, locked: bool, acts: &mut Vec<Act>) {

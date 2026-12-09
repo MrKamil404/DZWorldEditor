@@ -185,16 +185,50 @@ road follows any curve and roads meet at any angle.
   has no mission yet, the Output Log reminds you to add one.
 * After a change the editor makes the models again in the background, so editing goes on
   without waiting: the views show the new ones as soon as they are ready. Only what changed is
-  painted again; moving a line or a sign paints nothing.
+  painted again; moving a line or a sign paints nothing. The finished models are saved with the
+  project (`road_cache.dzrc`), so reopening the project shows the roads at once without rebuilding
+  them. Click **Rebuild roads** (in the Generated roads or Selected road panel) to make them fresh
+  on demand; in the **Build** tab, **Rebuild generated roads** chooses whether Build rebuilds them
+  fresh or packs the saved models as they are.
 * **End pieces**: free road ends (where a road stops without meeting another) automatically get a
   fading end cap whose centre line and paving taper cleanly into the terrain, just like the game's
   `*_6konec` parts, for both vanilla and custom road types.
 * **Railways (`Rail_Track*`)**: choosing `Rail_Track` (wooden sleepers), `Rail_TrackE` (concrete
   sleepers) or `Rail_TrackSmall` (narrow gauge) generates full 3D railway track models—ballast
   embankment, sleepers, twin steel rails, walkable gravel roadway and collision—using the game's
-  own textures. Rail junctions act as continuous switches, road–rail crossings taper down to road
-  level with crossing deck planks, and railway bridges and tunnels carry sleepers and rails across
-  their decks and floors.
+  own textures. At road–rail crossings the track keeps its height and the road comes up to the
+  rails at a gentle slope, between low walls of the crossing's concrete (or timber), with
+  concrete slabs or timber planks over the track as wide as the road's asphalt, and railway
+  bridges and tunnels carry sleepers and rails across their decks and floors. Dirt and gravel
+  roads come up on a concrete approach instead, and the road ends before it; **Level
+  crossings** in the Selected road panel chooses this for each road (Automatic, Concrete
+  approach, The road comes up). The game's railway crossing signs (St Andrew's crosses) stand
+  on the right of the road before every level crossing by themselves, with the posts 80, 160
+  and 240 m before it where the road runs that far; **Railway crossing
+  signs** in the same panel turns them off for a road, and a crossing sign you set yourself
+  stands alone.
+* **Switches**: where railways meet, the two that run on most straight are the line, and the
+  others leave it. A leaving track sets off along the line, lies on the line's sleepers while the
+  two overlap (the sleepers there are made longer to carry both) and then turns away. A switch
+  lever stands beside the line, on the side away from the leaving track.
+* **Track kits** make the track of a railway out of your own models. Open **New track kit...** (in
+  the **Railway track** list of a selected railway, or **Make a kit > Railway track...** in the
+  right-click menu of the content browser under **Built-in > Presets > Railway tracks** or
+  **Library > Presets**) and choose a file for each part:
+  * **Track**: a length of track with its ballast, drawn with the ground at height 0. Tracks are
+    laid one after another, bent with the railway and following the ground.
+  * **Buffer stop** (may be left out): stands at free ends of railways with **Buffer stops** ticked.
+  * **Level crossing** (may be left out): boards laid on the track where a road crosses the
+    railway, as high as the tops of the rails. The editor brings the road up to them.
+  * **Track on bridges** (may be left out): the track on bridges and in tunnels, without ballast.
+
+  Parts left out are made by the editor. The kit window shows the rails it found (how far apart,
+  how high) and a short railway with a switch, a level crossing and buffer stops. Choose the kit
+  in the **Railway track** list of the **Selected road** panel; with several railways selected it
+  is given to all of them. How to model the parts: [Track parts](model-kits.md#track-parts).
+* **Sharing kits**: a kit is one `.dzkit` file. **Export...** (in the kit window, or the right-click
+  menu of a kit in the content browser) saves it to give to others; **Make a kit > Import kits...**,
+  or dropping `.dzkit` files on the editor's window, adds them to your library.
 * **Auto signs & signals**: open the **Auto signs & signals** section in the Generated Roads panel
   to automatically place priority and give-way/stop signs (with matching entry lines) at road
   junctions, traffic lights (`Misc_TrafficLights`) at larger paved intersections, railway signals

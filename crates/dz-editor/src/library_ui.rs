@@ -1381,6 +1381,88 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             ui.checkbox(&mut g.sakhal, t("Snow textures of Sakhal"));
             ui.weak(t("Sakhal is part of the Frostline DLC. Without this the snow has its own texture, packed with the map."));
         }
+        GeneratorKind::Underground(g) => {
+            use dz_core::road_net::kit;
+            use dz_core::underground::UndergroundStyle;
+            ui.weak(t("Builds a cave, timbered mine adit, concrete bunker or custom underground kit along a polyline, with hollow collision, walkable floor, entrance terrain holes and underground lighting triggers. Packed into generated_underground.pbo at Build."));
+            let lib_kits: Vec<(String, String)> = kit::library(&crate::kits_ui::library_dir())
+                .into_iter()
+                .filter(|(_, m)| m.underground())
+                .map(|(f, m)| (format!("{}{f}", kit::PREFIX), m.name))
+                .collect();
+            let current_label = if let Some(file) = kit::name_in(&g.kit) {
+                lib_kits.iter().find(|(k, _)| k == &g.kit).map(|(_, n)| n.clone()).unwrap_or_else(|| dz_core::pictures::shown_name(file))
+            } else {
+                t(g.style.name())
+            };
+            row(ui, &t("Style"), |ui| {
+                let w = ui.available_width();
+                egui::ComboBox::from_id_salt("ug_style").selected_text(current_label).width(w).truncate().show_ui(ui, |ui| {
+                    for s in UndergroundStyle::ALL {
+                        let selected = g.kit.is_empty() && g.style == s;
+                        if ui.selectable_label(selected, t(s.name())).clicked() {
+                            g.kit.clear();
+                            g.style = s;
+                        }
+                    }
+                    if !lib_kits.is_empty() {
+                        ui.separator();
+                        for (key, name) in &lib_kits {
+                            let selected = g.kit == *key;
+                            if ui.selectable_label(selected, name).clicked() {
+                                g.kit = key.clone();
+                            }
+                        }
+                    }
+                });
+            });
+            group(ui, "ug_shape", t("Passage"), true, |ui| {
+                if g.kit.is_empty() {
+                    number(ui, t("Width m"), &mut g.width, 2.2..=12.0);
+                    number(ui, t("Height m"), &mut g.height, 2.4..=8.0);
+                }
+                number(ui, t("Slope %"), &mut g.grade, -15.0..=15.0);
+                ui.checkbox(&mut g.open_start, t("Open entrance at start"));
+                ui.checkbox(&mut g.open_end, t("Open entrance at end"));
+                ui.checkbox(&mut g.cut_holes, t("Cut terrain holes at entrances"));
+            });
+            if g.kit.is_empty() {
+                group(ui, "ug_details", t("Details"), true, |ui| {
+                    if matches!(g.style, UndergroundStyle::Cave | UndergroundStyle::Mine) {
+                        number(ui, t("Rock roughness"), &mut g.roughness, 0.0..=1.0);
+                    }
+                    if matches!(g.style, UndergroundStyle::Mine | UndergroundStyle::Bunker) {
+                        number(ui, t("Frame spacing m"), &mut g.timber_spacing, 1.4..=8.0);
+                    }
+                    ui.checkbox(&mut g.mine_rails, t("Mine rails"));
+                    ui.checkbox(&mut g.lamps, t("Lamps"));
+                    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+                });
+            }
+            ui.checkbox(&mut g.underground_trigger, t("Underground lighting trigger"))
+                .on_hover_text(t("Writes underground darkness and transition zones to cfgundergroundtriggers.json in the mission."));
+        }
+        GeneratorKind::Cableway(g) => {
+            use dz_core::infra::CablewayStyle;
+            ui.weak(t("Places vanilla ski lift or industrial cableway stations, slope towers, pitched ropes and hanging carts along a polyline."));
+            row(ui, &t("Style"), |ui| {
+                let w = ui.available_width();
+                egui::ComboBox::from_id_salt("cab_style").selected_text(t(g.style.name())).width(w).truncate().show_ui(ui, |ui| {
+                    for s in CablewayStyle::ALL {
+                        ui.selectable_value(&mut g.style, s, t(s.name()));
+                    }
+                });
+            });
+            number(ui, t("Tower spacing m"), &mut g.tower_spacing, 12.0..=90.0);
+            ui.checkbox(&mut g.place_ropes, t("Span ropes"));
+            if g.style == CablewayStyle::Cableway {
+                ui.checkbox(&mut g.place_carts, t("Hanging carts"));
+                if g.place_carts {
+                    number(ui, t("Cart spacing m"), &mut g.cart_spacing, 10.0..=80.0);
+                }
+            }
+            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+        }
     }
     sample
 }
@@ -1436,6 +1518,8 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::Trail(_) => ("T", Color32::from_rgb(138, 104, 62)),
         GeneratorKind::BendLine(_) => ("B", Color32::from_rgb(84, 110, 128)),
         GeneratorKind::Snow(_) => ("S", Color32::from_rgb(120, 140, 160)),
+        GeneratorKind::Underground(_) => ("U", Color32::from_rgb(92, 82, 74)),
+        GeneratorKind::Cableway(_) => ("C", Color32::from_rgb(118, 134, 152)),
     }
 }
 
@@ -1489,11 +1573,12 @@ pub(crate) fn preview_of(app: &App, kind: &GeneratorKind) -> Preview {
         GeneratorKind::Trench(_) => Some(r"dz\structures\military\misc\Misc_BagFence_3m.p3d".to_string()),
         GeneratorKind::Trail(g) => Some(g.marker_color.pole_model().to_string()),
         GeneratorKind::BendLine(g) => g.preset.and_then(|id| app.object_preset(id)).and_then(|p| p.items.first().map(|m| m.0.clone())).or_else(|| Some(g.model.clone()).filter(|m| !m.is_empty())),
+        GeneratorKind::Cableway(_) => Some(r"dz\structures\specific\skilift\skilift_tower_middle.p3d".to_string()),
         _ => None,
     };
     match model {
         Some(m) => Preview::Model(ObjectStore::normalize_path(&m)),
-        None if matches!(kind, GeneratorKind::Forest(_) | GeneratorKind::Scatter(_) | GeneratorKind::Settlement(_) | GeneratorKind::Fence(_) | GeneratorKind::PowerLine(_) | GeneratorKind::Area(_) | GeneratorKind::Line(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Coast(_) | GeneratorKind::Fields(_) | GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::Dressing(_) | GeneratorKind::Orchard(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Wetland(_) | GeneratorKind::Roadblock(_) | GeneratorKind::GridArea(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::BendLine(_) | GeneratorKind::Snow(_)) => Preview::Nothing,
+        None if matches!(kind, GeneratorKind::Forest(_) | GeneratorKind::Scatter(_) | GeneratorKind::Settlement(_) | GeneratorKind::Fence(_) | GeneratorKind::PowerLine(_) | GeneratorKind::Area(_) | GeneratorKind::Line(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Coast(_) | GeneratorKind::Fields(_) | GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::Dressing(_) | GeneratorKind::Orchard(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Wetland(_) | GeneratorKind::Roadblock(_) | GeneratorKind::GridArea(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::BendLine(_) | GeneratorKind::Snow(_) | GeneratorKind::Underground(_) | GeneratorKind::Cableway(_)) => Preview::Nothing,
         None => {
             let key = match kind {
                 GeneratorKind::Terrain(p) => format!("terrain {p:?}"),
@@ -2307,7 +2392,7 @@ fn add_kind(app: &mut App, kind: GeneratorKind, name: String, drop: Option<Dropp
         GeneratorKind::BendLine(g) => !g.model.is_empty() || g.preset.is_some(),
         _ => true,
     };
-    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, removed: Vec::new() });
+    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, removed: Vec::new(), holes: Vec::new() });
     doc.history.push(t("Add generator"), Change::Generators(before));
     app.selected_generator = Some(id);
     app.selected_modifier = None;
@@ -2386,7 +2471,7 @@ pub fn run_generator(app: &mut App, id: u64) {
             let mut shapes = polygons;
             if shapes.is_empty() && g.target == GenTarget::Map && (wants_filter || (zones.is_empty() && f.project.areas.is_empty())) {
                 let s = world.meta.size_m();
-                shapes.push(MapShape { holes: Vec::new(), kind: ShapeKind::Polygon, points: vec![[0.0, 0.0], [s, 0.0], [s, s], [0.0, s]], attributes: Vec::new() });
+                shapes.push(MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Polygon, points: vec![[0.0, 0.0], [s, 0.0], [s, s], [0.0, s]], attributes: Vec::new() });
             }
             let areas = if shapes.is_empty() { Vec::new() } else { vec![(ShapeLayer { name: g.name.clone(), visible: true, shapes }, f.preset.clone())] };
             let layer_shapes = areas.first().map(|a: &(ShapeLayer, String)| a.0.clone());
@@ -2651,6 +2736,112 @@ pub fn run_generator(app: &mut App, id: u64) {
             });
         }
         kind @ (GeneratorKind::Wrecks(_) | GeneratorKind::Dressing(_) | GeneratorKind::Snow(_)) => run_dressing(app, id, label, kind, &g_target, polygons),
+        GeneratorKind::Underground(g) => {
+            if lines.is_empty() {
+                app.warn(t("This generator needs a polyline"));
+                return;
+            }
+            let root = app.settings.tools.work_drive.clone();
+            if !root.is_dir() {
+                app.warn(t("Set the work drive in the settings first"));
+                return;
+            }
+            let kit_loaded = if let Some(file) = dz_core::road_net::kit::name_in(&g.kit) {
+                let bytes = app
+                    .doc
+                    .as_mut()
+                    .and_then(|d| {
+                        if let Some(b) = d.world.pictures.get(file) {
+                            return Some(b.clone());
+                        }
+                        let lib = crate::kits_ui::library_dir();
+                        dz_core::road_net::kit::take_from_library(&mut d.world.pictures, &lib, file).ok()?;
+                        d.world.pictures.get(file).cloned()
+                    });
+                match bytes.and_then(|b| dz_core::road_net::kit::Kit::from_bytes(&b, 1024).ok()) {
+                    Some(k) => Some((file.to_string(), k)),
+                    None => {
+                        app.warn(t("The selected underground kit could not be loaded"));
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
+            let pts = lines[0].clone();
+            let pt_ys = app.doc.as_ref().and_then(|d| {
+                let s = g_target.shapes(&d.world, dz_core::shapes::ShapeKind::Polyline);
+                let hs = &s.first()?.heights;
+                (hs.len() == pts.len()).then(|| hs.clone())
+            });
+            let ground_look = app.doc.as_ref().and_then(|d| dz_core::underground::capture_look(&d.world, &pts));
+            app.spawn(label, move |_| {
+                let kit_ref = kit_loaded.as_ref().map(|(n, k)| (n.as_str(), k));
+                let res = dz_core::underground::generate_3d(&lite, id, &pts, pt_ys.as_deref(), ground_look.as_ref(), &g, kit_ref, &root)?;
+                let mut objs = res.objects;
+                for (o, m) in objs.iter_mut().zip(&res.models) {
+                    o.model = lite.objects.intern(m);
+                }
+                let models = model_list(&lite);
+                let holes = res.holes;
+                Ok(Box::new(move |a: &mut App| {
+                    store_generated(a, id, models, objs);
+                    let root = a.settings.tools.work_drive.clone();
+                    let mut holes_changed = false;
+                    if let Some(d) = &mut a.doc {
+                        let holes_before = d.world.holes.clone();
+                        let old_holes = d.world.generators.iter().find(|g| g.id == id).map(|g| g.holes.clone()).unwrap_or_default();
+                        let other_holes: std::collections::HashSet<[u32; 2]> = d
+                            .world
+                            .generators
+                            .iter()
+                            .filter(|g| g.id != id)
+                            .flat_map(|g| g.holes.iter().copied())
+                            .collect();
+                        for c in &old_holes {
+                            if !other_holes.contains(c) {
+                                d.world.holes.remove(c);
+                            }
+                        }
+                        for &c in &holes {
+                            d.world.holes.insert(c);
+                        }
+                        if let Some(g) = d.world.generators.iter_mut().find(|g| g.id == id) {
+                            g.holes = holes;
+                        }
+                        if d.world.holes != holes_before {
+                            d.world.holes_rev += 1;
+                            let step_label = d.world.generators.iter().find(|g| g.id == id).map(|g| g.name.clone()).unwrap_or_default();
+                            d.history.push(step_label.clone(), dz_core::edit::Change::Holes(holes_before));
+                            d.history.group_last(2, step_label);
+                            holes_changed = true;
+                        }
+                        let _ = dz_core::underground::sync_folder(&d.world, &root);
+                        if let Some(mut m) = d.world.mission.take() {
+                            dz_core::road_net::tunnel::sync_mission_triggers(&d.world, root.is_dir().then_some(root.as_path()), &mut m);
+                            d.world.mission = Some(m);
+                        }
+                    }
+                    if holes_changed {
+                        if let Some(d) = &a.doc {
+                            a.renderer.lock().unwrap().set_holes(&d.world);
+                        }
+                    }
+                }) as Finish)
+            });
+        }
+        GeneratorKind::Cableway(g) => {
+            if lines.is_empty() {
+                app.warn(t("This generator needs a polyline"));
+                return;
+            }
+            let db = app.db.clone();
+            app.spawn(label, move |_| {
+                let objs = dz_core::infra::generate_cableway(&mut lite, &db, &lines, &g);
+                let models = model_list(&lite);
+                Ok(Box::new(move |a: &mut App| { store_generated(a, id, models, objs); }) as Finish)
+            });
+        }
         GeneratorKind::Roadside(mut g) => {
             g.plants = g.plants.resolved(&presets);
             g.signs = g.signs.resolved(&presets);
@@ -3767,6 +3958,7 @@ fn road_catalog_entry_lines_tab(app: &mut App, ctx: &egui::Context, ui: &mut egu
             d.history.revision += 1;
         }
         app.net.invalidate_styles();
+        app.net.force_rebuild = true;
     }
 }
 
@@ -3939,10 +4131,12 @@ fn save_catalog(app: &mut App, base: PathBuf) {
 pub fn handle_file_drop(app: &mut App, ctx: &egui::Context) {
     let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
     let mut shapes = Vec::new();
+    let mut kits = Vec::new();
     for p in files {
         let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         match ext.as_str() {
             "shp" | "tv4s" if app.doc.is_some() => shapes.push(p),
+            e if e == dz_core::road_net::kit::EXTENSION => kits.push(p),
             "tv4p" => app.scan_for_import(p),
             "wrp" => app.import_wrp_file(p),
             "dzwe" => app.open_project(dz_core::project::project_dir_of(&p)),
@@ -3953,4 +4147,5 @@ pub fn handle_file_drop(app: &mut App, ctx: &egui::Context) {
         }
     }
     if !shapes.is_empty() { app.load_shape_files(shapes); }
+    if !kits.is_empty() { crate::kits_ui::import_files(app, &kits); }
 }

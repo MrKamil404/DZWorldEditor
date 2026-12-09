@@ -68,12 +68,17 @@ impl ModelMesh {
 
 type MlodFace = (Vec<(usize, [f32; 2])>, String, String);
 
-fn mlod(b: &[u8]) -> Result<ModelMesh> {
-    let model = forest_core::mlod::Model::read(b).map_err(anyhow::Error::msg)?;
+/// Builds a visual `ModelMesh` directly from an already-parsed MLOD `Model`, avoiding serialize+parse round-trips.
+pub fn from_mlod(model: &forest_core::mlod::Model) -> Result<ModelMesh> {
     let lod = model.visual().context("The MLOD model has no visual LOD")?;
     let vertices: Vec<[f32; 3]> = lod.points.iter().map(|p| p.0).collect();
     let faces = lod.faces.iter().map(|f| (f.corners().iter().map(|v| (v.point as usize, v.uv)).collect(), f.texture.clone(), f.material.clone()));
     ModelMesh::from_faces(&vertices, faces)
+}
+
+fn mlod(b: &[u8]) -> Result<ModelMesh> {
+    let model = forest_core::mlod::Model::read(b).map_err(anyhow::Error::msg)?;
+    from_mlod(&model)
 }
 
 fn odol(b: &[u8]) -> Result<ModelMesh> {

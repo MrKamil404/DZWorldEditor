@@ -64,6 +64,9 @@ pub struct ExportOptions {
     pub config: bool,
     /// Also writes ASC, images and object list for Terrain Builder.
     pub source: bool,
+    /// Rebuild generated road models fresh instead of packing the full-resolution cache saved in
+    /// the project (if any).
+    pub rebuild_roads: bool,
 }
 
 #[derive(Debug, Default)]
@@ -74,6 +77,9 @@ pub struct ExportReport {
     pub objects: usize,
     pub missing_models: Vec<String>,
     pub warnings: Vec<String>,
+    /// Fresh full-resolution road cache produced during this export, if generated roads were
+    /// rebuilt.
+    pub road_cache: Option<std::sync::Arc<crate::road_net::cache::RoadCache>>,
 }
 
 fn sample_rgb(s: &RgbImage, wx: f32, wz: f32, size: f32) -> [u8; 3] {
@@ -551,10 +557,23 @@ pub(crate) fn object_matrix(o: &crate::objects::Obj, c: [f32; 3], y: f32) -> [f3
 /// the game lays their points on the terrain. The signs beside them follow, standing on the
 /// ground as placed objects do, with the models of them `db` does not know.
 pub fn generated_road_objects(w: &World, db: &ModelDb, root: &Path, first: u32) -> Result<(Vec<WrpObject>, Vec<String>)> {
+    generated_road_objects_with_cache(w, db, root, first, true).map(|(o, m, _)| (o, m))
+}
+
+/// Same as [`generated_road_objects`], reusing `w.road_cache` when `!rebuild` and a full-resolution
+/// cache is present; otherwise builds fresh and returns the new full-resolution cache.
+pub fn generated_road_objects_with_cache(w: &World, db: &ModelDb, root: &Path, first: u32, rebuild: bool) -> Result<(Vec<WrpObject>, Vec<String>, Option<std::sync::Arc<crate::road_net::cache::RoadCache>>)> {
     let styles = crate::road_net::styles_for(Some(root), w);
     let lay = crate::road_net::layout(&w.road_net, &styles);
     let ground = crate::road_net::structure::Ground::of(w, &lay);
-    let placed = crate::road_net::packing::write_models(&w.road_net, &styles, root, &w.meta.map_id, &w.pictures, &ground)?;
+    let (placed, new_cache) = match w.road_cache.as_ref().filter(|c| !rebuild && c.full && !w.road_net.is_empty()) {
+        Some(cache) => (crate::road_net::packing::write_cached(cache, root, &w.meta.map_id)?, None),
+        None if w.road_net.is_empty() => (crate::road_net::packing::write_models(&w.road_net, &styles, root, &w.meta.map_id, &w.pictures, &ground)?, None),
+        None => {
+            let (placed, cache) = crate::road_net::packing::write_models_and_cache(&w.road_net, &styles, root, &w.meta.map_id, &w.pictures, &ground)?;
+            (placed, Some(std::sync::Arc::new(cache)))
+        }
+    };
     let mut out: Vec<WrpObject> = placed
         .into_iter()
         .map(|p| {
@@ -564,7 +583,7 @@ pub fn generated_road_objects(w: &World, db: &ModelDb, root: &Path, first: u32) 
         })
         .collect();
     let mut missing = BTreeSet::new();
-    for s in crate::road_net::signs::placed(&w.road_net, &lay, &ground) {
+    for s in crate::road_net::signs::placed_with_styles(&w.road_net, &lay, &styles, &ground) {
         let info = db.get(&s.model);
         if !info.known {
             missing.insert(s.model.clone());
@@ -576,7 +595,7 @@ pub fn generated_road_objects(w: &World, db: &ModelDb, root: &Path, first: u32) 
     for (k, o) in out.iter_mut().enumerate() {
         o.id = first + k as u32;
     }
-    Ok((out, missing.into_iter().collect()))
+    Ok((out, missing.into_iter().collect(), new_cache))
 }
 
 /// Generated road, bridge, tunnel, railway and sign data formatted for Terrain Builder import.
@@ -633,7 +652,7 @@ pub fn export_tb_generated_roads(w: &World, db: &ModelDb, model_root: &Path, ful
         );
         count += 1;
     }
-    for s in crate::road_net::signs::placed(&w.road_net, &lay, &ground) {
+    for s in crate::road_net::signs::placed_with_styles(&w.road_net, &lay, &styles, &ground) {
         let name = if full_path {
             s.model.as_str()
         } else {
@@ -1108,8 +1127,10 @@ fn run_within(w: &World, db: &ModelDb, opts: &ExportOptions, job: &Job, max_mate
         if snow > 0 {
             job.log(format!("{snow} snow models made again in {}.", crate::snow::FOLDER));
         }
+        crate::underground::sync_folder(w, &opts.root)?;
         let (mut objects, mut missing) = wrp_objects(w, db);
-        let (generated, signs_missing) = generated_road_objects(w, db, &opts.root, objects.len() as u32)?;
+        let (generated, signs_missing, new_cache) = generated_road_objects_with_cache(w, db, &opts.root, objects.len() as u32, opts.rebuild_roads)?;
+        report.road_cache = new_cache;
         objects.extend(generated);
         missing.extend(signs_missing.into_iter().filter(|m| !missing.contains(m)).collect::<Vec<_>>());
         report.objects = objects.len();
@@ -1328,7 +1349,7 @@ mod tests {
         let db = ModelDb::new(Path::new("."));
         let export = |limit: usize| {
             let d = tempfile::tempdir().unwrap();
-            let opts = ExportOptions { root: d.path().to_path_buf(), layers: true, world: true, config: false, source: false };
+            let opts = ExportOptions { root: d.path().to_path_buf(), layers: true, world: true, config: false, source: false, rebuild_roads: false };
             let r = run_within(&w, &db, &opts, &Job::default(), limit).unwrap();
             (d, r)
         };
@@ -1349,7 +1370,7 @@ mod tests {
         }
         // Fewer materials than tiles cannot work: it says so before writing anything.
         let d = tempfile::tempdir().unwrap();
-        let opts = ExportOptions { root: d.path().to_path_buf(), layers: true, world: true, config: false, source: false };
+        let opts = ExportOptions { root: d.path().to_path_buf(), layers: true, world: true, config: false, source: false, rebuild_roads: false };
         let e = run_within(&w, &db, &opts, &Job::default(), 63).unwrap_err();
         assert!(format!("{e:#}").contains("64 texture tiles"), "{e:#}");
         assert!(!d.path().join("TestMap").exists());
@@ -1371,8 +1392,16 @@ mod tests {
         let kind = crate::pictures::import(&mut w.pictures, &pic).unwrap();
         w.road_net.edges[0].marks.push(crate::road_net::RoadMark { kind, along: 50.0, across: 0.0, angle: 0.0, width: 2.0, length: 2.0 });
         let db = ModelDb::new(d.path());
-        let opts = ExportOptions { root: d.path().to_path_buf(), layers: false, world: true, config: false, source: true };
-        run(&w, &db, &opts, &Job::default()).unwrap();
+        let opts = ExportOptions { root: d.path().to_path_buf(), layers: false, world: true, config: false, source: true, rebuild_roads: false };
+        let r = run(&w, &db, &opts, &Job::default()).unwrap();
+        // Export produces a full-resolution road cache; re-exporting with `rebuild_roads: false` reuses it.
+        let cached = r.road_cache.clone().expect("full-resolution road cache");
+        assert!(cached.full && !cached.pieces.is_empty());
+        w.road_cache = Some(cached);
+        let r2 = run(&w, &db, &opts, &Job::default()).unwrap();
+        assert!(r2.road_cache.is_none(), "cached build should reuse existing full cache");
+        let r3 = run(&w, &db, &ExportOptions { rebuild_roads: true, ..opts.clone() }, &Job::default()).unwrap();
+        assert!(r3.road_cache.is_some(), "rebuild_roads=true should produce a fresh cache");
         let wrp = Wrp::parse(&std::fs::read(d.path().join("TestMap/world/testmap.wrp")).unwrap()).unwrap();
         let roads: Vec<_> = wrp.objects.iter().filter(|o| o.model.starts_with("testmap\\generated_roads\\")).collect();
         // The road strip, its two fading end caps, and the model of its marking.
@@ -1405,7 +1434,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let w = world();
         let db = ModelDb::new(d.path());
-        let opts = ExportOptions { root: d.path().to_path_buf(), layers: true, world: true, config: true, source: true };
+        let opts = ExportOptions { root: d.path().to_path_buf(), layers: true, world: true, config: true, source: true, rebuild_roads: false };
         let r = run(&w, &db, &opts, &Job::default()).unwrap();
         assert_eq!(r.tiles, 64);
         assert_eq!(r.missing_models, vec!["dz\\nope.p3d".to_string()]);

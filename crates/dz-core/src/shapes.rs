@@ -35,12 +35,71 @@ pub struct MapShape {
     /// when there are any, so older versions read the shape as before, without its holes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holes: Vec<Vec<[f32; 2]>>,
+    /// Optional absolute elevation (metres) for each point in `points`. Empty means the shape
+    /// follows the terrain surface; when set, points can sit above or below ground (e.g. for
+    /// underground passages). Written only when present so older versions still open the project.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heights: Vec<f32>,
 }
 
 impl MapShape {
     /// Whether a point lies inside the polygon and outside its holes.
     pub fn contains(&self, x: f32, z: f32) -> bool {
         point_in_polygon(&self.points, x, z) && !self.holes.iter().any(|h| point_in_polygon(h, x, z))
+    }
+
+    /// Whether this shape has explicit per-point 3D elevations instead of clinging to the ground.
+    pub fn has_heights(&self) -> bool {
+        !self.heights.is_empty()
+    }
+
+    /// Elevation of vertex `i` in metres: its explicit height when set, otherwise the ground height.
+    pub fn point_y(&self, i: usize, height: &crate::terrain::Heightmap) -> f32 {
+        if let Some(&y) = self.heights.get(i) {
+            if y.is_finite() {
+                return y;
+            }
+        }
+        self.points.get(i).map_or(0.0, |p| height.sample(p[0], p[1]))
+    }
+
+    /// Populates `heights` from the terrain for any missing vertices so individual points can be
+    /// raised or sunk independently.
+    pub fn ensure_heights(&mut self, height: &crate::terrain::Heightmap) {
+        if self.heights.len() < self.points.len() {
+            let start = self.heights.len();
+            for p in &self.points[start..] {
+                self.heights.push(height.sample(p[0], p[1]));
+            }
+        } else if self.heights.len() > self.points.len() {
+            self.heights.truncate(self.points.len());
+        }
+    }
+
+    /// Returns the shape to clinging to the terrain surface.
+    pub fn snap_to_ground(&mut self) {
+        self.heights.clear();
+    }
+
+    /// Inserts a vertex at `idx`, keeping `heights` aligned when the shape uses 3D heights.
+    pub fn insert_point(&mut self, idx: usize, p: [f32; 2], y: Option<f32>, height: &crate::terrain::Heightmap) {
+        let idx = idx.min(self.points.len());
+        if !self.heights.is_empty() || y.is_some() {
+            self.ensure_heights(height);
+            let py = y.unwrap_or_else(|| height.sample(p[0], p[1]));
+            self.heights.insert(idx, py);
+        }
+        self.points.insert(idx, p);
+    }
+
+    /// Removes vertex `idx`, keeping `heights` aligned.
+    pub fn remove_point(&mut self, idx: usize) {
+        if idx < self.points.len() {
+            self.points.remove(idx);
+            if idx < self.heights.len() {
+                self.heights.remove(idx);
+            }
+        }
     }
 }
 
@@ -376,6 +435,7 @@ pub fn add_layers(w: &mut World, layers: Vec<RawLayer>) -> (usize, Option<String
         total += l.shapes.len();
         let shapes = l.shapes.into_iter().map(|s| MapShape {
             holes: Vec::new(),
+            heights: Vec::new(),
             kind: s.kind,
             points: s.points.iter().map(|p| [(p[0] - offset.0) as f32, (p[1] - offset.1) as f32]).collect(),
             attributes: s.attributes,
@@ -512,7 +572,7 @@ mod tests {
     use super::*;
 
     fn square(x: f32) -> MapShape {
-        MapShape { holes: Vec::new(), kind: ShapeKind::Polygon, points: vec![[x, 0.0], [x + 10.0, 0.0], [x + 10.0, 10.0], [x, 10.0]], attributes: vec![("KIND".into(), "wood".into())] }
+        MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Polygon, points: vec![[x, 0.0], [x + 10.0, 0.0], [x + 10.0, 10.0], [x, 10.0]], attributes: vec![("KIND".into(), "wood".into())] }
     }
 
     #[test]
@@ -538,8 +598,8 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let layer = ShapeLayer { name: "Las 1".into(), visible: true, shapes: vec![
             square(100.0),
-            MapShape { holes: Vec::new(), kind: ShapeKind::Polyline, points: vec![[1.0, 2.0], [3.0, 4.0], [5.0, 9.0]], attributes: vec![] },
-            MapShape { holes: Vec::new(), kind: ShapeKind::Point, points: vec![[7.5, 8.5]], attributes: vec![] },
+            MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Polyline, points: vec![[1.0, 2.0], [3.0, 4.0], [5.0, 9.0]], attributes: vec![] },
+            MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Point, points: vec![[7.5, 8.5]], attributes: vec![] },
         ] };
         let files = write_layer(d.path(), &layer, 200000.0, 0.0).unwrap();
         assert_eq!(files.len(), 3);
@@ -587,5 +647,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn shape_heights_stay_optional_for_older_versions() {
+        let old = r#"{"kind":"Polyline","points":[[10.0,20.0],[30.0,40.0]]}"#;
+        let mut s: MapShape = serde_json::from_str(old).unwrap();
+        assert!(!s.has_heights());
+        let json_plain = serde_json::to_string(&s).unwrap();
+        assert!(!json_plain.contains("heights"));
+        let h = crate::terrain::Heightmap::new(16, 16, 4.0, 50.0);
+        assert_eq!(s.point_y(0, &h), 50.0);
+        s.ensure_heights(&h);
+        s.heights[1] = 42.0;
+        assert_eq!(s.point_y(1, &h), 42.0);
+        s.insert_point(1, [20.0, 30.0], Some(46.0), &h);
+        assert_eq!(s.points.len(), 3);
+        assert_eq!(s.heights, vec![50.0, 46.0, 42.0]);
+        s.remove_point(1);
+        assert_eq!(s.heights, vec![50.0, 42.0]);
+        s.snap_to_ground();
+        assert!(!s.has_heights());
     }
 }

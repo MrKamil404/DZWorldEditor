@@ -165,24 +165,66 @@ impl Site<'_> {
 /// The models of every bridge of the network. Kits of one's own models are read with
 /// `textures`; without them, or when a kit cannot be read, such a bridge is made of beams.
 pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textures: Option<&super::junction::Textures>, ground: &Ground, map_id: &str) -> Vec<Piece> {
-    let mut out = Vec::new();
-    for run in bridges(net, lay, ground) {
-        if let Some(b) = settings(net, lay, &run) {
-            let kit = super::kit::name_in(&b.kind).and_then(|name| Some((name, textures?.kit(name)?)));
-            match kit {
-                Some((name, kit)) => out.extend(of_kit(net, lay, styles, ground, map_id, &run, b, name, &kit)),
-                None => out.extend(model(net, lay, styles, ground, map_id, &run, b)),
+    use rayon::prelude::*;
+    bridges(net, lay, ground)
+        .into_par_iter()
+        .flat_map(|run| {
+            let Some(b) = settings(net, lay, &run) else { return Vec::new() };
+            let build = || {
+                let mut out = Vec::new();
+                let kit = super::kit::name_in(&b.kind).and_then(|name| Some((name, textures?.kit(name)?)));
+                match kit {
+                    Some((name, kit)) => out.extend(of_kit(net, lay, styles, textures, ground, map_id, &run, b, name, &kit)),
+                    None => out.extend(model(net, lay, styles, textures, ground, map_id, &run, b)),
+                }
+                out.extend(super::rail::decks(net, lay, ground, &run, textures, map_id, "railway"));
+                out
+            };
+            let Some(t) = textures else { return build() };
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            "bridge".hash(&mut h);
+            map_id.hash(&mut h);
+            run.hash_run(lay, &mut h);
+            ground.hash_for_run(lay, &run, &mut h);
+            if let Ok(json) = serde_json::to_vec(b) {
+                json.hash(&mut h);
             }
-        }
-    }
-    out
+            let half = run.parts.iter().map(|p| lay.edges[p.shape].half).fold(0.0, f64::max) + b.walk.max(0.0) as f64;
+            for p in &run.parts {
+                if let Some(e) = net.edge(lay.edges[p.shape].edge) {
+                    e.family.hash(&mut h);
+                    if let Some(r) = &e.rail {
+                        if let Ok(json) = serde_json::to_vec(r) {
+                            json.hash(&mut h);
+                        }
+                    }
+                    if let Some(st) = styles.get(&e.family) {
+                        st.texture.hash(&mut h);
+                        st.material.hash(&mut h);
+                        st.width.to_bits().hash(&mut h);
+                        st.map.hash(&mut h);
+                    }
+                }
+            }
+            for eb in nearby_roads(&run, lay, half) {
+                eb.edge.edge.hash(&mut h);
+                eb.edge.half.to_bits().hash(&mut h);
+                for q in &eb.edge.curve.pts {
+                    q[0].to_bits().hash(&mut h);
+                    q[1].to_bits().hash(&mut h);
+                }
+            }
+            t.cached_pieces(h.finish(), build)
+        })
+        .collect()
 }
 
 /// A bridge made of the parts of a kit. The road of its parts is stretched to the paved part of
 /// the road, with the road's own surface laid over it (unless the bridge has a surface of its
 /// own); what stands beside it keeps its size, moved out by the walkways.
 #[allow(clippy::too_many_arguments)]
-fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, ground: &Ground, map_id: &str, run: &Run, b: &Bridge, name: &str, kit: &super::kit::Kit) -> Vec<Piece> {
+fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textures: Option<&super::junction::Textures>, ground: &Ground, map_id: &str, run: &Run, b: &Bridge, name: &str, kit: &super::kit::Kit) -> Vec<Piece> {
     let walk = b.walk.max(0.0) as f64;
     let half = run.parts.iter().map(|p| lay.edges[p.shape].half).fold(0.0, f64::max) + walk;
     let fallback = RoadStyle::builtin("asf2");
@@ -215,17 +257,18 @@ fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, grou
                 indoors: None,
             };
             roadway(&mut out, run, lay, ground, &rows, k, &look);
-            if let Some(spec) = &rail_spec {
+            if let Some(spec) = rail_spec.as_ref().filter(|_| super::rail::deck_kit(edge, textures).is_none()) {
                 super::rail::lay_on_deck(&mut out, spec, run, lay, ground, k, None);
             }
         }
     }
-    let free = |t: f64| clear_of_roads(run, lay, half, t);
+    let nearby = nearby_roads(run, lay, half);
+    let free = |t: f64| clear_of_roads(run, lay, half, t, &nearby);
     let sink = if b.bare { 0.0 } else { LIFT };
     // A kit with towers hangs from cables between them.
     let share = (b.towers as f64 / 100.0).clamp(0.02, 0.45);
     let towers = if kit.parts.contains_key("tower") { vec![run.length * share, run.length * (1.0 - share)] } else { Vec::new() };
-    let laying = super::kit::Laying { run, lay, ground, half: road, beside: Some(walk), sink, map: map.clone(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: false, towers };
+    let laying = super::kit::Laying { run, lay, ground, half: road, beside: Some(walk), sink, map: map.clone(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: false, towers, track: None };
     let mut pieces = super::kit::bridge(kit, name, &laying);
     if !b.bare {
         pieces.extend(out.pieces("road", &map));
@@ -238,16 +281,67 @@ fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, grou
     pieces
 }
 
-/// Whether something as wide as the bridge standing under it at `t` keeps off every other road.
-fn clear_of_roads(run: &Run, lay: &Layout, half: f64, t: f64) -> bool {
+/// Precomputed AABB for another road edge so `clear_of_roads` skips distant edges in O(1).
+struct EdgeBox<'a> {
+    edge: &'a super::EdgeShape,
+    lo: [f64; 2],
+    hi: [f64; 2],
+}
+
+fn nearby_roads<'a>(run: &Run, lay: &'a Layout, half: f64) -> Vec<EdgeBox<'a>> {
     let own: Vec<usize> = run.parts.iter().map(|p| p.shape).collect();
+    let (mut rlo, mut rhi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in &run.parts {
+        for q in &lay.edges[p.shape].curve.pts {
+            rlo[0] = rlo[0].min(q[0]);
+            rlo[1] = rlo[1].min(q[1]);
+            rhi[0] = rhi[0].max(q[0]);
+            rhi[1] = rhi[1].max(q[1]);
+        }
+    }
+    let pad = half + 2.0;
+    rlo[0] -= pad;
+    rlo[1] -= pad;
+    rhi[0] += pad;
+    rhi[1] += pad;
+    lay.edges
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !own.contains(i))
+        .filter_map(|(_, e)| {
+            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+            for q in &e.curve.pts {
+                lo[0] = lo[0].min(q[0]);
+                lo[1] = lo[1].min(q[1]);
+                hi[0] = hi[0].max(q[0]);
+                hi[1] = hi[1].max(q[1]);
+            }
+            let margin = e.half + 1.0;
+            lo[0] -= margin;
+            lo[1] -= margin;
+            hi[0] += margin;
+            hi[1] += margin;
+            (hi[0] >= rlo[0] && lo[0] <= rhi[0] && hi[1] >= rlo[1] && lo[1] <= rhi[1]).then_some(EdgeBox { edge: e, lo, hi })
+        })
+        .collect()
+}
+
+/// Whether something as wide as the bridge standing under it at `t` keeps off every other road.
+fn clear_of_roads(run: &Run, lay: &Layout, half: f64, t: f64, nearby: &[EdgeBox]) -> bool {
+    if nearby.is_empty() {
+        return true;
+    }
     (-2..=2).all(|i| {
         let p = run.beside(lay, t, half * i as f64 * 0.5);
-        lay.edges.iter().enumerate().filter(|(i, _)| !own.contains(i)).all(|(_, e)| super::structure::nearest(&e.curve, p).1 > e.half + 1.0)
+        nearby.iter().all(|eb| {
+            p[0] < eb.lo[0] || p[0] > eb.hi[0] || p[1] < eb.lo[1] || p[1] > eb.hi[1]
+                || super::structure::nearest(&eb.edge.curve, p).1 > eb.edge.half + 1.0
+        })
     })
 }
 
-fn model(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, ground: &Ground, map_id: &str, run: &Run, b: &Bridge) -> Vec<Piece> {
+#[allow(clippy::too_many_arguments)]
+fn model(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textures: Option<&super::junction::Textures>, ground: &Ground, map_id: &str, run: &Run, b: &Bridge) -> Vec<Piece> {
     let kind = kind(&b.kind);
     let stuff = material(&b.material, kind.material);
     let mut out = Builder::new(map_id, run.length, penetration(stuff));
@@ -311,7 +405,7 @@ fn model(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, groun
             indoors: None,
         };
         roadway(&mut out, run, lay, ground, &rows, k, &look);
-        if let Some(spec) = &rail_spec {
+        if let Some(spec) = rail_spec.as_ref().filter(|_| super::rail::deck_kit(edge, textures).is_none()) {
             super::rail::lay_on_deck(&mut out, spec, run, lay, ground, k, None);
         }
         deck(&mut out, &site, &rows);
@@ -341,7 +435,8 @@ fn supports(s: &Site, b: &Bridge, (a, z): (f64, f64)) -> Vec<f64> {
     let n = ((z - a) / b.span as f64).round().max(1.0) as usize;
     let step = (z - a) / n as f64;
     // The whole pier clear of every road it could stand on.
-    let free = |t: f64| clear_of_roads(s.run, s.lay, s.half, t);
+    let nearby = nearby_roads(s.run, s.lay, s.half);
+    let free = |t: f64| clear_of_roads(s.run, s.lay, s.half, t, &nearby);
     let mut out = vec![a];
     for k in 1..n {
         let t = a + step * k as f64;

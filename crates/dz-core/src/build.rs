@@ -140,7 +140,7 @@ pub fn mod_folder(paths: &ToolPaths, id: &str) -> PathBuf {
 /// and changed surfaces (CfgSurfaces) when it has any. The generated roads have folders of
 /// their own beside these (`road_net::packing`), and `generated_snow` holds the snow on
 /// buildings (`snow`).
-pub const MAP_PARTS: [&str; 6] = ["world", "data", "navmesh", "surfaces", "ce", crate::snow::FOLDER];
+pub const MAP_PARTS: [&str; 7] = ["world", "data", "navmesh", "surfaces", "ce", crate::snow::FOLDER, crate::underground::FOLDER];
 
 /// The biggest PBO the game can use.
 const PBO_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
@@ -377,7 +377,8 @@ pub fn write_test_mission(paths: &ToolPaths, w: &crate::world::World, job: &Job)
 /// when there is nothing to pack.
 pub fn build_game_map_mod(paths: &ToolPaths, id: &str, extra: &[BuildFolder], job: &Job) -> Result<Option<PathBuf>> {
     let snow = has_files(&paths.work_drive.join(id).join(crate::snow::FOLDER));
-    if !snow && !extra.iter().any(|f| f.enabled && !normalize(&f.folder).is_empty()) {
+    let ug = has_files(&paths.work_drive.join(id).join(crate::underground::FOLDER));
+    if !snow && !ug && !extra.iter().any(|f| f.enabled && !normalize(&f.folder).is_empty()) {
         return Ok(None);
     }
     build_mod(paths, id, extra, false, job)?;
@@ -425,7 +426,7 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, r
             obsolete.push(e.file_name().to_string_lossy().to_string());
         }
     }
-    let own: &[&str] = if whole { &MAP_PARTS } else { &[crate::snow::FOLDER] };
+    let own: &[&str] = if whole { &MAP_PARTS } else { &[crate::snow::FOLDER, crate::underground::FOLDER] };
     let parts: Vec<&str> = own.iter().copied().chain(roads.iter().map(|r| r.as_str())).collect();
     // AddonBuilder leaves here what it binarised. Roads left by the last build break binarising
     // the world ("can't resize AutoArray to negative size"), and it only clears the folder it
@@ -438,7 +439,7 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, r
         let pbo = target.join(format!("{part}.pbo"));
         if !has_files(&source) {
             // Surfaces or a mission removed from the project must not stay in the mod.
-            if part == "surfaces" || part == "ce" || part == crate::snow::FOLDER {
+            if part == "surfaces" || part == "ce" || part == crate::snow::FOLDER || part == crate::underground::FOLDER {
                 obsolete.push(format!("{part}.pbo"));
             }
             continue;

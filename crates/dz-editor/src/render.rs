@@ -252,23 +252,40 @@ vec4 bspline(float t){
 void surfacesAt(vec2 mp, out uvec4 ids, out vec4 share){
   ivec2 base = ivec2(floor(mp)) - 1;
   vec2 f = mp - floor(mp);
-  vec4 wx = bspline(f.x), wy = bspline(f.y);
-  // Bilinear when bicubic filtering is off (standard DayZ mask filtering), 4x4 B-spline when on.
-  if (u_bicubic == 0) { wx = vec4(0.0, 1.0 - f.x, f.x, 0.0); wy = vec4(0.0, 1.0 - f.y, f.y, 0.0); }
   ids = uvec4(maskAt(base + ivec2(1, 1)));
   share = vec4(0.0);
   int n = 1;
-  for (int j = 0; j < 4; j++) {
-    for (int i = 0; i < 4; i++) {
-      uint l = maskAt(base + ivec2(i, j));
-      float w = wx[i] * wy[j];
-      if (l == ids.x) share.x += w;
-      else if (n > 1 && l == ids.y) share.y += w;
-      else if (n > 2 && l == ids.z) share.z += w;
-      else if (n > 3 && l == ids.w) share.w += w;
-      else if (n == 1) { ids.y = l; share.y = w; n = 2; }
-      else if (n == 2) { ids.z = l; share.z = w; n = 3; }
-      else if (n == 3) { ids.w = l; share.w = w; n = 4; }
+  // Bilinear when bicubic filtering is off (4 mask fetches instead of 16).
+  if (u_bicubic == 0) {
+    float wx[2] = float[2](1.0 - f.x, f.x);
+    float wy[2] = float[2](1.0 - f.y, f.y);
+    for (int j = 0; j < 2; j++) {
+      for (int i = 0; i < 2; i++) {
+        uint l = maskAt(base + ivec2(i + 1, j + 1));
+        float w = wx[i] * wy[j];
+        if (l == ids.x) share.x += w;
+        else if (n > 1 && l == ids.y) share.y += w;
+        else if (n > 2 && l == ids.z) share.z += w;
+        else if (n > 3 && l == ids.w) share.w += w;
+        else if (n == 1) { ids.y = l; share.y = w; n = 2; }
+        else if (n == 2) { ids.z = l; share.z = w; n = 3; }
+        else if (n == 3) { ids.w = l; share.w = w; n = 4; }
+      }
+    }
+  } else {
+    vec4 wx = bspline(f.x), wy = bspline(f.y);
+    for (int j = 0; j < 4; j++) {
+      for (int i = 0; i < 4; i++) {
+        uint l = maskAt(base + ivec2(i, j));
+        float w = wx[i] * wy[j];
+        if (l == ids.x) share.x += w;
+        else if (n > 1 && l == ids.y) share.y += w;
+        else if (n > 2 && l == ids.z) share.z += w;
+        else if (n > 3 && l == ids.w) share.w += w;
+        else if (n == 1) { ids.y = l; share.y = w; n = 2; }
+        else if (n == 2) { ids.z = l; share.z = w; n = 3; }
+        else if (n == 3) { ids.w = l; share.w = w; n = 4; }
+      }
     }
   }
   share /= max(share.x + share.y + share.z + share.w, 1e-4);
@@ -299,16 +316,18 @@ void main(){
     sh = vec4(1.0, 0.0, 0.0, 0.0);
   }
   uint a = ids.x, b = ids.y, c = ids.z, d = ids.w;
-  // Patches of ground of a few metres break the bands up, as wear and drifts do.
-  vec2 gp = v_world.xz;
-  vec4 wobble = vec4(tnoise(gp * 0.21), tnoise(gp * 0.21 + 37.0), tnoise(gp * 0.21 + 71.0), tnoise(gp * 0.21 + 113.0)) * 0.5
-              + vec4(tnoise(gp * 0.9), tnoise(gp * 0.9 + 19.0), tnoise(gp * 0.9 + 53.0), tnoise(gp * 0.9 + 97.0)) * 0.3
-              + vec4(tnoise(gp * 2.6), tnoise(gp * 2.6 + 7.0), tnoise(gp * 2.6 + 29.0), tnoise(gp * 2.6 + 61.0)) * 0.2 - 0.5;
-  // Only where surfaces meet: inside a surface its share stays whole.
-  vec4 edge = clamp(sh * (1.0 - sh) * 4.0, 0.0, 1.0);
-  // The game breaks its borders up only with the relief of the surfaces, not with noise.
-  if (u_game == 0) sh = max(sh + wobble * edge * 1.5 * step(0.0001, sh), vec4(0.0));
-  sh /= max(sh.x + sh.y + sh.z + sh.w, 1e-4);
+  // Only where surfaces meet and in non-game mode: skip 12x tnoise on single-surface ground or in game mode.
+  if (u_game == 0) {
+    vec4 edge = clamp(sh * (1.0 - sh) * 4.0, 0.0, 1.0);
+    if (max(max(edge.x, edge.y), max(edge.z, edge.w)) > 0.001) {
+      vec2 gp = v_world.xz;
+      vec4 wobble = vec4(tnoise(gp * 0.21), tnoise(gp * 0.21 + 37.0), tnoise(gp * 0.21 + 71.0), tnoise(gp * 0.21 + 113.0)) * 0.5
+                  + vec4(tnoise(gp * 0.9), tnoise(gp * 0.9 + 19.0), tnoise(gp * 0.9 + 53.0), tnoise(gp * 0.9 + 97.0)) * 0.3
+                  + vec4(tnoise(gp * 2.6), tnoise(gp * 2.6 + 7.0), tnoise(gp * 2.6 + 29.0), tnoise(gp * 2.6 + 61.0)) * 0.2 - 0.5;
+      sh = max(sh + wobble * edge * 1.5 * step(0.0001, sh), vec4(0.0));
+      sh /= max(sh.x + sh.y + sh.z + sh.w, 1e-4);
+    }
+  }
   float wa = sh.x, wb = sh.y, wc = sh.z, wd = sh.w;
   vec3 palette = pal(a)*wa + pal(b)*wb + pal(c)*wc + pal(d)*wd;
 
@@ -364,6 +383,7 @@ void main(){
       // Parallax: the relief in the alpha is walked down along the view, so the stones and
       // ruts of a surface stand out of the ground. Only close up, where it can be seen.
       float pfade = near * (1.0 - smoothstep(12.0, 40.0, dist)) * (u_ortho != 0 ? 0.0 : 1.0);
+      bool hb = wb > 0.001, hc = wc > 0.001, hd = wd > 0.001;
       if (u_parallax > 0.0 && pfade > 0.01) {
         vec3 V = normalize(u_eye - v_world);
         float vn = max(dot(V, n), 0.2);
@@ -373,7 +393,12 @@ void main(){
         float stepd = 1.0 / float(STEPS);
         vec2 tp = t;
         float depth = 0.0;
-        vec4 hh = vec4(textureGrad(u_layers, vec3(tp, float(a)), dx, dy).a, textureGrad(u_layers, vec3(tp, float(b)), dx, dy).a, textureGrad(u_layers, vec3(tp, float(c)), dx, dy).a, textureGrad(u_layers, vec3(tp, float(d)), dx, dy).a);
+        vec4 hh = vec4(
+          textureGrad(u_layers, vec3(tp, float(a)), dx, dy).a,
+          hb ? textureGrad(u_layers, vec3(tp, float(b)), dx, dy).a : 0.0,
+          hc ? textureGrad(u_layers, vec3(tp, float(c)), dx, dy).a : 0.0,
+          hd ? textureGrad(u_layers, vec3(tp, float(d)), dx, dy).a : 0.0
+        );
         vec4 hw = u_height_blend != 0 ? heightBlend(hh, share) : share;
         float surf = 1.0 - dot(hw, hh);
         float before = surf;
@@ -381,7 +406,12 @@ void main(){
           before = surf - depth;
           tp += P * stepd;
           depth += stepd;
-          hh = vec4(textureGrad(u_layers, vec3(tp, float(a)), dx, dy).a, textureGrad(u_layers, vec3(tp, float(b)), dx, dy).a, textureGrad(u_layers, vec3(tp, float(c)), dx, dy).a, textureGrad(u_layers, vec3(tp, float(d)), dx, dy).a);
+          hh = vec4(
+            textureGrad(u_layers, vec3(tp, float(a)), dx, dy).a,
+            hb ? textureGrad(u_layers, vec3(tp, float(b)), dx, dy).a : 0.0,
+            hc ? textureGrad(u_layers, vec3(tp, float(c)), dx, dy).a : 0.0,
+            hd ? textureGrad(u_layers, vec3(tp, float(d)), dx, dy).a : 0.0
+          );
           hw = u_height_blend != 0 ? heightBlend(hh, share) : share;
           surf = 1.0 - dot(hw, hh);
         }
@@ -390,22 +420,30 @@ void main(){
         float k = before / max(before - after, 1e-4);
         t = tp - P * stepd * (1.0 - clamp(k, 0.0, 1.0));
       }
-      vec4 ra = textureGrad(u_layers, vec3(t, float(a)), dx, dy), rb = textureGrad(u_layers, vec3(t, float(b)), dx, dy);
-      vec4 rc = textureGrad(u_layers, vec3(t, float(c)), dx, dy), rd = textureGrad(u_layers, vec3(t, float(d)), dx, dy);
+      vec4 ra = textureGrad(u_layers, vec3(t, float(a)), dx, dy);
+      vec4 rb = hb ? textureGrad(u_layers, vec3(t, float(b)), dx, dy) : vec4(0.0);
+      vec4 rc = hc ? textureGrad(u_layers, vec3(t, float(c)), dx, dy) : vec4(0.0);
+      vec4 rd = hd ? textureGrad(u_layers, vec3(t, float(d)), dx, dy) : vec4(0.0);
       vec3 ta = ra.rgb, tb = rb.rgb, tc = rc.rgb, td = rd.rgb;
       // Where mask pixels of two surfaces meet, the border follows their relief when heightBlendingMode is on.
-      if (u_height_blend != 0) {
+      if (u_height_blend != 0 && (hb || hc || hd)) {
         vec4 lift = heightBlend(vec4(ra.a, rb.a, rc.a, rd.a), share);
         wa = lift.x; wb = lift.y; wc = lift.z; wd = lift.w;
       }
-      vec3 s = ta / max(avg(a), vec3(0.05)) * wa + tb / max(avg(b), vec3(0.05)) * wb + tc / max(avg(c), vec3(0.05)) * wc + td / max(avg(d), vec3(0.05)) * wd;
-      vec3 raw = ta * wa + tb * wb + tc * wc + td * wd;
+      vec3 s = ta / max(avg(a), vec3(0.05)) * wa;
+      vec3 raw = ta * wa;
+      if (wb > 0.001) { s += tb / max(avg(b), vec3(0.05)) * wb; raw += tb * wb; }
+      if (wc > 0.001) { s += tc / max(avg(c), vec3(0.05)) * wc; raw += tc * wc; }
+      if (wd > 0.001) { s += td / max(avg(d), vec3(0.05)) * wd; raw += td * wd; }
       // Close up the game shows the surface texture itself, tinted a little by the satellite.
       vec3 tinted = sat * clamp(s, vec3(0.4), vec3(1.6));
       alb = mix(alb, mix(raw, tinted, u_has_sat != 0 ? 0.45 : 0.0), near);
       // Normal maps of the surfaces; their texture runs east and south over the ground.
-      vec3 tn = (textureGrad(u_layer_normals, vec3(t, float(a)), dx, dy).xyz * wa + textureGrad(u_layer_normals, vec3(t, float(b)), dx, dy).xyz * wb
-               + textureGrad(u_layer_normals, vec3(t, float(c)), dx, dy).xyz * wc + textureGrad(u_layer_normals, vec3(t, float(d)), dx, dy).xyz * wd) * 2.0 - 1.0;
+      vec3 tn_acc = textureGrad(u_layer_normals, vec3(t, float(a)), dx, dy).xyz * wa;
+      if (wb > 0.001) tn_acc += textureGrad(u_layer_normals, vec3(t, float(b)), dx, dy).xyz * wb;
+      if (wc > 0.001) tn_acc += textureGrad(u_layer_normals, vec3(t, float(c)), dx, dy).xyz * wc;
+      if (wd > 0.001) tn_acc += textureGrad(u_layer_normals, vec3(t, float(d)), dx, dy).xyz * wd;
+      vec3 tn = tn_acc * 2.0 - 1.0;
       bn = normalize(bn + vec3(tn.x, 0.0, tn.y) * near);
     }
     // Ground the sea reaches is wet and darker (WetFloor), more so under the water.
@@ -813,7 +851,12 @@ void main(){
       w = mix(w, only, smoothstep(u_top.z, u_top.y, G.y));
     }
     float base = w.x; m.rgb = w.yzw;
-    vec4 d0 = T(u_m11, 11), d1 = T(u_m12, 12), d2 = T(u_m13, 13), d3 = T(u_m14, 14);
+    // Skip texture fetches for inactive Multi layers (most building pixels use 1-2 of the 4 layers).
+    bool b0 = base > 0.001, b1 = m.r > 0.001, b2 = m.g > 0.001, b3 = m.b > 0.001;
+    vec4 d0 = b0 ? T(u_m11, 11) : vec4(0.5, 0.0, 0.0, 1.0);
+    vec4 d1 = b1 ? T(u_m12, 12) : vec4(0.5, 0.0, 0.0, 1.0);
+    vec4 d2 = b2 ? T(u_m13, 13) : vec4(0.5, 0.0, 0.0, 1.0);
+    vec4 d3 = b3 ? T(u_m14, 14) : vec4(0.5, 0.0, 0.0, 1.0);
     // A plain specular map in a detail slot has no detail pattern in its red.
     if (u_xo[11].z > 1.5) d0.r = 0.5;
     if (u_xo[12].z > 1.5) d1.r = 0.5;
@@ -821,8 +864,11 @@ void main(){
     if (u_xo[14].z > 1.5) d3.r = 0.5;
     // Red of dtsmdi is detail around mid grey, green specular, blue gloss.
     vec4 mc = T(u_m5, 5);
-    vec3 l0 = lin(T(u_tex, 0).rgb) * d0.r * 2.0;
-    c.rgb = l0 * base + lin(T(u_m1, 1).rgb) * d1.r * 2.0 * m.r + lin(T(u_m2, 2).rgb) * d2.r * 2.0 * m.g + lin(T(u_m3, 3).rgb) * d3.r * 2.0 * m.b;
+    c.rgb = vec3(0.0);
+    if (b0) c.rgb += lin(T(u_tex, 0).rgb) * d0.r * 2.0 * base;
+    if (b1) c.rgb += lin(T(u_m1, 1).rgb) * d1.r * 2.0 * m.r;
+    if (b2) c.rgb += lin(T(u_m2, 2).rgb) * d2.r * 2.0 * m.g;
+    if (b3) c.rgb += lin(T(u_m3, 3).rgb) * d3.r * 2.0 * m.b;
     // The macro map shades all the layers around mid grey, as far as its alpha says: it turns
     // plain boards dark, lifts the brick of a wall and lays rust over the paint of a car.
     c.rgb *= mix(vec3(1.0), mc.rgb * 2.0, mc.a);
@@ -832,7 +878,12 @@ void main(){
     gloss = max(u_power * smoothness, 1.0);
     vec4 as = T(u_m6, 6);
     ao = as.g; shade = as.b;
-    vec3 n = (T(u_m7, 7).xyz * base + T(u_m8, 8).xyz * m.r + T(u_m9, 9).xyz * m.g + T(u_m10, 10).xyz * m.b) * 2.0 - 1.0;
+    vec3 n_acc = vec3(0.0);
+    if (b0) n_acc += T(u_m7, 7).xyz * base;
+    if (b1) n_acc += T(u_m8, 8).xyz * m.r;
+    if (b2) n_acc += T(u_m9, 9).xyz * m.g;
+    if (b3) n_acc += T(u_m10, 10).xyz * m.b;
+    vec3 n = n_acc * 2.0 - 1.0;
     N = bump(N, n, UV(0));
   } else if (u_mode == 4) {
     c = T(u_tex, 0);
@@ -1521,13 +1572,31 @@ enum Upload {
     MapConfigTextures(Box<MapConfigTexturesUpload>),
     Mesh(Box<MeshData>),
     ClearModels,
+    DropModels(Vec<(u32, u8)>),
 }
+
+/// Lightweight depth-only fragment shader for the sun shadow map (alpha-test only, no lighting/fog/SMDI).
+const SHADOW_FS: &str = r#"#version 330 core
+in vec2 v_uv;
+in vec3 v_world;
+uniform sampler2D u_tex;
+uniform int u_textured;
+uniform vec3 u_eye;
+void main(){
+  if (u_textured != 0) {
+    float dist = distance(v_world, u_eye);
+    float cut = mix(0.42, 0.1, clamp(dist / 350.0, 0.0, 1.0));
+    if (texture(u_tex, v_uv).a < cut) discard;
+  }
+}
+"#;
 
 struct Programs {
     terrain: glow::Program,
     outside: glow::Program,
     water: glow::Program,
     mesh: glow::Program,
+    shadow: glow::Program,
     impostor: glow::Program,
     sky: glow::Program,
     post: glow::Program,
@@ -1752,6 +1821,13 @@ unsafe fn set_filter(gl: &glow::Context, target: u32, min: u32, mag: u32, wrap: 
 }
 
 impl Renderer {
+    /// Queues specific GPU models (e.g. replaced generated road pieces) to be freed on the next frame.
+    pub fn drop_models(&mut self, keys: Vec<(u32, u8)>) {
+        if !keys.is_empty() {
+            self.uploads.push(Upload::DropModels(keys));
+        }
+    }
+
     /// The terrain of another project: nothing of the one before stays, its models neither. The
     /// model loader has to be reset along with it, or it will not load them again.
     pub fn reset_terrain(&mut self, h: &Heightmap) {
@@ -1984,6 +2060,7 @@ impl Renderer {
             outside: compile(gl, OUTSIDE_VS, OUTSIDE_FS)?,
             water: compile(gl, WATER_VS, WATER_FS)?,
             mesh: compile(gl, MESH_VS, MESH_FS)?,
+            shadow: compile(gl, MESH_VS, SHADOW_FS)?,
             impostor: compile(gl, IMPOSTOR_VS, IMPOSTOR_FS)?,
             sky: compile(gl, SKY_VS, SKY_FS)?,
             post: compile(gl, SKY_VS, POST_FS)?,
@@ -2197,6 +2274,8 @@ impl Renderer {
         // what the workers have loaded does not wait long in memory.
         let started = std::time::Instant::now();
         let mut meshes_this_frame = 0;
+        let mut layers_dirty = false;
+        let mut layer_normals_dirty = false;
         let mut rest = Vec::new();
         for u in std::mem::take(&mut self.uploads) {
             match u {
@@ -2322,11 +2401,11 @@ impl Renderer {
                     if index < 64 && size == 512 {
                         gl.bind_texture(glow::TEXTURE_2D_ARRAY, self.layers);
                         gl.tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, 0, 0, index, 512, 512, 1, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&rgba)));
-                        gl.generate_mipmap(glow::TEXTURE_2D_ARRAY);
+                        layers_dirty = true;
                         if normal.len() == rgba.len() {
                             gl.bind_texture(glow::TEXTURE_2D_ARRAY, self.layer_normals);
                             gl.tex_sub_image_3d(glow::TEXTURE_2D_ARRAY, 0, 0, 0, index, 512, 512, 1, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&normal)));
-                            gl.generate_mipmap(glow::TEXTURE_2D_ARRAY);
+                            layer_normals_dirty = true;
                         }
                     }
                 }
@@ -2374,6 +2453,27 @@ impl Renderer {
                     self.impostor_layers.clear();
                     self.next_impostor = 0;
                 }
+                Upload::DropModels(keys) => {
+                    for key in keys {
+                        let Some(m) = self.models.remove(&key) else { continue };
+                        gl.delete_vertex_array(m.vao);
+                        gl.delete_buffer(m.vbo);
+                        gl.delete_buffer(m.ebo);
+                        self.gpu_bytes = self.gpu_bytes.saturating_sub(m.bytes);
+                        for name in &m.textures {
+                            let Some(u) = self.shared_use.get_mut(name) else { continue };
+                            u.0 = u.0.saturating_sub(1);
+                            if u.0 == 0 {
+                                let size = u.1;
+                                self.shared_use.remove(name);
+                                if let Some((t, _)) = self.shared.remove(name) {
+                                    gl.delete_texture(t);
+                                }
+                                self.gpu_bytes = self.gpu_bytes.saturating_sub(size);
+                            }
+                        }
+                    }
+                }
                 Upload::Mesh(m) => {
                     // A few per frame keep the interface smooth while models stream in.
                     if meshes_this_frame >= 2 && started.elapsed().as_secs_f32() > 0.006 {
@@ -2384,6 +2484,14 @@ impl Renderer {
                     self.upload_mesh(gl, *m)?;
                 }
             }
+        }
+        if layers_dirty {
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, self.layers);
+            gl.generate_mipmap(glow::TEXTURE_2D_ARRAY);
+        }
+        if layer_normals_dirty {
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, self.layer_normals);
+            gl.generate_mipmap(glow::TEXTURE_2D_ARRAY);
         }
         self.uploads.extend(rest);
         Ok(())
@@ -2774,12 +2882,7 @@ impl Renderer {
         gl.uniform_matrix_4_f32_slice(u("u_vp").as_ref(), false, light);
         gl.uniform_3_f32_slice(u("u_cam").as_ref(), &[0.0; 3]);
         gl.uniform_1_i32(u("u_conform").as_ref(), 0);
-        gl.uniform_1_i32(u("u_mode").as_ref(), 0);
-        gl.uniform_1_i32(u("u_has_shadow").as_ref(), 0);
-        gl.uniform_1_f32(u("u_clip_y").as_ref(), 1e9);
         gl.uniform_1_i32(u("u_tex").as_ref(), 0);
-        gl.uniform_1_f32(u("u_alpha").as_ref(), 1.0);
-        gl.uniform_4_f32_slice(u("u_inv").as_ref(), &[0.0; 60]);
         gl.uniform_3_f32_slice(u("u_eye").as_ref(), &f.view.eye);
         let textured = u("u_textured");
         gl.active_texture(glow::TEXTURE0);
@@ -2818,7 +2921,7 @@ impl Renderer {
         }
         let Some(p) = &self.programs else { return };
         let (Some(height), Some(mask)) = (self.height, self.mask) else { return };
-        let (terrain, outside_prog, water, mesh_prog, impostor_prog, sky, post, ao_prog) = (p.terrain, p.outside, p.water, p.mesh, p.impostor, p.sky, p.post, p.occlusion);
+        let (terrain, outside_prog, water, mesh_prog, shadow_prog, impostor_prog, sky, post, ao_prog) = (p.terrain, p.outside, p.water, p.mesh, p.shadow, p.impostor, p.sky, p.post, p.occlusion);
         // Far from the middle of the map, a position in metres keeps about half a millimetre
         // in 32 bits, and the matrix loses more taking the camera's thousands of metres away
         // again. A quay and the ground a few millimetres under it then took turns in front as
@@ -2839,7 +2942,7 @@ impl Renderer {
             let ptr = Arc::as_ptr(&f.objects.shadow_instances);
             if self.shadow_drawn != Some(ptr) || self.shadow_light.as_ref() != Some(light) {
                 self.shadow_light = Some(*light);
-                if let Err(e) = self.draw_shadows(gl, f, light, mesh_prog, screen) {
+                if let Err(e) = self.draw_shadows(gl, f, light, shadow_prog, screen) {
                     self.error = Some(e);
                 }
                 self.shadow_drawn = Some(ptr);
@@ -3125,6 +3228,19 @@ impl Renderer {
             let inv_u = u(mesh_prog, "u_inv");
             gl.uniform_1_f32(cut_u.as_ref(), 0.0);
             gl.uniform_3_f32(top_u.as_ref(), -1.0, 0.0, 0.0);
+            // Resolve loaded models once before the 6-pass loop instead of hashing `self.models` 6x per group.
+            let resolved: Vec<_> = f
+                .objects
+                .groups
+                .iter()
+                .filter_map(|(key, first, count)| self.models.get(key).map(|m| (m, *first, *count)))
+                .collect();
+            for &(m, _, count) in &resolved {
+                stats.triangles += m.triangles as u64 * count as u64;
+                stats.mesh_instances += count;
+            }
+            // Track currently bound textures per material slot to avoid redundant driver calls.
+            let mut bound_tex: [Option<glow::Texture>; 15] = [None; 15];
             // Solid surfaces first, then what blends over them: decals, glass and overlays, water.
             // Roads on the ground blend into it before anything else does, so that the decals
             // laid on them show, as in the game.
@@ -3142,20 +3258,15 @@ impl Renderer {
                     gl.disable(glow::POLYGON_OFFSET_FILL);
                 }
                 gl.uniform_1_i32(decal_u.as_ref(), (pass == PASS_DECAL || pass == PASS_BLEND) as i32);
-                for (key, first, count) in f.objects.groups.iter() {
-                    let Some(m) = self.models.get(key) else { continue };
-                    if roads.is_some_and(|r| m.road != r) {
-                        continue;
-                    }
-                    if pass == PASS_OPAQUE {
-                        stats.triangles += m.triangles as u64 * *count as u64;
-                        stats.mesh_instances += *count;
-                    }
+                for &(m, first, count) in &resolved {
                     if m.passes & pass == 0 {
                         continue;
                     }
+                    if roads.is_some_and(|r| m.road != r) {
+                        continue;
+                    }
                     gl.bind_vertex_array(Some(m.vao));
-                    Self::bind_mesh_instances(gl, buffer, *first);
+                    Self::bind_mesh_instances(gl, buffer, first);
                     gl.uniform_1_i32(conform_u.as_ref(), if m.decal && m.conform { 2 } else { m.conform as i32 });
                     gl.uniform_1_f32(decal_lift_u.as_ref(), m.decal_lift);
                     for (((start, n, tex, mat), batch_pass), flip) in m.batches.iter().zip(&m.batch_pass).zip(&m.batch_inv) {
@@ -3178,26 +3289,46 @@ impl Renderer {
                                     let additive = mt.blend == forest_core::model3d::Blend::Add;
                                     gl.blend_func(glow::SRC_ALPHA, if additive { glow::ONE } else { glow::ONE_MINUS_SRC_ALPHA });
                                 }
-                                for k in 1..15u32 {
-                                    gl.active_texture(glow::TEXTURE0 + material_unit(k));
-                                    gl.bind_texture(glow::TEXTURE_2D, Some(mt.maps[k as usize]));
+                                // Bind only the material texture slots actually sampled by `mt.mode`.
+                                let slots: &[u32] = match mt.mode {
+                                    1 => &[1, 2, 3, 4, 5],
+                                    4 | 6 => &[1, 3],
+                                    5 => &[],
+                                    _ => &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+                                };
+                                for &k in slots {
+                                    let want = Some(mt.maps[k as usize]);
+                                    if bound_tex[k as usize] != want {
+                                        gl.active_texture(glow::TEXTURE0 + material_unit(k));
+                                        gl.bind_texture(glow::TEXTURE_2D, want);
+                                        bound_tex[k as usize] = want;
+                                    }
                                 }
-                                gl.active_texture(glow::TEXTURE0);
-                                gl.bind_texture(glow::TEXTURE_2D, Some(mt.maps[0]));
+                                let want0 = Some(mt.maps[0]);
+                                if bound_tex[0] != want0 {
+                                    gl.active_texture(glow::TEXTURE0);
+                                    gl.bind_texture(glow::TEXTURE_2D, want0);
+                                    bound_tex[0] = want0;
+                                }
                             }
                             None => {
                                 gl.uniform_1_i32(mode_u.as_ref(), 0);
                                 gl.uniform_1_f32(cut_u.as_ref(), 0.0);
                                 gl.uniform_4_f32_slice(inv_u.as_ref(), flip);
-                                gl.bind_texture(glow::TEXTURE_2D, *tex);
+                                if bound_tex[0] != *tex {
+                                    gl.active_texture(glow::TEXTURE0);
+                                    gl.bind_texture(glow::TEXTURE_2D, *tex);
+                                    bound_tex[0] = *tex;
+                                }
                             }
                         }
                         gl.uniform_1_i32(textured.as_ref(), tex.is_some() as i32);
-                        gl.draw_elements_instanced(glow::TRIANGLES, *n as i32, glow::UNSIGNED_INT, (*start * 4) as i32, *count as i32);
+                        gl.draw_elements_instanced(glow::TRIANGLES, *n as i32, glow::UNSIGNED_INT, (*start * 4) as i32, count as i32);
                         stats.draw_calls += 1;
                     }
                 }
             }
+            gl.active_texture(glow::TEXTURE0);
             gl.disable(glow::POLYGON_OFFSET_FILL);
             gl.depth_mask(true);
             gl.disable(glow::BLEND);
@@ -3281,10 +3412,11 @@ impl Renderer {
             gl.disable(glow::DEPTH_TEST);
             gl.disable(glow::BLEND);
             gl.bind_vertex_array(self.quad_vao);
-            // Ambient occlusion first, at the size of the view, then blurred as it is laid over.
+            // Ambient occlusion at half viewport resolution (4x fewer depth samples), then bilateral-blurred in POST_FS.
             let matrices = eye_relative(&f.view.vp, f.view.eye).filter(|_| !f.view.ortho && f.ao > 0);
+            let (ow, oh) = ((area[2] / 2).max(1), (area[3] / 2).max(1));
             let occlusion = match matrices {
-                Some(m) => self.occlusion_target(gl, f.viewport_key, area[2].max(1), area[3].max(1)).ok().map(|o| (o, m)),
+                Some(m) => self.occlusion_target(gl, f.viewport_key, ow, oh).ok().map(|o| (o, m)),
                 None => None,
             };
             if let Some((o, (proj, inv))) = occlusion {

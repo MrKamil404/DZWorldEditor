@@ -328,6 +328,7 @@ impl<'a> Site<'a> {
 
     /// The cells of the heightmap the ground runs through the tube in.
     fn cells(&self) -> Vec<[u32; 2]> {
+        use rayon::prelude::*;
         let cell = self.ground.cell();
         let mut near: std::collections::BTreeSet<[i64; 2]> = Default::default();
         let reach = self.half + LINING + cell;
@@ -337,13 +338,28 @@ impl<'a> Site<'a> {
             let (i, j) = ((p[0] / cell).floor() as i64, (p[1] / cell).floor() as i64);
             near.extend((i - r..=i + r).flat_map(|i| (j - r..=j + r).map(move |j| [i, j])));
         }
-        near.into_iter()
-            .filter(|c| c[0] >= 0 && c[1] >= 0)
+        let candidates: Vec<[i64; 2]> = near.into_iter().filter(|c| c[0] >= 0 && c[1] >= 0).collect();
+        let n = (cell / 0.4).ceil() as usize;
+        candidates
+            .into_par_iter()
             .filter(|c| {
-                let n = (cell / 0.4).ceil() as usize;
+                let x0 = c[0] as f64 * cell;
+                let z0 = c[1] as f64 * cell;
+                let pad = LINING + 0.25;
+                // Quick check on centre and four corners accepts most interior cells immediately.
+                let quick = [
+                    [x0 + cell * 0.5, z0 + cell * 0.5],
+                    [x0, z0],
+                    [x0 + cell, z0],
+                    [x0, z0 + cell],
+                    [x0 + cell, z0 + cell],
+                ];
+                if quick.iter().any(|&p| self.within(p, pad) > 0.0) {
+                    return true;
+                }
                 let at = |k: usize| k as f64 / n as f64 * cell;
                 // With the ground right behind the walls: grass growing there would come through.
-                (0..=n).any(|a| (0..=n).any(|b| self.within([c[0] as f64 * cell + at(a), c[1] as f64 * cell + at(b)], LINING + 0.25) > 0.0))
+                (0..=n).any(|a| (0..=n).any(|b| self.within([x0 + at(a), z0 + at(b)], pad) > 0.0))
             })
             .map(|c| [c[0] as u32, c[1] as u32])
             .collect()
@@ -475,13 +491,14 @@ pub fn underground_triggers(net: &RoadNet, lay: &Layout, ground: &Ground) -> Vec
 /// all tunnels of `w` that have `underground_trigger` enabled, keeping manual triggers untouched.
 /// Returns the number of generated triggers written.
 pub fn sync_mission_triggers(w: &World, root: Option<&Path>, mission: &mut crate::mission::Mission) -> usize {
-    let generated = if has_underground_triggers(&w.road_net) {
+    let mut generated = if has_underground_triggers(&w.road_net) {
         let lay = super::layout(&w.road_net, &super::styles_for(root, w));
         let ground = Ground::around(&w.road_net, &lay, &w.height);
         underground_triggers(&w.road_net, &lay, &ground)
     } else {
         Vec::new()
     };
+    generated.extend(crate::underground::trigger_jsons(w, TRIGGER_COMMENT));
     let count = generated.len();
     let key = mission.key("cfgundergroundtriggers.json").unwrap_or_else(|| "cfgundergroundtriggers.json".to_string());
     if mission.json(&key).is_none() {
@@ -531,17 +548,52 @@ pub fn all_holes(w: &World, root: Option<&Path>) -> Holes {
 
 /// The models of every tunnel of the network.
 pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textures: Option<&Textures>, ground: &Ground, map_id: &str) -> Vec<Piece> {
-    let mut out = Vec::new();
-    for run in tunnels(net, lay, ground) {
-        let Some(t) = settings(net, lay, &run) else { continue };
-        let site = Site::new(&run, lay, ground, t);
-        match t.kit().and_then(|n| Some((n, textures?.kit(n)?))) {
-            Some((name, kit)) => out.extend(of_kit(net, styles, textures, map_id, &site, t, name, &kit)),
-            None => out.extend(tube(net, styles, textures, map_id, &site, t)),
-        }
-        out.extend(approach(net, styles, map_id, &site));
-        out.extend(around(textures, map_id, &site));
-    }
+    use rayon::prelude::*;
+    let mut out: Vec<Piece> = tunnels(net, lay, ground)
+        .into_par_iter()
+        .flat_map(|run| {
+            let Some(t) = settings(net, lay, &run) else { return Vec::new() };
+            let build = || {
+                let mut local = Vec::new();
+                let site = Site::new(&run, lay, ground, t);
+                match t.kit().and_then(|n| Some((n, textures?.kit(n)?))) {
+                    Some((name, kit)) => local.extend(of_kit(net, styles, textures, map_id, &site, t, name, &kit)),
+                    None => local.extend(tube(net, styles, textures, map_id, &site, t)),
+                }
+                local.extend(super::rail::decks(net, lay, ground, &run, textures, map_id, "hide"));
+                local.extend(approach(net, styles, map_id, &site));
+                local.extend(around(textures, map_id, &site));
+                local
+            };
+            let Some(tex) = textures else { return build() };
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            "tunnel".hash(&mut h);
+            map_id.hash(&mut h);
+            run.hash_run(lay, &mut h);
+            ground.hash_for_run(lay, &run, &mut h);
+            if let Ok(json) = serde_json::to_vec(t) {
+                json.hash(&mut h);
+            }
+            for p in &run.parts {
+                if let Some(e) = net.edge(lay.edges[p.shape].edge) {
+                    e.family.hash(&mut h);
+                    if let Some(r) = &e.rail {
+                        if let Ok(json) = serde_json::to_vec(r) {
+                            json.hash(&mut h);
+                        }
+                    }
+                    if let Some(st) = styles.get(&e.family) {
+                        st.texture.hash(&mut h);
+                        st.material.hash(&mut h);
+                        st.width.to_bits().hash(&mut h);
+                        st.map.hash(&mut h);
+                    }
+                }
+            }
+            tex.cached_pieces(h.finish(), build)
+        })
+        .collect();
     for p in &mut out {
         p.underground = true;
     }
@@ -573,7 +625,7 @@ fn of_kit(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&
         }
     }
     let free = |_: f64| true;
-    let laying = super::kit::Laying { run, lay: s.lay, ground: s.ground, half: s.half, beside: None, sink: LIFT, map: "hide".into(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: true, towers: Vec::new() };
+    let laying = super::kit::Laying { run, lay: s.lay, ground: s.ground, half: s.half, beside: None, sink: LIFT, map: "hide".into(), folder: format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER), free: &free, house: true, towers: Vec::new(), track: None };
     let mut pcs = super::kit::tunnel(kit, name, &laying, from, to);
     pcs.extend(finished(out, &extra));
     pcs
@@ -620,7 +672,7 @@ fn road(out: &mut Builder, net: &RoadNet, styles: &HashMap<String, RoadStyle>, t
                 roadway(out, run, lay, ground, &rows, k, &look);
             }
         }
-        if let Some(spec) = &rail_spec {
+        if let Some(spec) = rail_spec.as_ref().filter(|_| super::rail::deck_kit(edge, textures).is_none()) {
             super::rail::lay_on_deck(out, spec, run, lay, ground, k, Some(s.tube));
         }
     }
@@ -1249,7 +1301,7 @@ fn cut(s: &Site, tri: [P; 3], mut open: bool, solid: &mut Vec<[P; 3]>, keep: &mu
         }
         return;
     }
-    if open && reach < 1.2 {
+    if open && reach < 2.0 {
         open = false;
         if f < 0.0 && tri.iter().all(|p| s.inside(*p) < LINING * 0.4) {
             solid.push(tri);
@@ -1281,7 +1333,7 @@ fn cut(s: &Site, tri: [P; 3], mut open: bool, solid: &mut Vec<[P; 3]>, keep: &mu
 /// The surface of the ground in a picture: each surface's own texture, tinted by the satellite
 /// image as the game tints it close up.
 pub(super) fn paint(textures: &Textures, look: &super::structure::Look, lo: P, size: P) -> junction::Image {
-    let side = |m: f64| ((m / 0.02) as u32).next_power_of_two().clamp(64, 1024);
+    let side = |m: f64| ((m / 0.04) as u32).next_power_of_two().clamp(64, 512);
     let (w, h) = (side(size[0]), side(size[1]));
     let layers: Vec<_> = look.layers.iter().enumerate().map(|(k, t)| if look.ids.contains(&(k as u8)) { textures.surface(t, look.tile / size[0] * w as f64) } else { None }).collect();
     junction::paint(w, h, |x, y| {

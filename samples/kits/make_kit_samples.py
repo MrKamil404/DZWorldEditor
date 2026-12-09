@@ -1,22 +1,26 @@
-"""Makes the sample bridge and tunnel kit parts of DZ World Editor in Blender.
+"""Makes the sample bridge, tunnel and track kit parts of DZ World Editor in Blender.
 
 Run it with Blender (4.2 or newer):
 
-    blender -b --factory-startup -P make_kit_samples.py -- <out folder>
+    blender -b --factory-startup -P make_kit_samples.py -- <out folder> [part ...]
 
-It writes, into the out folder:
+It writes, into the out folder (only the parts named, when some are):
 
 - bridge-span.gltf, bridge-end.gltf, bridge-pier.gltf: the parts of a concrete girder bridge;
 - bridge-tower.gltf: a pylon, to make the same bridge hang from cables;
 - tunnel-tube.gltf, tunnel-portal.gltf: the parts of a concrete tunnel;
-- textures/: the pictures they share (concrete and asphalt, colour, normal and roughness);
+- track-track.gltf, track-buffer.gltf, track-crossing.gltf, track-deck.gltf: the parts of a
+  railway track (ballast, timber sleepers and steel rails 1.5 m apart), its buffer stop, a level
+  crossing of timber boards and the track as it lies on bridges;
+- textures/: the pictures they share (concrete, asphalt, gravel and timber: colour, normal and
+  roughness);
 - <part>.blend: each part on its own, to change and export again (one file each, as the names
   LB, PB, LE, PE and roadway must be the same in every part).
 
 Everything is made the way the editor reads kit parts best (see docs/model-kits.md):
 
 - metres, the road running along +Y (forward in Blender), its middle on X = 0 and its top at
-  Z = 0;
+  Z = 0 (for track parts, the ground at Z = 0);
 - empties LB and PB (left and right where the road begins, at the lowest Y) and LE and PE
   (where it ends);
 - a mesh named `roadway`: what is driven and walked on, not drawn;
@@ -36,7 +40,9 @@ import bmesh
 import bpy
 import numpy as np
 
-OUT = os.path.abspath(sys.argv[sys.argv.index("--") + 1] if "--" in sys.argv else os.path.join(os.path.dirname(__file__), "out"))
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+OUT = os.path.abspath(ARGS[0] if ARGS else os.path.join(os.path.dirname(__file__), "out"))
+ONLY = ARGS[1:]
 TEX = os.path.join(OUT, "textures")
 os.makedirs(TEX, exist_ok=True)
 
@@ -605,6 +611,276 @@ def tunnel_portal(mats):
     return p
 
 
+# --- The track ---------------------------------------------------------------------------------
+
+TRACK = 12.0        # length of a track part
+GAUGE = 1.5         # between the middles of the rails
+CROWN = 1.6         # half the width of the top of the ballast
+BALLAST = 0.35      # top of the ballast over the ground
+TOE = 2.8           # half the width where the ballast meets the ground
+SLEEPER = (1.3, 0.13, 0.30, 0.48)  # half length, half width, bottom, top
+SLEEPERS = 0.65     # between sleepers
+RAIL_H = 0.17       # rail from its foot to its top
+CROSSING = 4.0      # length of a crossing part
+DECK_SLEEPER = 0.18 # top of the sleepers of the track on bridges
+
+
+def gravel_pictures(size=1024):
+    """Crushed stone of the ballast: grey stones of many sizes with dark gaps between them."""
+    big = noise(size, 0.35, 21)
+    small = noise(size, 0.18, 22)
+    tint = noise(size, 1.4, 23)
+    stones = np.clip((big - 0.35) * 2.2, 0, 1) * 0.7 + np.clip((small - 0.3) * 2.0, 0, 1) * 0.3
+    grey = 0.24 + stones * 0.34 + (tint - 0.5) * 0.08
+    colour = np.stack([grey * 1.02, grey, grey * 0.94], axis=-1)
+    rough = 0.9 - stones * 0.1
+    return colour, normal_map(stones * 1.6, 5.0), np.repeat(rough[..., None], 3, axis=-1)
+
+
+def timber_pictures(size=1024):
+    """Weathered timber: grain along the picture's u (across the track, as sleepers lie), dark
+    splits and a grey cast."""
+    grain = noise(size, 0.25, 31)
+    long = np.repeat(grain.mean(axis=1, keepdims=True), size, axis=1)
+    rings = (np.sin(np.arange(size) / size * 60 * math.pi)[:, None] * 0.5 + 0.5) * np.ones((1, size))
+    splits = (noise(size, 0.15, 32) > 0.9) * 1.0
+    blotch = noise(size, 1.5, 33)
+    shade = 0.34 + (long - 0.5) * 0.2 + rings * 0.05 + (blotch - 0.5) * 0.1 - splits * 0.15
+    colour = np.stack([shade * 1.0, shade * 0.86, shade * 0.72], axis=-1)
+    height = rings * 0.4 + long * 0.6 - splits * 1.0
+    rough = 0.85 + (blotch - 0.5) * 0.1
+    return colour, normal_map(height, 3.0), np.repeat(rough[..., None], 3, axis=-1)
+
+
+def rail_profile(x):
+    """A flat-bottomed rail seen along it, its foot on Z = 0, standing at X = x."""
+    half = [(0.075, 0.0), (0.075, 0.015), (0.012, 0.035), (0.012, 0.12), (0.036, 0.13), (0.036, RAIL_H)]
+    right = [(x + a, z) for a, z in half]
+    left = [(x - a, z) for a, z in reversed(half)]
+    return right + left
+
+
+def raised(poly, z):
+    return [(x, h + z) for x, h in poly]
+
+
+def rails(bm, y0, y1, z, lod):
+    for side in (-1, 1):
+        x = side * GAUGE * 0.5
+        if lod == 0:
+            prism(bm, raised(rail_profile(x), z), y0, y1)
+        else:
+            prism(bm, rect(x - 0.04, x + 0.04, z, z + RAIL_H), y0, y1, 4.0)
+
+
+def sleepers(bm, y0, y1, bottom, top, lod):
+    hl, hw = SLEEPER[0], SLEEPER[1]
+    if lod == 0:
+        for y in along(y0 + SLEEPERS * 0.5, y1 - SLEEPERS * 0.5, SLEEPERS):
+            box(bm, (-hl, y - hw, bottom), (hl, y + hw, top))
+    else:
+        box(bm, (-hl, y0, bottom), (hl, y1, top - 0.03))
+
+
+def track_ends(part, y0, y1):
+    for name, x, y in (("LB", -CROWN, y0), ("PB", CROWN, y0), ("LE", -CROWN, y1), ("PE", CROWN, y1)):
+        part.empty(name, (x, y, 0.0))
+
+
+def ballast_profile():
+    """The ballast seen along the track: its top, its slopes to the ground and on down a metre
+    into it, so it meets the ground where that leans."""
+    return [(-3.4, -1.0), (3.4, -1.0), (TOE, 0.0), (CROWN, BALLAST), (-CROWN, BALLAST), (-TOE, 0.0)]
+
+
+def track_track(mats):
+    """A length of track on the ground: ballast, sleepers bedded in it and two rails."""
+    p = Part()
+    for lod, suffix in ((0, ""), (1, "_LOD1")):
+        step = STEP if lod == 0 else 4.0
+        p.mesh("ballast" + suffix, lambda bm: prism(bm, ballast_profile(), 0.0, TRACK, step), mats["gravel"])
+        p.mesh("sleepers" + suffix, lambda bm, lod=lod: sleepers(bm, 0.0, TRACK, SLEEPER[2], SLEEPER[3], lod), mats["timber"])
+        p.mesh("rails" + suffix, lambda bm, lod=lod: rails(bm, 0.0, TRACK, SLEEPER[3], lod), mats["metal"])
+    p.mesh("roadway", lambda bm: strip(bm, -CROWN, CROWN, BALLAST, 0.0, TRACK))
+    for k, (a, b) in enumerate(cuts(0.0, TRACK, 4.0)):
+        p.mesh(f"UCX_ballast_{k}", lambda bm: prism(bm, ballast_profile(), a, b, b - a))
+    track_ends(p, 0.0, TRACK)
+    return p
+
+
+def track_buffer(mats):
+    """A buffer stop at the end of a track coming from -Y that ends at Y = 0: a steel frame on
+    the rails with a timber beam across at the height of the buffers."""
+    p = Part()
+    top = SLEEPER[3] + RAIL_H
+    beam = (top + 0.85, top + 1.2)
+
+    def frame(bm):
+        for side in (-1, 1):
+            x = side * GAUGE * 0.5
+            # A leg from the rail up to the beam, a sill along the rail, and a strut rising from
+            # its far end to the leg in steps.
+            box(bm, (x - 0.07, -0.62, top), (x + 0.07, -0.42, beam[1]))
+            box(bm, (x - 0.06, -2.4, top), (x + 0.06, -0.62, top + 0.12))
+            for k in range(6):
+                y0, y1 = -2.4 + k * 0.3, -2.4 + (k + 1) * 0.3
+                z0, z1 = top + (beam[0] - top) * k / 6, top + (beam[0] - top) * (k + 1) / 6
+                box(bm, (x - 0.05, y0, z0), (x + 0.05, y1, z1 + 0.1))
+    p.mesh("frame", frame, mats["metal"])
+    p.mesh("beam", lambda bm: box(bm, (-1.05, -0.42, beam[0]), (1.05, -0.12, beam[1])), mats["timber"])
+    p.mesh("buffers", lambda bm: [box(bm, (s * 0.85 - 0.15, -0.12, beam[0] + 0.05), (s * 0.85 + 0.15, 0.0, beam[1] - 0.05)) for s in (-1, 1)], mats["paint"])
+    p.mesh("UCX_beam", lambda bm: box(bm, (-1.05, -0.62, beam[0]), (1.05, 0.0, beam[1])))
+    for side, name in ((-1, "L"), (1, "R")):
+        x = side * GAUGE * 0.5
+        p.mesh(f"UCX_leg{name}", lambda bm: box(bm, (x - 0.07, -0.62, top), (x + 0.07, -0.42, beam[0])))
+    return p
+
+
+def track_crossing(mats):
+    """A level crossing: timber boards on the sleepers between the rails and beside them, as
+    high as the rails' tops, with gaps for the wheels. The track keeps its height at a crossing
+    and the editor brings the road up to the boards' outer edges, 1.15 m outside the rails."""
+    p = Part()
+    level = SLEEPER[3] + RAIL_H
+    inner = GAUGE * 0.5 - 0.08
+    outer = GAUGE * 0.5 + 0.08
+    edge = GAUGE * 0.5 + 1.15
+    low = BALLAST - 0.1
+
+    def boards(bm):
+        box(bm, (-inner, 0.0, SLEEPER[3]), (inner, CROSSING, level))
+        for side in (-1, 1):
+            a, b = sorted((side * outer, side * edge))
+            box(bm, (a, 0.0, low), (b, CROSSING, level))
+    p.mesh("boards", boards, mats["timber"])
+    p.mesh("roadway", lambda bm: [strip(bm, x0, x1, level, 0.0, CROSSING) for x0, x1 in ((-edge, -outer), (-inner, inner), (outer, edge))])
+    p.mesh("UCX_boards", lambda bm: box(bm, (-edge, 0.0, low), (edge, CROSSING, level)))
+    track_ends(p, 0.0, CROSSING)
+    return p
+
+
+def track_deck(mats):
+    """The track as it lies on a bridge or in a tunnel: sleepers on the deck (Z = 0) and rails."""
+    p = Part()
+    for lod, suffix in ((0, ""), (1, "_LOD1")):
+        p.mesh("sleepers" + suffix, lambda bm, lod=lod: sleepers(bm, 0.0, TRACK, 0.0, DECK_SLEEPER, lod), mats["timber"])
+        p.mesh("rails" + suffix, lambda bm, lod=lod: rails(bm, 0.0, TRACK, DECK_SLEEPER, lod), mats["metal"])
+    p.mesh("roadway", lambda bm: strip(bm, -SLEEPER[0], SLEEPER[0], DECK_SLEEPER, 0.0, TRACK))
+    for k, (a, b) in enumerate(cuts(0.0, TRACK, 4.0)):
+        p.mesh(f"UCX_sleepers_{k}", lambda bm: box(bm, (-SLEEPER[0], a, 0.0), (SLEEPER[0], b, DECK_SLEEPER)))
+    track_ends(p, 0.0, TRACK)
+    return p
+
+
+# --- The underground mine adit -----------------------------------------------------------------
+
+UG_LEN = 8.0        # length of a corridor segment
+UG_PORTAL = 4.0     # length of the entrance portal
+UG_HALF = 2.0       # half interior width (4.0 m clear)
+UG_HIGH = 3.4       # interior crown height
+UG_WALL = 0.65      # rock shell thickness
+UG_GAUGE = 0.75     # narrow-gauge mine rail spacing
+
+
+def ug_arch(r_x, r_z, segments, right_to_left=True):
+    pts = [(r_x * math.cos(math.pi * k / segments), (math.sin(math.pi * k / segments) ** 0.75) * r_z) for k in range(segments + 1)]
+    return pts if right_to_left else pts[::-1]
+
+
+def ug_shell_profile(segments):
+    outer = ug_arch(UG_HALF + UG_WALL, UG_HIGH + UG_WALL, segments)
+    inner = ug_arch(UG_HALF + 0.25, UG_HIGH + 0.2, segments, right_to_left=False)
+    poly = [(UG_HALF + UG_WALL, -0.5)] + outer + [(-(UG_HALF + UG_WALL), -0.5), (-(UG_HALF + 0.25), -0.5)] + inner + [(UG_HALF + 0.25, -0.5)]
+    return poly
+
+
+def ug_ends(part, y0, y1):
+    for name, x, y in (("LB", -UG_HALF, y0), ("PB", UG_HALF, y0), ("LE", -UG_HALF, y1), ("PE", UG_HALF, y1)):
+        part.empty(name, (x, y, 0.0))
+
+
+def ug_mine_sets(bm, y0, y1, step, lod):
+    ys = along(y0 + step * 0.5, y1 - step * 0.5, step)
+    w_bot, w_top, cap_z = UG_HALF - 0.08, UG_HALF - 0.28, UG_HIGH - 0.14
+    for y in ys:
+        for side in (-1, 1):
+            x0, x1 = sorted((side * (w_bot - 0.12), side * (w_bot + 0.12)))
+            box(bm, (x0, y - 0.12, -0.1), (x1, y + 0.12, cap_z))
+            if lod == 0:
+                bx0, bx1 = sorted((side * (w_top - 0.5), side * w_top))
+                box(bm, (bx0, y - 0.08, cap_z - 0.45), (bx1, y + 0.08, cap_z - 0.05))
+        box(bm, (-(w_top + 0.2), y - 0.13, cap_z - 0.13), (w_top + 0.2, y + 0.13, cap_z + 0.13))
+    if lod == 0:
+        for fx in (-0.6, 0.0, 0.6):
+            x = w_top * fx
+            box(bm, (x - 0.18, y0, cap_z + 0.13), (x + 0.18, y1, cap_z + 0.2))
+
+
+def ug_rails(bm, y0, y1, lod):
+    if lod == 0:
+        for y in along(y0 + 0.4, y1 - 0.4, 0.8):
+            box(bm, (-0.6, y - 0.07, 0.0), (0.6, y + 0.07, 0.07))
+    for side in (-1, 1):
+        x = side * UG_GAUGE * 0.5
+        box(bm, (x - 0.03, y0, 0.07), (x + 0.03, y1, 0.15))
+
+
+def ug_collision(part, y0, y1, prefix=""):
+    for k, (a, b) in enumerate(cuts(y0, y1, 4.0)):
+        part.mesh(f"UCX_{prefix}floor_{k}", lambda bm: box(bm, (-(UG_HALF + UG_WALL), a, -0.5), (UG_HALF + UG_WALL, b, 0.0)))
+        for side, name in ((-1, "L"), (1, "R")):
+            lo, hi = sorted((side * UG_HALF, side * (UG_HALF + UG_WALL)))
+            part.mesh(f"UCX_{prefix}wall{name}_{k}", lambda bm: box(bm, (lo, a, 0.0), (hi, b, UG_HIGH * 0.7)))
+        part.mesh(f"UCX_{prefix}roof_{k}", lambda bm: box(bm, (-(UG_HALF + UG_WALL), a, UG_HIGH - 0.1), (UG_HALF + UG_WALL, b, UG_HIGH + UG_WALL)))
+
+
+def underground_corridor(mats):
+    """8 m of a timbered mine adit: excavated rock shell, gravel floor, timber frames and narrow-gauge rails."""
+    p = Part()
+    for lod, segments, step, suffix in ((0, 10, 2.0, ""), (1, 6, 4.0, "_LOD1")):
+        p.mesh("rock" + suffix, lambda bm, s=segments, st=step: prism(bm, ug_shell_profile(s), 0.0, UG_LEN, st), mats["gravel"], smooth=(lod == 0))
+        p.mesh("floor" + suffix, lambda bm, st=step: prism(bm, rect(-(UG_HALF + 0.3), UG_HALF + 0.3, -0.5, 0.0), 0.0, UG_LEN, st), mats["gravel"])
+        p.mesh("timber" + suffix, lambda bm, lod=lod: ug_mine_sets(bm, 0.0, UG_LEN, 2.65, lod), mats["timber"])
+        p.mesh("rails" + suffix, lambda bm, lod=lod: ug_rails(bm, 0.0, UG_LEN, lod), mats["metal"])
+    p.mesh("lamps", lambda bm: [box(bm, (-0.1, y - 0.14, UG_HIGH - 0.32), (0.1, y + 0.14, UG_HIGH - 0.2)) for y in (2.0, 6.0)], mats["lamp"])
+    p.mesh("roadway", lambda bm: strip(bm, -UG_HALF, UG_HALF, 0.0, 0.0, UG_LEN))
+    ug_collision(p, 0.0, UG_LEN)
+    ug_ends(p, 0.0, UG_LEN)
+    return p
+
+
+def underground_portal(mats):
+    """4 m timbered mine entrance with heavy portal beam and retaining wing walls."""
+    p = Part()
+    for lod, segments, step, suffix in ((0, 10, 2.0, ""), (1, 6, 4.0, "_LOD1")):
+        p.mesh("rock" + suffix, lambda bm, s=segments, st=step: prism(bm, ug_shell_profile(s), 0.6, UG_PORTAL, st), mats["gravel"], smooth=(lod == 0))
+        p.mesh("floor" + suffix, lambda bm, st=step: prism(bm, rect(-(UG_HALF + 0.3), UG_HALF + 0.3, -0.5, 0.0), 0.0, UG_PORTAL, st), mats["gravel"])
+        def portal_timber(bm, lod=lod):
+            # Heavy entrance frame + retaining wing walls.
+            box(bm, (-(UG_HALF + 1.4), 0.0, UG_HIGH - 0.15), (UG_HALF + 1.4, 0.7, UG_HIGH + 0.55))
+            for side in (-1, 1):
+                lo, hi = sorted((side * UG_HALF, side * (UG_HALF + 0.7)))
+                box(bm, (lo, 0.0, -0.5), (hi, 0.7, UG_HIGH + 0.55))
+                wlo, whi = sorted((side * (UG_HALF + 0.7), side * (UG_HALF + 2.1)))
+                box(bm, (wlo, 0.1, -0.5), (whi, 0.7, UG_HIGH * 0.75))
+            ug_mine_sets(bm, 1.0, UG_PORTAL, 2.5, lod)
+        p.mesh("timber" + suffix, portal_timber, mats["timber"])
+        p.mesh("rails" + suffix, lambda bm, lod=lod: ug_rails(bm, 0.0, UG_PORTAL, lod), mats["metal"])
+    p.mesh("roadway", lambda bm: strip(bm, -UG_HALF, UG_HALF, 0.0, 0.0, UG_PORTAL))
+    ug_collision(p, 0.0, UG_PORTAL, "portal_")
+    ug_ends(p, 0.0, UG_PORTAL)
+    return p
+
+
+def underground_end(mats):
+    """Dead-end timber bulkhead and rockfall closing the end of an adit."""
+    p = Part()
+    p.mesh("bulkhead", lambda bm: box(bm, (-(UG_HALF + 0.5), 0.0, -0.4), (UG_HALF + 0.5, 0.6, UG_HIGH + 0.4)), mats["timber"])
+    p.mesh("rubble", lambda bm: box(bm, (-(UG_HALF - 0.1), -0.9, 0.0), (UG_HALF - 0.1, 0.0, 0.9)), mats["gravel"])
+    p.mesh("UCX_end", lambda bm: box(bm, (-(UG_HALF + 0.5), -0.4, -0.4), (UG_HALF + 0.5, 0.6, UG_HIGH + 0.4)))
+    return p
+
+
 # --- Putting it together -----------------------------------------------------------------------
 
 def load(name, colour):
@@ -613,7 +889,15 @@ def load(name, colour):
     return img
 
 
-def materials():
+def materials(track):
+    if track:
+        return {
+            "gravel": pbr_material("Gravel", load("gravel_color.jpg", True), load("gravel_normal.jpg", False), load("gravel_roughness.jpg", False)),
+            "timber": pbr_material("Timber", load("timber_color.jpg", True), load("timber_normal.jpg", False), load("timber_roughness.jpg", False)),
+            "metal": plain_material("Rail steel", (0.42, 0.38, 0.34), 0.85, 0.55),
+            "paint": plain_material("Red paint", (0.55, 0.08, 0.06), 0.0, 0.6),
+            "lamp": plain_material("Lamp", (0.95, 0.85, 0.62), 0.0, 0.3),
+        }
     return {
         "concrete": pbr_material("Concrete", load("concrete_color.jpg", True), load("concrete_normal.jpg", False), load("concrete_roughness.jpg", False)),
         "asphalt": pbr_material("Asphalt", load("asphalt_color.jpg", True), load("asphalt_normal.jpg", False), load("asphalt_roughness.jpg", False)),
@@ -622,22 +906,33 @@ def materials():
     }
 
 
+PARTS = (
+    ("bridge-span", bridge_span), ("bridge-end", bridge_end), ("bridge-pier", bridge_pier), ("bridge-tower", bridge_tower),
+    ("tunnel-tube", tunnel_tube), ("tunnel-portal", tunnel_portal),
+    ("track-track", track_track), ("track-buffer", track_buffer), ("track-crossing", track_crossing), ("track-deck", track_deck),
+    ("underground-corridor", underground_corridor), ("underground-portal", underground_portal), ("underground-end", underground_end),
+)
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    c, n, r = concrete_pictures()
-    save("concrete_color", c, True, "JPEG")
-    save("concrete_normal", n, False, "JPEG")
-    save("concrete_roughness", r[::2, ::2], False, "JPEG")
-    a, an, ar = asphalt_pictures()
-    save("asphalt_color", a, True, "JPEG")
-    save("asphalt_normal", an, False, "JPEG")
-    save("asphalt_roughness", ar[::2, ::2], False, "JPEG")
-    for name, make in (("bridge-span", bridge_span), ("bridge-end", bridge_end), ("bridge-pier", bridge_pier), ("bridge-tower", bridge_tower), ("tunnel-tube", tunnel_tube), ("tunnel-portal", tunnel_portal)):
+    parts = [(n, m) for n, m in PARTS if not ONLY or n in ONLY]
+    pictures = {"concrete": concrete_pictures, "asphalt": asphalt_pictures, "gravel": gravel_pictures, "timber": timber_pictures}
+    wanted = set()
+    for name, _ in parts:
+        wanted |= {"gravel", "timber"} if (name.startswith("track-") or name.startswith("underground-")) else {"concrete", "asphalt"}
+    os.makedirs(TEX, exist_ok=True)
+    for kind in sorted(wanted):
+        c, n, r = pictures[kind]()
+        save(f"{kind}_color", c, True, "JPEG")
+        save(f"{kind}_normal", n, False, "JPEG")
+        save(f"{kind}_roughness", r[::2, ::2], False, "JPEG")
+    for name, make in parts:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         scene = bpy.context.scene
         scene.unit_settings.system = "METRIC"
         scene.unit_settings.scale_length = 1.0
-        part = make(materials())
+        part = make(materials(name.startswith("track-") or name.startswith("underground-")))
         for o in part.objects:
             scene.collection.objects.link(o)
         bpy.ops.object.select_all(action="DESELECT")

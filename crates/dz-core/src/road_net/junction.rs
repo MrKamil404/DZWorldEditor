@@ -166,8 +166,17 @@ pub struct Textures {
     /// The layers painted so far, so a change to one junction or line paints again only what
     /// it changed.
     layers: Arc<Mutex<Layers>>,
+    /// Whole generated pieces cached by deterministic input hash, so editing one road/node
+    /// does not rebuild untouched junctions, end caps, bridges or tunnels.
+    pieces: Mutex<PieceCache>,
     /// Kits of one's own models read so far, by their name in the project.
     kits: Mutex<HashMap<String, Option<Arc<super::kit::Kit>>>>,
+}
+
+#[derive(Default)]
+struct PieceCache {
+    kept: HashMap<u64, (Vec<super::Piece>, u64)>,
+    tick: u64,
 }
 
 /// One layer's textures and material as `layer` or the junction baker made them.
@@ -229,7 +238,7 @@ impl Layers {
 impl Textures {
     /// Reads the textures from the work drive `root`.
     pub fn new(root: &Path) -> Textures {
-        Textures { root: root.to_path_buf(), full: false, cache: Default::default(), images: Default::default(), pictures: Default::default(), sources: Default::default(), used: Default::default(), layers: Default::default(), kits: Default::default() }
+        Textures { root: root.to_path_buf(), full: false, cache: Default::default(), images: Default::default(), pictures: Default::default(), sources: Default::default(), used: Default::default(), layers: Default::default(), pieces: Default::default(), kits: Default::default() }
     }
 
     /// Reads them from the work drive `root` to make what goes into the map.
@@ -239,13 +248,34 @@ impl Textures {
 
     /// Starts making a network's models: returns what `settled` takes when they are made.
     pub(super) fn start(&self) -> u64 {
-        self.layers.lock().unwrap().start()
+        let tick = self.layers.lock().unwrap().start();
+        self.pieces.lock().unwrap().tick = tick;
+        tick
     }
 
     /// The models begun with `start` are made: painted layers they did not use are let go,
     /// all but the latest few.
     pub(super) fn settled(&self, since: u64) {
         self.layers.lock().unwrap().settle(since);
+        let keep_from = since.saturating_sub(2);
+        self.pieces.lock().unwrap().kept.retain(|_, (_, t)| *t >= keep_from);
+    }
+
+    /// Returns cached pieces for `key`, or computes and caches them without holding the lock.
+    pub(super) fn cached_pieces(&self, key: u64, build: impl FnOnce() -> Vec<super::Piece>) -> Vec<super::Piece> {
+        {
+            let mut g = self.pieces.lock().unwrap();
+            let tick = g.tick;
+            if let Some((pieces, t)) = g.kept.get_mut(&key) {
+                *t = tick;
+                return pieces.clone();
+            }
+        }
+        let built = build();
+        let mut g = self.pieces.lock().unwrap();
+        let tick = g.tick;
+        g.kept.insert(key, (built.clone(), tick));
+        built
     }
 
     /// The pictures kept in the project, which markings name as `project:<name>`.
@@ -253,6 +283,8 @@ impl Textures {
         let mut mine = self.pictures.lock().unwrap();
         if *mine != *pictures {
             *mine = pictures.clone();
+            self.kits.lock().unwrap().clear();
+            self.pieces.lock().unwrap().kept.clear();
         }
     }
 
@@ -262,8 +294,8 @@ impl Textures {
             return k.clone();
         }
         let bytes = self.pictures.lock().unwrap().get(name).cloned();
-        // The views show smaller pictures; a build packs them whole.
-        let most = if self.full { 4096 } else { 1024 };
+        // The views show smaller pictures; a build caps kit textures at 2048 to keep PBO sizes reasonable.
+        let most = if self.full { 2048 } else { 1024 };
         let kit = bytes.and_then(|b| super::kit::Kit::from_bytes(&b, most).ok()).map(Arc::new);
         self.kits.lock().unwrap().insert(name.to_string(), kit.clone());
         kit
@@ -356,7 +388,7 @@ impl Textures {
 
     /// The ground of a tunnel's end as `tunnel::paint` paints it, from `lo` on; kept while it is
     /// in use, as the other layers.
-    pub(super) fn ground(&self, look: &super::structure::Look, folder: &str, lo: P, size: P) -> (String, Arc<Image>) {
+    pub(crate) fn ground(&self, look: &super::structure::Look, folder: &str, lo: P, size: P) -> (String, Arc<Image>) {
         let key = format!("ground|{folder}|{lo:?}|{size:?}|{:016x}", fnv(format!("{look:?}").as_bytes()));
         let found = self.layers.lock().unwrap().get(&key);
         let l = found.unwrap_or_else(|| {
@@ -1447,6 +1479,21 @@ impl BakedContext {
         let (chain_idx, d_edge_raw, s_along, edge_in) = self.nearest_edge(p);
         let ch = &self.chains[chain_idx];
 
+        // Fast early-out for pixels far outside the junction polygon (beyond a 0.6 m bleed margin
+        // for bilinear filtering and mipmaps): skips all Perlin fBM octaves and edge sampling, and
+        // produces uniform zero-entropy corners that compress tightly with LZO1X in PAA.
+        if !inside {
+            if d_edge_raw > 0.6 {
+                return Sample { rgb: [0.0, 0.0, 0.0], alpha: 0.0, norm: [0.0, 0.0, 1.0], spec: [1.0, 0.0, 0.0] };
+            }
+            let (wx, wz) = (p[0] as f32, p[1] as f32);
+            let n_med = self.noise.fbm(wx * 0.55 + 17.3, wz * 0.55 - 9.1, 3, 0.5, 2.0) as f64;
+            let n_fine = self.detail_noise.fbm(wx * 2.8 - 5.2, wz * 2.8 + 11.7, 3, 0.55, 2.0) as f64;
+            let mut edge_s = self.eval_edge(ch, 0.0, s_along, edge_in, n_med, n_fine);
+            edge_s.alpha = 0.0;
+            return edge_s;
+        }
+
         // Noise helpers (world-space, consistent across colour/normal/specular).
         let (wx, wz) = (p[0] as f32, p[1] as f32);
         let n_macro = self.noise.fbm(wx * 0.12, wz * 0.12, 3, 0.5, 2.0);
@@ -1454,14 +1501,6 @@ impl BakedContext {
         let n_fine = self.detail_noise.fbm(wx * 2.8 - 5.2, wz * 2.8 + 11.7, 3, 0.55, 2.0) as f64;
         let n_grit = self.detail_noise.fbm(wx * 12.0 + 3.1, wz * 12.0 - 7.4, 2, 0.5, 2.0) as f64;
         let macro_shade = 1.0 + n_macro * 0.045;
-
-        // If outside the outer edge, evaluate the very edge colour for clean DXT5/mipmap color bleed
-        // with alpha = 0.
-        if !inside {
-            let mut edge_s = self.eval_edge(ch, 0.0, s_along, edge_in, n_med, n_fine);
-            edge_s.alpha = 0.0;
-            return edge_s;
-        }
 
         // Project `p` onto each arm once (stack-allocated for typical junctions <= 8 arms).
         let mut projs_stack: [ArmProj; 8] = [(0.0, 0.0, [1.0, 0.0], 0.0, [1.0, 0.0], [0.0, 1.0]); 8];
@@ -2020,16 +2059,19 @@ fn encode_normal(norm: [f32; 3], axis_u: P, axis_v: P) -> [u8; 4] {
 }
 
 /// Chooses power-of-two texture dimensions `(w, h)` matching the junction's physical aspect ratio.
+/// Uses a 1.35x threshold before stepping up to the next power of two so a 14 m junction does not
+/// jump 4x in pixel count from 1024 to 2048.
 fn bake_dimensions(span_u: f64, span_v: f64, full: bool) -> (u32, u32) {
-    let ppm = if full { 80.0 } else { 42.0 };
+    let ppm = if full { 60.0 } else { 40.0 };
+    let max_side: u32 = if full { 2048 } else { 1024 };
+    let min_side: u32 = if full { 512 } else { 256 };
     let cap = |span: f64| -> u32 {
-        let max_side = if full {
-            if span > 30.0 { 4096 } else { 2048 }
-        } else {
-            if span > 34.0 { 2048 } else { 1024 }
-        };
-        let min_side = if full { 512 } else { 256 };
-        ((span * ppm).ceil() as u32).next_power_of_two().clamp(min_side, max_side)
+        let want = (span * ppm).max(min_side as f64);
+        let mut s = min_side;
+        while s < max_side && want > s as f64 * 1.35 {
+            s <<= 1;
+        }
+        s.clamp(min_side, max_side)
     };
     (cap(span_u), cap(span_v))
 }
@@ -2037,9 +2079,9 @@ fn bake_dimensions(span_u: f64, span_v: f64, full: bool) -> (u32, u32) {
 /// Bakes the unified `(colour, normal, specular)` images for `ctx` in a single parallel pass.
 fn bake_junction(ctx: &BakedContext, full: bool) -> (Image, Image, Image) {
     let (w, h) = bake_dimensions(ctx.span_u, ctx.span_v, full);
-    // Normal and specular maps carry smooth lighting info: capping them at 1024 (full) / 512
-    // (editor) cuts PBO size dramatically while keeping crisp surface shading.
-    let n_max = if full { 1024 } else { 512 };
+    // Normal and specular maps on flat asphalt carry low-frequency shading: capping them at 512
+    // cuts PBO size by 4x on _nohq/_sm while keeping crisp surface lighting.
+    let n_max = 512;
     let (nw, nh) = (w.min(n_max), h.min(n_max));
     let (sx, sy) = ((w / nw).max(1), (h / nh).max(1));
 
@@ -2191,31 +2233,55 @@ fn build_unified_mesh(j: &JunctionShape, outline: &[P]) -> (Vec<P>, Vec<[u32; 3]
 
     // Iteratively split long interior edges (> 2.6 m) so the mesh conforms smoothly to rolling
     // terrain without ever touching boundary edges or creating T-junctions.
-    let max_edge = 2.6;
-    let min_sep = APART + 0.08;
-    for _ in 0..400 {
-        // Build edge -> adjacent triangles map deterministically to identify interior edges cleanly.
-        let mut adj: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
-        for (ti, t) in tris.iter().enumerate() {
-            for e in 0..3 {
-                let (u, v) = (t[e], t[(e + 1) % 3]);
-                let key = if u < v { (u, v) } else { (v, u) };
-                adj.entry(key).or_default().push(ti);
+    // Maintain edge -> adjacent triangles incrementally (no Vec per edge, no full rebuild per step).
+    let max_edge_sq = 2.6 * 2.6;
+    let min_sep_sq = (APART + 0.08) * (APART + 0.08);
+    let edge_key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
+    let mut adj: BTreeMap<(u32, u32), (usize, Option<usize>)> = BTreeMap::new();
+    let add_adj = |adj: &mut BTreeMap<(u32, u32), (usize, Option<usize>)>, a: u32, b: u32, ti: usize| {
+        let key = edge_key(a, b);
+        adj.entry(key)
+            .and_modify(|e| {
+                if e.0 != ti && e.1.is_none() {
+                    e.1 = Some(ti);
+                }
+            })
+            .or_insert((ti, None));
+    };
+    let replace_adj = |adj: &mut BTreeMap<(u32, u32), (usize, Option<usize>)>, a: u32, b: u32, old_t: usize, new_t: usize| {
+        if let Some(e) = adj.get_mut(&edge_key(a, b)) {
+            if e.0 == old_t {
+                e.0 = new_t;
+            } else if e.1 == Some(old_t) {
+                e.1 = Some(new_t);
             }
         }
+    };
+    for (ti, t) in tris.iter().enumerate() {
+        for e in 0..3 {
+            add_adj(&mut adj, t[e], t[(e + 1) % 3], ti);
+        }
+    }
+    for _ in 0..400 {
         let best = adj
             .iter()
-            .filter(|(_, list)| list.len() == 2)
-            .filter_map(|(&(u, v), list)| {
-                let l = len(sub(pts[v as usize], pts[u as usize]));
-                if l <= max_edge {
+            .filter_map(|(&(u, v), &(t0, t1_opt))| {
+                let t1 = t1_opt?;
+                let du = pts[v as usize][0] - pts[u as usize][0];
+                let dv = pts[v as usize][1] - pts[u as usize][1];
+                let l_sq = du * du + dv * dv;
+                if l_sq <= max_edge_sq {
                     return None;
                 }
-                let mid = mul(add(pts[u as usize], pts[v as usize]), 0.5);
-                if pts.iter().any(|q| len(sub(*q, mid)) < min_sep) {
+                let mid = [(pts[u as usize][0] + pts[v as usize][0]) * 0.5, (pts[u as usize][1] + pts[v as usize][1]) * 0.5];
+                if pts.iter().any(|q| {
+                    let dx = q[0] - mid[0];
+                    let dy = q[1] - mid[1];
+                    dx * dx + dy * dy < min_sep_sq
+                }) {
                     return None;
                 }
-                Some((l, u, v, list[0], list[1], mid))
+                Some((l_sq, u, v, t0, t1, mid))
             })
             .max_by(|a, b| a.0.total_cmp(&b.0));
 
@@ -2227,10 +2293,22 @@ fn build_unified_mesh(j: &JunctionShape, outline: &[P]) -> (Vec<P>, Vec<[u32; 3]
         let make_tri = |a: u32, b: u32, c: u32| {
             if cross(sub(pts[b as usize], pts[a as usize]), sub(pts[c as usize], pts[a as usize])) >= 0.0 { [a, b, c] } else { [a, c, b] }
         };
+        let t2 = tris.len();
+        let t3 = t2 + 1;
         tris[t0] = make_tri(u, mid_id, c0);
         tris[t1] = make_tri(v, mid_id, c1);
         tris.push(make_tri(mid_id, v, c0));
         tris.push(make_tri(mid_id, u, c1));
+
+        adj.remove(&edge_key(u, v));
+        // Outer edges `(v, c0)` and `(u, c1)` moved from `t0`/`t1` to `t2`/`t3`.
+        replace_adj(&mut adj, v, c0, t0, t2);
+        replace_adj(&mut adj, u, c1, t1, t3);
+        // Four new interior edges meeting at `mid_id`.
+        adj.insert(edge_key(u, mid_id), (t0, Some(t3)));
+        adj.insert(edge_key(v, mid_id), (t1, Some(t2)));
+        adj.insert(edge_key(mid_id, c0), (t0, Some(t2)));
+        adj.insert(edge_key(mid_id, c1), (t1, Some(t3)));
     }
 
     // Two passes of Delaunay edge flips on interior edges to eliminate skinny triangles.
@@ -2461,20 +2539,19 @@ pub(super) fn end_cap(
     let mut materials: Vec<(String, String)> = Vec::new();
 
     let (tex_path, mat_path, use_cap_uv) = if let (Some(_t), Some(src)) = (textures, src) {
-        // Match the source road texture's native resolution (512..1024) so the cap is just as
-        // crisp as the connecting road strip in both the editor preview and the built map.
-        let side = (src.colour.w as u32).clamp(512, 1024);
+        // 512 px over the 6.25 m cap gives ~82 px/m (4x smaller in PBO than 1024 px).
+        let side = (src.colour.w as u32).clamp(256, 512);
         // Inset the mesh's v range by 2 texels so GL_REPEAT bilinear filtering at the cut never
         // wraps around and blends with the alpha=0 tip on the opposite edge of the texture.
         let pad = 2.0 / side as f64;
         let v_span_uv = 1.0 - 2.0 * pad;
         let folder = format!("{}\\{MODEL_FOLDER}", map_id.to_ascii_lowercase());
-        // Keep v phase accurate to 1/512 (~1.5 cm) so texture features align across the cut.
-        let phase_q = (v_join.rem_euclid(1.0) * 512.0).round() as i32 & 511;
-        let len_q = (cap_len * 8.0).round() as i32;
+        // Quantise v phase to 32 buckets so dead ends of the same road type share cap textures.
+        let phase_q = (v_join.rem_euclid(1.0) * 32.0).round() as i32 & 31;
+        let len_q = (cap_len * 4.0).round() as i32;
         let w_q = (width * 4.0).round() as i32;
-        let key = format!("endcap3|{side}|{w_q}|{len_q}|{phase_q}|{}|{}", u8::from(decreasing), u8::from(style.paved));
-        let v_start = phase_q as f64 / 512.0;
+        let key = format!("endcap4|{side}|{w_q}|{len_q}|{phase_q}|{}|{}", u8::from(decreasing), u8::from(style.paved));
+        let v_start = phase_q as f64 / 32.0;
         let dv_per_uv = dv_span.abs() / v_span_uv;
         let v_at_0 = if decreasing {
             v_start + dv_span - pad * dv_per_uv
@@ -2532,6 +2609,11 @@ pub(super) fn end_cap(
                     let join_lock = smoothstep(0.10, 0.22, t);
                     let alpha_mult = (1.0 - join_lock) + join_lock * (raw_fade * tip_clear);
                     px_val[3] = (px_val[3] * alpha_mult as f32).clamp(0.0, 255.0);
+                    if px_val[3] < 0.5 && t > 0.96 {
+                        px_val[0] = 0.0;
+                        px_val[1] = 0.0;
+                        px_val[2] = 0.0;
+                    }
                 }
 
                 [

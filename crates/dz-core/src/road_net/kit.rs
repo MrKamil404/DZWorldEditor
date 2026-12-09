@@ -37,6 +37,26 @@
 //! A part may also be a P3D model as Object Builder saves it (MLOD): its LODs are kept, and what
 //! it lacks is made (`model_import::adopt`).
 //!
+//! A track kit has these:
+//!
+//! - `track`: a length of railway track with its ballast, laid along z, drawn with the ground at
+//!   height 0; its road ends (LB, PB at the start, LE, PE at the end) say only where it begins
+//!   and ends. Tracks are laid one after another along the railway, bent and stretched the same
+//!   way, and follow the ground; level across. What is lower than 0 goes into the ground, so its
+//!   ballast should reach about a metre down. The highest points near its middle are the tops of
+//!   its rails (`Manifest::gauge`, `Manifest::rails`).
+//! - `buffer` (may be left out): a buffer stop, drawn standing on the end of a track that comes
+//!   from -z and ends at z = 0. One stands at each free end of a railway that asks for a buffer
+//!   stop.
+//! - `crossing` (may be left out): a level crossing, drawn like a track with the ground at 0 and
+//!   its boards as high as the tops of the rails. Laid on the track where a road crosses the
+//!   railway, stretched to the road's width. The track keeps its height there, as at real
+//!   crossings: the editor brings the road up to the rails, level to `rail::deck_half` from the
+//!   middle of the track and down from there at a gentle slope. Without it the editor makes
+//!   concrete or timber slabs.
+//! - `deck` (may be left out): the track as it lies on a bridge or in a tunnel, without ballast,
+//!   with the deck at 0. Without it the editor lays its own sleepers and rails there.
+//!
 //! A kit is one file, `<name>-<hash>.dzkit`, kept in the user's library and copied into the
 //! project (`pictures::keep`, folder `kits\`) when a bridge or tunnel takes it. They name it as
 //! `kit:<file name>`; versions that do not know kits make such a bridge of beams and such a
@@ -47,12 +67,14 @@
 
 use super::junction::Image;
 use super::structure::{beam_corners, steps, up, Builder, Ground, Run, Skin, V};
-use super::{Layout, Piece, RoadNet};
+use super::{fnv, Layout, Piece, RoadNet};
 use crate::model_import::{self, hull, p3d};
 use anyhow::{bail, Context, Result};
 use forest_core::mlod::{self, Lod, Model};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -63,14 +85,24 @@ pub const DIR: &str = "kits";
 /// How a bridge or tunnel names its kit: `kit:<file name>`.
 pub const PREFIX: &str = "kit:";
 /// What kits are for: id, name and their parts, the first of which a kit cannot be without.
-pub const KINDS: &[(&str, &str, &[&str])] = &[("bridge", "Bridge", &["span", "end", "pier", "tower"]), ("tunnel", "Tunnel", &["tube", "portal"])];
+pub const KINDS: &[(&str, &str, &[&str])] = &[
+    ("bridge", "Bridge", &["span", "end", "pier", "tower"]),
+    ("tunnel", "Tunnel", &["tube", "portal"]),
+    ("track", "Track", &["track", "buffer", "crossing", "deck"]),
+    ("underground", "Underground", &["corridor", "portal", "end"]),
+];
 
-/// The parts of a kit of `kind` (`bridge` or `tunnel`).
+/// The parts of a kit of `kind` (`bridge`, `tunnel` or `track`).
 pub fn roles(kind: &str) -> &'static [&'static str] {
     KINDS.iter().find(|k| k.0 == kind).unwrap_or(&KINDS[0]).2
 }
 
-/// The part a kit of `kind` is laid of again and again: the span or the tube.
+/// One of `KINDS` for what a kit says it is: a bridge when it says nothing it knows.
+pub fn kind_of(kind: &str) -> &'static str {
+    KINDS.iter().find(|k| k.0 == kind).map_or("bridge", |k| k.0)
+}
+
+/// The part a kit of `kind` is laid of again and again: the span, the tube or the track.
 pub fn main_part(kind: &str) -> &'static str {
     roles(kind)[0]
 }
@@ -115,6 +147,8 @@ impl Source {
 /// The narrowest and widest road a part may have before the kit warns that its model is most
 /// likely not in metres, m.
 const WIDEST: (f32, f32) = (2.5, 40.0);
+/// The narrowest and widest a track's rails may be apart before the kit warns the same, m.
+const GAUGES: (f32, f32) = (0.5, 2.2);
 /// The lowest a tube may be over its road before the kit warns the same, m.
 const LOWEST_TUBE: f32 = 3.5;
 
@@ -161,6 +195,16 @@ pub struct Manifest {
     /// one, as halves of the road's width to the left and metres over the road.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub outline: Vec<[f32; 2]>,
+    /// Of a track kit: how far apart the middles of its rails are, m.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub gauge: f32,
+    /// Of a track kit: how high the tops of its rails are over where it lies, m.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub rails: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 impl Manifest {
@@ -168,13 +212,21 @@ impl Manifest {
     pub fn tunnel(&self) -> bool {
         self.kind == "tunnel"
     }
-    /// What it is for: `bridge` or `tunnel`.
+    /// Whether it is a kit of railway tracks.
+    pub fn track(&self) -> bool {
+        self.kind == "track"
+    }
+    /// Whether it is a kit of underground passages (caves, mines, adits, bunkers).
+    pub fn underground(&self) -> bool {
+        self.kind == "underground"
+    }
+    /// What it is for: `bridge`, `tunnel` or `track`.
     pub fn kind(&self) -> &'static str {
-        if self.tunnel() { "tunnel" } else { "bridge" }
+        kind_of(&self.kind)
     }
     /// Whether its bridges hang from cables between towers.
     pub fn suspended(&self) -> bool {
-        !self.tunnel() && self.sources.contains_key("tower")
+        self.kind() == "bridge" && self.sources.contains_key("tower")
     }
 }
 
@@ -192,12 +244,21 @@ pub struct Kit {
 fn share(kit: &mut Kit) {
     let mut moved: HashMap<String, String> = HashMap::new();
     let mut kept: Vec<(String, Arc<Image>)> = Vec::new();
+    let mut by_hash: HashMap<(u32, u32, u64), Vec<usize>> = HashMap::new();
     for (path, image) in std::mem::take(&mut kit.pictures) {
-        match kept.iter().find(|(_, k)| k.width == image.width && k.height == image.height && k.rgba == image.rgba) {
-            Some((first, _)) => {
-                moved.insert(path, first.clone());
+        let key = (image.width, image.height, fnv(&image.rgba));
+        let found = by_hash
+            .get(&key)
+            .and_then(|idxs| idxs.iter().copied().find(|&i| kept[i].1.rgba == image.rgba));
+        match found {
+            Some(i) => {
+                moved.insert(path, kept[i].0.clone());
             }
-            None => kept.push((path, image)),
+            None => {
+                let idx = kept.len();
+                kept.push((path, image));
+                by_hash.entry(key).or_default().push(idx);
+            }
         }
     }
     kit.pictures = kept;
@@ -269,7 +330,7 @@ impl Kit {
 
     /// The same from what the files hold: role, file and what it holds.
     pub fn from_parts(name: &str, kind: &str, parts: &[(String, String, Source)], settings: &Settings, root: Option<&Path>) -> Result<Kit> {
-        let kind = if kind == "tunnel" { "tunnel" } else { "bridge" };
+        let kind = kind_of(kind);
         let main = main_part(kind);
         let scale = if settings.scale.is_finite() && settings.scale > 0.0 { settings.scale } else { 1.0 };
         let scaled: Vec<(String, String, Source)>;
@@ -299,33 +360,39 @@ impl Kit {
         let Some((_, _, first)) = parts.iter().find(|s| s.0 == main) else { bail!("A {kind} kit needs a {main}") };
         // All parts turned as the main one is, so they stay where they were drawn.
         let turn = match first {
-            Source::Scene(s) => p3d::across(s, kind == "tunnel"),
-            Source::Mlod(m) => model_import::adopt::across(m, kind == "tunnel"),
+            Source::Scene(s) => p3d::across(s, matches!(kind, "tunnel" | "underground")),
+            Source::Mlod(m) => model_import::adopt::across(m, matches!(kind, "tunnel" | "underground")),
         };
         let mut kit = Kit { manifest: Manifest { name: name.into(), kind: kind.into(), settings: settings.clone(), ..Default::default() }, ..Default::default() };
-        for (role, file, source) in parts {
-            let o = p3d::Options {
-                folder: FOLDER.into(),
-                name: role.clone(),
-                road: role != "pier" && role != "tower",
-                surface: settings.surface.clone(),
-                penetration: settings.penetration.clone(),
-                normal_directx: settings.normal_directx,
-                lods: settings.lods,
-                turn: Some(turn),
-                inside: kind == "tunnel",
-                ..Default::default()
-            };
-            let built = match source {
-                Source::Scene(scene) => p3d::build(scene, &o),
-                Source::Mlod(m) => model_import::adopt::adopt(m.clone(), &o, root),
-            }
-            .with_context(|| format!("{role}: {file}"))?;
+        let built_parts: Vec<(String, String, p3d::Built)> = parts
+            .par_iter()
+            .map(|(role, file, source)| {
+                let o = p3d::Options {
+                    folder: FOLDER.into(),
+                    name: role.clone(),
+                    road: !matches!(role.as_str(), "pier" | "tower" | "buffer") && !(kind == "underground" && role == "end"),
+                    surface: settings.surface.clone(),
+                    penetration: settings.penetration.clone(),
+                    normal_directx: settings.normal_directx,
+                    lods: settings.lods,
+                    turn: Some(turn),
+                    inside: matches!(kind, "tunnel" | "underground"),
+                    ..Default::default()
+                };
+                let built = match source {
+                    Source::Scene(scene) => p3d::build(scene, &o),
+                    Source::Mlod(m) => model_import::adopt::adopt(m.clone(), &o, root),
+                }
+                .with_context(|| format!("{role}: {file}"))?;
+                Ok((role.clone(), file.clone(), built))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for (role, file, built) in built_parts {
             kit.manifest.warnings.extend(built.warnings.iter().map(|w| format!("{role}: {w}")));
-            kit.manifest.sources.insert(role.clone(), file.clone());
+            kit.manifest.sources.insert(role.clone(), file);
             kit.pictures.extend(built.pictures);
             kit.materials.extend(built.materials);
-            kit.parts.insert(role.clone(), built.model);
+            kit.parts.insert(role, built.model);
         }
         share(&mut kit);
         let span = ends(&kit.parts[main]).with_context(|| format!("The {main} has no road ends"))?;
@@ -334,21 +401,38 @@ impl Kit {
         }
         // A road this narrow or wide is most likely of a model not made in metres.
         let wide = span.half * 2.0;
-        if !(WIDEST.0..=WIDEST.1).contains(&wide) {
+        kit.manifest.level = (span.start[1] + span.end[1]) * 0.5;
+        if kind == "track" {
+            // Track parts are drawn with the ground at 0.
+            kit.manifest.level = 0.0;
+            let (gauge, rails) = rails(&kit.parts[main], 0.0).context("The track has no rails over where it lies")?;
+            kit.manifest.gauge = gauge;
+            kit.manifest.rails = rails;
+            if !(GAUGES.0..=GAUGES.1).contains(&gauge) {
+                let set = scale * 1.5 / gauge.max(0.01);
+                kit.manifest.warnings.push(format!("The rails of the track are {gauge:.2} m apart, so the model is most likely not in metres: set the Scale to about {set:.2} for rails 1.5 m apart"));
+            }
+        } else if kind == "underground" {
+            if !(1.5..=WIDEST.1).contains(&wide) {
+                let set = scale * 4.0 / wide.max(0.01);
+                kit.manifest.warnings.push(format!("The floor of the {main} is {wide:.1} m wide, so the model is most likely not in metres: set the Scale to about {set:.2} for a passage 4 m wide"));
+            }
+        } else if !(WIDEST.0..=WIDEST.1).contains(&wide) {
             let set = scale * 7.0 / wide.max(0.01);
             kit.manifest.warnings.push(format!("The road of the {main} is {wide:.1} m wide, so the model is most likely not in metres: set the Scale to about {set:.2} for a road 7 m wide"));
         }
-        kit.manifest.level = (span.start[1] + span.end[1]) * 0.5;
         kit.manifest.half = span.half.max(0.5);
-        if kit.manifest.tunnel() {
+        if kit.manifest.tunnel() || kit.manifest.underground() {
             kit.manifest.outline = outline(&kit.parts[main], kit.manifest.level, kit.manifest.half);
             if kit.manifest.outline.len() < 3 {
-                bail!("The tube has nothing over its road");
+                bail!("The {main} has nothing over its floor");
             }
             let high = kit.manifest.outline.iter().map(|p| p[1]).fold(0.0, f32::max);
-            if high < LOWEST_TUBE && (WIDEST.0..=WIDEST.1).contains(&wide) {
-                let set = scale * 6.0 / high.max(0.01);
-                kit.manifest.warnings.push(format!("The tube is only {high:.1} m high over its road, so the model is most likely not in metres: set the Scale to about {set:.2} for a tube 6 m high"));
+            let min_h = if kit.manifest.underground() { 2.0 } else { LOWEST_TUBE };
+            if high < min_h && (1.5..=WIDEST.1).contains(&wide) {
+                let want = if kit.manifest.underground() { 3.5 } else { 6.0 };
+                let set = scale * want / high.max(0.01);
+                kit.manifest.warnings.push(format!("The {main} is only {high:.1} m high over its floor, so the model is most likely not in metres: set the Scale to about {set:.2} for {want:.0} m high"));
             }
         }
         Ok(kit)
@@ -360,14 +444,23 @@ impl Kit {
         let manifest = serde_json::to_vec(&self.manifest).unwrap_or_default();
         out.extend((manifest.len() as u32).to_le_bytes());
         out.extend(manifest);
-        let mut entries: Vec<(String, Vec<u8>)> = self.parts.iter().map(|(role, m)| (format!("{role}.p3d"), m.write())).collect();
-        for (path, image) in &self.pictures {
-            let mut png = Vec::new();
-            if let Some(i) = image::RgbaImage::from_raw(image.width, image.height, image.rgba.clone()) {
-                let _ = i.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
-            }
-            entries.push((path.clone(), png));
-        }
+        let parts_vec: Vec<(&String, &Model)> = self.parts.iter().collect();
+        let mut entries: Vec<(String, Vec<u8>)> = parts_vec
+            .into_par_iter()
+            .map(|(role, m)| (format!("{role}.p3d"), m.write()))
+            .collect();
+        let encoded_pics: Vec<(String, Vec<u8>)> = self
+            .pictures
+            .par_iter()
+            .map(|(path, image)| {
+                let mut png = Vec::new();
+                if let Some(i) = image::RgbaImage::from_raw(image.width, image.height, image.rgba.clone()) {
+                    let _ = i.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+                }
+                (path.clone(), png)
+            })
+            .collect();
+        entries.extend(encoded_pics);
         entries.extend(self.materials.iter().map(|(path, text)| (path.clone(), text.as_bytes().to_vec())));
         out.extend((entries.len() as u32).to_le_bytes());
         for (name, data) in entries {
@@ -389,6 +482,20 @@ impl Kit {
         Ok(serde_json::from_slice(r.take(n)?)?)
     }
 
+    /// Reads only the manifest header from a `.dzkit` file without loading its images or models.
+    pub fn manifest_from_file(path: &Path) -> Result<Manifest> {
+        let mut f = std::fs::File::open(path)?;
+        let mut hdr = [0u8; 12];
+        f.read_exact(&mut hdr)?;
+        if &hdr[..8] != MAGIC {
+            bail!("Not a kit of this version");
+        }
+        let n = u32::from_le_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]) as usize;
+        let mut buf = vec![0u8; n];
+        f.read_exact(&mut buf)?;
+        Ok(serde_json::from_slice(&buf)?)
+    }
+
     /// The kit in the bytes of its file, its pictures no bigger than `most` on a side.
     pub fn from_bytes(bytes: &[u8], most: u32) -> Result<Kit> {
         let manifest = Kit::manifest(bytes)?;
@@ -396,20 +503,47 @@ impl Kit {
         r.take(8)?;
         let n = r.u32()? as usize;
         r.take(n)?;
-        let mut kit = Kit { manifest, ..Default::default() };
-        for _ in 0..r.u32()? {
+        let count = r.u32()? as usize;
+        let mut raw_entries: Vec<(String, &[u8])> = Vec::with_capacity(count);
+        for _ in 0..count {
             let n = r.u16()? as usize;
             let name = String::from_utf8_lossy(r.take(n)?).to_string();
             let n = r.u32()? as usize;
             let data = r.take(n)?;
-            let lower = name.to_ascii_lowercase();
-            if let Some(role) = lower.strip_suffix(".p3d") {
-                kit.parts.insert(role.to_string(), Model::read(data).map_err(anyhow::Error::msg).with_context(|| name.clone())?);
-            } else if lower.ends_with(".paa") {
-                let image = model_import::decode_image(data).with_context(|| name.clone())?;
-                kit.pictures.push((name, smaller(image, most)));
-            } else if lower.ends_with(".rvmat") {
-                kit.materials.push((name, String::from_utf8_lossy(data).to_string()));
+            raw_entries.push((name, data));
+        }
+        enum Decoded {
+            Part(String, Model),
+            Pic(String, Arc<Image>),
+            Mat(String, String),
+            Skip,
+        }
+        let decoded: Vec<Decoded> = raw_entries
+            .into_par_iter()
+            .map(|(name, data)| {
+                let lower = name.to_ascii_lowercase();
+                if let Some(role) = lower.strip_suffix(".p3d") {
+                    let m = Model::read(data).map_err(anyhow::Error::msg).with_context(|| name.clone())?;
+                    Ok(Decoded::Part(role.to_string(), m))
+                } else if lower.ends_with(".paa") {
+                    let image = model_import::decode_image(data).with_context(|| name.clone())?;
+                    Ok(Decoded::Pic(name, smaller(image, most)))
+                } else if lower.ends_with(".rvmat") {
+                    Ok(Decoded::Mat(name, String::from_utf8_lossy(data).to_string()))
+                } else {
+                    Ok(Decoded::Skip)
+                }
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut kit = Kit { manifest, ..Default::default() };
+        for entry in decoded {
+            match entry {
+                Decoded::Part(role, m) => {
+                    kit.parts.insert(role, m);
+                }
+                Decoded::Pic(name, img) => kit.pictures.push((name, img)),
+                Decoded::Mat(name, text) => kit.materials.push((name, text)),
+                Decoded::Skip => {}
             }
         }
         let main = main_part(kit.manifest.kind());
@@ -493,11 +627,12 @@ pub fn name_in(kind: &str) -> Option<&str> {
     kind.strip_prefix(PREFIX).filter(|n| !n.is_empty())
 }
 
-/// The kits the bridges and tunnels of a network take, by their name in the project.
+/// The kits the bridges, tunnels and railways of a network take, by their name in the project.
 pub fn used(net: &RoadNet) -> BTreeSet<String> {
     let bridges = net.edges.iter().filter_map(|e| e.bridge.as_ref()).map(|b| b.kind.as_str());
     let tunnels = net.edges.iter().filter_map(|e| e.tunnel.as_ref()).map(|t| t.kind.as_str());
-    bridges.chain(tunnels).filter_map(name_in).map(str::to_string).collect()
+    let tracks = net.edges.iter().filter_map(|e| e.rail.as_ref()).map(|r| r.kit.as_str());
+    bridges.chain(tunnels).chain(tracks).filter_map(name_in).map(str::to_string).collect()
 }
 
 /// The kits in the library folder `dir`: their file names and what they are, by name.
@@ -507,7 +642,7 @@ pub fn library(dir: &Path) -> Vec<(String, Manifest)> {
         .flatten()
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case(EXTENSION)))
-        .filter_map(|e| Some((e.file_name().to_string_lossy().to_string(), Kit::manifest(&std::fs::read(e.path()).ok()?).ok()?)))
+        .filter_map(|e| Some((e.file_name().to_string_lossy().to_string(), Kit::manifest_from_file(&e.path()).ok()?)))
         .collect();
     out.sort_by(|a, b| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()).then(a.0.cmp(&b.0)));
     out
@@ -519,6 +654,34 @@ pub fn save_to_library(kit: &Kit, dir: &Path) -> Result<String> {
     let name = kit.keep(&mut files);
     std::fs::create_dir_all(dir)?;
     crate::fsutil::atomic_write(&dir.join(&name), &files[&name])?;
+    Ok(name)
+}
+
+/// A kit's name as a file may be called.
+pub fn file_stem(name: &str) -> String {
+    let stem: String = name.trim().chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+    if stem.is_empty() { "kit".into() } else { stem }
+}
+
+/// Saves the kit file `name` of the library folder `dir` as `to`, to give to others.
+pub fn export(dir: &Path, name: &str, to: &Path) -> Result<()> {
+    let bytes = std::fs::read(dir.join(name)).with_context(|| name.to_string())?;
+    crate::fsutil::atomic_write(to, &bytes).with_context(|| to.display().to_string())
+}
+
+/// Adds the kit file `from` (made by someone else, called whatever it is) to the library folder
+/// `dir`, once it is known to be a whole kit; gives its file name in the library, which is after
+/// its name and contents, so the same kit imported twice is there once.
+pub fn import(from: &Path, dir: &Path) -> Result<String> {
+    let bytes = std::fs::read(from)?;
+    let kit = Kit::from_bytes(&bytes, 16)?;
+    let mut files = crate::pictures::Pictures::new();
+    let name = crate::pictures::keep(&mut files, &kit.manifest.name, EXTENSION, bytes);
+    let to = dir.join(&name);
+    if !to.is_file() {
+        std::fs::create_dir_all(dir)?;
+        crate::fsutil::atomic_write(&to, &files[&name])?;
+    }
     Ok(name)
 }
 
@@ -537,6 +700,12 @@ pub fn take_from_library(pictures: &mut crate::pictures::Pictures, dir: &Path, n
 /// `kind` or of `kit`, to show what it looks like: its models, standing around the middle of
 /// the map. A kit says itself whether it is a bridge or a tunnel.
 pub fn sample(tunnel: bool, kind: &str, kit: Option<Arc<Kit>>) -> Vec<Piece> {
+    if let Some(k) = kit.as_ref().filter(|k| k.manifest.track()) {
+        return track_sample(k.clone());
+    }
+    if let Some(k) = kit.as_ref().filter(|k| k.manifest.underground()) {
+        return crate::underground::kit_sample(k.clone());
+    }
     let tunnel = kit.as_ref().map_or(tunnel, |k| k.manifest.tunnel());
     let (length, depth) = match &kit {
         Some(k) => {
@@ -591,6 +760,31 @@ pub fn sample(tunnel: bool, kind: &str, kit: Option<Arc<Kit>>) -> Vec<Piece> {
     super::pieces(&net, &styles, Some(&textures), &ground, "sample").into_iter().filter(|p| p.height.is_some()).collect()
 }
 
+/// A railway on flat ground made of the track kit `kit`, to show what it looks like: a line with
+/// a track leaving it at a switch, a road crossing both and buffer stops at the ends.
+fn track_sample(kit: Arc<Kit>) -> Vec<Piece> {
+    let long = kit.parts.get("track").and_then(ends).map_or(0.0, |e| (e.end[2] - e.start[2]) as f64);
+    let length = (long * 4.0).clamp(60.0, 200.0);
+    let cells = ((length + 24.0) / 4.0).ceil().max(64.0) as usize;
+    let h = crate::terrain::Heightmap::new(cells, 16, 4.0, 50.0);
+    let mut net = RoadNet::default();
+    let x = |k: f64| (8.0 + length * k) as f32;
+    let [a, s, b, c] = [[x(0.0), 20.0], [x(0.3), 20.0], [x(1.0), 20.0], [x(1.0), 34.0]].map(|p| net.add_node(p));
+    for (from, to) in [(a, s), (s, b), (s, c)] {
+        net.connect(from, to, "Rail_Track");
+    }
+    let [r1, r2] = [[x(0.7), 4.0], [x(0.7), 56.0]].map(|p| net.add_node(p));
+    net.connect(r1, r2, "asf3");
+    let textures = super::junction::Textures::new(Path::new(""));
+    textures.put_kit("sample", kit);
+    for e in net.edges.iter_mut().filter(|e| super::rail::is_rail(&e.family)) {
+        e.rail = Some(super::rail::Rail { kit: format!("{PREFIX}sample"), buffer_stop: true, ..super::rail::Rail::for_family("Rail_Track") });
+    }
+    let styles = super::styles(None, &net);
+    let ground = Ground::around(&net, &super::layout(&net, &styles), &h);
+    super::pieces(&net, &styles, Some(&textures), &ground, "sample").into_iter().filter(|p| p.height.is_some()).collect()
+}
+
 /// How the parts of a kit are laid along one bridge or tunnel.
 pub struct Laying<'a> {
     pub run: &'a Run,
@@ -613,6 +807,9 @@ pub struct Laying<'a> {
     pub house: bool,
     /// Where along it the towers of a bridge hanging from cables stand, m.
     pub towers: Vec<f64>,
+    /// Of a track: how high it lies along it, the same all the way across. `None` lays parts
+    /// on the road of the run.
+    pub track: Option<&'a dyn Fn(f64) -> f64>,
 }
 
 impl Laying<'_> {
@@ -639,14 +836,18 @@ fn across(own: f64, half: f64, beside: Option<f64>, x: f64) -> f64 {
 #[allow(clippy::too_many_arguments)]
 fn line_up(kit: &Kit, middle: &str, end: &str, from: f64, to: f64, tag: &str, l: &Laying, out: &mut Vec<Piece>) -> Vec<f64> {
     let Some((mid, me)) = kit.parts.get(middle).and_then(|m| Some((m, ends(m)?))) else { return Vec::new() };
-    let level = kit.manifest.level as f64 + l.sink;
+    // The ends are drawn at the height of the middle part's road; parts of tracks on the ground at 0.
+    let level = if kit.manifest.track() { 0.0 } else { (me.start[1] + me.end[1]) as f64 * 0.5 } + l.sink;
     let across = |x: f32| l.across(kit, x);
     let mut lay_part = |model: &Model, place: &dyn Fn([f32; 3]) -> V| {
         if let Some(p) = placed(model, place, kit, tag, l) {
             out.push(p);
         }
     };
-    let floor = |t: f64, d: f64| l.run.floor(l.lay, l.ground, t, d.clamp(-l.half, l.half));
+    let floor = |t: f64, d: f64| match l.track {
+        Some(height) => height(t),
+        None => l.run.floor(l.lay, l.ground, t, d.clamp(-l.half, l.half)),
+    };
     let point = |t: f64, d: f64, y: f64| up(l.run.beside(l.lay, t, d), y);
     let length = to - from;
 
@@ -864,12 +1065,154 @@ pub fn cables(kit: &Kit, l: &Laying, out: &mut Builder, steel: Skin, concrete: S
     }
 }
 
+/// The models of a railway made of `kit` (whose file is called `name`) from `from` to `to` along
+/// its run: its `part` (`track`, `crossing` or `deck`) one after another, stretched so a whole
+/// number of them fills it.
+pub fn track(kit: &Kit, name: &str, l: &Laying, part: &str, from: f64, to: f64) -> Vec<Piece> {
+    let tag = format!("k{:08x}", super::fnv(name.as_bytes()) as u32);
+    let mut out = Vec::new();
+    line_up(kit, part, "", from, to, &tag, l, &mut out);
+    out
+}
+
+/// The buffer stop of a railway made of `kit` at its start (or its end, `at_end`), as it is: not
+/// stretched, turned to face along the track.
+pub fn buffer(kit: &Kit, name: &str, l: &Laying, at_end: bool) -> Option<Piece> {
+    let tag = format!("k{:08x}", super::fnv(name.as_bytes()) as u32);
+    let part = kit.parts.get("buffer")?;
+    let level = kit.manifest.level as f64 + l.sink;
+    let height = |t: f64| match l.track {
+        Some(h) => h(t.clamp(0.0, l.run.length)),
+        None => l.run.floor(l.lay, l.ground, t, 0.0),
+    };
+    let (end, way) = if at_end { (l.run.length, 1.0) } else { (0.0, -1.0) };
+    placed(
+        part,
+        &|p| {
+            let t = end + way * p[2] as f64;
+            up(l.run.beside(l.lay, t, -way * l.across(kit, p[0])), height(t) + p[1] as f64 - level)
+        },
+        kit,
+        &tag,
+        l,
+    )
+}
+
+/// How far apart the rails of the track `part` of `kit` are and how high their tops are over
+/// where it lies, m.
+pub fn rails_of(kit: &Kit, part: &str) -> Option<(f64, f64)> {
+    rails(kit.parts.get(part)?, kit.manifest.level).map(|(g, r)| (g as f64, r as f64))
+}
+
+/// How far apart the middles of the rails of a track are and how high their tops are over
+/// `level`: the highest points near its middle, and the others as high.
+fn rails(m: &Model, level: f32) -> Option<(f32, f32)> {
+    let near: Vec<[f32; 3]> = m.visual()?.points.iter().map(|p| p.0).filter(|p| (0.2..1.6).contains(&p[0].abs())).collect();
+    let top = near.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+    let heads: Vec<f32> = near.iter().filter(|p| p[1] > top - 0.03).map(|p| p[0].abs()).collect();
+    if heads.is_empty() || top <= level {
+        return None;
+    }
+    Some((heads.iter().sum::<f32>() / heads.len() as f32 * 2.0, top - level))
+}
+
 /// The models of the tube of one tunnel made of `kit` (whose file is called `name`), from `from`
 /// to `to` along its road: its portals at both ends and tubes between them.
 pub fn tunnel(kit: &Kit, name: &str, l: &Laying, from: f64, to: f64) -> Vec<Piece> {
     let tag = format!("k{:08x}", super::fnv(name.as_bytes()) as u32);
     let mut out = Vec::new();
     line_up(kit, "tube", "portal", from, to, &tag, l, &mut out);
+    out
+}
+
+/// Lays an underground kit (`corridor`, optional `portal` at open ends, optional `end` cap at
+/// closed ends) along an arbitrary 3D curve `frame(s) -> (pos_xz, forward_xz, floor_y)` of length
+/// `length`, writing textures/materials under `folder`.
+#[allow(clippy::too_many_arguments)]
+pub fn underground(
+    kit: &Kit,
+    name: &str,
+    folder: &str,
+    length: f64,
+    open_start: bool,
+    open_end: bool,
+    frame: &dyn Fn(f64) -> ([f64; 2], [f64; 2], f64),
+) -> Vec<Piece> {
+    let Some((mid, me)) = kit.parts.get("corridor").and_then(|m| Some((m, ends(m)?))) else { return Vec::new() };
+    let tag = format!("k{:08x}", super::fnv(name.as_bytes()) as u32);
+    let level = (me.start[1] + me.end[1]) as f64 * 0.5;
+    let dummy_run = Run::empty(length);
+    let dummy_lay = Layout::default();
+    let dummy_ground = Ground::default();
+    let l = Laying {
+        run: &dummy_run,
+        lay: &dummy_lay,
+        ground: &dummy_ground,
+        half: kit.manifest.half as f64,
+        beside: None,
+        sink: 0.0,
+        map: "hide".into(),
+        folder: folder.to_string(),
+        free: &|_| true,
+        house: true,
+        towers: Vec::new(),
+        track: None,
+    };
+    let at = |s: f64, across: f64, up_y: f64| -> V {
+        let (p, h, y) = frame(s.clamp(0.0, length));
+        let left = [-h[1], h[0]];
+        let extra = if s < 0.0 { s } else if s > length { s - length } else { 0.0 };
+        let q = [p[0] + h[0] * extra + left[0] * across, p[1] + h[1] * extra + left[1] * across];
+        up(q, y + up_y)
+    };
+    let mut out = Vec::new();
+    let mut from = 0.0;
+    let mut to = length;
+    if let Some((portal, pe)) = kit.parts.get("portal").and_then(|m| Some((m, ends(m)?))) {
+        let p_len = (pe.end[2] - pe.start[2]) as f64;
+        if p_len > 0.2 {
+            if open_start && to - from > p_len * 1.1 {
+                if let Some(p) = placed(portal, &|v| at(from + (v[2] - pe.start[2]) as f64, -(v[0] as f64), v[1] as f64 - level), kit, &tag, &l) {
+                    out.push(p);
+                }
+                from += p_len;
+            }
+            if open_end && to - from > p_len * 1.1 {
+                if let Some(p) = placed(portal, &|v| at(to - (v[2] - pe.start[2]) as f64, v[0] as f64, v[1] as f64 - level), kit, &tag, &l) {
+                    out.push(p);
+                }
+                to -= p_len;
+            }
+        }
+    }
+    let m_len = (me.end[2] - me.start[2]) as f64;
+    if m_len > 0.2 && to > from + 0.1 {
+        let n = ((to - from) / m_len).round().max(1.0) as usize;
+        let step = (to - from) / n as f64;
+        let scale = step / m_len;
+        for k in 0..n {
+            let s0 = from + k as f64 * step;
+            if let Some(p) = placed(mid, &|v| at(s0 + (v[2] - me.start[2]) as f64 * scale, -(v[0] as f64), v[1] as f64 - level), kit, &tag, &l) {
+                out.push(p);
+            }
+        }
+    }
+    if let Some(cap) = kit.parts.get("end") {
+        let cap_z0 = cap.visual().and_then(|v| v.points.iter().map(|p| p.0[2]).min_by(|a, b| a.total_cmp(b))).unwrap_or(0.0);
+        if !open_start {
+            if let Some(p) = placed(cap, &|v| at(-(v[2] - cap_z0) as f64, v[0] as f64, v[1] as f64 - level), kit, &tag, &l) {
+                out.push(p);
+            }
+        }
+        if !open_end {
+            if let Some(p) = placed(cap, &|v| at(length + (v[2] - cap_z0) as f64, -(v[0] as f64), v[1] as f64 - level), kit, &tag, &l) {
+                out.push(p);
+            }
+        }
+    }
+    for p in &mut out {
+        p.underground = true;
+    }
     out
 }
 
@@ -897,10 +1240,27 @@ fn placed(m: &Model, place: &dyn Fn([f32; 3]) -> V, kit: &Kit, tag: &str, l: &La
         Some(start) if start.eq_ignore_ascii_case(&format!("{FOLDER}\\")) => format!("{}\\{tag}_{}", l.folder, &path[FOLDER.len() + 1..]),
         _ => path.to_string(),
     };
-    let mut lods = Vec::new();
+    let mut lods = Vec::with_capacity(m.lods.len());
+    // Reuse convex-hull decomposition across GEOMETRY / VIEW / FIRE LODs when they share identical geometry.
+    let mut cached_solid: Option<(&Lod, Vec<(Vec<[f32; 3]>, Vec<[u32; 3]>)>)> = None;
     for (lod, pts) in m.lods.iter().zip(&world) {
         let solid = [mlod::LOD_GEOMETRY, mlod::LOD_VIEW, mlod::LOD_FIRE].iter().any(|r| (lod.resolution / r - 1.0).abs() < 0.01);
-        let mut out = if solid { solid_again(lod, pts, &local) } else { bent(lod, pts, place, &local) };
+        let mut out = if solid {
+            let reuse = cached_solid.as_ref().and_then(|(prev, parts)| {
+                (same_solid_geometry(prev, lod)).then_some(parts.as_slice())
+            });
+            match reuse {
+                Some(parts) => solid_from_parts(lod, parts),
+                None => {
+                    let parts = solid_parts(lod, pts, &local);
+                    let built = solid_from_parts(lod, &parts);
+                    cached_solid = Some((lod, parts));
+                    built
+                }
+            }
+        } else {
+            bent(lod, pts, place, &local)
+        };
         for f in &mut out.faces {
             f.texture = rename(&f.texture);
             f.material = rename(&f.material);
@@ -989,20 +1349,43 @@ fn cofactors(p: [f32; 3], at: V, place: &dyn Fn([f32; 3]) -> V) -> [V; 3] {
     [[ra[0], rb[0], rc[0]], [ra[1], rb[1], rc[1]], [ra[2], rb[2], rc[2]]]
 }
 
-/// A LOD of convex parts made again from where their points went, so each is still convex.
-fn solid_again(lod: &Lod, pts: &[V], local: &dyn Fn(&V) -> [f32; 3]) -> Lod {
+/// Checks whether two solid collision LODs have the exact same points and component selections.
+fn same_solid_geometry(a: &Lod, b: &Lod) -> bool {
+    if a.points.len() != b.points.len() {
+        return false;
+    }
+    if a.points.iter().zip(&b.points).any(|(p, q)| p.0 != q.0) {
+        return false;
+    }
+    let a_comps: Vec<_> = a.selections().filter(|(n, _)| n.to_ascii_lowercase().starts_with("component")).collect();
+    let b_comps: Vec<_> = b.selections().filter(|(n, _)| n.to_ascii_lowercase().starts_with("component")).collect();
+    let pts = a.points.len();
+    a_comps.len() == b_comps.len()
+        && a_comps.iter().zip(&b_comps).all(|((_, da), (_, db))| da.get(..pts) == db.get(..pts))
+}
+
+/// Computes convex hull parts for each `Component*` selection after placing points.
+fn solid_parts(lod: &Lod, pts: &[V], local: &dyn Fn(&V) -> [f32; 3]) -> Vec<(Vec<[f32; 3]>, Vec<[u32; 3]>)> {
     let mut parts = Vec::new();
-    let mut material = String::new();
     let points = lod.points.len();
     for (_, data) in lod.selections().filter(|(n, _)| n.to_ascii_lowercase().starts_with("component")) {
         let chosen: Vec<[f32; 3]> = (0..points).filter(|&i| data[i] != 0).map(|i| local(&pts[i])).collect();
-        if let Some(f) = lod.faces.iter().zip(&data[points..]).find(|(_, w)| **w != 0) {
-            material = f.0.material.clone();
-        }
         // A part flattened where it was put has no collision there.
         parts.extend(hull::hull(&chosen));
     }
-    let mut out = p3d::solid_lod(lod.resolution, &parts, &material);
+    parts
+}
+
+/// Builds a solid collision LOD from precomputed convex hull parts, preserving its own material, properties and mass.
+fn solid_from_parts(lod: &Lod, parts: &[(Vec<[f32; 3]>, Vec<[u32; 3]>)]) -> Lod {
+    let mut material = String::new();
+    let points = lod.points.len();
+    for (_, data) in lod.selections().filter(|(n, _)| n.to_ascii_lowercase().starts_with("component")) {
+        if let Some(f) = lod.faces.iter().zip(&data[points..]).find(|(_, w)| **w != 0) {
+            material = f.0.material.clone();
+        }
+    }
+    let mut out = p3d::solid_lod(lod.resolution, parts, &material);
     out.tags.extend(lod.tags.iter().filter(|(n, _)| n == "#Property#").cloned());
     let mass: f32 = lod.tags.iter().find(|(n, _)| n == "#Mass#").map_or(0.0, |(_, d)| d.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).sum());
     if mass > 0.0 {
@@ -1083,6 +1466,65 @@ pub(crate) mod tests {
         let pier = scene(&[("pier", [-2.0, 0.0, -0.5], [2.0, 3.6, 0.5])]);
         let scenes = [("span", span), ("end", end), ("pier", pier)].map(|(r, s)| (r.to_string(), format!("{r}.fbx"), s));
         Kit::from_scenes("Test bridge", "bridge", &scenes, &Settings::default()).unwrap()
+    }
+
+    /// A track kit of 6 m tracks: ballast from 1 m under the ground to 0.35 m over it, sleepers
+    /// and rails 1.5 m apart with their tops 0.65 m up; a buffer stop, a crossing of boards
+    /// 0.15 m high and a deck track.
+    pub(crate) fn test_track_kit() -> Kit {
+        let track = scene(&[
+            ("ballast", [-2.2, -1.0, 0.0], [2.2, 0.35, 6.0]),
+            ("sleepers", [-1.3, 0.35, 0.0], [1.3, 0.5, 6.0]),
+            ("rail_l", [-0.8, 0.5, 0.0], [-0.7, 0.65, 6.0]),
+            ("rail_r", [0.7, 0.5, 0.0], [0.8, 0.65, 6.0]),
+        ]);
+        let buffer = scene(&[("buffer", [-1.0, 0.65, -1.0], [1.0, 1.6, -0.5])]);
+        let crossing = scene(&[("boards", [-2.5, 0.0, 0.0], [2.5, 0.15, 4.0])]);
+        let deck = scene(&[("sleepers", [-1.3, 0.0, 0.0], [1.3, 0.15, 6.0]), ("rail_l", [-0.8, 0.15, 0.0], [-0.7, 0.3, 6.0]), ("rail_r", [0.7, 0.15, 0.0], [0.8, 0.3, 6.0])]);
+        let scenes = [("track", track), ("buffer", buffer), ("crossing", crossing), ("deck", deck)].map(|(r, s)| (r.to_string(), format!("{r}.glb"), s));
+        let settings = Settings { surface: "gravel_large_ext".into(), penetration: "granite".into(), ..Settings::default() };
+        Kit::from_scenes("Test track", "track", &scenes, &settings).unwrap()
+    }
+
+    #[test]
+    fn kits_are_shared_as_their_files() {
+        let dir = std::env::temp_dir().join(format!("dzwe_kit_share_{}", std::process::id()));
+        let (mine, other) = (dir.join("library"), dir.join("other"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = save_to_library(&test_track_kit(), &mine).unwrap();
+        // Exported under a name of the user's, and imported into another library as it was.
+        let given = dir.join("My railway.dzkit");
+        export(&mine, &file, &given).unwrap();
+        let back = import(&given, &other).unwrap();
+        assert_eq!(back, file);
+        assert_eq!(std::fs::read(other.join(&back)).unwrap(), std::fs::read(mine.join(&file)).unwrap());
+        assert_eq!(library(&other).len(), 1);
+        // Imported again it is there once; what is not a kit is not taken.
+        assert_eq!(import(&given, &other).unwrap(), file);
+        assert_eq!(library(&other).len(), 1);
+        std::fs::write(dir.join("broken.dzkit"), b"DZKIT\0\0\x01 not really").unwrap();
+        assert!(import(&dir.join("broken.dzkit"), &other).is_err());
+        assert_eq!(file_stem("My railway / v2"), "My_railway___v2");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_track_kit_knows_its_rails() {
+        let kit = test_track_kit();
+        assert_eq!(kit.manifest.kind(), "track");
+        assert!(kit.manifest.track() && !kit.manifest.tunnel() && !kit.manifest.suspended());
+        assert!((kit.manifest.gauge - 1.5).abs() < 0.02, "{}", kit.manifest.gauge);
+        assert!((kit.manifest.rails - 0.65).abs() < 0.01, "{}", kit.manifest.rails);
+        assert!(kit.manifest.warnings.iter().all(|w| !w.contains("metres")), "{:?}", kit.manifest.warnings);
+        assert!((rails_of(&kit, "deck").unwrap().1 - 0.3).abs() < 0.01);
+        // It keeps what it is through its file, and older kinds stay what they were.
+        let back = Kit::from_bytes(&kit.to_bytes(), 1024).unwrap();
+        assert_eq!(back.manifest, kit.manifest);
+        assert_eq!(kind_of("track"), "track");
+        assert_eq!(kind_of(""), "bridge");
+        assert_eq!(kind_of("something new"), "bridge");
+        // A sample shows tracks, a switch, a crossing and buffer stops.
+        assert!(!sample(false, "", Some(Arc::new(kit))).is_empty());
     }
 
     /// A tunnel kit of an 8 m tube with its road at 0 between walls 5 m high under a roof, and
