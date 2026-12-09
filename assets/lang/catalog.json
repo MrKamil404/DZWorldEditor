@@ -19193,5 +19193,150 @@
   "pl": "Pokaż tylko wybrane",
   "de": "Nur ausgewähltes zeigen",
   "ru": "Показать только выбранное"
+ },
+ "All flags": {
+  "pl": "Wszystkie flagi",
+  "de": "Alle Flags",
+  "ru": "Все флаги"
+ },
+ "Issues only": {
+  "pl": "Tylko problemy",
+  "de": "Nur Probleme",
+  "ru": "Только проблемы"
+ },
+ "Nominal: {0}, Min: {1}": {
+  "pl": "Nominal: {0}, Min: {1}",
+  "de": "Nominal: {0}, Min: {1}",
+  "ru": "Nominal: {0}, Min: {1}"
+ },
+ "nominal is less than min.": {
+  "pl": "nominal jest mniejsze niż min.",
+  "de": "nominal ist kleiner als min.",
+  "ru": "nominal меньше min."
+ },
+ "quantmin is greater than quantmax.": {
+  "pl": "quantmin jest większe niż quantmax.",
+  "de": "quantmin ist größer als quantmax.",
+  "ru": "quantmin больше quantmax."
+ },
+ "Used in": {
+  "pl": "Używane w",
+  "de": "Verwendet in",
+  "ru": "Используется в"
+ },
+ "Weapon": {
+  "pl": "Broń",
+  "de": "Waffe",
+  "ru": "Оружие"
+ },
+ "Ammo / Magazine": {
+  "pl": "Amunicja / Magazynek",
+  "de": "Munition / Magazin",
+  "ru": "Патроны / Магазин"
+ },
+ "Clothing": {
+  "pl": "Ubranie",
+  "de": "Kleidung",
+  "ru": "Одежда"
+ },
+ "Food": {
+  "pl": "Jedzenie",
+  "de": "Nahrung",
+  "ru": "Еда"
+ },
+ "Import types.xml...": {
+  "pl": "Importuj types.xml...",
+  "de": "types.xml importieren...",
+  "ru": "Импорт types.xml..."
+ },
+ "Overwrite existing": {
+  "pl": "Nadpisuj istniejące",
+  "de": "Bestehende überschreiben",
+  "ru": "Перезаписывать существующие"
+ },
+ "Import types.xml": {
+  "pl": "Importuj types.xml",
+  "de": "types.xml importieren",
+  "ru": "Импорт types.xml"
+ },
+ "Choose a types.xml": {
+  "pl": "Wybierz plik types.xml",
+  "de": "types.xml wählen",
+  "ru": "Выберите types.xml"
+ },
+ "Could not read that file.": {
+  "pl": "Nie udało się odczytać tego pliku.",
+  "de": "Datei konnte nicht gelesen werden.",
+  "ru": "Не удалось прочитать файл."
+ },
+ "Could not parse that XML file.": {
+  "pl": "Nie udało się wczytać tego pliku XML.",
+  "de": "XML-Datei konnte nicht geparst werden.",
+  "ru": "Не удалось разобрать XML-файл."
+ },
+ "{0} added, {1} updated": {
+  "pl": "Dodano: {0}, zaktualizowano: {1}",
+  "de": "{0} hinzugefügt, {1} aktualisiert",
+  "ru": "Добавлено: {0}, обновлено: {1}"
+ },
+ "Missing classes from work drive": {
+  "pl": "Brakujące klasy z dysku roboczego",
+  "de": "Fehlende Klassen vom Arbeitslaufwerk",
+  "ru": "Недостающие классы с рабочего диска"
+ },
+ "Filter classes...": {
+  "pl": "Filtruj klasy...",
+  "de": "Klassen filtern...",
+  "ru": "Фильтр классов..."
+ },
+ "{0} missing": {
+  "pl": "Brakujących: {0}",
+  "de": "{0} fehlen",
+  "ru": "Отсутствует: {0}"
+ },
+ "Lifetime ×": {
+  "pl": "Lifetime ×",
+  "de": "Lifetime ×",
+  "ru": "Lifetime ×"
+ },
+ "Restock ×": {
+  "pl": "Restock ×",
+  "de": "Restock ×",
+  "ru": "Restock ×"
+ },
+ "Cost ×": {
+  "pl": "Cost ×",
+  "de": "Cost ×",
+  "ru": "Cost ×"
+ },
+ "Copy settings": {
+  "pl": "Kopiuj ustawienia",
+  "de": "Einstellungen kopieren",
+  "ru": "Копировать настройки"
+ },
+ "Paste to selected": {
+  "pl": "Wklej do zaznaczonych",
+  "de": "Auf ausgewählte einfügen",
+  "ru": "Вставить к выбранным"
+ },
+ "Move to file": {
+  "pl": "Przenieś do pliku",
+  "de": "In Datei verschieben",
+  "ru": "Переместить в файл"
+ },
+ "Move types": {
+  "pl": "Przenieś typy",
+  "de": "Typen verschieben",
+  "ru": "Переместить типы"
+ },
+ "Moved to {0}": {
+  "pl": "Przeniesiono do {0}",
+  "de": "Nach {0} verschoben",
+  "ru": "Перемещено в {0}"
+ },
+ "Paste type settings": {
+  "pl": "Wklej ustawienia typu",
+  "de": "Typeinstellungen einfügen",
+  "ru": "Вставить настройки типа"
  }
 }

@@ -240,11 +240,20 @@ pub struct MissionState {
     // Tables.
     pub type_filter: String,
     type_list_filter: [String; 4],
+    type_flag_filter: Option<usize>,
+    type_issues_only: bool,
+    type_sort: Option<(usize, bool)>,
     type_file: Option<String>,
     type_sel: BTreeSet<(String, usize)>,
     type_focus: Option<(String, usize)>,
     type_anchor: Option<usize>,
     type_rows: Option<(u64, Vec<(String, usize, mission::ce::TypeRow)>)>,
+    type_preset: mission::ce::TypePreset,
+    type_copied: Option<mission::ce::TypeRow>,
+    type_move_target: String,
+    type_scale_field: usize,
+    type_import_overwrite: bool,
+    type_missing_filter: String,
     bulk_factor: f32,
     bulk_field: usize,
     bulk_value: i64,
@@ -314,11 +323,20 @@ impl Default for MissionState {
             flag_counts: None,
             type_filter: String::new(),
             type_list_filter: Default::default(),
+            type_flag_filter: None,
+            type_issues_only: false,
+            type_sort: None,
             type_file: None,
             type_sel: BTreeSet::new(),
             type_focus: None,
             type_anchor: None,
             type_rows: None,
+            type_preset: mission::ce::TypePreset::Default,
+            type_copied: None,
+            type_move_target: String::new(),
+            type_scale_field: 0,
+            type_import_overwrite: false,
+            type_missing_filter: String::new(),
             bulk_factor: 1.0,
             bulk_field: 0,
             bulk_value: 0,
@@ -2732,10 +2750,26 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
     let lists: Vec<Vec<String>> = LISTS.iter().map(|l| list_names(m, l)).collect();
     let user_usage: Vec<String> = m.user_limits("usageflags").into_iter().map(|(n, _)| n).collect();
     let user_value: Vec<String> = m.user_limits("valueflags").into_iter().map(|(n, _)| n).collect();
+    let has_issue = |r: &mission::ce::TypeRow| -> bool {
+        if let (Some(n), Some(mn)) = (r.nominal, r.min) {
+            if n < mn { return true; }
+        }
+        if let (Some(q0), Some(q1)) = (r.quantmin, r.quantmax) {
+            if q0 >= 0 && q1 >= 0 && q0 > q1 { return true; }
+        }
+        for (li, have) in [&r.category, &r.usage, &r.value, &r.tag].into_iter().enumerate() {
+            if have.iter().any(|h| !lists[li].iter().any(|n| n.eq_ignore_ascii_case(h))) {
+                return true;
+            }
+        }
+        false
+    };
     // Filter & selection toolbar card.
     let filter = app.mission.type_filter.to_lowercase();
     let lf = app.mission.type_list_filter.clone();
-    let shown: Vec<usize> = rows.iter().enumerate().filter(|(_, (f, _, r))| {
+    let ff = app.mission.type_flag_filter;
+    let issues_only = app.mission.type_issues_only;
+    let mut shown: Vec<usize> = rows.iter().enumerate().filter(|(_, (f, _, r))| {
         if !filter.is_empty() && !r.name.to_lowercase().contains(&filter) { return false; }
         if app.mission.type_file.as_ref().is_some_and(|x| x != f) { return false; }
         for (i, want) in lf.iter().enumerate() {
@@ -2743,32 +2777,80 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
             let have = match i { 0 => &r.category, 1 => &r.usage, 2 => &r.value, _ => &r.tag };
             if want == "-" { if !have.is_empty() { return false; } } else if !have.iter().any(|h| h.eq_ignore_ascii_case(want)) { return false; }
         }
+        if let Some(fi) = ff {
+            if !r.flags.get(fi).copied().flatten().unwrap_or(false) { return false; }
+        }
+        if issues_only && !has_issue(r) { return false; }
         true
     }).map(|(i, _)| i).collect();
+    if let Some((col, asc)) = app.mission.type_sort {
+        shown.sort_by(|&a, &b| {
+            let ra = &rows[a].2;
+            let rb = &rows[b].2;
+            let ord = match col {
+                0 => ra.name.to_ascii_lowercase().cmp(&rb.name.to_ascii_lowercase()),
+                1 => ra.nominal.unwrap_or(-1).cmp(&rb.nominal.unwrap_or(-1)),
+                2 => ra.min.unwrap_or(-1).cmp(&rb.min.unwrap_or(-1)),
+                3 => ra.lifetime.unwrap_or(-1).cmp(&rb.lifetime.unwrap_or(-1)),
+                4 => ra.restock.unwrap_or(-1).cmp(&rb.restock.unwrap_or(-1)),
+                5 => ra.category.join(",").cmp(&rb.category.join(",")),
+                6 => ra.usage.join(",").cmp(&rb.usage.join(",")),
+                _ => ra.value.join(",").cmp(&rb.value.join(",")),
+            };
+            if asc { ord } else { ord.reverse() }
+        });
+    }
     let key = |i: usize| (rows[i].0.clone(), rows[i].1);
     app.mission.type_sel.retain(|k| rows.iter().any(|(f, i, _)| (f, i) == (&k.0, &k.1)));
+    if !ui.ctx().wants_keyboard_input() && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::A)) {
+        for &i in &shown { app.mission.type_sel.insert(key(i)); }
+    }
     let sel_n = app.mission.type_sel.len();
+    let (sum_nom, sum_min): (i64, i64) = shown.iter().fold((0, 0), |(sn, sm), &i| {
+        let r = &rows[i].2;
+        (sn + r.nominal.unwrap_or(0).max(0), sm + r.min.unwrap_or(0).max(0))
+    });
+    let any_filter = !app.mission.type_filter.is_empty()
+        || app.mission.type_file.is_some()
+        || app.mission.type_list_filter.iter().any(|x| !x.is_empty())
+        || app.mission.type_flag_filter.is_some()
+        || app.mission.type_issues_only;
     theme::card(ui, theme::pal().border, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut app.mission.type_filter).hint_text(format!("{} {}", icons::MAGNIFYING_GLASS, t("Search..."))).desired_width(180.0));
+            ui.add(egui::TextEdit::singleline(&mut app.mission.type_filter).hint_text(format!("{} {}", icons::MAGNIFYING_GLASS, t("Search..."))).desired_width(170.0));
             for (i, l) in LISTS.iter().enumerate() {
                 let f = &mut app.mission.type_list_filter[i];
-                egui::ComboBox::from_id_salt(("tf", i)).width(110.0).selected_text(if f.is_empty() { format!("{}: {}", t(l), t("all")) } else { f.clone() }).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt(("tf", i)).width(105.0).selected_text(if f.is_empty() { format!("{}: {}", t(l), t("all")) } else { f.clone() }).show_ui(ui, |ui| {
                     ui.selectable_value(f, String::new(), t("all"));
                     ui.selectable_value(f, "-".to_string(), t("(none)"));
                     for n in &lists[i] { ui.selectable_value(f, n.clone(), n); }
                 });
             }
+            egui::ComboBox::from_id_salt("tflag").width(110.0).selected_text(app.mission.type_flag_filter.map(|i| mission::ce::TYPE_FLAGS[i].to_string()).unwrap_or_else(|| t("All flags"))).show_ui(ui, |ui| {
+                ui.selectable_value(&mut app.mission.type_flag_filter, None, t("All flags"));
+                for (i, fl) in mission::ce::TYPE_FLAGS.iter().enumerate() {
+                    ui.selectable_value(&mut app.mission.type_flag_filter, Some(i), *fl);
+                }
+            });
             if files.len() > 1 {
                 egui::ComboBox::from_id_salt("tfile").selected_text(app.mission.type_file.clone().unwrap_or_else(|| t("All files"))).show_ui(ui, |ui| {
                     ui.selectable_value(&mut app.mission.type_file, None, t("All files"));
                     for f in &files { ui.selectable_value(&mut app.mission.type_file, Some(f.clone()), f); }
                 });
             }
+            ui.checkbox(&mut app.mission.type_issues_only, t("Issues only"));
+            if any_filter && ui.add(egui::Button::new(icons::with(icons::X, &t("Reset"))).min_size(vec2(0.0, 22.0))).clicked() {
+                app.mission.type_filter.clear();
+                app.mission.type_list_filter = Default::default();
+                app.mission.type_flag_filter = None;
+                app.mission.type_file = None;
+                app.mission.type_issues_only = false;
+            }
         });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new(tf("{0} of {1} types, {2} selected", &[&shown.len().to_string(), &rows.len().to_string(), &sel_n.to_string()])).small().color(theme::pal().text_dim));
+            ui.label(RichText::new(tf("Nominal: {0}, Min: {1}", &[&sum_nom.to_string(), &sum_min.to_string()])).small().color(theme::pal().text_dim));
             if ui.add(egui::Button::new(t("Select shown")).min_size(vec2(0.0, 22.0))).clicked() {
                 for &i in &shown { app.mission.type_sel.insert(key(i)); }
             }
@@ -2779,32 +2861,57 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
     });
     ui.add_space(6.0);
     let mut edits: Vec<(String, usize, mission::ce::TypeRow)> = Vec::new();
-    ui.columns(2, |cols| {
+    let avail = ui.available_rect_before_wrap();
+    let total_w = avail.width().max(1.0);
+    let total_h = avail.height().max(180.0);
+    const GAP: f32 = 8.0;
+    let left_w = (total_w * 0.58).clamp(420.0, (total_w - 280.0 - GAP).max(420.0));
+    let right_w = (total_w - left_w - GAP).max(200.0);
+    let body_rect = egui::Rect::from_min_size(avail.min, vec2(total_w, total_h));
+    ui.allocate_rect(body_rect, egui::Sense::hover());
+    let left_rect = egui::Rect::from_min_size(body_rect.min, vec2(left_w, total_h));
+    let right_rect = egui::Rect::from_min_size(Pos2::new(left_rect.right() + GAP, body_rect.top()), vec2(right_w, total_h));
+    {
         // The table.
-        let ui = &mut cols[0];
-        let w = [194.0, 48.0, 44.0, 64.0, 56.0, 86.0, 100.0];
+        let mut left_ui = ui.new_child(egui::UiBuilder::new().max_rect(left_rect).layout(egui::Layout::top_down(egui::Align::Min)));
+        left_ui.set_clip_rect(left_rect.intersect(ui.clip_rect()));
+        let ui = &mut left_ui;
+        let w = [180.0, 48.0, 42.0, 62.0, 54.0, 74.0, 92.0, 72.0];
         dark_box(ui, |ui| {
             egui::Frame::new().fill(theme::pal().section).corner_radius(2).inner_margin(egui::Margin::symmetric(4, 3)).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    for (i, h) in ["Name", "Nominal", "Min", "Lifetime", "Restock", "Category", "Usage"].iter().enumerate() {
+                    for (i, h) in ["Name", "Nominal", "Min", "Lifetime", "Restock", "Category", "Usage", "Value"].iter().enumerate() {
+                        let col_w = if i == 7 { ui.available_width().max(w[7]) } else { w[i] };
                         let layout = if (1..=4).contains(&i) {
                             egui::Layout::centered_and_justified(egui::Direction::LeftToRight)
                         } else {
                             egui::Layout::left_to_right(egui::Align::Center)
                         };
-                        ui.allocate_ui_with_layout(vec2(w[i], 16.0), layout, |ui| {
-                            ui.set_min_size(vec2(w[i], 16.0));
-                            ui.set_max_width(w[i]);
-                            ui.add(egui::Label::new(RichText::new(t(h)).small().color(theme::pal().text_bright).strong()).truncate());
-                        });
+                        let resp = ui.allocate_ui_with_layout(vec2(col_w, 16.0), layout, |ui| {
+                            ui.set_min_size(vec2(col_w, 16.0));
+                            ui.set_max_width(col_w);
+                            let arrow = match app.mission.type_sort {
+                                Some((sc, true)) if sc == i => format!(" {}", icons::CARET_UP),
+                                Some((sc, false)) if sc == i => format!(" {}", icons::CARET_DOWN),
+                                _ => String::new(),
+                            };
+                            let col = if app.mission.type_sort.is_some_and(|(sc, _)| sc == i) { theme::pal().accent } else { theme::pal().text_bright };
+                            ui.add(egui::Label::new(RichText::new(format!("{}{arrow}", t(h))).small().color(col).strong()).truncate().sense(egui::Sense::click()))
+                        }).inner;
+                        if resp.clicked() {
+                            app.mission.type_sort = match app.mission.type_sort {
+                                Some((sc, true)) if sc == i => Some((i, false)),
+                                Some((sc, false)) if sc == i => None,
+                                _ => Some((i, true)),
+                            };
+                        }
                     }
-                    ui.allocate_space(vec2(ui.available_width().max(0.0), 0.0));
                 });
             });
             ui.add_space(2.0);
             let shift = ui.input(|i| i.modifiers.shift);
             let ctrl = ui.input(|i| i.modifiers.command);
-            const ROW_H: f32 = 22.0;
+            const ROW_H: f32 = 28.0;
             egui::ScrollArea::vertical().id_salt("types").auto_shrink([false, false]).max_height((ui.available_height() - 4.0).max(80.0)).show_rows(ui, ROW_H + 2.0, shown.len(), |ui, range| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for pos in range {
@@ -2816,63 +2923,75 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                     let mut row = r.clone();
                     let model = model_of_class(classes.as_deref(), &app.assets, &r.name);
                     let bg = if selected || focused { theme::pal().accent_soft } else if pos % 2 == 1 { theme::pal().row_alt } else { Color32::TRANSPARENT };
-                    egui::Frame::new().fill(bg).corner_radius(2).inner_margin(egui::Margin::symmetric(4, 1)).show(ui, |ui| {
+                    let mut row_clicked = false;
+                    let frame_resp = egui::Frame::new().fill(bg).corner_radius(2).inner_margin(egui::Margin::symmetric(4, 1)).show(ui, |ui| {
                         ui.allocate_ui_with_layout(vec2(ui.available_width(), ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.set_min_height(ROW_H);
                             ui.spacing_mut().button_padding.y = 1.0;
-                            let name_col = if selected || focused { theme::pal().selected_text } else { theme::pal().text };
+                            let name_col = if selected || focused { theme::pal().selected_text } else if has_issue(r) { theme::pal().warn } else { theme::pal().text };
                             let resp = ui.allocate_ui_with_layout(vec2(w[0], ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 ui.set_min_size(vec2(w[0], ROW_H));
                                 ui.set_max_width(w[0]);
-                                type_thumb(ui, 20.0, model.as_deref(), &thumbs);
+                                type_thumb(ui, 24.0, model.as_deref(), &thumbs);
                                 ui.add(egui::Label::new(RichText::new(&r.name).size(12.0).color(name_col)).truncate().sense(egui::Sense::click()))
                             }).inner;
-                            if resp.clicked() {
-                                if shift {
-                                    if let Some(a) = app.mission.type_anchor {
-                                        let (lo, hi) = (a.min(pos), a.max(pos));
-                                        for p in lo..=hi { if let Some(&j) = shown.get(p) { app.mission.type_sel.insert(key(j)); } }
-                                    }
-                                } else if ctrl {
-                                    if selected { app.mission.type_sel.remove(&k); } else { app.mission.type_sel.insert(k.clone()); }
-                                } else {
-                                    app.mission.type_sel.clear();
-                                    app.mission.type_sel.insert(k.clone());
-                                }
-                                app.mission.type_anchor = Some(pos);
-                                app.mission.type_focus = Some(k.clone());
-                            }
+                            row_clicked |= resp.clicked();
                             for (n, slot) in [&mut row.nominal, &mut row.min, &mut row.lifetime, &mut row.restock].into_iter().enumerate() {
                                 let col_w = w[n + 1];
                                 ui.allocate_ui_with_layout(vec2(col_w, ROW_H), egui::Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
                                     ui.set_min_size(vec2(col_w, ROW_H));
                                     ui.set_max_width(col_w);
-                                    ui.spacing_mut().interact_size = vec2(col_w, ROW_H - 2.0);
+                                    ui.spacing_mut().interact_size = vec2(col_w, ROW_H - 4.0);
                                     match slot {
                                         Some(v) => { ui.add(egui::DragValue::new(v).speed(if n >= 2 { 10.0 } else { 0.2 })); }
-                                        None => { ui.label(RichText::new("-").color(theme::pal().text_dim)); }
+                                        None => { row_clicked |= ui.add(egui::Label::new(RichText::new("-").color(theme::pal().text_dim)).sense(egui::Sense::click())).clicked(); }
                                     }
                                 });
                             }
-                            ui.allocate_ui_with_layout(vec2(w[5], ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            row_clicked |= ui.allocate_ui_with_layout(vec2(w[5], ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 ui.set_min_size(vec2(w[5], ROW_H));
                                 ui.set_max_width(w[5]);
-                                ui.add(egui::Label::new(RichText::new(r.category.join(", ")).small().color(theme::pal().text_dim)).truncate());
-                            });
-                            let usage_w = ui.available_width().max(w[6]);
-                            ui.allocate_ui_with_layout(vec2(usage_w, ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                ui.set_min_size(vec2(usage_w, ROW_H));
-                                ui.set_max_width(usage_w);
-                                ui.add(egui::Label::new(RichText::new(r.usage.iter().chain(&r.usage_user).cloned().collect::<Vec<_>>().join(", ")).small().color(theme::pal().text_dim)).truncate());
-                            });
+                                ui.add(egui::Label::new(RichText::new(r.category.join(", ")).small().color(theme::pal().text_dim)).truncate().sense(egui::Sense::click()))
+                            }).inner.clicked();
+                            row_clicked |= ui.allocate_ui_with_layout(vec2(w[6], ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.set_min_size(vec2(w[6], ROW_H));
+                                ui.set_max_width(w[6]);
+                                ui.add(egui::Label::new(RichText::new(r.usage.iter().chain(&r.usage_user).cloned().collect::<Vec<_>>().join(", ")).small().color(theme::pal().text_dim)).truncate().sense(egui::Sense::click()))
+                            }).inner.clicked();
+                            let val_w = ui.available_width().max(w[7]);
+                            row_clicked |= ui.allocate_ui_with_layout(vec2(val_w, ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.set_min_size(vec2(val_w, ROW_H));
+                                ui.set_max_width(val_w);
+                                ui.add(egui::Label::new(RichText::new(r.value.iter().chain(&r.value_user).cloned().collect::<Vec<_>>().join(", ")).small().color(theme::pal().text_dim)).truncate().sense(egui::Sense::click()))
+                            }).inner.clicked();
                         });
                     });
+                    row_clicked |= frame_resp.response.interact(egui::Sense::click()).clicked();
+                    if row_clicked {
+                        if shift {
+                            if let Some(a) = app.mission.type_anchor {
+                                let (lo, hi) = (a.min(pos), a.max(pos));
+                                for p in lo..=hi { if let Some(&j) = shown.get(p) { app.mission.type_sel.insert(key(j)); } }
+                            }
+                        } else if ctrl {
+                            if selected { app.mission.type_sel.remove(&k); } else { app.mission.type_sel.insert(k.clone()); }
+                        } else {
+                            app.mission.type_sel.clear();
+                            app.mission.type_sel.insert(k.clone());
+                        }
+                        app.mission.type_anchor = Some(pos);
+                        app.mission.type_focus = Some(k.clone());
+                    }
                     if row != *r { edits.push((f.clone(), *idx, row)); }
                 }
             });
         });
+    }
+    {
         // The type in focus and the bulk edit.
-        let ui = &mut cols[1];
+        let mut right_ui = ui.new_child(egui::UiBuilder::new().max_rect(right_rect).layout(egui::Layout::top_down(egui::Align::Min)));
+        right_ui.set_clip_rect(right_rect.intersect(ui.clip_rect()));
+        let ui = &mut right_ui;
         egui::ScrollArea::vertical().id_salt("type_detail").auto_shrink([false, false]).show(ui, |ui| {
             let focus = app.mission.type_focus.clone().and_then(|k| rows.iter().find(|(f, i, _)| (f, i) == (&k.0, &k.1)).cloned());
             section(ui, &icons::with(icons::PACKAGE, &t("Type")), true, |ui| {
@@ -2883,39 +3002,59 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                 let mut row_val = r.clone();
                 let focus_model = model_of_class(classes.as_deref(), &app.assets, &row_val.name);
                 ui.horizontal(|ui| {
-                    type_thumb(ui, 44.0, focus_model.as_deref(), &thumbs);
+                    egui::Frame::new()
+                        .fill(theme::pal().panel)
+                        .stroke(Stroke::new(1.0_f32, theme::pal().border))
+                        .corner_radius(4)
+                        .inner_margin(egui::Margin::same(4))
+                        .show(ui, |ui| {
+                            type_thumb(ui, 72.0, focus_model.as_deref(), &thumbs);
+                        });
                     ui.vertical(|ui| {
                         theme::details_head(ui, icons::PACKAGE, theme::pal().kind_model, &row_val.name, &f);
                         if let Some(m) = &focus_model {
                             ui.add(egui::Label::new(RichText::new(m).monospace().small().color(theme::pal().text_dim)).truncate());
                         }
+                        ui.add_space(4.0);
+                        row(ui, &t("Name"), |ui| {
+                            ui.add(egui::TextEdit::singleline(&mut row_val.name).desired_width(f32::INFINITY));
+                        });
                     });
                 });
-                ui.add_space(4.0);
-                row(ui, &t("Name"), |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut row_val.name).desired_width(f32::INFINITY));
+                ui.add_space(6.0);
+                theme::card(ui, theme::pal().border, |ui| {
+                    egui::Grid::new("type_nums").num_columns(4).spacing(vec2(10.0, 5.0)).show(ui, |ui| {
+                        let slots = [&mut row_val.nominal, &mut row_val.min, &mut row_val.lifetime, &mut row_val.restock, &mut row_val.quantmin, &mut row_val.quantmax, &mut row_val.cost];
+                        for (n, s) in slots.into_iter().enumerate() {
+                            let mut on = s.is_some();
+                            if ui.checkbox(&mut on, NUM_FIELDS[n]).changed() { *s = if on { Some(0) } else { None }; }
+                            ui.allocate_ui_with_layout(vec2(76.0, 20.0), egui::Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
+                                ui.set_min_size(vec2(76.0, 20.0));
+                                ui.set_max_width(76.0);
+                                ui.spacing_mut().interact_size = vec2(76.0, 20.0);
+                                if let Some(v) = s { ui.add(egui::DragValue::new(v)); } else { ui.label(RichText::new("-").color(theme::pal().text_dim)); }
+                            });
+                            if n % 2 == 1 { ui.end_row(); }
+                        }
+                    });
                 });
-                ui.add_space(4.0);
-                egui::Grid::new("type_nums").num_columns(4).spacing(vec2(8.0, 4.0)).show(ui, |ui| {
-                    let slots = [&mut row_val.nominal, &mut row_val.min, &mut row_val.lifetime, &mut row_val.restock, &mut row_val.quantmin, &mut row_val.quantmax, &mut row_val.cost];
-                    for (n, s) in slots.into_iter().enumerate() {
-                        let mut on = s.is_some();
-                        if ui.checkbox(&mut on, NUM_FIELDS[n]).changed() { *s = if on { Some(0) } else { None }; }
-                        ui.allocate_ui_with_layout(vec2(72.0, 20.0), egui::Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
-                            ui.set_min_size(vec2(72.0, 20.0));
-                            ui.set_max_width(72.0);
-                            ui.spacing_mut().interact_size = vec2(72.0, 20.0);
-                            if let Some(v) = s { ui.add(egui::DragValue::new(v)); } else { ui.label(RichText::new("-").color(theme::pal().text_dim)); }
-                        });
-                        if n % 2 == 1 { ui.end_row(); }
+                if row_val.nominal.is_some() && row_val.min.is_some() && row_val.nominal < row_val.min {
+                    ui.add_space(2.0);
+                    ui.colored_label(theme::pal().warn, icons::with(icons::WARNING, &t("nominal is less than min.")));
+                }
+                if let (Some(q0), Some(q1)) = (row_val.quantmin, row_val.quantmax) {
+                    if q0 >= 0 && q1 >= 0 && q0 > q1 {
+                        ui.add_space(2.0);
+                        ui.colored_label(theme::pal().warn, icons::with(icons::WARNING, &t("quantmin is greater than quantmax.")));
                     }
-                });
+                }
                 ui.add_space(6.0);
                 theme::subsection(ui, &t("Flags"), true, |ui| {
                     ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                         for (n, name) in mission::ce::TYPE_FLAGS.iter().enumerate() {
-                            let mut on = row_val.flags[n].unwrap_or(false);
-                            if ui.checkbox(&mut on, *name).changed() { row_val.flags[n] = Some(on); }
+                            let on = row_val.flags[n].unwrap_or(false);
+                            if theme::tool_button(ui, on, *name).clicked() { row_val.flags[n] = Some(!on); }
                         }
                     });
                 });
@@ -2923,10 +3062,11 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                     theme::subsection(ui, &t(l), true, |ui| {
                         let have = match li { 0 => &mut row_val.category, 1 => &mut row_val.usage, 2 => &mut row_val.value, _ => &mut row_val.tag };
                         ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                             for n in &lists[li] {
-                                let mut on = have.iter().any(|h| h.eq_ignore_ascii_case(n));
-                                if ui.checkbox(&mut on, n).changed() {
-                                    if on { if li == 0 { have.clear(); } have.push(n.clone()); } else { have.retain(|h| !h.eq_ignore_ascii_case(n)); }
+                                let on = have.iter().any(|h| h.eq_ignore_ascii_case(n));
+                                if theme::tool_button(ui, on, n).clicked() {
+                                    if !on { if li == 0 { have.clear(); } have.push(n.clone()); } else { have.retain(|h| !h.eq_ignore_ascii_case(n)); }
                                 }
                             }
                             for h in have.clone() {
@@ -2938,24 +3078,41 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                         let groups = match li { 1 => Some((&user_usage, &mut row_val.usage_user)), 2 => Some((&user_value, &mut row_val.value_user)), _ => None };
                         if let Some((all, have)) = groups {
                             if !all.is_empty() {
-                                ui.add_space(2.0);
+                                ui.add_space(4.0);
                                 ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                                     ui.label(RichText::new(t("Groups:")).small().color(theme::pal().text_dim));
                                     for n in all {
-                                        let mut on = have.contains(n);
-                                        if ui.checkbox(&mut on, n).changed() { if on { have.push(n.clone()); } else { have.retain(|h| h != n); } }
+                                        let on = have.contains(n);
+                                        if theme::tool_button(ui, on, n).clicked() { if !on { have.push(n.clone()); } else { have.retain(|h| h != n); } }
                                     }
                                 });
                             }
                         }
                     });
                 }
+                let (spawn_refs, ev_refs) = mission(app).map(|m| mission::ce::type_references(m, &row_val.name)).unwrap_or_default();
+                if !spawn_refs.is_empty() || !ev_refs.is_empty() {
+                    theme::subsection(ui, &t("Used in"), false, |ui| {
+                        if !spawn_refs.is_empty() {
+                            ui.label(RichText::new(format!("cfgspawnabletypes.xml: {}", spawn_refs.join(", "))).small().color(theme::pal().text_dim));
+                        }
+                        if !ev_refs.is_empty() {
+                            ui.label(RichText::new(format!("events.xml: {}", ev_refs.join(", "))).small().color(theme::pal().text_dim));
+                        }
+                    });
+                }
                 if row_val != r { edits.push((f.clone(), idx, row_val)); }
             });
-            section(ui, &icons::with(icons::SLIDERS_HORIZONTAL, &tf("Change the selected types ({0})", &[&sel_n.to_string()])), true, |ui| bulk_ui(app, ui, &lists));
+            section(ui, &icons::with(icons::SLIDERS_HORIZONTAL, &tf("Change the selected types ({0})", &[&sel_n.to_string()])), true, |ui| bulk_ui(app, ui, &lists, &files, &rows));
             section(ui, &icons::with(icons::PLUS, &t("Add and remove")), true, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut app.mission.new_name).hint_text(t("Class name")).desired_width(170.0));
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut app.mission.new_name).hint_text(t("Class name")).desired_width(140.0));
+                    egui::ComboBox::from_id_salt("type_preset").width(115.0).selected_text(t(app.mission.type_preset.label())).show_ui(ui, |ui| {
+                        for p in mission::ce::TypePreset::ALL {
+                            ui.selectable_value(&mut app.mission.type_preset, p, t(p.label()));
+                        }
+                    });
                     let target = app.mission.type_file.clone().or_else(|| files.first().cloned()).unwrap_or_else(|| "db/types.xml".into());
                     let can_add = !app.mission.new_name.trim().is_empty();
                     let clicked = ui.add_enabled_ui(can_add, |ui| {
@@ -2963,31 +3120,38 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                     }).inner;
                     if clicked {
                         let name = app.mission.new_name.trim().to_string();
+                        let preset = app.mission.type_preset;
                         if let Some(m) = mission_mut(app) {
                             m.ensure_xml(&target, "types");
                         }
-                        let edits: Vec<_> = mission_mut(app).and_then(|m| mission::insert_child(m, &target, &[], None, mission::ce::TypeRow::new_element(&name))).into_iter().collect();
+                        let edits: Vec<_> = mission_mut(app).and_then(|m| mission::insert_child(m, &target, &[], None, mission::ce::TypeRow::with_preset(&name, preset))).into_iter().collect();
                         push(app, &t("New type"), edits);
                         app.mission.type_filter = name;
                         app.mission.new_name.clear();
                     }
                 });
                 ui.add_space(4.0);
-                let del_clicked = ui.add_enabled_ui(sel_n > 0, |ui| {
-                    danger_button(ui, icons::with(icons::TRASH, &tf("Delete the selected types ({0})", &[&sel_n.to_string()]))).clicked()
-                }).inner;
-                if del_clicked {
-                    let mut sel: Vec<(String, usize)> = app.mission.type_sel.iter().cloned().collect();
-                    // Last first, so the indexes of the others stay right.
-                    sel.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
-                    let mut edits = Vec::new();
-                    for (f, i) in sel {
-                        edits.extend(mission_mut(app).and_then(|m| mission::remove_child(m, &f, &[], i)));
+                ui.horizontal_wrapped(|ui| {
+                    let del_clicked = ui.add_enabled_ui(sel_n > 0, |ui| {
+                        danger_button(ui, icons::with(icons::TRASH, &tf("Delete the selected types ({0})", &[&sel_n.to_string()]))).clicked()
+                    }).inner;
+                    if del_clicked {
+                        let mut sel: Vec<(String, usize)> = app.mission.type_sel.iter().cloned().collect();
+                        // Last first, so the indexes of the others stay right.
+                        sel.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+                        let mut edits = Vec::new();
+                        for (f, i) in sel {
+                            edits.extend(mission_mut(app).and_then(|m| mission::remove_child(m, &f, &[], i)));
+                        }
+                        app.mission.type_sel.clear();
+                        app.mission.type_focus = None;
+                        push(app, &t("Delete types"), edits);
                     }
-                    app.mission.type_sel.clear();
-                    app.mission.type_focus = None;
-                    push(app, &t("Delete types"), edits);
-                }
+                    if std_button(ui, icons::with(icons::EXPORT, &t("Import types.xml..."))).clicked() {
+                        import_types_xml(app, &files);
+                    }
+                    ui.checkbox(&mut app.mission.type_import_overwrite, t("Overwrite existing"));
+                });
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     let key = egui::Id::new("new_types_file");
@@ -3005,21 +3169,96 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                     }
                     ui.data_mut(|d| d.insert_temp(key, name));
                 });
+                ui.add_space(4.0);
+                missing_classes_ui(app, ui, classes.as_deref(), &rows, &files);
             });
         });
-    });
+    }
     for (f, idx, row) in edits {
         edit_el(app, &t("Edit type"), &f, &[idx], |e| row.write(e));
     }
 }
 
-fn bulk_ui(app: &mut App, ui: &mut egui::Ui, lists: &[Vec<String>]) {
+fn import_types_xml(app: &mut App, files: &[String]) {
+    let Some(path) = rfd::FileDialog::new().add_filter("types.xml", &["xml"]).set_title(t("Choose a types.xml")).pick_file() else { return };
+    let Ok(bytes) = std::fs::read(&path) else { app.error(t("Could not read that file.")); return };
+    let Ok(doc) = mission::xml::parse(&bytes) else { app.error(t("Could not parse that XML file.")); return };
+    let target = app.mission.type_file.clone().or_else(|| files.first().cloned()).unwrap_or_else(|| "db/types.xml".into());
+    let overwrite = app.mission.type_import_overwrite;
+    let Some(m) = mission_mut(app) else { return };
+    let (edits, added, updated) = mission::ce::merge_types(m, &target, &doc, overwrite);
+    push(app, &t("Import types.xml"), edits);
+    app.info(tf("{0} added, {1} updated", &[&added.to_string(), &updated.to_string()]));
+}
+
+fn missing_classes_ui(app: &mut App, ui: &mut egui::Ui, classes: Option<&mission::classes::ClassIndex>, rows: &[(String, usize, mission::ce::TypeRow)], files: &[String]) {
+    theme::subsection(ui, &t("Missing classes from work drive"), false, |ui| {
+        let Some(idx) = classes else {
+            crate::panels::about(ui, &t("Reading the classes of the configs..."));
+            return;
+        };
+        let have: std::collections::HashSet<String> = rows.iter().map(|(_, _, r)| r.name.to_ascii_lowercase()).collect();
+        let filt = app.mission.type_missing_filter.to_ascii_lowercase();
+        let all_missing: Vec<(String, &'static str)> = idx.item_classes().into_iter()
+            .filter(|(c, _)| !have.contains(&c.to_ascii_lowercase()))
+            .filter(|(c, cat)| filt.is_empty() || c.to_ascii_lowercase().contains(&filt) || cat.contains(&filt))
+            .collect();
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut app.mission.type_missing_filter).hint_text(t("Filter classes...")).desired_width(150.0));
+            ui.label(RichText::new(tf("{0} missing", &[&all_missing.len().to_string()])).small().color(theme::pal().text_dim));
+        });
+        let target = app.mission.type_file.clone().or_else(|| files.first().cloned()).unwrap_or_else(|| "db/types.xml".into());
+        if !all_missing.is_empty() {
+            ui.add_space(2.0);
+            dark_box(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("missing_types").max_height(150.0).auto_shrink([false, true]).show_rows(ui, 22.0, all_missing.len(), |ui, range| {
+                    for i in range {
+                        let (cname, cat) = &all_missing[i];
+                        ui.horizontal(|ui| {
+                            if ui.small_button(icons::PLUS).on_hover_text(target.clone()).clicked() {
+                                let preset = mission::ce::TypePreset::from_category(cat);
+                                if let Some(m) = mission_mut(app) { m.ensure_xml(&target, "types"); }
+                                let edits: Vec<_> = mission_mut(app).and_then(|m| mission::insert_child(m, &target, &[], None, mission::ce::TypeRow::with_preset(cname, preset))).into_iter().collect();
+                                push(app, &t("New type"), edits);
+                            }
+                            ui.add(egui::Label::new(RichText::new(cname).small()).truncate());
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.weak(*cat);
+                            });
+                        });
+                    }
+                });
+            });
+        }
+    });
+}
+
+fn bulk_ui(app: &mut App, ui: &mut egui::Ui, lists: &[Vec<String>], files: &[String], rows: &[(String, usize, mission::ce::TypeRow)]) {
     use mission::ce::BulkOp;
+    let focus_row = app.mission.type_focus.as_ref().and_then(|k| rows.iter().find(|(f, i, _)| (f, i) == (&k.0, &k.1)).map(|(_, _, r)| r.clone()));
     let s = &mut app.mission;
     let mut op: Option<BulkOp> = None;
-    row(ui, &t("Nominal and min ×"), |ui| {
+    let mut paste_profile: Option<mission::ce::TypeRow> = None;
+    let mut move_to: Option<String> = None;
+
+    const SCALE_FIELDS: [(&str, &str); 4] = [
+        ("nominal", "Nominal and min ×"),
+        ("lifetime", "Lifetime ×"),
+        ("restock", "Restock ×"),
+        ("cost", "Cost ×"),
+    ];
+    ui.horizontal_wrapped(|ui| {
+        egui::ComboBox::from_id_salt("bulk_scale_field").width(125.0).selected_text(t(SCALE_FIELDS[s.type_scale_field.min(3)].1)).show_ui(ui, |ui| {
+            for (i, (_, lbl)) in SCALE_FIELDS.iter().enumerate() {
+                ui.selectable_value(&mut s.type_scale_field, i, t(lbl));
+            }
+        });
         ui.add(egui::DragValue::new(&mut s.bulk_factor).range(0.0..=100.0).speed(0.05).max_decimals(2));
-        if ui.add(egui::Button::new(t("Apply")).min_size(vec2(0.0, 22.0))).clicked() { op = Some(BulkOp::Scale("nominal", s.bulk_factor as f64)); }
+        let key = SCALE_FIELDS[s.type_scale_field.min(3)].0;
+        if ui.add(egui::Button::new(t("Apply")).min_size(vec2(0.0, 22.0))).clicked() { op = Some(BulkOp::Scale(key, s.bulk_factor as f64)); }
+        if ui.add(egui::Button::new("×0.5").min_size(vec2(0.0, 22.0))).clicked() { op = Some(BulkOp::Scale(key, 0.5)); }
+        if ui.add(egui::Button::new("×2").min_size(vec2(0.0, 22.0))).clicked() { op = Some(BulkOp::Scale(key, 2.0)); }
+        if ui.add(egui::Button::new("nominal = 0").min_size(vec2(0.0, 22.0))).clicked() { op = Some(BulkOp::Set("nominal", 0)); }
     });
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt("bulk_field").selected_text(NUM_FIELDS[s.bulk_field]).show_ui(ui, |ui| {
@@ -3049,6 +3288,56 @@ fn bulk_ui(app: &mut App, ui: &mut egui::Ui, lists: &[Vec<String>]) {
             });
         }
     });
+    ui.add_space(2.0);
+    ui.horizontal_wrapped(|ui| {
+        if ui.add_enabled(focus_row.is_some(), egui::Button::new(icons::with(icons::COPY, &t("Copy settings"))).min_size(vec2(0.0, 22.0))).clicked() {
+            s.type_copied = focus_row;
+        }
+        if ui.add_enabled(s.type_copied.is_some() && !s.type_sel.is_empty(), egui::Button::new(t("Paste to selected")).min_size(vec2(0.0, 22.0))).clicked() {
+            paste_profile = s.type_copied.clone();
+        }
+    });
+    if files.len() > 1 {
+        if s.type_move_target.is_empty() || !files.contains(&s.type_move_target) {
+            s.type_move_target = files[0].clone();
+        }
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("bulk_move_file").width(170.0).selected_text(s.type_move_target.clone()).show_ui(ui, |ui| {
+                for f in files { ui.selectable_value(&mut s.type_move_target, f.clone(), f); }
+            });
+            if ui.add_enabled(!s.type_sel.is_empty(), egui::Button::new(t("Move to file")).min_size(vec2(0.0, 22.0))).clicked() {
+                move_to = Some(s.type_move_target.clone());
+            }
+        });
+    }
+    if let Some(target_file) = move_to {
+        let sel: Vec<(String, usize)> = app.mission.type_sel.iter().cloned().collect();
+        let edits = mission_mut(app).map(|m| mission::ce::move_types(m, &sel, &target_file)).unwrap_or_default();
+        let n = edits.len();
+        if n > 0 {
+            app.mission.type_sel.clear();
+            app.mission.type_focus = None;
+            push(app, &t("Move types"), edits);
+            app.info(tf("Moved to {0}", &[&target_file]));
+        }
+        return;
+    }
+    if let Some(profile) = paste_profile {
+        let sel: Vec<(String, usize)> = app.mission.type_sel.iter().cloned().collect();
+        let mut edits = Vec::new();
+        for (f, i) in sel {
+            let prof = profile.clone();
+            edits.extend(mission_mut(app).and_then(|m| mission::element_edit(m, &f, &[i], |e| {
+                let mut r = mission::ce::TypeRow::read(e);
+                r.copy_profile_from(&prof);
+                r.write(e);
+            })));
+        }
+        let n = edits.len();
+        push(app, &t("Paste type settings"), edits);
+        app.info(tf("{0} types changed", &[&n.to_string()]));
+        return;
+    }
     let Some(op) = op else { return };
     let sel: Vec<(String, usize)> = app.mission.type_sel.iter().cloned().collect();
     let mut edits = Vec::new();

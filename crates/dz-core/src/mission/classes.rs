@@ -255,6 +255,43 @@ impl ClassIndex {
         }
         None
     }
+
+    /// Public (`scope >= 2`) item classes with a rough loot category guess (`weapons`, `magazines`,
+    /// `clothes`, `food`, `tools`, `explosives`, `vehiclesparts`), sorted by class name.
+    pub fn item_classes(&self) -> Vec<(String, &'static str)> {
+        let classify = |start: &ClassInfo| -> Option<&'static str> {
+            let mut cur = start;
+            let mut cat: Option<&'static str> = None;
+            for _ in 0..24 {
+                let low = cur.name.to_ascii_lowercase();
+                if cat.is_none() {
+                    cat = match low.as_str() {
+                        "rifle_base" | "pistol_base" | "boltactionrifle_base" | "shotgun_base" | "weapon_base" | "launcher_base" => Some("weapons"),
+                        "magazine_base" | "ammunition_base" => Some("magazines"),
+                        "clothing_base" => Some("clothes"),
+                        "edible_base" => Some("food"),
+                        "explosivesbase" | "grenade_base" => Some("explosives"),
+                        "carwheel" | "cardoor" | "carscript" => Some("vehiclesparts"),
+                        _ => None,
+                    };
+                }
+                if matches!(low.as_str(), "inventory_base" | "weapon_base" | "magazine_base" | "clothing_base" | "edible_base") {
+                    return Some(cat.unwrap_or("tools"));
+                }
+                cur = self.classes.get(cur.parent.as_ref()?)?;
+            }
+            None
+        };
+        let mut out: Vec<(String, &'static str)> = self.classes.values()
+            .filter(|e| self.scope_of(e).is_some_and(|s| s >= 2) && !e.name.ends_with("_DE"))
+            .filter_map(|e| {
+                let cat = classify(e)?;
+                Some((e.name.clone(), cat))
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
 }
 
 /// The model a class most likely shows when no config names it: the class without `Land_`,

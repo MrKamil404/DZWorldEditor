@@ -403,6 +403,225 @@ impl BulkOp {
     }
 }
 
+/// Starter template for creating a new `<type>` entry in `types.xml`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TypePreset {
+    #[default]
+    Default,
+    Weapon,
+    Ammo,
+    Clothing,
+    Food,
+    Medical,
+    Tool,
+}
+
+impl TypePreset {
+    pub const ALL: [TypePreset; 7] = [
+        TypePreset::Default,
+        TypePreset::Weapon,
+        TypePreset::Ammo,
+        TypePreset::Clothing,
+        TypePreset::Food,
+        TypePreset::Medical,
+        TypePreset::Tool,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TypePreset::Default => "Default",
+            TypePreset::Weapon => "Weapon",
+            TypePreset::Ammo => "Ammo / Magazine",
+            TypePreset::Clothing => "Clothing",
+            TypePreset::Food => "Food",
+            TypePreset::Medical => "Medical",
+            TypePreset::Tool => "Tool",
+        }
+    }
+
+    pub fn from_category(cat: &str) -> Self {
+        match cat {
+            "weapons" => TypePreset::Weapon,
+            "magazines" => TypePreset::Ammo,
+            "clothes" => TypePreset::Clothing,
+            "food" => TypePreset::Food,
+            _ => TypePreset::Tool,
+        }
+    }
+}
+
+impl TypeRow {
+    /// Copies economy numbers, flags and lists from `src`, keeping `self.name`.
+    pub fn copy_profile_from(&mut self, src: &TypeRow) {
+        let name = std::mem::take(&mut self.name);
+        *self = src.clone();
+        self.name = name;
+    }
+
+    /// Builds a new `<type>` element seeded with typical DayZ defaults for `preset`.
+    pub fn with_preset(name: &str, preset: TypePreset) -> Element {
+        let mut e = Self::new_element(name);
+        if preset == TypePreset::Default {
+            return e;
+        }
+        let mut r = Self::read(&e);
+        match preset {
+            TypePreset::Default => {}
+            TypePreset::Weapon => {
+                r.nominal = Some(5);
+                r.min = Some(3);
+                r.lifetime = Some(28800);
+                r.restock = Some(1800);
+                r.category = vec!["weapons".into()];
+                r.usage = vec!["Military".into()];
+            }
+            TypePreset::Ammo => {
+                r.nominal = Some(25);
+                r.min = Some(15);
+                r.lifetime = Some(14400);
+                r.restock = Some(0);
+                r.quantmin = Some(20);
+                r.quantmax = Some(100);
+                r.category = vec!["weapons".into()];
+                r.usage = vec!["Military".into()];
+            }
+            TypePreset::Clothing => {
+                r.nominal = Some(20);
+                r.min = Some(10);
+                r.lifetime = Some(14400);
+                r.restock = Some(0);
+                r.category = vec!["clothes".into()];
+                r.usage = vec!["Town".into(), "Village".into()];
+            }
+            TypePreset::Food => {
+                r.nominal = Some(30);
+                r.min = Some(18);
+                r.lifetime = Some(7200);
+                r.restock = Some(0);
+                r.quantmin = Some(20);
+                r.quantmax = Some(100);
+                r.category = vec!["food".into()];
+                r.usage = vec!["Town".into(), "Village".into()];
+            }
+            TypePreset::Medical => {
+                r.nominal = Some(20);
+                r.min = Some(10);
+                r.lifetime = Some(14400);
+                r.restock = Some(0);
+                r.category = vec!["tools".into()];
+                r.usage = vec!["Medic".into()];
+            }
+            TypePreset::Tool => {
+                r.nominal = Some(20);
+                r.min = Some(12);
+                r.lifetime = Some(14400);
+                r.restock = Some(0);
+                r.category = vec!["tools".into()];
+                r.usage = vec!["Industrial".into(), "Farm".into()];
+            }
+        }
+        r.write(&mut e);
+        e
+    }
+}
+
+/// Imports `<type>` entries from `incoming` into `target`, adding missing types and optionally
+/// overwriting existing ones. Returns `(edits, added, updated)`.
+pub fn merge_types(m: &mut Mission, target: &str, incoming: &super::xml::XmlDoc, overwrite: bool) -> (Vec<super::MissionEdit>, usize, usize) {
+    m.ensure_xml(target, "types");
+    let mut existing: std::collections::HashMap<String, (String, usize)> = std::collections::HashMap::new();
+    for (f, idx, r) in all_types(m) {
+        existing.entry(r.name.to_ascii_lowercase()).or_insert((f, idx));
+    }
+    let mut edits = Vec::new();
+    let mut added = 0usize;
+    let mut updated = 0usize;
+    for el in incoming.root.children_named("type") {
+        let Some(name) = el.attr("name").filter(|s| !s.trim().is_empty()) else { continue };
+        let key = name.to_ascii_lowercase();
+        if let Some((file, idx)) = existing.get(&key).cloned() {
+            if overwrite {
+                if let Some(e) = super::element_edit(m, &file, &[idx], |cur| *cur = el.clone()) {
+                    edits.push(e);
+                    updated += 1;
+                }
+            }
+        } else if let Some(e) = super::insert_child(m, target, &[], None, el.clone()) {
+            let new_idx = m.xml(target).map(|d| d.root.children.len().saturating_sub(1)).unwrap_or(0);
+            existing.insert(key, (target.to_string(), new_idx));
+            edits.push(e);
+            added += 1;
+        }
+    }
+    (edits, added, updated)
+}
+
+/// Moves `selected` `(file, child_index)` `<type>` entries into `target_file`.
+pub fn move_types(m: &mut Mission, selected: &[(String, usize)], target_file: &str) -> Vec<super::MissionEdit> {
+    let mut sorted: Vec<(String, usize)> = selected.iter().filter(|(f, _)| f != target_file).cloned().collect();
+    if sorted.is_empty() {
+        return Vec::new();
+    }
+    m.ensure_xml(target_file, "types");
+    let mut clones = Vec::new();
+    for (f, i) in &sorted {
+        if let Some(super::xml::Node::Element(e)) = m.xml(f).and_then(|d| d.root.children.get(*i)) {
+            clones.push(e.clone());
+        }
+    }
+    sorted.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+    let mut edits = Vec::new();
+    for e in clones {
+        if let Some(ed) = super::insert_child(m, target_file, &[], None, e) {
+            edits.push(ed);
+        }
+    }
+    for (f, i) in sorted {
+        if let Some(ed) = super::remove_child(m, &f, &[], i) {
+            edits.push(ed);
+        }
+    }
+    edits
+}
+
+/// Finds `cfgspawnabletypes.xml` types and `events.xml` events that reference `type_name`.
+pub fn type_references(m: &Mission, type_name: &str) -> (Vec<String>, Vec<String>) {
+    let want = type_name.trim();
+    if want.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let mut spawnables = Vec::new();
+    for f in m.ce_files("spawnabletypes") {
+        let Some(d) = m.xml(&f) else { continue };
+        for t in d.root.children_named("type") {
+            let tname = t.attr("name").unwrap_or("");
+            let uses = t.elements().any(|sub| {
+                (sub.name == "cargo" || sub.name == "attachments")
+                    && sub.children_named("item").any(|it| it.attr("name").is_some_and(|n| n.eq_ignore_ascii_case(want)))
+            });
+            if uses && !tname.is_empty() && !spawnables.iter().any(|x: &String| x.eq_ignore_ascii_case(tname)) {
+                spawnables.push(tname.to_string());
+            }
+        }
+    }
+    let mut events = Vec::new();
+    for f in m.ce_files("events") {
+        let Some(d) = m.xml(&f) else { continue };
+        for ev in d.root.children_named("event") {
+            let ename = ev.attr("name").unwrap_or("");
+            let uses = ev.child("children").is_some_and(|ch| {
+                ch.children_named("child").any(|c| c.attr("type").is_some_and(|n| n.eq_ignore_ascii_case(want)))
+            });
+            if uses && !ename.is_empty() && !events.iter().any(|x: &String| x.eq_ignore_ascii_case(ename)) {
+                events.push(ename.to_string());
+            }
+        }
+    }
+    spawnables.sort();
+    events.sort();
+    (spawnables, events)
+}
+
 /// `true`, `1` and `yes` are true for the game.
 pub fn is_true(s: &str) -> bool {
     matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
@@ -561,6 +780,22 @@ mod tests {
         assert_eq!(r.min, Some(6));
         BulkOp::Scale("nominal", 0.2).apply(&mut r);
         assert_eq!(r.min, Some(2));
+    }
+
+    #[test]
+    fn merge_move_presets_and_references_work() {
+        let mut m = crate::mission::templates::new_mission(&crate::world::WorldMeta::new("T", 256, 4.0));
+        add_ce_file(&mut m, "custom", "types_extra.xml", "types", "types");
+        let inc = xml::parse(br#"<types><type name="NewRifle"><nominal>4</nominal></type></types>"#).unwrap();
+        let (edits, added, updated) = merge_types(&mut m, "db/types.xml", &inc, false);
+        assert_eq!((edits.len(), added, updated), (1, 1, 0));
+        let idx = m.xml("db/types.xml").unwrap().root.children.iter().position(|n| matches!(n, xml::Node::Element(e) if e.attr("name") == Some("NewRifle"))).unwrap();
+        let mv = move_types(&mut m, &[("db/types.xml".into(), idx)], "custom/types_extra.xml");
+        assert_eq!(mv.len(), 2);
+        assert!(all_types(&m).iter().any(|(f, _, r)| f == "custom/types_extra.xml" && r.name == "NewRifle"));
+
+        let w = TypeRow::with_preset("AKM", TypePreset::Weapon);
+        assert_eq!(TypeRow::read(&w).category, vec!["weapons"]);
     }
 
     #[test]
