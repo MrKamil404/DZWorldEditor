@@ -328,6 +328,7 @@ impl<'a> Site<'a> {
 
     /// The cells of the heightmap the ground runs through the tube in.
     fn cells(&self) -> Vec<[u32; 2]> {
+        use rayon::prelude::*;
         let cell = self.ground.cell();
         let mut near: std::collections::BTreeSet<[i64; 2]> = Default::default();
         let reach = self.half + LINING + cell;
@@ -337,13 +338,28 @@ impl<'a> Site<'a> {
             let (i, j) = ((p[0] / cell).floor() as i64, (p[1] / cell).floor() as i64);
             near.extend((i - r..=i + r).flat_map(|i| (j - r..=j + r).map(move |j| [i, j])));
         }
-        near.into_iter()
-            .filter(|c| c[0] >= 0 && c[1] >= 0)
+        let candidates: Vec<[i64; 2]> = near.into_iter().filter(|c| c[0] >= 0 && c[1] >= 0).collect();
+        let n = (cell / 0.4).ceil() as usize;
+        candidates
+            .into_par_iter()
             .filter(|c| {
-                let n = (cell / 0.4).ceil() as usize;
+                let x0 = c[0] as f64 * cell;
+                let z0 = c[1] as f64 * cell;
+                let pad = LINING + 0.25;
+                // Quick check on centre and four corners accepts most interior cells immediately.
+                let quick = [
+                    [x0 + cell * 0.5, z0 + cell * 0.5],
+                    [x0, z0],
+                    [x0 + cell, z0],
+                    [x0, z0 + cell],
+                    [x0 + cell, z0 + cell],
+                ];
+                if quick.iter().any(|&p| self.within(p, pad) > 0.0) {
+                    return true;
+                }
                 let at = |k: usize| k as f64 / n as f64 * cell;
                 // With the ground right behind the walls: grass growing there would come through.
-                (0..=n).any(|a| (0..=n).any(|b| self.within([c[0] as f64 * cell + at(a), c[1] as f64 * cell + at(b)], LINING + 0.25) > 0.0))
+                (0..=n).any(|a| (0..=n).any(|b| self.within([x0 + at(a), z0 + at(b)], pad) > 0.0))
             })
             .map(|c| [c[0] as u32, c[1] as u32])
             .collect()
@@ -532,18 +548,23 @@ pub fn all_holes(w: &World, root: Option<&Path>) -> Holes {
 
 /// The models of every tunnel of the network.
 pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textures: Option<&Textures>, ground: &Ground, map_id: &str) -> Vec<Piece> {
-    let mut out = Vec::new();
-    for run in tunnels(net, lay, ground) {
-        let Some(t) = settings(net, lay, &run) else { continue };
-        let site = Site::new(&run, lay, ground, t);
-        match t.kit().and_then(|n| Some((n, textures?.kit(n)?))) {
-            Some((name, kit)) => out.extend(of_kit(net, styles, textures, map_id, &site, t, name, &kit)),
-            None => out.extend(tube(net, styles, textures, map_id, &site, t)),
-        }
-        out.extend(super::rail::decks(net, lay, ground, &run, textures, map_id, "hide"));
-        out.extend(approach(net, styles, map_id, &site));
-        out.extend(around(textures, map_id, &site));
-    }
+    use rayon::prelude::*;
+    let mut out: Vec<Piece> = tunnels(net, lay, ground)
+        .into_par_iter()
+        .flat_map(|run| {
+            let mut local = Vec::new();
+            let Some(t) = settings(net, lay, &run) else { return local };
+            let site = Site::new(&run, lay, ground, t);
+            match t.kit().and_then(|n| Some((n, textures?.kit(n)?))) {
+                Some((name, kit)) => local.extend(of_kit(net, styles, textures, map_id, &site, t, name, &kit)),
+                None => local.extend(tube(net, styles, textures, map_id, &site, t)),
+            }
+            local.extend(super::rail::decks(net, lay, ground, &run, textures, map_id, "hide"));
+            local.extend(approach(net, styles, map_id, &site));
+            local.extend(around(textures, map_id, &site));
+            local
+        })
+        .collect();
     for p in &mut out {
         p.underground = true;
     }

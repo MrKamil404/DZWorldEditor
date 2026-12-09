@@ -11,6 +11,7 @@
 use super::{fnv, junction, pieces, structure::Ground, Piece, RoadNet, RoadStyle, MODEL_FOLDER};
 use crate::fsutil::atomic_write;
 use anyhow::{Context, Result};
+use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
@@ -190,17 +191,9 @@ fn write_pieces_limited(mut pieces: Vec<Piece>, game_textures: &[String], root: 
     let base = |path: &str| path.rsplit('\\').next().unwrap_or(path).to_ascii_lowercase();
     let mut folders = Folders { limit, of: HashMap::new(), filled: BTreeMap::new() };
     let mut used: BTreeSet<(String, String)> = BTreeSet::new();
-    let mut write = |folder: &str, name: &str, bytes: &dyn Fn() -> Vec<u8>, same: &dyn Fn(&Path) -> bool| -> Result<()> {
-        if used.insert((folder.to_string(), name.to_string())) {
-            let file = target.join(folder).join(name);
-            if !same(&file) {
-                std::fs::create_dir_all(target.join(folder)).with_context(|| file.display().to_string())?;
-                atomic_write(&file, &bytes())?;
-            }
-        }
-        Ok(())
-    };
     // Textures are named after what is on them, so one that is there already stays.
+    // Assign folders deterministically first, then encode missing textures in parallel.
+    let mut pending_tex = Vec::new();
     for p in &pieces {
         for (path, image) in &p.textures {
             let name = base(path);
@@ -209,8 +202,26 @@ fn write_pieces_limited(mut pieces: Vec<Piece>, game_textures: &[String], root: 
             // Half a byte per pixel for DXT1, one byte for DXT5, plus a third for mipmaps.
             let bytes_est = (image.width as u64 * image.height as u64) * if opaque { 2 } else { 4 } / 3;
             let folder = folders.place(p.part, &name, bytes_est);
-            write(&folder, &name, &|| crate::paa_write::encode(&image.rgba, image.width as usize, image.height as usize, fmt), &|f| f.is_file())?;
+            if used.insert((folder.clone(), name.clone())) {
+                let file = target.join(&folder).join(&name);
+                if !file.is_file() {
+                    pending_tex.push((folder, file, image, fmt));
+                }
+            }
         }
+    }
+    if !pending_tex.is_empty() {
+        let mut dirs: BTreeSet<&str> = BTreeSet::new();
+        for (folder, _, _, _) in &pending_tex {
+            if dirs.insert(folder.as_str()) {
+                let dir = target.join(folder);
+                std::fs::create_dir_all(&dir).with_context(|| dir.display().to_string())?;
+            }
+        }
+        pending_tex.into_par_iter().try_for_each(|(_, file, image, fmt)| -> Result<()> {
+            let bytes = crate::paa_write::encode(&image.rgba, image.width as usize, image.height as usize, fmt);
+            atomic_write(&file, &bytes)
+        })?;
     }
     for p in &pieces {
         for (path, text) in &p.materials {
@@ -219,11 +230,15 @@ fn write_pieces_limited(mut pieces: Vec<Piece>, game_textures: &[String], root: 
             let folder = MODEL_FOLDER.to_string();
             folders.of.insert(name.clone(), folder.clone());
             let text = folders.named(text, &own);
-            write(&folder, &name, &|| text.clone().into_bytes(), &|f| std::fs::read_to_string(f).is_ok_and(|t| t == text))?;
+            if used.insert((folder.clone(), name.clone())) {
+                let file = target.join(&folder).join(&name);
+                if !std::fs::read_to_string(&file).is_ok_and(|t| t == text) {
+                    std::fs::create_dir_all(target.join(&folder)).with_context(|| file.display().to_string())?;
+                    atomic_write(&file, text.as_bytes())?;
+                }
+            }
         }
     }
-    let mut placed = Vec::with_capacity(pieces.len());
-    let mut house_models: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for p in &mut pieces {
         for f in p.model.lods.iter_mut().flat_map(|l| &mut l.faces) {
             for path in [&mut f.texture, &mut f.material] {
@@ -232,15 +247,42 @@ fn write_pieces_limited(mut pieces: Vec<Piece>, game_textures: &[String], root: 
                 }
             }
         }
-        let is_house = p.model.property("class").is_some_and(|c| c.eq_ignore_ascii_case("house"));
-        let bytes = p.model.write();
-        let name = format!("r_{:016x}.p3d", fnv(&bytes));
+    }
+    let built: Vec<(bool, Vec<u8>, String)> = pieces
+        .par_iter()
+        .map(|p| {
+            let is_house = p.model.property("class").is_some_and(|c| c.eq_ignore_ascii_case("house"));
+            let bytes = p.model.write();
+            let name = format!("r_{:016x}.p3d", fnv(&bytes));
+            (is_house, bytes, name)
+        })
+        .collect();
+    let mut placed = Vec::with_capacity(pieces.len());
+    let mut house_models: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut pending_p3d = Vec::new();
+    for (p, (is_house, bytes, name)) in pieces.iter().zip(built) {
         let folder = folders.place(p.part, &name, bytes.len() as u64);
-        write(&folder, &name, &|| bytes.clone(), &|f| std::fs::read(f).is_ok_and(|b| b == bytes))?;
+        if used.insert((folder.clone(), name.clone())) {
+            let file = target.join(&folder).join(&name);
+            let same = file.metadata().map(|m| m.is_file() && m.len() == bytes.len() as u64).unwrap_or(false);
+            if !same {
+                pending_p3d.push((folder.clone(), file, bytes));
+            }
+        }
         if is_house {
             house_models.entry(folder.clone()).or_default().push(name.clone());
         }
         placed.push(Placed { model: format!("{own}\\{folder}\\{name}"), origin: p.origin, height: p.height, underground: p.underground });
+    }
+    if !pending_p3d.is_empty() {
+        let mut dirs: BTreeSet<&str> = BTreeSet::new();
+        for (folder, _, _) in &pending_p3d {
+            if dirs.insert(folder.as_str()) {
+                let dir = target.join(folder);
+                std::fs::create_dir_all(&dir).with_context(|| dir.display().to_string())?;
+            }
+        }
+        pending_p3d.into_par_iter().try_for_each(|(_, file, bytes)| atomic_write(&file, &bytes))?;
     }
     // Where the textures made from the game's come from, and what they may be used for.
     let notice = (!game_textures.is_empty()).then(|| super::notice_text(game_textures));

@@ -851,13 +851,14 @@ impl Builder {
                 };
                 let visual = |resolution: f32, all: bool| {
                     let mut l = Lod::new(resolution);
+                    let mut weld = Weld::default();
                     // Faces of one skin together, as the views and the game draw them.
                     let mut order: Vec<&MeshFace> = c.faces.iter().filter(|f| all || !f.detail).collect();
                     order.sort_by_key(|f| f.skin.0);
                     for f in order {
                         let s = &skins[f.skin.0];
                         let pts: Vec<[f32; 3]> = f.points.iter().map(local).collect();
-                        add_face(&mut l, &pts, &f.uv, &s.texture, &s.material);
+                        add_face(&mut l, &mut weld, &pts, &f.uv, &s.texture, &s.material);
                     }
                     l
                 };
@@ -869,20 +870,19 @@ impl Builder {
                     properties(l);
                     l.add_uv_set();
                 }
-                let solid = |resolution: f32, material: &str| {
-                    let mut l = Lod::new(resolution);
-                    for h in &c.hulls {
-                        add_hull(&mut l, &h.iter().map(local).collect::<Vec<_>>(), material);
-                    }
-                    l.add_components();
-                    l
-                };
-                let mut geometry = solid(LOD_GEOMETRY, "");
+                // Build collision hulls and ComponentNN selections once and reuse across GEOMETRY, VIEW and FIRE LODs.
+                let mut solid_base = Lod::new(LOD_GEOMETRY);
+                for h in &c.hulls {
+                    add_hull(&mut solid_base, &h.iter().map(local).collect::<Vec<_>>(), "");
+                }
+                solid_base.add_components();
+                solid_base.add_uv_set();
+
+                let mut geometry = solid_base.clone();
                 properties(&mut geometry);
                 // Kept where it is put when binarised, so the models stay together.
                 geometry.set_property("autocenter", "0");
                 geometry.add_mass(1000.0 * c.hulls.len().max(1) as f32);
-                geometry.add_uv_set();
                 lods.push(geometry);
                 if class == "road" {
                     if let Some(ports) = ports(&c, &local) {
@@ -896,6 +896,7 @@ impl Builder {
                     }
                 }
                 let mut road = Lod::new(LOD_ROADWAY);
+                let mut road_weld = Weld::default();
                 for (surface, q) in &c.walk {
                     // Drop duplicate 4th corner (triangles passed as quads) and always face up
                     // so the game's downward footstep/vehicle raycast hits the roadway surface.
@@ -908,15 +909,23 @@ impl Builder {
                     }
                     let pts: Vec<[f32; 3]> = poly.iter().map(local).collect();
                     let uv: Vec<[f32; 2]> = pts.iter().map(|p| [p[0] / 10.0, p[2] / 10.0]).collect();
-                    add_face(&mut road, &pts, &uv, &format!("dz\\surfaces\\data\\roadway\\{surface}.paa"), "");
+                    add_face(&mut road, &mut road_weld, &pts, &uv, &format!("dz\\surfaces\\data\\roadway\\{surface}.paa"), "");
                 }
                 road.add_uv_set();
                 lods.push(road);
-                for (resolution, material) in [(LOD_VIEW, ""), (LOD_FIRE, penetration.as_str())] {
-                    let mut l = solid(resolution, material);
-                    l.add_uv_set();
-                    lods.push(l);
+
+                let mut view = solid_base.clone();
+                view.resolution = LOD_VIEW;
+                lods.push(view);
+
+                let mut fire = solid_base;
+                fire.resolution = LOD_FIRE;
+                if !penetration.is_empty() {
+                    for f in &mut fire.faces {
+                        f.material = penetration.clone();
+                    }
                 }
+                lods.push(fire);
                 let used: Vec<&str> = c.faces.iter().map(|f| skins[f.skin.0].material.as_str()).collect();
                 let materials = materials.iter().filter(|(n, _)| used.contains(&n.as_str())).cloned().collect();
                 Piece { origin: [origin[0] as f32, origin[2] as f32], height: Some(origin[1] as f32), underground: false, model: Model { lods }, textures: Vec::new(), materials, over_roads: false, part: super::packing::Part::Roads }
@@ -956,22 +965,55 @@ fn normal(p: &[V]) -> V {
     v_mul(v_unit(n), -1.0)
 }
 
-fn add_face(l: &mut Lod, points: &[[f32; 3]], uv: &[[f32; 2]], texture: &str, material: &str) {
-    let base = l.points.len() as u32;
-    let n = normal(&points.iter().map(|p| p.map(f64::from)).collect::<Vec<_>>());
-    l.points.extend(points.iter().map(|p| (*p, 0)));
-    let normal = l.normals.len() as u32;
-    l.normals.push(n.map(|v| -v as f32));
+/// Deduplicates shared vertices and normals within a single LOD (quantised to 0.1 mm / 1e-4).
+#[derive(Default)]
+struct Weld {
+    points: std::collections::HashMap<[i32; 3], u32>,
+    normals: std::collections::HashMap<[i32; 3], u32>,
+}
+
+impl Weld {
+    fn point(&mut self, l: &mut Lod, p: [f32; 3]) -> u32 {
+        let key = [(p[0] * 10_000.0).round() as i32, (p[1] * 10_000.0).round() as i32, (p[2] * 10_000.0).round() as i32];
+        *self.points.entry(key).or_insert_with(|| {
+            let id = l.points.len() as u32;
+            l.points.push((p, 0));
+            id
+        })
+    }
+
+    fn normal(&mut self, l: &mut Lod, n: [f32; 3]) -> u32 {
+        let key = [(n[0] * 10_000.0).round() as i32, (n[1] * 10_000.0).round() as i32, (n[2] * 10_000.0).round() as i32];
+        *self.normals.entry(key).or_insert_with(|| {
+            let id = l.normals.len() as u32;
+            l.normals.push(n);
+            id
+        })
+    }
+}
+
+fn add_face(l: &mut Lod, weld: &mut Weld, points: &[[f32; 3]], uv: &[[f32; 2]], texture: &str, material: &str) {
+    let mut pts64 = [[0.0f64; 3]; 4];
+    let n_pts = points.len().min(4);
+    for (k, p) in points.iter().take(n_pts).enumerate() {
+        pts64[k] = [p[0] as f64, p[1] as f64, p[2] as f64];
+    }
+    let n = normal(&pts64[..n_pts]);
+    let mut pt_ids = [0u32; 4];
+    for (k, &p) in points.iter().take(n_pts).enumerate() {
+        pt_ids[k] = weld.point(l, p);
+    }
+    let normal_id = weld.normal(l, n.map(|v| -v as f32));
     // Four points that are not in one plane are told to the game as the two triangles they are.
-    let flat = points.len() < 4 || {
-        let d = |k: usize| v_sub(points[k].map(f64::from), points[0].map(f64::from));
+    let flat = n_pts < 4 || {
+        let d = |k: usize| v_sub(pts64[k], pts64[0]);
         (v_dot(v_cross(d(1), d(2)), d(3))).abs() < 1e-4
     };
-    let corners: &[&[usize]] = if points.len() < 4 { &[&[0, 1, 2]] } else if flat { &[&[0, 1, 2, 3]] } else { &[&[0, 1, 2], &[0, 2, 3]] };
+    let corners: &[&[usize]] = if n_pts < 4 { &[&[0, 1, 2]] } else if flat { &[&[0, 1, 2, 3]] } else { &[&[0, 1, 2], &[0, 2, 3]] };
     for list in corners {
         let mut vertices = [Vertex::default(); 4];
         for (k, &i) in list.iter().enumerate() {
-            vertices[k] = Vertex { point: base + i as u32, normal, uv: uv[i] };
+            vertices[k] = Vertex { point: pt_ids[i], normal: normal_id, uv: uv[i] };
         }
         l.faces.push(Face { count: list.len() as u32, vertices, flags: 0, texture: texture.into(), material: material.into() });
     }

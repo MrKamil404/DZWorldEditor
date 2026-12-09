@@ -1447,6 +1447,21 @@ impl BakedContext {
         let (chain_idx, d_edge_raw, s_along, edge_in) = self.nearest_edge(p);
         let ch = &self.chains[chain_idx];
 
+        // Fast early-out for pixels far outside the junction polygon (beyond a 0.6 m bleed margin
+        // for bilinear filtering and mipmaps): skips all Perlin fBM octaves and edge sampling, and
+        // produces uniform zero-entropy corners that compress tightly with LZO1X in PAA.
+        if !inside {
+            if d_edge_raw > 0.6 {
+                return Sample { rgb: [0.0, 0.0, 0.0], alpha: 0.0, norm: [0.0, 0.0, 1.0], spec: [1.0, 0.0, 0.0] };
+            }
+            let (wx, wz) = (p[0] as f32, p[1] as f32);
+            let n_med = self.noise.fbm(wx * 0.55 + 17.3, wz * 0.55 - 9.1, 3, 0.5, 2.0) as f64;
+            let n_fine = self.detail_noise.fbm(wx * 2.8 - 5.2, wz * 2.8 + 11.7, 3, 0.55, 2.0) as f64;
+            let mut edge_s = self.eval_edge(ch, 0.0, s_along, edge_in, n_med, n_fine);
+            edge_s.alpha = 0.0;
+            return edge_s;
+        }
+
         // Noise helpers (world-space, consistent across colour/normal/specular).
         let (wx, wz) = (p[0] as f32, p[1] as f32);
         let n_macro = self.noise.fbm(wx * 0.12, wz * 0.12, 3, 0.5, 2.0);
@@ -1454,14 +1469,6 @@ impl BakedContext {
         let n_fine = self.detail_noise.fbm(wx * 2.8 - 5.2, wz * 2.8 + 11.7, 3, 0.55, 2.0) as f64;
         let n_grit = self.detail_noise.fbm(wx * 12.0 + 3.1, wz * 12.0 - 7.4, 2, 0.5, 2.0) as f64;
         let macro_shade = 1.0 + n_macro * 0.045;
-
-        // If outside the outer edge, evaluate the very edge colour for clean DXT5/mipmap color bleed
-        // with alpha = 0.
-        if !inside {
-            let mut edge_s = self.eval_edge(ch, 0.0, s_along, edge_in, n_med, n_fine);
-            edge_s.alpha = 0.0;
-            return edge_s;
-        }
 
         // Project `p` onto each arm once (stack-allocated for typical junctions <= 8 arms).
         let mut projs_stack: [ArmProj; 8] = [(0.0, 0.0, [1.0, 0.0], 0.0, [1.0, 0.0], [0.0, 1.0]); 8];
@@ -2191,31 +2198,55 @@ fn build_unified_mesh(j: &JunctionShape, outline: &[P]) -> (Vec<P>, Vec<[u32; 3]
 
     // Iteratively split long interior edges (> 2.6 m) so the mesh conforms smoothly to rolling
     // terrain without ever touching boundary edges or creating T-junctions.
-    let max_edge = 2.6;
-    let min_sep = APART + 0.08;
-    for _ in 0..400 {
-        // Build edge -> adjacent triangles map deterministically to identify interior edges cleanly.
-        let mut adj: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
-        for (ti, t) in tris.iter().enumerate() {
-            for e in 0..3 {
-                let (u, v) = (t[e], t[(e + 1) % 3]);
-                let key = if u < v { (u, v) } else { (v, u) };
-                adj.entry(key).or_default().push(ti);
+    // Maintain edge -> adjacent triangles incrementally (no Vec per edge, no full rebuild per step).
+    let max_edge_sq = 2.6 * 2.6;
+    let min_sep_sq = (APART + 0.08) * (APART + 0.08);
+    let edge_key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
+    let mut adj: BTreeMap<(u32, u32), (usize, Option<usize>)> = BTreeMap::new();
+    let add_adj = |adj: &mut BTreeMap<(u32, u32), (usize, Option<usize>)>, a: u32, b: u32, ti: usize| {
+        let key = edge_key(a, b);
+        adj.entry(key)
+            .and_modify(|e| {
+                if e.0 != ti && e.1.is_none() {
+                    e.1 = Some(ti);
+                }
+            })
+            .or_insert((ti, None));
+    };
+    let replace_adj = |adj: &mut BTreeMap<(u32, u32), (usize, Option<usize>)>, a: u32, b: u32, old_t: usize, new_t: usize| {
+        if let Some(e) = adj.get_mut(&edge_key(a, b)) {
+            if e.0 == old_t {
+                e.0 = new_t;
+            } else if e.1 == Some(old_t) {
+                e.1 = Some(new_t);
             }
         }
+    };
+    for (ti, t) in tris.iter().enumerate() {
+        for e in 0..3 {
+            add_adj(&mut adj, t[e], t[(e + 1) % 3], ti);
+        }
+    }
+    for _ in 0..400 {
         let best = adj
             .iter()
-            .filter(|(_, list)| list.len() == 2)
-            .filter_map(|(&(u, v), list)| {
-                let l = len(sub(pts[v as usize], pts[u as usize]));
-                if l <= max_edge {
+            .filter_map(|(&(u, v), &(t0, t1_opt))| {
+                let t1 = t1_opt?;
+                let du = pts[v as usize][0] - pts[u as usize][0];
+                let dv = pts[v as usize][1] - pts[u as usize][1];
+                let l_sq = du * du + dv * dv;
+                if l_sq <= max_edge_sq {
                     return None;
                 }
-                let mid = mul(add(pts[u as usize], pts[v as usize]), 0.5);
-                if pts.iter().any(|q| len(sub(*q, mid)) < min_sep) {
+                let mid = [(pts[u as usize][0] + pts[v as usize][0]) * 0.5, (pts[u as usize][1] + pts[v as usize][1]) * 0.5];
+                if pts.iter().any(|q| {
+                    let dx = q[0] - mid[0];
+                    let dy = q[1] - mid[1];
+                    dx * dx + dy * dy < min_sep_sq
+                }) {
                     return None;
                 }
-                Some((l, u, v, list[0], list[1], mid))
+                Some((l_sq, u, v, t0, t1, mid))
             })
             .max_by(|a, b| a.0.total_cmp(&b.0));
 
@@ -2227,10 +2258,22 @@ fn build_unified_mesh(j: &JunctionShape, outline: &[P]) -> (Vec<P>, Vec<[u32; 3]
         let make_tri = |a: u32, b: u32, c: u32| {
             if cross(sub(pts[b as usize], pts[a as usize]), sub(pts[c as usize], pts[a as usize])) >= 0.0 { [a, b, c] } else { [a, c, b] }
         };
+        let t2 = tris.len();
+        let t3 = t2 + 1;
         tris[t0] = make_tri(u, mid_id, c0);
         tris[t1] = make_tri(v, mid_id, c1);
         tris.push(make_tri(mid_id, v, c0));
         tris.push(make_tri(mid_id, u, c1));
+
+        adj.remove(&edge_key(u, v));
+        // Outer edges `(v, c0)` and `(u, c1)` moved from `t0`/`t1` to `t2`/`t3`.
+        replace_adj(&mut adj, v, c0, t0, t2);
+        replace_adj(&mut adj, u, c1, t1, t3);
+        // Four new interior edges meeting at `mid_id`.
+        adj.insert(edge_key(u, mid_id), (t0, Some(t3)));
+        adj.insert(edge_key(v, mid_id), (t1, Some(t2)));
+        adj.insert(edge_key(mid_id, c0), (t0, Some(t2)));
+        adj.insert(edge_key(mid_id, c1), (t1, Some(t3)));
     }
 
     // Two passes of Delaunay edge flips on interior edges to eliminate skinny triangles.

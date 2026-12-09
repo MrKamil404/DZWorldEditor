@@ -14,7 +14,8 @@ use forest_core::model3d::ModelMesh;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Side of the small pictures of bridges.
 const THUMB: u32 = 128;
@@ -38,6 +39,8 @@ type Made = (String, Option<Arc<ModelMesh>>, Option<Vec<u8>>);
 /// sample bridge or why it could not be made.
 type KitJob = (BTreeMap<String, String>, kit::Settings, Result<(Arc<kit::Kit>, Option<Arc<ModelMesh>>), String>);
 
+type SourceCache = Arc<Mutex<HashMap<String, (Option<SystemTime>, kit::Source)>>>;
+
 /// The kit being made or changed in the kit window.
 struct Editor {
     /// `bridge`, `tunnel` or `track`.
@@ -50,6 +53,10 @@ struct Editor {
     editing: Option<String>,
     made: Option<Arc<kit::Kit>>,
     made_from: Option<(BTreeMap<String, String>, kit::Settings)>,
+    /// Debounce timer for settings changes after the first preview is built.
+    pending_for: Option<(BTreeMap<String, String>, kit::Settings, Instant)>,
+    /// Cached parsed FBX/OBJ/glTF/P3D sources keyed by path + mtime so tweaking settings does not re-parse files.
+    source_cache: SourceCache,
     job: Option<Receiver<KitJob>>,
     error: Option<String>,
     preview: Preview3d,
@@ -59,7 +66,21 @@ struct Editor {
 
 impl Default for Editor {
     fn default() -> Self {
-        Editor { kind: "bridge", name: String::new(), sources: BTreeMap::new(), settings: kit::Settings::default(), editing: None, made: None, made_from: None, job: None, error: None, preview: Preview3d::default(), made_count: 0 }
+        Editor {
+            kind: "bridge",
+            name: String::new(),
+            sources: BTreeMap::new(),
+            settings: kit::Settings::default(),
+            editing: None,
+            made: None,
+            made_from: None,
+            pending_for: None,
+            source_cache: Arc::new(Mutex::new(HashMap::new())),
+            job: None,
+            error: None,
+            preview: Preview3d::default(),
+            made_count: 0,
+        }
     }
 }
 
@@ -248,10 +269,13 @@ pub fn role_name(role: &str) -> String {
 /// file name, each with what it is and whether it is in the project already.
 pub fn choices(app: &App) -> Vec<(String, kit::Manifest, bool)> {
     let mut out: Vec<(String, kit::Manifest, bool)> = Vec::new();
+    let ext = format!(".{}", kit::EXTENSION);
     if let Some(d) = &app.doc {
         for (file, bytes) in &d.world.pictures {
-            if let Ok(m) = kit::Kit::manifest(bytes) {
-                out.push((file.clone(), m, true));
+            if file.to_ascii_lowercase().ends_with(&ext) {
+                if let Ok(m) = kit::Kit::manifest(bytes) {
+                    out.push((file.clone(), m, true));
+                }
             }
         }
     }
@@ -298,14 +322,45 @@ fn track_settings() -> kit::Settings {
 /// given.
 fn start(ed: &mut Editor, root: &std::path::Path, made: Option<Arc<kit::Kit>>) {
     let (tx, rx) = channel();
-    let (kind, name, sources, settings, root) = (ed.kind, ed.name.clone(), ed.sources.clone(), ed.settings.clone(), root.to_path_buf());
+    let (kind, name, sources, settings, root, cache) = (
+        ed.kind,
+        ed.name.clone(),
+        ed.sources.clone(),
+        ed.settings.clone(),
+        root.to_path_buf(),
+        ed.source_cache.clone(),
+    );
     std::thread::spawn(move || {
         let kit = match made {
             Some(k) => Ok(k),
-            None => {
-                let files: Vec<(&str, &std::path::Path)> = sources.iter().map(|(r, f)| (r.as_str(), std::path::Path::new(f))).collect();
-                kit::Kit::make(&name, kind, &files, &settings, Some(root.as_path()).filter(|p| p.is_dir())).map(Arc::new).map_err(|e| format!("{e:#}"))
-            }
+            None => (|| -> anyhow::Result<Arc<kit::Kit>> {
+                let mut parts = Vec::with_capacity(sources.len());
+                for (role, file) in &sources {
+                    if !kit::roles(kind).contains(&role.as_str()) {
+                        anyhow::bail!("{role} is not a part of a {kind} kit ({})", kit::roles(kind).join(", "));
+                    }
+                    let path = std::path::Path::new(file);
+                    let mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+                    let cached = cache
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.get(file).filter(|(mt, _)| *mt == mtime).map(|(_, s)| s.clone()));
+                    let src = match cached {
+                        Some(s) => s,
+                        None => {
+                            let s = kit::Source::read(path).map_err(|e| anyhow::anyhow!("{}: {e:#}", path.display()))?;
+                            if let Ok(mut g) = cache.lock() {
+                                g.insert(file.clone(), (mtime, s.clone()));
+                            }
+                            s
+                        }
+                    };
+                    parts.push((role.clone(), file.clone(), src));
+                }
+                let k = kit::Kit::from_parts(&name, kind, &parts, &settings, Some(root.as_path()).filter(|p| p.is_dir()))?;
+                Ok(Arc::new(k))
+            })()
+            .map_err(|e| format!("{e:#}")),
         };
         let out = kit.map(|k| {
             let mesh = crate::models::pieces_mesh(&kit::sample(false, "", Some(k.clone())), &root).map(Arc::new);
@@ -354,10 +409,30 @@ pub fn window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
         }
-        // Made again when its files or settings change.
+        // Made again when its files or settings change (debounced while tweaking settings).
         let now = (ed.sources.clone(), ed.settings.clone());
         if ed.job.is_none() && ed.sources.contains_key(main) && ed.made_from.as_ref() != Some(&now) {
-            start(ed, &root, None);
+            if ed.made.is_none() {
+                ed.pending_for = None;
+                start(ed, &root, None);
+            } else {
+                let delay = Duration::from_millis(250);
+                let ready = match &ed.pending_for {
+                    Some((s, st, since)) if *s == now.0 && *st == now.1 => since.elapsed() >= delay,
+                    _ => {
+                        ed.pending_for = Some((now.0, now.1, Instant::now()));
+                        false
+                    }
+                };
+                if ready {
+                    ed.pending_for = None;
+                    start(ed, &root, None);
+                } else {
+                    ctx.request_repaint_after(Duration::from_millis(60));
+                }
+            }
+        } else {
+            ed.pending_for = None;
         }
 
         ui.columns(2, |cols| {

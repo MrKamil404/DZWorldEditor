@@ -123,9 +123,26 @@ fn compress_alpha(px: &[[u8; 4]; 16], out: &mut Vec<u8>) {
     }
     // Three levels, two of them 0 and 255 (as the blue surfaces of terrain masks have): the
     // mode with 0 and 255 in its palette keeps all three exactly.
-    let middle: Vec<u8> = px.iter().map(|p| p[3]).filter(|a| *a != 0 && *a != 255).collect();
-    if let Some(&v) = middle.first() {
-        if middle.iter().all(|a| *a == v) && px.iter().any(|p| p[3] == 0 || p[3] == 255) {
+    let mut mid: Option<u8> = None;
+    let mut single_mid = true;
+    let mut has_extreme = false;
+    for p in px {
+        let a = p[3];
+        if a == 0 || a == 255 {
+            has_extreme = true;
+        } else {
+            match mid {
+                None => mid = Some(a),
+                Some(v) if v != a => {
+                    single_mid = false;
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    if single_mid && has_extreme {
+        if let Some(v) = mid {
             let mut bits = 0u64;
             for (i, p) in px.iter().enumerate() {
                 let k: u64 = match p[3] { 0 => 6, 255 => 7, _ => 0 };
@@ -158,7 +175,32 @@ fn compress_alpha(px: &[[u8; 4]; 16], out: &mut Vec<u8>) {
 /// Compresses a whole level (RGBA bytes, width and height multiples of 4).
 pub fn compress_level(rgba: &[u8], w: usize, h: usize, fmt: Format) -> Vec<u8> {
     let block = if fmt == Format::Dxt1 { 8 } else { 16 };
-    let mut out = Vec::with_capacity(w / 4 * h / 4 * block);
+    let blocks_x = w / 4;
+    let blocks_y = h / 4;
+    let row_bytes = blocks_x * block;
+    if w >= 256 && h >= 256 && w % 4 == 0 && h % 4 == 0 {
+        let mut out = vec![0u8; blocks_y * row_bytes];
+        out.par_chunks_mut(row_bytes).enumerate().for_each(|(row_idx, dst)| {
+            let by = row_idx * 4;
+            let mut px = [[0u8; 4]; 16];
+            let mut row = Vec::with_capacity(row_bytes);
+            for bx in (0..w).step_by(4) {
+                for y in 0..4 {
+                    for x in 0..4 {
+                        let p = ((by + y) * w + (bx + x)) * 4;
+                        px[y * 4 + x] = [rgba[p], rgba[p + 1], rgba[p + 2], rgba[p + 3]];
+                    }
+                }
+                if fmt == Format::Dxt5 {
+                    compress_alpha(&px, &mut row);
+                }
+                compress_color(&px, &mut row);
+            }
+            dst.copy_from_slice(&row);
+        });
+        return out;
+    }
+    let mut out = Vec::with_capacity(blocks_y * row_bytes);
     let mut px = [[0u8; 4]; 16];
     for by in (0..h).step_by(4) {
         for bx in (0..w).step_by(4) {
@@ -286,11 +328,14 @@ pub fn lzo1x_compress(input: &[u8]) -> Vec<u8> {
 /// `GALF` (`AlphaInterpolated = 1`) tag, and mipmaps go down to `4x4`, matching `ImageToPAA`.
 pub fn encode(rgba: &[u8], width: usize, height: usize, fmt: Format) -> Vec<u8> {
     assert_eq!(rgba.len(), width * height * 4);
-    let mut levels: Vec<(Vec<u8>, usize, usize)> = vec![(rgba.to_vec(), width, height)];
-    while levels.last().unwrap().1 > 4 && levels.last().unwrap().2 > 4 && levels.len() < 16 {
-        let (d, w, h) = levels.last().unwrap();
-        let next = half(d, *w, *h);
-        levels.push(next);
+    let mut mip_levels: Vec<(Vec<u8>, usize, usize)> = Vec::new();
+    let (mut cur_w, mut cur_h) = (width, height);
+    while cur_w > 4 && cur_h > 4 && mip_levels.len() + 1 < 16 {
+        let src: &[u8] = mip_levels.last().map(|(d, _, _)| d.as_slice()).unwrap_or(rgba);
+        let next = half(src, cur_w, cur_h);
+        cur_w = next.1;
+        cur_h = next.2;
+        mip_levels.push(next);
     }
     let mut avg = [0u64; 4];
     let mut has_alpha = false;
@@ -321,14 +366,16 @@ pub fn encode(rgba: &[u8], width: usize, height: usize, fmt: Format) -> Vec<u8> 
     let table = out.len();
     out.resize(table + 64, 0);
     out.extend_from_slice(&0u16.to_le_bytes());
-    for (i, (d, w, h)) in levels.iter().enumerate() {
-        let raw = compress_level(d, *w, *h, fmt);
+    let all_levels = std::iter::once((rgba, width, height))
+        .chain(mip_levels.iter().map(|(d, w, h)| (d.as_slice(), *w, *h)));
+    for (i, (d, w, h)) in all_levels.enumerate() {
+        let raw = compress_level(d, w, h, fmt);
         let packed = lzo1x_compress(&raw);
         let (body, flag) = if packed.len() < raw.len() { (packed, 0x8000u16) } else { (raw, 0) };
         let offset = out.len() as u32;
         out[table + i * 4..table + i * 4 + 4].copy_from_slice(&offset.to_le_bytes());
-        out.extend_from_slice(&(*w as u16 | flag).to_le_bytes());
-        out.extend_from_slice(&(*h as u16).to_le_bytes());
+        out.extend_from_slice(&(w as u16 | flag).to_le_bytes());
+        out.extend_from_slice(&(h as u16).to_le_bytes());
         out.extend_from_slice(&(body.len() as u32).to_le_bytes()[..3]);
         out.extend_from_slice(&body);
     }

@@ -106,8 +106,11 @@ pub struct NetTool {
     laid_for: Option<RoadNet>,
     /// The ground its bridges and tunnels were made on.
     made_on: structure::Ground,
-    /// When the ground was last looked at for changes.
+    /// When the ground was last looked at for changes, and the history revision at that time.
     looked: Option<std::time::Instant>,
+    looked_rev: Option<u64>,
+    /// Short debounce timer before starting a background rebuild after a network edit.
+    debounce: Option<(RoadNet, std::time::Instant)>,
     /// The models being made in the background.
     job: Option<Job>,
     /// The road textures read for junctions, kept for the next changes.
@@ -164,6 +167,8 @@ impl NetTool {
         self.laid_for = None;
         self.made_on = structure::Ground::default();
         self.looked = None;
+        self.looked_rev = None;
+        self.debounce = None;
         self.layout = Default::default();
         self.pieces.clear();
         self.over_roads.clear();
@@ -180,6 +185,15 @@ impl NetTool {
         self.sign_infos.clear();
         self.force_rebuild = false;
         self.rev += 1;
+    }
+
+    /// True while the user is actively dragging a node, lifting a node, or scrubbing a panel slider.
+    fn editing_live(&self) -> bool {
+        self.drag.is_some()
+            || self.lift.is_some()
+            || self.edit_before.is_some()
+            || self.mark_before.is_some()
+            || self.grade_before.is_some()
     }
 
     /// The styles cached for the views are stale (e.g. a custom road was edited).
@@ -359,30 +373,34 @@ fn make(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: &road_net:
     job.stage("Readying the models");
     let cache = road_net::cache::RoadCache::from_pieces(&pieces, textures.used(), false);
     let joints = road_net::joints(net, styles, ground, &pieces);
-    let mut pieces: Vec<_> = pieces
+    let mut items: Vec<(road_net::Piece, Lies, Option<&[u8]>)> = pieces
         .into_iter()
-        .map(|p| {
+        .enumerate()
+        .map(|(i, p)| {
             let lies = match p.height {
                 None => Lies::OnGround,
                 Some(_) if p.over_roads => Lies::OnDeck,
                 Some(_) => Lies::Solid,
             };
-            (p, lies)
+            let bytes = cache.pieces.get(i).map(|cp| cp.model_bytes.as_slice());
+            (p, lies, bytes)
         })
         .collect();
-    pieces.extend(joints.into_iter().map(|p| (p, Lies::OnDeck)));
-    let (all, done) = (pieces.len().max(1) as f32, std::sync::atomic::AtomicUsize::new(0));
-    let models = pieces
+    items.extend(joints.into_iter().map(|p| (p, Lies::OnDeck, None)));
+    let (all, done) = (items.len().max(1) as f32, std::sync::atomic::AtomicUsize::new(0));
+    let models = items
         .into_par_iter()
-        .filter_map(|(p, lies)| {
+        .filter_map(|(p, lies, cached_bytes)| {
             let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             job.set_progress(MAKING + (1.0 - MAKING) * n as f32 / all);
-            let bytes = p.model.write();
-            let mesh = dayz_road_tool::mesh3d::parse(&bytes).ok()?;
+            let mesh = dayz_road_tool::mesh3d::from_mlod(&p.model).ok()?;
             let hash = {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
-                bytes.hash(&mut h);
+                match cached_bytes {
+                    Some(b) => b.hash(&mut h),
+                    None => p.model.write().hash(&mut h),
+                }
                 h.finish()
             };
             let radius = mesh.surfaces.iter().flat_map(|s| &s.positions).map(|q| q[0].hypot(q[2])).fold(0.0, f32::max);
@@ -446,12 +464,15 @@ pub fn refresh(app: &mut App) {
         }
         return;
     };
-    // The terrain under the roads follows them and the ground. While a point is dragged it waits.
+    // The terrain under the roads follows them and the ground. While a point or slider is dragged it waits.
     let now = doc.history.revision;
-    if app.net.drag.is_none() && app.net.bedded.as_ref().is_none_or(|(r, n)| *r != now || *n != doc.world.road_net) {
+    if !app.net.editing_live() && app.net.bedded.as_ref().is_none_or(|(r, n)| *r != now || *n != doc.world.road_net) {
+        let has_beds = !doc.world.road_beds.is_empty() || doc.world.road_net.edges.iter().any(|e| e.grade.is_some());
         app.net.bedded = Some((now, doc.world.road_net.clone()));
-        if let Some(r) = doc.world.lay_road_beds() {
-            app.height_changed(r);
+        if has_beds {
+            if let Some(r) = doc.world.lay_road_beds() {
+                app.height_changed(r);
+            }
         }
     }
     let Some(doc) = &mut app.doc else { return };
@@ -556,15 +577,36 @@ pub fn refresh(app: &mut App) {
         doc.world.holes_rev += 1;
     }
     // Bridges, tunnels and 3D railway tracks follow the ground they stand in.
-    // While dragging a point, wait until the drag finishes before launching a rebuild.
+    // While dragging a point or scrubbing a slider, wait until the edit settles before rebuilding.
     let net = &doc.world.road_net;
     let changed = tool.force_rebuild || tool.made_for.as_ref() != Some(net);
     let built = net.edges.iter().any(|e| e.bridge.is_some() || e.tunnel.is_some() || road_net::rail::is_rail(&e.family));
-    let due = built && tool.looked.is_none_or(|t| t.elapsed().as_millis() > 250) || app.autoscript.is_some() && app.perf.is_none();
-    if tool.job.is_some() || tool.drag.is_some() || !changed && !due {
+    let ground_dirty = tool.looked_rev != Some(now);
+    let due = built && ground_dirty && tool.looked.is_none_or(|t| t.elapsed().as_millis() > 250) || app.autoscript.is_some() && app.perf.is_none();
+    if tool.job.is_some() || tool.editing_live() || !changed && !due {
+        if tool.editing_live() {
+            tool.debounce = None;
+        }
         return;
     }
+    // Debounce rapid consecutive edits (e.g. clicking +/- or changing road width in the catalog).
+    if changed && !tool.force_rebuild && tool.made_for.is_some() && app.autoscript.is_none() {
+        let delay = std::time::Duration::from_millis(150);
+        let ready = match &tool.debounce {
+            Some((prev, since)) if prev == net => since.elapsed() >= delay,
+            _ => {
+                tool.debounce = Some((net.clone(), std::time::Instant::now()));
+                false
+            }
+        };
+        if !ready {
+            app.ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            return;
+        }
+    }
+    tool.debounce = None;
     tool.looked = Some(std::time::Instant::now());
+    tool.looked_rev = Some(now);
     let ground = structure::Ground::of(&doc.world, &tool.layout);
     if changed || tool.made_on != ground {
         tool.force_rebuild = false;
@@ -1510,7 +1552,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
 fn shape_rows(ui: &mut egui::Ui, net: &mut RoadNet, history: &mut dz_core::edit::History, before: &mut Option<RoadNet>, lay: &road_net::Layout, marked: &[u64], id: u64, grade: RoadGrade) {
     let Some(node) = net.node(id).cloned() else { return };
     let mut settled = true;
-    let mut changed = net.clone();
+    let mut changed: Option<RoadNet> = None;
     let mut number = |ui: &mut egui::Ui, label: String, tip: String, value: &mut f32, range: std::ops::RangeInclusive<f32>| {
         let mut new = false;
         row(ui, &label, |ui| {
@@ -1522,16 +1564,16 @@ fn shape_rows(ui: &mut egui::Ui, net: &mut RoadNet, history: &mut dz_core::edit:
     };
     let mut raise = node.raise;
     if number(ui, t("Raised by"), t("Metres the road and the terrain under it are raised here. It comes down to the next points on both sides."), &mut raise, -30.0..=30.0) {
-        changed.raise_nodes(marked, raise - node.raise, grade);
+        changed.get_or_insert_with(|| net.clone()).raise_nodes(marked, raise - node.raise, grade);
     }
     let junctions = marked.iter().filter(|n| net.degree(**n) >= 3).count();
     let mut bend = node.bend;
     if junctions < marked.len() && number(ui, t("Bend"), t("How wide the road bends here: 1 as usual, more for a gentler bend."), &mut bend, 0.2..=2.0) {
-        changed.nodes.iter_mut().filter(|n| marked.contains(&n.id)).for_each(|n| n.bend = bend);
+        changed.get_or_insert_with(|| net.clone()).nodes.iter_mut().filter(|n| marked.contains(&n.id)).for_each(|n| n.bend = bend);
     }
     let mut corner = node.corner;
     if junctions > 0 && number(ui, t("Corner radius"), t("Metres. Sets all corners of the junction."), &mut corner, 0.0..=40.0) {
-        for n in changed.nodes.iter_mut().filter(|n| marked.contains(&n.id)) {
+        for n in changed.get_or_insert_with(|| net.clone()).nodes.iter_mut().filter(|n| marked.contains(&n.id)) {
             n.corner = corner;
             n.corners.clear();
         }
@@ -1547,15 +1589,17 @@ fn shape_rows(ui: &mut egui::Ui, net: &mut RoadNet, history: &mut dz_core::edit:
             let way = |a: &road_net::JunctionArm| compass(a.out[0] as f32, a.out[1] as f32);
             let mut r = node.corner_of(a.edge, b.edge);
             if number(ui, format!("    {} – {}", way(a), way(b)), t("The radius of this corner alone, in metres."), &mut r, 0.0..=40.0) {
-                if let Some(n) = changed.node_mut(id) {
+                if let Some(n) = changed.get_or_insert_with(|| net.clone()).node_mut(id) {
                     n.set_corner(a.edge, b.edge, Some(r));
                 }
             }
         }
     }
-    if changed != *net {
-        before.get_or_insert_with(|| net.clone());
-        *net = changed;
+    if let Some(changed) = changed {
+        if changed != *net {
+            before.get_or_insert_with(|| net.clone());
+            *net = changed;
+        }
     }
     settle(net, history, before, settled, "Edit route");
 }

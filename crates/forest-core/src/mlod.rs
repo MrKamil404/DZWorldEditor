@@ -118,7 +118,13 @@ impl Model {
             if nv > 4_000_000 || nn > 4_000_000 || nf > 4_000_000 {
                 return Err("The MLOD model is too large".into());
             }
-            let mut lod = Lod { flags, ..Default::default() };
+            let mut lod = Lod {
+                points: Vec::with_capacity(nv),
+                normals: Vec::with_capacity(nn),
+                faces: Vec::with_capacity(nf),
+                flags,
+                ..Default::default()
+            };
             for _ in 0..nv {
                 lod.points.push(([r.f32()?, r.f32()?, r.f32()?], r.u32()?));
             }
@@ -159,7 +165,16 @@ impl Model {
     }
 
     pub fn write(&self) -> Vec<u8> {
-        let mut b = b"MLOD".to_vec();
+        let est: usize = 12
+            + self.lods.iter().map(|l| {
+                36 + l.points.len() * 16
+                    + l.normals.len() * 12
+                    + l.faces.len() * 88
+                    + l.tags.iter().map(|(n, d)| n.len() + d.len() + 8).sum::<usize>()
+                    + 24
+            }).sum::<usize>();
+        let mut b = Vec::with_capacity(est);
+        b.extend_from_slice(b"MLOD");
         b.extend(257u32.to_le_bytes());
         b.extend((self.lods.len() as u32).to_le_bytes());
         for l in &self.lods {
@@ -398,7 +413,8 @@ impl Lod {
                 vertices.iter_mut().for_each(|v| v.uv[k] -= whole);
             }
         }
-        let mut data = 0u32.to_le_bytes().to_vec();
+        let mut data = Vec::with_capacity(4 + self.faces.len() * 32);
+        data.extend_from_slice(&0u32.to_le_bytes());
         for f in &self.faces {
             for v in &f.vertices[..f.count.min(4) as usize] {
                 data.extend(v.uv[0].to_le_bytes());

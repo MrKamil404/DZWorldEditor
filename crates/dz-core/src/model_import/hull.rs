@@ -53,21 +53,37 @@ pub fn hull(points: &[[f32; 3]]) -> Option<(Vec<[f32; 3]>, Vec<[u32; 3]>)> {
         let n = cross(sub(p[f[1]], p[f[0]]), sub(p[f[2]], p[f[0]]));
         dot(n, sub(q, p[f[0]])) > eps * len(n)
     };
+    let mut seen: Vec<bool> = Vec::new();
+    let mut known: HashSet<(usize, usize)> = HashSet::new();
+    let mut edges: Vec<(usize, usize)> = Vec::new();
+    let mut kept: Vec<[usize; 3]> = Vec::new();
     for (i, &q) in p.iter().enumerate() {
         if [a, b, c, d].contains(&i) {
             continue;
         }
-        let seen: Vec<bool> = faces.iter().map(|f| outside(f, q)).collect();
+        seen.clear();
+        seen.extend(faces.iter().map(|f| outside(f, q)));
         if !seen.contains(&true) {
             continue;
         }
         // In the order of the faces, so the same points always make the same model.
-        let mut known: HashSet<(usize, usize)> = HashSet::new();
-        let edges: Vec<(usize, usize)> = faces.iter().zip(&seen).filter(|(_, s)| **s).flat_map(|(f, _)| [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])]).filter(|e| known.insert(*e)).collect();
-        let mut kept: Vec<[usize; 3]> = faces.iter().zip(&seen).filter(|(_, s)| !**s).map(|(f, _)| *f).collect();
+        known.clear();
+        edges.clear();
+        kept.clear();
+        for (f, &s) in faces.iter().zip(&seen) {
+            if s {
+                for e in [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])] {
+                    if known.insert(e) {
+                        edges.push(e);
+                    }
+                }
+            } else {
+                kept.push(*f);
+            }
+        }
         // The rim: edges of seen faces whose other side is not seen.
         kept.extend(edges.iter().filter(|(u, v)| !known.contains(&(*v, *u))).map(|&(u, v)| [u, v, i]));
-        faces = kept;
+        std::mem::swap(&mut faces, &mut kept);
     }
     let mut index = vec![u32::MAX; p.len()];
     let mut out = Vec::new();

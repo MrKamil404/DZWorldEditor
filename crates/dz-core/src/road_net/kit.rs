@@ -67,12 +67,14 @@
 
 use super::junction::Image;
 use super::structure::{beam_corners, steps, up, Builder, Ground, Run, Skin, V};
-use super::{Layout, Piece, RoadNet};
+use super::{fnv, Layout, Piece, RoadNet};
 use crate::model_import::{self, hull, p3d};
 use anyhow::{bail, Context, Result};
 use forest_core::mlod::{self, Lod, Model};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -242,12 +244,21 @@ pub struct Kit {
 fn share(kit: &mut Kit) {
     let mut moved: HashMap<String, String> = HashMap::new();
     let mut kept: Vec<(String, Arc<Image>)> = Vec::new();
+    let mut by_hash: HashMap<(u32, u32, u64), Vec<usize>> = HashMap::new();
     for (path, image) in std::mem::take(&mut kit.pictures) {
-        match kept.iter().find(|(_, k)| k.width == image.width && k.height == image.height && k.rgba == image.rgba) {
-            Some((first, _)) => {
-                moved.insert(path, first.clone());
+        let key = (image.width, image.height, fnv(&image.rgba));
+        let found = by_hash
+            .get(&key)
+            .and_then(|idxs| idxs.iter().copied().find(|&i| kept[i].1.rgba == image.rgba));
+        match found {
+            Some(i) => {
+                moved.insert(path, kept[i].0.clone());
             }
-            None => kept.push((path, image)),
+            None => {
+                let idx = kept.len();
+                kept.push((path, image));
+                by_hash.entry(key).or_default().push(idx);
+            }
         }
     }
     kit.pictures = kept;
@@ -353,29 +364,35 @@ impl Kit {
             Source::Mlod(m) => model_import::adopt::across(m, matches!(kind, "tunnel" | "underground")),
         };
         let mut kit = Kit { manifest: Manifest { name: name.into(), kind: kind.into(), settings: settings.clone(), ..Default::default() }, ..Default::default() };
-        for (role, file, source) in parts {
-            let o = p3d::Options {
-                folder: FOLDER.into(),
-                name: role.clone(),
-                road: !matches!(role.as_str(), "pier" | "tower" | "buffer") && !(kind == "underground" && role == "end"),
-                surface: settings.surface.clone(),
-                penetration: settings.penetration.clone(),
-                normal_directx: settings.normal_directx,
-                lods: settings.lods,
-                turn: Some(turn),
-                inside: matches!(kind, "tunnel" | "underground"),
-                ..Default::default()
-            };
-            let built = match source {
-                Source::Scene(scene) => p3d::build(scene, &o),
-                Source::Mlod(m) => model_import::adopt::adopt(m.clone(), &o, root),
-            }
-            .with_context(|| format!("{role}: {file}"))?;
+        let built_parts: Vec<(String, String, p3d::Built)> = parts
+            .par_iter()
+            .map(|(role, file, source)| {
+                let o = p3d::Options {
+                    folder: FOLDER.into(),
+                    name: role.clone(),
+                    road: !matches!(role.as_str(), "pier" | "tower" | "buffer") && !(kind == "underground" && role == "end"),
+                    surface: settings.surface.clone(),
+                    penetration: settings.penetration.clone(),
+                    normal_directx: settings.normal_directx,
+                    lods: settings.lods,
+                    turn: Some(turn),
+                    inside: matches!(kind, "tunnel" | "underground"),
+                    ..Default::default()
+                };
+                let built = match source {
+                    Source::Scene(scene) => p3d::build(scene, &o),
+                    Source::Mlod(m) => model_import::adopt::adopt(m.clone(), &o, root),
+                }
+                .with_context(|| format!("{role}: {file}"))?;
+                Ok((role.clone(), file.clone(), built))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for (role, file, built) in built_parts {
             kit.manifest.warnings.extend(built.warnings.iter().map(|w| format!("{role}: {w}")));
-            kit.manifest.sources.insert(role.clone(), file.clone());
+            kit.manifest.sources.insert(role.clone(), file);
             kit.pictures.extend(built.pictures);
             kit.materials.extend(built.materials);
-            kit.parts.insert(role.clone(), built.model);
+            kit.parts.insert(role, built.model);
         }
         share(&mut kit);
         let span = ends(&kit.parts[main]).with_context(|| format!("The {main} has no road ends"))?;
@@ -427,14 +444,23 @@ impl Kit {
         let manifest = serde_json::to_vec(&self.manifest).unwrap_or_default();
         out.extend((manifest.len() as u32).to_le_bytes());
         out.extend(manifest);
-        let mut entries: Vec<(String, Vec<u8>)> = self.parts.iter().map(|(role, m)| (format!("{role}.p3d"), m.write())).collect();
-        for (path, image) in &self.pictures {
-            let mut png = Vec::new();
-            if let Some(i) = image::RgbaImage::from_raw(image.width, image.height, image.rgba.clone()) {
-                let _ = i.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
-            }
-            entries.push((path.clone(), png));
-        }
+        let parts_vec: Vec<(&String, &Model)> = self.parts.iter().collect();
+        let mut entries: Vec<(String, Vec<u8>)> = parts_vec
+            .into_par_iter()
+            .map(|(role, m)| (format!("{role}.p3d"), m.write()))
+            .collect();
+        let encoded_pics: Vec<(String, Vec<u8>)> = self
+            .pictures
+            .par_iter()
+            .map(|(path, image)| {
+                let mut png = Vec::new();
+                if let Some(i) = image::RgbaImage::from_raw(image.width, image.height, image.rgba.clone()) {
+                    let _ = i.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+                }
+                (path.clone(), png)
+            })
+            .collect();
+        entries.extend(encoded_pics);
         entries.extend(self.materials.iter().map(|(path, text)| (path.clone(), text.as_bytes().to_vec())));
         out.extend((entries.len() as u32).to_le_bytes());
         for (name, data) in entries {
@@ -456,6 +482,20 @@ impl Kit {
         Ok(serde_json::from_slice(r.take(n)?)?)
     }
 
+    /// Reads only the manifest header from a `.dzkit` file without loading its images or models.
+    pub fn manifest_from_file(path: &Path) -> Result<Manifest> {
+        let mut f = std::fs::File::open(path)?;
+        let mut hdr = [0u8; 12];
+        f.read_exact(&mut hdr)?;
+        if &hdr[..8] != MAGIC {
+            bail!("Not a kit of this version");
+        }
+        let n = u32::from_le_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]) as usize;
+        let mut buf = vec![0u8; n];
+        f.read_exact(&mut buf)?;
+        Ok(serde_json::from_slice(&buf)?)
+    }
+
     /// The kit in the bytes of its file, its pictures no bigger than `most` on a side.
     pub fn from_bytes(bytes: &[u8], most: u32) -> Result<Kit> {
         let manifest = Kit::manifest(bytes)?;
@@ -463,20 +503,47 @@ impl Kit {
         r.take(8)?;
         let n = r.u32()? as usize;
         r.take(n)?;
-        let mut kit = Kit { manifest, ..Default::default() };
-        for _ in 0..r.u32()? {
+        let count = r.u32()? as usize;
+        let mut raw_entries: Vec<(String, &[u8])> = Vec::with_capacity(count);
+        for _ in 0..count {
             let n = r.u16()? as usize;
             let name = String::from_utf8_lossy(r.take(n)?).to_string();
             let n = r.u32()? as usize;
             let data = r.take(n)?;
-            let lower = name.to_ascii_lowercase();
-            if let Some(role) = lower.strip_suffix(".p3d") {
-                kit.parts.insert(role.to_string(), Model::read(data).map_err(anyhow::Error::msg).with_context(|| name.clone())?);
-            } else if lower.ends_with(".paa") {
-                let image = model_import::decode_image(data).with_context(|| name.clone())?;
-                kit.pictures.push((name, smaller(image, most)));
-            } else if lower.ends_with(".rvmat") {
-                kit.materials.push((name, String::from_utf8_lossy(data).to_string()));
+            raw_entries.push((name, data));
+        }
+        enum Decoded {
+            Part(String, Model),
+            Pic(String, Arc<Image>),
+            Mat(String, String),
+            Skip,
+        }
+        let decoded: Vec<Decoded> = raw_entries
+            .into_par_iter()
+            .map(|(name, data)| {
+                let lower = name.to_ascii_lowercase();
+                if let Some(role) = lower.strip_suffix(".p3d") {
+                    let m = Model::read(data).map_err(anyhow::Error::msg).with_context(|| name.clone())?;
+                    Ok(Decoded::Part(role.to_string(), m))
+                } else if lower.ends_with(".paa") {
+                    let image = model_import::decode_image(data).with_context(|| name.clone())?;
+                    Ok(Decoded::Pic(name, smaller(image, most)))
+                } else if lower.ends_with(".rvmat") {
+                    Ok(Decoded::Mat(name, String::from_utf8_lossy(data).to_string()))
+                } else {
+                    Ok(Decoded::Skip)
+                }
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut kit = Kit { manifest, ..Default::default() };
+        for entry in decoded {
+            match entry {
+                Decoded::Part(role, m) => {
+                    kit.parts.insert(role, m);
+                }
+                Decoded::Pic(name, img) => kit.pictures.push((name, img)),
+                Decoded::Mat(name, text) => kit.materials.push((name, text)),
+                Decoded::Skip => {}
             }
         }
         let main = main_part(kit.manifest.kind());
@@ -575,7 +642,7 @@ pub fn library(dir: &Path) -> Vec<(String, Manifest)> {
         .flatten()
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case(EXTENSION)))
-        .filter_map(|e| Some((e.file_name().to_string_lossy().to_string(), Kit::manifest(&std::fs::read(e.path()).ok()?).ok()?)))
+        .filter_map(|e| Some((e.file_name().to_string_lossy().to_string(), Kit::manifest_from_file(&e.path()).ok()?)))
         .collect();
     out.sort_by(|a, b| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()).then(a.0.cmp(&b.0)));
     out
@@ -1173,10 +1240,27 @@ fn placed(m: &Model, place: &dyn Fn([f32; 3]) -> V, kit: &Kit, tag: &str, l: &La
         Some(start) if start.eq_ignore_ascii_case(&format!("{FOLDER}\\")) => format!("{}\\{tag}_{}", l.folder, &path[FOLDER.len() + 1..]),
         _ => path.to_string(),
     };
-    let mut lods = Vec::new();
+    let mut lods = Vec::with_capacity(m.lods.len());
+    // Reuse convex-hull decomposition across GEOMETRY / VIEW / FIRE LODs when they share identical geometry.
+    let mut cached_solid: Option<(&Lod, Vec<(Vec<[f32; 3]>, Vec<[u32; 3]>)>)> = None;
     for (lod, pts) in m.lods.iter().zip(&world) {
         let solid = [mlod::LOD_GEOMETRY, mlod::LOD_VIEW, mlod::LOD_FIRE].iter().any(|r| (lod.resolution / r - 1.0).abs() < 0.01);
-        let mut out = if solid { solid_again(lod, pts, &local) } else { bent(lod, pts, place, &local) };
+        let mut out = if solid {
+            let reuse = cached_solid.as_ref().and_then(|(prev, parts)| {
+                (same_solid_geometry(prev, lod)).then_some(parts.as_slice())
+            });
+            match reuse {
+                Some(parts) => solid_from_parts(lod, parts),
+                None => {
+                    let parts = solid_parts(lod, pts, &local);
+                    let built = solid_from_parts(lod, &parts);
+                    cached_solid = Some((lod, parts));
+                    built
+                }
+            }
+        } else {
+            bent(lod, pts, place, &local)
+        };
         for f in &mut out.faces {
             f.texture = rename(&f.texture);
             f.material = rename(&f.material);
@@ -1265,20 +1349,43 @@ fn cofactors(p: [f32; 3], at: V, place: &dyn Fn([f32; 3]) -> V) -> [V; 3] {
     [[ra[0], rb[0], rc[0]], [ra[1], rb[1], rc[1]], [ra[2], rb[2], rc[2]]]
 }
 
-/// A LOD of convex parts made again from where their points went, so each is still convex.
-fn solid_again(lod: &Lod, pts: &[V], local: &dyn Fn(&V) -> [f32; 3]) -> Lod {
+/// Checks whether two solid collision LODs have the exact same points and component selections.
+fn same_solid_geometry(a: &Lod, b: &Lod) -> bool {
+    if a.points.len() != b.points.len() {
+        return false;
+    }
+    if a.points.iter().zip(&b.points).any(|(p, q)| p.0 != q.0) {
+        return false;
+    }
+    let a_comps: Vec<_> = a.selections().filter(|(n, _)| n.to_ascii_lowercase().starts_with("component")).collect();
+    let b_comps: Vec<_> = b.selections().filter(|(n, _)| n.to_ascii_lowercase().starts_with("component")).collect();
+    let pts = a.points.len();
+    a_comps.len() == b_comps.len()
+        && a_comps.iter().zip(&b_comps).all(|((_, da), (_, db))| da.get(..pts) == db.get(..pts))
+}
+
+/// Computes convex hull parts for each `Component*` selection after placing points.
+fn solid_parts(lod: &Lod, pts: &[V], local: &dyn Fn(&V) -> [f32; 3]) -> Vec<(Vec<[f32; 3]>, Vec<[u32; 3]>)> {
     let mut parts = Vec::new();
-    let mut material = String::new();
     let points = lod.points.len();
     for (_, data) in lod.selections().filter(|(n, _)| n.to_ascii_lowercase().starts_with("component")) {
         let chosen: Vec<[f32; 3]> = (0..points).filter(|&i| data[i] != 0).map(|i| local(&pts[i])).collect();
-        if let Some(f) = lod.faces.iter().zip(&data[points..]).find(|(_, w)| **w != 0) {
-            material = f.0.material.clone();
-        }
         // A part flattened where it was put has no collision there.
         parts.extend(hull::hull(&chosen));
     }
-    let mut out = p3d::solid_lod(lod.resolution, &parts, &material);
+    parts
+}
+
+/// Builds a solid collision LOD from precomputed convex hull parts, preserving its own material, properties and mass.
+fn solid_from_parts(lod: &Lod, parts: &[(Vec<[f32; 3]>, Vec<[u32; 3]>)]) -> Lod {
+    let mut material = String::new();
+    let points = lod.points.len();
+    for (_, data) in lod.selections().filter(|(n, _)| n.to_ascii_lowercase().starts_with("component")) {
+        if let Some(f) = lod.faces.iter().zip(&data[points..]).find(|(_, w)| **w != 0) {
+            material = f.0.material.clone();
+        }
+    }
+    let mut out = p3d::solid_lod(lod.resolution, parts, &material);
     out.tags.extend(lod.tags.iter().filter(|(n, _)| n == "#Property#").cloned());
     let mass: f32 = lod.tags.iter().find(|(n, _)| n == "#Mass#").map_or(0.0, |(_, d)| d.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).sum());
     if mass > 0.0 {
