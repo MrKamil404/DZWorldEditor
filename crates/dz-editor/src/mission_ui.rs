@@ -3420,7 +3420,13 @@ fn territories_tab(app: &mut App, ui: &mut egui::Ui) {
                 }
                 for f in &files {
                     let n = zones.iter().filter(|p| matches!(&p.at, PlaceRef::Xml { file, .. } if file == f)).count();
-                    let right = if n > 0 { n.to_string() } else { String::new() };
+                    let only = app.mission.territory_filter_on && app.mission.zone_file == *f;
+                    let right = match (n > 0, only) {
+                        (true, true) => format!("{}  {n}", icons::EYE),
+                        (true, false) => n.to_string(),
+                        (false, true) => icons::EYE.to_string(),
+                        (false, false) => String::new(),
+                    };
                     if theme::list_row(ui, sel == *f, icons::PAW_PRINT, kind_color(PlaceKind::Territory), f, &right).clicked() {
                         sel = f.clone();
                     }
@@ -3984,15 +3990,19 @@ fn flags_tab(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     let r = rev(app);
     let layer = app.mission.flag_layer;
+    let layer_idx = usize::from(layer == FlagLayer::Value);
+    let mut excl_mask = app.mission.flag_exclusive_mask[layer_idx];
     ui.horizontal(|ui| {
         theme::segmented(ui, &mut app.mission.flag_layer, &[
             (FlagLayer::Usage, t("Usage"), String::new()),
             (FlagLayer::Value, t("Value"), String::new()),
         ]);
-        if std_button(ui, t("Count cells")).clicked() {
-            let c = mission(app).and_then(|m| m.areaflags()).map(|a| a.counts(layer)).unwrap_or_default();
-            app.mission.flag_counts = Some((r, layer, c));
-        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if std_button(ui, icons::with(icons::HASH, &t("Count cells"))).clicked() {
+                let c = mission(app).and_then(|m| m.areaflags()).map(|a| a.counts(layer)).unwrap_or_default();
+                app.mission.flag_counts = Some((r, layer, c));
+            }
+        });
     });
     ui.add_space(4.0);
     let names = flag_names(mission(app).unwrap(), layer);
@@ -4015,6 +4025,11 @@ fn flags_tab(app: &mut App, ui: &mut egui::Ui) {
                         let (rc, _) = ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
                         ui.painter().rect_filled(rc, 2.0, flag_color(b));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let bit_mask = 1u32 << b;
+                            let mut ex = excl_mask & bit_mask != 0;
+                            if ui.checkbox(&mut ex, "").on_hover_text(t("Include in non-overlapping group (painting clears other ticked flags; Carve overlapping removes overlaps on the map).")).changed() {
+                                if ex { excl_mask |= bit_mask; } else { excl_mask &= !bit_mask; }
+                            }
                             if !right.is_empty() {
                                 ui.label(RichText::new(right).monospace().small().color(if active { theme::pal().selected_note } else { theme::pal().text_dim }));
                             }
@@ -4028,6 +4043,7 @@ fn flags_tab(app: &mut App, ui: &mut egui::Ui) {
             }
         });
     });
+    app.mission.flag_exclusive_mask[layer_idx] = excl_mask;
     if names.len() > bits as usize {
         ui.add_space(4.0);
         let mut widen = false;
@@ -4057,6 +4073,12 @@ fn flags_tab(app: &mut App, ui: &mut egui::Ui) {
             }
             if std_button(ui, icons::with(icons::POLYGON, &t("Fill the selected shapes"))).on_hover_text(t("Sets the flag in every cell inside the polygons selected in the Shapes mode.")).clicked() { fill_shapes(app, true); }
             if std_button(ui, t("Clear the flag in the selected shapes")).clicked() { fill_shapes(app, false); }
+            if excl_mask.count_ones() >= 2 && std_button(ui, icons::with(icons::SCISSORS, &t("Carve overlapping")))
+                .on_hover_text(t("Removes overlaps between the ticked flags across the whole map, keeping the active flag (or the highest ticked bit) in each cell."))
+                .clicked()
+            {
+                carve_overlapping_flags(app, layer, app.mission.flag_bit, excl_mask);
+            }
             if danger_button(ui, icons::with(icons::ERASER, &t("Clear the flag everywhere"))).clicked() {
                 let (layer, bit) = (app.mission.flag_layer, app.mission.flag_bit);
                 edit_file(app, &t("Area flags"), "areaflags.map", |m| { if let Some(a) = m.areaflags_mut() { let (w, h) = (a.width, a.height); a.paint(layer, bit, false, 0, 0, w, h, |_, _| true); } });
@@ -4532,7 +4554,7 @@ fn event_groups_ui(app: &mut App, ui: &mut egui::Ui, event: &str) {
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             for (g, n) in &used {
-                if ui.selectable_label(app.mission.group_sel.as_deref() == Some(g.as_str()), format!("{g} ({n})")).clicked() { app.mission.group_sel = Some(g.clone()); }
+                if theme::tool_button(ui, app.mission.group_sel.as_deref() == Some(g.as_str()), &format!("{g} ({n})")).clicked() { app.mission.group_sel = Some(g.clone()); }
             }
         });
     }
