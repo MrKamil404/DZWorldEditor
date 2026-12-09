@@ -135,7 +135,8 @@ pub fn open(game: &GameWorld, work_drive: &Path, db: &ModelDb, job: &Job) -> Res
     }
     let config = game.wrp.with_file_name("config.cpp");
     if let Ok(text) = std::fs::read(&config) {
-        let mut points = names_block(&String::from_utf8_lossy(&text)).map(crate::keypoints::parse_hpp).unwrap_or_default();
+        let text = String::from_utf8_lossy(&text);
+        let mut points = names_block(&text).map(crate::keypoints::parse_hpp).unwrap_or_default();
         for p in &mut points {
             if let Some(fixed) = undo_double_utf8(&p.text) {
                 p.text = fixed;
@@ -143,6 +144,14 @@ pub fn open(game: &GameWorld, work_drive: &Path, db: &ModelDb, job: &Job) -> Res
         }
         job.log(format!("{}: {} named places", config.display(), points.len()));
         crate::keypoints::merge(&mut w, points);
+        if let Some(block) = named_block(&text, "class Holes") {
+            let (cols, rows) = (w.height.cols as u32, w.height.rows as u32);
+            w.holes = crate::holes::parse(block).into_iter().filter(|t| t[0] < cols && t[1] < rows).collect();
+            if !w.holes.is_empty() {
+                w.holes_rev += 1;
+                job.log(format!("{}: {} terrain holes", config.display(), w.holes.len()));
+            }
+        }
     }
     let title = game.title();
     let stem = game.wrp.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| game.world.clone());
@@ -192,9 +201,9 @@ fn undo_double_utf8(s: &str) -> Option<String> {
     String::from_utf8(s.chars().map(|c| c as u8).collect()).ok()
 }
 
-/// The `class Names` of a world's `config.cpp`, braces included.
-fn names_block(text: &str) -> Option<&str> {
-    let at = text.find("class Names")?;
+/// A `class <Name> { ... };` block of a `config.cpp`, braces included.
+fn named_block<'a>(text: &'a str, header: &str) -> Option<&'a str> {
+    let at = text.find(header)?;
     let open = at + text[at..].find('{')?;
     let mut depth = 0usize;
     for (i, c) in text[open..].char_indices() {
@@ -211,6 +220,86 @@ fn names_block(text: &str) -> Option<&str> {
         }
     }
     None
+}
+
+/// The `class Names` of a world's `config.cpp`, braces included.
+fn names_block(text: &str) -> Option<&str> {
+    named_block(text, "class Names")
+}
+
+/// Reads the `CfgPatches` addon name and the `CfgWorlds` world class name from a world's
+/// `config.cpp`.
+fn world_patch_and_class(text: &str) -> (Option<String>, Option<String>) {
+    let ident = |s: &str| -> Option<String> {
+        let s = s.trim_start();
+        let end = s.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(s.len());
+        (end > 0).then(|| s[..end].to_string())
+    };
+    let patch = named_block(text, "class CfgPatches").and_then(|b| {
+        let open = b.find('{')?;
+        let after = b[open + 1..].find("class ")?;
+        ident(&b[open + 1 + after + 6..])
+    });
+    let world_class = named_block(text, "class CfgWorlds").and_then(|b| {
+        let open = b.find('{')?;
+        let body = &b[open + 1..];
+        let mut depth = 1usize;
+        let mut i = 0;
+        let bytes = body.as_bytes();
+        while i < bytes.len() && depth > 0 {
+            if depth == 1 && body[i..].starts_with("class ") {
+                if let Some(name) = ident(&body[i + 6..]) {
+                    let rest = &body[i + 6 + name.len()..];
+                    let next = rest.find(['{', ';']).map(|k| rest.as_bytes()[k]);
+                    if next == Some(b'{') && !name.eq_ignore_ascii_case("DefaultWorld") && !name.eq_ignore_ascii_case("CAWorld") {
+                        return Some(name);
+                    }
+                }
+            }
+            match bytes[i] {
+                b'{' => depth += 1,
+                b'}' => depth -= 1,
+                _ => {}
+            }
+            i += 1;
+        }
+        None
+    });
+    (patch, world_class)
+}
+
+/// Reads the vanilla `class Holes` from the game world's `config.cpp`, clipped to `w.height`.
+fn vanilla_holes(text: &str, w: &World) -> crate::holes::Holes {
+    let Some(block) = named_block(text, "class Holes") else { return Default::default() };
+    let (cols, rows) = (w.height.cols as u32, w.height.rows as u32);
+    crate::holes::parse(block).into_iter().filter(|t| t[0] < cols && t[1] < rows).collect()
+}
+
+/// Writes `P:\<map id>\generated_holes\config.cpp` when the project's holes differ from the game
+/// world's own `class Holes`, or removes the folder when they match. Returns whether a holes
+/// mod folder was written.
+pub fn write_holes(w: &World, work_drive: &Path) -> Result<bool> {
+    let Some(game) = &w.meta.game_map else { return Ok(false) };
+    let folder = work_drive.join(&w.meta.map_id).join(crate::holes::FOLDER);
+    let config = work_drive.join(&game.wrp).with_file_name("config.cpp");
+    let text = std::fs::read(&config).ok().map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    if w.holes == vanilla_holes(&text, w) {
+        if folder.exists() {
+            let _ = std::fs::remove_dir_all(&folder);
+        }
+        return Ok(false);
+    }
+    let (patch, world_class) = world_patch_and_class(&text);
+    let patch = patch.unwrap_or_else(|| w.meta.config.base.addon().to_string());
+    let world_class = world_class.unwrap_or_else(|| w.meta.config.base.class().to_string());
+    let holes_block = if w.holes.is_empty() { String::new() } else { crate::holes::class_text(&w.holes, "\t\t") };
+    let id = &w.meta.map_id;
+    let out = format!(
+        "class CfgPatches\n{{\n\tclass {id}_holes\n\t{{\n\t\tunits[]={{}};\n\t\tweapons[]={{}};\n\t\trequiredVersion=0.1;\n\t\trequiredAddons[]={{\"{patch}\"}};\n\t}};\n}};\nclass CfgWorlds\n{{\n\tclass CAWorld;\n\tclass {world_class}: CAWorld\n\t{{\n\t\tdelete Holes;\n{holes_block}\t}};\n}};\n"
+    );
+    std::fs::create_dir_all(&folder)?;
+    crate::fsutil::atomic_write(&folder.join("config.cpp"), out.as_bytes())?;
+    Ok(true)
 }
 
 /// The objects the project places on the game's world.
@@ -599,6 +688,36 @@ mod tests {
         assert_eq!(title("chernarusplus"), "Chernarus");
         assert_eq!(title("enoch"), "Livonia");
         assert_eq!(title("sakhal"), "Sakhal");
+    }
+
+    #[test]
+    fn holes_are_read_and_written_as_a_game_map_mod() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg_dir = d.path().join("DZ/worlds/enoch/world");
+        std::fs::create_dir_all(&cfg_dir).unwrap();
+        std::fs::write(
+            cfg_dir.join("config.cpp"),
+            "class CfgPatches { class DZ_Worlds_Enoch { requiredAddons[] = {\"DZ_Data\"}; }; };\nclass CfgWorlds { class DefaultWorld; class CAWorld: DefaultWorld { class Weather; }; class Enoch: CAWorld { class Holes { class Dambog { tiles[] = {{10, 20}}; }; }; }; };\n",
+        ).unwrap();
+        let mut w = world();
+        w.meta.map_id = "DZWE_enoch".into();
+        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: r"DZ\worlds\enoch\world\enoch.wrp".into(), server: ServerObjects::ObjectSpawner });
+        // Matching vanilla holes produces no mod folder.
+        w.holes.insert([10, 20]);
+        assert!(!write_holes(&w, d.path()).unwrap());
+        assert!(!d.path().join("DZWE_enoch").join(crate::holes::FOLDER).exists());
+        // Adding a hole writes config.cpp with CfgPatches + CfgWorlds + delete Holes + class Holes.
+        w.holes.insert([15, 25]);
+        assert!(write_holes(&w, d.path()).unwrap());
+        let written = std::fs::read_to_string(d.path().join("DZWE_enoch").join(crate::holes::FOLDER).join("config.cpp")).unwrap();
+        assert!(written.contains("\"DZ_Worlds_Enoch\""), "{written}");
+        assert!(written.contains("class Enoch: CAWorld"), "{written}");
+        assert!(written.contains("delete Holes;"), "{written}");
+        assert!(written.contains("{15,25}"), "{written}");
+        // Restoring vanilla holes cleans up the mod folder.
+        w.holes.remove(&[15, 25]);
+        assert!(!write_holes(&w, d.path()).unwrap());
+        assert!(!d.path().join("DZWE_enoch").join(crate::holes::FOLDER).exists());
     }
 
     /// Opens the game's Livonia when the P: drive is mounted.

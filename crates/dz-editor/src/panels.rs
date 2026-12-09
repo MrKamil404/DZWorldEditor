@@ -1201,6 +1201,10 @@ pub(crate) fn grading_ui(ui: &mut egui::Ui, g: &mut dz_core::world::RoadGrading,
 }
 
 fn sculpt_mode(app: &mut App, ui: &mut egui::Ui) {
+    let ground_locked = app.ground_locked();
+    if ground_locked {
+        app.hole_tool = true;
+    }
     section(ui, &icons::with(icons::MOUNTAINS, &t("Sculpt tool")), true, |ui| {
         // The tools as icons; the tip says what each one does.
         use crate::tool_icons::Glyph as G;
@@ -1217,10 +1221,12 @@ fn sculpt_mode(app: &mut App, ui: &mut egui::Ui) {
         ];
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
-            for (tool, icon, name, what) in tools {
-                if crate::tool_icons::tile(ui, app.sculpt.tool == tool && !app.hole_tool, icon, &t(name), t(what)).clicked() { app.sculpt.tool = tool; app.hole_tool = false; }
-            }
-            if crate::tool_icons::tile(ui, app.hole_tool, G::Holes, &t("Holes"), t("Paints the cells the game does not draw, for entrances under the ground.")).clicked() { app.hole_tool = !app.hole_tool; }
+            ui.add_enabled_ui(!ground_locked, |ui| {
+                for (tool, icon, name, what) in tools {
+                    if crate::tool_icons::tile(ui, app.sculpt.tool == tool && !app.hole_tool, icon, &t(name), t(what)).clicked() { app.sculpt.tool = tool; app.hole_tool = false; }
+                }
+            });
+            if crate::tool_icons::tile(ui, app.hole_tool, G::Holes, &t("Holes"), t("Paints the cells the game does not draw, for entrances under the ground.")).clicked() && !ground_locked { app.hole_tool = !app.hole_tool; }
         });
         let what = if app.hole_tool {
             "Paints the cells the game does not draw, for entrances under the ground."

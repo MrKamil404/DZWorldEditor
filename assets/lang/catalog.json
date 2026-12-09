@@ -6489,10 +6489,10 @@
   "pl": "Mapa nie zmieniła się od ostatniego buildu, więc gra startuje bez budowania. Zapisywana jest tylko misja.",
   "ru": "Карта не менялась после последней сборки, поэтому игра запускается без сборки. Записывается только миссия."
  },
- "The mod {0} holds the snow and the packed folders of the project. The server and the players load it beside the game's map.": {
-  "de": "Die Mod {0} enthält den Schnee und die gepackten Ordner des Projekts. Server und Spieler laden sie neben der Karte des Spiels.",
-  "pl": "Mod {0} zawiera śnieg i spakowane foldery projektu. Serwer i gracze wczytują go obok mapy gry.",
-  "ru": "Мод {0} содержит снег и упакованные папки проекта. Сервер и игроки загружают его вместе с картой игры."
+ "The mod {0} holds the snow, terrain holes and the packed folders of the project. The server and the players load it beside the game's map.": {
+  "de": "Die Mod {0} enthält den Schnee, die Geländelöcher und die gepackten Ordner des Projekts. Server und Spieler laden sie neben der Karte des Spiels.",
+  "pl": "Mod {0} zawiera śnieg, dziury w terenie i spakowane foldery projektu. Serwer i gracze wczytują go obok mapy gry.",
+  "ru": "Мод {0} содержит снег, отверстия в рельефе и упакованные папки проекта. Сервер и игроки загружают его вместе с картой игры."
  },
  "The number on the right is the ground under the cursor.": {
   "de": "Die Zahl rechts gilt für den Boden unter dem Mauszeiger.",
@@ -10904,10 +10904,10 @@
   "pl": "{0} zmienionych",
   "ru": "Изменено: {0}"
  },
- "{0} is open as the game has it. Objects you place go to the server with Build (F7); the ground, the surfaces and the objects of the game stay as they are, so Sculpt, Paint, Roads and Satellite are off.": {
-  "de": "{0} ist so geöffnet, wie das Spiel sie hat. Objekte, die du setzt, kommen mit Build (F7) auf den Server; Gelände, Oberflächen und Objekte des Spiels bleiben, wie sie sind, daher sind Sculpt, Paint, Roads und Satellite aus.",
-  "pl": "{0} jest otwarta tak, jak ma ją gra. Obiekty, które postawisz, trafiają na serwer przez Build (F7); teren, powierzchnie i obiekty gry zostają bez zmian, więc Sculpt, Paint, Roads i Satellite są wyłączone.",
-  "ru": "{0} открыта такой, какая она в игре. Поставленные объекты попадают на сервер через Build (F7); рельеф, поверхности и объекты игры остаются как есть, поэтому Sculpt, Paint, Roads и Satellite выключены."
+ "{0} is open as the game has it. Objects you place go to the server with Build (F7); the ground, the surfaces and the objects of the game stay as they are, so Paint, Roads, Satellite and terrain sculpting are off, while Holes in Sculpt still work.": {
+  "de": "{0} ist so geöffnet, wie das Spiel sie hat. Objekte, die du setzt, kommen mit Build (F7) auf den Server; Gelände, Oberflächen und Objekte des Spiels bleiben, wie sie sind, daher sind Paint, Roads, Satellite und das Formen des Geländes aus, während Löcher (Holes) in Sculpt weiterhin funktionieren.",
+  "pl": "{0} jest otwarta tak, jak ma ją gra. Obiekty, które postawisz, trafiają na serwer przez Build (F7); teren, powierzchnie i obiekty gry zostają bez zmian, więc Paint, Roads, Satellite i rzeźbienie terenu są wyłączone, a dziury (Holes) w Sculpt nadal działają.",
+  "ru": "{0} открыта такой, какая она в игре. Поставленные объекты попадают на сервер через Build (F7); рельеф, поверхности и объекты игры остаются как есть, поэтому Paint, Roads, Satellite и изменение рельефа выключены, а инструмент Holes в Sculpt продолжает работать."
  },
  "{0} objects in one 100 m square (may lower FPS)": {
   "de": "{0} Objekte in einem 100-m-Quadrat (kann FPS senken)",

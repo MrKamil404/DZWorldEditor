@@ -1385,7 +1385,7 @@ fn begin_paint_or_sculpt(app: &mut App, p: V3, invert: bool, smooth: bool) {
             let spray = if app.paint.spray { app.paint.spray_density } else { 0.0 };
             app.mask_stroke = Some(MaskStroke { shape: app.paint.shape, only_on: app.paint.only_on.map(|l| l as u8), ground, guard: Some(guard), stamp, spray, ..Default::default() });
         }
-        Mode::Landscape => {
+        Mode::Landscape if doc.world.meta.game_map.is_none() => {
             let brush = Brush { radius: app.sculpt.radius, falloff: app.sculpt.falloff, strength: app.sculpt.strength };
             let tool = if smooth {
                 SculptTool::Smooth
@@ -2474,7 +2474,7 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
         return;
     }
     // A terrain stamp waiting for its place.
-    if app.stamps.armed.is_some() && app.mode == Mode::Landscape {
+    if app.stamps.armed.is_some() && app.mode == Mode::Landscape && !app.ground_locked() {
         if ctx.input(|i| i.key_pressed(Key::Escape)) || resp.secondary_clicked() {
             app.stamps.armed = None;
             return;
@@ -2629,7 +2629,7 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
                 return;
             }
             // The set height brush copies the height of the terrain the same way.
-            let copy_height = app.mode == Mode::Landscape && app.sculpt.tool == SculptTool::SetHeight && (resp.secondary_clicked() || (pressed && keys.held(Hold::Pick, modifiers)));
+            let copy_height = app.mode == Mode::Landscape && !app.ground_locked() && app.sculpt.tool == SculptTool::SetHeight && (resp.secondary_clicked() || (pressed && keys.held(Hold::Pick, modifiers)));
             if copy_height {
                 if let (Some(h), Some(d)) = (hit, &app.doc) {
                     let height = d.world.height.sample(h[0], h[2]);
@@ -4088,7 +4088,7 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response) {
     let Some(doc) = &app.doc else { return };
     let world = &doc.world;
     // The square an armed stamp will cover.
-    if let (Some(size), Some(c), Mode::Landscape) = (crate::stamps_ui::armed_size(app), app.cursor_ground.filter(|_| resp.hovered()), app.mode) {
+    if let (Some(size), Some(c), Mode::Landscape) = (crate::stamps_ui::armed_size(app), app.cursor_ground.filter(|_| resp.hovered() && !app.ground_locked()), app.mode) {
         let h = size * 0.5;
         let square = [[c[0] - h, c[2] - h], [c[0] + h, c[2] - h], [c[0] + h, c[2] + h], [c[0] - h, c[2] + h], [c[0] - h, c[2] - h]];
         for (width, col) in [(3.0f32, Color32::BLACK), (1.5f32, Color32::from_rgb(205, 175, 60))] {
@@ -4594,7 +4594,7 @@ fn sun_matrix(v: &View, sun: V3, range: f32) -> [f32; 16] {
 fn brush_of(app: &App, hit: Option<V3>) -> Option<BrushView> {
     let h = hit?;
     match app.mode {
-        Mode::Landscape if app.hole_tool => Some(BrushView { x: h[0], z: h[2], radius: app.hole_radius, falloff: 0.0, color: [1.0, 0.3, 0.3], shape: 1 }),
+        Mode::Landscape if app.hole_tool || app.ground_locked() => Some(BrushView { x: h[0], z: h[2], radius: app.hole_radius, falloff: 0.0, color: [1.0, 0.3, 0.3], shape: 1 }),
         Mode::Landscape => Some(BrushView { x: h[0], z: h[2], radius: app.sculpt.radius, falloff: if app.sculpt.picture.is_some() { 0.0 } else { app.sculpt.falloff }, color: [0.25, 0.65, 1.0], shape: if app.sculpt.picture.is_some() { 1 } else { app.sculpt.shape as i32 } }),
         Mode::Paint => Some(BrushView { x: h[0], z: h[2], radius: app.paint.radius, falloff: 0.0, color: [1.0, 0.75, 0.2], shape: if app.paint.picture.is_some() { 1 } else { app.paint.shape as i32 } }),
         Mode::Place => {
@@ -5801,7 +5801,7 @@ pub enum ActiveBrush {
 
 pub fn active_brush(app: &App) -> Option<ActiveBrush> {
     match app.mode {
-        Mode::Landscape if app.hole_tool => Some(ActiveBrush::Holes),
+        Mode::Landscape if app.hole_tool || app.ground_locked() => Some(ActiveBrush::Holes),
         Mode::Landscape => Some(ActiveBrush::Sculpt),
         Mode::Paint => Some(ActiveBrush::Paint),
         Mode::Place if app.place.brush => Some(ActiveBrush::Objects),
@@ -5870,6 +5870,7 @@ fn undo_drawn_point(app: &mut App) -> bool {
 fn shortcuts(app: &mut App, ctx: &egui::Context) {
     // Experimental features turned off take their tools with them.
     if !app.mode_enabled(app.mode) { app.mode = Mode::Select; }
+    if app.mode == Mode::Landscape && app.ground_locked() { app.hole_tool = true; }
     if !app.settings.experimental { app.mission.open = false; }
     crate::panels::HINTS.store(app.settings.show_hints, std::sync::atomic::Ordering::Relaxed);
     if ctx.wants_keyboard_input() || app.key_capture.is_some() || app.team.merging() {

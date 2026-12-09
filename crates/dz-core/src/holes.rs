@@ -1,6 +1,9 @@
 //! Terrain holes: heightmap cells the game does not draw, kept in `holes.cfg`.
 use std::collections::BTreeSet;
 
+/// Folder under `P:\<map id>\` where terrain holes for a game map are packed (`generated_holes.pbo`).
+pub const FOLDER: &str = "generated_holes";
+
 /// (column, row) of a heightmap cell, counted from the south-west corner.
 pub type Holes = BTreeSet<[u32; 2]>;
 

@@ -398,7 +398,8 @@ pub fn apply_player_start(mission_dir: &Path, spawn: Option<[f32; 2]>) -> Result
 pub fn build_game_map_mod(paths: &ToolPaths, id: &str, extra: &[BuildFolder], job: &Job) -> Result<Option<PathBuf>> {
     let snow = has_files(&paths.work_drive.join(id).join(crate::snow::FOLDER));
     let ug = has_files(&paths.work_drive.join(id).join(crate::underground::FOLDER));
-    if !snow && !ug && !extra.iter().any(|f| f.enabled && !normalize(&f.folder).is_empty()) {
+    let holes = has_files(&paths.work_drive.join(id).join(crate::holes::FOLDER));
+    if !snow && !ug && !holes && !extra.iter().any(|f| f.enabled && !normalize(&f.folder).is_empty()) {
         return Ok(None);
     }
     build_mod(paths, id, extra, false, job)?;
@@ -446,7 +447,7 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, r
             obsolete.push(e.file_name().to_string_lossy().to_string());
         }
     }
-    let own: &[&str] = if whole { &MAP_PARTS } else { &[crate::snow::FOLDER, crate::underground::FOLDER] };
+    let own: &[&str] = if whole { &MAP_PARTS } else { &[crate::snow::FOLDER, crate::underground::FOLDER, crate::holes::FOLDER] };
     let parts: Vec<&str> = own.iter().copied().chain(roads.iter().map(|r| r.as_str())).collect();
     // AddonBuilder leaves here what it binarised. Roads left by the last build break binarising
     // the world ("can't resize AutoArray to negative size"), and it only clears the folder it
@@ -459,7 +460,7 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, r
         let pbo = target.join(format!("{part}.pbo"));
         if !has_files(&source) {
             // Surfaces or a mission removed from the project must not stay in the mod.
-            if part == "surfaces" || part == "ce" || part == crate::snow::FOLDER || part == crate::underground::FOLDER {
+            if part == "surfaces" || part == "ce" || part == crate::snow::FOLDER || part == crate::underground::FOLDER || part == crate::holes::FOLDER {
                 obsolete.push(format!("{part}.pbo"));
             }
             continue;

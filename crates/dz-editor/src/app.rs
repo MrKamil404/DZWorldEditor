@@ -2549,7 +2549,7 @@ impl App {
 
     /// Why a mode cannot be used on this project, when it cannot.
     pub fn mode_locked(&self, m: Mode) -> Option<String> {
-        (self.ground_locked() && matches!(m, Mode::Landscape | Mode::Paint | Mode::Satellite | Mode::Lines)).then(|| {
+        (self.ground_locked() && matches!(m, Mode::Paint | Mode::Satellite | Mode::Lines)).then(|| {
             t("A map of the game keeps its ground, surfaces, satellite image and roads as the game has them, as the game loads its own map. You can make the mission and place objects, by hand or with generators; the server puts them on the map.")
         })
     }
@@ -3863,7 +3863,7 @@ impl App {
             Ok(Box::new(move |app: &mut App| {
                 app.open_world(w, None);
                 app.warn_layers_without_surface(&missing);
-                app.info(tf("{0} is open as the game has it. Objects you place go to the server with Build (F7); the ground, the surfaces and the objects of the game stay as they are, so Sculpt, Paint, Roads and Satellite are off.", &[&title]));
+                app.info(tf("{0} is open as the game has it. Objects you place go to the server with Build (F7); the ground, the surfaces and the objects of the game stay as they are, so Paint, Roads, Satellite and terrain sculpting are off, while Holes in Sculpt still work.", &[&title]));
             }) as Finish)
         });
     }
@@ -4243,6 +4243,9 @@ impl App {
             if made > 0 {
                 job.log(format!("{made} snow models made again in {}.", dz_core::snow::FOLDER));
             }
+            if dz_core::game_map::write_holes(&w, &paths.work_drive)? {
+                job.log(format!("Terrain holes written to {}.", dz_core::holes::FOLDER));
+            }
             let map_mod = dz_core::build::build_game_map_mod(&paths, &w.meta.map_id, &w.meta.build_folders, job)?;
             job.stage("Writing the mission");
             let (mission, files) = dz_core::game_map::write_mission(&w, &paths, &db, classes.as_deref().or(loaded.as_ref()), job)?;
@@ -4257,7 +4260,7 @@ impl App {
             Ok(Box::new(move |app: &mut App| {
                 app.session = session;
                 if let Some(m) = &map_mod {
-                    app.info(tf("The mod {0} holds the snow and the packed folders of the project. The server and the players load it beside the game's map.", &[&m.display().to_string()]));
+                    app.info(tf("The mod {0} holds the snow, terrain holes and the packed folders of the project. The server and the players load it beside the game's map.", &[&m.display().to_string()]));
                 }
                 let file = mission.join(files.file).display().to_string();
                 let placed = files.placed.to_string();

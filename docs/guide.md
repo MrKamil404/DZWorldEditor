@@ -236,10 +236,14 @@ place names and every object of the map (Chernarus has almost 3 million).
 This is for servers: you add objects to the map and change its mission, you do not make a new map.
 The world of the game is read-only.
 
-* **What you cannot change.** **Sculpt**, **Paint**, **Satellite** and **Lines** (roads) are greyed
-  out, and the tooltip says why: the game keeps its own ground, surfaces, satellite image and roads.
-  Generators that only change the ground (surface painting, terrain shape, erosion, terraces, terrain
-  along a line) do not run there. Generators that place objects work as on your own map.
+* **What you cannot change.** **Paint**, **Satellite** and **Lines** (roads) are greyed out, and in
+  **Sculpt** only **Holes** is enabled: the game keeps its own ground, surfaces, satellite image
+  and roads. Generators that only change the ground (surface painting, terrain shape, erosion,
+  terraces, terrain along a line) do not run there. Generators that place objects work as on your
+  own map.
+* **Terrain holes** painted with **Holes** in **Sculpt** (or cut by underground passages) are
+  packed into `generated_holes.pbo` in the project's small mod `P:\Mods\@DZWE_<world>`, so the
+  game opens them on top of the vanilla world without changing its `.wrp`.
 * **The objects of the game** sit in locked layers (with a lock icon). They cannot be selected, moved
   or deleted, and they are never exported. Map groups of the mission still find the game's buildings.
 * **What you place** goes to the **Server objects** layer, or to other layers you make.
