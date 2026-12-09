@@ -22,6 +22,10 @@
 - **Cableway and ski lift generator.** New polyline generator (**Cableway and ski lift**) places vanilla ski lift or industrial cableway stations, slope-matched intermediate towers, pitched ropes and hanging carts along a hillside polyline.
 - **Snow on buildings.** A new generator lays a layer of snow on the roofs, sills and ledges of the buildings on the map, or inside a polygon. You choose what gets snow: buildings, other structures and props (sheds, containers, tanks, tents, piles of wood, rubbish), wrecks, walls and fences, rocks. Nothing gets snow under a roof or a shelter, and trees and bushes are left out. **Smooth edges** chooses smooth or flat shading of the snow. You choose how deep the snow is, the steepest roof that holds it and how softly it ends at the edges. The snow is made from each building's own model, so it fits every building, and Build packs it with the map (`generated_snow.pbo`). It ends softly where a roof or a car's body bends down, bridges narrow gaps between logs and boards, lies on windscreens and sunroofs, and has no flaps, cracks or loose bits round beams, bonnets and hips of roofs. Walking on the snow sounds and leaves puffs of snow like on Sakhal, on any map and with either texture, and no stash can be dug in it. See [Generators](docs/generators.md).
 - **One fence between neighbouring plots.** Where two plots of a Fence generator meet, or a fence runs along an older Fence generator, only one fence is laid. Settlement fences its yards the same way. Turn it off with *One fence on shared borders*.
+- **Mission editor: non-overlapping area flags, territory tools and loot type tools (experimental).**
+  - **Area flags (`areaflags.map`):** tick flags to keep in a non-overlapping group so painting clears the rest, and use **Carve overlapping** to remove existing overlaps across the map.
+  - **Territories:** distinct colours by zone kind (such as military vs. village infected), filtering the map to the active territory file (**Selected only**), clicking and dragging anywhere inside a territory circle, and **AI Usage** presets (*Rest*, *Graze*, *Water*, *HuntingGround*, or *Dynamic event*).
+  - **Loot (`types.xml`):** sortable columns (including *Value*), flag and issue filters, full-row selection with larger item previews, starter presets for new types, importing and merging external `types.xml` files, scanning the work drive for missing item classes, copying/pasting settings, moving selected types between files, and showing references in `cfgspawnabletypes.xml` and `events.xml`.
 
 ### Fixed
 
@@ -35,6 +39,7 @@
 - Right-clicking in the 3D view and choosing **Set player start here**, **Place selected model here** or **Move camera here** now uses the clicked ground position.
 - Bridges built from custom kits keep their road surface on the bridge deck instead of conforming it to the terrain underneath.
 - Inner curves of generated road junctions no longer show radial texture striping.
+- **Ctrl+Z / Ctrl+Y** now undo and redo changes inside the 3D loot point editor (`mapgroupproto.xml`), including loot points, containers and dispatch proxies.
 
 ### Good to know
 
