@@ -3412,10 +3412,11 @@ impl Renderer {
             gl.disable(glow::DEPTH_TEST);
             gl.disable(glow::BLEND);
             gl.bind_vertex_array(self.quad_vao);
-            // Ambient occlusion first, at the size of the view, then blurred as it is laid over.
+            // Ambient occlusion at half viewport resolution (4x fewer depth samples), then bilateral-blurred in POST_FS.
             let matrices = eye_relative(&f.view.vp, f.view.eye).filter(|_| !f.view.ortho && f.ao > 0);
+            let (ow, oh) = ((area[2] / 2).max(1), (area[3] / 2).max(1));
             let occlusion = match matrices {
-                Some(m) => self.occlusion_target(gl, f.viewport_key, area[2].max(1), area[3].max(1)).ok().map(|o| (o, m)),
+                Some(m) => self.occlusion_target(gl, f.viewport_key, ow, oh).ok().map(|o| (o, m)),
                 None => None,
             };
             if let Some((o, (proj, inv))) = occlusion {

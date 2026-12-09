@@ -854,7 +854,12 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         let occlusion = app.settings.occlusion && !app.camera_under && eye[1] > world.height.sample(eye[0], eye[2]);
         let height_rev = renderer.height_rev;
         let mut horizon = match cache.horizon.take() {
-            Some((rev, h)) if occlusion && rev == height_rev && h.fits(&world.height, eye, range) => Some(h),
+            Some((rev, mut h)) if occlusion => {
+                if rev != height_rev || !h.fits(&world.height, eye, range) {
+                    h.reset(&world.height, eye, range);
+                }
+                Some(h)
+            }
             _ => occlusion.then(|| crate::occlusion::Horizon::new(&world.height, eye, range)),
         };
         let mut depth = occlusion.then(|| crate::occlusion::DepthBuffer::new(&wide, 256));
@@ -1028,6 +1033,9 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                 if if v.ortho { (gh.x - v.eye[0]).abs() > half || (gh.z - v.eye[2]).abs() > half } else { d > max_d } {
                     continue;
                 }
+                if !v.ortho && crate::camera::box_outside(&planes, [gh.x - 15.0, hl, gh.z - 15.0], [gh.x + 15.0, hh, gh.z + 15.0]) {
+                    continue;
+                }
                 let info = &g.infos[gh.model as usize];
                 let o = Obj { x: gh.x, z: gh.z, elevation: gh.y.unwrap_or(0.0), yaw: gh.yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model: 0, flags: if gh.y.is_some() { dz_core::objects::FLAG_ABSOLUTE } else { 0 } };
                 let y0 = ObjectStore::origin_y(&o, &world.height);
@@ -1073,6 +1081,9 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
             let d = (s.x - v.eye[0]).hypot(s.z - v.eye[2]);
             let far = if v.ortho { !close_top || (s.x - v.eye[0]).abs() > half || (s.z - v.eye[2]).abs() > half } else { d > 1500.0 };
             let Some(info) = app.net.sign_infos.get(*k as usize).filter(|_| !far) else { continue };
+            if !v.ortho && crate::camera::box_outside(&planes, [s.x - 4.0, hl, s.z - 4.0], [s.x + 4.0, hh, s.z + 4.0]) {
+                continue;
+            }
             let o = Obj { x: s.x, z: s.z, elevation: s.elevation, yaw: s.yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model: 0, flags: 0 };
             let y0 = ObjectStore::origin_y(&o, &world.height);
             let (m, y) = placed_matrix(&o, info, &world.height, y0);
@@ -1215,56 +1226,70 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
             let near_band = range_f * 0.32;
             let far_span = (range_f - near_band).max(1.0);
             let fade_band = (range_f * 0.16).clamp(8.0, 25.0);
-            for gz in gez - g_cells..=gez + g_cells {
-                for gx in gex - g_cells..=gex + g_cells {
-                    let h = (gx as u32).wrapping_mul(73856093) ^ (gz as u32).wrapping_mul(19349663);
-                    let h = h.wrapping_mul(2654435761);
-                    let (wx, wz) = (
-                        (gx as f32 + ((h >> 10) & 255) as f32 / 255.0) * grid_step,
-                        (gz as f32 + ((h >> 18) & 255) as f32 / 255.0) * grid_step,
-                    );
-                    let d2 = (wx - v.eye[0]).powi(2) + (wz - v.eye[2]).powi(2);
-                    if d2 > range_f * range_f {
-                        continue;
+            let range_sq = range_f * range_f;
+            // Frustum-cull clutter in 8x8 cell blocks (~64 cells at once) to skip ~75% of cells behind the camera.
+            const BLK: i32 = 8;
+            let mut bz = gez - g_cells;
+            while bz <= gez + g_cells {
+                let bz_end = (bz + BLK - 1).min(gez + g_cells);
+                let mut bx = gex - g_cells;
+                while bx <= gex + g_cells {
+                    let bx_end = (bx + BLK - 1).min(gex + g_cells);
+                    let (x0, x1) = (bx as f32 * grid_step - 2.0, (bx_end + 1) as f32 * grid_step + 2.0);
+                    let (z0, z1) = (bz as f32 * grid_step - 2.0, (bz_end + 1) as f32 * grid_step + 2.0);
+                    if !crate::camera::box_outside(&planes, [x0, hl, z0], [x1, hh, z1]) {
+                        for gz in bz..=bz_end {
+                            for gx in bx..=bx_end {
+                                let h = (gx as u32).wrapping_mul(73856093) ^ (gz as u32).wrapping_mul(19349663);
+                                let h = h.wrapping_mul(2654435761);
+                                let (wx, wz) = (
+                                    (gx as f32 + ((h >> 10) & 255) as f32 / 255.0) * grid_step,
+                                    (gz as f32 + ((h >> 18) & 255) as f32 / 255.0) * grid_step,
+                                );
+                                let d2 = (wx - v.eye[0]).powi(2) + (wz - v.eye[2]).powi(2);
+                                if d2 > range_sq {
+                                    continue;
+                                }
+                                let d = d2.sqrt();
+                                let keep = if d < near_band { 1.0 } else { (1.0 - (d - near_band) / far_span).max(0.12) };
+                                if (h & 1023) as f32 / 1023.0 > keep {
+                                    continue;
+                                }
+                                if wx < 0.0 || wz < 0.0 || wx >= size || wz >= size || on_ground_kept(wx, wz) {
+                                    continue;
+                                }
+                                if world.is_hole(wx, wz) {
+                                    continue;
+                                }
+                                let r = h.rotate_left(11).wrapping_mul(40503);
+                                let pick = (r & 0xFFFF) as f32 / 65535.0;
+                                let Some(list) = app.clutter_layers.get(world.mask.sample(wx, wz, size) as usize) else { continue };
+                                let Some(&(model, _, a, b)) = list.iter().find(|e| pick < e.1) else { continue };
+                                let y = world.height.sample(wx, wz);
+                                if y < world.meta.sea_level || crate::camera::box_outside(&planes, [wx - 2.0, y - 2.0, wz - 2.0], [wx + 2.0, y + 3.0, wz + 2.0]) {
+                                    continue;
+                                }
+                                let id = CLUTTER_BASE + model;
+                                let want = if d < 25.0 { LOD_NEAR } else { LOD_FAR }.min(renderer.lod_count(id).map_or(u8::MAX, |c| c.saturating_sub(1)));
+                                let Some((lod, n)) = renderer.best_lod(id, want).filter(|_| triangles_left > 0) else {
+                                    clutter_requests.push((model, want));
+                                    continue;
+                                };
+                                if lod != want {
+                                    clutter_requests.push((model, want));
+                                }
+                                triangles_left -= n as i64;
+                                let k = ((r >> 16) & 1023) as f32 / 1023.0;
+                                // Shrinks toward the edge of the range so grass does not pop in.
+                                let fade = ((range_f - d) / fade_band).clamp(0.0, 1.0);
+                                let yaw = ((r >> 5) & 511) as f32 * 0.7045;
+                                write_instance(instances.entry((id, lod)).or_default(), &rotation(yaw, 0.0, 0.0, (a + (b - a) * k) * fade), [wx, y, wz], ground_tint(wx, wz));
+                            }
+                        }
                     }
-                    let d = d2.sqrt();
-                    let keep = if d < near_band { 1.0 } else { (1.0 - (d - near_band) / far_span).max(0.12) };
-                    if (h & 1023) as f32 / 1023.0 > keep {
-                        continue;
-                    }
-                    if wx < 0.0 || wz < 0.0 || wx >= size || wz >= size {
-                        continue;
-                    }
-                    if world.is_hole(wx, wz) {
-                        continue;
-                    }
-                    let r = h.rotate_left(11).wrapping_mul(40503);
-                    let pick = (r & 0xFFFF) as f32 / 65535.0;
-                    let Some(list) = app.clutter_layers.get(world.mask.sample(wx, wz, size) as usize) else { continue };
-                    let Some(&(model, _, a, b)) = list.iter().find(|e| pick < e.1) else { continue };
-                    if on_ground_kept(wx, wz) {
-                        continue;
-                    }
-                    let y = world.height.sample(wx, wz);
-                    if y < world.meta.sea_level || crate::camera::box_outside(&planes, [wx - 2.0, y - 2.0, wz - 2.0], [wx + 2.0, y + 3.0, wz + 2.0]) {
-                        continue;
-                    }
-                    let id = CLUTTER_BASE + model;
-                    let want = if d < 25.0 { LOD_NEAR } else { LOD_FAR }.min(renderer.lod_count(id).map_or(u8::MAX, |c| c.saturating_sub(1)));
-                    let Some((lod, n)) = renderer.best_lod(id, want).filter(|_| triangles_left > 0) else {
-                        clutter_requests.push((model, want));
-                        continue;
-                    };
-                    if lod != want {
-                        clutter_requests.push((model, want));
-                    }
-                    triangles_left -= n as i64;
-                    let k = ((r >> 16) & 1023) as f32 / 1023.0;
-                    // Shrinks toward the edge of the range so grass does not pop in.
-                    let fade = ((range_f - d) / fade_band).clamp(0.0, 1.0);
-                    let yaw = ((r >> 5) & 511) as f32 * 0.7045;
-                    write_instance(instances.entry((id, lod)).or_default(), &rotation(yaw, 0.0, 0.0, (a + (b - a) * k) * fade), [wx, y, wz], ground_tint(wx, wz));
+                    bx += BLK;
                 }
+                bz += BLK;
             }
         }
     }

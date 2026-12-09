@@ -43,6 +43,21 @@ impl Horizon {
         self.eye == eye && self.range == range && self.step == height.cell.clamp(2.0, 12.0)
     }
 
+    /// Reuses this horizon's backing buffer for a new camera position or range without reallocating
+    /// `slope` (only `done` needs to be cleared because `fill` overwrites the whole sector row).
+    pub fn reset(&mut self, height: &Heightmap, eye: [f32; 3], range: f32) {
+        let step = height.cell.clamp(2.0, 12.0);
+        let steps = ((range / step).ceil() as usize).max(1);
+        self.eye = eye;
+        self.range = range;
+        self.step = step;
+        if self.steps != steps {
+            self.steps = steps;
+            self.slope.resize(SECTORS * steps, f32::NEG_INFINITY);
+        }
+        self.done.fill(false);
+    }
+
     fn fill(&mut self, height: &Heightmap, s: usize) {
         if self.done[s] {
             return;
