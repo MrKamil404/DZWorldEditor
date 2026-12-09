@@ -294,8 +294,8 @@ impl Textures {
             return k.clone();
         }
         let bytes = self.pictures.lock().unwrap().get(name).cloned();
-        // The views show smaller pictures; a build packs them whole.
-        let most = if self.full { 4096 } else { 1024 };
+        // The views show smaller pictures; a build caps kit textures at 2048 to keep PBO sizes reasonable.
+        let most = if self.full { 2048 } else { 1024 };
         let kit = bytes.and_then(|b| super::kit::Kit::from_bytes(&b, most).ok()).map(Arc::new);
         self.kits.lock().unwrap().insert(name.to_string(), kit.clone());
         kit
@@ -2059,16 +2059,19 @@ fn encode_normal(norm: [f32; 3], axis_u: P, axis_v: P) -> [u8; 4] {
 }
 
 /// Chooses power-of-two texture dimensions `(w, h)` matching the junction's physical aspect ratio.
+/// Uses a 1.35x threshold before stepping up to the next power of two so a 14 m junction does not
+/// jump 4x in pixel count from 1024 to 2048.
 fn bake_dimensions(span_u: f64, span_v: f64, full: bool) -> (u32, u32) {
-    let ppm = if full { 80.0 } else { 42.0 };
+    let ppm = if full { 60.0 } else { 40.0 };
+    let max_side: u32 = if full { 2048 } else { 1024 };
+    let min_side: u32 = if full { 512 } else { 256 };
     let cap = |span: f64| -> u32 {
-        let max_side = if full {
-            if span > 30.0 { 4096 } else { 2048 }
-        } else {
-            if span > 34.0 { 2048 } else { 1024 }
-        };
-        let min_side = if full { 512 } else { 256 };
-        ((span * ppm).ceil() as u32).next_power_of_two().clamp(min_side, max_side)
+        let want = (span * ppm).max(min_side as f64);
+        let mut s = min_side;
+        while s < max_side && want > s as f64 * 1.35 {
+            s <<= 1;
+        }
+        s.clamp(min_side, max_side)
     };
     (cap(span_u), cap(span_v))
 }
@@ -2076,9 +2079,9 @@ fn bake_dimensions(span_u: f64, span_v: f64, full: bool) -> (u32, u32) {
 /// Bakes the unified `(colour, normal, specular)` images for `ctx` in a single parallel pass.
 fn bake_junction(ctx: &BakedContext, full: bool) -> (Image, Image, Image) {
     let (w, h) = bake_dimensions(ctx.span_u, ctx.span_v, full);
-    // Normal and specular maps carry smooth lighting info: capping them at 1024 (full) / 512
-    // (editor) cuts PBO size dramatically while keeping crisp surface shading.
-    let n_max = if full { 1024 } else { 512 };
+    // Normal and specular maps on flat asphalt carry low-frequency shading: capping them at 512
+    // cuts PBO size by 4x on _nohq/_sm while keeping crisp surface lighting.
+    let n_max = 512;
     let (nw, nh) = (w.min(n_max), h.min(n_max));
     let (sx, sy) = ((w / nw).max(1), (h / nh).max(1));
 
@@ -2536,20 +2539,19 @@ pub(super) fn end_cap(
     let mut materials: Vec<(String, String)> = Vec::new();
 
     let (tex_path, mat_path, use_cap_uv) = if let (Some(_t), Some(src)) = (textures, src) {
-        // Match the source road texture's native resolution (512..1024) so the cap is just as
-        // crisp as the connecting road strip in both the editor preview and the built map.
-        let side = (src.colour.w as u32).clamp(512, 1024);
+        // 512 px over the 6.25 m cap gives ~82 px/m (4x smaller in PBO than 1024 px).
+        let side = (src.colour.w as u32).clamp(256, 512);
         // Inset the mesh's v range by 2 texels so GL_REPEAT bilinear filtering at the cut never
         // wraps around and blends with the alpha=0 tip on the opposite edge of the texture.
         let pad = 2.0 / side as f64;
         let v_span_uv = 1.0 - 2.0 * pad;
         let folder = format!("{}\\{MODEL_FOLDER}", map_id.to_ascii_lowercase());
-        // Keep v phase accurate to 1/512 (~1.5 cm) so texture features align across the cut.
-        let phase_q = (v_join.rem_euclid(1.0) * 512.0).round() as i32 & 511;
-        let len_q = (cap_len * 8.0).round() as i32;
+        // Quantise v phase to 32 buckets so dead ends of the same road type share cap textures.
+        let phase_q = (v_join.rem_euclid(1.0) * 32.0).round() as i32 & 31;
+        let len_q = (cap_len * 4.0).round() as i32;
         let w_q = (width * 4.0).round() as i32;
-        let key = format!("endcap3|{side}|{w_q}|{len_q}|{phase_q}|{}|{}", u8::from(decreasing), u8::from(style.paved));
-        let v_start = phase_q as f64 / 512.0;
+        let key = format!("endcap4|{side}|{w_q}|{len_q}|{phase_q}|{}|{}", u8::from(decreasing), u8::from(style.paved));
+        let v_start = phase_q as f64 / 32.0;
         let dv_per_uv = dv_span.abs() / v_span_uv;
         let v_at_0 = if decreasing {
             v_start + dv_span - pad * dv_per_uv
@@ -2607,6 +2609,11 @@ pub(super) fn end_cap(
                     let join_lock = smoothstep(0.10, 0.22, t);
                     let alpha_mult = (1.0 - join_lock) + join_lock * (raw_fade * tip_clear);
                     px_val[3] = (px_val[3] * alpha_mult as f32).clamp(0.0, 255.0);
+                    if px_val[3] < 0.5 && t > 0.96 {
+                        px_val[0] = 0.0;
+                        px_val[1] = 0.0;
+                        px_val[2] = 0.0;
+                    }
                 }
 
                 [

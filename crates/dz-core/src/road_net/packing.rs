@@ -197,7 +197,7 @@ fn write_pieces_limited(mut pieces: Vec<Piece>, game_textures: &[String], root: 
     for p in &pieces {
         for (path, image) in &p.textures {
             let name = base(path);
-            let opaque = name.ends_with("_co.paa");
+            let opaque = name.ends_with("_co.paa") || name.ends_with("_sm.paa") || name.ends_with("_smdi.paa");
             let fmt = if opaque { crate::paa_write::Format::Dxt1 } else { crate::paa_write::Format::Dxt5 };
             // Half a byte per pixel for DXT1, one byte for DXT5, plus a third for mipmaps.
             let bytes_est = (image.width as u64 * image.height as u64) * if opaque { 2 } else { 4 } / 3;

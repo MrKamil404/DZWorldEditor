@@ -1301,7 +1301,7 @@ fn cut(s: &Site, tri: [P; 3], mut open: bool, solid: &mut Vec<[P; 3]>, keep: &mu
         }
         return;
     }
-    if open && reach < 1.2 {
+    if open && reach < 2.0 {
         open = false;
         if f < 0.0 && tri.iter().all(|p| s.inside(*p) < LINING * 0.4) {
             solid.push(tri);
@@ -1333,7 +1333,7 @@ fn cut(s: &Site, tri: [P; 3], mut open: bool, solid: &mut Vec<[P; 3]>, keep: &mu
 /// The surface of the ground in a picture: each surface's own texture, tinted by the satellite
 /// image as the game tints it close up.
 pub(super) fn paint(textures: &Textures, look: &super::structure::Look, lo: P, size: P) -> junction::Image {
-    let side = |m: f64| ((m / 0.02) as u32).next_power_of_two().clamp(64, 1024);
+    let side = |m: f64| ((m / 0.04) as u32).next_power_of_two().clamp(64, 512);
     let (w, h) = (side(size[0]), side(size[1]));
     let layers: Vec<_> = look.layers.iter().enumerate().map(|(k, t)| if look.ids.contains(&(k as u8)) { textures.surface(t, look.tile / size[0] * w as f64) } else { None }).collect();
     junction::paint(w, h, |x, y| {
