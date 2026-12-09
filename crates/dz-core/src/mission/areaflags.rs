@@ -146,19 +146,27 @@ impl AreaFlags {
     /// Turns `bit` on (or off) in every cell whose centre `inside` accepts, within the cell
     /// rectangle `[x0, x1) x [y0, y1)`. Returns how many cells changed.
     pub fn paint(&mut self, l: FlagLayer, bit: u32, on: bool, x0: u32, y0: u32, x1: u32, y1: u32, inside: impl Fn(f32, f32) -> bool) -> usize {
+        self.paint_exclusive(l, bit, on, 0, x0, y0, x1, y1, inside)
+    }
+
+    /// Like [`paint`](Self::paint), and when `on` is true also clears any bits in `clear_mask`
+    /// (other than `bit`) so selected flags such as tiers never overlap.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_exclusive(&mut self, l: FlagLayer, bit: u32, on: bool, clear_mask: u32, x0: u32, y0: u32, x1: u32, y1: u32, inside: impl Fn(f32, f32) -> bool) -> usize {
         let (cw, ch) = self.cell_size();
         let mut n = 0;
         let mask = 1u32.checked_shl(bit).unwrap_or(0);
         if mask == 0 || bit >= self.bits(l) {
             return 0;
         }
+        let clear = clear_mask & !mask;
         for y in y0..y1.min(self.height) {
             for x in x0..x1.min(self.width) {
                 if !inside((x as f32 + 0.5) * cw, (y as f32 + 0.5) * ch) {
                     continue;
                 }
                 let v = self.get(l, x, y);
-                let nv = if on { v | mask } else { v & !mask };
+                let nv = if on { (v & !clear) | mask } else { v & !mask };
                 if nv != v {
                     self.set(l, x, y, nv);
                     n += 1;

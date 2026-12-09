@@ -19143,5 +19143,200 @@
   "pl": "Teleportuje postać do punktu Player start ustawionego w edytorze przy każdym wejściu na serwer. Wyłącz, aby używać domyślnych punktów startu z gry lub misji.",
   "de": "Teleportiert den Spieler bei jedem Beitritt zum Spielerstartpunkt des Editors. Deaktivieren, um die Standard- oder Missions-Spawnpunkte zu verwenden.",
   "ru": "Телепортирует игрока в точку старта редактора при каждом входе на сервер. Отключите, чтобы использовать стандартные точки спавна игры или миссии."
+ },
+ "Filter territories": {
+  "pl": "Filtruj terytoria",
+  "de": "Territorien filtern",
+  "ru": "Фильтр территорий"
+ },
+ "Selected only": {
+  "pl": "Tylko wybrane",
+  "de": "Nur ausgewählte",
+  "ru": "Только выбранные"
+ },
+ "AI Usage": {
+  "pl": "AI Usage",
+  "de": "AI Usage",
+  "ru": "AI Usage"
+ },
+ "Dynamic event": {
+  "pl": "Dynamiczne wydarzenie",
+  "de": "Dynamisches Ereignis",
+  "ru": "Динамическое событие"
+ },
+ "Include in non-overlapping group (painting clears other ticked flags; Carve overlapping removes overlaps on the map).": {
+  "pl": "Dodaj do grupy nienachodzących na siebie flag (malowanie wycina inne zaznaczone flagi; Wytnij nakładające się usuwa nałożenia na całej mapie).",
+  "de": "In die Gruppe ohne Überlappung aufnehmen (Malen löscht andere angehakte Flags; Überlappung ausschneiden entfernt Überlappungen auf der Karte).",
+  "ru": "Включить в непересекающуюся группу (рисование стирает другие отмеченные флаги; Вырезать наложения убирает пересечения на карте)."
+ },
+ "Carve overlapping": {
+  "pl": "Wytnij nakładające się",
+  "de": "Überlappung ausschneiden",
+  "ru": "Вырезать наложения"
+ },
+ "Removes overlaps between the ticked flags across the whole map, keeping the active flag (or the highest ticked bit) in each cell.": {
+  "pl": "Usuwa nałożenia między zaznaczonymi flagami na całej mapie, zostawiając w każdej komórce aktywną flagę (lub najwyższy zaznaczony bit).",
+  "de": "Entfernt Überlappungen zwischen den angehakten Flags auf der ganzen Karte und behält in jeder Zelle das aktive Flag (oder das höchste angehakte Bit).",
+  "ru": "Убирает наложения между отмеченными флагами по всей карте, оставляя в каждой ячейке активный флаг (или старший отмеченный бит)."
+ },
+ "No overlapping cells among the ticked flags.": {
+  "pl": "Brak nakładających się komórek wśród zaznaczonych flag.",
+  "de": "Keine überlappenden Zellen bei den angehakten Flags.",
+  "ru": "Нет пересекающихся ячеек среди отмеченных флагов."
+ },
+ "Show all territories": {
+  "pl": "Pokaż wszystkie terytoria",
+  "de": "Alle Territorien zeigen",
+  "ru": "Показать все территории"
+ },
+ "Show only selected": {
+  "pl": "Pokaż tylko wybrane",
+  "de": "Nur ausgewähltes zeigen",
+  "ru": "Показать только выбранное"
+ },
+ "All flags": {
+  "pl": "Wszystkie flagi",
+  "de": "Alle Flags",
+  "ru": "Все флаги"
+ },
+ "Issues only": {
+  "pl": "Tylko problemy",
+  "de": "Nur Probleme",
+  "ru": "Только проблемы"
+ },
+ "Nominal: {0}, Min: {1}": {
+  "pl": "Nominal: {0}, Min: {1}",
+  "de": "Nominal: {0}, Min: {1}",
+  "ru": "Nominal: {0}, Min: {1}"
+ },
+ "nominal is less than min.": {
+  "pl": "nominal jest mniejsze niż min.",
+  "de": "nominal ist kleiner als min.",
+  "ru": "nominal меньше min."
+ },
+ "quantmin is greater than quantmax.": {
+  "pl": "quantmin jest większe niż quantmax.",
+  "de": "quantmin ist größer als quantmax.",
+  "ru": "quantmin больше quantmax."
+ },
+ "Used in": {
+  "pl": "Używane w",
+  "de": "Verwendet in",
+  "ru": "Используется в"
+ },
+ "Weapon": {
+  "pl": "Broń",
+  "de": "Waffe",
+  "ru": "Оружие"
+ },
+ "Ammo / Magazine": {
+  "pl": "Amunicja / Magazynek",
+  "de": "Munition / Magazin",
+  "ru": "Патроны / Магазин"
+ },
+ "Clothing": {
+  "pl": "Ubranie",
+  "de": "Kleidung",
+  "ru": "Одежда"
+ },
+ "Food": {
+  "pl": "Jedzenie",
+  "de": "Nahrung",
+  "ru": "Еда"
+ },
+ "Import types.xml...": {
+  "pl": "Importuj types.xml...",
+  "de": "types.xml importieren...",
+  "ru": "Импорт types.xml..."
+ },
+ "Overwrite existing": {
+  "pl": "Nadpisuj istniejące",
+  "de": "Bestehende überschreiben",
+  "ru": "Перезаписывать существующие"
+ },
+ "Import types.xml": {
+  "pl": "Importuj types.xml",
+  "de": "types.xml importieren",
+  "ru": "Импорт types.xml"
+ },
+ "Choose a types.xml": {
+  "pl": "Wybierz plik types.xml",
+  "de": "types.xml wählen",
+  "ru": "Выберите types.xml"
+ },
+ "Could not read that file.": {
+  "pl": "Nie udało się odczytać tego pliku.",
+  "de": "Datei konnte nicht gelesen werden.",
+  "ru": "Не удалось прочитать файл."
+ },
+ "Could not parse that XML file.": {
+  "pl": "Nie udało się wczytać tego pliku XML.",
+  "de": "XML-Datei konnte nicht geparst werden.",
+  "ru": "Не удалось разобрать XML-файл."
+ },
+ "{0} added, {1} updated": {
+  "pl": "Dodano: {0}, zaktualizowano: {1}",
+  "de": "{0} hinzugefügt, {1} aktualisiert",
+  "ru": "Добавлено: {0}, обновлено: {1}"
+ },
+ "Missing classes from work drive": {
+  "pl": "Brakujące klasy z dysku roboczego",
+  "de": "Fehlende Klassen vom Arbeitslaufwerk",
+  "ru": "Недостающие классы с рабочего диска"
+ },
+ "Filter classes...": {
+  "pl": "Filtruj klasy...",
+  "de": "Klassen filtern...",
+  "ru": "Фильтр классов..."
+ },
+ "{0} missing": {
+  "pl": "Brakujących: {0}",
+  "de": "{0} fehlen",
+  "ru": "Отсутствует: {0}"
+ },
+ "Lifetime ×": {
+  "pl": "Lifetime ×",
+  "de": "Lifetime ×",
+  "ru": "Lifetime ×"
+ },
+ "Restock ×": {
+  "pl": "Restock ×",
+  "de": "Restock ×",
+  "ru": "Restock ×"
+ },
+ "Cost ×": {
+  "pl": "Cost ×",
+  "de": "Cost ×",
+  "ru": "Cost ×"
+ },
+ "Copy settings": {
+  "pl": "Kopiuj ustawienia",
+  "de": "Einstellungen kopieren",
+  "ru": "Копировать настройки"
+ },
+ "Paste to selected": {
+  "pl": "Wklej do zaznaczonych",
+  "de": "Auf ausgewählte einfügen",
+  "ru": "Вставить к выбранным"
+ },
+ "Move to file": {
+  "pl": "Przenieś do pliku",
+  "de": "In Datei verschieben",
+  "ru": "Переместить в файл"
+ },
+ "Move types": {
+  "pl": "Przenieś typy",
+  "de": "Typen verschieben",
+  "ru": "Переместить типы"
+ },
+ "Moved to {0}": {
+  "pl": "Przeniesiono do {0}",
+  "de": "Nach {0} verschoben",
+  "ru": "Перемещено в {0}"
+ },
+ "Paste type settings": {
+  "pl": "Wklej ustawienia typu",
+  "de": "Typeinstellungen einfügen",
+  "ru": "Вставить настройки типа"
  }
 }
