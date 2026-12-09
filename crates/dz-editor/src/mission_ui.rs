@@ -194,7 +194,8 @@ pub struct MissionState {
     pub shown: BTreeSet<PlaceKind>,
     pub show_flags: bool,
     pub selected: Option<PlaceRef>,
-    drag: Option<(PlaceRef, Option<MissionEdit>)>,
+    drag: Option<(PlaceRef, [f32; 2], Option<MissionEdit>)>,
+    pub territory_filter_on: bool,
     cache: PlaceCache,
     /// An element edit waiting for the gesture to end, merged into one undo step.
     pending: Option<(String, MissionEdit)>,
@@ -231,6 +232,7 @@ pub struct MissionState {
     pub flag_bit: u32,
     pub flag_radius: f32,
     pub flag_erase: bool,
+    pub flag_exclusive_mask: [u32; 2],
     flag_stroke: Option<FlagStroke>,
     flags_tex: Option<egui::TextureHandle>,
     flags_key: Option<(u64, FlagLayer, u32)>,
@@ -275,6 +277,7 @@ impl Default for MissionState {
             show_flags: false,
             selected: None,
             drag: None,
+            territory_filter_on: false,
             cache: PlaceCache::default(),
             pending: None,
             event: String::new(),
@@ -304,6 +307,7 @@ impl Default for MissionState {
             flag_bit: 0,
             flag_radius: 50.0,
             flag_erase: false,
+            flag_exclusive_mask: [0, 0],
             flag_stroke: None,
             flags_tex: None,
             flags_key: None,
@@ -597,6 +601,30 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
         ui.add_space(4.0);
+        if app.mission.shown.contains(&PlaceKind::Territory) {
+            let tfiles = mission(app).map(|m| m.territory_files()).unwrap_or_default();
+            if !tfiles.is_empty() {
+                row(ui, &t("Filter territories"), |ui| {
+                    theme::segmented(ui, &mut app.mission.territory_filter_on, &[
+                        (false, t("All"), String::new()),
+                        (true, t("Selected only"), String::new()),
+                    ]);
+                });
+                if app.mission.territory_filter_on {
+                    if app.mission.zone_file.is_empty() || !tfiles.contains(&app.mission.zone_file) {
+                        if let Some(first) = tfiles.iter().find(|f| f.to_ascii_lowercase().contains("zombie")).or(tfiles.first()) {
+                            app.mission.zone_file = first.clone();
+                        }
+                    }
+                    if !app.mission.zone_file.is_empty() {
+                        let label = app.mission.zone_file.strip_prefix("env/").unwrap_or(&app.mission.zone_file);
+                        row(ui, &t("File"), |ui| {
+                            ui.add(egui::Label::new(RichText::new(label).small().color(theme::pal().text_dim)).truncate());
+                        });
+                    }
+                }
+            }
+        }
         theme::check_row(ui, &mut app.mission.show_flags, t("Area flags (2D view)"));
         theme::check_row(ui, &mut app.mission.show_models, t("Objects of events as models")).on_hover_text(t("What an event places is drawn as its model at each spawn, tinted in the colour of the event spawns: every object of its group, else the object it spawns most of (the car, the wreck). The class gives the model through the configs of the work drive. The 2D view outlines them."));
         let before_dist = app.settings.mission_draw_distance;
@@ -703,7 +731,9 @@ fn tool_settings(app: &mut App, ui: &mut egui::Ui) {
                 ui.add(egui::DragValue::new(&mut app.mission.zone_territory).range(0..=territories.max(1) - 1).prefix("#"));
                 ui.weak(tf("of {0}", &[&territories.to_string()]));
             });
-            row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut app.mission.zone_name).desired_width(f32::INFINITY)); });
+            ui.add_space(2.0);
+            ai_usage_ui(ui, &mut app.mission.zone_name, "tool_ai_usage");
+            ui.add_space(2.0);
             row(ui, &t("Radius"), |ui| { ui.add(theme::ValueField::new(&mut app.mission.zone_radius, 1.0..=5000.0).logarithmic(true).suffix(" m")); });
             row(ui, "smin / smax", |ui| { ui.add(egui::DragValue::new(&mut app.mission.zone_static[0])); ui.add(egui::DragValue::new(&mut app.mission.zone_static[1])); });
             row(ui, "dmin / dmax", |ui| { ui.add(egui::DragValue::new(&mut app.mission.zone_dynamic[0])); ui.add(egui::DragValue::new(&mut app.mission.zone_dynamic[1])); });
@@ -756,6 +786,8 @@ fn flag_tool_ui(app: &mut App, ui: &mut egui::Ui) {
     });
     let names = flag_names(m, app.mission.flag_layer);
     let bits = m.areaflags().map(|a| a.bits(app.mission.flag_layer)).unwrap_or(0);
+    let layer_idx = usize::from(app.mission.flag_layer == FlagLayer::Value);
+    let mut excl_mask = app.mission.flag_exclusive_mask[layer_idx];
     ui.add_space(2.0);
     egui::Frame::new()
         .fill(theme::pal().card)
@@ -774,13 +806,31 @@ fn flag_tool_ui(app: &mut App, ui: &mut egui::Ui) {
                         let resp = ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
                             ui.painter().rect_filled(r, 2.0, flag_color(b));
-                            ui.add(egui::Label::new(RichText::new(name).color(if active { theme::pal().selected_text } else { theme::pal().text })).truncate().sense(egui::Sense::click()))
+                            let lbl = ui.add(egui::Label::new(RichText::new(name).color(if active { theme::pal().selected_text } else { theme::pal().text })).truncate().sense(egui::Sense::click()));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let bit_mask = 1u32 << b;
+                                let mut ex = excl_mask & bit_mask != 0;
+                                if ui.checkbox(&mut ex, "").on_hover_text(t("Include in non-overlapping group (painting clears other ticked flags; Carve overlapping removes overlaps on the map).")).changed() {
+                                    if ex { excl_mask |= bit_mask; } else { excl_mask &= !bit_mask; }
+                                }
+                            });
+                            lbl
                         });
                         if resp.response.clicked() || resp.inner.clicked() { app.mission.flag_bit = b; }
                     });
                 }
             });
         });
+    app.mission.flag_exclusive_mask[layer_idx] = excl_mask;
+    if excl_mask.count_ones() >= 2 {
+        ui.add_space(4.0);
+        if ui.add(egui::Button::new(icons::with(icons::SCISSORS, &t("Carve overlapping"))).min_size(vec2(ui.available_width(), 24.0)))
+            .on_hover_text(t("Removes overlaps between the ticked flags across the whole map, keeping the active flag (or the highest ticked bit) in each cell."))
+            .clicked()
+        {
+            carve_overlapping_flags(app, app.mission.flag_layer, app.mission.flag_bit, excl_mask);
+        }
+    }
     ui.add_space(4.0);
     row(ui, &t("Radius"), |ui| { ui.add(theme::ValueField::new(&mut app.mission.flag_radius, 1.0..=2000.0).logarithmic(true).suffix(" m")); });
     theme::check_row(ui, &mut app.mission.flag_erase, t("Erase"));
@@ -803,7 +853,7 @@ fn selected_ui(app: &mut App, ui: &mut egui::Ui) {
         app.mission.selected = None;
         return;
     };
-    theme::details_head(ui, kind_icon(p.kind), kind_color(p.kind), &t(p.kind.label()), &p.label);
+    theme::details_head(ui, kind_icon(p.kind), place_color(&p), &t(p.kind.label()), &p.label);
     ui.add_space(4.0);
     if p.kind == PlaceKind::EventSpawn {
         let groups = mission(app).map(mission::ce::event_group_names).unwrap_or_default();
@@ -859,6 +909,15 @@ fn selected_ui(app: &mut App, ui: &mut egui::Ui) {
     if let PlaceRef::Xml { file, path } = &at {
         if let Some(el) = mission(app).and_then(|m| places::element(m, &at)).cloned() {
             let mut copy = el.clone();
+            if p.kind == PlaceKind::Territory {
+                ui.separator();
+                let mut zname = copy.attr("name").unwrap_or("").to_string();
+                let prev = zname.clone();
+                ai_usage_ui(ui, &mut zname, ("sel_ai", file, path));
+                if zname != prev {
+                    copy.set_attr("name", &zname);
+                }
+            }
             ui.separator();
             attrs_ui(ui, &mut copy, &format!("sel{file}{path:?}"));
             if copy != el {
@@ -911,6 +970,96 @@ pub fn kind_color(k: PlaceKind) -> Color32 {
         PlaceKind::Breadcrumb => Color32::from_rgb(160, 120, 220),
         PlaceKind::MapGroup => Color32::from_rgb(150, 150, 160),
     }
+}
+
+pub fn place_color(p: &Place) -> Color32 {
+    if p.kind != PlaceKind::Territory {
+        return kind_color(p.kind);
+    }
+    let name = p.label.to_ascii_lowercase();
+    if name.contains("army") || name.contains("military") {
+        return Color32::from_rgb(235, 65, 65);
+    }
+    if name.contains("village") {
+        return Color32::from_rgb(245, 150, 50);
+    }
+    if name.contains("city") {
+        return Color32::from_rgb(240, 205, 55);
+    }
+    if name.contains("industrial") {
+        return Color32::from_rgb(105, 165, 225);
+    }
+    if name.contains("nbc") {
+        return Color32::from_rgb(95, 225, 95);
+    }
+    if name.contains("medic") {
+        return Color32::from_rgb(235, 100, 185);
+    }
+    if name.contains("police") {
+        return Color32::from_rgb(75, 120, 245);
+    }
+    if name.contains("fire") {
+        return Color32::from_rgb(225, 95, 65);
+    }
+    if name == "rest" {
+        return Color32::from_rgb(90, 185, 235);
+    }
+    if name == "graze" {
+        return Color32::from_rgb(125, 205, 85);
+    }
+    if name == "water" {
+        return Color32::from_rgb(60, 210, 210);
+    }
+    if name == "huntingground" {
+        return Color32::from_rgb(185, 105, 235);
+    }
+    let file = match &p.at { PlaceRef::Xml { file, .. } => file.as_str(), _ => "" };
+    let mut h: u32 = 2166136261;
+    for b in file.bytes().chain(":".bytes()).chain(name.bytes()) {
+        h ^= b as u32;
+        h = h.wrapping_mul(16777619);
+    }
+    const PAL: [[u8; 3]; 10] = [
+        [235, 115, 95], [240, 175, 70], [170, 215, 75], [85, 205, 145], [80, 190, 225],
+        [115, 145, 240], [185, 125, 235], [235, 115, 175], [210, 160, 115], [140, 200, 180],
+    ];
+    let c = PAL[(h as usize) % PAL.len()];
+    Color32::from_rgb(c[0], c[1], c[2])
+}
+
+fn territory_visible(s: &MissionState, p: &Place) -> bool {
+    if p.kind != PlaceKind::Territory || !s.territory_filter_on {
+        return true;
+    }
+    match &p.at {
+        PlaceRef::Xml { file, .. } => file == &s.zone_file,
+        _ => true,
+    }
+}
+
+fn ai_usage_ui(ui: &mut egui::Ui, zone_name: &mut String, id_salt: impl std::hash::Hash) {
+    const PRESETS: [&str; 4] = ["Rest", "Graze", "Water", "HuntingGround"];
+    let mut is_dynamic = !PRESETS.iter().any(|p| p.eq_ignore_ascii_case(zone_name));
+    theme::card(ui, theme::pal().border, |ui| {
+        ui.label(RichText::new(t("AI Usage")).small().color(theme::pal().text_dim));
+        ui.add_space(2.0);
+        egui::Grid::new(id_salt).num_columns(2).spacing(vec2(12.0, 2.0)).show(ui, |ui| {
+            if ui.radio(!is_dynamic && zone_name.eq_ignore_ascii_case("Rest"), "Rest").clicked() { *zone_name = "Rest".into(); is_dynamic = false; }
+            if ui.radio(!is_dynamic && zone_name.eq_ignore_ascii_case("Graze"), "Graze").clicked() { *zone_name = "Graze".into(); is_dynamic = false; }
+            ui.end_row();
+            if ui.radio(!is_dynamic && zone_name.eq_ignore_ascii_case("Water"), "Water").clicked() { *zone_name = "Water".into(); is_dynamic = false; }
+            if ui.radio(!is_dynamic && zone_name.eq_ignore_ascii_case("HuntingGround"), "HuntingGround").clicked() { *zone_name = "HuntingGround".into(); is_dynamic = false; }
+            ui.end_row();
+        });
+        ui.add_space(2.0);
+        if ui.radio(is_dynamic, t("Dynamic event")).clicked() && !is_dynamic {
+            *zone_name = "InfectedVillageTier1".into();
+            is_dynamic = true;
+        }
+        ui.add_enabled_ui(is_dynamic, |ui| {
+            ui.add(egui::TextEdit::singleline(zone_name).desired_width(f32::INFINITY));
+        });
+    });
 }
 
 fn flag_color(bit: u32) -> Color32 {
@@ -1246,7 +1395,7 @@ pub fn draw_map(app: &App, painter: &egui::Painter, v: &crate::camera::View, res
     let pos_of = |x: f32, z: f32| if v.ortho { [x, 0.0, z] } else { ground(world, x, z) };
     for p in &c.list {
         let selected = app.mission.selected.as_ref() == Some(&p.at);
-        if !app.mission.shown.contains(&p.kind) && !selected {
+        if (!app.mission.shown.contains(&p.kind) || !territory_visible(&app.mission, p)) && !selected {
             continue;
         }
         if v.ortho {
@@ -1271,7 +1420,7 @@ pub fn draw_map(app: &App, painter: &egui::Painter, v: &crate::camera::View, res
         if !clip.expand(r_px).contains(s) {
             continue;
         }
-        let col = if selected { Color32::WHITE } else { kind_color(p.kind) };
+        let col = if selected { Color32::WHITE } else { place_color(p) };
         if p.kind == PlaceKind::MapGroup && !selected {
             if detail { painter.circle_filled(s, 1.8, col); }
             continue;
@@ -1361,14 +1510,14 @@ pub fn map_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &
 }
 
 fn select_input(app: &mut App, resp: &egui::Response, v: &crate::camera::View, hit: Option<[f32; 2]>, mouse: Pos2, pressed: bool, down: bool) {
-    if let Some((at, first)) = app.mission.drag.take() {
+    if let Some((at, off, first)) = app.mission.drag.take() {
         if down {
             if let Some([x, z]) = hit {
-                let e = mission_mut(app).and_then(|m| places::move_to(m, &at, x, z, None));
+                let e = mission_mut(app).and_then(|m| places::move_to(m, &at, x + off[0], z + off[1], None));
                 // The first edit holds the state before the drag.
-                app.mission.drag = Some((at, first.or(e)));
+                app.mission.drag = Some((at, off, first.or(e)));
             } else {
-                app.mission.drag = Some((at, first));
+                app.mission.drag = Some((at, off, first));
             }
             return;
         }
@@ -1377,11 +1526,11 @@ fn select_input(app: &mut App, resp: &egui::Response, v: &crate::camera::View, h
     }
     if pressed && resp.hovered() {
         let world = &app.doc.as_ref().unwrap().world;
-        let shown = app.mission.shown.clone();
         let max_dist = app.settings.mission_draw_distance;
         let half_x = if v.ortho { (v.rect.width() * 0.5 + 20.0) * v.mpp } else { 0.0 };
         let half_z = if v.ortho { (v.rect.height() * 0.5 + 20.0) * v.mpp } else { 0.0 };
-        let picked = app.mission.cache.list.iter().filter(|p| shown.contains(&p.kind)).filter_map(|p| {
+        let visible = |p: &Place| app.mission.shown.contains(&p.kind) && territory_visible(&app.mission, p);
+        let picked_dot = app.mission.cache.list.iter().filter(|p| visible(p)).filter_map(|p| {
             if v.ortho {
                 if (p.x - v.eye[0]).abs() > half_x || (p.z - v.eye[2]).abs() > half_z { return None; }
             } else {
@@ -1392,12 +1541,21 @@ fn select_input(app: &mut App, resp: &egui::Response, v: &crate::camera::View, h
             let pos = if v.ortho { [p.x, 0.0, p.z] } else { ground(world, p.x, p.z) };
             let s = v.project(pos)?;
             let d = s.distance(mouse);
-            (d < 10.0).then_some((p.at.clone(), d))
-        }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at);
+            (d < 10.0).then_some((p, d))
+        }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(p, _)| p);
+        let picked = picked_dot.or_else(|| {
+            let [hx, hz] = hit?;
+            app.mission.cache.list.iter()
+                .filter(|p| visible(p) && p.kind == PlaceKind::Territory && p.radius > 0.0)
+                .filter(|p| (hx - p.x).hypot(hz - p.z) <= p.radius)
+                .min_by(|a, b| a.radius.total_cmp(&b.radius))
+        });
         match picked {
-            Some(at) => {
+            Some(p) => {
+                let off = hit.map_or([0.0, 0.0], |[hx, hz]| [p.x - hx, p.z - hz]);
+                let at = p.at.clone();
                 app.mission.selected = Some(at.clone());
-                app.mission.drag = Some((at, None));
+                app.mission.drag = Some((at, off, None));
             }
             None => app.mission.selected = None,
         }
@@ -1453,6 +1611,9 @@ fn make_areaflags(app: &mut App) {
 
 fn paint_flags(app: &mut App, x: f32, z: f32, erase: bool) {
     let (layer, bit, radius) = (app.mission.flag_layer, app.mission.flag_bit, app.mission.flag_radius);
+    let layer_idx = usize::from(layer == FlagLayer::Value);
+    let excl = app.mission.flag_exclusive_mask[layer_idx];
+    let clear_mask = if !erase && (excl & (1u32.checked_shl(bit).unwrap_or(0)) != 0) { excl } else { 0 };
     let stroke = app.mission.flag_stroke.get_or_insert_with(|| FlagStroke { layer, blocks: HashMap::new() });
     let Some(a) = app.doc.as_mut().and_then(|d| d.world.mission.as_deref_mut()).and_then(|m| m.areaflags_mut()) else { return };
     let (cw, ch) = a.cell_size();
@@ -1473,9 +1634,52 @@ fn paint_flags(app: &mut App, x: f32, z: f32, erase: bool) {
         }
     }
     let r2 = radius * radius;
-    let n = a.paint(layer, bit, !erase, x0, y0, x1, y1, |cx, cz| (cx - x).powi(2) + (cz - z).powi(2) <= r2);
+    let n = a.paint_exclusive(layer, bit, !erase, clear_mask, x0, y0, x1, y1, |cx, cz| (cx - x).powi(2) + (cz - z).powi(2) <= r2);
     if n > 0 {
         if let Some(m) = mission_mut(app) { m.touch("areaflags.map"); }
+    }
+}
+
+fn carve_overlapping_flags(app: &mut App, layer: FlagLayer, active_bit: u32, excl_mask: u32) {
+    let mut edits = Vec::new();
+    let active_mask = 1u32.checked_shl(active_bit).unwrap_or(0);
+    {
+        let Some(a) = app.doc.as_mut().and_then(|d| d.world.mission.as_deref_mut()).and_then(|m| m.areaflags_mut()) else { return };
+        let (w, h) = (a.width, a.height);
+        for by in 0..h.div_ceil(FLAG_BLOCK) {
+            for bx in 0..w.div_ceil(FLAG_BLOCK) {
+                let (x0, y0) = (bx * FLAG_BLOCK, by * FLAG_BLOCK);
+                let (x1, y1) = ((x0 + FLAG_BLOCK).min(w), (y0 + FLAG_BLOCK).min(h));
+                let mut before: Option<Vec<u32>> = None;
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let v = a.get(layer, x, y);
+                        let hit = v & excl_mask;
+                        if hit.count_ones() > 1 {
+                            if before.is_none() {
+                                before = Some(a.copy_rect(layer, x0, y0, x1, y1));
+                            }
+                            let keep = if hit & active_mask != 0 {
+                                active_mask
+                            } else {
+                                1u32 << (31 - hit.leading_zeros())
+                            };
+                            a.set(layer, x, y, (v & !excl_mask) | keep);
+                        }
+                    }
+                }
+                if let Some(values) = before {
+                    edits.push(MissionEdit::Flags { layer, rect: [x0, y0, x1, y1], values });
+                }
+            }
+        }
+    }
+    if edits.is_empty() {
+        app.info(t("No overlapping cells among the ticked flags."));
+    } else {
+        if let Some(m) = mission_mut(app) { m.touch("areaflags.map"); }
+        app.mission.flags_key = None;
+        push(app, &t("Carve overlapping"), edits);
     }
 }
 
@@ -3185,12 +3389,27 @@ fn territories_tab(app: &mut App, ui: &mut egui::Ui) {
         theme::card(ui, theme::pal().border, |ui| {
             crate::panels::about(ui, &t(file_help("cfgenvironment.xml").unwrap()));
             ui.add_space(6.0);
-            if accent_button(ui, icons::with(icons::MAP_PIN, &t("Place zones on the map"))).clicked() {
-                if sel.starts_with("env/") { app.mission.zone_file = sel.clone(); }
-                app.mission.tool = MapTool::Zone;
-                app.mission.shown.insert(PlaceKind::Territory);
-                app.mode = Mode::Mission;
-            }
+            ui.horizontal_wrapped(|ui| {
+                if accent_button(ui, icons::with(icons::MAP_PIN, &t("Place zones on the map"))).clicked() {
+                    if sel.starts_with("env/") { app.mission.zone_file = sel.clone(); }
+                    app.mission.tool = MapTool::Zone;
+                    app.mission.shown.insert(PlaceKind::Territory);
+                    app.mode = Mode::Mission;
+                }
+                if sel.starts_with("env/") {
+                    let only = app.mission.territory_filter_on && app.mission.zone_file == sel;
+                    let label = if only { t("Show all territories") } else { t("Show only selected") };
+                    if std_button(ui, icons::with(if only { icons::EYE } else { icons::EYE_SLASH }, &label)).clicked() {
+                        if only {
+                            app.mission.territory_filter_on = false;
+                        } else {
+                            app.mission.zone_file = sel.clone();
+                            app.mission.territory_filter_on = true;
+                            app.mission.shown.insert(PlaceKind::Territory);
+                        }
+                    }
+                }
+            });
         });
         ui.add_space(4.0);
         dark_box(ui, |ui| {
@@ -3241,7 +3460,7 @@ fn territories_tab(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
             ui.add_space(4.0);
-            row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut app.mission.zone_name).desired_width(f32::INFINITY)); });
+            ai_usage_ui(ui, &mut app.mission.zone_name, "kp_ai_usage");
             row(ui, "dmin / dmax", |ui| { ui.add(egui::DragValue::new(&mut app.mission.zone_dynamic[0])); ui.add(egui::DragValue::new(&mut app.mission.zone_dynamic[1])); });
             ui.add_space(4.0);
             if accent_button(ui, icons::with(icons::PLUS, &t("Add zones"))).clicked() {

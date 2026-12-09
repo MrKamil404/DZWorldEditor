@@ -5893,10 +5893,10 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     // These work everywhere, also while flying. While a road or line is being drawn, Undo
     // takes back its last point instead of a change of the map.
     line_angle_step_input(app, ctx);
-    if k(Action::Undo) {
+    if k(Action::Undo) && !app.loot_proto.open {
         if !undo_drawn_point(app) { app.undo(); }
     }
-    if k(Action::Redo) { app.redo(); }
+    if k(Action::Redo) && !app.loot_proto.open { app.redo(); }
     if k(Action::Save) { app.request_save(None, false); }
     if k(Action::SaveAs) { app.save_as(); }
     if k(Action::Open) { app.pick_and_open(); }

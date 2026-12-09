@@ -100,6 +100,10 @@ pub struct LootProtoUi {
     panel_width: f32,
     gizmo_drag: Option<GizmoDrag>,
     dirty: bool,
+    undo: Vec<GroupProto>,
+    redo: Vec<GroupProto>,
+    last_group: GroupProto,
+    pending_group: Option<GroupProto>,
 }
 
 impl Default for LootProtoUi {
@@ -131,6 +135,10 @@ impl Default for LootProtoUi {
             panel_width: 360.0,
             gizmo_drag: None,
             dirty: false,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            last_group: GroupProto::default_for(""),
+            pending_group: None,
         }
     }
 }
@@ -181,9 +189,13 @@ pub fn open(app: &mut App, model: String) {
     ui.selected_container = 0;
     ui.selected_point = group.containers.first().and_then(|c| (!c.points.is_empty()).then_some(0));
     ui.selected_dispatch = None;
-    ui.group = group;
+    ui.group = group.clone();
     ui.gizmo_drag = None;
     ui.dirty = false;
+    ui.undo.clear();
+    ui.redo.clear();
+    ui.last_group = group;
+    ui.pending_group = None;
     ui.add_mode = false;
     if info.known {
         ui.center = info.center;
@@ -260,6 +272,40 @@ impl LootProtoUi {
                 self.camera.speed = 3.5;
             }
         }
+    }
+
+    fn clamp_selection(&mut self) {
+        if self.group.containers.is_empty() {
+            self.selected_container = 0;
+            self.selected_point = None;
+        } else {
+            self.selected_container = self.selected_container.min(self.group.containers.len() - 1);
+            let n = self.group.containers[self.selected_container].points.len();
+            self.selected_point = self.selected_point.filter(|&p| p < n);
+        }
+        self.selected_dispatch = self.selected_dispatch.filter(|&d| d < self.group.dispatch.len());
+    }
+
+    fn apply_undo(&mut self) {
+        let Some(prev) = self.undo.pop() else { return };
+        self.redo.push(self.group.clone());
+        self.group = prev;
+        self.last_group = self.group.clone();
+        self.pending_group = None;
+        self.gizmo_drag = None;
+        self.dirty = true;
+        self.clamp_selection();
+    }
+
+    fn apply_redo(&mut self) {
+        let Some(next) = self.redo.pop() else { return };
+        self.undo.push(self.group.clone());
+        self.group = next;
+        self.last_group = self.group.clone();
+        self.pending_group = None;
+        self.gizmo_drag = None;
+        self.dirty = true;
+        self.clamp_selection();
     }
 
     fn proto_to_world(&self, p: [f32; 3]) -> [f32; 3] {
@@ -380,6 +426,14 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     let renderer = app.renderer.clone();
     let keys = app.settings.keys.clone();
 
+    if !ctx.wants_keyboard_input() {
+        if keys.pressed(ctx, Action::Undo) {
+            app.loot_proto.apply_undo();
+        } else if keys.pressed(ctx, Action::Redo) {
+            app.loot_proto.apply_redo();
+        }
+    }
+
     let mut open = app.loot_proto.open;
     let mut save_requested = false;
     let mut remove_requested = false;
@@ -460,6 +514,23 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
         });
 
     app.loot_proto.open = open;
+
+    let pointer_down = ctx.input(|i| i.pointer.any_down());
+    if app.loot_proto.gizmo_drag.is_some() || pointer_down {
+        if app.loot_proto.group != app.loot_proto.last_group && app.loot_proto.pending_group.is_none() {
+            app.loot_proto.pending_group = Some(app.loot_proto.last_group.clone());
+        }
+    } else if let Some(before) = app.loot_proto.pending_group.take() {
+        if app.loot_proto.group != before {
+            app.loot_proto.undo.push(before);
+            app.loot_proto.redo.clear();
+            app.loot_proto.last_group = app.loot_proto.group.clone();
+        }
+    } else if app.loot_proto.group != app.loot_proto.last_group {
+        let before = std::mem::replace(&mut app.loot_proto.last_group, app.loot_proto.group.clone());
+        app.loot_proto.undo.push(before);
+        app.loot_proto.redo.clear();
+    }
 
     if save_requested {
         save_to_mission(app);
