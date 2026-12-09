@@ -475,13 +475,14 @@ pub fn underground_triggers(net: &RoadNet, lay: &Layout, ground: &Ground) -> Vec
 /// all tunnels of `w` that have `underground_trigger` enabled, keeping manual triggers untouched.
 /// Returns the number of generated triggers written.
 pub fn sync_mission_triggers(w: &World, root: Option<&Path>, mission: &mut crate::mission::Mission) -> usize {
-    let generated = if has_underground_triggers(&w.road_net) {
+    let mut generated = if has_underground_triggers(&w.road_net) {
         let lay = super::layout(&w.road_net, &super::styles_for(root, w));
         let ground = Ground::around(&w.road_net, &lay, &w.height);
         underground_triggers(&w.road_net, &lay, &ground)
     } else {
         Vec::new()
     };
+    generated.extend(crate::underground::trigger_jsons(w, TRIGGER_COMMENT));
     let count = generated.len();
     let key = mission.key("cfgundergroundtriggers.json").unwrap_or_else(|| "cfgundergroundtriggers.json".to_string());
     if mission.json(&key).is_none() {

@@ -18853,5 +18853,285 @@
   "pl": "Krzyże św. Andrzeja z gry po prawej stronie drogi przed każdym przejazdem kolejowym oraz słupki 80, 160 i 240 m przed nim, tam gdzie droga jest tak długa. Tam, gdzie sam postawisz taki znak, stoi tylko twój.",
   "de": "Andreaskreuze aus dem Spiel rechts der Straße vor jedem Bahnübergang und die Baken 80, 160 und 240 m davor, wo die Straße so weit reicht. Wo du selbst ein solches Schild setzt, steht nur deins.",
   "ru": "Андреевские кресты из игры справа от дороги перед каждым железнодорожным переездом и столбики за 80, 160 и 240 м до него, где дорога настолько длинная. Где вы сами поставили такой знак, стоит только он."
+ },
+ "Rebuild generated roads": {
+  "pl": "Przebuduj wygenerowane drogi",
+  "de": "Generierte Straßen neu erstellen",
+  "ru": "Пересобрать сгенерированные дороги"
+ },
+ "Makes the models of generated roads, bridges, tunnels and railways fresh before packing. Leave off to pack the models already saved in the project, so an editor update does not change them on its own.": {
+  "pl": "Generuje na nowo modele dróg, mostów, tuneli i torów przed spakowaniem. Pozostaw wyłączone, aby spakować modele już zapisane w projekcie — dzięki temu aktualizacja edytora nie zmieni ich sama.",
+  "de": "Erstellt die Modelle generierter Straßen, Brücken, Tunnel und Gleise vor dem Packen neu. Auslassen, um die bereits im Projekt gespeicherten Modelle zu packen, damit ein Editor-Update sie nicht von selbst ändert.",
+  "ru": "Заново создаёт модели сгенерированных дорог, мостов, тоннелей и путей перед упаковкой. Оставьте выключенным, чтобы упаковать модели, уже сохранённые в проекте, и обновление редактора не изменило их само."
+ },
+ "Rebuild roads": {
+  "pl": "Przebuduj drogi",
+  "de": "Straßen neu erstellen",
+  "ru": "Пересобрать дороги"
+ },
+ "Makes all generated road, bridge, tunnel and railway models fresh from the current network and terrain.": {
+  "pl": "Generuje na nowo wszystkie modele dróg, mostów, tuneli i torów z bieżącej sieci i terenu.",
+  "de": "Erstellt alle Modelle generierter Straßen, Brücken, Tunnel und Gleise aus dem aktuellen Netz und Gelände neu.",
+  "ru": "Заново создаёт все модели сгенерированных дорог, мостов, тоннелей и путей по текущей сети и рельефу."
+ },
+ "Underground...": {
+  "pl": "Podziemia...",
+  "de": "Untergrund...",
+  "ru": "Подземелье..."
+ },
+ "Natural rock cave": {
+  "pl": "Naturalna jaskinia skalna",
+  "de": "Natürliche Felshöhle",
+  "ru": "Природная скальная пещера"
+ },
+ "Timbered mine adit": {
+  "pl": "Sztolnia / kopalnia drewniana",
+  "de": "Holzausgebauter Stollen",
+  "ru": "Деревянная штольня / шахта"
+ },
+ "Concrete bunker": {
+  "pl": "Bunkier betonowy",
+  "de": "Betonbunker",
+  "ru": "Бетонный бункер"
+ },
+ "Underground kit of your own models": {
+  "pl": "Zestaw podziemi z własnych modeli",
+  "de": "Untergrund-Bausatz aus eigenen Modellen",
+  "ru": "Набор подземелий из своих моделей"
+ },
+ "Built-in underground passage": {
+  "pl": "Wbudowane podziemie",
+  "de": "Eingebauter Untergrundgang",
+  "ru": "Встроенное подземелье"
+ },
+ "New underground kit...": {
+  "pl": "Nowy zestaw podziemi...",
+  "de": "Neuer Untergrund-Bausatz...",
+  "ru": "Новый набор подземелий..."
+ },
+ "Corridor": {
+  "pl": "Korytarz",
+  "de": "Gang",
+  "ru": "Коридор"
+ },
+ "Underground kit": {
+  "pl": "Zestaw podziemi",
+  "de": "Untergrund-Bausatz",
+  "ru": "Набор подземелий"
+ },
+ "My mine adit": {
+  "pl": "Moja sztolnia",
+  "de": "Mein Stollen",
+  "ru": "Моя штольня"
+ },
+ "A length of underground passage (cave, mine or bunker) laid along the polyline with its floor at height 0. Segments are tiled and bent along the path.": {
+  "pl": "Odcinek podziemnego korytarza (jaskini, kopalni lub bunkra) układany wzdłuż polilinii z podłogą na wysokości 0. Segmenty są łączone i wyginane wzdłuż trasy.",
+  "de": "Ein Stück Untergrundgang (Höhle, Stollen oder Bunker) entlang der Polylinie mit Boden auf Höhe 0. Segmente werden gereiht und gebogen.",
+  "ru": "Участок подземного хода (пещеры, шахты или бункера), укладываемый вдоль полилинии с полом на высоте 0. Сегменты стыкуются и изгибаются вдоль пути."
+ },
+ "The entrance mouth placed where an open end emerges from the hillside. May be left out.": {
+  "pl": "Wlot umieszczany tam, gdzie otwarty koniec wychodzi ze zbocza. Można pominąć.",
+  "de": "Das Mundloch, wo ein offenes Ende aus dem Hang tritt. Kann weggelassen werden.",
+  "ru": "Вход, размещаемый там, где открытый конец выходит из склона. Можно пропустить."
+ },
+ "The dead-end cap, rockfall or bulkhead placed at closed underground ends. May be left out.": {
+  "pl": "Zamknięcie ślepego końca, zawał lub gródź na zamkniętych końcach pod ziemią. Można pominąć.",
+  "de": "Der Abschluss, Einsturz oder das Schott an geschlossenen Enden unter Tage. Kann weggelassen werden.",
+  "ru": "Заглушка тупика, завал или переборка на закрытых подземных концах. Можно пропустить."
+ },
+ "Choose the file of the corridor to begin.": {
+  "pl": "Wybierz plik korytarza, aby rozpocząć.",
+  "de": "Wähle zuerst die Datei des Gangs.",
+  "ru": "Выберите файл коридора, чтобы начать."
+ },
+ "Corridor {0} m long": {
+  "pl": "Korytarz o długości {0} m",
+  "de": "Gang {0} m lang",
+  "ru": "Коридор длиной {0} м"
+ },
+ "Shown as a short curved passage with an entrance and a closed end, as the generator lays it.": {
+  "pl": "Pokazane jako krótki zakrzywiony korytarz z wlotem i zamkniętym końcem, tak jak układa go generator.",
+  "de": "Gezeigt als kurzer gebogener Gang mit Eingang und geschlossenem Ende, wie der Generator ihn baut.",
+  "ru": "Показано как короткий изогнутый ход со входом и тупиком — так, как его строит генератор."
+ },
+ "Builds a cave, timbered mine adit, concrete bunker or custom underground kit along a polyline, with hollow collision, walkable floor, entrance terrain holes and underground lighting triggers. Packed into generated_underground.pbo at Build.": {
+  "pl": "Buduje jaskinię, drewnianą sztolnię, betonowy bunkier lub własny zestaw podziemi wzdłuż polilinii, z otwartą kolizją, podłogą do chodzenia, dziurami w terenie przy wejściach i triggerami ciemności. Pakowane do generated_underground.pbo przy Build.",
+  "de": "Baut eine Höhle, einen Stollen, einen Betonbunker oder einen eigenen Untergrund-Bausatz entlang einer Polylinie, mit hohler Kollision, begehbarem Boden, Geländelöchern an Eingängen und Licht-Triggern. Beim Build in generated_underground.pbo gepackt.",
+  "ru": "Строит пещеру, деревянную штольню, бетонный бункер или свой набор подземелий вдоль полилинии, с полой коллизией, проходимым полом, вырезами рельефа на входах и триггерами освещения. Упаковывается в generated_underground.pbo при сборке."
+ },
+ "Passage": {
+  "pl": "Korytarz",
+  "de": "Gang",
+  "ru": "Ход"
+ },
+ "Slope %": {
+  "pl": "Spadek %",
+  "de": "Gefälle %",
+  "ru": "Уклон %"
+ },
+ "Open entrance at start": {
+  "pl": "Otwarte wejście na początku",
+  "de": "Offener Eingang am Anfang",
+  "ru": "Открытый вход в начале"
+ },
+ "Open entrance at end": {
+  "pl": "Otwarte wejście na końcu",
+  "de": "Offener Eingang am Ende",
+  "ru": "Открытый вход в конце"
+ },
+ "Cut terrain holes at entrances": {
+  "pl": "Wytnij dziury w terenie przy wejściach",
+  "de": "Geländelöcher an Eingängen schneiden",
+  "ru": "Вырезать дыры в рельефе на входах"
+ },
+ "Rock roughness": {
+  "pl": "Nierówność skał",
+  "de": "Felsrauheit",
+  "ru": "Неровность скал"
+ },
+ "Frame spacing m": {
+  "pl": "Rozstaw stempli / żeber m",
+  "de": "Abstand der Rahmen m",
+  "ru": "Шаг крепи / рёбер, м"
+ },
+ "Mine rails": {
+  "pl": "Tory kopalniane",
+  "de": "Grubengleise",
+  "ru": "Шахтные рельсы"
+ },
+ "Lamps": {
+  "pl": "Lampy",
+  "de": "Lampen",
+  "ru": "Лампы"
+ },
+ "Underground lighting trigger": {
+  "pl": "Trigger podziemnego oświetlenia",
+  "de": "Untergrund-Lichttrigger",
+  "ru": "Триггер подземного освещения"
+ },
+ "Writes underground darkness and transition zones to cfgundergroundtriggers.json in the mission.": {
+  "pl": "Zapisuje strefy podziemnej ciemności i przejść do cfgundergroundtriggers.json w misji.",
+  "de": "Schreibt Dunkelheits- und Übergangszonen in cfgundergroundtriggers.json der Mission.",
+  "ru": "Записывает зоны подземной темноты и переходов в cfgundergroundtriggers.json в миссии."
+ },
+ "The selected underground kit could not be loaded": {
+  "pl": "Nie udało się wczytać wybranego zestawu podziemi",
+  "de": "Der gewählte Untergrund-Bausatz konnte nicht geladen werden",
+  "ru": "Не удалось загрузить выбранный набор подземелий"
+ },
+ "This generator needs a polyline": {
+  "pl": "Ten generator wymaga polilinii",
+  "de": "Dieser Generator braucht eine Polylinie",
+  "ru": "Этому генератору нужна полилиния"
+ },
+ "Underground passage": {
+  "pl": "Podziemie",
+  "de": "Untergrundgang",
+  "ru": "Подземный ход"
+ },
+ "Cave": {
+  "pl": "Jaskinia",
+  "de": "Höhle",
+  "ru": "Пещера"
+ },
+ "Mine adit": {
+  "pl": "Sztolnia / kopalnia",
+  "de": "Bergwerksstollen",
+  "ru": "Штольня / шахта"
+ },
+ "Underground bunker": {
+  "pl": "Bunkier podziemny",
+  "de": "Untergrundbunker",
+  "ru": "Подземный бункер"
+ },
+ "Place on ground": {
+  "pl": "Stawiaj na ziemi",
+  "de": "Auf dem Boden platzieren",
+  "ru": "Ставить на землю"
+ },
+ "When off, points keep a 3D height and can be sunk below the terrain for underground passages.": {
+  "pl": "Gdy wyłączone, punkty zachowują wysokość 3D i można je zatapiać pod terenem (np. dla podziemi).",
+  "de": "Wenn aus, behalten Punkte eine 3D-Höhe und lassen sich für Untergrundgänge unter das Gelände absenken.",
+  "ru": "Если выключено, точки сохраняют 3D-высоту и их можно опускать под землю для подземелий."
+ },
+ "Height offset m": {
+  "pl": "Przesunięcie wysokości m",
+  "de": "Höhenversatz m",
+  "ru": "Смещение высоты, м"
+ },
+ "Offset from the ground when placing new points (negative sinks below ground).": {
+  "pl": "Przesunięcie względem gruntu przy stawianiu nowych punktów (wartość ujemna zatapia pod ziemią).",
+  "de": "Abstand zum Boden beim Setzen neuer Punkte (negativ senkt unter das Gelände ab).",
+  "ru": "Смещение от поверхности земли при установке новых точек (отрицательное опускает под землю)."
+ },
+ "All points": {
+  "pl": "Wszystkie punkty",
+  "de": "Alle Punkte",
+  "ru": "Все точки"
+ },
+ "Select every point of this shape (Ctrl+A).": {
+  "pl": "Zaznacz wszystkie punkty tego kształtu (Ctrl+A).",
+  "de": "Alle Punkte dieser Form auswählen (Strg+A).",
+  "ru": "Выделить все точки этой фигуры (Ctrl+A)."
+ },
+ "Whole shape": {
+  "pl": "Cały kształt",
+  "de": "Ganze Form",
+  "ru": "Вся фигура"
+ },
+ "Move the whole shape with one gizmo.": {
+  "pl": "Przesuwaj cały kształt jednym gizmem.",
+  "de": "Die ganze Form mit einem Gizmo verschieben.",
+  "ru": "Перемещать всю фигуру одним гизмо."
+ },
+ "Snap to ground": {
+  "pl": "Przyciągnij do ziemi",
+  "de": "Auf Boden setzen",
+  "ru": "Привязать к земле"
+ },
+ "Drop every point back onto the terrain surface.": {
+  "pl": "Opuść wszystkie punkty z powrotem na powierzchnię terenu.",
+  "de": "Alle Punkte wieder auf die Geländeoberfläche setzen.",
+  "ru": "Вернуть все точки обратно на поверхность рельефа."
+ },
+ "Cableway and ski lift": {
+  "pl": "Kolejka linowa i wyciąg narciarski",
+  "de": "Seilbahn und Skilift",
+  "ru": "Канатная дорога и подъёмник"
+ },
+ "Places vanilla ski lift or industrial cableway stations, slope towers, pitched ropes and hanging carts along a polyline.": {
+  "pl": "Układa gotowe stacje wyciągu narciarskiego lub kolejki linowej, słupy na stoku, pochylone liny i wagoniki wzdłuż polilinii.",
+  "de": "Platziert Vanilla-Skilift- oder Seilbahnstationen, Hangmasten, geneigte Seile und Gondeln entlang einer Polylinie.",
+  "ru": "Размещает ванильные станции подъёмника или канатной дороги, опоры на склоне, тросы и вагонетки вдоль полилинии."
+ },
+ "Ski lift": {
+  "pl": "Wyciąg narciarski",
+  "de": "Skilift",
+  "ru": "Горнолыжный подъёмник"
+ },
+ "Industrial cableway": {
+  "pl": "Przemysłowa kolejka linowa",
+  "de": "Industrie-Seilbahn",
+  "ru": "Промышленная канатная дорога"
+ },
+ "Tower spacing m": {
+  "pl": "Odstęp słupów m",
+  "de": "Mastenabstand m",
+  "ru": "Шаг опор, м"
+ },
+ "Span ropes": {
+  "pl": "Rozciągnij liny",
+  "de": "Seile spannen",
+  "ru": "Натянуть тросы"
+ },
+ "Hanging carts": {
+  "pl": "Wiszące wagoniki",
+  "de": "Hängende Loren",
+  "ru": "Подвесные вагонетки"
+ },
+ "Cart spacing m": {
+  "pl": "Odstęp wagoników m",
+  "de": "Lorenabstand m",
+  "ru": "Шаг вагонеток, м"
  }
 }

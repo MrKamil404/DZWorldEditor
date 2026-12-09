@@ -23,6 +23,7 @@
 
 pub mod bed;
 pub mod bridge;
+pub mod cache;
 pub mod junction;
 pub mod kit;
 pub mod marks;

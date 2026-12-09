@@ -25,6 +25,9 @@ page describes:
 | `track-buffer.gltf` | Buffer stop | a steel frame on the rails with a timber beam across |
 | `track-crossing.gltf` | Level crossing | 4 m of timber boards between and beside the rails, as high as their tops |
 | `track-deck.gltf` | Track on bridges | 12 m of sleepers and rails without ballast |
+| `underground-corridor.gltf` | Corridor | 8 m of timbered mine adit with rock shell, timber frames, narrow-gauge rails and lamps |
+| `underground-portal.gltf` | Portal | 4 m timbered mine entrance with heavy lintel and retaining wing walls |
+| `underground-end.gltf` | End cap | dead-end timber bulkhead and rockfall closing a mine face |
 
 Each part also has a `.blend` file to open in Blender, change and export again. The textures are
 in `textures`. To try them, open **Make a kit > Bridge...** (or **Tunnel...**, or **Railway
@@ -186,6 +189,17 @@ they are; draw them long enough for a few centimetres of gap at each end.
 
 The window shows the kit as a short railway with a switch, a level crossing and buffer stops, the
 way the generator lays it.
+
+## Underground parts
+
+An underground kit lays caves, mine adits, bunkers or sewers along a polyline with the **Underground
+passage** generator (see [Generators](generators.md)). Model parts the same way as a tunnel (floor
+at Z = 0, `LB`/`PB`/`LE`/`PE` marking the start and end of the floor, `roadway` for the walkable
+floor and `UCX_` convex parts for the hollow walls, floor and roof):
+
+* **Corridor** (needed): a segment of passage (8–12 m long) tiled and bent along the polyline.
+* **Portal** (may be left out): the entrance mouth placed where an open end emerges from a hillside.
+* **End cap** (may be left out): a dead-end wall, bulkhead or rockfall placed at closed ends.
 
 ## Names of meshes
 

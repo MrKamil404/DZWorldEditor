@@ -185,7 +185,11 @@ road follows any curve and roads meet at any angle.
   has no mission yet, the Output Log reminds you to add one.
 * After a change the editor makes the models again in the background, so editing goes on
   without waiting: the views show the new ones as soon as they are ready. Only what changed is
-  painted again; moving a line or a sign paints nothing.
+  painted again; moving a line or a sign paints nothing. The finished models are saved with the
+  project (`road_cache.dzrc`), so reopening the project shows the roads at once without rebuilding
+  them. Click **Rebuild roads** (in the Generated roads or Selected road panel) to make them fresh
+  on demand; in the **Build** tab, **Rebuild generated roads** chooses whether Build rebuilds them
+  fresh or packs the saved models as they are.
 * **End pieces**: free road ends (where a road stops without meeting another) automatically get a
   fading end cap whose centre line and paving taper cleanly into the terrain, just like the game's
   `*_6konec` parts, for both vanilla and custom road types.

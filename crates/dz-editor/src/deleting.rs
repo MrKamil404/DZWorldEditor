@@ -198,7 +198,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     let Some(doc) = app.doc.as_mut() else { return };
     let w = &mut doc.world;
     let label = plan.title.clone();
-    let (gens_before, routes_before, mods_before, masks_before) = (w.generators.clone(), w.routes.clone(), w.modifiers.clone(), w.mask_mods.modifiers.clone());
+    let (gens_before, routes_before, mods_before, masks_before, holes_before) = (w.generators.clone(), w.routes.clone(), w.modifiers.clone(), w.mask_mods.modifiers.clone(), w.holes.clone());
     let mut objects: Vec<u32> = Vec::new();
     let mut restore = Vec::new();
     let mut drop_mods: Vec<u64> = Vec::new();
@@ -283,8 +283,31 @@ pub fn execute(app: &mut App, plan: &Plan) {
         }
     }
     let objects_changed = !change.is_empty();
+    let drop_holes: Vec<[u32; 2]> = w
+        .generators
+        .iter()
+        .filter(|g| drop_gens.contains(&g.id))
+        .flat_map(|g| g.holes.iter().copied())
+        .collect();
+    let dropped_underground = w
+        .generators
+        .iter()
+        .any(|g| drop_gens.contains(&g.id) && matches!(g.kind, dz_core::library::GeneratorKind::Underground(_)));
     // What stays forgets what was deleted, so that running it again starts afresh.
     w.generators.retain(|g| !drop_gens.contains(&g.id));
+    let mut holes_changed = false;
+    if !drop_holes.is_empty() {
+        let kept_holes: std::collections::HashSet<[u32; 2]> = w.generators.iter().flat_map(|g| g.holes.iter().copied()).collect();
+        for c in drop_holes {
+            if !kept_holes.contains(&c) {
+                w.holes.remove(&c);
+            }
+        }
+        if w.holes != holes_before {
+            w.holes_rev += 1;
+            holes_changed = true;
+        }
+    }
     for g in &mut w.generators {
         if g.modifier.is_some_and(|m| drop_mods.contains(&m)) { g.modifier = None; }
         if g.mask_modifier.is_some_and(|m| drop_masks.contains(&m)) { g.mask_modifier = None; }
@@ -318,10 +341,24 @@ pub fn execute(app: &mut App, plan: &Plan) {
     }
     if terrain { doc.history.push(label.clone(), Change::Modifiers(mods_before)); steps += 1; }
     if !drop_masks.is_empty() { doc.history.push(label.clone(), Change::MaskMods(masks_before)); steps += 1; }
+    if holes_changed { doc.history.push(label.clone(), Change::Holes(holes_before)); steps += 1; }
     doc.history.group_last(steps, label);
+    if dropped_underground {
+        let root = app.settings.tools.work_drive.clone();
+        let _ = dz_core::underground::sync_folder(&doc.world, &root);
+        if let Some(mut m) = doc.world.mission.take() {
+            dz_core::road_net::tunnel::sync_mission_triggers(&doc.world, root.is_dir().then_some(root.as_path()), &mut m);
+            doc.world.mission = Some(m);
+        }
+    }
     if terrain {
         doc.world.recompose(None);
         app.whole_height_changed();
+    }
+    if holes_changed {
+        if let Some(d) = &app.doc {
+            app.renderer.lock().unwrap().set_holes(&d.world);
+        }
     }
     if let Some(r) = mask_area { app.mask_recomposed(r); }
     if let Some(d) = &app.doc {

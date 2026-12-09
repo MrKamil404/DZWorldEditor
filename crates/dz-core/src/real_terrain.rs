@@ -891,11 +891,11 @@ pub fn osm_layers(json: &str, area: &GeoArea, p: &OsmParts) -> Result<Vec<ShapeL
                 let clipped = cut(&ring[..ring.len() - 1]);
                 if clipped.len() >= 3 {
                     let holes = inner.iter().filter(|h| h.len() >= 4 && inside(&ring, h[0])).map(|h| cut(&h[..h.len() - 1])).filter(|h| h.len() >= 3).map(&to_f32).collect();
-                    out.push(MapShape { holes, kind: ShapeKind::Polygon, points: to_f32(clipped), attributes: attributes.clone() });
+                    out.push(MapShape { holes, heights: Vec::new(), kind: ShapeKind::Polygon, points: to_f32(clipped), attributes: attributes.clone() });
                 }
             } else {
                 for part in clip_polyline(&ring, size) {
-                    out.push(MapShape { holes: Vec::new(), kind: ShapeKind::Polyline, points: to_f32(part), attributes: attributes.clone() });
+                    out.push(MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Polyline, points: to_f32(part), attributes: attributes.clone() });
                 }
             }
         }
@@ -955,7 +955,7 @@ pub fn osm_generators(layers: &[ShapeLayer], g: &OsmGenerators, avoid_roads: Opt
     let mut out = Vec::new();
     let mut add = |layer: &str, name: String, kind: GeneratorKind| {
         if has(layer) {
-            out.push(GeneratorInstance { id: crate::library::new_id(), name, kind, target: GenTarget::Layer(layer.to_string()), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None });
+            out.push(GeneratorInstance { id: crate::library::new_id(), name, kind, target: GenTarget::Layer(layer.to_string()), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, holes: Vec::new() });
         }
     };
     let forest = |preset: &str| GeneratorKind::Forest(Box::new(ForestGen { preset: preset.to_string(), avoid_roads, avoid_buildings, ..Default::default() }));
@@ -1769,8 +1769,8 @@ mod tests {
         assert_eq!(shape_class(&tags(&[("building", "yes"), ("landuse", "farmland")])), None);
         let mut w = World::new(WorldMeta::new("S", 64, 4.0), 0.0);
         w.mask = crate::terrain::MaskMap::new(256, 256, 0);
-        let field = MapShape { holes: Vec::new(), kind: ShapeKind::Polygon, points: vec![[0.0, 0.0], [128.0, 0.0], [128.0, 256.0], [0.0, 256.0]], attributes: tags(&[("landuse", "farmland")]) };
-        let road = MapShape { holes: Vec::new(), kind: ShapeKind::Polyline, points: vec![[0.0, 128.0], [256.0, 128.0]], attributes: tags(&[("highway", "track")]) };
+        let field = MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Polygon, points: vec![[0.0, 0.0], [128.0, 0.0], [128.0, 256.0], [0.0, 256.0]], attributes: tags(&[("landuse", "farmland")]) };
+        let road = MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Polyline, points: vec![[0.0, 128.0], [256.0, 128.0]], attributes: tags(&[("highway", "track")]) };
         let layer = ShapeLayer { name: "OSM".into(), visible: true, shapes: vec![field, road] };
         let m = ShapeMask::for_layers(&w.layers);
         let (stubble, soil) = (m.surfaces[0].unwrap() as u8, m.surfaces[11].unwrap() as u8);
@@ -1820,7 +1820,7 @@ mod tests {
         // A house 12 by 6 m, turned 30° from the map's x axis.
         let (s, c) = 30f32.to_radians().sin_cos();
         let at = |u: f32, v: f32| [100.0 + u * c - v * s, 200.0 + u * s + v * c];
-        let house = MapShape { holes: Vec::new(), kind: ShapeKind::Polygon, points: vec![at(-6.0, -3.0), at(6.0, -3.0), at(6.0, 3.0), at(-6.0, 3.0)], attributes: vec![("building".into(), "house".into())] };
+        let house = MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Polygon, points: vec![at(-6.0, -3.0), at(6.0, -3.0), at(6.0, 3.0), at(-6.0, 3.0)], attributes: vec![("building".into(), "house".into())] };
         let (middle, dir, long, short) = footprint(&house.points).unwrap();
         assert!((middle[0] - 100.0).abs() < 1e-3 && (middle[1] - 200.0).abs() < 1e-3);
         assert!((long - 12.0).abs() < 1e-3 && (short - 6.0).abs() < 1e-3);
@@ -1858,7 +1858,7 @@ mod tests {
 
     #[test]
     fn road_lines_are_ready_to_build() {
-        let road = |pts: Vec<[f32; 2]>| MapShape { holes: Vec::new(), kind: ShapeKind::Polyline, points: pts, attributes: vec![("highway".into(), "primary".into())] };
+        let road = |pts: Vec<[f32; 2]>| MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Polyline, points: pts, attributes: vec![("highway".into(), "primary".into())] };
         // A road with dense points, the same road again a metre off, and a roundabout.
         let dense: Vec<[f32; 2]> = (0..=40).map(|i| [i as f32 * 5.0, (i as f32 * 0.3).sin() * 20.0]).collect();
         let copy: Vec<[f32; 2]> = dense.iter().map(|p| [p[0], p[1] + 1.0]).collect();

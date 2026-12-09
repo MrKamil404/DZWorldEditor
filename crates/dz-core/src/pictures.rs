@@ -123,6 +123,13 @@ pub fn used_in_world(w: &crate::world::World) -> BTreeSet<String> {
             out.insert(n.to_string());
         }
     }
+    for g in &w.generators {
+        if let crate::library::GeneratorKind::Underground(u) = &g.kind {
+            if let Some(n) = crate::road_net::kit::name_in(&u.kit) {
+                out.insert(n.to_string());
+            }
+        }
+    }
     out
 }
 

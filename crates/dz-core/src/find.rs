@@ -170,7 +170,7 @@ mod tests {
         assert_eq!(look(&w, ObjectQuery { scale: Some([1.5, 3.0]), ..Default::default() }), vec![ids[0]]);
         assert_eq!(look(&w, ObjectQuery { tilt: Some([20.0, 90.0]), ..Default::default() }), vec![ids[1]]);
         assert_eq!(look(&w, ObjectQuery { over_ground: Some([0.5, 100.0]), ..Default::default() }), vec![ids[2]]);
-        w.generators.push(crate::library::GeneratorInstance { id: 1, name: String::new(), kind: crate::library::GeneratorKind::Forest(Default::default()), target: crate::library::GenTarget::Map, objects: vec![ids[3]], modifier: None, removed: Vec::new(), mask_modifier: None });
+        w.generators.push(crate::library::GeneratorInstance { id: 1, name: String::new(), kind: crate::library::GeneratorKind::Forest(Default::default()), target: crate::library::GenTarget::Map, objects: vec![ids[3]], modifier: None, removed: Vec::new(), mask_modifier: None, holes: Vec::new() });
         assert_eq!(look(&w, ObjectQuery { placed_by: PlacedBy::Generator, ..Default::default() }), vec![ids[3]]);
         assert_eq!(look(&w, ObjectQuery { placed_by: PlacedBy::Hand, ..Default::default() }), ids[..3].to_vec());
         // What tools may not touch is not found.

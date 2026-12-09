@@ -16,7 +16,7 @@ fn main() -> anyhow::Result<()> {
     let db = model_info::ModelDb::new(paths.work_drive.clone());
     println!("objects {}", w.objects.len());
     let t = Instant::now();
-    let r = export::run(&w, &db, &export::ExportOptions { root: paths.work_drive.clone(), layers: true, world: true, config: true, source: false }, &job)?;
+    let r = export::run(&w, &db, &export::ExportOptions { root: paths.work_drive.clone(), layers: true, world: true, config: true, source: false, rebuild_roads: false }, &job)?;
     println!("export {:?} in {:?}", r, t.elapsed());
     let t = Instant::now();
     let res = build::build_pbo(&paths, &w.meta.map_id, &w.meta.build_folders, &job);

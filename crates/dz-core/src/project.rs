@@ -90,9 +90,10 @@ pub struct SaveParts {
     pub mask: bool,
     pub satellite: bool,
     pub objects: bool,
+    pub road_cache: bool,
 }
 impl SaveParts {
-    pub const ALL: SaveParts = SaveParts { height: true, mask: true, satellite: true, objects: true };
+    pub const ALL: SaveParts = SaveParts { height: true, mask: true, satellite: true, objects: true, road_cache: true };
 }
 
 pub fn save(w: &World, dir: &Path, parts: SaveParts) -> Result<()> {
@@ -124,6 +125,13 @@ pub fn save(w: &World, dir: &Path, parts: SaveParts) -> Result<()> {
     if parts.objects {
         atomic_write(&dir.join("objects.dzob"), &w.objects.to_bytes())?;
     }
+    if parts.road_cache {
+        if w.road_net.is_empty() {
+            crate::road_net::cache::RoadCache::remove(dir);
+        } else if let Some(cache) = &w.road_cache {
+            cache.save(dir)?;
+        }
+    }
     let file = project_file(w);
     // The pictures the road markings and custom roads use, beside the project file.
     crate::pictures::save(&w.pictures, &crate::pictures::used_in_world(w), dir)?;
@@ -153,7 +161,8 @@ pub fn build_fingerprint(w: &World) -> String {
     let height = f32s_to_bytes(&w.base.data);
     let satellite: &[u8] = w.satellite.as_ref().map(|s| s.data.as_slice()).unwrap_or(&[]);
     let (sat, mask_mods, objects) = (w.sat.to_bytes(), w.mask_mods.to_bytes(), w.objects.to_bytes());
-    crate::fsutil::digest(&[&json, &height, &w.mask.data, satellite, &sat, &mask_mods, &objects])
+    let road_cache = w.road_cache.as_ref().map_or(0u64, |c| c.digest).to_le_bytes();
+    crate::fsutil::digest(&[&json, &height, &w.mask.data, satellite, &sat, &mask_mods, &objects, &road_cache])
 }
 
 /// The project file of a world, as `save` writes it.
@@ -263,7 +272,7 @@ pub fn write_backup(w: &World, root: &Path, name: &str, keep: usize, satellite_f
     let earlier = |file: &str| previous.as_ref().map(|p| p.join(file));
     let tmp = root.join(format!("{name}.tmp"));
     std::fs::create_dir_all(&tmp)?;
-    save(w, &tmp, SaveParts { height: false, mask: false, satellite: false, objects: true })?;
+    save(w, &tmp, SaveParts { height: false, mask: false, satellite: false, objects: true, road_cache: false })?;
     share_or_write(earlier("height.f32"), &tmp.join("height.f32"), &f32s_to_bytes(&w.base.data))?;
     share_or_write(earlier("mask.u8"), &tmp.join("mask.u8"), &w.mask.data)?;
     match (satellite_file, &w.satellite) {
@@ -335,6 +344,7 @@ pub fn load_with(dir: &Path, satellite: bool) -> Result<World> {
     w.template_libraries = file.template_libraries;
     w.routes = file.routes;
     w.road_net = file.road_net;
+    w.road_cache = if w.road_net.is_empty() { None } else { crate::road_net::cache::RoadCache::load(dir).map(std::sync::Arc::new) };
     w.lay_road_beds();
     w.pictures = crate::pictures::load(dir);
     w.holes = file.holes;
@@ -558,7 +568,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("GenCompat", 64, 8.0), 10.0);
         let mk = |id, name: &str, kind| GeneratorInstance {
-            id, name: name.into(), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None,
+            id, name: name.into(), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, holes: Vec::new(),
         };
         w.generators = vec![
             mk(1, "Fields", GeneratorKind::Fields(Default::default())),
@@ -583,7 +593,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("Newer", 64, 8.0), 10.0);
         let mk = |id, kind| GeneratorInstance {
-            id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None,
+            id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, holes: Vec::new(),
         };
         let bends = || GeneratorKind::BendLine(Default::default());
         w.generators = vec![
@@ -687,7 +697,7 @@ mod tests {
         let w = World::new(WorldMeta::new("A", 64, 8.0), 1.0);
         save(&w, d.path(), SaveParts::ALL).unwrap();
         let before = std::fs::metadata(d.path().join("mask.u8")).unwrap().modified().unwrap();
-        save(&w, d.path(), SaveParts { height: true, mask: false, satellite: false, objects: false }).unwrap();
+        save(&w, d.path(), SaveParts { height: true, mask: false, satellite: false, objects: false, road_cache: false }).unwrap();
         assert_eq!(std::fs::metadata(d.path().join("mask.u8")).unwrap().modified().unwrap(), before);
     }
 
@@ -729,6 +739,7 @@ mod tests {
             modifier: None,
             mask_modifier: None,
             removed: Vec::new(),
+            holes: Vec::new(),
         });
 
         let proj_dir = d.path().join("proj");

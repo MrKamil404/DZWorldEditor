@@ -633,18 +633,29 @@ struct Switch {
 /// on straightest are the line (as the layout lays them, `switch_way`).
 fn switches(net: &RoadNet, lay: &Layout) -> Vec<Switch> {
     let shape_of: HashMap<u64, usize> = lay.edges.iter().enumerate().map(|(i, s)| (s.edge, i)).collect();
-    let pos = |id: u64| net.node(id).map(|n| [n.pos[0] as f64, n.pos[1] as f64]);
+    let pos: HashMap<u64, P> = net.nodes.iter().map(|n| (n.id, [n.pos[0] as f64, n.pos[1] as f64])).collect();
+    let mut rail_at: HashMap<u64, Vec<(usize, u64)>> = HashMap::new();
+    for e in &net.edges {
+        if e.a == e.b || !is_rail(&e.family) {
+            continue;
+        }
+        let Some(&shape) = shape_of.get(&e.id) else { continue };
+        rail_at.entry(e.a).or_default().push((shape, e.b));
+        rail_at.entry(e.b).or_default().push((shape, e.a));
+    }
     let mut out = Vec::new();
     for node in &net.nodes {
+        let Some(incident) = rail_at.get(&node.id) else { continue };
+        if incident.len() < 3 {
+            continue;
+        }
         let at = [node.pos[0] as f64, node.pos[1] as f64];
-        let arms: Vec<(usize, P)> = net
-            .edges
+        let arms: Vec<(usize, P)> = incident
             .iter()
-            .filter(|e| e.a != e.b && (e.a == node.id || e.b == node.id) && is_rail(&e.family))
-            .filter_map(|e| {
-                let far = pos(if e.a == node.id { e.b } else { e.a })?;
+            .filter_map(|&(shape, other)| {
+                let far = *pos.get(&other)?;
                 let way = sub(far, at);
-                (len(way) > 0.1).then_some((*shape_of.get(&e.id)?, mul(way, 1.0 / len(way))))
+                (len(way) > 0.1).then_some((shape, mul(way, 1.0 / len(way))))
             })
             .collect();
         if arms.len() < 3 {
@@ -955,8 +966,9 @@ pub fn pieces_and_approaches(
             meets: &meets,
         };
         let kit = kit_of(edge, textures);
+        let deck_rails = kit.as_ref().filter(|_| built_a || built_b).map(|(_, k)| deck_rail_height(&spec, k));
         let mut built = match &kit {
-            Some((name, k)) => of_kit(&track, k, name),
+            Some((name, k)) => of_kit(&track, k, name, deck_rails.unwrap_or(0.0)),
             None => build_ground_edge(&track),
         };
         // The roads come up to the rails where they cross it.
@@ -965,7 +977,7 @@ pub fn pieces_and_approaches(
             deck_spec.gauge = k.manifest.gauge as f64;
         }
         let top = |s: f64| match &kit {
-            Some((_, k)) => kit_level(&track, k, s) + k.manifest.rails as f64,
+            Some((_, k)) => kit_level(&track, k, deck_rails.unwrap_or(0.0), s) + k.manifest.rails as f64,
             None => track.rail_top(s),
         };
         for c in all_crossings.iter().filter(|c| c.rail_idx == idx) {
@@ -1020,11 +1032,16 @@ fn switch_stand(net: &RoadNet, lay: &Layout, ground: &Ground, map_id: &str, s: &
     out.pieces("house", "railway")
 }
 
+/// Height of the tops of the rails of `kit` on a bridge or in a tunnel (its `deck` part, or
+/// the editor's deck rails without one). Computed once per track instead of at every vertex.
+fn deck_rail_height(spec: &RailSpec, kit: &Kit) -> f64 {
+    kit::rails_of(kit, "deck").map_or(spec.sleeper_expose + 0.014 + spec.rail_h, |r| r.1)
+}
+
 /// Height the ground of the parts of a track kit is laid at, at `s`: the ground, coming to the
 /// height of the rails of a bridge or tunnel the track meets.
-fn kit_level(tr: &Track, kit: &Kit, s: f64) -> f64 {
+fn kit_level(tr: &Track, kit: &Kit, deck_rails: f64, s: f64) -> f64 {
     let rails = kit.manifest.rails as f64;
-    let deck_rails = kit::rails_of(kit, "deck").map_or(tr.spec.sleeper_expose + 0.014 + tr.spec.rail_h, |r| r.1);
     let mut y = tr.follow(s);
     if tr.built_end.0 {
         y += (deck_rails - rails) * (1.0 - smoothstep(0.0, 4.5, s - tr.shape.from));
@@ -1038,10 +1055,10 @@ fn kit_level(tr: &Track, kit: &Kit, s: f64) -> f64 {
 /// A track laid of the parts of a kit: its track parts along it on the ground, its buffer stops,
 /// and its level crossings (the kit's, or slabs the editor makes) on the track, as high as its
 /// rails. It comes to the height of the rails of a bridge or tunnel it meets.
-fn of_kit(tr: &Track, kit: &Kit, name: &str) -> Vec<Piece> {
+fn of_kit(tr: &Track, kit: &Kit, name: &str, deck_rails: f64) -> Vec<Piece> {
     let Track { shape_idx, shape, spec, lay, ground, map_id, free, crossings, .. } = *tr;
     let rails = kit.manifest.rails as f64;
-    let height = |s: f64| kit_level(tr, kit, s);
+    let height = |s: f64| kit_level(tr, kit, deck_rails, s);
     let run = Run::alone(lay, shape_idx);
     let along = |t: f64| height(shape.from + t);
     let folder = format!("{}\\{}", map_id.to_ascii_lowercase(), super::MODEL_FOLDER);
@@ -2073,6 +2090,38 @@ mod tests {
         let made = super::super::pieces(&net, &styles, None, &ground, "Switch");
         let lever: Vec<[f64; 3]> = made.iter().filter(|p| p.height.is_some()).flat_map(world).filter(|p| p[1] > 20.9 && (p[0] - 201.2).abs() < 1.0).collect();
         assert!(!lever.is_empty() && lever.iter().all(|p| p[2] < 198.0), "{lever:?}");
+    }
+
+    #[test]
+    fn rail_kit_field_is_backwards_compatible_and_lays_deck_on_bridges() {
+        // Older Rail JSON without `kit` loads cleanly, and empty `kit` is omitted on save.
+        let old = r#"{"ballast":"gravel","sleepers":"wood","rails":"rusty","gauge":1.5,"ballast_height":0.4,"ballast_width":4.0,"sleeper_spacing":0.7,"buffer_stop":false}"#;
+        let parsed: Rail = serde_json::from_str(old).unwrap();
+        assert!(parsed.kit.is_empty());
+        assert!(!serde_json::to_string(&parsed).unwrap().contains("\"kit\""));
+        let with_kit = Rail { kit: "kit:Timber.dzkit".into(), ..parsed };
+        let saved = serde_json::to_string(&with_kit).unwrap();
+        assert!(saved.contains("\"kit\":\"kit:Timber.dzkit\""));
+        assert_eq!(serde_json::from_str::<Rail>(&saved).unwrap(), with_kit);
+
+        // A track kit with a `deck` part lays its own deck track on a railway bridge instead of
+        // the editor's sleepers and rails.
+        let mut net = RoadNet::default();
+        let a = net.add_node([100.0, 100.0]);
+        let b = net.add_node([160.0, 100.0]);
+        let e = net.connect(a, b, "Rail_Track").unwrap();
+        net.set_rail(e, Some(Rail { kit: "kit:t".into(), ..Default::default() }));
+        net.set_built(e, Some(super::super::bridge::Bridge::new("beams")), None);
+        let textures = Textures::new(std::path::Path::new(""));
+        textures.put_kit("t", Arc::new(crate::road_net::kit::tests::test_track_kit()));
+        let styles = super::super::styles(None, &net);
+        let lay = super::super::layout(&net, &styles);
+        let h = Heightmap::new(64, 64, 8.0, 20.0);
+        let ground = Ground::around(&net, &lay, &h);
+        let made = super::super::pieces(&net, &styles, Some(&textures), &ground, "DeckBridge");
+        let rail_pieces: Vec<&Piece> = made.iter().filter(|p| p.model.property("map").is_some_and(|m| m == "railway")).collect();
+        assert!(!rail_pieces.is_empty(), "expected kit deck pieces on the bridge");
+        assert!(rail_pieces.iter().all(|p| p.model.lods[0].faces.iter().all(|f| !f.texture.contains("metalrust1_co"))), "bridge should use kit deck, not built-in rails");
     }
 
     #[test]

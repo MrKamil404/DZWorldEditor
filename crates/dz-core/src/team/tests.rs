@@ -127,7 +127,7 @@ fn newer_generators_travel_in_a_list_older_versions_skip() {
     let base = world();
     let (mut ania, mut bartek) = (base.clone(), base.clone());
     for (id, kind) in [(7001, GeneratorKind::Fields(Default::default())), (7002, GeneratorKind::BendLine(Default::default()))] {
-        ania.generators.push(GeneratorInstance { id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None });
+        ania.generators.push(GeneratorInstance { id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, holes: Vec::new() });
     }
     let p = Patch::from_bytes(&diff(&base, None, &ania, None, header()).unwrap().to_bytes().unwrap()).unwrap();
     // 0.6.1 reads `generators`, and fails on the patch if a kind it does not know is there.

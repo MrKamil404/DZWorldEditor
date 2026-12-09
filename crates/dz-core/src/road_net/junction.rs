@@ -356,7 +356,7 @@ impl Textures {
 
     /// The ground of a tunnel's end as `tunnel::paint` paints it, from `lo` on; kept while it is
     /// in use, as the other layers.
-    pub(super) fn ground(&self, look: &super::structure::Look, folder: &str, lo: P, size: P) -> (String, Arc<Image>) {
+    pub(crate) fn ground(&self, look: &super::structure::Look, folder: &str, lo: P, size: P) -> (String, Arc<Image>) {
         let key = format!("ground|{folder}|{lo:?}|{size:?}|{:016x}", fnv(format!("{look:?}").as_bytes()));
         let found = self.layers.lock().unwrap().get(&key);
         let l = found.unwrap_or_else(|| {

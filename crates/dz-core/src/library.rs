@@ -674,6 +674,8 @@ pub enum GeneratorKind {
     Trail(crate::landscape::TrailGen),
     BendLine(crate::landscape::BendLineGen),
     Snow(crate::snow::SnowGen),
+    Underground(crate::underground::UndergroundGen),
+    Cableway(crate::infra::CablewayGen),
 }
 
 /// What a generator needs to be pointed at.
@@ -695,7 +697,7 @@ impl GeneratorKind {
             GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Roadblock(_) | GeneratorKind::BendLine(_) => TargetKind::Line,
             GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) => TargetKind::Area,
             GeneratorKind::Settlement(_) => TargetKind::Point,
-            GeneratorKind::Fence(_) | GeneratorKind::PowerLine(_) | GeneratorKind::River(_) | GeneratorKind::Line(_) | GeneratorKind::LineTerrain(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) => TargetKind::Line,
+            GeneratorKind::Fence(_) | GeneratorKind::PowerLine(_) | GeneratorKind::River(_) | GeneratorKind::Line(_) | GeneratorKind::LineTerrain(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::Underground(_) | GeneratorKind::Cableway(_) => TargetKind::Line,
             GeneratorKind::Remove(_) => TargetKind::Any,
             // Terrain generators work on the whole map or inside shapes, fading out at their edge.
             GeneratorKind::Terrain(_) | GeneratorKind::Erosion(_) | GeneratorKind::ThermalErosion { .. } | GeneratorKind::Terraces { .. } => TargetKind::Area,
@@ -717,7 +719,13 @@ impl GeneratorKind {
     /// Variants added after 0.6.1. Whatever is saved keeps them in a `newer_generators` field
     /// of its own (see [`crate::apart`]), so every new kind goes here and nowhere else.
     pub fn is_newer(&self) -> bool {
-        matches!(self, GeneratorKind::BendLine(_) | GeneratorKind::Snow(_))
+        matches!(
+            self,
+            GeneratorKind::BendLine(_)
+                | GeneratorKind::Snow(_)
+                | GeneratorKind::Underground(_)
+                | GeneratorKind::Cableway(_)
+        )
     }
     /// Variants of 0.4.4 to 0.6.1 that projects keep in `extra_generators`.
     pub fn is_extended(&self) -> bool {
@@ -776,6 +784,8 @@ impl GeneratorKind {
             GeneratorKind::Trail(_) => "Tourist trail",
             GeneratorKind::BendLine(_) => "Objects on bends",
             GeneratorKind::Snow(_) => "Snow on buildings",
+            GeneratorKind::Underground(_) => "Underground passage",
+            GeneratorKind::Cableway(_) => "Cableway and ski lift",
         }
     }
 }
@@ -1662,6 +1672,10 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(45, "Road damage zone: medium", GeneratorKind::Wrecks(crate::dressing::WreckGen::damage(crate::dressing::Damage::Medium))),
         make(46, "Road damage zone: heavy", GeneratorKind::Wrecks(crate::dressing::WreckGen::damage(crate::dressing::Damage::Heavy))),
         make(47, "Snow on buildings", GeneratorKind::Snow(Default::default())),
+        make(48, "Cave", GeneratorKind::Underground(crate::underground::UndergroundGen::cave())),
+        make(49, "Mine adit", GeneratorKind::Underground(crate::underground::UndergroundGen::mine())),
+        make(50, "Underground bunker", GeneratorKind::Underground(crate::underground::UndergroundGen::bunker())),
+        make(51, "Cableway and ski lift", GeneratorKind::Cableway(Default::default())),
     ]
 }
 
@@ -2141,6 +2155,10 @@ pub struct GeneratorInstance {
     /// The mask modifier this generator made, if any.
     #[serde(default)]
     pub mask_modifier: Option<u32>,
+    /// Terrain hole cells cut by this generator (e.g. underground portals), restored when the
+    /// generator is re-run or deleted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holes: Vec<[u32; 2]>,
 }
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -2329,8 +2347,8 @@ mod tests {
     #[test]
     fn built_ins_cover_every_kind() {
         let names: Vec<&str> = built_in_generators().iter().map(|g| g.kind.type_name()).collect();
-        assert_eq!(names.len(), 47);
-        assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings"));
+        assert_eq!(names.len(), 51);
+        assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings") && names.contains(&"Underground passage") && names.contains(&"Cableway and ski lift"));
     }
 
     #[test]

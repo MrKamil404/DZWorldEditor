@@ -145,7 +145,7 @@ pub struct Look {
 }
 
 impl Look {
-    fn of(w: &World, lo: P, hi: P) -> Look {
+    pub fn of(w: &World, lo: P, hi: P) -> Look {
         let size = w.meta.size_m() as f64;
         // As fine as the mask, as far as that is not too much.
         let step = (size / w.mask.width.max(1) as f64).max((hi[0] - lo[0]).max(hi[1] - lo[1]) / 256.0).max(0.5);
@@ -335,6 +335,11 @@ impl Run {
     pub fn alone(lay: &Layout, shape: usize) -> Run {
         let s = &lay.edges[shape];
         Run { parts: vec![Part { shape, forward: true, start: 0.0 }], length: s.to - s.from, level: Vec::new(), buried: true }
+    }
+
+    /// An empty run of `length` metres, used when laying a kit along an arbitrary non-road curve.
+    pub fn empty(length: f64) -> Run {
+        Run { parts: Vec::new(), length, level: Vec::new(), buried: true }
     }
 
     /// The part at `t` metres, and the distance along its road there.
@@ -617,6 +622,12 @@ pub struct Builder {
 impl Builder {
     pub fn new(map_id: &str, length: f64, penetration: &str) -> Builder {
         Builder { skins: Vec::new(), materials: Vec::new(), chunks: BTreeMap::new(), folder: format!("{}\\{MODEL_FOLDER}", map_id.to_ascii_lowercase()), penetration: penetration.into(), length }
+    }
+
+    /// Overrides the subfolder under `<map_id>\` where generated `.rvmat` files live.
+    pub fn in_folder(mut self, map_id: &str, subfolder: &str) -> Builder {
+        self.folder = format!("{}\\{subfolder}", map_id.to_ascii_lowercase());
+        self
     }
 
     /// The skin of a material of the table; its `.rvmat` goes with the models.

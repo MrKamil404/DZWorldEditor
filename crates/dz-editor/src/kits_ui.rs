@@ -23,6 +23,8 @@ const THUMB: u32 = 128;
 pub const TUNNEL: &str = "tunnel:";
 /// How the browser names the track the editor makes itself.
 pub const TRACK: &str = "track:";
+/// How the browser names built-in underground passage styles (`underground:cave`, `mine`, `bunker`).
+pub const UNDERGROUND: &str = "underground:";
 
 /// A sample bridge of one kind: its mesh and small picture, once made.
 enum Sample {
@@ -118,11 +120,16 @@ impl KitTool {
         self.samples.insert(kind.to_string(), Sample::Busy);
         let (tx, kind, root, ctx) = (self.tx.clone(), kind.to_string(), root.to_path_buf(), ctx.clone());
         std::thread::spawn(move || {
-            let pieces = match (kit::name_in(&kind), kind.strip_prefix(TUNNEL)) {
-                (Some(file), _) => std::fs::read(library_dir().join(file)).ok().and_then(|b| kit::Kit::from_bytes(&b, 512).ok()).map(|k| kit::sample(false, "", Some(Arc::new(k)))).unwrap_or_default(),
-                (None, Some(id)) => kit::sample(true, id, None),
-                (None, None) if kind == TRACK => track_sample(),
-                (None, None) => kit::sample(false, &kind, None),
+            let pieces = match (kit::name_in(&kind), kind.strip_prefix(TUNNEL), kind.strip_prefix(UNDERGROUND)) {
+                (Some(file), _, _) => std::fs::read(library_dir().join(file)).ok().and_then(|b| kit::Kit::from_bytes(&b, 512).ok()).map(|k| kit::sample(false, "", Some(Arc::new(k)))).unwrap_or_default(),
+                (None, Some(id), _) => kit::sample(true, id, None),
+                (None, None, Some(id)) => dz_core::underground::style_sample(match id {
+                    "cave" => dz_core::underground::UndergroundStyle::Cave,
+                    "bunker" => dz_core::underground::UndergroundStyle::Bunker,
+                    _ => dz_core::underground::UndergroundStyle::Mine,
+                }),
+                (None, None, None) if kind == TRACK => track_sample(),
+                (None, None, None) => kit::sample(false, &kind, None),
             };
             let mesh = crate::models::pieces_mesh(&pieces, &root).map(Arc::new);
             let px = mesh.as_ref().map(|m| forest_core::model3d::render_thumbnail(m, THUMB));
@@ -159,6 +166,7 @@ pub fn kinds(app: &App, of: &str) -> Vec<String> {
     let mut out: Vec<String> = match of {
         "tunnel" => tunnel::KINDS.iter().map(|k| format!("{TUNNEL}{}", k.id)).collect(),
         "track" => vec![TRACK.to_string()],
+        "underground" => vec![format!("{UNDERGROUND}cave"), format!("{UNDERGROUND}mine"), format!("{UNDERGROUND}bunker")],
         _ => bridge::KINDS.iter().map(|k| k.id.to_string()).collect(),
     };
     out.extend(app.kits.library().iter().filter(|(_, m)| m.kind() == of).map(|(file, _)| format!("{}{file}", kit::PREFIX)));
@@ -176,6 +184,7 @@ pub fn kind_of(app: &App, kind: &str) -> &'static str {
         Some(file) => manifest_of(app, file).map_or("bridge", |m| m.kind()),
         None if kind.starts_with(TUNNEL) => "tunnel",
         None if kind.starts_with(TRACK) => "track",
+        None if kind.starts_with(UNDERGROUND) => "underground",
         None => "bridge",
     }
 }
@@ -183,11 +192,14 @@ pub fn kind_of(app: &App, kind: &str) -> &'static str {
 /// What a kind of the browser is called: a built-in kind by its name, a kit by the name it was
 /// given.
 pub fn kind_name(app: &App, kind: &str) -> String {
-    match (kit::name_in(kind), kind.strip_prefix(TUNNEL)) {
-        (Some(file), _) => manifest_of(app, file).map(|m| m.name).unwrap_or_else(|| dz_core::pictures::shown_name(file)),
-        (None, Some(id)) => t(tunnel::kind(id).name),
-        (None, None) if kind == TRACK => t("Track made by the editor"),
-        (None, None) => t(bridge::kind(kind).name),
+    match (kit::name_in(kind), kind.strip_prefix(TUNNEL), kind.strip_prefix(UNDERGROUND)) {
+        (Some(file), _, _) => manifest_of(app, file).map(|m| m.name).unwrap_or_else(|| dz_core::pictures::shown_name(file)),
+        (None, Some(id), _) => t(tunnel::kind(id).name),
+        (None, None, Some("cave")) => t("Natural rock cave"),
+        (None, None, Some("bunker")) => t("Concrete bunker"),
+        (None, None, Some(_)) => t("Timbered mine adit"),
+        (None, None, None) if kind == TRACK => t("Track made by the editor"),
+        (None, None, None) => t(bridge::kind(kind).name),
     }
 }
 
@@ -196,9 +208,11 @@ pub fn sort_of(app: &App, kind: &str) -> String {
     match (kit::name_in(kind).is_some(), kind_of(app, kind)) {
         (true, "tunnel") => t("Tunnel kit of your own models"),
         (true, "track") => t("Track kit of your own models"),
+        (true, "underground") => t("Underground kit of your own models"),
         (true, _) => t("Bridge kit of your own models"),
         (false, "tunnel") => t("Built-in tunnel"),
         (false, "track") => t("Built-in track"),
+        (false, "underground") => t("Built-in underground passage"),
         (false, _) => t("Built-in bridge"),
     }
 }
@@ -208,6 +222,7 @@ pub fn new_kit(of: &str) -> String {
     match of {
         "tunnel" => t("New tunnel kit..."),
         "track" => t("New track kit..."),
+        "underground" => t("New underground kit..."),
         _ => t("New bridge kit..."),
     }
 }
@@ -224,6 +239,7 @@ pub fn role_name(role: &str) -> String {
         "buffer" => t("Buffer stop"),
         "crossing" => t("Level crossing"),
         "deck" => t("Track on bridges"),
+        "corridor" => t("Corridor"),
         _ => t("Portal"),
     }
 }
@@ -309,6 +325,7 @@ pub fn window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
     let title = match of {
         "tunnel" => t("Tunnel kit"),
         "track" => t("Track kit"),
+        "underground" => t("Underground kit"),
         _ => t("Bridge kit"),
     };
     let main = kit::main_part(app.kits.editor.kind);
@@ -372,12 +389,19 @@ pub fn window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                 let example = match of {
                     "tunnel" => t("My concrete tunnel"),
                     "track" => t("My railway"),
+                    "underground" => t("My mine adit"),
                     _ => t("My stone bridge"),
                 };
                 ui.add(egui::TextEdit::singleline(&mut ed.name).hint_text(example).desired_width(ui.available_width()));
             });
             crate::theme::subsection(ui, &t("Parts"), true, |ui| {
-                let parts = if ed.kind == "track" {
+                let parts = if ed.kind == "underground" {
+                    vec![
+                        ("corridor", t("A length of underground passage (cave, mine or bunker) laid along the polyline with its floor at height 0. Segments are tiled and bent along the path.")),
+                        ("portal", t("The entrance mouth placed where an open end emerges from the hillside. May be left out.")),
+                        ("end", t("The dead-end cap, rockfall or bulkhead placed at closed underground ends. May be left out.")),
+                    ]
+                } else if ed.kind == "track" {
                     vec![
                         ("track", t("A length of railway track with its ballast, laid along the railway, drawn with the ground at height 0: what is lower goes into the ground, so let the ballast reach about a metre down. Tracks are laid one after another, bent with the railway and following the ground.")),
                         ("buffer", t("A buffer stop, drawn standing on the end of a track that comes from -z and ends at z = 0. Stands at the free ends of railways that ask for buffer stops. May be left out: the editor makes one.")),
@@ -460,6 +484,7 @@ pub fn window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                 ui.weak(match of {
                     "tunnel" => t("Choose the file of the tube to begin."),
                     "track" => t("Choose the file of the track to begin."),
+                    "underground" => t("Choose the file of the corridor to begin."),
                     _ => t("Choose the file of the span to begin."),
                 });
             }
@@ -498,12 +523,14 @@ pub fn window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                     ui.label(match m.kind() {
                         "tunnel" => tf("Tube {0} m long", &[&s]),
                         "track" => tf("Track {0} m long", &[&s]),
+                        "underground" => tf("Corridor {0} m long", &[&s]),
                         _ => tf("Span {0} m long", &[&s]),
                     });
                 }
                 ui.weak(match m.kind() {
                     "tunnel" => t("Shown as a short tunnel on flat ground, as the generator lays it."),
                     "track" => t("Shown as a short railway with a switch, a level crossing and buffer stops, as the generator lays it."),
+                    "underground" => t("Shown as a short curved passage with an entrance and a closed end, as the generator lays it."),
                     _ => t("Shown as a short bridge over a dip, as the generator lays it."),
                 });
                 if !m.warnings.is_empty() {
@@ -676,7 +703,7 @@ pub fn import_files(app: &mut App, files: &[PathBuf]) {
         (1, None) => t("The kit was added to the library."),
         (n, None) => tf("{0} kits were added to the library.", &[&n.to_string()]),
     };
-    for (file, _) in added.iter().zip(0..) {
+    for file in &added {
         eprintln!("KIT imported {file}");
     }
 }
@@ -717,6 +744,9 @@ pub fn use_for_selected(app: &mut App, kind: &str) {
         let parts = app.net.parts_marked();
         for id in if parts.is_empty() { vec![edge] } else { parts } {
             let Some(e) = doc.world.road_net.edge(id) else { continue };
+            if !dz_core::road_net::rail::is_rail(&e.family) {
+                continue;
+            }
             let mut r = e.rail.clone().unwrap_or_else(|| dz_core::road_net::rail::Rail::for_family(&e.family));
             r.kit = taken.clone();
             let plain = r == dz_core::road_net::rail::Rail::for_family(&e.family);

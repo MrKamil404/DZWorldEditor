@@ -152,15 +152,35 @@ fn in_layers(p: &mut Piece, root: &Path, own: &str, game: &mut HashMap<String, O
 /// the ones an earlier build left there that are no longer used. Returns the
 /// models and where they stand.
 pub fn write_models(net: &RoadNet, styles: &HashMap<String, RoadStyle>, root: &Path, map_id: &str, pictures: &crate::pictures::Pictures, ground: &Ground) -> Result<Vec<Placed>> {
+    write_limited(net, styles, root, map_id, pictures, ground, LIMIT).map(|(p, _)| p)
+}
+
+/// Same as [`write_models`], also returning a full-resolution [`super::cache::RoadCache`] that
+/// can be saved in the project and reused by future builds and editor opens.
+pub fn write_models_and_cache(net: &RoadNet, styles: &HashMap<String, RoadStyle>, root: &Path, map_id: &str, pictures: &crate::pictures::Pictures, ground: &Ground) -> Result<(Vec<Placed>, super::cache::RoadCache)> {
     write_limited(net, styles, root, map_id, pictures, ground, LIMIT)
 }
 
-fn write_limited(net: &RoadNet, styles: &HashMap<String, RoadStyle>, root: &Path, map_id: &str, pictures: &crate::pictures::Pictures, ground: &Ground, limit: u64) -> Result<Vec<Placed>> {
-    let target = root.join(map_id);
-    let own = map_id.to_ascii_lowercase();
+/// Writes the previously cached models from `cache` into the map's folder on the work drive
+/// without running the road generator again.
+pub fn write_cached(cache: &super::cache::RoadCache, root: &Path, map_id: &str) -> Result<Vec<Placed>> {
+    let pieces = cache.to_pieces()?;
+    write_pieces_limited(pieces, &cache.game_textures, root, map_id, LIMIT)
+}
+
+fn write_limited(net: &RoadNet, styles: &HashMap<String, RoadStyle>, root: &Path, map_id: &str, pictures: &crate::pictures::Pictures, ground: &Ground, limit: u64) -> Result<(Vec<Placed>, super::cache::RoadCache)> {
     let textures = junction::Textures::in_full(root);
     textures.set_pictures(pictures);
-    let mut pieces = pieces(net, styles, Some(&textures), ground, map_id);
+    let pieces = pieces(net, styles, Some(&textures), ground, map_id);
+    let game = textures.used();
+    let cache = super::cache::RoadCache::from_pieces(&pieces, game.clone(), true);
+    let placed = write_pieces_limited(pieces, &game, root, map_id, limit)?;
+    Ok((placed, cache))
+}
+
+fn write_pieces_limited(mut pieces: Vec<Piece>, game_textures: &[String], root: &Path, map_id: &str, limit: u64) -> Result<Vec<Placed>> {
+    let target = root.join(map_id);
+    let own = map_id.to_ascii_lowercase();
     let mut game = HashMap::new();
     for p in &mut pieces {
         in_layers(p, root, &own, &mut game);
@@ -223,8 +243,7 @@ fn write_limited(net: &RoadNet, styles: &HashMap<String, RoadStyle>, root: &Path
         placed.push(Placed { model: format!("{own}\\{folder}\\{name}"), origin: p.origin, height: p.height, underground: p.underground });
     }
     // Where the textures made from the game's come from, and what they may be used for.
-    let game = textures.used();
-    let notice = (!game.is_empty()).then(|| super::notice_text(&game));
+    let notice = (!game_textures.is_empty()).then(|| super::notice_text(game_textures));
     let now: BTreeSet<&String> = used.iter().map(|u| &u.0).collect();
     for folder in &now {
         let dir = target.join(folder);
@@ -332,7 +351,7 @@ mod tests {
             }
         }
         let ground = Ground::around(&n, &lay, &h);
-        let write = |n: &RoadNet, limit| write_limited(n, &styles, d.path(), "Big", &Default::default(), &ground, limit).unwrap();
+        let write = |n: &RoadNet, limit| write_limited(n, &styles, d.path(), "Big", &Default::default(), &ground, limit).unwrap().0;
         write(&n, 1 << 40);
         let target = d.path().join("Big");
         assert_eq!(folders(&target), ["generated_bridges", "generated_roads", "generated_tunnels"]);

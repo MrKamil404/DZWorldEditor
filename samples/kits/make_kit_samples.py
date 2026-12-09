@@ -772,6 +772,115 @@ def track_deck(mats):
     return p
 
 
+# --- The underground mine adit -----------------------------------------------------------------
+
+UG_LEN = 8.0        # length of a corridor segment
+UG_PORTAL = 4.0     # length of the entrance portal
+UG_HALF = 2.0       # half interior width (4.0 m clear)
+UG_HIGH = 3.4       # interior crown height
+UG_WALL = 0.65      # rock shell thickness
+UG_GAUGE = 0.75     # narrow-gauge mine rail spacing
+
+
+def ug_arch(r_x, r_z, segments, right_to_left=True):
+    pts = [(r_x * math.cos(math.pi * k / segments), (math.sin(math.pi * k / segments) ** 0.75) * r_z) for k in range(segments + 1)]
+    return pts if right_to_left else pts[::-1]
+
+
+def ug_shell_profile(segments):
+    outer = ug_arch(UG_HALF + UG_WALL, UG_HIGH + UG_WALL, segments)
+    inner = ug_arch(UG_HALF + 0.25, UG_HIGH + 0.2, segments, right_to_left=False)
+    poly = [(UG_HALF + UG_WALL, -0.5)] + outer + [(-(UG_HALF + UG_WALL), -0.5), (-(UG_HALF + 0.25), -0.5)] + inner + [(UG_HALF + 0.25, -0.5)]
+    return poly
+
+
+def ug_ends(part, y0, y1):
+    for name, x, y in (("LB", -UG_HALF, y0), ("PB", UG_HALF, y0), ("LE", -UG_HALF, y1), ("PE", UG_HALF, y1)):
+        part.empty(name, (x, y, 0.0))
+
+
+def ug_mine_sets(bm, y0, y1, step, lod):
+    ys = along(y0 + step * 0.5, y1 - step * 0.5, step)
+    w_bot, w_top, cap_z = UG_HALF - 0.08, UG_HALF - 0.28, UG_HIGH - 0.14
+    for y in ys:
+        for side in (-1, 1):
+            x0, x1 = sorted((side * (w_bot - 0.12), side * (w_bot + 0.12)))
+            box(bm, (x0, y - 0.12, -0.1), (x1, y + 0.12, cap_z))
+            if lod == 0:
+                bx0, bx1 = sorted((side * (w_top - 0.5), side * w_top))
+                box(bm, (bx0, y - 0.08, cap_z - 0.45), (bx1, y + 0.08, cap_z - 0.05))
+        box(bm, (-(w_top + 0.2), y - 0.13, cap_z - 0.13), (w_top + 0.2, y + 0.13, cap_z + 0.13))
+    if lod == 0:
+        for fx in (-0.6, 0.0, 0.6):
+            x = w_top * fx
+            box(bm, (x - 0.18, y0, cap_z + 0.13), (x + 0.18, y1, cap_z + 0.2))
+
+
+def ug_rails(bm, y0, y1, lod):
+    if lod == 0:
+        for y in along(y0 + 0.4, y1 - 0.4, 0.8):
+            box(bm, (-0.6, y - 0.07, 0.0), (0.6, y + 0.07, 0.07))
+    for side in (-1, 1):
+        x = side * UG_GAUGE * 0.5
+        box(bm, (x - 0.03, y0, 0.07), (x + 0.03, y1, 0.15))
+
+
+def ug_collision(part, y0, y1, prefix=""):
+    for k, (a, b) in enumerate(cuts(y0, y1, 4.0)):
+        part.mesh(f"UCX_{prefix}floor_{k}", lambda bm: box(bm, (-(UG_HALF + UG_WALL), a, -0.5), (UG_HALF + UG_WALL, b, 0.0)))
+        for side, name in ((-1, "L"), (1, "R")):
+            lo, hi = sorted((side * UG_HALF, side * (UG_HALF + UG_WALL)))
+            part.mesh(f"UCX_{prefix}wall{name}_{k}", lambda bm: box(bm, (lo, a, 0.0), (hi, b, UG_HIGH * 0.7)))
+        part.mesh(f"UCX_{prefix}roof_{k}", lambda bm: box(bm, (-(UG_HALF + UG_WALL), a, UG_HIGH - 0.1), (UG_HALF + UG_WALL, b, UG_HIGH + UG_WALL)))
+
+
+def underground_corridor(mats):
+    """8 m of a timbered mine adit: excavated rock shell, gravel floor, timber frames and narrow-gauge rails."""
+    p = Part()
+    for lod, segments, step, suffix in ((0, 10, 2.0, ""), (1, 6, 4.0, "_LOD1")):
+        p.mesh("rock" + suffix, lambda bm, s=segments, st=step: prism(bm, ug_shell_profile(s), 0.0, UG_LEN, st), mats["gravel"], smooth=(lod == 0))
+        p.mesh("floor" + suffix, lambda bm, st=step: prism(bm, rect(-(UG_HALF + 0.3), UG_HALF + 0.3, -0.5, 0.0), 0.0, UG_LEN, st), mats["gravel"])
+        p.mesh("timber" + suffix, lambda bm, lod=lod: ug_mine_sets(bm, 0.0, UG_LEN, 2.65, lod), mats["timber"])
+        p.mesh("rails" + suffix, lambda bm, lod=lod: ug_rails(bm, 0.0, UG_LEN, lod), mats["metal"])
+    p.mesh("lamps", lambda bm: [box(bm, (-0.1, y - 0.14, UG_HIGH - 0.32), (0.1, y + 0.14, UG_HIGH - 0.2)) for y in (2.0, 6.0)], mats["lamp"])
+    p.mesh("roadway", lambda bm: strip(bm, -UG_HALF, UG_HALF, 0.0, 0.0, UG_LEN))
+    ug_collision(p, 0.0, UG_LEN)
+    ug_ends(p, 0.0, UG_LEN)
+    return p
+
+
+def underground_portal(mats):
+    """4 m timbered mine entrance with heavy portal beam and retaining wing walls."""
+    p = Part()
+    for lod, segments, step, suffix in ((0, 10, 2.0, ""), (1, 6, 4.0, "_LOD1")):
+        p.mesh("rock" + suffix, lambda bm, s=segments, st=step: prism(bm, ug_shell_profile(s), 0.6, UG_PORTAL, st), mats["gravel"], smooth=(lod == 0))
+        p.mesh("floor" + suffix, lambda bm, st=step: prism(bm, rect(-(UG_HALF + 0.3), UG_HALF + 0.3, -0.5, 0.0), 0.0, UG_PORTAL, st), mats["gravel"])
+        def portal_timber(bm, lod=lod):
+            # Heavy entrance frame + retaining wing walls.
+            box(bm, (-(UG_HALF + 1.4), 0.0, UG_HIGH - 0.15), (UG_HALF + 1.4, 0.7, UG_HIGH + 0.55))
+            for side in (-1, 1):
+                lo, hi = sorted((side * UG_HALF, side * (UG_HALF + 0.7)))
+                box(bm, (lo, 0.0, -0.5), (hi, 0.7, UG_HIGH + 0.55))
+                wlo, whi = sorted((side * (UG_HALF + 0.7), side * (UG_HALF + 2.1)))
+                box(bm, (wlo, 0.1, -0.5), (whi, 0.7, UG_HIGH * 0.75))
+            ug_mine_sets(bm, 1.0, UG_PORTAL, 2.5, lod)
+        p.mesh("timber" + suffix, portal_timber, mats["timber"])
+        p.mesh("rails" + suffix, lambda bm, lod=lod: ug_rails(bm, 0.0, UG_PORTAL, lod), mats["metal"])
+    p.mesh("roadway", lambda bm: strip(bm, -UG_HALF, UG_HALF, 0.0, 0.0, UG_PORTAL))
+    ug_collision(p, 0.0, UG_PORTAL, "portal_")
+    ug_ends(p, 0.0, UG_PORTAL)
+    return p
+
+
+def underground_end(mats):
+    """Dead-end timber bulkhead and rockfall closing the end of an adit."""
+    p = Part()
+    p.mesh("bulkhead", lambda bm: box(bm, (-(UG_HALF + 0.5), 0.0, -0.4), (UG_HALF + 0.5, 0.6, UG_HIGH + 0.4)), mats["timber"])
+    p.mesh("rubble", lambda bm: box(bm, (-(UG_HALF - 0.1), -0.9, 0.0), (UG_HALF - 0.1, 0.0, 0.9)), mats["gravel"])
+    p.mesh("UCX_end", lambda bm: box(bm, (-(UG_HALF + 0.5), -0.4, -0.4), (UG_HALF + 0.5, 0.6, UG_HIGH + 0.4)))
+    return p
+
+
 # --- Putting it together -----------------------------------------------------------------------
 
 def load(name, colour):
@@ -787,6 +896,7 @@ def materials(track):
             "timber": pbr_material("Timber", load("timber_color.jpg", True), load("timber_normal.jpg", False), load("timber_roughness.jpg", False)),
             "metal": plain_material("Rail steel", (0.42, 0.38, 0.34), 0.85, 0.55),
             "paint": plain_material("Red paint", (0.55, 0.08, 0.06), 0.0, 0.6),
+            "lamp": plain_material("Lamp", (0.95, 0.85, 0.62), 0.0, 0.3),
         }
     return {
         "concrete": pbr_material("Concrete", load("concrete_color.jpg", True), load("concrete_normal.jpg", False), load("concrete_roughness.jpg", False)),
@@ -800,6 +910,7 @@ PARTS = (
     ("bridge-span", bridge_span), ("bridge-end", bridge_end), ("bridge-pier", bridge_pier), ("bridge-tower", bridge_tower),
     ("tunnel-tube", tunnel_tube), ("tunnel-portal", tunnel_portal),
     ("track-track", track_track), ("track-buffer", track_buffer), ("track-crossing", track_crossing), ("track-deck", track_deck),
+    ("underground-corridor", underground_corridor), ("underground-portal", underground_portal), ("underground-end", underground_end),
 )
 
 
@@ -809,7 +920,7 @@ def main():
     pictures = {"concrete": concrete_pictures, "asphalt": asphalt_pictures, "gravel": gravel_pictures, "timber": timber_pictures}
     wanted = set()
     for name, _ in parts:
-        wanted |= {"gravel", "timber"} if name.startswith("track-") else {"concrete", "asphalt"}
+        wanted |= {"gravel", "timber"} if (name.startswith("track-") or name.startswith("underground-")) else {"concrete", "asphalt"}
     os.makedirs(TEX, exist_ok=True)
     for kind in sorted(wanted):
         c, n, r = pictures[kind]()
@@ -821,7 +932,7 @@ def main():
         scene = bpy.context.scene
         scene.unit_settings.system = "METRIC"
         scene.unit_settings.scale_length = 1.0
-        part = make(materials(name.startswith("track-")))
+        part = make(materials(name.startswith("track-") or name.startswith("underground-")))
         for o in part.objects:
             scene.collection.objects.link(o)
         bpy.ops.object.select_all(action="DESELECT")

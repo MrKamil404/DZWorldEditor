@@ -2903,7 +2903,7 @@ fn finish_selection_in(app: &mut App, v: &View, a: Pos2, b: Pos2, op: BoxOp, out
     if r.width() < 4.0 && r.height() < 4.0 {
         if !add_mode {
             app.shape.selection.clear();
-            app.shape.vertex = None;
+            app.shape.vertices.clear();
         }
         let picked = match (only, again && !add_mode) {
             (Some(prev), true) => {
@@ -3077,6 +3077,16 @@ fn shape_screen(world: &dz_core::world::World, v: &View, p: [f32; 2]) -> Option<
     v.project([p[0], world.height.sample(p[0], p[1]) + 0.3, p[1]])
 }
 
+fn shape_pt3(world: &dz_core::world::World, s: &dz_core::shapes::MapShape, i: usize) -> V3 {
+    let p = s.points[i];
+    let y = if s.has_heights() { s.point_y(i, &world.height) } else { world.height.sample(p[0], p[1]) + 0.3 };
+    [p[0], y, p[1]]
+}
+
+fn shape_pt_screen(world: &dz_core::world::World, v: &View, s: &dz_core::shapes::MapShape, i: usize) -> Option<Pos2> {
+    v.project(shape_pt3(world, s, i))
+}
+
 fn near_segment(m: Pos2, a: Pos2, b: Pos2) -> f32 {
     let ab = b - a;
     let t = ((m - a).dot(ab) / ab.length_sq().max(1e-3)).clamp(0.0, 1.0);
@@ -3096,9 +3106,9 @@ fn pick_shape(world: &dz_core::world::World, v: &View, m: Pos2, hit: Option<V3>)
     for (li, l) in world.shape_layers.iter().enumerate().rev().filter(|(_, l)| l.visible) {
         for (si, s) in l.shapes.iter().enumerate().rev() {
             let near = if s.kind == ShapeKind::Point {
-                shape_screen(world, v, s.points[0]).is_some_and(|p| (p - m).length() < 9.0)
+                shape_pt_screen(world, v, s, 0).is_some_and(|p| (p - m).length() < 9.0)
             } else {
-                shape_segments(s).any(|(a, b)| match (shape_screen(world, v, s.points[a]), shape_screen(world, v, s.points[b])) {
+                shape_segments(s).any(|(a, b)| match (shape_pt_screen(world, v, s, a), shape_pt_screen(world, v, s, b)) {
                     (Some(a), Some(b)) => near_segment(m, a, b) < 7.0,
                     _ => false,
                 })
@@ -3348,48 +3358,159 @@ pub(crate) fn remember_fit(app: &mut App, r: usize) {
 /// A grip on the selected shapes.
 #[derive(Clone, Copy, PartialEq)]
 enum ShapeHandle {
+    /// 3D move gizmo axis (X, Y, Z or XZ plane) at the active vertex selection or whole shape.
+    Gizmo(crate::app::ShapeAxis),
     Vertex(usize),
     /// Adds a point after this one.
     Edge(usize),
-    Move,
 }
 
-fn selection_center(world: &dz_core::world::World, selection: &std::collections::BTreeSet<(usize, usize)>) -> Option<[f32; 2]> {
-    let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-    for (l, s) in selection {
-        for p in &world.shape_layers.get(*l)?.shapes.get(*s)?.points {
-            b = [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])];
+/// 3D pivot of the active shape gizmo, and whether it moves the whole selection (`true`) or only
+/// the selected vertices of the single selected shape (`false`).
+fn shape_gizmo_pivot(
+    world: &dz_core::world::World,
+    selection: &std::collections::BTreeSet<(usize, usize)>,
+    vertices: &std::collections::BTreeSet<usize>,
+) -> Option<(V3, bool)> {
+    if selection.len() == 1 && !vertices.is_empty() {
+        let (l, s) = *selection.iter().next().unwrap();
+        let shape = world.shape_layers.get(l)?.shapes.get(s)?;
+        let (mut sum, mut n) = ([0.0f32; 3], 0usize);
+        for &i in vertices {
+            if i < shape.points.len() {
+                let p = shape_pt3(world, shape, i);
+                sum[0] += p[0];
+                sum[1] += p[1];
+                sum[2] += p[2];
+                n += 1;
+            }
+        }
+        if n > 0 {
+            let inv = 1.0 / n as f32;
+            return Some(([sum[0] * inv, sum[1] * inv, sum[2] * inv], false));
         }
     }
-    (b[0] <= b[2]).then(|| [(b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5])
+    let (mut sum, mut n) = ([0.0f32; 3], 0usize);
+    for (l, s) in selection {
+        if let Some(shape) = world.shape_layers.get(*l).and_then(|x| x.shapes.get(*s)) {
+            for i in 0..shape.points.len() {
+                let p = shape_pt3(world, shape, i);
+                sum[0] += p[0];
+                sum[1] += p[1];
+                sum[2] += p[2];
+                n += 1;
+            }
+        }
+    }
+    (n > 0).then(|| {
+        let inv = 1.0 / n as f32;
+        ([sum[0] * inv, sum[1] * inv, sum[2] * inv], true)
+    })
 }
 
-/// (point after which one is added, its map position, on screen) for edges long enough to have a grip.
-fn edge_grips(world: &dz_core::world::World, v: &View, s: &dz_core::shapes::MapShape) -> Vec<(usize, [f32; 2], Pos2)> {
+fn shape_axis_vec(axis: crate::app::ShapeAxis) -> V3 {
+    match axis {
+        crate::app::ShapeAxis::X => [1.0, 0.0, 0.0],
+        crate::app::ShapeAxis::Y => [0.0, 1.0, 0.0],
+        crate::app::ShapeAxis::Z => [0.0, 0.0, 1.0],
+        crate::app::ShapeAxis::Plane => [0.0, 0.0, 0.0],
+    }
+}
+
+fn pick_shape_gizmo(v: &View, pivot: V3, m: Pos2) -> Option<crate::app::ShapeAxis> {
+    use crate::app::ShapeAxis;
+    let c = v.project(pivot)?;
+    if (m - c).length() < 11.0 {
+        return Some(ShapeAxis::Plane);
+    }
+    let size = gizmo_size(v, pivot) * 0.85;
+    let mut best: Option<(ShapeAxis, f32)> = None;
+    for axis in [ShapeAxis::Y, ShapeAxis::X, ShapeAxis::Z] {
+        if v.ortho && axis == ShapeAxis::Y {
+            continue;
+        }
+        let a = shape_axis_vec(axis);
+        if let Some(e) = v.project(add(pivot, mul(a, size))) {
+            if (e - c).length() < 10.0 {
+                continue;
+            }
+            let d = near_segment(m, c, e).min((m - e).length());
+            if d < 9.0 && best.is_none_or(|b| d < b.1) {
+                best = Some((axis, d));
+            }
+        }
+    }
+    best.map(|b| b.0)
+}
+
+fn draw_shape_gizmo(painter: &egui::Painter, v: &View, pivot: V3, hover: Option<crate::app::ShapeAxis>) {
+    use crate::app::ShapeAxis;
+    let Some(c) = v.project(pivot) else { return };
+    let size = gizmo_size(v, pivot) * 0.85;
+    for (axis, col) in [
+        (ShapeAxis::X, Color32::from_rgb(230, 60, 60)),
+        (ShapeAxis::Y, Color32::from_rgb(70, 210, 80)),
+        (ShapeAxis::Z, Color32::from_rgb(70, 115, 240)),
+    ] {
+        if v.ortho && axis == ShapeAxis::Y {
+            continue;
+        }
+        let a = shape_axis_vec(axis);
+        if let Some(e) = v.project(add(pivot, mul(a, size))) {
+            if (e - c).length() < 10.0 {
+                continue;
+            }
+            let col = if hover == Some(axis) { Color32::YELLOW } else { col };
+            painter.line_segment([c, e], Stroke::new(2.5_f32, col));
+            painter.circle_filled(e, 4.5, col);
+        }
+    }
+    let col = if hover == Some(ShapeAxis::Plane) { Color32::WHITE } else { Color32::from_rgb(245, 210, 70) };
+    painter.circle_filled(c, 6.5, col);
+}
+
+/// (point after which one is added, its map position, optional 3D Y, on screen) for edges long enough to have a grip.
+fn edge_grips(world: &dz_core::world::World, v: &View, s: &dz_core::shapes::MapShape) -> Vec<(usize, [f32; 2], Option<f32>, Pos2)> {
     shape_segments(s).filter_map(|(a, b)| {
-        let (pa, pb) = (shape_screen(world, v, s.points[a])?, shape_screen(world, v, s.points[b])?);
+        let (pa, pb) = (shape_pt_screen(world, v, s, a)?, shape_pt_screen(world, v, s, b)?);
         if (pa - pb).length() < 44.0 {
             return None;
         }
         let at = [(s.points[a][0] + s.points[b][0]) * 0.5, (s.points[a][1] + s.points[b][1]) * 0.5];
-        Some((a, at, shape_screen(world, v, at)?))
+        let ay = s.has_heights().then(|| (s.point_y(a, &world.height) + s.point_y(b, &world.height)) * 0.5);
+        let pos = match ay {
+            Some(y) => v.project([at[0], y, at[1]])?,
+            None => shape_screen(world, v, at)?,
+        };
+        Some((a, at, ay, pos))
     }).collect()
 }
 
-fn shape_handle(world: &dz_core::world::World, v: &View, selection: &std::collections::BTreeSet<(usize, usize)>, m: Pos2) -> Option<ShapeHandle> {
+fn shape_handle(
+    world: &dz_core::world::World,
+    v: &View,
+    selection: &std::collections::BTreeSet<(usize, usize)>,
+    vertices: &std::collections::BTreeSet<usize>,
+    m: Pos2,
+) -> Option<ShapeHandle> {
+    if let Some((pivot, _)) = shape_gizmo_pivot(world, selection, vertices) {
+        if let Some(axis) = pick_shape_gizmo(v, pivot, m) {
+            return Some(ShapeHandle::Gizmo(axis));
+        }
+    }
     let single = (selection.len() == 1).then(|| *selection.iter().next().unwrap());
     let shape = single.and_then(|(l, s)| world.shape_layers.get(l)?.shapes.get(s));
     if let Some(s) = shape {
-        let near = s.points.iter().enumerate().filter_map(|(i, p)| Some((i, (shape_screen(world, v, *p)? - m).length()))).filter(|(_, d)| *d < 10.0).min_by(|a, b| a.1.total_cmp(&b.1));
+        let near = (0..s.points.len())
+            .filter_map(|i| Some((i, (shape_pt_screen(world, v, s, i)? - m).length())))
+            .filter(|(_, d)| *d < 10.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
         if let Some((i, _)) = near {
             return Some(ShapeHandle::Vertex(i));
         }
     }
-    if selection_center(world, selection).and_then(|c| shape_screen(world, v, c)).is_some_and(|c| (c - m).length() < 11.0) {
-        return Some(ShapeHandle::Move);
-    }
     let s = shape?;
-    edge_grips(world, v, s).into_iter().find(|g| (g.2 - m).length() < 9.0).map(|g| ShapeHandle::Edge(g.0))
+    edge_grips(world, v, s).into_iter().find(|g| (g.3 - m).length() < 9.0).map(|g| ShapeHandle::Edge(g.0))
 }
 
 /// Picks, drags and deletes key points. True when the input was theirs.
@@ -3439,8 +3560,18 @@ fn keypoint_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: 
 }
 
 fn shapes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &View, hit: Option<V3>, mouse: Pos2) {
+    use crate::app::{ShapeAxis, ShapeGizmoDrag};
     let typing = ctx.wants_keyboard_input();
-    let (enter, esc, back, del, modifiers) = ctx.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape), i.key_pressed(Key::Backspace), i.key_pressed(Key::Delete), i.modifiers));
+    let (enter, esc, back, del, select_all, modifiers) = ctx.input(|i| {
+        (
+            i.key_pressed(Key::Enter),
+            i.key_pressed(Key::Escape),
+            i.key_pressed(Key::Backspace),
+            i.key_pressed(Key::Delete),
+            i.modifiers.command && i.key_pressed(Key::A),
+            i.modifiers,
+        )
+    });
     if app.shape.tool != ShapeTool::Edit {
         if resp.double_clicked() && app.shape.tool != ShapeTool::Point {
             app.finish_shape();
@@ -3450,55 +3581,149 @@ fn shapes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &V
             if let Some(h) = hit {
                 let p = line_point(app, &app.shape.points, [h[0], h[2]], modifiers);
                 app.shape.points.push(p);
+                if !app.shape.snap_to_ground {
+                    let gy = app.doc.as_ref().map_or(h[1], |d| d.world.height.sample(p[0], p[1]));
+                    app.shape.draw_heights.push(gy + app.shape.draw_offset);
+                }
                 if app.shape.tool == ShapeTool::Point {
                     app.finish_shape();
                 }
             }
         }
         if !typing {
-            if back { app.shape.points.pop(); }
+            if back {
+                app.shape.points.pop();
+                app.shape.draw_heights.pop();
+            }
             if enter { app.finish_shape(); }
         }
-        if esc { app.shape.points.clear(); }
+        if esc {
+            app.shape.points.clear();
+            app.shape.draw_heights.clear();
+        }
         return;
     }
     let primary_down = ctx.input(|i| i.pointer.primary_down());
-    // A drag in progress, whichever kind.
+    // A drag in progress, whichever kind (3D gizmo axis, vertex drag, or whole-shape move).
     if app.shape.drag_before.is_some() {
         if esc {
-            // Puts everything back; nothing reaches the undo list.
             if let Some(before) = app.shape.drag_before.take() { app.doc.as_mut().unwrap().world.shape_layers = before; }
             app.shape.move_from = None;
+            app.shape.gizmo_drag = None;
             return;
         }
         if primary_down {
-            if let Some(h) = hit {
+            if let Some(drag) = app.shape.gizmo_drag.clone() {
+                let before = app.shape.drag_before.as_ref().unwrap();
                 let doc = app.doc.as_mut().unwrap();
-                match app.shape.move_from {
-                    Some(from) => {
-                        let delta = [h[0] - from[0], h[2] - from[1]];
-                        for (l, s) in &app.shape.selection {
-                            if let Some(shape) = doc.world.shape_layers.get_mut(*l).and_then(|x| x.shapes.get_mut(*s)) {
-                                for p in &mut shape.points {
-                                    p[0] += delta[0];
-                                    p[1] += delta[1];
+                let snap = modifiers.command;
+                match drag.axis {
+                    ShapeAxis::X | ShapeAxis::Y | ShapeAxis::Z => {
+                        let along_raw = (mouse - drag.start_mouse).dot(drag.screen_dir) * drag.screen_scale;
+                        let along = if app.settings.grid_snap {
+                            let g = app.settings.grid_step.max(0.01);
+                            (along_raw / g).round() * g
+                        } else if snap {
+                            along_raw.round()
+                        } else {
+                            along_raw
+                        };
+                        let height = &doc.world.height;
+                        if drag.whole {
+                            for &(l, s) in &app.shape.selection {
+                                if let (Some(src), Some(dst)) = (
+                                    before.get(l).and_then(|x| x.shapes.get(s)),
+                                    doc.world.shape_layers.get_mut(l).and_then(|x| x.shapes.get_mut(s)),
+                                ) {
+                                    *dst = src.clone();
+                                    if drag.axis == ShapeAxis::Y {
+                                        dst.ensure_heights(height);
+                                        for y in &mut dst.heights { *y += along; }
+                                    } else {
+                                        for p in &mut dst.points {
+                                            if drag.axis == ShapeAxis::X { p[0] += along; } else { p[1] += along; }
+                                        }
+                                    }
+                                }
+                            }
+                        } else if let Some((l, s)) = app.shape.selection.iter().next().copied() {
+                            if let (Some(src), Some(dst)) = (
+                                before.get(l).and_then(|x| x.shapes.get(s)),
+                                doc.world.shape_layers.get_mut(l).and_then(|x| x.shapes.get_mut(s)),
+                            ) {
+                                *dst = src.clone();
+                                if drag.axis == ShapeAxis::Y {
+                                    dst.ensure_heights(height);
+                                }
+                                for &i in &app.shape.vertices {
+                                    if i < dst.points.len() {
+                                        match drag.axis {
+                                            ShapeAxis::X => dst.points[i][0] += along,
+                                            ShapeAxis::Z => dst.points[i][1] += along,
+                                            ShapeAxis::Y => dst.heights[i] += along,
+                                            ShapeAxis::Plane => {}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    ShapeAxis::Plane => {
+                        if let (Some(h), Some(from)) = (hit, drag.start_ground) {
+                            let dx = h[0] - from[0];
+                            let dz = h[2] - from[1];
+                            if drag.whole {
+                                for &(l, s) in &app.shape.selection {
+                                    if let (Some(src), Some(dst)) = (
+                                        before.get(l).and_then(|x| x.shapes.get(s)),
+                                        doc.world.shape_layers.get_mut(l).and_then(|x| x.shapes.get_mut(s)),
+                                    ) {
+                                        *dst = src.clone();
+                                        for p in &mut dst.points {
+                                            p[0] += dx;
+                                            p[1] += dz;
+                                        }
+                                    }
+                                }
+                            } else if let Some((l, s)) = app.shape.selection.iter().next().copied() {
+                                if let (Some(src), Some(dst)) = (
+                                    before.get(l).and_then(|x| x.shapes.get(s)),
+                                    doc.world.shape_layers.get_mut(l).and_then(|x| x.shapes.get_mut(s)),
+                                ) {
+                                    *dst = src.clone();
+                                    for &i in &app.shape.vertices {
+                                        if i < dst.points.len() {
+                                            dst.points[i][0] += dx;
+                                            dst.points[i][1] += dz;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if let Some(h) = hit {
+                let doc = app.doc.as_mut().unwrap();
+                if let Some((l, s)) = app.shape.selection.iter().next().copied() {
+                    if let Some(from) = app.shape.move_from {
+                        let dx = h[0] - from[0];
+                        let dz = h[2] - from[1];
+                        if let Some(shape) = doc.world.shape_layers.get_mut(l).and_then(|x| x.shapes.get_mut(s)) {
+                            for &i in &app.shape.vertices {
+                                if let Some(p) = shape.points.get_mut(i) {
+                                    p[0] += dx;
+                                    p[1] += dz;
                                 }
                             }
                         }
                         app.shape.move_from = Some([h[0], h[2]]);
-                    }
-                    None => {
-                        if let (Some((l, s)), Some(i)) = (app.shape.selection.iter().next().copied(), app.shape.vertex) {
-                            if let Some(p) = doc.world.shape_layers.get_mut(l).and_then(|x| x.shapes.get_mut(s)).and_then(|x| x.points.get_mut(i)) {
-                                *p = [h[0], h[2]];
-                            }
-                        }
                     }
                 }
             }
             ctx.request_repaint();
         } else if let Some(before) = app.shape.drag_before.take() {
             app.shape.move_from = None;
+            app.shape.gizmo_drag = None;
             app.doc.as_mut().unwrap().history.push(t("Edit shape"), Change::Shapes(before));
         }
         return;
@@ -3513,14 +3738,33 @@ fn shapes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &V
         if !primary_down {
             let (a, b, add) = app.shape.boxing.take().unwrap();
             let r = Rect::from_two_pos(a, b);
-            if !add {
-                app.shape.selection.clear();
+            // If a single shape is selected and the box catches its vertices, multi-select those vertices.
+            let mut picked_verts = Vec::new();
+            if app.shape.selection.len() == 1 {
+                let (l, s) = *app.shape.selection.iter().next().unwrap();
+                if let Some(shape) = world.shape_layers.get(l).and_then(|x| x.shapes.get(s)) {
+                    for i in 0..shape.points.len() {
+                        if shape_pt_screen(world, v, shape, i).is_some_and(|q| r.contains(q)) {
+                            picked_verts.push(i);
+                        }
+                    }
+                }
             }
-            app.shape.vertex = None;
-            for (li, l) in world.shape_layers.iter().enumerate().filter(|(_, l)| l.visible) {
-                for (si, s) in l.shapes.iter().enumerate() {
-                    if s.points.iter().any(|p| shape_screen(world, v, *p).is_some_and(|q| r.contains(q))) {
-                        app.shape.selection.insert((li, si));
+            if !picked_verts.is_empty() {
+                if !add {
+                    app.shape.vertices.clear();
+                }
+                app.shape.vertices.extend(picked_verts);
+            } else {
+                if !add {
+                    app.shape.selection.clear();
+                }
+                app.shape.vertices.clear();
+                for (li, l) in world.shape_layers.iter().enumerate().filter(|(_, l)| l.visible) {
+                    for (si, s) in l.shapes.iter().enumerate() {
+                        if (0..s.points.len()).any(|i| shape_pt_screen(world, v, s, i).is_some_and(|q| r.contains(q))) {
+                            app.shape.selection.insert((li, si));
+                        }
                     }
                 }
             }
@@ -3530,38 +3774,78 @@ fn shapes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &V
     }
     let single = (app.shape.selection.len() == 1).then(|| *app.shape.selection.iter().next().unwrap());
     let shape = single.and_then(|(l, s)| world.shape_layers.get(l)?.shapes.get(s));
+    if select_all && !typing {
+        if let Some(s) = shape {
+            app.shape.vertices = (0..s.points.len()).collect();
+            return;
+        }
+    }
     let vertex_near = |m: Pos2| shape.and_then(|s| {
-        s.points.iter().enumerate().filter_map(|(i, p)| Some((i, (shape_screen(world, v, *p)? - m).length()))).filter(|(_, d)| *d < 10.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+        (0..s.points.len())
+            .filter_map(|i| Some((i, (shape_pt_screen(world, v, s, i)? - m).length())))
+            .filter(|(_, d)| *d < 10.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
     });
-    if let Some(h) = resp.hover_pos().and_then(|m| shape_handle(world, v, &app.shape.selection, m)) {
-        ctx.set_cursor_icon(if h == ShapeHandle::Move { egui::CursorIcon::Move } else { egui::CursorIcon::Grab });
+    if let Some(h) = resp.hover_pos().and_then(|m| shape_handle(world, v, &app.shape.selection, &app.shape.vertices, m)) {
+        ctx.set_cursor_icon(match h {
+            ShapeHandle::Gizmo(_) => egui::CursorIcon::Move,
+            _ => egui::CursorIcon::Grab,
+        });
     }
     if resp.drag_started_by(egui::PointerButton::Primary) {
-        // Only the grips move anything; a drag anywhere else draws a selection box.
         let origin = ctx.input(|i| i.pointer.press_origin()).unwrap_or(mouse);
         let (ro, rd) = v.ray(origin);
         let ground = pick_terrain(&world.height, ro, rd, v.ortho);
-        match (shape_handle(world, v, &app.shape.selection, origin), single) {
+        match (shape_handle(world, v, &app.shape.selection, &app.shape.vertices, origin), single) {
+            (Some(ShapeHandle::Gizmo(axis)), _) => {
+                if let Some((pivot, whole)) = shape_gizmo_pivot(world, &app.shape.selection, &app.shape.vertices) {
+                    let size = gizmo_size(v, pivot) * 0.85;
+                    let (screen_dir, screen_scale) = if axis == ShapeAxis::Plane {
+                        (egui::Vec2::ZERO, 1.0)
+                    } else if let (Some(c), Some(e)) = (v.project(pivot), v.project(add(pivot, mul(shape_axis_vec(axis), size)))) {
+                        let d = e - c;
+                        let len = d.length().max(1.0);
+                        (d / len, size / len)
+                    } else {
+                        (egui::Vec2::new(0.0, -1.0), 0.05)
+                    };
+                    app.shape.gizmo_drag = Some(ShapeGizmoDrag {
+                        axis,
+                        start_mouse: origin,
+                        screen_dir,
+                        screen_scale,
+                        start_ground: ground.map(|g| [g[0], g[2]]),
+                        whole,
+                        pivot,
+                    });
+                    app.shape.move_from = None;
+                    app.shape.drag_before = Some(world.shape_layers.clone());
+                }
+            }
             (Some(ShapeHandle::Vertex(i)), _) => {
-                app.shape.vertex = Some(i);
-                app.shape.move_from = None;
+                if !app.shape.vertices.contains(&i) {
+                    if !modifiers.shift {
+                        app.shape.vertices.clear();
+                    }
+                    app.shape.vertices.insert(i);
+                }
+                app.shape.gizmo_drag = None;
+                app.shape.move_from = ground.map(|g| [g[0], g[2]]);
                 app.shape.drag_before = Some(world.shape_layers.clone());
             }
             (Some(ShapeHandle::Edge(a)), Some((l, s))) => {
                 let before = world.shape_layers.clone();
-                let at = edge_grips(world, v, &world.shape_layers[l].shapes[s]).into_iter().find(|g| g.0 == a).map(|g| g.1);
-                if let Some(at) = at {
-                    app.doc.as_mut().unwrap().world.shape_layers[l].shapes[s].points.insert(a + 1, at);
-                    app.shape.vertex = Some(a + 1);
-                    app.shape.move_from = None;
+                let grip = edge_grips(world, v, &world.shape_layers[l].shapes[s]).into_iter().find(|g| g.0 == a);
+                if let Some((_, at, ay, _)) = grip {
+                    let doc = app.doc.as_mut().unwrap();
+                    let h = &doc.world.height;
+                    doc.world.shape_layers[l].shapes[s].insert_point(a + 1, at, ay, h);
+                    app.shape.vertices.clear();
+                    app.shape.vertices.insert(a + 1);
+                    app.shape.gizmo_drag = None;
+                    app.shape.move_from = Some(at);
                     app.shape.drag_before = Some(before);
-                }
-            }
-            (Some(ShapeHandle::Move), _) => {
-                if let Some(g) = ground {
-                    app.shape.vertex = None;
-                    app.shape.move_from = Some([g[0], g[2]]);
-                    app.shape.drag_before = Some(world.shape_layers.clone());
                 }
             }
             _ => app.shape.boxing = Some((origin, mouse, modifiers.shift)),
@@ -3569,8 +3853,9 @@ fn shapes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &V
         return;
     }
     if resp.secondary_clicked() {
-        if let Some(ShapeHandle::Vertex(i)) = shape_handle(world, v, &app.shape.selection, mouse) {
-            app.shape.vertex = Some(i);
+        if let Some(ShapeHandle::Vertex(i)) = shape_handle(world, v, &app.shape.selection, &app.shape.vertices, mouse) {
+            app.shape.vertices.clear();
+            app.shape.vertices.insert(i);
             app.delete_shape_part();
             return;
         }
@@ -3578,33 +3863,45 @@ fn shapes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &V
     if resp.clicked() {
         if modifiers.command {
             // Ctrl+click on an edge of the selected shape adds a vertex there.
-            let at = shape.and_then(|s| shape_segments(s).find(|(a, b)| match (shape_screen(world, v, s.points[*a]), shape_screen(world, v, s.points[*b])) {
+            let at = shape.and_then(|s| shape_segments(s).find(|(a, b)| match (shape_pt_screen(world, v, s, *a), shape_pt_screen(world, v, s, *b)) {
                 (Some(a), Some(b)) => near_segment(mouse, a, b) < 8.0,
                 _ => false,
             }));
-            if let (Some((a, _)), Some(h), Some((l, s))) = (at, hit, single) {
+            if let (Some((a, b)), Some(h), Some((l, s))) = (at, hit, single) {
                 let before = world.shape_layers.clone();
                 let doc = app.doc.as_mut().unwrap();
-                doc.world.shape_layers[l].shapes[s].points.insert(a + 1, [h[0], h[2]]);
+                let sh = &mut doc.world.shape_layers[l].shapes[s];
+                let ay = sh.has_heights().then(|| (sh.point_y(a, &doc.world.height) + sh.point_y(b, &doc.world.height)) * 0.5);
+                sh.insert_point(a + 1, [h[0], h[2]], ay, &doc.world.height);
                 doc.history.push(t("Edit shape"), Change::Shapes(before));
-                app.shape.vertex = Some(a + 1);
+                app.shape.vertices.clear();
+                app.shape.vertices.insert(a + 1);
             }
         } else if let Some(i) = vertex_near(mouse) {
-            app.shape.vertex = Some(i);
-        } else if let (Some(ShapeHandle::Edge(a)), Some((l, s))) = (shape_handle(world, v, &app.shape.selection, mouse), single) {
-            let before = world.shape_layers.clone();
-            if let Some(g) = edge_grips(world, v, &world.shape_layers[l].shapes[s]).into_iter().find(|g| g.0 == a) {
-                let doc = app.doc.as_mut().unwrap();
-                doc.world.shape_layers[l].shapes[s].points.insert(a + 1, g.1);
-                doc.history.push(t("Edit shape"), Change::Shapes(before));
-                app.shape.vertex = Some(a + 1);
+            if modifiers.shift {
+                if !app.shape.vertices.remove(&i) {
+                    app.shape.vertices.insert(i);
+                }
+            } else {
+                app.shape.vertices.clear();
+                app.shape.vertices.insert(i);
             }
-        } else if shape_handle(world, v, &app.shape.selection, mouse) == Some(ShapeHandle::Move) {
-            // The square only moves things when dragged.
+        } else if let (Some(ShapeHandle::Edge(a)), Some((l, s))) = (shape_handle(world, v, &app.shape.selection, &app.shape.vertices, mouse), single) {
+            let before = world.shape_layers.clone();
+            if let Some((_, at, ay, _)) = edge_grips(world, v, &world.shape_layers[l].shapes[s]).into_iter().find(|g| g.0 == a) {
+                let doc = app.doc.as_mut().unwrap();
+                let h = &doc.world.height;
+                doc.world.shape_layers[l].shapes[s].insert_point(a + 1, at, ay, h);
+                doc.history.push(t("Edit shape"), Change::Shapes(before));
+                app.shape.vertices.clear();
+                app.shape.vertices.insert(a + 1);
+            }
+        } else if matches!(shape_handle(world, v, &app.shape.selection, &app.shape.vertices, mouse), Some(ShapeHandle::Gizmo(_))) {
+            // Gizmo axes act on drag.
         } else {
             let picked = pick_shape(world, v, mouse, hit);
             app.leave_browser();
-            app.shape.vertex = None;
+            app.shape.vertices.clear();
             if modifiers.shift {
                 if let Some(p) = picked {
                     if !app.shape.selection.remove(&p) {
@@ -3620,8 +3917,11 @@ fn shapes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &V
         app.delete_shape_part();
     }
     if esc {
-        app.shape.selection.clear();
-        app.shape.vertex = None;
+        if !app.shape.vertices.is_empty() {
+            app.shape.vertices.clear();
+        } else {
+            app.shape.selection.clear();
+        }
     }
 }
 
@@ -3827,13 +4127,11 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response) {
     }
     if app.show_shapes {
         use dz_core::shapes::ShapeKind;
-        let grip = if app.mode == Mode::Shapes && app.shape.tool == ShapeTool::Edit { resp.hover_pos().and_then(|m| shape_handle(world, v, &app.shape.selection, m)) } else { None };
-        if app.mode == Mode::Shapes && app.shape.tool == ShapeTool::Edit {
-            if let Some(c) = selection_center(world, &app.shape.selection).and_then(|c| shape_screen(world, v, c)) {
-                let lit = grip == Some(ShapeHandle::Move);
-                painter.rect_filled(Rect::from_center_size(c, vec2(if lit { 16.0 } else { 12.0 }, if lit { 16.0 } else { 12.0 })), 1.0, if lit { Color32::WHITE } else { Color32::from_rgb(255, 200, 60) });
-            }
-        }
+        let grip = if app.mode == Mode::Shapes && app.shape.tool == ShapeTool::Edit {
+            resp.hover_pos().and_then(|m| shape_handle(world, v, &app.shape.selection, &app.shape.vertices, m))
+        } else {
+            None
+        };
         for (li, l) in world.shape_layers.iter().enumerate().filter(|(_, l)| l.visible) {
             for (si, s) in l.shapes.iter().enumerate() {
                 let selected = app.shape.selection.contains(&(li, si));
@@ -3843,8 +4141,30 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response) {
                     if eye_distance(v, s.points[0], s.points[0]) > max_dist {
                         continue;
                     }
-                    if let Some(c) = shape_screen(world, v, s.points[0]).filter(|c| v.rect.contains(*c)) {
+                    if let Some(c) = shape_pt_screen(world, v, s, 0).filter(|c| v.rect.contains(*c)) {
                         painter.circle_filled(c, if selected { 5.5 } else { 3.5 }, col);
+                    }
+                } else if s.has_heights() {
+                    let stroke = Stroke::new(if selected { 2.6_f32 } else { 1.5 }, col);
+                    for (a, b) in shape_segments(s) {
+                        if eye_distance(v, s.points[a], s.points[b]) > max_dist {
+                            continue;
+                        }
+                        if let (Some(pa), Some(pb)) = (shape_pt_screen(world, v, s, a), shape_pt_screen(world, v, s, b)) {
+                            painter.line_segment([pa, pb], stroke);
+                        }
+                    }
+                    // Vertical height stems from ground surface to sunk/raised 3D vertices.
+                    for i in 0..s.points.len() {
+                        let p3 = shape_pt3(world, s, i);
+                        let gy = world.height.sample(p3[0], p3[2]);
+                        if (p3[1] - gy).abs() > 0.15 {
+                            if let (Some(sp), Some(sg)) = (v.project(p3), v.project([p3[0], gy + 0.15, p3[2]])) {
+                                let stem_col = if p3[1] < gy { Color32::from_rgba_unmultiplied(110, 190, 255, 175) } else { Color32::from_rgba_unmultiplied(255, 225, 120, 175) };
+                                painter.line_segment([sg, sp], Stroke::new(1.2_f32, stem_col));
+                                painter.circle_stroke(sg, 3.0, Stroke::new(1.0_f32, stem_col));
+                            }
+                        }
                     }
                 } else {
                     draw_polyline_within(&painter, v, world, &s.points, Stroke::new(if selected { 2.6_f32 } else { 1.4 }, col), max_dist);
@@ -3853,16 +4173,37 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response) {
                     }
                 }
                 if selected && app.mode == Mode::Shapes && app.shape.selection.len() == 1 && app.shape.tool == ShapeTool::Edit {
-                    for (i, p) in s.points.iter().enumerate() {
-                        if let Some(c) = shape_screen(world, v, *p) {
-                            let lit = app.shape.vertex == Some(i) || grip == Some(ShapeHandle::Vertex(i));
-                            painter.circle_filled(c, if lit { 7.0 } else { 4.5 }, if lit { Color32::WHITE } else { col });
+                    for i in 0..s.points.len() {
+                        if let Some(c) = shape_pt_screen(world, v, s, i) {
+                            let is_sel = app.shape.vertices.contains(&i);
+                            let lit = is_sel || grip == Some(ShapeHandle::Vertex(i));
+                            painter.circle_filled(c, if lit { 6.5 } else { 4.5 }, if is_sel { Color32::WHITE } else if lit { Color32::YELLOW } else { col });
                         }
                     }
-                    for (a, _, c) in edge_grips(world, v, s) {
+                    for (a, _, _, c) in edge_grips(world, v, s) {
                         let lit = grip == Some(ShapeHandle::Edge(a));
                         painter.circle_stroke(c, if lit { 8.0 } else { 6.0 }, Stroke::new(1.0_f32, if lit { Color32::WHITE } else { col }));
                         painter.text(c, egui::Align2::CENTER_CENTER, "+", egui::FontId::proportional(12.0), if lit { Color32::WHITE } else { col });
+                    }
+                }
+            }
+        }
+        // Draw the 3D move gizmo on top of the selected point(s) or whole shape.
+        if app.mode == Mode::Shapes && app.shape.tool == ShapeTool::Edit {
+            if let Some((pivot, _)) = shape_gizmo_pivot(world, &app.shape.selection, &app.shape.vertices) {
+                let hover_axis = match grip {
+                    Some(ShapeHandle::Gizmo(a)) => Some(a),
+                    _ => app.shape.gizmo_drag.as_ref().map(|d| d.axis),
+                };
+                draw_shape_gizmo(&painter, v, pivot, hover_axis);
+                // Show elevation readout while dragging vertically.
+                if let Some(drag) = app.shape.gizmo_drag.as_ref().filter(|d| d.axis == crate::app::ShapeAxis::Y) {
+                    if let Some(c) = v.project(pivot) {
+                        let gy = world.height.sample(pivot[0], pivot[2]);
+                        let rel = pivot[1] - gy;
+                        let dy = pivot[1] - drag.pivot[1];
+                        let label = format!("Y {:.1} m  ({:+.1} m vs ground, dY {:+.1} m)", pivot[1], rel, dy);
+                        painter.text(c + vec2(0.0, -26.0), egui::Align2::CENTER_BOTTOM, label, egui::FontId::proportional(12.0), Color32::WHITE);
                     }
                 }
             }
@@ -3874,19 +4215,43 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response) {
     if app.mode == Mode::Shapes && !app.shape.points.is_empty() {
         let col = Color32::from_rgb(255, 120, 40);
         let mut pts = app.shape.points.clone();
+        let mut hs = app.shape.draw_heights.clone();
         let mods = painter.ctx().input(|i| i.modifiers);
         if let Some(h) = resp.hover_pos().and_then(|m| { let (o, d) = v.ray(m); pick_terrain(&world.height, o, d, v.ortho) }) {
             let p = line_point(app, &app.shape.points, [h[0], h[2]], mods);
             if let Some(last) = app.shape.points.last() { segment_label(&painter, v, world, *last, p, None); }
             pts.push(p);
+            if !app.shape.snap_to_ground {
+                hs.push(world.height.sample(p[0], p[1]) + app.shape.draw_offset);
+            }
         }
         if app.shape.tool == ShapeTool::Polygon && pts.len() > 2 {
             pts.push(pts[0]);
+            if !hs.is_empty() { hs.push(hs[0]); }
         }
-        draw_polyline(&painter, v, world, &pts, Stroke::new(2.5_f32, col));
-        for p in &app.shape.points {
-            if let Some(s) = shape_screen(world, v, *p) {
-                painter.circle_filled(s, 4.0, col);
+        if !app.shape.snap_to_ground && hs.len() == pts.len() {
+            for w in 0..pts.len().saturating_sub(1) {
+                if let (Some(a), Some(b)) = (v.project([pts[w][0], hs[w], pts[w][1]]), v.project([pts[w + 1][0], hs[w + 1], pts[w + 1][1]])) {
+                    painter.line_segment([a, b], Stroke::new(2.5_f32, col));
+                }
+            }
+            for (p, &y) in app.shape.points.iter().zip(&app.shape.draw_heights) {
+                if let Some(s) = v.project([p[0], y, p[1]]) {
+                    painter.circle_filled(s, 4.0, col);
+                    let gy = world.height.sample(p[0], p[1]);
+                    if (y - gy).abs() > 0.15 {
+                        if let Some(sg) = v.project([p[0], gy + 0.15, p[1]]) {
+                            painter.line_segment([sg, s], Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(110, 190, 255, 175)));
+                        }
+                    }
+                }
+            }
+        } else {
+            draw_polyline(&painter, v, world, &pts, Stroke::new(2.5_f32, col));
+            for p in &app.shape.points {
+                if let Some(s) = shape_screen(world, v, *p) {
+                    painter.circle_filled(s, 4.0, col);
+                }
             }
         }
     }
@@ -6024,7 +6389,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 for l in &d.world.shape_layers {
                     eprintln!("SHAPES {:?} visible={} shapes={} points={}", l.name, l.visible, l.shapes.len(), l.shapes.iter().map(|s| s.points.len()).sum::<usize>());
                 }
-                eprintln!("SHAPES total={} selected={:?} vertex={:?}", d.world.shape_layers.len(), app.shape.selection, app.shape.vertex);
+                eprintln!("SHAPES total={} selected={:?} vertices={:?}", d.world.shape_layers.len(), app.shape.selection, app.shape.vertices);
             }
         }
         "shapetool" => {
@@ -6482,7 +6847,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                     d.world.shape_layers.push(dz_core::shapes::ShapeLayer { name: "test".into(), visible: true, shapes: Vec::new() });
                 }
                 let l = &mut d.world.shape_layers[0];
-                l.shapes.push(dz_core::shapes::MapShape { holes: Vec::new(), kind: dz_core::shapes::ShapeKind::Polygon, points: vec![[nums[0], nums[1]], [nums[2], nums[1]], [nums[2], nums[3]], [nums[0], nums[3]]], attributes: Vec::new() });
+                l.shapes.push(dz_core::shapes::MapShape { holes: Vec::new(), heights: Vec::new(), kind: dz_core::shapes::ShapeKind::Polygon, points: vec![[nums[0], nums[1]], [nums[2], nums[1]], [nums[2], nums[3]], [nums[0], nums[3]]], attributes: Vec::new() });
                 let target = dz_core::library::GenTarget::Shape { layer: l.name.clone(), index: l.shapes.len() - 1 };
                 if let Some(g) = d.world.generators.last_mut() {
                     g.target = target;
@@ -6866,6 +7231,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             "new" => crate::kits_ui::open_window(app, None, "bridge"),
             "newtunnel" => crate::kits_ui::open_window(app, None, "tunnel"),
             "newtrack" => crate::kits_ui::open_window(app, None, "track"),
+            "newunderground" => crate::kits_ui::open_window(app, None, "underground"),
             file => crate::kits_ui::open_window(app, Some(file), "bridge"),
         },
         "kitimport" => crate::kits_ui::import_files(app, &[std::path::PathBuf::from(&arg)]),
@@ -6879,6 +7245,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             let category = match crate::kits_ui::kind_of(app, &arg) {
                 "tunnel" => crate::asset_browser::TUNNELS,
                 "track" => crate::asset_browser::TRACKS,
+                "underground" => crate::asset_browser::UNDERGROUND,
                 _ => crate::asset_browser::BRIDGES,
             };
             app.browser.go(crate::asset_browser::Source::Category(crate::asset_browser::Group::BuiltInPresets, category));
@@ -7197,7 +7564,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "exportto" => {
             if let Some(d) = &app.doc {
-                let opts = dz_core::export::ExportOptions { root: std::path::PathBuf::from(arg.trim()), layers: false, world: false, config: true, source: false };
+                let opts = dz_core::export::ExportOptions { root: std::path::PathBuf::from(arg.trim()), layers: false, world: false, config: true, source: false, rebuild_roads: false };
                 match dz_core::export::run(&d.world, &app.db, &opts, &dz_core::Job::default()) {
                     Ok(r) => eprintln!("GENSTATS export tiles={} rvmats={}", r.tiles, r.rvmats),
                     Err(e) => eprintln!("GENSTATS export failed {e:#}"),

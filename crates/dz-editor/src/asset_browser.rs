@@ -80,7 +80,7 @@ pub enum Source {
 fn categories(g: Group) -> &'static [&'static str] {
     match g {
         Group::BuiltInGenerators => &["Terrain", "Surfaces and vegetation", "Objects in areas", "Objects along lines", "Water", "Landscape"],
-        Group::BuiltInPresets => &["Forests", "Roads", "Walls and fences", "Rocks and stones", "Wrecks", "Props and debris", "Street and roadside", "Surface biomes", "Bridges", "Tunnels", "Railway tracks"],
+        Group::BuiltInPresets => &["Forests", "Roads", "Walls and fences", "Rocks and stones", "Wrecks", "Props and debris", "Street and roadside", "Surface biomes", "Bridges", "Tunnels", "Railway tracks", "Underground"],
         Group::BuiltInModifiers => &["Levelling", "Raise and lower", "Fill and cut", "Terrain stamps"],
         _ => &[],
     }
@@ -91,19 +91,21 @@ fn categories(g: Group) -> &'static [&'static str] {
 pub const BRIDGES: usize = 8;
 pub const TUNNELS: usize = 9;
 pub const TRACKS: usize = 10;
+pub const UNDERGROUND: usize = 11;
 
-/// What the kinds of a category of bridges, tunnels or tracks are for.
+/// What the kinds of a category of bridges, tunnels, tracks or underground kits are for.
 pub fn kit_kind(category: usize) -> &'static str {
     match category {
         TUNNELS => "tunnel",
         TRACKS => "track",
+        UNDERGROUND => "underground",
         _ => "bridge",
     }
 }
 
 /// Whether the category `c` of group `g` is shown.
 fn shown_category(app: &App, g: Group, c: usize) -> bool {
-    g != Group::BuiltInPresets || !matches!(c, BRIDGES | TUNNELS | TRACKS) || app.settings.experimental
+    g != Group::BuiltInPresets || !matches!(c, BRIDGES | TUNNELS | TRACKS | UNDERGROUND) || app.settings.experimental
 }
 
 /// The category of a built-in generator.
@@ -115,7 +117,7 @@ fn generator_category(kind: &dz_core::library::GeneratorKind) -> usize {
         K::Terrain(_) | K::Erosion(_) | K::ThermalErosion { .. } | K::Terraces { .. } | K::LineTerrain(_) => 0,
         K::Forest(_) | K::SurfacePaint { .. } => 1,
         K::Settlement(_) | K::Scatter(_) | K::Area(_) | K::Remove(_) | K::GridArea(_) => 2,
-        K::Fence(_) | K::PowerLine(_) | K::Line(_) | K::Roadside(_) | K::Wrecks(_) | K::TreeAlley(_) | K::Roadblock(_) | K::Trench(_) | K::Trail(_) | K::BendLine(_) => 3,
+        K::Fence(_) | K::PowerLine(_) | K::Line(_) | K::Roadside(_) | K::Wrecks(_) | K::TreeAlley(_) | K::Roadblock(_) | K::Trench(_) | K::Trail(_) | K::BendLine(_) | K::Underground(_) | K::Cableway(_) => 3,
         K::Dressing(_) | K::Snow(_) => 2,
         K::River(_) | K::Pond(_) => 4,
         K::Coast(_) | K::Cliffs(_) | K::Fields(_) | K::Orchard(_) | K::Wetland(_) => 5,
@@ -860,6 +862,7 @@ fn look_of(app: &mut App, ctx: &egui::Context, pick: &Pick, layers: &[(String, [
             let letter_of = match crate::kits_ui::kind_of(app, k) {
                 "tunnel" => "T",
                 "track" => "R",
+                "underground" => "U",
                 _ => "B",
             };
             (letter, color) = (letter_of, Color32::from_rgb(78, 74, 66));
@@ -984,7 +987,7 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                     out.extend(app.built_in_objects.iter().filter(|p| named(&t(&p.name))).map(|p| Item::Asset(Pick::Preset(p.id))));
                     out.extend(dz_core::gen::surface_biomes().iter().enumerate().filter(|(_, b)| named(&t(b.name))).map(|(i, _)| Item::Asset(Pick::Biome(i))));
                     if app.settings.experimental {
-                        let kinds = ["bridge", "tunnel", "track"].into_iter().flat_map(|of| crate::kits_ui::kinds(app, of));
+                        let kinds = ["bridge", "tunnel", "track", "underground"].into_iter().flat_map(|of| crate::kits_ui::kinds(app, of));
                         out.extend(kinds.filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
                     }
                 }
@@ -1034,7 +1037,7 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                     out.extend(app.built_in_objects.iter().filter(|p| p.built_in_category() == Some(cat) && named(&t(&p.name))).map(|p| Item::Asset(Pick::Preset(p.id))));
                 } else if *c == 2 + dz_core::library::BUILT_IN_OBJECT_CATEGORIES.len() {
                     out.extend(dz_core::gen::surface_biomes().iter().enumerate().filter(|(_, b)| named(&t(b.name))).map(|(i, _)| Item::Asset(Pick::Biome(i))));
-                } else if matches!(*c, BRIDGES | TUNNELS | TRACKS) && app.settings.experimental {
+                } else if matches!(*c, BRIDGES | TUNNELS | TRACKS | UNDERGROUND) && app.settings.experimental {
                     out.extend(crate::kits_ui::kinds(app, kit_kind(*c)).into_iter().filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
                 }
             }
@@ -1073,7 +1076,7 @@ fn homed(app: &App, folder: &str, named: &dyn Fn(&str) -> bool, searching: bool)
     };
     let mut out: Vec<Pick> = app.library.forest_presets.iter().filter(|p| named(&p.name)).map(|p| Pick::Forest(p.name.clone())).collect();
     if app.settings.experimental {
-        let kinds = ["bridge", "tunnel", "track"].into_iter().flat_map(|of| crate::kits_ui::kinds(app, of));
+        let kinds = ["bridge", "tunnel", "track", "underground"].into_iter().flat_map(|of| crate::kits_ui::kinds(app, of));
         out.extend(kinds.filter(|k| dz_core::road_net::kit::name_in(k).is_some() && named(&crate::kits_ui::kind_name(app, k))).map(Pick::Bridge));
     }
     out.into_iter().filter(here).map(Item::Asset).collect()
@@ -1794,7 +1797,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                 if kits { make_kit_menu(ui, None, &mut acts); }
             });
         }
-        if matches!(source, Source::Category(Group::BuiltInPresets, BRIDGES | TUNNELS | TRACKS)) && app.settings.experimental {
+        if matches!(source, Source::Category(Group::BuiltInPresets, BRIDGES | TUNNELS | TRACKS | UNDERGROUND)) && app.settings.experimental {
             bg.context_menu(|ui| make_kit_menu(ui, None, &mut acts));
         }
         if let Source::Templates(which) = &source {
@@ -3052,7 +3055,7 @@ pub fn script(app: &mut App, cmd: &str, arg: &str) {
 /// or adds kits others made.
 fn make_kit_menu(ui: &mut egui::Ui, model: Option<&str>, acts: &mut Vec<Act>) {
     ui.menu_button(t("Make a kit"), |ui| {
-        for (of, label) in [("bridge", t("Bridge...")), ("tunnel", t("Tunnel...")), ("track", t("Railway track..."))] {
+        for (of, label) in [("bridge", t("Bridge...")), ("tunnel", t("Tunnel...")), ("track", t("Railway track...")), ("underground", t("Underground..."))] {
             if ui.button(label).clicked() { acts.push(Act::MakeKit(of, model.map(str::to_string))); ui.close_menu(); }
         }
     });

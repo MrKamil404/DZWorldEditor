@@ -1892,6 +1892,7 @@ mod tests {
             modifier: None,
             removed: Vec::new(),
             mask_modifier: None,
+            holes: Vec::new(),
         });
         std::fs::remove_file(&p3d).unwrap();
         std::fs::write(dir.join("old_snow.p3d"), b"x").unwrap();

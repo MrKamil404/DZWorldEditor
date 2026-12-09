@@ -83,8 +83,12 @@ pub const DIR: &str = "kits";
 /// How a bridge or tunnel names its kit: `kit:<file name>`.
 pub const PREFIX: &str = "kit:";
 /// What kits are for: id, name and their parts, the first of which a kit cannot be without.
-pub const KINDS: &[(&str, &str, &[&str])] =
-    &[("bridge", "Bridge", &["span", "end", "pier", "tower"]), ("tunnel", "Tunnel", &["tube", "portal"]), ("track", "Track", &["track", "buffer", "crossing", "deck"])];
+pub const KINDS: &[(&str, &str, &[&str])] = &[
+    ("bridge", "Bridge", &["span", "end", "pier", "tower"]),
+    ("tunnel", "Tunnel", &["tube", "portal"]),
+    ("track", "Track", &["track", "buffer", "crossing", "deck"]),
+    ("underground", "Underground", &["corridor", "portal", "end"]),
+];
 
 /// The parts of a kit of `kind` (`bridge`, `tunnel` or `track`).
 pub fn roles(kind: &str) -> &'static [&'static str] {
@@ -209,6 +213,10 @@ impl Manifest {
     /// Whether it is a kit of railway tracks.
     pub fn track(&self) -> bool {
         self.kind == "track"
+    }
+    /// Whether it is a kit of underground passages (caves, mines, adits, bunkers).
+    pub fn underground(&self) -> bool {
+        self.kind == "underground"
     }
     /// What it is for: `bridge`, `tunnel` or `track`.
     pub fn kind(&self) -> &'static str {
@@ -341,21 +349,21 @@ impl Kit {
         let Some((_, _, first)) = parts.iter().find(|s| s.0 == main) else { bail!("A {kind} kit needs a {main}") };
         // All parts turned as the main one is, so they stay where they were drawn.
         let turn = match first {
-            Source::Scene(s) => p3d::across(s, kind == "tunnel"),
-            Source::Mlod(m) => model_import::adopt::across(m, kind == "tunnel"),
+            Source::Scene(s) => p3d::across(s, matches!(kind, "tunnel" | "underground")),
+            Source::Mlod(m) => model_import::adopt::across(m, matches!(kind, "tunnel" | "underground")),
         };
         let mut kit = Kit { manifest: Manifest { name: name.into(), kind: kind.into(), settings: settings.clone(), ..Default::default() }, ..Default::default() };
         for (role, file, source) in parts {
             let o = p3d::Options {
                 folder: FOLDER.into(),
                 name: role.clone(),
-                road: !matches!(role.as_str(), "pier" | "tower" | "buffer"),
+                road: !matches!(role.as_str(), "pier" | "tower" | "buffer") && !(kind == "underground" && role == "end"),
                 surface: settings.surface.clone(),
                 penetration: settings.penetration.clone(),
                 normal_directx: settings.normal_directx,
                 lods: settings.lods,
                 turn: Some(turn),
-                inside: kind == "tunnel",
+                inside: matches!(kind, "tunnel" | "underground"),
                 ..Default::default()
             };
             let built = match source {
@@ -387,20 +395,27 @@ impl Kit {
                 let set = scale * 1.5 / gauge.max(0.01);
                 kit.manifest.warnings.push(format!("The rails of the track are {gauge:.2} m apart, so the model is most likely not in metres: set the Scale to about {set:.2} for rails 1.5 m apart"));
             }
+        } else if kind == "underground" {
+            if !(1.5..=WIDEST.1).contains(&wide) {
+                let set = scale * 4.0 / wide.max(0.01);
+                kit.manifest.warnings.push(format!("The floor of the {main} is {wide:.1} m wide, so the model is most likely not in metres: set the Scale to about {set:.2} for a passage 4 m wide"));
+            }
         } else if !(WIDEST.0..=WIDEST.1).contains(&wide) {
             let set = scale * 7.0 / wide.max(0.01);
             kit.manifest.warnings.push(format!("The road of the {main} is {wide:.1} m wide, so the model is most likely not in metres: set the Scale to about {set:.2} for a road 7 m wide"));
         }
         kit.manifest.half = span.half.max(0.5);
-        if kit.manifest.tunnel() {
+        if kit.manifest.tunnel() || kit.manifest.underground() {
             kit.manifest.outline = outline(&kit.parts[main], kit.manifest.level, kit.manifest.half);
             if kit.manifest.outline.len() < 3 {
-                bail!("The tube has nothing over its road");
+                bail!("The {main} has nothing over its floor");
             }
             let high = kit.manifest.outline.iter().map(|p| p[1]).fold(0.0, f32::max);
-            if high < LOWEST_TUBE && (WIDEST.0..=WIDEST.1).contains(&wide) {
-                let set = scale * 6.0 / high.max(0.01);
-                kit.manifest.warnings.push(format!("The tube is only {high:.1} m high over its road, so the model is most likely not in metres: set the Scale to about {set:.2} for a tube 6 m high"));
+            let min_h = if kit.manifest.underground() { 2.0 } else { LOWEST_TUBE };
+            if high < min_h && (1.5..=WIDEST.1).contains(&wide) {
+                let want = if kit.manifest.underground() { 3.5 } else { 6.0 };
+                let set = scale * want / high.max(0.01);
+                kit.manifest.warnings.push(format!("The {main} is only {high:.1} m high over its floor, so the model is most likely not in metres: set the Scale to about {set:.2} for {want:.0} m high"));
             }
         }
         Ok(kit)
@@ -620,6 +635,9 @@ pub fn take_from_library(pictures: &mut crate::pictures::Pictures, dir: &Path, n
 pub fn sample(tunnel: bool, kind: &str, kit: Option<Arc<Kit>>) -> Vec<Piece> {
     if let Some(k) = kit.as_ref().filter(|k| k.manifest.track()) {
         return track_sample(k.clone());
+    }
+    if let Some(k) = kit.as_ref().filter(|k| k.manifest.underground()) {
+        return crate::underground::kit_sample(k.clone());
     }
     let tunnel = kit.as_ref().map_or(tunnel, |k| k.manifest.tunnel());
     let (length, depth) = match &kit {
@@ -1037,6 +1055,97 @@ pub fn tunnel(kit: &Kit, name: &str, l: &Laying, from: f64, to: f64) -> Vec<Piec
     let tag = format!("k{:08x}", super::fnv(name.as_bytes()) as u32);
     let mut out = Vec::new();
     line_up(kit, "tube", "portal", from, to, &tag, l, &mut out);
+    out
+}
+
+/// Lays an underground kit (`corridor`, optional `portal` at open ends, optional `end` cap at
+/// closed ends) along an arbitrary 3D curve `frame(s) -> (pos_xz, forward_xz, floor_y)` of length
+/// `length`, writing textures/materials under `folder`.
+#[allow(clippy::too_many_arguments)]
+pub fn underground(
+    kit: &Kit,
+    name: &str,
+    folder: &str,
+    length: f64,
+    open_start: bool,
+    open_end: bool,
+    frame: &dyn Fn(f64) -> ([f64; 2], [f64; 2], f64),
+) -> Vec<Piece> {
+    let Some((mid, me)) = kit.parts.get("corridor").and_then(|m| Some((m, ends(m)?))) else { return Vec::new() };
+    let tag = format!("k{:08x}", super::fnv(name.as_bytes()) as u32);
+    let level = (me.start[1] + me.end[1]) as f64 * 0.5;
+    let dummy_run = Run::empty(length);
+    let dummy_lay = Layout::default();
+    let dummy_ground = Ground::default();
+    let l = Laying {
+        run: &dummy_run,
+        lay: &dummy_lay,
+        ground: &dummy_ground,
+        half: kit.manifest.half as f64,
+        beside: None,
+        sink: 0.0,
+        map: "hide".into(),
+        folder: folder.to_string(),
+        free: &|_| true,
+        house: true,
+        towers: Vec::new(),
+        track: None,
+    };
+    let at = |s: f64, across: f64, up_y: f64| -> V {
+        let (p, h, y) = frame(s.clamp(0.0, length));
+        let left = [-h[1], h[0]];
+        let extra = if s < 0.0 { s } else if s > length { s - length } else { 0.0 };
+        let q = [p[0] + h[0] * extra + left[0] * across, p[1] + h[1] * extra + left[1] * across];
+        up(q, y + up_y)
+    };
+    let mut out = Vec::new();
+    let mut from = 0.0;
+    let mut to = length;
+    if let Some((portal, pe)) = kit.parts.get("portal").and_then(|m| Some((m, ends(m)?))) {
+        let p_len = (pe.end[2] - pe.start[2]) as f64;
+        if p_len > 0.2 {
+            if open_start && to - from > p_len * 1.1 {
+                if let Some(p) = placed(portal, &|v| at(from + (v[2] - pe.start[2]) as f64, -(v[0] as f64), v[1] as f64 - level), kit, &tag, &l) {
+                    out.push(p);
+                }
+                from += p_len;
+            }
+            if open_end && to - from > p_len * 1.1 {
+                if let Some(p) = placed(portal, &|v| at(to - (v[2] - pe.start[2]) as f64, v[0] as f64, v[1] as f64 - level), kit, &tag, &l) {
+                    out.push(p);
+                }
+                to -= p_len;
+            }
+        }
+    }
+    let m_len = (me.end[2] - me.start[2]) as f64;
+    if m_len > 0.2 && to > from + 0.1 {
+        let n = ((to - from) / m_len).round().max(1.0) as usize;
+        let step = (to - from) / n as f64;
+        let scale = step / m_len;
+        for k in 0..n {
+            let s0 = from + k as f64 * step;
+            if let Some(p) = placed(mid, &|v| at(s0 + (v[2] - me.start[2]) as f64 * scale, -(v[0] as f64), v[1] as f64 - level), kit, &tag, &l) {
+                out.push(p);
+            }
+        }
+    }
+    if let Some(cap) = kit.parts.get("end") {
+        let cap_z0 = cap.visual().and_then(|v| v.points.iter().map(|p| p.0[2]).min_by(|a, b| a.total_cmp(b))).unwrap_or(0.0);
+        if !open_start {
+            if let Some(p) = placed(cap, &|v| at(-(v[2] - cap_z0) as f64, v[0] as f64, v[1] as f64 - level), kit, &tag, &l) {
+                out.push(p);
+            }
+        }
+        if !open_end {
+            if let Some(p) = placed(cap, &|v| at(length + (v[2] - cap_z0) as f64, -(v[0] as f64), v[1] as f64 - level), kit, &tag, &l) {
+                out.push(p);
+            }
+        }
+    }
+    for p in &mut out {
+        p.underground = true;
+    }
     out
 }
 

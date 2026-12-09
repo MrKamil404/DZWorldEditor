@@ -140,9 +140,48 @@ pub struct NetTool {
     pub over_roads: std::collections::HashSet<u32>,
     pub sign_models: Vec<String>,
     pub sign_infos: Vec<dz_core::model_info::ModelInfo>,
+    /// Set by the Rebuild button (or when a custom road style changes) to regenerate models fresh.
+    pub force_rebuild: bool,
 }
 
 impl NetTool {
+    /// Clears all per-project generated road state when opening or closing a world so cached
+    /// pieces from another project never leak into the new one.
+    pub fn reset_for_world(&mut self) {
+        self.job = None;
+        self.selected = None;
+        self.selected_edge = None;
+        self.with.clear();
+        self.more.clear();
+        self.whole = false;
+        self.lift = None;
+        self.drag = None;
+        self.edit_before = None;
+        self.mark_before = None;
+        self.grade_before = None;
+        self.bedded = None;
+        self.made_for = None;
+        self.laid_for = None;
+        self.made_on = structure::Ground::default();
+        self.looked = None;
+        self.layout = Default::default();
+        self.pieces.clear();
+        self.over_roads.clear();
+        self.ground.clear();
+        self.holes.clear();
+        self.under.clear();
+        self.decks.clear();
+        self.roads.clear();
+        self.parts.clear();
+        self.grades.clear();
+        self.styles.clear();
+        self.signs.clear();
+        self.sign_models.clear();
+        self.sign_infos.clear();
+        self.force_rebuild = false;
+        self.rev += 1;
+    }
+
     /// The styles cached for the views are stale (e.g. a custom road was edited).
     pub fn invalidate_styles(&mut self) {
         self.styles.clear();
@@ -293,6 +332,8 @@ struct Built {
     /// The ground close under bridges and tunnels.
     under: Vec<[[f32; 2]; 3]>,
     decks: Vec<(u64, Vec<[f32; 3]>)>,
+    /// Preview cache saved into the project so reopening shows the roads without rebuilding.
+    cache: Option<Arc<road_net::cache::RoadCache>>,
 }
 
 /// Models being made in the background for a network.
@@ -303,10 +344,11 @@ struct Job {
     progress: dz_core::Job,
 }
 
-/// The models of network `net`, as the views draw them.
+/// The models of network `net`, as the views draw them, together with a preview cache to save
+/// in the project.
 /// How far it got goes to `job`: making the models takes the first part, readying them for the
 /// views the rest.
-fn make(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: &road_net::junction::Textures, ground: &structure::Ground, map_id: &str, job: &dz_core::Job) -> Vec<Made> {
+fn make(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: &road_net::junction::Textures, ground: &structure::Ground, map_id: &str, job: &dz_core::Job) -> (Vec<Made>, road_net::cache::RoadCache) {
     use rayon::prelude::*;
     use crate::models::Lies;
     const MAKING: f32 = 0.75;
@@ -315,6 +357,7 @@ fn make(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: &road_net:
         job.stage(stage);
     });
     job.stage("Readying the models");
+    let cache = road_net::cache::RoadCache::from_pieces(&pieces, textures.used(), false);
     let joints = road_net::joints(net, styles, ground, &pieces);
     let mut pieces: Vec<_> = pieces
         .into_iter()
@@ -329,7 +372,7 @@ fn make(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: &road_net:
         .collect();
     pieces.extend(joints.into_iter().map(|p| (p, Lies::OnDeck)));
     let (all, done) = (pieces.len().max(1) as f32, std::sync::atomic::AtomicUsize::new(0));
-    pieces
+    let models = pieces
         .into_par_iter()
         .filter_map(|(p, lies)| {
             let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -345,13 +388,43 @@ fn make(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: &road_net:
             let radius = mesh.surfaces.iter().flat_map(|s| &s.positions).map(|q| q[0].hypot(q[2])).fold(0.0, f32::max);
             Some(Made { hash, origin: p.origin, height: p.height, radius, lies, over_roads: p.over_roads, mesh: Arc::new(mesh), textures: p.textures, materials: p.materials })
         })
+        .collect();
+    (models, cache)
+}
+
+/// Converts a saved [`road_net::cache::RoadCache`] directly into viewport meshes without running
+/// the road generator, so opening a project shows its roads immediately.
+fn make_from_cache(cache: &road_net::cache::RoadCache) -> Vec<Made> {
+    use rayon::prelude::*;
+    use crate::models::Lies;
+    cache
+        .pieces
+        .par_iter()
+        .filter_map(|cp| {
+            let lies = match cp.height {
+                None => Lies::OnGround,
+                Some(_) if cp.over_roads => Lies::OnDeck,
+                Some(_) => Lies::Solid,
+            };
+            let mesh = dayz_road_tool::mesh3d::parse(&cp.model_bytes).ok()?;
+            let hash = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                cp.model_bytes.hash(&mut h);
+                h.finish()
+            };
+            let radius = mesh.surfaces.iter().flat_map(|s| &s.positions).map(|q| q[0].hypot(q[2])).fold(0.0, f32::max);
+            let textures = cache.piece_textures(cp);
+            let materials = cache.piece_materials(cp);
+            Some(Made { hash, origin: cp.origin, height: cp.height, radius, lies, over_roads: cp.over_roads, mesh: Arc::new(mesh), textures, materials })
+        })
         .collect()
 }
 
 /// Finds where the signs stand.
 fn place_signs(tool: &mut NetTool, net: &RoadNet, ground: &structure::Ground, db: &dz_core::model_info::ModelDb) {
     tool.signs.clear();
-    for s in road_net::signs::placed(net, &tool.layout, ground) {
+    for s in road_net::signs::placed_with_styles(net, &tool.layout, &tool.styles, ground) {
         let k = match tool.sign_models.iter().position(|m| m.eq_ignore_ascii_case(&s.model)) {
             Some(k) => k,
             None => {
@@ -368,23 +441,9 @@ fn place_signs(tool: &mut NetTool, net: &RoadNet, ground: &structure::Ground, db
 /// textures take a while, and the editor goes on meanwhile, showing the models made before.
 pub fn refresh(app: &mut App) {
     let Some(doc) = &mut app.doc else {
-        app.net.job = None;
-        if !app.net.pieces.is_empty() || app.net.laid_for.is_some() {
-            app.net.pieces.clear();
-            app.net.ground.clear();
-            app.net.under.clear();
-            app.net.decks.clear();
-            app.net.holes.clear();
-            app.net.signs.clear();
-            app.net.layout = Default::default();
-            app.net.roads.clear();
-            app.net.parts.clear();
-            app.net.grades.clear();
-            app.net.made_for = None;
-            app.net.laid_for = None;
-            app.net.rev += 1;
+        if app.net.job.is_some() || !app.net.pieces.is_empty() || app.net.laid_for.is_some() || app.net.made_for.is_some() {
+            app.net.reset_for_world();
         }
-        app.net.bedded = None;
         return;
     };
     // The terrain under the roads follows them and the ground. While a point is dragged it waits.
@@ -425,7 +484,7 @@ pub fn refresh(app: &mut App) {
         // A script waits for them (unless it measures frame times, which the user sees without waiting).
         let got = if app.autoscript.is_some() && app.perf.is_none() { job.done.recv().map_err(|_| TryRecvError::Disconnected) } else { job.done.try_recv() };
         let gone = matches!(got, Err(TryRecvError::Disconnected));
-        if let Ok(Built { models: made, holes, under, decks }) = got {
+        if let Ok(Built { models: made, holes, under, decks, cache }) = got {
             let job = tool.job.take().unwrap();
             tool.pieces.clear();
             tool.over_roads.clear();
@@ -443,9 +502,51 @@ pub fn refresh(app: &mut App) {
             tool.decks = decks;
             tool.holes = holes;
             tool.rev += 1;
+            if let Some(cache) = cache {
+                doc.world.road_cache = Some(cache);
+                doc.dirty.road_cache = true;
+            }
         } else if gone {
             tool.job = None;
             tool.made_for = Some(net.clone());
+        }
+    }
+    // On project open, show the cached models already saved in the project without rebuilding.
+    if tool.job.is_none() && tool.made_for.is_none() && !tool.force_rebuild {
+        if doc.world.road_net.is_empty() {
+            if !tool.pieces.is_empty() || !tool.holes.is_empty() || !tool.signs.is_empty() {
+                tool.pieces.clear();
+                tool.over_roads.clear();
+                tool.holes.clear();
+                tool.under.clear();
+                tool.decks.clear();
+                tool.signs.clear();
+                tool.rev += 1;
+            }
+            tool.made_for = Some(doc.world.road_net.clone());
+            tool.made_on = structure::Ground::default();
+        } else if let Some(cache) = doc.world.road_cache.clone() {
+            let ground = structure::Ground::of(&doc.world, &tool.layout);
+            let made = make_from_cache(&cache);
+            tool.pieces.clear();
+            tool.over_roads.clear();
+            for m in made {
+                let next = GEN_BASE + tool.keys.len() as u32;
+                let key = *tool.keys.entry(m.hash).or_insert(next);
+                if m.over_roads {
+                    tool.over_roads.insert(key);
+                }
+                tool.pieces.push(NetPiece { key, origin: m.origin, height: m.height, lies: m.lies, radius: m.radius, mesh: m.mesh, textures: m.textures, materials: m.materials });
+            }
+            tool.holes = road_net::tunnel::holes(&doc.world.road_net, &tool.layout, &ground);
+            tool.under.clear();
+            for (road, stations) in road_net::built_on_ground(&doc.world.road_net, &tool.layout, &ground) {
+                band(&road.outline_at(&stations), &mut tool.under);
+            }
+            tool.decks = structure::Decks::of(&doc.world.road_net, &tool.layout, &ground).lines();
+            tool.made_for = Some(doc.world.road_net.clone());
+            tool.made_on = ground;
+            tool.rev += 1;
         }
     }
     // Those that go with the models shown, also when a project is opened again and nothing has to
@@ -455,16 +556,18 @@ pub fn refresh(app: &mut App) {
         doc.world.holes_rev += 1;
     }
     // Bridges, tunnels and 3D railway tracks follow the ground they stand in.
+    // While dragging a point, wait until the drag finishes before launching a rebuild.
     let net = &doc.world.road_net;
-    let changed = tool.made_for.as_ref() != Some(net);
+    let changed = tool.force_rebuild || tool.made_for.as_ref() != Some(net);
     let built = net.edges.iter().any(|e| e.bridge.is_some() || e.tunnel.is_some() || road_net::rail::is_rail(&e.family));
     let due = built && tool.looked.is_none_or(|t| t.elapsed().as_millis() > 250) || app.autoscript.is_some() && app.perf.is_none();
-    if tool.job.is_some() || !changed && !due {
+    if tool.job.is_some() || tool.drag.is_some() || !changed && !due {
         return;
     }
     tool.looked = Some(std::time::Instant::now());
     let ground = structure::Ground::of(&doc.world, &tool.layout);
     if changed || tool.made_on != ground {
+        tool.force_rebuild = false;
         place_signs(tool, net, &ground, &app.db);
         let textures = tool.textures.get_or_insert_with(|| Arc::new(road_net::junction::Textures::new(root))).clone();
         textures.set_pictures(&doc.world.pictures);
@@ -475,7 +578,7 @@ pub fn refresh(app: &mut App) {
         std::thread::Builder::new()
             .name("generated roads".into())
             .spawn(move || {
-                let made = make(&net, &styles, &textures, &ground, &map_id, &progress);
+                let (made, cache) = make(&net, &styles, &textures, &ground, &map_id, &progress);
                 let lay = road_net::layout(&net, &styles);
                 let holes = road_net::tunnel::holes(&net, &lay, &ground);
                 let mut under = Vec::new();
@@ -483,7 +586,8 @@ pub fn refresh(app: &mut App) {
                     band(&road.outline_at(&stations), &mut under);
                 }
                 let decks = structure::Decks::of(&net, &lay, &ground).lines();
-                let _ = tx.send(Built { models: made, holes, under, decks });
+                let cache = (!net.is_empty()).then(|| Arc::new(cache));
+                let _ = tx.send(Built { models: made, holes, under, decks, cache });
                 ctx.request_repaint();
             })
             .ok();
@@ -1132,6 +1236,15 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
             hint(ui, &t("Click a route to edit it. Drag its points; the + between two points adds one; Ctrl+click beyond an end extends it; Delete or Backspace removes the marked point."));
             hint(ui, &t("Shift+click selects more roads or points, a box marks points; a double click on a road selects it from junction to junction. The green arrows over a marked point raise it with its terrain."));
         }
+        if app.doc.as_ref().is_some_and(|d| !d.world.road_net.edges.is_empty()) {
+            ui.add_space(4.0);
+            if ui.add_enabled(app.net.job.is_none(), egui::Button::new(t("Rebuild roads")))
+                .on_hover_text(t("Makes all generated road, bridge, tunnel and railway models fresh from the current network and terrain."))
+                .clicked()
+            {
+                app.net.force_rebuild = true;
+            }
+        }
     });
     if app.line.action != LineAction::Edit {
         crate::panels::new_road_grading(app, ui);
@@ -1186,13 +1299,13 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                         });
                         if v != e.concrete_approach {
                             let before = doc.world.road_net.clone();
-                            doc.world.road_net.edges.iter_mut().filter(|x| parts.contains(&x.id)).for_each(|x| x.concrete_approach = v);
+                            doc.world.road_net.edges.iter_mut().filter(|x| parts.contains(&x.id) && !road_net::rail::is_rail(&x.family)).for_each(|x| x.concrete_approach = v);
                             doc.history.push(t("Level crossings"), Change::RoadNet(before));
                         }
                         let mut signs = !e.no_crossing_signs;
                         if ui.checkbox(&mut signs, t("Railway crossing signs")).on_hover_text(t("St Andrew's crosses of the game on the right of the road before each level crossing, and the posts 80, 160 and 240 m before it where the road runs that far. Where you set such a sign yourself, it stands alone.")).changed() {
                             let before = doc.world.road_net.clone();
-                            doc.world.road_net.edges.iter_mut().filter(|x| parts.contains(&x.id)).for_each(|x| x.no_crossing_signs = !signs);
+                            doc.world.road_net.edges.iter_mut().filter(|x| parts.contains(&x.id) && !road_net::rail::is_rail(&x.family)).for_each(|x| x.no_crossing_signs = !signs);
                             doc.history.push(t("Railway crossing signs"), Change::RoadNet(before));
                         }
                     }
@@ -1202,12 +1315,20 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                         open_catalog = Some(RoadCatalogTab::Decals);
                     }
                 }
-                if !app.net.whole && ui.button(t("Select the whole road")).on_hover_text(t("From junction to junction, with all its points.")).clicked() {
-                    app.net.select_whole(&doc.world.road_net, edge);
-                }
-                if ui.button(t("Delete road")).clicked() {
-                    delete = Some(parts);
-                }
+                ui.horizontal_wrapped(|ui| {
+                    if !app.net.whole && ui.button(t("Select the whole road")).on_hover_text(t("From junction to junction, with all its points.")).clicked() {
+                        app.net.select_whole(&doc.world.road_net, edge);
+                    }
+                    if ui.add_enabled(app.net.job.is_none(), egui::Button::new(t("Rebuild roads")))
+                        .on_hover_text(t("Makes all generated road, bridge, tunnel and railway models fresh from the current network and terrain."))
+                        .clicked()
+                    {
+                        app.net.force_rebuild = true;
+                    }
+                    if ui.button(t("Delete road")).clicked() {
+                        delete = Some(parts);
+                    }
+                });
             });
         }
     }
@@ -2044,7 +2165,9 @@ fn rail_rows(ui: &mut egui::Ui, net: &mut RoadNet, history: &mut dz_core::edit::
     if reset {
         let prev = net.clone();
         for &id in parts {
-            net.set_rail(id, None);
+            if net.edge(id).is_some_and(|e| rail::is_rail(&e.family)) {
+                net.set_rail(id, None);
+            }
         }
         history.push(t("Railway track"), Change::RoadNet(prev));
     } else if cfg != orig {
@@ -2053,7 +2176,9 @@ fn rail_rows(ui: &mut egui::Ui, net: &mut RoadNet, history: &mut dz_core::edit::
         }
         let val = if cfg == defaults { None } else { Some(cfg) };
         for &id in parts {
-            net.set_rail(id, val.clone());
+            if net.edge(id).is_some_and(|e| rail::is_rail(&e.family)) {
+                net.set_rail(id, val.clone());
+            }
         }
     }
     settle(net, history, before, settled, "Railway track");
