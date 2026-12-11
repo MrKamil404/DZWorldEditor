@@ -4194,11 +4194,6 @@
   "pl": "Folder",
   "ru": "Папка"
  },
- "Folder name": {
-  "de": "Ordnername",
-  "pl": "Nazwa folderu",
-  "ru": "Имя папки"
- },
  "Folder with Terrain Builder template libraries": {
   "de": "Ordner mit Terrain-Builder-Vorlagenbibliotheken",
   "pl": "Folder z bibliotekami szablonów Terrain Buildera",
@@ -8484,11 +8479,6 @@
   "pl": "Uruchom",
   "ru": "Играть"
  },
- "Play starts the server with this mission. Export writes it into a folder of your choice.": {
-  "de": "Spielen startet den Server mit dieser Mission. Export schreibt sie in einen Ordner deiner Wahl.",
-  "pl": "Graj uruchamia serwer z tą misją. Eksport zapisuje ją do wybranego folderu.",
-  "ru": "«Играть» запускает сервер с этой миссией. «Экспорт» записывает её в выбранную вами папку."
- },
  "Player spawn": {
   "de": "Spieler-Spawn",
   "pl": "Spawn gracza",
@@ -12098,11 +12088,6 @@
   "de": "Die Auswahl dreht sich um die Stelle des Bodens, an der die Taste gedrückt wurde, nicht um ihre eigene Mitte.",
   "pl": "Zaznaczenie obraca się wokół miejsca na terenie, w którym wciśnięto przycisk, a nie wokół własnego środka.",
   "ru": "Выделение вращается вокруг точки земли, где нажата кнопка, а не вокруг своего центра."
- },
- "The server finds the mission by this name in mpmissions: dayzOffline.<world>.": {
-  "de": "Der Server findet die Mission unter diesem Namen in mpmissions: dayzOffline.<Welt>.",
-  "pl": "Serwer znajduje misję po tej nazwie w mpmissions: dayzOffline.<świat>.",
-  "ru": "Сервер находит миссию по этому имени в mpmissions: dayzOffline.<world>."
  },
  "The server keeps its date within a month from this day.": {
   "de": "Der Server hält sein Datum innerhalb eines Monats ab diesem Tag.",
@@ -20003,5 +19988,30 @@
   "pl": "{0}: {1} nie pasuje do żadnego slotu dodatków w {2}",
   "de": "{0}: {1} passt in keinen Aufsatz-Slot von {2}",
   "ru": "{0}: {1} не подходит ни к одному слоту обвесов {2}"
+ },
+ "Export folder name": {
+  "de": "Export-Ordnername",
+  "pl": "Nazwa folderu eksportu",
+  "ru": "Имя папки экспорта"
+ },
+ "Open mission folder": {
+  "de": "Missionsordner öffnen",
+  "pl": "Otwórz folder misji",
+  "ru": "Открыть папку миссии"
+ },
+ "This name does not match this map (.{0}). DayZ picks the map from the suffix in mpmissions.": {
+  "de": "Dieser Name passt nicht zu dieser Karte (.{0}). DayZ wählt die Karte anhand der Endung in mpmissions.",
+  "pl": "Ta nazwa nie pasuje do tej mapy (.{0}). DayZ wybiera mapę po końcówce w mpmissions.",
+  "ru": "Это имя не соответствует данной карте (.{0}). DayZ выбирает карту по окончанию имени в mpmissions."
+ },
+ "Used as the folder name when exporting to mpmissions. Inside the project, the mission is always stored in the mission folder.": {
+  "de": "Wird beim Export nach mpmissions als Ordnername verwendet. Im Projekt liegt die Mission immer im Ordner mission.",
+  "pl": "Używana jako nazwa folderu przy eksporcie do mpmissions. Wewnątrz projektu misja jest zawsze zapisana w folderze mission.",
+  "ru": "Используется как имя папки при экспорте в mpmissions. Внутри проекта миссия всегда хранится в папке mission."
+ },
+ "Play starts the server with this mission (as {0}). Export writes it into a folder of your choice.": {
+  "de": "Spielen startet den Server mit dieser Mission (als {0}). Export schreibt sie in einen Ordner deiner Wahl.",
+  "pl": "Graj uruchamia serwer z tą misją (jako {0}). Eksport zapisuje ją do wybranego folderu.",
+  "ru": "«Играть» запускает сервер с этой миссией (как {0}). «Экспорт» записывает её в выбранную вами папку."
  }
 }

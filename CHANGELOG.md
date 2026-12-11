@@ -19,7 +19,7 @@
 
 - **Natural pond banks, neighbouring ponds and small ponds.** Pond terrain modifiers now slope smoothly into hillsides instead of creating a wide flat shelf with a sharp drop, adjacent ponds no longer bury each other's basins when placed side by side, and small ponds automatically scale their shore blend so they reach full depth in the middle.
 - **Map config window no longer slows down the editor.** The `world\config.cpp` preview is now cached and only renders visible lines instead of rebuilding the config and road tunnel holes on every frame.
-- **Imported missions stay inside the project folder and are included in backups.** Importing or adapting a mission now detaches it from the source folder, names it after the current map (`dayzOffline.<map_id>`) and copies it straight into `<project>\mission\` when the project is saved, so the original folder (such as vanilla Chernarus) is never modified. Project backups (including `.team/before-merge` before a team merge) now include the `mission` folder as well.
+- **Imported missions stay inside the project folder and are included in backups.** Importing or adapting a mission now detaches it from the source folder, names it after the current map (`dayzOffline.<map_id>`) and copies it straight into `<project>\mission\` when the project is saved, so the original folder (such as vanilla Chernarus) is never modified. Mission **Overview** now labels the field **Export folder name**, warns with a one-click fix when the suffix does not match the current map, and adds **Open mission folder**. Project backups (including `.team/before-merge` before a team merge) now include the `mission` folder as well.
 
 ### Good to know
 

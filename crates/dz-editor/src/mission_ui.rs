@@ -598,10 +598,11 @@ pub fn import_from(app: &mut App, dir: std::path::PathBuf, adapt: bool) {
         Ok(m) => {
             let Some(doc) = &app.doc else { return };
             let map_id = doc.world.meta.map_id.clone();
+            let expected_name = mission::templates::mission_name(&doc.world.meta);
             let project_dir = doc.dir.clone();
             let mut m = if adapt { mission::templates::adapt(m, &doc.world.meta) } else { m };
             if !map_id.is_empty() {
-                m.name = format!("dayzOffline.{map_id}");
+                m.name = expected_name;
             }
             if let Some(pdir) = project_dir {
                 let target = pdir.join(dz_core::project::MISSION_DIR);
@@ -2415,17 +2416,42 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
     let mut files: Vec<(String, bool, &'static str)> = m.files.iter().filter(|(k, _)| !mission::is_storage(k)).map(|(k, f)| (k.clone(), f.dirty, file_help(k).unwrap_or(""))).collect();
     files.sort();
 
-    // Header card: mission folder name & main actions.
+    // Header card: mission export folder name & main actions.
+    let (map_id, expected_name, mission_dir) = app.doc.as_ref().map(|d| {
+        (
+            d.world.meta.map_id.to_ascii_lowercase(),
+            mission::templates::mission_name(&d.world.meta),
+            d.dir.as_ref().map(|p| p.join(dz_core::project::MISSION_DIR)),
+        )
+    }).unwrap_or_default();
+    let suffix = format!(".{map_id}");
+    let name_mismatch = !map_id.is_empty() && !name.to_ascii_lowercase().ends_with(&suffix);
+    let has_mission_dir = mission_dir.as_ref().is_some_and(|p| p.is_dir());
     let mut removed = false;
     theme::card(ui, theme::pal().border, |ui| {
         let mut rename = name.clone();
-        row(ui, &t("Folder name"), |ui| {
+        row(ui, &t("Export folder name"), |ui| {
             ui.add(egui::TextEdit::singleline(&mut rename).desired_width(f32::INFINITY));
         });
         if rename != name && !rename.trim().is_empty() {
             if let Some(m) = mission_mut(app) { m.name = rename.trim().to_string(); m.rev += 1; }
         }
-        crate::panels::about(ui, &t("The server finds the mission by this name in mpmissions: dayzOffline.<world>."));
+        if name_mismatch {
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(
+                    theme::pal().warn,
+                    icons::with(icons::WARNING, &tf("This name does not match this map (.{0}). DayZ picks the map from the suffix in mpmissions.", &[&map_id])),
+                );
+                if std_button(ui, tf("Use {0}", &[&expected_name])).clicked() {
+                    if let Some(m) = mission_mut(app) {
+                        m.name = expected_name.clone();
+                        m.rev += 1;
+                    }
+                }
+            });
+        }
+        crate::panels::about(ui, &t("Used as the folder name when exporting to mpmissions. Inside the project, the mission is always stored in the mission folder."));
         ui.add_space(6.0);
         ui.horizontal_wrapped(|ui| {
             let export_btn = egui::Button::new(RichText::new(icons::with(icons::EXPORT, &t("Export..."))).color(theme::pal().on_accent))
@@ -2433,6 +2459,17 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
                 .stroke(Stroke::NONE)
                 .min_size(vec2(0.0, 24.0));
             if ui.add(export_btn).clicked() { export(app); }
+            let open_hover = mission_dir.as_ref()
+                .filter(|p| p.is_dir())
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| t("Save the project first"));
+            if ui.add_enabled(has_mission_dir, egui::Button::new(icons::with(icons::FOLDER_OPEN, &t("Open mission folder"))).min_size(vec2(0.0, 24.0)))
+                .on_hover_text(open_hover.clone())
+                .on_disabled_hover_text(open_hover)
+                .clicked()
+            {
+                app.open_mission_folder();
+            }
             if ui.add(egui::Button::new(icons::with(icons::FOLDER_OPEN, &t("Import a mission..."))).min_size(vec2(0.0, 24.0))).clicked() { import(app, false); }
             if ui.add(egui::Button::new(icons::with(icons::ARROWS_LEFT_RIGHT, &t("Adapt a mission of another map..."))).min_size(vec2(0.0, 24.0))).clicked() { import(app, true); }
             if ui.add(egui::Button::new(RichText::new(icons::with(icons::TRASH, &t("Remove the mission"))).color(theme::pal().danger)).min_size(vec2(0.0, 24.0))).on_hover_text(t("Undo brings it back; the files in the project folder stay until you delete them.")).clicked() {
@@ -2441,7 +2478,7 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         ui.add_space(2.0);
-        crate::panels::about(ui, &t("Play starts the server with this mission. Export writes it into a folder of your choice."));
+        crate::panels::about(ui, &tf("Play starts the server with this mission (as {0}). Export writes it into a folder of your choice.", &[&expected_name]));
     });
     if removed { return; }
 

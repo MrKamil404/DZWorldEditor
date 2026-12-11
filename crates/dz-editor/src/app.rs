@@ -4358,6 +4358,20 @@ impl App {
         }
     }
 
+    pub fn open_mission_folder(&mut self) {
+        match self.doc.as_ref().and_then(|d| d.dir.clone()) {
+            Some(dir) => {
+                let mdir = dir.join(dz_core::project::MISSION_DIR);
+                if mdir.is_dir() {
+                    self.open_folder(&mdir);
+                } else {
+                    self.warn(t("Save the project first"));
+                }
+            }
+            None => self.warn(t("Save the project first")),
+        }
+    }
+
     pub fn sync_language(&mut self, code: &str) {
         crate::i18n::set_language(code);
         self.settings.language = code.to_string();
