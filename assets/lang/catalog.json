@@ -7774,6 +7774,56 @@
   "pl": "Otwórz folder projektu",
   "ru": "Открыть папку проекта"
  },
+ "Bake to vertices": {
+  "de": "In Punkte umwandeln",
+  "pl": "Zamień na wierzchołki",
+  "ru": "Преобразовать в вершины"
+ },
+ "Curve detail": {
+  "de": "Kurvendetail",
+  "pl": "Gęstość łuku",
+  "ru": "Детализация кривой"
+ },
+ "Draws a rounded Catmull-Rom curve through the points you place; edit only the control points afterwards.": {
+  "de": "Zeichnet eine abgerundete Catmull-Rom-Kurve durch die gesetzten Punkte; danach werden nur die Kontrollpunkte bearbeitet.",
+  "pl": "Rysuje zaokrągloną krzywą Catmull-Rom przez postawione punkty; później edytujesz tylko punkty kontrolne.",
+  "ru": "Рисует сглаженную кривую Catmull-Rom через поставленные точки; затем редактируются только контрольные точки."
+ },
+ "Reset handles": {
+  "de": "Griffe zurücksetzen",
+  "pl": "Resetuj uchwyty",
+  "ru": "Сбросить направляющие"
+ },
+ "Restores automatic smooth curves on every control point.": {
+  "de": "Stellt automatische glatte Kurven an allen Kontrollpunkten wieder her.",
+  "pl": "Przywraca automatyczne gładkie łuki we wszystkich punktach kontrolnych.",
+  "ru": "Восстанавливает автоматические плавные кривые во всех контрольных точках."
+ },
+ "Rounds this shape into a smooth Catmull-Rom spline using its current points as control points.": {
+  "de": "Rundet diese Form zu einem glatten Catmull-Rom-Spline ab, mit den aktuellen Punkten als Kontrollpunkten.",
+  "pl": "Zaokrągla ten kształt do gładkiego spline'a Catmull-Rom z obecnymi punktami jako punktami kontrolnymi.",
+  "ru": "Сглаживает эту фигуру в сплайн Catmull-Rom, используя текущие точки как контрольные."
+ },
+ "Smooth (spline)": {
+  "de": "Glätten (Spline)",
+  "pl": "Wygładź (spline)",
+  "ru": "Сгладить (сплайн)"
+ },
+ "Smooth curve (spline)": {
+  "de": "Glatte Kurve (Spline)",
+  "pl": "Gładka krzywa (spline)",
+  "ru": "Плавная кривая (сплайн)"
+ },
+ "Turns the smooth spline into ordinary editable vertices.": {
+  "de": "Wandelt den glatten Spline in normale bearbeitbare Punkte um.",
+  "pl": "Zamienia gładki spline w zwykłe edytowalne wierzchołki.",
+  "ru": "Преобразует гладкий сплайн в обычные редактируемые вершины."
+ },
+ "{0} control points": {
+  "de": "{0} Kontrollpunkte",
+  "pl": "{0} punktów kontrolnych",
+  "ru": "{0} контрольных точек"
+ },
  "Open project...": {
   "de": "Projekt öffnen...",
   "pl": "Otwórz projekt...",

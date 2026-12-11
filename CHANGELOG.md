@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.8.1
+
+### New
+
+- **Custom pond and lake meshes with game water styles.** The **Ponds and lakes** generator now builds a custom `.p3d` water mesh fitted to each polygon instead of laying `pond_50x50` tiles side by side, so small ponds and irregular shorelines fit cleanly without sticking out. Choose a **Water style** from the game's maps: *Chernarus (lake)*, *Chernarus (mossy pond)*, *Livonia (pond)*, *Livonia (clear)*, *Sakhal (ice lake)* (walkable frozen ice), *Sakhal (volcanic)*, and *Takistan (muddy)*. The 3D view previews each style with its tint, clarity, ripples and game surface textures (such as Sakhal ice and Chernarus moss), and Build packs the meshes into `generated_ponds.pbo`.
+- **Smooth spline polygons and lines in Shapes.** Tick **Smooth curve (spline)** when drawing a **Polygon** or **Polyline** to place a few control points and get a rounded curve live as you draw. Drag, add or delete control points afterwards, pull the blue Bezier tangent handles on any selected control point to shape individual arcs (hold **Alt** to break a corner, or click **Reset handles**), adjust **Curve detail**, convert any existing shape with **Smooth (spline)**, or freeze it with **Bake to vertices**. Works with 3D heights, every generator (ponds, rivers, forests, fences, tunnels), SHP export and team work.
+- **Open project folder.** **File > Open project folder** (also in **All commands**) opens the current project's folder directly in Windows Explorer.
+
+### Fixed
+
+- **Natural pond banks, neighbouring ponds and small ponds.** Pond terrain modifiers now slope smoothly into hillsides instead of creating a wide flat shelf with a sharp drop, adjacent ponds no longer bury each other's basins when placed side by side, and small ponds automatically scale their shore blend so they reach full depth in the middle.
+- **Map config window no longer slows down the editor.** The `world\config.cpp` preview is now cached and only renders visible lines instead of rebuilding the config and road tunnel holes on every frame.
+- **Imported missions stay inside the project folder and are included in backups.** Importing or adapting a mission now detaches it from the source folder, names it after the current map (`dayzOffline.<map_id>`) and copies it straight into `<project>\mission\` when the project is saved, so the original folder (such as vanilla Chernarus) is never modified. Project backups (including `.team/before-merge` before a team merge) now include the `mission` folder as well.
+
+### Good to know
+
+- Projects saved in 0.8.1 still open in 0.8.0 (the new pond style and spline control point fields are ignored by 0.8.0; spline shapes still appear with their smooth sampled vertices, existing placed pond meshes stay as objects, and to pack them in 0.8.0 add `generated_ponds` in Build).
+- Existing pond generators from earlier versions keep their settings and generate custom fitted meshes the next time you run them.
+
 ## 0.8.0
 
 ### New

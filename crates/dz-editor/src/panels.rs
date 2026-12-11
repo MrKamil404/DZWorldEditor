@@ -1889,6 +1889,13 @@ fn shapes_mode(app: &mut App, ui: &mut egui::Ui) {
                 ui.add(egui::Label::new(job).wrap());
             });
             ui.add_space(2.0);
+            ui.checkbox(&mut app.shape.draw_spline, t("Smooth curve (spline)"))
+                .on_hover_text(t("Draws a rounded Catmull-Rom curve through the points you place; edit only the control points afterwards."));
+            if app.shape.draw_spline {
+                row(ui, &t("Curve detail"), |ui| {
+                    ui.add(crate::theme::ValueField::new(&mut app.shape.spline_steps, 2..=24));
+                });
+            }
             angle_snap_ui(app, ui);
         }
         ui.add_space(4.0);
@@ -2088,7 +2095,12 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
         theme::details_head(ui, icons::POLYGON, theme::pal().kind_shape, &tf("{0} shapes selected", &[&count.to_string()]), names.get(target).map(String::as_str).unwrap_or(""));
     } else {
         let kind_name = match shape.kind { ShapeKind::Point => t("Point"), ShapeKind::Polyline => t("Polyline"), ShapeKind::Polygon => t("Polygon") };
-        theme::details_head(ui, icons::POLYGON, theme::pal().kind_shape, &kind_name, &tf("{0} points", &[&shape.points.len().to_string()]));
+        let subtitle = if shape.is_spline() {
+            tf("{0} control points", &[&shape.edit_points().len().to_string()])
+        } else {
+            tf("{0} points", &[&shape.points.len().to_string()])
+        };
+        theme::details_head(ui, icons::POLYGON, theme::pal().kind_shape, &kind_name, &subtitle);
         if shape.kind != ShapeKind::Point {
             let mut kind = shape.kind;
             row(ui, &t("Type"), |ui| {
@@ -2097,9 +2109,22 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
                     (ShapeKind::Polyline, t("Polyline"), String::new()),
                 ]);
             });
-            if kind != shape.kind && shape.points.len() >= kind.min_points() {
+            if kind != shape.kind && shape.edit_points().len() >= kind.min_points() {
                 shape.kind = kind;
+                shape.rebuild_spline();
                 changed = true;
+            }
+            if let Some(sp) = &mut shape.spline {
+                let mut steps = sp.steps;
+                row(ui, &t("Curve detail"), |ui| {
+                    if ui.add(crate::theme::ValueField::new(&mut steps, 2..=24)).changed() {
+                        sp.steps = steps;
+                        changed = true;
+                    }
+                });
+                if changed {
+                    shape.rebuild_spline();
+                }
             }
         }
     }
@@ -2114,17 +2139,42 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             if ui.small_button(t("All points")).on_hover_text(t("Select every point of this shape (Ctrl+A).")).clicked() {
-                app.shape.vertices = (0..shape.points.len()).collect();
+                app.shape.vertices = (0..shape.edit_points().len()).collect();
             }
             if !app.shape.vertices.is_empty() && ui.small_button(t("Whole shape")).on_hover_text(t("Move the whole shape with one gizmo.")).clicked() {
                 app.shape.vertices.clear();
+            }
+            if shape.kind != ShapeKind::Point {
+                if shape.is_spline() {
+                    if shape.spline.as_ref().is_some_and(|sp| !sp.handles.is_empty())
+                        && ui.small_button(t("Reset handles")).on_hover_text(t("Restores automatic smooth curves on every control point.")).clicked()
+                    {
+                        shape.reset_spline_handles();
+                        changed = true;
+                    }
+                    if ui.small_button(t("Bake to vertices")).on_hover_text(t("Turns the smooth spline into ordinary editable vertices.")).clicked() {
+                        shape.bake_spline();
+                        app.shape.vertices.clear();
+                        changed = true;
+                    }
+                } else if ui.small_button(t("Smooth (spline)")).on_hover_text(t("Rounds this shape into a smooth Catmull-Rom spline using its current points as control points.")).clicked() {
+                    shape.convert_to_spline(app.shape.spline_steps);
+                    app.shape.vertices.clear();
+                    changed = true;
+                }
             }
             if shape.has_heights() && ui.small_button(t("Snap to ground")).on_hover_text(t("Drop every point back onto the terrain surface.")).clicked() {
                 shape.snap_to_ground();
                 changed = true;
             }
         });
-        theme::subsection(ui, &tf("{0} points", &[&shape.points.len().to_string()]), shape.points.len() <= 12, |ui| {
+        let edit_count = shape.edit_points().len();
+        let list_title = if shape.is_spline() {
+            tf("{0} control points", &[&edit_count.to_string()])
+        } else {
+            tf("{0} points", &[&edit_count.to_string()])
+        };
+        theme::subsection(ui, &list_title, edit_count <= 12, |ui| {
             egui::Frame::new()
                 .fill(theme::pal().card)
                 .stroke(egui::Stroke::new(1.0_f32, theme::pal().border))
@@ -2134,7 +2184,7 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
                     egui::ScrollArea::vertical().id_salt("shape_point_list").max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         let shift = ui.input(|i| i.modifiers.shift);
-                        for i in 0..shape.points.len() {
+                        for i in 0..edit_count {
                             let is_marked = app.shape.vertices.contains(&i);
                             let bg = if is_marked { theme::pal().accent_soft } else if i % 2 == 1 { theme::pal().row_alt } else { Color32::TRANSPARENT };
                             egui::Frame::new().fill(bg).corner_radius(2).inner_margin(egui::Margin::symmetric(3, 1)).show(ui, |ui| {
@@ -2151,14 +2201,19 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
                                         }
                                     }
                                     let field_w = ((ui.available_width() - 6.0) / 3.0).max(42.0);
-                                    changed |= ui.add_sized([field_w, 20.0], egui::DragValue::new(&mut shape.points[i][0]).speed(0.1).prefix("X ")).changed();
-                                    let mut y = shape.point_y(i, height_ref);
+                                    let mut p = shape.edit_points()[i];
+                                    let mut pt_changed = false;
+                                    pt_changed |= ui.add_sized([field_w, 20.0], egui::DragValue::new(&mut p[0]).speed(0.1).prefix("X ")).changed();
+                                    let mut y = shape.edit_point_y(i, height_ref);
                                     if ui.add_sized([field_w, 20.0], egui::DragValue::new(&mut y).speed(0.1).prefix("Y ")).changed() {
-                                        shape.ensure_heights(height_ref);
-                                        shape.heights[i] = y;
+                                        shape.set_edit_height(i, y, height_ref);
                                         changed = true;
                                     }
-                                    changed |= ui.add_sized([field_w, 20.0], egui::DragValue::new(&mut shape.points[i][1]).speed(0.1).prefix("Z ")).changed();
+                                    pt_changed |= ui.add_sized([field_w, 20.0], egui::DragValue::new(&mut p[1]).speed(0.1).prefix("Z ")).changed();
+                                    if pt_changed {
+                                        shape.set_edit_point(i, p);
+                                        changed = true;
+                                    }
                                 });
                             });
                         }

@@ -88,6 +88,10 @@ pub struct ShapePanel {
     pub snap_to_ground: bool,
     /// Height offset relative to terrain (metres) when placing points with `snap_to_ground` off.
     pub draw_offset: f32,
+    /// When true, newly drawn polygons and polylines become smooth Catmull-Rom splines.
+    pub draw_spline: bool,
+    /// Samples per control segment for newly drawn or converted splines (`2..=24`).
+    pub spline_steps: u8,
     /// (layer, shape)
     pub selection: BTreeSet<(usize, usize)>,
     /// Selected vertex indices of the single selected shape (supports multi-select & select-all).
@@ -96,6 +100,8 @@ pub struct ShapePanel {
     pub boxing: Option<(egui::Pos2, egui::Pos2, bool)>,
     /// Active 3D gizmo drag on selected shape vertices or whole shapes.
     pub gizmo_drag: Option<ShapeGizmoDrag>,
+    /// Active spline tangent handle drag: `(control_point_index, is_outgoing)`.
+    pub handle_drag: Option<(usize, bool)>,
     /// Last ground point of a drag that moves whole shapes.
     pub move_from: Option<[f32; 2]>,
     /// State before the vertex drag in progress, for undo.
@@ -126,10 +132,13 @@ impl Default for ShapePanel {
             draw_heights: Vec::new(),
             snap_to_ground: true,
             draw_offset: 0.0,
+            draw_spline: false,
+            spline_steps: 8,
             selection: BTreeSet::new(),
             vertices: BTreeSet::new(),
             boxing: None,
             gizmo_drag: None,
+            handle_drag: None,
             move_from: None,
             drag_before: None,
             course_wetness: 0.62,
@@ -3393,7 +3402,11 @@ impl App {
         w.active_shape_layer = w.active_shape_layer.min(w.shape_layers.len() - 1);
         let layer = &mut w.shape_layers[w.active_shape_layer];
         layer.visible = true;
-        layer.shapes.push(MapShape { holes: Vec::new(), heights, kind, points, attributes: Vec::new() });
+        let mut shape = MapShape { holes: Vec::new(), heights, spline: None, kind, points, attributes: Vec::new() };
+        if self.shape.draw_spline && kind != ShapeKind::Point {
+            shape.convert_to_spline(self.shape.spline_steps);
+        }
+        layer.shapes.push(shape);
         self.shape.selection = BTreeSet::from([(w.active_shape_layer, layer.shapes.len() - 1)]);
         self.shape.vertices.clear();
         doc.history.push(t("Add shape"), Change::Shapes(previous));
@@ -3416,7 +3429,7 @@ impl App {
                 }
                 let Some(doc) = &mut app.doc else { return };
                 let previous = doc.world.shape_layers.clone();
-                let shapes: Vec<MapShape> = lines.into_iter().map(|points| MapShape { holes: Vec::new(), heights: Vec::new(), kind: dz_core::shapes::ShapeKind::Polyline, points, attributes: Vec::new() }).collect();
+                let shapes: Vec<MapShape> = lines.into_iter().map(|points| MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: dz_core::shapes::ShapeKind::Polyline, points, attributes: Vec::new() }).collect();
                 let n = shapes.len();
                 doc.world.shape_layers.push(ShapeLayer { name: t("Water courses"), visible: true, shapes });
                 doc.world.active_shape_layer = doc.world.shape_layers.len() - 1;
@@ -3511,8 +3524,9 @@ impl App {
         if self.shape.selection.len() == 1 && !vertices.is_empty() {
             let (l, s) = *self.shape.selection.iter().next().unwrap();
             if let Some(shape) = doc.world.shape_layers.get_mut(l).and_then(|x| x.shapes.get_mut(s)) {
-                let valid: Vec<usize> = vertices.into_iter().filter(|&v| v < shape.points.len()).collect();
-                if !valid.is_empty() && shape.points.len().saturating_sub(valid.len()) >= shape.kind.min_points() {
+                let n = shape.edit_points().len();
+                let valid: Vec<usize> = vertices.into_iter().filter(|&v| v < n).collect();
+                if !valid.is_empty() && n.saturating_sub(valid.len()) >= shape.kind.min_points() {
                     for v in valid.into_iter().rev() {
                         shape.remove_point(v);
                     }

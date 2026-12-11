@@ -24,10 +24,33 @@ impl ShapeKind {
     }
 }
 
+/// Control points of a smooth (spline) shape.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SplineData {
+    /// Control points in map metres.
+    pub points: Vec<[f32; 2]>,
+    /// Optional absolute 3D heights matching `points`. Empty means clinging to the ground.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heights: Vec<f32>,
+    /// Samples per control segment (`2..=24`, default 8).
+    #[serde(default = "default_spline_steps")]
+    pub steps: u8,
+    /// Optional cubic Bezier tangent offsets `[in_dx, in_dz, out_dx, out_dz]` per control point.
+    /// Empty means smooth tangents are computed automatically from neighbouring points.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handles: Vec<[f32; 4]>,
+}
+
+fn default_spline_steps() -> u8 {
+    8
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MapShape {
     pub kind: ShapeKind,
     /// Map metres; a polygon is not closed by repeating its first point.
+    /// For a spline shape (`spline.is_some()`), this holds the sampled smooth curve so every
+    /// generator, export and older editor version reads the smooth geometry directly.
     pub points: Vec<[f32; 2]>,
     #[serde(default)]
     pub attributes: Vec<(String, String)>,
@@ -40,9 +63,361 @@ pub struct MapShape {
     /// underground passages). Written only when present so older versions still open the project.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub heights: Vec<f32>,
+    /// Control points when this shape is an editable smooth spline. Written only when present
+    /// so older versions still open the project cleanly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spline: Option<SplineData>,
+}
+
+/// Computes automatic smooth cubic Bezier tangent offsets `[in_dx, in_dz, out_dx, out_dz]`
+/// for each control point of `pts`.
+pub fn auto_spline_handles(pts: &[[f32; 2]], closed: bool) -> Vec<[f32; 4]> {
+    let n = pts.len();
+    if n < 2 {
+        return vec![[0.0; 4]; n];
+    }
+    let mut out = vec![[0.0; 4]; n];
+    for i in 0..n {
+        let cur = pts[i];
+        let prev = if i > 0 {
+            Some(pts[i - 1])
+        } else if closed {
+            Some(pts[n - 1])
+        } else {
+            None
+        };
+        let next = if i + 1 < n {
+            Some(pts[i + 1])
+        } else if closed {
+            Some(pts[0])
+        } else {
+            None
+        };
+        match (prev, next) {
+            (Some(p), Some(q)) => {
+                let dx = q[0] - p[0];
+                let dz = q[1] - p[1];
+                let len = dx.hypot(dz).max(1e-5);
+                let (tx, tz) = (dx / len, dz / len);
+                let d_in = (cur[0] - p[0]).hypot(cur[1] - p[1]) / 3.0;
+                let d_out = (q[0] - cur[0]).hypot(q[1] - cur[1]) / 3.0;
+                out[i] = [-tx * d_in, -tz * d_in, tx * d_out, tz * d_out];
+            }
+            (None, Some(q)) => {
+                let d_out = 1.0 / 3.0;
+                out[i] = [0.0, 0.0, (q[0] - cur[0]) * d_out, (q[1] - cur[1]) * d_out];
+            }
+            (Some(p), None) => {
+                let d_in = 1.0 / 3.0;
+                out[i] = [(p[0] - cur[0]) * d_in, (p[1] - cur[1]) * d_in, 0.0, 0.0];
+            }
+            (None, None) => {}
+        }
+    }
+    out
+}
+
+#[inline]
+fn cubic_bezier_2(p0: [f32; 2], c0: [f32; 2], c1: [f32; 2], p1: [f32; 2], t: f32) -> [f32; 2] {
+    let u = 1.0 - t;
+    let (u2, t2) = (u * u, t * t);
+    let (w0, w1, w2, w3) = (u2 * u, 3.0 * u2 * t, 3.0 * u * t2, t2 * t);
+    [
+        p0[0] * w0 + c0[0] * w1 + c1[0] * w2 + p1[0] * w3,
+        p0[1] * w0 + c0[1] * w1 + c1[1] * w2 + p1[1] * w3,
+    ]
+}
+
+/// Samples a smooth spline through `pts` (and optional `heights`). When `handles` is empty,
+/// automatic smooth tangents are used; when non-empty, cubic Bezier handles shape each arc.
+pub fn sample_spline_with_handles(
+    pts: &[[f32; 2]],
+    heights: &[f32],
+    handles: &[[f32; 4]],
+    closed: bool,
+    steps: u8,
+) -> (Vec<[f32; 2]>, Vec<f32>) {
+    let n = pts.len();
+    let has_h = heights.len() == n && n > 0;
+    if n < 2 || (closed && n < 3) {
+        return (pts.to_vec(), if has_h { heights.to_vec() } else { Vec::new() });
+    }
+    let steps = steps.clamp(2, 24) as usize;
+    let auto;
+    let h = if handles.len() == n {
+        handles
+    } else {
+        auto = auto_spline_handles(pts, closed);
+        &auto
+    };
+    let mut out_p = Vec::with_capacity(n * steps + 1);
+    let mut out_h = if has_h { Vec::with_capacity(n * steps + 1) } else { Vec::new() };
+    let segs = if closed { n } else { n - 1 };
+    for i in 0..segs {
+        let j = (i + 1) % n;
+        let p0 = pts[i];
+        let p1 = pts[j];
+        let c0 = [p0[0] + h[i][2], p0[1] + h[i][3]];
+        let c1 = [p1[0] + h[j][0], p1[1] + h[j][1]];
+        for s in 0..steps {
+            let t = s as f32 / steps as f32;
+            out_p.push(cubic_bezier_2(p0, c0, c1, p1, t));
+            if has_h {
+                let y0 = heights[i];
+                let y1 = heights[j];
+                // Smoothstep-like cubic height interpolation between control points.
+                let st = t * t * (3.0 - 2.0 * t);
+                out_h.push(y0 + (y1 - y0) * st);
+            }
+        }
+    }
+    if !closed {
+        out_p.push(pts[n - 1]);
+        if has_h {
+            out_h.push(heights[n - 1]);
+        }
+    }
+    (out_p, out_h)
+}
+
+/// Samples a smooth spline through `pts` (and optional `heights`) using automatic tangents.
+pub fn sample_spline(pts: &[[f32; 2]], heights: &[f32], closed: bool, steps: u8) -> (Vec<[f32; 2]>, Vec<f32>) {
+    sample_spline_with_handles(pts, heights, &[], closed, steps)
 }
 
 impl MapShape {
+    /// Whether this shape is driven by spline control points.
+    pub fn is_spline(&self) -> bool {
+        self.spline.as_ref().is_some_and(|s| !s.points.is_empty())
+    }
+
+    /// Recomputes `points` (and `heights`) from `spline` when this shape is a spline.
+    pub fn rebuild_spline(&mut self) {
+        let Some(sp) = &self.spline else { return };
+        if sp.points.is_empty() || self.kind == ShapeKind::Point {
+            return;
+        }
+        let closed = self.kind == ShapeKind::Polygon;
+        let (pts, hs) = sample_spline_with_handles(&sp.points, &sp.heights, &sp.handles, closed, sp.steps);
+        self.points = pts;
+        self.heights = hs;
+    }
+
+    /// World-space XZ position of the incoming (`out == false`) or outgoing (`out == true`)
+    /// Bezier tangent handle at control point `i`. Returns `None` for open polyline endpoints
+    /// on the missing side or non-spline shapes.
+    pub fn spline_handle_world(&self, i: usize, out: bool) -> Option<[f32; 2]> {
+        let sp = self.spline.as_ref().filter(|s| !s.points.is_empty())?;
+        let n = sp.points.len();
+        if i >= n || n < 2 {
+            return None;
+        }
+        let closed = self.kind == ShapeKind::Polygon;
+        if !closed && ((!out && i == 0) || (out && i + 1 == n)) {
+            return None;
+        }
+        let h = if sp.handles.len() == n {
+            sp.handles[i]
+        } else {
+            auto_spline_handles(&sp.points, closed)[i]
+        };
+        let p = sp.points[i];
+        Some(if out { [p[0] + h[2], p[1] + h[3]] } else { [p[0] + h[0], p[1] + h[1]] })
+    }
+
+    /// Moves the incoming (`out == false`) or outgoing (`out == true`) Bezier tangent handle of
+    /// control point `i` to `world_pos`. Unless `break_corner` is true, keeps the opposite handle
+    /// aligned smoothly (preserving its length).
+    pub fn set_spline_handle(&mut self, i: usize, out: bool, world_pos: [f32; 2], break_corner: bool) {
+        let closed = self.kind == ShapeKind::Polygon;
+        let Some(sp) = self.spline.as_mut().filter(|s| !s.points.is_empty()) else { return };
+        let n = sp.points.len();
+        if i >= n {
+            return;
+        }
+        if sp.handles.len() != n {
+            sp.handles = auto_spline_handles(&sp.points, closed);
+        }
+        let p = sp.points[i];
+        let dx = world_pos[0] - p[0];
+        let dz = world_pos[1] - p[1];
+        if out {
+            sp.handles[i][2] = dx;
+            sp.handles[i][3] = dz;
+            if !break_corner {
+                let len = dx.hypot(dz);
+                let opp_len = sp.handles[i][0].hypot(sp.handles[i][1]);
+                if len > 1e-4 && opp_len > 1e-4 {
+                    sp.handles[i][0] = -dx / len * opp_len;
+                    sp.handles[i][1] = -dz / len * opp_len;
+                }
+            }
+        } else {
+            sp.handles[i][0] = dx;
+            sp.handles[i][1] = dz;
+            if !break_corner {
+                let len = dx.hypot(dz);
+                let opp_len = sp.handles[i][2].hypot(sp.handles[i][3]);
+                if len > 1e-4 && opp_len > 1e-4 {
+                    sp.handles[i][2] = -dx / len * opp_len;
+                    sp.handles[i][3] = -dz / len * opp_len;
+                }
+            }
+        }
+        self.rebuild_spline();
+    }
+
+    /// Resets custom tangent handles back to automatic smooth curves.
+    pub fn reset_spline_handles(&mut self) {
+        if let Some(sp) = &mut self.spline {
+            sp.handles.clear();
+        }
+        self.rebuild_spline();
+    }
+
+    /// Turns a regular polygon or polyline into a smooth spline using its current vertices as
+    /// control points.
+    pub fn convert_to_spline(&mut self, steps: u8) {
+        if self.kind == ShapeKind::Point || self.is_spline() {
+            return;
+        }
+        self.spline = Some(SplineData {
+            points: self.points.clone(),
+            heights: self.heights.clone(),
+            steps: steps.clamp(2, 24),
+            handles: Vec::new(),
+        });
+        self.rebuild_spline();
+    }
+
+    /// Freezes the sampled spline curve into ordinary editable vertices.
+    pub fn bake_spline(&mut self) {
+        self.spline = None;
+    }
+
+    /// Points shown as editable handles: control points for a spline, or `points` otherwise.
+    pub fn edit_points(&self) -> &[[f32; 2]] {
+        match &self.spline {
+            Some(sp) if !sp.points.is_empty() => &sp.points,
+            _ => &self.points,
+        }
+    }
+
+    /// Whether the editable points carry explicit 3D heights.
+    pub fn edit_has_heights(&self) -> bool {
+        match &self.spline {
+            Some(sp) if !sp.points.is_empty() => !sp.heights.is_empty(),
+            _ => !self.heights.is_empty(),
+        }
+    }
+
+    /// Elevation of editable point `i` in metres.
+    pub fn edit_point_y(&self, i: usize, height: &crate::terrain::Heightmap) -> f32 {
+        if let Some(sp) = self.spline.as_ref().filter(|s| !s.points.is_empty()) {
+            if let Some(&y) = sp.heights.get(i) {
+                if y.is_finite() {
+                    return y;
+                }
+            }
+            return sp.points.get(i).map_or(0.0, |p| height.sample(p[0], p[1]));
+        }
+        self.point_y(i, height)
+    }
+
+    /// Populates explicit 3D heights on the editable points (and rebuilds the spline if needed).
+    pub fn ensure_edit_heights(&mut self, height: &crate::terrain::Heightmap) {
+        if let Some(sp) = self.spline.as_mut().filter(|s| !s.points.is_empty()) {
+            if sp.heights.len() < sp.points.len() {
+                let start = sp.heights.len();
+                for p in &sp.points[start..] {
+                    sp.heights.push(height.sample(p[0], p[1]));
+                }
+            } else if sp.heights.len() > sp.points.len() {
+                sp.heights.truncate(sp.points.len());
+            }
+            self.rebuild_spline();
+        } else {
+            self.ensure_heights(height);
+        }
+    }
+
+    /// Translates the whole shape (including spline control points and holes) in XZ.
+    pub fn translate(&mut self, dx: f32, dz: f32) {
+        for p in &mut self.points {
+            p[0] += dx;
+            p[1] += dz;
+        }
+        for h in &mut self.holes {
+            for p in h {
+                p[0] += dx;
+                p[1] += dz;
+            }
+        }
+        if let Some(sp) = &mut self.spline {
+            for p in &mut sp.points {
+                p[0] += dx;
+                p[1] += dz;
+            }
+        }
+    }
+
+    /// Offsets the 3D elevation of every point in the shape.
+    pub fn offset_heights(&mut self, dy: f32, height: &crate::terrain::Heightmap) {
+        if self.is_spline() {
+            self.ensure_edit_heights(height);
+            if let Some(sp) = &mut self.spline {
+                for y in &mut sp.heights {
+                    *y += dy;
+                }
+            }
+            self.rebuild_spline();
+        } else {
+            self.ensure_heights(height);
+            for y in &mut self.heights {
+                *y += dy;
+            }
+        }
+    }
+
+    /// Moves editable point `i` by `(dx, dz)` and updates the sampled curve if this is a spline.
+    pub fn move_edit_point(&mut self, i: usize, dx: f32, dz: f32) {
+        if let Some(sp) = self.spline.as_mut().filter(|s| !s.points.is_empty()) {
+            if let Some(p) = sp.points.get_mut(i) {
+                p[0] += dx;
+                p[1] += dz;
+                self.rebuild_spline();
+            }
+        } else if let Some(p) = self.points.get_mut(i) {
+            p[0] += dx;
+            p[1] += dz;
+        }
+    }
+
+    /// Sets editable point `i`'s XZ position and updates the sampled curve if this is a spline.
+    pub fn set_edit_point(&mut self, i: usize, p: [f32; 2]) {
+        if let Some(sp) = self.spline.as_mut().filter(|s| !s.points.is_empty()) {
+            if let Some(slot) = sp.points.get_mut(i) {
+                *slot = p;
+                self.rebuild_spline();
+            }
+        } else if let Some(slot) = self.points.get_mut(i) {
+            *slot = p;
+        }
+    }
+
+    /// Sets editable point `i`'s explicit 3D height and updates the sampled curve if this is a spline.
+    pub fn set_edit_height(&mut self, i: usize, y: f32, height: &crate::terrain::Heightmap) {
+        self.ensure_edit_heights(height);
+        if let Some(sp) = self.spline.as_mut().filter(|s| !s.points.is_empty()) {
+            if let Some(slot) = sp.heights.get_mut(i) {
+                *slot = y;
+                self.rebuild_spline();
+            }
+        } else if let Some(slot) = self.heights.get_mut(i) {
+            *slot = y;
+        }
+    }
+
     /// Whether a point lies inside the polygon and outside its holes.
     pub fn contains(&self, x: f32, z: f32) -> bool {
         point_in_polygon(&self.points, x, z) && !self.holes.iter().any(|h| point_in_polygon(h, x, z))
@@ -79,10 +454,34 @@ impl MapShape {
     /// Returns the shape to clinging to the terrain surface.
     pub fn snap_to_ground(&mut self) {
         self.heights.clear();
+        if let Some(sp) = &mut self.spline {
+            sp.heights.clear();
+        }
     }
 
-    /// Inserts a vertex at `idx`, keeping `heights` aligned when the shape uses 3D heights.
+    /// Inserts an editable point at `idx`, keeping heights and sampled spline points aligned.
     pub fn insert_point(&mut self, idx: usize, p: [f32; 2], y: Option<f32>, height: &crate::terrain::Heightmap) {
+        if self.is_spline() {
+            let use_h = self.edit_has_heights() || y.is_some();
+            if use_h {
+                self.ensure_edit_heights(height);
+            }
+            if let Some(sp) = &mut self.spline {
+                let idx = idx.min(sp.points.len());
+                if use_h {
+                    let py = y.unwrap_or_else(|| height.sample(p[0], p[1]));
+                    sp.heights.insert(idx, py);
+                }
+                let had_handles = !sp.handles.is_empty();
+                sp.points.insert(idx, p);
+                if had_handles {
+                    let auto = auto_spline_handles(&sp.points, self.kind == ShapeKind::Polygon);
+                    sp.handles.insert(idx, auto[idx]);
+                }
+            }
+            self.rebuild_spline();
+            return;
+        }
         let idx = idx.min(self.points.len());
         if !self.heights.is_empty() || y.is_some() {
             self.ensure_heights(height);
@@ -92,8 +491,23 @@ impl MapShape {
         self.points.insert(idx, p);
     }
 
-    /// Removes vertex `idx`, keeping `heights` aligned.
+    /// Removes editable point `idx`, keeping heights and sampled spline points aligned.
     pub fn remove_point(&mut self, idx: usize) {
+        if self.is_spline() {
+            if let Some(sp) = &mut self.spline {
+                if idx < sp.points.len() {
+                    sp.points.remove(idx);
+                    if idx < sp.heights.len() {
+                        sp.heights.remove(idx);
+                    }
+                    if idx < sp.handles.len() {
+                        sp.handles.remove(idx);
+                    }
+                }
+            }
+            self.rebuild_spline();
+            return;
+        }
         if idx < self.points.len() {
             self.points.remove(idx);
             if idx < self.heights.len() {
@@ -436,6 +850,7 @@ pub fn add_layers(w: &mut World, layers: Vec<RawLayer>) -> (usize, Option<String
         let shapes = l.shapes.into_iter().map(|s| MapShape {
             holes: Vec::new(),
             heights: Vec::new(),
+            spline: None,
             kind: s.kind,
             points: s.points.iter().map(|p| [(p[0] - offset.0) as f32, (p[1] - offset.1) as f32]).collect(),
             attributes: s.attributes,
@@ -572,7 +987,7 @@ mod tests {
     use super::*;
 
     fn square(x: f32) -> MapShape {
-        MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Polygon, points: vec![[x, 0.0], [x + 10.0, 0.0], [x + 10.0, 10.0], [x, 10.0]], attributes: vec![("KIND".into(), "wood".into())] }
+        MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: ShapeKind::Polygon, points: vec![[x, 0.0], [x + 10.0, 0.0], [x + 10.0, 10.0], [x, 10.0]], attributes: vec![("KIND".into(), "wood".into())] }
     }
 
     #[test]
@@ -598,8 +1013,8 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let layer = ShapeLayer { name: "Las 1".into(), visible: true, shapes: vec![
             square(100.0),
-            MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Polyline, points: vec![[1.0, 2.0], [3.0, 4.0], [5.0, 9.0]], attributes: vec![] },
-            MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Point, points: vec![[7.5, 8.5]], attributes: vec![] },
+            MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: ShapeKind::Polyline, points: vec![[1.0, 2.0], [3.0, 4.0], [5.0, 9.0]], attributes: vec![] },
+            MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: ShapeKind::Point, points: vec![[7.5, 8.5]], attributes: vec![] },
         ] };
         let files = write_layer(d.path(), &layer, 200000.0, 0.0).unwrap();
         assert_eq!(files.len(), 3);
@@ -668,5 +1083,48 @@ mod tests {
         assert_eq!(s.heights, vec![50.0, 42.0]);
         s.snap_to_ground();
         assert!(!s.has_heights());
+    }
+
+    #[test]
+    fn spline_shapes_sample_smoothly_and_keep_backwards_compatibility() {
+        let mut poly = square(0.0);
+        assert!(!poly.is_spline());
+        assert!(!serde_json::to_string(&poly).unwrap().contains("spline"));
+
+        poly.convert_to_spline(8);
+        assert!(poly.is_spline());
+        assert_eq!(poly.edit_points().len(), 4);
+        assert_eq!(poly.points.len(), 4 * 8, "closed spline samples 8 segments per control edge");
+        // Sampled curve passes through each control point.
+        assert!((poly.points[0][0] - 0.0).abs() < 1e-4 && (poly.points[0][1] - 0.0).abs() < 1e-4);
+        assert!((poly.points[8][0] - 10.0).abs() < 1e-4 && (poly.points[8][1] - 0.0).abs() < 1e-4);
+        // Midpoint of top edge bows smoothly outward (rounded square).
+        assert!(poly.points[4][1] < -0.5, "rounded edge should curve smoothly: {:?}", poly.points[4]);
+
+        // Open polyline spline ends at the last control point.
+        let mut line = MapShape {
+            kind: ShapeKind::Polyline,
+            points: vec![[0.0, 0.0], [10.0, 10.0], [20.0, 0.0]],
+            attributes: Vec::new(),
+            holes: Vec::new(),
+            heights: Vec::new(),
+            spline: None,
+        };
+        line.convert_to_spline(6);
+        assert_eq!(line.points.len(), 2 * 6 + 1);
+        assert_eq!(*line.points.last().unwrap(), [20.0, 0.0]);
+
+        // Pulling a Bezier handle bends the curve outward and aligns the opposite handle.
+        let before_mid = poly.points[4];
+        poly.set_spline_handle(0, true, [5.0, -8.0], false);
+        assert!(poly.points[4][1] < before_mid[1] - 1.0, "pulled handle should deepen the arc");
+        poly.reset_spline_handles();
+        assert!((poly.points[4][1] - before_mid[1]).abs() < 1e-4);
+
+        // Baking drops control points while keeping the smooth sampled geometry.
+        let sampled_len = poly.points.len();
+        poly.bake_spline();
+        assert!(!poly.is_spline());
+        assert_eq!(poly.points.len(), sampled_len);
     }
 }

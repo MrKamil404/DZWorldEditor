@@ -694,7 +694,7 @@ mod tests {
         let mut w = world();
         let road = |id, x: f32, family: &str| crate::world::RoadRoute { id, name: format!("r{id}"), family: family.into(), points: vec![[x, 20.0], [x, 480.0]], centerline: vec![[x, 20.0], [x, 480.0]], objects: Vec::new(), decks: Vec::new(), terrain_route: false, settings: Default::default(), grade: false, grade_width: 8.0, grade_falloff: 4.0, grading: Default::default(), profile: Vec::new(), modifier: None, parts: Vec::new(), fitted: Vec::new(), method: Default::default() };
         w.routes = vec![road(1, 100.0, "asf2"), road(2, 400.0, "asf2")];
-        let square = |x0: f32, z0: f32, x1: f32, z1: f32| MapShape { kind: ShapeKind::Polygon, points: vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]], attributes: Vec::new(), holes: Vec::new(), heights: Vec::new() };
+        let square = |x0: f32, z0: f32, x1: f32, z1: f32| MapShape { kind: ShapeKind::Polygon, points: vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]], attributes: Vec::new(), holes: Vec::new(), heights: Vec::new(), spline: None };
         w.shape_layers = vec![ShapeLayer { name: "zones".into(), visible: true, shapes: vec![square(50.0, 100.0, 150.0, 400.0), square(80.0, 200.0, 120.0, 300.0)] }];
         let zone = |index| GenTarget::Shape { layer: "zones".into(), index };
         let db = ModelDb::new("Z:/none");
