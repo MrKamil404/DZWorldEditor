@@ -500,11 +500,33 @@ fn set_mission(app: &mut App, m: Option<Mission>, label: &str) {
 }
 
 /// Reads a mission folder into the project; `adapt` makes it the mission of this map.
+/// The imported mission is immediately detached from the source folder (and copied into
+/// `<project>\mission\` when the project is already saved) so the original folder is never
+/// modified.
 pub fn import_from(app: &mut App, dir: std::path::PathBuf, adapt: bool) {
     match Mission::load(&dir) {
         Ok(m) => {
             let Some(doc) = &app.doc else { return };
-            let m = if adapt { mission::templates::adapt(m, &doc.world.meta) } else { m };
+            let map_id = doc.world.meta.map_id.clone();
+            let project_dir = doc.dir.clone();
+            let mut m = if adapt { mission::templates::adapt(m, &doc.world.meta) } else { m };
+            if !map_id.is_empty() {
+                m.name = format!("dayzOffline.{map_id}");
+            }
+            if let Some(pdir) = project_dir {
+                let target = pdir.join(dz_core::project::MISSION_DIR);
+                if let Err(e) = m.write(&target, true, true) {
+                    app.error(format!("{e:#}"));
+                    return;
+                }
+            } else {
+                for f in m.files.values_mut() {
+                    if !matches!(f.data, mission::FileData::Disk) {
+                        f.origin = None;
+                        f.dirty = true;
+                    }
+                }
+            }
             let name = m.name.clone();
             set_mission(app, Some(m), &t("Import mission"));
             app.info(tf("Mission {0} read from {1}", &[&name, &dir.display().to_string()]));

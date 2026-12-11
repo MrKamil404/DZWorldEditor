@@ -285,6 +285,9 @@ pub fn write_backup(w: &World, root: &Path, name: &str, keep: usize, satellite_f
         (None, Some(s)) => share_or_write(earlier("satellite.rgb"), &tmp.join("satellite.rgb"), &s.data)?,
         (None, None) => {}
     }
+    if let Some(m) = &w.mission {
+        m.as_ref().clone().write(&tmp.join(MISSION_DIR), false, false).context("mission")?;
+    }
     let done = root.join(name);
     std::fs::rename(&tmp, &done)?;
     let all = backups_in(root);

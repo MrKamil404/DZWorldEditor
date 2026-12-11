@@ -419,6 +419,8 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui) {
                 ui.separator();
                 if ui.add_enabled(has, egui::Button::new(icons::with(icons::FLOPPY_DISK, &t("Save"))).shortcut_text(keys.text(Action::Save))).clicked() { ui.close_menu(); app.request_save(None, false); }
                 if ui.add_enabled(has, egui::Button::new(icons::with(icons::FLOPPY_DISK_BACK, &t("Save as..."))).shortcut_text(keys.text(Action::SaveAs))).clicked() { ui.close_menu(); app.save_as(); }
+                let has_dir = app.doc.as_ref().is_some_and(|d| d.dir.is_some());
+                if ui.add_enabled(has_dir, egui::Button::new(icons::with(icons::FOLDER_OPEN, &t("Open project folder")))).clicked() { ui.close_menu(); app.open_project_folder(); }
                 ui.separator();
                 ui.menu_button(icons::with(icons::DOWNLOAD_SIMPLE, &t("Import")), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); 
                     if ui.button(t("Terrain Builder or built map folder...")).clicked() { ui.close_menu(); app.import_folder(); }
@@ -4641,6 +4643,21 @@ fn map_config_window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
     let before = doc.world.meta.clone();
     let size = doc.world.meta.size_m();
     let mut copied = false;
+    let preview_key = (
+        doc.history.revision,
+        doc.world.holes_rev,
+        doc.world.keypoints.len(),
+        doc.world.layers.len(),
+        doc.world.mission.is_some(),
+        doc.world.road_net.edges.len(),
+    );
+    if app.map_cfg_preview.as_ref().is_none_or(|(k, _, _, _)| *k != preview_key) {
+        let text = dz_core::export::world_config_text(&doc.world, Some(app.db.root()), false);
+        let braces = text.matches('{').count() as i64 - text.matches('}').count() as i64;
+        let lines: Vec<String> = text.lines().map(|l| l.replace('\t', "    ")).collect();
+        app.map_cfg_preview = Some((preview_key, lines, text, braces));
+    }
+    let map_cfg_preview = &app.map_cfg_preview;
     let title = t("Map config");
     crate::theme::PopupWindow::new(egui::Id::new("map_config_window"), &title)
         .default_size([980.0, 620.0])
@@ -4913,19 +4930,24 @@ fn map_config_window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                 ui.strong("world\\config.cpp");
                 if ui.button(icons::with(icons::COPY, &t("Copy"))).clicked() { copied = true; }
             });
-            let mut text = dz_core::export::world_config_text(&doc.world, Some(app.db.root()), false);
-            if copied { ui.ctx().copy_text(text.clone()); }
-            let braces = text.matches('{').count() as i64 - text.matches('}').count() as i64;
-            if braces != 0 {
-                ui.colored_label(theme::pal().danger, tf("The braces do not pair up ({0}); check the extra lines.", &[&braces.to_string()]));
+            if let Some((_, lines, full_text, braces)) = map_cfg_preview {
+                if copied { ui.ctx().copy_text(full_text.clone()); }
+                if *braces != 0 {
+                    ui.colored_label(theme::pal().danger, tf("The braces do not pair up ({0}); check the extra lines.", &[&braces.to_string()]));
+                }
+                let row_h = ui.text_style_height(&egui::TextStyle::Monospace).max(14.0);
+                egui::ScrollArea::both().id_salt("cfg_preview").auto_shrink([false, false]).show_rows(ui, row_h, lines.len(), |ui, range| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for i in range {
+                        ui.add(egui::Label::new(egui::RichText::new(&lines[i]).monospace()).wrap_mode(egui::TextWrapMode::Extend));
+                    }
+                });
             }
-            egui::ScrollArea::both().id_salt("cfg_preview").auto_shrink([false, false]).show(ui, |ui| {
-                ui.add(egui::TextEdit::multiline(&mut text).code_editor().interactive(false).desired_width(f32::INFINITY));
-            });
         });
     });
     if doc.world.meta != before {
         doc.history.revision += 1;
+        app.map_cfg_preview = None;
     }
     if let Some(use_cfg) = preview_action {
         if use_cfg {

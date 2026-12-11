@@ -536,6 +536,7 @@ pub struct App {
     map_cfg_assets_rx: Option<Receiver<models::MapConfigAssets>>,
     pub map_cfg_asset_status: models::MapConfigAssetStatus,
     pub map_cfg_ocean_nice: Option<dz_core::world_preview::OceanMaterial>,
+    pub map_cfg_preview: Option<((u64, u32, usize, usize, bool, usize), Vec<String>, String, i64)>,
     pub map_cfg_ocean_storm: Option<dz_core::world_preview::OceanMaterial>,
     /// The map check and its window.
     pub check: crate::map_check::MapCheck,
@@ -857,7 +858,7 @@ impl App {
         let mut app = Self {
             ctx, db, loader, thumbs, updater, surfaces,
             assets: Arc::new(AssetIndex::default()), assets_rx: None,
-            doc: None, renderer: Default::default(), layer_rx: None, layer_averages: Vec::new(), map_cfg_assets_key: Default::default(), map_cfg_assets_rx: None, map_cfg_asset_status: Default::default(), map_cfg_ocean_nice: None, map_cfg_ocean_storm: None, check: Default::default(), shown_game_surfaces: false, goto: Default::default(), find: Default::default(), bulk: Default::default(), palette: Default::default(), asked_action: None, measure: Default::default(), stamps: Default::default(), time_of_day: 10.0, overcast: 0.2, flow_key: 0, flow_at: None, density_rev: u64::MAX, layer_thumbs: Vec::new(),
+            doc: None, renderer: Default::default(), layer_rx: None, layer_averages: Vec::new(), map_cfg_assets_key: Default::default(), map_cfg_assets_rx: None, map_cfg_asset_status: Default::default(), map_cfg_ocean_nice: None, map_cfg_ocean_storm: None, map_cfg_preview: None, check: Default::default(), shown_game_surfaces: false, goto: Default::default(), find: Default::default(), bulk: Default::default(), palette: Default::default(), asked_action: None, measure: Default::default(), stamps: Default::default(), time_of_day: 10.0, overcast: 0.2, flow_key: 0, flow_at: None, density_rev: u64::MAX, layer_thumbs: Vec::new(),
             road_catalog: Arc::new(Vec::new()), road_families: Vec::new(), road_rx: None,
             mode: Mode::Select, gizmo: Gizmo::Move, gizmo_local: false, view_mode: ViewMode::Perspective,
             shading3: Shading::Lit, shading2: Shading::Lit, wireframe: false, show_objects: true, show_grass: true, show_proxies: false, proxies: Default::default(), show_shadows: true, surface_catalog, step_sounds, surface_edit: None, material_edit: None, last_click: None, clutter_layers: Vec::new(), clutter_models: Vec::new(), show_water: true, show_lines: true, show_road_markers: true,
@@ -909,6 +910,7 @@ impl App {
         self.rescan_assets();
         self.scan_roads();
         self.map_cfg_assets_key = Default::default();
+        self.map_cfg_preview = None;
         self.sync_map_config_assets();
     }
 
@@ -1963,6 +1965,7 @@ impl App {
         self.map_cfg_assets_rx = None;
         self.map_cfg_asset_status = Default::default();
         self.map_cfg_ocean_nice = None;
+        self.map_cfg_preview = None;
         self.map_cfg_ocean_storm = None;
         self.detail_center = [f32::MIN, f32::MIN];
         self.selection.clear();
@@ -4332,6 +4335,13 @@ impl App {
 
     pub fn open_folder(&self, p: &Path) {
         let _ = std::process::Command::new("explorer").arg(p).spawn();
+    }
+
+    pub fn open_project_folder(&mut self) {
+        match self.doc.as_ref().and_then(|d| d.dir.clone()) {
+            Some(dir) => self.open_folder(&dir),
+            None => self.warn(t("Save the project first")),
+        }
     }
 
     pub fn sync_language(&mut self, code: &str) {

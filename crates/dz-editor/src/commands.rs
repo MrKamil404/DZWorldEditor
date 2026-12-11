@@ -49,6 +49,7 @@ pub const MENUS: &[Command] = &[
     command("File", icons::GLOBE_HEMISPHERE_EAST, "New project from a real place...", always, |a| a.dialog = crate::panels::real_place_dialog()),
     command("File", icons::SLIDERS_HORIZONTAL, "Project settings...", project, |a| a.dialog = Dialog::ProjectSettings),
     command("File", icons::FILE_CODE, "Map config...", project, |a| a.dialog = Dialog::MapConfig),
+    command("File", icons::FOLDER_OPEN, "Open project folder", |a| a.doc.as_ref().is_some_and(|d| d.dir.is_some()), |a| a.open_project_folder()),
     command("Import", icons::DOWNLOAD_SIMPLE, "Terrain Builder or built map folder...", always, |a| a.import_folder()),
     command("Import", icons::DOWNLOAD_SIMPLE, "WRP world...", always, |a| a.import_wrp()),
     command("Export", icons::EXPORT, "All files...", project, |a| exporting::open(a, None)),
