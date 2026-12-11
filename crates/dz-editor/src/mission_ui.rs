@@ -2965,10 +2965,18 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
         }
         true
     }).map(|(i, _)| i).collect();
+    let row_of = |i: usize| -> &mission::ce::TypeRow {
+        let r = &rows[i].2;
+        if merged_view {
+            eff_map.get(&r.name.to_ascii_lowercase()).map(|e| &e.row).unwrap_or(r)
+        } else {
+            r
+        }
+    };
     if let Some((col, asc)) = app.mission.type_sort {
         shown.sort_by(|&a, &b| {
-            let ra = &rows[a].2;
-            let rb = &rows[b].2;
+            let ra = row_of(a);
+            let rb = row_of(b);
             let ord = match col {
                 0 => ra.name.to_ascii_lowercase().cmp(&rb.name.to_ascii_lowercase()),
                 1 => ra.nominal.unwrap_or(-1).cmp(&rb.nominal.unwrap_or(-1)),
@@ -2989,7 +2997,7 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
     }
     let sel_n = app.mission.type_sel.len();
     let (sum_nom, sum_min): (i64, i64) = shown.iter().fold((0, 0), |(sn, sm), &i| {
-        let r = &rows[i].2;
+        let r = row_of(i);
         (sn + r.nominal.unwrap_or(0).max(0), sm + r.min.unwrap_or(0).max(0))
     });
     let any_filter = !app.mission.type_filter.is_empty()

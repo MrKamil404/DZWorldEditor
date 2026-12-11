@@ -386,13 +386,17 @@ impl ClassIndex {
         self.inherited_list(class, |e| e.attachments.as_ref())
     }
 
-    /// Lower-case `magazines[]` class names a weapon takes (empty when not in `CfgWeapons`).
+    /// `magazines[]` class names a weapon takes (empty when not in `CfgWeapons`), preserving
+    /// canonical class casing when known in the index.
     pub fn weapon_magazines(&self, class: &str) -> Vec<String> {
         let is_weapon = self.classes.get(&class.to_ascii_lowercase()).is_some_and(|e| e.root == Some(1));
         if !is_weapon {
             return Vec::new();
         }
         self.inherited_list(class, |e| e.magazines.as_ref())
+            .into_iter()
+            .map(|m| self.classes.get(&m).map(|e| e.name.clone()).unwrap_or(m))
+            .collect()
     }
 
     /// `Some(true)` if `item` fits an attachment slot or magazine well of `holder`,
@@ -404,8 +408,7 @@ impl ClassIndex {
         if holder_slots.is_empty() && mags.is_empty() {
             return None;
         }
-        let item_low = item.to_ascii_lowercase();
-        if mags.iter().any(|m| m == &item_low) {
+        if mags.iter().any(|m| m.eq_ignore_ascii_case(item)) {
             return Some(true);
         }
         let item_slots = self.slots_of(item);
@@ -575,6 +578,7 @@ class CfgMagazines {
         assert_eq!(idx.item_fits_holder("AKM", "Apple"), Some(false));
         assert_eq!(idx.item_fits_holder("Apple", "KobraOptic"), None);
         assert_eq!(idx.classes_for_slot("weaponOpticsAK"), vec!["KobraOptic"]);
+        assert_eq!(idx.weapon_magazines("AKM"), vec!["Mag_AKM_30Rnd"]);
     }
 
     /// Reads the configs of the work drive when `DZWE_WORK_DRIVE` names it.

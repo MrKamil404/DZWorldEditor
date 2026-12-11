@@ -807,7 +807,7 @@ fn items_editor(
                     let sub_holder = it.name.clone();
                     for (sbi, sub) in it.blocks.iter_mut().enumerate() {
                         let sub_odds = spawnables::item_odds(&sub.items, sub.chance.unwrap_or(1.0));
-                        ui.label(RichText::new(format!("  ↳ <{}> ({} items)", sub.kind.tag(), sub.items.len())).small().color(theme::pal().text_dim));
+                        ui.label(RichText::new(format!("  ↳ <{}> ({})", sub.kind.tag(), tf("{0} items", &[&sub.items.len().to_string()]))).small().color(theme::pal().text_dim));
                         items_editor(ui, &sub_holder, &mut sub.items, &sub_odds, sub.kind, classes, assets, thumbs, slot_picks, _cargo_presets, att_presets, salt_base * 31 + sbi + 1);
                     }
                 });

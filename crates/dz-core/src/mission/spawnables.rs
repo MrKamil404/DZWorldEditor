@@ -401,9 +401,11 @@ pub fn merge_spawnable_type(m: &Mission, type_name: &str) -> Option<SpwRow> {
             None => acc = Some(row),
             Some(cur) => {
                 cur.name = row.name;
-                if row.hoarder || row.unique {
-                    cur.hoarder = row.hoarder;
-                    cur.unique = row.unique;
+                if row.hoarder {
+                    cur.hoarder = true;
+                }
+                if row.unique {
+                    cur.unique = true;
                 }
                 if row.damage.is_some() {
                     cur.damage = row.damage;
@@ -903,5 +905,12 @@ mod tests {
         let extracted = merge_spawnable_type(&m, "Bag").unwrap();
         assert_eq!(extracted.blocks[0].preset, "Fruit2");
         assert!(extracted.blocks[0].items.is_empty());
+
+        // Merging a second file with only <unique/> must not clear <hoarder/> from the first.
+        m.put("cfgspawnabletypes.xml", super::super::FileData::Xml(xml::parse(br#"<spawnabletypes><type name="Crate"><hoarder/></type></spawnabletypes>"#).unwrap()));
+        crate::mission::ce::add_ce_file(&mut m, "custom", "spw_override.xml", "spawnabletypes", "spawnabletypes");
+        m.put("custom/spw_override.xml", super::super::FileData::Xml(xml::parse(br#"<spawnabletypes><type name="Crate"><unique/></type></spawnabletypes>"#).unwrap()));
+        let crate_merged = merge_spawnable_type(&m, "Crate").unwrap();
+        assert!(crate_merged.hoarder && crate_merged.unique);
     }
 }

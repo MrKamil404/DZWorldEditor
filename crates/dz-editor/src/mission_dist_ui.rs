@@ -142,22 +142,6 @@ pub fn draw_overlay(app: &App, painter: &egui::Painter, v: &crate::camera::View)
 pub fn tab(app: &mut App, ui: &mut egui::Ui) {
     let classes = class_index(app);
     let thumbs = app.thumbs.handle();
-    let type_entries: Vec<(String, String, Option<i64>)> = {
-        let mut seen = std::collections::HashSet::new();
-        let mut v: Vec<(String, String, Option<i64>)> = type_rows(app)
-            .into_iter()
-            .filter_map(|(_, _, r)| {
-                let low = r.name.to_ascii_lowercase();
-                if seen.insert(low) {
-                    Some((r.name, r.category.first().cloned().unwrap_or_default(), r.nominal))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        v.sort_by(|a, b| a.0.cmp(&b.0));
-        v
-    };
     let Some(m) = mission(app) else { return };
     let value_names = m.limits("valueflags");
 
@@ -213,6 +197,22 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui) {
         .is_none_or(|rep| !app.mission.dist_type.trim().eq_ignore_ascii_case(&rep.type_name));
 
     if typing_new {
+        let type_entries: Vec<(String, String, Option<i64>)> = {
+            let mut seen = std::collections::HashSet::new();
+            let mut v: Vec<(String, String, Option<i64>)> = type_rows(app)
+                .into_iter()
+                .filter_map(|(_, _, r)| {
+                    let low = r.name.to_ascii_lowercase();
+                    if seen.insert(low) {
+                        Some((r.name, r.category.first().cloned().unwrap_or_default(), r.nominal))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            v.sort_by(|a, b| a.0.cmp(&b.0));
+            v
+        };
         let needle = app.mission.dist_type.trim().to_ascii_lowercase();
         let mut prefix_hits: Vec<&(String, String, Option<i64>)> = Vec::new();
         let mut sub_hits: Vec<&(String, String, Option<i64>)> = Vec::new();

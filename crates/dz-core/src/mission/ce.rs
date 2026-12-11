@@ -733,7 +733,8 @@ pub const ECONOMY_SECTIONS: [(&str, &str); 8] = [
 /// Makes `<folder>/<name>` with an empty `<root>` and adds it to `cfgeconomycore.xml` as a
 /// file of `kind` (`types`, `events`, `spawnabletypes`, ...). Hands back the undo.
 pub fn add_ce_file(m: &mut Mission, folder: &str, name: &str, kind: &str, root: &str) -> Vec<super::MissionEdit> {
-    let rel = format!("{folder}/{name}");
+    let folder = folder.trim().trim_matches('/');
+    let rel = if folder.is_empty() { name.to_string() } else { format!("{folder}/{name}") };
     let mut edits = Vec::new();
     if m.file(&rel).is_none() {
         edits.push(super::file_edit(m, &rel.clone(), |m| m.put(&rel, super::FileData::Xml(super::xml::XmlDoc::new(Element::new(root))))));
@@ -1397,6 +1398,12 @@ mod tests {
         remove_ce_file(&mut m, "custom/extra_msg.xml", true);
         assert!(!m.ce_files("messages").contains(&"custom/extra_msg.xml".to_string()));
         assert!(m.file("custom/extra_msg.xml").is_none());
+
+        // Empty folder must not produce a leading slash or duplicate entry.
+        m.put("root_spw.xml", super::super::FileData::Xml(xml::parse(b"<spawnabletypes/>").unwrap()));
+        add_ce_file(&mut m, "", "root_spw.xml", "spawnabletypes", "spawnabletypes");
+        assert!(m.file("/root_spw.xml").is_none());
+        assert!(m.file("root_spw.xml").is_some());
     }
 
     #[test]
