@@ -11,6 +11,12 @@ struct ClassInfo {
     parent: Option<String>,
     model: Option<String>,
     scope: Option<i32>,
+    /// `0` = CfgVehicles, `1` = CfgWeapons, `2` = CfgMagazines.
+    root: Option<u8>,
+    display_name: Option<String>,
+    inventory_slot: Option<Vec<String>>,
+    attachments: Option<Vec<String>>,
+    magazines: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -19,6 +25,8 @@ pub struct ClassIndex {
     classes: HashMap<String, ClassInfo>,
     /// Class names by the model they show (normalised path), filled by `finish`.
     by_model: HashMap<String, Vec<String>>,
+    /// Public class names (`scope >= 2`) by lower-case `inventorySlot` name, filled by `finish`.
+    by_slot: HashMap<String, Vec<String>>,
     pub files: usize,
 }
 
@@ -27,8 +35,60 @@ fn norm_model(m: &str) -> String {
     if n.ends_with(".p3d") || n.is_empty() { n } else { format!("{n}.p3d") }
 }
 
+fn parse_config_string(bytes: &[u8], text: &str, start: usize) -> (String, usize) {
+    let mut i = start + 1;
+    let mut out = String::new();
+    while i < bytes.len() {
+        if bytes[i] == b'"' {
+            if bytes.get(i + 1) == Some(&b'"') {
+                out.push('"');
+                i += 2;
+                continue;
+            }
+            return (out, i + 1);
+        }
+        let ch = text[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (out, bytes.len())
+}
+
+fn parse_config_list(bytes: &[u8], text: &str, start: usize) -> (Vec<String>, usize) {
+    let mut i = start;
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let mut items = Vec::new();
+    if bytes.get(i) == Some(&b'{') {
+        i += 1;
+        while i < bytes.len() && bytes[i] != b'}' {
+            if bytes[i] == b'"' {
+                let (s, next) = parse_config_string(bytes, text, i);
+                let low = s.trim().to_ascii_lowercase();
+                if !low.is_empty() {
+                    items.push(low);
+                }
+                i = next;
+            } else {
+                i += 1;
+            }
+        }
+        while i < bytes.len() && bytes[i] != b';' {
+            i += 1;
+        }
+        return (items, i);
+    }
+    let end = text[i..].find(';').map(|e| i + e).unwrap_or(bytes.len());
+    let val = text[i..end].trim().trim_matches('"').to_ascii_lowercase();
+    if !val.is_empty() {
+        items.push(val);
+    }
+    (items, end)
+}
+
 impl ClassIndex {
-    /// Reads the classes of `CfgVehicles` from the text of a config.
+    /// Reads the classes of `CfgVehicles`, `CfgWeapons` and `CfgMagazines` from the text of a config.
     pub fn add_config(&mut self, text: &str) {
         let text = crate::layers_cfg::strip_comments(text);
         let b = text.as_bytes();
@@ -80,10 +140,12 @@ impl ClassIndex {
                     if !prev_ok {
                         continue;
                     }
-                    let in_root = matches!(
-                        stack.first().and_then(|s| s.as_deref()),
-                        Some("cfgvehicles" | "cfgweapons" | "cfgmagazines")
-                    );
+                    let root_idx = match stack.first().and_then(|s| s.as_deref()) {
+                        Some("cfgvehicles") => Some(0u8),
+                        Some("cfgweapons") => Some(1u8),
+                        Some("cfgmagazines") => Some(2u8),
+                        _ => None,
+                    };
                     if w == "class" {
                         let k = skip_ws(i);
                         let (name, k) = word(k);
@@ -102,28 +164,67 @@ impl ClassIndex {
                         if b.get(k) == Some(&b'{') {
                             pending = Some(lower.clone());
                             // Only the classes right inside CfgVehicles/CfgWeapons/CfgMagazines are objects/items.
-                            if in_root && stack.len() == 1 {
+                            if let (Some(r), 1) = (root_idx, stack.len()) {
                                 let e = self.classes.entry(lower).or_insert_with(|| ClassInfo { name: name.clone(), ..Default::default() });
+                                e.root.get_or_insert(r);
                                 if parent.is_some() {
                                     e.parent = parent;
                                 }
                             }
                         }
-                    } else if (w == "model" || w == "scope") && in_root && stack.len() == 2 {
-                        let k = skip_ws(i);
-                        if b.get(k) != Some(&b'=') {
+                    } else if root_idx.is_some() && stack.len() == 2 {
+                        let wl = w.to_ascii_lowercase();
+                        if !matches!(wl.as_str(), "model" | "scope" | "displayname" | "inventoryslot" | "attachments" | "magazines") {
                             continue;
                         }
-                        let k = skip_ws(k + 1);
-                        let end = text[k..].find(';').map(|e| k + e).unwrap_or(b.len());
-                        let value = text[k..end].trim().trim_matches('"').to_string();
-                        i = end;
-                        if let Some(Some(cls)) = stack.last() {
-                            if let Some(e) = self.classes.get_mut(cls) {
-                                if w == "model" {
-                                    e.model = Some(value);
-                                } else {
-                                    e.scope = value.parse().ok();
+                        let mut k = skip_ws(i);
+                        if b.get(k) == Some(&b'[') && b.get(k + 1) == Some(&b']') {
+                            k = skip_ws(k + 2);
+                        }
+                        let append = b.get(k) == Some(&b'+') && b.get(k + 1) == Some(&b'=');
+                        if append {
+                            k += 2;
+                        } else if b.get(k) == Some(&b'=') {
+                            k += 1;
+                        } else {
+                            continue;
+                        }
+                        k = skip_ws(k);
+                        if matches!(wl.as_str(), "inventoryslot" | "attachments" | "magazines") {
+                            let (list, end) = parse_config_list(b, &text, k);
+                            i = end;
+                            if let Some(Some(cls)) = stack.last() {
+                                if let Some(e) = self.classes.get_mut(cls) {
+                                    let slot = match wl.as_str() {
+                                        "inventoryslot" => &mut e.inventory_slot,
+                                        "attachments" => &mut e.attachments,
+                                        _ => &mut e.magazines,
+                                    };
+                                    if append {
+                                        slot.get_or_insert_with(Vec::new).extend(list);
+                                    } else {
+                                        *slot = Some(list);
+                                    }
+                                }
+                            }
+                        } else {
+                            let (value, end) = if b.get(k) == Some(&b'"') {
+                                let (s, next) = parse_config_string(b, &text, k);
+                                let end = text[next..].find(';').map(|e| next + e).unwrap_or(b.len());
+                                (s, end)
+                            } else {
+                                let end = text[k..].find(';').map(|e| k + e).unwrap_or(b.len());
+                                (text[k..end].trim().trim_matches('"').to_string(), end)
+                            };
+                            i = end;
+                            if let Some(Some(cls)) = stack.last() {
+                                if let Some(e) = self.classes.get_mut(cls) {
+                                    match wl.as_str() {
+                                        "model" => e.model = Some(value),
+                                        "scope" => e.scope = value.parse().ok(),
+                                        "displayname" => e.display_name = Some(value),
+                                        _ => {}
+                                    }
                                 }
                             }
                         }
@@ -172,6 +273,21 @@ impl ClassIndex {
                 if v.scope.is_some() {
                     e.scope = v.scope;
                 }
+                if v.root.is_some() {
+                    e.root = v.root;
+                }
+                if v.display_name.is_some() {
+                    e.display_name = v.display_name;
+                }
+                if v.inventory_slot.is_some() {
+                    e.inventory_slot = v.inventory_slot;
+                }
+                if v.attachments.is_some() {
+                    e.attachments = v.attachments;
+                }
+                if v.magazines.is_some() {
+                    e.magazines = v.magazines;
+                }
             }
         }
         idx.finish();
@@ -193,17 +309,30 @@ impl ClassIndex {
         Self::scan(&dirs)
     }
 
-    /// Fills the lookup by model, the inherited models included.
+    /// Fills the lookup by model and by inventory slot, the inherited values included.
     pub fn finish(&mut self) {
         self.by_model.clear();
+        self.by_slot.clear();
         let names: Vec<String> = self.classes.keys().cloned().collect();
-        for n in names {
-            if let Some(m) = self.model_of(&n) {
-                self.by_model.entry(m).or_default().push(n);
+        for n in &names {
+            if let Some(m) = self.model_of(n) {
+                self.by_model.entry(m).or_default().push(n.clone());
+            }
+            if let Some(e) = self.classes.get(n) {
+                if self.scope_of(e).is_some_and(|s| s >= 2) {
+                    let display = e.name.clone();
+                    for slot in self.slots_of(n) {
+                        self.by_slot.entry(slot).or_default().push(display.clone());
+                    }
+                }
             }
         }
         for v in self.by_model.values_mut() {
             v.sort();
+        }
+        for v in self.by_slot.values_mut() {
+            v.sort();
+            v.dedup();
         }
     }
 
@@ -212,6 +341,80 @@ impl ClassIndex {
     }
     pub fn is_empty(&self) -> bool {
         self.classes.is_empty()
+    }
+
+    pub fn is_known(&self, class: &str) -> bool {
+        self.classes.contains_key(&class.to_ascii_lowercase())
+    }
+
+    pub fn is_public(&self, class: &str) -> bool {
+        self.classes.get(&class.to_ascii_lowercase()).is_some_and(|e| self.scope_of(e).is_some_and(|s| s >= 2))
+    }
+
+    pub fn display_name(&self, class: &str) -> Option<&str> {
+        let mut c = class.to_ascii_lowercase();
+        for _ in 0..24 {
+            let e = self.classes.get(&c)?;
+            if let Some(d) = e.display_name.as_deref().filter(|s| !s.trim().is_empty()) {
+                return Some(d);
+            }
+            c = e.parent.clone()?;
+        }
+        None
+    }
+
+    fn inherited_list(&self, class: &str, pick: fn(&ClassInfo) -> Option<&Vec<String>>) -> Vec<String> {
+        let mut c = class.to_ascii_lowercase();
+        for _ in 0..24 {
+            let Some(e) = self.classes.get(&c) else { break };
+            if let Some(list) = pick(e) {
+                return list.clone();
+            }
+            let Some(p) = e.parent.as_ref() else { break };
+            c = p.clone();
+        }
+        Vec::new()
+    }
+
+    /// Lower-case `inventorySlot` names the item fits.
+    pub fn slots_of(&self, class: &str) -> Vec<String> {
+        self.inherited_list(class, |e| e.inventory_slot.as_ref())
+    }
+
+    /// Lower-case `attachments[]` slot names the holder class offers.
+    pub fn holder_slots(&self, class: &str) -> Vec<String> {
+        self.inherited_list(class, |e| e.attachments.as_ref())
+    }
+
+    /// Lower-case `magazines[]` class names a weapon takes (empty when not in `CfgWeapons`).
+    pub fn weapon_magazines(&self, class: &str) -> Vec<String> {
+        let is_weapon = self.classes.get(&class.to_ascii_lowercase()).is_some_and(|e| e.root == Some(1));
+        if !is_weapon {
+            return Vec::new();
+        }
+        self.inherited_list(class, |e| e.magazines.as_ref())
+    }
+
+    /// `Some(true)` if `item` fits an attachment slot or magazine well of `holder`,
+    /// `Some(false)` if `holder` defines slots/magazines and `item` fits none,
+    /// `None` if `holder` has no attachment slots or magazines in config.
+    pub fn item_fits_holder(&self, holder: &str, item: &str) -> Option<bool> {
+        let holder_slots = self.holder_slots(holder);
+        let mags = self.weapon_magazines(holder);
+        if holder_slots.is_empty() && mags.is_empty() {
+            return None;
+        }
+        let item_low = item.to_ascii_lowercase();
+        if mags.iter().any(|m| m == &item_low) {
+            return Some(true);
+        }
+        let item_slots = self.slots_of(item);
+        Some(item_slots.iter().any(|s| holder_slots.contains(s)))
+    }
+
+    /// Every public (`scope >= 2`) class that fits `slot_lower`, sorted.
+    pub fn classes_for_slot(&self, slot_lower: &str) -> Vec<String> {
+        self.by_slot.get(&slot_lower.to_ascii_lowercase()).cloned().unwrap_or_default()
     }
 
     /// The model a class shows, looked up through its parents; a normalised path.
@@ -342,6 +545,36 @@ class CfgModels { class Wreck_BMP2 { sections[] = {"a"}; }; };
         assert_eq!(idx.classes_for_model("DZ\\structures\\Wrecks\\Vehicles\\Wreck_BMP2.p3d", true), vec!["StaticObj_Wreck_BMP2_DE", "StaticObj_Wreck_BMP2"]);
         assert_eq!(idx.classes_for_model("dz/structures/wrecks/vehicles/wreck_v3s.p3d", false)[0], "Land_Wreck_V3S_DE");
         assert_eq!(guess_stem("StaticObj_Wreck_Decal_Small2_DE"), "wreck_decal_small2");
+    }
+
+    #[test]
+    fn slots_and_compatibility() {
+        const SLOT_CFG: &str = r#"
+class CfgWeapons {
+    class Rifle_Base { scope = 0; attachments[] = {"weaponOpticsAK"}; };
+    class AKM : Rifle_Base { scope = 2; magazines[] = {"Mag_AKM_30Rnd"}; displayName = "AKM"; };
+};
+class CfgVehicles {
+    class Inventory_Base { scope = 0; };
+    class KobraOptic : Inventory_Base { scope = 2; inventorySlot[] = {"weaponOpticsAK"}; };
+    class Apple : Inventory_Base { scope = 2; };
+};
+class CfgMagazines {
+    class Magazine_Base { scope = 0; };
+    class Mag_AKM_30Rnd : Magazine_Base { scope = 2; };
+};
+"#;
+        let mut idx = ClassIndex::default();
+        idx.add_config(SLOT_CFG);
+        idx.finish();
+        assert!(idx.is_public("AKM"));
+        assert!(!idx.is_public("Rifle_Base"));
+        assert_eq!(idx.display_name("AKM"), Some("AKM"));
+        assert_eq!(idx.item_fits_holder("AKM", "KobraOptic"), Some(true));
+        assert_eq!(idx.item_fits_holder("AKM", "Mag_AKM_30Rnd"), Some(true));
+        assert_eq!(idx.item_fits_holder("AKM", "Apple"), Some(false));
+        assert_eq!(idx.item_fits_holder("Apple", "KobraOptic"), None);
+        assert_eq!(idx.classes_for_slot("weaponOpticsAK"), vec!["KobraOptic"]);
     }
 
     /// Reads the configs of the work drive when `DZWE_WORK_DRIVE` names it.

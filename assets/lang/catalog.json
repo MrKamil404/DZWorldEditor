@@ -19428,5 +19428,580 @@
   "pl": "Wklej ustawienia typu",
   "de": "Typeinstellungen einfügen",
   "ru": "Вставить настройки типа"
+ },
+ "{0} already exists in {1} (this entry will override or duplicate it).": {
+  "pl": "{0} już istnieje w {1} (ten wpis go nadpisze lub zduplikuje).",
+  "de": "{0} existiert bereits in {1} (dieser Eintrag überschreibt oder dupliziert ihn).",
+  "ru": "{0} уже есть в {1} (эта запись перезапишет или продублирует его)."
+ },
+ "{0} files updated": {
+  "pl": "Zaktualizowano plików: {0}",
+  "de": "{0} Dateien aktualisiert",
+  "ru": "Обновлено файлов: {0}"
+ },
+ "{0} matching sources": {
+  "pl": "Pasujących źródeł: {0}",
+  "de": "{0} passende Quellen",
+  "ru": "Подходящих источников: {0}"
+ },
+ "{0} points, {1} heatmap cells": {
+  "pl": "Punktów: {0}, komórek mapy ciepła: {1}",
+  "de": "{0} Punkte, {1} Heatmap-Zellen",
+  "ru": "Точек: {0}, ячеек теплокарты: {1}"
+ },
+ "{0} was not found in types.xml.": {
+  "pl": "Nie znaleziono {0} w types.xml.",
+  "de": "{0} wurde in types.xml nicht gefunden.",
+  "ru": "{0} не найден в types.xml."
+ },
+ "Active": {
+  "pl": "Aktywne",
+  "de": "Aktiv",
+  "ru": "Активно"
+ },
+ "Add attachments block": {
+  "pl": "Dodaj blok dodatków",
+  "de": "Attachments-Block hinzufügen",
+  "ru": "Добавить блок обвесов"
+ },
+ "Add by slot...": {
+  "pl": "Dodaj po slocie...",
+  "de": "Nach Slot hinzufügen...",
+  "ru": "Добавить по слоту..."
+ },
+ "Add cargo block": {
+  "pl": "Dodaj blok cargo",
+  "de": "Cargo-Block hinzufügen",
+  "ru": "Добавить блок груза"
+ },
+ "Add delta": {
+  "pl": "Dodaj różnicę",
+  "de": "Delta anwenden",
+  "ru": "Прибавить дельту"
+ },
+ "Add item": {
+  "pl": "Dodaj przedmiot",
+  "de": "Item hinzufügen",
+  "ru": "Добавить предмет"
+ },
+ "Analyze": {
+  "pl": "Analizuj",
+  "de": "Analysieren",
+  "ru": "Анализ"
+ },
+ "Bulk edit": {
+  "pl": "Edycja zbiorcza",
+  "de": "Stapelbearbeitung",
+  "ru": "Массовая правка"
+ },
+ "Bulk spawnables": {
+  "pl": "Zbiorcza edycja spawnables",
+  "de": "Stapelbearbeitung Spawnables",
+  "ru": "Массовая правка spawnables"
+ },
+ "Chance ×": {
+  "pl": "Szansa ×",
+  "de": "Chance ×",
+  "ru": "Шанс ×"
+ },
+ "Child inherits event deloot / dynamic loot table.": {
+  "pl": "Potomek dziedziczy deloot wydarzenia / tabelę dynamicznego łupu.",
+  "de": "Kind erbt das Event-deloot / dynamische Beutetabelle.",
+  "ru": "Потомок наследует deloot события / таблицу динамического лута."
+ },
+ "Clear damage": {
+  "pl": "Usuń damage",
+  "de": "Damage entfernen",
+  "ru": "Очистить damage"
+ },
+ "Clusters": {
+  "pl": "Klastry",
+  "de": "Cluster",
+  "ru": "Кластеры"
+ },
+ "Create CE file": {
+  "pl": "Utwórz plik CE",
+  "de": "CE-Datei erstellen",
+  "ru": "Создать файл CE"
+ },
+ "Delete spawnable": {
+  "pl": "Usuń spawnable",
+  "de": "Spawnable löschen",
+  "ru": "Удалить spawnable"
+ },
+ "deloot=1 (dynamic events only; building spawns skipped).": {
+  "pl": "deloot=1 (tylko wydarzenia dynamiczne; spawny w budynkach pominięte).",
+  "de": "deloot=1 (nur dynamische Events; Gebäudespawns übersprungen).",
+  "ru": "deloot=1 (только динамические события; спавны в зданиях пропущены)."
+ },
+ "Distribution": {
+  "pl": "Rozkład łupu",
+  "de": "Verteilung",
+  "ru": "Распределение"
+ },
+ "Distribution overlay": {
+  "pl": "Nakładka rozkładu łupu",
+  "de": "Verteilungs-Overlay",
+  "ru": "Слой распределения лута"
+ },
+ "Does not fit any attachment or magazine slot of holder": {
+  "pl": "Nie pasuje do żadnego slotu dodatków ani magazynka tego przedmiotu",
+  "de": "Passt in keinen Aufsatz- oder Magazin-Slot des Trägers",
+  "ru": "Не подходит ни к одному слоту обвесов или магазинов"
+ },
+ "Edit spawnable": {
+  "pl": "Edytuj spawnable",
+  "de": "Spawnable bearbeiten",
+  "ru": "Изменить spawnable"
+ },
+ "Empty group": {
+  "pl": "Pusta grupa",
+  "de": "Leere Gruppe",
+  "ru": "Пустая группа"
+ },
+ "Enter or pick a type name to analyze where it spawns across buildings, events, infected, clusters, dispatch and containers.": {
+  "pl": "Wpisz lub wybierz nazwę typu, aby zobaczyć gdzie spawnuje w budynkach, wydarzeniach, na zainfekowanych, w klastrach, dispatch i pojemnikach.",
+  "de": "Typnamen eingeben oder wählen, um Spawns in Gebäuden, Events, Infizierten, Clustern, Dispatch und Behältern zu analysieren.",
+  "ru": "Введите или выберите имя типа, чтобы проанализировать спавн в зданиях, событиях, заражённых, кластерах, dispatch и контейнерах."
+ },
+ "Event children": {
+  "pl": "Dzieci wydarzeń",
+  "de": "Event-Kinder",
+  "ru": "Дочерние объекты событий"
+ },
+ "Event objects": {
+  "pl": "Obiekty wydarzeń",
+  "de": "Event-Objekte",
+  "ru": "Объекты событий"
+ },
+ "Expected HH:MM[:SS] or HH:MM[:SS] DD[.MM[.YYYY]]": {
+  "pl": "Oczekiwano HH:MM[:SS] lub HH:MM[:SS] DD[.MM[.YYYY]]",
+  "de": "Erwartet HH:MM[:SS] oder HH:MM[:SS] TT[.MM[.JJJJ]]",
+  "ru": "Ожидается ЧЧ:ММ[:СС] или ЧЧ:ММ[:СС] ДД[.ММ[.ГГГГ]]"
+ },
+ "Extract": {
+  "pl": "Wydziel",
+  "de": "Extrahieren",
+  "ru": "Вынести"
+ },
+ "Extract preset": {
+  "pl": "Wydziel preset",
+  "de": "Preset extrahieren",
+  "ru": "Вынести пресет"
+ },
+ "From {0}: {1} preset items": {
+  "pl": "Z {0}: {1} przedmiotów w presecie",
+  "de": "Aus {0}: {1} Preset-Einträge",
+  "ru": "Из {0}: предметов пресета {1}"
+ },
+ "Heatmap (25 m)": {
+  "pl": "Mapa ciepła (25 m)",
+  "de": "Heatmap (25 m)",
+  "ru": "Теплокарта (25 м)"
+ },
+ "Human time": {
+  "pl": "Czytelny czas",
+  "de": "Lesbare Zeit",
+  "ru": "Понятное время"
+ },
+ "Inactive": {
+  "pl": "Nieaktywne",
+  "de": "Inaktiv",
+  "ru": "Неактивно"
+ },
+ "Inline": {
+  "pl": "Rozwiń",
+  "de": "Einbetten",
+  "ru": "Развернуть"
+ },
+ "Inline preset": {
+  "pl": "Rozwiń preset",
+  "de": "Preset einbetten",
+  "ru": "Развернуть пресет"
+ },
+ "Listed in cfgignorelist.xml (blocked from spawning).": {
+  "pl": "Wpisany w cfgignorelist.xml (zablokowany przed spawnem).",
+  "de": "In cfgignorelist.xml eingetragen (Spawn blockiert).",
+  "ru": "Указан в cfgignorelist.xml (спавн заблокирован)."
+ },
+ "Markers": {
+  "pl": "Znaczniki",
+  "de": "Marker",
+  "ru": "Маркеры"
+ },
+ "Merged": {
+  "pl": "Scalone",
+  "de": "Zusammengeführt",
+  "ru": "Сведено"
+ },
+ "Merged across all spawnabletypes files (read-only preview).": {
+  "pl": "Scalone ze wszystkich plików spawnabletypes (podgląd tylko do odczytu).",
+  "de": "Über alle spawnabletypes-Dateien zusammengeführt (Schreibgeschützte Vorschau).",
+  "ru": "Объединено из всех файлов spawnabletypes (только чтение)."
+ },
+ "Merged from {0} files: {1}": {
+  "pl": "Scalono z {0} plików: {1}",
+  "de": "Zusammengeführt aus {0} Dateien: {1}",
+  "ru": "Объединено из {0} файлов: {1}"
+ },
+ "Merged view": {
+  "pl": "Widok scalony",
+  "de": "Zusammengeführte Ansicht",
+  "ru": "Сводный вид"
+ },
+ "New group name": {
+  "pl": "Nowa nazwa grupy",
+  "de": "Neuer Gruppenname",
+  "ru": "Новое имя группы"
+ },
+ "New item": {
+  "pl": "Nowy przedmiot",
+  "de": "Neues Item",
+  "ru": "Новый предмет"
+ },
+ "New preset name": {
+  "pl": "Nazwa nowego presetu",
+  "de": "Neuer Preset-Name",
+  "ru": "Имя нового пресета"
+ },
+ "New spawnable": {
+  "pl": "Nowy spawnable",
+  "de": "Neues Spawnable",
+  "ru": "Новый spawnable"
+ },
+ "Next instance": {
+  "pl": "Następne wystąpienie",
+  "de": "Nächster Fundort",
+  "ru": "Следующая точка"
+ },
+ "No areaflags.map in mission: usage/tier filtering on buildings could not be verified.": {
+  "pl": "Brak areaflags.map w misji: filtrowanie usage/tier w budynkach nie mogło zostać sprawdzone.",
+  "de": "Keine areaflags.map in der Mission: Usage/Tier-Filter für Gebäude konnten nicht geprüft werden.",
+  "ru": "В миссии нет areaflags.map: фильтрация usage/tier в зданиях не проверена."
+ },
+ "No category": {
+  "pl": "Bez kategorii",
+  "de": "Keine Kategorie",
+  "ru": "Без категории"
+ },
+ "No spawn": {
+  "pl": "Brak spawnu",
+  "de": "Kein Spawn",
+  "ru": "Без спавна"
+ },
+ "nominal is 0 (CE spawns none organically).": {
+  "pl": "nominal = 0 (CE nie spawnuje go samoczynnie).",
+  "de": "nominal ist 0 (CE spawnt ihn nicht regulär).",
+  "ru": "nominal равен 0 (CE не спавнит его сам)."
+ },
+ "Old item": {
+  "pl": "Stary przedmiot",
+  "de": "Altes Item",
+  "ru": "Старый предмет"
+ },
+ "Overridden": {
+  "pl": "Nadpisane",
+  "de": "Überschrieben",
+  "ru": "Переопределённые"
+ },
+ "Pick a spawnable type or preset.": {
+  "pl": "Wybierz typ spawnable albo preset.",
+  "de": "Wähle einen Spawnable-Typ oder ein Preset.",
+  "ru": "Выберите тип spawnable или пресет."
+ },
+ "Pick a type...": {
+  "pl": "Wybierz typ...",
+  "de": "Typ wählen...",
+  "ru": "Выберите тип..."
+ },
+ "Pick...": {
+  "pl": "Wybierz...",
+  "de": "Wählen...",
+  "ru": "Выбрать..."
+ },
+ "Player events": {
+  "pl": "Wydarzenia przy graczu",
+  "de": "Spieler-Events",
+  "ru": "События у игрока"
+ },
+ "Preset name": {
+  "pl": "Nazwa presetu",
+  "de": "Preset-Name",
+  "ru": "Имя пресета"
+ },
+ "Preview (Roll)": {
+  "pl": "Symuluj losowanie",
+  "de": "Vorschau (Wurf)",
+  "ru": "Тест ролла"
+ },
+ "Preview: {0}": {
+  "pl": "Podgląd: {0}",
+  "de": "Vorschau: {0}",
+  "ru": "Предпросмотр: {0}"
+ },
+ "Random presets": {
+  "pl": "Losowe presety",
+  "de": "Zufalls-Presets",
+  "ru": "Случайные пресеты"
+ },
+ "Remove item": {
+  "pl": "Usuń przedmiot",
+  "de": "Item entfernen",
+  "ru": "Удалить предмет"
+ },
+ "Removes the <file> entry from cfgeconomycore.xml while keeping the XML file.": {
+  "pl": "Usuwa wpis <file> z cfgeconomycore.xml, zostawiając sam plik XML.",
+  "de": "Entfernt den <file>-Eintrag aus cfgeconomycore.xml, behält aber die XML-Datei.",
+  "ru": "Удаляет запись <file> из cfgeconomycore.xml, сохраняя XML-файл."
+ },
+ "Rename event group": {
+  "pl": "Zmień nazwę grupy wydarzeń",
+  "de": "Eventgruppe umbenennen",
+  "ru": "Переименовать группу событий"
+ },
+ "Rename group": {
+  "pl": "Zmień nazwę grupy",
+  "de": "Gruppe umbenennen",
+  "ru": "Переименовать группу"
+ },
+ "Rename preset": {
+  "pl": "Zmień nazwę presetu",
+  "de": "Preset umbenennen",
+  "ru": "Переименовать пресет"
+ },
+ "Rename with refs": {
+  "pl": "Zmień nazwę z odwołaniami",
+  "de": "Mit Referenzen umbenennen",
+  "ru": "Переименовать со ссылками"
+ },
+ "Replace": {
+  "pl": "Zamień",
+  "de": "Ersetzen",
+  "ru": "Заменить"
+ },
+ "Roll simulation": {
+  "pl": "Symulacja losowania",
+  "de": "Wurf-Simulation",
+  "ru": "Симуляция ролла"
+ },
+ "Show where this type spawns across the map.": {
+  "pl": "Pokaż na mapie, gdzie spawnuje ten typ.",
+  "de": "Zeigt auf der Karte, wo dieser Typ spawnt.",
+  "ru": "Показать на карте, где спавнится этот тип."
+ },
+ "Spawn secondary infected event near this child.": {
+  "pl": "Spawnuje podrzędne wydarzenie zainfekowanych przy tym obiekcie.",
+  "de": "Spawnt ein sekundäres Infizierten-Event nahe diesem Kind.",
+  "ru": "Спавнить вторичное событие заражённых рядом с этим объектом."
+ },
+ "Spawning": {
+  "pl": "Spawnujące się",
+  "de": "Spawnt",
+  "ru": "Спавнящиеся"
+ },
+ "Supports prefixes: c:category u:usage u:@group v:value v:@group t:tag f:flag": {
+  "pl": "Obsługuje prefiksy: c:kategoria u:usage u:@grupa v:value v:@grupa t:tag f:flaga",
+  "de": "Unterstützt Präfixe: c:Kategorie u:Usage u:@Gruppe v:Value v:@Gruppe t:Tag f:Flag",
+  "ru": "Поддерживает префиксы: c:категория u:usage u:@группа v:value v:@группа t:тег f:флаг"
+ },
+ "Tokens: #name (hostname), #port (server port), #tmin (minutes until shutdown; fixed countdown steps 60..1m).": {
+  "pl": "Znaczniki: #name (nazwa serwera), #port (port serwera), #tmin (minuty do restartu; stałe kroki 60..1 min).",
+  "de": "Platzhalter: #name (Servername), #port (Serverport), #tmin (Minuten bis zum Shutdown; feste Schritte 60..1 Min).",
+  "ru": "Токены: #name (имя сервера), #port (порт), #tmin (минуты до выключения; шаги 60..1 мин)."
+ },
+ "Trace / cluster spawn child flag (1.30).": {
+  "pl": "Flaga potomka trace / cluster (1.30).",
+  "de": "Trace- / Cluster-Spawn-Flag für Kind (1.30).",
+  "ru": "Флаг trace / кластерного спавна потомка (1.30)."
+ },
+ "Type class name...": {
+  "pl": "Nazwa klasy typu...",
+  "de": "Typ-Klassenname...",
+  "ru": "Имя класса типа..."
+ },
+ "Unregister CE": {
+  "pl": "Wyrejestruj CE",
+  "de": "CE austragen",
+  "ru": "Убрать из CE"
+ },
+ "Unregister CE file": {
+  "pl": "Wyrejestruj plik CE",
+  "de": "CE-Datei austragen",
+  "ru": "Убрать файл из CE"
+ },
+ "Value tiers": {
+  "pl": "Poziomy (value)",
+  "de": "Wert-Stufen (Value)",
+  "ru": "Тиры (value)"
+ },
+ "Event name does not start with a recognised spawner prefix (Vehicle, Static, Loot, Infected, Animal, Ambient, Item, Trajectory), so the server ignores it.": {
+  "pl": "Nazwa wydarzenia nie zaczyna się od rozpoznawanego prefiksu spawnera (Vehicle, Static, Loot, Infected, Animal, Ambient, Item, Trajectory), więc serwer je pomija.",
+  "de": "Event-Name beginnt nicht mit einem erkannten Spawner-Präfix (Vehicle, Static, Loot, Infected, Animal, Ambient, Item, Trajectory) und wird vom Server ignoriert.",
+  "ru": "Имя события не начинается с известного префикса спавнера (Vehicle, Static, Loot, Infected, Animal, Ambient, Item, Trajectory), поэтому сервер его игнорирует."
+ },
+ "Disabled at start: no positions in cfgeventspawns.xml.": {
+  "pl": "Wyłączone na starcie: brak pozycji w cfgeventspawns.xml.",
+  "de": "Beim Start deaktiviert: keine Positionen in cfgeventspawns.xml.",
+  "ru": "Отключено при старте: нет позиций в cfgeventspawns.xml."
+ },
+ "Disabled at start: limit is parent/mixed with max = 0.": {
+  "pl": "Wyłączone na starcie: limit to parent/mixed przy max = 0.",
+  "de": "Beim Start deaktiviert: Limit ist parent/mixed bei max = 0.",
+  "ru": "Отключено при старте: limit parent/mixed при max = 0."
+ },
+ "Disabled at start: every child has max = 0.": {
+  "pl": "Wyłączone na starcie: każde dziecko ma max = 0.",
+  "de": "Beim Start deaktiviert: jedes Kind hat max = 0.",
+  "ru": "Отключено при старте: у всех дочерних элементов max = 0."
+ },
+ "Disabled at start: event has no children.": {
+  "pl": "Wyłączone na starcie: wydarzenie nie ma dzieci.",
+  "de": "Beim Start deaktiviert: Event hat keine Kinder.",
+  "ru": "Отключено при старте: у события нет дочерних элементов."
+ },
+ "min is above nominal (lowered to nominal unless limit is custom).": {
+  "pl": "min jest większe od nominal (obniżane do nominal, chyba że limit to custom).",
+  "de": "min ist größer als nominal (wird auf nominal gesenkt, außer Limit ist custom).",
+  "ru": "min больше nominal (снижается до nominal, если limit не custom)."
+ },
+ "Message has no text, so the server skips it.": {
+  "pl": "Wiadomość nie ma tekstu, więc serwer ją pomija.",
+  "de": "Nachricht hat keinen Text und wird vom Server übersprungen.",
+  "ru": "У сообщения нет текста, поэтому сервер его пропускает."
+ },
+ "Text is longer than 1151 bytes; the server crops the rest.": {
+  "pl": "Tekst przekracza 1151 bajtów; serwer ucina resztę.",
+  "de": "Text ist länger als 1151 Bytes; der Server schneidet den Rest ab.",
+  "ru": "Текст длиннее 1151 байт; сервер обрежет остаток."
+ },
+ "No mode is active (enable onconnect, repeat, deadline or time).": {
+  "pl": "Żaden tryb nie jest włączony (włącz onconnect, repeat, deadline lub time).",
+  "de": "Kein Modus aktiv (aktiviere onconnect, repeat, deadline oder time).",
+  "ru": "Ни один режим не включён (включите onconnect, repeat, deadline или time)."
+ },
+ "Time must be HH:MM[:SS] optionally followed by DD[.MM[.YYYY]].": {
+  "pl": "Czas musi mieć format HH:MM[:SS] z opcjonalnym DD[.MM[.YYYY]].",
+  "de": "Zeit muss HH:MM[:SS] sein, optional gefolgt von TT[.MM[.JJJJ]].",
+  "ru": "Время должно быть в формате ЧЧ:ММ[:СС] с необязательным ДД[.ММ[.ГГГГ]]."
+ },
+ "shutdown only runs with a deadline or scheduled time.": {
+  "pl": "shutdown działa tylko razem z deadline lub zaplanowanym time.",
+  "de": "shutdown läuft nur mit deadline oder geplanter time.",
+  "ru": "shutdown работает только с deadline или заданным time."
+ },
+ "delay only applies to onconnect messages.": {
+  "pl": "delay działa tylko dla wiadomości onconnect.",
+  "de": "delay gilt nur für onconnect-Nachrichten.",
+  "ru": "delay применяется только к сообщениям onconnect."
+ },
+ "{0} defines {1} flags; the engine only maps up to 32 bits": {
+  "pl": "{0} definiuje {1} flag; silnik mapuje maksymalnie 32 bity",
+  "de": "{0} definiert {1} Flags; die Engine unterstützt maximal 32 Bits",
+  "ru": "{0} задаёт {1} флагов; движок поддерживает не более 32 бит"
+ },
+ "{0}: duplicate entry {1}": {
+  "pl": "{0}: zduplikowany wpis {1}",
+  "de": "{0}: doppelter Eintrag {1}",
+  "ru": "{0}: дублирующаяся запись {1}"
+ },
+ "Type {0} has {1} categories; the server keeps only one": {
+  "pl": "Typ {0} ma {1} kategorii; serwer zachowuje tylko jedną",
+  "de": "Typ {0} hat {1} Kategorien; der Server behält nur eine",
+  "ru": "Тип {0} имеет {1} категорий; сервер оставит только одну"
+ },
+ "Type {0}: {1} is negative ({2})": {
+  "pl": "Typ {0}: {1} jest ujemne ({2})",
+  "de": "Typ {0}: {1} ist negativ ({2})",
+  "ru": "Тип {0}: {1} отрицательно ({2})"
+ },
+ "Type {0}: {1} must be -1 or 0..100 ({2})": {
+  "pl": "Typ {0}: {1} musi wynosić -1 lub 0..100 ({2})",
+  "de": "Typ {0}: {1} muss -1 oder 0..100 sein ({2})",
+  "ru": "Тип {0}: {1} должно быть -1 или 0..100 ({2})"
+ },
+ "Type {0}: quantmin {1} is above quantmax {2}": {
+  "pl": "Typ {0}: quantmin {1} jest większe niż quantmax {2}",
+  "de": "Typ {0}: quantmin {1} liegt über quantmax {2}",
+  "ru": "Тип {0}: quantmin {1} больше quantmax {2}"
+ },
+ "Type {0} is listed in cfgignorelist.xml": {
+  "pl": "Typ {0} znajduje się w cfgignorelist.xml",
+  "de": "Typ {0} steht in cfgignorelist.xml",
+  "ru": "Тип {0} указан в cfgignorelist.xml"
+ },
+ "Type {0} is not in game configs": {
+  "pl": "Typ {0} nie istnieje w configach gry",
+  "de": "Typ {0} fehlt in den Spiel-Configs",
+  "ru": "Тип {0} отсутствует в конфигах игры"
+ },
+ "Type {0} has scope < 2 (not public)": {
+  "pl": "Typ {0} ma scope < 2 (niepubliczny)",
+  "de": "Typ {0} hat scope < 2 (nicht öffentlich)",
+  "ru": "Тип {0} имеет scope < 2 (скрытый класс)"
+ },
+ "Type {0} has nominal > 0 but no building, event or container placement": {
+  "pl": "Typ {0} ma nominal > 0, ale nie ma miejsca w budynkach, wydarzeniach ani pojemnikach",
+  "de": "Typ {0} hat nominal > 0, aber keinen Spawn in Gebäuden, Events oder Behältern",
+  "ru": "Тип {0} имеет nominal > 0, но нигде не спавнится (здания, события, контейнеры)"
+ },
+ "Event {0} does not start with a spawner prefix (Vehicle, Static, Loot, Infected, Animal, Ambient, Item, Trajectory)": {
+  "pl": "Wydarzenie {0} nie zaczyna się od prefiksu spawnera (Vehicle, Static, Loot, Infected, Animal, Ambient, Item, Trajectory)",
+  "de": "Event {0} beginnt nicht mit einem Spawner-Präfix (Vehicle, Static, Loot, Infected, Animal, Ambient, Item, Trajectory)",
+  "ru": "Событие {0} не начинается с префикса спавнера (Vehicle, Static, Loot, Infected, Animal, Ambient, Item, Trajectory)"
+ },
+ "Event {0} has limit {1} with max = 0, so it spawns nothing": {
+  "pl": "Wydarzenie {0} ma limit {1} przy max = 0, więc nic nie spawnuje",
+  "de": "Event {0} hat Limit {1} mit max = 0 und spawnt daher nichts",
+  "ru": "Событие {0} имеет limit {1} при max = 0 и ничего не спавнит"
+ },
+ "Event {0} has no children": {
+  "pl": "Wydarzenie {0} nie ma dzieci",
+  "de": "Event {0} hat keine Kinder",
+  "ru": "У события {0} нет дочерних элементов"
+ },
+ "Event {0}: child {1} has max below min": {
+  "pl": "Wydarzenie {0}: dziecko {1} ma max mniejsze od min",
+  "de": "Event {0}: Kind {1} hat max kleiner als min",
+  "ru": "Событие {0}: у потомка {1} max меньше min"
+ },
+ "Event {0}: child {1} has lootmax below lootmin": {
+  "pl": "Wydarzenie {0}: dziecko {1} ma lootmax mniejsze od lootmin",
+  "de": "Event {0}: Kind {1} hat lootmax kleiner als lootmin",
+  "ru": "Событие {0}: у потомка {1} lootmax меньше lootmin"
+ },
+ "Preset {0} ({1}) is defined again; the first one wins": {
+  "pl": "Preset {0} ({1}) jest zdefiniowany ponownie; pierwszy wygrywa",
+  "de": "Preset {0} ({1}) ist doppelt definiert; der erste gewinnt",
+  "ru": "Пресет {0} ({1}) определён повторно; действует первый"
+ },
+ "Preset {0} ({1}) has no items": {
+  "pl": "Preset {0} ({1}) nie ma przedmiotów",
+  "de": "Preset {0} ({1}) hat keine Items",
+  "ru": "В пресете {0} ({1}) нет предметов"
+ },
+ "Preset {0} ({1}) is not used by any spawnable type": {
+  "pl": "Preset {0} ({1}) nie jest używany przez żaden typ spawnable",
+  "de": "Preset {0} ({1}) wird von keinem Spawnable-Typ verwendet",
+  "ru": "Пресет {0} ({1}) не используется ни одним типом spawnable"
+ },
+ "Message #{0}: invalid time {1}": {
+  "pl": "Wiadomość #{0}: błędny czas {1}",
+  "de": "Nachricht #{0}: ungültige Zeit {1}",
+  "ru": "Сообщение #{0}: неверное время {1}"
+ },
+ "Message #{0}: text exceeds {1} bytes": {
+  "pl": "Wiadomość #{0}: tekst przekracza {1} bajtów",
+  "de": "Nachricht #{0}: Text überschreitet {1} Bytes",
+  "ru": "Сообщение #{0}: текст превышает {1} байт"
+ },
+ "Message #{0} is inactive (missing text or mode)": {
+  "pl": "Wiadomość #{0} jest nieaktywna (brak tekstu lub trybu)",
+  "de": "Nachricht #{0} ist inaktiv (Text oder Modus fehlt)",
+  "ru": "Сообщение #{0} неактивно (нет текста или режима)"
+ },
+ "{0}: {1} does not fit any attachment slot of {2}": {
+  "pl": "{0}: {1} nie pasuje do żadnego slotu dodatków w {2}",
+  "de": "{0}: {1} passt in keinen Aufsatz-Slot von {2}",
+  "ru": "{0}: {1} не подходит ни к одному слоту обвесов {2}"
  }
 }

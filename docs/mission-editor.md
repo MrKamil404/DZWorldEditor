@@ -157,15 +157,15 @@ from its roads, so place them first. A headless run that also draws the result:
 | File | What it controls | Where to edit it |
 |---|---|---|
 | `init.c` | Starts the economy, resets the date, gives new characters their items | init.c tab: date reset, health of starting items, CE export calls, the whole script |
-| `cfgeconomycore.xml` | Root classes, defaults and logging of the economy; extra files in `ce` folders | Economy tab; *New types file* adds a file to it |
+| `cfgeconomycore.xml` | Root classes, defaults and logging of the economy; extra files in `ce` folders | Economy tab, Files tab (*Create CE file* / *Unregister CE*) |
 | `cfgenvironment.xml` | Which `env` files each animal and infected territory uses | Territories tab |
-| `cfgeventgroups.xml` | Objects an event spawns together (trains with wagons) | Spawnable types tab |
+| `cfgeventgroups.xml` | Objects an event spawns together (trains with wagons) | Events tab, Files tab |
 | `cfgeventspawns.xml` | Where each event may spawn, with zones and groups | Events tab, *Event spawn* tool on the map |
 | `cfgplayerspawnpoints.xml` | Spawns of fresh players, after hopping and after travel, with their parameters | Player spawns tab, *Player spawn* tool, groups from key points, zones from the map |
-| `cfgrandompresets.xml` | Named sets of cargo and attachments with chances | Spawnable types tab |
-| `cfgspawnabletypes.xml` | Cargo, attachments, damage and hoarder flag items spawn with | Spawnable types tab |
+| `cfgrandompresets.xml` | Named sets of cargo and attachments with chances | Spawnable types tab (*Random presets*) |
+| `cfgspawnabletypes.xml` | Cargo, attachments, damage and hoarder flag items spawn with | Spawnable types tab (*Spawnable types*) |
 | `cfgweather.xml` | Overcast, fog, rain, wind, snowfall, storms | Weather tab |
-| `cfgignorelist.xml` | Types the cleanup leaves alone | Spawnable types tab |
+| `cfgignorelist.xml` | Types the cleanup leaves alone | Files tab (also flagged in Distribution and Spawnable types) |
 | `cfglimitsdefinition.xml` | Names of categories, tags, usage and value flags | Economy tab (limits); their order is the bit order of `areaflags.map` |
 | `cfglimitsdefinitionuser.xml` | Named groups of usage and value flags | Economy tab |
 | `cfggameplay.json` | Stamina, base building, map, UI and other gameplay settings | Gameplay tab |
@@ -176,11 +176,11 @@ from its roads, so place them first. A headless run that also draws the result:
 | `mapclusterproto.xml` | Loot of clusters (fruit trees, stones) and the models that are clusters | Map groups tab |
 | `mapgroupcluster*.xml` | Cluster objects of the map | Made from the placed objects; otherwise copied as they are |
 | `mapgroupdirt.xml` | Dirt piles; usually empty | Files tab |
-| `db/types.xml` (and type files of `ce` folders) | Every item: nominal, min, lifetime, restock, quantities, cost, flags, category, usage, value, tags | Loot tab: search, filters, table, bulk edit |
-| `db/events.xml` | Dynamic events and their children | Events tab |
+| `db/types.xml` (and type files of `ce` folders) | Every item: nominal, min, lifetime, restock, quantities, cost, flags, category, usage, value, tags | Loot tab: prefix search, filters, merged view, model tooltips, bulk edit, Distribution jump |
+| `db/events.xml` (and event files of `ce` folders) | Dynamic events and their children | Events tab: children (`deloot`, `secondary`, `trace`), spawner warnings, map spawns with camera jump |
 | `db/globals.xml` | Global numbers of the economy | Economy tab, with what each does |
 | `db/economy.xml` | Which parts start, load, respawn and save | Economy tab |
-| `db/messages.xml` | Server messages | Messages tab |
+| `db/messages.xml` (and message files of `ce` folders) | Server messages and scheduled restarts | Messages tab |
 | `env/*.xml` | Territory zones of animals and infected | Territories tab, *Territory zone* tool, zones from key points, zones from the map |
 | `areaflags.map` | Usage and value flags over the map | Area flags tab, *Paint area flags* tool, fill from shapes |
 | `storage_*` | Persistence: what is on the map now | Overview: size, wipe; export copies it only when asked |
@@ -230,9 +230,11 @@ the building has no entry yet) to open a standalone 3D preview and editor window
 
 The Check tab looks at the references between files: categories, tags, usage and value flags
 the limits do not define, presets, event groups and files that are named but missing, events
-with fixed positions but no spawns, zones naming no event, places outside the map, duplicate
-types, prototypes for the buildings in `mapgrouppos.xml`, and whether `areaflags.map` fits the
-map and the limits.
+with fixed positions but no spawns, spawner prefixes and `min`/`max` rules, zones naming no event,
+places outside the map, duplicate types or presets, negative numbers or out-of-range quantities,
+attachment slot compatibility and public `scope` against `CfgVehicles` on the work drive,
+message `<time>` syntax and the 1151-byte text limit, prototypes for the buildings in
+`mapgrouppos.xml`, and whether `areaflags.map` fits the map and the 32-bit flag limits.
 
 ## Static events and event groups
 
@@ -262,3 +264,58 @@ makes a new event group laid out as the prefab (its middle stands at the spawn) 
 group; the class of each object is the one the configs give
 the model (the `_DE` variant when asked for). The mission editor can be a window of its own
 (the pop-out button in the title bar), outside the program and on another screen.
+
+## Loot distribution map (Distribution tab)
+
+The **Distribution** tab shows where any item from `types.xml` can spawn across the map. Start typing
+in **Type** to filter the live list of items below it and click any entry (or click **Analyze**) to compute its spawns:
+
+* **Sources checked**: buildings (`mapgroupproto.xml`, `mapgrouppos.xml` and `areaflags.map`),
+  static event objects (`deloot` / `lootmax`), direct event children, infected territory zones,
+  clusters (`mapclusterproto.xml` and `mapgroupcluster*.xml`), dispatch proxies and parent
+  containers in `cfgspawnabletypes.xml` and `cfgrandompresets.xml`.
+* **Map overlay**: toggle **Show on map**, **Heatmap (25 m)** (rendered smoothly over the 2D/3D
+  terrain in green–yellow–red, matching **Object density**) and **Markers** to view individual
+  points over the heatmap. Filter by **Layers** or **Value tiers**, and click **Next instance**
+  or the crosshair button on any source row to fly the camera there.
+* You can also jump straight here from any type's details pane via the **Distribution** button.
+
+## Spawnable types & random presets (Spawnable types tab)
+
+Dedicated editor for `cfgspawnabletypes.xml` and `cfgrandompresets.xml` files:
+
+* Switch between **Spawnable types** and **Random presets** (`<cargo>` and `<attachments>`).
+* Edit `hoarder`, `unique`, `<damage min max/>` (showing the file's default range), `<bind name/>`,
+  `<subcounter min max/>` and `<spawn batch/>`.
+* Edit `<cargo>` and `<attachments>` blocks with `chance`, preset linking, per-item `quantmin`/`quantmax`,
+  `equip`, per-item `<damage>`, and nested child blocks.
+* **Exact item odds & roll preview**: each item displays its resolved DayZ 1.30 spawn percentage;
+  click **Preview (Roll)** to simulate a full spawn roll through nested presets and `cfgignorelist.xml`.
+* **Slot compatibility**: attachment blocks check items against `CfgVehicles` attachment and
+  magazine slots on the work drive (`ClassIndex`), and offer **Add by slot...** to pick fitting
+  attachments or magazines.
+* **Refactor presets & bulk edits**: **Merged view** previews the final merged result across all
+  loaded files; **Extract** moves a block's inline items into `cfgrandompresets.xml`; **Inline**
+  expands a preset into inline items; **Rename with refs** updates both the preset and every
+  referencing block; **Bulk edit** scales chances, replaces/removes items or clears `<damage>` across
+  files.
+
+## Types, Events, Messages and CE files upgrades
+
+* **Types prefix search & filters**: search supports `c:` (category), `u:` / `u:@` (usage / user
+  group), `v:` / `v:@` (value / user group), `t:` (tag) and `f:` (flags). Filter by **Overridden**,
+  **Spawning**, **No spawn** or **No category**; toggle **Merged** to inspect load-order merges
+  and per-field source files, and **Human time** to read `lifetime` and `restock` in minutes/hours/days.
+  Bulk editing also supports **Add delta** (`+/-`), and **Used in** provides clickable links into
+  **Spawnable types** and **Events**.
+* **Events**: edit `deloot`, `spawnsecondary` and `trace` flags on `<child>` entries, preview merged
+  multi-file events, see spawner prefix/configuration warnings, rename an event group across both
+  `cfgeventgroups.xml` and `cfgeventspawns.xml`, and jump straight to any map spawn from the
+  event's spawn list via its crosshair button.
+* **Messages**: choose any `<ce type="messages">` file, schedule messages with `<time>`
+  (`HH:MM[:SS] [DD[.MM[.YYYY]]]`), insert `#name`, `#port` and `#tmin` tokens with live preview,
+  watch the 1151-byte UTF-8 counter and see ignored-field warnings.
+* **Files**: create and register any CE XML kind (`types`, `messages`, `events`, `spawnabletypes`,
+  `randompresets`) in any folder via **Create CE file**, or unregister a `<ce>` entry from
+  `cfgeconomycore.xml` without deleting the XML file.
+

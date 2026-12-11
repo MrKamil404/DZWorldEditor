@@ -12,6 +12,11 @@ use dz_core::mission::{self, FlagLayer, Mission, MissionEdit};
 use eframe::egui::{self, vec2, Color32, Pos2, RichText, Stroke};
 use std::collections::{BTreeSet, HashMap};
 
+#[path = "mission_dist_ui.rs"]
+mod dist_ui;
+#[path = "mission_spawnables_ui.rs"]
+mod spawnables_ui;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Tab {
     #[default]
@@ -19,6 +24,7 @@ pub enum Tab {
     Types,
     Events,
     Spawnable,
+    Distribution,
     Players,
     Territories,
     Areas,
@@ -40,6 +46,7 @@ impl Tab {
             Tab::Types => t("Loot (types)"),
             Tab::Events => t("Events"),
             Tab::Spawnable => t("Spawnable types"),
+            Tab::Distribution => t("Distribution"),
             Tab::Players => t("Player spawns"),
             Tab::Territories => t("Territories"),
             Tab::Areas => t("Effect areas"),
@@ -60,6 +67,7 @@ impl Tab {
             Tab::Types => icons::PACKAGE,
             Tab::Events => icons::LIGHTNING,
             Tab::Spawnable => icons::BACKPACK,
+            Tab::Distribution => icons::MAP_TRIFOLD,
             Tab::Players => icons::PERSON_SIMPLE_WALK,
             Tab::Territories => icons::PAW_PRINT,
             Tab::Areas => icons::RADIOACTIVE,
@@ -80,7 +88,7 @@ impl Tab {
             Tab::Check => theme::pal().ok,
             Tab::Types | Tab::Spawnable => theme::pal().kind_model,
             Tab::Events => kind_color(PlaceKind::EventSpawn),
-            Tab::Economy => theme::pal().kind_point,
+            Tab::Economy | Tab::Distribution => theme::pal().kind_point,
             Tab::Players => kind_color(PlaceKind::PlayerSpawn),
             Tab::Territories => kind_color(PlaceKind::Territory),
             Tab::Areas => kind_color(PlaceKind::EffectArea),
@@ -98,6 +106,7 @@ impl Tab {
             "types" => Tab::Types,
             "events" => Tab::Events,
             "spawnable" => Tab::Spawnable,
+            "distribution" => Tab::Distribution,
             "players" => Tab::Players,
             "territories" => Tab::Territories,
             "areas" => Tab::Areas,
@@ -274,6 +283,45 @@ pub struct MissionState {
     with_clusters: bool,
     /// What *Zones from the map* makes.
     auto: mission::auto::Settings,
+    // Distribution analyzer & overlay.
+    pub dist_type: String,
+    pub dist_overlay: bool,
+    pub dist_heatmap: bool,
+    pub dist_markers: bool,
+    pub dist_tiers: u32,
+    pub dist_layers: [bool; 7],
+    pub dist_report: Option<mission::dist::DistReport>,
+    pub dist_heat_key: Option<(u64, String, [bool; 7], u32)>,
+    pub dist_focus_idx: usize,
+    pub dist_focus_pos: Option<[f32; 2]>,
+    // Spawnables & presets editor.
+    pub spw_mode_presets: bool,
+    pub spw_filter: String,
+    pub spw_file: Option<String>,
+    pub spw_sel: Option<(String, usize)>,
+    pub spw_merged: bool,
+    pub spw_roll: Vec<mission::spawnables::RolledItem>,
+    pub spw_new_name: String,
+    pub spw_new_kind: mission::spawnables::BlockKind,
+    pub spw_rename_to: String,
+    pub spw_extract_name: String,
+    pub spw_bulk_factor: f32,
+    pub spw_bulk_old: String,
+    pub spw_bulk_new: String,
+    pub spw_slot_pick: HashMap<String, String>,
+    // Extended Types / Events / Messages / CE files controls.
+    type_extra_filter: usize,
+    type_merged_view: bool,
+    type_human_time: bool,
+    bulk_delta: i64,
+    event_merged_view: bool,
+    group_rename: String,
+    msg_file: Option<String>,
+    msg_preview_host: String,
+    msg_preview_port: u16,
+    ce_create_folder: String,
+    ce_create_kind: usize,
+    ce_create_name: String,
 }
 
 impl Default for MissionState {
@@ -356,6 +404,42 @@ impl Default for MissionState {
             keypoint_kinds: ["NameCity", "NameCityCapital", "NameVillage"].into_iter().map(String::from).collect(),
             with_clusters: true,
             auto: Default::default(),
+            dist_type: String::new(),
+            dist_overlay: false,
+            dist_heatmap: true,
+            dist_markers: true,
+            dist_tiers: 0,
+            dist_layers: [true; 7],
+            dist_report: None,
+            dist_heat_key: None,
+            dist_focus_idx: 0,
+            dist_focus_pos: None,
+            spw_mode_presets: false,
+            spw_filter: String::new(),
+            spw_file: None,
+            spw_sel: None,
+            spw_merged: false,
+            spw_roll: Vec::new(),
+            spw_new_name: String::new(),
+            spw_new_kind: mission::spawnables::BlockKind::Cargo,
+            spw_rename_to: String::new(),
+            spw_extract_name: String::new(),
+            spw_bulk_factor: 1.0,
+            spw_bulk_old: String::new(),
+            spw_bulk_new: String::new(),
+            spw_slot_pick: HashMap::new(),
+            type_extra_filter: 0,
+            type_merged_view: false,
+            type_human_time: false,
+            bulk_delta: 1,
+            event_merged_view: false,
+            group_rename: String::new(),
+            msg_file: None,
+            msg_preview_host: "My DayZ Server".into(),
+            msg_preview_port: 2302,
+            ce_create_folder: "custom".into(),
+            ce_create_kind: 0,
+            ce_create_name: String::new(),
         }
     }
 }
@@ -497,6 +581,12 @@ fn set_mission(app: &mut App, m: Option<Mission>, label: &str) {
     app.mission.type_rows = None;
     app.mission.issues = None;
     app.mission.flags_key = None;
+    app.mission.dist_report = None;
+    app.mission.dist_heat_key = None;
+    app.mission.dist_focus_pos = None;
+    app.mission.spw_sel = None;
+    app.mission.spw_roll.clear();
+    app.mission.msg_file = None;
 }
 
 /// Reads a mission folder into the project; `adapt` makes it the mission of this map.
@@ -666,6 +756,9 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
             }
         }
         theme::check_row(ui, &mut app.mission.show_flags, t("Area flags (2D view)"));
+        if app.mission.dist_report.is_some() || !app.mission.dist_type.is_empty() {
+            theme::check_row(ui, &mut app.mission.dist_overlay, t("Distribution overlay"));
+        }
         theme::check_row(ui, &mut app.mission.show_models, t("Objects of events as models")).on_hover_text(t("What an event places is drawn as its model at each spawn, tinted in the colour of the event spawns: every object of its group, else the object it spawns most of (the car, the wreck). The class gives the model through the configs of the work drive. The 2D view outlines them."));
         let before_dist = app.settings.mission_draw_distance;
         row(ui, &t("3D view distance"), |ui| {
@@ -1248,8 +1341,12 @@ pub fn ghosts_of(s: &MissionState, mode: Mode) -> Option<&Ghosts> {
 
 pub fn prepare(app: &mut App, ctx: &egui::Context) {
     if app.doc.as_ref().is_none_or(|d| d.world.mission.is_none()) {
+        if app.mission.dist_heat_key.take().is_some() {
+            app.renderer.lock().unwrap().set_loot_heat(0, 0, Vec::new());
+        }
         return;
     }
+    dist_ui::sync_heatmap(app);
     if app.mode == Mode::Mission && app.mission.show_models {
         update_ghosts(app);
     }
@@ -1416,6 +1513,7 @@ pub fn draw_map(app: &App, painter: &egui::Painter, v: &crate::camera::View, res
     if !active {
         return;
     }
+    dist_ui::draw_overlay(app, painter, v);
     let c = &app.mission.cache;
     if !c.valid {
         return;
@@ -2168,6 +2266,9 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
 
 fn window_body(app: &mut App, ui: &mut egui::Ui) {
     let has_mission = mission(app).is_some();
+    if has_mission {
+        let _ = class_index(app);
+    }
     if !has_mission && app.mission.tab != Tab::Overview {
         app.mission.tab = Tab::Overview;
     }
@@ -2180,7 +2281,7 @@ fn window_body(app: &mut App, ui: &mut egui::Ui) {
 
     let nav_groups: [&[Tab]; 4] = [
         &[Tab::Overview, Tab::Check],
-        &[Tab::Types, Tab::Events, Tab::Spawnable, Tab::Economy],
+        &[Tab::Types, Tab::Events, Tab::Spawnable, Tab::Distribution, Tab::Economy],
         &[Tab::Players, Tab::Territories, Tab::Areas, Tab::MapGroups, Tab::Flags],
         &[Tab::Weather, Tab::Gameplay, Tab::Messages, Tab::Init, Tab::Files],
     ];
@@ -2226,6 +2327,7 @@ fn window_body(app: &mut App, ui: &mut egui::Ui) {
                 Tab::Types => types_tab(app, ui),
                 Tab::Events => events_tab(app, ui),
                 Tab::Spawnable => spawnable_tab(app, ui),
+                Tab::Distribution => dist_ui::tab(app, ui),
                 Tab::Players => players_tab(app, ui),
                 Tab::Territories => territories_tab(app, ui),
                 Tab::Areas => areas_tab(app, ui),
@@ -2739,7 +2841,7 @@ fn list_names(m: &Mission, list: &str) -> Vec<String> {
     }
 }
 
-fn type_thumb(ui: &mut egui::Ui, size: f32, model: Option<&str>, thumbs: &crate::models::ThumbPeek) {
+fn type_thumb(ui: &mut egui::Ui, size: f32, model: Option<&str>, thumbs: &crate::models::ThumbPeek) -> egui::Rect {
     let (rect, resp) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
     let p = ui.painter();
     p.rect_filled(rect, 2.0, theme::pal().well);
@@ -2755,12 +2857,47 @@ fn type_thumb(ui: &mut egui::Ui, size: f32, model: Option<&str>, thumbs: &crate:
     p.rect_stroke(rect, 2.0, Stroke::new(1.0_f32, theme::pal().border), egui::StrokeKind::Inside);
     if let (Some(tex), Some(m)) = (tex, model) {
         resp.on_hover_ui(|ui| {
-            ui.image((tex, vec2(192.0, 192.0)));
+            ui.image((tex, vec2(256.0, 256.0)));
             ui.label(RichText::new(m).small().color(theme::pal().text_dim));
         });
     } else if let Some(m) = model {
         resp.on_hover_text(m);
     }
+    rect
+}
+
+fn type_search_matches(filter: &str, r: &mission::ce::TypeRow) -> bool {
+    if filter.trim().is_empty() {
+        return true;
+    }
+    for tok in filter.split_whitespace() {
+        let low = tok.to_ascii_lowercase();
+        let matched = if let Some(val) = low.strip_prefix("c:") {
+            val.is_empty() || r.category.iter().any(|x| x.to_ascii_lowercase().contains(val))
+        } else if let Some(val) = low.strip_prefix("u:@") {
+            val.is_empty() || r.usage_user.iter().any(|x| x.to_ascii_lowercase().contains(val))
+        } else if let Some(val) = low.strip_prefix("u:") {
+            val.is_empty() || r.usage.iter().any(|x| x.to_ascii_lowercase().contains(val))
+        } else if let Some(val) = low.strip_prefix("v:@") {
+            val.is_empty() || r.value_user.iter().any(|x| x.to_ascii_lowercase().contains(val))
+        } else if let Some(val) = low.strip_prefix("v:") {
+            val.is_empty() || r.value.iter().any(|x| x.to_ascii_lowercase().contains(val))
+        } else if let Some(val) = low.strip_prefix("t:") {
+            val.is_empty() || r.tag.iter().any(|x| x.to_ascii_lowercase().contains(val))
+        } else if let Some(val) = low.strip_prefix("f:") {
+            val.is_empty()
+                || mission::ce::TYPE_FLAGS
+                    .iter()
+                    .enumerate()
+                    .any(|(fi, fname)| fname.to_ascii_lowercase().contains(val) && r.flags.get(fi).copied().flatten().unwrap_or(false))
+        } else {
+            r.name.to_ascii_lowercase().contains(&low)
+        };
+        if !matched {
+            return false;
+        }
+    }
+    true
 }
 
 fn types_tab(app: &mut App, ui: &mut egui::Ui) {
@@ -2772,6 +2909,14 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
     let lists: Vec<Vec<String>> = LISTS.iter().map(|l| list_names(m, l)).collect();
     let user_usage: Vec<String> = m.user_limits("usageflags").into_iter().map(|(n, _)| n).collect();
     let user_value: Vec<String> = m.user_limits("valueflags").into_iter().map(|(n, _)| n).collect();
+    let mut name_counts: HashMap<String, usize> = HashMap::new();
+    for (_, _, r) in &rows {
+        *name_counts.entry(r.name.to_ascii_lowercase()).or_default() += 1;
+    }
+    let eff_map: HashMap<String, mission::ce::EffectiveType> = mission::ce::effective_types(m)
+        .into_iter()
+        .map(|et| (et.row.name.to_ascii_lowercase(), et))
+        .collect();
     let has_issue = |r: &mission::ce::TypeRow| -> bool {
         if let (Some(n), Some(mn)) = (r.nominal, r.min) {
             if n < mn { return true; }
@@ -2787,22 +2932,37 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
         false
     };
     // Filter & selection toolbar card.
-    let filter = app.mission.type_filter.to_lowercase();
+    let filter_raw = app.mission.type_filter.clone();
     let lf = app.mission.type_list_filter.clone();
     let ff = app.mission.type_flag_filter;
     let issues_only = app.mission.type_issues_only;
+    let extra = app.mission.type_extra_filter;
+    let merged_view = app.mission.type_merged_view;
+    let mut seen_merged: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut shown: Vec<usize> = rows.iter().enumerate().filter(|(_, (f, _, r))| {
-        if !filter.is_empty() && !r.name.to_lowercase().contains(&filter) { return false; }
-        if app.mission.type_file.as_ref().is_some_and(|x| x != f) { return false; }
+        let lower = r.name.to_ascii_lowercase();
+        let eff_row = if merged_view { eff_map.get(&lower).map(|e| &e.row).unwrap_or(r) } else { r };
+        if !type_search_matches(&filter_raw, eff_row) { return false; }
+        if !merged_view && app.mission.type_file.as_ref().is_some_and(|x| x != f) { return false; }
         for (i, want) in lf.iter().enumerate() {
             if want.is_empty() { continue; }
-            let have = match i { 0 => &r.category, 1 => &r.usage, 2 => &r.value, _ => &r.tag };
+            let have = match i { 0 => &eff_row.category, 1 => &eff_row.usage, 2 => &eff_row.value, _ => &eff_row.tag };
             if want == "-" { if !have.is_empty() { return false; } } else if !have.iter().any(|h| h.eq_ignore_ascii_case(want)) { return false; }
         }
         if let Some(fi) = ff {
-            if !r.flags.get(fi).copied().flatten().unwrap_or(false) { return false; }
+            if !eff_row.flags.get(fi).copied().flatten().unwrap_or(false) { return false; }
         }
-        if issues_only && !has_issue(r) { return false; }
+        if issues_only && !has_issue(eff_row) { return false; }
+        match extra {
+            1 => if name_counts.get(&lower).copied().unwrap_or(0) <= 1 { return false; }
+            2 => if eff_row.nominal.unwrap_or(0) <= 0 { return false; }
+            3 => if eff_row.nominal.unwrap_or(0) > 0 { return false; }
+            4 => if !eff_row.category.is_empty() { return false; }
+            _ => {}
+        }
+        if merged_view && !seen_merged.insert(lower) {
+            return false;
+        }
         true
     }).map(|(i, _)| i).collect();
     if let Some((col, asc)) = app.mission.type_sort {
@@ -2836,49 +2996,73 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
         || app.mission.type_file.is_some()
         || app.mission.type_list_filter.iter().any(|x| !x.is_empty())
         || app.mission.type_flag_filter.is_some()
+        || app.mission.type_extra_filter != 0
         || app.mission.type_issues_only;
     theme::card(ui, theme::pal().border, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut app.mission.type_filter).hint_text(format!("{} {}", icons::MAGNIFYING_GLASS, t("Search..."))).desired_width(170.0));
-            for (i, l) in LISTS.iter().enumerate() {
-                let f = &mut app.mission.type_list_filter[i];
-                egui::ComboBox::from_id_salt(("tf", i)).width(105.0).selected_text(if f.is_empty() { format!("{}: {}", t(l), t("all")) } else { f.clone() }).show_ui(ui, |ui| {
-                    ui.selectable_value(f, String::new(), t("all"));
-                    ui.selectable_value(f, "-".to_string(), t("(none)"));
-                    for n in &lists[i] { ui.selectable_value(f, n.clone(), n); }
-                });
+        let extra_label = |idx: usize| -> String {
+            match idx {
+                1 => t("Overridden"),
+                2 => t("Spawning"),
+                3 => t("No spawn"),
+                4 => t("No category"),
+                _ => t("All"),
             }
-            egui::ComboBox::from_id_salt("tflag").width(110.0).selected_text(app.mission.type_flag_filter.map(|i| mission::ce::TYPE_FLAGS[i].to_string()).unwrap_or_else(|| t("All flags"))).show_ui(ui, |ui| {
-                ui.selectable_value(&mut app.mission.type_flag_filter, None, t("All flags"));
-                for (i, fl) in mission::ce::TYPE_FLAGS.iter().enumerate() {
-                    ui.selectable_value(&mut app.mission.type_flag_filter, Some(i), *fl);
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut app.mission.type_filter).hint_text(format!("{} {}", icons::MAGNIFYING_GLASS, t("Search..."))).desired_width(220.0))
+                .on_hover_text(t("Supports prefixes: c:category u:usage u:@group v:value v:@group t:tag f:flag"));
+            egui::ComboBox::from_id_salt("textra").width(120.0).selected_text(format!("{}: {}", t("Show"), extra_label(app.mission.type_extra_filter))).show_ui(ui, |ui| {
+                for i in 0..5 {
+                    ui.selectable_value(&mut app.mission.type_extra_filter, i, extra_label(i));
                 }
             });
             if files.len() > 1 {
-                egui::ComboBox::from_id_salt("tfile").selected_text(app.mission.type_file.clone().unwrap_or_else(|| t("All files"))).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("tfile").width(130.0).selected_text(app.mission.type_file.clone().unwrap_or_else(|| t("All files"))).show_ui(ui, |ui| {
                     ui.selectable_value(&mut app.mission.type_file, None, t("All files"));
                     for f in &files { ui.selectable_value(&mut app.mission.type_file, Some(f.clone()), f); }
                 });
             }
+            ui.checkbox(&mut app.mission.type_merged_view, t("Merged"));
+            ui.checkbox(&mut app.mission.type_human_time, t("Human time"));
             ui.checkbox(&mut app.mission.type_issues_only, t("Issues only"));
             if any_filter && ui.add(egui::Button::new(icons::with(icons::X, &t("Reset"))).min_size(vec2(0.0, 22.0))).clicked() {
                 app.mission.type_filter.clear();
                 app.mission.type_list_filter = Default::default();
                 app.mission.type_flag_filter = None;
+                app.mission.type_extra_filter = 0;
                 app.mission.type_file = None;
                 app.mission.type_issues_only = false;
             }
         });
-        ui.add_space(4.0);
+        ui.add_space(3.0);
+        ui.horizontal_wrapped(|ui| {
+            for (i, l) in LISTS.iter().enumerate() {
+                let f = &mut app.mission.type_list_filter[i];
+                egui::ComboBox::from_id_salt(("tf", i)).width(115.0).selected_text(if f.is_empty() { format!("{}: {}", t(l), t("all")) } else { format!("{}: {}", t(l), f) }).show_ui(ui, |ui| {
+                    ui.selectable_value(f, String::new(), t("all"));
+                    ui.selectable_value(f, "-".to_string(), t("(none)"));
+                    for n in &lists[i] { ui.selectable_value(f, n.clone(), n); }
+                });
+            }
+            egui::ComboBox::from_id_salt("tflag").width(120.0).selected_text(app.mission.type_flag_filter.map(|i| mission::ce::TYPE_FLAGS[i].to_string()).unwrap_or_else(|| t("All flags"))).show_ui(ui, |ui| {
+                ui.selectable_value(&mut app.mission.type_flag_filter, None, t("All flags"));
+                for (i, fl) in mission::ce::TYPE_FLAGS.iter().enumerate() {
+                    ui.selectable_value(&mut app.mission.type_flag_filter, Some(i), *fl);
+                }
+            });
+        });
+        ui.add_space(3.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new(tf("{0} of {1} types, {2} selected", &[&shown.len().to_string(), &rows.len().to_string(), &sel_n.to_string()])).small().color(theme::pal().text_dim));
             ui.label(RichText::new(tf("Nominal: {0}, Min: {1}", &[&sum_nom.to_string(), &sum_min.to_string()])).small().color(theme::pal().text_dim));
-            if ui.add(egui::Button::new(t("Select shown")).min_size(vec2(0.0, 22.0))).clicked() {
-                for &i in &shown { app.mission.type_sel.insert(key(i)); }
-            }
-            if ui.add_enabled(sel_n > 0, egui::Button::new(t("Select none")).min_size(vec2(0.0, 22.0))).clicked() {
-                app.mission.type_sel.clear();
-            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add_enabled(sel_n > 0, egui::Button::new(t("Select none")).min_size(vec2(0.0, 22.0))).clicked() {
+                    app.mission.type_sel.clear();
+                }
+                if ui.add(egui::Button::new(t("Select shown")).min_size(vec2(0.0, 22.0))).clicked() {
+                    for &i in &shown { app.mission.type_sel.insert(key(i)); }
+                }
+            });
         });
     });
     ui.add_space(6.0);
@@ -2946,6 +3130,8 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                     let model = model_of_class(classes.as_deref(), &app.assets, &r.name);
                     let bg = if selected || focused { theme::pal().accent_soft } else if pos % 2 == 1 { theme::pal().row_alt } else { Color32::TRANSPARENT };
                     let mut row_clicked = false;
+                    let mut thumb_rect = egui::Rect::NOTHING;
+                    let mut lbl_rect = egui::Rect::NOTHING;
                     let frame_resp = egui::Frame::new().fill(bg).corner_radius(2).inner_margin(egui::Margin::symmetric(4, 1)).show(ui, |ui| {
                         ui.allocate_ui_with_layout(vec2(ui.available_width(), ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             ui.set_min_height(ROW_H);
@@ -2954,8 +3140,10 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                             let resp = ui.allocate_ui_with_layout(vec2(w[0], ROW_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 ui.set_min_size(vec2(w[0], ROW_H));
                                 ui.set_max_width(w[0]);
-                                type_thumb(ui, 24.0, model.as_deref(), &thumbs);
-                                ui.add(egui::Label::new(RichText::new(&r.name).size(12.0).color(name_col)).truncate().sense(egui::Sense::click()))
+                                thumb_rect = type_thumb(ui, 24.0, model.as_deref(), &thumbs);
+                                let lbl = ui.add(egui::Label::new(RichText::new(&r.name).size(12.0).color(name_col)).truncate().sense(egui::Sense::click()));
+                                lbl_rect = lbl.rect;
+                                lbl
                             }).inner;
                             row_clicked |= resp.clicked();
                             for (n, slot) in [&mut row.nominal, &mut row.min, &mut row.lifetime, &mut row.restock].into_iter().enumerate() {
@@ -2989,6 +3177,16 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                         });
                     });
                     row_clicked |= frame_resp.response.interact(egui::Sense::click()).clicked();
+                    if let Some(m) = model.as_deref() {
+                        if ui.rect_contains_pointer(thumb_rect) || ui.rect_contains_pointer(lbl_rect) {
+                            egui::show_tooltip_at_pointer(ui.ctx(), ui.layer_id(), egui::Id::new(("type_thumb_tip", pos)), |ui| {
+                                if let Some(tex) = thumbs.get(m) {
+                                    ui.image((tex, vec2(256.0, 256.0)));
+                                }
+                                ui.label(RichText::new(m).small().color(theme::pal().text_dim));
+                            });
+                        }
+                    }
                     if row_clicked {
                         if shift {
                             if let Some(a) = app.mission.type_anchor {
@@ -3022,6 +3220,8 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                     return;
                 };
                 let mut row_val = r.clone();
+                let focus_lower = row_val.name.to_ascii_lowercase();
+                let focus_eff = eff_map.get(&focus_lower).cloned();
                 let focus_model = model_of_class(classes.as_deref(), &app.assets, &row_val.name);
                 ui.horizontal(|ui| {
                     egui::Frame::new()
@@ -3038,26 +3238,61 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                             ui.add(egui::Label::new(RichText::new(m).monospace().small().color(theme::pal().text_dim)).truncate());
                         }
                         ui.add_space(4.0);
-                        row(ui, &t("Name"), |ui| {
-                            ui.add(egui::TextEdit::singleline(&mut row_val.name).desired_width(f32::INFINITY));
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut row_val.name).desired_width(170.0));
+                            if std_button(ui, icons::with(icons::MAP_TRIFOLD, &t("Distribution"))).on_hover_text(t("Show where this type spawns across the map.")).clicked() {
+                                dist_ui::open_for_type(app, &row_val.name);
+                            }
                         });
                     });
                 });
+                if let Some(et) = focus_eff.as_ref().filter(|e| e.distinct_files > 1) {
+                    ui.add_space(4.0);
+                    theme::card(ui, theme::pal().accent.gamma_multiply(0.65), |ui| {
+                        let mut srcs: Vec<String> = Vec::new();
+                        for (sf, _, _) in &et.defs {
+                            if !srcs.contains(sf) { srcs.push(sf.clone()); }
+                        }
+                        ui.label(RichText::new(tf("Merged from {0} files: {1}", &[&et.distinct_files.to_string(), &srcs.join(" → ")])).small().color(theme::pal().text_bright));
+                        if app.mission.type_merged_view {
+                            const FLABELS: [&str; 12] = ["nominal", "lifetime", "restock", "min", "quantmin", "quantmax", "cost", "flags", "category", "usage", "value", "tag"];
+                            let pairs: Vec<String> = FLABELS.iter().zip(et.sources.iter()).filter_map(|(k, s)| s.as_deref().map(|src| format!("{k}: {src}"))).collect();
+                            if !pairs.is_empty() {
+                                ui.label(RichText::new(pairs.join(" · ")).small().monospace().color(theme::pal().text_dim));
+                            }
+                        }
+                    });
+                }
                 ui.add_space(6.0);
                 theme::card(ui, theme::pal().border, |ui| {
-                    egui::Grid::new("type_nums").num_columns(4).spacing(vec2(10.0, 5.0)).show(ui, |ui| {
-                        let slots = [&mut row_val.nominal, &mut row_val.min, &mut row_val.lifetime, &mut row_val.restock, &mut row_val.quantmin, &mut row_val.quantmax, &mut row_val.cost];
-                        for (n, s) in slots.into_iter().enumerate() {
-                            let mut on = s.is_some();
-                            if ui.checkbox(&mut on, NUM_FIELDS[n]).changed() { *s = if on { Some(0) } else { None }; }
-                            ui.allocate_ui_with_layout(vec2(76.0, 20.0), egui::Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
-                                ui.set_min_size(vec2(76.0, 20.0));
-                                ui.set_max_width(76.0);
-                                ui.spacing_mut().interact_size = vec2(76.0, 20.0);
-                                if let Some(v) = s { ui.add(egui::DragValue::new(v)); } else { ui.label(RichText::new("-").color(theme::pal().text_dim)); }
+                    ui.columns(2, |cols| {
+                        let draw_num = |ui: &mut egui::Ui, label: &str, slot: &mut Option<i64>, is_time: bool| {
+                            ui.horizontal(|ui| {
+                                let mut on = slot.is_some();
+                                if ui.checkbox(&mut on, "").changed() {
+                                    *slot = if on { Some(0) } else { None };
+                                }
+                                ui.allocate_ui_with_layout(vec2(68.0, 20.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    ui.label(RichText::new(label).color(if on { theme::pal().text } else { theme::pal().text_dim }));
+                                });
+                                if let Some(v) = slot {
+                                    ui.add(egui::DragValue::new(v).speed(if is_time { 10.0 } else { 1.0 }));
+                                    if is_time {
+                                        ui.label(RichText::new(mission::ce::format_duration(*v)).small().color(theme::pal().text_dim));
+                                    }
+                                } else {
+                                    ui.label(RichText::new("-").color(theme::pal().text_dim));
+                                }
                             });
-                            if n % 2 == 1 { ui.end_row(); }
-                        }
+                        };
+                        draw_num(&mut cols[0], "nominal", &mut row_val.nominal, false);
+                        draw_num(&mut cols[0], "min", &mut row_val.min, false);
+                        draw_num(&mut cols[0], "lifetime", &mut row_val.lifetime, true);
+                        draw_num(&mut cols[0], "restock", &mut row_val.restock, true);
+
+                        draw_num(&mut cols[1], "quantmin", &mut row_val.quantmin, false);
+                        draw_num(&mut cols[1], "quantmax", &mut row_val.quantmax, false);
+                        draw_num(&mut cols[1], "cost", &mut row_val.cost, false);
                     });
                 });
                 if row_val.nominal.is_some() && row_val.min.is_some() && row_val.nominal < row_val.min {
@@ -3081,7 +3316,22 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                     });
                 });
                 for (li, l) in LISTS.iter().enumerate() {
-                    theme::subsection(ui, &t(l), true, |ui| {
+                    let preview = {
+                        let (have, extra): (&Vec<String>, &[String]) = match li {
+                            0 => (&row_val.category, &[]),
+                            1 => (&row_val.usage, &row_val.usage_user),
+                            2 => (&row_val.value, &row_val.value_user),
+                            _ => (&row_val.tag, &[]),
+                        };
+                        let all: Vec<&str> = have.iter().chain(extra.iter()).map(String::as_str).collect();
+                        if all.is_empty() {
+                            t(l)
+                        } else {
+                            format!("{} ({})", t(l), all.join(", "))
+                        }
+                    };
+                    let default_open = li == 0 || !match li { 0 => &row_val.category, 1 => &row_val.usage, 2 => &row_val.value, _ => &row_val.tag }.is_empty();
+                    theme::subsection(ui, &preview, default_open, |ui| {
                         let have = match li { 0 => &mut row_val.category, 1 => &mut row_val.usage, 2 => &mut row_val.value, _ => &mut row_val.tag };
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
@@ -3114,20 +3364,48 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                     });
                 }
                 let (spawn_refs, ev_refs) = mission(app).map(|m| mission::ce::type_references(m, &row_val.name)).unwrap_or_default();
-                if !spawn_refs.is_empty() || !ev_refs.is_empty() {
+                let preset_refs = mission(app).map(|m| mission::ce::type_preset_references(m, &row_val.name)).unwrap_or_default();
+                let mut jump_spw: Option<(String, bool)> = None;
+                let mut jump_ev: Option<String> = None;
+                if !spawn_refs.is_empty() || !preset_refs.is_empty() || !ev_refs.is_empty() {
                     theme::subsection(ui, &t("Used in"), false, |ui| {
                         if !spawn_refs.is_empty() {
-                            ui.label(RichText::new(format!("cfgspawnabletypes.xml: {}", spawn_refs.join(", "))).small().color(theme::pal().text_dim));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("cfgspawnabletypes.xml:").small().color(theme::pal().text_dim));
+                                for sr in &spawn_refs {
+                                    if ui.small_button(sr).clicked() { jump_spw = Some((sr.clone(), false)); }
+                                }
+                            });
+                        }
+                        if !preset_refs.is_empty() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("cfgrandompresets.xml:").small().color(theme::pal().text_dim));
+                                for (pk, pr) in &preset_refs {
+                                    if ui.small_button(format!("{pk}:{pr}")).clicked() { jump_spw = Some((pr.clone(), true)); }
+                                }
+                            });
                         }
                         if !ev_refs.is_empty() {
-                            ui.label(RichText::new(format!("events.xml: {}", ev_refs.join(", "))).small().color(theme::pal().text_dim));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("events.xml:").small().color(theme::pal().text_dim));
+                                for er in &ev_refs {
+                                    if ui.small_button(er).clicked() { jump_ev = Some(er.clone()); }
+                                }
+                            });
                         }
                     });
                 }
+                if let Some((name, is_pre)) = jump_spw {
+                    spawnables_ui::open_for_name(app, &name, is_pre);
+                }
+                if let Some(ev_name) = jump_ev {
+                    app.mission.event_filter = ev_name;
+                    app.mission.tab = Tab::Events;
+                }
                 if row_val != r { edits.push((f.clone(), idx, row_val)); }
             });
-            section(ui, &icons::with(icons::SLIDERS_HORIZONTAL, &tf("Change the selected types ({0})", &[&sel_n.to_string()])), true, |ui| bulk_ui(app, ui, &lists, &files, &rows));
-            section(ui, &icons::with(icons::PLUS, &t("Add and remove")), true, |ui| {
+            section(ui, &icons::with(icons::SLIDERS_HORIZONTAL, &tf("Change the selected types ({0})", &[&sel_n.to_string()])), sel_n > 1, |ui| bulk_ui(app, ui, &lists, &files, &rows));
+            section(ui, &icons::with(icons::PLUS, &t("Add and remove")), false, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut app.mission.new_name).hint_text(t("Class name")).desired_width(140.0));
                     egui::ComboBox::from_id_salt("type_preset").width(115.0).selected_text(t(app.mission.type_preset.label())).show_ui(ui, |ui| {
@@ -3142,6 +3420,10 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                     }).inner;
                     if clicked {
                         let name = app.mission.new_name.trim().to_string();
+                        let existing: Vec<String> = rows.iter().filter(|(_, _, r)| r.name.eq_ignore_ascii_case(&name)).map(|(f, _, _)| f.clone()).collect();
+                        if !existing.is_empty() {
+                            app.warn(tf("{0} already exists in {1} (this entry will override or duplicate it).", &[&name, &existing.join(", ")]));
+                        }
                         let preset = app.mission.type_preset;
                         if let Some(m) = mission_mut(app) {
                             m.ensure_xml(&target, "types");
@@ -3282,13 +3564,16 @@ fn bulk_ui(app: &mut App, ui: &mut egui::Ui, lists: &[Vec<String>], files: &[Str
         if ui.add(egui::Button::new("×2").min_size(vec2(0.0, 22.0))).clicked() { op = Some(BulkOp::Scale(key, 2.0)); }
         if ui.add(egui::Button::new("nominal = 0").min_size(vec2(0.0, 22.0))).clicked() { op = Some(BulkOp::Set("nominal", 0)); }
     });
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         egui::ComboBox::from_id_salt("bulk_field").selected_text(NUM_FIELDS[s.bulk_field]).show_ui(ui, |ui| {
             for (i, f) in NUM_FIELDS.iter().enumerate() { ui.selectable_value(&mut s.bulk_field, i, *f); }
         });
         ui.label("=");
         ui.add(egui::DragValue::new(&mut s.bulk_value));
         if ui.add(egui::Button::new(t("Set")).min_size(vec2(0.0, 22.0))).clicked() { op = Some(BulkOp::Set(NUM_FIELDS[s.bulk_field], s.bulk_value)); }
+        ui.label("+/-");
+        ui.add(egui::DragValue::new(&mut s.bulk_delta));
+        if ui.add(egui::Button::new(t("Add delta")).min_size(vec2(0.0, 22.0))).clicked() { op = Some(BulkOp::AddDelta(NUM_FIELDS[s.bulk_field], s.bulk_delta)); }
     });
     ui.horizontal_wrapped(|ui| {
         egui::ComboBox::from_id_salt("bulk_list").selected_text(LISTS[s.bulk_list]).show_ui(ui, |ui| {
@@ -3391,6 +3676,11 @@ fn events_tab(app: &mut App, ui: &mut egui::Ui) {
             }
         }
     }
+    let eff_events: HashMap<String, Vec<String>> = if app.mission.event_merged_view {
+        mission::ce::effective_events(m).into_iter().map(|(srcs, ee)| (ee.name.to_ascii_lowercase(), srcs)).collect()
+    } else {
+        HashMap::new()
+    };
     let focus = app.mission.event_sel.clone().and_then(|(f, i)| m.xml(&f).and_then(|d| d.root.children.get(i)).and_then(|n| if let Node::Element(e) = n { Some((f, i, e.clone())) } else { None }));
     let mut edit: Option<(String, usize, mission::ce::EventRow)> = None;
     let mut add: Option<(String, Element)> = None;
@@ -3398,11 +3688,12 @@ fn events_tab(app: &mut App, ui: &mut egui::Ui) {
     ui.columns(2, |cols| {
         let ui = &mut cols[0];
         theme::card(ui, theme::pal().border, |ui| {
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut app.mission.event_filter).hint_text(format!("{} {}", icons::MAGNIFYING_GLASS, t("Search..."))).desired_width(180.0));
+            ui.horizontal_wrapped(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut app.mission.event_filter).hint_text(format!("{} {}", icons::MAGNIFYING_GLASS, t("Search..."))).desired_width(160.0));
                 if accent_button(ui, icons::with(icons::PLUS, &t("New event"))).clicked() {
                     add = Some((files.first().cloned().unwrap_or_else(|| "db/events.xml".into()), mission::ce::EventRow::new_element("NewEvent")));
                 }
+                ui.checkbox(&mut app.mission.event_merged_view, t("Merged"));
             });
         });
         ui.add_space(4.0);
@@ -3428,11 +3719,30 @@ fn events_tab(app: &mut App, ui: &mut egui::Ui) {
             return;
         };
         let r = mission::ce::EventRow::read(&e);
+        let eff_ev = eff_events.get(&r.name.to_ascii_lowercase()).cloned();
+        let spawner_warns = mission(app).map(|m| mission::ce::event_spawner_warnings(m, &r)).unwrap_or_default();
         let mut ev = r.clone();
         egui::ScrollArea::vertical().id_salt("event_detail").auto_shrink([false, false]).show(ui, |ui| {
             theme::details_head(ui, icons::LIGHTNING, kind_color(PlaceKind::EventSpawn), &ev.name, &f);
             ui.add_space(4.0);
-            let n = spawns.iter().filter(|p| p.group == r.name).count();
+            if let Some(srcs) = &eff_ev {
+                if srcs.len() > 1 {
+                    theme::card(ui, theme::pal().accent.gamma_multiply(0.65), |ui| {
+                        ui.label(RichText::new(tf("Merged from {0} files: {1}", &[&srcs.len().to_string(), &srcs.join(" → ")])).small().color(theme::pal().text_bright));
+                    });
+                    ui.add_space(4.0);
+                }
+            }
+            if !spawner_warns.is_empty() {
+                theme::card(ui, theme::pal().warn.gamma_multiply(0.75), |ui| {
+                    for w in &spawner_warns {
+                        ui.colored_label(theme::pal().warn, icons::with(icons::WARNING, &t(w)));
+                    }
+                });
+                ui.add_space(4.0);
+            }
+            let ev_spawns: Vec<&Place> = spawns.iter().filter(|p| p.group.eq_ignore_ascii_case(&r.name)).collect();
+            let n = ev_spawns.len();
             theme::card(ui, theme::pal().border, |ui| {
                 ui.label(RichText::new(tf("{0} spawns on the map", &[&n.to_string()])).small().color(theme::pal().text_dim));
                 ui.add_space(4.0);
@@ -3451,6 +3761,40 @@ fn events_tab(app: &mut App, ui: &mut egui::Ui) {
                     if danger_button(ui, icons::with(icons::TRASH, &t("Delete"))).clicked() { remove = Some((f.clone(), i)); }
                 });
             });
+            if !ev_spawns.is_empty() {
+                ui.add_space(4.0);
+                let mut fly_target: Option<Place> = None;
+                theme::subsection(ui, &tf("{0} spawns on the map", &[&n.to_string()]), true, |ui| {
+                    dark_box(ui, |ui| {
+                        egui::ScrollArea::vertical().id_salt(("ev_spawns_list", &r.name)).max_height(170.0).auto_shrink([false, true]).show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            for (si, sp) in ev_spawns.iter().enumerate() {
+                                let bg = if si % 2 == 1 { theme::pal().row_alt } else { Color32::TRANSPARENT };
+                                egui::Frame::new().fill(bg).corner_radius(2).inner_margin(egui::Margin::symmetric(5, 2)).show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let mut info = format!("#{}  {:.0}, {:.0}", si + 1, sp.x, sp.z);
+                                        if let Some(g) = &sp.sub {
+                                            info.push_str(&format!(" · {g}"));
+                                        }
+                                        ui.add(egui::Label::new(RichText::new(info).small().monospace().color(theme::pal().text)).truncate());
+                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                            if ui.small_button(icons::CROSSHAIR).on_hover_text(t("Move the camera here")).clicked() {
+                                                fly_target = Some((*sp).clone());
+                                            }
+                                        });
+                                    });
+                                });
+                            }
+                        });
+                    });
+                });
+                if let Some(sp) = fly_target {
+                    app.mission.selected = Some(sp.at);
+                    app.mission.shown.insert(PlaceKind::EventSpawn);
+                    app.mode = Mode::Mission;
+                    crate::goto::fly_to(app, dz_core::goto::Spot { x: sp.x, z: sp.z, radius: sp.radius.max(30.0) });
+                }
+            }
             ui.add_space(6.0);
             section(ui, &icons::with(icons::SLIDERS_HORIZONTAL, &t("Events")), true, |ui| {
                 row(ui, &t("Name"), |ui| {
@@ -3504,25 +3848,39 @@ fn events_tab(app: &mut App, ui: &mut egui::Ui) {
             section(ui, &icons::with(icons::CUBE, &t("Children")), true, |ui| {
                 let mut del = None;
                 dark_box(ui, |ui| {
-                    egui::Grid::new("ev_children").num_columns(6).striped(true).spacing(vec2(6.0, 3.0)).show(ui, |ui| {
-                        for h in ["type", "min", "max", "lootmin", "lootmax", ""] { ui.label(RichText::new(h).small().color(theme::pal().text_bright).strong()); }
-                        ui.end_row();
-                        for (n, c) in ev.children.iter_mut().enumerate() {
-                            egui::ComboBox::from_id_salt(("evc", n)).width(170.0).selected_text(c.kind.clone()).height(300.0).show_ui(ui, |ui| {
-                                ui.text_edit_singleline(&mut c.kind);
-                                let f = c.kind.to_lowercase();
-                                for tn in type_names.iter().filter(|x| x.to_lowercase().contains(&f)).take(200) { ui.selectable_value(&mut c.kind, tn.clone(), tn); }
-                            });
-                            for v in [&mut c.min, &mut c.max, &mut c.lootmin, &mut c.lootmax] { ui.add(egui::DragValue::new(v)); }
-                            if ui.add(egui::Button::new(icons::TRASH).frame(false).min_size(vec2(20.0, 20.0))).clicked() { del = Some(n); }
+                    egui::ScrollArea::horizontal().id_salt("ev_children_scroll").show(ui, |ui| {
+                        egui::Grid::new("ev_children").num_columns(9).striped(true).spacing(vec2(6.0, 3.0)).show(ui, |ui| {
+                            for h in ["type", "min", "max", "lootmin", "lootmax", "deloot", "secondary", "trace", ""] { ui.label(RichText::new(h).small().color(theme::pal().text_bright).strong()); }
                             ui.end_row();
-                        }
+                            for (n, c) in ev.children.iter_mut().enumerate() {
+                                egui::ComboBox::from_id_salt(("evc", n)).width(160.0).selected_text(c.kind.clone()).height(300.0).show_ui(ui, |ui| {
+                                    ui.text_edit_singleline(&mut c.kind);
+                                    let f = c.kind.to_lowercase();
+                                    for tn in type_names.iter().filter(|x| x.to_lowercase().contains(&f)).take(200) { ui.selectable_value(&mut c.kind, tn.clone(), tn); }
+                                });
+                                for v in [&mut c.min, &mut c.max, &mut c.lootmin, &mut c.lootmax] { ui.add(egui::DragValue::new(v)); }
+                                let mut de = c.deloot.unwrap_or(0) != 0;
+                                if ui.checkbox(&mut de, "").on_hover_text(t("Child inherits event deloot / dynamic loot table.")).changed() {
+                                    c.deloot = Some(if de { 1 } else { 0 });
+                                }
+                                let mut sec = c.spawnsecondary.unwrap_or(false);
+                                if ui.checkbox(&mut sec, "").on_hover_text(t("Spawn secondary infected event near this child.")).changed() {
+                                    c.spawnsecondary = Some(sec);
+                                }
+                                let mut tr = c.trace.unwrap_or(false);
+                                if ui.checkbox(&mut tr, "").on_hover_text(t("Trace / cluster spawn child flag (1.30).")).changed() {
+                                    c.trace = Some(tr);
+                                }
+                                if ui.add(egui::Button::new(icons::TRASH).frame(false).min_size(vec2(20.0, 20.0))).clicked() { del = Some(n); }
+                                ui.end_row();
+                            }
+                        });
                     });
                 });
                 if let Some(n) = del { ev.children.remove(n); }
                 ui.add_space(4.0);
                 if std_button(ui, icons::with(icons::PLUS, &t("Add child"))).clicked() {
-                    ev.children.push(ev.children.last().cloned().unwrap_or(mission::ce::EventChild { kind: String::new(), min: 1, max: 1, lootmin: 0, lootmax: 0 }));
+                    ev.children.push(ev.children.last().cloned().unwrap_or(mission::ce::EventChild { kind: String::new(), min: 1, max: 1, lootmin: 0, lootmax: 0, ..Default::default() }));
                 }
             });
             section(ui, &icons::with(icons::STACK, &t("Event groups (cfgeventgroups.xml)")), true, |ui| {
@@ -3549,26 +3907,7 @@ fn events_tab(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn spawnable_tab(app: &mut App, ui: &mut egui::Ui) {
-    let m = mission(app).unwrap();
-    let mut files = m.ce_files("spawnabletypes");
-    files.extend(m.ce_files("randompresets"));
-    if m.xml("cfgeventgroups.xml").is_some() { files.push(m.key("cfgeventgroups.xml").unwrap()); }
-    if m.xml("cfgignorelist.xml").is_some() { files.push(m.key("cfgignorelist.xml").unwrap()); }
-    let mut sel = app.mission.file_sel.clone().filter(|f| files.contains(f)).unwrap_or_else(|| files.first().cloned().unwrap_or_default());
-    if !files.is_empty() {
-        let choices: Vec<(String, String, String)> = files.iter().map(|f| (f.clone(), f.clone(), String::new())).collect();
-        ui.horizontal_wrapped(|ui| {
-            theme::segmented(ui, &mut sel, &choices);
-        });
-    }
-    crate::panels::about(ui, &t(file_help(&sel).unwrap_or("")));
-    app.mission.file_sel = Some(sel.clone());
-    let names: &[&str] = match sel.to_ascii_lowercase().as_str() {
-        s if s.contains("randompresets") => &[],
-        s if s.contains("eventgroups") => &["group"],
-        _ => &["type"],
-    };
-    element_list(app, ui, &sel, names, 220.0);
+    spawnables_ui::tab(app, ui);
 }
 
 // ---------------------------------------------------------------- players
@@ -4122,48 +4461,99 @@ fn limits_ui(app: &mut App, ui: &mut egui::Ui) {
 // ---------------------------------------------------------------- messages
 
 fn messages_tab(app: &mut App, ui: &mut egui::Ui) {
-    let Some(file) = mission(app).and_then(|m| m.key("db/messages.xml")) else {
+    let files = mission(app).map(|m| m.ce_files("messages")).unwrap_or_default();
+    if files.is_empty() {
         if missing_file_card(ui, "db/messages.xml", &t("Make it")) {
             edit_file(app, &t("Messages"), "db/messages.xml", |m| m.put("db/messages.xml", mission::FileData::Xml(mission::xml::XmlDoc::new(Element::new("messages")))));
             flush(app);
         }
         return;
-    };
+    }
+    let file = app.mission.msg_file.clone().filter(|f| files.contains(f)).unwrap_or_else(|| files[0].clone());
+    app.mission.msg_file = Some(file.clone());
     let root = mission(app).unwrap().xml(&file).unwrap().root.clone();
     let mut copy = root.clone();
-    crate::panels::about(ui, &t("#name is the server name, #tmin the minutes left to the shutdown. Times are in minutes."));
+
+    theme::card(ui, theme::pal().border, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            if files.len() > 1 {
+                ui.label(RichText::new(t("File")).small().color(theme::pal().text_dim));
+                let mut pick = file.clone();
+                egui::ComboBox::from_id_salt("msg_file_pick").selected_text(&pick).show_ui(ui, |ui| {
+                    for f in &files { ui.selectable_value(&mut pick, f.clone(), f); }
+                });
+                app.mission.msg_file = Some(pick);
+            }
+            ui.label(RichText::new("#name").small().color(theme::pal().text_dim));
+            ui.add(egui::TextEdit::singleline(&mut app.mission.msg_preview_host).desired_width(130.0));
+            ui.label(RichText::new("#port").small().color(theme::pal().text_dim));
+            ui.add(egui::DragValue::new(&mut app.mission.msg_preview_port).range(1..=65535));
+        });
+        ui.add_space(2.0);
+        crate::panels::about(ui, &t("Tokens: #name (hostname), #port (server port), #tmin (minutes until shutdown; fixed countdown steps 60..1m)."));
+    });
     ui.add_space(4.0);
+
     let mut remove = None;
+    let host_preview = app.mission.msg_preview_host.clone();
+    let port_preview = app.mission.msg_preview_port;
     egui::ScrollArea::vertical().id_salt("messages").auto_shrink([false, false]).show(ui, |ui| {
         for (i, n) in copy.children.iter_mut().enumerate() {
             let Node::Element(msg) = n else { continue };
             if msg.name != "message" { continue; }
-            theme::card(ui, theme::pal().border, |ui| {
-                let mut text = msg.child_text("text").unwrap_or_default();
-                if ui.add(egui::TextEdit::multiline(&mut text).desired_rows(1).desired_width(f32::INFINITY)).changed() {
-                    msg.set_child_text("text", &text, &["delay", "repeat", "deadline", "onconnect", "shutdown", "text"]);
-                }
-                ui.add_space(4.0);
+            let mut row_val = mission::ce::MessageRow::read(msg);
+            let before = row_val.clone();
+            let active = row_val.is_active();
+            let warns = row_val.warnings();
+            let bytes = row_val.text.len();
+            let border = if !warns.is_empty() { theme::pal().warn.gamma_multiply(0.8) } else if active { theme::pal().border } else { theme::pal().text_dim.gamma_multiply(0.4) };
+            theme::card(ui, border, |ui| {
                 ui.horizontal(|ui| {
-                    for k in ["delay", "repeat", "deadline"] {
-                        let mut v = msg.child_i64(k).unwrap_or(0);
-                        ui.label(RichText::new(k).small().color(theme::pal().text_dim));
-                        if ui.add(egui::DragValue::new(&mut v).range(0..=100000)).changed() {
-                            if v == 0 { msg.remove_children(k); } else { msg.set_child_num(k, v as f64, &["delay", "repeat", "deadline", "onconnect", "shutdown", "text"]); }
-                        }
-                    }
-                    for k in ["onconnect", "shutdown"] {
-                        let mut on = msg.child_i64(k).unwrap_or(0) != 0;
-                        if ui.checkbox(&mut on, k).changed() {
-                            if on { msg.set_child_num(k, 1.0, &["delay", "repeat", "deadline", "onconnect", "shutdown", "text"]); } else { msg.remove_children(k); }
+                    let status = if active { t("Active") } else { t("Inactive") };
+                    ui.label(RichText::new(status).small().color(if active { theme::pal().ok } else { theme::pal().text_dim }));
+                    for tok in ["#name", "#port", "#tmin"] {
+                        if ui.small_button(tok).clicked() {
+                            if !row_val.text.is_empty() && !row_val.text.ends_with(' ') {
+                                row_val.text.push(' ');
+                            }
+                            row_val.text.push_str(tok);
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.add(egui::Button::new(icons::TRASH).frame(false).min_size(vec2(22.0, 22.0))).on_hover_text(t("Delete")).clicked() { remove = Some(i); }
+                        let bcol = if bytes > mission::ce::MAX_MESSAGE_BYTES { theme::pal().error } else { theme::pal().text_dim };
+                        ui.label(RichText::new(format!("{bytes}/{} B", mission::ce::MAX_MESSAGE_BYTES)).small().monospace().color(bcol));
                     });
                 });
+                ui.add(egui::TextEdit::multiline(&mut row_val.text).desired_rows(2).desired_width(f32::INFINITY));
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("delay").small().color(theme::pal().text_dim));
+                    ui.add(egui::DragValue::new(&mut row_val.delay).range(0..=100000));
+                    ui.label(RichText::new("repeat").small().color(theme::pal().text_dim));
+                    ui.add(egui::DragValue::new(&mut row_val.repeat).range(0..=100000));
+                    ui.label(RichText::new("deadline").small().color(theme::pal().text_dim));
+                    ui.add(egui::DragValue::new(&mut row_val.deadline).range(0..=100000));
+                    ui.label(RichText::new("time").small().color(theme::pal().text_dim));
+                    ui.add(egui::TextEdit::singleline(&mut row_val.time).hint_text("HH:MM[:SS] [DD.MM.YYYY]").desired_width(145.0));
+                    if !row_val.time.trim().is_empty() && mission::ce::parse_message_time(&row_val.time).is_none() {
+                        ui.colored_label(theme::pal().error, icons::WARNING).on_hover_text(t("Expected HH:MM[:SS] or HH:MM[:SS] DD[.MM[.YYYY]]"));
+                    }
+                    ui.checkbox(&mut row_val.onconnect, "onconnect");
+                    ui.checkbox(&mut row_val.shutdown, "shutdown");
+                });
+                if row_val.text.contains('#') {
+                    let port_str = port_preview.to_string();
+                    ui.label(RichText::new(tf("Preview: {0}", &[&row_val.preview_text(&host_preview, &port_str, "15")])).small().color(theme::pal().text_dim));
+                }
+                for w in &warns {
+                    ui.colored_label(theme::pal().warn, icons::with(icons::WARNING, &t(w)));
+                }
             });
             ui.add_space(4.0);
+            if row_val != before {
+                row_val.write(msg);
+            }
         }
         if accent_button(ui, icons::with(icons::PLUS, &t("New message"))).clicked() {
             copy.push(Element::new("message").with_child(Element::new("repeat").with_text("15")).with_child(Element::new("text").with_text("Welcome to #name")));
@@ -4499,19 +4889,66 @@ fn init_tab(app: &mut App, ui: &mut egui::Ui) {
 // ---------------------------------------------------------------- files
 
 fn files_tab(app: &mut App, ui: &mut egui::Ui) {
-    let m = mission(app).unwrap();
-    let files: Vec<(String, &'static str, bool, u64)> = m.files.iter().map(|(k, f)| {
-        let kind = match f.data { mission::FileData::Xml(_) => "XML", mission::FileData::Json(_) => "JSON", mission::FileData::Text(_) => "TXT", mission::FileData::AreaFlags(_) => "MAP", mission::FileData::Disk => "—" };
-        (k.clone(), kind, f.dirty, f.origin.as_ref().and_then(|o| o.metadata().ok()).map(|m| m.len()).unwrap_or(0))
-    }).collect();
-    let mut sel = app.mission.file_sel.clone().filter(|s| m.files.contains_key(s));
+    let (files, folders) = {
+        let m = mission(app).unwrap();
+        let files: Vec<(String, &'static str, bool, u64)> = m.files.iter().map(|(k, f)| {
+            let kind = match f.data { mission::FileData::Xml(_) => "XML", mission::FileData::Json(_) => "JSON", mission::FileData::Text(_) => "TXT", mission::FileData::AreaFlags(_) => "MAP", mission::FileData::Disk => "—" };
+            (k.clone(), kind, f.dirty, f.origin.as_ref().and_then(|o| o.metadata().ok()).map(|m| m.len()).unwrap_or(0))
+        }).collect();
+        (files, mission::ce::ce_folders(m))
+    };
+    let mut sel = app.mission.file_sel.clone().filter(|s| files.iter().any(|(f, _, _, _)| f == s));
     let mut add_file = false;
     ui.columns(2, |cols| {
         let ui = &mut cols[0];
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.add(egui::Button::new(icons::with(icons::FILE_PLUS, &t("Add a file..."))).min_size(vec2(0.0, 24.0))).on_hover_text(t("Copies a file into the mission, e.g. a types file of a mod.")).clicked() {
                 add_file = true;
             }
+        });
+        ui.add_space(4.0);
+        section(ui, &icons::with(icons::PLUS, &t("Create CE file")), false, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(t("Kind")).small().color(theme::pal().text_dim));
+                let kind_i = app.mission.ce_create_kind.min(mission::ce::CE_KINDS.len() - 1);
+                egui::ComboBox::from_id_salt("ce_create_kind")
+                    .width(120.0)
+                    .selected_text(mission::ce::CE_KINDS[kind_i].0)
+                    .show_ui(ui, |ui| {
+                        for (ki, (ce_type, _)) in mission::ce::CE_KINDS.iter().enumerate() {
+                            ui.selectable_value(&mut app.mission.ce_create_kind, ki, *ce_type);
+                        }
+                    });
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(t("Folder")).small().color(theme::pal().text_dim));
+                ui.add(egui::TextEdit::singleline(&mut app.mission.ce_create_folder).desired_width(110.0));
+                if !folders.is_empty() {
+                    egui::ComboBox::from_id_salt("ce_create_folder_pick")
+                        .width(90.0)
+                        .selected_text(t("Pick..."))
+                        .show_ui(ui, |ui| {
+                            for fd in &folders {
+                                ui.selectable_value(&mut app.mission.ce_create_folder, fd.clone(), fd);
+                            }
+                        });
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                let kind_i = app.mission.ce_create_kind.min(mission::ce::CE_KINDS.len() - 1);
+                let (ce_type, root_tag) = mission::ce::CE_KINDS[kind_i];
+                ui.add(egui::TextEdit::singleline(&mut app.mission.ce_create_name).hint_text(format!("{ce_type}_custom.xml")).desired_width(140.0));
+                let ok = app.mission.ce_create_name.trim().ends_with(".xml") && !app.mission.ce_create_folder.trim().is_empty();
+                if ui.add_enabled_ui(ok, |ui| accent_button(ui, icons::with(icons::FILE_PLUS, &t("Create")))).inner.clicked() {
+                    let folder = app.mission.ce_create_folder.trim().to_string();
+                    let name = app.mission.ce_create_name.trim().to_string();
+                    let edits = mission_mut(app).map(|m| mission::ce::add_ce_file(m, &folder, &name, ce_type, root_tag)).unwrap_or_default();
+                    let rel = format!("{}/{}", folder.trim_matches('/'), name);
+                    push(app, &t("Create CE file"), edits);
+                    sel = Some(rel);
+                    app.mission.ce_create_name.clear();
+                }
+            });
         });
         ui.add_space(4.0);
         egui::Frame::new()
@@ -4553,11 +4990,15 @@ fn files_tab(app: &mut App, ui: &mut egui::Ui) {
             return;
         };
         let mut removed = false;
+        let mut unregistered = false;
         theme::card(ui, theme::pal().border, |ui| {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::new(RichText::new(icons::with(icons::TRASH, &t("Remove the file from the mission"))).color(theme::pal().danger)).min_size(vec2(0.0, 22.0))).clicked() {
                         removed = true;
+                    }
+                    if ui.add(egui::Button::new(icons::with(icons::X, &t("Unregister CE"))).min_size(vec2(0.0, 22.0))).on_hover_text(t("Removes the <file> entry from cfgeconomycore.xml while keeping the XML file.")).clicked() {
+                        unregistered = true;
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.add(egui::Label::new(RichText::new(&k).font(icons::strong(13.0)).color(theme::pal().text_bright)).truncate());
@@ -4569,9 +5010,19 @@ fn files_tab(app: &mut App, ui: &mut egui::Ui) {
                 crate::panels::about(ui, &help);
             }
         });
+        if unregistered {
+            let edits = mission_mut(app).map(|m| mission::ce::remove_ce_file(m, &k, false)).unwrap_or_default();
+            push(app, &t("Unregister CE file"), edits);
+        }
         if removed {
-            let e = mission_mut(app).map(|m| mission::file_edit(m, &k.clone(), |m| { m.remove(&k); }));
-            push(app, &t("Remove file"), e.into_iter().collect());
+            let edits = mission_mut(app).map(|m| {
+                let mut e = mission::ce::remove_ce_file(m, &k, true);
+                if m.files.contains_key(&k) {
+                    e.push(mission::file_edit(m, &k.clone(), |m| { m.remove(&k); }));
+                }
+                e
+            }).unwrap_or_default();
+            push(app, &t("Remove file"), edits);
             sel = None;
             return;
         }
@@ -4620,10 +5071,11 @@ fn files_tab(app: &mut App, ui: &mut egui::Ui) {
 // ---------------------------------------------------------------- check
 
 fn check_tab(app: &mut App, ui: &mut egui::Ui) {
-    let r = rev(app);
+    let classes = class_index(app);
+    let r = rev(app) ^ classes.as_ref().map_or(0, |c| (c.len() as u64).wrapping_mul(0x9e3779b9));
     let size = app.doc.as_ref().unwrap().world.meta.size_m();
     if app.mission.issues.as_ref().is_none_or(|(rv, _)| *rv != r) {
-        let list = mission(app).map(|m| mission::validate::check(m, Some(size))).unwrap_or_default();
+        let list = mission(app).map(|m| mission::validate::check_with_classes(m, Some(size), classes.as_deref())).unwrap_or_default();
         app.mission.issues = Some((r, list));
     }
     let issues = app.mission.issues.as_ref().unwrap().1.clone();
@@ -4881,13 +5333,32 @@ fn event_groups_ui(app: &mut App, ui: &mut egui::Ui, event: &str) {
     });
     if let Some(g) = app.mission.group_sel.clone() {
         ui.add_space(4.0);
-        if accent_button(ui, icons::with(icons::MAP_PIN, &t("Place spawns of this group"))).clicked() {
-            app.mission.event = event.to_string();
-            app.mission.event_group = g.clone();
-            app.mission.tool = MapTool::EventSpawn;
-            app.mission.shown.insert(PlaceKind::EventSpawn);
-            app.mode = Mode::Mission;
-        }
+        ui.horizontal_wrapped(|ui| {
+            if accent_button(ui, icons::with(icons::MAP_PIN, &t("Place spawns of this group"))).clicked() {
+                app.mission.event = event.to_string();
+                app.mission.event_group = g.clone();
+                app.mission.tool = MapTool::EventSpawn;
+                app.mission.shown.insert(PlaceKind::EventSpawn);
+                app.mode = Mode::Mission;
+            }
+            ui.add(egui::TextEdit::singleline(&mut app.mission.group_rename).hint_text(t("New group name")).desired_width(140.0));
+            let new_g = app.mission.group_rename.trim().to_string();
+            if ui.add_enabled(!new_g.is_empty() && new_g != g && !new_g.contains(' '), egui::Button::new(t("Rename group")).min_size(vec2(0.0, 24.0))).clicked() {
+                let edits = mission_mut(app).map(|m| mission::ce::rename_event_group(m, &g, &new_g)).unwrap_or_default();
+                push(app, &t("Rename event group"), edits);
+                app.mission.group_sel = Some(new_g);
+                app.mission.group_rename.clear();
+                return;
+            }
+            let can_empty = !new_g.is_empty() && !new_g.contains(' ') && !all.iter().any(|x| x.eq_ignore_ascii_case(&new_g));
+            if ui.add_enabled(can_empty, egui::Button::new(icons::with(icons::PLUS, &t("Empty group"))).min_size(vec2(0.0, 24.0))).clicked() {
+                let edits: Vec<_> = mission_mut(app).map(|m| vec![places::put_group(m, Element::new("group").with_attr("name", &new_g))]).unwrap_or_default();
+                push(app, &t("New event group"), edits);
+                app.mission.group_sel = Some(new_g);
+                app.mission.group_rename.clear();
+                return;
+            }
+        });
         ui.add_space(4.0);
         group_editor(app, ui, &g);
     }
