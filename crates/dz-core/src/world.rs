@@ -443,7 +443,7 @@ impl TerrainModifier {
             ModShape::Circle { radius } => *radius,
             ModShape::Rect { half_x, half_z } => (half_x * half_x + half_z * half_z).sqrt(),
             ModShape::Stamp { size, .. } => size * std::f32::consts::FRAC_1_SQRT_2,
-            ModShape::Pond { areas, bank, .. } => bank + areas.iter().flat_map(|a| &a.points).map(|p| (p[0] - self.x).abs().max((p[1] - self.z).abs())).fold(0.0, f32::max) * std::f32::consts::SQRT_2,
+            ModShape::Pond { areas, bank, .. } => bank * 1.15 + self.falloff * 0.15 + areas.iter().flat_map(|a| &a.points).map(|p| (p[0] - self.x).abs().max((p[1] - self.z).abs())).fold(0.0, f32::max) * std::f32::consts::SQRT_2,
             ModShape::Line { points, half_width, .. } => half_width + points.iter().map(|p| (p[0] - self.x).abs().max((p[1] - self.z).abs())).fold(0.0, f32::max),
         }
     }
@@ -538,10 +538,25 @@ pub fn resize_terrain_data(
     }
 
     let area = base.full_rect();
+    apply_all_modifiers(height, base, modifiers, area);
+}
+
+/// Applies all enabled modifiers in order: terrain stamps first, then general modifiers and pond
+/// banks (which never raise ground inside another pond), then pond basins carved last so adjacent
+/// ponds never bury each other.
+fn apply_all_modifiers(height: &mut Heightmap, base: &Heightmap, modifiers: &[TerrainModifier], area: Rect) {
     let forms = modifiers.iter().filter(|m| m.enabled && m.is_form());
     let rest = modifiers.iter().filter(|m| m.enabled && !m.is_form());
+    let mut ponds: Vec<&TerrainModifier> = Vec::new();
     for m in forms.chain(rest) {
-        apply_modifier(height, base, m, area);
+        if matches!(m.shape, ModShape::Pond { .. }) {
+            ponds.push(m);
+        } else {
+            apply_modifier(height, base, m, area);
+        }
+    }
+    if !ponds.is_empty() {
+        apply_ponds(height, &ponds, area);
     }
 }
 
@@ -558,7 +573,7 @@ fn apply_modifier(height: &mut Heightmap, base: &Heightmap, m: &TerrainModifier,
         return;
     }
     if matches!(m.shape, ModShape::Pond { .. }) {
-        apply_pond(height, m, Rect { x0, y0, x1, y1 });
+        apply_ponds(height, &[m], Rect { x0, y0, x1, y1 });
         return;
     }
     let (sin, cos) = m.yaw.to_radians().sin_cos();
@@ -600,34 +615,156 @@ pub(crate) fn segment_distance(a: [f32; 2], b: [f32; 2], x: f32, z: f32) -> (f32
     (((a[0] + dx * t - x).powi(2) + (a[1] + dz * t - z).powi(2)).sqrt(), t)
 }
 
-/// Digs basins and raises low ground around them so the water stays in.
-fn apply_pond(height: &mut Heightmap, m: &TerrainModifier, area: Rect) {
-    let ModShape::Pond { areas, depth, blend, bank } = &m.shape else { return };
+/// Quintic smootherstep (zero first and second derivative at both ends) for natural terrain blends.
+#[inline]
+fn smootherstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
+/// Smooth deterministic world-space variation in `[0.86, 1.14]` so pond banks look organic rather
+/// than ruler-straight on slopes.
+#[inline]
+fn bank_variation(x: f32, z: f32) -> f32 {
+    let n = (x * 0.047 + z * 0.031).sin() * 0.55
+        + (x * 0.023 - z * 0.059 + 1.7).sin() * 0.45;
+    1.0 + n * 0.14
+}
+
+struct PondEntry<'a> {
+    area: &'a PondArea,
+    bounds: [f32; 4],
+    min_extent: f32,
+    depth: f32,
+    blend: f32,
+    bank: f32,
+    falloff: f32,
+}
+
+/// Shapes terrain for all ponds in two passes:
+/// 1. Gentle banks around low shores (fading smoothly out before any neighbouring pond's basin).
+/// 2. Basin carving inside each pond, so adjacent ponds never bury one another and small ponds
+///    still reach their full depth.
+fn apply_ponds(height: &mut Heightmap, mods: &[&TerrainModifier], area: Rect) {
     let cell = height.cell;
-    let smooth = |t: f32| { let t = t.clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
-    for a in areas.iter().filter(|a| a.points.len() >= 3) {
-        let reach = bank + m.falloff;
-        let b = a.points.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
-        let lo = |v: f32, min: usize| (((v - reach) / cell).floor().max(min as f32)) as usize;
-        let hi = |v: f32, max: usize| (((v + reach) / cell).ceil().max(0.0) as usize).min(max);
-        let shore = a.level + 0.25;
-        let floor = a.level - depth;
-        for j in lo(b[1], area.y0)..=hi(b[3], area.y1) {
-            for i in lo(b[0], area.x0)..=hi(b[2], area.x1) {
-                let d = a.signed_distance(i as f32 * cell, j as f32 * cell);
+    let mut entries: Vec<PondEntry<'_>> = Vec::new();
+    for m in mods {
+        let ModShape::Pond { areas, depth, blend, bank } = &m.shape else { continue };
+        for a in areas.iter().filter(|a| a.points.len() >= 3) {
+            let bounds = a.points.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
+                [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+            });
+            let min_extent = (bounds[2] - bounds[0]).min(bounds[3] - bounds[1]).max(cell);
+            entries.push(PondEntry { area: a, bounds, min_extent, depth: *depth, blend: *blend, bank: *bank, falloff: m.falloff });
+        }
+    }
+    if entries.is_empty() {
+        return;
+    }
+
+    let lo = |v: f32, min: usize| (((v) / cell).floor().max(min as f32)) as usize;
+    let hi = |v: f32, max: usize| (((v) / cell).ceil().max(0.0) as usize).min(max);
+
+    // Pass 1: raise low ground around shores with a narrow rim and a long, smooth slope.
+    for (idx, e) in entries.iter().enumerate() {
+        if e.bank <= 0.0 {
+            continue;
+        }
+        let outer = e.bank + e.falloff;
+        if outer <= 0.0 {
+            continue;
+        }
+        let max_reach = outer * 1.15;
+        let x0 = lo(e.bounds[0] - max_reach, area.x0);
+        let x1 = hi(e.bounds[2] + max_reach, area.x1);
+        let y0 = lo(e.bounds[1] - max_reach, area.y0);
+        let y1 = hi(e.bounds[3] + max_reach, area.y1);
+        if x0 > x1 || y0 > y1 {
+            continue;
+        }
+        let shore = e.area.level + 0.25;
+        // Keep only a narrow crest right at the shoreline so the bank slopes naturally into hillsides.
+        let rim_width = (e.bank * 0.15).clamp(0.0, 2.5).min(outer * 0.25);
+
+        // Pre-filter other ponds whose bounding box can touch this bank.
+        let neighbours: Vec<&PondEntry<'_>> = entries
+            .iter()
+            .enumerate()
+            .filter(|&(j, o)| {
+                j != idx
+                    && o.bounds[2] + 6.0 >= e.bounds[0] - max_reach
+                    && o.bounds[0] - 6.0 <= e.bounds[2] + max_reach
+                    && o.bounds[3] + 6.0 >= e.bounds[1] - max_reach
+                    && o.bounds[1] - 6.0 <= e.bounds[3] + max_reach
+            })
+            .map(|(_, o)| o)
+            .collect();
+
+        for j in y0..=y1 {
+            let wz = j as f32 * cell;
+            for i in x0..=x1 {
+                let wx = i as f32 * cell;
                 let v = height.at(i, j);
-                // The ground at the shore, raised where it would let the water out.
-                let rim = if *bank > 0.0 { v.max(shore) } else { v };
-                let new = if d <= 0.0 {
-                    let k = if *blend > 0.0 { smooth(-d / blend) } else { 1.0 };
-                    rim + (rim.min(floor) - rim) * k
-                } else if *bank > 0.0 && d < reach {
-                    let k = if d <= *bank || m.falloff <= 0.0 { 1.0 } else { smooth(1.0 - (d - bank) / m.falloff) };
-                    v + (rim - v) * k
-                } else {
+                if v >= shore {
                     continue;
+                }
+                let d = e.area.signed_distance(wx, wz);
+                let varied_outer = rim_width + (outer - rim_width) * bank_variation(wx, wz);
+                if d >= varied_outer {
+                    continue;
+                }
+                let mut k = if d <= rim_width {
+                    1.0
+                } else {
+                    let span = (varied_outer - rim_width).max(1e-4);
+                    smootherstep(1.0 - (d - rim_width) / span)
                 };
-                height.set(i, j, new);
+                // Never raise ground inside another pond; fade smoothly to zero at its shore.
+                for other in &neighbours {
+                    if wx < other.bounds[0] - 6.0 || wx > other.bounds[2] + 6.0 || wz < other.bounds[1] - 6.0 || wz > other.bounds[3] + 6.0 {
+                        continue;
+                    }
+                    let od = other.area.signed_distance(wx, wz);
+                    if od <= 0.0 {
+                        k = 0.0;
+                        break;
+                    }
+                    let fade = (other.blend * 0.5).clamp(2.0, 6.0);
+                    if od < fade {
+                        k *= smootherstep(od / fade);
+                    }
+                }
+                if k > 0.0 {
+                    height.set(i, j, v + (shore - v) * k);
+                }
+            }
+        }
+    }
+
+    // Pass 2: carve every pond's basin so neighbouring banks never fill a pond and small ponds reach full depth.
+    for e in &entries {
+        let x0 = lo(e.bounds[0], area.x0);
+        let x1 = hi(e.bounds[2], area.x1);
+        let y0 = lo(e.bounds[1], area.y0);
+        let y1 = hi(e.bounds[3], area.y1);
+        if x0 > x1 || y0 > y1 {
+            continue;
+        }
+        let floor = e.area.level - e.depth;
+        // Scale down the shore-to-floor blend on small ponds so the middle still reaches `floor`.
+        let eff_blend = e.blend.min((e.min_extent * 0.4).max(cell));
+        for j in y0..=y1 {
+            let wz = j as f32 * cell;
+            for i in x0..=x1 {
+                let wx = i as f32 * cell;
+                let d = e.area.signed_distance(wx, wz);
+                if d > 0.0 {
+                    continue;
+                }
+                let v = height.at(i, j);
+                let k = if eff_blend > 0.0 { smootherstep(-d / eff_blend) } else { 1.0 };
+                let goal = v + (v.min(floor) - v) * k;
+                height.set(i, j, v.min(goal));
             }
         }
     }
@@ -1444,11 +1581,7 @@ impl World {
             let (s, e) = (y * cols + area.x0, y * cols + area.x1 + 1);
             self.height.data[s..e].copy_from_slice(&self.base.data[s..e]);
         }
-        let forms = self.modifiers.iter().filter(|m| m.enabled && m.is_form());
-        let rest = self.modifiers.iter().filter(|m| m.enabled && !m.is_form());
-        for m in forms.chain(rest) {
-            apply_modifier(&mut self.height, &self.base, m, area);
-        }
+        apply_all_modifiers(&mut self.height, &self.base, &self.modifiers, area);
         crate::road_net::bed::apply(&mut self.height, &self.road_beds, area);
     }
 
@@ -1725,6 +1858,29 @@ mod tests {
         assert!(w.height.sample(320.0, 200.0) >= 10.2, "{}", w.height.sample(320.0, 200.0));
         // Far from it nothing changed.
         assert!((w.height.sample(440.0, 200.0) - (20.0 - 55.0 * 0.2)).abs() < 0.01);
+    }
+
+    #[test]
+    fn adjacent_ponds_do_not_bury_each_other() {
+        let mut w = World::new(WorldMeta::new("t", 64, 4.0), 10.0);
+        let upper = PondArea { points: vec![[40.0, 40.0], [100.0, 40.0], [100.0, 100.0], [40.0, 100.0]], level: 14.0 };
+        let lower = PondArea { points: vec![[112.0, 40.0], [172.0, 40.0], [172.0, 100.0], [112.0, 100.0]], level: 10.0 };
+        w.modifiers.push(TerrainModifier { id: 1, name: "upper".into(), enabled: true, x: 70.0, z: 70.0, yaw: 0.0, shape: ModShape::Pond { areas: vec![upper], depth: 2.5, blend: 6.0, bank: 24.0 }, mode: ModMode::Flatten, target: None, amount: 0.0, falloff: 12.0, attached: None, follow: false });
+        w.modifiers.push(TerrainModifier { id: 2, name: "lower".into(), enabled: true, x: 142.0, z: 70.0, yaw: 0.0, shape: ModShape::Pond { areas: vec![lower], depth: 2.5, blend: 6.0, bank: 24.0 }, mode: ModMode::Flatten, target: None, amount: 0.0, falloff: 12.0, attached: None, follow: false });
+        w.recompose(None);
+        // Upper pond bank reaches well past x=112, yet the lower pond's floor stays dug at 7.5 m.
+        assert!((w.height.sample(142.0, 70.0) - 7.5).abs() < 0.05, "lower center {}", w.height.sample(142.0, 70.0));
+        assert!(w.height.sample(118.0, 70.0) < 10.0, "lower shore not buried: {}", w.height.sample(118.0, 70.0));
+        assert!((w.height.sample(70.0, 70.0) - 11.5).abs() < 0.05, "upper center {}", w.height.sample(70.0, 70.0));
+    }
+
+    #[test]
+    fn small_pond_reaches_full_depth() {
+        let mut w = World::new(WorldMeta::new("t", 64, 1.0), 10.0);
+        let small = PondArea { points: vec![[20.0, 20.0], [28.0, 20.0], [28.0, 28.0], [20.0, 28.0]], level: 10.0 };
+        w.modifiers.push(TerrainModifier { id: 1, name: "small".into(), enabled: true, x: 24.0, z: 24.0, yaw: 0.0, shape: ModShape::Pond { areas: vec![small], depth: 2.0, blend: 12.0, bank: 12.0 }, mode: ModMode::Flatten, target: None, amount: 0.0, falloff: 8.0, attached: None, follow: false });
+        w.recompose(None);
+        assert!((w.height.sample(24.0, 24.0) - 8.0).abs() < 0.05, "small pond center {}", w.height.sample(24.0, 24.0));
     }
 
     #[test]

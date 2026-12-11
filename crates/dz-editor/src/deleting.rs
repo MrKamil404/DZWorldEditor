@@ -293,6 +293,10 @@ pub fn execute(app: &mut App, plan: &Plan) {
         .generators
         .iter()
         .any(|g| drop_gens.contains(&g.id) && matches!(g.kind, dz_core::library::GeneratorKind::Underground(_)));
+    let dropped_ponds = w
+        .generators
+        .iter()
+        .any(|g| drop_gens.contains(&g.id) && matches!(g.kind, dz_core::library::GeneratorKind::Pond(_)));
     // What stays forgets what was deleted, so that running it again starts afresh.
     w.generators.retain(|g| !drop_gens.contains(&g.id));
     let mut holes_changed = false;
@@ -350,6 +354,10 @@ pub fn execute(app: &mut App, plan: &Plan) {
             dz_core::road_net::tunnel::sync_mission_triggers(&doc.world, root.is_dir().then_some(root.as_path()), &mut m);
             doc.world.mission = Some(m);
         }
+    }
+    if dropped_ponds {
+        let root = app.settings.tools.work_drive.clone();
+        let _ = dz_core::ponds::sync_folder(&doc.world, &root);
     }
     if terrain {
         doc.world.recompose(None);

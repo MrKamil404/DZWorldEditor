@@ -920,7 +920,13 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             line_ui(ui, &mut g.line);
         }
         GeneratorKind::Pond(g) => {
-            model_field(ui, t("Water model"), &mut g.model, cx);
+            row(ui, &t("Water style"), |ui| {
+                egui::ComboBox::from_id_salt("pond_style").selected_text(t(g.style.name())).show_ui(ui, |ui| {
+                    for s in dz_core::ponds::PondStyle::ALL {
+                        ui.selectable_value(&mut g.style, s, t(s.name()));
+                    }
+                });
+            });
             ui.checkbox(&mut g.fixed, t("Fixed water level"));
             if g.fixed {
                 number(ui, t("Water level m"), &mut g.level, -200.0..=2000.0);
@@ -934,7 +940,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 number(ui, t("Blend"), &mut g.blend, 0.0..=80.0);
                 number(ui, t("Bank width m"), &mut g.bank, 0.0..=100.0);
             });
-            ui.weak(t("Models are laid side by side until they cover the whole shape."));
+            ui.weak(t("Generates a custom water mesh fitted to each polygon."));
         }
         GeneratorKind::Remove(g) => {
             ui.strong(t("What to remove"));
@@ -2656,8 +2662,9 @@ pub fn run_generator(app: &mut App, id: u64) {
                 app.warn(t("This generator needs a polygon"));
                 return;
             }
+            let root = app.settings.tools.work_drive.clone();
             app.spawn(label, move |_| {
-                let objects = gen::pond_objects(&mut lite, &db, &polygons, &p);
+                let objects = gen::pond_objects(&mut lite, Some(&root), &polygons, &p)?;
                 let modifier = p.modify_terrain.then(|| gen::pond_modifier(&lite.base, 0, "", &polygons, &p)).flatten();
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
@@ -2665,6 +2672,10 @@ pub fn run_generator(app: &mut App, id: u64) {
                     match modifier {
                         Some(m) => store_modifier(a, id, m),
                         None => clear_modifier(a, id),
+                    }
+                    if let Some(d) = &a.doc {
+                        let root = a.settings.tools.work_drive.clone();
+                        let _ = dz_core::ponds::sync_folder(&d.world, &root);
                     }
                 }) as Finish)
             });

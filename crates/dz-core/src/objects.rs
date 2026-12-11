@@ -64,7 +64,8 @@ pub struct ObjectStore {
 /// Rivers, ponds and streams; not the beds under them or buildings named after water.
 pub fn is_water_model(path: &str) -> bool {
     let p = path.to_ascii_lowercase();
-    (p.contains("\\water\\") || p.contains("\\water_")) && !p.contains("streambed")
+    ((p.contains("\\water\\") || p.contains("\\water_")) && !p.contains("streambed"))
+        || crate::ponds::is_generated_pond(&p)
 }
 
 /// Decals laid on the ground: models named after decals (`Decal_*`, `Wreck_Decal_Small1`,

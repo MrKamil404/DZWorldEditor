@@ -1159,6 +1159,7 @@ fn run_within(w: &World, db: &ModelDb, opts: &ExportOptions, job: &Job, max_mate
             job.log(format!("{snow} snow models made again in {}.", crate::snow::FOLDER));
         }
         crate::underground::sync_folder(w, &opts.root)?;
+        crate::ponds::sync_folder(w, &opts.root)?;
         let (mut objects, mut missing) = wrp_objects(w, db);
         let (generated, signs_missing, new_cache) = generated_road_objects_with_cache(w, db, &opts.root, objects.len() as u32, opts.rebuild_roads)?;
         report.road_cache = new_cache;

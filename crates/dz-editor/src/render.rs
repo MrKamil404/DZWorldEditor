@@ -135,6 +135,9 @@ uniform sampler2D u_height;
 uniform vec2 u_size;
 uniform float u_cell;
 uniform float u_clip_y;
+// Per-model pond look: rgb = body tint, a = clarity (m); fx = (wave strength, overlay texture blend).
+uniform vec4 u_pond_body;
+uniform vec2 u_pond_fx;
 uniform vec3 u_eye;
 uniform float u_range[20];
 uniform vec3 u_cam;
@@ -160,6 +163,9 @@ uniform sampler2D u_height;
 uniform vec2 u_size;
 uniform float u_cell;
 uniform float u_clip_y;
+// Per-model pond look: rgb = body tint, a = clarity (m); fx = (wave strength, overlay texture blend).
+uniform vec4 u_pond_body;
+uniform vec2 u_pond_fx;
 uniform float u_world;
 uniform int u_mode;
 uniform vec3 u_eye;
@@ -677,6 +683,9 @@ uniform sampler2D u_height;
 uniform vec2 u_size;
 uniform float u_cell;
 uniform float u_clip_y;
+// Per-model pond look: rgb = body tint, a = clarity (m); fx = (wave strength, overlay texture blend).
+uniform vec4 u_pond_body;
+uniform vec2 u_pond_fx;
 uniform vec3 u_eye;
 out vec3 v_n; out vec2 v_uv; out vec2 v_uv2; out vec3 v_world; out vec3 v_round; flat out vec4 v_tint;
 flat out vec3 v_flow;
@@ -736,6 +745,9 @@ uniform sampler2D u_height;
 uniform vec2 u_size;
 uniform float u_cell;
 uniform float u_clip_y;
+// Per-model pond look: rgb = body tint, a = clarity (m); fx = (wave strength, overlay texture blend).
+uniform vec4 u_pond_body;
+uniform vec2 u_pond_fx;
 
 // Channels a compressed texture stores upside down, per slot.
 uniform vec4 u_inv[15];
@@ -807,7 +819,17 @@ void main(){
       sg *= fade;
     }
     float foam = smoothstep(0.72, 0.95, streak) * 0.12 * fade * smoothstep(0.6, 1.5, v_flow.z);
-    o = shadeWater(v_world, max(depth, 0.3), foam, 3.0, vec3(0.0392, 0.0549, 0.0667), 0.18, sg);
+    float wave = u_pond_fx.x;
+    vec4 wcol = shadeWater(v_world, max(depth, 0.3), foam, max(u_pond_body.a, 0.1), u_pond_body.rgb, wave, sg * step(0.01, wave));
+    if (u_pond_fx.y > 0.001 && u_textured != 0) {
+      vec4 wt = texture(u_tex, v_world.xz / 18.0);
+      vec3 lightc = u_amb + u_sun_col * max(u_sun.y, 0.0);
+      vec3 tc = lin(wt.rgb) * lightc * u_exposure;
+      float k = wave < 0.01 ? u_pond_fx.y : u_pond_fx.y * clamp(wt.a, 0.0, 1.0);
+      wcol.rgb = mix(wcol.rgb, tc, k);
+      wcol.a = mix(wcol.a, 1.0, k);
+    }
+    o = wcol;
     return;
   }
   float dist = distance(v_world, u_eye);
@@ -1352,6 +1374,7 @@ pub struct MeshData {
     /// Vertices follow the terrain, as road parts do in the game.
     pub conform: bool,
     pub water: bool,
+    pub water_look: dz_core::ponds::WaterLook,
     /// Lies flat on the ground (or, when it does not `conform`, on another model) and is blended over it.
     pub decal: bool,
     /// The surface of a road lying on the ground: drawn under the decals laid on it.
@@ -1403,6 +1426,7 @@ struct Model {
     /// How far over the ground a decal is drawn besides its own height: more for smaller ones.
     decal_lift: f32,
     water: bool,
+    water_look: dz_core::ponds::WaterLook,
     /// Names of the shared textures it holds a share of.
     textures: Vec<String>,
     /// Bytes of its vertex and index buffers.
@@ -2702,7 +2726,7 @@ impl Renderer {
         let size = m.vertices.len() * 4 + m.indices.len() * 4;
         self.gpu_bytes += size;
         let used = self.now();
-        self.models.insert(m.key, Model { vao, vbo, ebo, batches, batch_pass, batch_inv, passes, triangles, conform: m.conform, decal: m.decal, road: m.road, decal_lift, water: m.water, textures: held, bytes: size, used });
+        self.models.insert(m.key, Model { vao, vbo, ebo, batches, batch_pass, batch_inv, passes, triangles, conform: m.conform, decal: m.decal, road: m.road, decal_lift, water: m.water, water_look: m.water_look, textures: held, bytes: size, used });
         Ok(())
     }
 
@@ -3197,6 +3221,8 @@ impl Renderer {
         }
         gl.active_texture(glow::TEXTURE0);
         let mode_u = u(mesh_prog, "u_mode");
+        let pond_body_u = u(mesh_prog, "u_pond_body");
+        let pond_fx_u = u(mesh_prog, "u_pond_fx");
         gl.uniform_1_i32(mode_u.as_ref(), 0);
         let (xf_u, xo_u) = (u(mesh_prog, "u_xf"), u(mesh_prog, "u_xo"));
         gl.uniform_1_i32(u(mesh_prog, "u_height").as_ref(), 1);
@@ -3274,7 +3300,17 @@ impl Renderer {
                             continue;
                         }
                         match mat {
-                            _ if pass == PASS_WATER => gl.uniform_1_i32(mode_u.as_ref(), 3),
+                            _ if pass == PASS_WATER => {
+                                gl.uniform_1_i32(mode_u.as_ref(), 3);
+                                let lk = m.water_look;
+                                gl.uniform_4_f32(pond_body_u.as_ref(), lk.body[0], lk.body[1], lk.body[2], lk.clear);
+                                gl.uniform_2_f32(pond_fx_u.as_ref(), lk.wave, lk.tex_blend);
+                                if bound_tex[0] != *tex {
+                                    gl.active_texture(glow::TEXTURE0);
+                                    gl.bind_texture(glow::TEXTURE_2D, *tex);
+                                    bound_tex[0] = *tex;
+                                }
+                            }
                             Some(mt) => {
                                 gl.uniform_1_i32(mode_u.as_ref(), mt.mode);
                                 gl.uniform_4_f32_slice(xf_u.as_ref(), &mt.xf);
@@ -3616,6 +3652,7 @@ impl Renderer {
         self.instances_uploaded.remove(&PREVIEW_SLOT);
 
         let (mode_u, xf_u, xo_u, f0_u) = (u("u_mode"), u("u_xf"), u("u_xo"), u("u_f0"));
+        let (pond_body_u, pond_fx_u) = (u("u_pond_body"), u("u_pond_fx"));
         let (mc_u, power_u, cut_u, top_u, decal_u, inv_u, textured) = (
             u("u_mc"), u("u_power"), u("u_cut"), u("u_top"), u("u_decal"), u("u_inv"), u("u_textured"),
         );
@@ -3647,7 +3684,14 @@ impl Renderer {
                         continue;
                     }
                     match mat {
-                        _ if pass == PASS_WATER => gl.uniform_1_i32(mode_u.as_ref(), 3),
+                        _ if pass == PASS_WATER => {
+                            gl.uniform_1_i32(mode_u.as_ref(), 3);
+                            let lk = m.water_look;
+                            gl.uniform_4_f32(pond_body_u.as_ref(), lk.body[0], lk.body[1], lk.body[2], lk.clear);
+                            gl.uniform_2_f32(pond_fx_u.as_ref(), lk.wave, lk.tex_blend);
+                            gl.active_texture(glow::TEXTURE0);
+                            gl.bind_texture(glow::TEXTURE_2D, *tex);
+                        }
                         Some(mt) => {
                             gl.uniform_1_i32(mode_u.as_ref(), mt.mode);
                             gl.uniform_4_f32_slice(xf_u.as_ref(), &mt.xf);

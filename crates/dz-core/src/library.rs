@@ -496,11 +496,14 @@ impl Default for LineTerrainGen {
     }
 }
 
-/// Water models side by side over a shape.
+/// Custom pond and lake meshes fitted to each polygon.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct PondGen {
+    /// Kept for older projects; new ponds generate custom geometry using `style`.
     pub model: String,
+    /// Vanilla water material / look (Chernarus, Livonia, Sakhal, Takistan).
+    pub style: crate::ponds::PondStyle,
     /// Use `level` instead of the lowest ground around the shape.
     pub fixed: bool,
     pub level: f32,
@@ -518,7 +521,17 @@ pub struct PondGen {
 
 impl Default for PondGen {
     fn default() -> Self {
-        Self { model: r"dz\water\ponds\pond_50x50.p3d".into(), fixed: false, level: 0.0, offset: 0.0, modify_terrain: true, depth: 2.5, blend: 8.0, bank: 50.0 }
+        Self {
+            model: r"dz\water\ponds\pond_50x50.p3d".into(),
+            style: crate::ponds::PondStyle::default(),
+            fixed: false,
+            level: 0.0,
+            offset: 0.0,
+            modify_terrain: true,
+            depth: 2.5,
+            blend: 6.0,
+            bank: 16.0,
+        }
     }
 }
 

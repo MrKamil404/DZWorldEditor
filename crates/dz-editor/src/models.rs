@@ -140,7 +140,7 @@ fn from_model3d(mesh: &model3d::ModelMesh, center: [f32; 3], key: (u32, u8), wit
         impostor_fit = [fit.world_size, fit.center[0] + center[0], fit.center[1] + center[1]];
         impostor_mips(rgba, IMPOSTOR_SIZE as usize)
     });
-    MeshData { key, vertices, indices: mesh.indices.clone(), batches, textures, raw, lod_count: mesh.lod_count.clamp(1, 255) as u8, shadings: mesh.shadings.clone(), impostor, impostor_fit, conform: false, water: false, decal: false, road: false }
+    MeshData { key, vertices, indices: mesh.indices.clone(), batches, textures, raw, lod_count: mesh.lod_count.clamp(1, 255) as u8, shadings: mesh.shadings.clone(), impostor, impostor_fit, conform: false, water: false, water_look: Default::default(), decal: false, road: false }
 }
 
 /// MLOD models and everything `model3d` refuses go through the road tool's reader.
@@ -263,7 +263,7 @@ fn from_surfaces(m: &dayz_road_tool::mesh3d::ModelMesh, file: &Path, root: &Path
         raw.push(t.raw);
         textures.push((n, t.width, t.height, t.rgba));
     }
-    (!indices.is_empty()).then_some(MeshData { key: (key.0, 0), vertices, indices, batches, textures, raw, lod_count: 1, shadings: maps.shadings, impostor: None, impostor_fit: [0.0; 3], conform: false, water: false, decal: false, road: false })
+    (!indices.is_empty()).then_some(MeshData { key: (key.0, 0), vertices, indices, batches, textures, raw, lod_count: 1, shadings: maps.shadings, impostor: None, impostor_fit: [0.0; 3], conform: false, water: false, water_look: Default::default(), decal: false, road: false })
 }
 
 impl ModelLoader {
@@ -366,15 +366,37 @@ fn load(db: &ModelDb, path: &str, key: (u32, u8), cache: &dayz_road_tool::mesh3d
     // Water is drawn by its own shader; the game's flow maps are not colours.
     let water_only = !mesh.batches.is_empty() && mesh.batches.iter().all(|b| b.3.and_then(|i| mesh.shadings.get(i)).is_some_and(|s| s.kind == model3d::ShadingKind::Water));
     if is_water_model(path) || water_only {
+        let mut look = dz_core::ponds::water_look_for_model(&file, path);
         mesh.textures.clear();
         mesh.raw.clear();
         mesh.shadings.clear();
+        let mut overlay_slot = None;
+        if let Some(rel) = look.overlay_texture {
+            let tex_path = db.root().join(rel.replace('\\', "/"));
+            if let Ok(bytes) = std::fs::read(&tex_path) {
+                let raw = forest_core::paa::read_raw(&bytes, texture_limit).ok().map(Arc::new);
+                let rgba = if raw.is_some() {
+                    Some((1, 1, Vec::new()))
+                } else {
+                    forest_core::paa::decode(&bytes, texture_limit).ok().map(|t| (t.width, t.height, t.rgba))
+                };
+                if let Some((w, h, data)) = rgba {
+                    mesh.textures.push((rel.to_string(), w, h, data));
+                    mesh.raw.push(raw);
+                    overlay_slot = Some(0);
+                }
+            }
+            if overlay_slot.is_none() {
+                look.tex_blend = 0.0;
+            }
+        }
         for b in &mut mesh.batches {
-            b.2 = None;
+            b.2 = overlay_slot;
             b.3 = None;
         }
         mesh.impostor = None;
         mesh.water = true;
+        mesh.water_look = look;
     }
     // The game fits road parts to the terrain; give them vertices to follow it with.
     if path.contains("\\roads\\parts\\") {
@@ -463,7 +485,7 @@ mod tests {
             vertices: [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 10.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0].to_vec(),
             indices: vec![0, 1, 2],
             batches: vec![(0, 3, Some(0), None)],
-            textures: Vec::new(), raw: Vec::new(), lod_count: 1, shadings: Vec::new(), impostor: None, impostor_fit: [0.0; 3], conform: false, water: false, decal: false, road: false,
+            textures: Vec::new(), raw: Vec::new(), lod_count: 1, shadings: Vec::new(), impostor: None, impostor_fit: [0.0; 3], conform: false, water: false, water_look: Default::default(), decal: false, road: false,
         };
         tessellate(&mut m, 2.0);
         assert!(m.indices.len() > 30);

@@ -1,0 +1,841 @@
+//! Custom P3D geometry for ponds and lakes.
+//!
+//! What the game expects from a pond model (verified against vanilla `DZ\water\Ponds\pond_50x50.p3d`,
+//! `DZ\water_bliss\ponds\enoch_50x50.p3d`, `DZ\water_sakhal\Ice_Lake\sakhal_50x50_Ice_Lake.p3d` and
+//! `DZ\water_sakhal\Volcanic\sakhal_50x50_Water_Volcanic.p3d`):
+//! * Visual LOD (`1.0`) with a vanilla `CalmWater` `.rvmat` (the engine automatically loads the
+//!   matching `.emat` beside it from the game's PBOs) and `lodnoshadow = 1`.
+//! * Roadway LOD (`LOD_ROADWAY`) with the matching surface texture (`water_ext.paa`,
+//!   `hot_water_ext.paa`, or `sakhal_ice_lake_ca.paa`) so footsteps, splashes and drinking work.
+//! * Geometry LOD (`LOD_GEOMETRY`) with `class = pond` and `autocenter = 0`. Liquid ponds keep an
+//!   empty Geometry LOD (just `#Mass#`) so players can wade and swim; frozen Sakhal ice lakes get
+//!   convex prism components with `ice.rvmat` so players can walk and drive across the ice.
+//!
+//! Generated models live in `P:\<map id>\generated_ponds\` with their own `config.cpp` and are
+//! packed into `generated_ponds.pbo` by Build, just like `generated_snow` and
+//! `generated_underground`.
+
+use crate::objects::{Obj, FLAG_ABSOLUTE};
+use crate::shapes::MapShape;
+use crate::world::World;
+use anyhow::Result;
+use forest_core::mlod::{Lod, Model, LOD_GEOMETRY, LOD_ROADWAY};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+/// Subfolder under `P:\<map id>\` where generated pond models and their `config.cpp` are written.
+pub const FOLDER: &str = "generated_ponds";
+
+/// UV repeat size in metres, matching vanilla `50x50` pond tiles.
+const UV_TILE_M: f32 = 50.0;
+
+/// Maximum triangle edge length in metres after subdivision.
+const MAX_EDGE_M: f32 = 16.0;
+
+/// Safety cap on triangle count for a single pond mesh.
+const MAX_TRIANGLES: usize = 16_000;
+
+/// Visual appearance of a pond or water surface in the editor viewport, matching the game's
+/// `.emat` / `.rvmat` materials (and optional surface texture such as ice or moss).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaterLook {
+    /// Water body tint (RGB, 0..1) used by the water shader.
+    pub body: [f32; 3],
+    /// Clarity / extinction in metres (lower = murkier, higher = clearer).
+    pub clear: f32,
+    /// Wave / ripple strength (`0.0` for frozen ice).
+    pub wave: f32,
+    /// Blend strength of `overlay_texture` over the water shader (`0.0`..`1.0`).
+    pub tex_blend: f32,
+    /// Optional relative path on `P:\` to a vanilla `_ca.paa` overlay texture (ice or moss).
+    pub overlay_texture: Option<&'static str>,
+}
+
+impl Default for WaterLook {
+    fn default() -> Self {
+        Self {
+            body: [0.0392, 0.0549, 0.0667],
+            clear: 3.0,
+            wave: 0.18,
+            tex_blend: 0.0,
+            overlay_texture: None,
+        }
+    }
+}
+
+/// Water appearance chosen from the vanilla DayZ maps.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub enum PondStyle {
+    #[default]
+    ChernarusLake,
+    ChernarusPond,
+    LivoniaPond,
+    LivoniaClear,
+    SakhalIce,
+    SakhalVolcanic,
+    Takistan,
+}
+
+impl PondStyle {
+    pub const ALL: [PondStyle; 7] = [
+        Self::ChernarusLake,
+        Self::ChernarusPond,
+        Self::LivoniaPond,
+        Self::LivoniaClear,
+        Self::SakhalIce,
+        Self::SakhalVolcanic,
+        Self::Takistan,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ChernarusLake => "Chernarus (lake)",
+            Self::ChernarusPond => "Chernarus (mossy pond)",
+            Self::LivoniaPond => "Livonia (pond)",
+            Self::LivoniaClear => "Livonia (clear)",
+            Self::SakhalIce => "Sakhal (ice lake)",
+            Self::SakhalVolcanic => "Sakhal (volcanic)",
+            Self::Takistan => "Takistan (muddy)",
+        }
+    }
+
+    pub fn material(self) -> &'static str {
+        match self {
+            Self::ChernarusLake => r"dz\water\ponds\data\water_lake.rvmat",
+            Self::ChernarusPond => r"dz\water\ponds\data\pond_moss_1.rvmat",
+            Self::LivoniaPond => r"dz\water_bliss\ponds\data\enoch_pond.rvmat",
+            Self::LivoniaClear => r"dz\water_bliss\ponds\data\enoch_50x50_clear.rvmat",
+            Self::SakhalIce => r"dz\water_sakhal\ice_lake\data\sakhal_50x50_ice_lake.rvmat",
+            Self::SakhalVolcanic => r"dz\water_sakhal\volcanic\data\sakhal_50x50_volcanic.rvmat",
+            Self::Takistan => r"dz\structures_takistan\industrial\irrigation\proxies\data\irrigationtunnel_water_stream.rvmat",
+        }
+    }
+
+    pub fn texture(self) -> &'static str {
+        match self {
+            Self::ChernarusLake | Self::ChernarusPond => r"dz\data\data\normalmap1_dxt5.paa",
+            Self::LivoniaPond | Self::LivoniaClear | Self::SakhalIce | Self::SakhalVolcanic | Self::Takistan => "",
+        }
+    }
+
+    pub fn roadway(self) -> &'static str {
+        match self {
+            Self::SakhalIce => r"dz\surfaces_sakhal\data\terrain\sakhal_ice_lake_ca.paa",
+            Self::SakhalVolcanic => r"dz\surfaces_sakhal\data\objects\hot_water_ext.paa",
+            Self::ChernarusLake
+            | Self::ChernarusPond
+            | Self::LivoniaPond
+            | Self::LivoniaClear
+            | Self::Takistan => r"dz\surfaces\data\roadway\water_ext.paa",
+        }
+    }
+
+    pub fn is_ice(self) -> bool {
+        matches!(self, Self::SakhalIce)
+    }
+
+    /// Approximate viewport appearance matching this style's vanilla `.emat` and textures.
+    pub fn look(self) -> WaterLook {
+        match self {
+            Self::ChernarusLake => WaterLook {
+                body: [0.025, 0.065, 0.11],
+                clear: 4.0,
+                wave: 0.18,
+                tex_blend: 0.0,
+                overlay_texture: None,
+            },
+            Self::ChernarusPond => WaterLook {
+                body: [0.04, 0.095, 0.03],
+                clear: 1.8,
+                wave: 0.13,
+                tex_blend: 0.65,
+                overlay_texture: Some(r"dz\water\ponds\data\pond_moss_ca.paa"),
+            },
+            Self::LivoniaPond => WaterLook {
+                body: [0.039, 0.062, 0.052],
+                clear: 2.8,
+                wave: 0.22,
+                tex_blend: 0.0,
+                overlay_texture: None,
+            },
+            Self::LivoniaClear => WaterLook {
+                body: [0.0, 0.095, 0.19],
+                clear: 5.5,
+                wave: 0.12,
+                tex_blend: 0.0,
+                overlay_texture: None,
+            },
+            Self::SakhalIce => WaterLook {
+                body: [0.36, 0.42, 0.48],
+                clear: 0.35,
+                wave: 0.0,
+                tex_blend: 0.85,
+                overlay_texture: Some(r"dz\water_sakhal\ice_lake\data\sakhal_ice_lake_ca.paa"),
+            },
+            Self::SakhalVolcanic => WaterLook {
+                body: [0.24, 0.28, 0.25],
+                clear: 1.5,
+                wave: 0.20,
+                tex_blend: 0.0,
+                overlay_texture: None,
+            },
+            Self::Takistan => WaterLook {
+                body: [0.32, 0.22, 0.12],
+                clear: 0.85,
+                wave: 0.15,
+                tex_blend: 0.0,
+                overlay_texture: None,
+            },
+        }
+    }
+
+    pub fn required_addon(self) -> &'static str {
+        match self {
+            Self::ChernarusLake | Self::ChernarusPond => "DZ_Water",
+            Self::LivoniaPond | Self::LivoniaClear => "DZ_Water_Bliss",
+            Self::SakhalIce | Self::SakhalVolcanic => "DZ_Water_Sakhal",
+            Self::Takistan => "DZ_Structures_Nasdara_Industrial",
+        }
+    }
+
+    fn tag(self) -> &'static str {
+        match self {
+            Self::ChernarusLake => "chernarus_lake",
+            Self::ChernarusPond => "chernarus_pond",
+            Self::LivoniaPond => "livonia_pond",
+            Self::LivoniaClear => "livonia_clear",
+            Self::SakhalIce => "sakhal_ice",
+            Self::SakhalVolcanic => "sakhal_volcanic",
+            Self::Takistan => "takistan",
+        }
+    }
+}
+
+/// Whether a model path points into a map's `generated_ponds` folder.
+pub fn is_generated_pond(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    p.contains(&format!("\\{FOLDER}\\")) || p.contains(&format!("/{FOLDER}/"))
+}
+
+/// Resolves a viewport [`WaterLook`] from a material (`.rvmat`) or model path name.
+pub fn water_look_for_name(name: &str) -> Option<WaterLook> {
+    let s = name.to_ascii_lowercase();
+    if s.contains("ice_lake") {
+        Some(PondStyle::SakhalIce.look())
+    } else if s.contains("volcanic") {
+        Some(PondStyle::SakhalVolcanic.look())
+    } else if s.contains("irrigationtunnel_water") || s.contains("takistan") {
+        Some(PondStyle::Takistan.look())
+    } else if s.contains("enoch_50x50_clear") || s.contains("enoch_clear") {
+        Some(PondStyle::LivoniaClear.look())
+    } else if s.contains("pond_moss") || s.contains("_moss") {
+        Some(PondStyle::ChernarusPond.look())
+    } else if s.contains("enoch_pond") || s.contains("enoch_50x50") {
+        Some(PondStyle::LivoniaPond.look())
+    } else if s.contains("water_lake") || s.contains("lake_50x50") {
+        Some(PondStyle::ChernarusLake.look())
+    } else {
+        None
+    }
+}
+
+/// Resolves the viewport [`WaterLook`] for a water `.p3d` on disk (checking its MLOD visual
+/// material first, then falling back to the model path).
+pub fn water_look_for_model(file: &Path, model_path: &str) -> WaterLook {
+    if let Ok(bytes) = std::fs::read(file) {
+        if Model::is_mlod(&bytes) {
+            if let Ok(model) = Model::read(&bytes) {
+                if let Some(mat) = model
+                    .lods
+                    .iter()
+                    .find(|l| l.is_visual())
+                    .and_then(|l| l.faces.first())
+                    .map(|f| f.material.as_str())
+                {
+                    if let Some(look) = water_look_for_name(mat) {
+                        return look;
+                    }
+                }
+            }
+        }
+    }
+    water_look_for_name(model_path).unwrap_or_default()
+}
+
+/// Signed area of a 2D polygon ring (positive for counter-clockwise in x-east, z-north).
+fn signed_area(pts: &[[f32; 2]]) -> f64 {
+    let n = pts.len();
+    if n < 3 {
+        return 0.0;
+    }
+    let mut sum = 0.0f64;
+    for i in 0..n {
+        let a = pts[i];
+        let b = pts[(i + 1) % n];
+        sum += a[0] as f64 * b[1] as f64 - b[0] as f64 * a[1] as f64;
+    }
+    sum * 0.5
+}
+
+fn cross2(a: [f32; 2], b: [f32; 2], c: [f32; 2]) -> f64 {
+    (b[0] - a[0]) as f64 * (c[1] - a[1]) as f64 - (b[1] - a[1]) as f64 * (c[0] - a[0]) as f64
+}
+
+/// Removes near-duplicate and collinear vertices and ensures counter-clockwise winding.
+fn clean_ring(raw: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let mut pts: Vec<[f32; 2]> = Vec::with_capacity(raw.len());
+    for &p in raw {
+        if pts.last().is_none_or(|q| (p[0] - q[0]).hypot(p[1] - q[1]) > 0.05) {
+            pts.push(p);
+        }
+    }
+    while pts.len() >= 2 && (pts[0][0] - pts[pts.len() - 1][0]).hypot(pts[0][1] - pts[pts.len() - 1][1]) <= 0.05 {
+        pts.pop();
+    }
+    if pts.len() < 3 {
+        return Vec::new();
+    }
+    if signed_area(&pts) < 0.0 {
+        pts.reverse();
+    }
+    // Strip collinear vertices so ear-clipping never stalls on zero-area ears.
+    let mut out = Vec::with_capacity(pts.len());
+    let n = pts.len();
+    for i in 0..n {
+        let prev = pts[(i + n - 1) % n];
+        let cur = pts[i];
+        let next = pts[(i + 1) % n];
+        let len = (cur[0] - prev[0]).hypot(cur[1] - prev[1]).max(1e-4)
+            * (next[0] - cur[0]).hypot(next[1] - cur[1]).max(1e-4);
+        if cross2(prev, cur, next).abs() > 1e-4 * len as f64 {
+            out.push(cur);
+        }
+    }
+    if out.len() >= 3 && signed_area(&out) > 1e-3 { out } else { pts }
+}
+
+fn segs_intersect(a: [f32; 2], b: [f32; 2], c: [f32; 2], d: [f32; 2]) -> bool {
+    let o1 = cross2(a, b, c);
+    let o2 = cross2(a, b, d);
+    let o3 = cross2(c, d, a);
+    let o4 = cross2(c, d, b);
+    (o1 * o2 < 0.0) && (o3 * o4 < 0.0)
+}
+
+fn is_self_intersecting(ring: &[[f32; 2]]) -> bool {
+    let n = ring.len();
+    if n < 4 {
+        return false;
+    }
+    for i in 0..n {
+        let a = ring[i];
+        let b = ring[(i + 1) % n];
+        for j in (i + 2)..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            if segs_intersect(a, b, ring[j], ring[(j + 1) % n]) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Expands a CCW ring outward by `margin` metres so the water sheet tucks cleanly into the shore.
+/// Falls back to the original ring if expanding would self-intersect.
+fn offset_ring(ring: &[[f32; 2]], margin: f32) -> Vec<[f32; 2]> {
+    let n = ring.len();
+    if n < 3 || margin <= 0.0 {
+        return ring.to_vec();
+    }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let prev = ring[(i + n - 1) % n];
+        let cur = ring[i];
+        let next = ring[(i + 1) % n];
+        let e1 = [cur[0] - prev[0], cur[1] - prev[1]];
+        let e2 = [next[0] - cur[0], next[1] - cur[1]];
+        let l1 = e1[0].hypot(e1[1]).max(1e-5);
+        let l2 = e2[0].hypot(e2[1]).max(1e-5);
+        // Outward right-hand normal for a CCW polygon.
+        let n1 = [e1[1] / l1, -e1[0] / l1];
+        let n2 = [e2[1] / l2, -e2[0] / l2];
+        let bx = n1[0] + n2[0];
+        let bz = n1[1] + n2[1];
+        let bl = bx.hypot(bz);
+        let shift = if bl > 1e-4 {
+            let dir = [bx / bl, bz / bl];
+            let dot = (dir[0] * n1[0] + dir[1] * n1[1]).max(0.5);
+            let scale = (margin / dot).min(margin * 2.0);
+            [dir[0] * scale, dir[1] * scale]
+        } else {
+            [n1[0] * margin, n1[1] * margin]
+        };
+        out.push([cur[0] + shift[0], cur[1] + shift[1]]);
+    }
+    if signed_area(&out) > signed_area(ring) * 0.9 && !is_self_intersecting(&out) {
+        out
+    } else {
+        ring.to_vec()
+    }
+}
+
+fn point_in_tri(p: [f32; 2], a: [f32; 2], b: [f32; 2], c: [f32; 2]) -> bool {
+    let c1 = cross2(a, b, p);
+    let c2 = cross2(b, c, p);
+    let c3 = cross2(c, a, p);
+    c1 >= -1e-7 && c2 >= -1e-7 && c3 >= -1e-7
+}
+
+/// Ear-clipping triangulation of a simple CCW polygon. Returns CCW triangle indices into `ring`.
+pub fn triangulate(ring: &[[f32; 2]]) -> Vec<[u32; 3]> {
+    let n = ring.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let mut idx: Vec<u32> = (0..n as u32).collect();
+    let mut tris = Vec::with_capacity(n.saturating_sub(2));
+    let mut guard = n * n + 16;
+    while idx.len() > 3 && guard > 0 {
+        guard -= 1;
+        let m = idx.len();
+        let mut clipped = false;
+        for i in 0..m {
+            let a = idx[(i + m - 1) % m];
+            let b = idx[i];
+            let c = idx[(i + 1) % m];
+            let (pa, pb, pc) = (ring[a as usize], ring[b as usize], ring[c as usize]);
+            if cross2(pa, pb, pc) <= 1e-7 {
+                continue;
+            }
+            let any_inside = idx.iter().any(|&k| {
+                k != a && k != b && k != c && point_in_tri(ring[k as usize], pa, pb, pc)
+            });
+            if !any_inside {
+                tris.push([a, b, c]);
+                idx.remove(i);
+                clipped = true;
+                break;
+            }
+        }
+        if !clipped {
+            // Degenerate or slightly self-touching input: clip the best-scoring convex corner.
+            let best = (0..m).max_by(|&i, &j| {
+                let area = |k: usize| {
+                    let a = ring[idx[(k + m - 1) % m] as usize];
+                    let b = ring[idx[k] as usize];
+                    let c = ring[idx[(k + 1) % m] as usize];
+                    cross2(a, b, c)
+                };
+                area(i).total_cmp(&area(j))
+            });
+            if let Some(i) = best {
+                let a = idx[(i + m - 1) % m];
+                let b = idx[i];
+                let c = idx[(i + 1) % m];
+                if cross2(ring[a as usize], ring[b as usize], ring[c as usize]) > 0.0 {
+                    tris.push([a, b, c]);
+                }
+                idx.remove(i);
+            } else {
+                break;
+            }
+        }
+    }
+    if idx.len() == 3 {
+        let (a, b, c) = (idx[0], idx[1], idx[2]);
+        if cross2(ring[a as usize], ring[b as usize], ring[c as usize]) > 0.0 {
+            tris.push([a, b, c]);
+        }
+    }
+    tris
+}
+
+/// Splits triangles whose longest edge exceeds `max_edge`, sharing midpoint vertices across
+/// adjacent triangles so no T-junctions appear.
+fn subdivide_mesh(pts: &mut Vec<[f32; 2]>, tris: &mut Vec<[u32; 3]>, max_edge: f32) {
+    let limit2 = max_edge * max_edge;
+    let mut midpoints: HashMap<(u32, u32), u32> = HashMap::new();
+    let dist2 = |pts: &[[f32; 2]], a: u32, b: u32| -> f32 {
+        let (pa, pb) = (pts[a as usize], pts[b as usize]);
+        (pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2)
+    };
+    let get_mid = |pts: &mut Vec<[f32; 2]>, midpoints: &mut HashMap<(u32, u32), u32>, a: u32, b: u32| -> u32 {
+        let key = if a < b { (a, b) } else { (b, a) };
+        *midpoints.entry(key).or_insert_with(|| {
+            let (pa, pb) = (pts[a as usize], pts[b as usize]);
+            pts.push([(pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5]);
+            pts.len() as u32 - 1
+        })
+    };
+
+    for _ in 0..8 {
+        if tris.len() >= MAX_TRIANGLES {
+            break;
+        }
+        let mut next = Vec::with_capacity(tris.len());
+        let mut split_any = false;
+        for &[a, b, c] in tris.iter() {
+            let d_ab = dist2(pts, a, b);
+            let d_bc = dist2(pts, b, c);
+            let d_ca = dist2(pts, c, a);
+            let longest = d_ab.max(d_bc).max(d_ca);
+            if longest <= limit2 || next.len() >= MAX_TRIANGLES {
+                next.push([a, b, c]);
+                continue;
+            }
+            split_any = true;
+            // Split all edges exceeding the limit so adjacent triangles stay conforming.
+            let ab = (d_ab > limit2).then(|| get_mid(pts, &mut midpoints, a, b));
+            let bc = (d_bc > limit2).then(|| get_mid(pts, &mut midpoints, b, c));
+            let ca = (d_ca > limit2).then(|| get_mid(pts, &mut midpoints, c, a));
+            match (ab, bc, ca) {
+                (Some(m0), Some(m1), Some(m2)) => {
+                    next.push([a, m0, m2]);
+                    next.push([m0, b, m1]);
+                    next.push([m2, m1, c]);
+                    next.push([m0, m1, m2]);
+                }
+                (Some(m0), Some(m1), None) => {
+                    next.push([m0, b, m1]);
+                    if dist2(pts, a, m1) <= dist2(pts, m0, c) {
+                        next.push([a, m0, m1]);
+                        next.push([a, m1, c]);
+                    } else {
+                        next.push([a, m0, c]);
+                        next.push([m0, m1, c]);
+                    }
+                }
+                (None, Some(m1), Some(m2)) => {
+                    next.push([m2, m1, c]);
+                    if dist2(pts, a, m1) <= dist2(pts, b, m2) {
+                        next.push([a, b, m1]);
+                        next.push([a, m1, m2]);
+                    } else {
+                        next.push([a, b, m2]);
+                        next.push([b, m1, m2]);
+                    }
+                }
+                (Some(m0), None, Some(m2)) => {
+                    next.push([a, m0, m2]);
+                    if dist2(pts, m0, c) <= dist2(pts, b, m2) {
+                        next.push([m0, b, c]);
+                        next.push([m0, c, m2]);
+                    } else {
+                        next.push([m0, b, m2]);
+                        next.push([b, c, m2]);
+                    }
+                }
+                (Some(m0), None, None) => {
+                    next.push([a, m0, c]);
+                    next.push([m0, b, c]);
+                }
+                (None, Some(m1), None) => {
+                    next.push([a, b, m1]);
+                    next.push([a, m1, c]);
+                }
+                (None, None, Some(m2)) => {
+                    next.push([a, b, m2]);
+                    next.push([m2, b, c]);
+                }
+                (None, None, None) => next.push([a, b, c]),
+            }
+        }
+        *tris = next;
+        if !split_any {
+            break;
+        }
+    }
+}
+
+/// Adds a solid convex triangular prism per triangle to a Geometry LOD (used for frozen ice lakes).
+fn add_ice_collision(geo: &mut Lod, pts: &[[f32; 2]], cx: f32, cz: f32, tris: &[[u32; 3]]) {
+    const ICE_THICKNESS: f32 = 0.25;
+    const ICE_MAT: &str = r"dz\data\data\penetration\ice.rvmat";
+    for &[i0, i1, i2] in tris {
+        let base = geo.points.len() as u32;
+        let corners = [pts[i0 as usize], pts[i1 as usize], pts[i2 as usize]];
+        let top: [[f32; 3]; 3] = corners.map(|p| [p[0] - cx, 0.0, p[1] - cz]);
+        let bot: [[f32; 3]; 3] = corners.map(|p| [p[0] - cx, -ICE_THICKNESS, p[1] - cz]);
+        let uv = [[0.0, 0.0]; 6];
+        let mut prism_pts = Vec::with_capacity(6);
+        prism_pts.extend_from_slice(&top);
+        prism_pts.extend_from_slice(&bot);
+        // Top (CCW from above), bottom (reversed), and three side quads split into triangles.
+        let faces: [[u32; 3]; 8] = [
+            [0, 1, 2],
+            [3, 5, 4],
+            [0, 3, 4], [0, 4, 1],
+            [1, 4, 5], [1, 5, 2],
+            [2, 5, 3], [2, 3, 0],
+        ];
+        // Each prism gets its own unshared vertices so `add_components` makes one convex component per triangle.
+        let _ = base;
+        geo.add_triangles(&prism_pts, &uv, &faces, 0, "", ICE_MAT);
+    }
+    if !geo.faces.is_empty() {
+        geo.add_components();
+        geo.add_mass(1000.0);
+    } else {
+        geo.add_empty_tag("#Mass#");
+    }
+}
+
+/// Builds a custom MLOD pond model fitted to `points` and returns `(model, [cx, cz])`.
+pub fn build_model(points: &[[f32; 2]], style: PondStyle) -> Option<(Model, [f32; 2])> {
+    let ring = clean_ring(points);
+    if ring.len() < 3 {
+        return None;
+    }
+    let b = ring.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
+        [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+    });
+    let min_extent = (b[2] - b[0]).min(b[3] - b[1]).max(0.5);
+    // Tuck the water slightly into the shore so no terrain gap shows, scaling down for small ponds.
+    let margin = (min_extent * 0.2).clamp(0.4, 2.0);
+    let expanded = offset_ring(&ring, margin);
+    let coarse_tris = triangulate(&expanded);
+    if coarse_tris.is_empty() {
+        return None;
+    }
+
+    let mut pts = expanded.clone();
+    let mut tris = coarse_tris.clone();
+    subdivide_mesh(&mut pts, &mut tris, MAX_EDGE_M);
+
+    let eb = pts.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
+        [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+    });
+    let (cx, cz) = ((eb[0] + eb[2]) * 0.5, (eb[1] + eb[3]) * 0.5);
+    let pts3: Vec<[f32; 3]> = pts.iter().map(|p| [p[0] - cx, 0.0, p[1] - cz]).collect();
+    let uv: Vec<[f32; 2]> = pts3.iter().map(|p| [p[0] / UV_TILE_M, -p[2] / UV_TILE_M]).collect();
+
+    let mut visual = Lod::new(1.0);
+    visual.add_triangles(&pts3, &uv, &tris, 0, style.texture(), style.material());
+    visual.add_uv_set();
+    visual.set_property("lodnoshadow", "1");
+
+    let mut roadway = Lod::new(LOD_ROADWAY);
+    roadway.add_triangles(&pts3, &uv, &tris, 0, style.roadway(), "");
+
+    let mut geo = Lod::new(LOD_GEOMETRY);
+    geo.set_property("class", "pond");
+    geo.set_property("autocenter", "0");
+    if style.is_ice() {
+        add_ice_collision(&mut geo, &expanded, cx, cz, &coarse_tris);
+    } else {
+        geo.add_empty_tag("#Mass#");
+    }
+
+    Some((Model { lods: vec![visual, roadway, geo] }, [cx, cz]))
+}
+
+/// Stable content hash for a pond polygon and style, used as its `.p3d` filename.
+pub fn pond_filename(points: &[[f32; 2]], style: PondStyle) -> String {
+    let mut h = sha1_smol::Sha1::new();
+    h.update(b"dzwe_pond_v1:");
+    h.update(style.tag().as_bytes());
+    for p in points {
+        let x = (p[0] * 100.0).round() as i64;
+        let z = (p[1] * 100.0).round() as i64;
+        h.update(&x.to_le_bytes());
+        h.update(&z.to_le_bytes());
+    }
+    let hex = h.digest().to_string();
+    format!("pond_{}.p3d", &hex[..12])
+}
+
+/// Relative model path stored in the world (`<map_id>\generated_ponds\pond_<hash>.p3d`).
+pub fn model_path(map_id: &str, points: &[[f32; 2]], style: PondStyle) -> String {
+    format!("{}\\{FOLDER}\\{}", map_id.to_ascii_lowercase(), pond_filename(points, style))
+}
+
+fn config_cpp(map_id: &str) -> String {
+    // Models only reference vanilla `.rvmat` paths; no config classes are inherited, so `DZ_Data`
+    // and `DZ_Water` are sufficient and avoid breaking when optional DLC patch names differ.
+    format!(
+        "class CfgPatches {{\n    class {map_id}_{FOLDER} {{\n        units[] = {{}};\n        weapons[] = {{}};\n        requiredVersion = 0.1;\n        requiredAddons[] = {{\"DZ_Data\", \"DZ_Water\"}};\n    }};\n}};\n"
+    )
+}
+
+/// Generates custom `.p3d` models for `polygons` at the matching `levels`, writing files under
+/// `root/<map_id>/generated_ponds/` when `root` is provided.
+pub fn generate(
+    map_id: &str,
+    root: Option<&Path>,
+    polygons: &[MapShape],
+    levels: &[f32],
+    style: PondStyle,
+) -> Result<Vec<(String, Obj)>> {
+    let dir = root.map(|r| r.join(map_id).join(FOLDER));
+    let mut wrote_any = false;
+    let mut out = Vec::new();
+    for (shape, &level) in polygons.iter().zip(levels.iter()) {
+        if shape.points.len() < 3 {
+            continue;
+        }
+        let Some((model, [cx, cz])) = build_model(&shape.points, style) else { continue };
+        let rel = model_path(map_id, &shape.points, style);
+        if let Some(ref d) = dir {
+            std::fs::create_dir_all(d)?;
+            let file = d.join(pond_filename(&shape.points, style));
+            if !file.is_file() {
+                crate::fsutil::atomic_write(&file, &model.write())?;
+            }
+            wrote_any = true;
+        }
+        out.push((
+            rel,
+            Obj {
+                x: cx,
+                z: cz,
+                elevation: level,
+                yaw: 0.0,
+                pitch: 0.0,
+                roll: 0.0,
+                scale: 1.0,
+                model: 0,
+                flags: FLAG_ABSOLUTE,
+            },
+        ));
+    }
+    if wrote_any {
+        if let Some(d) = dir {
+            crate::fsutil::atomic_write(&d.join("config.cpp"), config_cpp(map_id).as_bytes())?;
+        }
+    }
+    Ok(out)
+}
+
+/// Ensures `P:\<map_id>\generated_ponds\` matches the ponds currently in `w`: removes unused
+/// `.p3d` files, recreates any missing `.p3d` files from pond generators, and updates `config.cpp`.
+pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
+    let dir = root.join(&w.meta.map_id).join(FOLDER);
+    let used: HashSet<String> = w
+        .objects
+        .iter()
+        .map(|(_, o)| w.objects.model_path(o))
+        .filter(|p| is_generated_pond(p))
+        .filter_map(|p| p.rsplit(['\\', '/']).next().map(|n| n.to_ascii_lowercase()))
+        .collect();
+
+    if used.is_empty() {
+        if dir.is_dir() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        return Ok(());
+    }
+
+    std::fs::create_dir_all(&dir)?;
+
+    // Recreate any missing `.p3d` files referenced by active pond generators (e.g. after moving a project).
+    for g in &w.generators {
+        let crate::library::GeneratorKind::Pond(p) = &g.kind else { continue };
+        if g.objects.is_empty() {
+            continue;
+        }
+        for layer in &w.shape_layers {
+            for s in layer.shapes.iter().filter(|s| s.kind == crate::shapes::ShapeKind::Polygon && s.points.len() >= 3) {
+                let fname = pond_filename(&s.points, p.style);
+                if !used.contains(&fname.to_ascii_lowercase()) {
+                    continue;
+                }
+                let file = dir.join(&fname);
+                if !file.is_file() {
+                    if let Some((model, _)) = build_model(&s.points, p.style) {
+                        crate::fsutil::atomic_write(&file, &model.write())?;
+                    }
+                }
+            }
+        }
+    }
+
+    // Prune orphaned `.p3d` files.
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.ends_with(".p3d") && !used.contains(&name) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+
+    crate::fsutil::atomic_write(&dir.join("config.cpp"), config_cpp(&w.meta.map_id).as_bytes())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concave_l_shape_triangulates_with_exact_area() {
+        let l_shape = vec![
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 10.0],
+            [10.0, 10.0],
+            [10.0, 20.0],
+            [0.0, 20.0],
+        ];
+        let tris = triangulate(&l_shape);
+        assert_eq!(tris.len(), 4);
+        let area: f64 = tris.iter().map(|&[a, b, c]| {
+            cross2(l_shape[a as usize], l_shape[b as usize], l_shape[c as usize]) * 0.5
+        }).sum();
+        assert!((area - 300.0).abs() < 1e-3, "expected 300, got {area}");
+    }
+
+    #[test]
+    fn small_pond_builds_compact_mlod_with_pond_properties() {
+        // A tiny 4 x 4 m pond: must NOT be 50 x 50 m.
+        let pts = vec![[100.0, 100.0], [104.0, 100.0], [104.0, 104.0], [100.0, 104.0]];
+        let (model, center) = build_model(&pts, PondStyle::LivoniaClear).expect("model");
+        assert!((center[0] - 102.0).abs() < 0.01 && (center[1] - 102.0).abs() < 0.01);
+
+        let bytes = model.write();
+        let back = Model::read(&bytes).expect("valid MLOD round-trip");
+        let vis = back.lod(1.0).expect("visual LOD");
+        let (lo, hi) = vis.bounds().expect("bounds");
+        assert!(hi[0] - lo[0] < 8.0 && hi[2] - lo[2] < 8.0, "small pond stayed small: {lo:?}..{hi:?}");
+        assert_eq!(vis.property("lodnoshadow").as_deref(), Some("1"));
+        assert_eq!(vis.faces[0].material, PondStyle::LivoniaClear.material());
+
+        let road = back.lod(LOD_ROADWAY).expect("roadway LOD");
+        assert_eq!(road.faces[0].texture, PondStyle::LivoniaClear.roadway());
+
+        let geo = back.lod(LOD_GEOMETRY).expect("geometry LOD");
+        assert_eq!(geo.property("class").as_deref(), Some("pond"));
+        assert!(geo.faces.is_empty(), "liquid pond has no solid collision");
+    }
+
+    #[test]
+    fn sakhal_ice_pond_includes_solid_collision_components() {
+        let pts = vec![[0.0, 0.0], [30.0, 0.0], [30.0, 20.0], [0.0, 20.0]];
+        let (model, _) = build_model(&pts, PondStyle::SakhalIce).expect("ice model");
+        let geo = model.lod(LOD_GEOMETRY).expect("geometry LOD");
+        assert_eq!(geo.property("class").as_deref(), Some("pond"));
+        assert!(!geo.faces.is_empty(), "frozen lake has walkable collision geometry");
+        assert!(geo.selections().any(|(n, _)| n.eq_ignore_ascii_case("Component01")));
+    }
+
+    #[test]
+    fn large_lake_subdivides_long_edges() {
+        let pts = vec![[0.0, 0.0], [120.0, 0.0], [120.0, 100.0], [0.0, 100.0]];
+        let (model, _) = build_model(&pts, PondStyle::ChernarusLake).expect("lake model");
+        let vis = model.lod(1.0).expect("visual LOD");
+        assert!(vis.faces.len() > 20, "large lake should be subdivided, got {} faces", vis.faces.len());
+    }
+
+    #[test]
+    fn water_look_matches_generated_mlod_style() {
+        let dir = tempfile::tempdir().unwrap();
+        let pts = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        for style in PondStyle::ALL {
+            let (model, _) = build_model(&pts, style).unwrap();
+            let p = dir.path().join(format!("{}.p3d", style.tag()));
+            std::fs::write(&p, model.write()).unwrap();
+            assert_eq!(water_look_for_model(&p, "map\\generated_ponds\\x.p3d"), style.look());
+        }
+    }
+}

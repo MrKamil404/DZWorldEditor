@@ -6709,10 +6709,45 @@
   "pl": "Powyżej tej wartości modele i tekstury niewidoczne od jakiegoś czasu są zwalniane i wczytują się ponownie, gdy kamera do nich wróci. Mniej to mniejsze zużycie pamięci przez edytor; więcej to rzadsze doczytywanie.",
   "ru": "Модели и текстуры, которые давно не показывались, выгружаются сверх этого объёма и загружаются снова, когда камера возвращается. Меньше — экономнее память редактора; больше — реже перезагрузки."
  },
- "Models are laid side by side until they cover the whole shape.": {
-  "de": "Die Modelle werden nebeneinander gelegt, bis sie die ganze Form bedecken.",
-  "pl": "Modele są układane obok siebie, aż pokryją cały kształt.",
-  "ru": "Модели укладываются рядом, пока не покроют всю фигуру."
+ "Chernarus (lake)": {
+  "de": "Chernarus (See)",
+  "pl": "Chernarus (jezioro)",
+  "ru": "Чернарусь (озеро)"
+ },
+ "Chernarus (mossy pond)": {
+  "de": "Chernarus (Moosteich)",
+  "pl": "Chernarus (staw z mchem)",
+  "ru": "Чернарусь (пруд со мхом)"
+ },
+ "Generates a custom water mesh fitted to each polygon.": {
+  "de": "Erzeugt für jedes Polygon ein angepasstes Wasser-Mesh.",
+  "pl": "Generuje własną siatkę wody dopasowaną do każdego wielokąta.",
+  "ru": "Создаёт собственную сетку воды по форме каждого полигона."
+ },
+ "Livonia (clear)": {
+  "de": "Livonia (klar)",
+  "pl": "Livonia (czysta)",
+  "ru": "Ливония (чистая)"
+ },
+ "Livonia (pond)": {
+  "de": "Livonia (Teich)",
+  "pl": "Livonia (staw)",
+  "ru": "Ливония (пруд)"
+ },
+ "Sakhal (ice lake)": {
+  "de": "Sakhal (Eissee)",
+  "pl": "Sakhal (zamarznięte jezioro)",
+  "ru": "Сахал (ледяное озеро)"
+ },
+ "Sakhal (volcanic)": {
+  "de": "Sakhal (vulkanisch)",
+  "pl": "Sakhal (wulkaniczna)",
+  "ru": "Сахал (вулканическая)"
+ },
+ "Takistan (muddy)": {
+  "de": "Takistan (trüb)",
+  "pl": "Takistan (mętna)",
+  "ru": "Такистан (мутная)"
  },
  "Models can also be dropped here.": {
   "de": "Modelle können auch hier abgelegt werden.",

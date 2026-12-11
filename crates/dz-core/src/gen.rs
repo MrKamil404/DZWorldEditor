@@ -3444,34 +3444,21 @@ fn pond_level(base: &Heightmap, shape: &crate::shapes::MapShape, g: &crate::libr
 pub fn pond_modifier(base: &Heightmap, id: u64, name: &str, polygons: &[crate::shapes::MapShape], g: &crate::library::PondGen) -> Option<TerrainModifier> {
     let areas: Vec<crate::world::PondArea> = polygons.iter().filter(|s| s.points.len() >= 3).map(|s| crate::world::PondArea { points: s.points.clone(), level: pond_level(base, s, g) }).collect();
     let b = areas.iter().flat_map(|a| &a.points).fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
-    (!areas.is_empty()).then(|| TerrainModifier { id, name: name.to_string(), enabled: true, x: (b[0] + b[2]) * 0.5, z: (b[1] + b[3]) * 0.5, yaw: 0.0, shape: ModShape::Pond { areas, depth: g.depth, blend: g.blend, bank: g.bank }, mode: ModMode::Flatten, target: None, amount: 0.0, falloff: g.blend, attached: None, follow: false })
+    let falloff = (g.bank * 0.75).max(g.blend).max(6.0);
+    (!areas.is_empty()).then(|| TerrainModifier { id, name: name.to_string(), enabled: true, x: (b[0] + b[2]) * 0.5, z: (b[1] + b[3]) * 0.5, yaw: 0.0, shape: ModShape::Pond { areas, depth: g.depth, blend: g.blend, bank: g.bank }, mode: ModMode::Flatten, target: None, amount: 0.0, falloff, attached: None, follow: false })
 }
 
-/// Water models side by side, level, over the whole of each polygon.
-pub fn pond_objects(w: &mut World, db: &crate::model_info::ModelDb, polygons: &[crate::shapes::MapShape], g: &crate::library::PondGen) -> Vec<Obj> {
-    let path = crate::objects::ObjectStore::normalize_path(&g.model);
-    let info = db.get(&path);
-    let side = if info.known { (info.max[0] - info.min[0]).max(info.max[2] - info.min[2]).max(1.0) } else { 50.0 };
-    let (top, cx, cz) = if info.known { (info.max[1], (info.min[0] + info.max[0]) * 0.5, (info.min[2] + info.max[2]) * 0.5) } else { (0.0, 0.0, 0.0) };
-    let model = w.objects.intern(&path);
-    let mut out = Vec::new();
-    for shape in polygons.iter().filter(|s| s.points.len() >= 3) {
-        let level = pond_level(&w.base, shape, g);
-        let index = crate::shapes::PolygonIndex::new(&crate::shapes::ShapeLayer { name: String::new(), visible: true, shapes: vec![shape.clone()] });
-        let b = shape.points.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
-        let (cols, rows) = (((b[2] - b[0]) / side).ceil().max(1.0) as usize, ((b[3] - b[1]) / side).ceil().max(1.0) as usize);
-        for j in 0..rows {
-            for i in 0..cols {
-                let (x0, z0) = (b[0] + i as f32 * side, b[1] + j as f32 * side);
-                let inside = (0..=4).any(|u| (0..=4).any(|v| index.contains(x0 + side * u as f32 * 0.25, z0 + side * v as f32 * 0.25)));
-                let vertex = shape.points.iter().any(|p| p[0] >= x0 && p[0] <= x0 + side && p[1] >= z0 && p[1] <= z0 + side);
-                if inside || vertex {
-                    out.push(Obj { x: x0 + side * 0.5 - cx, z: z0 + side * 0.5 - cz, elevation: level - top, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: crate::objects::FLAG_ABSOLUTE });
-                }
-            }
-        }
+/// Generates one custom water mesh `.p3d` per polygon and places it at the pond's water level.
+pub fn pond_objects(w: &mut World, root: Option<&std::path::Path>, polygons: &[crate::shapes::MapShape], g: &crate::library::PondGen) -> anyhow::Result<Vec<Obj>> {
+    let levels: Vec<f32> = polygons.iter().map(|s| pond_level(&w.base, s, g)).collect();
+    let placed = crate::ponds::generate(&w.meta.map_id, root, polygons, &levels, g.style)?;
+    let mut out = Vec::with_capacity(placed.len());
+    for (rel, mut obj) in placed {
+        let path = crate::objects::ObjectStore::normalize_path(&rel);
+        obj.model = w.objects.intern(&path);
+        out.push(obj);
     }
-    out
+    Ok(out)
 }
 
 /// Blocks of a level crossing laid over the track `piece` where a road crosses at `at`. Track
@@ -3965,21 +3952,23 @@ mod tests {
     }
 
     #[test]
-    fn ponds_cover_the_whole_shape_side_by_side_at_one_level() {
+    fn ponds_generate_custom_geometry_fitted_to_the_shape() {
         use crate::shapes::{MapShape, ShapeKind};
+        let dir = tempfile::tempdir().unwrap();
         let mut w = World::new(crate::world::WorldMeta::new("t", 128, 8.0), 30.0);
         for j in 0..128 { for i in 0..128 { w.base.set(i, j, 30.0 + i as f32 * 0.1); } }
-        let db = crate::model_info::ModelDb::new("nowhere");
         let shape = MapShape { holes: Vec::new(), heights: Vec::new(), kind: ShapeKind::Polygon, points: vec![[100.0, 100.0], [220.0, 100.0], [220.0, 190.0], [100.0, 190.0]], attributes: Vec::new() };
-        let g = crate::library::PondGen::default();
-        let objects = pond_objects(&mut w, &db, &[shape.clone()], &g);
-        assert_eq!(objects.len(), 3 * 2, "120 x 90 m is three by two 50 m models");
-        // Tiles touch: 50 m apart, and the first is 25 m in from the corner of the shape.
-        assert!(objects.iter().any(|o| (o.x - 125.0).abs() < 0.01 && (o.z - 125.0).abs() < 0.01));
-        assert!(objects.iter().any(|o| (o.x - 175.0).abs() < 0.01 && (o.z - 125.0).abs() < 0.01));
+        let g = crate::library::PondGen { style: crate::ponds::PondStyle::LivoniaPond, ..Default::default() };
+        let objects = pond_objects(&mut w, Some(dir.path()), &[shape.clone()], &g).unwrap();
+        assert_eq!(objects.len(), 1, "one custom mesh per polygon");
+        assert!((objects[0].x - 160.0).abs() < 0.05 && (objects[0].z - 145.0).abs() < 0.05);
         let shore = w.base.sample(100.0, 100.0);
-        assert!(objects.iter().all(|o| (o.elevation - shore).abs() < 0.02 && o.flags == crate::objects::FLAG_ABSOLUTE), "{:?}", objects[0]);
-        let fixed = pond_objects(&mut w, &db, &[shape], &crate::library::PondGen { fixed: true, level: 12.0, offset: 1.0, ..Default::default() });
+        assert!((objects[0].elevation - shore).abs() < 0.02 && objects[0].flags == crate::objects::FLAG_ABSOLUTE);
+        let p = w.objects.model_path(&objects[0]);
+        assert!(crate::objects::is_water_model(p), "generated pond is recognised as water: {p}");
+        assert!(dir.path().join(p).is_file(), "custom .p3d written on disk");
+        assert!(dir.path().join("t").join(crate::ponds::FOLDER).join("config.cpp").is_file());
+        let fixed = pond_objects(&mut w, Some(dir.path()), &[shape], &crate::library::PondGen { fixed: true, level: 12.0, offset: 1.0, ..Default::default() }).unwrap();
         assert!(fixed.iter().all(|o| o.elevation == 13.0));
     }
 
