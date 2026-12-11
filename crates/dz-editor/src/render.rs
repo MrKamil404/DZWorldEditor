@@ -179,6 +179,8 @@ uniform sampler2D u_flow;
 uniform int u_has_flow;
 uniform sampler2D u_density;
 uniform int u_has_density;
+uniform sampler2D u_loot;
+uniform int u_has_loot;
 uniform vec2 u_mask_size;
 uniform sampler2DArray u_layers, u_layer_normals;
 uniform float u_tile;
@@ -491,6 +493,12 @@ void main(){
     vec3 heat = mix(vec3(0.15, 0.68, 0.30), vec3(0.95, 0.82, 0.15), smoothstep(0.05, 0.55, d));
     heat = mix(heat, vec3(0.92, 0.14, 0.10), smoothstep(0.55, 0.95, d));
     col = mix(col, heat, smoothstep(0.01, 0.12, d) * 0.82);
+  }
+  if (u_has_loot != 0) {
+    float ld = texture(u_loot, v_world.xz / u_world).r;
+    vec3 lheat = mix(vec3(0.15, 0.68, 0.30), vec3(0.95, 0.82, 0.15), smoothstep(0.05, 0.55, ld));
+    lheat = mix(lheat, vec3(0.92, 0.14, 0.10), smoothstep(0.55, 0.95, ld));
+    col = mix(col, lheat, smoothstep(0.01, 0.12, ld) * 0.82);
   }
   // Contours, land grid and tiles.
   if (u_grid.x > 0.0) {
@@ -1567,6 +1575,8 @@ pub struct Frame {
     pub smoothing: u32,
     /// Map config preview overrides (detail distances, blending, waves, ocean, atmosphere, outside terrain).
     pub map_config: MapConfigGpu,
+    /// Overlay the mission loot distribution heatmap over the terrain.
+    pub loot_heat: bool,
 }
 
 struct MapConfigTexturesUpload {
@@ -1592,6 +1602,7 @@ enum Upload {
     Palette { colors: Vec<[u8; 3]>, averages: Vec<[u8; 3]> },
     Flow { width: i32, height: i32, data: Vec<u8> },
     Density { width: i32, height: i32, data: Vec<u8> },
+    LootHeat { width: i32, height: i32, data: Vec<u8> },
     Layer { index: i32, size: i32, rgba: Vec<u8>, normal: Vec<u8> },
     MapConfigTextures(Box<MapConfigTexturesUpload>),
     Mesh(Box<MeshData>),
@@ -1703,6 +1714,8 @@ pub struct Renderer {
     flow: Option<glow::Texture>,
     /// Object count heatmap per 100 m cell, for the object density shading.
     density: Option<glow::Texture>,
+    /// Mission loot distribution heatmap per 100 m cell, overlaid on the terrain.
+    loot_heat: Option<glow::Texture>,
     sat: Option<glow::Texture>,
     detail: Option<glow::Texture>,
     detail_rect: [f32; 4],
@@ -1844,6 +1857,22 @@ unsafe fn set_filter(gl: &glow::Context, target: u32, min: u32, mag: u32, wrap: 
     gl.tex_parameter_i32(target, glow::TEXTURE_WRAP_T, wrap as i32);
 }
 
+unsafe fn upload_r8_linear(gl: &glow::Context, slot: &mut Option<glow::Texture>, width: i32, height: i32, data: &[u8]) -> Result<(), String> {
+    if let Some(t) = slot.take() {
+        gl.delete_texture(t);
+    }
+    if data.is_empty() || width <= 0 || height <= 0 {
+        return Ok(());
+    }
+    let t = gl.create_texture()?;
+    gl.bind_texture(glow::TEXTURE_2D, Some(t));
+    gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+    gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::R8 as i32, width, height, 0, glow::RED, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(data)));
+    set_filter(gl, glow::TEXTURE_2D, glow::LINEAR, glow::LINEAR, glow::CLAMP_TO_EDGE);
+    *slot = Some(t);
+    Ok(())
+}
+
 impl Renderer {
     /// Queues specific GPU models (e.g. replaced generated road pieces) to be freed on the next frame.
     pub fn drop_models(&mut self, keys: Vec<(u32, u8)>) {
@@ -1897,6 +1926,11 @@ impl Renderer {
     /// Object density heatmap, 0 to 255, on a grid over the whole map with row 0 on the south edge.
     pub fn set_density(&mut self, width: usize, height: usize, data: Vec<u8>) {
         self.uploads.push(Upload::Density { width: width as i32, height: height as i32, data });
+    }
+    /// Loot distribution heatmap, 0 to 255, on a grid over the whole map with row 0 on the south edge.
+    /// An empty buffer clears the texture.
+    pub fn set_loot_heat(&mut self, width: usize, height: usize, data: Vec<u8>) {
+        self.uploads.push(Upload::LootHeat { width: width as i32, height: height as i32, data });
     }
     pub fn set_holes(&mut self, w: &dz_core::world::World) {
         let (cols, rows) = (w.height.cols, w.height.rows);
@@ -2322,26 +2356,13 @@ impl Renderer {
                     }
                 }
                 Upload::Flow { width, height, data } => {
-                    if let Some(t) = self.flow.take() {
-                        gl.delete_texture(t);
-                    }
-                    let t = gl.create_texture()?;
-                    gl.bind_texture(glow::TEXTURE_2D, Some(t));
-                    gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-                    gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::R8 as i32, width, height, 0, glow::RED, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&data)));
-                    set_filter(gl, glow::TEXTURE_2D, glow::LINEAR, glow::LINEAR, glow::CLAMP_TO_EDGE);
-                    self.flow = Some(t);
+                    upload_r8_linear(gl, &mut self.flow, width, height, &data)?;
                 }
                 Upload::Density { width, height, data } => {
-                    if let Some(t) = self.density.take() {
-                        gl.delete_texture(t);
-                    }
-                    let t = gl.create_texture()?;
-                    gl.bind_texture(glow::TEXTURE_2D, Some(t));
-                    gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-                    gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::R8 as i32, width, height, 0, glow::RED, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&data)));
-                    set_filter(gl, glow::TEXTURE_2D, glow::LINEAR, glow::LINEAR, glow::CLAMP_TO_EDGE);
-                    self.density = Some(t);
+                    upload_r8_linear(gl, &mut self.density, width, height, &data)?;
+                }
+                Upload::LootHeat { width, height, data } => {
+                    upload_r8_linear(gl, &mut self.loot_heat, width, height, &data)?;
                 }
                 Upload::Holes { width, height, data } => {
                     if let Some(t) = self.holes.take() {
@@ -3126,10 +3147,12 @@ impl Renderer {
         let tnorm_tex = self.terrain_normal_tex.filter(|_| mc.use_terrain_normal);
         bind(11, glow::TEXTURE_2D, mid_tex.or(self.palette), "u_mid_detail");
         bind(12, glow::TEXTURE_2D, tnorm_tex.or(self.palette), "u_terrain_normal");
+        bind(13, glow::TEXTURE_2D, self.loot_heat.or(self.palette), "u_loot");
         gl.uniform_1_i32(u(terrain, "u_has_mid_detail").as_ref(), mid_tex.is_some() as i32);
         gl.uniform_1_i32(u(terrain, "u_has_terrain_normal").as_ref(), tnorm_tex.is_some() as i32);
         gl.uniform_1_i32(u(terrain, "u_has_flow").as_ref(), self.flow.is_some() as i32);
         gl.uniform_1_i32(u(terrain, "u_has_density").as_ref(), self.density.is_some() as i32);
+        gl.uniform_1_i32(u(terrain, "u_has_loot").as_ref(), (f.loot_heat && self.loot_heat.is_some()) as i32);
         gl.uniform_1_i32(u(terrain, "u_has_holes").as_ref(), self.holes.is_some() as i32);
         gl.uniform_1_i32(u(terrain, "u_has_shadow").as_ref(), self.shadow_valid as i32);
         gl.uniform_1_f32(u(terrain, "u_bias").as_ref(), f.shadow_bias);

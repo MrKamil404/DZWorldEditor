@@ -613,32 +613,42 @@ impl DensityGrid {
     /// 0..=255 heatmap image (row 0 on the south edge), gently smoothed so city centres read
     /// cleanly; `red_at` objects per cell map to 255.
     pub fn heatmap_u8(&self, red_at: f32) -> Vec<u8> {
-        let red_at = red_at.max(1.0);
-        let mut out = vec![0u8; self.cols * self.rows];
-        for z in 0..self.rows {
-            for x in 0..self.cols {
-                // Keep exact cell dominant (weight 4) with slight neighbour smoothing (weight 1).
-                let mut sum = self.counts[z * self.cols + x] as f32 * 4.0;
-                let mut w = 4.0f32;
-                for (dx, dz) in [(-1isize, 0), (1, 0), (0, -1), (0, 1)] {
-                    let (nx, nz) = (x as isize + dx, z as isize + dz);
-                    if nx >= 0 && nz >= 0 && (nx as usize) < self.cols && (nz as usize) < self.rows {
-                        sum += self.counts[nz as usize * self.cols + nx as usize] as f32;
-                        w += 1.0;
-                    }
-                }
-                let avg = sum / w;
-                // Preserve exact zero so empty terrain stays clean.
-                let t = if self.counts[z * self.cols + x] == 0 && avg < 1.0 {
-                    0.0
-                } else {
-                    (avg / red_at).clamp(0.0, 1.0).sqrt()
-                };
-                out[z * self.cols + x] = (t * 255.0).round() as u8;
-            }
-        }
-        out
+        smooth_heatmap_u8(self.cols, self.rows, &self.counts, red_at)
     }
+}
+
+/// Converts a row-major `cols` × `rows` count grid (row 0 on the south edge) into a gently
+/// smoothed 0..=255 heatmap (4:1 neighbour blend + sqrt compression), mapping `red_at` to 255.
+pub fn smooth_heatmap_u8(cols: usize, rows: usize, counts: &[u32], red_at: f32) -> Vec<u8> {
+    let red_at = red_at.max(1.0);
+    let mut out = vec![0u8; cols * rows];
+    for z in 0..rows {
+        for x in 0..cols {
+            let cur = counts[z * cols + x];
+            // Keep exact cell dominant (weight 4) with slight neighbour smoothing (weight 1).
+            let mut sum = cur as f32 * 4.0;
+            let mut w = 4.0f32;
+            for (dx, dz) in [(-1isize, 0), (1, 0), (0, -1), (0, 1)] {
+                let (nx, nz) = (x as isize + dx, z as isize + dz);
+                if nx >= 0 && nz >= 0 && (nx as usize) < cols && (nz as usize) < rows {
+                    sum += counts[nz as usize * cols + nx as usize] as f32;
+                    w += 1.0;
+                }
+            }
+            let avg = sum / w;
+            // Preserve exact zero so empty terrain stays clean.
+            let t = if cur == 0 && avg < 1.0 {
+                0.0
+            } else {
+                (avg / red_at).clamp(0.0, 1.0).sqrt()
+            };
+            out[z * cols + x] = (t * 255.0).round() as u8;
+        }
+    }
+    out
+}
+
+impl DensityGrid {
 
     /// Centres and counts of cells holding at least `threshold` objects, densest first.
     pub fn hotspots(&self, threshold: u32, limit: usize) -> Vec<([f32; 2], usize)> {

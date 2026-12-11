@@ -5687,6 +5687,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         ao: if top || (if top { app.shading2 } else { app.shading3 }) != Shading::Lit { 0 } else { app.settings.ambient_occlusion },
         smoothing: app.settings.edge_smoothing,
         map_config,
+        loot_heat: app.mode == Mode::Mission && app.mission.dist_overlay && app.mission.dist_heatmap && app.mission.dist_report.is_some(),
     };
     // The sea moves on its own, also when nothing else makes the window redraw.
     if !top && show_water && (sea_waves > 0.0 || app.settings.tide_cycle) && doc.height_range[0] < meta.sea_level + resolved.max_tide + sea_waves {
@@ -6318,6 +6319,7 @@ fn minimap(app: &mut App, ui: &mut egui::Ui, view: Rect) {
             ao: 0,
             smoothing: app.settings.edge_smoothing,
             map_config,
+            loot_heat: app.mode == Mode::Mission && app.mission.dist_overlay && app.mission.dist_heatmap && app.mission.dist_report.is_some(),
         };
         ui.painter_at(rect).add(render::callback(app.renderer.clone(), frame));
     }

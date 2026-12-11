@@ -1,7 +1,10 @@
 //! Checks of the references between the files of a mission: names a file uses that another
-//! file should define, files that are named but missing, places outside the map.
+//! file should define, files that are named but missing, places outside the map, and DayZ 1.30
+//! engine rules for types, limits, events, spawnabletypes, presets and messages.
+use super::classes::ClassIndex;
+use super::spawnables::{self, BlockKind};
 use super::xml::Element;
-use super::{ce, FileData, Mission};
+use super::{ce, dist, FileData, Mission};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -43,14 +46,42 @@ fn lower_set(v: Vec<String>) -> HashSet<String> {
 
 /// Every issue found, errors first. `world_size` is the side of the map in metres.
 pub fn check(m: &Mission, world_size: Option<f32>) -> Vec<Issue> {
+    check_with_classes(m, world_size, None)
+}
+
+/// Like [`check`], and when `classes` is provided also verifies type and item class names against
+/// game configs (`CfgVehicles`, `CfgWeapons`, `CfgMagazines`).
+pub fn check_with_classes(m: &Mission, world_size: Option<f32>, classes: Option<&ClassIndex>) -> Vec<Issue> {
     let mut out = Out(Vec::new());
-    let categories = lower_set(m.limits("categories"));
-    let tags = lower_set(m.limits("tags"));
-    let usages = lower_set(m.limits("usageflags"));
-    let values = lower_set(m.limits("valueflags"));
+    let categories_vec = m.limits("categories");
+    let tags_vec = m.limits("tags");
+    let usages_vec = m.limits("usageflags");
+    let values_vec = m.limits("valueflags");
+    let categories = lower_set(categories_vec.clone());
+    let tags = lower_set(tags_vec.clone());
+    let usages = lower_set(usages_vec.clone());
+    let values = lower_set(values_vec.clone());
     let user_usage: HashSet<String> = m.user_limits("usageflags").into_iter().map(|(n, _)| n.to_ascii_lowercase()).collect();
     let user_value: HashSet<String> = m.user_limits("valueflags").into_iter().map(|(n, _)| n.to_ascii_lowercase()).collect();
     let have_limits = m.xml("cfglimitsdefinition.xml").is_some();
+
+    // Limit bit counts (areaflags.map supports at most 32 bits per layer) and duplicate limit names.
+    if have_limits {
+        for (sec, list) in [("usageflags", &usages_vec), ("valueflags", &values_vec)] {
+            if list.len() > 32 {
+                out.add(Level::Error, "cfglimitsdefinition.xml", "{0} defines {1} flags; the engine only maps up to 32 bits", &[sec, &list.len().to_string()]);
+            }
+        }
+        for (sec, list) in [("categories", &categories_vec), ("tags", &tags_vec), ("usageflags", &usages_vec), ("valueflags", &values_vec)] {
+            let mut seen_lim = HashSet::new();
+            for name in list {
+                let low = name.to_ascii_lowercase();
+                if !seen_lim.insert(low) {
+                    out.add(Level::Warning, "cfglimitsdefinition.xml", "{0}: duplicate entry {1}", &[sec, name]);
+                }
+            }
+        }
+    }
 
     // Files every server needs.
     for f in ["init.c", "db/types.xml", "db/globals.xml", "db/economy.xml", "db/events.xml", "cfgeconomycore.xml", "cfglimitsdefinition.xml"] {
@@ -78,6 +109,9 @@ pub fn check(m: &Mission, world_size: Option<f32>) -> Vec<Issue> {
         }
     }
 
+    let ignored = spawnables::ignored_names(m);
+    let placed = if m.xml("mapgroupproto.xml").is_some() { Some(dist::placed_type_set(m)) } else { None };
+
     // Types.
     let mut seen: HashMap<String, String> = HashMap::new();
     for (file, _, t) in ce::all_types(m) {
@@ -85,7 +119,46 @@ pub fn check(m: &Mission, world_size: Option<f32>) -> Vec<Issue> {
         if let Some(first) = seen.get(&key) {
             out.add(Level::Warning, &file, "Type {0} is defined again (first in {1}); the later one wins", &[&t.name, first]);
         } else {
-            seen.insert(key, file.clone());
+            seen.insert(key.clone(), file.clone());
+        }
+        if t.category.len() > 1 {
+            out.add(Level::Info, &file, "Type {0} has {1} categories; the server keeps only one", &[&t.name, &t.category.len().to_string()]);
+        }
+        for (fname, val) in [("nominal", t.nominal), ("min", t.min), ("lifetime", t.lifetime), ("restock", t.restock), ("cost", t.cost)] {
+            if let Some(v) = val {
+                if v < 0 {
+                    out.add(Level::Error, &file, "Type {0}: {1} is negative ({2})", &[&t.name, fname, &v.to_string()]);
+                }
+            }
+        }
+        for (qname, qval) in [("quantmin", t.quantmin), ("quantmax", t.quantmax)] {
+            if let Some(q) = qval {
+                if q != -1 && !(0..=100).contains(&q) {
+                    out.add(Level::Error, &file, "Type {0}: {1} must be -1 or 0..100 ({2})", &[&t.name, qname, &q.to_string()]);
+                }
+            }
+        }
+        if let (Some(q0), Some(q1)) = (t.quantmin, t.quantmax) {
+            if q0 >= 0 && q1 >= 0 && q0 > q1 {
+                out.add(Level::Warning, &file, "Type {0}: quantmin {1} is above quantmax {2}", &[&t.name, &q0.to_string(), &q1.to_string()]);
+            }
+        }
+        if ignored.contains(&key) {
+            out.add(Level::Info, &file, "Type {0} is listed in cfgignorelist.xml", &[&t.name]);
+        }
+        if let Some(idx) = classes {
+            if !idx.is_known(&t.name) {
+                out.add(Level::Warning, &file, "Type {0} is not in game configs", &[&t.name]);
+            } else if !idx.is_public(&t.name) {
+                out.add(Level::Warning, &file, "Type {0} has scope < 2 (not public)", &[&t.name]);
+            }
+        }
+        if t.nominal.unwrap_or(0) > 0 {
+            if let Some(pl) = &placed {
+                if !pl.contains(&key) {
+                    out.add(Level::Info, &file, "Type {0} has nominal > 0 but no building, event or container placement", &[&t.name]);
+                }
+            }
         }
         if !have_limits {
             continue;
@@ -179,10 +252,25 @@ pub fn check(m: &Mission, world_size: Option<f32>) -> Vec<Issue> {
         let Some(d) = m.xml(&f) else { continue };
         for e in d.root.children_named("event") {
             let r = ce::EventRow::read(e);
+            if !r.name.is_empty() && !ce::EVENT_SPAWNER_PREFIXES.iter().any(|p| r.name.starts_with(p)) {
+                out.add(Level::Warning, &f, "Event {0} does not start with a spawner prefix (Vehicle, Static, Loot, Infected, Animal, Ambient, Item, Trajectory)", &[&r.name]);
+            }
             if r.active == Some(true) && r.position.as_deref() == Some("fixed") && r.nominal.unwrap_or(0) > 0 && !spawned_events.contains(&r.name.to_ascii_lowercase()) {
                 out.add(Level::Warning, &f, "Event {0} has fixed positions but no spawns in cfgeventspawns.xml", &[&r.name]);
             }
+            if r.active != Some(false) && !r.name.starts_with("Loot") && matches!(r.limit.as_deref(), Some("parent" | "mixed")) && r.max == Some(0) {
+                out.add(Level::Warning, &f, "Event {0} has limit {1} with max = 0, so it spawns nothing", &[&r.name, r.limit.as_deref().unwrap_or("")]);
+            }
+            if r.active != Some(false) && (r.name.starts_with("Infected") || r.name.starts_with("Animal") || r.name.starts_with("Ambient") || r.name.starts_with("Trajectory")) && r.children.is_empty() {
+                out.add(Level::Warning, &f, "Event {0} has no children", &[&r.name]);
+            }
             for c in &r.children {
+                if c.max < c.min {
+                    out.add(Level::Warning, &f, "Event {0}: child {1} has max below min", &[&r.name, &c.kind]);
+                }
+                if c.lootmax < c.lootmin {
+                    out.add(Level::Warning, &f, "Event {0}: child {1} has lootmax below lootmin", &[&r.name, &c.kind]);
+                }
                 if !types.is_empty() && !known(&c.kind) && !c.kind.starts_with("Animal_") && !c.kind.starts_with("Zmb") {
                     out.add(Level::Info, &f, "Event {0}: child {1} is not in the type files", &[&r.name, &c.kind]);
                 }
@@ -210,6 +298,7 @@ pub fn check(m: &Mission, world_size: Option<f32>) -> Vec<Issue> {
     // Spawnable types and presets.
     let (cargo, att) = ce::preset_names(m);
     let (cargo, att) = (lower_set(cargo), lower_set(att));
+    let mut used_presets: HashSet<(BlockKind, String)> = HashSet::new();
     for f in m.ce_files("spawnabletypes") {
         let Some(d) = m.xml(&f) else { continue };
         for t in d.root.children_named("type") {
@@ -217,22 +306,35 @@ pub fn check(m: &Mission, world_size: Option<f32>) -> Vec<Issue> {
             if !types.is_empty() && !known(name) {
                 out.add(Level::Info, &f, "Spawnable type {0} is not in the type files", &[name]);
             }
-            for (tag, set) in [("cargo", &cargo), ("attachments", &att)] {
+            for (tag, kind, set) in [("cargo", BlockKind::Cargo, &cargo), ("attachments", BlockKind::Attachments, &att)] {
                 for c in t.children_named(tag) {
                     if let Some(p) = c.attr("preset") {
+                        used_presets.insert((kind, p.to_ascii_lowercase()));
                         if !set.contains(&p.to_ascii_lowercase()) {
                             out.add(Level::Error, &f, "{0}: preset {1} is not in cfgrandompresets.xml", &[name, p]);
                         }
                     }
-                    check_items(&mut out, &f, name, c, &known, !types.is_empty());
+                    check_items(&mut out, &f, name, c, &known, !types.is_empty(), (kind == BlockKind::Attachments).then_some(name), classes, &mut used_presets);
                 }
             }
         }
     }
+    let mut seen_presets: HashSet<(BlockKind, String)> = HashSet::new();
     for f in m.ce_files("randompresets") {
         let Some(d) = m.xml(&f) else { continue };
         for p in d.root.elements() {
-            check_items(&mut out, &f, p.attr("name").unwrap_or(""), p, &known, !types.is_empty());
+            let Some(kind) = BlockKind::from_tag(&p.name) else { continue };
+            let pname = p.attr("name").unwrap_or("");
+            let pkey = (kind, pname.to_ascii_lowercase());
+            if !seen_presets.insert(pkey.clone()) {
+                out.add(Level::Warning, &f, "Preset {0} ({1}) is defined again; the first one wins", &[pname, kind.tag()]);
+            }
+            if p.children_named("item").next().is_none() {
+                out.add(Level::Warning, &f, "Preset {0} ({1}) has no items", &[pname, kind.tag()]);
+            } else if !used_presets.contains(&pkey) {
+                out.add(Level::Info, &f, "Preset {0} ({1}) is not used by any spawnable type", &[pname, kind.tag()]);
+            }
+            check_items(&mut out, &f, pname, p, &known, !types.is_empty(), None, classes, &mut used_presets);
         }
     }
     if let Some(d) = m.xml("cfgignorelist.xml") {
@@ -240,6 +342,23 @@ pub fn check(m: &Mission, world_size: Option<f32>) -> Vec<Issue> {
             let n = t.attr("name").unwrap_or("");
             if !types.is_empty() && !known(n) {
                 out.add(Level::Info, "cfgignorelist.xml", "Ignored type {0} is not in the type files", &[n]);
+            }
+        }
+    }
+
+    // Messages.
+    for f in m.ce_files("messages") {
+        let Some(d) = m.xml(&f) else { continue };
+        for (mi, msg_el) in d.root.children_named("message").enumerate() {
+            let msg = ce::MessageRow::read(msg_el);
+            if !msg.time.is_empty() && ce::parse_message_time(&msg.time).is_none() {
+                out.add(Level::Error, &f, "Message #{0}: invalid time {1}", &[&(mi + 1).to_string(), &msg.time]);
+            }
+            if msg.text.len() > ce::MAX_MESSAGE_BYTES {
+                out.add(Level::Warning, &f, "Message #{0}: text exceeds {1} bytes", &[&(mi + 1).to_string(), &ce::MAX_MESSAGE_BYTES.to_string()]);
+            }
+            if !msg.is_active() {
+                out.add(Level::Info, &f, "Message #{0} is inactive (missing text or mode)", &[&(mi + 1).to_string()]);
             }
         }
     }
@@ -377,14 +496,58 @@ pub fn check(m: &Mission, world_size: Option<f32>) -> Vec<Issue> {
     v
 }
 
-fn check_items(out: &mut Out, file: &str, owner: &str, e: &Element, known: &dyn Fn(&str) -> bool, have_types: bool) {
+#[allow(clippy::too_many_arguments)]
+fn check_items(
+    out: &mut Out,
+    file: &str,
+    owner: &str,
+    e: &Element,
+    known: &dyn Fn(&str) -> bool,
+    have_types: bool,
+    holder_for_slot: Option<&str>,
+    classes: Option<&ClassIndex>,
+    used_presets: &mut HashSet<(BlockKind, String)>,
+) {
     for it in e.children_named("item") {
         let n = it.attr("name").unwrap_or("");
         if have_types && !known(n) {
             out.add(Level::Info, file, "{0}: item {1} is not in the type files", &[owner, n]);
         }
-        for sub in it.elements() {
-            check_items(out, file, owner, sub, known, have_types);
+        if let (Some(holder), Some(idx)) = (holder_for_slot, classes) {
+            if idx.is_known(n) {
+                if let Some(false) = idx.item_fits_holder(holder, n) {
+                    out.add(Level::Warning, file, "{0}: {1} does not fit any attachment slot of {2}", &[owner, n, holder]);
+                }
+            }
         }
+        for sub in it.elements() {
+            if let Some(kind) = BlockKind::from_tag(&sub.name) {
+                if let Some(p) = sub.attr("preset") {
+                    used_presets.insert((kind, p.to_ascii_lowercase()));
+                }
+                check_items(out, file, owner, sub, known, have_types, (kind == BlockKind::Attachments).then_some(n), classes, used_presets);
+            } else {
+                check_items(out, file, owner, sub, known, have_types, None, classes, used_presets);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mission::xml;
+
+    #[test]
+    fn validates_new_engine_rules() {
+        let mut m = crate::mission::templates::new_mission(&crate::world::WorldMeta::new("T", 256, 4.0));
+        m.put("db/types.xml", FileData::Xml(xml::parse(br#"<types><type name="BadItem"><nominal>-2</nominal><quantmin>150</quantmin></type></types>"#).unwrap()));
+        m.put("db/messages.xml", FileData::Xml(xml::parse(br#"<messages><message><time>99:99</time><text>Hi</text></message></messages>"#).unwrap()));
+        m.put("cfgrandompresets.xml", FileData::Xml(xml::parse(br#"<randompresets><cargo name="EmptyPreset"/></randompresets>"#).unwrap()));
+        let issues = check(&m, Some(1024.0));
+        assert!(issues.iter().any(|i| i.text.contains("is negative")));
+        assert!(issues.iter().any(|i| i.text.contains("-1 or 0..100")));
+        assert!(issues.iter().any(|i| i.text.contains("invalid time")));
+        assert!(issues.iter().any(|i| i.text.contains("has no items")));
     }
 }
