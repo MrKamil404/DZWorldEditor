@@ -101,7 +101,7 @@ impl SaveParts {
 pub fn save(w: &World, dir: &Path, parts: SaveParts) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     if parts.height {
-        atomic_write(&dir.join("height.f32"), &f32s_to_bytes(&w.base.data))?;
+        crate::fsutil::atomic_write_f32s(&dir.join("height.f32"), &w.base.data)?;
     }
     if parts.mask {
         atomic_write(&dir.join("mask.u8"), &w.mask.data)?;

@@ -103,8 +103,19 @@ pub fn find(w: &World, q: &ObjectQuery, areas: Option<&[Vec<[f32; 2]>]>, db: &Mo
             })
             && q.ground.test(&w.height, maps, &noise, o.x, o.z)
     };
-    let all: Vec<(u32, &Obj)> = w.objects.iter().collect();
-    all.into_par_iter().filter(|(id, o)| fits(*id, o)).map(|(id, _)| id).collect()
+    match &boxes {
+        Some(bs) if bs.is_empty() => Vec::new(),
+        Some(bs) => {
+            let union = bs.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |u, b| [u[0].min(b[0]), u[1].min(b[1]), u[2].max(b[2]), u[3].max(b[3])]);
+            let mut in_box: Vec<(u32, Obj)> = Vec::new();
+            w.objects.for_each_in(union[0], union[1], union[2], union[3], |id, o| in_box.push((id, *o)));
+            in_box.into_par_iter().filter(|(id, o)| fits(*id, o)).map(|(id, _)| id).collect()
+        }
+        None => {
+            let all: Vec<(u32, &Obj)> = w.objects.iter().collect();
+            all.into_par_iter().filter(|(id, o)| fits(*id, o)).map(|(id, _)| id).collect()
+        }
+    }
 }
 
 #[cfg(test)]

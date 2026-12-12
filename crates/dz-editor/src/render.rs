@@ -1310,9 +1310,9 @@ impl TerrainLod {
         }
     }
 
-    pub fn ranges(&self, quality: f32) -> Vec<f32> {
+    pub fn ranges(&self, quality: f32) -> [f32; 20] {
         let base = PATCH as f32 * self.cell * 3.0 * quality;
-        (0..20).map(|l| base * (1u32 << l.min(18)) as f32).collect()
+        std::array::from_fn(|l| base * (1u32 << l.min(18)) as f32)
     }
 
     /// Patches to draw: (texel x, texel z, step, level).
@@ -1544,7 +1544,7 @@ pub struct Frame {
     pub view: View,
     pub viewport_key: u8,
     pub patches: Arc<Vec<[f32; 4]>>,
-    pub ranges: Arc<Vec<f32>>,
+    pub ranges: [f32; 20],
     pub shading: Shading,
     pub wireframe: bool,
     pub brush: Option<BrushView>,
@@ -1749,6 +1749,8 @@ pub struct Renderer {
     /// Mission loot distribution heatmap per 100 m cell, overlaid on the terrain.
     loot_heat: Option<glow::Texture>,
     sat: Option<glow::Texture>,
+    sat_mips_dirty: bool,
+    last_sat_mip: f32,
     detail: Option<glow::Texture>,
     detail_rect: [f32; 4],
     has_sat: bool,
@@ -2367,6 +2369,7 @@ impl Renderer {
         let mut meshes_this_frame = 0;
         let mut layers_dirty = false;
         let mut layer_normals_dirty = false;
+        let mut sat_rect_this_frame = false;
         let mut rest = Vec::new();
         for u in std::mem::take(&mut self.uploads) {
             match u {
@@ -2438,16 +2441,19 @@ impl Renderer {
                     set_filter(gl, glow::TEXTURE_2D, glow::LINEAR_MIPMAP_LINEAR, glow::LINEAR, glow::CLAMP_TO_EDGE);
                     self.sat = Some(t);
                     self.has_sat = true;
+                    self.sat_mips_dirty = false;
                 }
                 Upload::SatelliteRect { x, y, w, h, rgb } => {
                     if let Some(t) = self.sat {
                         gl.bind_texture(glow::TEXTURE_2D, Some(t));
                         gl.tex_sub_image_2d(glow::TEXTURE_2D, 0, x, y, w, h, glow::RGB, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&rgb)));
-                        gl.generate_mipmap(glow::TEXTURE_2D);
+                        sat_rect_this_frame = true;
+                        self.sat_mips_dirty = true;
                     }
                 }
                 Upload::NoSatellite => {
                     self.has_sat = false;
+                    self.sat_mips_dirty = false;
                 }
                 Upload::Detail { width, height, rgb, rect } => {
                     let t = match self.detail {
@@ -2570,6 +2576,18 @@ impl Renderer {
         if layer_normals_dirty {
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, self.layer_normals);
             gl.generate_mipmap(glow::TEXTURE_2D_ARRAY);
+        }
+        // Throttle full mipmap regeneration while painting satellite strokes, then flush when idle.
+        if self.sat_mips_dirty {
+            let now = self.now();
+            if !sat_rect_this_frame || now - self.last_sat_mip >= 0.2 {
+                if let Some(t) = self.sat {
+                    gl.bind_texture(glow::TEXTURE_2D, Some(t));
+                    gl.generate_mipmap(glow::TEXTURE_2D);
+                }
+                self.sat_mips_dirty = false;
+                self.last_sat_mip = now;
+            }
         }
         self.uploads.extend(rest);
         Ok(())
@@ -3497,31 +3515,38 @@ impl Renderer {
         }
 
         if f.show_water && !matches!(f.shading, Shading::Mask | Shading::Height | Shading::Slope | Shading::Flow | Shading::Density) {
-            gl.enable(glow::BLEND);
-            gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
-            gl.depth_mask(false);
-            gl.use_program(Some(water));
-            light_uniforms(water);
-            water_env_uniforms(water, 1, true);
-            gl.uniform_matrix_4_f32_slice(u(water, "u_vp").as_ref(), false, &vp);
-            gl.uniform_3_f32_slice(u(water, "u_cam").as_ref(), &cam);
-            gl.uniform_3_f32(u(water, "u_eye").as_ref(), f.view.eye[0], f.view.eye[1], f.view.eye[2]);
-            gl.uniform_1_f32(u(water, "u_sea").as_ref(), f.sea);
-            gl.uniform_1_f32(u(water, "u_waves").as_ref(), f.sea_waves);
-            gl.uniform_1_f32(u(water, "u_tide").as_ref(), f.tide);
-            gl.uniform_1_f32(u(water, "u_cell").as_ref(), self.cell);
-            gl.uniform_2_f32(u(water, "u_size").as_ref(), self.size[0], self.size[1]);
-            gl.uniform_3_f32_slice(u(water, "u_water_color").as_ref(), &mc.ocean.color);
-            gl.uniform_1_f32(u(water, "u_water_extinct").as_ref(), mc.ocean.extinction);
-            gl.uniform_1_f32(u(water, "u_foam_power").as_ref(), mc.ocean.foam_power);
-            gl.uniform_1_f32(u(water, "u_water_norm_pow").as_ref(), mc.ocean.normal_power);
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, Some(height));
-            gl.uniform_1_i32(u(water, "u_height").as_ref(), 0);
-            gl.uniform_4_f32(u(water, "u_area").as_ref(), 0.0, 0.0, f.world * 4.0, f.world * 4.0);
-            gl.bind_vertex_array(self.sea_vao);
-            gl.draw_elements(glow::TRIANGLES, self.sea_indices, glow::UNSIGNED_INT, 0);
-            gl.depth_mask(true);
+            let sea_reach = f.world * 4.0;
+            let wave_margin = mc.wave_amplitude.abs() * 2.5 + 2.0;
+            let sea_y = f.sea + f.tide;
+            let sea_min = [f.view.eye[0] - sea_reach, sea_y - wave_margin, f.view.eye[2] - sea_reach];
+            let sea_max = [f.view.eye[0] + sea_reach, sea_y + wave_margin, f.view.eye[2] + sea_reach];
+            if !box_outside(&f.view.planes(), sea_min, sea_max) {
+                gl.enable(glow::BLEND);
+                gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+                gl.depth_mask(false);
+                gl.use_program(Some(water));
+                light_uniforms(water);
+                water_env_uniforms(water, 1, true);
+                gl.uniform_matrix_4_f32_slice(u(water, "u_vp").as_ref(), false, &vp);
+                gl.uniform_3_f32_slice(u(water, "u_cam").as_ref(), &cam);
+                gl.uniform_3_f32(u(water, "u_eye").as_ref(), f.view.eye[0], f.view.eye[1], f.view.eye[2]);
+                gl.uniform_1_f32(u(water, "u_sea").as_ref(), f.sea);
+                gl.uniform_1_f32(u(water, "u_waves").as_ref(), f.sea_waves);
+                gl.uniform_1_f32(u(water, "u_tide").as_ref(), f.tide);
+                gl.uniform_1_f32(u(water, "u_cell").as_ref(), self.cell);
+                gl.uniform_2_f32(u(water, "u_size").as_ref(), self.size[0], self.size[1]);
+                gl.uniform_3_f32_slice(u(water, "u_water_color").as_ref(), &mc.ocean.color);
+                gl.uniform_1_f32(u(water, "u_water_extinct").as_ref(), mc.ocean.extinction);
+                gl.uniform_1_f32(u(water, "u_foam_power").as_ref(), mc.ocean.foam_power);
+                gl.uniform_1_f32(u(water, "u_water_norm_pow").as_ref(), mc.ocean.normal_power);
+                gl.active_texture(glow::TEXTURE0);
+                gl.bind_texture(glow::TEXTURE_2D, Some(height));
+                gl.uniform_1_i32(u(water, "u_height").as_ref(), 0);
+                gl.uniform_4_f32(u(water, "u_area").as_ref(), 0.0, 0.0, sea_reach, sea_reach);
+                gl.bind_vertex_array(self.sea_vao);
+                gl.draw_elements(glow::TRIANGLES, self.sea_indices, glow::UNSIGNED_INT, 0);
+                gl.depth_mask(true);
+            }
         }
         if let Some(t) = target {
             gl.disable(glow::DEPTH_TEST);

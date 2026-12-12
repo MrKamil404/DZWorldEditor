@@ -623,45 +623,49 @@ impl CostField {
                 m.north + ((i / cols) as f64 + 0.5) * resolution,
             ]
         };
-        for target in &waypoints[1..] {
-            let mut cost = vec![f64::INFINITY; cols * rows];
-            let mut heap = BinaryHeap::new();
-            if let Some(i) = field.cell(*target) {
-                cost[i] = norm(sub(center(i), *target));
-                heap.push(Node { cost: cost[i], index: i });
-            }
-            let mut pops = 0usize;
-            while let Some(Node { cost: g, index }) = heap.pop() {
-                pops += 1;
-                if pops.is_multiple_of(4096) {
-                    ensure!(!cancel.load(AO::Relaxed), "Wyznaczanie anulowane");
+        use rayon::prelude::*;
+        field.legs = waypoints[1..]
+            .par_iter()
+            .map(|target| -> Result<Vec<f64>> {
+                let mut cost = vec![f64::INFINITY; cols * rows];
+                let mut heap = BinaryHeap::new();
+                if let Some(i) = field.cell(*target) {
+                    cost[i] = norm(sub(center(i), *target));
+                    heap.push(Node { cost: cost[i], index: i });
                 }
-                if g > cost[index] {
-                    continue;
-                }
-                let (x, y) = ((index % cols) as i64, (index / cols) as i64);
-                for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
-                    let (nx, ny) = (x + dx, y + dy);
-                    if nx < 0 || ny < 0 || nx >= cols as i64 || ny >= rows as i64 {
+                let mut pops = 0usize;
+                while let Some(Node { cost: g, index }) = heap.pop() {
+                    pops += 1;
+                    if pops.is_multiple_of(4096) {
+                        ensure!(!cancel.load(AO::Relaxed), "Wyznaczanie anulowane");
+                    }
+                    if g > cost[index] {
                         continue;
                     }
-                    let next = ny as usize * cols + nx as usize;
-                    let (a, b) = (center(index), center(next));
-                    if let Some(climb) = profile(&[b, a], terrain, &relaxed, forbidden, clearance) {
-                        let ng = g + if s.max_cut + s.max_fill > 0. {
-                            norm(sub(b, a))
-                        } else {
-                            norm(sub(b, a)).max(climb / (s.max_grade / 100.)) + s.slope_weight * climb
-                        };
-                        if ng < cost[next] {
-                            cost[next] = ng;
-                            heap.push(Node { cost: ng, index: next });
+                    let (x, y) = ((index % cols) as i64, (index / cols) as i64);
+                    for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+                        let (nx, ny) = (x + dx, y + dy);
+                        if nx < 0 || ny < 0 || nx >= cols as i64 || ny >= rows as i64 {
+                            continue;
+                        }
+                        let next = ny as usize * cols + nx as usize;
+                        let (a, b) = (center(index), center(next));
+                        if let Some(climb) = profile(&[b, a], terrain, &relaxed, forbidden, clearance) {
+                            let ng = g + if s.max_cut + s.max_fill > 0. {
+                                norm(sub(b, a))
+                            } else {
+                                norm(sub(b, a)).max(climb / (s.max_grade / 100.)) + s.slope_weight * climb
+                            };
+                            if ng < cost[next] {
+                                cost[next] = ng;
+                                heap.push(Node { cost: ng, index: next });
+                            }
                         }
                     }
                 }
-            }
-            field.legs.push(cost);
-        }
+                Ok(cost)
+            })
+            .collect::<Result<Vec<_>>>()?;
         Ok(field)
     }
     fn cell(&self, p: Point) -> Option<usize> {

@@ -496,7 +496,8 @@ fn curve_bounds(pts: &[P]) -> ([f64; 2], [f64; 2]) {
 pub fn road_rail_crossings(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>) -> Vec<LevelCrossing> {
     let mut out: Vec<LevelCrossing> = Vec::new();
     let is_paved = |fam: &str| styles.get(fam).map_or_else(|| super::junction::paved(fam), |s| s.paved);
-    let edges: Vec<Option<&NetEdge>> = lay.edges.iter().map(|s| net.edge(s.edge)).collect();
+    let edge_by_id: HashMap<u64, &NetEdge> = net.edges.iter().map(|e| (e.id, e)).collect();
+    let edges: Vec<Option<&NetEdge>> = lay.edges.iter().map(|s| edge_by_id.get(&s.edge).copied()).collect();
     let bounds: Vec<([f64; 2], [f64; 2])> = lay.edges.iter().map(|s| curve_bounds(&s.curve.pts)).collect();
 
     let rail_indices: Vec<usize> = edges
@@ -601,10 +602,6 @@ pub fn road_rail_crossings(net: &RoadNet, lay: &Layout, styles: &HashMap<String,
 
 /// Whether `node_id` connects to a bridge or tunnel edge (so the ground ballast should taper
 /// smoothly down to deck/floor level to meet its rails flush).
-fn meets_built_at(net: &RoadNet, node_id: u64) -> bool {
-    net.edges.iter().any(|e| (e.a == node_id || e.b == node_id) && (e.bridge.is_some() || e.tunnel.is_some()))
-}
-
 fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     if (b - a).abs() < 1e-12 {
         return if x >= b { 1.0 } else { 0.0 };
@@ -915,12 +912,23 @@ pub fn pieces_and_approaches(
 ) -> (Vec<Piece>, Vec<(usize, f64, f64)>) {
     let all_crossings = road_rail_crossings(net, lay, styles);
     let switches = switches(net, lay);
+    let edge_by_id: HashMap<u64, &NetEdge> = net.edges.iter().map(|e| (e.id, e)).collect();
+    let mut degree_by_id: HashMap<u64, usize> = HashMap::with_capacity(net.nodes.len());
+    let mut built_nodes: std::collections::HashSet<u64> = std::collections::HashSet::new();
+    for e in &net.edges {
+        *degree_by_id.entry(e.a).or_default() += 1;
+        *degree_by_id.entry(e.b).or_default() += 1;
+        if e.bridge.is_some() || e.tunnel.is_some() {
+            built_nodes.insert(e.a);
+            built_nodes.insert(e.b);
+        }
+    }
     let mut out = Vec::new();
     let mut approaches = Vec::new();
     let mut ramped = std::collections::HashSet::new();
     let fallback = RoadStyle::builtin("asf2");
     for (idx, shape) in lay.edges.iter().enumerate() {
-        let Some(edge) = net.edge(shape.edge) else { continue };
+        let Some(&edge) = edge_by_id.get(&shape.edge) else { continue };
         if !is_rail(&edge.family) || edge.bridge.is_some() || edge.tunnel.is_some() {
             continue;
         }
@@ -929,8 +937,10 @@ pub fn pieces_and_approaches(
             continue;
         }
         let spec = RailSpec::for_edge(edge);
-        let free_a = net.degree(edge.a) == 1;
-        let free_b = net.degree(edge.b) == 1;
+        let deg_a = degree_by_id.get(&edge.a).copied().unwrap_or(0);
+        let deg_b = degree_by_id.get(&edge.b).copied().unwrap_or(0);
+        let free_a = deg_a == 1;
+        let free_b = deg_b == 1;
         // Collect all road–rail crossings along this track (shared nodes AND mid-edge intersections).
         let mut spots: Vec<(f64, f64, bool, f64)> = Vec::new();
         for c in all_crossings.iter().filter(|c| c.rail_idx == idx) {
@@ -947,10 +957,10 @@ pub fn pieces_and_approaches(
                 spots.push((c.rail_s, half, c.paved, dot(hr, hd) / sin));
             }
         }
-        let built_a = meets_built_at(net, edge.a);
-        let built_b = meets_built_at(net, edge.b);
-        let joined_a = net.degree(edge.a) >= 2;
-        let joined_b = net.degree(edge.b) >= 2;
+        let built_a = built_nodes.contains(&edge.a);
+        let built_b = built_nodes.contains(&edge.b);
+        let joined_a = deg_a >= 2;
+        let joined_b = deg_b >= 2;
         let meets = Meets::of(&switches, idx);
         let track = Track {
             shape_idx: idx,
@@ -984,7 +994,7 @@ pub fn pieces_and_approaches(
             if !ramped.insert((c.road_idx, (c.road_s * 2.0).round() as i64)) {
                 continue;
             }
-            let style = net.edge(lay.edges[c.road_idx].edge).and_then(|e| styles.get(&e.family)).unwrap_or(&fallback);
+            let style = edge_by_id.get(&lay.edges[c.road_idx].edge).and_then(|e| styles.get(&e.family)).unwrap_or(&fallback);
             built.extend(crossing_ramp(c, lay, style, approach(net, styles, &lay.edges[c.road_idx]), &deck_spec, ground, map_id, &top, &mut approaches));
         }
         for p in &mut built {

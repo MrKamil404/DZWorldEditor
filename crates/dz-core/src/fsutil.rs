@@ -15,6 +15,31 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Streams a slice of little-endian `f32`s to disk through a temp file without allocating a full byte copy.
+pub fn atomic_write_f32s(path: &Path, values: &[f32]) -> Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    {
+        let file = std::fs::File::create(&tmp).with_context(|| format!("{}", tmp.display()))?;
+        let mut w = std::io::BufWriter::with_capacity(64 * 1024, file);
+        let mut buf = [0u8; 64 * 1024];
+        for chunk in values.chunks(buf.len() / 4) {
+            for (i, x) in chunk.iter().enumerate() {
+                buf[i * 4..i * 4 + 4].copy_from_slice(&x.to_le_bytes());
+            }
+            w.write_all(&buf[..chunk.len() * 4]).with_context(|| format!("{}", tmp.display()))?;
+        }
+        w.flush().with_context(|| format!("{}", tmp.display()))?;
+    }
+    std::fs::rename(&tmp, path).with_context(|| format!("{}", path.display()))?;
+    Ok(())
+}
+
 pub fn f32s_to_bytes(v: &[f32]) -> Vec<u8> {
     let mut out = Vec::with_capacity(v.len() * 4);
     for x in v {

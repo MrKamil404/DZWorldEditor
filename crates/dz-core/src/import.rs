@@ -268,7 +268,12 @@ fn walk(root: &Path, s: &mut FolderScan, found: &mut HashMap<PathBuf, (usize, u6
                     continue;
                 }
             } else if name.ends_with(".txt") {
-                let first = std::fs::read(&p).ok().and_then(|b| b.split(|c| *c == b'\n').next().map(|l| String::from_utf8_lossy(l).to_string()));
+                let first = std::fs::File::open(&p).ok().and_then(|file| {
+                    use std::io::BufRead;
+                    let mut line = String::new();
+                    std::io::BufReader::new(file).read_line(&mut line).ok()?;
+                    Some(line)
+                });
                 if first.is_some_and(|l| l.starts_with('"') && l.matches(';').count() >= 7) {
                     &mut s.objects
                 } else {

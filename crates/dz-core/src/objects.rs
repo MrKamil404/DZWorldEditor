@@ -310,26 +310,23 @@ impl ObjectStore {
         let n = u(p)? as usize;
         p += 4;
         ensure!(b.len() >= p + n * 36, "Truncated object file");
+        let uids_off = p + n * 36;
+        if with_uids {
+            ensure!(b.len() >= uids_off + n * 8, "Truncated object file");
+        }
         s.slots.reserve(n);
-        for _ in 0..n {
-            let f = |i: usize| f32::from_le_bytes(b[p + i * 4..p + i * 4 + 4].try_into().unwrap());
+        s.uids.reserve(n);
+        for i in 0..n {
+            let f = |k: usize| f32::from_le_bytes(b[p + k * 4..p + k * 4 + 4].try_into().unwrap());
             let o = Obj {
                 x: f(0), z: f(1), elevation: f(2), yaw: f(3), pitch: f(4), roll: f(5), scale: f(6),
                 model: u32::from_le_bytes(b[p + 28..p + 32].try_into().unwrap()),
                 flags: u32::from_le_bytes(b[p + 32..p + 36].try_into().unwrap()),
             };
-            s.insert(o);
+            // Older files have none, so their objects get new identities; v2 avoids generating unused random UIDs.
+            let uid = if with_uids { u64::from_le_bytes(b[uids_off + i * 8..uids_off + i * 8 + 8].try_into().unwrap()) } else { 0 };
+            s.insert_with_uid(o, uid);
             p += 36;
-        }
-        // Older files have none, so their objects get new identities.
-        if with_uids {
-            ensure!(b.len() >= p + n * 8, "Truncated object file");
-            for i in 0..n {
-                let uid = u64::from_le_bytes(b[p + i * 8..p + i * 8 + 8].try_into().unwrap());
-                if uid != 0 {
-                    s.uids[i] = uid;
-                }
-            }
         }
         Ok(s)
     }
