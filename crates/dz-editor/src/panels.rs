@@ -53,6 +53,20 @@ fn server_objects_choice(app: &mut App, ui: &mut egui::Ui) {
         ui.checkbox(&mut binary, t("Binary, as the DayZ Editor saves")).on_hover_text(t("Half the size of JSON, and the DayZ Editor reads all of it. The DayZ Editor Loader reads both; JSON can be read and changed in a text editor."));
         if binary != now { app.set_dze_binary(binary); }
     }
+    // How the objects are split into files.
+    use dz_core::game_map::FileSplit;
+    let Some((split, size)) = app.doc.as_ref().and_then(|d| d.world.meta.game_map.as_ref()).map(|g| (g.split, g.part_size)) else { return };
+    ui.separator();
+    ui.label(RichText::new(t("Files")).small().color(theme::pal().text_dim));
+    let (mut pick, mut part) = (split, size);
+    ui.radio_value(&mut pick, FileSplit::One, t("One file")).on_hover_text(t("All objects in one file, dzwe_objects."));
+    ui.radio_value(&mut pick, FileSplit::Layers, t("A file for each layer")).on_hover_text(t("Each layer in a file of its own, named after it: dzwe_<layer>. A layer read from such a file keeps its name."));
+    ui.horizontal(|ui| {
+        ui.radio_value(&mut pick, FileSplit::Parts, t("Parts of")).on_hover_text(t("Files of at most this many objects each: dzwe_objects_01, dzwe_objects_02..."));
+        ui.add_enabled(pick == FileSplit::Parts, egui::DragValue::new(&mut part).range(100..=100000).speed(50.0));
+        ui.label(t("objects"));
+    });
+    if (pick, part) != (split, size) { app.set_server_split(pick, part); }
 }
 
 /// Keeps the counts of the objects in each layer up to date with the objects.
@@ -90,6 +104,10 @@ fn server_objects_summary(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
         });
+    let files = dz_core::game_map::file_count(&doc.world, s.layers.len(), s.placed);
+    if files > 1 {
+        dim(ui, tf("In {0} files", &[&files.to_string()]));
+    }
     if s.hidden > 0 {
         match game.server {
             ServerObjects::DayzEditor => dim(ui, tf("{0} objects of the game hidden", &[&s.hidden.to_string()])),

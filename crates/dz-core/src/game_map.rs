@@ -53,6 +53,50 @@ pub struct GameMap {
     /// as JSON. The Loader reads both.
     #[serde(default)]
     pub dze_binary: bool,
+    /// How the objects are split into files for the server.
+    #[serde(default, skip_serializing_if = "FileSplit::is_one")]
+    pub split: FileSplit,
+    /// Most objects in a file when they are split into parts ([`FileSplit::Parts`]).
+    #[serde(default = "default_part_size", skip_serializing_if = "is_default_part_size")]
+    pub part_size: usize,
+}
+
+impl GameMap {
+    pub fn new(world: &str, wrp: &str) -> GameMap {
+        GameMap { world: world.into(), wrp: wrp.into(), server: ServerObjects::default(), dze_binary: false, split: FileSplit::One, part_size: DEFAULT_PART_SIZE }
+    }
+}
+
+/// How the objects a project gives the server are split into files. Each file is a file of its
+/// own way ([`ServerObjects`]): Object Spawner files are all listed in `cfggameplay.json`, and the
+/// DayZ Editor Loader reads every `.dze` in `EditorFiles`. The names start with `dzwe_`: the files
+/// of the mission so named are the project's, and Build takes away those it no longer writes.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum FileSplit {
+    /// All in one file, `dzwe_objects`.
+    #[default]
+    One,
+    /// A file for each layer, named after it: `dzwe_<layer>`.
+    Layers,
+    /// Parts of at most `part_size` objects: `dzwe_objects_01`, `dzwe_objects_02`...
+    Parts,
+}
+
+impl FileSplit {
+    fn is_one(&self) -> bool {
+        *self == FileSplit::One
+    }
+}
+
+/// Objects in a part when nothing else is chosen.
+pub const DEFAULT_PART_SIZE: usize = 5000;
+
+fn default_part_size() -> usize {
+    DEFAULT_PART_SIZE
+}
+
+fn is_default_part_size(n: &usize) -> bool {
+    *n == DEFAULT_PART_SIZE
 }
 
 /// How the server puts the objects of a project on a world of the game.
@@ -99,6 +143,95 @@ pub fn title(world: &str) -> String {
 pub const SPAWNER_FILE: &str = "dzwe_objects.json";
 /// The DayZ Editor file the project writes into its mission, where the Loader looks.
 pub const DZE_FILE: &str = "EditorFiles/dzwe_objects.dze";
+/// The start of the names of the files with the objects of a project ([`FileSplit`]).
+const PREFIX: &str = "dzwe_";
+/// The name of the one file, and of the parts with a number after it.
+const STEM: &str = "dzwe_objects";
+
+/// The path in the mission of a file named `stem` of the way `server` places objects.
+fn server_path(server: ServerObjects, stem: &str) -> String {
+    match server {
+        ServerObjects::ObjectSpawner => format!("{stem}.json"),
+        ServerObjects::DayzEditor => format!("EditorFiles/{stem}.dze"),
+    }
+}
+
+/// Whether the file `rel` of a mission is one of the files with the objects of a project, of
+/// either way: `dzwe_*.json` in the mission folder or `EditorFiles/dzwe_*.dze`.
+pub fn is_server_file(rel: &str) -> bool {
+    let r = rel.replace('\\', "/").to_ascii_lowercase();
+    match r.split_once('/') {
+        None => r.starts_with(PREFIX) && r.ends_with(".json"),
+        Some((dir, name)) => dir == "editorfiles" && !name.contains('/') && name.starts_with(PREFIX) && name.ends_with(".dze"),
+    }
+}
+
+/// The name of a file for the layer `name`: `dzwe_` and its letters and digits, the rest `_`.
+fn layer_stem(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.trim().chars() {
+        let c = if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' };
+        if c != '_' || !out.ends_with('_') {
+            out.push(c);
+        }
+    }
+    let out = out.trim_matches('_');
+    let out = if out.is_empty() { "layer" } else { out };
+    // A layer read from such a file keeps its name.
+    if out.starts_with(PREFIX) { out.to_string() } else { format!("{PREFIX}{out}") }
+}
+
+/// The files the objects the project places go into, as it is set to split them: each its name
+/// (without folder and extension) and its objects. Never none: with nothing to place there is
+/// still the one file, which a DayZ Editor file needs for the hidden objects of the game.
+pub fn split_objects<'a>(w: &'a World) -> Vec<(String, Vec<&'a Obj>)> {
+    let objects = placed(w);
+    let (split, size) = w.meta.game_map.as_ref().map_or((FileSplit::One, DEFAULT_PART_SIZE), |g| (g.split, g.part_size.max(1)));
+    let mut out: Vec<(String, Vec<&Obj>)> = Vec::new();
+    match split {
+        FileSplit::One => {}
+        FileSplit::Layers => {
+            let mut by_layer: Vec<Vec<&Obj>> = vec![Vec::new(); w.object_layers.len()];
+            for o in &objects {
+                if let Some(v) = by_layer.get_mut(o.layer() as usize) {
+                    v.push(o);
+                }
+            }
+            let mut used = HashSet::new();
+            for (l, list) in w.object_layers.iter().zip(by_layer).filter(|(_, v)| !v.is_empty()) {
+                let base = layer_stem(&l.name);
+                let mut stem = base.clone();
+                let mut n = 2;
+                while !used.insert(stem.clone()) {
+                    stem = format!("{base}_{n}");
+                    n += 1;
+                }
+                out.push((stem, list));
+            }
+        }
+        FileSplit::Parts if objects.len() > size => {
+            let count = objects.len().div_ceil(size);
+            let width = count.to_string().len().max(2);
+            for (i, part) in objects.chunks(size).enumerate() {
+                out.push((format!("{STEM}_{:0width$}", i + 1), part.to_vec()));
+            }
+        }
+        FileSplit::Parts => {}
+    }
+    if out.is_empty() {
+        out.push((STEM.to_string(), objects));
+    }
+    out
+}
+
+/// How many files Build gives the server for `placed` objects in `layers` layers.
+pub fn file_count(w: &World, layers: usize, placed: usize) -> usize {
+    match w.meta.game_map.as_ref().map(|g| (g.split, g.part_size.max(1))) {
+        Some((FileSplit::Layers, _)) => layers.max(1),
+        Some((FileSplit::Parts, size)) => placed.div_ceil(size).max(1),
+        _ => 1,
+    }
+}
 /// The layer of the objects of the game the server hides.
 pub const HIDDEN_LAYER: &str = "Hidden objects of the game";
 /// The layer a new project on a world of the game starts with, for what one adds. It is a layer
@@ -173,7 +306,7 @@ pub fn open(game: &GameWorld, work_drive: &Path, db: &ModelDb, job: &Job) -> Res
         _ => w.meta.config.base.clone(),
     };
     let rel = game.wrp.strip_prefix(work_drive).unwrap_or(&game.wrp).to_string_lossy().replace('/', "\\");
-    w.meta.game_map = Some(GameMap { world: game.world.clone(), wrp: rel, server: ServerObjects::default(), dze_binary: false });
+    w.meta.game_map = Some(GameMap::new(&game.world, &rel));
     w.meta.spawn = [w.meta.size_m() * 0.5; 2];
     lock_game_layers(&mut w);
     Ok(w)
@@ -452,8 +585,8 @@ pub fn hidden_objects(w: &World, db: &ModelDb, classes: Option<&ClassIndex>) -> 
 /// What a project on a world of the game gives the server.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ServerFiles {
-    /// The file of the mission with them.
-    pub file: &'static str,
+    /// The files of the mission with them, as paths in it.
+    pub files: Vec<String>,
     /// Objects placed.
     pub placed: usize,
     /// Objects of the game hidden.
@@ -463,63 +596,74 @@ pub struct ServerFiles {
 }
 
 /// Puts the objects of the project into the mission as the server is set to place them (see
-/// [`ServerObjects`]), and takes the file of the other way out.
+/// [`ServerObjects`] and [`FileSplit`]), and takes out the files of the project it no longer
+/// writes: those of the other way, or of another split.
 pub fn add_server_objects(m: &mut Mission, w: &World, db: &ModelDb, classes: Option<&ClassIndex>) -> Result<ServerFiles> {
     let hidden = hidden_objects(w, db, classes);
-    match w.meta.game_map.as_ref().map(|g| g.server).unwrap_or_default() {
-        ServerObjects::ObjectSpawner => {
-            let (json, placed) = spawner_json(w, db, classes)?;
-            add_spawner(m, &json)?;
-            m.remove(DZE_FILE);
-            Ok(ServerFiles { file: SPAWNER_FILE, placed, hidden: 0, not_hidden: hidden.len() })
+    let server = w.meta.game_map.as_ref().map(|g| g.server).unwrap_or_default();
+    let binary = w.meta.game_map.as_ref().is_some_and(|g| g.dze_binary);
+    let mut out = ServerFiles { files: Vec::new(), placed: 0, hidden: 0, not_hidden: 0 };
+    for (i, (stem, objects)) in split_objects(w).into_iter().enumerate() {
+        let rel = server_path(server, &stem);
+        match server {
+            ServerObjects::ObjectSpawner => {
+                let json = crate::dayz_editor::write_dayz_objects(w, db, &objects, crate::dayz_editor::DayzObjectFormat::ObjectSpawnerJson, false, classes)?;
+                m.put(&rel, FileData::Json(JsonDoc::parse(json.as_bytes())?));
+            }
+            ServerObjects::DayzEditor => {
+                // The objects of the game to hide go with the first file.
+                let hide: &[crate::dayz_editor::HiddenObject] = if i == 0 { &hidden } else { &[] };
+                let bytes = crate::dayz_editor::write_dze(w, db, &objects, hide, false, binary, classes)?;
+                let data = if binary { FileData::Bytes(bytes) } else { FileData::Text(TextDoc { text: String::from_utf8(bytes)?, crlf: false, bom: false }) };
+                m.put(&rel, data);
+            }
         }
-        ServerObjects::DayzEditor => {
-            let objects = placed(w);
-            let binary = w.meta.game_map.as_ref().is_some_and(|g| g.dze_binary);
-            let bytes = crate::dayz_editor::write_dze(w, db, &objects, &hidden, false, binary, classes)?;
-            let data = if binary { FileData::Bytes(bytes) } else { FileData::Text(TextDoc { text: String::from_utf8(bytes)?, crlf: false, bom: false }) };
-            m.put(DZE_FILE, data);
-            remove_spawner(m);
-            Ok(ServerFiles { file: DZE_FILE, placed: objects.len(), hidden: hidden.len(), not_hidden: 0 })
-        }
+        out.placed += objects.len();
+        out.files.push(rel);
     }
+    match server {
+        ServerObjects::ObjectSpawner => out.not_hidden = hidden.len(),
+        ServerObjects::DayzEditor => out.hidden = hidden.len(),
+    }
+    let stale: Vec<String> = m.files.keys().filter(|k| is_server_file(k) && !out.files.iter().any(|f| f.eq_ignore_ascii_case(k))).cloned().collect();
+    for k in stale {
+        m.remove(&k);
+    }
+    let listed: Vec<String> = if server == ServerObjects::ObjectSpawner { out.files.clone() } else { Vec::new() };
+    list_spawners(m, &listed)?;
+    Ok(out)
 }
 
-/// Takes the project's Object Spawner file out of the mission and of `cfggameplay.json`.
-fn remove_spawner(m: &mut Mission) {
-    m.remove(SPAWNER_FILE);
-    let _ = list_spawner(m, false);
-}
-
-/// Lists the project's Object Spawner file in `objectSpawnersArr` of `cfggameplay.json`, or
-/// takes it off the list; the mission gets `cfggameplay.json` from the game when it has none and
-/// the file is to be listed. Gives whether the list changed.
-fn list_spawner(m: &mut Mission, listed: bool) -> Result<bool> {
-    let ours = |v: &serde_json::Value| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(SPAWNER_FILE));
-    if !listed {
-        let changed = m.json_mut("cfggameplay.json").and_then(|d| d.value.pointer_mut("/WorldsData/objectSpawnersArr")).and_then(|v| v.as_array_mut()).is_some_and(|list| {
-            let n = list.len();
-            list.retain(|v| !ours(v));
-            list.len() != n
-        });
-        if changed {
-            m.touch("cfggameplay.json");
+/// Lists the project's Object Spawner files `files` in `objectSpawnersArr` of `cfggameplay.json`
+/// and takes the project's others off it; the mission gets `cfggameplay.json` from the game
+/// when it has none and there are files to list. Gives whether the list changed.
+fn list_spawners(m: &mut Mission, files: &[String]) -> Result<bool> {
+    let ours = |v: &serde_json::Value| v.as_str().is_some_and(is_server_file);
+    let wanted = |v: &serde_json::Value| v.as_str().is_some_and(|s| files.iter().any(|f| f.eq_ignore_ascii_case(s)));
+    let mut changed = m.json_mut("cfggameplay.json").and_then(|d| d.value.pointer_mut("/WorldsData/objectSpawnersArr")).and_then(|v| v.as_array_mut()).is_some_and(|list| {
+        let n = list.len();
+        list.retain(|v| !ours(v) || wanted(v));
+        list.len() != n
+    });
+    if !files.is_empty() {
+        if m.json("cfggameplay.json").is_none() {
+            m.put("cfggameplay.json", FileData::Json(JsonDoc::new(crate::mission::templates::gameplay_json())));
         }
-        return Ok(changed);
+        let doc = m.json_mut("cfggameplay.json").context("cfggameplay.json")?;
+        let worlds = doc.value.as_object_mut().context("cfggameplay.json is not a JSON object")?.entry("WorldsData").or_insert_with(|| serde_json::json!({}));
+        let list = worlds.as_object_mut().context("WorldsData of cfggameplay.json is not a JSON object")?.entry("objectSpawnersArr").or_insert_with(|| serde_json::json!([]));
+        let list = list.as_array_mut().context("objectSpawnersArr of cfggameplay.json is not a list")?;
+        for f in files {
+            if !list.iter().any(|v| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(f))) {
+                list.push(f.as_str().into());
+                changed = true;
+            }
+        }
     }
-    if m.json("cfggameplay.json").is_none() {
-        m.put("cfggameplay.json", FileData::Json(JsonDoc::new(crate::mission::templates::gameplay_json())));
+    if changed {
+        m.touch("cfggameplay.json");
     }
-    let doc = m.json_mut("cfggameplay.json").context("cfggameplay.json")?;
-    let worlds = doc.value.as_object_mut().context("cfggameplay.json is not a JSON object")?.entry("WorldsData").or_insert_with(|| serde_json::json!({}));
-    let list = worlds.as_object_mut().context("WorldsData of cfggameplay.json is not a JSON object")?.entry("objectSpawnersArr").or_insert_with(|| serde_json::json!([]));
-    let list = list.as_array_mut().context("objectSpawnersArr of cfggameplay.json is not a list")?;
-    if list.iter().any(ours) {
-        return Ok(false);
-    }
-    list.push(SPAWNER_FILE.into());
-    m.touch("cfggameplay.json");
-    Ok(true)
+    Ok(changed)
 }
 
 /// The mods the DayZ Editor Loader needs, found among the mods of DayZ (`!Workshop` and the
@@ -562,7 +706,9 @@ impl LoaderMods {
 /// the mission gets from the game when it has none.
 pub fn add_spawner(m: &mut Mission, json: &str) -> Result<()> {
     m.put(SPAWNER_FILE, FileData::Json(JsonDoc::parse(json.as_bytes())?));
-    list_spawner(m, true)?;
+    let mut listed: Vec<String> = m.json("cfggameplay.json").and_then(|d| d.value.pointer("/WorldsData/objectSpawnersArr")).and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|v| v.as_str()).filter(|s| is_server_file(s)).map(str::to_string).collect()).unwrap_or_default();
+    listed.push(SPAWNER_FILE.into());
+    list_spawners(m, &listed)?;
     Ok(())
 }
 
@@ -573,29 +719,46 @@ pub fn game_mission(paths: &crate::build::ToolPaths, world: &str) -> Option<Path
     [Some(paths.dayz.join("mpmissions")), server].into_iter().flatten().map(|d| d.join(&name)).find(|d| d.join("init.c").is_file())
 }
 
-/// The files of a mission that take the objects of a project to the server.
-pub const SERVER_FILES: [&str; 3] = [SPAWNER_FILE, DZE_FILE, "cfggameplay.json"];
-
 /// Takes the files with the objects of the project from `from`, a copy of the project's mission
 /// they were put into ([`add_server_objects`]), into the project's mission `to`: what changed,
-/// came or went. Of `cfggameplay.json` only the listing of the Object Spawner file is taken,
-/// so what was changed in it meanwhile stays. Gives the files that changed, to be saved.
-pub fn copy_server_files(from: &Mission, to: &mut Mission) -> Result<Vec<&'static str>> {
+/// came or went ([`is_server_file`]). Of `cfggameplay.json` only the listing of the Object
+/// Spawner files is taken, so what was changed in it meanwhile stays. Gives the files that
+/// changed, to be saved ([`Mission::write_files`]).
+pub fn copy_server_files(from: &Mission, to: &mut Mission) -> Result<Vec<String>> {
+    let mut names: Vec<String> = from.files.keys().chain(to.files.keys()).filter(|k| is_server_file(k)).cloned().collect();
+    names.sort_by_key(|n| n.to_ascii_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     let mut changed = Vec::new();
-    for rel in [SPAWNER_FILE, DZE_FILE] {
-        match (from.file(rel), to.file(rel)) {
+    for rel in names {
+        match (from.file(&rel), to.file(&rel)) {
             // Read back from the project, a file is in another form than when made.
             (Some(f), Some(t)) if f.data == t.data || f.bytes().ok() == t.bytes().ok() => continue,
-            (Some(f), _) => to.put(rel, f.data.clone()),
-            (None, Some(_)) => drop(to.remove(rel)),
+            (Some(f), _) => to.put(&rel, f.data.clone()),
+            (None, Some(_)) => drop(to.remove(&rel)),
             (None, None) => continue,
         }
         changed.push(rel);
     }
-    if list_spawner(to, from.file(SPAWNER_FILE).is_some())? {
-        changed.push("cfggameplay.json");
+    let listed: Vec<String> = from.json("cfggameplay.json").and_then(|d| d.value.pointer("/WorldsData/objectSpawnersArr")).and_then(|v| v.as_array()).map(|l| l.iter().filter_map(|v| v.as_str()).filter(|s| is_server_file(s)).map(str::to_string).collect()).unwrap_or_default();
+    if list_spawners(to, &listed)? {
+        changed.push("cfggameplay.json".into());
     }
     Ok(changed)
+}
+
+/// Takes away the files with the objects of a project in the mission folder `dir` that are not
+/// among `keep` ([`is_server_file`]): those of an earlier Build of another way or split.
+pub fn remove_stale_files(dir: &Path, keep: &[String]) -> Result<()> {
+    let kept = |rel: &str| keep.iter().any(|k| k.eq_ignore_ascii_case(rel));
+    for (sub, prefix) in [(dir.to_path_buf(), ""), (dir.join("EditorFiles"), "EditorFiles/")] {
+        for e in std::fs::read_dir(&sub).into_iter().flatten().flatten() {
+            let rel = format!("{prefix}{}", e.file_name().to_string_lossy());
+            if e.path().is_file() && is_server_file(&rel) && !kept(&rel) {
+                std::fs::remove_file(e.path()).with_context(|| e.path().display().to_string())?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The mission of a project on a game world with the objects of the project, as the server gets
@@ -623,13 +786,8 @@ pub fn write_mission(w: &World, paths: &crate::build::ToolPaths, db: &ModelDb, c
     let (mut m, files) = mission_with_objects(w, paths, db, classes, job)?;
     let target = paths.dayz.join("mpmissions").join(format!("dayzOffline.{}", game.world));
     m.write(&target, false, false)?;
-    // The file of the other way, from an earlier build, goes.
-    for stale in [SPAWNER_FILE, DZE_FILE].into_iter().filter(|f| *f != files.file) {
-        let p = target.join(stale);
-        if p.is_file() {
-            std::fs::remove_file(&p).with_context(|| p.display().to_string())?;
-        }
-    }
+    // The files of another way or split, from an earlier build, go.
+    remove_stale_files(&target, &files.files)?;
     Ok((target, files, m))
 }
 
@@ -701,11 +859,103 @@ mod tests {
         assert_eq!((s.placed, s.hidden), (3, 1));
     }
 
+    /// A world of the game with objects of the project in two layers: 3 and 2.
+    fn layered() -> World {
+        let mut w = world();
+        w.meta.game_map = Some(GameMap::new("enoch", ""));
+        let stone = w.objects.intern(r"dz\rocks\stone1.p3d");
+        for (name, n) in [("dzwe_objects_czesc01", 3), ("Moje obiekty!", 2)] {
+            let l = w.add_object_layer(name);
+            for k in 0..n {
+                let mut o = Obj { x: 20.0 + k as f32, z: 20.0, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: stone, flags: 0 };
+                o.set_layer(l);
+                w.objects.insert(o);
+            }
+        }
+        w
+    }
+
+    #[test]
+    fn the_objects_are_split_into_files_by_layer_or_in_parts() {
+        let mut w = layered();
+        let names = |w: &World| split_objects(w).into_iter().map(|(n, o)| (n, o.len())).collect::<Vec<_>>();
+        // One file, the tree of the first layer too.
+        assert_eq!(names(&w), [("dzwe_objects".to_string(), 6)]);
+        // By layer: a layer read from a file of the project keeps its name.
+        w.meta.game_map.as_mut().unwrap().split = FileSplit::Layers;
+        assert_eq!(names(&w), [("dzwe_trees_and_bushes".to_string(), 1), ("dzwe_objects_czesc01".into(), 3), ("dzwe_moje_obiekty".into(), 2)]);
+        // Two layers with one name get a number.
+        let again = w.add_object_layer("Moje obiekty?");
+        let mut o = *w.objects.iter().last().unwrap().1;
+        o.set_layer(again);
+        w.objects.insert(o);
+        assert_eq!(names(&w).last().unwrap(), &("dzwe_moje_obiekty_2".to_string(), 1));
+        // In parts.
+        let g = w.meta.game_map.as_mut().unwrap();
+        (g.split, g.part_size) = (FileSplit::Parts, 3);
+        assert_eq!(names(&w), [("dzwe_objects_01".to_string(), 3), ("dzwe_objects_02".into(), 3), ("dzwe_objects_03".into(), 1)]);
+        assert_eq!(file_count(&w, 4, 7), 3);
+        // Few enough for one part: the one file.
+        w.meta.game_map.as_mut().unwrap().part_size = 100;
+        assert_eq!(names(&w), [("dzwe_objects".to_string(), 7)]);
+        // Nothing to place: still the one file.
+        let mut empty = world();
+        empty.object_layers.iter_mut().for_each(|l| l.export = false);
+        empty.meta.game_map = Some(GameMap { split: FileSplit::Layers, ..GameMap::new("enoch", "") });
+        assert_eq!(names(&empty), [("dzwe_objects".to_string(), 0)]);
+    }
+
+    #[test]
+    fn the_files_of_another_split_go_and_all_are_listed() {
+        let mut w = layered();
+        let db = ModelDb::new(std::env::temp_dir().join("dzwe-no-models"));
+        let mut m = Mission::default();
+        m.put("cfggameplay.json", FileData::Json(JsonDoc::parse(br#"{"WorldsData": {"objectSpawnersArr": ["mine.json"]}}"#).unwrap()));
+        m.put("mine.json", FileData::Json(JsonDoc::parse(br#"{"Objects": []}"#).unwrap()));
+        add_server_objects(&mut m, &w, &db, None).unwrap();
+        let listed = |m: &Mission| m.json("cfggameplay.json").unwrap().value["WorldsData"]["objectSpawnersArr"].clone();
+        assert_eq!(listed(&m), serde_json::json!(["mine.json", SPAWNER_FILE]));
+        w.meta.game_map.as_mut().unwrap().split = FileSplit::Layers;
+        let files = add_server_objects(&mut m, &w, &db, None).unwrap();
+        assert_eq!(files.files, ["dzwe_trees_and_bushes.json", "dzwe_objects_czesc01.json", "dzwe_moje_obiekty.json"]);
+        assert_eq!(files.placed, 6);
+        assert!(m.file(SPAWNER_FILE).is_none() && m.file("mine.json").is_some());
+        assert_eq!(listed(&m), serde_json::json!(["mine.json", "dzwe_trees_and_bushes.json", "dzwe_objects_czesc01.json", "dzwe_moje_obiekty.json"]));
+        // The DayZ Editor way: .dze files, none listed, the spawner files go.
+        w.meta.game_map.as_mut().unwrap().server = ServerObjects::DayzEditor;
+        let files = add_server_objects(&mut m, &w, &db, None).unwrap();
+        assert_eq!(files.files[0], "EditorFiles/dzwe_trees_and_bushes.dze");
+        assert!(m.files.keys().filter(|k| is_server_file(k)).all(|k| k.ends_with(".dze")));
+        assert_eq!(listed(&m), serde_json::json!(["mine.json"]));
+        // In a mission folder, the files of an earlier Build that are not written go; others stay.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("EditorFiles")).unwrap();
+        for f in ["dzwe_objects.json", "mine.json", "EditorFiles/dzwe_objects.dze", "EditorFiles/dzwe_trees_and_bushes.dze", "EditorFiles/theirs.dze"] {
+            std::fs::write(dir.path().join(f), b"{}").unwrap();
+        }
+        remove_stale_files(dir.path(), &files.files).unwrap();
+        let left: Vec<bool> = ["dzwe_objects.json", "mine.json", "EditorFiles/dzwe_objects.dze", "EditorFiles/dzwe_trees_and_bushes.dze", "EditorFiles/theirs.dze"].iter().map(|f| dir.path().join(f).exists()).collect();
+        assert_eq!(left, [false, true, false, true, true]);
+    }
+
+    #[test]
+    fn the_split_is_a_field_older_versions_skip() {
+        let old: GameMap = serde_json::from_str(r#"{"world": "enoch", "wrp": "x", "server": "DayzEditor"}"#).unwrap();
+        assert_eq!((old.split, old.part_size), (FileSplit::One, DEFAULT_PART_SIZE));
+        // As before, nothing new is written; a split is written beside the old fields.
+        let text = serde_json::to_string(&old).unwrap();
+        assert!(!text.contains("split") && !text.contains("part_size"), "{text}");
+        let parts = serde_json::to_value(GameMap { split: FileSplit::Parts, part_size: 2000, ..old }).unwrap();
+        assert_eq!((parts["split"].clone(), parts["part_size"].clone()), ("Parts".into(), 2000.into()));
+        assert!(is_server_file("dzwe_objects_01.json") && is_server_file(r"EditorFiles\dzwe_a.dze"));
+        assert!(!is_server_file("mine.json") && !is_server_file("db/dzwe_a.json") && !is_server_file("EditorFiles/a.dze"));
+    }
+
     #[test]
     fn the_files_with_the_objects_are_kept_in_the_project_mission() {
         let mut w = world();
         let db = ModelDb::new(std::env::temp_dir().join("dzwe-no-models"));
-        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: String::new(), server: ServerObjects::ObjectSpawner, dze_binary: false });
+        w.meta.game_map = Some(GameMap { server: ServerObjects::ObjectSpawner, ..GameMap::new("enoch", "") });
         let dir = std::env::temp_dir().join(format!("dzwe-project-mission-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -720,7 +970,7 @@ mod tests {
         assert_eq!(changed, [SPAWNER_FILE, "cfggameplay.json"]);
         let gameplay = &project.json("cfggameplay.json").unwrap().value;
         assert_eq!((gameplay["version"].clone(), gameplay["WorldsData"]["objectSpawnersArr"].clone()), (2.into(), serde_json::json!(["mine.json", SPAWNER_FILE])));
-        project.write_files(&dir, &SERVER_FILES).unwrap();
+        project.write_files(&dir, &[SPAWNER_FILE, DZE_FILE, "cfggameplay.json"]).unwrap();
         assert!(dir.join(SPAWNER_FILE).is_file() && !project.is_dirty());
         // A second build with nothing new changes nothing.
         assert!(copy_server_files(&built, &mut project).unwrap().is_empty());
@@ -730,7 +980,7 @@ mod tests {
         let mut built = project.clone();
         add_server_objects(&mut built, &w, &db, None).unwrap();
         assert_eq!(copy_server_files(&built, &mut project).unwrap(), [SPAWNER_FILE, DZE_FILE, "cfggameplay.json"]);
-        project.write_files(&dir, &SERVER_FILES).unwrap();
+        project.write_files(&dir, &[SPAWNER_FILE, DZE_FILE, "cfggameplay.json"]).unwrap();
         assert!(!dir.join(SPAWNER_FILE).exists() && dir.join(DZE_FILE).is_file() && !project.is_dirty());
         let on_disk: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("cfggameplay.json")).unwrap()).unwrap();
         assert_eq!(on_disk["WorldsData"]["objectSpawnersArr"], serde_json::json!(["mine.json"]));
@@ -741,7 +991,7 @@ mod tests {
         add_server_objects(&mut built, &w, &db, None).unwrap();
         assert!(matches!(built.file(DZE_FILE).unwrap().data, FileData::Bytes(_)));
         assert_eq!(copy_server_files(&built, &mut project).unwrap(), [DZE_FILE]);
-        project.write_files(&dir, &SERVER_FILES).unwrap();
+        project.write_files(&dir, &[SPAWNER_FILE, DZE_FILE, "cfggameplay.json"]).unwrap();
         assert!(std::fs::read(dir.join(DZE_FILE)).unwrap().starts_with(b"\x0c\0\0\0EditorBinned"));
         let mut reopened = Mission::load(&dir).unwrap();
         assert!(copy_server_files(&built, &mut reopened).unwrap().is_empty());
@@ -770,11 +1020,11 @@ mod tests {
         assert_eq!((list[0].model.as_str(), list[0].position[0], list[0].position[2]), (r"dz\plants\tree\t_a.p3d", 10.0, 10.0));
 
         // The DayZ Editor way: one file that places and hides; an earlier spawner file goes.
-        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: String::new(), server: ServerObjects::DayzEditor, dze_binary: false });
+        w.meta.game_map = Some(GameMap { server: ServerObjects::DayzEditor, ..GameMap::new("enoch", "") });
         let mut mission = Mission::default();
         add_spawner(&mut mission, r#"{"Objects": []}"#).unwrap();
         let files = add_server_objects(&mut mission, &w, &db, None).unwrap();
-        assert_eq!((files.file, files.placed, files.hidden, files.not_hidden), (DZE_FILE, 1, 1, 0));
+        assert_eq!((files.files.as_slice(), files.placed, files.hidden, files.not_hidden), (&[DZE_FILE.to_string()][..], 1, 1, 0));
         let text = &mission.text(DZE_FILE).unwrap().text;
         let dze: serde_json::Value = serde_json::from_str(text).unwrap();
         assert_eq!(dze["EditorObjects"][0]["Type"], serde_json::json!(r"dz\rocks\stone1.p3d"));
@@ -785,7 +1035,7 @@ mod tests {
         // The Object Spawner way places them, but cannot hide.
         w.meta.game_map.as_mut().unwrap().server = ServerObjects::ObjectSpawner;
         let files = add_server_objects(&mut mission, &w, &db, None).unwrap();
-        assert_eq!((files.file, files.placed, files.hidden, files.not_hidden), (SPAWNER_FILE, 1, 0, 1));
+        assert_eq!((files.files.as_slice(), files.placed, files.hidden, files.not_hidden), (&[SPAWNER_FILE.to_string()][..], 1, 0, 1));
         assert!(mission.text(DZE_FILE).is_none() && mission.json(SPAWNER_FILE).is_some());
 
         // Shown again, it goes back where it was; a DayZ Editor file that hides it hides it again.
@@ -866,7 +1116,7 @@ mod tests {
         ).unwrap();
         let mut w = world();
         w.meta.map_id = "DZWE_enoch".into();
-        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: r"DZ\worlds\enoch\world\enoch.wrp".into(), server: ServerObjects::ObjectSpawner, dze_binary: false });
+        w.meta.game_map = Some(GameMap { server: ServerObjects::ObjectSpawner, ..GameMap::new("enoch", r"DZ\worlds\enoch\world\enoch.wrp") });
         // Matching vanilla holes produces no mod folder.
         w.holes.insert([10, 20]);
         assert!(!write_holes(&w, d.path()).unwrap());
