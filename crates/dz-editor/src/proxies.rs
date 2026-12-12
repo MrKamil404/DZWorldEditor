@@ -2,8 +2,9 @@
 //! game shows inside it. Proxies of the other LODs (geometry, fire, memory, roadway…) are not
 //! read.
 use dz_core::model_info::ModelDb;
-use std::collections::{HashMap, HashSet};
-use std::sync::{mpsc, Arc};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 
 /// One model placed in a building, in the building's model coordinates.
 pub struct ProxyPlace {
@@ -16,6 +17,13 @@ pub struct ProxyPlace {
 
 type Found = (String, Vec<ProxyPlace>);
 
+struct ProxyJob {
+    key: String,
+    file: PathBuf,
+    center: [f32; 3],
+    ctx: eframe::egui::Context,
+}
+
 /// The proxies of the building models seen so far, read off the interface thread.
 pub struct Proxies {
     /// Paths of the models proxies place.
@@ -23,6 +31,8 @@ pub struct Proxies {
     index: HashMap<String, u32>,
     of: HashMap<String, Arc<Vec<ProxyPlace>>>,
     pending: HashSet<String>,
+    queue: Arc<(Mutex<VecDeque<ProxyJob>>, Condvar)>,
+    workers_started: bool,
     tx: mpsc::Sender<(String, Vec<(String, [f32; 12])>, [f32; 3])>,
     rx: mpsc::Receiver<(String, Vec<(String, [f32; 12])>, [f32; 3])>,
     /// Goes up whenever the proxies of another model come in.
@@ -32,7 +42,17 @@ pub struct Proxies {
 impl Default for Proxies {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { models: Vec::new(), index: HashMap::new(), of: HashMap::new(), pending: HashSet::new(), tx, rx, rev: 0 }
+        Self {
+            models: Vec::new(),
+            index: HashMap::new(),
+            of: HashMap::new(),
+            pending: HashSet::new(),
+            queue: Arc::new((Mutex::new(VecDeque::new()), Condvar::new())),
+            workers_started: false,
+            tx,
+            rx,
+            rev: 0,
+        }
     }
 }
 
@@ -43,6 +63,35 @@ fn model_path(name: &str) -> String {
 }
 
 impl Proxies {
+    fn ensure_workers(&mut self) {
+        if self.workers_started {
+            return;
+        }
+        self.workers_started = true;
+        let workers = std::thread::available_parallelism().map(|n| n.get().clamp(1, 2)).unwrap_or(2);
+        for _ in 0..workers {
+            let queue = self.queue.clone();
+            let tx = self.tx.clone();
+            std::thread::spawn(move || loop {
+                let job = {
+                    let (lock, wake) = &*queue;
+                    let mut g = lock.lock().unwrap();
+                    loop {
+                        if let Some(j) = g.pop_front() {
+                            break j;
+                        }
+                        g = wake.wait(g).unwrap();
+                    }
+                };
+                // Models saved by Object Builder (MLOD) have their proxies where the mesh is; the
+                // binarised ones less the centre the mesh is drawn with.
+                let (list, centred) = forest_core::model3d::visual_proxies(&job.file).unwrap_or_default();
+                let _ = tx.send((job.key, list, if centred { job.center } else { [0.0; 3] }));
+                job.ctx.request_repaint();
+            });
+        }
+    }
+
     /// The proxies of the model at `path`, once they are read; the first ask starts the reading.
     pub fn get(&mut self, path: &str, db: &ModelDb, ctx: &eframe::egui::Context) -> Option<Arc<Vec<ProxyPlace>>> {
         let key = path.to_ascii_lowercase();
@@ -50,14 +99,11 @@ impl Proxies {
             return Some(found.clone());
         }
         if self.pending.insert(key.clone()) {
-            let (file, center, tx, ctx) = (db.file(path), db.get(path).center, self.tx.clone(), ctx.clone());
-            std::thread::spawn(move || {
-                // Models saved by Object Builder (MLOD) have their proxies where the mesh is; the
-                // binarised ones less the centre the mesh is drawn with.
-                let (list, centred) = forest_core::model3d::visual_proxies(&file).unwrap_or_default();
-                let _ = tx.send((key, list, if centred { center } else { [0.0; 3] }));
-                ctx.request_repaint();
-            });
+            self.ensure_workers();
+            let job = ProxyJob { key, file: db.file(path), center: db.get(path).center, ctx: ctx.clone() };
+            let (lock, wake) = &*self.queue;
+            lock.lock().unwrap().push_back(job);
+            wake.notify_one();
         }
         None
     }

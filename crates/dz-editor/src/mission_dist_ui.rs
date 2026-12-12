@@ -200,11 +200,11 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui) {
         let type_entries: Vec<(String, String, Option<i64>)> = {
             let mut seen = std::collections::HashSet::new();
             let mut v: Vec<(String, String, Option<i64>)> = type_rows(app)
-                .into_iter()
+                .iter()
                 .filter_map(|(_, _, r)| {
                     let low = r.name.to_ascii_lowercase();
                     if seen.insert(low) {
-                        Some((r.name, r.category.first().cloned().unwrap_or_default(), r.nominal))
+                        Some((r.name.clone(), r.category.first().cloned().unwrap_or_default(), r.nominal))
                     } else {
                         None
                     }

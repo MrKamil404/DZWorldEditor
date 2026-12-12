@@ -1785,17 +1785,24 @@ impl App {
         }
         self.proxies.poll();
         // Models the renderer let go of may be asked for again.
-        let evicted = std::mem::take(&mut self.renderer.lock().unwrap().evicted);
-        for key in evicted {
+        let (evicted, still_loaded): (Vec<(u32, u8)>, Vec<bool>) = {
+            let mut r = self.renderer.lock().unwrap();
+            let ev = std::mem::take(&mut r.evicted);
+            let loaded = ev.iter().map(|&(id, _)| r.best_lod(id, 0).is_some()).collect();
+            (ev, loaded)
+        };
+        for (key, loaded) in evicted.into_iter().zip(still_loaded) {
             self.loader.forget(key);
+            if !loaded {
+                self.pick_meshes.remove(&key.0);
+                self.loader.forget_pick(key.0);
+            }
         }
         // Models arriving from the workers.
         {
             let (renderer, fits, picks) = (self.renderer.clone(), &mut self.impostor_fits, &mut self.pick_meshes);
-            self.loader.poll(|m| {
-                if m.key.0 < crate::road_net_ui::GEN_BASE {
-                    crate::viewport::remember_pick_mesh(picks, &m);
-                }
+            self.loader.poll(|m, pick| {
+                crate::viewport::remember_pick_mesh(picks, m.key, pick);
                 if m.impostor.is_some() {
                     fits.insert(m.key.0, m.impostor_fit);
                 }
@@ -2111,7 +2118,7 @@ impl App {
             return false;
         };
         let parts = if same && doc.dir.is_some() {
-            SaveParts { height: doc.dirty.height, mask: doc.dirty.mask, satellite: doc.dirty.satellite, objects: doc.dirty.objects, road_cache: doc.dirty.road_cache }
+            SaveParts { height: doc.dirty.height, mask: doc.dirty.mask, satellite: doc.dirty.satellite, sat_mods: doc.dirty.satellite, mask_mods: doc.dirty.mask, objects: doc.dirty.objects, road_cache: doc.dirty.road_cache }
         } else {
             SaveParts::ALL
         };

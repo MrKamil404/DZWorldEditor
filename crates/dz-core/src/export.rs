@@ -134,11 +134,20 @@ fn colour_class(slot: u8) -> u8 {
 /// surface at the edge of two others are lost; the edges stay clean.
 pub(crate) fn two_colours_a_block(slots: &mut [u8], px: usize) {
     for by in (0..px).step_by(4) {
+        let bh = (by + 4).min(px) - by;
         for bx in (0..px).step_by(4) {
-            let cells: Vec<usize> = (by..(by + 4).min(px)).flat_map(|y| (bx..(bx + 4).min(px)).map(move |x| y * px + x)).collect();
+            let bw = (bx + 4).min(px) - bx;
+            let n_cells = bw * bh;
+            // Copy the 4x4 block onto the stack so changed pixels do not vote and no heap allocations occur.
+            let mut before = [0u8; 16];
             let mut count = [0u32; 4];
-            for &c in &cells {
-                count[colour_class(slots[c]) as usize] += 1;
+            for ly in 0..bh {
+                let row = (by + ly) * px + bx;
+                for lx in 0..bw {
+                    let s = slots[row + lx];
+                    before[ly * bw + lx] = s;
+                    count[colour_class(s) as usize] += 1;
+                }
             }
             if count.iter().filter(|n| **n > 0).count() <= 2 {
                 continue;
@@ -146,36 +155,53 @@ pub(crate) fn two_colours_a_block(slots: &mut [u8], px: usize) {
             let mut classes = [0u8, 1, 2, 3];
             classes.sort_by_key(|k| std::cmp::Reverse(count[*k as usize]));
             let keep = [classes[0], classes[1]];
-            // The slot each kept colour stands for in this block: the one used most.
+            // The slot each kept colour stands for in this block: the one used most (highest slot on tie).
             let slot_for = |class: u8| -> u8 {
-                let mut n = [0u32; 256];
-                for &c in &cells {
-                    if colour_class(slots[c]) == class { n[slots[c] as usize] += 1; }
-                }
-                (0..=255u8).max_by_key(|s| n[*s as usize]).unwrap_or(class)
-            };
-            let fill = [slot_for(keep[0]), slot_for(keep[1])];
-            // The block as it was, so that changed pixels do not vote.
-            let before: std::collections::HashMap<usize, u8> = cells.iter().map(|c| (*c, slots[*c])).collect();
-            for &c in &cells {
-                if keep.contains(&colour_class(before[&c])) {
-                    continue;
-                }
-                // The kept colour more of its neighbours in the block have; the block's main one
-                // on a tie.
-                let (x, y) = ((c % px) as i64, (c / px) as i64);
-                let mut votes = [0u32; 2];
-                for dy in -1..=1i64 {
-                    for dx in -1..=1i64 {
-                        let (nx, ny) = (x + dx, y + dy);
-                        if nx < bx as i64 || ny < by as i64 || nx >= (bx + 4).min(px) as i64 || ny >= (by + 4).min(px) as i64 {
-                            continue;
+                let mut best_slot = class;
+                let mut best_cnt = 0u32;
+                for &s in &before[..n_cells] {
+                    if colour_class(s) != class {
+                        continue;
+                    }
+                    let mut cnt = 0u32;
+                    for &other in &before[..n_cells] {
+                        if other == s {
+                            cnt += 1;
                         }
-                        let k = colour_class(before[&(ny as usize * px + nx as usize)]);
-                        if k == keep[0] { votes[0] += 1 } else if k == keep[1] { votes[1] += 1 }
+                    }
+                    if cnt > best_cnt || (cnt == best_cnt && s > best_slot) {
+                        best_cnt = cnt;
+                        best_slot = s;
                     }
                 }
-                slots[c] = if votes[1] > votes[0] { fill[1] } else { fill[0] };
+                best_slot
+            };
+            let fill = [slot_for(keep[0]), slot_for(keep[1])];
+            for ly in 0..bh {
+                let row = (by + ly) * px + bx;
+                for lx in 0..bw {
+                    let cur = before[ly * bw + lx];
+                    if keep.contains(&colour_class(cur)) {
+                        continue;
+                    }
+                    // The kept colour more of its neighbours in the block have; the block's main one on a tie.
+                    let mut votes = [0u32; 2];
+                    let y0 = ly.saturating_sub(1);
+                    let y1 = (ly + 1).min(bh - 1);
+                    let x0 = lx.saturating_sub(1);
+                    let x1 = (lx + 1).min(bw - 1);
+                    for ny in y0..=y1 {
+                        for nx in x0..=x1 {
+                            let k = colour_class(before[ny * bw + nx]);
+                            if k == keep[0] {
+                                votes[0] += 1;
+                            } else if k == keep[1] {
+                                votes[1] += 1;
+                            }
+                        }
+                    }
+                    slots[row + lx] = if votes[1] > votes[0] { fill[1] } else { fill[0] };
+                }
             }
         }
     }

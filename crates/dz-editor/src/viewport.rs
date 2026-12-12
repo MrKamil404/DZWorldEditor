@@ -330,16 +330,29 @@ impl Footprint {
     }
 }
 
-/// Keeps the finest geometry seen of each model.
-pub fn remember_pick_mesh(meshes: &mut HashMap<u32, std::sync::Arc<PickMesh>>, m: &crate::render::MeshData) {
+/// Builds the CPU picking mesh, ground footprint and 2D hull for a loaded model.
+/// Runs on `ModelLoader` worker threads so the UI thread does not stall on model arrival.
+pub fn build_pick_mesh(m: &crate::render::MeshData) -> Option<std::sync::Arc<PickMesh>> {
+    if m.key.0 >= crate::road_net_ui::GEN_BASE {
+        return None;
+    }
     let is_mission_marker = m.key.0 >= MISSION_BASE && m.key.0 < PROXY_BASE;
-    if is_mission_marker || (m.key.1 != LOD_NEAR && meshes.contains_key(&m.key.0)) {
-        return;
+    if is_mission_marker {
+        return None;
     }
     let positions: Vec<[f32; 3]> = m.vertices.chunks_exact(10).map(|v| [v[0], v[1], v[2]]).collect();
     let footprint = Footprint::of(&positions, &m.indices);
     let outline = dz_core::snap::hull(&positions.iter().map(|p| [p[0], p[2]]).collect::<Vec<_>>());
-    meshes.insert(m.key.0, std::sync::Arc::new(PickMesh { positions, triangles: m.indices.clone(), footprint, outline }));
+    Some(std::sync::Arc::new(PickMesh { positions, triangles: m.indices.clone(), footprint, outline }))
+}
+
+/// Keeps the finest geometry seen of each model.
+pub fn remember_pick_mesh(meshes: &mut HashMap<u32, std::sync::Arc<PickMesh>>, key: (u32, u8), pick: Option<std::sync::Arc<PickMesh>>) {
+    let Some(pick) = pick else { return };
+    if key.1 != LOD_NEAR && meshes.contains_key(&key.0) {
+        return;
+    }
+    meshes.insert(key.0, pick);
 }
 
 /// Ray parameter of the nearest triangle hit, in the units of `d`.
@@ -1319,7 +1332,15 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
     if let Some(h) = horizon_kept {
         cache.horizon = Some(h);
     }
-    let draw = ObjectDraw { instances: Arc::new(flat), groups: Arc::new(groups), boxes: Arc::new(boxes), impostors: Arc::new(impostors), shadow_instances: Arc::new(shadow_flat), shadow_groups: Arc::new(shadow_groups) };
+    let draw = ObjectDraw {
+        instances: Arc::new(flat),
+        groups: Arc::new(groups),
+        boxes: Arc::new(boxes),
+        impostors: Arc::new(impostors),
+        shadow_instances: Arc::new(shadow_flat),
+        shadow_groups: Arc::new(shadow_groups),
+        ..Default::default()
+    };
     cache.draw = draw.clone();
     drop(renderer);
     let to_load: Vec<(u32, u8, String)> = requests.into_iter().map(|(m, l)| (m, l, world.objects.models[m as usize].path.clone())).collect();
@@ -5543,9 +5564,6 @@ fn append_place_preview(app: &mut App, ctx: &egui::Context, v: &View, resp: &egu
     let world = &doc.world;
     let renderer = app.renderer.clone();
     let renderer = renderer.lock().unwrap();
-    let mut flat = (*objects.instances).clone();
-    let mut groups = (*objects.groups).clone();
-    let mut boxes = (*objects.boxes).clone();
     let mut requests: Vec<(u32, String)> = Vec::new();
     const GHOST_TINT: [f32; 4] = [0.45, 1.0, 0.65, 0.32];
 
@@ -5568,15 +5586,15 @@ fn append_place_preview(app: &mut App, ctx: &egui::Context, v: &View, resp: &egu
         });
         match renderer.best_lod(id, LOD_NEAR) {
             Some((lod, _)) => {
-                let first = (flat.len() / 16) as u32;
-                write_instance(&mut flat, &placed_m, [x, placed_y, z], GHOST_TINT);
-                groups.push(((id, lod), first, 1));
+                let first = (objects.preview_instances.len() / 16) as u32;
+                write_instance(&mut objects.preview_instances, &placed_m, [x, placed_y, z], GHOST_TINT);
+                objects.preview_groups.push(((id, lod), first, 1));
                 if lod != LOD_NEAR {
                     requests.push((id, model));
                 }
             }
             None => {
-                write_box(&mut boxes, &o, y, &info, GHOST_TINT, 0.3);
+                write_box(&mut objects.preview_boxes, &o, y, &info, GHOST_TINT, 0.3);
                 requests.push((id, model));
             }
         }
@@ -5585,9 +5603,6 @@ fn append_place_preview(app: &mut App, ctx: &egui::Context, v: &View, resp: &egu
     for (id, path) in requests {
         app.loader.request((id, LOD_NEAR), &path);
     }
-    objects.instances = Arc::new(flat);
-    objects.groups = Arc::new(groups);
-    objects.boxes = Arc::new(boxes);
 }
 
 fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {

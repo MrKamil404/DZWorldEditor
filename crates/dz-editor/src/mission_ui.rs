@@ -256,7 +256,9 @@ pub struct MissionState {
     type_sel: BTreeSet<(String, usize)>,
     type_focus: Option<(String, usize)>,
     type_anchor: Option<usize>,
-    type_rows: Option<(u64, Vec<(String, usize, mission::ce::TypeRow)>)>,
+    type_rows: Option<(u64, std::sync::Arc<Vec<(String, usize, mission::ce::TypeRow)>>)>,
+    types_derived: Option<TypesDerived>,
+    types_view: Option<TypesViewCache>,
     type_preset: mission::ce::TypePreset,
     type_copied: Option<mission::ce::TypeRow>,
     type_move_target: String,
@@ -379,6 +381,8 @@ impl Default for MissionState {
             type_focus: None,
             type_anchor: None,
             type_rows: None,
+            types_derived: None,
+            types_view: None,
             type_preset: mission::ce::TypePreset::Default,
             type_copied: None,
             type_move_target: String::new(),
@@ -579,6 +583,8 @@ fn set_mission(app: &mut App, m: Option<Mission>, label: &str) {
     app.mission.selected = None;
     app.mission.cache.valid = false;
     app.mission.type_rows = None;
+    app.mission.types_derived = None;
+    app.mission.types_view = None;
     app.mission.issues = None;
     app.mission.flags_key = None;
     app.mission.dist_report = None;
@@ -2860,13 +2866,40 @@ fn push_whole(app: &mut App, label: &str, before: Mission) {
 const NUM_FIELDS: [&str; 7] = ["nominal", "min", "lifetime", "restock", "quantmin", "quantmax", "cost"];
 const LISTS: [&str; 4] = ["category", "usage", "value", "tag"];
 
-fn type_rows(app: &mut App) -> Vec<(String, usize, mission::ce::TypeRow)> {
+struct TypesDerived {
+    rev: u64,
+    name_counts: std::sync::Arc<HashMap<String, usize>>,
+    eff_map: std::sync::Arc<HashMap<String, mission::ce::EffectiveType>>,
+    valid_keys: std::sync::Arc<std::collections::HashSet<(String, usize)>>,
+}
+
+#[derive(PartialEq)]
+struct TypesViewKey {
+    rev: u64,
+    filter: String,
+    file: Option<String>,
+    list_filter: [String; 4],
+    flag_filter: Option<usize>,
+    issues_only: bool,
+    extra: usize,
+    merged_view: bool,
+    sort: Option<(usize, bool)>,
+}
+
+struct TypesViewCache {
+    key: TypesViewKey,
+    shown: std::sync::Arc<Vec<usize>>,
+    sum_nom: i64,
+    sum_min: i64,
+}
+
+fn type_rows(app: &mut App) -> std::sync::Arc<Vec<(String, usize, mission::ce::TypeRow)>> {
     let r = rev(app);
     if app.mission.type_rows.as_ref().is_none_or(|(rv, _)| *rv != r) {
         let rows = mission(app).map(mission::ce::all_types).unwrap_or_default();
-        app.mission.type_rows = Some((r, rows));
+        app.mission.type_rows = Some((r, std::sync::Arc::new(rows)));
     }
-    app.mission.type_rows.as_ref().unwrap().1.clone()
+    std::sync::Arc::clone(&app.mission.type_rows.as_ref().unwrap().1)
 }
 
 fn list_names(m: &Mission, list: &str) -> Vec<String> {
@@ -2940,20 +2973,37 @@ fn type_search_matches(filter: &str, r: &mission::ce::TypeRow) -> bool {
 fn types_tab(app: &mut App, ui: &mut egui::Ui) {
     let classes = class_index(app);
     let thumbs = app.thumbs.handle();
+    let cur_rev = rev(app);
     let rows = type_rows(app);
+    if app.mission.types_derived.as_ref().is_none_or(|d| d.rev != cur_rev) {
+        let m = mission(app).unwrap();
+        let mut name_counts: HashMap<String, usize> = HashMap::new();
+        let mut valid_keys: std::collections::HashSet<(String, usize)> = std::collections::HashSet::with_capacity(rows.len());
+        for (f, i, r) in rows.iter() {
+            *name_counts.entry(r.name.to_ascii_lowercase()).or_default() += 1;
+            valid_keys.insert((f.clone(), *i));
+        }
+        let eff_map: HashMap<String, mission::ce::EffectiveType> = mission::ce::effective_types(m)
+            .into_iter()
+            .map(|et| (et.row.name.to_ascii_lowercase(), et))
+            .collect();
+        app.mission.types_derived = Some(TypesDerived {
+            rev: cur_rev,
+            name_counts: std::sync::Arc::new(name_counts),
+            eff_map: std::sync::Arc::new(eff_map),
+            valid_keys: std::sync::Arc::new(valid_keys),
+        });
+    }
+    let derived = app.mission.types_derived.as_ref().unwrap();
+    let name_counts = std::sync::Arc::clone(&derived.name_counts);
+    let eff_map = std::sync::Arc::clone(&derived.eff_map);
+    let valid_keys = std::sync::Arc::clone(&derived.valid_keys);
+
     let m = mission(app).unwrap();
     let files = m.ce_files("types");
     let lists: Vec<Vec<String>> = LISTS.iter().map(|l| list_names(m, l)).collect();
     let user_usage: Vec<String> = m.user_limits("usageflags").into_iter().map(|(n, _)| n).collect();
     let user_value: Vec<String> = m.user_limits("valueflags").into_iter().map(|(n, _)| n).collect();
-    let mut name_counts: HashMap<String, usize> = HashMap::new();
-    for (_, _, r) in &rows {
-        *name_counts.entry(r.name.to_ascii_lowercase()).or_default() += 1;
-    }
-    let eff_map: HashMap<String, mission::ce::EffectiveType> = mission::ce::effective_types(m)
-        .into_iter()
-        .map(|et| (et.row.name.to_ascii_lowercase(), et))
-        .collect();
     let has_issue = |r: &mission::ce::TypeRow| -> bool {
         if let (Some(n), Some(mn)) = (r.nominal, r.min) {
             if n < mn { return true; }
@@ -2968,40 +3018,18 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
         }
         false
     };
-    // Filter & selection toolbar card.
-    let filter_raw = app.mission.type_filter.clone();
-    let lf = app.mission.type_list_filter.clone();
-    let ff = app.mission.type_flag_filter;
-    let issues_only = app.mission.type_issues_only;
-    let extra = app.mission.type_extra_filter;
     let merged_view = app.mission.type_merged_view;
-    let mut seen_merged: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut shown: Vec<usize> = rows.iter().enumerate().filter(|(_, (f, _, r))| {
-        let lower = r.name.to_ascii_lowercase();
-        let eff_row = if merged_view { eff_map.get(&lower).map(|e| &e.row).unwrap_or(r) } else { r };
-        if !type_search_matches(&filter_raw, eff_row) { return false; }
-        if !merged_view && app.mission.type_file.as_ref().is_some_and(|x| x != f) { return false; }
-        for (i, want) in lf.iter().enumerate() {
-            if want.is_empty() { continue; }
-            let have = match i { 0 => &eff_row.category, 1 => &eff_row.usage, 2 => &eff_row.value, _ => &eff_row.tag };
-            if want == "-" { if !have.is_empty() { return false; } } else if !have.iter().any(|h| h.eq_ignore_ascii_case(want)) { return false; }
-        }
-        if let Some(fi) = ff {
-            if !eff_row.flags.get(fi).copied().flatten().unwrap_or(false) { return false; }
-        }
-        if issues_only && !has_issue(eff_row) { return false; }
-        match extra {
-            1 => if name_counts.get(&lower).copied().unwrap_or(0) <= 1 { return false; }
-            2 => if eff_row.nominal.unwrap_or(0) <= 0 { return false; }
-            3 => if eff_row.nominal.unwrap_or(0) > 0 { return false; }
-            4 => if !eff_row.category.is_empty() { return false; }
-            _ => {}
-        }
-        if merged_view && !seen_merged.insert(lower) {
-            return false;
-        }
-        true
-    }).map(|(i, _)| i).collect();
+    let view_key = TypesViewKey {
+        rev: cur_rev,
+        filter: app.mission.type_filter.clone(),
+        file: app.mission.type_file.clone(),
+        list_filter: app.mission.type_list_filter.clone(),
+        flag_filter: app.mission.type_flag_filter,
+        issues_only: app.mission.type_issues_only,
+        extra: app.mission.type_extra_filter,
+        merged_view,
+        sort: app.mission.type_sort,
+    };
     let row_of = |i: usize| -> &mission::ce::TypeRow {
         let r = &rows[i].2;
         if merged_view {
@@ -3010,33 +3038,67 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
             r
         }
     };
-    if let Some((col, asc)) = app.mission.type_sort {
-        shown.sort_by(|&a, &b| {
-            let ra = row_of(a);
-            let rb = row_of(b);
-            let ord = match col {
-                0 => ra.name.to_ascii_lowercase().cmp(&rb.name.to_ascii_lowercase()),
-                1 => ra.nominal.unwrap_or(-1).cmp(&rb.nominal.unwrap_or(-1)),
-                2 => ra.min.unwrap_or(-1).cmp(&rb.min.unwrap_or(-1)),
-                3 => ra.lifetime.unwrap_or(-1).cmp(&rb.lifetime.unwrap_or(-1)),
-                4 => ra.restock.unwrap_or(-1).cmp(&rb.restock.unwrap_or(-1)),
-                5 => ra.category.join(",").cmp(&rb.category.join(",")),
-                6 => ra.usage.join(",").cmp(&rb.usage.join(",")),
-                _ => ra.value.join(",").cmp(&rb.value.join(",")),
-            };
-            if asc { ord } else { ord.reverse() }
+    if app.mission.types_view.as_ref().is_none_or(|c| c.key != view_key) {
+        let mut seen_merged: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut shown_vec: Vec<usize> = rows.iter().enumerate().filter(|(_, (f, _, r))| {
+            let lower = r.name.to_ascii_lowercase();
+            let eff_row = if merged_view { eff_map.get(&lower).map(|e| &e.row).unwrap_or(r) } else { r };
+            if !type_search_matches(&view_key.filter, eff_row) { return false; }
+            if !merged_view && view_key.file.as_ref().is_some_and(|x| x != f) { return false; }
+            for (i, want) in view_key.list_filter.iter().enumerate() {
+                if want.is_empty() { continue; }
+                let have = match i { 0 => &eff_row.category, 1 => &eff_row.usage, 2 => &eff_row.value, _ => &eff_row.tag };
+                if want == "-" { if !have.is_empty() { return false; } } else if !have.iter().any(|h| h.eq_ignore_ascii_case(want)) { return false; }
+            }
+            if let Some(fi) = view_key.flag_filter {
+                if !eff_row.flags.get(fi).copied().flatten().unwrap_or(false) { return false; }
+            }
+            if view_key.issues_only && !has_issue(eff_row) { return false; }
+            match view_key.extra {
+                1 => if name_counts.get(&lower).copied().unwrap_or(0) <= 1 { return false; }
+                2 => if eff_row.nominal.unwrap_or(0) <= 0 { return false; }
+                3 => if eff_row.nominal.unwrap_or(0) > 0 { return false; }
+                4 => if !eff_row.category.is_empty() { return false; }
+                _ => {}
+            }
+            if merged_view && !seen_merged.insert(lower) {
+                return false;
+            }
+            true
+        }).map(|(i, _)| i).collect();
+        if let Some((col, asc)) = view_key.sort {
+            shown_vec.sort_by(|&a, &b| {
+                let ra = row_of(a);
+                let rb = row_of(b);
+                let ord = match col {
+                    0 => ra.name.bytes().map(|c| c.to_ascii_lowercase()).cmp(rb.name.bytes().map(|c| c.to_ascii_lowercase())),
+                    1 => ra.nominal.unwrap_or(-1).cmp(&rb.nominal.unwrap_or(-1)),
+                    2 => ra.min.unwrap_or(-1).cmp(&rb.min.unwrap_or(-1)),
+                    3 => ra.lifetime.unwrap_or(-1).cmp(&rb.lifetime.unwrap_or(-1)),
+                    4 => ra.restock.unwrap_or(-1).cmp(&rb.restock.unwrap_or(-1)),
+                    5 => ra.category.cmp(&rb.category),
+                    6 => ra.usage.cmp(&rb.usage),
+                    _ => ra.value.cmp(&rb.value),
+                };
+                if asc { ord } else { ord.reverse() }
+            });
+        }
+        let (sum_nom, sum_min): (i64, i64) = shown_vec.iter().fold((0, 0), |(sn, sm), &i| {
+            let r = row_of(i);
+            (sn + r.nominal.unwrap_or(0).max(0), sm + r.min.unwrap_or(0).max(0))
         });
+        app.mission.types_view = Some(TypesViewCache { key: view_key, shown: std::sync::Arc::new(shown_vec), sum_nom, sum_min });
     }
+    let view_cache = app.mission.types_view.as_ref().unwrap();
+    let shown = std::sync::Arc::clone(&view_cache.shown);
+    let (sum_nom, sum_min) = (view_cache.sum_nom, view_cache.sum_min);
+
     let key = |i: usize| (rows[i].0.clone(), rows[i].1);
-    app.mission.type_sel.retain(|k| rows.iter().any(|(f, i, _)| (f, i) == (&k.0, &k.1)));
+    app.mission.type_sel.retain(|k| valid_keys.contains(k));
     if !ui.ctx().wants_keyboard_input() && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::A)) {
-        for &i in &shown { app.mission.type_sel.insert(key(i)); }
+        for &i in shown.iter() { app.mission.type_sel.insert(key(i)); }
     }
     let sel_n = app.mission.type_sel.len();
-    let (sum_nom, sum_min): (i64, i64) = shown.iter().fold((0, 0), |(sn, sm), &i| {
-        let r = row_of(i);
-        (sn + r.nominal.unwrap_or(0).max(0), sm + r.min.unwrap_or(0).max(0))
-    });
     let any_filter = !app.mission.type_filter.is_empty()
         || app.mission.type_file.is_some()
         || app.mission.type_list_filter.iter().any(|x| !x.is_empty())
@@ -3105,7 +3167,7 @@ fn types_tab(app: &mut App, ui: &mut egui::Ui) {
                     app.mission.type_sel.clear();
                 }
                 if ui.add(egui::Button::new(t("Select shown")).min_size(vec2(0.0, 22.0))).clicked() {
-                    for &i in &shown { app.mission.type_sel.insert(key(i)); }
+                    for &i in shown.iter() { app.mission.type_sel.insert(key(i)); }
                 }
             });
         });

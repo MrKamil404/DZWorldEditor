@@ -397,10 +397,15 @@ pub fn erode_droplets(h: &mut Heightmap, p: &ErosionParams, job: &Job, mut start
 pub fn thermal_erosion(h: &mut Heightmap, iterations: u32, talus: f32, job: &Job) {
     let limit = talus.to_radians().tan() * h.cell;
     let (cols, rows) = (h.cols, h.rows);
+    if cols < 3 || rows < 3 || iterations == 0 {
+        return;
+    }
+    // Double-buffer instead of cloning the full heightmap on every iteration.
+    let mut dst = h.data.clone();
     for it in 0..iterations {
         job.set_progress(it as f32 / iterations as f32);
-        let src = h.data.clone();
-        h.data.par_chunks_mut(cols).enumerate().skip(1).take(rows - 2).for_each(|(j, row)| {
+        let src = &h.data;
+        dst.par_chunks_mut(cols).enumerate().skip(1).take(rows - 2).for_each(|(j, row)| {
             for i in 1..cols - 1 {
                 let c = src[j * cols + i];
                 let mut change = 0.0;
@@ -413,9 +418,10 @@ pub fn thermal_erosion(h: &mut Heightmap, iterations: u32, talus: f32, job: &Job
                         change += (-d - limit) * 0.2;
                     }
                 }
-                row[i] += change;
+                row[i] = c + change;
             }
         });
+        std::mem::swap(&mut h.data, &mut dst);
     }
 }
 
