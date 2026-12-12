@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.8.2
+
+### New
+
+- **Bulk DayZ Editor and Object Spawner import, binary `.dze` support and server file splitting.**
+  - Import multiple DayZ Editor (`.dze`, both text and binary) and Object Spawner (`.json`) files at once by dropping them onto the window or picking a mission folder (including `.dze` files inside `EditorFiles` subfolders).
+  - **Export** and **Build** can now write DayZ Editor files in the binary format saved by DayZ Editor, save object files directly into the project's mission on **Build** and **Play**, and split server object files per layer or into smaller parts.
+  - On game-map projects, **Build** shows which layers and how many objects are written for the server (in a collapsible list), and the default first layer is now named **My objects**.
+- **Leave models and layers out of Snow on buildings.** You can now exclude individual models or whole layers from the **Snow on buildings** generator, just like satellite baking. A model's right-click **Leave out** menu now covers both satellite baking and snow.
+- **Refreshed Build tab and updated bridge steel materials.** The **Build** tab now matches the layout of the other editor panels with clearer sections and an output log frame, and generated bridges use updated materials with new steel textures.
+
+### Performance
+
+- **Smoother 3D viewport and asset loading.** Hovering in **Place** mode now uses its own preview buffer instead of copying and re-uploading the whole scene on every frame; OpenGL uniform locations are cached once at startup; model footprints and outlines are computed on background worker threads; building proxies load through a bounded worker pool; DXT textures skip redundant RGBA copies; satellite painting throttles full mipmap rebuilds; and the sea mesh is frustum-culled when off-screen.
+- **Faster UI panels on large maps.** The Mission editor's **Types** tab and the **Asset Browser** cache their filtered lists instead of rebuilding them every frame, and the **Outliner** virtualizes its **Objects** list and avoids quadratic modifier lookups.
+- **Faster saves, exports, routing and lower memory growth.** Saving streams `height.f32` without allocating a full byte copy and skips rewriting unchanged `satellite.mods` / `mask.mods`; mask block export avoids per-block heap allocations; road routing cost fields, earthwork grading and multi-tile mask recomposition run in parallel; `thermal_erosion` double-buffers instead of cloning the heightmap each step; `find` uses the spatial grid when searching inside areas; Undo memory tracking uses exact tile sizes; and CPU picking/occluder meshes are freed together with evicted GPU models.
+
+### Fixed
+
+- **Skewed railway level crossings.** Concrete and timber crossing slabs now keep straight, unsheared textures at any angle, align cleanly with sharp road angles (down to ~10°) so roads no longer stick out past the slabs, and span the full width of the track and ballast embankment.
+- **Snow on windscreens and vehicle wrecks.** Glass now holds snow only when nearly flat (no stiff band on steep windscreens), snow on glass is visible from the inside, and openable parts such as wreck boots no longer collect snow on or underneath them.
+- **DayZ Editor import layers and undo.** Each imported file keeps its own layer, and hiding game objects is undone together with the import.
+- **Team work merge for exclusion lists.** Lists of models left out of satellite baking and snow now merge model by model in team work.
+
+### Good to know
+
+- Projects saved in 0.8.2 still open in 0.8.1 (snow exclusion lists are simply ignored by 0.8.1).
+
 ## 0.8.1
 
 ### New
