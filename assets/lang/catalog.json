@@ -20163,5 +20163,25 @@
   "de": "Spielen startet den Server mit dieser Mission (als {0}). Export schreibt sie in einen Ordner deiner Wahl.",
   "pl": "Graj uruchamia serwer z tą misją (jako {0}). Eksport zapisuje ją do wybranego folderu.",
   "ru": "«Играть» запускает сервер с этой миссией (как {0}). «Экспорт» записывает её в выбранную вами папку."
+ },
+ "Object Spawner": {
+  "de": "Object Spawner",
+  "pl": "Object Spawner",
+  "ru": "Object Spawner"
+ },
+ "Each layer": {
+  "de": "Jede Ebene",
+  "pl": "Każda warstwa",
+  "ru": "Каждый слой"
+ },
+ "Key": {
+  "de": "Schlüssel",
+  "pl": "Klucz",
+  "ru": "Ключ"
+ },
+ "No output yet.": {
+  "de": "Noch keine Ausgabe.",
+  "pl": "Brak komunikatów.",
+  "ru": "Пока нет вывода."
  }
 }

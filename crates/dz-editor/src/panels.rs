@@ -117,23 +117,100 @@ fn server_objects_summary(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// How the server puts the objects on the map, in words, and whether the mods for it are there.
-fn server_objects_status(app: &App, ui: &mut egui::Ui) {
+/// Returns true if anything needs the user's attention (a missing mod).
+fn server_objects_status(app: &App, ui: &mut egui::Ui) -> bool {
     use dz_core::game_map::ServerObjects;
-    let Some(server) = app.doc.as_ref().and_then(|d| d.world.meta.game_map.as_ref()).map(|g| g.server) else { return };
-    let dim = |ui: &mut egui::Ui, text: String| { ui.label(RichText::new(text).small().color(theme::pal().text_dim)); };
+    let Some(server) = app.doc.as_ref().and_then(|d| d.world.meta.game_map.as_ref()).map(|g| g.server) else { return false };
+    let dim = |ui: &mut egui::Ui, text: String| { ui.add(egui::Label::new(RichText::new(text).small().color(theme::pal().text_dim)).wrap()); };
     match server {
-        ServerObjects::ObjectSpawner => dim(ui, tf("The server places the objects with the Object Spawner of the game, from {0} listed in cfggameplay.json. Objects of the game cannot be hidden this way.", &[dz_core::game_map::SPAWNER_FILE])),
+        ServerObjects::ObjectSpawner => {
+            dim(ui, tf("The server places the objects with the Object Spawner of the game, from {0} listed in cfggameplay.json. Objects of the game cannot be hidden this way.", &[dz_core::game_map::SPAWNER_FILE]));
+            false
+        }
         ServerObjects::DayzEditor => {
             dim(ui, tf("The server places the objects and hides the objects of the game listed in {0}, with the DayZ Editor Loader mod. Write and play starts it with the mod.", &[dz_core::game_map::DZE_FILE]));
             let mods = loader_mods(app);
+            let mut missing = false;
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for (name, path) in [("DayZ Editor Loader", &mods.loader), ("Dabs Framework", &mods.framework)] {
+                    if let Some(p) = path {
+                        let mut job = egui::text::LayoutJob::default();
+                        job.append(icons::CHECK_CIRCLE, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: theme::pal().ok, ..Default::default() });
+                        job.append(name, 4.0, egui::TextFormat { font_id: egui::FontId::proportional(11.5), color: theme::pal().text, ..Default::default() });
+                        ui.label(job).on_hover_text(p.display().to_string());
+                    } else {
+                        missing = true;
+                    }
+                }
+            });
             for (name, path) in [("DayZ Editor Loader", &mods.loader), ("Dabs Framework", &mods.framework)] {
-                match path {
-                    Some(p) => { ui.label(RichText::new(icons::with(icons::CHECK_CIRCLE, name)).small().color(theme::pal().text_dim)).on_hover_text(p.display().to_string()); }
-                    None => { ui.label(RichText::new(icons::with(icons::WARNING, &tf("{0}: not among the mods of DayZ. Subscribe to it on the Steam Workshop and start the DayZ launcher once.", &[name]))).small().color(theme::pal().warn)); }
+                if path.is_none() {
+                    ui.add(egui::Label::new(RichText::new(icons::with(icons::WARNING, &tf("{0}: not among the mods of DayZ. Subscribe to it on the Steam Workshop and start the DayZ launcher once.", &[name]))).small().color(theme::pal().warn)).wrap());
                 }
             }
+            missing
         }
     }
+}
+
+/// Server objects controls laid out with segmented controls and a summary card for the Build tab.
+fn server_objects_section(app: &mut App, ui: &mut egui::Ui) {
+    use dz_core::game_map::{FileSplit, ServerObjects};
+    let Some((now, binary_now, split, size)) = app.doc.as_ref()
+        .and_then(|d| d.world.meta.game_map.as_ref())
+        .map(|g| (g.server, g.dze_binary, g.split, g.part_size))
+    else { return };
+
+    let mut pick = now;
+    row(ui, &t("Format"), |ui| {
+        theme::segmented(ui, &mut pick, &[
+            (ServerObjects::ObjectSpawner, t("Object Spawner"), t("The game's own way: the objects are listed in a file of the mission named in cfggameplay.json. No mod is needed, but objects of the game cannot be hidden.")),
+            (ServerObjects::DayzEditor, t("DayZ Editor (.dze)"), t("A DayZ Editor file in the EditorFiles folder of the mission, placed by the DayZ Editor Loader mod with the Dabs Framework. It can hide objects of the game; then players need both mods too.")),
+        ]);
+    });
+    if pick != now { app.set_server_objects(pick); }
+
+    if pick == ServerObjects::DayzEditor {
+        let mut binary = binary_now;
+        theme::check_row(ui, &mut binary, t("Binary, as the DayZ Editor saves"))
+            .on_hover_text(t("Half the size of JSON, and the DayZ Editor reads all of it. The DayZ Editor Loader reads both; JSON can be read and changed in a text editor."));
+        if binary != binary_now { app.set_dze_binary(binary); }
+    }
+
+    let (mut split_pick, mut part) = (split, size);
+    row(ui, &t("Files"), |ui| {
+        theme::segmented(ui, &mut split_pick, &[
+            (FileSplit::One, t("One file"), t("All objects in one file, dzwe_objects.")),
+            (FileSplit::Layers, t("Each layer"), t("Each layer in a file of its own, named after it: dzwe_<layer>. A layer read from such a file keeps its name.")),
+            (FileSplit::Parts, t("Parts"), t("Files of at most this many objects each: dzwe_objects_01, dzwe_objects_02...")),
+        ]);
+    });
+    if split_pick == FileSplit::Parts {
+        row(ui, &t("Parts of"), |ui| {
+            ui.add(egui::DragValue::new(&mut part).range(100..=100000).speed(50.0));
+            ui.weak(t("objects"));
+        });
+    }
+    if (split_pick, part) != (split, size) { app.set_server_split(split_pick, part); }
+
+    ui.add_space(4.0);
+    refresh_outliner_cache(app);
+    let warn_hidden = app.doc.as_ref().zip(app.outliner_cache.as_ref()).is_some_and(|(doc, cache)| {
+        let s = dz_core::game_map::server_summary(&doc.world, &cache.layer_counts);
+        pick == ServerObjects::ObjectSpawner && s.hidden > 0
+    });
+    let warn_mods = pick == ServerObjects::DayzEditor && {
+        let m = loader_mods(app);
+        m.loader.is_none() || m.framework.is_none()
+    };
+    let stroke = if warn_hidden || warn_mods { theme::pal().warn.gamma_multiply(0.75) } else { theme::pal().border };
+    theme::card(ui, stroke, |ui| {
+        server_objects_status(app, ui);
+        ui.add_space(2.0);
+        server_objects_summary(app, ui);
+    });
 }
 
 /// The items of "New project on a game map": one for each world of the game found.
@@ -3736,34 +3813,44 @@ pub(crate) fn output_log(app: &mut App, ui: &mut egui::Ui) {
 
 /// The key the built PBOs are signed with.
 fn sign_key_row(app: &mut App, ui: &mut egui::Ui) {
-    ui.label(RichText::new(t("Signing")).strong());
     let key = app.settings.tools.sign_key.clone();
     let mut changed = false;
-    ui.horizontal_wrapped(|ui| {
-        if key.as_os_str().is_empty() {
-            ui.weak(t("Not signed"));
-        } else {
-            let ok = key.is_file();
-            ui.label(RichText::new(key.display().to_string()).color(if ok { theme::pal().text } else { theme::pal().warn })).on_hover_text(if ok { String::new() } else { t("The file is not there") });
-        }
-        if ui.button(t("Choose key...")).on_hover_text(t("A private key (.biprivatekey) made with DSUtils of DayZ Tools")).clicked() {
-            let start = key.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| app.settings.tools.dayz_tools.join("Bin").join("DsUtils"));
-            if let Some(f) = rfd::FileDialog::new().add_filter("BI private key", &["biprivatekey"]).set_directory(start).pick_file() {
-                app.settings.tools.sign_key = f;
+    row(ui, &t("Key"), |ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if !key.as_os_str().is_empty() && ui.small_button(icons::X).on_hover_text(t("Do not sign")).clicked() {
+                app.settings.tools.sign_key = Default::default();
                 changed = true;
             }
-        }
-        if !key.as_os_str().is_empty() && ui.small_button("✖").on_hover_text(t("Do not sign")).clicked() {
-            app.settings.tools.sign_key = Default::default();
-            changed = true;
-        }
+            if ui.button(t("Choose key...")).on_hover_text(t("A private key (.biprivatekey) made with DSUtils of DayZ Tools")).clicked() {
+                let start = key.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| app.settings.tools.dayz_tools.join("Bin").join("DsUtils"));
+                if let Some(f) = rfd::FileDialog::new().add_filter("BI private key", &["biprivatekey"]).set_directory(start).pick_file() {
+                    app.settings.tools.sign_key = f;
+                    changed = true;
+                }
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                if key.as_os_str().is_empty() {
+                    ui.weak(t("Not signed"));
+                } else {
+                    let ok = key.is_file();
+                    let shown = key.display().to_string();
+                    let lbl = ui.add(egui::Label::new(RichText::new(&shown).color(if ok { theme::pal().text } else { theme::pal().warn })).truncate());
+                    lbl.on_hover_text(if ok { shown } else { t("The file is not there") });
+                }
+            });
+        });
     });
     if !key.as_os_str().is_empty() {
         let public = dz_core::build::public_key(&key);
+        let pub_name = public.file_name().unwrap_or_default().to_string_lossy();
+        ui.add_space(2.0);
         if public.is_file() {
-            ui.weak(tf("Every PBO gets its .bisign; {0} goes into Keys of the mod for servers.", &[&public.file_name().unwrap_or_default().to_string_lossy()]));
+            let mut job = egui::text::LayoutJob::default();
+            job.append(icons::CHECK_CIRCLE, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: theme::pal().ok, ..Default::default() });
+            job.append(&tf("Every PBO gets its .bisign; {0} goes into Keys of the mod for servers.", &[&pub_name]), 5.0, egui::TextFormat { font_id: egui::FontId::proportional(11.5), color: theme::pal().text_dim, ..Default::default() });
+            ui.add(egui::Label::new(job).wrap());
         } else {
-            ui.colored_label(theme::pal().warn, tf("No {0} next to the key: servers need the public key to let the mod in.", &[&public.file_name().unwrap_or_default().to_string_lossy()]));
+            ui.add(egui::Label::new(RichText::new(icons::with(icons::WARNING, &tf("No {0} next to the key: servers need the public key to let the mod in.", &[&pub_name]))).small().color(theme::pal().warn)).wrap());
         }
     }
     if changed {
@@ -3778,7 +3865,6 @@ fn build_folders(app: &mut App, ui: &mut egui::Ui) {
     let root = app.settings.tools.work_drive.clone();
     let Some(doc) = &mut app.doc else { return };
     let id = doc.world.meta.map_id.clone();
-    ui.label(RichText::new(t("Also built into the mod")).strong());
     let before = doc.world.meta.build_folders.clone();
     let list = &mut doc.world.meta.build_folders;
     // Folders in the map's folder not listed yet, offered switched off.
@@ -3789,28 +3875,52 @@ fn build_folders(app: &mut App, ui: &mut egui::Ui) {
     }
     let mut remove = None;
     let mut warn = None;
-    for (i, b) in list.iter_mut().enumerate() {
-        ui.push_id(("build_folder", i), |ui| ui.horizontal(|ui| {
-            ui.checkbox(&mut b.enabled, "").on_hover_text(t("Build this folder"));
-            let missing = !root.join(&b.folder).is_dir();
-            let text = format!("{}.pbo  ←  {}", b.pbo_name(&id), b.folder);
-            ui.add(egui::Label::new(if missing { RichText::new(text).color(theme::pal().warn) } else { RichText::new(text) }).truncate()).on_hover_text(if missing { t("The folder is not on the work drive") } else { b.folder.clone() });
-            ui.checkbox(&mut b.binarize, t("Binarise")).on_hover_text(t("Off packs the files as they are, for models that are binarised already"));
-            if ui.small_button("✖").on_hover_text(t("Remove from the list")).clicked() { remove = Some(i); }
-        }));
+    if !list.is_empty() {
+        egui::Frame::new()
+            .fill(theme::pal().card)
+            .stroke(egui::Stroke::new(1.0_f32, theme::pal().border))
+            .corner_radius(4)
+            .inner_margin(egui::Margin::same(4))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                for (i, b) in list.iter_mut().enumerate() {
+                    let bg = if i % 2 == 1 { theme::pal().row_alt } else { Color32::TRANSPARENT };
+                    ui.push_id(("build_folder", i), |ui| {
+                        egui::Frame::new().fill(bg).corner_radius(2).inner_margin(egui::Margin::symmetric(5, 2)).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.checkbox(&mut b.enabled, "").on_hover_text(t("Build this folder"));
+                                let missing = !root.join(&b.folder).is_dir();
+                                let text = format!("{}.pbo  ←  {}", b.pbo_name(&id), b.folder);
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.small_button(icons::X).on_hover_text(t("Remove from the list")).clicked() { remove = Some(i); }
+                                    ui.checkbox(&mut b.binarize, t("Binarise")).on_hover_text(t("Off packs the files as they are, for models that are binarised already"));
+                                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                        let col = if missing { theme::pal().warn } else if b.enabled { theme::pal().text } else { theme::pal().text_dim };
+                                        ui.add(egui::Label::new(RichText::new(text).color(col)).truncate())
+                                            .on_hover_text(if missing { t("The folder is not on the work drive") } else { b.folder.clone() });
+                                    });
+                                });
+                            });
+                        });
+                    });
+                }
+            });
+        ui.add_space(4.0);
     }
     if let Some(i) = remove { list.remove(i); }
-    if ui.button(format!("+ {}", t("Add folder..."))).clicked() {
-        for dir in rfd::FileDialog::new().set_title(t("Add folder...")).set_directory(&root).pick_folders().unwrap_or_default() {
-            match dir.strip_prefix(&root) {
-                Ok(rel) => {
-                    let f = BuildFolder::new(&rel.to_string_lossy());
-                    if !f.folder.is_empty() && !list.iter().any(|b| b.folder.eq_ignore_ascii_case(&f.folder)) { list.push(f); }
+    ui.horizontal(|ui| {
+        if ui.button(icons::with(icons::FOLDER_SIMPLE_PLUS, &t("Add folder..."))).clicked() {
+            for dir in rfd::FileDialog::new().set_title(t("Add folder...")).set_directory(&root).pick_folders().unwrap_or_default() {
+                match dir.strip_prefix(&root) {
+                    Ok(rel) => {
+                        let f = BuildFolder::new(&rel.to_string_lossy());
+                        if !f.folder.is_empty() && !list.iter().any(|b| b.folder.eq_ignore_ascii_case(&f.folder)) { list.push(f); }
+                    }
+                    Err(_) => warn = Some(t("The folder has to be on the work drive")),
                 }
-                Err(_) => warn = Some(t("The folder has to be on the work drive")),
             }
         }
-    }
+    });
     about(ui, &t("Each folder becomes a PBO of its own, with its path on the work drive as the prefix, so models keep the paths the map uses."));
     if doc.world.meta.build_folders != before {
         // Folders only offered, not chosen, do not count as a change.
@@ -3822,102 +3932,254 @@ fn build_folders(app: &mut App, ui: &mut egui::Ui) {
     if let Some(w) = warn { app.warn(w); }
 }
 
-pub(crate) fn build_tab(app: &mut App, ui: &mut egui::Ui) {
-    ui.columns(2, |c| {
-        let ui = &mut c[0];
-        egui::ScrollArea::vertical().id_salt("build_steps").auto_shrink([false, false]).show(ui, |ui| {
-            let problems = app.settings.tools.check();
+/// Controls column of the Build tab: environment status, build actions and options in collapsible sections.
+fn build_controls(app: &mut App, ui: &mut egui::Ui) {
+    let problems = app.settings.tools.check();
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 6, bottom: 6 }).show(ui, |ui| {
+        let stroke = if problems.is_empty() { theme::pal().ok.gamma_multiply(0.55) } else { theme::pal().warn.gamma_multiply(0.75) };
+        theme::card(ui, stroke, |ui| {
             if problems.is_empty() {
-                ui.colored_label(theme::pal().ok, icons::with(icons::CHECK_CIRCLE, &t("DayZ Tools, game and work drive found")));
+                let mut job = egui::text::LayoutJob::default();
+                job.append(icons::CHECK_CIRCLE, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.5), color: theme::pal().ok, ..Default::default() });
+                job.append(&t("DayZ Tools, game and work drive found"), 6.0, egui::TextFormat { font_id: egui::FontId::proportional(12.5), color: theme::pal().text, ..Default::default() });
+                ui.add(egui::Label::new(job).wrap());
+            } else {
+                for p in &problems {
+                    ui.add(egui::Label::new(RichText::new(icons::with(icons::WARNING, p)).color(theme::pal().warn)).wrap());
+                }
             }
-            for p in problems { ui.colored_label(theme::pal().warn, p); }
-            ui.add_space(4.0);
-            let free = app.doc.is_some() && app.task.is_none();
-            // The steps in order, each with what it does; a later step does the earlier ones too.
-            let game = app.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some());
-            if game {
-                ui.label(RichText::new(t("Server objects")).strong());
-                server_objects_choice(app, ui);
-                server_objects_status(app, ui);
-                server_objects_summary(app, ui);
-                ui.add_space(6.0);
-            }
-            egui::Grid::new("build_steps_grid").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-                // A world of the game is not built: the placed objects go into the server mission.
-                let steps: &[(&str, &str, u8)] = if game {
-                    &[
-                        ("1. Write the mission", "Writes the server mission of this world with the placed objects, as chosen under Server objects.", 1),
-                        ("2. Write and play", "Writes the mission, then starts a server on it, and the game if chosen below.", 2),
-                    ]
-                } else {
-                    &[
-                        ("1. Export files", "Writes the terrain, surfaces, objects and config the PBO is made of.", 0),
-                        ("2. Build PBO", "Exports, then packs the map with DayZ Tools.", 1),
-                        ("3. Build and play", "Builds, then starts a server with the map, and the game if chosen below.", 2),
-                    ]
-                };
-                for &(name, what, k) in steps {
-                    let text = if k == 2 { RichText::new(icons::with(icons::PLAY, &t(name))).color(theme::pal().on_accent) } else { RichText::new(t(name)) };
-                    let button = if k == 2 { egui::Button::new(text).fill(theme::pal().accent) } else { egui::Button::new(text) };
-                    if ui.add_enabled(free, button.min_size(vec2(150.0, 0.0))).clicked() {
+        });
+    });
+
+    let free = app.doc.is_some() && app.task.is_none();
+    let game = app.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some());
+
+    section(ui, &icons::with(icons::HAMMER, &t("Build")), true, |ui| {
+        // The steps in order; a later step does the earlier ones too.
+        if game {
+            theme::button_columns(ui, 2, |c| {
+                let steps = [
+                    (icons::FLOPPY_DISK, "1. Write the mission", "Writes the server mission of this world with the placed objects, as chosen under Server objects.", 1u8),
+                    (icons::PLAY, "2. Write and play", "Writes the mission, then starts a server on it, and the game if chosen below.", 2u8),
+                ];
+                for (i, &(icon, name, what, k)) in steps.iter().enumerate() {
+                    let w = c[i].available_width();
+                    let label = icons::with(icon, &t(name));
+                    let button = if k == 2 {
+                        egui::Button::new(RichText::new(label).color(theme::pal().on_accent))
+                            .fill(theme::pal().accent)
+                            .stroke(egui::Stroke::NONE)
+                    } else {
+                        egui::Button::new(label)
+                    };
+                    if c[i].add_enabled(free, button.min_size(vec2(w, 28.0))).on_hover_text(t(what)).clicked() {
+                        match k { 1 => app.build(false), _ => app.build(true) }
+                    }
+                }
+            });
+        } else {
+            theme::button_columns(ui, 3, |c| {
+                let steps = [
+                    (icons::EXPORT, "1. Export files", "Writes the terrain, surfaces, objects and config the PBO is made of.", 0u8),
+                    (icons::PACKAGE, "2. Build PBO", "Exports, then packs the map with DayZ Tools.", 1u8),
+                    (icons::PLAY, "3. Build and play", "Builds, then starts a server with the map, and the game if chosen below.", 2u8),
+                ];
+                for (i, &(icon, name, what, k)) in steps.iter().enumerate() {
+                    let w = c[i].available_width();
+                    let label = icons::with(icon, &t(name));
+                    let button = if k == 2 {
+                        egui::Button::new(RichText::new(label).color(theme::pal().on_accent))
+                            .fill(theme::pal().accent)
+                            .stroke(egui::Stroke::NONE)
+                    } else {
+                        egui::Button::new(label)
+                    };
+                    if c[i].add_enabled(free, button.min_size(vec2(w, 28.0))).on_hover_text(t(what)).clicked() {
                         match k { 0 => app.export_map(false), 1 => app.build(false), _ => app.build(true) }
                     }
-                    ui.label(RichText::new(t(what)).small().color(theme::pal().text_dim));
-                    ui.end_row();
                 }
             });
-            ui.checkbox(&mut app.settings.check_before_build, t("Check the map before building")).on_hover_text(t("Errors, such as models or surface textures missing from the work drive, stop the build until they are fixed or you build anyway."));
-            if !game && app.doc.as_ref().is_some_and(|d| !d.world.road_net.edges.is_empty()) {
-                ui.checkbox(&mut app.settings.rebuild_roads_on_build, t("Rebuild generated roads"))
-                    .on_hover_text(t("Makes the models of generated roads, bridges, tunnels and railways fresh before packing. Leave off to pack the models already saved in the project, so an editor update does not change them on its own."));
+        }
+        ui.add_space(4.0);
+        theme::check_row(ui, &mut app.settings.check_before_build, t("Check the map before building"))
+            .on_hover_text(t("Errors, such as models or surface textures missing from the work drive, stop the build until they are fixed or you build anyway."));
+        if !game && app.doc.as_ref().is_some_and(|d| !d.world.road_net.edges.is_empty()) {
+            theme::check_row(ui, &mut app.settings.rebuild_roads_on_build, t("Rebuild generated roads"))
+                .on_hover_text(t("Makes the models of generated roads, bridges, tunnels and railways fresh before packing. Leave off to pack the models already saved in the project, so an editor update does not change them on its own."));
+        }
+        ui.add_space(4.0);
+        let folder = app.doc.as_ref().map(|d| app.settings.tools.work_drive.join(&d.world.meta.map_id));
+        let cols = if folder.is_some() { 3 } else { 2 };
+        theme::button_columns(ui, cols, |c| {
+            let w0 = c[0].available_width();
+            if c[0].add_enabled(free, egui::Button::new(icons::with(icons::LIST_CHECKS, &t("Check the map"))).min_size(vec2(w0, 24.0))).clicked() {
+                crate::map_check::run(app, None);
             }
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                if ui.add_enabled(free, egui::Button::new(icons::with(icons::LIST_CHECKS, &t("Check the map")))).clicked() { crate::map_check::run(app, None); }
-                if ui.add_enabled(free, egui::Button::new(t("Generate navmesh..."))).clicked() { app.generate_navmesh(); }
-                if let Some(d) = &app.doc {
-                    let folder = app.settings.tools.work_drive.join(&d.world.meta.map_id);
-                    if ui.button(icons::with(icons::FOLDER_OPEN, &t("Open map folder"))).clicked() { app.open_folder(&folder); }
-                }
-            });
-            ui.separator();
-            build_folders(app, ui);
-            ui.separator();
-            sign_key_row(app, ui);
-            ui.separator();
-            ui.label(RichText::new(t("Playing")).strong());
-            ui.checkbox(&mut app.settings.with_client, t("Start the game client too"));
-            ui.checkbox(&mut app.settings.use_player_start, t("Spawn at Player start"))
-                .on_hover_text(t("Teleports the player to the editor's Player start point on every join. Leave off to use the vanilla or mission spawn points."));
-            let mut mods: Vec<String> = app.settings.extra_mods.split(';').map(str::trim).filter(|m| !m.is_empty()).map(String::from).collect();
-            ui.label(tf("Additional mods ({0})", &[&mods.len().to_string()]));
-            let mut remove = None;
-            for (i, m) in mods.iter().enumerate() {
-                ui.push_id(("mod", i), |ui| ui.horizontal(|ui| {
-                    if ui.small_button("✖").clicked() { remove = Some(i); }
-                    ui.add(egui::Label::new(m).truncate());
-                }));
+            let w1 = c[1].available_width();
+            if c[1].add_enabled(free, egui::Button::new(icons::with(icons::PATH, &t("Generate navmesh..."))).min_size(vec2(w1, 24.0))).clicked() {
+                app.generate_navmesh();
             }
-            let mut changed = false;
-            if let Some(i) = remove { mods.remove(i); changed = true; }
-            if ui.button(format!("+ {}", t("Add mod folder"))).clicked() {
-                for dir in rfd::FileDialog::new().set_title(t("Add mod folder")).pick_folders().unwrap_or_default() {
-                    let path = dir.display().to_string();
-                    if !mods.contains(&path) { mods.push(path); changed = true; }
+            if let Some(dir) = folder {
+                let w2 = c[2].available_width();
+                if c[2].add(egui::Button::new(icons::with(icons::FOLDER_OPEN, &t("Open map folder"))).min_size(vec2(w2, 24.0))).clicked() {
+                    app.open_folder(&dir);
                 }
             }
-            if changed { app.settings.extra_mods = mods.join(";"); }
         });
-        let ui = &mut c[1];
+    });
+
+    if game {
+        section(ui, &icons::with(icons::CUBE, &t("Server objects")), true, |ui| {
+            server_objects_section(app, ui);
+        });
+    }
+
+    section(ui, &icons::with(icons::GAME_CONTROLLER, &t("Playing")), true, |ui| {
+        theme::check_row(ui, &mut app.settings.with_client, t("Start the game client too"));
+        theme::check_row(ui, &mut app.settings.use_player_start, t("Spawn at Player start"))
+            .on_hover_text(t("Teleports the player to the editor's Player start point on every join. Leave off to use the vanilla or mission spawn points."));
+        ui.add_space(4.0);
+        let mut mods: Vec<String> = app.settings.extra_mods.split(';').map(str::trim).filter(|m| !m.is_empty()).map(String::from).collect();
+        let mut changed = false;
         ui.horizontal(|ui| {
-            ui.label(RichText::new(t("Latest output")).strong());
-            if ui.small_button(t("Full log")).on_hover_text(t("The Output Log tab, with errors and warnings marked.")).clicked() { app.bottom = BottomTab::Output; }
+            ui.label(RichText::new(tf("Additional mods ({0})", &[&mods.len().to_string()])).color(theme::pal().label));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button(icons::with(icons::FOLDER_SIMPLE_PLUS, &t("Add mod folder"))).clicked() {
+                    for dir in rfd::FileDialog::new().set_title(t("Add mod folder")).pick_folders().unwrap_or_default() {
+                        let path = dir.display().to_string();
+                        if !mods.contains(&path) { mods.push(path); changed = true; }
+                    }
+                }
+            });
         });
-        egui::ScrollArea::vertical().id_salt("b").stick_to_bottom(true).auto_shrink([false, false]).show_rows(ui, 14.0, app.log.len(), |ui, range| {
-            for l in &app.log[range] {
-                let c = match l.level { 2 => theme::pal().error, 1 => theme::pal().warn, _ => theme::pal().text };
-                ui.label(RichText::new(&l.text).small().monospace().color(c));
+        if !mods.is_empty() {
+            let mut remove = None;
+            egui::Frame::new()
+                .fill(theme::pal().card)
+                .stroke(egui::Stroke::new(1.0_f32, theme::pal().border))
+                .corner_radius(4)
+                .inner_margin(egui::Margin::same(4))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    for (i, m) in mods.iter().enumerate() {
+                        let bg = if i % 2 == 1 { theme::pal().row_alt } else { Color32::TRANSPARENT };
+                        ui.push_id(("mod", i), |ui| {
+                            egui::Frame::new().fill(bg).corner_radius(2).inner_margin(egui::Margin::symmetric(5, 2)).show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(icons::FOLDER).color(theme::pal().text_dim));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if ui.small_button(icons::X).on_hover_text(t("Remove from the list")).clicked() { remove = Some(i); }
+                                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                            ui.add(egui::Label::new(m).truncate()).on_hover_text(m);
+                                        });
+                                    });
+                                });
+                            });
+                        });
+                    }
+                });
+            if let Some(i) = remove { mods.remove(i); changed = true; }
+        }
+        if changed { app.settings.extra_mods = mods.join(";"); }
+    });
+
+    section(ui, &icons::with(icons::PACKAGE, &t("Also built into the mod")), true, |ui| {
+        build_folders(app, ui);
+    });
+
+    section(ui, &icons::with(icons::SHIELD_CHECK, &t("Signing")), true, |ui| {
+        sign_key_row(app, ui);
+    });
+}
+
+/// Framed log output inside the Build tab.
+fn build_output_list(app: &mut App, ui: &mut egui::Ui, max_height: Option<f32>) {
+    egui::Frame::new()
+        .fill(theme::pal().field)
+        .stroke(egui::Stroke::new(1.0_f32, theme::pal().border))
+        .corner_radius(4)
+        .inner_margin(egui::Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            if app.log.is_empty() {
+                ui.set_min_size(vec2(ui.available_width(), max_height.unwrap_or(ui.available_height()).max(40.0)));
+                ui.centered_and_justified(|ui| {
+                    ui.label(RichText::new(t("No output yet.")).small().color(theme::pal().text_dim));
+                });
+                return;
             }
+            let mut scroll = egui::ScrollArea::vertical().id_salt("b").stick_to_bottom(true).auto_shrink([false, false]);
+            if let Some(h) = max_height { scroll = scroll.max_height(h); }
+            scroll.show_rows(ui, 15.0, app.log.len(), |ui, range| {
+                for l in &app.log[range] {
+                    let c = match l.level { 2 => theme::pal().error, 1 => theme::pal().warn, _ => theme::pal().text };
+                    ui.label(RichText::new(&l.text).small().monospace().color(c));
+                }
+            });
+        });
+}
+
+/// Right-hand output column of the Build tab.
+fn build_output_pane(app: &mut App, ui: &mut egui::Ui) {
+    let errors = app.log.iter().filter(|l| l.level >= 2).count();
+    let warnings = app.log.iter().filter(|l| l.level == 1).count();
+    egui::Frame::new().inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            let mut job = egui::text::LayoutJob::default();
+            job.append(icons::TERMINAL_WINDOW, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.5), color: theme::pal().text_dim, ..Default::default() });
+            job.append(&t("Latest output"), 6.0, egui::TextFormat { font_id: icons::strong(13.0), color: theme::pal().text_bright, ..Default::default() });
+            ui.label(job);
+            if errors > 0 {
+                ui.label(RichText::new(format!("{} {errors}", icons::X_CIRCLE)).small().color(theme::pal().error));
+            }
+            if warnings > 0 {
+                ui.label(RichText::new(format!("{} {warnings}", icons::WARNING)).small().color(theme::pal().warn));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button(t("Full log")).on_hover_text(t("The Output Log tab, with errors and warnings marked.")).clicked() {
+                    app.bottom = BottomTab::Output;
+                }
+            });
+        });
+        ui.add_space(4.0);
+        build_output_list(app, ui, None);
+    });
+}
+
+pub(crate) fn build_tab(app: &mut App, ui: &mut egui::Ui) {
+    let avail = ui.available_size();
+    if avail.x < 660.0 {
+        egui::ScrollArea::vertical().id_salt("build_steps").auto_shrink([false, false]).show(ui, |ui| {
+            build_controls(app, ui);
+            section(ui, &icons::with(icons::TERMINAL_WINDOW, &t("Latest output")), true, |ui| {
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button(t("Full log")).on_hover_text(t("The Output Log tab, with errors and warnings marked.")).clicked() {
+                            app.bottom = BottomTab::Output;
+                        }
+                    });
+                });
+                ui.add_space(2.0);
+                build_output_list(app, ui, Some(200.0));
+            });
+        });
+        return;
+    }
+    let gap = 1.0;
+    let left_w = ((avail.x - gap) * 0.56).clamp(380.0, 680.0).min(avail.x - 240.0);
+    let right_w = (avail.x - left_w - gap).max(180.0);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.allocate_ui_with_layout(vec2(left_w, avail.y), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+            ui.set_min_size(vec2(left_w, avail.y));
+            egui::ScrollArea::vertical().id_salt("build_steps").auto_shrink([false, false]).show(ui, |ui| {
+                build_controls(app, ui);
+            });
+        });
+        let (sep, _) = ui.allocate_exact_size(vec2(gap, avail.y), egui::Sense::hover());
+        ui.painter().rect_filled(sep, 0.0, theme::pal().strip);
+        ui.allocate_ui_with_layout(vec2(right_w, avail.y), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+            ui.set_min_size(vec2(right_w, avail.y));
+            build_output_pane(app, ui);
         });
     });
 }
