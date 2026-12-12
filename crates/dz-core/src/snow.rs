@@ -28,9 +28,11 @@
 //! * On slopes it gets thinner from 70% of the slope limit and is gone at the limit.
 //! * The depth is measured straight up. Open sides of the cover are closed by small walls, so it
 //!   cannot be seen through from the side.
-//! * Snow on glass (a texture with `glass` in its name) has an underside 1 cm over the glass,
-//!   facing down, so from inside a car or a glass hall the snow is seen through the windscreen or
-//!   the roof, not only from above.
+//! * Glass (a texture with `glass` in its name) holds snow only when nearly flat, up to
+//!   [`GLASS_SLOPE`] (a sunroof, a glass roof): on a windscreen the snow would be a stiff white
+//!   band with a straight edge, and from inside an opaque sheet however thin it is. Snow on glass
+//!   has an underside 1 cm over it, facing down, so from inside it is seen through the glass. Steep
+//!   glass still keeps snow off what is under it, so none falls on the seats.
 //! * The parts that doors move hold no snow, and none lies under them: the snow is a model of its
 //!   own and does not move with them, so it would be left in the air when a bonnet or a boot lid
 //!   opens (doors of wrecks may even be open from the start, `initOpened`). Which parts move is in
@@ -526,13 +528,18 @@ pub fn snow_mesh_under(surfaces: &Surfaces, cover: &[Tri], s: &SnowSettings, ste
     let corners = |i: usize, j: usize| [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
     let tan = s.max_slope.clamp(1.0, 89.0).to_radians().tan();
     let min_up = s.max_slope.clamp(1.0, 89.0).to_radians().cos();
+    // Glass holds snow only when nearly flat (a sunroof, a glass roof): on a windscreen it would
+    // be a stiff white band, opaque from inside however thin it is.
+    let glass_limit = GLASS_SLOPE.min(s.max_slope.clamp(1.0, 89.0));
+    let glass_up = glass_limit.to_radians().cos();
+    let glass_at = |k: usize| on_glass.get(k).copied().unwrap_or(false);
     // A cell holds snow when its corners lie on one surface that is not too steep.
     let (ccols, crows) = (cols - 1, rows - 1);
     let mut cell = vec![false; ccols * crows];
     for j in 0..crows {
         for i in 0..ccols {
             let c = corners(i, j);
-            if c.iter().any(|&k| h[k] == f32::NEG_INFINITY || hidden[k] || top.up[k] < min_up * 0.98) {
+            if c.iter().any(|&k| h[k] == f32::NEG_INFINITY || hidden[k] || top.up[k] < min_up * 0.98 || (glass_at(k) && top.up[k] < glass_up * 0.98)) {
                 continue;
             }
             let gx = (h[c[1]] - h[c[0]] + h[c[3]] - h[c[2]]) * 0.5 / step;
@@ -668,7 +675,12 @@ pub fn snow_mesh_under(surfaces: &Surfaces, cover: &[Tri], s: &SnowSettings, ste
         }
     }
     let slope_start = s.max_slope * 0.7;
-    let held: Vec<f32> = (0..cols * rows).map(|k| 1.0 - smoothstep(slope_start, s.max_slope, top.up[k].clamp(0.0, 1.0).acos().to_degrees())).collect();
+    let held: Vec<f32> = (0..cols * rows)
+        .map(|k| {
+            let slope = top.up[k].clamp(0.0, 1.0).acos().to_degrees();
+            if glass_at(k) { 1.0 - smoothstep(glass_limit * 0.7, glass_limit, slope) } else { 1.0 - smoothstep(slope_start, s.max_slope, slope) }
+        })
+        .collect();
     // How much a slope holds, evened out over half a metre: a narrow flat strip on a steep roof
     // holds no more than the roof round it.
     let held = blur(&held, h, cols, rows, (SLOPE_SPREAD / step).round() as usize);
@@ -867,6 +879,10 @@ pub fn snow_mesh_under(surfaces: &Surfaces, cover: &[Tri], s: &SnowSettings, ste
 /// Metres a part that moves may be under the surface snow would lie on and still keep snow off it
 /// (its edge on a wing, a lid lying in its frame).
 const MOVING_ON: f32 = 0.05;
+
+/// Degrees; steeper glass (a windscreen, a side window) holds no snow, flatter glass (a sunroof,
+/// a glass roof) does, up to the generator's own slope limit.
+const GLASS_SLOPE: f32 = 20.0;
 
 /// Metres the underside of the snow on glass is over the glass.
 const UNDERSIDE: f32 = 0.01;
@@ -1274,7 +1290,7 @@ pub fn model_name(map_id: &str, building: &str, g: &SnowGen) -> String {
 }
 
 /// Bumped when the way the cover is made changes, so models of earlier versions are made again.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 
 /// The class of a snow model in the config of its folder: `DZWE_Snow_<name of the model>`.
 /// A class name holds only letters, digits and `_`; some models of the game have a dot or a
@@ -1975,6 +1991,11 @@ mod tests {
             }
         }
         assert!(m.points.iter().any(|p| (p[1] - 1.0 - UNDERSIDE).abs() < 1e-4), "over the glass where the snow is deep");
+        // Steep glass (a windscreen at 45°) holds none, a steep roof of metal does.
+        let roof = vec![[[0.0, 0.0, 0.0], [3.0, 0.0, 0.0], [3.0, 1.5, 1.5]], [[0.0, 0.0, 0.0], [3.0, 1.5, 1.5], [0.0, 1.5, 1.5]]];
+        assert!(!snow_mesh(&roof, &s, 0.1).triangles.is_empty());
+        let screen = snow_mesh_under(&Surfaces { fixed: roof.clone(), glass: roof.clone(), moving: Vec::new() }, &[], &s, 0.1);
+        assert!(screen.triangles.is_empty(), "no band of snow on a windscreen");
         // The walked-on snow stays the top.
         let model = snow_model(&snow_lods_under(&Surfaces { fixed: car.clone(), glass: car[..2].to_vec(), moving: Vec::new() }, &[], &s), &look("Test", false, true));
         let road = model.lods.iter().find(|l| l.resolution == forest_core::mlod::LOD_ROADWAY).unwrap();

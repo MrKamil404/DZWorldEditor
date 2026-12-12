@@ -147,7 +147,8 @@ vanilla layers for you.
   instead (Sakhal is part of the Frostline DLC). Steps on the snow sound like steps on snow and
   leave the same puffs of snow as on Sakhal, on any map and with either texture. No stash can be
   dug in the snow on a roof. Run the generator again after you add buildings.
-  Snow on glass (a windscreen, a glass roof) is seen from inside too. Parts that open (the doors,
+  Glass gets snow only when it is nearly flat (a sunroof, a glass roof), and then it is seen
+  from inside too; windscreens and side windows stay clear. Parts that open (the doors,
   boot lid or bonnet of a wreck, as the game's config of the thing names them) get no snow, and
   none lies under them, so nothing is left hanging in the air when one is opened.
   To keep snow off some things, as with the satellite bake: turn off **Snow on its objects** in the
