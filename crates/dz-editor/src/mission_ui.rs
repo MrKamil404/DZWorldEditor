@@ -4937,7 +4937,7 @@ fn files_tab(app: &mut App, ui: &mut egui::Ui) {
     let (files, folders) = {
         let m = mission(app).unwrap();
         let files: Vec<(String, &'static str, bool, u64)> = m.files.iter().map(|(k, f)| {
-            let kind = match f.data { mission::FileData::Xml(_) => "XML", mission::FileData::Json(_) => "JSON", mission::FileData::Text(_) => "TXT", mission::FileData::AreaFlags(_) => "MAP", mission::FileData::Disk => "—" };
+            let kind = match f.data { mission::FileData::Xml(_) => "XML", mission::FileData::Json(_) => "JSON", mission::FileData::Text(_) => "TXT", mission::FileData::AreaFlags(_) => "MAP", mission::FileData::Bytes(_) => "BIN", mission::FileData::Disk => "—" };
             (k.clone(), kind, f.dirty, f.origin.as_ref().and_then(|o| o.metadata().ok()).map(|m| m.len()).unwrap_or(0))
         }).collect();
         (files, mission::ce::ce_folders(m))
@@ -5072,7 +5072,7 @@ fn files_tab(app: &mut App, ui: &mut egui::Ui) {
             return;
         }
         ui.add_space(4.0);
-        let kind = mission(app).and_then(|m| m.files.get(&k)).map(|f| match f.data { mission::FileData::Xml(_) => 0, mission::FileData::Json(_) => 1, mission::FileData::Text(_) => 2, mission::FileData::AreaFlags(_) => 3, mission::FileData::Disk => 4 }).unwrap_or(4);
+        let kind = mission(app).and_then(|m| m.files.get(&k)).map(|f| match f.data { mission::FileData::Xml(_) => 0, mission::FileData::Json(_) => 1, mission::FileData::Text(_) => 2, mission::FileData::AreaFlags(_) => 3, mission::FileData::Bytes(_) | mission::FileData::Disk => 4 }).unwrap_or(4);
         match kind {
             0 => element_list(app, ui, &k, &[], 180.0),
             1 => json_file_ui(app, ui, &k),

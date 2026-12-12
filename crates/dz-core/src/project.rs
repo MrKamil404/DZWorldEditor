@@ -500,7 +500,7 @@ mod tests {
         let text = std::fs::read_to_string(d.path().join("project.dzwe")).unwrap();
         assert!(!text.contains("game_map") && !text.contains("\"game\""), "{text}");
         // On a game world: plain fields of a struct, which older versions leave out.
-        w.meta.game_map = Some(crate::game_map::GameMap { world: "chernarusplus".into(), wrp: r"DZ\worlds\chernarusplus\world\ChernarusPlus.wrp".into(), server: crate::game_map::ServerObjects::DayzEditor });
+        w.meta.game_map = Some(crate::game_map::GameMap { world: "chernarusplus".into(), wrp: r"DZ\worlds\chernarusplus\world\ChernarusPlus.wrp".into(), server: crate::game_map::ServerObjects::DayzEditor, dze_binary: false });
         crate::game_map::lock_game_layers(&mut w);
         let hidden = crate::game_map::hidden_layer(&mut w);
         save(&w, d.path(), SaveParts::ALL).unwrap();
@@ -512,6 +512,10 @@ mod tests {
         // Written before the server's way could be chosen: the Object Spawner.
         let old: crate::game_map::GameMap = serde_json::from_str(r#"{"world": "enoch", "wrp": "x"}"#).unwrap();
         assert_eq!(old.server, crate::game_map::ServerObjects::ObjectSpawner);
+        assert!(!old.dze_binary);
+        // The binary choice is a plain bool beside them, which older versions skip.
+        let with = serde_json::to_value(crate::game_map::GameMap { dze_binary: true, ..old }).unwrap();
+        assert_eq!(with["dze_binary"], true);
     }
 
     #[test]

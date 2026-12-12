@@ -16,7 +16,8 @@
 //!
 //! The other way is the DayZ Editor Loader mod (with the Dabs Framework under it, both on the
 //! server and, to hide things, on the players' game too). Read from its scripts:
-//! * it reads every `.dze` file in `$mission:\EditorFiles` when the mission starts;
+//! * it reads every `.dze` file in `$mission:\EditorFiles` and its folders (five deep) when the
+//!   mission starts, JSON or binary (see `dayz_editor`), leaving out objects marked `EditorOnly`;
 //! * it places `EditorObjects` by their `Type`: a P3D path through `CreateStaticObjectUsingP3D`
 //!   (any model, not only plants and rocks), anything else as a class;
 //! * it hides each of `EditorHiddenObjects` (`Type`, `ModelName`, `Position`, `Flags`): the
@@ -48,6 +49,10 @@ pub struct GameMap {
     /// How the server puts the objects of the project on the map.
     #[serde(default)]
     pub server: ServerObjects,
+    /// The DayZ Editor file goes to the server in the binary form the DayZ Editor saves, not
+    /// as JSON. The Loader reads both.
+    #[serde(default)]
+    pub dze_binary: bool,
 }
 
 /// How the server puts the objects of a project on a world of the game.
@@ -165,7 +170,7 @@ pub fn open(game: &GameWorld, work_drive: &Path, db: &ModelDb, job: &Job) -> Res
         _ => w.meta.config.base.clone(),
     };
     let rel = game.wrp.strip_prefix(work_drive).unwrap_or(&game.wrp).to_string_lossy().replace('/', "\\");
-    w.meta.game_map = Some(GameMap { world: game.world.clone(), wrp: rel, server: ServerObjects::default() });
+    w.meta.game_map = Some(GameMap { world: game.world.clone(), wrp: rel, server: ServerObjects::default(), dze_binary: false });
     w.meta.spawn = [w.meta.size_m() * 0.5; 2];
     lock_game_layers(&mut w);
     Ok(w)
@@ -438,8 +443,10 @@ pub fn add_server_objects(m: &mut Mission, w: &World, db: &ModelDb, classes: Opt
         }
         ServerObjects::DayzEditor => {
             let objects = placed(w);
-            let text = crate::dayz_editor::write_dze(w, db, &objects, &hidden, classes)?;
-            m.put(DZE_FILE, FileData::Text(TextDoc { text, crlf: false, bom: false }));
+            let binary = w.meta.game_map.as_ref().is_some_and(|g| g.dze_binary);
+            let bytes = crate::dayz_editor::write_dze(w, db, &objects, &hidden, false, binary, classes)?;
+            let data = if binary { FileData::Bytes(bytes) } else { FileData::Text(TextDoc { text: String::from_utf8(bytes)?, crlf: false, bom: false }) };
+            m.put(DZE_FILE, data);
             remove_spawner(m);
             Ok(ServerFiles { file: DZE_FILE, placed: objects.len(), hidden: hidden.len(), not_hidden: 0 })
         }
@@ -449,14 +456,38 @@ pub fn add_server_objects(m: &mut Mission, w: &World, db: &ModelDb, classes: Opt
 /// Takes the project's Object Spawner file out of the mission and of `cfggameplay.json`.
 fn remove_spawner(m: &mut Mission) {
     m.remove(SPAWNER_FILE);
-    let listed = m.json_mut("cfggameplay.json").and_then(|d| d.value.pointer_mut("/WorldsData/objectSpawnersArr")).and_then(|v| v.as_array_mut()).is_some_and(|list| {
-        let n = list.len();
-        list.retain(|v| !v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(SPAWNER_FILE)));
-        list.len() != n
-    });
-    if listed {
-        m.touch("cfggameplay.json");
+    let _ = list_spawner(m, false);
+}
+
+/// Lists the project's Object Spawner file in `objectSpawnersArr` of `cfggameplay.json`, or
+/// takes it off the list; the mission gets `cfggameplay.json` from the game when it has none and
+/// the file is to be listed. Gives whether the list changed.
+fn list_spawner(m: &mut Mission, listed: bool) -> Result<bool> {
+    let ours = |v: &serde_json::Value| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(SPAWNER_FILE));
+    if !listed {
+        let changed = m.json_mut("cfggameplay.json").and_then(|d| d.value.pointer_mut("/WorldsData/objectSpawnersArr")).and_then(|v| v.as_array_mut()).is_some_and(|list| {
+            let n = list.len();
+            list.retain(|v| !ours(v));
+            list.len() != n
+        });
+        if changed {
+            m.touch("cfggameplay.json");
+        }
+        return Ok(changed);
     }
+    if m.json("cfggameplay.json").is_none() {
+        m.put("cfggameplay.json", FileData::Json(JsonDoc::new(crate::mission::templates::gameplay_json())));
+    }
+    let doc = m.json_mut("cfggameplay.json").context("cfggameplay.json")?;
+    let worlds = doc.value.as_object_mut().context("cfggameplay.json is not a JSON object")?.entry("WorldsData").or_insert_with(|| serde_json::json!({}));
+    let list = worlds.as_object_mut().context("WorldsData of cfggameplay.json is not a JSON object")?.entry("objectSpawnersArr").or_insert_with(|| serde_json::json!([]));
+    let list = list.as_array_mut().context("objectSpawnersArr of cfggameplay.json is not a list")?;
+    if list.iter().any(ours) {
+        return Ok(false);
+    }
+    list.push(SPAWNER_FILE.into());
+    m.touch("cfggameplay.json");
+    Ok(true)
 }
 
 /// The mods the DayZ Editor Loader needs, found among the mods of DayZ (`!Workshop` and the
@@ -499,17 +530,7 @@ impl LoaderMods {
 /// the mission gets from the game when it has none.
 pub fn add_spawner(m: &mut Mission, json: &str) -> Result<()> {
     m.put(SPAWNER_FILE, FileData::Json(JsonDoc::parse(json.as_bytes())?));
-    if m.json("cfggameplay.json").is_none() {
-        m.put("cfggameplay.json", FileData::Json(JsonDoc::new(crate::mission::templates::gameplay_json())));
-    }
-    let doc = m.json_mut("cfggameplay.json").context("cfggameplay.json")?;
-    let worlds = doc.value.as_object_mut().context("cfggameplay.json is not a JSON object")?.entry("WorldsData").or_insert_with(|| serde_json::json!({}));
-    let list = worlds.as_object_mut().context("WorldsData of cfggameplay.json is not a JSON object")?.entry("objectSpawnersArr").or_insert_with(|| serde_json::json!([]));
-    let list = list.as_array_mut().context("objectSpawnersArr of cfggameplay.json is not a list")?;
-    if !list.iter().any(|v| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(SPAWNER_FILE))) {
-        list.push(SPAWNER_FILE.into());
-    }
-    m.touch("cfggameplay.json");
+    list_spawner(m, true)?;
     Ok(())
 }
 
@@ -520,9 +541,34 @@ pub fn game_mission(paths: &crate::build::ToolPaths, world: &str) -> Option<Path
     [Some(paths.dayz.join("mpmissions")), server].into_iter().flatten().map(|d| d.join(&name)).find(|d| d.join("init.c").is_file())
 }
 
-/// Writes the test mission of a project on a game world: the project's own mission, or the
-/// game's, with the objects of the project. Gives the mission folder and what it got.
-pub fn write_mission(w: &World, paths: &crate::build::ToolPaths, db: &ModelDb, classes: Option<&ClassIndex>, job: &Job) -> Result<(PathBuf, ServerFiles)> {
+/// The files of a mission that take the objects of a project to the server.
+pub const SERVER_FILES: [&str; 3] = [SPAWNER_FILE, DZE_FILE, "cfggameplay.json"];
+
+/// Takes the files with the objects of the project from `from`, a copy of the project's mission
+/// they were put into ([`add_server_objects`]), into the project's mission `to`: what changed,
+/// came or went. Of `cfggameplay.json` only the listing of the Object Spawner file is taken,
+/// so what was changed in it meanwhile stays. Gives the files that changed, to be saved.
+pub fn copy_server_files(from: &Mission, to: &mut Mission) -> Result<Vec<&'static str>> {
+    let mut changed = Vec::new();
+    for rel in [SPAWNER_FILE, DZE_FILE] {
+        match (from.file(rel), to.file(rel)) {
+            // Read back from the project, a file is in another form than when made.
+            (Some(f), Some(t)) if f.data == t.data || f.bytes().ok() == t.bytes().ok() => continue,
+            (Some(f), _) => to.put(rel, f.data.clone()),
+            (None, Some(_)) => drop(to.remove(rel)),
+            (None, None) => continue,
+        }
+        changed.push(rel);
+    }
+    if list_spawner(to, from.file(SPAWNER_FILE).is_some())? {
+        changed.push("cfggameplay.json");
+    }
+    Ok(changed)
+}
+
+/// The mission of a project on a game world with the objects of the project, as the server gets
+/// it: the project's own mission, or the game's when the project has none.
+fn mission_with_objects(w: &World, paths: &crate::build::ToolPaths, db: &ModelDb, classes: Option<&ClassIndex>, job: &Job) -> Result<(Mission, ServerFiles)> {
     let game = w.meta.game_map.as_ref().context("The project is not on a world of the game")?;
     let mut m = match &w.mission {
         Some(m) => (**m).clone(),
@@ -533,6 +579,16 @@ pub fn write_mission(w: &World, paths: &crate::build::ToolPaths, db: &ModelDb, c
         }
     };
     let files = add_server_objects(&mut m, w, db, classes)?;
+    Ok((m, files))
+}
+
+/// Writes the test mission of a project on a game world: the project's own mission, or the
+/// game's, with the objects of the project. Gives the mission folder, what it got and the
+/// mission itself, whose files with the objects go into the project's mission too
+/// ([`copy_server_files`]).
+pub fn write_mission(w: &World, paths: &crate::build::ToolPaths, db: &ModelDb, classes: Option<&ClassIndex>, job: &Job) -> Result<(PathBuf, ServerFiles, Mission)> {
+    let game = w.meta.game_map.as_ref().context("The project is not on a world of the game")?;
+    let (mut m, files) = mission_with_objects(w, paths, db, classes, job)?;
     let target = paths.dayz.join("mpmissions").join(format!("dayzOffline.{}", game.world));
     m.write(&target, false, false)?;
     // The file of the other way, from an earlier build, goes.
@@ -542,7 +598,7 @@ pub fn write_mission(w: &World, paths: &crate::build::ToolPaths, db: &ModelDb, c
             std::fs::remove_file(&p).with_context(|| p.display().to_string())?;
         }
     }
-    Ok((target, files))
+    Ok((target, files, m))
 }
 
 #[cfg(test)]
@@ -584,6 +640,53 @@ mod tests {
     }
 
     #[test]
+    fn the_files_with_the_objects_are_kept_in_the_project_mission() {
+        let mut w = world();
+        let db = ModelDb::new(std::env::temp_dir().join("dzwe-no-models"));
+        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: String::new(), server: ServerObjects::ObjectSpawner, dze_binary: false });
+        let dir = std::env::temp_dir().join(format!("dzwe-project-mission-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("cfggameplay.json"), br#"{"version": 1, "WorldsData": {"objectSpawnersArr": ["mine.json"]}}"#).unwrap();
+        let mut project = Mission::load(&dir).unwrap();
+
+        // Build puts the objects into a copy; meanwhile the project's cfggameplay.json changes.
+        let mut built = project.clone();
+        add_server_objects(&mut built, &w, &db, None).unwrap();
+        project.json_mut("cfggameplay.json").unwrap().value["version"] = 2.into();
+        let changed = copy_server_files(&built, &mut project).unwrap();
+        assert_eq!(changed, [SPAWNER_FILE, "cfggameplay.json"]);
+        let gameplay = &project.json("cfggameplay.json").unwrap().value;
+        assert_eq!((gameplay["version"].clone(), gameplay["WorldsData"]["objectSpawnersArr"].clone()), (2.into(), serde_json::json!(["mine.json", SPAWNER_FILE])));
+        project.write_files(&dir, &SERVER_FILES).unwrap();
+        assert!(dir.join(SPAWNER_FILE).is_file() && !project.is_dirty());
+        // A second build with nothing new changes nothing.
+        assert!(copy_server_files(&built, &mut project).unwrap().is_empty());
+
+        // The DayZ Editor way: the .dze comes, the spawner file goes from the list and the folder.
+        w.meta.game_map.as_mut().unwrap().server = ServerObjects::DayzEditor;
+        let mut built = project.clone();
+        add_server_objects(&mut built, &w, &db, None).unwrap();
+        assert_eq!(copy_server_files(&built, &mut project).unwrap(), [SPAWNER_FILE, DZE_FILE, "cfggameplay.json"]);
+        project.write_files(&dir, &SERVER_FILES).unwrap();
+        assert!(!dir.join(SPAWNER_FILE).exists() && dir.join(DZE_FILE).is_file() && !project.is_dirty());
+        let on_disk: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("cfggameplay.json")).unwrap()).unwrap();
+        assert_eq!(on_disk["WorldsData"]["objectSpawnersArr"], serde_json::json!(["mine.json"]));
+
+        // In binary form; read back from the folder it is the same and is not written again.
+        w.meta.game_map.as_mut().unwrap().dze_binary = true;
+        let mut built = project.clone();
+        add_server_objects(&mut built, &w, &db, None).unwrap();
+        assert!(matches!(built.file(DZE_FILE).unwrap().data, FileData::Bytes(_)));
+        assert_eq!(copy_server_files(&built, &mut project).unwrap(), [DZE_FILE]);
+        project.write_files(&dir, &SERVER_FILES).unwrap();
+        assert!(std::fs::read(dir.join(DZE_FILE)).unwrap().starts_with(b"\x0c\0\0\0EditorBinned"));
+        let mut reopened = Mission::load(&dir).unwrap();
+        assert!(copy_server_files(&built, &mut reopened).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn hidden_objects_of_the_game_go_into_the_dze_and_can_come_back() {
         let mut w = world();
         lock_game_layers(&mut w);
@@ -605,7 +708,7 @@ mod tests {
         assert_eq!((list[0].model.as_str(), list[0].position[0], list[0].position[2]), (r"dz\plants\tree\t_a.p3d", 10.0, 10.0));
 
         // The DayZ Editor way: one file that places and hides; an earlier spawner file goes.
-        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: String::new(), server: ServerObjects::DayzEditor });
+        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: String::new(), server: ServerObjects::DayzEditor, dze_binary: false });
         let mut mission = Mission::default();
         add_spawner(&mut mission, r#"{"Objects": []}"#).unwrap();
         let files = add_server_objects(&mut mission, &w, &db, None).unwrap();
@@ -701,7 +804,7 @@ mod tests {
         ).unwrap();
         let mut w = world();
         w.meta.map_id = "DZWE_enoch".into();
-        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: r"DZ\worlds\enoch\world\enoch.wrp".into(), server: ServerObjects::ObjectSpawner });
+        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: r"DZ\worlds\enoch\world\enoch.wrp".into(), server: ServerObjects::ObjectSpawner, dze_binary: false });
         // Matching vanilla holes produces no mod folder.
         w.holes.insert([10, 20]);
         assert!(!write_holes(&w, d.path()).unwrap());

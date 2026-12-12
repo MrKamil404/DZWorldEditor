@@ -75,6 +75,8 @@ pub enum FileData {
     Json(JsonDoc),
     Text(TextDoc),
     AreaFlags(AreaFlags),
+    /// Made by the editor and not text, as a binary DayZ Editor file.
+    Bytes(Vec<u8>),
     /// Not read: copied from `origin` as it is.
     Disk,
 }
@@ -104,6 +106,7 @@ impl MissionFile {
             FileData::Json(d) => d.to_bytes(),
             FileData::Text(d) => d.to_bytes(),
             FileData::AreaFlags(a) => a.to_bytes(),
+            FileData::Bytes(b) => b.clone(),
             FileData::Disk => {
                 let o = self.origin.as_ref().context("A mission file has no source")?;
                 std::fs::read(o).with_context(|| o.display().to_string())?
@@ -117,6 +120,7 @@ impl MissionFile {
             FileData::Json(d) => d.to_bytes(),
             FileData::Text(d) => d.to_bytes(),
             FileData::AreaFlags(a) => a.to_bytes(),
+            FileData::Bytes(b) => b.clone(),
             FileData::Disk => return None,
         })
     }
@@ -344,6 +348,39 @@ impl Mission {
         Ok(written)
     }
 
+    /// Saves only these files of the mission into `dir`, where it lives (the project's mission
+    /// folder): those changed are written, those removed are deleted.
+    pub fn write_files(&mut self, dir: &Path, rels: &[&str]) -> Result<Vec<PathBuf>> {
+        let mut written = Vec::new();
+        for rel in rels {
+            match self.key(rel) {
+                Some(k) => {
+                    let f = self.files.get_mut(&k).expect("a key of the mission");
+                    let to = dir.join(&k);
+                    if !f.dirty && f.origin.as_ref().is_some_and(|o| same_file(o, &to)) {
+                        continue;
+                    }
+                    if let Some(parent) = to.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    crate::fsutil::atomic_write(&to, &f.bytes()?)?;
+                    f.origin = Some(to.clone());
+                    f.dirty = false;
+                    written.push(to);
+                }
+                None => {
+                    let want = rel.replace('\\', "/").to_ascii_lowercase();
+                    let Some(i) = self.removed.iter().position(|r| r.to_ascii_lowercase() == want) else { continue };
+                    let p = dir.join(self.removed.remove(i));
+                    if p.is_file() {
+                        std::fs::remove_file(&p).with_context(|| p.display().to_string())?;
+                    }
+                }
+            }
+        }
+        Ok(written)
+    }
+
     // ------------------------------------------------------------ files of the economy
 
     /// Files `cfgeconomycore.xml` adds of a type (`types`, `events`, `spawnabletypes`, ...),
@@ -496,6 +533,7 @@ impl MissionEdit {
                 FileData::AreaFlags(a) => a.usage.len() + a.value.len(),
                 FileData::Text(t) => t.text.len(),
                 FileData::Json(_) => 4096,
+                FileData::Bytes(b) => b.len(),
                 FileData::Disk => 64,
             }).unwrap_or(32),
             MissionEdit::Flags { values, .. } => values.len() * 4,

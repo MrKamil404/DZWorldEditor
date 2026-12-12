@@ -1244,6 +1244,11 @@
   "pl": "Binaryzuj",
   "ru": "Бинаризовать"
  },
+ "Binary, as the DayZ Editor saves": {
+  "de": "Binär, wie der DayZ Editor speichert",
+  "pl": "Binarnie, tak jak zapisuje DayZ Editor",
+  "ru": "Двоичный, как сохраняет DayZ Editor"
+ },
  "Black": {
   "de": "Schwarz",
   "pl": "Czarny",
@@ -1543,6 +1548,11 @@
   "de": "Freie Software unter der GNU GPL Version 3, ohne Gewährleistung.",
   "pl": "Wolne oprogramowanie na licencji GNU GPL w wersji 3, bez żadnej gwarancji.",
   "ru": "Свободная программа под лицензией GNU GPL версии 3, без каких-либо гарантий."
+ },
+ "Half the size of JSON, and the DayZ Editor reads all of it. The DayZ Editor Loader reads both; JSON can be read and changed in a text editor.": {
+  "de": "Halb so groß wie JSON, und der DayZ Editor liest alles davon. Der DayZ Editor Loader liest beides; JSON lässt sich in einem Texteditor lesen und ändern.",
+  "pl": "Połowa rozmiaru JSON, a DayZ Editor wczytuje całość. DayZ Editor Loader czyta oba; JSON można czytać i zmieniać w edytorze tekstu.",
+  "ru": "Вдвое меньше JSON, и DayZ Editor читает его полностью. DayZ Editor Loader читает оба; JSON можно читать и менять в текстовом редакторе."
  },
  "Hidden objects of the game": {
   "de": "Ausgeblendete Objekte des Spiels",
@@ -6474,6 +6484,11 @@
   "pl": "Edytor nie wie, czy ostatni build mapy ma Twoje najnowsze zmiany.",
   "ru": "Редактор не может определить, есть ли в последней сборке карты ваши последние изменения."
  },
+ "The files with the objects of the project are saved in the mission of the project: {0}": {
+  "de": "Die Dateien mit den Objekten des Projekts sind in der Mission des Projekts gespeichert: {0}",
+  "pl": "Pliki z obiektami projektu są zapisane w misji projektu: {0}",
+  "ru": "Файлы с объектами проекта сохранены в миссии проекта: {0}"
+ },
  "The game starts on the last build of the map. Only the mission is written.": {
   "de": "Das Spiel startet mit dem letzten Build der Karte. Nur die Mission wird geschrieben.",
   "pl": "Gra startuje na ostatnim buildzie mapy. Zapisywana jest tylko misja.",
@@ -6508,6 +6523,11 @@
   "de": "Die Zahl rechts gilt für den Boden unter dem Mauszeiger.",
   "pl": "Liczba po prawej to grunt pod kursorem.",
   "ru": "Число справа — земля под курсором."
+ },
+ "The project has no mission of its own, so the files with its objects are only in the test mission. Make a mission for the project in the mission editor to keep them in the project.": {
+  "de": "Das Projekt hat keine eigene Mission, daher sind die Dateien mit seinen Objekten nur in der Testmission. Erstelle im Missionseditor eine Mission für das Projekt, um sie im Projekt zu behalten.",
+  "pl": "Projekt nie ma własnej misji, więc pliki z jego obiektami są tylko w misji testowej. Utwórz misję projektu w edytorze misji, aby trzymać je w projekcie.",
+  "ru": "У проекта нет своей миссии, поэтому файлы с его объектами есть только в тестовой миссии. Создайте миссию проекта в редакторе миссий, чтобы хранить их в проекте."
  },
  "The server hides this object of the game, with the DayZ Editor Loader (Build > Server objects). It goes to the layer of hidden objects of the game.": {
   "de": "Der Server blendet dieses Objekt des Spiels mit dem DayZ Editor Loader aus (Build > Server objects). Es kommt in die Ebene der ausgeblendeten Objekte des Spiels.",
