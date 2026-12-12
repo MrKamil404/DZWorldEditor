@@ -60,10 +60,13 @@ pub enum Lies {
     Solid,
 }
 
+type LoadedModel = (MeshData, Option<Arc<crate::viewport::PickMesh>>);
+
 pub struct ModelLoader {
     queue: Arc<Queue<Job>>,
-    done: Receiver<(u64, Option<MeshData>, (u32, u8))>,
+    done: Receiver<(u64, Option<LoadedModel>, (u32, u8))>,
     state: HashSet<(u32, u8)>,
+    pick_built: Arc<Mutex<HashSet<u32>>>,
     generation: Arc<std::sync::atomic::AtomicU64>,
     /// Largest side of the textures the workers load.
     texture_limit: Arc<std::sync::atomic::AtomicU32>,
@@ -132,7 +135,7 @@ fn from_model3d(mesh: &model3d::ModelMesh, center: [f32; 3], key: (u32, u8), wit
         vertices.extend_from_slice(&[v.pos[0] + center[0], v.pos[1] + center[1], v.pos[2] + center[2], v.normal[0], v.normal[1], v.normal[2], v.uv[0], v.uv[1], v.uv2[0], v.uv2[1]]);
     }
     let batches = mesh.batches.iter().map(|b| (b.first_index, b.index_count, b.texture, b.shading)).collect();
-    let textures = mesh.textures.iter().zip(&mesh.texture_names).map(|(t, n)| (n.clone(), t.width, t.height, t.rgba.clone())).collect();
+    let textures = mesh.textures.iter().zip(&mesh.texture_names).map(|(t, n)| (n.clone(), t.width, t.height, if t.raw.is_some() { Vec::new() } else { t.rgba.clone() })).collect();
     let raw = mesh.textures.iter().map(|t| t.raw.clone()).collect();
     let mut impostor_fit = [0.0; 3];
     let impostor = with_impostor.then(|| {
@@ -238,9 +241,10 @@ fn from_surfaces(m: &dayz_road_tool::mesh3d::ModelMesh, file: &Path, root: &Path
         let tex = cache.texture(&s.texture, file).map(|t| {
             let lower = s.texture.to_ascii_lowercase();
             let in_memory = maps.texture_names.iter().any(|n| n == &lower);
-            textures.push((lower, t.width, t.height, t.rgba.clone()));
             // The cache keeps a small copy; the card takes the file's own mipmaps (skip disk lookup for in-memory textures).
-            raw.push(if in_memory { None } else { cached_raw_paa(root, &s.texture, texture_limit) });
+            let raw_paa = if in_memory { None } else { cached_raw_paa(root, &s.texture, texture_limit) };
+            textures.push((lower, t.width, t.height, if raw_paa.is_some() { Vec::new() } else { t.rgba.clone() }));
+            raw.push(raw_paa);
             textures.len() - 1
         });
         let shading = *shading_of.entry(s.material.to_ascii_lowercase()).or_insert_with(|| {
@@ -272,9 +276,10 @@ impl ModelLoader {
         let (tx, done) = channel();
         let generation = Arc::new(std::sync::atomic::AtomicU64::new(1));
         let texture_limit = Arc::new(std::sync::atomic::AtomicU32::new(2048));
+        let pick_built: Arc<Mutex<HashSet<u32>>> = Arc::new(Mutex::new(HashSet::new()));
         let cache = dayz_road_tool::mesh3d::Cache::default();
         for _ in 0..std::thread::available_parallelism().map(|n| n.get().clamp(2, 6)).unwrap_or(3) {
-            let (q, tx, db, ctx, gens, cache, limit) = (queue.clone(), tx.clone(), db.clone(), ctx.clone(), generation.clone(), cache.clone(), texture_limit.clone());
+            let (q, tx, db, ctx, gens, cache, limit, pick_built) = (queue.clone(), tx.clone(), db.clone(), ctx.clone(), generation.clone(), cache.clone(), texture_limit.clone(), pick_built.clone());
             std::thread::spawn(move || loop {
                 let job = q.pop();
                 if job.generation != gens.load(std::sync::atomic::Ordering::Relaxed) {
@@ -290,17 +295,31 @@ impl ModelLoader {
                         generated_road(m, db.root(), &cache, job.key, limit, &Made { maps: &job.textures, materials: &job.materials }, job.lies)
                     }
                     None => load(&db, &job.path, job.key, &cache, limit),
-                };
+                }
+                .map(|m| {
+                    let want_pick = m.key.1 == LOD_NEAR || !pick_built.lock().unwrap().contains(&m.key.0);
+                    let pick = if want_pick {
+                        let built = crate::viewport::build_pick_mesh(&m);
+                        if built.is_some() {
+                            pick_built.lock().unwrap().insert(m.key.0);
+                        }
+                        built
+                    } else {
+                        None
+                    };
+                    (m, pick)
+                });
                 let _: Result<(), _> = tx.send((job.generation, result, job.key));
                 ctx.request_repaint();
             });
         }
-        Self { queue, done, state: HashSet::new(), generation, texture_limit, pending: 0 }
+        Self { queue, done, state: HashSet::new(), pick_built, generation, texture_limit, pending: 0 }
     }
     /// Forget everything; used when another project is opened.
     pub fn reset(&mut self) {
         self.generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.state.clear();
+        self.pick_built.lock().unwrap().clear();
         self.pending = 0;
     }
     /// Largest side of the textures of the models loaded from now on.
@@ -324,17 +343,17 @@ impl ModelLoader {
     pub fn forget(&mut self, key: (u32, u8)) {
         self.state.remove(&key);
     }
-    pub fn poll(&mut self, mut f: impl FnMut(MeshData)) {
+    pub fn poll(&mut self, mut f: impl FnMut(MeshData, Option<Arc<crate::viewport::PickMesh>>)) {
         let current = self.generation.load(std::sync::atomic::Ordering::Relaxed);
-        while let Ok((generation, mesh, _)) = self.done.try_recv() {
+        while let Ok((generation, loaded, _)) = self.done.try_recv() {
             if generation != current {
                 continue;
             }
             self.pending = self.pending.saturating_sub(1);
-            if let Some(m) = mesh {
+            if let Some((m, pick)) = loaded {
                 // A model with fewer LODs answers with the last one it has.
                 self.state.insert(m.key);
-                f(m);
+                f(m, pick);
             }
         }
     }

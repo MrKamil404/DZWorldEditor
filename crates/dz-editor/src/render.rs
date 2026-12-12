@@ -1457,6 +1457,11 @@ pub struct ObjectDraw {
     /// Instances casting shadows, near the camera only.
     pub shadow_instances: Arc<Vec<f32>>,
     pub shadow_groups: Arc<Vec<((u32, u8), u32, u32)>>,
+    /// Dynamic preview instances (e.g. Place mode ghost), kept separate so the main
+    /// scene VBO cache stays valid across hover frames.
+    pub preview_instances: Vec<f32>,
+    pub preview_groups: Vec<((u32, u8), u32, u32)>,
+    pub preview_boxes: Vec<f32>,
 }
 
 /// Lighting values the shaders use.
@@ -1626,6 +1631,31 @@ void main(){
 }
 "#;
 
+const MATERIAL_UNIFORMS: [&str; 14] = [
+    "u_m1", "u_m2", "u_m3", "u_m4", "u_m5", "u_m6", "u_m7",
+    "u_m8", "u_m9", "u_m10", "u_m11", "u_m12", "u_m13", "u_m14",
+];
+
+type UniformCache = Arc<HashMap<glow::Program, HashMap<String, glow::UniformLocation>>>;
+
+unsafe fn collect_uniforms(gl: &glow::Context, progs: &[glow::Program]) -> UniformCache {
+    let mut all = HashMap::with_capacity(progs.len());
+    for &prog in progs {
+        let count = gl.get_active_uniforms(prog);
+        let mut map = HashMap::with_capacity(count as usize);
+        for i in 0..count {
+            if let Some(active) = gl.get_active_uniform(prog, i) {
+                let base = active.name.strip_suffix("[0]").unwrap_or(&active.name);
+                if let Some(loc) = gl.get_uniform_location(prog, base) {
+                    map.insert(base.to_string(), loc);
+                }
+            }
+        }
+        all.insert(prog, map);
+    }
+    Arc::new(all)
+}
+
 struct Programs {
     terrain: glow::Program,
     outside: glow::Program,
@@ -1636,6 +1666,7 @@ struct Programs {
     sky: glow::Program,
     post: glow::Program,
     occlusion: glow::Program,
+    uniforms: UniformCache,
 }
 
 /// Off-screen image of a view, with its depth, for the passes drawn over it.
@@ -1706,6 +1737,7 @@ pub struct Renderer {
     box_ebo: Option<glow::Buffer>,
     impostor_instances: Option<glow::Buffer>,
     mesh_instances: HashMap<u8, glow::Buffer>,
+    preview_instances: Option<glow::Buffer>,
     box_instances: Option<glow::Buffer>,
     height: Option<glow::Texture>,
     mask: Option<glow::Texture>,
@@ -2113,17 +2145,17 @@ impl Renderer {
         if self.gpu_auto == 0 {
             self.gpu_auto = model_budget(gl);
         }
-        self.programs = Some(Programs {
-            terrain: compile(gl, TERRAIN_VS, TERRAIN_FS)?,
-            outside: compile(gl, OUTSIDE_VS, OUTSIDE_FS)?,
-            water: compile(gl, WATER_VS, WATER_FS)?,
-            mesh: compile(gl, MESH_VS, MESH_FS)?,
-            shadow: compile(gl, MESH_VS, SHADOW_FS)?,
-            impostor: compile(gl, IMPOSTOR_VS, IMPOSTOR_FS)?,
-            sky: compile(gl, SKY_VS, SKY_FS)?,
-            post: compile(gl, SKY_VS, POST_FS)?,
-            occlusion: compile(gl, SKY_VS, AO_FS)?,
-        });
+        let terrain = compile(gl, TERRAIN_VS, TERRAIN_FS)?;
+        let outside = compile(gl, OUTSIDE_VS, OUTSIDE_FS)?;
+        let water = compile(gl, WATER_VS, WATER_FS)?;
+        let mesh = compile(gl, MESH_VS, MESH_FS)?;
+        let shadow = compile(gl, MESH_VS, SHADOW_FS)?;
+        let impostor = compile(gl, IMPOSTOR_VS, IMPOSTOR_FS)?;
+        let sky = compile(gl, SKY_VS, SKY_FS)?;
+        let post = compile(gl, SKY_VS, POST_FS)?;
+        let occlusion = compile(gl, SKY_VS, AO_FS)?;
+        let uniforms = collect_uniforms(gl, &[terrain, outside, water, mesh, shadow, impostor, sky, post, occlusion]);
+        self.programs = Some(Programs { terrain, outside, water, mesh, shadow, impostor, sky, post, occlusion, uniforms });
         // Patch grid.
         let n = PATCH as u32;
         let mut verts = Vec::with_capacity(((n + 1) * (n + 1) * 2) as usize);
@@ -2276,6 +2308,7 @@ impl Renderer {
         self.box_vbo = Some(bvbo);
         self.box_ebo = Some(bebo);
         self.box_instances = Some(gl.create_buffer()?);
+        self.preview_instances = Some(gl.create_buffer()?);
         self.impostor_instances = Some(gl.create_buffer()?);
 
         // Fallbacks so shaders always have valid inputs.
@@ -2923,7 +2956,8 @@ impl Renderer {
         gl.clear_depth_f32(1.0);
         gl.clear(glow::DEPTH_BUFFER_BIT);
         gl.use_program(Some(program));
-        let u = |n: &str| gl.get_uniform_location(program, n);
+        let uniforms = Arc::clone(&self.programs.as_ref().unwrap().uniforms);
+        let u = |n: &str| uniforms.get(&program).and_then(|m| m.get(n)).copied();
         gl.uniform_matrix_4_f32_slice(u("u_vp").as_ref(), false, light);
         gl.uniform_3_f32_slice(u("u_cam").as_ref(), &[0.0; 3]);
         gl.uniform_1_i32(u("u_conform").as_ref(), 0);
@@ -2967,6 +3001,7 @@ impl Renderer {
         let Some(p) = &self.programs else { return };
         let (Some(height), Some(mask)) = (self.height, self.mask) else { return };
         let (terrain, outside_prog, water, mesh_prog, shadow_prog, impostor_prog, sky, post, ao_prog) = (p.terrain, p.outside, p.water, p.mesh, p.shadow, p.impostor, p.sky, p.post, p.occlusion);
+        let uniforms = Arc::clone(&p.uniforms);
         // Far from the middle of the map, a position in metres keeps about half a millimetre
         // in 32 bits, and the matrix loses more taking the camera's thousands of metres away
         // again. A quay and the ground a few millimetres under it then took turns in front as
@@ -2978,6 +3013,7 @@ impl Renderer {
         // Where the interface is being drawn; the view goes back there when it is finished.
         let screen = gl.get_parameter_framebuffer(glow::DRAW_FRAMEBUFFER_BINDING);
         self.touch(&f.objects.groups);
+        self.touch(&f.objects.preview_groups);
         self.touch(&f.objects.shadow_groups);
         self.trim(gl);
         let mut stats = Stats { models: self.models.len() as u32, ..Default::default() };
@@ -3022,7 +3058,7 @@ impl Renderer {
         gl.disable(glow::BLEND);
 
         let mc = &f.map_config;
-        let u = |prog: glow::Program, n: &str| gl.get_uniform_location(prog, n);
+        let u = |prog: glow::Program, n: &str| uniforms.get(&prog).and_then(|m| m.get(n)).copied();
         let light_uniforms = |prog: glow::Program| {
             let l = &f.lighting;
             gl.uniform_3_f32_slice(u(prog, "u_sun").as_ref(), &l.sun);
@@ -3231,7 +3267,7 @@ impl Renderer {
         gl.uniform_1_f32(u(mesh_prog, "u_alpha").as_ref(), 1.0);
         gl.uniform_1_f32(u(mesh_prog, "u_clip_y").as_ref(), 1e9);
         for k in 1..=14u32 {
-            gl.uniform_1_i32(u(mesh_prog, &format!("u_m{k}")).as_ref(), material_unit(k) as i32);
+            gl.uniform_1_i32(u(mesh_prog, MATERIAL_UNIFORMS[k as usize - 1]).as_ref(), material_unit(k) as i32);
         }
         gl.uniform_1_f32(u(mesh_prog, "u_bias").as_ref(), f.shadow_bias);
         let f0_u = u(mesh_prog, "u_f0");
@@ -3258,7 +3294,7 @@ impl Renderer {
         let decal_lift_u = u(mesh_prog, "u_decal_lift");
         gl.uniform_1_i32(conform_u.as_ref(), 0);
         let textured = u(mesh_prog, "u_textured");
-        if !f.objects.groups.is_empty() {
+        if !f.objects.groups.is_empty() || !f.objects.preview_groups.is_empty() {
             let buffer = match self.mesh_instances.get(&f.viewport_key) {
                 Some(b) => *b,
                 None => {
@@ -3267,24 +3303,36 @@ impl Renderer {
                     b
                 }
             };
-            let ptr = Arc::as_ptr(&f.objects.instances);
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
-            if self.instances_uploaded.get(&f.viewport_key) != Some(&ptr) {
-                gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes(&f.objects.instances), glow::STREAM_DRAW);
-                self.instances_uploaded.insert(f.viewport_key, ptr);
+            if !f.objects.groups.is_empty() {
+                let ptr = Arc::as_ptr(&f.objects.instances);
+                gl.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
+                if self.instances_uploaded.get(&f.viewport_key) != Some(&ptr) {
+                    gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes(&f.objects.instances), glow::STREAM_DRAW);
+                    self.instances_uploaded.insert(f.viewport_key, ptr);
+                }
+            }
+            let preview_buf = self.preview_instances.unwrap();
+            if !f.objects.preview_groups.is_empty() {
+                gl.bind_buffer(glow::ARRAY_BUFFER, Some(preview_buf));
+                gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes(&f.objects.preview_instances), glow::STREAM_DRAW);
             }
             let (mc_u, power_u, cut_u, top_u, decal_u) = (u(mesh_prog, "u_mc"), u(mesh_prog, "u_power"), u(mesh_prog, "u_cut"), u(mesh_prog, "u_top"), u(mesh_prog, "u_decal"));
             let inv_u = u(mesh_prog, "u_inv");
             gl.uniform_1_f32(cut_u.as_ref(), 0.0);
             gl.uniform_3_f32(top_u.as_ref(), -1.0, 0.0, 0.0);
             // Resolve loaded models once before the 6-pass loop instead of hashing `self.models` 6x per group.
-            let resolved: Vec<_> = f
-                .objects
-                .groups
-                .iter()
-                .filter_map(|(key, first, count)| self.models.get(key).map(|m| (m, *first, *count)))
-                .collect();
-            for &(m, _, count) in &resolved {
+            let mut resolved: Vec<(&Model, glow::Buffer, u32, u32)> = Vec::with_capacity(f.objects.groups.len() + f.objects.preview_groups.len());
+            for (key, first, count) in f.objects.groups.iter() {
+                if let Some(m) = self.models.get(key) {
+                    resolved.push((m, buffer, *first, *count));
+                }
+            }
+            for (key, first, count) in f.objects.preview_groups.iter() {
+                if let Some(m) = self.models.get(key) {
+                    resolved.push((m, preview_buf, *first, *count));
+                }
+            }
+            for &(m, _, _, count) in &resolved {
                 stats.triangles += m.triangles as u64 * count as u64;
                 stats.mesh_instances += count;
             }
@@ -3307,7 +3355,7 @@ impl Renderer {
                     gl.disable(glow::POLYGON_OFFSET_FILL);
                 }
                 gl.uniform_1_i32(decal_u.as_ref(), (pass == PASS_DECAL || pass == PASS_BLEND) as i32);
-                for &(m, first, count) in &resolved {
+                for &(m, inst_buf, first, count) in &resolved {
                     if m.passes & pass == 0 {
                         continue;
                     }
@@ -3315,7 +3363,7 @@ impl Renderer {
                         continue;
                     }
                     gl.bind_vertex_array(Some(m.vao));
-                    Self::bind_mesh_instances(gl, buffer, first);
+                    Self::bind_mesh_instances(gl, inst_buf, first);
                     gl.uniform_1_i32(conform_u.as_ref(), if m.decal && m.conform { 2 } else { m.conform as i32 });
                     gl.uniform_1_f32(decal_lift_u.as_ref(), m.decal_lift);
                     for (((start, n, tex, mat), batch_pass), flip) in m.batches.iter().zip(&m.batch_pass).zip(&m.batch_inv) {
@@ -3396,20 +3444,25 @@ impl Renderer {
         }
         gl.uniform_1_i32(conform_u.as_ref(), 0);
         gl.uniform_1_i32(mode_u.as_ref(), 0);
-        if !f.objects.boxes.is_empty() {
+        if !f.objects.boxes.is_empty() || !f.objects.preview_boxes.is_empty() {
             gl.bind_vertex_array(self.box_vao);
             Self::bind_mesh_instances(gl, self.box_instances.unwrap(), 0);
-            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes(&f.objects.boxes), glow::STREAM_DRAW);
             gl.uniform_1_i32(textured.as_ref(), 0);
             if f.view.ortho {
                 gl.enable(glow::BLEND);
                 gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
                 gl.uniform_1_f32(u(mesh_prog, "u_alpha").as_ref(), 0.55);
             }
-            gl.draw_elements_instanced(glow::TRIANGLES, 36, glow::UNSIGNED_INT, 0, (f.objects.boxes.len() / 16) as i32);
+            for slice in [&f.objects.boxes[..], &f.objects.preview_boxes[..]] {
+                if slice.is_empty() {
+                    continue;
+                }
+                gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytes(slice), glow::STREAM_DRAW);
+                gl.draw_elements_instanced(glow::TRIANGLES, 36, glow::UNSIGNED_INT, 0, (slice.len() / 16) as i32);
+                stats.draw_calls += 1;
+            }
             gl.disable(glow::BLEND);
             gl.uniform_1_f32(u(mesh_prog, "u_alpha").as_ref(), 1.0);
-            stats.draw_calls += 1;
         }
         if !f.objects.impostors.is_empty() {
             gl.use_program(Some(impostor_prog));
@@ -3544,6 +3597,7 @@ impl Renderer {
         }
         let Some(p) = &self.programs else { return };
         let (mesh_prog, sky_prog) = (p.mesh, p.sky);
+        let uniforms = Arc::clone(&p.uniforms);
         let now = self.now();
         for (key, _) in &f.instances {
             if let Some(m) = self.models.get_mut(key) {
@@ -3567,7 +3621,7 @@ impl Renderer {
 
         // Sky backdrop (same shader as the main 3D viewport).
         {
-            let us = |n: &str| gl.get_uniform_location(sky_prog, n);
+            let us = |n: &str| uniforms.get(&sky_prog).and_then(|m| m.get(n)).copied();
             gl.depth_mask(false);
             gl.disable(glow::DEPTH_TEST);
             gl.use_program(Some(sky_prog));
@@ -3591,7 +3645,7 @@ impl Renderer {
             gl.depth_mask(true);
         }
 
-        let u = |n: &str| gl.get_uniform_location(mesh_prog, n);
+        let u = |n: &str| uniforms.get(&mesh_prog).and_then(|m| m.get(n)).copied();
         gl.use_program(Some(mesh_prog));
         gl.uniform_3_f32_slice(u("u_sun").as_ref(), &sun);
         gl.uniform_3_f32_slice(u("u_sun_col").as_ref(), &sun_col);
@@ -3654,7 +3708,7 @@ impl Renderer {
 
         gl.uniform_1_f32(u("u_clip_y").as_ref(), f.clip_y.unwrap_or(1e9));
         for k in 1..=14u32 {
-            gl.uniform_1_i32(u(&format!("u_m{k}")).as_ref(), material_unit(k) as i32);
+            gl.uniform_1_i32(u(MATERIAL_UNIFORMS[k as usize - 1]).as_ref(), material_unit(k) as i32);
         }
 
         const PREVIEW_SLOT: u8 = 254;

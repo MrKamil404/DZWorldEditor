@@ -1792,10 +1792,8 @@ impl App {
         // Models arriving from the workers.
         {
             let (renderer, fits, picks) = (self.renderer.clone(), &mut self.impostor_fits, &mut self.pick_meshes);
-            self.loader.poll(|m| {
-                if m.key.0 < crate::road_net_ui::GEN_BASE {
-                    crate::viewport::remember_pick_mesh(picks, &m);
-                }
+            self.loader.poll(|m, pick| {
+                crate::viewport::remember_pick_mesh(picks, m.key, pick);
                 if m.impostor.is_some() {
                     fits.insert(m.key.0, m.impostor_fit);
                 }
