@@ -461,19 +461,6 @@ pub fn bake(app: &mut App) {
     });
 }
 
-/// Puts models on the list of those left out of a bake, or takes them off it.
-pub fn set_bake_skip(app: &mut App, models: &[String], skip: bool) {
-    let Some(d) = &mut app.doc else { return };
-    let list = &mut d.world.meta.bake_skip;
-    for m in models {
-        list.retain(|s| !s.eq_ignore_ascii_case(m));
-        if skip { list.push(m.clone()); }
-    }
-    d.history.revision += 1;
-    app.info(tf("{0} models on the list left out of the satellite bake", &[&app.doc.as_ref().map_or(0, |d| d.world.meta.bake_skip.len()).to_string()]));
-}
-
-/// The list of models and path parts a bake leaves out, with a field to add one.
 /// Paints realistic ocean, river, and pond water into the satellite as a modifier layer.
 pub fn bake_water_layer(app: &mut App) {
     let Some(d) = &app.doc else { return };
@@ -555,66 +542,6 @@ pub fn bake_water_layer(app: &mut App) {
             }
             app.info(t("Water painted into the satellite"));
         }) as Finish)
-    });
-}
-
-fn bake_skip_ui(app: &mut App, ui: &mut egui::Ui) {
-    let Some(d) = &app.doc else { return };
-    let list = d.world.meta.bake_skip.clone();
-    let title = if list.is_empty() {
-        t("Left out when baking the whole map")
-    } else {
-        format!("{} ({})", t("Left out when baking the whole map"), list.len())
-    };
-    crate::theme::subsection(ui, &title, false, |ui| {
-        // Quick toggle chips for common folders.
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-            for (name, part) in [("Wrecks", "\\wrecks\\"), ("Fences and walls", "\\walls\\"), ("Signs", "\\signs\\"), ("Furniture", "\\furniture\\")] {
-                let on = list.iter().any(|s| s == part);
-                if crate::theme::tool_button(ui, on, &t(name)).on_hover_text(tf("Leaves out every model whose path holds {0}", &[part])).clicked() {
-                    set_bake_skip(app, &[part.to_string()], !on);
-                }
-            }
-        });
-        if !list.is_empty() {
-            ui.add_space(4.0);
-            let mut remove = None;
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-                for (i, s) in list.iter().enumerate() {
-                    let chip = egui::Button::new(egui::RichText::new(format!("{s}  {}", crate::icons::X)).small())
-                        .fill(crate::theme::pal().section)
-                        .stroke(egui::Stroke::new(1.0_f32, crate::theme::pal().border))
-                        .corner_radius(3.0);
-                    if ui.add(chip).on_hover_text(t("Bake it again")).clicked() {
-                        remove = Some(i);
-                    }
-                }
-            });
-            if let Some(i) = remove {
-                let s = list[i].clone();
-                set_bake_skip(app, &[s], false);
-            }
-        }
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            let id = egui::Id::new("bake_skip_text");
-            let mut text: String = ui.data_mut(|d| d.get_temp(id).unwrap_or_default());
-            let edit = ui.add_sized(
-                [(ui.available_width() - 28.0).max(80.0), 22.0],
-                egui::TextEdit::singleline(&mut text).hint_text(t("Part of a model path")),
-            );
-            let add = ui.add_sized([24.0, 22.0], egui::Button::new(crate::icons::PLUS))
-                .on_hover_text(t("Leave out the models whose path holds this text."))
-                .clicked()
-                || (edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-            if add && !text.trim().is_empty() {
-                set_bake_skip(app, &[text.trim().to_string()], true);
-                text.clear();
-            }
-            ui.data_mut(|d| d.insert_temp(id, text));
-        });
     });
 }
 
@@ -1702,7 +1629,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
             crate::theme::check_row(ui, &mut app.sat.bake_water, t("Water parts too")).on_hover_text(t("Paints river and pond parts into the image, their water in the colour of water."));
             crate::theme::check_row(ui, &mut app.sat.bake_decals, t("Decals too")).on_hover_text(t("Paints road damage, manholes, crossings and the marks under wrecks into the image, with their see-through parts, over the roads under them."));
         });
-        bake_skip_ui(app, ui);
+        crate::skip_lists::list_ui(app, ui, crate::skip_lists::SkipList::Bake);
         crate::theme::subsection(ui, &t("Appearance"), true, |ui| {
             crate::theme::check_row(ui, &mut app.sat.bake_above_ground, t("Only what is above the ground")).on_hover_text(t("Leaves out the parts of an object sunk into the terrain, so a pier half in the ground shows only its part above it."));
             // The slider sets the blending of the next bake, and of the baked modifier chosen in the outliner.

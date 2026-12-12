@@ -1034,18 +1034,9 @@ pub struct BakeObject {
     pub model: String,
 }
 
-/// True when `path` is one of the models left out of a bake: it holds one of the entries of
-/// `skip`, which are whole model paths or parts of them such as `\wrecks\`. Case and the
-/// kind of slash do not matter.
+/// True when `path` is one of the models left out of a bake (see `world::model_listed`).
 pub fn bake_skipped(skip: &[String], path: &str) -> bool {
-    if skip.is_empty() {
-        return false;
-    }
-    let p = path.to_ascii_lowercase().replace('/', "\\");
-    skip.iter().any(|s| {
-        let s = s.trim().to_ascii_lowercase().replace('/', "\\");
-        !s.is_empty() && p.contains(&s)
-    })
+    crate::world::model_listed(skip, path)
 }
 
 /// Choices for [`bake_objects_with`].

@@ -2045,7 +2045,10 @@ fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
         }
     }
     ui.separator();
+    let snow = matches!(g.kind, GeneratorKind::Snow(_));
     if kind_ui(ui, &mut g.kind, &cx) { app.sampling = Some(id); }
+    // What gets no snow is kept with the map, for all of its snow generators.
+    if snow { crate::skip_lists::list_ui(app, ui, crate::skip_lists::SkipList::Snow); }
     if let Some(bi) = cx.picked_biome.take() {
         request_biome_apply(app, bi, crate::app::BiomeApplyTarget::Instance(id));
     }

@@ -1136,7 +1136,7 @@ enum Act {
     Clear,
     Surface(Vec<String>, Option<String>),
     /// Leave these models out of the satellite bake, or take them back in.
-    BakeSkip(Vec<String>, bool),
+    Skip(crate::skip_lists::SkipList, Vec<String>, bool),
     /// Put these models in place of the objects selected on the map.
     Replace(Vec<String>),
     /// Models, presets and shortcuts into a folder of the user; true when they were dragged
@@ -1934,9 +1934,11 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                         ui.separator();
                                     }
                                     if !models.is_empty() && has_doc {
-                                        let all = app.doc.as_ref().is_some_and(|d| models.iter().all(|m| d.world.meta.bake_skip.iter().any(|s| s.eq_ignore_ascii_case(m))));
-                                        let text = if all { t("Bake it into the satellite again") } else { t("Leave out of the satellite bake") };
-                                        if ui.button(text).on_hover_text(t("Baking objects into the satellite image skips these models.")).clicked() { acts.push(Act::BakeSkip(models.clone(), !all)); ui.close_menu(); }
+                                        for which in [crate::skip_lists::SkipList::Bake, crate::skip_lists::SkipList::Snow] {
+                                            let all = which.holds_all(app, &models);
+                                            let (text, hover) = which.menu_text(all);
+                                            if ui.button(text).on_hover_text(hover).clicked() { acts.push(Act::Skip(which, models.clone(), !all)); ui.close_menu(); }
+                                        }
                                     }
                                     if !models.is_empty() {
                                         ui.menu_button(t("Surface under the models"), |ui| {
@@ -2088,7 +2090,7 @@ fn apply(app: &mut App, acts: Vec<Act>, picks: &[Pick]) {
                 clear_place(app);
             }
             Act::Replace(models) => app.replace_selection(&models),
-            Act::BakeSkip(models, skip) => crate::satellite::set_bake_skip(app, &models, skip),
+            Act::Skip(which, models, skip) => crate::skip_lists::set(app, which, &models, skip),
             Act::Surface(models, s) => {
                 for m in &models { app.library.set_surface(m, s.as_deref()); }
                 app.lib_dirty = true;

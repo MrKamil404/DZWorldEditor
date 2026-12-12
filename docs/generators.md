@@ -147,6 +147,12 @@ vanilla layers for you.
   instead (Sakhal is part of the Frostline DLC). Steps on the snow sound like steps on snow and
   leave the same puffs of snow as on Sakhal, on any map and with either texture. No stash can be
   dug in the snow on a roof. Run the generator again after you add buildings.
+  To keep snow off some things, as with the satellite bake: turn off **Snow on its objects** in the
+  menu of an object layer, right click a model in the Outliner or the Content Browser and choose
+  **Leave out of the snow**, or add a part of a model path (such as `\wrecks\`) under
+  **Left out of the snow** in the generator's settings. The list belongs to the map, so every snow
+  generator uses it. Things left out get no snow, but still keep it off what is under them.
+  Run the generator again to take the snow off them.
 * **Underground passage** (**Cave**, **Mine adit**, **Underground bunker**, or a custom
   **Underground** `.dzkit`) lays a hollow, walkable underground passage along a polyline: natural
   rock caves with 3D organic rock walls, timbered mine adits with wooden frames, lagging, optional

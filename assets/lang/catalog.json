@@ -1134,11 +1134,6 @@
   "pl": "Wypalanie obiektów do satelitarki pomija te modele.",
   "ru": "Запекание объектов в спутниковый снимок пропускает эти модели."
  },
- "Baking objects into the satellite image skips this model.": {
-  "de": "Beim Einbrennen der Objekte in das Satellitenbild wird dieses Modell übersprungen.",
-  "pl": "Wypalanie obiektów do satelitarki pomija ten model.",
-  "ru": "Запекание объектов в спутниковый снимок пропускает эту модель."
- },
  "Balk surface": {
   "de": "Oberfläche der Feldraine",
   "pl": "Powierzchnia miedzy",
@@ -1583,6 +1578,16 @@
   "de": "Auf dem Server ausblenden",
   "pl": "Ukryj na serwerze",
   "ru": "Скрыть на сервере"
+ },
+ "Leave out of the snow": {
+  "de": "Beim Schnee auslassen",
+  "pl": "Pomijaj przy śniegu",
+  "ru": "Исключить из снега"
+ },
+ "Left out of the snow": {
+  "de": "Beim Schnee ausgelassen",
+  "pl": "Pomijane przy śniegu",
+  "ru": "Исключено из снега"
  },
  "License and terms for changed versions": {
   "de": "Lizenz und Bedingungen für geänderte Versionen",
@@ -6409,6 +6414,11 @@
   "pl": "Chroń powierzchnie, które chcesz zachować, lub oznacz powierzchnie do usunięcia w pierwszej kolejności.",
   "ru": "Сначала защитите поверхности, которые хотите сохранить, или отметьте те, что нужно убрать."
  },
+ "Put snow on it again": {
+  "de": "Wieder mit Schnee bedecken",
+  "pl": "Znów nakładaj śnieg",
+  "ru": "Снова покрывать снегом"
+ },
  "Ragged edges": {
   "de": "Ausgefranste Ränder",
   "pl": "Postrzępione brzegi",
@@ -6458,6 +6468,11 @@
   "de": "Auf dem Server wieder zeigen",
   "pl": "Pokaż ponownie na serwerze",
   "ru": "Снова показать на сервере"
+ },
+ "Snow on its objects": {
+  "de": "Schnee auf ihren Objekten",
+  "pl": "Śnieg na jej obiektach",
+  "ru": "Снег на её объектах"
  },
  "Start the map in DayZ. It is built first when it was never built, and you are asked when it changed since its last build.": {
   "de": "Startet die Karte in DayZ. Sie wird zuerst gebaut, wenn sie noch nie gebaut wurde, und du wirst gefragt, wenn sie sich seit dem letzten Build geändert hat.",
@@ -6518,6 +6533,11 @@
   "de": "Der eigene Weg des Spiels: Die Objekte stehen in einer Datei der Mission, die in cfggameplay.json genannt wird. Es braucht keine Mod, aber Objekte des Spiels lassen sich nicht ausblenden.",
   "pl": "Sposób samej gry: obiekty są w pliku misji wpisanym do cfggameplay.json. Nie trzeba żadnego moda, ale nie da się ukryć obiektów gry.",
   "ru": "Собственный способ игры: объекты перечислены в файле миссии, указанном в cfggameplay.json. Моды не нужны, но скрыть объекты игры нельзя."
+ },
+ "The generator Snow on buildings puts no snow on these models. They still keep snow off what is under them.": {
+  "de": "Der Generator Schnee auf Gebäuden legt keinen Schnee auf diese Modelle. Was unter ihnen ist, halten sie trotzdem schneefrei.",
+  "pl": "Generator Śnieg na budynkach nie kładzie śniegu na tych modelach. Nadal osłaniają przed śniegiem to, co jest pod nimi.",
+  "ru": "Генератор «Снег на зданиях» не кладёт снег на эти модели. Они по-прежнему укрывают от снега то, что под ними."
  },
  "The map has changed since its last build.": {
   "de": "Die Karte hat sich seit dem letzten Build geändert.",
@@ -6593,6 +6613,11 @@
   "de": "Kacheln über dem Limit",
   "pl": "Kafelki ponad limit",
   "ru": "Тайлы сверх лимита"
+ },
+ "Turn it off so the generator Snow on buildings puts no snow on the objects of this layer. They still keep snow off what is under them.": {
+  "de": "Ausschalten, damit der Generator Schnee auf Gebäuden keinen Schnee auf die Objekte dieser Ebene legt. Was unter ihnen ist, halten sie trotzdem schneefrei.",
+  "pl": "Wyłącz, aby generator Śnieg na budynkach nie kładł śniegu na obiektach tej warstwy. Nadal osłaniają przed śniegiem to, co jest pod nimi.",
+  "ru": "Выключите, чтобы генератор «Снег на зданиях» не клал снег на объекты этого слоя. Они по-прежнему укрывают от снега то, что под ними."
  },
  "Waiting for an earlier version": {
   "de": "Wartet auf eine frühere Version",
@@ -11053,6 +11078,11 @@
   "de": "{0} ausgelassen: DZ World Editor schreibt diese Datei beim Build aus den Objekten eines Projekts",
   "pl": "Pominięto {0}: DZ World Editor zapisuje ten plik przy Build z obiektów projektu",
   "ru": "{0} пропущен: DZ World Editor записывает этот файл при сборке из объектов проекта"
+ },
+ "{0} models on the list left out of the snow": {
+  "de": "{0} Modelle auf der Liste, die beim Schnee ausgelassen werden",
+  "pl": "{0} modeli na liście pomijanych przy śniegu",
+  "ru": "{0} моделей в списке исключённых из снега"
  },
  "{0} objects in one 100 m square (may lower FPS)": {
   "de": "{0} Objekte in einem 100-m-Quadrat (kann FPS senken)",

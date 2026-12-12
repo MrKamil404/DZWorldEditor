@@ -404,6 +404,8 @@ pub enum LayerAction {
     Export(u16),
     /// Its objects are baked into the satellite image, or left out.
     Satellite(u16),
+    /// The generator "Snow on buildings" puts snow on its objects, or leaves them out.
+    Snow(u16),
     Solo(u16),
     EditAll,
     ShowAll,
@@ -3800,6 +3802,7 @@ impl App {
             LayerAction::Editable(l) => layers[l as usize].editable ^= true,
             LayerAction::Export(l) => layers[l as usize].export ^= true,
             LayerAction::Satellite(l) => layers[l as usize].satellite ^= true,
+            LayerAction::Snow(l) => layers[l as usize].snow ^= true,
             LayerAction::Solo(l) => {
                 for (i, x) in layers.iter_mut().enumerate() {
                     x.editable = i == l as usize;
