@@ -3688,12 +3688,14 @@ impl App {
                         if !d.world.template_libraries.contains(&l) { d.world.template_libraries.push(l); }
                     }
                 }
-                app.merge_layers(lite, before)
+                app.merge_layers(lite, before, &t("Import Terrain Builder layers"), &[])
             }) as Finish)
         });
     }
 
-    fn merge_layers(&mut self, lite: World, first: usize) {
+    /// Puts the layers from `first` on and the objects of `lite` into the project, and hides
+    /// the objects of the game `hide` lists, all as one step to undo.
+    fn merge_layers(&mut self, lite: World, first: usize, label: &str, hide: &[dz_core::dayz_editor::HiddenObject]) {
         let Some(doc) = &mut self.doc else { return };
         let previous = doc.world.object_layers.clone();
         let mut map: HashMap<u16, u16> = HashMap::new();
@@ -3713,11 +3715,22 @@ impl App {
             change.push((id, None, Some(o)));
         }
         let count = change.len();
-        doc.history.push(t("Import Terrain Builder layers"), Change::ObjectLayers(previous));
-        doc.history.push(t("Import Terrain Builder layers"), Change::Objects(change));
-        doc.history.group_last(2, t("Import Terrain Builder layers"));
+        let (hidden, not_found) = if hide.is_empty() {
+            (0, 0)
+        } else {
+            let (hid, missing) = dz_core::game_map::hide_listed(&mut doc.world, &self.db, hide);
+            let n = hid.len();
+            change.extend(hid);
+            (n, missing)
+        };
+        doc.history.push(label, Change::ObjectLayers(previous));
+        doc.history.push(label, Change::Objects(change));
+        doc.history.group_last(2, label);
         doc.dirty.objects = true;
         self.info(tf("Imported {0} objects", &[&count.to_string()]));
+        if !hide.is_empty() {
+            self.info(tf("{0} objects of the game hidden as the files hide them; {1} not found on this map", &[&hidden.to_string(), &not_found.to_string()]));
+        }
     }
 
     /// Call after layers change: views refresh and unreachable objects leave the selection.
@@ -3995,26 +4008,68 @@ impl App {
         });
     }
 
+    /// DayZ Editor and Object Spawner files, as many as are picked.
     pub fn import_dayz_objects(&mut self) {
-        let Some(f) = rfd::FileDialog::new().add_filter("DayZ Editor / Object Spawner", &["dze", "json"]).pick_file() else { return };
-        let classes = crate::mission_ui::class_index(self);
-        let work_drive = self.settings.tools.work_drive.clone();
-        let layer_name = f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "DayZ Editor".into());
-        // On a map of the game the objects the file hides are hidden here too.
-        if let Some(doc) = self.doc.as_mut().filter(|d| d.world.meta.game_map.is_some()) {
-            let hidden = dz_core::dayz_editor::parse_hidden(&std::fs::read(&f).unwrap_or_default());
-            if !hidden.is_empty() {
-                let (change, missing) = dz_core::game_map::hide_listed(&mut doc.world, &self.db, &hidden);
-                let found = change.len();
-                if found > 0 {
-                    doc.history.push(t("Hide objects of the game"), Change::Objects(change));
-                    doc.dirty.objects = true;
-                }
-                self.info(tf("{0} objects of the game hidden as the file hides them; {1} not found on this map", &[&found.to_string(), &missing.to_string()]));
+        let Some(files) = rfd::FileDialog::new().add_filter("DayZ Editor / Object Spawner", &["dze", "json"]).pick_files() else { return };
+        self.import_dayz_files(files);
+    }
+
+    pub fn import_dayz_files(&mut self, paths: Vec<PathBuf>) {
+        let mut files = Vec::with_capacity(paths.len());
+        for p in &paths {
+            match dz_core::dayz_editor::ObjectFile::read(p) {
+                Ok(f) => files.push(f),
+                Err(e) => self.error(format!("{e:#}")),
             }
         }
-        let db = self.db.clone();
-        self.import_into_project(t("Import DayZ Editor / Object Spawner"), move |w, a, _| {
+        self.import_object_files(files);
+    }
+
+    /// The objects a server mission folder places: its Object Spawner and DayZ Editor files.
+    pub fn import_dayz_mission_folder(&mut self) {
+        let Some(dir) = rfd::FileDialog::new().set_title(t("Choose a mission folder")).pick_folder() else { return };
+        self.import_mission_objects(dir);
+    }
+
+    pub fn import_mission_objects(&mut self, dir: PathBuf) {
+        let found = dz_core::dayz_editor::MissionObjects::read_folder(&dir);
+        self.import_found_objects(found);
+    }
+
+    /// The objects the server mission of the project places.
+    pub fn import_project_mission_objects(&mut self) {
+        let Some(m) = self.doc.as_ref().and_then(|d| d.world.mission.as_ref()) else { return };
+        let found = dz_core::dayz_editor::MissionObjects::of_mission(m);
+        self.import_found_objects(found);
+    }
+
+    fn import_found_objects(&mut self, found: dz_core::dayz_editor::MissionObjects) {
+        for f in &found.own {
+            self.info(tf("{0} left out: DZ World Editor writes it at Build from the objects of a project", &[f]));
+        }
+        for f in &found.missing {
+            self.warn(tf("{0} is listed in cfggameplay.json but is not in the mission", &[f]));
+        }
+        if found.files.is_empty() {
+            self.warn(t("The mission has no Object Spawner or DayZ Editor files to import"));
+            return;
+        }
+        self.import_object_files(found.files);
+    }
+
+    /// Imports DayZ Editor and Object Spawner files, each into a layer of its own, as one step
+    /// to undo. On a map of the game the objects the files hide are hidden here too.
+    fn import_object_files(&mut self, files: Vec<dz_core::dayz_editor::ObjectFile>) {
+        if files.is_empty() {
+            return;
+        }
+        let Some(doc) = &self.doc else { return };
+        let mut lite = doc.world.lite();
+        let classes = crate::mission_ui::class_index(self);
+        let work_drive = self.settings.tools.work_drive.clone();
+        let (db, assets) = (self.db.clone(), self.assets.clone());
+        let label = t("Import DayZ Editor / Object Spawner");
+        self.spawn(label.clone(), move |job| {
             let loaded = if classes.is_none() {
                 let root = PathBuf::from(&work_drive);
                 root.is_dir().then(|| dz_core::mission::classes::ClassIndex::scan_work_drive(&root))
@@ -4022,16 +4077,24 @@ impl App {
                 None
             };
             let cls = classes.as_deref().or(loaded.as_ref());
-            let bytes = std::fs::read(&f)?;
-            let (list, missing) = dz_core::dayz_editor::parse_dayz_objects(&bytes, w, &db, a, cls)?;
-            if !list.is_empty() {
-                let layer = w.add_object_layer(&layer_name);
-                for mut o in list {
-                    o.set_layer(layer);
-                    w.objects.insert(o);
+            let before = lite.object_layers.len();
+            job.log(tf("{0} files", &[&files.len().to_string()]));
+            let (report, hidden) = dz_core::dayz_editor::import_object_files(&files, &mut lite, &db, &assets, cls);
+            Ok(Box::new(move |app: &mut App| {
+                for r in &report {
+                    if let Some(e) = &r.error {
+                        app.error(format!("{}: {e}", r.name));
+                    }
+                    if let Some(map) = &r.other_map {
+                        app.warn(tf("{0} was made on another map: {1}", &[&r.name, map]));
+                    }
+                    for m in &r.missing {
+                        app.warn(format!("{}: ? {m}", r.name));
+                    }
                 }
-            }
-            Ok(missing.into_iter().map(|m| format!("? {m}")).collect())
+                let game = app.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some());
+                app.merge_layers(lite, before, &label, if game { &hidden } else { &[] });
+            }) as Finish)
         });
     }
 

@@ -15,6 +15,10 @@
 //!   would sink 2.3 m into the ground if its origin were written. `[yaw, pitch, roll]` are in
 //!   degrees where `yaw` matches editor yaw while `pitch` and `roll` have opposite sign to
 //!   `crate::objects::rotation`.
+//! - A mission places object files in two ways: `cfggameplay.json` lists Object Spawner files in
+//!   `WorldsData.objectSpawnersArr` (paths in the mission folder; the game puts `$mission:` in
+//!   front), and the DayZ Editor Loader mod reads every `.dze` in the mission's `EditorFiles`
+//!   folder. [`MissionObjects`] finds both, to import a whole mission at once.
 use crate::assets::AssetIndex;
 use crate::mission::classes::{guess_stem, ClassIndex};
 use crate::mission::gen::proxy_class;
@@ -25,6 +29,7 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 /// Output format for DayZ object files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -338,10 +343,228 @@ fn dze(w: &World, db: &ModelDb, objects: &[&Obj], hidden: &[HiddenObject], persi
     Ok(serde_json::to_string_pretty(&file)?)
 }
 
+/// A DayZ Editor or Object Spawner file to import: its name, which names its layer, and what
+/// it holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObjectFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+impl ObjectFile {
+    pub fn read(path: &Path) -> Result<ObjectFile> {
+        let bytes = std::fs::read(path).with_context(|| path.display().to_string())?;
+        let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "DayZ Editor".into());
+        Ok(ObjectFile { name, bytes })
+    }
+}
+
+/// Whether a JSON file is a DayZ Editor or Object Spawner file: it has an `Objects` or an
+/// `EditorObjects` list. Other JSON files (DayZForests, Road Studio...) are not.
+pub fn is_object_file(bytes: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(bytes);
+    serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).is_ok_and(|v| ["Objects", "EditorObjects"].iter().any(|k| v.get(k).is_some_and(Value::is_array)))
+}
+
+/// The object files a server mission places: the Object Spawner files `cfggameplay.json` lists
+/// in `WorldsData.objectSpawnersArr` (paths in the mission folder, the game puts `$mission:` in
+/// front) and the `.dze` files in `EditorFiles`, which the DayZ Editor Loader reads.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MissionObjects {
+    pub files: Vec<ObjectFile>,
+    /// The files the editor itself writes there at Build (`dzwe_objects.*`), left out: they
+    /// hold the objects of a project, often this one.
+    pub own: Vec<String>,
+    /// Files `cfggameplay.json` lists that are not in the mission.
+    pub missing: Vec<String>,
+}
+
+/// The Object Spawner files a `cfggameplay.json` lists, as paths in the mission folder.
+pub fn spawner_files(cfggameplay: &Value) -> Vec<String> {
+    let list = cfggameplay.pointer("/WorldsData/objectSpawnersArr").and_then(Value::as_array);
+    list.into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|s| {
+            let s = s.trim().replace('\\', "/");
+            let s = s.strip_prefix("$mission:").unwrap_or(&s);
+            s.trim_start_matches(['/', '.']).to_string()
+        })
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn is_own_file(rel: &str) -> bool {
+    let rel = rel.replace('\\', "/");
+    [crate::game_map::SPAWNER_FILE, crate::game_map::DZE_FILE].iter().any(|f| rel.eq_ignore_ascii_case(f))
+}
+
+fn is_editor_file(rel: &str) -> bool {
+    let lower = rel.replace('\\', "/").to_ascii_lowercase();
+    lower.strip_prefix("editorfiles/").is_some_and(|name| !name.contains('/') && name.ends_with(".dze"))
+}
+
+impl MissionObjects {
+    fn add(&mut self, rel: &str, bytes: Option<Vec<u8>>) {
+        if is_own_file(rel) {
+            self.own.push(rel.to_string());
+            return;
+        }
+        let name = Path::new(rel).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| rel.to_string());
+        match bytes {
+            Some(bytes) => self.files.push(ObjectFile { name, bytes }),
+            None => self.missing.push(rel.to_string()),
+        }
+    }
+
+    /// The object files of a mission folder on disk.
+    pub fn read_folder(dir: &Path) -> MissionObjects {
+        let mut out = MissionObjects::default();
+        let gameplay = std::fs::read(dir.join("cfggameplay.json")).ok().and_then(|b| crate::mission::json::JsonDoc::parse(&b).ok());
+        for rel in gameplay.map(|d| spawner_files(&d.value)).unwrap_or_default() {
+            out.add(&rel, std::fs::read(dir.join(&rel)).ok());
+        }
+        let editor = std::fs::read_dir(dir).into_iter().flatten().flatten().find(|e| e.path().is_dir() && e.file_name().to_string_lossy().eq_ignore_ascii_case("EditorFiles"));
+        let mut dze: Vec<(String, PathBuf)> = editor
+            .and_then(|e| std::fs::read_dir(e.path()).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|f| (format!("EditorFiles/{}", f.file_name().to_string_lossy()), f.path()))
+            .filter(|(rel, p)| is_editor_file(rel) && p.is_file())
+            .collect();
+        dze.sort();
+        for (rel, p) in dze {
+            out.add(&rel, std::fs::read(&p).ok());
+        }
+        out
+    }
+
+    /// The object files of a mission the project holds.
+    pub fn of_mission(m: &crate::mission::Mission) -> MissionObjects {
+        let mut out = MissionObjects::default();
+        let read = |rel: &str| m.key(rel).and_then(|k| m.files.get(&k)?.bytes().ok());
+        for rel in m.json("cfggameplay.json").map(|d| spawner_files(&d.value)).unwrap_or_default() {
+            let bytes = read(&rel);
+            out.add(&rel, bytes);
+        }
+        for rel in m.files.keys().filter(|k| is_editor_file(k)) {
+            out.add(rel, read(rel));
+        }
+        out
+    }
+
+    /// The folder has what a mission places: `cfggameplay.json` or an `EditorFiles` folder.
+    pub fn in_folder(dir: &Path) -> bool {
+        dir.join("cfggameplay.json").is_file() || dir.join("EditorFiles").is_dir()
+    }
+}
+
+/// What came of one imported file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ImportedFile {
+    pub name: String,
+    pub objects: usize,
+    /// Names no model was found for, with how many times each came.
+    pub missing: Vec<String>,
+    /// The map the DayZ Editor file was made on, when not this one.
+    pub other_map: Option<String>,
+    /// Why the file could not be read.
+    pub error: Option<String>,
+}
+
+/// The map a DayZ Editor file names, when it is another one than the project's: the world
+/// of the game the project lies on (`enoch`) or the map's own name.
+fn other_map(bytes: &[u8], w: &World) -> Option<String> {
+    let text = String::from_utf8_lossy(bytes);
+    let root = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')).ok()?;
+    let name = root.get("MapName")?.as_str()?.trim();
+    let ours = [Some(w.meta.map_id.as_str()), w.meta.game_map.as_ref().map(|g| g.world.as_str())];
+    (!name.is_empty() && !ours.into_iter().flatten().any(|n| n.eq_ignore_ascii_case(name))).then(|| name.to_string())
+}
+
+/// Imports DayZ Editor and Object Spawner files into `w`, each into a new object layer named
+/// after it. Gives what came of each file and the objects of the map the files hide (on a map
+/// of the game, [`crate::game_map::hide_listed`] hides them).
+pub fn import_object_files(files: &[ObjectFile], w: &mut World, db: &ModelDb, assets: &AssetIndex, classes: Option<&ClassIndex>) -> (Vec<ImportedFile>, Vec<HiddenObject>) {
+    let mut report = Vec::with_capacity(files.len());
+    let mut hidden = Vec::new();
+    for f in files {
+        let mut r = ImportedFile { name: f.name.clone(), ..Default::default() };
+        match parse_dayz_objects(&f.bytes, w, db, assets, classes) {
+            Ok((list, missing)) => {
+                r.objects = list.len();
+                r.missing = missing;
+                r.other_map = other_map(&f.bytes, w);
+                if !list.is_empty() {
+                    let layer = w.add_object_layer(&f.name);
+                    for mut o in list {
+                        o.set_layer(layer);
+                        w.objects.insert(o);
+                    }
+                }
+                hidden.extend(parse_hidden(&f.bytes));
+            }
+            Err(e) => r.error = Some(format!("{e:#}")),
+        }
+        report.push(r);
+    }
+    (report, hidden)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::world::WorldMeta;
+
+    #[test]
+    fn many_files_and_the_object_files_of_a_mission() {
+        let dir = std::env::temp_dir().join(format!("dzwe-mission-objects-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("spawner")).unwrap();
+        std::fs::create_dir_all(dir.join("editorfiles")).unwrap();
+        let spawner = br#"{"Objects": [{"name": "DZ\\rocks\\stone1.p3d", "pos": [10, 5, 10], "ypr": [0, 0, 0], "scale": 1}]}"#;
+        let dze = br#"{"MapName": "enoch", "EditorObjects": [{"Type": "dz\\rocks\\stone2.p3d", "Position": [20, 5, 20], "Orientation": [0, 0, 0], "Scale": 1, "Flags": 0}],
+            "EditorHiddenObjects": [{"Type": "", "ModelName": "dz\\plants\\tree\\t_a.p3d", "Position": [1, 2, 3], "Flags": 0}]}"#;
+        std::fs::write(dir.join("spawner").join("rocks.json"), spawner).unwrap();
+        std::fs::write(dir.join("editorfiles").join("base.dze"), dze).unwrap();
+        std::fs::write(dir.join("editorfiles").join("notes.txt"), b"x").unwrap();
+        std::fs::write(dir.join("editorfiles").join("dzwe_objects.dze"), dze).unwrap();
+        std::fs::write(dir.join("cfggameplay.json"), br#"{"WorldsData": {"objectSpawnersArr": ["$mission:spawner\\rocks.json", "gone.json", "dzwe_objects.json"]}}"#).unwrap();
+
+        // Read from the folder and from a mission the project holds, the same files come.
+        let on_disk = MissionObjects::read_folder(&dir);
+        assert!(MissionObjects::in_folder(&dir));
+        let names: Vec<&str> = on_disk.files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["rocks", "base"]);
+        assert_eq!(on_disk.missing, ["gone.json"]);
+        assert_eq!(on_disk.own.len(), 2, "{:?}", on_disk.own);
+        let held = MissionObjects::of_mission(&crate::mission::Mission::load(&dir).unwrap());
+        assert_eq!(held.files, on_disk.files);
+        assert_eq!((held.missing, held.own.len()), (on_disk.missing.clone(), 2));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(is_object_file(spawner) && is_object_file(dze));
+        assert!(!is_object_file(br#"{"version": 1, "roads": []}"#) && !is_object_file(b"not json"));
+
+        // Each file goes into a layer of its own; what files hide comes back to be hidden.
+        let mut w = World::new(WorldMeta::new("enoch", 64, 8.0), 15.0);
+        let db = ModelDb::new(std::env::temp_dir().join("dzwe-no-models"));
+        let broken = ObjectFile { name: "broken".into(), bytes: b"{".to_vec() };
+        let mut files = on_disk.files.clone();
+        files.push(broken);
+        let (report, hidden) = import_object_files(&files, &mut w, &db, &AssetIndex::default(), None);
+        assert_eq!(report.iter().map(|r| r.objects).collect::<Vec<_>>(), [1, 1, 0]);
+        assert!(report[2].error.is_some() && report[1].other_map.is_none());
+        assert_eq!(hidden.len(), 1);
+        let layers: Vec<String> = w.objects.iter().map(|(_, o)| w.object_layer(o).unwrap().name.clone()).collect();
+        assert_eq!(layers, ["rocks", "base"]);
+
+        // A file made on another map says so.
+        w.meta.map_id = "DZWE_chernarusplus".into();
+        let (report, _) = import_object_files(&on_disk.files[1..], &mut w, &db, &AssetIndex::default(), None);
+        assert_eq!(report[0].other_map.as_deref(), Some("enoch"));
+    }
 
     #[test]
     fn round_trip_object_spawner_and_dze() {

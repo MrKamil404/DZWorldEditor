@@ -38,6 +38,8 @@ pub const IMPORTS: &[Command] = &[
     command("Import", icons::DOWNLOAD_SIMPLE, "Terrain Builder layers (TV4L)...", project, |a| a.import_tv4l()),
     command("Import", icons::DOWNLOAD_SIMPLE, "Terrain Builder objects (TXT)...", project, |a| a.import_objects_txt()),
     command("Import", icons::DOWNLOAD_SIMPLE, "DayZ Editor / Object Spawner (.dze, .json)...", project, |a| a.import_dayz_objects()),
+    command("Import", icons::DOWNLOAD_SIMPLE, "DayZ objects of a mission folder...", project, |a| a.import_dayz_mission_folder()),
+    command("Import", icons::DOWNLOAD_SIMPLE, "DayZ objects of the project's mission", |a| a.doc.as_ref().is_some_and(|d| d.world.mission.is_some()), |a| a.import_project_mission_objects()),
     command("Import", icons::DOWNLOAD_SIMPLE, "DayZForests project...", project, |a| a.import_forest()),
     command("Import", icons::DOWNLOAD_SIMPLE, "Road Studio project...", project, |a| a.import_road_project()),
     command("Import", icons::DOWNLOAD_SIMPLE, "Roads from TV4P...", project, |a| a.import_tv4p()),

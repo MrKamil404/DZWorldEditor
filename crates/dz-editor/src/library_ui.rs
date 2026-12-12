@@ -4143,10 +4143,16 @@ pub fn handle_file_drop(app: &mut App, ctx: &egui::Context) {
     let files: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
     let mut shapes = Vec::new();
     let mut kits = Vec::new();
+    let mut dayz = Vec::new();
     for p in files {
         let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         match ext.as_str() {
             "shp" | "tv4s" if app.doc.is_some() => shapes.push(p),
+            "dze" if app.doc.is_some() => dayz.push(p),
+            // Only JSON files with objects of DayZ Editor or the Object Spawner.
+            "json" if app.doc.is_some() && std::fs::read(&p).is_ok_and(|b| dz_core::dayz_editor::is_object_file(&b)) => dayz.push(p),
+            // A server mission folder: the objects it places.
+            _ if p.is_dir() && app.doc.is_some() && !dz_core::project::is_project(&p) && dz_core::dayz_editor::MissionObjects::in_folder(&p) => app.import_mission_objects(p),
             e if e == dz_core::road_net::kit::EXTENSION => kits.push(p),
             "tv4p" => app.scan_for_import(p),
             "wrp" => app.import_wrp_file(p),
@@ -4159,4 +4165,5 @@ pub fn handle_file_drop(app: &mut App, ctx: &egui::Context) {
     }
     if !shapes.is_empty() { app.load_shape_files(shapes); }
     if !kits.is_empty() { crate::kits_ui::import_files(app, &kits); }
+    if !dayz.is_empty() { app.import_dayz_files(dayz); }
 }
