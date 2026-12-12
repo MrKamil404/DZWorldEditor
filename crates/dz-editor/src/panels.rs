@@ -75,12 +75,21 @@ fn server_objects_summary(app: &mut App, ui: &mut egui::Ui) {
     let s = dz_core::game_map::server_summary(&doc.world, &cache.layer_counts);
     let dim = |ui: &mut egui::Ui, text: String| { ui.label(RichText::new(text).small().color(theme::pal().text_dim)); };
     ui.add_space(2.0);
-    ui.label(RichText::new(icons::with(icons::CLOUD_ARROW_UP, &tf("Build gives the server {0} objects from {1} layers", &[&s.placed.to_string(), &s.layers.len().to_string()]))).small())
-        .on_hover_text(t("Every layer marked for export goes to the server, in one file. Turn Include in export off in the menu of a layer to keep it out."));
-    for (layer, n) in &s.layers {
-        let name = doc.world.object_layers.get(*layer as usize).map(|l| l.name.as_str()).unwrap_or_default();
-        dim(ui, format!("    {name}: {n}"));
-    }
+    // The layers fold away under the line, closed at first: a map may have many.
+    let id = ui.make_persistent_id("server_objects_layers");
+    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
+        .show_header(ui, |ui| {
+            ui.label(RichText::new(icons::with(icons::CLOUD_ARROW_UP, &tf("Build gives the server {0} objects from {1} layers", &[&s.placed.to_string(), &s.layers.len().to_string()]))).small())
+                .on_hover_text(t("Every layer marked for export goes to the server, in one file. Turn Include in export off in the menu of a layer to keep it out."));
+        })
+        .body(|ui| {
+            egui::ScrollArea::vertical().id_salt("server_objects_layers").max_height(180.0).auto_shrink([false, true]).show(ui, |ui| {
+                for (layer, n) in &s.layers {
+                    let name = doc.world.object_layers.get(*layer as usize).map(|l| l.name.as_str()).unwrap_or_default();
+                    dim(ui, format!("{name}: {n}"));
+                }
+            });
+        });
     if s.hidden > 0 {
         match game.server {
             ServerObjects::DayzEditor => dim(ui, tf("{0} objects of the game hidden", &[&s.hidden.to_string()])),
