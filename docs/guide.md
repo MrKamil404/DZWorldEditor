@@ -282,9 +282,22 @@ objects of the game are hidden.
   write the file in the DayZ Editor's binary form: half the size, and the DayZ Editor reads all of
   it. The Loader reads both forms; JSON can be read and changed in a text editor.
 
+Under **Files** choose how the objects are split into files:
+
+* **One file**: `dzwe_objects.json` or `EditorFiles\dzwe_objects.dze`.
+* **A file for each layer**: each layer in a file named after it, such as `dzwe_my_objects.json`.
+  A layer read from one of these files keeps the file's name.
+* **Parts of ... objects**: `dzwe_objects_01`, `dzwe_objects_02` and so on, each with at most
+  that many objects.
+
+The Object Spawner gets every file listed in `cfggameplay.json`; the DayZ Editor Loader reads every
+`.dze` in `EditorFiles`, and the hidden objects of the game go into the first one. Files whose name
+starts with `dzwe_` belong to the project: Build takes away those it no longer writes, and importing
+the objects of a mission skips them.
+
 **Build** and **Play** also save these files in the mission of the project (the `mission` folder
-of the project): `dzwe_objects.json` and its line in `cfggameplay.json`, or
-`EditorFiles\dzwe_objects.dze`. The file of the other way is taken out. You can see them in the
+of the project): the `dzwe_` files and their lines in `cfggameplay.json`, or the `.dze` files in
+`EditorFiles`. The files of the other way or of another split are taken out. You can see them in the
 mission editor and copy the whole mission to your server. A project without a mission of its own
 gets them only in the test mission in `DayZ\mpmissions`.
 

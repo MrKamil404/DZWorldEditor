@@ -194,6 +194,11 @@
   "pl": "Kopia zaznaczenia staje tuż za nim, wzdłuż jego dłuższego boku, i zostaje zaznaczona, więc kolejne naciśnięcia układają rząd.",
   "ru": "Копия выделения появляется прямо за ним, вдоль его длинной стороны, и выделяется, так что повторное нажатие выкладывает ряд."
  },
+ "A file for each layer": {
+  "de": "Eine Datei je Ebene",
+  "pl": "Plik na każdą warstwę",
+  "ru": "Файл на каждый слой"
+ },
  "A file of that name is already there; choose another name or load it.": {
   "de": "Eine Datei mit diesem Namen existiert bereits; wähle einen anderen Namen oder lade sie.",
   "pl": "Plik o tej nazwie już istnieje; wybierz inną nazwę albo go wczytaj.",
@@ -739,6 +744,11 @@
   "pl": "Wszystkie modele",
   "ru": "Все модели"
  },
+ "All objects in one file, dzwe_objects.": {
+  "de": "Alle Objekte in einer Datei, dzwe_objects.",
+  "pl": "Wszystkie obiekty w jednym pliku, dzwe_objects.",
+  "ru": "Все объекты в одном файле, dzwe_objects."
+ },
  "All paths found.": {
   "de": "Alle Pfade gefunden.",
   "pl": "Wszystkie ścieżki znalezione.",
@@ -1098,11 +1108,6 @@
   "de": "Wieder einbrennen",
   "pl": "Wypalaj ponownie",
   "ru": "Запечь заново"
- },
- "Bake it into the satellite again": {
-  "de": "Wieder in das Satellitenbild einbrennen",
-  "pl": "Wypalaj do satelitarki ponownie",
-  "ru": "Снова запечь в спутниковый снимок"
  },
  "Bake objects": {
   "de": "Objekte einbrennen",
@@ -1534,6 +1539,11 @@
   "pl": "DayZ Editor Loader: {0} obiektów stawia i {1} obiektów gry ukrywa plik {2}. Na swoim serwerze skopiuj ten plik do EditorFiles w folderze misji i uruchom serwer z modami DayZ Editor Loader i Dabs Framework; gdy obiekty są ukryte, gracze też ich potrzebują.",
   "ru": "DayZ Editor Loader: файл {2} ставит {0} объектов и скрывает {1} объектов игры. На своём сервере скопируйте этот файл в EditorFiles в папке миссии и запустите сервер с модами DayZ Editor Loader и Dabs Framework; если объекты скрыты, они нужны и игрокам."
  },
+ "DayZ Editor Loader: {0} objects placed in {1} files and {2} objects of the game hidden, in {3}. On your server, copy those files to EditorFiles in the mission folder and run the server with the DayZ Editor Loader and Dabs Framework mods; players need them too when objects are hidden.": {
+  "de": "DayZ Editor Loader: {0} Objekte in {1} Dateien platziert und {2} Objekte des Spiels versteckt, in {3}. Kopiere diese Dateien auf deinem Server nach EditorFiles im Missionsordner und starte den Server mit den Mods DayZ Editor Loader und Dabs Framework; die Spieler brauchen sie auch, wenn Objekte versteckt sind.",
+  "pl": "DayZ Editor Loader: {0} obiektów w {1} plikach i {2} ukrytych obiektów gry, w {3}. Na serwerze skopiuj te pliki do EditorFiles w folderze misji i uruchom serwer z modami DayZ Editor Loader i Dabs Framework; gracze też ich potrzebują, gdy obiekty są ukryte.",
+  "ru": "DayZ Editor Loader: {0} объектов в {1} файлах и {2} скрытых объектов игры, в {3}. На сервере скопируйте эти файлы в EditorFiles в папке миссии и запустите сервер с модами DayZ Editor Loader и Dabs Framework; игрокам они тоже нужны, когда объекты скрыты."
+ },
  "DayZ objects of a mission folder...": {
   "de": "DayZ-Objekte eines Missionsordners...",
   "pl": "Obiekty DayZ z folderu misji...",
@@ -1544,10 +1554,20 @@
   "pl": "Obiekty DayZ z misji projektu",
   "ru": "Объекты DayZ из миссии проекта"
  },
+ "Each layer in a file of its own, named after it: dzwe_<layer>. A layer read from such a file keeps its name.": {
+  "de": "Jede Ebene in einer eigenen Datei, nach ihr benannt: dzwe_<Ebene>. Eine aus so einer Datei gelesene Ebene behält ihren Namen.",
+  "pl": "Każda warstwa w osobnym pliku nazwanym jak ona: dzwe_<warstwa>. Warstwa wczytana z takiego pliku zachowuje jego nazwę.",
+  "ru": "Каждый слой в своём файле, названном по нему: dzwe_<слой>. Слой, прочитанный из такого файла, сохраняет его имя."
+ },
  "Every layer marked for export goes to the server, in one file. Turn Include in export off in the menu of a layer to keep it out.": {
   "de": "Jede für den Export markierte Ebene geht an den Server, in einer Datei. Schalte Include in export im Menü einer Ebene aus, um sie herauszuhalten.",
   "pl": "Każda warstwa oznaczona do eksportu trafia na serwer, w jednym pliku. Wyłącz Include in export w menu warstwy, żeby ją pominąć.",
   "ru": "Каждый слой, отмеченный для экспорта, попадает на сервер одним файлом. Выключите Include in export в меню слоя, чтобы исключить его."
+ },
+ "Files of at most this many objects each: dzwe_objects_01, dzwe_objects_02...": {
+  "de": "Dateien mit höchstens so vielen Objekten: dzwe_objects_01, dzwe_objects_02...",
+  "pl": "Pliki z najwyżej tyloma obiektami każdy: dzwe_objects_01, dzwe_objects_02...",
+  "ru": "Файлы не более чем с этим числом объектов: dzwe_objects_01, dzwe_objects_02..."
  },
  "Free software under the GNU GPL version 3, with no warranty.": {
   "de": "Freie Software unter der GNU GPL Version 3, ohne Gewährleistung.",
@@ -1579,10 +1599,15 @@
   "pl": "Ukryj na serwerze",
   "ru": "Скрыть на сервере"
  },
- "Leave out of the snow": {
-  "de": "Beim Schnee auslassen",
-  "pl": "Pomijaj przy śniegu",
-  "ru": "Исключить из снега"
+ "In {0} files": {
+  "de": "In {0} Dateien",
+  "pl": "W {0} plikach",
+  "ru": "В {0} файлах"
+ },
+ "Leave out": {
+  "de": "Auslassen",
+  "pl": "Pomijaj",
+  "ru": "Исключить"
  },
  "Left out of the snow": {
   "de": "Beim Schnee ausgelassen",
@@ -5589,11 +5614,6 @@
   "pl": "Pomijaj obiekty zasłonięte terenem lub budynkami",
   "ru": "Не включать объекты, скрытые за рельефом или зданиями"
  },
- "Leave out of the satellite bake": {
-  "de": "Beim Einbrennen ins Satellitenbild auslassen",
-  "pl": "Pomijaj przy wypalaniu do satelitarki",
-  "ru": "Исключить из запекания спутника"
- },
  "Leave out the models whose path holds this text.": {
   "de": "Lässt die Modelle aus, deren Pfad diesen Text enthält.",
   "pl": "Pomija modele, których ścieżka zawiera ten tekst.",
@@ -6354,6 +6374,11 @@
   "pl": "Object Spawner gry",
   "ru": "Object Spawner игры"
  },
+ "Object Spawner: {0} objects written to {1} files in {2}. On your server, copy them to the mission folder, add them to objectSpawnersArr in cfggameplay.json and set enableCfgGameplayFile = 1 in the server config.": {
+  "de": "Object Spawner: {0} Objekte in {1} Dateien in {2} geschrieben. Kopiere sie auf deinem Server in den Missionsordner, trage sie in objectSpawnersArr in cfggameplay.json ein und setze enableCfgGameplayFile = 1 in der Serverkonfiguration.",
+  "pl": "Object Spawner: zapisano {0} obiektów w {1} plikach w {2}. Na serwerze skopiuj je do folderu misji, dodaj do objectSpawnersArr w cfggameplay.json i ustaw enableCfgGameplayFile = 1 w konfiguracji serwera.",
+  "ru": "Object Spawner: {0} объектов записано в {1} файлов в {2}. На сервере скопируйте их в папку миссии, добавьте в objectSpawnersArr в cfggameplay.json и задайте enableCfgGameplayFile = 1 в конфигурации сервера."
+ },
  "Object Spawner: {0} objects written to {1}. On your server, copy that file to the mission folder, add it to objectSpawnersArr in cfggameplay.json and set enableCfgGameplayFile = 1 in the server config.": {
   "de": "Object Spawner: {0} Objekte in {1} geschrieben. Kopiere diese Datei auf deinem Server in den Missionsordner, trage sie in objectSpawnersArr in cfggameplay.json ein und setze enableCfgGameplayFile = 1 in der Serverkonfiguration.",
   "pl": "Object Spawner: {0} obiektów zapisano w {1}. Na swoim serwerze skopiuj ten plik do folderu misji, dopisz go do objectSpawnersArr w cfggameplay.json i ustaw enableCfgGameplayFile = 1 w konfiguracji serwera.",
@@ -6374,6 +6399,11 @@
   "pl": "Obiekty gry. Zostają takie jak w grze i nie są eksportowane.",
   "ru": "Объекты игры. Они остаются такими, как в игре, и не экспортируются."
  },
+ "One file": {
+  "de": "Eine Datei",
+  "pl": "Jeden plik",
+  "ru": "Один файл"
+ },
  "Only the shortcut goes; the folder it leads to stays.": {
   "de": "Nur die Verknüpfung wird entfernt; der Ordner, zu dem sie führt, bleibt.",
   "pl": "Znika tylko skrót; folder, do którego prowadzi, zostaje.",
@@ -6388,6 +6418,11 @@
   "de": "Nur malen, wo",
   "pl": "Maluj tylko tam, gdzie",
   "ru": "Рисовать только там, где"
+ },
+ "Parts of": {
+  "de": "Teile zu",
+  "pl": "Części po",
+  "ru": "Части по"
  },
  "Place objects for a server on a map of the game. Its ground and its own objects stay as they are.": {
   "de": "Platziere Objekte für einen Server auf einer Karte des Spiels. Ihr Gelände und ihre eigenen Objekte bleiben, wie sie sind.",
@@ -6433,6 +6468,11 @@
   "de": "Ersetzen durch",
   "pl": "Zastąp przez",
   "ru": "Заменить на"
+ },
+ "Satellite bake": {
+  "de": "Einbrennen ins Satellitenbild",
+  "pl": "Wypalanie do satelitarki",
+  "ru": "Запекание спутника"
  },
  "Saving": {
   "de": "Speichern",

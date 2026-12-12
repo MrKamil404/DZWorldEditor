@@ -500,7 +500,7 @@ mod tests {
         let text = std::fs::read_to_string(d.path().join("project.dzwe")).unwrap();
         assert!(!text.contains("game_map") && !text.contains("\"game\""), "{text}");
         // On a game world: plain fields of a struct, which older versions leave out.
-        w.meta.game_map = Some(crate::game_map::GameMap { world: "chernarusplus".into(), wrp: r"DZ\worlds\chernarusplus\world\ChernarusPlus.wrp".into(), server: crate::game_map::ServerObjects::DayzEditor, dze_binary: false });
+        w.meta.game_map = Some(crate::game_map::GameMap { server: crate::game_map::ServerObjects::DayzEditor, ..crate::game_map::GameMap::new("chernarusplus", r"DZ\worlds\chernarusplus\world\ChernarusPlus.wrp") });
         crate::game_map::lock_game_layers(&mut w);
         let hidden = crate::game_map::hidden_layer(&mut w);
         save(&w, d.path(), SaveParts::ALL).unwrap();

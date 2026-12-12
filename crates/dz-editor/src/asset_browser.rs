@@ -1934,11 +1934,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                         ui.separator();
                                     }
                                     if !models.is_empty() && has_doc {
-                                        for which in [crate::skip_lists::SkipList::Bake, crate::skip_lists::SkipList::Snow] {
-                                            let all = which.holds_all(app, &models);
-                                            let (text, hover) = which.menu_text(all);
-                                            if ui.button(text).on_hover_text(hover).clicked() { acts.push(Act::Skip(which, models.clone(), !all)); ui.close_menu(); }
-                                        }
+                                        if let Some((which, skip)) = crate::skip_lists::leave_out_menu(app, ui, &models) { acts.push(Act::Skip(which, models.clone(), skip)); }
                                     }
                                     if !models.is_empty() {
                                         ui.menu_button(t("Surface under the models"), |ui| {

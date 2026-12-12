@@ -2296,6 +2296,19 @@ impl App {
         }
     }
 
+    /// How Build splits the objects of a project on a game world into files, and the most
+    /// objects in a part.
+    pub fn set_server_split(&mut self, split: dz_core::game_map::FileSplit, part_size: usize) {
+        let Some(doc) = &mut self.doc else { return };
+        let Some(g) = doc.world.meta.game_map.as_mut() else { return };
+        let part_size = part_size.max(1);
+        if g.split != split || g.part_size != part_size {
+            g.split = split;
+            g.part_size = part_size;
+            doc.history.revision += 1;
+        }
+    }
+
     /// Whether Build writes the DayZ Editor file of a project on a game world in binary form.
     pub fn set_dze_binary(&mut self, binary: bool) {
         let Some(doc) = &mut self.doc else { return };
@@ -3723,7 +3736,8 @@ impl App {
         if changed.is_empty() {
             return;
         }
-        match m.write_files(&dir, &dz_core::game_map::SERVER_FILES) {
+        let rels: Vec<&str> = changed.iter().map(String::as_str).collect();
+        match m.write_files(&dir, &rels) {
             Ok(_) => self.info(tf("The files with the objects of the project are saved in the mission of the project: {0}", &[&dir.display().to_string()])),
             Err(e) => self.error(format!("{}: {e:#}", dir.display())),
         }
@@ -4367,7 +4381,7 @@ impl App {
             job.stage("Writing the mission");
             let (mission, files, built) = dz_core::game_map::write_mission(&w, &paths, &db, classes.as_deref().or(loaded.as_ref()), job)?;
             dz_core::build::apply_player_start(&mission, use_player_start.then_some(w.meta.spawn))?;
-            job.log(format!("{}: {} objects placed and {} hidden in {}", mission.display(), files.placed, files.hidden, files.file));
+            job.log(format!("{}: {} objects placed and {} hidden in {}", mission.display(), files.placed, files.hidden, files.files.join(", ")));
             let session = if run {
                 let id = mission.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 Some(dz_core::build::launch_mission(&paths, &mission, map_mod.as_deref(), &data_dir().join("session").join(&id), client, &mods, job)?)
@@ -4380,9 +4394,20 @@ impl App {
                 if let Some(m) = &map_mod {
                     app.info(tf("The mod {0} holds the snow, terrain holes and the packed folders of the project. The server and the players load it beside the game's map.", &[&m.display().to_string()]));
                 }
-                let file = mission.join(files.file).display().to_string();
+                let file = mission.join(files.files.first().map(String::as_str).unwrap_or_default()).display().to_string();
                 let placed = files.placed.to_string();
+                let many = files.files.len() > 1;
+                let count = files.files.len().to_string();
                 match server {
+                    dz_core::game_map::ServerObjects::ObjectSpawner if many => {
+                        app.info(tf("Object Spawner: {0} objects written to {1} files in {2}. On your server, copy them to the mission folder, add them to objectSpawnersArr in cfggameplay.json and set enableCfgGameplayFile = 1 in the server config.", &[&placed, &count, &mission.display().to_string()]));
+                        if files.not_hidden > 0 {
+                            app.warn(tf("{0} objects of the game stay on the server: the Object Spawner cannot hide them. Choose the DayZ Editor Loader in Build > Server objects.", &[&files.not_hidden.to_string()]));
+                        }
+                    }
+                    dz_core::game_map::ServerObjects::DayzEditor if many => {
+                        app.info(tf("DayZ Editor Loader: {0} objects placed in {1} files and {2} objects of the game hidden, in {3}. On your server, copy those files to EditorFiles in the mission folder and run the server with the DayZ Editor Loader and Dabs Framework mods; players need them too when objects are hidden.", &[&placed, &count, &files.hidden.to_string(), &mission.join("EditorFiles").display().to_string()]));
+                    }
                     dz_core::game_map::ServerObjects::ObjectSpawner => {
                         app.info(tf("Object Spawner: {0} objects written to {1}. On your server, copy that file to the mission folder, add it to objectSpawnersArr in cfggameplay.json and set enableCfgGameplayFile = 1 in the server config.", &[&placed, &file]));
                         if files.not_hidden > 0 {

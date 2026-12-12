@@ -209,7 +209,7 @@ You can import many files at once:
 * **DayZ objects of the project's mission**: the same for the mission of the project.
 
 Each file goes into a new object layer named after the file, and the whole import is one step to
-undo. The editor skips its own `dzwe_objects.json` and `EditorFiles\dzwe_objects.dze`, because Build
+undo. The editor skips its own files (`dzwe_*.json` and `EditorFiles\dzwe_*.dze`), because Build
 writes them from the objects of a project. It warns you when a DayZ Editor file was made on another
 map.
 

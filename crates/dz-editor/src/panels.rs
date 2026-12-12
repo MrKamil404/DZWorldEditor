@@ -53,6 +53,20 @@ fn server_objects_choice(app: &mut App, ui: &mut egui::Ui) {
         ui.checkbox(&mut binary, t("Binary, as the DayZ Editor saves")).on_hover_text(t("Half the size of JSON, and the DayZ Editor reads all of it. The DayZ Editor Loader reads both; JSON can be read and changed in a text editor."));
         if binary != now { app.set_dze_binary(binary); }
     }
+    // How the objects are split into files.
+    use dz_core::game_map::FileSplit;
+    let Some((split, size)) = app.doc.as_ref().and_then(|d| d.world.meta.game_map.as_ref()).map(|g| (g.split, g.part_size)) else { return };
+    ui.separator();
+    ui.label(RichText::new(t("Files")).small().color(theme::pal().text_dim));
+    let (mut pick, mut part) = (split, size);
+    ui.radio_value(&mut pick, FileSplit::One, t("One file")).on_hover_text(t("All objects in one file, dzwe_objects."));
+    ui.radio_value(&mut pick, FileSplit::Layers, t("A file for each layer")).on_hover_text(t("Each layer in a file of its own, named after it: dzwe_<layer>. A layer read from such a file keeps its name."));
+    ui.horizontal(|ui| {
+        ui.radio_value(&mut pick, FileSplit::Parts, t("Parts of")).on_hover_text(t("Files of at most this many objects each: dzwe_objects_01, dzwe_objects_02..."));
+        ui.add_enabled(pick == FileSplit::Parts, egui::DragValue::new(&mut part).range(100..=100000).speed(50.0));
+        ui.label(t("objects"));
+    });
+    if (pick, part) != (split, size) { app.set_server_split(pick, part); }
 }
 
 /// Keeps the counts of the objects in each layer up to date with the objects.
@@ -75,11 +89,24 @@ fn server_objects_summary(app: &mut App, ui: &mut egui::Ui) {
     let s = dz_core::game_map::server_summary(&doc.world, &cache.layer_counts);
     let dim = |ui: &mut egui::Ui, text: String| { ui.label(RichText::new(text).small().color(theme::pal().text_dim)); };
     ui.add_space(2.0);
-    ui.label(RichText::new(icons::with(icons::CLOUD_ARROW_UP, &tf("Build gives the server {0} objects from {1} layers", &[&s.placed.to_string(), &s.layers.len().to_string()]))).small())
-        .on_hover_text(t("Every layer marked for export goes to the server, in one file. Turn Include in export off in the menu of a layer to keep it out."));
-    for (layer, n) in &s.layers {
-        let name = doc.world.object_layers.get(*layer as usize).map(|l| l.name.as_str()).unwrap_or_default();
-        dim(ui, format!("    {name}: {n}"));
+    // The layers fold away under the line, closed at first: a map may have many.
+    let id = ui.make_persistent_id("server_objects_layers");
+    egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
+        .show_header(ui, |ui| {
+            ui.label(RichText::new(icons::with(icons::CLOUD_ARROW_UP, &tf("Build gives the server {0} objects from {1} layers", &[&s.placed.to_string(), &s.layers.len().to_string()]))).small())
+                .on_hover_text(t("Every layer marked for export goes to the server, in one file. Turn Include in export off in the menu of a layer to keep it out."));
+        })
+        .body(|ui| {
+            egui::ScrollArea::vertical().id_salt("server_objects_layers").max_height(180.0).auto_shrink([false, true]).show(ui, |ui| {
+                for (layer, n) in &s.layers {
+                    let name = doc.world.object_layers.get(*layer as usize).map(|l| l.name.as_str()).unwrap_or_default();
+                    dim(ui, format!("{name}: {n}"));
+                }
+            });
+        });
+    let files = dz_core::game_map::file_count(&doc.world, s.layers.len(), s.placed);
+    if files > 1 {
+        dim(ui, tf("In {0} files", &[&files.to_string()]));
     }
     if s.hidden > 0 {
         match game.server {
@@ -3245,7 +3272,7 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                         }).map(|(_, o)| dz_core::goto::Spot { x: o.x, z: o.z, radius: 20.0 })
                     });
                     if let Some(s) = crate::goto::menu(ui, spot) { fly = Some(s); }
-                    for which in [crate::skip_lists::SkipList::Bake, crate::skip_lists::SkipList::Snow] { which.menu_button(app, ui, std::slice::from_ref(&path)); }
+                    if let Some((which, skip)) = crate::skip_lists::leave_out_menu(app, ui, std::slice::from_ref(&path)) { crate::skip_lists::set(app, which, std::slice::from_ref(&path), skip); }
                     if ui.button(icons::with(icons::FOLDER_OPEN, &t("Show in asset browser"))).clicked() { reveal = Some(path.clone()); ui.close_menu(); }
                     if ui.button(t("Select objects")).clicked() { select_model = Some(*m); ui.close_menu(); }
                 });

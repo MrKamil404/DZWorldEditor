@@ -576,7 +576,8 @@ pub fn is_object_file(bytes: &[u8]) -> bool {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MissionObjects {
     pub files: Vec<ObjectFile>,
-    /// The files the editor itself writes there at Build (`dzwe_objects.*`), left out: they
+    /// The files the editor itself writes there at Build (`dzwe_*`, see
+    /// `game_map::is_server_file`), left out: they
     /// hold the objects of a project, often this one.
     pub own: Vec<String>,
     /// Files `cfggameplay.json` lists that are not in the mission.
@@ -599,8 +600,7 @@ pub fn spawner_files(cfggameplay: &Value) -> Vec<String> {
 }
 
 fn is_own_file(rel: &str) -> bool {
-    let rel = rel.replace('\\', "/");
-    [crate::game_map::SPAWNER_FILE, crate::game_map::DZE_FILE].iter().any(|f| rel.eq_ignore_ascii_case(f))
+    crate::game_map::is_server_file(rel)
 }
 
 /// The DayZ Editor Loader reads `.dze` files in `EditorFiles` and its folders, five deep
