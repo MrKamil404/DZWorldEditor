@@ -47,6 +47,12 @@ fn server_objects_choice(app: &mut App, ui: &mut egui::Ui) {
     ui.radio_value(&mut pick, ServerObjects::ObjectSpawner, t("Object Spawner of the game")).on_hover_text(t("The game's own way: the objects are listed in a file of the mission named in cfggameplay.json. No mod is needed, but objects of the game cannot be hidden."));
     ui.radio_value(&mut pick, ServerObjects::DayzEditor, t("DayZ Editor Loader (.dze)")).on_hover_text(t("A DayZ Editor file in the EditorFiles folder of the mission, placed by the DayZ Editor Loader mod with the Dabs Framework. It can hide objects of the game; then players need both mods too."));
     if pick != now { app.set_server_objects(pick); }
+    if pick == ServerObjects::DayzEditor {
+        let now = app.doc.as_ref().and_then(|d| d.world.meta.game_map.as_ref()).is_some_and(|g| g.dze_binary);
+        let mut binary = now;
+        ui.checkbox(&mut binary, t("Binary, as the DayZ Editor saves")).on_hover_text(t("Half the size of JSON, and the DayZ Editor reads all of it. The DayZ Editor Loader reads both; JSON can be read and changed in a text editor."));
+        if binary != now { app.set_dze_binary(binary); }
+    }
 }
 
 /// How the server puts the objects on the map, in words, and whether the mods for it are there.

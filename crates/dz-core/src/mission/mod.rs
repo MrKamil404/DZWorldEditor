@@ -75,6 +75,8 @@ pub enum FileData {
     Json(JsonDoc),
     Text(TextDoc),
     AreaFlags(AreaFlags),
+    /// Made by the editor and not text, as a binary DayZ Editor file.
+    Bytes(Vec<u8>),
     /// Not read: copied from `origin` as it is.
     Disk,
 }
@@ -104,6 +106,7 @@ impl MissionFile {
             FileData::Json(d) => d.to_bytes(),
             FileData::Text(d) => d.to_bytes(),
             FileData::AreaFlags(a) => a.to_bytes(),
+            FileData::Bytes(b) => b.clone(),
             FileData::Disk => {
                 let o = self.origin.as_ref().context("A mission file has no source")?;
                 std::fs::read(o).with_context(|| o.display().to_string())?
@@ -117,6 +120,7 @@ impl MissionFile {
             FileData::Json(d) => d.to_bytes(),
             FileData::Text(d) => d.to_bytes(),
             FileData::AreaFlags(a) => a.to_bytes(),
+            FileData::Bytes(b) => b.clone(),
             FileData::Disk => return None,
         })
     }
@@ -529,6 +533,7 @@ impl MissionEdit {
                 FileData::AreaFlags(a) => a.usage.len() + a.value.len(),
                 FileData::Text(t) => t.text.len(),
                 FileData::Json(_) => 4096,
+                FileData::Bytes(b) => b.len(),
                 FileData::Disk => 64,
             }).unwrap_or(32),
             MissionEdit::Flags { values, .. } => values.len() * 4,

@@ -195,6 +195,8 @@ there, double-click it to edit it, or click it to paint with it.
 into the map or exported back out for a server.
 
 The editor reads `.dze` files both as JSON and in the binary form the DayZ Editor saves them in.
+Export can write the binary form too: tick **Binary, as the DayZ Editor saves** under the DayZ Editor
+format.
 Objects marked as only for the DayZ Editor are left out, as the DayZ Editor Loader does.
 
 You can import many files at once:

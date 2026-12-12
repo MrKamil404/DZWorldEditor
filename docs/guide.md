@@ -274,7 +274,9 @@ chosen way needs.
   `EditorFiles\dzwe_objects.dze` in the mission. The server needs the mods **DayZ Editor Loader** and
   **Dabs Framework** from the Steam Workshop. The players need them too, so that hidden objects are
   hidden for them. **Play** finds both mods among the mods of DayZ and starts the server and the game
-  with them. It shows an error if one of them is missing.
+  with them. It shows an error if one of them is missing. Tick **Binary, as the DayZ Editor saves** to
+  write the file in the DayZ Editor's binary form: half the size, and the DayZ Editor reads all of
+  it. The Loader reads both forms; JSON can be read and changed in a text editor.
 
 **Build** and **Play** also save these files in the mission of the project (the `mission` folder
 of the project): `dzwe_objects.json` and its line in `cfggameplay.json`, or

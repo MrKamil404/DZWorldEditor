@@ -49,6 +49,10 @@ pub struct GameMap {
     /// How the server puts the objects of the project on the map.
     #[serde(default)]
     pub server: ServerObjects,
+    /// The DayZ Editor file goes to the server in the binary form the DayZ Editor saves, not
+    /// as JSON. The Loader reads both.
+    #[serde(default)]
+    pub dze_binary: bool,
 }
 
 /// How the server puts the objects of a project on a world of the game.
@@ -166,7 +170,7 @@ pub fn open(game: &GameWorld, work_drive: &Path, db: &ModelDb, job: &Job) -> Res
         _ => w.meta.config.base.clone(),
     };
     let rel = game.wrp.strip_prefix(work_drive).unwrap_or(&game.wrp).to_string_lossy().replace('/', "\\");
-    w.meta.game_map = Some(GameMap { world: game.world.clone(), wrp: rel, server: ServerObjects::default() });
+    w.meta.game_map = Some(GameMap { world: game.world.clone(), wrp: rel, server: ServerObjects::default(), dze_binary: false });
     w.meta.spawn = [w.meta.size_m() * 0.5; 2];
     lock_game_layers(&mut w);
     Ok(w)
@@ -439,8 +443,10 @@ pub fn add_server_objects(m: &mut Mission, w: &World, db: &ModelDb, classes: Opt
         }
         ServerObjects::DayzEditor => {
             let objects = placed(w);
-            let text = crate::dayz_editor::write_dze(w, db, &objects, &hidden, classes)?;
-            m.put(DZE_FILE, FileData::Text(TextDoc { text, crlf: false, bom: false }));
+            let binary = w.meta.game_map.as_ref().is_some_and(|g| g.dze_binary);
+            let bytes = crate::dayz_editor::write_dze(w, db, &objects, &hidden, false, binary, classes)?;
+            let data = if binary { FileData::Bytes(bytes) } else { FileData::Text(TextDoc { text: String::from_utf8(bytes)?, crlf: false, bom: false }) };
+            m.put(DZE_FILE, data);
             remove_spawner(m);
             Ok(ServerFiles { file: DZE_FILE, placed: objects.len(), hidden: hidden.len(), not_hidden: 0 })
         }
@@ -546,7 +552,8 @@ pub fn copy_server_files(from: &Mission, to: &mut Mission) -> Result<Vec<&'stati
     let mut changed = Vec::new();
     for rel in [SPAWNER_FILE, DZE_FILE] {
         match (from.file(rel), to.file(rel)) {
-            (Some(f), Some(t)) if f.data == t.data => continue,
+            // Read back from the project, a file is in another form than when made.
+            (Some(f), Some(t)) if f.data == t.data || f.bytes().ok() == t.bytes().ok() => continue,
             (Some(f), _) => to.put(rel, f.data.clone()),
             (None, Some(_)) => drop(to.remove(rel)),
             (None, None) => continue,
@@ -636,7 +643,7 @@ mod tests {
     fn the_files_with_the_objects_are_kept_in_the_project_mission() {
         let mut w = world();
         let db = ModelDb::new(std::env::temp_dir().join("dzwe-no-models"));
-        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: String::new(), server: ServerObjects::ObjectSpawner });
+        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: String::new(), server: ServerObjects::ObjectSpawner, dze_binary: false });
         let dir = std::env::temp_dir().join(format!("dzwe-project-mission-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -665,6 +672,17 @@ mod tests {
         assert!(!dir.join(SPAWNER_FILE).exists() && dir.join(DZE_FILE).is_file() && !project.is_dirty());
         let on_disk: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("cfggameplay.json")).unwrap()).unwrap();
         assert_eq!(on_disk["WorldsData"]["objectSpawnersArr"], serde_json::json!(["mine.json"]));
+
+        // In binary form; read back from the folder it is the same and is not written again.
+        w.meta.game_map.as_mut().unwrap().dze_binary = true;
+        let mut built = project.clone();
+        add_server_objects(&mut built, &w, &db, None).unwrap();
+        assert!(matches!(built.file(DZE_FILE).unwrap().data, FileData::Bytes(_)));
+        assert_eq!(copy_server_files(&built, &mut project).unwrap(), [DZE_FILE]);
+        project.write_files(&dir, &SERVER_FILES).unwrap();
+        assert!(std::fs::read(dir.join(DZE_FILE)).unwrap().starts_with(b"\x0c\0\0\0EditorBinned"));
+        let mut reopened = Mission::load(&dir).unwrap();
+        assert!(copy_server_files(&built, &mut reopened).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -690,7 +708,7 @@ mod tests {
         assert_eq!((list[0].model.as_str(), list[0].position[0], list[0].position[2]), (r"dz\plants\tree\t_a.p3d", 10.0, 10.0));
 
         // The DayZ Editor way: one file that places and hides; an earlier spawner file goes.
-        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: String::new(), server: ServerObjects::DayzEditor });
+        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: String::new(), server: ServerObjects::DayzEditor, dze_binary: false });
         let mut mission = Mission::default();
         add_spawner(&mut mission, r#"{"Objects": []}"#).unwrap();
         let files = add_server_objects(&mut mission, &w, &db, None).unwrap();
@@ -786,7 +804,7 @@ mod tests {
         ).unwrap();
         let mut w = world();
         w.meta.map_id = "DZWE_enoch".into();
-        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: r"DZ\worlds\enoch\world\enoch.wrp".into(), server: ServerObjects::ObjectSpawner });
+        w.meta.game_map = Some(GameMap { world: "enoch".into(), wrp: r"DZ\worlds\enoch\world\enoch.wrp".into(), server: ServerObjects::ObjectSpawner, dze_binary: false });
         // Matching vanilla holes produces no mod folder.
         w.holes.insert([10, 20]);
         assert!(!write_holes(&w, d.path()).unwrap());

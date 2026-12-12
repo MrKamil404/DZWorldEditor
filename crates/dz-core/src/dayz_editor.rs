@@ -449,15 +449,22 @@ pub fn write_dayz_objects(
     }
 }
 
-/// A DayZ Editor file that places `objects` and hides `hidden` objects of the map.
-pub fn write_dze(w: &World, db: &ModelDb, objects: &[&Obj], hidden: &[HiddenObject], classes: Option<&ClassIndex>) -> Result<String> {
-    dze(w, db, objects, hidden, false, classes)
+/// A DayZ Editor file that places `objects` and hides `hidden` objects of the map: JSON, or
+/// with `binary` as the DayZ Editor saves it (see [`binary_dze`]). The DayZ Editor Loader reads
+/// both; a binary file is half the size and the DayZ Editor reads all of it.
+pub fn write_dze(w: &World, db: &ModelDb, objects: &[&Obj], hidden: &[HiddenObject], persistence: bool, binary: bool, classes: Option<&ClassIndex>) -> Result<Vec<u8>> {
+    let file = dze_file(w, db, objects, hidden, persistence, classes);
+    Ok(if binary { dze_binary(&file) } else { serde_json::to_string_pretty(&file)?.into_bytes() })
 }
 
 /// `EditorObjectFlags.PERSISTENCE` of the Dabs Framework.
 const DZE_PERSISTENCE: i32 = 32;
 
 fn dze(w: &World, db: &ModelDb, objects: &[&Obj], hidden: &[HiddenObject], persistence: bool, classes: Option<&ClassIndex>) -> Result<String> {
+    Ok(serde_json::to_string_pretty(&dze_file(w, db, objects, hidden, persistence, classes))?)
+}
+
+fn dze_file(w: &World, db: &ModelDb, objects: &[&Obj], hidden: &[HiddenObject], persistence: bool, classes: Option<&ClassIndex>) -> DzeFile {
     let items: Vec<DzeObject> = objects
         .iter()
         .map(|o| {
@@ -469,7 +476,7 @@ fn dze(w: &World, db: &ModelDb, objects: &[&Obj], hidden: &[HiddenObject], persi
         .collect();
     let first = items.first().map(|o| o.position).or_else(|| hidden.first().map(|h| h.position));
     let camera_position = first.map_or([w.meta.size_m() * 0.5, 50.0, w.meta.size_m() * 0.5], |p| [p[0], p[1] + 20.0, p[2]]);
-    let file = DzeFile {
+    DzeFile {
         map_name: w.meta.map_id.clone(),
         author_id: String::new(),
         credit_ids: Vec::new(),
@@ -479,8 +486,66 @@ fn dze(w: &World, db: &ModelDb, objects: &[&Obj], hidden: &[HiddenObject], persi
         editor_objects: items,
         editor_hidden_objects: hidden.iter().map(|h| DzeHidden { kind: h.kind.clone(), model: h.model.clone(), position: h.position, flags: 0 }).collect(),
         camera_tracks: Vec::new(),
-    };
-    Ok(serde_json::to_string_pretty(&file)?)
+    }
+}
+
+/// The version of the binary form written, the one the Dabs Framework writes now.
+const DZE_BINARY_VERSION: i32 = 8;
+
+/// A DayZ Editor file in its binary form, as `EditorSaveData.Write` writes it (version 8).
+fn dze_binary(f: &DzeFile) -> Vec<u8> {
+    struct W(Vec<u8>);
+    impl W {
+        fn int(&mut self, v: i32) {
+            self.0.extend(v.to_le_bytes());
+        }
+        fn float(&mut self, v: f32) {
+            self.0.extend(v.to_le_bytes());
+        }
+        fn string(&mut self, s: &str) {
+            self.int(s.len() as i32);
+            self.0.extend(s.as_bytes());
+        }
+        fn vector(&mut self, v: [f32; 3]) {
+            self.int(3);
+            v.into_iter().for_each(|x| self.float(x));
+        }
+    }
+    let mut b = W(Vec::with_capacity(64 + f.editor_objects.len() * 140));
+    b.string("EditorBinned");
+    b.int(DZE_BINARY_VERSION);
+    b.string(&f.map_name);
+    b.vector(f.camera_position);
+    b.string(&f.author_id);
+    b.int(f.credit_ids.len() as i32);
+    f.credit_ids.iter().for_each(|c| b.string(c));
+    b.int(f.last_modified as i32);
+    b.int(f.creation_date as i32);
+    b.int(f.editor_objects.len() as i32);
+    for o in &f.editor_objects {
+        b.string(&o.kind);
+        b.string(&o.display_name);
+        b.vector(o.position);
+        b.vector(o.orientation);
+        b.float(o.scale);
+        b.int(o.flags);
+        // No parameters; EditorOnly, Locked, AllowDamage and Simulate as the JSON form leaves
+        // them (false); no model name; no attachments.
+        b.int(0);
+        (0..4).for_each(|_| b.int(0));
+        b.string("");
+        b.int(0);
+    }
+    b.int(f.editor_hidden_objects.len() as i32);
+    for h in &f.editor_hidden_objects {
+        b.string(&h.kind);
+        b.vector(h.position);
+        b.int(h.flags);
+        b.string(&h.model);
+    }
+    // No camera tracks.
+    b.int(0);
+    b.0
 }
 
 /// A DayZ Editor or Object Spawner file to import: its name, which names its layer, and what
@@ -865,11 +930,20 @@ mod tests {
         let (back_dze, missing_dze) = parse_dayz_objects(dze.as_bytes(), &mut w, &db, &assets, Some(&classes)).unwrap();
         // Hidden objects of the map, in the fields the Loader reads.
         let hidden = [HiddenObject { kind: String::new(), model: r"dz\structures\a.p3d".into(), position: [1.0, 2.0, 3.0] }];
-        let with_hidden = write_dze(&w, &db, &[&o1], &hidden, None).unwrap();
-        let file: Value = serde_json::from_str(&with_hidden).unwrap();
+        let with_hidden = write_dze(&w, &db, &[&o1], &hidden, false, false, None).unwrap();
+        let file: Value = serde_json::from_slice(&with_hidden).unwrap();
         assert_eq!(file["EditorHiddenObjects"][0]["Position"], serde_json::json!([1.0, 2.0, 3.0]));
         assert!(file.get("EditorDeletedObjects").is_none() && file["CameraTracks"].is_array());
-        assert_eq!(parse_hidden(with_hidden.as_bytes()), hidden);
+        assert_eq!(parse_hidden(&with_hidden), hidden);
+        // The binary form holds the same, and reads back as the JSON form does.
+        let binary = write_dze(&w, &db, &[&o1], &hidden, true, true, Some(&classes)).unwrap();
+        assert!(binary.starts_with(b"\x0c\0\0\0EditorBinned") && binary.len() < write_dze(&w, &db, &[&o1], &hidden, true, false, Some(&classes)).unwrap().len());
+        assert_eq!(parse_hidden(&binary), hidden);
+        let back: Value = binary_dze(&binary).unwrap().unwrap();
+        assert_eq!((back["MapName"].as_str(), back["EditorObjects"][0]["Type"].as_str(), back["EditorObjects"][0]["Flags"].as_i64()), (Some("TestMap"), Some("Land_Mil_GuardHouse"), Some(DZE_PERSISTENCE as i64)));
+        let (from_binary, _) = parse_dayz_objects(&binary, &mut w, &db, &assets, Some(&classes)).unwrap();
+        let (from_json, _) = parse_dayz_objects(dze.as_bytes(), &mut w, &db, &assets, Some(&classes)).unwrap();
+        assert_eq!(from_binary, from_json);
         assert!(missing_dze.is_empty(), "{missing_dze:?}");
         assert_eq!(back_dze.len(), 1);
         assert!((back_dze[0].elevation - 1.5).abs() < 1e-4);

@@ -151,10 +151,12 @@ pub struct DayzObjectsOptions {
     pub exported_layers_only: bool,
     pub visible_only: bool,
     pub enable_ce_persistency: bool,
+    /// A DayZ Editor file in the binary form the DayZ Editor saves, not JSON.
+    pub binary: bool,
 }
 impl Default for DayzObjectsOptions {
     fn default() -> Self {
-        Self { format: crate::dayz_editor::DayzObjectFormat::ObjectSpawnerJson, exported_layers_only: true, visible_only: false, enable_ce_persistency: false }
+        Self { format: crate::dayz_editor::DayzObjectFormat::ObjectSpawnerJson, exported_layers_only: true, visible_only: false, enable_ce_persistency: false, binary: false }
     }
 }
 
@@ -462,9 +464,12 @@ fn write_dayz(
         .into_iter()
         .filter(|ob| (!o.exported_layers_only || w.object_exported(ob)) && (!o.visible_only || w.object_visible(ob)) && !w.object_from_game(ob))
         .collect();
-    let json = crate::dayz_editor::write_dayz_objects(w, db, &filtered, o.format, o.enable_ce_persistency, classes)?;
+    let bytes = match o.format {
+        crate::dayz_editor::DayzObjectFormat::Dze => crate::dayz_editor::write_dze(w, db, &filtered, &[], o.enable_ce_persistency, o.binary, classes)?,
+        _ => crate::dayz_editor::write_dayz_objects(w, db, &filtered, o.format, o.enable_ce_persistency, classes)?.into_bytes(),
+    };
     let path = dir.join(format!("{id}_objects.{}", o.format.extension()));
-    atomic_write(&path, json.as_bytes())?;
+    atomic_write(&path, &bytes)?;
     Ok(path)
 }
 

@@ -12,7 +12,7 @@ fn content(f: &MissionFile) -> String {
         FileData::Json(d) => d.value.to_string(),
         FileData::Text(t) => t.text.clone(),
         FileData::AreaFlags(a) => format!("{}x{} {} {}", a.width, a.height, a.usage.len(), a.value.len()),
-        FileData::Disk => String::new(),
+        FileData::Bytes(_) | FileData::Disk => String::new(),
     }
 }
 

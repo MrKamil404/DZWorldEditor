@@ -291,6 +291,10 @@ pub fn window(app: &mut App, ctx: &egui::Context, only: Option<Part>, open: &mut
                                 (DayzObjectFormat::Dze, t("DayZ Editor (.dze)"), String::new()),
                             ]);
                         });
+                        if d.format == DayzObjectFormat::Dze {
+                            check_row(ui, &mut d.binary, t("Binary, as the DayZ Editor saves"))
+                                .on_hover_text(t("Half the size of JSON, and the DayZ Editor reads all of it. The DayZ Editor Loader reads both; JSON can be read and changed in a text editor."));
+                        }
                         ui.add_enabled_ui(selected > 0, |ui| {
                             check_row(ui, &mut s.selection_only, tf("Only the selection ({0})", &[&selected.to_string()]));
                         });

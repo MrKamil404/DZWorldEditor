@@ -2294,6 +2294,16 @@ impl App {
         }
     }
 
+    /// Whether Build writes the DayZ Editor file of a project on a game world in binary form.
+    pub fn set_dze_binary(&mut self, binary: bool) {
+        let Some(doc) = &mut self.doc else { return };
+        let Some(g) = doc.world.meta.game_map.as_mut() else { return };
+        if g.dze_binary != binary {
+            g.dze_binary = binary;
+            doc.history.revision += 1;
+        }
+    }
+
     /// Adds objects made by a generator on a `lite` copy of the world.
     pub fn merge_generated(&mut self, label: &str, models: Vec<String>, objects: Vec<Obj>) -> Vec<u32> {
         let Some(doc) = &mut self.doc else { return Vec::new() };
