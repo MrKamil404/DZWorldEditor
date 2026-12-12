@@ -38,7 +38,9 @@
 //! ([`group_of`]); never trees and bushes. Where something else is over a thing (a roof, a
 //! shelter, another thing, but not a tree), no snow lies under it: the surfaces of the other
 //! things are brought into the thing's coordinates, and the points of its grid under them hold no
-//! snow. Such a thing gets a model of its own, named after what is over it too.
+//! snow. Such a thing gets a model of its own, named after what is over it too. Things can be left
+//! out by hand: a layer with snow turned off, or a model on the map's list `snow_skip` (as the
+//! satellite bake has `bake_skip`). They get no snow but still keep it off what is under them.
 //!
 //! The model has a roadway LOD of the snow facing up. The game finds the surface of a roadway by
 //! the name of its texture (`files` of `CfgSurfaces`); the snowy rocks of Sakhal (`stone6_snow.p3d`)
@@ -1140,11 +1142,12 @@ pub fn is_snow(model: &str) -> bool {
 }
 
 /// The things of a world that get snow with `g`, inside `area`: their ids, the objects and their
-/// models.
+/// models. Things of layers that take no snow and models on the map's list of those left out
+/// (`WorldMeta::snow_skip`) get none, but still keep it off what is under them.
 pub fn buildings(w: &World, db: &ModelDb, g: &SnowGen, area: Option<&PolygonIndex>) -> Vec<(u32, Obj, String)> {
     w.objects
         .iter()
-        .filter(|(_, o)| w.object_in_world(o) && area.is_none_or(|a| a.contains(o.x, o.z)))
+        .filter(|(_, o)| w.object_in_world(o) && w.object_takes_snow(o) && area.is_none_or(|a| a.contains(o.x, o.z)))
         .filter_map(|(id, o)| {
             let path = w.objects.model_path(o);
             let info = db.get(path);
@@ -1852,6 +1855,14 @@ mod tests {
         let g = SnowGen { depth: 0.3, ..Default::default() };
         let found = buildings(&w, &db, &g, None);
         assert_eq!(found.len(), 4, "the house and the crates, not the tree");
+        // Left out by hand: models whose path holds a part on the map's list, or the objects of
+        // a layer that takes no snow.
+        w.meta.snow_skip.push(r"\MISC\".into());
+        assert_eq!(buildings(&w, &db, &g, None).len(), 1, "the crates are on the list");
+        w.meta.snow_skip.clear();
+        w.object_layers[0].snow = false;
+        assert!(buildings(&w, &db, &g, None).is_empty());
+        w.object_layers[0].snow = true;
         // The house alone, when props are left out.
         let only = buildings(&w, &db, &SnowGen { props: false, ..g.clone() }, None);
         assert_eq!(only.len(), 1);

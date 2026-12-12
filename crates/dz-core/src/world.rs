@@ -69,6 +69,10 @@ pub struct WorldMeta {
     /// (see `satmod::bake_skipped`): wrecks, rubbish, fences.
     #[serde(default)]
     pub bake_skip: Vec<String>,
+    /// Model paths, or parts of them, that the generator "Snow on buildings" puts no snow on
+    /// (see [`model_listed`]). They still keep snow off what is under them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snow_skip: Vec<String>,
     /// The real place the map was made from, when it was (see `real_terrain`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geo: Option<crate::real_terrain::GeoArea>,
@@ -268,7 +272,7 @@ impl WorldMeta {
         let map_id = if map_id.is_empty() { "NewMap".to_string() } else { map_id };
         let side = size as f32 * cell;
         Self {
-            max_tile_surfaces: 6, geo: None, game_map: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
+            max_tile_surfaces: 6, geo: None, game_map: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), snow_skip: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
             sea_level: 0.0, easting: 200000.0, northing: 0.0, tile_px: 512, cells_per_tile: 8, tile_cells: 0,
             spawn: [side / 2.0, side / 2.0], latitude: 54.0, longitude: 23.0, write_underground_flag: true, config: MapConfig::default(),
         }
@@ -1160,6 +1164,9 @@ pub struct ObjectLayer {
     /// Its objects are drawn into the satellite image when objects are baked into it.
     #[serde(default = "yes")]
     pub satellite: bool,
+    /// The generator "Snow on buildings" puts snow on its objects.
+    #[serde(default = "yes")]
+    pub snow: bool,
     #[serde(default)]
     pub deleted: bool,
     /// Who works on this layer in team work; empty when anyone does.
@@ -1177,9 +1184,23 @@ fn yes() -> bool {
     true
 }
 
+/// True when the model `path` is on `list`: it holds one of its entries, which are whole model
+/// paths or parts of them such as `\wrecks\`. Case and the kind of slash do not matter. Used for
+/// the models left out of a satellite bake and of the snow.
+pub fn model_listed(list: &[String], path: &str) -> bool {
+    if list.is_empty() {
+        return false;
+    }
+    let p = path.to_ascii_lowercase().replace('/', "\\");
+    list.iter().any(|s| {
+        let s = s.trim().to_ascii_lowercase().replace('/', "\\");
+        !s.is_empty() && p.contains(&s)
+    })
+}
+
 impl ObjectLayer {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), visible: true, editable: true, export: true, satellite: true, deleted: false, owner: String::new(), game: false, hidden: false }
+        Self { name: name.into(), visible: true, editable: true, export: true, satellite: true, snow: true, deleted: false, owner: String::new(), game: false, hidden: false }
     }
     /// Its objects go into the exports: into the map, or on a world of the game to the server.
     pub fn exported(&self) -> bool {
@@ -1392,6 +1413,12 @@ impl World {
     /// The layer of this object lets it be baked into the satellite image.
     pub fn object_in_satellite(&self, o: &Obj) -> bool {
         self.object_layer(o).is_none_or(|l| l.satellite)
+    }
+    /// The generator "Snow on buildings" may put snow on this object: its layer takes snow and
+    /// its model is not on the map's list of those left out (`snow_skip`).
+    #[inline]
+    pub fn object_takes_snow(&self, o: &Obj) -> bool {
+        self.object_layer(o).is_none_or(|l| l.snow) && !model_listed(&self.meta.snow_skip, self.objects.model_path(o))
     }
     /// Tools may pick and change this object.
     #[inline]
@@ -1736,6 +1763,23 @@ mod tests {
         meta.bake_skip.push("\\wrecks\\".into());
         let back: WorldMeta = serde_json::from_str(&serde_json::to_string(&meta).unwrap()).unwrap();
         assert_eq!(back.bake_skip, meta.bake_skip);
+    }
+
+    #[test]
+    fn projects_from_before_the_snow_list_still_open() {
+        // A layer of an old project takes snow, and its map leaves nothing out.
+        let layer: ObjectLayer = serde_json::from_str(r#"{"name":"Walls"}"#).unwrap();
+        assert!(layer.snow);
+        let meta: WorldMeta = serde_json::from_value(serde_json::to_value(WorldMeta::new("t", 512, 10.0)).unwrap()).unwrap();
+        assert!(meta.snow_skip.is_empty());
+        // An empty list is not written; a list is written and read back.
+        assert!(!serde_json::to_string(&meta).unwrap().contains("snow_skip"));
+        let mut meta = meta;
+        meta.snow_skip.push("\\wrecks\\".into());
+        let back: WorldMeta = serde_json::from_str(&serde_json::to_string(&meta).unwrap()).unwrap();
+        assert_eq!(back.snow_skip, meta.snow_skip);
+        assert!(model_listed(&back.snow_skip, "DZ/Structures/Wrecks/Vehicles/a.p3d"));
+        assert!(!model_listed(&back.snow_skip, "dz\\structures\\walls\\a.p3d"));
     }
 
     #[test]
