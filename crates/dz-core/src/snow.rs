@@ -28,6 +28,20 @@
 //! * On slopes it gets thinner from 70% of the slope limit and is gone at the limit.
 //! * The depth is measured straight up. Open sides of the cover are closed by small walls, so it
 //!   cannot be seen through from the side.
+//! * Glass (a texture with `glass` in its name) holds snow only when nearly flat, up to
+//!   [`GLASS_SLOPE`] (a sunroof, a glass roof): on a windscreen the snow would be a stiff white
+//!   band with a straight edge, and from inside an opaque sheet however thin it is. Snow on glass
+//!   has an underside 1 cm over it, facing down, so from inside it is seen through the glass. Steep
+//!   glass still keeps snow off what is under it, so none falls on the seats.
+//! * The parts that doors move hold no snow, and none lies under them: the snow is a model of its
+//!   own and does not move with them, so it would be left in the air when a bonnet or a boot lid
+//!   opens (doors of wrecks may even be open from the start, `initOpened`). Which parts move is in
+//!   the config of the thing's class: `class Doors` in `CfgVehicles` (as `Land_Wreck_Lada_Green`
+//!   in `DZ\structures\wrecks\config.cpp`) names for each door the `component` it turns, a named
+//!   selection of the model (`Doors1`). A binarised model holds such a selection by its sections
+//!   (ranges of faces), not by its points. Twin doors (`DoorsTwin1`) turn the selections `doors1`
+//!   and `doors2`, so with doors in the config every selection `doors<n>` counts too
+//!   ([`door_part`]). The configs read are the `config.cpp` files in the folders over the model.
 //! * The model is counted from the origin of the building's model: a binarised model is stored
 //!   round its centre, which `ModelInfo::center` gives, so its points are moved by it.
 //!
@@ -484,27 +498,48 @@ pub fn cover_matters(triangles: &[Tri], cover: &[Cover], s: &SnowSettings) -> bo
 /// The snow on `triangles` (a building's surfaces in its model's coordinates), on a grid of
 /// `step` metres: smaller steps follow the roof more closely and make more triangles.
 pub fn snow_mesh(triangles: &[[[f32; 3]; 3]], s: &SnowSettings, step: f32) -> SnowMesh {
-    snow_mesh_under(triangles, &[], s, step)
+    snow_mesh_under(&Surfaces::fixed(triangles), &[], s, step)
 }
 
-/// [`snow_mesh`] where other things (`cover`, in the same coordinates) are over parts of it:
-/// no snow lies under them.
-pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step: f32) -> SnowMesh {
-    let Some(top) = Top::surface(triangles, step.max(0.02)) else { return SnowMesh::default() };
-    let hidden = covered(&top, cover);
+/// [`snow_mesh`] of a model's `surfaces`, where other things (`cover`, in the same coordinates)
+/// are over parts of it: no snow lies under them, nor on or under the parts that move. Snow on
+/// glass has an underside, seen through the glass.
+pub fn snow_mesh_under(surfaces: &Surfaces, cover: &[Tri], s: &SnowSettings, step: f32) -> SnowMesh {
+    let Some(top) = Top::surface(&surfaces.fixed, step.max(0.02)) else { return SnowMesh::default() };
+    let mut hidden = covered(&top, cover);
+    // A part that moves (a bonnet, a boot lid) holds no snow, and none lies under it: what is
+    // under it is seen when it opens. It counts where it is over the surface or on it.
+    if !surfaces.moving.is_empty() {
+        let over = raster(&surfaces.moving, top.lo, top.step, top.cols, top.rows).0;
+        for (k, hide) in hidden.iter_mut().enumerate() {
+            *hide |= top.height[k] != f32::NEG_INFINITY && over[k] >= top.height[k] - MOVING_ON;
+        }
+    }
+    // Points where glass is the surface the snow lies on.
+    let on_glass: Vec<bool> = if surfaces.glass.is_empty() {
+        Vec::new()
+    } else {
+        let glass = raster(&surfaces.glass, top.lo, top.step, top.cols, top.rows).0;
+        glass.iter().zip(&top.height).map(|(g, h)| *h != f32::NEG_INFINITY && *g >= *h - 0.005).collect()
+    };
     let (cols, rows, step) = (top.cols, top.rows, top.step);
     let h = &top.height;
     let at = |i: usize, j: usize| j * cols + i;
     let corners = |i: usize, j: usize| [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
     let tan = s.max_slope.clamp(1.0, 89.0).to_radians().tan();
     let min_up = s.max_slope.clamp(1.0, 89.0).to_radians().cos();
+    // Glass holds snow only when nearly flat (a sunroof, a glass roof): on a windscreen it would
+    // be a stiff white band, opaque from inside however thin it is.
+    let glass_limit = GLASS_SLOPE.min(s.max_slope.clamp(1.0, 89.0));
+    let glass_up = glass_limit.to_radians().cos();
+    let glass_at = |k: usize| on_glass.get(k).copied().unwrap_or(false);
     // A cell holds snow when its corners lie on one surface that is not too steep.
     let (ccols, crows) = (cols - 1, rows - 1);
     let mut cell = vec![false; ccols * crows];
     for j in 0..crows {
         for i in 0..ccols {
             let c = corners(i, j);
-            if c.iter().any(|&k| h[k] == f32::NEG_INFINITY || hidden[k] || top.up[k] < min_up * 0.98) {
+            if c.iter().any(|&k| h[k] == f32::NEG_INFINITY || hidden[k] || top.up[k] < min_up * 0.98 || (glass_at(k) && top.up[k] < glass_up * 0.98)) {
                 continue;
             }
             let gx = (h[c[1]] - h[c[0]] + h[c[3]] - h[c[2]]) * 0.5 / step;
@@ -640,7 +675,12 @@ pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step:
         }
     }
     let slope_start = s.max_slope * 0.7;
-    let held: Vec<f32> = (0..cols * rows).map(|k| 1.0 - smoothstep(slope_start, s.max_slope, top.up[k].clamp(0.0, 1.0).acos().to_degrees())).collect();
+    let held: Vec<f32> = (0..cols * rows)
+        .map(|k| {
+            let slope = top.up[k].clamp(0.0, 1.0).acos().to_degrees();
+            if glass_at(k) { 1.0 - smoothstep(glass_limit * 0.7, glass_limit, slope) } else { 1.0 - smoothstep(slope_start, s.max_slope, slope) }
+        })
+        .collect();
     // How much a slope holds, evened out over half a metre: a narrow flat strip on a steep roof
     // holds no more than the roof round it.
     let held = blur(&held, h, cols, rows, (SLOPE_SPREAD / step).round() as usize);
@@ -782,6 +822,28 @@ pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step:
             }
         }
     }
+    // The underside of the snow on glass, a little over it so it does not flicker with it, facing
+    // down: from inside, through the glass, the snow is seen as from above.
+    if !on_glass.is_empty() {
+        let mut below = vec![u32::MAX; cols * rows];
+        for j in 0..crows {
+            for i in 0..ccols {
+                if !lit(i, j) || !corners(i, j).iter().any(|&k| on_glass[k]) {
+                    continue;
+                }
+                let p = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)].map(|(a, b)| {
+                    let k = at(a, b);
+                    if below[k] == u32::MAX {
+                        out.points.push([top.lo[0] + a as f32 * step, h[k] + UNDERSIDE.min(depth[k] * 0.5), top.lo[1] + b as f32 * step]);
+                        below[k] = out.points.len() as u32 - 1;
+                    }
+                    below[k]
+                });
+                face(&mut out, [p[0], p[1], p[2]], [0.0, -1.0, 0.0]);
+                face(&mut out, [p[3], p[2], p[1]], [0.0, -1.0, 0.0]);
+            }
+        }
+    }
     let mut shared = vec![u32::MAX; cols * rows];
     for j in 0..crows {
         for i in 0..ccols {
@@ -814,6 +876,17 @@ pub fn snow_mesh_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings, step:
     out
 }
 
+/// Metres a part that moves may be under the surface snow would lie on and still keep snow off it
+/// (its edge on a wing, a lid lying in its frame).
+const MOVING_ON: f32 = 0.05;
+
+/// Degrees; steeper glass (a windscreen, a side window) holds no snow, flatter glass (a sunroof,
+/// a glass roof) does, up to the generator's own slope limit.
+const GLASS_SLOPE: f32 = 20.0;
+
+/// Metres the underside of the snow on glass is over the glass.
+const UNDERSIDE: f32 = 0.01;
+
 /// The LODs of a snow model, finest first: resolution, step of the grid in metres, and how many
 /// metres the surface may move when it is made of fewer triangles.
 const LODS: [(f32, f32, f32); 4] = [(1.0, 0.15, 0.006), (2.0, 0.3, 0.02), (4.0, 0.7, 0.05), (8.0, 1.5, 0.12)];
@@ -821,14 +894,14 @@ const LODS: [(f32, f32, f32); 4] = [(1.0, 0.15, 0.006), (2.0, 0.3, 0.02), (4.0, 
 /// The snow on `triangles` for each LOD of the model: its resolution and the cover, made of as
 /// few triangles as keep its shape. Empty when no snow lies on them.
 pub fn snow_lods(triangles: &[[[f32; 3]; 3]], s: &SnowSettings) -> Vec<(f32, SnowMesh)> {
-    snow_lods_under(triangles, &[], s)
+    snow_lods_under(&Surfaces::fixed(triangles), &[], s)
 }
 
-/// [`snow_lods`] with things over parts of the model (see [`snow_mesh_under`]).
-pub fn snow_lods_under(triangles: &[Tri], cover: &[Tri], s: &SnowSettings) -> Vec<(f32, SnowMesh)> {
+/// [`snow_lods`] of a model's `surfaces` with things over parts of it (see [`snow_mesh_under`]).
+pub fn snow_lods_under(surfaces: &Surfaces, cover: &[Tri], s: &SnowSettings) -> Vec<(f32, SnowMesh)> {
     let mut out = Vec::new();
     for (resolution, step, tolerance) in LODS {
-        let m = snow_mesh_under(triangles, cover, s, step);
+        let m = snow_mesh_under(surfaces, cover, s, step);
         if m.triangles.is_empty() {
             break;
         }
@@ -986,26 +1059,120 @@ fn surface_config(map_id: &str) -> String {
     out.push_str("\t};\n};\n");
     out
 }
-/// The surfaces of a building that snow can lie on, in its model's coordinates: the triangles of
-/// its most detailed visual LOD without the see-through ones (nets, grates, leaves), but with
-/// glass, as snow lies on a windscreen or a glass roof. `None` when it cannot be read.
-pub fn model_triangles(db: &ModelDb, model: &str) -> Option<Vec<[[f32; 3]; 3]>> {
+/// The surfaces of a model that bear on its snow, in its model's coordinates.
+#[derive(Clone, Debug, Default)]
+pub struct Surfaces {
+    /// What snow can lie on: the triangles of its most detailed visual LOD without the
+    /// see-through ones (nets, grates, leaves) and the parts its doors move, but with glass, as
+    /// snow lies on a windscreen or a glass roof.
+    pub fixed: Vec<Tri>,
+    /// The glass among `fixed`: the snow on it gets an underside, so it is seen from inside too.
+    pub glass: Vec<Tri>,
+    /// The parts its doors move (a door, a bonnet, a boot lid; see [`door_part`]): they hold no
+    /// snow and keep it off what is under them, so no snow is left in the air when one opens.
+    pub moving: Vec<Tri>,
+}
+
+impl Surfaces {
+    /// Surfaces that all hold snow: no glass, nothing that moves.
+    pub fn fixed(triangles: &[Tri]) -> Surfaces {
+        Surfaces { fixed: triangles.to_vec(), ..Default::default() }
+    }
+}
+
+/// Whether the named selection `name` of a model is a part its doors move, `doors` being the
+/// `component`s of its doors in the config (lower case, [`ClassIndex::door_parts`]). A door's
+/// component is the selection it turns (`Doors1`); twin doors name one component for two wings,
+/// held by the selections `doors1` and `doors2` of the model, so with doors in the config every
+/// selection `doors<n>` or `doorstwin<n>` moves too.
+///
+/// [`ClassIndex::door_parts`]: crate::mission::classes::ClassIndex::door_parts
+pub fn door_part(doors: &[String], name: &str) -> bool {
+    if doors.is_empty() {
+        return false;
+    }
+    let n = name.to_ascii_lowercase();
+    let numbered = |rest: &str| !rest.is_empty() && rest.bytes().all(|c| c.is_ascii_digit());
+    doors.iter().any(|d| *d == n) || n.strip_prefix("doorstwin").is_some_and(numbered) || n.strip_prefix("doors").is_some_and(numbered)
+}
+
+/// The surfaces of model `model` that bear on its snow; `doors` are the components of its doors
+/// in the config. `None` when it cannot be read.
+pub fn model_surfaces(db: &ModelDb, model: &str, doors: &[String]) -> Option<Surfaces> {
     let file = db.file(model);
     let bytes = std::fs::read(&file).ok()?;
-    let mesh = dayz_road_tool::mesh3d::parse(&bytes).ok()?;
+    let (rest, moved) = dayz_road_tool::mesh3d::parse_parts(&bytes, &|n| door_part(doors, n)).ok()?;
     // A binarised model is stored round its centre; a source model round its origin.
     let c = if bytes.starts_with(b"ODOL") { db.get(model).center } else { [0.0; 3] };
     let see_through = |t: &str| {
         let t = t.to_ascii_lowercase();
         (t.contains("_ca.") || t.ends_with("_ca") || t.contains("ca)")) && !t.contains("glass")
     };
-    let mut out = Vec::new();
-    for s in mesh.surfaces.iter().filter(|s| !see_through(&s.texture)) {
-        for t in s.positions.chunks_exact(3) {
-            out.push([0, 1, 2].map(|k| [t[k][0] + c[0], t[k][1] + c[1], t[k][2] + c[2]]));
+    let is_glass = |t: &str| t.to_ascii_lowercase().contains("glass");
+    let tris = |s: &dayz_road_tool::mesh3d::Surface| -> Vec<Tri> {
+        s.positions.chunks_exact(3).map(|t| [0, 1, 2].map(|k| [t[k][0] + c[0], t[k][1] + c[1], t[k][2] + c[2]])).collect()
+    };
+    let mut out = Surfaces::default();
+    for s in rest.surfaces.iter().filter(|s| !see_through(&s.texture)) {
+        let t = tris(s);
+        if is_glass(&s.texture) {
+            out.glass.extend_from_slice(&t);
         }
+        out.fixed.extend(t);
     }
-    (!out.is_empty()).then_some(out)
+    // A moving part keeps snow off even where it is see-through: under it the snow would show
+    // when it opens.
+    for s in &moved.surfaces {
+        out.moving.extend(tris(s));
+    }
+    (!out.fixed.is_empty()).then_some(out)
+}
+
+/// The surfaces of a model that snow can lie on, for a model with no doors (see
+/// [`model_surfaces`]).
+pub fn model_triangles(db: &ModelDb, model: &str) -> Option<Vec<Tri>> {
+    model_surfaces(db, model, &[]).map(|s| s.fixed)
+}
+
+/// The parts the doors of each model move, from the classes of the `config.cpp` files in the
+/// folders over the model (`class Doors` of `CfgVehicles`, [`door_part`]), each file read once.
+#[derive(Default)]
+struct DoorParts {
+    configs: std::sync::Mutex<HashMap<std::path::PathBuf, Option<std::sync::Arc<crate::mission::classes::ClassIndex>>>>,
+}
+
+impl DoorParts {
+    fn of(&self, db: &ModelDb, model: &str) -> Vec<String> {
+        let file = db.file(model);
+        let root = db.root();
+        for dir in file.ancestors().skip(1) {
+            if !dir.starts_with(root) {
+                break;
+            }
+            let cfg = dir.join("config.cpp");
+            let index = {
+                let cached = self.configs.lock().unwrap().get(&cfg).cloned();
+                match cached {
+                    Some(i) => i,
+                    None => {
+                        let i = std::fs::read(&cfg).ok().map(|b| {
+                            let mut i = crate::mission::classes::ClassIndex::default();
+                            i.add_config(&String::from_utf8_lossy(&b));
+                            i.finish();
+                            std::sync::Arc::new(i)
+                        });
+                        self.configs.lock().unwrap().insert(cfg, i.clone());
+                        i
+                    }
+                }
+            };
+            let parts = index.map(|i| i.door_parts(model)).unwrap_or_default();
+            if !parts.is_empty() {
+                return parts;
+            }
+        }
+        Vec::new()
+    }
 }
 
 /// The folder of the map (`P:\<map id>\generated_snow`) the snow models are written to. It is
@@ -1123,7 +1290,7 @@ pub fn model_name(map_id: &str, building: &str, g: &SnowGen) -> String {
 }
 
 /// Bumped when the way the cover is made changes, so models of earlier versions are made again.
-const VERSION: u32 = 4;
+const VERSION: u32 = 6;
 
 /// The class of a snow model in the config of its folder: `DZWE_Snow_<name of the model>`.
 /// A class name holds only letters, digits and `_`; some models of the game have a dot or a
@@ -1180,7 +1347,8 @@ struct Scene<'a> {
     db: &'a ModelDb,
     things: Vec<(u32, Obj, &'a str, [f32; 3], [f32; 3])>,
     grid: HashMap<(i32, i32), Vec<usize>>,
-    surfaces: std::sync::Mutex<HashMap<String, Option<std::sync::Arc<Vec<Tri>>>>>,
+    surfaces: std::sync::Mutex<HashMap<String, Option<std::sync::Arc<Surfaces>>>>,
+    doors: DoorParts,
 }
 
 /// Metres of a square of [`Scene::grid`].
@@ -1204,14 +1372,15 @@ impl<'a> Scene<'a> {
             }
             things.push((id, *o, path, lo, hi));
         }
-        Scene { w, db, things, grid, surfaces: Default::default() }
+        Scene { w, db, things, grid, surfaces: Default::default(), doors: DoorParts::default() }
     }
 
-    fn surfaces(&self, model: &str) -> Option<std::sync::Arc<Vec<Tri>>> {
+    fn surfaces(&self, model: &str) -> Option<std::sync::Arc<Surfaces>> {
         if let Some(s) = self.surfaces.lock().unwrap().get(model) {
             return s.clone();
         }
-        let s = model_triangles(self.db, model).map(std::sync::Arc::new);
+        let doors = self.doors.of(self.db, model);
+        let s = model_surfaces(self.db, model, &doors).map(std::sync::Arc::new);
         self.surfaces.lock().unwrap().insert(model.to_string(), s.clone());
         s
     }
@@ -1249,7 +1418,7 @@ impl<'a> Scene<'a> {
                     let world = |p: [f32; 3]| [0, 1, 2].map(|k| oo[k] + om[0][k] * p[0] + om[1][k] * p[1] + om[2][k] * p[2]);
                     let mut thing = Vec::new();
                     let mut reaches = false;
-                    for tri in tris.iter() {
+                    for tri in tris.fixed.iter().chain(&tris.moving) {
                         let q = tri.map(|p| local(world(p)));
                         let (x0, x1) = (q.iter().map(|p| p[0]).fold(f32::MAX, f32::min), q.iter().map(|p| p[0]).fold(f32::MIN, f32::max));
                         let (z0, z1) = (q.iter().map(|p| p[2]).fold(f32::MAX, f32::min), q.iter().map(|p| p[2]).fold(f32::MIN, f32::max));
@@ -1278,7 +1447,7 @@ impl<'a> Scene<'a> {
             return (shared, Vec::new());
         }
         let Some(tris) = self.surfaces(path) else { return (shared, Vec::new()) };
-        if !cover_matters(&tris, &things, &g.settings()) {
+        if !cover_matters(&tris.fixed, &things, &g.settings()) {
             return (shared, Vec::new());
         }
         let over: Vec<Tri> = things.into_iter().flat_map(|c| c.0).collect();
@@ -1377,12 +1546,12 @@ fn write_look(dir: &Path, map_id: &str) -> Result<()> {
 /// Makes the snow model `name` from `triangles` (with `over` keeping snow off parts of it) on the
 /// work drive `root`, unless it is there. Returns whether there is one: a thing no snow can lie
 /// on gets none.
-fn make_model(db: &ModelDb, root: &Path, map_id: &str, name: &str, triangles: &[Tri], over: &[Tri], g: &SnowGen) -> Result<bool> {
+fn make_model(db: &ModelDb, root: &Path, map_id: &str, name: &str, surfaces: &Surfaces, over: &[Tri], g: &SnowGen) -> Result<bool> {
     let file = root.join(name.replace('\\', "/"));
     if file.is_file() {
         return Ok(true);
     }
-    let lods = snow_lods_under(triangles, over, &g.settings());
+    let lods = snow_lods_under(surfaces, over, &g.settings());
     if lods.is_empty() {
         return Ok(false);
     }
@@ -1772,13 +1941,93 @@ mod tests {
         let cover: Vec<Tri> = roof.iter().chain(&wire).copied().collect();
         assert!(cover_matters(&crate_top, &[(roof.clone(), false), (wire.clone(), false)], &s));
         assert!(!cover_matters(&crate_top, &[(wire.clone(), false)], &s), "a wire keeps no snow off");
-        let m = snow_mesh_under(&crate_top, &cover, &s, 0.1);
+        let m = snow_mesh_under(&Surfaces::fixed(&crate_top), &cover, &s, 0.1);
         let deep = |p: &[f32; 3]| p[1] > 1.1;
         assert!(m.points.iter().filter(|p| deep(p)).all(|p| p[0] > 2.0), "none under the roof");
         assert!(m.points.iter().any(|p| deep(p) && (p[0] - 3.0).abs() < 0.2), "under the wire too");
         // Something lower than the top keeps nothing off.
         let low = vec![[[-1.0, 0.5, -1.0], [5.0, 0.5, -1.0], [5.0, 0.5, 3.0]]];
         assert!(!cover_matters(&crate_top, &[(low, false)], &s));
+    }
+
+    #[test]
+    fn no_snow_lies_on_or_under_a_part_that_opens() {
+        let s = SnowSettings { depth: 0.2, max_slope: 50.0, edge: 0.2 };
+        // A car: the body behind, the floor of the engine bay in front, and a bonnet over it.
+        let mut fixed = cuboid([1.5, 0.0, 0.0], [4.0, 1.0, 2.0]);
+        fixed.extend(cuboid([0.0, 0.0, 0.0], [1.5, 0.6, 2.0]));
+        let bonnet = vec![[[0.0, 1.0, 0.0], [1.5, 1.0, 0.0], [1.5, 1.0, 2.0]], [[0.0, 1.0, 0.0], [1.5, 1.0, 2.0], [0.0, 1.0, 2.0]]];
+        // As one block that does not open, the bay holds snow.
+        let still = snow_mesh_under(&Surfaces::fixed(&fixed), &[], &s, 0.1);
+        assert!(still.points.iter().any(|p| p[0] < 1.3 && p[1] > 0.65));
+        let opens = Surfaces { fixed: fixed.clone(), glass: Vec::new(), moving: bonnet };
+        let m = snow_mesh_under(&opens, &[], &s, 0.1);
+        assert!(m.points.iter().all(|p| p[0] > 1.35), "nothing on the bonnet nor in the bay");
+        assert!(m.points.iter().any(|p| p[0] > 2.0 && p[1] > 1.15), "the roof keeps its snow");
+    }
+
+    #[test]
+    fn snow_on_glass_has_an_underside_seen_from_inside() {
+        let s = SnowSettings { depth: 0.2, max_slope: 50.0, edge: 0.2 };
+        let car = cuboid([0.0, 0.0, 0.0], [4.0, 1.0, 2.0]);
+        let down = |m: &SnowMesh| -> Vec<[u32; 3]> {
+            m.triangles.iter().copied().filter(|t| {
+                let [a, b, c] = t.map(|k| m.points[k as usize]);
+                // Stored the other way round: a face that shows downwards has its y over 0.
+                cross(sub(b, a), sub(c, a))[1] > 1e-6
+            }).collect()
+        };
+        assert!(down(&snow_mesh(&car, &s, 0.1)).is_empty(), "no underside on a roof of metal");
+        // The top of the box is glass.
+        let glass: Vec<Tri> = car[..2].to_vec();
+        let m = snow_mesh_under(&Surfaces { fixed: car.clone(), glass, moving: Vec::new() }, &[], &s, 0.1);
+        let under = down(&m);
+        assert!(!under.is_empty());
+        for t in &under {
+            for k in t {
+                let y = m.points[*k as usize][1];
+                // At the edge, where the snow comes down to nothing, it meets the glass.
+                assert!(y >= 1.0 && y <= 1.0 + UNDERSIDE + 1e-4, "{y}");
+            }
+        }
+        assert!(m.points.iter().any(|p| (p[1] - 1.0 - UNDERSIDE).abs() < 1e-4), "over the glass where the snow is deep");
+        // Steep glass (a windscreen at 45°) holds none, a steep roof of metal does.
+        let roof = vec![[[0.0, 0.0, 0.0], [3.0, 0.0, 0.0], [3.0, 1.5, 1.5]], [[0.0, 0.0, 0.0], [3.0, 1.5, 1.5], [0.0, 1.5, 1.5]]];
+        assert!(!snow_mesh(&roof, &s, 0.1).triangles.is_empty());
+        let screen = snow_mesh_under(&Surfaces { fixed: roof.clone(), glass: roof.clone(), moving: Vec::new() }, &[], &s, 0.1);
+        assert!(screen.triangles.is_empty(), "no band of snow on a windscreen");
+        // The walked-on snow stays the top.
+        let model = snow_model(&snow_lods_under(&Surfaces { fixed: car.clone(), glass: car[..2].to_vec(), moving: Vec::new() }, &[], &s), &look("Test", false, true));
+        let road = model.lods.iter().find(|l| l.resolution == forest_core::mlod::LOD_ROADWAY).unwrap();
+        assert!(road.points.iter().zip(0..).all(|(p, _)| p.0[1] >= 1.0));
+    }
+
+    #[test]
+    fn the_parts_doors_move_are_their_selections() {
+        let doors = vec!["doors1".to_string(), "doorstwin1".to_string()];
+        assert!(door_part(&doors, "Doors1"));
+        assert!(door_part(&doors, "doors2"), "a wing of the twin doors");
+        assert!(door_part(&doors, "doorstwin3"));
+        assert!(!door_part(&doors, "doors_frame"));
+        assert!(!door_part(&doors, "wheel_1_1"));
+        assert!(!door_part(&[], "doors1"), "no doors in the config, nothing moves");
+    }
+
+    #[test]
+    fn a_wreck_of_the_game_has_its_bonnet_and_boot_left_out() {
+        // On the work drive only.
+        let root = Path::new("P:/");
+        let model = r"dz\structures\wrecks\vehicles\wreck_lada_green.p3d";
+        if !root.join(model.replace('\\', "/")).is_file() {
+            return;
+        }
+        let db = ModelDb::new(root);
+        let doors = DoorParts::default().of(&db, model);
+        assert_eq!(doors, ["doors1", "doors2", "doors3", "doors4", "doors5"]);
+        let s = model_surfaces(&db, model, &doors).unwrap();
+        assert!(!s.moving.is_empty() && !s.glass.is_empty());
+        let all = model_surfaces(&db, model, &[]).unwrap();
+        assert!(all.moving.is_empty() && s.fixed.len() < all.fixed.len(), "the doors are taken out of what holds snow");
     }
 
     #[test]
