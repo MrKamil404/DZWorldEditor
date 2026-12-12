@@ -3254,7 +3254,7 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                         }).map(|(_, o)| dz_core::goto::Spot { x: o.x, z: o.z, radius: 20.0 })
                     });
                     if let Some(s) = crate::goto::menu(ui, spot) { fly = Some(s); }
-                    for which in [crate::skip_lists::SkipList::Bake, crate::skip_lists::SkipList::Snow] { which.menu_button(app, ui, std::slice::from_ref(&path)); }
+                    if let Some((which, skip)) = crate::skip_lists::leave_out_menu(app, ui, std::slice::from_ref(&path)) { crate::skip_lists::set(app, which, std::slice::from_ref(&path), skip); }
                     if ui.button(icons::with(icons::FOLDER_OPEN, &t("Show in asset browser"))).clicked() { reveal = Some(path.clone()); ui.close_menu(); }
                     if ui.button(t("Select objects")).clicked() { select_model = Some(*m); ui.close_menu(); }
                 });

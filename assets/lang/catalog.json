@@ -1099,11 +1099,6 @@
   "pl": "Wypalaj ponownie",
   "ru": "Запечь заново"
  },
- "Bake it into the satellite again": {
-  "de": "Wieder in das Satellitenbild einbrennen",
-  "pl": "Wypalaj do satelitarki ponownie",
-  "ru": "Снова запечь в спутниковый снимок"
- },
  "Bake objects": {
   "de": "Objekte einbrennen",
   "pl": "Wypalanie obiektów",
@@ -1579,10 +1574,10 @@
   "pl": "Ukryj na serwerze",
   "ru": "Скрыть на сервере"
  },
- "Leave out of the snow": {
-  "de": "Beim Schnee auslassen",
-  "pl": "Pomijaj przy śniegu",
-  "ru": "Исключить из снега"
+ "Leave out": {
+  "de": "Auslassen",
+  "pl": "Pomijaj",
+  "ru": "Исключить"
  },
  "Left out of the snow": {
   "de": "Beim Schnee ausgelassen",
@@ -5589,11 +5584,6 @@
   "pl": "Pomijaj obiekty zasłonięte terenem lub budynkami",
   "ru": "Не включать объекты, скрытые за рельефом или зданиями"
  },
- "Leave out of the satellite bake": {
-  "de": "Beim Einbrennen ins Satellitenbild auslassen",
-  "pl": "Pomijaj przy wypalaniu do satelitarki",
-  "ru": "Исключить из запекания спутника"
- },
  "Leave out the models whose path holds this text.": {
   "de": "Lässt die Modelle aus, deren Pfad diesen Text enthält.",
   "pl": "Pomija modele, których ścieżka zawiera ten tekst.",
@@ -6433,6 +6423,11 @@
   "de": "Ersetzen durch",
   "pl": "Zastąp przez",
   "ru": "Заменить на"
+ },
+ "Satellite bake": {
+  "de": "Einbrennen ins Satellitenbild",
+  "pl": "Wypalanie do satelitarki",
+  "ru": "Запекание спутника"
  },
  "Saving": {
   "de": "Speichern",

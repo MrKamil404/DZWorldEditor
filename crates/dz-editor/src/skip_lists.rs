@@ -35,23 +35,31 @@ impl SkipList {
             models.iter().all(|m| list.iter().any(|s| s.eq_ignore_ascii_case(m)))
         })
     }
-    /// The text of a context-menu button for models that are on the list (`on`) or not, and its
-    /// hover text.
-    pub fn menu_text(self, on: bool) -> (String, String) {
+    /// Its name in the menu Leave out, and what it does.
+    fn menu_text(self) -> (String, String) {
         match self {
-            SkipList::Bake => (if on { t("Bake it into the satellite again") } else { t("Leave out of the satellite bake") }, t("Baking objects into the satellite image skips these models.")),
-            SkipList::Snow => (if on { t("Put snow on it again") } else { t("Leave out of the snow") }, t("The generator Snow on buildings puts no snow on these models. They still keep snow off what is under them.")),
+            SkipList::Bake => (t("Satellite bake"), t("Baking objects into the satellite image skips these models.")),
+            SkipList::Snow => (t("Snow"), t("The generator Snow on buildings puts no snow on these models. They still keep snow off what is under them.")),
         }
     }
-    /// The button of a context menu that puts `models` on the list or takes them off it.
-    pub fn menu_button(self, app: &mut App, ui: &mut egui::Ui, models: &[String]) {
-        let on = self.holds_all(app, models);
-        let (text, hover) = self.menu_text(on);
-        if ui.button(text).on_hover_text(hover).clicked() {
-            set(app, self, models, !on);
-            ui.close_menu();
+}
+
+/// The menu Leave out of a context menu of models: a tick for each list, on when all `models`
+/// are on it. Gives the list to change and whether they go on it.
+pub fn leave_out_menu(app: &App, ui: &mut egui::Ui, models: &[String]) -> Option<(SkipList, bool)> {
+    let mut out = None;
+    ui.menu_button(t("Leave out"), |ui| {
+        for which in [SkipList::Bake, SkipList::Snow] {
+            let on = which.holds_all(app, models);
+            let (text, hover) = which.menu_text();
+            let mut tick = on;
+            if ui.checkbox(&mut tick, text).on_hover_text(hover).clicked() {
+                out = Some((which, !on));
+                ui.close_menu();
+            }
         }
-    }
+    });
+    out
 }
 
 /// Puts models on `which` list, or takes them off it.
