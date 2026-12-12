@@ -246,7 +246,10 @@ The world of the game is read-only.
   game opens them on top of the vanilla world without changing its `.wrp`.
 * **The objects of the game** sit in locked layers (with a lock icon). They cannot be selected, moved
   or deleted, and they are never exported. Map groups of the mission still find the game's buildings.
-* **What you place** goes to the **Server objects** layer, or to other layers you make.
+* **What you place** goes to the **My objects** layer (called **Server objects** in older projects),
+  or to other layers you make or import. **Every layer marked for export goes to the server**, not
+  only the first one: a cloud icon beside a layer shows that it goes there. To keep a layer off the
+  server, right-click it and turn off **Include in export**.
 * **Hiding objects of the game.** Right-click one of them in the 3D view and choose
   **Hide on the server**. It moves to the layer **Hidden objects of the game**, which is not drawn.
   **Show on the server again** in the same menu, or **Show all on the server again** in the menu of
@@ -264,7 +267,8 @@ The world of the game is read-only.
 ### How the server places your objects
 
 Choose the way in **Build > Server objects** or in the **Build** tab. The tab also shows what the
-chosen way needs.
+chosen way needs, and what Build gives the server: how many objects from which layers, and how many
+objects of the game are hidden.
 
 * **Object Spawner** (built into the game). Your objects go into `dzwe_objects.json`, which is listed
   in `objectSpawnersArr` of `cfggameplay.json`. No mods are needed. It places plants and rocks by

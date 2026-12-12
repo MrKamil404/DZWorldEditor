@@ -55,6 +55,40 @@ fn server_objects_choice(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// Keeps the counts of the objects in each layer up to date with the objects.
+pub(crate) fn refresh_outliner_cache(app: &mut App) {
+    let Some(doc) = &app.doc else { return };
+    let revision = doc.world.objects.revision;
+    let layer_total = doc.world.object_layers.len();
+    if app.outliner_cache.as_ref().is_none_or(|c| c.revision != revision || c.layers != layer_total) {
+        app.outliner_cache = Some(OutlinerCache { revision, layers: layer_total, histogram: doc.world.objects.histogram(), layer_counts: doc.world.objects.layer_counts(layer_total) });
+    }
+}
+
+/// What Build gives the server: how many objects from which layers, and how many of the game's
+/// are hidden.
+fn server_objects_summary(app: &mut App, ui: &mut egui::Ui) {
+    use dz_core::game_map::ServerObjects;
+    refresh_outliner_cache(app);
+    let (Some(doc), Some(cache)) = (&app.doc, &app.outliner_cache) else { return };
+    let Some(game) = doc.world.meta.game_map.as_ref() else { return };
+    let s = dz_core::game_map::server_summary(&doc.world, &cache.layer_counts);
+    let dim = |ui: &mut egui::Ui, text: String| { ui.label(RichText::new(text).small().color(theme::pal().text_dim)); };
+    ui.add_space(2.0);
+    ui.label(RichText::new(icons::with(icons::CLOUD_ARROW_UP, &tf("Build gives the server {0} objects from {1} layers", &[&s.placed.to_string(), &s.layers.len().to_string()]))).small())
+        .on_hover_text(t("Every layer marked for export goes to the server, in one file. Turn Include in export off in the menu of a layer to keep it out."));
+    for (layer, n) in &s.layers {
+        let name = doc.world.object_layers.get(*layer as usize).map(|l| l.name.as_str()).unwrap_or_default();
+        dim(ui, format!("    {name}: {n}"));
+    }
+    if s.hidden > 0 {
+        match game.server {
+            ServerObjects::DayzEditor => dim(ui, tf("{0} objects of the game hidden", &[&s.hidden.to_string()])),
+            ServerObjects::ObjectSpawner => { ui.label(RichText::new(icons::with(icons::WARNING, &tf("{0} objects of the game are hidden here, but stay on the server: the Object Spawner cannot hide them.", &[&s.hidden.to_string()]))).small().color(theme::pal().warn)); }
+        }
+    }
+}
+
 /// How the server puts the objects on the map, in words, and whether the mods for it are there.
 fn server_objects_status(app: &App, ui: &mut egui::Ui) {
     use dz_core::game_map::ServerObjects;
@@ -2874,17 +2908,14 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
             ui.add(egui::TextEdit::singleline(&mut app.outliner_filter).hint_text(format!("{} {}", icons::MAGNIFYING_GLASS, t("Search..."))).desired_width(f32::INFINITY).min_size(vec2(0.0, H)).vertical_align(egui::Align::Center));
         });
     });
+    refresh_outliner_cache(app);
     let Some(doc) = &app.doc else { return };
     let filter = app.outliner_filter.to_ascii_lowercase();
-    let revision = doc.world.objects.revision;
-    let layer_total = doc.world.object_layers.len();
-    if app.outliner_cache.as_ref().is_none_or(|c| c.revision != revision || c.layers != layer_total) {
-        app.outliner_cache = Some(OutlinerCache { revision, layers: layer_total, histogram: doc.world.objects.histogram(), layer_counts: doc.world.objects.layer_counts(layer_total) });
-    }
-    let cache = app.outliner_cache.as_ref().unwrap();
+    let Some(cache) = app.outliner_cache.as_ref() else { return };
     let hist = cache.histogram.clone();
     let counts = cache.layer_counts.clone();
     let layers = doc.world.object_layers.clone();
+    let game_project = doc.world.meta.game_map.is_some();
     let active = doc.world.target_layer();
     let has_selection = !app.selection.is_empty();
     let mut layer_action = None;
@@ -3121,6 +3152,16 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                         // The objects of the game's own world: never changed or exported.
                         ui.add_sized(vec2(18.0, 18.0), egui::Label::new(RichText::new(icons::LOCK_SIMPLE).color(theme::pal().text_dim))).on_hover_text(t("Objects of the game. They stay as the game has them and are not exported."));
                     } else if theme::row_switch(ui, l.editable, icons::PENCIL_SIMPLE, icons::PENCIL_SIMPLE_SLASH, t("Editable")).clicked() { layer_action = Some(LayerAction::Editable(id)); }
+                    // On a world of the game: what Build gives the server.
+                    if game_project && !l.game {
+                        let (color, tip) = if l.export {
+                            (theme::pal().accent, t("Goes to the server at Build, with every other layer marked for export. Right-click: Include in export."))
+                        } else {
+                            (theme::pal().text_dim, t("Stays out of the server: not marked for export. Right-click: Include in export."))
+                        };
+                        let icon = if l.export { icons::CLOUD_ARROW_UP } else { icons::CLOUD_SLASH };
+                        ui.add_sized(vec2(18.0, 18.0), egui::Label::new(RichText::new(icon).color(color))).on_hover_text(tip);
+                    }
                     // A layer of someone else in team work: locked until unlocked here.
                     if foreign[i] || unlocked[i] {
                         let (icon, tip) = if foreign[i] {
@@ -3770,6 +3811,7 @@ pub(crate) fn build_tab(app: &mut App, ui: &mut egui::Ui) {
                 ui.label(RichText::new(t("Server objects")).strong());
                 server_objects_choice(app, ui);
                 server_objects_status(app, ui);
+                server_objects_summary(app, ui);
                 ui.add_space(6.0);
             }
             egui::Grid::new("build_steps_grid").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {

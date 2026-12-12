@@ -1181,6 +1181,10 @@ impl ObjectLayer {
     pub fn new(name: impl Into<String>) -> Self {
         Self { name: name.into(), visible: true, editable: true, export: true, satellite: true, deleted: false, owner: String::new(), game: false, hidden: false }
     }
+    /// Its objects go into the exports: into the map, or on a world of the game to the server.
+    pub fn exported(&self) -> bool {
+        self.export && !self.game
+    }
     /// Tools may pick and change the objects of this layer.
     pub fn interactive(&self) -> bool {
         self.visible && self.editable && !self.deleted && !self.game
@@ -1494,7 +1498,7 @@ impl World {
     }
     #[inline]
     pub fn object_exported(&self, o: &Obj) -> bool {
-        self.object_layer(o).is_none_or(|l| l.export && !l.game)
+        self.object_layer(o).is_none_or(ObjectLayer::exported)
     }
     /// The object is part of the world the game shows: the map's own exported objects, or on a
     /// world of the game its objects too. Map groups of the mission and the generators that
