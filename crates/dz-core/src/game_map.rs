@@ -101,6 +101,9 @@ pub const SPAWNER_FILE: &str = "dzwe_objects.json";
 pub const DZE_FILE: &str = "EditorFiles/dzwe_objects.dze";
 /// The layer of the objects of the game the server hides.
 pub const HIDDEN_LAYER: &str = "Hidden objects of the game";
+/// The layer a new project on a world of the game starts with, for what one adds. It is a layer
+/// like any other: every layer marked for export goes to the server, not this one alone.
+pub const FIRST_LAYER: &str = "My objects";
 
 /// The worlds of the game on the work drive: `DZ\worlds\<world>\world\*.wrp`, binarised.
 pub fn find(work_drive: &Path) -> Vec<GameWorld> {
@@ -194,7 +197,7 @@ pub fn lock_game_layers(w: &mut World) {
             l.satellite = false;
         }
     }
-    w.active_layer = w.add_object_layer("Server objects");
+    w.active_layer = w.add_object_layer(FIRST_LAYER);
 }
 
 /// Text that was UTF-8 read as Latin-1 and written as UTF-8 again, as the unpacked configs of
@@ -308,6 +311,35 @@ pub fn write_holes(w: &World, work_drive: &Path) -> Result<bool> {
 }
 
 /// The objects the project places on the game's world.
+/// What a project on a world of the game gives the server at Build.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ServerSummary {
+    /// The layers whose objects are placed, with how many each has.
+    pub layers: Vec<(u16, usize)>,
+    /// Objects placed: all of `layers`.
+    pub placed: usize,
+    /// Objects of the game hidden: the layer of hidden ones and what generators took away.
+    pub hidden: usize,
+}
+
+/// What the server gets, from the number of objects in each layer
+/// (`ObjectStore::layer_counts`): the objects of every layer marked for export ([`placed`]),
+/// and the objects of the game hidden ([`hidden_objects`]).
+pub fn server_summary(w: &World, counts: &[usize]) -> ServerSummary {
+    let mut s = ServerSummary::default();
+    for (i, l) in w.object_layers.iter().enumerate().filter(|(_, l)| !l.deleted) {
+        let n = counts.get(i).copied().unwrap_or(0);
+        if l.exported() && n > 0 {
+            s.layers.push((i as u16, n));
+            s.placed += n;
+        } else if l.game && l.hidden {
+            s.hidden += n;
+        }
+    }
+    s.hidden += w.generators.iter().flat_map(|g| &g.removed).filter(|r| w.object_from_game(&r.object(0))).count();
+    s
+}
+
 fn placed(w: &World) -> Vec<&Obj> {
     w.objects.iter().map(|(_, o)| o).filter(|o| w.object_exported(o)).collect()
 }
@@ -637,6 +669,36 @@ mod tests {
         let (json, count) = spawner_json(&w, &ModelDb::new(std::env::temp_dir().join("dzwe-no-models")), None).unwrap();
         assert_eq!(count, 1);
         assert!(json.contains("stone1") && !json.contains("t_a"), "{json}");
+    }
+
+    #[test]
+    fn the_summary_counts_what_build_gives_the_server() {
+        let mut w = world();
+        lock_game_layers(&mut w);
+        let db = ModelDb::new(std::env::temp_dir().join("dzwe-no-models"));
+        let first = w.target_layer();
+        assert_eq!(w.object_layers[first as usize].name, FIRST_LAYER);
+        let stone = w.objects.intern(r"dz\rocks\stone1.p3d");
+        let put = |w: &mut World, layer: u16, x: f32| {
+            let mut o = Obj { x, z: 20.0, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: stone, flags: 0 };
+            o.set_layer(layer);
+            w.objects.insert(o);
+        };
+        put(&mut w, first, 20.0);
+        // An imported layer goes to the server too; one left out of the export does not.
+        let imported = w.add_object_layer("base");
+        put(&mut w, imported, 21.0);
+        put(&mut w, imported, 22.0);
+        let kept = w.add_object_layer("ideas");
+        w.object_layers[kept as usize].export = false;
+        put(&mut w, kept, 23.0);
+        let tree = w.objects.iter().find(|(_, o)| w.object_from_game(o)).map(|(i, _)| i).unwrap();
+        set_hidden(&mut w, &[tree], true);
+
+        let s = server_summary(&w, &w.objects.layer_counts(w.object_layers.len()));
+        assert_eq!(s.layers, [(first, 1), (imported, 2)]);
+        assert_eq!((s.placed, s.hidden), (placed(&w).len(), hidden_objects(&w, &db, None).len()));
+        assert_eq!((s.placed, s.hidden), (3, 1));
     }
 
     #[test]
