@@ -2847,6 +2847,9 @@ impl Renderer {
                     self.gpu_bytes = self.gpu_bytes.saturating_sub(size);
                 }
             }
+            if !self.models.keys().any(|&(mid, _)| mid == key.0) {
+                self.occluders.remove(&key.0);
+            }
             self.evicted.push(key);
         }
     }

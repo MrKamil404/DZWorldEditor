@@ -343,6 +343,10 @@ impl ModelLoader {
     pub fn forget(&mut self, key: (u32, u8)) {
         self.state.remove(&key);
     }
+    /// Marks a model's CPU picking mesh as evicted so it is rebuilt when loaded again.
+    pub fn forget_pick(&mut self, model_id: u32) {
+        self.pick_built.lock().unwrap().remove(&model_id);
+    }
     pub fn poll(&mut self, mut f: impl FnMut(MeshData, Option<Arc<crate::viewport::PickMesh>>)) {
         let current = self.generation.load(std::sync::atomic::Ordering::Relaxed);
         while let Ok((generation, loaded, _)) = self.done.try_recv() {

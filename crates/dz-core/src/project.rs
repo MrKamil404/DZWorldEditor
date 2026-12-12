@@ -89,11 +89,13 @@ pub struct SaveParts {
     pub height: bool,
     pub mask: bool,
     pub satellite: bool,
+    pub sat_mods: bool,
+    pub mask_mods: bool,
     pub objects: bool,
     pub road_cache: bool,
 }
 impl SaveParts {
-    pub const ALL: SaveParts = SaveParts { height: true, mask: true, satellite: true, objects: true, road_cache: true };
+    pub const ALL: SaveParts = SaveParts { height: true, mask: true, satellite: true, sat_mods: true, mask_mods: true, objects: true, road_cache: true };
 }
 
 pub fn save(w: &World, dir: &Path, parts: SaveParts) -> Result<()> {
@@ -112,15 +114,19 @@ pub fn save(w: &World, dir: &Path, parts: SaveParts) -> Result<()> {
         _ => {}
     }
     // The layers of the satellite modifiers, with the original pixels under them.
-    if w.sat.is_empty() {
-        let _ = std::fs::remove_file(dir.join("satellite.mods"));
-    } else {
-        atomic_write(&dir.join("satellite.mods"), &w.sat.to_bytes())?;
+    if parts.sat_mods {
+        if w.sat.is_empty() {
+            let _ = std::fs::remove_file(dir.join("satellite.mods"));
+        } else {
+            atomic_write(&dir.join("satellite.mods"), &w.sat.to_bytes())?;
+        }
     }
-    if w.mask_mods.is_empty() {
-        let _ = std::fs::remove_file(dir.join("mask.mods"));
-    } else {
-        atomic_write(&dir.join("mask.mods"), &w.mask_mods.to_bytes())?;
+    if parts.mask_mods {
+        if w.mask_mods.is_empty() {
+            let _ = std::fs::remove_file(dir.join("mask.mods"));
+        } else {
+            atomic_write(&dir.join("mask.mods"), &w.mask_mods.to_bytes())?;
+        }
     }
     if parts.objects {
         atomic_write(&dir.join("objects.dzob"), &w.objects.to_bytes())?;
@@ -272,7 +278,7 @@ pub fn write_backup(w: &World, root: &Path, name: &str, keep: usize, satellite_f
     let earlier = |file: &str| previous.as_ref().map(|p| p.join(file));
     let tmp = root.join(format!("{name}.tmp"));
     std::fs::create_dir_all(&tmp)?;
-    save(w, &tmp, SaveParts { height: false, mask: false, satellite: false, objects: true, road_cache: false })?;
+    save(w, &tmp, SaveParts { height: false, mask: false, satellite: false, sat_mods: true, mask_mods: true, objects: true, road_cache: false })?;
     share_or_write(earlier("height.f32"), &tmp.join("height.f32"), &f32s_to_bytes(&w.base.data))?;
     share_or_write(earlier("mask.u8"), &tmp.join("mask.u8"), &w.mask.data)?;
     match (satellite_file, &w.satellite) {
@@ -704,7 +710,7 @@ mod tests {
         let w = World::new(WorldMeta::new("A", 64, 8.0), 1.0);
         save(&w, d.path(), SaveParts::ALL).unwrap();
         let before = std::fs::metadata(d.path().join("mask.u8")).unwrap().modified().unwrap();
-        save(&w, d.path(), SaveParts { height: true, mask: false, satellite: false, objects: false, road_cache: false }).unwrap();
+        save(&w, d.path(), SaveParts { height: true, mask: false, satellite: false, sat_mods: false, mask_mods: false, objects: false, road_cache: false }).unwrap();
         assert_eq!(std::fs::metadata(d.path().join("mask.u8")).unwrap().modified().unwrap(), before);
     }
 

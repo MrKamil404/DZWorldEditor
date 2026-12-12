@@ -382,9 +382,9 @@ impl Change {
             Change::GroundParts(p) => p.len() * 160,
             Change::Mission(e) => e.iter().map(|e| e.bytes()).sum(),
             Change::Generators(l) => l.iter().map(|g| g.objects.len() * 4 + 4096).sum(),
-            // Tiles are shared with the live modifiers until one of them is painted on.
-            Change::Satellite(l) => l.iter().map(|m| m.tiles.len() * 4096 + 64).sum(),
-            Change::MaskMods(l) => l.iter().map(|m| m.tiles.len() * 1024 + 64).sum(),
+            // Tiles are shared with the live modifiers until one of them is painted on (128x128 RGBA / u8).
+            Change::Satellite(l) => l.iter().map(|m| m.tiles.len() * (128 * 128 * 4) + 64).sum(),
+            Change::MaskMods(l) => l.iter().map(|m| m.tiles.len() * (128 * 128) + 64).sum(),
             Change::Shapes(l) => l.iter().map(|s| s.shapes.iter().map(|x| x.points.len() * 8 + 64).sum::<usize>()).sum(),
             Change::WholeHeight(v) => v.len() * 4,
             Change::WholeMask(v) => v.len(),
