@@ -234,15 +234,18 @@
 		{
 			"doubleSided":true,
 			"name":"Galvanised steel",
+			"normalTexture":{
+				"index":6
+			},
 			"pbrMetallicRoughness":{
-				"baseColorFactor":[
-					0.6200000047683716,
-					0.6399999856948853,
-					0.6600000262260437,
-					1
-				],
-				"metallicFactor":0.8999999761581421,
-				"roughnessFactor":0.44999998807907104
+				"baseColorTexture":{
+					"index":7
+				},
+				"metallicFactor":1,
+				"metallicRoughnessTexture":{
+					"index":8
+				},
+				"roughnessFactor":1
 			}
 		},
 		{
@@ -725,6 +728,18 @@
 		{
 			"sampler":0,
 			"source":5
+		},
+		{
+			"sampler":0,
+			"source":6
+		},
+		{
+			"sampler":0,
+			"source":7
+		},
+		{
+			"sampler":0,
+			"source":8
 		}
 	],
 	"images":[
@@ -757,6 +772,21 @@
 			"mimeType":"image/png",
 			"name":"asphalt_roughness",
 			"uri":"textures/asphalt_roughness.png"
+		},
+		{
+			"mimeType":"image/jpeg",
+			"name":"steel_normal",
+			"uri":"textures/steel_normal.jpg"
+		},
+		{
+			"mimeType":"image/jpeg",
+			"name":"steel_color",
+			"uri":"textures/steel_color.jpg"
+		},
+		{
+			"mimeType":"image/png",
+			"name":"steel_metallicRoughness",
+			"uri":"textures/steel_metallicRoughness.png"
 		}
 	],
 	"accessors":[
