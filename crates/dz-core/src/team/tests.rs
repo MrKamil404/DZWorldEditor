@@ -282,6 +282,30 @@ fn map_settings_merge_setting_by_setting() {
 }
 
 #[test]
+fn lists_of_models_left_out_merge_model_by_model() {
+    let mut base = world();
+    base.meta.snow_skip = vec![r"dz\a.p3d".into(), r"dz\b.p3d".into()];
+    let (mut ania, mut bartek) = (base.clone(), base.clone());
+    // Ania puts c on the snow list, takes a off and starts the bake list.
+    ania.meta.snow_skip = vec![r"dz\b.p3d".into(), r"dz\c.p3d".into()];
+    ania.meta.bake_skip = vec![r"\wrecks\".into()];
+    // Bartek puts d on the snow list and the same c, written otherwise.
+    bartek.meta.snow_skip.push(r"dz\d.p3d".into());
+    bartek.meta.snow_skip.push(r"DZ\C.p3d".into());
+    let mut mine = bartek.clone();
+    let r = merge_into(&base, &ania, &mut mine, &HashMap::new());
+    assert!(r.conflicts.is_empty(), "{:?}", r.conflicts.iter().map(|c| &c.what).collect::<Vec<_>>());
+    assert_eq!(mine.meta.snow_skip, [r"dz\b.p3d", r"dz\d.p3d", r"DZ\C.p3d"]);
+    assert_eq!(mine.meta.bake_skip, [r"\wrecks\"]);
+    // All taken off by the other: the list is empty again.
+    let mut emptied = base.clone();
+    emptied.meta.snow_skip.clear();
+    let mut mine = base.clone();
+    merge_into(&base, &emptied, &mut mine, &HashMap::new());
+    assert!(mine.meta.snow_skip.is_empty());
+}
+
+#[test]
 fn modifiers_get_ids_others_do_not_make() {
     let base = world();
     let (mut ania, mut bartek) = (base.clone(), base.clone());
