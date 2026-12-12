@@ -70,10 +70,25 @@ type MlodFace = (Vec<(usize, [f32; 2])>, String, String);
 
 /// Builds a visual `ModelMesh` directly from an already-parsed MLOD `Model`, avoiding serialize+parse round-trips.
 pub fn from_mlod(model: &forest_core::mlod::Model) -> Result<ModelMesh> {
+    Ok(mlod_parts(model, &|_| false)?.0)
+}
+
+/// The faces of the most detailed visual LOD of `model`, split in two: those in none of the named
+/// selections `part` picks, and those in one.
+fn mlod_parts(model: &forest_core::mlod::Model, part: &dyn Fn(&str) -> bool) -> Result<(ModelMesh, ModelMesh)> {
     let lod = model.visual().context("The MLOD model has no visual LOD")?;
     let vertices: Vec<[f32; 3]> = lod.points.iter().map(|p| p.0).collect();
-    let faces = lod.faces.iter().map(|f| (f.corners().iter().map(|v| (v.point as usize, v.uv)).collect(), f.texture.clone(), f.material.clone()));
-    ModelMesh::from_faces(&vertices, faces)
+    // Selection weights: one byte per point, then one per face.
+    let mut chosen = vec![false; lod.faces.len()];
+    for (_, data) in lod.selections().filter(|(n, _)| part(n)) {
+        for (f, c) in chosen.iter_mut().enumerate() {
+            *c |= data.get(vertices.len() + f).is_some_and(|w| *w != 0);
+        }
+    }
+    let face = |f: &forest_core::mlod::Face| -> MlodFace { (f.corners().iter().map(|v| (v.point as usize, v.uv)).collect(), f.texture.clone(), f.material.clone()) };
+    let rest = ModelMesh::from_faces(&vertices, lod.faces.iter().zip(&chosen).filter(|(_, c)| !**c).map(|(f, _)| face(f)))?;
+    let moved = ModelMesh::from_faces(&vertices, lod.faces.iter().zip(&chosen).filter(|(_, c)| **c).map(|(f, _)| face(f)))?;
+    Ok((rest, moved))
 }
 
 fn mlod(b: &[u8]) -> Result<ModelMesh> {
@@ -82,6 +97,11 @@ fn mlod(b: &[u8]) -> Result<ModelMesh> {
 }
 
 fn odol(b: &[u8]) -> Result<ModelMesh> {
+    Ok(odol_parts(b, &|_| false)?.0)
+}
+
+/// [`mlod_parts`] for a binarised model.
+fn odol_parts(b: &[u8], part: &dyn Fn(&str) -> bool) -> Result<(ModelMesh, ModelMesh)> {
     let lod = crate::odol::read(b, |i, _| i == 0)?
         .into_iter()
         .next()
@@ -90,6 +110,16 @@ fn odol(b: &[u8]) -> Result<ModelMesh> {
         lod.uvs.len() == lod.vertices.len(),
         "The ODOL model has not one UV per point"
     );
+    let mut chosen = vec![false; lod.faces.len()];
+    for ((name, _), faces) in lod.selections.iter().zip(&lod.selection_faces) {
+        if part(name) {
+            for &f in faces {
+                if let Some(c) = chosen.get_mut(f as usize) {
+                    *c = true;
+                }
+            }
+        }
+    }
     let faces = lod.faces.iter().zip(&lod.face_textures).map(|(f, &t)| {
         let texture = lod.textures.get(t as usize).cloned().unwrap_or_default();
         (
@@ -105,7 +135,11 @@ fn odol(b: &[u8]) -> Result<ModelMesh> {
             String::new(),
         )
     });
-    ModelMesh::from_faces(&lod.vertices, faces)
+    let (mut rest, mut moved) = (Vec::new(), Vec::new());
+    for (face, c) in faces.zip(&chosen) {
+        if *c { moved.push(face) } else { rest.push(face) }
+    }
+    Ok((ModelMesh::from_faces(&lod.vertices, rest.into_iter())?, ModelMesh::from_faces(&lod.vertices, moved.into_iter())?))
 }
 
 /// Reads the most detailed visual LOD of a P3D file.
@@ -121,6 +155,18 @@ pub fn parse(b: &[u8]) -> Result<ModelMesh> {
         mlod(b)
     } else if b.starts_with(b"ODOL") {
         odol(b)
+    } else {
+        bail!("Unknown P3D format")
+    }
+}
+
+/// The most detailed visual LOD of a P3D model held in memory, split in two: the faces in none of
+/// the named selections `part` picks, and those in one (such as the parts doors move).
+pub fn parse_parts(b: &[u8], part: &dyn Fn(&str) -> bool) -> Result<(ModelMesh, ModelMesh)> {
+    if b.starts_with(b"MLOD") {
+        mlod_parts(&forest_core::mlod::Model::read(b).map_err(anyhow::Error::msg)?, part)
+    } else if b.starts_with(b"ODOL") {
+        odol_parts(b, part)
     } else {
         bail!("Unknown P3D format")
     }

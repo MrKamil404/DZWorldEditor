@@ -18,8 +18,20 @@ pub struct Lod {
     pub face_textures: Vec<u16>,
     /// First UV set, one per vertex.
     pub uvs: Vec<[f32; 2]>,
+    /// The faces of each named selection (same order as `selections`), from its own list of
+    /// faces and from the sections it names: a part moved by an animation (`doors1`) is often
+    /// held by sections only, with no points listed.
+    pub selection_faces: Vec<Vec<u32>>,
 }
 impl Lod {
+    /// The faces of the named selection `name` (case-insensitive); empty when there is none.
+    pub fn faces_of(&self, name: &str) -> &[u32] {
+        self.selections
+            .iter()
+            .position(|(n, _)| n.eq_ignore_ascii_case(name))
+            .and_then(|i| self.selection_faces.get(i))
+            .map_or(&[], |f| f.as_slice())
+    }
     /// First vertex of a named selection (case-insensitive).
     pub fn point(&self, name: &str) -> Option<[f32; 3]> {
         self.selections
@@ -304,9 +316,11 @@ fn read_lod(b: &[u8], start: usize, resolution: f32) -> Result<Lod> {
         offset += if f.len() == 4 { 10 } else { 8 };
     }
     let mut face_textures = vec![u16::MAX; faces.len()];
+    let mut sections: Vec<(i32, i32)> = Vec::new();
     for _ in 0..r.count()? {
         let lower = r.i32()?;
         let upper = r.i32()?;
+        sections.push((lower, upper));
         r.skip(12)?;
         let texture = u16::from_le_bytes(r.bytes(2)?.try_into().unwrap());
         r.skip(4)?;
@@ -322,11 +336,24 @@ fn read_lod(b: &[u8], start: usize, resolution: f32) -> Result<Lod> {
         }
     }
     let mut selections = Vec::new();
+    let mut selection_faces = Vec::new();
     for _ in 0..r.count()? {
         let name = r.cstring()?;
-        r.compressed_array(2)?;
+        let (count, data) = r.compressed_array(2)?;
+        let mut own: Vec<u32> = (0..count)
+            .map(|i| u16::from_le_bytes([data[i * 2], data[i * 2 + 1]]) as u32)
+            .collect();
         r.skip(4 + 1)?;
-        r.compressed_array(4)?;
+        let (count, data) = r.compressed_array(4)?;
+        for i in 0..count {
+            let s = i32::from_le_bytes(data[i * 4..i * 4 + 4].try_into().unwrap());
+            if let Some(&(lower, upper)) = usize::try_from(s).ok().and_then(|s| sections.get(s)) {
+                own.extend(offsets.iter().enumerate().filter(|(_, o)| **o >= lower && **o < upper).map(|(f, _)| f as u32));
+            }
+        }
+        own.sort_unstable();
+        own.dedup();
+        own.retain(|&f| (f as usize) < faces.len());
         let (count, data) = r.compressed_array(2)?;
         let indices = (0..count)
             .map(|i| u16::from_le_bytes([data[i * 2], data[i * 2 + 1]]))
@@ -334,6 +361,7 @@ fn read_lod(b: &[u8], start: usize, resolution: f32) -> Result<Lod> {
         let weights = r.count()?;
         r.compressed(weights)?;
         selections.push((name, indices));
+        selection_faces.push(own);
     }
     for _ in 0..r.count()? {
         r.cstring()?;
@@ -372,7 +400,7 @@ fn read_lod(b: &[u8], start: usize, resolution: f32) -> Result<Lod> {
     let (count, data) = r.compressed_array(12)?;
     let f = |o: usize| f32::from_le_bytes(data[o..o + 4].try_into().unwrap());
     let vertices = (0..count).map(|i| [f(i * 12), f(i * 12 + 4), f(i * 12 + 8)]).collect();
-    Ok(Lod { resolution, vertices, selections, textures, faces, face_textures, uvs })
+    Ok(Lod { resolution, vertices, selections, textures, faces, face_textures, uvs, selection_faces })
 }
 
 fn skip_material(r: &mut Reader) -> Result<()> {

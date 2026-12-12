@@ -17,6 +17,9 @@ struct ClassInfo {
     inventory_slot: Option<Vec<String>>,
     attachments: Option<Vec<String>>,
     magazines: Option<Vec<String>>,
+    /// The parts of the model its doors move (`component` of each class of `class Doors`), lower
+    /// case; `Some` when the class has its own `class Doors`, which then stands for its parent's.
+    doors: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -162,6 +165,14 @@ impl ClassIndex {
                         i = k;
                         let lower = name.to_ascii_lowercase();
                         if b.get(k) == Some(&b'{') {
+                            // `class Doors` of a class of CfgVehicles: its own doors.
+                            if root_idx == Some(0) && stack.len() == 2 && lower == "doors" {
+                                if let Some(Some(cls)) = stack.get(1) {
+                                    if let Some(e) = self.classes.get_mut(cls) {
+                                        e.doors = Some(Vec::new());
+                                    }
+                                }
+                            }
                             pending = Some(lower.clone());
                             // Only the classes right inside CfgVehicles/CfgWeapons/CfgMagazines are objects/items.
                             if let (Some(r), 1) = (root_idx, stack.len()) {
@@ -169,6 +180,29 @@ impl ClassIndex {
                                 e.root.get_or_insert(r);
                                 if parent.is_some() {
                                     e.parent = parent;
+                                }
+                            }
+                        }
+                    } else if root_idx == Some(0) && stack.len() == 4 && w.eq_ignore_ascii_case("component") && stack.get(2).is_some_and(|d| d.as_deref() == Some("doors")) {
+                        // `component = "Doors1";` of a door: the part of the model it moves.
+                        let k = skip_ws(i);
+                        if b.get(k) != Some(&b'=') {
+                            continue;
+                        }
+                        let k = skip_ws(k + 1);
+                        let (value, end) = if b.get(k) == Some(&b'"') {
+                            let (s, next) = parse_config_string(b, &text, k);
+                            (s, text[next..].find(';').map(|e| next + e).unwrap_or(b.len()))
+                        } else {
+                            let end = text[k..].find(';').map(|e| k + e).unwrap_or(b.len());
+                            (text[k..end].trim().to_string(), end)
+                        };
+                        i = end;
+                        if let Some(Some(cls)) = stack.get(1) {
+                            if let Some(e) = self.classes.get_mut(cls) {
+                                let v = value.trim().to_ascii_lowercase();
+                                if !v.is_empty() {
+                                    e.doors.get_or_insert_with(Vec::new).push(v);
                                 }
                             }
                         }
@@ -287,6 +321,9 @@ impl ClassIndex {
                 }
                 if v.magazines.is_some() {
                     e.magazines = v.magazines;
+                }
+                if v.doors.is_some() {
+                    e.doors = v.doors;
                 }
             }
         }
@@ -433,6 +470,29 @@ impl ClassIndex {
         None
     }
 
+    /// The parts of its model that the doors of a class move (`component` of `class Doors`, lower
+    /// case), looked up through its parents.
+    pub fn doors_of(&self, class: &str) -> Vec<String> {
+        let mut c = class.to_ascii_lowercase();
+        for _ in 0..24 {
+            let Some(e) = self.classes.get(&c) else { break };
+            if let Some(d) = &e.doors {
+                return d.clone();
+            }
+            let Some(p) = e.parent.clone() else { break };
+            c = p;
+        }
+        Vec::new()
+    }
+
+    /// The parts of `model` moved by the doors of any class showing it (see [`Self::doors_of`]).
+    pub fn door_parts(&self, model: &str) -> Vec<String> {
+        let mut out: Vec<String> = self.by_model.get(&norm_model(model)).into_iter().flatten().flat_map(|c| self.doors_of(c)).collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
     /// The name of a class as written in the configs.
     pub fn name(&self, class: &str) -> Option<&str> {
         self.classes.get(&class.to_ascii_lowercase()).map(|e| e.name.as_str())
@@ -536,6 +596,44 @@ class CfgVehicles
 };
 class CfgModels { class Wreck_BMP2 { sections[] = {"a"}; }; };
 "#;
+
+    #[test]
+    fn the_doors_of_a_class_name_the_parts_they_move() {
+        let mut idx = ClassIndex::default();
+        idx.add_config(r#"
+class CfgVehicles
+{
+    class HouseNoDestruct;
+    class Land_Wreck_Lada_Green: HouseNoDestruct
+    {
+        model = "\DZ\structures\Wrecks\Vehicles\Wreck_Lada_Green.p3d";
+        class Doors
+        {
+            class Doors1 { displayName = "door 1"; component = "Doors1"; initOpened = 0.3; };
+            class Doors5 { component = "Doors5"; };
+        };
+    };
+    class Land_Wreck_Lada_Red: Land_Wreck_Lada_Green
+    {
+        model = "\DZ\structures\Wrecks\Vehicles\Wreck_Lada_Red.p3d";
+    };
+    class Land_Wreck_Van: Land_Wreck_Lada_Green
+    {
+        model = "DZ\structures\Wrecks\Vehicles\Wreck_Van";
+        class Doors
+        {
+            class DoorsTwin1 { component = "DoorsTwin1"; };
+        };
+    };
+    class Land_Shed: HouseNoDestruct { model = "\DZ\shed.p3d"; };
+};
+"#);
+        idx.finish();
+        assert_eq!(idx.door_parts(r"dz\structures\wrecks\vehicles\wreck_lada_green.p3d"), ["doors1", "doors5"]);
+        assert_eq!(idx.door_parts(r"dz\structures\wrecks\vehicles\wreck_lada_red.p3d"), ["doors1", "doors5"], "from its parent");
+        assert_eq!(idx.door_parts(r"dz\structures\wrecks\vehicles\wreck_van.p3d"), ["doorstwin1"], "its own doors stand for its parent's");
+        assert!(idx.door_parts(r"dz\shed.p3d").is_empty());
+    }
 
     #[test]
     fn classes_find_their_models() {
