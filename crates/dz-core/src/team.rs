@@ -159,6 +159,24 @@ const KEEP_VERSIONS: usize = 12;
 const SATELLITE: &str = "satellite.rgb";
 /// Settings of the map that are never merged: they make it another map.
 const FIXED_SETTINGS: [&str; 3] = ["terrain_size", "terrain_cell", "map_id"];
+/// Map settings that are lists of models (Leave out of the satellite bake and of the snow):
+/// merged model by model, so what both people put on or took off stays.
+const LIST_SETTINGS: [&str; 2] = ["bake_skip", "snow_skip"];
+
+/// Merges a list setting: `mine` with what `theirs` put on or took off since `base`. A list left
+/// out of the file (empty) is `null`. Models are told apart without regard to case.
+fn merge_model_list(base: &Value, mine: &Value, theirs: &Value) -> Value {
+    let items = |v: &Value| -> Vec<String> { v.as_array().map(|l| l.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default() };
+    let has = |l: &[String], s: &str| l.iter().any(|x| x.eq_ignore_ascii_case(s));
+    let (b, t) = (items(base), items(theirs));
+    let mut out: Vec<String> = items(mine).into_iter().filter(|m| has(&t, m) || !has(&b, m)).collect();
+    for x in t {
+        if !has(&b, &x) && !has(&out, &x) {
+            out.push(x);
+        }
+    }
+    Value::Array(out.into_iter().map(Value::String).collect())
+}
 
 // ---------------------------------------------------------------------------------------------
 // Team state of a project
@@ -1384,6 +1402,16 @@ pub fn merge(base: &World, patch: &Patch, mine: &mut World, dirs: Dirs, choices:
         let mut t = t.clone();
         for k in FIXED_SETTINGS {
             t[k] = bv[k].clone();
+        }
+        // Lists merged model by model, then the same on all sides so nothing else looks at them.
+        let mut bv = bv;
+        for k in LIST_SETTINGS {
+            let merged = merge_model_list(&bv[k], &mv[k], &t[k]);
+            let empty = merged.as_array().is_some_and(Vec::is_empty);
+            let v = if empty && mv.get(k).is_none() { Value::Null } else { merged };
+            for side in [&mut bv, &mut mv, &mut t] {
+                if v.is_null() { side.as_object_mut().map(|o| o.remove(k)); } else { side[k] = v.clone(); }
+            }
         }
         merge_value("", &bv, &mut mv, &t, choices, &mut out);
         for k in FIXED_SETTINGS {
