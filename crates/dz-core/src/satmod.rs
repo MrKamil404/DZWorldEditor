@@ -192,17 +192,25 @@ impl SatLayers {
     pub fn to_bytes(&self) -> Vec<u8> {
         // Without corrections the file keeps the form older versions read.
         let with_settings = self.modifiers.iter().any(|m| m.correction.is_some());
-        let mut b = if with_settings { b"DZSM3".to_vec() } else { b"DZSM2".to_vec() };
-        b.extend(self.next_id.to_le_bytes());
+        let cap = 17
+            + self.base.values().map(|t| 8 + t.len()).sum::<usize>()
+            + self
+                .modifiers
+                .iter()
+                .map(|m| 15 + m.name.len() + if with_settings { 64 } else { 0 } + m.tiles.values().map(|t| 8 + t.len()).sum::<usize>())
+                .sum::<usize>();
+        let mut b = Vec::with_capacity(cap);
+        b.extend_from_slice(if with_settings { b"DZSM3" } else { b"DZSM2" });
+        b.extend_from_slice(&self.next_id.to_le_bytes());
         let tiles = |b: &mut Vec<u8>, map: &HashMap<Key, Tile>| {
-            b.extend((map.len() as u32).to_le_bytes());
+            b.extend_from_slice(&(map.len() as u32).to_le_bytes());
             let mut keys: Vec<&Key> = map.keys().collect();
             keys.sort();
             for k in keys {
-                b.extend(k.0.to_le_bytes());
-                b.extend(k.1.to_le_bytes());
-                b.extend((map[k].len() as u32).to_le_bytes());
-                b.extend(map[k].iter());
+                b.extend_from_slice(&k.0.to_le_bytes());
+                b.extend_from_slice(&k.1.to_le_bytes());
+                b.extend_from_slice(&(map[k].len() as u32).to_le_bytes());
+                b.extend_from_slice(&map[k]);
             }
         };
         tiles(&mut b, &self.base);
@@ -400,7 +408,7 @@ impl World {
                 tile[p] = tile[p].max(a.min(255) as u8);
             }
         }
-        let keys = self.sat_mod_keys(&self.sat.modifiers[at].clone());
+        let keys = self.sat_mod_keys(&self.sat.modifiers[at]);
         (id, self.sat_recompose(keys))
     }
 
@@ -408,7 +416,7 @@ impl World {
     pub fn sat_set_correction(&mut self, id: u32, adjust: Adjust) -> Option<PixelRect> {
         let at = self.sat.position(id)?;
         self.sat.modifiers[at].correction.as_mut()?.adjust = adjust;
-        let keys = self.sat_mod_keys(&self.sat.modifiers[at].clone());
+        let keys = self.sat_mod_keys(&self.sat.modifiers[at]);
         self.sat_recompose(keys)
     }
 
@@ -558,7 +566,7 @@ impl World {
     pub fn sat_set_enabled(&mut self, id: u32, enabled: bool) -> Option<PixelRect> {
         let at = self.sat.position(id)?;
         self.sat.modifiers[at].enabled = enabled;
-        let keys = self.sat_mod_keys(&self.sat.modifiers[at].clone());
+        let keys = self.sat_mod_keys(&self.sat.modifiers[at]);
         self.sat_recompose(keys)
     }
 
@@ -566,7 +574,7 @@ impl World {
     pub fn sat_set_opacity(&mut self, id: u32, opacity: u8) -> Option<PixelRect> {
         let at = self.sat.position(id)?;
         self.sat.modifiers[at].opacity = opacity;
-        let keys = self.sat_mod_keys(&self.sat.modifiers[at].clone());
+        let keys = self.sat_mod_keys(&self.sat.modifiers[at]);
         self.sat_recompose(keys)
     }
 

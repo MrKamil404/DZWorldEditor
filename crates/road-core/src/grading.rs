@@ -677,43 +677,67 @@ pub fn apply_earthwork(
         (d.is_finite() && best.0.is_finite() && d <= reach)
             .then(|| (d, h[best.1 - 1] + (h[best.1] - h[best.1 - 1]) * best.2))
     };
-    // Candidate cells: the corridor around the footprint.
-    let mut edits: HashMap<usize, f64> = HashMap::new();
-    let (lo, hi) = triangles.iter().flatten().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(lo, hi), p| {
-        ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
-    });
-    let x0 = (((lo[0] - reach - m.east) / m.cell - 0.5).floor().max(0.) as usize).min(m.cols);
-    let x1 = ((((hi[0] + reach - m.east) / m.cell - 0.5).ceil() + 1.).max(0.) as usize).min(m.cols);
-    let y0 = (((m.rows as f64 - (hi[1] + reach - m.north) / m.cell - 0.5).floor()).max(0.) as usize).min(m.rows);
-    let y1 = (((m.rows as f64 - (lo[1] - reach - m.north) / m.cell - 0.5).ceil() + 1.).max(0.) as usize).min(m.rows);
-    for y in y0..y1 {
-        ensure!(!cancel.load(Ordering::Relaxed), "Modyfikacja ASC anulowana");
-        for x in x0..x1 {
-            let Some(old) = terrain.value(x, y) else { continue };
-            let p = terrain.point(x, y);
-            let Some((d, road)) = surface(p) else { continue };
-            let new = if d <= core {
-                road
-            } else {
-                let out = d - core;
-                // Embankment where the road is higher, cut where it is lower.
-                let side = if road > old {
-                    (road - out / e.side_slope).max(old)
-                } else {
-                    (road + out / e.side_slope).min(old)
-                };
-                if blend_width > 0. && out < blend_width {
-                    let t = out / blend_width;
-                    side + (road - side) * (1. - t * t * (3. - 2. * t))
-                } else {
-                    side
-                }
-            };
-            ensure!(new.is_finite() && new.abs() <= f32::MAX as f64, "Wysokość poza zakresem ASC");
-            if (new - old).abs() > 1e-9 {
-                edits.insert(y * m.cols + x, new);
+    // Candidate cells: only bins within `rings` of occupied footprint bins, processed in parallel.
+    use rayon::prelude::*;
+    let mut active_bins: std::collections::HashSet<(i64, i64)> = std::collections::HashSet::new();
+    for &(bx, by) in tri_bins.keys() {
+        for dx in -rings..=rings {
+            for dy in -rings..=rings {
+                active_bins.insert((bx + dx, by + dy));
             }
         }
+    }
+    let active_bins: Vec<(i64, i64)> = active_bins.into_iter().collect();
+    let per_bin: Vec<Vec<(usize, f64)>> = active_bins
+        .par_iter()
+        .map(|&(bx, by)| -> Result<Vec<(usize, f64)>> {
+            ensure!(!cancel.load(Ordering::Relaxed), "Modyfikacja ASC anulowana");
+            let b_lo_x = bx as f64 * bin;
+            let b_hi_x = (bx + 1) as f64 * bin;
+            let b_lo_y = by as f64 * bin;
+            let b_hi_y = (by + 1) as f64 * bin;
+            let x0 = (((b_lo_x - m.east) / m.cell - 0.5).floor().max(0.) as usize).min(m.cols);
+            let x1 = ((((b_hi_x - m.east) / m.cell - 0.5).ceil() + 1.).max(0.) as usize).min(m.cols);
+            let y0 = (((m.rows as f64 - (b_hi_y - m.north) / m.cell - 0.5).floor()).max(0.) as usize).min(m.rows);
+            let y1 = (((m.rows as f64 - (b_lo_y - m.north) / m.cell - 0.5).ceil() + 1.).max(0.) as usize).min(m.rows);
+            let mut local = Vec::new();
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let p = terrain.point(x, y);
+                    if key(p) != (bx, by) {
+                        continue;
+                    }
+                    let Some(old) = terrain.value(x, y) else { continue };
+                    let Some((d, road)) = surface(p) else { continue };
+                    let new = if d <= core {
+                        road
+                    } else {
+                        let out = d - core;
+                        // Embankment where the road is higher, cut where it is lower.
+                        let side = if road > old {
+                            (road - out / e.side_slope).max(old)
+                        } else {
+                            (road + out / e.side_slope).min(old)
+                        };
+                        if blend_width > 0. && out < blend_width {
+                            let t = out / blend_width;
+                            side + (road - side) * (1. - t * t * (3. - 2. * t))
+                        } else {
+                            side
+                        }
+                    };
+                    ensure!(new.is_finite() && new.abs() <= f32::MAX as f64, "Wysokość poza zakresem ASC");
+                    if (new - old).abs() > 1e-9 {
+                        local.push((y * m.cols + x, new));
+                    }
+                }
+            }
+            Ok(local)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut edits: HashMap<usize, f64> = HashMap::new();
+    for chunk in per_bin {
+        edits.extend(chunk);
     }
     ensure!(!edits.is_empty(), "Brak komórek ASC wewnątrz partów. Sprawdź zasięg i rozdzielczość ASC");
     std::fs::create_dir_all(dir)?;

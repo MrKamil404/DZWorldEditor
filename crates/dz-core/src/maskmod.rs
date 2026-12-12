@@ -79,16 +79,24 @@ impl MaskLayers {
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut b = b"DZMM1".to_vec();
-        b.extend(self.next_id.to_le_bytes());
+        let cap = 17
+            + self.base.values().map(|t| 4 + t.len()).sum::<usize>()
+            + self
+                .modifiers
+                .iter()
+                .map(|m| 14 + m.name.len() + m.tiles.values().map(|t| 4 + t.len()).sum::<usize>())
+                .sum::<usize>();
+        let mut b = Vec::with_capacity(cap);
+        b.extend_from_slice(b"DZMM1");
+        b.extend_from_slice(&self.next_id.to_le_bytes());
         let tiles = |b: &mut Vec<u8>, map: &HashMap<Key, Tile>| {
-            b.extend((map.len() as u32).to_le_bytes());
+            b.extend_from_slice(&(map.len() as u32).to_le_bytes());
             let mut keys: Vec<&Key> = map.keys().collect();
             keys.sort();
             for k in keys {
-                b.extend(k.0.to_le_bytes());
-                b.extend(k.1.to_le_bytes());
-                b.extend(map[k].iter());
+                b.extend_from_slice(&k.0.to_le_bytes());
+                b.extend_from_slice(&k.1.to_le_bytes());
+                b.extend_from_slice(&map[k]);
             }
         };
         tiles(&mut b, &self.base);
@@ -231,24 +239,49 @@ impl World {
 
     /// Lays the enabled modifiers over the painted mask of the given tiles again.
     pub fn mask_recompose(&mut self, keys: impl IntoIterator<Item = Key>) -> Option<Rect> {
-        let mut touched = None;
-        for key in keys {
+        use rayon::prelude::*;
+        let keys: Vec<Key> = keys.into_iter().collect();
+        if keys.is_empty() {
+            return None;
+        }
+        for &key in &keys {
             self.mask_keep(key);
-            let Some(base) = self.mask_mods.base.get(&key).cloned() else { continue };
-            let Some(r) = tile_rect(key, self.mask.width, self.mask.height) else { continue };
+        }
+        let width = self.mask.width;
+        let height = self.mask.height;
+        let compose = |key: Key| -> Option<(Rect, Vec<u8>)> {
+            let base = self.mask_mods.base.get(&key)?;
+            let r = tile_rect(key, width, height)?;
             let layers: Vec<&Tile> = self.mask_mods.modifiers.iter().filter(|m| m.enabled).filter_map(|m| m.tiles.get(&key)).collect();
-            let width = self.mask.width;
-            for y in r.y0..=r.y1 {
-                for x in r.x0..=r.x1 {
-                    let t = (y - r.y0) * TILE + (x - r.x0);
+            let rw = r.x1 - r.x0 + 1;
+            let rh = r.y1 - r.y0 + 1;
+            let mut out = vec![0u8; rw * rh];
+            for ly in 0..rh {
+                let row_base = ly * TILE;
+                let row_out = ly * rw;
+                for lx in 0..rw {
+                    let t = row_base + lx;
                     let mut v = base[t];
                     for l in &layers {
                         if l[t] != NONE {
                             v = l[t];
                         }
                     }
-                    self.mask.data[y * width + x] = v;
+                    out[row_out + lx] = v;
                 }
+            }
+            Some((r, out))
+        };
+        let done: Vec<(Rect, Vec<u8>)> = if keys.len() > 4 {
+            keys.par_iter().filter_map(|&k| compose(k)).collect()
+        } else {
+            keys.iter().filter_map(|&k| compose(k)).collect()
+        };
+        let mut touched = None;
+        for (r, out) in done {
+            let rw = r.x1 - r.x0 + 1;
+            for (ly, y) in (r.y0..=r.y1).enumerate() {
+                self.mask.data[y * width + r.x0..y * width + r.x0 + rw].copy_from_slice(&out[ly * rw..(ly + 1) * rw]);
             }
             touched = union(touched, r);
         }
@@ -418,8 +451,12 @@ impl World {
                 }
             }
         }
-        // A tile left with nothing in it goes.
-        tiles.retain(|_, t| t.iter().any(|v| *v != NONE));
+        // A tile left with nothing in it goes (check only the touched tiles).
+        for k in &keys {
+            if tiles.get(k).is_some_and(|t| t.iter().all(|&v| v == NONE)) {
+                tiles.remove(k);
+            }
+        }
         if keys.is_empty() {
             return None;
         }
