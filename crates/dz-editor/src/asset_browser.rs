@@ -516,6 +516,21 @@ impl Preview3d {
     }
 }
 
+#[derive(PartialEq)]
+struct DriveItemsKey {
+    folder: String,
+    filter: String,
+    kind: u8,
+    hide_proxy: bool,
+    assets_len: usize,
+}
+
+struct DriveItemsCache {
+    key: DriveItemsKey,
+    items: Arc<Vec<Item>>,
+    picks: Arc<Vec<Pick>>,
+}
+
 /// State of the browser.
 pub struct Browser {
     pub source: Source,
@@ -526,6 +541,7 @@ pub struct Browser {
     /// 0 everything, 1 trees and bushes, 2 other models.
     kind: u8,
     tree: DriveTree,
+    drive_cache: Option<DriveItemsCache>,
     preview: Preview3d,
     /// The model of a preset shown in the preview instead of its first one.
     preview_item: Option<String>,
@@ -545,7 +561,7 @@ pub struct Browser {
 
 impl Default for Browser {
     fn default() -> Self {
-        Self { source: Source::Drive(String::new()), back: Vec::new(), forward: Vec::new(), selected: Vec::new(), anchor: None, kind: 0, tree: DriveTree::default(), preview: Preview3d::default(), preview_item: None, rename: None, templates: Templates::default(), ghost: None, drop_hint: None, scroll_to: None, drag_from: None }
+        Self { source: Source::Drive(String::new()), back: Vec::new(), forward: Vec::new(), selected: Vec::new(), anchor: None, kind: 0, tree: DriveTree::default(), drive_cache: None, preview: Preview3d::default(), preview_item: None, rename: None, templates: Templates::default(), ghost: None, drop_hint: None, scroll_to: None, drag_from: None }
     }
 }
 
@@ -1747,9 +1763,27 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
     });
     ui.separator();
 
-    let items = items_of(app, &source, &tree);
+    let (items, picks) = if let Source::Drive(folder) = &source {
+        let key = DriveItemsKey {
+            folder: folder.clone(),
+            filter: app.filter.clone(),
+            kind: app.browser.kind,
+            hide_proxy: hides_proxy(app, &source),
+            assets_len: app.assets.assets.len(),
+        };
+        if app.browser.drive_cache.as_ref().is_none_or(|c| c.key != key) {
+            let built = items_of(app, &source, &tree);
+            let built_picks: Vec<Pick> = built.iter().filter_map(|i| if let Item::Asset(p) = i { Some(p.clone()) } else { None }).collect();
+            app.browser.drive_cache = Some(DriveItemsCache { key, items: Arc::new(built), picks: Arc::new(built_picks) });
+        }
+        let cache = app.browser.drive_cache.as_ref().unwrap();
+        (Arc::clone(&cache.items), Arc::clone(&cache.picks))
+    } else {
+        let built = items_of(app, &source, &tree);
+        let built_picks: Vec<Pick> = built.iter().filter_map(|i| if let Item::Asset(p) = i { Some(p.clone()) } else { None }).collect();
+        (Arc::new(built), Arc::new(built_picks))
+    };
     app.browser.tree = tree;
-    let picks: Vec<Pick> = items.iter().filter_map(|i| if let Item::Asset(p) = i { Some(p.clone()) } else { None }).collect();
     let user_folders: Vec<String> = folder_names(app);
     let template_names: Vec<String> = app.browser.templates.libraries.iter().map(|l| l.0.clone()).collect();
     let has_doc = app.doc.is_some();

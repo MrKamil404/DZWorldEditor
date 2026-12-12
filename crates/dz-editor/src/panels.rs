@@ -3027,11 +3027,22 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
     // In team work: whose things are shown, and who made each.
     let team = crate::team_ui::active(app);
     let by = |who: &str| if team && !who.is_empty() { format!("  · {who}") } else { String::new() };
-    let mods: Vec<(u64, String, bool)> = doc.world.modifiers.iter().filter(|m| crate::team_ui::shown(app, doc.world.author(m.id))).map(|m| (m.id, format!("{}{}", m.name, by(doc.world.author(m.id))), m.enabled)).collect();
+    let mods: Vec<(usize, u64, String, bool)> = doc.world.modifiers.iter().enumerate().filter(|(_, m)| crate::team_ui::shown(app, doc.world.author(m.id))).map(|(vec_idx, m)| (vec_idx, m.id, format!("{}{}", m.name, by(doc.world.author(m.id))), m.enabled)).collect();
     let foreign: Vec<bool> = (0..doc.world.object_layers.len()).map(|i| doc.world.layer_foreign(i as u16)).collect();
     let unlocked: Vec<bool> = doc.world.object_layers.iter().map(|l| doc.world.team_unlocked.contains(&l.name)).collect();
     let layer_open: Vec<bool> = (0..doc.world.object_layers.len()).map(|i| doc.world.layer_interactive(i as u16)).collect();
-    let paths: Vec<String> = hist.iter().map(|(m, _)| doc.world.objects.models[*m as usize].path.clone()).collect();
+    let visible_objs: Vec<(u32, usize)> = hist
+        .iter()
+        .filter(|(m, _)| {
+            if filter.is_empty() {
+                return true;
+            }
+            let p = &doc.world.objects.models[*m as usize].path;
+            let name = p.rsplit('\\').next().unwrap_or(p);
+            name.contains(&filter)
+        })
+        .copied()
+        .collect();
     let shape_rows: Vec<(usize, String, bool, usize)> = doc.world.shape_layers.iter().enumerate().map(|(i, l)| (i, l.name.clone(), l.visible, l.shapes.len())).collect();
     let active_shape = doc.world.active_shape_layer;
     let total_objects = doc.world.objects.len();
@@ -3073,8 +3084,8 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
             // Generated roads lie on top of every modifier.
             if let Some(s) = crate::road_net_ui::outliner(app, ui, &filter, true) { fly = Some(s); }
             // Top of the list is the top of the stack (applied last, on top of modifiers below).
-            for (id, name, enabled) in mods.iter().rev().filter(|(_, n, _)| n.to_ascii_lowercase().contains(&filter)) {
-                let vec_idx = app.doc.as_ref().and_then(|d| d.world.modifiers.iter().position(|m| m.id == *id)).unwrap_or(0);
+            for (vec_idx, id, name, enabled) in mods.iter().rev().filter(|(_, _, n, _)| n.to_ascii_lowercase().contains(&filter)) {
+                let vec_idx = *vec_idx;
                 let disp_idx = total_mods.saturating_sub(1).saturating_sub(vec_idx);
                 let row_resp = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
@@ -3326,24 +3337,39 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         outliner_section(fold, "Objects", icons::with(icons::CUBE, &tf("Objects ({0})", &[&total_objects.to_string()])), total_objects == 0).show(ui, |ui| {
-            let mut scrolled = false;
-            for (k, (m, count)) in hist.iter().enumerate() {
-                let name = paths[k].rsplit('\\').next().unwrap_or(&paths[k]);
-                if !filter.is_empty() && !name.contains(&filter) { continue; }
-                let lit = selected_models.contains(m);
-                let row = theme::list_row(ui, lit, icons::CUBE, theme::pal().kind_model, name, &format!("×{count}")).on_hover_text(&paths[k]);
-                if lit && scroll && !scrolled {
-                    row.scroll_to_me(Some(egui::Align::Center));
-                    scrolled = true;
+            const ROW_H: f32 = 22.0;
+            let spacing = ui.spacing().item_spacing.y;
+            let stride = ROW_H + spacing;
+            let n = visible_objs.len();
+            if n == 0 {
+                return;
+            }
+            let start_y = ui.cursor().top();
+            let clip = ui.clip_rect();
+            if scroll {
+                if let Some(pos) = visible_objs.iter().position(|(m, _)| selected_models.contains(m)) {
+                    let y = start_y + pos as f32 * stride;
+                    let rect = egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), y), egui::vec2(ui.available_width(), ROW_H));
+                    ui.scroll_to_rect(rect, Some(egui::Align::Center));
                 }
-                if row.clicked() { select_model = Some(*m); }
-                let path = paths[k].clone();
+            }
+            let first = (((clip.top() - start_y) / stride).floor() as isize - 1).clamp(0, n as isize) as usize;
+            let last = (((clip.bottom() - start_y) / stride).ceil() as isize + 1).clamp(0, n as isize) as usize;
+            if first > 0 {
+                ui.add_space((first as f32 * stride - spacing).max(0.0));
+            }
+            for &(m, count) in &visible_objs[first..last] {
+                let path = app.doc.as_ref().map(|d| d.world.objects.models[m as usize].path.clone()).unwrap_or_default();
+                let name = path.rsplit('\\').next().unwrap_or(&path);
+                let lit = selected_models.contains(&m);
+                let row = theme::list_row(ui, lit, icons::CUBE, theme::pal().kind_model, name, &format!("×{count}")).on_hover_text(&path);
+                if row.clicked() { select_model = Some(m); }
                 row.context_menu(|ui| {
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                     // The nearest object of the model to the camera.
                     let spot = app.doc.as_ref().and_then(|d| {
                         let c = app.camera.pos;
-                        d.world.objects.iter().filter(|(_, o)| o.model == *m).min_by(|(_, a), (_, b)| {
+                        d.world.objects.iter().filter(|(_, o)| o.model == m).min_by(|(_, a), (_, b)| {
                             let dist = |o: &dz_core::objects::Obj| (o.x - c[0]).powi(2) + (o.z - c[2]).powi(2);
                             dist(a).total_cmp(&dist(b))
                         }).map(|(_, o)| dz_core::goto::Spot { x: o.x, z: o.z, radius: 20.0 })
@@ -3351,8 +3377,11 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                     if let Some(s) = crate::goto::menu(ui, spot) { fly = Some(s); }
                     if let Some((which, skip)) = crate::skip_lists::leave_out_menu(app, ui, std::slice::from_ref(&path)) { crate::skip_lists::set(app, which, std::slice::from_ref(&path), skip); }
                     if ui.button(icons::with(icons::FOLDER_OPEN, &t("Show in asset browser"))).clicked() { reveal = Some(path.clone()); ui.close_menu(); }
-                    if ui.button(t("Select objects")).clicked() { select_model = Some(*m); ui.close_menu(); }
+                    if ui.button(t("Select objects")).clicked() { select_model = Some(m); ui.close_menu(); }
                 });
+            }
+            if last < n {
+                ui.add_space(((n - last) as f32 * stride - spacing).max(0.0));
             }
         });
     });
