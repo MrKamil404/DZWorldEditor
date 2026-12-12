@@ -947,9 +947,10 @@ pub fn pieces_and_approaches(
             let road = &lay.edges[c.road_idx];
             let (hr, hd) = (shape.curve.at(c.rail_s).1, road.curve.at(c.road_s).1);
             let sin = cross(hr, hd);
-            let sin = if sin < 0.0 { sin.min(-0.45) } else { sin.max(0.45) };
+            // Allow sharp crossing angles down to ~10 degrees so slab edges stay parallel to the road.
+            let sin = if sin < 0.0 { sin.min(-0.18) } else { sin.max(0.18) };
             // As wide as the road is drawn and not see-through, so the deck ends at its edges.
-            let half = (road.half * (1.0 - 2.0 * approach(net, styles, road).1) / sin.abs()).min(14.0);
+            let half = (road.half * (1.0 - 2.0 * approach(net, styles, road).1) / sin.abs()).min(28.0);
             if let Some(prev) = spots.iter_mut().find(|(s, _, _, _)| (*s - c.rail_s).abs() < 1.5) {
                 prev.1 = prev.1.max(half);
                 prev.2 |= c.paved;
@@ -1321,9 +1322,15 @@ fn build_ground_edge(tr: &Track) -> Vec<Piece> {
     out.pieces("house", "railway")
 }
 
-/// Half the width of the deck of a level crossing: the road is as high as the rails to there.
+/// Half the width of the deck of a level crossing: spans the full track and ballast embankment
+/// when ballast is present so the crossing covers the whole embankment width.
 fn deck_half(spec: &RailSpec) -> f64 {
-    spec.gauge * 0.5 + 1.15
+    let min_half = spec.gauge * 0.5 + 1.15;
+    if spec.ballast_kind == "none" {
+        min_half
+    } else {
+        min_half.max(spec.ballast_bot_half)
+    }
 }
 
 /// DayZ-style level-crossing deck slabs from `s0` to `s1` along `shape` (concrete slabs for paved
@@ -1350,21 +1357,45 @@ fn crossing_slabs(out: &mut Builder, shape: &EdgeShape, spec: &RailSpec, skins: 
         let ir: Vec<V> = c_st.iter().map(|&s| pt(s, -inner_w, deck_h)).collect();
         let il_b: Vec<V> = c_st.iter().map(|&s| pt(s, inner_w, 0.0)).collect();
         let ir_b: Vec<V> = c_st.iter().map(|&s| pt(s, -inner_w, 0.0)).collect();
-        out.band(deck_skin, &c_ts, &ir, &il, 0.0, inner_w * 2.0, |_| [0.0, 1.0, 0.0], false);
+        // Slabs are skewed along the track by `d * skew`; match their U coordinate to the actual
+        // along-track position `c_ts[k] + d * skew` so the concrete/timber texture stays metric
+        // and unsheared even on sharp crossing angles.
+        let skewed_band = |out: &mut Builder, skin: Skin, a: &[V], b: &[V], ua_off: f64, ub_off: f64, va: f64, vb: f64, n: &dyn Fn(usize) -> V, detail: bool| {
+            for k in 1..c_ts.len() {
+                let mid = (c_ts[k - 1] + c_ts[k]) * 0.5;
+                let uv = [
+                    [c_ts[k - 1] + ua_off, va],
+                    [c_ts[k] + ua_off, va],
+                    [c_ts[k] + ub_off, vb],
+                    [c_ts[k - 1] + ub_off, vb],
+                ];
+                out.face(mid, skin, &[a[k - 1], a[k], b[k], b[k - 1]], &uv, n(k), detail);
+            }
+        };
+        let up_n = |_: usize| [0.0, 1.0, 0.0];
+        skewed_band(out, deck_skin, &ir, &il, -inner_w * skew, inner_w * skew, -inner_w, inner_w, &up_n, false);
         // Side curbs of the inner slab inside the flangeway grooves.
-        out.band(deck_skin, &c_ts, &il_b, &il, 0.0, deck_h, |k| {
+        skewed_band(out, deck_skin, &il_b, &il, inner_w * skew, inner_w * skew, 0.0, deck_h, &|k| {
             let l = left(shape.curve.at(c_st[k]).1);
             [l[0], 0.0, l[1]]
         }, false);
-        out.band(deck_skin, &c_ts, &ir, &ir_b, 0.0, deck_h, |k| {
+        skewed_band(out, deck_skin, &ir, &ir_b, -inner_w * skew, -inner_w * skew, 0.0, deck_h, &|k| {
             let l = left(shape.curve.at(c_st[k]).1);
             [-l[0], 0.0, -l[1]]
         }, false);
-        // End caps of the inner slab.
-        for (idx, dir) in [(0usize, -1.0), (c_st.len() - 1, 1.0)] {
+        // End caps of the inner slab (length and normal follow the skewed end edge).
+        let end_scale = 1.0_f64.hypot(skew);
+        let end_normal = |idx: usize, dir: f64| -> V {
             let h = shape.curve.at(c_st[idx]).1;
-            let n = [h[0] * dir, 0.0, h[1] * dir];
-            out.face(c_ts[idx], deck_skin, &[ir_b[idx], il_b[idx], il[idx], ir[idx]], &[[0.0, 0.0], [inner_w * 2.0, 0.0], [inner_w * 2.0, deck_h], [0.0, deck_h]], n, false);
+            let l = left(h);
+            let n2 = sub(h, mul(l, skew));
+            let inv = dir / len(n2).max(1e-6);
+            [n2[0] * inv, 0.0, n2[1] * inv]
+        };
+        for (idx, dir) in [(0usize, -1.0), (c_st.len() - 1, 1.0)] {
+            let n = end_normal(idx, dir);
+            let w_end = inner_w * 2.0 * end_scale;
+            out.face(c_ts[idx], deck_skin, &[ir_b[idx], il_b[idx], il[idx], ir[idx]], &[[0.0, 0.0], [w_end, 0.0], [w_end, deck_h], [0.0, deck_h]], n, false);
         }
         // Outer slabs level out to the edge of the deck on both sides, with their edges and ends
         // closed, plus steel flangeway guard rails lining the inner wheel grooves.
@@ -1381,26 +1412,28 @@ fn crossing_slabs(out: &mut Builder, shape: &EdgeShape, spec: &RailSpec, skins: 
                 [l[0] * side, 0.0, l[1] * side]
             };
             if side > 0.0 {
-                out.band(deck_skin, &c_ts, &near, &far, 0.0, slab_w, |_| [0.0, 1.0, 0.0], false);
-                out.band(deck_skin, &c_ts, &far, &far_b, 0.0, deck_h + 0.4, out_side, false);
+                skewed_band(out, deck_skin, &near, &far, outer_in * skew, outer_out * skew, outer_in, outer_out, &up_n, false);
+                skewed_band(out, deck_skin, &far, &far_b, outer_out * skew, outer_out * skew, 0.0, deck_h + 0.4, &out_side, false);
                 ramp_l = far.clone();
             } else {
-                out.band(deck_skin, &c_ts, &far, &near, 0.0, slab_w, |_| [0.0, 1.0, 0.0], false);
-                out.band(deck_skin, &c_ts, &far_b, &far, 0.0, deck_h + 0.4, out_side, false);
+                skewed_band(out, deck_skin, &far, &near, -outer_out * skew, -outer_in * skew, -outer_out, -outer_in, &up_n, false);
+                skewed_band(out, deck_skin, &far_b, &far, -outer_out * skew, -outer_out * skew, 0.0, deck_h + 0.4, &out_side, false);
                 ramp_r = far.clone();
             }
             for (idx, dir) in [(0usize, -1.0), (c_st.len() - 1, 1.0)] {
-                let h = shape.curve.at(c_st[idx]).1;
-                let n = [h[0] * dir, 0.0, h[1] * dir];
-                out.face(c_ts[idx], deck_skin, &[near_b[idx], far_b[idx], far[idx], near[idx]], &[[0.0, 0.0], [slab_w, 0.0], [slab_w, deck_h + 0.4], [0.0, deck_h]], n, false);
+                let n = end_normal(idx, dir);
+                let w_end = slab_w * end_scale;
+                out.face(c_ts[idx], deck_skin, &[near_b[idx], far_b[idx], far[idx], near[idx]], &[[0.0, 0.0], [w_end, 0.0], [w_end, deck_h + 0.4], [0.0, deck_h]], n, false);
             }
             // Steel flangeway check-rail / curb trim lining the inner groove edge.
-            let g_in: Vec<V> = c_st.iter().map(|&s| pt(s, side * (inner_w - 0.035), deck_h + 0.004)).collect();
-            let g_out: Vec<V> = c_st.iter().map(|&s| pt(s, side * inner_w, deck_h + 0.004)).collect();
+            let g_in_d = side * (inner_w - 0.035);
+            let g_out_d = side * inner_w;
+            let g_in: Vec<V> = c_st.iter().map(|&s| pt(s, g_in_d, deck_h + 0.004)).collect();
+            let g_out: Vec<V> = c_st.iter().map(|&s| pt(s, g_out_d, deck_h + 0.004)).collect();
             if side > 0.0 {
-                out.band(skins.tie_plate, &c_ts, &g_in, &g_out, 0.0, 0.04, |_| [0.0, 1.0, 0.0], true);
+                skewed_band(out, skins.tie_plate, &g_in, &g_out, g_in_d * skew, g_out_d * skew, 0.0, 0.04, &up_n, true);
             } else {
-                out.band(skins.tie_plate, &c_ts, &g_out, &g_in, 0.0, 0.04, |_| [0.0, 1.0, 0.0], true);
+                skewed_band(out, skins.tie_plate, &g_out, &g_in, g_out_d * skew, g_in_d * skew, 0.0, 0.04, &up_n, true);
             }
         }
         for k in 1..c_st.len() {
@@ -1433,7 +1466,7 @@ fn crossing_ramp(c: &LevelCrossing, lay: &Layout, style: &RoadStyle, (concrete, 
     let road = &lay.edges[c.road_idx];
     let (pr, hr) = rail.curve.at(c.rail_s);
     let hd = road.curve.at(c.road_s).1;
-    let sin_a = cross(hr, hd).abs().clamp(0.45, 1.0);
+    let sin_a = cross(hr, hd).abs().clamp(0.18, 1.0);
     let cos_a = (1.0 - sin_a * sin_a).max(0.0).sqrt();
     let flat = deck_half(spec);
     let rise = top(c.rail_s) - ground.height(pr);
@@ -2203,5 +2236,59 @@ mod tests {
         ] {
             assert!(root.join(rel.replace('\\', "/")).is_file(), "missing vanilla asset: {rel}");
         }
+    }
+
+    #[test]
+    fn skewed_crossing_slabs_keep_unsheared_uvs() {
+        let mut net = RoadNet::default();
+        let r0 = net.add_node([100.0, 200.0]);
+        let r1 = net.add_node([300.0, 200.0]);
+        // ~20.5 degree crossing (sin ~0.35, sharper than the old 0.45 clamp).
+        let d0 = net.add_node([120.0, 170.0]);
+        let d1 = net.add_node([280.0, 230.0]);
+        net.connect(r0, r1, "Rail_Track");
+        net.connect(d0, d1, "asf2");
+        let styles = super::super::styles(None, &net);
+        let lay = super::super::layout(&net, &styles);
+        let h = Heightmap::new(64, 64, 8.0, 20.0);
+        let ground = Ground::around(&net, &lay, &h);
+        let (pieces, _) = pieces_and_approaches(&net, &lay, &styles, None, &ground, "SkewUv");
+        let road_dir = {
+            let v = [160.0_f64, 60.0];
+            let l = v[0].hypot(v[1]);
+            [v[0] / l, v[1] / l]
+        };
+        let mut checked = 0usize;
+        for p in &pieces {
+            let lod = &p.model.lods[0];
+            for f in &lod.faces {
+                if !f.texture.contains("concrete_panels_dirty_co") || f.count != 4 {
+                    continue;
+                }
+                let verts = &f.vertices[..4];
+                // Check only horizontal top faces of the crossing slabs.
+                let pts: Vec<[f32; 3]> = verts.iter().map(|v| lod.points[v.point as usize].0).collect();
+                let y_span = pts.iter().map(|q| q[1]).fold(f32::MIN, f32::max) - pts.iter().map(|q| q[1]).fold(f32::MAX, f32::min);
+                if y_span > 0.01 {
+                    continue;
+                }
+                // Edges along and across the slab must keep identical UV-to-world scale (no shear).
+                let e_world = |i: usize, j: usize| ((pts[j][0] - pts[i][0]) as f64).hypot((pts[j][2] - pts[i][2]) as f64);
+                let e_uv = |i: usize, j: usize| ((verts[j].uv[0] - verts[i].uv[0]) as f64).hypot((verts[j].uv[1] - verts[i].uv[1]) as f64);
+                let s0 = e_uv(0, 1) / e_world(0, 1);
+                let s1 = e_uv(1, 2) / e_world(1, 2);
+                let sd = e_uv(0, 2) / e_world(0, 2);
+                assert!((s0 - s1).abs() / s0 < 0.02, "skewed crossing UVs sheared: s0={s0:.4} s1={s1:.4}");
+                assert!((s0 - sd).abs() / s0 < 0.02, "skewed crossing UVs sheared along diagonal: s0={s0:.4} sd={sd:.4}");
+                // Cross-track edge (1->2) must be parallel to the road direction.
+                let edge_x = (pts[2][0] - pts[1][0]) as f64;
+                let edge_z = (pts[2][2] - pts[1][2]) as f64;
+                let edge_len = edge_x.hypot(edge_z);
+                let cross_err = (edge_x * road_dir[1] - edge_z * road_dir[0]).abs() / edge_len;
+                assert!(cross_err < 0.02, "skewed crossing end edge not parallel to road: err={cross_err:.4}");
+                checked += 1;
+            }
+        }
+        assert!(checked >= 3, "expected top faces of concrete crossing slabs, got {checked}");
     }
 }
