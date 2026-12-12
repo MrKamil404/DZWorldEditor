@@ -1529,6 +1529,16 @@
   "pl": "DayZ Editor Loader: {0} obiektów stawia i {1} obiektów gry ukrywa plik {2}. Na swoim serwerze skopiuj ten plik do EditorFiles w folderze misji i uruchom serwer z modami DayZ Editor Loader i Dabs Framework; gdy obiekty są ukryte, gracze też ich potrzebują.",
   "ru": "DayZ Editor Loader: файл {2} ставит {0} объектов и скрывает {1} объектов игры. На своём сервере скопируйте этот файл в EditorFiles в папке миссии и запустите сервер с модами DayZ Editor Loader и Dabs Framework; если объекты скрыты, они нужны и игрокам."
  },
+ "DayZ objects of a mission folder...": {
+  "de": "DayZ-Objekte eines Missionsordners...",
+  "pl": "Obiekty DayZ z folderu misji...",
+  "ru": "Объекты DayZ из папки миссии..."
+ },
+ "DayZ objects of the project's mission": {
+  "de": "DayZ-Objekte der Mission des Projekts",
+  "pl": "Obiekty DayZ z misji projektu",
+  "ru": "Объекты DayZ из миссии проекта"
+ },
  "Free software under the GNU GPL version 3, with no warranty.": {
   "de": "Freie Software unter der GNU GPL Version 3, ohne Gewährleistung.",
   "pl": "Wolne oprogramowanie na licencji GNU GPL w wersji 3, bez żadnej gwarancji.",
@@ -6484,6 +6494,11 @@
   "pl": "Mapa nie zmieniła się od ostatniego buildu, więc gra startuje bez budowania. Zapisywana jest tylko misja.",
   "ru": "Карта не менялась после последней сборки, поэтому игра запускается без сборки. Записывается только миссия."
  },
+ "The mission has no Object Spawner or DayZ Editor files to import": {
+  "de": "Die Mission hat keine Object-Spawner- oder DayZ-Editor-Dateien zum Importieren",
+  "pl": "Misja nie ma plików Object Spawner ani DayZ Editor do zaimportowania",
+  "ru": "В миссии нет файлов Object Spawner или DayZ Editor для импорта"
+ },
  "The mod {0} holds the snow, terrain holes and the packed folders of the project. The server and the players load it beside the game's map.": {
   "de": "Die Mod {0} enthält den Schnee, die Geländelöcher und die gepackten Ordner des Projekts. Server und Spieler laden sie neben der Karte des Spiels.",
   "pl": "Mod {0} zawiera śnieg, dziury w terenie i spakowane foldery projektu. Serwer i gracze wczytują go obok mapy gry.",
@@ -10984,10 +10999,20 @@
   "pl": "{0} zmienionych",
   "ru": "Изменено: {0}"
  },
+ "{0} is listed in cfggameplay.json but is not in the mission": {
+  "de": "{0} steht in cfggameplay.json, ist aber nicht in der Mission",
+  "pl": "{0} jest na liście w cfggameplay.json, ale nie ma go w misji",
+  "ru": "{0} указан в cfggameplay.json, но его нет в миссии"
+ },
  "{0} is open as the game has it. Objects you place go to the server with Build (F7); the ground, the surfaces and the objects of the game stay as they are, so Paint, Roads, Satellite and terrain sculpting are off, while Holes in Sculpt still work.": {
   "de": "{0} ist so geöffnet, wie das Spiel sie hat. Objekte, die du setzt, kommen mit Build (F7) auf den Server; Gelände, Oberflächen und Objekte des Spiels bleiben, wie sie sind, daher sind Paint, Roads, Satellite und das Formen des Geländes aus, während Löcher (Holes) in Sculpt weiterhin funktionieren.",
   "pl": "{0} jest otwarta tak, jak ma ją gra. Obiekty, które postawisz, trafiają na serwer przez Build (F7); teren, powierzchnie i obiekty gry zostają bez zmian, więc Paint, Roads, Satellite i rzeźbienie terenu są wyłączone, a dziury (Holes) w Sculpt nadal działają.",
   "ru": "{0} открыта такой, какая она в игре. Поставленные объекты попадают на сервер через Build (F7); рельеф, поверхности и объекты игры остаются как есть, поэтому Paint, Roads, Satellite и изменение рельефа выключены, а инструмент Holes в Sculpt продолжает работать."
+ },
+ "{0} left out: DZ World Editor writes it at Build from the objects of a project": {
+  "de": "{0} ausgelassen: DZ World Editor schreibt diese Datei beim Build aus den Objekten eines Projekts",
+  "pl": "Pominięto {0}: DZ World Editor zapisuje ten plik przy Build z obiektów projektu",
+  "ru": "{0} пропущен: DZ World Editor записывает этот файл при сборке из объектов проекта"
  },
  "{0} objects in one 100 m square (may lower FPS)": {
   "de": "{0} Objekte in einem 100-m-Quadrat (kann FPS senken)",
@@ -13709,10 +13734,10 @@
   "pl": "Obiekty modelu, którego nie ma na dysku roboczym ({0}): {1}",
   "ru": "Объектов модели, которой нет на рабочем диске: {0} — {1}"
  },
- "{0} objects of the game hidden as the file hides them; {1} not found on this map": {
-  "de": "{0} Objekte des Spiels ausgeblendet wie in der Datei; {1} auf dieser Karte nicht gefunden",
-  "pl": "Ukryto {0} obiektów gry tak jak w pliku; {1} nie znaleziono na tej mapie",
-  "ru": "Скрыто {0} объектов игры, как в файле; {1} не найдено на этой карте"
+ "{0} objects of the game hidden as the files hide them; {1} not found on this map": {
+  "de": "{0} Objekte des Spiels ausgeblendet wie in den Dateien; {1} auf dieser Karte nicht gefunden",
+  "pl": "Ukryto {0} obiektów gry tak jak w plikach; {1} nie znaleziono na tej mapie",
+  "ru": "Скрыто {0} объектов игры, как в файлах; {1} не найдено на этой карте"
  },
  "{0} objects of the game hidden. The DayZ Editor Loader hides them on the server; turn on the layer of hidden objects to see them again.": {
   "de": "{0} Objekte des Spiels ausgeblendet. Der DayZ Editor Loader blendet sie auf dem Server aus; blende die Ebene der ausgeblendeten Objekte ein, um sie wieder zu sehen.",
@@ -13928,6 +13953,11 @@
   "de": "{0} Warnungen",
   "pl": "Ostrzeżenia: {0}",
   "ru": "Предупреждений: {0}"
+ },
+ "{0} was made on another map: {1}": {
+  "de": "{0} wurde auf einer anderen Karte erstellt: {1}",
+  "pl": "{0} powstał na innej mapie: {1}",
+  "ru": "{0} создан на другой карте: {1}"
  },
  "{0} water courses added as lines": {
   "de": "{0} Wasserläufe als Linien hinzugefügt",

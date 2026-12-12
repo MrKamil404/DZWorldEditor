@@ -285,8 +285,9 @@ On your own server:
   Dabs Framework and DayZ Editor Loader on the server and in the game.
 * With snow on buildings, also load the mod `@DZWE_<world>` of the project on the server and in the game.
 
-**File > Import** reads `.dze` files of the DayZ Editor. On a map of the game, the objects the file
-hides are hidden in the project too.
+**File > Import** reads `.dze` files of the DayZ Editor and Object Spawner files, many at once, or
+all the object files of a server mission (see [DayZ Editor and Object Spawner](objects.md#dayz-editor-and-object-spawner)).
+On a map of the game, the objects the files hide are hidden in the project too.
 
 ### Language
 

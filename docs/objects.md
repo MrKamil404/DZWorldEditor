@@ -194,4 +194,21 @@ there, double-click it to edit it, or click it to paint with it.
 **Object Spawner JSON** (`cfggameplay.json`) object lists, so scenes built in-game can be brought
 into the map or exported back out for a server.
 
+You can import many files at once:
+
+* **DayZ Editor / Object Spawner (.dze, .json)...**: pick as many files as you like.
+* Drag `.dze` files, Object Spawner `.json` files or a mission folder onto the window.
+* **DayZ objects of a mission folder...**: pick a server mission folder. The editor imports every
+  file listed in `objectSpawnersArr` of its `cfggameplay.json` and every `.dze` in its `EditorFiles`
+  folder.
+* **DayZ objects of the project's mission**: the same for the mission of the project.
+
+Each file goes into a new object layer named after the file, and the whole import is one step to
+undo. The editor skips its own `dzwe_objects.json` and `EditorFiles\dzwe_objects.dze`, because Build
+writes them from the objects of a project. It warns you when a DayZ Editor file was made on another
+map.
+
+On a map of the game (opened from its WRP), the objects of the game that the `.dze` files hide are
+hidden in the project too, in the layer of hidden objects.
+
 [Back to the guide](guide.md)
