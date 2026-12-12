@@ -3693,6 +3693,30 @@ impl App {
         });
     }
 
+    /// Puts the files with the objects of the project (Object Spawner or DayZ Editor file and the
+    /// listing in `cfggameplay.json`) from the mission a Build wrote into the project's own
+    /// mission, and saves them in its mission folder, so they are there to edit and copy to a
+    /// server. A project without a mission keeps them only in the test mission.
+    fn keep_server_files(&mut self, built: &dz_core::mission::Mission) {
+        let Some(doc) = self.doc.as_mut() else { return };
+        let Some(m) = doc.world.mission.as_mut() else {
+            self.info(t("The project has no mission of its own, so the files with its objects are only in the test mission. Make a mission for the project in the mission editor to keep them in the project."));
+            return;
+        };
+        let changed = match dz_core::game_map::copy_server_files(built, m) {
+            Ok(c) => c,
+            Err(e) => return self.error(format!("{e:#}")),
+        };
+        let Some(dir) = doc.dir.as_ref().map(|d| d.join(project::MISSION_DIR)) else { return };
+        if changed.is_empty() {
+            return;
+        }
+        match m.write_files(&dir, &dz_core::game_map::SERVER_FILES) {
+            Ok(_) => self.info(tf("The files with the objects of the project are saved in the mission of the project: {0}", &[&dir.display().to_string()])),
+            Err(e) => self.error(format!("{}: {e:#}", dir.display())),
+        }
+    }
+
     /// Puts the layers from `first` on and the objects of `lite` into the project, and hides
     /// the objects of the game `hide` lists, all as one step to undo.
     fn merge_layers(&mut self, lite: World, first: usize, label: &str, hide: &[dz_core::dayz_editor::HiddenObject]) {
@@ -4328,7 +4352,7 @@ impl App {
             }
             let map_mod = dz_core::build::build_game_map_mod(&paths, &w.meta.map_id, &w.meta.build_folders, job)?;
             job.stage("Writing the mission");
-            let (mission, files) = dz_core::game_map::write_mission(&w, &paths, &db, classes.as_deref().or(loaded.as_ref()), job)?;
+            let (mission, files, built) = dz_core::game_map::write_mission(&w, &paths, &db, classes.as_deref().or(loaded.as_ref()), job)?;
             dz_core::build::apply_player_start(&mission, use_player_start.then_some(w.meta.spawn))?;
             job.log(format!("{}: {} objects placed and {} hidden in {}", mission.display(), files.placed, files.hidden, files.file));
             let session = if run {
@@ -4339,6 +4363,7 @@ impl App {
             };
             Ok(Box::new(move |app: &mut App| {
                 app.session = session;
+                app.keep_server_files(&built);
                 if let Some(m) = &map_mod {
                     app.info(tf("The mod {0} holds the snow, terrain holes and the packed folders of the project. The server and the players load it beside the game's map.", &[&m.display().to_string()]));
                 }

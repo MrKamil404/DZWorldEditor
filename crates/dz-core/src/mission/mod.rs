@@ -344,6 +344,39 @@ impl Mission {
         Ok(written)
     }
 
+    /// Saves only these files of the mission into `dir`, where it lives (the project's mission
+    /// folder): those changed are written, those removed are deleted.
+    pub fn write_files(&mut self, dir: &Path, rels: &[&str]) -> Result<Vec<PathBuf>> {
+        let mut written = Vec::new();
+        for rel in rels {
+            match self.key(rel) {
+                Some(k) => {
+                    let f = self.files.get_mut(&k).expect("a key of the mission");
+                    let to = dir.join(&k);
+                    if !f.dirty && f.origin.as_ref().is_some_and(|o| same_file(o, &to)) {
+                        continue;
+                    }
+                    if let Some(parent) = to.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    crate::fsutil::atomic_write(&to, &f.bytes()?)?;
+                    f.origin = Some(to.clone());
+                    f.dirty = false;
+                    written.push(to);
+                }
+                None => {
+                    let want = rel.replace('\\', "/").to_ascii_lowercase();
+                    let Some(i) = self.removed.iter().position(|r| r.to_ascii_lowercase() == want) else { continue };
+                    let p = dir.join(self.removed.remove(i));
+                    if p.is_file() {
+                        std::fs::remove_file(&p).with_context(|| p.display().to_string())?;
+                    }
+                }
+            }
+        }
+        Ok(written)
+    }
+
     // ------------------------------------------------------------ files of the economy
 
     /// Files `cfgeconomycore.xml` adds of a type (`types`, `events`, `spawnabletypes`, ...),

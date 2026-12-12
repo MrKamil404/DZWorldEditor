@@ -276,6 +276,12 @@ chosen way needs.
   hidden for them. **Play** finds both mods among the mods of DayZ and starts the server and the game
   with them. It shows an error if one of them is missing.
 
+**Build** and **Play** also save these files in the mission of the project (the `mission` folder
+of the project): `dzwe_objects.json` and its line in `cfggameplay.json`, or
+`EditorFiles\dzwe_objects.dze`. The file of the other way is taken out. You can see them in the
+mission editor and copy the whole mission to your server. A project without a mission of its own
+gets them only in the test mission in `DayZ\mpmissions`.
+
 On your own server:
 
 * Object Spawner: copy `dzwe_objects.json` into the mission folder, add it to `objectSpawnersArr` in
@@ -285,7 +291,8 @@ On your own server:
   Dabs Framework and DayZ Editor Loader on the server and in the game.
 * With snow on buildings, also load the mod `@DZWE_<world>` of the project on the server and in the game.
 
-**File > Import** reads `.dze` files of the DayZ Editor and Object Spawner files, many at once, or
+**File > Import** reads `.dze` files of the DayZ Editor (JSON or binary, as the DayZ Editor saves
+them) and Object Spawner files, many at once, or
 all the object files of a server mission (see [DayZ Editor and Object Spawner](objects.md#dayz-editor-and-object-spawner)).
 On a map of the game, the objects the files hide are hidden in the project too.
 
