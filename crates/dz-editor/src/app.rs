@@ -529,6 +529,13 @@ pub struct PendingSave {
     pub frames_left: u8,
 }
 
+pub struct SaveJob {
+    pub dir: PathBuf,
+    pub revision: u64,
+    pub autosave: bool,
+    pub rx: std::sync::mpsc::Receiver<Result<(), String>>,
+}
+
 pub struct App {
     pub ctx: egui::Context,
     pub settings: Settings,
@@ -813,6 +820,8 @@ pub struct App {
     pub saved_at: Option<Instant>,
     /// Deferred project save: paints a visible saving banner before writing files.
     pub pending_save: Option<PendingSave>,
+    /// Background project save currently writing to disk.
+    pub save_job: Option<SaveJob>,
     pub last_backup: Instant,
     /// Edit count of the project when the last backup was made.
     pub backup_revision: u64,
@@ -885,7 +894,7 @@ impl App {
             impostor_fits: HashMap::new(), sat: Default::default(), mask_tool: Default::default(), applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
             selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, preset_folder: None, sampling: None, lib_dirty: false, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(),
-            last_autosave: Instant::now(), saved_at: None, pending_save: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
+            last_autosave: Instant::now(), saved_at: None, pending_save: None, save_job: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
             settings,
         };
         app.rescan_assets();
@@ -1821,13 +1830,47 @@ impl App {
             if p.frames_left > 0 {
                 p.frames_left -= 1;
                 self.ctx.request_repaint();
-            } else if let Some(p) = self.pending_save.take() {
-                self.save(p.target);
+            } else if self.save_job.is_none() {
+                if let Some(p) = self.pending_save.take() {
+                    self.start_save_async(p.target, p.autosave);
+                }
+            }
+        }
+        if let Some(job) = &self.save_job {
+            match job.rx.try_recv() {
+                Ok(Ok(())) => {
+                    let job = self.save_job.take().unwrap();
+                    if let Some(doc) = &mut self.doc {
+                        doc.dir = Some(job.dir.clone());
+                        if doc.history.revision == job.revision {
+                            doc.dirty = Dirty::default();
+                            doc.history.mark_saved();
+                        }
+                        if doc.world.objects.dead_slots() > 4096
+                            && doc.world.objects.dead_slots() > doc.world.objects.len()
+                            && !doc.history.references_object_slots()
+                        {
+                            let remap = doc.world.objects.compact();
+                            self.selection = self.selection.iter().filter_map(|&id| remap.get(id as usize).copied().flatten()).collect();
+                            self.selection_rev += 1;
+                        }
+                    }
+                    self.saved_at = Some(Instant::now());
+                    self.settings.remember(job.dir.clone());
+                    self.settings.save();
+                    self.info(tf("Saved {0}", &[&job.dir.display().to_string()]));
+                }
+                Ok(Err(e)) => {
+                    self.save_job = None;
+                    self.error(e);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(_) => self.save_job = None,
             }
         }
         let every = self.settings.autosave_minutes;
-        // Not while team work reads or writes the project, or while a save is already queued.
-        if every > 0 && self.pending_save.is_none() && !self.team.busy() && self.last_autosave.elapsed() > Duration::from_secs(every as u64 * 60) {
+        // Not while team work reads or writes the project, or while a save is already queued/running.
+        if every > 0 && self.pending_save.is_none() && self.save_job.is_none() && !self.team.busy() && self.last_autosave.elapsed() > Duration::from_secs(every as u64 * 60) {
             self.last_autosave = Instant::now();
             if self.doc.as_ref().is_some_and(|d| d.history.dirty() && d.dir.is_some()) && self.stroke.is_none() {
                 self.request_save(None, true);
@@ -1877,14 +1920,18 @@ impl App {
         let Some(doc) = &mut self.doc else { return };
         let dir = doc.dir.clone().unwrap_or_default();
         // The satellite image is large and rarely changes: when it is on disk it is not copied.
+        // Also skip derived runtime buffers (`height`, `road_cache`, `road_beds`, `tunnel_holes`).
         let on_disk = dir.join("satellite.rgb");
         let satellite_file = (!doc.dirty.satellite && doc.world.satellite.is_some() && on_disk.is_file()).then_some(on_disk);
-        let image = if satellite_file.is_some() { doc.world.satellite.take() } else { None };
-        let mut copy = doc.world.clone();
-        if let Some(s) = image {
-            copy.satellite = Some(dz_core::terrain::RgbImage { width: s.width, height: s.height, data: Vec::new() });
-            doc.world.satellite = Some(s);
-        }
+        let copy = doc.world.clone_for_save(SaveParts {
+            height: true,
+            mask: true,
+            satellite: satellite_file.is_none(),
+            sat_mods: true,
+            mask_mods: true,
+            objects: true,
+            road_cache: false,
+        });
         self.backup_revision = doc.history.revision;
         let name = crate::settings::timestamp();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -2145,6 +2192,44 @@ impl App {
         }
     }
 
+    /// Writes the project on a background thread so the UI stays responsive.
+    fn start_save_async(&mut self, target: Option<PathBuf>, autosave: bool) {
+        if self.save_job.is_some() {
+            return;
+        }
+        let Some(doc) = &mut self.doc else { return };
+        let same = target.is_none();
+        let Some(dir) = target.or_else(|| doc.dir.clone()) else {
+            if !autosave {
+                self.save_as();
+            }
+            return;
+        };
+        let parts = if same && doc.dir.is_some() {
+            SaveParts { height: doc.dirty.height, mask: doc.dirty.mask, satellite: doc.dirty.satellite, sat_mods: doc.dirty.satellite, mask_mods: doc.dirty.mask, objects: doc.dirty.objects, road_cache: doc.dirty.road_cache }
+        } else {
+            SaveParts::ALL
+        };
+        if let Some(mut m) = doc.world.mission.take() {
+            let root = self.settings.tools.work_drive.clone();
+            dz_core::road_net::tunnel::sync_mission_triggers(&doc.world, root.is_dir().then_some(root.as_path()), &mut m);
+            doc.world.mission = Some(m);
+        }
+        let mut copy = doc.world.clone_for_save(parts);
+        let revision = doc.history.revision;
+        let save_dir = dir.clone();
+        let ctx = self.ctx.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.save_job = Some(SaveJob { dir, revision, autosave, rx });
+        std::thread::spawn(move || {
+            let result = project::save(&copy, &save_dir, parts)
+                .and_then(|_| project::save_mission(&mut copy, &save_dir))
+                .map_err(|e| format!("{e:#}"));
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+    }
+
     /// Schedules a project save after painting a visible "Saving..." notice on screen.
     pub fn request_save(&mut self, target: Option<PathBuf>, autosave: bool) {
         let Some(doc) = &self.doc else { return };
@@ -2154,10 +2239,10 @@ impl App {
             }
             return;
         }
-        if self.pending_save.is_some() {
+        if self.pending_save.is_some() || self.save_job.is_some() {
             return;
         }
-        self.pending_save = Some(PendingSave { target, autosave, frames_left: 2 });
+        self.pending_save = Some(PendingSave { target, autosave, frames_left: 1 });
         self.ctx.request_repaint();
     }
 

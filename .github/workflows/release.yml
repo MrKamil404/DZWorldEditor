@@ -27,7 +27,7 @@ jobs:
             Write-Output "::error::$($_.Line) $next"
           }
           exit $code
-      - run: cargo build --release -p dz-editor
+      - run: cargo build --profile dist -p dz-editor
         if: startsWith(github.ref, 'refs/tags/')
       - name: Release notes from CHANGELOG.md
         if: startsWith(github.ref, 'refs/tags/')
@@ -44,5 +44,5 @@ jobs:
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
-          files: target/release/DZWorldEditor.exe
+          files: target/dist/DZWorldEditor.exe
           body_path: release-notes.md

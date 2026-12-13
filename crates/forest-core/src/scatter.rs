@@ -14,10 +14,84 @@ use crate::geojson::{point_in_polygon, point_ring_distance, GeoJsonData, Polygon
 use crate::heightmap::AscHeightmap;
 use crate::mask::{MaskImage, Rgb8};
 use crate::preset::{band_at, Band, EdgeSettings, ElevationMode, ForestProject, MixEntry};
+use rayon::prelude::*;
+
+/// Cheaply-clonable shared model path string used by [`PlacedObject`] so `run_dart` does not
+/// allocate a new `String` on the heap for every single placed tree/plant.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct SharedStr(std::sync::Arc<str>);
+
+impl SharedStr {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::ops::Deref for SharedStr {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<str> for SharedStr {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for SharedStr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<&str> for SharedStr {
+    fn from(s: &str) -> Self {
+        Self(std::sync::Arc::from(s))
+    }
+}
+
+impl From<String> for SharedStr {
+    fn from(s: String) -> Self {
+        Self(std::sync::Arc::from(s))
+    }
+}
+
+impl PartialEq<&str> for SharedStr {
+    fn eq(&self, other: &&str) -> bool {
+        &*self.0 == *other
+    }
+}
+
+impl PartialEq<str> for SharedStr {
+    fn eq(&self, other: &str) -> bool {
+        &*self.0 == other
+    }
+}
+
+impl PartialEq<String> for SharedStr {
+    fn eq(&self, other: &String) -> bool {
+        &*self.0 == other.as_str()
+    }
+}
+
+impl serde::Serialize for SharedStr {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.0)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SharedStr {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Ok(Self::from(s))
+    }
+}
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PlacedObject {
-    pub model: String,
+    pub model: SharedStr,
     /// Współrzędne świata w metrach (origin SW, bez offsetu easting).
     pub x: f64,
     pub y: f64,
@@ -767,6 +841,7 @@ fn push_area_interior_job<'a>(
 #[allow(clippy::too_many_arguments)]
 fn run_dart(
     env: &Env<'_>,
+    model_names: &[SharedStr],
     rng: &mut StdRng,
     grid: &mut HashMap<(i64, i64), Vec<[f32; 2]>>,
     cell: f64,
@@ -846,7 +921,7 @@ fn run_dart(
                 if (hi - lo).abs() < f64::EPSILON { lo } else { rng.gen_range(lo..=hi) }
             };
             objects.push(PlacedObject {
-                model: sp.model.clone(),
+                model: model_names[si].clone(),
                 x: wx,
                 y: wy,
                 yaw,
@@ -985,14 +1060,18 @@ pub fn generate(
     if let Some(mask) = mask {
         let palette: Vec<Rgb8> = project.zones.iter().map(|z| z.color).collect();
         let tol = project.color_tolerance;
-        zone_id = vec![255u8; (mask.width as usize) * (mask.height as usize)];
-        for y in 0..mask.height {
+        let w = mask.width as usize;
+        let h = mask.height as usize;
+        zone_id = vec![255u8; w * h];
+        let excl = &project.exclusion_colors;
+        zone_id.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+            let y_u32 = y as u32;
             for x in 0..mask.width {
-                if mask.alpha(x, y) < 128 {
+                if mask.alpha(x, y_u32) < 128 {
                     continue;
                 }
-                let c = mask.pixel(x, y);
-                if project.exclusion_colors.iter().any(|e| e.dist(&c) <= tol) {
+                let c = mask.pixel(x, y_u32);
+                if excl.iter().any(|e| e.dist(&c) <= tol) {
                     continue;
                 }
                 let mut best: Option<(usize, u32)> = None;
@@ -1003,10 +1082,13 @@ pub fn generate(
                     }
                 }
                 if let Some((zi, _)) = best {
-                    let idx = y * mask.width + x;
-                    zone_pixels[zi].push(idx);
-                    zone_id[idx as usize] = zi as u8;
+                    row[x as usize] = zi as u8;
                 }
+            }
+        });
+        for (idx, &zi) in zone_id.iter().enumerate() {
+            if zi != 255 {
+                zone_pixels[zi as usize].push(idx as u32);
             }
         }
     }
@@ -1720,10 +1802,12 @@ pub fn generate(
     // helper: uruchom zestaw jobs sekwencyjnie
     let mut next_ji: usize = 0;
     let mut run_jobs = |jobs: &mut Vec<Job>, grid: &mut HashMap<(i64,i64), Vec<[f32;2]>>, objects: &mut Vec<PlacedObject>, stats: &mut GenStats, trace: &mut JobTrace, next_ji: &mut usize| {
+        let model_names: Vec<SharedStr> = project.species.iter().map(|s| SharedStr::from(s.model.as_str())).collect();
         for job in jobs.iter_mut() {
             let prev_total = stats.total;
             let accepted = run_dart(
                 &env,
+                &model_names,
                 rng,
                 grid,
                 cell,

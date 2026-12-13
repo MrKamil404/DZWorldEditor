@@ -923,46 +923,72 @@ pub fn pieces_and_approaches(
             built_nodes.insert(e.b);
         }
     }
+    use rayon::prelude::*;
+    let fallback = RoadStyle::builtin("asf2");
+    // Build track geometry for each rail edge in parallel; crossing ramps are deduplicated
+    // deterministically afterwards in edge order.
+    let edge_results: Vec<(usize, Vec<Piece>, RailSpec, Option<Arc<Kit>>, f64, Vec<(f64, f64, bool, f64)>, (bool, bool), (bool, bool), (bool, bool), Meets)> = lay
+        .edges
+        .par_iter()
+        .enumerate()
+        .filter_map(|(idx, shape)| {
+            let &edge = edge_by_id.get(&shape.edge)?;
+            if !is_rail(&edge.family) || edge.bridge.is_some() || edge.tunnel.is_some() {
+                return None;
+            }
+            let len_m = shape.to - shape.from;
+            if len_m < 0.05 {
+                return None;
+            }
+            let spec = RailSpec::for_edge(edge);
+            let deg_a = degree_by_id.get(&edge.a).copied().unwrap_or(0);
+            let deg_b = degree_by_id.get(&edge.b).copied().unwrap_or(0);
+            let free = (deg_a == 1, deg_b == 1);
+            let mut spots: Vec<(f64, f64, bool, f64)> = Vec::new();
+            for c in all_crossings.iter().filter(|c| c.rail_idx == idx) {
+                let road = &lay.edges[c.road_idx];
+                let (hr, hd) = (shape.curve.at(c.rail_s).1, road.curve.at(c.road_s).1);
+                let sin = cross(hr, hd);
+                let sin = if sin < 0.0 { sin.min(-0.18) } else { sin.max(0.18) };
+                let half = (road.half * (1.0 - 2.0 * approach(net, styles, road).1) / sin.abs()).min(28.0);
+                if let Some(prev) = spots.iter_mut().find(|(s, _, _, _)| (*s - c.rail_s).abs() < 1.5) {
+                    prev.1 = prev.1.max(half);
+                    prev.2 |= c.paved;
+                } else {
+                    spots.push((c.rail_s, half, c.paved, dot(hr, hd) / sin));
+                }
+            }
+            let built_end = (built_nodes.contains(&edge.a), built_nodes.contains(&edge.b));
+            let joined = (deg_a >= 2, deg_b >= 2);
+            let meets = Meets::of(&switches, idx);
+            let track = Track {
+                shape_idx: idx,
+                shape,
+                spec: &spec,
+                lay,
+                ground,
+                map_id,
+                free,
+                joined,
+                crossings: &spots,
+                built_end,
+                meets: &meets,
+            };
+            let kit = kit_of(edge, textures);
+            let deck_rails = kit.as_ref().filter(|_| built_end.0 || built_end.1).map(|(_, k)| deck_rail_height(&spec, k)).unwrap_or(0.0);
+            let built = match &kit {
+                Some((name, k)) => of_kit(&track, k, name, deck_rails),
+                None => build_ground_edge(&track),
+            };
+            Some((idx, built, spec, kit.map(|(_, k)| k), deck_rails, spots, free, joined, built_end, meets))
+        })
+        .collect();
+
     let mut out = Vec::new();
     let mut approaches = Vec::new();
     let mut ramped = std::collections::HashSet::new();
-    let fallback = RoadStyle::builtin("asf2");
-    for (idx, shape) in lay.edges.iter().enumerate() {
-        let Some(&edge) = edge_by_id.get(&shape.edge) else { continue };
-        if !is_rail(&edge.family) || edge.bridge.is_some() || edge.tunnel.is_some() {
-            continue;
-        }
-        let len_m = shape.to - shape.from;
-        if len_m < 0.05 {
-            continue;
-        }
-        let spec = RailSpec::for_edge(edge);
-        let deg_a = degree_by_id.get(&edge.a).copied().unwrap_or(0);
-        let deg_b = degree_by_id.get(&edge.b).copied().unwrap_or(0);
-        let free_a = deg_a == 1;
-        let free_b = deg_b == 1;
-        // Collect all road–rail crossings along this track (shared nodes AND mid-edge intersections).
-        let mut spots: Vec<(f64, f64, bool, f64)> = Vec::new();
-        for c in all_crossings.iter().filter(|c| c.rail_idx == idx) {
-            let road = &lay.edges[c.road_idx];
-            let (hr, hd) = (shape.curve.at(c.rail_s).1, road.curve.at(c.road_s).1);
-            let sin = cross(hr, hd);
-            // Allow sharp crossing angles down to ~10 degrees so slab edges stay parallel to the road.
-            let sin = if sin < 0.0 { sin.min(-0.18) } else { sin.max(0.18) };
-            // As wide as the road is drawn and not see-through, so the deck ends at its edges.
-            let half = (road.half * (1.0 - 2.0 * approach(net, styles, road).1) / sin.abs()).min(28.0);
-            if let Some(prev) = spots.iter_mut().find(|(s, _, _, _)| (*s - c.rail_s).abs() < 1.5) {
-                prev.1 = prev.1.max(half);
-                prev.2 |= c.paved;
-            } else {
-                spots.push((c.rail_s, half, c.paved, dot(hr, hd) / sin));
-            }
-        }
-        let built_a = built_nodes.contains(&edge.a);
-        let built_b = built_nodes.contains(&edge.b);
-        let joined_a = deg_a >= 2;
-        let joined_b = deg_b >= 2;
-        let meets = Meets::of(&switches, idx);
+    for (idx, mut built, spec, kit, deck_rails, spots, free, joined, built_end, meets) in edge_results {
+        let shape = &lay.edges[idx];
         let track = Track {
             shape_idx: idx,
             shape,
@@ -970,25 +996,19 @@ pub fn pieces_and_approaches(
             lay,
             ground,
             map_id,
-            free: (free_a, free_b),
-            joined: (joined_a, joined_b),
+            free,
+            joined,
             crossings: &spots,
-            built_end: (built_a, built_b),
+            built_end,
             meets: &meets,
-        };
-        let kit = kit_of(edge, textures);
-        let deck_rails = kit.as_ref().filter(|_| built_a || built_b).map(|(_, k)| deck_rail_height(&spec, k));
-        let mut built = match &kit {
-            Some((name, k)) => of_kit(&track, k, name, deck_rails.unwrap_or(0.0)),
-            None => build_ground_edge(&track),
         };
         // The roads come up to the rails where they cross it.
         let mut deck_spec = spec.clone();
-        if let Some((_, k)) = kit.as_ref().filter(|(_, k)| k.manifest.gauge > 0.3) {
+        if let Some(k) = kit.as_ref().filter(|k| k.manifest.gauge > 0.3) {
             deck_spec.gauge = k.manifest.gauge as f64;
         }
         let top = |s: f64| match &kit {
-            Some((_, k)) => kit_level(&track, k, deck_rails.unwrap_or(0.0), s) + k.manifest.rails as f64,
+            Some(k) => kit_level(&track, k, deck_rails, s) + k.manifest.rails as f64,
             None => track.rail_top(s),
         };
         for c in all_crossings.iter().filter(|c| c.rail_idx == idx) {

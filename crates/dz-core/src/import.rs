@@ -559,39 +559,45 @@ fn stitch_tiles(wrp: &Wrp, dir: &Path, job: &Job) -> Result<(RgbImage, MaskMap, 
     let mut mask = MaskMap::new(px, px, 0);
     let step_px = (step / mpp).round() as usize;
     let margin_px = (margin / mpp).round() as usize;
-    let results: Vec<_> = (0..side * side).into_par_iter().map(|t| -> Result<_> {
-        let (r, c) = (t / side, t % side);
-        let s = read_tile(&dir.join(format!("S_{c:03}_{r:03}_lco")))?;
-        let m = read_tile(&dir.join(format!("M_{c:03}_{r:03}_lca")))?;
-        Ok((c, r, s, m))
-    }).collect();
-    for (n, res) in results.into_iter().enumerate() {
-        job.set_progress(0.3 + 0.4 * n as f32 / (side * side) as f32);
-        let (c, r, s, m) = res?;
-        let slots = tile_slots.get(&(c, r)).cloned().unwrap_or_default();
-        let count = slots.len();
-        for y in 0..step_px {
-            let ty = y + margin_px;
-            if ty >= s.0 { break; }
-            let oy = r * step_px + y;
-            if oy >= px { break; }
-            for x in 0..step_px {
-                let tx = x + margin_px;
-                if tx >= s.0 { break; }
-                let ox = c * step_px + x;
-                if ox >= px { break; }
-                let sp = (ty * s.0 + tx) * 4;
-                sat.data[(oy * px + ox) * 3..(oy * px + ox) * 3 + 3].copy_from_slice(&s.1[sp..sp + 3]);
-                let mp = (ty * m.0 + tx) * 4;
-                let p = &m.1[mp..mp + 4];
-                // The strongest channel selects the slot.
-                let slot = if six && p[2] >= 128 && p[2] >= p[0] && p[2] >= p[1] { if p[3] >= 192 { 3 } else if p[3] >= 64 { 4 } else { 5 } }
-                    else if !six && p[3] < 200 && count >= 5 && p[0].max(p[1]).max(p[2]) < 128 { 4 }
-                    else if p[0] >= 128 && p[0] >= p[1] && p[0] >= p[2] { 1 }
-                    else if p[1] >= 128 && p[1] >= p[2] { 2 }
-                    else if p[2] >= 128 { 3 } else { 0 };
-                let layer = slots.get(slot).copied().flatten().or_else(|| slots.iter().flatten().next().copied());
-                mask.data[oy * px + ox] = layer.and_then(|l| layer_slot.get(&l).copied()).unwrap_or(0);
+    // Decode and stitch tiles in small parallel batches instead of holding every decoded tile in RAM at once.
+    const BATCH: usize = 16;
+    let total = side * side;
+    for start in (0..total).step_by(BATCH) {
+        let end = (start + BATCH).min(total);
+        let batch: Vec<_> = (start..end).into_par_iter().map(|t| -> Result<_> {
+            let (r, c) = (t / side, t % side);
+            let s = read_tile(&dir.join(format!("S_{c:03}_{r:03}_lco")))?;
+            let m = read_tile(&dir.join(format!("M_{c:03}_{r:03}_lca")))?;
+            Ok((c, r, s, m))
+        }).collect();
+        for (i, res) in batch.into_iter().enumerate() {
+            job.set_progress(0.3 + 0.4 * (start + i) as f32 / total as f32);
+            let (c, r, s, m) = res?;
+            let slots = tile_slots.get(&(c, r)).cloned().unwrap_or_default();
+            let count = slots.len();
+            for y in 0..step_px {
+                let ty = y + margin_px;
+                if ty >= s.0 { break; }
+                let oy = r * step_px + y;
+                if oy >= px { break; }
+                for x in 0..step_px {
+                    let tx = x + margin_px;
+                    if tx >= s.0 { break; }
+                    let ox = c * step_px + x;
+                    if ox >= px { break; }
+                    let sp = (ty * s.0 + tx) * 4;
+                    sat.data[(oy * px + ox) * 3..(oy * px + ox) * 3 + 3].copy_from_slice(&s.1[sp..sp + 3]);
+                    let mp = (ty * m.0 + tx) * 4;
+                    let p = &m.1[mp..mp + 4];
+                    // The strongest channel selects the slot.
+                    let slot = if six && p[2] >= 128 && p[2] >= p[0] && p[2] >= p[1] { if p[3] >= 192 { 3 } else if p[3] >= 64 { 4 } else { 5 } }
+                        else if !six && p[3] < 200 && count >= 5 && p[0].max(p[1]).max(p[2]) < 128 { 4 }
+                        else if p[0] >= 128 && p[0] >= p[1] && p[0] >= p[2] { 1 }
+                        else if p[1] >= 128 && p[1] >= p[2] { 2 }
+                        else if p[2] >= 128 { 3 } else { 0 };
+                    let layer = slots.get(slot).copied().flatten().or_else(|| slots.iter().flatten().next().copied());
+                    mask.data[oy * px + ox] = layer.and_then(|l| layer_slot.get(&l).copied()).unwrap_or(0);
+                }
             }
         }
     }
@@ -1202,7 +1208,7 @@ pub fn import_forest_project(path: &Path, w: &mut World, assets: &AssetIndex) ->
     let mut missing: BTreeMap<String, usize> = BTreeMap::new();
     for p in saved.objects {
         let Some(m) = assets.resolve(&p.model) else {
-            *missing.entry(p.model).or_default() += 1;
+            *missing.entry(p.model.to_string()).or_default() += 1;
             continue;
         };
         let m = m.to_string();

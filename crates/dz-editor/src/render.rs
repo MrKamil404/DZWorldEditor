@@ -1831,6 +1831,29 @@ pub struct Stats {
     pub models: u32,
 }
 
+/// Read-only snapshot of renderer metadata taken under a brief mutex lock so CPU-side scene
+/// preparation (frustum/occlusion culling, clutter generation) runs without blocking the GL thread.
+pub struct RenderSnapshot {
+    pub height_rev: u64,
+    pub impostor_layers: HashMap<u32, i32>,
+    lod_counts: HashMap<u32, u8>,
+    model_tris: HashMap<(u32, u8), u32>,
+    occluders: HashMap<u32, Arc<Vec<[f32; 3]>>>,
+}
+
+impl RenderSnapshot {
+    pub fn lod_count(&self, model: u32) -> Option<u8> {
+        self.lod_counts.get(&model).copied()
+    }
+    pub fn best_lod(&self, model: u32, want: u8) -> Option<(u8, u32)> {
+        let last = self.lod_counts.get(&model).map_or(want, |c| c.saturating_sub(1)).max(want);
+        (want..=last).chain((0..want).rev()).find_map(|l| self.model_tris.get(&(model, l)).map(|&t| (l, t)))
+    }
+    pub fn occluder(&self, model: u32) -> Option<&Arc<Vec<[f32; 3]>>> {
+        self.occluders.get(&model)
+    }
+}
+
 /// Texture unit of material slot `k` (units 0, 1 and 12 hold colour, heights and shadows).
 fn material_unit(k: u32) -> u32 {
     if k <= 10 { 1 + k } else { 2 + k }
@@ -2079,10 +2102,6 @@ impl Renderer {
     }
     /// Number of visual LODs of a model, once any of them has loaded.
     /// The triangles of `model` that hide what is behind them, when it has any loaded.
-    pub fn occluder(&self, model: u32) -> Option<&Arc<Vec<[f32; 3]>>> {
-        self.occluders.get(&model).map(|o| &o.1)
-    }
-
     /// Keeps the opaque triangles of a model as it is loaded, from its coarsest LOD loaded
     /// so far: only surfaces drawn solid hide anything; glass, alpha-tested and blended ones,
     /// leaves and water never do.
@@ -2121,9 +2140,6 @@ impl Renderer {
         }
     }
 
-    pub fn lod_count(&self, model: u32) -> Option<u8> {
-        self.lod_counts.get(&model).copied()
-    }
     /// The loaded LOD nearest to the wanted one, coarser ones first, with its triangles.
     pub fn best_lod(&self, model: u32, want: u8) -> Option<(u8, u32)> {
         let last = self.lod_counts.get(&model).map_or(want, |c| c.saturating_sub(1)).max(want);
@@ -2131,6 +2147,21 @@ impl Renderer {
     }
     pub fn has_model(&self, key: (u32, u8)) -> bool {
         self.models.contains_key(&key)
+    }
+    /// Number of loaded model LODs plus impostor layers, for quick cache-freshness checks.
+    pub fn loaded_count(&self) -> usize {
+        self.stats.models as usize + self.impostor_layers.len()
+    }
+    /// Lightweight read-only snapshot of loaded models, LODs, impostors, and occluders so the
+    /// viewport can release the renderer mutex before running CPU occlusion and clutter placement.
+    pub fn snapshot(&self) -> RenderSnapshot {
+        RenderSnapshot {
+            height_rev: self.height_rev,
+            impostor_layers: self.impostor_layers.clone(),
+            lod_counts: self.lod_counts.clone(),
+            model_tris: self.models.iter().map(|(&k, m)| (k, m.triangles)).collect(),
+            occluders: self.occluders.iter().map(|(&k, (_, tris))| (k, Arc::clone(tris))).collect(),
+        }
     }
     /// Drops every model and texture, so they load again with the current settings.
     pub fn clear_models(&mut self) {

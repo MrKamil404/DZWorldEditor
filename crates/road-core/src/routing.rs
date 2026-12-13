@@ -210,14 +210,21 @@ impl Obstacles {
             distance: vec![u16::MAX; cols * rows],
         };
         if water.enabled {
-            for i in 0..cols * rows {
-                if i % 65536 == 0 {
+            use rayon::prelude::*;
+            let origin = grid.origin;
+            grid.distance.par_chunks_mut(cols).enumerate().try_for_each(|(row, slice)| -> Result<()> {
+                if row % 64 == 0 {
                     ensure!(!cancel.load(AO::Relaxed), "Wyznaczanie anulowane");
                 }
-                if terrain.sample(grid.center(i)).is_some_and(|z| z < water.level) {
-                    grid.distance[i] = 0;
+                let y = origin[1] + (row as f64 + 0.5) * resolution;
+                for (col, cell) in slice.iter_mut().enumerate() {
+                    let x = origin[0] + (col as f64 + 0.5) * resolution;
+                    if terrain.sample([x, y]).is_some_and(|z| z < water.level) {
+                        *cell = 0;
+                    }
                 }
-            }
+                Ok(())
+            })?;
         }
         let mut mark = Vec::new();
         for poly in &obstacles.polygons {
@@ -970,15 +977,16 @@ fn track_leg(
             );
         }
     }
-    let world_line = |n: &TrackState, piece: &Piece| -> Vec<Point> {
-        piece.line.iter().map(|q| pose(n.p, n.heading, *q)).collect()
+    let fill_world_line = |buf: &mut Vec<Point>, n: &TrackState, piece: &Piece| {
+        buf.clear();
+        buf.extend(piece.line.iter().map(|q| pose(n.p, n.heading, *q)));
     };
     let fits = |line: &[Point], piece: &Piece, band: Option<(f64, f64)>| {
         crossings.allows(piece.item, line, s.tolerance)
             .then(|| profile_band(line, terrain, s, forbidden, s.tolerance, band))
             .flatten()
     };
-    let departs = |n: &TrackState| all.iter().any(|piece| fits(&world_line(n, piece), piece, n.band).is_some());
+    let mut line_buf: Vec<Point> = Vec::with_capacity(32);
     let mut goals: Vec<usize> = Vec::new();
     let mut found_at = usize::MAX;
     let mut exhausted = false;
@@ -1000,7 +1008,11 @@ fn track_leg(
         let distance = norm(sub(target, n.p));
         if n.piece != usize::MAX && distance <= reach {
             let sector = |h: f64| (h.rem_euclid(TAU) / TAU * 8.) as usize % 8;
-            if (last || departs(&n)) && !goals.iter().any(|&g| sector(nodes[g].heading) == sector(n.heading)) {
+            let can_depart = last || all.iter().any(|piece| {
+                fill_world_line(&mut line_buf, &n, piece);
+                fits(&line_buf, piece, n.band).is_some()
+            });
+            if can_depart && !goals.iter().any(|&g| sector(nodes[g].heading) == sector(n.heading)) {
                 goals.push(index);
                 found_at = found_at.min(nodes.len());
             }
@@ -1017,7 +1029,10 @@ fn track_leg(
         if let Some(kit) = crossings.bridge()
             && n.piece != usize::MAX
             && n.piece < BRIDGE
-            && !all.iter().filter(|p| p.turn.abs() < 1e-3 && !short(p)).any(|p| fits(&world_line(&n, p), p, n.band).is_some())
+            && !all.iter().filter(|p| p.turn.abs() < 1e-3 && !short(p)).any(|p| {
+                fill_world_line(&mut line_buf, &n, p);
+                fits(&line_buf, p, n.band).is_some()
+            })
             && let Some(span) = bridge_span(n.p, n.heading, n.band, kit, terrain, s, forbidden, s.tolerance, long)
         {
             push(
@@ -1038,8 +1053,8 @@ fn track_leg(
             if short(piece) && distance > long + reach {
                 continue;
             }
-            let line = world_line(&n, piece);
-            let Some(b) = fits(&line, piece, n.band) else { continue };
+            fill_world_line(&mut line_buf, &n, piece);
+            let Some(b) = fits(&line_buf, piece, n.band) else { continue };
             let length = piece.item.model.length;
             push(
                 TrackState {

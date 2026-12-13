@@ -282,9 +282,15 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
 /// Floating notice shown just before a synchronous project save or autosave writes to disk,
 /// so the user knows a brief pause is normal saving rather than a hang.
 fn saving_overlay(app: &App, ctx: &egui::Context) {
-    let Some(p) = &app.pending_save else { return };
+    let autosave = if let Some(p) = &app.pending_save {
+        p.autosave
+    } else if let Some(j) = &app.save_job {
+        j.autosave
+    } else {
+        return;
+    };
     let screen = ctx.screen_rect();
-    let title = if p.autosave { t("Autosaving project...") } else { t("Saving project...") };
+    let title = if autosave { t("Autosaving project...") } else { t("Saving project...") };
     let note = t("Writing project files, please wait...");
     let frame = egui::Frame::new()
         .fill(theme::pal().panel)
