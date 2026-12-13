@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.3
+
+### Performance
+
+- **Non-blocking project saves and lighter backups.** Saving and autosaving now run on a background thread so the editor stays responsive, and both saves and backups clone only the parts of the world that actually need writing instead of copying the entire world on the UI thread.
+- **Incremental `data/layers/` export.** Exporting terrain tiles now hashes tile pixels and skips re-encoding unchanged `.paa` and `.rvmat` files, removing only stale files left over from earlier exports.
+- **Smoother 3D viewport and generator UI.** The viewport releases the renderer lock before running CPU occlusion and ground clutter placement, uses a spatial grid for road clutter blocking, reuses a single terrain pick per frame across tools and overlays, and caches generator panel context instead of rebuilding it every frame.
+- **Faster undo, import, export and lower memory use.** Undoing terrain modifier changes recomposes only the affected area instead of the whole map; `ObjectStore` periodically compacts removed slots when undo history does not reference them; WRP tile stitching decodes tiles in bounded parallel batches; and `.asc` heightmap export streams rows through a `BufWriter`.
+- **Parallel generators and fewer allocations.** Forest mask classification, road water-obstacle rasterization, terrain modifier recomposition and railway track building now run in parallel; roadside, tree alley, guardrail and trail-clearing generators use a spatial segment grid instead of quadratic loops; and A* routing and forest dart throwing avoid hot-loop heap allocations.
+- **Unified BI parsers and dedicated release build profile.** Shared `.odol` and `.paa` readers between `forest-core` and `road-core` remove duplicate code, and release binaries are now built with a dedicated `dist` profile (`codegen-units = 1`).
+
+### Good to know
+
+- Projects saved in 0.8.3 remain fully compatible with 0.8.2 (no project format changes).
+
 ## 0.8.2
 
 ### New
