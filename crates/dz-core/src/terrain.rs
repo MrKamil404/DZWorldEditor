@@ -224,22 +224,43 @@ pub fn parse_asc(bytes: &[u8]) -> Result<AscGrid> {
 }
 
 pub fn write_asc(map: &Heightmap, xll: f64, yll: f64, path: &Path) -> Result<()> {
-    let mut rows: Vec<String> = (0..map.rows).into_par_iter().map(|row| {
-        let j = map.rows - 1 - row;
-        let mut s = String::with_capacity(map.cols * 9);
-        for i in 0..map.cols {
-            use std::fmt::Write;
-            let _ = write!(s, "{:.3} ", map.at(i, j));
+    use std::io::Write as _;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    {
+        let file = std::fs::File::create(&tmp).with_context(|| format!("{}", tmp.display()))?;
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+        write!(
+            out,
+            "ncols {}\nnrows {}\nxllcorner {xll:.6}\nyllcorner {yll:.6}\ncellsize {:.6}\nNODATA_value -9999\n",
+            map.cols, map.rows, map.cell
+        )?;
+        // Format rows in parallel chunks and stream each chunk to disk without allocating a full-file String.
+        const CHUNK: usize = 64;
+        for start in (0..map.rows).step_by(CHUNK) {
+            let end = (start + CHUNK).min(map.rows);
+            let rows: Vec<String> = (start..end).into_par_iter().map(|row| {
+                let j = map.rows - 1 - row;
+                let mut s = String::with_capacity(map.cols * 9);
+                for i in 0..map.cols {
+                    use std::fmt::Write;
+                    let _ = write!(s, "{:.3} ", map.at(i, j));
+                }
+                s.push('\n');
+                s
+            }).collect();
+            for s in rows {
+                out.write_all(s.as_bytes())?;
+            }
         }
-        s.push('\n');
-        s
-    }).collect();
-    let header = format!(
-        "ncols {}\nnrows {}\nxllcorner {xll:.6}\nyllcorner {yll:.6}\ncellsize {:.6}\nNODATA_value -9999\n",
-        map.cols, map.rows, map.cell
-    );
-    rows.insert(0, header);
-    crate::fsutil::atomic_write(path, rows.concat().as_bytes())
+        out.flush()?;
+    }
+    std::fs::rename(&tmp, path).with_context(|| format!("{}", path.display()))?;
+    Ok(())
 }
 
 #[derive(Clone, Debug, Default)]

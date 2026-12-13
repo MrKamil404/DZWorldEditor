@@ -389,7 +389,12 @@ fn write_tile_materials(w: &World, layout: &TileLayout, dir: &Path, o: &TileOutp
         if !written.contains_key(&bits) {
             let name = material_name(o.col, o.row, &o.order, bits);
             let used: Vec<Option<(String, String)>> = (0..o.order.len()).map(|k| if bits & (1 << k) != 0 { layer_tex.get(o.order[k]).cloned() } else { None }).collect();
-            atomic_write(&dir.join(&name), rvmat(&w.meta.map_id, o.col, o.row, layout, o.order.len(), &used).as_bytes())?;
+            let text = rvmat(&w.meta.map_id, o.col, o.row, layout, o.order.len(), &used);
+            let path = dir.join(&name);
+            let unchanged = std::fs::read(&path).is_ok_and(|existing| existing == text.as_bytes());
+            if !unchanged {
+                atomic_write(&path, text.as_bytes())?;
+            }
             written.insert(bits, name);
         }
         cells.push((*cell, written[&bits].clone()));
@@ -492,30 +497,81 @@ pub fn game_mask(w: &World, area: crate::terrain::Rect) -> Vec<u8> {
 
 /// Writes the satellite and mask textures of a tile and finds the surfaces each of its land cells
 /// shows; the materials are written once all tiles are known (`write_tile_materials`).
-fn export_tile(w: &World, layout: &TileLayout, dir: &Path, col: u32, row: u32) -> Result<TileOutput> {
+fn hash_tile_bytes(px: usize, bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    px.hash(&mut h);
+    bytes.hash(&mut h);
+    h.finish()
+}
+
+fn layer_cache_path(layers_dir: &Path) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    layers_dir.to_string_lossy().to_ascii_lowercase().hash(&mut h);
+    std::env::temp_dir().join("dzwe-layer-cache").join(format!("{:016x}.json", h.finish()))
+}
+
+fn load_layer_cache(layers_dir: &Path) -> HashMap<String, u64> {
+    std::fs::read_to_string(layer_cache_path(layers_dir))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_layer_cache(layers_dir: &Path, cache: &HashMap<String, u64>) {
+    if let Ok(json) = serde_json::to_string(cache) {
+        let _ = atomic_write(&layer_cache_path(layers_dir), json.as_bytes());
+    }
+}
+
+fn export_tile(
+    w: &World,
+    layout: &TileLayout,
+    dir: &Path,
+    col: u32,
+    row: u32,
+    write_paa: bool,
+    prev_cache: &HashMap<String, u64>,
+) -> Result<(TileOutput, Vec<(String, u64)>)> {
     let px = layout.px as usize;
     let size = w.meta.size_m();
-    let mut sat = vec![255u8; px * px * 4];
-    for y in 0..px {
-        for x in 0..px {
-            let (wx, wz) = layout.world(col, row, x as f32, y as f32);
-            let (cx, cz) = (wx.clamp(0.0, size - 0.01), wz.clamp(0.0, size - 0.01));
-            let c = match &w.satellite {
-                Some(s) => sample_rgb(s, cx, cz, size),
-                None => synthetic_rgb(w, cx, cz),
-            };
-            sat[(y * px + x) * 4..(y * px + x) * 4 + 3].copy_from_slice(&c);
-        }
-    }
     let (order, pixel_slot) = tile_slots(w, layout, col, row);
-    let mut mask = vec![0u8; px * px * 4];
-    for (i, s) in pixel_slot.iter().enumerate() {
-        mask[i * 4..i * 4 + 4].copy_from_slice(&slot_rgba(*s as usize));
+    let mut new_hashes = Vec::new();
+    if write_paa {
+        let mut sat = vec![255u8; px * px * 4];
+        for y in 0..px {
+            for x in 0..px {
+                let (wx, wz) = layout.world(col, row, x as f32, y as f32);
+                let (cx, cz) = (wx.clamp(0.0, size - 0.01), wz.clamp(0.0, size - 0.01));
+                let c = match &w.satellite {
+                    Some(s) => sample_rgb(s, cx, cz, size),
+                    None => synthetic_rgb(w, cx, cz),
+                };
+                sat[(y * px + x) * 4..(y * px + x) * 4 + 3].copy_from_slice(&c);
+            }
+        }
+        let mut mask = vec![0u8; px * px * 4];
+        for (i, s) in pixel_slot.iter().enumerate() {
+            mask[i * 4..i * 4 + 4].copy_from_slice(&slot_rgba(*s as usize));
+        }
+        spread_blue_alpha(&mut mask, px);
+        let tile = format!("{col:03}_{row:03}");
+        let sat_name = format!("S_{tile}_lco.paa");
+        let mask_name = format!("M_{tile}_lca.paa");
+        let sat_hash = hash_tile_bytes(px, &sat);
+        let mask_hash = hash_tile_bytes(px, &mask);
+        let sat_path = dir.join(&sat_name);
+        if prev_cache.get(&sat_name) != Some(&sat_hash) || !sat_path.is_file() {
+            atomic_write(&sat_path, &paa_write::encode(&sat, px, px, Format::Dxt1))?;
+        }
+        let mask_path = dir.join(&mask_name);
+        if prev_cache.get(&mask_name) != Some(&mask_hash) || !mask_path.is_file() {
+            atomic_write(&mask_path, &paa_write::encode(&mask, px, px, Format::Dxt5))?;
+        }
+        new_hashes.push((sat_name, sat_hash));
+        new_hashes.push((mask_name, mask_hash));
     }
-    spread_blue_alpha(&mut mask, px);
-    let tile = format!("{col:03}_{row:03}");
-    atomic_write(&dir.join(format!("S_{tile}_lco.paa")), &paa_write::encode(&sat, px, px, Format::Dxt1))?;
-    atomic_write(&dir.join(format!("M_{tile}_lca.paa")), &paa_write::encode(&mask, px, px, Format::Dxt5))?;
 
     // One material per set of surfaces actually present in a land cell.
     let cells_per = w.meta.tile_cells();
@@ -542,7 +598,7 @@ fn export_tile(w: &World, layout: &TileLayout, dir: &Path, col: u32, row: u32) -
             out.cells.push(((i, j), bits));
         }
     }
-    Ok(out)
+    Ok((out, new_hashes))
 }
 
 /// The WRP objects of the world.
@@ -1132,26 +1188,24 @@ fn run_within(w: &World, db: &ModelDb, opts: &ExportOptions, job: &Job, max_mate
     if opts.layers || opts.world {
         job.stage(format!("Generating {} terrain tiles", report.tiles));
         let layer_tex: Vec<(String, String)> = w.layers.iter().map(|l| (crate::layer_material::nopx_of_material(&opts.root, &l.material).map(|n| n.to_ascii_lowercase()).unwrap_or_else(|| nopx_of(&opts.root, &l.texture)), l.texture.to_ascii_lowercase())).collect();
-        // Stale layer files of an earlier export would end up in the PBO.
-        if opts.layers {
-            if let Ok(rd) = std::fs::read_dir(&layers_dir) {
-                for e in rd.flatten() {
-                    let _ = std::fs::remove_file(e.path());
-                }
-            }
-        }
+        let prev_cache = if opts.layers { load_layer_cache(&layers_dir) } else { HashMap::new() };
+        let new_cache = Mutex::new(HashMap::<String, u64>::with_capacity((tiles * tiles * 2) as usize));
         let done = std::sync::atomic::AtomicU32::new(0);
         let list: Vec<(u32, u32)> = (0..tiles).flat_map(|r| (0..tiles).map(move |c| (c, r))).collect();
         let outputs = Mutex::new(Vec::with_capacity(list.len()));
         list.par_iter().try_for_each(|&(c, r)| -> Result<()> {
             job.check()?;
-            let o = export_tile(w, &layout, &layers_dir, c, r).with_context(|| format!("Tile {c}/{r}"))?;
+            let (o, hashes) = export_tile(w, &layout, &layers_dir, c, r, opts.layers, &prev_cache).with_context(|| format!("Tile {c}/{r}"))?;
             outputs.lock().unwrap().push(o);
+            if !hashes.is_empty() {
+                new_cache.lock().unwrap().extend(hashes);
+            }
             let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             job.set_progress(n as f32 / tiles.pow(2) as f32 * 0.85);
             Ok(())
         })?;
         let outputs = outputs.into_inner().unwrap();
+        let new_cache = new_cache.into_inner().unwrap();
         let sets: Vec<usize> = outputs.iter().map(TileOutput::sets).collect();
         let whole = whole_tile_materials(&sets, max_materials).ok_or_else(|| too_many_tiles(outputs.len(), max_materials))?;
         let merged = whole.iter().filter(|b| **b).count();
@@ -1165,6 +1219,23 @@ fn run_within(w: &World, db: &ModelDb, opts: &ExportOptions, job: &Job, max_mate
         let all: BTreeSet<&String> = cells.iter().flatten().map(|c| &c.1).collect();
         report.rvmats = all.len();
         ensure!(all.len() <= max_materials, "The map needs {} terrain materials, but a WRP can hold at most {max_materials}", all.len());
+        // Remove only stale files from an earlier export so unchanged tiles stay cached on disk.
+        if opts.layers {
+            let mut expected: std::collections::HashSet<String> = new_cache.keys().map(|k| k.to_ascii_lowercase()).collect();
+            for n in &all {
+                expected.insert(n.to_ascii_lowercase());
+            }
+            if let Ok(rd) = std::fs::read_dir(&layers_dir) {
+                for e in rd.flatten() {
+                    if let Some(name) = e.file_name().to_str() {
+                        if !expected.contains(&name.to_ascii_lowercase()) {
+                            let _ = std::fs::remove_file(e.path());
+                        }
+                    }
+                }
+            }
+            save_layer_cache(&layers_dir, &new_cache);
+        }
         let index: HashMap<&String, u16> = all.iter().enumerate().map(|(i, n)| (*n, i as u16 + 1)).collect();
         for (cell, name) in cells.iter().flatten() {
             cell_mats.insert(*cell, index[name]);

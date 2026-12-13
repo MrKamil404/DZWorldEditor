@@ -189,6 +189,37 @@ impl ObjectStore {
         self.revision += 1;
         Some(o)
     }
+    /// Number of removed (tombstone) slots currently kept in `slots`.
+    pub fn dead_slots(&self) -> usize {
+        self.slots.len().saturating_sub(self.alive)
+    }
+    /// Compacts removed slots out of `slots`/`uids` and rebuilds the spatial grid.
+    /// Returns a table mapping each old id to `Some(new_id)` (or `None` if removed).
+    /// Call only when no active undo/redo entry references old object slot ids.
+    pub fn compact(&mut self) -> Vec<Option<u32>> {
+        let old_len = self.slots.len();
+        if self.dead_slots() == 0 {
+            return (0..old_len as u32).map(Some).collect();
+        }
+        let mut remap = vec![None; old_len];
+        let mut new_slots = Vec::with_capacity(self.alive);
+        let mut new_uids = Vec::with_capacity(self.alive);
+        self.grid.clear();
+        for (old_id, (slot, uid)) in self.slots.drain(..).zip(self.uids.drain(..)).enumerate() {
+            if let Some(o) = slot {
+                let new_id = new_slots.len() as u32;
+                remap[old_id] = Some(new_id);
+                new_slots.push(Some(o));
+                new_uids.push(uid);
+                self.grid.entry(grid_key(o.x, o.z)).or_default().push(new_id);
+            }
+        }
+        self.slots = new_slots;
+        self.uids = new_uids;
+        self.alive = self.slots.len();
+        self.revision += 1;
+        remap
+    }
     pub fn update(&mut self, id: u32, o: Obj) {
         let Some(old) = self.get(id).copied() else { return };
         if grid_key(old.x, old.z) != grid_key(o.x, o.z) {

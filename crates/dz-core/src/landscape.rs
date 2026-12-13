@@ -587,17 +587,74 @@ pub fn roadside_mask(w: &World, g: &RoadsideGen, lines: &[Vec<[f32; 2]>]) -> Vec
 
 /// Bushes and signs along the lines; nothing is put where another road runs closer than the
 /// verge.
+/// Uniform spatial grid indexing 2D polyline segments so proximity checks are O(1) instead of O(N).
+struct SegmentGrid {
+    inv_cell: f32,
+    segs: Vec<([f32; 2], [f32; 2])>,
+    cells: std::collections::HashMap<(i32, i32), Vec<u32>>,
+    bounds: Option<[f32; 4]>,
+}
+
+impl SegmentGrid {
+    fn new(lines: &[Vec<[f32; 2]>], cell: f32) -> Self {
+        let inv_cell = 1.0 / cell.max(1.0);
+        let mut segs = Vec::new();
+        let mut cells: std::collections::HashMap<(i32, i32), Vec<u32>> = std::collections::HashMap::new();
+        let mut bounds: Option<[f32; 4]> = None;
+        for line in lines {
+            for s in line.windows(2) {
+                let (a, b) = (s[0], s[1]);
+                let idx = segs.len() as u32;
+                segs.push((a, b));
+                let (lo_x, hi_x) = (a[0].min(b[0]), a[0].max(b[0]));
+                let (lo_z, hi_z) = (a[1].min(b[1]), a[1].max(b[1]));
+                bounds = Some(match bounds {
+                    Some([x0, z0, x1, z1]) => [x0.min(lo_x), z0.min(lo_z), x1.max(hi_x), z1.max(hi_z)],
+                    None => [lo_x, lo_z, hi_x, hi_z],
+                });
+                let (cx0, cx1) = ((lo_x * inv_cell).floor() as i32, (hi_x * inv_cell).floor() as i32);
+                let (cz0, cz1) = ((lo_z * inv_cell).floor() as i32, (hi_z * inv_cell).floor() as i32);
+                for cz in cz0..=cz1 {
+                    for cx in cx0..=cx1 {
+                        cells.entry((cx, cz)).or_default().push(idx);
+                    }
+                }
+            }
+        }
+        Self { inv_cell, segs, cells, bounds }
+    }
+
+    fn within(&self, x: f32, z: f32, dist: f32, inclusive: bool) -> bool {
+        if self.segs.is_empty() || dist <= 0.0 {
+            return false;
+        }
+        let d2 = dist * dist;
+        let (cx0, cx1) = (((x - dist) * self.inv_cell).floor() as i32, ((x + dist) * self.inv_cell).floor() as i32);
+        let (cz0, cz1) = (((z - dist) * self.inv_cell).floor() as i32, ((z + dist) * self.inv_cell).floor() as i32);
+        for cz in cz0..=cz1 {
+            for cx in cx0..=cx1 {
+                let Some(list) = self.cells.get(&(cx, cz)) else { continue };
+                for &idx in list {
+                    let (a, b) = self.segs[idx as usize];
+                    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                    let t = (((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz).max(1e-6)).clamp(0.0, 1.0);
+                    let (px, pz) = (x - a[0] - dx * t, z - a[1] - dz * t);
+                    let sq = px * px + pz * pz;
+                    if if inclusive { sq <= d2 } else { sq < d2 } {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
 pub fn roadside_objects(w: &mut World, db: &crate::model_info::ModelDb, g: &RoadsideGen, lines: &[Vec<[f32; 2]>], roads: &[Vec<[f32; 2]>]) -> Result<Vec<Obj>> {
     let mut rng = StdRng::seed_from_u64(g.seed);
     let mut out = Vec::new();
-    let near_road = |x: f32, z: f32, clear: f32| {
-        roads.iter().any(|r| r.windows(2).any(|s| {
-            let (a, b) = (s[0], s[1]);
-            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-            let t = (((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz).max(1e-6)).clamp(0.0, 1.0);
-            (x - a[0] - dx * t).hypot(z - a[1] - dz * t) < clear
-        }))
-    };
+    let road_grid = SegmentGrid::new(roads, 32.0);
+    let near_road = |x: f32, z: f32, clear: f32| road_grid.within(x, z, clear, false);
     let sides: &[f32] = if g.both_sides { &[1.0, -1.0] } else { &[1.0] };
     let size = w.meta.size_m();
     let inside = |x: f32, z: f32| x >= 0.0 && z >= 0.0 && x <= size && z <= size;
@@ -936,14 +993,8 @@ pub fn tree_alley_objects(w: &mut World, g: &TreeAlleyGen, lines: &[Vec<[f32; 2]
     let size = w.meta.size_m();
     let sea = w.meta.sea_level;
     let clearance = (g.offset * 0.72).max(2.5);
-    let on_road = |x: f32, z: f32| -> bool {
-        roads.iter().any(|r| r.windows(2).any(|s| {
-            let (a, b) = (s[0], s[1]);
-            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-            let t = (((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz).max(1e-6)).clamp(0.0, 1.0);
-            (x - a[0] - dx * t).hypot(z - a[1] - dz * t) < clearance
-        }))
-    };
+    let road_grid = SegmentGrid::new(roads, 32.0);
+    let on_road = |x: f32, z: f32| -> bool { road_grid.within(x, z, clearance, false) };
     let mut spacing = Spacing::new((g.spacing * 0.45).max(1.5));
     let mut out = Vec::new();
     let side_signs: &[f32] = match g.sides {
@@ -1747,24 +1798,26 @@ pub fn trail_clear_ids(w: &World, lines: &[Vec<[f32; 2]>], g: &TrailGen, skip_id
     }
     let smooth: Vec<Vec<[f32; 2]>> = lines.iter().map(|l| crate::gen::prepare_line(l, &g.line)).collect();
     let r = g.clear_width;
+    let trail_grid = SegmentGrid::new(&smooth, 32.0);
+    let Some([x0, z0, x1, z1]) = trail_grid.bounds else {
+        return Vec::new();
+    };
     let skip: std::collections::HashSet<u32> = skip_ids.iter().copied().collect();
-    w.objects.iter().filter_map(|(id, o)| {
+    let mut out = Vec::new();
+    w.objects.for_each_in(x0 - r, z0 - r, x1 + r, z1 + r, |id, o| {
         if skip.contains(&id) {
-            return None;
+            return;
         }
         let p = w.objects.model_path(o).to_ascii_lowercase();
-        let is_plant = p.contains("\\plants") || p.contains("plants_");
-        if !is_plant {
-            return None;
+        if !(p.contains("\\plants") || p.contains("plants_")) {
+            return;
         }
-        let hit = smooth.iter().any(|l| l.windows(2).any(|s| {
-            let (a, b) = (s[0], s[1]);
-            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-            let t = (((o.x - a[0]) * dx + (o.z - a[1]) * dz) / (dx * dx + dz * dz).max(1e-6)).clamp(0.0, 1.0);
-            (o.x - a[0] - dx * t).hypot(o.z - a[1] - dz * t) <= r
-        }));
-        hit.then_some(id)
-    }).collect()
+        if trail_grid.within(o.x, o.z, r, true) {
+            out.push(id);
+        }
+    });
+    out.sort_unstable();
+    out
 }
 
 // ---------------------------------------------------------------- bend line (guardrails on curves)
@@ -2018,18 +2071,9 @@ pub fn bend_line_objects(w: &mut World, db: &crate::model_info::ModelDb, g: &Ben
     let size = w.meta.size_m();
     let sea = w.meta.sea_level;
     let clearance = if g.offset.abs() > 0.6 { (g.offset.abs() * 0.72).max(2.0) } else { 0.0 };
+    let road_grid = if clearance > 0.0 { Some(SegmentGrid::new(roads, 32.0)) } else { None };
     let on_other_road = |x: f32, z: f32| -> bool {
-        if clearance <= 0.0 {
-            return false;
-        }
-        roads.iter().any(|r| {
-            r.windows(2).any(|s| {
-                let (a, b) = (s[0], s[1]);
-                let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-                let t = (((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz).max(1e-6)).clamp(0.0, 1.0);
-                (x - a[0] - dx * t).hypot(z - a[1] - dz * t) < clearance
-            })
-        })
+        road_grid.as_ref().is_some_and(|grid| grid.within(x, z, clearance, false))
     };
 
     let mut rng = StdRng::seed_from_u64(g.seed.wrapping_mul(0x9e3779b97f4a7c15) ^ 0xbe4d114e);

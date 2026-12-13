@@ -34,16 +34,25 @@ pub fn library_path() -> PathBuf {
     crate::settings::data_dir().join("library.json")
 }
 
-/// Everything the panels of a generator need to know about the project.
-struct KindContext {
+/// Heavy, rarely-changing parts of [`KindContext`], cached across frames by content hash.
+struct CachedKindBase {
     layers: Vec<String>,
     presets: Vec<String>,
-    model: Option<String>,
-    has_satellite: bool,
     /// The object presets to choose from, with the picture of each one's first model.
     object_items: Vec<crate::theme::PickItem<Option<u64>>>,
     /// The forest presets to choose from, with where each comes from and its main model.
     forest_items: Vec<crate::theme::PickItem<String>>,
+    /// Sizes of the game's models.
+    db: dz_core::model_info::ModelDb,
+    /// Full surface layers and sea level of the open project, for biome preset matching.
+    surface_layers: Vec<dz_core::world::SurfaceLayer>,
+}
+
+/// Everything the panels of a generator need to know about the project.
+struct KindContext {
+    base: std::rc::Rc<CachedKindBase>,
+    model: Option<String>,
+    has_satellite: bool,
     thumbs: crate::models::ThumbPeek,
     /// The pictures of the surface layers, by layer, where they are loaded.
     layer_pics: Vec<Option<egui::TextureId>>,
@@ -58,30 +67,90 @@ struct KindContext {
     pick: std::cell::Cell<Option<usize>>,
     /// Where the game's models are, for the buildings of a settlement.
     work_drive: std::path::PathBuf,
-    /// Sizes of the game's models.
-    db: dz_core::model_info::ModelDb,
-    /// Full surface layers and sea level of the open project, for biome preset matching.
-    surface_layers: Vec<dz_core::world::SurfaceLayer>,
     /// Index of a biome picked in the `Surface painting` combo box during this frame.
     picked_biome: std::cell::Cell<Option<usize>>,
     /// Drawn for the forest brush of the Forest tab: what only shapes and masks have is left out.
     brush: bool,
 }
 
+impl std::ops::Deref for KindContext {
+    type Target = CachedKindBase;
+    fn deref(&self) -> &Self::Target {
+        &self.base
+    }
+}
+
+fn kind_base_key(app: &App, user: &[forest_core::user_presets::UserPreset]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    crate::i18n::current().hash(&mut h);
+    app.assets.assets.len().hash(&mut h);
+    app.settings.tools.work_drive.hash(&mut h);
+    if let Some(doc) = app.doc.as_ref() {
+        doc.world.layers.len().hash(&mut h);
+        for l in &doc.world.layers {
+            l.name.hash(&mut h);
+            l.material.hash(&mut h);
+            l.texture.hash(&mut h);
+            l.color.hash(&mut h);
+        }
+    }
+    app.library.objects.len().hash(&mut h);
+    for p in &app.library.objects {
+        p.id.hash(&mut h);
+        p.name.hash(&mut h);
+        p.folder.hash(&mut h);
+        p.items.first().map(|m| m.0.as_str()).hash(&mut h);
+    }
+    app.library.forest_presets.len().hash(&mut h);
+    for p in &app.library.forest_presets {
+        p.name.hash(&mut h);
+        p.group.hash(&mut h);
+        p.weights.len().hash(&mut h);
+        p.weights.first().map(|w| w.0.as_str()).hash(&mut h);
+    }
+    user.len().hash(&mut h);
+    for p in user {
+        p.name.hash(&mut h);
+        p.weights.len().hash(&mut h);
+        p.weights.first().map(|w| w.0.as_str()).hash(&mut h);
+    }
+    h.finish()
+}
+
 fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindContext {
+    thread_local! {
+        static CACHE: std::cell::RefCell<Option<(u64, std::rc::Rc<CachedKindBase>)>> = const { std::cell::RefCell::new(None) };
+    }
     let doc = app.doc.as_ref();
-    let mut presets: Vec<String> = user.iter().map(|p| p.name.clone()).collect();
-    presets.extend(app.library.all_forest_presets().into_iter().map(|p| p.name));
-    presets.extend(gen::forest_preset_names());
-    let mut seen = std::collections::HashSet::new();
-    presets.retain(|n| seen.insert(n.clone()));
+    let key = kind_base_key(app, user);
+    let base = CACHE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        if let Some((k, rc)) = guard.as_ref() {
+            if *k == key {
+                return std::rc::Rc::clone(rc);
+            }
+        }
+        let mut presets: Vec<String> = user.iter().map(|p| p.name.clone()).collect();
+        presets.extend(app.library.all_forest_presets().into_iter().map(|p| p.name));
+        presets.extend(gen::forest_preset_names());
+        let mut seen = std::collections::HashSet::new();
+        presets.retain(|n| seen.insert(n.clone()));
+        let built = std::rc::Rc::new(CachedKindBase {
+            layers: doc.map(|d| d.world.layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
+            presets,
+            object_items: preset_items(app),
+            forest_items: forest_items(app, user),
+            db: app.db.clone(),
+            surface_layers: doc.map(|d| d.world.layers.clone()).unwrap_or_default(),
+        });
+        *guard = Some((key, std::rc::Rc::clone(&built)));
+        built
+    });
     KindContext {
-        layers: doc.map(|d| d.world.layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
-        presets,
+        base,
         model: app.place.model.clone(),
         has_satellite: doc.is_some_and(|d| d.world.satellite.is_some()),
-        object_items: preset_items(app),
-        forest_items: forest_items(app, user),
         thumbs: app.thumbs.handle(),
         layer_pics: app.layer_thumbs.iter().map(|t| t.as_ref().map(|t| t.id())).collect(),
         selected_preset: app.browser.presets().first().copied(),
@@ -90,8 +159,6 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
         can_pick: false,
         pick: Default::default(),
         work_drive: app.settings.tools.work_drive.clone(),
-        db: app.db.clone(),
-        surface_layers: doc.map(|d| d.world.layers.clone()).unwrap_or_default(),
         picked_biome: Default::default(),
         brush: false,
     }

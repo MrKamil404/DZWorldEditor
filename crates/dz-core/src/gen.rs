@@ -1274,7 +1274,7 @@ pub fn generate_forest(w: &mut World, assets: &AssetIndex, req: ForestRequest, j
     let mut out = Vec::with_capacity(placed.len());
     for p in placed {
         let Some(path) = assets.resolve(&p.model) else {
-            *missing.entry(p.model.clone()).or_default() += 1;
+            *missing.entry(p.model.to_string()).or_default() += 1;
             continue;
         };
         let model = w.objects.intern(path);

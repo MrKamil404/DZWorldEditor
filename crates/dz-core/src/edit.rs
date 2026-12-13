@@ -314,9 +314,31 @@ impl Change {
                 t.objects = true;
             }
             Change::Modifiers(prev) => {
+                // Recompose only the union of modifiers that were added, removed, moved, or changed.
+                let mut area: Option<Rect> = None;
+                let mut add = |r: Option<Rect>| {
+                    if let Some(r) = r {
+                        area = Some(match area { Some(a) => a.union(r), None => r });
+                    }
+                };
+                let max_len = prev.len().max(w.modifiers.len());
+                for i in 0..max_len {
+                    match (prev.get(i), w.modifiers.get(i)) {
+                        (Some(a), Some(b)) if a == b => {}
+                        (Some(a), Some(b)) => {
+                            if a.enabled { add(w.modifier_rect(a)); }
+                            if b.enabled { add(w.modifier_rect(b)); }
+                        }
+                        (Some(a), None) => if a.enabled { add(w.modifier_rect(a)); },
+                        (None, Some(b)) => if b.enabled { add(w.modifier_rect(b)); },
+                        (None, None) => {}
+                    }
+                }
                 std::mem::swap(prev, &mut w.modifiers);
-                w.recompose(None);
-                t.height = Some(w.base.full_rect());
+                if let Some(r) = area {
+                    w.recompose(Some(r));
+                    t.height = Some(r);
+                }
                 t.objects = true;
             }
             Change::ObjectLayers(prev) => {
@@ -439,6 +461,17 @@ impl History {
     }
     pub fn mark_saved(&mut self) {
         self.saved_revision = self.revision;
+    }
+    /// True if any undo or redo entry references object slot ids (so `ObjectStore::compact` must wait).
+    pub fn references_object_slots(&self) -> bool {
+        fn has_objects(c: &Change) -> bool {
+            match c {
+                Change::Objects(_) => true,
+                Change::Group(list) => list.iter().any(has_objects),
+                _ => false,
+            }
+        }
+        self.undo.iter().chain(self.redo.iter()).any(|(_, c)| has_objects(c))
     }
     /// The newest `n` steps that can be undone, newest last.
     pub fn recent(&self, n: usize) -> impl Iterator<Item = &Change> {

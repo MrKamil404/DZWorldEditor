@@ -123,6 +123,9 @@ pub struct NetTool {
     holes: dz_core::holes::Holes,
     /// The same under the ends of bridges and tunnels, where no grass grows either.
     pub under: Vec<[[f32; 2]; 3]>,
+    /// Spatial grid (64 m cells) indexing `ground` (0..ground.len()) and `under` (ground.len()..)
+    /// so clutter blocking only inspects triangles near the camera.
+    ground_grid: HashMap<(i32, i32), Vec<usize>>,
     /// The middle of every road on a bridge or in a tunnel, with its height.
     pub decks: Vec<(u64, Vec<[f32; 3]>)>,
     /// The network's roads from junction to junction, for what follows or lists them.
@@ -175,6 +178,7 @@ impl NetTool {
         self.ground.clear();
         self.holes.clear();
         self.under.clear();
+        self.ground_grid.clear();
         self.decks.clear();
         self.roads.clear();
         self.parts.clear();
@@ -208,6 +212,48 @@ impl NetTool {
     /// The terrain under the roads has to be shaped again.
     pub fn forget_beds(&mut self) {
         self.bedded = None;
+    }
+
+    const GROUND_CELL: f32 = 64.0;
+
+    fn rebuild_ground_grid(&mut self) {
+        self.ground_grid.clear();
+        let inv = 1.0 / Self::GROUND_CELL;
+        for (idx, tri) in self.ground.iter().chain(&self.under).enumerate() {
+            let lo_x = tri[0][0].min(tri[1][0]).min(tri[2][0]);
+            let hi_x = tri[0][0].max(tri[1][0]).max(tri[2][0]);
+            let lo_z = tri[0][1].min(tri[1][1]).min(tri[2][1]);
+            let hi_z = tri[0][1].max(tri[1][1]).max(tri[2][1]);
+            let (cx0, cx1) = ((lo_x * inv).floor() as i32, (hi_x * inv).floor() as i32);
+            let (cz0, cz1) = ((lo_z * inv).floor() as i32, (hi_z * inv).floor() as i32);
+            for cz in cz0..=cz1 {
+                for cx in cx0..=cx1 {
+                    self.ground_grid.entry((cx, cz)).or_default().push(idx);
+                }
+            }
+        }
+    }
+
+    /// Visits every road/under-bridge ground triangle whose grid cell overlaps `[min_x..max_x, min_z..max_z]`.
+    /// A triangle spanning a cell boundary may be visited more than once (idempotent for rasterization).
+    pub fn for_each_ground_tri_in(&self, min_x: f32, min_z: f32, max_x: f32, max_z: f32, mut f: impl FnMut(&[[f32; 2]; 3])) {
+        if self.ground_grid.is_empty() {
+            return;
+        }
+        let inv = 1.0 / Self::GROUND_CELL;
+        let (cx0, cx1) = ((min_x * inv).floor() as i32, (max_x * inv).floor() as i32);
+        let (cz0, cz1) = ((min_z * inv).floor() as i32, (max_z * inv).floor() as i32);
+        let g_len = self.ground.len();
+        for cz in cz0..=cz1 {
+            for cx in cx0..=cx1 {
+                if let Some(list) = self.ground_grid.get(&(cx, cz)) {
+                    for &idx in list {
+                        let tri = if idx < g_len { &self.ground[idx] } else { &self.under[idx - g_len] };
+                        f(tri);
+                    }
+                }
+            }
+        }
     }
 
     /// Every marked node.
@@ -490,6 +536,7 @@ pub fn refresh(app: &mut App) {
         }
         tool.layout = road_net::layout(net, &tool.styles);
         tool.ground = ground_triangles(net, &tool.layout);
+        tool.rebuild_ground_grid();
         let whole = net.whole_roads();
         tool.parts = whole.iter().map(|r| r.edges.clone()).collect();
         let grades: HashMap<u64, RoadGrade> = net.edges.iter().filter_map(|e| Some((e.id, e.grade?))).collect();
@@ -531,6 +578,7 @@ pub fn refresh(app: &mut App) {
             tool.made_for = Some(job.net);
             tool.made_on = job.ground;
             tool.under = under;
+            tool.rebuild_ground_grid();
             tool.decks = decks;
             tool.holes = holes;
             tool.rev += 1;
@@ -551,6 +599,7 @@ pub fn refresh(app: &mut App) {
                 tool.over_roads.clear();
                 tool.holes.clear();
                 tool.under.clear();
+                tool.rebuild_ground_grid();
                 tool.decks.clear();
                 tool.signs.clear();
                 tool.rev += 1;
@@ -575,6 +624,7 @@ pub fn refresh(app: &mut App) {
             for (road, stations) in road_net::built_on_ground(&doc.world.road_net, &tool.layout, &ground) {
                 band(&road.outline_at(&stations), &mut tool.under);
             }
+            tool.rebuild_ground_grid();
             tool.decks = structure::Decks::of(&doc.world.road_net, &tool.layout, &ground).lines();
             tool.made_for = Some(doc.world.road_net.clone());
             tool.made_on = ground;

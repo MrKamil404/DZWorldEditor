@@ -729,8 +729,6 @@ fn prepare_objects(app: &mut App, v: &View, top: bool) -> ObjectDraw {
 /// The objects of view `which`: 0 the 3D view, 1 the top view, 2 the minimap.
 fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectDraw {
     crate::road_net_ui::refresh(app);
-    let renderer = app.renderer.clone();
-    let renderer = renderer.lock().unwrap();
     let Some(doc) = &app.doc else { return ObjectDraw::default() };
     let world = &doc.world;
     let cache = match which { 0 => &mut app.view3, 1 => &mut app.view2, _ => &mut app.view_mini };
@@ -753,12 +751,18 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         let turned = dot(sub(cache.forward, v.forward), sub(cache.forward, v.forward)) > TURN_REBUILD;
         shift > 4.0 || turned || cache.lens != [v.tan_half_fov, v.aspect]
     };
-    let loaded = renderer.stats.models as usize + renderer.impostor_layers.len();
-    cache.frames_since += 1;
-    let fresh = cache.rev == world.objects.revision && cache.selection_rev == app.selection_rev && !moved && !(loaded != cache.loaded && cache.frames_since > 12);
-    if fresh && cache.draw.instances.capacity() + cache.draw.boxes.capacity() + cache.draw.impostors.capacity() > 0 {
-        return cache.draw.clone();
-    }
+    // Take only a brief lock to check freshness and snapshot renderer metadata, releasing the
+    // mutex before CPU occlusion, object gathering, and clutter placement run.
+    let (loaded, renderer) = {
+        let r = app.renderer.lock().unwrap();
+        let loaded = r.loaded_count();
+        cache.frames_since += 1;
+        let fresh = cache.rev == world.objects.revision && cache.selection_rev == app.selection_rev && !moved && !(loaded != cache.loaded && cache.frames_since > 12);
+        if fresh && cache.draw.instances.capacity() + cache.draw.boxes.capacity() + cache.draw.impostors.capacity() > 0 {
+            return cache.draw.clone();
+        }
+        (loaded, r.snapshot())
+    };
     cache.frames_since = 0;
     cache.toggles = Some(toggles);
     cache.rev = world.objects.revision;
@@ -1205,19 +1209,19 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
             // Nor does it grow on generated roads.
             let (min_wx, max_wx) = (ox as f32, (ox + side as i32) as f32);
             let (min_wz, max_wz) = (oz as f32, (oz + side as i32) as f32);
-            for tri in app.net.ground.iter().chain(&app.net.under) {
+            app.net.for_each_ground_tri_in(min_wx, min_wz, max_wx, max_wz, |tri| {
                 let (lo_x, hi_x) = (tri[0][0].min(tri[1][0]).min(tri[2][0]), tri[0][0].max(tri[1][0]).max(tri[2][0]));
                 if hi_x < min_wx || lo_x > max_wx {
-                    continue;
+                    return;
                 }
                 let (lo_z, hi_z) = (tri[0][1].min(tri[1][1]).min(tri[2][1]), tri[0][1].max(tri[1][1]).max(tri[2][1]));
                 if hi_z < min_wz || lo_z > max_wz {
-                    continue;
+                    return;
                 }
                 let (x0, x1) = ((lo_x.floor() as i32 - ox).max(0), (hi_x.ceil() as i32 - ox).min(side as i32 - 1));
                 let (z0, z1) = ((lo_z.floor() as i32 - oz).max(0), (hi_z.ceil() as i32 - oz).min(side as i32 - 1));
                 if x0 > x1 || z0 > z1 {
-                    continue;
+                    return;
                 }
                 let edge = |a: [f32; 2], b: [f32; 2], p: [f32; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
                 for gz in z0..=z1 {
@@ -1229,7 +1233,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                         }
                     }
                 }
-            }
+            });
             let on_ground_kept = |x: f32, z: f32| {
                 let (gx, gz) = (x.floor() as i32 - ox, z.floor() as i32 - oz);
                 gx >= 0 && gz >= 0 && (gx as usize) < side && (gz as usize) < side && blocked[gz as usize * side + gx as usize]
@@ -1342,7 +1346,6 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         ..Default::default()
     };
     cache.draw = draw.clone();
-    drop(renderer);
     let to_load: Vec<(u32, u8, String)> = requests.into_iter().map(|(m, l)| (m, l, world.objects.models[m as usize].path.clone())).collect();
     for (m, l, path) in to_load {
         app.loader.request((m, l), &path);
@@ -2489,7 +2492,7 @@ fn focus_selection(app: &mut App) {
     app.top_mpp = app.top_mpp.min(0.5);
 }
 
-fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &View) {
+fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &View, hover: Option<V3>) {
     if app.measure.active {
         measure_input(app, ctx, resp, v);
         return;
@@ -2501,12 +2504,9 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
             return;
         }
         if resp.clicked() {
-            if let Some(mouse) = resp.hover_pos() {
-                let (o, d) = v.ray(mouse);
-                if let Some(h) = app.doc.as_ref().and_then(|doc| pick_terrain(&doc.world.height, o, d, v.ortho)) {
-                    crate::stamps_ui::lay(app, h[0], h[2]);
-                    app.stamps.armed = None;
-                }
+            if let Some(h) = hover {
+                crate::stamps_ui::lay(app, h[0], h[2]);
+                app.stamps.armed = None;
             }
         }
         return;
@@ -2520,8 +2520,12 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
     let Some(mouse) = resp.hover_pos().or_else(|| resp.interact_pointer_pos()).or_else(|| resp.contains_pointer().then(|| ctx.pointer_latest_pos()).flatten()) else { return };
     let dt = ctx.input(|i| i.stable_dt).min(0.1);
     let Some(doc) = &app.doc else { return };
-    let (o, d) = v.ray(mouse);
-    let hit = pick_terrain(&doc.world.height, o, d, v.ortho);
+    let hit = if resp.hover_pos() == Some(mouse) {
+        hover
+    } else {
+        let (o, d) = v.ray(mouse);
+        pick_terrain(&doc.world.height, o, d, v.ortho)
+    };
     let modifiers = ctx.input(|i| i.modifiers);
     let primary_down = ctx.input(|i| i.pointer.primary_down());
     let pressed = resp.is_pointer_button_down_on() && ctx.input(|i| i.pointer.primary_pressed());
@@ -4148,7 +4152,7 @@ pub fn measure_text(world: &dz_core::world::World, points: &[[f32; 2]]) -> Strin
     text
 }
 
-fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response) {
+fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hover: Option<V3>) {
     let painter = ui.painter_at(v.rect);
     let Some(doc) = &app.doc else { return };
     let world = &doc.world;
@@ -4343,7 +4347,7 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response) {
         let mut pts = app.shape.points.clone();
         let mut hs = app.shape.draw_heights.clone();
         let mods = painter.ctx().input(|i| i.modifiers);
-        if let Some(h) = resp.hover_pos().and_then(|m| { let (o, d) = v.ray(m); pick_terrain(&world.height, o, d, v.ortho) }) {
+        if let Some(h) = hover {
             let p = line_point(app, &app.shape.points, [h[0], h[2]], mods);
             if let Some(last) = app.shape.points.last() { segment_label(&painter, v, world, *last, p, None); }
             pts.push(p);
@@ -4590,7 +4594,7 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response) {
     }
     if crate::road_net_ui::active(app) {
         let mods = painter.ctx().input(|i| i.modifiers);
-        let cursor = resp.hover_pos().and_then(|m| { let (o, d) = v.ray(m); pick_terrain(&world.height, o, d, v.ortho).map(|h| crate::road_net_ui::snap(app, v, m, line_point(app, &app.line.points, [h[0], h[2]], mods))) });
+        let cursor = resp.hover_pos().zip(hover).map(|(m, h)| crate::road_net_ui::snap(app, v, m, line_point(app, &app.line.points, [h[0], h[2]], mods)));
         crate::road_net_ui::draw(app, &painter, v, world, cursor);
     } else if let (Mode::Select, Some(SelectedWhole::NetRoad(id))) = (app.mode, app.whole) {
         crate::road_net_ui::draw_picked(app, &painter, v, world, id);
@@ -4598,14 +4602,11 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response) {
     if app.mode == Mode::Lines && !app.line.points.is_empty() {
         let mut pts = app.line.points.clone();
         let mods = painter.ctx().input(|i| i.modifiers);
-        if let Some(m) = resp.hover_pos() {
-            let (o, d) = v.ray(m);
-            if let Some(h) = pick_terrain(&world.height, o, d, v.ortho) {
-                let p = line_point(app, &app.line.points, [h[0], h[2]], mods);
-                let step = app.settings.keys.held(Hold::AngleSnap, mods).then_some(app.settings.angle_step);
-                if let Some(last) = app.line.points.last() { segment_label(&painter, v, world, *last, p, step); }
-                pts.push(p);
-            }
+        if let Some(h) = hover {
+            let p = line_point(app, &app.line.points, [h[0], h[2]], mods);
+            let step = app.settings.keys.held(Hold::AngleSnap, mods).then_some(app.settings.angle_step);
+            if let Some(last) = app.line.points.last() { segment_label(&painter, v, world, *last, p, step); }
+            pts.push(p);
         }
         draw_polyline(&painter, v, world, &pts, Stroke::new(2.5_f32, Color32::from_rgb(255, 120, 40)));
         for p in &app.line.points {
@@ -4616,7 +4617,7 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response) {
         end_marker(&painter, v, world, app.line.points[0], true);
     }
     if app.mode == Mode::Lines && !crate::road_net_ui::active(app) && matches!(app.line.action, LineAction::Road | LineAction::Edit) {
-        let cursor = resp.hover_pos().and_then(|m| { let (o, d) = v.ray(m); pick_terrain(&world.height, o, d, v.ortho) }).map(|h| [h[0], h[2]]);
+        let cursor = hover.map(|h| [h[0], h[2]]);
         if app.line.action == LineAction::Road && app.line.roundabout_armed {
             crate::roundabouts::draw(app, &painter, v, world, cursor);
         } else {
@@ -5484,7 +5485,9 @@ fn append_place_preview(app: &mut App, ctx: &egui::Context, v: &View, resp: &egu
     let turning = app.place_turn.filter(|_| !dragging).map(|t| t.at);
     let mouse = if dragging { ctx.pointer_latest_pos() } else { turning.or(place_pointer(app, resp.hover_pos())) };
     let Some(mouse) = mouse else { return };
-    let terrain_hit = if dragging || turning.is_some() || app.place_slow.is_some() {
+    let terrain_hit = if resp.hover_pos() == Some(mouse) {
+        hover
+    } else if dragging || turning.is_some() || app.place_slow.is_some() {
         let Some(d) = app.doc.as_ref() else { return };
         let (ro, rd) = v.ray(mouse);
         pick_terrain(&d.world.height, ro, rd, v.ortho)
@@ -5629,12 +5632,20 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
             View::perspective(&app.camera, rect, (app.camera.pos[1] - g).max(0.5))
         }
     };
-    tool_input(app, &ctx, &resp, &v);
-    let hover = resp.hover_pos().and_then(|m| {
+    let mut hover = resp.hover_pos().and_then(|m| {
         let d = app.doc.as_ref()?;
         let (o, dir) = v.ray(m);
         pick_terrain(&d.world.height, o, dir, v.ortho)
     });
+    tool_input(app, &ctx, &resp, &v, hover);
+    // Re-pick only if an active sculpt stroke may have altered terrain heights under the cursor.
+    if app.stroke.is_some() {
+        hover = resp.hover_pos().and_then(|m| {
+            let d = app.doc.as_ref()?;
+            let (o, dir) = v.ray(m);
+            pick_terrain(&d.world.height, o, dir, v.ortho)
+        });
+    }
     if resp.hovered() {
         app.cursor_ground = hover;
     }
@@ -5709,16 +5720,20 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
     }
     ui.painter_at(rect).add(render::callback(app.renderer.clone(), frame));
-    draw_overlays(app, ui, &v, &resp);
+    draw_overlays(app, ui, &v, &resp, hover);
     fence_openings(app, &ui.painter_at(rect), &v, &ctx, &resp);
     if egui::DragAndDrop::has_any_payload(&ctx) {
         let painter = ui.painter_at(rect);
         let over = resp.contains_pointer();
         painter.rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(if over { 3.0_f32 } else { 1.5 }, if over { theme::pal().accent } else { crate::palette::tint(theme::pal().accent, 150) }), egui::StrokeKind::Inside);
         let at = ctx.pointer_latest_pos().filter(|_| over).and_then(|m| {
-            let d = app.doc.as_ref()?;
-            let (o, dir) = v.ray(m);
-            let ground = pick_terrain(&d.world.height, o, dir, v.ortho);
+            let ground = if resp.hover_pos() == Some(m) {
+                hover
+            } else {
+                let d = app.doc.as_ref()?;
+                let (o, dir) = v.ray(m);
+                pick_terrain(&d.world.height, o, dir, v.ortho)
+            };
             place_target(app, &v, m, ground).0
         });
         if let Some(at) = at {
@@ -5783,10 +5798,14 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     if resp.secondary_clicked() {
         app.game_pick = None;
         if let Some(m) = ctx.input(|i| i.pointer.interact_pos()) {
-            app.context_ground = app.doc.as_ref().and_then(|d| {
-                let (o, dir) = v.ray(m);
-                pick_terrain(&d.world.height, o, dir, v.ortho)
-            });
+            app.context_ground = if resp.hover_pos() == Some(m) {
+                hover
+            } else {
+                app.doc.as_ref().and_then(|d| {
+                    let (o, dir) = v.ray(m);
+                    pick_terrain(&d.world.height, o, dir, v.ortho)
+                })
+            };
             let picked = pick_object(app, &v, m);
             // On a map of the game its objects cannot be picked, but can be hidden.
             if picked.is_none() && app.ground_locked() {

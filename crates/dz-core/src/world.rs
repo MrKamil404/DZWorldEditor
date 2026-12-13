@@ -582,22 +582,37 @@ fn apply_modifier(height: &mut Heightmap, base: &Heightmap, m: &TerrainModifier,
     }
     let (sin, cos) = m.yaw.to_radians().sin_cos();
     let target = m.target.unwrap_or_else(|| base.sample(m.x, m.z)) + m.amount;
-    for j in y0..=y1 {
+    let cols = height.cols;
+    let apply_row = |j: usize, row: &mut [f32]| {
+        let wz = j as f32 * cell;
         for i in x0..=x1 {
-            let w = m.weight(i as f32 * cell, j as f32 * cell, sin, cos);
+            let wx = i as f32 * cell;
+            let w = m.weight(wx, wz, sin, cos);
             if w <= 0.0 {
                 continue;
             }
-            let h = height.at(i, j);
+            let h = row[i];
             // A stamp lays its relief on the level, or on the ground as it is.
-            let relief = m.relief(i as f32 * cell, j as f32 * cell, sin, cos);
+            let relief = m.relief(wx, wz, sin, cos);
             let goal = match m.mode {
                 ModMode::Flatten => target + relief,
                 ModMode::Offset => h + m.amount + relief,
                 ModMode::Fill => h.max(target + relief),
                 ModMode::Cut => h.min(target + relief),
             };
-            height.set(i, j, h + (goal - h) * w);
+            row[i] = h + (goal - h) * w;
+        }
+    };
+    if y1 - y0 >= 32 {
+        use rayon::prelude::*;
+        height.data[y0 * cols..(y1 + 1) * cols]
+            .par_chunks_mut(cols)
+            .enumerate()
+            .for_each(|(off, row)| apply_row(y0 + off, row));
+    } else {
+        for j in y0..=y1 {
+            let start = j * cols;
+            apply_row(j, &mut height.data[start..start + cols]);
         }
     }
 }
@@ -1336,6 +1351,65 @@ pub fn default_layers() -> Vec<SurfaceLayer> {
 }
 
 impl World {
+    /// Clones only the parts of the world needed for saving or backing up `parts`.
+    /// Skips derived runtime buffers (`height`, `road_beds`, `tunnel_holes`) and any large
+    /// arrays (`base`, `mask`, `satellite`, `sat`, `mask_mods`, `objects`, `road_cache`)
+    /// whose corresponding flag in `parts` is false, while preserving dimensions needed by
+    /// `project.dzwe` metadata.
+    pub fn clone_for_save(&self, parts: crate::project::SaveParts) -> Self {
+        Self {
+            meta: self.meta.clone(),
+            base: if parts.height {
+                self.base.clone()
+            } else {
+                Heightmap { cols: self.base.cols, rows: self.base.rows, cell: self.base.cell, data: Vec::new() }
+            },
+            height: Heightmap { cols: self.height.cols, rows: self.height.rows, cell: self.height.cell, data: Vec::new() },
+            mask: if parts.mask {
+                self.mask.clone()
+            } else {
+                MaskMap { width: self.mask.width, height: self.mask.height, data: Vec::new() }
+            },
+            layers: self.layers.clone(),
+            satellite: self.satellite.as_ref().map(|s| {
+                if parts.satellite {
+                    s.clone()
+                } else {
+                    RgbImage { width: s.width, height: s.height, data: Vec::new() }
+                }
+            }),
+            sat: if parts.sat_mods { self.sat.clone() } else { Default::default() },
+            mask_mods: if parts.mask_mods { self.mask_mods.clone() } else { Default::default() },
+            objects: if parts.objects { self.objects.clone() } else { ObjectStore::default() },
+            modifiers: self.modifiers.clone(),
+            object_layers: self.object_layers.clone(),
+            active_layer: self.active_layer,
+            shape_layers: self.shape_layers.clone(),
+            active_shape_layer: self.active_shape_layer,
+            generators: self.generators.clone(),
+            road_removed: self.road_removed.clone(),
+            road_added: self.road_added.clone(),
+            custom_roads: self.custom_roads.clone(),
+            road_project: self.road_project.clone(),
+            template_libraries: self.template_libraries.clone(),
+            routes: self.routes.clone(),
+            road_net: self.road_net.clone(),
+            road_cache: if parts.road_cache { self.road_cache.clone() } else { None },
+            road_beds: Vec::new(),
+            pictures: self.pictures.clone(),
+            keypoints: self.keypoints.clone(),
+            mission: self.mission.clone(),
+            holes: self.holes.clone(),
+            holes_rev: self.holes_rev,
+            tunnel_holes: Default::default(),
+            ground_parts: self.ground_parts.clone(),
+            authors: self.authors.clone(),
+            team_me: self.team_me.clone(),
+            team_unlocked: self.team_unlocked.clone(),
+            next_modifier: self.next_modifier,
+        }
+    }
+
     pub fn new(meta: WorldMeta, base_height: f32) -> Self {
         let n = meta.terrain_size as usize;
         let base = Heightmap::new(n, n, meta.terrain_cell, base_height);
@@ -1608,9 +1682,22 @@ impl World {
     pub fn recompose(&mut self, area: Option<Rect>) {
         let area = area.unwrap_or_else(|| self.base.full_rect());
         let cols = self.base.cols;
-        for y in area.y0..=area.y1 {
-            let (s, e) = (y * cols + area.x0, y * cols + area.x1 + 1);
-            self.height.data[s..e].copy_from_slice(&self.base.data[s..e]);
+        if area.y1 - area.y0 >= 64 {
+            use rayon::prelude::*;
+            let base = &self.base.data;
+            let (x0, x1) = (area.x0, area.x1);
+            self.height.data[area.y0 * cols..(area.y1 + 1) * cols]
+                .par_chunks_mut(cols)
+                .enumerate()
+                .for_each(|(off, row)| {
+                    let s = (area.y0 + off) * cols + x0;
+                    row[x0..=x1].copy_from_slice(&base[s..=s + (x1 - x0)]);
+                });
+        } else {
+            for y in area.y0..=area.y1 {
+                let (s, e) = (y * cols + area.x0, y * cols + area.x1 + 1);
+                self.height.data[s..e].copy_from_slice(&self.base.data[s..e]);
+            }
         }
         apply_all_modifiers(&mut self.height, &self.base, &self.modifiers, area);
         crate::road_net::bed::apply(&mut self.height, &self.road_beds, area);

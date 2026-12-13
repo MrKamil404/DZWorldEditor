@@ -1314,6 +1314,7 @@ dependencies = [
  "anyhow",
  "image",
  "rand 0.8.8",
+ "rayon",
  "serde",
  "serde_json",
  "tempfile",
