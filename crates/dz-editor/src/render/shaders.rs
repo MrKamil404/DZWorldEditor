@@ -1654,8 +1654,18 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
     return out;
 }
 
+// Integer hash of a lattice cell. The classic `fract(sin(x) * 43758.5)` hash breaks down on
+// D3D12/Vulkan: their `sin` is imprecise for large arguments, so the cloud noise fell apart into
+// flat rectangular slabs. Integer math gives the same result on every GPU.
 fn hash(p: vec2<f32>) -> f32 {
-    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+    let i = vec2<i32>(floor(p));
+    var h = (bitcast<u32>(i.x) * 0x8da6b343u) ^ (bitcast<u32>(i.y) * 0xd8163841u);
+    h = h ^ (h >> 16u);
+    h = h * 0x7feb352du;
+    h = h ^ (h >> 15u);
+    h = h * 0x846ca68bu;
+    h = h ^ (h >> 16u);
+    return f32(h >> 8u) * (1.0 / 16777216.0);
 }
 
 fn noise(p: vec2<f32>) -> f32 {
@@ -1673,9 +1683,11 @@ fn fbm(p_in: vec2<f32>) -> f32 {
     var p = p_in;
     var v = 0.0;
     var a = 0.5;
+    // Rotate each octave so the value noise does not line up along the axes.
+    let rot = mat2x2<f32>(0.8, 0.6, -0.6, 0.8);
     for (var i = 0; i < 5; i = i + 1) {
         v += a * noise(p);
-        p = p * 2.03 + vec2<f32>(17.0, 9.0);
+        p = rot * p * 2.03 + vec2<f32>(17.0, 9.0);
         a *= 0.5;
     }
     return v;
