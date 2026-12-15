@@ -453,18 +453,18 @@ pub struct Stats {
 /// preparation (frustum/occlusion culling, clutter generation) runs without blocking the render thread.
 pub struct RenderSnapshot {
     pub height_rev: u64,
-    pub impostor_layers: HashMap<u32, i32>,
-    lod_counts: HashMap<u32, u8>,
-    model_tris: HashMap<(u32, u8), u32>,
+    pub impostor_layers: ModelMap<u32, i32>,
+    lod_counts: ModelMap<u32, u8>,
+    model_tris: ModelMap<(u32, u8), u32>,
     occluders: HashMap<u32, Arc<Vec<[f32; 3]>>>,
 }
 
 impl RenderSnapshot {
     pub fn new(
         height_rev: u64,
-        impostor_layers: HashMap<u32, i32>,
-        lod_counts: HashMap<u32, u8>,
-        model_tris: HashMap<(u32, u8), u32>,
+        impostor_layers: ModelMap<u32, i32>,
+        lod_counts: ModelMap<u32, u8>,
+        model_tris: ModelMap<(u32, u8), u32>,
         occluders: HashMap<u32, Arc<Vec<[f32; 3]>>>,
     ) -> Self {
         Self { height_rev, impostor_layers, lod_counts, model_tris, occluders }
@@ -478,6 +478,28 @@ impl RenderSnapshot {
     }
     pub fn occluder(&self, model: u32) -> Option<&Arc<Vec<[f32; 3]>>> {
         self.occluders.get(&model)
+    }
+}
+
+/// A map by model number, or by model and LOD. The draw lists look up several of them for every
+/// object seen, where the hash of the standard library would take most of the time.
+pub type ModelMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<ModelHasher>>;
+
+#[derive(Default, Clone, Copy)]
+pub struct ModelHasher(u64);
+
+impl std::hash::Hasher for ModelHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|b| self.write_u32(*b as u32));
+    }
+    fn write_u8(&mut self, v: u8) {
+        self.write_u32(v as u32);
+    }
+    fn write_u32(&mut self, v: u32) {
+        self.0 = (self.0.rotate_left(5) ^ v as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    fn finish(&self) -> u64 {
+        self.0.rotate_left(26)
     }
 }
 

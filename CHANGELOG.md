@@ -8,6 +8,12 @@
 - **The sky of the game in the 3D view.** With the game data on the work drive, the editor now draws the sky as DayZ does: the same clouds, high thin clouds, far hills and haze, read from the weather of the map's base world (Chernarus or Livonia). **Overcast** in **Lighting** goes through the cloud stages of the game, from a clear sky to a storm, and the clouds turn slowly. The height of the sun gives the colours of day, sunrise, sunset and night, and the fog on the land and the sea takes the colour of the sky.
 - **Lighting presets set the clouds too.** **Morning**, **Noon**, **Evening** and **Overcast** now change the clouds together with the sun. The **Lighting** menu tells whether the sky of the game or the simple sky is drawn.
 
+### Performance
+
+- **Turning the camera low in a town is smooth.** Models and textures behind the camera no longer drop out of the card's memory and load again at every turn, and the lists of objects and grass are worked out on all processor cores.
+- **Memory for models** set to **Auto** now goes by the memory of your graphics card: all of it but 4 GB, from 1.5 to 12 GB. Cards that share the memory of the computer keep to 1.5 GB. If the editor takes too much memory next to other programs, choose a lower limit in the graphics settings. The limit now counts the memory really taken, so the same number holds fewer textures than before.
+- The minimap is no longer worked out again each time a model loads.
+
 ### Fixed
 
 - **Building materials look as in the game.** Roofs and cabs take the right texture, black bars, dark windows and patchy roofs are gone, and rust and dirt show at their true strength.
