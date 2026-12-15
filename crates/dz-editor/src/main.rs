@@ -109,7 +109,7 @@ impl eframe::App for Host {
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         // Without the Windows title bar when the editor draws its own.
-        viewport: egui::ViewportBuilder::default().with_title(format!("DZ World Editor {}", updater::version())).with_inner_size([1600.0, 950.0]).with_min_inner_size([1000.0, 600.0]).with_maximized(std::env::var_os("DZWE_AUTO").is_none()).with_decorations(!settings::Settings::load().own_title_bar).with_icon(icons::window_icon()),
+        viewport: egui::ViewportBuilder::default().with_title(format!("DZ World Editor {}", updater::version())).with_inner_size([1600.0, 950.0]).with_min_inner_size([1000.0, 600.0]).with_decorations(!settings::Settings::load().own_title_bar).with_icon(icons::window_icon()),
         depth_buffer: 0,
         multisampling: 0,
         renderer: eframe::Renderer::Wgpu,
@@ -147,6 +147,11 @@ fn main() -> eframe::Result<()> {
     eframe::run_native("DZ World Editor", options, Box::new(|cc| {
         if let Some(ws) = &cc.wgpu_render_state {
             ws.renderer.write().callback_resources.insert(render::TargetFormat(ws.target_format));
+        }
+        // Maximised only now, with the first frame: a window made maximised is shown empty for a
+        // moment before eframe hides it until there is something to see.
+        if std::env::var_os("DZWE_AUTO").is_none() {
+            cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
         }
         let mut app = app::App::new(cc.egui_ctx.clone());
         if let (Some(ws), Ok(mut r)) = (&cc.wgpu_render_state, app.renderer.lock()) {
