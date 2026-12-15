@@ -100,9 +100,9 @@ pub(super) struct WaterUniforms {
     pub wave0: [f32; 4],
     /// x = wave_persist, y = water_sun_pow, z = water_sun_inf, w = water_grey
     pub wave1: [f32; 4],
-    /// x = water_extinct, y = foam_power, z = water_norm_pow, w = unused
+    /// x = water_extinct, y = foam_power, z = water_norm_pow, w = overcast
     pub wave2: [f32; 4],
-    /// x = wave_octaves, y = has_env, z = 0, w = 0
+    /// x = wave_octaves, y = ortho, z = 0, w = 0
     pub flags: [i32; 4],
     /// xyz = colour far things fade into
     pub fog_color: [f32; 4],
@@ -131,7 +131,7 @@ pub(super) struct MeshFrameUniforms {
     pub size_time_bias: [f32; 4],
     /// x = wave_amp, y = wave_freq, z = wave_persist, w = water_sun_pow
     pub wave0: [f32; 4],
-    /// x = water_sun_inf, y = water_grey, z = 0, w = 0
+    /// x = water_sun_inf, y = water_grey, z = overcast, w = 0
     pub wave1: [f32; 4],
     /// x = ortho, y = has_shadow, z = has_env, w = wave_octaves
     pub flags: [i32; 4],
@@ -296,58 +296,91 @@ fn vnoise(p: vec2<f32>) -> f32 {
     );
 }
 
-fn waveSlope(p: vec2<f32>, strength: f32, px: f32, wave_amp: f32, wave_freq: f32, wave_octaves: i32, wave_persist: f32, time: f32) -> vec2<f32> {
+// Slope of the waves at p: the game's picture of ripples laid in several sizes, the longest first,
+// each drifting its own way. A frequency of 9 gives the tile of 11 m seen in the game.
+fn waveSlope(
+    p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, strength: f32, wave_amp: f32, wave_freq: f32, wave_octaves: i32, wave_persist: f32,
+    time: f32, ripples: texture_2d<f32>, s_ripples: sampler,
+) -> vec2<f32> {
     var g = vec2<f32>(0.0);
-    var a = wave_amp;
-    var k = 0.55 * max(wave_freq / 9.0, 0.05);
-    let persist = clamp(wave_persist, 0.0, 1.5);
-    let octs = clamp(wave_octaves, 1, 12);
-    for (var i = 0; i < 12; i = i + 1) {
-        if (i >= octs) { break; }
-        let r = f32(i) * 2.399;
-        let d = vec2<f32>(cos(r), sin(r));
-        let e = vec2<f32>(-d.y, d.x);
-        let ph = dot(d, p) * k + time * sqrt(9.81 * k) + 1.7 * sin(dot(e, p) * k * 0.31 + f32(i));
-        g += d * cos(ph) * a * k * (1.0 - smoothstep(0.15, 0.6, px * k / 6.2832));
+    var sum = 0.0;
+    var a = 1.0;
+    var tile = 113.0 * 9.0 / max(wave_freq, 0.5);
+    let persist = clamp(wave_persist, 0.05, 1.5);
+    for (var i = 0; i < clamp(wave_octaves, 1, 4); i = i + 1) {
+        let turn = (f32(i) - 1.5) * 0.23;
+        let c = cos(turn);
+        let s = sin(turn);
+        let m = mat2x2<f32>(c, -s, s, c);
+        let drift = vec2<f32>(select(-0.35, 0.35, (i & 1) == 0), 1.0) * time * sqrt(tile) * 0.16;
+        // Sharper than the pixel asks for: the glints far away come from ripples smaller than it.
+        let k = 0.45 / tile;
+        let n = textureSampleGrad(ripples, s_ripples, (m * p + drift) / tile + f32(i) * 0.37, m * dx * k, m * dy * k).rg * 2.0 - 0.996;
+        // Back into the directions of the map.
+        g += (n * m) * a;
+        sum += a * a;
         a *= persist;
-        k *= 1.93;
+        tile *= 0.3125;
     }
-    return g * strength;
+    return g / sqrt(sum) * strength * clamp(wave_amp / 0.081, 0.0, 4.0) * 0.6;
 }
 
+// The net of light the waves throw on a shallow bottom, 0 to 1: thin lines round cells of about
+// a metre, which sway and change shape.
+fn bottomLight(p: vec2<f32>, time: f32) -> f32 {
+    let q = p * 1.05 + 0.35 * vec2<f32>(sin(p.y * 1.3 + time * 0.8), sin(p.x * 1.1 - time * 0.7));
+    let a = abs(vnoise(q + vec2<f32>(time * 0.12, 0.0)) * 2.0 - 1.0);
+    let b = abs(vnoise(vec2<f32>(q.y, -q.x) * 1.27 - vec2<f32>(0.0, time * 0.1) + 31.7) * 2.0 - 1.0);
+    return max(1.0 - smoothstep(0.0, 0.2, a), 1.0 - smoothstep(0.0, 0.2, b));
+}
+
+// Water as the game shows it, measured in pictures of it at noon, under clouds and at sunset:
+// looking down it has a set share of the light of the horizon, told by the colour of its material,
+// and the flatter the view the more it mirrors the sky. It also fades into the haze far away.
 fn shadeWater(
-    wp: vec3<f32>, depth: f32, foam: f32, clear: f32, body: vec3<f32>, strength: f32, extra: vec2<f32>, px: f32,
-    eye: vec3<f32>, sun: vec3<f32>, sun_col: vec3<f32>, amb: vec3<f32>, exposure: f32, time: f32,
+    wp: vec3<f32>, depth: f32, foam: f32, clear: f32, body: vec3<f32>, strength: f32, extra: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>,
+    eye: vec3<f32>, ortho: bool, sun: vec3<f32>, sun_col: vec3<f32>, exposure: f32, time: f32,
     fog: f32, haze_dist: f32, haze_fog: f32, vol_fog_offset: f32, fog_sea: f32,
     wave_amp: f32, wave_freq: f32, wave_octaves: i32, wave_persist: f32,
-    water_deep: vec3<f32>, foam_color: vec3<f32>, water_sun_pow: f32, water_sun_inf: f32, water_grey: f32,
-    has_env: i32, env_tex: texture_2d<f32>, s_env: sampler, fog_color: vec3<f32>,
+    foam_color: vec3<f32>, water_sun_pow: f32, water_sun_inf: f32, water_grey: f32, overcast: f32,
+    ripples: texture_2d<f32>, s_ripples: sampler, fog_color: vec4<f32>,
 ) -> vec4<f32> {
-    let dist = distance(wp, eye);
-    let V = normalize(eye - wp);
-    let g = waveSlope(wp.xz, strength, px, wave_amp, wave_freq, wave_octaves, wave_persist, time) * 0.6 + extra;
-    let N = normalize(vec3<f32>(-g.x, 1.0, -g.y));
-    let nv = max(dot(N, V), 0.0);
-    let f = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
-    let lightc = amb + sun_col * max(sun.y, 0.0);
-    let scatter = (body * 2.0 + water_deep * 0.25) * lightc;
+    let dist = select(distance(wp, eye), 0.0, ortho);
+    let V = select(normalize(eye - wp), vec3<f32>(0.0, 1.0, 0.0), ortho);
+    let g = waveSlope(wp.xz, dx, dy, strength, wave_amp, wave_freq, wave_octaves, wave_persist, time, ripples, s_ripples);
+    // The glints of the sun come from steeper ripples than the mirror of the sky.
+    let N = normalize(vec3<f32>(-g.x * 0.37 - extra.x, 1.0, -g.y * 0.37 - extra.y));
+    let Ns = normalize(vec3<f32>(-g.x * 1.3 - extra.x, 1.0, -g.y * 1.3 - extra.y));
+    let nv = clamp(dot(N, V), 0.0, 1.0);
+    let f = 0.02 + 0.9 * pow(1.0 - nv, 3.0);
+    // The plain sky has no light of its own time of day.
+    let horizon = fog_color.xyz * select(mix(0.16, 1.0, smoothstep(-0.12, 0.3, sun.y)), 1.0, fog_color.w > 0.5);
+    let dull = overcast * overcast;
+    let above = horizon * mix(vec3<f32>(0.6, 0.76, 0.95), vec3<f32>(0.86), dull);
+    let r = reflect(-V, N);
+    let refl = mix(horizon, above, pow(clamp(abs(r.y), 0.0, 1.0), 0.55));
+    var deep = horizon * (vec3<f32>(0.34, 0.34, 0.385) + body * 1.15) * (1.0 + 0.35 * dull);
+    deep = mix(vec3<f32>(dot(deep, vec3<f32>(0.299, 0.587, 0.114))), deep, clamp(water_grey, 0.0, 1.0) * (1.0 - 0.7 * dull));
     let path = max(depth, 0.0) * (1.0 + 1.0 / max(V.y, 0.1));
     let T = exp(-path * 2.5 / max(clear, 0.1));
-    let r = reflect(-V, N);
-    let refl = environment(vec3<f32>(r.x, abs(r.y), r.z), sun.y, has_env, env_tex, s_env, fog_color) * vec3<f32>(0.9, 0.94, 0.97);
     let H = normalize(V + sun);
-    let spec = sun_col * pow(max(dot(N, H), 0.0), max(water_sun_pow, 4.0)) * water_sun_inf * step(0.0, sun.y);
-    var c = scatter * (1.0 - T) * (1.0 - f) + refl * f + spec;
-    var a = 1.0 - T * (1.0 - f);
-    let fc = clamp(foam_color * 3.0, vec3<f32>(0.0), vec3<f32>(1.0)) * lightc;
+    let glint = pow(max(dot(Ns, H), 0.0), max(water_sun_pow, 4.0)) * water_sun_inf * (1.0 - 0.5 * dull) * step(0.0, sun.y) * select(1.0, 0.0, ortho);
+    // As bright as the screen goes, in the colour of the sun.
+    let spec = sun_col / max(max(sun_col.r, max(sun_col.g, sun_col.b)), 1e-3) * min(glint * max(sun_col.r, max(sun_col.g, sun_col.b)), 1.1);
+    var c = deep * (1.0 - T) * (1.0 - f) + refl * f + spec;
+    var a = max(1.0 - T * (1.0 - f), clamp(glint, 0.0, 1.0));
+    if (T > 0.05 && strength > 0.0 && sun.y > 0.0 && !ortho) {
+        let below = wp.xz - V.xz / max(V.y, 0.2) * depth * 0.75;
+        let fade = (1.0 - smoothstep(25.0, 70.0, dist)) * smoothstep(0.05, 0.4, depth) * T * (1.0 - f) * (1.0 - dull);
+        let net = bottomLight(below, time) * fade * 0.15;
+        c += horizon * net;
+        a = max(a, net);
+    }
+    let fc = clamp(foam_color * 3.6, vec3<f32>(0.0), vec3<f32>(1.0)) * horizon;
     c = mix(c, fc, foam);
     a = mix(a, 1.0, foam);
-    if (water_grey < 0.999) {
-        let luma = dot(c, vec3<f32>(0.299, 0.587, 0.114));
-        c = mix(vec3<f32>(luma), c, clamp(water_grey, 0.0, 1.0));
-    }
-    let k = fogFactor(wp, dist, fog, haze_dist, haze_fog, vol_fog_offset, fog_sea);
-    c = mix(c, fog_color * max(a, 1e-3), k);
+    let k = max(fogFactor(wp, dist, fog, haze_dist, haze_fog, vol_fog_offset, fog_sea), 1.0 - exp(-dist / 1300.0));
+    c = mix(c, horizon * max(a, 1e-3), k);
     a = mix(a, 1.0, k);
     return vec4<f32>(c / max(a, 1e-3) * exposure, clamp(a, 0.0, 1.0));
 }
@@ -1061,9 +1094,9 @@ struct WaterUniforms {
 };
 
 @group(0) @binding(0) var<uniform> u: WaterUniforms;
-@group(0) @binding(1) var s_env: sampler;
+@group(0) @binding(1) var s_ripples: sampler;
 @group(1) @binding(0) var u_height: texture_2d<f32>;
-@group(1) @binding(1) var u_env_tex: texture_2d<f32>;
+@group(1) @binding(1) var u_ripples: texture_2d<f32>;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -1086,7 +1119,8 @@ fn vs_main(@location(0) a_pos: vec2<f32>) -> VsOut {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let v_world = in.v_world;
-    let px = max(length(fwidth(v_world.xz)), 1e-4);
+    let dx = dpdx(v_world.xz);
+    let dy = dpdy(v_world.xz);
     let cell = u.cam_cell.w;
     let size = u.size_tide_waves.xy;
     let uv = (v_world.xz / cell + 0.5) / size;
@@ -1099,14 +1133,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let rising = 0.5 + 0.5 * cos(time * 0.70 - dot(w, vec2<f32>(0.0314, 0.0236)));
     let edge = 1.0 - smoothstep(0.0, 0.18 + 0.25 * rising, depth);
     let band = (1.0 - smoothstep(0.1, 0.9, depth)) * smoothstep(0.5, 0.8, lace);
-    let foam = clamp(edge * smoothstep(0.25, 0.6, lace) + band * 0.6, 0.0, 1.0) * u.wave2.y * step(0.0, u.size_tide_waves.w + 0.001);
+    let foam = clamp(edge * smoothstep(0.2, 0.8, lace) + band * 0.5, 0.0, 0.85) * u.wave2.y * step(0.0, u.size_tide_waves.w + 0.001);
     return shadeWater(
-        v_world, depth, foam, u.wave2.x, u.water_col_exp.xyz, clamp(u.wave2.z / 0.1, 0.1, 4.0), vec2<f32>(0.0), px,
-        u.eye_sea.xyz, u.sun_fog.xyz, u.sun_col_haze.xyz, u.amb_haze.xyz, u.water_col_exp.w, time,
+        v_world, depth, foam, u.wave2.x, u.water_col_exp.xyz, clamp(u.wave2.z / 0.25, 0.1, 3.0), vec2<f32>(0.0), dx, dy,
+        u.eye_sea.xyz, u.flags.y != 0, u.sun_fog.xyz, u.sun_col_haze.xyz, u.water_col_exp.w, time,
         u.sun_fog.w, u.sun_col_haze.w, u.amb_haze.w, u.water_deep_fog.w, u.foam_col_fog.w,
         u.wave0.z, u.wave0.w, u.flags.x, u.wave1.x,
-        u.water_deep_fog.xyz, u.foam_col_fog.xyz, u.wave1.y, u.wave1.z, u.wave1.w,
-        u.flags.y, u_env_tex, s_env, u.fog_color.xyz,
+        u.foam_col_fog.xyz, u.wave1.y, u.wave1.z, u.wave1.w, u.wave2.w,
+        u_ripples, s_ripples, u.fog_color,
     );
 }
 "#
@@ -1183,6 +1217,7 @@ pub(super) fn mesh_wgsl() -> String {
 @group(1) @binding(0) var u_height: texture_2d<f32>;
 @group(1) @binding(1) var u_shadow: texture_depth_2d;
 @group(1) @binding(2) var u_env_tex: texture_2d<f32>;
+@group(1) @binding(3) var u_ripples: texture_2d<f32>;
 
 @group(2) @binding(0) var<uniform> d: MeshDrawUniforms;
 
@@ -1341,6 +1376,8 @@ fn fs_main(in: MeshVsOut, @builtin(front_facing) ccw: bool) -> @location(0) vec4
     let uv1_dy = dpdy(uv1);
     let uv_raw_dx = dpdx(in.v_uv);
     let uv_raw_dy = dpdy(in.v_uv);
+    let water_dx = dpdx(v_world.xz);
+    let water_dy = dpdy(v_world.xz);
     let water_px = max(length(fwidth(v_world.xz)), 1e-4);
 
     let eye = u.eye_exp.xyz;
@@ -1377,17 +1414,18 @@ fn fs_main(in: MeshVsOut, @builtin(front_facing) ccw: bool) -> @location(0) vec4
                 sg += fd * dd.x + fc * dd.y;
                 streak += h0 * select(0.35, 0.65, i == 0);
             }
-            sg *= fade;
+            // Still water has none of the lines of a stream.
+            sg *= fade * clamp(speed * 0.8 - 0.1, 0.0, 1.0);
         }
         let foam = smoothstep(0.72, 0.95, streak) * 0.12 * fade * smoothstep(0.6, 1.5, in.v_flow.z);
         let wave = d.pond_fx_alpha_clip.x;
         var wcol = shadeWater(
-            v_world, max(depth, 0.3), foam, max(d.pond_body.a, 0.1), d.pond_body.rgb, wave, sg * step(0.01, wave), water_px,
-            eye, sun, sun_col, amb, exposure, time,
+            v_world, max(depth, 0.3), foam, max(d.pond_body.a, 0.1), d.pond_body.rgb, wave * 2.2, sg * step(0.01, wave), water_dx, water_dy,
+            eye, u.flags.x != 0, sun, sun_col, exposure, time,
             fog, haze_dist, haze_fog, u.water_deep_fog.w, u.foam_col_fog.w,
             u.wave0.x, u.wave0.y, u.flags.w, u.wave0.z,
-            u.water_deep_fog.xyz, u.foam_col_fog.xyz, u.wave0.w, u.wave1.x, u.wave1.y,
-            u.flags.z, u_env_tex, s_env, u.fog_color.xyz,
+            u.foam_col_fog.xyz, u.wave0.w, u.wave1.x, u.wave1.y, u.wave1.z,
+            u_ripples, s_env, u.fog_color,
         );
         let wt = textureSampleLevel(u_tex, s_tex, v_world.xz / 18.0, 0.0);
         if (d.pond_fx_alpha_clip.y > 0.001 && textured != 0) {

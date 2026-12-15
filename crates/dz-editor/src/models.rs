@@ -897,6 +897,8 @@ pub struct MapConfigAssets {
     pub mid_detail: Option<DecodedTexture>,
     pub terrain_normal: Option<DecodedTexture>,
     pub env_texture: Option<DecodedTexture>,
+    /// The ripples of the game's water.
+    pub ripples: Option<DecodedTexture>,
     pub atmosphere_texture: Option<DecodedTexture>,
     pub outside_satellite: Option<DecodedTexture>,
     pub outside_texture: Option<DecodedTexture>,
@@ -932,6 +934,9 @@ pub fn load_map_config_assets(key: MapConfigAssetsKey, ctx: eframe::egui::Contex
         let outside_satellite = decode_paa_file(root, &key.outside_satellite, 1024);
         let outside_texture = decode_paa_file(root, &key.outside_texture, 512);
         let outside_nopx = decode_paa_file(root, &key.outside_nopx, 512);
+        let ripples = std::fs::read(root.join("Graphics/Textures/Water/dayzwater1_no.edds")).ok()
+            .and_then(|b| forest_core::edds::normal_map(&b).ok())
+            .map(|d| DecodedTexture { width: d.width, height: d.height, rgba: d.rgba });
         let ocean_nice = dz_core::world_preview::OceanMaterial::load(root, &key.ocean_nice);
         let ocean_storm = if key.ocean_storm.eq_ignore_ascii_case(&key.ocean_nice) {
             ocean_nice
@@ -954,6 +959,7 @@ pub fn load_map_config_assets(key: MapConfigAssetsKey, ctx: eframe::egui::Contex
             mid_detail,
             terrain_normal,
             env_texture,
+            ripples,
             atmosphere_texture,
             outside_satellite,
             outside_texture,

@@ -1,5 +1,6 @@
 //! Hardware-accelerated WGPU renderer for DayZ terrain, models, water, sky, shadows, and post-processing.
 mod mipmap;
+mod ripples;
 mod shaders;
 mod types;
 
@@ -466,6 +467,8 @@ struct GpuState {
     mid_detail_tex: Option<Tex2d>,
     terrain_normal_tex: Option<Tex2d>,
     env_tex: Option<Tex2d>,
+    /// The ripples of the water: the game's own, or made here.
+    ripples_tex: Tex2d,
     atmosphere_tex: Option<Tex2d>,
     /// Pictures of the game's sky by path, with their inverted channels and channel order.
     sky_pictures: HashMap<String, (Tex2d, [f32; 4], [u32; 4])>,
@@ -747,6 +750,7 @@ impl Renderer {
             mid_detail: pack(&a.mid_detail),
             terrain_normal: pack(&a.terrain_normal),
             env_texture: pack(&a.env_texture),
+            ripples: pack(&a.ripples),
             atmosphere_texture: pack(&a.atmosphere_texture),
             outside_satellite: pack(&a.outside_satellite),
             outside_texture: pack(&a.outside_texture),
@@ -1209,6 +1213,9 @@ impl Renderer {
                     gpu.mid_detail_tex = make(pack.mid_detail, "mid_detail");
                     gpu.terrain_normal_tex = make(pack.terrain_normal, "terrain_normal");
                     gpu.env_tex = make(pack.env_texture, "env_tex");
+                    if let Some(tex) = make(pack.ripples, "ripples") {
+                        gpu.ripples_tex = tex;
+                    }
                     gpu.atmosphere_tex = make(pack.atmosphere_texture, "atmosphere_tex");
                     gpu.outside_sat_tex = make(pack.outside_satellite, "outside_sat");
                     gpu.outside_tex = make(pack.outside_texture, "outside_tex");
@@ -1938,7 +1945,7 @@ impl Renderer {
             foam_col_fog: [mc.ocean.foam_color[0], mc.ocean.foam_color[1], mc.ocean.foam_color[2], f.sea],
             size_time_bias: [gpu.size[0], gpu.size[1], f.time, f.shadow_bias],
             wave0: [mc.wave_amplitude, mc.wave_frequency, mc.wave_persistence, mc.ocean.sun_power],
-            wave1: [mc.ocean.sun_influence, mc.ocean.grey_modifier, 0.0, 0.0],
+            wave1: [mc.ocean.sun_influence, mc.ocean.grey_modifier, mc.overcast, 0.0],
             flags: [v.ortho as i32, has_shadow, has_env, mc.wave_octaves],
         };
         queue.write_buffer(&view_gpu.mesh_frame_u, 0, bytemuck::bytes_of(&mesh_frame_u));
@@ -2046,8 +2053,8 @@ impl Renderer {
                 size_tide_waves: [gpu.size[0], gpu.size[1], f.tide, f.sea_waves],
                 wave0: [f.time, sea_reach, mc.wave_amplitude, mc.wave_frequency],
                 wave1: [mc.wave_persistence, mc.ocean.sun_power, mc.ocean.sun_influence, mc.ocean.grey_modifier],
-                wave2: [mc.ocean.extinction, mc.ocean.foam_power, mc.ocean.normal_power, 0.0],
-                flags: [mc.wave_octaves, has_env, 0, 0],
+                wave2: [mc.ocean.extinction, mc.ocean.foam_power, mc.ocean.normal_power, mc.overcast],
+                flags: [mc.wave_octaves, v.ortho as i32, 0, 0],
             };
             queue.write_buffer(&view_gpu.water_u, 0, bytemuck::bytes_of(&water_u));
         }
@@ -3181,6 +3188,7 @@ impl GpuState {
                 bgl_entry_tex(0, vf, f_nofilt, d2),
                 bgl_entry_tex(1, frag, f_depth, d2),
                 bgl_entry_tex(2, frag, f_filt, d2),
+                bgl_entry_tex(3, frag, f_filt, d2),
             ],
         });
         let mesh_draw = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -3785,6 +3793,7 @@ impl GpuState {
 
         // Fallback textures.
         let fallback_white = Tex2d::from_rgba8(device, queue, &mipgen, encoder, "fb_white", 1, 1, &[255, 255, 255, 255], false);
+        let ripples_tex = Tex2d::from_rgba8(device, queue, &mipgen, encoder, "ripples", 256, 256, &ripples::picture(256), true);
         let fallback_gray = Tex2d::from_rgba8(device, queue, &mipgen, encoder, "fb_gray", 1, 1, &[128, 128, 128, 255], false);
         let fallback_flat = Tex2d::from_rgba8(device, queue, &mipgen, encoder, "fb_flat", 1, 1, &[128, 128, 255, 255], false);
         let fallback_clear = Tex2d::from_rgba8(device, queue, &mipgen, encoder, "fb_clear", 1, 1, &[0, 0, 0, 0], false);
@@ -3993,6 +4002,7 @@ impl GpuState {
             mid_detail_tex: None,
             terrain_normal_tex: None,
             env_tex: None,
+            ripples_tex,
             atmosphere_tex: None,
             sky_pictures: HashMap::new(),
             outside_sat_tex: None,
@@ -4075,7 +4085,7 @@ impl GpuState {
                 layout: &self.layouts.water_tex,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(height_view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(env_view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.ripples_tex.view) },
                 ],
             }));
         }
@@ -4087,6 +4097,7 @@ impl GpuState {
                     wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(height_view) },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(shadow_view) },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(env_view) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&self.ripples_tex.view) },
                 ],
             }));
         }

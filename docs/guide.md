@@ -89,6 +89,9 @@ switches and direct **Edit in Map config...** links:
 * **Grass range (Map config)**: uses `clutterDist` and `clutterGrid`.
 * **Sea and waves (Map config)**: respects `hasOcean`, `MaxWave`, `waveAmplitude`, `waveFrequency`,
   `waveOctaves`, `wavePersistence` and the ocean `.emat` material (`oceanNiceMaterial` / `oceanStormMaterial` / `oceanMaterial`). The tide slider and cycle always use the map's `MaxTide`.
+  A map without a material, such as Chernarus, gets the engine's own sea. The water mirrors the sky and
+  fades into the horizon as in the game, and its waves come from the game's texture when `Graphics` is
+  on the work drive.
 * **Sky of the game**: with the game data on the work drive, the 3D view shows the sky as the game
   does: the same clouds, far hills and haze, taken from the weather of the base world. **Overcast**
   in **Lighting** picks the clouds, from a clear sky to a storm, and the height of the sun gives the

@@ -8,7 +8,7 @@
 //! Vanilla `MatOceanOld` `.emat` files (such as `P:\dz\worlds\sakhal\data\sakhal_sea.emat` and
 //! `sakhal_sea_overcast.emat`) store plain whitespace-separated key/value lines inside
 //! `MatOceanOld { ... }`:
-//! - `Color r g b a` — deep water body colour (default `0.0235 0.0588 0.0745`)
+//! - `Color r g b a` — deep water body colour (default `0.0392 0.098 0.1176`)
 //! - `DeepMapAlphaColor r g b a` — distant deep-sea tint (default `0.47 0.53 0.59`)
 //! - `WaterExtinction f` — clarity distance in metres (default `15`)
 //! - `SunPower f` — specular exponent of sun glints (default `256`)
@@ -17,7 +17,11 @@
 //! - `GreyModifier f` — desaturation/darkening in overcast materials (default `1.0`)
 //! - `FoamPower f` — shore foam strength (default `0.64`)
 //! - `FoamColor r g b a` — shore foam tint (default `0.2667 0.2667 0.251`)
-//! - `NormalPower f` — surface ripple normal strength (default `0.1`)
+//! - `NormalPower f` — surface ripple normal strength (default `0.25`)
+//!
+//! A world without an `oceanMaterial`, such as Chernarus, has the engine's own sea, which is in
+//! `Graphics\Materials\water`: `oceanold_nice.emat`, and `oceanold_storm.emat` in bad weather.
+//! The defaults here are those of the first.
 use crate::world::{BaseWorld, WorldMeta};
 use std::path::Path;
 
@@ -118,14 +122,14 @@ pub struct OceanMaterial {
     pub foam_power: f32,
     /// Shore foam colour (`FoamColor`, raw emat RGB).
     pub foam_color: [f32; 3],
-    /// Ripple normal strength (`NormalPower`, vanilla default 0.1).
+    /// Ripple normal strength (`NormalPower`, 0.25 in the engine's own sea, 0.1 on Sakhal).
     pub normal_power: f32,
 }
 
 impl Default for OceanMaterial {
     fn default() -> Self {
         Self {
-            color: [0.0235, 0.0588, 0.0745],
+            color: [0.0392, 0.098, 0.1176],
             deep_color: [0.47, 0.53, 0.59],
             extinction: 15.0,
             sun_power: 256.0,
@@ -134,12 +138,21 @@ impl Default for OceanMaterial {
             grey_modifier: 1.0,
             foam_power: 0.64,
             foam_color: [0.2667, 0.2667, 0.251],
-            normal_power: 0.1,
+            normal_power: 0.25,
         }
     }
 }
 
 impl OceanMaterial {
+    /// The engine's own sea, for a world without a material of its own, in good or bad weather.
+    pub fn engine(storm: bool) -> Self {
+        if storm {
+            Self { color: [0.05; 3], extinction: 5.0, sun_power: 512.0, sun_influence: 1.0, grey_modifier: 0.8, ..Self::default() }
+        } else {
+            Self::default()
+        }
+    }
+
     /// Parses a DayZ `.emat` text file into `OceanMaterial`, keeping vanilla defaults for unset keys.
     pub fn parse_emat(text: &str) -> Option<Self> {
         let mut mat = Self::default();
@@ -425,6 +438,18 @@ MatOceanOld {
         assert_eq!(m.foam_power, 0.5);
         assert_eq!(m.foam_color, [0.3, 0.3, 0.28]);
         assert_eq!(m.normal_power, 0.2);
+    }
+
+    #[test]
+    fn the_engines_sea_is_that_of_its_files() {
+        // Skipped where the game data is not on the work drive.
+        let dir = Path::new(r"P:\Graphics\Materials\water");
+        for (file, storm) in [("oceanold_nice.emat", false), ("oceanold_storm.emat", true)] {
+            let Ok(text) = std::fs::read_to_string(dir.join(file)) else { continue };
+            let (m, own) = (OceanMaterial::parse_emat(&text).unwrap(), OceanMaterial::engine(storm));
+            assert!((0..3).all(|i| (m.color[i] - own.color[i]).abs() < 0.003), "{m:?}");
+            assert_eq!(OceanMaterial { color: own.color, ..m }, own);
+        }
     }
 
     #[test]

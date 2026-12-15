@@ -4935,7 +4935,7 @@ fn frame_map_config(app: &App, resolved: &dz_core::world_preview::ResolvedMapCon
     };
 
     let (show_water, sea_waves, wave_amplitude, wave_frequency, wave_octaves, wave_persistence, ocean) = if sea_cfg {
-        let ocean = (if app.overcast >= 0.5 { app.map_cfg_ocean_storm } else { app.map_cfg_ocean_nice }).unwrap_or_default();
+        let ocean = (if app.overcast >= 0.5 { app.map_cfg_ocean_storm } else { app.map_cfg_ocean_nice }).unwrap_or_else(|| dz_core::world_preview::OceanMaterial::engine(app.overcast >= 0.5));
         (
             app.show_water && resolved.has_ocean,
             resolved.max_wave,
@@ -4946,7 +4946,7 @@ fn frame_map_config(app: &App, resolved: &dz_core::world_preview::ResolvedMapCon
             ocean,
         )
     } else {
-        (app.show_water, app.settings.sea_waves, 0.081, 9.0, 6, 0.745, dz_core::world_preview::OceanMaterial::default())
+        (app.show_water, app.settings.sea_waves, 0.081, 9.0, 6, 0.745, dz_core::world_preview::OceanMaterial::engine(app.overcast >= 0.5))
     };
 
     let (haze_dist_coef, haze_fog_coef, vol_fog_offset, stars_intensity, use_env_texture, use_atmosphere_texture) = if sky_cfg {
