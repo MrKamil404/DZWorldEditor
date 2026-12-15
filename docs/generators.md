@@ -144,9 +144,11 @@ vanilla layers for you.
   **Max roof slope** (steeper roofs stay bare) and **Soft edge**. **Smooth edges** shades the snow smoothly over gentle bends, like *Shade Auto Smooth* in Blender, and keeps sharp edges sharp; turned off, every face of the snow is flat, like *Shade Flat*. Each kind of building gets one
   snow model, with LODs, written into `P:\<map id>\generated_snow`; Build packs that folder into
   `generated_snow.pbo`. The snow has its own texture; **Snow textures of Sakhal** uses the game's
-  instead (Sakhal is part of the Frostline DLC). **Own texture** takes a `.paa` of yours (or a PNG,
-  TGA or JPG, which is turned into one): the editor makes its material after the snow of Sakhal, and
-  a `_nohq` or `_smdi` texture next to it on the work drive gives its relief and shine. **Own
+  instead (Sakhal is part of the Frostline DLC). Without it, **Own texture and material** sets the look:
+  pick a **Colour texture** (a `.paa`, or a PNG, TGA or JPG, which is turned into one), and under
+  **Material settings** the normal map (`_nohq`), the shine (`_smdi`) and the numbers of the
+  material. The editor makes the `.rvmat` from them; what you leave empty is as on the snow of
+  Sakhal. The `_nohq` and `_smdi` next to the colour texture you pick are filled in for you. **Own
   material (.rvmat)** takes your own material instead; it has to be a text file, not a binarised
   one. **Texture repeat m** sets how many metres one repeat of the texture covers. Build packs your
   files with the snow, so the map needs no other mod. Run the generator again after a change. Steps on the snow sound like steps on snow and

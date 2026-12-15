@@ -5,14 +5,53 @@
 //! `<map>\generated_snow\data`, which Build packs, so the map needs no other mod. A copied
 //! material is pointed at the copies of its textures.
 //!
-//! A texture without a material gets one made after the snow of Sakhal: the same shader, shine and
-//! relief. A `_nohq` (relief) or `_smdi` (shine) texture next to it takes the place of Sakhal's.
+//! Without a material of one's own, one is made from the settings of the generator ([`Finish`]).
+//! They start as the snow of Sakhal: the same shader, shine and relief. A normal map (`_nohq`) and
+//! a texture of the shine (`_smdi`) take the place of Sakhal's when chosen.
+//!
+//! With the snow textures of Sakhal turned on, nothing of one's own is used.
 
 use crate::pictures::{name_in, Pictures};
 use crate::snow::{SnowGen, FOLDER, SAKHAL_SNOW_NORMAL};
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+
+/// The settings of the material made for the snow.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Finish {
+    /// Normal map (`_nohq`) and shine (`_smdi`), as paths like the texture's; empty for those of
+    /// the snow of Sakhal.
+    pub normal: String,
+    pub shine: String,
+    /// Strength of the shine.
+    pub specular: f32,
+    /// How small and sharp the shine is.
+    pub power: f32,
+    /// The two numbers of the Fresnel stage: reflections at flat angles.
+    pub fresnel: [f32; 2],
+}
+
+impl Default for Finish {
+    fn default() -> Finish {
+        Finish { normal: String::new(), shine: String::new(), specular: 0.25, power: 30.0, fresnel: [0.9, 0.2] }
+    }
+}
+
+/// Whether the snow of `g` has anything of its own.
+fn has_own(g: &SnowGen) -> bool {
+    !g.sakhal && !(g.texture.trim().is_empty() && g.material.trim().is_empty() && g.finish == Finish::default())
+}
+
+/// The texture of `kind` (`nohq`, `smdi`) next to the colour texture `file`, if there is one.
+pub fn beside(file: &Path, kind: &str) -> Option<PathBuf> {
+    let stem = file.file_stem()?.to_string_lossy().to_string();
+    let lower = stem.to_ascii_lowercase();
+    let stem = if lower.ends_with("_co") || lower.ends_with("_ca") { &stem[..stem.len() - 3] } else { &stem };
+    crate::pictures::EXTENSIONS.iter().map(|e| file.with_file_name(format!("{stem}_{kind}.{e}"))).find(|f| f.is_file())
+}
 
 /// A path as the game writes it: relative to the work drive, in small letters.
 fn norm(path: &str) -> String {
@@ -24,6 +63,10 @@ fn of_game(path: &str) -> bool {
     norm(path).starts_with("dz\\")
 }
 
+fn hash(text: &str) -> u32 {
+    text.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
+}
+
 /// Name of the copy of `path` in the folder of the snow: its own name, after a number made from
 /// the whole path, so two files of one name do not clash. The ending (`_co`, `_nohq`) stays last,
 /// as the game reads the kind of a texture from it.
@@ -32,8 +75,7 @@ fn copy_name(path: &str, ext: &str) -> String {
     let file = path.rsplit(['\\', ':']).next().unwrap_or(&path);
     let stem = file.rsplit_once('.').map_or(file, |f| f.0);
     let stem: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).take(60).collect();
-    let hash = path.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
-    format!("s{hash:08x}_{stem}{ext}")
+    format!("s{:08x}_{stem}{ext}", hash(&path))
 }
 
 fn colour_name(path: &str) -> String {
@@ -48,16 +90,27 @@ fn data(map_id: &str) -> String {
 /// The texture the snow models of `g` name, when it has one of its own.
 pub fn texture(map_id: &str, g: &SnowGen) -> Option<String> {
     let t = g.texture.trim();
-    (!t.is_empty()).then(|| if of_game(t) { norm(t) } else { format!("{}\\{}", data(map_id), colour_name(t)) })
+    (!g.sakhal && !t.is_empty()).then(|| if of_game(t) { norm(t) } else { format!("{}\\{}", data(map_id), colour_name(t)) })
 }
 
-/// The material the snow models of `g` name, when its texture or material is its own.
+/// Name of the material made from the settings of `g`: other settings, another name.
+fn made_name(g: &SnowGen) -> String {
+    let f = &g.finish;
+    let t = g.texture.trim();
+    let own = if t.is_empty() { "snow" } else { t };
+    let key = format!("{own}|{}|{}|{}|{}|{:?}", norm(&f.normal), norm(&f.shine), f.specular, f.power, f.fresnel);
+    let name = copy_name(own, ".rvmat");
+    format!("s{:08x}{}", hash(&key), &name[9..])
+}
+
+/// The material the snow models of `g` name, when anything of their look is its own.
 pub fn material(map_id: &str, g: &SnowGen) -> Option<String> {
-    let (t, m) = (g.texture.trim(), g.material.trim());
-    if !m.is_empty() {
-        return Some(if of_game(m) { norm(m) } else { format!("{}\\{}", data(map_id), copy_name(m, ".rvmat")) });
-    }
-    (!t.is_empty()).then(|| format!("{}\\{}", data(map_id), copy_name(t, ".rvmat")))
+    let m = g.material.trim();
+    has_own(g).then(|| match m {
+        "" => format!("{}\\{}", data(map_id), made_name(g)),
+        _ if of_game(m) => norm(m),
+        _ => format!("{}\\{}", data(map_id), copy_name(m, ".rvmat")),
+    })
 }
 
 /// The file a path names: on the work drive, or anywhere when it is a whole path.
@@ -88,43 +141,33 @@ fn as_paa(name: &str, bytes: Vec<u8>) -> Result<Vec<u8>> {
 /// Writes what the own look of `g` needs into `dir` (`...\generated_snow\data`). A file that is
 /// not on this computer but was copied before is kept as it was.
 pub fn write_files(dir: &Path, root: &Path, map_id: &str, pictures: &Pictures, g: &SnowGen) -> Result<()> {
+    if !has_own(g) {
+        return Ok(());
+    }
     std::fs::create_dir_all(dir)?;
     let t = g.texture.trim();
     if !t.is_empty() && !of_game(t) {
-        let target = dir.join(colour_name(t));
-        if let Some(name) = name_in(t) {
-            // The name tells the contents, so a copy made before is right.
-            if !target.is_file() {
-                let bytes = pictures.get(name).with_context(|| format!("The snow texture {} is not in the project", crate::pictures::shown_name(t)))?;
-                write(&target, &as_paa(name, bytes.to_vec())?)?;
-            }
-        } else {
-            let file = file_of(root, t);
-            match std::fs::read(&file) {
-                Ok(bytes) => write(&target, &as_paa(&file.to_string_lossy(), bytes)?)?,
-                Err(_) if target.is_file() => {}
-                Err(e) => return Err(e).with_context(|| format!("The snow texture {} cannot be read", file.display())),
-            }
-        }
+        copy_texture(&dir.join(colour_name(t)), root, pictures, t)?;
     }
     let m = g.material.trim();
     if m.is_empty() {
-        if !t.is_empty() {
-            // Relief and shine from the textures next to it, when there are any.
-            let beside = |kind: &str| -> Result<Option<String>> {
-                if name_in(t).is_some() {
-                    return Ok(None);
-                }
-                let path = norm(t);
-                let stem = path.rsplit_once('.').map_or(path.as_str(), |p| p.0);
-                let stem = stem.strip_suffix("_co").or_else(|| stem.strip_suffix("_ca")).unwrap_or(stem);
-                bring_texture(dir, root, map_id, &format!("{stem}_{kind}.paa"))
-            };
-            let normal = beside("nohq")?.unwrap_or_else(|| SAKHAL_SNOW_NORMAL.to_string());
-            let text = crate::road_net::structure::snow_material_with(&normal, beside("smdi")?.as_deref());
-            write(&dir.join(copy_name(t, ".rvmat")), text.as_bytes())?;
-        }
-        return Ok(());
+        let f = &g.finish;
+        let stage = |path: &str, plain: &str| -> Result<String> {
+            let path = path.trim();
+            if path.is_empty() {
+                return Ok(plain.to_string());
+            }
+            if of_game(path) {
+                return Ok(norm(path));
+            }
+            let name = copy_name(path, ".paa");
+            copy_texture(&dir.join(&name), root, pictures, path)?;
+            Ok(format!("{}\\{name}", data(map_id)))
+        };
+        let normal = stage(&f.normal, SAKHAL_SNOW_NORMAL)?;
+        let shine = stage(&f.shine, crate::road_net::structure::SNOW_SHINE)?;
+        let text = crate::road_net::structure::snow_material_with(&normal, &shine, f.specular.clamp(0.0, 1.0), f.power.clamp(1.0, 1000.0).round() as u32, (f.fresnel[0], f.fresnel[1]));
+        return write(&dir.join(made_name(g)), text.as_bytes());
     }
     if of_game(m) {
         return Ok(());
@@ -150,15 +193,30 @@ pub fn write_files(dir: &Path, root: &Path, map_id: &str, pictures: &Pictures, g
     write(&target, text.as_bytes())
 }
 
-/// The path the game finds texture `path` by: its own for a texture of the game, else that of a
-/// copy made here. `None` when there is no such file.
+/// Copies the texture `path` of the project or the work drive to `target`.
+fn copy_texture(target: &Path, root: &Path, pictures: &Pictures, path: &str) -> Result<()> {
+    if let Some(name) = name_in(path) {
+        // The name tells the contents, so a copy made before is right.
+        if target.is_file() {
+            return Ok(());
+        }
+        let bytes = pictures.get(name).with_context(|| format!("The snow texture {} is not in the project", crate::pictures::shown_name(path)))?;
+        return write(target, &as_paa(name, bytes.to_vec())?);
+    }
+    let file = file_of(root, path);
+    match std::fs::read(&file) {
+        Ok(bytes) => write(target, &as_paa(&file.to_string_lossy(), bytes)?),
+        Err(_) if target.is_file() => Ok(()),
+        Err(e) => Err(e).with_context(|| format!("The snow texture {} cannot be read", file.display())),
+    }
+}
+
+/// Where the material of one's own finds texture `path` in the map: a copy made here. `None` when
+/// there is no such file.
 fn bring_texture(dir: &Path, root: &Path, map_id: &str, path: &str) -> Result<Option<String>> {
     let mut file = file_of(root, path);
     if !file.is_file() {
         file = file.with_extension("paa");
-    }
-    if of_game(path) {
-        return Ok(file.is_file().then(|| norm(path)));
     }
     let name = copy_name(path, ".paa");
     match std::fs::read(&file) {

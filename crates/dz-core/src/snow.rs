@@ -1196,12 +1196,13 @@ pub struct SnowGen {
     /// The snow textures of Sakhal instead of the map's own (Sakhal is part of the Frostline DLC).
     pub sakhal: bool,
     /// A texture of one's own in place of those: a path on the work drive or a picture kept in
-    /// the project (`project:<name>`). See `snow_look`.
+    /// the project (`project:<name>`). Not used with `sakhal`. See `snow_look`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub texture: String,
-    /// A material (`.rvmat`) of one's own; without one, the own texture gets one like Sakhal's.
+    /// A material (`.rvmat`) of one's own; without one, it is made from `finish`.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub material: String,
+    pub finish: crate::snow_look::Finish,
     /// Metres one repeat of the texture covers.
     pub repeat: f32,
     /// Smooth shading of the snow over gentle bends (sharp edges stay sharp); flat faces without.
@@ -1221,7 +1222,7 @@ pub struct SnowGen {
 impl Default for SnowGen {
     fn default() -> SnowGen {
         let s = SnowSettings::default();
-        SnowGen { depth: s.depth, max_slope: s.max_slope, edge: s.edge, sakhal: false, texture: String::new(), material: String::new(), repeat: REPEAT, smooth: true, buildings: true, props: true, wrecks: true, walls: false, rocks: false }
+        SnowGen { depth: s.depth, max_slope: s.max_slope, edge: s.edge, sakhal: false, texture: String::new(), material: String::new(), finish: Default::default(), repeat: REPEAT, smooth: true, buildings: true, props: true, wrecks: true, walls: false, rocks: false }
     }
 }
 
@@ -2219,9 +2220,19 @@ mod tests {
         assert_eq!(bytes.unwrap(), paa(90), "the texture goes with the map");
         assert!(text.contains(SAKHAL_SNOW_NORMAL) && text.contains("\"Super\""), "a material like Sakhal's: {text}");
         std::fs::write(own.join("ash_nohq.paa"), paa(128)).unwrap();
-        let (same, .., text) = run(&ash);
-        assert_eq!(same, first);
-        assert!(text.contains("_ash_nohq.paa") && !text.contains("sakhal"), "{text}");
+        std::fs::write(own.join("ash_smdi.paa"), paa(60)).unwrap();
+        assert_eq!(crate::snow_look::beside(&own.join("Ash_co.paa"), "nohq"), Some(own.join("Ash_nohq.paa")));
+        let finish = crate::snow_look::Finish { normal: r"mymod\ash_nohq.paa".into(), shine: r"mymod\ash_smdi.paa".into(), specular: 0.5, power: 80.0, fresnel: [1.5, 0.7] };
+        let (other, .., text) = run(&SnowGen { finish: finish.clone(), ..ash.clone() });
+        assert_ne!(other, first, "another material is another model");
+        assert!(text.contains("_ash_nohq.paa") && text.contains("_ash_smdi.paa") && !text.contains("sakhal"), "{text}");
+        assert!(text.contains("specular[] = {0.5, 0.5, 0.5, 1}") && text.contains("specularPower = 80;") && text.contains("fresnel(1.50,0.70)"), "{text}");
+        // The settings alone, on the editor's own picture of snow.
+        let (_, texture, _, _, text) = run(&SnowGen { finish, ..g.clone() });
+        assert!(texture.ends_with("snow_co.paa") && text.contains("_ash_smdi.paa"), "{texture} {text}");
+        // With the textures of Sakhal nothing of one's own counts.
+        let (_, texture, _, material, _) = run(&SnowGen { sakhal: true, ..ash.clone() });
+        assert!(texture == SAKHAL_SNOW && material.ends_with("snow_sakhal.rvmat"), "{texture} {material}");
         std::fs::write(own.join("ice.rvmat"), "PixelShaderID = \"Super\";\nclass Stage1 { texture = \"mymod\\ash_nohq.paa\"; };\nclass Stage2 { texture = \"dz\\data\\a_dt.paa\"; };\n").unwrap();
         let (ice, _, _, material, text) = run(&SnowGen { material: r"mymod\ice.rvmat".into(), repeat: 2.0, ..ash.clone() });
         assert_ne!(ice, first);

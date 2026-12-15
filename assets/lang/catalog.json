@@ -20229,24 +20229,59 @@
   "pl": "Przeglądaj...",
   "ru": "Обзор..."
  },
- "Own texture": {
-  "de": "Eigene Textur",
-  "pl": "Własna tekstura",
-  "ru": "Своя текстура"
- },
  "Own material (.rvmat)": {
   "de": "Eigenes Material (.rvmat)",
   "pl": "Własny materiał (.rvmat)",
   "ru": "Свой материал (.rvmat)"
  },
- "A texture of your own for the snow: .paa, or a picture that is turned into one. Files outside the work drive are kept in the project.": {
-  "de": "Eine eigene Textur für den Schnee: .paa oder ein Bild, das umgewandelt wird. Dateien außerhalb des Arbeitslaufwerks werden im Projekt aufbewahrt.",
-  "pl": "Własna tekstura śniegu: .paa albo obraz, który zostanie na nią zamieniony. Pliki spoza dysku roboczego są trzymane w projekcie.",
-  "ru": "Своя текстура снега: .paa или картинка, которая будет в неё преобразована. Файлы вне рабочего диска хранятся в проекте."
+ "Own texture and material": {
+  "de": "Eigene Textur und Material",
+  "pl": "Własna tekstura i materiał",
+  "ru": "Своя текстура и материал"
  },
- "Without one, the texture gets a material like the snow of Sakhal. A _nohq or _smdi texture next to it on the work drive gives its relief and shine.": {
-  "de": "Ohne eines bekommt die Textur ein Material wie der Schnee von Sakhal. Eine _nohq- oder _smdi-Textur daneben auf dem Arbeitslaufwerk gibt Relief und Glanz.",
-  "pl": "Bez niego tekstura dostaje materiał taki jak śnieg z Sakhala. Tekstura _nohq lub _smdi leżąca obok niej na dysku roboczym nadaje wypukłość i połysk.",
-  "ru": "Без него текстура получает материал как у снега Сахала. Текстура _nohq или _smdi рядом с ней на рабочем диске задаёт рельеф и блеск."
+ "Colour texture (_co)": {
+  "de": "Farbtextur (_co)",
+  "pl": "Tekstura koloru (_co)",
+  "ru": "Текстура цвета (_co)"
+ },
+ "Shine (_smdi)": {
+  "de": "Glanz (_smdi)",
+  "pl": "Połysk (_smdi)",
+  "ru": "Блеск (_smdi)"
+ },
+ "Material settings": {
+  "de": "Materialeinstellungen",
+  "pl": "Ustawienia materiału",
+  "ru": "Настройки материала"
+ },
+ "Fresnel N": {
+  "de": "Fresnel N",
+  "pl": "Fresnel N",
+  "ru": "Френель N"
+ },
+ "Fresnel K": {
+  "de": "Fresnel K",
+  "pl": "Fresnel K",
+  "ru": "Френель K"
+ },
+ "As the snow of Sakhal": {
+  "de": "Wie der Schnee von Sakhal",
+  "pl": "Jak śnieg z Sakhala",
+  "ru": "Как снег Сахала"
+ },
+ "A .paa, or a picture that is turned into one. Empty: the editor's own snow. Files outside the work drive are kept in the project. The _nohq and _smdi textures next to the one you pick are filled in below.": {
+  "de": "Eine .paa oder ein Bild, das umgewandelt wird. Leer: der eigene Schnee des Editors. Dateien außerhalb des Arbeitslaufwerks werden im Projekt aufbewahrt. Die Texturen _nohq und _smdi neben der gewählten werden unten eingetragen.",
+  "pl": "Plik .paa albo obraz, który zostanie na niego zamieniony. Puste: śnieg edytora. Pliki spoza dysku roboczego są trzymane w projekcie. Tekstury _nohq i _smdi leżące obok wybranej wpiszą się niżej same.",
+  "ru": "Файл .paa или картинка, которая будет в него преобразована. Пусто: собственный снег редактора. Файлы вне рабочего диска хранятся в проекте. Текстуры _nohq и _smdi рядом с выбранной подставятся ниже сами."
+ },
+ "The editor makes the .rvmat from these settings. Empty fields are as the snow of Sakhal has them.": {
+  "de": "Aus diesen Einstellungen macht der Editor die .rvmat. Leere Felder sind wie beim Schnee von Sakhal.",
+  "pl": "Z tych ustawień edytor tworzy plik .rvmat. Puste pola są takie jak w śniegu z Sakhala.",
+  "ru": "Из этих настроек редактор создаёт .rvmat. Пустые поля такие же, как у снега Сахала."
+ },
+ "Your .rvmat sets the relief and the shine. Clear it to set them here.": {
+  "de": "Relief und Glanz bestimmt deine .rvmat. Entferne sie, um sie hier einzustellen.",
+  "pl": "Wypukłość i połysk ustawia Twój plik .rvmat. Wyczyść go, aby ustawić je tutaj.",
+  "ru": "Рельеф и блеск задаёт ваш .rvmat. Уберите его, чтобы настроить их здесь."
  }
 }
