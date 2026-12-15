@@ -12,6 +12,7 @@ generate forests and rivers, edit the server mission, then build the map and sta
 - **Live 3D and 2D views** of the whole map with real DayZ models, textures, satellite image, water and config-driven clutter draw distance; DayZ slope and object density heatmaps, a split view, a minimap, full screen and a view in a window of its own
 - **All commands** (F1): a list you search by typing, for any command, place or model on the map
 - **Getting around**: go to a key point, a map grid square or a position, saved camera views, a ruler for lengths, climbs and areas, and the sun at any time of day
+- **Sky of the game**: the 3D view shows the clouds, far hills, haze and colours of the game's own sky, from a clear day to a storm and from sunrise to night
 - **Maps of real places**: choose a place on the Earth and a DayZ map size, and the editor downloads its satellite picture (worldwide, or open orthophotos of Poland, Czechia, Austria and the USA), heights and OpenStreetMap shapes, paints the surface mask from the picture and the shapes, places the game's buildings in the outlines of the real ones, builds the roads from the game's road pieces and adds forest, field, river and stream generators. No account or API key is needed, see [docs/real-places.md](docs/real-places.md)
 - **Terrain** sculpting brushes (with rain and landslide erosion), terrain holes (with the ground round them exported to Blender as OBJ and the finished cave or tunnel mouth put back in place), procedural terrain (including volcanic islands, fjords, sand desert and karst), hydraulic and thermal erosion, terraces, 14 built-in terrain stamps (craters, hills, mesas, bomb fields, trenches, cliffs, levees, pond basins, plus your own pictures or pieces of terrain) and non-destructive modifiers
 - **Surface painting** with a brush that can keep to ground of a chosen height, slope, wetness or distance to water and roads (the satellite brushes can too), per-tile limits that match what the game can render (up to six surfaces per tile, with excess-pixel highlighting and configurable tile fixes in Project settings) and a view that shows the surfaces as the built map will
@@ -68,7 +69,7 @@ The [editor guide](docs/guide.md) describes the window, the views and the menus,
 3. Check the DayZ and DayZ Tools folders in `Edit > Settings`.
 4. Create a new map with `File > New project` (flat ground or a real place), or use `File > Import` to bring in a Terrain Builder project.
 
-You need Windows 10 or 11 and a graphics card with OpenGL 3.3. The model library and building a map need DayZ Tools and the `P:\` drive.
+You need Windows 10 or 11 and a graphics card with Vulkan and up-to-date drivers. The model library and building a map need DayZ Tools and the `P:\` drive.
 
 ## Working on a map
 

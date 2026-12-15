@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.0
+
+### New
+
+- **The sky of the game in the 3D view.** With the game data on the work drive, the editor now draws the sky as DayZ does: the same clouds, high thin clouds, far hills and haze, read from the weather of the map's base world (Chernarus or Livonia). **Overcast** in **Lighting** goes through the cloud stages of the game, from a clear sky to a storm, and the clouds turn slowly. The height of the sun gives the colours of day, sunrise, sunset and night, and the fog on the land and the sea takes the colour of the sky.
+- **Lighting presets set the clouds too.** **Morning**, **Noon**, **Evening** and **Overcast** now change the clouds together with the sun. The **Lighting** menu tells whether the sky of the game or the simple sky is drawn.
+- **New renderer.** The views, model previews and the whole window are now drawn with Vulkan (through wgpu) instead of OpenGL.
+
+### Fixed
+
+- **Building materials look as in the game.** Roofs and cabs take the right texture, black bars, dark windows and patchy roofs are gone, and rust and dirt show at their true strength.
+- **Models seen from afar keep their materials.** Models whose last level of detail is empty, such as some sheds, no longer lose their materials.
+
+### Good to know
+
+- **The editor now needs a graphics card with Vulkan.** OpenGL 3.3 alone is no longer enough. If the editor does not start, or closes when you open a project, update the drivers of the graphics card.
+- Solid faces of models are now seen only from the front, as in the game. A wall or roof made with one side only is invisible from behind.
+- Without the game data on the work drive the editor draws its own simple sky. Base worlds whose weather cannot be read, such as Sakhal without its config on the drive, get the sky of Livonia.
+- The sky is only a preview in the editor. It does not change what Build packs into the map.
+- Projects saved in 0.9.0 still open in 0.8.3 (no project format changes).
+
 ## 0.8.3
 
 ### Performance
