@@ -263,7 +263,7 @@ pub struct LightGpu {
 }
 
 /// Map config visual parameters forwarded to the GPU renderer.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct MapConfigGpu {
     /// Distance where surface detail starts fading (`fullDetailDist` or `surface_range * 0.21`).
     pub full_detail_dist: f32,
@@ -296,6 +296,29 @@ pub struct MapConfigGpu {
     pub overcast: f32,
     pub use_env_texture: bool,
     pub use_atmosphere_texture: bool,
+    /// The sky of the game, once its pictures are loaded.
+    pub sky: Option<SkyFrame>,
+}
+
+/// A picture of the sky for the card: as the file keeps it, or decoded.
+pub struct SkyPicture {
+    pub path: String,
+    pub raw: Option<forest_core::paa::Raw>,
+    pub rgba: Option<(u32, u32, Vec<u8>)>,
+}
+
+/// The domes of the game's sky at a moment, see `dz_core::sky`.
+#[derive(Clone, Debug)]
+pub struct SkyFrame {
+    /// Atmosphere, then high clouds, clouds and hills, each of the two stages blended.
+    pub pictures: std::sync::Arc<[String; 7]>,
+    pub mix: f32,
+    /// Degrees a second.
+    pub far_cloud_turn: f32,
+    pub cloud_turn: f32,
+    pub light: dz_core::sky::SkyLight,
+    pub haze: [f32; 3],
+    pub through: f32,
 }
 
 impl Default for MapConfigGpu {
@@ -323,6 +346,7 @@ impl Default for MapConfigGpu {
             overcast: 0.2,
             use_env_texture: false,
             use_atmosphere_texture: false,
+            sky: None,
         }
     }
 }
@@ -408,6 +432,8 @@ pub(super) enum Upload {
     LootHeat { width: i32, height: i32, data: Vec<u8> },
     Layer { index: i32, size: i32, rgba: Vec<u8>, normal: Vec<u8> },
     MapConfigTextures(Box<MapConfigTexturesUpload>),
+    /// New pictures of the sky, and the names of all that stay.
+    SkyPictures(Vec<SkyPicture>, std::collections::HashSet<String>),
     Mesh(Box<MeshData>),
     ClearModels,
     DropModels(Vec<(u32, u8)>),
@@ -549,3 +575,18 @@ mod tests {
         assert!(far.iter().all(|q| q[3] >= 1.0));
     }
 }
+
+impl MapConfigGpu {
+    /// What far things fade into: the haze of the game's sky, or the plain one.
+    pub(super) fn fog_color(&self) -> [f32; 4] {
+        match &self.sky {
+            Some(s) => {
+                let c = |i: usize| dz_core::sky::tone(s.light.sky[i] * s.haze[i]);
+                [c(0), c(1), c(2), 0.0]
+            }
+            None => PLAIN_FOG,
+        }
+    }
+}
+
+pub(super) const PLAIN_FOG: [f32; 4] = [0.73, 0.79, 0.86, 0.0];

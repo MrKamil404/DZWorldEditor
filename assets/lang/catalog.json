@@ -20183,5 +20183,25 @@
   "de": "Noch keine Ausgabe.",
   "pl": "Brak komunikatów.",
   "ru": "Пока нет вывода."
+ },
+ "Sky and clouds: as in the game": {
+  "de": "Himmel und Wolken: wie im Spiel",
+  "pl": "Niebo i chmury: jak w grze",
+  "ru": "Небо и облака: как в игре"
+ },
+ "Sky and clouds: simple": {
+  "de": "Himmel und Wolken: einfach",
+  "pl": "Niebo i chmury: uproszczone",
+  "ru": "Небо и облака: упрощённые"
+ },
+ "The clouds, haze and colours of the sky come from the weather of the base world. Overcast picks the clouds, and the height of the sun the colours.": {
+  "de": "Wolken, Dunst und Farben des Himmels kommen aus dem Wetter der Basiswelt. Die Bewölkung bestimmt die Wolken, die Sonnenhöhe die Farben.",
+  "pl": "Chmury, mgiełka i kolory nieba pochodzą z pogody świata bazowego. Zachmurzenie wybiera chmury, a wysokość słońca kolory.",
+  "ru": "Облака, дымка и цвета неба берутся из погоды базового мира. Облачность выбирает облака, а высота солнца — цвета."
+ },
+ "The sky of the game needs the game data on the work drive.": {
+  "de": "Der Himmel des Spiels braucht die Spieldaten auf dem Arbeitslaufwerk.",
+  "pl": "Niebo z gry wymaga danych gry na dysku roboczym.",
+  "ru": "Для неба из игры нужны данные игры на рабочем диске."
  }
 }

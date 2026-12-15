@@ -36,6 +36,7 @@ mod render;
 mod satellite;
 mod settings;
 mod skip_lists;
+mod sky;
 mod slots;
 mod stamps_ui;
 mod surfaces_ui;

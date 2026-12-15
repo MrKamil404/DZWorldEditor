@@ -20,12 +20,12 @@ use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 use types::{
     eye_relative_wgpu, gl_to_wgpu_z, MapConfigTexturesUpload, Upload,
-    PASS_BLEND, PASS_DECAL, PASS_OPAQUE, PASS_WATER,
+    PASS_BLEND, PASS_DECAL, PASS_OPAQUE, PASS_WATER, PLAIN_FOG,
 };
 
 pub use types::{
     BrushView, Frame, IMPOSTOR_LAYERS, IMPOSTOR_SIZE, LightGpu, MapConfigGpu, MeshData,
-    ModelPreviewFrame, ObjectDraw, PATCH, RenderSnapshot, Shading, Stats, TerrainLod,
+    ModelPreviewFrame, ObjectDraw, PATCH, RenderSnapshot, Shading, SkyFrame, SkyPicture, Stats, TerrainLod,
 };
 
 /// Render target format stored in `egui_wgpu::CallbackResources` by `main.rs`.
@@ -226,6 +226,8 @@ struct ViewGpu {
     shadow_frame_bg: wgpu::BindGroup,
     impostor_bg: Option<wgpu::BindGroup>,
     sky_bg: Option<wgpu::BindGroup>,
+    /// The sky pictures `sky_bg` was made with.
+    sky_shown: Option<Arc<[String; 7]>>,
     ao_bg: Option<wgpu::BindGroup>,
     ao_bg_depth_size: [u32; 2],
     post_bg: Option<wgpu::BindGroup>,
@@ -289,6 +291,7 @@ impl ViewGpu {
             shadow_frame_bg,
             impostor_bg: None,
             sky_bg: None,
+            sky_shown: None,
             ao_bg: None,
             ao_bg_depth_size: [0, 0],
             post_bg: None,
@@ -464,6 +467,8 @@ struct GpuState {
     terrain_normal_tex: Option<Tex2d>,
     env_tex: Option<Tex2d>,
     atmosphere_tex: Option<Tex2d>,
+    /// Pictures of the game's sky by path, with their inverted channels and channel order.
+    sky_pictures: HashMap<String, (Tex2d, [f32; 4], [u32; 4])>,
     outside_sat_tex: Option<Tex2d>,
     outside_tex: Option<Tex2d>,
     outside_nopx_tex: Option<Tex2d>,
@@ -524,7 +529,7 @@ impl Renderer {
 
     pub fn reset_terrain(&mut self, h: &Heightmap) {
         self.uploads.retain(|u| {
-            matches!(u, Upload::Palette { .. } | Upload::Layer { .. } | Upload::MapConfigTextures(_))
+            matches!(u, Upload::Palette { .. } | Upload::Layer { .. } | Upload::MapConfigTextures(_) | Upload::SkyPictures(..))
         });
         self.uploads.push(Upload::ClearModels);
         self.replace_height(h);
@@ -725,6 +730,11 @@ impl Renderer {
             rgba,
             normal,
         });
+    }
+
+    /// Gives the card new pictures of the sky and drops those not in `keep`.
+    pub fn set_sky_pictures(&mut self, new: Vec<SkyPicture>, keep: std::collections::HashSet<String>) {
+        self.uploads.push(Upload::SkyPictures(new, keep));
     }
 
     pub fn set_map_config_textures(&mut self, a: &crate::models::MapConfigAssets) {
@@ -1207,6 +1217,24 @@ impl Renderer {
                         v.sky_bg = None;
                     }
                 }
+                Upload::SkyPictures(new, keep) => {
+                    let gpu = self.gpu.as_mut().unwrap();
+                    gpu.sky_pictures.retain(|name, _| keep.contains(name));
+                    for p in new {
+                        let blocks = p.raw.as_ref().filter(|_| gpu.bc_supported).and_then(|raw| upload_blocks(device, queue, &p.path, raw));
+                        let made = match (blocks, &p.rgba) {
+                            (Some((tex, inv, order, _)), _) => Some((tex, inv, order)),
+                            (None, Some((w, h, rgba))) => Some((Tex2d::from_rgba8(device, queue, &gpu.mipgen, encoder, &p.path, *w, *h, rgba, false), [0.0; 4], [0, 1, 2, 3])),
+                            (None, None) => None,
+                        };
+                        if let Some(made) = made {
+                            gpu.sky_pictures.insert(p.path, made);
+                        }
+                    }
+                    for v in gpu.views.values_mut() {
+                        v.sky_bg = None;
+                    }
+                }
                 Upload::ClearModels => {
                     let gpu = self.gpu.as_mut().unwrap();
                     gpu.models.clear();
@@ -1349,75 +1377,8 @@ impl Renderer {
 
             let mut uploaded: Option<(Arc<Tex2d>, [f32; 4], [u32; 4], usize)> = None;
             if let Some(raw) = raw {
-                if gpu.bc_supported && !raw.mips.is_empty() {
-                    let (bw, bh, _) = raw.mips[0];
-                    let block_bytes: u32 = if raw.dxt5 { 16 } else { 8 };
-                    let fmt = if raw.dxt5 {
-                        wgpu::TextureFormat::Bc3RgbaUnorm
-                    } else {
-                        wgpu::TextureFormat::Bc1RgbaUnorm
-                    };
-                    let valid_mips = bw >= 4
-                        && bh >= 4
-                        && bw % 4 == 0
-                        && bh % 4 == 0
-                        && raw.mips.iter().enumerate().all(|(lvl, (mw, mh, data))| {
-                            let ew = (bw >> lvl).max(1);
-                            let eh = (bh >> lvl).max(1);
-                            let expected = (ew.div_ceil(4) * eh.div_ceil(4) * block_bytes) as usize;
-                            *mw == ew && *mh == eh && data.len() == expected
-                        });
-                    if valid_mips {
-                        let mips = raw.mips.len() as u32;
-                        let tex = Tex2d::empty(
-                            device,
-                            name,
-                            bw,
-                            bh,
-                            fmt,
-                            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                            mips,
-                            1,
-                        );
-                        let mut total_bytes = 0usize;
-                        for (lvl, (mw, mh, data)) in raw.mips.iter().enumerate() {
-                            let pw = mw.div_ceil(4) * 4;
-                            let ph = mh.div_ceil(4) * 4;
-                            let bpr = mw.div_ceil(4) * block_bytes;
-                            queue.write_texture(
-                                wgpu::TexelCopyTextureInfo {
-                                    texture: &tex.tex,
-                                    mip_level: lvl as u32,
-                                    origin: wgpu::Origin3d::ZERO,
-                                    aspect: wgpu::TextureAspect::All,
-                                },
-                                data,
-                                wgpu::TexelCopyBufferLayout {
-                                    offset: 0,
-                                    bytes_per_row: Some(bpr),
-                                    rows_per_image: Some(mh.div_ceil(4)),
-                                },
-                                wgpu::Extent3d { width: pw, height: ph, depth_or_array_layers: 1 },
-                            );
-                            total_bytes += data.len();
-                        }
-                        let mut inv = [0.0f32; 4];
-                        let mut swz = [0u32, 1, 2, 3];
-                        for (target, channel) in [(1, 0), (2, 1), (3, 2), (0, 3)] {
-                            let source = raw.swizzle[target];
-                            swz[channel] = match source {
-                                0 | 4 => 3, // A
-                                1 | 5 => 0, // R
-                                2 | 6 => 1, // G
-                                3 | 7 => 2, // B
-                                _ => 4,     // 1.0
-                            };
-                            if (4..8).contains(&source) {
-                                inv[channel] = 1.0;
-                            }
-                        }
-                        uploaded = Some((Arc::new(tex), inv, swz, total_bytes));
-                    }
+                if gpu.bc_supported {
+                    uploaded = upload_blocks(device, queue, name, raw).map(|(tex, inv, swz, bytes)| (Arc::new(tex), inv, swz, bytes));
                 }
             }
 
@@ -1759,6 +1720,7 @@ impl Renderer {
                 gpu.shadow_drawn = Some(ptr);
                 let light_wgpu = gl_to_wgpu_z(light);
                 let shadow_frame_u = MeshFrameUniforms {
+                    fog_color: PLAIN_FOG,
                     vp: light_wgpu,
                     light: light_wgpu,
                     cam_cell: [0.0, 0.0, 0.0, gpu.cell],
@@ -1864,6 +1826,7 @@ impl Renderer {
                 has_atmo as f32,
                 has_env as f32,
             ],
+            ..SkyUniforms::of(mc.sky.as_ref(), &gpu.sky_pictures, f.time)
         };
         queue.write_buffer(&view_gpu.sky_u, 0, bytemuck::bytes_of(&sky_u));
 
@@ -1886,6 +1849,7 @@ impl Renderer {
             f.ranges[i * 4 + 3],
         ]);
         let terrain_u = TerrainUniforms {
+            fog_color: mc.fog_color(),
             vp,
             light: light_wgpu,
             cam_cell: [cam[0], cam[1], cam[2], gpu.cell],
@@ -1934,6 +1898,7 @@ impl Renderer {
         let draw_outside = mc.outside_enabled && matches!(f.shading, Shading::Lit | Shading::Satellite);
         if draw_outside {
             let outside_u = OutsideUniforms {
+                fog_color: mc.fog_color(),
                 vp,
                 cam_cell: [cam[0], cam[1], cam[2], gpu.cell],
                 eye_world: [v.eye[0], v.eye[1], v.eye[2], f.world],
@@ -1956,6 +1921,7 @@ impl Renderer {
 
         // Upload MeshFrameUniforms + instance buffers + dynamic draw uniforms.
         let mesh_frame_u = MeshFrameUniforms {
+            fog_color: mc.fog_color(),
             vp,
             light: light_wgpu,
             cam_cell: [cam[0], cam[1], cam[2], gpu.cell],
@@ -2039,6 +2005,7 @@ impl Renderer {
                 64,
             );
             let imp_u = ImpostorUniforms {
+                fog_color: mc.fog_color(),
                 vp,
                 cam_fog: [cam[0], cam[1], cam[2], l.fog],
                 right_haze: [v.right[0], v.right[1], v.right[2], mc.haze_dist_coef],
@@ -2061,6 +2028,7 @@ impl Renderer {
             );
         if draw_sea {
             let water_u = WaterUniforms {
+                fog_color: mc.fog_color(),
                 vp,
                 cam_cell: [cam[0], cam[1], cam[2], gpu.cell],
                 eye_sea: [v.eye[0], v.eye[1], v.eye[2], f.sea],
@@ -2179,6 +2147,8 @@ impl Renderer {
             &gpu.impostors,
             gpu.atmosphere_tex.as_ref().unwrap_or(&gpu.fallback_gray),
             gpu.env_tex.as_ref().unwrap_or(&gpu.fallback_gray),
+            &gpu.sky_pictures,
+            f.map_config.sky.as_ref().map(|s| &s.pictures),
         );
 
         // 3. Main 3D RenderPass into `view_gpu.target`.
@@ -2513,10 +2483,12 @@ impl Renderer {
             u_stars: [f.view.up[0], f.view.up[1], f.view.up[2], 0.0],
             sun_overcast: [sun[0], sun[1], sun[2], 0.15],
             t_flags: [f.view.tan_half_fov * f.view.aspect, f.view.tan_half_fov, 0.0, 0.0],
+            ..SkyUniforms::of(None, &gpu.sky_pictures, 0.0)
         };
         queue.write_buffer(&view_gpu.sky_u, 0, bytemuck::bytes_of(&sky_u));
 
         let mesh_frame_u = MeshFrameUniforms {
+            fog_color: PLAIN_FOG,
             vp: vp_wgpu,
             light: vp_wgpu,
             cam_cell: [0.0, 0.0, 0.0, gpu.cell.max(1.0)],
@@ -2627,6 +2599,8 @@ impl Renderer {
             &gpu.impostors,
             gpu.atmosphere_tex.as_ref().unwrap_or(&gpu.fallback_gray),
             gpu.env_tex.as_ref().unwrap_or(&gpu.fallback_gray),
+            &gpu.sky_pictures,
+            None,
         );
 
         let target = view_gpu.target.as_ref().unwrap();
@@ -2793,6 +2767,105 @@ fn upload_r8_linear(
     *slot = Some(tex);
 }
 
+impl SkyUniforms {
+    /// The part that draws the game's sky, off without one. A missing picture is see-through.
+    fn of(sky: Option<&SkyFrame>, pictures: &HashMap<String, (Tex2d, [f32; 4], [u32; 4])>, time: f32) -> Self {
+        let mut u = <Self as bytemuck::Zeroable>::zeroed();
+        let Some(s) = sky.filter(|s| pictures.contains_key(&s.pictures[0])) else { return u };
+        let turn = |speed: f32| (time * speed / 360.0).fract();
+        u.game = [1.0, s.mix, turn(s.far_cloud_turn), turn(s.cloud_turn)];
+        let l = &s.light;
+        u.light_sky = [l.sky[0], l.sky[1], l.sky[2], s.through];
+        u.light_sun = [l.around_sun[0], l.around_sun[1], l.around_sun[2], 0.0];
+        u.light_haze = [l.sky[0] * s.haze[0], l.sky[1] * s.haze[1], l.sky[2] * s.haze[2], 0.0];
+        for (i, name) in s.pictures.iter().enumerate() {
+            match pictures.get(name) {
+                Some((_, inv, order)) => (u.inverted[i], u.order[i]) = (*inv, *order),
+                // Channel 4 is one, so inverted it is nothing at all.
+                None => (u.inverted[i], u.order[i]) = ([1.0; 4], [4; 4]),
+            }
+        }
+        u
+    }
+}
+
+/// Gives the card a texture as its file keeps it. Also where its colours are: which are stored
+/// inverted, and the stored channel of R, G, B and A (4 is one); and its size in bytes.
+fn upload_blocks(device: &wgpu::Device, queue: &wgpu::Queue, name: &str, raw: &forest_core::paa::Raw) -> Option<(Tex2d, [f32; 4], [u32; 4], usize)> {
+    if raw.mips.is_empty() {
+        return None;
+    }
+    let (bw, bh, _) = raw.mips[0];
+    let block_bytes: u32 = if raw.dxt5 { 16 } else { 8 };
+    let fmt = if raw.dxt5 {
+        wgpu::TextureFormat::Bc3RgbaUnorm
+    } else {
+        wgpu::TextureFormat::Bc1RgbaUnorm
+    };
+    let valid_mips = bw >= 4
+        && bh >= 4
+        && bw % 4 == 0
+        && bh % 4 == 0
+        && raw.mips.iter().enumerate().all(|(lvl, (mw, mh, data))| {
+            let ew = (bw >> lvl).max(1);
+            let eh = (bh >> lvl).max(1);
+            let expected = (ew.div_ceil(4) * eh.div_ceil(4) * block_bytes) as usize;
+            *mw == ew && *mh == eh && data.len() == expected
+        });
+    if !valid_mips {
+        return None;
+    }
+    let mips = raw.mips.len() as u32;
+    let tex = Tex2d::empty(
+        device,
+        name,
+        bw,
+        bh,
+        fmt,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        mips,
+        1,
+    );
+    let mut total_bytes = 0usize;
+    for (lvl, (mw, mh, data)) in raw.mips.iter().enumerate() {
+        let pw = mw.div_ceil(4) * 4;
+        let ph = mh.div_ceil(4) * 4;
+        let bpr = mw.div_ceil(4) * block_bytes;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex.tex,
+                mip_level: lvl as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(bpr),
+                rows_per_image: Some(mh.div_ceil(4)),
+            },
+            wgpu::Extent3d { width: pw, height: ph, depth_or_array_layers: 1 },
+        );
+        total_bytes += data.len();
+    }
+    let mut inv = [0.0f32; 4];
+    let mut swz = [0u32, 1, 2, 3];
+    for (target, channel) in [(1, 0), (2, 1), (3, 2), (0, 3)] {
+        let source = raw.swizzle[target];
+        swz[channel] = match source {
+            0 | 4 => 3, // A
+            1 | 5 => 0, // R
+            2 | 6 => 1, // G
+            3 | 7 => 2, // B
+            _ => 4,     // 1.0
+        };
+        if (4..8).contains(&source) {
+            inv[channel] = 1.0;
+        }
+    }
+    Some((tex, inv, swz, total_bytes))
+}
+
 fn ensure_target(device: &wgpu::Device, slot: &mut Option<Target>, size: [u32; 2]) {
     if slot.as_ref().is_some_and(|t| t.size == size) {
         return;
@@ -2848,6 +2921,8 @@ fn ensure_view_frame_bgs(
     impostors: &Tex2d,
     atmo: &Tex2d,
     env: &Tex2d,
+    sky_pictures: &HashMap<String, (Tex2d, [f32; 4], [u32; 4])>,
+    sky: Option<&Arc<[String; 7]>>,
 ) {
     if view.terrain_frame_bg.is_none() {
         view.terrain_frame_bg = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2907,7 +2982,20 @@ fn ensure_view_frame_bgs(
             ],
         }));
     }
+    let same = match (&view.sky_shown, sky) {
+        (Some(a), Some(b)) => a == b,
+        (None, None) => true,
+        _ => false,
+    };
+    if !same {
+        view.sky_bg = None;
+        view.sky_shown = sky.cloned();
+    }
     if view.sky_bg.is_none() {
+        let picture = |i: usize| {
+            let tex = sky.and_then(|names| sky_pictures.get(&names[i])).map_or(&atmo.view, |p| &p.0.view);
+            wgpu::BindGroupEntry { binding: 5 + i as u32, resource: wgpu::BindingResource::TextureView(tex) }
+        };
         view.sky_bg = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sky_bg"),
             layout: &layouts.sky,
@@ -2917,6 +3005,7 @@ fn ensure_view_frame_bgs(
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&samplers.linear_repeat) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&atmo.view) },
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&env.view) },
+                picture(0), picture(1), picture(2), picture(3), picture(4), picture(5), picture(6),
             ],
         }));
     }
@@ -3098,6 +3187,13 @@ impl GpuState {
                 bgl_entry_sampler(2, frag, wgpu::SamplerBindingType::Filtering),
                 bgl_entry_tex(3, frag, f_filt, d2),
                 bgl_entry_tex(4, frag, f_filt, d2),
+                bgl_entry_tex(5, frag, f_filt, d2),
+                bgl_entry_tex(6, frag, f_filt, d2),
+                bgl_entry_tex(7, frag, f_filt, d2),
+                bgl_entry_tex(8, frag, f_filt, d2),
+                bgl_entry_tex(9, frag, f_filt, d2),
+                bgl_entry_tex(10, frag, f_filt, d2),
+                bgl_entry_tex(11, frag, f_filt, d2),
             ],
         });
         let ao_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -3858,6 +3954,7 @@ impl GpuState {
             terrain_normal_tex: None,
             env_tex: None,
             atmosphere_tex: None,
+            sky_pictures: HashMap::new(),
             outside_sat_tex: None,
             outside_tex: None,
             outside_nopx_tex: None,

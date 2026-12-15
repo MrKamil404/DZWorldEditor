@@ -42,6 +42,8 @@ pub(super) struct TerrainUniforms {
     pub flags3: [i32; 4],
     /// 20 LOD range floats packed into 5 vec4s.
     pub range: [[f32; 4]; 5],
+    /// xyz = colour far things fade into
+    pub fog_color: [f32; 4],
 }
 
 #[repr(C)]
@@ -68,6 +70,8 @@ pub(super) struct OutsideUniforms {
     pub params2: [f32; 4],
     /// x = mode, y = has_outside_sat, z = has_outside_tex, w = has_outside_nopx
     pub flags: [i32; 4],
+    /// xyz = colour far things fade into
+    pub fog_color: [f32; 4],
 }
 
 #[repr(C)]
@@ -100,6 +104,8 @@ pub(super) struct WaterUniforms {
     pub wave2: [f32; 4],
     /// x = wave_octaves, y = has_env, z = 0, w = 0
     pub flags: [i32; 4],
+    /// xyz = colour far things fade into
+    pub fog_color: [f32; 4],
 }
 
 #[repr(C)]
@@ -129,6 +135,8 @@ pub(super) struct MeshFrameUniforms {
     pub wave1: [f32; 4],
     /// x = ortho, y = has_shadow, z = has_env, w = wave_octaves
     pub flags: [i32; 4],
+    /// xyz = colour far things fade into
+    pub fog_color: [f32; 4],
 }
 
 /// Per-draw dynamic uniform block (256-byte aligned for WGPU dynamic uniform offsets).
@@ -178,6 +186,8 @@ pub(super) struct ImpostorUniforms {
     pub amb_sea: [f32; 4],
     /// x = exposure, yzw = 0
     pub exposure: [f32; 4],
+    /// xyz = colour far things fade into
+    pub fog_color: [f32; 4],
 }
 
 #[repr(C)]
@@ -193,6 +203,17 @@ pub(super) struct SkyUniforms {
     pub sun_overcast: [f32; 4],
     /// xy = t, z = has_atmo, w = has_env
     pub t_flags: [f32; 4],
+    /// x = the game's sky is on, y = blend of the two stages, zw = turn of the high and low clouds
+    pub game: [f32; 4],
+    /// xyz = light of the clouds, w = sun through the clouds
+    pub light_sky: [f32; 4],
+    /// xyz = light around the sun
+    pub light_sun: [f32; 4],
+    /// xyz = light of the haze
+    pub light_haze: [f32; 4],
+    /// Which stored channel holds R, G, B, A of each picture, and 1 where it is inverted.
+    pub order: [[u32; 4]; 7],
+    pub inverted: [[f32; 4]; 7],
 }
 
 #[repr(C)]
@@ -242,7 +263,7 @@ fn sampleHeightTexel(tex: texture_2d<f32>, t: vec2<f32>, size: vec2<f32>) -> f32
 "#;
 
 const WATER_WGSL: &str = r#"
-fn environment(d: vec3<f32>, sun_y: f32, has_env: i32, env_tex: texture_2d<f32>, s_env: sampler) -> vec3<f32> {
+fn environment(d: vec3<f32>, sun_y: f32, has_env: i32, env_tex: texture_2d<f32>, s_env: sampler, fog_color: vec3<f32>) -> vec3<f32> {
     let day = smoothstep(-0.12, 0.3, sun_y);
     let euv = vec2<f32>(atan2(d.x, d.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(d.y, -1.0, 1.0)) / 3.14159265);
     let sampled_env = textureSampleLevel(env_tex, s_env, euv, 0.0).rgb * mix(0.16, 1.0, day);
@@ -252,7 +273,7 @@ fn environment(d: vec3<f32>, sun_y: f32, has_env: i32, env_tex: texture_2d<f32>,
     if (d.y < 0.0) {
         return mix(vec3<f32>(0.03, 0.04, 0.05), vec3<f32>(0.22, 0.24, 0.18), day);
     }
-    let sky = mix(vec3<f32>(0.73, 0.79, 0.86), vec3<f32>(0.38, 0.53, 0.74), pow(d.y, 0.55));
+    let sky = fog_color * mix(vec3<f32>(1.0), vec3<f32>(0.52, 0.67, 0.86), pow(d.y, 0.55));
     return mix(vec3<f32>(0.09, 0.11, 0.2), sky, day);
 }
 
@@ -298,7 +319,7 @@ fn shadeWater(
     fog: f32, haze_dist: f32, haze_fog: f32, vol_fog_offset: f32, fog_sea: f32,
     wave_amp: f32, wave_freq: f32, wave_octaves: i32, wave_persist: f32,
     water_deep: vec3<f32>, foam_color: vec3<f32>, water_sun_pow: f32, water_sun_inf: f32, water_grey: f32,
-    has_env: i32, env_tex: texture_2d<f32>, s_env: sampler,
+    has_env: i32, env_tex: texture_2d<f32>, s_env: sampler, fog_color: vec3<f32>,
 ) -> vec4<f32> {
     let dist = distance(wp, eye);
     let V = normalize(eye - wp);
@@ -311,7 +332,7 @@ fn shadeWater(
     let path = max(depth, 0.0) * (1.0 + 1.0 / max(V.y, 0.1));
     let T = exp(-path * 2.5 / max(clear, 0.1));
     let r = reflect(-V, N);
-    let refl = environment(vec3<f32>(r.x, abs(r.y), r.z), sun.y, has_env, env_tex, s_env) * vec3<f32>(0.9, 0.94, 0.97);
+    let refl = environment(vec3<f32>(r.x, abs(r.y), r.z), sun.y, has_env, env_tex, s_env, fog_color) * vec3<f32>(0.9, 0.94, 0.97);
     let H = normalize(V + sun);
     let spec = sun_col * pow(max(dot(N, H), 0.0), max(water_sun_pow, 4.0)) * water_sun_inf * step(0.0, sun.y);
     var c = scatter * (1.0 - T) * (1.0 - f) + refl * f + spec;
@@ -324,7 +345,7 @@ fn shadeWater(
         c = mix(vec3<f32>(luma), c, clamp(water_grey, 0.0, 1.0));
     }
     let k = fogFactor(wp, dist, fog, haze_dist, haze_fog, vol_fog_offset, fog_sea);
-    c = mix(c, vec3<f32>(0.73, 0.79, 0.86) * max(a, 1e-3), k);
+    c = mix(c, fog_color * max(a, 1e-3), k);
     a = mix(a, 1.0, k);
     return vec4<f32>(c / max(a, 1e-3) * exposure, clamp(a, 0.0, 1.0));
 }
@@ -364,6 +385,7 @@ struct TerrainUniforms {
     flags2: vec4<i32>,
     flags3: vec4<i32>,
     range: array<vec4<f32>, 5>,
+    fog_color: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: TerrainUniforms;
@@ -844,7 +866,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         col = mix(col, u.brush_color.rgb, max(max(ring, inner * 0.5), fill));
     }
     if (ortho == 0 && mode <= 1) {
-        col = mix(col, vec3<f32>(0.73, 0.79, 0.86), fogFactor(v_world, dist, fog_val, haze_dist, haze_fog, vol_fog_offset, fog_sea));
+        col = mix(col, u.fog_color.xyz, fogFactor(v_world, dist, fog_val, haze_dist, haze_fog, vol_fog_offset, fog_sea));
     }
     if (mode <= 1) {
         col = tone(col * exposure);
@@ -871,6 +893,7 @@ struct OutsideUniforms {
     params1: vec4<f32>,
     params2: vec4<f32>,
     flags: vec4<i32>,
+    fog_color: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: OutsideUniforms;
@@ -998,13 +1021,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let S = pow(max(sky + u.sun_col_haze.xyz, vec3<f32>(0.0)), vec3<f32>(2.2)) - A;
         var col = pow(max(pow(max(alb, vec3<f32>(0.0)), vec3<f32>(2.2)) * (A + S * max(dot(bn, u.sun_fog.xyz), 0.0)), vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
         if (!ortho) {
-            col = mix(col, vec3<f32>(0.73, 0.79, 0.86), fogFactor(v_world, dist, u.sun_fog.w, u.sun_col_haze.w, u.amb_haze.w, u.size_fog.z, u.size_fog.w));
+            col = mix(col, u.fog_color.xyz, fogFactor(v_world, dist, u.sun_fog.w, u.sun_col_haze.w, u.amb_haze.w, u.size_fog.z, u.size_fog.w));
         }
         return vec4<f32>(tone(col * exposure), 1.0);
     } else {
         var col = sat;
         if (!ortho) {
-            col = mix(col, vec3<f32>(0.73, 0.79, 0.86), fogFactor(v_world, dist, u.sun_fog.w, u.sun_col_haze.w, u.amb_haze.w, u.size_fog.z, u.size_fog.w));
+            col = mix(col, u.fog_color.xyz, fogFactor(v_world, dist, u.sun_fog.w, u.sun_col_haze.w, u.amb_haze.w, u.size_fog.z, u.size_fog.w));
         }
         return vec4<f32>(tone(col * exposure), 1.0);
     }
@@ -1032,6 +1055,7 @@ struct WaterUniforms {
     wave1: vec4<f32>,
     wave2: vec4<f32>,
     flags: vec4<i32>,
+    fog_color: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: WaterUniforms;
@@ -1080,7 +1104,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         u.sun_fog.w, u.sun_col_haze.w, u.amb_haze.w, u.water_deep_fog.w, u.foam_col_fog.w,
         u.wave0.z, u.wave0.w, u.flags.x, u.wave1.x,
         u.water_deep_fog.xyz, u.foam_col_fog.xyz, u.wave1.y, u.wave1.z, u.wave1.w,
-        u.flags.y, u_env_tex, s_env,
+        u.flags.y, u_env_tex, s_env, u.fog_color.xyz,
     );
 }
 "#
@@ -1102,6 +1126,7 @@ struct MeshFrameUniforms {
     wave0: vec4<f32>,
     wave1: vec4<f32>,
     flags: vec4<i32>,
+    fog_color: vec4<f32>,
 };
 
 struct MeshDrawUniforms {
@@ -1348,7 +1373,7 @@ fn fs_main(in: MeshVsOut, @builtin(front_facing) ccw: bool) -> @location(0) vec4
             fog, haze_dist, haze_fog, u.water_deep_fog.w, u.foam_col_fog.w,
             u.wave0.x, u.wave0.y, u.flags.w, u.wave0.z,
             u.water_deep_fog.xyz, u.foam_col_fog.xyz, u.wave0.w, u.wave1.x, u.wave1.y,
-            u.flags.z, u_env_tex, s_env,
+            u.flags.z, u_env_tex, s_env, u.fog_color.xyz,
         );
         let wt = textureSampleLevel(u_tex, s_tex, v_world.xz / 18.0, 0.0);
         if (d.pond_fx_alpha_clip.y > 0.001 && textured != 0) {
@@ -1503,7 +1528,7 @@ fn fs_main(in: MeshVsOut, @builtin(front_facing) ccw: bool) -> @location(0) vec4
         lit += S * spec * focus * pow(max(dot(N, H), 0.0), gloss) * sh * step(0.0, dot(N, sun));
         let f = m.top_f0.w + (1.0 - m.top_f0.w) * pow(1.0 - max(dot(N, V), 0.0), 5.0);
         let sm = clamp(smoothness, 0.0, 1.0);
-        let env = lin(environment(normalize(mix(reflect(-V, N), N, (1.0 - sm) * 0.6)), sun.y, u.flags.z, u_env_tex, s_env));
+        let env = lin(environment(normalize(mix(reflect(-V, N), N, (1.0 - sm) * 0.6)), sun.y, u.flags.z, u_env_tex, s_env, u.fog_color.xyz));
         if (mode == 5) {
             lit = mix(lit, env, f);
             alpha = max(c.a, f);
@@ -1514,7 +1539,7 @@ fn fs_main(in: MeshVsOut, @builtin(front_facing) ccw: bool) -> @location(0) vec4
     if (in.v_tint.a >= 0.99) {
         lit = mix(lit, lin(in.v_tint.rgb), 0.55);
     }
-    let shown = mix(pow(max(lit, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)), vec3<f32>(0.73, 0.79, 0.86), fogFactor(v_world, dist, fog, haze_dist, haze_fog, u.water_deep_fog.w, u.foam_col_fog.w));
+    let shown = mix(pow(max(lit, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)), u.fog_color.xyz, fogFactor(v_world, dist, fog, haze_dist, haze_fog, u.water_deep_fog.w, u.foam_col_fog.w));
     return vec4<f32>(tone(shown * exposure), select(alpha, 1.0, in.v_tint.a >= 0.99));
 }
 "#
@@ -1584,6 +1609,7 @@ struct ImpostorUniforms {
     sun_col_vol: vec4<f32>,
     amb_sea: vec4<f32>,
     exposure: vec4<f32>,
+    fog_color: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: ImpostorUniforms;
@@ -1628,7 +1654,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let lit = lin(c.rgb) * (A * 0.85 + S * 0.42);
     let dist = distance(in.v_world, u.eye_haze.xyz);
     let ff = fogFactor(in.v_world, dist, u.cam_fog.w, u.right_haze.w, u.eye_haze.w, u.sun_col_vol.w, u.amb_sea.w);
-    let e = mix(pow(max(lit, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)), vec3<f32>(0.73, 0.79, 0.86), ff) * u.exposure.x;
+    let e = mix(pow(max(lit, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)), u.fog_color.xyz, ff) * u.exposure.x;
     let over = max(e - vec3<f32>(0.7), vec3<f32>(0.0));
     return vec4<f32>(min(e, vec3<f32>(0.7)) + 0.3 * (vec3<f32>(1.0) - exp(-over / 0.3)), 1.0);
 }
@@ -1643,6 +1669,12 @@ struct SkyUniforms {
     u_stars: vec4<f32>,
     sun_overcast: vec4<f32>,
     t_flags: vec4<f32>,
+    game: vec4<f32>,
+    light_sky: vec4<f32>,
+    light_sun: vec4<f32>,
+    light_haze: vec4<f32>,
+    order: array<vec4<u32>, 7>,
+    inverted: array<vec4<f32>, 7>,
 };
 
 @group(0) @binding(0) var<uniform> u: SkyUniforms;
@@ -1650,6 +1682,14 @@ struct SkyUniforms {
 @group(0) @binding(2) var s_repeat: sampler;
 @group(0) @binding(3) var u_atmo_tex: texture_2d<f32>;
 @group(0) @binding(4) var u_env_tex: texture_2d<f32>;
+// The domes of the game's sky: atmosphere, high clouds, clouds and hills of two stages.
+@group(0) @binding(5) var u_air: texture_2d<f32>;
+@group(0) @binding(6) var u_far_a: texture_2d<f32>;
+@group(0) @binding(7) var u_far_b: texture_2d<f32>;
+@group(0) @binding(8) var u_cloud_a: texture_2d<f32>;
+@group(0) @binding(9) var u_cloud_b: texture_2d<f32>;
+@group(0) @binding(10) var u_hills_a: texture_2d<f32>;
+@group(0) @binding(11) var u_hills_b: texture_2d<f32>;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -1705,6 +1745,72 @@ fn fbm(p_in: vec2<f32>) -> f32 {
     return v;
 }
 
+fn starLight(d: vec3<f32>) -> vec3<f32> {
+    let sc = floor((d.xz / (d.y + 0.25)) * 180.0);
+    let star = step(0.9945, hash(sc)) * (0.4 + 0.6 * hash(sc + vec2<f32>(41.3, 19.7)));
+    return vec3<f32>(0.88, 0.92, 1.0) * star * 3.2 * smoothstep(0.02, 0.25, d.y);
+}
+
+fn channel(c: vec4<f32>, i: u32) -> f32 {
+    if (i == 0u) { return c.r; }
+    if (i == 1u) { return c.g; }
+    if (i == 2u) { return c.b; }
+    if (i == 3u) { return c.a; }
+    return 1.0;
+}
+
+fn picture(tex: texture_2d<f32>, i: i32, uv: vec2<f32>) -> vec4<f32> {
+    // Round the compass it goes on, up and down it stops at the edge.
+    let half_texel = 0.5 / f32(textureDimensions(tex).y);
+    let at = vec2<f32>(uv.x, clamp(uv.y, half_texel, 1.0 - half_texel));
+    let c = textureSampleLevel(tex, s_repeat, at, 0.0);
+    let o = u.order[i];
+    let v = vec4<f32>(channel(c, o.x), channel(c, o.y), channel(c, o.z), channel(c, o.w));
+    return mix(v, vec4<f32>(1.0) - v, u.inverted[i]);
+}
+
+// The sky as the game draws it; `dz_core::sky` tells where the formulas come from.
+fn gameSky(d: vec3<f32>, sun: vec3<f32>, stars: f32) -> vec3<f32> {
+    let height = degrees(asin(clamp(d.y, -1.0, 1.0)));
+    let round = atan2(d.x, d.z) / 6.2831853;
+    let v = 1.0 - height / 90.0 * 0.9938 - 0.0034;
+    let air = picture(u_air, 0, vec2<f32>(round, v)).rgb;
+    let far_uv = vec2<f32>(round - u.game.z, v);
+    let high = mix(picture(u_far_a, 1, far_uv), picture(u_far_b, 2, far_uv), u.game.y);
+    let cloud_uv = vec2<f32>(round - u.game.w, v);
+    let cloud = mix(picture(u_cloud_a, 3, cloud_uv), picture(u_cloud_b, 4, cloud_uv), u.game.y);
+
+    // The colours of a low sun rise well above it.
+    let sun_height = max(asin(clamp(sun.y, -1.0, 1.0)), radians(18.0));
+    let flat_sun = normalize(sun.xz + vec2<f32>(1e-5, 0.0));
+    let glow_at = vec3<f32>(flat_sun.x * cos(sun_height), sin(sun_height), flat_sun.y * cos(sun_height));
+    let away = degrees(acos(clamp(dot(d, glow_at), -1.0, 1.0))) / 31.0;
+    let light = mix(u.light_sky.xyz, u.light_sun.xyz, exp(-away * away));
+
+    var c = mix(air, high.rgb, high.a) * light;
+    c = mix(c, cloud.rgb * u.light_sky.xyz, cloud.a);
+
+    // The sun and its bloom.
+    let off = degrees(acos(clamp(dot(d, sun), -1.0, 1.0)));
+    let disc = 12.0 * exp(-off * off / 45.0) + 1.2 * exp(-off / 7.0);
+    let open = u.light_sky.w * (1.0 - 0.75 * cloud.a) * smoothstep(-0.03, 0.03, sun.y);
+    c += normalize(u.light_sun.xyz + vec3<f32>(1e-4)) * disc * open;
+
+    // Far hills stand on the horizon dome, and the haze lies over their feet.
+    let hills_v = 1.0 - min(0.003 + (height + 0.38) * 0.0186, d.y + 0.0235 * (1.0 - height / 70.0));
+    let hills_uv = vec2<f32>(round, hills_v);
+    let hills = mix(picture(u_hills_a, 5, hills_uv), picture(u_hills_b, 6, hills_uv), u.game.y);
+    c = mix(c, hills.rgb * u.light_sky.xyz, hills.a);
+    c = mix(c, u.light_haze.xyz, 1.0 - smoothstep(0.0, 2.5, height));
+
+    var shown = pow(vec3<f32>(1.0) - exp(-max(c, vec3<f32>(0.0))), vec3<f32>(0.53));
+    let night = 1.0 - smoothstep(-0.2, -0.05, sun.y);
+    if (stars > 0.001 && night > 0.01 && d.y > 0.02) {
+        shown += starLight(d) * stars * night * (1.0 - cloud.a) * (1.0 - high.a);
+    }
+    return shown;
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let sun = u.sun_overcast.xyz;
@@ -1713,6 +1819,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let time = u.r_time.w;
     let stars = u.u_stars.w;
     let d = normalize(u.f_exp.xyz + u.r_time.xyz * in.ndc.x * u.t_flags.x + u.u_stars.xyz * in.ndc.y * u.t_flags.y);
+    if (u.game.x != 0.0) {
+        return vec4<f32>(gameSky(d, sun, stars) * exposure, 1.0);
+    }
     let h = clamp(d.y, -0.05, 1.0);
     var c = mix(vec3<f32>(0.73, 0.79, 0.86), vec3<f32>(0.38, 0.53, 0.74), pow(max(h, 0.0), 0.55));
     let day = smoothstep(-0.12, 0.3, sun.y);
@@ -1738,11 +1847,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
     let night = 1.0 - smoothstep(-0.14, 0.06, sun.y);
     if (stars > 0.001 && night > 0.01 && d.y > 0.02) {
-        let sc = floor((d.xz / (d.y + 0.25)) * 180.0);
-        let r1 = hash(sc);
-        let r2 = hash(sc + vec2<f32>(41.3, 19.7));
-        let star = step(0.9945, r1) * (0.4 + 0.6 * r2);
-        c += vec3<f32>(0.88, 0.92, 1.0) * star * stars * 3.2 * night * (1.0 - cloud_mask) * smoothstep(0.02, 0.25, d.y);
+        c += starLight(d) * stars * night * (1.0 - cloud_mask);
     }
     let s = max(dot(d, sun), 0.0);
     c += vec3<f32>(1.0, 0.9, 0.75) * (pow(s, 400.0) * 1.2 + pow(s, 12.0) * 0.08) * (1.0 - cloud_mask * 0.85);
