@@ -526,11 +526,31 @@ pub(super) fn eye_relative_wgpu(vp: &[f32; 16], eye: [f32; 3]) -> Option<([f32; 
     Some((m.map(|v| v as f32), inv.map(|v| v as f32)))
 }
 
+/// How ambient occlusion looks at a level of the settings, told by its samples: how far it reaches
+/// (times the plain 0.25-1.5 m), the most it darkens, and how fast it gets there. More samples alone
+/// only make the same shade less grainy, and the blur hides the grain anyway.
+pub(super) fn ao_look(samples: u32) -> [f32; 4] {
+    match samples {
+        0..=9 => [1.0, 0.6, 1.0, 0.0],
+        10..=15 => [2.0, 0.7, 1.6, 0.0],
+        _ => [3.5, 0.8, 2.4, 0.0],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::camera::Camera;
     use eframe::egui::{pos2, vec2};
+
+    #[test]
+    fn each_level_of_ambient_occlusion_shades_more() {
+        let [low, medium, high] = [8, 12, 20].map(ao_look);
+        for k in 0..3 {
+            assert!(low[k] < medium[k] && medium[k] < high[k], "{k}");
+        }
+        assert!(high[1] < 1.0, "never fully black");
+    }
 
     fn hm() -> Heightmap {
         let mut h = Heightmap::new(2048, 2048, 6.0, 50.0);

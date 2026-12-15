@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 use types::{
-    eye_relative_wgpu, gl_to_wgpu_z, MapConfigTexturesUpload, Upload,
+    ao_look, eye_relative_wgpu, gl_to_wgpu_z, MapConfigTexturesUpload, Upload,
     PASS_BLEND, PASS_DECAL, PASS_OPAQUE, PASS_WATER, PLAIN_FOG,
 };
 
@@ -2355,6 +2355,7 @@ impl Renderer {
                 inv,
                 proj,
                 texel_ao: [1.0 / t_size[0] as f32, 1.0 / t_size[1] as f32, f.ao.min(32) as f32, 0.0],
+                look: ao_look(f.ao),
             };
             queue.write_buffer(&view_gpu.ao_u, 0, bytemuck::bytes_of(&ao_u));
             if view_gpu.ao_bg.is_none() || view_gpu.ao_bg_depth_size != t_size {
@@ -2404,7 +2405,7 @@ impl Renderer {
             params: [
                 occ_size.is_some() as i32 as f32,
                 (f.smoothing > 0) as i32 as f32,
-                0.75,
+                0.4,
                 0.0,
             ],
         };
@@ -3423,7 +3424,8 @@ impl GpuState {
             bind_group_layouts: &[&layouts.mesh_frame, &layouts.mesh_tex, &layouts.mesh_draw, &layouts.mesh_mat],
             push_constant_ranges: &[],
         });
-        let make_mesh_pipe = |label, write_z, blend, bias| {
+        let make_mesh_pipe = |label, write_z, blend: Option<wgpu::BlendState>, bias| {
+            let constants = HashMap::from([("marks_leaves".to_string(), blend.is_none() as u8 as f64)]);
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&mesh_pl),
@@ -3437,7 +3439,7 @@ impl GpuState {
                     module: &mesh_mod,
                     entry_point: Some("fs_main"),
                     targets: &[rgba_target(blend)],
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() },
                 }),
                 primitive: Default::default(),
                 depth_stencil: depth_rw(write_z, wgpu::CompareFunction::LessEqual, bias),

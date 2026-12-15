@@ -6671,6 +6671,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             app.settings.lighting.elevation = nums[1];
         }
         // The share of cloud in the sky, 0 to 1.
+        // ao n: ambient occlusion, as in the settings (0 off, 8 low, 12 medium, 20 high).
+        "ao" if nums.len() == 1 => app.settings.ambient_occlusion = nums[0] as u32,
         "overcast" if nums.len() == 1 => app.overcast = nums[0],
         "shadowrange" if nums.len() == 1 => app.settings.lighting.shadow_range = nums[0],
         "lang" => app.sync_language(&arg),
