@@ -20,6 +20,7 @@
 
 - **Building materials look as in the game.** Roofs and cabs take the right texture, black bars, dark windows and patchy roofs are gone, and walls, roofs and cars have the colours, rust and dirt they have in the game, also when buildings are drawn on the satellite map.
 - **Models seen from afar keep their materials.** Models whose last level of detail is empty, such as some sheds, no longer lose their materials.
+- **No empty window at the start.** The editor's window no longer flashes empty and disappears before the editor opens.
 - **Ambient occlusion levels differ.** **Low**, **Medium** and **High** in the graphics settings looked almost the same. Each level now reaches further and shades more: from thin shadows in corners to wide, soft ones under eaves, in gateways and along walls. Leaves and grass are shaded more gently, so they no longer turn into dark specks. The dark horizontal lines it drew over flat ground, roads and water are gone.
 
 ### Good to know
