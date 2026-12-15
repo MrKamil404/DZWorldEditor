@@ -57,7 +57,7 @@ in full under the pointer.
 | | |
 | --- | --- |
 | 3D view (Ctrl+1) | Hold the right mouse button and fly with WASD, Q and E. Shift is faster, the wheel changes the speed while the right button is held. A click of the wheel takes the camera to the place under the pointer, with Shift it keeps its height. F frames the selection, B lets the camera below the terrain. |
-| 2D view (Ctrl+2) | A view from the top. The wheel zooms, the middle or right button pans. A click of the wheel takes the 3D camera there. Close up, it draws the models themselves, as a drone sees them. |
+| 2D view (Ctrl+2) | A view from the top. The wheel zooms, the middle or right button pans. A click of the wheel takes the 3D camera there. Close up, it draws the models themselves, as a drone sees them (see the picture below). |
 | 3D \| 2D (Ctrl+3) | Both views side by side. The top view can follow the 3D camera, and the two can be swapped or stacked. |
 
 Clicking the wheel puts the camera at eye height on what you clicked: the ground, the water or a roof.
@@ -66,6 +66,8 @@ above the sea as it was; only where the ground or a roof is higher does it go up
 under the surface. It keeps looking the same way. Holding the wheel and dragging still pans.
 
 ![The split view](screenshots/split.jpg)
+
+![The 2D view close up: the roofs and streets of Chernogorsk as a drone sees them](screenshots/map-top.jpg)
 
 **View > Measure** (ruler) measures on the map: each click adds a point, and the view shows the
 length on the map and along the ground, the climb from the first point to the last and, from three
@@ -92,6 +94,9 @@ switches and direct **Edit in Map config...** links:
   A map without a material, such as Chernarus, gets the engine's own sea. The water mirrors the sky and
   fades into the horizon as in the game, and its waves come from the game's texture when `Graphics` is
   on the work drive.
+
+  ![The sea of the game with its sun glints, seen from the harbour of Chernogorsk](screenshots/water.jpg)
+
 * **Sky of the game**: with the game data on the work drive, the 3D view shows the sky as the game
   does: the same clouds, far hills and haze, taken from the weather of the base world. **Overcast**
   in **Lighting** picks the clouds, from a clear sky to a storm, and the height of the sun gives the
@@ -99,6 +104,11 @@ switches and direct **Edit in Map config...** links:
   **Morning**, **Noon**, **Evening** and **Overcast** presets set the clouds too. The menu tells which
   sky is drawn: without the game data it is a simple one, and a base world whose weather cannot be
   read gets the sky of Livonia.
+
+  ![The sky of the game at sunset, with its thin clouds and haze](screenshots/sky.jpg)
+
+  ![The same harbour under a storm sky, with Overcast turned up](screenshots/sky-overcast.jpg)
+
 * **Lighting and Atmosphere (Map config)**: **Lighting** has a **Map config** preset button that
   sets the sun from `startTime`, `startDate` and `latitude`, and **Atmosphere and sky** applies
   `hazeDistCoef`, `hazeFogCoef`, `volFogOffset`, night `starsIntensity`, `atmosphereTexture` and `envTexture`.
@@ -134,10 +144,14 @@ Paints the surface mask, reads it from the satellite, stamps surfaces under obje
 
 Places models and object presets with a click or a brush. See [Objects](objects.md#place).
 
+![The Place tab over Chernogorsk](screenshots/place.jpg)
+
 ### 5 Forest
 
 Paints forests from forest presets with a brush, with the forest generator's slope, size and edge
 options, and lists the forest generators of the map. See [Objects](objects.md#forest).
+
+![The Forest tab with the brush and tree settings](screenshots/forest-tab.jpg)
 
 ### 6 Roads
 
@@ -192,6 +206,8 @@ Generators for forests, water, fields, settlements, fences and more, and the Con
   terrain blending and clutter, the map centre, latitude and longitude, the grid of the in-game map,
   and the main menu scenes, which can be taken from where the 3D camera stands.
 
+![The Map config window with the config.cpp it writes](screenshots/map-config.jpg)
+
 ### Edit
 
 Undo and Redo name what they undo. **Settings** (Ctrl+,) has the paths of DayZ and DayZ Tools, the
@@ -223,7 +239,7 @@ is drawn on the map (gizmos, outlines, labels) keeps its colours in every theme.
   On a map of the game they are **Write the server mission** and **Write the mission and play**, see
   [Maps of the game](#maps-of-the-game).
 * **Generate navmesh** starts the data server and NavMeshGenerator.
-* **Check the map** lists what would break the build or the game (errors: models or surface
+* **Check the map** (the **Map check** window) lists what would break the build or the game (errors: models or surface
   textures missing from the work drive, no satellite image, a wrong map id) and what is most
   likely a mistake (warnings: objects hanging over the ground or wholly under it, trees and
   buildings in the sea, objects outside the map, the same object twice in one place, houses
@@ -235,6 +251,10 @@ is drawn on the map (gizmos, outlines, labels) keeps its colours in every theme.
   roads. Ivy, fallen trees and plants in ruins stay. Locked layers are left alone. A generator that
   is run again may put its plants back. Building checks the map first and waits on errors until they are
   fixed or you choose **Build anyway**; this can be turned off on the Build tab.
+
+![The Map check window with a warning](screenshots/map-check.jpg)
+
+![The Build tab: the steps of a build and its latest output](screenshots/build.jpg)
 
 The **Build** tab at the bottom shows what the build makes, its latest output and these settings:
 
