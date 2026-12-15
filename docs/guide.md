@@ -56,9 +56,14 @@ in full under the pointer.
 
 | | |
 | --- | --- |
-| 3D view (Ctrl+1) | Hold the right mouse button and fly with WASD, Q and E. Shift is faster, the wheel changes the speed while the right button is held. F frames the selection, B lets the camera below the terrain. |
-| 2D view (Ctrl+2) | A view from the top. The wheel zooms, the middle or right button pans. Close up, it draws the models themselves, as a drone sees them. |
+| 3D view (Ctrl+1) | Hold the right mouse button and fly with WASD, Q and E. Shift is faster, the wheel changes the speed while the right button is held. A click of the wheel takes the camera to the place under the pointer, with Shift it keeps its height. F frames the selection, B lets the camera below the terrain. |
+| 2D view (Ctrl+2) | A view from the top. The wheel zooms, the middle or right button pans. A click of the wheel takes the 3D camera there. Close up, it draws the models themselves, as a drone sees them. |
 | 3D \| 2D (Ctrl+3) | Both views side by side. The top view can follow the 3D camera, and the two can be swapped or stacked. |
+
+Clicking the wheel puts the camera at eye height on what you clicked: the ground, the water or a roof.
+Clicked on a wall, it stops in front of it. With **Shift** the camera moves there but stays as high
+above the sea as it was; only where the ground or a roof is higher does it go up, so it never ends up
+under the surface. It keeps looking the same way. Holding the wheel and dragging still pans.
 
 ![The split view](screenshots/split.jpg)
 
