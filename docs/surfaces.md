@@ -2,6 +2,8 @@
 
 ![Painting surfaces](screenshots/paint.jpg)
 
+![The Paint panel: the brush, the surface layers and the surfaces in the game](screenshots/paint-panel.jpg)
+
 Paints the surface mask with the layers of the project, which come from the surfaces of
 `P:\dz\surfaces*` or a `layers.cfg`. The brush has the same shapes as in Sculpt, with edge noise and
 spray; the **Eyedropper** (or Alt) picks the surface under the pointer, and **Paint only on** limits

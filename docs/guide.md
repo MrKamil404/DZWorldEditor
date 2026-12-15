@@ -42,6 +42,8 @@ need DayZ Tools and the `P:\` work drive.
 * **Status bar**: the position, height, slope and surface under the pointer, the map and the number
   of objects, and what the renderer draws.
 
+![The title bar with the menus and the toolbar](screenshots/toolbar.jpg)
+
 Every panel is a tab. Drag a tab by its title onto another panel to put
 them together, onto the edge of a panel to split it, or out of the window to let it float. Right
 click a tab to close it or float it. **View > Window layout** opens closed panels again and has
@@ -114,6 +116,12 @@ switches and direct **Edit in Map config...** links:
   `hazeDistCoef`, `hazeFogCoef`, `volFogOffset`, night `starsIntensity`, `atmosphereTexture` and `envTexture`.
 * **Top view**: can draw the zoom-adaptive **Map config grid (Zoom 1–3)** from `grid_steps` and jump
   to the map's `centerPosition`.
+![The Lighting menu: presets, time of day, overcast and the sun](screenshots/lighting-menu.jpg)
+
+![The Show menu](screenshots/show-menu.jpg)
+
+![The Camera menu: field of view, speed, draw distances, terrain look, grass range and the sea](screenshots/camera-menu.jpg)
+
 **Show** and the View menu turn parts of the map on and off: grass (G), objects (H), shapes
 (Shift+H), water, outside terrain, the land grid and texture tiles. **Road terrain markers** hides
 the circles at the terrain modifiers of roads; Shift+H hides them too, with the shapes and road lines.
@@ -215,6 +223,8 @@ display and graphics, backups, experimental features and **Shortcuts**. **Keyboa
 opens the shortcuts window directly; both let you search, spot conflicts, change every key and set
 which modifier keys the brushes use. **Frame limit (FPS)** in the graphics settings caps how many frames
 a second the editor draws, so the graphics card runs cooler and quieter.
+
+![The Settings window, on the paths of the game and DayZ Tools](screenshots/settings.jpg)
 
 **All commands** (F1, also in the Help menu) is a list you search by typing. It has the commands of
 the menus and the keyboard, with their keys. It also finds recent projects, key points and

@@ -2,6 +2,8 @@
 
 ![The satellite tools](screenshots/satellite.jpg)
 
+![The Satellite panel with the clone brush and the tools under it](screenshots/satellite-panel.jpg)
+
 * **Bake objects** draws the objects as seen from above into the satellite image, organized into
   **What to bake** (selected objects or all, trees and bushes, road parts, water parts, and decals),
   **Left out when baking the whole map** (quick toggles and removable path chips such as `\wrecks\`),

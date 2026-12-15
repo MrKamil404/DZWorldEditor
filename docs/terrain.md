@@ -2,6 +2,8 @@
 
 ![Sculpting terrain](screenshots/sculpt.jpg)
 
+![The Sculpt panel: the tools, the brush and the terrain stamps](screenshots/sculpt-panel.jpg)
+
 Raise, Lower, Smooth, Flatten, Noise, Ramp, **Set height**, **Rain**, **Landslide** and
 **Terrain holes**; the tools are
 icons, and the tip says what each one does. **Set height** paints the ground to a height you copy

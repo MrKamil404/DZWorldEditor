@@ -2,6 +2,8 @@
 
 ![Drawing roads](screenshots/roads.jpg)
 
+![The Roads panel: new road, road type, route settings and roundabouts](screenshots/roads-panel.jpg)
+
 * **Road** lays a road or a railway of the chosen type. Clicks set the points (**Points**), the road
   follows the pointer (**Live**), or it is laid one part at a time (**Piece by piece**: Space lays the
   part, Z and X choose another, S curves to the other side).
