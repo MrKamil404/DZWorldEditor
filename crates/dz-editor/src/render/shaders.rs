@@ -1888,16 +1888,19 @@ fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
     return out;
 }
 
-fn depthAt(uv: vec2<f32>) -> f32 {
-    let dims = vec2<i32>(textureDimensions(u_depth));
-    let tc = clamp(vec2<i32>(uv * vec2<f32>(dims)), vec2<i32>(0, 0), dims - vec2<i32>(1, 1));
-    return textureLoad(u_depth, tc, 0);
+fn texelAt(uv: vec2<f32>) -> vec2<i32> {
+    return vec2<i32>(floor(uv * vec2<f32>(textureDimensions(u_depth))));
 }
 
-fn posAt(uv: vec2<f32>) -> vec3<f32> {
-    let d = depthAt(uv);
-    let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-    let p = u.inv * vec4<f32>(ndc, d, 1.0);
+// Where the surface in a texel of the depth is. Always told from the middle of that texel: the
+// pixels of this pass are larger and their middles fall between two texels, where rounding takes
+// one row or the other. Depth of one with the place of the other is a point off the surface, and
+// whole rows of flat ground came out darker.
+fn posOf(texel: vec2<i32>) -> vec3<f32> {
+    let dims = vec2<i32>(textureDimensions(u_depth));
+    let tc = clamp(texel, vec2<i32>(0, 0), dims - vec2<i32>(1, 1));
+    let uv = (vec2<f32>(tc) + 0.5) / vec2<f32>(dims);
+    let p = u.inv * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, textureLoad(u_depth, tc, 0), 1.0);
     return p.xyz / p.w;
 }
 
@@ -1908,21 +1911,21 @@ const TURN: array<f32, 16> = array<f32, 16>(
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let uv = in.uv;
-    if (depthAt(uv) >= 1.0) {
+    // A little off the middle, so that rounding always takes the same of the texels round it.
+    let here = texelAt(in.uv - 0.25 * u.texel_ao.xy);
+    if (textureLoad(u_depth, here, 0) >= 1.0) {
         return vec4<f32>(0.0, 1.0e4, 0.0, 1.0);
     }
-    let p = posAt(uv);
+    let p = posOf(here);
     let dist = length(p);
     let fade = 1.0 - smoothstep(110.0, 200.0, dist);
     if (fade <= 0.0) {
         return vec4<f32>(0.0, dist, 0.0, 1.0);
     }
-    let texel = u.texel_ao.xy;
-    let px = posAt(uv + vec2<f32>(texel.x, 0.0)) - p;
-    let nx = p - posAt(uv - vec2<f32>(texel.x, 0.0));
-    let py = posAt(uv + vec2<f32>(0.0, texel.y)) - p;
-    let ny = p - posAt(uv - vec2<f32>(0.0, texel.y));
+    let px = posOf(here + vec2<i32>(1, 0)) - p;
+    let nx = p - posOf(here - vec2<i32>(1, 0));
+    let py = posOf(here + vec2<i32>(0, 1)) - p;
+    let ny = p - posOf(here - vec2<i32>(0, 1));
     let dx = select(nx, px, dot(px, px) < dot(nx, nx));
     let dy = select(ny, py, dot(py, py) < dot(ny, ny));
     var n = normalize(cross(dx, dy));
@@ -1946,7 +1949,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let q_ndc = q.xy / q.w;
         let suv = vec2<f32>(q_ndc.x * 0.5 + 0.5, 0.5 - q_ndc.y * 0.5);
         if (q.w <= 0.0 || suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) { continue; }
-        let w = posAt(suv) - p;
+        let w = posOf(texelAt(suv)) - p;
         let l = length(w);
         if (l < 1e-3) { continue; }
         occ += clamp((dot(w, n) / l - 0.15) / 0.85, 0.0, 1.0) * (1.0 - smoothstep(radius, radius * 2.0, l));
