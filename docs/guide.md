@@ -44,6 +44,8 @@ need DayZ Tools and the `P:\` work drive.
 
 ![The title bar with the menus and the toolbar](screenshots/toolbar.jpg)
 
+![The Outliner with the terrain modifiers of a map](screenshots/outliner.jpg)
+
 Every panel is a tab. Drag a tab by its title onto another panel to put
 them together, onto the edge of a panel to split it, or out of the window to let it float. Right
 click a tab to close it or float it. **View > Window layout** opens closed panels again and has
@@ -61,6 +63,10 @@ in full under the pointer.
 | 3D view (Ctrl+1) | Hold the right mouse button and fly with WASD, Q and E. Shift is faster, the wheel changes the speed while the right button is held. A click of the wheel takes the camera to the place under the pointer, with Shift it keeps its height. F frames the selection, B lets the camera below the terrain. |
 | 2D view (Ctrl+2) | A view from the top. The wheel zooms, the middle or right button pans. A click of the wheel takes the 3D camera there. Close up, it draws the models themselves, as a drone sees them (see the picture below). |
 | 3D \| 2D (Ctrl+3) | Both views side by side. The top view can follow the 3D camera, and the two can be swapped or stacked. |
+
+![The harbour of Ostrowiec seen at eye height from the shore](screenshots/harbour.jpg)
+
+![The same shore, looking at the church](screenshots/church.jpg)
 
 Clicking the wheel puts the camera at eye height on what you clicked: the ground, the water or a roof.
 Clicked on a wall, it stops in front of it. With **Shift** the camera moves there but stays as high

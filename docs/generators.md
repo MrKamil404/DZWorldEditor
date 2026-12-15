@@ -71,6 +71,16 @@ by the roads. Surface painting also includes **Biome presets** (Central Europe, 
 Volcanic, Desert, Alpine) that match your existing layers automatically and can add any missing
 vanilla layers for you.
 
+Some generators with their settings in the Details, as they stand on a real map:
+
+![A Wrecks and road decals generator: places per km, jams, crashes and the lane they stand in](screenshots/gen-wrecks.jpg)
+
+![A Fence generator: the preset, the spacing, and how the pieces join at corners](screenshots/gen-fence.jpg)
+
+![A Vineyard generator: row and plant spacing, jitter, missing plants and the ground surface](screenshots/gen-vineyard.jpg)
+
+![A Ponds and lakes generator: water style, depth, blend and the width of the bank](screenshots/gen-ponds.jpg)
+
 | Generators | |
 | --- | --- |
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchard and vineyard rows, tree alleys, area and line scatter |
