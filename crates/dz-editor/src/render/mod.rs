@@ -1517,16 +1517,16 @@ impl Renderer {
                         swz[k] = *s_arr;
                     }
                 }
-                if !s.multi() {
-                    if let Some((tex_arc, flip, s_arr)) = base_slot {
-                        map_views[0] = &tex_arc.view;
-                        inv[0] = *flip;
-                        swz[0] = *s_arr;
-                    } else {
-                        map_views[0] = &gpu.fallback_gray.view;
-                        inv[0] = [0.0; 4];
-                        swz[0] = default_swz;
-                    }
+                // The face's own texture is the colour, also of the first layer of a Multi
+                // material, which then only fills in for faces without one.
+                if let Some((tex_arc, flip, s_arr)) = base_slot {
+                    map_views[0] = &tex_arc.view;
+                    inv[0] = *flip;
+                    swz[0] = *s_arr;
+                } else if !s.multi() {
+                    map_views[0] = &gpu.fallback_gray.view;
+                    inv[0] = [0.0; 4];
+                    swz[0] = default_swz;
                 }
                 let mut xf = [[0.0f32; 4]; 15];
                 let mut xo = [[0.0f32; 4]; 15];
@@ -1558,7 +1558,7 @@ impl Renderer {
                     swizzle: swz,
                     top_f0: [top[0], top[1], top[2], s.reflectance],
                     power_cut: [s.specular_power, s.alpha_test, 0.0, 0.0],
-                    mode_tex: [mode, has_base as i32, 0, 0],
+                    mode_tex: [mode, has_base as i32, s.one_sided as i32, 0],
                 };
                 let (uniform_buf, bind_group, shadow_bind_group) = create_mat_uniforms(&mat_u, map_views);
                 MatGpu { mode, blend: s.blend, bind_group, shadow_bind_group, _uniform_buf: uniform_buf }

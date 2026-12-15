@@ -1,5 +1,10 @@
 //! PAA texture reader: picks one mipmap and decodes it to RGBA. Supports DXT1, DXT5,
 //! ARGB8888, ARGB4444, ARGB1555 and AI88, with LZO-compressed DXT mipmaps.
+//!
+//! The `SWIZ` tag says how the file was written, as `TexConvert.cfg` of DayZ Tools does: for
+//! each channel of the file (A, R, G, B) which channel of the picture it holds. Reading needs the
+//! opposite, see `read_order`. For most maps both are the same (`_nohq` swaps A and R), but not
+//! for `_adshq` (A holds green, G holds blue) and `_nopx` (A holds inverted red, R holds alpha).
 use anyhow::{Result, bail, ensure};
 
 pub struct Texture {
@@ -13,22 +18,27 @@ pub struct Texture {
 pub struct Raw {
     /// DXT5 when true, DXT1 otherwise.
     pub dxt5: bool,
-    /// Sources of A, R, G, B as in the file: 0..3 are A, R, G, B, 4..7 the same inverted, 8 is one.
+    /// Where A, R, G, B of the picture are in the blocks: 0..3 are the blocks' A, R, G, B, 4..7
+    /// the same inverted, 8 is one.
     pub swizzle: [u8; 4],
     /// (width, height, blocks), largest first.
     pub mips: Vec<(u32, u32, Vec<u8>)>,
 }
 
-/// DXT1 has no alpha channel: a detail map that asks for it keeps its grey in the colour.
-fn fix_swizzle(kind: u16, mut order: [u8; 4]) -> [u8; 4] {
-    if kind == 0xFF01 {
-        for (target, source) in order.iter_mut().enumerate().skip(1) {
-            if *source == 0 || *source == 4 {
-                *source = target as u8;
-            }
+/// Turns a `SWIZ` tag (what each channel of the file holds) into where each channel of the
+/// picture is found. Channels the file does not keep are one; a detail map, which spreads its
+/// alpha over the colour, keeps that grey as its colour too.
+fn read_order(tag: [u8; 4]) -> [u8; 4] {
+    std::array::from_fn(|channel| {
+        let holds = |stored: u8| stored < 8 && (stored & 3) as usize == channel;
+        // The channel's own place comes first, then any other that holds it.
+        let place = if holds(tag[channel]) { Some(channel) } else { tag.iter().position(|s| holds(*s)) };
+        match place {
+            Some(at) => at as u8 | (tag[at] & 4),
+            None if channel > 0 && tag[1..] == [0, 0, 0] => channel as u8,
+            None => 8,
         }
-    }
-    order
+    })
 }
 
 /// The mipmaps with sides of at most `max` pixels, still compressed. Only DXT1 and DXT5 files.
@@ -42,7 +52,7 @@ pub fn read_raw(b: &[u8], max: u32) -> Result<Raw> {
         let len = u32::from_le_bytes(b.get(p + 8..p + 12).unwrap_or(&[0; 4]).try_into()?) as usize;
         if b.get(p + 4..p + 8) == Some(b"ZIWS") && len == 4 {
             if let Some(v) = b.get(p + 12..p + 16) {
-                swizzle = [v[0], v[1], v[2], v[3]];
+                swizzle = read_order([v[0], v[1], v[2], v[3]]);
             }
         }
         p += 12 + len;
@@ -95,7 +105,7 @@ pub fn read_raw(b: &[u8], max: u32) -> Result<Raw> {
         ensure!(blocks.len() == expected, "Corrupt PAA mipmap");
         mips.push((w, h, blocks));
     }
-    Ok(Raw { dxt5: kind == 0xFF05, swizzle: fix_swizzle(kind, swizzle), mips })
+    Ok(Raw { dxt5: kind == 0xFF05, swizzle, mips })
 }
 
 /// Decodes the largest mipmap whose sides are at most `max` pixels (or the smallest one).
@@ -107,7 +117,7 @@ pub fn decode(b: &[u8], max: u32) -> Result<Texture> {
     while b.get(p..p + 4) == Some(b"GGAT") {
         let len = u32::from_le_bytes(b.get(p + 8..p + 12).unwrap_or(&[0; 4]).try_into()?) as usize;
         if b.get(p + 4..p + 8) == Some(b"ZIWS") && len == 4 {
-            swizzle = b.get(p + 12..p + 16).map(|v| [v[0], v[1], v[2], v[3]]);
+            swizzle = b.get(p + 12..p + 16).map(|v| read_order([v[0], v[1], v[2], v[3]]));
         }
         p += 12 + len;
     }
@@ -180,7 +190,7 @@ pub fn decode(b: &[u8], max: u32) -> Result<Texture> {
         }
     }
     if let Some(order) = swizzle {
-        apply_swizzle(&mut rgba, fix_swizzle(kind, order));
+        apply_swizzle(&mut rgba, order);
     }
     Ok(Texture {
         width: w,
@@ -189,7 +199,7 @@ pub fn decode(b: &[u8], max: u32) -> Result<Texture> {
     })
 }
 
-/// Rearranges channels as the file asks. `order` holds the source for A, R, G, B:
+/// Puts the channels back in their places. `order` holds the source for A, R, G, B:
 /// 0..3 are A, R, G, B, 4..7 the same inverted, 8 is one.
 fn apply_swizzle(rgba: &mut [u8], order: [u8; 4]) {
     for p in rgba.chunks_exact_mut(4) {
@@ -321,6 +331,25 @@ mod tests {
         // A = inverted red, R = inverted alpha, G and B unchanged: how normal maps are stored.
         apply_swizzle(&mut p, [5, 4, 2, 3]);
         assert_eq!(p, [215, 20, 30, 245]);
+    }
+
+    /// The tags of the game's textures, with a picture written by the rules they stand for.
+    #[test]
+    fn swizzle_tags_are_undone() {
+        let read = |tag: [u8; 4], mut file: [u8; 4]| {
+            apply_swizzle(&mut file, read_order(tag));
+            file
+        };
+        // The picture is R 10, G 20, B 30, A 40; the files are given as R, G, B, A.
+        assert_eq!(read([0, 1, 2, 3], [10, 20, 30, 40]), [10, 20, 30, 40], "_co");
+        assert_eq!(read([5, 4, 2, 3], [215, 20, 30, 245]), [10, 20, 30, 40], "_nohq");
+        assert_eq!(read([5, 0, 2, 3], [40, 20, 30, 245]), [10, 20, 30, 40], "_nopx");
+        assert_eq!(read([6, 1, 4, 3], [10, 215, 30, 235]), [10, 20, 30, 40], "_sky");
+        assert_eq!(read([2, 9, 3, 9], [0, 30, 0, 20]), [255, 20, 30, 255], "_adshq");
+        assert_eq!(read([8, 8, 2, 3], [255, 20, 30, 255]), [255, 20, 30, 255], "_smdi");
+        assert_eq!(read([8, 8, 2, 8], [255, 20, 255, 255]), [255, 20, 255, 255], "_as");
+        // A detail map keeps only its alpha, as a grey.
+        assert_eq!(read([8, 0, 0, 0], [40, 40, 40, 255]), [40, 40, 40, 40], "_dt");
     }
 
     #[test]

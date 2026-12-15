@@ -1239,6 +1239,8 @@ fn Tgrad(tex: texture_2d<f32>, i: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f3
     return apply_swizzle(textureSampleGrad(tex, s_tex, uv, dx, dy), i);
 }
 
+// Tilts the normal as the game does: red leans it towards growing U, green towards growing V.
+// p1 and p2 are the screen derivatives of the position, a and b those of the UV (y goes down).
 fn bump(N: vec3<f32>, m_n: vec3<f32>, p1: vec3<f32>, p2: vec3<f32>, a: vec2<f32>, b: vec2<f32>) -> vec3<f32> {
     let r1 = cross(p2, N);
     let r2 = cross(N, p1);
@@ -1259,6 +1261,13 @@ fn lin(c: vec3<f32>) -> vec3<f32> {
     return pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2));
 }
 
+// What a macro map multiplies the colour by. Its colour is a picture like any other, so it is
+// doubled before it turns linear: in the game 0.5 changes nothing, and 0.25 makes a 0.5 grey
+// look exactly like a 0.25 one. Detail maps are plain numbers and are doubled as they are.
+fn macro_tint(mc: vec4<f32>) -> vec3<f32> {
+    return mix(vec3<f32>(1.0), lin(mc.rgb * 2.0), mc.a);
+}
+
 fn shadow(v_world: vec3<f32>, n: vec3<f32>) -> f32 {
     if (u.flags.y == 0) { return 1.0; }
     let q = u.light * vec4<f32>(v_world + n * 0.15, 1.0);
@@ -1276,11 +1285,12 @@ fn shadow(v_world: vec3<f32>, n: vec3<f32>) -> f32 {
     return mix(1.0, s * 0.25, smoothstep(0.0, 0.08, min(edge.x, edge.y)));
 }
 
+// `ccw`: the corners go counter-clockwise on the screen, which is the back of a face.
 @fragment
-fn fs_main(in: MeshVsOut) -> @location(0) vec4<f32> {
+fn fs_main(in: MeshVsOut, @builtin(front_facing) ccw: bool) -> @location(0) vec4<f32> {
     let v_world = in.v_world;
     let clip_y = d.pond_fx_alpha_clip.w;
-    if (v_world.y > clip_y) { discard; }
+    if (v_world.y > clip_y || (ccw && m.mode_tex.z != 0)) { discard; }
 
     let p1 = dpdx(v_world);
     let p2 = dpdy(v_world);
@@ -1375,7 +1385,9 @@ fn fs_main(in: MeshVsOut) -> @location(0) vec4<f32> {
         c = T(u_tex, 0, in.v_uv, in.v_uv2);
         if (c.a < cut) { discard; }
         let mc_t = T(u_m3, 3, in.v_uv, in.v_uv2);
-        c = vec4<f32>(lin(c.rgb) * mix(vec3<f32>(1.0), mc_t.rgb * 2.0, mc_t.a) * (T(u_m2, 2, in.v_uv, in.v_uv2).rgb * 2.0), c.a);
+        var dt = T(u_m2, 2, in.v_uv, in.v_uv2).rgb;
+        if (m.xo[2].z > 1.5) { dt = lin(dt); }
+        c = vec4<f32>(lin(c.rgb) * macro_tint(mc_t) * dt * 2.0, c.a);
         let as_t = T(u_m4, 4, in.v_uv, in.v_uv2);
         ao = as_t.g;
         shade = as_t.b;
@@ -1424,7 +1436,7 @@ fn fs_main(in: MeshVsOut) -> @location(0) vec4<f32> {
         if (b1) { rgb_acc += lin(Tgrad(u_m1, 1, uv1, uv1_dx, uv1_dy).rgb) * d1.r * 2.0 * mr; }
         if (b2) { rgb_acc += lin(Tgrad(u_m2, 2, uv2_v, uv2_dx, uv2_dy).rgb) * d2.r * 2.0 * mg; }
         if (b3) { rgb_acc += lin(Tgrad(u_m3, 3, uv3_v, uv3_dx, uv3_dy).rgb) * d3.r * 2.0 * mb; }
-        c = vec4<f32>(rgb_acc * mix(vec3<f32>(1.0), mc_t.rgb * 2.0, mc_t.a), 1.0);
+        c = vec4<f32>(rgb_acc * macro_tint(mc_t), 1.0);
         spec = m.mc[4].xyz * (d0.g * base + d1.g * mr + d2.g * mg + d3.g * mb);
         smoothness = d0.b * base + d1.b * mr + d2.b * mg + d3.b * mb;
         gloss = max(m.power_cut.x * smoothness, 1.0);
