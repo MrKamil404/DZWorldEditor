@@ -55,10 +55,31 @@ use eframe::egui;
 struct Host {
     app: app::App,
     last: std::time::Instant,
+    /// When the next frame may start, with a limit of frames per second.
+    due: std::time::Instant,
+}
+
+/// How long to wait before a frame that comes at `now` when `limit` frames a second are the most
+/// (0 is no limit), and when the one after it is due. A frame that comes a little late does not
+/// push the later ones back, so the rate holds; after a pause the count starts anew.
+fn frame_wait(now: std::time::Instant, due: std::time::Instant, limit: u32) -> (std::time::Duration, std::time::Instant) {
+    if limit == 0 {
+        return (std::time::Duration::ZERO, now);
+    }
+    let step = std::time::Duration::from_secs_f64(1.0 / limit as f64);
+    let start = if due + step < now { now } else { due };
+    // Never longer than one frame, also just after the limit was changed.
+    let wait = start.saturating_duration_since(now).min(step);
+    (wait, start.min(now + step) + step)
 }
 
 impl eframe::App for Host {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let wait;
+        (wait, self.due) = frame_wait(std::time::Instant::now(), self.due, self.app.settings.fps_limit);
+        if !wait.is_zero() {
+            std::thread::sleep(wait);
+        }
         let now = std::time::Instant::now();
         self.app.frame_ms = self.app.frame_ms * 0.9 + (now - self.last).as_secs_f32() * 100.0;
         if let Some(v) = &mut self.app.perf {
@@ -134,6 +155,34 @@ fn main() -> eframe::Result<()> {
         if let Ok(s) = std::env::var("DZWE_AUTO") {
             app.autoscript = Some(viewport::AutoScript { steps: s.split(';').map(str::to_string).collect(), wait: 3, spin: (0, 0.0) });
         }
-        Ok(Box::new(Host { app, last: std::time::Instant::now() }))
+        Ok(Box::new(Host { app, last: std::time::Instant::now(), due: std::time::Instant::now() }))
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frame_wait;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_frame_limit_holds_its_rate() {
+        let begin = Instant::now();
+        let ms = Duration::from_millis;
+        // Frames of 5 ms, one in ten of 20 ms: still 50 a second.
+        let (mut now, mut due) = (begin, begin);
+        for i in 0..500 {
+            let (wait, next) = frame_wait(now, due, 50);
+            assert!(wait <= ms(20));
+            now += wait + if i % 10 == 9 { ms(20) } else { ms(5) };
+            due = next;
+        }
+        assert!((now - begin).abs_diff(ms(10_000)) < ms(40), "{:?}", now - begin);
+        // After a pause it does not hurry to make up for the frames not drawn.
+        now += ms(5000);
+        let (wait, next) = frame_wait(now, due, 50);
+        assert_eq!((wait, next), (Duration::ZERO, now + ms(20)));
+        assert_eq!(frame_wait(now, next, 50).0, ms(20));
+        // No limit, no wait.
+        assert_eq!(frame_wait(now, next, 0).0, Duration::ZERO);
+    }
 }

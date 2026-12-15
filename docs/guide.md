@@ -189,7 +189,8 @@ Generators for forests, water, fields, settlements, fences and more, and the Con
 Undo and Redo name what they undo. **Settings** (Ctrl+,) has the paths of DayZ and DayZ Tools, the
 display and graphics, backups, experimental features and **Shortcuts**. **Keyboard shortcuts** (Shift+F1)
 opens the shortcuts window directly; both let you search, spot conflicts, change every key and set
-which modifier keys the brushes use.
+which modifier keys the brushes use. **Frame limit (FPS)** in the graphics settings caps how many frames
+a second the editor draws, so the graphics card runs cooler and quieter.
 
 **All commands** (F1, also in the Help menu) is a list you search by typing. It has the commands of
 the menus and the keyboard, with their keys. It also finds recent projects, key points and

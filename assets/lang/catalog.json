@@ -20203,5 +20203,25 @@
   "de": "Der Himmel des Spiels braucht die Spieldaten auf dem Arbeitslaufwerk.",
   "pl": "Niebo z gry wymaga danych gry na dysku roboczym.",
   "ru": "Для неба из игры нужны данные игры на рабочем диске."
+ },
+ "Smoothness": {
+  "de": "Bildrate",
+  "pl": "Płynność",
+  "ru": "Плавность"
+ },
+ "Frame limit (FPS)": {
+  "de": "Bildratenlimit (FPS)",
+  "pl": "Limit klatek (FPS)",
+  "ru": "Лимит кадров (FPS)"
+ },
+ "No limit": {
+  "de": "Kein Limit",
+  "pl": "Bez limitu",
+  "ru": "Без лимита"
+ },
+ "The editor draws at most this many frames a second, so the graphics card runs cooler and quieter and leaves more for other programs. The whole window is drawn together with the views, so the limit is for all of it. Without a limit, the screen's refresh rate is the most.": {
+  "de": "Der Editor zeichnet höchstens so viele Bilder pro Sekunde. Die Grafikkarte bleibt kühler und leiser und lässt anderen Programmen mehr Leistung. Das ganze Fenster wird zusammen mit den Ansichten gezeichnet, daher gilt das Limit für das ganze Fenster. Ohne Limit ist die Bildwiederholrate des Bildschirms die Grenze.",
+  "pl": "Edytor rysuje najwyżej tyle klatek na sekundę. Karta graficzna mniej się grzeje, ciszej pracuje i zostawia więcej mocy innym programom. Całe okno rysuje się razem z podglądami, więc limit dotyczy całego okna. Bez limitu granicą jest częstotliwość odświeżania ekranu.",
+  "ru": "Редактор рисует не больше стольких кадров в секунду. Видеокарта меньше греется, работает тише и оставляет больше мощности другим программам. Всё окно рисуется вместе с видами, поэтому лимит действует на всё окно. Без лимита предел — частота обновления экрана."
  }
 }
