@@ -4,6 +4,7 @@
 //! -> rozrzut Poisson-disk z proporcjami gatunków
 //! -> plik TXT do importu w Terrain Builder.
 
+pub mod edds;
 pub mod export_tb;
 pub mod geojson;
 pub mod heightmap;

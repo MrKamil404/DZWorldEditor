@@ -410,6 +410,7 @@ pub(super) struct MapConfigTexturesUpload {
     pub mid_detail: Option<(i32, i32, Vec<u8>)>,
     pub terrain_normal: Option<(i32, i32, Vec<u8>)>,
     pub env_texture: Option<(i32, i32, Vec<u8>)>,
+    pub ripples: Option<(i32, i32, Vec<u8>)>,
     pub atmosphere_texture: Option<(i32, i32, Vec<u8>)>,
     pub outside_satellite: Option<(i32, i32, Vec<u8>)>,
     pub outside_texture: Option<(i32, i32, Vec<u8>)>,
@@ -619,12 +620,13 @@ mod tests {
 }
 
 impl MapConfigGpu {
-    /// What far things fade into: the haze of the game's sky, or the plain one.
+    /// What far things fade into: the haze of the game's sky, or the plain one. The last number is
+    /// 1 when it has the light of the time of day in it, as the game's sky has.
     pub(super) fn fog_color(&self) -> [f32; 4] {
         match &self.sky {
             Some(s) => {
                 let c = |i: usize| dz_core::sky::tone(s.light.sky[i] * s.haze[i]);
-                [c(0), c(1), c(2), 0.0]
+                [c(0), c(1), c(2), 1.0]
             }
             None => PLAIN_FOG,
         }
