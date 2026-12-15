@@ -58,6 +58,7 @@ pub enum Blend {
 /// Super: 0 colour (from the face when empty), 1 normal, 2 detail, 3 macro, 4 ambient, 5 specular.
 /// Multi: 0-3 colour layers (the first from the face when it has a texture: the game shows that
 /// one, not the material's), 4 mask, 5 macro, 6 ambient, 7-10 layer normals, 11-14 layer `dtsmdi`.
+/// A macro map covers the colour of Super, but only tints that of Multi, see [`macro_over`].
 /// Tree: 0 colour, 1 normal, 3 macro with the crown's shade in its alpha.
 #[derive(Clone, Debug)]
 pub struct Shading {
@@ -137,6 +138,13 @@ pub struct TextureImage {
     pub rgba: Vec<u8>,
     /// The file's own compressed mipmaps, when asked for; `rgba` is then only a small copy.
     pub raw: Option<std::sync::Arc<paa::Raw>>,
+}
+impl TextureImage {
+    /// The mean colour (0 to 1), as the smallest mipmap of the texture has it.
+    pub fn mean(&self) -> [f32; 3] {
+        let n = (self.rgba.len() / 4).max(1) as f32;
+        std::array::from_fn(|k| (self.rgba.chunks_exact(4).map(|p| (p[k] as f32 / 255.0).powf(2.2)).sum::<f32>() / n).powf(1.0 / 2.2))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -316,6 +324,18 @@ fn rgb(c: [f32; 4]) -> [f32; 3] {
 /// True for the shaders whose colour textures are stored dark and lifted by the material.
 pub fn is_foliage_shader(pixel_shader: u32) -> bool {
     matches!(shader_layout(pixel_shader), Some((ShadingKind::Tree, _)))
+}
+
+/// The colour `c` (as in a picture, 0 to 1) under a macro map `mc`, as measured in the game.
+/// On Super the map is paint as thick as its alpha. On Multi it says what colour the layer has on
+/// the whole: the layer is multiplied by the map over its own `mean` colour ([`TextureImage::mean`])
+/// and by 2 at most, so its pattern stays. The purple map of House_1W06 leaves its roof red.
+pub fn macro_over(kind: ShadingKind, c: [f32; 3], mean: [f32; 3], mc: [f32; 4]) -> [f32; 3] {
+    std::array::from_fn(|k| {
+        let (c, m) = (c[k].max(0.0).powf(2.2), mc[k].max(0.0).powf(2.2));
+        let over = if kind == ShadingKind::Multi { c * (m / mean[k].max(0.015).powf(2.2)).min(2.0) } else { m };
+        (c + (over - c) * mc[3]).powf(1.0 / 2.2)
+    })
 }
 
 /// Whether the game reads a texture as a colour. It goes by the end of the name, whatever the
@@ -1056,6 +1076,27 @@ mod tests {
         assert_eq!(alpha(32, 32), 255, "środek modelu");
         assert_eq!(alpha(1, 32), 0, "tło obok wąskiego modelu");
         assert!(alpha(32, 4) > 0, "model wypełnia wysokość kadru");
+    }
+
+    #[test]
+    fn a_macro_map_covers_super_and_holds_back_multi() {
+        let near = |a: [f32; 3], b: [f32; 3]| assert!(a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.01), "{a:?} {b:?}");
+        let (tile, purple) = ([0.55, 0.3, 0.2], [0.4, 0.235, 0.667, 1.0]);
+        near(macro_over(ShadingKind::Super, tile, tile, purple), [0.4, 0.235, 0.667]);
+        // Blue would have to grow more than twice as bright, and stops there.
+        near(macro_over(ShadingKind::Multi, tile, tile, purple), [0.4, 0.235, 0.274]);
+        // A tile darker than the rest stays darker: the map is not laid flat over the pattern.
+        near(macro_over(ShadingKind::Multi, [0.275, 0.15, 0.1], tile, purple), [0.2, 0.1175, 0.137]);
+        for kind in [ShadingKind::Super, ShadingKind::Multi] {
+            near(macro_over(kind, tile, [0.5; 3], [0.4, 0.2, 0.7, 0.0]), tile);
+        }
+    }
+
+    #[test]
+    fn the_mean_colour_is_that_of_the_light() {
+        let t = TextureImage { width: 2, height: 1, rgba: vec![255, 0, 128, 255, 0, 0, 128, 255], raw: None };
+        let m = t.mean();
+        assert!((m[0] - 0.73).abs() < 0.01 && m[1] == 0.0 && (m[2] - 0.502).abs() < 0.01, "{m:?}");
     }
 
     #[test]

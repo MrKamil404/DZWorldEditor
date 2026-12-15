@@ -1067,6 +1067,8 @@ const WATER_FROM_ABOVE: [f32; 3] = [0.10, 0.14, 0.15];
 /// What a top view needs of a model.
 struct BakeMesh {
     mesh: ModelMesh,
+    /// Mean colour of each texture, for the macro maps of Multi materials.
+    means: Vec<[f32; 3]>,
     /// Offset added to the mesh, which models from the game keep around their bounding centre.
     center: [f32; 3],
 }
@@ -1086,7 +1088,8 @@ fn sample(mesh: &ModelMesh, texture: usize, u: f32, v: f32) -> [f32; 4] {
 /// Colour and cover (0 to 1) of a point of a batch as the material combines its textures, or
 /// `None` where the texture is cut away. Only a decal (`overlay`) keeps its see-through parts;
 /// other glass and overlays add next to nothing seen from above.
-fn surface_color(mesh: &ModelMesh, batch: &model3d::Batch, uv: [f32; 2], uv2: [f32; 2], water: bool, overlay: bool) -> Option<[f32; 4]> {
+fn surface_color(bm: &BakeMesh, batch: &model3d::Batch, uv: [f32; 2], uv2: [f32; 2], water: bool, overlay: bool) -> Option<[f32; 4]> {
+    let mesh = &bm.mesh;
     let solid = |c: [f32; 3]| [c[0], c[1], c[2], 1.0];
     if overlay {
         let c = batch.texture.map_or([0.5, 0.5, 0.5, 1.0], |t| sample(mesh, t, uv[0], uv[1]));
@@ -1094,10 +1097,11 @@ fn surface_color(mesh: &ModelMesh, batch: &model3d::Batch, uv: [f32; 2], uv2: [f
         // whatever their material says.
         return (c[3] > 0.004).then_some(c);
     }
-    surface_rgb(mesh, batch, uv, uv2, water).map(solid)
+    surface_rgb(bm, batch, uv, uv2, water).map(solid)
 }
 
-fn surface_rgb(mesh: &ModelMesh, batch: &model3d::Batch, uv: [f32; 2], uv2: [f32; 2], water: bool) -> Option<[f32; 3]> {
+fn surface_rgb(bm: &BakeMesh, batch: &model3d::Batch, uv: [f32; 2], uv2: [f32; 2], water: bool) -> Option<[f32; 3]> {
+    let mesh = &bm.mesh;
     let shading = batch.shading.and_then(|i| mesh.shadings.get(i));
     let slot = |s: &model3d::Shading, k: usize| -> Option<[f32; 4]> {
         let b = if s.xo[k][2] % 2.0 > 0.5 { uv2 } else { uv };
@@ -1106,22 +1110,27 @@ fn surface_rgb(mesh: &ModelMesh, batch: &model3d::Batch, uv: [f32; 2], uv2: [f32
     };
     let shaded = |c: [f32; 3], mc: Option<[f32; 4]>, s: &model3d::Shading| -> [f32; 3] {
         let m = mc.unwrap_or([0.5, 0.5, 0.5, 0.0]);
-        std::array::from_fn(|k| c[k] * (1.0 + (m[k] * 2.0 - 1.0) * m[3]) * ((s.ambient[k] + s.diffuse[k]) * 0.5).clamp(0.2, 1.6))
+        // The macro map of a tree shades its colour.
+        let c = if s.kind == ShadingKind::Tree { std::array::from_fn(|k| c[k] * (1.0 + (m[k] * 2.0 - 1.0) * m[3])) } else { model3d::macro_over(s.kind, c, c, m) };
+        std::array::from_fn(|k| c[k] * ((s.ambient[k] + s.diffuse[k]) * 0.5).clamp(0.2, 1.6))
     };
     match shading {
         Some(s) if s.kind == ShadingKind::Water => water.then_some(WATER_FROM_ABOVE),
         Some(s) if s.kind == ShadingKind::Multi => {
             let mask = slot(s, 4).unwrap_or([0.0; 4]);
             let weights = [(1.0 - mask[0] - mask[1] - mask[2]).max(0.0), mask[0], mask[1], mask[2]];
+            let macro_map = slot(s, 5).unwrap_or([0.0; 4]);
             let mut c = [0.0f32; 3];
             for (k, w) in weights.iter().enumerate() {
                 let layer = slot(s, k).unwrap_or([0.5, 0.5, 0.5, 1.0]);
+                let mean = s.maps[k].and_then(|t| bm.means.get(t)).copied().unwrap_or([0.5; 3]);
+                let layer = model3d::macro_over(s.kind, [layer[0], layer[1], layer[2]], mean, macro_map);
                 let detail = slot(s, 11 + k).map_or(1.0, |d| if s.xo[11 + k][2] > 1.5 { 1.0 } else { d[0] * 2.0 });
                 for i in 0..3 {
                     c[i] += layer[i] * detail * w;
                 }
             }
-            Some(shaded(c, slot(s, 5), s))
+            Some(shaded(c, None, s))
         }
         Some(s) => {
             let c = batch.texture.map_or([0.5, 0.5, 0.5, 1.0], |t| sample(mesh, t, uv[0], uv[1]));
@@ -1150,12 +1159,13 @@ fn load_bake_mesh(db: &ModelDb, model: &str, plant: bool) -> Option<BakeMesh> {
     match model3d::load_model_lod(&file, root, 256, usize::MAX) {
         Ok(last) => {
             let mesh = if plant && last.lod_count >= 2 { model3d::load_model_lod(&file, root, 256, last.lod_count - 2).unwrap_or(last) } else { last };
-            Some(BakeMesh { mesh, center: db.get(model).center })
+            let means = mesh.textures.iter().map(model3d::TextureImage::mean).collect();
+            Some(BakeMesh { mesh, means, center: db.get(model).center })
         }
         Err(_) => {
             let source = dayz_road_tool::mesh3d::read(&file).ok()?;
             let mesh = source_mesh(source.surfaces.iter(), |s| source_texture(root, &s.texture));
-            (!mesh.indices.is_empty()).then_some(BakeMesh { mesh, center: [0.0; 3] })
+            (!mesh.indices.is_empty()).then_some(BakeMesh { mesh, means: Vec::new(), center: [0.0; 3] })
         }
     }
 }
@@ -1507,7 +1517,7 @@ impl Canvas {
                             continue;
                         }
                         let mix2 = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| [b0 * a[0] + b1 * b[0] + b2 * c[0], b0 * a[1] + b1 * b[1] + b2 * c[1]];
-                        let Some(c) = surface_color(&bm.mesh, batch, mix2(v[0].uv, v[1].uv, v[2].uv), mix2(v[0].uv2, v[1].uv2, v[2].uv2), water, overlay) else { continue };
+                        let Some(c) = surface_color(bm, batch, mix2(v[0].uv, v[1].uv, v[2].uv), mix2(v[0].uv2, v[1].uv2, v[2].uv2), water, overlay) else { continue };
                         let n = turned(std::array::from_fn(|k| b0 * v[0].normal[k] + b1 * v[1].normal[k] + b2 * v[2].normal[k]));
                         let facing = n[0] * light[0] + n[1] * light[1] + n[2] * light[2];
                         let lit = 0.55 + 0.55 * if look == Look::Leaves { facing.abs() } else { facing.max(0.0) };

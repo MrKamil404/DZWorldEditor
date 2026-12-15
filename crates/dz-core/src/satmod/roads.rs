@@ -91,7 +91,7 @@ impl Roads {
                         v.pos[1] += self.ground.sample(origin[0] + v.pos[0], origin[2] + v.pos[2]) + 0.03;
                     }
                 }
-                out.push(RoadModel { way, origin, on_ground: lies, mesh: BakeMesh { mesh, center: [0.0; 3] } });
+                out.push(RoadModel { way, origin, on_ground: lies, mesh: BakeMesh { mesh, means: Vec::new(), center: [0.0; 3] } });
             };
             add(Way::Cover, source_mesh(mesh.surfaces.iter().filter(|s| is_cover(s)), |_| None));
             let seen = mesh.surfaces.iter().filter(|s| !is_cover(s) && !s.texture.starts_with('#'));
