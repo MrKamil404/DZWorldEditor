@@ -2462,11 +2462,53 @@ fn end_object_drag(app: &mut App) -> Option<(Pos2, bool)> {
     None
 }
 
+/// How high above the surface the camera stands after a jump: the eyes of a person.
+const JUMP_EYE: f32 = 1.8;
+
+/// Where the camera goes when the wheel is clicked at `mouse`: to the ground, water or object
+/// there, a metre nearer than the point itself so it is in front of a wall and not in it, and
+/// at eye height over what is below. With `keep_height` it stays as high as it is, unless that
+/// is too low to be above the surface. None when there is nothing under the pointer.
+fn jump_target(app: &App, v: &View, mouse: Pos2, keep_height: bool) -> Option<V3> {
+    let world = &app.doc.as_ref()?.world;
+    let (h, sea) = (&world.height, world.meta.sea_level);
+    let (mut o, d) = v.ray(mouse);
+    let ground = pick_terrain(h, o, d, v.ortho);
+    if v.ortho {
+        // From above everything that stands there.
+        o[1] = ground?[1].max(sea) + 500.0;
+    }
+    let mut reach = ground.map(|p| dot(sub(p, o), d));
+    if d[1] < 0.0 && o[1] > sea {
+        // The sea hides its bed.
+        let t = (sea - o[1]) / d[1];
+        let p = add(o, mul(d, t));
+        let inside = (0.0..=h.width_m()).contains(&p[0]) && (0.0..=h.height_m()).contains(&p[2]);
+        if inside && reach.is_none_or(|r| t < r) {
+            reach = Some(t);
+        }
+    }
+    let none = std::collections::BTreeSet::new();
+    let t = raycast_objects(app, o, d, reach.unwrap_or(2000.0), &none).map(|(t, _)| t).or(reach)?;
+    let p = add(o, mul(d, t - (t * 0.5).min(1.0)));
+    let bottom = h.sample(p[0], p[2]).max(sea);
+    let below = raycast_objects(app, p, [0.0, -1.0, 0.0], (p[1] - bottom).max(0.0), &none).map_or(bottom, |(_, q)| q[1]);
+    let y = if keep_height { app.camera.pos[1] } else { p[1] };
+    Some([p[0], y.max(below + JUMP_EYE), p[2]])
+}
+
 fn camera_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &View, top: bool, typing: bool) {
     let dt = ctx.input(|i| i.stable_dt).min(0.1);
     let hover = resp.hovered() || resp.dragged();
     app.view_hovered |= hover;
     let (scroll, modifiers) = ctx.input(|i| (i.smooth_scroll_delta.y, i.modifiers));
+    // A click of the wheel takes the 3D camera there, from the top view too; a drag still pans.
+    if resp.clicked_by(PointerButton::Middle) {
+        if let Some(to) = resp.interact_pointer_pos().and_then(|m| jump_target(app, v, m, modifiers.shift)) {
+            app.camera.pos = to;
+            ctx.request_repaint();
+        }
+    }
     if top {
         let drag = if resp.dragged_by(PointerButton::Middle) || resp.dragged_by(PointerButton::Secondary) { resp.drag_delta() } else { vec2(0.0, 0.0) };
         app.top_center[0] -= drag.x * app.top_mpp;
@@ -7159,8 +7201,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "mmove" if nums.len() >= 2 => app.synthetic.push(egui::Event::PointerMoved(pos2(nums[0], nums[1]))),
         "mbutton" if nums.len() >= 2 => {
-            // "mbutton l 1 x y": which button, pressed or released, where.
-            let button = if arg.starts_with('r') { PointerButton::Secondary } else { PointerButton::Primary };
+            // "mbutton l 1 x y": which button (l, r or m), pressed or released, where.
+            let button = if arg.starts_with('r') { PointerButton::Secondary } else if arg.starts_with('m') { PointerButton::Middle } else { PointerButton::Primary };
             let at = pos2(nums[1], nums[2]);
             app.synthetic.push(egui::Event::PointerMoved(at));
             app.synthetic.push(egui::Event::PointerButton { pos: at, button, pressed: nums[0] != 0.0, modifiers: app.synthetic_modifiers });

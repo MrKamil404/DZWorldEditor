@@ -86,8 +86,8 @@ You need Windows 10 or 11 and a graphics card with Vulkan and up-to-date drivers
 | 9 | Satellite | Bake objects and realistic water into the satellite image, clone brush, colour correction, satellite from the mask |
 | 0 | Mission | The server mission on the map (experimental) |
 
-**3D camera:** hold the right mouse button and use WASD/QE. Shift goes faster, and the wheel changes speed while the right button is held.
-**2D view:** the wheel zooms, and the middle or right button pans.
+**3D camera:** hold the right mouse button and use WASD/QE. Shift goes faster, and the wheel changes speed while the right button is held. Click the wheel to jump to the place under the pointer; with Shift the camera keeps its height.
+**2D view:** the wheel zooms, and the middle or right button pans. A click of the wheel takes the 3D camera there.
 **Views:** Ctrl+1 is the 3D view, Ctrl+2 the 2D view and Ctrl+3 both side by side; F11 is full screen.
 
 **F1** lists every command: type part of its name, a place or a model on the map, and press Enter. **Ctrl+Shift+F** finds objects by model, layer, ground, size and more, and selects them all.
