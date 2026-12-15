@@ -160,7 +160,7 @@ fn pow2(n: usize) -> usize {
     (if up - n <= n - down { up } else { down }).clamp(4, 4096)
 }
 
-fn fit(rgba: Vec<u8>, w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+pub(crate) fn fit(rgba: Vec<u8>, w: usize, h: usize) -> (Vec<u8>, usize, usize) {
     let (tw, th) = (pow2(w), pow2(h));
     if (tw, th) == (w, h) {
         return (rgba, w, h);

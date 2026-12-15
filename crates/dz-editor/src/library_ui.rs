@@ -457,6 +457,47 @@ fn landmarks<'a>(world: &World, conditions: impl IntoIterator<Item = &'a dz_core
     if needs.water || needs.roads { dz_core::analysis::Landmarks::of(world) } else { Default::default() }
 }
 
+/// `file` by its path on the work drive `root`, or its whole path when it is elsewhere.
+fn drive_path(file: &std::path::Path, root: &std::path::Path) -> String {
+    file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('/', "\\")
+}
+
+/// A row with the path of a file: typed, picked from a window that opens on the work drive, or
+/// cleared. A file of the work drive is kept by its path there. Returns the file just picked.
+fn file_row(ui: &mut egui::Ui, label: &str, path: &mut String, kind: &str, extensions: &[&str], root: &std::path::Path) -> Option<std::path::PathBuf> {
+    let mut picked = None;
+    row(ui, label, |ui| {
+        let avail = ui.available_width();
+        ui.allocate_ui_with_layout(egui::vec2(avail, 24.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if !path.is_empty() && ui.small_button("✖").on_hover_text(t("Clear")).clicked() {
+                path.clear();
+            }
+            if ui.small_button(t("Browse...")).clicked() {
+                let mut dlg = rfd::FileDialog::new().add_filter(kind, extensions);
+                if root.is_dir() {
+                    dlg = dlg.set_directory(root);
+                }
+                if let Some(file) = dlg.pick_file() {
+                    *path = drive_path(&file, root);
+                    picked = Some(file);
+                }
+            }
+            let width = (ui.available_width() - 6.0).max(40.0);
+            // The panel is narrow: the file's name is shown until the field is clicked, then its path.
+            let id = ui.id().with(("file_row", label));
+            let kept = dz_core::pictures::name_in(path).is_some();
+            let full = if kept { dz_core::pictures::shown_name(path) } else { path.clone() };
+            if path.is_empty() || (!kept && ui.memory(|m| m.has_focus(id))) {
+                ui.add(egui::TextEdit::singleline(path).id(id).desired_width(width));
+            } else {
+                let mut name = full.rsplit('\\').next().unwrap_or(&full).to_string();
+                ui.add_enabled(!kept, egui::TextEdit::singleline(&mut name).id(id).desired_width(width)).on_hover_text(&full).on_disabled_hover_text(&full);
+            }
+        });
+    });
+    picked
+}
+
 fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> bool {
     let mut sample = false;
     match kind {
@@ -1453,6 +1494,38 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             ui.weak(t("Smooth shading over gentle bends of the snow, like Shade Auto Smooth in Blender; sharp edges stay sharp. Off, every face is flat."));
             ui.checkbox(&mut g.sakhal, t("Snow textures of Sakhal"));
             ui.weak(t("Sakhal is part of the Frostline DLC. Without this the snow has its own texture, packed with the map."));
+            if !g.sakhal {
+                group(ui, "snow_look", t("Own texture and material"), true, |ui| {
+                    let pictures = t("Textures");
+                    let kinds = &dz_core::pictures::EXTENSIONS;
+                    if let Some(file) = file_row(ui, &t("Colour texture (_co)"), &mut g.texture, &pictures, kinds, &cx.work_drive) {
+                        // The relief and shine that belong to it come along.
+                        for (kind, field) in [("nohq", &mut g.finish.normal), ("smdi", &mut g.finish.shine)] {
+                            *field = dz_core::snow_look::beside(&file, kind).map(|f| drive_path(&f, &cx.work_drive)).unwrap_or_default();
+                        }
+                    }
+                    ui.weak(t("A .paa, or a picture that is turned into one. Empty: the editor's own snow. Files outside the work drive are kept in the project. The _nohq and _smdi textures next to the one you pick are filled in below."));
+                    file_row(ui, &t("Own material (.rvmat)"), &mut g.material, "RVMAT", &["rvmat"], &cx.work_drive);
+                    if !g.material.trim().is_empty() {
+                        ui.weak(t("Your .rvmat sets the relief and the shine. Clear it to set them here."));
+                        return;
+                    }
+                    group(ui, "snow_material", t("Material settings"), true, |ui| {
+                        ui.weak(t("The editor makes the .rvmat from these settings. Empty fields are as the snow of Sakhal has them."));
+                        let f = &mut g.finish;
+                        file_row(ui, &t("Normal map (_nohq)"), &mut f.normal, &pictures, kinds, &cx.work_drive);
+                        file_row(ui, &t("Shine (_smdi)"), &mut f.shine, &pictures, kinds, &cx.work_drive);
+                        number(ui, t("Specular"), &mut f.specular, 0.0..=1.0);
+                        number(ui, t("Specular power"), &mut f.power, 1.0..=200.0);
+                        number(ui, t("Fresnel N"), &mut f.fresnel[0], 0.0..=10.0);
+                        number(ui, t("Fresnel K"), &mut f.fresnel[1], 0.0..=10.0);
+                        if ui.add_enabled(*f != Default::default(), egui::Button::new(t("As the snow of Sakhal"))).clicked() {
+                            *f = Default::default();
+                        }
+                    });
+                });
+            }
+            number(ui, t("Texture repeat m"), &mut g.repeat, 0.25..=100.0);
         }
         GeneratorKind::Underground(g) => {
             use dz_core::road_net::kit;
@@ -2114,6 +2187,23 @@ fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     ui.separator();
     let snow = matches!(g.kind, GeneratorKind::Snow(_));
     if kind_ui(ui, &mut g.kind, &cx) { app.sampling = Some(id); }
+    // Textures from outside the work drive go into the project, so the others have them too.
+    let mut failed = None;
+    if let GeneratorKind::Snow(s) = &mut g.kind {
+        for path in [&mut s.texture, &mut s.finish.normal, &mut s.finish.shine] {
+            let file = std::path::PathBuf::from(path.trim());
+            if file.is_absolute() && file.is_file() {
+                match dz_core::pictures::import(&mut doc.world.pictures, &file) {
+                    Ok(kind) => *path = kind,
+                    Err(e) => {
+                        path.clear();
+                        failed = Some(format!("{e:#}"));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(e) = failed { app.error(e); }
     // What gets no snow is kept with the map, for all of its snow generators.
     if snow { crate::skip_lists::list_ui(app, ui, crate::skip_lists::SkipList::Snow); }
     if let Some(bi) = cx.picked_biome.take() {
@@ -3185,6 +3275,7 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
             }
             // The snow needs to know what stands over what, so it gets all the objects.
             lite.objects = world.objects.clone();
+            lite.pictures = world.pictures.clone();
             app.spawn(label, move |job| {
                 let objects = dz_core::snow::snow_objects(&mut lite, &db, &g, &buildings, &root, job)?;
                 let models = model_list(&lite);

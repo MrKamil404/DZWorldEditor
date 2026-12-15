@@ -129,6 +129,9 @@ pub fn used_in_world(w: &crate::world::World) -> BTreeSet<String> {
                 out.insert(n.to_string());
             }
         }
+        if let crate::library::GeneratorKind::Snow(s) = &g.kind {
+            out.extend([&s.texture, &s.finish.normal, &s.finish.shine].into_iter().filter_map(|t| name_in(t.trim())).map(str::to_string));
+        }
     }
     out
 }
