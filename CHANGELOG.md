@@ -12,6 +12,7 @@
 
 - **Building materials look as in the game.** Roofs and cabs take the right texture, black bars, dark windows and patchy roofs are gone, and rust and dirt show at their true strength.
 - **Models seen from afar keep their materials.** Models whose last level of detail is empty, such as some sheds, no longer lose their materials.
+- **Ambient occlusion levels differ.** **Low**, **Medium** and **High** in the graphics settings looked almost the same. Each level now reaches further and shades more: from thin shadows in corners to wide, soft ones under eaves, in gateways and along walls. Leaves and grass are shaded more gently, so they no longer turn into dark specks.
 
 ### Good to know
 

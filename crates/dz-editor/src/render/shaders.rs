@@ -221,8 +221,10 @@ pub(super) struct SkyUniforms {
 pub(super) struct AoUniforms {
     pub inv: [f32; 16],
     pub proj: [f32; 16],
-    /// xy = texel, z = ao, w = unused
+    /// xy = texel, z = samples, w = unused
     pub texel_ao: [f32; 4],
+    /// See `ao_look`.
+    pub look: [f32; 4],
 }
 
 #[repr(C)]
@@ -230,7 +232,7 @@ pub(super) struct AoUniforms {
 pub(super) struct PostUniforms {
     /// xy = texel, zw = otexel
     pub texels: [f32; 4],
-    /// x = ao (0/1), y = fxaa (0/1), z = ao_strength, w = unused
+    /// x = ao (0/1), y = fxaa (0/1), z = share of the occlusion leaves and grass take, w = unused
     pub params: [f32; 4],
 }
 
@@ -1310,6 +1312,10 @@ fn shadow(v_world: vec3<f32>, n: vec3<f32>) -> f32 {
     return mix(1.0, s * 0.25, smoothstep(0.0, 0.08, min(edge.x, edge.y)));
 }
 
+// Set for the pipeline that does not blend: its alpha is free to tell leaves and grass (0) from the
+// rest (1) to the ambient occlusion.
+override marks_leaves: bool = false;
+
 // `ccw`: the corners go counter-clockwise on the screen, which is the back of a face.
 @fragment
 fn fs_main(in: MeshVsOut, @builtin(front_facing) ccw: bool) -> @location(0) vec4<f32> {
@@ -1540,6 +1546,7 @@ fn fs_main(in: MeshVsOut, @builtin(front_facing) ccw: bool) -> @location(0) vec4
         lit = mix(lit, lin(in.v_tint.rgb), 0.55);
     }
     let shown = mix(pow(max(lit, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)), u.fog_color.xyz, fogFactor(v_world, dist, fog, haze_dist, haze_fog, u.water_deep_fog.w, u.foam_col_fog.w));
+    if (marks_leaves) { alpha = select(1.0, 0.0, mode == 4); }
     return vec4<f32>(tone(shown * exposure), select(alpha, 1.0, in.v_tint.a >= 0.99));
 }
 "#
@@ -1860,6 +1867,7 @@ struct AoUniforms {
     inv: mat4x4<f32>,
     proj: mat4x4<f32>,
     texel_ao: vec4<f32>,
+    look: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: AoUniforms;
@@ -1922,7 +1930,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let up = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(n.y) < 0.9);
     let t = normalize(cross(n, up));
     let b = cross(n, t);
-    let radius = clamp(dist * 0.06, 0.25, 1.5);
+    let radius = u.look.x * clamp(dist * 0.06, 0.25, 1.5);
     let cell = vec2<i32>(in.pos.xy) & vec2<i32>(3, 3);
     let step16 = TURN[cell.y * 4 + cell.x];
     let turn = (step16 + 0.5) * (6.2832 / 16.0);
@@ -1943,7 +1951,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         if (l < 1e-3) { continue; }
         occ += clamp((dot(w, n) / l - 0.15) / 0.85, 0.0, 1.0) * (1.0 - smoothstep(radius, radius * 2.0, l));
     }
-    return vec4<f32>(min(fade * 1.4 * occ / f32(ao_n), 1.0), dist, 0.0, 1.0);
+    let shut = min(1.4 * occ / f32(ao_n), 1.0);
+    return vec4<f32>(fade * u.look.y * (1.0 - pow(1.0 - shut, u.look.z)), dist, 0.0, 1.0);
 }
 "#;
 
@@ -2023,7 +2032,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
                     weight += w;
                 }
             }
-            col *= 1.0 - u.params.z * sum / max(weight, 1e-3);
+            // The normals of leaves and grass come out of the depth at random: at full strength they
+            // would turn into black specks. The mesh shader marks them in the alpha of the view.
+            let leaves = 1.0 - textureSampleLevel(u_color, s_linear, uv, 0.0).a;
+            col *= 1.0 - mix(1.0, u.params.z, leaves) * sum / max(weight, 1e-3);
         }
     }
     return vec4<f32>(col, 1.0);
