@@ -457,6 +457,36 @@ fn landmarks<'a>(world: &World, conditions: impl IntoIterator<Item = &'a dz_core
     if needs.water || needs.roads { dz_core::analysis::Landmarks::of(world) } else { Default::default() }
 }
 
+/// A row with the path of a file: typed, picked from a window that opens on the work drive, or
+/// cleared. A file of the work drive is kept by its path there.
+fn file_row(ui: &mut egui::Ui, label: &str, path: &mut String, kind: &str, extensions: &[&str], root: &std::path::Path) {
+    row(ui, label, |ui| {
+        let avail = ui.available_width();
+        ui.allocate_ui_with_layout(egui::vec2(avail, 24.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if !path.is_empty() && ui.small_button("✖").on_hover_text(t("Clear")).clicked() {
+                path.clear();
+            }
+            if ui.small_button(t("Browse...")).clicked() {
+                let mut dlg = rfd::FileDialog::new().add_filter(kind, extensions);
+                if root.is_dir() {
+                    dlg = dlg.set_directory(root);
+                }
+                if let Some(file) = dlg.pick_file() {
+                    *path = file.strip_prefix(root).unwrap_or(&file).to_string_lossy().replace('/', "\\");
+                }
+            }
+            let width = (ui.available_width() - 6.0).max(40.0);
+            if dz_core::pictures::name_in(path).is_some() {
+                // Kept in the project: shown by its own name.
+                let mut shown = dz_core::pictures::shown_name(path);
+                ui.add_enabled(false, egui::TextEdit::singleline(&mut shown).desired_width(width));
+            } else {
+                ui.add(egui::TextEdit::singleline(path).desired_width(width)).on_hover_text(path.as_str());
+            }
+        });
+    });
+}
+
 fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> bool {
     let mut sample = false;
     match kind {
@@ -1451,8 +1481,13 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             ui.weak(t("Over this distance from an eave or the end of a ledge the snow comes down to nothing."));
             ui.checkbox(&mut g.smooth, t("Smooth edges"));
             ui.weak(t("Smooth shading over gentle bends of the snow, like Shade Auto Smooth in Blender; sharp edges stay sharp. Off, every face is flat."));
-            ui.checkbox(&mut g.sakhal, t("Snow textures of Sakhal"));
+            ui.add_enabled(g.texture.trim().is_empty(), egui::Checkbox::new(&mut g.sakhal, t("Snow textures of Sakhal")));
             ui.weak(t("Sakhal is part of the Frostline DLC. Without this the snow has its own texture, packed with the map."));
+            file_row(ui, &t("Own texture"), &mut g.texture, &t("Textures"), &dz_core::pictures::EXTENSIONS, &cx.work_drive);
+            ui.weak(t("A texture of your own for the snow: .paa, or a picture that is turned into one. Files outside the work drive are kept in the project."));
+            file_row(ui, &t("Own material (.rvmat)"), &mut g.material, "RVMAT", &["rvmat"], &cx.work_drive);
+            ui.weak(t("Without one, the texture gets a material like the snow of Sakhal. A _nohq or _smdi texture next to it on the work drive gives its relief and shine."));
+            number(ui, t("Texture repeat m"), &mut g.repeat, 0.25..=100.0);
         }
         GeneratorKind::Underground(g) => {
             use dz_core::road_net::kit;
@@ -2114,6 +2149,19 @@ fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     ui.separator();
     let snow = matches!(g.kind, GeneratorKind::Snow(_));
     if kind_ui(ui, &mut g.kind, &cx) { app.sampling = Some(id); }
+    // A texture from outside the work drive goes into the project, so the others have it too.
+    if let GeneratorKind::Snow(s) = &mut g.kind {
+        let file = std::path::PathBuf::from(s.texture.trim());
+        if file.is_absolute() && file.is_file() {
+            match dz_core::pictures::import(&mut doc.world.pictures, &file) {
+                Ok(kind) => s.texture = kind,
+                Err(e) => {
+                    s.texture.clear();
+                    app.error(format!("{e:#}"));
+                }
+            }
+        }
+    }
     // What gets no snow is kept with the map, for all of its snow generators.
     if snow { crate::skip_lists::list_ui(app, ui, crate::skip_lists::SkipList::Snow); }
     if let Some(bi) = cx.picked_biome.take() {
@@ -3185,6 +3233,7 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
             }
             // The snow needs to know what stands over what, so it gets all the objects.
             lite.objects = world.objects.clone();
+            lite.pictures = world.pictures.clone();
             app.spawn(label, move |job| {
                 let objects = dz_core::snow::snow_objects(&mut lite, &db, &g, &buildings, &root, job)?;
                 let models = model_list(&lite);

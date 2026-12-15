@@ -815,7 +815,7 @@ pub fn import_layer_texture(root: &Path, map_id: &str, source: &Path) -> Result<
     Ok((texture, material))
 }
 
-fn replace_ignore_case(text: &str, from: &str, to: &str) -> String {
+pub(crate) fn replace_ignore_case(text: &str, from: &str, to: &str) -> String {
     let lower = text.to_ascii_lowercase();
     let needle = from.to_ascii_lowercase();
     let mut out = String::with_capacity(text.len());

@@ -1179,6 +1179,9 @@ impl DoorParts {
 /// packed into a PBO of its own at Build (`build::MAP_PARTS`).
 pub const FOLDER: &str = "generated_snow";
 
+/// Metres one repeat of the snow's texture covers, unless the generator says otherwise.
+const REPEAT: f32 = 4.0;
+
 /// The generator "Snow on buildings": a cover of snow on the buildings and other things in its
 /// area, of the groups chosen.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1192,6 +1195,15 @@ pub struct SnowGen {
     pub edge: f32,
     /// The snow textures of Sakhal instead of the map's own (Sakhal is part of the Frostline DLC).
     pub sakhal: bool,
+    /// A texture of one's own in place of those: a path on the work drive or a picture kept in
+    /// the project (`project:<name>`). See `snow_look`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub texture: String,
+    /// A material (`.rvmat`) of one's own; without one, the own texture gets one like Sakhal's.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub material: String,
+    /// Metres one repeat of the texture covers.
+    pub repeat: f32,
     /// Smooth shading of the snow over gentle bends (sharp edges stay sharp); flat faces without.
     pub smooth: bool,
     /// Houses, halls and towers.
@@ -1209,7 +1221,7 @@ pub struct SnowGen {
 impl Default for SnowGen {
     fn default() -> SnowGen {
         let s = SnowSettings::default();
-        SnowGen { depth: s.depth, max_slope: s.max_slope, edge: s.edge, sakhal: false, smooth: true, buildings: true, props: true, wrecks: true, walls: false, rocks: false }
+        SnowGen { depth: s.depth, max_slope: s.max_slope, edge: s.edge, sakhal: false, texture: String::new(), material: String::new(), repeat: REPEAT, smooth: true, buildings: true, props: true, wrecks: true, walls: false, rocks: false }
     }
 }
 
@@ -1285,7 +1297,12 @@ pub fn model_name(map_id: &str, building: &str, g: &SnowGen) -> String {
     let building = crate::objects::ObjectStore::normalize_path(building);
     let stem = building.rsplit('\\').next().unwrap_or(&building).trim_end_matches(".p3d");
     let s = g.settings();
-    let key = format!("{building}|{}|{}|{}|{}|{}|{}", s.depth, s.max_slope, s.edge, g.sakhal, g.smooth, VERSION);
+    let mut key = format!("{building}|{}|{}|{}|{}|{}|{}", s.depth, s.max_slope, s.edge, g.sakhal, g.smooth, VERSION);
+    // Left out when not used, so models of earlier versions keep their names.
+    let own = (crate::snow_look::texture(map_id, g), crate::snow_look::material(map_id, g));
+    if own != (None, None) || g.repeat != REPEAT {
+        key += &format!("|{}|{}|{}", own.0.unwrap_or_default(), own.1.unwrap_or_default(), g.repeat);
+    }
     format!("{}\\{FOLDER}\\{stem}_{:08x}.p3d", map_id.to_ascii_lowercase(), fnv(key.as_bytes()) as u32)
 }
 
@@ -1456,13 +1473,21 @@ impl<'a> Scene<'a> {
     }
 }
 
-/// The look of the snow of a map: its own texture and material, or those of Sakhal.
-fn look(map_id: &str, sakhal: bool, smooth: bool) -> SnowLook {
+/// The look of the snow of a map: its own texture and material, those of Sakhal, or those chosen
+/// in the generator.
+fn look(map_id: &str, g: &SnowGen) -> SnowLook {
     let data = format!("{}\\{FOLDER}\\data", map_id.to_ascii_lowercase());
-    if sakhal {
-        SnowLook { texture: SAKHAL_SNOW.into(), material: format!("{data}\\snow_sakhal.rvmat"), tile: 4.0, smooth, roadway: roadway_of(map_id) }
+    let (texture, material) = if g.sakhal {
+        (SAKHAL_SNOW.to_string(), format!("{data}\\snow_sakhal.rvmat"))
     } else {
-        SnowLook { texture: format!("{data}\\snow_co.paa"), material: format!("{data}\\snow.rvmat"), tile: 4.0, smooth, roadway: roadway_of(map_id) }
+        (format!("{data}\\snow_co.paa"), format!("{data}\\snow.rvmat"))
+    };
+    SnowLook {
+        texture: crate::snow_look::texture(map_id, g).unwrap_or(texture),
+        material: crate::snow_look::material(map_id, g).unwrap_or(material),
+        tile: g.repeat.clamp(0.25, 100.0),
+        smooth: g.smooth,
+        roadway: roadway_of(map_id),
     }
 }
 
@@ -1555,7 +1580,7 @@ fn make_model(db: &ModelDb, root: &Path, map_id: &str, name: &str, surfaces: &Su
     if lods.is_empty() {
         return Ok(false);
     }
-    let bytes = snow_model(&lods, &look(map_id, g.sakhal, g.smooth)).write();
+    let bytes = snow_model(&lods, &look(map_id, g)).write();
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -1574,6 +1599,7 @@ pub fn snow_objects(w: &mut World, db: &ModelDb, g: &SnowGen, things: &[(u32, Ob
     anyhow::ensure!(root.is_dir(), "Work drive {} is not available", root.display());
     let dir = root.join(&map_id).join(FOLDER);
     write_look(&dir, &map_id)?;
+    crate::snow_look::write_files(&dir.join("data"), root, &map_id, &w.pictures, g)?;
     let (names, made) = {
         let scene = Scene::new(w, db);
         job.stage("Finding what is under roofs");
@@ -1627,6 +1653,11 @@ pub fn write_models(w: &World, db: &ModelDb, root: &Path) -> Result<usize> {
         return Ok(0);
     }
     write_look(&dir, map_id)?;
+    for gen in w.generators.iter().filter(|g| g.objects.iter().any(|&i| w.objects.get(i).is_some_and(|o| w.object_exported(o)))) {
+        if let crate::library::GeneratorKind::Snow(g) = &gen.kind {
+            crate::snow_look::write_files(&dir.join("data"), root, map_id, &w.pictures, g)?;
+        }
+    }
     // The things by where they stand, to find the one under each snow model.
     let key = |o: &Obj| ((o.x * 100.0).round() as i64, (o.z * 100.0).round() as i64);
     let mut at: HashMap<(i64, i64), Vec<(u32, &Obj, &str)>> = HashMap::new();
@@ -1682,6 +1713,8 @@ fn remove_unused(dir: &Path, map_id: &str, used: &HashSet<String>) {
             let _ = std::fs::remove_file(e.path());
         }
     }
+    let models: Vec<std::path::PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("p3d"))).collect();
+    crate::snow_look::remove_unused(&dir.join("data"), &models);
 }
 
 #[cfg(test)]
@@ -1997,7 +2030,7 @@ mod tests {
         let screen = snow_mesh_under(&Surfaces { fixed: roof.clone(), glass: roof.clone(), moving: Vec::new() }, &[], &s, 0.1);
         assert!(screen.triangles.is_empty(), "no band of snow on a windscreen");
         // The walked-on snow stays the top.
-        let model = snow_model(&snow_lods_under(&Surfaces { fixed: car.clone(), glass: car[..2].to_vec(), moving: Vec::new() }, &[], &s), &look("Test", false, true));
+        let model = snow_model(&snow_lods_under(&Surfaces { fixed: car.clone(), glass: car[..2].to_vec(), moving: Vec::new() }, &[], &s), &look("Test", &SnowGen::default()));
         let road = model.lods.iter().find(|l| l.resolution == forest_core::mlod::LOD_ROADWAY).unwrap();
         assert!(road.points.iter().zip(0..).all(|(p, _)| p.0[1] >= 1.0));
     }
@@ -2159,6 +2192,52 @@ mod tests {
         assert_eq!(write_models(&w, &db, root.path()).unwrap(), 1);
         assert!(p3d.is_file());
         assert!(!dir.join("old_snow.p3d").exists(), "models no object uses go");
+        // A texture of one's own, with a relief next to it, and then a material of one's own too.
+        let own = root.path().join("mymod");
+        std::fs::create_dir_all(&own).unwrap();
+        let paa = |shade: u8| crate::paa_write::encode(&[shade; 8 * 8 * 4], 8, 8, crate::paa_write::Format::Dxt1);
+        std::fs::write(own.join("Ash_co.paa"), paa(90)).unwrap();
+        let mut run = |g: &SnowGen| {
+            let o = snow_objects(&mut w, &db, g, &only, root.path(), &Job::default()).unwrap()[0];
+            let name = w.objects.model_path(&o).to_string();
+            w.objects.remove(w.generators[0].objects[0]);
+            w.generators[0].objects = vec![w.objects.insert(o)];
+            w.generators[0].kind = crate::library::GeneratorKind::Snow(g.clone());
+            // What another computer makes at Build is the same.
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(write_models(&w, &db, root.path()).unwrap(), 1);
+            let model = forest_core::mlod::Model::read(&std::fs::read(root.path().join(name.replace('\\', "/"))).unwrap()).unwrap();
+            let face = model.lods[0].faces[0].clone();
+            let read = |p: &str| std::fs::read(root.path().join(p.replace("test\\", "Test\\").replace('\\', "/")));
+            let text = read(&face.material).map(|b| String::from_utf8(b).unwrap()).unwrap_or_default();
+            (name, face.texture.clone(), read(&face.texture).ok(), face.material, text)
+        };
+        let ash = SnowGen { texture: r"mymod\Ash_co.paa".into(), ..g.clone() };
+        let (first, texture, bytes, _, text) = run(&ash);
+        assert_ne!(first, name);
+        assert!(texture.starts_with(r"test\generated_snow\data\s") && texture.ends_with("_ash_co.paa"), "{texture}");
+        assert_eq!(bytes.unwrap(), paa(90), "the texture goes with the map");
+        assert!(text.contains(SAKHAL_SNOW_NORMAL) && text.contains("\"Super\""), "a material like Sakhal's: {text}");
+        std::fs::write(own.join("ash_nohq.paa"), paa(128)).unwrap();
+        let (same, .., text) = run(&ash);
+        assert_eq!(same, first);
+        assert!(text.contains("_ash_nohq.paa") && !text.contains("sakhal"), "{text}");
+        std::fs::write(own.join("ice.rvmat"), "PixelShaderID = \"Super\";\nclass Stage1 { texture = \"mymod\\ash_nohq.paa\"; };\nclass Stage2 { texture = \"dz\\data\\a_dt.paa\"; };\n").unwrap();
+        let (ice, _, _, material, text) = run(&SnowGen { material: r"mymod\ice.rvmat".into(), repeat: 2.0, ..ash.clone() });
+        assert_ne!(ice, first);
+        assert!(material.starts_with(r"test\generated_snow\data\s") && material.ends_with("_ice.rvmat"), "{material}");
+        assert!(text.contains(r"test\generated_snow\data\s") && !text.contains("\"mymod") && text.contains(r"dz\data\a_dt.paa"), "{text}");
+        // Back to the plain snow: the copies go from the map.
+        run(&g);
+        assert_eq!(std::fs::read_dir(dir.join("data")).unwrap().count(), 4);
+        // A texture kept in the project, and one that is nowhere.
+        std::fs::write(own.join("red.png"), { let mut b = std::io::Cursor::new(Vec::new()); image::RgbaImage::from_pixel(10, 10, image::Rgba([200, 0, 0, 255])).write_to(&mut b, image::ImageFormat::Png).unwrap(); b.into_inner() }).unwrap();
+        let kind = crate::pictures::import(&mut w.pictures, &own.join("red.png")).unwrap();
+        w.generators[0].kind = crate::library::GeneratorKind::Snow(SnowGen { texture: kind.clone(), ..g.clone() });
+        assert!(crate::pictures::used_in_world(&w).contains(crate::pictures::name_in(&kind).unwrap()));
+        snow_objects(&mut w, &db, &SnowGen { texture: kind, ..g.clone() }, &only, root.path(), &Job::default()).unwrap();
+        assert!(snow_objects(&mut w, &db, &SnowGen { texture: r"mymod\none_co.paa".into(), ..g.clone() }, &only, root.path(), &Job::default()).is_err());
+        let id = w.generators[0].objects[0];
         // With no snow left on the map, the folder goes, so Build leaves its PBO out.
         w.objects.remove(id);
         assert_eq!(write_models(&w, &db, root.path()).unwrap(), 0);

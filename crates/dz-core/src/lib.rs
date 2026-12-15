@@ -54,6 +54,7 @@ pub mod shapes;
 pub mod sky;
 pub mod snap;
 pub mod snow;
+pub mod snow_look;
 pub mod surfaces;
 pub mod team;
 pub mod terrain;

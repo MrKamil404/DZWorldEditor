@@ -7945,6 +7945,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                     K::Line(x) => x.objects.models = models,
                     K::Fence(x) => { x.model = models[0].0.clone(); x.start_model = models[0].0.clone(); x.flip_end = true; x.end_model = models[0].0.clone(); }
                     K::Scatter(x) => x.models = models,
+                    // Its texture, then its material.
+                    K::Snow(x) => (x.texture, x.material) = (models[0].0.clone(), models.get(1).map(|m| m.0.clone()).unwrap_or_default()),
                     _ => {}
                 }
             }

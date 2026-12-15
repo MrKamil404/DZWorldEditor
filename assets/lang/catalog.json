@@ -20223,5 +20223,30 @@
   "de": "Der Editor zeichnet höchstens so viele Bilder pro Sekunde. Die Grafikkarte bleibt kühler und leiser und lässt anderen Programmen mehr Leistung. Das ganze Fenster wird zusammen mit den Ansichten gezeichnet, daher gilt das Limit für das ganze Fenster. Ohne Limit ist die Bildwiederholrate des Bildschirms die Grenze.",
   "pl": "Edytor rysuje najwyżej tyle klatek na sekundę. Karta graficzna mniej się grzeje, ciszej pracuje i zostawia więcej mocy innym programom. Całe okno rysuje się razem z podglądami, więc limit dotyczy całego okna. Bez limitu granicą jest częstotliwość odświeżania ekranu.",
   "ru": "Редактор рисует не больше стольких кадров в секунду. Видеокарта меньше греется, работает тише и оставляет больше мощности другим программам. Всё окно рисуется вместе с видами, поэтому лимит действует на всё окно. Без лимита предел — частота обновления экрана."
+ },
+ "Browse...": {
+  "de": "Durchsuchen...",
+  "pl": "Przeglądaj...",
+  "ru": "Обзор..."
+ },
+ "Own texture": {
+  "de": "Eigene Textur",
+  "pl": "Własna tekstura",
+  "ru": "Своя текстура"
+ },
+ "Own material (.rvmat)": {
+  "de": "Eigenes Material (.rvmat)",
+  "pl": "Własny materiał (.rvmat)",
+  "ru": "Свой материал (.rvmat)"
+ },
+ "A texture of your own for the snow: .paa, or a picture that is turned into one. Files outside the work drive are kept in the project.": {
+  "de": "Eine eigene Textur für den Schnee: .paa oder ein Bild, das umgewandelt wird. Dateien außerhalb des Arbeitslaufwerks werden im Projekt aufbewahrt.",
+  "pl": "Własna tekstura śniegu: .paa albo obraz, który zostanie na nią zamieniony. Pliki spoza dysku roboczego są trzymane w projekcie.",
+  "ru": "Своя текстура снега: .paa или картинка, которая будет в неё преобразована. Файлы вне рабочего диска хранятся в проекте."
+ },
+ "Without one, the texture gets a material like the snow of Sakhal. A _nohq or _smdi texture next to it on the work drive gives its relief and shine.": {
+  "de": "Ohne eines bekommt die Textur ein Material wie der Schnee von Sakhal. Eine _nohq- oder _smdi-Textur daneben auf dem Arbeitslaufwerk gibt Relief und Glanz.",
+  "pl": "Bez niego tekstura dostaje materiał taki jak śnieg z Sakhala. Tekstura _nohq lub _smdi leżąca obok niej na dysku roboczym nadaje wypukłość i połysk.",
+  "ru": "Без него текстура получает материал как у снега Сахала. Текстура _nohq или _smdi рядом с ней на рабочем диске задаёт рельеф и блеск."
  }
 }

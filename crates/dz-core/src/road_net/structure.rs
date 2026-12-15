@@ -1162,7 +1162,12 @@ pub fn ground_material() -> String {
 /// The material of snow: bright, a little glossy, with the normal map `normal` (a texture on the
 /// work drive or a procedural one).
 pub fn snow_material(normal: &str) -> String {
-    super_material_full(normal, "#(argb,8,8,3)color(0.5,0.5,0.5,1,DT)", "#(argb,8,8,3)color(1,0.2,0.3,1,SMDI)", "#(argb,8,8,3)color(1,1,1,1,AS)", [0.25, 0.25, 0.25], 30, (0.9, 0.2), [0.0; 3])
+    snow_material_with(normal, None)
+}
+
+/// [`snow_material`] with a texture of its shine (`_smdi`) in place of the plain one.
+pub fn snow_material_with(normal: &str, shine: Option<&str>) -> String {
+    super_material_full(normal, "#(argb,8,8,3)color(0.5,0.5,0.5,1,DT)", shine.unwrap_or("#(argb,8,8,3)color(1,0.2,0.3,1,SMDI)"), "#(argb,8,8,3)color(1,1,1,1,AS)", [0.25, 0.25, 0.25], 30, (0.9, 0.2), [0.0; 3])
 }
 
 /// Height of the kerbs over the road, m.

@@ -7,6 +7,7 @@
 - **New renderer.** The views, model previews and the whole window are now drawn with Vulkan (through wgpu) instead of OpenGL.
 - **The sky of the game in the 3D view.** With the game data on the work drive, the editor now draws the sky as DayZ does: the same clouds, high thin clouds, far hills and haze, read from the weather of the map's base world (Chernarus or Livonia). **Overcast** in **Lighting** goes through the cloud stages of the game, from a clear sky to a storm, and the clouds turn slowly. The height of the sun gives the colours of day, sunrise, sunset and night, and the fog on the land and the sea takes the colour of the sky.
 - **Lighting presets set the clouds too.** **Morning**, **Noon**, **Evening** and **Overcast** now change the clouds together with the sun. The **Lighting** menu tells whether the sky of the game or the simple sky is drawn.
+- **Your own snow on buildings.** The **Snow on buildings** generator takes your own texture (`.paa`, or a picture that is turned into one). The editor makes its material after the snow of Sakhal, or you choose your own `.rvmat`. **Texture repeat m** sets the size of the texture. Build packs your files with the snow.
 - **Frame limit.** **Edit > Settings > Graphics > Frame limit (FPS)** caps how many frames a second the editor draws: 30, 60, 90, 120 or 144. The graphics card then runs cooler and quieter. It is off by default.
 
 ### Performance
@@ -27,7 +28,7 @@
 - Solid faces of models are now seen only from the front, as in the game. A wall or roof made with one side only is invisible from behind.
 - Without the game data on the work drive the editor draws its own simple sky. Base worlds whose weather cannot be read, such as Sakhal without its config on the drive, get the sky of Livonia.
 - The sky is only a preview in the editor. It does not change what Build packs into the map.
-- Projects saved in 0.9.0 still open in 0.8.3 (no project format changes).
+- Projects saved in 0.9.0 still open in 0.8.3. An own texture or material of the snow is left out there.
 
 ## 0.8.3
 
