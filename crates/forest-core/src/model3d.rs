@@ -56,7 +56,8 @@ pub enum Blend {
 
 /// A material as the game combines it.
 /// Super: 0 colour (from the face when empty), 1 normal, 2 detail, 3 macro, 4 ambient, 5 specular.
-/// Multi: 0-3 colour layers, 4 mask, 5 macro, 6 ambient, 7-10 layer normals, 11-14 layer `dtsmdi`.
+/// Multi: 0-3 colour layers (the first from the face when it has a texture: the game shows that
+/// one, not the material's), 4 mask, 5 macro, 6 ambient, 7-10 layer normals, 11-14 layer `dtsmdi`.
 /// Tree: 0 colour, 1 normal, 3 macro with the crown's shade in its alpha.
 #[derive(Clone, Debug)]
 pub struct Shading {
@@ -64,7 +65,9 @@ pub struct Shading {
     pub maps: [Option<usize>; SHADING_SLOTS],
     /// aside.x, aside.y, up.x, up.y of each slot's UV transform.
     pub xf: [[f32; 4]; SHADING_SLOTS],
-    /// pos.x, pos.y, 1 when the slot uses the second UV set.
+    /// pos.x, pos.y, and a sum of: 1 when the slot uses the second UV set; 2 when its map is of
+    /// another sort than the slot expects (a colour as the detail of Super, a plain specular map
+    /// as a `dtsmdi` of Multi).
     pub xo: [[f32; 3]; SHADING_SLOTS],
     /// Reflectance of the surface seen head on.
     pub reflectance: f32,
@@ -84,6 +87,10 @@ pub struct Shading {
     pub top: Option<[f32; 3]>,
     /// Bark of a tree: lit as a solid surface, unlike the leaves of the same kind.
     pub trunk: bool,
+    /// Seen only from the front. The game never shows the back of a solid face, and its makers
+    /// count on it: a thin roof is two layers in one place, back to back, each with its own maps,
+    /// and the dark room behind a window is a box that is seen only from inside.
+    pub one_sided: bool,
 }
 impl Default for Shading {
     fn default() -> Self {
@@ -105,6 +112,7 @@ impl Default for Shading {
             hidden: false,
             top: None,
             trunk: false,
+            one_sided: false,
         }
     }
 }
@@ -142,7 +150,7 @@ pub struct ModelMesh {
     pub shadings: Vec<Shading>,
     pub min: [f32; 3],
     pub max: [f32; 3],
-    /// Which of the model's visual LODs this is, and how many it has.
+    /// Which of the model's visual LODs this stands for, and how many it has.
     pub lod: usize,
     pub lod_count: usize,
 }
@@ -310,6 +318,15 @@ pub fn is_foliage_shader(pixel_shader: u32) -> bool {
     matches!(shader_layout(pixel_shader), Some((ShadingKind::Tree, _)))
 }
 
+/// Whether the game reads a texture as a colour. It goes by the end of the name, whatever the
+/// stage: a `_mc` laid where a detail map goes is darker than a `_dt` with the same numbers.
+fn is_colour_map(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let stem = name.trim_end_matches(".paa").trim_end_matches(')');
+    let end = stem.rsplit(['_', ',']).next().unwrap_or("").trim();
+    matches!(end, "co" | "ca" | "mc" | "lco" | "lca")
+}
+
 fn build_shading(m: &odol::Material, loader: &mut MapLoader, mesh: &mut ModelMesh, max: u32) -> Option<Shading> {
     use odol::render_flag as rf;
     let s = &m.stages;
@@ -352,6 +369,9 @@ fn build_shading(m: &odol::Material, loader: &mut MapLoader, mesh: &mut ModelMes
                 if let Some(slot) = role.slot() {
                     if out.maps[slot].is_none() {
                         place(&mut out, slot, i, 256, mesh);
+                        if role == Role::Detail && is_colour_map(&st.texture) {
+                            out.xo[slot][2] += 2.0;
+                        }
                     }
                 }
             }
@@ -478,13 +498,24 @@ pub fn load_model_detail(path: &Path, root: &Path, max_texture: u32, gpu_texture
         return Err("The model has no visual LOD".into());
     }
     let chosen = lod.min(visual.len() - 1);
-    let index = visual[chosen];
-    let mut lods = odol::read(&bytes, |i, _| i == index).map_err(|e| format!("{}: {e:#}", path.display()))?;
-    let data = lods.pop().ok_or("The model has no LODs")?;
-    let mut mesh = build_mesh(&data, root, max_texture, gpu_texture)?;
-    mesh.lod = chosen;
-    mesh.lod_count = visual.len();
-    Ok(mesh)
+    // Some models end with an empty LOD, so that the game draws nothing from afar. The nearest
+    // LOD with faces stands in for it, the more detailed ones first.
+    let mut first_error = None;
+    for candidate in (0..=chosen).rev().chain(chosen + 1..visual.len()) {
+        let read = odol::read(&bytes, |i, _| i == visual[candidate])
+            .map_err(|e| format!("{}: {e:#}", path.display()))
+            .and_then(|mut lods| lods.pop().ok_or_else(|| "The model has no LODs".to_string()))
+            .and_then(|data| build_mesh(&data, root, max_texture, gpu_texture));
+        match read {
+            Ok(mut mesh) => {
+                mesh.lod = chosen;
+                mesh.lod_count = visual.len();
+                return Ok(mesh);
+            }
+            Err(e) => first_error = first_error.or(Some(e)),
+        }
+    }
+    Err(first_error.unwrap_or_else(|| "The model has no LODs".into()))
 }
 
 fn build_mesh(lod: &odol::Lod, root: &Path, max_texture: u32, gpu_texture: u32) -> Result<ModelMesh, String> {
@@ -596,7 +627,8 @@ fn build_mesh(lod: &odol::Lod, root: &Path, max_texture: u32, gpu_texture: u32) 
             Some(s) => *s,
             None => {
                 let built = lod.materials.get(key.1.max(0) as usize).filter(|_| key.1 >= 0).and_then(|m| build_shading(m, &mut loader, &mut mesh, max_texture));
-                let index = built.map(|b| {
+                let index = built.map(|mut b| {
+                    b.one_sided = matches!(b.kind, ShadingKind::Super | ShadingKind::Multi);
                     mesh.shadings.push(b);
                     mesh.shadings.len() - 1
                 });
@@ -874,6 +906,7 @@ fn render_view(mesh: &ModelMesh, size: u32, yaw: f32, pitch: f32, clip_y: Option
             Some(s) if s.kind == ShadingKind::Tree => s.diffuse.map(|v| v.powf(1.0 / 2.2)),
             _ => [1.0; 3],
         };
+        let one_sided = batch.shading.and_then(|i| mesh.shadings.get(i)).is_some_and(|s| s.one_sided);
         let range = batch.first_index as usize..(batch.first_index + batch.index_count) as usize;
         for tri in mesh.indices[range].chunks_exact(3) {
             let v = [
@@ -885,7 +918,8 @@ fn render_view(mesh: &ModelMesh, size: u32, yaw: f32, pitch: f32, clip_y: Option
             let b = screen(projected[tri[1] as usize]);
             let c = screen(projected[tri[2] as usize]);
             let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-            if area.abs() < 1e-6 {
+            // The front of a face is the side from which its corners go clockwise.
+            if area.abs() < 1e-6 || (one_sided && area < 0.0) {
                 continue;
             }
             let x0 = a[0].min(b[0]).min(c[0]).floor().max(0.0) as usize;
@@ -1022,6 +1056,53 @@ mod tests {
         assert_eq!(alpha(32, 32), 255, "środek modelu");
         assert_eq!(alpha(1, 32), 0, "tło obok wąskiego modelu");
         assert!(alpha(32, 4) > 0, "model wypełnia wysokość kadru");
+    }
+
+    #[test]
+    fn colour_maps_are_told_by_their_names() {
+        for name in ["dz\\weapons\\data\\weapons_damage_wood_mc.paa", "a\\B_CO.paa", "#(argb,8,8,3)color(1,0.7,0.4,1.0,co)", "x_ca.paa"] {
+            assert!(is_colour_map(name), "{name}");
+        }
+        for name in ["walls_dt.paa", "plech_detail.paa", "#(argb,8,8,3)color(0.5,0.5,0.5,1,dt)", "a_nohq.paa", ""] {
+            assert!(!is_colour_map(name), "{name}");
+        }
+    }
+
+    /// Two layers in one place, back to back: only the one that faces the viewer is drawn.
+    #[test]
+    fn one_sided_faces_are_hidden_from_behind() {
+        let mut mesh = quad_mesh();
+        mesh.indices.extend([2, 1, 0, 3, 2, 0]);
+        mesh.textures = [[255, 0, 0, 255], [0, 0, 255, 255]].map(|c| TextureImage { width: 1, height: 1, rgba: c.to_vec(), raw: None }).to_vec();
+        mesh.shadings = vec![Shading { one_sided: true, ..Default::default() }];
+        mesh.batches = vec![
+            Batch { first_index: 0, index_count: 6, texture: Some(0), shading: Some(0) },
+            Batch { first_index: 6, index_count: 6, texture: Some(1), shading: Some(0) },
+        ];
+        let middle = |yaw: f32| {
+            let rgba = render_preview(&mesh, 64, yaw, 0.0);
+            let o = (32 * 64 + 32) * 4;
+            [rgba[o], rgba[o + 2]]
+        };
+        // The first quad's corners go clockwise (its normal, +z) as seen from +z.
+        let (front, back) = (middle(std::f32::consts::PI), middle(0.0));
+        assert!(front[0] > 100 && front[1] == 0, "{front:?}");
+        assert!(back[1] > 100 && back[0] == 0, "{back:?}");
+    }
+
+    /// A shed whose last LOD is empty: the one before it stands in.
+    #[test]
+    fn an_empty_lod_is_replaced_by_the_nearest_one() {
+        let path = Path::new("P:/DZ/structures/residential/Sheds/Shed_W3.p3d");
+        if !path.exists() {
+            return;
+        }
+        let root = Path::new("P:/");
+        let count = load_model_lod(path, root, 16, 0).unwrap().lod_count;
+        let last = load_model_lod(path, root, 16, count - 1).unwrap();
+        let before = load_model_lod(path, root, 16, count - 2).unwrap();
+        assert_eq!((last.lod, last.lod_count), (count - 1, count));
+        assert_eq!(last.indices, before.indices);
     }
 
     #[test]

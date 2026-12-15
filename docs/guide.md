@@ -15,6 +15,13 @@ tab has a page of its own:
 
 ![The editor with a town in the 3D view](screenshots/town.jpg)
 
+## What you need
+
+Windows 10 or 11 and a graphics card with Vulkan and up-to-date drivers. The editor draws with Vulkan
+since 0.9.0; OpenGL alone is no longer enough. If the editor does not start, or closes when you open a
+project, update the drivers of the graphics card first. Models, the sky of the game and building a map
+need DayZ Tools and the `P:\` work drive.
+
 ## The window
 
 * **Title bar**: the editor draws its own, with the menus in it: File, Edit,
@@ -77,6 +84,13 @@ switches and direct **Edit in Map config...** links:
 * **Grass range (Map config)**: uses `clutterDist` and `clutterGrid`.
 * **Sea and waves (Map config)**: respects `hasOcean`, `MaxWave`, `waveAmplitude`, `waveFrequency`,
   `waveOctaves`, `wavePersistence` and the ocean `.emat` material (`oceanNiceMaterial` / `oceanStormMaterial` / `oceanMaterial`). The tide slider and cycle always use the map's `MaxTide`.
+* **Sky of the game**: with the game data on the work drive, the 3D view shows the sky as the game
+  does: the same clouds, far hills and haze, taken from the weather of the base world. **Overcast**
+  in **Lighting** picks the clouds, from a clear sky to a storm, and the height of the sun gives the
+  colours of day, sunset and night. The fog on the land and the sea takes the colour of the sky. The
+  **Morning**, **Noon**, **Evening** and **Overcast** presets set the clouds too. The menu tells which
+  sky is drawn: without the game data it is a simple one, and a base world whose weather cannot be
+  read gets the sky of Livonia.
 * **Lighting and Atmosphere (Map config)**: **Lighting** has a **Map config** preset button that
   sets the sun from `startTime`, `startDate` and `latitude`, and **Atmosphere and sky** applies
   `hazeDistCoef`, `hazeFogCoef`, `volFogOffset`, night `starsIntensity`, `atmosphereTexture` and `envTexture`.

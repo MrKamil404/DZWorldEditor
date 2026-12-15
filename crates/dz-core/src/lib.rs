@@ -51,6 +51,7 @@ pub mod road_net;
 pub mod satgen;
 pub mod satmod;
 pub mod shapes;
+pub mod sky;
 pub mod snap;
 pub mod snow;
 pub mod surfaces;

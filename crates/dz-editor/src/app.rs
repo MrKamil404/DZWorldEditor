@@ -573,6 +573,7 @@ pub struct App {
     pub stamps: crate::stamps_ui::StampTool,
     /// The hour and cloud of the time of day of the lighting.
     pub time_of_day: f32,
+    pub sky: crate::sky::Sky,
     pub overcast: f32,
     /// The terrain the water flow shading was worked out for, and when.
     flow_key: u64,
@@ -878,7 +879,7 @@ impl App {
         let mut app = Self {
             ctx, db, loader, thumbs, updater, surfaces,
             assets: Arc::new(AssetIndex::default()), assets_rx: None,
-            doc: None, renderer: Default::default(), layer_rx: None, layer_averages: Vec::new(), map_cfg_assets_key: Default::default(), map_cfg_assets_rx: None, map_cfg_asset_status: Default::default(), map_cfg_ocean_nice: None, map_cfg_ocean_storm: None, map_cfg_preview: None, check: Default::default(), shown_game_surfaces: false, goto: Default::default(), find: Default::default(), bulk: Default::default(), palette: Default::default(), asked_action: None, measure: Default::default(), stamps: Default::default(), time_of_day: 10.0, overcast: 0.2, flow_key: 0, flow_at: None, density_rev: u64::MAX, layer_thumbs: Vec::new(),
+            doc: None, renderer: Default::default(), layer_rx: None, layer_averages: Vec::new(), map_cfg_assets_key: Default::default(), map_cfg_assets_rx: None, map_cfg_asset_status: Default::default(), map_cfg_ocean_nice: None, map_cfg_ocean_storm: None, map_cfg_preview: None, check: Default::default(), shown_game_surfaces: false, goto: Default::default(), find: Default::default(), bulk: Default::default(), palette: Default::default(), asked_action: None, measure: Default::default(), stamps: Default::default(), time_of_day: 10.0, sky: Default::default(), overcast: 0.2, flow_key: 0, flow_at: None, density_rev: u64::MAX, layer_thumbs: Vec::new(),
             road_catalog: Arc::new(Vec::new()), road_families: Vec::new(), road_rx: None,
             mode: Mode::Select, gizmo: Gizmo::Move, gizmo_local: false, view_mode: ViewMode::Perspective,
             shading3: Shading::Lit, shading2: Shading::Lit, wireframe: false, show_objects: true, show_grass: true, show_proxies: false, proxies: Default::default(), show_shadows: true, surface_catalog, step_sounds, surface_edit: None, material_edit: None, last_click: None, clutter_layers: Vec::new(), clutter_models: Vec::new(), show_water: true, show_lines: true, show_road_markers: true,
@@ -1763,6 +1764,7 @@ impl App {
             self.push_palette();
         }
         self.sync_map_config_assets();
+        crate::sky::update(self);
         if let Some(rx) = &self.map_cfg_assets_rx {
             if let Ok(loaded) = rx.try_recv() {
                 if loaded.key == self.map_cfg_assets_key {

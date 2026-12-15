@@ -4884,6 +4884,7 @@ fn frame_map_config(app: &App, resolved: &dz_core::world_preview::ResolvedMapCon
         overcast: app.overcast,
         use_env_texture,
         use_atmosphere_texture,
+        sky: if top { None } else { crate::sky::frame(app) },
     };
     (surface_range, show_water, sea_waves, gpu)
 }
@@ -5101,9 +5102,11 @@ fn lighting_menu(app: &mut App, ui: &mut egui::Ui) {
         let status = app.map_cfg_asset_status;
         let mut apply_cfg = false;
         ui.horizontal_wrapped(|ui| {
-            for (name, preset) in [("Morning", Lighting::MORNING), ("Noon", Lighting::NOON), ("Evening", Lighting::EVENING), ("Overcast", Lighting::OVERCAST)] {
+            for (name, preset, cloud) in [("Morning", Lighting::MORNING, 0.3), ("Noon", Lighting::NOON, 0.3), ("Evening", Lighting::EVENING, 0.3), ("Overcast", Lighting::OVERCAST, 0.6)] {
                 if ui.button(t(name)).clicked() {
                     app.settings.lighting = preset;
+                    // The sky follows the light.
+                    app.overcast = cloud;
                 }
             }
             if resolved.is_some()
@@ -5138,6 +5141,12 @@ fn lighting_menu(app: &mut App, ui: &mut egui::Ui) {
 
         ui.separator();
         save |= source_combo(ui, "light_sky_src", &t("Atmosphere and sky"), &mut app.settings.sky_source);
+        if app.sky.is_game() {
+            ui.weak(t("Sky and clouds: as in the game"))
+                .on_hover_text(t("The clouds, haze and colours of the sky come from the weather of the base world. Overcast picks the clouds, and the height of the sun the colours."));
+        } else {
+            ui.weak(t("Sky and clouds: simple")).on_hover_text(t("The sky of the game needs the game data on the work drive."));
+        }
         if app.settings.sky_source == PreviewSource::MapConfig {
             if let Some(r) = &resolved {
                 let ok = |b: bool| if b { "✓" } else { "–" };
@@ -6661,6 +6670,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             app.settings.lighting.azimuth = nums[0];
             app.settings.lighting.elevation = nums[1];
         }
+        // The share of cloud in the sky, 0 to 1.
+        "overcast" if nums.len() == 1 => app.overcast = nums[0],
         "shadowrange" if nums.len() == 1 => app.settings.lighting.shadow_range = nums[0],
         "lang" => app.sync_language(&arg),
         // theme name: dark, light, midnight, olive, windows or custom; accent r g b.

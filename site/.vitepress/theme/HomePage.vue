@@ -176,7 +176,7 @@ const features: FeatureCard[] = [
     title: 'Live 3D & 2D Views',
     category: 'Viewport',
     color: 'var(--dz-kind-image)',
-    desc: 'Inspect the entire map with real DayZ models, textures, water, clutter distance, slope & density heatmaps, split view, minimap and saved camera views.',
+    desc: 'Inspect the entire map with real DayZ models, textures, water, the sky of the game, clutter distance, slope & density heatmaps, split view, minimap and saved camera views.',
     link: '/guide',
     linkLabel: 'Editor Guide',
   },
@@ -328,7 +328,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
           <div class="dz-badges">
             <span class="dz-badge dz-badge-accent">v{{ appVersion }}</span>
             <span class="dz-badge">Windows 10 / 11</span>
-            <span class="dz-badge">OpenGL 3.3</span>
+            <span class="dz-badge">Vulkan</span>
             <span class="dz-badge">Written in Rust</span>
             <span class="dz-badge">EN · PL · DE · RU</span>
           </div>
@@ -483,7 +483,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
               <div class="dz-req-box">
                 <div class="dz-req-title">Requirements &amp; Compatibility</div>
                 <p>
-                  Windows 10/11 · OpenGL 3.3 GPU · DayZ Tools &amp; <code>P:\</code> drive for models and building.
+                  Windows 10/11 · Vulkan GPU · DayZ Tools &amp; <code>P:\</code> drive for models and building.
                   Supports Terrain Builder import/export, automatic space-saving backups, and English, Polish, German and Russian UI, with dark, light and custom themes.
                 </p>
               </div>
@@ -541,7 +541,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
     <footer class="dz-footer">
       <div class="dz-container dz-footer-inner">
         <div class="dz-footer-left">
-          <strong>DZ World Editor</strong> · Free &amp; open source · Built with Rust, egui &amp; OpenGL 3.3
+          <strong>DZ World Editor</strong> · Free &amp; open source · Built with Rust, egui &amp; wgpu
         </div>
         <div class="dz-footer-links">
           <a href="https://github.com/MrKamil404/DZWorldEditor" target="_blank" rel="noopener">GitHub</a>

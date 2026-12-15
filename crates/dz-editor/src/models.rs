@@ -421,6 +421,10 @@ fn load(db: &ModelDb, path: &str, key: (u32, u8), cache: &dayz_road_tool::mesh3d
         mesh.water = true;
         mesh.water_look = look;
     }
+    // Road parts and decals bend to the ground and are drawn from the side they lie on.
+    if path.contains("\\roads\\parts\\") || is_decal_model(path, &info) {
+        mesh.shadings.iter_mut().for_each(|s| s.one_sided = false);
+    }
     // The game fits road parts to the terrain; give them vertices to follow it with.
     if path.contains("\\roads\\parts\\") {
         tessellate(&mut mesh, 2.0);
