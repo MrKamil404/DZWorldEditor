@@ -25,7 +25,7 @@ use types::{
 
 pub use types::{
     BrushView, Frame, IMPOSTOR_LAYERS, IMPOSTOR_SIZE, LightGpu, MapConfigGpu, MeshData,
-    ModelPreviewFrame, ObjectDraw, PATCH, RenderSnapshot, Shading, SkyFrame, SkyPicture, Stats, TerrainLod,
+    ModelMap, ModelPreviewFrame, ObjectDraw, PATCH, RenderSnapshot, Shading, SkyFrame, SkyPicture, Stats, TerrainLod,
 };
 
 /// Render target format stored in `egui_wgpu::CallbackResources` by `main.rs`.
@@ -504,15 +504,17 @@ struct GpuState {
 pub struct Renderer {
     gpu: Option<GpuState>,
     uploads: Vec<Upload>,
-    pub impostor_layers: HashMap<u32, i32>,
-    lod_counts: HashMap<u32, u8>,
-    model_tris: HashMap<(u32, u8), u32>,
+    pub impostor_layers: ModelMap<u32, i32>,
+    lod_counts: ModelMap<u32, u8>,
+    model_tris: ModelMap<(u32, u8), u32>,
     occluders: HashMap<u32, (u8, Arc<Vec<[f32; 3]>>)>,
     pub error: Option<String>,
     pub stats: Stats,
     pub view_stats: [Stats; 3],
     /// Maximum card memory for models and textures in bytes, 0 for automatic.
     pub model_memory: usize,
+    /// The card's own memory in bytes, 0 when unknown; see `card_memory`.
+    pub card_memory: u64,
     pub evicted: Vec<(u32, u8)>,
     pub height_rev: u64,
     pub anisotropy: f32,
@@ -861,7 +863,9 @@ impl Renderer {
     ) -> &mut GpuState {
         if self.gpu.is_none() {
             let aniso = (self.anisotropy.round() as u16).clamp(1, 16);
-            self.gpu = Some(GpuState::new(device, queue, encoder, target_format, aniso));
+            let mut gpu = GpuState::new(device, queue, encoder, target_format, aniso);
+            gpu.gpu_auto = model_budget(self.card_memory);
+            self.gpu = Some(gpu);
         }
         let gpu = self.gpu.as_mut().unwrap();
         let wanted_aniso = (self.anisotropy.round() as u16).clamp(1, 16);
@@ -1267,7 +1271,7 @@ impl Renderer {
                     }
                 }
                 Upload::Mesh(m) => {
-                    if meshes_this_frame >= 2 && started.elapsed().as_secs_f32() > 0.006 {
+                    if meshes_this_frame >= 1 && started.elapsed().as_secs_f32() > 0.004 {
                         rest.push(Upload::Mesh(m));
                         continue;
                     }
@@ -1395,6 +1399,7 @@ impl Renderer {
                 }
                 None => 0,
             };
+            let size = bytes_taken(size);
             gpu.shared_use.insert(name.clone(), (refs, size, side));
             gpu.gpu_bytes += size;
             gpu.shared.insert(name.clone(), (tex_arc.clone(), inv, swz));
@@ -1578,7 +1583,7 @@ impl Renderer {
                 u.0 += 1;
             }
         }
-        let size = m.vertices.len() * 4 + m.indices.len() * 4;
+        let size = bytes_taken(m.vertices.len() * 4) + bytes_taken(m.indices.len() * 4);
         gpu.gpu_bytes += size;
         gpu.models.insert(
             m.key,
@@ -2727,6 +2732,39 @@ impl Renderer {
 
         Some((gpu.pipelines.post.clone(), view_gpu.post_bg.clone()?))
     }
+}
+
+/// The card's own memory, in bytes; 0 when it cannot be told, or when the card has none and takes
+/// that of the computer.
+pub fn card_memory(adapter: &wgpu::Adapter) -> u64 {
+    if adapter.get_info().device_type != wgpu::DeviceType::DiscreteGpu {
+        return 0;
+    }
+    // SAFETY: only reads what the driver says of the card, through handles the adapter keeps alive.
+    unsafe {
+        adapter.as_hal::<wgpu::hal::api::Vulkan, _, _>(|a| {
+            a.map_or(0, |a| {
+                let m = a.shared_instance().raw_instance().get_physical_device_memory_properties(a.raw_physical_device());
+                // The lowest flag marks memory of the card itself (DEVICE_LOCAL).
+                m.memory_heaps[..m.memory_heap_count as usize].iter().filter(|h| h.flags.as_raw() & 1 != 0).map(|h| h.size).max().unwrap_or(0)
+            })
+        })
+    }
+}
+
+/// Bytes of models and textures kept on the card by default: all of its memory but 4 GB, which are
+/// for the views, the shadows, the ground and other programs; from 1.5 to 12 GB. A town with full
+/// textures takes about 7 GB; with less than it needs, what is behind the camera is let go and
+/// has to load again at every turn.
+fn model_budget(card_memory: u64) -> usize {
+    const GB: u64 = 1 << 30;
+    card_memory.saturating_sub(4 * GB).clamp(GB * 3 / 2, GB * 12) as usize
+}
+
+/// What a texture or a buffer really takes on the card: wgpu hands out memory in powers of two,
+/// other than for the largest ones, which adds about 40% to the textures of a town.
+fn bytes_taken(bytes: usize) -> usize {
+    if bytes < 32 << 20 { bytes.next_power_of_two() } else { bytes }
 }
 
 fn upload_r8_linear(
@@ -3974,7 +4012,7 @@ impl GpuState {
             shared_use: HashMap::new(),
             next_impostor: 0,
             gpu_bytes: 0,
-            gpu_auto: (1536 << 20),
+            gpu_auto: 0,
             last_trim: 0.0,
             views: HashMap::new(),
         }

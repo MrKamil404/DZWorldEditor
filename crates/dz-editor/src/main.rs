@@ -128,8 +128,11 @@ fn main() -> eframe::Result<()> {
             ws.renderer.write().callback_resources.insert(render::TargetFormat(ws.target_format));
         }
         let mut app = app::App::new(cc.egui_ctx.clone());
+        if let (Some(ws), Ok(mut r)) = (&cc.wgpu_render_state, app.renderer.lock()) {
+            r.card_memory = render::card_memory(&ws.adapter);
+        }
         if let Ok(s) = std::env::var("DZWE_AUTO") {
-            app.autoscript = Some(viewport::AutoScript { steps: s.split(';').map(str::to_string).collect(), wait: 3 });
+            app.autoscript = Some(viewport::AutoScript { steps: s.split(';').map(str::to_string).collect(), wait: 3, spin: (0, 0.0) });
         }
         Ok(Box::new(Host { app, last: std::time::Instant::now() }))
     }))

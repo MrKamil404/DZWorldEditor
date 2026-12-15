@@ -15,6 +15,8 @@ use dz_core::model_info::ModelInfo;
 use dz_core::objects::{grid_key, rotation, Obj, ObjectStore, GRID_CELL};
 use dz_core::terrain::Heightmap;
 use eframe::egui::{self, pos2, vec2, Color32, Key, PointerButton, Pos2, Rect, Sense, Stroke};
+use crate::render::ModelMap;
+use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -31,8 +33,13 @@ pub struct ViewCache {
     mpp: f32,
     infos: Vec<ModelInfo>,
     tints: Vec<[f32; 4]>,
+    /// Which models are plants.
+    plants: Vec<bool>,
+    /// Where no grass grows round the camera, and what that was worked out for: a camera that
+    /// only turns keeps it.
+    bare: Option<(BareKey, Vec<bool>)>,
     frames_since: u32,
-    toggles: Option<(bool, bool, Shading, i32, bool, u32, i32, usize, u64, bool, (u64, u64), bool)>,
+    toggles: Option<(bool, bool, Shading, i32, bool, u32, i32, u64, bool, (u64, u64), bool)>,
     /// Objects left out of the last view because terrain or other objects hide them.
     pub occluded: usize,
     /// Objects whose geometry hid others in the last view.
@@ -41,6 +48,9 @@ pub struct ViewCache {
     /// a view that only turns keeps it.
     horizon: Option<(u64, crate::occlusion::Horizon)>,
 }
+
+/// Camera in whole metres, range, objects, height, shapes of the models loaded, generated roads.
+type BareKey = ([i32; 3], u64, u64, usize, u64);
 
 impl ViewCache {
     /// Makes the next frame rebuild the draw list.
@@ -99,6 +109,8 @@ pub struct ObjectDrag {
 
 /// Scripted input for automatic checks (`DZWE_AUTO`).
 pub struct AutoScript {
+    /// Frames left of `spin`, and the degrees of each.
+    pub spin: (u32, f32),
     pub steps: Vec<String>,
     pub wait: u32,
 }
@@ -683,8 +695,29 @@ fn placed_matrix(o: &Obj, info: &ModelInfo, height: &dz_core::terrain::Heightmap
 }
 
 #[inline]
+fn instance(m: &[[f32; 3]; 3], p: V3, tint: [f32; 4]) -> [f32; 16] {
+    [m[0][0], m[1][0], m[2][0], p[0], m[0][1], m[1][1], m[2][1], p[1], m[0][2], m[1][2], m[2][2], p[2], tint[0], tint[1], tint[2], tint[3]]
+}
+
+#[inline]
 fn write_instance(out: &mut Vec<f32>, m: &[[f32; 3]; 3], p: V3, tint: [f32; 4]) {
-    out.extend_from_slice(&[m[0][0], m[1][0], m[2][0], p[0], m[0][1], m[1][1], m[2][1], p[1], m[0][2], m[1][2], m[2][2], p[2], tint[0], tint[1], tint[2], tint[3]]);
+    out.extend_from_slice(&instance(m, p, tint));
+}
+
+/// An object within reach of the 3D view, as it is drawn.
+struct Listed<'a> {
+    o: &'a Obj,
+    /// Height of its origin.
+    y: f32,
+    at: V3,
+    placed_m: [[f32; 3]; 3],
+    /// Distance from the eye, and its largest side.
+    d: f32,
+    size: f32,
+    sel: bool,
+    tint: [f32; 4],
+    /// In the view; otherwise it may only cast a shadow into it.
+    seen: bool,
 }
 
 fn write_box(out: &mut Vec<f32>, o: &Obj, y: f32, info: &ModelInfo, tint: [f32; 4], min_size: f32) {
@@ -740,7 +773,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
     let shift = dot(sub(cache.eye, v.eye), sub(cache.eye, v.eye)).sqrt();
     let shadow_range = app.settings.lighting.shadow_range;
     let ghost_version = crate::mission_ui::ghosts_of(&app.mission, app.mode).map_or(0, |g| g.version() | 1);
-    let toggles = (app.show_grass, app.show_shadows, if top { app.shading2 } else { app.shading3 }, shadow_range as i32, app.grass_under_objects, world.holes_rev, (app.settings.grass_ground_color * 100.0) as i32, app.pick_meshes.len(), ghost_version, app.show_proxies, (app.proxies.rev, app.net.rev), app.settings.occlusion && !app.camera_under);
+    let toggles = (app.show_grass, app.show_shadows, if top { app.shading2 } else { app.shading3 }, shadow_range as i32, app.grass_under_objects, world.holes_rev, (app.settings.grass_ground_color * 100.0) as i32, ghost_version, app.show_proxies, (app.proxies.rev, app.net.rev), app.settings.occlusion && !app.camera_under);
     let toggled = cache.toggles != Some(toggles);
     let moved = toggled || if v.ortho {
         let margin = v.rect.width().min(v.rect.height()) * v.mpp * 0.2;
@@ -753,9 +786,11 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
     };
     // Take only a brief lock to check freshness and snapshot renderer metadata, releasing the
     // mutex before CPU occlusion, object gathering, and clutter placement run.
+    // A map of outlines, as the minimap is, shows the same whatever models are loaded.
+    let outlines = v.ortho && !(app.settings.top_models && v.mpp < 1.5);
     let (loaded, renderer) = {
         let r = app.renderer.lock().unwrap();
-        let loaded = r.loaded_count();
+        let loaded = if outlines { 0 } else { r.loaded_count() + app.pick_meshes.len() };
         cache.frames_since += 1;
         let fresh = cache.rev == world.objects.revision && cache.selection_rev == app.selection_rev && !moved && !(loaded != cache.loaded && cache.frames_since > 12);
         if fresh && cache.draw.instances.capacity() + cache.draw.boxes.capacity() + cache.draw.impostors.capacity() > 0 {
@@ -777,6 +812,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
     while cache.infos.len() < world.objects.models.len() {
         let path = world.objects.models[cache.infos.len()].path.clone();
         cache.tints.push(category_tint(&path));
+        cache.plants.push(is_plant(&path));
         cache.infos.push(app.db.get(&path));
     }
     // Perspective views are culled as if wider, as the list stays while the camera turns.
@@ -791,9 +827,9 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
     let show_proxies = app.show_proxies;
 
     let mut boxes = Vec::new();
-    let mut instances: HashMap<(u32, u8), Vec<f32>> = HashMap::new();
+    let mut instances: ModelMap<(u32, u8), Vec<f32>> = Default::default();
     let mut impostors = Vec::new();
-    let mut shadow: HashMap<(u32, u8), Vec<f32>> = HashMap::new();
+    let mut shadow: ModelMap<(u32, u8), Vec<f32>> = Default::default();
     // Objects drawn as impostors can still cast shadows, within this many triangles.
     let mut shadow_triangles: i64 = 6_000_000;
     let mut occluded = 0usize;
@@ -864,7 +900,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         // Models with no billboard to fall back on draw from a budget of their own.
         let mut no_billboard_left: i64 = 4_000_000;
         // Only plants turn into billboards; buildings go down their own LODs instead.
-        let plants: Vec<bool> = world.objects.models.iter().map(|m| is_plant(&m.path)).collect();
+        let plants = &cache.plants;
         // Nearest cells first: the triangle budget has to go to what is close to the camera.
         // What hides what: the terrain by its horizon, and the solid geometry of the objects
         // drawn so far, nearest first. Not under the terrain, where it hides nothing.
@@ -890,20 +926,18 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
             }
         }
         order.sort_unstable();
-        {
-            for (_, gx, gz) in order {
-                let list = world.objects.cell((gx, gz));
-                if list.is_empty() {
-                    continue;
-                }
-                let (cx0, cz0) = (gx as f32 * GRID_CELL, gz as f32 * GRID_CELL);
-                if crate::camera::box_outside(&planes, [cx0 - 30.0, hl, cz0 - 30.0], [cx0 + GRID_CELL + 30.0, hh, cz0 + GRID_CELL + 30.0]) {
-                    continue;
-                }
-                for &id in list {
-                    let Some(o) = world.objects.get(id) else { continue };
-                    if !world.object_visible(o) || app.hidden_objects.contains(&id) {
-                        continue;
+        order.retain(|&(_, gx, gz)| {
+            let (cx0, cz0) = (gx as f32 * GRID_CELL, gz as f32 * GRID_CELL);
+            !world.objects.cell((gx, gz)).is_empty() && !crate::camera::box_outside(&planes, [cx0 - 30.0, hl, cz0 - 30.0], [cx0 + GRID_CELL + 30.0, hh, cz0 + GRID_CELL + 30.0])
+        });
+        // Where each object stands is worked out on all cores, cell by cell; the budgets below
+        // then go through them in order, nearest cells first.
+        let hidden = &app.hidden_objects;
+        let found: Vec<Vec<Listed>> = order.par_iter().map(|&(_, gx, gz)| {
+            world.objects.cell((gx, gz)).iter().filter_map(|&id| {
+                    let o = world.objects.get(id)?;
+                    if !world.object_visible(o) || hidden.contains(&id) {
+                        return None;
                     }
                     let info = &infos[o.model as usize];
                     let y = ObjectStore::origin_y(o, &world.height);
@@ -911,14 +945,12 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                     let d = (dx * dx + dy * dy + dz * dz).sqrt();
                     let size = if info.known { (info.max[1] - info.min[1]).max(info.max[0] - info.min[0]).max(info.max[2] - info.min[2]) * o.scale } else { 2.0 };
                     if d > range || size / d < 0.0035 {
-                        continue;
+                        return None;
                     }
                     let sel = selection.contains(&id);
                     let tint = if sel { SELECT_TINT } else { [1.0, 1.0, 1.0, 0.0] };
                     let (placed_m, y) = placed_matrix(o, &infos[o.model as usize], &world.height, y);
                     let (placed_m, at) = joins.apply(id, info, placed_m, [o.x, y, o.z]);
-                    let (m0, m1) = (o.model, renderer.impostor_layers.get(&o.model));
-                    // Out of the view, it only casts its shadow into it.
                     let (centre, reach) = if info.known {
                         let mid = [(info.min[0] + info.max[0]) * 0.5, (info.min[1] + info.max[1]) * 0.5, (info.min[2] + info.max[2]) * 0.5];
                         let c = std::array::from_fn::<f32, 3, _>(|k| at[k] + placed_m[0][k] * mid[0] + placed_m[1][k] * mid[1] + placed_m[2][k] * mid[2]);
@@ -926,7 +958,17 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                     } else {
                         (at, 3.0)
                     };
-                    if planes.iter().any(|p| p[0] * centre[0] + p[1] * centre[1] + p[2] * centre[2] + p[3] < -reach * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt()) {
+                    let seen = !planes.iter().any(|p| p[0] * centre[0] + p[1] * centre[1] + p[2] * centre[2] + p[3] < -reach * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt());
+                    (seen || d < shadow_range).then_some(Listed { o, y, at, placed_m, d, size, sel, tint, seen })
+            }).collect()
+        }).collect();
+        {
+            {
+                for Listed { o, y, at, placed_m, d, size, sel, tint, seen } in found.into_iter().flatten() {
+                    let info = &infos[o.model as usize];
+                    let (m0, m1) = (o.model, renderer.impostor_layers.get(&o.model));
+                    // Out of the view, it only casts its shadow into it.
+                    if !seen {
                         if d < shadow_range && app.show_shadows {
                             // The LOD it would cast with if it were seen: next to the camera a
                             // coarse one would throw a blurred shadow into the view.
@@ -1147,11 +1189,14 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
             // Grass is ruled out cell by cell, one metre to a cell.
             let side = (2 * (range_m + 3) + 1) as usize;
             let (ox, oz) = (ex - range_m - 3, ez - range_m - 3);
-            let mut blocked = vec![false; side * side];
+            let bare_key: BareKey = ([ex, ez, range_m], world.objects.revision, renderer.height_rev, app.pick_meshes.len(), app.net.rev);
+            let kept = cache.bare.take().filter(|(k, _)| *k == bare_key && !toggled);
+            let same_place = kept.is_some();
+            let mut blocked = kept.map_or_else(|| vec![false; side * side], |(_, b)| b);
             let reach = range_f + 40.0;
             let under_objects = app.grass_under_objects;
             let meshes = &app.pick_meshes;
-            world.objects.for_each_in(v.eye[0] - reach, v.eye[2] - reach, v.eye[0] + reach, v.eye[2] + reach, |_, o| {
+            if !same_place { world.objects.for_each_in(v.eye[0] - reach, v.eye[2] - reach, v.eye[0] + reach, v.eye[2] + reach, |_, o| {
                 if !world.object_visible(o) {
                     return;
                 }
@@ -1205,11 +1250,11 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                         }
                     }
                 }
-            });
+            }); }
             // Nor does it grow on generated roads.
             let (min_wx, max_wx) = (ox as f32, (ox + side as i32) as f32);
             let (min_wz, max_wz) = (oz as f32, (oz + side as i32) as f32);
-            app.net.for_each_ground_tri_in(min_wx, min_wz, max_wx, max_wz, |tri| {
+            if !same_place { app.net.for_each_ground_tri_in(min_wx, min_wz, max_wx, max_wz, |tri| {
                 let (lo_x, hi_x) = (tri[0][0].min(tri[1][0]).min(tri[2][0]), tri[0][0].max(tri[1][0]).max(tri[2][0]));
                 if hi_x < min_wx || lo_x > max_wx {
                     return;
@@ -1233,7 +1278,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                         }
                     }
                 }
-            });
+            }); }
             let on_ground_kept = |x: f32, z: f32| {
                 let (gx, gz) = (x.floor() as i32 - ox, z.floor() as i32 - oz);
                 gx >= 0 && gz >= 0 && (gx as usize) < side && (gz as usize) < side && blocked[gz as usize * side + gx as usize]
@@ -1246,8 +1291,11 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
             let range_sq = range_f * range_f;
             // Frustum-cull clutter in 8x8 cell blocks (~64 cells at once) to skip ~75% of cells behind the camera.
             const BLK: i32 = 8;
-            let mut bz = gez - g_cells;
-            while bz <= gez + g_cells {
+            // Each strip of blocks on a core of its own: (model, LOD wanted, LOD there is, instance).
+            let clutter_layers = &app.clutter_layers;
+            let strips: Vec<i32> = (gez - g_cells..=gez + g_cells).step_by(BLK as usize).collect();
+            let clumps: Vec<Vec<(u32, u8, Option<(u8, u32)>, [f32; 16])>> = strips.par_iter().map(|&bz| {
+                let mut out = Vec::new();
                 let bz_end = (bz + BLK - 1).min(gez + g_cells);
                 let mut bx = gex - g_cells;
                 while bx <= gex + g_cells {
@@ -1280,7 +1328,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                                 }
                                 let r = h.rotate_left(11).wrapping_mul(40503);
                                 let pick = (r & 0xFFFF) as f32 / 65535.0;
-                                let Some(list) = app.clutter_layers.get(world.mask.sample(wx, wz, size) as usize) else { continue };
+                                let Some(list) = clutter_layers.get(world.mask.sample(wx, wz, size) as usize) else { continue };
                                 let Some(&(model, _, a, b)) = list.iter().find(|e| pick < e.1) else { continue };
                                 let y = world.height.sample(wx, wz);
                                 if y < world.meta.sea_level || crate::camera::box_outside(&planes, [wx - 2.0, y - 2.0, wz - 2.0], [wx + 2.0, y + 3.0, wz + 2.0]) {
@@ -1288,26 +1336,30 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                                 }
                                 let id = CLUTTER_BASE + model;
                                 let want = if d < 25.0 { LOD_NEAR } else { LOD_FAR }.min(renderer.lod_count(id).map_or(u8::MAX, |c| c.saturating_sub(1)));
-                                let Some((lod, n)) = renderer.best_lod(id, want).filter(|_| triangles_left > 0) else {
-                                    clutter_requests.push((model, want));
-                                    continue;
-                                };
-                                if lod != want {
-                                    clutter_requests.push((model, want));
-                                }
-                                triangles_left -= n as i64;
                                 let k = ((r >> 16) & 1023) as f32 / 1023.0;
                                 // Shrinks toward the edge of the range so grass does not pop in.
                                 let fade = ((range_f - d) / fade_band).clamp(0.0, 1.0);
                                 let yaw = ((r >> 5) & 511) as f32 * 0.7045;
-                                write_instance(instances.entry((id, lod)).or_default(), &rotation(yaw, 0.0, 0.0, (a + (b - a) * k) * fade), [wx, y, wz], ground_tint(wx, wz));
+                                out.push((model, want, renderer.best_lod(id, want), instance(&rotation(yaw, 0.0, 0.0, (a + (b - a) * k) * fade), [wx, y, wz], ground_tint(wx, wz))));
                             }
                         }
                     }
                     bx += BLK;
                 }
-                bz += BLK;
+                out
+            }).collect();
+            for (model, want, there, clump) in clumps.into_iter().flatten() {
+                let Some((lod, n)) = there.filter(|_| triangles_left > 0) else {
+                    clutter_requests.push((model, want));
+                    continue;
+                };
+                if lod != want {
+                    clutter_requests.push((model, want));
+                }
+                triangles_left -= n as i64;
+                instances.entry((CLUTTER_BASE + model, lod)).or_default().extend_from_slice(&clump);
             }
+            cache.bare = Some((bare_key, blocked));
         }
     }
     clutter_requests.sort_unstable();
@@ -5667,11 +5719,12 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
             app.status = tf("X {0}  Z {1}  height {2} m  slope {3}°  surface {4}", &[&format!("{:.1}", h[0]), &format!("{:.1}", h[2]), &format!("{:.2}", h[1]), &format!("{slope:.1}"), name]);
         }
     }
-    // High resolution satellite window around what is being looked at.
+    // High resolution satellite window around the middle of the top view, or round the camera: not
+    // ahead of it, or every turn of the camera would send a new window to the card.
     if let Some(doc) = &app.doc {
         if let Some(s) = &doc.world.satellite {
             let side = doc.world.meta.size_m();
-            let c = if top { app.top_center } else { [app.camera.pos[0] + app.camera.forward()[0] * 300.0, app.camera.pos[2] + app.camera.forward()[2] * 300.0] };
+            let c = if top { app.top_center } else { [app.camera.pos[0], app.camera.pos[2]] };
             let (dx, dz) = (c[0] - app.detail_center[0], c[1] - app.detail_center[1]);
             if dx * dx + dz * dz > (side * 0.03).max(350.0).powi(2) && app.stroke.is_none() {
                 app.detail_center = c;
@@ -6493,6 +6546,13 @@ fn split_view(app: &mut App, ui: &mut egui::Ui, rect: Rect) -> (Rect, Rect) {
 
 /// Runs the commands of `DZWE_AUTO`, separated by `;`, used for automated checks.
 pub fn run_script(app: &mut App, ctx: &egui::Context) {
+    // `spin`: the camera turns by so many degrees a frame, for the frames given.
+    if let Some(s) = app.autoscript.as_mut().filter(|s| s.spin.0 > 0) {
+        s.spin.0 -= 1;
+        app.camera.yaw += s.spin.1.to_radians();
+        ctx.request_repaint();
+        return;
+    }
     if app.autoscript.is_none() {
         return;
     }
@@ -6670,6 +6730,10 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             app.settings.lighting.azimuth = nums[0];
             app.settings.lighting.elevation = nums[1];
         }
+        // spin n d: turns the camera by d degrees in each of the next n frames.
+        "spin" if nums.len() == 2 => app.autoscript.as_mut().unwrap().spin = (nums[0] as u32, nums[1]),
+        "smooth" if nums.len() == 1 => app.settings.edge_smoothing = nums[0] as u32,
+        "shadowmap" if nums.len() == 1 => app.settings.shadow_map = nums[0] as u32,
         // The share of cloud in the sky, 0 to 1.
         // ao n: ambient occlusion, as in the settings (0 off, 8 low, 12 medium, 20 high).
         "ao" if nums.len() == 1 => app.settings.ambient_occlusion = nums[0] as u32,
