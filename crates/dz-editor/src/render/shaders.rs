@@ -1295,10 +1295,12 @@ fn under_macro(c: vec3<f32>, mc: vec4<f32>) -> vec3<f32> {
     return mix(c, lin(mc.rgb), mc.a);
 }
 
-// The same for a layer of Multi, where the map only holds the colour back: the layer gets up to
-// twice as bright, and no channel goes over the map's. Measured in the game too.
-fn held_by_macro(c: vec3<f32>, mc: vec4<f32>) -> vec3<f32> {
-    return mix(c, min(c * 2.0, lin(mc.rgb)), mc.a);
+// What a macro map multiplies a layer of Multi by. The map says what colour the layer has on the
+// whole, so it is divided by the layer's mean colour: its smallest mipmap, as the game takes it.
+// The pattern of the layer stays, and it gets at most twice as bright. Measured in the game.
+fn macro_tint(tex: texture_2d<f32>, i: i32, uv: vec2<f32>, mc: vec4<f32>) -> vec3<f32> {
+    let mean = lin(apply_swizzle(textureSampleLevel(tex, s_tex, uv, 100.0), i).rgb);
+    return mix(vec3<f32>(1.0), min(lin(mc.rgb) / max(mean, vec3<f32>(0.0001)), vec3<f32>(2.0)), mc.a);
 }
 
 fn shadow(v_world: vec3<f32>, n: vec3<f32>) -> f32 {
@@ -1469,10 +1471,10 @@ fn fs_main(in: MeshVsOut, @builtin(front_facing) ccw: bool) -> @location(0) vec4
         if (m.xo[14].z > 1.5) { d3.r = 0.5; }
         let mc_t = T(u_m5, 5, in.v_uv, in.v_uv2);
         var rgb_acc = vec3<f32>(0.0);
-        if (b0) { rgb_acc += held_by_macro(lin(Tgrad(u_tex, 0, uv0, uv0_dx, uv0_dy).rgb), mc_t) * d0.r * 2.0 * base; }
-        if (b1) { rgb_acc += held_by_macro(lin(Tgrad(u_m1, 1, uv1, uv1_dx, uv1_dy).rgb), mc_t) * d1.r * 2.0 * mr; }
-        if (b2) { rgb_acc += held_by_macro(lin(Tgrad(u_m2, 2, uv2_v, uv2_dx, uv2_dy).rgb), mc_t) * d2.r * 2.0 * mg; }
-        if (b3) { rgb_acc += held_by_macro(lin(Tgrad(u_m3, 3, uv3_v, uv3_dx, uv3_dy).rgb), mc_t) * d3.r * 2.0 * mb; }
+        if (b0) { rgb_acc += lin(Tgrad(u_tex, 0, uv0, uv0_dx, uv0_dy).rgb) * macro_tint(u_tex, 0, uv0, mc_t) * d0.r * 2.0 * base; }
+        if (b1) { rgb_acc += lin(Tgrad(u_m1, 1, uv1, uv1_dx, uv1_dy).rgb) * macro_tint(u_m1, 1, uv1, mc_t) * d1.r * 2.0 * mr; }
+        if (b2) { rgb_acc += lin(Tgrad(u_m2, 2, uv2_v, uv2_dx, uv2_dy).rgb) * macro_tint(u_m2, 2, uv2_v, mc_t) * d2.r * 2.0 * mg; }
+        if (b3) { rgb_acc += lin(Tgrad(u_m3, 3, uv3_v, uv3_dx, uv3_dy).rgb) * macro_tint(u_m3, 3, uv3_v, mc_t) * d3.r * 2.0 * mb; }
         c = vec4<f32>(rgb_acc, 1.0);
         spec = m.mc[4].xyz * (d0.g * base + d1.g * mr + d2.g * mg + d3.g * mb);
         smoothness = d0.b * base + d1.b * mr + d2.b * mg + d3.b * mb;
