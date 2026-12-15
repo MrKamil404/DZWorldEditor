@@ -1288,11 +1288,17 @@ fn lin(c: vec3<f32>) -> vec3<f32> {
     return pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2));
 }
 
-// What a macro map multiplies the colour by. Its colour is a picture like any other, so it is
-// doubled before it turns linear: in the game 0.5 changes nothing, and 0.25 makes a 0.5 grey
-// look exactly like a 0.25 one. Detail maps are plain numbers and are doubled as they are.
-fn macro_tint(mc: vec4<f32>) -> vec3<f32> {
-    return mix(vec3<f32>(1.0), lin(mc.rgb * 2.0), mc.a);
+// The colour `c` (linear) under a macro map. The map is laid over it like paint, as thick as its
+// alpha says: at 1 nothing of `c` is left. Measured in the game, for Super and the older shaders
+// with a macro map. The detail map then darkens or lightens both; it holds plain numbers.
+fn under_macro(c: vec3<f32>, mc: vec4<f32>) -> vec3<f32> {
+    return mix(c, lin(mc.rgb), mc.a);
+}
+
+// The same for a layer of Multi, where the map only holds the colour back: the layer gets up to
+// twice as bright, and no channel goes over the map's. Measured in the game too.
+fn held_by_macro(c: vec3<f32>, mc: vec4<f32>) -> vec3<f32> {
+    return mix(c, min(c * 2.0, lin(mc.rgb)), mc.a);
 }
 
 fn shadow(v_world: vec3<f32>, n: vec3<f32>) -> f32 {
@@ -1418,7 +1424,7 @@ fn fs_main(in: MeshVsOut, @builtin(front_facing) ccw: bool) -> @location(0) vec4
         let mc_t = T(u_m3, 3, in.v_uv, in.v_uv2);
         var dt = T(u_m2, 2, in.v_uv, in.v_uv2).rgb;
         if (m.xo[2].z > 1.5) { dt = lin(dt); }
-        c = vec4<f32>(lin(c.rgb) * macro_tint(mc_t) * dt * 2.0, c.a);
+        c = vec4<f32>(under_macro(lin(c.rgb), mc_t) * dt * 2.0, c.a);
         let as_t = T(u_m4, 4, in.v_uv, in.v_uv2);
         ao = as_t.g;
         shade = as_t.b;
@@ -1463,11 +1469,11 @@ fn fs_main(in: MeshVsOut, @builtin(front_facing) ccw: bool) -> @location(0) vec4
         if (m.xo[14].z > 1.5) { d3.r = 0.5; }
         let mc_t = T(u_m5, 5, in.v_uv, in.v_uv2);
         var rgb_acc = vec3<f32>(0.0);
-        if (b0) { rgb_acc += lin(Tgrad(u_tex, 0, uv0, uv0_dx, uv0_dy).rgb) * d0.r * 2.0 * base; }
-        if (b1) { rgb_acc += lin(Tgrad(u_m1, 1, uv1, uv1_dx, uv1_dy).rgb) * d1.r * 2.0 * mr; }
-        if (b2) { rgb_acc += lin(Tgrad(u_m2, 2, uv2_v, uv2_dx, uv2_dy).rgb) * d2.r * 2.0 * mg; }
-        if (b3) { rgb_acc += lin(Tgrad(u_m3, 3, uv3_v, uv3_dx, uv3_dy).rgb) * d3.r * 2.0 * mb; }
-        c = vec4<f32>(rgb_acc * macro_tint(mc_t), 1.0);
+        if (b0) { rgb_acc += held_by_macro(lin(Tgrad(u_tex, 0, uv0, uv0_dx, uv0_dy).rgb), mc_t) * d0.r * 2.0 * base; }
+        if (b1) { rgb_acc += held_by_macro(lin(Tgrad(u_m1, 1, uv1, uv1_dx, uv1_dy).rgb), mc_t) * d1.r * 2.0 * mr; }
+        if (b2) { rgb_acc += held_by_macro(lin(Tgrad(u_m2, 2, uv2_v, uv2_dx, uv2_dy).rgb), mc_t) * d2.r * 2.0 * mg; }
+        if (b3) { rgb_acc += held_by_macro(lin(Tgrad(u_m3, 3, uv3_v, uv3_dx, uv3_dy).rgb), mc_t) * d3.r * 2.0 * mb; }
+        c = vec4<f32>(rgb_acc, 1.0);
         spec = m.mc[4].xyz * (d0.g * base + d1.g * mr + d2.g * mg + d3.g * mb);
         smoothness = d0.b * base + d1.b * mr + d2.b * mg + d3.b * mb;
         gloss = max(m.power_cut.x * smoothness, 1.0);

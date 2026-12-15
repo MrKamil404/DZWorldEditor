@@ -1106,22 +1106,26 @@ fn surface_rgb(mesh: &ModelMesh, batch: &model3d::Batch, uv: [f32; 2], uv2: [f32
     };
     let shaded = |c: [f32; 3], mc: Option<[f32; 4]>, s: &model3d::Shading| -> [f32; 3] {
         let m = mc.unwrap_or([0.5, 0.5, 0.5, 0.0]);
-        std::array::from_fn(|k| c[k] * (1.0 + (m[k] * 2.0 - 1.0) * m[3]) * ((s.ambient[k] + s.diffuse[k]) * 0.5).clamp(0.2, 1.6))
+        // The macro map of a tree shades its colour.
+        let c = if s.kind == ShadingKind::Tree { std::array::from_fn(|k| c[k] * (1.0 + (m[k] * 2.0 - 1.0) * m[3])) } else { model3d::macro_over(s.kind, c, m) };
+        std::array::from_fn(|k| c[k] * ((s.ambient[k] + s.diffuse[k]) * 0.5).clamp(0.2, 1.6))
     };
     match shading {
         Some(s) if s.kind == ShadingKind::Water => water.then_some(WATER_FROM_ABOVE),
         Some(s) if s.kind == ShadingKind::Multi => {
             let mask = slot(s, 4).unwrap_or([0.0; 4]);
             let weights = [(1.0 - mask[0] - mask[1] - mask[2]).max(0.0), mask[0], mask[1], mask[2]];
+            let macro_map = slot(s, 5).unwrap_or([0.0; 4]);
             let mut c = [0.0f32; 3];
             for (k, w) in weights.iter().enumerate() {
                 let layer = slot(s, k).unwrap_or([0.5, 0.5, 0.5, 1.0]);
+                let layer = model3d::macro_over(s.kind, [layer[0], layer[1], layer[2]], macro_map);
                 let detail = slot(s, 11 + k).map_or(1.0, |d| if s.xo[11 + k][2] > 1.5 { 1.0 } else { d[0] * 2.0 });
                 for i in 0..3 {
                     c[i] += layer[i] * detail * w;
                 }
             }
-            Some(shaded(c, slot(s, 5), s))
+            Some(shaded(c, None, s))
         }
         Some(s) => {
             let c = batch.texture.map_or([0.5, 0.5, 0.5, 1.0], |t| sample(mesh, t, uv[0], uv[1]));

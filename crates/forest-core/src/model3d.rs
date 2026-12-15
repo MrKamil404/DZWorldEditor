@@ -58,6 +58,7 @@ pub enum Blend {
 /// Super: 0 colour (from the face when empty), 1 normal, 2 detail, 3 macro, 4 ambient, 5 specular.
 /// Multi: 0-3 colour layers (the first from the face when it has a texture: the game shows that
 /// one, not the material's), 4 mask, 5 macro, 6 ambient, 7-10 layer normals, 11-14 layer `dtsmdi`.
+/// A macro map covers the colour of Super, but only holds back that of Multi, see [`macro_over`].
 /// Tree: 0 colour, 1 normal, 3 macro with the crown's shade in its alpha.
 #[derive(Clone, Debug)]
 pub struct Shading {
@@ -316,6 +317,17 @@ fn rgb(c: [f32; 4]) -> [f32; 3] {
 /// True for the shaders whose colour textures are stored dark and lifted by the material.
 pub fn is_foliage_shader(pixel_shader: u32) -> bool {
     matches!(shader_layout(pixel_shader), Some((ShadingKind::Tree, _)))
+}
+
+/// The colour `c` (as in a picture, 0 to 1) under a macro map `mc`, as measured in the game.
+/// On Super the map is paint as thick as its alpha. On Multi the colour gets up to twice as bright
+/// and no channel goes over the map's: the purple map of House_1W06 leaves its roof red.
+pub fn macro_over(kind: ShadingKind, c: [f32; 3], mc: [f32; 4]) -> [f32; 3] {
+    std::array::from_fn(|k| {
+        let (c, m) = (c[k].max(0.0).powf(2.2), mc[k].max(0.0).powf(2.2));
+        let over = if kind == ShadingKind::Multi { m.min(c * 2.0) } else { m };
+        (c + (over - c) * mc[3]).powf(1.0 / 2.2)
+    })
 }
 
 /// Whether the game reads a texture as a colour. It goes by the end of the name, whatever the
@@ -1056,6 +1068,18 @@ mod tests {
         assert_eq!(alpha(32, 32), 255, "środek modelu");
         assert_eq!(alpha(1, 32), 0, "tło obok wąskiego modelu");
         assert!(alpha(32, 4) > 0, "model wypełnia wysokość kadru");
+    }
+
+    #[test]
+    fn a_macro_map_covers_super_and_holds_back_multi() {
+        let near = |a: [f32; 3], b: [f32; 3]| assert!(a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.01), "{a:?} {b:?}");
+        let (tile, purple) = ([0.55, 0.3, 0.2], [0.4, 0.235, 0.667, 1.0]);
+        near(macro_over(ShadingKind::Super, tile, purple), [0.4, 0.235, 0.667]);
+        // Blue, darker in the map's way than twice the tile, stops at twice the tile.
+        near(macro_over(ShadingKind::Multi, tile, purple), [0.4, 0.235, 0.274]);
+        for kind in [ShadingKind::Super, ShadingKind::Multi] {
+            near(macro_over(kind, tile, [0.4, 0.2, 0.7, 0.0]), tile);
+        }
     }
 
     #[test]
