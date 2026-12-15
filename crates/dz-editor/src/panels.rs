@@ -4892,6 +4892,14 @@ fn theme_rows(look: &mut crate::palette::ThemeSettings, ui: &mut egui::Ui) {
 }
 
 fn settings_graphics(app: &mut App, ui: &mut egui::Ui) {
+    let seg_u32 = |ui: &mut egui::Ui, label: &str, value: &mut u32, options: &[(u32, String)]| {
+        let items: Vec<(u32, String, String)> = options.iter().map(|(v, n)| (*v, n.clone(), String::new())).collect();
+        row(ui, label, |ui| { theme::segmented(ui, value, &items); });
+    };
+    section(ui, &icons::with(icons::GAUGE, &t("Smoothness")), true, |ui| {
+        seg_u32(ui, &t("Frame limit (FPS)"), &mut app.settings.fps_limit, &[(0, t("No limit")), (30, "30".into()), (60, "60".into()), (90, "90".into()), (120, "120".into()), (144, "144".into())]);
+        about(ui, &t("The editor draws at most this many frames a second, so the graphics card runs cooler and quieter and leaves more for other programs. The whole window is drawn together with the views, so the limit is for all of it. Without a limit, the screen's refresh rate is the most."));
+    });
     section(ui, &icons::with(icons::SPARKLE, &t("Quality")), true, |ui| {
         let mut current = app.settings.graphics_preset();
         let choices: Vec<(Option<crate::settings::GraphicsPreset>, String, String)> = crate::settings::GraphicsPreset::ALL
@@ -4912,10 +4920,6 @@ fn settings_graphics(app: &mut App, ui: &mut egui::Ui) {
         });
         about(ui, &t("A quality sets everything below; changing any of it makes it Custom."));
     });
-    let seg_u32 = |ui: &mut egui::Ui, label: &str, value: &mut u32, options: &[(u32, String)]| {
-        let items: Vec<(u32, String, String)> = options.iter().map(|(v, n)| (*v, n.clone(), String::new())).collect();
-        row(ui, label, |ui| { theme::segmented(ui, value, &items); });
-    };
     section(ui, &icons::with(icons::RULER, &t("Distances")), true, |ui| {
         slider(ui, &t("Terrain detail"), &mut app.settings.terrain_quality, 0.6..=3.0, false);
         slider(ui, &t("Object draw distance"), &mut app.settings.draw_distance, 300.0..=8000.0, true);
