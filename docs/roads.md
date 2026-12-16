@@ -21,9 +21,13 @@
 
 ## Generated roads (experimental)
 
-![Generated roads meeting at a junction by a stone bridge, with the Generated roads panel](screenshots/generated-roads.jpg)
+![Generated roads of a test island seen from above: the Generated roads panel, and the points of the roads](screenshots/generated-roads.jpg)
 
-![A generated road on a bridge over a river](screenshots/generated-bridge.jpg)
+![Generated roads winding over hills, with a road running into a tunnel](screenshots/generated-switchbacks.jpg)
+
+![A generated road ends at a tunnel portal in a hillside](screenshots/generated-road-hill.jpg)
+
+![Inside the portal: the tunnel mouth of a generated road, with its walls and road surface](screenshots/generated-tunnel.jpg)
 
 With **Edit > Settings > General > Show experimental features** on, the top of the Roads panel has
 two choices: **Classic roads** (everything above) and **Generated roads**. Both can be used on the

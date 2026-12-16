@@ -174,6 +174,14 @@ Some generators with their settings in the Details, as they stand on a real map:
   **Left out of the snow** in the generator's settings. The list belongs to the map, so every snow
   generator uses it. Things left out get no snow, but still keep it off what is under them.
   Run the generator again to take the snow off them.
+
+  The settings of the Snow on buildings generator in the Details, from the top down: what gets snow, the depth and the soft edge, and your own texture and material.
+
+  ![Snow on buildings: the things that get snow, snow depth, the steepest roof and smooth edges](screenshots/snow-1.jpg)
+
+  ![Snow on buildings: snow depth, soft edge, Snow textures of Sakhal and Own texture and material](screenshots/snow-2.jpg)
+
+  ![Snow on buildings: the colour texture, the material settings and the texture repeat](screenshots/snow-3.jpg)
 * **Underground passage** (**Cave**, **Mine adit**, **Underground bunker**, or a custom
   **Underground** `.dzkit`) lays a hollow, walkable underground passage along a polyline: natural
   rock caves with 3D organic rock walls, timbered mine adits with wooden frames, lagging, optional
