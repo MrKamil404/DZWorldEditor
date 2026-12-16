@@ -1130,7 +1130,11 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
         }
         GeneratorKind::Fields(g) => {
-            ui.weak(t("Cuts polygons into strips of fields with balks between them, and lays hay bales along them."));
+            ui.weak(t("Cuts polygons into fields with balks between them, paints them into the surface mask and the satellite image, and lays hay bales along them."));
+            group(ui, "field_parts", t("What to make"), true, |ui| {
+                ui.checkbox(&mut g.mask, t("Surface mask"));
+                ui.checkbox(&mut g.satellite, t("Satellite image")).on_hover_text(t("Paints the fields as the satellite image of Chernarus shows them, with their rows, hedges and tracks. The project needs a satellite image."));
+            });
             ui.label(t("Surfaces of the strips"));
             for n in &cx.layers {
                 let mut on = g.surfaces.contains(n);
@@ -1140,7 +1144,9 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             }
             if g.surfaces.is_empty() { ui.weak(t("None chosen: layers named like fields are used.")); }
             layer_pick(ui, "field_balk", t("Balk surface"), &mut g.balk, &cx.layers, &cx.layer_pics);
-            range_row(ui, t("Strip width m"), &mut g.min_width, &mut g.max_width, 4.0..=300.0, 0.5);
+            range_row(ui, t("Strip width m"), &mut g.min_width, &mut g.max_width, 4.0..=1000.0, 0.5);
+            range_row(ui, t("Field length m"), &mut g.min_length, &mut g.max_length, 0.0..=2000.0, 1.0);
+            ui.weak(t("Strips are cut across into fields of this length. 0 leaves them whole."));
             number(ui, t("Balk width m"), &mut g.balk_width, 0.0..=12.0);
             let mut fixed = g.angle.is_some();
             ui.checkbox(&mut fixed, t("Strips in one direction")).on_hover_text(t("Off: the strips of each field follow its longest side."));
@@ -1150,6 +1156,12 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 _ => {}
             }
             if let Some(a) = &mut g.angle { number(ui, t("Direction °"), a, 0.0..=180.0); }
+            if g.satellite {
+                group(ui, "field_satellite", t("Satellite"), true, |ui| {
+                    number(ui, t("Hedges and tracks"), &mut g.hedges, 0.0..=1.0);
+                    row(ui, &t("Brightness"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.brightness, 0.3..=4.0)).on_hover_text(t("1 is as dark as the satellite of Chernarus. Use about 2 on a satellite painted with Colours or Textures.")); });
+                });
+            }
             group(ui, "hay_bales", t("Hay bales"), false, |ui| {
                 number(ui, t("Per hectare"), &mut g.density, 0.0..=20.0);
                 objects_ui(ui, &mut g.objects, cx);
@@ -2940,13 +2952,45 @@ pub fn run_generator(app: &mut App, id: u64) {
             }
             g.objects = g.objects.resolved(&presets);
             let fields: Vec<Vec<[f32; 2]>> = polygons.iter().map(|p| p.points.clone()).collect();
-            app.spawn(label.clone(), move |_| {
-                let data = dz_core::landscape::field_mask(&lite, &g, &fields);
+            // Fields are painted on an image that is there: a new one would be grey around them.
+            let paints = g.satellite && !app.ground_locked();
+            let size = world.satellite.as_ref().filter(|_| paints).map(|s| (s.width, s.height));
+            if paints && size.is_none() {
+                app.warn(t("The project has no satellite image yet, so the fields are not painted into it. Make one in the Satellite tool and generate again."));
+            }
+            let root = app.settings.tools.work_drive.clone();
+            app.spawn(label.clone(), move |job| {
+                let data = g.mask.then(|| dz_core::landscape::field_mask(&lite, &g, &fields));
+                if let Some(m) = &data { lite.mask.data.clone_from(m); }
+                let satellite = size.map(|s| {
+                    job.stage("Painting the satellite");
+                    let (tiles, missing) = dz_core::landscape::field_satellite(&lite, &root, &g, &fields, s.0, s.1, job);
+                    if missing > 0 { job.log(dz_core::satgen::missing_pieces(missing)); }
+                    (tiles, s)
+                });
+                job.check()?;
                 let objects = dz_core::landscape::field_objects(&mut lite, &g, &fields)?;
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
-                    store_mask(a, id, &label, data);
+                    let made = a.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).map(|g| (g.mask_modifier, g.sat_modifier));
+                    let Some((mask, known)) = made else { return };
+                    // A part that was switched off goes, with what an earlier run made of it.
+                    match (data, mask) {
+                        (Some(data), _) => store_mask(a, id, &label, data),
+                        (None, Some(m)) if a.doc.as_ref().is_some_and(|d| d.world.mask_mods.position(m).is_some()) => {
+                            crate::maskmods::remove(a, m, &label);
+                            if let Some(d) = a.doc.as_mut() { d.history.group_last(2, label.clone()); }
+                        }
+                        _ => {}
+                    }
+                    let (sat, changed) = match satellite {
+                        Some((tiles, size)) if !tiles.is_empty() => (crate::satellite::store_tiles(a, known, &label, label.clone(), tiles, size), true),
+                        _ => (None, known.is_some_and(|k| crate::satellite::remove_tiles(a, k, &label))),
+                    };
+                    let Some(d) = a.doc.as_mut() else { return };
+                    if let Some(g) = d.world.generators.iter_mut().find(|g| g.id == id) { g.sat_modifier = sat; }
+                    if changed { d.history.group_last(2, label.clone()); }
                 }) as Finish)
             });
         }

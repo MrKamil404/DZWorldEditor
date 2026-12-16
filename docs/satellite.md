@@ -39,13 +39,12 @@
     colour. A larger **Texture size m** shows more of the texture, and a wide **Edge between surfaces
     m** can wash out narrow paths. The textures are read from the work drive.
   * **Chernarus** makes it look like the satellite image of Chernarus: dark forests with the grain of
-    their crowns and a soft shade beside them, meadows greener in one place and drier in another, and
-    fields with rows, hedges and tracks on open, gentle ground. **Farmed land** sets how much of that
-    ground is divided into fields (0 leaves meadows only) and **Field size m** how large they are. The
-    fields are only in the picture: the surface mask stays as it is. The forests are where the mask
-    has a forest surface, so paint one under your trees. The image is as dark as that of the game,
-    which brightens it when it draws the ground. Small pieces of the satellite of Chernarus are read
-    from the work drive; without them simple patterns take their place.
+    their crowns and a soft shade beside them, and meadows greener in one place and drier in another.
+    Farm fields come from the [Fields generator](generators.md), put on the polygons where you want
+    them. The forests are where the mask has a forest surface, so paint one under your trees. The
+    image is as dark as that of the game, which brightens it when it draws the ground. Small pieces
+    of the satellite of Chernarus are read from the work drive; without them simple patterns take
+    their place.
 
   Each surface gets its colour in **Colours of the surfaces**: guessed from its name, or taken from
   the satellite image the map already has. A project without a satellite image gets one. It works on

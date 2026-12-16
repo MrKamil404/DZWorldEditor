@@ -149,8 +149,16 @@ Some generators with their settings in the Details, as they stand on a real map:
   gentle slope. It works on the whole map or inside polygons.
 * **Cliffs and rocks** sets rocks of the game on steep slopes, facing down the slope and sunk into
   it, with a rock surface under them.
-* **Fields** cuts polygons into strips of fields with balks between them, each strip sown with one
-  of the chosen surfaces, and lays hay bales along them.
+* **Fields** cuts polygons into fields with balks between them, each sown with one of the chosen
+  surfaces, and lays hay bales along them. **Strip width m** and **Field length m** set the size of
+  the fields; a length of 0 leaves whole strips. With **Satellite image** on it also paints them into
+  the satellite as that of Chernarus shows them: ripe, mown, green or ploughed, with their rows, and
+  with **Hedges and tracks** on some of the borders. A field of dirt or soil is always ploughed. Put
+  the **Brightness** up to about 2 when the rest of the satellite is painted with Colours or Textures.
+  The project needs a satellite image, and one made later lies over the fields: drag its modifier
+  under them in the outliner. Each part can be switched off.
+
+  ![Fields on the satellite](screenshots/fields.jpg)
 * **Orchard, Vineyard, and Tree alley** lay regular rows of fruit trees or vines inside polygons
   (with natural jitter, missing trees and ground surface), or a row of trees along both sides, only
   the left side, or only the right side of a road or line.

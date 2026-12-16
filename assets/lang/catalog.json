@@ -2749,11 +2749,6 @@
   "pl": "Ścięcie do poziomu",
   "ru": "Срезать до уровня"
  },
- "Cuts polygons into strips of fields with balks between them, and lays hay bales along them.": {
-  "de": "Teilt Polygone in Feldstreifen mit Rainen dazwischen und legt Heuballen entlang der Streifen.",
-  "pl": "Dzieli wielokąty na pasy pól z miedzami pomiędzy nimi i układa wzdłuż nich bele siana.",
-  "ru": "Режет полигоны на полосы полей с межами между ними и раскладывает вдоль них тюки сена."
- },
  "Cutting slope": {
   "de": "Einschnittneigung",
   "pl": "Nachylenie wykopu",
@@ -20984,29 +20979,49 @@
   "pl": "Czekam na listę modeli...",
   "ru": "Ожидание списка моделей..."
  },
- "Looks like the satellite image of Chernarus: dark forests with the grain of their crowns, meadows, and fields with hedges and tracks on open, gentle ground. Small pieces of that image are read from the work drive.": {
-  "pl": "Wygląda jak satelita Chernarusa: ciemne lasy z fakturą koron, łąki oraz pola z miedzami i drogami na otwartym, łagodnym terenie. Małe wycinki tamtej satelity są czytane z dysku roboczego.",
-  "de": "Sieht aus wie das Satellitenbild von Chernarus: dunkle Wälder mit der Körnung ihrer Kronen, Wiesen sowie Felder mit Hecken und Wegen auf offenem, sanftem Gelände. Kleine Ausschnitte dieses Bildes werden vom Arbeitslaufwerk gelesen.",
-  "ru": "Выглядит как спутниковый снимок Чернаруси: тёмные леса с фактурой крон, луга и поля с живыми изгородями и дорогами на открытой пологой местности. Небольшие фрагменты того снимка читаются с рабочего диска."
- },
- "Farmed land": {
-  "pl": "Pola uprawne",
-  "de": "Ackerland",
-  "ru": "Пашня"
- },
- "How much of the open, gentle ground with grass or soil is divided into fields. 0 leaves meadows only.": {
-  "pl": "Jaka część otwartego, łagodnego terenu z trawą lub ziemią jest podzielona na pola. 0 zostawia same łąki.",
-  "de": "Wie viel des offenen, sanften Geländes mit Gras oder Erde in Felder geteilt ist. 0 lässt nur Wiesen.",
-  "ru": "Какая часть открытой пологой местности с травой или землёй разделена на поля. 0 оставляет только луга."
- },
- "Field size m": {
-  "pl": "Wielkość pola m",
-  "de": "Feldgröße m",
-  "ru": "Размер поля, м"
- },
  "Chernarus": {
   "pl": "Chernarus",
   "de": "Chernarus",
   "ru": "Чернарусь"
+ },
+ "Looks like the satellite image of Chernarus: dark forests with the grain of their crowns, and meadows. Put the Fields generator on polygons to add farm fields. Small pieces of that image are read from the work drive.": {
+  "pl": "Wygląda jak satelita Chernarusa: ciemne lasy z fakturą koron i łąki. Pola uprawne dodasz generatorem Pola na wielokątach. Małe wycinki tamtej satelity są czytane z dysku roboczego.",
+  "de": "Sieht aus wie das Satellitenbild von Chernarus: dunkle Wälder mit der Körnung ihrer Kronen und Wiesen. Äcker kommen mit dem Generator Felder auf Polygonen dazu. Kleine Ausschnitte dieses Bildes werden vom Arbeitslaufwerk gelesen.",
+  "ru": "Выглядит как спутниковый снимок Чернаруси: тёмные леса с фактурой крон и луга. Пашни добавляет генератор полей на многоугольниках. Небольшие фрагменты того снимка читаются с рабочего диска."
+ },
+ "Cuts polygons into fields with balks between them, paints them into the surface mask and the satellite image, and lays hay bales along them.": {
+  "pl": "Dzieli wielokąty na pola z miedzami, maluje je na masce nawierzchni i na satelicie oraz układa na nich bele siana.",
+  "de": "Teilt Polygone in Felder mit Rainen, malt sie in die Oberflächenmaske und das Satellitenbild und legt Heuballen darauf.",
+  "ru": "Делит многоугольники на поля с межами, рисует их на маске поверхностей и спутниковом снимке и раскладывает тюки сена."
+ },
+ "Paints the fields as the satellite image of Chernarus shows them, with their rows, hedges and tracks. The project needs a satellite image.": {
+  "pl": "Maluje pola tak, jak widać je na satelicie Chernarusa: z rzędami, żywopłotami i drogami polnymi. Projekt musi mieć obraz satelitarny.",
+  "de": "Malt die Felder so, wie das Satellitenbild von Chernarus sie zeigt: mit Reihen, Hecken und Feldwegen. Das Projekt braucht ein Satellitenbild.",
+  "ru": "Рисует поля так, как они видны на снимке Чернаруси: с рядами, живыми изгородями и полевыми дорогами. Проекту нужен спутниковый снимок."
+ },
+ "Field length m": {
+  "pl": "Długość pola m",
+  "de": "Feldlänge m",
+  "ru": "Длина поля, м"
+ },
+ "Strips are cut across into fields of this length. 0 leaves them whole.": {
+  "pl": "Pasy są cięte w poprzek na pola tej długości. 0 zostawia je w całości.",
+  "de": "Die Streifen werden quer in Felder dieser Länge geteilt. 0 lässt sie ganz.",
+  "ru": "Полосы делятся поперёк на поля такой длины. 0 оставляет их целыми."
+ },
+ "Hedges and tracks": {
+  "pl": "Żywopłoty i drogi polne",
+  "de": "Hecken und Feldwege",
+  "ru": "Изгороди и полевые дороги"
+ },
+ "1 is as dark as the satellite of Chernarus. Use about 2 on a satellite painted with Colours or Textures.": {
+  "pl": "1 to ciemność satelity Chernarusa. Na satelicie malowanej Kolorami lub Teksturami użyj około 2.",
+  "de": "1 ist so dunkel wie das Satellitenbild von Chernarus. Auf einem mit Farben oder Texturen gemalten Bild etwa 2 nehmen.",
+  "ru": "1 — так же темно, как снимок Чернаруси. Для снимка, созданного цветами или текстурами, возьмите около 2."
+ },
+ "The project has no satellite image yet, so the fields are not painted into it. Make one in the Satellite tool and generate again.": {
+  "pl": "Projekt nie ma jeszcze satelity, więc pola nie zostały na niej namalowane. Zrób ją w narzędziu Satelita i wygeneruj ponownie.",
+  "de": "Das Projekt hat noch kein Satellitenbild, deshalb wurden die Felder nicht hineingemalt. Erstelle eines im Werkzeug Satellit und generiere erneut.",
+  "ru": "В проекте ещё нет спутникового снимка, поэтому поля на нём не нарисованы. Создайте его в инструменте «Спутник» и запустите генератор снова."
  }
 }
