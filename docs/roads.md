@@ -29,6 +29,14 @@
 
 ![Inside the portal: the tunnel mouth of a generated road, with its walls and road surface](screenshots/generated-tunnel.jpg)
 
+![Bridges of generated roads over a gorge with a lake, seen from above: the roads, their points and the junctions](screenshots/generated-bridges-top.jpg)
+
+![A generated road on a long bridge across the gorge, on piers](screenshots/generated-bridge-gorge.jpg)
+
+![The piers of a generated bridge standing in the water](screenshots/generated-bridge-piers.jpg)
+
+![Two generated bridges side by side, with the guard rail of one of them](screenshots/generated-bridge-deck.jpg)
+
 With **Edit > Settings > General > Show experimental features** on, the top of the Roads panel has
 two choices: **Classic roads** (everything above) and **Generated roads**. Both can be used on the
 same map.
