@@ -170,7 +170,7 @@ pub type Progress<'a> = &'a dyn Fn(f64);
 /// Limit liczby obiektów (generowanie i import) — ochrona przed zalewaniem pamięci.
 pub const MAX_TOTAL_OBJECTS: usize = 2_000_000;
 /// Limit liczby stref z maski (mapa identyfikatorów pikseli to u8).
-const MAX_ZONES: usize = 254;
+pub const MAX_ZONES: usize = 254;
 
 // --- Środowisko filtrów -----------------------------------------------------
 

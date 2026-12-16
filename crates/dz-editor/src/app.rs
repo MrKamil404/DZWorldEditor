@@ -437,16 +437,20 @@ pub enum ConvertKind {
 
 #[derive(Clone, Debug)]
 pub enum BiomeApplyTarget {
-    NewInstance(Option<crate::library_ui::Dropped>),
-    Instance(u64),
-    LibraryGenerator(u64),
+    /// The rules of a surface painting generator on the map or in the library become those of
+    /// the biome with this place in the list.
+    Instance(u64, usize),
+    LibraryGenerator(u64, usize),
+    /// A biome generator on the map runs.
+    Run(u64),
 }
 
 pub struct BiomeLayersDialog {
-    pub biome_index: usize,
+    /// What needs the surfaces: a biome or a generator.
+    pub name: String,
     pub target: BiomeApplyTarget,
     /// (missing surface suggestion, checked to add, exists on work drive)
-    pub items: Vec<(dz_core::gen::MissingSurface, bool, bool)>,
+    pub items: Vec<(dz_core::biomes::MissingSurface, bool, bool)>,
 }
 
 pub enum Dialog {
@@ -546,7 +550,7 @@ pub struct App {
     pub db: ModelDb,
     pub updater: Updater,
     pub assets: Arc<AssetIndex>,
-    assets_rx: Option<Receiver<AssetIndex>>,
+    pub(crate) assets_rx: Option<Receiver<AssetIndex>>,
     pub surfaces: Vec<String>,
     layer_rx: Option<Receiver<models::LayerTexture>>,
     pub layer_averages: Vec<[u8; 3]>,
@@ -650,6 +654,7 @@ pub struct App {
     pub paint: PaintSettings,
     /// The satellite tools: baking objects and the clone brush.
     pub sat: crate::satellite::SatTool,
+    pub biomes: crate::library_ui::biomes_ui::Biomes,
     /// The tool that stamps a surface under objects.
     pub mask_tool: crate::maskmods::MaskTool,
     /// What the conditions of the surface and satellite brushes are tested on.
@@ -892,7 +897,7 @@ impl App {
             stroke: None, mask_stroke: None, mask_mod_stroke: None,
             camera: Camera { pos: [0.0, 300.0, 0.0], yaw: 0.8, pitch: -0.4, fov: settings.fov.clamp(20.0, 120.0).to_radians(), speed: camera_speed },
             top_center: [0.0, 0.0], top_mpp: 8.0, view3: Default::default(), view2: Default::default(), view_mini: Default::default(), road_joins: Default::default(),
-            impostor_fits: HashMap::new(), sat: Default::default(), mask_tool: Default::default(), applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
+            impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), mask_tool: Default::default(), applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
             selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, preset_folder: None, sampling: None, lib_dirty: false, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(),
             last_autosave: Instant::now(), saved_at: None, pending_save: None, save_job: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
@@ -1664,6 +1669,7 @@ impl App {
     pub fn tick(&mut self) {
         self.keep_flow();
         self.keep_density();
+        crate::library_ui::biomes_ui::keep(self);
         crate::brush_ground::keep(self);
         self.sync_game_surfaces();
         self.warn_foreign_edits();
@@ -1717,7 +1723,8 @@ impl App {
                 } else {
                     self.info(tf("{0} roads built", &[&tried.to_string()]));
                 }
-            } else if let Some(id) = self.gen_queue.pop_front() {
+            } else if let Some(id) = self.gen_queue.front().copied().filter(|_| self.assets_rx.is_none()) {
+                self.gen_queue.pop_front();
                 crate::library_ui::run_generator(self, id);
             }
         }
@@ -3201,6 +3208,7 @@ impl App {
             n.objects = g.objects.iter().filter_map(|o| m.get(o).copied()).collect();
             n.modifier = None;
             n.mask_modifier = None;
+            n.sat_modifier = None;
             n.removed.clear();
             doc.world.generators.push(n);
         }
@@ -3229,6 +3237,7 @@ impl App {
         // What it took off the map is gone already, and its painted ground is a picture.
         n.removed.clear();
         n.mask_modifier = None;
+        n.sat_modifier = None;
         n.modifier = g.modifier.and_then(|m| doc.world.modifiers.iter().find(|x| x.id == m).cloned()).map(|mut m| {
             m.id = doc.world.new_modifier_id();
             m.name = copy_name(&m.name, |_| false);

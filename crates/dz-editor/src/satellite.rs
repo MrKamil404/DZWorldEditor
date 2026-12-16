@@ -1181,7 +1181,20 @@ fn generate_section(app: &mut App, ui: &mut egui::Ui) {
         if !app.sat.gen_whole {
             row(ui, &t("Soft edge m"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.sat.feather, 0.0..=40.0)); });
         }
-        let g = &mut app.sat.gen;
+        gen_fields(ui, &mut app.sat.gen);
+        surface_colours(app, ui);
+        let has = app.doc.as_ref().is_some_and(|d| d.world.satellite.is_some());
+        if !has {
+            row(ui, &t("Metres a pixel"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.sat.gen_mpp, 0.25..=4.0).logarithmic(true)).on_hover_text(t("The project has no satellite image yet: a new one is made at this resolution.")); });
+        }
+        if ui.button(crate::icons::with(crate::icons::MAGIC_WAND, &t("Make the satellite"))).clicked() {
+            generate_from_mask(app);
+        }
+    });
+}
+
+/// The settings of a satellite made from surfaces, for the Satellite tool and the biome generator.
+pub(crate) fn gen_fields(ui: &mut egui::Ui, g: &mut dz_core::satgen::SatGenSettings) {
         row(ui, &t("Paint with"), |ui| {
             let mut style = g.style;
             if crate::theme::segmented(ui, &mut style, &[
@@ -1206,15 +1219,6 @@ fn generate_section(app: &mut App, ui: &mut egui::Ui) {
             if g.water { ui.color_edit_button_srgb(&mut g.water_colour); }
         });
         row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
-        surface_colours(app, ui);
-        let has = app.doc.as_ref().is_some_and(|d| d.world.satellite.is_some());
-        if !has {
-            row(ui, &t("Metres a pixel"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.sat.gen_mpp, 0.25..=4.0).logarithmic(true)).on_hover_text(t("The project has no satellite image yet: a new one is made at this resolution.")); });
-        }
-        if ui.button(crate::icons::with(crate::icons::MAGIC_WAND, &t("Make the satellite"))).clicked() {
-            generate_from_mask(app);
-        }
-    });
 }
 
 /// The colour of each surface from above, which the satellite is painted in.
@@ -1258,16 +1262,10 @@ fn sync_colours(app: &mut App) {
 /// Makes a satellite modifier from the mask, in the background, as one step to undo. A project
 /// without a satellite image gets one first.
 pub fn generate_from_mask(app: &mut App) {
-    sync_colours(app);
+    let colours = layer_colours(app);
+    let Some((width, height)) = image_size(app) else { return };
     let Some(d) = app.doc.as_ref() else { return };
     let w = &d.world;
-    let (width, height) = match &w.satellite {
-        Some(s) => (s.width, s.height),
-        None => {
-            let side = ((w.meta.size_m() / app.sat.gen_mpp.max(0.05)).round() as usize).clamp(64, 32768);
-            (side, side)
-        }
-    };
     let cover = if app.sat.gen_whole {
         None
     } else {
@@ -1279,56 +1277,82 @@ pub fn generate_from_mask(app: &mut App) {
         Some((polygons, lines, app.sat.feather * per_metre))
     };
     let lite = w.lite();
-    let layers: Vec<(String, [u8; 3])> = lite.layers.iter().zip(&app.sat.gen_colours).map(|(l, c)| (l.texture.clone(), *c)).collect();
     let (root, settings) = (app.settings.tools.work_drive.clone(), app.sat.gen.clone());
     let mpp = w.meta.size_m() / width as f32;
     let label = t("Satellite from the mask");
     app.spawn(label.clone(), move |job| {
         job.stage("Reading the surface textures");
-        let side = settings.texture_side(mpp);
-        let mut missing = 0;
-        let looks: Vec<dz_core::satgen::LayerLook> = layers.iter().map(|(tex, colour)| {
-            let (rgba, average, found) = dz_core::satgen::layer_texture(&root, tex, *colour, 512);
-            let look = dz_core::satgen::LayerLook::new(*colour, &rgba, 512, side);
-            if settings.style == SatGenStyle::Colours {
-                return look;
-            }
-            missing += !found as usize;
-            look.toned(average, settings.texture_colour)
-        }).collect();
+        let (looks, missing) = dz_core::satgen::read_looks(&root, &lite.layers, &colours, &settings, mpp);
         job.stage("Painting the satellite");
         let cover = cover.map(|(polygons, lines, feather)| dz_core::satgen::cover_tiles(&dz_core::satmod::shape_pixels(&polygons, &lines, feather, 1.0, width, height)));
         let tiles = dz_core::satgen::from_mask(&lite, &looks, &settings, width, height, cover.as_ref(), job);
         job.check()?;
         Ok(Box::new(move |app: &mut App| {
-            let Some(d) = app.doc.as_mut() else { return };
+            let Some(d) = app.doc.as_ref() else { return };
             if tiles.is_empty() {
                 app.warn(t("The shapes lie outside the satellite image"));
                 return;
             }
-            let created = d.world.satellite.is_none();
-            if created {
-                d.world.satellite = Some(RgbImage::new(width, height, [110, 110, 100]));
-                d.dirty.satellite = true;
-                app.renderer.lock().unwrap().set_satellite(d.world.satellite.as_ref());
-            }
-            let before = d.world.sat.modifiers.clone();
-            let n = before.iter().filter(|m| m.kind == SatKind::Generated).count() + 1;
-            let id = d.world.sat.add(SatKind::Generated, tf("Satellite from the mask {0}", &[&n.to_string()]));
-            let touched = d.world.sat_add_tiles(id, tiles);
-            d.history.push(label, Change::Satellite(before));
-            app.sat.active = Some(id);
-            if let Some(r) = touched {
-                app.satellite_changed(r);
-            }
-            if missing > 0 {
-                app.warn(tf("The textures of {0} surfaces could not be read from the work drive: they are painted in plain colours", &[&missing.to_string()]));
-            }
-            if created {
-                app.info(tf("A satellite image of {0} × {1} pixels was made for the project", &[&width.to_string(), &height.to_string()]));
-            }
+            let n = d.world.sat.modifiers.iter().filter(|m| m.kind == SatKind::Generated).count() + 1;
+            store_tiles(app, None, &label, tf("Satellite from the mask {0}", &[&n.to_string()]), tiles, (width, height));
+            if missing > 0 { app.warn(missing_textures(missing)); }
         }) as Finish)
     });
+}
+
+/// The colour each surface layer is painted in on a satellite.
+pub(crate) fn layer_colours(app: &mut App) -> Vec<[u8; 3]> {
+    sync_colours(app);
+    app.sat.gen_colours.clone()
+}
+
+/// Pixels of the satellite image of the project, or of the one made when it has none.
+pub(crate) fn image_size(app: &App) -> Option<(usize, usize)> {
+    let w = &app.doc.as_ref()?.world;
+    Some(match &w.satellite {
+        Some(s) => (s.width, s.height),
+        None => {
+            let side = ((w.meta.size_m() / app.sat.gen_mpp.max(0.05)).round() as usize).clamp(64, 32768);
+            (side, side)
+        }
+    })
+}
+
+/// Said when surfaces were painted without their textures.
+pub(crate) fn missing_textures(n: usize) -> String {
+    tf("The textures of {0} surfaces could not be read from the work drive: they are painted in plain colours", &[&n.to_string()])
+}
+
+/// Puts painted tiles into the satellite as a modifier, in place of what the modifier `known`
+/// held when it is still there. A project without an image gets one of `size` first. One step to
+/// undo; returns the modifier.
+pub(crate) fn store_tiles(app: &mut App, known: Option<u32>, label: &str, name: String, tiles: HashMap<dz_core::satmod::Key, dz_core::satmod::Tile>, size: (usize, usize)) -> Option<u32> {
+    let d = app.doc.as_mut()?;
+    let created = d.world.satellite.is_none();
+    if created {
+        d.world.satellite = Some(RgbImage::new(size.0, size.1, [110, 110, 100]));
+        d.dirty.satellite = true;
+        app.renderer.lock().unwrap().set_satellite(d.world.satellite.as_ref());
+    }
+    let before = d.world.sat.modifiers.clone();
+    let id = known.filter(|k| d.world.sat.position(*k).is_some()).unwrap_or_else(|| d.world.sat.add(SatKind::Generated, name));
+    let touched = d.world.sat_replace_tiles(id, tiles);
+    d.history.push(label, Change::Satellite(before));
+    app.sat.active = Some(id);
+    if let Some(r) = touched { app.satellite_changed(r); }
+    if created { app.info(tf("A satellite image of {0} × {1} pixels was made for the project", &[&size.0.to_string(), &size.1.to_string()])); }
+    Some(id)
+}
+
+/// Takes a satellite modifier away, as one step to undo; false when it is gone already.
+pub(crate) fn remove_tiles(app: &mut App, id: u32, label: &str) -> bool {
+    let Some(d) = app.doc.as_mut().filter(|d| d.world.sat.position(id).is_some()) else { return false };
+    let before = d.world.sat.modifiers.clone();
+    let touched = d.world.sat_remove(id);
+    d.history.push(label, Change::Satellite(before));
+    if app.sat.active == Some(id) { app.sat.active = None; }
+    if let Some(r) = touched { app.satellite_changed(r); }
+    true
 }
 
 /// Side of the copy of the satellite the preview of its classes is made from.

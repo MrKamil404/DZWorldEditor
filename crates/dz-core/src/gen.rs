@@ -552,237 +552,8 @@ pub fn default_paint_rules(w: &World) -> Vec<PaintRule> {
     ].into_iter().flatten().collect()
 }
 
-/// One template rule of a [`SurfaceBiome`]. Its surface layer is resolved against each project's
-/// `world.layers` by matching layer name, material path and texture path against `groups` in order.
-#[derive(Clone, Debug)]
-pub struct BiomeRule {
-    /// Human-readable role name (e.g. `"Snow"`, `"Grass"`), used to report missing layers.
-    pub role: &'static str,
-    /// Suggested vanilla `.rvmat` path (relative to `P:\`) to add when the project lacks a matching layer.
-    pub default_surface: &'static str,
-    /// Priority keyword groups: the first group that matches any layer wins.
-    pub groups: &'static [&'static [&'static str]],
-    /// When true, prefer a layer not already used by an earlier rule of the same biome, and skip
-    /// if no distinct layer exists (useful for secondary grass/meadow blotches).
-    pub distinct: bool,
-    /// Height bounds; when `above_sea` is true, `min_height` and `max_height` are offsets from
-    /// `world.meta.sea_level` (except extreme sentinel values <= -500 or >= 5000).
-    pub above_sea: bool,
-    pub min_height: f32,
-    pub max_height: f32,
-    pub min_slope: f32,
-    pub max_slope: f32,
-    pub noise_scale: f32,
-    pub coverage: f32,
-    pub hollow: Option<[f32; 2]>,
-    pub wetness: Option<[f32; 2]>,
-    pub water_dist: Option<[f32; 2]>,
-    pub road_dist: Option<[f32; 2]>,
-    pub edge_noise: f32,
-}
-
-/// A built-in surface painting preset (biome) that adapts to any project's surface layers.
-#[derive(Clone, Debug)]
-pub struct SurfaceBiome {
-    pub name: &'static str,
-    pub summary: &'static str,
-    pub rules: &'static [BiomeRule],
-}
-
-/// A surface layer a biome needs that is not yet in the project, with a vanilla suggestion.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MissingSurface {
-    pub role: &'static str,
-    pub name: String,
-    pub texture: String,
-    pub material: String,
-}
-
-/// Result of resolving a [`SurfaceBiome`] against a project's layers.
-#[derive(Clone, Debug, Default)]
-pub struct BiomeMatch {
-    pub rules: Vec<PaintRule>,
-    /// Roles that had no matching layer in the project, with suggested vanilla layers to add.
-    pub missing: Vec<MissingSurface>,
-}
-
-/// Finds the best matching layer index for a biome rule by checking layer `name`, `material`
-/// filename and `texture` filename against prioritized keyword `groups`.
-pub fn match_biome_layer(layers: &[crate::world::SurfaceLayer], groups: &[&[&str]], avoid: &[usize], require_distinct: bool) -> Option<usize> {
-    let haystack = |l: &crate::world::SurfaceLayer| -> String {
-        let mat = l.material.rsplit(['\\', '/']).next().unwrap_or(&l.material);
-        let tex = l.texture.rsplit(['\\', '/']).next().unwrap_or(&l.texture);
-        format!("{} {} {}", l.name, mat, tex).to_ascii_lowercase()
-    };
-    let texts: Vec<String> = layers.iter().map(haystack).collect();
-    for group in groups {
-        // Prefer a layer not yet used by an earlier rule.
-        if let Some(i) = texts.iter().enumerate().find(|(i, s)| !avoid.contains(i) && group.iter().any(|k| s.contains(k))).map(|(i, _)| i) {
-            return Some(i);
-        }
-        if !require_distinct {
-            if let Some(i) = texts.iter().enumerate().find(|(_, s)| group.iter().any(|k| s.contains(k))).map(|(i, _)| i) {
-                return Some(i);
-            }
-        }
-    }
-    None
-}
-
-/// Builds concrete [`PaintRule`]s for `biome` matched to `layers` and `sea` level.
-pub fn build_biome_rules_for(layers: &[crate::world::SurfaceLayer], sea: f32, biome: &SurfaceBiome) -> BiomeMatch {
-    let mut out = BiomeMatch::default();
-    let mut used: Vec<usize> = Vec::new();
-    for r in biome.rules {
-        let Some(layer) = match_biome_layer(layers, r.groups, &used, r.distinct) else {
-            if !out.missing.iter().any(|m| m.material.eq_ignore_ascii_case(r.default_surface)) {
-                let stem = r.default_surface.strip_suffix(".rvmat").unwrap_or(r.default_surface);
-                let name = stem.rsplit(['\\', '/']).next().unwrap_or(stem).to_string();
-                out.missing.push(MissingSurface {
-                    role: r.role,
-                    name,
-                    texture: format!("{stem}_ca.paa"),
-                    material: r.default_surface.to_string(),
-                });
-            }
-            continue;
-        };
-        if !used.contains(&layer) {
-            used.push(layer);
-        }
-        let h = |v: f32| if r.above_sea && v > -500.0 && v < 5000.0 { sea + v } else { v };
-        out.rules.push(PaintRule {
-            layer,
-            min_height: h(r.min_height),
-            max_height: h(r.max_height),
-            min_slope: r.min_slope,
-            max_slope: r.max_slope,
-            noise_scale: r.noise_scale,
-            coverage: r.coverage,
-            conditions: crate::analysis::Conditions {
-                hollow: r.hollow,
-                wetness: r.wetness,
-                water_dist: r.water_dist,
-                road_dist: r.road_dist,
-                edge_noise: r.edge_noise,
-                ..Default::default()
-            },
-        });
-    }
-    // Never return an empty list if the project has at least one layer.
-    if out.rules.is_empty() && !layers.is_empty() {
-        out.rules.push(PaintRule::default());
-    }
-    out
-}
-
-/// Builds concrete [`PaintRule`]s for `biome` matched to `w.layers` and `w.meta.sea_level`.
-pub fn build_biome_rules(w: &World, biome: &SurfaceBiome) -> BiomeMatch {
-    build_biome_rules_for(&w.layers, w.meta.sea_level, biome)
-}
-
-const fn brule(
-    role: &'static str,
-    default_surface: &'static str,
-    groups: &'static [&'static [&'static str]],
-    distinct: bool,
-    above_sea: bool,
-    min_height: f32,
-    max_height: f32,
-    min_slope: f32,
-    max_slope: f32,
-    noise_scale: f32,
-    coverage: f32,
-) -> BiomeRule {
-    BiomeRule {
-        role, default_surface, groups, distinct, above_sea, min_height, max_height, min_slope, max_slope, noise_scale, coverage,
-        hollow: None, wetness: None, water_dist: None, road_dist: None, edge_noise: 0.0,
-    }
-}
-
-const BIOME_CHERNARUS: &[BiomeRule] = &[
-    brule("Grass", r"dz\surfaces\data\terrain\cp_grass.rvmat", &[&["cp_grass.", "grass1", "grass_green"], &["grass", "meadow"]], false, false, -1000.0, 9000.0, 0.0, 90.0, 0.0, 1.0),
-    brule("Tall grass", r"dz\surfaces\data\terrain\cp_grass_tall.rvmat", &[&["grass_tall", "grass2", "flowers"], &["grass"]], true, false, -1000.0, 9000.0, 0.0, 28.0, 160.0, 0.45),
-    brule("Stubble", r"dz\surfaces_bliss\data\terrain\en_stubble.rvmat", &[&["stubble", "deforested", "grass_dry"]], false, true, 2.0, 180.0, 0.0, 10.0, 420.0, 0.25),
-    brule("Forest floor", r"dz\surfaces\data\terrain\cp_broadleaf_dense1.rvmat", &[&["broadleaf", "forest_dec", "birch"], &["forest"]], false, true, 12.0, 9000.0, 8.0, 32.0, 220.0, 0.45),
-    BiomeRule {
-        hollow: Some([0.5, 100.0]), wetness: Some([0.35, 1.0]), edge_noise: 15.0,
-        ..brule("Wet moss", r"dz\surfaces\data\terrain\cp_conifer_moss1.rvmat", &[&["moss", "conifer", "forest_con", "mud"], &["soil", "dirt"]], false, true, 2.0, 9000.0, 0.0, 30.0, 0.0, 1.0)
-    },
-    brule("Soil", r"dz\surfaces\data\terrain\cp_dirt.rvmat", &[&["dirt", "soil"]], false, false, -1000.0, 9000.0, 25.0, 40.0, 0.0, 1.0),
-    brule("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", &[&["rock", "stone", "cliff"]], false, false, -1000.0, 9000.0, 36.0, 90.0, 0.0, 1.0),
-    brule("Shore", r"dz\surfaces\data\terrain\cp_gravel.rvmat", &[&["beach", "sand"], &["gravel", "stone", "rock"]], false, true, -1000.0, 1.8, 0.0, 90.0, 0.0, 1.0),
-    BiomeRule {
-        road_dist: Some([0.0, 5.0]), edge_noise: 2.0,
-        ..brule("Road verge", r"dz\surfaces\data\terrain\cp_gravel.rvmat", &[&["gravel"], &["dirt", "soil"]], false, true, 0.5, 9000.0, 0.0, 45.0, 0.0, 1.0)
-    },
-];
-
-const BIOME_LIVONIA: &[BiomeRule] = &[
-    brule("Grass", r"dz\surfaces_bliss\data\terrain\en_grass1.rvmat", &[&["en_grass1", "grass1", "grass_green"], &["grass", "meadow"]], false, false, -1000.0, 9000.0, 0.0, 90.0, 0.0, 1.0),
-    brule("Meadow", r"dz\surfaces_bliss\data\terrain\en_flowers1.rvmat", &[&["flowers", "en_grass2", "grass2", "grass_tall"], &["grass"]], true, false, -1000.0, 9000.0, 0.0, 25.0, 140.0, 0.45),
-    brule("Stubble", r"dz\surfaces_bliss\data\terrain\en_stubble.rvmat", &[&["stubble", "deforested"]], false, true, 1.0, 200.0, 0.0, 9.0, 450.0, 0.30),
-    brule("Deciduous forest", r"dz\surfaces_bliss\data\terrain\en_forest_dec.rvmat", &[&["forest_dec", "broadleaf", "birch"], &["forest"]], false, true, 8.0, 9000.0, 5.0, 30.0, 240.0, 0.40),
-    BiomeRule {
-        wetness: Some([0.30, 1.0]), edge_noise: 18.0,
-        ..brule("Conifer hollow", r"dz\surfaces_bliss\data\terrain\en_forest_con.rvmat", &[&["forest_con", "conifer", "moss"], &["mud", "soil"]], false, true, 1.0, 9000.0, 0.0, 30.0, 0.0, 1.0)
-    },
-    brule("Soil", r"dz\surfaces_bliss\data\terrain\en_soil.rvmat", &[&["soil", "dirt"]], false, false, -1000.0, 9000.0, 24.0, 38.0, 0.0, 1.0),
-    brule("Rock", r"dz\surfaces_bliss\data\terrain\en_stones.rvmat", &[&["stones", "rock", "stone", "cliff"]], false, false, -1000.0, 9000.0, 36.0, 90.0, 0.0, 1.0),
-    brule("Shore", r"dz\surfaces_bliss\data\terrain\en_stones.rvmat", &[&["sand", "beach", "gravel"], &["stones", "stone"]], false, true, -1000.0, 1.5, 0.0, 90.0, 0.0, 1.0),
-];
-
-const BIOME_SAKHAL: &[BiomeRule] = &[
-    brule("Snow", r"dz\surfaces_sakhal\data\terrain\sakhal_snow.rvmat", &[&["sakhal_snow.", "snow"], &["ice"]], false, false, -1000.0, 9000.0, 0.0, 90.0, 0.0, 1.0),
-    brule("Snowy forest", r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat", &[&["snow_forest", "forest_spruce", "forest_con", "conifer"], &["forest"]], false, true, 5.0, 250.0, 0.0, 28.0, 220.0, 0.45),
-    brule("Tundra grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_brown.rvmat", &[&["grass_brown", "grass_green", "grass", "moss"]], false, true, 2.0, 50.0, 0.0, 20.0, 180.0, 0.40),
-    brule("Volcanic", r"dz\surfaces_sakhal\data\terrain\sakhal_volcanic_yellow.rvmat", &[&["volcanic_yellow", "volcanic_red", "volcanic"], &["soil", "dirt"]], false, true, 40.0, 9000.0, 22.0, 42.0, 150.0, 0.55),
-    brule("Rock", r"dz\surfaces_sakhal\data\terrain\sakhal_volcanic_red.rvmat", &[&["volcanic_red", "rock", "stone", "gravel"]], false, false, -1000.0, 9000.0, 34.0, 90.0, 0.0, 1.0),
-    brule("Beach", r"dz\surfaces_sakhal\data\terrain\sakhal_beach.rvmat", &[&["sakhal_beach", "beach", "gravel", "sand"], &["stone"]], false, true, -1000.0, 2.5, 0.0, 90.0, 0.0, 1.0),
-];
-
-const BIOME_DESERT: &[BiomeRule] = &[
-    brule("Desert", r"dz\surfaces_takistan\data\terrain\nasdara_desert.rvmat", &[&["desert", "sand"], &["stubble", "soil", "dirt"]], false, false, -1000.0, 9000.0, 0.0, 90.0, 0.0, 1.0),
-    brule("Windswept sand", r"dz\surfaces_takistan\data\terrain\nasdara_sand_windswept.rvmat", &[&["sand_windswept", "sand", "beach"]], true, false, -1000.0, 9000.0, 0.0, 22.0, 240.0, 0.45),
-    brule("Desert gravel", r"dz\surfaces_takistan\data\terrain\nasdara_desert_gravel.rvmat", &[&["desert_gravel", "gravel"]], false, false, -1000.0, 9000.0, 12.0, 32.0, 180.0, 0.50),
-    BiomeRule {
-        hollow: Some([0.5, 100.0]), edge_noise: 20.0,
-        ..brule("Dry grass", r"dz\surfaces_takistan\data\terrain\nasdara_grass_dry.rvmat", &[&["grass_dry", "stubble", "grass_brown", "grass2"], &["grass"]], false, true, 1.0, 9000.0, 0.0, 22.0, 0.0, 1.0)
-    },
-    BiomeRule {
-        water_dist: Some([0.0, 18.0]), edge_noise: 6.0,
-        ..brule("Oasis", r"dz\surfaces_takistan\data\terrain\nasdara_grass_green.rvmat", &[&["grass_green", "grass1", "mud"], &["grass", "soil"]], false, true, 0.2, 9000.0, 0.0, 25.0, 0.0, 1.0)
-    },
-    brule("Rock", r"dz\surfaces_takistan\data\terrain\nasdara_stony.rvmat", &[&["stony", "rock", "stone", "cliff"]], false, false, -1000.0, 9000.0, 28.0, 90.0, 0.0, 1.0),
-];
-
-const BIOME_ALPINE: &[BiomeRule] = &[
-    brule("Valley grass", r"dz\surfaces_bliss\data\terrain\en_grass1.rvmat", &[&["grass1", "grass_green", "grass", "meadow"]], false, true, -1000.0, 180.0, 0.0, 28.0, 0.0, 1.0),
-    brule("Alpine meadow", r"dz\surfaces_bliss\data\terrain\en_flowers1.rvmat", &[&["grass2", "flowers", "grass_brown", "stubble"], &["grass"]], true, true, 90.0, 260.0, 0.0, 28.0, 160.0, 0.55),
-    brule("Mountain forest", r"dz\surfaces_bliss\data\terrain\en_forest_con.rvmat", &[&["forest_con", "conifer", "forest_spruce", "moss"], &["forest"]], false, true, 40.0, 210.0, 8.0, 32.0, 200.0, 0.55),
-    brule("Scree", r"dz\surfaces\data\terrain\cp_gravel.rvmat", &[&["gravel", "soil", "dirt"]], false, false, -1000.0, 9000.0, 24.0, 36.0, 0.0, 1.0),
-    brule("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", &[&["rock", "stone", "stony", "cliff"]], false, false, -1000.0, 9000.0, 34.0, 90.0, 0.0, 1.0),
-    brule("Snow", r"dz\surfaces_sakhal\data\terrain\sakhal_snow.rvmat", &[&["snow", "ice"]], false, true, 220.0, 9000.0, 0.0, 42.0, 180.0, 0.75),
-    BiomeRule {
-        water_dist: Some([0.0, 6.0]), edge_noise: 3.0,
-        ..brule("Shore", r"dz\surfaces\data\terrain\cp_gravel.rvmat", &[&["gravel", "sand", "beach"], &["stone", "rock"]], false, true, -1000.0, 9000.0, 0.0, 40.0, 0.0, 1.0)
-    },
-];
-
-pub const SURFACE_BIOMES: &[SurfaceBiome] = &[
-    SurfaceBiome { name: "Central Europe (Chernarus)", summary: "Temperate meadows, mixed woods, wet hollows, cliffs and gravel verges", rules: BIOME_CHERNARUS },
-    SurfaceBiome { name: "Summer countryside (Livonia)", summary: "Lush grass, wildflower meadows, stubble fields and damp conifer hollows", rules: BIOME_LIVONIA },
-    SurfaceBiome { name: "Arctic and volcanic (Sakhal)", summary: "Snow cover, snowy spruce woods, tundra lows, volcanic slopes and dark beaches", rules: BIOME_SAKHAL },
-    SurfaceBiome { name: "Desert and steppe (Takistan)", summary: "Desert sand, windswept dunes, rocky canyons and green oases near water", rules: BIOME_DESERT },
-    SurfaceBiome { name: "Alpine mountains", summary: "Valley grass, timberline conifers, rocky scree and high-altitude snow", rules: BIOME_ALPINE },
-];
-
-pub fn surface_biomes() -> &'static [SurfaceBiome] {
-    SURFACE_BIOMES
-}
-
 /// The maps the conditions of some rules need, or none.
-fn maps_for(w: &World, marks: &crate::analysis::Landmarks, conditions: &[&crate::analysis::Conditions], job: &Job) -> Option<crate::analysis::TerrainMaps> {
+pub(crate) fn maps_for(w: &World, marks: &crate::analysis::Landmarks, conditions: &[&crate::analysis::Conditions], job: &Job) -> Option<crate::analysis::TerrainMaps> {
     let needs = conditions.iter().fold(crate::analysis::Needs::default(), |n, c| n.or(c.needs()));
     needs.any().then(|| {
         job.stage("Reading the shape of the terrain");
@@ -790,10 +561,45 @@ fn maps_for(w: &World, marks: &crate::analysis::Landmarks, conditions: &[&crate:
     })
 }
 
+/// Finds the surface some paint rules give a place.
+pub(crate) struct RulePainter<'a> {
+    rules: &'a [PaintRule],
+    maps: &'a crate::analysis::TerrainMaps,
+    edge: Perlin,
+    noise: Perlin,
+    /// The noise each rule holds below.
+    below: Vec<f32>,
+}
+
+impl<'a> RulePainter<'a> {
+    pub fn new(rules: &'a [PaintRule], maps: &'a crate::analysis::TerrainMaps, seed: u64) -> Self {
+        let below = rules.iter().map(|r| (r.coverage + 0.25) * 2.0 - 1.0).collect();
+        Self { rules, maps, edge: Perlin::new(seed ^ 0xed6e), noise: Perlin::new(seed), below }
+    }
+    /// Blotches that cover just the part of the ground their rule says. Those of [`Self::new`]
+    /// cover more, which the surface painting generator keeps so that its results stay the same.
+    pub fn exact(rules: &'a [PaintRule], maps: &'a crate::analysis::TerrainMaps, seed: u64) -> Self {
+        let mut p = Self::new(rules, maps, seed);
+        let even = crate::noise::Even::new(|x, z| p.noise.fbm(x, z, 4, 0.55, 2.0));
+        p.below = rules.iter().map(|r| even.below(r.coverage)).collect();
+        p
+    }
+    /// The layer at a place, of the last rule that holds there.
+    #[inline]
+    pub fn layer(&self, w: &World, x: f32, z: f32) -> Option<u8> {
+        let (h, s) = (w.height.sample(x, z), w.height.slope(x, z));
+        self.rules.iter().zip(&self.below).rev().find(|(r, below)| {
+            if h < r.min_height || h > r.max_height || s < r.min_slope || s > r.max_slope || !r.conditions.test(&w.height, self.maps, &self.edge, x, z) {
+                return false;
+            }
+            r.noise_scale <= 0.0 || self.noise.fbm(x / r.noise_scale + r.layer as f32 * 3.1, z / r.noise_scale, 4, 0.55, 2.0) <= **below
+        }).map(|(r, _)| r.layer as u8)
+    }
+}
+
 pub fn auto_paint(w: &World, rules: &[PaintRule], seed: u64, area: Option<&crate::shapes::PolygonIndex>, marks: &crate::analysis::Landmarks, job: &Job) -> Vec<u8> {
     let maps = maps_for(w, marks, &rules.iter().map(|r| &r.conditions).collect::<Vec<_>>(), job).unwrap_or_default();
-    let edge = Perlin::new(seed ^ 0xed6e);
-    let noise = Perlin::new(seed);
+    let painter = RulePainter::new(rules, &maps, seed);
     let (mw, mh) = (w.mask.width, w.mask.height);
     let size = w.meta.size_m();
     let mut out = w.mask.data.clone();
@@ -805,21 +611,8 @@ pub fn auto_paint(w: &World, rules: &[PaintRule], seed: u64, area: Option<&crate
             if area.is_some_and(|a| !a.contains(wx, wz)) {
                 continue;
             }
-            let (h, s) = (w.height.sample(wx, wz), w.height.slope(wx, wz));
-            for r in rules {
-                if h < r.min_height || h > r.max_height || s < r.min_slope || s > r.max_slope {
-                    continue;
-                }
-                if !r.conditions.test(&w.height, &maps, &edge, wx, wz) {
-                    continue;
-                }
-                if r.noise_scale > 0.0 {
-                    let n = noise.fbm(wx / r.noise_scale + r.layer as f32 * 3.1, wz / r.noise_scale, 4, 0.55, 2.0) * 0.5 + 0.5;
-                    if n > r.coverage + 0.25 {
-                        continue;
-                    }
-                }
-                *v = r.layer as u8;
+            if let Some(l) = painter.layer(w, wx, wz) {
+                *v = l;
             }
         }
         let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -863,6 +656,11 @@ impl Default for ScatterRule {
 /// Scatters objects inside polygons, or over the whole map without any.
 pub fn scatter(w: &mut World, rule: &ScatterRule, area: Option<&crate::shapes::PolygonIndex>, bounds: [f32; 4], marks: &crate::analysis::Landmarks, job: &Job) -> Result<Vec<Obj>> {
     let maps = maps_for(w, marks, &[&rule.conditions], job).unwrap_or_default();
+    scatter_on(w, rule, area, bounds, &maps, job)
+}
+
+/// [`scatter`] with the maps of the terrain worked out already.
+pub(crate) fn scatter_on(w: &mut World, rule: &ScatterRule, area: Option<&crate::shapes::PolygonIndex>, bounds: [f32; 4], maps: &crate::analysis::TerrainMaps, job: &Job) -> Result<Vec<Obj>> {
     let edge = Perlin::new(rule.seed ^ 0xed6e);
     let total: f32 = rule.models.iter().map(|m| m.1).sum();
     if rule.models.is_empty() || total <= 0.0 {
@@ -903,7 +701,7 @@ pub fn scatter(w: &mut World, rule: &ScatterRule, area: Option<&crate::shapes::P
         if !layers.is_empty() && !layers.contains(&(w.mask.sample(x, z, size) as usize)) {
             continue;
         }
-        if !rule.conditions.test(&w.height, &maps, &edge, x, z) {
+        if !rule.conditions.test(&w.height, maps, &edge, x, z) {
             continue;
         }
         let key = ((x / cell).floor() as i32, (z / cell).floor() as i32);
@@ -975,7 +773,7 @@ pub struct KeepOut {
 
 impl KeepOut {
     /// Marks what is off limits on a 2 m grid.
-    fn raster(&self, size: f32) -> (usize, Vec<bool>) {
+    pub(crate) fn raster(&self, size: f32) -> (usize, Vec<bool>) {
         const CELL: f32 = 2.0;
         let side = (size / CELL).ceil() as usize + 1;
         let mut grid = vec![false; side * side];
@@ -1117,28 +915,38 @@ fn forest_passes(w: &mut World, assets: &AssetIndex, req: ForestRequest, shapes:
         r.area_density = (l.density_per_ha > 0.0).then_some(l.density_per_ha);
         let (more, n) = generate_forest(w, assets, r, job)?;
         notes.extend(n);
-        objects.extend(keep_apart(&objects, more, l.gap));
+        let more = keep_apart(objects.iter().map(|o| [o.x, o.z]), more, l.gap);
+        objects.extend(more);
     }
     Ok((objects, notes))
 }
 
 /// What is at least `gap` metres from everything already planted.
-fn keep_apart(planted: &[Obj], new: Vec<Obj>, gap: f32) -> Vec<Obj> {
+pub(crate) fn keep_apart(planted: impl Iterator<Item = [f32; 2]>, new: Vec<Obj>, gap: f32) -> Vec<Obj> {
     if gap <= 0.0 {
         return new;
     }
-    let key = |o: &Obj| ((o.x / gap).floor() as i32, (o.z / gap).floor() as i32);
+    let key = |x: f32, z: f32| ((x / gap).floor() as i32, (z / gap).floor() as i32);
     let mut grid: std::collections::HashMap<(i32, i32), Vec<[f32; 2]>> = std::collections::HashMap::new();
-    for o in planted {
-        grid.entry(key(o)).or_default().push([o.x, o.z]);
+    for p in planted {
+        grid.entry(key(p[0], p[1])).or_default().push(p);
     }
     new.into_iter().filter(|o| {
-        let (cx, cz) = key(o);
+        let (cx, cz) = key(o.x, o.z);
         !(cz - 1..=cz + 1).any(|z| (cx - 1..=cx + 1).any(|x| grid.get(&(x, z)).is_some_and(|c| c.iter().any(|p| (p[0] - o.x).hypot(p[1] - o.z) < gap))))
     }).collect()
 }
 
 pub fn generate_forest(w: &mut World, assets: &AssetIndex, req: ForestRequest, job: &Job) -> Result<(Vec<Obj>, Vec<String>)> {
+    let (objects, mut notes, missing) = generate_forest_found(w, assets, req, job)?;
+    if !missing.is_empty() {
+        notes.push(format!("Models not found on P:\\ and skipped: {}", missing.join(", ")));
+    }
+    Ok((objects, notes))
+}
+
+/// [`generate_forest`] with the models that were not found in a list of their own.
+pub(crate) fn generate_forest_found(w: &mut World, assets: &AssetIndex, req: ForestRequest, job: &Job) -> Result<(Vec<Obj>, Vec<String>, Vec<String>)> {
     use forest_core::mask::{MaskImage, Rgb8};
     use forest_core::preset::{AreaDef, GenStep, MixEntry, ZoneDef};
     let size = w.meta.size_m() as f64;
@@ -1285,12 +1093,9 @@ pub fn generate_forest(w: &mut World, assets: &AssetIndex, req: ForestRequest, j
     if kept_away > 0 {
         notes.push(format!("Left out near roads and buildings: {kept_away}"));
     }
-    if !missing.is_empty() {
-        let mut names: Vec<_> = missing.into_keys().collect();
-        names.sort();
-        notes.push(format!("Models not found on P:\\ and skipped: {}", names.join(", ")));
-    }
-    Ok((out, notes))
+    let mut missing: Vec<_> = missing.into_keys().collect();
+    missing.sort();
+    Ok((out, notes, missing))
 }
 
 /// Objects along a polyline: fences, walls, poles.
@@ -3882,7 +3687,7 @@ mod tests {
     #[test]
     fn a_later_forest_layer_keeps_its_distance() {
         let at = |x: f32| Obj { x, z: 0.0, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: 0, flags: 0 };
-        let kept = keep_apart(&[at(10.0)], vec![at(10.5), at(11.5), at(30.0)], 1.0);
+        let kept = keep_apart([at(10.0)].iter().map(|o| [o.x, o.z]), vec![at(10.5), at(11.5), at(30.0)], 1.0);
         assert_eq!(kept.iter().map(|o| o.x).collect::<Vec<_>>(), [11.5, 30.0]);
     }
 
@@ -4867,53 +4672,6 @@ mod vanilla_roads {
                 let slack = if family.contains("takistan") { 16.0 } else { 4.5 };
                 assert!((ring.radius * 2.0 - d).abs() < slack, "{family} {d}: {}", ring.radius * 2.0);
                 assert!(ring.kink < 6.0 && ring.stray < 0.5, "{family} {d}: kink {} stray {}", ring.kink, ring.stray);
-            }
-        }
-    }
-
-    #[test]
-    fn surface_biomes_adapt_to_different_layer_setups() {
-        use crate::world::{SurfaceLayer, WorldMeta};
-        let mk = |name: &str, mat: &str| SurfaceLayer { name: name.into(), texture: format!("{mat}_ca.paa"), material: format!("{mat}.rvmat"), color: [100, 100, 100] };
-
-        // 1. Default Livonia project: Livonia biome matches every rule.
-        let w_liv = World::new(WorldMeta::new("liv", 64, 4.0), 10.0);
-        let liv = build_biome_rules(&w_liv, &SURFACE_BIOMES[1]);
-        assert!(liv.missing.is_empty(), "missing in Livonia: {:?}", liv.missing);
-        assert_eq!(liv.rules.len(), BIOME_LIVONIA.len());
-        assert_ne!(liv.rules[0].layer, liv.rules[1].layer, "distinct meadow layer");
-
-        // 2. Sakhal layers with custom sea level: Sakhal biome matches every rule & shifts heights.
-        let mut meta = WorldMeta::new("sak", 64, 4.0);
-        meta.sea_level = 15.0;
-        let mut w_sak = World::new(meta, 20.0);
-        w_sak.layers = vec![
-            mk("snieg", "dz\\surfaces_sakhal\\data\\terrain\\sakhal_snow"),
-            mk("las_zima", "dz\\surfaces_sakhal\\data\\terrain\\sakhal_snow_forest"),
-            mk("trawa_b", "dz\\surfaces_sakhal\\data\\terrain\\sakhal_grass_brown"),
-            mk("wulkan_z", "dz\\surfaces_sakhal\\data\\terrain\\sakhal_volcanic_yellow"),
-            mk("wulkan_c", "dz\\surfaces_sakhal\\data\\terrain\\sakhal_volcanic_red"),
-            mk("plaza", "dz\\surfaces_sakhal\\data\\terrain\\sakhal_beach"),
-        ];
-        // Notice layer names are Polish ("snieg", "las_zima"...), matched via material path!
-        let sak = build_biome_rules(&w_sak, &SURFACE_BIOMES[2]);
-        assert!(sak.missing.is_empty(), "missing in Sakhal: {:?}", sak.missing);
-        assert_eq!(sak.rules[0].layer, 0);
-        assert_eq!(sak.rules[5].layer, 5);
-        assert!((sak.rules[5].max_height - 17.5).abs() < 1e-3, "beach adapts to sea_level=15");
-
-        // 3. Applying Sakhal biome to a Livonia project reports Snow as missing with a vanilla suggestion.
-        let sak_on_liv = build_biome_rules(&w_liv, &SURFACE_BIOMES[2]);
-        assert!(sak_on_liv.missing.iter().any(|m| m.role == "Snow" && m.material.contains("sakhal_snow.rvmat")));
-        assert!(!sak_on_liv.rules.is_empty());
-
-        // 4. When P:\dz is mounted locally, every biome's suggested default_surface exists.
-        if Path::new(r"P:\dz").is_dir() {
-            for b in SURFACE_BIOMES {
-                for r in b.rules {
-                    let full = Path::new(r"P:\").join(r.default_surface);
-                    assert!(full.is_file(), "missing default_surface in {}: {}", b.name, full.display());
-                }
             }
         }
     }

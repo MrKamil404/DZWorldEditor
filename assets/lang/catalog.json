@@ -3909,11 +3909,6 @@
   "pl": "Wyeksportowano {0} plików do {1}",
   "ru": "Экспортировано файлов: {0} в {1}"
  },
- "Exported {0} generators, {1} presets and {2} prefabs": {
-  "de": "Exportiert: {0} Generatoren, {1} Presets und {2} Prefabs",
-  "pl": "Wyeksportowano generatory: {0}, presety: {1}, prefaby: {2}",
-  "ru": "Экспортировано генераторов: {0}, пресетов: {1}, префабов: {2}"
- },
  "Exported {0} shapefiles": {
   "de": "{0} Shapefiles exportiert",
   "pl": "Wyeksportowane pliki SHP: {0}",
@@ -4545,9 +4540,9 @@
   "ru": "Общие"
  },
  "Generate": {
-  "de": "Generatoren",
-  "pl": "Generatory",
-  "ru": "Генерация"
+  "de": "Generieren",
+  "pl": "Generuj",
+  "ru": "Создать"
  },
  "Generate forest": {
   "de": "Wald erzeugen",
@@ -5133,11 +5128,6 @@
   "de": "Importieren...",
   "pl": "Importuj...",
   "ru": "Импорт..."
- },
- "Imported {0} generators, {1} presets and {2} prefabs": {
-  "de": "Importiert: {0} Generatoren, {1} Presets und {2} Prefabs",
-  "pl": "Zaimportowano generatory: {0}, presety: {1}, prefaby: {2}",
-  "ru": "Импортировано генераторов: {0}, пресетов: {1}, префабов: {2}"
  },
  "Imported {0} objects": {
   "de": "{0} Objekte importiert",
@@ -11779,11 +11769,6 @@
   "pl": "Wysokość jest wtedy liczona od poziomu morza",
   "ru": "Тогда высота отсчитывается от уровня моря"
  },
- "The file holds no generators, presets or prefabs": {
-  "de": "Die Datei enthält keine Generatoren, Presets oder Prefabs",
-  "pl": "W pliku nie ma generatorów, presetów ani prefabów",
-  "ru": "В файле нет генераторов, пресетов или префабов"
- },
  "The file is not there": {
   "de": "Die Datei ist nicht da",
   "pl": "Tego pliku nie ma",
@@ -15169,16 +15154,6 @@
   "pl": "Niski zardzewiały płot blaszany (Sakhal)",
   "ru": "Низкий ржавый жестяной забор (Sakhal)"
  },
- "Surface biomes": {
-  "de": "Oberflächenbiome",
-  "pl": "Biomy powierzchni",
-  "ru": "Биомы поверхностей"
- },
- "Surface biome": {
-  "de": "Oberflächenbiom",
-  "pl": "Biom powierzchni",
-  "ru": "Биом поверхностей"
- },
  "Biome preset": {
   "de": "Biom-Preset",
   "pl": "Preset biomu",
@@ -15198,11 +15173,6 @@
   "de": "{0} angewendet ({1} Regeln; keine passende Schicht für: {2})",
   "pl": "Zastosowano {0} ({1} reguł; brak pasującej warstwy dla: {2})",
   "ru": "Применён {0} (правил: {1}; нет подходящего слоя для: {2})"
- },
- "{0} rules match this project": {
-  "de": "{0} Regeln passen zu diesem Projekt",
-  "pl": "{0} reguł pasuje do tego projektu",
-  "ru": "Правил, подходящих этому проекту: {0}"
  },
  "No matching layer for: {0}": {
   "de": "Keine passende Schicht für: {0}",
@@ -15378,11 +15348,6 @@
   "de": "Fehlende Oberflächenschichten",
   "pl": "Brakujące warstwy powierzchni",
   "ru": "Недостающие слои поверхностей"
- },
- "The biome {0} uses surface layers that are not in this project. Choose which ones to add:": {
-  "de": "Das Biom {0} verwendet Oberflächenschichten, die in diesem Projekt fehlen. Wähle aus, welche hinzugefügt werden sollen:",
-  "pl": "Biom {0} korzysta z warstw powierzchni, których nie ma w tym projekcie. Wybierz, które dodać:",
-  "ru": "Биом {0} использует слои поверхностей, которых нет в этом проекте. Выберите, какие добавить:"
  },
  "(not found on the work drive)": {
   "de": "(nicht auf dem Arbeitslaufwerk gefunden)",
@@ -20318,5 +20283,705 @@
   "de": "Relief und Glanz bestimmt deine .rvmat. Entferne sie, um sie hier einzustellen.",
   "pl": "Wypukłość i połysk ustawia Twój plik .rvmat. Wyczyść go, aby ustawić je tutaj.",
   "ru": "Рельеф и блеск задаёт ваш .rvmat. Уберите его, чтобы настроить их здесь."
+ },
+ "0 desert, 1 swamp.": {
+  "de": "0 Wüste, 1 Sumpf.",
+  "pl": "0 pustynia, 1 bagno.",
+  "ru": "0 — пустыня, 1 — болото."
+ },
+ "0 north, 90 east, 180 south, 270 west.": {
+  "de": "0 Norden, 90 Osten, 180 Süden, 270 Westen.",
+  "pl": "0 północ, 90 wschód, 180 południe, 270 zachód.",
+  "ru": "0 — север, 90 — восток, 180 — юг, 270 — запад."
+ },
+ "A map of the game keeps its ground and satellite, so only the forests and rocks are made.": {
+  "de": "Eine Karte des Spiels behält ihren Boden und ihr Satellitenbild, daher entstehen nur Wälder und Felsen.",
+  "pl": "Mapa gry zachowuje swoją ziemię i satelitę, więc powstają tylko lasy i skały.",
+  "ru": "Карта игры сохраняет свою землю и спутниковый снимок, поэтому создаются только леса и скалы."
+ },
+ "About {0} trees and bushes": {
+  "de": "Etwa {0} Bäume und Büsche",
+  "pl": "Około {0} drzew i krzewów",
+  "ru": "Около {0} деревьев и кустов"
+ },
+ "Add a biome": {
+  "de": "Biom hinzufügen",
+  "pl": "Dodaj biom",
+  "ru": "Добавить биом"
+ },
+ "Add a forest": {
+  "de": "Wald hinzufügen",
+  "pl": "Dodaj las",
+  "ru": "Добавить лес"
+ },
+ "Add stones": {
+  "de": "Steine hinzufügen",
+  "pl": "Dodaj kamienie",
+  "ru": "Добавить камни"
+ },
+ "All polygons of this layer get the biome.": {
+  "de": "Alle Polygone dieser Ebene bekommen das Biom.",
+  "pl": "Wszystkie wielokąty tej warstwy dostają ten biom.",
+  "ru": "Все многоугольники этого слоя получают этот биом."
+ },
+ "Amount of forest": {
+  "de": "Menge an Wald",
+  "pl": "Ilość lasu",
+  "ru": "Количество леса"
+ },
+ "Amount of rocks": {
+  "de": "Menge an Felsen",
+  "pl": "Ilość skał",
+  "ru": "Количество скал"
+ },
+ "Ash grove": {
+  "de": "Eschenhain",
+  "pl": "Gaj jesionowy",
+  "ru": "Ясеневая роща"
+ },
+ "Bare birch grove": {
+  "de": "Kahler Birkenhain",
+  "pl": "Naga brzezina",
+  "ru": "Голая берёзовая роща"
+ },
+ "Bare bushes": {
+  "de": "Kahle Büsche",
+  "pl": "Nagie krzewy",
+  "ru": "Голые кусты"
+ },
+ "Bare ground": {
+  "de": "Nackter Boden",
+  "pl": "Goła ziemia",
+  "ru": "Голая земля"
+ },
+ "Beech forest": {
+  "de": "Buchenwald",
+  "pl": "Las bukowy",
+  "ru": "Буковый лес"
+ },
+ "Biome": {
+  "de": "Biom",
+  "pl": "Biom",
+  "ru": "Биом"
+ },
+ "Biome of the shape": {
+  "de": "Biom der Form",
+  "pl": "Biom kształtu",
+  "ru": "Биом фигуры"
+ },
+ "Biomes": {
+  "de": "Biome",
+  "pl": "Biomy",
+  "ru": "Биомы"
+ },
+ "Birch forest floor": {
+  "de": "Birkenwaldboden",
+  "pl": "Ściółka brzeziny",
+  "ru": "Подстилка берёзового леса"
+ },
+ "Birch grove": {
+  "de": "Birkenhain",
+  "pl": "Brzezina",
+  "ru": "Берёзовая роща"
+ },
+ "Birch scrub": {
+  "de": "Birkengestrüpp",
+  "pl": "Zarośla brzozowe",
+  "ru": "Берёзовые заросли"
+ },
+ "Brown grass": {
+  "de": "Braunes Gras",
+  "pl": "Brązowa trawa",
+  "ru": "Бурая трава"
+ },
+ "Bushes along its edge": {
+  "de": "Büsche an seinem Rand",
+  "pl": "Krzewy na jego skraju",
+  "ru": "Кусты по его опушке"
+ },
+ "Bushes along the edge m": {
+  "de": "Büsche am Waldrand m",
+  "pl": "Krzewy na skraju m",
+  "ru": "Кусты по опушке, м"
+ },
+ "Bushes along the edge per ha": {
+  "de": "Büsche am Waldrand pro ha",
+  "pl": "Krzewy na skraju na ha",
+  "ru": "Кустов по опушке на га"
+ },
+ "Bushes in the open": {
+  "de": "Büsche im Freien",
+  "pl": "Krzewy na otwartym terenie",
+  "ru": "Кусты на открытом месте"
+ },
+ "By the climate": {
+  "de": "Nach dem Klima",
+  "pl": "Według klimatu",
+  "ru": "По климату"
+ },
+ "Climate": {
+  "de": "Klima",
+  "pl": "Klimat",
+  "ru": "Климат"
+ },
+ "Cold side °": {
+  "de": "Kalte Seite °",
+  "pl": "Zimna strona °",
+  "ru": "Холодная сторона °"
+ },
+ "Colder every 100 m up °C": {
+  "de": "Kälter je 100 m Höhe °C",
+  "pl": "Zimniej co 100 m w górę °C",
+  "ru": "Холоднее на каждые 100 м вверх, °C"
+ },
+ "Colder on one side °C": {
+  "de": "Kälter auf einer Seite °C",
+  "pl": "Zimniej po jednej stronie °C",
+  "ru": "Холоднее с одной стороны, °C"
+ },
+ "Colours the map with the biomes as they would be laid out, before anything is made.": {
+  "de": "Färbt die Karte mit den Biomen, wie sie angelegt würden, bevor etwas entsteht.",
+  "pl": "Koloruje mapę biomami tak, jak zostałyby ułożone, zanim cokolwiek powstanie.",
+  "ru": "Раскрашивает карту биомами так, как они лягут, ещё до создания чего-либо."
+ },
+ "Conifer forest floor": {
+  "de": "Nadelwaldboden",
+  "pl": "Ściółka lasu iglastego",
+  "ru": "Подстилка хвойного леса"
+ },
+ "Covers": {
+  "de": "Bedeckt",
+  "pl": "Zajmuje",
+  "ru": "Занимает"
+ },
+ "Dark spruce forest": {
+  "de": "Dunkler Fichtenwald",
+  "pl": "Ciemny las świerkowy",
+  "ru": "Тёмный еловый лес"
+ },
+ "Dark spruce forests, bare birches and poplars, brown grass and mossy boulders": {
+  "de": "Dunkle Fichtenwälder, kahle Birken und Pappeln, braunes Gras und bemooste Felsblöcke",
+  "pl": "Ciemne świerki, nagie brzozy i topole, brązowa trawa i omszałe głazy",
+  "ru": "Тёмные ельники, голые берёзы и тополя, бурая трава и замшелые валуны"
+ },
+ "Deep snow, snowy spruce and birch woods, rime on the heights and snowed-up rocks": {
+  "de": "Tiefer Schnee, verschneite Fichten- und Birkenwälder, Raureif auf den Höhen und eingeschneite Felsen",
+  "pl": "Głęboki śnieg, zaśnieżone świerki i brzozy, szadź na wyżynach i oblepione śniegiem skały",
+  "ru": "Глубокий снег, заснеженные еловые и берёзовые леса, иней на высотах и занесённые скалы"
+ },
+ "Density of the trees": {
+  "de": "Dichte der Bäume",
+  "pl": "Gęstość drzew",
+  "ru": "Густота деревьев"
+ },
+ "Desert scrub": {
+  "de": "Wüstengestrüpp",
+  "pl": "Zarośla pustynne",
+  "ru": "Пустынные заросли"
+ },
+ "Distance from buildings m": {
+  "de": "Abstand zu Gebäuden m",
+  "pl": "Odstęp od budynków m",
+  "ru": "Расстояние от зданий, м"
+ },
+ "Distance from other objects m": {
+  "de": "Abstand zu anderen Objekten m",
+  "pl": "Odstęp od innych obiektów m",
+  "ru": "Расстояние от других объектов, м"
+ },
+ "Distance from roads m": {
+  "de": "Abstand zu Straßen m",
+  "pl": "Odstęp od dróg m",
+  "ru": "Расстояние от дорог, м"
+ },
+ "Divides the map, or the shapes it is put on, between biomes and makes the ground, forests, rocks and satellite of each. A shape with a biome of its own always gets that one.": {
+  "de": "Teilt die Karte oder die gewählten Formen in Biome auf und erstellt für jedes Boden, Wälder, Felsen und Satellitenbild. Eine Form mit eigenem Biom bekommt immer dieses.",
+  "pl": "Dzieli mapę albo wskazane kształty na biomy i w każdym robi ziemię, lasy, skały i satelitę. Kształt z własnym biomem zawsze dostaje właśnie ten.",
+  "ru": "Делит карту или выбранные фигуры на биомы и создаёт в каждом землю, леса, скалы и спутниковый снимок. Фигура со своим биомом всегда получает именно его."
+ },
+ "Drop it on a shape to give the shape this biome, or on the map for all of it.": {
+  "de": "Auf eine Form ziehen, um ihr dieses Biom zu geben, oder auf die Karte für die ganze Karte.",
+  "pl": "Upuść na kształt, żeby dać mu ten biom, albo na mapę, żeby objął całą.",
+  "ru": "Перетащите на фигуру, чтобы дать ей этот биом, или на карту — для всей карты."
+ },
+ "Drowned forest": {
+  "de": "Ertrunkener Wald",
+  "pl": "Zatopiony las",
+  "ru": "Затопленный лес"
+ },
+ "Dry steppe": {
+  "de": "Trockene Steppe",
+  "pl": "Suchy step",
+  "ru": "Сухая степь"
+ },
+ "Dwarf spruces": {
+  "de": "Zwergfichten",
+  "pl": "Karłowate świerki",
+  "ru": "Карликовые ели"
+ },
+ "Edit the biome": {
+  "de": "Biom bearbeiten",
+  "pl": "Edytuj biom",
+  "ru": "Изменить биом"
+ },
+ "Everywhere": {
+  "de": "Überall",
+  "pl": "Wszędzie",
+  "ru": "Везде"
+ },
+ "Exported {0} generators, {1} presets, {2} prefabs and {3} biomes": {
+  "de": "{0} Generatoren, {1} Presets, {2} Prefabs und {3} Biome exportiert",
+  "pl": "Wyeksportowano: generatory {0}, presety {1}, prefaby {2}, biomy {3}",
+  "ru": "Экспортировано: генераторы {0}, пресеты {1}, префабы {2}, биомы {3}"
+ },
+ "Figs and palms by the water": {
+  "de": "Feigen und Palmen am Wasser",
+  "pl": "Figowce i palmy nad wodą",
+  "ru": "Инжир и пальмы у воды"
+ },
+ "Flowers": {
+  "de": "Blumen",
+  "pl": "Kwiaty",
+  "ru": "Цветы"
+ },
+ "Forests and bushes": {
+  "de": "Wälder und Büsche",
+  "pl": "Lasy i krzewy",
+  "ru": "Леса и кусты"
+ },
+ "Frozen gravel": {
+  "de": "Gefrorener Kies",
+  "pl": "Zamarznięty żwir",
+  "ru": "Мёрзлый гравий"
+ },
+ "Frozen spruce forest": {
+  "de": "Gefrorener Fichtenwald",
+  "pl": "Zmarznięty las świerkowy",
+  "ru": "Промёрзший еловый лес"
+ },
+ "Give it to the selected shapes": {
+  "de": "Den ausgewählten Formen geben",
+  "pl": "Daj zaznaczonym kształtom",
+  "ru": "Дать выбранным фигурам"
+ },
+ "Grass under thin snow": {
+  "de": "Gras unter dünnem Schnee",
+  "pl": "Trawa pod cienkim śniegiem",
+  "ru": "Трава под тонким снегом"
+ },
+ "Green grass": {
+  "de": "Grünes Gras",
+  "pl": "Zielona trawa",
+  "ru": "Зелёная трава"
+ },
+ "Heights are above the sea level.": {
+  "de": "Höhen zählen ab dem Meeresspiegel.",
+  "pl": "Wysokości są liczone od poziomu morza.",
+  "ru": "Высоты отсчитываются от уровня моря."
+ },
+ "How much of the land it gets against the other biomes. 0 only inside its shapes.": {
+  "de": "Wie viel Land es im Vergleich zu den anderen Biomen bekommt. 0: nur in seinen Formen.",
+  "pl": "Ile lądu dostaje w porównaniu z innymi biomami. 0: tylko wewnątrz swoich kształtów.",
+  "ru": "Сколько суши он получает по сравнению с другими биомами. 0 — только внутри своих фигур."
+ },
+ "Imported {0} generators, {1} presets, {2} prefabs and {3} biomes": {
+  "de": "{0} Generatoren, {1} Presets, {2} Prefabs und {3} Biome importiert",
+  "pl": "Zaimportowano: generatory {0}, presety {1}, prefaby {2}, biomy {3}",
+  "ru": "Импортировано: генераторы {0}, пресеты {1}, префабы {2}, биомы {3}"
+ },
+ "In forests": {
+  "de": "In Wäldern",
+  "pl": "W lasach",
+  "ru": "В лесах"
+ },
+ "In the open": {
+  "de": "Im Freien",
+  "pl": "Na otwartym terenie",
+  "ru": "На открытом месте"
+ },
+ "Its colour on the map of the biomes": {
+  "de": "Seine Farbe auf der Karte der Biome",
+  "pl": "Jego kolor na mapie biomów",
+  "ru": "Его цвет на карте биомов"
+ },
+ "Its part of the satellite image": {
+  "de": "Sein Teil des Satellitenbilds",
+  "pl": "Jego część obrazu satelitarnego",
+  "ru": "Его часть спутникового снимка"
+ },
+ "Keep the shares": {
+  "de": "Anteile einhalten",
+  "pl": "Trzymaj udziały",
+  "ru": "Соблюдать доли"
+ },
+ "Keeps the biome with its changes in the library, for other maps too.": {
+  "de": "Bewahrt das Biom mit seinen Änderungen in der Bibliothek auf, auch für andere Karten.",
+  "pl": "Zapisuje biom ze zmianami w bibliotece, także dla innych map.",
+  "ru": "Сохраняет биом с изменениями в библиотеке, в том числе для других карт."
+ },
+ "Larch forest": {
+  "de": "Lärchenwald",
+  "pl": "Las modrzewiowy",
+  "ru": "Лиственничный лес"
+ },
+ "Mediterranean coast": {
+  "de": "Mittelmeerküste",
+  "pl": "Wybrzeże śródziemnomorskie",
+  "ru": "Средиземноморский берег"
+ },
+ "Mixed forest": {
+  "de": "Mischwald",
+  "pl": "Las mieszany",
+  "ru": "Смешанный лес"
+ },
+ "Moisture": {
+  "de": "Feuchtigkeit",
+  "pl": "Wilgotność",
+  "ru": "Влажность"
+ },
+ "Mountain larch forest": {
+  "de": "Berglärchenwald",
+  "pl": "Górski las modrzewiowy",
+  "ru": "Горный лиственничный лес"
+ },
+ "Mountain spruce forest": {
+  "de": "Bergfichtenwald",
+  "pl": "Górski las świerkowy",
+  "ru": "Горный еловый лес"
+ },
+ "Mud": {
+  "de": "Schlamm",
+  "pl": "Błoto",
+  "ru": "Грязь"
+ },
+ "Oak forest": {
+  "de": "Eichenwald",
+  "pl": "Dąbrowa",
+  "ru": "Дубовый лес"
+ },
+ "Oleanders and prickly pears": {
+  "de": "Oleander und Feigenkakteen",
+  "pl": "Oleandry i opuncje",
+  "ru": "Олеандры и опунции"
+ },
+ "Olive grove": {
+  "de": "Olivenhain",
+  "pl": "Gaj oliwny",
+  "ru": "Оливковая роща"
+ },
+ "On: every biome gets its share of the land, the coldest places going to the coldest biome and so on. Off: only the climate decides, and a biome that suits no place gets none.": {
+  "de": "An: Jedes Biom bekommt seinen Anteil am Land, die kältesten Stellen gehen an das kälteste Biom und so weiter. Aus: Nur das Klima entscheidet, und ein Biom, das nirgends passt, bekommt nichts.",
+  "pl": "Włączone: każdy biom dostaje swój udział lądu, najzimniejsze miejsca trafiają do najzimniejszego biomu i tak dalej. Wyłączone: decyduje sam klimat, a biom, który nigdzie nie pasuje, nie dostaje nic.",
+  "ru": "Включено: каждый биом получает свою долю суши, самые холодные места достаются самому холодному биому и так далее. Выключено: решает только климат, и биом, который нигде не подходит, не получает ничего."
+ },
+ "Palm oasis": {
+  "de": "Palmenoase",
+  "pl": "Oaza palmowa",
+  "ru": "Пальмовый оазис"
+ },
+ "Part of the land it gets": {
+  "de": "Teil des Landes, den es bekommt",
+  "pl": "Część lądu, którą dostaje",
+  "ru": "Часть суши, которую он получает"
+ },
+ "Part of the land of the biome under this forest, 0 to 1.": {
+  "de": "Teil des Biom-Landes unter diesem Wald, 0 bis 1.",
+  "pl": "Część lądu biomu pod tym lasem, od 0 do 1.",
+  "ru": "Часть суши биома под этим лесом, от 0 до 1."
+ },
+ "Patches across the border": {
+  "de": "Flecken über die Grenze",
+  "pl": "Płaty po obu stronach granicy",
+  "ru": "Пятна по обе стороны границы"
+ },
+ "Pine forest": {
+  "de": "Kiefernwald",
+  "pl": "Las sosnowy",
+  "ru": "Сосновый лес"
+ },
+ "Pine forest floor": {
+  "de": "Kiefernwaldboden",
+  "pl": "Ściółka lasu sosnowego",
+  "ru": "Подстилка соснового леса"
+ },
+ "Pine wood": {
+  "de": "Kiefernwäldchen",
+  "pl": "Sośnina",
+  "ru": "Сосняк"
+ },
+ "Pine woods, olive groves, oleanders and prickly pears on dry flowering grass": {
+  "de": "Kiefernwälder, Olivenhaine, Oleander und Feigenkakteen auf trockenem, blühendem Gras",
+  "pl": "Sosny, gaje oliwne, oleandry i opuncje na suchej, kwitnącej trawie",
+  "ru": "Сосновые леса, оливковые рощи, олеандры и опунции на сухой цветущей траве"
+ },
+ "Plants": {
+  "de": "Pflanzen",
+  "pl": "Rośliny",
+  "ru": "Растения"
+ },
+ "Poplars by the water": {
+  "de": "Pappeln am Wasser",
+  "pl": "Topole nad wodą",
+  "ru": "Тополя у воды"
+ },
+ "Ragged border m": {
+  "de": "Ausgefranste Grenze m",
+  "pl": "Poszarpanie granicy m",
+  "ru": "Неровность границы, м"
+ },
+ "Reeds": {
+  "de": "Schilf",
+  "pl": "Trzciny",
+  "ru": "Камыш"
+ },
+ "Regions and borders": {
+  "de": "Regionen und Grenzen",
+  "pl": "Regiony i granice",
+  "ru": "Области и границы"
+ },
+ "Replace the rocks there": {
+  "de": "Vorhandene Felsen ersetzen",
+  "pl": "Zastąp skały, które tam są",
+  "ru": "Заменить имеющиеся скалы"
+ },
+ "Replace the trees and bushes there": {
+  "de": "Vorhandene Bäume und Büsche ersetzen",
+  "pl": "Zastąp drzewa i krzewy, które tam są",
+  "ru": "Заменить имеющиеся деревья и кусты"
+ },
+ "Rocks on steep slopes": {
+  "de": "Felsen an steilen Hängen",
+  "pl": "Skały na stromych zboczach",
+  "ru": "Скалы на крутых склонах"
+ },
+ "Save as my biome": {
+  "de": "Als mein Biom speichern",
+  "pl": "Zapisz jako mój biom",
+  "ru": "Сохранить как мой биом"
+ },
+ "Shape layer": {
+  "de": "Formenebene",
+  "pl": "Warstwa kształtów",
+  "ru": "Слой фигур"
+ },
+ "Show the biomes on the map": {
+  "de": "Biome auf der Karte zeigen",
+  "pl": "Pokaż biomy na mapie",
+  "ru": "Показать биомы на карте"
+ },
+ "Size of regions m": {
+  "de": "Größe der Regionen m",
+  "pl": "Wielkość regionów m",
+  "ru": "Размер областей, м"
+ },
+ "Size of woods and clearings m": {
+  "de": "Größe von Wäldern und Lichtungen m",
+  "pl": "Wielkość lasów i polan m",
+  "ru": "Размер лесов и полян, м"
+ },
+ "Smallest region ha": {
+  "de": "Kleinste Region ha",
+  "pl": "Najmniejszy region ha",
+  "ru": "Наименьшая область, га"
+ },
+ "Snowy birch grove": {
+  "de": "Verschneiter Birkenhain",
+  "pl": "Zaśnieżona brzezina",
+  "ru": "Заснеженная берёзовая роща"
+ },
+ "Snowy bushes": {
+  "de": "Verschneite Büsche",
+  "pl": "Zaśnieżone krzewy",
+  "ru": "Заснеженные кусты"
+ },
+ "Snowy spruce forest": {
+  "de": "Verschneiter Fichtenwald",
+  "pl": "Zaśnieżony las świerkowy",
+  "ru": "Заснеженный еловый лес"
+ },
+ "Spruce forest": {
+  "de": "Fichtenwald",
+  "pl": "Las świerkowy",
+  "ru": "Еловый лес"
+ },
+ "Spruce forest floor": {
+  "de": "Fichtenwaldboden",
+  "pl": "Ściółka lasu świerkowego",
+  "ru": "Подстилка елового леса"
+ },
+ "Steppe flowers": {
+  "de": "Steppenblumen",
+  "pl": "Kwiaty stepu",
+  "ru": "Степные цветы"
+ },
+ "Steppe scrub": {
+  "de": "Steppengestrüpp",
+  "pl": "Zarośla stepowe",
+  "ru": "Степные заросли"
+ },
+ "Stones": {
+  "de": "Steine",
+  "pl": "Kamienie",
+  "ru": "Камни"
+ },
+ "Swamp": {
+  "de": "Sumpf",
+  "pl": "Bagno",
+  "ru": "Болото"
+ },
+ "Switch at least one biome on": {
+  "de": "Mindestens ein Biom einschalten",
+  "pl": "Włącz przynajmniej jeden biom",
+  "ru": "Включите хотя бы один биом"
+ },
+ "Taiga in late autumn": {
+  "de": "Taiga im Spätherbst",
+  "pl": "Tajga późną jesienią",
+  "ru": "Тайга поздней осенью"
+ },
+ "Take from a preset": {
+  "de": "Aus einem Preset nehmen",
+  "pl": "Weź z presetu",
+  "ru": "Взять из пресета"
+ },
+ "Tall grass, moss and mud, willows, birches, reeds and dead trees": {
+  "de": "Hohes Gras, Moos und Schlamm, Weiden, Birken, Schilf und tote Bäume",
+  "pl": "Wysoka trawa, mech i błoto, wierzby, brzozy, trzciny i martwe drzewa",
+  "ru": "Высокая трава, мох и грязь, ивы, берёзы, камыш и мёртвые деревья"
+ },
+ "Temperature at the sea °C": {
+  "de": "Temperatur am Meer °C",
+  "pl": "Temperatura nad morzem °C",
+  "ru": "Температура у моря, °C"
+ },
+ "Temperature °C": {
+  "de": "Temperatur °C",
+  "pl": "Temperatura °C",
+  "ru": "Температура, °C"
+ },
+ "That is more than {0}, the most one generator can plant: the forests will be made thinner everywhere.": {
+  "de": "Das ist mehr als {0}, das Meiste, was ein Generator pflanzen kann: Die Wälder werden überall lichter.",
+  "pl": "To więcej niż {0}, czyli tyle, ile najwięcej posadzi jeden generator: lasy wszędzie będą rzadsze.",
+  "ru": "Это больше {0} — предела для одного генератора: леса везде станут реже."
+ },
+ "The biome {0} is in the library now": {
+  "de": "Das Biom {0} ist jetzt in der Bibliothek",
+  "pl": "Biom {0} jest już w bibliotece",
+  "ru": "Биом {0} теперь в библиотеке"
+ },
+ "The file holds no generators, presets, prefabs or biomes": {
+  "de": "Die Datei enthält keine Generatoren, Presets, Prefabs oder Biome",
+  "pl": "W pliku nie ma generatorów, presetów, prefabów ani biomów",
+  "ru": "В файле нет генераторов, пресетов, префабов и биомов"
+ },
+ "The forests are {0}% as dense as their settings say, to stay under the most one generator can plant": {
+  "de": "Die Wälder haben {0}% der eingestellten Dichte, um unter dem Höchstwert eines Generators zu bleiben",
+  "pl": "Lasy mają {0}% gęstości z ustawień, żeby zmieścić się w limicie jednego generatora",
+  "ru": "Леса имеют {0}% заданной густоты, чтобы не превысить предел одного генератора"
+ },
+ "The project has no satellite image yet: a new one is made, with the metres a pixel set in the Satellite tool.": {
+  "de": "Das Projekt hat noch kein Satellitenbild: Ein neues entsteht, mit den im Satellitenwerkzeug eingestellten Metern je Pixel.",
+  "pl": "Projekt nie ma jeszcze satelity: powstanie nowa, z liczbą metrów na piksel ustawioną w narzędziu Satelita.",
+  "ru": "В проекте ещё нет спутникового снимка: будет создан новый, с числом метров на пиксель из инструмента «Спутник»."
+ },
+ "The selected polygons get this biome, whatever the climate. It is kept with the shape, as its attribute Biome.": {
+  "de": "Die ausgewählten Polygone bekommen dieses Biom, egal welches Klima herrscht. Es wird bei der Form gespeichert, als Attribut Biome.",
+  "pl": "Zaznaczone wielokąty dostają ten biom bez względu na klimat. Biom jest zapisany w kształcie, jako atrybut Biome.",
+  "ru": "Выбранные многоугольники получают этот биом независимо от климата. Он хранится в фигуре как атрибут Biome."
+ },
+ "The shape has the biome {0}. Press Generate to make it.": {
+  "de": "Die Form hat das Biom {0}. Auf Generieren klicken, um es zu erstellen.",
+  "pl": "Kształt ma biom {0}. Naciśnij Generuj, żeby go zrobić.",
+  "ru": "У фигуры биом {0}. Нажмите «Создать», чтобы его построить."
+ },
+ "The shape {0} gets the biome {1} in {2}": {
+  "de": "Die Form {0} bekommt das Biom {1} in {2}",
+  "pl": "Kształt {0} dostanie biom {1} w generatorze {2}",
+  "ru": "Фигура {0} получит биом {1} в генераторе {2}"
+ },
+ "These biomes use files of {0}, which are not on the work drive: what is missing is left out.": {
+  "de": "Diese Biome nutzen Dateien von {0}, die nicht auf dem Arbeitslaufwerk liegen: Was fehlt, wird weggelassen.",
+  "pl": "Te biomy używają plików z: {0}, których nie ma na dysku roboczym. To, czego brakuje, zostanie pominięte.",
+  "ru": "Эти биомы используют файлы {0}, которых нет на рабочем диске: недостающее будет пропущено."
+ },
+ "They come back when the generator is deleted. Locked objects and those of other generators and roads stay.": {
+  "de": "Sie kommen zurück, wenn der Generator gelöscht wird. Gesperrte Objekte und die anderer Generatoren und Straßen bleiben.",
+  "pl": "Wracają po usunięciu generatora. Obiekty zablokowane oraz te z innych generatorów i dróg zostają.",
+  "ru": "Они вернутся при удалении генератора. Заблокированные объекты и объекты других генераторов и дорог остаются."
+ },
+ "Tundra scrub": {
+  "de": "Tundragestrüpp",
+  "pl": "Zarośla tundry",
+  "ru": "Тундровые заросли"
+ },
+ "Wetter in valleys": {
+  "de": "Feuchter in Tälern",
+  "pl": "Wilgotniej w dolinach",
+  "ru": "Влажнее в долинах"
+ },
+ "Wetter near water": {
+  "de": "Feuchter am Wasser",
+  "pl": "Wilgotniej przy wodzie",
+  "ru": "Влажнее у воды"
+ },
+ "What is there already": {
+  "de": "Was schon da ist",
+  "pl": "Co już tam jest",
+  "ru": "Что там уже есть"
+ },
+ "What to make": {
+  "de": "Was entstehen soll",
+  "pl": "Co zrobić",
+  "ru": "Что создать"
+ },
+ "Where": {
+  "de": "Wo",
+  "pl": "Gdzie",
+  "ru": "Где"
+ },
+ "Width of the border m": {
+  "de": "Breite der Grenze m",
+  "pl": "Szerokość granicy m",
+  "ru": "Ширина границы, м"
+ },
+ "Willow and poplar swamp": {
+  "de": "Weiden- und Pappelsumpf",
+  "pl": "Bagno z wierzbami i topolami",
+  "ru": "Болото с ивами и тополями"
+ },
+ "Winter forest": {
+  "de": "Winterwald",
+  "pl": "Zimowy las",
+  "ru": "Зимний лес"
+ },
+ "Yellow grass to the horizon, bare soil on the slopes, poplars along the water": {
+  "de": "Gelbes Gras bis zum Horizont, nackte Erde an den Hängen, Pappeln am Wasser",
+  "pl": "Żółta trawa po horyzont, goła ziemia na zboczach, topole nad wodą",
+  "ru": "Жёлтая трава до горизонта, голая земля на склонах, тополя вдоль воды"
+ },
+ "{0} kinds of plants are not on the work drive and were left out: {1}": {
+  "de": "{0} Pflanzenarten liegen nicht auf dem Arbeitslaufwerk und wurden weggelassen: {1}",
+  "pl": "Na dysku roboczym nie ma {0} rodzajów roślin, więc zostały pominięte: {1}",
+  "ru": "{0} видов растений нет на рабочем диске, они пропущены: {1}"
+ },
+ "{0} shapes got the biome {1}": {
+  "de": "{0} Formen haben das Biom {1} bekommen",
+  "pl": "Kształty z nowym biomem {1}: {0}",
+  "ru": "Фигур получили биом {1}: {0}"
+ },
+ "{0} uses surface layers that are not in this project. Choose which ones to add:": {
+  "de": "{0} nutzt Oberflächenebenen, die nicht in diesem Projekt sind. Wählen Sie, welche hinzugefügt werden:",
+  "pl": "{0} używa warstw powierzchni, których nie ma w tym projekcie. Wybierz, które dodać:",
+  "ru": "{0} использует слои поверхностей, которых нет в этом проекте. Выберите, какие добавить:"
+ },
+ "{0}: {1} trees and bushes, {2} rocks and stones": {
+  "de": "{0}: {1} Bäume und Büsche, {2} Felsen und Steine",
+  "pl": "{0}: drzewa i krzewy: {1}, skały i kamienie: {2}",
+  "ru": "{0}: деревья и кусты — {1}, скалы и камни — {2}"
+ },
+ "Waiting for the list of models...": {
+  "de": "Warten auf die Liste der Modelle...",
+  "pl": "Czekam na listę modeli...",
+  "ru": "Ожидание списка моделей..."
  }
 }

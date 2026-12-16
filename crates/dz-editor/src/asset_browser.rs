@@ -23,7 +23,7 @@ pub enum Pick {
     Generator(u64),
     /// A forest preset, built in or of the library.
     Forest(String),
-    /// A built-in surface painting biome (index into `dz_core::gen::surface_biomes()`).
+    /// A biome: its place in `dz_core::biomes::all`, the built-in ones first, then the user's own.
     Biome(usize),
     /// A road type of the road catalog.
     Road(String),
@@ -80,7 +80,7 @@ pub enum Source {
 fn categories(g: Group) -> &'static [&'static str] {
     match g {
         Group::BuiltInGenerators => &["Terrain", "Surfaces and vegetation", "Objects in areas", "Objects along lines", "Water", "Landscape"],
-        Group::BuiltInPresets => &["Forests", "Roads", "Walls and fences", "Rocks and stones", "Wrecks", "Props and debris", "Street and roadside", "Surface biomes", "Bridges", "Tunnels", "Railway tracks", "Underground"],
+        Group::BuiltInPresets => &["Forests", "Roads", "Walls and fences", "Rocks and stones", "Wrecks", "Props and debris", "Street and roadside", "Biomes", "Bridges", "Tunnels", "Railway tracks", "Underground"],
         Group::BuiltInModifiers => &["Levelling", "Raise and lower", "Fill and cut", "Terrain stamps"],
         _ => &[],
     }
@@ -115,7 +115,7 @@ fn generator_category(kind: &dz_core::library::GeneratorKind) -> usize {
         // The wrecks and decals set up as a damage zone are laid on areas, unlike the plain ones.
         K::Wrecks(g) if g.zone => 2,
         K::Terrain(_) | K::Erosion(_) | K::ThermalErosion { .. } | K::Terraces { .. } | K::LineTerrain(_) => 0,
-        K::Forest(_) | K::SurfacePaint { .. } => 1,
+        K::Forest(_) | K::SurfacePaint { .. } | K::Biomes(_) => 1,
         K::Settlement(_) | K::Scatter(_) | K::Area(_) | K::Remove(_) | K::GridArea(_) => 2,
         K::Fence(_) | K::PowerLine(_) | K::Line(_) | K::Roadside(_) | K::Wrecks(_) | K::TreeAlley(_) | K::Roadblock(_) | K::Trench(_) | K::Trail(_) | K::BendLine(_) | K::Underground(_) | K::Cableway(_) => 3,
         K::Dressing(_) | K::Snow(_) => 2,
@@ -220,7 +220,7 @@ fn link_source(app: &App, link: &str) -> Option<Source> {
 
 /// The shortcut kept in a folder of the user for something that is neither a model nor an
 /// object preset; those two have lists of their own in the folder.
-fn pick_link(p: &Pick) -> Option<String> {
+fn pick_link(app: &App, p: &Pick) -> Option<String> {
     Some(match p {
         Pick::Model(_) | Pick::Preset(_) => return None,
         Pick::Generator(id) => format!("generator:{id}"),
@@ -228,7 +228,7 @@ fn pick_link(p: &Pick) -> Option<String> {
         Pick::Forest(n) => format!("forest:{n}"),
         Pick::Road(n) => format!("road:{n}"),
         Pick::Bridge(k) => format!("bridge:{k}"),
-        Pick::Biome(i) => format!("biome:{}", dz_core::gen::surface_biomes().get(*i)?.name),
+        Pick::Biome(i) => format!("biome:{}", dz_core::biomes::get(&app.library.biomes, *i)?.name),
         Pick::Modifier(i) => format!("modifier:{}", MODIFIERS.get(*i)?.name),
     })
 }
@@ -242,7 +242,7 @@ fn link_pick(app: &App, link: &str) -> Option<Pick> {
         "forest" if app.library.forest_presets.iter().any(|p| p.name == v) || dz_core::gen::forest_preset_names().iter().any(|n| n == v) => Pick::Forest(v.to_string()),
         "road" if app.road_families.iter().any(|f| f == v) => Pick::Road(v.to_string()),
         "bridge" => Pick::Bridge(v.to_string()),
-        "biome" => Pick::Biome(dz_core::gen::surface_biomes().iter().position(|b| b.name == v)?),
+        "biome" => Pick::Biome(dz_core::biomes::all(&app.library.biomes).position(|b| b.name == v)?),
         "modifier" => Pick::Modifier(MODIFIERS.iter().position(|m| m.name == v)?),
         _ => return None,
     })
@@ -250,10 +250,10 @@ fn link_pick(app: &App, link: &str) -> Option<Pick> {
 
 /// Picks sorted into what a folder of the user keeps them as: models, object presets and
 /// shortcuts.
-fn split_picks(picks: &[Pick]) -> (Vec<String>, Vec<u64>, Vec<String>) {
+fn split_picks(app: &App, picks: &[Pick]) -> (Vec<String>, Vec<u64>, Vec<String>) {
     let models = picks.iter().filter_map(|p| if let Pick::Model(m) = p { Some(m.clone()) } else { None }).collect();
     let presets = picks.iter().filter_map(|p| if let Pick::Preset(id) = p { Some(*id) } else { None }).collect();
-    (models, presets, picks.iter().filter_map(pick_link).collect())
+    (models, presets, picks.iter().filter_map(|p| pick_link(app, p)).collect())
 }
 
 /// The shortcuts to places of the browser in a folder of the user ("" for the top), with the
@@ -806,7 +806,8 @@ fn is_locked(app: &App, pick: &Pick) -> bool {
         Pick::Preset(id) => app.built_in_objects.iter().any(|p| p.id == *id),
         Pick::Prefab(id) => app.built_in_prefabs.iter().any(|p| p.id == *id),
         Pick::Forest(n) => !app.library.forest_presets.iter().any(|p| p.name == *n),
-        Pick::Road(_) | Pick::Modifier(_) | Pick::Biome(_) => true,
+        Pick::Road(_) | Pick::Modifier(_) => true,
+        Pick::Biome(i) => *i < dz_core::biomes::built_in_biomes().len(),
         Pick::Bridge(k) => dz_core::road_net::kit::name_in(k).is_none(),
         Pick::Model(_) => false,
     }
@@ -818,7 +819,7 @@ fn name_of(app: &App, pick: &Pick) -> String {
         Pick::Preset(id) => app.object_preset(*id).map(|p| app.object_preset_name(p)).unwrap_or_default(),
         Pick::Generator(id) => generator(app, *id).map(|g| if g.folder == BUILT_IN { t(&g.name) } else { g.name.clone() }).unwrap_or_default(),
         Pick::Forest(n) | Pick::Road(n) => n.clone(),
-        Pick::Biome(i) => dz_core::gen::surface_biomes().get(*i).map(|b| t(b.name)).unwrap_or_default(),
+        Pick::Biome(i) => dz_core::biomes::get(&app.library.biomes, *i).map(crate::library_ui::biomes_ui::name_of).unwrap_or_default(),
         Pick::Modifier(i) => t(MODIFIERS[*i].name),
         Pick::Prefab(id) => app.prefab(*id).map(|p| app.prefab_name(p)).unwrap_or_default(),
         Pick::Bridge(k) => crate::kits_ui::kind_name(app, k),
@@ -862,10 +863,11 @@ fn look_of(app: &mut App, ctx: &egui::Context, pick: &Pick, layers: &[(String, [
             STRIPE_FOREST
         }
         Pick::Biome(i) => {
-            (letter, color) = ("B", Color32::from_rgb(104, 114, 62));
-            if let Some(b) = dz_core::gen::surface_biomes().get(*i) {
-                count = Some(b.rules.len());
-                tooltip = format!("{name}\n{}", t(b.summary));
+            letter = "B";
+            if let Some(b) = dz_core::biomes::get(&app.library.biomes, *i) {
+                // A little darker than on the map, so the letter reads on snow too.
+                color = Color32::from_rgb(b.color[0], b.color[1], b.color[2]).gamma_multiply(0.7).to_opaque();
+                tooltip = format!("{name}\n{}", crate::library_ui::biomes_ui::summary_of(b));
             }
             STRIPE_GENERATOR
         }
@@ -1001,7 +1003,7 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                     out.extend(dz_core::gen::forest_preset_names().into_iter().filter(|n| !own.contains(&n.as_str()) && named(n)).map(|n| Item::Asset(Pick::Forest(n))));
                     out.extend(app.road_families.iter().filter(|f| named(f)).map(|f| Item::Asset(Pick::Road(f.clone()))));
                     out.extend(app.built_in_objects.iter().filter(|p| named(&t(&p.name))).map(|p| Item::Asset(Pick::Preset(p.id))));
-                    out.extend(dz_core::gen::surface_biomes().iter().enumerate().filter(|(_, b)| named(&t(b.name))).map(|(i, _)| Item::Asset(Pick::Biome(i))));
+                    out.extend(dz_core::biomes::built_in_biomes().iter().enumerate().filter(|(_, b)| named(&t(&b.name))).map(|(i, _)| Item::Asset(Pick::Biome(i))));
                     if app.settings.experimental {
                         let kinds = ["bridge", "tunnel", "track", "underground"].into_iter().flat_map(|of| crate::kits_ui::kinds(app, of));
                         out.extend(kinds.filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
@@ -1017,6 +1019,8 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                 Group::LibraryPresets => {
                     if !searching { out.extend(library_subfolders(app, PRESETS_ROOT)); }
                     out.extend(app.library.objects.iter().filter(|p| named(&p.name) && (searching || app.library.library_home(&p.folder, LibraryItem::Preset).is_empty())).map(|p| Item::Asset(Pick::Preset(p.id))));
+                    let first = dz_core::biomes::built_in_biomes().len();
+                    out.extend(app.library.biomes.iter().enumerate().filter(|(_, b)| named(&b.name)).map(|(i, _)| Item::Asset(Pick::Biome(first + i))));
                     out.extend(homed(app, "", &named, searching));
                 }
                 Group::BuiltInModifiers if !searching => out.extend((0..categories(*g).len()).map(|i| Item::Folder(Source::Category(*g, i)))),
@@ -1052,7 +1056,7 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                 if let Some(&cat) = dz_core::library::BUILT_IN_OBJECT_CATEGORIES.get(*c - 2) {
                     out.extend(app.built_in_objects.iter().filter(|p| p.built_in_category() == Some(cat) && named(&t(&p.name))).map(|p| Item::Asset(Pick::Preset(p.id))));
                 } else if *c == 2 + dz_core::library::BUILT_IN_OBJECT_CATEGORIES.len() {
-                    out.extend(dz_core::gen::surface_biomes().iter().enumerate().filter(|(_, b)| named(&t(b.name))).map(|(i, _)| Item::Asset(Pick::Biome(i))));
+                    out.extend(dz_core::biomes::built_in_biomes().iter().enumerate().filter(|(_, b)| named(&t(&b.name))).map(|(i, _)| Item::Asset(Pick::Biome(i))));
                 } else if matches!(*c, BRIDGES | TUNNELS | TRACKS | UNDERGROUND) && app.settings.experimental {
                     out.extend(crate::kits_ui::kinds(app, kit_kind(*c)).into_iter().filter(|k| named(&crate::kits_ui::kind_name(app, k))).map(|k| Item::Asset(Pick::Bridge(k))));
                 }
@@ -1182,8 +1186,9 @@ enum Act {
     RemoveTemplates(usize, Vec<String>),
     /// A folder of the library inside this one ("" for its top, or one of its groups).
     LibNewFolder(String),
-    /// Save these generators, presets and prefabs (ids) of the library to a file, named after the place.
-    LibExport(Vec<u64>, Vec<u64>, Vec<u64>, String),
+    /// Save these generators, presets and prefabs (ids) and biomes (names) of the library to a
+    /// file, named after the place.
+    LibExport(Vec<u64>, Vec<u64>, Vec<u64>, Vec<String>, String),
     /// Add the things of a library file, into this place of the library ("" keeps their folders).
     LibImport(String),
     RoadCatalog,
@@ -1299,7 +1304,7 @@ fn take_template_drop(resp: &egui::Response, library: usize, acts: &mut Vec<Act>
 /// Takes what was dropped on a folder of the user: models, presets, anything else of the
 /// browser as a shortcut, and folders as shortcuts. What was dragged out of another of the
 /// user's folders moves; with Ctrl held it stays there too.
-fn take_drop(resp: &egui::Response, folder: &str, acts: &mut Vec<Act>) {
+fn take_drop(app: &App, resp: &egui::Response, folder: &str, acts: &mut Vec<Act>) {
     let picks = dragged_picks(&resp.ctx);
     let place = egui::DragAndDrop::payload::<FolderDrag>(&resp.ctx).map(|d| d.0.clone());
     theme::drop_zone(resp, !picks.is_empty() || place.is_some());
@@ -1308,7 +1313,7 @@ fn take_drop(resp: &egui::Response, folder: &str, acts: &mut Vec<Act>) {
     if !took.contains(&true) {
         return;
     }
-    let (models, presets, mut links) = split_picks(&picks);
+    let (models, presets, mut links) = split_picks(app, &picks);
     links.extend(place);
     let copy = resp.ctx.input(|i| i.modifiers.command);
     acts.push(Act::AddTo(folder.to_string(), models, presets, links, !copy));
@@ -1415,7 +1420,7 @@ fn user_folder_row(ui: &mut egui::Ui, app: &App, name: &str, acts: &mut Vec<Act>
     let leaf = name.rsplit('/').next().unwrap_or(name);
     let n = app.library.folder(name).map_or(0, |f| f.models.len() + f.presets.len() + f.links.len());
     let r = source_row(ui, &app.browser.source, Source::Folder(name.to_string()), if n > 0 { format!("{leaf}  ({n})") } else { leaf.to_string() }, acts);
-    take_drop(&r, name, acts);
+    take_drop(app, &r, name, acts);
     r.context_menu(|ui| {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         if ui.button(t("New folder inside")).clicked() { acts.push(Act::NewFolder(name.to_string())); ui.close_menu(); }
@@ -1549,10 +1554,12 @@ fn library_new_menu(ui: &mut egui::Ui, app: &App, place: &str, acts: &mut Vec<Ac
 /// Import and export of a place of the library: a file with its generators, presets and prefabs.
 fn library_share_menu(ui: &mut egui::Ui, app: &App, place: &str, acts: &mut Vec<Act>) {
     let (g, p, f) = app.library.ids_in_library_folder(place);
-    let nothing = g.is_empty() && p.is_empty() && f.is_empty();
+    // Biomes lie in no folder: they go with the whole library and with its presets.
+    let b: Vec<String> = if place.is_empty() || place == PRESETS_ROOT { app.library.biomes.iter().map(|b| b.name.clone()).collect() } else { Vec::new() };
+    let nothing = g.is_empty() && p.is_empty() && f.is_empty() && b.is_empty();
     if ui.button(t("Import from a file...")).on_hover_text(t("Adds the generators, presets and prefabs of a library file (.dzwelib) here.")).clicked() { acts.push(Act::LibImport(place.to_string())); ui.close_menu(); }
     let name = if place.is_empty() { t("Library") } else { place.rsplit('/').next().unwrap_or(place).trim_start_matches('#').to_string() };
-    if ui.add_enabled(!nothing, egui::Button::new(t("Export all of it to a file..."))).on_hover_text(t("Saves everything in here as a library file (.dzwelib) to give to others.")).clicked() { acts.push(Act::LibExport(g, p, f, name)); ui.close_menu(); }
+    if ui.add_enabled(!nothing, egui::Button::new(t("Export all of it to a file..."))).on_hover_text(t("Saves everything in here as a library file (.dzwelib) to give to others.")).clicked() { acts.push(Act::LibExport(g, p, f, b, name)); ui.close_menu(); }
 }
 
 /// What can be done to a folder of the library.
@@ -1639,7 +1646,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                 .show_header(ui, |ui| {
                     let r = source_row(ui, &app.browser.source, Source::Folder(String::new()), t("My folders"), &mut acts)
                         .on_hover_text(t("Your own folders and favourites. Drag models, presets or folders here, or add them with the right mouse button."));
-                    take_drop(&r, "", &mut acts);
+                    take_drop(app, &r, "", &mut acts);
                     r.context_menu(|ui| { if ui.button(t("New folder")).clicked() { acts.push(Act::NewFolder(String::new())); ui.close_menu(); } });
                 })
                 .body(|ui| user_folders(ui, app, "", &mut acts, &mut renamed));
@@ -1755,7 +1762,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                     }
                     let r = ui.add(egui::Button::new(egui::RichText::new(label).strong()).frame(false));
                     if r.clicked() { acts.push(Act::Go(s.clone())); }
-                    if let Source::Folder(f) = &s { take_drop(&r, f, &mut acts); }
+                    if let Source::Folder(f) = &s { take_drop(app, &r, f, &mut acts); }
                     if k + 1 < n { ui.weak("›"); }
                 }
             });
@@ -1795,7 +1802,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
     if items.is_empty() {
         let msg = if matches!(source, Source::Templates(Some(_))) { t("Empty. Drag models here to make templates of them.") } else if matches!(source, Source::Templates(_)) { t("No template libraries in the project. Load them with + Add, or import Terrain Builder layers.") } else if matches!(source, Source::Folder(_)) { t("Empty. Drag models, presets or folders here, or add them with the right mouse button.") } else { t("Nothing here") };
         let r = ui.centered_and_justified(|ui| ui.weak(msg)).inner;
-        if let Source::Folder(f) = &source { take_drop(&r, f, &mut acts); }
+        if let Source::Folder(f) = &source { take_drop(app, &r, f, &mut acts); }
         if let Source::Templates(Some(i)) = &source { take_template_drop(&r, *i, &mut acts); }
         if let Source::LibFolder(f) = &source {
             take_library_drop(&r, f, &mut acts);
@@ -1875,7 +1882,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                     take_library_drop(&resp, if *g == Group::LibraryGenerators { GENERATORS_ROOT } else { PRESETS_ROOT }, &mut acts);
                                 }
                                 if let Source::Folder(f) = s {
-                                    take_drop(&resp, f, &mut acts);
+                                    take_drop(app, &resp, f, &mut acts);
                                     let f = f.clone();
                                     resp.context_menu(|ui| {
                                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
@@ -1977,7 +1984,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                         });
                                     }
                                     // Anything of the browser can be kept in the user's folders.
-                                    let links: Vec<String> = group.iter().filter_map(pick_link).collect();
+                                    let links: Vec<String> = group.iter().filter_map(|p| pick_link(app, p)).collect();
                                     ui.menu_button(t("Add to folder"), |ui| folder_menu(ui, &user_folders, &models, &presets, &links, &mut acts));
                                     if let Source::Folder(f) = &source {
                                         if ui.button(t("Remove from this folder")).clicked() { acts.push(Act::RemoveFrom(f.clone(), models.clone(), presets.clone(), links.clone())); ui.close_menu(); }
@@ -2020,10 +2027,11 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                             }
                                         });
                                     }
-                                    if !lib_gens.is_empty() || !lib_presets.is_empty() || !lib_prefabs.is_empty() {
-                                        let name = app.library.generators.iter().find(|g| lib_gens.first() == Some(&g.id)).map(|g| g.name.clone()).or_else(|| app.library.objects.iter().find(|p| lib_presets.first() == Some(&p.id)).map(|p| p.name.clone())).or_else(|| app.library.prefabs.iter().find(|p| lib_prefabs.first() == Some(&p.id)).map(|p| p.name.clone())).unwrap_or_default();
-                                        let name = if lib_gens.len() + lib_presets.len() + lib_prefabs.len() > 1 { t("Library") } else { name };
-                                        if ui.button(t("Export to a file...")).on_hover_text(t("Saves the selected generators, presets and prefabs as a library file (.dzwelib) to give to others.")).clicked() { acts.push(Act::LibExport(lib_gens.clone(), lib_presets.clone(), lib_prefabs.clone(), name)); ui.close_menu(); }
+                                    let lib_biomes: Vec<String> = group.iter().filter(|p| matches!(p, Pick::Biome(_)) && !is_locked(app, p)).map(|p| name_of(app, p)).collect();
+                                    if !lib_gens.is_empty() || !lib_presets.is_empty() || !lib_prefabs.is_empty() || !lib_biomes.is_empty() {
+                                        let name = app.library.generators.iter().find(|g| lib_gens.first() == Some(&g.id)).map(|g| g.name.clone()).or_else(|| app.library.objects.iter().find(|p| lib_presets.first() == Some(&p.id)).map(|p| p.name.clone())).or_else(|| app.library.prefabs.iter().find(|p| lib_prefabs.first() == Some(&p.id)).map(|p| p.name.clone())).or_else(|| lib_biomes.first().cloned()).unwrap_or_default();
+                                        let name = if lib_gens.len() + lib_presets.len() + lib_prefabs.len() + lib_biomes.len() > 1 { t("Library") } else { name };
+                                        if ui.button(t("Export to a file...")).on_hover_text(t("Saves the selected generators, presets and prefabs as a library file (.dzwelib) to give to others.")).clicked() { acts.push(Act::LibExport(lib_gens.clone(), lib_presets.clone(), lib_prefabs.clone(), lib_biomes, name)); ui.close_menu(); }
                                     }
                                     if models.len() > 1 && ui.button(t("Make a preset of them")).clicked() { acts.push(Act::MakePreset(models.clone())); ui.close_menu(); }
                                     if let (Pick::Prefab(id), 1) = (pick, group.len()) { event_group_menu(ui, app, *id, &mut acts); }
@@ -2217,13 +2225,13 @@ fn apply(app: &mut App, acts: Vec<Act>, picks: &[Pick]) {
                 }
                 app.lib_dirty = true;
             }
-            Act::LibExport(gens, presets, prefabs, name) => {
-                let bundle = app.library.export_bundle(&gens, &presets, &prefabs);
+            Act::LibExport(gens, presets, prefabs, biomes, name) => {
+                let bundle = app.library.export_bundle(&gens, &presets, &prefabs, &biomes);
                 if bundle.is_empty() { continue; }
                 let file = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' }).collect::<String>();
                 if let Some(path) = rfd::FileDialog::new().set_title(t("Export library items")).add_filter("DZ World Editor library", &["dzwelib"]).set_file_name(format!("{file}.dzwelib")).save_file() {
                     match bundle.save(&path) {
-                        Ok(()) => app.info(tf("Exported {0} generators, {1} presets and {2} prefabs", &[&bundle.generators.len().to_string(), &bundle.objects.len().to_string(), &bundle.prefabs.len().to_string()])),
+                        Ok(()) => app.info(tf("Exported {0} generators, {1} presets, {2} prefabs and {3} biomes", &[&bundle.generators.len().to_string(), &bundle.objects.len().to_string(), &bundle.prefabs.len().to_string(), &bundle.biomes.len().to_string()])),
                         Err(e) => app.error(format!("{e:#}")),
                     }
                 }
@@ -2234,10 +2242,10 @@ fn apply(app: &mut App, acts: Vec<Act>, picks: &[Pick]) {
                         Ok(bundle) => {
                             let r = app.library.import_bundle(bundle, &place);
                             if r.total() == 0 {
-                                app.warn(t("The file holds no generators, presets or prefabs"));
+                                app.warn(t("The file holds no generators, presets, prefabs or biomes"));
                             } else {
                                 app.lib_dirty = true;
-                                app.info(tf("Imported {0} generators, {1} presets and {2} prefabs", &[&r.generators.to_string(), &r.presets.to_string(), &r.prefabs.to_string()]));
+                                app.info(tf("Imported {0} generators, {1} presets, {2} prefabs and {3} biomes", &[&r.generators.to_string(), &r.presets.to_string(), &r.prefabs.to_string(), &r.biomes.to_string()]));
                             }
                         }
                         Err(e) => app.error(format!("{e:#}")),
@@ -2308,8 +2316,13 @@ fn apply(app: &mut App, acts: Vec<Act>, picks: &[Pick]) {
                     _ => {}
                 }
                 // Its shortcuts in the user's folders go with it.
-                if let Some(l) = pick_link(&pick) { app.library.forget_link(&l); }
+                if let Some(l) = pick_link(app, &pick) { app.library.forget_link(&l); }
                 app.browser.selected.retain(|p| *p != pick);
+                if let Pick::Biome(i) = pick {
+                    if let Some(own) = i.checked_sub(dz_core::biomes::built_in_biomes().len()).filter(|k| *k < app.library.biomes.len()) { app.library.biomes.remove(own); }
+                    // Those after it moved up.
+                    app.browser.selected.retain(|p| !matches!(p, Pick::Biome(_)));
+                }
                 app.lib_dirty = true;
             }
             Act::IntoPreset(id, models) => {
@@ -2515,7 +2528,7 @@ fn open(app: &mut App, pick: &Pick) {
         Pick::Preset(id) => { clear(app); app.edit_object = Some(*id); }
         Pick::Generator(id) => { clear(app); app.edit_generator = Some(*id); }
         Pick::Forest(n) => { clear(app); app.edit_forest = Some(n.clone()); }
-        Pick::Biome(i) => { crate::library_ui::add_biome(app, *i, None); }
+        Pick::Biome(i) => crate::library_ui::biomes_ui::add(app, *i, None),
         Pick::Road(f) => { app.line.family = f.clone(); app.dialog = Dialog::RoadCatalog; }
         Pick::Prefab(id) => { clear(app); app.edit_prefab = Some(*id); }
         Pick::Bridge(k) => {
@@ -2733,19 +2746,20 @@ fn details(app: &mut App, ui: &mut egui::Ui, layers: &[(String, [u8; 3])], acts:
                     let _ = n;
                 }
                 Pick::Biome(i) => {
-                    if let Some(b) = dz_core::gen::surface_biomes().get(*i) {
-                        rows.push((t("Kind"), t("Surface biome")));
+                    if let Some(b) = dz_core::biomes::get(&app.library.biomes, *i) {
+                        rows.push((t("Kind"), t("Biome")));
+                        rows.push((t("Temperature °C"), format!("{:.0} – {:.0}", b.temperature[0], b.temperature[1])));
+                        rows.push((t("Forests"), b.forests.iter().map(|f| t(&f.name)).collect::<Vec<_>>().join(", ")));
                         info_rows(ui, &rows);
-                        ui.weak(t(b.summary));
+                        ui.weak(crate::library_ui::biomes_ui::summary_of(b));
                         if let Some(doc) = &app.doc {
-                            let m = dz_core::gen::build_biome_rules(&doc.world, b);
-                            ui.label(tf("{0} rules match this project", &[&m.rules.len().to_string()]));
+                            let m = dz_core::biomes::build_rules(&doc.world, b);
                             if !m.missing.is_empty() {
-                                let skipped = m.missing.iter().map(|r| t(r.role)).collect::<Vec<_>>().join(", ");
+                                let skipped = m.missing.iter().map(|r| t(&r.role)).collect::<Vec<_>>().join(", ");
                                 ui.weak(tf("No matching layer for: {0}", &[&skipped]));
                             }
                         }
-                        ui.weak(t("Drop it on the map or on a shape to add it to the project."));
+                        ui.weak(t("Drop it on a shape to give the shape this biome, or on the map for all of it."));
                     }
                 }
                 Pick::Road(_) => {
@@ -2795,7 +2809,7 @@ fn details(app: &mut App, ui: &mut egui::Ui, layers: &[(String, [u8; 3])], acts:
                         if ui.button(if locked { t("Edit a copy") } else { t("Edit") }).clicked() { if locked { duplicate(app, one) } else { open(app, one) } }
                     }
                     Pick::Biome(i) => {
-                        if ui.button(t("Add to the project")).clicked() { crate::library_ui::add_biome(app, *i, None); }
+                        if ui.button(t("Add to the project")).clicked() { crate::library_ui::biomes_ui::add(app, *i, None); }
                     }
                     Pick::Prefab(id) => {
                         if ui.button(t("Place")).clicked() { activate(app, one, true); app.mode = Mode::Place; }
@@ -2808,7 +2822,7 @@ fn details(app: &mut App, ui: &mut egui::Ui, layers: &[(String, [u8; 3])], acts:
                     }
                     _ => {}
                 }
-                let (models, presets, links) = split_picks(std::slice::from_ref(one));
+                let (models, presets, links) = split_picks(app, std::slice::from_ref(one));
                 ui.menu_button(t("Add to folder"), |ui| folder_menu(ui, &folder_names(app), &models, &presets, &links, acts));
             });
         }
@@ -2824,7 +2838,7 @@ fn details(app: &mut App, ui: &mut egui::Ui, layers: &[(String, [u8; 3])], acts:
             ui.add_space(4.0);
             if !models.is_empty() { surface_row(app, ui, &models, layers, acts); }
             let folders = folder_names(app);
-            let links: Vec<String> = many.iter().filter_map(pick_link).collect();
+            let links: Vec<String> = many.iter().filter_map(|p| pick_link(app, p)).collect();
             ui.horizontal_wrapped(|ui| {
                 ui.menu_button(t("Add to folder"), |ui| folder_menu(ui, &folders, &models, &presets, &links, acts));
                 if models.len() > 1 && ui.button(t("Make a preset of them")).clicked() { acts.push(Act::MakePreset(models.clone())); }
@@ -2974,7 +2988,7 @@ pub fn drop_many(app: &mut App, picks: &[Pick], x: f32, z: f32, surface_y: Optio
             Pick::Prefab(id) => { app.place_prefab(*id, x, z); }
             Pick::Generator(id) => crate::library_ui::add_instance(app, *id, Some(crate::library_ui::Dropped { shape: None, route: None, at: [x, z] })),
             Pick::Forest(n) => crate::library_ui::add_forest(app, n, Some(crate::library_ui::Dropped { shape: None, route: None, at: [x, z] })),
-            Pick::Biome(i) => crate::library_ui::add_biome(app, *i, Some(crate::library_ui::Dropped { shape: None, route: None, at: [x, z] })),
+            Pick::Biome(i) => crate::library_ui::biomes_ui::add(app, *i, Some(crate::library_ui::Dropped { shape: None, route: None, at: [x, z] })),
             Pick::Road(f) => {
                 app.line.family = f.clone();
                 app.line.action = LineAction::Road;
@@ -3102,7 +3116,7 @@ fn edit_menu(ui: &mut egui::Ui, pick: &Pick, locked: bool, acts: &mut Vec<Act>) 
         if ui.button(if locked { t("Edit a copy") } else { t("Edit") }).clicked() { acts.push(if locked { Act::Duplicate(pick.clone()) } else { Act::Open(pick.clone()) }); ui.close_menu(); }
         if ui.button(t("Duplicate")).clicked() { acts.push(Act::Duplicate(pick.clone())); ui.close_menu(); }
     }
-    if !locked && matches!(pick, Pick::Generator(_) | Pick::Forest(_) | Pick::Preset(_) | Pick::Prefab(_)) && ui.button(t("Delete")).clicked() { acts.push(Act::Delete(pick.clone())); ui.close_menu(); }
+    if !locked && matches!(pick, Pick::Generator(_) | Pick::Forest(_) | Pick::Preset(_) | Pick::Prefab(_) | Pick::Biome(_)) && ui.button(t("Delete")).clicked() { acts.push(Act::Delete(pick.clone())); ui.close_menu(); }
     if locked { locked_note(ui); }
 }
 

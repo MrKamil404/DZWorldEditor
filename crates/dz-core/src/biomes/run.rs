@@ -1,0 +1,638 @@
+//! Makes what a biome generator is asked for: the mask, the rocks, the forests and the satellite,
+//! in that order, all from one [`BiomeMap`].
+use super::map::BiomeMap;
+use super::{build_rules_for, match_layer, Biome, BiomeGen, StonePlace};
+use crate::analysis::{distance_field, Conditions, Landmarks, TerrainMaps};
+use crate::assets::AssetIndex;
+use crate::gen::{self, KeepOut, RulePainter};
+use crate::noise::{Even, Perlin};
+use crate::objects::Obj;
+use crate::shapes::{MapShape, PolygonIndex};
+use crate::terrain::MaskMap;
+use crate::world::{SurfaceLayer, World};
+use crate::{satgen, satmod, Job};
+use anyhow::Result;
+use rayon::prelude::*;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+/// Plants one run makes at most; the forest engine stops at 2 million.
+pub const MAX_PLANTS: usize = 1_900_000;
+/// Pixels a side of the picture of the forests.
+const WOODS_SIDE: usize = 4096;
+/// Half the width of a road, kept free along with the margin.
+const ROAD_HALF: f32 = 4.0;
+
+/// What the satellite image is made from.
+#[derive(Clone)]
+pub struct SatelliteInput {
+    /// The work drive, with the surface textures.
+    pub root: PathBuf,
+    /// The colour of each surface layer.
+    pub colours: Vec<[u8; 3]>,
+    pub width: usize,
+    pub height: usize,
+}
+
+/// What the generator works on besides the world it is given.
+#[derive(Clone, Default)]
+pub struct Input {
+    /// The shapes it is put on and the box round them; the whole map without any.
+    pub area: Option<PolygonIndex>,
+    pub bounds: [f32; 4],
+    /// See [`super::map::chosen_shapes`].
+    pub chosen: Vec<(usize, MapShape)>,
+    pub marks: Landmarks,
+    /// Roads and buildings; the margins come from the generator.
+    pub keep_out: KeepOut,
+    /// Places of the objects that stay, which new ones keep away from.
+    pub existing: Vec<[f32; 2]>,
+    /// The ground cannot be painted, as on a map of the game: only objects are made.
+    pub ground_locked: bool,
+    pub satellite: Option<SatelliteInput>,
+}
+
+#[derive(Default)]
+pub struct Output {
+    /// Their models are those of the world given to [`run`].
+    pub objects: Vec<Obj>,
+    pub plants: usize,
+    pub rocks: usize,
+    pub mask: Option<Vec<u8>>,
+    pub satellite: Option<HashMap<satmod::Key, satmod::Tile>>,
+    /// Surfaces whose texture could not be read for the satellite.
+    pub missing_textures: usize,
+    /// Part of the land each biome of the generator got.
+    pub shares: Vec<f32>,
+    /// The forests were made this much thinner to stay within [`MAX_PLANTS`].
+    pub thinned: Option<f32>,
+    /// Plants whose model is not on the work drive.
+    pub missing_models: Vec<String>,
+}
+
+/// What grows in a class of [`Woods`]: a forest of a biome, or the bushes along its forests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Class {
+    pub biome: usize,
+    pub forest: Option<usize>,
+}
+
+/// Which forest grows where, as a picture with row 0 on the north edge: 0 for none, else the
+/// number of a class and 1.
+pub struct Woods {
+    pub side: usize,
+    pub data: Vec<u8>,
+    pub classes: Vec<Class>,
+}
+
+impl Woods {
+    pub fn build(w: &World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, side: usize) -> Self {
+        let size = w.meta.size_m();
+        let sea = w.meta.sea_level;
+        let mut classes = Vec::new();
+        // For each biome of the generator: the classes of its forests, then of its edge.
+        let mut of_biome: Vec<(Vec<u8>, u8)> = vec![Default::default(); g.biomes.len()];
+        for (b, e) in g.active() {
+            let mut add = |forest| {
+                if classes.len() >= forest_core::scatter::MAX_ZONES {
+                    return 0;
+                }
+                classes.push(Class { biome: b, forest });
+                classes.len() as u8
+            };
+            let forests = e.biome.forests.iter().enumerate().map(|(k, f)| if f.plants.is_empty() || f.cover <= 0.0 { 0 } else { add(Some(k)) }).collect();
+            let edge = if e.biome.edge.is_empty() || e.biome.edge_density <= 0.0 || g.forest_edge_m <= 0.0 { 0 } else { add(None) };
+            of_biome[b] = (forests, edge);
+        }
+        let seed = g.seed as u64;
+        let patch = g.forest_patch_m.max(20.0);
+        let (place, kind, open, edge) = (Perlin::new(seed ^ 0xf0e57), Perlin::new(seed ^ 0xf0e58), Perlin::new(seed ^ 0xf0e59), Perlin::new(seed ^ 0xed6e));
+        let layers = |n: &Perlin, x: f32, z: f32| n.fbm(x, z, 5, 0.55, 2.0);
+        let (even_place, even_kind, even_open) = (Even::new(|x, z| layers(&place, x, z)), Even::new(|x, z| kind.fbm(x, z, 3, 0.5, 2.0)), Even::new(|x, z| layers(&open, x, z)));
+        let mut data = vec![0u8; side * side];
+        let mut biomes = vec![u8::MAX; side * side];
+        let gap = g.road_gap + ROAD_HALF;
+        data.par_chunks_mut(side).zip(biomes.par_chunks_mut(side)).enumerate().for_each(|(y, (row, ids))| {
+            let z = (1.0 - (y as f32 + 0.5) / side as f32) * size;
+            for (x, (v, id)) in row.iter_mut().zip(ids).enumerate() {
+                let x = (x as f32 + 0.5) / side as f32 * size;
+                let Some(b) = map.at(x, z) else { continue };
+                if maps.road_dist_at(x, z) < gap {
+                    continue;
+                }
+                let (h, s) = (w.height.sample(x, z) - sea, w.height.slope(x, z));
+                if s <= 38.0 && h > 0.5 {
+                    *id = b as u8;
+                }
+                let biome = &g.biomes[b].biome;
+                // Closed forests first, scrub and groves between them.
+                for closed in [true, false] {
+                    let mut total = 0.0;
+                    let mut fits = [(0u8, 0.0f32); 16];
+                    let mut n = 0;
+                    for (f, class) in biome.forests.iter().zip(&of_biome[b].0) {
+                        if *class == 0 || f.edge != closed || h < f.min_height || h > f.max_height || s > f.max_slope || n == fits.len() || !f.conditions.test(&w.height, maps, &edge, x, z) {
+                            continue;
+                        }
+                        total += f.cover * g.forest_cover;
+                        fits[n] = (*class, total);
+                        n += 1;
+                    }
+                    if n == 0 {
+                        continue;
+                    }
+                    let (u, k) = if closed {
+                        (even_place.of(layers(&place, x / patch, z / patch)), patch * 1.6)
+                    } else {
+                        (even_open.of(layers(&open, x / (patch * 0.35), z / (patch * 0.35))), patch * 0.8)
+                    };
+                    if u >= total.min(0.97) {
+                        continue;
+                    }
+                    let pick = even_kind.of(kind.fbm(x / k + 13.7, z / k - 4.1, 3, 0.5, 2.0)) * total;
+                    *v = fits[..n].iter().find(|f| pick < f.1).unwrap_or(&fits[n - 1]).0;
+                    break;
+                }
+            }
+        });
+        if g.forest_edge_m > 0.0 && of_biome.iter().any(|b| b.1 != 0) {
+            let closed: Vec<bool> = data.iter().map(|v| *v != 0 && { let c: Class = classes[*v as usize - 1]; c.forest.is_some_and(|f| g.biomes[c.biome].biome.forests[f].edge) }).collect();
+            let far = distance_field(&closed, side, side, size / side as f32);
+            data.par_iter_mut().enumerate().for_each(|(i, v)| {
+                if !closed[i] && far[i] <= g.forest_edge_m && biomes[i] != u8::MAX {
+                    let class = of_biome[biomes[i] as usize].1;
+                    if class != 0 {
+                        *v = class;
+                    }
+                }
+            });
+        }
+        Self { side, data, classes }
+    }
+
+    /// The class at a place.
+    #[inline]
+    pub fn at(&self, x: f32, z: f32, size: f32) -> Option<Class> {
+        let n = self.side as f32;
+        let px = ((x / size * n).max(0.0) as usize).min(self.side - 1);
+        let py = (((1.0 - z / size) * n).max(0.0) as usize).min(self.side - 1);
+        match self.data[py * self.side + px] {
+            0 => None,
+            k => Some(self.classes[k as usize - 1]),
+        }
+    }
+
+    /// Whether the place lies in a closed forest.
+    fn forest_at(&self, g: &BiomeGen, x: f32, z: f32, size: f32) -> bool {
+        self.at(x, z, size).is_some_and(|c| c.forest.is_some_and(|f| g.biomes[c.biome].biome.forests[f].edge))
+    }
+
+    fn density(g: &BiomeGen, c: Class) -> f32 {
+        let b = &g.biomes[c.biome].biome;
+        c.forest.map_or(b.edge_density, |f| b.forests[f].density) * g.forest_density
+    }
+
+    /// About how many plants they hold on a map of `size` metres.
+    pub fn plants(&self, g: &BiomeGen, size: f32) -> usize {
+        let mut count = vec![0usize; self.classes.len() + 1];
+        for v in &self.data {
+            count[*v as usize] += 1;
+        }
+        let hectares = (size / self.side as f32).powi(2) / 10_000.0;
+        count[1..].iter().zip(&self.classes).map(|(n, c)| *n as f64 * hectares as f64 * Self::density(g, *c) as f64).sum::<f64>() as usize
+    }
+}
+
+/// The maps of the terrain the rules and forests of the active biomes ask about, with the
+/// distance to roads for the gap along them.
+fn maps_of(w: &World, g: &BiomeGen, marks: &Landmarks, job: &Job) -> TerrainMaps {
+    let roads = Conditions { road_dist: Some([0.0, 1.0]), ..Default::default() };
+    let mut all: Vec<&Conditions> = if marks.roads.is_empty() { Vec::new() } else { vec![&roads] };
+    for (_, e) in g.active() {
+        all.extend(e.biome.surfaces.iter().map(|s| &s.conditions));
+        all.extend(e.biome.forests.iter().map(|f| &f.conditions));
+        all.extend(e.biome.stones.iter().map(|s| &s.rule.conditions));
+    }
+    gen::maps_for(w, marks, &all, job).unwrap_or_default()
+}
+
+/// Side of the picture of the forests for a map: a pixel covers at least 2.5 m.
+fn woods_side(w: &World) -> usize {
+    ((w.meta.size_m() / 2.5) as usize).clamp(256, WOODS_SIDE)
+}
+
+/// What a biome generator would lay out, for its panel and the picture over the map.
+pub struct Preview {
+    /// `side` pixels a side, row 0 on the south edge; 255 outside the generator.
+    pub side: usize,
+    pub biomes: Vec<u8>,
+    pub shares: Vec<f32>,
+    /// About how many plants its forests would hold, before they are thinned.
+    pub plants: usize,
+}
+
+pub fn preview(w: &World, g: &BiomeGen, input: &Input, side: usize, job: &Job) -> Result<Preview> {
+    let map = BiomeMap::build(w, g, &input.marks, input.area.clone(), &input.chosen, job)?;
+    let size = w.meta.size_m();
+    let plants = if g.forests {
+        let maps = maps_of(w, g, &input.marks, job);
+        Woods::build(w, g, &map, &maps, woods_side(w).min(1024)).plants(g, size)
+    } else {
+        0
+    };
+    Ok(Preview { side, biomes: map.picture(side, side, size), shares: map.shares.clone(), plants })
+}
+
+/// Runs the generator on a copy of the world without objects ([`World::lite`]) whose mask is
+/// what lies under the generator's own earlier result.
+pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job: &Job) -> Result<Output> {
+    let mut out = Output::default();
+    let map = BiomeMap::build(w, g, &input.marks, input.area.clone(), &input.chosen, job)?;
+    out.shares = map.shares.clone();
+    let maps = maps_of(w, g, &input.marks, job);
+    job.check()?;
+    let woods = g.forests.then(|| {
+        job.stage("Laying out the forests");
+        Woods::build(w, g, &map, &maps, woods_side(w))
+    });
+    job.check()?;
+    let ground = !input.ground_locked;
+    if g.mask && ground {
+        job.stage("Painting the surfaces");
+        let data = paint(w, g, &map, &maps, woods.as_ref(), input.area.is_some(), job);
+        job.check()?;
+        out.mask = Some(data);
+    }
+    if g.rocks || g.forests {
+        let keep_out = KeepOut { road_margin: g.road_gap, building_margin: g.building_gap, ..input.keep_out.clone() };
+        let (side, blocked) = keep_out.raster(w.meta.size_m());
+        let free = move |o: &Obj| {
+            let at = |v: f32| ((v / 2.0).round().max(0.0) as usize).min(side - 1);
+            !blocked[at(o.z) * side + at(o.x)]
+        };
+        let mut rocks = (Vec::new(), Vec::new());
+        if g.rocks {
+            job.stage("Placing rocks");
+            rocks = place_rocks(w, g, &map, &maps, woods.as_ref(), input, job)?;
+            for list in [&mut rocks.0, &mut rocks.1] {
+                list.retain(&free);
+                *list = gen::keep_apart(input.existing.iter().copied(), std::mem::take(list), g.object_gap);
+            }
+        }
+        out.rocks = rocks.0.len() + rocks.1.len();
+        if let Some(woods) = &woods {
+            job.stage("Planting the forests");
+            let mut plants = plant(w, assets, g, woods, &mut out, job)?;
+            plants.retain(&free);
+            let places = |l: &[Obj]| l.iter().map(|o| [o.x, o.z]).collect::<Vec<_>>();
+            // Boulders take more room than stones.
+            plants = gen::keep_apart(places(&rocks.0).into_iter(), plants, 4.0);
+            plants = gen::keep_apart(places(&rocks.1).into_iter(), plants, 1.2);
+            plants = gen::keep_apart(input.existing.iter().copied(), plants, g.object_gap);
+            out.plants = plants.len();
+            out.objects = plants;
+        }
+        out.objects.extend(rocks.0);
+        out.objects.extend(rocks.1);
+    }
+    job.check()?;
+    if let (true, true, Some(s)) = (g.satellite, ground, &input.satellite) {
+        if let Some(m) = &out.mask {
+            w.mask.data.clone_from(m);
+        }
+        job.stage("Reading the surface textures");
+        let (looks, missing) = satgen::read_looks(&s.root, &w.layers, &s.colours, &g.sat, w.meta.size_m() / s.width as f32);
+        out.missing_textures = missing;
+        job.stage("Painting the satellite");
+        let cover = input.area.is_some().then(|| cover(&map, input.bounds, w.meta.size_m(), s.width, s.height));
+        out.satellite = Some(satgen::from_mask(w, &looks, &g.sat, s.width, s.height, cover.as_ref(), job));
+        job.check()?;
+    }
+    Ok(out)
+}
+
+/// The mask with the surfaces of the biomes, and the floors of the forests under their trees.
+fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods: Option<&Woods>, shapes: bool, job: &Job) -> Vec<u8> {
+    let sea = w.meta.sea_level;
+    let size = w.meta.size_m();
+    let seed = g.seed as u64;
+    let rules: Vec<Vec<gen::PaintRule>> = g.biomes.iter().map(|e| if e.on { build_rules_for(&w.layers, sea, &e.biome, woods.is_some()).rules } else { Vec::new() }).collect();
+    let painters: Vec<RulePainter> = rules.iter().enumerate().map(|(i, r)| RulePainter::exact(r, maps, seed.wrapping_add(i as u64 * 101))).collect();
+    let floors: Vec<Option<u8>> = woods.map(|t| t.classes.iter().map(|c| {
+        let floor = &g.biomes[c.biome].biome.forests[c.forest?].floor;
+        if floor.material.is_empty() && floor.layer.is_empty() {
+            return None;
+        }
+        match_layer(&w.layers, floor, &[], false).map(|l| l as u8)
+    }).collect()).unwrap_or_default();
+    let wander = Perlin::new(seed ^ 0x3a5);
+    let (mw, mh) = (w.mask.width, w.mask.height);
+    let before = w.mask.data.clone();
+    let mut data = std::mem::take(&mut w.mask.data);
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    let world = &*w;
+    data.par_chunks_mut(mw).enumerate().for_each(|(y, row)| {
+        if job.cancelled() {
+            return;
+        }
+        let z = (1.0 - (y as f32 + 0.5) / mh as f32) * size;
+        for (x, v) in row.iter_mut().enumerate() {
+            let x = (x as f32 + 0.5) / mw as f32 * size;
+            let Some(b) = map.at(x, z) else { continue };
+            if let Some(t) = woods {
+                // The picture of the forests is coarser than the mask: its steps are broken up.
+                let s = size / t.side as f32;
+                let (dx, dz) = (wander.get(x / 5.0, z / 5.0) * s, wander.get(z / 5.0 + 9.3, x / 5.0 - 3.1) * s);
+                let n = t.side as f32;
+                let px = (((x + dx) / size * n).max(0.0) as usize).min(t.side - 1);
+                let py = (((1.0 - (z + dz) / size) * n).max(0.0) as usize).min(t.side - 1);
+                let class = t.data[py * t.side + px];
+                if let Some(floor) = (class != 0).then(|| floors[class as usize - 1]).flatten() {
+                    *v = floor;
+                    continue;
+                }
+            }
+            if let Some(l) = painters[b].layer(world, x, z) {
+                *v = l;
+            }
+        }
+        let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        job.set_progress(n as f32 / mh as f32);
+    });
+    w.mask.data = data;
+    // Where biomes meet, a tile can hold more surfaces than the game allows: the main surface of
+    // each biome stays, the rarest of the others go.
+    let mut protected: Vec<u8> = rules.iter().filter_map(|r| r.first()).map(|r| r.layer as u8).collect();
+    protected.dedup();
+    if shapes {
+        crate::mask_limit::enforce_changed(w, &before, &protected);
+    } else {
+        crate::mask_limit::enforce_with(w, &crate::mask_limit::FixOptions { protected, ..Default::default() });
+    }
+    std::mem::replace(&mut w.mask.data, before)
+}
+
+/// Boulders on the steep slopes, and loose stones.
+fn place_rocks(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods: Option<&Woods>, input: &Input, job: &Job) -> Result<(Vec<Obj>, Vec<Obj>)> {
+    let (mut cliffs, mut stones) = (Vec::new(), Vec::new());
+    let size = w.meta.size_m();
+    let sea = w.meta.sea_level;
+    let active: Vec<(usize, &Biome)> = g.active().filter(|(i, _)| map.shares[*i] > 0.0).map(|(i, e)| (i, &e.biome)).collect();
+    for (b, biome) in active {
+        let seed = (g.seed as u64).wrapping_add(b as u64 * 977);
+        if let Some(c) = biome.cliffs.as_ref().filter(|c| !c.objects.models.is_empty()) {
+            let mut c = c.clone();
+            c.density *= g.rock_amount;
+            c.seed = c.seed.wrapping_add(seed);
+            let made = crate::landscape::cliff_objects(w, &c, input.area.as_ref(), input.bounds, job)?;
+            cliffs.extend(made.into_iter().filter(|o| map.at(o.x, o.z) == Some(b) && w.height.sample(o.x, o.z) > sea - 1.0));
+        }
+        for s in biome.stones.iter().filter(|s| !s.rule.models.is_empty()) {
+            let mut r = s.rule.clone();
+            r.density *= g.rock_amount;
+            r.seed = r.seed.wrapping_add(seed);
+            (r.min_height, r.max_height) = (r.min_height + sea, r.max_height + sea);
+            // A forest keeps its stones even when the forests themselves are not made.
+            let made = gen::scatter_on(w, &r, input.area.as_ref(), input.bounds, maps, job)?;
+            stones.extend(made.into_iter().filter(|o| {
+                map.at(o.x, o.z) == Some(b) && match (s.place, woods) {
+                    (StonePlace::Anywhere, _) | (_, None) => true,
+                    (place, Some(t)) => t.forest_at(g, o.x, o.z, size) == (place == StonePlace::Forest),
+                }
+            }));
+        }
+    }
+    Ok((cliffs, stones))
+}
+
+/// Plants the forests through the forest engine, which reads where each grows from a mask of
+/// its own colours.
+fn plant(w: &mut World, assets: &AssetIndex, g: &BiomeGen, woods: &Woods, out: &mut Output, job: &Job) -> Result<Vec<Obj>> {
+    use forest_core::preset::ForestProject;
+    use forest_core::species::{find_species_in, SpeciesDef};
+    use forest_core::user_presets::UserPreset;
+    if woods.data.iter().all(|v| *v == 0) {
+        return Ok(Vec::new());
+    }
+    let expected = woods.plants(g, w.meta.size_m());
+    let thin = (expected > MAX_PLANTS).then(|| MAX_PLANTS as f32 / expected as f32);
+    out.thinned = thin;
+    let mut project = ForestProject { clearing_strength: 0.0, min_altitude: None, max_altitude: None, max_slope_deg: None, edge_padding_m: 4.0, seed: g.seed as u64 ^ 0x7ee, ..Default::default() };
+    project.edges.enabled = false;
+    let mut present = vec![false; woods.classes.len() + 1];
+    woods.data.iter().for_each(|v| present[*v as usize] = true);
+    let (mut zones, mut presets) = (Vec::new(), Vec::new());
+    let blank = SurfaceLayer { name: String::new(), texture: String::new(), material: String::new(), color: [0, 0, 0] };
+    let mut layers = vec![blank.clone()];
+    for (k, c) in woods.classes.iter().enumerate() {
+        // Colours at least 16 apart, more than the engine takes for the same.
+        let n = k as u8;
+        layers.push(SurfaceLayer { color: [(n % 16) * 16 + 4, (n / 16) * 16 + 4, 200], ..blank.clone() });
+        if !present[k + 1] {
+            continue;
+        }
+        let b = &g.biomes[c.biome].biome;
+        let plants = c.forest.map_or(&b.edge, |f| &b.forests[f].plants);
+        for (m, _) in plants {
+            // A plant the library does not know, of a mod say, still grows.
+            if find_species_in(&project.species, m).is_none() {
+                project.species.push(SpeciesDef::new(m, m, 0.9, 1.1));
+            }
+        }
+        let name = format!("biome {k}");
+        presets.push(UserPreset { group: String::new(), name: name.clone(), density_per_ha: Woods::density(g, *c) * thin.unwrap_or(1.0), weights: plants.iter().filter(|p| p.1 > 0.0).cloned().collect() });
+        zones.push((k + 1, name));
+    }
+    let request = gen::ForestRequest {
+        project, zones, areas: Vec::new(), area_density: None, satellite: None, color_filter: None, edge_presets: Vec::new(), rings: Vec::new(),
+        conditions: Default::default(), marks: Default::default(), user_presets: presets, skip_surfaces: Vec::new(), keep_out: None,
+    };
+    let mask = std::mem::replace(&mut w.mask, MaskMap { width: woods.side, height: woods.side, data: woods.data.clone() });
+    let surfaces = std::mem::replace(&mut w.layers, layers);
+    let made = gen::generate_forest_found(w, assets, request, job);
+    w.mask = mask;
+    w.layers = surfaces;
+    let (objects, notes, missing) = made?;
+    notes.into_iter().for_each(|n| job.log(n));
+    out.missing_models = missing;
+    Ok(objects)
+}
+
+/// How much of each pixel of the satellite the biomes cover.
+fn cover(map: &BiomeMap, bounds: [f32; 4], size: f32, width: usize, height: usize) -> HashMap<satmod::Key, Vec<u8>> {
+    const T: usize = satmod::TILE;
+    let tiles = |a: f32, b: f32, n: usize| ((a / size * n as f32).max(0.0) as usize / T, ((b / size * n as f32).max(0.0) as usize).min(n - 1) / T);
+    let (x0, x1) = tiles(bounds[0], bounds[2], width);
+    let (y0, y1) = tiles(size - bounds[3], size - bounds[1], height);
+    let keys: Vec<(usize, usize)> = (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (x, y))).collect();
+    keys.into_par_iter().filter_map(|(tx, ty)| {
+        let tile: Vec<u8> = (0..T * T).map(|i| {
+            let (px, py) = (tx * T + i % T, ty * T + i / T);
+            if px >= width || py >= height {
+                return 0;
+            }
+            map.at((px as f32 + 0.5) / width as f32 * size, (1.0 - (py as f32 + 0.5) / height as f32) * size).map_or(0, |_| 255)
+        }).collect();
+        tile.iter().any(|v| *v > 0).then_some(((tx as u16, ty as u16), tile))
+    }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{built_in_biomes, BiomeEntry, BiomeSurface, SurfaceRef};
+    use super::*;
+    use crate::world::WorldMeta;
+
+    fn entry(name: &str, share: f32) -> BiomeEntry {
+        BiomeEntry { share, biome: built_in_biomes().iter().find(|b| b.name == name).unwrap().clone(), ..Default::default() }
+    }
+
+    /// A world of 2 km with a steep step in the middle and layers for the biomes of `g`.
+    fn world(g: &BiomeGen) -> World {
+        let mut w = World::new(WorldMeta::new("b", 256, 8.0), 20.0);
+        for j in 0..256 {
+            for i in 0..256 {
+                w.base.set(i, j, 20.0 + (i as f32 - 120.0).clamp(0.0, 8.0) * 9.0);
+            }
+        }
+        w.recompose(None);
+        w.mask = MaskMap::new(1024, 1024, 0);
+        let missing = g.missing_surfaces(&w.layers);
+        w.layers.extend(missing.into_iter().map(|(m, _)| SurfaceLayer { name: m.name, texture: m.texture, material: m.material, color: [9, 9, 9] }));
+        w
+    }
+
+    fn assets(g: &BiomeGen) -> AssetIndex {
+        let mut all: Vec<String> = g.active().flat_map(|(_, e)| e.biome.forests.iter().flat_map(|f| &f.plants).chain(&e.biome.edge)).map(|p| format!("dz\\plants\\tree\\{}.p3d", p.0.to_lowercase())).collect();
+        all.sort();
+        all.dedup();
+        crate::assets::from_paths(all)
+    }
+
+    fn whole(w: &World) -> Input {
+        let s = w.meta.size_m();
+        Input { bounds: [0.0, 0.0, s, s], ..Default::default() }
+    }
+
+    fn two() -> BiomeGen {
+        BiomeGen { biomes: vec![entry("Winter forest", 50.0), entry("Desert and steppe (Takistan)", 50.0)], region_m: 500.0, satellite: false, ..Default::default() }
+    }
+
+    #[test]
+    fn plants_and_rocks_stand_in_their_own_biome() {
+        let g = two();
+        let mut w = world(&g);
+        let input = whole(&w);
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        assert!(out.missing_models.is_empty(), "{:?}", out.missing_models);
+        assert!(out.plants > 2000 && out.rocks > 20, "{} plants, {} rocks", out.plants, out.rocks);
+        assert_eq!(out.objects.len(), out.plants + out.rocks);
+        let map = BiomeMap::build(&w, &g, &Default::default(), None, &[], &Job::default()).unwrap();
+        let (mut north, mut south, mut strangers) = (0, 0, 0);
+        for o in &out.objects {
+            let m = &w.objects.models[o.model as usize].path;
+            let winter = m.contains("_winter") || m.contains("_frozen") || m.contains("_snow");
+            if winter { north += 1 } else { south += 1 }
+            // A pixel of the picture of the forests is 2.5 m wide, so a few stand just across.
+            strangers += (map.at(o.x, o.z) != Some(if winter { 0 } else { 1 })) as usize;
+        }
+        assert!(north > 1000 && south > 100, "{north} {south}");
+        assert!(strangers * 50 < out.objects.len(), "{strangers} of {}", out.objects.len());
+        // The world given keeps its mask and layers, and the forest did not write its own there.
+        assert!(w.mask.data.iter().all(|v| *v == 0));
+        assert!(w.layers.len() > 8 && w.layers[0].name == "grass1");
+    }
+
+    #[test]
+    fn the_mask_holds_the_surfaces_of_each_biome_and_the_floor_of_its_forests() {
+        let g = two();
+        let mut w = world(&g);
+        let input = whole(&w);
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        let mask = out.mask.unwrap();
+        let layer = |n: &str| w.layer_index(n).unwrap() as u8;
+        let (snow, desert, floor) = (layer("sakhal_snow"), layer("nasdara_desert"), layer("sakhal_snow_forest"));
+        let count = |l: u8| mask.iter().filter(|v| **v == l).count() as f32 / mask.len() as f32;
+        assert!(count(snow) > 0.08 && count(desert) > 0.08, "{} {}", count(snow), count(desert));
+        assert!(count(floor) > 0.06, "{}", count(floor));
+        // Nothing of the old mask is left, and no tile has too many surfaces.
+        assert_eq!(count(0), 0.0);
+        w.mask.data = mask;
+        assert_eq!(crate::mask_limit::count_over(&w, w.meta.max_tile_surfaces as usize), 0);
+    }
+
+    #[test]
+    fn what_is_switched_off_is_not_made() {
+        let g = BiomeGen { mask: false, rocks: false, ..two() };
+        let mut w = world(&two());
+        let input = whole(&w);
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        assert!(out.mask.is_none() && out.satellite.is_none() && out.rocks == 0 && out.plants > 0);
+        let out = run(&mut w, &assets(&g), &BiomeGen { forests: false, mask: true, ..g.clone() }, &input, &Job::default()).unwrap();
+        assert!(out.mask.is_some() && out.objects.is_empty());
+        // The ground of a map of the game stays as it is.
+        let locked = Input { ground_locked: true, ..whole(&w) };
+        let out = run(&mut w, &assets(&g), &two(), &locked, &Job::default()).unwrap();
+        assert!(out.mask.is_none() && out.plants > 0 && out.rocks > 0);
+    }
+
+    /// On a polygon nothing is changed or placed outside it, though its tiles reach further.
+    #[test]
+    fn a_shape_changes_nothing_round_it() {
+        let g = BiomeGen::only(entry("Winter forest", 1.0).biome);
+        let mut w = world(&g);
+        // The ground round the shape already has as many surfaces as a tile takes.
+        w.meta.max_tile_surfaces = 4;
+        for (i, v) in w.mask.data.iter_mut().enumerate() {
+            *v = ((i / 7) % 4) as u8;
+        }
+        let shape = MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: crate::shapes::ShapeKind::Polygon, points: vec![[300.0, 300.0], [900.0, 300.0], [900.0, 900.0], [300.0, 900.0]], attributes: Vec::new() };
+        let input = Input { area: Some(PolygonIndex::new(&crate::shapes::ShapeLayer { name: String::new(), visible: true, shapes: vec![shape.clone()] })), bounds: [300.0, 300.0, 900.0, 900.0], satellite: Some(SatelliteInput { root: PathBuf::from("nowhere"), colours: vec![[100; 3]; w.layers.len()], width: 512, height: 512 }), ..Default::default() };
+        let g = BiomeGen { satellite: true, ..g };
+        let before = w.mask.data.clone();
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        let mask = out.mask.unwrap();
+        let size = w.meta.size_m();
+        let mut changed = 0;
+        for (i, (a, b)) in before.iter().zip(&mask).enumerate() {
+            let (x, z) = (((i % 1024) as f32 + 0.5) / 1024.0 * size, (1.0 - ((i / 1024) as f32 + 0.5) / 1024.0) * size);
+            if a != b {
+                assert!(shape.contains(x, z), "{x} {z}");
+                changed += 1;
+            }
+        }
+        assert!(changed > 20_000, "{changed}");
+        assert!(out.objects.iter().all(|o| o.x > 296.0 && o.x < 904.0 && o.z > 296.0 && o.z < 904.0));
+        let sat = out.satellite.unwrap();
+        assert!(!sat.is_empty() && sat.keys().all(|k| k.0 <= 1 && (2..=3).contains(&k.1)), "{:?}", sat.keys());
+    }
+
+    #[test]
+    fn plants_keep_away_from_roads_and_other_objects_and_stay_within_the_limit() {
+        let mut g = BiomeGen { mask: false, rocks: false, satellite: false, ..BiomeGen::only(entry("Taiga in late autumn", 1.0).biome) };
+        let mut w = world(&g);
+        let road = vec![[0.0, 400.0], [900.0, 400.0]];
+        let existing: Vec<[f32; 2]> = (0..50).map(|k| [200.0 + k as f32 * 10.0, 700.0]).collect();
+        let input = Input { marks: Landmarks { roads: vec![road.clone()], ..Default::default() }, keep_out: KeepOut { roads: vec![road], ..Default::default() }, existing: existing.clone(), ..whole(&w) };
+        g.object_gap = 3.0;
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        assert!(out.plants > 5000);
+        assert!(out.objects.iter().all(|o| o.x > 900.0 || (o.z - 400.0).abs() > 6.5));
+        assert!(out.objects.iter().all(|o| existing.iter().all(|e| (e[0] - o.x).hypot(e[1] - o.z) >= 3.0)));
+        // The estimate of the panel is near what comes out.
+        let p = preview(&w, &g, &input, 64, &Job::default()).unwrap();
+        assert!((p.plants as f32 / out.plants as f32 - 1.0).abs() < 0.3, "{} {}", p.plants, out.plants);
+    }
+
+    /// A biome made by the user, with a surface chosen from the project and nothing else.
+    #[test]
+    fn a_biome_with_only_a_surface_paints_it() {
+        let own = Biome { name: "Mine".into(), temperature: [0.0, 10.0], moisture: [0.0, 1.0], surfaces: vec![BiomeSurface { surface: SurfaceRef { layer: "soil".into(), ..Default::default() }, ..Default::default() }], ..Default::default() };
+        let g = BiomeGen { satellite: false, ..BiomeGen::only(own) };
+        let mut w = world(&g);
+        let input = whole(&w);
+        let out = run(&mut w, &AssetIndex::default(), &g, &input, &Job::default()).unwrap();
+        let soil = w.layer_index("soil").unwrap() as u8;
+        assert!(out.mask.unwrap().iter().all(|v| *v == soil) && out.objects.is_empty());
+    }
+}

@@ -207,12 +207,16 @@ pub fn ground_colour(name: &str) -> [u8; 3] {
         [62, 62, 60]
     } else if has(&["concrete", "pavement", "tiles", "sidewalk", "plaster", "industr"]) {
         [118, 114, 106]
-    } else if has(&["rock", "stone", "cliff", "boulder"]) {
+    } else if has(&["rock", "stone", "stony", "cliff", "boulder"]) {
         [112, 108, 98]
     } else if has(&["sand", "beach", "dune"]) {
         [172, 156, 118]
     } else if has(&["gravel"]) {
         [124, 114, 96]
+    } else if has(&["desert"]) {
+        [160, 138, 100]
+    } else if has(&["volcanic", "lava"]) {
+        [94, 78, 66]
     } else if has(&["mud", "swamp", "marsh", "bog", "wet"]) {
         [74, 70, 48]
     } else if has(&["dirt", "soil", "ground", "path", "track"]) {
@@ -225,6 +229,8 @@ pub fn ground_colour(name: &str) -> [u8; 3] {
         [48, 62, 36]
     } else if has(&["forest", "broadleaf", "leaf", "wood", "moss"]) {
         [62, 76, 40]
+    } else if has(&["grass_brown"]) {
+        [112, 98, 64]
     } else if has(&["grass_dry", "dry", "steppe", "heath"]) {
         [128, 122, 72]
     } else if has(&["grass", "meadow", "lawn", "green"]) {
@@ -232,6 +238,24 @@ pub fn ground_colour(name: &str) -> [u8; 3] {
     } else {
         [110, 108, 92]
     }
+}
+
+/// How each surface layer is painted, from the textures on the work drive under `root` and the
+/// colour of each layer, for an image of `mpp` metres a pixel; and how many textures could not
+/// be read. The style Colours needs none of them, so it counts none.
+pub fn read_looks(root: &std::path::Path, layers: &[crate::world::SurfaceLayer], colours: &[[u8; 3]], s: &SatGenSettings, mpp: f32) -> (Vec<LayerLook>, usize) {
+    let side = s.texture_side(mpp);
+    let mut missing = 0;
+    let looks = layers.iter().zip(colours).map(|(l, colour)| {
+        let (rgba, average, found) = layer_texture(root, &l.texture, *colour, 512);
+        let look = LayerLook::new(*colour, &rgba, 512, side);
+        if s.style == SatGenStyle::Colours {
+            return look;
+        }
+        missing += !found as usize;
+        look.toned(average, s.texture_colour)
+    }).collect();
+    (looks, missing)
 }
 
 /// The average colour of the satellite image over each surface of the mask, for surfaces that

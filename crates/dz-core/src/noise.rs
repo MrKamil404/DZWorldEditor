@@ -94,6 +94,31 @@ impl Perlin {
     }
 }
 
+/// Turns noise into a number spread evenly from 0 to 1, so that a part of it is the same part of
+/// the land.
+pub struct Even {
+    sorted: Vec<f32>,
+}
+
+impl Even {
+    pub fn new(f: impl Fn(f32, f32) -> f32) -> Self {
+        let mut sorted: Vec<f32> = (0..8192).map(|i| f((i % 97) as f32 * 1.713 + 0.37, (i / 97) as f32 * 1.937 + 0.71)).collect();
+        sorted.sort_by(f32::total_cmp);
+        Self { sorted }
+    }
+    #[inline]
+    pub fn of(&self, v: f32) -> f32 {
+        self.sorted.partition_point(|s| *s < v) as f32 / self.sorted.len() as f32
+    }
+    /// The noise below which the part `share` of the land lies.
+    pub fn below(&self, share: f32) -> f32 {
+        match (share.clamp(0.0, 1.0) * self.sorted.len() as f32) as usize {
+            0 => f32::MIN,
+            n => self.sorted.get(n).copied().unwrap_or(f32::MAX),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

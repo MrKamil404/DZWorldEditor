@@ -126,20 +126,20 @@ fn newer_generators_travel_in_a_list_older_versions_skip() {
     use crate::library::{GenTarget, GeneratorInstance, GeneratorKind};
     let base = world();
     let (mut ania, mut bartek) = (base.clone(), base.clone());
-    for (id, kind) in [(7001, GeneratorKind::Fields(Default::default())), (7002, GeneratorKind::BendLine(Default::default()))] {
-        ania.generators.push(GeneratorInstance { id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, holes: Vec::new() });
+    for (id, kind) in [(7001, GeneratorKind::Fields(Default::default())), (7002, GeneratorKind::BendLine(Default::default())), (7003, GeneratorKind::Biomes(Default::default()))] {
+        ania.generators.push(GeneratorInstance { id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new() });
     }
     let p = Patch::from_bytes(&diff(&base, None, &ania, None, header()).unwrap().to_bytes().unwrap()).unwrap();
     // 0.6.1 reads `generators`, and fails on the patch if a kind it does not know is there.
     let sent = |list: &str| p.body.lists[list].set.iter().map(id_of).collect::<Vec<_>>();
-    assert_eq!((sent("generators"), sent(NEWER_GENERATORS)), (vec![7001], vec![7002]));
+    assert_eq!((sent("generators"), sent(NEWER_GENERATORS)), (vec![7001], vec![7002, 7003]));
     merge(&base, &p, &mut bartek, Dirs::default(), &HashMap::new()).unwrap();
-    assert_eq!(bartek.generators.iter().map(|g| g.id).collect::<Vec<_>>(), vec![7001, 7002]);
+    assert_eq!(bartek.generators.iter().map(|g| g.id).collect::<Vec<_>>(), vec![7001, 7002, 7003]);
     // Taken away again, it goes from the other copy too.
     let mut without = ania.clone();
     without.generators.retain(|g| g.id != 7002);
     merge_into(&ania, &without, &mut bartek, &HashMap::new());
-    assert_eq!(bartek.generators.iter().map(|g| g.id).collect::<Vec<_>>(), vec![7001]);
+    assert_eq!(bartek.generators.iter().map(|g| g.id).collect::<Vec<_>>(), vec![7001, 7003]);
 }
 
 #[test]

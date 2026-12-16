@@ -1466,13 +1466,18 @@ impl World {
     /// Copy for generators on another thread: no satellite and no placed objects. Its base is
     /// the ground with the terrain stamps, which is what generators lay things on.
     pub fn lite(&self) -> World {
+        World { mask: self.mask.clone(), ..self.lite_land() }
+    }
+
+    /// Like [`World::lite`], without the mask too: for what only looks at the land.
+    pub fn lite_land(&self) -> World {
         let mut objects = ObjectStore::default();
         for m in &self.objects.models {
             objects.intern(&m.path);
         }
         World {
             tunnel_holes: Default::default(), ground_parts: Vec::new(), road_beds: Vec::new(),
-            meta: self.meta.clone(), base: self.ground().into_owned(), height: self.height.clone(), mask: self.mask.clone(),
+            meta: self.meta.clone(), base: self.ground().into_owned(), height: self.height.clone(), mask: MaskMap::new(1, 1, 0),
             layers: self.layers.clone(), satellite: None, sat: Default::default(), mask_mods: Default::default(), objects, modifiers: Vec::new(), holes: Default::default(), holes_rev: 0, keypoints: Vec::new(), mission: None, object_layers: self.object_layers.clone(), active_layer: self.active_layer, shape_layers: Vec::new(), active_shape_layer: 0, generators: Vec::new(), road_removed: Default::default(), road_added: Vec::new(), custom_roads: Vec::new(), road_project: None, template_libraries: Vec::new(), routes: Vec::new(), road_net: Default::default(), road_cache: None, pictures: Default::default(), authors: None, team_me: self.team_me.clone(), team_unlocked: self.team_unlocked.clone(), next_modifier: self.next_modifier,
         }
     }

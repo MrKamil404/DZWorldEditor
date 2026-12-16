@@ -6,6 +6,7 @@ pub const WARN_MARK: &str = "\u{1}warn:";
 pub mod analysis;
 pub mod apart;
 pub mod assets;
+pub mod biomes;
 pub mod build;
 pub mod bulk;
 pub mod check;

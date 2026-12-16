@@ -305,6 +305,41 @@ fn replace_tile_pixels(mask: &mut MaskMap, x0: usize, x1: usize, y0: usize, y1: 
     }
 }
 
+/// Brings tiles back under the limit after part of the mask was painted over `before`, touching
+/// only the pixels that were painted. What the rest of a tile holds stays, so a tile that was
+/// over the limit before can stay over it.
+pub fn enforce_changed(w: &mut World, before: &[u8], protected: &[u8]) {
+    let g = Grid::of(w);
+    let limit = w.meta.max_tile_surfaces.max(1) as usize;
+    let width = w.mask.width;
+    for _ in 0..6 {
+        let mut changed = 0;
+        for (col, row, _) in scan(w) {
+            let ((x0, x1), (y0, y1)) = (g.span(col as i32, width), g.span(row as i32, w.mask.height));
+            let mut kept = [false; 256];
+            for y in y0..y1 {
+                let at = y * width;
+                w.mask.data[at + x0..at + x1].iter().zip(&before[at + x0..at + x1]).filter(|(a, b)| a == b).for_each(|(a, _)| kept[*a as usize] = true);
+            }
+            let n = histogram(&w.mask, &g, col as i32, row as i32);
+            let mut room = limit.saturating_sub(kept.iter().filter(|k| **k).count());
+            let mut painted: Vec<u8> = (0..=255u8).filter(|l| n[*l as usize] > 0 && !kept[*l as usize]).collect();
+            painted.sort_by_key(|l| (!protected.contains(l), std::cmp::Reverse(n[*l as usize]), *l));
+            for l in painted {
+                if room > 0 {
+                    kept[l as usize] = true;
+                    room -= 1;
+                }
+            }
+            let main = (0..=255u8).filter(|l| kept[*l as usize]).max_by_key(|l| n[*l as usize]).unwrap_or(0);
+            changed += replace_tile_pixels(&mut w.mask, x0, x1, y0, y1, &kept, main, ReplaceMode::Nearest);
+        }
+        if changed == 0 {
+            break;
+        }
+    }
+}
+
 /// How many tiles use more surfaces than `limit`.
 pub fn count_over(w: &World, limit: usize) -> usize {
     let g = Grid::of(w);

@@ -520,6 +520,8 @@ impl World {
         }
         // `SatKind::Bake` and `SatKind::Generated` already hold RGBA tiles.
         self.sat.modifiers[at].kind = SatKind::Paint;
+        // A brush is no longer its generator's, which would replace it when it runs again.
+        self.generators.iter_mut().filter(|g| g.sat_modifier == Some(id)).for_each(|g| g.sat_modifier = None);
         (true, None)
     }
 
@@ -582,6 +584,16 @@ impl World {
     pub fn sat_image_replaced(&mut self) -> Option<PixelRect> {
         self.sat.base.clear();
         let keys = self.sat_keys_of(&self.sat.modifiers);
+        self.sat_recompose(keys)
+    }
+
+    /// Gives a modifier these tiles in place of those it has.
+    pub fn sat_replace_tiles(&mut self, id: u32, tiles: HashMap<Key, Tile>) -> Option<PixelRect> {
+        let at = self.sat.position(id)?;
+        let mut keys: BTreeSet<Key> = self.sat.modifiers[at].tiles.keys().copied().collect();
+        keys.extend(tiles.keys().copied());
+        keys.iter().for_each(|k| self.sat_keep(*k));
+        self.sat.modifiers[at].tiles = tiles;
         self.sat_recompose(keys)
     }
 

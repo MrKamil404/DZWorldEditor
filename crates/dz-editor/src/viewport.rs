@@ -2676,7 +2676,7 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
                 }
                 L::SurfaceBiome(i) => {
                     let (shape, route) = drop_targets(app, v, mouse, hit);
-                    crate::library_ui::add_biome(app, i, Some(crate::library_ui::Dropped { shape, route, at: [h[0], h[2]] }));
+                    crate::library_ui::biomes_ui::add(app, i, Some(crate::library_ui::Dropped { shape, route, at: [h[0], h[2]] }));
                 }
                 L::ObjectPreset(id) => crate::library_ui::place_preset(app, id, h[0], h[2]),
                 L::Prefab(id) => { app.place_prefab(id, h[0], h[2]); }
@@ -6599,7 +6599,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         return;
     }
     ctx.request_repaint();
-    if app.task.is_some() {
+    if app.task.is_some() || !app.gen_queue.is_empty() {
         return;
     }
     let script = app.autoscript.as_mut().unwrap();
@@ -7314,6 +7314,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 eprintln!("OBJHASH n={n} h={h:x}");
             }
         }
+        "biomes" => crate::library_ui::biomes_ui::script(app, &arg),
         "maskmods" => eprintln!("MASKMODS {}", app.doc.as_ref().map_or(0, |d| d.world.mask_mods.modifiers.len())),
         "avoidroads" if !nums.is_empty() => app.forest_tool.gen.avoid_roads = (nums[0] >= 0.0).then_some(nums[0]),
         "placestate" => {

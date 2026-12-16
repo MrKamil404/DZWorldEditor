@@ -955,7 +955,7 @@ pub fn osm_generators(layers: &[ShapeLayer], g: &OsmGenerators, avoid_roads: Opt
     let mut out = Vec::new();
     let mut add = |layer: &str, name: String, kind: GeneratorKind| {
         if has(layer) {
-            out.push(GeneratorInstance { id: crate::library::new_id(), name, kind, target: GenTarget::Layer(layer.to_string()), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, holes: Vec::new() });
+            out.push(GeneratorInstance { id: crate::library::new_id(), name, kind, target: GenTarget::Layer(layer.to_string()), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new() });
         }
     };
     let forest = |preset: &str| GeneratorKind::Forest(Box::new(ForestGen { preset: preset.to_string(), avoid_roads, avoid_buildings, ..Default::default() }));
