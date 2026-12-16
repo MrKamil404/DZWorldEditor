@@ -1196,14 +1196,18 @@ fn generate_section(app: &mut App, ui: &mut egui::Ui) {
 /// The settings of a satellite made from surfaces, for the Satellite tool and the biome generator.
 pub(crate) fn gen_fields(ui: &mut egui::Ui, g: &mut dz_core::satgen::SatGenSettings) {
         row(ui, &t("Paint with"), |ui| {
-            let mut style = g.style;
-            if crate::theme::segmented(ui, &mut style, &[
+            // A list: the names of all the styles do not fit next to each other in the panel.
+            let styles = [
                 (SatGenStyle::Colours, t("Colours"), t("The colour of each surface with the light and dark pattern of its texture.")),
                 (SatGenStyle::Textures, t("Textures"), t("The textures of the surfaces themselves, toned to their colours and grown into each other at the edges. Looks the most like a photo.")),
                 (SatGenStyle::Chernarus, t("Chernarus"), t("Looks like the satellite image of Chernarus: dark forests with the grain of their crowns, and meadows. Put the Fields generator on polygons to add farm fields. Small pieces of that image are read from the work drive.")),
-            ]) {
-                g.set_style(style);
-            }
+            ];
+            let mut style = g.style;
+            let now = styles.iter().find(|s| s.0 == style).map(|s| s.1.as_str()).unwrap_or_default();
+            egui::ComboBox::from_id_salt("satgen_style").selected_text(now).show_ui(ui, |ui| {
+                for (s, name, hint) in &styles { ui.selectable_value(&mut style, *s, name).on_hover_text(hint); }
+            });
+            if style != g.style { g.set_style(style); }
         });
         if g.style == SatGenStyle::Textures {
             row(ui, &t("Colour of the texture"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.texture_colour, 0.0..=1.0)).on_hover_text(t("0 keeps the colour chosen for each surface, 1 takes the colour of its texture. The textures of the game are dark and brown, so a little is enough.")); });

@@ -150,7 +150,8 @@ Some generators with their settings in the Details, as they stand on a real map:
 * **Cliffs and rocks** sets rocks of the game on steep slopes, facing down the slope and sunk into
   it, with a rock surface under them.
 * **Fields** cuts polygons into fields with balks between them, each sown with one of the chosen
-  surfaces, and lays hay bales along them. With **Satellite image** on it also paints them into the
+  surfaces, and lays hay bales along them. Draw a polygon in the Shapes tab and drop the generator
+  on it, or on a whole layer of polygons. With **Satellite image** on it also paints them into the
   satellite as that of Chernarus shows them. Each part can be switched off.
   * **Ready layouts** set everything at once: Chernarus, Narrow strips, Large fields, Patchwork and
     Terraces on a slope. Change what you like afterwards.
@@ -167,9 +168,10 @@ Some generators with their settings in the Details, as they stand on a real map:
     Textures.
 
   The project needs a satellite image, and one made later lies over the fields: drag its modifier
-  under them in the outliner.
+  under them in the outliner. Generators saved before version 0.9.0 do not paint the satellite until
+  you switch it on.
 
-  ![Fields on the satellite](screenshots/fields.jpg)
+  ![A Fields generator: the fields on the satellite of the Chernarus style, and its settings](screenshots/fields.jpg)
 
   ![Narrow strips, Large fields, Patchwork, Terraces on a slope, bent strips and a share of the fields](screenshots/fields-styles.jpg)
 * **Orchard, Vineyard, and Tree alley** lay regular rows of fruit trees or vines inside polygons

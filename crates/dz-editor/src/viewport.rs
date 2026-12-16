@@ -7865,6 +7865,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "backupnow" => app.start_backup(true),
         "showset" if arg.starts_with("shapes") => app.show_shapes = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("lines") => app.show_lines = nums.first().is_some_and(|v| *v > 0.0),
+        "showset" if arg.starts_with("objects") => app.show_objects = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("grass") => app.show_grass = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("roadmarkers") => app.show_road_markers = nums.first().is_some_and(|v| *v > 0.0),
         "riverjoin" => {

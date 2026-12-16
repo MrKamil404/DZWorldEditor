@@ -52,9 +52,9 @@
 
 ![Satellite from the mask, painted with the textures of the surfaces](screenshots/satellite-from-mask.jpg)
 
-![The same place painted with Colours (left) and with Textures (right)](screenshots/satellite-from-mask-styles.jpg)
+![Another map painted with Colours (left) and with Textures (right)](screenshots/satellite-from-mask-styles.jpg)
 
-![A generated map painted with Chernarus](screenshots/satellite-from-mask-chernarus.jpg)
+![The same map painted with Chernarus, with the forests of the Biomes generator on it](screenshots/satellite-from-mask-chernarus.jpg)
 
 Every bake, clone stroke, correction and generated image is a **satellite modifier** in the
 outliner: it can be hidden or deleted, and what it covered comes back. Everything the satellite and
