@@ -43,6 +43,10 @@
   the satellite image the map already has. A project without a satellite image gets one. It works on
   the whole map or on shapes.
 
+![Satellite from the mask, painted with the textures of the surfaces](screenshots/satellite-from-mask.jpg)
+
+![The same place painted with Colours (left) and with Textures (right)](screenshots/satellite-from-mask-styles.jpg)
+
 Every bake, clone stroke, correction and generated image is a **satellite modifier** in the
 outliner: it can be hidden or deleted, and what it covered comes back. Everything the satellite and
 mask modifiers make is part of the map when it is built.
