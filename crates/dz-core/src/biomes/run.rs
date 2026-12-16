@@ -364,11 +364,19 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
     // each biome stays, the rarest of the others go.
     let mut protected: Vec<u8> = rules.iter().filter_map(|r| r.first()).map(|r| r.layer as u8).collect();
     protected.dedup();
+    let painted = w.mask.data.clone();
     if shapes {
         crate::mask_limit::enforce_changed(w, &before, &protected);
     } else {
         crate::mask_limit::enforce_with(w, &crate::mask_limit::FixOptions { protected, ..Default::default() });
     }
+    let bases: Vec<Option<u8>> = rules.iter().map(|r| r.first().map(|r| r.layer as u8)).collect();
+    crate::mask_limit::soften(w, &painted, 130.0, seed, |x, y| {
+        let i = y * mw + x;
+        // Outside the shapes nothing changes.
+        if shapes && painted[i] == before[i] { return None; }
+        bases[map.at((x as f32 + 0.5) / mw as f32 * size, (1.0 - (y as f32 + 0.5) / mh as f32) * size)?]
+    });
     std::mem::replace(&mut w.mask.data, before)
 }
 

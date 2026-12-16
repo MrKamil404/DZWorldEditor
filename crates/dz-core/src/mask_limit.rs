@@ -120,6 +120,12 @@ impl TileGuard {
     pub fn new(w: &World) -> Self {
         Self { limit: w.meta.max_tile_surfaces.max(1) as usize, grid: Grid::of(w), seen: HashMap::new() }
     }
+    /// Whether a pixel is shown by one of these tiles.
+    pub(crate) fn within(&self, tiles: &std::collections::HashSet<(i32, i32)>, x: usize, y: usize) -> bool {
+        let (c0, c1) = self.grid.range(x as f32 + 0.5);
+        let (r0, r1) = self.grid.range(y as f32 + 0.5);
+        (r0..=r1).any(|row| (c0..=c1).any(|col| tiles.contains(&(col, row))))
+    }
     pub fn allow(&mut self, mask: &MaskMap, x: usize, y: usize, layer: u8) -> bool {
         let (c0, c1) = self.grid.range(x as f32 + 0.5);
         let (r0, r1) = self.grid.range(y as f32 + 0.5);
@@ -151,6 +157,20 @@ impl TileGuard {
         }
         true
     }
+}
+
+/// Tiles over the limit in `after` that hold a surface there which they do not hold now.
+pub(crate) fn newly_over(w: &World, after: &MaskMap) -> std::collections::HashSet<(i32, i32)> {
+    let g = Grid::of(w);
+    let limit = w.meta.max_tile_surfaces.max(1) as usize;
+    (0..g.tiles).into_par_iter().flat_map_iter(|row| (0..g.tiles).filter_map(move |col| {
+        let n = histogram(after, &g, col, row);
+        if n.iter().filter(|v| **v > 0).count() <= limit {
+            return None;
+        }
+        let now = histogram(&w.mask, &g, col, row);
+        n.iter().zip(&now).any(|(a, b)| *a > 0 && *b == 0).then_some((col, row))
+    })).collect()
 }
 
 /// Decides which surfaces of a tile are kept (up to `limit`), which are removed, and what fallback
@@ -338,6 +358,64 @@ pub fn enforce_changed(w: &mut World, before: &[u8], protected: &[u8]) {
             break;
         }
     }
+}
+
+/// Hides the straight edges the limit leaves. A surface that had to go from one tile ends on its
+/// edge when the next tile still has it: there it now thins out over up to `reach` metres, along
+/// a ragged line. `painted` is the mask before the limit, and `base` gives the surface that takes
+/// the place of what goes at a pixel, `None` where the mask has to stay as it is.
+pub fn soften(w: &mut World, painted: &[u8], reach: f32, seed: u64, base: impl Fn(usize, usize) -> Option<u8> + Sync) {
+    let g = Grid::of(w);
+    let (width, height) = (w.mask.width, w.mask.height);
+    let n = g.tiles;
+    // What each tile holds, and what it lost. A little of a surface can be left on the overlap
+    // with a tile that keeps it, so what counts is how much of it went.
+    let tiles: Vec<([bool; 256], [bool; 256])> = (0..n * n).into_par_iter().map(|t| {
+        let ((x0, x1), (y0, y1)) = (g.span(t % n, width), g.span(t / n, height));
+        let (mut now, mut had, mut gone) = ([false; 256], [0u32; 256], [0u32; 256]);
+        for y in y0..y1 {
+            let at = y * width;
+            for (a, b) in w.mask.data[at + x0..at + x1].iter().zip(&painted[at + x0..at + x1]) {
+                now[*a as usize] = true;
+                had[*b as usize] += 1;
+                gone[*b as usize] += (a != b) as u32;
+            }
+        }
+        (now, std::array::from_fn(|i| gone[i] * 3 > had[i]))
+    }).collect();
+    if tiles.iter().all(|t| !t.1.contains(&true)) {
+        return;
+    }
+    let m_px = w.meta.size_m() / width as f32;
+    let reach = (reach / m_px).min(g.step * 0.4);
+    let noise = crate::noise::Perlin::new(seed ^ 0x50f7);
+    // The tiles round a place along one axis, with how far off each is in pixels.
+    let near = |p: f32| {
+        let (a, b) = g.range(p);
+        [(a - 1, p - (a as f32 * g.step + g.margin)), (a, 0.0), (b, 0.0), (b + 1, (b + 1) as f32 * g.step - g.margin - p)]
+    };
+    w.mask.data.par_chunks_mut(width).enumerate().for_each(|(y, row)| {
+        let ny = near(y as f32 + 0.5);
+        for (x, v) in row.iter_mut().enumerate() {
+            let was = painted[y * width + x] as usize;
+            let nx = near(x as f32 + 0.5);
+            let goes = *v as usize != was || {
+                let gap = ny.iter().filter(|r| r.0 >= 0 && r.0 < n).flat_map(|r| nx.iter().filter(|c| c.0 >= 0 && c.0 < n).map(move |c| (r, c)))
+                    .filter(|(r, c)| tiles[(r.0 * n + c.0) as usize].1[was])
+                    .map(|(r, c)| r.1.max(0.0).hypot(c.1.max(0.0)))
+                    .fold(f32::MAX, f32::min);
+                gap < reach && {
+                    let (a, b) = (x as f32 * m_px, y as f32 * m_px);
+                    gap < reach * (0.45 + 0.9 * noise.fbm(a / 35.0, b / 35.0, 4, 0.55, 2.1)).clamp(0.0, 1.0)
+                }
+            };
+            if !goes { continue; }
+            let Some(to) = base(x, y).filter(|b| *b != *v) else { continue };
+            // Only a surface all tiles that show the pixel hold already.
+            let held = (ny[1].0..=ny[2].0).all(|r| (nx[1].0..=nx[2].0).all(|c| tiles[(r * n + c) as usize].0[to as usize]));
+            if held { *v = to; }
+        }
+    });
 }
 
 /// How many tiles use more surfaces than `limit`.
@@ -584,5 +662,29 @@ mod tests {
         // On tile (0, 0), layer 2 was protected and layer 3 became the replacement, so layer 2 stayed.
         assert_eq!(w.mask.data[5 * width + 5], 2);
         assert_eq!(w.mask.data[0], 3);
+    }
+
+    #[test]
+    fn a_surface_one_tile_lost_thins_out_on_the_next() {
+        let mut w = World::new(WorldMeta::new("t", 256, 10.0), 10.0);
+        w.mask = MaskMap::new(1024, 1024, 0);
+        w.meta.max_tile_surfaces = 2;
+        let g = Grid::of(&w);
+        let edge = g.span(0, 1024).1;
+        assert!(g.tiles > 1 && edge < 1000, "{g:?}");
+        for y in 0..1024 {
+            for x in 0..1024 {
+                // Stripes of 1 everywhere, and more of 2 from the second tile on.
+                w.mask.data[y * 1024 + x] = if x % 4 == 0 { 1 } else if x > edge && x % 4 == 1 || x > edge && x % 8 == 2 { 2 } else { 0 };
+            }
+        }
+        let painted = w.mask.data.clone();
+        enforce_with(&mut w, &FixOptions { protected: vec![0], ..Default::default() });
+        soften(&mut w, &painted, 200.0, 1, |_, _| Some(0));
+        assert_eq!(count_over(&w, 2), 0);
+        let ends: Vec<usize> = (0..1024).map(|y| (0..1024).filter(|x| w.mask.data[y * 1024 + x] == 1).max().unwrap_or(0)).collect();
+        assert!(w.mask.data.iter().any(|v| *v == 1), "it stays away from the edge");
+        let (a, b) = (ends.iter().min().unwrap(), ends.iter().max().unwrap());
+        assert!(b - a > 20, "a ragged end: {a}..{b}");
     }
 }

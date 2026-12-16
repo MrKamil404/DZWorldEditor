@@ -7,7 +7,7 @@
 use crate::terrain::Rect;
 use crate::world::World;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// Side of a tile in pixels.
@@ -691,7 +691,31 @@ pub fn stamp_tiles(stamps: &[Stamp], s: &StampSettings, width: usize, height: us
 /// the number of surfaces the project allows, as the paint brush does: there the mask keeps
 /// what it has. The tiles are checked against the mask as it is now, other modifiers
 /// included, in the order of the pixels. Returns how many pixels were left out.
+///
+/// A surface the modifier paints over completely takes no place on its tile, so only tiles
+/// that end up over the limit are looked at pixel by pixel.
 pub fn keep_tile_limit(w: &World, tiles: &mut HashMap<Key, Tile>) -> usize {
+    let (width, height) = (w.mask.width, w.mask.height);
+    let mut over = HashSet::new();
+    let mut dropped = 0;
+    loop {
+        let mut after = w.mask.clone();
+        for (key, t) in tiles.iter() {
+            for (i, v) in t.iter().enumerate().filter(|(_, v)| **v != NONE) {
+                let (x, y) = (key.0 as usize * TILE + i % TILE, key.1 as usize * TILE + i / TILE);
+                if x < width && y < height { after.data[y * width + x] = *v; }
+            }
+        }
+        // What is left out keeps its old surface, which can bring the next tile over.
+        let more: Vec<_> = crate::mask_limit::newly_over(w, &after).into_iter().filter(|t| !over.contains(t)).collect();
+        if more.is_empty() { return dropped; }
+        over.extend(more);
+        dropped += leave_out(w, tiles, &over);
+    }
+}
+
+/// Leaves out the pixels on the texture tiles `over` that bring a surface more than they may hold.
+fn leave_out(w: &World, tiles: &mut HashMap<Key, Tile>, over: &HashSet<(i32, i32)>) -> usize {
     let mut guard = crate::mask_limit::TileGuard::new(w);
     let (width, height) = (w.mask.width, w.mask.height);
     let mut keys: Vec<Key> = tiles.keys().copied().collect();
@@ -709,7 +733,7 @@ pub fn keep_tile_limit(w: &World, tiles: &mut HashMap<Key, Tile>) -> usize {
                 continue;
             }
             // A pixel that keeps the surface already there changes nothing on its tile.
-            if w.mask.data[y * width + x] != *v && !guard.allow(&w.mask, x, y, *v) {
+            if w.mask.data[y * width + x] != *v && guard.within(over, x, y) && !guard.allow(&w.mask, x, y, *v) {
                 *v = NONE;
                 dropped += 1;
             }
@@ -909,6 +933,22 @@ mod tests {
         w.mask_replace_tiles(id, tiles);
         assert_eq!(at(&w, 40, 128), 1, "the second surface is let in");
         assert_eq!(at(&w, 50, 128), 0, "the third keeps what was there");
+        assert!(crate::mask_limit::scan(&w).is_empty());
+    }
+
+    #[test]
+    fn a_surface_painted_over_completely_takes_no_place_on_its_tile() {
+        let mut w = world();
+        w.meta.max_tile_surfaces = 2;
+        w.mask.data.iter_mut().for_each(|v| *v = 0);
+        // The whole mask gets two other surfaces.
+        let (mw, mh) = (w.mask.width, w.mask.height);
+        let after: Vec<u8> = (0..mw * mh).map(|i| 1 + (i % mw % 2) as u8).collect();
+        let mut tiles = diff_tiles(&w.mask.data, &after, mw, mh, |_, _| false);
+        assert_eq!(keep_tile_limit(&w, &mut tiles), 0);
+        let id = w.mask_mods.add(MaskKind::Paint, "m".into());
+        w.mask_replace_tiles(id, tiles);
+        assert!(w.mask.data == after);
         assert!(crate::mask_limit::scan(&w).is_empty());
     }
 

@@ -775,7 +775,8 @@ fn finish(app: &mut App, id: u64, made: Made) {
 
 /// The command `biomes` of scripted runs: `add` puts one on the whole map, `set {...}` changes its
 /// settings, `only NAME|NAME` gives it these biomes, `show 0` hides the picture, `run` runs it
-/// without asking, adding what surfaces it lacks, `state` writes what there is.
+/// without asking, adding what surfaces it lacks, `drop NAME` drops a biome on the shape drawn
+/// last, `delete` takes the generator away, `state` writes what there is.
 pub fn script(app: &mut App, arg: &str) {
     let (what, rest) = arg.split_once(' ').unwrap_or((arg, ""));
     let id = app.selected_generator.or_else(|| app.doc.as_ref().and_then(|d| whole_map(&d.world)).map(|g| g.id)).unwrap_or(0);
@@ -799,6 +800,20 @@ pub fn script(app: &mut App, arg: &str) {
         }
         "show" => app.biomes.show = rest != "0",
         "select" => app.selected_generator = Some(id),
+        // `drop NAME`: the biome dropped on the shape drawn last.
+        "drop" => {
+            let Some(index) = biomes::all(&app.library.biomes).position(|b| b.name == rest) else { return };
+            let last = app.doc.as_ref().and_then(|d| d.world.shape_layers.iter().enumerate().filter(|(_, l)| !l.shapes.is_empty()).last().map(|(i, l)| (i, l.shapes.len() - 1)));
+            add(app, index, Some(Dropped { shape: last, route: None, at: [0.0, 0.0] }));
+        }
+        // `delete` with all it made, `delete keep` leaves its objects on the map.
+        "delete" => {
+            crate::deleting::request(app, crate::deleting::Target::Generator(id));
+            if let Dialog::Delete(mut plan) = std::mem::replace(&mut app.dialog, Dialog::None) {
+                for p in plan.parts.iter_mut().filter(|p| p.kind == crate::deleting::Kind::Objects) { p.remove = rest != "keep"; }
+                crate::deleting::execute(app, &plan);
+            }
+        }
         "run" => {
             if app.assets_rx.is_some() {
                 // Again on the next frame, once the models are known.

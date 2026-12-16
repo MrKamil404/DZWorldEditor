@@ -338,8 +338,9 @@ fn taiga() -> Biome {
         temperature: [0.0, 6.0],
         moisture: [0.5, 0.8],
         surfaces: vec![
-            rule(surface("Brown grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_brown.rvmat", &[&["grass_brown", "grass_dry", "stubble"], &["grass"]]), ALL, ANY, 0.0, 1.0),
-            rule(surface("Green grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_green.rvmat", &[&["grass_green", "grass2", "grass_tall"], &["grass"]]), ALL, [0.0, 26.0], 170.0, 0.35).distinct(),
+            rule(surface("Green grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_green.rvmat", &[&["grass_green", "grass2", "grass_tall"], &["grass"]]), ALL, ANY, 0.0, 1.0),
+            // Its texture has patches of melting snow in it: too much for the whole land.
+            rule(surface("Brown grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_brown.rvmat", &[&["grass_brown", "grass_dry", "stubble"], &["grass"]]), ALL, [0.0, 26.0], 170.0, 0.3).distinct(),
             rule(needles(), [5.0, 9000.0], [0.0, 30.0], 240.0, 0.5).without_forest(),
             rule(surface("Wet moss", r"dz\surfaces\data\terrain\cp_conifer_moss1.rvmat", &[&["moss"], &["mud", "soil"]]), [1.0, 9000.0], [0.0, 25.0], 0.0, 1.0).when(wet(0.42, 14.0)),
             rule(surface("Gravel", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel"], &["soil", "dirt", "stone"]]), ALL, [30.0, 40.0], 0.0, 1.0),
