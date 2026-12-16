@@ -21,6 +21,10 @@
 
 ## Generated roads (experimental)
 
+![Generated roads meeting at a junction by a stone bridge, with the Generated roads panel](screenshots/generated-roads.jpg)
+
+![A generated road on a bridge over a river](screenshots/generated-bridge.jpg)
+
 With **Edit > Settings > General > Show experimental features** on, the top of the Roads panel has
 two choices: **Classic roads** (everything above) and **Generated roads**. Both can be used on the
 same map.
@@ -118,6 +122,8 @@ road follows any curve and roads meet at any angle.
   piers**, the **Rise** of its middle (for a road over another road), **Walkways** on both sides,
   how low it must be to be **Solid below**, and whether it has a **Surface of its own** (planks,
   stone or concrete) instead of the road's.
+![The Bridge kit window: the parts, what the bridge is driven on like, and a preview](screenshots/kit-bridge.jpg)
+
 * **Bridge kits** make bridges of your own models. Open **New bridge kit...** (in the **Kind** list of
   a bridge, or **Make a kit > Bridge...** in the right-click menu of the content browser under
   **Built-in > Presets > Bridges** or **Library > Presets**) and choose an FBX, OBJ, glTF or P3D file for each part:

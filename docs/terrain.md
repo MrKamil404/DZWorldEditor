@@ -23,6 +23,8 @@ They are the same erosion as the generators, which wear down the whole map or wh
 
 ## Ground for a 3D model (caves, tunnel mouths)
 
+![The Holes tool: the holes of the map listed under Ground for a 3D model](screenshots/ground-holes.jpg)
+
 A hole in the terrain needs a model that fills it, such as a cave or the mouth of a tunnel. The
 **Terrain holes** tool helps you make it in Blender:
 

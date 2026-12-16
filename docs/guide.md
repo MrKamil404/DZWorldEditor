@@ -144,13 +144,19 @@ off in the settings.
 
 ### 1 Select
 
+![The Select panel: the selection, rows of walls and fences, and the options](screenshots/select-panel.jpg)
+
 Select, move, turn, scale, copy and delete objects; rows of walls and fences; terrain under objects. See [Objects](objects.md). The surface under objects is in [Surfaces](surfaces.md).
 
 ### 2 Sculpt
 
+![The Sculpt panel](screenshots/sculpt-panel.jpg)
+
 Brushes, terrain holes, procedural terrain, erosion, terraces, terrain stamps and terrain modifiers. See [Terrain](terrain.md).
 
 ### 3 Paint
+
+![The Paint panel](screenshots/paint-panel.jpg)
 
 Paints the surface mask, reads it from the satellite, stamps surfaces under objects, and sets up the map's surfaces and layer materials. See [Surfaces](surfaces.md).
 
@@ -169,21 +175,31 @@ options, and lists the forest generators of the map. See [Objects](objects.md#fo
 
 ### 6 Roads
 
+![The Roads panel](screenshots/roads-panel.jpg)
+
 Roads and railways fitted from the game's own parts, with bridges, crossroads and roundabouts, and (experimental) generated roads with junctions at any angle. See [Roads](roads.md).
 
 ### 7 Shapes
+
+![The Shapes panel](screenshots/shapes-panel.jpg)
 
 Polygons, polylines and points, from files or drawn, for generators and masks. See [Shapes and key points](shapes.md).
 
 ### 8 Key points
 
+![The Key points panel](screenshots/keypoints-panel.jpg)
+
 Named places of the map. See [Shapes and key points](shapes.md#key-points).
 
 ### 9 Satellite
 
+![The Satellite panel](screenshots/satellite-panel.jpg)
+
 Bakes objects, decals and realistic water (ocean, rivers and ponds) into the satellite image, clone and colour brushes, colour correction and a satellite from the mask. See [Satellite image](satellite.md).
 
 ### 0 Mission
+
+![The Mission editor](screenshots/mission-overview.jpg)
 
 The server mission of the map: event and player spawns, territories, effect areas and the rest. It is
 an experimental feature; see [mission-editor.md](mission-editor.md).
