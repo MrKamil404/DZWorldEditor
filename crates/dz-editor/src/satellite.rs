@@ -1200,6 +1200,7 @@ pub(crate) fn gen_fields(ui: &mut egui::Ui, g: &mut dz_core::satgen::SatGenSetti
             if crate::theme::segmented(ui, &mut style, &[
                 (SatGenStyle::Colours, t("Colours"), t("The colour of each surface with the light and dark pattern of its texture.")),
                 (SatGenStyle::Textures, t("Textures"), t("The textures of the surfaces themselves, toned to their colours and grown into each other at the edges. Looks the most like a photo.")),
+                (SatGenStyle::Chernarus, t("Chernarus"), t("Looks like the satellite image of Chernarus: dark forests with the grain of their crowns, meadows, and fields with hedges and tracks on open, gentle ground. Small pieces of that image are read from the work drive.")),
             ]) {
                 g.set_style(style);
             }
@@ -1207,7 +1208,12 @@ pub(crate) fn gen_fields(ui: &mut egui::Ui, g: &mut dz_core::satgen::SatGenSetti
         if g.style == SatGenStyle::Textures {
             row(ui, &t("Colour of the texture"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.texture_colour, 0.0..=1.0)).on_hover_text(t("0 keeps the colour chosen for each surface, 1 takes the colour of its texture. The textures of the game are dark and brown, so a little is enough.")); });
         }
-        row(ui, &t("Texture size m"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.texture_m, 1.0..=64.0).logarithmic(true)).on_hover_text(t("Metres one repeat of a surface texture covers.")); });
+        if g.style == SatGenStyle::Chernarus {
+            row(ui, &t("Farmed land"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.fields, 0.0..=1.0)).on_hover_text(t("How much of the open, gentle ground with grass or soil is divided into fields. 0 leaves meadows only.")); });
+            row(ui, &t("Field size m"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.field_m, 60.0..=800.0).logarithmic(true)); });
+        } else {
+            row(ui, &t("Texture size m"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.texture_m, 1.0..=64.0).logarithmic(true)).on_hover_text(t("Metres one repeat of a surface texture covers.")); });
+        }
         row(ui, &t("Texture pattern"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.detail, 0.0..=1.0)).on_hover_text(t("How much of the light and dark pattern of the surface texture shows.")); });
         row(ui, &t("Edge between surfaces m"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.blend_m, 0.0..=20.0)).on_hover_text(t("Width of the ragged, soft edge where one surface meets another.")); });
         row(ui, &t("Patches"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.variation, 0.0..=0.6)).on_hover_text(t("Larger areas a little lighter or darker, as real ground is.")); });
@@ -1229,7 +1235,11 @@ fn surface_colours(app: &mut App, ui: &mut egui::Ui) {
     ui.collapsing(t("Colours of the surfaces"), |ui| {
         ui.weak(t("The game takes the colour of the ground from the satellite image and only the pattern from the surface texture, so each surface is given its colour here."));
         for (i, n) in names.iter().enumerate() {
-            row(ui, n, |ui| { ui.color_edit_button_srgb(&mut app.sat.gen_colours[i]); });
+            row(ui, n, |ui| {
+                // A colour not chosen yet is the one of the style.
+                let mut c = dz_core::satgen::style_colour(app.sat.gen.style, n, app.sat.gen_colours[i]);
+                if ui.color_edit_button_srgb(&mut c).changed() { app.sat.gen_colours[i] = c; }
+            });
         }
         ui.horizontal_wrapped(|ui| {
             if ui.small_button(t("Guess from the names")).clicked() {

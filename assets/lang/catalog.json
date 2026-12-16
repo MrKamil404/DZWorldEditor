@@ -20983,5 +20983,30 @@
   "de": "Warten auf die Liste der Modelle...",
   "pl": "Czekam na listę modeli...",
   "ru": "Ожидание списка моделей..."
+ },
+ "Looks like the satellite image of Chernarus: dark forests with the grain of their crowns, meadows, and fields with hedges and tracks on open, gentle ground. Small pieces of that image are read from the work drive.": {
+  "pl": "Wygląda jak satelita Chernarusa: ciemne lasy z fakturą koron, łąki oraz pola z miedzami i drogami na otwartym, łagodnym terenie. Małe wycinki tamtej satelity są czytane z dysku roboczego.",
+  "de": "Sieht aus wie das Satellitenbild von Chernarus: dunkle Wälder mit der Körnung ihrer Kronen, Wiesen sowie Felder mit Hecken und Wegen auf offenem, sanftem Gelände. Kleine Ausschnitte dieses Bildes werden vom Arbeitslaufwerk gelesen.",
+  "ru": "Выглядит как спутниковый снимок Чернаруси: тёмные леса с фактурой крон, луга и поля с живыми изгородями и дорогами на открытой пологой местности. Небольшие фрагменты того снимка читаются с рабочего диска."
+ },
+ "Farmed land": {
+  "pl": "Pola uprawne",
+  "de": "Ackerland",
+  "ru": "Пашня"
+ },
+ "How much of the open, gentle ground with grass or soil is divided into fields. 0 leaves meadows only.": {
+  "pl": "Jaka część otwartego, łagodnego terenu z trawą lub ziemią jest podzielona na pola. 0 zostawia same łąki.",
+  "de": "Wie viel des offenen, sanften Geländes mit Gras oder Erde in Felder geteilt ist. 0 lässt nur Wiesen.",
+  "ru": "Какая часть открытой пологой местности с травой или землёй разделена на поля. 0 оставляет только луга."
+ },
+ "Field size m": {
+  "pl": "Wielkość pola m",
+  "de": "Feldgröße m",
+  "ru": "Размер поля, м"
+ },
+ "Chernarus": {
+  "pl": "Chernarus",
+  "de": "Chernarus",
+  "ru": "Чернарусь"
  }
 }
