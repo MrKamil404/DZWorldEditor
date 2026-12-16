@@ -9,6 +9,7 @@
 - **Water like in the game.** The sea, lakes and ponds have the colours, waves and sun glints of DayZ. The water follows the sky: blue-grey at noon, dark under heavy clouds and pink at sunset. It fades into the horizon, and shallow water shows the net of light on the bottom. With the game data on the work drive the waves come from the game's own texture.
 - **Lighting presets set the clouds too.** **Morning**, **Noon**, **Evening** and **Overcast** now change the clouds together with the sun. The **Lighting** menu tells whether the sky of the game or the simple sky is drawn.
 - **Your own snow on buildings.** The **Snow on buildings** generator takes your own texture (`.paa`, or a picture that is turned into one). The editor makes the `.rvmat` from the settings there: normal map (`_nohq`), shine (`_smdi`), specular and Fresnel, which start as on the snow of Sakhal. You can also choose your own `.rvmat`. **Texture repeat m** sets the size of the texture. Build packs your files with the snow.
+- **A satellite painted with the textures of the surfaces.** **Satellite from the mask** has a new choice, **Paint with: Textures**. It uses the textures themselves, toned to the colours of the surfaces, without a repeat that shows, and lets the surfaces grow into each other at the edges, so the image looks much more like a photo.
 - **Jump with the wheel.** Click the mouse wheel in the 3D or 2D view to take the camera to that place, at eye height above the ground, water or roof. With Shift it keeps its height. Dragging with the wheel still pans.
 - **Frame limit.** **Edit > Settings > Graphics > Frame limit (FPS)** caps how many frames a second the editor draws: 30, 60, 90, 120 or 144. The graphics card then runs cooler and quieter. It is off by default.
 
@@ -20,6 +21,7 @@
 
 ### Fixed
 
+- **Broadleaf forest is no longer guessed as a road.** **Satellite from the mask** gave surfaces such as `cp_broadleaf_dense1` the grey of asphalt. Press **Guess from the names** to get the new colours.
 - **Building materials look as in the game.** Roofs and cabs take the right texture, black bars, dark windows and patchy roofs are gone, and walls, roofs and cars have the colours, rust and dirt they have in the game, also when buildings are drawn on the satellite map.
 - **Models seen from afar keep their materials.** Models whose last level of detail is empty, such as some sheds, no longer lose their materials.
 - **No empty window at the start.** The editor's window no longer flashes empty and disappears before the editor opens.

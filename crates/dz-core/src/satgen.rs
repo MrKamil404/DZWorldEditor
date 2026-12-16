@@ -7,6 +7,13 @@
 //! it (with ragged, soft edges between them), a little of the texture's own pattern, larger
 //! lighter and darker patches, and the shading of the hills.
 //!
+//! It can also be painted with the textures themselves ([`SatGenStyle::Textures`]). The colour
+//! textures of the game are much darker and browner than its satellite images (the grass of
+//! Livonia is 25, 30, 10 on average), so a texture is toned to the colour of its surface and
+//! keeps its own shades round it. It is laid at its own size and once more much larger, turned
+//! and moved from place to place so that no repeat shows, and where two surfaces meet the
+//! parts of them that stand out reach into each other.
+//!
 //! The other way round, the satellite is first pushed to a few strong colours with a
 //! brightness and contrast as Photoshop's legacy one does it, and each of the eight colours
 //! that can come out (every channel off or full) is then given a surface.
@@ -68,6 +75,72 @@ pub struct LayerLook {
     /// Brightness of each texel against the texture's average, `side` × `side`.
     pub pattern: Vec<f32>,
     pub side: usize,
+    /// The texture for [`SatGenStyle::Textures`], from the largest copy to the smallest.
+    mips: Vec<Mip>,
+}
+
+/// A copy of a surface texture of `side` × `side` texels: red, green and blue against the
+/// texture's average, and how far the texel stands out (its brightness, about -1 to 1).
+#[derive(Clone, Debug)]
+struct Mip {
+    side: usize,
+    texels: Vec<[f32; 4]>,
+}
+
+impl Mip {
+    /// The texture at `u`, `v` (in repeats), smooth between texels.
+    #[inline]
+    fn at(&self, u: f32, v: f32) -> [f32; 4] {
+        let n = self.side;
+        let (fx, fy) = (u.rem_euclid(1.0) * n as f32, v.rem_euclid(1.0) * n as f32);
+        let (x0, y0) = (fx as usize % n, fy as usize % n);
+        let (a, b) = (fx.fract(), fy.fract());
+        let (x1, y1) = ((x0 + 1) % n, (y0 + 1) % n);
+        let (p, q) = (&self.texels[y0 * n + x0], &self.texels[y0 * n + x1]);
+        let (r, s) = (&self.texels[y1 * n + x0], &self.texels[y1 * n + x1]);
+        std::array::from_fn(|i| (p[i] * (1.0 - a) + q[i] * a) * (1.0 - b) + (r[i] * (1.0 - a) + s[i] * a) * b)
+    }
+}
+
+/// The copies of an RGBA texture of `size` × `size`, each half the side of the one before.
+fn mips(rgba: &[u8], size: usize) -> Vec<Mip> {
+    let px: Vec<[f32; 3]> = rgba.chunks_exact(4).take(size * size).map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
+    if size == 0 || px.len() < size * size {
+        return vec![Mip { side: 1, texels: vec![[1.0, 1.0, 1.0, 0.0]] }];
+    }
+    let mut mean = [0.0f64; 3];
+    for p in &px {
+        for c in 0..3 {
+            mean[c] += p[c] as f64;
+        }
+    }
+    let mean = mean.map(|v| (v / px.len() as f64) as f32);
+    // The textures are dark: a little is added so that a step of one in a channel near black
+    // does not become a strong colour.
+    const LIFT: f32 = 8.0;
+    let (mut side, mut level) = (size, px);
+    let mut out = Vec::new();
+    loop {
+        let lum = |p: &[f32; 3]| 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+        let middle = lum(&mean);
+        let spread = (level.iter().map(|p| (lum(p) - middle).powi(2)).sum::<f32>() / level.len() as f32).sqrt();
+        let texels = level.iter().map(|p| {
+            let k: [f32; 3] = std::array::from_fn(|c| ((p[c] + LIFT) / (mean[c] + LIFT)).clamp(0.2, 3.0));
+            let out = if spread > 0.1 { ((lum(p) - middle) / (2.0 * spread)).clamp(-1.0, 1.0) } else { 0.0 };
+            [k[0], k[1], k[2], out]
+        }).collect();
+        out.push(Mip { side, texels });
+        if side < 2 {
+            return out;
+        }
+        let half = side / 2;
+        level = (0..half * half).map(|i| {
+            let (x, y) = (i % half * 2, i / half * 2);
+            let q = [&level[y * side + x], &level[y * side + x + 1], &level[(y + 1) * side + x], &level[(y + 1) * side + x + 1]];
+            std::array::from_fn(|c| q.iter().map(|p| p[c]).sum::<f32>() / 4.0)
+        }).collect();
+        side = half;
+    }
 }
 
 impl LayerLook {
@@ -97,11 +170,25 @@ impl LayerLook {
         for v in &mut pattern {
             *v = if mean > 1.0 { (*v / mean).clamp(0.3, 2.5) } else { 1.0 };
         }
-        Self { colour, pattern, side }
+        Self { colour, pattern, side, mips: mips(rgba, size) }
     }
     /// A plain colour without a pattern.
     pub fn plain(colour: [u8; 3]) -> Self {
-        Self { colour, pattern: vec![1.0], side: 1 }
+        Self { colour, pattern: vec![1.0], side: 1, mips: vec![Mip { side: 1, texels: vec![[1.0, 1.0, 1.0, 0.0]] }] }
+    }
+    /// The look whose colour goes from the one chosen for the surface (0) to the average of
+    /// its texture (1).
+    pub fn toned(mut self, average: [u8; 3], k: f32) -> Self {
+        let k = k.clamp(0.0, 1.0);
+        self.colour = std::array::from_fn(|c| (self.colour[c] as f32 * (1.0 - k) + average[c] as f32 * k).round() as u8);
+        self
+    }
+    /// The copy of the texture with the detail pixels of `metres_per_pixel` can show, when one
+    /// repeat covers `repeat_m`. It is a little sharper than that, which gives the fine grain
+    /// of a photo.
+    fn mip_for(&self, repeat_m: f32, metres_per_pixel: f32) -> &Mip {
+        let need = repeat_m / metres_per_pixel.max(0.01) * 1.4;
+        self.mips.iter().rev().find(|m| m.side as f32 >= need).unwrap_or(&self.mips[0])
     }
     #[inline]
     fn pattern_at(&self, u: f32, v: f32) -> f32 {
@@ -116,7 +203,7 @@ impl LayerLook {
 pub fn ground_colour(name: &str) -> [u8; 3] {
     let n = name.to_ascii_lowercase();
     let has = |k: &[&str]| k.iter().any(|w| n.contains(w));
-    if has(&["asphalt", "tarmac", "road"]) {
+    if has(&["asphalt", "tarmac"]) || (has(&["road"]) && !has(&["broad"])) {
         [62, 62, 60]
     } else if has(&["concrete", "pavement", "tiles", "sidewalk", "plaster", "industr"]) {
         [118, 114, 106]
@@ -171,10 +258,24 @@ pub fn colours_from_satellite(w: &World, samples: usize) -> Vec<Option<[u8; 3]>>
     sum.iter().map(|s| (s[3] >= 20).then(|| [(s[0] / s[3]) as u8, (s[1] / s[3]) as u8, (s[2] / s[3]) as u8])).collect()
 }
 
+/// How the surfaces are painted into a satellite made from the mask.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SatGenStyle {
+    /// The colour of each surface with the light and dark pattern of its texture.
+    #[default]
+    Colours,
+    /// The textures of the surfaces, toned to their colours and grown into each other.
+    Textures,
+}
+
 /// The settings of a satellite made from the mask.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SatGenSettings {
+    pub style: SatGenStyle,
+    /// With [`SatGenStyle::Textures`]: how far the colour goes from the one chosen for the
+    /// surface (0) to the average of its texture (1).
+    pub texture_colour: f32,
     /// Metres one repeat of a surface texture covers.
     pub texture_m: f32,
     /// How much of the light and dark pattern of the texture shows, 0 to 1.
@@ -196,15 +297,192 @@ pub struct SatGenSettings {
 
 impl Default for SatGenSettings {
     fn default() -> Self {
-        Self { texture_m: 8.0, detail: 0.6, blend_m: 3.0, variation: 0.18, variation_m: 140.0, hillshade: 0.4, sun_deg: 315.0, water: true, water_colour: [44, 66, 74], seed: 1 }
+        Self { style: SatGenStyle::Colours, texture_colour: 0.25, texture_m: 8.0, detail: 0.6, blend_m: 3.0, variation: 0.18, variation_m: 140.0, hillshade: 0.4, sun_deg: 315.0, water: true, water_colour: [44, 66, 74], seed: 1 }
     }
 }
 
 impl SatGenSettings {
+    /// The usual settings of a style. Textures look best laid larger than in the game, with
+    /// more of their pattern and a wider edge.
+    pub fn for_style(style: SatGenStyle) -> Self {
+        match style {
+            SatGenStyle::Colours => Self::default(),
+            SatGenStyle::Textures => Self { style, texture_m: 16.0, detail: 0.75, blend_m: 8.0, ..Self::default() },
+        }
+    }
+    /// Changes the style. The size and pattern of the textures and the width of the edge take
+    /// the usual value of the new style, unless they were changed from that of the old one.
+    pub fn set_style(&mut self, style: SatGenStyle) {
+        let (old, new) = (Self::for_style(self.style), Self::for_style(style));
+        self.style = style;
+        for (v, from, to) in [
+            (&mut self.texture_m, old.texture_m, new.texture_m),
+            (&mut self.detail, old.detail, new.detail),
+            (&mut self.blend_m, old.blend_m, new.blend_m),
+        ] {
+            if *v == from {
+                *v = to;
+            }
+        }
+    }
     /// Texels a surface texture needs for one of them to fall on about one pixel of an image
     /// of `metres_per_pixel`.
     pub fn texture_side(&self, metres_per_pixel: f32) -> usize {
         ((self.texture_m / metres_per_pixel.max(0.01)).round() as usize).clamp(2, 512)
+    }
+}
+
+/// How many times larger than its own size a texture is laid the second time.
+const LARGE: f32 = 7.3;
+
+/// Paints the ground with the textures of the surfaces ([`SatGenStyle::Textures`]).
+struct TexturePainter<'a> {
+    w: &'a World,
+    size: f32,
+    looks: &'a [LayerLook],
+    /// The copies of each texture for its own size and for the large one.
+    mips: Vec<(&'a Mip, &'a Mip)>,
+    turns: [(f32, f32); 64],
+    texture_m: f32,
+    detail: f32,
+    blend: f32,
+    noise: Perlin,
+    seed: u32,
+}
+
+/// Points of a disc of radius one a pixel reads the mask at, with their weights.
+const DISC: [[f32; 3]; 9] = [
+    [0.0, 0.0, 2.0],
+    [0.35, 0.0, 0.9],
+    [-0.258, 0.236, 0.9],
+    [0.031, -0.353, 0.9],
+    [0.43, 0.561, 0.6],
+    [-0.696, -0.123, 0.6],
+    [0.596, -0.38, 0.6],
+    [-0.234, 0.863, 0.4],
+    [-0.35, -0.87, 0.4],
+];
+
+#[inline]
+fn hash(x: i32, y: i32, seed: u32) -> u32 {
+    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed.wrapping_mul(0xC2B2_AE3D);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
+    h ^ (h >> 15)
+}
+
+impl<'a> TexturePainter<'a> {
+    fn new(w: &'a World, looks: &'a [LayerLook], s: &SatGenSettings, metres_per_pixel: f32) -> Self {
+        let texture_m = s.texture_m.max(0.1);
+        Self {
+            w,
+            size: w.meta.size_m(),
+            looks,
+            mips: looks.iter().map(|l| (l.mip_for(texture_m, metres_per_pixel), l.mip_for(texture_m * LARGE, metres_per_pixel))).collect(),
+            turns: std::array::from_fn(|i| (i as f32 / 64.0 * std::f32::consts::TAU).sin_cos()),
+            texture_m,
+            detail: s.detail.clamp(0.0, 1.0),
+            blend: s.blend_m.max(0.0),
+            noise: Perlin::new(s.seed as u64 ^ 0xb1e4d),
+            seed: s.seed,
+        }
+    }
+
+    /// A texture at `u`, `v` (in repeats) without a repeat that shows: the plane is cut into
+    /// triangles, each corner has the texture turned and moved its own way, and the three are
+    /// mixed.
+    #[inline]
+    fn untiled(&self, mip: &Mip, u: f32, v: f32, seed: u32) -> [f32; 4] {
+        if mip.side == 1 {
+            return mip.texels[0];
+        }
+        let (gx, gy) = (u * 1.3 - v * 0.7506, v * 1.5011);
+        let (ix, iy) = (gx.floor(), gy.floor());
+        let (a, b) = (gx - ix, gy - iy);
+        let (ix, iy) = (ix as i32, iy as i32);
+        let corners = if a + b < 1.0 {
+            [(ix, iy, 1.0 - a - b), (ix + 1, iy, a), (ix, iy + 1, b)]
+        } else {
+            [(ix + 1, iy + 1, a + b - 1.0), (ix, iy + 1, 1.0 - a), (ix + 1, iy, 1.0 - b)]
+        };
+        let (mut sum, mut total, mut squares) = ([0.0f32; 4], 0.0f32, 0.0f32);
+        for (cx, cy, k) in corners {
+            let k = k * k * k;
+            if k < 0.004 {
+                continue;
+            }
+            let h = hash(cx, cy, seed);
+            let (sin, cos) = self.turns[(h >> 26) as usize];
+            let (du, dv) = ((h & 0xfff) as f32 / 4096.0, ((h >> 12) & 0xfff) as f32 / 4096.0);
+            let t = mip.at(u * cos - v * sin + du, u * sin + v * cos + dv);
+            for c in 0..4 {
+                sum[c] += t[c] * k;
+            }
+            total += k;
+            squares += k * k;
+        }
+        // Mixing evens the texture out; its contrast is brought back.
+        let back = total / squares.sqrt();
+        let middle = [1.0, 1.0, 1.0, 0.0];
+        std::array::from_fn(|c| middle[c] + (sum[c] / total - middle[c]) * back)
+    }
+
+    /// The colour of surface `l` at a place, and how far its texture stands out there.
+    #[inline]
+    fn surface(&self, l: usize, x: f32, z: f32) -> ([f32; 3], f32) {
+        let (Some(look), Some((own, large))) = (self.looks.get(l), self.mips.get(l)) else { return ([128.0; 3], 0.0) };
+        let seed = self.seed.wrapping_mul(31).wrapping_add(l as u32);
+        let a = self.untiled(own, x / self.texture_m, z / self.texture_m, seed);
+        let far = self.texture_m * LARGE;
+        let b = self.untiled(large, x / far, z / far, seed ^ 0x5bd1);
+        let c = std::array::from_fn(|c| {
+            let k = (1.0 + (a[c] - 1.0) * self.detail) * (1.0 + (b[c] - 1.0) * self.detail * 0.6);
+            look.colour[c] as f32 * k.max(0.15)
+        });
+        (c, a[3] * 0.6 + b[3] * 0.4)
+    }
+
+    /// The colour of the ground at a place, with the mask read `wander` metres away from it.
+    fn ground(&self, x: f32, z: f32, wander: (f32, f32), pixel: (usize, usize)) -> [f32; 3] {
+        let (mx, mz) = (x + wander.0, z + wander.1);
+        if self.blend <= 0.0 {
+            return self.surface(self.w.mask.sample(mx, mz, self.size) as usize, x, z).0;
+        }
+        // How much of each surface lies round the place. The disc is turned for every pixel, so
+        // the few points it has leave no steps.
+        let (sin, cos) = self.turns[(hash(pixel.0 as i32, pixel.1 as i32, self.seed) >> 26) as usize];
+        let mut near: [(u8, f32); DISC.len()] = [(0, 0.0); DISC.len()];
+        let mut n = 0;
+        for [dx, dz, k] in DISC {
+            let (dx, dz) = ((dx * cos - dz * sin) * self.blend, (dx * sin + dz * cos) * self.blend);
+            let l = self.w.mask.sample(mx + dx, mz + dz, self.size);
+            match near[..n].iter_mut().find(|(o, _)| *o == l) {
+                Some((_, sum)) => *sum += k,
+                None => {
+                    near[n] = (l, k);
+                    n += 1;
+                }
+            }
+        }
+        if n == 1 {
+            return self.surface(near[0].0 as usize, x, z).0;
+        }
+        // The surface that stands out more wins more of the edge, as grass grows over soil and
+        // stones show through grass, in tongues a few metres wide.
+        let step = self.blend * 1.5;
+        let (mut sum, mut total) = ([0.0f32; 3], 0.0f32);
+        for &(l, k) in &near[..n] {
+            let (c, out) = self.surface(l as usize, x, z);
+            let shift = l as f32 * 37.7;
+            let tongue = self.noise.fbm(x / step + shift, z / step - shift, 2, 0.5, 2.0);
+            let k = k * (out * 1.2 + tongue * 1.5).exp();
+            let k = k * k;
+            for i in 0..3 {
+                sum[i] += c[i] * k;
+            }
+            total += k;
+        }
+        sum.map(|v| v / total.max(1e-6))
     }
 }
 
@@ -228,6 +506,8 @@ pub fn from_mask(w: &World, looks: &[LayerLook], s: &SatGenSettings, width: usiz
     let blend = s.blend_m.max(0.0);
     // Points round a pixel whose surfaces it mixes, as offsets in units of the blend width.
     const AROUND: [[f32; 2]; 5] = [[0.0, 0.0], [0.5, 0.0], [-0.5, 0.0], [0.0, 0.5], [0.0, -0.5]];
+    let painter = (s.style == SatGenStyle::Textures).then(|| TexturePainter::new(w, looks, s, px_x));
+    let tint = Perlin::new(s.seed as u64 ^ 0x7147);
     let done = std::sync::atomic::AtomicUsize::new(0);
     let total = keys.len().max(1);
     keys.par_iter().filter_map(|&key| {
@@ -260,22 +540,33 @@ pub fn from_mask(w: &World, looks: &[LayerLook], s: &SatGenSettings, width: usiz
                 } else {
                     (0.0, 0.0)
                 };
-                let (u, v) = (x / s.texture_m.max(0.1), z / s.texture_m.max(0.1));
-                let mut c = [0.0f32; 3];
-                let samples: &[[f32; 2]] = if blend > 0.0 { &AROUND } else { &AROUND[..1] };
-                for o in samples {
-                    let l = look(w.mask.sample(x + wx + o[0] * blend, z + wz + o[1] * blend, size));
-                    let k = 1.0 + (l.pattern_at(u, v) - 1.0) * s.detail;
-                    for (c, v) in c.iter_mut().zip(l.colour) {
-                        *c += v as f32 * k;
+                let mut c = if let Some(p) = &painter {
+                    p.ground(x, z, (wx, wz), (px, py))
+                } else {
+                    let (u, v) = (x / s.texture_m.max(0.1), z / s.texture_m.max(0.1));
+                    let mut c = [0.0f32; 3];
+                    let samples: &[[f32; 2]] = if blend > 0.0 { &AROUND } else { &AROUND[..1] };
+                    for o in samples {
+                        let l = look(w.mask.sample(x + wx + o[0] * blend, z + wz + o[1] * blend, size));
+                        let k = 1.0 + (l.pattern_at(u, v) - 1.0) * s.detail;
+                        for (c, v) in c.iter_mut().zip(l.colour) {
+                            *c += v as f32 * k;
+                        }
                     }
-                }
-                let n = samples.len() as f32;
-                let mut c = c.map(|v| v / n);
+                    let n = samples.len() as f32;
+                    c.map(|v| v / n)
+                };
                 if s.variation > 0.0 && s.variation_m > 0.0 {
                     let v = noise.fbm(x / s.variation_m, z / s.variation_m, 4, 0.5, 2.0);
                     let k = 1.0 + v * s.variation;
                     c = c.map(|x| x * k);
+                    if painter.is_some() {
+                        // Some meadows are greener, others drier; grey ground and snow keep their colour.
+                        let far = s.variation_m * 1.7;
+                        let v = tint.fbm(x / far, z / far, 3, 0.5, 2.0) * s.variation;
+                        let v = v * ((c[1] - c[2]) / c[1].max(1.0) * 2.5).clamp(0.0, 1.0);
+                        c = [c[0] * (1.0 + v * 0.8), c[1], c[2] * (1.0 - v * 0.3)];
+                    }
                 }
                 if s.hillshade > 0.0 {
                     let nrm = w.height.normal(x, z);
@@ -779,9 +1070,80 @@ mod tests {
         assert_eq!(t[(5 * TILE + 7) * 4 + 3], 0);
     }
 
+    /// A texture of `size` × `size` of dark grey, `light` in its left half.
+    fn texture(size: usize, light: [u8; 3]) -> Vec<u8> {
+        (0..size * size).flat_map(|i| if i % size < size / 2 { [light[0], light[1], light[2], 255] } else { [20, 20, 20, 255] }).collect()
+    }
+
+    /// The pixels of row `y` of an image `n` wide.
+    fn row(tiles: &HashMap<Key, Tile>, y: usize, n: usize) -> Vec<[u8; 3]> {
+        (0..n).map(|x| {
+            let p = (y % TILE * TILE + x % TILE) * 4;
+            let t = &tiles[&((x / TILE) as u16, (y / TILE) as u16)];
+            [t[p], t[p + 1], t[p + 2]]
+        }).collect()
+    }
+
+    #[test]
+    fn textures_keep_the_colour_of_the_surface_on_average() {
+        let w = world();
+        let looks = vec![LayerLook::new([84, 102, 52], &texture(64, [60, 40, 20]), 64, 8), LayerLook::plain([200, 180, 120])];
+        let s = SatGenSettings { variation: 0.0, hillshade: 0.0, water: false, detail: 0.5, ..SatGenSettings::for_style(SatGenStyle::Textures) };
+        let tiles = from_mask(&w, &looks, &s, 256, 256, None, &Job::default());
+        let px: Vec<[u8; 3]> = (0..256).flat_map(|y| row(&tiles, y, 256)[..100].to_vec()).collect();
+        for (c, want) in [84.0, 102.0, 52.0].into_iter().enumerate() {
+            let mean = px.iter().map(|p| p[c] as f32).sum::<f32>() / px.len() as f32;
+            assert!((mean - want).abs() < want * 0.12, "channel {c}: {mean} instead of {want}");
+        }
+        let (dark, light) = px.iter().fold((255, 0), |r, p| (r.0.min(p[0]), r.1.max(p[0])));
+        assert!(light - dark > 25, "the texture does not show: {dark} to {light}");
+        // The same settings always give the same picture.
+        let again = from_mask(&w, &looks, &s, 256, 256, None, &Job::default());
+        assert_eq!(tiles, again);
+    }
+
+    #[test]
+    fn textures_mix_only_near_the_edge() {
+        let w = world();
+        let looks = vec![LayerLook::plain([40, 120, 40]), LayerLook::plain([200, 180, 120])];
+        let s = SatGenSettings { variation: 0.0, hillshade: 0.0, water: false, ..SatGenSettings::for_style(SatGenStyle::Textures) };
+        let tiles = from_mask(&w, &looks, &s, 256, 256, None, &Job::default());
+        let mut mixed = 0;
+        for y in 0..256 {
+            let r = row(&tiles, y, 256);
+            // A pixel is a metre and the edge is at 128: twice its width away nothing mixes.
+            assert!(r[..112].iter().all(|p| *p == [40, 120, 40]) && r[144..].iter().all(|p| *p == [200, 180, 120]));
+            mixed += r[112..144].iter().filter(|p| **p != [40, 120, 40] && **p != [200, 180, 120]).count();
+        }
+        assert!(mixed > 256 * 4, "{mixed}");
+        let hard = from_mask(&w, &looks, &SatGenSettings { blend_m: 0.0, ..s }, 256, 256, None, &Job::default());
+        let r = row(&hard, 50, 256);
+        assert_eq!((r[127], r[128]), ([40, 120, 40], [200, 180, 120]));
+    }
+
+    #[test]
+    fn looks_are_toned_to_the_average_of_the_texture() {
+        let l = LayerLook::plain([100, 100, 100]);
+        assert_eq!(l.clone().toned([50, 0, 200], 0.0).colour, [100, 100, 100]);
+        assert_eq!(l.clone().toned([50, 0, 200], 0.5).colour, [75, 50, 150]);
+        assert_eq!(l.toned([50, 0, 200], 1.0).colour, [50, 0, 200]);
+    }
+
+    #[test]
+    fn a_style_brings_its_values_but_keeps_those_that_were_changed() {
+        let mut s = SatGenSettings { blend_m: 5.0, ..Default::default() };
+        s.set_style(SatGenStyle::Textures);
+        assert_eq!((s.texture_m, s.detail, s.blend_m), (16.0, 0.75, 5.0));
+        s.set_style(SatGenStyle::Colours);
+        assert_eq!(s, SatGenSettings { blend_m: 5.0, ..Default::default() });
+    }
+
     #[test]
     fn surfaces_get_colours_by_name_and_from_the_satellite() {
         assert_eq!(ground_colour("cp_grass"), [84, 102, 52]);
+        // "broadleaf" is no road.
+        assert_eq!(ground_colour("cp_broadleaf_dense1"), [62, 76, 40]);
+        assert_eq!(ground_colour("road_old"), [62, 62, 60]);
         assert_eq!(ground_colour("cp_conifer_common1"), [48, 62, 36]);
         let mut w = world();
         w.satellite = Some(RgbImage::new(64, 64, [10, 200, 30]));

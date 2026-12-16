@@ -29,6 +29,11 @@
   "pl": "(różne)",
   "ru": "(разные)"
  },
+ "0 keeps the colour chosen for each surface, 1 takes the colour of its texture. The textures of the game are dark and brown, so a little is enough.": {
+  "de": "0 behält die für jede Oberfläche gewählte Farbe, 1 nimmt die Farbe ihrer Textur. Die Texturen des Spiels sind dunkel und braun, daher genügt wenig.",
+  "pl": "0 zostawia kolor wybrany dla powierzchni, 1 bierze kolor jej tekstury. Tekstury gry są ciemne i brązowe, więc wystarczy trochę.",
+  "ru": "0 оставляет цвет, выбранный для поверхности, 1 берёт цвет её текстуры. Текстуры игры тёмные и коричневые, поэтому достаточно немного."
+ },
  "0 makes the edge an even band.": {
   "de": "0 ergibt einen gleichmäßigen Streifen.",
   "pl": "0 oznacza równy pas.",
@@ -2439,10 +2444,20 @@
   "pl": "Grupy kolorów",
   "ru": "Группы цветов"
  },
+ "Colour of the texture": {
+  "de": "Farbe der Textur",
+  "pl": "Kolor z tekstury",
+  "ru": "Цвет из текстуры"
+ },
  "Colour texture": {
   "de": "Farbtextur",
   "pl": "Tekstura koloru",
   "ru": "Текстура цвета"
+ },
+ "Colours": {
+  "de": "Farben",
+  "pl": "Kolory",
+  "ru": "Цвета"
  },
  "Colours of the surfaces": {
   "de": "Farben der Oberflächen",
@@ -7904,6 +7919,16 @@
   "pl": "Rysuje zaokrągloną krzywą Catmull-Rom przez postawione punkty; później edytujesz tylko punkty kontrolne.",
   "ru": "Рисует сглаженную кривую Catmull-Rom через поставленные точки; затем редактируются только контрольные точки."
  },
+ "Paint with": {
+  "de": "Malen mit",
+  "pl": "Użyj",
+  "ru": "Использовать"
+ },
+ "Paints the satellite image from the surfaces of the mask, in their colours or with their textures, with soft edges between them and the shading of the hills. It is a modifier, so it can be hidden, blended or deleted.": {
+  "de": "Malt das Satellitenbild aus den Oberflächen der Maske, in ihren Farben oder mit ihren Texturen, mit weichen Rändern dazwischen und der Schattierung der Hügel. Es ist ein Modifikator, der ausgeblendet, überblendet oder gelöscht werden kann.",
+  "pl": "Maluje zdjęcie satelitarne z powierzchni maski, w ich kolorach albo ich teksturami, z miękkimi krawędziami między nimi i cieniowaniem wzgórz. To modyfikator, więc można go ukryć, przenikać lub usunąć.",
+  "ru": "Рисует спутниковый снимок по поверхностям маски, их цветами или их текстурами, с мягкими переходами и тенями холмов. Это модификатор, так что его можно скрыть, смешать или удалить."
+ },
  "Reset handles": {
   "de": "Griffe zurücksetzen",
   "pl": "Resetuj uchwyty",
@@ -8218,11 +8243,6 @@
   "de": "Malt das Gelände auf eine von der Karte kopierte Höhe: Rechtsklick oder Alt+Klick auf das Gelände kopiert sie.",
   "pl": "Maluje teren do wysokości skopiowanej z mapy: kliknij prawym przyciskiem albo Alt+klik na terenie, aby ją skopiować.",
   "ru": "Выводит землю на высоту, скопированную с карты: правый щелчок или Alt+щелчок по рельефу копирует её."
- },
- "Paints the satellite image in the colours of the surfaces of the mask, with their pattern, soft edges between them and the shading of the hills. It is a modifier, so it can be hidden, blended or deleted.": {
-  "de": "Malt das Satellitenbild in den Farben der Oberflächen der Maske, mit ihrem Muster, weichen Rändern dazwischen und der Schattierung der Hügel. Es ist ein Modifikator, der ausgeblendet, überblendet oder gelöscht werden kann.",
-  "pl": "Maluje zdjęcie satelitarne w kolorach powierzchni z maski, z ich wzorem, miękkimi krawędziami między nimi i cieniowaniem wzgórz. To modyfikator, więc można go ukryć, przenikać lub usunąć.",
-  "ru": "Рисует спутниковый снимок цветами поверхностей маски с их узором, мягкими переходами и тенями холмов. Это модификатор, так что его можно скрыть, смешать или удалить."
  },
  "Pale grass": {
   "de": "Helles Gras",
@@ -20014,6 +20034,16 @@
   "de": "Kein Modus aktiv (aktiviere onconnect, repeat, deadline oder time).",
   "ru": "Ни один режим не включён (включите onconnect, repeat, deadline или time)."
  },
+ "The textures of the surfaces themselves, toned to their colours and grown into each other at the edges. Looks the most like a photo.": {
+  "de": "Die Texturen der Oberflächen selbst, an ihre Farben angepasst und an den Rändern ineinander gewachsen. Sieht einem Foto am ähnlichsten.",
+  "pl": "Same tekstury powierzchni, dopasowane do ich kolorów i wrastające w siebie na krawędziach. Najbardziej przypomina zdjęcie.",
+  "ru": "Сами текстуры поверхностей, подогнанные под их цвета и врастающие друг в друга по краям. Больше всего похоже на фото."
+ },
+ "The textures of {0} surfaces could not be read from the work drive: they are painted in plain colours": {
+  "de": "Die Texturen von {0} Oberflächen konnten nicht vom Arbeitslaufwerk gelesen werden: Sie werden in einfachen Farben gemalt",
+  "pl": "Nie udało się wczytać z dysku roboczego tekstur powierzchni ({0}): są pomalowane jednolitym kolorem",
+  "ru": "Не удалось прочитать с рабочего диска текстуры поверхностей ({0}): они закрашены ровным цветом"
+ },
  "Time must be HH:MM[:SS] optionally followed by DD[.MM[.YYYY]].": {
   "pl": "Czas musi mieć format HH:MM[:SS] z opcjonalnym DD[.MM[.YYYY]].",
   "de": "Zeit muss HH:MM[:SS] sein, optional gefolgt von TT[.MM[.JJJJ]].",
@@ -20273,6 +20303,11 @@
   "de": "Eine .paa oder ein Bild, das umgewandelt wird. Leer: der eigene Schnee des Editors. Dateien außerhalb des Arbeitslaufwerks werden im Projekt aufbewahrt. Die Texturen _nohq und _smdi neben der gewählten werden unten eingetragen.",
   "pl": "Plik .paa albo obraz, który zostanie na niego zamieniony. Puste: śnieg edytora. Pliki spoza dysku roboczego są trzymane w projekcie. Tekstury _nohq i _smdi leżące obok wybranej wpiszą się niżej same.",
   "ru": "Файл .paa или картинка, которая будет в него преобразована. Пусто: собственный снег редактора. Файлы вне рабочего диска хранятся в проекте. Текстуры _nohq и _smdi рядом с выбранной подставятся ниже сами."
+ },
+ "The colour of each surface with the light and dark pattern of its texture.": {
+  "de": "Die Farbe jeder Oberfläche mit dem hellen und dunklen Muster ihrer Textur.",
+  "pl": "Kolor każdej powierzchni z jasnym i ciemnym wzorem jej tekstury.",
+  "ru": "Цвет каждой поверхности со светло-тёмным узором её текстуры."
  },
  "The editor makes the .rvmat from these settings. Empty fields are as the snow of Sakhal has them.": {
   "de": "Aus diesen Einstellungen macht der Editor die .rvmat. Leere Felder sind wie beim Schnee von Sakhal.",

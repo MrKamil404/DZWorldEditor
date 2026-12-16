@@ -4,6 +4,7 @@ use crate::app::{App, Finish};
 use crate::i18n::{t, tf};
 use crate::theme::{row, section};
 use dz_core::edit::Change;
+use dz_core::satgen::SatGenStyle;
 use dz_core::satmod::{Adjust, BakeObject, BlendMode, CloneBrush, PaintOp, PixelRect, SatKind, SatModifier, SourceMap};
 use std::collections::HashMap;
 use dz_core::terrain::RgbImage;
@@ -1175,12 +1176,24 @@ fn area_row(app: &mut App, ui: &mut egui::Ui, whole: bool, salt: &str) -> bool {
 /// The settings of a satellite made from the surface mask, and the button that makes it.
 fn generate_section(app: &mut App, ui: &mut egui::Ui) {
     section(ui, &crate::icons::with(crate::icons::MAGIC_WAND, &t("Satellite from the mask")), false, |ui| {
-        ui.weak(t("Paints the satellite image in the colours of the surfaces of the mask, with their pattern, soft edges between them and the shading of the hills. It is a modifier, so it can be hidden, blended or deleted."));
+        ui.weak(t("Paints the satellite image from the surfaces of the mask, in their colours or with their textures, with soft edges between them and the shading of the hills. It is a modifier, so it can be hidden, blended or deleted."));
         app.sat.gen_whole = area_row(app, ui, app.sat.gen_whole, "gen_shapes");
         if !app.sat.gen_whole {
             row(ui, &t("Soft edge m"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.sat.feather, 0.0..=40.0)); });
         }
         let g = &mut app.sat.gen;
+        row(ui, &t("Paint with"), |ui| {
+            let mut style = g.style;
+            if crate::theme::segmented(ui, &mut style, &[
+                (SatGenStyle::Colours, t("Colours"), t("The colour of each surface with the light and dark pattern of its texture.")),
+                (SatGenStyle::Textures, t("Textures"), t("The textures of the surfaces themselves, toned to their colours and grown into each other at the edges. Looks the most like a photo.")),
+            ]) {
+                g.set_style(style);
+            }
+        });
+        if g.style == SatGenStyle::Textures {
+            row(ui, &t("Colour of the texture"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.texture_colour, 0.0..=1.0)).on_hover_text(t("0 keeps the colour chosen for each surface, 1 takes the colour of its texture. The textures of the game are dark and brown, so a little is enough.")); });
+        }
         row(ui, &t("Texture size m"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.texture_m, 1.0..=64.0).logarithmic(true)).on_hover_text(t("Metres one repeat of a surface texture covers.")); });
         row(ui, &t("Texture pattern"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.detail, 0.0..=1.0)).on_hover_text(t("How much of the light and dark pattern of the surface texture shows.")); });
         row(ui, &t("Edge between surfaces m"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.blend_m, 0.0..=20.0)).on_hover_text(t("Width of the ragged, soft edge where one surface meets another.")); });
@@ -1273,9 +1286,15 @@ pub fn generate_from_mask(app: &mut App) {
     app.spawn(label.clone(), move |job| {
         job.stage("Reading the surface textures");
         let side = settings.texture_side(mpp);
+        let mut missing = 0;
         let looks: Vec<dz_core::satgen::LayerLook> = layers.iter().map(|(tex, colour)| {
-            let (rgba, _, _) = dz_core::satgen::layer_texture(&root, tex, *colour, 512);
-            dz_core::satgen::LayerLook::new(*colour, &rgba, 512, side)
+            let (rgba, average, found) = dz_core::satgen::layer_texture(&root, tex, *colour, 512);
+            let look = dz_core::satgen::LayerLook::new(*colour, &rgba, 512, side);
+            if settings.style == SatGenStyle::Colours {
+                return look;
+            }
+            missing += !found as usize;
+            look.toned(average, settings.texture_colour)
         }).collect();
         job.stage("Painting the satellite");
         let cover = cover.map(|(polygons, lines, feather)| dz_core::satgen::cover_tiles(&dz_core::satmod::shape_pixels(&polygons, &lines, feather, 1.0, width, height)));
@@ -1301,6 +1320,9 @@ pub fn generate_from_mask(app: &mut App) {
             app.sat.active = Some(id);
             if let Some(r) = touched {
                 app.satellite_changed(r);
+            }
+            if missing > 0 {
+                app.warn(tf("The textures of {0} surfaces could not be read from the work drive: they are painted in plain colours", &[&missing.to_string()]));
             }
             if created {
                 app.info(tf("A satellite image of {0} × {1} pixels was made for the project", &[&width.to_string(), &height.to_string()]));

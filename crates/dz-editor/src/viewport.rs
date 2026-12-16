@@ -7038,12 +7038,13 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             if let Some(v) = nums.get(1) { app.shape.course_length = *v; }
             app.find_water_courses();
         }
-        // satgen [shape layer, -1 for the whole map] [hill shading] [patches]
+        // satgen [shape layer, -1 for the whole map] [hill shading] [patches] [1 for textures]
         "satgen" => {
             app.sat.gen_whole = nums.first().is_none_or(|v| *v < 0.0);
             app.sat.fill_layer = nums.first().filter(|v| **v >= 0.0).map(|v| *v as usize);
             if let Some(v) = nums.get(1) { app.sat.gen.hillshade = *v; }
             if let Some(v) = nums.get(2) { app.sat.gen.variation = *v; }
+            if nums.get(3).is_some_and(|v| *v > 0.0) { app.sat.gen.set_style(dz_core::satgen::SatGenStyle::Textures); }
             crate::satellite::generate_from_mask(app);
         }
         // satclassify brightness contrast class layer [class layer ...]
