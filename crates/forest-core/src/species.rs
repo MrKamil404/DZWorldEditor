@@ -83,7 +83,7 @@ pub fn find_species_in(species: &[SpeciesDef], model: &str) -> Option<usize> {
 }
 
 /// Wbudowana biblioteka roślinności vanilla DayZ — WSZYSTKIE nazwy zweryfikowane
-/// względem P:\DZ\plants*, P:\DZ\plants_bliss i P:\DZ\plants_sakhal
+/// względem P:\DZ\plants*, P:\DZ\plants_bliss, P:\DZ\plants_sakhal i P:\DZ\plants_takistan
 /// (żywe t_*/b_* oraz martwe drewno d_* — pniaki i wykroty).
 /// Nazwy muszą się zgadzać z wpisami w Template Library użytkownika —
 /// można edytować w GUI.
@@ -97,6 +97,8 @@ pub fn vanilla_library() -> Vec<SpeciesDef> {
     const K: &str = "Krzewy";
     const B: &str = "Bliss (lato)";
     const S: &str = "Sakhal (zima/mrok)";
+    // Sorted behind every other group, so the indexes of `zone_presets()` stay as they were.
+    const N: &str = "Nasdara (step i pustynia)";
 
     let mut v = Vec::new();
     // UWAGA: kolejność wpisów nie ma znaczenia (sortowanie na końcu), ale po
@@ -456,6 +458,40 @@ pub fn vanilla_library() -> Vec<SpeciesDef> {
     t("Brzoza (pniak, jesień)", "d_BetulaPendula_stump_latefall", 0.9, 1.15, S);
     t("Brzoza (wykrot, zima)", "d_BetulaPendula_fallen_winter", 0.9, 1.15, S);
     t("Brzoza (pniak, zima)", "d_BetulaPendula_stump_winter", 0.9, 1.15, S);
+    // --- Nasdara (dz\plants_takistan) ---
+    t("Figowiec 1s", "t_FicusBenjamina_1s", 0.85, 1.15, N);
+    t("Figowiec 2s", "t_FicusBenjamina_2s", 0.9, 1.15, N);
+    t("Figowiec 2d (suchy)", "t_FicusBenjamina_2d", 0.9, 1.15, N);
+    t("Jesion 2s (wiosna)", "t_FraxinusExcelsior_2s_spring", 0.9, 1.15, N);
+    t("Jesion 2w (wiosna)", "t_FraxinusExcelsior_2w_spring", 0.9, 1.15, N);
+    t("Oliwka 1s", "t_OleaEuropaea_1s", 0.85, 1.15, N);
+    t("Oliwka 2s", "t_OleaEuropaea_2s", 0.9, 1.15, N);
+    t("Palma daktylowa 1s", "t_PhoenixRupicola_1s", 0.85, 1.15, N);
+    t("Palma daktylowa 3s", "t_PhoenixRupicola_3s", 0.9, 1.1, N);
+    t("Sosna kalabryjska 1s", "t_PinusBrutia_1s", 0.85, 1.15, N);
+    t("Sosna kalabryjska 2s", "t_PinusBrutia_2s", 0.9, 1.15, N);
+    t("Sosna kalabryjska 2sb", "t_PinusBrutia_2sb", 0.9, 1.15, N);
+    t("Topola 2s", "t_Populus_2s", 0.9, 1.15, N);
+    t("Topola 2sb", "t_Populus_2sb", 0.9, 1.15, N);
+    t("Śliwa 1s (Nasdara)", "t_PrunusDomestica_1s", 0.85, 1.15, N);
+    t("Sagowiec (krzew)", "b_Cycas_2s", 0.85, 1.15, N);
+    t("Figowiec (krzew) 2d", "b_FicusBenjamina_2d", 0.85, 1.15, N);
+    t("Figowiec (krzew) 2s", "b_FicusBenjamina_2s", 0.85, 1.15, N);
+    t("Figowiec (krzew) 2sb", "b_FicusBenjamina_2sb", 0.85, 1.15, N);
+    t("Gardenia 1s", "b_Gardenia_1s", 0.85, 1.15, N);
+    t("Oleander 1d (suchy)", "b_NeriumOleander_1d", 0.85, 1.15, N);
+    t("Oleander 1s", "b_NeriumOleander_1s", 0.85, 1.15, N);
+    t("Oleander 1sb", "b_NeriumOleander_1sb", 0.85, 1.15, N);
+    t("Opuncja 1s", "b_OpuntiaFicusIndica_1s", 0.85, 1.15, N);
+    t("Opuncja 1sb", "b_OpuntiaFicusIndica_1sb", 0.85, 1.15, N);
+    t("Opuncja 2s", "b_OpuntiaFicusIndica_2s", 0.85, 1.15, N);
+    t("Opuncja 2sb", "b_OpuntiaFicusIndica_2sb", 0.85, 1.15, N);
+    t("Opuncja 3s", "b_OpuntiaFicusIndica_3s", 0.85, 1.15, N);
+    t("Opuncja 3sb", "b_OpuntiaFicusIndica_3sb", 0.85, 1.15, N);
+    t("Ruta stepowa 1s", "b_PeganumHarmala_1s", 0.85, 1.15, N);
+    t("Ruta stepowa 2s", "b_PeganumHarmala_2s", 0.85, 1.15, N);
+    t("Ruta stepowa 2sb", "b_PeganumHarmala_2sb", 0.85, 1.15, N);
+    t("Sosna kalabryjska (krzew)", "b_PinusBrutia_1s", 0.85, 1.15, N);
     // posortuj wg grupy dla spójnego wyświetlania (Iglaste/Liściaste/Krzewy + DLC)
     v.sort_by(|a, b| {
         let order = |g: &str| match g {
@@ -464,6 +500,7 @@ pub fn vanilla_library() -> Vec<SpeciesDef> {
             "Krzewy" => 2,
             "Bliss (lato)" => 3,
             "Sakhal (zima/mrok)" => 4,
+            "Nasdara (step i pustynia)" => 5,
             _ => 99,
         };
         order(&a.group)
@@ -479,7 +516,8 @@ pub fn vanilla_library() -> Vec<SpeciesDef> {
 /// (t_*/b_*) oraz martwe drewno — pniaki i wykroty (d_*):
 /// - P:\DZ\plants\tree + bush (Chernarus),
 /// - P:\DZ\plants_bliss (Livonia/Bliss, warianty letnie),
-/// - P:\DZ\plants_sakhal (Sakhal, mrok/zima/jesień).
+/// - P:\DZ\plants_sakhal (Sakhal, mrok/zima/jesień),
+/// - P:\DZ\plants_takistan (Nasdara).
 /// Błąd, gdy workdrive nie jest zamontowany.
 pub fn game_plant_models(work_drive: &std::path::Path) -> Result<std::collections::HashSet<String>, String> {
     Ok(game_plant_files(work_drive)?.into_iter().map(|f| f.model).collect())
@@ -524,7 +562,7 @@ pub fn game_plant_files(work_drive: &std::path::Path) -> Result<Vec<PlantFile>, 
         scan_recursive(&work_drive.join(dir).to_string_lossy(), &mut out)?;
         any = true;
     }
-    for root in ["DZ\\plants_bliss", "DZ\\plants_sakhal", "DZ\\plants\\clutter"] {
+    for root in ["DZ\\plants_bliss", "DZ\\plants_sakhal", "DZ\\plants_takistan", "DZ\\plants\\clutter"] {
         let root = work_drive.join(root);
         if root.exists() {
             scan_recursive(&root.to_string_lossy(), &mut out)?;
@@ -577,6 +615,26 @@ impl ZonePreset {
     }
 }
 
+/// Presets whose plants are listed by model name, looked up once in `vanilla_library()`: they do
+/// not depend on where the species stand in the sorted list.
+fn named_presets() -> &'static [ZonePreset] {
+    const N: &str = "Nasdara (step i pustynia)";
+    static MADE: std::sync::LazyLock<Vec<ZonePreset>> = std::sync::LazyLock::new(|| {
+        let lib = vanilla_library();
+        let preset = |name: &'static str, density_per_ha: f32, plants: &[(&str, f32)]| {
+            let weights: Vec<(usize, f32)> = plants.iter().filter_map(|(m, w)| find_species_in(&lib, m).map(|i| (i, *w))).collect();
+            ZonePreset { group: N, name, density_per_ha, weights: Box::leak(weights.into_boxed_slice()) }
+        };
+        vec![
+            preset("Oaza palmowa", 120.0, &[("t_PhoenixRupicola_3s", 4.0), ("t_PhoenixRupicola_1s", 3.0), ("t_FicusBenjamina_2s", 1.0), ("b_FicusBenjamina_2s", 1.5), ("b_Cycas_2s", 1.5), ("b_NeriumOleander_1s", 2.0)]),
+            preset("Gaj oliwny", 90.0, &[("t_OleaEuropaea_2s", 5.0), ("t_OleaEuropaea_1s", 3.0), ("b_PeganumHarmala_1s", 1.0), ("b_NeriumOleander_1s", 0.5)]),
+            preset("Las sosny kalabryjskiej", 170.0, &[("t_PinusBrutia_2s", 4.0), ("t_PinusBrutia_2sb", 4.0), ("t_PinusBrutia_1s", 2.5), ("b_PinusBrutia_1s", 2.0), ("b_PeganumHarmala_2s", 0.7)]),
+            preset("Suche zarośla (opuncje)", 70.0, &[("b_PeganumHarmala_1s", 3.0), ("b_PeganumHarmala_2s", 2.5), ("b_PeganumHarmala_2sb", 2.0), ("b_OpuntiaFicusIndica_1s", 0.8), ("b_OpuntiaFicusIndica_2s", 0.6), ("b_OpuntiaFicusIndica_3s", 0.4), ("b_NeriumOleander_1d", 0.6)]),
+        ]
+    });
+    &MADE
+}
+
 /// Pogrupowane presety roślinności (typy lasów jak w klimacie Chernarus).
 /// Indeksy gatunków wg `vanilla_library()` powyżej.
 pub fn zone_presets() -> Vec<ZonePreset> {
@@ -626,6 +684,7 @@ pub fn zone_presets() -> Vec<ZonePreset> {
         P { group: "Sakhal (zima/mrok)", name: "Zimowa tundra (Sakhal)", density_per_ha: 220.0, weights: &[(275, 3.5), (274, 3.0), (327, 2.5), (311, 2.0), (273, 1.5), (331, 1.0)] },
         P { group: "Pniaki i wykroty", name: "Las martwy / spalony", density_per_ha: 130.0, weights: &[(125, 3.0), (126, 3.0), (151, 2.0), (30, 2.0), (35, 1.5), (9, 1.5), (12, 1.5)] },
     ];
+    v.extend_from_slice(named_presets());
     v.sort_by(|a, b| {
         let order = |g: &str| match g {
             "Iglaste" => 0,
@@ -634,7 +693,8 @@ pub fn zone_presets() -> Vec<ZonePreset> {
             "Krzewy i zarośla" => 3,
             "Bliss (lato)" => 4,
             "Sakhal (zima/mrok)" => 5,
-            "Pniaki i wykroty" => 6,
+            "Nasdara (step i pustynia)" => 6,
+            "Pniaki i wykroty" => 7,
             _ => 99,
         };
         order(a.group)
@@ -716,6 +776,30 @@ mod tests {
         assert_eq!(z.label, p.name);
         assert_eq!(z.density_per_ha, p.density_per_ha);
         assert_eq!(z.species_weights.len(), p.weights.len());
+    }
+
+    #[test]
+    fn nasdara_plants_stand_behind_the_others() {
+        let lib = vanilla_library();
+        let first = lib.iter().position(|s| s.group.starts_with("Nasdara")).unwrap();
+        assert!(lib[first..].iter().all(|s| s.group.starts_with("Nasdara")), "the indexes of the older presets would move");
+        let presets = zone_presets();
+        let oasis = presets.iter().find(|p| p.name == "Oaza palmowa").unwrap();
+        assert_eq!(lib[oasis.weights[0].0].model, "t_PhoenixRupicola_3s");
+        // Every plant of the named presets was found.
+        assert_eq!(presets.iter().filter(|p| p.group.starts_with("Nasdara")).map(|p| p.weights.len()).sum::<usize>(), 6 + 4 + 5 + 7);
+        // The presets given by index still hold what they held.
+        let old = presets.iter().find(|p| p.name == "Mroczny bór świerkowy").unwrap();
+        assert!(old.weights.iter().all(|(i, _)| lib[*i].model.to_lowercase().contains("picea")), "{:?}", old.weights.iter().map(|(i, _)| &lib[*i].model).collect::<Vec<_>>());
+    }
+
+    /// Every vanilla model the library names is on the work drive (skipped without one).
+    #[test]
+    fn every_plant_is_in_the_game() {
+        let Ok(models) = game_plant_models(std::path::Path::new("P:\\")) else { return };
+        let have: std::collections::HashSet<String> = models.iter().map(|m| m.to_lowercase()).collect();
+        let gone: Vec<String> = vanilla_library().into_iter().filter(|s| s.group.starts_with("Nasdara") && !have.contains(&s.model.to_lowercase())).map(|s| s.model).collect();
+        assert!(gone.is_empty(), "{gone:?}");
     }
 
     #[test]
