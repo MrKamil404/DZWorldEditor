@@ -11,6 +11,9 @@ TV4S files and exported to SHP.
 stand inside the selected polygons and opens the Select tool, to move or delete them. Hold Shift to
 add them to what is already selected.
 
+**Biome** in the Details of a polygon sets what the [Biomes generator](generators.md#biomes) makes
+there. It is kept as an attribute of the shape, so it is exported to SHP with it.
+
 **Water courses from the terrain** finds the lines along which water runs down the hills and adds
 them as a new shape layer, ready for the River or Stream generator. *Wetness* sets how much water
 must gather for a course to start, *Shortest* leaves out the short ones. The **Water flow** shading

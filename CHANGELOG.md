@@ -4,6 +4,9 @@
 
 ### New
 
+- **Biomes generator.** It divides the map between biomes and makes the ground, forests, rocks and satellite of each, so that they fit together. It works on the whole map by the climate (colder high up, wetter in valleys and near water), or in the polygons you draw. A shape with a biome of its own always gets that one. The map shows the biomes in colours before anything is made, and each of the four parts can be switched off. Your own trees and rocks stay unless you choose to replace them.
+- **Ten ready biomes.** Five new ones, Winter forest, Taiga in late autumn, Dry steppe, Mediterranean coast and Swamp, join Central Europe, Summer countryside, Arctic and volcanic, Desert and steppe, and Alpine mountains. You can change each of them, save your own in the library and share them in `.dzwelib` files.
+- **Plants of Takistan (Nasdara)** in the forest brush and the Forest generator, with forest presets such as palm oasis, olive grove and desert scrub.
 - **New renderer.** The views, model previews and the whole window are now drawn with Vulkan (through wgpu) instead of OpenGL.
 - **The sky of the game in the 3D view.** With the game data on the work drive, the editor now draws the sky as DayZ does: the same clouds, high thin clouds, far hills and haze, read from the weather of the map's base world (Chernarus or Livonia). **Overcast** in **Lighting** goes through the cloud stages of the game, from a clear sky to a storm, and the clouds turn slowly. The height of the sun gives the colours of day, sunrise, sunset and night, and the fog on the land and the sea takes the colour of the sky.
 - **Water like in the game.** The sea, lakes and ponds have the colours, waves and sun glints of DayZ. The water follows the sky: blue-grey at noon, dark under heavy clouds and pink at sunset. It fades into the horizon, and shallow water shows the net of light on the bottom. With the game data on the work drive the waves come from the game's own texture.
@@ -21,6 +24,8 @@
 
 ### Fixed
 
+- **Generators paint all the surfaces they should.** A surface that was painted over completely still counted on its texture tile, so the sixth surface of a tile was left out and a straight edge showed.
+- **Forests are complete right after the start.** The Forest generator waits until the list of models on the work drive is read. Before, it could run without finding its trees.
 - **Broadleaf forest is no longer guessed as a road.** **Satellite from the mask** gave surfaces such as `cp_broadleaf_dense1` the grey of asphalt. Press **Guess from the names** to get the new colours.
 - **Building materials look as in the game.** Roofs and cabs take the right texture, black bars, dark windows and patchy roofs are gone, and walls, roofs and cars have the colours, rust and dirt they have in the game, also when buildings are drawn on the satellite map.
 - **Models seen from afar keep their materials.** Models whose last level of detail is empty, such as some sheds, no longer lose their materials.
@@ -33,7 +38,8 @@
 - Solid faces of models are now seen only from the front, as in the game. A wall or roof made with one side only is invisible from behind.
 - Without the game data on the work drive the editor draws its own simple sky. Base worlds whose weather cannot be read, such as Sakhal without its config on the drive, get the sky of Livonia.
 - The sky is only a preview in the editor. It does not change what Build packs into the map.
-- Projects saved in 0.9.0 still open in 0.8.3. An own texture or material of the snow is left out there.
+- Dropping a biome on the map now adds a Biomes generator. Before, it added Surface painting with the rules of the biome. **Surface painting** still has its biome presets.
+- Projects saved in 0.9.0 still open in 0.8.3. Biomes generators are left out there. An own texture or material of the snow is left out there.
 
 ## 0.8.3
 

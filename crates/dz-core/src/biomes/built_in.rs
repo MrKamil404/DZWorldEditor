@@ -249,7 +249,7 @@ fn desert() -> Biome {
     Biome {
         name: "Desert and steppe (Takistan)".into(),
         summary: "Desert sand, windswept dunes, rocky canyons and green oases near water".into(),
-        color: [226, 186, 104],
+        color: [218, 142, 76],
         temperature: [18.0, 30.0],
         moisture: [0.0, 0.2],
         surfaces: vec![

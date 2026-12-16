@@ -16,6 +16,9 @@ their footprint. With the **Geometry** patch shape, **Only what is above the gro
 parts of each object above the terrain, so a rock sunk half into the ground paints round what shows
 of it, as baking into the satellite does. The lists of surfaces show the texture of each and have a search field.
 
+To cover a whole map or a drawn area at once, with the forests, rocks and satellite that go with
+it, use the [Biomes generator](generators.md#biomes).
+
 The game can draw only a limited number of surfaces on one texture tile. The brush does not add a
 surface to a tile that already has as many as the project allows (up to six), so what you paint is
 what the game shows. The *Mask* shading of the view shows the mask in its colours, as above.

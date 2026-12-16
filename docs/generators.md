@@ -10,7 +10,7 @@ The Content Browser at the bottom holds:
   presets (walls and fences with rare damaged pieces, rocks, wrecks, debris, street props) in
   **Built-in > Presets**, and ready-made scenes (*Bus stop*, *Forest camp*, *Hunting post*, *Road
   checkpoint*, *Military outpost*, *Transformer station*) in **Built-in > Prefabs**.
-* **Library**: your own generators, presets and prefabs, in folders.
+* **Library**: your own generators, presets, prefabs and biomes, in folders.
   To share them, right-click an item (or a folder, or the Library) and choose **Export to a file**.
   This makes a `.dzwelib` file. **Import from a file** adds the contents of such a file as new items,
   next to what you already have. A generator takes the object presets it uses along with it.
@@ -67,9 +67,60 @@ The rules of Surface painting, the Scatter generator and the Forest generator ha
 conditions** besides height and slope: hollows and ridges (how far the ground lies below the ground
 round it), wetness (where water runs and gathers), and the distance to water and to roads, each with
 ragged edges if wanted. Moss in wet hollows, reeds along the water, dry grass on the crests, verges
-by the roads. Surface painting also includes **Biome presets** (Central Europe, Summer, Winter &
-Volcanic, Desert, Alpine) that match your existing layers automatically and can add any missing
-vanilla layers for you.
+by the roads. Surface painting also has **Biome presets**: the surfaces of one of the
+[biomes](#biomes) as rules, matched to your layers, with missing layers of the game added if you want.
+
+## Biomes
+
+![The Biomes generator shows where each biome goes before anything is made. The orange shape has a biome of its own](screenshots/biomes.jpg)
+
+![The same map made: forest of Chernarus, dry steppe and winter on the heights](screenshots/biomes-map.jpg)
+
+The **Biomes** generator divides the map between biomes, such as a winter forest, a desert or a
+swamp, and makes the ground, forests, rocks and satellite of each, so that they fit together. It is
+in **Built-in > Generators**.
+
+**The whole map.** Drop it on the map. The biomes are laid out by the climate: it is colder high up
+and on the cold side of the map, and wetter in valleys and near water. **Show the biomes on the
+map** colours the map before anything is made, and each biome shows the part of the land it gets.
+Press **Generate** when you like it.
+
+**Your own areas.** Draw a polygon and give it a biome: drag a biome from **Built-in > Presets >
+Biomes** onto it, choose **Biome** in the Details of the shape, or select shapes and click **Give it
+to the selected shapes** under a biome. A shape with a biome always gets that one, whatever the
+climate. Where shapes lie on each other, the smallest wins. **Shape layer** gives a biome to all
+polygons of a layer. With **Share** at 0 a biome is only made in its shapes.
+
+**One area only.** Dropped on a polygon of a map without a Biomes generator of its own, a biome or
+the generator fills that polygon and leaves the rest of the map as it is.
+
+| Settings | |
+| --- | --- |
+| What to make | Surface mask, forests and bushes, rocks and stones, satellite image. Switch off what you do not want; what an earlier run made of it goes |
+| Biomes | Which biomes there are and the share of each. **Edit the biome** changes its climate, surfaces, forests and stones |
+| Climate | Temperature at the sea, how much colder it gets higher up and on one side, how wet the map is. **Keep the shares** gives every biome its part of the land; without it only the climate decides |
+| Regions and borders | Size of the regions, the smallest one, and how wide, ragged and patchy the borders are |
+| Forests, rocks | How much forest and how many rocks, size of woods and clearings, bushes along the edge |
+| What is there already | Distance from roads, buildings and other objects. Your own trees and rocks stay; **Replace the trees and bushes there** and **Replace the rocks there** take them away until the generator is deleted |
+| Satellite | The same settings as [Satellite from the mask](satellite.md) |
+
+There are ten biomes: Central Europe (Chernarus), Summer countryside (Livonia), Arctic and volcanic
+(Sakhal), Desert and steppe (Takistan), Alpine mountains, Winter forest, Taiga in late autumn, Dry
+steppe, Mediterranean coast and Swamp. **Save as my biome** keeps a changed one in your library. It
+is then in the Content Browser next to the others and goes into `.dzwelib` files.
+
+Good to know:
+
+* The biomes use surfaces and plants of the game. Surfaces the project does not have are offered
+  before the first run.
+* Running it again replaces what it made before, and one undo takes a whole run back.
+* One generator plants up to 2 million trees and bushes. On a very large map the forests get
+  thinner to stay under that; the panel says so.
+* The game draws up to six surfaces on a texture tile. Where several biomes meet on one tile, the
+  main surface of each stays and the rarest of the others go.
+* The weather and temperature of the server do not change with the biome: the game has one climate
+  for the whole map.
+* On a map of the game only the forests and rocks are made.
 
 Some generators with their settings in the Details, as they stand on a real map:
 
@@ -83,6 +134,7 @@ Some generators with their settings in the Details, as they stand on a real map:
 
 | Generators | |
 | --- | --- |
+| Whole landscape | [Biomes](#biomes): ground, forests, rocks and satellite by climate or by shape |
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchard and vineyard rows, tree alleys, area and line scatter |
 | Water | Rivers from the game's straight and bend models, ponds and lakes that dig their own basins, wetlands and marshes |
 | Settlements and lines | Settlement, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
