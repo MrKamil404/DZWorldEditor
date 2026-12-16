@@ -17,6 +17,8 @@
 * **Objects** places objects along a line (fences, walls), **Line** draws a plain line, and **Edit
   routes** moves the points of existing roads.
 
+![A stone bridge over a river, selected: its model, position and layer in the Details](screenshots/bridge-selected.jpg)
+
 ## Generated roads (experimental)
 
 With **Edit > Settings > General > Show experimental features** on, the top of the Roads panel has
