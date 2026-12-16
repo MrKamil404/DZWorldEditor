@@ -5,7 +5,11 @@ work at the end of the day. No server is needed: the changes travel as files thr
 folder that Dropbox, Google Drive, OneDrive or Syncthing keeps the same on every computer (or a
 pen drive). It is in the **Team** menu.
 
+![The Team menu: Team work, Send my changes, Give the selected objects and Merge changes of others](screenshots/team-menu.jpg)
+
 ## Setting up
+
+![The Team work window before the work is started](screenshots/team-window.jpg)
 
 1. One person opens the project, *Team > Team work...*, enters a name, chooses the team folder
    and clicks **Start team work**. The current state of the map becomes the shared version.
@@ -15,6 +19,8 @@ pen drive). It is in the **Team** menu.
    project itself outside the synced folder: only the changes go through it.
 
 ## A day of work
+
+![The Team work window after Start team work: Send my changes, the changes of others, and the folder](screenshots/team-started.jpg)
 
 * Everyone works on their own copy as usual; nothing is locked.
 * In the evening one person clicks **Send my changes**. A small `.dzpatch` file with what changed

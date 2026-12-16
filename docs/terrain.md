@@ -2,6 +2,8 @@
 
 ![Sculpting terrain](screenshots/sculpt.jpg)
 
+![The Sculpt panel: the tools, the brush and the terrain stamps](screenshots/sculpt-panel.jpg)
+
 Raise, Lower, Smooth, Flatten, Noise, Ramp, **Set height**, **Rain**, **Landslide** and
 **Terrain holes**; the tools are
 icons, and the tip says what each one does. **Set height** paints the ground to a height you copy
@@ -20,6 +22,8 @@ as long as the button is held, faster with more **Strength**, and each stroke is
 They are the same erosion as the generators, which wear down the whole map or whole shapes.
 
 ## Ground for a 3D model (caves, tunnel mouths)
+
+![The Holes tool: the holes of the map listed under Ground for a 3D model](screenshots/ground-holes.jpg)
 
 A hole in the terrain needs a model that fills it, such as a cave or the mouth of a tunnel. The
 **Terrain holes** tool helps you make it in Blender:

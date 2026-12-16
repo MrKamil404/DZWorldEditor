@@ -71,6 +71,16 @@ by the roads. Surface painting also includes **Biome presets** (Central Europe, 
 Volcanic, Desert, Alpine) that match your existing layers automatically and can add any missing
 vanilla layers for you.
 
+Some generators with their settings in the Details, as they stand on a real map:
+
+![A Wrecks and road decals generator: places per km, jams, crashes and the lane they stand in](screenshots/gen-wrecks.jpg)
+
+![A Fence generator: the preset, the spacing, and how the pieces join at corners](screenshots/gen-fence.jpg)
+
+![A Vineyard generator: row and plant spacing, jitter, missing plants and the ground surface](screenshots/gen-vineyard.jpg)
+
+![A Ponds and lakes generator: water style, depth, blend and the width of the bank](screenshots/gen-ponds.jpg)
+
 | Generators | |
 | --- | --- |
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchard and vineyard rows, tree alleys, area and line scatter |
@@ -164,6 +174,14 @@ vanilla layers for you.
   **Left out of the snow** in the generator's settings. The list belongs to the map, so every snow
   generator uses it. Things left out get no snow, but still keep it off what is under them.
   Run the generator again to take the snow off them.
+
+  The settings of the Snow on buildings generator in the Details, from the top down: what gets snow, the depth and the soft edge, and your own texture and material.
+
+  ![Snow on buildings: the things that get snow, snow depth, the steepest roof and smooth edges](screenshots/snow-1.jpg)
+
+  ![Snow on buildings: snow depth, soft edge, Snow textures of Sakhal and Own texture and material](screenshots/snow-2.jpg)
+
+  ![Snow on buildings: the colour texture, the material settings and the texture repeat](screenshots/snow-3.jpg)
 * **Underground passage** (**Cave**, **Mine adit**, **Underground bunker**, or a custom
   **Underground** `.dzkit`) lays a hollow, walkable underground passage along a polyline: natural
   rock caves with 3D organic rock walls, timbered mine adits with wooden frames, lagging, optional

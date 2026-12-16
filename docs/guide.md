@@ -42,6 +42,10 @@ need DayZ Tools and the `P:\` work drive.
 * **Status bar**: the position, height, slope and surface under the pointer, the map and the number
   of objects, and what the renderer draws.
 
+![The title bar with the menus and the toolbar](screenshots/toolbar.jpg)
+
+![The Outliner with the terrain modifiers of a map](screenshots/outliner.jpg)
+
 Every panel is a tab. Drag a tab by its title onto another panel to put
 them together, onto the edge of a panel to split it, or out of the window to let it float. Right
 click a tab to close it or float it. **View > Window layout** opens closed panels again and has
@@ -57,8 +61,12 @@ in full under the pointer.
 | | |
 | --- | --- |
 | 3D view (Ctrl+1) | Hold the right mouse button and fly with WASD, Q and E. Shift is faster, the wheel changes the speed while the right button is held. A click of the wheel takes the camera to the place under the pointer, with Shift it keeps its height. F frames the selection, B lets the camera below the terrain. |
-| 2D view (Ctrl+2) | A view from the top. The wheel zooms, the middle or right button pans. A click of the wheel takes the 3D camera there. Close up, it draws the models themselves, as a drone sees them. |
+| 2D view (Ctrl+2) | A view from the top. The wheel zooms, the middle or right button pans. A click of the wheel takes the 3D camera there. Close up, it draws the models themselves, as a drone sees them (see the picture below). |
 | 3D \| 2D (Ctrl+3) | Both views side by side. The top view can follow the 3D camera, and the two can be swapped or stacked. |
+
+![The harbour of Ostrowiec seen at eye height from the shore](screenshots/harbour.jpg)
+
+![The same shore, looking at the church](screenshots/church.jpg)
 
 Clicking the wheel puts the camera at eye height on what you clicked: the ground, the water or a roof.
 Clicked on a wall, it stops in front of it. With **Shift** the camera moves there but stays as high
@@ -66,6 +74,8 @@ above the sea as it was; only where the ground or a roof is higher does it go up
 under the surface. It keeps looking the same way. Holding the wheel and dragging still pans.
 
 ![The split view](screenshots/split.jpg)
+
+![The 2D view close up: the roofs and streets of Chernogorsk as a drone sees them](screenshots/map-top.jpg)
 
 **View > Measure** (ruler) measures on the map: each click adds a point, and the view shows the
 length on the map and along the ground, the climb from the first point to the last and, from three
@@ -92,6 +102,9 @@ switches and direct **Edit in Map config...** links:
   A map without a material, such as Chernarus, gets the engine's own sea. The water mirrors the sky and
   fades into the horizon as in the game, and its waves come from the game's texture when `Graphics` is
   on the work drive.
+
+  ![The sea of the game with its sun glints, seen from the harbour of Chernogorsk](screenshots/water.jpg)
+
 * **Sky of the game**: with the game data on the work drive, the 3D view shows the sky as the game
   does: the same clouds, far hills and haze, taken from the weather of the base world. **Overcast**
   in **Lighting** picks the clouds, from a clear sky to a storm, and the height of the sun gives the
@@ -99,11 +112,22 @@ switches and direct **Edit in Map config...** links:
   **Morning**, **Noon**, **Evening** and **Overcast** presets set the clouds too. The menu tells which
   sky is drawn: without the game data it is a simple one, and a base world whose weather cannot be
   read gets the sky of Livonia.
+
+  ![The sky of the game at sunset, with its thin clouds and haze](screenshots/sky.jpg)
+
+  ![The same harbour under a storm sky, with Overcast turned up](screenshots/sky-overcast.jpg)
+
 * **Lighting and Atmosphere (Map config)**: **Lighting** has a **Map config** preset button that
   sets the sun from `startTime`, `startDate` and `latitude`, and **Atmosphere and sky** applies
   `hazeDistCoef`, `hazeFogCoef`, `volFogOffset`, night `starsIntensity`, `atmosphereTexture` and `envTexture`.
 * **Top view**: can draw the zoom-adaptive **Map config grid (Zoom 1–3)** from `grid_steps` and jump
   to the map's `centerPosition`.
+![The Lighting menu: presets, time of day, overcast and the sun](screenshots/lighting-menu.jpg)
+
+![The Show menu](screenshots/show-menu.jpg)
+
+![The Camera menu: field of view, speed, draw distances, terrain look, grass range and the sea](screenshots/camera-menu.jpg)
+
 **Show** and the View menu turn parts of the map on and off: grass (G), objects (H), shapes
 (Shift+H), water, outside terrain, the land grid and texture tiles. **Road terrain markers** hides
 the circles at the terrain modifiers of roads; Shift+H hides them too, with the shapes and road lines.
@@ -120,13 +144,19 @@ off in the settings.
 
 ### 1 Select
 
+![The Select panel: the selection, rows of walls and fences, and the options](screenshots/select-panel.jpg)
+
 Select, move, turn, scale, copy and delete objects; rows of walls and fences; terrain under objects. See [Objects](objects.md). The surface under objects is in [Surfaces](surfaces.md).
 
 ### 2 Sculpt
 
+![The Sculpt panel](screenshots/sculpt-panel.jpg)
+
 Brushes, terrain holes, procedural terrain, erosion, terraces, terrain stamps and terrain modifiers. See [Terrain](terrain.md).
 
 ### 3 Paint
+
+![The Paint panel](screenshots/paint-panel.jpg)
 
 Paints the surface mask, reads it from the satellite, stamps surfaces under objects, and sets up the map's surfaces and layer materials. See [Surfaces](surfaces.md).
 
@@ -134,28 +164,42 @@ Paints the surface mask, reads it from the satellite, stamps surfaces under obje
 
 Places models and object presets with a click or a brush. See [Objects](objects.md#place).
 
+![The Place tab over Chernogorsk](screenshots/place.jpg)
+
 ### 5 Forest
 
 Paints forests from forest presets with a brush, with the forest generator's slope, size and edge
 options, and lists the forest generators of the map. See [Objects](objects.md#forest).
 
+![The Forest tab with the brush and tree settings](screenshots/forest-tab.jpg)
+
 ### 6 Roads
+
+![The Roads panel](screenshots/roads-panel.jpg)
 
 Roads and railways fitted from the game's own parts, with bridges, crossroads and roundabouts, and (experimental) generated roads with junctions at any angle. See [Roads](roads.md).
 
 ### 7 Shapes
 
+![The Shapes panel](screenshots/shapes-panel.jpg)
+
 Polygons, polylines and points, from files or drawn, for generators and masks. See [Shapes and key points](shapes.md).
 
 ### 8 Key points
+
+![The Key points panel](screenshots/keypoints-panel.jpg)
 
 Named places of the map. See [Shapes and key points](shapes.md#key-points).
 
 ### 9 Satellite
 
+![The Satellite panel](screenshots/satellite-panel.jpg)
+
 Bakes objects, decals and realistic water (ocean, rivers and ponds) into the satellite image, clone and colour brushes, colour correction and a satellite from the mask. See [Satellite image](satellite.md).
 
 ### 0 Mission
+
+![The Mission editor](screenshots/mission-overview.jpg)
 
 The server mission of the map: event and player spawns, territories, effect areas and the rest. It is
 an experimental feature; see [mission-editor.md](mission-editor.md).
@@ -192,6 +236,8 @@ Generators for forests, water, fields, settlements, fences and more, and the Con
   terrain blending and clutter, the map centre, latitude and longitude, the grid of the in-game map,
   and the main menu scenes, which can be taken from where the 3D camera stands.
 
+![The Map config window with the config.cpp it writes](screenshots/map-config.jpg)
+
 ### Edit
 
 Undo and Redo name what they undo. **Settings** (Ctrl+,) has the paths of DayZ and DayZ Tools, the
@@ -199,6 +245,8 @@ display and graphics, backups, experimental features and **Shortcuts**. **Keyboa
 opens the shortcuts window directly; both let you search, spot conflicts, change every key and set
 which modifier keys the brushes use. **Frame limit (FPS)** in the graphics settings caps how many frames
 a second the editor draws, so the graphics card runs cooler and quieter.
+
+![The Settings window, on the paths of the game and DayZ Tools](screenshots/settings.jpg)
 
 **All commands** (F1, also in the Help menu) is a list you search by typing. It has the commands of
 the menus and the keyboard, with their keys. It also finds recent projects, key points and
@@ -223,7 +271,7 @@ is drawn on the map (gizmos, outlines, labels) keeps its colours in every theme.
   On a map of the game they are **Write the server mission** and **Write the mission and play**, see
   [Maps of the game](#maps-of-the-game).
 * **Generate navmesh** starts the data server and NavMeshGenerator.
-* **Check the map** lists what would break the build or the game (errors: models or surface
+* **Check the map** (the **Map check** window) lists what would break the build or the game (errors: models or surface
   textures missing from the work drive, no satellite image, a wrong map id) and what is most
   likely a mistake (warnings: objects hanging over the ground or wholly under it, trees and
   buildings in the sea, objects outside the map, the same object twice in one place, houses
@@ -235,6 +283,10 @@ is drawn on the map (gizmos, outlines, labels) keeps its colours in every theme.
   roads. Ivy, fallen trees and plants in ruins stay. Locked layers are left alone. A generator that
   is run again may put its plants back. Building checks the map first and waits on errors until they are
   fixed or you choose **Build anyway**; this can be turned off on the Build tab.
+
+![The Map check window with a warning](screenshots/map-check.jpg)
+
+![The Build tab: the steps of a build and its latest output](screenshots/build.jpg)
 
 The **Build** tab at the bottom shows what the build makes, its latest output and these settings:
 

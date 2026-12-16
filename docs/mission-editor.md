@@ -15,6 +15,8 @@ event-group model previews are drawn in the 3D view, keeping large missions smoo
 editor** opens the window with a grouped left sidebar and an **Overview** dashboard showing clickable
 counts and the mission files.
 
+![The Overview tab of the Mission editor: the counts of the mission and its files](screenshots/mission-overview.jpg)
+
 * **New mission for this map** makes every file a server needs, with the game's defaults,
   a blank `areaflags.map` over the map and one player spawn at the map's spawn point.
 * **New mission with the economy of the game** starts from the economy of a world of the game
@@ -152,6 +154,16 @@ from its roads, so place them first. A headless run that also draws the result:
 `cargo run --release -p dz-core --example mission_zones -- <project folder> picture.png` (add
 `events` at the end to draw only the events).
 
+## Some of the tabs
+
+![The Player spawns tab: the parameters of fresh spawns and their groups](screenshots/mission-players.jpg)
+
+![The Weather tab: overcast, fog, rain, wind, snowfall and storms](screenshots/mission-weather.jpg)
+
+![The Economy tab: the global numbers of the economy, with what each does](screenshots/mission-economy.jpg)
+
+![The Gameplay tab: the settings of cfggameplay.json](screenshots/mission-gameplay.jpg)
+
 ## Files
 
 | File | What it controls | Where to edit it |
@@ -206,6 +218,8 @@ binarised Chernarus WRP.
 
 ## mapgroupproto.xml (3D loot point editor)
 
+![The Map groups tab: the prototypes of mapgroupproto.xml and the buildings of the map](screenshots/mission-mapgroups.jpg)
+
 When the project has a server mission, right-click any building model in the **Content Browser**
 and choose **Edit loot points (mapgroupproto.xml)...** (or **Add to mapgroupproto.xml...** when
 the building has no entry yet) to open a standalone 3D preview and editor window:
@@ -228,6 +242,8 @@ the building has no entry yet) to open a standalone 3D preview and editor window
 
 ## Checks
 
+![The Check tab with the warnings of a mission](screenshots/mission-check.jpg)
+
 The Check tab looks at the references between files: categories, tags, usage and value flags
 the limits do not define, presets, event groups and files that are named but missing, events
 with fixed positions but no spawns, spawner prefixes and `min`/`max` rules, zones naming no event,
@@ -237,6 +253,8 @@ message `<time>` syntax and the 1151-byte text limit, prototypes for the buildin
 `mapgrouppos.xml`, and whether `areaflags.map` fits the map and the 32-bit flag limits.
 
 ## Static events and event groups
+
+![The Events tab: the list of events of events.xml](screenshots/mission-events.jpg)
 
 Static events (`StaticMilitaryConvoy`, `StaticTrain`, `StaticPoliceSituation`...) have no
 `<children>` in `events.xml`. Each `<pos>` of the event in `cfgeventspawns.xml` names a
@@ -267,6 +285,8 @@ the model (the `_DE` variant when asked for). The mission editor can be a window
 
 ## Loot distribution map (Distribution tab)
 
+![The Distribution tab, with the list of items to analyze](screenshots/mission-distribution.jpg)
+
 The **Distribution** tab shows where any item from `types.xml` can spawn across the map. Start typing
 in **Type** to filter the live list of items below it and click any entry (or click **Analyze**) to compute its spawns:
 
@@ -281,6 +301,8 @@ in **Type** to filter the live list of items below it and click any entry (or cl
 * You can also jump straight here from any type's details pane via the **Distribution** button.
 
 ## Spawnable types & random presets (Spawnable types tab)
+
+![The Spawnable types tab](screenshots/mission-spawnable.jpg)
 
 Dedicated editor for `cfgspawnabletypes.xml` and `cfgrandompresets.xml` files:
 

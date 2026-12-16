@@ -2,6 +2,8 @@
 
 ![Drawing roads](screenshots/roads.jpg)
 
+![The Roads panel: new road, road type, route settings and roundabouts](screenshots/roads-panel.jpg)
+
 * **Road** lays a road or a railway of the chosen type. Clicks set the points (**Points**), the road
   follows the pointer (**Live**), or it is laid one part at a time (**Piece by piece**: Space lays the
   part, Z and X choose another, S curves to the other side).
@@ -15,7 +17,25 @@
 * **Objects** places objects along a line (fences, walls), **Line** draws a plain line, and **Edit
   routes** moves the points of existing roads.
 
+![A stone bridge over a river, selected: its model, position and layer in the Details](screenshots/bridge-selected.jpg)
+
 ## Generated roads (experimental)
+
+![Generated roads of a test island seen from above: the Generated roads panel, and the points of the roads](screenshots/generated-roads.jpg)
+
+![Generated roads winding over hills, with a road running into a tunnel](screenshots/generated-switchbacks.jpg)
+
+![A generated road ends at a tunnel portal in a hillside](screenshots/generated-road-hill.jpg)
+
+![Inside the portal: the tunnel mouth of a generated road, with its walls and road surface](screenshots/generated-tunnel.jpg)
+
+![Bridges of generated roads over a gorge with a lake, seen from above: the roads, their points and the junctions](screenshots/generated-bridges-top.jpg)
+
+![A generated road on a long bridge across the gorge, on piers](screenshots/generated-bridge-gorge.jpg)
+
+![The piers of a generated bridge standing in the water](screenshots/generated-bridge-piers.jpg)
+
+![Two generated bridges side by side, with the guard rail of one of them](screenshots/generated-bridge-deck.jpg)
 
 With **Edit > Settings > General > Show experimental features** on, the top of the Roads panel has
 two choices: **Classic roads** (everything above) and **Generated roads**. Both can be used on the
@@ -114,6 +134,8 @@ road follows any curve and roads meet at any angle.
   piers**, the **Rise** of its middle (for a road over another road), **Walkways** on both sides,
   how low it must be to be **Solid below**, and whether it has a **Surface of its own** (planks,
   stone or concrete) instead of the road's.
+![The Bridge kit window: the parts, what the bridge is driven on like, and a preview](screenshots/kit-bridge.jpg)
+
 * **Bridge kits** make bridges of your own models. Open **New bridge kit...** (in the **Kind** list of
   a bridge, or **Make a kit > Bridge...** in the right-click menu of the content browser under
   **Built-in > Presets > Bridges** or **Library > Presets**) and choose an FBX, OBJ, glTF or P3D file for each part:

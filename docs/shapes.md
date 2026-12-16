@@ -2,6 +2,8 @@
 
 ## Shapes
 
+![The Shapes panel: the drawing tools, the selected shape and the water courses from the terrain](screenshots/shapes-panel.jpg)
+
 Polygons, lines and points that generators work on, in layers. They can be imported from SHP and
 TV4S files and exported to SHP.
 
@@ -17,6 +19,8 @@ of the view shows the same: blue where water runs and gathers, darker where more
 ## Key points
 
 ![Key points](screenshots/keypoints.jpg)
+
+![The Key points panel](screenshots/keypoints-panel.jpg)
 
 Named places of the map (cities, villages, hills...) as Terrain Builder has them. **Add** places a
 new one, **Edit** selects, moves and deletes them; **Import...** reads them from a file. Search the

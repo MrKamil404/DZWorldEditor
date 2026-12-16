@@ -2,6 +2,8 @@
 
 ![Painting surfaces](screenshots/paint.jpg)
 
+![The Paint panel: the brush, the surface layers and the surfaces in the game](screenshots/paint-panel.jpg)
+
 Paints the surface mask with the layers of the project, which come from the surfaces of
 `P:\dz\surfaces*` or a `layers.cfg`. The brush has the same shapes as in Sculpt, with edge noise and
 spray; the **Eyedropper** (or Alt) picks the surface under the pointer, and **Paint only on** limits
@@ -36,6 +38,8 @@ worked out by the same code as the build.
 **Hard mask pixels** (off by default, in the same two places) draws each pixel of the mask as one
 surface, with hard edges and no blending between surfaces. Use it to see exactly what is painted where.
 
+![Surfaces from the satellite: Colour groups with the picture the mask will be made from, and what each colour becomes](screenshots/surfaces-from-satellite.jpg)
+
 **Surfaces from the satellite** reads the mask from the satellite image, in one of three ways:
 * **Colour groups**: brightness and contrast (legacy) push the image to a few strong colours, as
   *Image > Adjustments > Brightness/Contrast* with *Use Legacy* does in Photoshop. Good for
@@ -59,6 +63,10 @@ The result is a mask modifier.
 a normal map and a height map, repeats, lighting and the raw text. Layer textures can come from
 anywhere (PAA or pictures); export copies them into `<map>\data\surfaces` with their relief and
 material.
+
+![Surfaces in the game: the layer's surface, with the buttons to change it or make a new one](screenshots/surfaces-in-game.jpg)
+
+![The window of a new surface: its class name, the surface it is built on, footsteps, and physics and sounds](screenshots/new-surface.jpg)
 
 **Map surfaces** (`CfgSurfaces`), lower in the panel, says which surface of the game each layer gets
 in the game: its grass, footstep sounds and physics. A texture that no surface of the game is named

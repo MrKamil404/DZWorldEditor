@@ -35,6 +35,14 @@ track...**) in the content browser and choose the files for the parts. For the b
 should show a road 7.0 m wide at a height of 0.0 m, for the track rails 1.50 m apart with their
 tops 0.65 m over the ground, and no lines about anything it had to make up.
 
+The kit windows with the sample parts:
+
+![The bridge kit window with the sample span, end and pier](screenshots/kit-bridge.jpg)
+
+![The tunnel kit window with the sample tube and portal](screenshots/kit-tunnel.jpg)
+
+![The track kit window with the sample track, buffer stop and level crossing](screenshots/kit-track.jpg)
+
 `make_kit_samples.py` is the Blender script that made them. Change its sizes and run it again:
 
 ```powershell

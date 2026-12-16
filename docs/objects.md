@@ -2,6 +2,8 @@
 
 ## Select
 
+![A church selected: its model, position, rotation and layer in the Details, and the objects of the map in the Outliner](screenshots/select-object.jpg)
+
 Click selects an object, a drag selects with a box or a lasso. Shift or Ctrl with a click turns one
 object on or off. Shift+Alt with a drag adds what the box or lasso holds (with nothing selected yet,
 Shift alone does too), and Ctrl with a drag takes it out of the selection (the box turns red). W, E, R and T switch the
