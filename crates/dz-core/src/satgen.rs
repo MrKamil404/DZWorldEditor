@@ -707,9 +707,21 @@ pub struct Plot {
     /// Metres to the nearest border, and to the edge of the whole polygon.
     pub border_m: f32,
     pub edge_m: f32,
-    /// Direction of the rows (east, north), and the middle of the field.
-    pub along: [f32; 2],
-    pub middle: [f32; 2],
+    /// Metres from the middle of the field along its rows and across them; they bend with it.
+    pub rows: [f32; 2],
+}
+
+/// What the fields look like on the satellite.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FieldLook {
+    /// As the surface each is sown with: soil is ploughed, stubble ripe or mown.
+    #[default]
+    Surface,
+    Mixed,
+    Green,
+    Ripe,
+    Mown,
+    Ploughed,
 }
 
 /// How fields are painted into the satellite.
@@ -717,8 +729,16 @@ pub struct Plot {
 pub struct FieldPaint {
     /// 1 is as dark as the satellite of Chernarus.
     pub brightness: f32,
-    /// Share of the borders with a hedge or a track, 0 to 1.
+    pub look: FieldLook,
+    /// How strongly the rows show, and how much lighter or darker one field is than another;
+    /// 1 is as on Chernarus.
+    pub rows: f32,
+    pub variety: f32,
+    /// Share of the fields worked across, 0 to 1.
+    pub turned: f32,
+    /// Shares of the borders with a hedge and with a track, 0 to 1 together.
     pub hedges: f32,
+    pub tracks: f32,
     pub balk_m: f32,
     pub seed: u32,
 }
@@ -760,7 +780,7 @@ pub fn paint_fields(w: &World, root: &Path, s: &FieldPaint, areas: &[[f32; 4]], 
             let Some(f) = plot(x, z) else { continue };
             let name = w.layers.get(f.surface as usize).map_or("", |l| l.name.as_str());
             let k = s.brightness * hill(w, x, z, light, usual.hillshade);
-            let c = country.field(&painter, &f, name, s.hedges, s.balk_m * 0.5, x, z);
+            let c = country.field(&painter, &f, name, s, x, z);
             for i in 0..3 {
                 out[i] = (c[i] * k).round().clamp(0.0, 255.0) as u8;
             }

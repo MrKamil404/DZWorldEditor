@@ -7914,6 +7914,17 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 crate::library_ui::run_generator(app, id);
             }
         }
+        // genfields <style> {settings}: the last generator, which must be Fields.
+        "genfields" => {
+            let (style, set) = arg.split_once(' ').unwrap_or((&arg, "{}"));
+            if let Some(dz_core::library::GeneratorKind::Fields(f)) = app.doc.as_mut().and_then(|d| d.world.generators.last_mut()).map(|g| &mut g.kind) {
+                f.set_style(style.parse().unwrap_or(0));
+                if let (Ok(mut now), Ok(serde_json::Value::Object(new))) = (serde_json::to_value(&*f), serde_json::from_str(set)) {
+                    for (k, v) in new { now[k] = v; }
+                    if let Ok(v) = serde_json::from_value(now) { *f = v; }
+                }
+            }
+        }
         "genforest" => {
             let project: Option<forest_core::preset::ForestProject> = std::fs::read(&arg).ok().and_then(|b| serde_json::from_slice(&b).ok());
             if let (Some(p), Some(d)) = (project, app.doc.as_mut()) {

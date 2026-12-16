@@ -150,15 +150,28 @@ Some generators with their settings in the Details, as they stand on a real map:
 * **Cliffs and rocks** sets rocks of the game on steep slopes, facing down the slope and sunk into
   it, with a rock surface under them.
 * **Fields** cuts polygons into fields with balks between them, each sown with one of the chosen
-  surfaces, and lays hay bales along them. **Strip width m** and **Field length m** set the size of
-  the fields; a length of 0 leaves whole strips. With **Satellite image** on it also paints them into
-  the satellite as that of Chernarus shows them: ripe, mown, green or ploughed, with their rows, and
-  with **Hedges and tracks** on some of the borders. A field of dirt or soil is always ploughed. Put
-  the **Brightness** up to about 2 when the rest of the satellite is painted with Colours or Textures.
+  surfaces, and lays hay bales along them. With **Satellite image** on it also paints them into the
+  satellite as that of Chernarus shows them. Each part can be switched off.
+  * **Ready layouts** set everything at once: Chernarus, Narrow strips, Large fields, Patchwork and
+    Terraces on a slope. Change what you like afterwards.
+  * **Number and size**: **Number of fields** cuts each polygon into about that many; 0 goes by
+    **Strip width m** and **Field length m** (a length of 0 leaves whole strips). **Share of fields
+    made** leaves some of them out, and **Steepest slope** those on steep ground.
+  * **Direction and shape**: the strips run along the longest side, along the contours of the slope or
+    in a fixed direction. **Bend** curves them, **Uneven borders** makes the borders wander and
+    **Slant of the ends** leans the short sides.
+  * **Satellite**: **Crops** (by the surface, mixed, green, ripe, mown or ploughed), how strongly the
+    **Rows** show, the share of fields **Worked across**, the **Difference between fields**, and the
+    shares of borders with a hedge or a track. Hedges and tracks are only drawn, no bushes are placed.
+    Put the **Brightness** up to about 2 when the rest of the satellite is painted with Colours or
+    Textures.
+
   The project needs a satellite image, and one made later lies over the fields: drag its modifier
-  under them in the outliner. Each part can be switched off.
+  under them in the outliner.
 
   ![Fields on the satellite](screenshots/fields.jpg)
+
+  ![Narrow strips, Large fields, Patchwork, Terraces on a slope, bent strips and a share of the fields](screenshots/fields-styles.jpg)
 * **Orchard, Vineyard, and Tree alley** lay regular rows of fruit trees or vines inside polygons
   (with natural jitter, missing trees and ground surface), or a row of trees along both sides, only
   the left side, or only the right side of a road or line.

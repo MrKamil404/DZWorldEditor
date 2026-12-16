@@ -12,7 +12,7 @@
 //!
 //! The grain of the forest, of wild meadows and of the fields comes from places of that image,
 //! read from the work drive. Without them simple patterns take their place.
-use super::{hash, mips, Mip, Plot, TexturePainter};
+use super::{hash, mips, FieldLook, FieldPaint, Mip, Plot, TexturePainter};
 use crate::noise::Perlin;
 use crate::world::World;
 use rayon::prelude::*;
@@ -218,8 +218,17 @@ fn pattern(i: usize, side: usize) -> Vec<u8> {
     out
 }
 
-/// What a field looks like from above, told by the surface it is sown with.
-fn crops(name: &str) -> &'static [usize] {
+/// The pieces a field may look like: those of the look asked for, or of the surface it is sown
+/// with.
+fn crops(look: FieldLook, name: &str) -> &'static [usize] {
+    match look {
+        FieldLook::Surface => {}
+        FieldLook::Mixed => return &[0, 1, 2, 3, BARE, 5, 6],
+        FieldLook::Green => return &[0, 5],
+        FieldLook::Ripe => return &[0, 1],
+        FieldLook::Mown => return &[2, 3, 6],
+        FieldLook::Ploughed => return &[BARE],
+    }
     let n = name.to_ascii_lowercase();
     let has = |k: &[&str]| k.iter().any(|w| n.contains(w));
     if has(&["dirt", "soil", "mud"]) {
@@ -284,9 +293,9 @@ impl<'a> Country<'a> {
         std::array::from_fn(|c| (at(x0, y0, c) * (1.0 - a) + at(x1, y0, c) * a) * (1.0 - b) + (at(x0, y1, c) * (1.0 - a) + at(x1, y1, c) * a) * b)
     }
 
-    /// The colour of a field of the Fields generator at a place. `hedges` is the share of the
-    /// borders with a hedge or a track, `balk` half the width of the grass between two fields.
-    pub(super) fn field(&self, p: &TexturePainter, f: &Plot, name: &str, hedges: f32, balk: f32, x: f32, z: f32) -> [f32; 3] {
+    /// The colour of a field of the Fields generator at a place.
+    pub(super) fn field(&self, p: &TexturePainter, f: &Plot, name: &str, s: &FieldPaint, x: f32, z: f32) -> [f32; 3] {
+        let (hedges, tracks, balk) = (s.hedges, s.tracks, s.balk_m * 0.5);
         let unit = |h: u32| (h & 0xffff) as f32 / 65536.0;
         let y = p.size - z;
         let id = hash(f.id as i32, (f.id >> 16) as i32, self.seed ^ 0x77);
@@ -295,27 +304,24 @@ impl<'a> Country<'a> {
             let t = p.untiled(near(&self.samples.meadow[0], 256.0, p.mpp), x / 256.0, y / 256.0, self.seed ^ 0x80);
             std::array::from_fn(|c| GRASS[c] * t[c] * 0.92)
         } else {
-            let kinds = crops(name);
+            let kinds = crops(s.look, name);
             let k = kinds[((id.rotate_left(11) & 0xffff) as usize * kinds.len()) >> 16];
-            let s = &self.samples.fields[k];
+            let piece = &self.samples.fields[k];
             let ground = if k == BARE { SOIL } else { GRASS };
-            // Directions on the map turned to those of the picture, which runs down.
-            let (cos, sin) = (f.along[0], -f.along[1]);
-            let (dx, dy) = (x - f.middle[0], f.middle[1] - z);
-            let (u, v) = (dx * cos + dy * sin, dy * cos - dx * sin);
+            let [u, v] = if unit(id.rotate_left(5)) < s.turned { [f.rows[1], f.rows[0]] } else { f.rows };
             // Laid mirrored beside itself, so that a large field has no seam.
             let fold = |v: f32| { let v = (v / ROWS as f32 + 0.5).rem_euclid(2.0); (if v > 1.0 { 2.0 - v } else { v }).clamp(0.01, 0.99) };
             // Strips of a pass or two of the machine, lighter and darker.
-            let strips = 1.0 + self.noise.fbm(u / 160.0 + unit(id) * 91.0, v / 13.0, 3, 0.6, 2.2) * 0.22;
-            let t = near(&s.mips, ROWS as f32, p.mpp).at(fold(u), fold(v));
-            let light = (0.9 + 0.2 * unit(id.rotate_left(3))) * strips;
-            std::array::from_fn(|c| ground[c] * s.tint[c] * t[c].max(0.15) * light)
+            let strips = 1.0 + self.noise.fbm(u / 160.0 + unit(id) * 91.0, v / 13.0, 3, 0.6, 2.2) * 0.22 * s.rows;
+            let t = near(&piece.mips, ROWS as f32, p.mpp).at(fold(u), fold(v));
+            let light = (1.0 + (unit(id.rotate_left(3)) - 0.5) * 0.2 * s.variety).max(0.2) * strips;
+            std::array::from_fn(|c| ground[c] * piece.tint[c] * (1.0 + (t[c] - 1.0) * s.rows).max(0.15) * light)
         };
         let soft = |w: f32, b: f32| (1.0 - (f.border_m - w) / b).clamp(0.0, 1.0);
         let kind = unit(hash(f.border as i32, 7, self.seed ^ 0x1d9e));
-        let k = if kind < hedges * 0.5 {
+        let k = if kind < hedges {
             1.0 - 0.42 * soft(3.0 + rough * 5.0, 2.5)
-        } else if kind < hedges {
+        } else if kind < hedges + tracks {
             1.0 + 0.38 * soft(1.2 + rough * 0.5, 1.2) - 0.14 * soft(4.5 + rough * 2.0, 2.5)
         } else {
             1.0 - 0.16 * soft(0.8 + rough, 1.6)

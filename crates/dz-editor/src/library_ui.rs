@@ -1135,33 +1135,74 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 ui.checkbox(&mut g.mask, t("Surface mask"));
                 ui.checkbox(&mut g.satellite, t("Satellite image")).on_hover_text(t("Paints the fields as the satellite image of Chernarus shows them, with their rows, hedges and tracks. The project needs a satellite image."));
             });
-            ui.label(t("Surfaces of the strips"));
-            for n in &cx.layers {
-                let mut on = g.surfaces.contains(n);
-                if ui.checkbox(&mut on, n).changed() {
-                    if on { g.surfaces.push(n.clone()); } else { g.surfaces.retain(|l| l != n); }
+            ui.label(t("Ready layouts"));
+            ui.horizontal_wrapped(|ui| {
+                for (i, n) in dz_core::landscape::FIELD_STYLES.iter().enumerate() {
+                    if ui.small_button(t(n)).clicked() { g.set_style(i); }
                 }
-            }
-            if g.surfaces.is_empty() { ui.weak(t("None chosen: layers named like fields are used.")); }
-            layer_pick(ui, "field_balk", t("Balk surface"), &mut g.balk, &cx.layers, &cx.layer_pics);
-            range_row(ui, t("Strip width m"), &mut g.min_width, &mut g.max_width, 4.0..=1000.0, 0.5);
-            range_row(ui, t("Field length m"), &mut g.min_length, &mut g.max_length, 0.0..=2000.0, 1.0);
-            ui.weak(t("Strips are cut across into fields of this length. 0 leaves them whole."));
-            number(ui, t("Balk width m"), &mut g.balk_width, 0.0..=12.0);
-            let mut fixed = g.angle.is_some();
-            ui.checkbox(&mut fixed, t("Strips in one direction")).on_hover_text(t("Off: the strips of each field follow its longest side."));
-            match (fixed, g.angle) {
-                (true, None) => g.angle = Some(0.0),
-                (false, Some(_)) => g.angle = None,
-                _ => {}
-            }
-            if let Some(a) = &mut g.angle { number(ui, t("Direction °"), a, 0.0..=180.0); }
+            });
+            let hinted = |ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeInclusive<f32>, hint: String| {
+                row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, range)).on_hover_text(hint); });
+            };
+            group(ui, "field_size", t("Number and size"), true, |ui| {
+                row(ui, &t("Number of fields"), |ui| { ui.add(egui::DragValue::new(&mut g.count).range(0..=2000)).on_hover_text(t("About how many fields each polygon is cut into; the sizes below then only give their shape. 0 goes by the sizes.")); });
+                hinted(ui, t("Share of fields made"), &mut g.amount, 0.0..=1.0, t("1 makes all of them; less leaves some of the ground between them as it is."));
+                range_row(ui, t("Strip width m"), &mut g.min_width, &mut g.max_width, 4.0..=1000.0, 0.5);
+                range_row(ui, t("Field length m"), &mut g.min_length, &mut g.max_length, 0.0..=2000.0, 1.0);
+                ui.weak(t("Strips are cut across into fields of this length. 0 leaves them whole."));
+                number(ui, t("Balk width m"), &mut g.balk_width, 0.0..=12.0);
+                hinted(ui, t("Steepest slope °"), &mut g.max_slope, 0.0..=45.0, t("Fields on steeper ground are left out. 0 makes them everywhere."));
+            });
+            group(ui, "field_shape", t("Direction and shape"), true, |ui| {
+                let mut way = if g.angle.is_some() { 2 } else { g.contour as usize };
+                row(ui, &t("Strips run"), |ui| {
+                    let ways = [
+                        (t("Longest side"), t("Along the longest side of each polygon.")),
+                        (t("Contours"), t("Across the slope of each polygon, as fields on hills lie. On flat ground along the longest side.")),
+                        (t("Fixed"), t("In one direction in every polygon.")),
+                    ];
+                    let before = way;
+                    egui::ComboBox::from_id_salt("field_way").selected_text(&ways[way].0).show_ui(ui, |ui| {
+                        for (i, (n, hint)) in ways.iter().enumerate() { ui.selectable_value(&mut way, i, n).on_hover_text(hint); }
+                    });
+                    if way != before {
+                        g.contour = way == 1;
+                        g.angle = (way == 2).then(|| g.angle.unwrap_or(0.0));
+                    }
+                });
+                if let Some(a) = &mut g.angle { number(ui, t("Direction °"), a, 0.0..=180.0); }
+                hinted(ui, t("Bend"), &mut g.bend, -1.0..=1.0, t("The strips curve to one side or the other. 0 is straight."));
+                hinted(ui, t("Uneven borders"), &mut g.uneven, 0.0..=1.0, t("How much the borders wander, as those of old fields do."));
+                hinted(ui, t("Slant of the ends °"), &mut g.slant, -60.0..=60.0, t("How far the short sides of the fields lean."));
+            });
             if g.satellite {
                 group(ui, "field_satellite", t("Satellite"), true, |ui| {
-                    number(ui, t("Hedges and tracks"), &mut g.hedges, 0.0..=1.0);
-                    row(ui, &t("Brightness"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.brightness, 0.3..=4.0)).on_hover_text(t("1 is as dark as the satellite of Chernarus. Use about 2 on a satellite painted with Colours or Textures.")); });
+                    row(ui, &t("Crops"), |ui| {
+                        use dz_core::satgen::FieldLook as Look;
+                        let all = [(Look::Surface, t("By the surface")), (Look::Mixed, t("Mixed")), (Look::Green, t("Green")), (Look::Ripe, t("Ripe")), (Look::Mown, t("Mown")), (Look::Ploughed, t("Ploughed"))];
+                        let now = all.iter().find(|a| a.0 == g.look).map(|a| a.1.clone()).unwrap_or_default();
+                        egui::ComboBox::from_id_salt("field_look").selected_text(now).show_ui(ui, |ui| {
+                            for (l, n) in all { ui.selectable_value(&mut g.look, l, n); }
+                        });
+                    });
+                    hinted(ui, t("Rows"), &mut g.rows, 0.0..=2.0, t("How strongly the marks of mowing and ploughing show."));
+                    hinted(ui, t("Worked across"), &mut g.turned, 0.0..=1.0, t("Share of the fields whose rows run across the strip."));
+                    hinted(ui, t("Difference between fields"), &mut g.variety, 0.0..=4.0, t("How much lighter or darker one field is than another."));
+                    hinted(ui, t("Borders with a hedge"), &mut g.hedges, 0.0..=1.0, t("Share of the borders. Hedges are drawn on the satellite only."));
+                    hinted(ui, t("Borders with a track"), &mut g.tracks, 0.0..=1.0, t("Share of the borders. Tracks are drawn on the satellite only."));
+                    hinted(ui, t("Brightness"), &mut g.brightness, 0.3..=4.0, t("1 is as dark as the satellite of Chernarus. Use about 2 on a satellite painted with Colours or Textures."));
                 });
             }
+            group(ui, "field_surfaces", t("Surfaces of the strips"), false, |ui| {
+                for n in &cx.layers {
+                    let mut on = g.surfaces.contains(n);
+                    if ui.checkbox(&mut on, n).changed() {
+                        if on { g.surfaces.push(n.clone()); } else { g.surfaces.retain(|l| l != n); }
+                    }
+                }
+                if g.surfaces.is_empty() { ui.weak(t("None chosen: layers named like fields are used.")); }
+                layer_pick(ui, "field_balk", t("Balk surface"), &mut g.balk, &cx.layers, &cx.layer_pics);
+            });
             group(ui, "hay_bales", t("Hay bales"), false, |ui| {
                 number(ui, t("Per hectare"), &mut g.density, 0.0..=20.0);
                 objects_ui(ui, &mut g.objects, cx);

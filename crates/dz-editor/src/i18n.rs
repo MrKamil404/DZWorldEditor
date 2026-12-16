@@ -197,6 +197,7 @@ mod tests {
         let names = dz_core::real_terrain::SHAPE_CLASSES.iter().map(|c| c.name)
             .chain(dz_core::satgen::NATURAL_NAMES)
             .chain(dz_core::satgen::CLASS_NAMES)
+            .chain(dz_core::landscape::FIELD_STYLES)
             .chain(dz_core::library::BUILT_IN_OBJECT_CATEGORIES.iter().copied())
             .chain(built_in_objs.iter().map(|p| p.name.as_str()))
             .chain(built_in_pfs.iter().map(|p| p.name.as_str()))

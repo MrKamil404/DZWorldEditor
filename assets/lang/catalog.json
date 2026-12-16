@@ -7649,11 +7649,6 @@
   "pl": "Wyłączone uruchamia ekonomię serwera od nowa.",
   "ru": "«Выкл.» запускает экономику сервера заново."
  },
- "Off: the strips of each field follow its longest side.": {
-  "de": "Aus: Die Streifen jedes Feldes folgen seiner längsten Seite.",
-  "pl": "Wyłączone: pasy każdego pola biegną wzdłuż jego najdłuższego boku.",
-  "ru": "Выкл.: полосы каждого поля идут вдоль его длинной стороны."
- },
  "Offset": {
   "de": "Versatz",
   "pl": "Przesunięcie",
@@ -10583,11 +10578,6 @@
   "de": "Streifenbreite m",
   "pl": "Szerokość pasa m",
   "ru": "Ширина полосы, м"
- },
- "Strips in one direction": {
-  "de": "Streifen in einer Richtung",
-  "pl": "Pasy w jednym kierunku",
-  "ru": "Полосы в одном направлении"
  },
  "Strokes go into a mask modifier, which can be hidden, erased from or deleted, and which merges cleanly in team work when each person paints in their own. Off: strokes go straight onto the mask, under the modifiers.": {
   "de": "Striche gehen in einen Maskenmodifikator, der ausgeblendet, teilweise gelöscht oder entfernt werden kann und sich in der Teamarbeit sauber zusammenführen lässt, wenn jede Person in ihrem eigenen malt. Aus: Striche gehen direkt auf die Maske, unter die Modifikatoren.",
@@ -21009,11 +20999,6 @@
   "de": "Die Streifen werden quer in Felder dieser Länge geteilt. 0 lässt sie ganz.",
   "ru": "Полосы делятся поперёк на поля такой длины. 0 оставляет их целыми."
  },
- "Hedges and tracks": {
-  "pl": "Żywopłoty i drogi polne",
-  "de": "Hecken und Feldwege",
-  "ru": "Изгороди и полевые дороги"
- },
  "1 is as dark as the satellite of Chernarus. Use about 2 on a satellite painted with Colours or Textures.": {
   "pl": "1 to ciemność satelity Chernarusa. Na satelicie malowanej Kolorami lub Teksturami użyj około 2.",
   "de": "1 ist so dunkel wie das Satellitenbild von Chernarus. Auf einem mit Farben oder Texturen gemalten Bild etwa 2 nehmen.",
@@ -21023,5 +21008,200 @@
   "pl": "Projekt nie ma jeszcze satelity, więc pola nie zostały na niej namalowane. Zrób ją w narzędziu Satelita i wygeneruj ponownie.",
   "de": "Das Projekt hat noch kein Satellitenbild, deshalb wurden die Felder nicht hineingemalt. Erstelle eines im Werkzeug Satellit und generiere erneut.",
   "ru": "В проекте ещё нет спутникового снимка, поэтому поля на нём не нарисованы. Создайте его в инструменте «Спутник» и запустите генератор снова."
+ },
+ "Ready layouts": {
+  "pl": "Gotowe układy",
+  "de": "Fertige Anordnungen",
+  "ru": "Готовые схемы"
+ },
+ "Narrow strips": {
+  "pl": "Wąskie pasy",
+  "de": "Schmale Streifen",
+  "ru": "Узкие полосы"
+ },
+ "Large fields": {
+  "pl": "Duże pola",
+  "de": "Große Felder",
+  "ru": "Большие поля"
+ },
+ "Patchwork": {
+  "pl": "Mozaika",
+  "de": "Flickenteppich",
+  "ru": "Лоскутные поля"
+ },
+ "Terraces on a slope": {
+  "pl": "Tarasy na zboczu",
+  "de": "Terrassen am Hang",
+  "ru": "Террасы на склоне"
+ },
+ "Number and size": {
+  "pl": "Liczba i wielkość",
+  "de": "Anzahl und Größe",
+  "ru": "Количество и размер"
+ },
+ "Number of fields": {
+  "pl": "Liczba pól",
+  "de": "Anzahl der Felder",
+  "ru": "Количество полей"
+ },
+ "About how many fields each polygon is cut into; the sizes below then only give their shape. 0 goes by the sizes.": {
+  "pl": "Na mniej więcej tyle pól dzielony jest każdy wielokąt; rozmiary poniżej określają wtedy tylko proporcje. 0 trzyma się rozmiarów.",
+  "de": "In etwa so viele Felder wird jedes Polygon geteilt; die Größen darunter geben dann nur die Form vor. 0 richtet sich nach den Größen.",
+  "ru": "Примерно на столько полей делится каждый многоугольник; размеры ниже тогда задают только пропорции. 0 — по размерам."
+ },
+ "Share of fields made": {
+  "pl": "Ile z nich zrobić",
+  "de": "Anteil der angelegten Felder",
+  "ru": "Доля создаваемых полей"
+ },
+ "1 makes all of them; less leaves some of the ground between them as it is.": {
+  "pl": "1 robi wszystkie; mniej zostawia część terenu między nimi bez zmian.",
+  "de": "1 legt alle an; weniger lässt einen Teil des Bodens dazwischen, wie er ist.",
+  "ru": "1 создаёт все; меньше — часть земли между ними остаётся как есть."
+ },
+ "Steepest slope °": {
+  "pl": "Największe nachylenie °",
+  "de": "Steilster Hang °",
+  "ru": "Наибольший уклон °"
+ },
+ "Fields on steeper ground are left out. 0 makes them everywhere.": {
+  "pl": "Pola na bardziej stromym terenie są pomijane. 0 robi je wszędzie.",
+  "de": "Felder auf steilerem Gelände werden ausgelassen. 0 legt sie überall an.",
+  "ru": "Поля на более крутых склонах пропускаются. 0 — создавать везде."
+ },
+ "Direction and shape": {
+  "pl": "Kierunek i kształt",
+  "de": "Richtung und Form",
+  "ru": "Направление и форма"
+ },
+ "Strips run": {
+  "pl": "Pasy biegną",
+  "de": "Streifen verlaufen",
+  "ru": "Полосы идут"
+ },
+ "Longest side": {
+  "pl": "Najdłuższy bok",
+  "de": "Längste Seite",
+  "ru": "Длинная сторона"
+ },
+ "Along the longest side of each polygon.": {
+  "pl": "Wzdłuż najdłuższego boku każdego wielokąta.",
+  "de": "Entlang der längsten Seite jedes Polygons.",
+  "ru": "Вдоль самой длинной стороны каждого многоугольника."
+ },
+ "Contours": {
+  "pl": "Poziomice",
+  "de": "Höhenlinien",
+  "ru": "Горизонтали"
+ },
+ "Across the slope of each polygon, as fields on hills lie. On flat ground along the longest side.": {
+  "pl": "W poprzek zbocza, jak pola na wzgórzach. Na płaskim terenie wzdłuż najdłuższego boku.",
+  "de": "Quer zum Hang, wie Felder auf Hügeln liegen. Auf flachem Boden entlang der längsten Seite.",
+  "ru": "Поперёк склона, как лежат поля на холмах. На ровном месте — вдоль самой длинной стороны."
+ },
+ "In one direction in every polygon.": {
+  "pl": "W jednym kierunku w każdym wielokącie.",
+  "de": "In jedem Polygon in dieselbe Richtung.",
+  "ru": "В одном направлении в каждом многоугольнике."
+ },
+ "The strips curve to one side or the other. 0 is straight.": {
+  "pl": "Pasy wyginają się w jedną lub drugą stronę. 0 to proste.",
+  "de": "Die Streifen krümmen sich zur einen oder anderen Seite. 0 ist gerade.",
+  "ru": "Полосы изгибаются в ту или другую сторону. 0 — прямо."
+ },
+ "Uneven borders": {
+  "pl": "Nierówne granice",
+  "de": "Ungleichmäßige Grenzen",
+  "ru": "Неровные границы"
+ },
+ "How much the borders wander, as those of old fields do.": {
+  "pl": "Jak bardzo granice falują, jak na starych polach.",
+  "de": "Wie stark die Grenzen schwanken, wie bei alten Feldern.",
+  "ru": "Насколько границы петляют, как у старых полей."
+ },
+ "Slant of the ends °": {
+  "pl": "Skos końców °",
+  "de": "Schräge der Enden °",
+  "ru": "Скос концов °"
+ },
+ "How far the short sides of the fields lean.": {
+  "pl": "Jak mocno pochylone są krótkie boki pól.",
+  "de": "Wie stark die kurzen Seiten der Felder geneigt sind.",
+  "ru": "Насколько наклонены короткие стороны полей."
+ },
+ "Crops": {
+  "pl": "Uprawy",
+  "de": "Bewuchs",
+  "ru": "Посевы"
+ },
+ "By the surface": {
+  "pl": "Według nawierzchni",
+  "de": "Nach der Oberfläche",
+  "ru": "По поверхности"
+ },
+ "Ripe": {
+  "pl": "Dojrzałe",
+  "de": "Reif",
+  "ru": "Спелые"
+ },
+ "Mown": {
+  "pl": "Skoszone",
+  "de": "Gemäht",
+  "ru": "Скошенные"
+ },
+ "Ploughed": {
+  "pl": "Zaorane",
+  "de": "Gepflügt",
+  "ru": "Вспаханные"
+ },
+ "Rows": {
+  "pl": "Rzędy",
+  "de": "Reihen",
+  "ru": "Ряды"
+ },
+ "How strongly the marks of mowing and ploughing show.": {
+  "pl": "Jak mocno widać ślady koszenia i orki.",
+  "de": "Wie deutlich die Spuren von Mähen und Pflügen zu sehen sind.",
+  "ru": "Насколько видны следы косьбы и вспашки."
+ },
+ "Worked across": {
+  "pl": "Uprawiane w poprzek",
+  "de": "Quer bearbeitet",
+  "ru": "Обработаны поперёк"
+ },
+ "Share of the fields whose rows run across the strip.": {
+  "pl": "Część pól, na których rzędy biegną w poprzek pasa.",
+  "de": "Anteil der Felder, deren Reihen quer zum Streifen laufen.",
+  "ru": "Доля полей, ряды которых идут поперёк полосы."
+ },
+ "Difference between fields": {
+  "pl": "Różnice między polami",
+  "de": "Unterschied zwischen Feldern",
+  "ru": "Различие между полями"
+ },
+ "How much lighter or darker one field is than another.": {
+  "pl": "O ile jaśniejsze lub ciemniejsze są pola względem siebie.",
+  "de": "Wie viel heller oder dunkler ein Feld als das andere ist.",
+  "ru": "Насколько одно поле светлее или темнее другого."
+ },
+ "Borders with a hedge": {
+  "pl": "Granice z żywopłotem",
+  "de": "Grenzen mit Hecke",
+  "ru": "Границы с изгородью"
+ },
+ "Share of the borders. Hedges are drawn on the satellite only.": {
+  "pl": "Część granic. Żywopłoty są tylko na satelicie.",
+  "de": "Anteil der Grenzen. Hecken gibt es nur auf dem Satellitenbild.",
+  "ru": "Доля границ. Изгороди рисуются только на снимке."
+ },
+ "Borders with a track": {
+  "pl": "Granice z drogą polną",
+  "de": "Grenzen mit Feldweg",
+  "ru": "Границы с полевой дорогой"
+ },
+ "Share of the borders. Tracks are drawn on the satellite only.": {
+  "pl": "Część granic. Drogi polne są tylko na satelicie.",
+  "de": "Anteil der Grenzen. Feldwege gibt es nur auf dem Satellitenbild.",
+  "ru": "Доля границ. Полевые дороги рисуются только на снимке."
  }
 }

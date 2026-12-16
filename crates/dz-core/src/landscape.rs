@@ -9,7 +9,7 @@ use crate::library::ObjectSet;
 use crate::modules::{Picker, Spacing};
 use crate::noise::Perlin;
 use crate::objects::Obj;
-use crate::satgen::Plot;
+use crate::satgen::{FieldLook, Plot};
 use crate::shapes::PolygonIndex;
 use crate::terrain::Heightmap;
 use crate::world::World;
@@ -18,7 +18,7 @@ use anyhow::Result;
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The surface layer called `name`, or else the first whose name holds one of `guesses`.
 pub fn find_layer(w: &World, name: &str, guesses: &[&str]) -> Option<u8> {
@@ -291,9 +291,25 @@ pub struct FieldGen {
     pub min_length: f32,
     #[serde(default)]
     pub max_length: f32,
+    /// How many fields a polygon is cut into, about; the sizes above then only give their shape.
+    /// 0 goes by the sizes.
+    pub count: u32,
+    /// Share of them that is made, 0 to 1; the rest of the ground stays as it is.
+    pub amount: f32,
+    /// Ground steeper than this is left out, in degrees; 0 takes any.
+    pub max_slope: f32,
     /// Direction of the strips in degrees from north; `None` follows the longest side of each
-    /// field.
+    /// polygon, or its slope.
     pub angle: Option<f32>,
+    /// Without a direction: the strips run across the slope, along its contours.
+    pub contour: bool,
+    /// How far the strips bend to one side (below 0 to the other), -1 to 1.
+    pub bend: f32,
+    /// How uneven the borders are, 0 to 1; straight in generators saved before 0.9.0.
+    #[serde(default)]
+    pub uneven: f32,
+    /// How far the ends of the fields lean, in degrees.
+    pub slant: f32,
     /// Hay bales and the like, per hectare, laid along the strips.
     pub objects: ObjectSet,
     pub density: f32,
@@ -305,15 +321,40 @@ pub struct FieldGen {
     pub satellite: bool,
     /// 1 is as dark as the satellite of Chernarus.
     pub brightness: f32,
-    /// Share of the borders drawn on the satellite with a hedge or a track, 0 to 1.
+    /// The rest is for the satellite alone, see [`crate::satgen::FieldPaint`].
+    pub look: FieldLook,
+    pub rows: f32,
+    pub variety: f32,
+    pub turned: f32,
     pub hedges: f32,
+    pub tracks: f32,
     pub seed: u64,
 }
 
 impl Default for FieldGen {
     fn default() -> Self {
         let bales = vec![("dz\\structures\\industrial\\misc\\misc_haybale.p3d".to_string(), 3.0), ("dz\\structures\\industrial\\misc\\misc_haybale_decayed.p3d".to_string(), 1.0)];
-        Self { surfaces: Vec::new(), balk: String::new(), min_width: 60.0, max_width: 180.0, balk_width: 2.5, min_length: 150.0, max_length: 400.0, angle: None, objects: ObjectSet { models: bales, scale_min: 0.95, scale_max: 1.05, random_yaw: false, align: true, ..Default::default() }, density: 1.5, mask: true, satellite: true, brightness: 1.0, hedges: 0.4, seed: 1 }
+        Self { surfaces: Vec::new(), balk: String::new(), min_width: 60.0, max_width: 180.0, balk_width: 2.5, min_length: 150.0, max_length: 400.0, count: 0, amount: 1.0, max_slope: 0.0, angle: None, contour: false, bend: 0.0, uneven: 0.2, slant: 0.0, objects: ObjectSet { models: bales, scale_min: 0.95, scale_max: 1.05, random_yaw: false, align: true, ..Default::default() }, density: 1.5, mask: true, satellite: true, brightness: 1.0, look: FieldLook::Surface, rows: 1.0, variety: 1.0, turned: 0.15, hedges: 0.2, tracks: 0.2, seed: 1 }
+    }
+}
+
+/// Ready layouts of fields, by name.
+pub const FIELD_STYLES: [&str; 5] = ["Chernarus", "Narrow strips", "Large fields", "Patchwork", "Terraces on a slope"];
+
+impl FieldGen {
+    /// Takes the layout of one of [`FIELD_STYLES`]; the surfaces, bales, number of fields and
+    /// seed stay.
+    pub fn set_style(&mut self, style: usize) {
+        let usual = Self::default();
+        let keep = std::mem::take(self);
+        *self = Self { surfaces: keep.surfaces, balk: keep.balk, objects: keep.objects, density: keep.density, mask: keep.mask, satellite: keep.satellite, brightness: keep.brightness, count: keep.count, amount: keep.amount, max_slope: keep.max_slope, seed: keep.seed, ..usual };
+        match style {
+            1 => (self.min_width, self.max_width, self.min_length, self.max_length, self.balk_width, self.turned, self.hedges, self.tracks, self.bend, self.variety) = (12.0, 35.0, 0.0, 0.0, 1.5, 0.0, 0.05, 0.1, 0.2, 1.5),
+            2 => (self.min_width, self.max_width, self.min_length, self.max_length, self.balk_width, self.hedges, self.tracks, self.uneven) = (200.0, 400.0, 400.0, 900.0, 4.0, 0.15, 0.35, 0.1),
+            3 => (self.min_width, self.max_width, self.min_length, self.max_length, self.turned, self.hedges, self.uneven, self.slant, self.variety, self.look) = (50.0, 110.0, 60.0, 160.0, 0.45, 0.35, 0.6, 12.0, 1.6, FieldLook::Mixed),
+            4 => (self.min_width, self.max_width, self.min_length, self.max_length, self.contour, self.balk_width, self.turned, self.hedges, self.uneven) = (15.0, 40.0, 120.0, 350.0, true, 4.0, 0.0, 0.5, 0.5),
+            _ => {}
+        }
     }
 }
 
@@ -329,16 +370,144 @@ struct Strips {
     /// Where the strips start and end along them, and a number of its own for what is random.
     reach: [f32; 2],
     id: u32,
+    warp: Warp,
+    /// Fields that are not made, as strip and place in it.
+    off: HashSet<(usize, usize)>,
+}
+
+/// How the strips bend: what is added to the straight distances across and along them.
+struct Warp {
+    /// Middle of the polygon across and along the strips, and half its length along them.
+    middle: [f32; 2],
+    half: f32,
+    bend: f32,
+    slant: f32,
+    /// Metres the borders wander, over waves of a length.
+    uneven: f32,
+    wave: f32,
+    noise: Perlin,
+}
+
+impl Warp {
+    fn none(&self) -> bool {
+        self.bend == 0.0 && self.slant == 0.0 && self.uneven == 0.0
+    }
+    /// Distances across and along the strips, as they bend.
+    fn at(&self, x: f32, z: f32, u: f32, t: f32) -> (f32, f32) {
+        if self.none() {
+            return (u, t);
+        }
+        let s = (t - self.middle[1]) / self.half;
+        let (mut a, mut b) = (u - self.bend * self.half * 0.5 * s * s, t + self.slant * (u - self.middle[0]));
+        if self.uneven > 0.0 {
+            a += self.noise.fbm(x / self.wave, z / self.wave, 3, 0.45, 2.0) * self.uneven;
+            b += self.noise.fbm(z / self.wave + 31.7, x / self.wave - 11.3, 3, 0.45, 2.0) * self.uneven;
+        }
+        (a, b)
+    }
+}
+
+/// The direction (from north, in radians) across the slope of a polygon; `None` on flat ground.
+fn contour_of(w: &World, ring: &[[f32; 2]]) -> Option<f32> {
+    let b = bounds_of(ring);
+    let (mut along, mut cross, mut n) = (0.0f32, 0.0f32, 0);
+    for j in 0..24 {
+        for i in 0..24 {
+            let (x, z) = (b[0] + (i as f32 + 0.5) / 24.0 * (b[2] - b[0]), b[1] + (j as f32 + 0.5) / 24.0 * (b[3] - b[1]));
+            if crate::shapes::point_in_polygon(ring, x, z) {
+                let g = w.height.normal(x, z);
+                along += g[2] * g[2] - g[0] * g[0];
+                cross += 2.0 * g[0] * g[2];
+                n += 1;
+            }
+        }
+    }
+    (n > 0 && along.hypot(cross) / n as f32 > 1e-4).then(|| cross.atan2(along) * 0.5 + std::f32::consts::FRAC_PI_2)
+}
+
+/// West, south, east and north end.
+fn bounds_of(ring: &[[f32; 2]]) -> [f32; 4] {
+    ring.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])])
+}
+
+/// Spreads the bits of a number.
+fn mixed(v: u32) -> u32 {
+    let v = (v ^ (v >> 15)).wrapping_mul(0x2C1B_3C6D);
+    let v = (v ^ (v >> 12)).wrapping_mul(0x297A_2D39);
+    v ^ (v >> 15)
 }
 
 impl Strips {
-    fn new(ring: &[[f32; 2]], g: &FieldGen, layers: &[u8], rng: &mut StdRng) -> Option<Self> {
+    fn new(w: &World, ring: &[[f32; 2]], g: &FieldGen, layers: &[u8], rng: &mut StdRng) -> Option<Self> {
+        let mut made = if g.count == 0 { Self::cut(w, ring, g, layers, 1.0, rng)? } else {
+            // The size is tried until the number fits.
+            let (start, mut scale) = (rng.clone(), 1.0f32);
+            let mut best: Option<(usize, Self, StdRng)> = None;
+            for _ in 0..16 {
+                let mut r = start.clone();
+                let s = Self::cut(w, ring, g, layers, scale, &mut r)?;
+                let n = s.inside().len().max(1);
+                let miss = n.abs_diff(g.count as usize);
+                if best.as_ref().is_none_or(|b| miss < b.0) { best = Some((miss, s, r)); }
+                if miss == 0 { break; }
+                let k = n as f32 / g.count as f32;
+                scale = (scale * if g.max_length > 0.0 { k.sqrt() } else { k }).clamp(0.02, 200.0);
+            }
+            let (_, s, r) = best?;
+            *rng = r;
+            s
+        };
+        if g.amount < 1.0 || g.max_slope > 0.0 {
+            let mut all = made.inside();
+            if g.max_slope > 0.0 {
+                all.retain(|(key, sum, n)| {
+                    let steep = w.height.slope(sum[0] / *n as f32, sum[1] / *n as f32) > g.max_slope;
+                    if steep { made.off.insert(*key); }
+                    !steep
+                });
+            }
+            all.sort_by_key(|(key, ..)| mixed(made.name(key.0, key.1) ^ g.seed as u32));
+            let amount = g.amount.clamp(0.0, 1.0);
+            let keep = ((all.len() as f32 * amount).round() as usize).max((amount > 0.0) as usize);
+            made.off.extend(all.iter().skip(keep).map(|a| a.0));
+        }
+        Some(made)
+    }
+
+    /// The fields that lie in the polygon, without slivers: their strip and place in it, with
+    /// the sum of the points looked at in them and how many these were.
+    #[allow(clippy::type_complexity)]
+    fn inside(&self) -> Vec<((usize, usize), [f32; 2], u32)> {
+        let b = bounds_of(&self.ring);
+        let step = ((b[2] - b[0]).max(b[3] - b[1]) / 220.0).max(0.5);
+        let mut found: std::collections::BTreeMap<(usize, usize), ([f32; 2], u32)> = Default::default();
+        let mut z = b[1] + step * 0.5;
+        while z < b[3] {
+            let mut x = b[0] + step * 0.5;
+            while x < b[2] {
+                if crate::shapes::point_in_polygon(&self.ring, x, z) {
+                    let (_, _, k, j) = self.place(x, z);
+                    let f = found.entry((k, j)).or_default();
+                    f.0 = [f.0[0] + x, f.0[1] + z];
+                    f.1 += 1;
+                }
+                x += step;
+            }
+            z += step;
+        }
+        let mean = found.values().map(|f| f.1).sum::<u32>() as f32 / found.len().max(1) as f32;
+        found.into_iter().filter(|(_, f)| f.1 as f32 > mean * 0.12).map(|(k, f)| (k, f.0, f.1)).collect()
+    }
+
+    /// Cuts a polygon, with the sizes of the settings times `scale`.
+    fn cut(w: &World, ring: &[[f32; 2]], g: &FieldGen, layers: &[u8], scale: f32, rng: &mut StdRng) -> Option<Self> {
         if ring.len() < 3 || layers.is_empty() {
             return None;
         }
-        let angle = match g.angle {
-            Some(a) => a.to_radians(),
-            None => {
+        let angle = match (g.angle, g.contour.then(|| contour_of(w, ring)).flatten()) {
+            (Some(a), _) => a.to_radians(),
+            (None, Some(a)) => a,
+            (None, None) => {
                 // The longest side.
                 let mut best = (0.0, 0.0);
                 for k in 0..ring.len() {
@@ -353,20 +522,38 @@ impl Strips {
         };
         let along = [angle.sin(), angle.cos()];
         let across = [along[1], -along[0]];
-        let us: Vec<f32> = ring.iter().map(|p| p[0] * across[0] + p[1] * across[1]).collect();
-        let (start, end) = us.iter().fold((f32::MAX, f32::MIN), |a, v| (a.0.min(*v), a.1.max(*v)));
-        let reach = ring.iter().map(|p| p[0] * along[0] + p[1] * along[1]).fold([f32::MAX, f32::MIN], |a, v| [a[0].min(v), a[1].max(v)]);
+        let straight = |p: [f32; 2]| (p[0] * across[0] + p[1] * across[1], p[0] * along[0] + p[1] * along[1]);
+        let span = |points: &mut dyn Iterator<Item = (f32, f32)>| points.fold([f32::MAX, f32::MIN, f32::MAX, f32::MIN], |a, v| [a[0].min(v.0), a[1].max(v.0), a[2].min(v.1), a[3].max(v.1)]);
+        let raw = span(&mut ring.iter().map(|p| straight(*p)));
+        let width = (g.min_width.max(1.0) + g.max_width.max(g.min_width.max(1.0))) * 0.5 * scale;
+        let warp = Warp {
+            middle: [(raw[0] + raw[1]) * 0.5, (raw[2] + raw[3]) * 0.5],
+            half: ((raw[3] - raw[2]) * 0.5).max(1.0),
+            bend: g.bend.clamp(-1.0, 1.0),
+            slant: g.slant.clamp(-60.0, 60.0).to_radians().tan(),
+            uneven: g.uneven.clamp(0.0, 1.0) * width * 0.6,
+            wave: width * 3.0,
+            noise: Perlin::new(g.seed ^ 0xf1e1d),
+        };
+        // Bent, the far points need not be corners any more.
+        let [start, end, near, far] = if warp.none() { raw } else {
+            span(&mut (0..ring.len()).flat_map(|k| {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                (0..32).map(move |i| { let s = i as f32 / 32.0; [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s] })
+            }).map(|p| { let (u, t) = straight(p); warp.at(p[0], p[1], u, t) }))
+        };
+        let reach = [near, far];
         // From a row of its own, so that strips without cuts stay as they were made before.
         let id = (ring[0][0] * 7.3) as i32 as u32 ^ ((ring[0][1] * 5.1) as i32 as u32).rotate_left(16);
         let mut cuts = StdRng::seed_from_u64(g.seed ^ 0xc075 ^ id as u64);
         let mut edges = Vec::new();
         let mut u = start;
         while u < end {
-            u += rng.gen_range(g.min_width.max(1.0)..=g.max_width.max(g.min_width.max(1.0) + 0.01));
+            u += rng.gen_range(g.min_width.max(1.0)..=g.max_width.max(g.min_width.max(1.0) + 0.01)) * scale;
             let mut surface = layers[rng.gen_range(0..layers.len())];
             let mut fields = Vec::new();
             if g.max_length > 0.0 {
-                let (lo, hi) = (g.min_length.max(10.0), g.max_length.max(g.min_length.max(10.0) + 0.01));
+                let (lo, hi) = (g.min_length.max(10.0) * scale, g.max_length.max(g.min_length.max(10.0) + 0.01) * scale);
                 // The first one is cut short, so that the ends do not line up.
                 let mut t = reach[0] + cuts.gen_range(lo * 0.3..=hi);
                 // No short rest is left at the far end.
@@ -379,7 +566,7 @@ impl Strips {
             fields.push((f32::MAX, surface));
             edges.push((u, fields));
         }
-        Some(Strips { ring: ring.to_vec(), along, across, start, edges, reach, id })
+        Some(Strips { ring: ring.to_vec(), along, across, start, edges, reach, id, warp, off: HashSet::new() })
     }
     /// The field at a point: its surface, and how far it is from the nearest border with
     /// another one.
@@ -390,14 +577,11 @@ impl Strips {
     /// The same with what its picture needs; the edge of the polygon counts as a border only in
     /// `edge_m`, which is left for [`Self::plot_to_edge`].
     fn plot(&self, x: f32, z: f32) -> Plot {
-        let u = x * self.across[0] + z * self.across[1];
-        let k = self.edges.partition_point(|e| e.0 < u).min(self.edges.len() - 1);
+        let (u, t, k, j) = self.place(x, z);
         let lo = if k == 0 { self.start } else { self.edges[k - 1].0 };
         let (far, fields) = (self.edges[k].0, &self.edges[k].1);
-        let t = x * self.along[0] + z * self.along[1];
-        let j = fields.partition_point(|f| f.0 < t).min(fields.len() - 1);
         let (t0, t1) = (if j == 0 { f32::MIN } else { fields[j - 1].0 }, fields[j].0);
-        let name = |a: usize, b: usize| self.id ^ ((a as u32) << 12 | b as u32).wrapping_mul(0x9E37_79B1);
+        let name = |a: usize, b: usize| self.name(a, b);
         let (border_m, border) = [(u - lo, name(k, 0)), (far - u, name(k + 1, 0)), (t - t0, name(k, j + 0x400)), (t1 - t, name(k, j + 0x401))].into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
         let (mu, mt) = ((lo + far) * 0.5, (t0.max(self.reach[0]) + t1.min(self.reach[1])) * 0.5);
         Plot {
@@ -406,9 +590,29 @@ impl Strips {
             border,
             border_m,
             edge_m: f32::MAX,
-            along: self.along,
-            middle: [mu * self.across[0] + mt * self.along[0], mu * self.across[1] + mt * self.along[1]],
+            rows: [t - mt, u - mu],
         }
+    }
+    /// A number for a field or a border.
+    fn name(&self, strip: usize, place: usize) -> u32 {
+        self.id ^ ((strip as u32) << 12 | place as u32).wrapping_mul(0x9E37_79B1)
+    }
+    /// Where a point lies across and along the strips, and its strip and field.
+    fn place(&self, x: f32, z: f32) -> (f32, f32, usize, usize) {
+        let (u, t) = self.warp.at(x, z, x * self.across[0] + z * self.across[1], x * self.along[0] + z * self.along[1]);
+        let k = self.edges.partition_point(|e| e.0 < u).min(self.edges.len() - 1);
+        let fields = &self.edges[k].1;
+        (u, t, k, fields.partition_point(|f| f.0 < t).min(fields.len() - 1))
+    }
+    /// Whether a field is made at a point of the polygon.
+    fn made(&self, x: f32, z: f32) -> bool {
+        self.off.is_empty() || { let (_, _, k, j) = self.place(x, z); !self.off.contains(&(k, j)) }
+    }
+    /// Direction of the strip at a point, in degrees from north.
+    fn yaw(&self, x: f32, z: f32) -> f32 {
+        let s = (x * self.along[0] + z * self.along[1] - self.warp.middle[1]) / self.warp.half;
+        let k = self.warp.bend * s;
+        (self.along[0] + self.across[0] * k).atan2(self.along[1] + self.across[1] * k).to_degrees()
     }
     /// The field at a point in the polygon, with the distance to the edge of the polygon.
     fn plot_to_edge(&self, x: f32, z: f32) -> Plot {
@@ -423,10 +627,6 @@ impl Strips {
         }
         if p.edge_m < p.border_m { (p.border_m, p.border) = (p.edge_m, self.id ^ (side as u32 + 1).wrapping_mul(0x85EB_CA77)); }
         p
-    }
-    /// West, south, east and north end.
-    fn bounds(&self) -> [f32; 4] {
-        self.ring.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])])
     }
 }
 
@@ -453,7 +653,7 @@ pub fn field_layers(w: &World, g: &FieldGen) -> Vec<u8> {
 fn field_strips(w: &World, g: &FieldGen, fields: &[Vec<[f32; 2]>]) -> Vec<Strips> {
     let layers = field_layers(w, g);
     let mut rng = StdRng::seed_from_u64(g.seed);
-    fields.iter().filter_map(|f| Strips::new(f, g, &layers, &mut rng)).collect()
+    fields.iter().filter_map(|f| Strips::new(w, f, g, &layers, &mut rng)).collect()
 }
 
 /// The fields painted in strips with balks between them.
@@ -461,7 +661,7 @@ pub fn field_mask(w: &World, g: &FieldGen, fields: &[Vec<[f32; 2]>]) -> Vec<u8> 
     let strips = field_strips(w, g, fields);
     let balk = find_layer(w, &g.balk, &["grass", "meadow"]);
     paint_mask(w, |x, z| {
-        let s = strips.iter().find(|s| crate::shapes::point_in_polygon(&s.ring, x, z))?;
+        let s = strips.iter().find(|s| crate::shapes::point_in_polygon(&s.ring, x, z)).filter(|s| s.made(x, z))?;
         let (layer, from_edge) = s.at(x, z);
         if from_edge < g.balk_width * 0.5 {
             balk
@@ -475,15 +675,15 @@ pub fn field_mask(w: &World, g: &FieldGen, fields: &[Vec<[f32; 2]>]) -> Vec<u8> 
 /// pieces of the satellite of Chernarus they are made of could not be read from `root`.
 pub fn field_satellite(w: &World, root: &std::path::Path, g: &FieldGen, fields: &[Vec<[f32; 2]>], width: usize, height: usize, job: &crate::Job) -> (HashMap<crate::satmod::Key, crate::satmod::Tile>, usize) {
     let strips = field_strips(w, g, fields);
-    let bounds: Vec<[f32; 4]> = strips.iter().map(Strips::bounds).collect();
+    let bounds: Vec<[f32; 4]> = strips.iter().map(|s| bounds_of(&s.ring)).collect();
     let plot = |x: f32, z: f32| {
         let k = (0..strips.len()).find(|k| {
             let b = bounds[*k];
             x >= b[0] && z >= b[1] && x <= b[2] && z <= b[3] && crate::shapes::point_in_polygon(&strips[*k].ring, x, z)
         })?;
-        Some(strips[k].plot_to_edge(x, z))
+        strips[k].made(x, z).then(|| strips[k].plot_to_edge(x, z))
     };
-    let paint = crate::satgen::FieldPaint { brightness: g.brightness.max(0.0), hedges: g.hedges.clamp(0.0, 1.0), balk_m: g.balk_width, seed: g.seed as u32 };
+    let paint = crate::satgen::FieldPaint { brightness: g.brightness.max(0.0), look: g.look, rows: g.rows.max(0.0), variety: g.variety.max(0.0), turned: g.turned, hedges: g.hedges.clamp(0.0, 1.0), tracks: g.tracks.clamp(0.0, 1.0), balk_m: g.balk_width, seed: g.seed as u32 };
     crate::satgen::paint_fields(w, root, &paint, &bounds, plot, width, height, job)
 }
 
@@ -505,18 +705,17 @@ pub fn field_objects(w: &mut World, g: &FieldGen, fields: &[Vec<[f32; 2]>]) -> R
         let hectares = (x1 - x0) * (z1 - z0) / 10_000.0;
         let tries = (hectares * g.density * 3.0) as usize;
         let want = (hectares * g.density) as usize;
-        let yaw = s.along[0].atan2(s.along[1]).to_degrees();
         let mut placed = 0;
         for _ in 0..tries {
             if placed >= want {
                 break;
             }
             let (x, z) = (rng.gen_range(x0..x1.max(x0 + 0.01)), rng.gen_range(z0..z1.max(z0 + 0.01)));
-            if !crate::shapes::point_in_polygon(&s.ring, x, z) || s.at(x, z).1 < g.balk_width + 2.0 || !spacing.claim(x, z) {
+            if !crate::shapes::point_in_polygon(&s.ring, x, z) || !s.made(x, z) || s.at(x, z).1 < g.balk_width + 2.0 || !spacing.claim(x, z) {
                 continue;
             }
             let model = picker.model(&mut rng);
-            let along = if g.objects.random_yaw { None } else { Some(yaw + if rng.gen() { 0.0 } else { 180.0 }) };
+            let along = if g.objects.random_yaw { None } else { Some(s.yaw(x, z) + if rng.gen() { 0.0 } else { 180.0 }) };
             out.push(picker.object(w, &mut rng, model, x, z, along));
             placed += 1;
         }
@@ -2353,7 +2552,7 @@ mod tests {
     fn strips_are_cut_into_fields_of_the_length_asked_for() {
         let mut w = world();
         let field = vec![[10.0, 10.0], [250.0, 10.0], [250.0, 250.0], [10.0, 250.0]];
-        let whole = FieldGen { min_width: 30.0, max_width: 30.0, min_length: 0.0, max_length: 0.0, angle: Some(0.0), ..Default::default() };
+        let whole = FieldGen { min_width: 30.0, max_width: 30.0, min_length: 0.0, max_length: 0.0, angle: Some(0.0), uneven: 0.0, ..Default::default() };
         let cut = FieldGen { min_length: 50.0, max_length: 60.0, ..whole.clone() };
         let of = |g: &FieldGen| field_strips(&w, g, std::slice::from_ref(&field)).remove(0);
         assert!(of(&whole).edges.iter().all(|e| e.1.len() == 1));
@@ -2365,6 +2564,44 @@ mod tests {
         let g = FieldGen { balk_width: 4.0, density: 20.0, ..cut };
         let bales = field_objects(&mut w, &g, std::slice::from_ref(&field)).unwrap();
         assert!(!bales.is_empty() && bales.iter().all(|o| s.at(o.x, o.z).1 >= 6.0));
+    }
+
+    #[test]
+    fn fields_come_in_the_number_and_share_asked_for() {
+        let w = world();
+        let field = vec![[10.0, 10.0], [250.0, 10.0], [250.0, 250.0], [10.0, 250.0]];
+        let of = |g: &FieldGen| field_strips(&w, g, std::slice::from_ref(&field)).remove(0);
+        for count in [4, 12, 40] {
+            let n = of(&FieldGen { count, ..Default::default() }).inside().len();
+            assert!(n.abs_diff(count as usize) <= 1 + count as usize / 8, "{n} of {count}");
+        }
+        let s = of(&FieldGen { count: 20, amount: 0.5, ..Default::default() });
+        let n = s.inside().len();
+        assert_eq!(s.off.len(), n - (n as f32 * 0.5).round() as usize);
+        assert!(of(&FieldGen { amount: 0.0, ..Default::default() }).inside().iter().all(|f| of(&FieldGen { amount: 0.0, ..Default::default() }).off.contains(&f.0)));
+        // What is left out stays in the mask as it was.
+        assert_eq!(field_mask(&w, &FieldGen { amount: 0.0, ..Default::default() }, std::slice::from_ref(&field)), w.mask.data);
+    }
+
+    #[test]
+    fn strips_bend_and_follow_the_slope() {
+        let mut w = world();
+        let field = vec![[10.0, 10.0], [250.0, 10.0], [250.0, 250.0], [10.0, 250.0]];
+        let straight = FieldGen { min_width: 30.0, max_width: 30.0, max_length: 0.0, uneven: 0.0, angle: Some(0.0), ..Default::default() };
+        let of = |w: &World, g: &FieldGen| field_strips(w, g, std::slice::from_ref(&field)).remove(0);
+        let (s, b) = (of(&w, &straight), of(&w, &FieldGen { bend: 0.5, ..straight.clone() }));
+        assert_eq!(s.place(130.0, 20.0).0, s.place(130.0, 130.0).0);
+        // Half the length is 120 m, so the ends lie 30 m from where the middle is.
+        assert!((b.place(130.0, 130.0).0 - b.place(130.0, 10.0).0 - 30.0).abs() < 0.1);
+        assert!((b.yaw(130.0, 130.0)).abs() < 0.1 && b.yaw(130.0, 240.0).abs() > 20.0);
+        // Ground that rises to the east has its contours from south to north.
+        let cols = w.height.cols;
+        for (i, h) in w.height.data.iter_mut().enumerate() { *h = (i % cols) as f32 * 0.5; }
+        let a = of(&w, &FieldGen { angle: None, contour: true, ..straight }).along;
+        assert!(a[0].abs() < 0.05 && a[1].abs() > 0.99, "{a:?}");
+        // Too steep ground is left out.
+        assert!(of(&w, &FieldGen { max_slope: 1.0, ..Default::default() }).inside().iter().all(|f| f.2 > 0));
+        assert_eq!(field_mask(&w, &FieldGen { max_slope: 1.0, ..Default::default() }, std::slice::from_ref(&field)), w.mask.data);
     }
 
     #[test]
@@ -2392,7 +2629,7 @@ mod tests {
     fn a_field_generator_of_an_older_version_makes_what_it_made() {
         let old = r#"{"surfaces":["sand"],"balk":"","min_width":18.0,"max_width":55.0,"balk_width":2.5,"angle":null,"density":1.5,"seed":4}"#;
         let g: FieldGen = serde_json::from_str(old).unwrap();
-        assert!(!g.satellite && g.mask && g.max_length == 0.0);
+        assert!(!g.satellite && g.mask && g.max_length == 0.0 && g.uneven == 0.0 && g.amount == 1.0 && g.count == 0 && g.bend == 0.0);
         assert_eq!(serde_json::from_str::<FieldGen>(&serde_json::to_string(&g).unwrap()).unwrap(), g);
     }
 
