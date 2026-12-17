@@ -3713,7 +3713,7 @@ fn store_modifier_in(app: &mut App, id: u64, mut modifier: dz_core::world::Terra
     let name = doc.world.generators[index].name.clone();
     modifier.name = name.clone();
     let g = &doc.world.generators[index];
-    let known = if second { g.river_modifier } else { g.modifier };
+    let known = if second { g.river_modifier.or_else(|| doc.world.lost_bed(&name)) } else { g.modifier };
     let at = known.and_then(|m| doc.world.modifiers.iter().position(|x| x.id == m));
     modifier.id = known.unwrap_or_else(|| doc.world.new_modifier_id());
     let g = &mut doc.world.generators[index];
