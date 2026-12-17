@@ -45,11 +45,13 @@ pub struct PondSettings {
     pub depth: f32,
     pub blend: f32,
     pub bank: f32,
+    /// The bed and shore painted into the mask, and the stones and reeds along the water.
+    pub shore: crate::pond_shore::PondShore,
 }
 
 impl Default for PondSettings {
     fn default() -> Self {
-        Self { per_km2: 0.5, min_m: 15.0, max_m: 160.0, lakes: 0.3, elongation: 2.0, irregular: 0.5, max_slope: 3.0, lowland: 0.7, gap_m: 30.0, dig: true, depth: 2.5, blend: 6.0, bank: 16.0 }
+        Self { per_km2: 0.5, min_m: 15.0, max_m: 160.0, lakes: 0.3, elongation: 2.0, irregular: 0.5, max_slope: 3.0, lowland: 0.7, gap_m: 30.0, dig: true, depth: 2.5, blend: 6.0, bank: 16.0, shore: Default::default() }
     }
 }
 
@@ -208,6 +210,11 @@ pub fn pond_gen(s: &PondSettings, style: PondStyle) -> crate::library::PondGen {
 
 /// Whether a place is in a pond or within `margin` metres of its shore, for what may not stand
 /// there.
+/// Each pond with the look of its water, as the shore of [`crate::pond_shore`] takes them.
+pub fn with_styles(ponds: &[Pond]) -> Vec<(&MapShape, PondStyle)> {
+    ponds.iter().map(|p| (&p.shape, p.style)).collect()
+}
+
 pub fn in_any(ponds: &[Pond], x: f32, z: f32, margin: f32) -> bool {
     ponds.iter().any(|p| {
         let r = &p.shape.points;

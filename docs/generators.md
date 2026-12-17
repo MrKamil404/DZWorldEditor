@@ -97,7 +97,7 @@ the generator fills that polygon and leaves the rest of the map as it is.
 | Settings | |
 | --- | --- |
 | What to make | Surface mask, forests and bushes, rocks and stones, satellite image, ponds and lakes. Switch off what you do not want; what an earlier run made of it goes |
-| Ponds and lakes | How many in a square kilometre, their length from and to, how many of them are large lakes, how much longer than wide they may be and how uneven the shore is. They go only where the ground under them slopes less than **Steepest ground °**, low places first, and keep **Distance m** from each other and from roads and buildings. The water is the model of the **Pond** generator and **Modify the terrain** digs the basin, so they reach the game on Build. Each biome sets how many ponds it has and the look of their water in **Edit the biome**: the Swamp has three times as many, the Desert almost none, and the cold biomes have ice. The satellite shows their water, and no tree or rock stands in them |
+| Ponds and lakes | How many in a square kilometre, their length from and to, how many of them are large lakes, how much longer than wide they may be and how uneven the shore is. They go only where the ground under them slopes less than **Steepest ground °**, low places first, and keep **Distance m** from each other and from roads and buildings. The water is the model of the **Pond** generator and **Modify the terrain** digs the basin, so they reach the game on Build. Each biome sets how many ponds it has and the look of their water in **Edit the biome**: the Swamp has three times as many, the Desert almost none, and the cold biomes have ice. The satellite shows their water, and no tree or rock stands in them. **Bed and shore**, **Stones along the water** and **Reeds and bushes at the water** work as in the Pond generator |
 | Biomes | Which biomes there are and the share of each. **Edit the biome** changes its climate, surfaces, forests and stones |
 | Climate | Temperature at the sea, how much colder it gets higher up and on one side, how wet the map is. **Keep the shares** gives every biome its part of the land; without it only the climate decides |
 | Regions and borders | Size of the regions, the smallest one, and how wide, ragged and patchy the borders are |
@@ -150,6 +150,14 @@ Some generators with their settings in the Details, as they stand on a real map:
 * **Coast** paints beaches by the water and sand on the shallow sea floor (a layer named like sand,
   or else gravel), rock on steep shores, lays stones along the water and can lay the beaches to a
   gentle slope. It works on the whole map or inside polygons.
+* **Ponds and lakes** fits a water model to each polygon and can dig its basin. Under **Bed and
+  shore** it paints a surface under the water and a ragged strip of another round it into the mask,
+  and it lays stones along the water and clumps of reeds and bushes at the water line. Left on
+  Automatic, the surfaces and models come from the water style: mud and tall grass by a Chernarus
+  pond, stones and gravel by a clear Livonia lake, gravel and a dark beach by a Sakhal ice lake, mud
+  and green grass by a Takistan pond. Choose your own surfaces and models to change them. The same
+  settings are in the ponds of the Biomes generator. On a map of the game only the stones and reeds
+  are made.
 * **Cliffs and rocks** sets rocks of the game on steep slopes, facing down the slope and sunk into
   it, with a rock surface under them.
 * **Fields** cuts polygons into fields with balks between them, each sown with one of the chosen

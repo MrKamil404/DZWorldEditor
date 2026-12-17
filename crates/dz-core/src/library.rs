@@ -517,6 +517,8 @@ pub struct PondGen {
     pub blend: f32,
     /// Width of the strip raised around the shape where the ground is too low, in metres.
     pub bank: f32,
+    /// The ground under the water and on the shore, and the stones and reeds along it.
+    pub shore: crate::pond_shore::PondShore,
 }
 
 impl Default for PondGen {
@@ -531,6 +533,7 @@ impl Default for PondGen {
             depth: 2.5,
             blend: 6.0,
             bank: 16.0,
+            shore: Default::default(),
         }
     }
 }

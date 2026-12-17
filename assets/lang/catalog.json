@@ -21373,5 +21373,70 @@
   "pl": "Brązowa trawa pod cienkim, płatami leżącym śniegiem, śnieg na wzniesieniach, ciemne świerki i nagie brzozy",
   "de": "Braunes Gras unter dünnem, fleckigem Schnee, Schnee auf den Höhen, dunkle Fichten und kahle Birken",
   "ru": "Бурая трава под тонким снегом пятнами, снег на возвышенностях, тёмные ели и голые берёзы"
+ },
+ "A map of the game keeps its ground, so only the stones and reeds are made.": {
+  "pl": "Mapa gry zachowuje swoje podłoże, więc powstają tylko kamienie i trzciny.",
+  "de": "Eine Karte des Spiels behält ihren Boden, daher entstehen nur Steine und Schilf.",
+  "ru": "Карта игры сохраняет свою землю, поэтому создаются только камни и камыш."
+ },
+ "Automatic takes the surfaces of the water style: mud and tall grass by a Chernarus pond, gravel and a dark beach by a Sakhal lake, and so on.": {
+  "pl": "Automatycznie bierze powierzchnie stylu wody: błoto i wysoką trawę przy stawie z Chernarusa, żwir i ciemną plażę przy jeziorze z Sakhalu itd.",
+  "de": "Automatisch nimmt die Oberflächen des Wasserstils: Schlamm und hohes Gras an einem Teich von Chernarus, Kies und einen dunklen Strand an einem See von Sakhal und so weiter.",
+  "ru": "Автоматически берутся поверхности стиля воды: грязь и высокая трава у пруда Чернаруси, гравий и тёмный пляж у озера Сахала и так далее."
+ },
+ "Bed and shore": {
+  "pl": "Dno i brzeg",
+  "de": "Grund und Ufer",
+  "ru": "Дно и берег"
+ },
+ "Bed under the water": {
+  "pl": "Dno pod wodą",
+  "de": "Grund unter dem Wasser",
+  "ru": "Дно под водой"
+ },
+ "Paint the bed and the shore": {
+  "pl": "Maluj dno i brzeg",
+  "de": "Grund und Ufer malen",
+  "ru": "Рисовать дно и берег"
+ },
+ "Paints a surface under the water and a strip of another round it into the mask.": {
+  "pl": "Maluje w masce jedną powierzchnię pod wodą i pas innej wokół niej.",
+  "de": "Malt eine Oberfläche unter dem Wasser und einen Streifen einer anderen darum herum in die Maske.",
+  "ru": "Рисует в маске одну поверхность под водой и полосу другой вокруг неё."
+ },
+ "Per hectare of shore": {
+  "pl": "Na hektar brzegu",
+  "de": "Pro Hektar Ufer",
+  "ru": "На гектар берега"
+ },
+ "Ragged shore m": {
+  "pl": "Poszarpany brzeg m",
+  "de": "Ausgefranstes Ufer m",
+  "ru": "Рваный берег м"
+ },
+ "Reeds and bushes at the water": {
+  "pl": "Trzciny i krzaki przy wodzie",
+  "de": "Schilf und Büsche am Wasser",
+  "ru": "Камыш и кусты у воды"
+ },
+ "Shore width m": {
+  "pl": "Szerokość brzegu m",
+  "de": "Uferbreite m",
+  "ru": "Ширина берега м"
+ },
+ "They grow in clumps, from just inside the water to the middle of the shore.": {
+  "pl": "Rosną kępami, od samej wody do połowy brzegu.",
+  "de": "Sie wachsen in Büscheln, vom Rand des Wassers bis zur Mitte des Ufers.",
+  "ru": "Они растут куртинами, от самой воды до середины берега."
+ },
+ "With no models, those of the water style are used.": {
+  "pl": "Bez modeli używane są te ze stylu wody.",
+  "de": "Ohne Modelle werden die des Wasserstils verwendet.",
+  "ru": "Без моделей используются модели стиля воды."
+ },
+ "Stones and reeds along the ponds": {
+  "pl": "Kamienie i trzciny wzdłuż stawów",
+  "de": "Steine und Schilf an den Teichen",
+  "ru": "Камни и камыш вдоль прудов"
  }
 }

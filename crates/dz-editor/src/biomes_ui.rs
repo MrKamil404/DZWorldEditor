@@ -149,6 +149,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
                 number(ui, t("Bank width m"), &mut s.bank, 0.0..=100.0);
             });
             ui.weak(t("Each biome sets how many ponds it has and the look of their water in Edit the biome. The water is a model of the Pond generator, packed into the map by Build."));
+            pond_shore_ui(ui, "biome_pond", &mut s.shore, cx, g.mask);
         });
     }
     if g.forests {

@@ -446,10 +446,14 @@ impl BiomeGen {
         if !self.mask {
             return out;
         }
-        for (_, e) in self.active() {
+        for (i, e) in self.active() {
             let ground = e.biome.surfaces.iter().filter(|s| !(self.forests && s.without_forest)).map(|s| &s.surface);
             let floors = e.biome.forests.iter().filter(|f| self.forests && f.cover > 0.0).map(|f| &f.floor);
-            for s in ground.chain(floors).filter(|s| !s.material.is_empty()) {
+            // The bed and shore of its ponds, unless layers of their own are chosen.
+            let shore = &self.ponds.shore;
+            let ponds = (self.water && shore.paint && e.biome.ponds.unwrap_or(1.0) > 0.0).then(|| crate::pond_shore::style_surfaces(ponds::style_for(self, i))).into_iter().flatten()
+                .zip([shore.bed.is_empty(), shore.shore.is_empty()]).filter(|(_, own)| *own).map(|(s, _)| s).collect::<Vec<_>>();
+            for s in ground.chain(floors).chain(ponds.iter()).filter(|s| !s.material.is_empty()) {
                 if !s.layer.is_empty() && layers.iter().any(|l| l.name == s.layer) || out.iter().any(|m| m.0.material.eq_ignore_ascii_case(&s.material)) {
                     continue;
                 }

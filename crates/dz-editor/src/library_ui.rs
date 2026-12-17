@@ -1056,6 +1056,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 number(ui, t("Bank width m"), &mut g.bank, 0.0..=100.0);
             });
             ui.weak(t("Generates a custom water mesh fitted to each polygon."));
+            pond_shore_ui(ui, "pond", &mut g.shore, cx, true);
         }
         GeneratorKind::Remove(g) => {
             ui.strong(t("What to remove"));
@@ -1685,6 +1686,37 @@ fn follow_row(ui: &mut egui::Ui, follow: &mut dz_core::landscape::Follow) {
 }
 
 /// A surface layer by name, or none ("chosen by name" when the generator can guess one).
+/// The bed and shore of ponds, and the stones and reeds along them: of the Pond generator and
+/// of the ponds of the Biomes generator. `salt` keeps the ids of the two apart.
+fn pond_shore_ui(ui: &mut egui::Ui, salt: &str, s: &mut dz_core::pond_shore::PondShore, cx: &KindContext, paint: bool) {
+    group(ui, &format!("{salt}_ground"), t("Bed and shore"), false, |ui| {
+        ui.add_enabled_ui(paint, |ui| {
+            ui.checkbox(&mut s.paint, t("Paint the bed and the shore")).on_hover_text(t("Paints a surface under the water and a strip of another round it into the mask."));
+            ui.add_enabled_ui(s.paint, |ui| {
+                layer_pick(ui, &format!("{salt}_bed"), t("Bed under the water"), &mut s.bed, &cx.layers, &cx.layer_pics);
+                layer_pick(ui, &format!("{salt}_shore"), t("Shore"), &mut s.shore, &cx.layers, &cx.layer_pics);
+                ui.weak(t("Automatic takes the surfaces of the water style: mud and tall grass by a Chernarus pond, gravel and a dark beach by a Sakhal lake, and so on."));
+            });
+        });
+        if !paint { ui.weak(t("A map of the game keeps its ground, so only the stones and reeds are made.")); }
+        number(ui, t("Shore width m"), &mut s.width_m, 0.0..=40.0);
+        number(ui, t("Ragged shore m"), &mut s.ragged_m, 0.0..=20.0);
+    });
+    let own = t("With no models, those of the water style are used.");
+    group(ui, &format!("{salt}_stones"), t("Stones along the water"), false, |ui| {
+        number(ui, t("Per hectare of shore"), &mut s.stone_density, 0.0..=600.0);
+        ui.weak(&own);
+        objects_ui(ui, &mut s.stones, cx);
+    });
+    group(ui, &format!("{salt}_reeds"), t("Reeds and bushes at the water"), false, |ui| {
+        number(ui, t("Per hectare of shore"), &mut s.plant_density, 0.0..=3000.0);
+        ui.weak(t("They grow in clumps, from just inside the water to the middle of the shore."));
+        ui.weak(&own);
+        objects_ui(ui, &mut s.plants, cx);
+    });
+    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut s.seed)); });
+}
+
 fn layer_pick(ui: &mut egui::Ui, salt: &str, label: String, value: &mut String, layers: &[String], pics: &[Option<egui::TextureId>]) {
     row(ui, &label, |ui| {
         let w = ui.available_width();
@@ -2921,12 +2953,27 @@ pub fn run_generator(app: &mut App, id: u64) {
                 return;
             }
             let root = app.settings.tools.work_drive.clone();
+            let name = label.clone();
+            // The ground of a map of the game stays as the game has it.
+            let locked = app.ground_locked();
             app.spawn(label, move |_| {
-                let objects = gen::pond_objects(&mut lite, Some(&root), &polygons, &p)?;
+                let mut objects = gen::pond_objects(&mut lite, Some(&root), &polygons, &p)?;
                 let modifier = p.modify_terrain.then(|| gen::pond_modifier(&lite.base, 0, "", &polygons, &p)).flatten();
+                // The bed and shore in the mask, and stones and reeds along the water.
+                let ponds: Vec<(&MapShape, dz_core::ponds::PondStyle)> = polygons.iter().map(|s| (s, p.style)).collect();
+                let shore = dz_core::pond_shore::PondShore { paint: p.shore.paint && !locked, ..p.shore.resolved(&presets) };
+                let before = lite.mask.data.clone();
+                let mut data = before.clone();
+                dz_core::pond_shore::paint(&lite, &mut data, &ponds, &shore, |_, _| false);
+                lite.mask.data = data;
+                let protected = dz_core::pond_shore::painted_layers(&lite.layers, &ponds, &shore);
+                dz_core::mask_limit::enforce_changed(&mut lite, &before, &protected);
+                let mask = std::mem::take(&mut lite.mask.data);
+                objects.extend(dz_core::pond_shore::objects(&mut lite, &ponds, &shore, |_, _| true)?);
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
+                    if !locked { store_mask(a, id, &name, mask); }
                     match modifier {
                         Some(m) => store_modifier(a, id, m),
                         None => clear_modifier(a, id),

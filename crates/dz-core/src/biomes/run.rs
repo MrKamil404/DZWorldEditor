@@ -61,6 +61,8 @@ pub struct Output {
     pub objects: Vec<Obj>,
     pub plants: usize,
     pub rocks: usize,
+    /// Stones and reeds along the ponds.
+    pub shore: usize,
     pub mask: Option<Vec<u8>>,
     pub satellite: Option<HashMap<satmod::Key, satmod::Tile>>,
     /// Surfaces whose texture could not be read for the satellite.
@@ -280,10 +282,12 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         let keep_out = KeepOut { road_margin: g.road_gap, building_margin: g.building_gap, ..input.keep_out.clone() };
         let (side, blocked) = keep_out.raster(w.meta.size_m());
         let ponds = &ponds;
-        let free = move |o: &Obj| {
+        let blocked = &blocked;
+        let open = move |x: f32, z: f32| {
             let at = |v: f32| ((v / 2.0).round().max(0.0) as usize).min(side - 1);
-            !blocked[at(o.z) * side + at(o.x)] && !super::ponds::in_any(ponds, o.x, o.z, 2.0)
+            !blocked[at(z) * side + at(x)]
         };
+        let free = move |o: &Obj| open(o.x, o.z) && !super::ponds::in_any(ponds, o.x, o.z, 2.0);
         let mut rocks = (Vec::new(), Vec::new());
         if g.rocks {
             job.stage("Placing rocks");
@@ -309,13 +313,23 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         }
         out.objects.extend(rocks.0);
         out.objects.extend(rocks.1);
+        if g.water && !ponds.is_empty() {
+            job.stage("Stones and reeds along the ponds");
+            let mut shore = crate::pond_shore::objects(w, &super::ponds::with_styles(&ponds), &g.ponds.shore, open)?;
+            let near: Vec<[f32; 2]> = out.objects.iter().map(|o| [o.x, o.z]).collect();
+            shore = gen::keep_apart(near.into_iter(), shore, 1.0);
+            shore = gen::keep_apart(input.existing.iter().copied(), shore, g.object_gap);
+            out.shore = shore.len();
+            out.objects.extend(shore);
+        }
     }
     job.check()?;
     // After the planting: the floor of a forest goes only where its trees still stand, not
     // where roads, buildings, rocks or the forest engine left a gap.
     if g.mask && ground {
         job.stage("Painting the surfaces");
-        let data = paint(w, g, &map, &maps, woods.as_ref().zip(trees.as_ref()), input.area.is_some(), job);
+        let shores = (g.water && g.ponds.shore.paint).then(|| super::ponds::with_styles(&ponds)).unwrap_or_default();
+        let data = paint(w, g, &map, &maps, woods.as_ref().zip(trees.as_ref()), &shores, input.area.is_some(), job);
         job.check()?;
         out.mask = Some(data);
     }
@@ -420,7 +434,7 @@ impl NearPlants {
 }
 
 /// The mask with the surfaces of the biomes, and the floors of the forests under their trees.
-fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods: Option<(&Woods, &NearPlants)>, shapes: bool, job: &Job) -> Vec<u8> {
+fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods: Option<(&Woods, &NearPlants)>, shores: &[(&MapShape, crate::ponds::PondStyle)], shapes: bool, job: &Job) -> Vec<u8> {
     let sea = w.meta.sea_level;
     let size = w.meta.size_m();
     let seed = g.seed as u64;
@@ -467,10 +481,13 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
         let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         job.set_progress(n as f32 / mh as f32);
     });
+    crate::pond_shore::paint(w, &mut data, shores, &g.ponds.shore, |_, _| false);
     w.mask.data = data;
     // Where biomes meet, a tile can hold more surfaces than the game allows: the main surface of
     // each biome stays, the rarest of the others go.
     let mut protected: Vec<u8> = rules.iter().filter_map(|r| r.first()).map(|r| r.layer as u8).collect();
+    protected.extend(crate::pond_shore::painted_layers(&w.layers, shores, &g.ponds.shore));
+    protected.sort();
     protected.dedup();
     let painted = w.mask.data.clone();
     if shapes {
@@ -855,11 +872,33 @@ mod tests {
         let water = out.objects.iter().filter(|o| w.objects.models[o.model as usize].path.contains("generated_ponds")).count();
         assert_eq!(water, out.ponds.len());
         assert!(out.pond_modifier.is_some());
-        let plants: Vec<&Obj> = out.objects.iter().filter(|o| !w.objects.models[o.model as usize].path.contains("generated_ponds")).collect();
+        let plants = &out.objects[..out.plants];
         assert!(plants.len() > 1000);
         for o in plants {
             assert!(!out.ponds.iter().any(|p| crate::shapes::point_in_polygon(&p.points, o.x, o.z)), "a plant in a pond at {} {}", o.x, o.z);
         }
+        // Stones and reeds line the water, and the mask has a bed under it.
+        let shore = &out.objects[out.plants + out.rocks..][..out.shore];
+        assert!(shore.len() > 50, "{} along the shore", shore.len());
+        let reach = g.ponds.shore.width_m + 1.0;
+        let near = |o: &Obj| out.ponds.iter().any(|p| {
+            let inside = crate::shapes::point_in_polygon(&p.points, o.x, o.z);
+            let d = p.points.iter().zip(p.points.iter().cycle().skip(1)).map(|(a, b)| {
+                let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                let t = (((o.x - a[0]) * dx + (o.z - a[1]) * dz) / (dx * dx + dz * dz).max(1e-6)).clamp(0.0, 1.0);
+                (o.x - a[0] - dx * t).hypot(o.z - a[1] - dz * t)
+            }).fold(f32::MAX, f32::min);
+            if inside { d <= 1.3 } else { d <= reach }
+        });
+        assert!(shore.iter().all(near), "a stone or reed away from the water");
+        let mask = out.mask.as_ref().unwrap();
+        let bed = w.layer_index("cp_dirt").unwrap() as u8;
+        let (mw, size) = (w.mask.width, w.meta.size_m());
+        let beds = out.ponds.iter().filter(|p| {
+            let c = p.points.iter().fold([0.0, 0.0], |c, q| [c[0] + q[0], c[1] + q[1]]).map(|v| v / p.points.len() as f32);
+            mask[((1.0 - c[1] / size) * mw as f32) as usize * mw + (c[0] / size * mw as f32) as usize] == bed
+        }).count();
+        assert!(beds * 10 >= out.ponds.len() * 8, "{beds} of {} ponds have a bed", out.ponds.len());
         // A biome with no ponds gets none, and switched off there are none.
         let mut dry = g.clone();
         dry.biomes[0].biome.ponds = Some(0.0);

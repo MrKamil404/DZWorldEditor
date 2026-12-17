@@ -42,6 +42,7 @@ pub mod paa_write;
 pub mod pbo;
 pub mod pictures;
 pub mod ponds;
+pub mod pond_shore;
 pub mod maskmod;
 pub mod mesh_simplify;
 pub mod mission;
