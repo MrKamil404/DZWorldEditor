@@ -38,7 +38,7 @@ pub(super) struct TerrainUniforms {
     pub flags1: [i32; 4],
     /// x = pixels, y = brush_shape, z = has_holes, w = has_flow
     pub flags2: [i32; 4],
-    /// x = has_density, y = has_loot, z = has_mid_detail, w = has_terrain_normal
+    /// x = has_density, y = has_loot (2 for a coloured picture), z = has_mid_detail, w = has_terrain_normal
     pub flags3: [i32; 4],
     /// 20 LOD range floats packed into 5 vec4s.
     pub range: [[f32; 4]; 5],
@@ -872,7 +872,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         col = mix(col, heat, smoothstep(0.01, 0.12, dd) * 0.82);
     }
 
-    if (has_loot != 0) {
+    if (has_loot == 2) {
+        // A picture over the map, such as its biomes: the light of the ground shows through.
+        let over = textureSampleLevel(u_loot, s_linear_clamp, v_world.xz / world_m, 0.0);
+        col = mix(col, over.rgb * (0.35 + 0.75 * light), over.a * 0.62);
+    } else if (has_loot != 0) {
         let ld = textureSampleLevel(u_loot, s_linear_clamp, v_world.xz / world_m, 0.0).r;
         var lheat = mix(vec3<f32>(0.15, 0.68, 0.30), vec3<f32>(0.95, 0.82, 0.15), smoothstep(0.05, 0.55, ld));
         lheat = mix(lheat, vec3<f32>(0.92, 0.14, 0.10), smoothstep(0.55, 0.95, ld));

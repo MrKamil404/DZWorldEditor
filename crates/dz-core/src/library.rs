@@ -517,6 +517,8 @@ pub struct PondGen {
     pub blend: f32,
     /// Width of the strip raised around the shape where the ground is too low, in metres.
     pub bank: f32,
+    /// The ground under the water and on the shore, and the stones and reeds along it.
+    pub shore: crate::pond_shore::PondShore,
 }
 
 impl Default for PondGen {
@@ -531,6 +533,7 @@ impl Default for PondGen {
             depth: 2.5,
             blend: 6.0,
             bank: 16.0,
+            shore: Default::default(),
         }
     }
 }
@@ -689,6 +692,8 @@ pub enum GeneratorKind {
     Snow(crate::snow::SnowGen),
     Underground(crate::underground::UndergroundGen),
     Cableway(crate::infra::CablewayGen),
+    /// Divides the map between biomes: their ground, forests, rocks and satellite image.
+    Biomes(Box<crate::biomes::BiomeGen>),
 }
 
 /// What a generator needs to be pointed at.
@@ -706,7 +711,7 @@ pub enum TargetKind {
 impl GeneratorKind {
     pub fn target_kind(&self) -> TargetKind {
         match self {
-            GeneratorKind::Forest(_) | GeneratorKind::SurfacePaint { .. } | GeneratorKind::Scatter(_) | GeneratorKind::Area(_) | GeneratorKind::Pond(_) | GeneratorKind::Coast(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Fields(_) | GeneratorKind::Orchard(_) | GeneratorKind::Wetland(_) | GeneratorKind::GridArea(_) => TargetKind::Area,
+            GeneratorKind::Forest(_) | GeneratorKind::SurfacePaint { .. } | GeneratorKind::Scatter(_) | GeneratorKind::Area(_) | GeneratorKind::Pond(_) | GeneratorKind::Coast(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Fields(_) | GeneratorKind::Orchard(_) | GeneratorKind::Wetland(_) | GeneratorKind::GridArea(_) | GeneratorKind::Biomes(_) => TargetKind::Area,
             GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Roadblock(_) | GeneratorKind::BendLine(_) => TargetKind::Line,
             GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) => TargetKind::Area,
             GeneratorKind::Settlement(_) => TargetKind::Point,
@@ -738,6 +743,7 @@ impl GeneratorKind {
                 | GeneratorKind::Snow(_)
                 | GeneratorKind::Underground(_)
                 | GeneratorKind::Cableway(_)
+                | GeneratorKind::Biomes(_)
         )
     }
     /// Variants of 0.4.4 to 0.6.1 that projects keep in `extra_generators`.
@@ -799,6 +805,7 @@ impl GeneratorKind {
             GeneratorKind::Snow(_) => "Snow on buildings",
             GeneratorKind::Underground(_) => "Underground passage",
             GeneratorKind::Cableway(_) => "Cableway and ski lift",
+            GeneratorKind::Biomes(_) => "Biomes",
         }
     }
 }
@@ -864,6 +871,10 @@ pub struct Library {
     /// (`forest:<name>`), by that key. Those not here lie in the presets themselves.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub homes: std::collections::BTreeMap<String, String>,
+    /// Biomes of one's own, known by their names. Left out while there are none, and skipped
+    /// by versions older than the biomes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub biomes: Vec<crate::biomes::Biome>,
 }
 
 /// One object of a prefab, placed relative to the middle of the set.
@@ -1343,6 +1354,8 @@ pub struct LibraryBundle {
     pub prefabs: Vec<Prefab>,
     /// The folders the things lay in, so that they can be made again.
     pub folders: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub biomes: Vec<crate::biomes::Biome>,
 }
 
 /// How many things an import added.
@@ -1351,11 +1364,12 @@ pub struct ImportReport {
     pub generators: usize,
     pub presets: usize,
     pub prefabs: usize,
+    pub biomes: usize,
 }
 
 impl ImportReport {
     pub fn total(&self) -> usize {
-        self.generators + self.presets + self.prefabs
+        self.generators + self.presets + self.prefabs + self.biomes
     }
 }
 
@@ -1414,8 +1428,19 @@ impl Library {
         )
     }
 
-    /// Copies of the chosen things, with the object presets the generators use.
-    pub fn export_bundle(&self, generators: &[u64], presets: &[u64], prefabs: &[u64]) -> LibraryBundle {
+    /// Adds a biome of one's own under its name, or one like it when a biome of that name is
+    /// there already. Returns the name it got.
+    pub fn add_biome(&mut self, mut b: crate::biomes::Biome) -> String {
+        let base = if b.name.trim().is_empty() { "Biome".to_string() } else { b.name.trim().to_string() };
+        let taken = |n: &str| crate::biomes::all(&self.biomes).any(|x| x.name.eq_ignore_ascii_case(n));
+        b.name = std::iter::once(base.clone()).chain((2..).map(|i| format!("{base} {i}"))).find(|n| !taken(n)).unwrap_or(base);
+        self.biomes.push(b);
+        self.biomes[self.biomes.len() - 1].name.clone()
+    }
+
+    /// Copies of the chosen things, with the object presets the generators and biomes use.
+    /// Biomes are chosen by name.
+    pub fn export_bundle(&self, generators: &[u64], presets: &[u64], prefabs: &[u64], biomes: &[String]) -> LibraryBundle {
         let mut b = LibraryBundle { format: BUNDLE_FORMAT.to_string(), version: 1, ..Default::default() };
         let mut wanted: Vec<u64> = presets.to_vec();
         for g in self.generators.iter().filter(|g| generators.contains(&g.id)) {
@@ -1423,6 +1448,10 @@ impl Library {
                 preset_refs(&v, &mut wanted);
             }
             b.generators.push(g.clone());
+        }
+        b.biomes = self.biomes.iter().filter(|x| biomes.contains(&x.name)).cloned().collect();
+        if let Ok(v) = serde_json::to_value(&b.biomes) {
+            preset_refs(&v, &mut wanted);
         }
         b.objects = self.objects.iter().filter(|p| wanted.contains(&p.id)).cloned().collect();
         b.prefabs = self.prefabs.iter().filter(|p| prefabs.contains(&p.id)).cloned().collect();
@@ -1498,13 +1527,19 @@ impl Library {
             self.prefabs.push(p);
             report.prefabs += 1;
         }
+        for b in bundle.biomes {
+            let mut v = serde_json::to_value(&b).unwrap_or_default();
+            remap_preset_refs(&mut v, &ids);
+            self.add_biome(serde_json::from_value(v).unwrap_or(b));
+            report.biomes += 1;
+        }
         report
     }
 }
 
 impl LibraryBundle {
     pub fn is_empty(&self) -> bool {
-        self.generators.is_empty() && self.objects.is_empty() && self.prefabs.is_empty()
+        self.generators.is_empty() && self.objects.is_empty() && self.prefabs.is_empty() && self.biomes.is_empty()
     }
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
         let mut file = self.clone();
@@ -1540,7 +1575,7 @@ mod bundle_tests {
     #[test]
     fn a_generator_takes_its_object_preset_and_folder_along_and_gets_it_back_under_new_ids() {
         let l = library();
-        let b = l.export_bundle(&[1], &[], &[]);
+        let b = l.export_bundle(&[1], &[], &[], &[]);
         assert_eq!((b.generators.len(), b.objects.len(), b.prefabs.len()), (1, 1, 0), "the preset it uses comes along");
         assert_eq!(b.folders, vec!["#generators/Farm".to_string()]);
         let dir = tempfile::tempdir().unwrap();
@@ -1569,7 +1604,7 @@ mod bundle_tests {
         let dir = tempfile::tempdir().unwrap();
         let (own, shared) = (dir.path().join("library.json"), dir.path().join("x.dzwelib"));
         l.save(&own).unwrap();
-        l.export_bundle(&[1, 2], &[], &[]).save(&shared).unwrap();
+        l.export_bundle(&[1, 2], &[], &[], &[]).save(&shared).unwrap();
         // What 0.6.1 reads holds nothing it would fail on, or it would show the library empty.
         for path in [&own, &shared] {
             let file: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
@@ -1589,6 +1624,30 @@ mod bundle_tests {
     }
 
     #[test]
+    fn biomes_of_ones_own_are_saved_shared_and_never_take_a_name_in_use() {
+        use crate::biomes::{built_in_biomes, Biome, BiomeStones};
+        let mut l = library();
+        let dir = tempfile::tempdir().unwrap();
+        let (own, shared) = (dir.path().join("library.json"), dir.path().join("x.dzwelib"));
+        l.save(&own).unwrap();
+        assert!(!std::fs::read_to_string(&own).unwrap().contains("biomes"), "nothing new in the file without any");
+        let mut b = built_in_biomes()[0].clone();
+        b.stones = vec![BiomeStones { rule: ScatterRule { preset: Some(7), ..Default::default() }, ..Default::default() }];
+        assert_eq!(l.add_biome(b.clone()), "Central Europe (Chernarus) 2");
+        assert_eq!(l.add_biome(Biome { name: "Mine".into(), ..b.clone() }), "Mine");
+        l.save(&own).unwrap();
+        let back = Library::load(&own);
+        assert_eq!(back.biomes, l.biomes);
+        // The object preset its stones use comes along, and the copy points to the new one.
+        l.export_bundle(&[], &[], &[], &["Mine".to_string()]).save(&shared).unwrap();
+        let file = LibraryBundle::load(&shared).unwrap();
+        assert_eq!((file.biomes.len(), file.objects.len()), (1, 1));
+        assert_eq!(l.import_bundle(file, "").biomes, 1);
+        let copy = l.biomes.last().unwrap();
+        assert_eq!((copy.name.as_str(), copy.stones[0].rule.preset), ("Mine 2", Some(l.objects.last().unwrap().id)));
+    }
+
+    #[test]
     fn a_folder_exports_what_lies_in_it_and_a_foreign_file_is_refused() {
         let mut l = library();
         let (g, p, f) = l.ids_in_library_folder("#generators/Farm");
@@ -1598,7 +1657,7 @@ mod bundle_tests {
         let (g, _, f) = l.ids_in_library_folder(PREFABS_ROOT);
         assert_eq!((g.len(), f.len()), (0, 1));
         // Into a chosen folder.
-        let b = l.export_bundle(&[], &[7], &[3]);
+        let b = l.export_bundle(&[], &[7], &[3], &[]);
         let into = l.new_library_folder("", "Mine");
         l.import_bundle(b, &into);
         assert_eq!(l.objects.last().unwrap().folder, into);
@@ -1689,6 +1748,7 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(49, "Mine adit", GeneratorKind::Underground(crate::underground::UndergroundGen::mine())),
         make(50, "Underground bunker", GeneratorKind::Underground(crate::underground::UndergroundGen::bunker())),
         make(51, "Cableway and ski lift", GeneratorKind::Cableway(Default::default())),
+        make(52, "Biomes", GeneratorKind::Biomes(Default::default())),
     ]
 }
 
@@ -2168,6 +2228,9 @@ pub struct GeneratorInstance {
     /// The mask modifier this generator made, if any.
     #[serde(default)]
     pub mask_modifier: Option<u32>,
+    /// The satellite modifier this generator made, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sat_modifier: Option<u32>,
     /// Terrain hole cells cut by this generator (e.g. underground portals), restored when the
     /// generator is re-run or deleted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2360,7 +2423,8 @@ mod tests {
     #[test]
     fn built_ins_cover_every_kind() {
         let names: Vec<&str> = built_in_generators().iter().map(|g| g.kind.type_name()).collect();
-        assert_eq!(names.len(), 51);
+        assert_eq!(names.len(), 52);
+        assert!(names.contains(&"Biomes"));
         assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings") && names.contains(&"Underground passage") && names.contains(&"Cableway and ski lift"));
     }
 

@@ -431,6 +431,7 @@ pub(super) enum Upload {
     Flow { width: i32, height: i32, data: Vec<u8> },
     Density { width: i32, height: i32, data: Vec<u8> },
     LootHeat { width: i32, height: i32, data: Vec<u8> },
+    Overlay { width: i32, height: i32, rgba: Vec<u8> },
     Layer { index: i32, size: i32, rgba: Vec<u8>, normal: Vec<u8> },
     MapConfigTextures(Box<MapConfigTexturesUpload>),
     /// New pictures of the sky, and the names of all that stay.

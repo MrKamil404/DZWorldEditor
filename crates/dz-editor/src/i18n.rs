@@ -197,6 +197,7 @@ mod tests {
         let names = dz_core::real_terrain::SHAPE_CLASSES.iter().map(|c| c.name)
             .chain(dz_core::satgen::NATURAL_NAMES)
             .chain(dz_core::satgen::CLASS_NAMES)
+            .chain(dz_core::landscape::FIELD_STYLES)
             .chain(dz_core::library::BUILT_IN_OBJECT_CATEGORIES.iter().copied())
             .chain(built_in_objs.iter().map(|p| p.name.as_str()))
             .chain(built_in_pfs.iter().map(|p| p.name.as_str()))
@@ -219,7 +220,10 @@ mod tests {
             .chain(dz_core::mission::auto::Preset::ALL.iter().flat_map(|p| [p.name(), p.summary()]))
             .chain(crate::commands::names().map(|n| -> &str { n }))
             .chain(["Road signs", "Road markings", "On the ground", "On a bridge", "Through a tunnel", "Bridge or tunnel"])
-            .chain(dz_core::gen::SURFACE_BIOMES.iter().flat_map(|b| [b.name, b.summary].into_iter().chain(b.rules.iter().map(|r| r.role))));
+            .chain(dz_core::biomes::built_in_biomes().iter().flat_map(|b| {
+                let of = b.surfaces.iter().map(|s| s.surface.role.as_str()).chain(b.forests.iter().flat_map(|f| [f.name.as_str(), f.floor.role.as_str()]));
+                [b.name.as_str(), b.summary.as_str()].into_iter().chain(of).filter(|s| !s.is_empty())
+            }));
         let missing: Vec<&str> = names.filter(|n| !complete(&raw, n)).collect();
         assert!(missing.is_empty(), "untranslated: {missing:?}");
     }

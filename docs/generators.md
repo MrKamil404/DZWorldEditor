@@ -10,7 +10,7 @@ The Content Browser at the bottom holds:
   presets (walls and fences with rare damaged pieces, rocks, wrecks, debris, street props) in
   **Built-in > Presets**, and ready-made scenes (*Bus stop*, *Forest camp*, *Hunting post*, *Road
   checkpoint*, *Military outpost*, *Transformer station*) in **Built-in > Prefabs**.
-* **Library**: your own generators, presets and prefabs, in folders.
+* **Library**: your own generators, presets, prefabs and biomes, in folders.
   To share them, right-click an item (or a folder, or the Library) and choose **Export to a file**.
   This makes a `.dzwelib` file. **Import from a file** adds the contents of such a file as new items,
   next to what you already have. A generator takes the object presets it uses along with it.
@@ -67,9 +67,63 @@ The rules of Surface painting, the Scatter generator and the Forest generator ha
 conditions** besides height and slope: hollows and ridges (how far the ground lies below the ground
 round it), wetness (where water runs and gathers), and the distance to water and to roads, each with
 ragged edges if wanted. Moss in wet hollows, reeds along the water, dry grass on the crests, verges
-by the roads. Surface painting also includes **Biome presets** (Central Europe, Summer, Winter &
-Volcanic, Desert, Alpine) that match your existing layers automatically and can add any missing
-vanilla layers for you.
+by the roads. Surface painting also has **Biome presets**: the surfaces of one of the
+[biomes](#biomes) as rules, matched to your layers, with missing layers of the game added if you want.
+
+## Biomes
+
+![The Biomes generator shows where each biome goes before anything is made. The orange shape has a biome of its own](screenshots/biomes.jpg)
+
+![The same map made: forest of Chernarus, dry steppe and winter on the heights](screenshots/biomes-map.jpg)
+
+The **Biomes** generator divides the map between biomes, such as a winter forest, a desert or a
+swamp, and makes the ground, forests, rocks and satellite of each, so that they fit together. It is
+in **Built-in > Generators**.
+
+**The whole map.** Drop it on the map. The biomes are laid out by the climate: it is colder high up
+and on the cold side of the map, and wetter in valleys and near water. **Show the biomes on the
+map** colours the map before anything is made, and each biome shows the part of the land it gets.
+Press **Generate** when you like it.
+
+**Your own areas.** Draw a polygon and give it a biome: drag a biome from **Built-in > Presets >
+Biomes** onto it, choose **Biome** in the Details of the shape, or select shapes and click **Give it
+to the selected shapes** under a biome. A shape with a biome always gets that one, whatever the
+climate. Where shapes lie on each other, the smallest wins. **Shape layer** gives a biome to all
+polygons of a layer. With **Share** at 0 a biome is only made in its shapes.
+
+**One area only.** Dropped on a polygon of a map without a Biomes generator of its own, a biome or
+the generator fills that polygon and leaves the rest of the map as it is.
+
+| Settings | |
+| --- | --- |
+| What to make | Surface mask, forests and bushes, rocks and stones, satellite image, ponds and lakes. Switch off what you do not want; what an earlier run made of it goes |
+| Ponds and lakes | How many in a square kilometre, their length from and to, how many of them are large lakes, how much longer than wide they may be and how uneven the shore is. They go only where the ground under them slopes less than **Steepest ground °**, low places first, and keep **Distance m** from each other and from roads and buildings. The water is the model of the **Pond** generator and **Modify the terrain** digs the basin, so they reach the game on Build. Each biome sets how many ponds it has and the look of their water in **Edit the biome**: the Swamp has three times as many, the Desert almost none, and the cold biomes have ice. The satellite shows their water, and no tree or rock stands in them. **Bed and shore**, **Stones along the water** and **Reeds and bushes at the water** work as in the Pond generator |
+| Biomes | Which biomes there are and the share of each. **Edit the biome** changes its climate, surfaces, forests and stones |
+| Climate | Temperature at the sea, how much colder it gets higher up and on one side, how wet the map is. **Keep the shares** gives every biome its part of the land; without it only the climate decides |
+| Regions and borders | Size of the regions, the smallest one, and how wide, ragged and patchy the borders are |
+| Forests, rocks | How much forest and how many rocks, size of woods and clearings, bushes along the edge |
+| What is there already | Distance from roads, buildings and other objects. Your own trees and rocks stay; **Replace the trees and bushes there** and **Replace the rocks there** take them away until the generator is deleted |
+| Satellite | The same settings as [Satellite from the mask](satellite.md). Each biome can have a **Satellite style** of its own in **Edit the biome**; the others take the style chosen here. Central Europe comes with Chernarus, Summer countryside with Livonia, and Arctic and volcanic, Winter forest, Taiga and First snow with Sakhal. Where two styles meet, they mix in a narrow, ragged band. On shapes the satellite fades into the image round them over half the **Width of the border m**, as one biome into another |
+
+There are eleven biomes: Central Europe (Chernarus), Summer countryside (Livonia), Arctic and
+volcanic (Sakhal), Desert and steppe (Takistan), Alpine mountains, Winter forest, Taiga in late
+autumn, Dry steppe, Mediterranean coast, Swamp and First snow (early winter). First snow sits
+between Central Europe and the Winter forest: brown grass with thin snow in patches and in
+hollows, whole snow only on the heights, dark spruces below and snowy ones above. **Save as my biome** keeps a changed one in your library. It
+is then in the Content Browser next to the others and goes into `.dzwelib` files.
+
+Good to know:
+
+* The biomes use surfaces and plants of the game. Surfaces the project does not have are offered
+  before the first run.
+* Running it again replaces what it made before, and one undo takes a whole run back.
+* One generator plants up to 2 million trees and bushes. On a very large map the forests get
+  thinner to stay under that; the panel says so.
+* The game draws up to six surfaces on a texture tile. Where several biomes meet on one tile, the
+  main surface of each stays and the rarest of the others go.
+* The weather and temperature of the server do not change with the biome: the game has one climate
+  for the whole map.
+* On a map of the game only the forests and rocks are made.
 
 Some generators with their settings in the Details, as they stand on a real map:
 
@@ -83,6 +137,7 @@ Some generators with their settings in the Details, as they stand on a real map:
 
 | Generators | |
 | --- | --- |
+| Whole landscape | [Biomes](#biomes): ground, forests, rocks and satellite by climate or by shape |
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchard and vineyard rows, tree alleys, area and line scatter |
 | Water | Rivers from the game's straight and bend models, ponds and lakes that dig their own basins, wetlands and marshes |
 | Settlements and lines | Settlement, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
@@ -95,10 +150,42 @@ Some generators with their settings in the Details, as they stand on a real map:
 * **Coast** paints beaches by the water and sand on the shallow sea floor (a layer named like sand,
   or else gravel), rock on steep shores, lays stones along the water and can lay the beaches to a
   gentle slope. It works on the whole map or inside polygons.
+* **Ponds and lakes** fits a water model to each polygon and can dig its basin. Under **Bed and
+  shore** it paints a surface under the water and a ragged strip of another round it into the mask,
+  and it lays stones along the water and clumps of reeds and bushes at the water line. Left on
+  Automatic, the surfaces and models come from the water style: mud and tall grass by a Chernarus
+  pond, stones and gravel by a clear Livonia lake, gravel and a dark beach by a Sakhal ice lake, mud
+  and green grass by a Takistan pond. Choose your own surfaces and models to change them. The same
+  settings are in the ponds of the Biomes generator. On a map of the game only the stones and reeds
+  are made.
 * **Cliffs and rocks** sets rocks of the game on steep slopes, facing down the slope and sunk into
   it, with a rock surface under them.
-* **Fields** cuts polygons into strips of fields with balks between them, each strip sown with one
-  of the chosen surfaces, and lays hay bales along them.
+* **Fields** cuts polygons into fields with balks between them, each sown with one of the chosen
+  surfaces, and lays hay bales along them. Draw a polygon in the Shapes tab and drop the generator
+  on it, or on a whole layer of polygons. With **Satellite image** on it also paints them into the
+  satellite as that of Chernarus shows them. Each part can be switched off.
+  * **Ready layouts** set everything at once: Chernarus, Narrow strips, Large fields, Patchwork and
+    Terraces on a slope. Change what you like afterwards.
+  * **Number and size**: **Number of fields** cuts each polygon into about that many; 0 goes by
+    **Strip width m** and **Field length m** (a length of 0 leaves whole strips). **Share of fields
+    made** leaves some of them out, and **Steepest slope** those on steep ground.
+  * **Direction and shape**: the strips run along the longest side, along the contours of the slope or
+    in a fixed direction. **Bend** curves them, **Uneven borders** makes the borders wander and
+    **Slant of the ends** leans the short sides.
+  * **Satellite**: **Crops** (by the surface, mixed, green, ripe, mown or ploughed), how strongly the
+    **Rows** show, the share of fields **Worked across**, the **Difference between fields**, and the
+    shares of borders with a hedge or a track. Hedges and tracks are only drawn, no bushes are placed.
+    Put the **Brightness** up to about 2 when the rest of the satellite is painted with Colours or
+    Textures. **Width of the border m** and **Ragged border m** fade the fields into the satellite
+    round them, as in Satellite from the mask.
+
+  The project needs a satellite image, and one made later lies over the fields: drag its modifier
+  under them in the outliner. Generators saved before version 0.9.0 do not paint the satellite until
+  you switch it on.
+
+  ![A Fields generator: the fields on the satellite of the Chernarus style, and its settings](screenshots/fields.jpg)
+
+  ![Narrow strips, Large fields, Patchwork, Terraces on a slope, bent strips and a share of the fields](screenshots/fields-styles.jpg)
 * **Orchard, Vineyard, and Tree alley** lay regular rows of fruit trees or vines inside polygons
   (with natural jitter, missing trees and ground surface), or a row of trees along both sides, only
   the left side, or only the right side of a road or line.

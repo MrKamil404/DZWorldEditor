@@ -111,7 +111,13 @@ pub fn foreign_in(change: &crate::edit::Change, w: &World) -> Vec<Foreign> {
                 add(format!("mask:{}", m.id), owner(m.id), &m.name, false);
             }
         }
-        Change::Satellite(before) => compare(before, &w.sat.modifiers, |m| m.id, |a, b| a == b, |m, gone| add(format!("sat:{}", m.id), other_owner(w, w.author(SAT_MOD_AUTHOR | m.id as u64)), &m.name, gone)),
+        Change::Satellite(before) => {
+            let owner = |id: u32| match w.generators.iter().find(|g| g.sat_modifier == Some(id)) {
+                Some(g) => other_owner(w, w.author(g.id)),
+                None => other_owner(w, w.author(SAT_MOD_AUTHOR | id as u64)),
+            };
+            compare(before, &w.sat.modifiers, |m| m.id, |a, b| a == b, |m, gone| add(format!("sat:{}", m.id), owner(m.id), &m.name, gone));
+        }
         Change::ObjectLayers(before) => {
             for b in before {
                 match w.object_layers.iter().find(|n| n.name == b.name) {

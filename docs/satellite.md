@@ -28,11 +28,40 @@
 
 * **Colour correction** changes the colours of the whole image or of shapes, and can be changed
   later. **Use legacy** makes brightness and contrast work as Photoshop's legacy mode.
-* **Satellite from the mask** paints the image in the colours of the surfaces of the mask, with the
-  pattern of their textures, ragged soft edges between them, lighter and darker patches, the
-  shading of the hills and water under the sea level. Each surface gets its colour in **Colours of
-  the surfaces**: guessed from its name, or taken from the satellite image the map already has. A
-  project without a satellite image gets one. It works on the whole map or on shapes.
+* **Satellite from the mask** paints the image from the surfaces of the mask, with ragged soft edges
+  between them, lighter and darker patches, the shading of the hills and water under the sea level.
+  **Paint with** chooses how:
+  * **Colours** gives each surface its colour with the light and dark pattern of its texture.
+  * **Textures** paints with the textures themselves, which looks the most like a photo. No repeat of
+    the texture shows, meadows are greener in some places and drier in others, and at the edges the
+    surfaces grow into each other in uneven tongues. The textures of the game are dark and brown, so
+    they are toned to the colours of the surfaces; **Colour of the texture** takes more of their own
+    colour. A larger **Texture size m** shows more of the texture, and a wide **Edge between surfaces
+    m** can wash out narrow paths. The textures are read from the work drive.
+  * **Chernarus**, **Livonia** and **Sakhal** make it look like the satellite image of that map of
+    the game. Chernarus has dark forests with the grain of their crowns and a soft shade beside
+    them, and meadows greener in one place and drier in another. Livonia is greener, with pale
+    stubble and a narrower shade by the forests. Sakhal has brown tundra, snow and forests with
+    snow in their clearings, and its trees shade nothing. Farm fields come from the
+    [Fields generator](generators.md), put on the polygons where you want them. The forests are
+    where the mask has a forest surface, so paint one under your trees. The image is as dark as
+    that of the game, which brightens it when it draws the ground. Small pieces of the satellite
+    images of these maps are read from the work drive; without them simple patterns take their
+    place.
+
+  Each surface gets its colour in **Colours of the surfaces**: guessed from its name, or taken from
+  the satellite image the map already has. A project without a satellite image gets one. It works on
+  the whole map or on shapes. On shapes it fades into the image round them over **Width of the border
+  m**, and the old image reaches into the new one in uneven tongues as far as **Ragged border m**, so
+  there is no sharp line where they meet.
+
+![Satellite from the mask, painted with the textures of the surfaces](screenshots/satellite-from-mask.jpg)
+
+![Another map painted with Colours (left) and with Textures (right)](screenshots/satellite-from-mask-styles.jpg)
+
+![The same map painted with Chernarus, with the forests of the Biomes generator on it](screenshots/satellite-from-mask-chernarus.jpg)
+
+![Biomes of Livonia (left) and Sakhal (right) painted with Livonia and Sakhal](screenshots/satellite-from-mask-livonia-sakhal.jpg)
 
 Every bake, clone stroke, correction and generated image is a **satellite modifier** in the
 outliner: it can be hidden or deleted, and what it covered comes back. Everything the satellite and

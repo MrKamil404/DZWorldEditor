@@ -58,7 +58,8 @@ or a key: the data comes from free map services.
   Crossings get no crossroad pieces, so fix them by hand with the Roads tab.
 * **Generators**: with **Add generators for the OpenStreetMap shapes**, the new map gets a forest
   generator on the leafy forests, the conifer forests and the scrub (each with a forest preset you
-  choose), the Fields generator on the fields, the River generator on the rivers and canals, the
+  choose), the Fields generator on the fields (it leaves
+  the satellite alone, as the photo already shows them), the River generator on the rivers and canals, the
   Stream generator on the streams and, if you want, the Ponds and lakes generator on the lakes
   (it digs a basin, which the real heights mostly have already). Forests keep away from the
   buildings and roads. Each works on its layer of shapes, so it can be changed and run again from

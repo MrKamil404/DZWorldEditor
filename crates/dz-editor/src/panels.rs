@@ -2370,7 +2370,8 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
                     });
                 });
         });
-        for (k, v) in &mut shape.attributes {
+        changed |= crate::library_ui::biomes_ui::shape_field(ui, &doc.world, &app.library.biomes, &mut shape);
+        for (k, v) in shape.attributes.iter_mut().filter(|(k, _)| !k.eq_ignore_ascii_case(dz_core::biomes::SHAPE_ATTRIBUTE)) {
             row(ui, k, |ui| { changed |= ui.add(egui::TextEdit::singleline(v).desired_width(f32::INFINITY)).changed(); });
         }
         if shape.kind != ShapeKind::Point {
@@ -4472,28 +4473,27 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
             }
         }
         Dialog::BiomeLayers(dlg) => {
-            let biome_index = dlg.biome_index;
             let target = dlg.target.clone();
-            let biome_name = dz_core::gen::surface_biomes().get(biome_index).map(|b| t(b.name)).unwrap_or_default();
-            let mut apply_add: Option<Vec<dz_core::gen::MissingSurface>> = None;
+            let name = dlg.name.clone();
+            let mut apply_add: Option<Vec<dz_core::biomes::MissingSurface>> = None;
             egui::Window::new(t("Missing surface layers"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     ui.set_max_width(440.0);
-                    ui.label(tf("The biome {0} uses surface layers that are not in this project. Choose which ones to add:", &[&biome_name]));
+                    ui.label(tf("{0} uses surface layers that are not in this project. Choose which ones to add:", &[&name]));
                     ui.add_space(6.0);
-                    for (ms, checked, exists) in &mut dlg.items {
+                    egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| for (ms, checked, exists) in &mut dlg.items {
                         ui.horizontal(|ui| {
                             ui.add_enabled_ui(*exists, |ui| {
-                                ui.checkbox(checked, format!("{}  ({})", t(ms.role), ms.name)).on_hover_text(&ms.material);
+                                ui.checkbox(checked, format!("{}  ({})", t(&ms.role), ms.name)).on_hover_text(&ms.material);
                             });
                             if !*exists {
                                 ui.weak(t("(not found on the work drive)"));
                             }
                         });
-                    }
+                    });
                     ui.add_space(8.0);
                     let any_checked = dlg.items.iter().any(|(_, c, e)| *c && *e);
                     ui.horizontal(|ui| {
@@ -4511,7 +4511,7 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                     });
                 });
             if let Some(to_add) = apply_add {
-                crate::library_ui::finish_biome_apply(app, biome_index, target, to_add);
+                crate::library_ui::finish_biome_apply(app, target, to_add);
             }
         }
         Dialog::ConvertToBrush { kind, id, name } => {

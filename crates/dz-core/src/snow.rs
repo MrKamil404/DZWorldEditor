@@ -2186,6 +2186,7 @@ mod tests {
             modifier: None,
             removed: Vec::new(),
             mask_modifier: None,
+            sat_modifier: None,
             holes: Vec::new(),
         });
         std::fs::remove_file(&p3d).unwrap();

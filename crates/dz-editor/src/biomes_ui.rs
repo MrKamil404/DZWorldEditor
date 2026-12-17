@@ -1,0 +1,927 @@
+//! The biome generator in the editor: its panel, the picture of the biomes over the map, the
+//! biomes given to shapes, and running it as one step to undo.
+use super::*;
+use dz_core::biomes::{self, Biome, BiomeEntry, BiomeForest, BiomeGen, BiomeStones, BiomeSurface, StonePlace, SurfaceRef};
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+/// Pixels a side of the picture of the biomes over the map.
+const PICTURE: usize = 1024;
+
+/// What the editor keeps about the biome generators.
+#[derive(Default)]
+pub struct Biomes {
+    /// The biomes are drawn over the map while their generator is chosen.
+    pub show: bool,
+    /// What the picture on the map was made from, and when that was last looked at.
+    key: u64,
+    looked: Option<Instant>,
+    waiting: Option<std::sync::mpsc::Receiver<anyhow::Result<Layout>>>,
+    /// Worked out last: for which generator, the shares of its biomes and its plants.
+    layout: Option<Layout>,
+    drawn: bool,
+    /// Surfaces the user went on without, by generator.
+    declined: HashSet<(u64, String)>,
+}
+
+struct Layout {
+    id: u64,
+    shares: Vec<f32>,
+    plants: usize,
+    rgba: Vec<u8>,
+}
+
+/// What the panel needs to know besides the generator.
+pub struct PanelContext {
+    own: Vec<Biome>,
+    shape_layers: Vec<String>,
+    selected_areas: usize,
+    /// Set on the map, so there is something to draw over it.
+    placed: bool,
+    show: bool,
+    layout: Option<(Vec<f32>, usize)>,
+    /// The ground is the game's own: only objects are made.
+    locked: bool,
+    has_satellite: bool,
+    /// Parts of the game the biomes take files from that are not on the work drive.
+    absent: Vec<&'static str>,
+    acts: std::cell::RefCell<Vec<Act>>,
+}
+
+enum Act {
+    Show(bool),
+    /// Gives the selected shapes the biome with this place in the list.
+    Shapes(usize),
+    /// Keeps the biome with this place in the list in the library.
+    Save(usize),
+    /// Takes the plants of a forest preset for a forest of a biome.
+    Plants(usize, usize, String),
+}
+
+/// A biome by its name, as it is shown: the built-in ones are translated.
+pub fn shown(name: &str) -> String {
+    if biomes::built_in_biomes().iter().any(|x| x.name == name) { t(name) } else { name.to_string() }
+}
+
+pub fn name_of(b: &Biome) -> String {
+    shown(&b.name)
+}
+
+pub fn summary_of(b: &Biome) -> String {
+    if biomes::built_in_biomes().iter().any(|x| x.summary == b.summary) { t(&b.summary) } else { b.summary.clone() }
+}
+
+pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) -> Option<PanelContext> {
+    let GeneratorKind::Biomes(g) = kind else { return None };
+    let drive = &app.settings.tools.work_drive;
+    let mut absent: Vec<&'static str> = g.active().flat_map(|(_, e)| e.biome.expansions()).collect();
+    absent.sort();
+    absent.dedup();
+    absent.retain(|n| !drive.join(if *n == "Sakhal" { r"DZ\surfaces_sakhal" } else { r"DZ\surfaces_takistan" }).is_dir());
+    Some(PanelContext {
+        own: app.library.biomes.clone(),
+        shape_layers: app.doc.as_ref().map(|d| d.world.shape_layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
+        selected_areas: app.selected_areas(),
+        placed: id.is_some(),
+        show: app.biomes.show,
+        layout: app.biomes.layout.as_ref().filter(|l| Some(l.id) == id).map(|l| (l.shares.clone(), l.plants)),
+        locked: id.is_some() && app.ground_locked(),
+        has_satellite: app.doc.as_ref().is_some_and(|d| d.world.satellite.is_some()),
+        absent,
+        acts: Default::default(),
+    })
+}
+
+// ---------------------------------------------------------------- the panel
+
+pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
+    let Some(p) = &cx.biomes else { return };
+    ui.weak(t("Divides the map, or the shapes it is put on, between biomes and makes the ground, forests, rocks and satellite of each. A shape with a biome of its own always gets that one."));
+    if p.placed {
+        let mut show = p.show;
+        if ui.checkbox(&mut show, t("Show the biomes on the map")).on_hover_text(t("Colours the map with the biomes as they would be laid out, before anything is made.")).changed() {
+            p.acts.borrow_mut().push(Act::Show(show));
+        }
+    }
+    if let Some((_, plants)) = p.layout.as_ref().filter(|_| g.forests) {
+        ui.weak(tf("About {0} trees and bushes", &[&grouped(*plants)]));
+        if *plants > biomes::run::MAX_PLANTS {
+            ui.colored_label(crate::theme::pal().warn, tf("That is more than {0}, the most one generator can plant: the forests will be made thinner everywhere.", &[&grouped(biomes::run::MAX_PLANTS)]));
+        }
+    }
+    if !p.absent.is_empty() {
+        ui.colored_label(crate::theme::pal().warn, tf("These biomes use files of {0}, which are not on the work drive: what is missing is left out.", &[&p.absent.join(", ")]));
+    }
+    group(ui, "biome_parts", t("What to make"), true, |ui| {
+        ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.mask, t("Surface mask")));
+        ui.checkbox(&mut g.forests, t("Forests and bushes"));
+        ui.checkbox(&mut g.rocks, t("Rocks and stones"));
+        ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.satellite, t("Satellite image")));
+        ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.water, t("Ponds and lakes")));
+        if p.locked { ui.weak(t("A map of the game keeps its ground and satellite, so only the forests and rocks are made.")); }
+    });
+    group(ui, "biome_list", t("Biomes"), true, |ui| list(ui, g, cx, p));
+    if g.active().count() > 1 {
+        group(ui, "biome_climate", t("Climate"), false, |ui| climate(ui, g));
+        group(ui, "biome_borders", t("Regions and borders"), false, |ui| {
+            number(ui, t("Size of regions m"), &mut g.region_m, 200.0..=10000.0);
+            number(ui, t("Smallest region ha"), &mut g.min_region_ha, 0.0..=500.0);
+            number(ui, t("Width of the border m"), &mut g.border_m, 0.0..=600.0);
+            number(ui, t("Ragged border m"), &mut g.ragged_m, 0.0..=300.0);
+            number(ui, t("Patches across the border"), &mut g.patches, 0.0..=1.0);
+        });
+    }
+    if g.water && !p.locked {
+        group(ui, "biome_ponds", t("Ponds and lakes"), false, |ui| {
+            let s = &mut g.ponds;
+            let _ = hinted(ui, t("Per km²"), &mut s.per_km2, 0.0..=20.0, t("About how many in a square kilometre of a biome whose amount of ponds is 1."));
+            range_row(ui, t("Length m"), &mut s.min_m, &mut s.max_m, 4.0..=3000.0, 1.0);
+            let _ = hinted(ui, t("Lakes among them"), &mut s.lakes, 0.0..=1.0, t("0 makes most of them about as small as the shortest length, 1 spreads them evenly up to the longest."));
+            let _ = hinted(ui, t("Longer than wide"), &mut s.elongation, 1.0..=6.0, t("How many times longer than wide they may be. 1 makes them round."));
+            let _ = hinted(ui, t("Uneven shore"), &mut s.irregular, 0.0..=1.0, t("0 gives a smooth shore, 1 deep bays and points."));
+            let _ = hinted(ui, t("Steepest ground °"), &mut s.max_slope, 0.0..=20.0, t("How much the ground under a pond may slope. Ponds go only where it is flatter."));
+            let _ = hinted(ui, t("Low places first"), &mut s.lowland, 0.0..=1.0, t("How much hollows and valleys are preferred to open ground."));
+            let _ = hinted(ui, t("Distance m"), &mut s.gap_m, 0.0..=500.0, t("From one pond to the next, and from roads and buildings."));
+            ui.checkbox(&mut s.dig, t("Modify the terrain"));
+            ui.add_enabled_ui(s.dig, |ui| {
+                number(ui, t("Depth"), &mut s.depth, 0.3..=30.0);
+                number(ui, t("Blend"), &mut s.blend, 0.0..=80.0);
+                number(ui, t("Bank width m"), &mut s.bank, 0.0..=100.0);
+            });
+            ui.weak(t("Each biome sets how many ponds it has and the look of their water in Edit the biome. The water is a model of the Pond generator, packed into the map by Build."));
+            pond_shore_ui(ui, "biome_pond", &mut s.shore, cx, g.mask);
+        });
+    }
+    if g.forests {
+        group(ui, "biome_forests", t("Forests"), false, |ui| {
+            number(ui, t("Amount of forest"), &mut g.forest_cover, 0.0..=3.0);
+            number(ui, t("Density of the trees"), &mut g.forest_density, 0.1..=3.0);
+            number(ui, t("Size of woods and clearings m"), &mut g.forest_patch_m, 60.0..=3000.0);
+            number(ui, t("Bushes along the edge m"), &mut g.forest_edge_m, 0.0..=60.0);
+        });
+    }
+    if g.rocks {
+        group(ui, "biome_rocks", t("Rocks and stones"), false, |ui| number(ui, t("Amount of rocks"), &mut g.rock_amount, 0.0..=5.0));
+    }
+    if g.forests || g.rocks {
+        group(ui, "biome_existing", t("What is there already"), false, |ui| {
+            number(ui, t("Distance from roads m"), &mut g.road_gap, 0.0..=60.0);
+            number(ui, t("Distance from buildings m"), &mut g.building_gap, 0.0..=100.0);
+            number(ui, t("Distance from other objects m"), &mut g.object_gap, 0.0..=30.0);
+            let back = t("They come back when the generator is deleted. Locked objects and those of other generators and roads stay.");
+            ui.checkbox(&mut g.replace_plants, t("Replace the trees and bushes there")).on_hover_text(&back);
+            ui.checkbox(&mut g.replace_rocks, t("Replace the rocks there")).on_hover_text(&back);
+        });
+    }
+    if g.satellite && !p.locked {
+        group(ui, "biome_satellite", t("Satellite"), false, |ui| {
+            crate::satellite::gen_fields(ui, &mut g.sat);
+            ui.weak(t("Biomes with a satellite style of their own keep it. Set it in Edit the biome."));
+            if !p.has_satellite { ui.weak(t("The project has no satellite image yet: a new one is made, with the metres a pixel set in the Satellite tool.")); }
+        });
+    }
+    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+}
+
+/// A number with a space between the thousands.
+/// A number with a hint; true when it changed.
+fn hinted(ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeInclusive<f32>, hint: String) -> bool {
+    let mut changed = false;
+    row(ui, &label, |ui| { changed = ui.add(crate::theme::ValueField::new(v, range)).on_hover_text(hint).changed(); });
+    changed
+}
+
+fn grouped(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 { out.push('\u{a0}'); }
+        out.push(c);
+    }
+    out
+}
+
+fn list(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext, p: &PanelContext) {
+    let mut remove = None;
+    let several = g.biomes.len() > 1;
+    for (i, e) in g.biomes.iter_mut().enumerate() {
+        ui.push_id(("biome", i), |ui| {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.color_edit_button_srgb(&mut e.biome.color).on_hover_text(t("Its colour on the map of the biomes"));
+                    ui.checkbox(&mut e.on, egui::RichText::new(name_of(&e.biome)).strong()).on_hover_text(summary_of(&e.biome));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button(crate::icons::TRASH).on_hover_text(t("Delete")).clicked() { remove = Some(i); }
+                        if let Some(s) = p.layout.as_ref().filter(|_| e.on).and_then(|l| l.0.get(i)) {
+                            ui.weak(format!("{:.0}%", s * 100.0)).on_hover_text(t("Part of the land it gets"));
+                        }
+                    });
+                });
+                if several {
+                    row(ui, &t("Share"), |ui| { ui.add(crate::theme::ValueField::new(&mut e.share, 0.0..=100.0)).on_hover_text(t("How much of the land it gets against the other biomes. 0 only inside its shapes.")); });
+                    row(ui, &t("Shape layer"), |ui| {
+                        let now = if e.shape_layer.is_empty() { t("(none)") } else { e.shape_layer.clone() };
+                        egui::ComboBox::from_id_salt("biome_layer").selected_text(now).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut e.shape_layer, String::new(), t("(none)"));
+                            for l in &p.shape_layers { ui.selectable_value(&mut e.shape_layer, l.clone(), l); }
+                        }).response.on_hover_text(t("All polygons of this layer get the biome."));
+                    });
+                    if p.placed && ui.add_enabled(p.selected_areas > 0, egui::Button::new(t("Give it to the selected shapes"))).on_hover_text(t("The selected polygons get this biome, whatever the climate. It is kept with the shape, as its attribute Biome.")).clicked() {
+                        p.acts.borrow_mut().push(Act::Shapes(i));
+                    }
+                }
+                egui::CollapsingHeader::new(t("Edit the biome")).id_salt("biome_edit").show(ui, |ui| biome_fields(ui, i, &mut e.biome, cx, p));
+            });
+        });
+    }
+    if let Some(i) = remove { g.biomes.remove(i); }
+    if g.biomes.iter().all(|b| !b.on) { ui.colored_label(crate::theme::pal().warn, t("Switch at least one biome on")); }
+    let room = g.biomes.len() < biomes::MAX_BIOMES;
+    ui.add_enabled_ui(room, |ui| {
+        ui.menu_button(format!("+ {}", t("Add a biome")), |ui| {
+            for b in biomes::all(&p.own) {
+                if ui.button(name_of(b)).on_hover_text(summary_of(b)).clicked() {
+                    let mut biome = b.clone();
+                    // Shapes tell biomes apart by their names.
+                    let taken = |n: &str| g.biomes.iter().any(|e| e.biome.name == n);
+                    if taken(&biome.name) { biome.name = (2..).map(|k| format!("{} {k}", name_of(b))).find(|n| !taken(n)).unwrap_or_default(); }
+                    g.biomes.push(BiomeEntry { share: 25.0, biome, ..Default::default() });
+                    ui.close_menu();
+                }
+            }
+        });
+    });
+}
+
+fn climate(ui: &mut egui::Ui, g: &mut BiomeGen) {
+    ui.checkbox(&mut g.keep_shares, t("Keep the shares")).on_hover_text(t("On: every biome gets its share of the land, the coldest places going to the coldest biome and so on. Off: only the climate decides, and a biome that suits no place gets none."));
+    let c = &mut g.climate;
+    number(ui, t("Temperature at the sea °C"), &mut c.temperature, -20.0..=35.0);
+    number(ui, t("Colder every 100 m up °C"), &mut c.drop_per_100m, 0.0..=5.0);
+    number(ui, t("Colder on one side °C"), &mut c.north_south, 0.0..=40.0);
+    row(ui, &t("Cold side °"), |ui| { ui.add(crate::theme::ValueField::new(&mut c.cold_side, 0.0..=360.0)).on_hover_text(t("0 north, 90 east, 180 south, 270 west.")); });
+    row(ui, &t("Moisture"), |ui| { ui.add(crate::theme::ValueField::new(&mut c.moisture, 0.0..=1.0)).on_hover_text(t("0 desert, 1 swamp.")); });
+    number(ui, t("Wetter near water"), &mut c.water, 0.0..=1.0);
+    number(ui, t("Wetter in valleys"), &mut c.valleys, 0.0..=1.0);
+}
+
+/// The surface a part of a biome uses: the one found for it, or a layer chosen by hand.
+fn surface_row(ui: &mut egui::Ui, salt: &str, label: String, s: &mut SurfaceRef, cx: &KindContext) {
+    layer_pick(ui, salt, label, &mut s.layer, &cx.layers, &cx.layer_pics);
+}
+
+/// The bin that takes a part of a biome away, at the end of its row.
+fn bin(ui: &mut egui::Ui) -> bool {
+    ui.small_button(crate::icons::TRASH).on_hover_text(t("Delete")).clicked()
+}
+
+fn biome_fields(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext, p: &PanelContext) {
+    row(ui, &t("Name"), |ui| {
+        let mut name = name_of(b);
+        // Shapes know the biome by its name, so it always has one.
+        if ui.add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY)).changed() && !name.trim().is_empty() { b.name = name; }
+    });
+    let [lo, hi] = &mut b.temperature;
+    range_row(ui, t("Temperature °C"), lo, hi, -30.0..=40.0, 0.2);
+    let [lo, hi] = &mut b.moisture;
+    range_row(ui, t("Moisture"), lo, hi, 0.0..=1.0, 0.01);
+    let mut amount = b.ponds.unwrap_or(1.0);
+    if hinted(ui, t("Ponds and lakes"), &mut amount, 0.0..=10.0, t("How many against the number set in the generator: 0 none, 2 twice as many.")) {
+        b.ponds = Some(amount);
+    }
+    row(ui, &t("Water of the ponds"), |ui| {
+        let usual = t("By the satellite style");
+        let now = b.pond_style.map_or(usual.clone(), |s| t(s.name()));
+        egui::ComboBox::from_id_salt(("biome_pond_style", index)).selected_text(now).show_ui(ui, |ui| {
+            ui.selectable_value(&mut b.pond_style, None, &usual);
+            for s in dz_core::ponds::PondStyle::ALL { ui.selectable_value(&mut b.pond_style, Some(s), t(s.name())); }
+        });
+    });
+    row(ui, &t("Satellite style"), |ui| {
+        let styles = crate::satellite::styles();
+        let usual = t("As in the generator");
+        let now = b.sat_style.and_then(|s| styles.iter().find(|x| x.0 == s)).map_or(usual.clone(), |x| x.1.clone());
+        egui::ComboBox::from_id_salt(("biome_sat_style", index)).selected_text(now).show_ui(ui, |ui| {
+            ui.selectable_value(&mut b.sat_style, None, &usual).on_hover_text(t("The style chosen in the Satellite group of the generator."));
+            for (s, name, hint) in &styles { ui.selectable_value(&mut b.sat_style, Some(*s), name).on_hover_text(hint); }
+        }).response.on_hover_text(t("How the satellite of this biome is painted. Where two biomes with different styles meet, the two mix in a narrow band."));
+    });
+    egui::CollapsingHeader::new(format!("{} ({})", t("Surfaces"), b.surfaces.len())).id_salt("biome_surfaces").show(ui, |ui| surfaces(ui, &mut b.surfaces, cx));
+    egui::CollapsingHeader::new(format!("{} ({})", t("Forests"), b.forests.len())).id_salt("biome_forests").show(ui, |ui| forests(ui, index, b, cx, p));
+    egui::CollapsingHeader::new(t("Rocks and stones")).id_salt("biome_rocks").show(ui, |ui| rocks(ui, b, cx));
+    if ui.button(t("Save as my biome")).on_hover_text(t("Keeps the biome with its changes in the library, for other maps too.")).clicked() {
+        p.acts.borrow_mut().push(Act::Save(index));
+    }
+}
+
+fn surfaces(ui: &mut egui::Ui, list: &mut Vec<BiomeSurface>, cx: &KindContext) {
+    ui.weak(t("Each rule paints its surface where the height and slope fit; later rules paint over earlier ones."));
+    ui.weak(t("Heights are above the sea level."));
+    let mut remove = None;
+    for (i, r) in list.iter_mut().enumerate() {
+        ui.push_id(("surface", i), |ui| {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(if r.surface.role.is_empty() { t("Surface") } else { t(&r.surface.role) });
+                    if bin(ui) { remove = Some(i); }
+                });
+                surface_row(ui, "layer", t("Surface"), &mut r.surface, cx);
+                range_row(ui, t("Height m"), &mut r.min_height, &mut r.max_height, -1000.0..=9000.0, 1.0);
+                range_row(ui, t("Slope °"), &mut r.min_slope, &mut r.max_slope, 0.0..=90.0, 0.5);
+                number(ui, t("Blotch size m"), &mut r.noise_scale, 0.0..=2000.0);
+                number(ui, t("Coverage"), &mut r.coverage, 0.0..=1.0);
+                conditions_ui(ui, &mut r.conditions);
+            });
+        });
+    }
+    if let Some(i) = remove { list.remove(i); }
+    if ui.button(format!("+ {}", t("Add rule"))).clicked() { list.push(BiomeSurface::default()); }
+}
+
+fn forests(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext, p: &PanelContext) {
+    let mut remove = None;
+    for (i, f) in b.forests.iter_mut().enumerate() {
+        ui.push_id(("forest", i), |ui| {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(t(&f.name));
+                    if bin(ui) { remove = Some(i); }
+                });
+                row(ui, &t("Covers"), |ui| { ui.add(crate::theme::ValueField::new(&mut f.cover, 0.0..=1.0)).on_hover_text(t("Part of the land of the biome under this forest, 0 to 1.")); });
+                number(ui, t("Per hectare"), &mut f.density, 1.0..=2000.0);
+                range_row(ui, t("Height m"), &mut f.min_height, &mut f.max_height, -200.0..=9000.0, 1.0);
+                number(ui, t("Max slope"), &mut f.max_slope, 0.0..=90.0);
+                surface_row(ui, "floor", t("Ground under the trees"), &mut f.floor, cx);
+                ui.checkbox(&mut f.edge, t("Bushes along its edge"));
+                conditions_ui(ui, &mut f.conditions);
+                egui::CollapsingHeader::new(format!("{} ({})", t("Plants"), f.plants.len())).id_salt("plants").show(ui, |ui| {
+                    let mut from = String::new();
+                    forest_field(ui, &t("Take from a preset"), "plants_from", &mut from, cx, Some(t("Choose...")), None);
+                    if !from.is_empty() { p.acts.borrow_mut().push(Act::Plants(index, i, from)); }
+                    let mut gone = None;
+                    for (k, (m, weight)) in f.plants.iter_mut().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::DragValue::new(weight).speed(0.05).range(0.0..=1000.0)).on_hover_text(t("Weight"));
+                            ui.add(egui::Label::new(m.as_str()).truncate());
+                            if ui.small_button("✖").clicked() { gone = Some(k); }
+                        });
+                    }
+                    if let Some(k) = gone { f.plants.remove(k); }
+                });
+            });
+        });
+    }
+    if let Some(i) = remove { b.forests.remove(i); }
+    if ui.button(format!("+ {}", t("Add a forest"))).clicked() { b.forests.push(BiomeForest { name: t("Forest"), ..Default::default() }); }
+    number(ui, t("Bushes along the edge per ha"), &mut b.edge_density, 0.0..=2000.0);
+}
+
+fn rocks(ui: &mut egui::Ui, b: &mut Biome, cx: &KindContext) {
+    let mut on = b.cliffs.is_some();
+    if ui.checkbox(&mut on, t("Rocks on steep slopes")).changed() { b.cliffs = on.then(Default::default); }
+    if let Some(c) = &mut b.cliffs {
+        ui.push_id("cliffs", |ui| {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                number(ui, t("Slopes steeper than °"), &mut c.min_slope, 15.0..=75.0);
+                number(ui, t("Per hectare"), &mut c.density, 0.5..=200.0);
+                number(ui, t("Minimum distance"), &mut c.min_distance, 1.0..=60.0);
+                number(ui, t("Sunk into the slope"), &mut c.sink, 0.0..=1.0);
+                objects_ui(ui, &mut c.objects, cx);
+            });
+        });
+    }
+    let mut remove = None;
+    for (i, s) in b.stones.iter_mut().enumerate() {
+        ui.push_id(("stones", i), |ui| {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(t("Stones"));
+                    if bin(ui) { remove = Some(i); }
+                });
+                row(ui, &t("Where"), |ui| {
+                    crate::theme::segmented(ui, &mut s.place, &[
+                        (StonePlace::Anywhere, t("Everywhere"), String::new()),
+                        (StonePlace::Forest, t("In forests"), String::new()),
+                        (StonePlace::Open, t("In the open"), String::new()),
+                    ]);
+                });
+                preset_pick(ui, &mut s.rule.preset, cx);
+                if s.rule.preset.is_none() { models_list(ui, &mut s.rule.models, cx); }
+                number(ui, t("Per hectare"), &mut s.rule.density, 0.1..=600.0);
+                number(ui, t("Minimum distance"), &mut s.rule.min_distance, 0.5..=100.0);
+                range_row(ui, t("Slope °"), &mut s.rule.min_slope, &mut s.rule.max_slope, 0.0..=90.0, 0.5);
+                range_row(ui, t("Scale"), &mut s.rule.scale_min, &mut s.rule.scale_max, 0.1..=4.0, 0.01);
+                conditions_ui(ui, &mut s.rule.conditions);
+            });
+        });
+    }
+    if let Some(i) = remove { b.stones.remove(i); }
+    if ui.button(format!("+ {}", t("Add stones"))).clicked() { b.stones.push(BiomeStones::default()); }
+}
+
+// ---------------------------------------------------------------- what the panel asks for
+
+/// Where the generator of a panel is kept.
+#[derive(Clone, Copy)]
+pub(super) enum Owner {
+    Map(u64),
+    Library(u64),
+}
+
+fn gen_mut(app: &mut App, owner: Owner) -> Option<&mut BiomeGen> {
+    let kind = match owner {
+        Owner::Map(id) => &mut app.doc.as_mut()?.world.generators.iter_mut().find(|g| g.id == id)?.kind,
+        Owner::Library(id) => &mut app.library.generators.iter_mut().find(|g| g.id == id)?.kind,
+    };
+    if let GeneratorKind::Biomes(g) = kind { Some(g) } else { None }
+}
+
+/// The names of the biomes of a generator, to see which were renamed.
+pub(super) fn names(g: &GeneratorKind) -> Vec<String> {
+    if let GeneratorKind::Biomes(g) = g { g.biomes.iter().map(|e| e.biome.name.clone()).collect() } else { Vec::new() }
+}
+
+/// Shapes follow a biome that gets another name.
+pub(super) fn follow_names(w: &mut World, before: &[String], after: &[String]) {
+    if before.len() != after.len() { return; }
+    for (old, new) in before.iter().zip(after).filter(|(a, b)| a != b) {
+        if after.contains(old) { continue; }
+        for s in w.shape_layers.iter_mut().flat_map(|l| &mut l.shapes) {
+            if biomes::map::shape_biome(s).is_some_and(|n| n.eq_ignore_ascii_case(old)) { biomes::map::set_shape_biome(s, Some(new)); }
+        }
+    }
+}
+
+/// Does what was clicked in the panel.
+pub(super) fn apply(app: &mut App, owner: Owner, cx: &KindContext) {
+    let Some(p) = &cx.biomes else { return };
+    for act in p.acts.take() {
+        match act {
+            Act::Show(on) => app.biomes.show = on,
+            Act::Shapes(i) => {
+                let Some(name) = gen_mut(app, owner).and_then(|g| g.biomes.get(i)).map(|e| e.biome.name.clone()) else { continue };
+                let chosen: Vec<_> = app.shape.selection.iter().copied().collect();
+                let n = give_shapes(app, &chosen, Some(&name));
+                app.info(tf("{0} shapes got the biome {1}", &[&n.to_string(), &shown(&name)]));
+            }
+            Act::Save(i) => {
+                let Some(b) = gen_mut(app, owner).and_then(|g| g.biomes.get(i)).map(|e| e.biome.clone()) else { continue };
+                let old = b.name.clone();
+                let name = app.library.add_biome(b);
+                app.lib_dirty = true;
+                if let Some(e) = gen_mut(app, owner).and_then(|g| g.biomes.get_mut(i)) { e.biome.name = name.clone(); }
+                if let (Owner::Map(_), Some(d)) = (owner, &mut app.doc) { follow_names(&mut d.world, &[old], std::slice::from_ref(&name)); }
+                app.info(tf("The biome {0} is in the library now", &[&name]));
+            }
+            Act::Plants(i, f, preset) => {
+                let Some(from) = gen::find_forest_preset(&preset, &app.library.all_forest_presets()) else { continue };
+                if let Some(f) = gen_mut(app, owner).and_then(|g| g.biomes.get_mut(i)).and_then(|e| e.biome.forests.get_mut(f)) {
+                    f.plants = from.weights;
+                    if from.density_per_ha > 0.0 { f.density = from.density_per_ha; }
+                }
+            }
+        }
+    }
+}
+
+/// Gives polygons a biome, or takes it away, as one step to undo. Returns how many there were.
+fn give_shapes(app: &mut App, shapes: &[(usize, usize)], name: Option<&str>) -> usize {
+    let Some(d) = &mut app.doc else { return 0 };
+    let before = d.world.shape_layers.clone();
+    let mut n = 0;
+    for (l, s) in shapes {
+        let Some(s) = d.world.shape_layers.get_mut(*l).and_then(|l| l.shapes.get_mut(*s)).filter(|s| s.kind == ShapeKind::Polygon) else { continue };
+        biomes::map::set_shape_biome(s, name);
+        n += 1;
+    }
+    if n > 0 { d.history.push(t("Biome of the shape"), Change::Shapes(before)); }
+    n
+}
+
+/// The choice of a biome of a polygon, in its details; true when another one was chosen. Shown
+/// once the map has a biome generator or the shape a biome.
+pub fn shape_field(ui: &mut egui::Ui, w: &World, own: &[Biome], shape: &mut MapShape) -> bool {
+    let now = biomes::map::shape_biome(shape).map(str::to_string);
+    let mut list: Vec<String> = w.generators.iter().flat_map(|g| names(&g.kind)).collect();
+    if shape.kind != ShapeKind::Polygon || (list.is_empty() && now.is_none()) { return false; }
+    list.extend(biomes::all(own).map(|b| b.name.clone()));
+    let mut seen = HashSet::new();
+    list.retain(|n| seen.insert(n.clone()));
+    let mut to = now.clone();
+    row(ui, &t("Biome"), |ui| {
+        egui::ComboBox::from_id_salt("shape_biome").width(ui.available_width()).selected_text(now.as_deref().map_or_else(|| t("By the climate"), shown)).show_ui(ui, |ui| {
+            ui.selectable_value(&mut to, None, t("By the climate"));
+            for n in &list { ui.selectable_value(&mut to, Some(n.clone()), shown(n)); }
+        });
+    });
+    if to == now { return false; }
+    biomes::map::set_shape_biome(shape, to.as_deref());
+    true
+}
+
+// ---------------------------------------------------------------- adding one
+
+/// The generator of the whole map that biomes dropped on shapes go to.
+fn whole_map(w: &World) -> Option<&GeneratorInstance> {
+    w.generators.iter().find(|g| g.target == GenTarget::Map && matches!(g.kind, GeneratorKind::Biomes(_)))
+}
+
+/// On a map with a biome generator of its own, a biome dropped on a shape is given to the shape
+/// there. Returns the shape and that generator.
+fn shape_of_map(app: &App, drop: Dropped) -> Option<((usize, usize), &GeneratorInstance)> {
+    let w = &app.doc.as_ref()?.world;
+    let (l, s) = drop.shape?;
+    if w.shape_layers.get(l)?.shapes.get(s)?.kind != ShapeKind::Polygon { return None; }
+    Some(((l, s), whole_map(w)?))
+}
+
+/// The words for a biome dragged over a shape of a map with a generator of its own.
+pub(super) fn drop_hint(app: &App, index: usize, drop: Dropped) -> Option<(String, Vec<Vec<[f32; 2]>>)> {
+    let ((l, s), g) = shape_of_map(app, drop)?;
+    let b = biomes::get(&app.library.biomes, index)?;
+    let layer = &app.doc.as_ref()?.world.shape_layers[l];
+    let mut ring = layer.shapes[s].points.clone();
+    ring.push(*ring.first()?);
+    Some((tf("The shape {0} gets the biome {1} in {2}", &[&format!("{} #{}", layer.name, s + 1), &name_of(b), &g.name]), vec![ring]))
+}
+
+/// Puts a biome on the map: a generator of it alone, or the biome of a shape in the generator of
+/// the whole map.
+pub fn add(app: &mut App, index: usize, drop: Option<Dropped>) {
+    let Some(b) = biomes::get(&app.library.biomes, index).cloned() else { return };
+    let Some(((l, s), id)) = drop.and_then(|d| shape_of_map(app, d)).map(|(s, g)| (s, g.id)) else {
+        let name = name_of(&b);
+        add_kind(app, GeneratorKind::Biomes(Box::new(BiomeGen::only(b))), name, drop);
+        return;
+    };
+    let before = app.doc.as_ref().map(|d| d.world.generators.clone()).unwrap_or_default();
+    let name = b.name.clone();
+    if let Some(g) = gen_mut(app, Owner::Map(id)) {
+        match g.biomes.iter_mut().find(|e| e.biome.name == name) {
+            Some(e) => e.on = true,
+            None => g.biomes.push(BiomeEntry { share: 0.0, biome: b, ..Default::default() }),
+        }
+    }
+    give_shapes(app, &[(l, s)], Some(&name));
+    if let Some(d) = &mut app.doc {
+        d.history.push(t("Biome of the shape"), Change::Generators(before));
+        d.history.group_last(2, t("Biome of the shape"));
+    }
+    app.selected_generator = Some(id);
+    app.selected_modifier = None;
+    app.biomes.show = true;
+    app.info(tf("The shape has the biome {0}. Press Generate to make it.", &[&shown(&name)]));
+}
+
+// ---------------------------------------------------------------- the picture on the map
+
+/// The shapes a generator works on and the polygons with a biome of their own.
+fn input_of(w: &World, target: &GenTarget, g: &BiomeGen) -> biomes::run::Input {
+    let (area, bounds) = area_bounds(&target_shapes(w, target, ShapeKind::Polygon), w.meta.size_m());
+    biomes::run::Input { area, bounds, chosen: biomes::map::chosen_shapes(w, g), marks: dz_core::analysis::Landmarks::of(w), ..Default::default() }
+}
+
+/// A number that changes with everything the layout of the biomes depends on.
+fn layout_key(w: &World, inst: &GeneratorInstance, g: &BiomeGen) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    inst.id.hash(&mut h);
+    serde_json::to_string(g).unwrap_or_default().hash(&mut h);
+    let chosen = biomes::map::chosen_shapes(w, g);
+    let on = target_shapes(w, &inst.target, ShapeKind::Polygon);
+    for (i, s) in chosen.iter().map(|(i, s)| (*i, s)).chain(on.iter().map(|s| (usize::MAX, s))) {
+        i.hash(&mut h);
+        s.points.iter().chain(s.holes.iter().flatten()).for_each(|p| (p[0].to_bits(), p[1].to_bits()).hash(&mut h));
+    }
+    w.meta.sea_level.to_bits().hash(&mut h);
+    let heights = &w.height.data;
+    heights.iter().step_by((heights.len() / 8192).max(1)).for_each(|v| v.to_bits().hash(&mut h));
+    h.finish()
+}
+
+fn work_out(w: &World, id: u64, g: &BiomeGen, input: &biomes::run::Input) -> anyhow::Result<Layout> {
+    let p = biomes::run::preview(w, g, input, PICTURE, &dz_core::Job::default())?;
+    let cell = w.meta.size_m() / p.side as f32;
+    let mut rgba = Vec::with_capacity(p.biomes.len() * 4);
+    for (i, b) in p.biomes.iter().enumerate() {
+        let (x, z) = (((i % p.side) as f32 + 0.5) * cell, ((i / p.side) as f32 + 0.5) * cell);
+        rgba.extend(match g.biomes.get(*b as usize).filter(|_| w.height.sample(x, z) >= w.meta.sea_level) {
+            Some(e) => [e.biome.color[0], e.biome.color[1], e.biome.color[2], 255],
+            None => [0; 4],
+        });
+    }
+    Ok(Layout { id, shares: p.shares, plants: p.plants, rgba })
+}
+
+/// Keeps the picture of the biomes over the map current while their generator is chosen.
+pub fn keep(app: &mut App) {
+    let ready = app.biomes.waiting.as_ref().and_then(|r| match r.try_recv() {
+        Ok(r) => Some(r.ok()),
+        Err(std::sync::mpsc::TryRecvError::Empty) => None,
+        Err(_) => Some(None),
+    });
+    if let Some(made) = ready {
+        app.biomes.waiting = None;
+        if let Some(mut l) = made {
+            app.renderer.lock().unwrap().set_overlay(PICTURE, PICTURE, std::mem::take(&mut l.rgba));
+            app.biomes.layout = Some(l);
+            app.biomes.drawn = true;
+        }
+    }
+    if app.biomes.waiting.is_some() || app.task.is_some() { return; }
+    let chosen = app.selected_generator.filter(|_| app.biomes.show && app.mode != Mode::Mission);
+    let found = chosen.zip(app.doc.as_ref()).and_then(|(id, d)| Some((&d.world, d.world.generators.iter().find(|g| g.id == id)?)));
+    let Some((w, inst, g)) = found.and_then(|(w, i)| if let GeneratorKind::Biomes(g) = &i.kind { Some((w, i, g)) } else { None }).filter(|(_, _, g)| g.active().next().is_some()) else {
+        app.biomes.key = 0;
+        if app.biomes.drawn {
+            app.biomes.drawn = false;
+            app.renderer.lock().unwrap().set_overlay(0, 0, Vec::new());
+        }
+        return;
+    };
+    const PAUSE: Duration = Duration::from_millis(300);
+    if app.biomes.looked.is_some_and(|l| l.elapsed() < PAUSE) {
+        // Looked at again once a change made meanwhile has settled.
+        if app.ctx.input(|i| i.pointer.any_down() || !i.events.is_empty()) { app.ctx.request_repaint_after(PAUSE); }
+        return;
+    }
+    let key = layout_key(w, inst, g);
+    let known = key == app.biomes.key;
+    let work = (!known).then(|| (inst.id, (**g).clone(), input_of(w, &inst.target, g), w.lite_land()));
+    app.biomes.looked = Some(Instant::now());
+    let Some((id, g, input, land)) = work else { return };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let ctx = app.ctx.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(work_out(&land, id, &g, &input));
+        ctx.request_repaint();
+    });
+    app.biomes.key = key;
+    app.biomes.waiting = Some(rx);
+}
+
+// ---------------------------------------------------------------- running it
+
+/// Runs a biome generator; asks first about surfaces the project does not have.
+pub(super) fn run(app: &mut App, id: u64) {
+    let Some(g) = gen_mut(app, Owner::Map(id)).map(|g| g.clone()) else { return };
+    let Some(d) = &app.doc else { return };
+    if g.mask && !app.ground_locked() {
+        let missing = g.missing_surfaces(&d.world.layers);
+        if missing.iter().any(|(m, _)| !app.biomes.declined.contains(&(id, m.material.clone()))) {
+            let drive = &app.settings.tools.work_drive;
+            let items = missing.into_iter().map(|(m, _)| {
+                let exists = drive.join(&m.material).is_file();
+                (m, exists, exists)
+            }).collect();
+            let name = d.world.generators.iter().find(|g| g.id == id).map(|g| g.name.clone()).unwrap_or_default();
+            app.dialog = Dialog::BiomeLayers(BiomeLayersDialog { name, target: BiomeApplyTarget::Run(id), items });
+            return;
+        }
+    }
+    start(app, id, g);
+}
+
+/// Goes on after the question about missing surfaces, which is not asked about these again.
+pub(super) fn go_on(app: &mut App, id: u64) {
+    let Some(g) = gen_mut(app, Owner::Map(id)).map(|g| g.clone()) else { return };
+    let missing = app.doc.as_ref().map(|d| g.missing_surfaces(&d.world.layers)).unwrap_or_default();
+    app.biomes.declined.extend(missing.into_iter().map(|(m, _)| (id, m.material)));
+    start(app, id, g);
+}
+
+fn start(app: &mut App, id: u64, g: BiomeGen) {
+    let locked = app.ground_locked();
+    let presets = app.all_object_presets();
+    let size = crate::satellite::image_size(app);
+    let colours = crate::satellite::layer_colours(app);
+    let root = app.settings.tools.work_drive.clone();
+    let Some(d) = &app.doc else { return };
+    let w = &d.world;
+    let Some(inst) = w.generators.iter().find(|x| x.id == id) else { return };
+    let polygons = target_shapes(w, &inst.target, ShapeKind::Polygon);
+    if inst.target != GenTarget::Map && polygons.is_empty() {
+        app.warn(t("The shape this generator works on no longer exists"));
+        return;
+    }
+    if g.active().next().is_none() {
+        app.warn(t("Switch at least one biome on"));
+        return;
+    }
+    let g = g.resolved(&presets);
+    let takes = RemoveGen { trees: g.replace_plants, bushes: g.replace_plants, rocks: g.replace_rocks, ..Default::default() };
+    let mut input = input_of(w, &inst.target, &g);
+    input.ground_locked = locked;
+    input.work_drive = Some(root.clone());
+    if g.forests || g.rocks || g.water {
+        input.keep_out = gen::KeepOut { roads: w.road_lines().into_iter().map(|r| r.line).collect(), buildings: buildings_of(w, &app.db), road_margin: 0.0, building_margin: 0.0 };
+        input.existing = staying(w, inst, &takes, &polygons);
+    }
+    if let (true, false, Some((width, height))) = (g.satellite, locked, size) {
+        input.satellite = Some(biomes::run::SatelliteInput { root, colours, width, height });
+    }
+    // The ground is painted on what lies under this generator's own earlier result.
+    let mut lite = w.lite();
+    let earlier = inst.mask_modifier.filter(|m| w.mask_mods.position(*m).is_some());
+    if earlier.is_some() { lite.mask_mods = w.mask_mods.clone(); }
+    let label = inst.name.clone();
+    let assets = app.assets.clone();
+    app.spawn(label.clone(), move |job| {
+        if let Some(m) = earlier {
+            lite.mask_remove(m);
+            lite.mask_mods = Default::default();
+        }
+        let under = (g.mask && !locked).then(|| lite.mask.data.clone());
+        let mut out = biomes::run::run(&mut lite, &assets, &g, &input, job)?;
+        let (mw, mh) = (lite.mask.width, lite.mask.height);
+        let tiles = under.zip(out.mask.take()).map(|(a, b)| dz_core::maskmod::diff_tiles(&a, &b, mw, mh, |_, _| false));
+        let made = Made { label, takes, polygons, models: model_list(&lite), out, tiles, size };
+        Ok(Box::new(move |a: &mut App| finish(a, id, made)) as Finish)
+    });
+}
+
+/// Places of the objects that stay when the generator runs again: all but what it made before
+/// and what it takes away, with those it took earlier and gives back now.
+fn staying(w: &World, inst: &GeneratorInstance, takes: &RemoveGen, polygons: &[MapShape]) -> Vec<[f32; 2]> {
+    let own: HashSet<u32> = inst.objects.iter().copied().collect();
+    let gone: HashSet<u32> = removable(w, takes, polygons, &[]).into_iter().collect();
+    let mut out: Vec<[f32; 2]> = w.objects.iter().filter(|(i, _)| !own.contains(i) && !gone.contains(i)).map(|(_, o)| [o.x, o.z]).collect();
+    if !inst.removed.is_empty() {
+        let mut models: Vec<String> = Vec::new();
+        let mut known: HashMap<&str, u32> = HashMap::new();
+        let items: Vec<(f32, f32, u32)> = inst.removed.iter().map(|r| {
+            let o = r.object(0);
+            let m = *known.entry(r.model.as_str()).or_insert_with(|| {
+                models.push(r.model.clone());
+                models.len() as u32 - 1
+            });
+            (o.x, o.z, m)
+        }).collect();
+        let area = (!polygons.is_empty()).then(|| area_bounds(polygons, w.meta.size_m()).0).flatten();
+        let hits = gen::remove_hits(&items, &models, takes, area.as_ref(), &[]);
+        out.extend(items.iter().zip(hits).filter(|(_, hit)| !hit).map(|(i, _)| [i.0, i.1]));
+    }
+    out
+}
+
+/// What a run made, for the project to take.
+struct Made {
+    label: String,
+    takes: RemoveGen,
+    polygons: Vec<MapShape>,
+    models: Vec<String>,
+    out: biomes::run::Output,
+    /// What changed in the mask; none when it is not painted.
+    tiles: Option<HashMap<dz_core::maskmod::Key, dz_core::maskmod::Tile>>,
+    /// Pixels of the satellite image.
+    size: Option<(usize, usize)>,
+}
+
+/// Puts what a run made into the project, all as one step to undo.
+fn finish(app: &mut App, id: u64, made: Made) {
+    let Made { label, takes, polygons, models, out, tiles, size } = made;
+    let Some(inst) = app.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)) else { return };
+    let (mask, known, dug) = (inst.mask_modifier, inst.sat_modifier, inst.modifier);
+    let mut steps = 1;
+    if !inst.removed.is_empty() || takes.trees || takes.rocks {
+        swap_objects(app, id, &takes, &polygons, &[]);
+        steps += 1;
+    }
+    store_generated(app, id, models, out.objects);
+    let ponds = out.ponds.len();
+    match out.pond_modifier {
+        // Joined to the step of the objects.
+        Some(m) => store_modifier(app, id, m),
+        None if dug.is_some() => {
+            clear_modifier(app, id);
+            steps += 1;
+        }
+        None => {}
+    }
+    if ponds > 0 {
+        if let Some(d) = &app.doc { let _ = dz_core::ponds::sync_folder(&d.world, &app.settings.tools.work_drive); }
+    }
+    // A part that was switched off goes, with what an earlier run made of it.
+    match (tiles, mask) {
+        (Some(tiles), _) => steps += usize::from(crate::maskmods::store(app, Some(id), dz_core::maskmod::MaskKind::Paint, label.clone(), tiles).is_some()),
+        (None, Some(m)) if app.doc.as_ref().is_some_and(|d| d.world.mask_mods.position(m).is_some()) => {
+            crate::maskmods::remove(app, m, &label);
+            steps += 1;
+        }
+        _ => {}
+    }
+    let sat = match (out.satellite, size) {
+        (Some(tiles), Some(size)) => {
+            let sat = crate::satellite::store_tiles(app, known, &label, label.clone(), tiles, size);
+            steps += usize::from(sat.is_some());
+            sat
+        }
+        _ => {
+            steps += usize::from(known.is_some_and(|k| crate::satellite::remove_tiles(app, k, &label)));
+            None
+        }
+    };
+    if let Some(d) = &mut app.doc {
+        if let Some(g) = d.world.generators.iter_mut().find(|g| g.id == id) { g.sat_modifier = sat; }
+        d.history.group_last(steps, label.clone());
+    }
+    // What was made can be seen now.
+    app.biomes.show = false;
+    app.info(tf("{0}: {1} trees and bushes, {2} rocks and stones, {3} ponds and lakes", &[&label, &grouped(out.plants), &grouped(out.rocks), &grouped(ponds)]));
+    if let Some(k) = out.thinned { app.warn(tf("The forests are {0}% as dense as their settings say, to stay under the most one generator can plant", &[&format!("{:.0}", k * 100.0)])); }
+    if out.missing_textures > 0 { app.warn(crate::satellite::missing_textures(out.missing_textures)); }
+    if !out.missing_models.is_empty() {
+        let some = out.missing_models.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
+        app.warn(tf("{0} kinds of plants are not on the work drive and were left out: {1}", &[&out.missing_models.len().to_string(), &some]));
+    }
+}
+
+// ---------------------------------------------------------------- scripted runs
+
+/// The command `biomes` of scripted runs: `add` puts one on the whole map, `set {...}` changes its
+/// settings, `only NAME|NAME` gives it these biomes, `show 0` hides the picture, `run` runs it
+/// without asking, adding what surfaces it lacks, `drop NAME` drops a biome on the shape drawn
+/// last, `delete` takes the generator away, `state` writes what there is.
+pub fn script(app: &mut App, arg: &str) {
+    let (what, rest) = arg.split_once(' ').unwrap_or((arg, ""));
+    let id = app.selected_generator.or_else(|| app.doc.as_ref().and_then(|d| whole_map(&d.world)).map(|g| g.id)).unwrap_or(0);
+    match what {
+        "add" => add_kind(app, GeneratorKind::Biomes(Default::default()), t("Biomes"), None),
+        "only" => {
+            let list: Vec<BiomeEntry> = rest.split('|').filter_map(|n| biomes::all(&app.library.biomes).find(|b| b.name == n.trim()).cloned()).map(|biome| BiomeEntry { biome, ..Default::default() }).collect();
+            if let Some(g) = gen_mut(app, Owner::Map(id)) { g.biomes = list; }
+        }
+        "set" => {
+            let Some(g) = gen_mut(app, Owner::Map(id)) else { return };
+            let (Ok(mut now), Ok(serde_json::Value::Object(new))) = (serde_json::to_value(&*g), serde_json::from_str(rest)) else {
+                eprintln!("BIOMES bad settings");
+                return;
+            };
+            for (k, v) in new { now[k] = v; }
+            match serde_json::from_value(now) {
+                Ok(v) => *g = v,
+                Err(e) => eprintln!("BIOMES {e}"),
+            }
+        }
+        "show" => app.biomes.show = rest != "0",
+        "select" => app.selected_generator = Some(id),
+        // `drop NAME`: the biome dropped on the shape drawn last.
+        "drop" => {
+            let Some(index) = biomes::all(&app.library.biomes).position(|b| b.name == rest) else { return };
+            let last = app.doc.as_ref().and_then(|d| d.world.shape_layers.iter().enumerate().filter(|(_, l)| !l.shapes.is_empty()).last().map(|(i, l)| (i, l.shapes.len() - 1)));
+            add(app, index, Some(Dropped { shape: last, route: None, at: [0.0, 0.0] }));
+        }
+        // `delete` with all it made, `delete keep` leaves its objects on the map.
+        "delete" => {
+            crate::deleting::request(app, crate::deleting::Target::Generator(id));
+            if let Dialog::Delete(mut plan) = std::mem::replace(&mut app.dialog, Dialog::None) {
+                for p in plan.parts.iter_mut().filter(|p| p.kind == crate::deleting::Kind::Objects) { p.remove = rest != "keep"; }
+                crate::deleting::execute(app, &plan);
+            }
+        }
+        "run" => {
+            if app.assets_rx.is_some() {
+                // Again on the next frame, once the models are known.
+                if let Some(s) = app.autoscript.as_mut() { s.steps.insert(0, "biomes run".into()); }
+                return;
+            }
+            run(app, id);
+            if let Dialog::BiomeLayers(d) = &app.dialog {
+                let (target, add) = (d.target.clone(), d.items.iter().filter(|i| i.2).map(|i| i.0.clone()).collect());
+                app.dialog = Dialog::None;
+                finish_biome_apply(app, target, add);
+            }
+        }
+        _ => {
+            let Some(d) = &app.doc else { return };
+            let n = d.world.generators.iter().find(|g| g.id == id).map(|g| (g.objects.len(), g.removed.len(), g.mask_modifier, g.sat_modifier));
+            eprintln!("BIOMES objects={} generator={n:?} masks={} satellites={} layers={} layout={:?} undo={:?}", d.world.objects.len(), d.world.mask_mods.modifiers.len(), d.world.sat.modifiers.len(), d.world.layers.len(), app.biomes.layout.as_ref().map(|l| (l.shares.clone(), l.plants)), d.history.undo_label());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thousands_are_set_apart() {
+        assert_eq!(grouped(7), "7");
+        assert_eq!(grouped(123), "123");
+        assert_eq!(grouped(1234567), "1\u{a0}234\u{a0}567");
+    }
+
+    #[test]
+    fn shapes_follow_a_renamed_biome() {
+        let mut w = World::new(dz_core::world::WorldMeta::new("t", 64, 8.0), 5.0);
+        let mut s = MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: ShapeKind::Polygon, points: vec![[0.0, 0.0], [9.0, 0.0], [9.0, 9.0]], attributes: Vec::new() };
+        biomes::map::set_shape_biome(&mut s, Some("Swamp"));
+        w.shape_layers = vec![ShapeLayer { name: "a".into(), visible: true, shapes: vec![s] }];
+        let now = |w: &World| biomes::map::shape_biome(&w.shape_layers[0].shapes[0]).unwrap().to_string();
+        follow_names(&mut w, &["Swamp".into()], &["Bog".into()]);
+        assert_eq!(now(&w), "Bog");
+        // Another biome keeps the old name: the shape stays with it.
+        follow_names(&mut w, &["Bog".into(), "Fen".into()], &["Mire".into(), "Bog".into()]);
+        assert_eq!(now(&w), "Bog");
+    }
+}

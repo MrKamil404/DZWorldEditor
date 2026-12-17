@@ -464,6 +464,8 @@ struct GpuState {
     flow: Option<Tex2d>,
     density: Option<Tex2d>,
     loot_heat: Option<Tex2d>,
+    /// A coloured picture over the terrain, in place of the loot heatmap while there is one.
+    overlay: Option<Tex2d>,
     mid_detail_tex: Option<Tex2d>,
     terrain_normal_tex: Option<Tex2d>,
     env_tex: Option<Tex2d>,
@@ -594,6 +596,11 @@ impl Renderer {
 
     pub fn set_loot_heat(&mut self, width: usize, height: usize, data: Vec<u8>) {
         self.uploads.push(Upload::LootHeat { width: width as i32, height: height as i32, data });
+    }
+
+    /// Lays a picture over the whole terrain, row 0 on the south edge; an empty one takes it away.
+    pub fn set_overlay(&mut self, width: usize, height: usize, rgba: Vec<u8>) {
+        self.uploads.push(Upload::Overlay { width: width as i32, height: height as i32, rgba });
     }
 
     pub fn set_holes(&mut self, w: &dz_core::world::World) {
@@ -971,6 +978,11 @@ impl Renderer {
                 Upload::LootHeat { width, height, data } => {
                     let gpu = self.gpu.as_mut().unwrap();
                     upload_r8_linear(device, queue, &mut gpu.loot_heat, "loot_heat", width, height, &data);
+                    gpu.terrain_tex_bg = None;
+                }
+                Upload::Overlay { width, height, rgba } => {
+                    let gpu = self.gpu.as_mut().unwrap();
+                    upload_flat(device, queue, &mut gpu.overlay, "overlay", width, height, &rgba, wgpu::TextureFormat::Rgba8Unorm, 4);
                     gpu.terrain_tex_bg = None;
                 }
                 Upload::Holes { width, height, data } => {
@@ -1889,7 +1901,7 @@ impl Renderer {
             flags2: [f.pixels as i32, brush_shape, gpu.holes.is_some() as i32, gpu.flow.is_some() as i32],
             flags3: [
                 gpu.density.is_some() as i32,
-                (f.loot_heat && gpu.loot_heat.is_some()) as i32,
+                if gpu.overlay.is_some() { 2 } else { (f.loot_heat && gpu.loot_heat.is_some()) as i32 },
                 mid_active,
                 tnorm_active,
             ],
@@ -2783,6 +2795,22 @@ fn upload_r8_linear(
     height: i32,
     data: &[u8],
 ) {
+    upload_flat(device, queue, slot, label, width, height, data, wgpu::TextureFormat::R8Unorm, 1);
+}
+
+/// A texture without mipmaps, of `bytes` bytes a pixel; nothing to upload empties the slot.
+#[allow(clippy::too_many_arguments)]
+fn upload_flat(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    slot: &mut Option<Tex2d>,
+    label: &str,
+    width: i32,
+    height: i32,
+    data: &[u8],
+    format: wgpu::TextureFormat,
+    bytes: u32,
+) {
     if data.is_empty() || width <= 0 || height <= 0 {
         *slot = None;
         return;
@@ -2793,18 +2821,19 @@ fn upload_r8_linear(
         label,
         w,
         h,
-        wgpu::TextureFormat::R8Unorm,
+        format,
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         1,
         1,
     );
-    if data.len() >= (w * h) as usize {
+    let size = (w * h * bytes) as usize;
+    if data.len() >= size {
         queue.write_texture(
             tex.tex.as_image_copy(),
-            &data[..(w * h) as usize],
+            &data[..size],
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(w),
+                bytes_per_row: Some(w * bytes),
                 rows_per_image: Some(h),
             },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -3999,6 +4028,7 @@ impl GpuState {
             flow: None,
             density: None,
             loot_heat: None,
+            overlay: None,
             mid_detail_tex: None,
             terrain_normal_tex: None,
             env_tex: None,
@@ -4037,7 +4067,7 @@ impl GpuState {
         let shadow_view = &self.shadow_map.as_ref().unwrap_or(&self.fallback_shadow).view;
         let flow_view = &self.flow.as_ref().unwrap_or(&self.fallback_r8).view;
         let density_view = &self.density.as_ref().unwrap_or(&self.fallback_r8).view;
-        let loot_view = &self.loot_heat.as_ref().unwrap_or(&self.fallback_r8).view;
+        let loot_view = &self.overlay.as_ref().or(self.loot_heat.as_ref()).unwrap_or(&self.fallback_r8).view;
         let mid_view = &self.mid_detail_tex.as_ref().unwrap_or(&self.palette).view;
         let tnorm_view = &self.terrain_normal_tex.as_ref().unwrap_or(&self.palette).view;
         let env_view = &self.env_tex.as_ref().unwrap_or(&self.fallback_gray).view;

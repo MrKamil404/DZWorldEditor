@@ -4,11 +4,19 @@
 
 ### New
 
+- **Biomes generator.** It divides the map between biomes and makes the ground, forests, rocks and satellite of each, so that they fit together. It works on the whole map by the climate (colder high up, wetter in valleys and near water), or in the polygons you draw. A shape with a biome of its own always gets that one. The map shows the biomes in colours before anything is made, and each of the four parts can be switched off. Your own trees and rocks stay unless you choose to replace them.
+- **Eleven ready biomes.** Six new ones, Winter forest, Taiga in late autumn, First snow (early winter, between Central Europe and the winter), Dry steppe, Mediterranean coast and Swamp, join Central Europe, Summer countryside, Arctic and volcanic, Desert and steppe, and Alpine mountains. You can change each of them, save your own in the library and share them in `.dzwelib` files.
+- **Plants of Takistan (Nasdara)** in the forest brush and the Forest generator, with forest presets such as palm oasis, olive grove and desert scrub.
 - **New renderer.** The views, model previews and the whole window are now drawn with Vulkan (through wgpu) instead of OpenGL.
 - **The sky of the game in the 3D view.** With the game data on the work drive, the editor now draws the sky as DayZ does: the same clouds, high thin clouds, far hills and haze, read from the weather of the map's base world (Chernarus or Livonia). **Overcast** in **Lighting** goes through the cloud stages of the game, from a clear sky to a storm, and the clouds turn slowly. The height of the sun gives the colours of day, sunrise, sunset and night, and the fog on the land and the sea takes the colour of the sky.
 - **Water like in the game.** The sea, lakes and ponds have the colours, waves and sun glints of DayZ. The water follows the sky: blue-grey at noon, dark under heavy clouds and pink at sunset. It fades into the horizon, and shallow water shows the net of light on the bottom. With the game data on the work drive the waves come from the game's own texture.
 - **Lighting presets set the clouds too.** **Morning**, **Noon**, **Evening** and **Overcast** now change the clouds together with the sun. The **Lighting** menu tells whether the sky of the game or the simple sky is drawn.
 - **Your own snow on buildings.** The **Snow on buildings** generator takes your own texture (`.paa`, or a picture that is turned into one). The editor makes the `.rvmat` from the settings there: normal map (`_nohq`), shine (`_smdi`), specular and Fresnel, which start as on the snow of Sakhal. You can also choose your own `.rvmat`. **Texture repeat m** sets the size of the texture. Build packs your files with the snow.
+- **A satellite painted with the textures of the surfaces.** **Satellite from the mask** has a new choice, **Paint with: Textures**. It uses the textures themselves, toned to the colours of the surfaces, without a repeat that shows, and lets the surfaces grow into each other at the edges, so the image looks much more like a photo.
+- **A satellite that looks like Chernarus, Livonia or Sakhal.** **Paint with: Chernarus**, **Livonia** or **Sakhal**, in **Satellite from the mask** and in the Biomes generator, paints the ground in the colours and grain of the satellite image of that map: dark forests and meadows on Chernarus, greener meadows and pale stubble on Livonia, brown tundra, snow and snowy forests on Sakhal. The styles are now in a list, so the panel stays narrow. In the Biomes generator each biome can have a style of its own, so snowy mountains look like Sakhal beside the green valleys of Chernarus. A satellite made on shapes, by Satellite from the mask, the Biomes generator or the Fields generator, fades into the image round them in a ragged band instead of ending on a sharp line.
+- **Ponds and lakes in the Biomes generator.** It finds flat, low ground for them and gives them uneven shapes, from small ponds to lakes, with the water model and basin of the Pond generator. You choose how many, how large, how long and how uneven they are, how flat the ground must be and how far they keep from roads and buildings. Each biome has its own number of ponds and look of the water.
+- **Bed and shore of ponds and lakes.** The Pond generator and the ponds of the Biomes generator paint a surface under the water and a ragged strip of shore round it into the mask, and lay stones and clumps of reeds along the water. Each water style comes with surfaces and models of its own world; you can choose others, and how wide, ragged and full the shore is.
+- **Fields on the satellite.** The **Fields** generator now also paints its fields into the satellite image, with rows, ploughed soil, hedges and tracks as on Chernarus. Draw a polygon and drop the generator on it. You set how many fields there are and how large, their direction (also along the contours of a slope), bend, uneven borders, crops, rows and hedges, or start from one of five ready layouts. Generators already in your projects work as before until you switch this on.
 - **Jump with the wheel.** Click the mouse wheel in the 3D or 2D view to take the camera to that place, at eye height above the ground, water or roof. With Shift it keeps its height. Dragging with the wheel still pans.
 - **Frame limit.** **Edit > Settings > Graphics > Frame limit (FPS)** caps how many frames a second the editor draws: 30, 60, 90, 120 or 144. The graphics card then runs cooler and quieter. It is off by default.
 
@@ -20,6 +28,9 @@
 
 ### Fixed
 
+- **Generators paint all the surfaces they should.** A surface that was painted over completely still counted on its texture tile, so the sixth surface of a tile was left out and a straight edge showed.
+- **Forests are complete right after the start.** The Forest generator waits until the list of models on the work drive is read. Before, it could run without finding its trees.
+- **Broadleaf forest is no longer guessed as a road.** **Satellite from the mask** gave surfaces such as `cp_broadleaf_dense1` the grey of asphalt. Press **Guess from the names** to get the new colours.
 - **Building materials look as in the game.** Roofs and cabs take the right texture, black bars, dark windows and patchy roofs are gone, and walls, roofs and cars have the colours, rust and dirt they have in the game, also when buildings are drawn on the satellite map.
 - **Models seen from afar keep their materials.** Models whose last level of detail is empty, such as some sheds, no longer lose their materials.
 - **No empty window at the start.** The editor's window no longer flashes empty and disappears before the editor opens.
@@ -31,7 +42,8 @@
 - Solid faces of models are now seen only from the front, as in the game. A wall or roof made with one side only is invisible from behind.
 - Without the game data on the work drive the editor draws its own simple sky. Base worlds whose weather cannot be read, such as Sakhal without its config on the drive, get the sky of Livonia.
 - The sky is only a preview in the editor. It does not change what Build packs into the map.
-- Projects saved in 0.9.0 still open in 0.8.3. An own texture or material of the snow is left out there.
+- Dropping a biome on the map now adds a Biomes generator. Before, it added Surface painting with the rules of the biome. **Surface painting** still has its biome presets.
+- Projects saved in 0.9.0 still open in 0.8.3. Biomes generators are left out there. An own texture or material of the snow is left out there.
 
 ## 0.8.3
 

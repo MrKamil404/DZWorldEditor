@@ -29,6 +29,8 @@ pub enum Kind {
     Terrain,
     /// The surface a generator painted.
     Surface,
+    /// Its part of the satellite image.
+    Satellite,
     /// What a modifier belongs to: its generator, route or object.
     Owner,
     /// The generators that follow a route.
@@ -78,6 +80,7 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
                 part(Kind::KeepTerrain, t("Keep the terrain as it is for good (written into the heightmap)"), false);
             }
             if g.mask_modifier.is_some_and(|m| w.mask_mods.position(m).is_some()) { part(Kind::Surface, t("The surface it painted"), true); }
+            if g.sat_modifier.is_some_and(|m| w.sat.position(m).is_some()) { part(Kind::Satellite, t("Its part of the satellite image"), true); }
             tf("Delete generator {0}", &[&g.name])
         }
         Target::Route(id) => {
@@ -199,6 +202,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     let w = &mut doc.world;
     let label = plan.title.clone();
     let (gens_before, routes_before, mods_before, masks_before, holes_before) = (w.generators.clone(), w.routes.clone(), w.modifiers.clone(), w.mask_mods.modifiers.clone(), w.holes.clone());
+    let sats_before = w.sat.modifiers.clone();
     let mut objects: Vec<u32> = Vec::new();
     let mut restore = Vec::new();
     let mut drop_mods: Vec<u64> = Vec::new();
@@ -296,7 +300,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     let dropped_ponds = w
         .generators
         .iter()
-        .any(|g| drop_gens.contains(&g.id) && matches!(g.kind, dz_core::library::GeneratorKind::Pond(_)));
+        .any(|g| drop_gens.contains(&g.id) && matches!(g.kind, dz_core::library::GeneratorKind::Pond(_) | dz_core::library::GeneratorKind::Biomes(_)));
     // What stays forgets what was deleted, so that running it again starts afresh.
     w.generators.retain(|g| !drop_gens.contains(&g.id));
     let mut holes_changed = false;
@@ -312,6 +316,8 @@ pub fn execute(app: &mut App, plan: &Plan) {
             holes_changed = true;
         }
     }
+    // The satellite image of the generators that go, unless it is to stay.
+    let drop_sats: Vec<u32> = gens_before.iter().filter(|g| drop_gens.contains(&g.id) && (!matches!(plan.target, Target::Generator(_)) || plan.removes(Kind::Satellite))).filter_map(|g| g.sat_modifier).collect();
     for g in &mut w.generators {
         if g.modifier.is_some_and(|m| drop_mods.contains(&m)) { g.modifier = None; }
         if g.mask_modifier.is_some_and(|m| drop_masks.contains(&m)) { g.mask_modifier = None; }
@@ -329,6 +335,8 @@ pub fn execute(app: &mut App, plan: &Plan) {
     for m in &drop_masks {
         if let Some(r) = w.mask_remove(*m) { mask_area = Some(mask_area.map_or(r, |a: dz_core::terrain::Rect| a.union(r))); }
     }
+    let mut sat_area = Vec::new();
+    for m in &drop_sats { sat_area.extend(w.sat_remove(*m)); }
     let mut steps = 0;
     if objects_changed { doc.history.push(label.clone(), Change::Objects(change)); steps += 1; doc.dirty.objects = true; }
     doc.history.push(label.clone(), Change::Generators(gens_before)); steps += 1;
@@ -345,6 +353,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     }
     if terrain { doc.history.push(label.clone(), Change::Modifiers(mods_before)); steps += 1; }
     if !drop_masks.is_empty() { doc.history.push(label.clone(), Change::MaskMods(masks_before)); steps += 1; }
+    if !drop_sats.is_empty() { doc.history.push(label.clone(), Change::Satellite(sats_before)); steps += 1; }
     if holes_changed { doc.history.push(label.clone(), Change::Holes(holes_before)); steps += 1; }
     doc.history.group_last(steps, label);
     if dropped_underground {
@@ -369,6 +378,8 @@ pub fn execute(app: &mut App, plan: &Plan) {
         }
     }
     if let Some(r) = mask_area { app.mask_recomposed(r); }
+    for r in sat_area { app.satellite_changed(r); }
+    if app.sat.active.is_some_and(|m| drop_sats.contains(&m)) { app.sat.active = None; }
     if let Some(d) = &app.doc {
         app.selection.retain(|i| d.world.objects.get(*i).is_some());
     }

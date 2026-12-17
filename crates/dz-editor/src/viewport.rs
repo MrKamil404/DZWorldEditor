@@ -2676,7 +2676,7 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
                 }
                 L::SurfaceBiome(i) => {
                     let (shape, route) = drop_targets(app, v, mouse, hit);
-                    crate::library_ui::add_biome(app, i, Some(crate::library_ui::Dropped { shape, route, at: [h[0], h[2]] }));
+                    crate::library_ui::biomes_ui::add(app, i, Some(crate::library_ui::Dropped { shape, route, at: [h[0], h[2]] }));
                 }
                 L::ObjectPreset(id) => crate::library_ui::place_preset(app, id, h[0], h[2]),
                 L::Prefab(id) => { app.place_prefab(id, h[0], h[2]); }
@@ -6599,7 +6599,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         return;
     }
     ctx.request_repaint();
-    if app.task.is_some() {
+    if app.task.is_some() || !app.gen_queue.is_empty() {
         return;
     }
     let script = app.autoscript.as_mut().unwrap();
@@ -7038,12 +7038,19 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             if let Some(v) = nums.get(1) { app.shape.course_length = *v; }
             app.find_water_courses();
         }
-        // satgen [shape layer, -1 for the whole map] [hill shading] [patches]
+        // satgen [shape layer, -1 for the whole map] [hill shading] [patches] [1 for textures, 2 for Chernarus]
         "satgen" => {
             app.sat.gen_whole = nums.first().is_none_or(|v| *v < 0.0);
             app.sat.fill_layer = nums.first().filter(|v| **v >= 0.0).map(|v| *v as usize);
             if let Some(v) = nums.get(1) { app.sat.gen.hillshade = *v; }
             if let Some(v) = nums.get(2) { app.sat.gen.variation = *v; }
+            match nums.get(3) {
+                Some(v) if *v >= 4.0 => app.sat.gen.set_style(dz_core::satgen::SatGenStyle::Sakhal),
+                Some(v) if *v >= 3.0 => app.sat.gen.set_style(dz_core::satgen::SatGenStyle::Livonia),
+                Some(v) if *v >= 2.0 => app.sat.gen.set_style(dz_core::satgen::SatGenStyle::Chernarus),
+                Some(v) if *v > 0.0 => app.sat.gen.set_style(dz_core::satgen::SatGenStyle::Textures),
+                _ => {}
+            }
             crate::satellite::generate_from_mask(app);
         }
         // satclassify brightness contrast class layer [class layer ...]
@@ -7313,6 +7320,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 eprintln!("OBJHASH n={n} h={h:x}");
             }
         }
+        "biomes" => crate::library_ui::biomes_ui::script(app, &arg),
         "maskmods" => eprintln!("MASKMODS {}", app.doc.as_ref().map_or(0, |d| d.world.mask_mods.modifiers.len())),
         "avoidroads" if !nums.is_empty() => app.forest_tool.gen.avoid_roads = (nums[0] >= 0.0).then_some(nums[0]),
         "placestate" => {
@@ -7859,6 +7867,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "backupnow" => app.start_backup(true),
         "showset" if arg.starts_with("shapes") => app.show_shapes = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("lines") => app.show_lines = nums.first().is_some_and(|v| *v > 0.0),
+        "showset" if arg.starts_with("objects") => app.show_objects = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("grass") => app.show_grass = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("roadmarkers") => app.show_road_markers = nums.first().is_some_and(|v| *v > 0.0),
         "riverjoin" => {
@@ -7906,6 +7915,17 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             let index = if arg == "last" { last } else { nums.first().map(|v| *v as usize).unwrap_or(0) };
             if let Some(id) = app.doc.as_ref().and_then(|d| d.world.generators.get(index)).map(|g| g.id) {
                 crate::library_ui::run_generator(app, id);
+            }
+        }
+        // genfields <style> {settings}: the last generator, which must be Fields.
+        "genfields" => {
+            let (style, set) = arg.split_once(' ').unwrap_or((&arg, "{}"));
+            if let Some(dz_core::library::GeneratorKind::Fields(f)) = app.doc.as_mut().and_then(|d| d.world.generators.last_mut()).map(|g| &mut g.kind) {
+                f.set_style(style.parse().unwrap_or(0));
+                if let (Ok(mut now), Ok(serde_json::Value::Object(new))) = (serde_json::to_value(&*f), serde_json::from_str(set)) {
+                    for (k, v) in new { now[k] = v; }
+                    if let Ok(v) = serde_json::from_value(now) { *f = v; }
+                }
             }
         }
         "genforest" => {

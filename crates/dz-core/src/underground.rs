@@ -1757,6 +1757,7 @@ mod tests {
             removed: Vec::new(),
             modifier: None,
             mask_modifier: None,
+            sat_modifier: None,
             holes: Vec::new(),
         });
         crate::project::save(&w, d.path(), crate::project::SaveParts::ALL).unwrap();

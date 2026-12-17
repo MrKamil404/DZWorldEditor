@@ -955,7 +955,7 @@ pub fn osm_generators(layers: &[ShapeLayer], g: &OsmGenerators, avoid_roads: Opt
     let mut out = Vec::new();
     let mut add = |layer: &str, name: String, kind: GeneratorKind| {
         if has(layer) {
-            out.push(GeneratorInstance { id: crate::library::new_id(), name, kind, target: GenTarget::Layer(layer.to_string()), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, holes: Vec::new() });
+            out.push(GeneratorInstance { id: crate::library::new_id(), name, kind, target: GenTarget::Layer(layer.to_string()), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new() });
         }
     };
     let forest = |preset: &str| GeneratorKind::Forest(Box::new(ForestGen { preset: preset.to_string(), avoid_roads, avoid_buildings, ..Default::default() }));
@@ -969,7 +969,8 @@ pub fn osm_generators(layers: &[ShapeLayer], g: &OsmGenerators, avoid_roads: Opt
         add(OSM_CLASS_LAYERS[2], p.clone(), forest(p));
     }
     if g.fields {
-        add(OSM_CLASS_LAYERS[0], "Fields".into(), GeneratorKind::Fields(Default::default()));
+        // The photo of the place shows its real fields already.
+        add(OSM_CLASS_LAYERS[0], "Fields".into(), GeneratorKind::Fields(crate::landscape::FieldGen { satellite: false, ..Default::default() }));
     }
     if g.ponds {
         add(OsmKind::Water.layer(), "Ponds and lakes".into(), GeneratorKind::Pond(Default::default()));

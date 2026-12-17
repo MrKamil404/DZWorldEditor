@@ -581,7 +581,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("GenCompat", 64, 8.0), 10.0);
         let mk = |id, name: &str, kind| GeneratorInstance {
-            id, name: name.into(), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, holes: Vec::new(),
+            id, name: name.into(), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(),
         };
         w.generators = vec![
             mk(1, "Fields", GeneratorKind::Fields(Default::default())),
@@ -606,7 +606,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("Newer", 64, 8.0), 10.0);
         let mk = |id, kind| GeneratorInstance {
-            id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, holes: Vec::new(),
+            id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(),
         };
         let bends = || GeneratorKind::BendLine(Default::default());
         w.generators = vec![
@@ -615,6 +615,7 @@ mod tests {
             mk(3, GeneratorKind::Orchard(Default::default())),
             mk(4, GeneratorKind::Snow(Default::default())),
             mk(5, GeneratorKind::Coast(Default::default())),
+            GeneratorInstance { sat_modifier: Some(9), ..mk(6, GeneratorKind::Biomes(Default::default())) },
         ];
         let ids = |g: &[GeneratorInstance]| g.iter().map(|g| g.id).collect::<Vec<_>>();
         save(&w, d.path(), SaveParts::ALL).unwrap();
@@ -623,19 +624,24 @@ mod tests {
         for list in ["generators", "extra_generators"] {
             assert!(!file[list].to_string().contains("BendLine"), "{list} is read by 0.6.1");
             assert!(!file[list].to_string().contains("Snow"), "{list} is read by 0.7.0");
+            assert!(!file[list].to_string().contains("Biomes"), "{list} is read by 0.9.0");
+            assert!(!file[list].to_string().contains("sat_modifier"));
         }
         // 0.6.1 puts its two lists together in the order the generators were in.
         let list = |name: &str| file[name].clone();
         let classic: Vec<GeneratorInstance> = serde_json::from_value(list("generators")).unwrap();
         let extra: Vec<(usize, GeneratorInstance)> = serde_json::from_value(list("extra_generators")).unwrap();
         assert_eq!(ids(&crate::apart::join(classic, extra)), vec![1, 3, 5]);
-        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 2, 3, 4, 5]);
+        let back = load(d.path()).unwrap().generators;
+        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6]);
+        let (GeneratorKind::Biomes(a), GeneratorKind::Biomes(b)) = (&back[5].kind, &w.generators[5].kind) else { panic!("kind changed") };
+        assert!(a == b && back[5].sat_modifier == Some(9));
 
         // A kind of a later version is left out, and the project still opens.
         let mut file = read();
         file["newer_generators"][0][1]["kind"] = serde_json::json!({ "FromTheFuture": {} });
         std::fs::write(d.path().join(PROJECT_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
-        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5]);
+        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6]);
     }
 
     #[test]
@@ -751,6 +757,7 @@ mod tests {
             objects: Vec::new(),
             modifier: None,
             mask_modifier: None,
+            sat_modifier: None,
             removed: Vec::new(),
             holes: Vec::new(),
         });

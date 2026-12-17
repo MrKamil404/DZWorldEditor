@@ -12,6 +12,9 @@ use eframe::egui::{self, vec2, Color32};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[path = "biomes_ui.rs"]
+pub mod biomes_ui;
+
 /// What is being dragged out of a library.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LibDrag {
@@ -71,6 +74,8 @@ struct KindContext {
     picked_biome: std::cell::Cell<Option<usize>>,
     /// Drawn for the forest brush of the Forest tab: what only shapes and masks have is left out.
     brush: bool,
+    /// For the panel of a biome generator only.
+    biomes: Option<biomes_ui::PanelContext>,
 }
 
 impl std::ops::Deref for KindContext {
@@ -161,6 +166,7 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
         work_drive: app.settings.tools.work_drive.clone(),
         picked_biome: Default::default(),
         brush: false,
+        biomes: None,
     }
 }
 
@@ -733,8 +739,8 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     egui::ComboBox::from_id_salt("surface_biome_pick")
                         .selected_text(t("Apply a biome..."))
                         .show_ui(ui, |ui| {
-                            for (i, b) in gen::surface_biomes().iter().enumerate() {
-                                if ui.selectable_label(false, t(b.name)).on_hover_text(t(b.summary)).clicked() {
+                            for (i, b) in dz_core::biomes::built_in_biomes().iter().enumerate() {
+                                if ui.selectable_label(false, t(&b.name)).on_hover_text(t(&b.summary)).clicked() {
                                     cx.picked_biome.set(Some(i));
                                 }
                             }
@@ -764,6 +770,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 rules.push(gen::PaintRule::default());
             }
         }
+        GeneratorKind::Biomes(g) => biomes_ui::panel(ui, g, cx),
         GeneratorKind::Settlement(s) => {
             ui.weak(t("Buildings"));
             let mut remove = None;
@@ -1049,6 +1056,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 number(ui, t("Bank width m"), &mut g.bank, 0.0..=100.0);
             });
             ui.weak(t("Generates a custom water mesh fitted to each polygon."));
+            pond_shore_ui(ui, "pond", &mut g.shore, cx, true);
         }
         GeneratorKind::Remove(g) => {
             ui.strong(t("What to remove"));
@@ -1123,26 +1131,80 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
         }
         GeneratorKind::Fields(g) => {
-            ui.weak(t("Cuts polygons into strips of fields with balks between them, and lays hay bales along them."));
-            ui.label(t("Surfaces of the strips"));
-            for n in &cx.layers {
-                let mut on = g.surfaces.contains(n);
-                if ui.checkbox(&mut on, n).changed() {
-                    if on { g.surfaces.push(n.clone()); } else { g.surfaces.retain(|l| l != n); }
+            ui.weak(t("Cuts polygons into fields with balks between them, paints them into the surface mask and the satellite image, and lays hay bales along them."));
+            group(ui, "field_parts", t("What to make"), true, |ui| {
+                ui.checkbox(&mut g.mask, t("Surface mask"));
+                ui.checkbox(&mut g.satellite, t("Satellite image")).on_hover_text(t("Paints the fields as the satellite image of Chernarus shows them, with their rows, hedges and tracks. The project needs a satellite image."));
+            });
+            ui.label(t("Ready layouts"));
+            ui.horizontal_wrapped(|ui| {
+                for (i, n) in dz_core::landscape::FIELD_STYLES.iter().enumerate() {
+                    if ui.small_button(t(n)).clicked() { g.set_style(i); }
                 }
+            });
+            let hinted = |ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeInclusive<f32>, hint: String| {
+                row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, range)).on_hover_text(hint); });
+            };
+            group(ui, "field_size", t("Number and size"), true, |ui| {
+                row(ui, &t("Number of fields"), |ui| { ui.add(egui::DragValue::new(&mut g.count).range(0..=2000)).on_hover_text(t("About how many fields each polygon is cut into; the sizes below then only give their shape. 0 goes by the sizes.")); });
+                hinted(ui, t("Share of fields made"), &mut g.amount, 0.0..=1.0, t("1 makes all of them; less leaves some of the ground between them as it is."));
+                range_row(ui, t("Strip width m"), &mut g.min_width, &mut g.max_width, 4.0..=1000.0, 0.5);
+                range_row(ui, t("Field length m"), &mut g.min_length, &mut g.max_length, 0.0..=2000.0, 1.0);
+                ui.weak(t("Strips are cut across into fields of this length. 0 leaves them whole."));
+                number(ui, t("Balk width m"), &mut g.balk_width, 0.0..=12.0);
+                hinted(ui, t("Steepest slope °"), &mut g.max_slope, 0.0..=45.0, t("Fields on steeper ground are left out. 0 makes them everywhere."));
+            });
+            group(ui, "field_shape", t("Direction and shape"), true, |ui| {
+                let mut way = if g.angle.is_some() { 2 } else { g.contour as usize };
+                row(ui, &t("Strips run"), |ui| {
+                    let ways = [
+                        (t("Longest side"), t("Along the longest side of each polygon.")),
+                        (t("Contours"), t("Across the slope of each polygon, as fields on hills lie. On flat ground along the longest side.")),
+                        (t("Fixed"), t("In one direction in every polygon.")),
+                    ];
+                    let before = way;
+                    egui::ComboBox::from_id_salt("field_way").selected_text(&ways[way].0).show_ui(ui, |ui| {
+                        for (i, (n, hint)) in ways.iter().enumerate() { ui.selectable_value(&mut way, i, n).on_hover_text(hint); }
+                    });
+                    if way != before {
+                        g.contour = way == 1;
+                        g.angle = (way == 2).then(|| g.angle.unwrap_or(0.0));
+                    }
+                });
+                if let Some(a) = &mut g.angle { number(ui, t("Direction °"), a, 0.0..=180.0); }
+                hinted(ui, t("Bend"), &mut g.bend, -1.0..=1.0, t("The strips curve to one side or the other. 0 is straight."));
+                hinted(ui, t("Uneven borders"), &mut g.uneven, 0.0..=1.0, t("How much the borders wander, as those of old fields do."));
+                hinted(ui, t("Slant of the ends °"), &mut g.slant, -60.0..=60.0, t("How far the short sides of the fields lean."));
+            });
+            if g.satellite {
+                group(ui, "field_satellite", t("Satellite"), true, |ui| {
+                    row(ui, &t("Crops"), |ui| {
+                        use dz_core::satgen::FieldLook as Look;
+                        let all = [(Look::Surface, t("By the surface")), (Look::Mixed, t("Mixed")), (Look::Green, t("Green")), (Look::Ripe, t("Ripe")), (Look::Mown, t("Mown")), (Look::Ploughed, t("Ploughed"))];
+                        let now = all.iter().find(|a| a.0 == g.look).map(|a| a.1.clone()).unwrap_or_default();
+                        egui::ComboBox::from_id_salt("field_look").selected_text(now).show_ui(ui, |ui| {
+                            for (l, n) in all { ui.selectable_value(&mut g.look, l, n); }
+                        });
+                    });
+                    hinted(ui, t("Rows"), &mut g.rows, 0.0..=2.0, t("How strongly the marks of mowing and ploughing show."));
+                    hinted(ui, t("Worked across"), &mut g.turned, 0.0..=1.0, t("Share of the fields whose rows run across the strip."));
+                    hinted(ui, t("Difference between fields"), &mut g.variety, 0.0..=4.0, t("How much lighter or darker one field is than another."));
+                    hinted(ui, t("Borders with a hedge"), &mut g.hedges, 0.0..=1.0, t("Share of the borders. Hedges are drawn on the satellite only."));
+                    hinted(ui, t("Borders with a track"), &mut g.tracks, 0.0..=1.0, t("Share of the borders. Tracks are drawn on the satellite only."));
+                    hinted(ui, t("Brightness"), &mut g.brightness, 0.3..=4.0, t("1 is as dark as the satellite of Chernarus. Use about 2 on a satellite painted with Colours or Textures."));
+                    crate::satellite::edge_fields(ui, &mut g.edge);
+                });
             }
-            if g.surfaces.is_empty() { ui.weak(t("None chosen: layers named like fields are used.")); }
-            layer_pick(ui, "field_balk", t("Balk surface"), &mut g.balk, &cx.layers, &cx.layer_pics);
-            range_row(ui, t("Strip width m"), &mut g.min_width, &mut g.max_width, 4.0..=300.0, 0.5);
-            number(ui, t("Balk width m"), &mut g.balk_width, 0.0..=12.0);
-            let mut fixed = g.angle.is_some();
-            ui.checkbox(&mut fixed, t("Strips in one direction")).on_hover_text(t("Off: the strips of each field follow its longest side."));
-            match (fixed, g.angle) {
-                (true, None) => g.angle = Some(0.0),
-                (false, Some(_)) => g.angle = None,
-                _ => {}
-            }
-            if let Some(a) = &mut g.angle { number(ui, t("Direction °"), a, 0.0..=180.0); }
+            group(ui, "field_surfaces", t("Surfaces of the strips"), false, |ui| {
+                for n in &cx.layers {
+                    let mut on = g.surfaces.contains(n);
+                    if ui.checkbox(&mut on, n).changed() {
+                        if on { g.surfaces.push(n.clone()); } else { g.surfaces.retain(|l| l != n); }
+                    }
+                }
+                if g.surfaces.is_empty() { ui.weak(t("None chosen: layers named like fields are used.")); }
+                layer_pick(ui, "field_balk", t("Balk surface"), &mut g.balk, &cx.layers, &cx.layer_pics);
+            });
             group(ui, "hay_bales", t("Hay bales"), false, |ui| {
                 number(ui, t("Per hectare"), &mut g.density, 0.0..=20.0);
                 objects_ui(ui, &mut g.objects, cx);
@@ -1624,6 +1686,37 @@ fn follow_row(ui: &mut egui::Ui, follow: &mut dz_core::landscape::Follow) {
 }
 
 /// A surface layer by name, or none ("chosen by name" when the generator can guess one).
+/// The bed and shore of ponds, and the stones and reeds along them: of the Pond generator and
+/// of the ponds of the Biomes generator. `salt` keeps the ids of the two apart.
+fn pond_shore_ui(ui: &mut egui::Ui, salt: &str, s: &mut dz_core::pond_shore::PondShore, cx: &KindContext, paint: bool) {
+    group(ui, &format!("{salt}_ground"), t("Bed and shore"), false, |ui| {
+        ui.add_enabled_ui(paint, |ui| {
+            ui.checkbox(&mut s.paint, t("Paint the bed and the shore")).on_hover_text(t("Paints a surface under the water and a strip of another round it into the mask."));
+            ui.add_enabled_ui(s.paint, |ui| {
+                layer_pick(ui, &format!("{salt}_bed"), t("Bed under the water"), &mut s.bed, &cx.layers, &cx.layer_pics);
+                layer_pick(ui, &format!("{salt}_shore"), t("Shore"), &mut s.shore, &cx.layers, &cx.layer_pics);
+                ui.weak(t("Automatic takes the surfaces of the water style: mud and tall grass by a Chernarus pond, gravel and a dark beach by a Sakhal lake, and so on."));
+            });
+        });
+        if !paint { ui.weak(t("A map of the game keeps its ground, so only the stones and reeds are made.")); }
+        number(ui, t("Shore width m"), &mut s.width_m, 0.0..=40.0);
+        number(ui, t("Ragged shore m"), &mut s.ragged_m, 0.0..=20.0);
+    });
+    let own = t("With no models, those of the water style are used.");
+    group(ui, &format!("{salt}_stones"), t("Stones along the water"), false, |ui| {
+        number(ui, t("Per hectare of shore"), &mut s.stone_density, 0.0..=600.0);
+        ui.weak(&own);
+        objects_ui(ui, &mut s.stones, cx);
+    });
+    group(ui, &format!("{salt}_reeds"), t("Reeds and bushes at the water"), false, |ui| {
+        number(ui, t("Per hectare of shore"), &mut s.plant_density, 0.0..=3000.0);
+        ui.weak(t("They grow in clumps, from just inside the water to the middle of the shore."));
+        ui.weak(&own);
+        objects_ui(ui, &mut s.plants, cx);
+    });
+    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut s.seed)); });
+}
+
 fn layer_pick(ui: &mut egui::Ui, salt: &str, label: String, value: &mut String, layers: &[String], pics: &[Option<egui::TextureId>]) {
     row(ui, &label, |ui| {
         let w = ui.available_width();
@@ -1666,6 +1759,7 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::Snow(_) => ("S", Color32::from_rgb(120, 140, 160)),
         GeneratorKind::Underground(_) => ("U", Color32::from_rgb(92, 82, 74)),
         GeneratorKind::Cableway(_) => ("C", Color32::from_rgb(118, 134, 152)),
+        GeneratorKind::Biomes(_) => ("B", Color32::from_rgb(104, 114, 62)),
     }
 }
 
@@ -1728,6 +1822,7 @@ pub(crate) fn preview_of(app: &App, kind: &GeneratorKind) -> Preview {
         None => {
             let key = match kind {
                 GeneratorKind::Terrain(p) => format!("terrain {p:?}"),
+                GeneratorKind::Biomes(g) => format!("biomes {:?}", g.active().map(|(_, e)| e.biome.color).collect::<Vec<_>>()),
                 GeneratorKind::SurfacePaint { rules, .. } => format!("paint {:?}", rules.iter().map(|r| r.layer).collect::<Vec<_>>()),
                 other => other.type_name().to_string(),
             };
@@ -1746,6 +1841,20 @@ fn picture_of(app: &App, kind: &GeneratorKind) -> egui::ColorImage {
         for y in 0..N {
             for x in 0..N {
                 let c = colors[((x + y) * colors.len() / (2 * N)).min(colors.len() - 1)];
+                px.push(Color32::from_rgb(c[0], c[1], c[2]));
+            }
+        }
+        return egui::ColorImage { size: [N, N], pixels: px };
+    }
+    if let GeneratorKind::Biomes(g) = kind {
+        // Its biomes side by side, with a wavy border between them.
+        let colors: Vec<[u8; 3]> = g.active().map(|(_, e)| e.biome.color).collect();
+        let mut px = Vec::with_capacity(N * N);
+        for y in 0..N {
+            let wave = (y as f32 * 0.16).sin() * 5.0 + (y as f32 * 0.41).cos() * 2.5;
+            for x in 0..N {
+                let at = ((x as f32 + wave + y as f32 * 0.3) / (N as f32 * 1.3) * colors.len() as f32).max(0.0) as usize;
+                let c = colors.get(at.min(colors.len().saturating_sub(1))).copied().unwrap_or([104, 114, 62]);
                 px.push(Color32::from_rgb(c[0], c[1], c[2]));
             }
         }
@@ -2117,15 +2226,17 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
         return;
     }
     let user = app.library.generators.iter().find(|g| g.id == id).and_then(|g| if let GeneratorKind::Forest(f) = &g.kind { Some(f.user_presets.clone()) } else { None }).unwrap_or_default();
-    let cx = context(app, &user);
+    let mut cx = context(app, &user);
+    cx.biomes = app.library.generators.iter().find(|g| g.id == id).and_then(|g| biomes_ui::panel_context(app, &g.kind, None));
     let Some(g) = app.library.generators.iter_mut().find(|g| g.id == id) else { app.edit_generator = None; return };
     row(ui, &t("Name"), |ui| { ui.text_edit_singleline(&mut g.name); });
     ui.weak(t(g.kind.type_name()));
     let sample = kind_ui(ui, &mut g.kind, &cx);
     keep_forest_presets(&mut app.library, &mut app.lib_dirty, cx.loaded.take());
     if let Some(bi) = cx.picked_biome.take() {
-        request_biome_apply(app, bi, crate::app::BiomeApplyTarget::LibraryGenerator(id));
+        request_biome_apply(app, bi, crate::app::BiomeApplyTarget::LibraryGenerator(id, bi));
     }
+    biomes_ui::apply(app, biomes_ui::Owner::Library(id), &cx);
     if sample { app.sampling = Some(id); }
     let released = !ui.ctx().input(|i| i.pointer.any_down());
     app.lib_dirty |= released;
@@ -2138,6 +2249,7 @@ fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let user = if let GeneratorKind::Forest(f) = &doc.world.generators[index].kind { f.user_presets.clone() } else { Vec::new() };
     let mut cx = context(app, &user);
     cx.can_pick = true;
+    cx.biomes = biomes_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     let shape_layers: Vec<String> = doc.world.shape_layers.iter().map(|l| l.name.clone()).collect();
     let selected_shape = app.shape.selection.iter().next().copied().and_then(|(l, s)| Some((doc.world.shape_layers.get(l)?.name.clone(), s)));
     let routes: Vec<(u64, String)> = doc.world.routes.iter().map(|r| (r.id, r.name.clone())).chain(app.net.roads.iter().map(|r| (r.id, r.name.clone()))).collect();
@@ -2186,7 +2298,11 @@ fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     }
     ui.separator();
     let snow = matches!(g.kind, GeneratorKind::Snow(_));
+    let biome_names = biomes_ui::names(&g.kind);
     if kind_ui(ui, &mut g.kind, &cx) { app.sampling = Some(id); }
+    let renamed = biomes_ui::names(&g.kind);
+    if renamed != biome_names { biomes_ui::follow_names(&mut doc.world, &biome_names, &renamed); }
+    let g = &mut doc.world.generators[index];
     // Textures from outside the work drive go into the project, so the others have them too.
     let mut failed = None;
     if let GeneratorKind::Snow(s) = &mut g.kind {
@@ -2207,8 +2323,9 @@ fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     // What gets no snow is kept with the map, for all of its snow generators.
     if snow { crate::skip_lists::list_ui(app, ui, crate::skip_lists::SkipList::Snow); }
     if let Some(bi) = cx.picked_biome.take() {
-        request_biome_apply(app, bi, crate::app::BiomeApplyTarget::Instance(id));
+        request_biome_apply(app, bi, crate::app::BiomeApplyTarget::Instance(id, bi));
     }
+    biomes_ui::apply(app, biomes_ui::Owner::Map(id), &cx);
     if let Some(k) = cx.pick.take() {
         app.pick_opening = Some((id, k));
         app.mode = crate::app::Mode::Select;
@@ -2354,7 +2471,11 @@ fn duplicate_instance(app: &mut App, id: u64) {
     let before = doc.world.generators.clone();
     g.id = new_id();
     g.name = format!("{} 2", g.name);
+    // What the first one made stays its own.
     g.objects.clear();
+    g.removed.clear();
+    g.holes.clear();
+    (g.modifier, g.mask_modifier, g.sat_modifier) = (None, None, None);
     app.selected_generator = Some(g.id);
     doc.world.generators.push(g);
     doc.history.push(t("Duplicate"), Change::Generators(before));
@@ -2376,30 +2497,26 @@ pub fn add_forest(app: &mut App, preset: &str, drop: Option<Dropped>) {
 
 /// Adds a `Surface painting` generator pre-filled from a built-in biome, matched to the open
 /// project's surface layers and sea level (prompting to add missing layers when needed).
-pub fn add_biome(app: &mut App, index: usize, drop: Option<Dropped>) {
-    request_biome_apply(app, index, crate::app::BiomeApplyTarget::NewInstance(drop));
-}
-
-/// Applies a biome preset to `target`, or opens a dialog asking which missing layers to add first.
+/// Takes the surface rules of a biome over into `target`, or opens a dialog asking which missing layers to add first.
 pub fn request_biome_apply(app: &mut App, biome_index: usize, target: crate::app::BiomeApplyTarget) {
-    let Some(b) = gen::surface_biomes().get(biome_index) else { return };
+    let Some(b) = dz_core::biomes::get(&app.library.biomes, biome_index) else { return };
     let Some(doc) = &app.doc else { return };
-    let m = gen::build_biome_rules(&doc.world, b);
+    let m = dz_core::biomes::build_rules(&doc.world, b);
+    let name = biomes_ui::name_of(b);
     if m.missing.is_empty() {
-        finish_biome_apply(app, biome_index, target, Vec::new());
+        finish_biome_apply(app, target, Vec::new());
     } else {
         let drive = &app.settings.tools.work_drive;
         let items = m.missing.into_iter().map(|ms| {
             let exists = drive.join(&ms.material).is_file();
             (ms, exists, exists)
         }).collect();
-        app.dialog = crate::app::Dialog::BiomeLayers(crate::app::BiomeLayersDialog { biome_index, target, items });
+        app.dialog = crate::app::Dialog::BiomeLayers(crate::app::BiomeLayersDialog { name, target, items });
     }
 }
 
-/// Adds any chosen missing surface layers to the project and applies the biome rules to `target`.
-pub fn finish_biome_apply(app: &mut App, biome_index: usize, target: crate::app::BiomeApplyTarget, to_add: Vec<gen::MissingSurface>) {
-    let Some(b) = gen::surface_biomes().get(biome_index) else { return };
+/// Adds any chosen missing surface layers to the project, then goes on with what needed them.
+pub fn finish_biome_apply(app: &mut App, target: crate::app::BiomeApplyTarget, to_add: Vec<dz_core::biomes::MissingSurface>) {
     if !to_add.is_empty() {
         let mut added = 0usize;
         let mut full = false;
@@ -2427,20 +2544,24 @@ pub fn finish_biome_apply(app: &mut App, biome_index: usize, target: crate::app:
             app.reload_layer_textures();
         }
     }
+    let biome_index = match target {
+        crate::app::BiomeApplyTarget::Run(id) => return biomes_ui::go_on(app, id),
+        crate::app::BiomeApplyTarget::Instance(_, b) | crate::app::BiomeApplyTarget::LibraryGenerator(_, b) => b,
+    };
+    let Some(b) = dz_core::biomes::get(&app.library.biomes, biome_index) else { return };
     let Some(doc) = &app.doc else { return };
-    let m = gen::build_biome_rules(&doc.world, b);
+    let m = dz_core::biomes::build_rules(&doc.world, b);
+    let name = biomes_ui::name_of(b);
     let count = m.rules.len().to_string();
     let msg = if m.missing.is_empty() {
-        tf("Applied {0} ({1} rules)", &[&t(b.name), &count])
+        tf("Applied {0} ({1} rules)", &[&name, &count])
     } else {
-        let skipped = m.missing.iter().map(|r| t(r.role)).collect::<Vec<_>>().join(", ");
-        tf("Applied {0} ({1} rules; no matching layer for: {2})", &[&t(b.name), &count, &skipped])
+        let skipped = m.missing.iter().map(|r| t(&r.role)).collect::<Vec<_>>().join(", ");
+        tf("Applied {0} ({1} rules; no matching layer for: {2})", &[&name, &count, &skipped])
     };
     match target {
-        crate::app::BiomeApplyTarget::NewInstance(drop) => {
-            add_kind(app, GeneratorKind::SurfacePaint { rules: m.rules, seed: 1 }, t(b.name), drop);
-        }
-        crate::app::BiomeApplyTarget::Instance(id) => {
+        crate::app::BiomeApplyTarget::Run(_) => {}
+        crate::app::BiomeApplyTarget::Instance(id, _) => {
             if let Some(doc) = &mut app.doc {
                 if let Some(g) = doc.world.generators.iter_mut().find(|g| g.id == id) {
                     if let GeneratorKind::SurfacePaint { rules, .. } = &mut g.kind {
@@ -2450,7 +2571,7 @@ pub fn finish_biome_apply(app: &mut App, biome_index: usize, target: crate::app:
                 }
             }
         }
-        crate::app::BiomeApplyTarget::LibraryGenerator(id) => {
+        crate::app::BiomeApplyTarget::LibraryGenerator(id, _) => {
             if let Some(g) = app.library.generators.iter_mut().find(|g| g.id == id) {
                 if let GeneratorKind::SurfacePaint { rules, .. } = &mut g.kind {
                     *rules = m.rules;
@@ -2504,7 +2625,10 @@ pub(crate) fn drop_hint(app: &App, drag: &LibDrag, drop: Dropped) -> Option<(Res
     let kind = match drag {
         LibDrag::Generator(id) => kind_of(app, *id)?,
         LibDrag::ForestPreset(name) => GeneratorKind::Forest(Box::new(ForestGen { preset: name.clone(), ..Default::default() })),
-        LibDrag::SurfaceBiome(_) => GeneratorKind::SurfacePaint { rules: Vec::new(), seed: 1 },
+        LibDrag::SurfaceBiome(i) => {
+            if let Some((text, lines)) = biomes_ui::drop_hint(app, *i, drop) { return Some((Ok(text), lines)); }
+            GeneratorKind::Biomes(Default::default())
+        }
         _ => return None,
     };
     let w = &app.doc.as_ref()?.world;
@@ -2558,10 +2682,12 @@ fn add_kind(app: &mut App, kind: GeneratorKind, name: String, drop: Option<Dropp
         GeneratorKind::BendLine(g) => !g.model.is_empty() || g.preset.is_some(),
         _ => true,
     };
-    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, removed: Vec::new(), holes: Vec::new() });
+    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new() });
     doc.history.push(t("Add generator"), Change::Generators(before));
     app.selected_generator = Some(id);
     app.selected_modifier = None;
+    // A new biome generator first shows what it would lay out.
+    app.biomes.show = true;
     if run { run_generator(app, id); }
 }
 
@@ -2612,6 +2738,14 @@ fn target_shapes(w: &World, target: &GenTarget, kind: ShapeKind) -> Vec<MapShape
 pub fn run_generator(app: &mut App, id: u64) {
     let Some(doc) = &app.doc else { return };
     let Some(g) = doc.world.generators.iter().find(|g| g.id == id).cloned() else { return };
+    // Plants are looked up in the list of models, which is still being read just after the
+    // start: without it none would be found, so the run waits its turn.
+    if app.assets_rx.is_some() && matches!(g.kind, GeneratorKind::Biomes(_) | GeneratorKind::Forest(_)) {
+        if !app.gen_queue.contains(&id) { app.gen_queue.push_back(id); }
+        app.status = t("Waiting for the list of models...");
+        return;
+    }
+    if matches!(g.kind, GeneratorKind::Biomes(_)) { return biomes_ui::run(app, id); }
     let label = g.name.clone();
     let mut lite = doc.world.lite();
     let db = app.db.clone();
@@ -2649,13 +2783,7 @@ pub fn run_generator(app: &mut App, id: u64) {
             }
             let skip_surfaces: Vec<(usize, f32)> = forest.skip_surfaces.iter().filter_map(|(l, m)| Some((world.layers.iter().position(|x| x.name == *l)?, *m))).collect();
             let keep_out = (forest.avoid_roads.is_some() || forest.avoid_buildings.is_some()).then(|| {
-                let buildings = forest.avoid_buildings.map(|_| world.objects.iter().filter_map(|(_, o)| {
-                    let path = world.objects.model_path(o);
-                    if !path.contains("\\structures") || path.contains("\\roads\\") || path.contains("\\walls\\") || path.contains("\\rail\\") { return None; }
-                    let info = db.get(path);
-                    let (hx, hz) = if info.known { info.footprint() } else { (4.0, 4.0) };
-                    Some([o.x, o.z, o.yaw, hx * o.scale, hz * o.scale])
-                }).collect()).unwrap_or_default();
+                let buildings = forest.avoid_buildings.map(|_| buildings_of(world, &db)).unwrap_or_default();
                 gen::KeepOut { roads: if forest.avoid_roads.is_some() { world.road_lines().into_iter().map(|r| r.line).collect() } else { Vec::new() }, road_margin: forest.avoid_roads.unwrap_or(0.0), buildings, building_margin: forest.avoid_buildings.unwrap_or(0.0) }
             });
             let ground = forest.ground.clone();
@@ -2689,6 +2817,8 @@ pub fn run_generator(app: &mut App, id: u64) {
                 }) as Finish)
             });
         }
+        // Left for its own module above.
+        GeneratorKind::Biomes(_) => {}
         GeneratorKind::SurfacePaint { rules, seed } => {
             let index = (!polygons.is_empty()).then(|| dz_core::shapes::PolygonIndex::new(&ShapeLayer { name: String::new(), visible: true, shapes: polygons }));
             let name = label.clone();
@@ -2823,12 +2953,27 @@ pub fn run_generator(app: &mut App, id: u64) {
                 return;
             }
             let root = app.settings.tools.work_drive.clone();
+            let name = label.clone();
+            // The ground of a map of the game stays as the game has it.
+            let locked = app.ground_locked();
             app.spawn(label, move |_| {
-                let objects = gen::pond_objects(&mut lite, Some(&root), &polygons, &p)?;
+                let mut objects = gen::pond_objects(&mut lite, Some(&root), &polygons, &p)?;
                 let modifier = p.modify_terrain.then(|| gen::pond_modifier(&lite.base, 0, "", &polygons, &p)).flatten();
+                // The bed and shore in the mask, and stones and reeds along the water.
+                let ponds: Vec<(&MapShape, dz_core::ponds::PondStyle)> = polygons.iter().map(|s| (s, p.style)).collect();
+                let shore = dz_core::pond_shore::PondShore { paint: p.shore.paint && !locked, ..p.shore.resolved(&presets) };
+                let before = lite.mask.data.clone();
+                let mut data = before.clone();
+                dz_core::pond_shore::paint(&lite, &mut data, &ponds, &shore, |_, _| false);
+                lite.mask.data = data;
+                let protected = dz_core::pond_shore::painted_layers(&lite.layers, &ponds, &shore);
+                dz_core::mask_limit::enforce_changed(&mut lite, &before, &protected);
+                let mask = std::mem::take(&mut lite.mask.data);
+                objects.extend(dz_core::pond_shore::objects(&mut lite, &ponds, &shore, |_, _| true)?);
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
+                    if !locked { store_mask(a, id, &name, mask); }
                     match modifier {
                         Some(m) => store_modifier(a, id, m),
                         None => clear_modifier(a, id),
@@ -2896,13 +3041,45 @@ pub fn run_generator(app: &mut App, id: u64) {
             }
             g.objects = g.objects.resolved(&presets);
             let fields: Vec<Vec<[f32; 2]>> = polygons.iter().map(|p| p.points.clone()).collect();
-            app.spawn(label.clone(), move |_| {
-                let data = dz_core::landscape::field_mask(&lite, &g, &fields);
+            // Fields are painted on an image that is there: a new one would be grey around them.
+            let paints = g.satellite && !app.ground_locked();
+            let size = world.satellite.as_ref().filter(|_| paints).map(|s| (s.width, s.height));
+            if paints && size.is_none() {
+                app.warn(t("The project has no satellite image yet, so the fields are not painted into it. Make one in the Satellite tool and generate again."));
+            }
+            let root = app.settings.tools.work_drive.clone();
+            app.spawn(label.clone(), move |job| {
+                let data = g.mask.then(|| dz_core::landscape::field_mask(&lite, &g, &fields));
+                if let Some(m) = &data { lite.mask.data.clone_from(m); }
+                let satellite = size.map(|s| {
+                    job.stage("Painting the satellite");
+                    let (tiles, missing) = dz_core::landscape::field_satellite(&lite, &root, &g, &fields, s.0, s.1, job);
+                    if missing > 0 { job.log(dz_core::satgen::missing_pieces(missing)); }
+                    (tiles, s)
+                });
+                job.check()?;
                 let objects = dz_core::landscape::field_objects(&mut lite, &g, &fields)?;
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
-                    store_mask(a, id, &label, data);
+                    let made = a.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).map(|g| (g.mask_modifier, g.sat_modifier));
+                    let Some((mask, known)) = made else { return };
+                    // A part that was switched off goes, with what an earlier run made of it.
+                    match (data, mask) {
+                        (Some(data), _) => store_mask(a, id, &label, data),
+                        (None, Some(m)) if a.doc.as_ref().is_some_and(|d| d.world.mask_mods.position(m).is_some()) => {
+                            crate::maskmods::remove(a, m, &label);
+                            if let Some(d) = a.doc.as_mut() { d.history.group_last(2, label.clone()); }
+                        }
+                        _ => {}
+                    }
+                    let (sat, changed) = match satellite {
+                        Some((tiles, size)) if !tiles.is_empty() => (crate::satellite::store_tiles(a, known, &label, label.clone(), tiles, size), true),
+                        _ => (None, known.is_some_and(|k| crate::satellite::remove_tiles(a, k, &label))),
+                    };
+                    let Some(d) = a.doc.as_mut() else { return };
+                    if let Some(g) = d.world.generators.iter_mut().find(|g| g.id == id) { g.sat_modifier = sat; }
+                    if changed { d.history.group_last(2, label.clone()); }
                 }) as Finish)
             });
         }
@@ -3290,6 +3467,17 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
     }
 }
 
+/// The ground buildings take up, for what keeps away from them: (x, z, yaw, half x, half z).
+fn buildings_of(w: &World, db: &dz_core::model_info::ModelDb) -> Vec<[f32; 5]> {
+    w.objects.iter().filter_map(|(_, o)| {
+        let path = w.objects.model_path(o);
+        if !path.contains("\\structures") || path.contains("\\roads\\") || path.contains("\\walls\\") || path.contains("\\rail\\") { return None; }
+        let info = db.get(path);
+        let (hx, hz) = if info.known { info.footprint() } else { (4.0, 4.0) };
+        Some([o.x, o.z, o.yaw, hx * o.scale, hz * o.scale])
+    }).collect()
+}
+
 /// What a generator changed in the mask becomes its mask modifier, replacing its earlier run.
 fn store_mask(a: &mut App, id: u64, name: &str, data: Vec<u8>) {
     let Some(d) = a.doc.as_ref() else { return };
@@ -3304,8 +3492,27 @@ fn store_mask(a: &mut App, id: u64, name: &str, data: Vec<u8>) {
 
 /// Takes objects off the map, after putting back what the last run took.
 fn remove_objects(app: &mut App, id: u64, r: &dz_core::library::RemoveGen, polygons: Vec<MapShape>, lines: Vec<Vec<[f32; 2]>>) {
-    let Some(doc) = &mut app.doc else { return };
-    let Some(index) = doc.world.generators.iter().position(|g| g.id == id) else { return };
+    let count = swap_objects(app, id, r, &polygons, &lines);
+    app.info(tf("{0} objects removed", &[&count.to_string()]));
+}
+
+/// The objects a generator may take off the map and `r` asks for: not those of other generators
+/// and roads, nor locked ones.
+fn removable(w: &World, r: &dz_core::library::RemoveGen, polygons: &[MapShape], lines: &[Vec<[f32; 2]>]) -> Vec<u32> {
+    let mut owned: std::collections::HashSet<u32> = w.generators.iter().flat_map(|g| g.objects.iter().copied()).collect();
+    owned.extend(w.routes.iter().flat_map(|r| r.objects.iter().copied()));
+    let candidates: Vec<(u32, (f32, f32, u32))> = w.objects.iter().filter(|(i, o)| !owned.contains(i) && o.flags & dz_core::objects::FLAG_LOCKED == 0).map(|(i, o)| (i, (o.x, o.z, o.model))).collect();
+    let items: Vec<(f32, f32, u32)> = candidates.iter().map(|c| c.1).collect();
+    let area = (!polygons.is_empty()).then(|| dz_core::shapes::PolygonIndex::new(&ShapeLayer { name: String::new(), visible: true, shapes: polygons.to_vec() }));
+    let hits = gen::remove_hits(&items, &model_list(w), r, area.as_ref(), lines);
+    candidates.into_iter().zip(hits).filter(|(_, hit)| *hit).map(|(c, _)| c.0).collect()
+}
+
+/// Puts back what a generator took off the map and takes what `r` asks for now, as one step to
+/// undo. Returns how many objects it took.
+fn swap_objects(app: &mut App, id: u64, r: &dz_core::library::RemoveGen, polygons: &[MapShape], lines: &[Vec<[f32; 2]>]) -> usize {
+    let Some(doc) = &mut app.doc else { return 0 };
+    let Some(index) = doc.world.generators.iter().position(|g| g.id == id) else { return 0 };
     let name = doc.world.generators[index].name.clone();
     let before = doc.world.generators.clone();
     let world = &mut doc.world;
@@ -3318,20 +3525,17 @@ fn remove_objects(app: &mut App, id: u64, r: &dz_core::library::RemoveGen, polyg
         back.insert(new);
         change.push((new, None, Some(o)));
     }
-    let mut owned: std::collections::HashSet<u32> = world.generators.iter().flat_map(|g| g.objects.iter().copied()).collect();
-    owned.extend(world.routes.iter().flat_map(|r| r.objects.iter().copied()));
-    let candidates: Vec<(u32, (f32, f32, u32))> = world.objects.iter().filter(|(i, o)| !owned.contains(i) && o.flags & dz_core::objects::FLAG_LOCKED == 0).map(|(i, o)| (i, (o.x, o.z, o.model))).collect();
-    let items: Vec<(f32, f32, u32)> = candidates.iter().map(|c| c.1).collect();
-    let area = (!polygons.is_empty()).then(|| dz_core::shapes::PolygonIndex::new(&ShapeLayer { name: String::new(), visible: true, shapes: polygons }));
+    let taken = removable(world, r, polygons, lines);
     let models = model_list(world);
-    let hits = gen::remove_hits(&items, &models, r, area.as_ref(), &lines);
     let mut removed = Vec::new();
-    for ((i, _), _) in candidates.iter().zip(&hits).filter(|(_, hit)| **hit) {
-        let Some(o) = world.objects.remove(*i) else { continue };
+    let mut again = std::collections::HashSet::new();
+    for i in taken {
+        let Some(o) = world.objects.remove(i) else { continue };
         removed.push(dz_core::library::RemovedObject::new(&models[o.model as usize], &o));
         // Back and away again in one run is no change at all.
-        if back.remove(i) { change.retain(|c: &(u32, Option<Obj>, Option<Obj>)| c.0 != *i); } else { change.push((*i, Some(o), None)); }
+        if back.remove(&i) { again.insert(i); } else { change.push((i, Some(o), None)); }
     }
+    change.retain(|c: &(u32, Option<Obj>, Option<Obj>)| !again.contains(&c.0));
     let count = removed.len();
     world.generators[index].removed = removed;
     doc.history.push(name.clone(), Change::Generators(before));
@@ -3341,7 +3545,7 @@ fn remove_objects(app: &mut App, id: u64, r: &dz_core::library::RemoveGen, polyg
     let doc = app.doc.as_ref().unwrap();
     app.selection.retain(|i| doc.world.objects.get(*i).is_some());
     app.selection_rev += 1;
-    app.info(tf("{0} objects removed", &[&count.to_string()]));
+    count
 }
 
 /// What a generator fills: its polygons, or the whole map without any.

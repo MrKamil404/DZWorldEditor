@@ -7,6 +7,16 @@
 //! it (with ragged, soft edges between them), a little of the texture's own pattern, larger
 //! lighter and darker patches, and the shading of the hills.
 //!
+//! It can also be painted with the textures themselves ([`SatGenStyle::Textures`]). The colour
+//! textures of the game are much darker and browner than its satellite images (the grass of
+//! Livonia is 25, 30, 10 on average), so a texture is toned to the colour of its surface and
+//! keeps its own shades round it. It is laid at its own size and once more much larger, turned
+//! and moved from place to place so that no repeat shows, and where two surfaces meet the
+//! parts of them that stand out reach into each other.
+//!
+//! [`SatGenStyle::Chernarus`], [`SatGenStyle::Livonia`] and [`SatGenStyle::Sakhal`] make the
+//! same ground look like the satellite image of that map (see `looks`).
+//!
 //! The other way round, the satellite is first pushed to a few strong colours with a
 //! brightness and contrast as Photoshop's legacy one does it, and each of the eight colours
 //! that can come out (every channel off or full) is then given a surface.
@@ -20,6 +30,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+
+mod looks;
+pub use looks::chernarus_colour;
 
 /// The colour texture of a surface layer read from the work drive, as a square of `size`
 /// RGBA pixels, with its average colour; `fallback` when the file cannot be read.
@@ -68,6 +81,71 @@ pub struct LayerLook {
     /// Brightness of each texel against the texture's average, `side` × `side`.
     pub pattern: Vec<f32>,
     pub side: usize,
+    /// The texture for [`SatGenStyle::Textures`], from the largest copy to the smallest.
+    mips: Vec<Mip>,
+}
+
+/// A copy of a surface texture of `side` × `side` texels: red, green and blue against the
+/// texture's average, and how far the texel stands out (its brightness, about -1 to 1).
+#[derive(Clone, Debug)]
+struct Mip {
+    side: usize,
+    texels: Vec<[f32; 4]>,
+}
+
+impl Mip {
+    /// The texture at `u`, `v` (in repeats), smooth between texels.
+    #[inline]
+    fn at(&self, u: f32, v: f32) -> [f32; 4] {
+        let n = self.side;
+        let (fx, fy) = (u.rem_euclid(1.0) * n as f32, v.rem_euclid(1.0) * n as f32);
+        let (x0, y0) = (fx as usize % n, fy as usize % n);
+        let (a, b) = (fx.fract(), fy.fract());
+        let (x1, y1) = ((x0 + 1) % n, (y0 + 1) % n);
+        let (p, q) = (&self.texels[y0 * n + x0], &self.texels[y0 * n + x1]);
+        let (r, s) = (&self.texels[y1 * n + x0], &self.texels[y1 * n + x1]);
+        std::array::from_fn(|i| (p[i] * (1.0 - a) + q[i] * a) * (1.0 - b) + (r[i] * (1.0 - a) + s[i] * a) * b)
+    }
+}
+
+/// The copies of an RGBA texture of `size` × `size`, each half the side of the one before. The
+/// textures are dark: `lift` is added so that a step of one in a channel near black does not
+/// become a strong colour.
+fn mips(rgba: &[u8], size: usize, lift: f32) -> Vec<Mip> {
+    let px: Vec<[f32; 3]> = rgba.chunks_exact(4).take(size * size).map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
+    if size == 0 || px.len() < size * size {
+        return vec![Mip { side: 1, texels: vec![[1.0, 1.0, 1.0, 0.0]] }];
+    }
+    let mut mean = [0.0f64; 3];
+    for p in &px {
+        for c in 0..3 {
+            mean[c] += p[c] as f64;
+        }
+    }
+    let mean = mean.map(|v| (v / px.len() as f64) as f32);
+    let (mut side, mut level) = (size, px);
+    let mut out = Vec::new();
+    loop {
+        let lum = |p: &[f32; 3]| 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+        let middle = lum(&mean);
+        let spread = (level.iter().map(|p| (lum(p) - middle).powi(2)).sum::<f32>() / level.len() as f32).sqrt();
+        let texels = level.iter().map(|p| {
+            let k: [f32; 3] = std::array::from_fn(|c| ((p[c] + lift) / (mean[c] + lift)).clamp(0.2, 3.0));
+            let out = if spread > 0.1 { ((lum(p) - middle) / (2.0 * spread)).clamp(-1.0, 1.0) } else { 0.0 };
+            [k[0], k[1], k[2], out]
+        }).collect();
+        out.push(Mip { side, texels });
+        if side < 2 {
+            return out;
+        }
+        let half = side / 2;
+        level = (0..half * half).map(|i| {
+            let (x, y) = (i % half * 2, i / half * 2);
+            let q = [&level[y * side + x], &level[y * side + x + 1], &level[(y + 1) * side + x], &level[(y + 1) * side + x + 1]];
+            std::array::from_fn(|c| q.iter().map(|p| p[c]).sum::<f32>() / 4.0)
+        }).collect();
+        side = half;
+    }
 }
 
 impl LayerLook {
@@ -97,11 +175,25 @@ impl LayerLook {
         for v in &mut pattern {
             *v = if mean > 1.0 { (*v / mean).clamp(0.3, 2.5) } else { 1.0 };
         }
-        Self { colour, pattern, side }
+        Self { colour, pattern, side, mips: mips(rgba, size, 8.0) }
     }
     /// A plain colour without a pattern.
     pub fn plain(colour: [u8; 3]) -> Self {
-        Self { colour, pattern: vec![1.0], side: 1 }
+        Self { colour, pattern: vec![1.0], side: 1, mips: vec![Mip { side: 1, texels: vec![[1.0, 1.0, 1.0, 0.0]] }] }
+    }
+    /// The look whose colour goes from the one chosen for the surface (0) to the average of
+    /// its texture (1).
+    pub fn toned(mut self, average: [u8; 3], k: f32) -> Self {
+        let k = k.clamp(0.0, 1.0);
+        self.colour = std::array::from_fn(|c| (self.colour[c] as f32 * (1.0 - k) + average[c] as f32 * k).round() as u8);
+        self
+    }
+    /// The copy of the texture with the detail pixels of `metres_per_pixel` can show, when one
+    /// repeat covers `repeat_m`. It is a little sharper than that, which gives the fine grain
+    /// of a photo.
+    fn mip_for(&self, repeat_m: f32, metres_per_pixel: f32) -> &Mip {
+        let need = repeat_m / metres_per_pixel.max(0.01) * 1.4;
+        self.mips.iter().rev().find(|m| m.side as f32 >= need).unwrap_or(&self.mips[0])
     }
     #[inline]
     fn pattern_at(&self, u: f32, v: f32) -> f32 {
@@ -116,16 +208,20 @@ impl LayerLook {
 pub fn ground_colour(name: &str) -> [u8; 3] {
     let n = name.to_ascii_lowercase();
     let has = |k: &[&str]| k.iter().any(|w| n.contains(w));
-    if has(&["asphalt", "tarmac", "road"]) {
+    if has(&["asphalt", "tarmac"]) || (has(&["road"]) && !has(&["broad"])) {
         [62, 62, 60]
     } else if has(&["concrete", "pavement", "tiles", "sidewalk", "plaster", "industr"]) {
         [118, 114, 106]
-    } else if has(&["rock", "stone", "cliff", "boulder"]) {
+    } else if has(&["rock", "stone", "stony", "cliff", "boulder"]) {
         [112, 108, 98]
     } else if has(&["sand", "beach", "dune"]) {
         [172, 156, 118]
     } else if has(&["gravel"]) {
         [124, 114, 96]
+    } else if has(&["desert"]) {
+        [160, 138, 100]
+    } else if has(&["volcanic", "lava"]) {
+        [94, 78, 66]
     } else if has(&["mud", "swamp", "marsh", "bog", "wet"]) {
         [74, 70, 48]
     } else if has(&["dirt", "soil", "ground", "path", "track"]) {
@@ -138,6 +234,8 @@ pub fn ground_colour(name: &str) -> [u8; 3] {
         [48, 62, 36]
     } else if has(&["forest", "broadleaf", "leaf", "wood", "moss"]) {
         [62, 76, 40]
+    } else if has(&["grass_brown"]) {
+        [112, 98, 64]
     } else if has(&["grass_dry", "dry", "steppe", "heath"]) {
         [128, 122, 72]
     } else if has(&["grass", "meadow", "lawn", "green"]) {
@@ -145,6 +243,51 @@ pub fn ground_colour(name: &str) -> [u8; 3] {
     } else {
         [110, 108, 92]
     }
+}
+
+/// How the surfaces of a map are painted, as [`read_looks`] reads it.
+#[derive(Clone, Debug)]
+pub struct Looks {
+    pub layers: Vec<LayerLook>,
+    samples: Option<looks::Samples>,
+    /// Pieces of the satellite images of the game that could not be read.
+    missing_pieces: usize,
+}
+
+impl From<Vec<LayerLook>> for Looks {
+    fn from(layers: Vec<LayerLook>) -> Self {
+        Self { layers, samples: None, missing_pieces: 0 }
+    }
+}
+
+/// The colour a surface is painted in: `chosen`, unless it is still the one guessed from the
+/// name and the style has its own.
+pub fn style_colour(style: SatGenStyle, name: &str, chosen: [u8; 3]) -> [u8; 3] {
+    match style.look() {
+        Some(look) if chosen == ground_colour(name) => look.colour(name),
+        _ => chosen,
+    }
+}
+
+/// How each surface layer is painted, from the textures on the work drive under `root` and the
+/// colour of each layer, for an image of `mpp` metres a pixel; and how many textures could not
+/// be read. The style Colours needs none of them, so it counts none.
+pub fn read_looks(root: &std::path::Path, layers: &[crate::world::SurfaceLayer], colours: &[[u8; 3]], s: &SatGenSettings, mpp: f32) -> (Looks, usize) {
+    let side = s.texture_side(mpp);
+    let mut missing = 0;
+    let looks = layers.iter().zip(colours).map(|(l, colour)| {
+        let colour = style_colour(s.style, &l.name, *colour);
+        let (rgba, average, found) = layer_texture(root, &l.texture, colour, 512);
+        let look = LayerLook::new(colour, &rgba, 512, side);
+        if s.style == SatGenStyle::Colours {
+            return look;
+        }
+        missing += !found as usize;
+        if s.style.look().is_some() { look } else { look.toned(average, s.texture_colour) }
+    }).collect();
+    let samples = s.style.look().map(|look| looks::Samples::read(root, look));
+    let (samples, missing_pieces) = samples.map_or((None, 0), |(s, n)| (Some(s), n));
+    (Looks { layers: looks, samples, missing_pieces }, missing)
 }
 
 /// The average colour of the satellite image over each surface of the mask, for surfaces that
@@ -171,10 +314,51 @@ pub fn colours_from_satellite(w: &World, samples: usize) -> Vec<Option<[u8; 3]>>
     sum.iter().map(|s| (s[3] >= 20).then(|| [(s[0] / s[3]) as u8, (s[1] / s[3]) as u8, (s[2] / s[3]) as u8])).collect()
 }
 
+/// How the surfaces are painted into a satellite made from the mask.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SatGenStyle {
+    /// The colour of each surface with the light and dark pattern of its texture.
+    #[default]
+    Colours,
+    /// The textures of the surfaces, toned to their colours and grown into each other.
+    Textures,
+    /// The dark meadows and forests of the satellite image of Chernarus.
+    Chernarus,
+    /// The greener meadows, stubble and forests of Livonia.
+    Livonia,
+    /// The brown tundra, snow and lone trees of Sakhal.
+    Sakhal,
+}
+
+impl SatGenStyle {
+    /// The map of the game the style looks like.
+    /// The colour of inland water in the satellite of a map of the game.
+    pub fn water_colour(self) -> Option<[u8; 3]> {
+        self.look().map(|l| l.water())
+    }
+
+    fn look(self) -> Option<&'static looks::Look> {
+        match self {
+            Self::Colours | Self::Textures => None,
+            Self::Chernarus => Some(&looks::CHERNARUS),
+            Self::Livonia => Some(&looks::LIVONIA),
+            Self::Sakhal => Some(&looks::SAKHAL),
+        }
+    }
+    /// Whether it looks like a map of the game.
+    pub fn is_map(self) -> bool {
+        self.look().is_some()
+    }
+}
+
 /// The settings of a satellite made from the mask.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SatGenSettings {
+    pub style: SatGenStyle,
+    /// With [`SatGenStyle::Textures`]: how far the colour goes from the one chosen for the
+    /// surface (0) to the average of its texture (1).
+    pub texture_colour: f32,
     /// Metres one repeat of a surface texture covers.
     pub texture_m: f32,
     /// How much of the light and dark pattern of the texture shows, 0 to 1.
@@ -192,15 +376,188 @@ pub struct SatGenSettings {
     pub water: bool,
     pub water_colour: [u8; 3],
     pub seed: u32,
+    /// How a satellite made on shapes fades into the image round it.
+    pub edge: SoftEdge,
+}
+
+/// How a satellite painted on part of the map fades into the image already there: over a band
+/// `width_m` wide inside its outline, which reaches in by up to 1.5 × `ragged_m` in tongues, as
+/// two biomes meet.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoftEdge {
+    pub width_m: f32,
+    pub ragged_m: f32,
+}
+
+impl Default for SoftEdge {
+    fn default() -> Self {
+        Self { width_m: 30.0, ragged_m: 25.0 }
+    }
+}
+
+impl SoftEdge {
+    /// How much of the new image shows `d` metres inside its outline, 0 to 1.
+    #[inline]
+    fn strength(&self, noise: &Perlin, d: f32, x: f32, z: f32) -> f32 {
+        let (ragged, width) = (self.ragged_m.max(0.0), self.width_m.max(0.5));
+        // Large tongues, then patches within the band, so that it does not look blurred.
+        let mut d = d;
+        if ragged > 0.0 {
+            let s = (ragged * 4.0).max(20.0);
+            d -= (noise.fbm(x / s, z / s, 3, 0.5, 2.0) * 1.4 + 1.0).clamp(0.0, 2.0) * ragged * 0.75;
+        }
+        let f = (width * 0.4).max(4.0);
+        d -= (noise.fbm(x / f + 57.3, z / f - 21.9, 3, 0.6, 2.1) * 1.6 + 1.0).clamp(0.0, 2.0) * width * 0.5;
+        if d <= 0.0 {
+            return 0.0;
+        }
+        let t = (d / (width * 0.35)).min(1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// How far into the area the edge can reach, in metres.
+    fn reach(&self) -> f32 {
+        self.width_m.max(0.5) * 1.35 + self.ragged_m.max(0.0) * 1.5
+    }
+}
+
+/// Fades the tiles of a new satellite of `width` × `height` pixels, `mpp` metres a pixel, into
+/// the image round them: each pixel is weakened by how far it lies inside the area the tiles
+/// cover (where their alpha is above 0). The edge of the image counts as inside, so the area
+/// does not fade where it meets the edge of the map.
+pub fn soften_edges(tiles: &mut HashMap<Key, Tile>, width: usize, height: usize, mpp: f32, edge: SoftEdge, seed: u32) {
+    if tiles.is_empty() || mpp <= 0.0 {
+        return;
+    }
+    let noise = Perlin::new(seed as u64 ^ 0xed6e);
+    let reach_px = (edge.reach() / mpp).ceil() as i64;
+    // The distances are found on a grid of `step` pixels, at most about 48 cells round a tile.
+    let step = (reach_px / 48).max(1);
+    let margin = (reach_px / step + 2) * step;
+    let inside = |px: i64, py: i64| -> bool {
+        if px < 0 || py < 0 || px >= width as i64 || py >= height as i64 {
+            return true;
+        }
+        let key = ((px as usize / TILE) as u16, (py as usize / TILE) as u16);
+        tiles.get(&key).is_some_and(|t| t[((py as usize % TILE) * TILE + px as usize % TILE) * 4 + 3] > 0)
+    };
+    let new: Vec<(Key, Tile)> = tiles.par_iter().filter_map(|(&key, tile)| {
+        let (ox, oy) = (key.0 as i64 * TILE as i64 - margin, key.1 as i64 * TILE as i64 - margin);
+        let n = ((TILE as i64 + 2 * margin) / step + 1) as usize;
+        // Chamfer distance, in cells, to the nearest cell outside.
+        const FAR: f32 = 1e9;
+        let mut d = vec![FAR; n * n];
+        let mut any = false;
+        for j in 0..n {
+            for i in 0..n {
+                if !inside(ox + i as i64 * step + step / 2, oy + j as i64 * step + step / 2) {
+                    d[j * n + i] = 0.0;
+                    any = true;
+                }
+            }
+        }
+        if !any {
+            return None;
+        }
+        let (a, b) = (1.0f32, std::f32::consts::SQRT_2);
+        for j in 0..n {
+            for i in 0..n {
+                let mut v = d[j * n + i];
+                if i > 0 { v = v.min(d[j * n + i - 1] + a); }
+                if j > 0 {
+                    v = v.min(d[(j - 1) * n + i] + a);
+                    if i > 0 { v = v.min(d[(j - 1) * n + i - 1] + b); }
+                    if i + 1 < n { v = v.min(d[(j - 1) * n + i + 1] + b); }
+                }
+                d[j * n + i] = v;
+            }
+        }
+        for j in (0..n).rev() {
+            for i in (0..n).rev() {
+                let mut v = d[j * n + i];
+                if i + 1 < n { v = v.min(d[j * n + i + 1] + a); }
+                if j + 1 < n {
+                    v = v.min(d[(j + 1) * n + i] + a);
+                    if i + 1 < n { v = v.min(d[(j + 1) * n + i + 1] + b); }
+                    if i > 0 { v = v.min(d[(j + 1) * n + i - 1] + b); }
+                }
+                d[j * n + i] = v;
+            }
+        }
+        let at = |fx: f32, fy: f32| {
+            let (i, j) = ((fx.max(0.0) as usize).min(n - 2), (fy.max(0.0) as usize).min(n - 2));
+            let (s, t) = ((fx - i as f32).clamp(0.0, 1.0), (fy - j as f32).clamp(0.0, 1.0));
+            let row = |j: usize| d[j * n + i] * (1.0 - s) + d[j * n + i + 1] * s;
+            row(j) * (1.0 - t) + row(j + 1) * t
+        };
+        let mut out = tile.as_ref().clone();
+        let mut changed = false;
+        for (k, p) in out.chunks_exact_mut(4).enumerate() {
+            if p[3] == 0 {
+                continue;
+            }
+            let (px, py) = (key.0 as i64 * TILE as i64 + (k % TILE) as i64, key.1 as i64 * TILE as i64 + (k / TILE) as i64);
+            let cell = |v: i64, o: i64| (v - o) as f32 / step as f32 - 0.5;
+            // Half a cell: a pixel next to the outline is half a cell from it.
+            let metres = ((at(cell(px, ox), cell(py, oy)) - 0.5) * step as f32 + 0.5).max(0.0) * mpp;
+            if metres >= edge.reach() {
+                continue;
+            }
+            let (x, z) = ((px as f32 + 0.5) * mpp, (height as f32 - py as f32 - 0.5) * mpp);
+            p[3] = (p[3] as f32 * edge.strength(&noise, metres, x, z)).round() as u8;
+            changed = true;
+        }
+        changed.then(|| (key, Arc::new(out)))
+    }).collect();
+    for (key, tile) in new {
+        if tile.chunks_exact(4).any(|p| p[3] > 0) {
+            tiles.insert(key, tile);
+        } else {
+            tiles.remove(&key);
+        }
+    }
 }
 
 impl Default for SatGenSettings {
     fn default() -> Self {
-        Self { texture_m: 8.0, detail: 0.6, blend_m: 3.0, variation: 0.18, variation_m: 140.0, hillshade: 0.4, sun_deg: 315.0, water: true, water_colour: [44, 66, 74], seed: 1 }
+        Self { style: SatGenStyle::Colours, texture_colour: 0.25, texture_m: 8.0, detail: 0.6, blend_m: 3.0, variation: 0.18, variation_m: 140.0, hillshade: 0.4, sun_deg: 315.0, water: true, water_colour: [44, 66, 74], seed: 1, edge: SoftEdge::default() }
     }
 }
 
 impl SatGenSettings {
+    /// The usual settings of a style. Textures look best laid larger than in the game, with
+    /// more of their pattern and a wider edge.
+    pub fn for_style(style: SatGenStyle) -> Self {
+        match style {
+            SatGenStyle::Colours => Self::default(),
+            SatGenStyle::Textures => Self { style, texture_m: 16.0, detail: 0.75, blend_m: 8.0, ..Self::default() },
+            SatGenStyle::Chernarus | SatGenStyle::Livonia | SatGenStyle::Sakhal => {
+                let water_colour = style.look().map_or([52, 62, 40], |l| l.water());
+                Self { style, texture_m: 16.0, detail: 1.0, blend_m: 5.0, variation: 0.14, hillshade: 0.2, water_colour, ..Self::default() }
+            }
+        }
+    }
+    /// Changes the style. The settings the styles differ in take the usual value of the new
+    /// one, unless they were changed from that of the old one.
+    pub fn set_style(&mut self, style: SatGenStyle) {
+        let (old, new) = (Self::for_style(self.style), Self::for_style(style));
+        self.style = style;
+        for (v, from, to) in [
+            (&mut self.texture_m, old.texture_m, new.texture_m),
+            (&mut self.detail, old.detail, new.detail),
+            (&mut self.blend_m, old.blend_m, new.blend_m),
+            (&mut self.variation, old.variation, new.variation),
+            (&mut self.hillshade, old.hillshade, new.hillshade),
+        ] {
+            if *v == from {
+                *v = to;
+            }
+        }
+        if self.water_colour == old.water_colour {
+            self.water_colour = new.water_colour;
+        }
+    }
     /// Texels a surface texture needs for one of them to fall on about one pixel of an image
     /// of `metres_per_pixel`.
     pub fn texture_side(&self, metres_per_pixel: f32) -> usize {
@@ -208,10 +565,188 @@ impl SatGenSettings {
     }
 }
 
+/// How many times larger than its own size a texture is laid the second time.
+const LARGE: f32 = 7.3;
+
+/// Paints the ground with the textures of the surfaces ([`SatGenStyle::Textures`]), or as the
+/// countryside of a map of the game.
+struct TexturePainter<'a> {
+    w: &'a World,
+    size: f32,
+    looks: &'a [LayerLook],
+    country: Option<looks::Country<'a>>,
+    /// Metres a pixel of the image covers.
+    mpp: f32,
+    /// The copies of each texture for its own size and for the large one.
+    mips: Vec<(&'a Mip, &'a Mip)>,
+    turns: [(f32, f32); 64],
+    texture_m: f32,
+    detail: f32,
+    blend: f32,
+    noise: Perlin,
+    seed: u32,
+}
+
+/// Points of a disc of radius one a pixel reads the mask at, with their weights.
+const DISC: [[f32; 3]; 9] = [
+    [0.0, 0.0, 2.0],
+    [0.35, 0.0, 0.9],
+    [-0.258, 0.236, 0.9],
+    [0.031, -0.353, 0.9],
+    [0.43, 0.561, 0.6],
+    [-0.696, -0.123, 0.6],
+    [0.596, -0.38, 0.6],
+    [-0.234, 0.863, 0.4],
+    [-0.35, -0.87, 0.4],
+];
+
+#[inline]
+fn hash(x: i32, y: i32, seed: u32) -> u32 {
+    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed.wrapping_mul(0xC2B2_AE3D);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
+    h ^ (h >> 15)
+}
+
+impl<'a> TexturePainter<'a> {
+    fn new(w: &'a World, looks: &'a [LayerLook], country: Option<looks::Country<'a>>, s: &SatGenSettings, metres_per_pixel: f32) -> Self {
+        let texture_m = s.texture_m.max(0.1);
+        Self {
+            w,
+            size: w.meta.size_m(),
+            looks,
+            country,
+            mpp: metres_per_pixel,
+            mips: looks.iter().map(|l| (l.mip_for(texture_m, metres_per_pixel), l.mip_for(texture_m * LARGE, metres_per_pixel))).collect(),
+            turns: std::array::from_fn(|i| (i as f32 / 64.0 * std::f32::consts::TAU).sin_cos()),
+            texture_m,
+            detail: s.detail.clamp(0.0, 1.0),
+            blend: s.blend_m.max(0.0),
+            noise: Perlin::new(s.seed as u64 ^ 0xb1e4d),
+            seed: s.seed,
+        }
+    }
+
+    /// A texture at `u`, `v` (in repeats) without a repeat that shows: the plane is cut into
+    /// triangles, each corner has the texture turned and moved its own way, and the three are
+    /// mixed.
+    #[inline]
+    fn untiled(&self, mip: &Mip, u: f32, v: f32, seed: u32) -> [f32; 4] {
+        self.untiled_turned(mip, u, v, seed, None)
+    }
+
+    /// The same, with each copy turned by at most `spread` radians to either side instead of
+    /// any way: a texture with streaks in one direction, as drifts of snow, would show straight
+    /// seams where copies turned apart meet.
+    #[inline]
+    fn untiled_turned(&self, mip: &Mip, u: f32, v: f32, seed: u32, spread: Option<f32>) -> [f32; 4] {
+        if mip.side == 1 {
+            return mip.texels[0];
+        }
+        let (gx, gy) = (u * 1.3 - v * 0.7506, v * 1.5011);
+        let (ix, iy) = (gx.floor(), gy.floor());
+        let (a, b) = (gx - ix, gy - iy);
+        let (ix, iy) = (ix as i32, iy as i32);
+        let corners = if a + b < 1.0 {
+            [(ix, iy, 1.0 - a - b), (ix + 1, iy, a), (ix, iy + 1, b)]
+        } else {
+            [(ix + 1, iy + 1, a + b - 1.0), (ix, iy + 1, 1.0 - a), (ix + 1, iy, 1.0 - b)]
+        };
+        let (mut sum, mut total, mut squares) = ([0.0f32; 4], 0.0f32, 0.0f32);
+        for (cx, cy, k) in corners {
+            let k = k * k * k;
+            if k < 0.004 {
+                continue;
+            }
+            let h = hash(cx, cy, seed);
+            let (sin, cos) = match spread {
+                None => self.turns[(h >> 26) as usize],
+                Some(s) => (((h >> 26) as f32 / 63.0 * 2.0 - 1.0) * s).sin_cos(),
+            };
+            let (du, dv) = ((h & 0xfff) as f32 / 4096.0, ((h >> 12) & 0xfff) as f32 / 4096.0);
+            let t = mip.at(u * cos - v * sin + du, u * sin + v * cos + dv);
+            for c in 0..4 {
+                sum[c] += t[c] * k;
+            }
+            total += k;
+            squares += k * k;
+        }
+        // Mixing evens the texture out; its contrast is brought back.
+        let back = total / squares.sqrt();
+        let middle = [1.0, 1.0, 1.0, 0.0];
+        std::array::from_fn(|c| middle[c] + (sum[c] / total - middle[c]) * back)
+    }
+
+    /// The colour of surface `l` at a place, and how far its texture stands out there.
+    #[inline]
+    fn surface(&self, l: usize, x: f32, z: f32) -> ([f32; 3], f32) {
+        if let (Some(country), Some(look)) = (&self.country, self.looks.get(l)) {
+            if let Some(c) = country.surface(self, l, look.colour.map(f32::from), x, z) {
+                return c;
+            }
+        }
+        let (Some(look), Some((own, large))) = (self.looks.get(l), self.mips.get(l)) else { return ([128.0; 3], 0.0) };
+        let seed = self.seed.wrapping_mul(31).wrapping_add(l as u32);
+        let a = self.untiled(own, x / self.texture_m, z / self.texture_m, seed);
+        let far = self.texture_m * LARGE;
+        let b = self.untiled(large, x / far, z / far, seed ^ 0x5bd1);
+        let c = std::array::from_fn(|c| {
+            let k = (1.0 + (a[c] - 1.0) * self.detail) * (1.0 + (b[c] - 1.0) * self.detail * 0.6);
+            look.colour[c] as f32 * k.max(0.15)
+        });
+        let c = match &self.country { Some(o) => o.shaded(self, l, c, x, self.size - z), None => c };
+        (c, a[3] * 0.6 + b[3] * 0.4)
+    }
+
+    /// The colour of the ground at a place, with the mask read `wander` metres away from it.
+    fn ground(&self, x: f32, z: f32, wander: (f32, f32), pixel: (usize, usize)) -> [f32; 3] {
+        let (mx, mz) = (x + wander.0, z + wander.1);
+        if self.blend <= 0.0 {
+            let l = self.w.mask.sample(mx, mz, self.size);
+            return self.surface(l as usize, x, z).0;
+        }
+        // How much of each surface lies round the place. The disc is turned for every pixel, so
+        // the few points it has leave no steps.
+        let (sin, cos) = self.turns[(hash(pixel.0 as i32, pixel.1 as i32, self.seed) >> 26) as usize];
+        let mut near: [(u8, f32); DISC.len()] = [(0, 0.0); DISC.len()];
+        let mut n = 0;
+        for [dx, dz, k] in DISC {
+            let (dx, dz) = ((dx * cos - dz * sin) * self.blend, (dx * sin + dz * cos) * self.blend);
+            let l = self.w.mask.sample(mx + dx, mz + dz, self.size);
+            match near[..n].iter_mut().find(|(o, _)| *o == l) {
+                Some((_, sum)) => *sum += k,
+                None => {
+                    near[n] = (l, k);
+                    n += 1;
+                }
+            }
+        }
+        if n == 1 {
+            return self.surface(near[0].0 as usize, x, z).0;
+        }
+        // The surface that stands out more wins more of the edge, as grass grows over soil and
+        // stones show through grass, in tongues a few metres wide.
+        let step = self.blend * 1.5;
+        let (mut sum, mut total) = ([0.0f32; 3], 0.0f32);
+        for &(l, k) in &near[..n] {
+            let (c, out) = self.surface(l as usize, x, z);
+            let shift = l as f32 * 37.7;
+            let tongue = self.noise.fbm(x / step + shift, z / step - shift, 2, 0.5, 2.0);
+            let k = k * (out * 1.2 + tongue * 1.5).exp();
+            let k = k * k;
+            for i in 0..3 {
+                sum[i] += c[i] * k;
+            }
+            total += k;
+        }
+        sum.map(|v| v / total.max(1e-6))
+    }
+}
+
 /// The tiles of a satellite of `width` × `height` pixels made from the mask, the terrain and
 /// the looks of the surfaces. `cover` says how much of each pixel it covers (0 to 255, by
 /// tile); `None` covers the whole image.
-pub fn from_mask(w: &World, looks: &[LayerLook], s: &SatGenSettings, width: usize, height: usize, cover: Option<&HashMap<Key, Vec<u8>>>, job: &Job) -> HashMap<Key, Tile> {
+pub fn from_mask(w: &World, looks: &Looks, s: &SatGenSettings, width: usize, height: usize, cover: Option<&HashMap<Key, Vec<u8>>>, job: &Job) -> HashMap<Key, Tile> {
     let size = w.meta.size_m();
     let (cols, rows) = (width.div_ceil(TILE), height.div_ceil(TILE));
     let keys: Vec<Key> = match cover {
@@ -220,14 +755,22 @@ pub fn from_mask(w: &World, looks: &[LayerLook], s: &SatGenSettings, width: usiz
     };
     let noise = Perlin::new(s.seed as u64);
     let warp = Perlin::new(s.seed as u64 ^ 0x5eed);
-    let (az, el) = (s.sun_deg.to_radians(), 45f32.to_radians());
-    let light = [az.sin() * el.cos(), el.sin(), az.cos() * el.cos()];
+    let light = sun(s.sun_deg);
     let fallback = LayerLook::plain([128, 128, 128]);
-    let look = |l: u8| looks.get(l as usize).unwrap_or(&fallback);
+    let look = |l: u8| looks.layers.get(l as usize).unwrap_or(&fallback);
     let (px_x, px_z) = (size / width as f32, size / height as f32);
     let blend = s.blend_m.max(0.0);
     // Points round a pixel whose surfaces it mixes, as offsets in units of the blend width.
     const AROUND: [[f32; 2]; 5] = [[0.0, 0.0], [0.5, 0.0], [-0.5, 0.0], [0.0, 0.5], [0.0, -0.5]];
+    let kinds: Vec<looks::Ground> = w.layers.iter().map(|l| looks::ground_of(&l.name)).collect();
+    if looks.missing_pieces > 0 {
+        job.log(missing_pieces(looks.missing_pieces));
+    }
+    let map = s.style.look();
+    let simple = map.filter(|_| looks.samples.is_none()).map(looks::Samples::simple);
+    let country = map.zip(looks.samples.as_ref().or(simple.as_ref())).map(|(look, p)| looks::Country::new(w, look, &kinds, p, s.seed));
+    let painter = (s.style != SatGenStyle::Colours).then(|| TexturePainter::new(w, &looks.layers, country, s, px_x));
+    let tint = Perlin::new(s.seed as u64 ^ 0x7147);
     let done = std::sync::atomic::AtomicUsize::new(0);
     let total = keys.len().max(1);
     keys.par_iter().filter_map(|&key| {
@@ -260,27 +803,36 @@ pub fn from_mask(w: &World, looks: &[LayerLook], s: &SatGenSettings, width: usiz
                 } else {
                     (0.0, 0.0)
                 };
-                let (u, v) = (x / s.texture_m.max(0.1), z / s.texture_m.max(0.1));
-                let mut c = [0.0f32; 3];
-                let samples: &[[f32; 2]] = if blend > 0.0 { &AROUND } else { &AROUND[..1] };
-                for o in samples {
-                    let l = look(w.mask.sample(x + wx + o[0] * blend, z + wz + o[1] * blend, size));
-                    let k = 1.0 + (l.pattern_at(u, v) - 1.0) * s.detail;
-                    for (c, v) in c.iter_mut().zip(l.colour) {
-                        *c += v as f32 * k;
+                let mut c = if let Some(p) = &painter {
+                    p.ground(x, z, (wx, wz), (px, py))
+                } else {
+                    let (u, v) = (x / s.texture_m.max(0.1), z / s.texture_m.max(0.1));
+                    let mut c = [0.0f32; 3];
+                    let samples: &[[f32; 2]] = if blend > 0.0 { &AROUND } else { &AROUND[..1] };
+                    for o in samples {
+                        let l = look(w.mask.sample(x + wx + o[0] * blend, z + wz + o[1] * blend, size));
+                        let k = 1.0 + (l.pattern_at(u, v) - 1.0) * s.detail;
+                        for (c, v) in c.iter_mut().zip(l.colour) {
+                            *c += v as f32 * k;
+                        }
                     }
-                }
-                let n = samples.len() as f32;
-                let mut c = c.map(|v| v / n);
+                    let n = samples.len() as f32;
+                    c.map(|v| v / n)
+                };
                 if s.variation > 0.0 && s.variation_m > 0.0 {
                     let v = noise.fbm(x / s.variation_m, z / s.variation_m, 4, 0.5, 2.0);
                     let k = 1.0 + v * s.variation;
                     c = c.map(|x| x * k);
+                    if painter.is_some() {
+                        // Some meadows are greener, others drier; grey ground and snow keep their colour.
+                        let far = s.variation_m * 1.7;
+                        let v = tint.fbm(x / far, z / far, 3, 0.5, 2.0) * s.variation;
+                        let v = v * ((c[1] - c[2]) / c[1].max(1.0) * 2.5).clamp(0.0, 1.0);
+                        c = [c[0] * (1.0 + v * 0.8), c[1], c[2] * (1.0 - v * 0.3)];
+                    }
                 }
                 if s.hillshade > 0.0 {
-                    let nrm = w.height.normal(x, z);
-                    let lit = (nrm[0] * light[0] + nrm[1] * light[1] + nrm[2] * light[2]).max(0.0) / light[1];
-                    let k = 1.0 + (lit - 1.0) * s.hillshade;
+                    let k = hill(w, x, z, light, s.hillshade);
                     c = c.map(|x| x * k);
                 }
                 if s.water {
@@ -306,6 +858,120 @@ pub fn from_mask(w: &World, looks: &[LayerLook], s: &SatGenSettings, width: usiz
         job.set_progress(n as f32 / total as f32);
         any.then(|| (key, Arc::new(tile)))
     }).collect()
+}
+
+/// Said when pieces of the satellite images of the game could not be read.
+pub fn missing_pieces(n: usize) -> String {
+    format!("{n} pieces of the satellite images of the game could not be read from the work drive: simple patterns take their place")
+}
+
+/// Where the light of the hill shading comes from, for a sun `deg` degrees from north.
+fn sun(deg: f32) -> [f32; 3] {
+    let (az, el) = (deg.to_radians(), 45f32.to_radians());
+    [az.sin() * el.cos(), el.sin(), az.cos() * el.cos()]
+}
+
+/// How light a slope is in that light, shaded with `strength` 0 to 1.
+fn hill(w: &World, x: f32, z: f32, light: [f32; 3], strength: f32) -> f32 {
+    let n = w.height.normal(x, z);
+    let lit = (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]).max(0.0) / light[1];
+    1.0 + (lit - 1.0) * strength
+}
+
+/// The field a place lies in, as [`paint_fields`] needs it.
+#[derive(Clone, Copy, Debug)]
+pub struct Plot {
+    /// The surface layer it is sown with.
+    pub surface: u8,
+    /// Tells one field from another, and one border from another.
+    pub id: u32,
+    pub border: u32,
+    /// Metres to the nearest border, and to the edge of the whole polygon.
+    pub border_m: f32,
+    pub edge_m: f32,
+    /// Metres from the middle of the field along its rows and across them; they bend with it.
+    pub rows: [f32; 2],
+}
+
+/// What the fields look like on the satellite.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FieldLook {
+    /// As the surface each is sown with: soil is ploughed, stubble ripe or mown.
+    #[default]
+    Surface,
+    Mixed,
+    Green,
+    Ripe,
+    Mown,
+    Ploughed,
+}
+
+/// How fields are painted into the satellite.
+#[derive(Clone, Copy, Debug)]
+pub struct FieldPaint {
+    /// 1 is as dark as the satellite of Chernarus.
+    pub brightness: f32,
+    pub look: FieldLook,
+    /// How strongly the rows show, and how much lighter or darker one field is than another;
+    /// 1 is as on Chernarus.
+    pub rows: f32,
+    pub variety: f32,
+    /// Share of the fields worked across, 0 to 1.
+    pub turned: f32,
+    /// Shares of the borders with a hedge and with a track, 0 to 1 together.
+    pub hedges: f32,
+    pub tracks: f32,
+    pub balk_m: f32,
+    pub seed: u32,
+}
+
+/// Paints fields as the satellite image of Chernarus shows them. `areas` are the rectangles
+/// (west, south, east, north) with fields in them, `plot` tells the field at a place. Also
+/// returns how many pieces of that image could not be read under `root`.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_fields(w: &World, root: &Path, s: &FieldPaint, areas: &[[f32; 4]], plot: impl Fn(f32, f32) -> Option<Plot> + Sync, width: usize, height: usize, job: &Job) -> (HashMap<Key, Tile>, usize) {
+    let size = w.meta.size_m();
+    let (px_x, px_z) = (size / width as f32, size / height as f32);
+    let mut keys = std::collections::BTreeSet::new();
+    for [x0, z0, x1, z1] in areas {
+        let tile = |v: f32, n: usize| (v.clamp(0.0, n as f32 - 1.0) as usize / TILE) as u16;
+        for r in tile((size - z1) / px_z, height)..=tile((size - z0) / px_z, height) {
+            for c in tile(x0 / px_x, width)..=tile(x1 / px_x, width) {
+                keys.insert((c, r));
+            }
+        }
+    }
+    let (samples, missing) = looks::Samples::read(root, &looks::CHERNARUS);
+    let kinds: Vec<looks::Ground> = w.layers.iter().map(|l| looks::ground_of(&l.name)).collect();
+    let usual = SatGenSettings { seed: s.seed, ..SatGenSettings::for_style(SatGenStyle::Chernarus) };
+    let painter = TexturePainter::new(w, &[], Some(looks::Country::new(w, &looks::CHERNARUS, &kinds, &samples, s.seed)), &usual, px_x);
+    let Some(country) = &painter.country else { return (HashMap::new(), missing) };
+    let light = sun(usual.sun_deg);
+    let tiles = keys.into_iter().collect::<Vec<_>>().into_par_iter().filter_map(|key| {
+        if job.cancelled() {
+            return None;
+        }
+        let mut tile = vec![0u8; TILE * TILE * 4];
+        let mut any = false;
+        for (t, out) in tile.chunks_exact_mut(4).enumerate() {
+            let (px, py) = (key.0 as usize * TILE + t % TILE, key.1 as usize * TILE + t / TILE);
+            if px >= width || py >= height {
+                continue;
+            }
+            let (x, z) = ((px as f32 + 0.5) * px_x, size - (py as f32 + 0.5) * px_z);
+            let Some(f) = plot(x, z) else { continue };
+            let name = w.layers.get(f.surface as usize).map_or("", |l| l.name.as_str());
+            let k = s.brightness * hill(w, x, z, light, usual.hillshade);
+            let c = country.field(&painter, &f, name, s, x, z);
+            for i in 0..3 {
+                out[i] = (c[i] * k).round().clamp(0.0, 255.0) as u8;
+            }
+            out[3] = ((f.edge_m / 2.0).clamp(0.0, 1.0) * 255.0) as u8;
+            any |= out[3] > 0;
+        }
+        any.then(|| (key, Arc::new(tile)))
+    }).collect();
+    (tiles, missing)
 }
 
 /// Groups pixels with a strength (as `satmod::shape_pixels` gives them) into tiles of coverage.
@@ -755,7 +1421,7 @@ mod tests {
     #[test]
     fn satellite_takes_the_colours_of_the_surfaces() {
         let w = world();
-        let looks = vec![LayerLook::plain([40, 120, 40]), LayerLook::plain([200, 180, 120])];
+        let looks = Looks::from(vec![LayerLook::plain([40, 120, 40]), LayerLook::plain([200, 180, 120])]);
         let s = SatGenSettings { variation: 0.0, hillshade: 0.0, blend_m: 0.0, water: false, ..Default::default() };
         let tiles = from_mask(&w, &looks, &s, 256, 256, None, &Job::default());
         let t = &tiles[&(0, 0)];
@@ -769,7 +1435,7 @@ mod tests {
     #[test]
     fn satellite_only_where_it_is_asked_for() {
         let w = world();
-        let looks = vec![LayerLook::plain([40, 120, 40]), LayerLook::plain([200, 180, 120])];
+        let looks = Looks::from(vec![LayerLook::plain([40, 120, 40]), LayerLook::plain([200, 180, 120])]);
         let cover = cover_tiles(&[(5, 5, 255), (6, 5, 100)]);
         let tiles = from_mask(&w, &looks, &SatGenSettings::default(), 256, 256, Some(&cover), &Job::default());
         assert_eq!(tiles.len(), 1);
@@ -779,9 +1445,178 @@ mod tests {
         assert_eq!(t[(5 * TILE + 7) * 4 + 3], 0);
     }
 
+    /// A texture of `size` × `size` of dark grey, `light` in its left half.
+    fn texture(size: usize, light: [u8; 3]) -> Vec<u8> {
+        (0..size * size).flat_map(|i| if i % size < size / 2 { [light[0], light[1], light[2], 255] } else { [20, 20, 20, 255] }).collect()
+    }
+
+    /// The pixels of row `y` of an image `n` wide.
+    fn row(tiles: &HashMap<Key, Tile>, y: usize, n: usize) -> Vec<[u8; 3]> {
+        (0..n).map(|x| {
+            let p = (y % TILE * TILE + x % TILE) * 4;
+            let t = &tiles[&((x / TILE) as u16, (y / TILE) as u16)];
+            [t[p], t[p + 1], t[p + 2]]
+        }).collect()
+    }
+
+    #[test]
+    fn textures_keep_the_colour_of_the_surface_on_average() {
+        let w = world();
+        let looks = Looks::from(vec![LayerLook::new([84, 102, 52], &texture(64, [60, 40, 20]), 64, 8), LayerLook::plain([200, 180, 120])]);
+        let s = SatGenSettings { variation: 0.0, hillshade: 0.0, water: false, detail: 0.5, ..SatGenSettings::for_style(SatGenStyle::Textures) };
+        let tiles = from_mask(&w, &looks, &s, 256, 256, None, &Job::default());
+        let px: Vec<[u8; 3]> = (0..256).flat_map(|y| row(&tiles, y, 256)[..100].to_vec()).collect();
+        for (c, want) in [84.0, 102.0, 52.0].into_iter().enumerate() {
+            let mean = px.iter().map(|p| p[c] as f32).sum::<f32>() / px.len() as f32;
+            assert!((mean - want).abs() < want * 0.12, "channel {c}: {mean} instead of {want}");
+        }
+        let (dark, light) = px.iter().fold((255, 0), |r, p| (r.0.min(p[0]), r.1.max(p[0])));
+        assert!(light - dark > 25, "the texture does not show: {dark} to {light}");
+        // The same settings always give the same picture.
+        let again = from_mask(&w, &looks, &s, 256, 256, None, &Job::default());
+        assert_eq!(tiles, again);
+    }
+
+    #[test]
+    fn textures_mix_only_near_the_edge() {
+        let w = world();
+        let looks = Looks::from(vec![LayerLook::plain([40, 120, 40]), LayerLook::plain([200, 180, 120])]);
+        let s = SatGenSettings { variation: 0.0, hillshade: 0.0, water: false, ..SatGenSettings::for_style(SatGenStyle::Textures) };
+        let tiles = from_mask(&w, &looks, &s, 256, 256, None, &Job::default());
+        let mut mixed = 0;
+        for y in 0..256 {
+            let r = row(&tiles, y, 256);
+            // A pixel is a metre and the edge is at 128: twice its width away nothing mixes.
+            assert!(r[..112].iter().all(|p| *p == [40, 120, 40]) && r[144..].iter().all(|p| *p == [200, 180, 120]));
+            mixed += r[112..144].iter().filter(|p| **p != [40, 120, 40] && **p != [200, 180, 120]).count();
+        }
+        assert!(mixed > 256 * 4, "{mixed}");
+        let hard = from_mask(&w, &looks, &SatGenSettings { blend_m: 0.0, ..s }, 256, 256, None, &Job::default());
+        let r = row(&hard, 50, 256);
+        assert_eq!((r[127], r[128]), ([40, 120, 40], [200, 180, 120]));
+    }
+
+    #[test]
+    fn looks_are_toned_to_the_average_of_the_texture() {
+        let l = LayerLook::plain([100, 100, 100]);
+        assert_eq!(l.clone().toned([50, 0, 200], 0.0).colour, [100, 100, 100]);
+        assert_eq!(l.clone().toned([50, 0, 200], 0.5).colour, [75, 50, 150]);
+        assert_eq!(l.toned([50, 0, 200], 1.0).colour, [50, 0, 200]);
+    }
+
+    /// Forest in the east half, grass in the west, a kilometre each.
+    fn countryside() -> World {
+        let mut w = World::new(WorldMeta::new("T", 128, 16.0), 50.0);
+        w.mask = crate::terrain::MaskMap::new(256, 256, 0);
+        w.layers = ["cp_grass", "cp_conifer_common1"].map(|n| SurfaceLayer { name: n.into(), texture: String::new(), material: String::new(), color: [0; 3] }).to_vec();
+        for (i, v) in w.mask.data.iter_mut().enumerate() {
+            *v = (i % 256 >= 128) as u8;
+        }
+        w
+    }
+
+    /// Without the work drive, so from the simple patterns: two metres a pixel.
+    fn chernarus(w: &World) -> HashMap<Key, Tile> {
+        in_style(w, SatGenStyle::Chernarus)
+    }
+
+    fn in_style(w: &World, style: SatGenStyle) -> HashMap<Key, Tile> {
+        let s = SatGenSettings { variation: 0.0, hillshade: 0.0, ..SatGenSettings::for_style(style) };
+        let colours: Vec<_> = w.layers.iter().map(|l| ground_colour(&l.name)).collect();
+        let (looks, _) = read_looks(Path::new("no such drive"), &w.layers, &colours, &s, 2.0);
+        assert!(looks.missing_pieces > 0);
+        from_mask(w, &looks, &s, 1024, 1024, None, &Job::default())
+    }
+
+    #[test]
+    fn chernarus_has_dark_forests_that_shade_the_grass_beside_them() {
+        let tiles = chernarus(&countryside());
+        let light = |from: usize, to: usize| {
+            let px: Vec<[u8; 3]> = (0..1024).step_by(7).flat_map(|y| row(&tiles, y, 1024)[from..to].to_vec()).collect();
+            px.iter().map(|p| p[1] as f32).sum::<f32>() / px.len() as f32
+        };
+        let (open, beside, forest) = (light(100, 400), light(505, 511), light(560, 1000));
+        assert!((50.0..62.0).contains(&open), "{open}");
+        assert!((24.0..33.0).contains(&forest), "{forest}");
+        assert!(beside < open * 0.9 && beside > forest, "{beside} between {forest} and {open}");
+    }
+
+    /// A satellite made on a square fades into the image round it in a ragged band, and stays
+    /// whole inside the band and at the edge of the map.
+    #[test]
+    fn a_satellite_on_a_shape_fades_into_the_image_round_it() {
+        let n = 1024;
+        // A square from 200 to 800 pixels, and one at the corner of the map.
+        let pixels: Vec<(usize, usize, u32)> = (0..n * n).map(|i| (i % n, i / n)).filter(|(x, y)| (200..800).contains(x) && (200..800).contains(y) || *x < 100 && *y < 100).map(|(x, y)| (x, y, 255)).collect();
+        let cover = cover_tiles(&pixels);
+        let mut tiles: HashMap<Key, Tile> = cover.iter().map(|(k, c)| (*k, Arc::new(c.iter().flat_map(|a| [100, 100, 100, *a]).collect()))).collect();
+        let edge = SoftEdge { width_m: 30.0, ragged_m: 20.0 };
+        soften_edges(&mut tiles, n, n, 1.0, edge, 3);
+        let alpha = |x: usize, y: usize| tiles.get(&((x / TILE) as u16, (y / TILE) as u16)).map_or(0, |t| t[((y % TILE) * TILE + x % TILE) * 4 + 3]);
+        assert_eq!(alpha(500, 500), 255);
+        assert_eq!(alpha(500, 200 + 71), 255, "past the band");
+        assert_eq!(alpha(150, 500), 0);
+        for x in (210..790).step_by(10) {
+            assert!(alpha(x, 200) < 10, "{x}: on the outline");
+        }
+        // The band is ragged: at the same depth some places are faded more than others.
+        let row: Vec<u8> = (220..780).map(|x| alpha(x, 230)).collect();
+        let (lo, hi) = (*row.iter().min().unwrap(), *row.iter().max().unwrap());
+        assert!(lo < 60 && hi > 150, "{lo} {hi}");
+        // At the corner of the map only its own edge in the map fades.
+        assert_eq!(alpha(2, 2), 255);
+        assert!(alpha(99, 50) < 10);
+    }
+
+    #[test]
+    fn livonia_is_greener_and_sakhal_has_snow_and_no_shade_beside_its_forests() {
+        let w = countryside();
+        let light = |tiles: &HashMap<Key, Tile>, from: usize, to: usize| {
+            let px: Vec<[u8; 3]> = (0..1024).step_by(7).flat_map(|y| row(tiles, y, 1024)[from..to].to_vec()).collect();
+            std::array::from_fn::<f32, 3, _>(|c| px.iter().map(|p| p[c] as f32).sum::<f32>() / px.len() as f32)
+        };
+        let (cher, liv, sak) = (in_style(&w, SatGenStyle::Chernarus), in_style(&w, SatGenStyle::Livonia), in_style(&w, SatGenStyle::Sakhal));
+        let (c, l) = (light(&cher, 100, 400), light(&liv, 100, 400));
+        assert!(l[1] - l[0] > c[1] - c[0] + 3.0, "{l:?} {c:?}");
+        // Livonia shades a narrower band than Chernarus.
+        let near = |t: &HashMap<Key, Tile>, open: [f32; 3]| light(t, 495, 505)[1] / open[1];
+        assert!(near(&liv, l) > near(&cher, c), "{} {}", near(&liv, l), near(&cher, c));
+        let open = light(&sak, 100, 400);
+        assert!(open[0] > open[1] && open[1] > open[2], "brown tundra {open:?}");
+        assert!(light(&sak, 505, 511)[1] > open[1] * 0.93, "trees that stand apart shade nothing");
+        assert!(style_colour(SatGenStyle::Sakhal, "sakhal_snow", ground_colour("sakhal_snow"))[0] > 200);
+        assert_eq!(style_colour(SatGenStyle::Sakhal, "sakhal_forest_spruce", ground_colour("sakhal_forest_spruce")), [32, 33, 19]);
+        assert_eq!(SatGenSettings::for_style(SatGenStyle::Sakhal).water_colour, [30, 33, 34]);
+    }
+
+    #[test]
+    fn a_colour_chosen_by_hand_stays_in_every_style() {
+        let guess = ground_colour("cp_grass");
+        assert_eq!(style_colour(SatGenStyle::Textures, "cp_grass", guess), guess);
+        assert_eq!(style_colour(SatGenStyle::Chernarus, "cp_grass", guess), chernarus_colour("cp_grass"));
+        assert_eq!(style_colour(SatGenStyle::Chernarus, "cp_grass", [1, 2, 3]), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_style_brings_its_values_but_keeps_those_that_were_changed() {
+        let mut s = SatGenSettings { blend_m: 5.0, ..Default::default() };
+        s.set_style(SatGenStyle::Textures);
+        assert_eq!((s.texture_m, s.detail, s.blend_m), (16.0, 0.75, 5.0));
+        s.set_style(SatGenStyle::Colours);
+        assert_eq!(s, SatGenSettings { blend_m: 5.0, ..Default::default() });
+        let mut s = SatGenSettings { hillshade: 0.9, ..Default::default() };
+        s.set_style(SatGenStyle::Chernarus);
+        assert_eq!((s.hillshade, s.water_colour), (0.9, [52, 62, 40]));
+        s.set_style(SatGenStyle::Textures);
+        assert_eq!(s, SatGenSettings { hillshade: 0.9, ..SatGenSettings::for_style(SatGenStyle::Textures) });
+    }
+
     #[test]
     fn surfaces_get_colours_by_name_and_from_the_satellite() {
         assert_eq!(ground_colour("cp_grass"), [84, 102, 52]);
+        // "broadleaf" is no road.
+        assert_eq!(ground_colour("cp_broadleaf_dense1"), [62, 76, 40]);
+        assert_eq!(ground_colour("road_old"), [62, 62, 60]);
         assert_eq!(ground_colour("cp_conifer_common1"), [48, 62, 36]);
         let mut w = world();
         w.satellite = Some(RgbImage::new(64, 64, [10, 200, 30]));
