@@ -7045,6 +7045,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             if let Some(v) = nums.get(1) { app.sat.gen.hillshade = *v; }
             if let Some(v) = nums.get(2) { app.sat.gen.variation = *v; }
             match nums.get(3) {
+                Some(v) if *v >= 4.0 => app.sat.gen.set_style(dz_core::satgen::SatGenStyle::Sakhal),
+                Some(v) if *v >= 3.0 => app.sat.gen.set_style(dz_core::satgen::SatGenStyle::Livonia),
                 Some(v) if *v >= 2.0 => app.sat.gen.set_style(dz_core::satgen::SatGenStyle::Chernarus),
                 Some(v) if *v > 0.0 => app.sat.gen.set_style(dz_core::satgen::SatGenStyle::Textures),
                 _ => {}

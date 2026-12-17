@@ -21203,5 +21203,25 @@
   "pl": "Część granic. Drogi polne są tylko na satelicie.",
   "de": "Anteil der Grenzen. Feldwege gibt es nur auf dem Satellitenbild.",
   "ru": "Доля границ. Полевые дороги рисуются только на снимке."
+ },
+ "Looks like the satellite image of Livonia: greener meadows, pale stubble and dense forests. Small pieces of that image are read from the work drive.": {
+  "pl": "Wygląda jak zdjęcie satelitarne Livonii: zieleńsze łąki, jasne ścierniska i gęste lasy. Małe fragmenty tego zdjęcia są wczytywane z dysku roboczego.",
+  "de": "Sieht aus wie das Satellitenbild von Livonia: grünere Wiesen, helle Stoppelfelder und dichte Wälder. Kleine Stücke dieses Bildes werden vom Arbeitslaufwerk gelesen.",
+  "ru": "Выглядит как спутниковый снимок Ливонии: более зелёные луга, светлая стерня и густые леса. Небольшие фрагменты этого снимка читаются с рабочего диска."
+ },
+ "Looks like the satellite image of Sakhal: brown tundra, snow and trees that stand apart. Small pieces of that image are read from the work drive.": {
+  "pl": "Wygląda jak zdjęcie satelitarne Sakhalu: brązowa tundra, śnieg i rzadko stojące drzewa. Małe fragmenty tego zdjęcia są wczytywane z dysku roboczego.",
+  "de": "Sieht aus wie das Satellitenbild von Sakhal: braune Tundra, Schnee und einzeln stehende Bäume. Kleine Stücke dieses Bildes werden vom Arbeitslaufwerk gelesen.",
+  "ru": "Выглядит как спутниковый снимок Сахала: бурая тундра, снег и редко стоящие деревья. Небольшие фрагменты этого снимка читаются с рабочего диска."
+ },
+ "Livonia": {
+  "pl": "Livonia",
+  "de": "Livonia",
+  "ru": "Ливония"
+ },
+ "Sakhal": {
+  "pl": "Sakhal",
+  "de": "Sakhal",
+  "ru": "Сахал"
  }
 }

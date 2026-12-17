@@ -1201,6 +1201,8 @@ pub(crate) fn gen_fields(ui: &mut egui::Ui, g: &mut dz_core::satgen::SatGenSetti
                 (SatGenStyle::Colours, t("Colours"), t("The colour of each surface with the light and dark pattern of its texture.")),
                 (SatGenStyle::Textures, t("Textures"), t("The textures of the surfaces themselves, toned to their colours and grown into each other at the edges. Looks the most like a photo.")),
                 (SatGenStyle::Chernarus, t("Chernarus"), t("Looks like the satellite image of Chernarus: dark forests with the grain of their crowns, and meadows. Put the Fields generator on polygons to add farm fields. Small pieces of that image are read from the work drive.")),
+                (SatGenStyle::Livonia, t("Livonia"), t("Looks like the satellite image of Livonia: greener meadows, pale stubble and dense forests. Small pieces of that image are read from the work drive.")),
+                (SatGenStyle::Sakhal, t("Sakhal"), t("Looks like the satellite image of Sakhal: brown tundra, snow and trees that stand apart. Small pieces of that image are read from the work drive.")),
             ];
             let mut style = g.style;
             let now = styles.iter().find(|s| s.0 == style).map(|s| s.1.as_str()).unwrap_or_default();
@@ -1212,7 +1214,7 @@ pub(crate) fn gen_fields(ui: &mut egui::Ui, g: &mut dz_core::satgen::SatGenSetti
         if g.style == SatGenStyle::Textures {
             row(ui, &t("Colour of the texture"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.texture_colour, 0.0..=1.0)).on_hover_text(t("0 keeps the colour chosen for each surface, 1 takes the colour of its texture. The textures of the game are dark and brown, so a little is enough.")); });
         }
-        if g.style != SatGenStyle::Chernarus {
+        if !g.style.is_map() {
             row(ui, &t("Texture size m"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.texture_m, 1.0..=64.0).logarithmic(true)).on_hover_text(t("Metres one repeat of a surface texture covers.")); });
         }
         row(ui, &t("Texture pattern"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.detail, 0.0..=1.0)).on_hover_text(t("How much of the light and dark pattern of the surface texture shows.")); });

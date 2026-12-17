@@ -14,8 +14,8 @@
 //! and moved from place to place so that no repeat shows, and where two surfaces meet the
 //! parts of them that stand out reach into each other.
 //!
-//! [`SatGenStyle::Chernarus`] makes the same ground look like the satellite image of Chernarus
-//! (see `chernarus`).
+//! [`SatGenStyle::Chernarus`], [`SatGenStyle::Livonia`] and [`SatGenStyle::Sakhal`] make the
+//! same ground look like the satellite image of that map (see `looks`).
 //!
 //! The other way round, the satellite is first pushed to a few strong colours with a
 //! brightness and contrast as Photoshop's legacy one does it, and each of the eight colours
@@ -31,8 +31,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-mod chernarus;
-pub use chernarus::chernarus_colour;
+mod looks;
+pub use looks::chernarus_colour;
 
 /// The colour texture of a surface layer read from the work drive, as a square of `size`
 /// RGBA pixels, with its average colour; `fallback` when the file cannot be read.
@@ -249,8 +249,8 @@ pub fn ground_colour(name: &str) -> [u8; 3] {
 #[derive(Clone, Debug)]
 pub struct Looks {
     pub layers: Vec<LayerLook>,
-    samples: Option<chernarus::Samples>,
-    /// Pieces of the satellite image of Chernarus that could not be read.
+    samples: Option<looks::Samples>,
+    /// Pieces of the satellite images of the game that could not be read.
     missing_pieces: usize,
 }
 
@@ -263,7 +263,10 @@ impl From<Vec<LayerLook>> for Looks {
 /// The colour a surface is painted in: `chosen`, unless it is still the one guessed from the
 /// name and the style has its own.
 pub fn style_colour(style: SatGenStyle, name: &str, chosen: [u8; 3]) -> [u8; 3] {
-    if style == SatGenStyle::Chernarus && chosen == ground_colour(name) { chernarus_colour(name) } else { chosen }
+    match style.look() {
+        Some(look) if chosen == ground_colour(name) => look.colour(name),
+        _ => chosen,
+    }
 }
 
 /// How each surface layer is painted, from the textures on the work drive under `root` and the
@@ -280,11 +283,9 @@ pub fn read_looks(root: &std::path::Path, layers: &[crate::world::SurfaceLayer],
             return look;
         }
         missing += !found as usize;
-        if s.style == SatGenStyle::Chernarus { look } else { look.toned(average, s.texture_colour) }
+        if s.style.look().is_some() { look } else { look.toned(average, s.texture_colour) }
     }).collect();
-    let samples = (s.style == SatGenStyle::Chernarus).then(|| {
-        chernarus::Samples::read(root)
-    });
+    let samples = s.style.look().map(|look| looks::Samples::read(root, look));
     let (samples, missing_pieces) = samples.map_or((None, 0), |(s, n)| (Some(s), n));
     (Looks { layers: looks, samples, missing_pieces }, missing)
 }
@@ -323,6 +324,26 @@ pub enum SatGenStyle {
     Textures,
     /// The dark meadows and forests of the satellite image of Chernarus.
     Chernarus,
+    /// The greener meadows, stubble and forests of Livonia.
+    Livonia,
+    /// The brown tundra, snow and lone trees of Sakhal.
+    Sakhal,
+}
+
+impl SatGenStyle {
+    /// The map of the game the style looks like.
+    fn look(self) -> Option<&'static looks::Look> {
+        match self {
+            Self::Colours | Self::Textures => None,
+            Self::Chernarus => Some(&looks::CHERNARUS),
+            Self::Livonia => Some(&looks::LIVONIA),
+            Self::Sakhal => Some(&looks::SAKHAL),
+        }
+    }
+    /// Whether it looks like a map of the game.
+    pub fn is_map(self) -> bool {
+        self.look().is_some()
+    }
 }
 
 /// The settings of a satellite made from the mask.
@@ -365,7 +386,10 @@ impl SatGenSettings {
         match style {
             SatGenStyle::Colours => Self::default(),
             SatGenStyle::Textures => Self { style, texture_m: 16.0, detail: 0.75, blend_m: 8.0, ..Self::default() },
-            SatGenStyle::Chernarus => Self { style, texture_m: 16.0, detail: 1.0, blend_m: 5.0, variation: 0.14, hillshade: 0.2, water_colour: [52, 62, 40], ..Self::default() },
+            SatGenStyle::Chernarus | SatGenStyle::Livonia | SatGenStyle::Sakhal => {
+                let water_colour = style.look().map_or([52, 62, 40], |l| l.water());
+                Self { style, texture_m: 16.0, detail: 1.0, blend_m: 5.0, variation: 0.14, hillshade: 0.2, water_colour, ..Self::default() }
+            }
         }
     }
     /// Changes the style. The settings the styles differ in take the usual value of the new
@@ -399,12 +423,12 @@ impl SatGenSettings {
 const LARGE: f32 = 7.3;
 
 /// Paints the ground with the textures of the surfaces ([`SatGenStyle::Textures`]), or as the
-/// countryside of Chernarus.
+/// countryside of a map of the game.
 struct TexturePainter<'a> {
     w: &'a World,
     size: f32,
     looks: &'a [LayerLook],
-    country: Option<chernarus::Country<'a>>,
+    country: Option<looks::Country<'a>>,
     /// Metres a pixel of the image covers.
     mpp: f32,
     /// The copies of each texture for its own size and for the large one.
@@ -439,7 +463,7 @@ fn hash(x: i32, y: i32, seed: u32) -> u32 {
 }
 
 impl<'a> TexturePainter<'a> {
-    fn new(w: &'a World, looks: &'a [LayerLook], country: Option<chernarus::Country<'a>>, s: &SatGenSettings, metres_per_pixel: f32) -> Self {
+    fn new(w: &'a World, looks: &'a [LayerLook], country: Option<looks::Country<'a>>, s: &SatGenSettings, metres_per_pixel: f32) -> Self {
         let texture_m = s.texture_m.max(0.1);
         Self {
             w,
@@ -462,6 +486,14 @@ impl<'a> TexturePainter<'a> {
     /// mixed.
     #[inline]
     fn untiled(&self, mip: &Mip, u: f32, v: f32, seed: u32) -> [f32; 4] {
+        self.untiled_turned(mip, u, v, seed, None)
+    }
+
+    /// The same, with each copy turned by at most `spread` radians to either side instead of
+    /// any way: a texture with streaks in one direction, as drifts of snow, would show straight
+    /// seams where copies turned apart meet.
+    #[inline]
+    fn untiled_turned(&self, mip: &Mip, u: f32, v: f32, seed: u32, spread: Option<f32>) -> [f32; 4] {
         if mip.side == 1 {
             return mip.texels[0];
         }
@@ -481,7 +513,10 @@ impl<'a> TexturePainter<'a> {
                 continue;
             }
             let h = hash(cx, cy, seed);
-            let (sin, cos) = self.turns[(h >> 26) as usize];
+            let (sin, cos) = match spread {
+                None => self.turns[(h >> 26) as usize],
+                Some(s) => (((h >> 26) as f32 / 63.0 * 2.0 - 1.0) * s).sin_cos(),
+            };
             let (du, dv) = ((h & 0xfff) as f32 / 4096.0, ((h >> 12) & 0xfff) as f32 / 4096.0);
             let t = mip.at(u * cos - v * sin + du, u * sin + v * cos + dv);
             for c in 0..4 {
@@ -581,12 +616,13 @@ pub fn from_mask(w: &World, looks: &Looks, s: &SatGenSettings, width: usize, hei
     let blend = s.blend_m.max(0.0);
     // Points round a pixel whose surfaces it mixes, as offsets in units of the blend width.
     const AROUND: [[f32; 2]; 5] = [[0.0, 0.0], [0.5, 0.0], [-0.5, 0.0], [0.0, 0.5], [0.0, -0.5]];
-    let kinds: Vec<chernarus::Ground> = w.layers.iter().map(|l| chernarus::ground_of(&l.name)).collect();
+    let kinds: Vec<looks::Ground> = w.layers.iter().map(|l| looks::ground_of(&l.name)).collect();
     if looks.missing_pieces > 0 {
         job.log(missing_pieces(looks.missing_pieces));
     }
-    let simple = (s.style == SatGenStyle::Chernarus && looks.samples.is_none()).then(chernarus::Samples::simple);
-    let country = looks.samples.as_ref().or(simple.as_ref()).filter(|_| s.style == SatGenStyle::Chernarus).map(|p| chernarus::Country::new(w, &kinds, p, s.seed));
+    let map = s.style.look();
+    let simple = map.filter(|_| looks.samples.is_none()).map(looks::Samples::simple);
+    let country = map.zip(looks.samples.as_ref().or(simple.as_ref())).map(|(look, p)| looks::Country::new(w, look, &kinds, p, s.seed));
     let painter = (s.style != SatGenStyle::Colours).then(|| TexturePainter::new(w, &looks.layers, country, s, px_x));
     let tint = Perlin::new(s.seed as u64 ^ 0x7147);
     let done = std::sync::atomic::AtomicUsize::new(0);
@@ -678,9 +714,9 @@ pub fn from_mask(w: &World, looks: &Looks, s: &SatGenSettings, width: usize, hei
     }).collect()
 }
 
-/// Said when pieces of the satellite image of Chernarus could not be read.
+/// Said when pieces of the satellite images of the game could not be read.
 pub fn missing_pieces(n: usize) -> String {
-    format!("{n} pieces of the satellite image of Chernarus could not be read from the work drive: simple patterns take their place")
+    format!("{n} pieces of the satellite images of the game could not be read from the work drive: simple patterns take their place")
 }
 
 /// Where the light of the hill shading comes from, for a sun `deg` degrees from north.
@@ -759,10 +795,10 @@ pub fn paint_fields(w: &World, root: &Path, s: &FieldPaint, areas: &[[f32; 4]], 
             }
         }
     }
-    let (samples, missing) = chernarus::Samples::read(root);
-    let kinds: Vec<chernarus::Ground> = w.layers.iter().map(|l| chernarus::ground_of(&l.name)).collect();
+    let (samples, missing) = looks::Samples::read(root, &looks::CHERNARUS);
+    let kinds: Vec<looks::Ground> = w.layers.iter().map(|l| looks::ground_of(&l.name)).collect();
     let usual = SatGenSettings { seed: s.seed, ..SatGenSettings::for_style(SatGenStyle::Chernarus) };
-    let painter = TexturePainter::new(w, &[], Some(chernarus::Country::new(w, &kinds, &samples, s.seed)), &usual, px_x);
+    let painter = TexturePainter::new(w, &[], Some(looks::Country::new(w, &looks::CHERNARUS, &kinds, &samples, s.seed)), &usual, px_x);
     let Some(country) = &painter.country else { return (HashMap::new(), missing) };
     let light = sun(usual.sun_deg);
     let tiles = keys.into_iter().collect::<Vec<_>>().into_par_iter().filter_map(|key| {
@@ -1335,7 +1371,11 @@ mod tests {
 
     /// Without the work drive, so from the simple patterns: two metres a pixel.
     fn chernarus(w: &World) -> HashMap<Key, Tile> {
-        let s = SatGenSettings { variation: 0.0, hillshade: 0.0, ..SatGenSettings::for_style(SatGenStyle::Chernarus) };
+        in_style(w, SatGenStyle::Chernarus)
+    }
+
+    fn in_style(w: &World, style: SatGenStyle) -> HashMap<Key, Tile> {
+        let s = SatGenSettings { variation: 0.0, hillshade: 0.0, ..SatGenSettings::for_style(style) };
         let colours: Vec<_> = w.layers.iter().map(|l| ground_colour(&l.name)).collect();
         let (looks, _) = read_looks(Path::new("no such drive"), &w.layers, &colours, &s, 2.0);
         assert!(looks.missing_pieces > 0);
@@ -1353,6 +1393,27 @@ mod tests {
         assert!((50.0..62.0).contains(&open), "{open}");
         assert!((24.0..33.0).contains(&forest), "{forest}");
         assert!(beside < open * 0.9 && beside > forest, "{beside} between {forest} and {open}");
+    }
+
+    #[test]
+    fn livonia_is_greener_and_sakhal_has_snow_and_no_shade_beside_its_forests() {
+        let w = countryside();
+        let light = |tiles: &HashMap<Key, Tile>, from: usize, to: usize| {
+            let px: Vec<[u8; 3]> = (0..1024).step_by(7).flat_map(|y| row(tiles, y, 1024)[from..to].to_vec()).collect();
+            std::array::from_fn::<f32, 3, _>(|c| px.iter().map(|p| p[c] as f32).sum::<f32>() / px.len() as f32)
+        };
+        let (cher, liv, sak) = (in_style(&w, SatGenStyle::Chernarus), in_style(&w, SatGenStyle::Livonia), in_style(&w, SatGenStyle::Sakhal));
+        let (c, l) = (light(&cher, 100, 400), light(&liv, 100, 400));
+        assert!(l[1] - l[0] > c[1] - c[0] + 3.0, "{l:?} {c:?}");
+        // Livonia shades a narrower band than Chernarus.
+        let near = |t: &HashMap<Key, Tile>, open: [f32; 3]| light(t, 495, 505)[1] / open[1];
+        assert!(near(&liv, l) > near(&cher, c), "{} {}", near(&liv, l), near(&cher, c));
+        let open = light(&sak, 100, 400);
+        assert!(open[0] > open[1] && open[1] > open[2], "brown tundra {open:?}");
+        assert!(light(&sak, 505, 511)[1] > open[1] * 0.93, "trees that stand apart shade nothing");
+        assert!(style_colour(SatGenStyle::Sakhal, "sakhal_snow", ground_colour("sakhal_snow"))[0] > 200);
+        assert_eq!(style_colour(SatGenStyle::Sakhal, "sakhal_forest_spruce", ground_colour("sakhal_forest_spruce")), [32, 33, 19]);
+        assert_eq!(SatGenSettings::for_style(SatGenStyle::Sakhal).water_colour, [30, 33, 34]);
     }
 
     #[test]
