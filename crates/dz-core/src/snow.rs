@@ -2188,7 +2188,7 @@ mod tests {
             mask_modifier: None,
             sat_modifier: None,
             holes: Vec::new(),
-            courses: Vec::new(),
+            courses: Vec::new(), river_modifier: None,
         });
         std::fs::remove_file(&p3d).unwrap();
         std::fs::write(dir.join("old_snow.p3d"), b"x").unwrap();

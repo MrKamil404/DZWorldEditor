@@ -157,6 +157,12 @@ fn sides(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
 /// `reverse_flow`), its water `sink` metres under the lowest ground beside it, smoothed and
 /// never rising, and its width changing slowly along it.
 pub fn course(base: &Heightmap, line: &[[f32; 2]], g: &crate::library::RiverGen) -> Option<Course> {
+    course_by(base, line, g, |_| 1.0)
+}
+
+/// [`course`] with the width at each point scaled by `share` (0 to 1), which may only grow
+/// downstream: a stream that gathers water as it goes.
+pub fn course_by(base: &Heightmap, line: &[[f32; 2]], g: &crate::library::RiverGen, share: impl Fn([f32; 2]) -> f32) -> Option<Course> {
     if line.len() < 2 {
         return None;
     }
@@ -192,6 +198,7 @@ pub fn course(base: &Heightmap, line: &[[f32; 2]], g: &crate::library::RiverGen)
     let sink = if g.modify_terrain { g.sink } else { 0.0 };
     let level: Vec<f32> = surface.iter().map(|h| h - sink + g.water_offset).collect();
     let noise = crate::noise::Perlin::new(g.seed);
+    let mut grown = 0.0f32;
     let mut run = 0.0;
     let mut halves = Vec::with_capacity(points.len());
     for k in 0..points.len() {
@@ -199,9 +206,10 @@ pub fn course(base: &Heightmap, line: &[[f32; 2]], g: &crate::library::RiverGen)
             run += (points[k][0] - points[k - 1][0]).hypot(points[k][1] - points[k - 1][1]);
         }
         let n = noise.get(run / 70.0, 0.37);
+        grown = grown.max(share(points[k]).clamp(0.05, 4.0));
         // A bed narrower than the points of the heightmap would leave the ground between them
         // over the water, so the water is never narrower than they allow.
-        halves.push((half * (1.0 + g.width_change.clamp(0.0, 1.0) * 0.6 * n)).max(0.4).max(base.cell * 0.75));
+        halves.push((half * grown * (1.0 + g.width_change.clamp(0.0, 1.0) * 0.6 * n)).max(0.4).max(base.cell * 0.75));
     }
     let bank = g.bank_slope.clamp(5.0, 80.0).to_radians().tan();
     // The water reaches under the banks far enough that they hide its edge, also where the
@@ -213,14 +221,28 @@ pub fn course(base: &Heightmap, line: &[[f32; 2]], g: &crate::library::RiverGen)
 /// The bed under a course: a line modifier with the cross-section of a river. Older versions,
 /// which do not know the cross-section, level a flat strip at the bottom of the bed instead.
 pub fn bed_modifier(c: &Course, g: &crate::library::RiverGen, id: u64, name: &str) -> TerrainModifier {
-    let level: Vec<f32> = c.level.iter().map(|l| l - g.water_offset).collect();
+    bed_modifier_of(std::slice::from_ref(c), g, id, name)
+}
+
+/// One bed under several courses: their lines follow each other in one strip, and the
+/// segments that join one course to the next are left alone.
+pub fn bed_modifier_of(courses: &[Course], g: &crate::library::RiverGen, id: u64, name: &str) -> TerrainModifier {
+    let (mut points, mut level, mut half, mut gaps) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for c in courses.iter().filter(|c| c.points.len() >= 2) {
+        if !points.is_empty() {
+            gaps.push(points.len() as u32 - 1);
+        }
+        points.extend_from_slice(&c.points);
+        level.extend(c.level.iter().map(|l| l - g.water_offset));
+        half.extend_from_slice(&c.half);
+    }
     let heights: Vec<f32> = level.iter().map(|l| l - g.depth).collect();
-    let widest = c.half.iter().copied().fold(0.0, f32::max);
+    let widest = half.iter().copied().fold(0.0, f32::max);
     let (mut x0, mut z0, mut x1, mut z1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for p in &c.points {
+    for p in &points {
         (x0, z0, x1, z1) = (x0.min(p[0]), z0.min(p[1]), x1.max(p[0]), z1.max(p[1]));
     }
-    let channel = Channel { level, half: c.half.clone(), depth: g.depth.max(0.0), bank: g.bank_slope.clamp(5.0, 80.0).to_radians().tan() };
+    let channel = Channel { level, half, depth: g.depth.max(0.0), bank: g.bank_slope.clamp(5.0, 80.0).to_radians().tan() };
     TerrainModifier {
         id,
         name: name.to_string(),
@@ -228,7 +250,7 @@ pub fn bed_modifier(c: &Course, g: &crate::library::RiverGen, id: u64, name: &st
         x: (x0 + x1) * 0.5,
         z: (z0 + z1) * 0.5,
         yaw: 0.0,
-        shape: ModShape::Line { points: c.points.clone(), heights, half_width: widest, gaps: Vec::new(), bank: None, channel: Some(channel) },
+        shape: ModShape::Line { points, heights, half_width: widest, gaps, bank: None, channel: Some(channel) },
         mode: ModMode::Flatten,
         target: None,
         amount: 0.0,
@@ -432,6 +454,164 @@ pub(crate) fn restore(dir: &Path, courses: &[Course], used: &std::collections::H
     Ok(())
 }
 
+/// How streams and rivers are found on the terrain.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct CourseFind {
+    /// How much water must gather (0 to 1) for a stream to begin.
+    pub min_wetness: f32,
+    /// Shorter streams are left out, in metres.
+    pub min_length: f32,
+    /// Width of the water where a stream begins, against the width set for the river.
+    pub source_width: f32,
+}
+
+impl Default for CourseFind {
+    fn default() -> Self {
+        Self { min_wetness: 0.62, min_length: 500.0, source_width: 0.35 }
+    }
+}
+
+/// Streams found on the terrain, with where the water gathers.
+pub struct Found {
+    pub lines: Vec<Vec<[f32; 2]>>,
+    grid: Heightmap,
+    wet: Vec<f32>,
+}
+
+impl Found {
+    /// How wide the water is at a point, against the width set for the river: narrow where a
+    /// stream begins, full where most water has gathered.
+    pub fn share(&self, f: &CourseFind, p: [f32; 2]) -> f32 {
+        let (i, j) = ((p[0] / self.grid.cell).round().max(0.0) as usize, (p[1] / self.grid.cell).round().max(0.0) as usize);
+        let wet = self.wet.get(j.min(self.grid.rows - 1) * self.grid.cols + i.min(self.grid.cols - 1)).copied().unwrap_or(0.0);
+        let t = ((wet - f.min_wetness) / (1.0 - f.min_wetness).max(0.05)).clamp(0.0, 1.0);
+        f.source_width.clamp(0.05, 1.0) + (1.0 - f.source_width.clamp(0.05, 1.0)) * t
+    }
+}
+
+/// Where water runs on `h`: from where enough of it gathers down to the sea or into another
+/// stream that reaches it, smoothed; streams that end in a hollow or at the edge of the map are
+/// left out. With `areas` only the stretches inside them are kept.
+pub fn find(h: &Heightmap, sea: f32, areas: &[Vec<[f32; 2]>], f: &CourseFind) -> Found {
+    find_where(h, sea, f, |p| areas.is_empty() || areas.iter().any(|a| crate::shapes::point_in_polygon(a, p[0], p[1])))
+}
+
+/// [`find`] keeping the stretches where `keep` holds.
+pub fn find_where(h: &Heightmap, sea: f32, f: &CourseFind, keep: impl Fn([f32; 2]) -> bool) -> Found {
+    let grid = crate::analysis::downsample(h, crate::analysis::MAX_SIDE);
+    let wet = crate::analysis::wetness(&grid, sea);
+    // A river that reaches neither the sea nor another river is left out.
+    let raw = crate::analysis::water_courses_to_sea(&grid, &wet, sea, f.min_wetness, f.min_length, true);
+    let inside = |p: &[f32; 2]| keep(*p);
+    let length = |l: &[[f32; 2]]| l.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum::<f32>();
+    let smooth = crate::library::LineOptions { mode: crate::library::LineMode::Bezier, offset: 0.0 };
+    let mut lines = Vec::new();
+    for l in raw {
+        // Fine enough that the cut at the edge of an area falls near it.
+        let fine = resample(&l, grid.cell.max(STEP_M));
+        let mut run: Vec<[f32; 2]> = Vec::new();
+        for p in fine.iter().chain(std::iter::once(&[f32::NAN, f32::NAN])) {
+            if !p[0].is_nan() && inside(p) {
+                run.push(*p);
+                continue;
+            }
+            if run.len() >= 2 && length(&run) >= f.min_length {
+                lines.push(crate::gen::prepare_line(&crate::analysis::simplify(&run, grid.cell * 0.75), &smooth));
+            }
+            run.clear();
+        }
+    }
+    Found { lines, grid, wet }
+}
+
+/// Lets each course that ends in another one meet its water: the end is raised to the level
+/// of the water it runs into, so neither stands over the other.
+fn join(courses: &mut [Course], reach: f32) {
+    for i in 1..courses.len() {
+        let (done, rest) = courses.split_at_mut(i);
+        let c = &mut rest[0];
+        let Some(end) = c.points.last().copied() else { continue };
+        let meets = done.iter().flat_map(|o| o.points.iter().zip(&o.level)).filter(|(p, _)| (p[0] - end[0]).hypot(p[1] - end[1]) < reach).map(|(_, l)| *l).fold(f32::NAN, f32::min);
+        if meets.is_nan() {
+            continue;
+        }
+        for l in c.level.iter_mut().rev() {
+            if *l >= meets {
+                break;
+            }
+            *l = meets;
+        }
+    }
+}
+
+/// Where the water of rivers lies, with `margin` metres round it, for keeping trees and rocks
+/// out of it.
+pub struct Footprint {
+    cell: f32,
+    cols: usize,
+    bits: Vec<bool>,
+}
+
+impl Footprint {
+    pub fn new(courses: &[Course], size: f32, margin: f32) -> Self {
+        let cell = 2.0f32;
+        let cols = (size / cell).ceil().max(1.0) as usize + 1;
+        let mut bits = vec![false; cols * cols];
+        for c in courses {
+            for (p, h) in c.points.iter().zip(&c.half) {
+                let r = h + margin;
+                let n = (r / cell).ceil() as i64;
+                let (ci, cj) = ((p[0] / cell).round() as i64, (p[1] / cell).round() as i64);
+                for j in cj - n..=cj + n {
+                    for i in ci - n..=ci + n {
+                        if i < 0 || j < 0 || i >= cols as i64 || j >= cols as i64 {
+                            continue;
+                        }
+                        if (i as f32 * cell - p[0]).hypot(j as f32 * cell - p[1]) <= r {
+                            bits[j as usize * cols + i as usize] = true;
+                        }
+                    }
+                }
+            }
+        }
+        Self { cell, cols, bits }
+    }
+
+    pub fn contains(&self, x: f32, z: f32) -> bool {
+        let (i, j) = ((x / self.cell).round(), (z / self.cell).round());
+        i >= 0.0 && j >= 0.0 && (i as usize) < self.cols && self.bits.get(j as usize * self.cols + i as usize).is_some_and(|b| *b)
+    }
+}
+
+/// The courses along `lines`, those that run into another meeting its water. With `found` (the
+/// streams of the terrain) they widen as they gather water; `scale` makes them wider or
+/// narrower in places and `style` picks the look of each one's water by its middle.
+pub fn courses_of(base: &Heightmap, lines: &[Vec<[f32; 2]>], g: &crate::library::RiverGen, found: Option<&Found>, scale: impl Fn([f32; 2]) -> f32, style: impl Fn([f32; 2]) -> RiverStyle) -> Vec<Course> {
+    let mut courses: Vec<Course> = lines
+        .iter()
+        .filter_map(|l| course_by(base, l, g, |p| found.map_or(1.0, |f| f.share(&g.find, p)) * scale(p)))
+        .map(|mut c| {
+            c.style = style(c.points[c.points.len() / 2]);
+            c
+        })
+        .collect();
+    join(&mut courses, (base.cell * 2.0).max(STEP_M * 2.0));
+    courses
+}
+
+/// The water models of `courses`, with the models put in `w`'s list of models.
+pub fn water_objects(w: &mut World, root: Option<&Path>, courses: &[Course]) -> Result<Vec<Obj>> {
+    let mut objects = Vec::new();
+    for c in courses {
+        for (path, mut o) in generate(&w.meta.map_id, root, c)? {
+            o.model = w.objects.intern(&crate::objects::ObjectStore::normalize_path(&path));
+            objects.push(o);
+        }
+    }
+    Ok(objects)
+}
+
 /// What a river with its own water makes.
 pub struct Output {
     /// The water models, then the stones and plants of the banks.
@@ -440,22 +620,27 @@ pub struct Output {
     pub mask: Option<Vec<u8>>,
     /// The bed, when the generator cuts one.
     pub modifier: Option<TerrainModifier>,
-    pub course: Course,
+    pub courses: Vec<Course>,
 }
 
 /// A river along `line` on `w`: its course, bed, water models and banks, with the models put
 /// in `w`'s list of models. The object sets of `g.shore` must have their presets filled in;
 /// `paint` lets the banks into the mask.
 pub fn run(w: &mut World, root: Option<&Path>, line: &[[f32; 2]], g: &crate::library::RiverGen, paint: bool) -> Result<Output> {
+    run_many(w, root, &[line.to_vec()], g, paint, None)
+}
+
+/// Rivers along each of `lines`; with `found` (the streams of the terrain) they widen as they
+/// gather water, and a stream that runs into another meets its water.
+pub fn run_many(w: &mut World, root: Option<&Path>, lines: &[Vec<[f32; 2]>], g: &crate::library::RiverGen, paint: bool, found: Option<&Found>) -> Result<Output> {
     use crate::pond_shore::{self, ShoreKind, Water};
-    let course = course(&w.base, line, g).ok_or_else(|| anyhow::anyhow!("The line is too short"))?;
-    let modifier = g.modify_terrain.then(|| bed_modifier(&course, g, 0, ""));
-    let mut objects = Vec::new();
-    for (path, mut o) in generate(&w.meta.map_id, root, &course)? {
-        o.model = w.objects.intern(&crate::objects::ObjectStore::normalize_path(&path));
-        objects.push(o);
+    let courses = courses_of(&w.base, lines, g, found, |_| 1.0, |_| g.style);
+    if courses.is_empty() {
+        anyhow::bail!("The line is too short");
     }
-    let waters = [(Water::River(&course), ShoreKind::from(course.style))];
+    let modifier = g.modify_terrain.then(|| bed_modifier_of(&courses, g, 0, ""));
+    let mut objects = water_objects(w, root, &courses)?;
+    let waters: Vec<(Water, ShoreKind)> = courses.iter().map(|c| (Water::River(c), ShoreKind::from(c.style))).collect();
     let mut mask = None;
     if paint && g.shore.paint {
         let before = w.mask.data.clone();
@@ -467,7 +652,8 @@ pub fn run(w: &mut World, root: Option<&Path>, line: &[[f32; 2]], g: &crate::lib
         mask = Some(w.mask.data.clone());
     }
     objects.extend(pond_shore::objects_of(w, &waters, &g.shore, |_, _| true)?);
-    Ok(Output { objects, mask, modifier, course })
+    drop(waters);
+    Ok(Output { objects, mask, modifier, courses })
 }
 
 #[cfg(test)]
@@ -559,6 +745,50 @@ mod tests {
         for o in [-8.0, 8.0] {
             assert!(at(o) > level && at(o) < level + 4.0 * 0.58 + 0.5, "bank at {o}: {} over water {level}", at(o));
         }
+    }
+
+    #[test]
+    fn streams_are_found_in_the_valleys_and_widen_downstream() {
+        let h = valley();
+        let f = CourseFind { min_wetness: 0.5, min_length: 100.0, source_width: 0.3 };
+        // With no sea the water runs off the edge of the map: no river.
+        assert!(find(&h, -10.0, &[], &f).lines.is_empty());
+        // The east end of the valley is under the sea.
+        let sea = 45.5;
+        let found = find(&h, sea, &[], &f);
+        assert!(!found.lines.is_empty());
+        let long = found.lines.iter().max_by_key(|l| l.len()).unwrap();
+        // It runs down the floor of the valley, along z = 128.
+        let mid = long[long.len() / 2];
+        assert!((mid[1] - 128.0).abs() < 12.0, "{mid:?}");
+        let g = RiverGen { width: 10.0, width_change: 0.0, ..Default::default() };
+        let mut w = World::new(crate::world::WorldMeta::new("t", 129, 2.0), 0.0);
+        w.base = h.clone();
+        w.height = h.clone();
+        let out = run_many(&mut w, None, &found.lines, &g, false, Some(&found)).unwrap();
+        let c = out.courses.iter().max_by_key(|c| c.points.len()).unwrap();
+        assert!(c.half.windows(2).all(|p| p[1] >= p[0] - 1e-4), "the water only widens downstream");
+        assert!(c.half[0] < c.half[c.half.len() - 1], "narrow at the source");
+        // Only the stretches inside an area are kept.
+        let west = vec![[0.0, 0.0], [120.0, 0.0], [120.0, 256.0], [0.0, 256.0]];
+        let part = find(&h, sea, &[west], &CourseFind { min_length: 40.0, ..f });
+        assert!(part.lines.iter().flatten().all(|p| p[0] <= 121.0));
+    }
+
+    #[test]
+    fn a_stream_meets_the_water_it_runs_into_and_one_bed_holds_both() {
+        let main = Course { points: (0..20).map(|i| [i as f32 * 10.0, 0.0]).collect(), level: (0..20).map(|i| 20.0 - i as f32 * 0.5).collect(), half: vec![5.0; 20], tuck: 1.0, style: RiverStyle::River };
+        let side = Course { points: (0..10).map(|i| [100.0, 90.0 - i as f32 * 10.0]).collect(), level: (0..10).map(|i| 18.0 - i as f32).collect(), half: vec![2.0; 10], tuck: 1.0, style: RiverStyle::River };
+        let mut both = vec![main, side];
+        join(&mut both, 8.0);
+        // The main river is at 15 m where the stream ends: its end is raised to that.
+        assert_eq!(*both[1].level.last().unwrap(), 15.0);
+        assert!(both[1].level.windows(2).all(|p| p[1] <= p[0]));
+        let m = bed_modifier_of(&both, &RiverGen::default(), 1, "r");
+        let ModShape::Line { points, gaps, channel: Some(c), .. } = &m.shape else { panic!() };
+        assert_eq!(points.len(), 30);
+        assert_eq!(gaps, &vec![19]);
+        assert_eq!(c.level.len(), 30);
     }
 
     #[test]

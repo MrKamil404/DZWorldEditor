@@ -622,6 +622,8 @@ pub struct RiverGen {
     /// The bed and banks in the mask, and stones and reeds along the water, for a river with
     /// water of its own.
     pub shore: crate::pond_shore::PondShore,
+    /// How the streams are found when the generator works on an area or the whole map.
+    pub find: crate::rivers::CourseFind,
 }
 
 impl RiverGen {
@@ -653,6 +655,7 @@ impl Default for RiverGen {
             width_change: 0.3,
             seed: 1,
             shore: crate::pond_shore::PondShore::river(),
+            find: crate::rivers::CourseFind::default(),
         }
     }
 }
@@ -755,6 +758,8 @@ impl GeneratorKind {
             GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Roadblock(_) | GeneratorKind::BendLine(_) => TargetKind::Line,
             GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) => TargetKind::Area,
             GeneratorKind::Settlement(_) => TargetKind::Point,
+            // A river with water of its own also finds its streams in an area or on the map.
+            GeneratorKind::River(g) if g.mesh => TargetKind::Any,
             GeneratorKind::Fence(_) | GeneratorKind::PowerLine(_) | GeneratorKind::River(_) | GeneratorKind::Line(_) | GeneratorKind::LineTerrain(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::Underground(_) | GeneratorKind::Cableway(_) => TargetKind::Line,
             GeneratorKind::Remove(_) => TargetKind::Any,
             // Terrain generators work on the whole map or inside shapes, fading out at their edge.
@@ -2279,6 +2284,10 @@ pub struct GeneratorInstance {
     /// files can be made again where they are missing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub courses: Vec<crate::rivers::Course>,
+    /// A second terrain modifier, the bed of the streams of a generator whose own modifier is
+    /// something else (the ponds of the Biomes generator).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub river_modifier: Option<u64>,
 }
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);

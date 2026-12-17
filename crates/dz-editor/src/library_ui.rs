@@ -1017,26 +1017,11 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         }
         GeneratorKind::River(g) if g.mesh => {
             ui.checkbox(&mut g.mesh, t("Water mesh of its own"));
-            row(ui, &t("Water style"), |ui| {
-                let name = |s: dz_core::rivers::RiverStyle| if s.flowing() { t(s.name()) } else { tf("{0}, still", &[&t(s.name())]) };
-                egui::ComboBox::from_id_salt("river_style").selected_text(name(g.style)).show_ui(ui, |ui| {
-                    for s in dz_core::rivers::RiverStyle::all() {
-                        ui.selectable_value(&mut g.style, s, name(s));
-                    }
-                });
+            river_fields(ui, "river", g, true);
+            group(ui, "river_find", t("Streams found on the terrain"), false, |ui| {
+                ui.weak(t("On an area or the whole map the generator finds where water runs and lays a stream there. On a line it follows the line."));
+                find_fields(ui, &mut g.find);
             });
-            number(ui, t("Width of the water m"), &mut g.width, 0.5..=120.0);
-            number(ui, t("Width changes along the river"), &mut g.width_change, 0.0..=1.0);
-            ui.checkbox(&mut g.modify_terrain, t("Modify the terrain"));
-            ui.add_enabled_ui(g.modify_terrain, |ui| {
-                number(ui, t("Depth of the water m"), &mut g.depth, 0.1..=10.0);
-                number(ui, t("Water under the banks m"), &mut g.sink, 0.0..=10.0);
-                number(ui, t("Steepest bank °"), &mut g.bank_slope, 5.0..=80.0);
-                number(ui, t("Blend"), &mut g.falloff, 1.0..=80.0);
-            });
-            number(ui, t("Water height m"), &mut g.water_offset, -5.0..=5.0);
-            ui.checkbox(&mut g.reverse_flow, t("Current runs the other way"));
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
             pond_shore_ui(ui, "river", &mut g.shore, cx, true);
             ui.weak(t("The water runs downhill and never rises. The models of the water are made for this river and packed into the map on Build."));
             line_ui(ui, &mut g.line);
@@ -1715,6 +1700,38 @@ fn follow_row(ui: &mut egui::Ui, follow: &mut dz_core::landscape::Follow) {
 /// A surface layer by name, or none ("chosen by name" when the generator can guess one).
 /// The bed and shore of ponds, and the stones and reeds along them: of the Pond generator and
 /// of the ponds of the Biomes generator. `salt` keeps the ids of the two apart.
+/// The water and bed of a river with water of its own, as the River and Biomes generators show
+/// them; `drawn` adds what only matters along a drawn line.
+fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGen, drawn: bool) {
+    row(ui, &t("Water style"), |ui| {
+        let name = |s: dz_core::rivers::RiverStyle| if s.flowing() { t(s.name()) } else { tf("{0}, still", &[&t(s.name())]) };
+        egui::ComboBox::from_id_salt((salt, "river_style")).selected_text(name(g.style)).show_ui(ui, |ui| {
+            for s in dz_core::rivers::RiverStyle::all() {
+                ui.selectable_value(&mut g.style, s, name(s));
+            }
+        });
+    });
+    number(ui, t("Width of the water m"), &mut g.width, 0.5..=120.0);
+    number(ui, t("Width changes along the river"), &mut g.width_change, 0.0..=1.0);
+    ui.checkbox(&mut g.modify_terrain, t("Modify the terrain"));
+    ui.add_enabled_ui(g.modify_terrain, |ui| {
+        number(ui, t("Depth of the water m"), &mut g.depth, 0.1..=10.0);
+        number(ui, t("Water under the banks m"), &mut g.sink, 0.0..=10.0);
+        number(ui, t("Steepest bank °"), &mut g.bank_slope, 5.0..=80.0);
+        number(ui, t("Blend"), &mut g.falloff, 1.0..=80.0);
+    });
+    number(ui, t("Water height m"), &mut g.water_offset, -5.0..=5.0);
+    if drawn { ui.checkbox(&mut g.reverse_flow, t("Current runs the other way")); }
+    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+}
+
+/// How streams are found on the terrain.
+fn find_fields(ui: &mut egui::Ui, f: &mut dz_core::rivers::CourseFind) {
+    number(ui, t("Wetness where a stream begins"), &mut f.min_wetness, 0.3..=0.99);
+    number(ui, t("Shortest stream m"), &mut f.min_length, 50.0..=20000.0);
+    number(ui, t("Width where it begins"), &mut f.source_width, 0.05..=1.0);
+}
+
 fn pond_shore_ui(ui: &mut egui::Ui, salt: &str, s: &mut dz_core::pond_shore::PondShore, cx: &KindContext, paint: bool) {
     group(ui, &format!("{salt}_ground"), t("Bed and shore"), false, |ui| {
         ui.add_enabled_ui(paint, |ui| {
@@ -2502,7 +2519,7 @@ fn duplicate_instance(app: &mut App, id: u64) {
     g.objects.clear();
     g.removed.clear();
     g.holes.clear();
-    (g.modifier, g.mask_modifier, g.sat_modifier) = (None, None, None);
+    (g.modifier, g.mask_modifier, g.sat_modifier, g.river_modifier) = (None, None, None, None);
     app.selected_generator = Some(g.id);
     doc.world.generators.push(g);
     doc.history.push(t("Duplicate"), Change::Generators(before));
@@ -2709,7 +2726,7 @@ fn add_kind(app: &mut App, kind: GeneratorKind, name: String, drop: Option<Dropp
         GeneratorKind::BendLine(g) => !g.model.is_empty() || g.preset.is_some(),
         _ => true,
     };
-    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new() });
+    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new(), river_modifier: None });
     doc.history.push(t("Add generator"), Change::Generators(before));
     app.selected_generator = Some(id);
     app.selected_modifier = None;
@@ -2943,20 +2960,29 @@ pub fn run_generator(app: &mut App, id: u64) {
             });
         }
         GeneratorKind::River(r) if r.mesh => {
-            let Some(line) = lines.first().map(|l| gen::prepare_line(l, &r.line)) else { return };
+            // On an area or the whole map the streams are found on the terrain; on lines they
+            // follow them.
+            let search = g_target == GenTarget::Map || !polygons.is_empty();
+            let areas: Vec<Vec<[f32; 2]>> = polygons.iter().map(|s| s.points.clone()).collect();
+            let drawn: Vec<Vec<[f32; 2]>> = if search { Vec::new() } else { target_shapes(world, &g_target, ShapeKind::Polyline).into_iter().map(|s| s.points).chain(matches!(g_target, GenTarget::Route(_)).then(|| lines.first().cloned()).flatten()).map(|l| gen::prepare_line(&l, &r.line)).collect() };
+            if !search && drawn.is_empty() { return; }
+            let sea = world.meta.sea_level;
             let root = app.settings.tools.work_drive.clone();
             let name = label.clone();
             // The ground of a map of the game stays as the game has it.
             let locked = app.ground_locked();
             let r = dz_core::library::RiverGen { shore: r.shore.resolved(&presets), ..r };
-            app.spawn(label, move |_| {
-                let out = dz_core::rivers::run(&mut lite, Some(&root), &line, &r, !locked)?;
+            app.spawn(label, move |job| {
+                let found = search.then(|| { job.stage("Finding where water runs"); dz_core::rivers::find(&lite.base, sea, &areas, &r.find) });
+                let lines = found.as_ref().map_or(drawn, |f| f.lines.clone());
+                if lines.is_empty() { anyhow::bail!("{}", t("No water course is long enough: lower the wetness or the shortest length")); }
+                let out = dz_core::rivers::run_many(&mut lite, Some(&root), &lines, &r, !locked, found.as_ref())?;
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, out.objects);
                     if let Some(mask) = out.mask { store_mask(a, id, &name, mask); }
                     if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) {
-                        g.courses = vec![out.course];
+                        g.courses = out.courses;
                     }
                     match out.modifier {
                         Some(m) => store_modifier(a, id, m),
@@ -3638,7 +3664,12 @@ fn height_job(app: &mut App, title: String, area: Option<dz_core::shapes::Polygo
 }
 
 /// Replaces the terrain modifier of a generator with a new one, undone together with its objects.
-fn store_modifier(app: &mut App, id: u64, mut modifier: dz_core::world::TerrainModifier) {
+fn store_modifier(app: &mut App, id: u64, modifier: dz_core::world::TerrainModifier) {
+    store_modifier_in(app, id, modifier, false);
+}
+
+/// [`store_modifier`] into the generator's own modifier or, with `second`, its bed of streams.
+fn store_modifier_in(app: &mut App, id: u64, mut modifier: dz_core::world::TerrainModifier, second: bool) {
     // The ground of a map of the game stays as the game has it.
     if app.ground_locked() { return; }
     let Some(doc) = &mut app.doc else { return };
@@ -3646,10 +3677,12 @@ fn store_modifier(app: &mut App, id: u64, mut modifier: dz_core::world::TerrainM
     let before = doc.world.modifiers.clone();
     let name = doc.world.generators[index].name.clone();
     modifier.name = name.clone();
-    let known = doc.world.generators[index].modifier;
+    let g = &doc.world.generators[index];
+    let known = if second { g.river_modifier } else { g.modifier };
     let at = known.and_then(|m| doc.world.modifiers.iter().position(|x| x.id == m));
     modifier.id = known.unwrap_or_else(|| doc.world.new_modifier_id());
-    doc.world.generators[index].modifier = Some(modifier.id);
+    let g = &mut doc.world.generators[index];
+    *(if second { &mut g.river_modifier } else { &mut g.modifier }) = Some(modifier.id);
     let mut area = at.and_then(|k| doc.world.modifier_rect(&doc.world.modifiers[k]));
     if let Some(r) = doc.world.modifier_rect(&modifier) { area = Some(area.map_or(r, |a| a.union(r))); }
     match at {
@@ -3666,9 +3699,14 @@ fn store_modifier(app: &mut App, id: u64, mut modifier: dz_core::world::TerrainM
 
 /// Takes away the terrain modifier a generator made earlier.
 fn clear_modifier(app: &mut App, id: u64) {
+    clear_modifier_in(app, id, false);
+}
+
+/// [`clear_modifier`] of the generator's own modifier or, with `second`, its bed of streams.
+fn clear_modifier_in(app: &mut App, id: u64, second: bool) {
     let Some(doc) = &mut app.doc else { return };
     let Some(g) = doc.world.generators.iter_mut().find(|g| g.id == id) else { return };
-    let Some(m) = g.modifier.take() else { return };
+    let Some(m) = (if second { g.river_modifier.take() } else { g.modifier.take() }) else { return };
     let name = g.name.clone();
     app.set_modifiers(&name, |list| list.retain(|x| x.id != m));
 }

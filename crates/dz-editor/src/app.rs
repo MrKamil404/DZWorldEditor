@@ -3207,6 +3207,7 @@ impl App {
             n.target = dz_core::library::GenTarget::Route(new_id);
             n.objects = g.objects.iter().filter_map(|o| m.get(o).copied()).collect();
             n.modifier = None;
+            n.river_modifier = None;
             n.mask_modifier = None;
             n.sat_modifier = None;
             n.removed.clear();
@@ -3238,13 +3239,15 @@ impl App {
         n.removed.clear();
         n.mask_modifier = None;
         n.sat_modifier = None;
-        n.modifier = g.modifier.and_then(|m| doc.world.modifiers.iter().find(|x| x.id == m).cloned()).map(|mut m| {
+        let mut copy_modifier = |known: Option<u64>| known.and_then(|m| doc.world.modifiers.iter().find(|x| x.id == m).cloned()).map(|mut m| {
             m.id = doc.world.new_modifier_id();
             m.name = copy_name(&m.name, |_| false);
             let id = m.id;
             doc.world.modifiers.push(m);
             id
         });
+        n.modifier = copy_modifier(g.modifier);
+        n.river_modifier = copy_modifier(g.river_modifier);
         let mut shapes_changed = false;
         if let GenTarget::Shape { layer, index } = &g.target {
             if let Some(l) = doc.world.shape_layers.iter_mut().find(|l| l.name == *layer) {
@@ -3292,8 +3295,10 @@ impl App {
             }
             SelectedWhole::Generator(id) => {
                 let Some(g) = doc.world.generators.iter().find(|g| g.id == id).cloned() else { return steps };
-                if let Some(k) = g.modifier.and_then(|mid| doc.world.modifiers.iter().position(|x| x.id == mid)) {
-                    steps.push(Change::Modifiers(doc.world.modifiers.clone()));
+                let mine: Vec<usize> = [g.modifier, g.river_modifier].into_iter().flatten().filter_map(|mid| doc.world.modifiers.iter().position(|x| x.id == mid)).collect();
+                if !mine.is_empty() { steps.push(Change::Modifiers(doc.world.modifiers.clone())); }
+                for k in mine {
+                    let Some(doc) = &mut self.doc else { return steps };
                     let old = doc.world.modifier_rect(&doc.world.modifiers[k]);
                     doc.world.modifiers[k].moved(m);
                     let new = doc.world.modifier_rect(&doc.world.modifiers[k]);

@@ -83,7 +83,7 @@ pub fn foreign_in(change: &crate::edit::Change, w: &World) -> Vec<Foreign> {
         Change::Modifiers(before) => {
             // A modifier of a road or generator belongs to whoever made that.
             let owner = |id: u64| {
-                let held = w.routes.iter().find(|r| r.modifier == Some(id)).map(|r| r.id).or_else(|| w.generators.iter().find(|g| g.modifier == Some(id)).map(|g| g.id));
+                let held = w.routes.iter().find(|r| r.modifier == Some(id)).map(|r| r.id).or_else(|| w.generators.iter().find(|g| g.modifier == Some(id) || g.river_modifier == Some(id)).map(|g| g.id));
                 other_owner(w, held.map_or_else(|| w.author(id), |h| w.author(h)))
             };
             compare(before, &w.modifiers, |m| m.id, |a, b| a == b, |m, gone| add(format!("id:{}", m.id), owner(m.id), &m.name, gone));

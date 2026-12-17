@@ -581,7 +581,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("GenCompat", 64, 8.0), 10.0);
         let mk = |id, name: &str, kind| GeneratorInstance {
-            id, name: name.into(), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(),
+            id, name: name.into(), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None,
         };
         w.generators = vec![
             mk(1, "Fields", GeneratorKind::Fields(Default::default())),
@@ -606,7 +606,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("Newer", 64, 8.0), 10.0);
         let mk = |id, kind| GeneratorInstance {
-            id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(),
+            id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None,
         };
         let bends = || GeneratorKind::BendLine(Default::default());
         w.generators = vec![
@@ -760,7 +760,7 @@ mod tests {
             sat_modifier: None,
             removed: Vec::new(),
             holes: Vec::new(),
-            courses: Vec::new(),
+            courses: Vec::new(), river_modifier: None,
         });
 
         let proj_dir = d.path().join("proj");

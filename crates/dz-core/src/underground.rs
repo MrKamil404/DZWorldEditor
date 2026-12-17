@@ -1759,7 +1759,7 @@ mod tests {
             mask_modifier: None,
             sat_modifier: None,
             holes: Vec::new(),
-            courses: Vec::new(),
+            courses: Vec::new(), river_modifier: None,
         });
         crate::project::save(&w, d.path(), crate::project::SaveParts::ALL).unwrap();
         let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(d.path().join("project.dzwe")).unwrap()).unwrap();
