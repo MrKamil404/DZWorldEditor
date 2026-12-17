@@ -1037,6 +1037,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Water height m"), &mut g.water_offset, -5.0..=5.0);
             ui.checkbox(&mut g.reverse_flow, t("Current runs the other way"));
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            pond_shore_ui(ui, "river", &mut g.shore, cx, true);
             ui.weak(t("The water runs downhill and never rises. The models of the water are made for this river and packed into the map on Build."));
             line_ui(ui, &mut g.line);
         }
@@ -2944,11 +2945,16 @@ pub fn run_generator(app: &mut App, id: u64) {
         GeneratorKind::River(r) if r.mesh => {
             let Some(line) = lines.first().map(|l| gen::prepare_line(l, &r.line)) else { return };
             let root = app.settings.tools.work_drive.clone();
+            let name = label.clone();
+            // The ground of a map of the game stays as the game has it.
+            let locked = app.ground_locked();
+            let r = dz_core::library::RiverGen { shore: r.shore.resolved(&presets), ..r };
             app.spawn(label, move |_| {
-                let out = dz_core::rivers::run(&mut lite, Some(&root), &line, &r)?;
+                let out = dz_core::rivers::run(&mut lite, Some(&root), &line, &r, !locked)?;
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, out.objects);
+                    if let Some(mask) = out.mask { store_mask(a, id, &name, mask); }
                     if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) {
                         g.courses = vec![out.course];
                     }

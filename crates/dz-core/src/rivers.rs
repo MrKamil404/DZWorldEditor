@@ -434,15 +434,20 @@ pub(crate) fn restore(dir: &Path, courses: &[Course], used: &std::collections::H
 
 /// What a river with its own water makes.
 pub struct Output {
+    /// The water models, then the stones and plants of the banks.
     pub objects: Vec<Obj>,
+    /// The mask with the bed and banks painted, when they are.
+    pub mask: Option<Vec<u8>>,
     /// The bed, when the generator cuts one.
     pub modifier: Option<TerrainModifier>,
     pub course: Course,
 }
 
-/// A river along `line` on `w`: its course, bed and water models, with the models put in
-/// `w`'s list of models.
-pub fn run(w: &mut World, root: Option<&Path>, line: &[[f32; 2]], g: &crate::library::RiverGen) -> Result<Output> {
+/// A river along `line` on `w`: its course, bed, water models and banks, with the models put
+/// in `w`'s list of models. The object sets of `g.shore` must have their presets filled in;
+/// `paint` lets the banks into the mask.
+pub fn run(w: &mut World, root: Option<&Path>, line: &[[f32; 2]], g: &crate::library::RiverGen, paint: bool) -> Result<Output> {
+    use crate::pond_shore::{self, ShoreKind, Water};
     let course = course(&w.base, line, g).ok_or_else(|| anyhow::anyhow!("The line is too short"))?;
     let modifier = g.modify_terrain.then(|| bed_modifier(&course, g, 0, ""));
     let mut objects = Vec::new();
@@ -450,7 +455,19 @@ pub fn run(w: &mut World, root: Option<&Path>, line: &[[f32; 2]], g: &crate::lib
         o.model = w.objects.intern(&crate::objects::ObjectStore::normalize_path(&path));
         objects.push(o);
     }
-    Ok(Output { objects, modifier, course })
+    let waters = [(Water::River(&course), ShoreKind::from(course.style))];
+    let mut mask = None;
+    if paint && g.shore.paint {
+        let before = w.mask.data.clone();
+        let mut data = before.clone();
+        pond_shore::paint_waters(w, &mut data, &waters, &g.shore, |_, _| false);
+        let protected = pond_shore::painted_layers_of(&w.layers, waters.iter().map(|x| x.1), &g.shore);
+        w.mask.data = data;
+        crate::mask_limit::enforce_changed(w, &before, &protected);
+        mask = Some(w.mask.data.clone());
+    }
+    objects.extend(pond_shore::objects_of(w, &waters, &g.shore, |_, _| true)?);
+    Ok(Output { objects, mask, modifier, course })
 }
 
 #[cfg(test)]

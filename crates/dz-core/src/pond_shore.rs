@@ -16,6 +16,7 @@ use crate::modules::{Picker, Spacing};
 use crate::noise::Perlin;
 use crate::objects::Obj;
 use crate::ponds::PondStyle;
+use crate::rivers::{Course, RiverStyle};
 use crate::shapes::{point_in_polygon, MapShape};
 use crate::world::SurfaceLayer;
 use crate::world::World;
@@ -67,6 +68,11 @@ impl Default for PondShore {
 }
 
 impl PondShore {
+    /// The banks of a river: a narrower strip, fewer stones and plants than round a pond, as
+    /// along the rivers of Chernarus.
+    pub fn river() -> Self {
+        Self { width_m: 5.0, ragged_m: 2.0, stone_density: 40.0, plant_density: 150.0, ..Default::default() }
+    }
     /// The shore with the presets of its object sets filled in.
     pub fn resolved(&self, presets: &[crate::library::ObjectPreset]) -> Self {
         Self { stones: self.stones.resolved(presets), plants: self.plants.resolved(presets), ..self.clone() }
@@ -75,12 +81,38 @@ impl PondShore {
 
 type Words = &'static [&'static [&'static str]];
 
+/// What a shore belongs to: a pond or lake of a water style, or a flowing river or stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShoreKind {
+    Pond(PondStyle),
+    Flowing,
+}
+
+impl From<PondStyle> for ShoreKind {
+    fn from(s: PondStyle) -> Self {
+        ShoreKind::Pond(s)
+    }
+}
+
+impl From<RiverStyle> for ShoreKind {
+    fn from(s: RiverStyle) -> Self {
+        match s {
+            RiverStyle::Still(p) => ShoreKind::Pond(p),
+            RiverStyle::River | RiverStyle::Stream => ShoreKind::Flowing,
+        }
+    }
+}
+
 /// The vanilla surface under the water and on the shore of a style: role, material, words that
 /// find a layer like it.
-pub fn style_ground(style: PondStyle) -> [(&'static str, &'static str, Words); 2] {
+pub fn style_ground(kind: impl Into<ShoreKind>) -> [(&'static str, &'static str, Words); 2] {
     const MUD: Words = &[&["mud", "dirt", "soil"]];
     const TALL: Words = &[&["grass_tall", "grass2", "flowers"], &["grass"]];
     const GRAVEL: Words = &[&["gravel", "stones", "pebble"], &["stone", "dirt"]];
+    let ShoreKind::Pond(style) = kind.into() else {
+        // Chernarus: gravel under the water and on the first metres beside it, tall grass on the bank.
+        return [("River bed", r"dz\surfaces\data\terrain\cp_gravel.rvmat", GRAVEL), ("River bank", r"dz\surfaces\data\terrain\cp_grass_tall.rvmat", TALL)];
+    };
     match style {
         PondStyle::ChernarusPond => [("Pond bed", r"dz\surfaces\data\terrain\cp_dirt.rvmat", MUD), ("Pond shore", r"dz\surfaces\data\terrain\cp_grass_tall.rvmat", TALL)],
         PondStyle::ChernarusLake => [("Pond bed", r"dz\surfaces\data\terrain\cp_dirt.rvmat", MUD), ("Pond shore", r"dz\surfaces\data\terrain\cp_gravel.rvmat", GRAVEL)],
@@ -92,14 +124,14 @@ pub fn style_ground(style: PondStyle) -> [(&'static str, &'static str, Words); 2
 }
 
 /// The surfaces of a style as the Biomes generator names them, to find or add their layers.
-pub fn style_surfaces(style: PondStyle) -> [SurfaceRef; 2] {
-    style_ground(style).map(|(role, material, words)| SurfaceRef { role: role.into(), layer: String::new(), material: material.into(), keywords: words.iter().map(|g| g.iter().map(|k| k.to_string()).collect()).collect() })
+pub fn style_surfaces(kind: impl Into<ShoreKind>) -> [SurfaceRef; 2] {
+    style_ground(kind).map(|(role, material, words)| SurfaceRef { role: role.into(), layer: String::new(), material: material.into(), keywords: words.iter().map(|g| g.iter().map(|k| k.to_string()).collect()).collect() })
 }
 
 /// Layers of the bed and the shore of a style in `layers`: the ones chosen, else the vanilla
 /// ones of the style, else ones named like them.
-pub fn layers_for(layers: &[SurfaceLayer], s: &PondShore, style: PondStyle) -> [Option<u8>; 2] {
-    let [bed, shore] = style_surfaces(style);
+pub fn layers_for(layers: &[SurfaceLayer], s: &PondShore, kind: impl Into<ShoreKind>) -> [Option<u8>; 2] {
+    let [bed, shore] = style_surfaces(kind);
     let pick = |name: &str, r: &SurfaceRef| {
         if name.is_empty() { match_layer(layers, r, &[], false) } else { layers.iter().position(|l| l.name == name) }.map(|i| i as u8)
     };
@@ -107,8 +139,16 @@ pub fn layers_for(layers: &[SurfaceLayer], s: &PondShore, style: PondStyle) -> [
 }
 
 /// Vanilla stones and plants of a style's world.
-pub fn style_objects(style: PondStyle) -> [Vec<(String, f32)>; 2] {
+pub fn style_objects(kind: impl Into<ShoreKind>) -> [Vec<(String, f32)>; 2] {
     let l = |v: &[(&str, f32)]| v.iter().map(|(m, k)| (format!("dz\\{m}.p3d"), *k)).collect::<Vec<_>>();
+    let ShoreKind::Pond(style) = kind.into() else {
+        // What lines the rivers and streams of Chernarus: stones and eroded rocks at the water,
+        // reeds and burdock in it and on the first metres, blackthorn and dwarf birch behind.
+        return [
+            l(&[(r"rocks\stone5", 3.0), (r"rocks\stone4", 3.0), (r"rocks\stone3", 1.0), (r"rocks\stones_erosion", 2.0)]),
+            l(&[(r"plants\clutter\p_Phragmites", 4.0), (r"plants\clutter\p_articum", 3.0), (r"plants\bush\b_prunusSpinosa_2s", 0.6), (r"plants\bush\b_betulaHumilis_1s", 0.6)]),
+        ];
+    };
     match style {
         PondStyle::ChernarusPond | PondStyle::ChernarusLake | PondStyle::LivoniaPond => [
             l(&[(r"rocks\stone5", 4.0), (r"rocks\stone4", 3.0), (r"rocks\stone3", 1.0), (r"rocks_bliss\stone7_moss", 2.0), (r"rocks_bliss\stone6_moss", 1.0)]),
@@ -143,24 +183,137 @@ fn signed_distance(ring: &[[f32; 2]], x: f32, z: f32) -> f32 {
 
 /// Water reaching this far over the outline is still shallow enough to show the shore under it.
 const SHALLOW_M: f32 = 1.5;
+/// The bed of a river reaches this far onto its banks, as the gravel of Chernarus does.
+const RIVER_BEACH_M: f32 = 1.5;
+/// Segments of a river either way of the one at hand that are looked at for the nearest water.
+const RIVER_WINDOW: usize = 3;
+
+/// A body of water a shore runs round: the outline of a pond, or the course of a river with
+/// its two banks.
+#[derive(Clone, Copy)]
+pub enum Water<'a> {
+    Pond(&'a [[f32; 2]]),
+    River(&'a Course),
+}
+
+impl Water<'_> {
+    fn usable(&self) -> bool {
+        match self {
+            Water::Pond(r) => r.len() >= 3,
+            Water::River(c) => c.points.len() >= 2 && c.half.len() == c.points.len(),
+        }
+    }
+    /// Parts looked at one by one: a pond is one, a river each segment of its course.
+    fn pieces(&self) -> usize {
+        match self {
+            Water::Pond(_) => 1,
+            Water::River(c) => c.points.len() - 1,
+        }
+    }
+    fn piece_box(&self, i: usize) -> [f32; 4] {
+        let fold = |pts: &[[f32; 2]], grow: f32| pts.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0] - grow), b[1].min(p[1] - grow), b[2].max(p[0] + grow), b[3].max(p[1] + grow)]);
+        match self {
+            Water::Pond(r) => fold(r, 0.0),
+            Water::River(c) => fold(&c.points[i..i + 2], c.half[i].max(c.half[i + 1])),
+        }
+    }
+    /// Distance from the edge of the water, below 0 in it; for a river the segments near
+    /// piece `i` are looked at.
+    fn distance(&self, i: usize, x: f32, z: f32) -> f32 {
+        match self {
+            Water::Pond(r) => signed_distance(r, x, z),
+            Water::River(c) => {
+                let (lo, hi) = (i.saturating_sub(RIVER_WINDOW), (i + RIVER_WINDOW + 1).min(c.points.len() - 1));
+                (lo..hi)
+                    .map(|k| {
+                        let (d, t) = crate::world::segment_distance(c.points[k], c.points[k + 1], x, z);
+                        d - (c.half[k] + (c.half[k + 1] - c.half[k]) * t)
+                    })
+                    .fold(f32::MAX, f32::min)
+            }
+        }
+    }
+    /// Where the bed ends, from the edge of the water.
+    fn bed_to(kind: ShoreKind) -> f32 {
+        match kind {
+            ShoreKind::Pond(_) => -SHALLOW_M,
+            ShoreKind::Flowing => RIVER_BEACH_M,
+        }
+    }
+    /// Length of the shore.
+    fn length(&self) -> f32 {
+        match self {
+            Water::Pond(r) => (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); (b[0] - a[0]).hypot(b[1] - a[1]) }).sum(),
+            Water::River(c) => 2.0 * c.points.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum::<f32>(),
+        }
+    }
+    /// A point on the shore at `t` metres along it, the way out of the water there and the
+    /// piece it lies by. A river's right bank comes first, then its left one.
+    fn along(&self, t: f32) -> ([f32; 2], [f32; 2], usize) {
+        let walk = |pts: &[[f32; 2]], closed: bool, t: f32| -> (usize, f32) {
+            let n = if closed { pts.len() } else { pts.len() - 1 };
+            let mut t = t;
+            for i in 0..n {
+                let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+                let e = (b[0] - a[0]).hypot(b[1] - a[1]);
+                if t <= e || i + 1 == n {
+                    return (i, (t / e.max(1e-6)).clamp(0.0, 1.0));
+                }
+                t -= e;
+            }
+            (0, 0.0)
+        };
+        match self {
+            Water::Pond(ring) => {
+                let (i, k) = walk(ring, true, t.rem_euclid(self.length().max(1e-6)));
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                let e = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
+                let p = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+                let n = [(b[1] - a[1]) / e, -(b[0] - a[0]) / e];
+                // The outline may run either way round: out is where the point leaves it.
+                let out = if point_in_polygon(ring, p[0] + n[0] * 0.5, p[1] + n[1] * 0.5) { [-n[0], -n[1]] } else { n };
+                (p, out, 0)
+            }
+            Water::River(c) => {
+                let half_length = self.length() * 0.5;
+                let t = t.rem_euclid((half_length * 2.0).max(1e-6));
+                let (side, t) = if t < half_length { (1.0, t) } else { (-1.0, t - half_length) };
+                let (i, k) = walk(&c.points, false, t);
+                let (a, b) = (c.points[i], c.points[i + 1]);
+                let e = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
+                let out = [(b[1] - a[1]) / e * side, -(b[0] - a[0]) / e * side];
+                let half = c.half[i] + (c.half[i + 1] - c.half[i]) * k;
+                ([a[0] + (b[0] - a[0]) * k + out[0] * half, a[1] + (b[1] - a[1]) * k + out[1] * half], out, i)
+            }
+        }
+    }
+}
 
 /// Paints the bed and shore of `ponds` into `mask` (row 0 on the north edge of the map).
 /// `skip` keeps a pixel as it is, at its world x and z.
 pub fn paint(w: &World, mask: &mut [u8], ponds: &[(&MapShape, PondStyle)], s: &PondShore, skip: impl Fn(f32, f32) -> bool + Sync) {
-    if !s.paint || ponds.is_empty() {
+    let waters: Vec<(Water, ShoreKind)> = ponds.iter().map(|(p, st)| (Water::Pond(&p.points), ShoreKind::Pond(*st))).collect();
+    paint_waters(w, mask, &waters, s, skip);
+}
+
+/// Paints the bed and shore round any water: ponds, or rivers along both banks.
+pub fn paint_waters(w: &World, mask: &mut [u8], waters: &[(Water, ShoreKind)], s: &PondShore, skip: impl Fn(f32, f32) -> bool + Sync) {
+    if !s.paint || waters.is_empty() {
         return;
     }
     let (mw, mh) = (w.mask.width, w.mask.height);
     let size = w.meta.size_m();
     let noise = Perlin::new(s.seed ^ 0x5a0);
-    let reach = s.width_m.max(0.0) + s.ragged_m.max(0.0);
-    let writes: Vec<Vec<(usize, u8)>> = ponds.par_iter().map(|(shape, style)| {
-        let [bed, shore] = layers_for(&w.layers, s, *style);
-        let ring = &shape.points;
-        if ring.len() < 3 || (bed.is_none() && shore.is_none()) {
+    let reach = s.width_m.max(0.0) + s.ragged_m.max(0.0) + RIVER_BEACH_M;
+    let jobs: Vec<(usize, usize)> = waters.iter().enumerate().filter(|(_, (wt, _))| wt.usable()).flat_map(|(k, (wt, _))| (0..wt.pieces()).map(move |i| (k, i))).collect();
+    let writes: Vec<Vec<(usize, u8)>> = jobs.par_iter().map(|&(k, i)| {
+        let (water, kind) = waters[k];
+        let [bed, shore] = layers_for(&w.layers, s, kind);
+        if bed.is_none() && shore.is_none() {
             return Vec::new();
         }
-        let b = ring.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+        let bed_to = Water::bed_to(kind);
+        let b = water.piece_box(i);
         let px = |x: f32| ((x / size * mw as f32).floor().max(0.0) as usize).min(mw - 1);
         let py = |z: f32| (((1.0 - z / size) * mh as f32).floor().max(0.0) as usize).min(mh - 1);
         let mut out = Vec::new();
@@ -171,9 +324,9 @@ pub fn paint(w: &World, mask: &mut [u8], ponds: &[(&MapShape, PondStyle)], s: &P
                 if skip(x, z) {
                     continue;
                 }
-                let d = signed_distance(ring, x, z);
+                let d = water.distance(i, x, z);
                 let edge = s.width_m + (noise.get(x / 9.0, z / 9.0) * 0.5 + 0.5) * s.ragged_m;
-                let layer = if d < -SHALLOW_M { bed } else if d < edge { shore.or(bed) } else { None };
+                let layer = if d < bed_to { bed } else if d < edge { shore.or(bed) } else { None };
                 if let Some(l) = layer {
                     out.push((y * mw + xi, l));
                 }
@@ -188,7 +341,12 @@ pub fn paint(w: &World, mask: &mut [u8], ponds: &[(&MapShape, PondStyle)], s: &P
 
 /// The layers `paint` may write, which a fix of the number of surfaces on a tile should keep.
 pub fn painted_layers(layers: &[SurfaceLayer], ponds: &[(&MapShape, PondStyle)], s: &PondShore) -> Vec<u8> {
-    let mut out: Vec<u8> = ponds.iter().flat_map(|(_, style)| layers_for(layers, s, *style)).flatten().collect();
+    painted_layers_of(layers, ponds.iter().map(|(_, st)| ShoreKind::Pond(*st)), s)
+}
+
+/// The layers painting shores of these kinds may write.
+pub fn painted_layers_of(layers: &[SurfaceLayer], kinds: impl IntoIterator<Item = ShoreKind>, s: &PondShore) -> Vec<u8> {
+    let mut out: Vec<u8> = kinds.into_iter().flat_map(|k| layers_for(layers, s, k)).flatten().collect();
     out.sort();
     out.dedup();
     out
@@ -196,46 +354,36 @@ pub fn painted_layers(layers: &[SurfaceLayer], ponds: &[(&MapShape, PondStyle)],
 
 /// Stones and clumps of reeds along the shores of `ponds`. `free` leaves out a place.
 pub fn objects(w: &mut World, ponds: &[(&MapShape, PondStyle)], s: &PondShore, free: impl Fn(f32, f32) -> bool) -> Result<Vec<Obj>> {
+    let waters: Vec<(Water, ShoreKind)> = ponds.iter().map(|(p, st)| (Water::Pond(&p.points), ShoreKind::Pond(*st))).collect();
+    objects_of(w, &waters, s, free)
+}
+
+/// Stones and clumps of reeds along the shores of any water.
+pub fn objects_of(w: &mut World, waters: &[(Water, ShoreKind)], s: &PondShore, free: impl Fn(f32, f32) -> bool) -> Result<Vec<Obj>> {
     let mut out = Vec::new();
     let mut rng = StdRng::seed_from_u64(s.seed ^ 0x570e);
     let (mut stones_at, mut plants_at) = (Spacing::new(1.6), Spacing::new(0.7));
-    for (shape, style) in ponds {
-        let ring = &shape.points;
-        if ring.len() < 3 {
+    for (water, kind) in waters {
+        if !water.usable() {
             continue;
         }
-        let edges: Vec<f32> = (0..ring.len()).map(|i| { let (a, b) = (ring[i], ring[(i + 1) % ring.len()]); (b[0] - a[0]).hypot(b[1] - a[1]) }).collect();
-        let length: f32 = edges.iter().sum();
-        // A point on the outline at `t` metres along it, and the way out of the water there.
-        let along = |t: f32| {
-            let mut t = t.rem_euclid(length);
-            for (i, e) in edges.iter().enumerate() {
-                if t <= *e || i + 1 == edges.len() {
-                    let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-                    let k = (t / e.max(1e-6)).min(1.0);
-                    let p = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-                    let n = [(b[1] - a[1]) / e.max(1e-6), -(b[0] - a[0]) / e.max(1e-6)];
-                    // The outline may run either way round: out is where the point leaves it.
-                    let out = if point_in_polygon(ring, p[0] + n[0] * 0.5, p[1] + n[1] * 0.5) { [-n[0], -n[1]] } else { n };
-                    return (p, out);
-                }
-                t -= e;
-            }
-            (ring[0], [1.0, 0.0])
-        };
+        let length = water.length();
+        if length <= 0.0 {
+            continue;
+        }
         let area_ha = length * s.width_m.max(1.0) / 10_000.0;
-        let [own_stones, own_plants] = style_objects(*style);
+        let [own_stones, own_plants] = style_objects(*kind);
         let set = |set: &ObjectSet, own: Vec<(String, f32)>| if set.models.iter().any(|m| m.1 > 0.0 && !m.0.is_empty()) { set.clone() } else { ObjectSet { models: own, ..set.clone() } };
         let count = |density: f32, rng: &mut StdRng| { let k = density.max(0.0) * area_ha; k.floor() as usize + (rng.gen::<f32>() < k.fract()) as usize };
-        let fits = |x: f32, z: f32, from: f32, to: f32| { let d = signed_distance(ring, x, z); d >= from && d <= to };
+        let fits = |i: usize, x: f32, z: f32, from: f32, to: f32| { let d = water.distance(i, x, z); d >= from && d <= to };
         if s.stone_density > 0.0 {
             let stones = set(&s.stones, own_stones);
             let picker = Picker::new(w, &stones)?;
             for _ in 0..count(s.stone_density, &mut rng) {
-                let (p, n) = along(rng.gen_range(0.0..length));
+                let (p, n, i) = water.along(rng.gen_range(0.0..length));
                 let off = rng.gen_range(-0.6..s.width_m.max(0.5)) * rng.gen::<f32>().sqrt();
                 let (x, z) = (p[0] + n[0] * off, p[1] + n[1] * off);
-                if !fits(x, z, -1.0, s.width_m + 0.5) || !free(x, z) || !stones_at.claim(x, z) {
+                if !fits(i, x, z, -1.0, s.width_m + 0.5) || !free(x, z) || !stones_at.claim(x, z) {
                     continue;
                 }
                 let model = picker.model(&mut rng);
@@ -249,13 +397,13 @@ pub fn objects(w: &mut World, ponds: &[(&MapShape, PondStyle)], s: &PondShore, f
             let picker = Picker::new(w, &plants)?;
             let clumps = count(s.plant_density, &mut rng).div_ceil(6);
             for _ in 0..clumps {
-                let (p, n) = along(rng.gen_range(0.0..length));
+                let (p, n, i) = water.along(rng.gen_range(0.0..length));
                 let centre = rng.gen_range(-0.8..(s.width_m * 0.4).max(0.5));
                 let model = picker.model(&mut rng);
                 for _ in 0..rng.gen_range(3..=9) {
                     let (a, r) = (rng.gen_range(0.0..std::f32::consts::TAU), rng.gen::<f32>().sqrt() * 2.2);
                     let (x, z) = (p[0] + n[0] * centre + a.cos() * r, p[1] + n[1] * centre + a.sin() * r);
-                    if !fits(x, z, -1.2, s.width_m * 0.6 + 0.5) || !free(x, z) || !plants_at.claim(x, z) {
+                    if !fits(i, x, z, -1.2, s.width_m * 0.6 + 0.5) || !free(x, z) || !plants_at.claim(x, z) {
                         continue;
                     }
                     // Mostly one kind in a clump.
@@ -310,6 +458,33 @@ mod tests {
         let mut off = vec![0u8; 512 * 512];
         paint(&w, &mut off, &[(&pond, PondStyle::ChernarusPond)], &PondShore { paint: false, ..s }, |_, _| false);
         assert!(off.iter().all(|v| *v == 0));
+    }
+
+    #[test]
+    fn a_river_gets_its_bed_and_both_banks() {
+        let mut w = world();
+        let course = Course { points: (0..=40).map(|i| [56.0 + i as f32 * 10.0, 256.0]).collect(), level: vec![5.0; 41], half: vec![4.0; 41], tuck: 1.0, style: RiverStyle::River };
+        let waters = [(Water::River(&course), ShoreKind::from(course.style))];
+        let s = PondShore { ragged_m: 0.0, ..PondShore::river() };
+        let mut mask = vec![0u8; 512 * 512];
+        paint_waters(&w, &mut mask, &waters, &s, |_, _| false);
+        let at = |x: f32, z: f32| mask[((1.0 - z / 512.0) * 512.0) as usize * 512 + x as usize];
+        let [dirt, tall] = layers_for(&w.layers, &s, ShoreKind::Flowing).map(Option::unwrap);
+        assert_eq!(tall, w.layer_index("cp_grass_tall").unwrap() as u8);
+        for side in [-1.0, 1.0] {
+            assert_eq!(at(256.0, 256.0 + side * 2.0), dirt, "under the water");
+            assert_eq!(at(256.0, 256.0 + side * 4.9), dirt, "gravel on the first metre of the bank");
+            assert_eq!(at(256.0, 256.0 + side * 8.0), tall, "the bank");
+            assert_eq!(at(256.0, 256.0 + side * 12.0), 0, "the ground behind it stays");
+        }
+        let made = objects_of(&mut w, &waters, &s, |_, _| true).unwrap();
+        let (north, south) = (made.iter().filter(|o| o.z > 256.0).count(), made.iter().filter(|o| o.z < 256.0).count());
+        assert!(north > 10 && south > 10, "both banks: {north} and {south}");
+        for o in &made {
+            let d = (o.z - 256.0).abs() - 4.0;
+            assert!((-1.3..=5.6).contains(&d), "{d} m from the water");
+        }
+        assert!(made.iter().any(|o| w.objects.models[o.model as usize].path.to_ascii_lowercase().contains("p_articum")), "burdock of the rivers of Chernarus");
     }
 
     #[test]

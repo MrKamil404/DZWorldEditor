@@ -619,6 +619,9 @@ pub struct RiverGen {
     /// How much the width of the water changes along the river, 0 to 1.
     pub width_change: f32,
     pub seed: u64,
+    /// The bed and banks in the mask, and stones and reeds along the water, for a river with
+    /// water of its own.
+    pub shore: crate::pond_shore::PondShore,
 }
 
 impl RiverGen {
@@ -649,6 +652,7 @@ impl Default for RiverGen {
             bank_slope: 30.0,
             width_change: 0.3,
             seed: 1,
+            shore: crate::pond_shore::PondShore::river(),
         }
     }
 }
