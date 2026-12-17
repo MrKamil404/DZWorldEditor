@@ -21223,5 +21223,30 @@
   "pl": "Sakhal",
   "de": "Sakhal",
   "ru": "Сахал"
+ },
+ "Biomes with a satellite style of their own keep it. Set it in Edit the biome.": {
+  "pl": "Biomy z własnym stylem satelity go zachowują. Ustawisz go w Edytuj biom.",
+  "de": "Biome mit eigenem Satellitenstil behalten ihn. Er wird unter Biom bearbeiten eingestellt.",
+  "ru": "Биомы со своим стилем спутника сохраняют его. Он задаётся в Изменить биом."
+ },
+ "Satellite style": {
+  "pl": "Styl satelity",
+  "de": "Satellitenstil",
+  "ru": "Стиль спутника"
+ },
+ "As in the generator": {
+  "pl": "Jak w generatorze",
+  "de": "Wie im Generator",
+  "ru": "Как в генераторе"
+ },
+ "The style chosen in the Satellite group of the generator.": {
+  "pl": "Styl wybrany w grupie Satelita generatora.",
+  "de": "Der Stil aus der Gruppe Satellit des Generators.",
+  "ru": "Стиль, выбранный в группе Спутник генератора."
+ },
+ "How the satellite of this biome is painted. Where two biomes with different styles meet, the two mix in a narrow band.": {
+  "pl": "Jak malowana jest satelita tego biomu. Tam, gdzie spotykają się dwa biomy o różnych stylach, oba mieszają się w wąskim pasie.",
+  "de": "Wie das Satellitenbild dieses Bioms gemalt wird. Wo zwei Biome mit verschiedenen Stilen aneinandergrenzen, mischen sich beide in einem schmalen Streifen.",
+  "ru": "Как рисуется спутник этого биома. Там, где встречаются два биома с разными стилями, они смешиваются в узкой полосе."
  }
 }

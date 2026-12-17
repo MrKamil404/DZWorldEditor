@@ -2,6 +2,7 @@
 //! in that order, all from one [`BiomeMap`].
 use super::map::BiomeMap;
 use super::{build_rules_for, match_layer, Biome, BiomeGen, StonePlace};
+use crate::satgen::SatGenStyle;
 use crate::analysis::{distance_field, Conditions, Landmarks, TerrainMaps};
 use crate::assets::AssetIndex;
 use crate::gen::{self, KeepOut, RulePainter};
@@ -301,11 +302,36 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             w.mask.data.clone_from(m);
         }
         job.stage("Reading the surface textures");
-        let (looks, missing) = satgen::read_looks(&s.root, &w.layers, &s.colours, &g.sat, w.meta.size_m() / s.width as f32);
-        out.missing_textures = missing;
-        job.stage("Painting the satellite");
-        let cover = input.area.is_some().then(|| cover(&map, input.bounds, w.meta.size_m(), s.width, s.height));
-        out.satellite = Some(satgen::from_mask(w, &looks, &g.sat, s.width, s.height, cover.as_ref(), job));
+        let styles = styles_of(g);
+        let mpp = w.meta.size_m() / s.width as f32;
+        if styles.len() < 2 {
+            let sat = settings_in(g, styles.first().copied().unwrap_or(g.sat.style));
+            let (looks, missing) = satgen::read_looks(&s.root, &w.layers, &s.colours, &sat, mpp);
+            out.missing_textures = missing;
+            job.stage("Painting the satellite");
+            let cover = input.area.is_some().then(|| cover(&map, input.bounds, w.meta.size_m(), s.width, s.height, |_| true));
+            out.satellite = Some(satgen::from_mask(w, &looks, &sat, s.width, s.height, cover.as_ref(), job));
+        } else {
+            // Each style paints the biomes that have it, and the tiles are put together.
+            let size = w.meta.size_m();
+            let bounds = if input.area.is_some() { input.bounds } else { [0.0, 0.0, size, size] };
+            let mut tiles: HashMap<satmod::Key, Vec<u8>> = HashMap::new();
+            for style in styles {
+                job.stage("Painting the satellite");
+                let sat = settings_in(g, style);
+                let (looks, missing) = satgen::read_looks(&s.root, &w.layers, &s.colours, &sat, mpp);
+                out.missing_textures = out.missing_textures.max(missing);
+                let mine = cover(&map, bounds, size, s.width, s.height, |b| style_of(g, b) == style);
+                for (key, tile) in satgen::from_mask(w, &looks, &sat, s.width, s.height, Some(&mine), job) {
+                    let into = tiles.entry(key).or_insert_with(|| vec![0; satmod::TILE * satmod::TILE * 4]);
+                    for (to, from) in into.chunks_exact_mut(4).zip(tile.chunks_exact(4)) {
+                        if from[3] > 0 { to.copy_from_slice(from); }
+                    }
+                }
+                job.check()?;
+            }
+            out.satellite = Some(tiles.into_iter().map(|(k, t)| (k, std::sync::Arc::new(t))).collect());
+        }
         job.check()?;
     }
     Ok(out)
@@ -467,7 +493,32 @@ fn plant(w: &mut World, assets: &AssetIndex, g: &BiomeGen, woods: &Woods, out: &
 }
 
 /// How much of each pixel of the satellite the biomes cover.
-fn cover(map: &BiomeMap, bounds: [f32; 4], size: f32, width: usize, height: usize) -> HashMap<satmod::Key, Vec<u8>> {
+/// The look of the satellite of biome `b` of a generator.
+fn style_of(g: &BiomeGen, b: usize) -> SatGenStyle {
+    g.biomes.get(b).and_then(|e| e.biome.sat_style).unwrap_or(g.sat.style)
+}
+
+/// The looks the biomes that are on use, each once.
+fn styles_of(g: &BiomeGen) -> Vec<SatGenStyle> {
+    let mut all = Vec::new();
+    for (b, _) in g.biomes.iter().enumerate().filter(|(_, e)| e.on) {
+        let s = style_of(g, b);
+        if !all.contains(&s) { all.push(s); }
+    }
+    all
+}
+
+/// The satellite settings of the generator, in another look.
+fn settings_in(g: &BiomeGen, style: SatGenStyle) -> satgen::SatGenSettings {
+    let mut s = g.sat.clone();
+    s.set_style(style);
+    s
+}
+
+/// The pixels of the satellite in the area of the generator whose biome `take` takes. Where two
+/// biomes meet, each pixel asks a place a few metres away, so that two looks mix in a narrow
+/// band instead of meeting on a line.
+fn cover(map: &BiomeMap, bounds: [f32; 4], size: f32, width: usize, height: usize, take: impl Fn(usize) -> bool + Sync) -> HashMap<satmod::Key, Vec<u8>> {
     const T: usize = satmod::TILE;
     let tiles = |a: f32, b: f32, n: usize| ((a / size * n as f32).max(0.0) as usize / T, ((b / size * n as f32).max(0.0) as usize).min(n - 1) / T);
     let (x0, x1) = tiles(bounds[0], bounds[2], width);
@@ -479,7 +530,14 @@ fn cover(map: &BiomeMap, bounds: [f32; 4], size: f32, width: usize, height: usiz
             if px >= width || py >= height {
                 return 0;
             }
-            map.at((px as f32 + 0.5) / width as f32 * size, (1.0 - (py as f32 + 0.5) / height as f32) * size).map_or(0, |_| 255)
+            let h = (px as u32).wrapping_mul(0x9E37_79B1) ^ (py as u32).wrapping_mul(0x85EB_CA77);
+            let h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
+            let jitter = |v: u32| ((v & 0xff) as f32 / 255.0 - 0.5) * 8.0;
+            let (x, z) = ((px as f32 + 0.5) / width as f32 * size, (1.0 - (py as f32 + 0.5) / height as f32) * size);
+            match map.at(x, z) {
+                None => 0,
+                Some(b) => if take(map.at(x + jitter(h), z + jitter(h >> 8)).unwrap_or(b)) { 255 } else { 0 },
+            }
         }).collect();
         tile.iter().any(|v| *v > 0).then_some(((tx as u16, ty as u16), tile))
     }).collect()
@@ -630,6 +688,41 @@ mod tests {
         // The estimate of the panel is near what comes out.
         let p = preview(&w, &g, &input, 64, &Job::default()).unwrap();
         assert!((p.plants as f32 / out.plants as f32 - 1.0).abs() < 0.3, "{} {}", p.plants, out.plants);
+    }
+
+    /// A biome with a satellite style of its own is painted in it, the others in that of the
+    /// generator, and nothing is left out between them.
+    #[test]
+    fn each_biome_has_its_satellite_painted_in_its_own_style() {
+        let g = BiomeGen { satellite: true, forests: false, rocks: false, sat: crate::satgen::SatGenSettings::default(), ..two() };
+        assert_eq!(g.biomes[0].biome.sat_style, Some(SatGenStyle::Sakhal));
+        assert_eq!(g.biomes[1].biome.sat_style, None);
+        let one_style = { let mut g = g.clone(); g.biomes[0].biome.sat_style = None; g };
+        let mut w = world(&g);
+        let size = w.meta.size_m();
+        let input = Input { satellite: Some(SatelliteInput { root: PathBuf::from("nowhere"), colours: vec![[100; 3]; w.layers.len()], width: 512, height: 512 }), ..whole(&w) };
+        let mixed = run(&mut w.clone(), &assets(&g), &g, &input, &Job::default()).unwrap().satellite.unwrap();
+        let plain = run(&mut w, &assets(&g), &one_style, &input, &Job::default()).unwrap().satellite.unwrap();
+        assert_eq!(mixed.len(), plain.len());
+        assert!(mixed.values().all(|t| t.chunks_exact(4).all(|p| p[3] == 255)), "a pixel without a style");
+        let map = BiomeMap::build(&w, &g, &Default::default(), None, &[], &Job::default()).unwrap();
+        let (mut same, mut other) = ([0, 0], [0, 0]);
+        for (key, tile) in &mixed {
+            for (t, p) in tile.chunks_exact(4).enumerate() {
+                let (px, py) = (key.0 as usize * satmod::TILE + t % satmod::TILE, key.1 as usize * satmod::TILE + t / satmod::TILE);
+                let (x, z) = ((px as f32 + 0.5) / 512.0 * size, (1.0 - (py as f32 + 0.5) / 512.0) * size);
+                let b = map.at(x, z);
+                // Away from the border, where the two looks mix; shade and tongues of surfaces
+                // reach a little further.
+                if [(-12.0, 0.0), (12.0, 0.0), (0.0, -12.0), (0.0, 12.0)].iter().any(|(dx, dz)| map.at(x + dx, z + dz) != b) { continue; }
+                let Some(b) = b else { continue };
+                let k = (p[..3] == plain[key][t * 4..t * 4 + 3]) as usize;
+                same[b] += k;
+                other[b] += 1 - k;
+            }
+        }
+        assert!(other[1] * 100 < same[1] && same[1] > 1000, "the desert keeps the style of the generator: {same:?} {other:?}");
+        assert!(other[0] > same[0] * 4, "the winter forest is painted as Sakhal: {same:?} {other:?}");
     }
 
     /// A biome made by the user, with a surface chosen from the project and nothing else.

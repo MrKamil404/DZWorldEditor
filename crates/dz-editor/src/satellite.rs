@@ -1193,17 +1193,22 @@ fn generate_section(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
-/// The settings of a satellite made from surfaces, for the Satellite tool and the biome generator.
-pub(crate) fn gen_fields(ui: &mut egui::Ui, g: &mut dz_core::satgen::SatGenSettings) {
-        row(ui, &t("Paint with"), |ui| {
-            // A list: the names of all the styles do not fit next to each other in the panel.
-            let styles = [
+/// The looks a satellite made from surfaces can have: style, name and what it does.
+pub(crate) fn styles() -> [(SatGenStyle, String, String); 5] {
+            [
                 (SatGenStyle::Colours, t("Colours"), t("The colour of each surface with the light and dark pattern of its texture.")),
                 (SatGenStyle::Textures, t("Textures"), t("The textures of the surfaces themselves, toned to their colours and grown into each other at the edges. Looks the most like a photo.")),
                 (SatGenStyle::Chernarus, t("Chernarus"), t("Looks like the satellite image of Chernarus: dark forests with the grain of their crowns, and meadows. Put the Fields generator on polygons to add farm fields. Small pieces of that image are read from the work drive.")),
                 (SatGenStyle::Livonia, t("Livonia"), t("Looks like the satellite image of Livonia: greener meadows, pale stubble and dense forests. Small pieces of that image are read from the work drive.")),
                 (SatGenStyle::Sakhal, t("Sakhal"), t("Looks like the satellite image of Sakhal: brown tundra, snow and trees that stand apart. Small pieces of that image are read from the work drive.")),
-            ];
+            ]
+}
+
+/// The settings of a satellite made from surfaces, for the Satellite tool and the biome generator.
+pub(crate) fn gen_fields(ui: &mut egui::Ui, g: &mut dz_core::satgen::SatGenSettings) {
+        row(ui, &t("Paint with"), |ui| {
+            // A list: the names of all the styles do not fit next to each other in the panel.
+            let styles = styles();
             let mut style = g.style;
             let now = styles.iter().find(|s| s.0 == style).map(|s| s.1.as_str()).unwrap_or_default();
             egui::ComboBox::from_id_salt("satgen_style").selected_text(now).show_ui(ui, |ui| {

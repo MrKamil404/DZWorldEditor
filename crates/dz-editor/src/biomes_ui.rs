@@ -154,6 +154,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
     if g.satellite && !p.locked {
         group(ui, "biome_satellite", t("Satellite"), false, |ui| {
             crate::satellite::gen_fields(ui, &mut g.sat);
+            ui.weak(t("Biomes with a satellite style of their own keep it. Set it in Edit the biome."));
             if !p.has_satellite { ui.weak(t("The project has no satellite image yet: a new one is made, with the metres a pixel set in the Satellite tool.")); }
         });
     }
@@ -255,6 +256,15 @@ fn biome_fields(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext
     range_row(ui, t("Temperature °C"), lo, hi, -30.0..=40.0, 0.2);
     let [lo, hi] = &mut b.moisture;
     range_row(ui, t("Moisture"), lo, hi, 0.0..=1.0, 0.01);
+    row(ui, &t("Satellite style"), |ui| {
+        let styles = crate::satellite::styles();
+        let usual = t("As in the generator");
+        let now = b.sat_style.and_then(|s| styles.iter().find(|x| x.0 == s)).map_or(usual.clone(), |x| x.1.clone());
+        egui::ComboBox::from_id_salt(("biome_sat_style", index)).selected_text(now).show_ui(ui, |ui| {
+            ui.selectable_value(&mut b.sat_style, None, &usual).on_hover_text(t("The style chosen in the Satellite group of the generator."));
+            for (s, name, hint) in &styles { ui.selectable_value(&mut b.sat_style, Some(*s), name).on_hover_text(hint); }
+        }).response.on_hover_text(t("How the satellite of this biome is painted. Where two biomes with different styles meet, the two mix in a narrow band."));
+    });
     egui::CollapsingHeader::new(format!("{} ({})", t("Surfaces"), b.surfaces.len())).id_salt("biome_surfaces").show(ui, |ui| surfaces(ui, &mut b.surfaces, cx));
     egui::CollapsingHeader::new(format!("{} ({})", t("Forests"), b.forests.len())).id_salt("biome_forests").show(ui, |ui| forests(ui, index, b, cx, p));
     egui::CollapsingHeader::new(t("Rocks and stones")).id_salt("biome_rocks").show(ui, |ui| rocks(ui, b, cx));

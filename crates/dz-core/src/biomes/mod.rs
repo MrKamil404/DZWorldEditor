@@ -20,7 +20,7 @@
 //! temperature of the server stays the same everywhere.
 use crate::gen::{PaintRule, ScatterRule};
 use crate::landscape::CliffGen;
-use crate::satgen::SatGenSettings;
+use crate::satgen::{SatGenSettings, SatGenStyle};
 use crate::world::{SurfaceLayer, World};
 use serde::{Deserialize, Serialize};
 
@@ -143,6 +143,9 @@ pub struct Biome {
     /// Rocks on steep slopes.
     pub cliffs: Option<CliffGen>,
     pub stones: Vec<BiomeStones>,
+    /// The look of its satellite; `None` takes that of the generator.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sat_style: Option<SatGenStyle>,
 }
 
 impl Biome {
@@ -389,7 +392,8 @@ impl Default for BiomeGen {
             object_gap: 1.5,
             replace_plants: false,
             replace_rocks: false,
-            sat: SatGenSettings::for_style(crate::satgen::SatGenStyle::Textures),
+            // Dark as the game, as the styles of the biomes that have their own are.
+            sat: SatGenSettings::for_style(SatGenStyle::Chernarus),
             seed: 1,
         }
     }
