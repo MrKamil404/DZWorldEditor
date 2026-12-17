@@ -77,6 +77,12 @@ pub struct Output {
     /// that digs their basins.
     pub ponds: Vec<MapShape>,
     pub pond_modifier: Option<crate::world::TerrainModifier>,
+    /// The streams and rivers, whose water models are among `objects`, and the bed under them.
+    pub rivers: Vec<crate::rivers::Course>,
+    pub river_modifier: Option<crate::world::TerrainModifier>,
+    /// The generated roads with bridges and fords where the streams cross them, when changed.
+    pub roads: Option<crate::road_net::RoadNet>,
+    pub bridges: usize,
 }
 
 /// What grows in a class of [`Woods`]: a forest of a biome, or the bushes along its forests.
@@ -277,6 +283,19 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         Vec::new()
     };
     job.check()?;
+    // Then the streams, round the ponds: nothing grows in them either.
+    let rivers = if g.streams && ground {
+        job.stage("Finding where water runs");
+        let amount = |p: [f32; 2]| map.at(p[0], p[1]).map_or(0.0, |b| g.biomes[b].biome.streams.unwrap_or(1.0).max(0.0));
+        let inside = |p: [f32; 2]| input.area.as_ref().is_none_or(|a| a.contains(p[0], p[1]));
+        let found = crate::rivers::find_where(&w.base, w.meta.sea_level, &g.river.find, |p| inside(p) && amount(p) > 0.0 && !super::ponds::in_any(&ponds, p[0], p[1], 2.0));
+        let style = |p: [f32; 2]| map.at(p[0], p[1]).map_or(g.river.style, |b| super::river_style(g, b));
+        crate::rivers::courses_of(&w.base, &found.lines, &g.river, Some(&found), |p| amount(p).max(0.05), style)
+    } else {
+        Vec::new()
+    };
+    let in_river = crate::rivers::Footprint::new(&rivers, w.meta.size_m(), 1.5);
+    job.check()?;
     let mut trees = None;
     if g.rocks || g.forests {
         let keep_out = KeepOut { road_margin: g.road_gap, building_margin: g.building_gap, ..input.keep_out.clone() };
@@ -287,7 +306,8 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             let at = |v: f32| ((v / 2.0).round().max(0.0) as usize).min(side - 1);
             !blocked[at(z) * side + at(x)]
         };
-        let free = move |o: &Obj| open(o.x, o.z) && !super::ponds::in_any(ponds, o.x, o.z, 2.0);
+        let in_river = &in_river;
+        let free = move |o: &Obj| open(o.x, o.z) && !super::ponds::in_any(ponds, o.x, o.z, 2.0) && !in_river.contains(o.x, o.z);
         let mut rocks = (Vec::new(), Vec::new());
         if g.rocks {
             job.stage("Placing rocks");
@@ -322,6 +342,16 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             out.shore = shore.len();
             out.objects.extend(shore);
         }
+        if !rivers.is_empty() {
+            job.stage("Stones and reeds along the streams");
+            let waters = river_waters(&rivers);
+            let mut shore = crate::pond_shore::objects_of(w, &waters, &g.river.shore, open)?;
+            let near: Vec<[f32; 2]> = out.objects.iter().map(|o| [o.x, o.z]).collect();
+            shore = gen::keep_apart(near.into_iter(), shore, 1.0);
+            shore = gen::keep_apart(input.existing.iter().copied(), shore, g.object_gap);
+            out.shore += shore.len();
+            out.objects.extend(shore);
+        }
     }
     job.check()?;
     // After the planting: the floor of a forest goes only where its trees still stand, not
@@ -329,7 +359,8 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     if g.mask && ground {
         job.stage("Painting the surfaces");
         let shores = (g.water && g.ponds.shore.paint).then(|| super::ponds::with_styles(&ponds)).unwrap_or_default();
-        let data = paint(w, g, &map, &maps, woods.as_ref().zip(trees.as_ref()), &shores, input.area.is_some(), job);
+        let streams = if g.river.shore.paint { rivers.as_slice() } else { &[] };
+        let data = paint(w, g, &map, &maps, woods.as_ref().zip(trees.as_ref()), &shores, streams, input.area.is_some(), job);
         job.check()?;
         out.mask = Some(data);
     }
@@ -347,6 +378,12 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         if g.ponds.dig {
             out.pond_modifier = gen::pond_modifier(&w.base, 0, "", &out.ponds, &super::ponds::pond_gen(&g.ponds, Default::default()));
         }
+    }
+    if !rivers.is_empty() {
+        job.stage("Making the water of the streams");
+        out.objects.extend(crate::rivers::water_objects(w, input.work_drive.as_deref(), &rivers)?);
+        (out.river_modifier, out.roads, out.bridges) = crate::rivers::bed_and_crossings(w, &rivers, &g.river);
+        out.rivers = rivers;
     }
     if let (true, true, Some(s)) = (g.satellite, ground, &input.satellite) {
         if let Some(m) = &out.mask {
@@ -434,7 +471,13 @@ impl NearPlants {
 }
 
 /// The mask with the surfaces of the biomes, and the floors of the forests under their trees.
-fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods: Option<(&Woods, &NearPlants)>, shores: &[(&MapShape, crate::ponds::PondStyle)], shapes: bool, job: &Job) -> Vec<u8> {
+/// The streams as waters with banks.
+fn river_waters(rivers: &[crate::rivers::Course]) -> Vec<(crate::pond_shore::Water<'_>, crate::pond_shore::ShoreKind)> {
+    rivers.iter().map(|c| (crate::pond_shore::Water::River(c), crate::pond_shore::ShoreKind::from(c.style))).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods: Option<(&Woods, &NearPlants)>, shores: &[(&MapShape, crate::ponds::PondStyle)], rivers: &[crate::rivers::Course], shapes: bool, job: &Job) -> Vec<u8> {
     let sea = w.meta.sea_level;
     let size = w.meta.size_m();
     let seed = g.seed as u64;
@@ -482,11 +525,14 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
         job.set_progress(n as f32 / mh as f32);
     });
     crate::pond_shore::paint(w, &mut data, shores, &g.ponds.shore, |_, _| false);
+    let waters = river_waters(rivers);
+    crate::pond_shore::paint_waters(w, &mut data, &waters, &g.river.shore, |_, _| false);
     w.mask.data = data;
     // Where biomes meet, a tile can hold more surfaces than the game allows: the main surface of
     // each biome stays, the rarest of the others go.
     let mut protected: Vec<u8> = rules.iter().filter_map(|r| r.first()).map(|r| r.layer as u8).collect();
     protected.extend(crate::pond_shore::painted_layers(&w.layers, shores, &g.ponds.shore));
+    protected.extend(crate::pond_shore::painted_layers_of(&w.layers, waters.iter().map(|x| x.1), &g.river.shore));
     protected.sort();
     protected.dedup();
     let painted = w.mask.data.clone();
@@ -906,6 +952,46 @@ mod tests {
         let off = BiomeGen { water: false, ..g };
         let out = run(&mut world(&off), &assets(&off), &off, &whole(&w), &Job::default()).unwrap();
         assert!(out.ponds.is_empty() && out.pond_modifier.is_none());
+    }
+
+    /// Streams run down the valley with a water model, a bed and banks, nothing grows in them,
+    /// and a biome whose streams are 0 has none.
+    #[test]
+    fn streams_run_down_the_valley_and_nothing_grows_in_them() {
+        let g = BiomeGen { satellite: false, rocks: false, water: false, streams: true, ..BiomeGen::only(entry("Central Europe (Chernarus)", 1.0).biome) };
+        let valley = |g: &BiomeGen| {
+            let mut w = world(g);
+            for j in 0..256 {
+                for i in 0..256 {
+                    // It runs east into the sea, which is at 20 m.
+                    w.base.set(i, j, 18.0 + (j as f32 - 128.0).abs() * 0.4 + (255 - i) as f32 * 0.15);
+                }
+            }
+            w.meta.sea_level = 20.0;
+            w.recompose(None);
+            w
+        };
+        let mut w = valley(&g);
+        let input = whole(&w);
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        assert!(!out.rivers.is_empty());
+        let main = out.rivers.iter().max_by_key(|c| c.points.len()).unwrap();
+        assert!(main.points.iter().all(|p| (p[1] - 1024.0).abs() < 60.0), "off the floor of the valley");
+        assert!(main.level.windows(2).all(|l| l[1] <= l[0] + 1e-4));
+        let water = out.objects.iter().filter(|o| w.objects.models[o.model as usize].path.contains("river_")).count();
+        assert!(water > 0);
+        assert!(out.river_modifier.is_some());
+        let footprint = crate::rivers::Footprint::new(&out.rivers, w.meta.size_m(), 0.0);
+        assert!(out.objects[..out.plants].iter().all(|o| !footprint.contains(o.x, o.z)), "a plant in a stream");
+        let mask = out.mask.as_ref().unwrap();
+        let bed = crate::pond_shore::layers_for(&w.layers, &g.river.shore, g.river.style)[0].unwrap();
+        let mid = main.points[main.points.len() / 2];
+        let (mw, size) = (w.mask.width, w.meta.size_m());
+        assert_eq!(mask[((1.0 - mid[1] / size) * mw as f32) as usize * mw + (mid[0] / size * mw as f32) as usize], bed);
+        let mut dry = g.clone();
+        dry.biomes[0].biome.streams = Some(0.0);
+        let out = run(&mut valley(&dry), &assets(&dry), &dry, &whole(&w), &Job::default()).unwrap();
+        assert!(out.rivers.is_empty() && out.river_modifier.is_none());
     }
 
     /// A biome made by the user, with a surface chosen from the project and nothing else.

@@ -75,7 +75,7 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
             let n = alive(&g.objects);
             if n > 0 { part(Kind::Objects, tf("The objects it placed ({0})", &[&n.to_string()]), true); }
             if !g.removed.is_empty() { part(Kind::Restore, tf("Put back the objects it removed ({0})", &[&g.removed.len().to_string()]), true); }
-            if g.modifier.is_some_and(|m| w.modifiers.iter().any(|x| x.id == m)) {
+            if [g.modifier, g.river_modifier].into_iter().flatten().any(|m| w.modifiers.iter().any(|x| x.id == m)) {
                 part(Kind::Terrain, t("Its change of the terrain"), true);
                 part(Kind::KeepTerrain, t("Keep the terrain as it is for good (written into the heightmap)"), false);
             }
@@ -105,7 +105,7 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
             let m = w.modifiers.iter().find(|m| m.id == *id)?;
             if let Some(r) = w.routes.iter().find(|r| r.modifier == Some(*id)) {
                 part(Kind::Owner, tf("Delete the route {0} too", &[&r.name]), false);
-            } else if let Some(g) = w.generators.iter().find(|g| g.modifier == Some(*id)) {
+            } else if let Some(g) = w.generators.iter().find(|g| g.modifier == Some(*id) || g.river_modifier == Some(*id)) {
                 part(Kind::Owner, tf("Delete the generator {0} too", &[&g.name]), false);
             } else if let Some(o) = m.attached.and_then(|a| w.objects.get(a)) {
                 let name = w.objects.model_path(o).rsplit('\\').next().unwrap_or("").to_string();
@@ -216,7 +216,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
         drop_gens.push(id);
         if all || plan.removes(Kind::Objects) { objects.extend(&g.objects); }
         if all || plan.removes(Kind::Restore) { restore.extend(g.removed.iter().cloned()); }
-        if let Some(m) = g.modifier.filter(|_| all || plan.removes(Kind::Terrain)) { drop_mods.push(m); }
+        if all || plan.removes(Kind::Terrain) { drop_mods.extend(g.modifier.into_iter().chain(g.river_modifier)); }
         if let Some(m) = g.mask_modifier.filter(|_| all || plan.removes(Kind::Surface)) { drop_masks.push(m); }
     };
     match &plan.target {
@@ -245,7 +245,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
                 if let Some(r) = w.routes.iter().find(|r| r.modifier == Some(*id)) {
                     drop_route = Some(r.id);
                     objects.extend(&r.objects);
-                } else if let Some(g) = w.generators.iter().find(|g| g.modifier == Some(*id)).map(|g| g.id) {
+                } else if let Some(g) = w.generators.iter().find(|g| g.modifier == Some(*id) || g.river_modifier == Some(*id)).map(|g| g.id) {
                     take_generator(w, g, true, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens);
                 } else if let Some(a) = w.modifiers.iter().find(|m| m.id == *id).and_then(|m| m.attached) {
                     objects.push(a);
@@ -320,6 +320,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     let drop_sats: Vec<u32> = gens_before.iter().filter(|g| drop_gens.contains(&g.id) && (!matches!(plan.target, Target::Generator(_)) || plan.removes(Kind::Satellite))).filter_map(|g| g.sat_modifier).collect();
     for g in &mut w.generators {
         if g.modifier.is_some_and(|m| drop_mods.contains(&m)) { g.modifier = None; }
+        if g.river_modifier.is_some_and(|m| drop_mods.contains(&m)) { g.river_modifier = None; }
         if g.mask_modifier.is_some_and(|m| drop_masks.contains(&m)) { g.mask_modifier = None; }
     }
     if let Some(id) = drop_route { w.routes.retain(|r| r.id != id); }

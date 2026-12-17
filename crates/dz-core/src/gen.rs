@@ -2898,7 +2898,7 @@ pub fn river_modifier(base: &Heightmap, id: u64, name: &str, line: &[[f32; 2]], 
     for p in &points {
         (x0, z0, x1, z1) = (x0.min(p[0]), z0.min(p[1]), x1.max(p[0]), z1.max(p[1]));
     }
-    Some((TerrainModifier { id, name: name.to_string(), enabled: true, x: (x0 + x1) * 0.5, z: (z0 + z1) * 0.5, yaw: 0.0, shape: ModShape::Line { points, heights, half_width: half - blend, gaps: Vec::new(), bank: None }, mode: ModMode::Flatten, target: None, amount: 0.0, falloff: blend, attached: None, follow: false }, surface))
+    Some((TerrainModifier { id, name: name.to_string(), enabled: true, x: (x0 + x1) * 0.5, z: (z0 + z1) * 0.5, yaw: 0.0, shape: ModShape::Line { points, heights, half_width: half - blend, gaps: Vec::new(), bank: None, channel: None }, mode: ModMode::Flatten, target: None, amount: 0.0, falloff: blend, attached: None, follow: false }, surface))
 }
 
 /// Water models along a river bed, at a fixed height so they do not follow the carved ground.
@@ -3454,7 +3454,7 @@ pub fn road_modifier(base: &Heightmap, id: u64, name: &str, center: &[[f32; 2]],
     let half_width = width * 0.5 + if grading.embankment { 0.0 } else { grading.shoulder };
     let ditch = if grading.ditch_depth > 0.0 { grading.ditch_width } else { 0.0 };
     let outside = if grading.embankment { grading.shoulder + ditch + grading.max_bank } else { falloff };
-    Some(TerrainModifier { id, name: name.to_string(), enabled: true, x: (x0 + x1) * 0.5, z: (z0 + z1) * 0.5, yaw: 0.0, shape: ModShape::Line { points, heights, half_width, gaps, bank }, mode: ModMode::Flatten, target: None, amount: grading.raise, falloff: outside, attached: None, follow: false })
+    Some(TerrainModifier { id, name: name.to_string(), enabled: true, x: (x0 + x1) * 0.5, z: (z0 + z1) * 0.5, yaw: 0.0, shape: ModShape::Line { points, heights, half_width, gaps, bank, channel: None }, mode: ModMode::Flatten, target: None, amount: grading.raise, falloff: outside, attached: None, follow: false })
 }
 
 /// Smooths heights along a line so a road sits on an even bed.

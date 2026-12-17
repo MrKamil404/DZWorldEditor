@@ -153,6 +153,10 @@ pub struct Biome {
     /// The look of their water; `None` goes by its satellite style.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pond_style: Option<crate::ponds::PondStyle>,
+    /// How wide its streams and rivers are against the width set in the generator; 0 for none,
+    /// `None` is 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub streams: Option<f32>,
 }
 
 impl Biome {
@@ -348,6 +352,11 @@ pub struct BiomeGen {
     /// Ponds and lakes, with the water models and basins of the Pond generator.
     pub water: bool,
     pub ponds: ponds::PondSettings,
+    /// Streams and rivers where water runs on the terrain, with the water models and beds of
+    /// the River generator. Off in generators made before there were any.
+    #[serde(default)]
+    pub streams: bool,
+    pub river: crate::library::RiverGen,
     pub climate: Climate,
     /// Every biome gets its share of the land, the coldest parts going to the coldest of them
     /// and so on. Without it only the climate decides and a biome may get nothing.
@@ -392,6 +401,8 @@ impl Default for BiomeGen {
             satellite: true,
             water: true,
             ponds: ponds::PondSettings::default(),
+            streams: true,
+            river: crate::library::RiverGen::default(),
             climate: Climate::default(),
             keep_shares: true,
             region_m: 1800.0,
@@ -416,6 +427,14 @@ impl Default for BiomeGen {
     }
 }
 
+/// The look of the water of the streams in a biome: frozen where its ponds are ice.
+pub fn river_style(g: &BiomeGen, biome: usize) -> crate::rivers::RiverStyle {
+    match ponds::style_for(g, biome) {
+        crate::ponds::PondStyle::SakhalIce => crate::rivers::RiverStyle::Still(crate::ponds::PondStyle::SakhalIce),
+        _ => g.river.style,
+    }
+}
+
 impl BiomeGen {
     /// A generator with one biome only, for a shape it is put on.
     pub fn only(biome: Biome) -> Self {
@@ -436,6 +455,8 @@ impl BiomeGen {
                 }
             }
         }
+        g.ponds.shore = g.ponds.shore.resolved(presets);
+        g.river.shore = g.river.shore.resolved(presets);
         g
     }
 
@@ -458,7 +479,11 @@ impl BiomeGen {
             let shore = &self.ponds.shore;
             let ponds = (self.water && shore.paint && e.biome.ponds.unwrap_or(1.0) > 0.0).then(|| crate::pond_shore::style_surfaces(ponds::style_for(self, i))).into_iter().flatten()
                 .zip([shore.bed.is_empty(), shore.shore.is_empty()]).filter(|(_, own)| *own).map(|(s, _)| s).collect::<Vec<_>>();
-            for s in ground.chain(floors).chain(ponds.iter()).filter(|s| !s.material.is_empty()) {
+            // And of its streams.
+            let shore = &self.river.shore;
+            let streams = (self.streams && shore.paint && e.biome.streams.unwrap_or(1.0) > 0.0).then(|| crate::pond_shore::style_surfaces(river_style(self, i))).into_iter().flatten()
+                .zip([shore.bed.is_empty(), shore.shore.is_empty()]).filter(|(_, own)| *own).map(|(s, _)| s).collect::<Vec<_>>();
+            for s in ground.chain(floors).chain(ponds.iter()).chain(streams.iter()).filter(|s| !s.material.is_empty()) {
                 if crate::world::find_surface(layers, &s.layer).is_some() || out.iter().any(|m| m.0.material.eq_ignore_ascii_case(&s.material)) {
                     continue;
                 }

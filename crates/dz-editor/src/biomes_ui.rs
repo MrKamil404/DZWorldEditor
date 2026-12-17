@@ -118,6 +118,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
         ui.checkbox(&mut g.rocks, t("Rocks and stones"));
         ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.satellite, t("Satellite image")));
         ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.water, t("Ponds and lakes")));
+        ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.streams, t("Streams and rivers")));
         if p.locked { ui.weak(t("A map of the game keeps its ground and satellite, so only the forests and rocks are made.")); }
     });
     group(ui, "biome_list", t("Biomes"), true, |ui| list(ui, g, cx, p));
@@ -150,6 +151,14 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
             });
             ui.weak(t("Each biome sets how many ponds it has and the look of their water in Edit the biome. The water is a model of the Pond generator, packed into the map by Build."));
             pond_shore_ui(ui, "biome_pond", &mut s.shore, cx, g.mask);
+        });
+    }
+    if g.streams && !p.locked {
+        group(ui, "biome_streams", t("Streams and rivers"), false, |ui| {
+            find_fields(ui, &mut g.river.find);
+            river_fields(ui, "biome_river", &mut g.river, false);
+            ui.weak(t("Streams run where water gathers on the terrain and widen as they go. Each biome sets how wide its streams are in Edit the biome, 0 for none."));
+            pond_shore_ui(ui, "biome_river", &mut g.river.shore, cx, g.mask);
         });
     }
     if g.forests {
@@ -288,6 +297,10 @@ fn biome_fields(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext
     let mut amount = b.ponds.unwrap_or(1.0);
     if hinted(ui, t("Ponds and lakes"), &mut amount, 0.0..=10.0, t("How many against the number set in the generator: 0 none, 2 twice as many.")) {
         b.ponds = Some(amount);
+    }
+    let mut amount = b.streams.unwrap_or(1.0);
+    if hinted(ui, t("Streams and rivers"), &mut amount, 0.0..=3.0, t("How wide against the width set in the generator: 0 none, 2 twice as wide.")) {
+        b.streams = Some(amount);
     }
     row(ui, &t("Water of the ponds"), |ui| {
         let usual = t("By the satellite style");
@@ -713,7 +726,7 @@ fn start(app: &mut App, id: u64, g: BiomeGen) {
     let mut input = input_of(w, &inst.target, &g);
     input.ground_locked = locked;
     input.work_drive = Some(root.clone());
-    if g.forests || g.rocks || g.water {
+    if g.forests || g.rocks || g.water || g.streams {
         input.keep_out = gen::KeepOut { roads: w.road_lines().into_iter().map(|r| r.line).collect(), buildings: buildings_of(w, &app.db), road_margin: 0.0, building_margin: 0.0 };
         input.existing = staying(w, inst, &takes, &polygons);
     }
@@ -722,6 +735,9 @@ fn start(app: &mut App, id: u64, g: BiomeGen) {
     }
     // The ground is painted on what lies under this generator's own earlier result.
     let mut lite = w.lite();
+    // Bridges and fords of the streams go into the generated roads.
+    if g.streams && !locked { lite.road_net = w.road_net.clone(); }
+    let roads_before = w.road_net.clone();
     let earlier = inst.mask_modifier.filter(|m| w.mask_mods.position(*m).is_some());
     if earlier.is_some() { lite.mask_mods = w.mask_mods.clone(); }
     let label = inst.name.clone();
@@ -735,7 +751,7 @@ fn start(app: &mut App, id: u64, g: BiomeGen) {
         let mut out = biomes::run::run(&mut lite, &assets, &g, &input, job)?;
         let (mw, mh) = (lite.mask.width, lite.mask.height);
         let tiles = under.zip(out.mask.take()).map(|(a, b)| dz_core::maskmod::diff_tiles(&a, &b, mw, mh, |_, _| false));
-        let made = Made { label, takes, polygons, models: model_list(&lite), out, tiles, size };
+        let made = Made { label, takes, polygons, models: model_list(&lite), out, tiles, size, roads_before };
         Ok(Box::new(move |a: &mut App| finish(a, id, made)) as Finish)
     });
 }
@@ -775,13 +791,15 @@ struct Made {
     tiles: Option<HashMap<dz_core::maskmod::Key, dz_core::maskmod::Tile>>,
     /// Pixels of the satellite image.
     size: Option<(usize, usize)>,
+    /// The generated roads before the run, which bridges and fords go into.
+    roads_before: dz_core::road_net::RoadNet,
 }
 
 /// Puts what a run made into the project, all as one step to undo.
 fn finish(app: &mut App, id: u64, made: Made) {
-    let Made { label, takes, polygons, models, out, tiles, size } = made;
+    let Made { label, takes, polygons, models, out, tiles, size, roads_before } = made;
     let Some(inst) = app.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)) else { return };
-    let (mask, known, dug) = (inst.mask_modifier, inst.sat_modifier, inst.modifier);
+    let (mask, known, dug, inst_river) = (inst.mask_modifier, inst.sat_modifier, inst.modifier, inst.river_modifier);
     let mut steps = 1;
     if !inst.removed.is_empty() || takes.trees || takes.rocks {
         swap_objects(app, id, &takes, &polygons, &[]);
@@ -798,7 +816,19 @@ fn finish(app: &mut App, id: u64, made: Made) {
         }
         None => {}
     }
-    if ponds > 0 {
+    let streams = out.rivers.len();
+    let had_bed = inst_river.is_some();
+    match out.river_modifier {
+        Some(m) => store_modifier_in(app, id, m, true),
+        None if had_bed => {
+            clear_modifier_in(app, id, true);
+            steps += 1;
+        }
+        None => {}
+    }
+    if let Some(g) = app.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) { g.courses = out.rivers; }
+    if let Some(net) = out.roads { store_roads(app, &label, roads_before, net, out.bridges); }
+    if ponds > 0 || streams > 0 {
         if let Some(d) = &app.doc { let _ = dz_core::ponds::sync_folder(&d.world, &app.settings.tools.work_drive); }
     }
     // A part that was switched off goes, with what an earlier run made of it.
@@ -827,7 +857,7 @@ fn finish(app: &mut App, id: u64, made: Made) {
     }
     // What was made can be seen now.
     app.biomes.show = false;
-    app.info(tf("{0}: {1} trees and bushes, {2} rocks and stones, {3} ponds and lakes", &[&label, &grouped(out.plants), &grouped(out.rocks), &grouped(ponds)]));
+    app.info(tf("{0}: {1} trees and bushes, {2} rocks and stones, {3} ponds and lakes, {4} streams and rivers", &[&label, &grouped(out.plants), &grouped(out.rocks), &grouped(ponds), &grouped(streams)]));
     if let Some(k) = out.thinned { app.warn(tf("The forests are {0}% as dense as their settings say, to stay under the most one generator can plant", &[&format!("{:.0}", k * 100.0)])); }
     if out.missing_textures > 0 { app.warn(crate::satellite::missing_textures(out.missing_textures)); }
     if !out.missing_models.is_empty() {

@@ -346,6 +346,12 @@ pub fn wetness(h: &Heightmap, sea: f32) -> Vec<f32> {
 /// where it joins. Lines shorter than `min_length` metres are left out. The heightmap is the
 /// one the wetness was worked out on.
 pub fn water_courses(h: &Heightmap, wet: &[f32], sea: f32, min_wetness: f32, min_length: f32) -> Vec<Vec<[f32; 2]>> {
+    water_courses_to_sea(h, wet, sea, min_wetness, min_length, false)
+}
+
+/// [`water_courses`]; with `to_sea` only those that reach the sea themselves or run into
+/// another that does, not those that end in a hollow or at the edge of the map.
+pub fn water_courses_to_sea(h: &Heightmap, wet: &[f32], sea: f32, min_wetness: f32, min_length: f32, to_sea: bool) -> Vec<Vec<[f32; 2]>> {
     let h = &drained(h, sea);
     let (cols, rows) = (h.cols, h.rows);
     let channel = |c: usize| wet[c] >= min_wetness && h.data[c] >= sea;
@@ -374,30 +380,57 @@ pub fn water_courses(h: &Heightmap, wet: &[f32], sea: f32, min_wetness: f32, min
             }
         }
     }
-    let mut taken = vec![false; cols * rows];
+    // The course each cell belongs to.
+    let mut taken = vec![u32::MAX; cols * rows];
+    // Where each course ends: in the sea, in another course, or nowhere.
+    enum End {
+        Sea,
+        Joins(usize),
+        Nowhere,
+    }
+    let mut all: Vec<(Vec<[f32; 2]>, End)> = Vec::new();
     // Heads first from the highest, so the longest course reaches a junction first.
     let mut heads: Vec<usize> = (0..cols * rows).filter(|c| channel(*c) && !fed[*c]).collect();
     heads.sort_by(|a, b| h.data[*b].total_cmp(&h.data[*a]));
     let at = |c: usize| [(c % cols) as f32 * h.cell, (c / cols) as f32 * h.cell];
-    let mut out = Vec::new();
     for head in heads {
+        let me = all.len() as u32;
         let mut line = vec![at(head)];
         let mut c = head;
-        taken[c] = true;
+        taken[c] = me;
+        let mut end = End::Nowhere;
         while let Some(n) = down[c].map(|n| n as usize) {
             line.push(at(n));
-            if taken[n] || h.data[n] < sea {
+            if h.data[n] < sea {
+                end = End::Sea;
                 break;
             }
-            taken[n] = true;
+            if taken[n] != u32::MAX {
+                end = End::Joins(taken[n] as usize);
+                break;
+            }
+            taken[n] = me;
             c = n;
         }
-        let length: f32 = line.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum();
-        if line.len() > 1 && length >= min_length {
-            out.push(simplify(&line, h.cell * 0.75));
-        }
+        all.push((line, end));
     }
-    out
+    // A course joins one found before it, so whether that one reaches the sea is known.
+    let mut reaches = vec![false; all.len()];
+    for (k, (_, end)) in all.iter().enumerate() {
+        reaches[k] = match end {
+            End::Sea => true,
+            End::Joins(o) => reaches[*o],
+            End::Nowhere => false,
+        };
+    }
+    all.into_iter()
+        .zip(reaches)
+        .filter(|((line, _), reaches)| {
+            let length: f32 = line.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum();
+            line.len() > 1 && length >= min_length && (*reaches || !to_sea)
+        })
+        .map(|((line, _), _)| simplify(&line, h.cell * 0.75))
+        .collect()
 }
 
 /// The line with the points left out that lie within `tolerance` of the line without them.

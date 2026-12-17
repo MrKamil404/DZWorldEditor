@@ -21449,11 +21449,6 @@
   "de": "Nach dem Satellitenstil",
   "ru": "По стилю спутника"
  },
- "{0}: {1} trees and bushes, {2} rocks and stones, {3} ponds and lakes": {
-  "pl": "{0}: {1} drzew i krzewów, {2} skał i kamieni, {3} stawów i jezior",
-  "de": "{0}: {1} Bäume und Büsche, {2} Felsen und Steine, {3} Teiche und Seen",
-  "ru": "{0}: {1} деревьев и кустов, {2} скал и камней, {3} прудов и озёр"
- },
  "Finding places for ponds": {
   "pl": "Szukanie miejsc na stawy",
   "de": "Plätze für Teiche suchen",
@@ -21538,5 +21533,145 @@
   "pl": "Kamienie i trzciny wzdłuż stawów",
   "de": "Steine und Schilf an den Teichen",
   "ru": "Камни и камыш вдоль прудов"
+ },
+ "Water mesh of its own": {
+  "pl": "Własna siatka wody",
+  "de": "Eigenes Wassernetz",
+  "ru": "Собственная сетка воды"
+ },
+ "{0}, still": {
+  "pl": "{0}, stojąca",
+  "de": "{0}, stehend",
+  "ru": "{0}, стоячая"
+ },
+ "Width of the water m": {
+  "pl": "Szerokość wody m",
+  "de": "Breite des Wassers m",
+  "ru": "Ширина воды м"
+ },
+ "Depth of the water m": {
+  "pl": "Głębokość wody m",
+  "de": "Tiefe des Wassers m",
+  "ru": "Глубина воды м"
+ },
+ "Water under the banks m": {
+  "pl": "Woda poniżej brzegów m",
+  "de": "Wasser unter den Ufern m",
+  "ru": "Вода ниже берегов м"
+ },
+ "Steepest bank °": {
+  "pl": "Najbardziej strome zbocze brzegu °",
+  "de": "Steilstes Ufer °",
+  "ru": "Самый крутой берег °"
+ },
+ "The water runs downhill and never rises. The models of the water are made for this river and packed into the map on Build.": {
+  "pl": "Woda płynie w dół i nigdy się nie podnosi. Modele wody powstają dla tej rzeki i trafiają do mapy przy Build.",
+  "de": "Das Wasser fließt bergab und steigt nie. Die Wassermodelle werden für diesen Fluss erstellt und beim Build in die Karte gepackt.",
+  "ru": "Вода течёт вниз и никогда не поднимается. Модели воды создаются для этой реки и упаковываются в карту при сборке (Build)."
+ },
+ "Chernarus river (flowing)": {
+  "pl": "Rzeka Chernarus (płynąca)",
+  "de": "Chernarus-Fluss (fließend)",
+  "ru": "Река Чернаруси (текущая)"
+ },
+ "Chernarus stream (flowing)": {
+  "pl": "Strumień Chernarus (płynący)",
+  "de": "Chernarus-Bach (fließend)",
+  "ru": "Ручей Чернаруси (текущий)"
+ },
+ "Streams found on the terrain": {
+  "pl": "Strumienie znalezione w terenie",
+  "de": "Im Gelände gefundene Bäche",
+  "ru": "Ручьи, найденные на местности"
+ },
+ "On an area or the whole map the generator finds where water runs and lays a stream there. On a line it follows the line.": {
+  "pl": "Na obszarze albo całej mapie generator szuka, którędy spływa woda, i tam prowadzi strumień. Na linii idzie wzdłuż linii.",
+  "de": "Auf einer Fläche oder der ganzen Karte sucht der Generator, wo Wasser fließt, und legt dort einen Bach an. Auf einer Linie folgt er der Linie.",
+  "ru": "На области или всей карте генератор находит, где стекает вода, и прокладывает там ручей. На линии он следует линии."
+ },
+ "Wetness where a stream begins": {
+  "pl": "Wilgotność, przy której zaczyna się strumień",
+  "de": "Nässe, bei der ein Bach beginnt",
+  "ru": "Влажность, с которой начинается ручей"
+ },
+ "Shortest stream m": {
+  "pl": "Najkrótszy strumień m",
+  "de": "Kürzester Bach m",
+  "ru": "Самый короткий ручей м"
+ },
+ "Width where it begins": {
+  "pl": "Szerokość u źródła",
+  "de": "Breite an der Quelle",
+  "ru": "Ширина у истока"
+ },
+ "Finding where water runs": {
+  "pl": "Szukanie, którędy spływa woda",
+  "de": "Suche, wo das Wasser fließt",
+  "ru": "Поиск путей стока воды"
+ },
+ "Stones and reeds along the streams": {
+  "pl": "Kamienie i trzciny wzdłuż strumieni",
+  "de": "Steine und Schilf an den Bächen",
+  "ru": "Камни и камыш вдоль ручьёв"
+ },
+ "Making the water of the streams": {
+  "pl": "Tworzenie wody strumieni",
+  "de": "Wasser der Bäche wird erstellt",
+  "ru": "Создание воды ручьёв"
+ },
+ "Streams and rivers": {
+  "pl": "Strumienie i rzeki",
+  "de": "Bäche und Flüsse",
+  "ru": "Ручьи и реки"
+ },
+ "Streams run where water gathers on the terrain and widen as they go. Each biome sets how wide its streams are in Edit the biome, 0 for none.": {
+  "pl": "Strumienie płyną tam, gdzie w terenie zbiera się woda, i rozszerzają się w dół biegu. Każdy biom ustala szerokość swoich strumieni w Edytuj biom, 0 oznacza brak.",
+  "de": "Bäche fließen dort, wo sich im Gelände Wasser sammelt, und werden flussabwärts breiter. Jedes Biom legt unter Biom bearbeiten fest, wie breit seine Bäche sind, 0 für keine.",
+  "ru": "Ручьи текут там, где на местности собирается вода, и расширяются вниз по течению. Каждый биом задаёт ширину своих ручьёв в «Изменить биом», 0 — без ручьёв."
+ },
+ "How wide against the width set in the generator: 0 none, 2 twice as wide.": {
+  "pl": "Jak szerokie względem szerokości ustawionej w generatorze: 0 brak, 2 dwa razy szersze.",
+  "de": "Wie breit im Vergleich zur Breite im Generator: 0 keine, 2 doppelt so breit.",
+  "ru": "Ширина относительно заданной в генераторе: 0 — нет, 2 — вдвое шире."
+ },
+ "{0}: {1} trees and bushes, {2} rocks and stones, {3} ponds and lakes, {4} streams and rivers": {
+  "pl": "{0}: {1} drzew i krzewów, {2} skał i kamieni, {3} stawów i jezior, {4} strumieni i rzek",
+  "de": "{0}: {1} Bäume und Büsche, {2} Felsen und Steine, {3} Teiche und Seen, {4} Bäche und Flüsse",
+  "ru": "{0}: {1} деревьев и кустов, {2} скал и камней, {3} прудов и озёр, {4} ручьёв и рек"
+ },
+ "Where it crosses a road": {
+  "pl": "Tam, gdzie przecina drogę",
+  "de": "Wo es eine Straße kreuzt",
+  "ru": "Где пересекает дорогу"
+ },
+ "Bridges and fords on generated roads": {
+  "pl": "Mosty i brody na generowanych drogach",
+  "de": "Brücken und Furten auf erzeugten Straßen",
+  "ru": "Мосты и броды на сгенерированных дорогах"
+ },
+ "Bridge where the water is wider than m": {
+  "pl": "Most, gdy woda jest szersza niż m",
+  "de": "Brücke, wenn das Wasser breiter ist als m",
+  "ru": "Мост, если вода шире чем м"
+ },
+ "Where the water crosses a road of the road network, the road runs over a bridge, or through a ford where the water is narrower: there it follows the ground and the banks are gentle. Bridges and fords stay part of the road and can be changed there.": {
+  "pl": "Tam, gdzie woda przecina drogę z sieci dróg, droga idzie mostem, a przy węższej wodzie przez bród: tam biegnie po terenie, a brzegi są łagodne. Mosty i brody zostają częścią drogi i można je tam zmienić.",
+  "de": "Wo das Wasser eine Straße des Straßennetzes kreuzt, führt die Straße über eine Brücke oder, bei schmalerem Wasser, durch eine Furt: dort folgt sie dem Gelände und die Ufer sind flach. Brücken und Furten bleiben Teil der Straße und lassen sich dort ändern.",
+  "ru": "Где вода пересекает дорогу из сети дорог, дорога идёт по мосту, а при более узкой воде — через брод: там она идёт по земле, а берега пологие. Мосты и броды остаются частью дороги, и их можно там изменить."
+ },
+ "The roads were changed while the generator ran, so no bridges or fords were made. Run it again.": {
+  "pl": "Drogi zmieniły się w trakcie pracy generatora, więc nie powstały mosty ani brody. Uruchom go ponownie.",
+  "de": "Die Straßen wurden geändert, während der Generator lief, daher wurden keine Brücken oder Furten angelegt. Starte ihn erneut.",
+  "ru": "Дороги изменились во время работы генератора, поэтому мосты и броды не созданы. Запустите его снова."
+ },
+ "{0}: {1} bridges, and fords where streams cross the roads": {
+  "pl": "{0}: mostów: {1}, oraz brody tam, gdzie strumienie przecinają drogi",
+  "de": "{0}: {1} Brücken und Furten, wo Bäche die Straßen kreuzen",
+  "ru": "{0}: мостов: {1}, и броды там, где ручьи пересекают дороги"
+ },
+ "Uneven width": {
+  "pl": "Nierówna szerokość",
+  "de": "Ungleichmäßige Breite",
+  "ru": "Неровная ширина"
  }
 }

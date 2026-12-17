@@ -43,6 +43,7 @@ pub mod pbo;
 pub mod pictures;
 pub mod ponds;
 pub mod plant_ground;
+pub mod rivers;
 pub mod pond_shore;
 pub mod maskmod;
 pub mod mesh_simplify;

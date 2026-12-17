@@ -99,9 +99,9 @@ Generators are in the Content Browser at the bottom of the window. Drop one on a
 
 | Generators | |
 | --- | --- |
-| Whole landscape | Biomes: ground, forests, rocks, ponds and lakes, and satellite by climate or by shape |
+| Whole landscape | Biomes: ground, forests, rocks, ponds and lakes, streams and rivers, and satellite by climate or by shape |
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchards, vineyards, tree alleys, area and line scatter |
-| Water | Rivers from the game's straight and bend models, ponds and lakes that dig their own basins, wetlands and marshes |
+| Water | Rivers and streams with water of their own, along a line or found on the terrain, with a bed, banks, bridges and fords; ponds and lakes that dig their own basins; wetlands and marshes |
 | Settlements and lines | Settlement, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
 | Terrain | Terrain shape (including volcanic island, fjords, sand desert and karst), hydraulic and thermal erosion, terraces, terrain along a line |
 | Surfaces and clean-up | Rule-based surface painting (with biome presets), removing objects by category or name |

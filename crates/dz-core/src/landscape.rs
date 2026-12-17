@@ -1847,6 +1847,7 @@ pub fn trench_modifier(
             half_width: (g.width * 0.5).max(0.5),
             gaps: Vec::new(),
             bank: None,
+            channel: None,
         },
         mode: crate::world::ModMode::Offset,
         target: None,
