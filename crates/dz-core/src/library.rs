@@ -36,20 +36,50 @@ pub struct ForestGen {
     pub avoid_roads: Option<f32>,
     /// Margin from buildings in metres, when they are avoided.
     pub avoid_buildings: Option<f32>,
-    /// A surface painted under the trees, as a mask modifier.
-    #[serde(default)]
+    /// A surface painted under the trees, as a mask modifier. A generator saved before it came
+    /// keeps its forests as they were.
+    #[serde(default = "ForestGround::as_before")]
     pub ground: ForestGround,
 }
 
 /// The surface a forest generator paints under its trees. A species with a layer of its own in
-/// the forest project takes that one.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+/// the forest project takes that one, then a model with one chosen in the asset browser.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct ForestGround {
     pub enabled: bool,
     /// Name of the surface layer for species without one of their own.
     pub surface: String,
     pub stamp: crate::maskmod::StampSettings,
+    /// Trees of a forest without a surface of their own get the forest floor they have in the
+    /// vanilla maps ([`crate::plant_ground`]) before `surface`. Off in generators saved before
+    /// it came (the field is missing), so their forests stay as they were; on in new ones.
+    #[serde(default)]
+    pub by_kind: bool,
+}
+
+impl Default for ForestGround {
+    fn default() -> Self {
+        Self { enabled: false, surface: String::new(), stamp: Default::default(), by_kind: true }
+    }
+}
+
+impl ForestGround {
+    /// What a generator saved before the surface under trees came has: none of it.
+    pub fn as_before() -> Self {
+        Self { by_kind: false, ..Default::default() }
+    }
+
+    /// The surface layer under trees of `model`: the layer of its species in the forest project
+    /// (`species`), else the one chosen for the model in the library, else, with `by_kind`, its
+    /// forest floor, else the surface of the generator.
+    pub fn layer_for(&self, layers: &[crate::world::SurfaceLayer], library: &Library, species: Option<&str>, model: &str) -> Option<usize> {
+        let find = |s: &str| crate::world::find_surface(layers, s);
+        species.and_then(find)
+            .or_else(|| library.surface_of(model).and_then(find))
+            .or_else(|| if self.by_kind { crate::plant_ground::floor_layer(layers, model) } else { None })
+            .or_else(|| find(&self.surface))
+    }
 }
 
 impl Default for ForestGen {
@@ -858,6 +888,10 @@ pub struct Library {
     /// Surface layer painted under a model, by model path (see `model_key`). Trees take it as
     /// the colour of the mask under them, as species do in a DayZ Forests project.
     pub model_surfaces: std::collections::BTreeMap<String, String>,
+    /// The user was asked whether trees of a forest with a surface of their own in
+    /// `model_surfaces` keep it or take the floor of their kind ([`crate::plant_ground`]).
+    #[serde(default)]
+    pub plant_floors_asked: bool,
     /// Folders of the asset browser made by the user.
     pub asset_folders: Vec<AssetFolder>,
     /// Folders of the library's generators and presets, named as paths with `/`. Those inside
@@ -1308,6 +1342,11 @@ impl Library {
     /// The surface layer assigned to a model, if any.
     pub fn surface_of(&self, model: &str) -> Option<&str> {
         self.model_surfaces.get(&model_key(model)).map(String::as_str).filter(|s| !s.is_empty())
+    }
+    /// Models with a surface of the user's own that are trees of a forest, which have a floor of
+    /// their kind otherwise.
+    pub fn surfaced_forest_trees(&self) -> Vec<String> {
+        self.model_surfaces.keys().filter(|m| crate::plant_ground::floor_of(m).is_some()).cloned().collect()
     }
     /// Assigns a surface layer to a model, or takes it away with `None`.
     pub fn set_surface(&mut self, model: &str, surface: Option<&str>) {
@@ -2401,6 +2440,34 @@ mod tests {
         assert!(l.model_surfaces.is_empty());
     }
     use super::*;
+
+    /// Forest generators saved before trees got their floor by kind keep their forests: without
+    /// a ground, or with one without `by_kind`, nothing changes; new generators have it.
+    #[test]
+    fn old_forest_generators_keep_the_surface_under_their_trees() {
+        let old: ForestGen = serde_json::from_str("{}").unwrap();
+        assert!(!old.ground.enabled && !old.ground.by_kind);
+        let old: ForestGen = serde_json::from_str(r#"{"ground":{"enabled":true,"surface":"grass1"}}"#).unwrap();
+        assert!(old.ground.enabled && !old.ground.by_kind && old.ground.surface == "grass1");
+        assert!(ForestGen::default().ground.by_kind);
+        let back: ForestGen = serde_json::from_str(&serde_json::to_string(&ForestGen::default()).unwrap()).unwrap();
+        assert!(back.ground.by_kind);
+    }
+
+    #[test]
+    fn forest_ground_takes_species_then_library_then_kind_then_its_own() {
+        let l = |name: &str, stem: &str| crate::world::SurfaceLayer { name: name.into(), texture: format!(r"dz\surfaces\data\terrain\{stem}_ca.paa"), material: String::new(), color: [0; 3] };
+        let layers = vec![l("grass", "cp_grass"), l("spruce", "cp_conifer_common2"), l("dirt", "cp_dirt")];
+        let mut lib = Library::default();
+        let g = ForestGround { enabled: true, surface: "grass".into(), ..Default::default() };
+        let spruce = r"dz\plants\tree\t_piceaabies_3f.p3d";
+        assert_eq!(g.layer_for(&layers, &lib, None, spruce), Some(1));
+        assert_eq!(g.layer_for(&layers, &lib, None, r"dz\plants\tree\t_piceaabies_1s.p3d"), Some(0));
+        assert_eq!(ForestGround { by_kind: false, ..g.clone() }.layer_for(&layers, &lib, None, spruce), Some(0));
+        lib.set_surface(spruce, Some(r"dz\surfaces\data\terrain\cp_dirt_ca.paa"));
+        assert_eq!(g.layer_for(&layers, &lib, None, spruce), Some(2));
+        assert_eq!(g.layer_for(&layers, &lib, Some("grass"), spruce), Some(0));
+    }
 
     #[test]
     fn library_round_trips_through_a_file() {

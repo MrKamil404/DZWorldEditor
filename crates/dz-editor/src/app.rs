@@ -905,7 +905,33 @@ impl App {
         };
         app.rescan_assets();
         app.scan_roads();
+        app.ask_about_plant_floors();
         app
+    }
+
+    /// Once: a user who chose surfaces under trees of a forest before those trees had the floor
+    /// of their kind decides whether to keep the choices or take the floors. Nothing changes
+    /// without a yes.
+    fn ask_about_plant_floors(&mut self) {
+        if self.library.plant_floors_asked {
+            return;
+        }
+        self.library.plant_floors_asked = true;
+        self.lib_dirty = true;
+        let n = self.library.surfaced_forest_trees().len();
+        if n == 0 {
+            return;
+        }
+        self.dialog = Dialog::Confirm {
+            text: tf("Trees of a forest now get the floor they stand on in the vanilla maps, such as needles under spruce. You chose a surface of your own for {0} of these trees in the asset browser. Replace your choices with the floors of their kind? No keeps yours.", &[&n.to_string()]),
+            action: |a| {
+                for m in a.library.surfaced_forest_trees() {
+                    a.library.model_surfaces.remove(&m);
+                }
+                a.lib_dirty = true;
+                a.info(t("Trees of a forest take the floor of their kind"));
+            },
+        };
     }
 
     pub fn info(&mut self, text: impl Into<String>) {

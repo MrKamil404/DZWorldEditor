@@ -429,6 +429,11 @@
   "pl": "Dodaj warstwę z tekstury...",
   "ru": "Добавить слой с текстурой..."
  },
+ "Add a layer with that surface, or choose a surface below for them.": {
+  "de": "Füge eine Ebene mit dieser Oberfläche hinzu oder wähle unten eine Oberfläche für sie.",
+  "pl": "Dodaj warstwę z tą powierzchnią albo wybierz dla nich powierzchnię poniżej.",
+  "ru": "Добавьте слой с этой поверхностью или выберите для них поверхность ниже."
+ },
  "Add a scene from the camera": {
   "de": "Szene von der Kamera hinzufügen",
   "pl": "Dodaj scenę z kamery",
@@ -1573,6 +1578,11 @@
   "de": "Dateien mit höchstens so vielen Objekten: dzwe_objects_01, dzwe_objects_02...",
   "pl": "Pliki z najwyżej tyloma obiektami każdy: dzwe_objects_01, dzwe_objects_02...",
   "ru": "Файлы не более чем с этим числом объектов: dzwe_objects_01, dzwe_objects_02..."
+ },
+ "Forest floor by kind of tree": {
+  "de": "Waldboden nach Baumart",
+  "pl": "Podłoże lasu według rodzaju drzewa",
+  "ru": "Лесная подстилка по виду дерева"
  },
  "Free software under the GNU GPL version 3, with no warranty.": {
   "de": "Freie Software unter der GNU GPL Version 3, ohne Gewährleistung.",
@@ -6364,6 +6374,11 @@
   "pl": "Nowy projekt na mapie gry",
   "ru": "Новый проект на карте игры"
  },
+ "No layer for the floor of some trees: {0}": {
+  "de": "Keine Ebene für den Boden mancher Bäume: {0}",
+  "pl": "Brak warstwy dla podłoża części drzew: {0}",
+  "ru": "Нет слоя для подстилки некоторых деревьев: {0}"
+ },
  "No matching shortcuts.": {
   "de": "Keine passenden Tastenkürzel.",
   "pl": "Brak pasujących skrótów.",
@@ -6654,6 +6669,11 @@
   "pl": "Serwer stawia obiekty przez Object Spawner gry, z pliku {0} wpisanego do cfggameplay.json. Tym sposobem nie da się ukryć obiektów gry.",
   "ru": "Сервер ставит объекты через Object Spawner игры из файла {0}, указанного в cfggameplay.json. Так скрыть объекты игры нельзя."
  },
+ "The surface above goes under the trees without a floor of their own.": {
+  "de": "Die Oberfläche oben kommt unter die Bäume ohne eigenen Boden.",
+  "pl": "Powierzchnia powyżej trafia pod drzewa bez własnego podłoża.",
+  "ru": "Поверхность выше кладётся под деревья без своей подстилки."
+ },
  "This generator only changes the ground or its surfaces, which a map of the game keeps as the game has them.": {
   "de": "Dieser Generator ändert nur das Gelände oder seine Oberflächen, und eine Karte des Spiels behält sie so, wie das Spiel sie hat.",
   "pl": "Ten generator zmienia tylko teren albo jego powierzchnie, a mapa gry zachowuje je takie, jakie ma gra.",
@@ -6678,6 +6698,21 @@
   "de": "Kacheln über dem Limit",
   "pl": "Kafelki ponad limit",
   "ru": "Тайлы сверх лимита"
+ },
+ "Trees of a forest get the floor they stand on in the vanilla maps: needles under spruce, pine and larch, leaves under beech, oak and birch. Lone trees and bushes get the surface below.": {
+  "de": "Waldbäume bekommen den Boden, auf dem sie in den Vanilla-Karten stehen: Nadeln unter Fichte, Kiefer und Lärche, Laub unter Buche, Eiche und Birke. Einzelne Bäume und Büsche bekommen die Oberfläche darunter.",
+  "pl": "Drzewa leśne dostają podłoże, na którym stoją na mapach vanilla: igliwie pod świerkiem, sosną i modrzewiem, liście pod bukiem, dębem i brzozą. Pojedyncze drzewa i krzaki dostają powierzchnię poniżej.",
+  "ru": "Лесные деревья получают подстилку, на которой стоят на ванильных картах: хвою под елью, сосной и лиственницей, листву под буком, дубом и берёзой. Одиночные деревья и кусты получают поверхность ниже."
+ },
+ "Trees of a forest now get the floor they stand on in the vanilla maps, such as needles under spruce. You chose a surface of your own for {0} of these trees in the asset browser. Replace your choices with the floors of their kind? No keeps yours.": {
+  "de": "Waldbäume bekommen jetzt den Boden, auf dem sie in den Vanilla-Karten stehen, etwa Nadeln unter Fichten. Du hast im Asset-Browser für {0} dieser Bäume eine eigene Oberfläche gewählt. Deine Wahl durch den Boden ihrer Art ersetzen? Nein behält deine.",
+  "pl": "Drzewa leśne dostają teraz podłoże, na którym stoją na mapach vanilla, np. igliwie pod świerkiem. W przeglądarce zasobów masz własną powierzchnię dla {0} takich drzew. Zastąpić Twoje wybory podłożem według rodzaju drzewa? Nie zostawia Twoje.",
+  "ru": "Лесные деревья теперь получают подстилку, на которой стоят на ванильных картах, например хвою под елью. В браузере ресурсов вы выбрали свою поверхность для {0} таких деревьев. Заменить ваш выбор подстилкой по виду дерева? «Нет» сохранит ваш."
+ },
+ "Trees of a forest take the floor of their kind": {
+  "de": "Waldbäume nehmen den Boden ihrer Art",
+  "pl": "Drzewa leśne biorą podłoże według swojego rodzaju",
+  "ru": "Лесные деревья берут подстилку по своему виду"
  },
  "Turn it off so the generator Snow on buildings puts no snow on the objects of this layer. They still keep snow off what is under them.": {
   "de": "Ausschalten, damit der Generator Schnee auf Gebäuden keinen Schnee auf die Objekte dieser Ebene legt. Was unter ihnen ist, halten sie trotzdem schneefrei.",
@@ -7963,6 +7998,11 @@
   "de": "Wandelt den glatten Spline in normale bearbeitbare Punkte um.",
   "pl": "Zamienia gładki spline w zwykłe edytowalne wierzchołki.",
   "ru": "Преобразует гладкий сплайн в обычные редактируемые вершины."
+ },
+ "{0} (automatic)": {
+  "de": "{0} (automatisch)",
+  "pl": "{0} (automatycznie)",
+  "ru": "{0} (автоматически)"
  },
  "{0} (not in this project)": {
   "de": "{0} (nicht in diesem Projekt)",

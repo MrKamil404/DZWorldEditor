@@ -110,7 +110,8 @@ pub fn stamp_under_objects(app: &mut App) {
     let w = &d.world;
     let tool = &app.mask_tool;
     let fallback = (tool.surface < w.layers.len()).then_some(tool.surface as u8);
-    if fallback.is_none() && !(tool.own_surfaces && !app.library.model_surfaces.is_empty()) {
+    // With surfaces of their own, trees of a forest have their forest floor at least.
+    if fallback.is_none() && !(tool.own_surfaces && (tool.plants || !app.library.model_surfaces.is_empty())) {
         app.warn(t("Choose a surface first"));
         return;
     }
@@ -130,7 +131,11 @@ pub fn stamp_under_objects(app: &mut App) {
         if (road && !tool.roads) || (plant && !tool.plants) || (!road && !plant && !tool.buildings) {
             return;
         }
-        let own = if tool.own_surfaces { library.surface_of(path).and_then(index) } else { None };
+        let own = if tool.own_surfaces {
+            library.surface_of(path).and_then(index).or_else(|| if plant { dz_core::plant_ground::floor_layer(&w.layers, path).map(|i| i as u8) } else { None })
+        } else {
+            None
+        };
         let Some(surface) = own.or(fallback) else { return };
         // A road part takes the surface over all of it, as a building with its footprint filled.
         let footprint = (!plant && (tool.footprint || road) && !geometry).then(|| app.db.get(path)).filter(|i| i.known).map(|i| {
@@ -216,15 +221,13 @@ pub fn stamp_under_objects(app: &mut App) {
     });
 }
 
-/// Stamps for the trees a forest generator placed. A species with a layer of its own in the
-/// forest project takes that surface, then a model with one assigned in the asset browser,
-/// and the others the one chosen for the generator.
+/// Stamps for the trees a forest generator placed, each on the surface
+/// [`dz_core::library::ForestGround::layer_for`] gives its model.
 pub fn forest_stamps(world: &dz_core::world::World, library: &dz_core::library::Library, models: &[String], objects: &[dz_core::objects::Obj], ground: &dz_core::library::ForestGround, species_layers: &HashMap<String, String>) -> Vec<Stamp> {
-    let index = |name: &str| world.layer_index(name).map(|i| i as u8);
-    let fallback = index(&ground.surface);
     let per_model: Vec<Option<u8>> = models.iter().map(|path| {
         let stem = path.rsplit(['\\', '/']).next().unwrap_or(path).trim_end_matches(".p3d");
-        species_layers.get(&forest_core::preset::ForestProject::layer_key(stem)).and_then(|l| index(l)).or_else(|| library.surface_of(path).and_then(index)).or(fallback)
+        let species = species_layers.get(&forest_core::preset::ForestProject::layer_key(stem)).map(String::as_str);
+        ground.layer_for(&world.layers, library, species, path).map(|i| i as u8)
     }).collect();
     objects.iter().filter_map(|o| Some(Stamp { x: o.x, z: o.z, surface: per_model.get(o.model as usize).copied().flatten()?, scale: o.scale, footprint: None, geometry: None, area: None })).collect()
 }

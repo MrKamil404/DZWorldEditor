@@ -538,6 +538,22 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             group(ui, "ground", ground, false, |ui| {
                 ui.checkbox(&mut g.ground.enabled, t("Paint the ground under the trees")).on_hover_text(t("Kept as a mask modifier of this generator: running it again repaints it, deleting it brings the mask back."));
                 ui.add_enabled_ui(g.ground.enabled, |ui| {
+                    ui.checkbox(&mut g.ground.by_kind, t("Forest floor by kind of tree")).on_hover_text(t("Trees of a forest get the floor they stand on in the vanilla maps: needles under spruce, pine and larch, leaves under beech, oak and birch. Lone trees and bushes get the surface below."));
+                    if g.ground.by_kind {
+                        // Floors of the trees of the forest that the project has no layer for.
+                        let mut missing: Vec<String> = Vec::new();
+                        for sp in &g.project.species {
+                            if let Some(s) = dz_core::plant_ground::floor_of(&sp.model) {
+                                if dz_core::biomes::match_layer(&cx.surface_layers, &s, &[], false).is_none() {
+                                    let stem = dz_core::surfaces::layer_stem(&s.material);
+                                    if !missing.contains(&stem) { missing.push(stem); }
+                                }
+                            }
+                        }
+                        if !missing.is_empty() {
+                            ui.label(egui::RichText::new(tf("No layer for the floor of some trees: {0}", &[&missing.join(", ")])).small().color(crate::theme::pal().warn)).on_hover_text(t("Add a layer with that surface, or choose a surface below for them."));
+                        }
+                    }
                     row(ui, &t("Surface"), |ui| {
                         let w = ui.available_width();
                         crate::theme::surface_pick(ui, "ground_surface", &mut g.ground.surface, Some((String::new(), t("(none)"))), &cx.layers, &cx.layer_pics, |_, n| n.to_string(), w);
@@ -545,6 +561,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     let own = g.project.species_layers.len();
                     if own > 0 { ui.weak(tf("{0} species have a surface of their own in the forest project and keep it", &[&own.to_string()])); }
                     ui.weak(t("Models with a surface assigned in the asset browser get that one."));
+                    if g.ground.by_kind { ui.weak(t("The surface above goes under the trees without a floor of their own.")); }
                     crate::maskmods::stamp_ui(ui, &mut g.ground.stamp, "ground_shape", false);
                 });
             });

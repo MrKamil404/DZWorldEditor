@@ -839,6 +839,11 @@ fn look_of(app: &mut App, ctx: &egui::Context, pick: &Pick, layers: &[SurfaceLay
             if let Some(s) = app.library.surface_of(m) {
                 surface = Some(find_surface(layers, s).map_or(Color32::GRAY, |i| { let c = layers[i].color; Color32::from_rgb(c[0], c[1], c[2]) }));
                 tooltip = format!("{m}\n{}", tf("Surface under it: {0}", &[&surface_label(layers, s)]));
+            } else if let Some(i) = dz_core::plant_ground::floor_layer(layers, m) {
+                // A tree of a forest has the floor it stands on in the vanilla maps.
+                let c = layers[i].color;
+                surface = Some(Color32::from_rgb(c[0], c[1], c[2]));
+                tooltip = format!("{m}\n{}", tf("Surface under it: {0}", &[&tf("{0} (automatic)", &[&layers[i].name])]));
             } else {
                 tooltip = m.clone();
             }
@@ -2679,10 +2684,18 @@ fn surface_row(app: &App, ui: &mut egui::Ui, models: &[String], layers: &[Surfac
     let current: Vec<Option<&str>> = models.iter().map(|m| app.library.surface_of(m)).collect();
     let key = |s: Option<&str>| s.map(|s| find_surface(layers, s).map_or_else(|| s.to_ascii_lowercase(), |i| i.to_string()));
     let same = current.windows(2).all(|w| key(w[0]) == key(w[1]));
+    // Trees of a forest without one of their own have the floor of their kind.
+    let auto: Vec<Option<String>> = models.iter().map(|m| dz_core::plant_ground::floor_of(m).map(|s| match dz_core::biomes::match_layer(layers, &s, &[], false) {
+        Some(i) => layers[i].name.clone(),
+        None => tf("{0} (not in this project)", &[&dz_core::surfaces::layer_stem(&s.material)]),
+    })).collect();
     let shown = match (same, current.first().copied().flatten()) {
         (false, _) => t("(several)"),
         (true, Some(s)) => surface_label(layers, s),
-        (true, None) => t("(none)"),
+        (true, None) => match auto.first().cloned().flatten() {
+            Some(a) if auto.iter().all(|x| x.as_ref() == Some(&a)) => tf("{0} (automatic)", &[&a]),
+            _ => t("(none)"),
+        },
     };
     theme::row(ui, &t("Surface under it"), |ui| {
         ui.menu_button(shown, |ui| {
