@@ -735,6 +735,9 @@ fn start(app: &mut App, id: u64, g: BiomeGen) {
     }
     // The ground is painted on what lies under this generator's own earlier result.
     let mut lite = w.lite();
+    // Bridges and fords of the streams go into the generated roads.
+    if g.streams && !locked { lite.road_net = w.road_net.clone(); }
+    let roads_before = w.road_net.clone();
     let earlier = inst.mask_modifier.filter(|m| w.mask_mods.position(*m).is_some());
     if earlier.is_some() { lite.mask_mods = w.mask_mods.clone(); }
     let label = inst.name.clone();
@@ -748,7 +751,7 @@ fn start(app: &mut App, id: u64, g: BiomeGen) {
         let mut out = biomes::run::run(&mut lite, &assets, &g, &input, job)?;
         let (mw, mh) = (lite.mask.width, lite.mask.height);
         let tiles = under.zip(out.mask.take()).map(|(a, b)| dz_core::maskmod::diff_tiles(&a, &b, mw, mh, |_, _| false));
-        let made = Made { label, takes, polygons, models: model_list(&lite), out, tiles, size };
+        let made = Made { label, takes, polygons, models: model_list(&lite), out, tiles, size, roads_before };
         Ok(Box::new(move |a: &mut App| finish(a, id, made)) as Finish)
     });
 }
@@ -788,11 +791,13 @@ struct Made {
     tiles: Option<HashMap<dz_core::maskmod::Key, dz_core::maskmod::Tile>>,
     /// Pixels of the satellite image.
     size: Option<(usize, usize)>,
+    /// The generated roads before the run, which bridges and fords go into.
+    roads_before: dz_core::road_net::RoadNet,
 }
 
 /// Puts what a run made into the project, all as one step to undo.
 fn finish(app: &mut App, id: u64, made: Made) {
-    let Made { label, takes, polygons, models, out, tiles, size } = made;
+    let Made { label, takes, polygons, models, out, tiles, size, roads_before } = made;
     let Some(inst) = app.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)) else { return };
     let (mask, known, dug, inst_river) = (inst.mask_modifier, inst.sat_modifier, inst.modifier, inst.river_modifier);
     let mut steps = 1;
@@ -822,6 +827,7 @@ fn finish(app: &mut App, id: u64, made: Made) {
         None => {}
     }
     if let Some(g) = app.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) { g.courses = out.rivers; }
+    if let Some(net) = out.roads { store_roads(app, &label, roads_before, net, out.bridges); }
     if ponds > 0 || streams > 0 {
         if let Some(d) = &app.doc { let _ = dz_core::ponds::sync_folder(&d.world, &app.settings.tools.work_drive); }
     }

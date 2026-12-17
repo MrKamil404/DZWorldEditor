@@ -157,6 +157,12 @@ Some generators with their settings in the Details, as they stand on a real map:
   starts narrow (**Width where it begins**) and widens as it gathers water. A stream that runs into
   another meets its water. Only streams that reach the sea, or run into one that does, are made:
   water that would end in a hollow or at the edge of the map is left out.
+  Under **Where it crosses a road**, a road of the road network that the water crosses is put on a
+  bridge from bank to bank (wooden, unless you choose another kind) where the water is wider than
+  **Bridge where the water is wider than m**, and through a ford where it is narrower: there the
+  road follows the ground, the banks are gentle and the water shallow, so you can drive through.
+  Bridges and fords become part of the road, so you can change or remove them on the road. Roads
+  drawn as classic routes are not changed: build them again and they bridge the water themselves.
 * **Ponds and lakes** fits a water model to each polygon and can dig its basin. Under **Bed and
   shore** it paints a surface under the water and a ragged strip of another round it into the mask,
   and it lays stones along the water and clumps of reeds and bushes at the water line. Left on

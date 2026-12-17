@@ -21543,5 +21543,35 @@
   "pl": "{0}: {1} drzew i krzewów, {2} skał i kamieni, {3} stawów i jezior, {4} strumieni i rzek",
   "de": "{0}: {1} Bäume und Büsche, {2} Felsen und Steine, {3} Teiche und Seen, {4} Bäche und Flüsse",
   "ru": "{0}: {1} деревьев и кустов, {2} скал и камней, {3} прудов и озёр, {4} ручьёв и рек"
+ },
+ "Where it crosses a road": {
+  "pl": "Tam, gdzie przecina drogę",
+  "de": "Wo es eine Straße kreuzt",
+  "ru": "Где пересекает дорогу"
+ },
+ "Bridges and fords on generated roads": {
+  "pl": "Mosty i brody na generowanych drogach",
+  "de": "Brücken und Furten auf erzeugten Straßen",
+  "ru": "Мосты и броды на сгенерированных дорогах"
+ },
+ "Bridge where the water is wider than m": {
+  "pl": "Most, gdy woda jest szersza niż m",
+  "de": "Brücke, wenn das Wasser breiter ist als m",
+  "ru": "Мост, если вода шире чем м"
+ },
+ "Where the water crosses a road of the road network, the road runs over a bridge, or through a ford where the water is narrower: there it follows the ground and the banks are gentle. Bridges and fords stay part of the road and can be changed there.": {
+  "pl": "Tam, gdzie woda przecina drogę z sieci dróg, droga idzie mostem, a przy węższej wodzie przez bród: tam biegnie po terenie, a brzegi są łagodne. Mosty i brody zostają częścią drogi i można je tam zmienić.",
+  "de": "Wo das Wasser eine Straße des Straßennetzes kreuzt, führt die Straße über eine Brücke oder, bei schmalerem Wasser, durch eine Furt: dort folgt sie dem Gelände und die Ufer sind flach. Brücken und Furten bleiben Teil der Straße und lassen sich dort ändern.",
+  "ru": "Где вода пересекает дорогу из сети дорог, дорога идёт по мосту, а при более узкой воде — через брод: там она идёт по земле, а берега пологие. Мосты и броды остаются частью дороги, и их можно там изменить."
+ },
+ "The roads were changed while the generator ran, so no bridges or fords were made. Run it again.": {
+  "pl": "Drogi zmieniły się w trakcie pracy generatora, więc nie powstały mosty ani brody. Uruchom go ponownie.",
+  "de": "Die Straßen wurden geändert, während der Generator lief, daher wurden keine Brücken oder Furten angelegt. Starte ihn erneut.",
+  "ru": "Дороги изменились во время работы генератора, поэтому мосты и броды не созданы. Запустите его снова."
+ },
+ "{0}: {1} bridges, and fords where streams cross the roads": {
+  "pl": "{0}: mostów: {1}, oraz brody tam, gdzie strumienie przecinają drogi",
+  "de": "{0}: {1} Brücken und Furten, wo Bäche die Straßen kreuzen",
+  "ru": "{0}: мостов: {1}, и броды там, где ручьи пересекают дороги"
  }
 }

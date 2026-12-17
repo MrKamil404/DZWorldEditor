@@ -832,7 +832,8 @@ fn apply_line(height: &mut Heightmap, m: &TerrainModifier, area: Rect, bed_only:
                 if !bed_only {
                     let half = along(&c.half);
                     let v = height.at(x0 + i, y0 + j);
-                    height.set(x0 + i, y0 + j, channel_height(v, d, along(&c.level), half, c, half + m.falloff));
+                    let here = c.at((x0 + i) as f32 * cell, (y0 + j) as f32 * cell);
+                    height.set(x0 + i, y0 + j, channel_height(v, d, along(&c.level), half, &here, half + m.falloff));
                 }
                 continue;
             }
@@ -886,6 +887,27 @@ pub struct Channel {
     pub depth: f32,
     /// Tangent of the slope of the banks.
     pub bank: f32,
+    /// Fords, where a road runs through the water: x, z and how far round they reach. There the
+    /// banks are gentle and the water shallow, so a car can drive through.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fords: Vec<[f32; 3]>,
+}
+
+/// Tangent of the banks at a ford, and the deepest its water is.
+pub const FORD_BANK: f32 = 0.12;
+pub const FORD_DEPTH: f32 = 0.35;
+
+impl Channel {
+    /// The channel as it is at `x`, `z`: at a ford gentle and shallow, fading to the usual
+    /// over the last quarter of the ford's reach.
+    fn at(&self, x: f32, z: f32) -> std::borrow::Cow<'_, Channel> {
+        let near = self.fords.iter().map(|f| 1.0 - (((f[0] - x).hypot(f[1] - z) / f[2].max(0.1) - 0.75) / 0.25).clamp(0.0, 1.0)).fold(0.0f32, f32::max);
+        if near <= 0.0 {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mix = |a: f32, b: f32| a + (b - a) * near;
+        std::borrow::Cow::Owned(Channel { level: Vec::new(), half: Vec::new(), depth: mix(self.depth, self.depth.min(FORD_DEPTH)), bank: mix(self.bank, self.bank.min(FORD_BANK)), fords: Vec::new() })
+    }
 }
 
 /// What ground at height `v` becomes `d` metres from the middle of a river with its water at

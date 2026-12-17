@@ -1723,6 +1723,22 @@ fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGe
     number(ui, t("Water height m"), &mut g.water_offset, -5.0..=5.0);
     if drawn { ui.checkbox(&mut g.reverse_flow, t("Current runs the other way")); }
     row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+    group(ui, &format!("{salt}_cross"), t("Where it crosses a road"), false, |ui| {
+        let c = &mut g.cross;
+        ui.add_enabled_ui(g.modify_terrain, |ui| ui.checkbox(&mut c.on, t("Bridges and fords on generated roads")));
+        ui.add_enabled_ui(c.on && g.modify_terrain, |ui| {
+            number(ui, t("Bridge where the water is wider than m"), &mut c.bridge_from, 0.0..=100.0);
+            let kinds: Vec<(&str, &str)> = dz_core::road_net::bridge::KINDS.iter().map(|k| (k.id, k.name)).collect();
+            let mut kind = c.bridge.clone();
+            row(ui, &t("Bridges"), |ui| {
+                egui::ComboBox::from_id_salt((salt, "bridge_kind")).selected_text(t(dz_core::road_net::bridge::kind(&kind).name)).show_ui(ui, |ui| {
+                    for (id, name) in &kinds { ui.selectable_value(&mut kind, id.to_string(), t(name)); }
+                });
+            });
+            c.bridge = kind;
+        });
+        ui.weak(t("Where the water crosses a road of the road network, the road runs over a bridge, or through a ford where the water is narrower: there it follows the ground and the banks are gentle. Bridges and fords stay part of the road and can be changed there."));
+    });
 }
 
 /// How streams are found on the terrain.
@@ -2971,7 +2987,11 @@ pub fn run_generator(app: &mut App, id: u64) {
             let name = label.clone();
             // The ground of a map of the game stays as the game has it.
             let locked = app.ground_locked();
-            let r = dz_core::library::RiverGen { shore: r.shore.resolved(&presets), ..r };
+            let mut r = dz_core::library::RiverGen { shore: r.shore.resolved(&presets), ..r };
+            r.cross.on &= !locked;
+            // Bridges and fords go into the generated roads.
+            lite.road_net = world.road_net.clone();
+            let roads_before = world.road_net.clone();
             app.spawn(label, move |job| {
                 let found = search.then(|| { job.stage("Finding where water runs"); dz_core::rivers::find(&lite.base, sea, &areas, &r.find) });
                 let lines = found.as_ref().map_or(drawn, |f| f.lines.clone());
@@ -2988,6 +3008,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                         Some(m) => store_modifier(a, id, m),
                         None => clear_modifier(a, id),
                     }
+                    if let Some(net) = out.roads { store_roads(a, &name, roads_before, net, out.bridges); }
                     if let Some(d) = &a.doc {
                         let root = a.settings.tools.work_drive.clone();
                         let _ = dz_core::ponds::sync_folder(&d.world, &root);
@@ -3695,6 +3716,20 @@ fn store_modifier_in(app: &mut App, id: u64, mut modifier: dz_core::world::Terra
         doc.world.recompose(Some(r));
         app.height_changed(r);
     }
+}
+
+/// Puts the generated roads with the bridges and fords of a river in place, as part of the
+/// generator's step to undo. When the roads were changed meanwhile they are left as they are.
+fn store_roads(app: &mut App, label: &str, before: dz_core::road_net::RoadNet, net: dz_core::road_net::RoadNet, bridges: usize) {
+    let Some(doc) = &mut app.doc else { return };
+    if doc.world.road_net != before {
+        app.warn(t("The roads were changed while the generator ran, so no bridges or fords were made. Run it again."));
+        return;
+    }
+    doc.world.road_net = net;
+    doc.history.push(label.to_string(), dz_core::edit::Change::RoadNet(before));
+    doc.history.group_last(2, label.to_string());
+    app.info(tf("{0}: {1} bridges, and fords where streams cross the roads", &[label, &bridges.to_string()]));
 }
 
 /// Takes away the terrain modifier a generator made earlier.

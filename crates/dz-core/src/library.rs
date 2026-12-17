@@ -624,6 +624,8 @@ pub struct RiverGen {
     pub shore: crate::pond_shore::PondShore,
     /// How the streams are found when the generator works on an area or the whole map.
     pub find: crate::rivers::CourseFind,
+    /// Bridges and fords where the water crosses a generated road.
+    pub cross: crate::rivers::RoadCrossing,
 }
 
 impl RiverGen {
@@ -656,6 +658,7 @@ impl Default for RiverGen {
             seed: 1,
             shore: crate::pond_shore::PondShore::river(),
             find: crate::rivers::CourseFind::default(),
+            cross: crate::rivers::RoadCrossing::default(),
         }
     }
 }

@@ -80,6 +80,9 @@ pub struct Output {
     /// The streams and rivers, whose water models are among `objects`, and the bed under them.
     pub rivers: Vec<crate::rivers::Course>,
     pub river_modifier: Option<crate::world::TerrainModifier>,
+    /// The generated roads with bridges and fords where the streams cross them, when changed.
+    pub roads: Option<crate::road_net::RoadNet>,
+    pub bridges: usize,
 }
 
 /// What grows in a class of [`Woods`]: a forest of a biome, or the bushes along its forests.
@@ -379,9 +382,7 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     if !rivers.is_empty() {
         job.stage("Making the water of the streams");
         out.objects.extend(crate::rivers::water_objects(w, input.work_drive.as_deref(), &rivers)?);
-        if g.river.modify_terrain {
-            out.river_modifier = Some(crate::rivers::bed_modifier_of(&rivers, &g.river, 0, ""));
-        }
+        (out.river_modifier, out.roads, out.bridges) = crate::rivers::bed_and_crossings(w, &rivers, &g.river);
         out.rivers = rivers;
     }
     if let (true, true, Some(s)) = (g.satellite, ground, &input.satellite) {

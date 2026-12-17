@@ -221,12 +221,12 @@ pub fn course_by(base: &Heightmap, line: &[[f32; 2]], g: &crate::library::RiverG
 /// The bed under a course: a line modifier with the cross-section of a river. Older versions,
 /// which do not know the cross-section, level a flat strip at the bottom of the bed instead.
 pub fn bed_modifier(c: &Course, g: &crate::library::RiverGen, id: u64, name: &str) -> TerrainModifier {
-    bed_modifier_of(std::slice::from_ref(c), g, id, name)
+    bed_modifier_of(std::slice::from_ref(c), g, id, name, &[])
 }
 
 /// One bed under several courses: their lines follow each other in one strip, and the
 /// segments that join one course to the next are left alone.
-pub fn bed_modifier_of(courses: &[Course], g: &crate::library::RiverGen, id: u64, name: &str) -> TerrainModifier {
+pub fn bed_modifier_of(courses: &[Course], g: &crate::library::RiverGen, id: u64, name: &str, fords: &[[f32; 3]]) -> TerrainModifier {
     let (mut points, mut level, mut half, mut gaps) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for c in courses.iter().filter(|c| c.points.len() >= 2) {
         if !points.is_empty() {
@@ -242,7 +242,7 @@ pub fn bed_modifier_of(courses: &[Course], g: &crate::library::RiverGen, id: u64
     for p in &points {
         (x0, z0, x1, z1) = (x0.min(p[0]), z0.min(p[1]), x1.max(p[0]), z1.max(p[1]));
     }
-    let channel = Channel { level, half, depth: g.depth.max(0.0), bank: g.bank_slope.clamp(5.0, 80.0).to_radians().tan() };
+    let channel = Channel { level, half, depth: g.depth.max(0.0), bank: g.bank_slope.clamp(5.0, 80.0).to_radians().tan(), fords: fords.to_vec() };
     TerrainModifier {
         id,
         name: name.to_string(),
@@ -254,7 +254,8 @@ pub fn bed_modifier_of(courses: &[Course], g: &crate::library::RiverGen, id: u64
         mode: ModMode::Flatten,
         target: None,
         amount: 0.0,
-        falloff: g.falloff.max(1.0),
+        // A ford's gentle banks need room to climb out of the bed.
+        falloff: if fords.is_empty() { g.falloff.max(1.0) } else { g.falloff.max(1.0).max((g.sink + g.depth) / crate::world::FORD_BANK * 1.3) },
         attached: None,
         follow: false,
     }
@@ -612,6 +613,107 @@ pub fn water_objects(w: &mut World, root: Option<&Path>, courses: &[Course]) -> 
     Ok(objects)
 }
 
+/// What the water does where it crosses a generated road.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct RoadCrossing {
+    /// Roads are changed where the water crosses them.
+    pub on: bool,
+    /// Water at least this wide, in metres, gets a bridge; narrower water a ford.
+    pub bridge_from: f32,
+    /// The kind of bridge, one of `road_net::bridge::KINDS`.
+    pub bridge: String,
+}
+
+impl Default for RoadCrossing {
+    fn default() -> Self {
+        Self { on: true, bridge_from: 6.0, bridge: "timber".into() }
+    }
+}
+
+/// Where the courses cross the generated roads of `net`: wide water gets the road on a bridge
+/// over it, narrow water a ford, where the road leaves its graded bed and runs on the ground
+/// through the shallow water. Returns the fords, for the bed to be made gentle there, and how
+/// many bridges were made. Roads on bridges or in tunnels and railways are left alone.
+pub fn cross_roads(net: &mut crate::road_net::RoadNet, courses: &[Course], s: &RoadCrossing) -> (Vec<[f32; 3]>, usize) {
+    let mut fords = Vec::new();
+    let mut bridges = 0;
+    if !s.on {
+        return (fords, bridges);
+    }
+    let mut done: std::collections::HashSet<u64> = std::collections::HashSet::new();
+    // Each change splits a road, so the crossings are looked for again after it.
+    for _ in 0..10_000 {
+        let mut hit = None;
+        'edges: for e in &net.edges {
+            if done.contains(&e.id) || e.bridge.is_some() || e.tunnel.is_some() || crate::road_net::rail::is_rail(&e.family) {
+                continue;
+            }
+            let (Some(a), Some(b)) = (net.node(e.a), net.node(e.b)) else { continue };
+            let (a, b) = (a.pos, b.pos);
+            let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+            if length < 0.5 {
+                continue;
+            }
+            let dir = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+            for c in courses {
+                for k in 0..c.points.len().saturating_sub(1) {
+                    let (p, q) = (c.points[k], c.points[k + 1]);
+                    let Some((t, u)) = intersect(a, b, p, q) else { continue };
+                    let half = c.half[k] + (c.half[k + 1] - c.half[k]) * u;
+                    let (rx, rz) = (q[0] - p[0], q[1] - p[1]);
+                    let sin = ((dir[0] * rz - dir[1] * rx).abs() / rx.hypot(rz).max(1e-4)).max(0.3);
+                    let bridge = half * 2.0 >= s.bridge_from;
+                    // A bridge stands on both banks; a ford comes down to the water gently.
+                    let reach = if bridge { (half + c.tuck + 3.0) / sin } else { (half + 12.0) / sin };
+                    hit = Some((e.id, a, dir, length, t * length, reach, bridge, [p[0] + rx * u, p[1] + rz * u]));
+                    break 'edges;
+                }
+            }
+        }
+        let Some((id, a, dir, length, along, reach, bridge, at)) = hit else { break };
+        fords.extend((!bridge).then_some([at[0], at[1], reach + 2.0]));
+        if !bridge && net.edge(id).is_some_and(|e| e.grade.is_none()) {
+            // A road that keeps its ground runs through the water as it is.
+            done.insert(id);
+            continue;
+        }
+        let point = |m: f32| [a[0] + dir[0] * m, a[1] + dir[1] * m];
+        let mut middle = id;
+        if along - reach > 1.0 {
+            let Some(n) = net.split_edge(id, point(along - reach)) else { break };
+            match net.edges.iter().find(|e| e.a == n && e.id != id) {
+                Some(e) => middle = e.id,
+                None => break,
+            }
+        }
+        if along + reach < length - 1.0 {
+            net.split_edge(middle, point(along + reach));
+        }
+        if bridge {
+            net.set_built(middle, Some(crate::road_net::bridge::Bridge::new(&s.bridge)), None);
+            bridges += 1;
+        } else if let Some(e) = net.edges.iter_mut().find(|e| e.id == middle) {
+            e.grade = None;
+        }
+        done.insert(middle);
+    }
+    (fords, bridges)
+}
+
+/// Where segments `a`-`b` and `p`-`q` cross, as parts of the way along each.
+fn intersect(a: [f32; 2], b: [f32; 2], p: [f32; 2], q: [f32; 2]) -> Option<(f32, f32)> {
+    let (r, s) = ([b[0] - a[0], b[1] - a[1]], [q[0] - p[0], q[1] - p[1]]);
+    let den = r[0] * s[1] - r[1] * s[0];
+    if den.abs() < 1e-9 {
+        return None;
+    }
+    let (dx, dz) = (p[0] - a[0], p[1] - a[1]);
+    let t = (dx * s[1] - dz * s[0]) / den;
+    let u = (dx * r[1] - dz * r[0]) / den;
+    ((0.0..=1.0).contains(&t) && (0.0..1.0).contains(&u)).then_some((t, u))
+}
+
 /// What a river with its own water makes.
 pub struct Output {
     /// The water models, then the stones and plants of the banks.
@@ -621,6 +723,9 @@ pub struct Output {
     /// The bed, when the generator cuts one.
     pub modifier: Option<TerrainModifier>,
     pub courses: Vec<Course>,
+    /// The generated roads with their bridges and fords, when they were changed.
+    pub roads: Option<crate::road_net::RoadNet>,
+    pub bridges: usize,
 }
 
 /// A river along `line` on `w`: its course, bed, water models and banks, with the models put
@@ -628,6 +733,15 @@ pub struct Output {
 /// `paint` lets the banks into the mask.
 pub fn run(w: &mut World, root: Option<&Path>, line: &[[f32; 2]], g: &crate::library::RiverGen, paint: bool) -> Result<Output> {
     run_many(w, root, &[line.to_vec()], g, paint, None)
+}
+
+/// The fords and bridges of `courses` on the roads of `w`, and the bed with its fords: the
+/// roads are returned only when changed.
+pub fn bed_and_crossings(w: &World, courses: &[Course], g: &crate::library::RiverGen) -> (Option<TerrainModifier>, Option<crate::road_net::RoadNet>, usize) {
+    let mut net = w.road_net.clone();
+    let (fords, bridges) = if g.modify_terrain { cross_roads(&mut net, courses, &g.cross) } else { (Vec::new(), 0) };
+    let modifier = g.modify_terrain.then(|| bed_modifier_of(courses, g, 0, "", &fords));
+    (modifier, (net != w.road_net).then_some(net), bridges)
 }
 
 /// Rivers along each of `lines`; with `found` (the streams of the terrain) they widen as they
@@ -638,7 +752,7 @@ pub fn run_many(w: &mut World, root: Option<&Path>, lines: &[Vec<[f32; 2]>], g: 
     if courses.is_empty() {
         anyhow::bail!("The line is too short");
     }
-    let modifier = g.modify_terrain.then(|| bed_modifier_of(&courses, g, 0, ""));
+    let (modifier, roads, bridges) = bed_and_crossings(w, &courses, g);
     let mut objects = water_objects(w, root, &courses)?;
     let waters: Vec<(Water, ShoreKind)> = courses.iter().map(|c| (Water::River(c), ShoreKind::from(c.style))).collect();
     let mut mask = None;
@@ -653,7 +767,7 @@ pub fn run_many(w: &mut World, root: Option<&Path>, lines: &[Vec<[f32; 2]>], g: 
     }
     objects.extend(pond_shore::objects_of(w, &waters, &g.shore, |_, _| true)?);
     drop(waters);
-    Ok(Output { objects, mask, modifier, courses })
+    Ok(Output { objects, mask, modifier, courses, roads, bridges })
 }
 
 #[cfg(test)]
@@ -784,11 +898,57 @@ mod tests {
         // The main river is at 15 m where the stream ends: its end is raised to that.
         assert_eq!(*both[1].level.last().unwrap(), 15.0);
         assert!(both[1].level.windows(2).all(|p| p[1] <= p[0]));
-        let m = bed_modifier_of(&both, &RiverGen::default(), 1, "r");
+        let m = bed_modifier_of(&both, &RiverGen::default(), 1, "r", &[]);
         let ModShape::Line { points, gaps, channel: Some(c), .. } = &m.shape else { panic!() };
         assert_eq!(points.len(), 30);
         assert_eq!(gaps, &vec![19]);
         assert_eq!(c.level.len(), 30);
+    }
+
+    #[test]
+    fn a_wide_river_takes_the_road_on_a_bridge_and_a_stream_gets_a_ford() {
+        let net = || {
+            let mut net = crate::road_net::RoadNet::default();
+            let (a, b) = (net.add_node([0.0, 100.0]), net.add_node([400.0, 100.0]));
+            let e = net.connect(a, b, "asf2").unwrap();
+            net.edges.iter_mut().find(|x| x.id == e).unwrap().grade = Some(Default::default());
+            net
+        };
+        let across = |half: f32| Course { points: (0..20).map(|i| [200.0, i as f32 * 10.0]).collect(), level: vec![10.0; 20], half: vec![half; 20], tuck: 1.0, style: RiverStyle::River };
+        let s = RoadCrossing::default();
+        // A river 10 m wide: the road runs on a bridge from bank to bank, on the ground beside.
+        let mut wide = net();
+        let (fords, bridges) = cross_roads(&mut wide, &[across(5.0)], &s);
+        assert!(fords.is_empty() && bridges == 1);
+        assert_eq!(wide.edges.len(), 3);
+        let on: Vec<_> = wide.edges.iter().filter(|e| e.bridge.is_some()).collect();
+        assert_eq!(on.len(), 1);
+        let xs: Vec<f32> = [on[0].a, on[0].b].iter().map(|n| wide.node(*n).unwrap().pos[0]).collect();
+        assert!(xs.iter().all(|x| (x - 200.0).abs() > 5.0 && (x - 200.0).abs() < 15.0), "{xs:?}");
+        assert_eq!(on[0].bridge.as_ref().unwrap().kind, "timber");
+        // A second run finds the bridge there and changes nothing.
+        let again = wide.clone();
+        cross_roads(&mut wide, &[across(5.0)], &s);
+        assert_eq!(wide, again);
+        // A stream 3 m wide: a ford, where the road keeps to the ground.
+        let mut narrow = net();
+        let (fords, bridges) = cross_roads(&mut narrow, &[across(1.5)], &s);
+        assert_eq!((fords.len(), bridges), (1, 0));
+        assert_eq!(narrow.edges.iter().filter(|e| e.grade.is_none()).count(), 1);
+        assert!(narrow.edges.iter().all(|e| e.bridge.is_none()));
+        // The bed is gentle and shallow at the ford.
+        let mut w = World::new(crate::world::WorldMeta::new("t", 201, 2.0), 0.0);
+        w.base = Heightmap::new(201, 201, 2.0, 14.0);
+        w.modifiers.push(bed_modifier_of(std::slice::from_ref(&across(1.5)), &RiverGen::default(), 1, "r", &fords));
+        w.recompose(None);
+        let h = &w.height;
+        let (ford, away) = (h.sample(200.0 + 8.0, 100.0), h.sample(200.0 + 8.0, 30.0));
+        assert!(ford < away - 0.5, "the ground beside the ford comes down to it: {ford} {away}");
+        assert!(h.sample(200.0, 100.0) > 10.0 - crate::world::FORD_DEPTH - 0.1, "shallow at the ford");
+        // Switched off, roads stay as they are.
+        let mut off = net();
+        cross_roads(&mut off, &[across(5.0)], &RoadCrossing { on: false, ..s });
+        assert_eq!(off, net());
     }
 
     #[test]
