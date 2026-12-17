@@ -726,6 +726,7 @@ fn start(app: &mut App, id: u64, g: BiomeGen) {
     let mut input = input_of(w, &inst.target, &g);
     input.ground_locked = locked;
     input.work_drive = Some(root.clone());
+    input.model_surfaces = app.library.model_surfaces.clone();
     if g.forests || g.rocks || g.water || g.streams {
         input.keep_out = gen::KeepOut { roads: w.road_lines().into_iter().map(|r| r.line).collect(), buildings: buildings_of(w, &app.db), road_margin: 0.0, building_margin: 0.0 };
         input.existing = staying(w, inst, &takes, &polygons);
