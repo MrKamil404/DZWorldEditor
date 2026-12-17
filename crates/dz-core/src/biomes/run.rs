@@ -275,12 +275,7 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         Vec::new()
     };
     job.check()?;
-    if g.mask && ground {
-        job.stage("Painting the surfaces");
-        let data = paint(w, g, &map, &maps, woods.as_ref(), input.area.is_some(), job);
-        job.check()?;
-        out.mask = Some(data);
-    }
+    let mut trees = None;
     if g.rocks || g.forests {
         let keep_out = KeepOut { road_margin: g.road_gap, building_margin: g.building_gap, ..input.keep_out.clone() };
         let (side, blocked) = keep_out.raster(w.meta.size_m());
@@ -309,12 +304,21 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             plants = gen::keep_apart(places(&rocks.1).into_iter(), plants, 1.2);
             plants = gen::keep_apart(input.existing.iter().copied(), plants, g.object_gap);
             out.plants = plants.len();
+            trees = Some(NearPlants::new(w.meta.size_m(), &plants, CROWN_M));
             out.objects = plants;
         }
         out.objects.extend(rocks.0);
         out.objects.extend(rocks.1);
     }
     job.check()?;
+    // After the planting: the floor of a forest goes only where its trees still stand, not
+    // where roads, buildings, rocks or the forest engine left a gap.
+    if g.mask && ground {
+        job.stage("Painting the surfaces");
+        let data = paint(w, g, &map, &maps, woods.as_ref().zip(trees.as_ref()), input.area.is_some(), job);
+        job.check()?;
+        out.mask = Some(data);
+    }
     if !ponds.is_empty() {
         job.stage("Making the water of the ponds");
         let mut styles: Vec<crate::ponds::PondStyle> = ponds.iter().map(|p| p.style).collect();
@@ -379,14 +383,50 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     Ok(out)
 }
 
+/// How far round a plant its forest floor reaches, in metres: about the crown.
+const CROWN_M: f32 = 5.0;
+
+/// Where plants stand, as a picture of the places within `reach` metres of one.
+struct NearPlants {
+    side: usize,
+    cell: f32,
+    data: Vec<bool>,
+}
+
+impl NearPlants {
+    fn new(size: f32, plants: &[Obj], reach: f32) -> Self {
+        let cell = (size / 6144.0).max(2.0);
+        let side = (size / cell).ceil() as usize + 1;
+        let mut data = vec![false; side * side];
+        let r = (reach / cell).ceil() as i64;
+        let r2 = (reach / cell) * (reach / cell);
+        for p in plants {
+            let (cx, cz) = ((p.x / cell) as i64, (p.z / cell) as i64);
+            for dz in -r..=r {
+                for dx in -r..=r {
+                    let (x, z) = (cx + dx, cz + dz);
+                    if (dx * dx + dz * dz) as f32 <= r2 && x >= 0 && z >= 0 && (x as usize) < side && (z as usize) < side {
+                        data[z as usize * side + x as usize] = true;
+                    }
+                }
+            }
+        }
+        Self { side, cell, data }
+    }
+    fn at(&self, x: f32, z: f32) -> bool {
+        let at = |v: f32| ((v / self.cell).max(0.0) as usize).min(self.side - 1);
+        self.data[at(z) * self.side + at(x)]
+    }
+}
+
 /// The mask with the surfaces of the biomes, and the floors of the forests under their trees.
-fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods: Option<&Woods>, shapes: bool, job: &Job) -> Vec<u8> {
+fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods: Option<(&Woods, &NearPlants)>, shapes: bool, job: &Job) -> Vec<u8> {
     let sea = w.meta.sea_level;
     let size = w.meta.size_m();
     let seed = g.seed as u64;
     let rules: Vec<Vec<gen::PaintRule>> = g.biomes.iter().map(|e| if e.on { build_rules_for(&w.layers, sea, &e.biome, woods.is_some()).rules } else { Vec::new() }).collect();
     let painters: Vec<RulePainter> = rules.iter().enumerate().map(|(i, r)| RulePainter::exact(r, maps, seed.wrapping_add(i as u64 * 101))).collect();
-    let floors: Vec<Option<u8>> = woods.map(|t| t.classes.iter().map(|c| {
+    let floors: Vec<Option<u8>> = woods.map(|(t, _)| t.classes.iter().map(|c| {
         let floor = &g.biomes[c.biome].biome.forests[c.forest?].floor;
         if floor.material.is_empty() && floor.layer.is_empty() {
             return None;
@@ -407,7 +447,7 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
         for (x, v) in row.iter_mut().enumerate() {
             let x = (x as f32 + 0.5) / mw as f32 * size;
             let Some(b) = map.at(x, z) else { continue };
-            if let Some(t) = woods {
+            if let Some((t, near)) = woods {
                 // The picture of the forests is coarser than the mask: its steps are broken up.
                 let s = size / t.side as f32;
                 let (dx, dz) = (wander.get(x / 5.0, z / 5.0) * s, wander.get(z / 5.0 + 9.3, x / 5.0 - 3.1) * s);
@@ -415,7 +455,7 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
                 let px = (((x + dx) / size * n).max(0.0) as usize).min(t.side - 1);
                 let py = (((1.0 - (z + dz) / size) * n).max(0.0) as usize).min(t.side - 1);
                 let class = t.data[py * t.side + px];
-                if let Some(floor) = (class != 0).then(|| floors[class as usize - 1]).flatten() {
+                if let Some(floor) = (class != 0 && near.at(x + dx, z + dz)).then(|| floors[class as usize - 1]).flatten() {
                     *v = floor;
                     continue;
                 }
@@ -667,6 +707,33 @@ mod tests {
         assert_eq!(count(0), 0.0);
         w.mask.data = mask;
         assert_eq!(crate::mask_limit::count_over(&w, w.meta.max_tile_surfaces as usize), 0);
+    }
+
+    /// Where no tree stands, because something was there already say, the mask has no forest
+    /// floor, so the satellite draws no forest there.
+    #[test]
+    fn the_forest_floor_lies_only_under_trees() {
+        let g = BiomeGen { rocks: false, object_gap: 3.0, ..BiomeGen::only(entry("Winter forest", 1.0).biome) };
+        let mut w = world(&g);
+        // Objects that stay fill a square in the low half, so no tree grows there.
+        let mut input = whole(&w);
+        input.existing = (0..150).flat_map(|i| (0..150).map(move |j| [200.0 + i as f32 * 2.0, 300.0 + j as f32 * 2.0])).collect();
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        let mask = out.mask.unwrap();
+        let floor = w.layer_index("sakhal_snow_forest").unwrap() as u8;
+        let (mw, size) = (w.mask.width, w.meta.size_m());
+        let near = NearPlants::new(size, &out.objects, 12.0);
+        let (mut floors, mut bare, mut inside) = (0, 0, 0);
+        for (i, v) in mask.iter().enumerate() {
+            if *v != floor { continue; }
+            let (x, z) = (((i % mw) as f32 + 0.5) / mw as f32 * size, (1.0 - ((i / mw) as f32 + 0.5) / mw as f32) * size);
+            floors += 1;
+            bare += !near.at(x, z) as usize;
+            inside += ((215.0..485.0).contains(&x) && (315.0..585.0).contains(&z)) as usize;
+        }
+        assert!(floors > 10000, "{floors}");
+        assert_eq!(inside, 0, "forest floor where no tree stands");
+        assert!(bare * 1000 < floors, "{bare} of {floors} pixels of forest floor far from any tree");
     }
 
     #[test]
