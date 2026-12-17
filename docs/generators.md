@@ -140,7 +140,7 @@ Some generators with their settings in the Details, as they stand on a real map:
 | --- | --- |
 | Whole landscape | [Biomes](#biomes): ground, forests, rocks and satellite by climate or by shape |
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchard and vineyard rows, tree alleys, area and line scatter |
-| Water | Rivers and streams with water of their own, shaped to the bed along your line, with gravel, grass, stones and reeds on the banks, packed into the map on Build (or the game's straight and bend models, as before), ponds and lakes that dig their own basins, wetlands and marshes |
+| Water | Rivers and streams with water of their own, along your line or found on the terrain, with bridges and fords where they cross roads, shaped to the bed, with gravel, grass, stones and reeds on the banks, packed into the map on Build (or the game's straight and bend models, as before), ponds and lakes that dig their own basins, wetlands and marshes |
 | Settlements and lines | Settlement, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
 | Terrain | Terrain shape (including volcanic island, fjords, sand desert and karst), hydraulic and thermal erosion, terraces, terrain along a line |
 | Surfaces and clean-up | Rule-based surface painting (with biome presets), removing objects by category or name |
@@ -151,7 +151,20 @@ Some generators with their settings in the Details, as they stand on a real map:
 * **Coast** paints beaches by the water and sand on the shallow sea floor (a layer named like sand,
   or else gravel), rock on steep shores, lays stones along the water and can lay the beaches to a
   gentle slope. It works on the whole map or inside polygons.
-* **River** and **Stream** on a line make water of their own along it. Put on a polygon or the
+* **River** and **Stream** make water of their own, a model fitted to the river and packed into
+  the map on Build. The water always runs downhill and never rises, whichever way you drew the
+  line, and **Uneven width** lets its width change a little along it. **Modify the terrain** cuts
+  the bed: rounded under the water (**Depth of the water m**), with the water **Water under the
+  banks m** lower than the ground beside it and banks no steeper than **Steepest bank °**. **Water
+  style** is the flowing water of a Chernarus river or stream, or the still water of a pond style,
+  also ice. **Bed and shore** paints gravel under the water and grass on the banks, and **Stones
+  along the water** and **Reeds and bushes at the water** line both banks, as along the rivers of
+  Chernarus. Rivers made before 0.9 keep the game's straight and bend pieces until you tick **Water
+  mesh of its own**.
+
+  ![A River generator: water style, width, the bed, and the groups for roads, streams found on the terrain and the banks](screenshots/gen-river.jpg)
+
+  On a line the river follows the line. Put on a polygon or the
   whole map, they find where water runs on the terrain instead: a stream begins where enough water
   gathers (**Wetness where a stream begins**), is left out when shorter than **Shortest stream m**,
   starts narrow (**Width where it begins**) and widens as it gathers water. A stream that runs into
@@ -163,6 +176,10 @@ Some generators with their settings in the Details, as they stand on a real map:
   road follows the ground, the banks are gentle and the water shallow, so you can drive through.
   Bridges and fords become part of the road, so you can change or remove them on the road. Roads
   drawn as classic routes are not changed: build them again and they bridge the water themselves.
+
+  ![Streams found on the terrain of a whole map, joining on their way to the sea](screenshots/rivers-terrain.jpg)
+
+  ![A road of the road network on a wooden bridge over a river made by the generator](screenshots/river-bridge.jpg)
 * **Ponds and lakes** fits a water model to each polygon and can dig its basin. Under **Bed and
   shore** it paints a surface under the water and a ragged strip of another round it into the mask,
   and it lays stones along the water and clumps of reeds and bushes at the water line. Left on

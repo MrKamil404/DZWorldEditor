@@ -21449,11 +21449,6 @@
   "de": "Breite des Wassers m",
   "ru": "Ширина воды м"
  },
- "Width changes along the river": {
-  "pl": "Zmiana szerokości wzdłuż rzeki",
-  "de": "Breite ändert sich entlang des Flusses",
-  "ru": "Изменение ширины вдоль реки"
- },
  "Depth of the water m": {
   "pl": "Głębokość wody m",
   "de": "Tiefe des Wassers m",
@@ -21573,5 +21568,10 @@
   "pl": "{0}: mostów: {1}, oraz brody tam, gdzie strumienie przecinają drogi",
   "de": "{0}: {1} Brücken und Furten, wo Bäche die Straßen kreuzen",
   "ru": "{0}: мостов: {1}, и броды там, где ручьи пересекают дороги"
+ },
+ "Uneven width": {
+  "pl": "Nierówna szerokość",
+  "de": "Ungleichmäßige Breite",
+  "ru": "Неровная ширина"
  }
 }

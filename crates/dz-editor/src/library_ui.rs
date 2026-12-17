@@ -1712,7 +1712,7 @@ fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGe
         });
     });
     number(ui, t("Width of the water m"), &mut g.width, 0.5..=120.0);
-    number(ui, t("Width changes along the river"), &mut g.width_change, 0.0..=1.0);
+    number(ui, t("Uneven width"), &mut g.width_change, 0.0..=1.0);
     ui.checkbox(&mut g.modify_terrain, t("Modify the terrain"));
     ui.add_enabled_ui(g.modify_terrain, |ui| {
         number(ui, t("Depth of the water m"), &mut g.depth, 0.1..=10.0);

@@ -109,7 +109,7 @@ impl eframe::App for Host {
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         // Without the Windows title bar when the editor draws its own.
-        viewport: egui::ViewportBuilder::default().with_title(format!("DZ World Editor {}", updater::version())).with_inner_size([1600.0, 950.0]).with_min_inner_size([1000.0, 600.0]).with_decorations(!settings::Settings::load().own_title_bar).with_icon(icons::window_icon()),
+        viewport: egui::ViewportBuilder::default().with_title(format!("DZ World Editor {}", updater::version())).with_inner_size(window_size()).with_min_inner_size([1000.0, 600.0]).with_decorations(!settings::Settings::load().own_title_bar).with_icon(icons::window_icon()),
         depth_buffer: 0,
         multisampling: 0,
         renderer: eframe::Renderer::Wgpu,
@@ -189,5 +189,15 @@ mod tests {
         assert_eq!(frame_wait(now, next, 50).0, ms(20));
         // No limit, no wait.
         assert_eq!(frame_wait(now, next, 0).0, Duration::ZERO);
+    }
+}
+
+/// The size the window opens at: `DZWE_SIZE="width height"` sets another, for screenshots of tall
+/// panels in scripted runs.
+fn window_size() -> [f32; 2] {
+    let asked: Vec<f32> = std::env::var("DZWE_SIZE").unwrap_or_default().split_whitespace().filter_map(|v| v.parse().ok()).collect();
+    match asked[..] {
+        [w, h] if w >= 1000.0 && h >= 600.0 => [w, h],
+        _ => [1600.0, 950.0],
     }
 }
