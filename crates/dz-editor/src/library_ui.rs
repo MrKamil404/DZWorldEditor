@@ -2763,7 +2763,7 @@ pub fn run_generator(app: &mut App, id: u64) {
     }
     match g.kind {
         GeneratorKind::Forest(f) => {
-            let zones: Vec<(usize, String)> = f.zones.iter().filter_map(|(l, p)| Some((world.layers.iter().position(|x| x.name == *l)?, p.clone()))).collect();
+            let zones: Vec<(usize, String)> = f.zones.iter().filter_map(|(l, p)| Some((world.layer_index(l)?, p.clone()))).collect();
             let wants_filter = f.color_filter.as_ref().is_some_and(|c| !c.samples.is_empty());
             let mut shapes = polygons;
             if shapes.is_empty() && g.target == GenTarget::Map && (wants_filter || (zones.is_empty() && f.project.areas.is_empty())) {
@@ -2778,7 +2778,7 @@ pub fn run_generator(app: &mut App, id: u64) {
             for p in library_forest {
                 if !forest.user_presets.iter().any(|x| x.name == p.name) { forest.user_presets.push(p); }
             }
-            let skip_surfaces: Vec<(usize, f32)> = forest.skip_surfaces.iter().filter_map(|(l, m)| Some((world.layers.iter().position(|x| x.name == *l)?, *m))).collect();
+            let skip_surfaces: Vec<(usize, f32)> = forest.skip_surfaces.iter().filter_map(|(l, m)| Some((world.layer_index(l)?, *m))).collect();
             let keep_out = (forest.avoid_roads.is_some() || forest.avoid_buildings.is_some()).then(|| {
                 let buildings = forest.avoid_buildings.map(|_| buildings_of(world, &db)).unwrap_or_default();
                 gen::KeepOut { roads: if forest.avoid_roads.is_some() { world.road_lines().into_iter().map(|r| r.line).collect() } else { Vec::new() }, road_margin: forest.avoid_roads.unwrap_or(0.0), buildings, building_margin: forest.avoid_buildings.unwrap_or(0.0) }

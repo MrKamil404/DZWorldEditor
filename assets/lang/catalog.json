@@ -7939,6 +7939,11 @@
   "pl": "Zamienia gładki spline w zwykłe edytowalne wierzchołki.",
   "ru": "Преобразует гладкий сплайн в обычные редактируемые вершины."
  },
+ "{0} (not in this project)": {
+  "de": "{0} (nicht in diesem Projekt)",
+  "pl": "{0} (nie ma w tym projekcie)",
+  "ru": "{0} (нет в этом проекте)"
+ },
  "{0} control points": {
   "de": "{0} Kontrollpunkte",
   "pl": "{0} punktów kontrolnych",

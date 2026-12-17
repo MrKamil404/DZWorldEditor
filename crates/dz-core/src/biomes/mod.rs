@@ -230,9 +230,14 @@ fn same_family(a: &str, b: &str) -> bool {
 /// itself, then any layer of that group and of the next ones.
 pub fn match_layer(layers: &[SurfaceLayer], s: &SurfaceRef, avoid: &[usize], distinct: bool) -> Option<usize> {
     if !s.layer.is_empty() {
-        if let Some(i) = layers.iter().position(|l| l.name == s.layer) {
+        if let Some(i) = crate::world::find_surface(layers, &s.layer) {
             return Some(i);
         }
+    }
+    // The suggested surface itself, known by its texture or material, when no earlier rule
+    // took it: the game knows a surface by its texture, whatever the layer is called.
+    if let Some(i) = crate::world::find_surface(layers, &s.material).filter(|i| !avoid.contains(i)) {
+        return Some(i);
     }
     let texts: Vec<String> = layers.iter().map(|l| {
         let file = |p: &str| p.rsplit(['\\', '/']).next().unwrap_or(p).to_string();
@@ -454,7 +459,7 @@ impl BiomeGen {
             let ponds = (self.water && shore.paint && e.biome.ponds.unwrap_or(1.0) > 0.0).then(|| crate::pond_shore::style_surfaces(ponds::style_for(self, i))).into_iter().flatten()
                 .zip([shore.bed.is_empty(), shore.shore.is_empty()]).filter(|(_, own)| *own).map(|(s, _)| s).collect::<Vec<_>>();
             for s in ground.chain(floors).chain(ponds.iter()).filter(|s| !s.material.is_empty()) {
-                if !s.layer.is_empty() && layers.iter().any(|l| l.name == s.layer) || out.iter().any(|m| m.0.material.eq_ignore_ascii_case(&s.material)) {
+                if crate::world::find_surface(layers, &s.layer).is_some() || out.iter().any(|m| m.0.material.eq_ignore_ascii_case(&s.material)) {
                     continue;
                 }
                 // Fits: the surface itself, or one of its first group of words from the same world.
@@ -543,6 +548,18 @@ mod tests {
         layers.extend(missing.into_iter().map(|(m, _)| SurfaceLayer { name: m.name, texture: m.texture, material: m.material, color: [1, 2, 3] }));
         assert_eq!(g.missing_surfaces(&layers), Vec::new());
         assert!(BiomeGen { mask: false, ..g }.missing_surfaces(&w.layers).is_empty());
+    }
+
+    /// A layer with the texture of the suggested surface is that surface, whatever it is
+    /// called, so no second layer of it is offered.
+    #[test]
+    fn a_layer_with_the_texture_of_the_surface_is_that_surface_whatever_its_name() {
+        let l = |name: &str, stem: &str, material: bool| SurfaceLayer { name: name.into(), texture: format!(r"dz\surfaces\data\terrain\{stem}_ca.paa"), material: if material { format!(r"dz\surfaces\data\terrain\{stem}.rvmat") } else { String::new() }, color: [0; 3] };
+        let layers = vec![l("grass meadow", "cp_grass_tall", true), l("L1", "cp_grass", false)];
+        let s = SurfaceRef { material: r"dz\surfaces\data\terrain\cp_grass.rvmat".into(), keywords: vec![vec!["grass".into()]], ..Default::default() };
+        assert_eq!(match_layer(&layers, &s, &[], false), Some(1));
+        // Taken by an earlier rule, it gives way as before.
+        assert_eq!(match_layer(&layers, &s, &[1], false), Some(0));
     }
 
     /// Everything the built-in biomes name is on the work drive (skipped without one).

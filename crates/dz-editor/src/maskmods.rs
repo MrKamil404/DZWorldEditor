@@ -115,7 +115,7 @@ pub fn stamp_under_objects(app: &mut App) {
         return;
     }
     let library = &app.library;
-    let index = |name: &str| w.layers.iter().position(|l| l.name.eq_ignore_ascii_case(name)).map(|i| i as u8);
+    let index = |name: &str| w.layer_index(name).map(|i| i as u8);
     let selected = tool.selection_only && !app.selection.is_empty();
     let geometry = tool.stamp.shape == StampShape::Geometry;
     // The stamps, with the model, whether it is a plant, and the object.
@@ -220,7 +220,7 @@ pub fn stamp_under_objects(app: &mut App) {
 /// forest project takes that surface, then a model with one assigned in the asset browser,
 /// and the others the one chosen for the generator.
 pub fn forest_stamps(world: &dz_core::world::World, library: &dz_core::library::Library, models: &[String], objects: &[dz_core::objects::Obj], ground: &dz_core::library::ForestGround, species_layers: &HashMap<String, String>) -> Vec<Stamp> {
-    let index = |name: &str| world.layers.iter().position(|l| l.name.eq_ignore_ascii_case(name)).map(|i| i as u8);
+    let index = |name: &str| world.layer_index(name).map(|i| i as u8);
     let fallback = index(&ground.surface);
     let per_model: Vec<Option<u8>> = models.iter().map(|path| {
         let stem = path.rsplit(['\\', '/']).next().unwrap_or(path).trim_end_matches(".p3d");

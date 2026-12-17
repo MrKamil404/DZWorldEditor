@@ -667,7 +667,7 @@ pub(crate) fn scatter_on(w: &mut World, rule: &ScatterRule, area: Option<&crate:
         bail!("Choose at least one model");
     }
     let models: Vec<(u32, f32)> = rule.models.iter().map(|(m, k)| (w.objects.intern(m), *k)).collect();
-    let layers: Vec<usize> = rule.layers.iter().filter_map(|n| w.layers.iter().position(|l| l.name == *n)).collect();
+    let layers: Vec<usize> = rule.layers.iter().filter_map(|n| w.layer_index(n)).collect();
     let mut rng = StdRng::seed_from_u64(rule.seed);
     let size = w.meta.size_m();
     let [x0, z0, x1, z1] = [bounds[0].max(0.0), bounds[1].max(0.0), bounds[2].min(size), bounds[3].min(size)];

@@ -7,7 +7,7 @@ use crate::i18n::{t, tf};
 use crate::library_ui::LibDrag;
 use crate::theme;
 use dz_core::library::{in_folder, parent_folder, LibraryItem, BUILT_IN, GENERATORS_ROOT, LINK_LIBRARY, PREFABS_ROOT, PRESETS_ROOT};
-use dz_core::world::{ModMode, ModShape};
+use dz_core::world::{find_surface, ModMode, ModShape, SurfaceLayer};
 use eframe::egui::{self, pos2, vec2, Color32, Rect, Stroke};
 use std::collections::BTreeMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -826,7 +826,7 @@ fn name_of(app: &App, pick: &Pick) -> String {
     }
 }
 
-fn look_of(app: &mut App, ctx: &egui::Context, pick: &Pick, layers: &[(String, [u8; 3])]) -> Look {
+fn look_of(app: &mut App, ctx: &egui::Context, pick: &Pick, layers: &[SurfaceLayer]) -> Look {
     let name = name_of(app, pick);
     let locked = is_locked(app, pick);
     let models = models_of(app, pick);
@@ -837,8 +837,8 @@ fn look_of(app: &mut App, ctx: &egui::Context, pick: &Pick, layers: &[(String, [
     let stripe = match pick {
         Pick::Model(m) => {
             if let Some(s) = app.library.surface_of(m) {
-                surface = Some(layers.iter().find(|l| l.0.eq_ignore_ascii_case(s)).map_or(Color32::GRAY, |l| Color32::from_rgb(l.1[0], l.1[1], l.1[2])));
-                tooltip = format!("{m}\n{}", tf("Surface under it: {0}", &[s]));
+                surface = Some(find_surface(layers, s).map_or(Color32::GRAY, |i| { let c = layers[i].color; Color32::from_rgb(c[0], c[1], c[2]) }));
+                tooltip = format!("{m}\n{}", tf("Surface under it: {0}", &[&surface_label(layers, s)]));
             } else {
                 tooltip = m.clone();
             }
@@ -1214,7 +1214,16 @@ enum Act {
 }
 
 /// Menu that assigns the surface painted under models.
-fn surface_menu(ui: &mut egui::Ui, layers: &[(String, [u8; 3])], current: Option<&str>) -> Option<Option<String>> {
+/// The name of the layer a surface chosen for models stands for in the project, else the file
+/// name of its texture, marked as not in the project.
+fn surface_label(layers: &[SurfaceLayer], s: &str) -> String {
+    match find_surface(layers, s) {
+        Some(i) => layers[i].name.clone(),
+        None => tf("{0} (not in this project)", &[&dz_core::surfaces::layer_stem(s)]),
+    }
+}
+
+fn surface_menu(ui: &mut egui::Ui, layers: &[SurfaceLayer], current: Option<&str>) -> Option<Option<String>> {
     let mut chosen = None;
     ui.set_max_width(260.0);
     ui.weak(t("The mask colour painted under the model, by trees as their forest ground and by the tool that paints under objects."));
@@ -1222,12 +1231,15 @@ fn surface_menu(ui: &mut egui::Ui, layers: &[(String, [u8; 3])], current: Option
         chosen = Some(None);
         ui.close_menu();
     }
-    for (name, c) in layers {
+    let at = current.and_then(|c| find_surface(layers, c));
+    for (i, l) in layers.iter().enumerate() {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
+            let c = l.color;
             ui.painter().rect_filled(r, 2.0, Color32::from_rgb(c[0], c[1], c[2]));
-            if ui.selectable_label(current.is_some_and(|x| x.eq_ignore_ascii_case(name)), name).clicked() {
-                chosen = Some(Some(name.clone()));
+            // Kept by its texture, which the game knows the surface by, so it fits any project.
+            if ui.selectable_label(at == Some(i), &l.name).on_hover_text(&l.texture).clicked() {
+                chosen = Some(Some(l.key()));
                 ui.close_menu();
             }
         });
@@ -1634,7 +1646,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
         app.browser.templates.update(files);
     }
     let mut acts: Vec<Act> = Vec::new();
-    let layers: Vec<(String, [u8; 3])> = app.doc.as_ref().map(|d| d.world.layers.iter().map(|l| (l.name.clone(), l.color)).collect()).unwrap_or_default();
+    let layers: Vec<SurfaceLayer> = app.doc.as_ref().map(|d| d.world.layers.clone()).unwrap_or_default();
     let mut renamed = None;
 
     egui::SidePanel::left("asset_sources").resizable(true).default_width(240.0).width_range(120.0..=600.0).frame(egui::Frame::new()).show_inside(ui, |ui| {
@@ -2133,7 +2145,7 @@ fn apply(app: &mut App, acts: Vec<Act>, picks: &[Pick]) {
                 for m in &models { app.library.set_surface(m, s.as_deref()); }
                 app.lib_dirty = true;
                 app.status = match s {
-                    Some(s) => tf("Surface {0} assigned to {1} models", &[&s, &models.len().to_string()]),
+                    Some(s) => tf("Surface {0} assigned to {1} models", &[&app.doc.as_ref().map_or_else(|| s.clone(), |d| surface_label(&d.world.layers, &s)), &models.len().to_string()]),
                     None => tf("Surface taken from {0} models", &[&models.len().to_string()]),
                 };
             }
@@ -2640,7 +2652,7 @@ impl Preview3d {
     }
 }
 
-fn model_details(app: &mut App, ui: &mut egui::Ui, m: &str, layers: &[(String, [u8; 3])], acts: &mut Vec<Act>) {
+fn model_details(app: &mut App, ui: &mut egui::Ui, m: &str, layers: &[SurfaceLayer], acts: &mut Vec<Act>) {
     preview(app, ui, m);
     ui.add_space(4.0);
     ui.strong(m.rsplit('\\').next().unwrap_or(m).trim_end_matches(".p3d"));
@@ -2663,12 +2675,13 @@ fn model_details(app: &mut App, ui: &mut egui::Ui, m: &str, layers: &[(String, [
     });
 }
 
-fn surface_row(app: &App, ui: &mut egui::Ui, models: &[String], layers: &[(String, [u8; 3])], acts: &mut Vec<Act>) {
+fn surface_row(app: &App, ui: &mut egui::Ui, models: &[String], layers: &[SurfaceLayer], acts: &mut Vec<Act>) {
     let current: Vec<Option<&str>> = models.iter().map(|m| app.library.surface_of(m)).collect();
-    let same = current.windows(2).all(|w| w[0].map(str::to_ascii_lowercase) == w[1].map(str::to_ascii_lowercase));
+    let key = |s: Option<&str>| s.map(|s| find_surface(layers, s).map_or_else(|| s.to_ascii_lowercase(), |i| i.to_string()));
+    let same = current.windows(2).all(|w| key(w[0]) == key(w[1]));
     let shown = match (same, current.first().copied().flatten()) {
         (false, _) => t("(several)"),
-        (true, Some(s)) => s.to_string(),
+        (true, Some(s)) => surface_label(layers, s),
         (true, None) => t("(none)"),
     };
     theme::row(ui, &t("Surface under it"), |ui| {
@@ -2698,7 +2711,7 @@ fn model_strip(app: &mut App, ui: &mut egui::Ui, models: &[(String, Option<f32>)
     });
 }
 
-fn details(app: &mut App, ui: &mut egui::Ui, layers: &[(String, [u8; 3])], acts: &mut Vec<Act>) {
+fn details(app: &mut App, ui: &mut egui::Ui, layers: &[SurfaceLayer], acts: &mut Vec<Act>) {
     let selected = app.browser.selected.clone();
     match selected.as_slice() {
         [] => {
@@ -3126,7 +3139,7 @@ fn edit_menu(ui: &mut egui::Ui, pick: &Pick, locked: bool, acts: &mut Vec<Act>) 
 pub fn forest_tiles(app: &mut App, ui: &mut egui::Ui) {
     let own: Vec<String> = app.library.forest_presets.iter().map(|p| p.name.clone()).collect();
     let picks: Vec<Pick> = own.iter().cloned().chain(dz_core::gen::forest_preset_names().into_iter().filter(|n| !own.contains(n))).map(Pick::Forest).collect();
-    let layers: Vec<(String, [u8; 3])> = app.doc.as_ref().map(|d| d.world.layers.iter().map(|l| (l.name.clone(), l.color)).collect()).unwrap_or_default();
+    let layers: Vec<SurfaceLayer> = app.doc.as_ref().map(|d| d.world.layers.clone()).unwrap_or_default();
     let side = (app.settings.library_tile * 0.75).clamp(48.0, 96.0);
     let cell = vec2(side + 8.0, side + 26.0);
     let mut acts = Vec::new();
