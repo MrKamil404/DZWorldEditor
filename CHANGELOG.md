@@ -18,6 +18,10 @@
 - **Bed and shore of ponds and lakes.** The Pond generator and the ponds of the Biomes generator paint a surface under the water and a ragged strip of shore round it into the mask, and lay stones and clumps of reeds along the water. Each water style comes with surfaces and models of its own world; you can choose others, and how wide, ragged and full the shore is.
 - **Fields on the satellite.** The **Fields** generator now also paints its fields into the satellite image, with rows, ploughed soil, hedges and tracks as on Chernarus. Draw a polygon and drop the generator on it. You set how many fields there are and how large, their direction (also along the contours of a slope), bend, uneven borders, crops, rows and hedges, or start from one of five ready layouts. Generators already in your projects work as before until you switch this on.
 - **Jump with the wheel.** Click the mouse wheel in the 3D or 2D view to take the camera to that place, at eye height above the ground, water or roof. With Shift it keeps its height. Dragging with the wheel still pans.
+- **Forest floor by kind of tree.** Trees of a forest get the floor they stand on in Chernarus and Livonia: needles under spruce, pine and larch, leaves under beech, oak and birch, snowy forest floor under trees in snow. This works in the Forest generator (**Ground under the trees > Forest floor by kind of tree**), in **Surface under objects** and in the asset browser, which shows the floor of each tree as "(automatic)". The editor finds the floor among the layers of your project, also when they come from Livonia or have names of your own. A surface you chose for a species or a model always comes first.
+- **Give plants the floor of their kind.** A button in **Surface under objects**, and **By kind of plant** in the asset browser's menu of the surface under models, give every tree, bush, stump and fallen trunk the forest floor of its kind at once. If that replaces surfaces you chose yourself, the editor asks first.
+- **Surfaces are known by their texture.** The game knows a surface by its texture, so the generators, the forests and **Surface under objects** now find a layer by its texture first, then by its material, then by its name. A renamed layer keeps working, and a surface chosen under a model in the asset browser fits every project.
+- **Warnings about layers.** The **Surface layers** section tells you when two layers have the same mask colour or the same texture. **Give each layer a colour of its own** fixes the colours and leaves the painted ground as it is.
 - **Frame limit.** **Edit > Settings > Graphics > Frame limit (FPS)** caps how many frames a second the editor draws: 30, 60, 90, 120 or 144. The graphics card then runs cooler and quieter. It is off by default.
 
 ### Performance
@@ -28,6 +32,7 @@
 
 ### Fixed
 
+- **New surface layers get colours of their own.** Layers added by hand, by the Biomes generator or on import of a WRP or a `layers.cfg` without colours all got the same red, so the mask could not tell them apart. Existing projects can be fixed with **Give each layer a colour of its own**.
 - **Generators paint all the surfaces they should.** A surface that was painted over completely still counted on its texture tile, so the sixth surface of a tile was left out and a straight edge showed.
 - **Forests are complete right after the start.** The Forest generator waits until the list of models on the work drive is read. Before, it could run without finding its trees.
 - **Broadleaf forest is no longer guessed as a road.** **Satellite from the mask** gave surfaces such as `cp_broadleaf_dense1` the grey of asphalt. Press **Guess from the names** to get the new colours.
@@ -44,6 +49,8 @@
 - The sky is only a preview in the editor. It does not change what Build packs into the map.
 - Dropping a biome on the map now adds a Biomes generator. Before, it added Surface painting with the rules of the biome. **Surface painting** still has its biome presets.
 - Projects saved in 0.9.0 still open in 0.8.3. Biomes generators are left out there. An own texture or material of the snow is left out there.
+- Forest generators made before 0.9.0 keep their ground under the trees as it was: **Forest floor by kind of tree** is off in them and on in new ones. If you chose surfaces for trees of a forest in the asset browser before, the editor asks once whether to keep them.
+- Surfaces chosen under models in the asset browser are now kept by their texture. 0.8.3 does not find surfaces chosen this way.
 
 ## 0.8.3
 

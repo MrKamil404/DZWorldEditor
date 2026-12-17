@@ -137,7 +137,7 @@ impl KeepOut {
                 k.buildings.push([o.x, o.z, o.yaw, hx * o.scale + m, hz * o.scale + m]);
             });
         }
-        k.surfaces = g.skip_surfaces.iter().filter_map(|(l, m)| Some((world.layers.iter().position(|x| x.name == *l)? as u8, *m))).collect();
+        k.surfaces = g.skip_surfaces.iter().filter_map(|(l, m)| Some((world.layer_index(l)? as u8, *m))).collect();
         k
     }
 

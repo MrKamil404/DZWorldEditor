@@ -19,7 +19,7 @@ fn main() -> anyhow::Result<()> {
         g.biomes = list.split('|').filter_map(|n| biomes::built_in_biomes().iter().find(|b| b.name == n)).map(|b| biomes::BiomeEntry { biome: b.clone(), ..Default::default() }).collect();
     }
     for (m, _) in g.missing_surfaces(&w.layers) {
-        w.layers.push(world::SurfaceLayer { color: satgen::ground_colour(&m.name), name: m.name, texture: m.texture, material: m.material });
+        w.add_surface_layer(m.name, m.texture, m.material);
     }
     let t = Instant::now();
     let assets = assets::scan(&root, &["DZ".to_string()], &Default::default());

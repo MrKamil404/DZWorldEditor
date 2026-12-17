@@ -429,6 +429,11 @@
   "pl": "Dodaj warstwę z tekstury...",
   "ru": "Добавить слой с текстурой..."
  },
+ "Add a layer with that surface, or choose a surface below for them.": {
+  "de": "Füge eine Ebene mit dieser Oberfläche hinzu oder wähle unten eine Oberfläche für sie.",
+  "pl": "Dodaj warstwę z tą powierzchnią albo wybierz dla nich powierzchnię poniżej.",
+  "ru": "Добавьте слой с этой поверхностью или выберите для них поверхность ниже."
+ },
  "Add a scene from the camera": {
   "de": "Szene von der Kamera hinzufügen",
   "pl": "Dodaj scenę z kamery",
@@ -1529,6 +1534,11 @@
   "pl": "Oparty na silnikach DayZForests i DayZ Road Studio.",
   "ru": "Создан на движках DayZForests и DayZ Road Studio."
  },
+ "By kind of plant": {
+  "de": "Nach Pflanzenart",
+  "pl": "Według rodzaju rośliny",
+  "ru": "По виду растения"
+ },
  "Checking the last build": {
   "de": "Letzten Build prüfen",
   "pl": "Sprawdzanie ostatniego buildu",
@@ -1569,15 +1579,35 @@
   "pl": "Każda warstwa oznaczona do eksportu trafia na serwer, w jednym pliku. Wyłącz Include in export w menu warstwy, żeby ją pominąć.",
   "ru": "Каждый слой, отмеченный для экспорта, попадает на сервер одним файлом. Выключите Include in export в меню слоя, чтобы исключить его."
  },
+ "Every tree, bush, stump and fallen trunk gets the forest floor of its kind in the asset browser: needles under conifers, leaves under the others. Grass and small plants are left out.": {
+  "de": "Jeder Baum, Busch, Stumpf und umgestürzte Stamm bekommt im Asset-Browser den Waldboden seiner Art: Nadeln unter Nadelbäumen, Laub unter den anderen. Gras und kleine Pflanzen bleiben aus.",
+  "pl": "Każde drzewo, krzak, pień i powalone drzewo dostaje w przeglądarce zasobów podłoże lasu według swojego rodzaju: igliwie pod iglastymi, liście pod pozostałymi. Trawa i drobne rośliny są pomijane.",
+  "ru": "Каждое дерево, куст, пень и поваленный ствол получает в браузере ресурсов лесную подстилку своего вида: хвою под хвойными, листву под остальными. Трава и мелкие растения пропускаются."
+ },
  "Files of at most this many objects each: dzwe_objects_01, dzwe_objects_02...": {
   "de": "Dateien mit höchstens so vielen Objekten: dzwe_objects_01, dzwe_objects_02...",
   "pl": "Pliki z najwyżej tyloma obiektami każdy: dzwe_objects_01, dzwe_objects_02...",
   "ru": "Файлы не более чем с этим числом объектов: dzwe_objects_01, dzwe_objects_02..."
  },
+ "Forest floor by kind of tree": {
+  "de": "Waldboden nach Baumart",
+  "pl": "Podłoże lasu według rodzaju drzewa",
+  "ru": "Лесная подстилка по виду дерева"
+ },
  "Free software under the GNU GPL version 3, with no warranty.": {
   "de": "Freie Software unter der GNU GPL Version 3, ohne Gewährleistung.",
   "pl": "Wolne oprogramowanie na licencji GNU GPL w wersji 3, bez żadnej gwarancji.",
   "ru": "Свободная программа под лицензией GNU GPL версии 3, без каких-либо гарантий."
+ },
+ "Give each layer a colour of its own": {
+  "de": "Jeder Ebene eine eigene Farbe geben",
+  "pl": "Nadaj każdej warstwie własny kolor",
+  "ru": "Дать каждому слою свой цвет"
+ },
+ "Give plants the floor of their kind...": {
+  "de": "Pflanzen den Boden ihrer Art geben...",
+  "pl": "Nadaj roślinom podłoże według rodzaju...",
+  "ru": "Дать растениям подстилку по виду..."
  },
  "Goes to the server at Build, with every other layer marked for export. Right-click: Include in export.": {
   "de": "Geht beim Build an den Server, mit jeder anderen für den Export markierten Ebene. Rechtsklick: Include in export.",
@@ -1608,6 +1638,11 @@
   "de": "In {0} Dateien",
   "pl": "W {0} plikach",
   "ru": "В {0} файлах"
+ },
+ "Layers with the same texture:": {
+  "de": "Ebenen mit derselben Textur:",
+  "pl": "Warstwy z tą samą teksturą:",
+  "ru": "Слои с одинаковой текстурой:"
  },
  "Leave out": {
   "de": "Auslassen",
@@ -6354,6 +6389,11 @@
   "pl": "Nowy projekt na mapie gry",
   "ru": "Новый проект на карте игры"
  },
+ "No layer for the floor of some trees: {0}": {
+  "de": "Keine Ebene für den Boden mancher Bäume: {0}",
+  "pl": "Brak warstwy dla podłoża części drzew: {0}",
+  "ru": "Нет слоя для подстилки некоторых деревьев: {0}"
+ },
  "No matching shortcuts.": {
   "de": "Keine passenden Tastenkürzel.",
   "pl": "Brak pasujących skrótów.",
@@ -6469,6 +6509,11 @@
   "pl": "Zastąp przez",
   "ru": "Заменить на"
  },
+ "Same texture as {0}": {
+  "de": "Gleiche Textur wie {0}",
+  "pl": "Ta sama tekstura co {0}",
+  "ru": "Та же текстура, что у {0}"
+ },
  "Satellite bake": {
   "de": "Einbrennen ins Satellitenbild",
   "pl": "Wypalanie do satelitarki",
@@ -6564,6 +6609,11 @@
   "pl": "Pliki z obiektami projektu są zapisane w misji projektu: {0}",
   "ru": "Файлы с объектами проекта сохранены в миссии проекта: {0}"
  },
+ "The game knows a surface by its texture, so it sees these layers as one surface. Generators and forests take the first of them.": {
+  "de": "Das Spiel erkennt eine Oberfläche an ihrer Textur und sieht diese Ebenen daher als eine Oberfläche. Generatoren und Wälder nehmen die erste davon.",
+  "pl": "Gra rozpoznaje powierzchnię po teksturze, więc widzi te warstwy jako jedną powierzchnię. Generatory i lasy biorą pierwszą z nich.",
+  "ru": "Игра узнаёт поверхность по текстуре, поэтому считает эти слои одной поверхностью. Генераторы и леса берут первый из них."
+ },
  "The game starts on the last build of the map. Only the mission is written.": {
   "de": "Das Spiel startet mit dem letzten Build der Karte. Nur die Mission wird geschrieben.",
   "pl": "Gra startuje na ostatnim buildzie mapy. Zapisywana jest tylko misja.",
@@ -6588,6 +6638,11 @@
   "de": "Die Karte hat sich seit dem letzten Build nicht geändert, daher startet das Spiel ohne Build. Nur die Mission wird geschrieben.",
   "pl": "Mapa nie zmieniła się od ostatniego buildu, więc gra startuje bez budowania. Zapisywana jest tylko misja.",
   "ru": "Карта не менялась после последней сборки, поэтому игра запускается без сборки. Записывается только миссия."
+ },
+ "The mask of the map tells the surfaces apart by their colours. Only the colours change, the painted ground stays.": {
+  "de": "Die Maske der Karte unterscheidet die Oberflächen an ihren Farben. Nur die Farben ändern sich, der bemalte Boden bleibt.",
+  "pl": "Maska mapy rozróżnia powierzchnie po kolorach. Zmieniają się tylko kolory, pomalowany teren zostaje.",
+  "ru": "Маска карты различает поверхности по цветам. Меняются только цвета, раскрашенная земля остаётся."
  },
  "The mission has no Object Spawner or DayZ Editor files to import": {
   "de": "Die Mission hat keine Object-Spawner- oder DayZ-Editor-Dateien zum Importieren",
@@ -6629,6 +6684,11 @@
   "pl": "Serwer stawia obiekty przez Object Spawner gry, z pliku {0} wpisanego do cfggameplay.json. Tym sposobem nie da się ukryć obiektów gry.",
   "ru": "Сервер ставит объекты через Object Spawner игры из файла {0}, указанного в cfggameplay.json. Так скрыть объекты игры нельзя."
  },
+ "The surface above goes under the trees without a floor of their own.": {
+  "de": "Die Oberfläche oben kommt unter die Bäume ohne eigenen Boden.",
+  "pl": "Powierzchnia powyżej trafia pod drzewa bez własnego podłoża.",
+  "ru": "Поверхность выше кладётся под деревья без своей подстилки."
+ },
  "This generator only changes the ground or its surfaces, which a map of the game keeps as the game has them.": {
   "de": "Dieser Generator ändert nur das Gelände oder seine Oberflächen, und eine Karte des Spiels behält sie so, wie das Spiel sie hat.",
   "pl": "Ten generator zmienia tylko teren albo jego powierzchnie, a mapa gry zachowuje je takie, jakie ma gra.",
@@ -6653,6 +6713,21 @@
   "de": "Kacheln über dem Limit",
   "pl": "Kafelki ponad limit",
   "ru": "Тайлы сверх лимита"
+ },
+ "Trees of a forest get the floor they stand on in the vanilla maps: needles under spruce, pine and larch, leaves under beech, oak and birch. Lone trees and bushes get the surface below.": {
+  "de": "Waldbäume bekommen den Boden, auf dem sie in den Vanilla-Karten stehen: Nadeln unter Fichte, Kiefer und Lärche, Laub unter Buche, Eiche und Birke. Einzelne Bäume und Büsche bekommen die Oberfläche darunter.",
+  "pl": "Drzewa leśne dostają podłoże, na którym stoją na mapach vanilla: igliwie pod świerkiem, sosną i modrzewiem, liście pod bukiem, dębem i brzozą. Pojedyncze drzewa i krzaki dostają powierzchnię poniżej.",
+  "ru": "Лесные деревья получают подстилку, на которой стоят на ванильных картах: хвою под елью, сосной и лиственницей, листву под буком, дубом и берёзой. Одиночные деревья и кусты получают поверхность ниже."
+ },
+ "Trees of a forest now get the floor they stand on in the vanilla maps, such as needles under spruce. You chose a surface of your own for {0} of these trees in the asset browser. Replace your choices with the floors of their kind? No keeps yours.": {
+  "de": "Waldbäume bekommen jetzt den Boden, auf dem sie in den Vanilla-Karten stehen, etwa Nadeln unter Fichten. Du hast im Asset-Browser für {0} dieser Bäume eine eigene Oberfläche gewählt. Deine Wahl durch den Boden ihrer Art ersetzen? Nein behält deine.",
+  "pl": "Drzewa leśne dostają teraz podłoże, na którym stoją na mapach vanilla, np. igliwie pod świerkiem. W przeglądarce zasobów masz własną powierzchnię dla {0} takich drzew. Zastąpić Twoje wybory podłożem według rodzaju drzewa? Nie zostawia Twoje.",
+  "ru": "Лесные деревья теперь получают подстилку, на которой стоят на ванильных картах, например хвою под елью. В браузере ресурсов вы выбрали свою поверхность для {0} таких деревьев. Заменить ваш выбор подстилкой по виду дерева? «Нет» сохранит ваш."
+ },
+ "Trees of a forest take the floor of their kind": {
+  "de": "Waldbäume nehmen den Boden ihrer Art",
+  "pl": "Drzewa leśne biorą podłoże według swojego rodzaju",
+  "ru": "Лесные деревья берут подстилку по своему виду"
  },
  "Turn it off so the generator Snow on buildings puts no snow on the objects of this layer. They still keep snow off what is under them.": {
   "de": "Ausschalten, damit der Generator Schnee auf Gebäuden keinen Schnee auf die Objekte dieser Ebene legt. Was unter ihnen ist, halten sie trotzdem schneefrei.",
@@ -7938,6 +8013,16 @@
   "de": "Wandelt den glatten Spline in normale bearbeitbare Punkte um.",
   "pl": "Zamienia gładki spline w zwykłe edytowalne wierzchołki.",
   "ru": "Преобразует гладкий сплайн в обычные редактируемые вершины."
+ },
+ "{0} (automatic)": {
+  "de": "{0} (automatisch)",
+  "pl": "{0} (automatycznie)",
+  "ru": "{0} (автоматически)"
+ },
+ "{0} (not in this project)": {
+  "de": "{0} (nicht in diesem Projekt)",
+  "pl": "{0} (nie ma w tym projekcie)",
+  "ru": "{0} (нет в этом проекте)"
  },
  "{0} control points": {
   "de": "{0} Kontrollpunkte",
@@ -11109,6 +11194,11 @@
   "pl": "{0} jest otwarta tak, jak ma ją gra. Obiekty, które postawisz, trafiają na serwer przez Build (F7); teren, powierzchnie i obiekty gry zostają bez zmian, więc Paint, Roads, Satellite i rzeźbienie terenu są wyłączone, a dziury (Holes) w Sculpt nadal działają.",
   "ru": "{0} открыта такой, какая она в игре. Поставленные объекты попадают на сервер через Build (F7); рельеф, поверхности и объекты игры остаются как есть, поэтому Paint, Roads, Satellite и изменение рельефа выключены, а инструмент Holes в Sculpt продолжает работать."
  },
+ "{0} layers have the colour of another layer": {
+  "de": "{0} Ebenen haben die Farbe einer anderen Ebene",
+  "pl": "Warstwy z kolorem innej warstwy: {0}",
+  "ru": "Слоёв с цветом другого слоя: {0}"
+ },
  "{0} left out: DZ World Editor writes it at Build from the objects of a project": {
   "de": "{0} ausgelassen: DZ World Editor schreibt diese Datei beim Build aus den Objekten eines Projekts",
   "pl": "Pominięto {0}: DZ World Editor zapisuje ten plik przy Build z obiektów projektu",
@@ -13899,6 +13989,11 @@
   "pl": "{0} z gry, zmieniona dla tej mapy",
   "ru": "{0} из игры, изменено для этой карты"
  },
+ "{0} of these plants have a surface of your own that is not the floor of their kind. Replace it?": {
+  "de": "{0} dieser Pflanzen haben eine eigene Oberfläche, die nicht der Boden ihrer Art ist. Ersetzen?",
+  "pl": "Roślin z Twoją własną powierzchnią, która nie jest podłożem ich rodzaju: {0}. Zastąpić ją?",
+  "ru": "Растений с вашей поверхностью, которая не является подстилкой их вида: {0}. Заменить?"
+ },
  "{0} of {1}": {
   "de": "{0} von {1}",
   "pl": "{0} z {1}",
@@ -13933,6 +14028,11 @@
   "de": "{0} Stellen, an denen ihr beide dasselbe geändert habt. Wähle, was bleibt:",
   "pl": "Miejsca, w których oboje zmieniliście to samo: {0}. Wybierz, co zostaje:",
   "ru": "Мест, где вы оба изменили одно и то же: {0}. Выберите, что оставить:"
+ },
+ "{0} plants got the floor of their kind ({1} in place of your own)": {
+  "de": "{0} Pflanzen haben den Boden ihrer Art bekommen ({1} statt deiner eigenen)",
+  "pl": "Rośliny z podłożem według rodzaju: {0} (w miejsce Twoich: {1})",
+  "ru": "Растений с подстилкой по виду: {0} (вместо ваших: {1})"
  },
  "{0} points": {
   "de": "{0} Punkte",

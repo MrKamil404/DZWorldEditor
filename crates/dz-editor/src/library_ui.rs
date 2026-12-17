@@ -538,6 +538,22 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             group(ui, "ground", ground, false, |ui| {
                 ui.checkbox(&mut g.ground.enabled, t("Paint the ground under the trees")).on_hover_text(t("Kept as a mask modifier of this generator: running it again repaints it, deleting it brings the mask back."));
                 ui.add_enabled_ui(g.ground.enabled, |ui| {
+                    ui.checkbox(&mut g.ground.by_kind, t("Forest floor by kind of tree")).on_hover_text(t("Trees of a forest get the floor they stand on in the vanilla maps: needles under spruce, pine and larch, leaves under beech, oak and birch. Lone trees and bushes get the surface below."));
+                    if g.ground.by_kind {
+                        // Floors of the trees of the forest that the project has no layer for.
+                        let mut missing: Vec<String> = Vec::new();
+                        for sp in &g.project.species {
+                            if let Some(s) = dz_core::plant_ground::floor_of(&sp.model) {
+                                if dz_core::biomes::match_layer(&cx.surface_layers, &s, &[], false).is_none() {
+                                    let stem = dz_core::world::surface_file(&s.material);
+                                    if !missing.contains(&stem) { missing.push(stem); }
+                                }
+                            }
+                        }
+                        if !missing.is_empty() {
+                            ui.label(egui::RichText::new(tf("No layer for the floor of some trees: {0}", &[&missing.join(", ")])).small().color(crate::theme::pal().warn)).on_hover_text(t("Add a layer with that surface, or choose a surface below for them."));
+                        }
+                    }
                     row(ui, &t("Surface"), |ui| {
                         let w = ui.available_width();
                         crate::theme::surface_pick(ui, "ground_surface", &mut g.ground.surface, Some((String::new(), t("(none)"))), &cx.layers, &cx.layer_pics, |_, n| n.to_string(), w);
@@ -545,6 +561,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     let own = g.project.species_layers.len();
                     if own > 0 { ui.weak(tf("{0} species have a surface of their own in the forest project and keep it", &[&own.to_string()])); }
                     ui.weak(t("Models with a surface assigned in the asset browser get that one."));
+                    if g.ground.by_kind { ui.weak(t("The surface above goes under the trees without a floor of their own.")); }
                     crate::maskmods::stamp_ui(ui, &mut g.ground.stamp, "ground_shape", false);
                 });
             });
@@ -2523,13 +2540,10 @@ pub fn finish_biome_apply(app: &mut App, target: crate::app::BiomeApplyTarget, t
         if let Some(d) = &mut app.doc {
             let before = d.world.layers.clone();
             for ms in to_add {
-                let n = d.world.layers.len();
-                if n >= 255 {
+                if d.world.add_surface_layer(ms.name, ms.texture, ms.material).is_none() {
                     full = true;
                     break;
                 }
-                let color = forest_core::species::hsv_to_rgb(n as f64 * 67.0 % 360.0, 0.5, 0.75);
-                d.world.layers.push(dz_core::world::SurfaceLayer { name: ms.name, texture: ms.texture, material: ms.material, color });
                 added += 1;
             }
             if added > 0 {
@@ -2766,7 +2780,7 @@ pub fn run_generator(app: &mut App, id: u64) {
     }
     match g.kind {
         GeneratorKind::Forest(f) => {
-            let zones: Vec<(usize, String)> = f.zones.iter().filter_map(|(l, p)| Some((world.layers.iter().position(|x| x.name == *l)?, p.clone()))).collect();
+            let zones: Vec<(usize, String)> = f.zones.iter().filter_map(|(l, p)| Some((world.layer_index(l)?, p.clone()))).collect();
             let wants_filter = f.color_filter.as_ref().is_some_and(|c| !c.samples.is_empty());
             let mut shapes = polygons;
             if shapes.is_empty() && g.target == GenTarget::Map && (wants_filter || (zones.is_empty() && f.project.areas.is_empty())) {
@@ -2781,7 +2795,7 @@ pub fn run_generator(app: &mut App, id: u64) {
             for p in library_forest {
                 if !forest.user_presets.iter().any(|x| x.name == p.name) { forest.user_presets.push(p); }
             }
-            let skip_surfaces: Vec<(usize, f32)> = forest.skip_surfaces.iter().filter_map(|(l, m)| Some((world.layers.iter().position(|x| x.name == *l)?, *m))).collect();
+            let skip_surfaces: Vec<(usize, f32)> = forest.skip_surfaces.iter().filter_map(|(l, m)| Some((world.layer_index(l)?, *m))).collect();
             let keep_out = (forest.avoid_roads.is_some() || forest.avoid_buildings.is_some()).then(|| {
                 let buildings = forest.avoid_buildings.map(|_| buildings_of(world, &db)).unwrap_or_default();
                 gen::KeepOut { roads: if forest.avoid_roads.is_some() { world.road_lines().into_iter().map(|r| r.line).collect() } else { Vec::new() }, road_margin: forest.avoid_roads.unwrap_or(0.0), buildings, building_margin: forest.avoid_buildings.unwrap_or(0.0) }

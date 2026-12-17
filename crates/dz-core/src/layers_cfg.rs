@@ -107,7 +107,7 @@ pub fn parse(text: &str) -> Result<Vec<SurfaceLayer>> {
         }
     }
     let mut out = Vec::new();
-    for (i, (name, body)) in children(layers).into_iter().enumerate() {
+    for (name, body) in children(layers) {
         if name.eq_ignore_ascii_case("Legend") {
             continue;
         }
@@ -119,7 +119,8 @@ pub fn parse(text: &str) -> Result<Vec<SurfaceLayer>> {
             format!("{stem}_ca.paa")
         });
         let color = colors.get(&name.to_ascii_lowercase()).copied().unwrap_or_else(|| {
-            forest_core::species::hsv_to_rgb(i as f64 * 47.0 % 360.0, 0.55, 0.75)
+            let used: Vec<[u8; 3]> = out.iter().map(|l: &SurfaceLayer| l.color).chain(colors.values().copied()).collect();
+            crate::world::free_layer_colour(&used)
         });
         out.push(SurfaceLayer { name, texture, material, color });
     }

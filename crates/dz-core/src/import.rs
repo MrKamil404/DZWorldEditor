@@ -543,7 +543,8 @@ fn stitch_tiles(wrp: &Wrp, dir: &Path, job: &Job) -> Result<(RgbImage, MaskMap, 
             let Some(at) = lines.iter().position(|t| t.trim() == class) else { continue };
             let Some(tex) = lines[at + 2].split('"').nth(1) else { continue };
             let name = tex.rsplit('\\').next().unwrap_or(tex).trim_end_matches("_ca.paa").to_string();
-            let c = forest_core::species::hsv_to_rgb(layers.len() as f64 * 67.0 % 360.0, 0.5, 0.72);
+            let used: Vec<[u8; 3]> = layers.values().map(|l| l.color).collect();
+            let c = crate::world::free_layer_colour(&used);
             layers.entry(*l).or_insert(SurfaceLayer { name, texture: tex.to_string(), material: tex.replace("_ca.paa", ".rvmat"), color: c });
         }
     }

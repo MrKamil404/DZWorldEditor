@@ -16,6 +16,17 @@ their footprint. With the **Geometry** patch shape, **Only what is above the gro
 parts of each object above the terrain, so a rock sunk half into the ground paints round what shows
 of it, as baking into the satellite does. The lists of surfaces show the texture of each and have a search field.
 
+The game knows a surface by its texture, not by the name of the layer. So the generators, the forests
+and **Surface under objects** find a layer by its texture first, then by its material, then by its
+name: a renamed layer still works, and a surface chosen under a model in the asset browser fits every
+project. Each new layer gets a colour of its own on the mask. When two layers have one colour, or one
+texture, the **Surface layers** section says so; **Give each layer a colour of its own** fixes the
+colours and leaves the painted ground as it is. Trees of a forest without a surface of their own
+have the forest floor of their kind (see [Forests](objects.md)). **Give plants the floor of their
+kind...** under **Surface under objects**, or **By kind of plant** in the asset browser's menu of the
+surface under models, gives every tree, bush, stump and fallen trunk the forest floor of its kind
+from the layers of the open project; it asks first when that replaces surfaces you chose.
+
 To cover a whole map or a drawn area at once, with the forests, rocks and satellite that go with
 it, use the [Biomes generator](generators.md#biomes).
 

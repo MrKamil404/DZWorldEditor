@@ -101,7 +101,7 @@ pub fn style_surfaces(style: PondStyle) -> [SurfaceRef; 2] {
 pub fn layers_for(layers: &[SurfaceLayer], s: &PondShore, style: PondStyle) -> [Option<u8>; 2] {
     let [bed, shore] = style_surfaces(style);
     let pick = |name: &str, r: &SurfaceRef| {
-        if name.is_empty() { match_layer(layers, r, &[], false) } else { layers.iter().position(|l| l.name == name) }.map(|i| i as u8)
+        if name.is_empty() { match_layer(layers, r, &[], false) } else { crate::world::find_surface(layers, name) }.map(|i| i as u8)
     };
     [pick(&s.bed, &bed), pick(&s.shore, &shore)]
 }
