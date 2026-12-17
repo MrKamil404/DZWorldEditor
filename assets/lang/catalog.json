@@ -1579,6 +1579,11 @@
   "pl": "Wolne oprogramowanie na licencji GNU GPL w wersji 3, bez żadnej gwarancji.",
   "ru": "Свободная программа под лицензией GNU GPL версии 3, без каких-либо гарантий."
  },
+ "Give each layer a colour of its own": {
+  "de": "Jeder Ebene eine eigene Farbe geben",
+  "pl": "Nadaj każdej warstwie własny kolor",
+  "ru": "Дать каждому слою свой цвет"
+ },
  "Goes to the server at Build, with every other layer marked for export. Right-click: Include in export.": {
   "de": "Geht beim Build an den Server, mit jeder anderen für den Export markierten Ebene. Rechtsklick: Include in export.",
   "pl": "Trafia na serwer przy Build, razem z każdą inną warstwą oznaczoną do eksportu. Prawy klik: Include in export.",
@@ -1608,6 +1613,11 @@
   "de": "In {0} Dateien",
   "pl": "W {0} plikach",
   "ru": "В {0} файлах"
+ },
+ "Layers with the same texture:": {
+  "de": "Ebenen mit derselben Textur:",
+  "pl": "Warstwy z tą samą teksturą:",
+  "ru": "Слои с одинаковой текстурой:"
  },
  "Leave out": {
   "de": "Auslassen",
@@ -6469,6 +6479,11 @@
   "pl": "Zastąp przez",
   "ru": "Заменить на"
  },
+ "Same texture as {0}": {
+  "de": "Gleiche Textur wie {0}",
+  "pl": "Ta sama tekstura co {0}",
+  "ru": "Та же текстура, что у {0}"
+ },
  "Satellite bake": {
   "de": "Einbrennen ins Satellitenbild",
   "pl": "Wypalanie do satelitarki",
@@ -6564,6 +6579,11 @@
   "pl": "Pliki z obiektami projektu są zapisane w misji projektu: {0}",
   "ru": "Файлы с объектами проекта сохранены в миссии проекта: {0}"
  },
+ "The game knows a surface by its texture, so it sees these layers as one surface. Generators and forests take the first of them.": {
+  "de": "Das Spiel erkennt eine Oberfläche an ihrer Textur und sieht diese Ebenen daher als eine Oberfläche. Generatoren und Wälder nehmen die erste davon.",
+  "pl": "Gra rozpoznaje powierzchnię po teksturze, więc widzi te warstwy jako jedną powierzchnię. Generatory i lasy biorą pierwszą z nich.",
+  "ru": "Игра узнаёт поверхность по текстуре, поэтому считает эти слои одной поверхностью. Генераторы и леса берут первый из них."
+ },
  "The game starts on the last build of the map. Only the mission is written.": {
   "de": "Das Spiel startet mit dem letzten Build der Karte. Nur die Mission wird geschrieben.",
   "pl": "Gra startuje na ostatnim buildzie mapy. Zapisywana jest tylko misja.",
@@ -6588,6 +6608,11 @@
   "de": "Die Karte hat sich seit dem letzten Build nicht geändert, daher startet das Spiel ohne Build. Nur die Mission wird geschrieben.",
   "pl": "Mapa nie zmieniła się od ostatniego buildu, więc gra startuje bez budowania. Zapisywana jest tylko misja.",
   "ru": "Карта не менялась после последней сборки, поэтому игра запускается без сборки. Записывается только миссия."
+ },
+ "The mask of the map tells the surfaces apart by their colours. Only the colours change, the painted ground stays.": {
+  "de": "Die Maske der Karte unterscheidet die Oberflächen an ihren Farben. Nur die Farben ändern sich, der bemalte Boden bleibt.",
+  "pl": "Maska mapy rozróżnia powierzchnie po kolorach. Zmieniają się tylko kolory, pomalowany teren zostaje.",
+  "ru": "Маска карты различает поверхности по цветам. Меняются только цвета, раскрашенная земля остаётся."
  },
  "The mission has no Object Spawner or DayZ Editor files to import": {
   "de": "Die Mission hat keine Object-Spawner- oder DayZ-Editor-Dateien zum Importieren",
@@ -11113,6 +11138,11 @@
   "de": "{0} ist so geöffnet, wie das Spiel sie hat. Objekte, die du setzt, kommen mit Build (F7) auf den Server; Gelände, Oberflächen und Objekte des Spiels bleiben, wie sie sind, daher sind Paint, Roads, Satellite und das Formen des Geländes aus, während Löcher (Holes) in Sculpt weiterhin funktionieren.",
   "pl": "{0} jest otwarta tak, jak ma ją gra. Obiekty, które postawisz, trafiają na serwer przez Build (F7); teren, powierzchnie i obiekty gry zostają bez zmian, więc Paint, Roads, Satellite i rzeźbienie terenu są wyłączone, a dziury (Holes) w Sculpt nadal działają.",
   "ru": "{0} открыта такой, какая она в игре. Поставленные объекты попадают на сервер через Build (F7); рельеф, поверхности и объекты игры остаются как есть, поэтому Paint, Roads, Satellite и изменение рельефа выключены, а инструмент Holes в Sculpt продолжает работать."
+ },
+ "{0} layers have the colour of another layer": {
+  "de": "{0} Ebenen haben die Farbe einer anderen Ebene",
+  "pl": "Warstwy z kolorem innej warstwy: {0}",
+  "ru": "Слоёв с цветом другого слоя: {0}"
  },
  "{0} left out: DZ World Editor writes it at Build from the objects of a project": {
   "de": "{0} ausgelassen: DZ World Editor schreibt diese Datei beim Build aus den Objekten eines Projekts",

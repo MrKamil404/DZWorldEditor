@@ -399,6 +399,20 @@ pub fn shared_textures(layers: &[SurfaceLayer]) -> Vec<Vec<usize>> {
     groups.into_iter().map(|(_, g)| g).filter(|g| g.len() > 1).collect()
 }
 
+/// Gives every layer whose mask colour an earlier layer already has a colour of its own.
+/// Returns how many changed.
+pub fn separate_layer_colours(layers: &mut [SurfaceLayer]) -> usize {
+    let mut changed = 0;
+    for i in 1..layers.len() {
+        if layers[..i].iter().any(|l| l.color == layers[i].color) {
+            let used: Vec<[u8; 3]> = layers.iter().map(|l| l.color).collect();
+            layers[i].color = free_layer_colour(&used);
+            changed += 1;
+        }
+    }
+    changed
+}
+
 /// A colour for a new layer on the mask, far from the colours `used` already, so each layer
 /// can be told apart there and in the exported mask image.
 pub fn free_layer_colour(used: &[[u8; 3]]) -> [u8; 3] {
@@ -1974,6 +1988,15 @@ mod tests {
         for k in 0..30 {
             w.add_surface_layer(format!("s{k}"), String::new(), String::new()).unwrap();
         }
+        // Layers of one colour, as editors before this fix added them, get colours apart.
+        let first = w.layers[0].color;
+        let n = w.layers.len();
+        for l in &mut w.layers[n - 10..] {
+            l.color = first;
+        }
+        assert_eq!(separate_layer_colours(&mut w.layers), 10);
+        assert_eq!(w.layers[0].color, first, "the first of them keeps its colour");
+        assert_eq!(separate_layer_colours(&mut w.layers), 0);
         let colours: Vec<[u8; 3]> = w.layers.iter().map(|l| l.color).collect();
         for (i, a) in colours.iter().enumerate() {
             for b in &colours[i + 1..] {

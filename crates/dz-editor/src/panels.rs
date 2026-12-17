@@ -1646,6 +1646,41 @@ pub(crate) fn add_texture_layer(app: &mut App, file: &std::path::Path) -> Option
     Some(texture)
 }
 
+/// What is wrong with the layers as a whole: colours the mask cannot tell apart, with a button
+/// that gives each layer one of its own, and layers that are one surface in the game.
+fn layer_warnings(app: &mut App, ui: &mut egui::Ui) {
+    let Some(d) = &app.doc else { return };
+    let layers = &d.world.layers;
+    let same_colour = layers.iter().enumerate().filter(|(i, l)| layers[..*i].iter().any(|o| o.color == l.color)).count();
+    let twins: Vec<String> = dz_core::world::shared_textures(layers).iter().map(|g| g.iter().map(|i| layers[*i].name.clone()).collect::<Vec<_>>().join(" = ")).collect();
+    if same_colour == 0 && twins.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    let mut fix = false;
+    theme::card(ui, theme::pal().warn.gamma_multiply(0.8), |ui| {
+        if same_colour > 0 {
+            ui.label(RichText::new(tf("{0} layers have the colour of another layer", &[&same_colour.to_string()])).small().color(theme::pal().warn));
+            fix = ui.button(t("Give each layer a colour of its own")).on_hover_text(t("The mask of the map tells the surfaces apart by their colours. Only the colours change, the painted ground stays.")).clicked();
+        }
+        if !twins.is_empty() {
+            ui.label(RichText::new(t("Layers with the same texture:")).small().color(theme::pal().warn))
+                .on_hover_text(t("The game knows a surface by its texture, so it sees these layers as one surface. Generators and forests take the first of them."));
+            for g in &twins {
+                ui.add(egui::Label::new(RichText::new(g).small()).wrap());
+            }
+        }
+    });
+    if fix {
+        let Some(d) = &mut app.doc else { return };
+        let before = d.world.layers.clone();
+        if dz_core::world::separate_layer_colours(&mut d.world.layers) > 0 {
+            d.history.push(t("Give each layer a colour of its own"), dz_core::edit::Change::SurfaceLayers(before));
+            app.push_palette();
+        }
+    }
+}
+
 pub(crate) fn add_surface_layer(app: &mut App, name: String, texture: String, material: String) {
     let Some(d) = &mut app.doc else { return };
     let Some(n) = d.world.add_surface_layer(name, texture, material) else {
@@ -1668,6 +1703,9 @@ fn paint_mode(app: &mut App, ui: &mut egui::Ui) {
         let before = colour;
         // Another layer with the same colour cannot be told apart on the mask of the map.
         let shared = colour.is_some_and(|c| app.doc.as_ref().is_some_and(|d| d.world.layers.iter().enumerate().any(|(i, l)| i != layer && l.color == c)));
+        // Another layer with the same texture is the same surface in the game.
+        let twin = app.doc.as_ref().and_then(|d| dz_core::world::shared_textures(&d.world.layers).into_iter().find(|g| g.contains(&layer)))
+            .map(|g| g.iter().filter(|i| **i != layer).filter_map(|i| names.get(*i).cloned()).collect::<Vec<_>>().join(", "));
         theme::card(ui, if shared { theme::pal().warn.gamma_multiply(0.8) } else { theme::pal().border }, |ui| {
             ui.horizontal(|ui| {
                 // The colour of the layer on the mask: click it to change it.
@@ -1685,6 +1723,7 @@ fn paint_mode(app: &mut App, ui: &mut egui::Ui) {
                             ui.add(egui::Label::new(RichText::new(n).font(icons::strong(14.0)).color(theme::pal().text_bright)).truncate());
                             ui.label(RichText::new(tf("Surface layer L{0}", &[&format!("{:02}", app.paint.layer)])).small().color(theme::pal().text_dim));
                             if shared { ui.label(RichText::new(t("Another layer has this colour")).small().color(theme::pal().warn)).on_hover_text(t("The mask of the map tells the surfaces apart by their colours. Give each layer a colour of its own.")); }
+                            if let Some(twin) = &twin { ui.label(RichText::new(tf("Same texture as {0}", &[twin])).small().color(theme::pal().warn)).on_hover_text(t("The game knows a surface by its texture, so it sees these layers as one surface. Generators and forests take the first of them.")); }
                         }
                         None => { ui.label(RichText::new(t("Choose a surface below")).color(theme::pal().text_dim)); }
                     }
@@ -1717,6 +1756,7 @@ fn paint_mode(app: &mut App, ui: &mut egui::Ui) {
     });
     section(ui, &icons::with(icons::STACK, &t("Surface layers")), true, |ui| {
         layer_list(app, ui);
+        layer_warnings(app, ui);
         ui.add_space(4.0);
         theme::button_columns(ui, 2, |c| {
             c[0].with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
