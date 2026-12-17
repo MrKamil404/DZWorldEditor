@@ -1160,6 +1160,8 @@ enum Act {
     SelectAll,
     Clear,
     Surface(Vec<String>, Option<String>),
+    /// The forest floor of their kind for these models.
+    PlantFloors(Vec<String>),
     /// Leave these models out of the satellite bake, or take them back in.
     Skip(crate::skip_lists::SkipList, Vec<String>, bool),
     /// Put these models in place of the objects selected on the map.
@@ -1218,22 +1220,34 @@ enum Act {
     ExportKit(String),
 }
 
-/// Menu that assigns the surface painted under models.
 /// The name of the layer a surface chosen for models stands for in the project, else the file
 /// name of its texture, marked as not in the project.
 fn surface_label(layers: &[SurfaceLayer], s: &str) -> String {
     match find_surface(layers, s) {
         Some(i) => layers[i].name.clone(),
-        None => tf("{0} (not in this project)", &[&dz_core::surfaces::layer_stem(s)]),
+        None => tf("{0} (not in this project)", &[&dz_core::world::surface_file(s)]),
     }
 }
 
-fn surface_menu(ui: &mut egui::Ui, layers: &[SurfaceLayer], current: Option<&str>) -> Option<Option<String>> {
+/// What is chosen in the menu of the surface under models.
+enum SurfacePick {
+    /// A layer, by its key, or none.
+    Layer(Option<String>),
+    /// The forest floor of the kind of each plant.
+    ByKind,
+}
+
+/// Menu that assigns the surface painted under models; `plants` offers the floor of their kind.
+fn surface_menu(ui: &mut egui::Ui, layers: &[SurfaceLayer], current: Option<&str>, plants: bool) -> Option<SurfacePick> {
     let mut chosen = None;
     ui.set_max_width(260.0);
     ui.weak(t("The mask colour painted under the model, by trees as their forest ground and by the tool that paints under objects."));
     if ui.selectable_label(false, t("(none)")).clicked() {
-        chosen = Some(None);
+        chosen = Some(SurfacePick::Layer(None));
+        ui.close_menu();
+    }
+    if plants && !layers.is_empty() && ui.selectable_label(false, t("By kind of plant")).on_hover_text(t("Every tree, bush, stump and fallen trunk gets the forest floor of its kind in the asset browser: needles under conifers, leaves under the others. Grass and small plants are left out.")).clicked() {
+        chosen = Some(SurfacePick::ByKind);
         ui.close_menu();
     }
     let at = current.and_then(|c| find_surface(layers, c));
@@ -1244,7 +1258,7 @@ fn surface_menu(ui: &mut egui::Ui, layers: &[SurfaceLayer], current: Option<&str
             ui.painter().rect_filled(r, 2.0, Color32::from_rgb(c[0], c[1], c[2]));
             // Kept by its texture, which the game knows the surface by, so it fits any project.
             if ui.selectable_label(at == Some(i), &l.name).on_hover_text(&l.texture).clicked() {
-                chosen = Some(Some(l.key()));
+                chosen = Some(SurfacePick::Layer(Some(l.key())));
                 ui.close_menu();
             }
         });
@@ -1997,7 +2011,12 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                     if !models.is_empty() {
                                         ui.menu_button(t("Surface under the models"), |ui| {
                                             let current = if models.len() == 1 { app.library.surface_of(&models[0]).map(str::to_string) } else { None };
-                                            if let Some(s) = surface_menu(ui, &layers, current.as_deref()) { acts.push(Act::Surface(models.clone(), s)); }
+                                            let plants = models.iter().any(|m| dz_core::plant_ground::kind_floor(m).is_some());
+                                            match surface_menu(ui, &layers, current.as_deref(), plants) {
+                                                Some(SurfacePick::Layer(s)) => acts.push(Act::Surface(models.clone(), s)),
+                                                Some(SurfacePick::ByKind) => acts.push(Act::PlantFloors(models.clone())),
+                                                None => {}
+                                            }
                                         });
                                     }
                                     // Anything of the browser can be kept in the user's folders.
@@ -2146,6 +2165,7 @@ fn apply(app: &mut App, acts: Vec<Act>, picks: &[Pick]) {
             }
             Act::Replace(models) => app.replace_selection(&models),
             Act::Skip(which, models, skip) => crate::skip_lists::set(app, which, &models, skip),
+            Act::PlantFloors(models) => crate::maskmods::plant_floors(app, Some(models)),
             Act::Surface(models, s) => {
                 for m in &models { app.library.set_surface(m, s.as_deref()); }
                 app.lib_dirty = true;
@@ -2687,7 +2707,7 @@ fn surface_row(app: &App, ui: &mut egui::Ui, models: &[String], layers: &[Surfac
     // Trees of a forest without one of their own have the floor of their kind.
     let auto: Vec<Option<String>> = models.iter().map(|m| dz_core::plant_ground::floor_of(m).map(|s| match dz_core::biomes::match_layer(layers, &s, &[], false) {
         Some(i) => layers[i].name.clone(),
-        None => tf("{0} (not in this project)", &[&dz_core::surfaces::layer_stem(&s.material)]),
+        None => tf("{0} (not in this project)", &[&dz_core::world::surface_file(&s.material)]),
     })).collect();
     let shown = match (same, current.first().copied().flatten()) {
         (false, _) => t("(several)"),
@@ -2699,7 +2719,12 @@ fn surface_row(app: &App, ui: &mut egui::Ui, models: &[String], layers: &[Surfac
     };
     theme::row(ui, &t("Surface under it"), |ui| {
         ui.menu_button(shown, |ui| {
-            if let Some(s) = surface_menu(ui, layers, if same { current.first().copied().flatten() } else { None }) { acts.push(Act::Surface(models.to_vec(), s)); }
+            let plants = models.iter().any(|m| dz_core::plant_ground::kind_floor(m).is_some());
+            match surface_menu(ui, layers, if same { current.first().copied().flatten() } else { None }, plants) {
+                Some(SurfacePick::Layer(s)) => acts.push(Act::Surface(models.to_vec(), s)),
+                Some(SurfacePick::ByKind) => acts.push(Act::PlantFloors(models.to_vec())),
+                None => {}
+            }
         }).response.on_hover_text(t("The mask colour painted under the model, by trees as their forest ground and by the tool that paints under objects."));
     });
 }

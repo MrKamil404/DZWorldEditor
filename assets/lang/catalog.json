@@ -1534,6 +1534,11 @@
   "pl": "Oparty na silnikach DayZForests i DayZ Road Studio.",
   "ru": "Создан на движках DayZForests и DayZ Road Studio."
  },
+ "By kind of plant": {
+  "de": "Nach Pflanzenart",
+  "pl": "Według rodzaju rośliny",
+  "ru": "По виду растения"
+ },
  "Checking the last build": {
   "de": "Letzten Build prüfen",
   "pl": "Sprawdzanie ostatniego buildu",
@@ -1574,6 +1579,11 @@
   "pl": "Każda warstwa oznaczona do eksportu trafia na serwer, w jednym pliku. Wyłącz Include in export w menu warstwy, żeby ją pominąć.",
   "ru": "Каждый слой, отмеченный для экспорта, попадает на сервер одним файлом. Выключите Include in export в меню слоя, чтобы исключить его."
  },
+ "Every tree, bush, stump and fallen trunk gets the forest floor of its kind in the asset browser: needles under conifers, leaves under the others. Grass and small plants are left out.": {
+  "de": "Jeder Baum, Busch, Stumpf und umgestürzte Stamm bekommt im Asset-Browser den Waldboden seiner Art: Nadeln unter Nadelbäumen, Laub unter den anderen. Gras und kleine Pflanzen bleiben aus.",
+  "pl": "Każde drzewo, krzak, pień i powalone drzewo dostaje w przeglądarce zasobów podłoże lasu według swojego rodzaju: igliwie pod iglastymi, liście pod pozostałymi. Trawa i drobne rośliny są pomijane.",
+  "ru": "Каждое дерево, куст, пень и поваленный ствол получает в браузере ресурсов лесную подстилку своего вида: хвою под хвойными, листву под остальными. Трава и мелкие растения пропускаются."
+ },
  "Files of at most this many objects each: dzwe_objects_01, dzwe_objects_02...": {
   "de": "Dateien mit höchstens so vielen Objekten: dzwe_objects_01, dzwe_objects_02...",
   "pl": "Pliki z najwyżej tyloma obiektami każdy: dzwe_objects_01, dzwe_objects_02...",
@@ -1593,6 +1603,11 @@
   "de": "Jeder Ebene eine eigene Farbe geben",
   "pl": "Nadaj każdej warstwie własny kolor",
   "ru": "Дать каждому слою свой цвет"
+ },
+ "Give plants the floor of their kind...": {
+  "de": "Pflanzen den Boden ihrer Art geben...",
+  "pl": "Nadaj roślinom podłoże według rodzaju...",
+  "ru": "Дать растениям подстилку по виду..."
  },
  "Goes to the server at Build, with every other layer marked for export. Right-click: Include in export.": {
   "de": "Geht beim Build an den Server, mit jeder anderen für den Export markierten Ebene. Rechtsklick: Include in export.",
@@ -13974,6 +13989,11 @@
   "pl": "{0} z gry, zmieniona dla tej mapy",
   "ru": "{0} из игры, изменено для этой карты"
  },
+ "{0} of these plants have a surface of your own that is not the floor of their kind. Replace it?": {
+  "de": "{0} dieser Pflanzen haben eine eigene Oberfläche, die nicht der Boden ihrer Art ist. Ersetzen?",
+  "pl": "Roślin z Twoją własną powierzchnią, która nie jest podłożem ich rodzaju: {0}. Zastąpić ją?",
+  "ru": "Растений с вашей поверхностью, которая не является подстилкой их вида: {0}. Заменить?"
+ },
  "{0} of {1}": {
   "de": "{0} von {1}",
   "pl": "{0} z {1}",
@@ -14008,6 +14028,11 @@
   "de": "{0} Stellen, an denen ihr beide dasselbe geändert habt. Wähle, was bleibt:",
   "pl": "Miejsca, w których oboje zmieniliście to samo: {0}. Wybierz, co zostaje:",
   "ru": "Мест, где вы оба изменили одно и то же: {0}. Выберите, что оставить:"
+ },
+ "{0} plants got the floor of their kind ({1} in place of your own)": {
+  "de": "{0} Pflanzen haben den Boden ihrer Art bekommen ({1} statt deiner eigenen)",
+  "pl": "Rośliny z podłożem według rodzaju: {0} (w miejsce Twoich: {1})",
+  "ru": "Растений с подстилкой по виду: {0} (вместо ваших: {1})"
  },
  "{0} points": {
   "de": "{0} Punkte",

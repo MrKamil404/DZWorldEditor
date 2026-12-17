@@ -355,6 +355,12 @@ pub fn surface_path_key(path: &str) -> String {
     p.strip_suffix("_ca").or_else(|| p.strip_suffix("_co")).unwrap_or(p).to_string()
 }
 
+/// The file name a surface is known by, from its texture or material: `cp_grass` for
+/// `dz\surfaces\data\terrain\cp_grass_ca.paa` and for `...\cp_grass.rvmat`; a name stays.
+pub fn surface_file(path: &str) -> String {
+    surface_path_key(path).rsplit('\\').next().unwrap_or_default().to_string()
+}
+
 /// Whether `what` is a path (texture or material) and not the name of a layer.
 fn is_surface_path(what: &str) -> bool {
     let w = what.to_ascii_lowercase();

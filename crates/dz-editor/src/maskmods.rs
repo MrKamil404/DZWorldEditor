@@ -221,6 +221,47 @@ pub fn stamp_under_objects(app: &mut App) {
     });
 }
 
+/// The models of plants (in a `plants` folder): those of the work drive and those with a
+/// surface of their own.
+fn plant_models(app: &App) -> Vec<String> {
+    let mut out: Vec<String> = app.assets.assets.iter().map(|a| a.path.clone()).chain(app.library.model_surfaces.keys().cloned())
+        .filter(|m| m.to_ascii_lowercase().contains("\\plants") && dz_core::plant_ground::kind_floor(m).is_some()).collect();
+    out.sort_by_key(|m| dz_core::library::model_key(m));
+    out.dedup_by_key(|m| dz_core::library::model_key(m));
+    out
+}
+
+/// Gives `models` (all plants with `None`) the forest floor of their kind in the library of the
+/// asset browser, after a question when that replaces surfaces chosen for them before.
+pub fn plant_floors(app: &mut App, models: Option<Vec<String>>) {
+    let Some(d) = &app.doc else {
+        app.warn(t("Open a project with surface layers to choose from them."));
+        return;
+    };
+    let models = models.unwrap_or_else(|| plant_models(app));
+    let replace = app.library.plant_floors_to_replace(&d.world.layers, &models);
+    app.plant_floor_models = models;
+    if replace == 0 {
+        finish_plant_floors(app);
+        return;
+    }
+    app.dialog = crate::app::Dialog::Confirm {
+        text: tf("{0} of these plants have a surface of your own that is not the floor of their kind. Replace it?", &[&replace.to_string()]),
+        action: finish_plant_floors,
+    };
+}
+
+fn finish_plant_floors(app: &mut App) {
+    let models = std::mem::take(&mut app.plant_floor_models);
+    let Some(d) = &app.doc else { return };
+    let done = app.library.assign_plant_floors(&d.world.layers, &models);
+    app.lib_dirty = true;
+    app.info(tf("{0} plants got the floor of their kind ({1} in place of your own)", &[&done.assigned.to_string(), &done.replaced.to_string()]));
+    if !done.missing.is_empty() {
+        app.warn(tf("No layer for the floor of some trees: {0}", &[&done.missing.join(", ")]));
+    }
+}
+
 /// Stamps for the trees a forest generator placed, each on the surface
 /// [`dz_core::library::ForestGround::layer_for`] gives its model.
 pub fn forest_stamps(world: &dz_core::world::World, library: &dz_core::library::Library, models: &[String], objects: &[dz_core::objects::Obj], ground: &dz_core::library::ForestGround, species_layers: &HashMap<String, String>) -> Vec<Stamp> {
@@ -274,6 +315,9 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         let selected = app.selection.len();
         crate::theme::check_row(ui, &mut app.mask_tool.selection_only, tf("Only the selected objects ({0})", &[&selected.to_string()]));
         crate::theme::check_row(ui, &mut app.mask_tool.own_surfaces, t("Use the surface assigned to each model")).on_hover_text(t("Assigned in the asset browser, with the right mouse button on a model or a folder. The surface above is for the other models."));
+        if ui.add_enabled(app.doc.is_some(), egui::Button::new(t("Give plants the floor of their kind..."))).on_hover_text(t("Every tree, bush, stump and fallen trunk gets the forest floor of its kind in the asset browser: needles under conifers, leaves under the others. Grass and small plants are left out.")).clicked() {
+            plant_floors(app, None);
+        }
         crate::theme::check_row(ui, &mut app.mask_tool.plants, t("Under trees and bushes"));
         crate::theme::check_row(ui, &mut app.mask_tool.buildings, t("Under buildings and other objects"));
         crate::theme::check_row(ui, &mut app.mask_tool.roads, t("Under road parts")).on_hover_text(t("The whole of each road part takes the surface; the patch size is the margin round it."));

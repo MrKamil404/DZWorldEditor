@@ -31,38 +31,73 @@ fn surface(role: &str, material: &str, words: &[&[&str]]) -> SurfaceRef {
     SurfaceRef { role: role.into(), layer: String::new(), material: material.into(), keywords: words.iter().map(|g| g.iter().map(|k| k.to_string()).collect()).collect() }
 }
 
-/// The surface under a tree of model `model` (a path or a name, with or without `.p3d`) in the
-/// vanilla maps; `None` for what stands on open ground, such as lone trees and bushes.
-pub fn floor_of(model: &str) -> Option<SurfaceRef> {
+/// A plant as its model names it: `t_PiceaAbies_3f_winter`, `b_CorylusAvellana_2s`,
+/// `d_PiceaAbies_fallen`.
+struct Plant<'a> {
+    /// `t` tree, `b` bush, `d` stump or fallen trunk.
+    kind: &'a str,
+    genus: &'a str,
+    /// The size and shape (`3f`, `1s`), when the name has them: f of a forest, s of a lone tree,
+    /// w of a wide one, d of a dead one.
+    size: Option<u32>,
+    forest: bool,
+    snowy: bool,
+}
+
+/// The file name of a model, lower case, without `.p3d`, when it has a kind and a genus.
+fn plant(model: &str) -> Option<String> {
     let file = model.rsplit(['\\', '/']).next().unwrap_or(model).to_ascii_lowercase();
-    let file = file.strip_suffix(".p3d").unwrap_or(&file);
+    let file = file.strip_suffix(".p3d").map(str::to_string).unwrap_or(file);
+    file.contains('_').then_some(file)
+}
+
+fn parse(file: &str) -> Option<Plant<'_>> {
     let parts: Vec<&str> = file.split('_').collect();
-    if parts.len() < 3 || parts[0] != "t" {
+    let (kind, genus) = (parts[0], parts[1]);
+    if !matches!(kind, "t" | "b" | "d") || genus.is_empty() || !genus.chars().all(|c| c.is_ascii_alphabetic()) {
         return None;
     }
-    let (genus, shape) = (parts[1], parts[2]);
-    // The size, then the shape: f of a forest, s of a lone tree, w of a wide one, d of a dead one.
+    let shape = parts.get(2).copied().unwrap_or("");
     let digits = shape.chars().take_while(|c| c.is_ascii_digit()).count();
-    if digits == 0 || !shape[digits..].starts_with('f') {
-        return None;
-    }
-    let size: u32 = shape[..digits].parse().unwrap_or(1);
-    if parts[3..].iter().any(|p| matches!(*p, "winter" | "frozen" | "snow")) {
-        return Some(surface("Snowy forest", r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat", SNOW_WORDS));
+    let size = (digits > 0).then(|| shape[..digits].parse().unwrap_or(1));
+    let forest = digits > 0 && shape[digits..].starts_with('f');
+    let snowy = parts[2..].iter().any(|p| matches!(*p, "winter" | "frozen" | "snow"));
+    Some(Plant { kind, genus, size, forest, snowy })
+}
+
+/// The forest floor of a plant's genus: needles under conifers, leaves under the others.
+fn floor_for(p: &Plant) -> SurfaceRef {
+    if p.snowy {
+        return surface("Snowy forest", r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat", SNOW_WORDS);
     }
     let terrain = |name: &str| format!(r"dz\surfaces\data\terrain\{name}.rvmat");
-    if CONIFERS.iter().any(|g| genus.starts_with(g)) {
-        let name = if genus.starts_with("pinus") {
+    if CONIFERS.iter().any(|g| p.genus.starts_with(g)) {
+        let name = if p.genus.starts_with("pinus") {
             "cp_conifer_common1"
-        } else if genus.starts_with("larix") {
+        } else if p.genus.starts_with("larix") {
             "cp_conifer_moss1"
         } else {
             "cp_conifer_common2"
         };
-        return Some(surface("Conifer forest floor", &terrain(name), CONIFER_WORDS));
+        return surface("Conifer forest floor", &terrain(name), CONIFER_WORDS);
     }
-    let name = if size <= 1 || genus.starts_with("betula") { "cp_broadleaf_sparse1" } else { "cp_broadleaf_dense1" };
-    Some(surface("Deciduous forest floor", &terrain(name), BROADLEAF_WORDS))
+    let dense = p.kind == "t" && p.forest && p.size.unwrap_or(1) > 1 && !p.genus.starts_with("betula");
+    surface("Deciduous forest floor", &terrain(if dense { "cp_broadleaf_dense1" } else { "cp_broadleaf_sparse1" }), BROADLEAF_WORDS)
+}
+
+/// The surface under a tree of model `model` (a path or a name, with or without `.p3d`) in the
+/// vanilla maps; `None` for what stands on open ground, such as lone trees and bushes.
+pub fn floor_of(model: &str) -> Option<SurfaceRef> {
+    let file = plant(model)?;
+    let p = parse(&file)?;
+    (p.kind == "t" && p.forest).then(|| floor_for(&p))
+}
+
+/// The forest floor of the kind of any tree, bush, stump or fallen trunk, lone or not: what the
+/// user asks for when every plant is to have one. Grass and small plants get none.
+pub fn kind_floor(model: &str) -> Option<SurfaceRef> {
+    let file = plant(model)?;
+    parse(&file).map(|p| floor_for(&p))
 }
 
 /// The layer of a project that is the floor under a tree of model `model`: the vanilla surface
@@ -92,6 +127,20 @@ mod tests {
         assert_eq!(mat("t_PiceaAbies_2f_winter").as_deref(), Some("sakhal_snow_forest.rvmat"));
         for open in ["t_PiceaAbies_1s", "t_FagusSylvatica_2sb", "t_BetulaPendula_2w", "t_PiceaAbies_3d", "b_PiceaAbies_1f", "d_PiceaAbies_fallen", "p_urtica", "t_naked"] {
             assert_eq!(floor_of(open), None, "{open}");
+        }
+    }
+
+    #[test]
+    fn every_tree_bush_and_stump_has_a_floor_of_its_kind() {
+        let mat = |m: &str| kind_floor(m).map(|s| s.material.rsplit('\\').next().unwrap().to_string());
+        assert_eq!(mat(r"dz\plants\bush\b_CorylusAvellana_2s.p3d").as_deref(), Some("cp_broadleaf_sparse1.rvmat"));
+        assert_eq!(mat("b_PiceaAbies_1fb").as_deref(), Some("cp_conifer_common2.rvmat"));
+        assert_eq!(mat("d_PinusSylvestris_fallenb").as_deref(), Some("cp_conifer_common1.rvmat"));
+        assert_eq!(mat("t_PiceaAbies_1s").as_deref(), Some("cp_conifer_common2.rvmat"));
+        assert_eq!(mat("t_QuercusRobur_2f").as_deref(), Some("cp_broadleaf_dense1.rvmat"));
+        assert_eq!(mat("t_PiceaAbies_2s_winter").as_deref(), Some("sakhal_snow_forest.rvmat"));
+        for none in ["p_urtica", "c_grass", "t", "t_2s", "misc_box"] {
+            assert_eq!(kind_floor(none), None, "{none}");
         }
     }
 

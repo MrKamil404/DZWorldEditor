@@ -545,7 +545,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                         for sp in &g.project.species {
                             if let Some(s) = dz_core::plant_ground::floor_of(&sp.model) {
                                 if dz_core::biomes::match_layer(&cx.surface_layers, &s, &[], false).is_none() {
-                                    let stem = dz_core::surfaces::layer_stem(&s.material);
+                                    let stem = dz_core::world::surface_file(&s.material);
                                     if !missing.contains(&stem) { missing.push(stem); }
                                 }
                             }
