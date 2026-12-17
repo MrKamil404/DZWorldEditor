@@ -103,11 +103,13 @@ the generator fills that polygon and leaves the rest of the map as it is.
 | Regions and borders | Size of the regions, the smallest one, and how wide, ragged and patchy the borders are |
 | Forests, rocks | How much forest and how many rocks, size of woods and clearings, bushes along the edge |
 | What is there already | Distance from roads, buildings and other objects. Your own trees and rocks stay; **Replace the trees and bushes there** and **Replace the rocks there** take them away until the generator is deleted |
-| Satellite | The same settings as [Satellite from the mask](satellite.md). Each biome can have a **Satellite style** of its own in **Edit the biome**; the others take the style chosen here. Central Europe comes with Chernarus, Summer countryside with Livonia, and Arctic and volcanic, Winter forest and Taiga with Sakhal. Where two styles meet, they mix in a narrow, ragged band. On shapes the satellite fades into the image round them over half the **Width of the border m**, as one biome into another |
+| Satellite | The same settings as [Satellite from the mask](satellite.md). Each biome can have a **Satellite style** of its own in **Edit the biome**; the others take the style chosen here. Central Europe comes with Chernarus, Summer countryside with Livonia, and Arctic and volcanic, Winter forest, Taiga and First snow with Sakhal. Where two styles meet, they mix in a narrow, ragged band. On shapes the satellite fades into the image round them over half the **Width of the border m**, as one biome into another |
 
-There are ten biomes: Central Europe (Chernarus), Summer countryside (Livonia), Arctic and volcanic
-(Sakhal), Desert and steppe (Takistan), Alpine mountains, Winter forest, Taiga in late autumn, Dry
-steppe, Mediterranean coast and Swamp. **Save as my biome** keeps a changed one in your library. It
+There are eleven biomes: Central Europe (Chernarus), Summer countryside (Livonia), Arctic and
+volcanic (Sakhal), Desert and steppe (Takistan), Alpine mountains, Winter forest, Taiga in late
+autumn, Dry steppe, Mediterranean coast, Swamp and First snow (early winter). First snow sits
+between Central Europe and the Winter forest: brown grass with thin snow in patches and in
+hollows, whole snow only on the heights, dark spruces below and snowy ones above. **Save as my biome** keeps a changed one in your library. It
 is then in the Content Browser next to the others and goes into `.dzwelib` files.
 
 Good to know:

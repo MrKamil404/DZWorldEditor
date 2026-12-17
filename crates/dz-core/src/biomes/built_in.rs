@@ -348,9 +348,24 @@ fn winter() -> Biome {
     }
 }
 
+fn needles() -> SurfaceRef {
+    surface("Spruce forest floor", r"dz\surfaces_sakhal\data\terrain\sakhal_forest_spruce.rvmat", &[&["forest_spruce", "forest_con", "conifer"], &["forest", "moss"]])
+}
+fn birch_floor() -> SurfaceRef {
+    surface("Birch forest floor", r"dz\surfaces_sakhal\data\terrain\sakhal_forest_birch.rvmat", &[&["forest_birch", "broadleaf", "forest_dec"], &["forest"]])
+}
+/// Birches and poplars of Sakhal without leaves.
+fn latefall_birch() -> Vec<(String, f32)> {
+    plants(&[("t_BetulaPendula_2fb", 27.0), ("t_BetulaPendula_3f", 21.0), ("t_BetulaPendula_1f", 10.0), ("t_BetulaPendula_1fb", 9.0), ("t_BetulaPendula_3fc", 8.0), ("t_BetulaPendula_2f", 8.0), ("t_BetulaPendula_2s", 8.0), ("t_BetulaPendula_1s", 6.0), ("t_populusAlba_2s", 4.0), ("t_populusNigra_3s", 2.0), ("b_BetulaPendula_1f", 6.0), ("b_betulaHumilis_1s", 6.0), ("d_BetulaPendula_fallen", 2.0)], "_latefall")
+}
+fn bare_bushes() -> BiomeForest {
+    forest("Bare bushes", 0.12, 100.0, plants(&[("b_betulaHumilis_1s_latefall", 4.0), ("b_betulaNana_1s_latefall", 4.0), ("b_caraganaArborescens_2s_leafless", 2.0), ("b_BetulaPendula_1f_latefall", 1.5), ("t_PiceaAbies_1s_dark", 0.6)], ""), SurfaceRef::default()).open()
+}
+fn latefall_edge() -> Vec<(String, f32)> {
+    plants(&[("b_betulaHumilis_1s_latefall", 3.0), ("b_BetulaPendula_1f_latefall", 2.0), ("b_PiceaAbies_1f_dark", 2.0), ("b_caraganaArborescens_2s_leafless", 1.5), ("t_PiceaAbies_1s_dark", 1.0)], "")
+}
+
 fn taiga() -> Biome {
-    let needles = || surface("Spruce forest floor", r"dz\surfaces_sakhal\data\terrain\sakhal_forest_spruce.rvmat", &[&["forest_spruce", "forest_con", "conifer"], &["forest", "moss"]]);
-    let leaves = || surface("Birch forest floor", r"dz\surfaces_sakhal\data\terrain\sakhal_forest_birch.rvmat", &[&["forest_birch", "broadleaf", "forest_dec"], &["forest"]]);
     Biome {
         name: "Taiga in late autumn".into(),
         summary: "Dark spruce forests, bare birches and poplars, brown grass and mossy boulders".into(),
@@ -369,10 +384,10 @@ fn taiga() -> Biome {
         ],
         forests: vec![
             forest("Dark spruce forest", 0.42, 240.0, northern_spruce("_dark"), needles()),
-            forest("Bare birch grove", 0.13, 180.0, plants(&[("t_BetulaPendula_2fb", 27.0), ("t_BetulaPendula_3f", 21.0), ("t_BetulaPendula_1f", 10.0), ("t_BetulaPendula_1fb", 9.0), ("t_BetulaPendula_3fc", 8.0), ("t_BetulaPendula_2f", 8.0), ("t_BetulaPendula_2s", 8.0), ("t_BetulaPendula_1s", 6.0), ("t_populusAlba_2s", 4.0), ("t_populusNigra_3s", 2.0), ("b_BetulaPendula_1f", 6.0), ("b_betulaHumilis_1s", 6.0), ("d_BetulaPendula_fallen", 2.0)], "_latefall"), leaves()),
-            forest("Bare bushes", 0.12, 100.0, plants(&[("b_betulaHumilis_1s_latefall", 4.0), ("b_betulaNana_1s_latefall", 4.0), ("b_caraganaArborescens_2s_leafless", 2.0), ("b_BetulaPendula_1f_latefall", 1.5), ("t_PiceaAbies_1s_dark", 0.6)], ""), SurfaceRef::default()).open(),
+            forest("Bare birch grove", 0.13, 180.0, latefall_birch(), birch_floor()),
+            bare_bushes(),
         ],
-        edge: plants(&[("b_betulaHumilis_1s_latefall", 3.0), ("b_BetulaPendula_1f_latefall", 2.0), ("b_PiceaAbies_1f_dark", 2.0), ("b_caraganaArborescens_2s_leafless", 1.5), ("t_PiceaAbies_1s_dark", 1.0)], ""),
+        edge: latefall_edge(),
         edge_density: 150.0,
         sat_style: Some(SatGenStyle::Sakhal),
         ponds: Some(1.0),
@@ -381,6 +396,47 @@ fn taiga() -> Biome {
         stones: vec![
             stones("rocks_bliss", &[("stone7_moss", 4.0), ("stone6_moss", 4.0), ("stone8_moss", 3.0), ("stone9_moss", 0.8), ("stone10_moss", 0.8)], 9.0, StonePlace::Forest),
             stones("rocks_sakhal", &[("stone11", 2.0), ("stone12", 2.0), ("stone13", 2.0), ("stones_erosion2", 1.0)], 1.0, StonePlace::Open),
+        ],
+    }
+}
+
+/// Between Central Europe and the winter: brown grass under a thin, broken snow cover that
+/// lies whole only on the heights, dark spruces below and snowy ones above, bare birches.
+fn first_snow() -> Biome {
+    let snow = || surface("Snow", r"dz\surfaces_sakhal\data\terrain\sakhal_snow.rvmat", SNOW_WORDS);
+    Biome {
+        name: "First snow (early winter)".into(),
+        summary: "Brown grass under thin snow in patches, snow on the heights, dark spruces and bare birches".into(),
+        color: [182, 172, 150],
+        temperature: [-3.0, 3.0],
+        moisture: [0.4, 0.75],
+        surfaces: vec![
+            // Its texture has patches of melting snow in it: the thin cover itself.
+            rule(surface("Brown grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_brown.rvmat", &[&["grass_brown", "grass_dry", "stubble"], &["grass"]]), ALL, ANY, 0.0, 1.0),
+            rule(surface("Green grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_green.rvmat", &[&["grass_green", "grass2", "grass_tall"], &["grass"]]), [1.0, 70.0], [0.0, 18.0], 150.0, 0.2).distinct(),
+            rule(snow(), ALL, [0.0, 30.0], 90.0, 0.16),
+            rule(snow(), ALL, [0.0, 30.0], 0.0, 1.0).when(hollow(1.6, 10.0)),
+            rule(snow(), [280.0, 9000.0], [0.0, 38.0], 200.0, 0.6),
+            rule(needles(), [5.0, 9000.0], [0.0, 30.0], 240.0, 0.45).without_forest(),
+            rule(surface("Frozen gravel", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel"], &["soil", "dirt", "stone"]]), ALL, [30.0, 40.0], 0.0, 1.0),
+            rule(surface("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", &[&["rock", "stone", "cliff"], &["gravel"]]), ALL, [38.0, 90.0], 0.0, 1.0),
+            rule(surface("Beach", r"dz\surfaces_sakhal\data\terrain\sakhal_beach.rvmat", &[&["beach", "sand"], &["gravel", "stone"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
+        ],
+        forests: vec![
+            forest("Dark spruce forest", 0.28, 235.0, northern_spruce("_dark"), needles()).heights(1.0, 260.0),
+            forest("Snowy spruce forest", 0.14, 215.0, northern_spruce("_winter"), snowy_floor()).heights(200.0, 9000.0),
+            forest("Bare birch grove", 0.12, 180.0, latefall_birch(), birch_floor()).heights(1.0, 240.0),
+            bare_bushes(),
+        ],
+        edge: latefall_edge(),
+        edge_density: 150.0,
+        sat_style: Some(SatGenStyle::Sakhal),
+        ponds: Some(0.9),
+        pond_style: Some(PondStyle::ChernarusLake),
+        cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_long_snow", "rock_wallh7_tall_snow", "rock_monolith5", "rock_spike4_snow"], 38.0, 9.0),
+        stones: vec![
+            stones("rocks_bliss", &[("stone7_moss", 4.0), ("stone6_moss", 4.0), ("stone8_moss", 3.0)], 6.0, StonePlace::Forest),
+            stones("rocks_sakhal", &[("stone11", 2.0), ("stone12", 2.0), ("stone6_snow", 2.0), ("stone7_snow", 2.0), ("stones_erosion2", 1.0)], 1.2, StonePlace::Open),
         ],
     }
 }
@@ -481,7 +537,8 @@ fn swamp() -> Biome {
 }
 
 /// The first five are the presets of the surface painting generator of older versions; their
-/// names are kept in the favourites of users.
+/// names are kept in the favourites of users. A biome is known by its place here, so new ones
+/// go at the end.
 pub(super) fn all() -> Vec<Biome> {
-    vec![chernarus(), livonia(), sakhal(), desert(), alpine(), winter(), taiga(), steppe(), mediterranean(), swamp()]
+    vec![chernarus(), livonia(), sakhal(), desert(), alpine(), winter(), taiga(), steppe(), mediterranean(), swamp(), first_snow()]
 }
