@@ -331,8 +331,7 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             plants = gen::keep_apart(places(&rocks.1).into_iter(), plants, 1.2);
             plants = gen::keep_apart(input.existing.iter().copied(), plants, g.object_gap);
             out.plants = plants.len();
-            let floors = forest_floors(w, g, woods);
-            trees = Some(NearPlants::with_floors(w.meta.size_m(), &plants, CROWN_M, |p| tree_floor(w, input, woods, &floors, p)));
+            trees = Some(NearPlants::with_floors(w.meta.size_m(), &plants, CROWN_M, |p| tree_floor(w, input, p)));
             out.objects = plants;
         }
         out.objects.extend(rocks.0);
@@ -453,19 +452,13 @@ fn forest_floors(w: &World, g: &BiomeGen, woods: &Woods) -> Vec<Option<u8>> {
     }).collect()
 }
 
-/// The floor under plant `p` when it has one of its own, as in the Forest generator: the
-/// surface chosen for its model in the library, else, where its forest has a floor, the floor of
-/// its kind of tree (needles under spruce, leaves under beech). `None`: the floor of its forest.
-fn tree_floor(w: &World, input: &Input, woods: &Woods, floors: &[Option<u8>], p: &Obj) -> Option<u8> {
+/// The floor under plant `p` when it has one of its own: the surface chosen for its model in the
+/// library, as in the Forest generator. `None`: the floor of its forest. The floor of its kind of
+/// tree is not used here: the forests of a biome have the floor of their climate (snowy forest,
+/// the birch floor of Sakhal), which fits better than the floor of Chernarus or Livonia.
+fn tree_floor(w: &World, input: &Input, p: &Obj) -> Option<u8> {
     let model = w.objects.model_path(p);
-    let own = input.model_surfaces.get(&crate::library::model_key(model)).and_then(|s| crate::world::find_surface(&w.layers, s));
-    own.or_else(|| {
-        let size = w.meta.size_m();
-        let n = woods.side as f32;
-        let (px, py) = (((p.x / size * n).max(0.0) as usize).min(woods.side - 1), (((1.0 - p.z / size) * n).max(0.0) as usize).min(woods.side - 1));
-        let class = woods.data[py * woods.side + px];
-        (class != 0 && floors.get(class as usize - 1).copied().flatten().is_some()).then(|| crate::plant_ground::floor_layer(&w.layers, model)).flatten()
-    }).and_then(|l| u8::try_from(l).ok())
+    input.model_surfaces.get(&crate::library::model_key(model)).and_then(|s| crate::world::find_surface(&w.layers, s)).and_then(|l| u8::try_from(l).ok())
 }
 
 /// Where plants stand, as a picture of the places within `reach` metres of one, with the floor
@@ -475,6 +468,8 @@ struct NearPlants {
     side: usize,
     cell: f32,
     data: Vec<u8>,
+    /// The layers of the plants' own floors, each once.
+    own: Vec<u8>,
 }
 
 const FOREST_FLOOR: u8 = 1;
@@ -490,8 +485,12 @@ impl NearPlants {
         let mut data = vec![0u8; side * side];
         let r = (reach / cell).ceil() as i64;
         let r2 = (reach / cell) * (reach / cell);
+        let mut own = Vec::new();
         for p in plants {
             let value = floor(p).filter(|l| *l < 254).map_or(FOREST_FLOOR, |l| l + 2);
+            if value > FOREST_FLOOR && !own.contains(&(value - 2)) {
+                own.push(value - 2);
+            }
             let (cx, cz) = ((p.x / cell) as i64, (p.z / cell) as i64);
             for dz in -r..=r {
                 for dx in -r..=r {
@@ -506,7 +505,7 @@ impl NearPlants {
                 }
             }
         }
-        Self { side, cell, data }
+        Self { side, cell, data, own }
     }
     fn value(&self, x: f32, z: f32) -> u8 {
         let at = |v: f32| ((v / self.cell).max(0.0) as usize).min(self.side - 1);
@@ -583,6 +582,9 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
     // Where biomes meet, a tile can hold more surfaces than the game allows: the main surface of
     // each biome stays, the rarest of the others go.
     let mut protected: Vec<u8> = rules.iter().filter_map(|r| r.first()).map(|r| r.layer as u8).collect();
+    // The floor under the trees too: without it the satellite draws no forest there.
+    protected.extend(floors.iter().flatten());
+    protected.extend(woods.iter().flat_map(|(_, near)| near.own.iter()));
     protected.extend(crate::pond_shore::painted_layers(&w.layers, shores, &g.ponds.shore));
     protected.extend(crate::pond_shore::painted_layers_of(&w.layers, waters.iter().map(|x| x.1), &g.river.shore));
     protected.sort();

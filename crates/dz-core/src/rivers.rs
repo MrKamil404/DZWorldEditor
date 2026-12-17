@@ -861,6 +861,25 @@ mod tests {
         }
     }
 
+    /// An older version that saved the project dropped the generator's link to its bed: the
+    /// bed is found again by its name, and a bed some generator owns is not.
+    #[test]
+    fn a_bed_whose_generator_lost_it_is_found_again() {
+        let mut w = World::new(crate::world::WorldMeta::new("t", 129, 2.0), 0.0);
+        w.base = valley();
+        let g = RiverGen::default();
+        let c = course(&w.base, &line(), &g).unwrap();
+        w.modifiers.push(bed_modifier(&c, &g, 7, "Biomes"));
+        w.modifiers.push(TerrainModifier { id: 8, name: "Biomes".into(), ..w.modifiers[0].clone() });
+        let mut inst = crate::library::GeneratorInstance { id: 1, name: "Biomes".into(), kind: crate::library::GeneratorKind::River(g), target: crate::library::GenTarget::Map, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new(), river_modifier: Some(8) };
+        w.generators.push(inst.clone());
+        assert_eq!(w.lost_bed("Biomes"), Some(7));
+        assert_eq!(w.lost_bed("Other"), None);
+        inst.modifier = Some(7);
+        w.generators[0] = inst;
+        assert_eq!(w.lost_bed("Biomes"), None);
+    }
+
     #[test]
     fn streams_are_found_in_the_valleys_and_widen_downstream() {
         let h = valley();

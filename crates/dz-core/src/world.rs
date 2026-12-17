@@ -1827,6 +1827,13 @@ impl World {
         self.object_layers.push(layer);
         (self.object_layers.len() - 1) as u16
     }
+    /// A bed of streams named `name` that no generator owns: one a generator made before an
+    /// older version, which does not know `river_modifier`, saved the project and lost the link.
+    /// The generator takes it back instead of making a second bed beside it.
+    pub fn lost_bed(&self, name: &str) -> Option<u64> {
+        let owned = |id: u64| self.generators.iter().any(|g| g.modifier == Some(id) || g.river_modifier == Some(id));
+        self.modifiers.iter().find(|m| m.name == name && matches!(m.shape, ModShape::Line { channel: Some(_), .. }) && !owned(m.id)).map(|m| m.id)
+    }
     /// An id no other modifier has, also in copies of the project other people work on.
     pub fn new_modifier_id(&mut self) -> u64 {
         loop {
