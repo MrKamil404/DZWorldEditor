@@ -9,7 +9,7 @@ use crate::theme::{self, row, section, tool_button};
 use crate::viewport;
 use dz_core::edit::SculptTool;
 use dz_core::objects::{FLAG_ABSOLUTE, FLAG_UNDERGROUND};
-use dz_core::world::{ModMode, ModShape, SurfaceLayer};
+use dz_core::world::{ModMode, ModShape};
 use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText};
 
 pub fn new_project_dialog() -> Dialog {
@@ -1648,13 +1648,10 @@ pub(crate) fn add_texture_layer(app: &mut App, file: &std::path::Path) -> Option
 
 pub(crate) fn add_surface_layer(app: &mut App, name: String, texture: String, material: String) {
     let Some(d) = &mut app.doc else { return };
-    let n = d.world.layers.len();
-    if n >= 255 {
+    let Some(n) = d.world.add_surface_layer(name, texture, material) else {
         app.warn(t("A project holds at most 255 surfaces"));
         return;
-    }
-    let color = forest_core::species::hsv_to_rgb(n as f64 * 67.0 % 360.0, 0.5, 0.75);
-    d.world.layers.push(SurfaceLayer { name, texture, material, color });
+    };
     d.history.revision += 1;
     app.paint.layer = n;
     app.push_palette();

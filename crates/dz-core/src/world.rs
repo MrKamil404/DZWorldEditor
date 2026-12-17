@@ -336,6 +336,92 @@ pub struct SurfaceLayer {
     pub color: [u8; 3],
 }
 
+impl SurfaceLayer {
+    /// What a choice of this layer is kept as outside the project (in the library, in tables of
+    /// plants): its texture, which the game knows the surface by, else its material, else its
+    /// name. [`find_surface`] finds the layer again from any of them.
+    pub fn key(&self) -> String {
+        [&self.texture, &self.material, &self.name].into_iter().find(|s| !s.trim().is_empty()).cloned().unwrap_or_default()
+    }
+}
+
+/// A texture or material path as it is compared: lower case, backslashes, without the work
+/// drive, the leading backslash, the extension and the `_ca`/`_co` of a colour texture. So
+/// `P:\DZ\x\cp_grass_ca.paa`, `dz/x/cp_grass_ca.paa` and `dz\x\cp_grass.rvmat` are the same.
+pub fn surface_path_key(path: &str) -> String {
+    let p = path.trim().replace('/', "\\").to_ascii_lowercase();
+    let p = p.strip_prefix("p:").unwrap_or(&p).trim_start_matches('\\');
+    let p = p.rsplit_once('.').filter(|(_, e)| !e.contains('\\') && e.len() <= 5).map_or(p, |(s, _)| s);
+    p.strip_suffix("_ca").or_else(|| p.strip_suffix("_co")).unwrap_or(p).to_string()
+}
+
+/// Whether `what` is a path (texture or material) and not the name of a layer.
+fn is_surface_path(what: &str) -> bool {
+    let w = what.to_ascii_lowercase();
+    w.contains(['\\', '/']) || w.ends_with(".paa") || w.ends_with(".rvmat")
+}
+
+/// The layer `what` stands for: a texture or `.rvmat` path, or the name of a layer.
+///
+/// The game knows a surface by the file name of its texture (`files` of `CfgSurfaces`), so a
+/// path is matched with the texture of each layer first, then with its material. A name is
+/// matched with the name of a layer (any case) first, then with the file name of a texture or
+/// material, so "cp_grass" also finds a layer called otherwise whose texture is
+/// `...\cp_grass_ca.paa`. When layers share a texture the first of them is taken.
+pub fn find_surface(layers: &[SurfaceLayer], what: &str) -> Option<usize> {
+    let what = what.trim();
+    if what.is_empty() {
+        return None;
+    }
+    let filled = |s: &str| !s.trim().is_empty();
+    if is_surface_path(what) {
+        let key = surface_path_key(what);
+        return layers.iter().position(|l| filled(&l.texture) && surface_path_key(&l.texture) == key)
+            .or_else(|| layers.iter().position(|l| filled(&l.material) && surface_path_key(&l.material) == key));
+    }
+    let file = |p: &str| surface_path_key(p).rsplit('\\').next().unwrap_or_default().to_string();
+    let lower = what.to_ascii_lowercase();
+    layers.iter().position(|l| l.name.trim().eq_ignore_ascii_case(what))
+        .or_else(|| layers.iter().position(|l| filled(&l.texture) && file(&l.texture) == lower))
+        .or_else(|| layers.iter().position(|l| filled(&l.material) && file(&l.material) == lower))
+}
+
+/// Groups of layers that are the same surface in the game: two or more with one texture.
+pub fn shared_textures(layers: &[SurfaceLayer]) -> Vec<Vec<usize>> {
+    let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+    for (i, l) in layers.iter().enumerate().filter(|(_, l)| !l.texture.trim().is_empty()) {
+        let key = surface_path_key(&l.texture);
+        match groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, g)) => g.push(i),
+            None => groups.push((key, vec![i])),
+        }
+    }
+    groups.into_iter().map(|(_, g)| g).filter(|g| g.len() > 1).collect()
+}
+
+/// A colour for a new layer on the mask, far from the colours `used` already, so each layer
+/// can be told apart there and in the exported mask image.
+pub fn free_layer_colour(used: &[[u8; 3]]) -> [u8; 3] {
+    let gap = |c: [u8; 3]| used.iter().map(|u| (0..3).map(|k| (c[k] as i32 - u[k] as i32).abs()).sum::<i32>()).min().unwrap_or(i32::MAX);
+    // Hues round the circle by the golden angle, in a few shades.
+    let candidates = (0..240).map(|k| {
+        let hue = (k as f64 * 0.618_033_988_7).fract();
+        let (s, v) = [(0.55, 0.80), (0.70, 0.60), (0.35, 0.90), (0.80, 0.45)][(k / 60) % 4];
+        forest_core::species::hsv_to_rgb(hue, s, v)
+    });
+    let mut best = ([128, 128, 128], -1);
+    for c in candidates {
+        let g = gap(c);
+        if g >= 90 {
+            return c;
+        }
+        if g > best.1 {
+            best = (c, g);
+        }
+    }
+    best.0
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub enum ModShape {
     /// Radius in metres.
@@ -1762,8 +1848,20 @@ impl World {
         let cell = [(x / self.height.cell) as u32, (z / self.height.cell) as u32];
         self.holes.contains(&cell) || self.tunnel_holes.contains(&cell)
     }
-    pub fn layer_index(&self, name: &str) -> Option<usize> {
-        self.layers.iter().position(|l| l.name.eq_ignore_ascii_case(name))
+    /// The surface layer `what` stands for: a name, texture or material ([`find_surface`]).
+    pub fn layer_index(&self, what: &str) -> Option<usize> {
+        find_surface(&self.layers, what)
+    }
+
+    /// Adds a surface layer with a colour of its own on the mask; `None` when the project
+    /// already holds the most the mask can (255).
+    pub fn add_surface_layer(&mut self, name: String, texture: String, material: String) -> Option<usize> {
+        if self.layers.len() >= 255 {
+            return None;
+        }
+        let used: Vec<[u8; 3]> = self.layers.iter().map(|l| l.color).collect();
+        self.layers.push(SurfaceLayer { name, texture, material, color: free_layer_colour(&used) });
+        Some(self.layers.len() - 1)
     }
 
     /// Moves terrain modifier `id` to `to_index` in the stacking order (0 = bottom, len-1 = top)
@@ -1841,6 +1939,50 @@ pub fn remap_moved_index(idx: usize, from: usize, to: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
+    fn surface(name: &str, texture: &str, material: &str) -> SurfaceLayer {
+        SurfaceLayer { name: name.into(), texture: texture.into(), material: material.into(), color: [0; 3] }
+    }
+
+    #[test]
+    fn surfaces_are_found_by_texture_then_material_then_name() {
+        let layers = vec![
+            surface("grass1", r"dz\surfaces\data\terrain\cp_grass_ca.paa", r"dz\surfaces\data\terrain\cp_grass.rvmat"),
+            surface("forest_con", r"dz\surfaces\data\terrain\cp_conifer_common1_ca.paa", ""),
+            surface("my soil", "", r"dz\surfaces\data\terrain\cp_dirt.rvmat"),
+            surface("Grass2", r"dz\surfaces\data\terrain\cp_grass_ca.paa", ""),
+        ];
+        // A path, written any way, finds the texture; a duplicate gives the first.
+        assert_eq!(find_surface(&layers, r"P:\DZ\Surfaces\Data\Terrain\cp_grass_ca.paa"), Some(0));
+        assert_eq!(find_surface(&layers, "dz/surfaces/data/terrain/cp_grass_ca.paa"), Some(0));
+        // A material stands for the texture beside it, and for a layer that has only it.
+        assert_eq!(find_surface(&layers, r"dz\surfaces\data\terrain\cp_conifer_common1.rvmat"), Some(1));
+        assert_eq!(find_surface(&layers, r"\dz\surfaces\data\terrain\cp_dirt.rvmat"), Some(2));
+        // Names: any case, else the file name of the texture or material.
+        assert_eq!(find_surface(&layers, "grass2"), Some(3));
+        assert_eq!(find_surface(&layers, "cp_conifer_common1"), Some(1));
+        assert_eq!(find_surface(&layers, "cp_dirt"), Some(2));
+        assert_eq!(find_surface(&layers, r"dz\surfaces\data\terrain\cp_rock_ca.paa"), None);
+        assert_eq!(find_surface(&layers, ""), None);
+        assert_eq!(shared_textures(&layers), vec![vec![0, 3]]);
+        assert_eq!(layers[1].key(), r"dz\surfaces\data\terrain\cp_conifer_common1_ca.paa");
+        assert_eq!(layers[2].key(), r"dz\surfaces\data\terrain\cp_dirt.rvmat");
+    }
+
+    #[test]
+    fn new_layers_get_colours_of_their_own() {
+        let mut w = World::new(WorldMeta::new("t", 64, 4.0), 10.0);
+        for k in 0..30 {
+            w.add_surface_layer(format!("s{k}"), String::new(), String::new()).unwrap();
+        }
+        let colours: Vec<[u8; 3]> = w.layers.iter().map(|l| l.color).collect();
+        for (i, a) in colours.iter().enumerate() {
+            for b in &colours[i + 1..] {
+                let gap: i32 = (0..3).map(|k| (a[k] as i32 - b[k] as i32).abs()).sum();
+                assert!(gap >= 24, "{a:?} and {b:?} are too close");
+            }
+        }
+    }
+
     #[test]
     fn projects_from_before_the_satellite_bake_list_still_open() {
         // A layer of an old project is baked, and its map leaves nothing out.

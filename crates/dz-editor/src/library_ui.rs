@@ -2523,13 +2523,10 @@ pub fn finish_biome_apply(app: &mut App, target: crate::app::BiomeApplyTarget, t
         if let Some(d) = &mut app.doc {
             let before = d.world.layers.clone();
             for ms in to_add {
-                let n = d.world.layers.len();
-                if n >= 255 {
+                if d.world.add_surface_layer(ms.name, ms.texture, ms.material).is_none() {
                     full = true;
                     break;
                 }
-                let color = forest_core::species::hsv_to_rgb(n as f64 * 67.0 % 360.0, 0.5, 0.75);
-                d.world.layers.push(dz_core::world::SurfaceLayer { name: ms.name, texture: ms.texture, material: ms.material, color });
                 added += 1;
             }
             if added > 0 {
