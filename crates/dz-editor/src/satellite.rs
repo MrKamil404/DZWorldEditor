@@ -1294,7 +1294,7 @@ pub fn generate_from_mask(app: &mut App) {
     let cover = if app.sat.gen_whole {
         None
     } else {
-        let Some((polygons, lines, per_metre, _, _)) = chosen_shapes_in(app, width, height) else { return };
+        let Some((polygons, lines, _, _, _)) = chosen_shapes_in(app, width, height) else { return };
         if polygons.is_empty() && lines.is_empty() {
             app.warn(t("Select polygons or lines in the Shapes tool, or choose a shape layer"));
             return;

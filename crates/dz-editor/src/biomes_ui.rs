@@ -117,6 +117,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
         ui.checkbox(&mut g.forests, t("Forests and bushes"));
         ui.checkbox(&mut g.rocks, t("Rocks and stones"));
         ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.satellite, t("Satellite image")));
+        ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.water, t("Ponds and lakes")));
         if p.locked { ui.weak(t("A map of the game keeps its ground and satellite, so only the forests and rocks are made.")); }
     });
     group(ui, "biome_list", t("Biomes"), true, |ui| list(ui, g, cx, p));
@@ -128,6 +129,26 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
             number(ui, t("Width of the border m"), &mut g.border_m, 0.0..=600.0);
             number(ui, t("Ragged border m"), &mut g.ragged_m, 0.0..=300.0);
             number(ui, t("Patches across the border"), &mut g.patches, 0.0..=1.0);
+        });
+    }
+    if g.water && !p.locked {
+        group(ui, "biome_ponds", t("Ponds and lakes"), false, |ui| {
+            let s = &mut g.ponds;
+            let _ = hinted(ui, t("Per km²"), &mut s.per_km2, 0.0..=20.0, t("About how many in a square kilometre of a biome whose amount of ponds is 1."));
+            range_row(ui, t("Length m"), &mut s.min_m, &mut s.max_m, 4.0..=3000.0, 1.0);
+            let _ = hinted(ui, t("Lakes among them"), &mut s.lakes, 0.0..=1.0, t("0 makes most of them about as small as the shortest length, 1 spreads them evenly up to the longest."));
+            let _ = hinted(ui, t("Longer than wide"), &mut s.elongation, 1.0..=6.0, t("How many times longer than wide they may be. 1 makes them round."));
+            let _ = hinted(ui, t("Uneven shore"), &mut s.irregular, 0.0..=1.0, t("0 gives a smooth shore, 1 deep bays and points."));
+            let _ = hinted(ui, t("Steepest ground °"), &mut s.max_slope, 0.0..=20.0, t("How much the ground under a pond may slope. Ponds go only where it is flatter."));
+            let _ = hinted(ui, t("Low places first"), &mut s.lowland, 0.0..=1.0, t("How much hollows and valleys are preferred to open ground."));
+            let _ = hinted(ui, t("Distance m"), &mut s.gap_m, 0.0..=500.0, t("From one pond to the next, and from roads and buildings."));
+            ui.checkbox(&mut s.dig, t("Modify the terrain"));
+            ui.add_enabled_ui(s.dig, |ui| {
+                number(ui, t("Depth"), &mut s.depth, 0.3..=30.0);
+                number(ui, t("Blend"), &mut s.blend, 0.0..=80.0);
+                number(ui, t("Bank width m"), &mut s.bank, 0.0..=100.0);
+            });
+            ui.weak(t("Each biome sets how many ponds it has and the look of their water in Edit the biome. The water is a model of the Pond generator, packed into the map by Build."));
         });
     }
     if g.forests {
@@ -162,6 +183,13 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
 }
 
 /// A number with a space between the thousands.
+/// A number with a hint; true when it changed.
+fn hinted(ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeInclusive<f32>, hint: String) -> bool {
+    let mut changed = false;
+    row(ui, &label, |ui| { changed = ui.add(crate::theme::ValueField::new(v, range)).on_hover_text(hint).changed(); });
+    changed
+}
+
 fn grouped(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::new();
@@ -256,6 +284,18 @@ fn biome_fields(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext
     range_row(ui, t("Temperature °C"), lo, hi, -30.0..=40.0, 0.2);
     let [lo, hi] = &mut b.moisture;
     range_row(ui, t("Moisture"), lo, hi, 0.0..=1.0, 0.01);
+    let mut amount = b.ponds.unwrap_or(1.0);
+    if hinted(ui, t("Ponds and lakes"), &mut amount, 0.0..=10.0, t("How many against the number set in the generator: 0 none, 2 twice as many.")) {
+        b.ponds = Some(amount);
+    }
+    row(ui, &t("Water of the ponds"), |ui| {
+        let usual = t("By the satellite style");
+        let now = b.pond_style.map_or(usual.clone(), |s| t(s.name()));
+        egui::ComboBox::from_id_salt(("biome_pond_style", index)).selected_text(now).show_ui(ui, |ui| {
+            ui.selectable_value(&mut b.pond_style, None, &usual);
+            for s in dz_core::ponds::PondStyle::ALL { ui.selectable_value(&mut b.pond_style, Some(s), t(s.name())); }
+        });
+    });
     row(ui, &t("Satellite style"), |ui| {
         let styles = crate::satellite::styles();
         let usual = t("As in the generator");
@@ -671,7 +711,8 @@ fn start(app: &mut App, id: u64, g: BiomeGen) {
     let takes = RemoveGen { trees: g.replace_plants, bushes: g.replace_plants, rocks: g.replace_rocks, ..Default::default() };
     let mut input = input_of(w, &inst.target, &g);
     input.ground_locked = locked;
-    if g.forests || g.rocks {
+    input.work_drive = Some(root.clone());
+    if g.forests || g.rocks || g.water {
         input.keep_out = gen::KeepOut { roads: w.road_lines().into_iter().map(|r| r.line).collect(), buildings: buildings_of(w, &app.db), road_margin: 0.0, building_margin: 0.0 };
         input.existing = staying(w, inst, &takes, &polygons);
     }
@@ -739,13 +780,26 @@ struct Made {
 fn finish(app: &mut App, id: u64, made: Made) {
     let Made { label, takes, polygons, models, out, tiles, size } = made;
     let Some(inst) = app.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)) else { return };
-    let (mask, known) = (inst.mask_modifier, inst.sat_modifier);
+    let (mask, known, dug) = (inst.mask_modifier, inst.sat_modifier, inst.modifier);
     let mut steps = 1;
     if !inst.removed.is_empty() || takes.trees || takes.rocks {
         swap_objects(app, id, &takes, &polygons, &[]);
         steps += 1;
     }
     store_generated(app, id, models, out.objects);
+    let ponds = out.ponds.len();
+    match out.pond_modifier {
+        // Joined to the step of the objects.
+        Some(m) => store_modifier(app, id, m),
+        None if dug.is_some() => {
+            clear_modifier(app, id);
+            steps += 1;
+        }
+        None => {}
+    }
+    if ponds > 0 {
+        if let Some(d) = &app.doc { let _ = dz_core::ponds::sync_folder(&d.world, &app.settings.tools.work_drive); }
+    }
     // A part that was switched off goes, with what an earlier run made of it.
     match (tiles, mask) {
         (Some(tiles), _) => steps += usize::from(crate::maskmods::store(app, Some(id), dz_core::maskmod::MaskKind::Paint, label.clone(), tiles).is_some()),
@@ -772,7 +826,7 @@ fn finish(app: &mut App, id: u64, made: Made) {
     }
     // What was made can be seen now.
     app.biomes.show = false;
-    app.info(tf("{0}: {1} trees and bushes, {2} rocks and stones", &[&label, &grouped(out.plants), &grouped(out.rocks)]));
+    app.info(tf("{0}: {1} trees and bushes, {2} rocks and stones, {3} ponds and lakes", &[&label, &grouped(out.plants), &grouped(out.rocks), &grouped(ponds)]));
     if let Some(k) = out.thinned { app.warn(tf("The forests are {0}% as dense as their settings say, to stay under the most one generator can plant", &[&format!("{:.0}", k * 100.0)])); }
     if out.missing_textures > 0 { app.warn(crate::satellite::missing_textures(out.missing_textures)); }
     if !out.missing_models.is_empty() {

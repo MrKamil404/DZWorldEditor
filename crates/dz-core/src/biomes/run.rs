@@ -51,6 +51,8 @@ pub struct Input {
     /// The ground cannot be painted, as on a map of the game: only objects are made.
     pub ground_locked: bool,
     pub satellite: Option<SatelliteInput>,
+    /// The work drive, where the models of the ponds are written; `None` only names them.
+    pub work_drive: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -69,6 +71,10 @@ pub struct Output {
     pub thinned: Option<f32>,
     /// Plants whose model is not on the work drive.
     pub missing_models: Vec<String>,
+    /// The ponds and lakes, whose water models are among `objects`, and the terrain modifier
+    /// that digs their basins.
+    pub ponds: Vec<MapShape>,
+    pub pond_modifier: Option<crate::world::TerrainModifier>,
 }
 
 /// What grows in a class of [`Woods`]: a forest of a biome, or the bushes along its forests.
@@ -258,6 +264,17 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     });
     job.check()?;
     let ground = !input.ground_locked;
+    // The ponds come first: nothing else may stand in them.
+    let ponds = if g.water && ground {
+        job.stage("Finding places for ponds");
+        let keep_out = KeepOut { road_margin: g.road_gap.max(g.ponds.gap_m), building_margin: g.building_gap.max(g.ponds.gap_m), ..input.keep_out.clone() };
+        let size = w.meta.size_m();
+        let bounds = if input.area.is_some() { input.bounds } else { [0.0, 0.0, size, size] };
+        super::ponds::place(w, g, &map, &keep_out, &input.existing, bounds)
+    } else {
+        Vec::new()
+    };
+    job.check()?;
     if g.mask && ground {
         job.stage("Painting the surfaces");
         let data = paint(w, g, &map, &maps, woods.as_ref(), input.area.is_some(), job);
@@ -267,9 +284,10 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     if g.rocks || g.forests {
         let keep_out = KeepOut { road_margin: g.road_gap, building_margin: g.building_gap, ..input.keep_out.clone() };
         let (side, blocked) = keep_out.raster(w.meta.size_m());
+        let ponds = &ponds;
         let free = move |o: &Obj| {
             let at = |v: f32| ((v / 2.0).round().max(0.0) as usize).min(side - 1);
-            !blocked[at(o.z) * side + at(o.x)]
+            !blocked[at(o.z) * side + at(o.x)] && !super::ponds::in_any(ponds, o.x, o.z, 2.0)
         };
         let mut rocks = (Vec::new(), Vec::new());
         if g.rocks {
@@ -297,6 +315,21 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         out.objects.extend(rocks.1);
     }
     job.check()?;
+    if !ponds.is_empty() {
+        job.stage("Making the water of the ponds");
+        let mut styles: Vec<crate::ponds::PondStyle> = ponds.iter().map(|p| p.style).collect();
+        styles.dedup();
+        styles.sort_by_key(|s| *s as u8);
+        styles.dedup();
+        for style in styles {
+            let shapes: Vec<MapShape> = ponds.iter().filter(|p| p.style == style).map(|p| p.shape.clone()).collect();
+            out.objects.extend(gen::pond_objects(w, input.work_drive.as_deref(), &shapes, &super::ponds::pond_gen(&g.ponds, style))?);
+        }
+        out.ponds = ponds.iter().map(|p| p.shape.clone()).collect();
+        if g.ponds.dig {
+            out.pond_modifier = gen::pond_modifier(&w.base, 0, "", &out.ponds, &super::ponds::pond_gen(&g.ponds, Default::default()));
+        }
+    }
     if let (true, true, Some(s)) = (g.satellite, ground, &input.satellite) {
         if let Some(m) = &out.mask {
             w.mask.data.clone_from(m);
@@ -337,6 +370,9 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             // outline is already as ragged as a border, and half the mixed strip lies inside.
             let edge = satgen::SoftEdge { width_m: g.border_m * 0.5, ragged_m: 0.0 };
             satgen::soften_edges(tiles, s.width, s.height, mpp, edge, g.seed);
+        }
+        if let Some(tiles) = out.satellite.as_mut() {
+            super::ponds::paint_water(tiles, &ponds, g, s.width, s.height, w.meta.size_m());
         }
         job.check()?;
     }
@@ -587,7 +623,7 @@ mod tests {
     }
 
     fn two() -> BiomeGen {
-        BiomeGen { biomes: vec![entry("Winter forest", 50.0), entry("Desert and steppe (Takistan)", 50.0)], region_m: 500.0, satellite: false, ..Default::default() }
+        BiomeGen { biomes: vec![entry("Winter forest", 50.0), entry("Desert and steppe (Takistan)", 50.0)], region_m: 500.0, satellite: false, water: false, ..Default::default() }
     }
 
     #[test]
@@ -731,11 +767,46 @@ mod tests {
         assert!(other[0] > same[0] * 4, "the winter forest is painted as Sakhal: {same:?} {other:?}");
     }
 
+    /// Ponds lie on flat land above the sea, off the steep step and away from a road, with a
+    /// water model each, a basin dug under them and no plant in them.
+    #[test]
+    fn ponds_lie_on_flat_land_with_their_water_and_nothing_grows_in_them() {
+        let mut g = BiomeGen { satellite: false, rocks: false, ..BiomeGen::only(entry("Swamp", 1.0).biome) };
+        g.ponds.per_km2 = 8.0;
+        let mut w = world(&g);
+        let road = vec![[1100.0, 1500.0], [2048.0, 1500.0]];
+        let input = Input { keep_out: KeepOut { roads: vec![road], ..Default::default() }, ..whole(&w) };
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        assert!(out.ponds.len() >= 5, "{} ponds", out.ponds.len());
+        for p in &out.ponds {
+            assert!(p.points.iter().all(|q| q[0] < 960.0 || q[0] > 1024.0), "on the step: {:?}", p.points[0]);
+            // The distance to the road, which starts at x 1100.
+            let road = |q: &[f32; 2]| (q[0] - q[0].max(1100.0)).hypot(q[1] - 1500.0);
+            assert!(p.points.iter().all(|q| road(q) > g.ponds.gap_m - 2.0), "by the road");
+            assert!(p.points.iter().map(|q| q[0]).fold(f32::MIN, f32::max) - p.points.iter().map(|q| q[0]).fold(f32::MAX, f32::min) <= g.ponds.max_m * 1.4);
+        }
+        let water = out.objects.iter().filter(|o| w.objects.models[o.model as usize].path.contains("generated_ponds")).count();
+        assert_eq!(water, out.ponds.len());
+        assert!(out.pond_modifier.is_some());
+        let plants: Vec<&Obj> = out.objects.iter().filter(|o| !w.objects.models[o.model as usize].path.contains("generated_ponds")).collect();
+        assert!(plants.len() > 1000);
+        for o in plants {
+            assert!(!out.ponds.iter().any(|p| crate::shapes::point_in_polygon(&p.points, o.x, o.z)), "a plant in a pond at {} {}", o.x, o.z);
+        }
+        // A biome with no ponds gets none, and switched off there are none.
+        let mut dry = g.clone();
+        dry.biomes[0].biome.ponds = Some(0.0);
+        assert!(run(&mut world(&dry), &assets(&dry), &dry, &whole(&w), &Job::default()).unwrap().ponds.is_empty());
+        let off = BiomeGen { water: false, ..g };
+        let out = run(&mut world(&off), &assets(&off), &off, &whole(&w), &Job::default()).unwrap();
+        assert!(out.ponds.is_empty() && out.pond_modifier.is_none());
+    }
+
     /// A biome made by the user, with a surface chosen from the project and nothing else.
     #[test]
     fn a_biome_with_only_a_surface_paints_it() {
         let own = Biome { name: "Mine".into(), temperature: [0.0, 10.0], moisture: [0.0, 1.0], surfaces: vec![BiomeSurface { surface: SurfaceRef { layer: "soil".into(), ..Default::default() }, ..Default::default() }], ..Default::default() };
-        let g = BiomeGen { satellite: false, ..BiomeGen::only(own) };
+        let g = BiomeGen { satellite: false, water: false, ..BiomeGen::only(own) };
         let mut w = world(&g);
         let input = whole(&w);
         let out = run(&mut w, &AssetIndex::default(), &g, &input, &Job::default()).unwrap();

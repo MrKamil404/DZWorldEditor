@@ -20959,11 +20959,6 @@
   "pl": "{0} używa warstw powierzchni, których nie ma w tym projekcie. Wybierz, które dodać:",
   "ru": "{0} использует слои поверхностей, которых нет в этом проекте. Выберите, какие добавить:"
  },
- "{0}: {1} trees and bushes, {2} rocks and stones": {
-  "de": "{0}: {1} Bäume und Büsche, {2} Felsen und Steine",
-  "pl": "{0}: drzewa i krzewy: {1}, skały i kamienie: {2}",
-  "ru": "{0}: деревья и кусты — {1}, скалы и камни — {2}"
- },
  "Waiting for the list of models...": {
   "de": "Warten auf die Liste der Modelle...",
   "pl": "Czekam na listę modeli...",
@@ -21258,5 +21253,115 @@
   "pl": "Jak daleko obraz wokół kształtów wchodzi w nową satelitę nierównymi językami.",
   "de": "Wie weit das Bild um die Formen in unregelmäßigen Zungen in das neue Satellitenbild hineinreicht.",
   "ru": "Насколько далеко изображение вокруг фигур заходит в новый спутник неровными языками."
+ },
+ "Per km²": {
+  "pl": "Na km²",
+  "de": "Pro km²",
+  "ru": "На км²"
+ },
+ "About how many in a square kilometre of a biome whose amount of ponds is 1.": {
+  "pl": "Mniej więcej ile na kilometr kwadratowy biomu, którego liczba stawów wynosi 1.",
+  "de": "Ungefähr wie viele auf einem Quadratkilometer eines Bioms, dessen Menge an Teichen 1 ist.",
+  "ru": "Примерно сколько на квадратный километр биома, у которого количество прудов равно 1."
+ },
+ "Length m": {
+  "pl": "Długość m",
+  "de": "Länge m",
+  "ru": "Длина м"
+ },
+ "Lakes among them": {
+  "pl": "Jeziora wśród nich",
+  "de": "Seen darunter",
+  "ru": "Озёра среди них"
+ },
+ "0 makes most of them about as small as the shortest length, 1 spreads them evenly up to the longest.": {
+  "pl": "0 robi większość z nich mniej więcej tak małych jak najkrótsza długość, 1 rozkłada je równo aż do najdłuższej.",
+  "de": "0 macht die meisten etwa so klein wie die kürzeste Länge, 1 verteilt sie gleichmäßig bis zur längsten.",
+  "ru": "0 делает большинство из них примерно такими же маленькими, как самая короткая длина, 1 распределяет их равномерно до самой длинной."
+ },
+ "Longer than wide": {
+  "pl": "Dłuższe niż szersze",
+  "de": "Länger als breit",
+  "ru": "Длиннее, чем шире"
+ },
+ "How many times longer than wide they may be. 1 makes them round.": {
+  "pl": "Ile razy dłuższe niż szersze mogą być. 1 robi je okrągłymi.",
+  "de": "Wie oft länger als breit sie sein dürfen. 1 macht sie rund.",
+  "ru": "Во сколько раз они могут быть длиннее, чем шире. 1 делает их круглыми."
+ },
+ "Uneven shore": {
+  "pl": "Nierówny brzeg",
+  "de": "Unebenes Ufer",
+  "ru": "Неровный берег"
+ },
+ "0 gives a smooth shore, 1 deep bays and points.": {
+  "pl": "0 daje gładki brzeg, 1 głębokie zatoki i cyple.",
+  "de": "0 ergibt ein glattes Ufer, 1 tiefe Buchten und Landzungen.",
+  "ru": "0 даёт ровный берег, 1 глубокие заливы и мысы."
+ },
+ "Steepest ground °": {
+  "pl": "Najbardziej strome podłoże °",
+  "de": "Steilster Boden °",
+  "ru": "Самый крутой грунт °"
+ },
+ "How much the ground under a pond may slope. Ponds go only where it is flatter.": {
+  "pl": "Jak bardzo może opadać teren pod stawem. Stawy powstają tylko tam, gdzie jest bardziej płasko.",
+  "de": "Wie stark der Boden unter einem Teich abfallen darf. Teiche entstehen nur, wo er flacher ist.",
+  "ru": "Насколько может быть наклонён грунт под прудом. Пруды появляются только там, где ровнее."
+ },
+ "Low places first": {
+  "pl": "Najpierw niskie miejsca",
+  "de": "Tiefe Stellen zuerst",
+  "ru": "Сначала низкие места"
+ },
+ "How much hollows and valleys are preferred to open ground.": {
+  "pl": "Jak bardzo zagłębienia i doliny mają pierwszeństwo przed otwartym terenem.",
+  "de": "Wie sehr Senken und Täler offenem Gelände vorgezogen werden.",
+  "ru": "Насколько впадины и долины предпочтительнее открытой местности."
+ },
+ "Distance m": {
+  "pl": "Odstęp m",
+  "de": "Abstand m",
+  "ru": "Расстояние м"
+ },
+ "From one pond to the next, and from roads and buildings.": {
+  "pl": "Od jednego stawu do następnego oraz od dróg i budynków.",
+  "de": "Von einem Teich zum nächsten und von Straßen und Gebäuden.",
+  "ru": "От одного пруда до следующего, а также от дорог и зданий."
+ },
+ "Each biome sets how many ponds it has and the look of their water in Edit the biome. The water is a model of the Pond generator, packed into the map by Build.": {
+  "pl": "Każdy biom ustala w Edytuj biom, ile ma stawów i jak wygląda ich woda. Woda to model generatora Pond, pakowany do mapy przez Build.",
+  "de": "Jedes Biom legt unter Biom bearbeiten fest, wie viele Teiche es hat und wie ihr Wasser aussieht. Das Wasser ist ein Modell des Teich-Generators, das Build in die Karte packt.",
+  "ru": "Каждый биом задаёт в Изменить биом, сколько у него прудов и как выглядит их вода. Вода — модель генератора прудов, которую Build упаковывает в карту."
+ },
+ "How many against the number set in the generator: 0 none, 2 twice as many.": {
+  "pl": "Ile w stosunku do liczby ustawionej w generatorze: 0 żadnych, 2 dwa razy więcej.",
+  "de": "Wie viele im Verhältnis zur Zahl im Generator: 0 keine, 2 doppelt so viele.",
+  "ru": "Сколько относительно числа в генераторе: 0 ни одного, 2 вдвое больше."
+ },
+ "Water of the ponds": {
+  "pl": "Woda stawów",
+  "de": "Wasser der Teiche",
+  "ru": "Вода прудов"
+ },
+ "By the satellite style": {
+  "pl": "Według stylu satelity",
+  "de": "Nach dem Satellitenstil",
+  "ru": "По стилю спутника"
+ },
+ "{0}: {1} trees and bushes, {2} rocks and stones, {3} ponds and lakes": {
+  "pl": "{0}: {1} drzew i krzewów, {2} skał i kamieni, {3} stawów i jezior",
+  "de": "{0}: {1} Bäume und Büsche, {2} Felsen und Steine, {3} Teiche und Seen",
+  "ru": "{0}: {1} деревьев и кустов, {2} скал и камней, {3} прудов и озёр"
+ },
+ "Finding places for ponds": {
+  "pl": "Szukanie miejsc na stawy",
+  "de": "Plätze für Teiche suchen",
+  "ru": "Поиск мест для прудов"
+ },
+ "Making the water of the ponds": {
+  "pl": "Tworzenie wody stawów",
+  "de": "Wasser der Teiche erstellen",
+  "ru": "Создание воды прудов"
  }
 }

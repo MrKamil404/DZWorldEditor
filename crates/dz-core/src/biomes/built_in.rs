@@ -1,5 +1,6 @@
 //! The biomes the program comes with. The mixes of Chernarus and Livonia follow the plants
 //! counted in their worlds (see the module above).
+use crate::ponds::PondStyle;
 use crate::satgen::SatGenStyle;
 use super::{Biome, BiomeForest, BiomeStones, BiomeSurface, StonePlace, SurfaceRef};
 use crate::analysis::Conditions;
@@ -147,6 +148,8 @@ fn chernarus() -> Biome {
         edge: plants(&[("b_prunusSpinosa_2s", 3.0), ("b_prunusSpinosa_1s", 3.0), ("b_crataegusLaevigata_2s", 2.5), ("b_crataegusLaevigata_1s", 1.5), ("b_corylusAvellana_2s", 1.5), ("b_rosaCanina_2s", 1.0), ("t_FagusSylvatica_1s", 0.7)], ""),
         edge_density: 160.0,
         sat_style: Some(SatGenStyle::Chernarus),
+        ponds: Some(1.0),
+        pond_style: Some(PondStyle::ChernarusPond),
         cliffs: cliffs("rocks", &["rock_wallh1", "rock_spike1", "rock_monolith1", "rock_apart1", "rock_apart2", "rock_wallh2", "rock_wallh3"], 38.0, 12.0),
         stones: vec![stones("rocks", &[("stone5", 14.7), ("stone4", 8.0), ("stones_erosion", 3.2), ("stone3", 1.0), ("stone1", 0.4), ("stone2", 0.3)], 1.6, StonePlace::Anywhere)],
     }
@@ -195,6 +198,8 @@ fn livonia() -> Biome {
         edge: plants(&[("b_corylusHeterophylla_1s_summer", 3.0), ("b_betulaNana_1s_summer", 2.5), ("b_rosaCanina_2s_summer", 2.5), ("b_sambucusNigra_1s_summer", 1.5), ("b_caraganaArborescens_2s_summer", 1.0), ("t_BetulaPendulaE_1s_summer", 0.8)], ""),
         edge_density: 190.0,
         sat_style: Some(SatGenStyle::Livonia),
+        ponds: Some(1.3),
+        pond_style: Some(PondStyle::LivoniaPond),
         cliffs: cliffs("rocks_bliss", &["rock_wallh4", "rock_wallh5", "rock_wallh6"], 38.0, 12.0),
         stones: vec![
             stones("rocks_bliss", &[("stone7_moss", 8.4), ("stone6_moss", 8.3), ("stone8_moss", 6.6), ("stone9_moss", 0.7), ("stone10_moss", 0.6)], 20.0, StonePlace::Forest),
@@ -244,6 +249,8 @@ fn sakhal() -> Biome {
         edge: plants(&[("b_betulaNana_1s_winter", 3.0), ("b_betulaHumilis_1s_winter", 3.0), ("b_BetulaPendula_1f_winter", 1.5), ("b_PiceaAbies_1f_winter", 1.5)], ""),
         edge_density: 130.0,
         sat_style: Some(SatGenStyle::Sakhal),
+        ponds: Some(0.7),
+        pond_style: Some(PondStyle::SakhalIce),
         cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_tall", "rock_monolith5", "rock_spike4", "rock_lava_boulder1", "rock_lava_boulder2"], 36.0, 8.0),
         stones: vec![stones("rocks_sakhal", &[("stone14_lava", 3.0), ("stone15_lava", 3.0), ("stones_lava_cluster1", 1.5), ("stones_lava_cluster2", 1.5), ("rock_lava_boulder3", 0.2), ("rock_lava_boulder4", 0.2), ("stone11", 1.0), ("stone12", 1.0)], 2.0, StonePlace::Anywhere)],
     }
@@ -271,6 +278,8 @@ fn desert() -> Biome {
         edge: Vec::new(),
         edge_density: 0.0,
         sat_style: None,
+        ponds: Some(0.05),
+        pond_style: Some(PondStyle::Takistan),
         cliffs: cliffs("rocks_takistan", &["rock_sand_monolith1", "rock_sand_monolith2", "rock_sand_monolith3", "rock_sand_monolith4", "rock_sand_spike1", "rock_sand_wallh1", "rock_sand_wallh2", "rock_sand_wallh3", "rock_sand_apart1"], 32.0, 10.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 10.0), ("stone4_sand", 7.0), ("stone3_sand", 4.0), ("stones_sand_erosion", 4.0), ("stone1_sand", 1.0), ("stone2_sand", 1.0), ("rock_sand_apart2", 0.15)], 2.6, StonePlace::Anywhere)],
     }
@@ -301,6 +310,8 @@ fn alpine() -> Biome {
         edge: plants(&[("b_PiceaAbies_1f", 3.0), ("b_PiceaAbies_1fb", 3.0), ("t_PiceaAbies_1s", 1.5), ("b_betulaHumilis_1s", 1.5)], ""),
         edge_density: 150.0,
         sat_style: None,
+        ponds: Some(0.6),
+        pond_style: Some(PondStyle::LivoniaClear),
         cliffs: cliffs("rocks", &["rock_monolith1", "rock_monolith2", "rock_monolith3", "rock_monolith4", "rock_wallh1", "rock_wallh2", "rock_wallh3", "rock_spike1", "rock_spike2", "rock_spike3", "rock_apart1"], 35.0, 16.0),
         stones: vec![stones("rocks", &[("stone5", 10.0), ("stone4", 8.0), ("stones_erosion", 5.0), ("stone3", 3.0), ("stone1", 1.0), ("stone2", 1.0), ("rock_apart2", 0.2)], 4.0, StonePlace::Anywhere)],
     }
@@ -330,6 +341,8 @@ fn winter() -> Biome {
         edge: plants(&[("b_betulaHumilis_1s_winter", 3.0), ("b_BetulaPendula_1f_winter", 2.0), ("b_PiceaAbies_1f_winter", 2.0), ("b_caraganaArborescens_2s_winter", 1.5), ("t_PiceaAbies_1s_winter", 1.0)], ""),
         edge_density: 140.0,
         sat_style: Some(SatGenStyle::Sakhal),
+        ponds: Some(0.8),
+        pond_style: Some(PondStyle::SakhalIce),
         cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long_snow", "rock_wallh7_round_snow", "rock_wallh7_tall_snow", "rock_monolith5_snow", "rock_spike4_snow"], 38.0, 9.0),
         stones: vec![stones("rocks_sakhal", &[("stone6_snow", 4.0), ("stone7_snow", 4.0), ("stone8_snow", 3.0), ("stone9_snow", 1.0), ("stone10_snow", 1.0), ("stones_erosion2_snow", 1.5)], 2.2, StonePlace::Anywhere)],
     }
@@ -362,6 +375,8 @@ fn taiga() -> Biome {
         edge: plants(&[("b_betulaHumilis_1s_latefall", 3.0), ("b_BetulaPendula_1f_latefall", 2.0), ("b_PiceaAbies_1f_dark", 2.0), ("b_caraganaArborescens_2s_leafless", 1.5), ("t_PiceaAbies_1s_dark", 1.0)], ""),
         edge_density: 150.0,
         sat_style: Some(SatGenStyle::Sakhal),
+        ponds: Some(1.0),
+        pond_style: Some(PondStyle::ChernarusLake),
         cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_tall", "rock_monolith5", "rock_spike4"], 38.0, 9.0),
         stones: vec![
             stones("rocks_bliss", &[("stone7_moss", 4.0), ("stone6_moss", 4.0), ("stone8_moss", 3.0), ("stone9_moss", 0.8), ("stone10_moss", 0.8)], 9.0, StonePlace::Forest),
@@ -394,6 +409,8 @@ fn steppe() -> Biome {
         edge: plants(&[("b_PeganumHarmala_2s", 3.0), ("b_PeganumHarmala_1s", 2.0), ("b_NeriumOleander_1s", 1.0)], ""),
         edge_density: 60.0,
         sat_style: None,
+        ponds: Some(0.3),
+        pond_style: Some(PondStyle::ChernarusPond),
         cliffs: cliffs("rocks_takistan", &["rock_sand_monolith1", "rock_sand_monolith2", "rock_sand_wallh1", "rock_sand_wallh2", "rock_sand_apart1", "rock_sand_spike2"], 36.0, 8.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 10.0), ("stone4_sand", 7.0), ("stone3_sand", 2.0), ("stones_sand_erosion", 2.0), ("stone1_sand", 0.5)], 1.2, StonePlace::Anywhere)],
     }
@@ -425,6 +442,8 @@ fn mediterranean() -> Biome {
         edge: plants(&[("b_NeriumOleander_1s", 2.0), ("b_NeriumOleander_1sb", 2.0), ("b_PinusBrutia_1s", 2.0), ("b_PeganumHarmala_2s", 1.5)], ""),
         edge_density: 100.0,
         sat_style: None,
+        ponds: Some(0.25),
+        pond_style: Some(PondStyle::LivoniaClear),
         cliffs: cliffs("rocks", &["rock_bright_monolith1", "rock_bright_monolith2", "rock_bright_monolith3", "rock_bright_wallh1", "rock_bright_wallh2", "rock_bright_wallh3", "rock_bright_spike1", "rock_bright_apart1"], 36.0, 10.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 8.0), ("stone4_sand", 6.0), ("stone3_sand", 2.0), ("stone2_sand", 0.6)], 1.4, StonePlace::Anywhere)],
     }
@@ -454,6 +473,8 @@ fn swamp() -> Biome {
         edge: plants(&[("b_betulaHumilis_1s", 4.0), ("b_sambucusNigra_1s", 2.0), ("b_BetulaPendula_1f", 1.5)], ""),
         edge_density: 170.0,
         sat_style: Some(SatGenStyle::Chernarus),
+        ponds: Some(3.0),
+        pond_style: Some(PondStyle::ChernarusPond),
         cliffs: None,
         stones: vec![stones("rocks_bliss", &[("stone7_moss", 4.0), ("stone6_moss", 4.0), ("stone8_moss", 2.0)], 1.5, StonePlace::Forest)],
     }

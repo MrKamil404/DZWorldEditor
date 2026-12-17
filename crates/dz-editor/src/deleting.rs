@@ -300,7 +300,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     let dropped_ponds = w
         .generators
         .iter()
-        .any(|g| drop_gens.contains(&g.id) && matches!(g.kind, dz_core::library::GeneratorKind::Pond(_)));
+        .any(|g| drop_gens.contains(&g.id) && matches!(g.kind, dz_core::library::GeneratorKind::Pond(_) | dz_core::library::GeneratorKind::Biomes(_)));
     // What stays forgets what was deleted, so that running it again starts afresh.
     w.generators.retain(|g| !drop_gens.contains(&g.id));
     let mut holes_changed = false;

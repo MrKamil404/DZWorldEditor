@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 mod built_in;
 pub mod map;
+pub mod ponds;
 pub mod run;
 
 /// Attribute of a polygon naming the biome inside it.
@@ -146,6 +147,12 @@ pub struct Biome {
     /// The look of its satellite; `None` takes that of the generator.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sat_style: Option<SatGenStyle>,
+    /// How many ponds and lakes it has against the number set in the generator; `None` is 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ponds: Option<f32>,
+    /// The look of their water; `None` goes by its satellite style.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pond_style: Option<crate::ponds::PondStyle>,
 }
 
 impl Biome {
@@ -333,6 +340,9 @@ pub struct BiomeGen {
     pub forests: bool,
     pub rocks: bool,
     pub satellite: bool,
+    /// Ponds and lakes, with the water models and basins of the Pond generator.
+    pub water: bool,
+    pub ponds: ponds::PondSettings,
     pub climate: Climate,
     /// Every biome gets its share of the land, the coldest parts going to the coldest of them
     /// and so on. Without it only the climate decides and a biome may get nothing.
@@ -375,6 +385,8 @@ impl Default for BiomeGen {
             forests: true,
             rocks: true,
             satellite: true,
+            water: true,
+            ponds: ponds::PondSettings::default(),
             climate: Climate::default(),
             keep_shares: true,
             region_m: 1800.0,

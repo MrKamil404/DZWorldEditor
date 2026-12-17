@@ -332,6 +332,11 @@ pub enum SatGenStyle {
 
 impl SatGenStyle {
     /// The map of the game the style looks like.
+    /// The colour of inland water in the satellite of a map of the game.
+    pub fn water_colour(self) -> Option<[u8; 3]> {
+        self.look().map(|l| l.water())
+    }
+
     fn look(self) -> Option<&'static looks::Look> {
         match self {
             Self::Colours | Self::Textures => None,
