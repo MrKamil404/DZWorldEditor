@@ -171,6 +171,13 @@ Under the brush settings are the forest generator's own options, as the generato
   along the edges of the map) and **Seed**. **More conditions** keeps the trees to hollows or ridges,
   to wet or dry ground, or to a distance from water and roads, as in the other generators.
 * **Ground under the trees**: paints a surface under the trees, as a mask modifier of the forest.
+  With **Forest floor by kind of tree** (on in new generators) each tree of a forest gets the floor
+  it stands on in the vanilla maps: needles under spruce, pine and larch, leaves under beech, oak
+  and birch, snowy forest floor under trees in snow. Lone trees and bushes get the **Surface** you
+  choose. The editor finds the floor among the layers of your project, also when they come from
+  Livonia or have names of your own, and tells you when the project has no layer for it. A surface
+  chosen for a species, or for a model in the asset browser (**Surface under it**), comes first.
+  Forest generators made in older versions keep their ground as it was.
 * **More presets**: further presets planted where you paint as well, such as undergrowth, each with
   its density, spacing, sizes, distance from the trees and its own clearings and slope.
 * **Forest edge**: **Edge width m**, **Edge density** (trees per hectare in the band), **Jagged
