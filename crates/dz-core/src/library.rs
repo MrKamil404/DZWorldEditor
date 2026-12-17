@@ -1407,17 +1407,20 @@ impl Library {
         self.model_surfaces.keys().filter(|m| crate::plant_ground::floor_of(m).is_some()).cloned().collect()
     }
     /// Gives each of `models` that is a tree, bush, stump or fallen trunk the forest floor of
-    /// its kind among `layers` ([`crate::plant_ground::kind_floor`]), kept by its texture.
-    pub fn assign_plant_floors(&mut self, layers: &[crate::world::SurfaceLayer], models: &[String]) -> PlantFloors {
+    /// its kind in `floors`: one under conifers, one under the others, kept by its texture.
+    pub fn assign_plant_floors(&mut self, layers: &[crate::world::SurfaceLayer], models: &[String], floors: &crate::plant_ground::KindFloors) -> PlantFloors {
         let mut out = PlantFloors::default();
         for m in models {
-            let Some(s) = crate::plant_ground::kind_floor(m) else { continue };
-            let Some(i) = crate::biomes::match_layer(layers, &s, &[], false) else {
-                let stem = crate::world::surface_file(&s.material);
-                if !out.missing.contains(&stem) {
-                    out.missing.push(stem);
+            let Some(floor) = floors.of(m) else { continue };
+            let i = match floor {
+                Ok(i) => *i,
+                Err(s) => {
+                    let stem = crate::world::surface_file(&s.material);
+                    if !out.missing.contains(&stem) {
+                        out.missing.push(stem);
+                    }
+                    continue;
                 }
-                continue;
             };
             let key = layers[i].key();
             match self.surface_of(m) {
@@ -1433,10 +1436,10 @@ impl Library {
 
     /// How many of `models` [`Self::assign_plant_floors`] would give another surface than the
     /// one of the user's own they have.
-    pub fn plant_floors_to_replace(&self, layers: &[crate::world::SurfaceLayer], models: &[String]) -> usize {
+    pub fn plant_floors_to_replace(&self, layers: &[crate::world::SurfaceLayer], models: &[String], floors: &crate::plant_ground::KindFloors) -> usize {
         models.iter().filter(|m| {
             let Some(old) = self.surface_of(m) else { return false };
-            let new = crate::plant_ground::kind_floor(m).and_then(|s| crate::biomes::match_layer(layers, &s, &[], false));
+            let new = floors.of(m).and_then(|f| f.as_ref().ok().copied());
             new.is_some() && crate::world::find_surface(layers, old) != new
         }).count()
     }
@@ -2581,14 +2584,31 @@ mod tests {
         lib.set_surface(&bush, Some("conifer_common1"));
         lib.set_surface(&stump, Some("forest_con"));
         let models = vec![bush.clone(), stump.clone(), grass.clone()];
-        assert_eq!(lib.plant_floors_to_replace(&layers, &models), 1);
-        let done = lib.assign_plant_floors(&layers, &models);
+        let floors = crate::plant_ground::kind_floors(&layers, &[], "Enoch");
+        assert_eq!(lib.plant_floors_to_replace(&layers, &models, &floors), 1);
+        let done = lib.assign_plant_floors(&layers, &models, &floors);
         assert_eq!((done.assigned, done.replaced), (1, 1));
         assert_eq!(lib.surface_of(&bush), Some(r"dz\surfaces_bliss\data\terrain\en_forest_dec_ca.paa"));
         assert_eq!(lib.surface_of(&stump), Some("forest_con"), "one that is right already stays as it is");
         assert_eq!(lib.surface_of(&grass), None);
-        let none = lib.clone().assign_plant_floors(&[l("grass1", "en_grass1")], &models);
-        assert_eq!(none.missing, vec!["cp_broadleaf_sparse1".to_string(), "cp_conifer_common2".to_string()]);
+        let bare = [l("grass1", "en_grass1")];
+        let none = lib.clone().assign_plant_floors(&bare, &models, &crate::plant_ground::kind_floors(&bare, &[], "Enoch"));
+        assert_eq!(none.missing, vec!["en_forest_dec".to_string(), "en_forest_con".to_string()]);
+    }
+
+    /// The button gives all conifers one floor and all other plants another, the one of each
+    /// kind the mask uses most, so a tile holds few kinds of forest floor.
+    #[test]
+    fn plants_get_one_floor_for_conifers_and_one_for_the_others() {
+        let l = |name: &str, stem: &str| crate::world::SurfaceLayer { name: name.into(), texture: format!(r"dz\surfaces\data\terrain\{stem}_ca.paa"), material: format!(r"dz\surfaces\data\terrain\{stem}.rvmat"), color: [0; 3] };
+        let layers = vec![l("grass", "cp_grass"), l("conifer_common1", "cp_conifer_common1"), l("conifer_moss1", "cp_conifer_moss1"), l("broadleaf_dense1", "cp_broadleaf_dense1"), l("broadleaf_sparse1", "cp_broadleaf_sparse1")];
+        let floors = crate::plant_ground::kind_floors(&layers, &[100, 5, 40, 2, 30], "ChernarusPlus");
+        assert_eq!((floors.conifer.as_ref().ok(), floors.broadleaf.as_ref().ok()), (Some(&2), Some(&4)));
+        let mut lib = Library::default();
+        let models: Vec<String> = ["t_PiceaAbies_3f", "t_PinusSylvestris_2f", "t_LarixDecidua_3f", "t_FagusSylvatica_2f", "t_BetulaPendula_3f", "b_CorylusAvellana_2s"].iter().map(|m| format!(r"dz\plants\tree\{m}.p3d")).collect();
+        lib.assign_plant_floors(&layers, &models, &floors);
+        let got: Vec<Option<usize>> = models.iter().map(|m| lib.surface_of(m).and_then(|s| crate::world::find_surface(&layers, s))).collect();
+        assert_eq!(got, vec![Some(2), Some(2), Some(2), Some(4), Some(4), Some(4)]);
     }
 
     #[test]

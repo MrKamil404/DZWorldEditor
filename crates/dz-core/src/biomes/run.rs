@@ -250,11 +250,15 @@ pub struct Preview {
 }
 
 pub fn preview(w: &World, g: &BiomeGen, input: &Input, side: usize, job: &Job) -> Result<Preview> {
-    let map = BiomeMap::build(w, g, &input.marks, input.area.clone(), &input.chosen, job)?;
+    let mut map = BiomeMap::build(w, g, &input.marks, input.area.clone(), &input.chosen, job)?;
     let size = w.meta.size_m();
-    let plants = if g.forests {
-        let maps = maps_of(w, g, &input.marks, job);
-        Woods::build(w, g, &map, &maps, woods_side(w).min(1024)).plants(g, size)
+    let paints = g.mask && !input.ground_locked;
+    let maps = (g.forests || paints).then(|| maps_of(w, g, &input.marks, job));
+    if let (true, Some(maps)) = (paints, &maps) {
+        fit_tiles(w, g, &mut map, maps, job)?;
+    }
+    let plants = if let (true, Some(maps)) = (g.forests, &maps) {
+        Woods::build(w, g, &map, maps, woods_side(w).min(1024)).plants(g, size)
     } else {
         0
     };
@@ -265,10 +269,14 @@ pub fn preview(w: &World, g: &BiomeGen, input: &Input, side: usize, job: &Job) -
 /// what lies under the generator's own earlier result.
 pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job: &Job) -> Result<Output> {
     let mut out = Output::default();
-    let map = BiomeMap::build(w, g, &input.marks, input.area.clone(), &input.chosen, job)?;
+    let mut map = BiomeMap::build(w, g, &input.marks, input.area.clone(), &input.chosen, job)?;
     out.shares = map.shares.clone();
     let maps = maps_of(w, g, &input.marks, job);
     job.check()?;
+    if g.mask && !input.ground_locked {
+        job.stage("Fitting the biomes to the texture tiles");
+        fit_tiles(w, g, &mut map, &maps, job)?;
+    }
     let woods = g.forests.then(|| {
         job.stage("Laying out the forests");
         Woods::build(w, g, &map, &maps, woods_side(w))
@@ -437,6 +445,139 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     Ok(out)
 }
 
+/// Patches of a biome that would put more surfaces on a texture tile than the game allows go
+/// to the biome round them, whole, so the limit does not cut them off along the edge of the tile.
+/// Patches larger than nine tiles or than the smallest region, and shapes the user gave a
+/// biome, stay as they are.
+fn fit_tiles(w: &World, g: &BiomeGen, map: &mut BiomeMap, maps: &TerrainMaps, job: &Job) -> Result<()> {
+    const NO: u8 = u8::MAX;
+    let limit = w.meta.max_tile_surfaces.max(1) as usize;
+    let size = w.meta.size_m();
+    let layout = crate::export::TileLayout::of(w);
+    let tiles = layout.tiles as usize;
+    let cell = (size / 4096.0).max(2.0);
+    let side = (size / cell).ceil() as usize;
+    let (sea, seed) = (w.meta.sea_level, g.seed as u64);
+    let rules: Vec<Vec<gen::PaintRule>> = g.biomes.iter().map(|e| if e.on { build_rules_for(&w.layers, sea, &e.biome, g.forests).rules } else { Vec::new() }).collect();
+    let painters: Vec<RulePainter> = rules.iter().enumerate().map(|(i, r)| RulePainter::exact(r, maps, seed.wrapping_add(i as u64 * 101))).collect();
+    // The floors of the forests of each biome, which come under its trees.
+    let floors: Vec<Vec<u8>> = g.biomes.iter().map(|e| if g.forests && e.on {
+        e.biome.forests.iter().filter(|f| !f.floor.material.is_empty() || !f.floor.layer.is_empty()).filter_map(|f| match_layer(&w.layers, &f.floor, &[], false)).map(|l| l as u8).collect()
+    } else { Vec::new() }).collect();
+    // Never more than the smallest region a biome may have: what goes is a stray patch.
+    let most = ((9.0 * layout.step * layout.step).min(g.min_region_ha.max(0.0) * 10_000.0) / (cell * cell)) as usize;
+    let centre = |i: usize| (((i % side) as f32 + 0.5) * cell, ((i / side) as f32 + 0.5) * cell);
+    let span = |a: f32, b: f32| (((a / cell).max(0.0) as usize).min(side - 1), ((b / cell).max(0.0) as usize).min(side - 1));
+    // The cells a tile shows, its overlap included; rows of tiles count from the north.
+    let rect = |t: usize| {
+        let (col, row) = ((t % tiles) as f32, (t / tiles) as f32);
+        (span(col * layout.step - layout.margin, (col + 1.0) * layout.step + layout.margin), span(size - (row + 1.0) * layout.step - layout.margin, size - row * layout.step + layout.margin))
+    };
+    for _ in 0..4 {
+        job.check()?;
+        // The biome and the surface of each cell.
+        let cells: Vec<(u8, u8)> = (0..side * side).into_par_iter().map(|i| {
+            let (x, z) = centre(i);
+            match map.at(x, z) {
+                Some(b) => (b as u8, painters[b].layer(w, x, z).unwrap_or(NO)),
+                None => (NO, NO),
+            }
+        }).collect();
+        let over: Vec<(usize, Vec<u32>)> = (0..tiles * tiles).into_par_iter().filter_map(|t| {
+            let ((i0, i1), (j0, j1)) = rect(t);
+            let (mut used, mut count) = ([false; 256], vec![0u32; g.biomes.len()]);
+            for j in j0..=j1 {
+                for &(b, l) in &cells[j * side + i0..=j * side + i1] {
+                    if b == NO { continue; }
+                    count[b as usize] += 1;
+                    if l != NO { used[l as usize] = true; }
+                }
+            }
+            for (b, _) in count.iter().enumerate().filter(|(_, c)| **c > 0) {
+                floors[b].iter().for_each(|l| used[*l as usize] = true);
+            }
+            (used.iter().filter(|u| **u).count() > limit && count.iter().filter(|c| **c > 0).count() > 1).then_some((t, count))
+        }).collect();
+        if over.is_empty() {
+            break;
+        }
+        // Patches: cells of one biome that touch.
+        let mut label = vec![u32::MAX; side * side];
+        let mut patches: Vec<(usize, bool)> = Vec::new();
+        let mut stack = Vec::new();
+        for start in 0..side * side {
+            if label[start] != u32::MAX || cells[start].0 == NO { continue; }
+            let (b, k) = (cells[start].0, patches.len() as u32);
+            let (mut n, mut hand) = (0usize, false);
+            label[start] = k;
+            stack.push(start);
+            while let Some(i) = stack.pop() {
+                n += 1;
+                hand |= { let (x, z) = centre(i); map.by_hand(x, z) };
+                let (a, c) = (i % side, i / side);
+                for m in [(a > 0).then(|| i - 1), (a + 1 < side).then(|| i + 1), (c > 0).then(|| i - side), (c + 1 < side).then(|| i + side)].into_iter().flatten() {
+                    if label[m] == u32::MAX && cells[m].0 == b {
+                        label[m] = k;
+                        stack.push(m);
+                    }
+                }
+            }
+            patches.push((n, hand));
+        }
+        // On each tile with too many: the patches of the biome with the least of the tile, or
+        // else of the next one, when they are small enough to go.
+        let mut gone = vec![false; patches.len()];
+        for (t, count) in &over {
+            let ((i0, i1), (j0, j1)) = rect(*t);
+            let mut order: Vec<usize> = (0..count.len()).filter(|b| count[*b] > 0).collect();
+            order.sort_by_key(|b| count[*b]);
+            for b in order {
+                let mut here: Vec<u32> = (j0..=j1).flat_map(|j| (i0..=i1).map(move |i| j * side + i)).filter(|i| cells[*i].0 == b as u8).map(|i| label[i]).collect();
+                here.sort();
+                here.dedup();
+                if here.iter().all(|k| patches[*k as usize].0 <= most && !patches[*k as usize].1) {
+                    here.iter().for_each(|k| gone[*k as usize] = true);
+                    break;
+                }
+            }
+        }
+        if !gone.iter().any(|g| *g) {
+            break;
+        }
+        // Each goes to the biome it shares the most border with.
+        let mut border: std::collections::HashMap<u32, [u32; 256]> = std::collections::HashMap::new();
+        for i in 0..side * side {
+            let k = label[i];
+            if k == u32::MAX || !gone[k as usize] { continue; }
+            let (a, c) = (i % side, i / side);
+            for m in [(a > 0).then(|| i - 1), (a + 1 < side).then(|| i + 1), (c > 0).then(|| i - side), (c + 1 < side).then(|| i + side)].into_iter().flatten() {
+                let l = label[m];
+                if l != u32::MAX && !gone[l as usize] {
+                    border.entry(k).or_insert([0; 256])[cells[m].0 as usize] += 1;
+                }
+            }
+        }
+        let goes_to = |k: u32| border.get(&k).and_then(|n| (0..256).filter(|b| n[*b] > 0).max_by_key(|b| n[*b])).map(|b| b as u8);
+        let mut to = vec![NO; side * side];
+        for i in 0..side * side {
+            let k = label[i];
+            if k != u32::MAX && gone[k as usize] {
+                if let Some(b) = goes_to(k) { to[i] = b; }
+            }
+        }
+        // One cell round them too, where the biome they went to lies: a patch reaches a little
+        // past the middle of its cells.
+        let grown: Vec<u8> = (0..side * side).into_par_iter().map(|i| {
+            if to[i] != NO || cells[i].0 == NO { return to[i]; }
+            let (a, c) = (i % side, i / side);
+            [(a > 0).then(|| i - 1), (a + 1 < side).then(|| i + 1), (c > 0).then(|| i - side), (c + 1 < side).then(|| i + side)].into_iter().flatten()
+                .map(|m| to[m]).find(|b| *b == cells[i].0).map_or(NO, |b| b)
+        }).collect();
+        map.give_away(side, cell, grown);
+    }
+    Ok(())
+}
+
 /// How far round a plant its forest floor reaches, in metres: about the crown.
 const CROWN_M: f32 = 5.0;
 
@@ -585,15 +726,18 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
     // The floor under the trees too: without it the satellite draws no forest there.
     protected.extend(floors.iter().flatten());
     protected.extend(woods.iter().flat_map(|(_, near)| near.own.iter()));
-    protected.extend(crate::pond_shore::painted_layers(&w.layers, shores, &g.ponds.shore));
-    protected.extend(crate::pond_shore::painted_layers_of(&w.layers, waters.iter().map(|x| x.1), &g.river.shore));
     protected.sort();
     protected.dedup();
+    // Before all: the bed and banks of the water. Grass under the water stands out of it.
+    let mut first = crate::pond_shore::painted_layers(&w.layers, shores, &g.ponds.shore);
+    first.extend(crate::pond_shore::painted_layers_of(&w.layers, waters.iter().map(|x| x.1), &g.river.shore));
+    first.sort();
+    first.dedup();
     let painted = w.mask.data.clone();
     if shapes {
-        crate::mask_limit::enforce_changed(w, &before, &protected);
+        crate::mask_limit::enforce_changed_first(w, &before, &first, &protected);
     } else {
-        crate::mask_limit::enforce_with(w, &crate::mask_limit::FixOptions { protected, ..Default::default() });
+        crate::mask_limit::enforce_with(w, &crate::mask_limit::FixOptions { first, protected, ..Default::default() });
     }
     let bases: Vec<Option<u8>> = rules.iter().map(|r| r.first().map(|r| r.layer as u8)).collect();
     crate::mask_limit::soften(w, &painted, 130.0, seed, |x, y| {
@@ -824,6 +968,47 @@ mod tests {
         assert_eq!(count(0), 0.0);
         w.mask.data = mask;
         assert_eq!(crate::mask_limit::count_over(&w, w.meta.max_tile_surfaces as usize), 0);
+    }
+
+    /// Stray patches of one biome in another that would leave a tile with more surfaces than
+    /// the game allows go to the biome round them, while both biomes keep their land.
+    #[test]
+    fn stray_patches_that_overfill_a_tile_go_to_the_biome_round_them() {
+        let g = BiomeGen { border_m: 120.0, patches: 1.0, ..two() };
+        let mut w = world(&g);
+        w.meta.max_tile_surfaces = 3;
+        // Tiles of 64 m, as on a map with a finer grid.
+        w.meta.cells_per_tile = 1;
+        w.meta.tile_cells = 8;
+        let input = whole(&w);
+        let maps = maps_of(&w, &g, &input.marks, &Job::default());
+        let mut map = BiomeMap::build(&w, &g, &input.marks, None, &[], &Job::default()).unwrap();
+        let islands = |m: &BiomeMap| {
+            let p = m.picture(256, 256, w.meta.size_m());
+            let mut seen = vec![false; p.len()];
+            let mut small = 0;
+            for s in 0..p.len() {
+                if seen[s] { continue; }
+                let (mut stack, mut n) = (vec![s], 0);
+                seen[s] = true;
+                while let Some(i) = stack.pop() {
+                    n += 1;
+                    let (a, b) = (i % 256, i / 256);
+                    for m in [(a > 0).then(|| i - 1), (a < 255).then(|| i + 1), (b > 0).then(|| i - 256), (b < 255).then(|| i + 256)].into_iter().flatten() {
+                        if !seen[m] && p[m] == p[s] { seen[m] = true; stack.push(m); }
+                    }
+                }
+                small += (n < 400) as usize;
+            }
+            let share = p.iter().filter(|v| **v == 0).count() as f32 / p.len() as f32;
+            (small, share)
+        };
+        let before = islands(&map);
+        fit_tiles(&w, &g, &mut map, &maps, &Job::default()).unwrap();
+        let after = islands(&map);
+        // Patches near a region of their own biome stay: they bring no surface the tile lacks.
+        assert!(before.0 > 100 && after.0 * 10 < before.0 * 9, "small patches {} before, {} after", before.0, after.0);
+        assert!(after.1 > 0.25 && after.1 < 0.75, "the winter biome has {} of the land", after.1);
     }
 
     /// A tree whose model has a surface chosen in the library gets that surface under it, as in

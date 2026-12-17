@@ -443,6 +443,8 @@ pub enum BiomeApplyTarget {
     LibraryGenerator(u64, usize),
     /// A biome generator on the map runs.
     Run(u64),
+    /// Plants get the forest floor of their kind ([`crate::maskmods::plant_floors`]).
+    PlantFloors,
 }
 
 pub struct BiomeLayersDialog {

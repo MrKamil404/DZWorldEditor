@@ -94,6 +94,9 @@ pub enum FixScope {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FixOptions {
     pub replace: ReplaceMode,
+    /// Surfaces kept before all others, the protected ones too: the bed under water, where the
+    /// grass of another surface would stand out of the water.
+    pub first: Vec<u8>,
     /// Surfaces to keep on tiles whenever possible (up to the tile limit).
     pub protected: Vec<u8>,
     /// Surfaces to remove before other surfaces when a tile is over the limit.
@@ -192,14 +195,17 @@ fn plan_tile(n: &[u32; 256], limit: usize, opts: &FixOptions) -> ([bool; 256], V
         ReplaceMode::Nearest | ReplaceMode::MostUsed => None,
     };
 
-    // Priority tier: 0 = protected, 1 = normal, 2 = remove first. Within a tier, keep the most used.
+    // Priority tier: 0 = first, 1 = protected, 2 = normal, 3 = remove first. Within a tier, keep
+    // the most used.
     let tier = |l: u8| -> u8 {
         if opts.remove_first.contains(&l) {
-            2
-        } else if opts.protected.contains(&l) {
+            3
+        } else if opts.first.contains(&l) {
             0
-        } else {
+        } else if opts.protected.contains(&l) {
             1
+        } else {
+            2
         }
     };
     present.sort_by_key(|&l| (tier(l), std::cmp::Reverse(n[l as usize]), l));
@@ -329,6 +335,11 @@ fn replace_tile_pixels(mask: &mut MaskMap, x0: usize, x1: usize, y0: usize, y1: 
 /// only the pixels that were painted. What the rest of a tile holds stays, so a tile that was
 /// over the limit before can stay over it.
 pub fn enforce_changed(w: &mut World, before: &[u8], protected: &[u8]) {
+    enforce_changed_first(w, before, &[], protected);
+}
+
+/// [`enforce_changed`] that keeps the surfaces `first` before the protected ones.
+pub fn enforce_changed_first(w: &mut World, before: &[u8], first: &[u8], protected: &[u8]) {
     let g = Grid::of(w);
     let limit = w.meta.max_tile_surfaces.max(1) as usize;
     let width = w.mask.width;
@@ -344,7 +355,7 @@ pub fn enforce_changed(w: &mut World, before: &[u8], protected: &[u8]) {
             let n = histogram(&w.mask, &g, col as i32, row as i32);
             let mut room = limit.saturating_sub(kept.iter().filter(|k| **k).count());
             let mut painted: Vec<u8> = (0..=255u8).filter(|l| n[*l as usize] > 0 && !kept[*l as usize]).collect();
-            painted.sort_by_key(|l| (!protected.contains(l), std::cmp::Reverse(n[*l as usize]), *l));
+            painted.sort_by_key(|l| (!first.contains(l), !protected.contains(l), std::cmp::Reverse(n[*l as usize]), *l));
             for l in painted {
                 if room > 0 {
                     kept[l as usize] = true;
@@ -652,6 +663,7 @@ mod tests {
         // Fix only tile (0, 0), replacing removed surface with layer 3 (which stays within limit=2).
         let opts = FixOptions {
             replace: ReplaceMode::Layer(3),
+            first: vec![],
             protected: vec![2],
             remove_first: vec![],
             scope: FixScope::SingleTile(0, 0),

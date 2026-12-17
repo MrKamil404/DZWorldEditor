@@ -100,6 +100,55 @@ pub fn kind_floor(model: &str) -> Option<SurfaceRef> {
     parse(&file).map(|p| floor_for(&p))
 }
 
+/// Whether a tree, bush, stump or fallen trunk is a conifer; `None` for other models.
+pub fn is_conifer(model: &str) -> Option<bool> {
+    let file = plant(model)?;
+    parse(&file).map(|p| CONIFERS.iter().any(|g| p.genus.starts_with(g)))
+}
+
+/// The floors the button for plants gives them: one under all conifers and one under all other
+/// plants, so a tile holds few kinds of forest floor. Each is a layer of the project, or the
+/// surface to add when the project has none.
+#[derive(Clone, Debug)]
+pub struct KindFloors {
+    pub conifer: Result<usize, SurfaceRef>,
+    pub broadleaf: Result<usize, SurfaceRef>,
+}
+
+impl KindFloors {
+    /// The floor of `model`, `None` when it is not a plant with one.
+    pub fn of(&self, model: &str) -> Option<&Result<usize, SurfaceRef>> {
+        is_conifer(model).map(|c| if c { &self.conifer } else { &self.broadleaf })
+    }
+}
+
+/// The forest floors of a project for [`KindFloors`]: of the layers named as forest floor of
+/// each kind, the one the mask uses most (`used`, pixels by layer); without one, the vanilla
+/// floor of the world the map is built on (`base`, a class such as `Enoch`), which may have to
+/// be added.
+pub fn kind_floors(layers: &[SurfaceLayer], used: &[u64], base: &str) -> KindFloors {
+    let base = base.to_ascii_lowercase();
+    let (con, dec) = if base.contains("enoch") {
+        (r"dz\surfaces_bliss\data\terrain\en_forest_con.rvmat", r"dz\surfaces_bliss\data\terrain\en_forest_dec.rvmat")
+    } else if base.contains("sakhal") {
+        (r"dz\surfaces_sakhal\data\terrain\sakhal_forest_spruce.rvmat", r"dz\surfaces_sakhal\data\terrain\sakhal_forest_birch.rvmat")
+    } else {
+        (r"dz\surfaces\data\terrain\cp_conifer_common1.rvmat", r"dz\surfaces\data\terrain\cp_broadleaf_dense1.rvmat")
+    };
+    let pick = |words: &[&str], s: SurfaceRef| {
+        let text = |l: &SurfaceLayer| format!("{} {} {}", l.name, l.material, l.texture).to_ascii_lowercase();
+        (0..layers.len())
+            .filter(|i| words.iter().any(|w| text(&layers[*i]).contains(w)))
+            .max_by_key(|i| (used.get(*i).copied().unwrap_or(0), std::cmp::Reverse(*i)))
+            .or_else(|| match_layer(layers, &s, &[], false))
+            .ok_or(s)
+    };
+    KindFloors {
+        conifer: pick(CONIFER_WORDS[0], surface("Conifer forest floor", con, CONIFER_WORDS)),
+        broadleaf: pick(BROADLEAF_WORDS[0], surface("Deciduous forest floor", dec, BROADLEAF_WORDS)),
+    }
+}
+
 /// The layer of a project that is the floor under a tree of model `model`: the vanilla surface
 /// itself, else the forest floor of the project that fits it best.
 pub fn floor_layer(layers: &[SurfaceLayer], model: &str) -> Option<usize> {

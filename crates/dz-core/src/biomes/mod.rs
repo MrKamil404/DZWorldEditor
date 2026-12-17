@@ -200,7 +200,7 @@ pub struct MissingSurface {
 }
 
 impl MissingSurface {
-    fn of(s: &SurfaceRef) -> Self {
+    pub fn of(s: &SurfaceRef) -> Self {
         let stem = s.material.strip_suffix(".rvmat").unwrap_or(&s.material);
         let name = stem.rsplit(['\\', '/']).next().unwrap_or(stem).to_string();
         Self { role: s.role.clone(), name, texture: format!("{stem}_ca.paa"), material: s.material.clone() }

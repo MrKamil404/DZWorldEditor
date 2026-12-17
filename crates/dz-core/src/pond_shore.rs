@@ -306,7 +306,7 @@ pub fn paint_waters(w: &World, mask: &mut [u8], waters: &[(Water, ShoreKind)], s
     let noise = Perlin::new(s.seed ^ 0x5a0);
     let reach = s.width_m.max(0.0) + s.ragged_m.max(0.0) + RIVER_BEACH_M;
     let jobs: Vec<(usize, usize)> = waters.iter().enumerate().filter(|(_, (wt, _))| wt.usable()).flat_map(|(k, (wt, _))| (0..wt.pieces()).map(move |i| (k, i))).collect();
-    let writes: Vec<Vec<(usize, u8)>> = jobs.par_iter().map(|&(k, i)| {
+    let writes: Vec<Vec<(usize, u8, bool)>> = jobs.par_iter().map(|&(k, i)| {
         let (water, kind) = waters[k];
         let [bed, shore] = layers_for(&w.layers, s, kind);
         if bed.is_none() && shore.is_none() {
@@ -326,16 +326,22 @@ pub fn paint_waters(w: &World, mask: &mut [u8], waters: &[(Water, ShoreKind)], s
                 }
                 let d = water.distance(i, x, z);
                 let edge = s.width_m + (noise.get(x / 9.0, z / 9.0) * 0.5 + 0.5) * s.ragged_m;
-                let layer = if d < bed_to { bed } else if d < edge { shore.or(bed) } else { None };
-                if let Some(l) = layer {
-                    out.push((y * mw + xi, l));
+                let layer = if d < bed_to { bed.map(|l| (l, true)) } else if d < edge { shore.or(bed).map(|l| (l, false)) } else { None };
+                if let Some((l, is_bed)) = layer {
+                    out.push((y * mw + xi, l, is_bed));
                 }
             }
         }
         out
     }).collect();
-    for (i, l) in writes.into_iter().flatten() {
-        mask[i] = l;
+    // The bed last: a piece of a river measures only to its own stretch, so near a bend it can
+    // take the middle of the next stretch for its bank.
+    for pass in [false, true] {
+        for &(i, l, is_bed) in writes.iter().flatten() {
+            if is_bed == pass {
+                mask[i] = l;
+            }
+        }
     }
 }
 

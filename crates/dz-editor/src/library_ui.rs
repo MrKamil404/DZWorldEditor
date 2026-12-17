@@ -2620,6 +2620,7 @@ pub fn finish_biome_apply(app: &mut App, target: crate::app::BiomeApplyTarget, t
     }
     let biome_index = match target {
         crate::app::BiomeApplyTarget::Run(id) => return biomes_ui::go_on(app, id),
+        crate::app::BiomeApplyTarget::PlantFloors => return crate::maskmods::plant_floors_go_on(app),
         crate::app::BiomeApplyTarget::Instance(_, b) | crate::app::BiomeApplyTarget::LibraryGenerator(_, b) => b,
     };
     let Some(b) = dz_core::biomes::get(&app.library.biomes, biome_index) else { return };
@@ -2634,7 +2635,7 @@ pub fn finish_biome_apply(app: &mut App, target: crate::app::BiomeApplyTarget, t
         tf("Applied {0} ({1} rules; no matching layer for: {2})", &[&name, &count, &skipped])
     };
     match target {
-        crate::app::BiomeApplyTarget::Run(_) => {}
+        crate::app::BiomeApplyTarget::Run(_) | crate::app::BiomeApplyTarget::PlantFloors => {}
         crate::app::BiomeApplyTarget::Instance(id, _) => {
             if let Some(doc) = &mut app.doc {
                 if let Some(g) = doc.world.generators.iter_mut().find(|g| g.id == id) {
