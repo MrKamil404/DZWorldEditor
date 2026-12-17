@@ -606,6 +606,26 @@ pub struct RiverGen {
     /// Cut the bed with a terrain modifier.
     pub modify_terrain: bool,
     pub line: LineOptions,
+    /// Lays a water mesh of its own fitted to the bed instead of the game's pieces. Rivers
+    /// saved before it came stay ones of pieces.
+    #[serde(default)]
+    pub mesh: bool,
+    /// What the water of the mesh looks like.
+    pub style: crate::rivers::RiverStyle,
+    /// How far the water lies under the lowest ground beside it, in metres.
+    pub sink: f32,
+    /// Steepest bank of the bed, in degrees.
+    pub bank_slope: f32,
+    /// How much the width of the water changes along the river, 0 to 1.
+    pub width_change: f32,
+    pub seed: u64,
+}
+
+impl RiverGen {
+    /// A stream: narrow and shallow, as in Chernarus.
+    pub fn stream() -> Self {
+        Self { width: 4.0, depth: 0.5, falloff: 10.0, sink: 1.0, bank_slope: 35.0, style: crate::rivers::RiverStyle::Stream, model: r"dz\water\streams\stream_14_24.p3d".into(), ..Default::default() }
+    }
 }
 
 /// Enough to close the seam; more shows as a dark band where the water doubles up.
@@ -613,7 +633,23 @@ const JOIN: f32 = 0.5;
 
 impl Default for RiverGen {
     fn default() -> Self {
-        Self { width: 24.0, depth: 3.0, falloff: 8.0, model: r"dz\water\streams\river_24_24.p3d".into(), join_offset: JOIN, water_offset: 0.0, reverse_flow: false, modify_terrain: true, line: LineOptions { mode: LineMode::Bezier, offset: 0.0 } }
+        Self {
+            width: 10.0,
+            depth: 1.0,
+            falloff: 15.0,
+            model: r"dz\water\streams\river_24_24.p3d".into(),
+            join_offset: JOIN,
+            water_offset: 0.0,
+            reverse_flow: false,
+            modify_terrain: true,
+            line: LineOptions { mode: LineMode::Bezier, offset: 0.0 },
+            mesh: true,
+            style: crate::rivers::RiverStyle::River,
+            sink: 1.5,
+            bank_slope: 30.0,
+            width_change: 0.3,
+            seed: 1,
+        }
     }
 }
 
@@ -1720,8 +1756,8 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(21, "Terrain along a line", GeneratorKind::LineTerrain(LineTerrainGen::default())),
         make(22, "Remove objects", GeneratorKind::Remove(RemoveGen::default())),
         make(23, "Ponds and lakes", GeneratorKind::Pond(PondGen::default())),
-        make(24, "Stream", GeneratorKind::River(RiverGen { width: 14.0, depth: 2.0, falloff: 5.0, model: r"dz\water\streams\stream_14_24.p3d".into(), ..Default::default() })),
-        make(25, "Streambed", GeneratorKind::River(RiverGen { width: 14.0, depth: 1.5, falloff: 5.0, model: r"dz\water\streambed\streambed_moss_long_straight.p3d".into(), ..Default::default() })),
+        make(24, "Stream", GeneratorKind::River(RiverGen::stream())),
+        make(25, "Streambed", GeneratorKind::River(RiverGen { width: 14.0, depth: 1.5, falloff: 5.0, model: r"dz\water\streambed\streambed_moss_long_straight.p3d".into(), mesh: false, ..Default::default() })),
         make(26, "Coast", GeneratorKind::Coast(Default::default())),
         make(27, "Cliffs and rocks", GeneratorKind::Cliffs(Default::default())),
         make(28, "Fields", GeneratorKind::Fields(Default::default())),
@@ -2235,6 +2271,10 @@ pub struct GeneratorInstance {
     /// generator is re-run or deleted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holes: Vec<[u32; 2]>,
+    /// The water of the rivers this generator made with a mesh of their own, so their model
+    /// files can be made again where they are missing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub courses: Vec<crate::rivers::Course>,
 }
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);

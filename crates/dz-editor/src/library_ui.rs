@@ -1015,7 +1015,33 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             });
             conditions_ui(ui, &mut s.conditions);
         }
+        GeneratorKind::River(g) if g.mesh => {
+            ui.checkbox(&mut g.mesh, t("Water mesh of its own"));
+            row(ui, &t("Water style"), |ui| {
+                let name = |s: dz_core::rivers::RiverStyle| if s.flowing() { t(s.name()) } else { tf("{0}, still", &[&t(s.name())]) };
+                egui::ComboBox::from_id_salt("river_style").selected_text(name(g.style)).show_ui(ui, |ui| {
+                    for s in dz_core::rivers::RiverStyle::all() {
+                        ui.selectable_value(&mut g.style, s, name(s));
+                    }
+                });
+            });
+            number(ui, t("Width of the water m"), &mut g.width, 0.5..=120.0);
+            number(ui, t("Width changes along the river"), &mut g.width_change, 0.0..=1.0);
+            ui.checkbox(&mut g.modify_terrain, t("Modify the terrain"));
+            ui.add_enabled_ui(g.modify_terrain, |ui| {
+                number(ui, t("Depth of the water m"), &mut g.depth, 0.1..=10.0);
+                number(ui, t("Water under the banks m"), &mut g.sink, 0.0..=10.0);
+                number(ui, t("Steepest bank °"), &mut g.bank_slope, 5.0..=80.0);
+                number(ui, t("Blend"), &mut g.falloff, 1.0..=80.0);
+            });
+            number(ui, t("Water height m"), &mut g.water_offset, -5.0..=5.0);
+            ui.checkbox(&mut g.reverse_flow, t("Current runs the other way"));
+            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            ui.weak(t("The water runs downhill and never rises. The models of the water are made for this river and packed into the map on Build."));
+            line_ui(ui, &mut g.line);
+        }
         GeneratorKind::River(g) => {
+            ui.checkbox(&mut g.mesh, t("Water mesh of its own"));
             number(ui, t("Width"), &mut g.width, 2.0..=120.0);
             ui.checkbox(&mut g.modify_terrain, t("Modify the terrain"));
             ui.add_enabled_ui(g.modify_terrain, |ui| {
@@ -2682,7 +2708,7 @@ fn add_kind(app: &mut App, kind: GeneratorKind, name: String, drop: Option<Dropp
         GeneratorKind::BendLine(g) => !g.model.is_empty() || g.preset.is_some(),
         _ => true,
     };
-    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new() });
+    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new() });
     doc.history.push(t("Add generator"), Change::Generators(before));
     app.selected_generator = Some(id);
     app.selected_modifier = None;
@@ -2915,6 +2941,28 @@ pub fn run_generator(app: &mut App, id: u64) {
                 Ok(Box::new(move |a: &mut App| { store_generated(a, id, models, objects); }) as Finish)
             });
         }
+        GeneratorKind::River(r) if r.mesh => {
+            let Some(line) = lines.first().map(|l| gen::prepare_line(l, &r.line)) else { return };
+            let root = app.settings.tools.work_drive.clone();
+            app.spawn(label, move |_| {
+                let out = dz_core::rivers::run(&mut lite, Some(&root), &line, &r)?;
+                let models = model_list(&lite);
+                Ok(Box::new(move |a: &mut App| {
+                    store_generated(a, id, models, out.objects);
+                    if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) {
+                        g.courses = vec![out.course];
+                    }
+                    match out.modifier {
+                        Some(m) => store_modifier(a, id, m),
+                        None => clear_modifier(a, id),
+                    }
+                    if let Some(d) = &a.doc {
+                        let root = a.settings.tools.work_drive.clone();
+                        let _ = dz_core::ponds::sync_folder(&d.world, &root);
+                    }
+                }) as Finish)
+            });
+        }
         GeneratorKind::River(r) => {
             let Some(line) = lines.first().map(|l| gen::prepare_line(l, &r.line)) else { return };
             app.spawn(label, move |_| {
@@ -2932,6 +2980,9 @@ pub fn run_generator(app: &mut App, id: u64) {
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
+                    if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) {
+                        g.courses.clear();
+                    }
                     if shaped { store_modifier(a, id, modifier); } else { clear_modifier(a, id); }
                 }) as Finish)
             });

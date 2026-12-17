@@ -955,7 +955,7 @@ pub fn osm_generators(layers: &[ShapeLayer], g: &OsmGenerators, avoid_roads: Opt
     let mut out = Vec::new();
     let mut add = |layer: &str, name: String, kind: GeneratorKind| {
         if has(layer) {
-            out.push(GeneratorInstance { id: crate::library::new_id(), name, kind, target: GenTarget::Layer(layer.to_string()), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new() });
+            out.push(GeneratorInstance { id: crate::library::new_id(), name, kind, target: GenTarget::Layer(layer.to_string()), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new() });
         }
     };
     let forest = |preset: &str| GeneratorKind::Forest(Box::new(ForestGen { preset: preset.to_string(), avoid_roads, avoid_buildings, ..Default::default() }));
@@ -980,7 +980,7 @@ pub fn osm_generators(layers: &[ShapeLayer], g: &OsmGenerators, avoid_roads: Opt
         add(OSM_RIVERS, "River".into(), GeneratorKind::River(RiverGen::default()));
     }
     if g.streams {
-        add(OSM_STREAMS, "Stream".into(), GeneratorKind::River(RiverGen { width: 14.0, depth: 2.0, falloff: 5.0, model: r"dz\water\streams\stream_14_24.p3d".into(), ..Default::default() }));
+        add(OSM_STREAMS, "Stream".into(), GeneratorKind::River(RiverGen::stream()));
     }
     out
 }

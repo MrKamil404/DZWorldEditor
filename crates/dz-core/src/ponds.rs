@@ -551,7 +551,7 @@ fn subdivide_mesh(pts: &mut Vec<[f32; 2]>, tris: &mut Vec<[u32; 3]>, max_edge: f
 }
 
 /// Adds a solid convex triangular prism per triangle to a Geometry LOD (used for frozen ice lakes).
-fn add_ice_collision(geo: &mut Lod, pts: &[[f32; 2]], cx: f32, cz: f32, tris: &[[u32; 3]]) {
+pub(crate) fn add_ice_collision(geo: &mut Lod, pts: &[[f32; 2]], cx: f32, cz: f32, tris: &[[u32; 3]]) {
     const ICE_THICKNESS: f32 = 0.25;
     const ICE_MAT: &str = r"dz\data\data\penetration\ice.rvmat";
     for &[i0, i1, i2] in tris {
@@ -652,7 +652,7 @@ pub fn model_path(map_id: &str, points: &[[f32; 2]], style: PondStyle) -> String
     format!("{}\\{FOLDER}\\{}", map_id.to_ascii_lowercase(), pond_filename(points, style))
 }
 
-fn config_cpp(map_id: &str) -> String {
+pub(crate) fn config_cpp(map_id: &str) -> String {
     // Models only reference vanilla `.rvmat` paths; no config classes are inherited, so `DZ_Data`
     // and `DZ_Water` are sufficient and avoid breaking when optional DLC patch names differ.
     format!(
@@ -750,6 +750,11 @@ pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
                 }
             }
         }
+    }
+
+    // Rivers with water of their own keep their courses, so their models are made again too.
+    for g in &w.generators {
+        crate::rivers::restore(&dir, &g.courses, &used)?;
     }
 
     // Prune orphaned `.p3d` files.

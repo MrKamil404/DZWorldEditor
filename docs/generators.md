@@ -139,7 +139,7 @@ Some generators with their settings in the Details, as they stand on a real map:
 | --- | --- |
 | Whole landscape | [Biomes](#biomes): ground, forests, rocks and satellite by climate or by shape |
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchard and vineyard rows, tree alleys, area and line scatter |
-| Water | Rivers from the game's straight and bend models, ponds and lakes that dig their own basins, wetlands and marshes |
+| Water | Rivers and streams with water of their own, shaped to the bed along your line and packed into the map on Build (or the game's straight and bend models, as before), ponds and lakes that dig their own basins, wetlands and marshes |
 | Settlements and lines | Settlement, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
 | Terrain | Terrain shape (including volcanic island, fjords, sand desert and karst), hydraulic and thermal erosion, terraces, terrain along a line |
 | Surfaces and clean-up | Rule-based surface painting (with biome presets), removing objects by category or name |

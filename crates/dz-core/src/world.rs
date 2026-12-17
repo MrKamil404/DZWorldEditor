@@ -353,6 +353,10 @@ pub enum ModShape {
         /// Slopes for the sides; without it they follow the blend distance.
         #[serde(default)]
         bank: Option<LineBank>,
+        /// The cross-section of a river bed. Older versions do not know it and level a flat
+        /// strip to `heights` instead.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        channel: Option<Channel>,
     },
     /// A form of the ground laid as a square of `size` metres: its relief (-1..1) times
     /// `height` metres; see `terrain_stamps`.
@@ -792,13 +796,14 @@ fn apply_ponds(height: &mut Heightmap, mods: &[&TerrainModifier], area: Rect) {
 /// Levels the terrain along a strip. Walks the segments, so a long road costs no more than
 /// the ground it actually covers.
 fn apply_line(height: &mut Heightmap, m: &TerrainModifier, area: Rect, bed_only: bool) {
-    let ModShape::Line { points, heights, half_width, gaps, bank } = &m.shape else { return };
+    let ModShape::Line { points, heights, half_width, gaps, bank, channel } = &m.shape else { return };
     let (x0, y0) = (area.x0, area.y0);
     let (w, h) = (area.x1 - x0 + 1, area.y1 - y0 + 1);
-    let mut best = vec![(f32::MAX, 0.0f32); w * h];
+    // Distance to the line, and where along it: the segment and how far along that.
+    let mut best = vec![(f32::MAX, 0u32, 0.0f32); w * h];
     let cell = height.cell;
     let reach = half_width + m.falloff;
-    for (index, (seg, profile)) in points.windows(2).zip(heights.windows(2)).enumerate() {
+    for (index, (seg, _)) in points.windows(2).zip(heights.windows(2)).enumerate() {
         if gaps.contains(&(index as u32)) {
             continue;
         }
@@ -810,17 +815,28 @@ fn apply_line(height: &mut Heightmap, m: &TerrainModifier, area: Rect, bed_only:
                 let (d, t) = segment_distance(seg[0], seg[1], i as f32 * cell, j as f32 * cell);
                 let slot = &mut best[(j - y0) * w + i - x0];
                 if d < slot.0 {
-                    *slot = (d, profile[0] + (profile[1] - profile[0]) * t);
+                    *slot = (d, index as u32, t);
                 }
             }
         }
     }
     for j in 0..h {
         for i in 0..w {
-            let (d, goal) = best[j * w + i];
+            let (d, index, t) = best[j * w + i];
             if d >= reach {
                 continue;
             }
+            let k = index as usize;
+            let along = |v: &[f32]| v.get(k).map_or(0.0, |a| a + (v.get(k + 1).unwrap_or(a) - a) * t);
+            if let Some(c) = channel {
+                if !bed_only {
+                    let half = along(&c.half);
+                    let v = height.at(x0 + i, y0 + j);
+                    height.set(x0 + i, y0 + j, channel_height(v, d, along(&c.level), half, c, half + m.falloff));
+                }
+                continue;
+            }
+            let goal = along(heights);
             if bed_only {
                 // Laid again after every other line, so that no bank covers a road or a track.
                 if d <= *half_width + bank.as_ref().map_or(0.0, |b| b.shoulder) {
@@ -856,6 +872,36 @@ pub(crate) fn strip_height(v: f32, level: f32, d: f32, half_width: f32, falloff:
         let fade = ((reach - d) / (0.3 * (reach - bed - width)).max(0.01)).clamp(0.0, 1.0);
         v + (side - v) * fade
     }
+}
+
+/// The bed of a river along a line strip: rounded under the water, with banks rising from its
+/// edge at a slope and a low bank raised where the ground lies lower than the water.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Channel {
+    /// Water level at each point of the line.
+    pub level: Vec<f32>,
+    /// Half the width of the water at each point.
+    pub half: Vec<f32>,
+    /// Depth of the water in the middle, in metres.
+    pub depth: f32,
+    /// Tangent of the slope of the banks.
+    pub bank: f32,
+}
+
+/// What ground at height `v` becomes `d` metres from the middle of a river with its water at
+/// `level`, `half` metres wide each way; the banks fade out at `reach`.
+pub(crate) fn channel_height(v: f32, d: f32, level: f32, half: f32, c: &Channel, reach: f32) -> f32 {
+    if d <= half {
+        let u = d / half.max(0.01);
+        return level - c.depth * (1.0 - u * u);
+    }
+    let run = d - half;
+    let bank = level + c.bank * run;
+    // Ground lower than the water is raised to hold it in, and falls away behind.
+    let levee = level + (c.bank * run).min(0.3) - c.bank * (run - 2.0).max(0.0);
+    let side = v.min(bank).max(levee);
+    let fade = ((reach - d) / (0.3 * (reach - half)).max(0.01)).clamp(0.0, 1.0);
+    v + (side - v) * fade
 }
 
 /// The sides of a road bed, set by slopes instead of a blend distance.

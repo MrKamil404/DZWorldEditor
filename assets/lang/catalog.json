@@ -21438,5 +21438,55 @@
   "pl": "Kamienie i trzciny wzdłuż stawów",
   "de": "Steine und Schilf an den Teichen",
   "ru": "Камни и камыш вдоль прудов"
+ },
+ "Water mesh of its own": {
+  "pl": "Własna siatka wody",
+  "de": "Eigenes Wassernetz",
+  "ru": "Собственная сетка воды"
+ },
+ "{0}, still": {
+  "pl": "{0}, stojąca",
+  "de": "{0}, stehend",
+  "ru": "{0}, стоячая"
+ },
+ "Width of the water m": {
+  "pl": "Szerokość wody m",
+  "de": "Breite des Wassers m",
+  "ru": "Ширина воды м"
+ },
+ "Width changes along the river": {
+  "pl": "Zmiana szerokości wzdłuż rzeki",
+  "de": "Breite ändert sich entlang des Flusses",
+  "ru": "Изменение ширины вдоль реки"
+ },
+ "Depth of the water m": {
+  "pl": "Głębokość wody m",
+  "de": "Tiefe des Wassers m",
+  "ru": "Глубина воды м"
+ },
+ "Water under the banks m": {
+  "pl": "Woda poniżej brzegów m",
+  "de": "Wasser unter den Ufern m",
+  "ru": "Вода ниже берегов м"
+ },
+ "Steepest bank °": {
+  "pl": "Najbardziej strome zbocze brzegu °",
+  "de": "Steilstes Ufer °",
+  "ru": "Самый крутой берег °"
+ },
+ "The water runs downhill and never rises. The models of the water are made for this river and packed into the map on Build.": {
+  "pl": "Woda płynie w dół i nigdy się nie podnosi. Modele wody powstają dla tej rzeki i trafiają do mapy przy Build.",
+  "de": "Das Wasser fließt bergab und steigt nie. Die Wassermodelle werden für diesen Fluss erstellt und beim Build in die Karte gepackt.",
+  "ru": "Вода течёт вниз и никогда не поднимается. Модели воды создаются для этой реки и упаковываются в карту при сборке (Build)."
+ },
+ "Chernarus river (flowing)": {
+  "pl": "Rzeka Chernarus (płynąca)",
+  "de": "Chernarus-Fluss (fließend)",
+  "ru": "Река Чернаруси (текущая)"
+ },
+ "Chernarus stream (flowing)": {
+  "pl": "Strumień Chernarus (płynący)",
+  "de": "Chernarus-Bach (fließend)",
+  "ru": "Ручей Чернаруси (текущий)"
  }
 }
