@@ -1179,7 +1179,7 @@ fn generate_section(app: &mut App, ui: &mut egui::Ui) {
         ui.weak(t("Paints the satellite image from the surfaces of the mask, in their colours or with their textures, with soft edges between them and the shading of the hills. It is a modifier, so it can be hidden, blended or deleted."));
         app.sat.gen_whole = area_row(app, ui, app.sat.gen_whole, "gen_shapes");
         if !app.sat.gen_whole {
-            row(ui, &t("Soft edge m"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.sat.feather, 0.0..=40.0)); });
+            edge_fields(ui, &mut app.sat.gen.edge);
         }
         gen_fields(ui, &mut app.sat.gen);
         surface_colours(app, ui);
@@ -1202,6 +1202,13 @@ pub(crate) fn styles() -> [(SatGenStyle, String, String); 5] {
                 (SatGenStyle::Livonia, t("Livonia"), t("Looks like the satellite image of Livonia: greener meadows, pale stubble and dense forests. Small pieces of that image are read from the work drive.")),
                 (SatGenStyle::Sakhal, t("Sakhal"), t("Looks like the satellite image of Sakhal: brown tundra, snow and trees that stand apart. Small pieces of that image are read from the work drive.")),
             ]
+}
+
+/// How a satellite made on shapes fades into the image round them, with the names of the
+/// border of the Biomes generator.
+pub(crate) fn edge_fields(ui: &mut egui::Ui, e: &mut dz_core::satgen::SoftEdge) {
+    row(ui, &t("Width of the border m"), |ui| { ui.add(crate::theme::ValueField::new(&mut e.width_m, 0.0..=600.0)).on_hover_text(t("How wide the band is in which the new satellite fades into the image round the shapes.")); });
+    row(ui, &t("Ragged border m"), |ui| { ui.add(crate::theme::ValueField::new(&mut e.ragged_m, 0.0..=300.0)).on_hover_text(t("How far the image round the shapes reaches into the new satellite in uneven tongues.")); });
 }
 
 /// The settings of a satellite made from surfaces, for the Satellite tool and the biome generator.
@@ -1292,7 +1299,7 @@ pub fn generate_from_mask(app: &mut App) {
             app.warn(t("Select polygons or lines in the Shapes tool, or choose a shape layer"));
             return;
         }
-        Some((polygons, lines, app.sat.feather * per_metre))
+        Some((polygons, lines))
     };
     let lite = w.lite();
     let (root, settings) = (app.settings.tools.work_drive.clone(), app.sat.gen.clone());
@@ -1302,8 +1309,11 @@ pub fn generate_from_mask(app: &mut App) {
         job.stage("Reading the surface textures");
         let (looks, missing) = dz_core::satgen::read_looks(&root, &lite.layers, &colours, &settings, mpp);
         job.stage("Painting the satellite");
-        let cover = cover.map(|(polygons, lines, feather)| dz_core::satgen::cover_tiles(&dz_core::satmod::shape_pixels(&polygons, &lines, feather, 1.0, width, height)));
-        let tiles = dz_core::satgen::from_mask(&lite, &looks, &settings, width, height, cover.as_ref(), job);
+        let cover = cover.map(|(polygons, lines)| dz_core::satgen::cover_tiles(&dz_core::satmod::shape_pixels(&polygons, &lines, 0.0, 1.0, width, height)));
+        let mut tiles = dz_core::satgen::from_mask(&lite, &looks, &settings, width, height, cover.as_ref(), job);
+        if cover.is_some() {
+            dz_core::satgen::soften_edges(&mut tiles, width, height, mpp, settings.edge, settings.seed);
+        }
         job.check()?;
         Ok(Box::new(move |app: &mut App| {
             let Some(d) = app.doc.as_ref() else { return };

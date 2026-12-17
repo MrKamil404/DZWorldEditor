@@ -371,11 +371,152 @@ pub struct SatGenSettings {
     pub water: bool,
     pub water_colour: [u8; 3],
     pub seed: u32,
+    /// How a satellite made on shapes fades into the image round it.
+    pub edge: SoftEdge,
+}
+
+/// How a satellite painted on part of the map fades into the image already there: over a band
+/// `width_m` wide inside its outline, which reaches in by up to 1.5 × `ragged_m` in tongues, as
+/// two biomes meet.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoftEdge {
+    pub width_m: f32,
+    pub ragged_m: f32,
+}
+
+impl Default for SoftEdge {
+    fn default() -> Self {
+        Self { width_m: 30.0, ragged_m: 25.0 }
+    }
+}
+
+impl SoftEdge {
+    /// How much of the new image shows `d` metres inside its outline, 0 to 1.
+    #[inline]
+    fn strength(&self, noise: &Perlin, d: f32, x: f32, z: f32) -> f32 {
+        let (ragged, width) = (self.ragged_m.max(0.0), self.width_m.max(0.5));
+        // Large tongues, then patches within the band, so that it does not look blurred.
+        let mut d = d;
+        if ragged > 0.0 {
+            let s = (ragged * 4.0).max(20.0);
+            d -= (noise.fbm(x / s, z / s, 3, 0.5, 2.0) * 1.4 + 1.0).clamp(0.0, 2.0) * ragged * 0.75;
+        }
+        let f = (width * 0.4).max(4.0);
+        d -= (noise.fbm(x / f + 57.3, z / f - 21.9, 3, 0.6, 2.1) * 1.6 + 1.0).clamp(0.0, 2.0) * width * 0.5;
+        if d <= 0.0 {
+            return 0.0;
+        }
+        let t = (d / (width * 0.35)).min(1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// How far into the area the edge can reach, in metres.
+    fn reach(&self) -> f32 {
+        self.width_m.max(0.5) * 1.35 + self.ragged_m.max(0.0) * 1.5
+    }
+}
+
+/// Fades the tiles of a new satellite of `width` × `height` pixels, `mpp` metres a pixel, into
+/// the image round them: each pixel is weakened by how far it lies inside the area the tiles
+/// cover (where their alpha is above 0). The edge of the image counts as inside, so the area
+/// does not fade where it meets the edge of the map.
+pub fn soften_edges(tiles: &mut HashMap<Key, Tile>, width: usize, height: usize, mpp: f32, edge: SoftEdge, seed: u32) {
+    if tiles.is_empty() || mpp <= 0.0 {
+        return;
+    }
+    let noise = Perlin::new(seed as u64 ^ 0xed6e);
+    let reach_px = (edge.reach() / mpp).ceil() as i64;
+    // The distances are found on a grid of `step` pixels, at most about 48 cells round a tile.
+    let step = (reach_px / 48).max(1);
+    let margin = (reach_px / step + 2) * step;
+    let inside = |px: i64, py: i64| -> bool {
+        if px < 0 || py < 0 || px >= width as i64 || py >= height as i64 {
+            return true;
+        }
+        let key = ((px as usize / TILE) as u16, (py as usize / TILE) as u16);
+        tiles.get(&key).is_some_and(|t| t[((py as usize % TILE) * TILE + px as usize % TILE) * 4 + 3] > 0)
+    };
+    let new: Vec<(Key, Tile)> = tiles.par_iter().filter_map(|(&key, tile)| {
+        let (ox, oy) = (key.0 as i64 * TILE as i64 - margin, key.1 as i64 * TILE as i64 - margin);
+        let n = ((TILE as i64 + 2 * margin) / step + 1) as usize;
+        // Chamfer distance, in cells, to the nearest cell outside.
+        const FAR: f32 = 1e9;
+        let mut d = vec![FAR; n * n];
+        let mut any = false;
+        for j in 0..n {
+            for i in 0..n {
+                if !inside(ox + i as i64 * step + step / 2, oy + j as i64 * step + step / 2) {
+                    d[j * n + i] = 0.0;
+                    any = true;
+                }
+            }
+        }
+        if !any {
+            return None;
+        }
+        let (a, b) = (1.0f32, std::f32::consts::SQRT_2);
+        for j in 0..n {
+            for i in 0..n {
+                let mut v = d[j * n + i];
+                if i > 0 { v = v.min(d[j * n + i - 1] + a); }
+                if j > 0 {
+                    v = v.min(d[(j - 1) * n + i] + a);
+                    if i > 0 { v = v.min(d[(j - 1) * n + i - 1] + b); }
+                    if i + 1 < n { v = v.min(d[(j - 1) * n + i + 1] + b); }
+                }
+                d[j * n + i] = v;
+            }
+        }
+        for j in (0..n).rev() {
+            for i in (0..n).rev() {
+                let mut v = d[j * n + i];
+                if i + 1 < n { v = v.min(d[j * n + i + 1] + a); }
+                if j + 1 < n {
+                    v = v.min(d[(j + 1) * n + i] + a);
+                    if i + 1 < n { v = v.min(d[(j + 1) * n + i + 1] + b); }
+                    if i > 0 { v = v.min(d[(j + 1) * n + i - 1] + b); }
+                }
+                d[j * n + i] = v;
+            }
+        }
+        let at = |fx: f32, fy: f32| {
+            let (i, j) = ((fx.max(0.0) as usize).min(n - 2), (fy.max(0.0) as usize).min(n - 2));
+            let (s, t) = ((fx - i as f32).clamp(0.0, 1.0), (fy - j as f32).clamp(0.0, 1.0));
+            let row = |j: usize| d[j * n + i] * (1.0 - s) + d[j * n + i + 1] * s;
+            row(j) * (1.0 - t) + row(j + 1) * t
+        };
+        let mut out = tile.as_ref().clone();
+        let mut changed = false;
+        for (k, p) in out.chunks_exact_mut(4).enumerate() {
+            if p[3] == 0 {
+                continue;
+            }
+            let (px, py) = (key.0 as i64 * TILE as i64 + (k % TILE) as i64, key.1 as i64 * TILE as i64 + (k / TILE) as i64);
+            let cell = |v: i64, o: i64| (v - o) as f32 / step as f32 - 0.5;
+            // Half a cell: a pixel next to the outline is half a cell from it.
+            let metres = ((at(cell(px, ox), cell(py, oy)) - 0.5) * step as f32 + 0.5).max(0.0) * mpp;
+            if metres >= edge.reach() {
+                continue;
+            }
+            let (x, z) = ((px as f32 + 0.5) * mpp, (height as f32 - py as f32 - 0.5) * mpp);
+            p[3] = (p[3] as f32 * edge.strength(&noise, metres, x, z)).round() as u8;
+            changed = true;
+        }
+        changed.then(|| (key, Arc::new(out)))
+    }).collect();
+    for (key, tile) in new {
+        if tile.chunks_exact(4).any(|p| p[3] > 0) {
+            tiles.insert(key, tile);
+        } else {
+            tiles.remove(&key);
+        }
+    }
 }
 
 impl Default for SatGenSettings {
     fn default() -> Self {
-        Self { style: SatGenStyle::Colours, texture_colour: 0.25, texture_m: 8.0, detail: 0.6, blend_m: 3.0, variation: 0.18, variation_m: 140.0, hillshade: 0.4, sun_deg: 315.0, water: true, water_colour: [44, 66, 74], seed: 1 }
+        Self { style: SatGenStyle::Colours, texture_colour: 0.25, texture_m: 8.0, detail: 0.6, blend_m: 3.0, variation: 0.18, variation_m: 140.0, hillshade: 0.4, sun_deg: 315.0, water: true, water_colour: [44, 66, 74], seed: 1, edge: SoftEdge::default() }
     }
 }
 
@@ -1393,6 +1534,33 @@ mod tests {
         assert!((50.0..62.0).contains(&open), "{open}");
         assert!((24.0..33.0).contains(&forest), "{forest}");
         assert!(beside < open * 0.9 && beside > forest, "{beside} between {forest} and {open}");
+    }
+
+    /// A satellite made on a square fades into the image round it in a ragged band, and stays
+    /// whole inside the band and at the edge of the map.
+    #[test]
+    fn a_satellite_on_a_shape_fades_into_the_image_round_it() {
+        let n = 1024;
+        // A square from 200 to 800 pixels, and one at the corner of the map.
+        let pixels: Vec<(usize, usize, u32)> = (0..n * n).map(|i| (i % n, i / n)).filter(|(x, y)| (200..800).contains(x) && (200..800).contains(y) || *x < 100 && *y < 100).map(|(x, y)| (x, y, 255)).collect();
+        let cover = cover_tiles(&pixels);
+        let mut tiles: HashMap<Key, Tile> = cover.iter().map(|(k, c)| (*k, Arc::new(c.iter().flat_map(|a| [100, 100, 100, *a]).collect()))).collect();
+        let edge = SoftEdge { width_m: 30.0, ragged_m: 20.0 };
+        soften_edges(&mut tiles, n, n, 1.0, edge, 3);
+        let alpha = |x: usize, y: usize| tiles.get(&((x / TILE) as u16, (y / TILE) as u16)).map_or(0, |t| t[((y % TILE) * TILE + x % TILE) * 4 + 3]);
+        assert_eq!(alpha(500, 500), 255);
+        assert_eq!(alpha(500, 200 + 71), 255, "past the band");
+        assert_eq!(alpha(150, 500), 0);
+        for x in (210..790).step_by(10) {
+            assert!(alpha(x, 200) < 10, "{x}: on the outline");
+        }
+        // The band is ragged: at the same depth some places are faded more than others.
+        let row: Vec<u8> = (220..780).map(|x| alpha(x, 230)).collect();
+        let (lo, hi) = (*row.iter().min().unwrap(), *row.iter().max().unwrap());
+        assert!(lo < 60 && hi > 150, "{lo} {hi}");
+        // At the corner of the map only its own edge in the map fades.
+        assert_eq!(alpha(2, 2), 255);
+        assert!(alpha(99, 50) < 10);
     }
 
     #[test]

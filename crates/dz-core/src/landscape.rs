@@ -329,12 +329,14 @@ pub struct FieldGen {
     pub hedges: f32,
     pub tracks: f32,
     pub seed: u64,
+    /// How the satellite of the fields fades into the image round them.
+    pub edge: crate::satgen::SoftEdge,
 }
 
 impl Default for FieldGen {
     fn default() -> Self {
         let bales = vec![("dz\\structures\\industrial\\misc\\misc_haybale.p3d".to_string(), 3.0), ("dz\\structures\\industrial\\misc\\misc_haybale_decayed.p3d".to_string(), 1.0)];
-        Self { surfaces: Vec::new(), balk: String::new(), min_width: 60.0, max_width: 180.0, balk_width: 2.5, min_length: 150.0, max_length: 400.0, count: 0, amount: 1.0, max_slope: 0.0, angle: None, contour: false, bend: 0.0, uneven: 0.2, slant: 0.0, objects: ObjectSet { models: bales, scale_min: 0.95, scale_max: 1.05, random_yaw: false, align: true, ..Default::default() }, density: 1.5, mask: true, satellite: true, brightness: 1.0, look: FieldLook::Surface, rows: 1.0, variety: 1.0, turned: 0.15, hedges: 0.2, tracks: 0.2, seed: 1 }
+        Self { surfaces: Vec::new(), balk: String::new(), min_width: 60.0, max_width: 180.0, balk_width: 2.5, min_length: 150.0, max_length: 400.0, count: 0, amount: 1.0, max_slope: 0.0, angle: None, contour: false, bend: 0.0, uneven: 0.2, slant: 0.0, objects: ObjectSet { models: bales, scale_min: 0.95, scale_max: 1.05, random_yaw: false, align: true, ..Default::default() }, density: 1.5, mask: true, satellite: true, brightness: 1.0, look: FieldLook::Surface, rows: 1.0, variety: 1.0, turned: 0.15, hedges: 0.2, tracks: 0.2, seed: 1, edge: crate::satgen::SoftEdge { width_m: 12.0, ragged_m: 10.0 } }
     }
 }
 
@@ -347,7 +349,7 @@ impl FieldGen {
     pub fn set_style(&mut self, style: usize) {
         let usual = Self::default();
         let keep = std::mem::take(self);
-        *self = Self { surfaces: keep.surfaces, balk: keep.balk, objects: keep.objects, density: keep.density, mask: keep.mask, satellite: keep.satellite, brightness: keep.brightness, count: keep.count, amount: keep.amount, max_slope: keep.max_slope, seed: keep.seed, ..usual };
+        *self = Self { surfaces: keep.surfaces, balk: keep.balk, objects: keep.objects, density: keep.density, mask: keep.mask, satellite: keep.satellite, brightness: keep.brightness, count: keep.count, amount: keep.amount, max_slope: keep.max_slope, seed: keep.seed, edge: keep.edge, ..usual };
         match style {
             1 => (self.min_width, self.max_width, self.min_length, self.max_length, self.balk_width, self.turned, self.hedges, self.tracks, self.bend, self.variety) = (12.0, 35.0, 0.0, 0.0, 1.5, 0.0, 0.05, 0.1, 0.2, 1.5),
             2 => (self.min_width, self.max_width, self.min_length, self.max_length, self.balk_width, self.hedges, self.tracks, self.uneven) = (200.0, 400.0, 400.0, 900.0, 4.0, 0.15, 0.35, 0.1),
@@ -684,7 +686,9 @@ pub fn field_satellite(w: &World, root: &std::path::Path, g: &FieldGen, fields: 
         strips[k].made(x, z).then(|| strips[k].plot_to_edge(x, z))
     };
     let paint = crate::satgen::FieldPaint { brightness: g.brightness.max(0.0), look: g.look, rows: g.rows.max(0.0), variety: g.variety.max(0.0), turned: g.turned, hedges: g.hedges.clamp(0.0, 1.0), tracks: g.tracks.clamp(0.0, 1.0), balk_m: g.balk_width, seed: g.seed as u32 };
-    crate::satgen::paint_fields(w, root, &paint, &bounds, plot, width, height, job)
+    let (mut tiles, missing) = crate::satgen::paint_fields(w, root, &paint, &bounds, plot, width, height, job);
+    crate::satgen::soften_edges(&mut tiles, width, height, w.meta.size_m() / width as f32, g.edge, g.seed as u32);
+    (tiles, missing)
 }
 
 /// Bales laid along the strips, away from the balks.

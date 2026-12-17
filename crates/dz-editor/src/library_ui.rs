@@ -1191,6 +1191,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     hinted(ui, t("Borders with a hedge"), &mut g.hedges, 0.0..=1.0, t("Share of the borders. Hedges are drawn on the satellite only."));
                     hinted(ui, t("Borders with a track"), &mut g.tracks, 0.0..=1.0, t("Share of the borders. Tracks are drawn on the satellite only."));
                     hinted(ui, t("Brightness"), &mut g.brightness, 0.3..=4.0, t("1 is as dark as the satellite of Chernarus. Use about 2 on a satellite painted with Colours or Textures."));
+                    crate::satellite::edge_fields(ui, &mut g.edge);
                 });
             }
             group(ui, "field_surfaces", t("Surfaces of the strips"), false, |ui| {

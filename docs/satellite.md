@@ -51,7 +51,9 @@
 
   Each surface gets its colour in **Colours of the surfaces**: guessed from its name, or taken from
   the satellite image the map already has. A project without a satellite image gets one. It works on
-  the whole map or on shapes.
+  the whole map or on shapes. On shapes it fades into the image round them over **Width of the border
+  m**, and the old image reaches into the new one in uneven tongues as far as **Ragged border m**, so
+  there is no sharp line where they meet.
 
 ![Satellite from the mask, painted with the textures of the surfaces](screenshots/satellite-from-mask.jpg)
 

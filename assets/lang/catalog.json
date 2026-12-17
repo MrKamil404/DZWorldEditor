@@ -21248,5 +21248,15 @@
   "pl": "Jak malowana jest satelita tego biomu. Tam, gdzie spotykają się dwa biomy o różnych stylach, oba mieszają się w wąskim pasie.",
   "de": "Wie das Satellitenbild dieses Bioms gemalt wird. Wo zwei Biome mit verschiedenen Stilen aneinandergrenzen, mischen sich beide in einem schmalen Streifen.",
   "ru": "Как рисуется спутник этого биома. Там, где встречаются два биома с разными стилями, они смешиваются в узкой полосе."
+ },
+ "How wide the band is in which the new satellite fades into the image round the shapes.": {
+  "pl": "Jak szeroki jest pas, w którym nowa satelita przechodzi w obraz wokół kształtów.",
+  "de": "Wie breit der Streifen ist, in dem das neue Satellitenbild in das Bild um die Formen übergeht.",
+  "ru": "Насколько широка полоса, в которой новый спутник переходит в изображение вокруг фигур."
+ },
+ "How far the image round the shapes reaches into the new satellite in uneven tongues.": {
+  "pl": "Jak daleko obraz wokół kształtów wchodzi w nową satelitę nierównymi językami.",
+  "de": "Wie weit das Bild um die Formen in unregelmäßigen Zungen in das neue Satellitenbild hineinreicht.",
+  "ru": "Насколько далеко изображение вокруг фигур заходит в новый спутник неровными языками."
  }
 }

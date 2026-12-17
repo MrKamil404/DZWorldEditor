@@ -102,7 +102,7 @@ the generator fills that polygon and leaves the rest of the map as it is.
 | Regions and borders | Size of the regions, the smallest one, and how wide, ragged and patchy the borders are |
 | Forests, rocks | How much forest and how many rocks, size of woods and clearings, bushes along the edge |
 | What is there already | Distance from roads, buildings and other objects. Your own trees and rocks stay; **Replace the trees and bushes there** and **Replace the rocks there** take them away until the generator is deleted |
-| Satellite | The same settings as [Satellite from the mask](satellite.md). Each biome can have a **Satellite style** of its own in **Edit the biome**; the others take the style chosen here. Central Europe comes with Chernarus, Summer countryside with Livonia, and Arctic and volcanic, Winter forest and Taiga with Sakhal. Where two styles meet, they mix in a narrow, ragged band |
+| Satellite | The same settings as [Satellite from the mask](satellite.md). Each biome can have a **Satellite style** of its own in **Edit the biome**; the others take the style chosen here. Central Europe comes with Chernarus, Summer countryside with Livonia, and Arctic and volcanic, Winter forest and Taiga with Sakhal. Where two styles meet, they mix in a narrow, ragged band. On shapes the satellite fades into the image round them over half the **Width of the border m**, as one biome into another |
 
 There are ten biomes: Central Europe (Chernarus), Summer countryside (Livonia), Arctic and volcanic
 (Sakhal), Desert and steppe (Takistan), Alpine mountains, Winter forest, Taiga in late autumn, Dry
@@ -165,7 +165,8 @@ Some generators with their settings in the Details, as they stand on a real map:
     **Rows** show, the share of fields **Worked across**, the **Difference between fields**, and the
     shares of borders with a hedge or a track. Hedges and tracks are only drawn, no bushes are placed.
     Put the **Brightness** up to about 2 when the rest of the satellite is painted with Colours or
-    Textures.
+    Textures. **Width of the border m** and **Ragged border m** fade the fields into the satellite
+    round them, as in Satellite from the mask.
 
   The project needs a satellite image, and one made later lies over the fields: drag its modifier
   under them in the outliner. Generators saved before version 0.9.0 do not paint the satellite until

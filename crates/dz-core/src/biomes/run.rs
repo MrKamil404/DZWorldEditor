@@ -332,6 +332,12 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             }
             out.satellite = Some(tiles.into_iter().map(|(k, t)| (k, std::sync::Arc::new(t))).collect());
         }
+        if let (Some(tiles), true) = (out.satellite.as_mut(), input.area.is_some()) {
+            // On shapes it fades into the image round them as one biome into another: the
+            // outline is already as ragged as a border, and half the mixed strip lies inside.
+            let edge = satgen::SoftEdge { width_m: g.border_m * 0.5, ragged_m: 0.0 };
+            satgen::soften_edges(tiles, s.width, s.height, mpp, edge, g.seed);
+        }
         job.check()?;
     }
     Ok(out)
