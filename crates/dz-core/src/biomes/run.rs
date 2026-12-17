@@ -53,6 +53,9 @@ pub struct Input {
     pub satellite: Option<SatelliteInput>,
     /// The work drive, where the models of the ponds are written; `None` only names them.
     pub work_drive: Option<PathBuf>,
+    /// The surfaces chosen for models in the library (`Library::model_surfaces`): a tree of such
+    /// a model gets its own surface under it instead of the floor of its forest.
+    pub model_surfaces: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Default)]
@@ -328,7 +331,8 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             plants = gen::keep_apart(places(&rocks.1).into_iter(), plants, 1.2);
             plants = gen::keep_apart(input.existing.iter().copied(), plants, g.object_gap);
             out.plants = plants.len();
-            trees = Some(NearPlants::new(w.meta.size_m(), &plants, CROWN_M));
+            let floors = forest_floors(w, g, woods);
+            trees = Some(NearPlants::with_floors(w.meta.size_m(), &plants, CROWN_M, |p| tree_floor(w, input, woods, &floors, p)));
             out.objects = plants;
         }
         out.objects.extend(rocks.0);
@@ -437,36 +441,89 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
 /// How far round a plant its forest floor reaches, in metres: about the crown.
 const CROWN_M: f32 = 5.0;
 
-/// Where plants stand, as a picture of the places within `reach` metres of one.
+/// The surface layer of the floor of each class of forest in `woods`, `None` for a forest
+/// without one.
+fn forest_floors(w: &World, g: &BiomeGen, woods: &Woods) -> Vec<Option<u8>> {
+    woods.classes.iter().map(|c| {
+        let floor = &g.biomes[c.biome].biome.forests[c.forest?].floor;
+        if floor.material.is_empty() && floor.layer.is_empty() {
+            return None;
+        }
+        match_layer(&w.layers, floor, &[], false).map(|l| l as u8)
+    }).collect()
+}
+
+/// The floor under plant `p` when it has one of its own, as in the Forest generator: the
+/// surface chosen for its model in the library, else, where its forest has a floor, the floor of
+/// its kind of tree (needles under spruce, leaves under beech). `None`: the floor of its forest.
+fn tree_floor(w: &World, input: &Input, woods: &Woods, floors: &[Option<u8>], p: &Obj) -> Option<u8> {
+    let model = w.objects.model_path(p);
+    let own = input.model_surfaces.get(&crate::library::model_key(model)).and_then(|s| crate::world::find_surface(&w.layers, s));
+    own.or_else(|| {
+        let size = w.meta.size_m();
+        let n = woods.side as f32;
+        let (px, py) = (((p.x / size * n).max(0.0) as usize).min(woods.side - 1), (((1.0 - p.z / size) * n).max(0.0) as usize).min(woods.side - 1));
+        let class = woods.data[py * woods.side + px];
+        (class != 0 && floors.get(class as usize - 1).copied().flatten().is_some()).then(|| crate::plant_ground::floor_layer(&w.layers, model)).flatten()
+    }).and_then(|l| u8::try_from(l).ok())
+}
+
+/// Where plants stand, as a picture of the places within `reach` metres of one, with the floor
+/// the plant asks for: 0 for no plant, [`FOREST_FLOOR`] for the floor of its forest, else the
+/// layer of its own floor and 2.
 struct NearPlants {
     side: usize,
     cell: f32,
-    data: Vec<bool>,
+    data: Vec<u8>,
 }
 
+const FOREST_FLOOR: u8 = 1;
+
 impl NearPlants {
+    #[cfg(test)]
     fn new(size: f32, plants: &[Obj], reach: f32) -> Self {
+        Self::with_floors(size, plants, reach, |_| None)
+    }
+    fn with_floors(size: f32, plants: &[Obj], reach: f32, floor: impl Fn(&Obj) -> Option<u8>) -> Self {
         let cell = (size / 6144.0).max(2.0);
         let side = (size / cell).ceil() as usize + 1;
-        let mut data = vec![false; side * side];
+        let mut data = vec![0u8; side * side];
         let r = (reach / cell).ceil() as i64;
         let r2 = (reach / cell) * (reach / cell);
         for p in plants {
+            let value = floor(p).filter(|l| *l < 254).map_or(FOREST_FLOOR, |l| l + 2);
             let (cx, cz) = ((p.x / cell) as i64, (p.z / cell) as i64);
             for dz in -r..=r {
                 for dx in -r..=r {
                     let (x, z) = (cx + dx, cz + dz);
                     if (dx * dx + dz * dz) as f32 <= r2 && x >= 0 && z >= 0 && (x as usize) < side && (z as usize) < side {
-                        data[z as usize * side + x as usize] = true;
+                        let v = &mut data[z as usize * side + x as usize];
+                        // A floor of its own is not covered by the floor of the forest.
+                        if *v <= FOREST_FLOOR || value > FOREST_FLOOR {
+                            *v = value;
+                        }
                     }
                 }
             }
         }
         Self { side, cell, data }
     }
-    fn at(&self, x: f32, z: f32) -> bool {
+    fn value(&self, x: f32, z: f32) -> u8 {
         let at = |v: f32| ((v / self.cell).max(0.0) as usize).min(self.side - 1);
         self.data[at(z) * self.side + at(x)]
+    }
+    #[cfg(test)]
+    fn at(&self, x: f32, z: f32) -> bool {
+        self.value(x, z) != 0
+    }
+    /// The floor under `x`, `z`: `None` far from plants, `Some(None)` the floor of the forest,
+    /// else the layer of the plant's own floor.
+    fn floor(&self, x: f32, z: f32) -> Option<Option<u8>> {
+        match self.value(x, z) {
+            0 => None,
+            FOREST_FLOOR => Some(None),
+            v => Some(Some(v - 2)),
+        }
     }
 }
 
@@ -483,13 +540,7 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
     let seed = g.seed as u64;
     let rules: Vec<Vec<gen::PaintRule>> = g.biomes.iter().map(|e| if e.on { build_rules_for(&w.layers, sea, &e.biome, woods.is_some()).rules } else { Vec::new() }).collect();
     let painters: Vec<RulePainter> = rules.iter().enumerate().map(|(i, r)| RulePainter::exact(r, maps, seed.wrapping_add(i as u64 * 101))).collect();
-    let floors: Vec<Option<u8>> = woods.map(|(t, _)| t.classes.iter().map(|c| {
-        let floor = &g.biomes[c.biome].biome.forests[c.forest?].floor;
-        if floor.material.is_empty() && floor.layer.is_empty() {
-            return None;
-        }
-        match_layer(&w.layers, floor, &[], false).map(|l| l as u8)
-    }).collect()).unwrap_or_default();
+    let floors: Vec<Option<u8>> = woods.map(|(t, _)| forest_floors(w, g, t)).unwrap_or_default();
     let wander = Perlin::new(seed ^ 0x3a5);
     let (mw, mh) = (w.mask.width, w.mask.height);
     let before = w.mask.data.clone();
@@ -512,7 +563,8 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
                 let px = (((x + dx) / size * n).max(0.0) as usize).min(t.side - 1);
                 let py = (((1.0 - (z + dz) / size) * n).max(0.0) as usize).min(t.side - 1);
                 let class = t.data[py * t.side + px];
-                if let Some(floor) = (class != 0 && near.at(x + dx, z + dz)).then(|| floors[class as usize - 1]).flatten() {
+                let floor = (class != 0).then(|| near.floor(x + dx, z + dz)).flatten().and_then(|own| own.or(floors[class as usize - 1]));
+                if let Some(floor) = floor {
                     *v = floor;
                     continue;
                 }
@@ -770,6 +822,28 @@ mod tests {
         assert_eq!(count(0), 0.0);
         w.mask.data = mask;
         assert_eq!(crate::mask_limit::count_over(&w, w.meta.max_tile_surfaces as usize), 0);
+    }
+
+    /// A tree whose model has a surface chosen in the library gets that surface under it, as in
+    /// the Forest generator, and the other trees keep the floor of their forest.
+    #[test]
+    fn a_tree_with_a_surface_of_its_own_stands_on_it() {
+        let g = BiomeGen { rocks: false, ..BiomeGen::only(entry("Winter forest", 1.0).biome) };
+        let mut w = world(&g);
+        w.layers.push(SurfaceLayer { name: "my_moss".into(), texture: r"mine\my_moss_ca.paa".into(), material: r"mine\my_moss.rvmat".into(), color: [1, 2, 3] });
+        let mine = w.layers.len() as u8 - 1;
+        let first = &g.biomes[0].biome.forests[0].plants[0].0;
+        let model = format!("dz\\plants\\tree\\{}.p3d", first.to_lowercase());
+        let mut input = whole(&w);
+        input.model_surfaces.insert(crate::library::model_key(&model), "my_moss".into());
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        let mask = out.mask.unwrap();
+        let floor = w.layer_index("sakhal_snow_forest").unwrap() as u8;
+        let (own, forest) = (mask.iter().filter(|v| **v == mine).count(), mask.iter().filter(|v| **v == floor).count());
+        let with = out.objects.iter().filter(|o| w.objects.model_path(o).eq_ignore_ascii_case(&model)).count();
+        assert!(with > 0, "no tree of {model}");
+        assert!(own > 1000, "{own} pixels of the tree's own surface");
+        assert!(forest > own / 10, "{forest} pixels of forest floor left beside {own}");
     }
 
     /// Where no tree stands, because something was there already say, the mask has no forest
