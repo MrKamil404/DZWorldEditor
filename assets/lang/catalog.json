@@ -1579,11 +1579,6 @@
   "pl": "Każda warstwa oznaczona do eksportu trafia na serwer, w jednym pliku. Wyłącz Include in export w menu warstwy, żeby ją pominąć.",
   "ru": "Каждый слой, отмеченный для экспорта, попадает на сервер одним файлом. Выключите Include in export в меню слоя, чтобы исключить его."
  },
- "Every tree, bush, stump and fallen trunk gets the forest floor of its kind in the asset browser: needles under conifers, leaves under the others. Grass and small plants are left out.": {
-  "de": "Jeder Baum, Busch, Stumpf und umgestürzte Stamm bekommt im Asset-Browser den Waldboden seiner Art: Nadeln unter Nadelbäumen, Laub unter den anderen. Gras und kleine Pflanzen bleiben aus.",
-  "pl": "Każde drzewo, krzak, pień i powalone drzewo dostaje w przeglądarce zasobów podłoże lasu według swojego rodzaju: igliwie pod iglastymi, liście pod pozostałymi. Trawa i drobne rośliny są pomijane.",
-  "ru": "Каждое дерево, куст, пень и поваленный ствол получает в браузере ресурсов лесную подстилку своего вида: хвою под хвойными, листву под остальными. Трава и мелкие растения пропускаются."
- },
  "Files of at most this many objects each: dzwe_objects_01, dzwe_objects_02...": {
   "de": "Dateien mit höchstens so vielen Objekten: dzwe_objects_01, dzwe_objects_02...",
   "pl": "Pliki z najwyżej tyloma obiektami każdy: dzwe_objects_01, dzwe_objects_02...",
@@ -21673,5 +21668,20 @@
   "pl": "Nierówna szerokość",
   "de": "Ungleichmäßige Breite",
   "ru": "Неровная ширина"
+ },
+ "Forest floor by kind of plant": {
+  "pl": "Ściółka według rodzaju rośliny",
+  "de": "Waldboden nach Pflanzenart",
+  "ru": "Лесная подстилка по виду растения"
+ },
+ "Fitting the biomes to the texture tiles": {
+  "pl": "Dopasowanie biomów do kafli tekstur",
+  "de": "Biome an die Texturkacheln anpassen",
+  "ru": "Подгонка биомов к тайлам текстур"
+ },
+ "Every tree, bush, stump and fallen trunk gets a forest floor in the asset browser: one for all conifers and one for all other plants, of those the mask uses most, so a tile holds few of them. A floor the project does not have is offered to add. Grass and small plants are left out.": {
+  "pl": "Każde drzewo, krzew, pień i powalony pień dostaje w przeglądarce zasobów ściółkę: jedną dla wszystkich iglastych i jedną dla pozostałych roślin, spośród tych, których maska używa najczęściej, żeby na kaflu było ich mało. Ściółkę, której nie ma w projekcie, edytor proponuje dodać. Trawa i małe rośliny są pomijane.",
+  "de": "Jeder Baum, Strauch, Stumpf und liegende Stamm bekommt im Asset-Browser einen Waldboden: einen für alle Nadelbäume und einen für alle anderen Pflanzen, von denen, die die Maske am meisten nutzt, damit eine Kachel wenige davon enthält. Einen Boden, den das Projekt nicht hat, bietet der Editor zum Hinzufügen an. Gras und kleine Pflanzen werden ausgelassen.",
+  "ru": "Каждое дерево, куст, пень и поваленный ствол получает в браузере ресурсов лесную подстилку: одну для всех хвойных и одну для всех остальных растений, из тех, что маска использует чаще всего, чтобы на тайле их было мало. Подстилку, которой нет в проекте, редактор предложит добавить. Трава и мелкие растения пропускаются."
  }
 }

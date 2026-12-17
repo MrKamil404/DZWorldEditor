@@ -60,6 +60,18 @@ pub struct BiomeMap {
     patches: f32,
     /// Part of the land each biome of the generator got, 0 to 1.
     pub shares: Vec<f32>,
+    /// Cells with a biome the user gave a shape.
+    hand: Vec<bool>,
+    /// Patches given to the biome round them ([`BiomeMap::give_away`]).
+    given: Option<Given>,
+}
+
+/// A finer picture of patches of one biome that went to another: the biome they went to, or
+/// [`NONE`] where nothing changed.
+struct Given {
+    side: usize,
+    cell: f32,
+    to: Vec<u8>,
 }
 
 struct Field {
@@ -196,7 +208,8 @@ impl BiomeMap {
         // The noise moves a place by this much at most, and the corners of a cell lie this far off.
         let reach = border * 0.75 + ragged * 1.5 + cell * 3.0;
         let calm = if edge.iter().any(|e| *e) { analysis::distance_field(&edge, side, side, cell).into_iter().map(|d| d > reach).collect() } else { vec![true; side * side] };
-        Ok(Self { side, cell, ids, calm, area, noise: Perlin::new(g.seed as u64 ^ 0xb0d3), border, ragged, patches, shares })
+        let hand = by_hand.iter().map(|b| *b != NONE).collect();
+        Ok(Self { side, cell, ids, calm, area, noise: Perlin::new(g.seed as u64 ^ 0xb0d3), border, ragged, patches, shares, hand, given: None })
     }
 
     fn field(w: &World, g: &BiomeGen, marks: &Landmarks, auto: &[usize], side: usize, cell: f32) -> Field {
@@ -232,6 +245,33 @@ impl BiomeMap {
     /// The biome at a place, with ragged borders and patches of each biome in the other; `None`
     /// outside the shapes of the generator.
     pub fn at(&self, x: f32, z: f32) -> Option<usize> {
+        let b = self.laid_out(x, z)?;
+        let Some(g) = &self.given else { return Some(b) };
+        let at = |v: f32| ((v / g.cell).max(0.0) as usize).min(g.side - 1);
+        match g.to[at(z) * g.side + at(x)] {
+            NONE => Some(b),
+            to => Some(to as usize),
+        }
+    }
+
+    /// Whether the place lies in a shape the user gave a biome.
+    pub fn by_hand(&self, x: f32, z: f32) -> bool {
+        self.hand[self.index(x, z)]
+    }
+
+    /// Gives patches of a biome to another, in a picture of `side` cells of `cell` metres a
+    /// side, row 0 on the south edge: the biome a cell goes to, or 255 where it stays.
+    pub fn give_away(&mut self, side: usize, cell: f32, to: Vec<u8>) {
+        if let Some(old) = self.given.take().filter(|g| g.side == side) {
+            let to = to.into_iter().zip(old.to).map(|(new, old)| if new != NONE { new } else { old }).collect();
+            self.given = Some(Given { side, cell, to });
+        } else {
+            self.given = Some(Given { side, cell, to });
+        }
+    }
+
+    /// [`BiomeMap::at`] before patches were given away.
+    fn laid_out(&self, x: f32, z: f32) -> Option<usize> {
         let i = self.index(x, z);
         if self.calm[i] {
             // Nothing near is different, the outline of the shapes included.

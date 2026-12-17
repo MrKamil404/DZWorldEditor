@@ -1246,7 +1246,7 @@ fn surface_menu(ui: &mut egui::Ui, layers: &[SurfaceLayer], current: Option<&str
         chosen = Some(SurfacePick::Layer(None));
         ui.close_menu();
     }
-    if plants && !layers.is_empty() && ui.selectable_label(false, t("By kind of plant")).on_hover_text(t("Every tree, bush, stump and fallen trunk gets the forest floor of its kind in the asset browser: needles under conifers, leaves under the others. Grass and small plants are left out.")).clicked() {
+    if plants && !layers.is_empty() && ui.selectable_label(false, t("By kind of plant")).on_hover_text(t("Every tree, bush, stump and fallen trunk gets a forest floor in the asset browser: one for all conifers and one for all other plants, of those the mask uses most, so a tile holds few of them. A floor the project does not have is offered to add. Grass and small plants are left out.")).clicked() {
         chosen = Some(SurfacePick::ByKind);
         ui.close_menu();
     }
