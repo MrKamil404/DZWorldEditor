@@ -258,11 +258,14 @@ pub fn keep(app: &mut App) {
     let GeneratorKind::Landform(g) = &inst.kind else { return };
     let mut g = (**g).clone();
     g.climate = g.climate_in(w);
+    // The terrain the next run would start from.
+    let start = start_terrain(app, inst.id, true);
+    let ground = start.as_deref().unwrap_or(&w.base);
     let key = {
         use std::hash::{Hash, Hasher};
         let mut s = std::collections::hash_map::DefaultHasher::new();
         (inst.id, serde_json::to_string(&g).unwrap_or_default(), serde_json::to_string(&inst.target).unwrap_or_default()).hash(&mut s);
-        sample_fingerprint(&w.base.data).hash(&mut s);
+        sample_fingerprint(&ground.data).hash(&mut s);
         w.meta.sea_level.to_bits().hash(&mut s);
         for l in w.shape_layers.iter().filter(|l| l.name == g.guide_layer || matches!(&inst.target, GenTarget::Layer(n) | GenTarget::Shape { layer: n, .. } if *n == l.name)) {
             serde_json::to_string(&l.shapes).unwrap_or_default().hash(&mut s);
@@ -274,10 +277,7 @@ pub fn keep(app: &mut App) {
     let area = area_of(w, &inst.target);
     let guides = Guides::of_layer(w, &g.guide_layer);
     let sea = w.meta.sea_level;
-    let small = match start_terrain(app, id, true) {
-        Some(h) => dz_core::analysis::downsample(&h, PREVIEW_SIDE),
-        None => dz_core::analysis::downsample(&w.base, PREVIEW_SIDE),
-    };
+    let small = dz_core::analysis::downsample(ground, PREVIEW_SIDE);
     if let Some((_, job)) = app.landform.waiting.take() { job.cancel(); }
     let job = dz_core::Job::default();
     let (tx, rx) = std::sync::mpsc::channel();
