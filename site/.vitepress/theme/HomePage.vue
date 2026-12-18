@@ -224,7 +224,7 @@ const features: FeatureCard[] = [
     title: 'Procedural Generators',
     category: 'Content Browser',
     color: 'var(--dz-kind-generator)',
-    desc: 'Populate forests, rivers, ponds, coasts, cliffs, fields, road verges, road damage zones, settlements, fences and power lines, or paint forests by hand with the Forest brush. Share presets and prefabs as .dzwelib packages.',
+    desc: 'Lay out whole biomes by climate, populate forests, rivers, ponds, coasts, cliffs, fields, road verges, road damage zones, settlements, fences and power lines, or paint forests by hand with the Forest brush. Share presets and prefabs as .dzwelib packages.',
     link: '/generators',
     linkLabel: 'Generators Guide',
   },
