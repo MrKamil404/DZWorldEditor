@@ -2129,6 +2129,11 @@
   "pl": "Wyczyść flagę w zaznaczonych kształtach",
   "ru": "Снять флаг в выбранных фигурах"
  },
+ "Clear the painted uplift": {
+  "de": "Gemalte Hebung löschen",
+  "pl": "Wyczyść namalowane wypiętrzenie",
+  "ru": "Очистить нарисованное поднятие"
+ },
  "Clear the selection": {
   "de": "Auswahl aufheben",
   "pl": "Wyczyść zaznaczenie",
@@ -8404,6 +8409,11 @@
   "pl": "Maluj po mapie, aby rozjaśnić, przyciemnić albo zmienić kolory satelitarki. Wielokrotne przejście po tym samym miejscu w jednym pociągnięciu nie kumuluje zmiany; nowe pociągnięcie tak.",
   "ru": "Рисуйте по карте, чтобы сделать спутниковый снимок там светлее или темнее или изменить его цвета. Повторный проход по месту за один мазок не накапливается; новый мазок — накапливается."
  },
+ "Paint on the map where the ground rises; hold Ctrl to take it away. Esc stops.": {
+  "de": "Male auf der Karte, wo sich das Gelände hebt; halte Strg, um es wegzunehmen. Esc beendet.",
+  "pl": "Maluj na mapie, gdzie teren się wznosi; przytrzymaj Ctrl, aby zmazać. Esc kończy.",
+  "ru": "Рисуйте на карте, где поднимается рельеф; удерживайте Ctrl, чтобы стереть. Esc — закончить."
+ },
  "Paint only on": {
   "de": "Nur malen auf",
   "pl": "Maluj tylko na",
@@ -8439,6 +8449,11 @@
   "pl": "Pomaluj powierzchnie",
   "ru": "Раскрасить поверхности"
  },
+ "Paint the uplift": {
+  "de": "Hebung malen",
+  "pl": "Maluj wypiętrzenie",
+  "ru": "Рисовать поднятие"
+ },
  "Paint under objects": {
   "de": "Unter Objekten malen",
   "pl": "Maluj pod obiektami",
@@ -8458,6 +8473,11 @@
   "de": "Oberfläche unter {0} Objekten gemalt",
   "pl": "Pomalowano powierzchnię pod {0} obiektami",
   "ru": "Покрашена поверхность под объектами: {0}"
+ },
+ "Painted uplift": {
+  "de": "Gemalte Hebung",
+  "pl": "Namalowane wypiętrzenie",
+  "ru": "Нарисованное поднятие"
  },
  "Painting under objects": {
   "de": "Male unter Objekten",
@@ -12088,6 +12108,11 @@
   "de": "Die in das Projekt geladenen Terrain-Builder-Vorlagenbibliotheken.",
   "pl": "Biblioteki szablonów Terrain Buildera wczytane do projektu.",
   "ru": "Библиотеки шаблонов Terrain Builder, прочитанные в проект."
+ },
+ "The Uplift step raises the painted places when Use the painted uplift is on.": {
+  "de": "Der Schritt Hebung hebt die gemalten Stellen, wenn Gemalte Hebung verwenden an ist.",
+  "pl": "Krok Wypiętrzenie podnosi namalowane miejsca, gdy włączone jest Użyj namalowanego wypiętrzenia.",
+  "ru": "Шаг «Поднятие» поднимает нарисованные места, когда включено «Использовать нарисованное поднятие»."
  },
  "The active layer belongs to {0}. Unlock it in the outliner to work on it anyway.": {
   "de": "Die aktive Ebene gehört {0}. Entsperre sie in der Hierarchie, um trotzdem daran zu arbeiten.",

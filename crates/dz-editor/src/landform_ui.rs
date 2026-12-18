@@ -27,6 +27,30 @@ pub struct Landform {
     waiting: Option<(Receiver<Option<egui::ColorImage>>, dz_core::Job)>,
     /// The preview of the generator with this id.
     picture: Option<(u64, egui::TextureHandle)>,
+    /// The uplift map of the chosen generator is painted with the mouse.
+    pub painting: bool,
+    pub brush: UpliftBrush,
+    /// The generators as they were when the stroke being painted began, to undo it.
+    stroke: Option<Vec<GeneratorInstance>>,
+    /// What the uplift map over the terrain was drawn from; 0 for none.
+    overlay: u64,
+}
+
+/// The brush of the uplift map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UpliftBrush {
+    /// In metres.
+    pub radius: f32,
+    /// 0 to 1.
+    pub strength: f32,
+    /// 0 a hard edge, 1 a soft one.
+    pub softness: f32,
+}
+
+impl Default for UpliftBrush {
+    fn default() -> Self {
+        Self { radius: 600.0, strength: 0.5, softness: 0.7 }
+    }
 }
 
 struct Started {
@@ -101,11 +125,107 @@ pub(super) fn run(app: &mut App, id: u64) {
     });
 }
 
+// ---------------------------------------------------------------- painting the uplift
+
+/// The generator whose uplift map is being painted.
+pub fn painted(app: &App) -> Option<u64> {
+    if !app.landform.painting || app.mode != Mode::Generate { return None; }
+    let id = app.selected_generator?;
+    app.doc.as_ref()?.world.generators.iter().find(|g| g.id == id).filter(|g| matches!(g.kind, GeneratorKind::Landform(_))).map(|g| g.id)
+}
+
+/// The ring of the brush on the ground.
+pub fn brush(app: &App, at: [f32; 3]) -> Option<crate::render::BrushView> {
+    painted(app)?;
+    let b = app.landform.brush;
+    Some(crate::render::BrushView { x: at[0], z: at[2], radius: b.radius, falloff: b.softness, color: [1.0, 0.55, 0.2], shape: 0 })
+}
+
+/// Paints the uplift map where the mouse is held: the left button raises, with Ctrl it takes
+/// away. A stroke is one step to undo. True when the input was taken.
+pub fn paint_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, hit: Option<[f32; 3]>) -> bool {
+    let Some(id) = painted(app) else { return false };
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        app.landform.painting = false;
+        return true;
+    }
+    let (down, erase, dt) = ctx.input(|i| (i.pointer.primary_down(), i.modifiers.ctrl, i.stable_dt.min(0.1)));
+    let held = down && (resp.is_pointer_button_down_on() || app.landform.stroke.is_some());
+    let b = app.landform.brush;
+    let Some(doc) = &mut app.doc else { return true };
+    if held {
+        let Some(h) = hit else { return true };
+        if app.landform.stroke.is_none() { app.landform.stroke = Some(doc.world.generators.clone()); }
+        let size = doc.world.meta.size_m().max(1.0);
+        if let Some(GeneratorKind::Landform(g)) = doc.world.generators.iter_mut().find(|g| g.id == id).map(|g| &mut g.kind) {
+            let p = g.paint.get_or_insert_with(|| landform::UpliftPaint::new(landform::UpliftPaint::SIDE));
+            p.dab(h[0] / size, h[2] / size, b.radius / size, if erase { 0.0 } else { 1.0 }, (b.strength * dt * 4.0).min(1.0), b.softness);
+        }
+        ctx.request_repaint();
+    } else if let Some(before) = app.landform.stroke.take() {
+        doc.history.push(t("Paint the uplift"), Change::Generators(before));
+    }
+    true
+}
+
+/// Shows the uplift map over the terrain while it is painted.
+fn keep_overlay(app: &mut App) {
+    let paint = painted(app).and_then(|id| app.doc.as_ref()?.world.generators.iter().find(|g| g.id == id)).and_then(|g| if let GeneratorKind::Landform(l) = &g.kind { Some(l.paint.clone()) } else { None });
+    let Some(paint) = paint else {
+        if app.landform.overlay != 0 {
+            app.landform.overlay = 0;
+            app.renderer.lock().unwrap().set_overlay(0, 0, Vec::new());
+        }
+        return;
+    };
+    let key = paint.as_ref().map_or(1, |p| p.data.iter().fold(p.side as u64 | 2, |h, v| (h ^ *v as u64).wrapping_mul(0x0100_0000_01b3)));
+    if key == app.landform.overlay { return; }
+    app.landform.overlay = key;
+    let side = paint.as_ref().map_or(1, |p| p.side);
+    let rgba: Vec<u8> = match &paint {
+        Some(p) => p.data.iter().flat_map(|v| [255, 120, 40, (*v as f32 * 0.6) as u8]).collect(),
+        None => vec![0; 4],
+    };
+    app.renderer.lock().unwrap().set_overlay(side, side, rgba);
+}
+
+/// Commands of `DZWE_AUTO` for the generator chosen: `paint on|off`, `dab <x> <z> [radius]
+/// [value]` paints the uplift map at a place of the map, `preset <name>`.
+pub fn script(app: &mut App, arg: &str) {
+    let mut words = arg.split_whitespace();
+    let cmd = words.next().unwrap_or("");
+    let nums: Vec<f32> = words.clone().filter_map(|v| v.parse().ok()).collect();
+    let Some(id) = app.selected_generator else { return };
+    match cmd {
+        "paint" => {
+            app.landform.painting = words.next() != Some("off");
+            app.mode = Mode::Generate;
+        }
+        "dab" if nums.len() >= 2 => {
+            let Some(doc) = &mut app.doc else { return };
+            let size = doc.world.meta.size_m().max(1.0);
+            let (r, v) = (nums.get(2).copied().unwrap_or(app.landform.brush.radius), nums.get(3).copied().unwrap_or(1.0));
+            if let Some(GeneratorKind::Landform(g)) = doc.world.generators.iter_mut().find(|g| g.id == id).map(|g| &mut g.kind) {
+                let p = g.paint.get_or_insert_with(|| landform::UpliftPaint::new(landform::UpliftPaint::SIDE));
+                p.dab(nums[0] / size, nums[1] / size, r / size, v, 1.0, app.landform.brush.softness);
+            }
+        }
+        "preset" => {
+            let name = arg.trim_start_matches("preset").trim();
+            if let Some(GeneratorKind::Landform(g)) = app.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)).map(|g| &mut g.kind) {
+                g.take_preset(name);
+            }
+        }
+        _ => {}
+    }
+}
+
 // ---------------------------------------------------------------- the preview
 
 /// Works out the preview of the chosen generator again once its settings or the terrain have
 /// changed and settled, in the background.
 pub fn keep(app: &mut App) {
+    keep_overlay(app);
     let ready = app.landform.waiting.as_ref().and_then(|(r, _)| match r.try_recv() {
         Ok(r) => Some(r),
         Err(std::sync::mpsc::TryRecvError::Empty) => None,
@@ -190,12 +310,16 @@ pub struct PanelContext {
     busy: bool,
     /// The Biomes generator it follows and its climate, edited here for both.
     linked: Option<(u64, Climate)>,
+    painting: bool,
+    brush: UpliftBrush,
     acts: std::cell::RefCell<Vec<Act>>,
 }
 
 enum Act {
     /// The climate of the Biomes generator with this id.
     Climate(u64, Climate),
+    Painting(bool),
+    Brush(UpliftBrush),
 }
 
 pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) -> Option<PanelContext> {
@@ -209,6 +333,8 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
         picture: app.landform.picture.as_ref().filter(|p| Some(p.0) == id).map(|p| p.1.id()),
         busy: app.landform.waiting.is_some(),
         linked,
+        painting: app.landform.painting && app.mode == Mode::Generate,
+        brush: app.landform.brush,
         acts: Default::default(),
     })
 }
@@ -224,6 +350,14 @@ pub(super) fn apply(app: &mut App, cx: &KindContext) {
                     b.climate = c;
                 }
             }
+            Act::Painting(on) => {
+                app.landform.painting = on;
+                if on {
+                    app.mode = Mode::Generate;
+                    app.status = t("Paint on the map where the ground rises; hold Ctrl to take it away. Esc stops.");
+                }
+            }
+            Act::Brush(b) => app.landform.brush = b,
         }
     }
 }
@@ -264,6 +398,21 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
             }).response.on_hover_text(t("Lines of this layer are ridges and its polygons are areas that rise. A line with heights at its points rises to them."));
         });
         ui.weak(t("The Uplift step follows them when Follow the ridges and areas is on. Without them the ranges come from noise."));
+    });
+    group(ui, "lf_paint", t("Painted uplift"), false, |ui| {
+        if p.placed {
+            let mut on = p.painting;
+            if ui.toggle_value(&mut on, crate::icons::with(crate::icons::PAINT_BRUSH, &t("Paint the uplift"))).on_hover_text(t("Paint on the map where the ground rises; hold Ctrl to take it away. Esc stops.")).changed() {
+                p.acts.borrow_mut().push(Act::Painting(on));
+            }
+            let mut b = p.brush;
+            number(ui, t("Radius"), &mut b.radius, 20.0..=5000.0);
+            number(ui, t("Strength"), &mut b.strength, 0.05..=1.0);
+            number(ui, t("Falloff"), &mut b.softness, 0.0..=1.0);
+            if b != p.brush { p.acts.borrow_mut().push(Act::Brush(b)); }
+        }
+        if ui.add_enabled(g.paint.is_some(), egui::Button::new(t("Clear the painted uplift"))).clicked() { g.paint = None; }
+        ui.weak(t("The Uplift step raises the painted places when Use the painted uplift is on."));
     });
     group(ui, "lf_climate", t("Climate and rain"), false, |ui| {
         if p.placed {
