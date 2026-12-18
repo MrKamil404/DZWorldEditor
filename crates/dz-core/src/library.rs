@@ -2638,8 +2638,8 @@ mod tests {
     #[test]
     fn built_ins_cover_every_kind() {
         let names: Vec<&str> = built_in_generators().iter().map(|g| g.kind.type_name()).collect();
-        assert_eq!(names.len(), 52);
-        assert!(names.contains(&"Biomes"));
+        assert_eq!(names.len(), 53);
+        assert!(names.contains(&"Biomes") && names.contains(&"Realistic terrain"));
         assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings") && names.contains(&"Underground passage") && names.contains(&"Cableway and ski lift"));
     }
 
