@@ -216,6 +216,7 @@ fn brush_ground(app: &mut App) -> Option<dz_core::analysis::GroundMask> {
 
 /// Takes the colour of the satellite at a point of the map for the colour brush.
 pub fn pick_colour(app: &mut App, x: f32, z: f32) {
+    app.ensure_satellite();
     let Some((p, _)) = pixel_of(app, x, z) else { return };
     let Some(img) = app.doc.as_ref().and_then(|d| d.world.satellite.as_ref()) else { return };
     let (x, y) = (p[0] as usize, p[1] as usize);

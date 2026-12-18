@@ -4,7 +4,7 @@
 
 ### Performance
 
-- **Large projects open much faster and use less memory.** Mask and satellite modifier layers (`mask.mods`, `satellite.mods`) now stream in the background after the map is already on screen instead of blocking the opening progress bar, and no longer buffer a full second copy in memory. Mission `areaflags.map` is loaded only when needed, and terrain LOD, mask and satellite textures are prepared off the UI thread so the window stays responsive.
+- **Large projects open much faster, without freezing the window, and use less memory.** Model metadata (`.p3d` bounds, placement and land contact) is now preloaded in parallel off the UI thread and cached on disk between editor starts instead of reading thousands of `.p3d` files one by one on the first frame. High-resolution satellite images (`satellite.rgb` above 4096 px) open immediately using a cached 4096×4096 preview (`satellite.preview`) while the full image and modifier layers (`mask.mods`, `satellite.mods`) stream in the background after the map is already on screen, without buffering a second copy in memory. Mission `areaflags.map` is loaded only when needed, and terrain LOD, mask and satellite textures are prepared off the UI thread.
 
 ## 0.9.0
 

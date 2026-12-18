@@ -1179,7 +1179,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
             // Colour of the satellite image under a clump, and how far it takes that colour.
             let ground = app.settings.grass_ground_color.clamp(0.0, 1.0);
             let ground_tint = |x: f32, z: f32| -> [f32; 4] {
-                let Some(s) = world.satellite.as_ref().filter(|s| ground > 0.0 && s.width > 0 && s.height > 0) else { return [1.0, 1.0, 1.0, 0.0] };
+                let Some(s) = world.satellite.as_ref().filter(|s| ground > 0.0 && s.width > 0 && s.height > 0 && !s.data.is_empty()) else { return [1.0, 1.0, 1.0, 0.0] };
                 let px = ((x / size * s.width as f32) as usize).min(s.width - 1);
                 let py = (((1.0 - z / size) * s.height as f32).max(0.0) as usize).min(s.height - 1);
                 let i = (py * s.width + px) * 3;
@@ -5990,7 +5990,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     // High resolution satellite window around the middle of the top view, or round the camera: not
     // ahead of it, or every turn of the camera would send a new window to the card.
     if let Some(doc) = &app.doc {
-        if let Some(s) = &doc.world.satellite {
+        if let Some(s) = doc.world.satellite.as_ref().filter(|s| !s.data.is_empty()) {
             let side = doc.world.meta.size_m();
             let c = if top { app.top_center } else { [app.camera.pos[0], app.camera.pos[2]] };
             let (dx, dz) = (c[0] - app.detail_center[0], c[1] - app.detail_center[1]);

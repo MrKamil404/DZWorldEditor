@@ -10,6 +10,11 @@ use std::path::{Path, PathBuf};
 pub const PROJECT_FILE: &str = "project.dzwe";
 /// Folder of the project that holds the server mission, as the server reads it.
 pub const MISSION_DIR: &str = "mission";
+/// Downscaled satellite preview (<= 4096x4096 RGB) cached beside `satellite.rgb` for fast opens.
+pub const SATELLITE_PREVIEW_FILE: &str = "satellite.preview";
+pub const SATELLITE_PREVIEW_MAX: usize = 4096;
+const SATELLITE_PREVIEW_MAGIC: &[u8; 5] = b"DZSP1";
+const SATELLITE_PREVIEW_HEADER: usize = 5 + 8 + 20 + 8;
 
 /// Writes the files of the mission that changed into the project; the project file says
 /// whether there is one, so a removed mission leaves its folder for the user to delete.
@@ -107,9 +112,18 @@ pub fn save(w: &World, dir: &Path, parts: SaveParts) -> Result<()> {
         atomic_write(&dir.join("mask.u8"), &w.mask.data)?;
     }
     match (&w.satellite, parts.satellite) {
-        (Some(s), true) => atomic_write(&dir.join("satellite.rgb"), &s.data)?,
+        (Some(s), true) => {
+            atomic_write(&dir.join("satellite.rgb"), &s.data)?;
+            if s.width.max(s.height) > SATELLITE_PREVIEW_MAX && !s.data.is_empty() {
+                let preview = s.resized(SATELLITE_PREVIEW_MAX, SATELLITE_PREVIEW_MAX);
+                let _ = write_satellite_preview(dir, [s.width, s.height], &preview);
+            } else {
+                let _ = std::fs::remove_file(dir.join(SATELLITE_PREVIEW_FILE));
+            }
+        }
         (None, true) => {
             let _ = std::fs::remove_file(dir.join("satellite.rgb"));
+            let _ = std::fs::remove_file(dir.join(SATELLITE_PREVIEW_FILE));
         }
         _ => {}
     }
@@ -327,6 +341,64 @@ pub fn load(dir: &Path) -> Result<World> {
 /// change the rest and save it again without the image.
 pub fn load_with(dir: &Path, satellite: bool) -> Result<World> {
     load_options(dir, LoadOptions { satellite, mod_layers: true })
+}
+
+/// Length and modification time of a file, used to detect when `satellite.rgb` changed on disk.
+fn file_stamp(path: &Path) -> Option<(u64, u64, u32)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let dur = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some((meta.len(), dur.as_secs(), dur.subsec_nanos()))
+}
+
+/// Reads the full `satellite.rgb` file from a project folder.
+pub fn load_satellite_file(dir: &Path, [width, height]: [usize; 2]) -> Result<RgbImage> {
+    let data = std::fs::read(dir.join("satellite.rgb")).context("satellite.rgb")?;
+    ensure!(data.len() == width * height * 3, "satellite.rgb does not match the project");
+    Ok(RgbImage { width, height, data })
+}
+
+/// Reads the cached `satellite.preview` if it matches the current `satellite.rgb` on disk.
+pub fn load_satellite_preview(dir: &Path, expected_orig: [usize; 2]) -> Option<RgbImage> {
+    let stamp = file_stamp(&dir.join("satellite.rgb"))?;
+    let path = dir.join(SATELLITE_PREVIEW_FILE);
+    let mut f = std::fs::File::open(path).ok()?;
+    use std::io::Read;
+    let mut hdr = [0u8; SATELLITE_PREVIEW_HEADER];
+    f.read_exact(&mut hdr).ok()?;
+    if &hdr[..5] != SATELLITE_PREVIEW_MAGIC {
+        return None;
+    }
+    let u32_at = |o: usize| u32::from_le_bytes(hdr[o..o + 4].try_into().unwrap());
+    let u64_at = |o: usize| u64::from_le_bytes(hdr[o..o + 8].try_into().unwrap());
+    let orig = [u32_at(5) as usize, u32_at(9) as usize];
+    let saved_stamp = (u64_at(13), u64_at(21), u32_at(29));
+    let (pw, ph) = (u32_at(33) as usize, u32_at(37) as usize);
+    if orig != expected_orig || saved_stamp != stamp || pw == 0 || ph == 0 || pw > SATELLITE_PREVIEW_MAX || ph > SATELLITE_PREVIEW_MAX {
+        return None;
+    }
+    let expected_bytes = pw.checked_mul(ph)?.checked_mul(3)?;
+    let mut data = vec![0u8; expected_bytes];
+    f.read_exact(&mut data).ok()?;
+    Some(RgbImage { width: pw, height: ph, data })
+}
+
+/// Writes `satellite.preview` stamped with the current `satellite.rgb` length and mtime.
+pub fn write_satellite_preview(dir: &Path, orig: [usize; 2], preview: &RgbImage) -> Result<()> {
+    let Some(stamp) = file_stamp(&dir.join("satellite.rgb")) else { return Ok(()) };
+    if preview.width == 0 || preview.height == 0 || preview.data.len() != preview.width * preview.height * 3 {
+        return Ok(());
+    }
+    let mut out = Vec::with_capacity(SATELLITE_PREVIEW_HEADER + preview.data.len());
+    out.extend_from_slice(SATELLITE_PREVIEW_MAGIC);
+    out.extend_from_slice(&(orig[0] as u32).to_le_bytes());
+    out.extend_from_slice(&(orig[1] as u32).to_le_bytes());
+    out.extend_from_slice(&stamp.0.to_le_bytes());
+    out.extend_from_slice(&stamp.1.to_le_bytes());
+    out.extend_from_slice(&stamp.2.to_le_bytes());
+    out.extend_from_slice(&(preview.width as u32).to_le_bytes());
+    out.extend_from_slice(&(preview.height as u32).to_le_bytes());
+    out.extend_from_slice(&preview.data);
+    atomic_write(&dir.join(SATELLITE_PREVIEW_FILE), &out)
 }
 
 /// Whether the project folder has non-empty modifier layer files to load in the background.
@@ -867,5 +939,27 @@ mod tests {
         let full = load(d.path()).unwrap();
         assert_eq!(mask_mods.modifiers, full.mask_mods.modifiers);
         assert_eq!(sat.modifiers, full.sat.modifiers);
+    }
+
+    #[test]
+    fn satellite_preview_round_trip_and_invalidates_on_change() {
+        let d = tempfile::tempdir().unwrap();
+        let mut w = World::new(WorldMeta::new("SatPreview", 64, 4.0), 10.0);
+        w.satellite = Some(RgbImage::new(32, 32, [10, 20, 30]));
+        save(&w, d.path(), SaveParts::ALL).unwrap();
+        // Small satellites (<= 4096) do not create a separate preview file on save.
+        assert!(!d.path().join(SATELLITE_PREVIEW_FILE).exists());
+
+        // Writing a preview manually round-trips when matching the current satellite.rgb.
+        let preview = RgbImage::new(8, 8, [11, 22, 33]);
+        write_satellite_preview(d.path(), [32, 32], &preview).unwrap();
+        let back = load_satellite_preview(d.path(), [32, 32]).unwrap();
+        assert_eq!((back.width, back.height, back.data), (preview.width, preview.height, preview.data));
+        // Wrong dimensions are rejected.
+        assert!(load_satellite_preview(d.path(), [64, 64]).is_none());
+
+        // Changing satellite.rgb length invalidates the cached preview immediately.
+        std::fs::write(d.path().join("satellite.rgb"), vec![0u8; 32 * 32 * 3 + 1]).unwrap();
+        assert!(load_satellite_preview(d.path(), [32, 32]).is_none());
     }
 }

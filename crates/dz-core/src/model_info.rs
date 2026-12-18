@@ -262,10 +262,79 @@ pub fn skew(o: &crate::objects::Obj, info: &ModelInfo, height: &crate::terrain::
 }
 
 /// Cached model information, keyed by WRP path.
+type DiskEntry = (u64, u64, u32, ModelInfo);
+const DISK_CACHE_MAGIC: &[u8; 5] = b"DZMI1";
+
+fn file_stamp(path: &Path) -> Option<(u64, u64, u32)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let dur = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some((meta.len(), dur.as_secs(), dur.subsec_nanos()))
+}
+
+fn placement_to_u8(p: Placement) -> u8 {
+    match p {
+        Placement::None => 0,
+        Placement::Slope => 1,
+        Placement::SlopeX => 2,
+        Placement::SlopeZ => 3,
+        Placement::SlopeLandContact => 4,
+        Placement::LandContact => 5,
+        Placement::Vertical => 6,
+    }
+}
+
+fn placement_from_u8(v: u8) -> Placement {
+    match v {
+        1 => Placement::Slope,
+        2 => Placement::SlopeX,
+        3 => Placement::SlopeZ,
+        4 => Placement::SlopeLandContact,
+        5 => Placement::LandContact,
+        6 => Placement::Vertical,
+        _ => Placement::None,
+    }
+}
+
+fn write_model_info(out: &mut Vec<u8>, info: &ModelInfo) {
+    for v in info.center.iter().chain(&info.min).chain(&info.max) {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.push(info.known as u8);
+    out.push(placement_to_u8(info.placement));
+    for c in &info.contact {
+        out.extend_from_slice(&c[0].to_le_bytes());
+        out.extend_from_slice(&c[1].to_le_bytes());
+    }
+    out.push(info.contact_count);
+    out.extend_from_slice(&info.contact_y.to_le_bytes());
+}
+
+fn read_model_info(b: &[u8]) -> Option<ModelInfo> {
+    if b.len() < 67 {
+        return None;
+    }
+    let f32_at = |o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+    Some(ModelInfo {
+        center: [f32_at(0), f32_at(4), f32_at(8)],
+        min: [f32_at(12), f32_at(16), f32_at(20)],
+        max: [f32_at(24), f32_at(28), f32_at(32)],
+        known: b[36] != 0,
+        placement: placement_from_u8(b[37]),
+        contact: [
+            [f32_at(38), f32_at(42)],
+            [f32_at(46), f32_at(50)],
+            [f32_at(54), f32_at(58)],
+        ],
+        contact_count: b[62],
+        contact_y: f32_at(63),
+    })
+}
+
 #[derive(Clone)]
 pub struct ModelDb {
     root: PathBuf,
     cache: Arc<Mutex<HashMap<String, ModelInfo>>>,
+    disk: Arc<Mutex<HashMap<String, DiskEntry>>>,
     caps: Arc<Mutex<HashMap<String, CapLayout>>>,
     ends: Arc<Mutex<HashMap<(String, bool), Option<[f32; 2]>>>>,
     visual: Arc<Mutex<HashMap<String, Option<([f32; 3], [f32; 3])>>>>,
@@ -418,7 +487,7 @@ fn read_cap_layout(file: &Path, root: &Path, start: f64, length: f64) -> CapLayo
 
 impl ModelDb {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into(), cache: Default::default(), caps: Default::default(), ends: Default::default(), visual: Default::default() }
+        Self { root: root.into(), cache: Default::default(), disk: Default::default(), caps: Default::default(), ends: Default::default(), visual: Default::default() }
     }
     /// The box round what can be seen of a model (its first LOD), measured like
     /// [`ModelInfo::min`] and `max`; read once per model. The box of the file can be much
@@ -476,10 +545,121 @@ impl ModelDb {
         if let Some(i) = self.cache.lock().unwrap().get(model) {
             return *i;
         }
-        let info = read_file(&self.file(model)).unwrap_or_default();
+        let path = self.file(model);
+        let stamp = file_stamp(&path);
+        if let (Some(st), Some(entry)) = (stamp, self.disk.lock().unwrap().get(model).copied()) {
+            if (entry.0, entry.1, entry.2) == st {
+                self.cache.lock().unwrap().insert(model.to_string(), entry.3);
+                return entry.3;
+            }
+        }
+        let info = read_file(&path).unwrap_or_default();
         self.cache.lock().unwrap().insert(model.to_string(), info);
+        if let Some(st) = stamp {
+            self.disk.lock().unwrap().insert(model.to_string(), (st.0, st.1, st.2, info));
+        }
         info
     }
+
+    /// Preloads `ModelInfo` for all given model paths in parallel across CPU cores, reusing
+    /// matching entries from the on-disk cache without reading `.p3d` files. Returns true if
+    /// new or updated entries were added to the disk cache.
+    pub fn preload(&self, models: &[String]) -> bool {
+        use rayon::prelude::*;
+        let missing: Vec<&str> = {
+            let cache = self.cache.lock().unwrap();
+            let mut seen = std::collections::HashSet::new();
+            models
+                .iter()
+                .map(String::as_str)
+                .filter(|m| !cache.contains_key(*m) && seen.insert(*m))
+                .collect()
+        };
+        if missing.is_empty() {
+            return false;
+        }
+        let disk_snap: HashMap<String, DiskEntry> = self.disk.lock().unwrap().clone();
+        let results: Vec<(&str, ModelInfo, Option<DiskEntry>)> = missing
+            .par_iter()
+            .map(|&m| {
+                let path = self.file(m);
+                let stamp = file_stamp(&path);
+                if let (Some(st), Some(entry)) = (stamp, disk_snap.get(m).copied()) {
+                    if (entry.0, entry.1, entry.2) == st {
+                        return (m, entry.3, None);
+                    }
+                }
+                let info = read_file(&path).unwrap_or_default();
+                let updated = stamp.map(|st| (st.0, st.1, st.2, info));
+                (m, info, updated)
+            })
+            .collect();
+        let mut cache = self.cache.lock().unwrap();
+        let mut disk = self.disk.lock().unwrap();
+        let mut dirty = false;
+        for (m, info, updated) in results {
+            cache.insert(m.to_string(), info);
+            if let Some(entry) = updated {
+                disk.insert(m.to_string(), entry);
+                dirty = true;
+            }
+        }
+        dirty
+    }
+
+    /// Loads cached `ModelInfo` entries from disk if the file matches this work drive root.
+    pub fn load_disk_cache(&self, path: &Path) {
+        let Ok(b) = std::fs::read(path) else { return };
+        if b.len() < 9 || &b[..5] != DISK_CACHE_MAGIC {
+            return;
+        }
+        let mut p = 5;
+        let u32_at = |o: usize| -> Option<u32> { Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?)) };
+        let u64_at = |o: usize| -> Option<u64> { Some(u64::from_le_bytes(b.get(o..o + 8)?.try_into().ok()?)) };
+        let Some(root_len) = u32_at(p).map(|n| n as usize) else { return };
+        p += 4;
+        let Some(saved_root) = b.get(p..p + root_len).and_then(|s| std::str::from_utf8(s).ok()) else { return };
+        p += root_len;
+        if !saved_root.eq_ignore_ascii_case(&self.root.to_string_lossy()) {
+            return;
+        }
+        let Some(count) = u32_at(p).map(|n| n as usize) else { return };
+        p += 4;
+        let mut map = HashMap::with_capacity(count.min(1 << 17));
+        for _ in 0..count {
+            let Some(klen) = u32_at(p).map(|n| n as usize) else { break };
+            p += 4;
+            let Some(key) = b.get(p..p + klen).and_then(|s| std::str::from_utf8(s).ok()) else { break };
+            p += klen;
+            let (Some(len), Some(secs), Some(nanos)) = (u64_at(p), u64_at(p + 8), u32_at(p + 16)) else { break };
+            p += 20;
+            let Some(info) = b.get(p..p + 67).and_then(read_model_info) else { break };
+            p += 67;
+            map.insert(key.to_string(), (len, secs, nanos, info));
+        }
+        *self.disk.lock().unwrap() = map;
+    }
+
+    /// Saves cached `ModelInfo` entries atomically to disk.
+    pub fn save_disk_cache(&self, path: &Path) -> anyhow::Result<()> {
+        let snap: HashMap<String, DiskEntry> = self.disk.lock().unwrap().clone();
+        let root_str = self.root.to_string_lossy();
+        let mut out = Vec::with_capacity(16 + root_str.len() + snap.len() * 140);
+        out.extend_from_slice(DISK_CACHE_MAGIC);
+        out.extend_from_slice(&(root_str.len() as u32).to_le_bytes());
+        out.extend_from_slice(root_str.as_bytes());
+        out.extend_from_slice(&(snap.len() as u32).to_le_bytes());
+        for (k, (len, secs, nanos, info)) in &snap {
+            out.extend_from_slice(&(k.len() as u32).to_le_bytes());
+            out.extend_from_slice(k.as_bytes());
+            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(&secs.to_le_bytes());
+            out.extend_from_slice(&nanos.to_le_bytes());
+            write_model_info(&mut out, info);
+        }
+        crate::fsutil::atomic_write(path, &out)
+    }
+
     /// Gives a model these facts without reading it (for tests).
     #[cfg(test)]
     pub fn know(&self, model: &str, info: ModelInfo) {
@@ -488,6 +668,7 @@ impl ModelDb {
     /// Reads a model again next time it is asked for, after its file was written.
     pub fn forget(&self, model: &str) {
         self.cache.lock().unwrap().remove(model);
+        self.disk.lock().unwrap().remove(model);
         self.visual.lock().unwrap().remove(model);
     }
     /// Makes a model known without a file, for tests.
@@ -785,5 +966,28 @@ mod tests {
     fn rejects_garbage() {
         assert!(parse_odol_header(b"ODOL").is_none());
         assert!(parse_odol_header(b"XXXX0000").is_none());
+    }
+
+    #[test]
+    fn disk_cache_round_trips_and_reuses_matching_stamp() {
+        let d = tempfile::tempdir().unwrap();
+        let p3d = d.path().join("prop.p3d");
+        std::fs::write(&p3d, b"not-a-p3d").unwrap();
+        let cache_file = d.path().join("model_info_cache.bin");
+
+        let db1 = ModelDb::new(d.path());
+        assert!(db1.preload(&["prop.p3d".to_string()]));
+        db1.save_disk_cache(&cache_file).unwrap();
+
+        let db2 = ModelDb::new(d.path());
+        db2.load_disk_cache(&cache_file);
+        // Matching stamp reuses disk cache without marking dirty.
+        assert!(!db2.preload(&["prop.p3d".to_string()]));
+
+        // Changing file length invalidates the cached entry.
+        std::fs::write(&p3d, b"not-a-p3d-longer").unwrap();
+        let db3 = ModelDb::new(d.path());
+        db3.load_disk_cache(&cache_file);
+        assert!(db3.preload(&["prop.p3d".to_string()]));
     }
 }
