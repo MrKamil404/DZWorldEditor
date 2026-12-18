@@ -657,6 +657,7 @@ pub struct App {
     /// The satellite tools: baking objects and the clone brush.
     pub sat: crate::satellite::SatTool,
     pub biomes: crate::library_ui::biomes_ui::Biomes,
+    pub landform: crate::library_ui::landform_ui::Landform,
     /// The tool that stamps a surface under objects.
     pub mask_tool: crate::maskmods::MaskTool,
     /// What the conditions of the surface and satellite brushes are tested on.
@@ -901,7 +902,7 @@ impl App {
             stroke: None, mask_stroke: None, mask_mod_stroke: None,
             camera: Camera { pos: [0.0, 300.0, 0.0], yaw: 0.8, pitch: -0.4, fov: settings.fov.clamp(20.0, 120.0).to_radians(), speed: camera_speed },
             top_center: [0.0, 0.0], top_mpp: 8.0, view3: Default::default(), view2: Default::default(), view_mini: Default::default(), road_joins: Default::default(),
-            impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), mask_tool: Default::default(), applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
+            impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), mask_tool: Default::default(), applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
             selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(),
             last_autosave: Instant::now(), saved_at: None, pending_save: None, save_job: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
@@ -1738,6 +1739,7 @@ impl App {
         self.keep_flow();
         self.keep_density();
         crate::library_ui::biomes_ui::keep(self);
+        crate::library_ui::landform_ui::keep(self);
         crate::brush_ground::keep(self);
         self.sync_game_surfaces();
         self.warn_foreign_edits();
@@ -3634,8 +3636,9 @@ impl App {
         let (wetness, length) = (self.shape.course_wetness, self.shape.course_length);
         self.spawn(t("Water courses from the terrain"), move |job| {
             job.stage("Working out where water runs");
-            let wet = dz_core::analysis::wetness(&small, sea);
-            let lines = dz_core::analysis::water_courses(&small, &wet, sea, wetness, length);
+            let drainage = dz_core::analysis::Drainage::new(&small, sea);
+            let wet = dz_core::analysis::wetness_of(&drainage, sea);
+            let lines = dz_core::analysis::water_courses_of(&drainage, &wet, sea, wetness, length, false);
             Ok(Box::new(move |app: &mut App| {
                 if lines.is_empty() {
                     app.warn(t("No water course is long enough: lower the wetness or the shortest length"));

@@ -248,6 +248,13 @@ pub fn hollow(h: &Heightmap, radius: f32) -> Vec<f32> {
 /// little, so that water can run from every vertex down to the sea or the edge of the map.
 /// Ground under the sea keeps its height.
 pub fn drained(h: &Heightmap, sea: f32) -> Heightmap {
+    drained_to(h, sea, None)
+}
+
+/// [`drained`], the water leaving the map under the sea and where `outlets` is true (such as
+/// round the area a generator works in) instead of at the edge of the map; an edge cell lets
+/// it out only when it is one of the `outlets`.
+pub fn drained_to(h: &Heightmap, sea: f32, outlets: Option<&[bool]>) -> Heightmap {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
     let (cols, rows) = (h.cols, h.rows);
@@ -259,7 +266,12 @@ pub fn drained(h: &Heightmap, sea: f32) -> Heightmap {
     for j in 0..rows {
         for i in 0..cols {
             let c = j * cols + i;
-            if i == 0 || j == 0 || i + 1 == cols || j + 1 == rows || h.data[c] < sea {
+            let edge = i == 0 || j == 0 || i + 1 == cols || j + 1 == rows;
+            let out = match outlets {
+                Some(o) => o[c],
+                None => edge,
+            };
+            if out || h.data[c] < sea {
                 done[c] = true;
                 queue.push((key(h.data[c]), c as u32));
             }
@@ -288,9 +300,156 @@ pub fn drained(h: &Heightmap, sea: f32) -> Heightmap {
     out
 }
 
+/// The heightmap with a way cut out of every hollow instead of the hollow filled: from its
+/// lowest point over the lowest pass in its rim, a trench is lowered back to where the water
+/// gets away (Lindsay's breaching). Water then runs from every vertex down to the sea or an
+/// outlet, as with [`drained_to`], but through gorges instead of over lakes.
+pub fn breached(h: &Heightmap, sea: f32, outlets: Option<&[bool]>) -> Heightmap {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    const STEP: f32 = 0.001;
+    let (cols, rows) = (h.cols, h.rows);
+    let mut out = h.clone();
+    let mut done = vec![false; cols * rows];
+    // The cell each one was reached from: the way to the outlet.
+    let mut from = vec![u32::MAX; cols * rows];
+    let key = |v: f32| Reverse(ordered(v));
+    let mut queue: BinaryHeap<(Reverse<i64>, u32)> = BinaryHeap::new();
+    for j in 0..rows {
+        for i in 0..cols {
+            let c = j * cols + i;
+            let edge = i == 0 || j == 0 || i + 1 == cols || j + 1 == rows;
+            let out_here = match outlets {
+                Some(o) => o[c],
+                None => edge,
+            };
+            if out_here || h.data[c] < sea {
+                done[c] = true;
+                queue.push((key(h.data[c]), c as u32));
+            }
+        }
+    }
+    while let Some((_, c)) = queue.pop() {
+        let c = c as usize;
+        let (i, j) = ((c % cols) as i64, (c / cols) as i64);
+        for (di, dj) in EIGHT {
+            let (a, b) = (i + di, j + dj);
+            if a < 0 || b < 0 || a >= cols as i64 || b >= rows as i64 {
+                continue;
+            }
+            let n = b as usize * cols + a as usize;
+            if done[n] {
+                continue;
+            }
+            done[n] = true;
+            from[n] = c as u32;
+            // A hollow: lower the way back until it falls below it. The way may end in an
+            // outlet or an edge of the map higher than the hollow, which is lowered too, but
+            // never in the sea.
+            let mut level = out.data[n];
+            let mut p = c;
+            while out.data[p] >= level {
+                let outlet = from[p] == u32::MAX;
+                if outlet && h.data[p] < sea {
+                    break;
+                }
+                level -= STEP;
+                out.data[p] = level;
+                if outlet {
+                    break;
+                }
+                p = from[p] as usize;
+            }
+            queue.push((key(out.data[n]), n as u32));
+        }
+    }
+    out
+}
+
 /// A height as an integer of the same order, in tenths of a millimetre.
 fn ordered(v: f32) -> i64 {
     (v as f64 * 10_000.0).round() as i64
+}
+
+/// A cell with no lower neighbour in [`Drainage::receiver`].
+pub const NO_RECEIVER: u32 = u32::MAX;
+
+/// The eight neighbours of a cell, as steps of column and row.
+const EIGHT: [(i64, i64); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)];
+
+/// How water runs over a heightmap: the ground with its hollows filled, the way down from each
+/// cell, and an order of the cells in which every one comes before the cells below it.
+///
+/// The wetness of the generators, the streams the River and Biomes generators find, and the
+/// river erosion of the Realistic terrain generator all work from this, so the streams of the
+/// biomes run in the valleys the terrain generator cut.
+pub struct Drainage {
+    /// The heightmap with its hollows filled (see [`drained`]).
+    pub filled: Heightmap,
+    /// The steepest strictly lower of the eight neighbours of each cell on `filled`, or
+    /// [`NO_RECEIVER`].
+    pub receiver: Vec<u32>,
+    /// Every cell, highest first.
+    pub order: Vec<u32>,
+}
+
+impl Drainage {
+    pub fn new(h: &Heightmap, sea: f32) -> Self {
+        Self::with_outlets(h, sea, None)
+    }
+
+    /// [`Self::new`], the water leaving the map under the sea and where `outlets` is true
+    /// instead of at the edge (see [`drained_to`]): those cells have no receiver.
+    pub fn with_outlets(h: &Heightmap, sea: f32, outlets: Option<&[bool]>) -> Self {
+        let filled = drained_to(h, sea, outlets);
+        let (cols, rows) = (filled.cols, filled.rows);
+        let receiver = (0..cols * rows)
+            .into_par_iter()
+            .map(|c| {
+                if outlets.is_some_and(|o| o[c]) {
+                    return NO_RECEIVER;
+                }
+                let (i, j) = ((c % cols) as i64, (c / cols) as i64);
+                let mut best: Option<(f32, u32)> = None;
+                for (di, dj) in EIGHT {
+                    let (a, b) = (i + di, j + dj);
+                    if a < 0 || b < 0 || a >= cols as i64 || b >= rows as i64 {
+                        continue;
+                    }
+                    let n = b as usize * cols + a as usize;
+                    let fall = (filled.data[c] - filled.data[n]) / ((di * di + dj * dj) as f32).sqrt();
+                    if fall > 0.0 && best.is_none_or(|b| fall > b.0) {
+                        best = Some((fall, n as u32));
+                    }
+                }
+                best.map_or(NO_RECEIVER, |b| b.1)
+            })
+            .collect();
+        let mut order: Vec<u32> = (0..(cols * rows) as u32).collect();
+        order.par_sort_unstable_by(|a, b| filled.data[*b as usize].total_cmp(&filled.data[*a as usize]));
+        Drainage { filled, receiver, order }
+    }
+
+    /// The rain that runs through each cell when all of it goes down the steepest way: 1 a
+    /// cell, or `rain` of each cell.
+    pub fn area(&self, rain: Option<&[f32]>) -> Vec<f32> {
+        let mut water: Vec<f32> = match rain {
+            Some(r) => r.to_vec(),
+            None => vec![1.0; self.order.len()],
+        };
+        self.accumulate(&mut water);
+        water
+    }
+
+    /// Passes the water of each cell on to its receiver, highest first.
+    pub fn accumulate(&self, water: &mut [f32]) {
+        for &c in &self.order {
+            let r = self.receiver[c as usize];
+            if r != NO_RECEIVER {
+                water[r as usize] += water[c as usize];
+            }
+        }
+    }
 }
 
 /// Where water gathers: each vertex passes the water that reaches it, its own rain included,
@@ -298,14 +457,17 @@ fn ordered(v: f32) -> i64 {
 /// result is the logarithm of the water, scaled so that the wettest place is 1. Ground under
 /// the sea is 1.
 pub fn wetness(h: &Heightmap, sea: f32) -> Vec<f32> {
-    let h = &drained(h, sea);
+    wetness_of(&Drainage::new(h, sea), sea)
+}
+
+/// [`wetness`] over drainage worked out already.
+pub fn wetness_of(d: &Drainage, sea: f32) -> Vec<f32> {
+    let (h, order) = (&d.filled, &d.order);
     let (cols, rows) = (h.cols, h.rows);
     let n = cols * rows;
-    let mut order: Vec<u32> = (0..n as u32).collect();
-    order.par_sort_unstable_by(|a, b| h.data[*b as usize].total_cmp(&h.data[*a as usize]));
     let mut water = vec![1.0f32; n];
     const AROUND: [(i64, i64, f32); 8] = [(1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0), (1, 1, 1.4142), (-1, 1, 1.4142), (1, -1, 1.4142), (-1, -1, 1.4142)];
-    for &c in &order {
+    for &c in order {
         let c = c as usize;
         let (i, j) = ((c % cols) as i64, (c / cols) as i64);
         let here = h.data[c];
@@ -352,26 +514,16 @@ pub fn water_courses(h: &Heightmap, wet: &[f32], sea: f32, min_wetness: f32, min
 /// [`water_courses`]; with `to_sea` only those that reach the sea themselves or run into
 /// another that does, not those that end in a hollow or at the edge of the map.
 pub fn water_courses_to_sea(h: &Heightmap, wet: &[f32], sea: f32, min_wetness: f32, min_length: f32, to_sea: bool) -> Vec<Vec<[f32; 2]>> {
-    let h = &drained(h, sea);
+    water_courses_of(&Drainage::new(h, sea), wet, sea, min_wetness, min_length, to_sea)
+}
+
+/// [`water_courses_to_sea`] over drainage worked out already.
+pub fn water_courses_of(d: &Drainage, wet: &[f32], sea: f32, min_wetness: f32, min_length: f32, to_sea: bool) -> Vec<Vec<[f32; 2]>> {
+    let h = &d.filled;
     let (cols, rows) = (h.cols, h.rows);
     let channel = |c: usize| wet[c] >= min_wetness && h.data[c] >= sea;
     // The steepest way down from each cell.
-    let down: Vec<Option<u32>> = (0..cols * rows).into_par_iter().map(|c| {
-        let (i, j) = ((c % cols) as i64, (c / cols) as i64);
-        let mut best: Option<(f32, u32)> = None;
-        for (di, dj) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)] {
-            let (a, b) = (i + di, j + dj);
-            if a < 0 || b < 0 || a >= cols as i64 || b >= rows as i64 {
-                continue;
-            }
-            let n = b as usize * cols + a as usize;
-            let fall = (h.data[c] - h.data[n]) / ((di * di + dj * dj) as f32).sqrt();
-            if fall > 0.0 && best.is_none_or(|b| fall > b.0) {
-                best = Some((fall, n as u32));
-            }
-        }
-        best.map(|b| b.1)
-    }).collect();
+    let down: Vec<Option<u32>> = d.receiver.iter().map(|r| (*r != NO_RECEIVER).then_some(*r)).collect();
     let mut fed = vec![false; cols * rows];
     for c in 0..cols * rows {
         if channel(c) {
@@ -464,38 +616,85 @@ pub fn simplify(line: &[[f32; 2]], tolerance: f32) -> Vec<[f32; 2]> {
 
 /// Metres from every cell to the nearest seed, with steps along rows, columns and diagonals.
 pub fn distance_field(seeds: &[bool], cols: usize, rows: usize, cell: f32) -> Vec<f32> {
-    let mut d: Vec<f32> = seeds.iter().map(|s| if *s { 0.0 } else { f32::MAX }).collect();
-    if !seeds.iter().any(|s| *s) {
-        return d;
+    let values: Vec<f32> = seeds.iter().map(|s| if *s { 0.0 } else { f32::NAN }).collect();
+    nearest_seed(&values, cols, rows, cell).0
+}
+
+/// The mean of the square of `2 r + 1` cells round each cell, the square cut short at the
+/// edges of the map. It takes the same time whatever `r` is.
+pub fn box_blur(v: &[f32], cols: usize, rows: usize, r: usize) -> Vec<f32> {
+    if r == 0 || cols == 0 || rows == 0 {
+        return v.to_vec();
+    }
+    let across = blur_rows(v, cols, r);
+    let down = blur_rows(&transpose(&across, cols, rows), rows, r);
+    transpose(&down, rows, cols)
+}
+
+fn blur_rows(v: &[f32], cols: usize, r: usize) -> Vec<f32> {
+    let mut out = vec![0.0f32; v.len()];
+    out.par_chunks_mut(cols).zip(v.par_chunks(cols)).for_each(|(o, row)| {
+        let mut sum = Vec::with_capacity(cols + 1);
+        sum.push(0.0f64);
+        for x in row {
+            sum.push(sum[sum.len() - 1] + *x as f64);
+        }
+        for (i, o) in o.iter_mut().enumerate() {
+            let (a, b) = (i.saturating_sub(r), (i + r).min(cols - 1));
+            *o = ((sum[b + 1] - sum[a]) / (b - a + 1) as f64) as f32;
+        }
+    });
+    out
+}
+
+fn transpose(v: &[f32], cols: usize, rows: usize) -> Vec<f32> {
+    let mut out = vec![0.0f32; v.len()];
+    out.par_chunks_mut(rows).enumerate().for_each(|(i, col)| {
+        for (j, o) in col.iter_mut().enumerate() {
+            *o = v[j * cols + i];
+        }
+    });
+    out
+}
+
+/// [`distance_field`] from the cells whose value is not NaN, with the value of the seed
+/// nearest to each cell (NaN where there is no seed at all).
+pub fn nearest_seed(values: &[f32], cols: usize, rows: usize, cell: f32) -> (Vec<f32>, Vec<f32>) {
+    let mut d: Vec<f32> = values.iter().map(|s| if s.is_nan() { f32::MAX } else { 0.0 }).collect();
+    let mut v = values.to_vec();
+    if !values.iter().any(|s| !s.is_nan()) {
+        return (d, v);
     }
     let (a, b) = (cell, cell * std::f32::consts::SQRT_2);
+    let take = |d: &mut [f32], v: &mut [f32], c: usize, n: usize, step: f32| {
+        if d[n] + step < d[c] {
+            d[c] = d[n] + step;
+            v[c] = v[n];
+        }
+    };
     for j in 0..rows {
         for i in 0..cols {
             let c = j * cols + i;
-            let mut v = d[c];
-            if i > 0 { v = v.min(d[c - 1] + a); }
+            if i > 0 { take(&mut d, &mut v, c, c - 1, a); }
             if j > 0 {
-                v = v.min(d[c - cols] + a);
-                if i > 0 { v = v.min(d[c - cols - 1] + b); }
-                if i + 1 < cols { v = v.min(d[c - cols + 1] + b); }
+                take(&mut d, &mut v, c, c - cols, a);
+                if i > 0 { take(&mut d, &mut v, c, c - cols - 1, b); }
+                if i + 1 < cols { take(&mut d, &mut v, c, c - cols + 1, b); }
             }
-            d[c] = v;
         }
     }
     for j in (0..rows).rev() {
         for i in (0..cols).rev() {
             let c = j * cols + i;
-            let mut v = d[c];
-            if i + 1 < cols { v = v.min(d[c + 1] + a); }
+            if i + 1 < cols { take(&mut d, &mut v, c, c + 1, a); }
             if j + 1 < rows {
-                v = v.min(d[c + cols] + a);
-                if i + 1 < cols { v = v.min(d[c + cols + 1] + b); }
-                if i > 0 { v = v.min(d[c + cols - 1] + b); }
+                take(&mut d, &mut v, c, c + cols, a);
+                if i + 1 < cols { take(&mut d, &mut v, c, c + cols + 1, b); }
+                if i > 0 { take(&mut d, &mut v, c, c + cols - 1, b); }
             }
-            d[c] = v;
         }
     }
-    d
+    (d, v)
 }
 
 /// What a place must be for a rule to hold there or a brush to paint there. Each is a range,
@@ -739,6 +938,77 @@ mod tests {
         assert!((m.road_dist_at(50.0, 140.0) - 40.0).abs() < 6.0);
         assert!(m.water_dist_at(200.0, 200.0) < 1.0);
         assert!(m.water_dist_at(100.0, 200.0) > 80.0);
+    }
+
+    /// Noisy hills with hollows, 300 cells a side.
+    fn hills() -> Heightmap {
+        let mut h = Heightmap::new(300, 300, 5.0, 0.0);
+        let n = crate::noise::Perlin::new(7);
+        for j in 0..300 {
+            for i in 0..300 {
+                h.set(i, j, 40.0 + n.fbm(i as f32 / 80.0, j as f32 / 80.0, 6, 0.5, 2.0) * 120.0);
+            }
+        }
+        h
+    }
+
+    #[test]
+    fn water_from_every_cell_leaves_the_map() {
+        let h = hills();
+        let d = Drainage::new(&h, 10.0);
+        let n = h.data.len();
+        // Every cell comes before the one below it, so following the way down always ends.
+        let mut place = vec![0usize; n];
+        for (k, c) in d.order.iter().enumerate() {
+            place[*c as usize] = k;
+        }
+        for c in 0..n {
+            let r = d.receiver[c];
+            if r != NO_RECEIVER {
+                assert!(place[c] < place[r as usize]);
+                assert!(d.filled.data[r as usize] < d.filled.data[c]);
+            }
+        }
+        // Without a way down a cell lies on the edge of the map or under the sea.
+        let (cols, rows) = (h.cols, h.rows);
+        for c in 0..n {
+            let (i, j) = (c % cols, c / cols);
+            if d.receiver[c] == NO_RECEIVER {
+                assert!(i == 0 || j == 0 || i + 1 == cols || j + 1 == rows || h.data[c] < 10.0, "a hollow at {i} {j}");
+            }
+        }
+        // The water of the whole map passes through the cells where it leaves.
+        let area = d.area(None);
+        let out: f32 = (0..n).filter(|c| d.receiver[*c] == NO_RECEIVER).map(|c| area[c]).sum();
+        assert!((out - n as f32).abs() < 1.0, "{out}");
+    }
+
+    #[test]
+    fn a_hollow_gets_a_way_out_instead_of_a_lake() {
+        let h = hills();
+        let cut = breached(&h, 10.0, None);
+        // Nothing is raised, and the sea stays as it is.
+        assert!(cut.data.iter().zip(&h.data).all(|(c, o)| c <= o));
+        assert!(cut.data.iter().zip(&h.data).filter(|(_, o)| **o < 10.0).all(|(c, o)| c == o));
+        // Filling finds nothing left to fill.
+        let filled = drained(&cut, 10.0);
+        let lakes = filled.data.iter().zip(&cut.data).filter(|(f, c)| **f - **c > 0.01).count();
+        assert_eq!(lakes, 0);
+        // The hills had hollows to begin with.
+        assert!(drained(&h, 10.0).data.iter().zip(&h.data).any(|(f, c)| f - c > 1.0));
+    }
+
+    #[test]
+    fn water_also_leaves_where_it_is_let_out() {
+        let w = valley();
+        // A ring round the middle lets the water out, so none comes down from the north.
+        let (cols, rows) = (w.height.cols, w.height.rows);
+        let outlets: Vec<bool> = (0..cols * rows).map(|c| c / cols == 40).collect();
+        let cut = Drainage::with_outlets(&w.height, -100.0, Some(&outlets)).area(None);
+        let whole = Drainage::new(&w.height, -100.0).area(None);
+        let k = 10 * cols + 32;
+        assert!(cut[k] <= 40.0 * cols as f32 && whole[k] > 50.0 * cols as f32, "{} {}", cut[k], whole[k]);
+        assert!(rows > 40);
     }
 
     #[test]

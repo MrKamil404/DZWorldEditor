@@ -780,6 +780,8 @@ pub enum GeneratorKind {
     Cableway(crate::infra::CablewayGen),
     /// Divides the map between biomes: their ground, forests, rocks and satellite image.
     Biomes(Box<crate::biomes::BiomeGen>),
+    /// Land shaped by uplift and rivers: see [`crate::landform`].
+    Landform(Box<crate::landform::LandformGen>),
 }
 
 /// What a generator needs to be pointed at.
@@ -806,7 +808,7 @@ impl GeneratorKind {
             GeneratorKind::Fence(_) | GeneratorKind::PowerLine(_) | GeneratorKind::River(_) | GeneratorKind::Line(_) | GeneratorKind::LineTerrain(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::Underground(_) | GeneratorKind::Cableway(_) => TargetKind::Line,
             GeneratorKind::Remove(_) => TargetKind::Any,
             // Terrain generators work on the whole map or inside shapes, fading out at their edge.
-            GeneratorKind::Terrain(_) | GeneratorKind::Erosion(_) | GeneratorKind::ThermalErosion { .. } | GeneratorKind::Terraces { .. } => TargetKind::Area,
+            GeneratorKind::Terrain(_) | GeneratorKind::Erosion(_) | GeneratorKind::ThermalErosion { .. } | GeneratorKind::Terraces { .. } | GeneratorKind::Landform(_) => TargetKind::Area,
         }
     }
     /// The generator places nothing and only changes the ground or its surfaces, which a map of
@@ -820,6 +822,7 @@ impl GeneratorKind {
                 | GeneratorKind::Erosion(_)
                 | GeneratorKind::ThermalErosion { .. }
                 | GeneratorKind::Terraces { .. }
+                | GeneratorKind::Landform(_)
         )
     }
     /// Variants added after 0.6.1. Whatever is saved keeps them in a `newer_generators` field
@@ -832,6 +835,7 @@ impl GeneratorKind {
                 | GeneratorKind::Underground(_)
                 | GeneratorKind::Cableway(_)
                 | GeneratorKind::Biomes(_)
+                | GeneratorKind::Landform(_)
         )
     }
     /// Variants of 0.4.4 to 0.6.1 that projects keep in `extra_generators`.
@@ -894,6 +898,7 @@ impl GeneratorKind {
             GeneratorKind::Underground(_) => "Underground passage",
             GeneratorKind::Cableway(_) => "Cableway and ski lift",
             GeneratorKind::Biomes(_) => "Biomes",
+            GeneratorKind::Landform(_) => "Realistic terrain",
         }
     }
 }
@@ -1884,6 +1889,7 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(50, "Underground bunker", GeneratorKind::Underground(crate::underground::UndergroundGen::bunker())),
         make(51, "Cableway and ski lift", GeneratorKind::Cableway(Default::default())),
         make(52, "Biomes", GeneratorKind::Biomes(Default::default())),
+        make(53, "Realistic terrain", GeneratorKind::Landform(Default::default())),
     ]
 }
 
@@ -2632,8 +2638,8 @@ mod tests {
     #[test]
     fn built_ins_cover_every_kind() {
         let names: Vec<&str> = built_in_generators().iter().map(|g| g.kind.type_name()).collect();
-        assert_eq!(names.len(), 52);
-        assert!(names.contains(&"Biomes"));
+        assert_eq!(names.len(), 53);
+        assert!(names.contains(&"Biomes") && names.contains(&"Realistic terrain"));
         assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings") && names.contains(&"Underground passage") && names.contains(&"Cableway and ski lift"));
     }
 

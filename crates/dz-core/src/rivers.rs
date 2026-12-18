@@ -508,9 +508,10 @@ pub fn find(h: &Heightmap, sea: f32, areas: &[Vec<[f32; 2]>], f: &CourseFind) ->
 /// [`find`] keeping the stretches where `keep` holds.
 pub fn find_where(h: &Heightmap, sea: f32, f: &CourseFind, keep: impl Fn([f32; 2]) -> bool) -> Found {
     let grid = crate::analysis::downsample(h, crate::analysis::MAX_SIDE);
-    let wet = crate::analysis::wetness(&grid, sea);
+    let drainage = crate::analysis::Drainage::new(&grid, sea);
+    let wet = crate::analysis::wetness_of(&drainage, sea);
     // A river that reaches neither the sea nor another river is left out.
-    let raw = crate::analysis::water_courses_to_sea(&grid, &wet, sea, f.min_wetness, f.min_length, true);
+    let raw = crate::analysis::water_courses_of(&drainage, &wet, sea, f.min_wetness, f.min_length, true);
     let inside = |p: &[f32; 2]| keep(*p);
     let length = |l: &[[f32; 2]]| l.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum::<f32>();
     let smooth = crate::library::LineOptions { mode: crate::library::LineMode::Bezier, offset: 0.0 };

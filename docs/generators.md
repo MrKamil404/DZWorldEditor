@@ -100,7 +100,7 @@ the generator fills that polygon and leaves the rest of the map as it is.
 | Ponds and lakes | How many in a square kilometre, their length from and to, how many of them are large lakes, how much longer than wide they may be and how uneven the shore is. They go only where the ground under them slopes less than **Steepest ground °**, low places first, and keep **Distance m** from each other and from roads and buildings. The water is the model of the **Pond** generator and **Modify the terrain** digs the basin, so they reach the game on Build. Each biome sets how many ponds it has and the look of their water in **Edit the biome**: the Swamp has three times as many, the Desert almost none, and the cold biomes have ice. The satellite shows their water, and no tree or rock stands in them. **Bed and shore**, **Stones along the water** and **Reeds and bushes at the water** work as in the Pond generator |
 | Streams and rivers | Streams where water gathers on the terrain, found as the **River** generator finds them on an area (see below), with its water, bed and banks. Only streams that reach the sea or run into another stream that does are made. Each biome sets how wide its streams are in **Edit the biome**: 0 for none (the Desert has none), 2 twice as wide. In the cold biomes whose ponds are ice the streams are frozen too. No tree or rock stands in them |
 | Biomes | Which biomes there are and the share of each. **Edit the biome** changes its climate, surfaces, forests and stones |
-| Climate | Temperature at the sea, how much colder it gets higher up and on one side, how wet the map is. **Keep the shares** gives every biome its part of the land; without it only the climate decides |
+| Climate | Temperature at the sea, how much colder it gets higher up and on one side, how wet the map is. **Rain shadow** shares out the rain by the wind (**Wind from °**) and the hills: slopes facing the wind are wetter, the land behind the ranges drier; 0 gives even rain. **Keep the shares** gives every biome its part of the land; without it only the climate decides |
 | Regions and borders | Size of the regions, the smallest one, and how wide, ragged and patchy the borders are. A stray patch of one biome in another that would bring more surfaces to a texture tile than the game allows goes to the biome round it, whole, so the limit does not cut it along the edge of the tile. Patches larger than the smallest region, and shapes you gave a biome, stay |
 | Forests, rocks | How much forest and how many rocks, size of woods and clearings, bushes along the edge. Under each tree the mask gets the surface you chose for its model in the asset browser, else the **Ground under the trees** of its forest, which fits the climate of the biome (snowy forest floor in winter, the birch floor of Sakhal). The floor under trees is kept first when a tile has more surfaces than the game allows, so the satellite draws the forest there too. A forest without ground under the trees gets only the surfaces you chose |
 | What is there already | Distance from roads, buildings and other objects. Your own trees and rocks stay; **Replace the trees and bushes there** and **Replace the rocks there** take them away until the generator is deleted |
@@ -129,6 +129,65 @@ Good to know:
   for the whole map.
 * On a map of the game only the forests and rocks are made.
 
+## Realistic terrain (experimental)
+
+Shown with **Edit > Settings > General > Show experimental features**.
+
+The **Realistic terrain** generator shapes the ground the way the Earth does. Rock is pushed up
+into ranges and rivers wear it down: water gathers, runs downhill and cuts deeper the more of it
+there is, so the valleys branch like a tree and every ridge falls evenly to the valley floors. It
+is in **Built-in > Generators > Terrain**. Drop it on the map for the whole map, or on a polygon:
+then only the inside changes and the result fades into the terrain round it over **Edge blend in
+a shape**.
+
+**Steps.** The generator works through a list of steps from the top. Each one can be switched off,
+moved up or down, deleted, and has its own settings. **Add a step** puts a new one in its usual
+place. Smooth, Height curve, Sharpen ridges, Terraces, Scree and Detail work at the full
+resolution of the map, so they always come after the other steps, in their order in the list. **Preset** takes the steps of a ready mix:
+Young mountains, Old worn hills, Plateau with gorges, Coastal hills or Rolling lowland.
+
+| Step | What it does |
+| --- | --- |
+| Base ground | Starts from the terrain there now, or, with **Start from a new shape**, from a shape of the **Terrain shape** generator. Small bumps give the water its first ways |
+| Coastline | A line of a shape layer is a coast: the land lies on its left as it was drawn and the sea on its right (**Land on the right of the line** turns that round). The line does not have to reach the edges of the map; it is carried on straight past its ends. A polygon is an island, and holes in it are lakes and bays. **Ragged coast m** makes bays and points along the drawn line, **Shore width m** and **Cliffs** set how the land rises from the water, **Sea depth m** and **Shelf width m** how the sea floor falls away. **Draw a coast** and **Draw an island** open the Shapes tab on the layer (made first when there is none) with the line or the polygon tool |
+| Uplift | Raises ranges: along the ridge lines and inside the areas of a shape layer, where the uplift map is painted, or from noise. The land also rises away from the sea, so the rivers find their way out |
+| River erosion | Rivers cut branching valleys. **Keeps rising** gives young, sharp ranges; **Rock layers** make benches and cliffs; **Soil creep** rounds the ridges meanwhile |
+| Warp | Pushes the shapes about with noise, so ranges and coasts look less regular |
+| Slopes | Soil creeps down and rounds the hills, as in old ranges |
+| Valley floors | Big rivers lay down flat floors that widen downstream |
+| Smooth | Smooths the ground everywhere, or only in the valleys or only on the ridges |
+| Height curve | Above 0 flatter lowlands and steeper peaks, below 0 rounder, higher hills. The sea and the highest point stay |
+| Sharpen ridges | Makes the crests of the ridges higher and sharper |
+| Terraces | Steps and ledges of harder rock on the slopes |
+| Scree | Slopes steeper than a limit slide down into scree |
+| Detail | Fine gullies of droplet erosion, scree on steep slopes and fine roughness, at the full resolution of the map. It always comes last |
+
+**Ridges and areas.** Choose a shape layer: its lines are ridges and its polygons are areas that
+rise. A line with heights at its points rises to those heights.
+
+**Painted uplift.** **Paint the uplift** paints on the map where the ground rises; hold Ctrl to
+take it away and press Esc to stop. The brush size and strength change with the same keys and
+wheel as the other brushes, and each stroke is one step to undo.
+
+**Preview.** While the generator is chosen, a small picture in its Details shows the valleys
+worked out on a coarse grid, with the streams in blue. It follows every change after a moment.
+**Generate** makes the full result, in some seconds on the default grid. **Grid of the valleys**
+sets how fine the valleys are worked out; each finer grid takes about four times longer.
+
+**With the Biomes generator.** The valleys are found with the same code as the streams of the
+Biomes and River generators, so their streams run in the valleys cut here. **Run the biomes again
+after the terrain** runs the Biomes generators of the project once the terrain is made. **Climate
+of** can follow the climate of a Biomes generator: with a **Rain shadow**, slopes facing the wind
+get more rain and their valleys are cut deeper, and the same rain makes them greener in the biomes.
+
+Good to know:
+
+* Running it again starts from the terrain it started from last time, as long as what it made is
+  still there, so runs do not pile up. Once you sculpt or run another terrain generator, the next
+  run starts from the terrain as it is then.
+* One undo takes a whole run back.
+* The result is the heightmap of the map, so Build takes it into the game like any other terrain.
+
 Some generators with their settings in the Details, as they stand on a real map:
 
 ![A Wrecks and road decals generator: places per km, jams, crashes and the lane they stand in](screenshots/gen-wrecks.jpg)
@@ -145,7 +204,7 @@ Some generators with their settings in the Details, as they stand on a real map:
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchard and vineyard rows, tree alleys, area and line scatter |
 | Water | Rivers and streams with water of their own, along your line or found on the terrain, with bridges and fords where they cross roads, shaped to the bed, with gravel, grass, stones and reeds on the banks, packed into the map on Build (or the game's straight and bend models, as before), ponds and lakes that dig their own basins, wetlands and marshes |
 | Settlements and lines | Settlement, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
-| Terrain | Terrain shape (including volcanic island, fjords, sand desert and karst), hydraulic and thermal erosion, terraces, terrain along a line |
+| Terrain | Realistic terrain (experimental, see above), terrain shape (including volcanic island, fjords, sand desert and karst), hydraulic and thermal erosion, terraces, terrain along a line |
 | Surfaces and clean-up | Rule-based surface painting (with biome presets), removing objects by category or name |
 | Landscape | Coast, cliffs and rocks, fields, wetland and marsh |
 | Along roads | Road verges with bushes and signs, railway surroundings, wrecks and road decals, road damage zones, roadblocks and checkpoints, tree alleys, objects on bends (guardrails), tourist trails |

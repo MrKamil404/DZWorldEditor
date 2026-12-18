@@ -29,6 +29,11 @@
   "pl": "(różne)",
   "ru": "(разные)"
  },
+ "0 a gentle shore, 1 cliffs straight out of the water.": {
+  "de": "0 ein sanftes Ufer, 1 Klippen direkt aus dem Wasser.",
+  "pl": "0 łagodny brzeg, 1 klify wprost z wody.",
+  "ru": "0 — пологий берег, 1 — обрывы прямо из воды."
+ },
  "0 keeps the colour chosen for each surface, 1 takes the colour of its texture. The textures of the game are dark and brown, so a little is enough.": {
   "de": "0 behält die für jede Oberfläche gewählte Farbe, 1 nimmt die Farbe ihrer Textur. Die Texturen des Spiels sind dunkel und braun, daher genügt wenig.",
   "pl": "0 zostawia kolor wybrany dla powierzchni, 1 bierze kolor jej tekstury. Tekstury gry są ciemne i brązowe, więc wystarczy trochę.",
@@ -254,6 +259,11 @@
   "pl": "Warstwa śniegu na dachach, parapetach i gzymsach budynków i innych obiektów, które już stoją na mapie, zrobiona z modelu każdego z nich. Tam, gdzie nad czymś jest dach, wiata albo inny obiekt, śniegu nie ma; drzewa i krzaki są pomijane. Każdy rodzaj obiektu dostaje jeden model śniegu, pakowany z mapą przy Build.",
   "ru": "Слой снега на крышах, подоконниках и карнизах зданий и других объектов, которые уже стоят на карте, сделанный по модели каждого из них. Там, где над объектом есть крыша, навес или другой объект, снега нет; деревья и кусты пропускаются. Каждый вид объекта получает одну модель снега, которая упаковывается с картой при Build."
  },
+ "A line of this layer is a coast: the land lies on one side of it and the sea on the other, even when it stops short of the edges of the map. A polygon is an island, and holes in it are lakes and bays.": {
+  "de": "Eine Linie dieser Ebene ist eine Küste: Das Land liegt auf einer Seite, das Meer auf der anderen, auch wenn sie vor dem Kartenrand endet. Ein Polygon ist eine Insel, Löcher darin sind Seen und Buchten.",
+  "pl": "Linia tej warstwy to wybrzeże: ląd leży po jednej jej stronie, a morze po drugiej, nawet gdy linia nie dochodzi do krawędzi mapy. Wielokąt to wyspa, a otwory w nim to jeziora i zatoki.",
+  "ru": "Линия этого слоя — побережье: суша по одну её сторону, море по другую, даже если линия не доходит до края карты. Полигон — остров, дыры в нём — озёра и бухты."
+ },
  "A list of objects Terrain Builder imports.": {
   "de": "Eine Objektliste, die Terrain Builder importiert.",
   "pl": "Lista obiektów do importu w Terrain Builderze.",
@@ -313,6 +323,11 @@
   "de": "Eine Qualitätsstufe stellt alles darunter ein; jede Änderung macht daraus Benutzerdefiniert.",
   "pl": "Jakość ustawia wszystko poniżej; zmiana czegokolwiek przełącza na Własne.",
   "ru": "Качество задаёт всё ниже; изменение любого из этих параметров делает его «Своим»."
+ },
+ "A quick preview of the valleys on a coarse grid. Run the generator for the full result.": {
+  "de": "Eine schnelle Vorschau der Täler auf einem groben Raster. Starte den Generator für das volle Ergebnis.",
+  "pl": "Szybki podgląd dolin na rzadszej siatce. Uruchom generator, aby zobaczyć pełny wynik.",
+  "ru": "Быстрый предпросмотр долин на грубой сетке. Запустите генератор для полного результата."
  },
  "A ready _nopx texture, or an image of one": {
   "de": "Eine fertige _nopx-Textur oder ein Bild davon",
@@ -414,10 +429,25 @@
   "pl": "Mniej więcej połowa kopii jest odwrócona, więc wzdłuż muru lub płotu widać obie jego strony.",
   "ru": "Примерно половина копий повёрнута в другую сторону, чтобы вдоль стены или забора были видны обе стороны."
  },
+ "About how wide a range is.": {
+  "de": "Ungefähr, wie breit ein Gebirgszug ist.",
+  "pl": "Mniej więcej, jak szerokie jest pasmo.",
+  "ru": "Примерная ширина хребта."
+ },
+ "About how wide the ridges are whose crests are sharpened.": {
+  "de": "Ungefähr, wie breit die Kämme sind, deren Grate geschärft werden.",
+  "pl": "Mniej więcej, jak szerokie są grzbiety, których granie są wyostrzane.",
+  "ru": "Примерная ширина хребтов, гребни которых заостряются."
+ },
  "About {0} tiles to download.": {
   "de": "Etwa {0} Kacheln zum Herunterladen.",
   "pl": "Około {0} kafelków do pobrania.",
   "ru": "Нужно скачать около {0} тайлов."
+ },
+ "Above 0 flatter lowlands and steeper peaks, below 0 rounder, higher hills. The sea and the highest point stay.": {
+  "de": "Über 0 flachere Niederungen und steilere Gipfel, unter 0 rundere, höhere Hügel. Das Meer und der höchste Punkt bleiben.",
+  "pl": "Powyżej 0 płaskie niziny i strome szczyty, poniżej 0 okrąglejsze, wyższe wzgórza. Morze i najwyższy punkt zostają.",
+  "ru": "Больше 0 — плоские низины и крутые вершины, меньше 0 — более округлые и высокие холмы. Море и высшая точка остаются."
  },
  "Adapt a mission of another map...": {
   "de": "Mission einer anderen Karte anpassen...",
@@ -448,6 +478,11 @@
   "de": "Szene von der Kamera hinzufügen",
   "pl": "Dodaj scenę z kamery",
   "ru": "Добавить сцену с камеры"
+ },
+ "Add a step": {
+  "de": "Schritt hinzufügen",
+  "pl": "Dodaj krok",
+  "ru": "Добавить шаг"
  },
  "Add and remove": {
   "de": "Hinzufügen und entfernen",
@@ -829,6 +864,11 @@
   "pl": "Okluzja otoczenia",
   "ru": "Затенение окружения (AO)"
  },
+ "Amount": {
+  "de": "Menge",
+  "pl": "Ilość",
+  "ru": "Количество"
+ },
  "An empty map at one height.": {
   "de": "Eine leere Karte auf einer Höhe.",
   "pl": "Pusta mapa na jednej wysokości.",
@@ -878,6 +918,11 @@
   "de": "Eine andere Ebene hat diese Farbe",
   "pl": "Inna warstwa ma ten kolor",
   "ru": "У другого слоя такой же цвет"
+ },
+ "Another seed": {
+  "de": "Anderer Seed",
+  "pl": "Inny seed",
+  "ru": "Другой сид"
  },
  "Another task is still running": {
   "de": "Eine andere Aufgabe läuft noch",
@@ -1189,6 +1234,11 @@
   "pl": "Budowanie baz",
   "ru": "Строительство баз"
  },
+ "Base ground": {
+  "de": "Ausgangsgelände",
+  "pl": "Teren wyjściowy",
+  "ru": "Исходный рельеф"
+ },
  "Base height": {
   "de": "Grundhöhe",
   "pl": "Wysokość bazowa",
@@ -1253,6 +1303,11 @@
   "de": "Bézierkurve",
   "pl": "Krzywa Beziera",
   "ru": "Кривая Безье"
+ },
+ "Big rivers lay down flat valley floors.": {
+  "de": "Große Flüsse lagern flache Talböden ab.",
+  "pl": "Duże rzeki usypują płaskie dna dolin.",
+  "ru": "Крупные реки откладывают плоские днища долин."
  },
  "Bigger brush": {
   "de": "Größerer Pinsel",
@@ -1544,6 +1599,11 @@
   "pl": "Oparty na silnikach DayZForests i DayZ Road Studio.",
   "ru": "Создан на движках DayZForests и DayZ Road Studio."
  },
+ "Bumps up to about this size are smoothed away.": {
+  "de": "Unebenheiten bis etwa zu dieser Größe werden geglättet.",
+  "pl": "Nierówności mniej więcej do tej wielkości są wygładzane.",
+  "ru": "Неровности примерно до этого размера сглаживаются."
+ },
  "By kind of plant": {
   "de": "Nach Pflanzenart",
   "pl": "Według rodzaju rośliny",
@@ -1813,6 +1873,11 @@
   "de": "Ändert die Farben des ganzen Satellitenbildes oder eines Bereichs und lässt sich jederzeit ändern oder entfernen. Wähle eine Korrektur im Outliner, um sie zu ändern.",
   "pl": "Zmienia kolory całej satelitarki albo obszaru i można ją w każdej chwili zmienić lub usunąć. Wybierz korektę w konspekcie, aby ją zmienić.",
   "ru": "Изменяет цвета всего спутникового снимка или области; в любой момент можно изменить или убрать. Выберите коррекцию в аутлайнере, чтобы изменить её."
+ },
+ "Changes the heights along a curve: flat lowlands and steep peaks, or round, high hills.": {
+  "de": "Ändert die Höhen entlang einer Kurve: flache Niederungen und steile Gipfel oder runde, hohe Hügel.",
+  "pl": "Zmienia wysokości według krzywej: płaskie niziny i strome szczyty albo okrągłe, wysokie wzgórza.",
+  "ru": "Меняет высоты по кривой: плоские низины и крутые вершины или округлые высокие холмы."
  },
  "Changes: {0}": {
   "de": "Ändert: {0}",
@@ -2093,6 +2158,11 @@
   "de": "Flag in den ausgewählten Formen löschen",
   "pl": "Wyczyść flagę w zaznaczonych kształtach",
   "ru": "Снять флаг в выбранных фигурах"
+ },
+ "Clear the painted uplift": {
+  "de": "Gemalte Hebung löschen",
+  "pl": "Wyczyść namalowane wypiętrzenie",
+  "ru": "Очистить нарисованное поднятие"
  },
  "Clear the selection": {
   "de": "Auswahl aufheben",
@@ -2389,10 +2459,25 @@
   "pl": "Kliknięcia na mapie mierzą długości, różnicę wysokości i pole, które zamykają.",
   "ru": "Щелчки по карте измеряют длины, подъём вдоль них и замкнутую площадь."
  },
+ "Cliffs": {
+  "de": "Klippen",
+  "pl": "Klify",
+  "ru": "Обрывы"
+ },
  "Cliffs and rocks": {
   "de": "Klippen und Felsen",
   "pl": "Klify i skały",
   "ru": "Обрывы и скалы"
+ },
+ "Climate and rain": {
+  "de": "Klima und Regen",
+  "pl": "Klimat i opady",
+  "ru": "Климат и осадки"
+ },
+ "Climate of": {
+  "de": "Klima von",
+  "pl": "Klimat z",
+  "ru": "Климат из"
  },
  "Clone": {
   "de": "Klonen",
@@ -2443,6 +2528,16 @@
   "de": "Küste",
   "pl": "Wybrzeże",
   "ru": "Побережье"
+ },
+ "Coastal hills": {
+  "de": "Küstenhügel",
+  "pl": "Wzgórza nadmorskie",
+  "ru": "Прибрежные холмы"
+ },
+ "Coastline": {
+  "de": "Küstenlinie",
+  "pl": "Linia brzegowa",
+  "ru": "Береговая линия"
  },
  "Collapse all": {
   "de": "Alle einklappen",
@@ -2753,6 +2848,11 @@
   "de": "Strömung in die andere Richtung",
   "pl": "Nurt w przeciwną stronę",
   "ru": "Течение в другую сторону"
+ },
+ "Curve": {
+  "de": "Kurve",
+  "pl": "Krzywa",
+  "ru": "Кривая"
  },
  "Curve to the other side": {
   "de": "Kurve zur anderen Seite",
@@ -3294,10 +3394,30 @@
   "pl": "Rysowanie",
   "ru": "Рисование"
  },
+ "Draw a coast": {
+  "de": "Küste zeichnen",
+  "pl": "Narysuj wybrzeże",
+  "ru": "Нарисовать побережье"
+ },
+ "Draw an island": {
+  "de": "Insel zeichnen",
+  "pl": "Narysuj wyspę",
+  "ru": "Нарисовать остров"
+ },
  "Draw an outline round what to select.": {
   "de": "Zeichne einen Umriss um das, was ausgewählt werden soll.",
   "pl": "Narysuj obrys wokół tego, co chcesz zaznaczyć.",
   "ru": "Обведите то, что нужно выделить."
+ },
+ "Draw the coast as a line. The land lies on its left as you draw it; the Coastline step can turn that round.": {
+  "de": "Zeichne die Küste als Linie. Das Land liegt in Zeichenrichtung links davon; der Schritt Küstenlinie kann das umdrehen.",
+  "pl": "Narysuj wybrzeże jako linię. Ląd leży po jej lewej stronie w kierunku rysowania; krok Linia brzegowa może to odwrócić.",
+  "ru": "Нарисуйте побережье линией. Суша лежит слева по направлению рисования; шаг «Береговая линия» может это поменять."
+ },
+ "Draw the land as polygons: an island each, or a coast reaching past the edge of the map.": {
+  "de": "Zeichne das Land als Polygone: jedes eine Insel oder eine Küste, die über den Kartenrand hinausreicht.",
+  "pl": "Narysuj ląd jako wielokąty: każdy to wyspa albo wybrzeże sięgające poza krawędź mapy.",
+  "ru": "Нарисуйте сушу полигонами: каждый — остров или берег, выходящий за край карты."
  },
  "Draw the road": {
   "de": "Straße zeichnen",
@@ -3363,6 +3483,11 @@
   "de": "Tropfen",
   "pl": "Krople",
   "ru": "Капли"
+ },
+ "Drops of the droplet erosion, which wear fine gullies at the full resolution of the map.": {
+  "de": "Tropfen der Tropfenerosion, die feine Rinnen in voller Auflösung der Karte auswaschen.",
+  "pl": "Krople erozji kroplowej, które żłobią drobne żleby w pełnej rozdzielczości mapy.",
+  "ru": "Капли капельной эрозии, которые вымывают мелкие промоины в полном разрешении карты."
  },
  "Dry grass": {
   "de": "Trockenes Gras",
@@ -4119,6 +4244,16 @@
   "pl": "Znajduje tyle kolorów, ile najlepiej opisuje obraz, każdy z powierzchnią o najbliższym kolorze.",
   "ru": "Находит столько цветов, лучше всего представляющих изображение, каждый с поверхностью ближайшего цвета."
  },
+ "Fine gullies, scree and roughness at the full resolution of the map.": {
+  "de": "Feine Rinnen, Geröll und Unebenheiten in voller Auflösung der Karte.",
+  "pl": "Drobne żleby, piargi i nierówności w pełnej rozdzielczości mapy.",
+  "ru": "Мелкие промоины, осыпи и неровности в полном разрешении карты."
+ },
+ "Fine roughness m": {
+  "de": "Feine Unebenheit m",
+  "pl": "Drobne nierówności m",
+  "ru": "Мелкие неровности, м"
+ },
  "Finish the road": {
   "de": "Straße abschließen",
   "pl": "Zakończ drogę",
@@ -4229,6 +4364,11 @@
   "pl": "Płaski teren",
   "ru": "Ровная земля"
  },
+ "Flatness": {
+  "de": "Flachheit",
+  "pl": "Płaskość",
+  "ru": "Плоскость"
+ },
  "Flatten": {
   "de": "Einebnen",
   "pl": "Wyrównaj",
@@ -4313,6 +4453,16 @@
   "de": "Der 3D-Kamera folgen",
   "pl": "Podążaj za kamerą 3D",
   "ru": "Следовать за 3D-камерой"
+ },
+ "Follow the climate of a Biomes generator, so the rain that cuts the valleys is the rain the biomes grow with.": {
+  "de": "Folgt dem Klima eines Biom-Generators, damit der Regen, der die Täler schneidet, derselbe ist, mit dem die Biome wachsen.",
+  "pl": "Użyj klimatu generatora biomów, aby deszcz, który rzeźbi doliny, był tym samym, z którego rosną biomy.",
+  "ru": "Использовать климат генератора биомов, чтобы дождь, прорезающий долины, был тем же, от которого растут биомы."
+ },
+ "Follow the ridges and areas": {
+  "de": "Kämmen und Flächen folgen",
+  "pl": "Podążaj za grzbietami i obszarami",
+  "ru": "Следовать гребням и областям"
  },
  "Follow the slope": {
   "de": "Der Neigung folgen",
@@ -4423,6 +4573,11 @@
   "de": "Reibung",
   "pl": "Tarcie",
   "ru": "Трение"
+ },
+ "From a catchment of km²": {
+  "de": "Ab Einzugsgebiet km²",
+  "pl": "Od zlewni km²",
+  "ru": "От водосбора, км²"
  },
  "From a file...": {
   "de": "Aus einer Datei...",
@@ -4714,6 +4869,11 @@
   "pl": "Zielony",
   "ru": "Зелёный"
  },
+ "Grid of the valleys": {
+  "de": "Raster der Täler",
+  "pl": "Siatka dolin",
+  "ru": "Сетка долин"
+ },
  "Grid square {0} {1}": {
   "de": "Rasterfeld {0} {1}",
   "pl": "Kratka {0} {1}",
@@ -4819,6 +4979,11 @@
   "pl": "Połowa szerokości drogi m",
   "ru": "Половина ширины дороги, м"
  },
+ "Half the width of the floor where it begins. It widens downstream.": {
+  "de": "Die halbe Breite des Bodens, wo er beginnt. Flussabwärts wird er breiter.",
+  "pl": "Połowa szerokości dna tam, gdzie się zaczyna. W dół rzeki się poszerza.",
+  "ru": "Половина ширины днища в его начале. Вниз по течению оно расширяется."
+ },
  "Hard mask pixels": {
   "de": "Harte Maskenpixel",
   "pl": "Ostre piksele maski",
@@ -4844,6 +5009,11 @@
   "pl": "Wysokość",
   "ru": "Высота"
  },
+ "Height curve": {
+  "de": "Höhenkurve",
+  "pl": "Krzywa wysokości",
+  "ru": "Кривая высот"
+ },
  "Height m": {
   "de": "Höhe m",
   "pl": "Wysokość m",
@@ -4853,6 +5023,11 @@
   "de": "Höhenkarte (heller ist höher) - abbrechen für keine",
   "pl": "Mapa wysokości (jaśniej = wyżej) - anuluj, by pominąć",
   "ru": "Карта высот (светлее — выше) — отмените, если нет"
+ },
+ "Height of small bumps over the whole ground.": {
+  "de": "Höhe kleiner Unebenheiten auf dem ganzen Gelände.",
+  "pl": "Wysokość drobnych nierówności na całym terenie.",
+  "ru": "Высота мелких неровностей по всему рельефу."
  },
  "Height of the driving surface above sea level. The road on both banks rises or falls to it.": {
   "de": "Höhe der Fahrbahn über dem Meeresspiegel. Die Straße an beiden Ufern steigt oder fällt zu ihr.",
@@ -4994,6 +5169,11 @@
   "pl": "Jak głęboki z bliska wydaje się relief z kanału alfa tekstur powierzchni; 0 zostawia je płaskie.",
   "ru": "Насколько глубоко выглядит вблизи рельеф из альфа-канала текстур поверхностей; 0 оставляет их плоскими."
  },
+ "How deep the sea gets off the coast.": {
+  "de": "Wie tief das Meer vor der Küste wird.",
+  "pl": "Jak głębokie staje się morze przy wybrzeżu.",
+  "ru": "Насколько глубоким становится море у берега."
+ },
  "How far beyond a polygon, or to each side of a line.": {
   "de": "Wie weit über ein Polygon hinaus oder zu jeder Seite einer Linie.",
   "pl": "Jak daleko poza wielokątem albo po każdej stronie linii.",
@@ -5004,10 +5184,25 @@
   "pl": "Jak daleko od kamery rysowane są punkty misji w widoku 3D. Mniejsze wartości utrzymują płynność, gdy misja ma setki punktów.",
   "ru": "Как далеко от камеры рисуются точки миссии в 3D-виде. Меньшие значения сохраняют плавность, когда в миссии сотни точек."
  },
+ "How far out from the coast the sea reaches its depth.": {
+  "de": "Wie weit von der Küste das Meer seine Tiefe erreicht.",
+  "pl": "Jak daleko od brzegu morze osiąga swoją głębokość.",
+  "ru": "Как далеко от берега море достигает своей глубины."
+ },
  "How far the baked objects fade into the satellite image under them.": {
   "de": "Wie stark die eingebrannten Objekte in das Satellitenbild darunter übergehen.",
   "pl": "Jak mocno wypalone obiekty wtapiają się w satkę pod nimi.",
   "ru": "Насколько запечённые объекты растворяются в спутниковом снимке под ними."
+ },
+ "How far the coast wanders from the drawn line into bays and points.": {
+  "de": "Wie weit die Küste von der gezeichneten Linie in Buchten und Landspitzen abweicht.",
+  "pl": "Jak daleko brzeg odchodzi od narysowanej linii, tworząc zatoki i cyple.",
+  "ru": "Насколько берег отклоняется от нарисованной линии, образуя бухты и мысы."
+ },
+ "How far the ground is pushed about.": {
+  "de": "Wie weit das Gelände verschoben wird.",
+  "pl": "Jak daleko teren jest przesuwany.",
+  "ru": "Насколько далеко сдвигается рельеф."
  },
  "How far the ground lies below the ground round it: above 0 in hollows and valleys, below 0 on ridges and crests.": {
   "de": "Wie tief der Boden unter dem Boden ringsum liegt: über 0 in Senken und Tälern, unter 0 auf Kämmen und Graten.",
@@ -5019,6 +5214,16 @@
   "pl": "Jak daleko fala wbiega na brzeg i się cofa; MaxWave w grze to 0,25 m.",
   "ru": "Как далеко волна набегает на берег и обратно; MaxWave в игре — 0,25 м."
  },
+ "How flat the floor is.": {
+  "de": "Wie flach der Boden ist.",
+  "pl": "Jak płaskie jest dno.",
+  "ru": "Насколько плоское днище."
+ },
+ "How hard the rivers cut.": {
+  "de": "Wie stark die Flüsse einschneiden.",
+  "pl": "Jak mocno rzeki wcinają się w teren.",
+  "ru": "Насколько сильно врезаются реки."
+ },
  "How high the ground lies, in metres above 0.": {
   "de": "Wie hoch der Boden liegt, in Metern über 0.",
   "pl": "Jak wysoko leży grunt, w metrach nad 0.",
@@ -5029,25 +5234,90 @@
   "pl": "Jak wysoko wznosi się najwyższa część stempla; poniżej 0 odwraca go.",
   "ru": "Насколько поднимается самая высокая часть штампа; меньше 0 переворачивает его."
  },
+ "How high the ranges rise before the rivers wear them down.": {
+  "de": "Wie hoch die Gebirge aufsteigen, bevor die Flüsse sie abtragen.",
+  "pl": "Jak wysoko wznoszą się pasma, zanim rzeki je zetrą.",
+  "ru": "Насколько высоко поднимаются хребты, прежде чем реки их размоют."
+ },
  "How large the copy comes out against the source: to fit a picture of another resolution, or to make fields larger or smaller.": {
   "de": "Wie groß die Kopie gegenüber der Quelle wird: für ein Bild anderer Auflösung oder um Felder größer oder kleiner zu machen.",
   "pl": "Jak duża wychodzi kopia względem źródła: aby dopasować obraz o innej rozdzielczości albo powiększyć lub zmniejszyć pola.",
   "ru": "Насколько большой получается копия относительно источника: чтобы подогнать изображение другого разрешения или увеличить или уменьшить поля."
+ },
+ "How long the rivers work. Longer gives deeper valleys and takes longer.": {
+  "de": "Wie lange die Flüsse arbeiten. Länger gibt tiefere Täler und dauert länger.",
+  "pl": "Jak długo pracują rzeki. Dłużej daje głębsze doliny i trwa dłużej.",
+  "ru": "Как долго работают реки. Дольше — глубже долины, но и расчёт дольше."
  },
  "How many times the textures repeat in their uv space (aside and up of both stages)": {
   "de": "Wie oft sich die Texturen in ihrem UV-Raum wiederholen (aside und up beider Stages)",
   "pl": "Ile razy tekstury powtarzają się w swoim UV (aside i up obu stage'y)",
   "ru": "Сколько раз текстуры повторяются в своём uv-пространстве (поперёк и вверх для обеих стадий)"
  },
+ "How much harder and softer layers of rock differ. They make benches and cliffs.": {
+  "de": "Wie stark sich härtere und weichere Gesteinsschichten unterscheiden. Sie bilden Stufen und Klippen.",
+  "pl": "Jak bardzo różnią się twardsze i miększe warstwy skał. Tworzą półki i urwiska.",
+  "ru": "Насколько различаются твёрдые и мягкие слои породы. Они образуют уступы и обрывы."
+ },
+ "How much higher and sharper the crests get.": {
+  "de": "Wie viel höher und schärfer die Grate werden.",
+  "pl": "O ile wyższe i ostrzejsze stają się granie.",
+  "ru": "Насколько выше и острее становятся гребни."
+ },
+ "How much land drains into a river before it lays down a flat floor.": {
+  "de": "Wie viel Land in einen Fluss entwässern muss, bevor er einen flachen Boden ablagert.",
+  "pl": "Ile terenu musi spływać do rzeki, zanim usypie ona płaskie dno.",
+  "ru": "Сколько земли должно стекать в реку, прежде чем она отложит плоское днище."
+ },
+ "How much noise breaks up the ranges.": {
+  "de": "Wie stark Rauschen die Gebirgszüge aufbricht.",
+  "pl": "Jak bardzo szum rozbija pasma.",
+  "ru": "Насколько шум разбивает хребты."
+ },
  "How much of the light and dark pattern of the surface texture shows.": {
   "de": "Wie viel vom hellen und dunklen Muster der Oberflächentextur zu sehen ist.",
   "pl": "Ile widać jasnego i ciemnego wzoru tekstury powierzchni.",
   "ru": "Насколько виден светло-тёмный узор текстуры поверхности."
  },
+ "How much of the roughness goes.": {
+  "de": "Wie viel der Unebenheit verschwindet.",
+  "pl": "Jaka część nierówności znika.",
+  "ru": "Какая часть неровностей исчезает."
+ },
+ "How much of the steps is laid over the slopes.": {
+  "de": "Wie stark die Stufen über die Hänge gelegt werden.",
+  "pl": "Jak mocno stopnie są nakładane na stoki.",
+  "ru": "Насколько сильно ступени накладываются на склоны."
+ },
+ "How much of the terrain there now is replaced by the new shape.": {
+  "de": "Wie viel vom jetzigen Gelände durch die neue Form ersetzt wird.",
+  "pl": "Jaka część obecnego terenu zostanie zastąpiona nowym kształtem.",
+  "ru": "Какая часть текущего рельефа заменяется новой формой."
+ },
  "How much of the texture's own pattern shows over its average colour.": {
   "de": "Wie viel vom eigenen Muster der Textur über ihrer Durchschnittsfarbe zu sehen ist.",
   "pl": "Ile własnego wzoru tekstury widać na jej średnim kolorze.",
   "ru": "Насколько собственный узор текстуры виден поверх её среднего цвета."
+ },
+ "How much soil creeps down the slopes meanwhile, rounding the ridges.": {
+  "de": "Wie viel Boden dabei die Hänge hinabkriecht und die Kämme abrundet.",
+  "pl": "Jak dużo gleby osuwa się w tym czasie po stokach, zaokrąglając grzbiety.",
+  "ru": "Сколько почвы тем временем сползает по склонам, скругляя гребни."
+ },
+ "How much the ground keeps rising while it is worn: high for young, sharp ranges, low for worn ones.": {
+  "de": "Wie stark sich das Gelände weiter hebt, während es abgetragen wird: hoch für junge, scharfe Gebirge, niedrig für abgetragene.",
+  "pl": "Jak bardzo teren nadal się wznosi, gdy jest ścierany: dużo dla młodych, ostrych pasm, mało dla zniszczonych.",
+  "ru": "Насколько рельеф продолжает подниматься во время размыва: много для молодых острых хребтов, мало для размытых."
+ },
+ "How much the hills are rounded.": {
+  "de": "Wie stark die Hügel abgerundet werden.",
+  "pl": "Jak bardzo wzgórza są zaokrąglone.",
+  "ru": "Насколько скругляются холмы."
+ },
+ "How much the wind and the hills share out the rain: wet slopes facing the wind, dry land behind the ranges. 0 for even rain.": {
+  "de": "Wie stark Wind und Hügel den Regen verteilen: nasse Hänge zum Wind hin, trockenes Land hinter den Bergketten. 0 für gleichmäßigen Regen.",
+  "pl": "Jak mocno wiatr i wzgórza rozdzielają deszcz: mokre stoki od strony wiatru, sucha ziemia za grzbietami. 0 to równy deszcz.",
+  "ru": "Насколько ветер и холмы перераспределяют дождь: мокрые склоны с наветренной стороны, сухие земли за хребтами. 0 — равномерный дождь."
  },
  "How much water must gather for a course to start: higher gives fewer, larger ones.": {
   "de": "Wie viel Wasser sich sammeln muss, damit ein Lauf beginnt: höher ergibt weniger, größere.",
@@ -5374,6 +5644,11 @@
   "pl": "Zostaw moje",
   "ru": "Оставить моё"
  },
+ "Keep the height of the peaks": {
+  "de": "Höhe der Gipfel behalten",
+  "pl": "Zachowaj wysokość szczytów",
+  "ru": "Сохранить высоту вершин"
+ },
  "Keep the pieces already laid": {
   "de": "Gelegte Stücke behalten",
   "pl": "Zachowuj ułożone części",
@@ -5398,6 +5673,11 @@
   "de": "Legt eine Verknüpfung zu diesem Ordner in Meine Ordner ab.",
   "pl": "Zapisuje skrót do tego folderu w Moich folderach.",
   "ru": "Сохраняет ярлык этой папки в «Моих папках»."
+ },
+ "Keeps rising": {
+  "de": "Weitere Hebung",
+  "pl": "Dalsze wypiętrzanie",
+  "ru": "Продолжение поднятия"
  },
  "Keeps the economy of the mission and drops what was placed on the other map: spawns, zones, areas, map groups and area flags.": {
   "de": "Behält die Wirtschaft der Mission und verwirft, was auf der anderen Karte platziert war: Spawns, Zonen, Gebiete, Kartengruppen und Gebietsflags.",
@@ -5478,6 +5758,11 @@
   "de": "Geländeraster {0}, Zelle {1} m, {2} Kacheln pro Seite",
   "pl": "Siatka terenu {0}, komórka {1} m, kafli na bok: {2}",
   "ru": "Сетка местности {0}, ячейка {1} м, тайлов на сторону: {2}"
+ },
+ "Land on the right of the line": {
+  "de": "Land rechts der Linie",
+  "pl": "Ląd po prawej stronie linii",
+  "ru": "Суша справа от линии"
  },
  "Land use": {
   "de": "Landnutzung",
@@ -5829,6 +6114,11 @@
   "pl": "Linie w klasie świata",
   "ru": "Строки в классе мира"
  },
+ "Lines of this layer are ridges and its polygons are areas that rise. A line with heights at its points rises to them.": {
+  "de": "Linien dieser Ebene sind Kämme, ihre Polygone sind Flächen, die sich heben. Eine Linie mit Höhen an ihren Punkten steigt bis zu ihnen.",
+  "pl": "Linie tej warstwy są grzbietami, a jej wielokąty obszarami, które się wznoszą. Linia z wysokościami w punktach wznosi się do nich.",
+  "ru": "Линии этого слоя — гребни, а его полигоны — поднимающиеся области. Линия с высотами в точках поднимается до них."
+ },
  "Links the road parts on this line to waypoints you can edit.": {
   "de": "Verknüpft die Straßenteile dieser Linie mit bearbeitbaren Punkten.",
   "pl": "Łączy części drogi na tej linii z punktami, które można edytować.",
@@ -6058,6 +6348,11 @@
   "de": "Erstellt env/<Name>.xml und trägt sie in cfgenvironment.xml ein.",
   "pl": "Tworzy env/<nazwa>.xml i dodaje go do cfgenvironment.xml.",
   "ru": "Создаёт env/<name>.xml и добавляет его в cfgenvironment.xml."
+ },
+ "Makes the crests of the ridges sharper.": {
+  "de": "Macht die Grate der Kämme schärfer.",
+  "pl": "Wyostrza grzbiety pasm.",
+  "ru": "Делает гребни хребтов острее."
  },
  "Makes the file in the folder custom and adds it to cfgeconomycore.xml.": {
   "de": "Erstellt die Datei im Ordner custom und trägt sie in cfgeconomycore.xml ein.",
@@ -6444,15 +6739,40 @@
   "pl": "Obiekty gry. Zostają takie jak w grze i nie są eksportowane.",
   "ru": "Объекты игры. Они остаются такими, как в игре, и не экспортируются."
  },
+ "Off: the land lies on the left of the line, looking the way it was drawn. On: on the right. Turn it round when the sea is on the wrong side.": {
+  "de": "Aus: Das Land liegt links der Linie, in Zeichenrichtung gesehen. An: rechts. Umschalten, wenn das Meer auf der falschen Seite ist.",
+  "pl": "Wyłączone: ląd leży po lewej stronie linii, patrząc w kierunku rysowania. Włączone: po prawej. Przełącz, gdy morze jest po złej stronie.",
+  "ru": "Выкл.: суша слева от линии, если смотреть по направлению рисования. Вкл.: справа. Переключите, если море не с той стороны."
+ },
+ "Off: the terrain there now is worn into valleys. On: a new shape of the Terrain shape generator is made first.": {
+  "de": "Aus: Das jetzige Gelände wird zu Tälern abgetragen. An: Zuerst wird eine neue Form des Geländeform-Generators erzeugt.",
+  "pl": "Wyłączone: w obecnym terenie rzeźbione są doliny. Włączone: najpierw powstaje nowy kształt z generatora Kształt terenu.",
+  "ru": "Выкл.: в текущем рельефе прорезаются долины. Вкл.: сначала создаётся новая форма генератора «Форма рельефа»."
+ },
  "One file": {
   "de": "Eine Datei",
   "pl": "Jeden plik",
   "ru": "Один файл"
  },
+ "Only the rain matters here: with a rain shadow, slopes facing the wind get more water and their valleys are cut deeper.": {
+  "de": "Hier zählt nur der Regen: Mit Regenschatten bekommen windzugewandte Hänge mehr Wasser und ihre Täler werden tiefer geschnitten.",
+  "pl": "Tutaj liczy się tylko deszcz: z cieniem opadowym stoki nawietrzne dostają więcej wody i ich doliny są głębsze.",
+  "ru": "Здесь важен только дождь: с дождевой тенью наветренные склоны получают больше воды, и их долины прорезаются глубже."
+ },
+ "Only the ridges": {
+  "de": "Nur die Kämme",
+  "pl": "Tylko grzbiety",
+  "ru": "Только гребни"
+ },
  "Only the shortcut goes; the folder it leads to stays.": {
   "de": "Nur die Verknüpfung wird entfernt; der Ordner, zu dem sie führt, bleibt.",
   "pl": "Znika tylko skrót; folder, do którego prowadzi, zostaje.",
   "ru": "Удаляется только ярлык; папка, на которую он ведёт, остаётся."
+ },
+ "Only the valleys": {
+  "de": "Nur die Täler",
+  "pl": "Tylko doliny",
+  "ru": "Только долины"
  },
  "Opening {0}": {
   "de": "{0} wird geöffnet",
@@ -7739,6 +8059,11 @@
   "pl": "Przesunięcia liczone są od pierwszego spawnu tej grupy w tym evencie.",
   "ru": "Смещения измеряются от первой точки группы этого события."
  },
+ "Old worn hills": {
+  "de": "Alte, abgetragene Hügel",
+  "pl": "Stare, zniszczone wzgórza",
+  "ru": "Старые размытые холмы"
+ },
  "On": {
   "de": "An",
   "pl": "Włączone",
@@ -8069,6 +8394,16 @@
   "pl": "Otwiera narzędzie Drogi z tymi punktami.",
   "ru": "Открывает инструмент «Дороги» с этими точками."
  },
+ "Opens the Shapes tab on this layer, made first when there is none, to draw the coast as a line.": {
+  "de": "Öffnet den Reiter Formen auf dieser Ebene (legt sie zuerst an, wenn es keine gibt), um die Küste als Linie zu zeichnen.",
+  "pl": "Otwiera zakładkę Kształty na tej warstwie (tworzy ją, jeśli jej nie ma), aby narysować wybrzeże jako linię.",
+  "ru": "Открывает вкладку «Фигуры» на этом слое (создаёт его, если нет), чтобы нарисовать побережье линией."
+ },
+ "Opens the Shapes tab on this layer, made first when there is none, to draw the land as polygons.": {
+  "de": "Öffnet den Reiter Formen auf dieser Ebene (legt sie zuerst an, wenn es keine gibt), um das Land als Polygone zu zeichnen.",
+  "pl": "Otwiera zakładkę Kształty na tej warstwie (tworzy ją, jeśli jej nie ma), aby narysować ląd jako wielokąty.",
+  "ru": "Открывает вкладку «Фигуры» на этом слое (создаёт его, если нет), чтобы нарисовать сушу полигонами."
+ },
  "Options": {
   "de": "Optionen",
   "pl": "Opcje",
@@ -8108,6 +8443,11 @@
   "de": "Über",
   "pl": "Na",
   "ru": "Поверх"
+ },
+ "Over how many metres the land rises from the water.": {
+  "de": "Auf wie vielen Metern das Land aus dem Wasser ansteigt.",
+  "pl": "Na ilu metrach ląd wznosi się od wody.",
+  "ru": "На скольких метрах суша поднимается от воды."
  },
  "Over the area of the shapes it was made from.": {
   "de": "Über den Bereich der Formen, aus denen sie entstand.",
@@ -8209,6 +8549,11 @@
   "pl": "Maluj po mapie, aby rozjaśnić, przyciemnić albo zmienić kolory satelitarki. Wielokrotne przejście po tym samym miejscu w jednym pociągnięciu nie kumuluje zmiany; nowe pociągnięcie tak.",
   "ru": "Рисуйте по карте, чтобы сделать спутниковый снимок там светлее или темнее или изменить его цвета. Повторный проход по месту за один мазок не накапливается; новый мазок — накапливается."
  },
+ "Paint on the map where the ground rises; hold Ctrl to take it away. Esc stops.": {
+  "de": "Male auf der Karte, wo sich das Gelände hebt; halte Strg, um es wegzunehmen. Esc beendet.",
+  "pl": "Maluj na mapie, gdzie teren się wznosi; przytrzymaj Ctrl, aby zmazać. Esc kończy.",
+  "ru": "Рисуйте на карте, где поднимается рельеф; удерживайте Ctrl, чтобы стереть. Esc — закончить."
+ },
  "Paint only on": {
   "de": "Nur malen auf",
   "pl": "Maluj tylko na",
@@ -8244,6 +8589,11 @@
   "pl": "Pomaluj powierzchnie",
   "ru": "Раскрасить поверхности"
  },
+ "Paint the uplift": {
+  "de": "Hebung malen",
+  "pl": "Maluj wypiętrzenie",
+  "ru": "Рисовать поднятие"
+ },
  "Paint under objects": {
   "de": "Unter Objekten malen",
   "pl": "Maluj pod obiektami",
@@ -8263,6 +8613,11 @@
   "de": "Oberfläche unter {0} Objekten gemalt",
   "pl": "Pomalowano powierzchnię pod {0} obiektami",
   "ru": "Покрашена поверхность под объектами: {0}"
+ },
+ "Painted uplift": {
+  "de": "Gemalte Hebung",
+  "pl": "Namalowane wypiętrzenie",
+  "ru": "Нарисованное поднятие"
  },
  "Painting under objects": {
   "de": "Male unter Objekten",
@@ -8669,6 +9024,11 @@
   "pl": "Rośliny rosną (0 lub 1)",
   "ru": "Растения растут (0 или 1)"
  },
+ "Plateau with gorges": {
+  "de": "Hochebene mit Schluchten",
+  "pl": "Płaskowyż z wąwozami",
+  "ru": "Плато с ущельями"
+ },
  "Platform from the middle m": {
   "de": "Bahnsteig von der Mitte m",
   "pl": "Peron od środka m",
@@ -8743,6 +9103,11 @@
   "de": "Polygon",
   "pl": "Wielokąt",
   "ru": "Полигон"
+ },
+ "Polygons you draw are the land, as islands or a coast; everything else goes under the sea.": {
+  "de": "Gezeichnete Polygone sind das Land, als Inseln oder Küste; alles andere kommt unter das Meer.",
+  "pl": "Narysowane wielokąty są lądem, jako wyspy albo wybrzeże; cała reszta trafia pod morze.",
+  "ru": "Нарисованные полигоны — это суша, острова или побережье; всё остальное уходит под море."
  },
  "Polyline": {
   "de": "Polylinie",
@@ -8879,6 +9244,11 @@
   "pl": "Sprowadza obraz do ośmiu mocnych kolorów. Dobre dla obrazów z jednolitych barw.",
   "ru": "Сводит изображение к восьми насыщенным цветам. Хорошо для картинок из ровных цветов."
  },
+ "Pushes the shapes about with noise, so ranges and coasts look less regular.": {
+  "de": "Verschiebt die Formen mit Rauschen, damit Gebirge und Küsten weniger regelmäßig aussehen.",
+  "pl": "Przesuwa kształty szumem, aby pasma i wybrzeża wyglądały mniej regularnie.",
+  "ru": "Сдвигает формы шумом, чтобы хребты и берега выглядели менее правильными."
+ },
  "Put back the objects it removed ({0})": {
   "de": "Die entfernten Objekte zurücklegen ({0})",
   "pl": "Przywróć usunięte przez niego obiekty ({0})",
@@ -8939,6 +9309,11 @@
   "pl": "Promień",
   "ru": "Радиус"
  },
+ "Ragged coast m": {
+  "de": "Zerklüftete Küste m",
+  "pl": "Poszarpany brzeg m",
+  "ru": "Изрезанность берега, м"
+ },
  "Ragged edges m": {
   "de": "Ausgefranste Ränder m",
   "pl": "Postrzępione krawędzie m",
@@ -8958,6 +9333,16 @@
   "de": "Regen",
   "pl": "Deszcz",
   "ru": "Дождь"
+ },
+ "Rain drops per km²": {
+  "de": "Regentropfen pro km²",
+  "pl": "Krople deszczu na km²",
+  "ru": "Капель дождя на км²"
+ },
+ "Rain shadow": {
+  "de": "Regenschatten",
+  "pl": "Cień opadowy",
+  "ru": "Дождевая тень"
  },
  "Raise": {
   "de": "Heben",
@@ -8983,6 +9368,11 @@
   "de": "Fahrbahn anheben",
   "pl": "Podniesienie podłoża",
   "ru": "Поднять основание"
+ },
+ "Raises ranges along ridge lines, inside areas, where the uplift map is painted, or by noise.": {
+  "de": "Hebt Gebirgszüge entlang von Kammlinien, in Flächen, wo die Hebungskarte gemalt ist, oder per Rauschen.",
+  "pl": "Wypiętrza pasma wzdłuż linii grzbietów, w obszarach, tam gdzie namalowano mapę wypiętrzenia, albo z szumu.",
+  "ru": "Поднимает хребты вдоль линий гребней, внутри областей, там, где нарисована карта поднятия, или по шуму."
  },
  "Raises the ground under the brush.": {
   "de": "Hebt den Boden unter dem Pinsel an.",
@@ -9058,6 +9448,11 @@
   "de": "Echter Ort",
   "pl": "Prawdziwe miejsce",
   "ru": "Реальное место"
+ },
+ "Realistic terrain": {
+  "de": "Realistisches Gelände",
+  "pl": "Realistyczny teren",
+  "ru": "Реалистичный рельеф"
  },
  "Recent projects": {
   "de": "Letzte Projekte",
@@ -9274,6 +9669,11 @@
   "pl": "Grzbiet",
   "ru": "Гребень"
  },
+ "Ridges and areas": {
+  "de": "Kämme und Flächen",
+  "pl": "Grzbiety i obszary",
+  "ru": "Гребни и области"
+ },
  "Right": {
   "de": "Rechts",
   "pl": "W prawo",
@@ -9309,10 +9709,20 @@
   "pl": "Pierścień Ø{0} m z {1} części, załamania {2}° na stykach",
   "ru": "Кольцо Ø{0} м из {1} частей, изломы {2}° в местах стыка"
  },
+ "Rise inland m per km": {
+  "de": "Anstieg landeinwärts m pro km",
+  "pl": "Wznoszenie w głąb lądu m na km",
+  "ru": "Подъём вглубь суши, м на км"
+ },
  "River": {
   "de": "Fluss",
   "pl": "Rzeka",
   "ru": "Река"
+ },
+ "River erosion": {
+  "de": "Flusserosion",
+  "pl": "Erozja rzeczna",
+  "ru": "Речная эрозия"
  },
  "River valley": {
   "de": "Flusstal",
@@ -9328,6 +9738,11 @@
   "de": "Flüsse und Bäche",
   "pl": "Rzeki i strumienie",
   "ru": "Реки и ручьи"
+ },
+ "Rivers cut branching valleys into the ground, the deeper the more water gathers.": {
+  "de": "Flüsse schneiden verzweigte Täler ins Gelände, umso tiefer, je mehr Wasser sich sammelt.",
+  "pl": "Rzeki wcinają w teren rozgałęzione doliny, tym głębsze, im więcej wody się zbiera.",
+  "ru": "Реки прорезают в рельефе ветвящиеся долины, тем глубже, чем больше собирается воды."
  },
  "Road": {
   "de": "Straße",
@@ -9439,6 +9854,11 @@
   "pl": "Skały",
   "ru": "Скала"
  },
+ "Rock layers": {
+  "de": "Gesteinsschichten",
+  "pl": "Warstwy skał",
+  "ru": "Слои породы"
+ },
  "Rock on shores steeper than °": {
   "de": "Fels an Ufern steiler als °",
   "pl": "Skała na brzegach bardziej stromych niż °",
@@ -9473,6 +9893,11 @@
   "de": "Rollen",
   "pl": "Przechył",
   "ru": "Крен"
+ },
+ "Rolling lowland": {
+  "de": "Hügeliges Flachland",
+  "pl": "Falista nizina",
+  "ru": "Холмистая низменность"
  },
  "Root classes of the economy, its defaults and logging, and the extra files it reads (ce folders).": {
   "de": "Wurzelklassen der Wirtschaft, ihre Standardwerte und Protokollierung und die zusätzlichen Dateien, die sie liest (ce-Ordner).",
@@ -9513,6 +9938,11 @@
   "de": "Rauheit",
   "pl": "Chropowatość",
   "ru": "Шероховатость"
+ },
+ "Roughness m": {
+  "de": "Unebenheit m",
+  "pl": "Nierówności m",
+  "ru": "Неровности, м"
  },
  "Round": {
   "de": "Rund",
@@ -9564,10 +9994,20 @@
   "pl": "Rzędy murów i płotów",
   "ru": "Ряды стен и заборов"
  },
+ "Run the biomes again after the terrain": {
+  "de": "Biome nach dem Gelände neu ausführen",
+  "pl": "Przelicz biomy po terenie",
+  "ru": "Перезапустить биомы после рельефа"
+ },
  "Run them when the map opens": {
   "de": "Beim Öffnen der Karte ausführen",
   "pl": "Uruchom je po otwarciu mapy",
   "ru": "Запустить их при открытии карты"
+ },
+ "Running": {
+  "de": "Ausführung",
+  "pl": "Uruchamianie",
+  "ru": "Запуск"
  },
  "Safe position": {
   "de": "Sichere Position",
@@ -9759,6 +10199,11 @@
   "pl": "Rozrzucanie obiektów",
   "ru": "Рассыпание объектов"
  },
+ "Scree slope °": {
+  "de": "Geröllhang °",
+  "pl": "Nachylenie piargu °",
+  "ru": "Уклон осыпи °"
+ },
  "Script the server runs: starts the economy, sets the date, gives new characters their items.": {
   "de": "Skript des Servers: startet die Wirtschaft, setzt das Datum, gibt neuen Charakteren ihre Gegenstände.",
   "pl": "Skrypt serwera: uruchamia ekonomię, ustawia datę, daje nowym postaciom przedmioty.",
@@ -9788,6 +10233,11 @@
   "de": "Meer um die Karte (hasOcean)",
   "pl": "Morze wokół mapy (hasOcean)",
   "ru": "Море вокруг карты (hasOcean)"
+ },
+ "Sea depth m": {
+  "de": "Meerestiefe m",
+  "pl": "Głębokość morza m",
+  "ru": "Глубина моря, м"
  },
  "Sea level": {
   "de": "Meeresspiegel",
@@ -10174,6 +10624,11 @@
   "pl": "Kształty (SHP, TV4S)...",
   "ru": "Фигуры (SHP, TV4S)..."
  },
+ "Shapes the ground the way the Earth does: rock rises into ranges and rivers wear it down into branching valleys. The steps run from the top.": {
+  "de": "Formt das Gelände wie die Erde: Gestein hebt sich zu Gebirgen, und Flüsse tragen es zu verzweigten Tälern ab. Die Schritte laufen von oben nach unten.",
+  "pl": "Kształtuje teren tak jak Ziemia: skała wypiętrza się w pasma, a rzeki ścierają ją w rozgałęzione doliny. Kroki wykonywane są od góry.",
+  "ru": "Формирует рельеф так, как это делает Земля: порода поднимается в хребты, а реки размывают её в ветвящиеся долины. Шаги выполняются сверху вниз."
+ },
  "Share": {
   "de": "Anteil",
   "pl": "Udział",
@@ -10219,10 +10674,20 @@
   "pl": "Ostre (około 0,5–1 m), ale warunki Esri nie pozwalają publikować go w mapie. Używaj go do odrysowywania i prywatnych testów.",
   "ru": "Чёткий (около 0,5–1 м), но условия Esri не разрешают публиковать его в карте. Используйте для обводки и личных тестов."
  },
+ "Sharpen ridges": {
+  "de": "Kämme schärfen",
+  "pl": "Wyostrz grzbiety",
+  "ru": "Заострить гребни"
+ },
  "Sharpness": {
   "de": "Schärfe",
   "pl": "Ostrość",
   "ru": "Резкость"
+ },
+ "Shelf width m": {
+  "de": "Schelfbreite m",
+  "pl": "Szerokość szelfu m",
+  "ru": "Ширина шельфа, м"
  },
  "Shift and drag turns about the press": {
   "de": "Umschalt und Ziehen dreht um den Druckpunkt",
@@ -10359,10 +10824,20 @@
   "pl": "Rozmiar m",
   "ru": "Размер, м"
  },
+ "Size of the bumps m": {
+  "de": "Größe der Unebenheiten m",
+  "pl": "Wielkość nierówności m",
+  "ru": "Размер неровностей, м"
+ },
  "Size of the copy": {
   "de": "Größe der Kopie",
   "pl": "Rozmiar kopii",
   "ru": "Размер копии"
+ },
+ "Size of the waves m": {
+  "de": "Größe der Wellen m",
+  "pl": "Wielkość fal m",
+  "ru": "Размер волн, м"
  },
  "Size variation": {
   "de": "Größenstreuung",
@@ -10394,10 +10869,40 @@
   "pl": "Nachylenie °",
   "ru": "Уклон, °"
  },
+ "Slopes": {
+  "de": "Hänge",
+  "pl": "Stoki",
+  "ru": "Склоны"
+ },
+ "Slopes steeper than a limit slide down into scree.": {
+  "de": "Hänge, die steiler als eine Grenze sind, rutschen zu Geröll ab.",
+  "pl": "Stoki bardziej strome niż limit osuwają się w piargi.",
+  "ru": "Склоны круче предела осыпаются."
+ },
+ "Slopes steeper than this slide down into scree.": {
+  "de": "Steilere Hänge rutschen zu Geröll ab.",
+  "pl": "Bardziej strome stoki osuwają się w piargi.",
+  "ru": "Более крутые склоны осыпаются."
+ },
+ "Slopes steeper than this slide down into scree. 0 for none.": {
+  "de": "Steilere Hänge rutschen zu Geröll ab. 0 für keine.",
+  "pl": "Stoki bardziej strome osuwają się w piargi. 0 wyłącza.",
+  "ru": "Более крутые склоны осыпаются. 0 — без осыпей."
+ },
  "Slopes steeper than °": {
   "de": "Hänge steiler als °",
   "pl": "Zbocza bardziej strome niż °",
   "ru": "Склоны круче °"
+ },
+ "Small bumps that give the water its first ways. More gives more winding valleys.": {
+  "de": "Kleine Unebenheiten, die dem Wasser seine ersten Wege geben. Mehr ergibt gewundenere Täler.",
+  "pl": "Drobne nierówności, które wyznaczają wodzie pierwsze drogi. Więcej daje bardziej kręte doliny.",
+  "ru": "Мелкие неровности, задающие воде первые пути. Больше — извилистее долины."
+ },
+ "Small waves make the shapes ragged, large ones bend whole ranges.": {
+  "de": "Kleine Wellen machen die Formen zerklüftet, große biegen ganze Gebirgszüge.",
+  "pl": "Małe fale poszarpują kształty, duże wyginają całe pasma.",
+  "ru": "Мелкие волны делают формы рваными, крупные изгибают целые хребты."
  },
  "Smaller brush": {
   "de": "Kleinerer Pinsel",
@@ -10414,10 +10919,20 @@
   "pl": "Wygładzaj zamiast tego",
   "ru": "Вместо этого сглаживать"
  },
+ "Smooth, Height curve, Sharpen ridges, Terraces, Scree and Detail work at the full resolution of the map, so they always come after the other steps.": {
+  "de": "Glätten, Höhenkurve, Kämme schärfen, Terrassen, Geröll und Detail arbeiten in voller Auflösung der Karte und kommen daher immer nach den anderen Schritten.",
+  "pl": "Wygładź, Krzywa wysokości, Wyostrz grzbiety, Tarasy, Piarg i Szczegółowość działają w pełnej rozdzielczości mapy, więc zawsze są wykonywane po pozostałych krokach.",
+  "ru": "Сгладить, Кривая высот, Заострить гребни, Террасы, Осыпь и Детализация работают в полном разрешении карты, поэтому всегда выполняются после остальных шагов."
+ },
  "Smoothing": {
   "de": "Glättung",
   "pl": "Wygładzanie",
   "ru": "Сглаживание"
+ },
+ "Smooths the ground everywhere, or only in the valleys or on the ridges.": {
+  "de": "Glättet das Gelände überall oder nur in den Tälern oder auf den Kämmen.",
+  "pl": "Wygładza teren wszędzie albo tylko w dolinach lub na grzbietach.",
+  "ru": "Сглаживает рельеф везде или только в долинах или на гребнях."
  },
  "Snap to angle steps": {
   "de": "An Winkelschritten einrasten",
@@ -10443,6 +10958,16 @@
   "de": "Erde",
   "pl": "Gleba",
   "ru": "Почва"
+ },
+ "Soil creep": {
+  "de": "Bodenkriechen",
+  "pl": "Pełzanie gleby",
+  "ru": "Сползание почвы"
+ },
+ "Soil creeps down the slopes and rounds the hills, as in old ranges.": {
+  "de": "Boden kriecht die Hänge hinab und rundet die Hügel ab, wie in alten Gebirgen.",
+  "pl": "Gleba osuwa się po stokach i zaokrągla wzgórza, jak w starych pasmach.",
+  "ru": "Почва сползает по склонам и скругляет холмы, как в старых горах."
  },
  "Some actions share a key; only the first of them will work.": {
   "de": "Einige Aktionen teilen eine Taste; nur die erste davon wirkt.",
@@ -10564,6 +11089,11 @@
   "pl": "Data startu",
   "ru": "Дата начала"
  },
+ "Start from a new shape": {
+  "de": "Mit neuer Form beginnen",
+  "pl": "Zacznij od nowego kształtu",
+  "ru": "Начать с новой формы"
+ },
  "Start team work": {
   "de": "Teamarbeit beginnen",
   "pl": "Rozpocznij pracę zespołową",
@@ -10593,6 +11123,16 @@
   "de": "Stufenhöhe",
   "pl": "Wysokość stopnia",
   "ru": "Высота ступени"
+ },
+ "Steps": {
+  "de": "Schritte",
+  "pl": "Kroki",
+  "ru": "Шаги"
+ },
+ "Steps and ledges of harder rock on the slopes.": {
+  "de": "Stufen und Simse aus härterem Gestein an den Hängen.",
+  "pl": "Stopnie i półki twardszej skały na stokach.",
+  "ru": "Ступени и уступы твёрдой породы на склонах."
  },
  "Steps of the grid on the in-game map at its three zoom levels.": {
   "de": "Rasterschritte auf der Spielkarte in ihren drei Zoomstufen.",
@@ -11504,6 +12044,11 @@
   "pl": "Długość odcinka m (0 = jeden element)",
   "ru": "Длина участка, м (0 = одна секция)"
  },
+ "Takes the steps of a preset. The seed, the shapes and the climate stay.": {
+  "de": "Übernimmt die Schritte einer Vorlage. Seed, Formen und Klima bleiben.",
+  "pl": "Wczytuje kroki presetu. Seed, kształty i klimat zostają.",
+  "ru": "Берёт шаги пресета. Сид, фигуры и климат остаются."
+ },
  "Terrain normal power": {
   "de": "Gelände-Normalenstärke",
   "pl": "Siła mapy normalnych terenu",
@@ -11734,6 +12279,11 @@
   "pl": "Ta powierzchnia nie ma kroków w tabelach dźwięków gry; wybierz inną.",
   "ru": "У этой поверхности нет шагов в таблицах звуков игры; выберите другую."
  },
+ "The Biomes generators of the project run once the terrain is made, so their streams, forests and surfaces fit the new valleys.": {
+  "de": "Die Biom-Generatoren des Projekts laufen, sobald das Gelände fertig ist, damit ihre Bäche, Wälder und Oberflächen zu den neuen Tälern passen.",
+  "pl": "Generatory biomów projektu uruchamiają się po utworzeniu terenu, aby ich strumienie, lasy i powierzchnie pasowały do nowych dolin.",
+  "ru": "Генераторы биомов проекта запускаются после создания рельефа, чтобы их ручьи, леса и поверхности соответствовали новым долинам."
+ },
  "The Fields generator on the fields of OpenStreetMap.": {
   "de": "Der Feldgenerator auf den Feldern aus OpenStreetMap.",
   "pl": "Generator pól na polach z OpenStreetMap.",
@@ -11763,6 +12313,11 @@
   "de": "Die in das Projekt geladenen Terrain-Builder-Vorlagenbibliotheken.",
   "pl": "Biblioteki szablonów Terrain Buildera wczytane do projektu.",
   "ru": "Библиотеки шаблонов Terrain Builder, прочитанные в проект."
+ },
+ "The Uplift step raises the painted places when Use the painted uplift is on.": {
+  "de": "Der Schritt Hebung hebt die gemalten Stellen, wenn Gemalte Hebung verwenden an ist.",
+  "pl": "Krok Wypiętrzenie podnosi namalowane miejsca, gdy włączone jest Użyj namalowanego wypiętrzenia.",
+  "ru": "Шаг «Поднятие» поднимает нарисованные места, когда включено «Использовать нарисованное поднятие»."
  },
  "The active layer belongs to {0}. Unlock it in the outliner to work on it anyway.": {
   "de": "Die aktive Ebene gehört {0}. Entsperre sie in der Hierarchie, um trotzdem daran zu arbeiten.",
@@ -11958,6 +12513,11 @@
   "de": "Die Tastentabellen und die Zeilen, die erklären, was Klicks und Tasten tun, in allen Bereichen.",
   "pl": "Tabele klawiszy i opisy działania kliknięć i klawiszy we wszystkich panelach.",
   "ru": "Таблицы клавиш и строки о том, что делают щелчки и клавиши, во всех панелях."
+ },
+ "The land rises away from the sea, or from the edge of the map where there is none, so the rivers find their way out.": {
+  "de": "Das Land steigt vom Meer weg an, oder vom Kartenrand, wo keines ist, damit die Flüsse ihren Weg hinaus finden.",
+  "pl": "Ląd wznosi się z dala od morza, a gdy go nie ma, od krawędzi mapy, aby rzeki znalazły drogę ujścia.",
+  "ru": "Суша поднимается от моря, а где его нет — от края карты, чтобы реки нашли выход."
  },
  "The layer of {0}, unlocked. Click to leave it again.": {
   "de": "Ebene von {0}, entsperrt. Klicken, um sie wieder zu sperren.",
@@ -12389,6 +12949,11 @@
   "pl": "Tekstury świata bazowego pokazują jego teren; własna mapa potrzebuje własnych.",
   "ru": "Текстуры базового мира показывают его рельеф; своей карте нужны свои."
  },
+ "The valleys are worked out on a coarser grid and laid over the terrain. A finer grid gives narrower valleys and takes about four times longer.": {
+  "de": "Die Täler werden auf einem gröberen Raster berechnet und über das Gelände gelegt. Ein feineres Raster gibt schmalere Täler und dauert etwa viermal so lange.",
+  "pl": "Doliny są liczone na rzadszej siatce i nakładane na teren. Gęstsza siatka daje węższe doliny i trwa około cztery razy dłużej.",
+  "ru": "Долины рассчитываются на более грубой сетке и накладываются на рельеф. Более мелкая сетка даёт более узкие долины и считается примерно в четыре раза дольше."
+ },
  "The variants of the objects made for dynamic events end in _DE (StaticObj_Wreck_BMP2_DE). Check the names below: they are guessed from the models.": {
   "de": "Die Varianten der Objekte für dynamische Events enden auf _DE (StaticObj_Wreck_BMP2_DE). Prüfe die Namen unten: sie sind aus den Modellen geraten.",
   "pl": "Warianty obiektów dla eventów dynamicznych kończą się na _DE (StaticObj_Wreck_BMP2_DE). Sprawdź nazwy poniżej: są zgadywane z modeli.",
@@ -12558,6 +13123,11 @@
   "de": "Neigt die ausgewählten Objekte jetzt nach dem Boden darunter.",
   "pl": "Przechyla teraz zaznaczone obiekty zgodnie z terenem pod nimi.",
   "ru": "Наклоняет выбранные объекты по земле под ними сейчас."
+ },
+ "Time": {
+  "de": "Zeit",
+  "pl": "Czas",
+  "ru": "Время"
  },
  "Time of day": {
   "de": "Tageszeit",
@@ -12864,10 +13434,20 @@
   "pl": "Użyj zaznaczonego kształtu",
   "ru": "Использовать выбранную фигуру"
  },
+ "Use the lines and polygons of the shape layer chosen under Ridges and areas.": {
+  "de": "Linien und Polygone der unter Kämme und Flächen gewählten Formebene verwenden.",
+  "pl": "Użyj linii i wielokątów warstwy kształtów wybranej w Grzbiety i obszary.",
+  "ru": "Использовать линии и полигоны слоя фигур, выбранного в «Гребни и области»."
+ },
  "Use the one selected in the Content Browser": {
   "de": "Das im Content Browser gewählte nehmen",
   "pl": "Użyj zaznaczonego w Content Browserze",
   "ru": "Использовать выбранное в браузере контента"
+ },
+ "Use the painted uplift": {
+  "de": "Gemalte Hebung verwenden",
+  "pl": "Użyj namalowanego wypiętrzenia",
+  "ru": "Использовать нарисованное поднятие"
  },
  "Use the project folder": {
   "de": "Projektordner verwenden",
@@ -13313,6 +13893,11 @@
   "de": "Arbeitslaufwerk",
   "pl": "Dysk roboczy",
   "ru": "Рабочий диск"
+ },
+ "Working out the preview...": {
+  "de": "Vorschau wird berechnet...",
+  "pl": "Liczenie podglądu...",
+  "ru": "Расчёт предпросмотра..."
  },
  "Works and sheds": {
   "de": "Betriebe und Schuppen",
@@ -21524,10 +22109,25 @@
   "de": "Uferbreite m",
   "ru": "Ширина берега м"
  },
+ "The Uplift step follows them when Follow the ridges and areas is on. Without them the ranges come from noise.": {
+  "de": "Der Schritt Hebung folgt ihnen, wenn Kämmen und Flächen folgen an ist. Ohne sie entstehen die Gebirge aus Rauschen.",
+  "pl": "Krok Wypiętrzenie podąża za nimi, gdy włączone jest Podążaj za grzbietami i obszarami. Bez nich pasma powstają z szumu.",
+  "ru": "Шаг «Поднятие» следует им, когда включено «Следовать гребням и областям». Без них хребты создаются из шума."
+ },
+ "The highest point stays as high as it was before the rivers.": {
+  "de": "Der höchste Punkt bleibt so hoch wie vor den Flüssen.",
+  "pl": "Najwyższy punkt zostaje tak wysoko, jak był przed rzekami.",
+  "ru": "Самая высокая точка остаётся на той же высоте, что и до рек."
+ },
  "They grow in clumps, from just inside the water to the middle of the shore.": {
   "pl": "Rosną kępami, od samej wody do połowy brzegu.",
   "de": "Sie wachsen in Büscheln, vom Rand des Wassers bis zur Mitte des Ufers.",
   "ru": "Они растут куртинами, от самой воды до середины берега."
+ },
+ "Thickness of a layer m": {
+  "de": "Dicke einer Schicht m",
+  "pl": "Grubość warstwy m",
+  "ru": "Толщина слоя, м"
  },
  "With no models, those of the water style are used.": {
   "pl": "Bez modeli używane są te ze stylu wody.",
@@ -21594,6 +22194,11 @@
   "de": "Auf einer Fläche oder der ganzen Karte sucht der Generator, wo Wasser fließt, und legt dort einen Bach an. Auf einer Linie folgt er der Linie.",
   "ru": "На области или всей карте генератор находит, где стекает вода, и прокладывает там ручей. На линии он следует линии."
  },
+ "Valley floors": {
+  "de": "Talböden",
+  "pl": "Dna dolin",
+  "ru": "Днища долин"
+ },
  "Wetness where a stream begins": {
   "pl": "Wilgotność, przy której zaczyna się strumień",
   "de": "Nässe, bei der ein Bach beginnt",
@@ -21639,6 +22244,16 @@
   "de": "Wie breit im Vergleich zur Breite im Generator: 0 keine, 2 doppelt so breit.",
   "ru": "Ширина относительно заданной в генераторе: 0 — нет, 2 — вдвое шире."
  },
+ "The ground to start from: the terrain there now, or a new shape.": {
+  "de": "Das Gelände zum Start: das jetzige Gelände oder eine neue Form.",
+  "pl": "Teren, od którego zaczynamy: obecny teren albo nowy kształt.",
+  "ru": "Рельеф, с которого начинаем: текущий рельеф или новая форма."
+ },
+ "Where the rainy wind comes from: 0 north, 90 east, 180 south, 270 west.": {
+  "de": "Woher der Regenwind kommt: 0 Norden, 90 Osten, 180 Süden, 270 Westen.",
+  "pl": "Skąd wieje deszczowy wiatr: 0 północ, 90 wschód, 180 południe, 270 zachód.",
+  "ru": "Откуда дует дождевой ветер: 0 север, 90 восток, 180 юг, 270 запад."
+ },
  "{0}: {1} trees and bushes, {2} rocks and stones, {3} ponds and lakes, {4} streams and rivers": {
   "pl": "{0}: {1} drzew i krzewów, {2} skał i kamieni, {3} stawów i jezior, {4} strumieni i rzek",
   "de": "{0}: {1} Bäume und Büsche, {2} Felsen und Steine, {3} Teiche und Seen, {4} Bäche und Flüsse",
@@ -21668,6 +22283,16 @@
   "pl": "Drogi zmieniły się w trakcie pracy generatora, więc nie powstały mosty ani brody. Uruchom go ponownie.",
   "de": "Die Straßen wurden geändert, während der Generator lief, daher wurden keine Brücken oder Furten angelegt. Starte ihn erneut.",
   "ru": "Дороги изменились во время работы генератора, поэтому мосты и броды не созданы. Запустите его снова."
+ },
+ "Width of the ranges m": {
+  "de": "Breite der Gebirgszüge m",
+  "pl": "Szerokość pasm m",
+  "ru": "Ширина хребтов, м"
+ },
+ "Width of the ridges m": {
+  "de": "Breite der Kämme m",
+  "pl": "Szerokość grzbietów m",
+  "ru": "Ширина гребней, м"
  },
  "{0}: {1} bridges, and fords where streams cross the roads": {
   "pl": "{0}: mostów: {1}, oraz brody tam, gdzie strumienie przecinają drogi",
@@ -21704,6 +22329,16 @@
   "de": "Lässt so viele Flächenplätze auf jeder Texturkachel zum manuellen Malen frei. Bei einem Projektlimit von {0} nutzt der Generator höchstens {1} pro Kachel.",
   "ru": "Оставляет столько свободных слотов поверхностей на каждом тайле текстур для ручной покраски. При лимите проекта {0} генератор использует не более {1} на тайл."
  },
+ "Uplift": {
+  "de": "Hebung",
+  "pl": "Wypiętrzenie",
+  "ru": "Поднятие"
+ },
+ "Young mountains": {
+  "de": "Junge Gebirge",
+  "pl": "Młode góry",
+  "ru": "Молодые горы"
+ },
  "max {0} of {1}": {
   "pl": "maks. {0} z {1}",
   "de": "max. {0} von {1}",
@@ -21738,5 +22373,10 @@
   "pl": "Odległość od morza wolna od drzew i krzewów, aby lasy nie wchodziły do wody.",
   "de": "Abstand vom Meer ohne Bäume und Büsche, damit Wälder nicht ins Wasser reichen.",
   "ru": "Расстояние от моря, свободное от деревьев и кустов, чтобы леса не заходили в воду."
+ },
+ "Wind from °": {
+  "de": "Wind aus °",
+  "pl": "Wiatr z °",
+  "ru": "Ветер с °"
  }
 }

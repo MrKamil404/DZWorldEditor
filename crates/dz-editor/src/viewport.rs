@@ -2661,6 +2661,10 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
             return;
         }
     }
+    // The uplift map of a Realistic terrain generator.
+    if crate::library_ui::landform_ui::paint_input(app, ctx, resp, hit) {
+        return;
+    }
     // Generators and presets dropped from their libraries.
     if let Some(p) = crate::theme::take::<crate::library_ui::LibDrag>(&resp) {
         if let Some(h) = hit {
@@ -4800,6 +4804,7 @@ fn brush_of(app: &App, hit: Option<V3>) -> Option<BrushView> {
         Mode::Forest => Some(BrushView { x: h[0], z: h[2], radius: app.forest_tool.radius, falloff: 0.0, color: [0.55, 0.85, 0.25], shape: 0 }),
         Mode::Satellite => Some(BrushView { x: h[0], z: h[2], radius: app.sat.radius, falloff: 1.0 - app.sat.hardness, color: [1.0, 0.82, 0.24], shape: 0 }),
         Mode::Mission => crate::mission_ui::brush(app, h),
+        Mode::Generate => crate::library_ui::landform_ui::brush(app, h),
         _ => None,
     }
 }
@@ -6016,6 +6021,7 @@ pub enum ActiveBrush {
     Objects,
     Forest,
     Clone,
+    Uplift,
 }
 
 pub fn active_brush(app: &App) -> Option<ActiveBrush> {
@@ -6026,6 +6032,7 @@ pub fn active_brush(app: &App) -> Option<ActiveBrush> {
         Mode::Place if app.place.brush => Some(ActiveBrush::Objects),
         Mode::Forest => Some(ActiveBrush::Forest),
         Mode::Satellite => Some(ActiveBrush::Clone),
+        Mode::Generate if crate::library_ui::landform_ui::painted(app).is_some() => Some(ActiveBrush::Uplift),
         _ => None,
     }
 }
@@ -6057,6 +6064,12 @@ pub fn adjust_brush(app: &mut App, size: f32, strength: f32, noise: f32) {
             app.sat.radius = (app.sat.radius * size).clamp(0.5, 500.0);
             app.sat.opacity = (app.sat.opacity * strength).clamp(0.02, 1.0);
             app.sat.hardness = (app.sat.hardness - noise).clamp(0.0, 1.0);
+        }
+        Some(ActiveBrush::Uplift) => {
+            let b = &mut app.landform.brush;
+            b.radius = (b.radius * size).clamp(20.0, 5000.0);
+            b.strength = (b.strength * strength).clamp(0.05, 1.0);
+            b.softness = (b.softness - noise).clamp(0.0, 1.0);
         }
         None => {}
     }
@@ -7321,6 +7334,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             }
         }
         "biomes" => crate::library_ui::biomes_ui::script(app, &arg),
+        "landform" => crate::library_ui::landform_ui::script(app, &arg),
         "maskmods" => eprintln!("MASKMODS {}", app.doc.as_ref().map_or(0, |d| d.world.mask_mods.modifiers.len())),
         "avoidroads" if !nums.is_empty() => app.forest_tool.gen.avoid_roads = (nums[0] >= 0.0).then_some(nums[0]),
         "placestate" => {

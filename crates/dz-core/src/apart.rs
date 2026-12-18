@@ -44,6 +44,13 @@ pub fn known<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Vec
     Ok(out)
 }
 
+/// Reads a plain list, leaving out the items this version does not know, such as a kind of
+/// step added later. Use it with `#[serde(deserialize_with = "crate::apart::known_items")]`.
+pub fn known_items<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+    let raw = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(raw.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
