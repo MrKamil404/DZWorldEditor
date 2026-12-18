@@ -358,6 +358,26 @@ pub fn painted_layers_of(layers: &[SurfaceLayer], kinds: impl IntoIterator<Item 
     out
 }
 
+/// The bed and bank layers `paint` may write, returned as `(beds, banks)`.
+pub fn painted_bed_and_bank(layers: &[SurfaceLayer], ponds: &[(&MapShape, PondStyle)], s: &PondShore) -> (Vec<u8>, Vec<u8>) {
+    painted_bed_and_bank_of(layers, ponds.iter().map(|(_, st)| ShoreKind::Pond(*st)), s)
+}
+
+/// The bed and bank layers painting shores of these kinds may write, returned as `(beds, banks)`.
+pub fn painted_bed_and_bank_of(layers: &[SurfaceLayer], kinds: impl IntoIterator<Item = ShoreKind>, s: &PondShore) -> (Vec<u8>, Vec<u8>) {
+    let (mut beds, mut banks) = (Vec::new(), Vec::new());
+    for k in kinds {
+        let [bed, bank] = layers_for(layers, s, k);
+        if let Some(b) = bed { beds.push(b); }
+        if let Some(b) = bank { banks.push(b); }
+    }
+    beds.sort();
+    beds.dedup();
+    banks.sort();
+    banks.dedup();
+    (beds, banks)
+}
+
 /// Stones and clumps of reeds along the shores of `ponds`. `free` leaves out a place.
 pub fn objects(w: &mut World, ponds: &[(&MapShape, PondStyle)], s: &PondShore, free: impl Fn(f32, f32) -> bool) -> Result<Vec<Obj>> {
     let waters: Vec<(Water, ShoreKind)> = ponds.iter().map(|(p, st)| (Water::Pond(&p.points), ShoreKind::Pond(*st))).collect();

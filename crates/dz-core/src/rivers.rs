@@ -173,16 +173,21 @@ pub fn course_by(base: &Heightmap, line: &[[f32; 2]], g: &crate::library::RiverG
     let half = (g.width * 0.5).max(0.5);
     let ground = |points: &[[f32; 2]]| -> Vec<f32> {
         let side = sides(points);
-        let mut v: Vec<f32> = points
+        let raw: Vec<f32> = points
             .iter()
             .zip(&side)
             .map(|(p, s)| [-1.0f32, 0.0, 1.0].iter().map(|o| base.sample(p[0] + s[0] * half * o, p[1] + s[1] * half * o)).fold(f32::MAX, f32::min))
             .collect();
+        let mut v = raw.clone();
         for _ in 0..24 {
             let prev = v.clone();
             for k in 1..prev.len() - 1 {
                 v[k] = (prev[k - 1] + 2.0 * prev[k] + prev[k + 1]) / 4.0;
             }
+        }
+        // Smoothing may cut through humps, but never lift the water above the actual ground in hollows.
+        for (s, r) in v.iter_mut().zip(&raw) {
+            *s = s.min(*r);
         }
         v
     };
@@ -195,7 +200,8 @@ pub fn course_by(base: &Heightmap, line: &[[f32; 2]], g: &crate::library::RiverG
     for k in 1..surface.len() {
         surface[k] = surface[k].min(surface[k - 1]);
     }
-    let sink = if g.modify_terrain { g.sink } else { 0.0 };
+    let min_sink = -0.5 * g.depth.max(0.0);
+    let sink = if g.modify_terrain { g.sink.max(min_sink) } else { 0.0 };
     let level: Vec<f32> = surface.iter().map(|h| h - sink + g.water_offset).collect();
     let noise = crate::noise::Perlin::new(g.seed);
     let mut grown = 0.0f32;
@@ -214,7 +220,7 @@ pub fn course_by(base: &Heightmap, line: &[[f32; 2]], g: &crate::library::RiverG
     let bank = g.bank_slope.clamp(5.0, 80.0).to_radians().tan();
     // The water reaches under the banks far enough that they hide its edge, also where the
     // ground between the points of the heightmap runs straight.
-    let tuck = (0.6 / bank).max(base.cell * 0.6).clamp(0.5, 6.0);
+    let tuck = (0.6 / bank).max(base.cell * 0.5).clamp(0.5, 2.5);
     Some(Course { points, level, half: halves, tuck, style: g.style })
 }
 
@@ -255,7 +261,7 @@ pub fn bed_modifier_of(courses: &[Course], g: &crate::library::RiverGen, id: u64
         target: None,
         amount: 0.0,
         // A ford's gentle banks need room to climb out of the bed.
-        falloff: if fords.is_empty() { g.falloff.max(1.0) } else { g.falloff.max(1.0).max((g.sink + g.depth) / crate::world::FORD_BANK * 1.3) },
+        falloff: if fords.is_empty() { g.falloff.max(1.0) } else { g.falloff.max(1.0).max((g.sink.max(-0.5 * g.depth.max(0.0)) + g.depth).max(0.0) / crate::world::FORD_BANK * 1.3) },
         attached: None,
         follow: false,
     }
@@ -286,7 +292,8 @@ fn rows(c: &Course) -> Vec<Row> {
                 let mix = |u: f32, v: f32| u + (v - u) * t;
                 let sd = [mix(side[k - 1][0], side[k][0]), mix(side[k - 1][1], side[k][1])];
                 let l = sd[0].hypot(sd[1]).max(1e-4);
-                out.push(Row { s: cut, at: [mix(a[0], b[0]), mix(a[1], b[1])], side: [sd[0] / l, sd[1] / l], level: mix(c.level[k - 1], c.level[k]), edge: mix(c.half[k - 1], c.half[k]) + c.tuck });
+                let half = mix(c.half[k - 1], c.half[k]);
+                out.push(Row { s: cut, at: [mix(a[0], b[0]), mix(a[1], b[1])], side: [sd[0] / l, sd[1] / l], level: mix(c.level[k - 1], c.level[k]), edge: half + c.tuck });
                 cut += TILE_M;
             }
             s += seg;
@@ -526,22 +533,65 @@ pub fn find_where(h: &Heightmap, sea: f32, f: &CourseFind, keep: impl Fn([f32; 2
     Found { lines, grid, wet }
 }
 
-/// Lets each course that ends in another one meet its water: the end is raised to the level
-/// of the water it runs into, so neither stands over the other.
+/// Lets each course that ends in another one meet its water cleanly: the tributary's end is
+/// matched to the main river's level (both raising when lower and smoothly sloping down when
+/// higher so it never overhangs like a shelf) and gently tapered inside the junction.
 fn join(courses: &mut [Course], reach: f32) {
     for i in 1..courses.len() {
         let (done, rest) = courses.split_at_mut(i);
         let c = &mut rest[0];
         let Some(end) = c.points.last().copied() else { continue };
-        let meets = done.iter().flat_map(|o| o.points.iter().zip(&o.level)).filter(|(p, _)| (p[0] - end[0]).hypot(p[1] - end[1]) < reach).map(|(_, l)| *l).fold(f32::NAN, f32::min);
-        if meets.is_nan() {
-            continue;
-        }
-        for l in c.level.iter_mut().rev() {
-            if *l >= meets {
-                break;
+        let c_end_half = c.half.last().copied().unwrap_or(0.0);
+        let mut best: Option<(f32, f32, f32)> = None; // (dist, main_level, main_half)
+        for o in done.iter() {
+            for ((p, l), h) in o.points.iter().zip(&o.level).zip(&o.half) {
+                let d = (p[0] - end[0]).hypot(p[1] - end[1]);
+                let lim = reach.max(*h + c_end_half);
+                if d < lim && best.is_none_or(|(bd, _, _)| d < bd) {
+                    best = Some((d, *l, *h));
+                }
             }
-            *l = meets;
+        }
+        let Some((_, meets, main_half)) = best else { continue };
+        let n = c.level.len();
+        if n == 0 { continue; }
+        let end_l = c.level[n - 1];
+        if end_l < meets {
+            for l in c.level.iter_mut().rev() {
+                if *l >= meets { break; }
+                *l = meets;
+            }
+        } else if end_l > meets {
+            // Smoothly ramp the last 60 m down to the main river's level.
+            let diff = end_l - meets;
+            let blend_m = 60.0f32;
+            let mut run = 0.0f32;
+            for k in (0..n).rev() {
+                if k + 1 < n {
+                    let (a, b) = (c.points[k], c.points[k + 1]);
+                    run += (b[0] - a[0]).hypot(b[1] - a[1]);
+                }
+                if run >= blend_m { break; }
+                let t = (run / blend_m).clamp(0.0, 1.0);
+                let s = 1.0 - t * t * (3.0 - 2.0 * t);
+                c.level[k] -= diff * s;
+            }
+            for k in 1..n {
+                c.level[k] = c.level[k].min(c.level[k - 1]);
+            }
+        }
+        // Sit a hair below the main surface at the very tip to avoid z-fighting, and taper
+        // the last ~12 m so the tributary's end tucks neatly inside the main river.
+        let mut run = 0.0f32;
+        let taper_m = (main_half * 0.9).clamp(6.0, 16.0);
+        for k in (0..n).rev() {
+            if k + 1 < n {
+                let (a, b) = (c.points[k], c.points[k + 1]);
+                run += (b[0] - a[0]).hypot(b[1] - a[1]);
+            }
+            if run >= taper_m { break; }
+            let t = (run / taper_m).clamp(0.0, 1.0);
+            c.half[k] = c.half[k].min(main_half * 0.85) * (0.45 + 0.55 * t);
         }
     }
 }

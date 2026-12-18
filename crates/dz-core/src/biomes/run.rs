@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// Plants one run makes at most; the forest engine stops at 2 million.
-pub const MAX_PLANTS: usize = 1_900_000;
+pub const MAX_PLANTS: usize = 4_800_000;
 /// Pixels a side of the picture of the forests.
 const WOODS_SIDE: usize = 4096;
 /// Half the width of a road, kept free along with the margin.
@@ -103,6 +103,88 @@ pub struct Woods {
     pub classes: Vec<Class>,
 }
 
+/// Ecological site preferences inferred from a forest preset's tree species:
+/// positive `elev` favours higher ground, `north` cooler north-facing slopes, `ridge` dry convex
+/// ridges (negative = damp hollows/valleys), `edge` sunlit forest edges and clearings (negative =
+/// shade-tolerant interior).
+#[derive(Clone, Copy, Debug, Default)]
+struct ForestNiche {
+    elev: f32,
+    north: f32,
+    ridge: f32,
+    edge: f32,
+}
+
+impl ForestNiche {
+    fn of(plants: &[(String, f32)]) -> Self {
+        let (mut elev, mut north, mut ridge, mut edge, mut sum) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        for (model, w) in plants {
+            if *w <= 0.0 { continue; }
+            let m = model.to_ascii_lowercase();
+            // Skip bushes/stumps/fallen logs when inferring the canopy niche.
+            if m.starts_with("b_") || m.starts_with("d_") { continue; }
+            let (e, n, r, ed) = if m.contains("picea") || m.contains("spruce") || m.contains("abies") {
+                (0.40, 0.35, -0.05, -0.25)
+            } else if m.contains("pinus") || m.contains("pine") {
+                (0.10, -0.40, 0.45, 0.05)
+            } else if m.contains("larix") || m.contains("larch") {
+                (0.35, -0.30, 0.25, 0.15)
+            } else if m.contains("fagus") || m.contains("beech") || m.contains("carpinus") {
+                (-0.15, 0.15, -0.05, -0.25)
+            } else if m.contains("quercus") || m.contains("oak") {
+                (-0.35, -0.35, 0.15, 0.10)
+            } else if m.contains("betula") || m.contains("birch") {
+                (-0.05, 0.0, -0.30, 0.60)
+            } else if m.contains("alnus") || m.contains("populus") || m.contains("salix") || m.contains("alder") {
+                (-0.30, 0.0, -0.55, 0.35)
+            } else {
+                (0.0, 0.0, 0.0, 0.0)
+            };
+            elev += e * *w;
+            north += n * *w;
+            ridge += r * *w;
+            edge += ed * *w;
+            sum += *w;
+        }
+        if sum <= 0.0 {
+            return Self::default();
+        }
+        Self { elev: elev / sum, north: north / sum, ridge: ridge / sum, edge: edge / sum }
+    }
+}
+
+/// Whether `(x, z)` lies on the painted coastal beach.
+fn on_beach(w: &World, g: &BiomeGen, x: f32, z: f32, beach_noise: &Perlin) -> bool {
+    if !g.beach.paint || g.beach.height_m <= 0.0 {
+        return false;
+    }
+    let h = w.height.sample(x, z) - w.meta.sea_level;
+    let edge_h = g.beach.height_m + beach_noise.fbm(x / 35.0, z / 35.0, 3, 0.5, 2.0) * g.beach.ragged_m;
+    h <= edge_h && w.height.slope(x, z) <= g.beach.max_slope
+}
+
+/// Whether `(x, z)` is in the sea or within `margin` metres of sea water.
+fn near_sea(w: &World, x: f32, z: f32, margin: f32) -> bool {
+    let sea = w.meta.sea_level;
+    if w.height.sample(x, z) <= sea + 0.25 {
+        return true;
+    }
+    if margin <= 0.0 {
+        return false;
+    }
+    let size = w.meta.size_m();
+    for r in [margin, margin * 0.5] {
+        let diag = r * std::f32::consts::FRAC_1_SQRT_2;
+        for (dx, dz) in [(r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r), (diag, diag), (-diag, diag), (diag, -diag), (-diag, -diag)] {
+            let (nx, nz) = ((x + dx).clamp(0.0, size), (z + dz).clamp(0.0, size));
+            if w.height.sample(nx, nz) < sea {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 impl Woods {
     pub fn build(w: &World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, side: usize) -> Self {
         let size = w.meta.size_m();
@@ -110,6 +192,7 @@ impl Woods {
         let mut classes = Vec::new();
         // For each biome of the generator: the classes of its forests, then of its edge.
         let mut of_biome: Vec<(Vec<u8>, u8)> = vec![Default::default(); g.biomes.len()];
+        let mut niches: Vec<Vec<ForestNiche>> = vec![Vec::new(); g.biomes.len()];
         for (b, e) in g.active() {
             let mut add = |forest| {
                 if classes.len() >= forest_core::scatter::MAX_ZONES {
@@ -121,12 +204,31 @@ impl Woods {
             let forests = e.biome.forests.iter().enumerate().map(|(k, f)| if f.plants.is_empty() || f.cover <= 0.0 { 0 } else { add(Some(k)) }).collect();
             let edge = if e.biome.edge.is_empty() || e.biome.edge_density <= 0.0 || g.forest_edge_m <= 0.0 { 0 } else { add(None) };
             of_biome[b] = (forests, edge);
+            niches[b] = e.biome.forests.iter().map(|f| ForestNiche::of(&f.plants)).collect();
         }
+        // Land height range for normalised elevation preference.
+        let (mut h_min, mut h_max) = (f32::MAX, f32::MIN);
+        for &v in w.height.data.iter().step_by((w.height.data.len() / 16384).max(1)) {
+            let rel = v - sea;
+            if rel >= 0.0 {
+                h_min = h_min.min(rel);
+                h_max = h_max.max(rel);
+            }
+        }
+        let (h_mid, h_half) = if h_min < h_max {
+            ((h_min + h_max) * 0.5, ((h_max - h_min) * 0.5).max(30.0))
+        } else {
+            (0.0, 100.0)
+        };
         let seed = g.seed as u64;
         let patch = g.forest_patch_m.max(20.0);
         let (place, kind, open, edge) = (Perlin::new(seed ^ 0xf0e57), Perlin::new(seed ^ 0xf0e58), Perlin::new(seed ^ 0xf0e59), Perlin::new(seed ^ 0xed6e));
+        let (clump_noise, micro_noise) = (Perlin::new(seed ^ 0xc10a5), Perlin::new(seed ^ 0x5ca77));
+        let beach_noise = Perlin::new(seed ^ 0xbeac);
         let layers = |n: &Perlin, x: f32, z: f32| n.fbm(x, z, 5, 0.55, 2.0);
-        let (even_place, even_kind, even_open) = (Even::new(|x, z| layers(&place, x, z)), Even::new(|x, z| kind.fbm(x, z, 3, 0.5, 2.0)), Even::new(|x, z| layers(&open, x, z)));
+        let closed_field = |x: f32, z: f32| layers(&place, x, z) + clump_noise.fbm(x * 4.5 + 7.1, z * 4.5 - 5.3, 3, 0.5, 2.0) * 0.22;
+        let (even_place, even_open) = (Even::new(closed_field), Even::new(|x, z| layers(&open, x, z)));
+        let clump_scale = (patch * 0.12).clamp(18.0, 45.0);
         let mut data = vec![0u8; side * side];
         let mut biomes = vec![u8::MAX; side * side];
         let gap = g.road_gap + ROAD_HALF;
@@ -138,7 +240,11 @@ impl Woods {
                 if maps.road_dist_at(x, z) < gap {
                     continue;
                 }
-                let (h, s) = (w.height.sample(x, z) - sea, w.height.slope(x, z));
+                let h_abs = w.height.sample(x, z);
+                let (h, s) = (h_abs - sea, w.height.slope(x, z));
+                if near_sea(w, x, z, g.beach.tree_margin_m) || on_beach(w, g, x, z, &beach_noise) {
+                    continue;
+                }
                 if s <= 38.0 && h > 0.5 {
                     *id = b as u8;
                 }
@@ -146,29 +252,67 @@ impl Woods {
                 // Closed forests first, scrub and groves between them.
                 for closed in [true, false] {
                     let mut total = 0.0;
-                    let mut fits = [(0u8, 0.0f32); 16];
+                    let mut max_cover = 0.0f32;
+                    let mut fits = [(0u8, 0.0f32, 0usize); 16];
                     let mut n = 0;
-                    for (f, class) in biome.forests.iter().zip(&of_biome[b].0) {
+                    for (f_idx, (f, class)) in biome.forests.iter().zip(&of_biome[b].0).enumerate() {
                         if *class == 0 || f.edge != closed || h < f.min_height || h > f.max_height || s > f.max_slope || n == fits.len() || !f.conditions.test(&w.height, maps, &edge, x, z) {
                             continue;
                         }
-                        total += f.cover * g.forest_cover;
-                        fits[n] = (*class, total);
+                        let c = f.cover * g.forest_cover;
+                        total += c;
+                        max_cover = max_cover.max(c);
+                        fits[n] = (*class, c, f_idx);
                         n += 1;
                     }
                     if n == 0 {
                         continue;
                     }
-                    let (u, k) = if closed {
-                        (even_place.of(layers(&place, x / patch, z / patch)), patch * 1.6)
+                    let (u, stand_scale) = if closed {
+                        (even_place.of(closed_field(x / patch, z / patch)), patch * 1.1)
                     } else {
-                        (even_open.of(layers(&open, x / (patch * 0.35), z / (patch * 0.35))), patch * 0.8)
+                        (even_open.of(layers(&open, x / (patch * 0.35), z / (patch * 0.35))), patch * 0.65)
                     };
-                    if u >= total.min(0.97) {
+                    let cap = total.min(0.97);
+                    if u >= cap {
                         continue;
                     }
-                    let pick = even_kind.of(kind.fbm(x / k + 13.7, z / k - 4.1, 3, 0.5, 2.0)) * total;
-                    *v = fits[..n].iter().find(|f| pick < f.1).unwrap_or(&fits[n - 1]).0;
+                    if n == 1 {
+                        *v = fits[0].0;
+                        break;
+                    }
+                    // Local site factors: elevation, north-facing aspect, ridge vs hollow, and
+                    // proximity to the forest edge / clearing.
+                    let h_norm = ((h - h_mid) / h_half).clamp(-1.0, 1.0);
+                    let dz = (w.height.sample(x, (z + 16.0).min(size)) - w.height.sample(x, (z - 16.0).max(0.0))) / 32.0;
+                    let northness = (-dz * 4.0).clamp(-1.0, 1.0);
+                    let h_avg = 0.25 * (
+                        w.height.sample((x + 45.0).min(size), z)
+                        + w.height.sample((x - 45.0).max(0.0), z)
+                        + w.height.sample(x, (z + 45.0).min(size))
+                        + w.height.sample(x, (z - 45.0).max(0.0))
+                    );
+                    let ridgeness = ((h_abs - h_avg) / 6.0).clamp(-1.0, 1.0);
+                    let edgeness = (1.0 - ((cap - u) / cap.max(0.05)) * 3.5).clamp(0.0, 1.0);
+
+                    // Independent 2D stand field + ecological niche + clump-scale ecotone per
+                    // forest type: avoids 1D contour-band stripes and creates natural mixed clumps
+                    // across transitions.
+                    let mut best = (fits[0].0, f32::NEG_INFINITY);
+                    for &(class, cover, f_idx) in &fits[..n] {
+                        let niche = niches[b][f_idx];
+                        let prior = (cover / max_cover.max(1e-4)).max(0.02).ln() * 0.38;
+                        let eco = (niche.elev * h_norm + niche.north * northness + niche.ridge * ridgeness + niche.edge * edgeness) * 0.55;
+                        let (ox, oz) = ((f_idx as f32 + 1.0) * 73.1, (f_idx as f32 + 1.0) * 41.7);
+                        let stand = kind.fbm(x / stand_scale + ox, z / stand_scale + oz, 3, 0.5, 2.0) * 0.80;
+                        let clump = clump_noise.fbm(x / clump_scale + ox * 1.7, z / clump_scale - oz * 1.3, 2, 0.5, 2.0) * 0.55;
+                        let micro = micro_noise.get(x / 9.0 + ox * 3.1, z / 9.0 + oz * 2.7) * 0.30;
+                        let score = prior + eco + stand + clump + micro;
+                        if score > best.1 {
+                            best = (class, score);
+                        }
+                    }
+                    *v = best.0;
                     break;
                 }
             }
@@ -283,29 +427,31 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     });
     job.check()?;
     let ground = !input.ground_locked;
-    // The ponds come first: nothing else may stand in them.
-    let ponds = if g.water && ground {
-        job.stage("Finding places for ponds");
-        let keep_out = KeepOut { road_margin: g.road_gap.max(g.ponds.gap_m), building_margin: g.building_gap.max(g.ponds.gap_m), ..input.keep_out.clone() };
-        let size = w.meta.size_m();
-        let bounds = if input.area.is_some() { input.bounds } else { [0.0, 0.0, size, size] };
-        super::ponds::place(w, g, &map, &keep_out, &input.existing, bounds)
-    } else {
-        Vec::new()
-    };
-    job.check()?;
-    // Then the streams, round the ponds: nothing grows in them either.
+    // Streams and rivers come first along the natural valleys; ponds and trees stay clear of them.
     let rivers = if g.streams && ground {
         job.stage("Finding where water runs");
         let amount = |p: [f32; 2]| map.at(p[0], p[1]).map_or(0.0, |b| g.biomes[b].biome.streams.unwrap_or(1.0).max(0.0));
         let inside = |p: [f32; 2]| input.area.as_ref().is_none_or(|a| a.contains(p[0], p[1]));
-        let found = crate::rivers::find_where(&w.base, w.meta.sea_level, &g.river.find, |p| inside(p) && amount(p) > 0.0 && !super::ponds::in_any(&ponds, p[0], p[1], 2.0));
+        let found = crate::rivers::find_where(&w.base, w.meta.sea_level, &g.river.find, |p| inside(p) && amount(p) > 0.0);
         let style = |p: [f32; 2]| map.at(p[0], p[1]).map_or(g.river.style, |b| super::river_style(g, b));
         crate::rivers::courses_of(&w.base, &found.lines, &g.river, Some(&found), |p| amount(p).max(0.05), style)
     } else {
         Vec::new()
     };
     let in_river = crate::rivers::Footprint::new(&rivers, w.meta.size_m(), 1.5);
+    job.check()?;
+    // Ponds and lakes keep clear of roads, buildings and the full corridor of any river.
+    let ponds = if g.water && ground {
+        job.stage("Finding places for ponds");
+        let keep_out = KeepOut { road_margin: g.road_gap.max(g.ponds.gap_m), building_margin: g.building_gap.max(g.ponds.gap_m), ..input.keep_out.clone() };
+        let river_margin = g.ponds.bank.max(0.0) + g.ponds.gap_m.max(6.0);
+        let pond_river_guard = crate::rivers::Footprint::new(&rivers, w.meta.size_m(), river_margin);
+        let size = w.meta.size_m();
+        let bounds = if input.area.is_some() { input.bounds } else { [0.0, 0.0, size, size] };
+        super::ponds::place(w, g, &map, &keep_out, &pond_river_guard, &input.existing, bounds)
+    } else {
+        Vec::new()
+    };
     job.check()?;
     let mut trees = None;
     if g.rocks || g.forests {
@@ -332,7 +478,9 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         if let Some(woods) = &woods {
             job.stage("Planting the forests");
             let mut plants = plant(w, assets, g, woods, &mut out, job)?;
-            plants.retain(&free);
+            let sea_margin = g.beach.tree_margin_m.max(0.0);
+            let beach_noise = Perlin::new((g.seed as u64) ^ 0xbeac);
+            plants.retain(|o| free(o) && !near_sea(w, o.x, o.z, sea_margin) && !on_beach(w, g, o.x, o.z, &beach_noise));
             let places = |l: &[Obj]| l.iter().map(|o| [o.x, o.z]).collect::<Vec<_>>();
             // Boulders take more room than stones.
             plants = gen::keep_apart(places(&rocks.0).into_iter(), plants, 4.0);
@@ -451,7 +599,7 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
 /// biome, stay as they are.
 fn fit_tiles(w: &World, g: &BiomeGen, map: &mut BiomeMap, maps: &TerrainMaps, job: &Job) -> Result<()> {
     const NO: u8 = u8::MAX;
-    let limit = w.meta.max_tile_surfaces.max(1) as usize;
+    let limit = g.tile_budget(w.meta.max_tile_surfaces);
     let size = w.meta.size_m();
     let layout = crate::export::TileLayout::of(w);
     let tiles = layout.tiles as usize;
@@ -681,7 +829,20 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
     let rules: Vec<Vec<gen::PaintRule>> = g.biomes.iter().map(|e| if e.on { build_rules_for(&w.layers, sea, &e.biome, woods.is_some()).rules } else { Vec::new() }).collect();
     let painters: Vec<RulePainter> = rules.iter().enumerate().map(|(i, r)| RulePainter::exact(r, maps, seed.wrapping_add(i as u64 * 101))).collect();
     let floors: Vec<Option<u8>> = woods.map(|(t, _)| forest_floors(w, g, t)).unwrap_or_default();
+    let beach_layers: Vec<Option<u8>> = if g.beach.paint && g.beach.height_m > 0.0 {
+        let chosen = (!g.beach.surface.is_empty()).then(|| crate::world::find_surface(&w.layers, &g.beach.surface).map(|l| l as u8)).flatten();
+        g.biomes.iter().map(|e| {
+            chosen.or_else(|| {
+                e.biome.surfaces.iter()
+                    .find(|s| s.surface.role.eq_ignore_ascii_case("Beach") || s.surface.role.eq_ignore_ascii_case("Shore"))
+                    .and_then(|s| match_layer(&w.layers, &s.surface, &[], false).map(|l| l as u8))
+            })
+        }).collect()
+    } else {
+        vec![None; g.biomes.len()]
+    };
     let wander = Perlin::new(seed ^ 0x3a5);
+    let beach_noise = Perlin::new(seed ^ 0xbeac);
     let (mw, mh) = (w.mask.width, w.mask.height);
     let before = w.mask.data.clone();
     let mut data = std::mem::take(&mut w.mask.data);
@@ -695,6 +856,12 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
         for (x, v) in row.iter_mut().enumerate() {
             let x = (x as f32 + 0.5) / mw as f32 * size;
             let Some(b) = map.at(x, z) else { continue };
+            if let Some(bl) = beach_layers[b] {
+                if on_beach(world, g, x, z, &beach_noise) {
+                    *v = bl;
+                    continue;
+                }
+            }
             if let Some((t, near)) = woods {
                 // The picture of the forests is coarser than the mask: its steps are broken up.
                 let s = size / t.side as f32;
@@ -720,27 +887,35 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
     let waters = river_waters(rivers);
     crate::pond_shore::paint_waters(w, &mut data, &waters, &g.river.shore, |_, _| false);
     w.mask.data = data;
-    // Where biomes meet, a tile can hold more surfaces than the game allows: the main surface of
-    // each biome stays, the rarest of the others go.
-    let mut protected: Vec<u8> = rules.iter().filter_map(|r| r.first()).map(|r| r.layer as u8).collect();
-    // The floor under the trees too: without it the satellite draws no forest there.
-    protected.extend(floors.iter().flatten());
-    protected.extend(woods.iter().flat_map(|(_, near)| near.own.iter()));
-    protected.sort();
-    protected.dedup();
-    // Before all: the bed and banks of the water. Grass under the water stands out of it.
-    let mut first = crate::pond_shore::painted_layers(&w.layers, shores, &g.ponds.shore);
-    first.extend(crate::pond_shore::painted_layers_of(&w.layers, waters.iter().map(|x| x.1), &g.river.shore));
+    // Where biomes meet, a tile can hold more surfaces than the budget allows:
+    // 1. first: bed under water (grass under water would stand out),
+    // 2. second: forest floors under trees and the main surface of each biome (sorted by area
+    //    on the tile, so forests and the main ground always stay ahead of river banks or stray
+    //    corners of another biome),
+    // 3. protected: banks along water, kept when room remains,
+    // 4. normal: secondary biome detail rules, dropped first.
+    let (mut first, mut protected) = crate::pond_shore::painted_bed_and_bank(&w.layers, shores, &g.ponds.shore);
+    let (river_beds, river_banks) = crate::pond_shore::painted_bed_and_bank_of(&w.layers, waters.iter().map(|x| x.1), &g.river.shore);
+    first.extend(river_beds);
     first.sort();
     first.dedup();
+    protected.extend(river_banks);
+    protected.sort();
+    protected.dedup();
+    let mut second: Vec<u8> = rules.iter().filter_map(|r| r.first()).map(|r| r.layer as u8).collect();
+    second.extend(floors.iter().flatten().copied());
+    second.extend(woods.iter().flat_map(|(_, near)| near.own.iter().copied()));
+    second.sort();
+    second.dedup();
+    let budget = g.tile_budget(w.meta.max_tile_surfaces);
     let painted = w.mask.data.clone();
     if shapes {
-        crate::mask_limit::enforce_changed_first(w, &before, &first, &protected);
+        crate::mask_limit::enforce_changed_tiered(w, &before, &first, &second, &protected, budget);
     } else {
-        crate::mask_limit::enforce_with(w, &crate::mask_limit::FixOptions { first, protected, ..Default::default() });
+        crate::mask_limit::enforce_with(w, &crate::mask_limit::FixOptions { first, second, protected, limit: Some(budget), ..Default::default() });
     }
     let bases: Vec<Option<u8>> = rules.iter().map(|r| r.first().map(|r| r.layer as u8)).collect();
-    crate::mask_limit::soften(w, &painted, 130.0, seed, |x, y| {
+    crate::mask_limit::soften_within(w, &painted, 130.0, seed, budget, |x, y| {
         let i = y * mw + x;
         // Outside the shapes nothing changes.
         if shapes && painted[i] == before[i] { return None; }
@@ -1265,5 +1440,181 @@ mod tests {
         let out = run(&mut w, &AssetIndex::default(), &g, &input, &Job::default()).unwrap();
         let soil = w.layer_index("soil").unwrap() as u8;
         assert!(out.mask.unwrap().iter().all(|v| *v == soil) && out.objects.is_empty());
+    }
+
+    /// With `tile_reserve = 2` on a project whose limit is 6, every tile uses at most 4 surfaces,
+    /// leaving 2 free slots for hand painting while both biomes keep their main surfaces.
+    #[test]
+    fn tile_reserve_leaves_free_surfaces_on_every_tile_and_keeps_biome_bases() {
+        let mut g = BiomeGen {
+            biomes: vec![entry("Winter forest", 50.0), entry("Central Europe (Chernarus)", 50.0)],
+            region_m: 500.0,
+            satellite: false,
+            water: false,
+            streams: false,
+            tile_reserve: 2,
+            ..Default::default()
+        };
+        let mut w = world(&g);
+        w.meta.max_tile_surfaces = 6;
+        let input = whole(&w);
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        let mask = out.mask.unwrap();
+        let snow = w.layer_index("sakhal_snow").unwrap() as u8;
+        let grass = w.layer_index("cp_grass").unwrap() as u8;
+        assert!(mask.iter().filter(|v| **v == snow).count() > mask.len() / 10, "winter keeps its snow");
+        assert!(mask.iter().filter(|v| **v == grass).count() > mask.len() / 10, "chernarus keeps its grass");
+        w.mask.data = mask;
+        assert_eq!(crate::mask_limit::count_over(&w, 4), 0, "every tile leaves at least 2 free slots under limit 6");
+
+        // Older projects without `tile_reserve` load with the default reserve of 2.
+        let mut json: serde_json::Value = serde_json::to_value(&g).unwrap();
+        json.as_object_mut().unwrap().remove("tile_reserve");
+        let loaded: BiomeGen = serde_json::from_value(json).unwrap();
+        assert_eq!(loaded.tile_reserve, 2);
+        assert_eq!(loaded.tile_budget(6), 4);
+        g.tile_reserve = 0;
+        assert_eq!(g.tile_budget(6), 6);
+    }
+
+    /// On a tile with a stream, grass and two forest types at budget 4 (limit 6, reserve 2),
+    /// the stream bed and forest floors stay ahead of the stream bank and detail surfaces.
+    #[test]
+    fn forest_floors_stay_under_trees_even_along_a_stream_with_tile_reserve() {
+        let g = BiomeGen {
+            satellite: false,
+            rocks: false,
+            water: false,
+            streams: true,
+            tile_reserve: 2,
+            ..BiomeGen::only(entry("Central Europe (Chernarus)", 1.0).biome)
+        };
+        let mut w = world(&g);
+        w.meta.max_tile_surfaces = 6;
+        for j in 0..256 {
+            for i in 0..256 {
+                w.base.set(i, j, 18.0 + (j as f32 - 128.0).abs() * 0.4 + (255 - i) as f32 * 0.15);
+            }
+        }
+        w.meta.sea_level = 20.0;
+        w.recompose(None);
+        let input = whole(&w);
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        let mask = out.mask.unwrap();
+        let con = w.layer_index("cp_conifer_common1").unwrap() as u8;
+        let dec = w.layer_index("cp_broadleaf_dense1").unwrap() as u8;
+        let forest_px = mask.iter().filter(|v| **v == con || **v == dec).count();
+        assert!(forest_px > mask.len() / 10, "forest floors stayed: {forest_px} of {}", mask.len());
+        w.mask.data = mask;
+        assert_eq!(crate::mask_limit::count_over(&w, 4), 0, "every tile stays within budget 4");
+    }
+
+    /// Forest types use independent 2D stand fields, ecological niches and clump ecotones instead
+    /// of 1D contour bands, so spruce can border multiple other forest types directly.
+    #[test]
+    fn forest_types_mix_across_independent_niches_instead_of_contour_bands() {
+        let g = BiomeGen {
+            satellite: false,
+            rocks: false,
+            water: false,
+            streams: false,
+            forest_cover: 1.5,
+            ..BiomeGen::only(entry("Central Europe (Chernarus)", 1.0).biome)
+        };
+        let w = world(&g);
+        let input = whole(&w);
+        let maps = maps_of(&w, &g, &input.marks, &Job::default());
+        let map = BiomeMap::build(&w, &g, &input.marks, None, &[], &Job::default()).unwrap();
+        let woods = Woods::build(&w, &g, &map, &maps, 256);
+
+        // Check inferred niches for canonical species.
+        let b = &g.biomes[0].biome;
+        let spruce = ForestNiche::of(&b.forests[0].plants);
+        let birch = ForestNiche::of(&b.forests[3].plants);
+        let pine = ForestNiche::of(&b.forests[6].plants);
+        assert!(spruce.north > 0.1 && spruce.elev > 0.1, "{spruce:?}");
+        assert!(birch.edge > 0.2 && birch.ridge < 0.0, "{birch:?}");
+        assert!(pine.north < -0.1 && pine.ridge > 0.1, "{pine:?}");
+
+        // Spruce (class 1) should directly border at least 2 other closed forest types (not just
+        // Beech as a 1D contour band would force).
+        let mut neighbours = std::collections::HashSet::new();
+        for y in 0..woods.side {
+            for x in 0..woods.side {
+                let c = woods.data[y * woods.side + x];
+                if c != 1 { continue; }
+                for (nx, ny) in [(x + 1, y), (x, y + 1)] {
+                    if nx < woods.side && ny < woods.side {
+                        let o = woods.data[ny * woods.side + nx];
+                        if o > 1 && woods.classes[o as usize - 1].forest.is_some_and(|f| b.forests[f].edge) {
+                            neighbours.insert(o);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(neighbours.len() >= 2, "spruce borders only {:?}", neighbours);
+    }
+
+    /// Trees and bushes stay out of the sea and keep `beach.tree_margin_m` away from the water.
+    #[test]
+    fn coastal_trees_keep_away_from_the_sea() {
+        let mut g = BiomeGen {
+            satellite: false,
+            rocks: false,
+            water: false,
+            streams: false,
+            forest_cover: 2.0,
+            ..BiomeGen::only(entry("Central Europe (Chernarus)", 1.0).biome)
+        };
+        g.beach.tree_margin_m = 10.0;
+        let mut w = world(&g);
+        // Gentle slope rising from below sea level (15 m) on the west to 45 m on the east, sea at 20 m.
+        for j in 0..256 {
+            for i in 0..256 {
+                w.base.set(i, j, 15.0 + i as f32 * 0.12);
+            }
+        }
+        w.meta.sea_level = 20.0;
+        w.recompose(None);
+        let input = whole(&w);
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        assert!(out.plants > 1000);
+        let beach_noise = Perlin::new((g.seed as u64) ^ 0xbeac);
+        for o in &out.objects[..out.plants] {
+            assert!(!near_sea(&w, o.x, o.z, g.beach.tree_margin_m), "plant at ({}, {}) too close to sea", o.x, o.z);
+            assert!(!on_beach(&w, &g, o.x, o.z, &beach_noise), "plant at ({}, {}) stands on the beach", o.x, o.z);
+        }
+    }
+
+    /// Ponds and lakes keep clear of the full corridor of rivers and streams.
+    #[test]
+    fn ponds_do_not_overlap_rivers() {
+        let mut g = BiomeGen {
+            satellite: false,
+            rocks: false,
+            forests: false,
+            water: true,
+            streams: true,
+            ..BiomeGen::only(entry("Central Europe (Chernarus)", 1.0).biome)
+        };
+        g.ponds.per_km2 = 12.0;
+        let mut w = world(&g);
+        for j in 0..256 {
+            for i in 0..256 {
+                w.base.set(i, j, 18.0 + (j as f32 - 128.0).abs() * 0.4 + (255 - i) as f32 * 0.15);
+            }
+        }
+        w.meta.sea_level = 20.0;
+        w.recompose(None);
+        let input = whole(&w);
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        assert!(!out.rivers.is_empty());
+        let fp = crate::rivers::Footprint::new(&out.rivers, w.meta.size_m(), 0.0);
+        for p in &out.ponds {
+            for q in &p.points {
+                assert!(!fp.contains(q[0], q[1]), "pond point {:?} overlaps river", q);
+            }
+        }
     }
 }

@@ -43,6 +43,7 @@ pub struct PanelContext {
     /// The ground is the game's own: only objects are made.
     locked: bool,
     has_satellite: bool,
+    max_tile_surfaces: u8,
     /// Parts of the game the biomes take files from that are not on the work drive.
     absent: Vec<&'static str>,
     acts: std::cell::RefCell<Vec<Act>>,
@@ -87,6 +88,7 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
         layout: app.biomes.layout.as_ref().filter(|l| Some(l.id) == id).map(|l| (l.shares.clone(), l.plants)),
         locked: id.is_some() && app.ground_locked(),
         has_satellite: app.doc.as_ref().is_some_and(|d| d.world.satellite.is_some()),
+        max_tile_surfaces: app.doc.as_ref().map(|d| d.world.meta.max_tile_surfaces).unwrap_or(6),
         absent,
         acts: Default::default(),
     })
@@ -114,6 +116,18 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
     }
     group(ui, "biome_parts", t("What to make"), true, |ui| {
         ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.mask, t("Surface mask")));
+        if g.mask && !p.locked {
+            let max_res = p.max_tile_surfaces.saturating_sub(1);
+            g.tile_reserve = g.tile_reserve.min(max_res);
+            let budget = g.tile_budget(p.max_tile_surfaces);
+            row(ui, &t("Free surfaces per tile"), |ui| {
+                let mut r = g.tile_reserve as usize;
+                ui.add(egui::DragValue::new(&mut r).range(0..=max_res as usize))
+                    .on_hover_text(tf("Leaves this many surface slots free on each texture tile for hand painting. With the project limit at {0}, the generator uses at most {1} per tile.", &[&p.max_tile_surfaces.to_string(), &budget.to_string()]));
+                g.tile_reserve = r as u8;
+                ui.weak(tf("max {0} of {1}", &[&budget.to_string(), &p.max_tile_surfaces.to_string()]));
+            });
+        }
         ui.checkbox(&mut g.forests, t("Forests and bushes"));
         ui.checkbox(&mut g.rocks, t("Rocks and stones"));
         ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.satellite, t("Satellite image")));
@@ -161,6 +175,20 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
             pond_shore_ui(ui, "biome_river", &mut g.river.shore, cx, g.mask);
         });
     }
+    group(ui, "biome_beach", t("Coast and beaches"), false, |ui| {
+        if g.mask && !p.locked {
+            ui.checkbox(&mut g.beach.paint, t("Paint beaches"));
+            ui.add_enabled_ui(g.beach.paint, |ui| {
+                layer_pick(ui, "biome_beach_surface", t("Beach surface"), &mut g.beach.surface, &cx.layers, &cx.layer_pics);
+                number(ui, t("Beach height above sea m"), &mut g.beach.height_m, 0.0..=15.0);
+                number(ui, t("Steepest beach °"), &mut g.beach.max_slope, 5.0..=60.0);
+                number(ui, t("Ragged edge m"), &mut g.beach.ragged_m, 0.0..=5.0);
+            });
+        }
+        if g.forests {
+            let _ = hinted(ui, t("Keep trees from sea m"), &mut g.beach.tree_margin_m, 0.0..=50.0, t("Distance from the sea kept free of trees and bushes, so forests never step into the water."));
+        }
+    });
     if g.forests {
         group(ui, "biome_forests", t("Forests"), false, |ui| {
             number(ui, t("Amount of forest"), &mut g.forest_cover, 0.0..=3.0);
@@ -607,6 +635,7 @@ fn layout_key(w: &World, inst: &GeneratorInstance, g: &BiomeGen) -> u64 {
         s.points.iter().chain(s.holes.iter().flatten()).for_each(|p| (p[0].to_bits(), p[1].to_bits()).hash(&mut h));
     }
     w.meta.sea_level.to_bits().hash(&mut h);
+    w.meta.max_tile_surfaces.hash(&mut h);
     let heights = &w.height.data;
     heights.iter().step_by((heights.len() / 8192).max(1)).for_each(|v| v.to_bits().hash(&mut h));
     h.finish()
@@ -801,30 +830,24 @@ fn finish(app: &mut App, id: u64, made: Made) {
     let Made { label, takes, polygons, models, out, tiles, size, roads_before } = made;
     let Some(inst) = app.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)) else { return };
     let (mask, known, dug, inst_river) = (inst.mask_modifier, inst.sat_modifier, inst.modifier, inst.river_modifier);
-    let mut steps = 1;
-    if !inst.removed.is_empty() || takes.trees || takes.rocks {
+    let had_removed = !inst.removed.is_empty();
+    if let Some(d) = &mut app.doc { d.history.begin_group(); }
+    if had_removed || takes.trees || takes.rocks {
         swap_objects(app, id, &takes, &polygons, &[]);
-        steps += 1;
     }
     store_generated(app, id, models, out.objects);
     let ponds = out.ponds.len();
     match out.pond_modifier {
         // Joined to the step of the objects.
         Some(m) => store_modifier(app, id, m),
-        None if dug.is_some() => {
-            clear_modifier(app, id);
-            steps += 1;
-        }
+        None if dug.is_some() => clear_modifier(app, id),
         None => {}
     }
     let streams = out.rivers.len();
     let had_bed = inst_river.is_some();
     match out.river_modifier {
         Some(m) => store_modifier_in(app, id, m, true),
-        None if had_bed => {
-            clear_modifier_in(app, id, true);
-            steps += 1;
-        }
+        None if had_bed => clear_modifier_in(app, id, true),
         None => {}
     }
     if let Some(g) = app.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) { g.courses = out.rivers; }
@@ -834,27 +857,20 @@ fn finish(app: &mut App, id: u64, made: Made) {
     }
     // A part that was switched off goes, with what an earlier run made of it.
     match (tiles, mask) {
-        (Some(tiles), _) => steps += usize::from(crate::maskmods::store(app, Some(id), dz_core::maskmod::MaskKind::Paint, label.clone(), tiles).is_some()),
-        (None, Some(m)) if app.doc.as_ref().is_some_and(|d| d.world.mask_mods.position(m).is_some()) => {
-            crate::maskmods::remove(app, m, &label);
-            steps += 1;
-        }
+        (Some(tiles), _) => { let _ = crate::maskmods::store(app, Some(id), dz_core::maskmod::MaskKind::Paint, label.clone(), tiles); }
+        (None, Some(m)) if app.doc.as_ref().is_some_and(|d| d.world.mask_mods.position(m).is_some()) => crate::maskmods::remove(app, m, &label),
         _ => {}
     }
     let sat = match (out.satellite, size) {
-        (Some(tiles), Some(size)) => {
-            let sat = crate::satellite::store_tiles(app, known, &label, label.clone(), tiles, size);
-            steps += usize::from(sat.is_some());
-            sat
-        }
+        (Some(tiles), Some(size)) => crate::satellite::store_tiles(app, known, &label, label.clone(), tiles, size),
         _ => {
-            steps += usize::from(known.is_some_and(|k| crate::satellite::remove_tiles(app, k, &label)));
+            if let Some(k) = known { let _ = crate::satellite::remove_tiles(app, k, &label); }
             None
         }
     };
     if let Some(d) = &mut app.doc {
         if let Some(g) = d.world.generators.iter_mut().find(|g| g.id == id) { g.sat_modifier = sat; }
-        d.history.group_last(steps, label.clone());
+        d.history.end_group(label.clone());
     }
     // What was made can be seen now.
     app.biomes.show = false;

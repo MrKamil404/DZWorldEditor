@@ -1017,17 +1017,16 @@ impl Channel {
 }
 
 /// What ground at height `v` becomes `d` metres from the middle of a river with its water at
-/// `level`, `half` metres wide each way; the banks fade out at `reach`.
+/// `level`, `half` metres wide each way; the banks fade out at `reach`. Only carves down into
+/// the terrain (never raises artificial levees above the original ground).
 pub(crate) fn channel_height(v: f32, d: f32, level: f32, half: f32, c: &Channel, reach: f32) -> f32 {
     if d <= half {
         let u = d / half.max(0.01);
-        return level - c.depth * (1.0 - u * u);
+        return v.min(level - c.depth * (1.0 - u * u));
     }
     let run = d - half;
     let bank = level + c.bank * run;
-    // Ground lower than the water is raised to hold it in, and falls away behind.
-    let levee = level + (c.bank * run).min(0.3) - c.bank * (run - 2.0).max(0.0);
-    let side = v.min(bank).max(levee);
+    let side = v.min(bank);
     let fade = ((reach - d) / (0.3 * (reach - half)).max(0.01)).clamp(0.0, 1.0);
     v + (side - v) * fade
 }

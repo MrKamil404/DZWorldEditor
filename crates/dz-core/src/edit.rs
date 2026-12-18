@@ -419,6 +419,9 @@ pub struct History {
     undo: Vec<(String, Change)>,
     redo: Vec<(String, Change)>,
     budget: usize,
+    /// Undo stack indices where open transactional groups began; while non-empty, `push` does
+    /// not evict older entries so a multi-step commit can never lose its first half to the budget.
+    group_starts: Vec<usize>,
     /// Counts every edit; compares with the saved revision.
     pub revision: u64,
     pub saved_revision: u64,
@@ -427,7 +430,7 @@ pub struct History {
 }
 impl Default for History {
     fn default() -> Self {
-        Self { undo: Vec::new(), redo: Vec::new(), budget: 2 * 1024 * 1024 * 1024, revision: 0, saved_revision: 0, pushed: 0 }
+        Self { undo: Vec::new(), redo: Vec::new(), budget: 2 * 1024 * 1024 * 1024, group_starts: Vec::new(), revision: 0, saved_revision: 0, pushed: 0 }
     }
 }
 impl Change {
@@ -477,14 +480,39 @@ impl History {
     pub fn recent(&self, n: usize) -> impl Iterator<Item = &Change> {
         self.undo[self.undo.len().saturating_sub(n)..].iter().map(|(_, c)| c)
     }
+    fn trim_budget(&mut self) {
+        let mut total: usize = self.undo.iter().map(|(_, c)| c.bytes()).sum();
+        while total > self.budget && self.undo.len() > 1 {
+            total -= self.undo.remove(0).1.bytes();
+        }
+    }
+    /// Starts an atomic group of pushes: budget eviction is deferred until [`Self::end_group`]
+    /// joins them into one [`Change::Group`], so a large commit (e.g. a million generated objects
+    /// plus generator state) can never have its earlier half evicted mid-commit.
+    pub fn begin_group(&mut self) {
+        self.group_starts.push(self.undo.len());
+    }
+    /// Joins everything pushed since the matching [`Self::begin_group`] into one undo step, then
+    /// trims older entries to stay within the memory budget.
+    pub fn end_group(&mut self, label: impl Into<String>) {
+        let Some(start) = self.group_starts.pop() else { return };
+        if self.undo.len() > start + 1 {
+            let group: Vec<Change> = self.undo.drain(start..).map(|(_, c)| c).collect();
+            self.undo.push((label.into(), Change::Group(group)));
+        } else if let Some(last) = self.undo.get_mut(start) {
+            last.0 = label.into();
+        }
+        if self.group_starts.is_empty() {
+            self.trim_budget();
+        }
+    }
     pub fn push(&mut self, label: impl Into<String>, change: Change) {
         self.undo.push((label.into(), change));
         self.redo.clear();
         self.revision += 1;
         self.pushed += 1;
-        let mut total: usize = self.undo.iter().map(|(_, c)| c.bytes()).sum();
-        while total > self.budget && self.undo.len() > 1 {
-            total -= self.undo.remove(0).1.bytes();
+        if self.group_starts.is_empty() {
+            self.trim_budget();
         }
     }
     /// Joins the most recent `n` entries so one undo reverts them together.
@@ -1057,5 +1085,24 @@ mod tests {
         assert_eq!(w.objects.len(), 0);
         h.redo(&mut w).unwrap();
         assert_eq!(w.objects.get(id), Some(&o));
+    }
+
+    #[test]
+    fn atomic_group_never_evicts_its_own_parts_over_budget() {
+        let mut w = world();
+        let mut h = History { budget: 16, ..Default::default() };
+        let o = Obj { x: 5.0, z: 5.0, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: 0, flags: 0 };
+        let before_gens = w.generators.clone();
+        h.begin_group();
+        let id = w.objects.insert(o);
+        h.push("objects", Change::Objects(vec![(id, None, Some(o))]));
+        w.generators.push(crate::library::GeneratorInstance { id: 1, name: "Biomes".into(), kind: crate::library::GeneratorKind::Biomes(Default::default()), target: crate::library::GenTarget::Map, objects: vec![id], modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None });
+        h.push("gens", Change::Generators(before_gens));
+        h.end_group("Biomes");
+        assert_eq!(h.undo_label(), Some("Biomes"));
+        // Even though the objects change alone exceeded `budget`, undo reverts BOTH objects and generator together.
+        h.undo(&mut w).unwrap();
+        assert_eq!(w.objects.len(), 0);
+        assert!(w.generators.is_empty());
     }
 }

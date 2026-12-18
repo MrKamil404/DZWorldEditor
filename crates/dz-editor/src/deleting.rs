@@ -338,25 +338,24 @@ pub fn execute(app: &mut App, plan: &Plan) {
     }
     let mut sat_area = Vec::new();
     for m in &drop_sats { sat_area.extend(w.sat_remove(*m)); }
-    let mut steps = 0;
-    if objects_changed { doc.history.push(label.clone(), Change::Objects(change)); steps += 1; doc.dirty.objects = true; }
-    doc.history.push(label.clone(), Change::Generators(gens_before)); steps += 1;
-    doc.history.push(label.clone(), Change::Routes(routes_before)); steps += 1;
+    let mut group = Vec::new();
+    if objects_changed { group.push(Change::Objects(change)); doc.dirty.objects = true; }
+    group.push(Change::Generators(gens_before));
+    group.push(Change::Routes(routes_before));
     if let Some(before) = net_before {
-        doc.history.push(label.clone(), Change::RoadNet(before)); steps += 1;
+        group.push(Change::RoadNet(before));
         app.net.selected_edge = None;
         app.net.mark(None);
     }
     if let Some((before, _)) = baked {
-        doc.history.push(label.clone(), Change::Height(before));
+        group.push(Change::Height(before));
         doc.dirty.height = true;
-        steps += 1;
     }
-    if terrain { doc.history.push(label.clone(), Change::Modifiers(mods_before)); steps += 1; }
-    if !drop_masks.is_empty() { doc.history.push(label.clone(), Change::MaskMods(masks_before)); steps += 1; }
-    if !drop_sats.is_empty() { doc.history.push(label.clone(), Change::Satellite(sats_before)); steps += 1; }
-    if holes_changed { doc.history.push(label.clone(), Change::Holes(holes_before)); steps += 1; }
-    doc.history.group_last(steps, label);
+    if terrain { group.push(Change::Modifiers(mods_before)); }
+    if !drop_masks.is_empty() { group.push(Change::MaskMods(masks_before)); }
+    if !drop_sats.is_empty() { group.push(Change::Satellite(sats_before)); }
+    if holes_changed { group.push(Change::Holes(holes_before)); }
+    doc.history.push(label, Change::Group(group));
     if dropped_underground {
         let root = app.settings.tools.work_drive.clone();
         let _ = dz_core::underground::sync_folder(&doc.world, &root);

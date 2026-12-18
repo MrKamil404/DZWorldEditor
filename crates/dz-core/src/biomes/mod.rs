@@ -338,6 +338,39 @@ impl Default for BiomeEntry {
     }
 }
 
+/// Sea coast and beaches: how high above sea level a beach reaches, and how far from the sea
+/// trees and bushes stay so forests never step into the water.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BeachSettings {
+    /// Paint a beach surface along the sea up to `height_m` above sea level.
+    pub paint: bool,
+    /// Surface layer of the beach; empty uses the biome's own beach/shore surface.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub surface: String,
+    /// Height above sea level the beach reaches, in metres.
+    pub height_m: f32,
+    /// Steepest slope that gets a beach, in degrees (steeper cliffs stay rock).
+    pub max_slope: f32,
+    /// Height variation along the upper edge of the beach, in metres.
+    pub ragged_m: f32,
+    /// Horizontal distance from the sea kept free of trees and bushes, in metres.
+    pub tree_margin_m: f32,
+}
+
+impl Default for BeachSettings {
+    fn default() -> Self {
+        Self {
+            paint: true,
+            surface: String::new(),
+            height_m: 4.0,
+            max_slope: 25.0,
+            ragged_m: 0.6,
+            tree_margin_m: 6.0,
+        }
+    }
+}
+
 /// Divides the map (or the shapes it is put on) between biomes and makes their ground, forests,
 /// rocks and satellite image.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -357,6 +390,13 @@ pub struct BiomeGen {
     #[serde(default)]
     pub streams: bool,
     pub river: crate::library::RiverGen,
+    /// Sea coast and beaches, and how far from the sea trees and bushes stay.
+    #[serde(default)]
+    pub beach: BeachSettings,
+    /// Free surfaces to leave on each texture tile for hand painting (roads, towns, fields).
+    /// With the project limit at 6 and this at 2, the generator uses at most 4 surfaces a tile.
+    #[serde(default = "default_tile_reserve")]
+    pub tile_reserve: u8,
     pub climate: Climate,
     /// Every biome gets its share of the land, the coldest parts going to the coldest of them
     /// and so on. Without it only the climate decides and a biome may get nothing.
@@ -402,7 +442,19 @@ impl Default for BiomeGen {
             water: true,
             ponds: ponds::PondSettings::default(),
             streams: true,
-            river: crate::library::RiverGen::default(),
+            river: crate::library::RiverGen {
+                width: 30.0,
+                depth: 1.0,
+                falloff: 15.0,
+                water_offset: 0.0,
+                sink: 4.0,
+                bank_slope: 65.0,
+                seed: 1,
+                shore: crate::pond_shore::PondShore { width_m: 2.0, ragged_m: 1.0, ..crate::pond_shore::PondShore::river() },
+                ..Default::default()
+            },
+            beach: BeachSettings::default(),
+            tile_reserve: default_tile_reserve(),
             climate: Climate::default(),
             keep_shares: true,
             region_m: 1800.0,
@@ -413,7 +465,7 @@ impl Default for BiomeGen {
             forest_cover: 1.0,
             forest_density: 1.0,
             forest_patch_m: 420.0,
-            forest_edge_m: 12.0,
+            forest_edge_m: 6.0,
             rock_amount: 1.0,
             road_gap: 4.0,
             building_gap: 6.0,
@@ -435,7 +487,17 @@ pub fn river_style(g: &BiomeGen, biome: usize) -> crate::rivers::RiverStyle {
     }
 }
 
+fn default_tile_reserve() -> u8 {
+    2
+}
+
 impl BiomeGen {
+    /// Most surfaces this generator may put on one texture tile, leaving `tile_reserve` free
+    /// under the project's `limit`. Always at least 1.
+    pub fn tile_budget(&self, limit: u8) -> usize {
+        (limit.max(1) as usize).saturating_sub(self.tile_reserve as usize).max(1)
+    }
+
     /// A generator with one biome only, for a shape it is put on.
     pub fn only(biome: Biome) -> Self {
         Self { biomes: vec![BiomeEntry { biome, ..Default::default() }], ..Default::default() }

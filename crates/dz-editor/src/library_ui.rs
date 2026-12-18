@@ -1733,7 +1733,9 @@ fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGe
     ui.checkbox(&mut g.modify_terrain, t("Modify the terrain"));
     ui.add_enabled_ui(g.modify_terrain, |ui| {
         number(ui, t("Depth of the water m"), &mut g.depth, 0.1..=10.0);
-        number(ui, t("Water under the banks m"), &mut g.sink, 0.0..=10.0);
+        let min_sink = -(g.depth.max(0.0) * 0.5);
+        g.sink = g.sink.max(min_sink);
+        number(ui, t("Water under the banks m"), &mut g.sink, min_sink..=10.0);
         number(ui, t("Steepest bank °"), &mut g.bank_slope, 5.0..=80.0);
         number(ui, t("Blend"), &mut g.falloff, 1.0..=80.0);
     });
@@ -3791,18 +3793,15 @@ fn store_generated(app: &mut App, id: u64, models: Vec<String>, objects: Vec<Obj
     }
     doc.world.generators[index].objects = ids.clone();
     let label = doc.world.generators[index].name.clone();
-    doc.history.push(label.clone(), Change::Objects(change));
-    doc.history.push(label.clone(), Change::Generators(before));
+    let mut group = vec![Change::Objects(change), Change::Generators(before)];
     let had_pads = doc.world.modifiers.iter().any(|m| m.attached.is_some_and(|a| old.contains(&a)));
-    let mut parts = 2;
     if had_pads {
         let modifiers = doc.world.modifiers.clone();
         doc.world.modifiers.retain(|m| !m.attached.is_some_and(|a| old.contains(&a)));
         doc.world.recompose(None);
-        doc.history.push(label.clone(), Change::Modifiers(modifiers));
-        parts = 3;
+        group.push(Change::Modifiers(modifiers));
     }
-    doc.history.group_last(parts, label);
+    doc.history.push(label, Change::Group(group));
     doc.dirty.objects = true;
     let doc = app.doc.as_ref().unwrap();
     app.selection.retain(|i| doc.world.objects.get(*i).is_some());

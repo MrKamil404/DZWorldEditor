@@ -97,10 +97,15 @@ pub struct FixOptions {
     /// Surfaces kept before all others, the protected ones too: the bed under water, where the
     /// grass of another surface would stand out of the water.
     pub first: Vec<u8>,
+    /// Surfaces kept right after `first` and before `protected`: the main surface of each biome,
+    /// so a biome keeps its ground on tiles where several biomes and forests meet.
+    pub second: Vec<u8>,
     /// Surfaces to keep on tiles whenever possible (up to the tile limit).
     pub protected: Vec<u8>,
     /// Surfaces to remove before other surfaces when a tile is over the limit.
     pub remove_first: Vec<u8>,
+    /// Override the project's `max_tile_surfaces` limit for this run (e.g. to leave free slots).
+    pub limit: Option<usize>,
     pub scope: FixScope,
 }
 
@@ -195,17 +200,19 @@ fn plan_tile(n: &[u32; 256], limit: usize, opts: &FixOptions) -> ([bool; 256], V
         ReplaceMode::Nearest | ReplaceMode::MostUsed => None,
     };
 
-    // Priority tier: 0 = first, 1 = protected, 2 = normal, 3 = remove first. Within a tier, keep
-    // the most used.
+    // Priority tier: 0 = first, 1 = second, 2 = protected, 3 = normal, 4 = remove first.
+    // Within a tier, keep the most used.
     let tier = |l: u8| -> u8 {
         if opts.remove_first.contains(&l) {
-            3
+            4
         } else if opts.first.contains(&l) {
             0
-        } else if opts.protected.contains(&l) {
+        } else if opts.second.contains(&l) {
             1
-        } else {
+        } else if opts.protected.contains(&l) {
             2
+        } else {
+            3
         }
     };
     present.sort_by_key(|&l| (tier(l), std::cmp::Reverse(n[l as usize]), l));
@@ -340,12 +347,29 @@ pub fn enforce_changed(w: &mut World, before: &[u8], protected: &[u8]) {
 
 /// [`enforce_changed`] that keeps the surfaces `first` before the protected ones.
 pub fn enforce_changed_first(w: &mut World, before: &[u8], first: &[u8], protected: &[u8]) {
+    enforce_changed_tiered(w, before, first, &[], protected, w.meta.max_tile_surfaces.max(1) as usize);
+}
+
+/// [`enforce_changed`] with three priority tiers (`first`, `second`, `protected`) and an explicit
+/// per-tile surface budget `limit`.
+pub fn enforce_changed_tiered(w: &mut World, before: &[u8], first: &[u8], second: &[u8], protected: &[u8], limit: usize) {
     let g = Grid::of(w);
-    let limit = w.meta.max_tile_surfaces.max(1) as usize;
+    let limit = limit.max(1);
     let width = w.mask.width;
+    let tier = |l: u8| -> u8 {
+        if first.contains(&l) {
+            0
+        } else if second.contains(&l) {
+            1
+        } else if protected.contains(&l) {
+            2
+        } else {
+            3
+        }
+    };
     for _ in 0..6 {
         let mut changed = 0;
-        for (col, row, _) in scan(w) {
+        for (col, row, _) in scan_over(w, limit) {
             let ((x0, x1), (y0, y1)) = (g.span(col as i32, width), g.span(row as i32, w.mask.height));
             let mut kept = [false; 256];
             for y in y0..y1 {
@@ -355,7 +379,7 @@ pub fn enforce_changed_first(w: &mut World, before: &[u8], first: &[u8], protect
             let n = histogram(&w.mask, &g, col as i32, row as i32);
             let mut room = limit.saturating_sub(kept.iter().filter(|k| **k).count());
             let mut painted: Vec<u8> = (0..=255u8).filter(|l| n[*l as usize] > 0 && !kept[*l as usize]).collect();
-            painted.sort_by_key(|l| (!first.contains(l), !protected.contains(l), std::cmp::Reverse(n[*l as usize]), *l));
+            painted.sort_by_key(|l| (tier(*l), std::cmp::Reverse(n[*l as usize]), *l));
             for l in painted {
                 if room > 0 {
                     kept[l as usize] = true;
@@ -374,20 +398,32 @@ pub fn enforce_changed_first(w: &mut World, before: &[u8], first: &[u8], protect
 /// Hides the straight edges the limit leaves. A surface that had to go from one tile ends on its
 /// edge when the next tile still has it: there it now thins out over up to `reach` metres, along
 /// a ragged line. `painted` is the mask before the limit, and `base` gives the surface that takes
-/// the place of what goes at a pixel, `None` where the mask has to stay as it is.
+/// the place of what goes at a pixel, `None` where the mask has to stay as it is. When `base`
+/// returns the same surface that is being softened (for example a biome's main surface) or one
+/// not held on the tiles, falls back to the surface most used on the neighbouring tile that lost
+/// it and already present here.
 pub fn soften(w: &mut World, painted: &[u8], reach: f32, seed: u64, base: impl Fn(usize, usize) -> Option<u8> + Sync) {
+    soften_within(w, painted, reach, seed, w.meta.max_tile_surfaces.max(1) as usize, base);
+}
+
+/// [`soften`] that keeps every tile within `budget` surfaces. When a tile kept a surface that a
+/// neighbouring tile lost and the two tiles share no other surface yet, a tile with room under
+/// `budget` may borrow the neighbour's dominant surface along the shared edge so the seam still
+/// breaks up into a ragged border.
+pub fn soften_within(w: &mut World, painted: &[u8], reach: f32, seed: u64, budget: usize, base: impl Fn(usize, usize) -> Option<u8> + Sync) {
     let g = Grid::of(w);
     let (width, height) = (w.mask.width, w.mask.height);
     let n = g.tiles;
-    // What each tile holds, and what it lost. A little of a surface can be left on the overlap
-    // with a tile that keeps it, so what counts is how much of it went.
-    let tiles: Vec<([bool; 256], [bool; 256])> = (0..n * n).into_par_iter().map(|t| {
+    let budget = budget.max(1);
+    // What each tile holds (with pixel counts), and what it lost. A little of a surface can be
+    // left on the overlap with a tile that keeps it, so what counts is how much of it went.
+    let tiles: Vec<([u32; 256], [bool; 256])> = (0..n * n).into_par_iter().map(|t| {
         let ((x0, x1), (y0, y1)) = (g.span(t % n, width), g.span(t / n, height));
-        let (mut now, mut had, mut gone) = ([false; 256], [0u32; 256], [0u32; 256]);
+        let (mut now, mut had, mut gone) = ([0u32; 256], [0u32; 256], [0u32; 256]);
         for y in y0..y1 {
             let at = y * width;
             for (a, b) in w.mask.data[at + x0..at + x1].iter().zip(&painted[at + x0..at + x1]) {
-                now[*a as usize] = true;
+                now[*a as usize] += 1;
                 had[*b as usize] += 1;
                 gone[*b as usize] += (a != b) as u32;
             }
@@ -396,6 +432,32 @@ pub fn soften(w: &mut World, painted: &[u8], reach: f32, seed: u64, base: impl F
     }).collect();
     if tiles.iter().all(|t| !t.1.contains(&true)) {
         return;
+    }
+    // Surfaces each tile may use during softening: those it already holds, plus at most enough
+    // dominant surfaces borrowed from neighbours that lost a surface this tile kept (never
+    // exceeding `budget`).
+    let mut allowed: Vec<[bool; 256]> = tiles.iter().map(|(now, _)| std::array::from_fn(|i| now[i] > 0)).collect();
+    let mut used_count: Vec<usize> = allowed.iter().map(|a| a.iter().filter(|v| **v).count()).collect();
+    for r in 0..n {
+        for c in 0..n {
+            let t = (r * n + c) as usize;
+            if used_count[t] >= budget { continue; }
+            for (dr, dc) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                let (nr, nc) = (r + dr, c + dc);
+                if nr < 0 || nr >= n || nc < 0 || nc >= n { continue; }
+                let nb = (nr * n + nc) as usize;
+                for s in 0..256usize {
+                    if tiles[t].0[s] == 0 || !tiles[nb].1[s] { continue; }
+                    let shares_other = (0..256usize).any(|l| l != s && allowed[t][l] && tiles[nb].0[l] > 0);
+                    if !shares_other && used_count[t] < budget {
+                        if let Some(bridge) = (0..256usize).filter(|&l| l != s && tiles[nb].0[l] > 0).max_by_key(|&l| tiles[nb].0[l]) {
+                            allowed[t][bridge] = true;
+                            used_count[t] += 1;
+                        }
+                    }
+                }
+            }
+        }
     }
     let m_px = w.meta.size_m() / width as f32;
     let reach = (reach / m_px).min(g.step * 0.4);
@@ -410,21 +472,44 @@ pub fn soften(w: &mut World, painted: &[u8], reach: f32, seed: u64, base: impl F
         for (x, v) in row.iter_mut().enumerate() {
             let was = painted[y * width + x] as usize;
             let nx = near(x as f32 + 0.5);
-            let goes = *v as usize != was || {
-                let gap = ny.iter().filter(|r| r.0 >= 0 && r.0 < n).flat_map(|r| nx.iter().filter(|c| c.0 >= 0 && c.0 < n).map(move |c| (r, c)))
-                    .filter(|(r, c)| tiles[(r.0 * n + c.0) as usize].1[was])
-                    .map(|(r, c)| r.1.max(0.0).hypot(c.1.max(0.0)))
-                    .fold(f32::MAX, f32::min);
+            let mut loser: Option<(f32, usize)> = None;
+            for r in ny.iter().filter(|r| r.0 >= 0 && r.0 < n) {
+                for c in nx.iter().filter(|c| c.0 >= 0 && c.0 < n) {
+                    let ti = (r.0 * n + c.0) as usize;
+                    if tiles[ti].1[was] {
+                        let d = r.1.max(0.0).hypot(c.1.max(0.0));
+                        if loser.is_none_or(|(best, _)| d < best) {
+                            loser = Some((d, ti));
+                        }
+                    }
+                }
+            }
+            let goes = *v as usize != was || loser.is_some_and(|(gap, _)| {
                 gap < reach && {
                     let (a, b) = (x as f32 * m_px, y as f32 * m_px);
-                    gap < reach * (0.45 + 0.9 * noise.fbm(a / 35.0, b / 35.0, 4, 0.55, 2.1)).clamp(0.0, 1.0)
+                    let f = 0.15 + 0.85 * (0.5 + 0.85 * noise.fbm(a / 35.0, b / 35.0, 4, 0.55, 2.1)).clamp(0.0, 1.0);
+                    gap < reach * f
                 }
-            };
+            });
             if !goes { continue; }
-            let Some(to) = base(x, y).filter(|b| *b != *v) else { continue };
-            // Only a surface all tiles that show the pixel hold already.
-            let held = (ny[1].0..=ny[2].0).all(|r| (nx[1].0..=nx[2].0).all(|c| tiles[(r * n + c) as usize].0[to as usize]));
-            if held { *v = to; }
+            let Some(preferred) = base(x, y) else { continue };
+            // Only a surface all tiles that show the pixel are allowed to hold within `budget`.
+            let held = |l: u8| (ny[1].0..=ny[2].0).all(|r| (nx[1].0..=nx[2].0).all(|c| allowed[(r * n + c) as usize][l as usize]));
+            if preferred != *v && held(preferred) {
+                *v = preferred;
+            } else if *v as usize == was {
+                // `was` itself is the biome's base (or the base is not held here): blend into
+                // the surface most used on the neighbouring tile that lost `was`.
+                if let Some((_, loser_idx)) = loser {
+                    let loser_counts = &tiles[loser_idx].0;
+                    if let Some(alt) = (0..=255u8)
+                        .filter(|&l| l != *v && loser_counts[l as usize] > 0 && held(l))
+                        .max_by_key(|&l| loser_counts[l as usize])
+                    {
+                        *v = alt;
+                    }
+                }
+            }
         }
     });
 }
@@ -436,15 +521,20 @@ pub fn count_over(w: &World, limit: usize) -> usize {
     (0..g.tiles).into_par_iter().map(|row| (0..g.tiles).filter(|col| histogram(mask, &g, *col, row).iter().filter(|v| **v > 0).count() > limit).count()).sum()
 }
 
-/// Tiles with too many surfaces: (column, row counted from the north, surfaces).
-pub fn scan(w: &World) -> Vec<(u32, u32, u32)> {
+/// Tiles with more surfaces than `limit`: (column, row counted from the north, surfaces).
+pub fn scan_over(w: &World, limit: usize) -> Vec<(u32, u32, u32)> {
     let g = Grid::of(w);
-    let limit = w.meta.max_tile_surfaces.max(1) as u32;
+    let limit = limit.max(1) as u32;
     let mask = &w.mask;
     (0..g.tiles).into_par_iter().flat_map_iter(|row| (0..g.tiles).filter_map(move |col| {
         let n = histogram(mask, &g, col, row).iter().filter(|v| **v > 0).count() as u32;
         (n > limit).then_some((col as u32, row as u32, n))
     })).collect()
+}
+
+/// Tiles with too many surfaces: (column, row counted from the north, surfaces).
+pub fn scan(w: &World) -> Vec<(u32, u32, u32)> {
+    scan_over(w, w.meta.max_tile_surfaces.max(1) as usize)
 }
 
 /// Detailed scan of every tile over the surface limit, including the exact horizontal pixel runs
@@ -509,7 +599,7 @@ pub fn scan_detailed(w: &World, opts: &FixOptions) -> Vec<TileIssue> {
 /// Replaces excess surfaces on tiles over the limit according to `opts`.
 pub fn enforce_with(w: &mut World, opts: &FixOptions) -> FixReport {
     let g = Grid::of(w);
-    let limit = w.meta.max_tile_surfaces.max(1) as usize;
+    let limit = opts.limit.unwrap_or(w.meta.max_tile_surfaces as usize).max(1);
     let mut tiles_fixed = 0usize;
     let mut pixels_changed = 0usize;
 
@@ -532,7 +622,7 @@ pub fn enforce_with(w: &mut World, opts: &FixOptions) -> FixReport {
         FixScope::AllOverLimit => {
             // Overlaps belong to two tiles, so fixing one can touch the next.
             for _ in 0..6 {
-                let issues = scan(w);
+                let issues = scan_over(w, limit);
                 if issues.is_empty() {
                     break;
                 }
@@ -664,8 +754,10 @@ mod tests {
         let opts = FixOptions {
             replace: ReplaceMode::Layer(3),
             first: vec![],
+            second: vec![],
             protected: vec![2],
             remove_first: vec![],
+            limit: None,
             scope: FixScope::SingleTile(0, 0),
         };
         let r = enforce_with(&mut w, &opts);
@@ -698,5 +790,80 @@ mod tests {
         assert!(w.mask.data.iter().any(|v| *v == 1), "it stays away from the edge");
         let (a, b) = (ends.iter().min().unwrap(), ends.iter().max().unwrap());
         assert!(b - a > 20, "a ragged end: {a}..{b}");
+    }
+
+    #[test]
+    fn soften_breaks_straight_edge_even_when_base_returns_the_dropped_surface() {
+        let mut w = World::new(WorldMeta::new("t", 256, 10.0), 10.0);
+        w.mask = MaskMap::new(1024, 1024, 0);
+        w.meta.max_tile_surfaces = 2;
+        let g = Grid::of(&w);
+        let edge = g.span(0, 1024).1;
+        assert!(g.tiles > 1 && edge < 1000, "{g:?}");
+        for y in 0..1024 {
+            for x in 0..1024 {
+                // Layer 1 (e.g. snow, the biome's own base) on both tiles; layer 2 dominates tile 1 so layer 1 is dropped there.
+                w.mask.data[y * 1024 + x] = if x % 4 == 0 { 1 } else if x > edge && (x % 4 == 1 || x % 8 == 2) { 2 } else { 0 };
+            }
+        }
+        let painted = w.mask.data.clone();
+        enforce_with(&mut w, &FixOptions { protected: vec![0], ..Default::default() });
+        // Base returns layer 1 itself (as happened for a biome's main surface like snow).
+        soften(&mut w, &painted, 200.0, 1, |_, _| Some(1));
+        assert_eq!(count_over(&w, 2), 0);
+        let ends: Vec<usize> = (0..1024).map(|y| (0..1024).filter(|x| w.mask.data[y * 1024 + x] == 1).max().unwrap_or(0)).collect();
+        assert!(w.mask.data.iter().any(|v| *v == 1), "it stays away from the edge");
+        let (a, b) = (ends.iter().min().unwrap(), ends.iter().max().unwrap());
+        assert!(b - a > 20, "a ragged end even for a biome base: {a}..{b}");
+    }
+
+    #[test]
+    fn second_tier_beats_protected_and_explicit_limit_leaves_free_slots() {
+        let mut w = world();
+        w.meta.max_tile_surfaces = 6;
+        let width = w.mask.width;
+        // 5 surfaces on tile (0, 0): 0 (dominant), 1 (water), 2 (biome base, rare), 3 (forest floor, common), 4 (detail).
+        for x in 0..40 { w.mask.data[x] = 3; }
+        for x in 0..20 { w.mask.data[width + x] = 4; }
+        w.mask.data[2 * width] = 1;
+        w.mask.data[2 * width + 1] = 2;
+        let report = enforce_with(&mut w, &FixOptions {
+            first: vec![1],
+            second: vec![2],
+            protected: vec![3],
+            limit: Some(3),
+            ..Default::default()
+        });
+        assert_eq!(report.remaining_over, 0);
+        assert_eq!(count_over(&w, 3), 0);
+        // Layers 1 (first), 2 (second) and 3 (protected) stay; 0 and 4 are dropped even though 0 was dominant.
+        assert!(w.mask.data.contains(&1));
+        assert!(w.mask.data.contains(&2));
+        assert!(w.mask.data.contains(&3));
+        assert!(!w.mask.data.contains(&4));
+    }
+
+    #[test]
+    fn soften_within_borrows_neighbour_surface_when_tiles_share_none() {
+        let mut w = World::new(WorldMeta::new("t", 256, 10.0), 10.0);
+        w.mask = MaskMap::new(1024, 1024, 1);
+        w.meta.max_tile_surfaces = 6;
+        let g = Grid::of(&w);
+        let edge = g.span(0, 1024).1;
+        assert!(g.tiles > 1 && edge < 1000, "{g:?}");
+        // Tile 0 has only snow (1). Tile 1 originally had snow (1) + grass (0) + gravel (2).
+        for y in 0..1024 {
+            for x in edge..1024 {
+                w.mask.data[y * 1024 + x] = if x < edge + 80 { 1 } else if x % 3 == 0 { 2 } else { 0 };
+            }
+        }
+        let painted = w.mask.data.clone();
+        // Enforce budget 2: tile 1 drops snow (1) and keeps grass (0) + gravel (2), leaving a straight edge against tile 0 (only snow).
+        enforce_with(&mut w, &FixOptions { protected: vec![0, 2], limit: Some(2), ..Default::default() });
+        soften_within(&mut w, &painted, 200.0, 1, 2, |_, _| Some(1));
+        assert_eq!(count_over(&w, 2), 0, "borrowing never exceeds the budget");
+        let ends: Vec<usize> = (0..1024).map(|y| (0..1024).filter(|x| w.mask.data[y * 1024 + x] == 1).max().unwrap_or(0)).collect();
+        let (a, b) = (ends.iter().min().unwrap(), ends.iter().max().unwrap());
+        assert!(b - a > 20, "seam between disjoint tiles becomes ragged: {a}..{b}");
     }
 }

@@ -106,7 +106,7 @@ fn chernarus() -> Biome {
             rule(surface("Stubble", r"dz\surfaces_bliss\data\terrain\en_stubble.rvmat", &[&["stubble", "deforested", "grass_dry"]]), [2.0, 180.0], [0.0, 10.0], 420.0, 0.25),
             rule(broadleaf(), [12.0, 9000.0], [8.0, 32.0], 220.0, 0.45).without_forest(),
             rule(surface("Wet moss", r"dz\surfaces\data\terrain\cp_conifer_moss1.rvmat", &[&["moss", "conifer", "forest_con", "mud"], &["soil", "dirt"]]), [2.0, 9000.0], [0.0, 30.0], 0.0, 1.0)
-                .when(Conditions { hollow: Some([0.5, 100.0]), wetness: Some([0.35, 1.0]), edge_noise: 15.0, ..Default::default() }),
+                .when(Conditions { hollow: Some([0.5, 100.0]), wetness: Some([0.35, 1.0]), edge_noise: 15.0, ..Default::default() }).without_forest(),
             rule(surface("Soil", r"dz\surfaces\data\terrain\cp_dirt.rvmat", &[&["dirt", "soil"]]), ALL, [25.0, 40.0], 0.0, 1.0),
             rule(surface("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", ROCK_WORDS), ALL, [36.0, 90.0], 0.0, 1.0),
             rule(surface("Shore", r"dz\surfaces\data\terrain\cp_gravel.rvmat", &[&["beach", "sand"], &["gravel", "stone", "rock"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
@@ -141,9 +141,6 @@ fn chernarus() -> Biome {
                 ("t_PinusSylvestris_3f", 25.9), ("t_PinusSylvestris_2f", 23.1), ("t_PinusSylvestris_1f", 21.6), ("t_PinusSylvestris_1s", 17.8), ("t_PinusSylvestris_2sb", 16.6), ("t_PinusSylvestris_2s", 13.6), ("t_PinusSylvestris_2fb", 8.2), ("t_PinusSylvestris_3fb", 7.1), ("t_PiceaAbies_3f", 10.7),
                 ("b_betulaHumilis_1s", 4.7), ("b_prunusSpinosa_1s", 3.2), ("d_PinusSylvestris_stumpb", 3.0),
             ], ""), conifer()),
-            forest("Bushes in the open", 0.12, 110.0, plants(&[
-                ("b_betulaHumilis_1s", 5.9), ("b_prunusSpinosa_1s", 4.0), ("b_prunusSpinosa_2s", 3.6), ("b_crataegusLaevigata_2s", 1.7), ("b_corylusAvellana_2s", 1.2), ("b_crataegusLaevigata_1s", 1.1), ("t_FagusSylvatica_1s", 1.2), ("t_FagusSylvatica_2s", 0.8), ("t_PiceaAbies_1s", 0.7), ("t_PiceaAbies_1sb", 0.6),
-            ], ""), SurfaceRef::default()).open(),
         ],
         edge: plants(&[("b_prunusSpinosa_2s", 3.0), ("b_prunusSpinosa_1s", 3.0), ("b_crataegusLaevigata_2s", 2.5), ("b_crataegusLaevigata_1s", 1.5), ("b_corylusAvellana_2s", 1.5), ("b_rosaCanina_2s", 1.0), ("t_FagusSylvatica_1s", 0.7)], ""),
         edge_density: 160.0,
@@ -192,9 +189,6 @@ fn livonia() -> Biome {
                 ("t_LarixDecidua_3fb_summer", 17.3), ("t_LarixDecidua_3f_summer", 17.3), ("t_PiceaAbies_3f_summer", 17.6), ("t_LarixDecidua_1s_summer", 14.0), ("t_LarixDecidua_2f_summer", 12.7), ("t_LarixDecidua_2fb_summer", 12.4), ("t_LarixDecidua_1f_summer", 12.4), ("t_PiceaAbies_1f_summer", 10.4),
                 ("b_PiceaAbies_1f_summer", 17.6), ("d_piceaabies_fallend", 10.7),
             ], ""), conifer()),
-            forest("Bushes in the open", 0.18, 150.0, plants(&[
-                ("b_betulaNana_1s_summer", 18.8), ("b_corylusHeterophylla_1s_summer", 9.4), ("b_rosaCanina_2s_summer", 8.2), ("b_rosaCanina_1s_summer", 8.0), ("b_caraganaArborescens_2s_summer", 7.2), ("b_corylusHeterophylla_2s_summer", 5.6), ("b_sambucusNigra_1s_summer", 4.1), ("t_BetulaPendulaE_2w_summer", 2.8), ("t_BetulaPendulaE_1s_summer", 1.8), ("t_BetulaPendulaE_3s_summer", 1.1), ("t_pyrusCommunis_2s_summer", 0.9),
-            ], ""), SurfaceRef::default()).open(),
         ],
         edge: plants(&[("b_corylusHeterophylla_1s_summer", 3.0), ("b_betulaNana_1s_summer", 2.5), ("b_rosaCanina_2s_summer", 2.5), ("b_sambucusNigra_1s_summer", 1.5), ("b_caraganaArborescens_2s_summer", 1.0), ("t_BetulaPendulaE_1s_summer", 0.8)], ""),
         edge_density: 190.0,
@@ -383,7 +377,7 @@ fn taiga() -> Biome {
             // Its texture has patches of melting snow in it: too much for the whole land.
             rule(surface("Brown grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_brown.rvmat", &[&["grass_brown", "grass_dry", "stubble"], &["grass"]]), ALL, [0.0, 26.0], 170.0, 0.3).distinct(),
             rule(needles(), [5.0, 9000.0], [0.0, 30.0], 240.0, 0.5).without_forest(),
-            rule(surface("Wet moss", r"dz\surfaces\data\terrain\cp_conifer_moss1.rvmat", &[&["moss"], &["mud", "soil"]]), [1.0, 9000.0], [0.0, 25.0], 0.0, 1.0).when(wet(0.42, 14.0)),
+            rule(surface("Wet moss", r"dz\surfaces\data\terrain\cp_conifer_moss1.rvmat", &[&["moss"], &["mud", "soil"]]), [1.0, 9000.0], [0.0, 25.0], 0.0, 1.0).when(wet(0.42, 14.0)).without_forest(),
             rule(surface("Gravel", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel"], &["soil", "dirt", "stone"]]), ALL, [30.0, 40.0], 0.0, 1.0),
             rule(surface("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", &[&["rock", "stone", "cliff"], &["gravel"]]), ALL, [38.0, 90.0], 0.0, 1.0),
             rule(surface("Beach", r"dz\surfaces_sakhal\data\terrain\sakhal_beach.rvmat", &[&["beach", "sand"], &["gravel", "stone"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),

@@ -118,10 +118,13 @@ Good to know:
 * The biomes use surfaces and plants of the game. Surfaces the project does not have are offered
   before the first run.
 * Running it again replaces what it made before, and one undo takes a whole run back.
-* One generator plants up to 2 million trees and bushes. On a very large map the forests get
+* One generator plants up to 4.8 million trees and bushes. On a very large map the forests get
   thinner to stay under that; the panel says so.
-* The game draws up to six surfaces on a texture tile. Where several biomes meet on one tile, the
-  main surface of each stays and the rarest of the others go.
+* The game draws up to six surfaces on a texture tile. **Free surfaces per tile** (2 by default)
+  leaves slots free on every tile for hand painting, so with the limit at 6 the generator uses at
+  most 4 surfaces per tile. Where several biomes meet on one tile, water beds stay first, then
+  forest floors and the main surface of each biome, then water banks, and secondary detail
+  surfaces drop first with softened edges.
 * The weather and temperature of the server do not change with the biome: the game has one climate
   for the whole map.
 * On a map of the game only the forests and rocks are made.

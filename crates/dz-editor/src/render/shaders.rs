@@ -1398,7 +1398,11 @@ fn fs_main(in: MeshVsOut, @builtin(front_facing) ccw: bool) -> @location(0) vec4
 
     if (mode == 3) {
         let depth = v_world.y - sampleHeightTexel(u_height, v_world.xz / u.cam_cell.w, u.size_time_bias.xy);
-        let fd = in.v_flow.xy;
+        // Derive flow direction from UV +V tangent in world XZ so curved river meshes (placed at yaw=0)
+        // always flow cleanly downstream along every bend instead of along the instance Z axis.
+        let det = uv_raw_dx.x * uv_raw_dy.y - uv_raw_dx.y * uv_raw_dy.x;
+        let tv = (-uv_raw_dy.x * water_dx + uv_raw_dx.x * water_dy) / select(1.0, det, abs(det) > 1e-10);
+        let fd = select(in.v_flow.xy, normalize(tv), abs(det) > 1e-10 && dot(tv, tv) > 1e-10);
         let fc = vec2<f32>(-fd.y, fd.x);
         let px = max(water_px, 1e-3);
         let fade = 1.0 - smoothstep(0.08, 0.5, px);

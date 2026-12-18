@@ -21683,5 +21683,50 @@
   "pl": "Każde drzewo, krzew, pień i powalony pień dostaje w przeglądarce zasobów ściółkę: jedną dla wszystkich iglastych i jedną dla pozostałych roślin, spośród tych, których maska używa najczęściej, żeby na kaflu było ich mało. Ściółkę, której nie ma w projekcie, edytor proponuje dodać. Trawa i małe rośliny są pomijane.",
   "de": "Jeder Baum, Strauch, Stumpf und liegende Stamm bekommt im Asset-Browser einen Waldboden: einen für alle Nadelbäume und einen für alle anderen Pflanzen, von denen, die die Maske am meisten nutzt, damit eine Kachel wenige davon enthält. Einen Boden, den das Projekt nicht hat, bietet der Editor zum Hinzufügen an. Gras und kleine Pflanzen werden ausgelassen.",
   "ru": "Каждое дерево, куст, пень и поваленный ствол получает в браузере ресурсов лесную подстилку: одну для всех хвойных и одну для всех остальных растений, из тех, что маска использует чаще всего, чтобы на тайле их было мало. Подстилку, которой нет в проекте, редактор предложит добавить. Трава и мелкие растения пропускаются."
+ },
+ "Free surfaces per tile": {
+  "pl": "Wolne powierzchnie na kafel",
+  "de": "Freie Flächen pro Kachel",
+  "ru": "Свободных поверхностей на тайл"
+ },
+ "Leaves this many surface slots free on each texture tile for hand painting. With the project limit at {0}, the generator uses at most {1} per tile.": {
+  "pl": "Zostawia tyle wolnych miejsc na powierzchnie na każdym kaflu tekstury do ręcznego malowania. Przy limicie projektu {0} generator używa najwyżej {1} na kafel.",
+  "de": "Lässt so viele Flächenplätze auf jeder Texturkachel zum manuellen Malen frei. Bei einem Projektlimit von {0} nutzt der Generator höchstens {1} pro Kachel.",
+  "ru": "Оставляет столько свободных слотов поверхностей на каждом тайле текстур для ручной покраски. При лимите проекта {0} генератор использует не более {1} на тайл."
+ },
+ "max {0} of {1}": {
+  "pl": "maks. {0} z {1}",
+  "de": "max. {0} von {1}",
+  "ru": "макс. {0} из {1}"
+ },
+ "Coast and beaches": {
+  "pl": "Wybrzeże i plaże",
+  "de": "Küste und Strände",
+  "ru": "Побережье и пляжи"
+ },
+ "Paint beaches": {
+  "pl": "Maluj plaże",
+  "de": "Strände malen",
+  "ru": "Рисовать пляжи"
+ },
+ "Beach height above sea m": {
+  "pl": "Wysokość plaży nad morzem m",
+  "de": "Strandhöhe über dem Meer m",
+  "ru": "Высота пляжа над морем м"
+ },
+ "Steepest beach °": {
+  "pl": "Maks. nachylenie plaży °",
+  "de": "Steilster Strand °",
+  "ru": "Макс. уклон пляжа °"
+ },
+ "Keep trees from sea m": {
+  "pl": "Odstęp drzew od morza m",
+  "de": "Abstand der Bäume vom Meer m",
+  "ru": "Отступ деревьев от моря м"
+ },
+ "Distance from the sea kept free of trees and bushes, so forests never step into the water.": {
+  "pl": "Odległość od morza wolna od drzew i krzewów, aby lasy nie wchodziły do wody.",
+  "de": "Abstand vom Meer ohne Bäume und Büsche, damit Wälder nicht ins Wasser reichen.",
+  "ru": "Расстояние от моря, свободное от деревьев и кустов, чтобы леса не заходили в воду."
  }
 }

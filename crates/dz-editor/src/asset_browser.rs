@@ -1024,8 +1024,6 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                 Group::LibraryPresets => {
                     if !searching { out.extend(library_subfolders(app, PRESETS_ROOT)); }
                     out.extend(app.library.objects.iter().filter(|p| named(&p.name) && (searching || app.library.library_home(&p.folder, LibraryItem::Preset).is_empty())).map(|p| Item::Asset(Pick::Preset(p.id))));
-                    let first = dz_core::biomes::built_in_biomes().len();
-                    out.extend(app.library.biomes.iter().enumerate().filter(|(_, b)| named(&b.name)).map(|(i, _)| Item::Asset(Pick::Biome(first + i))));
                     out.extend(homed(app, "", &named, searching));
                 }
                 Group::BuiltInModifiers if !searching => out.extend((0..categories(*g).len()).map(|i| Item::Folder(Source::Category(*g, i)))),
@@ -1081,25 +1079,30 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
     out
 }
 
-/// The key a kit of the library or a forest preset is put into a folder of the presets by
-/// (see `Library::homes`).
-fn home_key(p: &Pick) -> Option<String> {
+/// The key a kit of the library, a forest preset, or a user biome is put into a folder of the
+/// presets by (see `Library::homes`).
+fn home_key(app: &App, p: &Pick) -> Option<String> {
     match p {
         Pick::Bridge(k) if dz_core::road_net::kit::name_in(k).is_some() => Some(k.clone()),
         Pick::Forest(n) => Some(format!("forest:{n}")),
+        Pick::Biome(i) => i.checked_sub(dz_core::biomes::built_in_biomes().len())
+            .and_then(|k| app.library.biomes.get(k))
+            .map(|b| format!("biome:{}", b.name)),
         _ => None,
     }
 }
 
-/// The forest presets and the kits of bridges, tunnels and tracks of the library that lie in
-/// the folder `folder` of its presets ("" for the presets themselves), or in it and the folders
-/// inside it when `searching`.
+/// The forest presets, user biomes, and the kits of bridges, tunnels and tracks of the library
+/// that lie in the folder `folder` of its presets ("" for the presets themselves), or in it and
+/// the folders inside it when `searching`.
 fn homed(app: &App, folder: &str, named: &dyn Fn(&str) -> bool, searching: bool) -> Vec<Item> {
     let here = |p: &Pick| {
-        let home = home_key(p).map_or("", |k| app.library.home(&k));
+        let home = home_key(app, p).map_or("", |k| app.library.home(&k));
         if searching { folder.is_empty() || in_folder(home, folder) } else { home == folder }
     };
     let mut out: Vec<Pick> = app.library.forest_presets.iter().filter(|p| named(&p.name)).map(|p| Pick::Forest(p.name.clone())).collect();
+    let first = dz_core::biomes::built_in_biomes().len();
+    out.extend(app.library.biomes.iter().enumerate().filter(|(_, b)| named(&b.name)).map(|(i, _)| Pick::Biome(first + i)));
     if app.settings.experimental {
         let kinds = ["bridge", "tunnel", "track", "underground"].into_iter().flat_map(|of| crate::kits_ui::kinds(app, of));
         out.extend(kinds.filter(|k| dz_core::road_net::kit::name_in(k).is_some() && named(&crate::kits_ui::kind_name(app, k))).map(Pick::Bridge));
@@ -1128,9 +1131,13 @@ fn library_targets(app: &App, kind: LibraryItem) -> Vec<(String, String)> {
 }
 
 /// Takes generators and presets of the library dropped on one of its folders.
-fn take_library_drop(resp: &egui::Response, folder: &str, acts: &mut Vec<Act>) {
-    let dragging = egui::DragAndDrop::payload::<LibDrag>(&resp.ctx).is_some_and(|d| matches!(*d, LibDrag::ObjectPreset(_) | LibDrag::Generator(_) | LibDrag::Prefab(_) | LibDrag::ForestPreset(_)))
-        || egui::DragAndDrop::payload::<Dragged>(&resp.ctx).is_some_and(|d| d.0.iter().any(|p| matches!(p, Pick::Generator(_) | Pick::Preset(_) | Pick::Prefab(_)) || home_key(p).is_some()));
+fn take_library_drop(app: &App, resp: &egui::Response, folder: &str, acts: &mut Vec<Act>) {
+    let own_biome = |i: usize| i.checked_sub(dz_core::biomes::built_in_biomes().len()).and_then(|k| app.library.biomes.get(k)).map(|b| format!("biome:{}", b.name));
+    let dragging = egui::DragAndDrop::payload::<LibDrag>(&resp.ctx).is_some_and(|d| match *d {
+            LibDrag::ObjectPreset(_) | LibDrag::Generator(_) | LibDrag::Prefab(_) | LibDrag::ForestPreset(_) => true,
+            LibDrag::SurfaceBiome(i) => own_biome(i).is_some(),
+        })
+        || egui::DragAndDrop::payload::<Dragged>(&resp.ctx).is_some_and(|d| d.0.iter().any(|p| matches!(p, Pick::Generator(_) | Pick::Preset(_) | Pick::Prefab(_)) || home_key(app, p).is_some()));
     theme::drop_zone(resp, dragging);
     if let Some(d) = crate::theme::take::<LibDrag>(resp) {
         match &*d {
@@ -1138,7 +1145,7 @@ fn take_library_drop(resp: &egui::Response, folder: &str, acts: &mut Vec<Act>) {
             LibDrag::ObjectPreset(id) => acts.push(Act::LibMove(folder.to_string(), Vec::new(), vec![*id])),
             LibDrag::Prefab(id) => acts.push(Act::LibMovePrefabs(folder.to_string(), vec![*id])),
             LibDrag::ForestPreset(n) => acts.push(Act::LibMoveHomes(folder.to_string(), vec![format!("forest:{n}")])),
-            LibDrag::SurfaceBiome(_) => {}
+            LibDrag::SurfaceBiome(i) => if let Some(k) = own_biome(*i) { acts.push(Act::LibMoveHomes(folder.to_string(), vec![k])); }
         }
     }
     if let Some(d) = crate::theme::take::<Dragged>(resp) {
@@ -1147,7 +1154,7 @@ fn take_library_drop(resp: &egui::Response, folder: &str, acts: &mut Vec<Act>) {
         acts.push(Act::LibMove(folder.to_string(), gens, presets));
         let prefabs: Vec<u64> = d.0.iter().filter_map(|p| if let Pick::Prefab(id) = p { Some(*id) } else { None }).collect();
         if !prefabs.is_empty() { acts.push(Act::LibMovePrefabs(folder.to_string(), prefabs)); }
-        let homes: Vec<String> = d.0.iter().filter_map(home_key).collect();
+        let homes: Vec<String> = d.0.iter().filter_map(|p| home_key(app, p)).collect();
         if !homes.is_empty() { acts.push(Act::LibMoveHomes(folder.to_string(), homes)); }
     }
 }
@@ -1548,7 +1555,7 @@ fn library_folder_row(ui: &mut egui::Ui, app: &App, name: &str, acts: &mut Vec<A
     }
     let leaf = name.rsplit('/').next().unwrap_or(name);
     let r = source_row(ui, &app.browser.source, Source::LibFolder(name.to_string()), leaf.to_string(), acts);
-    take_library_drop(&r, name, acts);
+    take_library_drop(app, &r, name, acts);
     r.context_menu(|ui| library_folder_menu(ui, app, name, acts));
     None
 }
@@ -1585,8 +1592,10 @@ fn library_new_menu(ui: &mut egui::Ui, app: &App, place: &str, acts: &mut Vec<Ac
 /// Import and export of a place of the library: a file with its generators, presets and prefabs.
 fn library_share_menu(ui: &mut egui::Ui, app: &App, place: &str, acts: &mut Vec<Act>) {
     let (g, p, f) = app.library.ids_in_library_folder(place);
-    // Biomes lie in no folder: they go with the whole library and with its presets.
-    let b: Vec<String> = if place.is_empty() || place == PRESETS_ROOT { app.library.biomes.iter().map(|b| b.name.clone()).collect() } else { Vec::new() };
+    let b: Vec<String> = app.library.biomes.iter().filter(|b| {
+        let home = app.library.home(&format!("biome:{}", b.name));
+        place.is_empty() || (place == PRESETS_ROOT && home.is_empty()) || (!place.is_empty() && in_folder(home, place))
+    }).map(|b| b.name.clone()).collect();
     let nothing = g.is_empty() && p.is_empty() && f.is_empty() && b.is_empty();
     if ui.button(t("Import from a file...")).on_hover_text(t("Adds the generators, presets and prefabs of a library file (.dzwelib) here.")).clicked() { acts.push(Act::LibImport(place.to_string())); ui.close_menu(); }
     let name = if place.is_empty() { t("Library") } else { place.rsplit('/').next().unwrap_or(place).trim_start_matches('#').to_string() };
@@ -1634,7 +1643,7 @@ fn library_section(ui: &mut egui::Ui, app: &App, acts: &mut Vec<Act>, renamed: &
             for (g, root) in [(Group::LibraryGenerators, GENERATORS_ROOT), (Group::LibraryPresets, PRESETS_ROOT), (Group::LibraryPrefabs, PREFABS_ROOT)] {
                 let row = |ui: &mut egui::Ui, acts: &mut Vec<Act>| {
                     let r = source_row(ui, &app.browser.source, Source::Group(g), Source::Group(g).label(), acts);
-                    take_library_drop(&r, root, acts);
+                    take_library_drop(app, &r, root, acts);
                     r.context_menu(|ui| { library_new_menu(ui, app, root, acts); favourite_menu(ui, app, &Source::Group(g), acts); });
                 };
                 if app.library.library_folders.iter().any(|f| parent_folder(f) == root) {
@@ -1836,7 +1845,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
         if let Source::Folder(f) = &source { take_drop(app, &r, f, &mut acts); }
         if let Source::Templates(Some(i)) = &source { take_template_drop(&r, *i, &mut acts); }
         if let Source::LibFolder(f) = &source {
-            take_library_drop(&r, f, &mut acts);
+            take_library_drop(app, &r, f, &mut acts);
             let f = f.clone();
             r.context_menu(|ui| { if ui.button(t("New folder")).clicked() { acts.push(Act::LibNewFolder(f.clone())); ui.close_menu(); } });
         }
@@ -1859,7 +1868,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
             _ => None,
         };
         if let Some(f) = library_here {
-            if !f.is_empty() { take_library_drop(&bg, &f, &mut acts); }
+            if !f.is_empty() { take_library_drop(app, &bg, &f, &mut acts); }
             bg.context_menu(|ui| library_new_menu(ui, app, &f, &mut acts));
         }
         if matches!(source, Source::Group(Group::BuiltInPresets) | Source::Category(Group::BuiltInPresets, 1)) {
@@ -1902,7 +1911,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                     take_template_drop(&resp, *i, &mut acts);
                                 }
                                 if let Source::LibFolder(f) = s {
-                                    take_library_drop(&resp, f, &mut acts);
+                                    take_library_drop(app, &resp, f, &mut acts);
                                     let f = f.clone();
                                     resp.context_menu(|ui| {
                                         if ui.button(t("Open")).clicked() { acts.push(Act::Go(Source::LibFolder(f.clone()))); ui.close_menu(); }
@@ -1910,7 +1919,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                     });
                                 }
                                 if let Source::Group(g @ (Group::LibraryGenerators | Group::LibraryPresets)) = s {
-                                    take_library_drop(&resp, if *g == Group::LibraryGenerators { GENERATORS_ROOT } else { PRESETS_ROOT }, &mut acts);
+                                    take_library_drop(app, &resp, if *g == Group::LibraryGenerators { GENERATORS_ROOT } else { PRESETS_ROOT }, &mut acts);
                                 }
                                 if let Source::Folder(f) = s {
                                     take_drop(app, &resp, f, &mut acts);
@@ -2034,8 +2043,8 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                     // Generators and presets of the library go into its folders.
                                     let lib_gens: Vec<u64> = group.iter().filter_map(|p| if let Pick::Generator(id) = p { app.library.generators.iter().any(|g| g.id == *id).then_some(*id) } else { None }).collect();
                                     let lib_presets: Vec<u64> = presets.clone();
-                                    // Of the library's own forest presets and kits.
-                                    let lib_homes: Vec<String> = group.iter().filter(|p| !matches!(p, Pick::Forest(n) if !app.library.forest_presets.iter().any(|f| f.name == *n))).filter_map(home_key).collect();
+                                    // Of the library's own forest presets, user biomes and kits.
+                                    let lib_homes: Vec<String> = group.iter().filter(|p| !matches!(p, Pick::Forest(n) if !app.library.forest_presets.iter().any(|f| f.name == *n))).filter_map(|p| home_key(app, p)).collect();
                                     if !lib_gens.is_empty() || !lib_presets.is_empty() || !lib_homes.is_empty() {
                                         let kind = if lib_presets.is_empty() && lib_homes.is_empty() { Some(LibraryItem::Generator) } else if lib_gens.is_empty() { Some(LibraryItem::Preset) } else { None };
                                         ui.menu_button(t("Move to library folder"), |ui| {
@@ -2356,7 +2365,10 @@ fn apply(app: &mut App, acts: Vec<Act>, picks: &[Pick]) {
                 if let Some(l) = pick_link(app, &pick) { app.library.forget_link(&l); }
                 app.browser.selected.retain(|p| *p != pick);
                 if let Pick::Biome(i) = pick {
-                    if let Some(own) = i.checked_sub(dz_core::biomes::built_in_biomes().len()).filter(|k| *k < app.library.biomes.len()) { app.library.biomes.remove(own); }
+                    if let Some(own) = i.checked_sub(dz_core::biomes::built_in_biomes().len()).filter(|k| *k < app.library.biomes.len()) {
+                        let removed = app.library.biomes.remove(own);
+                        app.library.homes.remove(&format!("biome:{}", removed.name));
+                    }
                     // Those after it moved up.
                     app.browser.selected.retain(|p| !matches!(p, Pick::Biome(_)));
                 }
@@ -2601,6 +2613,30 @@ fn duplicate(app: &mut App, pick: &Pick) {
                 app.library.prefabs.push(p);
                 app.edit_prefab = Some(new);
                 app.browser.selected = vec![Pick::Prefab(new)];
+                app.lib_dirty = true;
+            }
+        }
+        Pick::Biome(i) => {
+            if let Some(mut b) = dz_core::biomes::get(&app.library.biomes, *i).cloned() {
+                let built_in_len = dz_core::biomes::built_in_biomes().len();
+                let old_home = i.checked_sub(built_in_len)
+                    .and_then(|k| app.library.biomes.get(k))
+                    .map(|orig| app.library.home(&format!("biome:{}", orig.name)).to_string())
+                    .filter(|h| !h.is_empty());
+                let base = crate::library_ui::biomes_ui::name_of(&b);
+                let mut name = format!("{base} 2");
+                let mut n = 3usize;
+                while dz_core::biomes::all(&app.library.biomes).any(|x| x.name == name) {
+                    name = format!("{base} {n}");
+                    n += 1;
+                }
+                b.name = name.clone();
+                app.library.biomes.push(b);
+                if let Some(h) = old_home {
+                    app.library.move_homes_to_library_folder(&h, &[format!("biome:{name}")]);
+                }
+                let idx = built_in_len + app.library.biomes.len() - 1;
+                app.browser.selected = vec![Pick::Biome(idx)];
                 app.lib_dirty = true;
             }
         }
@@ -2861,6 +2897,7 @@ fn details(app: &mut App, ui: &mut egui::Ui, layers: &[SurfaceLayer], acts: &mut
                     }
                     Pick::Biome(i) => {
                         if ui.button(t("Add to the project")).clicked() { crate::library_ui::biomes_ui::add(app, *i, None); }
+                        if ui.button(t("Duplicate")).clicked() { duplicate(app, one); }
                     }
                     Pick::Prefab(id) => {
                         if ui.button(t("Place")).clicked() { activate(app, one, true); app.mode = Mode::Place; }
@@ -3165,6 +3202,8 @@ fn make_kit_menu(ui: &mut egui::Ui, model: Option<&str>, acts: &mut Vec<Act>) {
 fn edit_menu(ui: &mut egui::Ui, pick: &Pick, locked: bool, acts: &mut Vec<Act>) {
     if matches!(pick, Pick::Generator(_) | Pick::Forest(_) | Pick::Preset(_) | Pick::Prefab(_)) {
         if ui.button(if locked { t("Edit a copy") } else { t("Edit") }).clicked() { acts.push(if locked { Act::Duplicate(pick.clone()) } else { Act::Open(pick.clone()) }); ui.close_menu(); }
+        if ui.button(t("Duplicate")).clicked() { acts.push(Act::Duplicate(pick.clone())); ui.close_menu(); }
+    } else if matches!(pick, Pick::Biome(_)) {
         if ui.button(t("Duplicate")).clicked() { acts.push(Act::Duplicate(pick.clone())); ui.close_menu(); }
     }
     if !locked && matches!(pick, Pick::Generator(_) | Pick::Forest(_) | Pick::Preset(_) | Pick::Prefab(_) | Pick::Biome(_)) && ui.button(t("Delete")).clicked() { acts.push(Act::Delete(pick.clone())); ui.close_menu(); }

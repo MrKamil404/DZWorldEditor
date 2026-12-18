@@ -94,8 +94,9 @@ fn outline(c: [f32; 2], length: f32, s: &PondSettings, rng: &mut impl Rng, noise
     }).collect()
 }
 
-/// Ponds for the biomes of a generator, in the land the biome map covers.
-pub fn place(w: &World, g: &BiomeGen, map: &BiomeMap, keep_out: &KeepOut, existing: &[[f32; 2]], bounds: [f32; 4]) -> Vec<Pond> {
+/// Ponds for the biomes of a generator, in the land the biome map covers, keeping clear of
+/// `in_river` so ponds and lakes never overlap streams or rivers.
+pub fn place(w: &World, g: &BiomeGen, map: &BiomeMap, keep_out: &KeepOut, in_river: &crate::rivers::Footprint, existing: &[[f32; 2]], bounds: [f32; 4]) -> Vec<Pond> {
     let s = &g.ponds;
     let size = w.meta.size_m();
     let sea = w.meta.sea_level;
@@ -159,13 +160,16 @@ pub fn place(w: &World, g: &BiomeGen, map: &BiomeMap, keep_out: &KeepOut, existi
         if taken.iter().any(|(p, r)| (p[0] - c[0]).hypot(p[1] - c[1]) < reach + r) {
             continue;
         }
-        // The shore and a ring round it: all in the land of this area, off roads and buildings.
+        // The shore and a ring round it: all in the land of this area, off roads, buildings and rivers.
+        if in_river.contains(c[0], c[1]) {
+            continue;
+        }
         let mut shore = Vec::with_capacity(ring.len());
         let mut fits = true;
         for p in &ring {
             let away = |k: f32| [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k];
             let far = away(1.0 + s.gap_m.max(0.0) / (length * 0.5).max(1.0));
-            if p[0] < 0.0 || p[1] < 0.0 || p[0] >= size || p[1] >= size || map.at(p[0], p[1]).is_none() || blocked[at(p[1]) * side + at(p[0])] || blocked[at(far[1]) * side + at(far[0])] {
+            if p[0] < 0.0 || p[1] < 0.0 || p[0] >= size || p[1] >= size || map.at(p[0], p[1]).is_none() || blocked[at(p[1]) * side + at(p[0])] || blocked[at(far[1]) * side + at(far[0])] || in_river.contains(p[0], p[1]) || in_river.contains(far[0], far[1]) {
                 fits = false;
                 break;
             }
@@ -178,9 +182,12 @@ pub fn place(w: &World, g: &BiomeGen, map: &BiomeMap, keep_out: &KeepOut, existi
         if low <= sea + 1.0 || high - low > tan * length {
             continue;
         }
-        // Inside it may not stand above the water much, nor fall far below it.
-        let inside = (1..4).flat_map(|k| ring.iter().step_by(4).map(move |p| (p, k as f32 / 4.0))).map(|(p, k)| w.height.sample(c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k));
-        if inside.chain(std::iter::once(w.height.sample(c[0], c[1]))).any(|h| h > low + 1.5 + tan * length * 0.5) {
+        // Inside it may not stand above the water much, nor fall far below it, nor cross a river.
+        let inside_pts: Vec<[f32; 2]> = (1..4).flat_map(|k| ring.iter().step_by(4).map(move |p| (p, k as f32 / 4.0))).map(|(p, k)| [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k]).collect();
+        if inside_pts.iter().any(|p| in_river.contains(p[0], p[1])) {
+            continue;
+        }
+        if inside_pts.iter().map(|p| w.height.sample(p[0], p[1])).chain(std::iter::once(w.height.sample(c[0], c[1]))).any(|h| h > low + 1.5 + tan * length * 0.5) {
             continue;
         }
         // Lower than the ground round it is better: a hollow keeps its chance, a crest loses it.
