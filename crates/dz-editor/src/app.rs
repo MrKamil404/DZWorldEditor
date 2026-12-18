@@ -232,6 +232,10 @@ pub struct PaintSettings {
     pub target: Option<u32>,
     /// The object eraser of the Paint tab.
     pub eraser: ObjectEraser,
+    /// Outline the texture tile under the brush and list its surfaces in the view.
+    pub tile_debug: bool,
+    /// The tile last shown, with the edit revision it was counted at.
+    pub tile_debug_cache: Option<((u32, u32), u64, dz_core::mask_limit::TileInfo)>,
 }
 
 /// A brush that takes objects off the map. It lives in the Paint tab; while it is on, the
@@ -928,7 +932,7 @@ impl App {
             show_land_grid: false, show_tile_grid: false, show_contours: false, synthetic_modifiers: Default::default(), view_hovered: false, view_hovered_last: false, brushes: crate::brushes::load_all(), contour_interval: 10.0, camera_under: false, select_whole: true, whole: None, road_guard: (u64::MAX, 0), hole_tool: false, hole_radius: 2.0, hole_before: None, holes_seen: 0, ground_parts: Default::default(), bottom: BottomTab::Content,
             sculpt: SculptSettings { tool: SculptTool::Raise, radius: 60.0, falloff: 0.6, strength: 10.0, shape: Default::default(), noise: 0.0, picture: None, spray: false, spray_density: 0.08, height: None, erode: 0.3, deposit: 0.3, talus: 35.0, resize_size: 2048, resize_smooth: true, resize_confirm: false },
             ground: Default::default(),
-            paint: PaintSettings { layer: 0, radius: 15.0, scatter: 0.3, shape: Default::default(), picture: None, spray: false, spray_density: 0.08, only_on: None, conditions: Default::default(), picking: false, into_modifier: true, target: None, eraser: Default::default() },
+            paint: PaintSettings { layer: 0, radius: 15.0, scatter: 0.3, shape: Default::default(), picture: None, spray: false, spray_density: 0.08, only_on: None, conditions: Default::default(), picking: false, into_modifier: true, target: None, eraser: Default::default(), tile_debug: false, tile_debug_cache: None },
             place: PlaceSettings { model: None, random_yaw: true, scale_min: 1.0, scale_max: 1.0, align: false, brush: false, brush_radius: 20.0, brush_spacing: 4.0, brush_density: 2.0, brush_avoid: false, preset: None, prefab: None, pool: Vec::new(), auto_pad: false, pad_falloff: 8.0, pad_margin: 1.0, pad_follow: false, snap_surface: false, yaw: 0.0, turned: false, brush_max_slope: 90.0 }, forest_tool: Default::default(),
             line: LineSettings { points: Vec::new(), action: LineAction::Road, family: "asf2".into(), grade: true, fence_model: String::new(), fence_spacing: 4.0, route: true, routing: Default::default(), rail_routing: dayz_road_tool::document::RoutingSettings::rail(), grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), extend: None, extend_only: true, selected_route: None, selected_point: None, point_drag: None, typed: None, forbidden: None, draw: Default::default(), crossroad_model: String::new(), crossroad_armed: false, roundabout_diameter: 40.0, roundabout_armed: false, roundabout: None, live_keep: true }, live: Default::default(), road_parts: Default::default(), net: Default::default(),
             stroke: None, mask_stroke: None, mask_mod_stroke: None,

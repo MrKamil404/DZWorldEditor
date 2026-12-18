@@ -12359,6 +12359,36 @@
   "pl": "Pędzel nie doda powierzchni do kafla, który ma już tyle, ile pozwala projekt.",
   "ru": "Кисть не добавит поверхность в тайл, где их уже столько, сколько разрешает проект."
  },
+ "Show the texture tile under the brush": {
+  "de": "Texturkachel unter dem Pinsel zeigen",
+  "pl": "Pokaż kafel tekstury pod pędzlem",
+  "ru": "Показывать тайл текстуры под кистью"
+ },
+ "Outlines the texture tile under the brush and lists its surfaces in the corner of the view.": {
+  "de": "Umrandet die Texturkachel unter dem Pinsel und listet ihre Oberflächen in der Ecke der Ansicht auf.",
+  "pl": "Obrysowuje kafel tekstury pod pędzlem i pokazuje listę jego powierzchni w rogu widoku.",
+  "ru": "Обводит тайл текстуры под кистью и показывает список его поверхностей в углу вида."
+ },
+ "Tile {0}": {
+  "de": "Kachel {0}",
+  "pl": "Kafel {0}",
+  "ru": "Тайл {0}"
+ },
+ "{0} of {1} surfaces": {
+  "de": "{0} von {1} Oberflächen",
+  "pl": "{0} z {1} powierzchni",
+  "ru": "{0} из {1} поверхностей"
+ },
+ "The brush can add this surface here": {
+  "de": "Der Pinsel kann diese Oberfläche hier hinzufügen",
+  "pl": "Pędzel może tu dodać tę powierzchnię",
+  "ru": "Кисть может добавить сюда эту поверхность"
+ },
+ "Tile full: the brush will not add this surface": {
+  "de": "Kachel voll: Der Pinsel fügt diese Oberfläche nicht hinzu",
+  "pl": "Kafel pełny: pędzel nie doda tej powierzchni",
+  "ru": "Тайл заполнен: кисть не добавит эту поверхность"
+ },
  "The build waits for the errors to be fixed.": {
   "de": "Der Bau wartet, bis die Fehler behoben sind.",
   "pl": "Budowanie czeka na poprawienie błędów.",

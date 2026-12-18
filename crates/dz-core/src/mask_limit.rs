@@ -659,10 +659,101 @@ pub fn enforce(w: &mut World) -> usize {
     enforce_with(w, &FixOptions { replace: ReplaceMode::MostUsed, ..Default::default() }).tiles_fixed
 }
 
+/// What one texture tile holds, for showing it while painting.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TileInfo {
+    pub col: u32,
+    /// Counted from the north, as the tile files are named.
+    pub row: u32,
+    /// The project's surface limit per tile.
+    pub limit: usize,
+    /// Surfaces on the tile, overlap included, most used first: `(layer, pixels)`.
+    pub surfaces: Vec<(u8, u32)>,
+    /// Mask pixels the tile covers, overlap included.
+    pub total_px: u32,
+    /// The tile in metres: `[x0, z0, x1, z1]`.
+    pub bounds_m: [f32; 4],
+    /// The tile with its overlap with the neighbours, which counts too: `[x0, z0, x1, z1]`.
+    pub overlap_m: [f32; 4],
+}
+
+impl TileInfo {
+    /// Whether the brush may paint `layer` here: it is on the tile already or there is room.
+    pub fn allows(&self, layer: u8) -> bool {
+        self.surfaces.iter().any(|s| s.0 == layer) || self.surfaces.len() < self.limit
+    }
+}
+
+/// The tile `(column, row counted from the north)` under a point in metres, `None` off the map.
+pub fn tile_at(w: &World, x: f32, z: f32) -> Option<(u32, u32)> {
+    let size = w.meta.size_m();
+    if !(0.0..size).contains(&x) || !(0.0..size).contains(&z) {
+        return None;
+    }
+    let g = Grid::of(w);
+    let px = x / size * w.mask.width as f32;
+    let py = (size - z) / size * w.mask.height as f32;
+    let col = ((px / g.step).floor() as i32).clamp(0, g.tiles - 1);
+    let row = ((py / g.step).floor() as i32).clamp(0, g.tiles - 1);
+    Some((col as u32, row as u32))
+}
+
+/// The surfaces of one tile, counted the way the check and the paint guard count them.
+pub fn tile_info(w: &World, col: u32, row: u32) -> TileInfo {
+    let g = Grid::of(w);
+    let mask = &w.mask;
+    let n = histogram(mask, &g, col as i32, row as i32);
+    let mut surfaces: Vec<(u8, u32)> = (0..256usize).filter(|i| n[*i] > 0).map(|i| (i as u8, n[i])).collect();
+    surfaces.sort_by_key(|&(l, c)| (std::cmp::Reverse(c), l));
+    let total_px = surfaces.iter().map(|s| s.1).sum();
+    let size = w.meta.size_m();
+    let (mx, my) = (size / mask.width.max(1) as f32, size / mask.height.max(1) as f32);
+    let step = g.step * mx;
+    let (x0, x1) = g.span(col as i32, mask.width);
+    let (y0, y1) = g.span(row as i32, mask.height);
+    TileInfo {
+        col,
+        row,
+        limit: w.meta.max_tile_surfaces.max(1) as usize,
+        surfaces,
+        total_px,
+        bounds_m: [col as f32 * step, size - (row + 1) as f32 * step, ((col + 1) as f32 * step).min(size), size - row as f32 * step],
+        overlap_m: [x0 as f32 * mx, size - y1 as f32 * my, x1 as f32 * mx, size - y0 as f32 * my],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::world::WorldMeta;
+
+    #[test]
+    fn tile_info_matches_the_check() {
+        let mut w = world();
+        let width = w.mask.width;
+        // Three surfaces in the north-west corner, over the limit of 2.
+        for x in 4..8 { w.mask.data[3 * width + x] = 1; }
+        w.mask.data[9 * width + 9] = 2;
+        let size = w.meta.size_m();
+        let (col, row) = tile_at(&w, 1.0, size - 1.0).unwrap();
+        assert_eq!((col, row), (0, 0), "row 0 is the north");
+        let info = tile_info(&w, col, row);
+        let scan = scan(&w);
+        assert_eq!(scan, vec![(0, 0, 3)]);
+        assert_eq!(info.surfaces.len(), 3);
+        assert_eq!(info.surfaces[0].0, 0);
+        assert_eq!(info.surfaces[1], (1, 4));
+        assert!(info.allows(1));
+        assert!(!info.allows(5));
+        assert!(info.bounds_m[3] == size && info.bounds_m[0] == 0.0);
+        assert!(info.overlap_m[2] >= info.bounds_m[2]);
+        assert_eq!(tile_at(&w, -1.0, 5.0), None);
+        assert_eq!(tile_at(&w, 5.0, size), None);
+        let last = w.meta.tiles() - 1;
+        assert_eq!(tile_at(&w, size - 0.5, 0.5), Some((last, last)));
+        assert!(tile_info(&w, last, last).allows(7));
+    }
+
 
     fn world() -> World {
         let mut w = World::new(WorldMeta::new("A", 256, 8.0), 0.0);
