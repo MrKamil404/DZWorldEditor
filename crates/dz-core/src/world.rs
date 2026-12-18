@@ -111,7 +111,7 @@ impl BaseWorld {
     pub fn addon(&self) -> &str {
         match self {
             BaseWorld::Enoch => "DZ_Worlds_Enoch",
-            BaseWorld::ChernarusPlus => "DZ_Worlds_Chernarusplus",
+            BaseWorld::ChernarusPlus => "DZ_Worlds_Chernarusplus_World",
             BaseWorld::Custom { addon, .. } => addon,
         }
     }
