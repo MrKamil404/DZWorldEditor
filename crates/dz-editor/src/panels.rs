@@ -1821,6 +1821,8 @@ fn paint_mode(app: &mut App, ui: &mut egui::Ui) {
         });
         ui.add_space(2.0);
         about(ui, &t("The brush will not add a surface to a tile that already has as many as the project allows."));
+        theme::check_row(ui, &mut app.paint.tile_debug, t("Show the texture tile under the brush"))
+            .on_hover_text(t("Outlines the texture tile under the brush and lists its surfaces in the corner of the view."));
     });
     crate::surfaces_ui::panel(app, ui);
     // The mask read from the satellite is painting of surfaces, so it is here with the brush.

@@ -43,6 +43,12 @@ The game can draw only a limited number of surfaces on one texture tile. The bru
 surface to a tile that already has as many as the project allows (up to six), so what you paint is
 what the game shows. The *Mask* shading of the view shows the mask in its colours, as above.
 
+Tick **Show the texture tile under the brush** (under **Surface layers**) to see why the brush
+refuses a surface. The tile under the brush gets an outline: green while it has room, amber when it
+is full, red when it is over the limit. A thin outline around it shows the strip it shares with its
+neighbours, which counts too. A box in the top right corner of the view lists the tile's surfaces,
+with their share of the tile, and says whether the brush can add the chosen surface there.
+
 To check or lower the limit on an existing map, open `File > Project settings` and set **Surfaces
 per tile** (changing the limit does not alter the mask on its own). Click **Check tiles** to find
 tiles over the limit and turn on **Highlight excess pixels** to mark the exact over-limit pixels in

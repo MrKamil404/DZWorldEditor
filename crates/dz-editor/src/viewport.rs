@@ -4862,6 +4862,7 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
         painter.rect_filled(Rect::from_min_size(at - vec2(5.0, 3.0), galley.size() + vec2(10.0, 6.0)), 4.0, Color32::from_black_alpha(130));
         painter.galley(at, galley, Color32::from_gray(225));
     }
+    draw_tile_debug(app, &painter, v);
     // Compass.
     let c = pos2(v.rect.right() - 34.0, v.rect.bottom() - 34.0);
     let (nx, nz) = if v.ortho { (0.0, -1.0) } else { (-v.right[2], -(v.forward[2] * 0.5 + 0.5).max(0.3)) };
@@ -4869,6 +4870,108 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
     painter.circle_filled(c, 22.0, Color32::from_black_alpha(110));
     painter.arrow(c - n * 0.6, n * 1.5, Stroke::new(2.0_f32, Color32::from_rgb(230, 80, 70)));
     painter.text(c + n * 1.15, egui::Align2::CENTER_CENTER, "N", egui::FontId::proportional(10.0), Color32::WHITE);
+}
+
+/// Counts the surfaces of the texture tile under the brush when the Paint tool shows it: again
+/// when the brush moves to another tile, after an edit, and every frame while painting.
+fn refresh_tile_debug(app: &mut App, hover: Option<V3>) {
+    if app.mode != Mode::Paint || !app.paint.tile_debug || app.paint.eraser.on {
+        app.paint.tile_debug_cache = None;
+        return;
+    }
+    let Some(doc) = &app.doc else { return };
+    let Some(tile) = hover.and_then(|h| dz_core::mask_limit::tile_at(&doc.world, h[0], h[2])) else {
+        app.paint.tile_debug_cache = None;
+        return;
+    };
+    let rev = doc.history.revision;
+    let painting = app.mask_stroke.is_some() || app.mask_mod_stroke.is_some();
+    if !painting && app.paint.tile_debug_cache.as_ref().is_some_and(|c| c.0 == tile && c.1 == rev) {
+        return;
+    }
+    let info = dz_core::mask_limit::tile_info(&doc.world, tile.0, tile.1);
+    app.paint.tile_debug_cache = Some((tile, rev, info));
+}
+
+/// The outline of the texture tile under the brush and the list of its surfaces in the top
+/// right corner of the view.
+fn draw_tile_debug(app: &App, painter: &egui::Painter, v: &View) {
+    let (Some((_, _, info)), Some(doc)) = (&app.paint.tile_debug_cache, &app.doc) else { return };
+    let world = &doc.world;
+    let n = info.surfaces.len();
+    let status = if n > info.limit {
+        Color32::from_rgb(235, 70, 60)
+    } else if n == info.limit {
+        Color32::from_rgb(240, 180, 50)
+    } else {
+        Color32::from_rgb(90, 210, 110)
+    };
+    let ring = |r: [f32; 4]| [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]], [r[0], r[1]]];
+    draw_polyline(painter, v, world, &ring(info.overlap_m), Stroke::new(1.0_f32, status.gamma_multiply(0.45)));
+    for (width, col) in [(3.5f32, Color32::BLACK), (2.0f32, status)] {
+        draw_polyline(painter, v, world, &ring(info.bounds_m), Stroke::new(width, col));
+    }
+    let name = format!("{:03}_{:03}", info.col, info.row);
+    if v.ortho {
+        if let (Some(a), Some(b)) = (v.project([info.bounds_m[0], 0.0, info.bounds_m[3]]), v.project([info.bounds_m[2], 0.0, info.bounds_m[1]])) {
+            let r = Rect::from_two_pos(a, b);
+            if r.width() > 54.0 && r.height() > 22.0 {
+                let g = painter.layout_no_wrap(name.clone(), egui::FontId::proportional(11.0), status);
+                let at = r.left_top() + vec2(4.0, 3.0);
+                painter.rect_filled(Rect::from_min_size(at - vec2(3.0, 1.0), g.size() + vec2(6.0, 2.0)), 3.0, Color32::from_black_alpha(170));
+                painter.galley(at, g, status);
+            }
+        }
+    }
+    // The list, in the top right corner under the frame rate.
+    let font = egui::FontId::proportional(12.0);
+    let small = egui::FontId::proportional(11.0);
+    let width = 250.0f32;
+    let line = 17.0f32;
+    let brush = app.paint.layer;
+    let fits = u8::try_from(brush).is_ok_and(|l| info.allows(l));
+    let rows = n + 2;
+    let top = v.rect.top() + if app.settings.show_fps && app.frame_ms > 0.0 { 34.0 } else { 8.0 };
+    let frame = Rect::from_min_size(pos2(v.rect.right() - width - 10.0, top), vec2(width, rows as f32 * line + 10.0));
+    painter.rect_filled(frame, 4.0, Color32::from_black_alpha(160));
+    painter.rect_stroke(frame, 4.0, Stroke::new(1.0_f32, status.gamma_multiply(0.6)), egui::StrokeKind::Inside);
+    let mut y = frame.top() + 5.0;
+    let x = frame.left() + 8.0;
+    painter.text(pos2(x, y), egui::Align2::LEFT_TOP, tf("Tile {0}", &[&name]), font.clone(), Color32::from_gray(235));
+    painter.text(pos2(frame.right() - 8.0, y), egui::Align2::RIGHT_TOP, tf("{0} of {1} surfaces", &[&n.to_string(), &info.limit.to_string()]), font.clone(), status);
+    y += line;
+    let total = info.total_px.max(1) as f32;
+    for &(layer, px) in &info.surfaces {
+        let l = world.layers.get(layer as usize);
+        let colour = l.map_or(Color32::GRAY, |l| Color32::from_rgb(l.color[0], l.color[1], l.color[2]));
+        let mine = layer as usize == brush;
+        let text_col = if mine { Color32::from_rgb(255, 220, 90) } else { Color32::from_gray(215) };
+        if mine {
+            painter.text(pos2(x - 2.0, y + 1.0), egui::Align2::LEFT_TOP, crate::icons::PAINT_BRUSH, small.clone(), text_col);
+        }
+        let sw = Rect::from_min_size(pos2(x + 12.0, y + 2.0), vec2(12.0, 12.0));
+        painter.rect_filled(sw, 2.0, colour);
+        painter.rect_stroke(sw, 2.0, Stroke::new(1.0_f32, Color32::from_black_alpha(200)), egui::StrokeKind::Inside);
+        let share = format!("{:.1} %", px as f32 / total * 100.0);
+        let share_g = painter.layout_no_wrap(share, small.clone(), Color32::from_gray(180));
+        let name_room = width - 12.0 - 30.0 - share_g.size().x - 10.0;
+        let label = l.map_or_else(|| format!("L{layer:02}"), |l| l.name.clone());
+        let mut job = egui::text::LayoutJob::single_section(label, egui::TextFormat::simple(small.clone(), text_col));
+        job.wrap = egui::text::TextWrapping::truncate_at_width(name_room.max(20.0));
+        let name_g = painter.layout_job(job);
+        painter.galley(pos2(x + 30.0, y + 1.0), name_g, text_col);
+        painter.galley(pos2(frame.right() - 8.0 - share_g.size().x, y + 1.0), share_g, Color32::from_gray(180));
+        y += line;
+    }
+    let (msg, col) = if fits {
+        (t("The brush can add this surface here"), Color32::from_rgb(140, 210, 150))
+    } else {
+        (t("Tile full: the brush will not add this surface"), Color32::from_rgb(240, 120, 100))
+    };
+    y += 2.0;
+    let mut job = egui::text::LayoutJob::single_section(msg, egui::TextFormat::simple(small, col));
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width - 16.0);
+    painter.galley(pos2(x, y), painter.layout_job(job), col);
 }
 
 /// Orthographic sun view over the area in front of the camera, snapped to shadow map texels
@@ -5944,6 +6047,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
     }
     ui.painter_at(rect).add(render::callback(app.renderer.clone(), frame));
+    refresh_tile_debug(app, hover);
     draw_overlays(app, ui, &v, &resp, hover);
     fence_openings(app, &ui.painter_at(rect), &v, &ctx, &resp);
     if egui::DragAndDrop::has_any_payload(&ctx) {
@@ -6903,6 +7007,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         // `terrainsize 1024`: another resolution of the terrain, as in Sculpt.
         "terrainsize" => app.resize_terrain(arg.parse().unwrap_or(1024), true),
         "wireframe" => app.wireframe = arg == "1",
+        // `tiledebug 1`: the Paint tool outlines the texture tile under the brush.
+        "tiledebug" => app.paint.tile_debug = arg == "1",
         "shadows" => app.show_shadows = arg == "1",
         "shade" => {
             let s = Shading::ALL.into_iter().find(|s| s.name().eq_ignore_ascii_case(&arg)).unwrap_or(Shading::Lit);
