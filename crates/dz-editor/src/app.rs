@@ -3634,8 +3634,9 @@ impl App {
         let (wetness, length) = (self.shape.course_wetness, self.shape.course_length);
         self.spawn(t("Water courses from the terrain"), move |job| {
             job.stage("Working out where water runs");
-            let wet = dz_core::analysis::wetness(&small, sea);
-            let lines = dz_core::analysis::water_courses(&small, &wet, sea, wetness, length);
+            let drainage = dz_core::analysis::Drainage::new(&small, sea);
+            let wet = dz_core::analysis::wetness_of(&drainage, sea);
+            let lines = dz_core::analysis::water_courses_of(&drainage, &wet, sea, wetness, length, false);
             Ok(Box::new(move |app: &mut App| {
                 if lines.is_empty() {
                     app.warn(t("No water course is long enough: lower the wetness or the shortest length"));

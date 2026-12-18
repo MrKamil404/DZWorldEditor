@@ -248,6 +248,12 @@ pub fn hollow(h: &Heightmap, radius: f32) -> Vec<f32> {
 /// little, so that water can run from every vertex down to the sea or the edge of the map.
 /// Ground under the sea keeps its height.
 pub fn drained(h: &Heightmap, sea: f32) -> Heightmap {
+    drained_to(h, sea, None)
+}
+
+/// [`drained`], the water also leaving the map where `outlets` is true (such as round the
+/// area a generator works in).
+pub fn drained_to(h: &Heightmap, sea: f32, outlets: Option<&[bool]>) -> Heightmap {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
     let (cols, rows) = (h.cols, h.rows);
@@ -259,7 +265,7 @@ pub fn drained(h: &Heightmap, sea: f32) -> Heightmap {
     for j in 0..rows {
         for i in 0..cols {
             let c = j * cols + i;
-            if i == 0 || j == 0 || i + 1 == cols || j + 1 == rows || h.data[c] < sea {
+            if i == 0 || j == 0 || i + 1 == cols || j + 1 == rows || h.data[c] < sea || outlets.is_some_and(|o| o[c]) {
                 done[c] = true;
                 queue.push((key(h.data[c]), c as u32));
             }
@@ -293,19 +299,103 @@ fn ordered(v: f32) -> i64 {
     (v as f64 * 10_000.0).round() as i64
 }
 
+/// A cell with no lower neighbour in [`Drainage::receiver`].
+pub const NO_RECEIVER: u32 = u32::MAX;
+
+/// The eight neighbours of a cell, as steps of column and row.
+const EIGHT: [(i64, i64); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)];
+
+/// How water runs over a heightmap: the ground with its hollows filled, the way down from each
+/// cell, and an order of the cells in which every one comes before the cells below it.
+///
+/// The wetness of the generators, the streams the River and Biomes generators find, and the
+/// river erosion of the Realistic terrain generator all work from this, so the streams of the
+/// biomes run in the valleys the terrain generator cut.
+pub struct Drainage {
+    /// The heightmap with its hollows filled (see [`drained`]).
+    pub filled: Heightmap,
+    /// The steepest strictly lower of the eight neighbours of each cell on `filled`, or
+    /// [`NO_RECEIVER`].
+    pub receiver: Vec<u32>,
+    /// Every cell, highest first.
+    pub order: Vec<u32>,
+}
+
+impl Drainage {
+    pub fn new(h: &Heightmap, sea: f32) -> Self {
+        Self::with_outlets(h, sea, None)
+    }
+
+    /// [`Self::new`], the water also leaving the map where `outlets` is true: those cells have
+    /// no receiver.
+    pub fn with_outlets(h: &Heightmap, sea: f32, outlets: Option<&[bool]>) -> Self {
+        let filled = drained_to(h, sea, outlets);
+        let (cols, rows) = (filled.cols, filled.rows);
+        let receiver = (0..cols * rows)
+            .into_par_iter()
+            .map(|c| {
+                if outlets.is_some_and(|o| o[c]) {
+                    return NO_RECEIVER;
+                }
+                let (i, j) = ((c % cols) as i64, (c / cols) as i64);
+                let mut best: Option<(f32, u32)> = None;
+                for (di, dj) in EIGHT {
+                    let (a, b) = (i + di, j + dj);
+                    if a < 0 || b < 0 || a >= cols as i64 || b >= rows as i64 {
+                        continue;
+                    }
+                    let n = b as usize * cols + a as usize;
+                    let fall = (filled.data[c] - filled.data[n]) / ((di * di + dj * dj) as f32).sqrt();
+                    if fall > 0.0 && best.is_none_or(|b| fall > b.0) {
+                        best = Some((fall, n as u32));
+                    }
+                }
+                best.map_or(NO_RECEIVER, |b| b.1)
+            })
+            .collect();
+        let mut order: Vec<u32> = (0..(cols * rows) as u32).collect();
+        order.par_sort_unstable_by(|a, b| filled.data[*b as usize].total_cmp(&filled.data[*a as usize]));
+        Drainage { filled, receiver, order }
+    }
+
+    /// The rain that runs through each cell when all of it goes down the steepest way: 1 a
+    /// cell, or `rain` of each cell.
+    pub fn area(&self, rain: Option<&[f32]>) -> Vec<f32> {
+        let mut water: Vec<f32> = match rain {
+            Some(r) => r.to_vec(),
+            None => vec![1.0; self.order.len()],
+        };
+        self.accumulate(&mut water);
+        water
+    }
+
+    /// Passes the water of each cell on to its receiver, highest first.
+    pub fn accumulate(&self, water: &mut [f32]) {
+        for &c in &self.order {
+            let r = self.receiver[c as usize];
+            if r != NO_RECEIVER {
+                water[r as usize] += water[c as usize];
+            }
+        }
+    }
+}
+
 /// Where water gathers: each vertex passes the water that reaches it, its own rain included,
 /// to the lower vertices round it in proportion to how steeply the ground falls to them. The
 /// result is the logarithm of the water, scaled so that the wettest place is 1. Ground under
 /// the sea is 1.
 pub fn wetness(h: &Heightmap, sea: f32) -> Vec<f32> {
-    let h = &drained(h, sea);
+    wetness_of(&Drainage::new(h, sea), sea)
+}
+
+/// [`wetness`] over drainage worked out already.
+pub fn wetness_of(d: &Drainage, sea: f32) -> Vec<f32> {
+    let (h, order) = (&d.filled, &d.order);
     let (cols, rows) = (h.cols, h.rows);
     let n = cols * rows;
-    let mut order: Vec<u32> = (0..n as u32).collect();
-    order.par_sort_unstable_by(|a, b| h.data[*b as usize].total_cmp(&h.data[*a as usize]));
     let mut water = vec![1.0f32; n];
     const AROUND: [(i64, i64, f32); 8] = [(1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0), (1, 1, 1.4142), (-1, 1, 1.4142), (1, -1, 1.4142), (-1, -1, 1.4142)];
-    for &c in &order {
+    for &c in order {
         let c = c as usize;
         let (i, j) = ((c % cols) as i64, (c / cols) as i64);
         let here = h.data[c];
@@ -352,26 +442,16 @@ pub fn water_courses(h: &Heightmap, wet: &[f32], sea: f32, min_wetness: f32, min
 /// [`water_courses`]; with `to_sea` only those that reach the sea themselves or run into
 /// another that does, not those that end in a hollow or at the edge of the map.
 pub fn water_courses_to_sea(h: &Heightmap, wet: &[f32], sea: f32, min_wetness: f32, min_length: f32, to_sea: bool) -> Vec<Vec<[f32; 2]>> {
-    let h = &drained(h, sea);
+    water_courses_of(&Drainage::new(h, sea), wet, sea, min_wetness, min_length, to_sea)
+}
+
+/// [`water_courses_to_sea`] over drainage worked out already.
+pub fn water_courses_of(d: &Drainage, wet: &[f32], sea: f32, min_wetness: f32, min_length: f32, to_sea: bool) -> Vec<Vec<[f32; 2]>> {
+    let h = &d.filled;
     let (cols, rows) = (h.cols, h.rows);
     let channel = |c: usize| wet[c] >= min_wetness && h.data[c] >= sea;
     // The steepest way down from each cell.
-    let down: Vec<Option<u32>> = (0..cols * rows).into_par_iter().map(|c| {
-        let (i, j) = ((c % cols) as i64, (c / cols) as i64);
-        let mut best: Option<(f32, u32)> = None;
-        for (di, dj) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)] {
-            let (a, b) = (i + di, j + dj);
-            if a < 0 || b < 0 || a >= cols as i64 || b >= rows as i64 {
-                continue;
-            }
-            let n = b as usize * cols + a as usize;
-            let fall = (h.data[c] - h.data[n]) / ((di * di + dj * dj) as f32).sqrt();
-            if fall > 0.0 && best.is_none_or(|b| fall > b.0) {
-                best = Some((fall, n as u32));
-            }
-        }
-        best.map(|b| b.1)
-    }).collect();
+    let down: Vec<Option<u32>> = d.receiver.iter().map(|r| (*r != NO_RECEIVER).then_some(*r)).collect();
     let mut fed = vec![false; cols * rows];
     for c in 0..cols * rows {
         if channel(c) {
@@ -739,6 +819,62 @@ mod tests {
         assert!((m.road_dist_at(50.0, 140.0) - 40.0).abs() < 6.0);
         assert!(m.water_dist_at(200.0, 200.0) < 1.0);
         assert!(m.water_dist_at(100.0, 200.0) > 80.0);
+    }
+
+    /// Noisy hills with hollows, 300 cells a side.
+    fn hills() -> Heightmap {
+        let mut h = Heightmap::new(300, 300, 5.0, 0.0);
+        let n = crate::noise::Perlin::new(7);
+        for j in 0..300 {
+            for i in 0..300 {
+                h.set(i, j, 40.0 + n.fbm(i as f32 / 80.0, j as f32 / 80.0, 6, 0.5, 2.0) * 120.0);
+            }
+        }
+        h
+    }
+
+    #[test]
+    fn water_from_every_cell_leaves_the_map() {
+        let h = hills();
+        let d = Drainage::new(&h, 10.0);
+        let n = h.data.len();
+        // Every cell comes before the one below it, so following the way down always ends.
+        let mut place = vec![0usize; n];
+        for (k, c) in d.order.iter().enumerate() {
+            place[*c as usize] = k;
+        }
+        for c in 0..n {
+            let r = d.receiver[c];
+            if r != NO_RECEIVER {
+                assert!(place[c] < place[r as usize]);
+                assert!(d.filled.data[r as usize] < d.filled.data[c]);
+            }
+        }
+        // Without a way down a cell lies on the edge of the map or under the sea.
+        let (cols, rows) = (h.cols, h.rows);
+        for c in 0..n {
+            let (i, j) = (c % cols, c / cols);
+            if d.receiver[c] == NO_RECEIVER {
+                assert!(i == 0 || j == 0 || i + 1 == cols || j + 1 == rows || h.data[c] < 10.0, "a hollow at {i} {j}");
+            }
+        }
+        // The water of the whole map passes through the cells where it leaves.
+        let area = d.area(None);
+        let out: f32 = (0..n).filter(|c| d.receiver[*c] == NO_RECEIVER).map(|c| area[c]).sum();
+        assert!((out - n as f32).abs() < 1.0, "{out}");
+    }
+
+    #[test]
+    fn water_also_leaves_where_it_is_let_out() {
+        let w = valley();
+        // A ring round the middle lets the water out, so none comes down from the north.
+        let (cols, rows) = (w.height.cols, w.height.rows);
+        let outlets: Vec<bool> = (0..cols * rows).map(|c| c / cols == 40).collect();
+        let cut = Drainage::with_outlets(&w.height, -100.0, Some(&outlets)).area(None);
+        let whole = Drainage::new(&w.height, -100.0).area(None);
+        let k = 10 * cols + 32;
+        assert!(cut[k] <= 40.0 * cols as f32 && whole[k] > 50.0 * cols as f32, "{} {}", cut[k], whole[k]);
+        assert!(rows > 40);
     }
 
     #[test]
