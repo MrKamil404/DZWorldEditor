@@ -173,13 +173,15 @@ pub enum Action {
     Commands,
     /// The window that finds objects by what they are and where they stand.
     FindObjects,
+    /// The object eraser of the Paint tab, on or off.
+    ObjectEraser,
 }
 
 impl Action {
-    pub const ALL: [Action; 69] = [
+    pub const ALL: [Action; 70] = [
         Action::NewProject, Action::Open, Action::Save, Action::SaveAs, Action::Undo, Action::Redo, Action::Settings, Action::Commands, Action::Shortcuts, Action::Build, Action::Play,
         Action::SelectAll, Action::FindObjects, Action::Deselect, Action::Duplicate, Action::CopyAhead, Action::CopyBehind, Action::JoinNeighbour, Action::DropOnSurface, Action::HideSelected, Action::ShowHidden, Action::IsolateSelection, Action::PasteHere, Action::PasteLast, Action::Delete, Action::Focus, Action::GoTo, Action::Underground,
-        Action::ModeSelect, Action::ModeSculpt, Action::ModePaint, Action::ModePlace, Action::ModeForest, Action::ModeRoads, Action::ModeShapes, Action::ModeKeyPoints, Action::ModeSatellite, Action::ModeMission,
+        Action::ModeSelect, Action::ModeSculpt, Action::ModePaint, Action::ModePlace, Action::ModeForest, Action::ModeRoads, Action::ModeShapes, Action::ModeKeyPoints, Action::ModeSatellite, Action::ModeMission, Action::ObjectEraser,
         Action::GizmoMove, Action::GizmoRotate, Action::GizmoScale, Action::GizmoCopy, Action::GizmoSpace, Action::TogglePlaceOnSurface, Action::ToggleObjectSnap, Action::ToggleSnapFaces,
         Action::View3d, Action::View2d, Action::ViewSplit, Action::CameraBelow, Action::ToggleGrass, Action::ToggleObjects, Action::ToggleShapes,
         Action::BrushSmaller, Action::BrushBigger, Action::BrushWeaker, Action::BrushStronger, Action::SearchAssets, Action::ToggleHints,
@@ -201,6 +203,7 @@ impl Action {
             Action::Settings => "Settings",
             Action::Commands => "All commands",
             Action::FindObjects => "Find objects",
+            Action::ObjectEraser => "Object eraser",
             Action::Shortcuts => "Keyboard shortcuts",
             Action::Build => "Build PBO",
             Action::Play => "Build and play",
@@ -268,7 +271,7 @@ impl Action {
         match self {
             NewProject | Open | Save | SaveAs | Undo | Redo | Settings | Commands | Shortcuts | Build | Play => "General",
             SelectAll | FindObjects | Deselect | Duplicate | CopyAhead | CopyBehind | JoinNeighbour | DropOnSurface | HideSelected | ShowHidden | IsolateSelection | PasteHere | PasteLast | Delete | Focus | Underground => "Selection",
-            ModeSelect | ModeSculpt | ModePaint | ModePlace | ModeForest | ModeRoads | ModeShapes | ModeKeyPoints | ModeSatellite | ModeMission | GizmoMove | GizmoRotate | GizmoScale | GizmoCopy | GizmoSpace | TogglePlaceOnSurface | ToggleObjectSnap | ToggleSnapFaces => "Tools",
+            ModeSelect | ModeSculpt | ModePaint | ModePlace | ModeForest | ModeRoads | ModeShapes | ModeKeyPoints | ModeSatellite | ModeMission | ObjectEraser | GizmoMove | GizmoRotate | GizmoScale | GizmoCopy | GizmoSpace | TogglePlaceOnSurface | ToggleObjectSnap | ToggleSnapFaces => "Tools",
             GoTo | View3d | View2d | ViewSplit | CameraBelow | ToggleGrass | ToggleObjects | ToggleShapes | SearchAssets | ToggleHints => "View",
             RoadPieceAdd | RoadPiecePrev | RoadPieceNext | RoadPieceSide => "Roads piece by piece",
             BrushSmaller | BrushBigger | BrushWeaker | BrushStronger => "Brushes",
@@ -288,6 +291,7 @@ impl Action {
             Commands => Shortcut::new(Key::F1),
             Shortcuts => Shortcut::shift(Key::F1),
             FindObjects => Shortcut::ctrl_shift(Key::F),
+            ObjectEraser => Shortcut::shift(Key::Delete),
             Build => Shortcut::new(Key::F7),
             Play => Shortcut::new(Key::F5),
             SelectAll => Shortcut::ctrl(Key::A),
@@ -830,7 +834,7 @@ mod tests {
         let saved = serde_json::to_value(&k).unwrap();
         // 0.6.1 has 67 actions, and none of those added since may be among them.
         assert_eq!(saved["keys"].as_object().unwrap().len(), 67);
-        for name in ["Commands", "FindObjects"] {
+        for name in ["Commands", "FindObjects", "ObjectEraser"] {
             assert!(saved["keys"].get(name).is_none(), "{name}");
             assert!(saved["newer_keys"].get(name).is_some(), "{name}");
         }

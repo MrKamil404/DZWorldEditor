@@ -101,6 +101,7 @@ impl eframe::App for Host {
         }
     }
     fn on_exit(&mut self) {
+        self.app.settings.camera_speed = self.app.camera.speed;
         self.app.settings.save();
         if self.app.lib_dirty {
             self.app.lib_dirty = false;

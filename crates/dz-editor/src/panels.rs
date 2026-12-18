@@ -1105,6 +1105,30 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
     });
 }
 
+/// The object eraser of the Paint tab: while it is on, the brush takes objects off the map.
+fn object_eraser_section(app: &mut App, ui: &mut egui::Ui) {
+    section(ui, &icons::with(icons::ERASER, &t("Object eraser")), true, |ui| {
+        let w = ui.available_width();
+        let tip = format!("{}\n{}", app.settings.keys.tip(Action::ObjectEraser), t("While it is on, the button takes objects off the map instead of painting surfaces."));
+        let on = app.paint.eraser.on;
+        if ui.add(egui::Button::new(icons::with(icons::ERASER, &t("Erase objects"))).selected(on).min_size(vec2(w, 24.0))).on_hover_text(tip).clicked() {
+            app.paint.eraser.on = !on;
+        }
+        let e = &mut app.paint.eraser;
+        slider(ui, &t("Radius"), &mut e.radius, 0.5..=500.0, true);
+        row(ui, &t("Share taken away"), |ui| {
+            let mut pct = e.share * 100.0;
+            if ui.add(crate::theme::ValueField::new(&mut pct, 2.0..=100.0).suffix(" %")).on_hover_text(t("100 % takes away everything under the brush. Less thins the objects out: each object is weighed once a stroke.")).changed() {
+                e.share = pct / 100.0;
+            }
+        });
+        theme::check_row(ui, &mut e.same_model, t("Only the model under the brush")).on_hover_text(t("The stroke takes away only objects of the model nearest the middle of the brush where it began."));
+        theme::check_row(ui, &mut e.keep_owned, t("Keep objects of roads and generators")).on_hover_text(t("Objects made by a road or a generator stay. They would come back when it is made again."));
+        ui.add_space(2.0);
+        brush_hints(app, ui, None, false, true, false);
+    });
+}
+
 fn slider(ui: &mut egui::Ui, label: &str, v: &mut f32, r: std::ops::RangeInclusive<f32>, log: bool) {
     row(ui, label, |ui| { ui.add(crate::theme::ValueField::new(v, r).logarithmic(log)); });
 }
@@ -1181,13 +1205,22 @@ fn select_mode(app: &mut App, ui: &mut egui::Ui) {
         });
         ui.add_space(2.0);
         row(ui, &t("Drag selects"), |ui| {
-            if theme::icon_segmented(ui, &mut app.settings.lasso, &[
-                (false, icons::SELECTION, t("Box")),
-                (true, icons::LASSO, format!("{}\n{}", t("Lasso"), t("Draw an outline round what to select."))),
+            // 0 box, 1 lasso, 2 brush; the brush is kept apart so older versions read the lasso.
+            let mut how = if app.settings.select_brush { 2u8 } else if app.settings.lasso { 1 } else { 0 };
+            if theme::icon_segmented(ui, &mut how, &[
+                (0, icons::SELECTION, t("Box")),
+                (1, icons::LASSO, format!("{}\n{}", t("Lasso"), t("Draw an outline round what to select."))),
+                (2, icons::PAINT_BRUSH, format!("{}\n{}", t("Brush"), t("Selects what the brush passes over while the button is held."))),
             ]) {
+                (app.settings.lasso, app.settings.select_brush) = (how == 1, how == 2);
                 app.settings.save();
             }
         });
+        if app.settings.select_brush {
+            let before = app.settings.select_brush_radius;
+            slider(ui, &t("Radius"), &mut app.settings.select_brush_radius, 0.5..=500.0, true);
+            if app.settings.select_brush_radius != before { app.settings.save(); }
+        }
     });
     rows_section(app, ui);
     section(ui, &icons::with(icons::SLIDERS_HORIZONTAL, &t("Options")), true, |ui| {
@@ -1771,6 +1804,7 @@ fn paint_mode(app: &mut App, ui: &mut egui::Ui) {
             if theme::strokes_target_row(ui, target.as_deref()) { app.paint.target = None; }
         }
     });
+    object_eraser_section(app, ui);
     section(ui, &icons::with(icons::STACK, &t("Surface layers")), true, |ui| {
         layer_list(app, ui);
         layer_warnings(app, ui);

@@ -452,7 +452,9 @@ impl egui::Widget for ValueField<'_> {
             }
             return resp;
         }
-        if resp.dragged() {
+        // Only the left button sets the value: a right drag that begins on the field flies the
+        // camera and must not drag the value along (it pushed the camera speed to its top).
+        if resp.dragged_by(egui::PointerButton::Primary) {
             if let Some(p) = resp.interact_pointer_pos() {
                 let t = ((p.x - rect.left() - 2.0) / (rect.width() - 4.0)).clamp(0.0, 1.0) as f64;
                 let n = self.value_at(t);

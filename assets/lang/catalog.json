@@ -22378,5 +22378,65 @@
   "de": "Wind aus °",
   "pl": "Wiatr z °",
   "ru": "Ветер с °"
+ },
+ "100 % takes away everything under the brush. Less thins the objects out: each object is weighed once a stroke.": {
+  "de": "100 % entfernt alles unter dem Pinsel. Weniger dünnt die Objekte aus: Jedes Objekt wird einmal pro Strich ausgelost.",
+  "pl": "100 % usuwa wszystko pod pędzlem. Mniej przerzedza obiekty: każdy obiekt jest losowany raz na pociągnięcie.",
+  "ru": "100 % убирает всё под кистью. Меньше прореживает объекты: каждый объект разыгрывается один раз за мазок."
+ },
+ "Erase objects": {
+  "de": "Objekte radieren",
+  "pl": "Usuwaj obiekty",
+  "ru": "Стирать объекты"
+ },
+ "Keep objects of roads and generators": {
+  "de": "Objekte von Straßen und Generatoren behalten",
+  "pl": "Zostaw obiekty dróg i generatorów",
+  "ru": "Оставлять объекты дорог и генераторов"
+ },
+ "Object eraser": {
+  "de": "Objekt-Radierer",
+  "pl": "Gumka do obiektów",
+  "ru": "Ластик объектов"
+ },
+ "Object eraser off": {
+  "de": "Objekt-Radierer aus",
+  "pl": "Gumka do obiektów wyłączona",
+  "ru": "Ластик объектов выключен"
+ },
+ "Object eraser on": {
+  "de": "Objekt-Radierer an",
+  "pl": "Gumka do obiektów włączona",
+  "ru": "Ластик объектов включён"
+ },
+ "Objects made by a road or a generator stay. They would come back when it is made again.": {
+  "de": "Objekte, die eine Straße oder ein Generator erzeugt hat, bleiben. Sie kämen zurück, wenn er neu erzeugt wird.",
+  "pl": "Obiekty zrobione przez drogę lub generator zostają. Wróciłyby, gdy zostanie zrobiony ponownie.",
+  "ru": "Объекты, созданные дорогой или генератором, остаются. Они вернулись бы при повторном создании."
+ },
+ "Only the model under the brush": {
+  "de": "Nur das Modell unter dem Pinsel",
+  "pl": "Tylko model pod pędzlem",
+  "ru": "Только модель под кистью"
+ },
+ "Selects what the brush passes over while the button is held.": {
+  "de": "Wählt aus, worüber der Pinsel fährt, solange die Taste gedrückt ist.",
+  "pl": "Zaznacza to, nad czym przejdzie pędzel, gdy przycisk jest wciśnięty.",
+  "ru": "Выделяет то, над чем проходит кисть, пока кнопка зажата."
+ },
+ "Share taken away": {
+  "de": "Entfernter Anteil",
+  "pl": "Usuwana część",
+  "ru": "Доля удаляемых"
+ },
+ "The stroke takes away only objects of the model nearest the middle of the brush where it began.": {
+  "de": "Der Strich entfernt nur Objekte des Modells, das der Pinselmitte am Strichanfang am nächsten ist.",
+  "pl": "Pociągnięcie usuwa tylko obiekty modelu najbliższego środka pędzla w miejscu, gdzie się zaczęło.",
+  "ru": "Мазок убирает только объекты модели, ближайшей к центру кисти в начале мазка."
+ },
+ "While it is on, the button takes objects off the map instead of painting surfaces.": {
+  "de": "Solange er an ist, entfernt die Taste Objekte von der Karte, statt Oberflächen zu malen.",
+  "pl": "Gdy jest włączona, przycisk usuwa obiekty z mapy zamiast malować powierzchnie.",
+  "ru": "Пока он включён, кнопка убирает объекты с карты вместо рисования поверхностей."
  }
 }
