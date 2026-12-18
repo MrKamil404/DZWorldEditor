@@ -9,6 +9,11 @@
 //! - **Base**: the ground to start from, the terrain there now or a new shape of the
 //!   "Terrain shape" generator ([`crate::gen::generate_terrain_in`]), with a little roughness
 //!   for the water to find its first ways.
+//! - **Coastline**: polygons drawn on a shape layer are the land, an island each or the
+//!   mainland when one reaches past the edge of the map; everything else goes under the sea.
+//!   The drawn line is made ragged with bays and points, the land rises from the water over a
+//!   shore (or straight up as cliffs) and the sea floor falls away over a shelf. It comes before
+//!   Uplift, so the ranges start inland and the rivers find the sea.
 //! - **Uplift**: where the ground rises into ranges: along ridge lines and inside areas drawn as
 //!   shapes, where the uplift map is painted, or, without any of them, in ranges of noise.
 //! - **River erosion**: the stream power law. A river cuts down by `K · A^m · S^n`, `A` the
@@ -24,11 +29,16 @@
 //!   the sea or the edge of the map.
 //! - **Slopes**: soil creeping down the slopes (diffusion) rounds the hills, as in old ranges.
 //! - **Valley floors**: big rivers lay down mud in flat floors along their course.
-//! - **Detail**: at the full resolution of the map, the droplet erosion and the scree slopes of
-//!   the other generators ([`crate::gen::erode_droplets`], [`crate::gen::thermal_erosion`])
-//!   and a little fine roughness.
+//! - **Warp**: pushes the shapes about with noise, so ranges and coasts are less regular.
+//! - **Smooth**, **Height curve**, **Sharpen ridges**, **Terraces**, **Scree** and **Detail**
+//!   work at the full resolution of the map, after the others, in their order in the list:
+//!   smoothing (everywhere, or only in the valleys or on the ridges), a curve of the heights
+//!   (flat lowlands and steep peaks, or the other way round), sharper crests, steps of harder
+//!   rock ([`crate::gen::terrace`]), slopes too steep sliding into scree
+//!   ([`crate::gen::thermal_erosion`]), and fine gullies of droplet erosion
+//!   ([`crate::gen::erode_droplets`]) with a little fine roughness.
 //!
-//! Everything but Detail runs on a coarser grid (`sim_side` cells a side, 1024 by default:
+//! Everything else runs on a coarser grid (`sim_side` cells a side, 1024 by default:
 //! about 15 m a cell on a map of 15 km), which is plenty for valleys and keeps a run of the
 //! whole map to a minute or two. The change is then laid over the terrain smoothly, keeping
 //! its finer detail unless the Base step made a new shape.
@@ -103,10 +113,17 @@ impl Step {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum StepKind {
     Base(BaseStep),
+    Coast(CoastStep),
     Uplift(UpliftStep),
+    Warp(WarpStep),
     Rivers(RiverStep),
     Slopes(SlopeStep),
     Floors(FloorStep),
+    Smooth(SmoothStep),
+    Curve(CurveStep),
+    Sharpen(SharpenStep),
+    Terraces(TerraceStep),
+    Scree(ScreeStep),
     Detail(DetailStep),
 }
 
@@ -115,20 +132,34 @@ impl StepKind {
     pub fn all() -> Vec<StepKind> {
         vec![
             StepKind::Base(Default::default()),
+            StepKind::Coast(Default::default()),
             StepKind::Uplift(Default::default()),
+            StepKind::Warp(Default::default()),
             StepKind::Rivers(Default::default()),
             StepKind::Slopes(Default::default()),
             StepKind::Floors(Default::default()),
+            StepKind::Smooth(Default::default()),
+            StepKind::Curve(Default::default()),
+            StepKind::Sharpen(Default::default()),
+            StepKind::Terraces(Default::default()),
+            StepKind::Scree(Default::default()),
             StepKind::Detail(Default::default()),
         ]
     }
     pub fn name(&self) -> &'static str {
         match self {
             StepKind::Base(_) => "Base ground",
+            StepKind::Coast(_) => "Coastline",
             StepKind::Uplift(_) => "Uplift",
             StepKind::Rivers(_) => "River erosion",
             StepKind::Slopes(_) => "Slopes",
             StepKind::Floors(_) => "Valley floors",
+            StepKind::Warp(_) => "Warp",
+            StepKind::Smooth(_) => "Smooth",
+            StepKind::Curve(_) => "Height curve",
+            StepKind::Sharpen(_) => "Sharpen ridges",
+            StepKind::Terraces(_) => "Terraces",
+            StepKind::Scree(_) => "Scree",
             StepKind::Detail(_) => "Detail",
         }
     }
@@ -136,16 +167,33 @@ impl StepKind {
     pub fn summary(&self) -> &'static str {
         match self {
             StepKind::Base(_) => "The ground to start from: the terrain there now, or a new shape.",
+            StepKind::Coast(_) => "Polygons you draw are the land, as islands or a coast; everything else goes under the sea.",
             StepKind::Uplift(_) => "Raises ranges along ridge lines, inside areas, where the uplift map is painted, or by noise.",
             StepKind::Rivers(_) => "Rivers cut branching valleys into the ground, the deeper the more water gathers.",
             StepKind::Slopes(_) => "Soil creeps down the slopes and rounds the hills, as in old ranges.",
             StepKind::Floors(_) => "Big rivers lay down flat valley floors.",
+            StepKind::Warp(_) => "Pushes the shapes about with noise, so ranges and coasts look less regular.",
+            StepKind::Smooth(_) => "Smooths the ground everywhere, or only in the valleys or on the ridges.",
+            StepKind::Curve(_) => "Changes the heights along a curve: flat lowlands and steep peaks, or round, high hills.",
+            StepKind::Sharpen(_) => "Makes the crests of the ridges sharper.",
+            StepKind::Terraces(_) => "Steps and ledges of harder rock on the slopes.",
+            StepKind::Scree(_) => "Slopes steeper than a limit slide down into scree.",
             StepKind::Detail(_) => "Fine gullies, scree and roughness at the full resolution of the map.",
         }
     }
-    fn is_detail(&self) -> bool {
-        matches!(self, StepKind::Detail(_))
+    /// It works at the full resolution of the map, after the steps on the grid of the valleys.
+    pub fn is_fine(&self) -> bool {
+        matches!(self, StepKind::Smooth(_) | StepKind::Curve(_) | StepKind::Sharpen(_) | StepKind::Terraces(_) | StepKind::Scree(_) | StepKind::Detail(_))
     }
+    /// Its place in the usual order of [`StepKind::all`].
+    pub fn order(&self) -> usize {
+        Self::all().iter().position(|k| std::mem::discriminant(k) == std::mem::discriminant(self)).unwrap_or(usize::MAX)
+    }
+}
+
+/// Where a new step of `kind` goes in `steps`: after the steps that usually come before it.
+pub fn place_for(steps: &[Step], kind: &StepKind) -> usize {
+    steps.iter().position(|s| s.kind.order() > kind.order()).unwrap_or(steps.len())
 }
 
 /// The ground to start from.
@@ -163,6 +211,29 @@ pub struct BaseStep {
 impl Default for BaseStep {
     fn default() -> Self {
         Self { new_shape: false, shape: TerrainParams { kind: crate::gen::TerrainKind::Plains, base: 40.0, amplitude: 60.0, ..Default::default() }, roughness: 8.0, roughness_size: 400.0 }
+    }
+}
+
+/// The coastline drawn as polygons of land.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CoastStep {
+    /// Shape layer whose polygons are the land; empty or without polygons, nothing changes.
+    pub layer: String,
+    /// How far the coast wanders from the drawn line into bays and points, in metres.
+    pub ragged: f32,
+    /// Width over which the land rises from the water, in metres.
+    pub shore: f32,
+    /// 0 a gentle shore, 1 cliffs straight out of the water.
+    pub cliffs: f32,
+    /// Depth of the sea, in metres, reached that far out from the coast (the shelf).
+    pub depth: f32,
+    pub shelf: f32,
+}
+
+impl Default for CoastStep {
+    fn default() -> Self {
+        Self { layer: String::new(), ragged: 120.0, shore: 300.0, cliffs: 0.0, depth: 40.0, shelf: 1000.0 }
     }
 }
 
@@ -253,6 +324,102 @@ impl Default for FloorStep {
     }
 }
 
+/// Noise that pushes the shapes about.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WarpStep {
+    /// How far, in metres, and the size of the waves, in metres.
+    pub amount: f32,
+    pub size: f32,
+}
+
+impl Default for WarpStep {
+    fn default() -> Self {
+        Self { amount: 150.0, size: 1500.0 }
+    }
+}
+
+/// Where Smooth works.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SmoothWhere {
+    #[default]
+    All,
+    Valleys,
+    Ridges,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SmoothStep {
+    /// 0 to 1.
+    pub amount: f32,
+    /// Size of what is smoothed away, in metres.
+    pub size: f32,
+    pub only: SmoothWhere,
+}
+
+impl Default for SmoothStep {
+    fn default() -> Self {
+        Self { amount: 0.5, size: 30.0, only: SmoothWhere::All }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CurveStep {
+    /// -1 to 1: above 0 flatter lowlands and steeper peaks, below 0 rounder, higher hills.
+    pub amount: f32,
+}
+
+impl Default for CurveStep {
+    fn default() -> Self {
+        Self { amount: 0.4 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SharpenStep {
+    /// 0 to 1, and the width of the crests, in metres.
+    pub amount: f32,
+    pub size: f32,
+}
+
+impl Default for SharpenStep {
+    fn default() -> Self {
+        Self { amount: 0.5, size: 150.0 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerraceStep {
+    /// Height of a step, in metres; how sharp its edge is and how much of it is laid on, 0 to 1.
+    pub step: f32,
+    pub sharpness: f32,
+    pub amount: f32,
+}
+
+impl Default for TerraceStep {
+    fn default() -> Self {
+        Self { step: 15.0, sharpness: 0.6, amount: 0.6 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScreeStep {
+    /// Steepest slope that stays, in degrees, and how many times the scree slides.
+    pub talus: f32,
+    pub passes: u32,
+}
+
+impl Default for ScreeStep {
+    fn default() -> Self {
+        Self { talus: 38.0, passes: 30 }
+    }
+}
+
 /// Detail at the full resolution.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -285,6 +452,7 @@ pub fn preset(name: &str) -> Option<LandformGen> {
             up(650.0, 3500.0, 0.6),
             K::Rivers(RiverStep { strength: 0.6, time: 150, uplift: 0.6, rock: 0.35, slopes: 0.08, ..Default::default() }),
             K::Floors(FloorStep { min_area: 8.0, width: 40.0, flatness: 0.5 }),
+            K::Sharpen(SharpenStep { amount: 0.4, size: 200.0 }),
             K::Detail(DetailStep { droplets: 2000.0, talus: 38.0, roughness: 0.8 }),
         ],
         "Old worn hills" => vec![
@@ -293,16 +461,20 @@ pub fn preset(name: &str) -> Option<LandformGen> {
             K::Rivers(RiverStep { strength: 0.45, time: 110, uplift: 0.15, rock: 0.15, slopes: 0.35, ..Default::default() }),
             K::Slopes(SlopeStep { amount: 0.4 }),
             K::Floors(FloorStep { min_area: 3.0, width: 70.0, flatness: 0.7 }),
+            K::Smooth(SmoothStep { amount: 0.5, size: 60.0, only: SmoothWhere::Ridges }),
             K::Detail(DetailStep { droplets: 1500.0, talus: 0.0, roughness: 0.5 }),
         ],
         "Plateau with gorges" => vec![
             K::Base(BaseStep { new_shape: true, shape: TerrainParams { kind: crate::gen::TerrainKind::Highlands, base: 60.0, amplitude: 260.0, ..Default::default() }, roughness: 6.0, roughness_size: 300.0 }),
             K::Rivers(RiverStep { strength: 0.7, time: 130, uplift: 0.0, rock: 0.8, rock_layer: 40.0, slopes: 0.03, keep_height: true }),
-            K::Detail(DetailStep { droplets: 1200.0, talus: 42.0, roughness: 0.5 }),
+            K::Terraces(TerraceStep { step: 20.0, sharpness: 0.7, amount: 0.5 }),
+            K::Scree(ScreeStep { talus: 42.0, passes: 30 }),
+            K::Detail(DetailStep { droplets: 1200.0, talus: 0.0, roughness: 0.5 }),
         ],
         "Coastal hills" => vec![
             K::Base(BaseStep { new_shape: true, shape: TerrainParams { kind: crate::gen::TerrainKind::Coast, base: 50.0, amplitude: 160.0, ..Default::default() }, roughness: 6.0, roughness_size: 400.0 }),
             up(180.0, 3000.0, 0.7),
+            K::Warp(WarpStep { amount: 120.0, size: 1500.0 }),
             K::Rivers(RiverStep { strength: 0.5, time: 110, uplift: 0.25, rock: 0.2, slopes: 0.2, ..Default::default() }),
             K::Floors(FloorStep { min_area: 3.0, width: 60.0, flatness: 0.7 }),
             K::Detail(DetailStep { droplets: 1500.0, talus: 0.0, roughness: 0.5 }),
@@ -313,6 +485,8 @@ pub fn preset(name: &str) -> Option<LandformGen> {
             K::Rivers(RiverStep { strength: 0.35, time: 80, uplift: 0.1, rock: 0.0, slopes: 0.4, ..Default::default() }),
             K::Slopes(SlopeStep { amount: 0.5 }),
             K::Floors(FloorStep { min_area: 2.0, width: 90.0, flatness: 0.8 }),
+            K::Smooth(SmoothStep { amount: 0.4, size: 40.0, only: SmoothWhere::All }),
+            K::Curve(CurveStep { amount: 0.35 }),
             K::Detail(DetailStep { droplets: 1000.0, talus: 0.0, roughness: 0.4 }),
         ],
         _ => return None,
@@ -333,6 +507,18 @@ impl LandformGen {
         }
     }
 
+    /// The shape layers of its Coastline steps.
+    pub fn coast_layers(&self) -> Vec<&str> {
+        self.steps.iter().filter_map(|s| if let StepKind::Coast(c) = &s.kind { Some(c.layer.as_str()) } else { None }).filter(|l| !l.is_empty()).collect()
+    }
+
+    /// The shape layers it reads: the guide layer and those of its Coastline steps.
+    pub fn layers_used(&self) -> Vec<&str> {
+        let mut out = self.coast_layers();
+        if !self.guide_layer.is_empty() { out.push(&self.guide_layer); }
+        out
+    }
+
     /// The Biomes generator of `w` whose climate this one uses, when there still is one.
     pub fn climate_source<'a>(&self, w: &'a World) -> Option<&'a crate::library::GeneratorInstance> {
         let id = self.climate_from?;
@@ -349,11 +535,13 @@ impl LandformGen {
 }
 
 /// Ridge lines and areas that rise, from a shape layer.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Guides {
     /// Points of each line, with the height of each point when the line has them.
     pub lines: Vec<(Vec<[f32; 2]>, Vec<f32>)>,
     pub areas: Vec<Vec<[f32; 2]>>,
+    /// The land of the Coastline steps, by the name of their shape layer.
+    pub land: Vec<(String, PolygonIndex)>,
 }
 
 impl Guides {
@@ -374,6 +562,20 @@ impl Guides {
     }
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty() && self.areas.is_empty()
+    }
+
+    /// The ridges and areas of the guide layer of `g` and the land of its Coastline steps.
+    pub fn of(w: &World, g: &LandformGen) -> Self {
+        let mut out = Self::of_layer(w, &g.guide_layer);
+        for name in g.coast_layers() {
+            if let Some(l) = w.shape_layers.iter().find(|l| l.name == name) {
+                let index = PolygonIndex::new(l);
+                if !index.is_empty() && !out.land.iter().any(|(n, _)| n == name) {
+                    out.land.push((name.to_string(), index));
+                }
+            }
+        }
+        out
     }
 }
 
@@ -452,7 +654,7 @@ pub fn simulate(full: &Heightmap, g: &LandformGen, inp: &Inputs, side: usize, jo
     // where the rivers cut their valleys.
     f.outlet = (0..cols * rows).map(|c| { let (i, j) = (c % cols, c / cols); f.fixed[c] || i == 0 || j == 0 || i + 1 == cols || j + 1 == rows }).collect();
     let mut keep_detail = 1.0f32;
-    let steps: Vec<&StepKind> = g.steps.iter().filter(|s| s.on && !s.kind.is_detail()).map(|s| &s.kind).collect();
+    let steps: Vec<&StepKind> = g.steps.iter().filter(|s| s.on && !s.kind.is_fine()).map(|s| &s.kind).collect();
     for (k, s) in steps.iter().enumerate() {
         job.stage(s.name());
         let share = |p: f32| job.set_progress((k as f32 + p) / steps.len() as f32);
@@ -463,7 +665,13 @@ pub fn simulate(full: &Heightmap, g: &LandformGen, inp: &Inputs, side: usize, jo
                 }
                 base(&mut f, b, inp, full);
             }
+            StepKind::Coast(c) => {
+                if let Some((_, land)) = inp.guides.land.iter().find(|(n, _)| *n == c.layer) {
+                    coast(&mut f, c, land);
+                }
+            }
             StepKind::Uplift(u) => uplift(&mut f, u, g, inp),
+            StepKind::Warp(w) => warp(&mut f, w),
             StepKind::Rivers(r) => {
                 if f.rain.is_none() {
                     f.rain = crate::climate::relative_rain(&f.h, f.sea, inp.climate);
@@ -477,7 +685,7 @@ pub fn simulate(full: &Heightmap, g: &LandformGen, inp: &Inputs, side: usize, jo
                 }
             }
             StepKind::Floors(fl) => floors(&mut f, fl),
-            StepKind::Detail(_) => {}
+            _ => {}
         }
         job.check()?;
     }
@@ -501,10 +709,17 @@ pub fn finish(full: &Heightmap, sim: &Sim, g: &LandformGen, inp: &Inputs, job: &
             *v = a + keep * (*v - b);
         }
     });
-    let details: Vec<&DetailStep> = g.steps.iter().filter(|s| s.on).filter_map(|s| if let StepKind::Detail(d) = &s.kind { Some(d) } else { None }).collect();
-    for d in details {
-        job.stage("Detail");
-        detail(&mut out, d, g.seed, inp, job);
+    for s in g.steps.iter().filter(|s| s.on && s.kind.is_fine()) {
+        job.stage(s.kind.name());
+        match &s.kind {
+            StepKind::Smooth(m) => smooth_ground(&mut out, m),
+            StepKind::Curve(c) => curve(&mut out, c, inp.sea),
+            StepKind::Sharpen(r) => sharpen(&mut out, r, inp.sea),
+            StepKind::Terraces(t) => terraces(&mut out, t, inp.sea),
+            StepKind::Scree(r) => crate::gen::thermal_erosion(&mut out, r.passes.clamp(1, 500), r.talus.clamp(5.0, 89.0), job),
+            StepKind::Detail(d) => detail(&mut out, d, g.seed, inp, job),
+            _ => {}
+        }
         job.check()?;
     }
     if let Some(area) = inp.area {
@@ -535,6 +750,120 @@ fn base(f: &mut Field, b: &BaseStep, inp: &Inputs, full: &Heightmap) {
             }
         }
     }
+}
+
+/// Puts the land inside the polygons of `land` and the sea round it.
+fn coast(f: &mut Field, c: &CoastStep, land: &PolygonIndex) {
+    let (cols, rows, cell) = (f.h.cols, f.h.rows, f.h.cell);
+    let n = cols * rows;
+    // The drawn line is looked up at a place pushed about by noise, which makes bays and
+    // points of the size of `ragged`.
+    let warp = Perlin::new(f.seed ^ 0xc0a57);
+    let ragged = c.ragged.max(0.0);
+    let s = 1.0 / (ragged * 4.0).max(cell * 4.0);
+    let inside: Vec<bool> = (0..n)
+        .into_par_iter()
+        .map(|k| {
+            let (x, z) = f.pos(k);
+            let (dx, dz) = if ragged > 0.0 { (warp.fbm(x * s, z * s, 4, 0.55, 2.0) * ragged * 1.6, warp.fbm(x * s + 31.7, z * s - 12.3, 4, 0.55, 2.0) * ragged * 1.6) } else { (0.0, 0.0) };
+            land.contains(x + dx, z + dz)
+        })
+        .collect();
+    let outside: Vec<bool> = inside.iter().map(|v| !v).collect();
+    // Metres to the water from the land, and to the land from the water.
+    let to_water = crate::analysis::distance_field(&outside, cols, rows, cell);
+    let to_land = crate::analysis::distance_field(&inside, cols, rows, cell);
+    let shore = (c.shore * (1.0 - 0.9 * c.cliffs.clamp(0.0, 1.0))).max(cell);
+    let sea = f.sea;
+    for k in 0..n {
+        if f.fixed[k] {
+            continue;
+        }
+        let h = &mut f.h.data[k];
+        if inside[k] {
+            let d = if to_water[k] < f32::MAX { to_water[k] } else { f32::MAX };
+            let ground = h.max(sea + 1.5);
+            let t = smooth(0.0, shore, d);
+            *h = sea + 0.5 + (ground - sea - 0.5) * t;
+        } else {
+            let d = if to_land[k] < f32::MAX { to_land[k] } else { f32::MAX };
+            // A steep step just off the shore, then the shelf.
+            let floor = sea - 0.5 - c.depth.max(0.0) * (0.15 * smooth(0.0, cell * 3.0, d) + 0.85 * smooth(0.0, c.shelf.max(cell), d));
+            *h = h.min(floor);
+        }
+    }
+}
+
+/// Pushes the ground, and where it keeps rising, about with noise.
+fn warp(f: &mut Field, w: &WarpStep) {
+    if w.amount <= 0.0 {
+        return;
+    }
+    let (cols, cell) = (f.h.cols, f.h.cell);
+    let n = Perlin::new(f.seed ^ 0x3a4b);
+    let s = 1.0 / w.size.max(cell * 4.0);
+    let before = f.h.clone();
+    let lift = Heightmap { data: f.uplift.clone(), ..before.clone() };
+    let moved: Vec<(f32, f32)> = (0..before.data.len())
+        .into_par_iter()
+        .map(|c| {
+            let (x, z) = ((c % cols) as f32 * cell, (c / cols) as f32 * cell);
+            let (dx, dz) = (n.fbm(x * s, z * s, 4, 0.5, 2.0) * w.amount, n.fbm(x * s + 41.3, z * s - 7.9, 4, 0.5, 2.0) * w.amount);
+            (before.sample_smooth(x + dx, z + dz), lift.sample_smooth(x + dx, z + dz))
+        })
+        .collect();
+    for (c, (h, u)) in moved.into_iter().enumerate() {
+        if !f.fixed[c] {
+            f.h.data[c] = h;
+            f.uplift[c] = u.clamp(0.0, 1.0);
+        }
+    }
+}
+
+/// The ground blurred over about `size` metres, twice for a soft result.
+fn blurred(h: &Heightmap, size: f32) -> Vec<f32> {
+    let r = ((size / h.cell) * 0.5).round().max(1.0) as usize;
+    let once = crate::analysis::box_blur(&h.data, h.cols, h.rows, r);
+    crate::analysis::box_blur(&once, h.cols, h.rows, r)
+}
+
+fn smooth_ground(h: &mut Heightmap, m: &SmoothStep) {
+    let b = blurred(h, m.size);
+    let amount = m.amount.clamp(0.0, 1.0);
+    // How much a place lies below (a valley) or above (a ridge) the ground round it, against
+    // the size: a hollow of a tenth of the size is a valley through and through.
+    let scale = (m.size * 0.1).max(0.2);
+    h.data.par_iter_mut().zip(b.par_iter()).for_each(|(v, b)| {
+        let w = match m.only {
+            SmoothWhere::All => 1.0,
+            SmoothWhere::Valleys => smooth(0.0, scale, *b - *v),
+            SmoothWhere::Ridges => smooth(0.0, scale, *v - *b),
+        };
+        *v += (*b - *v) * amount * w;
+    });
+}
+
+fn curve(h: &mut Heightmap, c: &CurveStep, sea: f32) {
+    let top = h.data.par_iter().copied().reduce(|| f32::MIN, f32::max);
+    if top <= sea + 1.0 {
+        return;
+    }
+    let span = top - sea;
+    let gamma = 2f32.powf(c.amount.clamp(-1.0, 1.0) * 1.5);
+    h.data.par_iter_mut().filter(|v| **v > sea).for_each(|v| *v = sea + span * ((*v - sea) / span).powf(gamma));
+}
+
+fn sharpen(h: &mut Heightmap, r: &SharpenStep, sea: f32) {
+    let b = blurred(h, r.size);
+    let amount = r.amount.clamp(0.0, 1.0) * 1.5;
+    h.data.par_iter_mut().zip(b.par_iter()).filter(|(v, _)| **v > sea).for_each(|(v, b)| *v += (*v - *b).max(0.0) * amount);
+}
+
+fn terraces(h: &mut Heightmap, t: &TerraceStep, sea: f32) {
+    let mut stepped = h.clone();
+    crate::gen::terrace(&mut stepped, t.step, t.sharpness.clamp(0.0, 1.0));
+    let amount = t.amount.clamp(0.0, 1.0);
+    h.data.par_iter_mut().zip(stepped.data.par_iter()).filter(|(v, _)| **v > sea).for_each(|(v, s)| *v += (s.max(sea + 0.3) - *v) * amount);
 }
 
 /// The rectangle round the cells that are not fixed, in metres.

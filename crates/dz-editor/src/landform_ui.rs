@@ -2,7 +2,7 @@
 //! preview of the valleys, and running it. The work itself is in [`dz_core::landform`].
 use super::*;
 use dz_core::climate::Climate;
-use dz_core::landform::{self, Guides, Inputs, LandformGen, Step, StepKind};
+use dz_core::landform::{self, Guides, Inputs, LandformGen, SmoothWhere, Step, StepKind};
 use dz_core::terrain::Heightmap;
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -102,7 +102,7 @@ pub(super) fn run(app: &mut App, id: u64) {
     let mut g = (**g).clone();
     g.climate = g.climate_in(w);
     let area = area_of(w, &inst.target);
-    let guides = Guides::of_layer(w, &g.guide_layer);
+    let guides = Guides::of(w, &g);
     let sea = w.meta.sea_level;
     let label = inst.name.clone();
     let biomes: Vec<u64> = w.generators.iter().filter(|b| matches!(b.kind, GeneratorKind::Biomes(_))).map(|b| b.id).collect();
@@ -190,7 +190,8 @@ fn keep_overlay(app: &mut App) {
 }
 
 /// Commands of `DZWE_AUTO` for the generator chosen: `paint on|off`, `dab <x> <z> [radius]
-/// [value]` paints the uplift map at a place of the map, `preset <name>`.
+/// [value]` paints the uplift map at a place of the map, `coast <x z>...` an island, `preset
+/// <name>`.
 pub fn script(app: &mut App, arg: &str) {
     let mut words = arg.split_whitespace();
     let cmd = words.next().unwrap_or("");
@@ -208,6 +209,22 @@ pub fn script(app: &mut App, arg: &str) {
             if let Some(GeneratorKind::Landform(g)) = doc.world.generators.iter_mut().find(|g| g.id == id).map(|g| &mut g.kind) {
                 let p = g.paint.get_or_insert_with(|| landform::UpliftPaint::new(landform::UpliftPaint::SIDE));
                 p.dab(nums[0] / size, nums[1] / size, r / size, v, 1.0, app.landform.brush.softness);
+            }
+        }
+        // An island of the points given, on the layer of a Coastline step put in first.
+        "coast" if nums.len() >= 6 => {
+            let Some(d) = &mut app.doc else { return };
+            let shape = MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: ShapeKind::Polygon, points: nums.chunks_exact(2).map(|p| [p[0], p[1]]).collect(), attributes: Vec::new() };
+            match d.world.shape_layers.iter_mut().find(|l| l.name == "Coastline") {
+                Some(l) => l.shapes.push(shape),
+                None => d.world.shape_layers.push(ShapeLayer { name: "Coastline".into(), visible: true, shapes: vec![shape] }),
+            }
+            if let Some(GeneratorKind::Landform(g)) = d.world.generators.iter_mut().find(|g| g.id == id).map(|g| &mut g.kind) {
+                if !g.steps.iter().any(|s| matches!(s.kind, StepKind::Coast(_))) {
+                    let k = StepKind::Coast(landform::CoastStep { layer: "Coastline".into(), ..Default::default() });
+                    let at = landform::place_for(&g.steps, &k);
+                    g.steps.insert(at, Step::new(k));
+                }
             }
         }
         "preset" => {
@@ -267,15 +284,15 @@ pub fn keep(app: &mut App) {
         (inst.id, serde_json::to_string(&g).unwrap_or_default(), serde_json::to_string(&inst.target).unwrap_or_default()).hash(&mut s);
         sample_fingerprint(&ground.data).hash(&mut s);
         w.meta.sea_level.to_bits().hash(&mut s);
-        for l in w.shape_layers.iter().filter(|l| l.name == g.guide_layer || matches!(&inst.target, GenTarget::Layer(n) | GenTarget::Shape { layer: n, .. } if *n == l.name)) {
+        let used = g.layers_used();
+        for l in w.shape_layers.iter().filter(|l| used.contains(&l.name.as_str()) || matches!(&inst.target, GenTarget::Layer(n) | GenTarget::Shape { layer: n, .. } if *n == l.name)) {
             serde_json::to_string(&l.shapes).unwrap_or_default().hash(&mut s);
         }
         s.finish()
     };
     if key == app.landform.key { return; }
-    let id = inst.id;
     let area = area_of(w, &inst.target);
-    let guides = Guides::of_layer(w, &g.guide_layer);
+    let guides = Guides::of(w, &g);
     let sea = w.meta.sea_level;
     let small = dz_core::analysis::downsample(ground, PREVIEW_SIDE);
     if let Some((_, job)) = app.landform.waiting.take() { job.cancel(); }
@@ -286,7 +303,9 @@ pub fn keep(app: &mut App) {
         let picture = App::bg_pool().install(|| {
             let inp = Inputs { sea, area: area.as_ref(), guides: &guides, climate: &g.climate };
             let sim = landform::simulate(&small, &g, &inp, PREVIEW_SIDE, &j).ok()?;
-            let rgba = landform::picture(&sim.after, sea, PICTURE);
+            // The steps at full resolution too, on the small grid.
+            let out = landform::finish(&small, &sim, &g, &inp, &j).ok()?;
+            let rgba = landform::picture(&out, sea, PICTURE);
             let side = ((rgba.len() / 4) as f64).sqrt() as usize;
             (side * side * 4 == rgba.len()).then(|| egui::ColorImage::from_rgba_unmultiplied([side, side], &rgba))
         });
@@ -301,6 +320,8 @@ pub fn keep(app: &mut App) {
 
 /// What the panel needs to know besides the generator.
 pub struct PanelContext {
+    /// The generator on the map; `None` in the library.
+    id: Option<u64>,
     shape_layers: Vec<String>,
     /// The Biomes generators of the project, whose climate it can follow.
     biomes: Vec<(u64, String)>,
@@ -320,6 +341,8 @@ enum Act {
     Climate(u64, Climate),
     Painting(bool),
     Brush(UpliftBrush),
+    /// Draw the land of the Coastline step with this place in the list.
+    DrawCoast(usize),
 }
 
 pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) -> Option<PanelContext> {
@@ -327,6 +350,7 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
     let w = app.doc.as_ref().map(|d| &d.world);
     let linked = w.filter(|_| id.is_some()).and_then(|w| g.climate_source(w)).and_then(|s| if let GeneratorKind::Biomes(b) = &s.kind { Some((s.id, b.climate.clone())) } else { None });
     Some(PanelContext {
+        id,
         shape_layers: w.map(|w| w.shape_layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
         biomes: w.filter(|_| id.is_some()).map(|w| w.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Biomes(_))).map(|g| (g.id, g.name.clone())).collect()).unwrap_or_default(),
         placed: id.is_some(),
@@ -358,8 +382,38 @@ pub(super) fn apply(app: &mut App, cx: &KindContext) {
                 }
             }
             Act::Brush(b) => app.landform.brush = b,
+            Act::DrawCoast(step) => draw_coast(app, p.id, step),
         }
     }
+}
+
+/// Opens the shape layer of a Coastline step, made first when it has none, for drawing the
+/// land as polygons.
+fn draw_coast(app: &mut App, id: Option<u64>, step: usize) {
+    let Some(id) = id else { return };
+    let Some(d) = &mut app.doc else { return };
+    let w = &mut d.world;
+    let Some(GeneratorKind::Landform(g)) = w.generators.iter().find(|g| g.id == id).map(|g| &g.kind) else { return };
+    let Some(StepKind::Coast(c)) = g.steps.get(step).map(|s| &s.kind) else { return };
+    let index = match w.shape_layers.iter().position(|l| !c.layer.is_empty() && l.name == c.layer) {
+        Some(i) => i,
+        None => {
+            let previous = w.shape_layers.clone();
+            let base = t("Coastline");
+            let name = std::iter::once(base.clone()).chain((2..).map(|k| format!("{base} {k}"))).find(|n| !w.shape_layers.iter().any(|l| l.name == *n)).unwrap_or_default();
+            w.shape_layers.push(ShapeLayer { name: name.clone(), visible: true, shapes: Vec::new() });
+            if let Some(GeneratorKind::Landform(g)) = w.generators.iter_mut().find(|g| g.id == id).map(|g| &mut g.kind) {
+                if let Some(StepKind::Coast(c)) = g.steps.get_mut(step).map(|s| &mut s.kind) { c.layer = name; }
+            }
+            d.history.push(t("New layer"), Change::Shapes(previous));
+            w.shape_layers.len() - 1
+        }
+    };
+    d.world.active_shape_layer = index;
+    d.world.shape_layers[index].visible = true;
+    app.mode = Mode::Shapes;
+    app.shape.tool = crate::app::ShapeTool::Polygon;
+    app.status = t("Draw the land as polygons: an island each, or a coast reaching past the edge of the map.");
 }
 
 pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
@@ -388,7 +442,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
             g.seed = g.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 16;
         }
     });
-    group(ui, "lf_steps", t("Steps"), true, |ui| steps(ui, g));
+    group(ui, "lf_steps", t("Steps"), true, |ui| steps(ui, g, p));
     group(ui, "lf_guides", t("Ridges and areas"), false, |ui| {
         row(ui, &t("Shape layer"), |ui| {
             let now = if g.guide_layer.is_empty() { t("(none)") } else { g.guide_layer.clone() };
@@ -446,7 +500,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
 }
 
 /// The list of steps, each with its settings.
-fn steps(ui: &mut egui::Ui, g: &mut LandformGen) {
+fn steps(ui: &mut egui::Ui, g: &mut LandformGen, p: &PanelContext) {
     let mut remove = None;
     let mut swap = None;
     let n = g.steps.len();
@@ -462,20 +516,27 @@ fn steps(ui: &mut egui::Ui, g: &mut LandformGen) {
                     });
                 });
                 ui.add_enabled_ui(s.on, |ui| {
-                    egui::CollapsingHeader::new(t("Settings")).id_salt("lf_step_fields").show(ui, |ui| step_fields(ui, &mut s.kind));
+                    egui::CollapsingHeader::new(t("Settings")).id_salt("lf_step_fields").show(ui, |ui| step_fields(ui, &mut s.kind, i, p));
                 });
             });
         });
     }
     if let Some(i) = remove { g.steps.remove(i); }
     if let Some((a, b)) = swap { g.steps.swap(a, b); }
-    if g.steps.iter().any(|s| s.on && matches!(s.kind, StepKind::Detail(_))) && g.steps.iter().rposition(|s| s.on && !matches!(s.kind, StepKind::Detail(_))) > g.steps.iter().position(|s| s.on && matches!(s.kind, StepKind::Detail(_))) {
-        ui.weak(t("Detail works at the full resolution of the map, so it always comes last."));
+    let first_fine = g.steps.iter().position(|s| s.on && s.kind.is_fine());
+    if first_fine.is_some() && g.steps.iter().rposition(|s| s.on && !s.kind.is_fine()) > first_fine {
+        ui.weak(t("Smooth, Height curve, Sharpen ridges, Terraces, Scree and Detail work at the full resolution of the map, so they always come after the other steps."));
     }
     ui.menu_button(format!("+ {}", t("Add a step")), |ui| {
+        let mut fine = false;
         for k in StepKind::all() {
+            if k.is_fine() && !fine {
+                fine = true;
+                ui.separator();
+            }
             if ui.button(t(k.name())).on_hover_text(t(k.summary())).clicked() {
-                g.steps.push(Step::new(k));
+                let at = landform::place_for(&g.steps, &k);
+                g.steps.insert(at, Step::new(k));
                 ui.close_menu();
             }
         }
@@ -487,8 +548,53 @@ fn hinted(ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeI
     row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, range)).on_hover_text(hint); });
 }
 
-fn step_fields(ui: &mut egui::Ui, kind: &mut StepKind) {
+fn step_fields(ui: &mut egui::Ui, kind: &mut StepKind, index: usize, p: &PanelContext) {
     match kind {
+        StepKind::Coast(c) => {
+            row(ui, &t("Shape layer"), |ui| {
+                let now = if c.layer.is_empty() { t("(none)") } else { c.layer.clone() };
+                egui::ComboBox::from_id_salt("lf_coast_layer").selected_text(now).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut c.layer, String::new(), t("(none)"));
+                    for l in &p.shape_layers { ui.selectable_value(&mut c.layer, l.clone(), l); }
+                }).response.on_hover_text(t("Polygons of this layer are the land: an island each, or a coast when one reaches past the edge of the map. Holes in them are lakes and bays."));
+            });
+            if p.placed && ui.button(crate::icons::with(crate::icons::PENCIL_SIMPLE, &t("Draw the coastline"))).on_hover_text(t("Opens the Shapes tab on this layer, made first when there is none, to draw the land as polygons.")).clicked() {
+                p.acts.borrow_mut().push(Act::DrawCoast(index));
+            }
+            hinted(ui, t("Ragged coast m"), &mut c.ragged, 0.0..=1000.0, t("How far the coast wanders from the drawn line into bays and points."));
+            hinted(ui, t("Shore width m"), &mut c.shore, 10.0..=3000.0, t("Over how many metres the land rises from the water."));
+            hinted(ui, t("Cliffs"), &mut c.cliffs, 0.0..=1.0, t("0 a gentle shore, 1 cliffs straight out of the water."));
+            hinted(ui, t("Sea depth m"), &mut c.depth, 0.0..=300.0, t("How deep the sea gets off the coast."));
+            hinted(ui, t("Shelf width m"), &mut c.shelf, 50.0..=10000.0, t("How far out from the coast the sea reaches its depth."));
+        }
+        StepKind::Warp(w) => {
+            hinted(ui, t("Distance m"), &mut w.amount, 0.0..=1000.0, t("How far the ground is pushed about."));
+            hinted(ui, t("Size of the waves m"), &mut w.size, 100.0..=10000.0, t("Small waves make the shapes ragged, large ones bend whole ranges."));
+        }
+        StepKind::Smooth(m) => {
+            row(ui, &t("Where"), |ui| {
+                let name = |w: SmoothWhere| match w { SmoothWhere::All => t("Everywhere"), SmoothWhere::Valleys => t("Only the valleys"), SmoothWhere::Ridges => t("Only the ridges") };
+                egui::ComboBox::from_id_salt("lf_smooth_where").selected_text(name(m.only)).show_ui(ui, |ui| {
+                    for w in [SmoothWhere::All, SmoothWhere::Valleys, SmoothWhere::Ridges] { ui.selectable_value(&mut m.only, w, name(w)); }
+                });
+            });
+            hinted(ui, t("Amount"), &mut m.amount, 0.0..=1.0, t("How much of the roughness goes."));
+            hinted(ui, t("Size m"), &mut m.size, 5.0..=500.0, t("Bumps up to about this size are smoothed away."));
+        }
+        StepKind::Curve(c) => hinted(ui, t("Curve"), &mut c.amount, -1.0..=1.0, t("Above 0 flatter lowlands and steeper peaks, below 0 rounder, higher hills. The sea and the highest point stay.")),
+        StepKind::Sharpen(r) => {
+            hinted(ui, t("Amount"), &mut r.amount, 0.0..=1.0, t("How much higher and sharper the crests get."));
+            hinted(ui, t("Width of the ridges m"), &mut r.size, 20.0..=1000.0, t("About how wide the ridges are whose crests are sharpened."));
+        }
+        StepKind::Terraces(tr) => {
+            number(ui, t("Step height"), &mut tr.step, 1.0..=100.0);
+            number(ui, t("Sharpness"), &mut tr.sharpness, 0.0..=1.0);
+            hinted(ui, t("Amount"), &mut tr.amount, 0.0..=1.0, t("How much of the steps is laid over the slopes."));
+        }
+        StepKind::Scree(r) => {
+            hinted(ui, t("Scree slope °"), &mut r.talus, 5.0..=80.0, t("Slopes steeper than this slide down into scree."));
+            row(ui, &t("Passes"), |ui| { ui.add(crate::theme::ValueField::new(&mut r.passes, 1..=300)); });
+        }
         StepKind::Base(b) => {
             ui.checkbox(&mut b.new_shape, t("Start from a new shape")).on_hover_text(t("Off: the terrain there now is worn into valleys. On: a new shape of the Terrain shape generator is made first."));
             if b.new_shape {

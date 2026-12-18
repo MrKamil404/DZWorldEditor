@@ -110,14 +110,14 @@ fn outside_the_area_nothing_changes() {
 fn a_ridge_line_raises_a_range_along_it_and_to_its_heights() {
     let cl = Climate::default();
     let h = ground();
-    let line = Guides { lines: vec![(vec![[300.0, 1000.0], [1700.0, 1000.0]], Vec::new())], areas: Vec::new() };
+    let line = Guides { lines: vec![(vec![[300.0, 1000.0], [1700.0, 1000.0]], Vec::new())], ..Default::default() };
     let g = gen(vec![StepKind::Uplift(UpliftStep { height: 200.0, size: 400.0, noise: 0.0, inland: 0.0, ..Default::default() })]);
     let out = run(&h, &g, &inputs(&line, &cl), &Job::default()).unwrap();
     let rise = |x: f32, z: f32| out.sample(x, z) - h.sample(x, z);
     assert!(rise(1000.0, 1000.0) > 150.0, "{}", rise(1000.0, 1000.0));
     assert!(rise(1000.0, 1600.0) < 1.0);
     // With heights the crest stands at them.
-    let high = Guides { lines: vec![(vec![[300.0, 1000.0], [1700.0, 1000.0]], vec![500.0, 500.0])], areas: Vec::new() };
+    let high = Guides { lines: vec![(vec![[300.0, 1000.0], [1700.0, 1000.0]], vec![500.0, 500.0])], ..Default::default() };
     let g = gen(vec![StepKind::Uplift(UpliftStep { height: 0.0, size: 400.0, noise: 0.0, inland: 0.0, ..Default::default() })]);
     let out = run(&h, &g, &inputs(&high, &cl), &Job::default()).unwrap();
     assert!((out.sample(1000.0, 1000.0) - 500.0).abs() < 40.0, "{}", out.sample(1000.0, 1000.0));
@@ -199,3 +199,99 @@ fn the_picture_is_square_and_shows_the_sea() {
     assert_eq!(px, &[40, 80, 130]);
 }
 
+
+#[test]
+fn a_drawn_island_rises_out_of_the_sea() {
+    let square = crate::shapes::MapShape { kind: ShapeKind::Polygon, points: vec![[600.0, 600.0], [1400.0, 600.0], [1400.0, 1400.0], [600.0, 1400.0]], attributes: Vec::new(), holes: Vec::new(), heights: Vec::new(), spline: None };
+    let layer = crate::shapes::ShapeLayer { name: "Coast".into(), visible: true, shapes: vec![square] };
+    let gd = Guides { land: vec![("Coast".into(), PolygonIndex::new(&layer))], ..Default::default() };
+    let cl = Climate::default();
+    let coast = CoastStep { layer: "Coast".into(), ragged: 40.0, ..Default::default() };
+    let g = gen(vec![StepKind::Base(BaseStep::default()), StepKind::Coast(coast), StepKind::Uplift(UpliftStep { height: 200.0, size: 600.0, ..Default::default() }), StepKind::Rivers(RiverStep { time: 40, ..Default::default() })]);
+    let out = run(&ground(), &g, &inputs(&gd, &cl), &Job::default()).unwrap();
+    for j in 0..256 {
+        for i in 0..256 {
+            let (x, z) = (i as f32 * 8.0, j as f32 * 8.0);
+            // Metres outside the square, negative inside.
+            let d = (600.0 - x).max(x - 1400.0).max(600.0 - z).max(z - 1400.0);
+            let v = out.data[j * 256 + i];
+            if d > 200.0 { assert!(v < -5.0, "sea at {x} {z}: {v}"); }
+            if d < -200.0 { assert!(v > 1.0, "land at {x} {z}: {v}"); }
+        }
+    }
+    // Without a layer the step changes nothing.
+    let none = gen(vec![StepKind::Coast(CoastStep::default())]);
+    let h = ground();
+    let same = simulate(&h, &none, &inputs(&Guides::default(), &cl), 128, &Job::default()).unwrap();
+    assert_eq!(same.before.data, same.after.data);
+}
+
+#[test]
+fn a_new_step_goes_to_its_usual_place() {
+    let steps: Vec<Step> = mountains().into_iter().map(Step::new).collect();
+    assert_eq!(place_for(&steps, &StepKind::Coast(CoastStep::default())), 1);
+    assert_eq!(place_for(&steps, &StepKind::Detail(DetailStep::default())), 3);
+    assert_eq!(place_for(&steps, &StepKind::Base(BaseStep::default())), 1);
+}
+
+/// Bumpy ground: hills of 40 m every 160 m on a slope rising from the sea.
+fn bumpy() -> Heightmap {
+    let mut h = ground();
+    for j in 0..256 {
+        for i in 0..256 {
+            let v = h.data[j * 256 + i] + 20.0 * ((i as f32 * 0.04).sin() * (j as f32 * 0.04).sin() + 1.0);
+            h.set(i, j, v);
+        }
+    }
+    h
+}
+
+fn fine(step: StepKind, h: &Heightmap) -> Heightmap {
+    let (gd, cl) = (Guides::default(), Climate::default());
+    run(h, &gen(vec![step]), &inputs(&gd, &cl), &Job::default()).unwrap()
+}
+
+#[test]
+fn smoothing_only_the_valleys_leaves_the_ridges() {
+    let h = bumpy();
+    let all = fine(StepKind::Smooth(SmoothStep { amount: 1.0, size: 120.0, only: SmoothWhere::All }), &h);
+    let valleys = fine(StepKind::Smooth(SmoothStep { amount: 1.0, size: 120.0, only: SmoothWhere::Valleys }), &h);
+    let top = h.data.iter().cloned().fold(f32::MIN, f32::max);
+    let peak = h.data.iter().position(|v| *v == top).unwrap();
+    assert!(all.data[peak] < top - 5.0, "{} {top}", all.data[peak]);
+    assert!(valleys.data[peak] > top - 1.0, "{} {top}", valleys.data[peak]);
+}
+
+#[test]
+fn the_curve_keeps_the_sea_and_the_top_and_flattens_the_lowland() {
+    let h = bumpy();
+    let out = fine(StepKind::Curve(CurveStep { amount: 0.6 }), &h);
+    let top = |h: &Heightmap| h.data.iter().cloned().fold(f32::MIN, f32::max);
+    assert!((top(&out) - top(&h)).abs() < 0.01);
+    for (a, b) in h.data.iter().zip(&out.data) {
+        if *a <= 0.0 { assert_eq!(a, b); } else { assert!(*b <= *a + 0.001); }
+    }
+}
+
+#[test]
+fn sharpened_crests_rise_and_terraces_and_scree_keep_the_sea() {
+    let h = bumpy();
+    let sharp = fine(StepKind::Sharpen(SharpenStep { amount: 1.0, size: 200.0 }), &h);
+    assert!(sharp.data.iter().zip(&h.data).all(|(s, a)| *s >= *a - 0.001));
+    assert!(sharp.data.iter().zip(&h.data).any(|(s, a)| *s > *a + 2.0));
+    let stepped = fine(StepKind::Terraces(TerraceStep { step: 10.0, sharpness: 1.0, amount: 1.0 }), &h);
+    for (a, b) in h.data.iter().zip(&stepped.data) {
+        if *a <= 0.0 { assert_eq!(a, b); }
+    }
+    let scree = fine(StepKind::Scree(ScreeStep { talus: 3.0, passes: 10 }), &h);
+    assert_ne!(scree.data, h.data);
+}
+
+#[test]
+fn warp_moves_the_ground_the_same_way_for_a_seed() {
+    let h = bumpy();
+    let a = fine(StepKind::Warp(WarpStep { amount: 100.0, size: 600.0 }), &h);
+    let b = fine(StepKind::Warp(WarpStep { amount: 100.0, size: 600.0 }), &h);
+    assert_eq!(a.data, b.data);
+    assert!(a.data.iter().zip(&h.data).any(|(x, y)| (x - y).abs() > 3.0));
+}

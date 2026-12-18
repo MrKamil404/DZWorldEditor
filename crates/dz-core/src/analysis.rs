@@ -620,6 +620,43 @@ pub fn distance_field(seeds: &[bool], cols: usize, rows: usize, cell: f32) -> Ve
     nearest_seed(&values, cols, rows, cell).0
 }
 
+/// The mean of the square of `2 r + 1` cells round each cell, the square cut short at the
+/// edges of the map. It takes the same time whatever `r` is.
+pub fn box_blur(v: &[f32], cols: usize, rows: usize, r: usize) -> Vec<f32> {
+    if r == 0 || cols == 0 || rows == 0 {
+        return v.to_vec();
+    }
+    let across = blur_rows(v, cols, r);
+    let down = blur_rows(&transpose(&across, cols, rows), rows, r);
+    transpose(&down, rows, cols)
+}
+
+fn blur_rows(v: &[f32], cols: usize, r: usize) -> Vec<f32> {
+    let mut out = vec![0.0f32; v.len()];
+    out.par_chunks_mut(cols).zip(v.par_chunks(cols)).for_each(|(o, row)| {
+        let mut sum = Vec::with_capacity(cols + 1);
+        sum.push(0.0f64);
+        for x in row {
+            sum.push(sum[sum.len() - 1] + *x as f64);
+        }
+        for (i, o) in o.iter_mut().enumerate() {
+            let (a, b) = (i.saturating_sub(r), (i + r).min(cols - 1));
+            *o = ((sum[b + 1] - sum[a]) / (b - a + 1) as f64) as f32;
+        }
+    });
+    out
+}
+
+fn transpose(v: &[f32], cols: usize, rows: usize) -> Vec<f32> {
+    let mut out = vec![0.0f32; v.len()];
+    out.par_chunks_mut(rows).enumerate().for_each(|(i, col)| {
+        for (j, o) in col.iter_mut().enumerate() {
+            *o = v[j * cols + i];
+        }
+    });
+    out
+}
+
 /// [`distance_field`] from the cells whose value is not NaN, with the value of the seed
 /// nearest to each cell (NaN where there is no seed at all).
 pub fn nearest_seed(values: &[f32], cols: usize, rows: usize, cell: f32) -> (Vec<f32>, Vec<f32>) {

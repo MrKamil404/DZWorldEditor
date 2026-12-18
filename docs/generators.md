@@ -141,16 +141,25 @@ then only the inside changes and the result fades into the terrain round it over
 a shape**.
 
 **Steps.** The generator works through a list of steps from the top. Each one can be switched off,
-moved up or down, deleted, and has its own settings. **Preset** takes the steps of a ready mix:
+moved up or down, deleted, and has its own settings. **Add a step** puts a new one in its usual
+place. Smooth, Height curve, Sharpen ridges, Terraces, Scree and Detail work at the full
+resolution of the map, so they always come after the other steps, in their order in the list. **Preset** takes the steps of a ready mix:
 Young mountains, Old worn hills, Plateau with gorges, Coastal hills or Rolling lowland.
 
 | Step | What it does |
 | --- | --- |
 | Base ground | Starts from the terrain there now, or, with **Start from a new shape**, from a shape of the **Terrain shape** generator. Small bumps give the water its first ways |
+| Coastline | The polygons of a shape layer are the land: each one an island, or a coast when it reaches past the edge of the map. Holes in them are lakes and bays. Everything else goes under the sea. **Ragged coast m** makes bays and points along the drawn line, **Shore width m** and **Cliffs** set how the land rises from the water, **Sea depth m** and **Shelf width m** how the sea floor falls away. **Draw the coastline** opens the Shapes tab on the layer (made first when there is none) to draw the polygons |
 | Uplift | Raises ranges: along the ridge lines and inside the areas of a shape layer, where the uplift map is painted, or from noise. The land also rises away from the sea, so the rivers find their way out |
 | River erosion | Rivers cut branching valleys. **Keeps rising** gives young, sharp ranges; **Rock layers** make benches and cliffs; **Soil creep** rounds the ridges meanwhile |
+| Warp | Pushes the shapes about with noise, so ranges and coasts look less regular |
 | Slopes | Soil creeps down and rounds the hills, as in old ranges |
 | Valley floors | Big rivers lay down flat floors that widen downstream |
+| Smooth | Smooths the ground everywhere, or only in the valleys or only on the ridges |
+| Height curve | Above 0 flatter lowlands and steeper peaks, below 0 rounder, higher hills. The sea and the highest point stay |
+| Sharpen ridges | Makes the crests of the ridges higher and sharper |
+| Terraces | Steps and ledges of harder rock on the slopes |
+| Scree | Slopes steeper than a limit slide down into scree |
 | Detail | Fine gullies of droplet erosion, scree on steep slopes and fine roughness, at the full resolution of the map. It always comes last |
 
 **Ridges and areas.** Choose a shape layer: its lines are ridges and its polygons are areas that

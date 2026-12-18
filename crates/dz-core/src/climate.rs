@@ -109,26 +109,7 @@ fn orographic_rain(h: &Heightmap, sea: f32, wind_from: f32) -> Vec<f32> {
         rain[c] = falls / step;
     }
     // Rain drifts a little with the wind and the clouds, so it does not follow every gully.
-    blur(&rain, cols, rows, 3)
-}
-
-/// The mean over a square of `2 r + 1` cells round each cell.
-fn blur(v: &[f32], cols: usize, rows: usize, r: usize) -> Vec<f32> {
-    let mut across = vec![0.0f32; v.len()];
-    across.par_chunks_mut(cols).enumerate().for_each(|(j, out)| {
-        for (i, o) in out.iter_mut().enumerate() {
-            let (a, b) = (i.saturating_sub(r), (i + r).min(cols - 1));
-            *o = (a..=b).map(|k| v[j * cols + k]).sum::<f32>() / (b - a + 1) as f32;
-        }
-    });
-    let mut out = vec![0.0f32; v.len()];
-    out.par_chunks_mut(cols).enumerate().for_each(|(j, o)| {
-        let (a, b) = (j.saturating_sub(r), (j + r).min(rows - 1));
-        for (i, x) in o.iter_mut().enumerate() {
-            *x = (a..=b).map(|k| across[k * cols + i]).sum::<f32>() / (b - a + 1) as f32;
-        }
-    });
-    out
+    crate::analysis::box_blur(&rain, cols, rows, 3)
 }
 
 #[cfg(test)]
