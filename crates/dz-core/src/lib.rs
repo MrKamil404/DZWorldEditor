@@ -32,6 +32,7 @@ pub mod layers_cfg;
 pub mod modules;
 pub mod library;
 pub mod keypoints;
+pub mod landform;
 pub mod landscape;
 pub mod map2d;
 pub mod mask_limit;

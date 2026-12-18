@@ -132,6 +132,12 @@ impl Heightmap {
         }
         cubic(row[0], row[1], row[2], row[3], tz)
     }
+    /// Height at a world position on a smooth (Catmull-Rom) surface through the vertices.
+    #[inline]
+    pub fn sample_smooth(&self, x: f32, z: f32) -> f32 {
+        let c = self.cell.max(1e-6);
+        self.sample_bicubic(x / c, z / c)
+    }
     /// Resamples the heightmap to `new_size × new_size` while keeping the exact same world size
     /// in metres (`new_cell = width_m() / new_size`).
     pub fn resample(&self, new_size: usize, bicubic: bool) -> Self {

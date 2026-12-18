@@ -251,8 +251,9 @@ pub fn drained(h: &Heightmap, sea: f32) -> Heightmap {
     drained_to(h, sea, None)
 }
 
-/// [`drained`], the water also leaving the map where `outlets` is true (such as round the
-/// area a generator works in).
+/// [`drained`], the water leaving the map under the sea and where `outlets` is true (such as
+/// round the area a generator works in) instead of at the edge of the map; an edge cell lets
+/// it out only when it is one of the `outlets`.
 pub fn drained_to(h: &Heightmap, sea: f32, outlets: Option<&[bool]>) -> Heightmap {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
@@ -265,7 +266,12 @@ pub fn drained_to(h: &Heightmap, sea: f32, outlets: Option<&[bool]>) -> Heightma
     for j in 0..rows {
         for i in 0..cols {
             let c = j * cols + i;
-            if i == 0 || j == 0 || i + 1 == cols || j + 1 == rows || h.data[c] < sea || outlets.is_some_and(|o| o[c]) {
+            let edge = i == 0 || j == 0 || i + 1 == cols || j + 1 == rows;
+            let out = match outlets {
+                Some(o) => o[c],
+                None => edge,
+            };
+            if out || h.data[c] < sea {
                 done[c] = true;
                 queue.push((key(h.data[c]), c as u32));
             }
@@ -289,6 +295,72 @@ pub fn drained_to(h: &Heightmap, sea: f32, outlets: Option<&[bool]>) -> Heightma
             let v = out.data[n].max(here + 0.001);
             out.data[n] = v;
             queue.push((key(v), n as u32));
+        }
+    }
+    out
+}
+
+/// The heightmap with a way cut out of every hollow instead of the hollow filled: from its
+/// lowest point over the lowest pass in its rim, a trench is lowered back to where the water
+/// gets away (Lindsay's breaching). Water then runs from every vertex down to the sea or an
+/// outlet, as with [`drained_to`], but through gorges instead of over lakes.
+pub fn breached(h: &Heightmap, sea: f32, outlets: Option<&[bool]>) -> Heightmap {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    const STEP: f32 = 0.001;
+    let (cols, rows) = (h.cols, h.rows);
+    let mut out = h.clone();
+    let mut done = vec![false; cols * rows];
+    // The cell each one was reached from: the way to the outlet.
+    let mut from = vec![u32::MAX; cols * rows];
+    let key = |v: f32| Reverse(ordered(v));
+    let mut queue: BinaryHeap<(Reverse<i64>, u32)> = BinaryHeap::new();
+    for j in 0..rows {
+        for i in 0..cols {
+            let c = j * cols + i;
+            let edge = i == 0 || j == 0 || i + 1 == cols || j + 1 == rows;
+            let out_here = match outlets {
+                Some(o) => o[c],
+                None => edge,
+            };
+            if out_here || h.data[c] < sea {
+                done[c] = true;
+                queue.push((key(h.data[c]), c as u32));
+            }
+        }
+    }
+    while let Some((_, c)) = queue.pop() {
+        let c = c as usize;
+        let (i, j) = ((c % cols) as i64, (c / cols) as i64);
+        for (di, dj) in EIGHT {
+            let (a, b) = (i + di, j + dj);
+            if a < 0 || b < 0 || a >= cols as i64 || b >= rows as i64 {
+                continue;
+            }
+            let n = b as usize * cols + a as usize;
+            if done[n] {
+                continue;
+            }
+            done[n] = true;
+            from[n] = c as u32;
+            // A hollow: lower the way back until it falls below it. The way may end in an
+            // outlet or an edge of the map higher than the hollow, which is lowered too, but
+            // never in the sea.
+            let mut level = out.data[n];
+            let mut p = c;
+            while out.data[p] >= level {
+                let outlet = from[p] == u32::MAX;
+                if outlet && h.data[p] < sea {
+                    break;
+                }
+                level -= STEP;
+                out.data[p] = level;
+                if outlet {
+                    break;
+                }
+                p = from[p] as usize;
+            }
+            queue.push((key(out.data[n]), n as u32));
         }
     }
     out
@@ -326,8 +398,8 @@ impl Drainage {
         Self::with_outlets(h, sea, None)
     }
 
-    /// [`Self::new`], the water also leaving the map where `outlets` is true: those cells have
-    /// no receiver.
+    /// [`Self::new`], the water leaving the map under the sea and where `outlets` is true
+    /// instead of at the edge (see [`drained_to`]): those cells have no receiver.
     pub fn with_outlets(h: &Heightmap, sea: f32, outlets: Option<&[bool]>) -> Self {
         let filled = drained_to(h, sea, outlets);
         let (cols, rows) = (filled.cols, filled.rows);
@@ -544,38 +616,48 @@ pub fn simplify(line: &[[f32; 2]], tolerance: f32) -> Vec<[f32; 2]> {
 
 /// Metres from every cell to the nearest seed, with steps along rows, columns and diagonals.
 pub fn distance_field(seeds: &[bool], cols: usize, rows: usize, cell: f32) -> Vec<f32> {
-    let mut d: Vec<f32> = seeds.iter().map(|s| if *s { 0.0 } else { f32::MAX }).collect();
-    if !seeds.iter().any(|s| *s) {
-        return d;
+    let values: Vec<f32> = seeds.iter().map(|s| if *s { 0.0 } else { f32::NAN }).collect();
+    nearest_seed(&values, cols, rows, cell).0
+}
+
+/// [`distance_field`] from the cells whose value is not NaN, with the value of the seed
+/// nearest to each cell (NaN where there is no seed at all).
+pub fn nearest_seed(values: &[f32], cols: usize, rows: usize, cell: f32) -> (Vec<f32>, Vec<f32>) {
+    let mut d: Vec<f32> = values.iter().map(|s| if s.is_nan() { f32::MAX } else { 0.0 }).collect();
+    let mut v = values.to_vec();
+    if !values.iter().any(|s| !s.is_nan()) {
+        return (d, v);
     }
     let (a, b) = (cell, cell * std::f32::consts::SQRT_2);
+    let take = |d: &mut [f32], v: &mut [f32], c: usize, n: usize, step: f32| {
+        if d[n] + step < d[c] {
+            d[c] = d[n] + step;
+            v[c] = v[n];
+        }
+    };
     for j in 0..rows {
         for i in 0..cols {
             let c = j * cols + i;
-            let mut v = d[c];
-            if i > 0 { v = v.min(d[c - 1] + a); }
+            if i > 0 { take(&mut d, &mut v, c, c - 1, a); }
             if j > 0 {
-                v = v.min(d[c - cols] + a);
-                if i > 0 { v = v.min(d[c - cols - 1] + b); }
-                if i + 1 < cols { v = v.min(d[c - cols + 1] + b); }
+                take(&mut d, &mut v, c, c - cols, a);
+                if i > 0 { take(&mut d, &mut v, c, c - cols - 1, b); }
+                if i + 1 < cols { take(&mut d, &mut v, c, c - cols + 1, b); }
             }
-            d[c] = v;
         }
     }
     for j in (0..rows).rev() {
         for i in (0..cols).rev() {
             let c = j * cols + i;
-            let mut v = d[c];
-            if i + 1 < cols { v = v.min(d[c + 1] + a); }
+            if i + 1 < cols { take(&mut d, &mut v, c, c + 1, a); }
             if j + 1 < rows {
-                v = v.min(d[c + cols] + a);
-                if i + 1 < cols { v = v.min(d[c + cols + 1] + b); }
-                if i > 0 { v = v.min(d[c + cols - 1] + b); }
+                take(&mut d, &mut v, c, c + cols, a);
+                if i + 1 < cols { take(&mut d, &mut v, c, c + cols + 1, b); }
+                if i > 0 { take(&mut d, &mut v, c, c + cols - 1, b); }
             }
-            d[c] = v;
         }
     }
-    d
+    (d, v)
 }
 
 /// What a place must be for a rule to hold there or a brush to paint there. Each is a range,
@@ -862,6 +944,21 @@ mod tests {
         let area = d.area(None);
         let out: f32 = (0..n).filter(|c| d.receiver[*c] == NO_RECEIVER).map(|c| area[c]).sum();
         assert!((out - n as f32).abs() < 1.0, "{out}");
+    }
+
+    #[test]
+    fn a_hollow_gets_a_way_out_instead_of_a_lake() {
+        let h = hills();
+        let cut = breached(&h, 10.0, None);
+        // Nothing is raised, and the sea stays as it is.
+        assert!(cut.data.iter().zip(&h.data).all(|(c, o)| c <= o));
+        assert!(cut.data.iter().zip(&h.data).filter(|(_, o)| **o < 10.0).all(|(c, o)| c == o));
+        // Filling finds nothing left to fill.
+        let filled = drained(&cut, 10.0);
+        let lakes = filled.data.iter().zip(&cut.data).filter(|(f, c)| **f - **c > 0.01).count();
+        assert_eq!(lakes, 0);
+        // The hills had hollows to begin with.
+        assert!(drained(&h, 10.0).data.iter().zip(&h.data).any(|(f, c)| f - c > 1.0));
     }
 
     #[test]

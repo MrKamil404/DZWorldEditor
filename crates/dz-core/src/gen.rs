@@ -78,7 +78,7 @@ impl TerrainKind {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerrainParams {
     pub kind: TerrainKind,
@@ -277,7 +277,7 @@ pub fn blend_in_area(original: &Heightmap, result: &mut Heightmap, area: &crate:
 }
 
 #[inline]
-fn smooth(a: f32, b: f32, x: f32) -> f32 {
+pub(crate) fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
