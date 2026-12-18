@@ -30,6 +30,95 @@ pub fn set_reset_date(text: &str, month: i32, day: i32) -> String {
     set_int_after(&set_int_after(text, "reset_month", month), "reset_day", day)
 }
 
+/// Frame of the block that sets the time of day each time the server starts.
+const TIME_BEGIN: &str = "// DZWE: start time";
+const TIME_END: &str = "// DZWE: end start time";
+const TIME_SET: &str = "SetDate(dzweYear, dzweMonth, dzweDay,";
+
+/// The hour and minute the editor sets when the server starts, `None` when the script has no
+/// such block (the time then comes from `serverTime` in `serverDZ.cfg`).
+pub fn start_time(text: &str) -> Option<(i32, i32)> {
+    let block = &text[text.find(TIME_BEGIN)?..];
+    let args = &block[block.find(TIME_SET)? + TIME_SET.len()..];
+    let mut it = args[..args.find(')')?].split(',').map(|s| s.trim().parse::<i32>());
+    Some((it.next()?.ok()?, it.next()?.ok()?))
+}
+
+/// Whether the script has a `main()` the start time can be put in.
+pub fn has_main(text: &str) -> bool {
+    main_end(text).is_some()
+}
+
+/// Sets (or removes, with `None`) the time of day at server start. The block goes at the end of
+/// `main()`, so it comes after the economy starts and after the date reset.
+pub fn set_start_time(text: &str, time: Option<(i32, i32)>) -> String {
+    let mut skipping = false;
+    let base: String = text
+        .split_inclusive('\n')
+        .filter(|line| {
+            let l = line.trim();
+            let drop = skipping || l == TIME_BEGIN;
+            skipping = drop && l != TIME_END;
+            !drop
+        })
+        .collect();
+    let (Some((hour, minute)), Some(end)) = (time, main_end(&base)) else { return base };
+    let nl = if base.contains("\r\n") { "\r\n" } else { "\n" };
+    // Before the line of the closing brace, or before the brace itself when code shares its line.
+    let line = base[..end].rfind('\n').map_or(0, |p| p + 1);
+    let (at, lead) = if base[line..end].trim().is_empty() { (line, "") } else { (end, nl) };
+    let block = [
+        TIME_BEGIN.to_string(),
+        "int dzweYear, dzweMonth, dzweDay, dzweHour, dzweMinute;".into(),
+        "GetGame().GetWorld().GetDate(dzweYear, dzweMonth, dzweDay, dzweHour, dzweMinute);".into(),
+        format!("GetGame().GetWorld().{TIME_SET} {}, {});", hour.clamp(0, 23), minute.clamp(0, 59)),
+        TIME_END.to_string(),
+    ]
+    .map(|l| format!("\t{l}{nl}"))
+    .concat();
+    format!("{}{lead}{block}{}", &base[..at], &base[at..])
+}
+
+/// Where the closing brace of `main()` is. Braces in comments and strings do not count.
+fn main_end(text: &str) -> Option<usize> {
+    let start = text.find("void main(")?;
+    let mut chars = text[start..].char_indices().peekable();
+    let mut depth = 0;
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '/' if chars.peek().is_some_and(|&(_, n)| n == '/') => {
+                chars.by_ref().find(|&(_, n)| n == '\n');
+            }
+            '/' if chars.peek().is_some_and(|&(_, n)| n == '*') => {
+                chars.next();
+                let mut star = false;
+                chars.by_ref().find(|&(_, n)| {
+                    let done = star && n == '/';
+                    star = n == '*';
+                    done
+                });
+            }
+            '"' => {
+                let mut escaped = false;
+                chars.by_ref().find(|&(_, n)| {
+                    let done = n == '"' && !escaped;
+                    escaped = n == '\\' && !escaped;
+                    done
+                });
+            }
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(start + i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The range of the random health of the starting items (`Math.RandomFloat( 0.45, 0.65 )`).
 pub fn start_health(text: &str) -> Option<(f32, f32)> {
     let at = text.find("RandomFloat(")?;
@@ -224,6 +313,25 @@ mod tests {
         let t3 = set_export(&t2, CeExport::ProxyData, false, [0.0; 2], 0.0);
         assert!(!has_export(&t3, CeExport::ProxyData));
         assert_eq!(reset_date(&t3), Some((6, 1)));
+    }
+
+    #[test]
+    fn start_time_is_set_changed_and_removed() {
+        for base in [INIT.to_string(), INIT.replace('\n', "\r\n"), crate::mission::templates::INIT_C.to_string()] {
+            assert_eq!(start_time(&base), None);
+            let t = set_start_time(&base, Some((6, 30)));
+            assert_eq!(start_time(&t), Some((6, 30)));
+            // Inside main(), after the date reset.
+            assert!(t.find(TIME_END).unwrap() < main_end(&t).unwrap());
+            assert!(t.find(TIME_BEGIN).unwrap() > t.find("reset_day = 20").unwrap());
+            let t = set_start_time(&t, Some((21, 5)));
+            assert_eq!(start_time(&t), Some((21, 5)));
+            assert_eq!(t.matches(TIME_BEGIN).count(), 1);
+            assert_eq!(set_start_time(&t, None), base);
+        }
+        let tricky = "void main() { Print(\"}\"); /* } */ // }\n}\n";
+        assert_eq!(main_end(tricky), Some(tricky.len() - 2));
+        assert!(!has_main("class CustomMission {}"));
     }
 
     #[test]

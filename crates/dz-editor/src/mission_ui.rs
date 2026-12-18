@@ -4952,6 +4952,23 @@ fn init_tab(app: &mut App, ui: &mut egui::Ui) {
                     }
                     None => { crate::panels::about(ui, &t("No date reset in the script.")); }
                 }
+                if initc::has_main(&text) {
+                    ui.add_space(4.0);
+                    let time = initc::start_time(&text);
+                    let mut on = time.is_some();
+                    let (mut h, mut min) = time.unwrap_or((9, 0));
+                    let mut changed = theme::check_row(ui, &mut on, t("Set the time of day at server start")).changed();
+                    if on {
+                        row(ui, &t("Start time"), |ui| {
+                            changed |= ui.add(egui::DragValue::new(&mut h).range(0..=23).prefix(t("hour "))).changed();
+                            changed |= ui.add(egui::DragValue::new(&mut min).range(0..=59).prefix(t("minute "))).changed();
+                        });
+                        crate::panels::about(ui, &t("Every server start begins at this time."));
+                    } else {
+                        crate::panels::about(ui, &t("The time comes from serverTime in serverDZ.cfg."));
+                    }
+                    if changed { text = initc::set_start_time(&text, on.then_some((h, min))); }
+                }
                 if let Some((mut lo, mut hi)) = initc::start_health(&text) {
                     ui.add_space(4.0);
                     row(ui, &t("Health of the starting items"), |ui| {

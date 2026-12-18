@@ -168,7 +168,7 @@ from its roads, so place them first. A headless run that also draws the result:
 
 | File | What it controls | Where to edit it |
 |---|---|---|
-| `init.c` | Starts the economy, resets the date, gives new characters their items | init.c tab: date reset, health of starting items, CE export calls, the whole script |
+| `init.c` | Starts the economy, resets the date, gives new characters their items | init.c tab: date reset, time of day at server start, health of starting items, CE export calls, the whole script |
 | `cfgeconomycore.xml` | Root classes, defaults and logging of the economy; extra files in `ce` folders | Economy tab, Files tab (*Create CE file* / *Unregister CE*) |
 | `cfgenvironment.xml` | Which `env` files each animal and infected territory uses | Territories tab |
 | `cfgeventgroups.xml` | Objects an event spawns together (trains with wagons) | Events tab, Files tab |

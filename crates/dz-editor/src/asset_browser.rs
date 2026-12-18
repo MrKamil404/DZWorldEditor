@@ -109,12 +109,6 @@ fn shown_category(app: &App, g: Group, c: usize) -> bool {
 }
 
 /// The category of a built-in generator.
-/// Whether a built-in generator is offered: those still being made only with the experimental
-/// features.
-fn offered(app: &App, kind: &dz_core::library::GeneratorKind) -> bool {
-    !matches!(kind, dz_core::library::GeneratorKind::Landform(_)) || app.settings.experimental
-}
-
 fn generator_category(kind: &dz_core::library::GeneratorKind) -> usize {
     use dz_core::library::GeneratorKind as K;
     match kind {
@@ -1003,7 +997,7 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                     out.push(Item::Folder(Source::Templates(None)));
                 }
                 Group::BuiltInGenerators if !searching => out.extend((0..categories(*g).len()).map(|i| Item::Folder(Source::Category(*g, i)))),
-                Group::BuiltInGenerators => out.extend(app.built_in.iter().filter(|x| offered(app, &x.kind) && named(&t(&x.name))).map(|x| Item::Asset(Pick::Generator(x.id)))),
+                Group::BuiltInGenerators => out.extend(app.built_in.iter().filter(|x| named(&t(&x.name))).map(|x| Item::Asset(Pick::Generator(x.id)))),
                 Group::LibraryGenerators => {
                     if !searching { out.extend(library_subfolders(app, GENERATORS_ROOT)); }
                     out.extend(app.library.generators.iter().filter(|x| named(&x.name) && (searching || app.library.library_home(&x.folder, LibraryItem::Generator).is_empty())).map(|x| Item::Asset(Pick::Generator(x.id))));
@@ -1055,7 +1049,7 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
         }
         Source::Surfaced => out.extend(app.library.model_surfaces.keys().filter(|m| model_ok(m) && named(m)).map(|m| Item::Asset(Pick::Model(m.clone())))),
         Source::Category(g, c) => match g {
-            Group::BuiltInGenerators => out.extend(app.built_in.iter().filter(|x| offered(app, &x.kind) && generator_category(&x.kind) == *c && named(&t(&x.name))).map(|x| Item::Asset(Pick::Generator(x.id)))),
+            Group::BuiltInGenerators => out.extend(app.built_in.iter().filter(|x| generator_category(&x.kind) == *c && named(&t(&x.name))).map(|x| Item::Asset(Pick::Generator(x.id)))),
             Group::BuiltInPresets if *c == 0 => {
                 let own: Vec<&str> = app.library.forest_presets.iter().map(|p| p.name.as_str()).collect();
                 out.extend(dz_core::gen::forest_preset_names().into_iter().filter(|n| !own.contains(&n.as_str()) && named(n)).map(|n| Item::Asset(Pick::Forest(n))));
@@ -1578,7 +1572,7 @@ fn library_new_menu(ui: &mut egui::Ui, app: &App, place: &str, acts: &mut Vec<Ac
     if dz_core::library::library_folder_takes(place, LibraryItem::Generator) {
         ui.menu_button(t("New generator"), |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            for b in app.built_in.iter().filter(|b| offered(app, &b.kind)) {
+            for b in app.built_in.iter() {
                 // Made in the place the menu belongs to.
                 if ui.button(t(b.kind.type_name())).clicked() { acts.push(Act::Go(library_source(place))); acts.push(Act::NewGenerator(b.id)); ui.close_menu(); }
             }

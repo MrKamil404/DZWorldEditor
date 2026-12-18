@@ -3939,6 +3939,11 @@
   "pl": "Każdy postawiony budynek, którego klasa ma prototyp, trafia do mapgrouppos.xml z pozycją i kątami, jakie zapisałaby gra.",
   "ru": "Каждое размещённое здание, у класса которого есть прототип, попадает в mapgrouppos.xml с позицией и углами, как записала бы игра."
  },
+ "Every server start begins at this time.": {
+   "de": "Jeder Serverstart beginnt zu dieser Uhrzeit.",
+   "pl": "Każde uruchomienie serwera zaczyna się o tej godzinie.",
+   "ru": "Каждый запуск сервера начинается в это время."
+ },
  "Every tree gets a scale between the two; left at 1 to 1, each species keeps the spread its preset gives it.": {
   "de": "Jeder Baum bekommt eine Größe zwischen den beiden Werten; bei 1 bis 1 behält jede Art die Streuung ihres Presets.",
   "pl": "Każde drzewo dostaje skalę między tymi wartościami; przy 1 do 1 każdy gatunek zachowuje rozrzut ze swojego presetu.",
@@ -11969,6 +11974,11 @@
   "pl": "Morze i fale",
   "ru": "Море и волны"
  },
+ "Set the time of day at server start": {
+   "de": "Uhrzeit beim Serverstart festlegen",
+   "pl": "Ustaw godzinę przy starcie serwera",
+   "ru": "Задавать время суток при запуске сервера"
+ },
  "Set the work drive in the settings first": {
   "de": "Lege zuerst das Arbeitslaufwerk in den Einstellungen fest",
   "pl": "Najpierw ustaw dysk roboczy w ustawieniach",
@@ -14234,6 +14244,11 @@
   "pl": "ukryta w Terrain Builderze",
   "ru": "скрыт в Terrain Builder"
  },
+ "hour ": {
+   "de": "Stunde ",
+   "pl": "godzina ",
+   "ru": "час "
+ },
  "init: spawn at start; load: read from the persistence; respawn: spawn again over time; save: write to the persistence.": {
   "de": "init: beim Start spawnen; load: aus der Persistenz lesen; respawn: mit der Zeit neu spawnen; save: in die Persistenz schreiben.",
   "pl": "init: tworzenie przy starcie; load: wczytanie z persistence; respawn: ponowne tworzenie z czasem; save: zapis do persistence.",
@@ -14243,6 +14258,11 @@
   "de": "layers.cfg...",
   "pl": "layers.cfg...",
   "ru": "layers.cfg..."
+ },
+ "minute ": {
+   "de": "Minute ",
+   "pl": "minuta ",
+   "ru": "минута "
  },
  "month ": {
   "de": "Monat ",
@@ -19633,6 +19653,11 @@
   "de": "Der Bausatz wurde als {0} gespeichert.",
   "pl": "Kit zapisano jako {0}.",
   "ru": "Набор сохранён как {0}."
+ },
+ "The time comes from serverTime in serverDZ.cfg.": {
+   "de": "Die Uhrzeit kommt aus serverTime in serverDZ.cfg.",
+   "pl": "Godzina pochodzi z serverTime w serverDZ.cfg.",
+   "ru": "Время берётся из serverTime в serverDZ.cfg."
  },
  "The track as it lies on a bridge or in a tunnel, without ballast, drawn with the deck at height 0. May be left out: the editor lays its own sleepers and rails there.": {
   "de": "Das Gleis, wie es auf einer Brücke oder in einem Tunnel liegt, ohne Schotter, gezeichnet mit der Fahrbahn auf Höhe 0. Kann fehlen: dann legt der Editor dort eigene Schwellen und Schienen.",
