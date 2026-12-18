@@ -143,6 +143,7 @@ fn on_parts(target: &GenTarget, parts: &[u64]) -> bool {
 
 /// Deletes `target`; when anything else hangs on it, a window first asks what to keep.
 pub fn request(app: &mut App, target: Target) {
+    app.ensure_mod_layers();
     let Some(plan) = plan(app, target) else { return };
     // Only what a modifier belongs to is a real question; the effects of a generator or a
     // route are asked about too, as they may be worth keeping.
@@ -194,6 +195,7 @@ pub fn window(app: &mut App, ctx: &egui::Context, plan: &mut Plan, open: &mut bo
 
 /// Deletes what the plan says, as one step of the history.
 pub fn execute(app: &mut App, plan: &Plan) {
+    app.ensure_mod_layers();
     // Asked about already: no second word after it is gone.
     if let Some((key, _)) = &plan.owner {
         app.team_warned.insert(key.clone());

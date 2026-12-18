@@ -2827,6 +2827,7 @@ fn target_shapes(w: &World, target: &GenTarget, kind: ShapeKind) -> Vec<MapShape
 
 /// Runs a generator; what it made before is replaced.
 pub fn run_generator(app: &mut App, id: u64) {
+    app.ensure_mod_layers();
     let Some(doc) = &app.doc else { return };
     let Some(g) = doc.world.generators.iter().find(|g| g.id == id).cloned() else { return };
     // Plants are looked up in the list of models, which is still being read just after the

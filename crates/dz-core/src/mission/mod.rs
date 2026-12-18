@@ -134,7 +134,7 @@ pub fn is_storage(rel: &str) -> bool {
 /// The cluster files are large and made by tools; they are copied rather than read.
 fn read_lazily(rel_lower: &str, size: u64) -> bool {
     let name = rel_lower.rsplit('/').next().unwrap_or(rel_lower);
-    name.starts_with("mapgroupcluster") || size > 24 * 1024 * 1024 && name != "areaflags.map"
+    name.starts_with("mapgroupcluster") || name == "areaflags.map" || size > 24 * 1024 * 1024
 }
 
 /// What reading a file makes of it.
@@ -158,6 +158,15 @@ pub fn read_file(rel: &str, bytes: &[u8]) -> FileData {
     FileData::Disk
 }
 
+#[derive(Clone, Debug, Default)]
+pub(crate) struct LazyAreaFlags(std::sync::Arc<std::sync::OnceLock<Option<AreaFlags>>>);
+
+impl PartialEq for LazyAreaFlags {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
 /// A whole mission folder.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mission {
@@ -169,6 +178,8 @@ pub struct Mission {
     pub removed: Vec<String>,
     /// Goes up with every change, so views can follow.
     pub rev: u64,
+    /// On-demand cache for `areaflags.map` while it stays as `FileData::Disk`.
+    pub(crate) areaflags_cache: LazyAreaFlags,
 }
 
 impl Mission {
@@ -257,13 +268,35 @@ impl Mission {
         }
     }
     pub fn areaflags(&self) -> Option<&AreaFlags> {
-        match &self.file("areaflags.map")?.data {
+        let f = self.file("areaflags.map")?;
+        match &f.data {
             FileData::AreaFlags(a) => Some(a),
+            FileData::Disk => {
+                let origin = f.origin.as_ref()?;
+                self.areaflags_cache
+                    .0
+                    .get_or_init(|| std::fs::read(origin).ok().and_then(|b| AreaFlags::parse(&b).ok()))
+                    .as_ref()
+            }
             _ => None,
         }
     }
     pub fn areaflags_mut(&mut self) -> Option<&mut AreaFlags> {
         let k = self.key("areaflags.map")?;
+        if matches!(self.files.get(&k)?.data, FileData::Disk) {
+            let loaded = if let Some(cached) = self.areaflags_cache.0.get() {
+                cached.clone()
+            } else {
+                let origin = self.files.get(&k)?.origin.as_ref()?;
+                std::fs::read(origin).ok().and_then(|b| AreaFlags::parse(&b).ok())
+            };
+            if let Some(a) = loaded {
+                if let Some(f) = self.files.get_mut(&k) {
+                    f.data = FileData::AreaFlags(a);
+                }
+                self.areaflags_cache = Default::default();
+            }
+        }
         match &mut self.files.get_mut(&k)?.data {
             FileData::AreaFlags(a) => Some(a),
             _ => None,
@@ -281,6 +314,9 @@ impl Mission {
     /// Adds or replaces a file.
     pub fn put(&mut self, rel: &str, data: FileData) {
         let k = self.key(rel).unwrap_or_else(|| rel.replace('\\', "/"));
+        if k.eq_ignore_ascii_case("areaflags.map") {
+            self.areaflags_cache = Default::default();
+        }
         self.removed.retain(|r| !r.eq_ignore_ascii_case(&k));
         let origin = self.files.get(&k).and_then(|f| f.origin.clone());
         self.files.insert(k, MissionFile { data, origin, dirty: true });
@@ -288,6 +324,9 @@ impl Mission {
     }
     pub fn remove(&mut self, rel: &str) -> Option<MissionFile> {
         let k = self.key(rel)?;
+        if k.eq_ignore_ascii_case("areaflags.map") {
+            self.areaflags_cache = Default::default();
+        }
         let f = self.files.remove(&k);
         self.removed.push(k);
         self.rev += 1;

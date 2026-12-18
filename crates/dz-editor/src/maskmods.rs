@@ -68,6 +68,7 @@ pub fn store_in(app: &mut App, known: Option<u32>, generator: Option<u64>, kind:
 }
 
 fn store_in_inner(app: &mut App, known: Option<u32>, generator: Option<u64>, kind: MaskKind, name: String, mut tiles: HashMap<dz_core::maskmod::Key, Tile>, prechecked: Option<usize>) -> Option<u32> {
+    app.ensure_mod_layers();
     // The surfaces of a map of the game stay as the game has them.
     if app.ground_locked() { return None; }
     let d = app.doc.as_mut()?;
@@ -113,6 +114,7 @@ fn store_in_inner(app: &mut App, known: Option<u32>, generator: Option<u64>, kin
 
 /// Takes a generator's mask modifier away with it.
 pub fn remove(app: &mut App, id: u32, label: &str) {
+    app.ensure_mod_layers();
     let Some(d) = app.doc.as_mut() else { return };
     if d.world.mask_mods.position(id).is_none() {
         return;
@@ -416,7 +418,15 @@ pub fn outliner(app: &mut App, ui: &mut egui::Ui, filter: &str, fold: Option<boo
         .map(|(idx, m)| (m.id, idx, crate::team_ui::with_author(team, &m.name, d.world.mask_mod_author(m.id)), m.enabled, m.kind)).collect()).unwrap_or_default();
     let (mut toggle, mut delete, mut merge, mut reorder, mut convert, mut rename, mut start_rename, mut cancel_rename) = (None, None, None, None::<(u32, usize)>, None::<(u32, String)>, None::<(u32, String)>, None::<(u32, String)>, false);
     let can_merge: std::collections::HashSet<u32> = app.doc.as_ref().map(|d| d.world.mask_mods.modifiers.iter().filter(|m| d.world.mask_merge_target(m.id).is_some()).map(|m| m.id).collect()).unwrap_or_default();
-    crate::panels::outliner_section(fold, "Mask modifiers", crate::icons::with(crate::icons::STACK, &tf("Mask modifiers ({0})", &[&rows.len().to_string()])), rows.len() == 0).show(ui, |ui| {
+    let loading = app.mod_layers_loading();
+    crate::panels::outliner_section(fold, "Mask modifiers", crate::icons::with(crate::icons::STACK, &tf("Mask modifiers ({0})", &[&rows.len().to_string()])), rows.is_empty() && !loading).show(ui, |ui| {
+        if loading && rows.is_empty() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.weak(t("Loading..."));
+            });
+            return;
+        }
         for (id, vec_idx, name, enabled, kind) in rows.iter().rev().filter(|r| r.2.to_lowercase().contains(filter)) {
             let strokes = *kind == MaskKind::Strokes;
             let disp_idx = total.saturating_sub(1).saturating_sub(*vec_idx);

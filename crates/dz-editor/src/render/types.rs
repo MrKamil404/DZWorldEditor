@@ -72,16 +72,27 @@ pub struct TerrainLod {
 
 impl TerrainLod {
     pub fn build(h: &Heightmap) -> Self {
+        use rayon::prelude::*;
         let (w0, h0) = (h.cols.div_ceil(PATCH), h.rows.div_ceil(PATCH));
         let mut level0 = vec![[f32::MAX, f32::MIN]; w0 * h0];
-        for j in 0..h.rows {
-            for i in 0..h.cols {
-                let v = h.at(i, j);
-                let e = &mut level0[(j / PATCH) * w0 + i / PATCH];
-                e[0] = e[0].min(v);
-                e[1] = e[1].max(v);
+        level0.par_chunks_mut(w0).enumerate().for_each(|(gy, row)| {
+            let j0 = gy * PATCH;
+            let j1 = (j0 + PATCH).min(h.rows);
+            for (gx, cell) in row.iter_mut().enumerate() {
+                let i0 = gx * PATCH;
+                let i1 = (i0 + PATCH).min(h.cols);
+                let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+                for j in j0..j1 {
+                    let base = j * h.cols;
+                    for i in i0..i1 {
+                        let v = h.data[base + i];
+                        lo = lo.min(v);
+                        hi = hi.max(v);
+                    }
+                }
+                *cell = [lo, hi];
             }
-        }
+        });
         let mut levels = vec![level0];
         let mut dims = vec![(w0, h0)];
         while dims.last().unwrap().0 > 1 || dims.last().unwrap().1 > 1 {
@@ -100,6 +111,16 @@ impl TerrainLod {
             dims.push((w, h2));
         }
         Self { levels, dims, cell: h.cell }
+    }
+
+    /// Global min/max height from the top of the LOD pyramid in O(1).
+    pub fn min_max(&self) -> (f32, f32) {
+        self.levels
+            .last()
+            .and_then(|l| l.first())
+            .copied()
+            .map(|e| (e[0], e[1]))
+            .unwrap_or((0.0, 0.0))
     }
 
     /// Refreshes the pyramid over a changed rectangle.
@@ -423,7 +444,7 @@ pub(super) enum Upload {
     Height { x: i32, y: i32, w: i32, h: i32, data: Vec<f32> },
     Mask { width: i32, height: i32, data: Vec<u8> },
     MaskRect { x: i32, y: i32, w: i32, h: i32, data: Vec<u8> },
-    Satellite { width: i32, height: i32, rgb: Vec<u8> },
+    Satellite { width: i32, height: i32, rgba: Vec<u8> },
     SatelliteRect { x: i32, y: i32, w: i32, h: i32, rgb: Vec<u8> },
     NoSatellite,
     Detail { width: i32, height: i32, rgb: Vec<u8>, rect: [f32; 4] },

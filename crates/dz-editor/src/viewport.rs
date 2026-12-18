@@ -1430,6 +1430,9 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
 }
 
 fn begin_paint_or_sculpt(app: &mut App, p: V3, invert: bool, smooth: bool) {
+    if app.mode == Mode::Paint {
+        app.ensure_mod_layers();
+    }
     let Some(doc) = &mut app.doc else { return };
     match app.mode {
         Mode::Paint => {

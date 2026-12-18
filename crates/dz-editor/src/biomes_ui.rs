@@ -741,6 +741,7 @@ pub(super) fn go_on(app: &mut App, id: u64) {
 }
 
 fn start(app: &mut App, id: u64, g: BiomeGen) {
+    app.ensure_mod_layers();
     let locked = app.ground_locked();
     let presets = app.all_object_presets();
     let size = crate::satellite::image_size(app);

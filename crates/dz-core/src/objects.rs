@@ -433,6 +433,9 @@ impl ObjectStore {
         }
         s.slots.reserve(n);
         s.uids.reserve(n);
+        let is_road: Vec<bool> = s.models.iter().map(|m| m.path.contains("\\roads\\parts\\")).collect();
+        let mut road_changed = false;
+        let mut rng = rand::thread_rng();
         for i in 0..n {
             let f = |k: usize| f32::from_le_bytes(b[p + k * 4..p + k * 4 + 4].try_into().unwrap());
             let o = Obj {
@@ -441,9 +444,28 @@ impl ObjectStore {
                 flags: u32::from_le_bytes(b[p + 32..p + 36].try_into().unwrap()),
             };
             // Older files have none, so their objects get new identities; v2 avoids generating unused random UIDs.
-            let uid = if with_uids { u64::from_le_bytes(b[uids_off + i * 8..uids_off + i * 8 + 8].try_into().unwrap()) } else { 0 };
-            s.insert_with_uid(o, uid);
+            let mut uid = if with_uids { u64::from_le_bytes(b[uids_off + i * 8..uids_off + i * 8 + 8].try_into().unwrap()) } else { 0 };
+            if uid == 0 {
+                use rand::Rng;
+                while uid == 0 {
+                    uid = rng.gen();
+                }
+            }
+            let id = i as u32;
+            s.slots.push(Some(o));
+            s.uids.push(uid);
+            s.index(id, &o);
+            if !road_changed && is_road.get(o.model as usize).copied().unwrap_or(false) {
+                road_changed = true;
+            }
             p += 36;
+        }
+        s.alive = n;
+        if n > 0 {
+            s.revision = 1;
+            if road_changed {
+                s.road_parts_rev = 1;
+            }
         }
         Ok(s)
     }

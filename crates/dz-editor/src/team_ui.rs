@@ -311,6 +311,7 @@ fn save_first(app: &mut App) -> Option<PathBuf> {
 }
 
 pub fn start(app: &mut App, folder: String) {
+    app.ensure_mod_layers();
     let Some(dir) = save_first(app) else { return };
     let Some(copy) = lite_copy(app) else { return };
     spawn_team(app, t("Setting up team work"), false, move || {
@@ -328,6 +329,7 @@ fn author(app: &App) -> String {
 }
 
 pub fn send(app: &mut App) {
+    app.ensure_mod_layers();
     let Some(dir) = save_first(app) else { return };
     let Some(copy) = lite_copy(app) else { return };
     let (who, time) = (author(app), crate::settings::timestamp());
@@ -383,6 +385,7 @@ fn take_full(app: &mut App) {
 }
 
 pub fn begin_merge(app: &mut App, file: PathBuf) {
+    app.ensure_mod_layers();
     let Some(dir) = save_first(app) else { return };
     spawn_team(app, t("Reading the changes"), false, move || {
         let (prepared, merged) = team::prepare(&dir, &file)?;
@@ -395,6 +398,7 @@ pub fn begin_merge(app: &mut App, file: PathBuf) {
 
 /// Merges all ready incoming patches in dependency order, pausing only on patches with conflicts.
 pub fn begin_merge_all(app: &mut App) {
+    app.ensure_mod_layers();
     let files: Vec<PathBuf> = app.team.incoming.ready.iter().map(|(p, _)| p.clone()).collect();
     if files.is_empty() {
         return;

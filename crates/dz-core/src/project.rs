@@ -303,13 +303,55 @@ pub fn write_backup(w: &World, root: &Path, name: &str, keep: usize, satellite_f
     Ok(done)
 }
 
+/// What parts of a project to read during [`load_options`].
+#[derive(Clone, Copy, Debug)]
+pub struct LoadOptions {
+    /// Load `satellite.rgb`; without it the image keeps only its dimensions.
+    pub satellite: bool,
+    /// Load `mask.mods` and `satellite.mods`; when false, the editor can stream them in the
+    /// background after the world is already visible.
+    pub mod_layers: bool,
+}
+
+impl Default for LoadOptions {
+    fn default() -> Self {
+        Self { satellite: true, mod_layers: true }
+    }
+}
+
 pub fn load(dir: &Path) -> Result<World> {
-    load_with(dir, true)
+    load_options(dir, LoadOptions::default())
 }
 
 /// Loads a project; without `satellite` the image keeps only its size, which is enough to
 /// change the rest and save it again without the image.
 pub fn load_with(dir: &Path, satellite: bool) -> Result<World> {
+    load_options(dir, LoadOptions { satellite, mod_layers: true })
+}
+
+/// Whether the project folder has non-empty modifier layer files to load in the background.
+pub fn has_mod_layers(dir: &Path) -> bool {
+    dir.join("mask.mods").is_file() || dir.join("satellite.mods").is_file()
+}
+
+/// Streams `mask.mods` and `satellite.mods` directly from disk without buffering the whole files.
+pub fn load_mod_layers(dir: &Path) -> Result<(crate::maskmod::MaskLayers, crate::satmod::SatLayers)> {
+    let mask_path = dir.join("mask.mods");
+    let mask_mods = if mask_path.is_file() {
+        crate::maskmod::MaskLayers::from_file(&mask_path).context("mask.mods")?
+    } else {
+        Default::default()
+    };
+    let sat_path = dir.join("satellite.mods");
+    let sat = if sat_path.is_file() {
+        crate::satmod::SatLayers::from_file(&sat_path).context("satellite.mods")?
+    } else {
+        Default::default()
+    };
+    Ok((mask_mods, sat))
+}
+
+pub fn load_options(dir: &Path, opts: LoadOptions) -> Result<World> {
     let path = dir.join(PROJECT_FILE);
     let file: ProjectFile = serde_json::from_slice(&std::fs::read(&path).with_context(|| format!("{}", path.display()))?)
         .with_context(|| format!("{}", path.display()))?;
@@ -322,7 +364,7 @@ pub fn load_with(dir: &Path, satellite: bool) -> Result<World> {
     ensure!(mask_data.len() == file.mask_size[0] * file.mask_size[1], "mask.u8 does not match the project");
     let mask = MaskMap { width: file.mask_size[0], height: file.mask_size[1], data: mask_data };
     let satellite = match file.satellite_size {
-        Some([width, height]) if !satellite => Some(RgbImage { width, height, data: Vec::new() }),
+        Some([width, height]) if !opts.satellite => Some(RgbImage { width, height, data: Vec::new() }),
         Some([width, height]) => {
             let data = std::fs::read(dir.join("satellite.rgb")).context("satellite.rgb")?;
             ensure!(data.len() == width * height * 3, "satellite.rgb does not match the project");
@@ -333,11 +375,10 @@ pub fn load_with(dir: &Path, satellite: bool) -> Result<World> {
     let objects = ObjectStore::from_bytes(&std::fs::read(dir.join("objects.dzob")).context("objects.dzob")?)?;
     let modifiers = crate::apart::join(file.modifiers, file.terrain_stamps);
     let mut w = World::from_parts(file.meta, base, mask, file.layers, satellite, objects, modifiers);
-    if let Ok(bytes) = std::fs::read(dir.join("mask.mods")) {
-        w.mask_mods = crate::maskmod::MaskLayers::from_bytes(&bytes).context("mask.mods")?;
-    }
-    if let Ok(bytes) = std::fs::read(dir.join("satellite.mods")) {
-        w.sat = crate::satmod::SatLayers::from_bytes(&bytes).context("satellite.mods")?;
+    if opts.mod_layers {
+        let (mask_mods, sat) = load_mod_layers(dir)?;
+        w.mask_mods = mask_mods;
+        w.sat = sat;
     }
     if !file.object_layers.is_empty() {
         w.object_layers = file.object_layers;
@@ -801,5 +842,30 @@ mod tests {
         assert_eq!(st.width, 14.0);
         assert_eq!(st.texture, road_tex);
         assert!(st.paved);
+    }
+
+    #[test]
+    fn deferred_mod_layers_and_streaming_match_full_load() {
+        let d = tempfile::tempdir().unwrap();
+        let mut w = World::new(WorldMeta::new("DeferredMods", 64, 4.0), 10.0);
+        w.satellite = Some(RgbImage::new(64, 64, [20, 40, 60]));
+        let mid = w.mask_mods.add(crate::maskmod::MaskKind::Paint, "grass".into());
+        let mut tile = vec![crate::maskmod::NONE; crate::maskmod::TILE * crate::maskmod::TILE];
+        tile[0] = 1;
+        let mut tiles = std::collections::HashMap::new();
+        tiles.insert((0, 0), std::sync::Arc::new(tile));
+        w.mask_replace_tiles(mid, tiles);
+        w.sat_add_correction("tint".into(), Default::default(), None);
+        save(&w, d.path(), SaveParts::ALL).unwrap();
+        assert!(has_mod_layers(d.path()));
+
+        let fast = load_options(d.path(), LoadOptions { satellite: true, mod_layers: false }).unwrap();
+        assert!(fast.mask_mods.is_empty());
+        assert!(fast.sat.is_empty());
+
+        let (mask_mods, sat) = load_mod_layers(d.path()).unwrap();
+        let full = load(d.path()).unwrap();
+        assert_eq!(mask_mods.modifiers, full.mask_mods.modifiers);
+        assert_eq!(sat.modifiers, full.sat.modifiers);
     }
 }

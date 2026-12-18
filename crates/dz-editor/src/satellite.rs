@@ -259,6 +259,7 @@ pub fn source_on_map(app: &App, x: f32, z: f32) -> Option<([f32; 2], f32)> {
 /// Starts a stroke of the brush at (x, z): copying, or with `erase` taking back what the
 /// modifier painted.
 pub fn begin_stroke(app: &mut App, x: f32, z: f32, erase: bool) {
+    app.ensure_mod_layers();
     let Some((p, _)) = pixel_of(app, x, z) else {
         app.warn(t("The project has no satellite image"));
         return;
@@ -379,6 +380,7 @@ pub fn finish_stroke(app: &mut App) {
 
 /// Bakes the top views of the selected objects, or of all of them, into a new modifier.
 pub fn bake(app: &mut App) {
+    app.ensure_mod_layers();
     let Some(d) = &app.doc else { return };
     let Some((width, height)) = d.world.satellite.as_ref().map(|s| (s.width, s.height)) else {
         app.warn(t("The project has no satellite image"));
@@ -464,6 +466,7 @@ pub fn bake(app: &mut App) {
 
 /// Paints realistic ocean, river, and pond water into the satellite as a modifier layer.
 pub fn bake_water_layer(app: &mut App) {
+    app.ensure_mod_layers();
     let Some(d) = &app.doc else { return };
     let Some((width, height)) = d.world.satellite.as_ref().map(|s| (s.width, s.height)) else {
         app.warn(t("The project has no satellite image"));
@@ -571,7 +574,15 @@ pub fn outliner(app: &mut App, ui: &mut egui::Ui, filter: &str, fold: Option<boo
         .map(|(idx, m)| (m.id, idx, crate::team_ui::with_author(team, &m.name, d.world.sat_mod_author(m.id)), m.enabled, m.kind, m.opacity)).collect()).unwrap_or_default();
     let (mut toggle, mut delete, mut merge, mut reorder, mut convert, mut rename, mut start_rename, mut cancel_rename) = (None, None, None, None::<(u32, usize)>, None::<(u32, String)>, None::<(u32, String)>, None::<(u32, String)>, false);
     let can_merge: std::collections::HashSet<u32> = app.doc.as_ref().map(|d| d.world.sat.modifiers.iter().filter(|m| d.world.sat_merge_target(m.id).is_some()).map(|m| m.id).collect()).unwrap_or_default();
-    crate::panels::outliner_section(fold, "Satellite modifiers", crate::icons::with(crate::icons::IMAGE, &tf("Satellite modifiers ({0})", &[&rows.len().to_string()])), rows.len() == 0).show(ui, |ui| {
+    let loading = app.mod_layers_loading();
+    crate::panels::outliner_section(fold, "Satellite modifiers", crate::icons::with(crate::icons::IMAGE, &tf("Satellite modifiers ({0})", &[&rows.len().to_string()])), rows.is_empty() && !loading).show(ui, |ui| {
+        if loading && rows.is_empty() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.weak(t("Loading..."));
+            });
+            return;
+        }
         for (id, vec_idx, name, enabled, kind, opacity) in rows.iter().rev().filter(|r| r.2.to_lowercase().contains(filter)) {
             let disp_idx = total.saturating_sub(1).saturating_sub(*vec_idx);
             let row_resp = ui.horizontal(|ui| {
@@ -1075,12 +1086,14 @@ fn correction_section(app: &mut App, ui: &mut egui::Ui) {
 
 /// Sets the chosen correction to `adjust` at once, for scripted checks.
 pub fn set_correction(app: &mut App, adjust: Adjust) {
+    app.ensure_mod_layers();
     let Some(id) = app.sat.active else { return };
     if let Some(r) = app.doc.as_mut().and_then(|d| d.world.sat_set_correction(id, adjust)) { app.satellite_changed(r); }
 }
 
 /// Adds a correction that changes nothing yet and chooses it, for its sliders to be set.
 pub fn add_correction(app: &mut App) {
+    app.ensure_mod_layers();
     let Some(d) = app.doc.as_ref() else { return };
     if d.world.satellite.is_none() {
         app.warn(t("The project has no satellite image"));
@@ -1117,6 +1130,7 @@ pub fn add_correction(app: &mut App) {
 
 /// Lays the current brush over the chosen shapes, in the background, as one step to undo.
 pub fn fill_shapes(app: &mut App) {
+    app.ensure_mod_layers();
     if does_nothing(&app.sat) {
         app.warn(t("Set how the brush changes the colours first"));
         return;
@@ -1287,6 +1301,7 @@ fn sync_colours(app: &mut App) {
 /// Makes a satellite modifier from the mask, in the background, as one step to undo. A project
 /// without a satellite image gets one first.
 pub fn generate_from_mask(app: &mut App) {
+    app.ensure_mod_layers();
     let colours = layer_colours(app);
     let Some((width, height)) = image_size(app) else { return };
     let Some(d) = app.doc.as_ref() else { return };
@@ -1562,6 +1577,7 @@ pub fn classify_section(app: &mut App, ui: &mut egui::Ui) {
 
 /// Paints the surfaces the colours of the satellite stand for into a mask modifier.
 pub fn classify_to_mask(app: &mut App) {
+    app.ensure_mod_layers();
     let Some(d) = app.doc.as_ref() else { return };
     let w = &d.world;
     let Some(sat) = &w.satellite else {

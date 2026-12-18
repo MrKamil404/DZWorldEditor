@@ -447,6 +447,7 @@ pub fn window(app: &mut App, ctx: &egui::Context, only: Option<Part>, open: &mut
 
 /// Writes the chosen files in the background.
 pub fn run(app: &mut App, only: Option<Part>) {
+    app.ensure_mod_layers();
     let Some(doc) = &app.doc else { return };
     let s = app.settings.export.clone();
     let dir = PathBuf::from(s.folder.trim());

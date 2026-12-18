@@ -122,12 +122,58 @@ impl Tex2d {
 }
 
 fn rgb_to_rgba(rgb: &[u8]) -> Vec<u8> {
+    use rayon::prelude::*;
     let px = rgb.len() / 3;
-    let mut out = Vec::with_capacity(px * 4);
-    for c in rgb.chunks_exact(3) {
-        out.extend_from_slice(&[c[0], c[1], c[2], 255]);
+    let mut out = vec![255u8; px * 4];
+    if px >= 262_144 {
+        out.par_chunks_mut(4096 * 4)
+            .zip(rgb.par_chunks(4096 * 3))
+            .for_each(|(dst, src)| {
+                for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(3)) {
+                    d[0] = s[0];
+                    d[1] = s[1];
+                    d[2] = s[2];
+                }
+            });
+    } else {
+        for (d, s) in out.chunks_exact_mut(4).zip(rgb.chunks_exact(3)) {
+            d[0] = s[0];
+            d[1] = s[1];
+            d[2] = s[2];
+        }
     }
     out
+}
+
+/// Prepares the mask buffer for GPU upload; safe to call on a background thread.
+pub fn prepare_mask_upload(m: &dz_core::terrain::MaskMap) -> (i32, i32, Vec<u8>) {
+    let f = m.width.max(m.height).div_ceil(16384).max(1);
+    let (w, h) = (m.width / f, m.height / f);
+    let data = if f == 1 {
+        m.data.clone()
+    } else {
+        use rayon::prelude::*;
+        let mut d = vec![0u8; w * h];
+        d.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+            let sy = y * f;
+            for (x, cell) in row.iter_mut().enumerate() {
+                *cell = m.at(x * f, sy);
+            }
+        });
+        d
+    };
+    (w as i32, h as i32, data)
+}
+
+/// Downscales the satellite image (if > 4096) and expands RGB to RGBA for GPU upload;
+/// safe to call on a background thread.
+pub fn prepare_satellite_rgba(s: &dz_core::terrain::RgbImage) -> (i32, i32, Vec<u8>) {
+    if s.width.max(s.height) > 4096 {
+        let img = s.resized(4096, 4096);
+        (img.width as i32, img.height as i32, rgb_to_rgba(&img.data))
+    } else {
+        (s.width as i32, s.height as i32, rgb_to_rgba(&s.data))
+    }
 }
 
 fn grow_buffer(
@@ -570,20 +616,12 @@ impl Renderer {
     }
 
     pub fn set_mask(&mut self, m: &dz_core::terrain::MaskMap) {
-        let f = m.width.max(m.height).div_ceil(16384).max(1);
-        let (w, h) = (m.width / f, m.height / f);
-        let data = if f == 1 {
-            m.data.clone()
-        } else {
-            let mut d = Vec::with_capacity(w * h);
-            for y in 0..h {
-                for x in 0..w {
-                    d.push(m.at(x * f, y * f));
-                }
-            }
-            d
-        };
-        self.uploads.push(Upload::Mask { width: w as i32, height: h as i32, data });
+        let (width, height, data) = prepare_mask_upload(m);
+        self.set_mask_prepared(width, height, data);
+    }
+
+    pub fn set_mask_prepared(&mut self, width: i32, height: i32, data: Vec<u8>) {
+        self.uploads.push(Upload::Mask { width, height, data });
     }
 
     pub fn set_flow(&mut self, width: usize, height: usize, data: Vec<u8>) {
@@ -669,14 +707,13 @@ impl Renderer {
     }
 
     pub fn set_satellite(&mut self, s: Option<&dz_core::terrain::RgbImage>) {
-        match s {
-            Some(s) => {
-                let img = if s.width.max(s.height) > 4096 { s.resized(4096, 4096) } else { s.clone() };
-                self.uploads.push(Upload::Satellite {
-                    width: img.width as i32,
-                    height: img.height as i32,
-                    rgb: img.data,
-                });
+        self.set_satellite_prepared(s.map(prepare_satellite_rgba));
+    }
+
+    pub fn set_satellite_prepared(&mut self, prepared: Option<(i32, i32, Vec<u8>)>) {
+        match prepared {
+            Some((width, height, rgba)) => {
+                self.uploads.push(Upload::Satellite { width, height, rgba });
             }
             None => self.uploads.push(Upload::NoSatellite),
         }
@@ -1069,9 +1106,8 @@ impl Renderer {
                         }
                     }
                 }
-                Upload::Satellite { width, height, rgb } => {
+                Upload::Satellite { width, height, rgba } => {
                     let gpu = self.gpu.as_mut().unwrap();
-                    let rgba = rgb_to_rgba(&rgb);
                     let tex = Tex2d::from_rgba8(
                         device,
                         queue,

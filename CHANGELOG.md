@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1
+
+### Performance
+
+- **Large projects open much faster and use less memory.** Mask and satellite modifier layers (`mask.mods`, `satellite.mods`) now stream in the background after the map is already on screen instead of blocking the opening progress bar, and no longer buffer a full second copy in memory. Mission `areaflags.map` is loaded only when needed, and terrain LOD, mask and satellite textures are prepared off the UI thread so the window stays responsive.
+
 ## 0.9.0
 
 ### New

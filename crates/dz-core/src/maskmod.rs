@@ -120,34 +120,45 @@ impl MaskLayers {
     }
 
     pub fn from_bytes(b: &[u8]) -> anyhow::Result<Self> {
+        Self::from_reader(b)
+    }
+
+    pub fn from_file(path: &std::path::Path) -> anyhow::Result<Self> {
+        let f = std::fs::File::open(path)?;
+        Self::from_reader(std::io::BufReader::with_capacity(1 << 20, f))
+    }
+
+    pub fn from_reader(mut r: impl std::io::Read) -> anyhow::Result<Self> {
         use anyhow::Context;
-        anyhow::ensure!(b.starts_with(b"DZMM1"), "Not a mask modifier file");
-        let mut p = 5;
-        let mut take = |n: usize| -> anyhow::Result<&[u8]> {
-            let s = b.get(p..p + n).context("Mask modifier file is cut short")?;
-            p += n;
-            Ok(s)
-        };
-        fn int(s: &[u8]) -> u32 {
-            u32::from_le_bytes([s[0], s[1], s[2], s[3]])
+        let mut magic = [0u8; 5];
+        r.read_exact(&mut magic).context("Mask modifier file is cut short")?;
+        anyhow::ensure!(&magic == b"DZMM1", "Not a mask modifier file");
+        fn int(r: &mut impl std::io::Read) -> anyhow::Result<u32> {
+            let mut buf = [0u8; 4];
+            r.read_exact(&mut buf).context("Mask modifier file is cut short")?;
+            Ok(u32::from_le_bytes(buf))
         }
-        fn tiles<'a>(take: &mut dyn FnMut(usize) -> anyhow::Result<&'a [u8]>) -> anyhow::Result<HashMap<Key, Tile>> {
-            let n = int(take(4)?) as usize;
+        fn tiles(r: &mut impl std::io::Read) -> anyhow::Result<HashMap<Key, Tile>> {
+            let n = int(r)? as usize;
             let mut map = HashMap::with_capacity(n.min(1 << 16));
             for _ in 0..n {
-                let k = take(4)?;
+                let mut k = [0u8; 4];
+                r.read_exact(&mut k).context("Mask modifier file is cut short")?;
                 let key = (u16::from_le_bytes([k[0], k[1]]), u16::from_le_bytes([k[2], k[3]]));
-                map.insert(key, Arc::new(take(TILE * TILE)?.to_vec()));
+                let mut data = vec![0u8; TILE * TILE];
+                r.read_exact(&mut data).context("Mask modifier file is cut short")?;
+                map.insert(key, Arc::new(data));
             }
             Ok(map)
         }
-        let next_id = int(take(4)?);
-        let base = tiles(&mut take)?;
-        let count = int(take(4)?) as usize;
+        let next_id = int(&mut r)?;
+        let base = tiles(&mut r)?;
+        let count = int(&mut r)? as usize;
         let mut modifiers = Vec::with_capacity(count.min(4096));
         for _ in 0..count {
-            let id = int(take(4)?);
-            let head = take(2)?;
+            let id = int(&mut r)?;
+            let mut head = [0u8; 2];
+            r.read_exact(&mut head).context("Mask modifier file is cut short")?;
             let kind = match head[0] {
                 0 => MaskKind::UnderObjects,
                 1 => MaskKind::Forest,
@@ -156,9 +167,11 @@ impl MaskLayers {
                 _ => MaskKind::Paint,
             };
             let enabled = head[1] != 0;
-            let len = int(take(4)?) as usize;
-            let name = String::from_utf8_lossy(take(len)?).into_owned();
-            modifiers.push(MaskModifier { id, name, kind, enabled, tiles: tiles(&mut take)? });
+            let len = int(&mut r)? as usize;
+            let mut name_buf = vec![0u8; len];
+            r.read_exact(&mut name_buf).context("Mask modifier file is cut short")?;
+            let name = String::from_utf8_lossy(&name_buf).into_owned();
+            modifiers.push(MaskModifier { id, name, kind, enabled, tiles: tiles(&mut r)? });
         }
         Ok(Self { modifiers, base, next_id })
     }

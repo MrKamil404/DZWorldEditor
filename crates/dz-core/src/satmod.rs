@@ -241,18 +241,30 @@ impl SatLayers {
     }
 
     pub fn from_bytes(b: &[u8]) -> anyhow::Result<Self> {
+        Self::from_reader(b)
+    }
+
+    pub fn from_file(path: &std::path::Path) -> anyhow::Result<Self> {
+        let f = std::fs::File::open(path)?;
+        Self::from_reader(std::io::BufReader::with_capacity(1 << 20, f))
+    }
+
+    pub fn from_reader(r: impl std::io::Read) -> anyhow::Result<Self> {
+        let mut r = Stream { r };
+        let mut magic = [0u8; 5];
+        r.exact(&mut magic)?;
         // The first form of the file had no opacity, the second no corrections.
-        let with_settings = b.starts_with(b"DZSM3");
-        let with_opacity = with_settings || b.starts_with(b"DZSM2");
-        anyhow::ensure!(with_opacity || b.starts_with(b"DZSM1"), "Not a satellite modifier file");
-        let mut r = Bytes { b, p: 5 };
+        let with_settings = &magic == b"DZSM3";
+        let with_opacity = with_settings || &magic == b"DZSM2";
+        anyhow::ensure!(with_opacity || &magic == b"DZSM1", "Not a satellite modifier file");
         let next_id = r.int()?;
         let base = r.tiles(3)?;
         let count = r.int()? as usize;
         let mut modifiers = Vec::with_capacity(count.min(4096));
         for _ in 0..count {
             let id = r.int()?;
-            let head = r.take(2)?;
+            let mut head = [0u8; 2];
+            r.exact(&mut head)?;
             let kind = match head[0] {
                 0 => SatKind::Bake,
                 2 => SatKind::Adjust,
@@ -262,13 +274,20 @@ impl SatLayers {
                 _ => SatKind::Clone,
             };
             let enabled = head[1] != 0;
-            let opacity = if with_opacity { r.take(1)?[0] } else { 255 };
+            let opacity = if with_opacity {
+                let mut o = [0u8; 1];
+                r.exact(&mut o)?;
+                o[0]
+            } else {
+                255
+            };
             let len = r.int()? as usize;
-            let name = String::from_utf8_lossy(r.take(len)?).into_owned();
+            let name_bytes = r.vec(len)?;
+            let name = String::from_utf8_lossy(&name_bytes).into_owned();
             let correction = if with_settings {
                 let n = r.int()? as usize;
-                let bytes = r.take(n)?;
-                (n > 0).then(|| serde_json::from_slice(bytes)).transpose()?
+                let bytes = r.vec(n)?;
+                (n > 0).then(|| serde_json::from_slice(&bytes)).transpose()?
             } else {
                 None
             };
@@ -279,29 +298,34 @@ impl SatLayers {
     }
 }
 
-struct Bytes<'a> {
-    b: &'a [u8],
-    p: usize,
+struct Stream<R> {
+    r: R,
 }
-impl<'a> Bytes<'a> {
-    fn take(&mut self, n: usize) -> anyhow::Result<&'a [u8]> {
+impl<R: std::io::Read> Stream<R> {
+    fn exact(&mut self, buf: &mut [u8]) -> anyhow::Result<()> {
         use anyhow::Context;
-        let s = self.b.get(self.p..self.p + n).context("Satellite modifier file is cut short")?;
-        self.p += n;
-        Ok(s)
+        self.r.read_exact(buf).context("Satellite modifier file is cut short")
+    }
+    fn vec(&mut self, n: usize) -> anyhow::Result<Vec<u8>> {
+        let mut buf = vec![0u8; n];
+        self.exact(&mut buf)?;
+        Ok(buf)
     }
     fn int(&mut self) -> anyhow::Result<u32> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into()?))
+        let mut buf = [0u8; 4];
+        self.exact(&mut buf)?;
+        Ok(u32::from_le_bytes(buf))
     }
     fn tiles(&mut self, pixel: usize) -> anyhow::Result<HashMap<Key, Tile>> {
         let n = self.int()? as usize;
         let mut map = HashMap::with_capacity(n.min(1 << 16));
         for _ in 0..n {
-            let k = self.take(4)?;
+            let mut k = [0u8; 4];
+            self.exact(&mut k)?;
             let key = (u16::from_le_bytes([k[0], k[1]]), u16::from_le_bytes([k[2], k[3]]));
             let len = self.int()? as usize;
             anyhow::ensure!(len == TILE * TILE * pixel, "Satellite modifier tile has the wrong size");
-            map.insert(key, Arc::new(self.take(len)?.to_vec()));
+            map.insert(key, Arc::new(self.vec(len)?));
         }
         Ok(map)
     }

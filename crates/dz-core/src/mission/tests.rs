@@ -31,7 +31,11 @@ fn a_new_mission_writes_reads_and_validates() {
     assert_eq!(back.files.len(), m.files.len());
     for (k, f) in &m.files {
         let b = back.file(k).unwrap_or_else(|| panic!("{k} missing"));
-        assert_eq!(content(f), content(b), "{k}");
+        if k.eq_ignore_ascii_case("areaflags.map") {
+            assert_eq!(m.areaflags(), back.areaflags(), "{k}");
+        } else {
+            assert_eq!(content(f), content(b), "{k}");
+        }
     }
     let a = back.areaflags().unwrap();
     assert_eq!(a.world_width, 4096);
@@ -222,4 +226,34 @@ fn a_mission_from_the_game_keeps_its_economy_and_gets_zones_of_this_map() {
     let all: Vec<_> = m.xml(&file).unwrap().root.children_named("territory").flat_map(|t| t.children_named("zone")).map(|z| (z.attr("name").unwrap().to_string(), z.attr("x").unwrap().to_string())).collect();
     assert_eq!(all.len(), 2, "{all:?}");
     assert!(all.iter().any(|(n, x)| n == "InfectedVillage" && x.starts_with("300")));
+}
+
+#[test]
+fn areaflags_loads_lazily_and_writes_back_cleanly() {
+    let d = tempfile::tempdir().unwrap();
+    let mut m = templates::new_mission(&meta());
+    let mut af = AreaFlags::new(32, 1024, 32, 4);
+    af.set(FlagLayer::Usage, 2, 3, 0b101);
+    m.put("areaflags.map", FileData::AreaFlags(af.clone()));
+    m.write(d.path(), true, true).unwrap();
+
+    // After Mission::load, areaflags.map stays on disk until accessed.
+    let mut loaded = Mission::load(d.path()).unwrap();
+    assert!(matches!(loaded.file("areaflags.map").unwrap().data, FileData::Disk));
+
+    // Read-only access loads it on demand without marking dirty.
+    assert_eq!(loaded.areaflags().unwrap().get(FlagLayer::Usage, 2, 3), 0b101);
+    assert!(!loaded.file("areaflags.map").unwrap().dirty);
+
+    // Exporting to another directory copies unmodified areaflags cleanly.
+    let copy_dir = tempfile::tempdir().unwrap();
+    loaded.write(copy_dir.path(), false, false).unwrap();
+    assert_eq!(Mission::load(copy_dir.path()).unwrap().areaflags().unwrap(), &af);
+
+    // Mutable access promotes it into memory and saves edits.
+    loaded.areaflags_mut().unwrap().set(FlagLayer::Usage, 4, 5, 0b110);
+    loaded.touch("areaflags.map");
+    assert!(matches!(loaded.file("areaflags.map").unwrap().data, FileData::AreaFlags(_)));
+    loaded.write(d.path(), true, true).unwrap();
+    assert_eq!(Mission::load(d.path()).unwrap().areaflags().unwrap().get(FlagLayer::Usage, 4, 5), 0b110);
 }

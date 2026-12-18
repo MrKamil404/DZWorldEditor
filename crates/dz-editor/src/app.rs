@@ -409,6 +409,21 @@ pub struct Doc {
     pub height_range: [f32; 2],
 }
 
+/// GPU upload buffers and LOD pyramid built on a background thread while opening a project.
+struct PreparedWorld {
+    lod: TerrainLod,
+    mask_upload: (i32, i32, Vec<u8>),
+    sat_upload: Option<(i32, i32, Vec<u8>)>,
+}
+
+fn prepare_world(w: &World) -> PreparedWorld {
+    let ((lod, mask_upload), sat_upload) = rayon::join(
+        || rayon::join(|| TerrainLod::build(&w.height), || crate::render::prepare_mask_upload(&w.mask)),
+        || w.satellite.as_ref().map(crate::render::prepare_satellite_rgba),
+    );
+    PreparedWorld { lod, mask_upload, sat_upload }
+}
+
 fn layers_len(w: &World) -> usize {
     w.shape_layers.len()
 }
@@ -873,6 +888,8 @@ pub struct App {
     /// Edit count of the project when the last backup was made.
     pub backup_revision: u64,
     pub backup_job: Option<std::sync::mpsc::Receiver<Result<PathBuf, String>>>,
+    /// Background load of `mask.mods` and `satellite.mods` started right after opening a project.
+    mod_layers_job: Option<(PathBuf, std::sync::mpsc::Receiver<anyhow::Result<(dz_core::maskmod::MaskLayers, dz_core::satmod::SatLayers)>>)>,
     pub session: Option<dz_core::build::Session>,
     pub close_confirmed: bool,
     pub frame_ms: f32,
@@ -941,7 +958,7 @@ impl App {
             impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), mask_tool: Default::default(), applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
             selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), brush_select_moved: false, modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(),
-            last_autosave: Instant::now(), saved_at: None, pending_save: None, save_job: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
+            last_autosave: Instant::now(), saved_at: None, pending_save: None, save_job: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, mod_layers_job: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
             settings,
         };
         app.rescan_assets();
@@ -1991,6 +2008,7 @@ impl App {
                 self.request_save(None, true);
             }
         }
+        self.poll_mod_layers();
         if let Some(rx) = &self.backup_job {
             match rx.try_recv() {
                 Ok(Ok(path)) => {
@@ -2028,6 +2046,7 @@ impl App {
         if self.backup_job.is_some() {
             return;
         }
+        self.ensure_mod_layers();
         let (Some(root), keep) = (self.backup_root(), self.settings.backup_keep.max(1) as usize) else {
             if by_hand { self.warn(t("Save the project first")); }
             return;
@@ -2123,18 +2142,85 @@ impl App {
         self.settings.lighting = l;
     }
 
+    /// True while `mask.mods` and `satellite.mods` are still streaming in the background.
+    pub fn mod_layers_loading(&self) -> bool {
+        self.mod_layers_job.is_some()
+    }
+
+    fn apply_loaded_mod_layers(&mut self, dir: &Path, result: anyhow::Result<(dz_core::maskmod::MaskLayers, dz_core::satmod::SatLayers)>) {
+        match result {
+            Ok((mask_mods, sat)) => {
+                if let Some(doc) = &mut self.doc {
+                    if doc.dir.as_deref() == Some(dir) {
+                        doc.world.mask_mods = mask_mods;
+                        doc.world.sat = sat;
+                    }
+                }
+            }
+            Err(e) => self.error(format!("{e:#}")),
+        }
+    }
+
+    fn poll_mod_layers(&mut self) {
+        let done = match &self.mod_layers_job {
+            Some((_, rx)) => match rx.try_recv() {
+                Ok(res) => Some(Some(res)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(None),
+            },
+            None => None,
+        };
+        if let Some(res) = done {
+            let Some((dir, _)) = self.mod_layers_job.take() else { return };
+            if let Some(res) = res {
+                self.apply_loaded_mod_layers(&dir, res);
+            }
+        }
+    }
+
+    /// Waits for background-loaded `mask.mods` and `satellite.mods` before any edit or save that
+    /// needs them. No-op once they have finished loading.
+    pub fn ensure_mod_layers(&mut self) {
+        let Some((dir, rx)) = self.mod_layers_job.take() else { return };
+        if let Ok(res) = rx.recv() {
+            self.apply_loaded_mod_layers(&dir, res);
+        }
+    }
+
     /// Makes `world` the open document.
     pub fn open_world(&mut self, world: World, dir: Option<PathBuf>) {
-        let lod = TerrainLod::build(&world.height);
-        let (lo, hi) = world.height.min_max();
+        self.open_world_prepared(world, dir, None);
+    }
+
+    fn open_world_prepared(&mut self, world: World, dir: Option<PathBuf>, prepared: Option<PreparedWorld>) {
+        self.mod_layers_job = None;
+        let (lod, (lo, hi), mask_upload, sat_upload) = match prepared {
+            Some(p) => {
+                let range = p.lod.min_max();
+                (p.lod, range, Some(p.mask_upload), Some(p.sat_upload))
+            }
+            None => {
+                let lod = TerrainLod::build(&world.height);
+                let range = lod.min_max();
+                (lod, range, None, None)
+            }
+        };
         let side = world.meta.size_m();
         let resolved = dz_core::world_preview::ResolvedMapConfig::of(&world.meta);
         {
             let mut r = self.renderer.lock().unwrap();
             r.reset_terrain(&world.height);
-            r.set_mask(&world.mask);
+            if let Some((w, h, data)) = mask_upload {
+                r.set_mask_prepared(w, h, data);
+            } else {
+                r.set_mask(&world.mask);
+            }
             r.set_holes(&world);
-            r.set_satellite(world.satellite.as_ref());
+            if let Some(sat) = sat_upload {
+                r.set_satellite_prepared(sat);
+            } else {
+                r.set_satellite(world.satellite.as_ref());
+            }
         }
         // The surfaces as the game shows them go over the painted mask once the world is open.
         self.shown_game_surfaces = false;
@@ -2185,9 +2271,24 @@ impl App {
         self.sculpt.resize_size = world.meta.terrain_size;
         self.sculpt.resize_confirm = false;
         self.paint.layer = 0;
+        let start_mod_layers = dir
+            .as_ref()
+            .filter(|d| world.mask_mods.is_empty() && world.sat.is_empty() && project::has_mod_layers(d))
+            .cloned();
         let old_doc = self.doc.replace(Doc { world, dir, history: History::default(), lod, dirty: Dirty::default(), height_range: [lo, hi] });
         if let Some(old) = old_doc {
             std::thread::spawn(move || drop(old));
+        }
+        if let Some(d) = start_mod_layers {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let d_bg = d.clone();
+            let ctx = self.ctx.clone();
+            std::thread::spawn(move || {
+                let res = project::load_mod_layers(&d_bg);
+                let _ = tx.send(res);
+                ctx.request_repaint();
+            });
+            self.mod_layers_job = Some((d, rx));
         }
         self.view3 = Default::default();
         self.view2 = Default::default();
@@ -2273,13 +2374,19 @@ impl App {
     pub fn open_project(&mut self, dir: PathBuf) {
         let d2 = dir.clone();
         self.spawn(t("Opening project"), move |_| {
-            let w = project::load(&d2)?;
-            Ok(Box::new(move |app: &mut App| app.open_world(w, Some(d2))) as Finish)
+            let w = project::load_options(&d2, project::LoadOptions { satellite: true, mod_layers: false })?;
+            let prepared = prepare_world(&w);
+            Ok(Box::new(move |app: &mut App| app.open_world_prepared(w, Some(d2), Some(prepared))) as Finish)
         });
     }
 
     /// Saves the project; tells whether it was saved.
     pub fn save(&mut self, target: Option<PathBuf>) -> bool {
+        let needs_mods = target.is_some()
+            || self.doc.as_ref().is_some_and(|d| d.dir.is_none() || d.dirty.mask || d.dirty.satellite);
+        if needs_mods {
+            self.ensure_mod_layers();
+        }
         let Some(doc) = &mut self.doc else { return false };
         let same = target.is_none();
         let Some(dir) = target.or_else(|| doc.dir.clone()) else {
@@ -2318,6 +2425,11 @@ impl App {
     fn start_save_async(&mut self, target: Option<PathBuf>, autosave: bool) {
         if self.save_job.is_some() {
             return;
+        }
+        let needs_mods = target.is_some()
+            || self.doc.as_ref().is_some_and(|d| d.dir.is_none() || d.dirty.mask || d.dirty.satellite);
+        if needs_mods {
+            self.ensure_mod_layers();
         }
         let Some(doc) = &mut self.doc else { return };
         let same = target.is_none();
@@ -2381,6 +2493,7 @@ impl App {
     }
 
     pub fn undo(&mut self) {
+        self.ensure_mod_layers();
         crate::mission_ui::flush(self);
         let Some(doc) = &mut self.doc else { return };
         if let Some(t) = doc.history.undo(&mut doc.world) {
@@ -2388,6 +2501,7 @@ impl App {
         }
     }
     pub fn redo(&mut self) {
+        self.ensure_mod_layers();
         crate::mission_ui::flush(self);
         let Some(doc) = &mut self.doc else { return };
         if let Some(t) = doc.history.redo(&mut doc.world) {
