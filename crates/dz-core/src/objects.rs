@@ -1,7 +1,7 @@
 //! Placed objects: compact storage with a uniform grid index for very large maps.
 use crate::terrain::Heightmap;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Grid cell side of the spatial index in metres.
 pub const GRID_CELL: f32 = 128.0;
@@ -58,6 +58,9 @@ pub struct ObjectStore {
     grid: HashMap<(i32, i32), Vec<u32>>,
     /// Bumped on every change; lets views refresh lazily.
     pub revision: u64,
+    /// Bumped only when a road part object (`\roads\parts\`) is added, removed, moved, or
+    /// compacted, so road join stretching skips rebuilding when trees or props change.
+    pub road_parts_rev: u64,
 }
 
 #[inline]
@@ -138,6 +141,10 @@ impl ObjectStore {
     pub fn get(&self, id: u32) -> Option<&Obj> {
         self.slots.get(id as usize).and_then(|s| s.as_ref())
     }
+    #[inline]
+    fn is_road_part(&self, model: u32) -> bool {
+        self.models.get(model as usize).is_some_and(|m| m.path.contains("\\roads\\parts\\"))
+    }
     pub fn insert(&mut self, o: Obj) -> u32 {
         self.insert_with_uid(o, 0)
     }
@@ -149,7 +156,41 @@ impl ObjectStore {
         self.index(id, &o);
         self.alive += 1;
         self.revision += 1;
+        if self.is_road_part(o.model) {
+            self.road_parts_rev += 1;
+        }
         id
+    }
+    /// Adds many objects in one batch, pre-allocating slots and bumping revisions once.
+    pub fn insert_many(&mut self, objects: impl IntoIterator<Item = Obj>, hint: usize) -> Vec<(u32, Obj)> {
+        use rand::Rng;
+        let mut rng = rand::thread_rng();
+        self.slots.reserve(hint);
+        self.uids.reserve(hint);
+        let mut added = Vec::with_capacity(hint);
+        let mut road_changed = false;
+        for o in objects {
+            let mut uid: u64 = rng.gen();
+            while uid == 0 {
+                uid = rng.gen();
+            }
+            self.slots.push(Some(o));
+            self.uids.push(uid);
+            let id = self.slots.len() as u32 - 1;
+            self.index(id, &o);
+            self.alive += 1;
+            if !road_changed && self.is_road_part(o.model) {
+                road_changed = true;
+            }
+            added.push((id, o));
+        }
+        if !added.is_empty() {
+            self.revision += 1;
+            if road_changed {
+                self.road_parts_rev += 1;
+            }
+        }
+        added
     }
     /// Restores an object under a known id (undo).
     pub fn insert_at(&mut self, id: u32, o: Obj) {
@@ -167,6 +208,9 @@ impl ObjectStore {
         self.index(id, &o);
         self.alive += 1;
         self.revision += 1;
+        if self.is_road_part(o.model) {
+            self.road_parts_rev += 1;
+        }
     }
     fn index(&mut self, id: u32, o: &Obj) {
         self.grid.entry(grid_key(o.x, o.z)).or_default().push(id);
@@ -187,7 +231,45 @@ impl ObjectStore {
         self.unindex(id, &o);
         self.alive -= 1;
         self.revision += 1;
+        if self.is_road_part(o.model) {
+            self.road_parts_rev += 1;
+        }
         Some(o)
+    }
+    /// Removes many objects in one pass over each touched grid cell, avoiding O(cell^2) scans
+    /// when a large generator replaces hundreds of thousands of objects.
+    pub fn remove_many(&mut self, ids: &[u32]) -> Vec<(u32, Obj)> {
+        let mut removed = Vec::with_capacity(ids.len());
+        let mut touched: HashSet<(i32, i32)> = HashSet::new();
+        let mut road_changed = false;
+        for &id in ids {
+            let Some(o) = self.slots.get_mut(id as usize).and_then(Option::take) else { continue };
+            touched.insert(grid_key(o.x, o.z));
+            if !road_changed && self.is_road_part(o.model) {
+                road_changed = true;
+            }
+            removed.push((id, o));
+        }
+        if removed.is_empty() {
+            return removed;
+        }
+        for key in touched {
+            let empty = if let Some(cell) = self.grid.get_mut(&key) {
+                cell.retain(|&id| self.slots[id as usize].is_some());
+                cell.is_empty()
+            } else {
+                false
+            };
+            if empty {
+                self.grid.remove(&key);
+            }
+        }
+        self.alive -= removed.len();
+        self.revision += 1;
+        if road_changed {
+            self.road_parts_rev += 1;
+        }
+        removed
     }
     /// Number of removed (tombstone) slots currently kept in `slots`.
     pub fn dead_slots(&self) -> usize {
@@ -218,6 +300,7 @@ impl ObjectStore {
         self.uids = new_uids;
         self.alive = self.slots.len();
         self.revision += 1;
+        self.road_parts_rev += 1;
         remap
     }
     pub fn update(&mut self, id: u32, o: Obj) {
@@ -228,6 +311,9 @@ impl ObjectStore {
         }
         self.slots[id as usize] = Some(o);
         self.revision += 1;
+        if self.is_road_part(old.model) || self.is_road_part(o.model) {
+            self.road_parts_rev += 1;
+        }
     }
     pub fn iter(&self) -> impl Iterator<Item = (u32, &Obj)> {
         self.slots.iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|o| (i as u32, o)))
@@ -821,5 +907,27 @@ mod tests {
         assert_eq!(t.len(), 1);
         assert_eq!(t.models[0].path, "dz\\plants\\tree.p3d");
         assert_eq!(t.iter().next().unwrap().1.flags, FLAG_UNDERGROUND);
+    }
+    #[test]
+    fn batch_insert_remove_and_road_parts_rev() {
+        let mut s = ObjectStore::default();
+        let tree = s.intern(r"dz\plants\tree\t_picea.p3d");
+        let road = s.intern(r"dz\structures\roads\parts\asf1_6.p3d");
+        let added = s.insert_many((0..50).map(|i| Obj { model: tree, ..obj(i as f32 * 2.0, 10.0) }), 50);
+        assert_eq!(s.len(), 50);
+        assert_eq!(s.road_parts_rev, 0, "trees do not bump road_parts_rev");
+        let r_id = s.insert(Obj { model: road, ..obj(10.0, 10.0) });
+        assert_eq!(s.road_parts_rev, 1);
+        let to_drop: Vec<u32> = added.iter().step_by(2).map(|(id, _)| *id).collect();
+        let dropped = s.remove_many(&to_drop);
+        assert_eq!(dropped.len(), 25);
+        assert_eq!(s.len(), 26);
+        assert_eq!(s.road_parts_rev, 1, "removing trees does not bump road_parts_rev");
+        let mut seen = Vec::new();
+        s.for_each_in(0.0, 0.0, 200.0, 200.0, |id, _| seen.push(id));
+        assert_eq!(seen.len(), 26);
+        assert!(seen.contains(&r_id));
+        s.remove_many(&[r_id]);
+        assert_eq!(s.road_parts_rev, 2, "removing a road part bumps road_parts_rev");
     }
 }

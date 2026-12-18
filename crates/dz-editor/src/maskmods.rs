@@ -48,8 +48,26 @@ pub fn store(app: &mut App, generator: Option<u64>, kind: MaskKind, name: String
     store_in(app, known, generator, kind, name, tiles)
 }
 
+/// Like [`store`], reusing `keep_tile_limit` already computed on a background thread when
+/// `prechecked` is `Some(dropped)` (caller verified the mask did not change meanwhile).
+pub fn store_checked(
+    app: &mut App,
+    generator: Option<u64>,
+    kind: MaskKind,
+    name: String,
+    tiles: HashMap<dz_core::maskmod::Key, Tile>,
+    prechecked: Option<usize>,
+) -> Option<u32> {
+    let known = app.doc.as_ref().and_then(|d| generator.and_then(|g| d.world.generators.iter().find(|x| x.id == g)).and_then(|g| g.mask_modifier));
+    store_in_inner(app, known, generator, kind, name, tiles, prechecked)
+}
+
 /// Like [`store`], into the modifier `known` when it is still there (a new one otherwise).
-pub fn store_in(app: &mut App, known: Option<u32>, generator: Option<u64>, kind: MaskKind, name: String, mut tiles: HashMap<dz_core::maskmod::Key, Tile>) -> Option<u32> {
+pub fn store_in(app: &mut App, known: Option<u32>, generator: Option<u64>, kind: MaskKind, name: String, tiles: HashMap<dz_core::maskmod::Key, Tile>) -> Option<u32> {
+    store_in_inner(app, known, generator, kind, name, tiles, None)
+}
+
+fn store_in_inner(app: &mut App, known: Option<u32>, generator: Option<u64>, kind: MaskKind, name: String, mut tiles: HashMap<dz_core::maskmod::Key, Tile>, prechecked: Option<usize>) -> Option<u32> {
     // The surfaces of a map of the game stay as the game has them.
     if app.ground_locked() { return None; }
     let d = app.doc.as_mut()?;
@@ -62,7 +80,10 @@ pub fn store_in(app: &mut App, known: Option<u32>, generator: Option<u64>, kind:
     // The texture tiles keep the number of surfaces the project allows, counted without what
     // this modifier held before.
     let cleared = d.world.mask_replace_tiles(id, HashMap::new());
-    let dropped = dz_core::maskmod::keep_tile_limit(&d.world, &mut tiles);
+    let dropped = match prechecked {
+        Some(n) => n,
+        None => dz_core::maskmod::keep_tile_limit(&d.world, &mut tiles),
+    };
     let limit = d.world.meta.max_tile_surfaces;
     if tiles.is_empty() && known.is_none() {
         // Nothing of a new modifier is left, so there is none.

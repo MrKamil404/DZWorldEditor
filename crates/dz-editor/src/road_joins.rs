@@ -17,7 +17,6 @@ const MAX_SIDE: f32 = 0.75;
 #[derive(Default)]
 pub struct RoadJoins {
     rev: u64,
-    models: usize,
     /// How far each straight part is drawn past its start and its end, m.
     ext: HashMap<u32, [f32; 2]>,
 }
@@ -41,11 +40,10 @@ struct End {
 
 impl RoadJoins {
     pub fn update(&mut self, objects: &ObjectStore, info: impl Fn(&str) -> ModelInfo) {
-        if self.rev == objects.revision && self.models == objects.models.len() {
+        if self.rev == objects.road_parts_rev {
             return;
         }
-        self.rev = objects.revision;
-        self.models = objects.models.len();
+        self.rev = objects.road_parts_rev;
         self.ext.clear();
         let straight: Vec<Option<ModelInfo>> = objects.models.iter().map(|m| is_straight(&m.path).then(|| info(&m.path)).filter(|i| i.known && i.max[2] - i.min[2] > 0.5)).collect();
         if straight.iter().all(Option::is_none) {
