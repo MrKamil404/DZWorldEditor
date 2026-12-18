@@ -259,6 +259,11 @@
   "pl": "Warstwa śniegu na dachach, parapetach i gzymsach budynków i innych obiektów, które już stoją na mapie, zrobiona z modelu każdego z nich. Tam, gdzie nad czymś jest dach, wiata albo inny obiekt, śniegu nie ma; drzewa i krzaki są pomijane. Każdy rodzaj obiektu dostaje jeden model śniegu, pakowany z mapą przy Build.",
   "ru": "Слой снега на крышах, подоконниках и карнизах зданий и других объектов, которые уже стоят на карте, сделанный по модели каждого из них. Там, где над объектом есть крыша, навес или другой объект, снега нет; деревья и кусты пропускаются. Каждый вид объекта получает одну модель снега, которая упаковывается с картой при Build."
  },
+ "A line of this layer is a coast: the land lies on one side of it and the sea on the other, even when it stops short of the edges of the map. A polygon is an island, and holes in it are lakes and bays.": {
+  "de": "Eine Linie dieser Ebene ist eine Küste: Das Land liegt auf einer Seite, das Meer auf der anderen, auch wenn sie vor dem Kartenrand endet. Ein Polygon ist eine Insel, Löcher darin sind Seen und Buchten.",
+  "pl": "Linia tej warstwy to wybrzeże: ląd leży po jednej jej stronie, a morze po drugiej, nawet gdy linia nie dochodzi do krawędzi mapy. Wielokąt to wyspa, a otwory w nim to jeziora i zatoki.",
+  "ru": "Линия этого слоя — побережье: суша по одну её сторону, море по другую, даже если линия не доходит до края карты. Полигон — остров, дыры в нём — озёра и бухты."
+ },
  "A list of objects Terrain Builder imports.": {
   "de": "Eine Objektliste, die Terrain Builder importiert.",
   "pl": "Lista obiektów do importu w Terrain Builderze.",
@@ -3389,15 +3394,25 @@
   "pl": "Rysowanie",
   "ru": "Рисование"
  },
+ "Draw a coast": {
+  "de": "Küste zeichnen",
+  "pl": "Narysuj wybrzeże",
+  "ru": "Нарисовать побережье"
+ },
+ "Draw an island": {
+  "de": "Insel zeichnen",
+  "pl": "Narysuj wyspę",
+  "ru": "Нарисовать остров"
+ },
  "Draw an outline round what to select.": {
   "de": "Zeichne einen Umriss um das, was ausgewählt werden soll.",
   "pl": "Narysuj obrys wokół tego, co chcesz zaznaczyć.",
   "ru": "Обведите то, что нужно выделить."
  },
- "Draw the coastline": {
-  "de": "Küstenlinie zeichnen",
-  "pl": "Narysuj linię brzegową",
-  "ru": "Нарисовать береговую линию"
+ "Draw the coast as a line. The land lies on its left as you draw it; the Coastline step can turn that round.": {
+  "de": "Zeichne die Küste als Linie. Das Land liegt in Zeichenrichtung links davon; der Schritt Küstenlinie kann das umdrehen.",
+  "pl": "Narysuj wybrzeże jako linię. Ląd leży po jej lewej stronie w kierunku rysowania; krok Linia brzegowa może to odwrócić.",
+  "ru": "Нарисуйте побережье линией. Суша лежит слева по направлению рисования; шаг «Береговая линия» может это поменять."
  },
  "Draw the land as polygons: an island each, or a coast reaching past the edge of the map.": {
   "de": "Zeichne das Land als Polygone: jedes eine Insel oder eine Küste, die über den Kartenrand hinausreicht.",
@@ -5744,6 +5759,11 @@
   "pl": "Siatka terenu {0}, komórka {1} m, kafli na bok: {2}",
   "ru": "Сетка местности {0}, ячейка {1} м, тайлов на сторону: {2}"
  },
+ "Land on the right of the line": {
+  "de": "Land rechts der Linie",
+  "pl": "Ląd po prawej stronie linii",
+  "ru": "Суша справа от линии"
+ },
  "Land use": {
   "de": "Landnutzung",
   "pl": "Użytkowanie terenu",
@@ -6718,6 +6738,11 @@
   "de": "Objekte des Spiels. Sie bleiben wie im Spiel und werden nicht exportiert.",
   "pl": "Obiekty gry. Zostają takie jak w grze i nie są eksportowane.",
   "ru": "Объекты игры. Они остаются такими, как в игре, и не экспортируются."
+ },
+ "Off: the land lies on the left of the line, looking the way it was drawn. On: on the right. Turn it round when the sea is on the wrong side.": {
+  "de": "Aus: Das Land liegt links der Linie, in Zeichenrichtung gesehen. An: rechts. Umschalten, wenn das Meer auf der falschen Seite ist.",
+  "pl": "Wyłączone: ląd leży po lewej stronie linii, patrząc w kierunku rysowania. Włączone: po prawej. Przełącz, gdy morze jest po złej stronie.",
+  "ru": "Выкл.: суша слева от линии, если смотреть по направлению рисования. Вкл.: справа. Переключите, если море не с той стороны."
  },
  "Off: the terrain there now is worn into valleys. On: a new shape of the Terrain shape generator is made first.": {
   "de": "Aus: Das jetzige Gelände wird zu Tälern abgetragen. An: Zuerst wird eine neue Form des Geländeform-Generators erzeugt.",
@@ -8369,6 +8394,11 @@
   "pl": "Otwiera narzędzie Drogi z tymi punktami.",
   "ru": "Открывает инструмент «Дороги» с этими точками."
  },
+ "Opens the Shapes tab on this layer, made first when there is none, to draw the coast as a line.": {
+  "de": "Öffnet den Reiter Formen auf dieser Ebene (legt sie zuerst an, wenn es keine gibt), um die Küste als Linie zu zeichnen.",
+  "pl": "Otwiera zakładkę Kształty na tej warstwie (tworzy ją, jeśli jej nie ma), aby narysować wybrzeże jako linię.",
+  "ru": "Открывает вкладку «Фигуры» на этом слое (создаёт его, если нет), чтобы нарисовать побережье линией."
+ },
  "Opens the Shapes tab on this layer, made first when there is none, to draw the land as polygons.": {
   "de": "Öffnet den Reiter Formen auf dieser Ebene (legt sie zuerst an, wenn es keine gibt), um das Land als Polygone zu zeichnen.",
   "pl": "Otwiera zakładkę Kształty na tej warstwie (tworzy ją, jeśli jej nie ma), aby narysować ląd jako wielokąty.",
@@ -9073,11 +9103,6 @@
   "de": "Polygon",
   "pl": "Wielokąt",
   "ru": "Полигон"
- },
- "Polygons of this layer are the land: an island each, or a coast when one reaches past the edge of the map. Holes in them are lakes and bays.": {
-  "de": "Polygone dieser Ebene sind das Land: jedes eine Insel oder eine Küste, wenn es über den Kartenrand reicht. Löcher darin sind Seen und Buchten.",
-  "pl": "Wielokąty tej warstwy są lądem: każdy to wyspa albo wybrzeże, gdy sięga poza krawędź mapy. Otwory w nich to jeziora i zatoki.",
-  "ru": "Полигоны этого слоя — суша: каждый — остров или берег, если выходит за край карты. Дыры в них — озёра и бухты."
  },
  "Polygons you draw are the land, as islands or a coast; everything else goes under the sea.": {
   "de": "Gezeichnete Polygone sind das Land, als Inseln oder Küste; alles andere kommt unter das Meer.",

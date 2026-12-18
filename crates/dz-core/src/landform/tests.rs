@@ -204,7 +204,7 @@ fn the_picture_is_square_and_shows_the_sea() {
 fn a_drawn_island_rises_out_of_the_sea() {
     let square = crate::shapes::MapShape { kind: ShapeKind::Polygon, points: vec![[600.0, 600.0], [1400.0, 600.0], [1400.0, 1400.0], [600.0, 1400.0]], attributes: Vec::new(), holes: Vec::new(), heights: Vec::new(), spline: None };
     let layer = crate::shapes::ShapeLayer { name: "Coast".into(), visible: true, shapes: vec![square] };
-    let gd = Guides { land: vec![("Coast".into(), PolygonIndex::new(&layer))], ..Default::default() };
+    let gd = Guides { land: vec![("Coast".into(), Land { polygons: PolygonIndex::new(&layer), lines: Vec::new() })], ..Default::default() };
     let cl = Climate::default();
     let coast = CoastStep { layer: "Coast".into(), ragged: 40.0, ..Default::default() };
     let g = gen(vec![StepKind::Base(BaseStep::default()), StepKind::Coast(coast), StepKind::Uplift(UpliftStep { height: 200.0, size: 600.0, ..Default::default() }), StepKind::Rivers(RiverStep { time: 40, ..Default::default() })]);
@@ -294,4 +294,28 @@ fn warp_moves_the_ground_the_same_way_for_a_seed() {
     let b = fine(StepKind::Warp(WarpStep { amount: 100.0, size: 600.0 }), &h);
     assert_eq!(a.data, b.data);
     assert!(a.data.iter().zip(&h.data).any(|(x, y)| (x - y).abs() > 3.0));
+}
+
+#[test]
+fn a_drawn_line_is_a_coast_with_the_land_on_one_side() {
+    // A bent line from the south edge to the north, stopping short of both edges.
+    let line = vec![[1000.0, 200.0], [1200.0, 900.0], [900.0, 1300.0], [1000.0, 1800.0]];
+    let gd = Guides { land: vec![("Coast".into(), Land { polygons: PolygonIndex::default(), lines: vec![line] })], ..Default::default() };
+    let cl = Climate::default();
+    let mut h = ground();
+    h.data.iter_mut().for_each(|v| *v = 20.0);
+    for right in [false, true] {
+        let coast = CoastStep { layer: "Coast".into(), ragged: 0.0, land_right: right, ..Default::default() };
+        let out = run(&h, &gen(vec![StepKind::Coast(coast)]), &inputs(&gd, &cl), &Job::default()).unwrap();
+        // Drawn northwards, its left is the west.
+        let at = |x: f32, z: f32| out.data[(z / 8.0) as usize * 256 + (x / 8.0) as usize];
+        for z in [40.0, 1000.0, 2000.0] {
+            let (west, east) = (at(300.0, z), at(1800.0, z));
+            if right {
+                assert!(west < -5.0 && east > 1.0, "{z}: {west} {east}");
+            } else {
+                assert!(west > 1.0 && east < -5.0, "{z}: {west} {east}");
+            }
+        }
+    }
 }

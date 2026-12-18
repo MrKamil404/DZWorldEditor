@@ -11,6 +11,10 @@
 //!   for the water to find its first ways.
 //! - **Coastline**: polygons drawn on a shape layer are the land, an island each or the
 //!   mainland when one reaches past the edge of the map; everything else goes under the sea.
+//!   A line is a coast too: it is drawn on past its ends to the edges of the map, and the land
+//!   lies on its left as it was drawn (or on its right, when the step says so). Each part of the
+//!   map the lines cut off goes to the side most of its cells lie on, so bends of the line
+//!   cannot make stray patches.
 //!   The drawn line is made ragged with bays and points, the land rises from the water over a
 //!   shore (or straight up as cliffs) and the sea floor falls away over a shelf. It comes before
 //!   Uplift, so the ranges start inland and the rivers find the sea.
@@ -218,8 +222,11 @@ impl Default for BaseStep {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CoastStep {
-    /// Shape layer whose polygons are the land; empty or without polygons, nothing changes.
+    /// Shape layer whose polygons are the land and whose lines are coasts; empty, or without
+    /// either, nothing changes.
     pub layer: String,
+    /// The land lies on the right of the lines as they were drawn, not on their left.
+    pub land_right: bool,
     /// How far the coast wanders from the drawn line into bays and points, in metres.
     pub ragged: f32,
     /// Width over which the land rises from the water, in metres.
@@ -233,7 +240,7 @@ pub struct CoastStep {
 
 impl Default for CoastStep {
     fn default() -> Self {
-        Self { layer: String::new(), ragged: 120.0, shore: 300.0, cliffs: 0.0, depth: 40.0, shelf: 1000.0 }
+        Self { layer: String::new(), land_right: false, ragged: 120.0, shore: 300.0, cliffs: 0.0, depth: 40.0, shelf: 1000.0 }
     }
 }
 
@@ -541,7 +548,7 @@ pub struct Guides {
     pub lines: Vec<(Vec<[f32; 2]>, Vec<f32>)>,
     pub areas: Vec<Vec<[f32; 2]>>,
     /// The land of the Coastline steps, by the name of their shape layer.
-    pub land: Vec<(String, PolygonIndex)>,
+    pub land: Vec<(String, Land)>,
 }
 
 impl Guides {
@@ -569,13 +576,29 @@ impl Guides {
         let mut out = Self::of_layer(w, &g.guide_layer);
         for name in g.coast_layers() {
             if let Some(l) = w.shape_layers.iter().find(|l| l.name == name) {
-                let index = PolygonIndex::new(l);
-                if !index.is_empty() && !out.land.iter().any(|(n, _)| n == name) {
-                    out.land.push((name.to_string(), index));
+                let land = Land {
+                    polygons: PolygonIndex::new(l),
+                    lines: l.shapes.iter().filter(|s| s.kind == ShapeKind::Polyline && s.points.len() >= 2).map(|s| s.points.clone()).collect(),
+                };
+                if !land.is_empty() && !out.land.iter().any(|(n, _)| n == name) {
+                    out.land.push((name.to_string(), land));
                 }
             }
         }
         out
+    }
+}
+
+/// The land of a Coastline step: polygons of land and lines of coast.
+#[derive(Clone, Default)]
+pub struct Land {
+    pub polygons: PolygonIndex,
+    pub lines: Vec<Vec<[f32; 2]>>,
+}
+
+impl Land {
+    pub fn is_empty(&self) -> bool {
+        self.polygons.is_empty() && self.lines.is_empty()
     }
 }
 
@@ -753,9 +776,113 @@ fn base(f: &mut Field, b: &BaseStep, inp: &Inputs, full: &Heightmap) {
 }
 
 /// Puts the land inside the polygons of `land` and the sea round it.
-fn coast(f: &mut Field, c: &CoastStep, land: &PolygonIndex) {
+/// Which cells of the grid of `f` lie on the land side of the coast lines.
+fn land_of_lines(f: &Field, lines: &[Vec<[f32; 2]>], right: bool) -> Vec<bool> {
     let (cols, rows, cell) = (f.h.cols, f.h.rows, f.h.cell);
     let n = cols * rows;
+    let size = cols.max(rows) as f32 * cell;
+    // Each line runs on straight past its ends, beyond the edges of the map.
+    let mut segments: Vec<([f32; 2], [f32; 2])> = Vec::new();
+    for l in lines {
+        let mut pts = l.clone();
+        pts.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.01);
+        if pts.len() < 2 {
+            continue;
+        }
+        let out = |a: [f32; 2], b: [f32; 2]| {
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let len = dx.hypot(dz).max(1e-3);
+            [b[0] + dx / len * size * 2.0, b[1] + dz / len * size * 2.0]
+        };
+        let (first, last) = (out(pts[1], pts[0]), out(pts[pts.len() - 2], pts[pts.len() - 1]));
+        pts.insert(0, first);
+        pts.push(last);
+        segments.extend(pts.windows(2).map(|w| (w[0], w[1])));
+    }
+    // The line as a wall of cells, with the segment each wall cell belongs to.
+    let mut seg = vec![f32::NAN; n];
+    let cell_of = |x: f32, z: f32| {
+        let (i, j) = (((x - f.offset) / cell).round(), ((z - f.offset) / cell).round());
+        (i >= 0.0 && j >= 0.0 && i < cols as f32 && j < rows as f32).then(|| j as usize * cols + i as usize)
+    };
+    for (k, (a, b)) in segments.iter().enumerate() {
+        // Only the part of the segment over the map.
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let steps = (len / (cell * 0.3)).ceil() as usize;
+        let (lo, hi) = (-cell, size + cell);
+        for t in 0..=steps {
+            let u = t as f32 / steps.max(1) as f32;
+            let (x, z) = (a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u);
+            if x < lo || z < lo || x > hi || z > hi {
+                continue;
+            }
+            if let Some(c) = cell_of(x, z) {
+                seg[c] = k as f32;
+            }
+        }
+    }
+    // The side of the nearest segment, for every cell: + on the left of it as drawn.
+    let (_, nearest) = crate::analysis::nearest_seed(&seg, cols, rows, cell);
+    let side: Vec<f32> = (0..n)
+        .into_par_iter()
+        .map(|c| {
+            let Some((a, b)) = (!nearest[c].is_nan()).then(|| segments[nearest[c] as usize]) else { return 0.0 };
+            let (x, z) = f.pos(c);
+            let cross = (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]);
+            cross.signum()
+        })
+        .collect();
+    // The parts of the map between the walls, each going whole to the side most of it lies on.
+    let mut part = vec![usize::MAX; n];
+    let mut votes: Vec<f32> = Vec::new();
+    for start in 0..n {
+        if part[start] != usize::MAX || !seg[start].is_nan() {
+            continue;
+        }
+        let id = votes.len();
+        let mut vote = 0.0;
+        let mut stack = vec![start];
+        part[start] = id;
+        while let Some(c) = stack.pop() {
+            vote += side[c];
+            let (i, j) = (c % cols, c / cols);
+            for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)] {
+                let (ni, nj) = (i as i64 + di, j as i64 + dj);
+                if ni < 0 || nj < 0 || ni >= cols as i64 || nj >= rows as i64 {
+                    continue;
+                }
+                let k = nj as usize * cols + ni as usize;
+                if part[k] == usize::MAX && seg[k].is_nan() {
+                    part[k] = id;
+                    stack.push(k);
+                }
+            }
+        }
+        votes.push(vote);
+    }
+    let left_is_land = !right;
+    (0..n)
+        .map(|c| {
+            let left = match part[c] {
+                usize::MAX => side[c] >= 0.0,
+                p => votes[p] >= 0.0,
+            };
+            left == left_is_land
+        })
+        .collect()
+}
+
+fn coast(f: &mut Field, c: &CoastStep, land: &Land) {
+    let (cols, rows, cell) = (f.h.cols, f.h.rows, f.h.cell);
+    let n = cols * rows;
+    let by_lines = (!land.lines.is_empty()).then(|| land_of_lines(f, &land.lines, c.land_right));
+    let line_land = |x: f32, z: f32| {
+        by_lines.as_ref().is_some_and(|l| {
+            let i = ((x - f.offset) / cell).round().clamp(0.0, (cols - 1) as f32) as usize;
+            let j = ((z - f.offset) / cell).round().clamp(0.0, (rows - 1) as f32) as usize;
+            l[j * cols + i]
+        })
+    };
     // The drawn line is looked up at a place pushed about by noise, which makes bays and
     // points of the size of `ragged`.
     let warp = Perlin::new(f.seed ^ 0xc0a57);
@@ -766,7 +893,7 @@ fn coast(f: &mut Field, c: &CoastStep, land: &PolygonIndex) {
         .map(|k| {
             let (x, z) = f.pos(k);
             let (dx, dz) = if ragged > 0.0 { (warp.fbm(x * s, z * s, 4, 0.55, 2.0) * ragged * 1.6, warp.fbm(x * s + 31.7, z * s - 12.3, 4, 0.55, 2.0) * ragged * 1.6) } else { (0.0, 0.0) };
-            land.contains(x + dx, z + dz)
+            land.polygons.contains(x + dx, z + dz) || line_land(x + dx, z + dz)
         })
         .collect();
     let outside: Vec<bool> = inside.iter().map(|v| !v).collect();

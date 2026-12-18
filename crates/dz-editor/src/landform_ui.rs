@@ -190,7 +190,7 @@ fn keep_overlay(app: &mut App) {
 }
 
 /// Commands of `DZWE_AUTO` for the generator chosen: `paint on|off`, `dab <x> <z> [radius]
-/// [value]` paints the uplift map at a place of the map, `coast <x z>...` an island, `preset
+/// [value]` paints the uplift map at a place of the map, `coast <x z>...` an island, `coastline <x z>...` a coast line, `preset
 /// <name>`.
 pub fn script(app: &mut App, arg: &str) {
     let mut words = arg.split_whitespace();
@@ -211,10 +211,12 @@ pub fn script(app: &mut App, arg: &str) {
                 p.dab(nums[0] / size, nums[1] / size, r / size, v, 1.0, app.landform.brush.softness);
             }
         }
-        // An island of the points given, on the layer of a Coastline step put in first.
-        "coast" if nums.len() >= 6 => {
+        // An island (`coast`) or a coast line (`coastline`) of the points given, on the layer of a
+        // Coastline step put in first.
+        "coast" | "coastline" if nums.len() >= 4 => {
             let Some(d) = &mut app.doc else { return };
-            let shape = MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: ShapeKind::Polygon, points: nums.chunks_exact(2).map(|p| [p[0], p[1]]).collect(), attributes: Vec::new() };
+            let kind = if cmd == "coast" { ShapeKind::Polygon } else { ShapeKind::Polyline };
+            let shape = MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind, points: nums.chunks_exact(2).map(|p| [p[0], p[1]]).collect(), attributes: Vec::new() };
             match d.world.shape_layers.iter_mut().find(|l| l.name == "Coastline") {
                 Some(l) => l.shapes.push(shape),
                 None => d.world.shape_layers.push(ShapeLayer { name: "Coastline".into(), visible: true, shapes: vec![shape] }),
@@ -341,8 +343,9 @@ enum Act {
     Climate(u64, Climate),
     Painting(bool),
     Brush(UpliftBrush),
-    /// Draw the land of the Coastline step with this place in the list.
-    DrawCoast(usize),
+    /// Draw the land of the Coastline step with this place in the list: polygons of islands,
+    /// or lines of a coast.
+    DrawCoast(usize, bool),
 }
 
 pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) -> Option<PanelContext> {
@@ -382,14 +385,14 @@ pub(super) fn apply(app: &mut App, cx: &KindContext) {
                 }
             }
             Act::Brush(b) => app.landform.brush = b,
-            Act::DrawCoast(step) => draw_coast(app, p.id, step),
+            Act::DrawCoast(step, islands) => draw_coast(app, p.id, step, islands),
         }
     }
 }
 
-/// Opens the shape layer of a Coastline step, made first when it has none, for drawing the
-/// land as polygons.
-fn draw_coast(app: &mut App, id: Option<u64>, step: usize) {
+/// Opens the shape layer of a Coastline step, made first when it has none, for drawing
+/// islands as polygons or a coast as a line.
+fn draw_coast(app: &mut App, id: Option<u64>, step: usize, islands: bool) {
     let Some(id) = id else { return };
     let Some(d) = &mut app.doc else { return };
     let w = &mut d.world;
@@ -412,8 +415,13 @@ fn draw_coast(app: &mut App, id: Option<u64>, step: usize) {
     d.world.active_shape_layer = index;
     d.world.shape_layers[index].visible = true;
     app.mode = Mode::Shapes;
-    app.shape.tool = crate::app::ShapeTool::Polygon;
-    app.status = t("Draw the land as polygons: an island each, or a coast reaching past the edge of the map.");
+    if islands {
+        app.shape.tool = crate::app::ShapeTool::Polygon;
+        app.status = t("Draw the land as polygons: an island each, or a coast reaching past the edge of the map.");
+    } else {
+        app.shape.tool = crate::app::ShapeTool::Polyline;
+        app.status = t("Draw the coast as a line. The land lies on its left as you draw it; the Coastline step can turn that round.");
+    }
 }
 
 pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
@@ -556,10 +564,18 @@ fn step_fields(ui: &mut egui::Ui, kind: &mut StepKind, index: usize, p: &PanelCo
                 egui::ComboBox::from_id_salt("lf_coast_layer").selected_text(now).show_ui(ui, |ui| {
                     ui.selectable_value(&mut c.layer, String::new(), t("(none)"));
                     for l in &p.shape_layers { ui.selectable_value(&mut c.layer, l.clone(), l); }
-                }).response.on_hover_text(t("Polygons of this layer are the land: an island each, or a coast when one reaches past the edge of the map. Holes in them are lakes and bays."));
+                }).response.on_hover_text(t("A line of this layer is a coast: the land lies on one side of it and the sea on the other, even when it stops short of the edges of the map. A polygon is an island, and holes in it are lakes and bays."));
             });
-            if p.placed && ui.button(crate::icons::with(crate::icons::PENCIL_SIMPLE, &t("Draw the coastline"))).on_hover_text(t("Opens the Shapes tab on this layer, made first when there is none, to draw the land as polygons.")).clicked() {
-                p.acts.borrow_mut().push(Act::DrawCoast(index));
+            ui.checkbox(&mut c.land_right, t("Land on the right of the line")).on_hover_text(t("Off: the land lies on the left of the line, looking the way it was drawn. On: on the right. Turn it round when the sea is on the wrong side."));
+            if p.placed {
+                ui.horizontal(|ui| {
+                    if ui.button(crate::icons::with(crate::icons::PENCIL_SIMPLE, &t("Draw a coast"))).on_hover_text(t("Opens the Shapes tab on this layer, made first when there is none, to draw the coast as a line.")).clicked() {
+                        p.acts.borrow_mut().push(Act::DrawCoast(index, false));
+                    }
+                    if ui.button(crate::icons::with(crate::icons::POLYGON, &t("Draw an island"))).on_hover_text(t("Opens the Shapes tab on this layer, made first when there is none, to draw the land as polygons.")).clicked() {
+                        p.acts.borrow_mut().push(Act::DrawCoast(index, true));
+                    }
+                });
             }
             hinted(ui, t("Ragged coast m"), &mut c.ragged, 0.0..=1000.0, t("How far the coast wanders from the drawn line into bays and points."));
             hinted(ui, t("Shore width m"), &mut c.shore, 10.0..=3000.0, t("Over how many metres the land rises from the water."));
