@@ -10,6 +10,7 @@ pub mod biomes;
 pub mod build;
 pub mod bulk;
 pub mod check;
+pub mod climate;
 pub mod clutter;
 pub mod dayz_editor;
 pub mod dressing;

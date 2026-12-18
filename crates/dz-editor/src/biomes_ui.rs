@@ -292,7 +292,11 @@ fn list(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext, p: &PanelContext)
 
 fn climate(ui: &mut egui::Ui, g: &mut BiomeGen) {
     ui.checkbox(&mut g.keep_shares, t("Keep the shares")).on_hover_text(t("On: every biome gets its share of the land, the coldest places going to the coldest biome and so on. Off: only the climate decides, and a biome that suits no place gets none."));
-    let c = &mut g.climate;
+    climate_fields(ui, &mut g.climate);
+}
+
+/// The fields of a climate, shared by the Biomes and the Realistic terrain generators.
+pub fn climate_fields(ui: &mut egui::Ui, c: &mut dz_core::climate::Climate) {
     number(ui, t("Temperature at the sea °C"), &mut c.temperature, -20.0..=35.0);
     number(ui, t("Colder every 100 m up °C"), &mut c.drop_per_100m, 0.0..=5.0);
     number(ui, t("Colder on one side °C"), &mut c.north_south, 0.0..=40.0);
@@ -300,6 +304,10 @@ fn climate(ui: &mut egui::Ui, g: &mut BiomeGen) {
     row(ui, &t("Moisture"), |ui| { ui.add(crate::theme::ValueField::new(&mut c.moisture, 0.0..=1.0)).on_hover_text(t("0 desert, 1 swamp.")); });
     number(ui, t("Wetter near water"), &mut c.water, 0.0..=1.0);
     number(ui, t("Wetter in valleys"), &mut c.valleys, 0.0..=1.0);
+    row(ui, &t("Rain shadow"), |ui| { ui.add(crate::theme::ValueField::new(&mut c.rain_shadow, 0.0..=1.0)).on_hover_text(t("How much the wind and the hills share out the rain: wet slopes facing the wind, dry land behind the ranges. 0 for even rain.")); });
+    ui.add_enabled_ui(c.rain_shadow > 0.0, |ui| {
+        row(ui, &t("Wind from °"), |ui| { ui.add(crate::theme::ValueField::new(&mut c.wind_from, 0.0..=360.0)).on_hover_text(t("Where the rainy wind comes from: 0 north, 90 east, 180 south, 270 west.")); });
+    });
 }
 
 /// The surface a part of a biome uses: the one found for it, or a layer chosen by hand.

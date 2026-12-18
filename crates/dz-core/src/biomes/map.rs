@@ -101,7 +101,11 @@ fn climate(w: &World, g: &BiomeGen, marks: &Landmarks, side: usize, cell: f32) -
         h.data.iter().zip(below).map(|(v, d)| v + d).collect()
     };
     let round = (g.region_m * 0.08).clamp(0.0, 300.0);
-    let height = spread(grid(&|x, z| w.height.sample(x, z)), round);
+    let ground = grid(&|x, z| w.height.sample(x, z));
+    // Wet slopes facing the wind and dry land behind the ranges, when the climate shares out
+    // the rain.
+    let rain = crate::climate::relative_rain(&ground, sea, c).map(|r| spread(Heightmap { data: r, cols: side, rows: side, cell }, round));
+    let height = spread(ground, round);
     let wet = if c.valleys > 0.0 { spread(grid(&|x, z| maps.wetness_at(x, z)), round) } else { Vec::new() };
     let middle = if wet.is_empty() { 0.0 } else { wet.iter().sum::<f32>() / wet.len() as f32 };
     let noise = Perlin::new(g.seed as u64 ^ 0xb10e);
@@ -118,6 +122,9 @@ fn climate(w: &World, g: &BiomeGen, marks: &Landmarks, side: usize, cell: f32) -
         }
         if !wet.is_empty() {
             m += c.valleys * (wet[i] - middle) * 1.6;
+        }
+        if let Some(rain) = &rain {
+            m += (rain[i] - 1.0).clamp(-1.0, 1.5) * 0.35;
         }
         (t, m)
     }).unzip()
@@ -493,6 +500,28 @@ mod tests {
         g.climate = Climate { north_south: 20.0, ..Default::default() };
         let (cold, hot) = mean(&build(&w, &g, &[]), 1);
         assert!(cold > hot + 10.0, "north is cold: {cold} {hot}");
+    }
+
+    #[test]
+    fn the_land_behind_a_range_is_drier_with_a_rain_shadow() {
+        // A ridge from north to south down the middle of a map of 4 km.
+        let mut w = World::new(WorldMeta::new("b", 512, 8.0), 20.0);
+        for j in 0..w.base.rows {
+            for i in 0..w.base.cols {
+                w.base.set(i, j, 20.0 + (500.0 - (i as f32 - 256.0).abs() * 4.0).max(0.0));
+            }
+        }
+        w.recompose(None);
+        let mut g = gen(&[("Central Europe (Chernarus)", 50.0)]);
+        g.climate = Climate { north_south: 0.0, water: 0.0, valleys: 0.0, ..Default::default() };
+        let (side, cell) = (128, 4096.0 / 128.0);
+        let moist = |g: &BiomeGen| climate(&w, g, &Landmarks::default(), side, cell).1;
+        let (west, east) = (64 * side + 48, 64 * side + 80);
+        let even = moist(&g);
+        g.climate.rain_shadow = 1.0;
+        let shared = moist(&g);
+        // The wind from the west: wetter on the west slope, drier on the east one.
+        assert!(shared[west] > even[west] + 0.05 && shared[east] < even[east] - 0.05, "{} {} {} {}", even[west], shared[west], even[east], shared[east]);
     }
 
     #[test]

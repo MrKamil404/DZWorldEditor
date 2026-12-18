@@ -294,30 +294,7 @@ pub fn build_rules(w: &World, biome: &Biome) -> BiomeMatch {
 
 // ---------------------------------------------------------------- the generator
 
-/// The climate of a map.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Climate {
-    /// Mean temperature of a year at the sea level in the middle of the map, °C.
-    pub temperature: f32,
-    /// How much colder it gets every 100 m up, °C.
-    pub drop_per_100m: f32,
-    /// How much colder the cold side of the map is than the opposite one, °C.
-    pub north_south: f32,
-    /// Where the cold side is, in degrees from north.
-    pub cold_side: f32,
-    /// 0 desert to 1 swamp.
-    pub moisture: f32,
-    /// How much wetter it is near water and in valleys, 0 to 1.
-    pub water: f32,
-    pub valleys: f32,
-}
-
-impl Default for Climate {
-    fn default() -> Self {
-        Self { temperature: 9.0, drop_per_100m: 1.2, north_south: 5.0, cold_side: 0.0, moisture: 0.5, water: 0.5, valleys: 0.5 }
-    }
-}
+pub use crate::climate::Climate;
 
 /// A biome of a generator.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -5049,6 +5049,11 @@
   "pl": "Ile własnego wzoru tekstury widać na jej średnim kolorze.",
   "ru": "Насколько собственный узор текстуры виден поверх её среднего цвета."
  },
+ "How much the wind and the hills share out the rain: wet slopes facing the wind, dry land behind the ranges. 0 for even rain.": {
+  "de": "Wie stark Wind und Hügel den Regen verteilen: nasse Hänge zum Wind hin, trockenes Land hinter den Bergketten. 0 für gleichmäßigen Regen.",
+  "pl": "Jak mocno wiatr i wzgórza rozdzielają deszcz: mokre stoki od strony wiatru, sucha ziemia za grzbietami. 0 to równy deszcz.",
+  "ru": "Насколько ветер и холмы перераспределяют дождь: мокрые склоны с наветренной стороны, сухие земли за хребтами. 0 — равномерный дождь."
+ },
  "How much water must gather for a course to start: higher gives fewer, larger ones.": {
   "de": "Wie viel Wasser sich sammeln muss, damit ein Lauf beginnt: höher ergibt weniger, größere.",
   "pl": "Ile wody musi się zebrać, żeby zaczął się ciek: wyżej daje mniej, ale większych.",
@@ -8958,6 +8963,11 @@
   "de": "Regen",
   "pl": "Deszcz",
   "ru": "Дождь"
+ },
+ "Rain shadow": {
+  "de": "Regenschatten",
+  "pl": "Cień opadowy",
+  "ru": "Дождевая тень"
  },
  "Raise": {
   "de": "Heben",
@@ -21639,6 +21649,11 @@
   "de": "Wie breit im Vergleich zur Breite im Generator: 0 keine, 2 doppelt so breit.",
   "ru": "Ширина относительно заданной в генераторе: 0 — нет, 2 — вдвое шире."
  },
+ "Where the rainy wind comes from: 0 north, 90 east, 180 south, 270 west.": {
+  "de": "Woher der Regenwind kommt: 0 Norden, 90 Osten, 180 Süden, 270 Westen.",
+  "pl": "Skąd wieje deszczowy wiatr: 0 północ, 90 wschód, 180 południe, 270 zachód.",
+  "ru": "Откуда дует дождевой ветер: 0 север, 90 восток, 180 юг, 270 запад."
+ },
  "{0}: {1} trees and bushes, {2} rocks and stones, {3} ponds and lakes, {4} streams and rivers": {
   "pl": "{0}: {1} drzew i krzewów, {2} skał i kamieni, {3} stawów i jezior, {4} strumieni i rzek",
   "de": "{0}: {1} Bäume und Büsche, {2} Felsen und Steine, {3} Teiche und Seen, {4} Bäche und Flüsse",
@@ -21738,5 +21753,10 @@
   "pl": "Odległość od morza wolna od drzew i krzewów, aby lasy nie wchodziły do wody.",
   "de": "Abstand vom Meer ohne Bäume und Büsche, damit Wälder nicht ins Wasser reichen.",
   "ru": "Расстояние от моря, свободное от деревьев и кустов, чтобы леса не заходили в воду."
+ },
+ "Wind from °": {
+  "de": "Wind aus °",
+  "pl": "Wiatr z °",
+  "ru": "Ветер с °"
  }
 }
