@@ -4,7 +4,10 @@
 
 ### New
 
-- **Biomes generator.** It divides the map between biomes and makes the ground, forests, rocks and satellite of each, so that they fit together. It works on the whole map by the climate (colder high up, wetter in valleys and near water), or in the polygons you draw. A shape with a biome of its own always gets that one. The map shows the biomes in colours before anything is made, and each of the four parts can be switched off. Your own trees and rocks stay unless you choose to replace them.
+- **Realistic terrain generator (experimental).** It shapes the ground the way the Earth does: rock is pushed up into ranges and rivers wear it down into branching valleys. It works on the whole map or inside a polygon, from a list of steps you can switch off and reorder (coastline, uplift, river erosion, smoothing, height curve, sharp ridges, terraces, scree, fine detail and more), with five presets. Draw a coast or an island as a line or a polygon, give ridge lines and areas that rise, or paint on the map where the ground goes up. A small preview follows every change, and the Biomes generator can run again afterwards, so its streams follow the new valleys. Switch it on with **Edit > Settings > General > Show experimental features**.
+- **Object eraser.** A brush in the **Paint** tab takes objects off the map (**Shift+Delete** from any tab). It can take only a share of them to thin a wood out, only the model the stroke began on, and it can keep what roads and generators made. One stroke is one step of Undo.
+- **Select with a brush.** **Drag selects** in the **Select** tab has a third choice beside the box and the lasso: every object the brush passes over is selected.
+- **Biomes generator.** It divides the map between biomes and makes the ground, forests, rocks and satellite of each, so that they fit together. It works on the whole map by the climate (colder high up, wetter in valleys and near water), or in the polygons you draw. A shape with a biome of its own always gets that one. The map shows the biomes in colours before anything is made, and each of its parts can be switched off. Your own trees and rocks stay unless you choose to replace them. Sea shores get beaches, and trees keep back from the water. **Rain shadow** makes slopes facing the wind wetter and the land behind the ranges drier. **Free surfaces per tile** leaves room on every texture tile for your own painting (2 by default).
 - **Eleven ready biomes.** Six new ones, Winter forest, Taiga in late autumn, First snow (early winter, between Central Europe and the winter), Dry steppe, Mediterranean coast and Swamp, join Central Europe, Summer countryside, Arctic and volcanic, Desert and steppe, and Alpine mountains. You can change each of them, save your own in the library and share them in `.dzwelib` files.
 - **Plants of Takistan (Nasdara)** in the forest brush and the Forest generator, with forest presets such as palm oasis, olive grove and desert scrub.
 - **New renderer.** The views, model previews and the whole window are now drawn with Vulkan (through wgpu) instead of OpenGL.
@@ -32,6 +35,8 @@
 - **Turning the camera low in a town is smooth.** Models and textures behind the camera no longer drop out of the card's memory and load again at every turn, and the lists of objects and grass are worked out on all processor cores.
 - **Memory for models** set to **Auto** now goes by the memory of your graphics card: all of it but 4 GB, from 1.5 to 12 GB. Cards that share the memory of the computer keep to 1.5 GB. If the editor takes too much memory next to other programs, choose a lower limit in the graphics settings. The limit now counts the memory really taken, so the same number holds fewer textures than before.
 - The minimap is no longer worked out again each time a model loads.
+- **The editor stays responsive while generators run** and place many objects.
+- **Closing is quick.** A large project no longer freezes the window on exit. The editor now asks first if a save, a backup or another task is still running.
 
 ### Fixed
 
@@ -46,6 +51,8 @@
 - **Broadleaf forest is no longer guessed as a road.** **Satellite from the mask** gave surfaces such as `cp_broadleaf_dense1` the grey of asphalt. Press **Guess from the names** to get the new colours.
 - **Building materials look as in the game.** Roofs and cabs take the right texture, black bars, dark windows and patchy roofs are gone, and walls, roofs and cars have the colours, rust and dirt they have in the game, also when buildings are drawn on the satellite map.
 - **Models seen from afar keep their materials.** Models whose last level of detail is empty, such as some sheds, no longer lose their materials.
+- **Cliff rocks stand upright.** The **Cliffs** generator no longer leans its rocks over with the slope, and sinks them deeper on steep ground, so their downhill side does not hang in the air. A Cliffs generator you already have places them this way the next time it runs.
+- **The camera speed is kept** between starts of the editor.
 - **No empty window at the start.** The editor's window no longer flashes empty and disappears before the editor opens.
 - **Ambient occlusion levels differ.** **Low**, **Medium** and **High** in the graphics settings looked almost the same. Each level now reaches further and shades more: from thin shadows in corners to wide, soft ones under eaves, in gateways and along walls. Leaves and grass are shaded more gently, so they no longer turn into dark specks. The dark horizontal lines it drew over flat ground, roads and water are gone.
 
@@ -56,7 +63,7 @@
 - Without the game data on the work drive the editor draws its own simple sky. Base worlds whose weather cannot be read, such as Sakhal without its config on the drive, get the sky of Livonia.
 - The sky is only a preview in the editor. It does not change what Build packs into the map.
 - Dropping a biome on the map now adds a Biomes generator. Before, it added Surface painting with the rules of the biome. **Surface painting** still has its biome presets.
-- Projects saved in 0.9.0 still open in 0.8.3. Biomes generators are left out there. An own texture or material of the snow is left out there.
+- Projects saved in 0.9.0 still open in 0.8.3. Biomes and Realistic terrain generators are left out there; the ground they made stays. Rivers with water of their own lose that water there. An own texture or material of the snow is left out there.
 - Forest generators made before 0.9.0 keep their ground under the trees as it was: **Forest floor by kind of tree** is off in them and on in new ones. If you chose surfaces for trees of a forest in the asset browser before, the editor asks once whether to keep them.
 - Surfaces chosen under models in the asset browser are now kept by their texture. 0.8.3 does not find surfaces chosen this way.
 

@@ -158,7 +158,7 @@ Brushes, terrain holes, procedural terrain, erosion, terraces, terrain stamps an
 
 ![The Paint panel](screenshots/paint-panel.jpg)
 
-Paints the surface mask, reads it from the satellite, stamps surfaces under objects, and sets up the map's surfaces and layer materials. See [Surfaces](surfaces.md).
+Paints the surface mask, erases objects with a brush, reads the mask from the satellite, stamps surfaces under objects, and sets up the map's surfaces and layer materials. See [Surfaces](surfaces.md).
 
 ### 4 Place
 
