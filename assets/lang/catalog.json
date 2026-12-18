@@ -134,6 +134,11 @@
   "pl": "Biblioteka szablonów Terrain Buildera (.tml) projektu, z modelami zaznaczonymi w przeglądarce.",
   "ru": "Библиотека шаблонов Terrain Builder (.tml) проекта с моделями, выбранными в браузере."
  },
+ "A background task is still running. Close anyway?": {
+  "de": "Eine Hintergrundaufgabe läuft noch. Trotzdem schließen?",
+  "pl": "Zadanie w tle nadal trwa. Zamknąć mimo to?",
+  "ru": "Фоновая задача ещё выполняется. Всё равно закрыть?"
+ },
  "A backup is only made when the project has changed. Files that did not change are shared between backups, so they take no extra space.": {
   "de": "Eine Sicherung entsteht nur, wenn sich das Projekt geändert hat. Unveränderte Dateien werden zwischen Sicherungen geteilt und belegen keinen zusätzlichen Platz.",
   "pl": "Kopia powstaje tylko wtedy, gdy projekt się zmienił. Niezmienione pliki są współdzielone między kopiami, więc nie zajmują dodatkowego miejsca.",
@@ -338,6 +343,11 @@
   "de": "Für das Projekt wurde ein Satellitenbild mit {0} × {1} Pixeln erstellt",
   "pl": "Dla projektu utworzono zdjęcie satelitarne {0} × {1} pikseli",
   "ru": "Для проекта создан спутниковый снимок {0} × {1} пикселей"
+ },
+ "A save or backup is still in progress. Close anyway?": {
+  "de": "Ein Speichervorgang oder eine Sicherung läuft noch. Trotzdem schließen?",
+  "pl": "Trwa zapisywanie lub tworzenie kopii zapasowej. Zamknąć mimo to?",
+  "ru": "Сохранение или резервное копирование ещё выполняется. Всё равно закрыть?"
  },
  "A single point; a click places it.": {
   "de": "Ein einzelner Punkt; ein Klick setzt ihn.",

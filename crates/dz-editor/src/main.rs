@@ -102,7 +102,20 @@ impl eframe::App for Host {
     }
     fn on_exit(&mut self) {
         self.app.settings.save();
+        if self.app.lib_dirty {
+            self.app.lib_dirty = false;
+            let _ = self.app.library.save(&crate::library_ui::library_path());
+        }
         self.app.updater.on_exit();
+        // When the editor is idle, exit right away instead of spending seconds
+        // dropping project tiles and Vulkan resources one by one on the UI thread;
+        // the OS reclaims all process memory and GPU handles on process exit.
+        if self.app.can_fast_exit() {
+            use std::io::Write;
+            let _ = std::io::stdout().flush();
+            let _ = std::io::stderr().flush();
+            std::process::exit(0);
+        }
     }
 }
 

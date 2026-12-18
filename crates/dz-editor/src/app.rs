@@ -913,6 +913,28 @@ impl App {
         app
     }
 
+    /// True while a project save, backup, team operation, or update installation is writing files.
+    pub fn is_saving(&self) -> bool {
+        self.pending_save.is_some()
+            || self.save_job.is_some()
+            || self.backup_job.is_some()
+            || self.team.busy()
+            || self.updater.is_installing()
+    }
+
+    /// True while any save, backup, generator, build, export, or queued background work is active.
+    pub fn is_busy(&self) -> bool {
+        self.is_saving()
+            || self.task.is_some()
+            || !self.gen_queue.is_empty()
+            || !self.route_queue.is_empty()
+    }
+
+    /// True when the editor is idle and can exit directly without tearing down memory one block at a time.
+    pub fn can_fast_exit(&self) -> bool {
+        !self.is_busy()
+    }
+
     /// Once: a user who chose surfaces under trees of a forest before those trees had the floor
     /// of their kind decides whether to keep the choices or take the floors. Nothing changes
     /// without a yes.
@@ -2093,7 +2115,10 @@ impl App {
         self.line.selected_route = None;
         self.line.selected_point = None;
         self.line.point_drag = None;
-        self.pick_meshes.clear();
+        let old_pick = std::mem::take(&mut self.pick_meshes);
+        if !old_pick.is_empty() {
+            std::thread::spawn(move || drop(old_pick));
+        }
         self.tile_limit = TileLimitState::default();
         self.selected_generator = None;
         self.sampling = None;
@@ -2106,7 +2131,10 @@ impl App {
         self.sculpt.resize_size = world.meta.terrain_size;
         self.sculpt.resize_confirm = false;
         self.paint.layer = 0;
-        self.doc = Some(Doc { world, dir, history: History::default(), lod, dirty: Dirty::default(), height_range: [lo, hi] });
+        let old_doc = self.doc.replace(Doc { world, dir, history: History::default(), lod, dirty: Dirty::default(), height_range: [lo, hi] });
+        if let Some(old) = old_doc {
+            std::thread::spawn(move || drop(old));
+        }
         self.view3 = Default::default();
         self.view2 = Default::default();
         self.push_palette();
