@@ -418,13 +418,30 @@ pub fn visibility_toggles(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn guard_close(app: &mut App, ctx: &egui::Context) {
-    if ctx.input(|i| i.viewport().close_requested()) && !app.close_confirmed && app.autoscript.is_none() && app.doc.as_ref().is_some_and(|d| d.history.dirty()) {
-        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        app.dialog = Dialog::Confirm { text: t("The project has unsaved changes. Close without saving?"), action: |a| {
-            a.close_confirmed = true;
-            a.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }};
+    if !ctx.input(|i| i.viewport().close_requested()) {
+        return;
     }
+    if !app.close_confirmed && app.autoscript.is_none() {
+        let prompt = if app.is_saving() {
+            Some(t("A save or backup is still in progress. Close anyway?"))
+        } else if app.is_busy() {
+            Some(t("A background task is still running. Close anyway?"))
+        } else if app.doc.as_ref().is_some_and(|d| d.history.dirty()) {
+            Some(t("The project has unsaved changes. Close without saving?"))
+        } else {
+            None
+        };
+        if let Some(text) = prompt {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            app.dialog = Dialog::Confirm { text, action: |a| {
+                a.close_confirmed = true;
+                a.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }};
+            return;
+        }
+    }
+    // Hide the window as soon as close is accepted so teardown never looks frozen.
+    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
 }
 
 /// True while the editor draws its own title bar: set so, and not in full screen.

@@ -482,6 +482,11 @@ impl Updater {
         }
     }
 
+    /// True while an update is being downloaded and installed over the current executable.
+    pub fn is_installing(&self) -> bool {
+        matches!(self.state, State::Downloading(..))
+    }
+
     /// Uruchamia nowy program, gdy okno faktycznie się zamknęło.
     pub fn on_exit(&self) {
         if self.restart && matches!(self.state, State::Installed(_)) {
