@@ -332,6 +332,20 @@ impl LandformGen {
             self.steps = p.steps;
         }
     }
+
+    /// The Biomes generator of `w` whose climate this one uses, when there still is one.
+    pub fn climate_source<'a>(&self, w: &'a World) -> Option<&'a crate::library::GeneratorInstance> {
+        let id = self.climate_from?;
+        w.generators.iter().find(|g| g.id == id && matches!(g.kind, crate::library::GeneratorKind::Biomes(_)))
+    }
+
+    /// The climate the rain comes from: that of the Biomes generator it follows, or its own.
+    pub fn climate_in(&self, w: &World) -> Climate {
+        match self.climate_source(w).map(|g| &g.kind) {
+            Some(crate::library::GeneratorKind::Biomes(b)) => b.climate.clone(),
+            _ => self.climate.clone(),
+        }
+    }
 }
 
 /// Ridge lines and areas that rise, from a shape layer.

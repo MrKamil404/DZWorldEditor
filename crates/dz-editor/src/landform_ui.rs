@@ -1,0 +1,389 @@
+//! The Realistic terrain generator in the editor: its panel with the list of steps, a quick
+//! preview of the valleys, and running it. The work itself is in [`dz_core::landform`].
+use super::*;
+use dz_core::climate::Climate;
+use dz_core::landform::{self, Guides, Inputs, LandformGen, Step, StepKind};
+use dz_core::terrain::Heightmap;
+use rayon::prelude::*;
+use std::collections::HashMap;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+/// Cells a side of the grid the preview is worked out on.
+const PREVIEW_SIDE: usize = 384;
+/// Pixels a side of the picture of the preview.
+const PICTURE: usize = 256;
+
+/// What the editor keeps about the Realistic terrain generators.
+#[derive(Default)]
+pub struct Landform {
+    /// By generator: the terrain it started from, with fingerprints of the terrain it made.
+    /// Running it again while that terrain is still there starts from the same ground, so
+    /// runs do not pile up (a second run would raise the ranges again).
+    inputs: HashMap<u64, Started>,
+    /// What the preview was made from, and when that was last looked at.
+    key: u64,
+    looked: Option<Instant>,
+    waiting: Option<(Receiver<Option<egui::ColorImage>>, dz_core::Job)>,
+    /// The preview of the generator with this id.
+    picture: Option<(u64, egui::TextureHandle)>,
+}
+
+struct Started {
+    /// Fingerprints of all of the terrain made and of a sample of it.
+    made: u64,
+    made_sample: u64,
+    input: Arc<Heightmap>,
+}
+
+/// A fingerprint of every height.
+fn fingerprint(data: &[f32]) -> u64 {
+    let parts: Vec<u64> = data.par_chunks(1 << 16).map(|c| c.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, v| (h ^ v.to_bits() as u64).wrapping_mul(0x0100_0000_01b3))).collect();
+    parts.iter().fold(data.len() as u64, |h, p| (h ^ p).wrapping_mul(0x0100_0000_01b3).rotate_left(5))
+}
+
+/// A quick fingerprint of some of the heights, to notice a changed terrain.
+fn sample_fingerprint(data: &[f32]) -> u64 {
+    let step = (data.len() / 8192).max(1);
+    data.iter().step_by(step).fold(data.len() as u64, |h, v| (h ^ v.to_bits() as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// The terrain a run of generator `id` starts from: the one its last run started from while
+/// what it made is still there, otherwise the terrain as it is now.
+fn start_terrain(app: &App, id: u64, quick: bool) -> Option<Arc<Heightmap>> {
+    let base = &app.doc.as_ref()?.world.base;
+    if let Some(s) = app.landform.inputs.get(&id) {
+        let same = if quick { s.made_sample == sample_fingerprint(&base.data) } else { s.made == fingerprint(&base.data) };
+        if same && s.input.data.len() == base.data.len() {
+            return Some(Arc::clone(&s.input));
+        }
+    }
+    None
+}
+
+/// The shapes a generator is put on, as one index; `None` on the whole map.
+fn area_of(w: &World, target: &GenTarget) -> Option<dz_core::shapes::PolygonIndex> {
+    let polygons = target.shapes(w, ShapeKind::Polygon);
+    (!polygons.is_empty()).then(|| dz_core::shapes::PolygonIndex::new(&ShapeLayer { name: String::new(), visible: true, shapes: polygons }))
+}
+
+// ---------------------------------------------------------------- running it
+
+/// Runs a Realistic terrain generator, then, when it says so, the Biomes generators.
+pub(super) fn run(app: &mut App, id: u64) {
+    let Some(doc) = &app.doc else { return };
+    let w = &doc.world;
+    let Some(inst) = w.generators.iter().find(|g| g.id == id) else { return };
+    let GeneratorKind::Landform(g) = &inst.kind else { return };
+    let mut g = (**g).clone();
+    g.climate = g.climate_in(w);
+    let area = area_of(w, &inst.target);
+    let guides = Guides::of_layer(w, &g.guide_layer);
+    let sea = w.meta.sea_level;
+    let label = inst.name.clone();
+    let biomes: Vec<u64> = w.generators.iter().filter(|b| matches!(b.kind, GeneratorKind::Biomes(_))).map(|b| b.id).collect();
+    let input = start_terrain(app, id, false).unwrap_or_else(|| Arc::new(w.base.clone()));
+    app.spawn(label.clone(), move |job| {
+        let inp = Inputs { sea, area: area.as_ref(), guides: &guides, climate: &g.climate };
+        let out = landform::run(&input, &g, &inp, job)?;
+        job.check()?;
+        let (made, made_sample) = (fingerprint(&out.data), sample_fingerprint(&out.data));
+        Ok(Box::new(move |a: &mut App| {
+            a.apply_heights(&label, out.data);
+            a.landform.inputs.insert(id, Started { made, made_sample, input });
+            // The streams, forests and surfaces of the biomes follow the new valleys.
+            if g.rerun_biomes {
+                for b in biomes {
+                    if !a.gen_queue.contains(&b) { a.gen_queue.push_back(b); }
+                }
+            }
+        }) as Finish)
+    });
+}
+
+// ---------------------------------------------------------------- the preview
+
+/// Works out the preview of the chosen generator again once its settings or the terrain have
+/// changed and settled, in the background.
+pub fn keep(app: &mut App) {
+    let ready = app.landform.waiting.as_ref().and_then(|(r, _)| match r.try_recv() {
+        Ok(r) => Some(r),
+        Err(std::sync::mpsc::TryRecvError::Empty) => None,
+        Err(_) => Some(None),
+    });
+    if let Some(made) = ready {
+        app.landform.waiting = None;
+        if let (Some(image), Some(id)) = (made, app.selected_generator) {
+            let tex = app.ctx.load_texture("landform_preview", image, egui::TextureOptions::LINEAR);
+            app.landform.picture = Some((id, tex));
+        }
+    }
+    let chosen = app.selected_generator.filter(|_| app.mode != Mode::Mission);
+    let found = chosen.zip(app.doc.as_ref()).and_then(|(id, d)| d.world.generators.iter().find(|g| g.id == id));
+    let Some(inst) = found.filter(|i| matches!(i.kind, GeneratorKind::Landform(_))) else {
+        app.landform.key = 0;
+        if let Some((_, job)) = app.landform.waiting.take() { job.cancel(); }
+        return;
+    };
+    const PAUSE: Duration = Duration::from_millis(400);
+    if app.landform.looked.is_some_and(|l| l.elapsed() < PAUSE) {
+        if app.ctx.input(|i| i.pointer.any_down() || !i.events.is_empty()) { app.ctx.request_repaint_after(PAUSE); }
+        return;
+    }
+    app.landform.looked = Some(Instant::now());
+    // Not while a task runs (it may be this generator), nor while a slider is held: the preview follows once it is let go.
+    if app.task.is_some() || app.ctx.input(|i| i.pointer.any_down()) { return; }
+    let Some(doc) = &app.doc else { return };
+    let w = &doc.world;
+    let GeneratorKind::Landform(g) = &inst.kind else { return };
+    let mut g = (**g).clone();
+    g.climate = g.climate_in(w);
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut s = std::collections::hash_map::DefaultHasher::new();
+        (inst.id, serde_json::to_string(&g).unwrap_or_default(), serde_json::to_string(&inst.target).unwrap_or_default()).hash(&mut s);
+        sample_fingerprint(&w.base.data).hash(&mut s);
+        w.meta.sea_level.to_bits().hash(&mut s);
+        for l in w.shape_layers.iter().filter(|l| l.name == g.guide_layer || matches!(&inst.target, GenTarget::Layer(n) | GenTarget::Shape { layer: n, .. } if *n == l.name)) {
+            serde_json::to_string(&l.shapes).unwrap_or_default().hash(&mut s);
+        }
+        s.finish()
+    };
+    if key == app.landform.key { return; }
+    let id = inst.id;
+    let area = area_of(w, &inst.target);
+    let guides = Guides::of_layer(w, &g.guide_layer);
+    let sea = w.meta.sea_level;
+    let small = match start_terrain(app, id, true) {
+        Some(h) => dz_core::analysis::downsample(&h, PREVIEW_SIDE),
+        None => dz_core::analysis::downsample(&w.base, PREVIEW_SIDE),
+    };
+    if let Some((_, job)) = app.landform.waiting.take() { job.cancel(); }
+    let job = dz_core::Job::default();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (ctx, j) = (app.ctx.clone(), job.clone());
+    std::thread::spawn(move || {
+        let picture = App::bg_pool().install(|| {
+            let inp = Inputs { sea, area: area.as_ref(), guides: &guides, climate: &g.climate };
+            let sim = landform::simulate(&small, &g, &inp, PREVIEW_SIDE, &j).ok()?;
+            let rgba = landform::picture(&sim.after, sea, PICTURE);
+            let side = ((rgba.len() / 4) as f64).sqrt() as usize;
+            (side * side * 4 == rgba.len()).then(|| egui::ColorImage::from_rgba_unmultiplied([side, side], &rgba))
+        });
+        let _ = tx.send(picture);
+        ctx.request_repaint();
+    });
+    app.landform.key = key;
+    app.landform.waiting = Some((rx, job));
+}
+
+// ---------------------------------------------------------------- the panel
+
+/// What the panel needs to know besides the generator.
+pub struct PanelContext {
+    shape_layers: Vec<String>,
+    /// The Biomes generators of the project, whose climate it can follow.
+    biomes: Vec<(u64, String)>,
+    /// Set on the map, so it has a preview.
+    placed: bool,
+    picture: Option<egui::TextureId>,
+    busy: bool,
+    /// The Biomes generator it follows and its climate, edited here for both.
+    linked: Option<(u64, Climate)>,
+    acts: std::cell::RefCell<Vec<Act>>,
+}
+
+enum Act {
+    /// The climate of the Biomes generator with this id.
+    Climate(u64, Climate),
+}
+
+pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) -> Option<PanelContext> {
+    let GeneratorKind::Landform(g) = kind else { return None };
+    let w = app.doc.as_ref().map(|d| &d.world);
+    let linked = w.filter(|_| id.is_some()).and_then(|w| g.climate_source(w)).and_then(|s| if let GeneratorKind::Biomes(b) = &s.kind { Some((s.id, b.climate.clone())) } else { None });
+    Some(PanelContext {
+        shape_layers: w.map(|w| w.shape_layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
+        biomes: w.filter(|_| id.is_some()).map(|w| w.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Biomes(_))).map(|g| (g.id, g.name.clone())).collect()).unwrap_or_default(),
+        placed: id.is_some(),
+        picture: app.landform.picture.as_ref().filter(|p| Some(p.0) == id).map(|p| p.1.id()),
+        busy: app.landform.waiting.is_some(),
+        linked,
+        acts: Default::default(),
+    })
+}
+
+/// Does what was changed in the panel outside the generator itself.
+pub(super) fn apply(app: &mut App, cx: &KindContext) {
+    let Some(p) = &cx.landform else { return };
+    for act in p.acts.take() {
+        match act {
+            Act::Climate(id, c) => {
+                let Some(d) = &mut app.doc else { continue };
+                if let Some(GeneratorKind::Biomes(b)) = d.world.generators.iter_mut().find(|g| g.id == id).map(|g| &mut g.kind) {
+                    b.climate = c;
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
+    let Some(p) = &cx.landform else { return };
+    ui.weak(t("Shapes the ground the way the Earth does: rock rises into ranges and rivers wear it down into branching valleys. The steps run from the top."));
+    if p.placed {
+        let side = ui.available_width().min(260.0);
+        match p.picture {
+            Some(tex) => { ui.image((tex, vec2(side, side))).on_hover_text(t("A quick preview of the valleys on a coarse grid. Run the generator for the full result.")); }
+            None => { ui.allocate_space(vec2(side, side * 0.25)); }
+        }
+        if p.busy {
+            ui.horizontal(|ui| { ui.add(egui::Spinner::new()); ui.weak(t("Working out the preview...")); });
+        }
+    }
+    row(ui, &t("Preset"), |ui| {
+        egui::ComboBox::from_id_salt("lf_preset").selected_text(t("Choose...")).show_ui(ui, |ui| {
+            for name in landform::PRESETS {
+                if ui.selectable_label(false, t(name)).clicked() { g.take_preset(name); }
+            }
+        }).response.on_hover_text(t("Takes the steps of a preset. The seed, the shapes and the climate stay."));
+    });
+    row(ui, &t("Seed"), |ui| {
+        ui.add(egui::DragValue::new(&mut g.seed));
+        if ui.small_button(crate::icons::DICE_FIVE).on_hover_text(t("Another seed")).clicked() {
+            g.seed = g.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 16;
+        }
+    });
+    group(ui, "lf_steps", t("Steps"), true, |ui| steps(ui, g));
+    group(ui, "lf_guides", t("Ridges and areas"), false, |ui| {
+        row(ui, &t("Shape layer"), |ui| {
+            let now = if g.guide_layer.is_empty() { t("(none)") } else { g.guide_layer.clone() };
+            egui::ComboBox::from_id_salt("lf_layer").selected_text(now).show_ui(ui, |ui| {
+                ui.selectable_value(&mut g.guide_layer, String::new(), t("(none)"));
+                for l in &p.shape_layers { ui.selectable_value(&mut g.guide_layer, l.clone(), l); }
+            }).response.on_hover_text(t("Lines of this layer are ridges and its polygons are areas that rise. A line with heights at its points rises to them."));
+        });
+        ui.weak(t("The Uplift step follows them when Follow the ridges and areas is on. Without them the ranges come from noise."));
+    });
+    group(ui, "lf_climate", t("Climate and rain"), false, |ui| {
+        if p.placed {
+            row(ui, &t("Climate of"), |ui| {
+                let now = g.climate_from.and_then(|id| p.biomes.iter().find(|b| b.0 == id)).map(|b| b.1.clone()).unwrap_or_else(|| t("This generator"));
+                egui::ComboBox::from_id_salt("lf_climate_from").selected_text(now).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut g.climate_from, None, t("This generator"));
+                    for (id, name) in &p.biomes { ui.selectable_value(&mut g.climate_from, Some(*id), name); }
+                }).response.on_hover_text(t("Follow the climate of a Biomes generator, so the rain that cuts the valleys is the rain the biomes grow with."));
+            });
+        }
+        match &p.linked {
+            Some((id, c)) => {
+                let mut c2 = c.clone();
+                crate::library_ui::biomes_ui::climate_fields(ui, &mut c2);
+                if c2 != *c { p.acts.borrow_mut().push(Act::Climate(*id, c2)); }
+            }
+            None => crate::library_ui::biomes_ui::climate_fields(ui, &mut g.climate),
+        }
+        ui.weak(t("Only the rain matters here: with a rain shadow, slopes facing the wind get more water and their valleys are cut deeper."));
+    });
+    group(ui, "lf_run", t("Running"), false, |ui| {
+        ui.checkbox(&mut g.rerun_biomes, t("Run the biomes again after the terrain")).on_hover_text(t("The Biomes generators of the project run once the terrain is made, so their streams, forests and surfaces fit the new valleys."));
+        row(ui, &t("Grid of the valleys"), |ui| {
+            egui::ComboBox::from_id_salt("lf_side").selected_text(format!("{0} × {0}", g.sim_side)).show_ui(ui, |ui| {
+                for s in [512u32, 1024, 2048] { ui.selectable_value(&mut g.sim_side, s, format!("{s} × {s}")); }
+            }).response.on_hover_text(t("The valleys are worked out on a coarser grid and laid over the terrain. A finer grid gives narrower valleys and takes about four times longer."));
+        });
+        number(ui, t("Edge blend in a shape"), &mut g.edge, 0.0..=1000.0);
+    });
+}
+
+/// The list of steps, each with its settings.
+fn steps(ui: &mut egui::Ui, g: &mut LandformGen) {
+    let mut remove = None;
+    let mut swap = None;
+    let n = g.steps.len();
+    for (i, s) in g.steps.iter_mut().enumerate() {
+        ui.push_id(("lf_step", i), |ui| {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut s.on, egui::RichText::new(t(s.kind.name())).strong()).on_hover_text(t(s.kind.summary()));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button(crate::icons::TRASH).on_hover_text(t("Delete")).clicked() { remove = Some(i); }
+                        if ui.add_enabled(i + 1 < n, egui::Button::new(crate::icons::ARROW_DOWN).small()).on_hover_text(t("Move down")).clicked() { swap = Some((i, i + 1)); }
+                        if ui.add_enabled(i > 0, egui::Button::new(crate::icons::ARROW_UP).small()).on_hover_text(t("Move up")).clicked() { swap = Some((i - 1, i)); }
+                    });
+                });
+                ui.add_enabled_ui(s.on, |ui| {
+                    egui::CollapsingHeader::new(t("Settings")).id_salt("lf_step_fields").show(ui, |ui| step_fields(ui, &mut s.kind));
+                });
+            });
+        });
+    }
+    if let Some(i) = remove { g.steps.remove(i); }
+    if let Some((a, b)) = swap { g.steps.swap(a, b); }
+    if g.steps.iter().any(|s| s.on && matches!(s.kind, StepKind::Detail(_))) && g.steps.iter().rposition(|s| s.on && !matches!(s.kind, StepKind::Detail(_))) > g.steps.iter().position(|s| s.on && matches!(s.kind, StepKind::Detail(_))) {
+        ui.weak(t("Detail works at the full resolution of the map, so it always comes last."));
+    }
+    ui.menu_button(format!("+ {}", t("Add a step")), |ui| {
+        for k in StepKind::all() {
+            if ui.button(t(k.name())).on_hover_text(t(k.summary())).clicked() {
+                g.steps.push(Step::new(k));
+                ui.close_menu();
+            }
+        }
+    });
+}
+
+/// A number with a hint.
+fn hinted(ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeInclusive<f32>, hint: String) {
+    row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, range)).on_hover_text(hint); });
+}
+
+fn step_fields(ui: &mut egui::Ui, kind: &mut StepKind) {
+    match kind {
+        StepKind::Base(b) => {
+            ui.checkbox(&mut b.new_shape, t("Start from a new shape")).on_hover_text(t("Off: the terrain there now is worn into valleys. On: a new shape of the Terrain shape generator is made first."));
+            if b.new_shape {
+                let s = &mut b.shape;
+                row(ui, &t("Type"), |ui| {
+                    egui::ComboBox::from_id_salt("lf_kind").selected_text(t(s.kind.name())).show_ui(ui, |ui| {
+                        for k in gen::TerrainKind::ALL { ui.selectable_value(&mut s.kind, k, t(k.name())); }
+                    });
+                });
+                number(ui, t("Base height"), &mut s.base, 0.0..=800.0);
+                number(ui, t("Height range"), &mut s.amplitude, 1.0..=1500.0);
+                number(ui, t("Feature size"), &mut s.feature, 100.0..=15000.0);
+                hinted(ui, t("Blend"), &mut s.blend, 0.0..=1.0, t("How much of the terrain there now is replaced by the new shape."));
+            }
+            hinted(ui, t("Roughness m"), &mut b.roughness, 0.0..=50.0, t("Small bumps that give the water its first ways. More gives more winding valleys."));
+            number(ui, t("Size of the bumps m"), &mut b.roughness_size, 50.0..=2000.0);
+        }
+        StepKind::Uplift(u) => {
+            hinted(ui, t("Height m"), &mut u.height, 0.0..=2000.0, t("How high the ranges rise before the rivers wear them down."));
+            hinted(ui, t("Width of the ranges m"), &mut u.size, 500.0..=15000.0, t("About how wide a range is."));
+            hinted(ui, t("Noise"), &mut u.noise, 0.0..=1.0, t("How much noise breaks up the ranges."));
+            hinted(ui, t("Rise inland m per km"), &mut u.inland, 0.0..=100.0, t("The land rises away from the sea, or from the edge of the map where there is none, so the rivers find their way out."));
+            ui.checkbox(&mut u.guides, t("Follow the ridges and areas")).on_hover_text(t("Use the lines and polygons of the shape layer chosen under Ridges and areas."));
+            ui.checkbox(&mut u.painted, t("Use the painted uplift"));
+        }
+        StepKind::Rivers(r) => {
+            hinted(ui, t("Strength"), &mut r.strength, 0.0..=1.0, t("How hard the rivers cut."));
+            row(ui, &t("Time"), |ui| { ui.add(crate::theme::ValueField::new(&mut r.time, 10..=600)).on_hover_text(t("How long the rivers work. Longer gives deeper valleys and takes longer.")); });
+            hinted(ui, t("Keeps rising"), &mut r.uplift, 0.0..=1.0, t("How much the ground keeps rising while it is worn: high for young, sharp ranges, low for worn ones."));
+            hinted(ui, t("Rock layers"), &mut r.rock, 0.0..=1.0, t("How much harder and softer layers of rock differ. They make benches and cliffs."));
+            number(ui, t("Thickness of a layer m"), &mut r.rock_layer, 5.0..=300.0);
+            hinted(ui, t("Soil creep"), &mut r.slopes, 0.0..=1.0, t("How much soil creeps down the slopes meanwhile, rounding the ridges."));
+            ui.checkbox(&mut r.keep_height, t("Keep the height of the peaks")).on_hover_text(t("The highest point stays as high as it was before the rivers."));
+        }
+        StepKind::Slopes(s) => hinted(ui, t("Amount"), &mut s.amount, 0.0..=1.0, t("How much the hills are rounded.")),
+        StepKind::Floors(f) => {
+            hinted(ui, t("From a catchment of km²"), &mut f.min_area, 0.2..=50.0, t("How much land drains into a river before it lays down a flat floor."));
+            hinted(ui, t("Width m"), &mut f.width, 5.0..=400.0, t("Half the width of the floor where it begins. It widens downstream."));
+            hinted(ui, t("Flatness"), &mut f.flatness, 0.0..=1.0, t("How flat the floor is."));
+        }
+        StepKind::Detail(d) => {
+            hinted(ui, t("Rain drops per km²"), &mut d.droplets, 0.0..=10000.0, t("Drops of the droplet erosion, which wear fine gullies at the full resolution of the map."));
+            hinted(ui, t("Scree slope °"), &mut d.talus, 0.0..=70.0, t("Slopes steeper than this slide down into scree. 0 for none."));
+            hinted(ui, t("Fine roughness m"), &mut d.roughness, 0.0..=3.0, t("Height of small bumps over the whole ground."));
+        }
+    }
+}

@@ -14,6 +14,8 @@ use std::sync::Arc;
 
 #[path = "biomes_ui.rs"]
 pub mod biomes_ui;
+#[path = "landform_ui.rs"]
+pub mod landform_ui;
 
 /// What is being dragged out of a library.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +78,8 @@ struct KindContext {
     brush: bool,
     /// For the panel of a biome generator only.
     biomes: Option<biomes_ui::PanelContext>,
+    /// For the panel of a Realistic terrain generator only.
+    landform: Option<landform_ui::PanelContext>,
 }
 
 impl std::ops::Deref for KindContext {
@@ -167,6 +171,7 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
         picked_biome: Default::default(),
         brush: false,
         biomes: None,
+        landform: None,
     }
 }
 
@@ -788,6 +793,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             }
         }
         GeneratorKind::Biomes(g) => biomes_ui::panel(ui, g, cx),
+        GeneratorKind::Landform(g) => landform_ui::panel(ui, g, cx),
         GeneratorKind::Settlement(s) => {
             ui.weak(t("Buildings"));
             let mut remove = None;
@@ -1839,6 +1845,7 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::Underground(_) => ("U", Color32::from_rgb(92, 82, 74)),
         GeneratorKind::Cableway(_) => ("C", Color32::from_rgb(118, 134, 152)),
         GeneratorKind::Biomes(_) => ("B", Color32::from_rgb(104, 114, 62)),
+        GeneratorKind::Landform(_) => ("R", Color32::from_rgb(118, 100, 72)),
     }
 }
 
@@ -2307,6 +2314,7 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let user = app.library.generators.iter().find(|g| g.id == id).and_then(|g| if let GeneratorKind::Forest(f) = &g.kind { Some(f.user_presets.clone()) } else { None }).unwrap_or_default();
     let mut cx = context(app, &user);
     cx.biomes = app.library.generators.iter().find(|g| g.id == id).and_then(|g| biomes_ui::panel_context(app, &g.kind, None));
+    cx.landform = app.library.generators.iter().find(|g| g.id == id).and_then(|g| landform_ui::panel_context(app, &g.kind, None));
     let Some(g) = app.library.generators.iter_mut().find(|g| g.id == id) else { app.edit_generator = None; return };
     row(ui, &t("Name"), |ui| { ui.text_edit_singleline(&mut g.name); });
     ui.weak(t(g.kind.type_name()));
@@ -2316,6 +2324,7 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
         request_biome_apply(app, bi, crate::app::BiomeApplyTarget::LibraryGenerator(id, bi));
     }
     biomes_ui::apply(app, biomes_ui::Owner::Library(id), &cx);
+    landform_ui::apply(app, &cx);
     if sample { app.sampling = Some(id); }
     let released = !ui.ctx().input(|i| i.pointer.any_down());
     app.lib_dirty |= released;
@@ -2329,6 +2338,7 @@ fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let mut cx = context(app, &user);
     cx.can_pick = true;
     cx.biomes = biomes_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
+    cx.landform = landform_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     let shape_layers: Vec<String> = doc.world.shape_layers.iter().map(|l| l.name.clone()).collect();
     let selected_shape = app.shape.selection.iter().next().copied().and_then(|(l, s)| Some((doc.world.shape_layers.get(l)?.name.clone(), s)));
     let routes: Vec<(u64, String)> = doc.world.routes.iter().map(|r| (r.id, r.name.clone())).chain(app.net.roads.iter().map(|r| (r.id, r.name.clone()))).collect();
@@ -2405,6 +2415,7 @@ fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
         request_biome_apply(app, bi, crate::app::BiomeApplyTarget::Instance(id, bi));
     }
     biomes_ui::apply(app, biomes_ui::Owner::Map(id), &cx);
+    landform_ui::apply(app, &cx);
     if let Some(k) = cx.pick.take() {
         app.pick_opening = Some((id, k));
         app.mode = crate::app::Mode::Select;
@@ -2823,6 +2834,7 @@ pub fn run_generator(app: &mut App, id: u64) {
         return;
     }
     if matches!(g.kind, GeneratorKind::Biomes(_)) { return biomes_ui::run(app, id); }
+    if matches!(g.kind, GeneratorKind::Landform(_)) { return landform_ui::run(app, id); }
     let label = g.name.clone();
     let mut lite = doc.world.lite();
     let db = app.db.clone();
@@ -2927,8 +2939,8 @@ pub fn run_generator(app: &mut App, id: u64) {
                 }) as Finish)
             });
         }
-        // Left for its own module above.
-        GeneratorKind::Biomes(_) => {}
+        // Left for their own modules above.
+        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) => {}
         GeneratorKind::SurfacePaint { rules, seed } => {
             let index = (!polygons.is_empty()).then(|| dz_core::shapes::PolygonIndex::new(&ShapeLayer { name: String::new(), visible: true, shapes: polygons }));
             let name = label.clone();
