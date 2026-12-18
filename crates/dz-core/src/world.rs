@@ -939,7 +939,7 @@ fn apply_line(height: &mut Heightmap, m: &TerrainModifier, area: Rect, bed_only:
                     let half = along(&c.half);
                     let v = height.at(x0 + i, y0 + j);
                     let here = c.at((x0 + i) as f32 * cell, (y0 + j) as f32 * cell);
-                    height.set(x0 + i, y0 + j, channel_height(v, d, along(&c.level), half, &here, half + m.falloff));
+                    height.set(x0 + i, y0 + j, channel_height(v, d, along(&c.level), half, &here, half + m.falloff, cell));
                 }
                 continue;
             }
@@ -1018,14 +1018,26 @@ impl Channel {
 
 /// What ground at height `v` becomes `d` metres from the middle of a river with its water at
 /// `level`, `half` metres wide each way; the banks fade out at `reach`. Only carves down into
-/// the terrain (never raises artificial levees above the original ground).
-pub(crate) fn channel_height(v: f32, d: f32, level: f32, half: f32, c: &Channel, reach: f32) -> f32 {
+/// the terrain (never raises artificial levees above the original ground). At the waterline
+/// (`d = half`), the bank starts with the same slope as the bed (`C¹` continuous) and ramps up
+/// to `c.bank` over ~1.5 terrain cells so diagonal rivers do not form stepped grid sawteeth.
+pub(crate) fn channel_height(v: f32, d: f32, level: f32, half: f32, c: &Channel, reach: f32, cell: f32) -> f32 {
     if d <= half {
         let u = d / half.max(0.01);
         return v.min(level - c.depth * (1.0 - u * u));
     }
     let run = d - half;
-    let bank = level + c.bank * run;
+    let s0 = (2.0 * c.depth / half.max(0.5)).min(c.bank);
+    let ramp = (cell * 1.5).max(half * 0.4).clamp(4.0, 16.0);
+    let bank = if c.bank > s0 {
+        if run <= ramp {
+            level + s0 * run + 0.5 * (c.bank - s0) * (run * run / ramp)
+        } else {
+            level + 0.5 * (s0 + c.bank) * ramp + c.bank * (run - ramp)
+        }
+    } else {
+        level + c.bank * run
+    };
     let side = v.min(bank);
     let fade = ((reach - d) / (0.3 * (reach - half)).max(0.01)).clamp(0.0, 1.0);
     v + (side - v) * fade
