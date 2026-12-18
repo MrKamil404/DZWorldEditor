@@ -1771,6 +1771,9 @@ fn find_fields(ui: &mut egui::Ui, f: &mut dz_core::rivers::CourseFind) {
     number(ui, t("Wetness where a stream begins"), &mut f.min_wetness, 0.3..=0.99);
     number(ui, t("Shortest stream m"), &mut f.min_length, 50.0..=20000.0);
     number(ui, t("Width where it begins"), &mut f.source_width, 0.05..=1.0);
+    row(ui, &t("Steepest stream °"), |ui| {
+        ui.add(crate::theme::ValueField::new(&mut f.max_slope, 0.0..=45.0)).on_hover_text(t("Steeper mountain stretches are left out so streams begin below steep slopes instead of running like waterfalls. 0 removes the limit."));
+    });
 }
 
 fn pond_shore_ui(ui: &mut egui::Ui, salt: &str, s: &mut dz_core::pond_shore::PondShore, cx: &KindContext, paint: bool) {

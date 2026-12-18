@@ -472,11 +472,14 @@ pub struct CourseFind {
     pub min_length: f32,
     /// Width of the water where a stream begins, against the width set for the river.
     pub source_width: f32,
+    /// Steepest slope along a stream, in degrees; steeper mountain stretches are left out so
+    /// streams begin below steep slopes instead of running like waterfalls. `0` disables.
+    pub max_slope: f32,
 }
 
 impl Default for CourseFind {
     fn default() -> Self {
-        Self { min_wetness: 0.62, min_length: 500.0, source_width: 0.35 }
+        Self { min_wetness: 0.62, min_length: 500.0, source_width: 0.35, max_slope: 10.0 }
     }
 }
 
@@ -505,6 +508,38 @@ pub fn find(h: &Heightmap, sea: f32, areas: &[Vec<[f32; 2]>], f: &CourseFind) ->
     find_where(h, sea, f, |p| areas.is_empty() || areas.iter().any(|a| crate::shapes::point_in_polygon(a, p[0], p[1])))
 }
 
+/// Drops the upper part of a stream down to the last point steeper than `max_slope_deg`,
+/// so rivers begin below steep mountain slopes instead of running like waterfalls.
+fn trim_steep<'a>(h: &Heightmap, fine: &'a [[f32; 2]], max_slope_deg: f32) -> &'a [[f32; 2]] {
+    if fine.len() < 2 || max_slope_deg <= 0.0 || max_slope_deg >= 89.5 {
+        return fine;
+    }
+    let limit = max_slope_deg.to_radians().tan();
+    let n = fine.len();
+    let mut dist = Vec::with_capacity(n);
+    dist.push(0.0f32);
+    for k in 1..n {
+        let seg = (fine[k][0] - fine[k - 1][0]).hypot(fine[k][1] - fine[k - 1][1]);
+        dist.push(dist[k - 1] + seg);
+    }
+    let mut hs: Vec<f32> = fine.iter().map(|p| h.sample(p[0], p[1])).collect();
+    for k in 1..n {
+        hs[k] = hs[k].min(hs[k - 1]);
+    }
+    let step = (dist[n - 1] / (n - 1) as f32).max(1.0);
+    let half_win = (20.0 / step).round().max(1.0) as usize;
+    let mut start = 0;
+    for k in 0..n {
+        let a = k.saturating_sub(half_win);
+        let b = (k + half_win).min(n - 1);
+        let ds = dist[b] - dist[a];
+        if ds > 1e-3 && (hs[a] - hs[b]) / ds > limit {
+            start = k + 1;
+        }
+    }
+    if start >= n { &[] } else { &fine[start..] }
+}
+
 /// [`find`] keeping the stretches where `keep` holds.
 pub fn find_where(h: &Heightmap, sea: f32, f: &CourseFind, keep: impl Fn([f32; 2]) -> bool) -> Found {
     let grid = crate::analysis::downsample(h, crate::analysis::MAX_SIDE);
@@ -519,8 +554,9 @@ pub fn find_where(h: &Heightmap, sea: f32, f: &CourseFind, keep: impl Fn([f32; 2
     for l in raw {
         // Fine enough that the cut at the edge of an area falls near it.
         let fine = resample(&l, grid.cell.max(STEP_M));
+        let gentle = trim_steep(h, &fine, f.max_slope);
         let mut run: Vec<[f32; 2]> = Vec::new();
-        for p in fine.iter().chain(std::iter::once(&[f32::NAN, f32::NAN])) {
+        for p in gentle.iter().chain(std::iter::once(&[f32::NAN, f32::NAN])) {
             if !p[0].is_nan() && inside(p) {
                 run.push(*p);
                 continue;
@@ -934,7 +970,7 @@ mod tests {
     #[test]
     fn streams_are_found_in_the_valleys_and_widen_downstream() {
         let h = valley();
-        let f = CourseFind { min_wetness: 0.5, min_length: 100.0, source_width: 0.3 };
+        let f = CourseFind { min_wetness: 0.5, min_length: 100.0, source_width: 0.3, ..Default::default() };
         // With no sea the water runs off the edge of the map: no river.
         assert!(find(&h, -10.0, &[], &f).lines.is_empty());
         // The east end of the valley is under the sea.
@@ -1038,5 +1074,36 @@ mod tests {
         assert!(fields.remove("channel").is_some());
         let plain: ModShape = serde_json::from_value(v).unwrap();
         assert!(matches!(plain, ModShape::Line { channel: None, .. }));
+        // Older CourseFind without `max_slope` loads with the default limit.
+        let old_find: CourseFind = serde_json::from_str(r#"{"min_wetness":0.55,"min_length":400.0,"source_width":0.4}"#).unwrap();
+        assert_eq!(old_find.max_slope, CourseFind::default().max_slope);
+    }
+
+    #[test]
+    fn steep_mountain_headwaters_are_trimmed_by_max_slope() {
+        // High plateau (x in 0..70, ~1.7°), steep mountain drop (x in 70..110, ~22°), then a gentle valley (x in 110..256, ~1.7°).
+        let mut h = Heightmap::new(129, 129, 2.0, 0.0);
+        for j in 0..129 {
+            for i in 0..129 {
+                let (x, z) = (i as f32 * 2.0, j as f32 * 2.0);
+                let along = if x < 70.0 {
+                    66.0 + (70.0 - x) * 0.03
+                } else if x < 110.0 {
+                    50.0 + (110.0 - x) * 0.40
+                } else {
+                    50.0 - (x - 110.0) * 0.03
+                };
+                h.set(i, j, along + (z - 128.0).abs() * 0.15);
+            }
+        }
+        let sea = 46.5;
+        let unlimited = find(&h, sea, &[], &CourseFind { min_wetness: 0.4, min_length: 80.0, max_slope: 0.0, ..Default::default() });
+        let capped = find(&h, sea, &[], &CourseFind { min_wetness: 0.4, min_length: 80.0, max_slope: 8.0, ..Default::default() });
+        let start_x = |f: &Found| f.lines.iter().max_by_key(|l| l.len()).unwrap()[0][0];
+        assert!(start_x(&unlimited) < 60.0, "without limit it starts on the high plateau: {}", start_x(&unlimited));
+        assert!(start_x(&capped) >= 105.0, "with 8° limit it begins below the steep drop: {}", start_x(&capped));
+        // A limit tighter than even the gentle valley drops the stream completely.
+        let flat_only = find(&h, sea, &[], &CourseFind { min_wetness: 0.4, min_length: 80.0, max_slope: 0.5, ..Default::default() });
+        assert!(flat_only.lines.is_empty());
     }
 }
