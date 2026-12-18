@@ -1039,7 +1039,8 @@ pub(crate) fn channel_height(v: f32, d: f32, level: f32, half: f32, c: &Channel,
         level + c.bank * run
     };
     let side = v.min(bank);
-    let fade = ((reach - d) / (0.3 * (reach - half)).max(0.01)).clamp(0.0, 1.0);
+    let t = ((reach - d) / (0.5 * (reach - half)).max(0.01)).clamp(0.0, 1.0);
+    let fade = t * t * (3.0 - 2.0 * t);
     v + (side - v) * fade
 }
 

@@ -23,10 +23,6 @@ const ALL: [f32; 2] = [-1000.0, 9000.0];
 const ANY: [f32; 2] = [0.0, 90.0];
 
 impl BiomeSurface {
-    fn distinct(mut self) -> Self {
-        self.distinct = true;
-        self
-    }
     fn without_forest(mut self) -> Self {
         self.without_forest = true;
         self
@@ -102,14 +98,11 @@ fn chernarus() -> Biome {
         moisture: [0.4, 0.7],
         surfaces: vec![
             rule(surface("Grass", r"dz\surfaces\data\terrain\cp_grass.rvmat", GRASS_CP), ALL, ANY, 0.0, 1.0),
-            rule(surface("Tall grass", r"dz\surfaces\data\terrain\cp_grass_tall.rvmat", &[&["grass_tall", "grass2", "flowers"], &["grass"]]), ALL, [0.0, 28.0], 160.0, 0.45).distinct(),
-            rule(surface("Stubble", r"dz\surfaces_bliss\data\terrain\en_stubble.rvmat", &[&["stubble", "deforested", "grass_dry"]]), [2.0, 180.0], [0.0, 10.0], 420.0, 0.25),
             rule(broadleaf(), [12.0, 9000.0], [8.0, 32.0], 220.0, 0.45).without_forest(),
-            rule(surface("Wet moss", r"dz\surfaces\data\terrain\cp_conifer_moss1.rvmat", &[&["moss", "conifer", "forest_con", "mud"], &["soil", "dirt"]]), [2.0, 9000.0], [0.0, 30.0], 0.0, 1.0)
+            rule(conifer(), [2.0, 9000.0], [0.0, 30.0], 0.0, 1.0)
                 .when(Conditions { hollow: Some([0.5, 100.0]), wetness: Some([0.35, 1.0]), edge_noise: 15.0, ..Default::default() }).without_forest(),
-            rule(surface("Soil", r"dz\surfaces\data\terrain\cp_dirt.rvmat", &[&["dirt", "soil"]]), ALL, [25.0, 40.0], 0.0, 1.0),
-            rule(surface("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", ROCK_WORDS), ALL, [36.0, 90.0], 0.0, 1.0),
-            rule(surface("Shore", r"dz\surfaces\data\terrain\cp_gravel.rvmat", &[&["beach", "sand"], &["gravel", "stone", "rock"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
+            rule(surface("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", ROCK_WORDS), ALL, [32.0, 90.0], 0.0, 1.0),
+            rule(surface("Shore", r"dz\surfaces\data\terrain\cp_gravel.rvmat", &[&["gravel", "beach", "sand"], &["stone", "rock"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
             rule(surface("Road verge", r"dz\surfaces\data\terrain\cp_gravel.rvmat", &[&["gravel"], &["dirt", "soil"]]), [0.5, 9000.0], [0.0, 45.0], 0.0, 1.0).when(near_road(5.0, 2.0)),
         ],
         forests: vec![
@@ -164,13 +157,10 @@ fn livonia() -> Biome {
         moisture: [0.5, 0.78],
         surfaces: vec![
             rule(surface("Grass", r"dz\surfaces_bliss\data\terrain\en_grass1.rvmat", &[&["en_grass1", "grass1", "grass_green"], &["grass", "meadow"]]), ALL, ANY, 0.0, 1.0),
-            rule(surface("Meadow", r"dz\surfaces_bliss\data\terrain\en_flowers1.rvmat", &[&["flowers", "en_grass2", "grass2", "grass_tall"], &["grass"]]), ALL, [0.0, 25.0], 140.0, 0.45).distinct(),
-            rule(surface("Stubble", r"dz\surfaces_bliss\data\terrain\en_stubble.rvmat", &[&["stubble", "deforested"]]), [1.0, 200.0], [0.0, 9.0], 450.0, 0.30),
             rule(deciduous(), [8.0, 9000.0], [5.0, 30.0], 240.0, 0.40).without_forest(),
-            rule(surface("Conifer hollow", r"dz\surfaces_bliss\data\terrain\en_forest_con.rvmat", &[&["forest_con", "conifer", "moss"], &["mud", "soil"]]), [1.0, 9000.0], [0.0, 30.0], 0.0, 1.0).when(wet(0.30, 18.0)).without_forest(),
-            rule(surface("Soil", r"dz\surfaces_bliss\data\terrain\en_soil.rvmat", &[&["soil", "dirt"]]), ALL, [24.0, 38.0], 0.0, 1.0),
-            rule(surface("Rock", r"dz\surfaces_bliss\data\terrain\en_stones.rvmat", &[&["stones", "rock", "stone", "cliff"]]), ALL, [36.0, 90.0], 0.0, 1.0),
-            rule(surface("Shore", r"dz\surfaces_bliss\data\terrain\en_stones.rvmat", &[&["sand", "beach", "gravel"], &["stones", "stone"]]), [-1000.0, 1.5], ANY, 0.0, 1.0),
+            rule(conifer(), [1.0, 9000.0], [0.0, 30.0], 0.0, 1.0).when(wet(0.30, 18.0)).without_forest(),
+            rule(surface("Rock", r"dz\surfaces_bliss\data\terrain\en_stones.rvmat", &[&["stones", "rock", "stone", "cliff"]]), ALL, [32.0, 90.0], 0.0, 1.0),
+            rule(surface("Shore", r"dz\surfaces_bliss\data\terrain\en_stones.rvmat", &[&["stones", "gravel", "beach", "sand"], &["stone"]]), [-1000.0, 1.5], ANY, 0.0, 1.0),
         ],
         forests: vec![
             forest("Spruce forest", 0.28, 225.0, plants(&[
@@ -233,8 +223,7 @@ fn sakhal() -> Biome {
             rule(surface("Snow", r"dz\surfaces_sakhal\data\terrain\sakhal_snow.rvmat", SNOW_WORDS), ALL, ANY, 0.0, 1.0),
             rule(snowy_floor(), [5.0, 250.0], [0.0, 28.0], 220.0, 0.45).without_forest(),
             rule(surface("Tundra grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_brown.rvmat", &[&["grass_brown", "grass_green", "grass", "moss"]]), [2.0, 50.0], [0.0, 20.0], 180.0, 0.40),
-            rule(surface("Volcanic", r"dz\surfaces_sakhal\data\terrain\sakhal_volcanic_yellow.rvmat", &[&["volcanic_yellow", "volcanic_red", "volcanic"], &["soil", "dirt"]]), [40.0, 9000.0], [22.0, 42.0], 150.0, 0.55),
-            rule(surface("Rock", r"dz\surfaces_sakhal\data\terrain\sakhal_volcanic_red.rvmat", &[&["volcanic_red", "rock", "stone", "gravel"]]), ALL, [34.0, 90.0], 0.0, 1.0),
+            rule(surface("Rock", r"dz\surfaces_sakhal\data\terrain\sakhal_volcanic_red.rvmat", &[&["volcanic_red", "volcanic", "rock", "stone", "gravel"]]), ALL, [30.0, 90.0], 0.0, 1.0),
             rule(surface("Beach", r"dz\surfaces_sakhal\data\terrain\sakhal_beach.rvmat", &[&["sakhal_beach", "beach", "gravel", "sand"], &["stone"]]), [-1000.0, 2.5], ANY, 0.0, 1.0),
         ],
         forests: vec![
@@ -262,8 +251,6 @@ fn desert() -> Biome {
         moisture: [0.0, 0.2],
         surfaces: vec![
             rule(surface("Desert", r"dz\surfaces_takistan\data\terrain\nasdara_desert.rvmat", &[&["desert", "sand"], &["stubble", "soil", "dirt"]]), ALL, ANY, 0.0, 1.0),
-            rule(surface("Windswept sand", r"dz\surfaces_takistan\data\terrain\nasdara_sand_windswept.rvmat", &[&["sand_windswept", "sand", "beach"]]), ALL, [0.0, 22.0], 240.0, 0.45).distinct(),
-            rule(surface("Desert gravel", r"dz\surfaces_takistan\data\terrain\nasdara_desert_gravel.rvmat", &[&["desert_gravel", "gravel"]]), ALL, [12.0, 32.0], 180.0, 0.50),
             rule(surface("Dry grass", r"dz\surfaces_takistan\data\terrain\nasdara_grass_dry.rvmat", &[&["grass_dry", "stubble", "grass_brown", "grass2"], &["grass"]]), [1.0, 9000.0], [0.0, 22.0], 0.0, 1.0).when(hollow(0.5, 20.0)),
             rule(surface("Oasis", r"dz\surfaces_takistan\data\terrain\nasdara_grass_green.rvmat", &[&["grass_green", "grass1", "mud"], &["grass", "soil"]]), [0.2, 9000.0], [0.0, 25.0], 0.0, 1.0).when(near_water(18.0, 6.0)),
             rule(surface("Rock", r"dz\surfaces_takistan\data\terrain\nasdara_stony.rvmat", &[&["stony", "rock", "stone", "cliff"]]), ALL, [28.0, 90.0], 0.0, 1.0),
@@ -293,12 +280,10 @@ fn alpine() -> Biome {
         moisture: [0.3, 0.6],
         surfaces: vec![
             rule(surface("Valley grass", r"dz\surfaces_bliss\data\terrain\en_grass1.rvmat", &[&["grass1", "grass_green", "grass", "meadow"]]), ALL, ANY, 0.0, 1.0),
-            rule(surface("Alpine meadow", r"dz\surfaces_bliss\data\terrain\en_flowers1.rvmat", &[&["grass2", "flowers", "grass_brown", "stubble"], &["grass"]]), [90.0, 260.0], [0.0, 28.0], 160.0, 0.55).distinct(),
             rule(floor(), [40.0, 210.0], [8.0, 32.0], 200.0, 0.55).without_forest(),
-            rule(surface("Scree", r"dz\surfaces\data\terrain\cp_gravel.rvmat", &[&["gravel", "soil", "dirt"]]), ALL, [24.0, 36.0], 0.0, 1.0),
-            rule(surface("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", ROCK_WORDS), ALL, [34.0, 90.0], 0.0, 1.0),
+            rule(surface("Rock", r"dz\surfaces_bliss\data\terrain\en_stones.rvmat", &[&["stones", "rock", "stone", "cliff", "gravel"]]), ALL, [28.0, 90.0], 0.0, 1.0),
             rule(surface("Snow", r"dz\surfaces_sakhal\data\terrain\sakhal_snow.rvmat", &[&["snow", "ice"]]), [220.0, 9000.0], [0.0, 42.0], 180.0, 0.75),
-            rule(surface("Shore", r"dz\surfaces\data\terrain\cp_gravel.rvmat", &[&["gravel", "sand", "beach"], &["stone", "rock"]]), ALL, [0.0, 40.0], 0.0, 1.0).when(near_water(6.0, 3.0)),
+            rule(surface("Shore", r"dz\surfaces_bliss\data\terrain\en_stones.rvmat", &[&["stones", "gravel", "sand", "beach"], &["stone", "rock"]]), ALL, [0.0, 40.0], 0.0, 1.0).when(near_water(6.0, 3.0)),
         ],
         forests: vec![
             forest("Mountain spruce forest", 0.34, 220.0, plants(&[("t_PiceaAbies_3f", 50.0), ("t_PiceaAbies_2f", 16.0), ("t_PiceaAbies_2fb", 14.0), ("t_PiceaAbies_1f", 20.0), ("t_PiceaAbies_2s", 12.0), ("t_PiceaAbies_1s", 14.0), ("t_PiceaAbies_1sb", 12.0), ("t_piceaabies_3d", 5.0), ("t_LarixDecidua_2f", 8.0), ("t_LarixDecidua_3f", 8.0), ("b_PiceaAbies_1f", 12.0), ("b_PiceaAbies_1fb", 12.0), ("d_piceaabies_fallenb", 3.0)], ""), floor()).heights(1.0, 230.0),
@@ -327,9 +312,8 @@ fn winter() -> Biome {
             rule(surface("Snow", r"dz\surfaces_sakhal\data\terrain\sakhal_snow.rvmat", SNOW_WORDS), ALL, ANY, 0.0, 1.0),
             rule(surface("Grass under thin snow", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_brown.rvmat", &[&["grass_brown", "grass_dry", "stubble"], &["grass"]]), [2.0, 80.0], [0.0, 25.0], 110.0, 0.22),
             rule(snowy_floor(), [5.0, 9000.0], [0.0, 30.0], 220.0, 0.45).without_forest(),
-            rule(surface("Frozen gravel", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel"], &["soil", "dirt", "stone"]]), ALL, [32.0, 40.0], 60.0, 0.6),
-            rule(surface("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", &[&["rock", "stone", "cliff"], &["gravel"]]), ALL, [40.0, 90.0], 0.0, 1.0),
-            rule(surface("Beach", r"dz\surfaces_sakhal\data\terrain\sakhal_beach.rvmat", &[&["beach", "sand"], &["gravel", "stone"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
+            rule(surface("Rock", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel", "rock", "stone", "cliff"]]), ALL, [34.0, 90.0], 0.0, 1.0),
+            rule(surface("Beach", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel", "beach", "sand"], &["stone"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
         ],
         forests: vec![
             forest("Snowy spruce forest", 0.32, 225.0, northern_spruce("_winter"), snowy_floor()).heights(1.0, 170.0),
@@ -374,13 +358,10 @@ fn taiga() -> Biome {
         moisture: [0.5, 0.8],
         surfaces: vec![
             rule(surface("Green grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_green.rvmat", &[&["grass_green", "grass2", "grass_tall"], &["grass"]]), ALL, ANY, 0.0, 1.0),
-            // Its texture has patches of melting snow in it: too much for the whole land.
-            rule(surface("Brown grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_brown.rvmat", &[&["grass_brown", "grass_dry", "stubble"], &["grass"]]), ALL, [0.0, 26.0], 170.0, 0.3).distinct(),
             rule(needles(), [5.0, 9000.0], [0.0, 30.0], 240.0, 0.5).without_forest(),
-            rule(surface("Wet moss", r"dz\surfaces\data\terrain\cp_conifer_moss1.rvmat", &[&["moss"], &["mud", "soil"]]), [1.0, 9000.0], [0.0, 25.0], 0.0, 1.0).when(wet(0.42, 14.0)).without_forest(),
-            rule(surface("Gravel", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel"], &["soil", "dirt", "stone"]]), ALL, [30.0, 40.0], 0.0, 1.0),
-            rule(surface("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", &[&["rock", "stone", "cliff"], &["gravel"]]), ALL, [38.0, 90.0], 0.0, 1.0),
-            rule(surface("Beach", r"dz\surfaces_sakhal\data\terrain\sakhal_beach.rvmat", &[&["beach", "sand"], &["gravel", "stone"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
+            rule(needles(), [1.0, 9000.0], [0.0, 25.0], 0.0, 1.0).when(wet(0.42, 14.0)).without_forest(),
+            rule(surface("Rock", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel", "rock", "stone", "cliff"]]), ALL, [32.0, 90.0], 0.0, 1.0),
+            rule(surface("Beach", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel", "beach", "sand"], &["stone"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
         ],
         forests: vec![
             forest("Dark spruce forest", 0.42, 240.0, northern_spruce("_dark"), needles()),
@@ -414,14 +395,12 @@ fn first_snow() -> Biome {
         surfaces: vec![
             // Its texture has patches of melting snow in it: the thin cover itself.
             rule(surface("Brown grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_brown.rvmat", &[&["grass_brown", "grass_dry", "stubble"], &["grass"]]), ALL, ANY, 0.0, 1.0),
-            rule(surface("Green grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_green.rvmat", &[&["grass_green", "grass2", "grass_tall"], &["grass"]]), [1.0, 70.0], [0.0, 18.0], 150.0, 0.2).distinct(),
             rule(snow(), ALL, [0.0, 30.0], 90.0, 0.16),
             rule(snow(), ALL, [0.0, 30.0], 0.0, 1.0).when(hollow(1.6, 10.0)),
             rule(snow(), [280.0, 9000.0], [0.0, 38.0], 200.0, 0.6),
             rule(needles(), [5.0, 9000.0], [0.0, 30.0], 240.0, 0.45).without_forest(),
-            rule(surface("Frozen gravel", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel"], &["soil", "dirt", "stone"]]), ALL, [30.0, 40.0], 0.0, 1.0),
-            rule(surface("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", &[&["rock", "stone", "cliff"], &["gravel"]]), ALL, [38.0, 90.0], 0.0, 1.0),
-            rule(surface("Beach", r"dz\surfaces_sakhal\data\terrain\sakhal_beach.rvmat", &[&["beach", "sand"], &["gravel", "stone"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
+            rule(surface("Rock", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel", "rock", "stone", "cliff"]]), ALL, [32.0, 90.0], 0.0, 1.0),
+            rule(surface("Beach", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel", "beach", "sand"], &["stone"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
         ],
         forests: vec![
             forest("Dark spruce forest", 0.28, 235.0, northern_spruce("_dark"), needles()).heights(1.0, 260.0),
@@ -452,11 +431,8 @@ fn steppe() -> Biome {
         moisture: [0.15, 0.38],
         surfaces: vec![
             rule(surface("Dry grass", r"dz\surfaces_takistan\data\terrain\nasdara_grass_dry.rvmat", &[&["grass_dry", "stubble", "grass_brown"], &["grass"]]), ALL, ANY, 0.0, 1.0),
-            rule(surface("Steppe flowers", r"dz\surfaces_takistan\data\terrain\nasdara_grass_flowers1.rvmat", &[&["flowers", "grass2", "grass_tall"], &["grass"]]), [1.0, 9000.0], [0.0, 22.0], 200.0, 0.32).distinct(),
-            rule(surface("Bare ground", r"dz\surfaces_takistan\data\terrain\nasdara_desert.rvmat", &[&["desert"], &["soil", "dirt"]]), [1.0, 9000.0], [0.0, 26.0], 130.0, 0.22),
             rule(surface("Green grass", r"dz\surfaces_takistan\data\terrain\nasdara_grass_green.rvmat", &[&["grass_green", "grass1"], &["grass"]]), [0.2, 9000.0], [0.0, 25.0], 0.0, 1.0).when(near_water(35.0, 12.0)),
-            rule(surface("Soil", r"dz\surfaces_takistan\data\terrain\nasdara_soil.rvmat", &[&["soil", "dirt"]]), ALL, [24.0, 36.0], 0.0, 1.0),
-            rule(surface("Rock", r"dz\surfaces_takistan\data\terrain\nasdara_stony.rvmat", &[&["stony", "rock", "stone", "cliff"]]), ALL, [34.0, 90.0], 0.0, 1.0),
+            rule(surface("Rock", r"dz\surfaces_takistan\data\terrain\nasdara_stony.rvmat", &[&["stony", "rock", "stone", "cliff"]]), ALL, [28.0, 90.0], 0.0, 1.0),
             rule(surface("Shore", r"dz\surfaces_takistan\data\terrain\nasdara_sand.rvmat", &[&["sand", "beach"], &["gravel", "mud", "stone"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
         ],
         forests: vec![
@@ -485,11 +461,8 @@ fn mediterranean() -> Biome {
         moisture: [0.3, 0.55],
         surfaces: vec![
             rule(surface("Dry grass", r"dz\surfaces_takistan\data\terrain\nasdara_grass_dry.rvmat", &[&["grass_dry", "stubble"], &["grass"]]), ALL, ANY, 0.0, 1.0),
-            rule(surface("Green grass", r"dz\surfaces_takistan\data\terrain\nasdara_grass_green.rvmat", &[&["grass_green", "grass1"], &["grass"]]), [1.0, 9000.0], [0.0, 26.0], 190.0, 0.42).distinct(),
-            rule(surface("Flowers", r"dz\surfaces_takistan\data\terrain\nasdara_grass_flowers2.rvmat", &[&["flowers"], &["grass_tall", "grass2"]]), [1.0, 9000.0], [0.0, 24.0], 90.0, 0.28).distinct(),
             rule(needles(), [3.0, 9000.0], [0.0, 32.0], 220.0, 0.4).without_forest(),
-            rule(surface("Soil", r"dz\surfaces_takistan\data\terrain\nasdara_soil.rvmat", &[&["soil", "dirt"]]), ALL, [25.0, 36.0], 0.0, 1.0),
-            rule(surface("Rock", r"dz\surfaces_takistan\data\terrain\nasdara_stony.rvmat", &[&["stony", "rock", "stone", "cliff"]]), ALL, [33.0, 90.0], 0.0, 1.0),
+            rule(surface("Rock", r"dz\surfaces_takistan\data\terrain\nasdara_stony.rvmat", &[&["stony", "rock", "stone", "cliff"]]), ALL, [28.0, 90.0], 0.0, 1.0),
             rule(surface("Beach", r"dz\surfaces_takistan\data\terrain\nasdara_sand.rvmat", &[&["sand", "beach"], &["gravel", "stone"]]), [-1000.0, 2.2], ANY, 0.0, 1.0),
         ],
         forests: vec![
@@ -520,7 +493,7 @@ fn swamp() -> Biome {
         surfaces: vec![
             rule(surface("Tall grass", r"dz\surfaces\data\terrain\cp_grass_tall.rvmat", &[&["grass_tall", "grass2"], &["grass"]]), ALL, ANY, 0.0, 1.0),
             rule(moss(), ALL, [0.0, 26.0], 90.0, 0.42),
-            rule(surface("Mud", r"dz\surfaces_takistan\data\terrain\nasdara_mud.rvmat", &[&["mud", "swamp"], &["soil", "dirt"]]), ALL, [0.0, 20.0], 0.0, 1.0).when(wet(0.5, 12.0)),
+            rule(surface("Mud", r"dz\surfaces\data\terrain\cp_dirt.rvmat", &[&["mud", "swamp", "dirt", "soil"]]), ALL, [0.0, 20.0], 0.0, 1.0).when(wet(0.5, 12.0)),
             rule(surface("Soil", r"dz\surfaces\data\terrain\cp_dirt.rvmat", &[&["dirt", "soil"]]), ALL, [26.0, 38.0], 0.0, 1.0),
             rule(surface("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", ROCK_WORDS), ALL, [38.0, 90.0], 0.0, 1.0),
         ],

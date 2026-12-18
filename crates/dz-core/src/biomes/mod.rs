@@ -422,10 +422,10 @@ impl Default for BiomeGen {
             river: crate::library::RiverGen {
                 width: 30.0,
                 depth: 1.0,
-                falloff: 15.0,
+                falloff: 25.0,
                 water_offset: 0.0,
-                sink: 4.0,
-                bank_slope: 65.0,
+                sink: 1.2,
+                bank_slope: 25.0,
                 seed: 1,
                 shore: crate::pond_shore::PondShore { width_m: 2.0, ragged_m: 1.0, ..crate::pond_shore::PondShore::river() },
                 ..Default::default()
@@ -558,7 +558,7 @@ mod tests {
         let liv = build_rules(&w_liv, livonia);
         assert!(liv.missing.is_empty(), "missing in Livonia: {:?}", liv.missing);
         assert_eq!(liv.rules.len(), livonia.surfaces.len());
-        assert_ne!(liv.rules[0].layer, liv.rules[1].layer, "distinct meadow layer");
+        assert_ne!(liv.rules[0].layer, liv.rules[1].layer, "distinct forest floor layer");
 
         // 2. Sakhal layers with custom sea level: Sakhal biome matches every rule & shifts heights.
         let mut meta = WorldMeta::new("sak", 64, 4.0);
@@ -568,7 +568,6 @@ mod tests {
             mk("snieg", "dz\\surfaces_sakhal\\data\\terrain\\sakhal_snow"),
             mk("las_zima", "dz\\surfaces_sakhal\\data\\terrain\\sakhal_snow_forest"),
             mk("trawa_b", "dz\\surfaces_sakhal\\data\\terrain\\sakhal_grass_brown"),
-            mk("wulkan_z", "dz\\surfaces_sakhal\\data\\terrain\\sakhal_volcanic_yellow"),
             mk("wulkan_c", "dz\\surfaces_sakhal\\data\\terrain\\sakhal_volcanic_red"),
             mk("plaza", "dz\\surfaces_sakhal\\data\\terrain\\sakhal_beach"),
         ];
@@ -576,8 +575,9 @@ mod tests {
         let sak = build_rules(&w_sak, sakhal);
         assert!(sak.missing.is_empty(), "missing in Sakhal: {:?}", sak.missing);
         assert_eq!(sak.rules[0].layer, 0);
-        assert_eq!(sak.rules[5].layer, 5);
-        assert!((sak.rules[5].max_height - 17.5).abs() < 1e-3, "beach adapts to sea_level=15");
+        let beach = sak.rules.last().unwrap();
+        assert_eq!(beach.layer, 4);
+        assert!((beach.max_height - 17.5).abs() < 1e-3, "beach adapts to sea_level=15");
 
         // 3. Applying Sakhal biome to a Livonia project reports Snow as missing with a vanilla suggestion.
         let sak_on_liv = build_rules(&w_liv, sakhal);

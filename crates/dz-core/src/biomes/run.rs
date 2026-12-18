@@ -907,14 +907,18 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
     second.extend(woods.iter().flat_map(|(_, near)| near.own.iter().copied()));
     second.sort();
     second.dedup();
+    let bases: Vec<Option<u8>> = rules.iter().map(|r| r.first().map(|r| r.layer as u8)).collect();
+    let mut no_spread: Vec<u8> = floors.iter().flatten().copied().chain(woods.iter().flat_map(|(_, near)| near.own.iter().copied())).collect();
+    no_spread.retain(|l| !bases.iter().flatten().any(|b| b == l));
+    no_spread.sort();
+    no_spread.dedup();
     let budget = g.tile_budget(w.meta.max_tile_surfaces);
     let painted = w.mask.data.clone();
     if shapes {
-        crate::mask_limit::enforce_changed_tiered(w, &before, &first, &second, &protected, budget);
+        crate::mask_limit::enforce_changed_tiered(w, &before, &first, &second, &protected, &no_spread, budget);
     } else {
-        crate::mask_limit::enforce_with(w, &crate::mask_limit::FixOptions { first, second, protected, limit: Some(budget), ..Default::default() });
+        crate::mask_limit::enforce_with(w, &crate::mask_limit::FixOptions { first, second, protected, no_spread, limit: Some(budget), ..Default::default() });
     }
-    let bases: Vec<Option<u8>> = rules.iter().map(|r| r.first().map(|r| r.layer as u8)).collect();
     crate::mask_limit::soften_within(w, &painted, 130.0, seed, budget, |x, y| {
         let i = y * mw + x;
         // Outside the shapes nothing changes.

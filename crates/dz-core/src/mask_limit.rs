@@ -104,6 +104,9 @@ pub struct FixOptions {
     pub protected: Vec<u8>,
     /// Surfaces to remove before other surfaces when a tile is over the limit.
     pub remove_first: Vec<u8>,
+    /// Kept surfaces that should not expand onto removed pixels when replacing with `Nearest`
+    /// (for example forest floors, which belong only under trees).
+    pub no_spread: Vec<u8>,
     /// Override the project's `max_tile_surfaces` limit for this run (e.g. to leave free slots).
     pub limit: Option<usize>,
     pub scope: FixScope,
@@ -236,16 +239,25 @@ fn plan_tile(n: &[u32; 256], limit: usize, opts: &FixOptions) -> ([bool; 256], V
     let fallback = match forced_target {
         Some(t) => t,
         None => (0..256usize)
-            .filter(|&i| keep[i] && n[i] > 0)
+            .filter(|&i| keep[i] && n[i] > 0 && !opts.no_spread.contains(&(i as u8)))
             .max_by_key(|&i| n[i])
+            .or_else(|| (0..256usize).filter(|&i| keep[i] && n[i] > 0).max_by_key(|&i| n[i]))
             .unwrap_or(0) as u8,
     };
     (keep, excess, fallback)
 }
 
+fn no_spread_table(list: &[u8]) -> [bool; 256] {
+    let mut table = [false; 256];
+    for &l in list {
+        table[l as usize] = true;
+    }
+    table
+}
+
 /// Replaces excess pixels in the tile rectangle `(x0..x1, y0..y1)` according to `opts.replace`.
 /// Returns how many pixels changed.
-fn replace_tile_pixels(mask: &mut MaskMap, x0: usize, x1: usize, y0: usize, y1: usize, keep: &[bool; 256], fallback: u8, mode: ReplaceMode) -> usize {
+fn replace_tile_pixels(mask: &mut MaskMap, x0: usize, x1: usize, y0: usize, y1: usize, keep: &[bool; 256], no_spread: &[bool; 256], fallback: u8, mode: ReplaceMode) -> usize {
     let width = mask.width;
     let w = x1.saturating_sub(x0);
     let h = y1.saturating_sub(y0);
@@ -279,7 +291,9 @@ fn replace_tile_pixels(mask: &mut MaskMap, x0: usize, x1: usize, y0: usize, y1: 
                     if keep[v as usize] {
                         fill[idx] = v;
                         visited[idx] = true;
-                        queue.push(idx);
+                        if !no_spread[v as usize] {
+                            queue.push(idx);
+                        }
                     } else {
                         excess_count += 1;
                     }
@@ -289,10 +303,12 @@ fn replace_tile_pixels(mask: &mut MaskMap, x0: usize, x1: usize, y0: usize, y1: 
                 return 0;
             }
             if queue.is_empty() {
-                // No kept pixel exists inside the tile: fall back cleanly.
+                // No spreading kept pixel exists inside the tile: fall back cleanly.
                 for y in y0..y1 {
                     for v in &mut mask.data[y * width + x0..y * width + x1] {
-                        *v = fallback;
+                        if !keep[*v as usize] {
+                            *v = fallback;
+                        }
                     }
                 }
                 return excess_count;
@@ -347,15 +363,16 @@ pub fn enforce_changed(w: &mut World, before: &[u8], protected: &[u8]) {
 
 /// [`enforce_changed`] that keeps the surfaces `first` before the protected ones.
 pub fn enforce_changed_first(w: &mut World, before: &[u8], first: &[u8], protected: &[u8]) {
-    enforce_changed_tiered(w, before, first, &[], protected, w.meta.max_tile_surfaces.max(1) as usize);
+    enforce_changed_tiered(w, before, first, &[], protected, &[], w.meta.max_tile_surfaces.max(1) as usize);
 }
 
-/// [`enforce_changed`] with three priority tiers (`first`, `second`, `protected`) and an explicit
-/// per-tile surface budget `limit`.
-pub fn enforce_changed_tiered(w: &mut World, before: &[u8], first: &[u8], second: &[u8], protected: &[u8], limit: usize) {
+/// [`enforce_changed`] with three priority tiers (`first`, `second`, `protected`), surfaces that
+/// must not expand onto removed pixels (`no_spread`), and an explicit per-tile surface budget.
+pub fn enforce_changed_tiered(w: &mut World, before: &[u8], first: &[u8], second: &[u8], protected: &[u8], no_spread: &[u8], limit: usize) {
     let g = Grid::of(w);
     let limit = limit.max(1);
     let width = w.mask.width;
+    let no_spread_map = no_spread_table(no_spread);
     let tier = |l: u8| -> u8 {
         if first.contains(&l) {
             0
@@ -386,8 +403,12 @@ pub fn enforce_changed_tiered(w: &mut World, before: &[u8], first: &[u8], second
                     room -= 1;
                 }
             }
-            let main = (0..=255u8).filter(|l| kept[*l as usize]).max_by_key(|l| n[*l as usize]).unwrap_or(0);
-            changed += replace_tile_pixels(&mut w.mask, x0, x1, y0, y1, &kept, main, ReplaceMode::Nearest);
+            let main = (0..=255u8)
+                .filter(|l| kept[*l as usize] && !no_spread_map[*l as usize])
+                .max_by_key(|l| n[*l as usize])
+                .or_else(|| (0..=255u8).filter(|l| kept[*l as usize]).max_by_key(|l| n[*l as usize]))
+                .unwrap_or(0);
+            changed += replace_tile_pixels(&mut w.mask, x0, x1, y0, y1, &kept, &no_spread_map, main, ReplaceMode::Nearest);
         }
         if changed == 0 {
             break;
@@ -600,6 +621,7 @@ pub fn scan_detailed(w: &World, opts: &FixOptions) -> Vec<TileIssue> {
 pub fn enforce_with(w: &mut World, opts: &FixOptions) -> FixReport {
     let g = Grid::of(w);
     let limit = opts.limit.unwrap_or(w.meta.max_tile_surfaces as usize).max(1);
+    let no_spread = no_spread_table(&opts.no_spread);
     let mut tiles_fixed = 0usize;
     let mut pixels_changed = 0usize;
 
@@ -611,7 +633,7 @@ pub fn enforce_with(w: &mut World, opts: &FixOptions) -> FixReport {
                 if !excess.is_empty() {
                     let (x0, x1) = g.span(col as i32, w.mask.width);
                     let (y0, y1) = g.span(row as i32, w.mask.height);
-                    let c = replace_tile_pixels(&mut w.mask, x0, x1, y0, y1, &keep, fallback, opts.replace);
+                    let c = replace_tile_pixels(&mut w.mask, x0, x1, y0, y1, &keep, &no_spread, fallback, opts.replace);
                     if c > 0 {
                         tiles_fixed = 1;
                         pixels_changed = c;
@@ -635,7 +657,7 @@ pub fn enforce_with(w: &mut World, opts: &FixOptions) -> FixReport {
                     }
                     let (x0, x1) = g.span(col as i32, w.mask.width);
                     let (y0, y1) = g.span(row as i32, w.mask.height);
-                    let c = replace_tile_pixels(&mut w.mask, x0, x1, y0, y1, &keep, fallback, opts.replace);
+                    let c = replace_tile_pixels(&mut w.mask, x0, x1, y0, y1, &keep, &no_spread, fallback, opts.replace);
                     if c > 0 {
                         tiles_fixed += 1;
                         pixels_changed += c;
@@ -754,7 +776,6 @@ mod tests {
         assert!(tile_info(&w, last, last).allows(7));
     }
 
-
     fn world() -> World {
         let mut w = World::new(WorldMeta::new("A", 256, 8.0), 0.0);
         w.meta.max_tile_surfaces = 2;
@@ -848,6 +869,7 @@ mod tests {
             second: vec![],
             protected: vec![2],
             remove_first: vec![],
+            no_spread: vec![],
             limit: None,
             scope: FixScope::SingleTile(0, 0),
         };
@@ -956,5 +978,29 @@ mod tests {
         let ends: Vec<usize> = (0..1024).map(|y| (0..1024).filter(|x| w.mask.data[y * 1024 + x] == 1).max().unwrap_or(0)).collect();
         let (a, b) = (ends.iter().min().unwrap(), ends.iter().max().unwrap());
         assert!(b - a > 20, "seam between disjoint tiles becomes ragged: {a}..{b}");
+    }
+
+    #[test]
+    fn no_spread_keeps_forest_floor_without_expanding_onto_removed_pixels() {
+        let mut w = world();
+        w.meta.max_tile_surfaces = 2;
+        let width = w.mask.width;
+        // Tile has 3 surfaces: 0 = grass (far right), 1 = forest floor (left), 2 = removed meadow (middle, right next to forest floor).
+        for y in 0..32 {
+            for x in 0..32 {
+                w.mask.data[y * width + x] = if x < 10 { 1 } else if x < 24 { 2 } else { 0 };
+            }
+        }
+        let forest_before = w.mask.data.iter().filter(|&&v| v == 1).count();
+        let report = enforce_with(&mut w, &FixOptions {
+            second: vec![0, 1],
+            no_spread: vec![1],
+            limit: Some(2),
+            ..Default::default()
+        });
+        assert_eq!(report.remaining_over, 0);
+        assert!(!w.mask.data.contains(&2), "excess meadow removed");
+        let forest_after = w.mask.data.iter().filter(|&&v| v == 1).count();
+        assert_eq!(forest_after, forest_before, "forest floor stays under trees and never expands onto removed meadow");
     }
 }

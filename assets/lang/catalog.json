@@ -22269,6 +22269,16 @@
   "de": "Breite an der Quelle",
   "ru": "Ширина у истока"
  },
+ "Steepest stream °": {
+  "pl": "Najbardziej stromy spadek rzeki °",
+  "de": "Steilstes Bachgefälle °",
+  "ru": "Самый крутой уклон ручья °"
+ },
+ "Steeper mountain stretches are left out so streams begin below steep slopes instead of running like waterfalls. 0 removes the limit.": {
+  "pl": "Bardziej strome odcinki w górach są pomijane, więc strumienie zaczynają się poniżej stromych zboczy zamiast spływać jak wodospady. 0 wyłącza limit.",
+  "de": "Steilere Bergabschnitte werden ausgelassen, damit Bäche unterhalb steiler Hänge beginnen statt wie Wasserfälle herabzustürzen. 0 hebt die Grenze auf.",
+  "ru": "Более крутые горные участки пропускаются, поэтому ручьи начинаются ниже крутых склонов, а не стекают как водопады. 0 снимает ограничение."
+ },
  "Finding where water runs": {
   "pl": "Szukanie, którędy spływa woda",
   "de": "Suche, wo das Wasser fließt",
