@@ -130,9 +130,7 @@ Good to know:
   for the whole map.
 * On a map of the game only the forests and rocks are made.
 
-## Realistic terrain (experimental)
-
-Shown with **Edit > Settings > General > Show experimental features**.
+## Realistic terrain
 
 The **Realistic terrain** generator shapes the ground the way the Earth does. Rock is pushed up
 into ranges and rivers wear it down: water gathers, runs downhill and cuts deeper the more of it
@@ -205,7 +203,7 @@ Some generators with their settings in the Details, as they stand on a real map:
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchard and vineyard rows, tree alleys, area and line scatter |
 | Water | Rivers and streams with water of their own, along your line or found on the terrain, with bridges and fords where they cross roads, shaped to the bed, with gravel, grass, stones and reeds on the banks, packed into the map on Build (or the game's straight and bend models, as before), ponds and lakes that dig their own basins, wetlands and marshes |
 | Settlements and lines | Settlement, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
-| Terrain | Realistic terrain (experimental, see above), terrain shape (including volcanic island, fjords, sand desert and karst), hydraulic and thermal erosion, terraces, terrain along a line |
+| Terrain | [Realistic terrain](#realistic-terrain), terrain shape (including volcanic island, fjords, sand desert and karst), hydraulic and thermal erosion, terraces, terrain along a line |
 | Surfaces and clean-up | Rule-based surface painting (with biome presets), removing objects by category or name |
 | Landscape | Coast, cliffs and rocks, fields, wetland and marsh |
 | Along roads | Road verges with bushes and signs, railway surroundings, wrecks and road decals, road damage zones, roadblocks and checkpoints, tree alleys, objects on bends (guardrails), tourist trails |
