@@ -244,7 +244,10 @@ Undo and Redo name what they undo. **Settings** (Ctrl+,) has the paths of DayZ a
 display and graphics, backups, experimental features and **Shortcuts**. **Keyboard shortcuts** (Shift+F1)
 opens the shortcuts window directly; both let you search, spot conflicts, change every key and set
 which modifier keys the brushes use. **Frame limit (FPS)** in the graphics settings caps how many frames
-a second the editor draws, so the graphics card runs cooler and quieter.
+a second the editor draws, so the graphics card runs cooler and quieter. **Memory for models** set to
+**Auto** takes all the memory of the graphics card but 4 GB (from 1.5 to 12 GB); choose a lower limit
+if the editor takes too much memory next to other programs. **Ambient occlusion** (**Low**, **Medium**,
+**High**) shades corners, eaves and the ground along walls, each level wider and darker.
 
 ![The Settings window, on the paths of the game and DayZ Tools](screenshots/settings.jpg)
 

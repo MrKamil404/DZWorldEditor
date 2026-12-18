@@ -231,6 +231,8 @@ Some generators with their settings in the Details, as they stand on a real map:
   starts narrow (**Width where it begins**) and widens as it gathers water. A stream that runs into
   another meets its water. Only streams that reach the sea, or run into one that does, are made:
   water that would end in a hollow or at the edge of the map is left out.
+  **Steepest stream °** leaves out steeper mountain stretches, so streams begin below steep slopes
+  instead of running down them like waterfalls (0 removes the limit).
   Under **Where it crosses a road**, a road of the road network that the water crosses is put on a
   bridge from bank to bank (wooden, unless you choose another kind) where the water is wider than
   **Bridge where the water is wider than m**, and through a ford where it is narrower: there the
