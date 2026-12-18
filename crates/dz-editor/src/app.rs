@@ -1645,6 +1645,22 @@ impl App {
         self.road_rx = Some(rx);
     }
 
+    /// Dedicated thread pool for background tasks (generators, exports, previews) so their
+    /// parallel loops never contend with the global rayon pool used by the UI viewport.
+    /// Leaves a couple of cores free for the UI thread and renderer.
+    pub fn bg_pool() -> &'static rayon::ThreadPool {
+        static POOL: std::sync::OnceLock<rayon::ThreadPool> = std::sync::OnceLock::new();
+        POOL.get_or_init(|| {
+            let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+            let threads = cores.saturating_sub(2).max(1);
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .thread_name(|i| format!("dzwe-bg-{i}"))
+                .build()
+                .expect("background rayon pool")
+        })
+    }
+
     /// Starts a background task; `f` returns what to do with its result on the UI thread.
     pub fn spawn(&mut self, title: impl Into<String>, f: impl FnOnce(&Job) -> anyhow::Result<Finish> + Send + 'static) {
         let title = title.into();
@@ -1656,7 +1672,7 @@ impl App {
         let (tx, rx) = channel();
         let (j, ctx) = (job.clone(), self.ctx.clone());
         std::thread::spawn(move || {
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&j)));
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Self::bg_pool().install(|| f(&j))));
             let r = match r {
                 Ok(r) => r.map_err(|e| format!("{e:#}")),
                 Err(_) => Err("Internal error".to_string()),
@@ -2137,6 +2153,7 @@ impl App {
         }
         self.view3 = Default::default();
         self.view2 = Default::default();
+        self.road_joins = Default::default();
         self.push_palette();
         self.reload_layer_textures();
         self.sync_map_config_assets();
@@ -2482,13 +2499,19 @@ impl App {
     pub fn merge_generated(&mut self, label: &str, models: Vec<String>, objects: Vec<Obj>) -> Vec<u32> {
         let Some(doc) = &mut self.doc else { return Vec::new() };
         let map: Vec<u32> = models.iter().map(|m| doc.world.objects.intern(m)).collect();
-        let mut change = Vec::with_capacity(objects.len());
-        let mut ids = Vec::with_capacity(objects.len());
         let layer = doc.world.target_layer();
-        for mut o in objects {
-            o.model = map[o.model as usize];
-            o.set_layer(layer);
-            let id = doc.world.objects.insert(o);
+        let count = objects.len();
+        let added = doc.world.objects.insert_many(
+            objects.into_iter().map(|mut o| {
+                o.model = map[o.model as usize];
+                o.set_layer(layer);
+                o
+            }),
+            count,
+        );
+        let mut change = Vec::with_capacity(added.len());
+        let mut ids = Vec::with_capacity(added.len());
+        for (id, o) in added {
             change.push((id, None, Some(o)));
             ids.push(id);
         }

@@ -695,7 +695,7 @@ pub fn keep(app: &mut App) {
     let (tx, rx) = std::sync::mpsc::channel();
     let ctx = app.ctx.clone();
     std::thread::spawn(move || {
-        let _ = tx.send(work_out(&land, id, &g, &input));
+        let _ = tx.send(crate::app::App::bg_pool().install(|| work_out(&land, id, &g, &input)));
         ctx.request_repaint();
     });
     app.biomes.key = key;
@@ -756,10 +756,13 @@ fn start(app: &mut App, id: u64, g: BiomeGen) {
     input.ground_locked = locked;
     input.work_drive = Some(root.clone());
     input.model_surfaces = app.library.model_surfaces.clone();
-    if g.forests || g.rocks || g.water || g.streams {
-        input.keep_out = gen::KeepOut { roads: w.road_lines().into_iter().map(|r| r.line).collect(), buildings: buildings_of(w, &app.db), road_margin: 0.0, building_margin: 0.0 };
+    let raw_buildings = if g.forests || g.rocks || g.water || g.streams {
+        input.keep_out = gen::KeepOut { roads: w.road_lines().into_iter().map(|r| r.line).collect(), buildings: Vec::new(), road_margin: 0.0, building_margin: 0.0 };
         input.existing = staying(w, inst, &takes, &polygons);
-    }
+        Some(buildings_raw(w))
+    } else {
+        None
+    };
     if let (true, false, Some((width, height))) = (g.satellite, locked, size) {
         input.satellite = Some(biomes::run::SatelliteInput { root, colours, width, height });
     }
@@ -770,9 +773,14 @@ fn start(app: &mut App, id: u64, g: BiomeGen) {
     let roads_before = w.road_net.clone();
     let earlier = inst.mask_modifier.filter(|m| w.mask_mods.position(*m).is_some());
     if earlier.is_some() { lite.mask_mods = w.mask_mods.clone(); }
+    let start_rev = d.history.revision;
     let label = inst.name.clone();
     let assets = app.assets.clone();
+    let db = app.db.clone();
     app.spawn(label.clone(), move |job| {
+        if let Some(raw) = raw_buildings {
+            input.keep_out.buildings = resolve_buildings(&raw, &db);
+        }
         if let Some(m) = earlier {
             lite.mask_remove(m);
             lite.mask_mods = Default::default();
@@ -780,8 +788,14 @@ fn start(app: &mut App, id: u64, g: BiomeGen) {
         let under = (g.mask && !locked).then(|| lite.mask.data.clone());
         let mut out = biomes::run::run(&mut lite, &assets, &g, &input, job)?;
         let (mw, mh) = (lite.mask.width, lite.mask.height);
-        let tiles = under.zip(out.mask.take()).map(|(a, b)| dz_core::maskmod::diff_tiles(&a, &b, mw, mh, |_, _| false));
-        let made = Made { label, takes, polygons, models: model_list(&lite), out, tiles, size, roads_before };
+        let tiles = under.zip(out.mask.take()).map(|(a, b)| {
+            let mut t = dz_core::maskmod::diff_tiles(&a, &b, mw, mh, |_, _| false);
+            let dropped = dz_core::maskmod::keep_tile_limit(&lite, &mut t);
+            (t, dropped)
+        });
+        let models = model_list(&lite);
+        prewarm_models(&db, &models);
+        let made = Made { label, takes, polygons, models, out, tiles, start_rev, size, roads_before };
         Ok(Box::new(move |a: &mut App| finish(a, id, made)) as Finish)
     });
 }
@@ -817,8 +831,10 @@ struct Made {
     polygons: Vec<MapShape>,
     models: Vec<String>,
     out: biomes::run::Output,
-    /// What changed in the mask; none when it is not painted.
-    tiles: Option<HashMap<dz_core::maskmod::Key, dz_core::maskmod::Tile>>,
+    /// What changed in the mask and how many pixels `keep_tile_limit` dropped; none when it is not painted.
+    tiles: Option<(HashMap<dz_core::maskmod::Key, dz_core::maskmod::Tile>, usize)>,
+    /// Document history revision when the run started, to reuse `keep_tile_limit` if unchanged.
+    start_rev: u64,
     /// Pixels of the satellite image.
     size: Option<(usize, usize)>,
     /// The generated roads before the run, which bridges and fords go into.
@@ -827,7 +843,8 @@ struct Made {
 
 /// Puts what a run made into the project, all as one step to undo.
 fn finish(app: &mut App, id: u64, made: Made) {
-    let Made { label, takes, polygons, models, out, tiles, size, roads_before } = made;
+    let Made { label, takes, polygons, models, out, tiles, start_rev, size, roads_before } = made;
+    let same_mask = app.doc.as_ref().is_some_and(|d| d.history.revision == start_rev);
     let Some(inst) = app.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)) else { return };
     let (mask, known, dug, inst_river) = (inst.mask_modifier, inst.sat_modifier, inst.modifier, inst.river_modifier);
     let had_removed = !inst.removed.is_empty();
@@ -857,7 +874,7 @@ fn finish(app: &mut App, id: u64, made: Made) {
     }
     // A part that was switched off goes, with what an earlier run made of it.
     match (tiles, mask) {
-        (Some(tiles), _) => { let _ = crate::maskmods::store(app, Some(id), dz_core::maskmod::MaskKind::Paint, label.clone(), tiles); }
+        (Some((tiles, dropped)), _) => { let _ = crate::maskmods::store_checked(app, Some(id), dz_core::maskmod::MaskKind::Paint, label.clone(), tiles, same_mask.then_some(dropped)); }
         (None, Some(m)) if app.doc.as_ref().is_some_and(|d| d.world.mask_mods.position(m).is_some()) => crate::maskmods::remove(app, m, &label),
         _ => {}
     }

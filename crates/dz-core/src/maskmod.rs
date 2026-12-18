@@ -695,27 +695,36 @@ pub fn stamp_tiles(stamps: &[Stamp], s: &StampSettings, width: usize, height: us
 /// A surface the modifier paints over completely takes no place on its tile, so only tiles
 /// that end up over the limit are looked at pixel by pixel.
 pub fn keep_tile_limit(w: &World, tiles: &mut HashMap<Key, Tile>) -> usize {
+    if tiles.is_empty() {
+        return 0;
+    }
     let (width, height) = (w.mask.width, w.mask.height);
+    let mut after = w.mask.clone();
+    for (key, t) in tiles.iter() {
+        let bx = key.0 as usize * TILE;
+        let by = key.1 as usize * TILE;
+        for (i, &v) in t.iter().enumerate() {
+            if v != NONE {
+                let (x, y) = (bx + i % TILE, by + i / TILE);
+                if x < width && y < height {
+                    after.data[y * width + x] = v;
+                }
+            }
+        }
+    }
     let mut over = HashSet::new();
     let mut dropped = 0;
     loop {
-        let mut after = w.mask.clone();
-        for (key, t) in tiles.iter() {
-            for (i, v) in t.iter().enumerate().filter(|(_, v)| **v != NONE) {
-                let (x, y) = (key.0 as usize * TILE + i % TILE, key.1 as usize * TILE + i / TILE);
-                if x < width && y < height { after.data[y * width + x] = *v; }
-            }
-        }
         // What is left out keeps its old surface, which can bring the next tile over.
         let more: Vec<_> = crate::mask_limit::newly_over(w, &after).into_iter().filter(|t| !over.contains(t)).collect();
         if more.is_empty() { return dropped; }
         over.extend(more);
-        dropped += leave_out(w, tiles, &over);
+        dropped += leave_out(w, tiles, &mut after.data, &over);
     }
 }
 
 /// Leaves out the pixels on the texture tiles `over` that bring a surface more than they may hold.
-fn leave_out(w: &World, tiles: &mut HashMap<Key, Tile>, over: &HashSet<(i32, i32)>) -> usize {
+fn leave_out(w: &World, tiles: &mut HashMap<Key, Tile>, after: &mut [u8], over: &HashSet<(i32, i32)>) -> usize {
     let mut guard = crate::mask_limit::TileGuard::new(w);
     let (width, height) = (w.mask.width, w.mask.height);
     let mut keys: Vec<Key> = tiles.keys().copied().collect();
@@ -724,17 +733,21 @@ fn leave_out(w: &World, tiles: &mut HashMap<Key, Tile>, over: &HashSet<(i32, i32
     for key in keys {
         let Some(tile) = tiles.get_mut(&key) else { continue };
         let t = Arc::make_mut(tile);
+        let bx = key.0 as usize * TILE;
+        let by = key.1 as usize * TILE;
         for (i, v) in t.iter_mut().enumerate() {
             if *v == NONE {
                 continue;
             }
-            let (x, y) = (key.0 as usize * TILE + i % TILE, key.1 as usize * TILE + i / TILE);
+            let (x, y) = (bx + i % TILE, by + i / TILE);
             if x >= width || y >= height {
                 continue;
             }
+            let idx = y * width + x;
             // A pixel that keeps the surface already there changes nothing on its tile.
-            if w.mask.data[y * width + x] != *v && guard.within(over, x, y) && !guard.allow(&w.mask, x, y, *v) {
+            if w.mask.data[idx] != *v && guard.within(over, x, y) && !guard.allow(&w.mask, x, y, *v) {
                 *v = NONE;
+                after[idx] = w.mask.data[idx];
                 dropped += 1;
             }
         }
@@ -744,17 +757,34 @@ fn leave_out(w: &World, tiles: &mut HashMap<Key, Tile>, over: &HashSet<(i32, i32
 }
 
 /// The pixels where `after` differs from `before`, or that `keep` names, as tiles of a modifier.
-pub fn diff_tiles(before: &[u8], after: &[u8], width: usize, height: usize, keep: impl Fn(usize, usize) -> bool) -> HashMap<Key, Tile> {
-    let mut tiles: HashMap<Key, Vec<u8>> = HashMap::new();
-    for y in 0..height {
-        for x in 0..width {
-            let i = y * width + x;
-            if after[i] != before[i] || keep(x, y) {
-                tiles.entry(((x / TILE) as u16, (y / TILE) as u16)).or_insert_with(|| vec![NONE; TILE * TILE])[(y % TILE) * TILE + x % TILE] = after[i];
+pub fn diff_tiles(before: &[u8], after: &[u8], width: usize, height: usize, keep: impl Fn(usize, usize) -> bool + Sync) -> HashMap<Key, Tile> {
+    use rayon::prelude::*;
+    let tx_count = width.div_ceil(TILE);
+    let ty_count = height.div_ceil(TILE);
+    (0..ty_count * tx_count)
+        .into_par_iter()
+        .filter_map(|k| {
+            let tx = k % tx_count;
+            let ty = k / tx_count;
+            let x0 = tx * TILE;
+            let y0 = ty * TILE;
+            let x1 = (x0 + TILE).min(width);
+            let y1 = (y0 + TILE).min(height);
+            let mut tile: Option<Vec<u8>> = None;
+            for y in y0..y1 {
+                let row = y * width;
+                let ty_off = (y - y0) * TILE;
+                for x in x0..x1 {
+                    let i = row + x;
+                    if after[i] != before[i] || keep(x, y) {
+                        let buf = tile.get_or_insert_with(|| vec![NONE; TILE * TILE]);
+                        buf[ty_off + (x - x0)] = after[i];
+                    }
+                }
             }
-        }
-    }
-    tiles.into_iter().map(|(k, t)| (k, Arc::new(t))).collect()
+            tile.map(|t| ((tx as u16, ty as u16), Arc::new(t)))
+        })
+        .collect()
 }
 
 #[cfg(test)]

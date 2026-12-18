@@ -2859,30 +2859,63 @@ pub fn run_generator(app: &mut App, id: u64) {
                 if !forest.user_presets.iter().any(|x| x.name == p.name) { forest.user_presets.push(p); }
             }
             let skip_surfaces: Vec<(usize, f32)> = forest.skip_surfaces.iter().filter_map(|(l, m)| Some((world.layer_index(l)?, *m))).collect();
-            let keep_out = (forest.avoid_roads.is_some() || forest.avoid_buildings.is_some()).then(|| {
-                let buildings = forest.avoid_buildings.map(|_| buildings_of(world, &db)).unwrap_or_default();
-                gen::KeepOut { roads: if forest.avoid_roads.is_some() { world.road_lines().into_iter().map(|r| r.line).collect() } else { Vec::new() }, road_margin: forest.avoid_roads.unwrap_or(0.0), buildings, building_margin: forest.avoid_buildings.unwrap_or(0.0) }
+            let keep_out_raw = (forest.avoid_roads.is_some() || forest.avoid_buildings.is_some()).then(|| {
+                let buildings = forest.avoid_buildings.map(|_| buildings_raw(world));
+                let roads = if forest.avoid_roads.is_some() { world.road_lines().into_iter().map(|r| r.line).collect() } else { Vec::new() };
+                (roads, forest.avoid_roads.unwrap_or(0.0), buildings, forest.avoid_buildings.unwrap_or(0.0))
             });
             let ground = forest.ground.clone();
             let species_layers = forest.project.species_layers.clone();
-            let req = gen::ForestRequest { project: forest.project, zones, areas, area_density: None, satellite, color_filter: forest.color_filter, edge_presets: forest.edge_presets, rings: forest.rings, marks: landmarks(world, [&forest.conditions]), conditions: forest.conditions, user_presets: forest.user_presets, skip_surfaces, keep_out };
+            let library = ground.enabled.then(|| app.library.clone());
+            let locked = app.ground_locked();
+            let start_rev = doc.history.revision;
+            let earlier = g.mask_modifier.filter(|m| world.mask_mods.position(*m).is_some());
+            if ground.enabled && !locked && earlier.is_some() {
+                lite.mask_mods = world.mask_mods.clone();
+            }
+            let mut req = gen::ForestRequest { project: forest.project, zones, areas, area_density: None, satellite, color_filter: forest.color_filter, edge_presets: forest.edge_presets, rings: forest.rings, marks: landmarks(world, [&forest.conditions]), conditions: forest.conditions, user_presets: forest.user_presets, skip_surfaces, keep_out: None };
             app.spawn(label, move |job| {
+                if let Some((roads, road_margin, buildings, building_margin)) = keep_out_raw {
+                    let buildings = buildings.map(|b| resolve_buildings(&b, &db)).unwrap_or_default();
+                    req.keep_out = Some(gen::KeepOut { roads, road_margin, buildings, building_margin });
+                }
                 let (objects, notes) = gen::generate_forest_layers(&mut lite, &assets, req, layer_shapes, &layers, job)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
+                // The ground under the trees, computed in the background so finishing does not freeze the UI.
+                let ground_out = if let Some(lib) = library {
+                    let stamps = crate::maskmods::forest_stamps(&lite, &lib, &models, &objects, &ground, &species_layers);
+                    if stamps.is_empty() {
+                        Some(None)
+                    } else {
+                        job.stage("Painting ground under trees");
+                        let mut tiles = dz_core::maskmod::stamp_tiles(&stamps, &ground.stamp, lite.mask.width, lite.mask.height, lite.meta.size_m());
+                        let dropped = if !locked {
+                            if let Some(m) = earlier {
+                                lite.mask_remove(m);
+                                lite.mask_mods = Default::default();
+                            }
+                            Some(dz_core::maskmod::keep_tile_limit(&lite, &mut tiles))
+                        } else {
+                            None
+                        };
+                        Some(Some((tiles, dropped)))
+                    }
+                } else {
+                    None
+                };
                 Ok(Box::new(move |a: &mut App| {
-                    // The ground under the trees, as the generator's own mask modifier.
-                    let stamps = a.doc.as_ref().filter(|_| ground.enabled).map(|d| crate::maskmods::forest_stamps(&d.world, &a.library, &models, &objects, &ground, &species_layers));
+                    let same_mask = a.doc.as_ref().is_some_and(|d| d.history.revision == start_rev);
                     let name = a.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).map(|g| g.name.clone()).unwrap_or_default();
                     store_generated(a, id, models, objects);
-                    match stamps {
-                        Some(stamps) if !stamps.is_empty() => {
-                            let tiles = a.doc.as_ref().map(|d| dz_core::maskmod::stamp_tiles(&stamps, &ground.stamp, d.world.mask.width, d.world.mask.height, d.world.meta.size_m())).unwrap_or_default();
+                    match ground_out {
+                        Some(Some((tiles, dropped))) => {
                             // The trees and their ground are one step to undo, when the ground got any pixels.
-                            if crate::maskmods::store(a, Some(id), dz_core::maskmod::MaskKind::Forest, name.clone(), tiles).is_some() {
+                            if crate::maskmods::store_checked(a, Some(id), dz_core::maskmod::MaskKind::Forest, name.clone(), tiles, same_mask.then_some(dropped).flatten()).is_some() {
                                 if let Some(d) = a.doc.as_mut() { d.history.group_last(2, name); }
                             }
                         }
-                        Some(_) => a.warn(t("The forest has no surface to paint under its trees: choose one in the generator")),
+                        Some(None) => a.warn(t("The forest has no surface to paint under its trees: choose one in the generator")),
                         None => {
                             // Painting was switched off: the ground of an earlier run goes.
                             if let Some(m) = a.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).and_then(|g| g.mask_modifier) {
@@ -2921,6 +2954,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 // The yards get their surface, as the generator's mask modifier.
                 let yards = lite.layer_index(&rule.yard_surface).filter(|_| !rule.yard_surface.is_empty()).map(|l| dz_core::landscape::polygons_mask(&lite, &s.yards, l as u8));
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     let ids = store_generated(a, id, models, s.objects);
                     let pads: Vec<u32> = s.pads.iter().map(|(i, _, _)| ids[*i]).collect();
@@ -2946,6 +2980,7 @@ pub fn run_generator(app: &mut App, id: u64) {
             app.spawn(label, move |_| {
                 let objects = gen::fences_along(&mut lite, &db, &lines, &f);
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| { store_generated(a, id, models, objects); }) as Finish)
             });
         }
@@ -2954,6 +2989,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 let mut objects = Vec::new();
                 for l in &lines { objects.extend(gen::power_objects(&mut lite, &db, &assets, l, &f)?); }
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| { store_generated(a, id, models, objects); }) as Finish)
             });
         }
@@ -2963,6 +2999,7 @@ pub fn run_generator(app: &mut App, id: u64) {
             app.spawn(label, move |job| {
                 let objects = dz_core::modules::area_objects(&mut lite, &g, index.as_ref(), bounds, job)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| { store_generated(a, id, models, objects); }) as Finish)
             });
         }
@@ -2971,6 +3008,7 @@ pub fn run_generator(app: &mut App, id: u64) {
             app.spawn(label, move |job| {
                 let objects = dz_core::modules::line_objects(&mut lite, &g, &lines, job)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| { store_generated(a, id, models, objects); }) as Finish)
             });
         }
@@ -2989,6 +3027,7 @@ pub fn run_generator(app: &mut App, id: u64) {
             app.spawn(label, move |job| {
                 let objects = gen::scatter(&mut lite, &rule, index.as_ref(), bounds, &marks, job)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| { store_generated(a, id, models, objects); }) as Finish)
             });
         }
@@ -3067,7 +3106,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 }) as Finish)
             });
         }
-        GeneratorKind::Remove(r) => remove_objects(app, id, &r, polygons, lines),
+        GeneratorKind::Remove(r) => run_remove(app, id, label, r, polygons, lines),
         GeneratorKind::Pond(p) => {
             if polygons.is_empty() {
                 app.warn(t("This generator needs a polygon"));
@@ -3128,6 +3167,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 let data = dz_core::landscape::coast_mask(&lite, &g, &maps, area.as_ref());
                 let objects = if g.density > 0.0 { dz_core::landscape::coast_objects(&mut lite, &g, &maps, area.as_ref(), job)? } else { Vec::new() };
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                     store_mask(a, id, &label, data);
@@ -3145,6 +3185,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 let objects = dz_core::landscape::cliff_objects(&mut lite, &g, area.as_ref(), bounds, job)?;
                 let data = dz_core::landscape::cliff_mask(&lite, &g, area.as_ref());
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                     store_mask(a, id, &label, data);
@@ -3181,6 +3222,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 job.check()?;
                 let objects = dz_core::landscape::field_objects(&mut lite, &g, &fields)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                     let made = a.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).map(|g| (g.mask_modifier, g.sat_modifier));
@@ -3325,6 +3367,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 let data = dz_core::landscape::roadside_mask(&lite, &g, &lines);
                 let objects = dz_core::landscape::roadside_objects(&mut lite, &db, &g, &lines, &roads)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                     store_mask(a, id, &label, data);
@@ -3342,6 +3385,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 let mask = dz_core::landscape::orchard_mask(&lite, &g, &rings);
                 let objects = dz_core::landscape::orchard_objects(&mut lite, &g, &rings)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                     if let Some(data) = mask {
@@ -3361,6 +3405,7 @@ pub fn run_generator(app: &mut App, id: u64) {
             app.spawn(label.clone(), move |_| {
                 let objects = dz_core::landscape::tree_alley_objects(&mut lite, &g, &lines, &roads)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                 }) as Finish)
@@ -3382,6 +3427,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 let data = dz_core::landscape::wetland_mask(&lite, &g, &maps, index.as_ref());
                 let objects = dz_core::landscape::wetland_objects(&mut lite, &g, &maps, index.as_ref(), bounds, job)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                     store_mask(a, id, &label, data);
@@ -3397,6 +3443,7 @@ pub fn run_generator(app: &mut App, id: u64) {
             app.spawn(label.clone(), move |job| {
                 let objects = dz_core::dressing::roadblock_objects(&mut lite, &g, &lines, job)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                 }) as Finish)
@@ -3414,6 +3461,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 let mask = dz_core::landscape::grid_area_mask(&lite, &g, &rings);
                 let objects = dz_core::landscape::grid_area_objects(&mut lite, &g, &rings)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                     if let Some(data) = mask {
@@ -3429,6 +3477,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 let data = dz_core::landscape::trench_mask(&lite, &lines, &g);
                 let objects = dz_core::landscape::trench_objects(&mut lite, &lines, &g)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                     store_mask(a, id, &label, data);
@@ -3449,6 +3498,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 let data = dz_core::landscape::trail_mask(&lite, &lines, &g);
                 let objects = dz_core::landscape::trail_objects(&mut lite, &lines, &g)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                     store_mask(a, id, &label, data);
@@ -3491,6 +3541,7 @@ pub fn run_generator(app: &mut App, id: u64) {
             app.spawn(label.clone(), move |_| {
                 let objects = dz_core::landscape::bend_line_objects(&mut lite, &db, &g, &lines, &roads)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                 }) as Finish)
@@ -3532,6 +3583,7 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
             app.spawn(label, move |job| {
                 let objects = dz_core::dressing::wreck_objects(&mut lite, &db, &g, &work, job)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 let empty_zone = work.zone.is_some() && objects.is_empty();
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
@@ -3544,18 +3596,28 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
                 *s = s.resolved(&presets);
             }
             let (area, _) = area_bounds(&polygons, world.meta.size_m());
-            let buildings = dz_core::dressing::buildings(world, &db, area.as_ref());
-            if buildings.is_empty() {
-                app.warn(t("There are no buildings here to dress"));
-                return;
-            }
+            // Copy only structure candidates into `lite` so `db.get` (disk I/O) runs off the UI thread.
+            let mut candidates_world = world.lite_land();
+            let struct_objs: Vec<Obj> = world.objects.iter()
+                .filter(|(_, o)| world.object_in_world(o) && dz_core::world::object_group(world.objects.model_path(o)) == Some(1))
+                .map(|(_, o)| *o)
+                .collect();
+            let count = struct_objs.len();
+            candidates_world.objects.insert_many(struct_objs, count);
             // What stands already, besides trees and what this generator made last time.
             let own: std::collections::HashSet<u32> = world.generators.iter().find(|x| x.id == id).map(|x| x.objects.iter().copied().collect()).unwrap_or_default();
             let taken: Vec<[f32; 2]> = world.objects.iter().filter(|(i, o)| !own.contains(i) && dz_core::world::object_group(world.objects.model_path(o)) != Some(0)).map(|(_, o)| [o.x, o.z]).collect();
             let roads = roads_of(world, dz_core::landscape::Follow::All);
             app.spawn(label, move |job| {
+                let buildings = dz_core::dressing::buildings(&candidates_world, &db, area.as_ref());
+                if buildings.is_empty() {
+                    return Ok(Box::new(move |a: &mut App| {
+                        a.warn(t("There are no buildings here to dress"));
+                    }) as Finish);
+                }
                 let objects = dz_core::dressing::dress_objects(&mut lite, &db, &g, &buildings, &taken, &roads, job)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| { store_generated(a, id, models, objects); }) as Finish)
             });
         }
@@ -3566,17 +3628,19 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
                 return;
             }
             let (area, _) = area_bounds(&polygons, world.meta.size_m());
-            let buildings = dz_core::snow::buildings(world, &db, &g, area.as_ref());
-            if buildings.is_empty() {
-                app.warn(t("There is nothing here to cover with snow"));
-                return;
-            }
             // The snow needs to know what stands over what, so it gets all the objects.
             lite.objects = world.objects.clone();
             lite.pictures = world.pictures.clone();
             app.spawn(label, move |job| {
+                let buildings = dz_core::snow::buildings(&lite, &db, &g, area.as_ref());
+                if buildings.is_empty() {
+                    return Ok(Box::new(move |a: &mut App| {
+                        a.warn(t("There is nothing here to cover with snow"));
+                    }) as Finish);
+                }
                 let objects = dz_core::snow::snow_objects(&mut lite, &db, &g, &buildings, &root, job)?;
                 let models = model_list(&lite);
+                prewarm_models(&db, &models);
                 let none = objects.is_empty();
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
@@ -3588,15 +3652,40 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
     }
 }
 
-/// The ground buildings take up, for what keeps away from them: (x, z, yaw, half x, half z).
-fn buildings_of(w: &World, db: &dz_core::model_info::ModelDb) -> Vec<[f32; 5]> {
-    w.objects.iter().filter_map(|(_, o)| {
-        let path = w.objects.model_path(o);
-        if !path.contains("\\structures") || path.contains("\\roads\\") || path.contains("\\walls\\") || path.contains("\\rail\\") { return None; }
-        let info = db.get(path);
-        let (hx, hz) = if info.known { info.footprint() } else { (4.0, 4.0) };
-        Some([o.x, o.z, o.yaw, hx * o.scale, hz * o.scale])
+/// Raw structure placements collected on the UI thread without touching disk (`ModelDb`).
+type RawBuildings = (Vec<String>, Vec<(f32, f32, f32, f32, u32)>);
+
+fn buildings_raw(w: &World) -> RawBuildings {
+    let models = model_list(w);
+    let is_building: Vec<bool> = models.iter().map(|path| {
+        path.contains("\\structures") && !path.contains("\\roads\\") && !path.contains("\\walls\\") && !path.contains("\\rail\\")
+    }).collect();
+    let placed = w.objects.iter().filter_map(|(_, o)| {
+        if !is_building.get(o.model as usize).copied().unwrap_or(false) { return None; }
+        Some((o.x, o.z, o.yaw, o.scale, o.model))
+    }).collect();
+    (models, placed)
+}
+
+/// Resolves raw structure placements to `(x, z, yaw, half_x, half_z)` on a background thread.
+fn resolve_buildings(raw: &RawBuildings, db: &dz_core::model_info::ModelDb) -> Vec<[f32; 5]> {
+    let (models, placed) = raw;
+    let mut footprints: Vec<Option<(f32, f32)>> = vec![None; models.len()];
+    placed.iter().map(|&(x, z, yaw, scale, model)| {
+        let (hx, hz) = *footprints[model as usize].get_or_insert_with(|| {
+            let info = db.get(&models[model as usize]);
+            if info.known { info.footprint() } else { (4.0, 4.0) }
+        });
+        [x, z, yaw, hx * scale, hz * scale]
     }).collect()
+}
+
+/// Warms `ModelDb` on a background thread so `store_generated` and the next viewport frame
+/// do not stall on `.p3d` disk I/O on the UI thread.
+fn prewarm_models(db: &dz_core::model_info::ModelDb, models: &[String]) {
+    for m in models {
+        let _ = db.get(&ObjectStore::normalize_path(m));
+    }
 }
 
 /// What a generator changed in the mask becomes its mask modifier, replacing its earlier run.
@@ -3611,10 +3700,92 @@ fn store_mask(a: &mut App, id: u64, name: &str, data: Vec<u8>) {
     }
 }
 
-/// Takes objects off the map, after putting back what the last run took.
-fn remove_objects(app: &mut App, id: u64, r: &dz_core::library::RemoveGen, polygons: Vec<MapShape>, lines: Vec<Vec<[f32; 2]>>) {
-    let count = swap_objects(app, id, r, &polygons, &lines);
-    app.info(tf("{0} objects removed", &[&count.to_string()]));
+/// Takes objects off the map in a background task, after putting back what the last run took.
+fn run_remove(app: &mut App, id: u64, label: String, r: dz_core::library::RemoveGen, polygons: Vec<MapShape>, lines: Vec<Vec<[f32; 2]>>) {
+    let Some(doc) = &app.doc else { return };
+    let w = &doc.world;
+    let Some(index) = w.generators.iter().position(|g| g.id == id) else { return };
+    let mut owned: std::collections::HashSet<u32> = w.generators.iter().flat_map(|g| g.objects.iter().copied()).collect();
+    owned.extend(w.routes.iter().flat_map(|rt| rt.objects.iter().copied()));
+    let candidates: Vec<(u32, (f32, f32, u32))> = w.objects.iter()
+        .filter(|(i, o)| !owned.contains(i) && o.flags & dz_core::objects::FLAG_LOCKED == 0)
+        .map(|(i, o)| (i, (o.x, o.z, o.model)))
+        .collect();
+    let models = model_list(w);
+    let saved_removed = w.generators[index].removed.clone();
+    let start_rev = doc.history.revision;
+    app.spawn(label, move |_| {
+        let area = (!polygons.is_empty()).then(|| dz_core::shapes::PolygonIndex::new(&ShapeLayer { name: String::new(), visible: true, shapes: polygons.clone() }));
+        let items: Vec<(f32, f32, u32)> = candidates.iter().map(|c| c.1).collect();
+        let hits = gen::remove_hits(&items, &models, &r, area.as_ref(), &lines);
+        let taken: Vec<u32> = candidates.into_iter().zip(hits).filter(|(_, hit)| *hit).map(|(c, _)| c.0).collect();
+        // Also check which previously removed objects would be taken again, so they stay removed.
+        let mut restored_models = Vec::new();
+        let mut known = std::collections::HashMap::<&str, u32>::new();
+        let restored_items: Vec<(f32, f32, u32)> = saved_removed.iter().map(|s| {
+            let o = s.object(0);
+            let m = *known.entry(s.model.as_str()).or_insert_with(|| {
+                restored_models.push(s.model.clone());
+                restored_models.len() as u32 - 1
+            });
+            (o.x, o.z, m)
+        }).collect();
+        let restored_hits = if restored_items.is_empty() {
+            Vec::new()
+        } else {
+            gen::remove_hits(&restored_items, &restored_models, &r, area.as_ref(), &lines)
+        };
+        Ok(Box::new(move |a: &mut App| {
+            let count = if a.doc.as_ref().is_some_and(|d| d.history.revision == start_rev) {
+                apply_precomputed_remove(a, id, taken, restored_hits)
+            } else {
+                swap_objects(a, id, &r, &polygons, &lines)
+            };
+            a.info(tf("{0} objects removed", &[&count.to_string()]));
+        }) as Finish)
+    });
+}
+
+/// Applies the precomputed result of a `Remove` generator on the UI thread using batch ops.
+fn apply_precomputed_remove(app: &mut App, id: u64, taken: Vec<u32>, restored_hits: Vec<bool>) -> usize {
+    let Some(doc) = &mut app.doc else { return 0 };
+    let Some(index) = doc.world.generators.iter().position(|g| g.id == id) else { return 0 };
+    let name = doc.world.generators[index].name.clone();
+    let before = doc.world.generators.clone();
+    let world = &mut doc.world;
+    let prev = std::mem::take(&mut world.generators[index].removed);
+    let mut kept_removed = Vec::new();
+    let mut to_restore = Vec::new();
+    for (saved, hit) in prev.into_iter().zip(restored_hits.into_iter().chain(std::iter::repeat(false))) {
+        if hit {
+            kept_removed.push(saved);
+        } else {
+            let model = world.objects.intern(&saved.model);
+            to_restore.push(saved.object(model));
+        }
+    }
+    let restore_count = to_restore.len();
+    let restored = world.objects.insert_many(to_restore, restore_count);
+    let models = model_list(world);
+    let removed_now = world.objects.remove_many(&taken);
+    let mut change = Vec::with_capacity(restored.len() + removed_now.len());
+    for (new_id, o) in restored {
+        change.push((new_id, None, Some(o)));
+    }
+    for (old_id, o) in removed_now {
+        kept_removed.push(dz_core::library::RemovedObject::new(&models[o.model as usize], &o));
+        change.push((old_id, Some(o), None));
+    }
+    let count = kept_removed.len();
+    world.generators[index].removed = kept_removed;
+    doc.history.push(name.clone(), Change::Generators(before));
+    doc.history.push(name.clone(), Change::Objects(change));
+    doc.history.group_last(2, name);
+    doc.dirty.objects = true;
+    let doc = app.doc.as_ref().unwrap();
+    app.selection.retain(|i| doc.world.objects.get(*i).is_some());
+    app.selection_rev += 1;
+    count
 }
 
 /// The objects a generator may take off the map and `r` asks for: not those of other generators
@@ -3637,21 +3808,25 @@ fn swap_objects(app: &mut App, id: u64, r: &dz_core::library::RemoveGen, polygon
     let name = doc.world.generators[index].name.clone();
     let before = doc.world.generators.clone();
     let world = &mut doc.world;
-    let mut change = Vec::new();
-    let mut back = std::collections::HashSet::new();
-    for saved in std::mem::take(&mut world.generators[index].removed) {
+    let prev = std::mem::take(&mut world.generators[index].removed);
+    let to_restore: Vec<Obj> = prev.into_iter().map(|saved| {
         let model = world.objects.intern(&saved.model);
-        let o = saved.object(model);
-        let new = world.objects.insert(o);
+        saved.object(model)
+    }).collect();
+    let restore_count = to_restore.len();
+    let restored = world.objects.insert_many(to_restore, restore_count);
+    let mut change = Vec::with_capacity(restored.len());
+    let mut back = std::collections::HashSet::with_capacity(restored.len());
+    for (new, o) in restored {
         back.insert(new);
         change.push((new, None, Some(o)));
     }
     let taken = removable(world, r, polygons, lines);
     let models = model_list(world);
-    let mut removed = Vec::new();
+    let removed_now = world.objects.remove_many(&taken);
+    let mut removed = Vec::with_capacity(removed_now.len());
     let mut again = std::collections::HashSet::new();
-    for i in taken {
-        let Some(o) = world.objects.remove(i) else { continue };
+    for (i, o) in removed_now {
         removed.push(dz_core::library::RemovedObject::new(&models[o.model as usize], &o));
         // Back and away again in one run is no change at all.
         if back.remove(&i) { again.insert(i); } else { change.push((i, Some(o), None)); }
@@ -3777,27 +3952,39 @@ fn store_generated(app: &mut App, id: u64, models: Vec<String>, objects: Vec<Obj
     let before = doc.world.generators.clone();
     let old = doc.world.generators[index].objects.clone();
     let layer = old.first().and_then(|i| doc.world.objects.get(*i)).map(|o| o.layer()).unwrap_or_else(|| doc.world.target_layer());
-    let mut change = Vec::with_capacity(old.len() + objects.len());
-    for i in &old {
-        if let Some(o) = doc.world.objects.remove(*i) { change.push((*i, Some(o), None)); }
-    }
+    let removed = doc.world.objects.remove_many(&old);
     let map: Vec<u32> = models.iter().map(|m| doc.world.objects.intern(m)).collect();
-    let mut ids = Vec::with_capacity(objects.len());
-    for mut o in objects {
-        if o.flags & dz_core::objects::FLAG_ABSOLUTE == 0 { o.elevation -= rest[o.model as usize] * o.scale; }
-        o.model = map[o.model as usize];
-        o.set_layer(layer);
-        let new = doc.world.objects.insert(o);
+    let count = objects.len();
+    let added = doc.world.objects.insert_many(
+        objects.into_iter().map(|mut o| {
+            if o.flags & dz_core::objects::FLAG_ABSOLUTE == 0 { o.elevation -= rest[o.model as usize] * o.scale; }
+            o.model = map[o.model as usize];
+            o.set_layer(layer);
+            o
+        }),
+        count,
+    );
+    let mut change = Vec::with_capacity(removed.len() + added.len());
+    for (i, o) in removed {
+        change.push((i, Some(o), None));
+    }
+    let mut ids = Vec::with_capacity(added.len());
+    for (new, o) in added {
         change.push((new, None, Some(o)));
         ids.push(new);
     }
     doc.world.generators[index].objects = ids.clone();
     let label = doc.world.generators[index].name.clone();
     let mut group = vec![Change::Objects(change), Change::Generators(before)];
-    let had_pads = doc.world.modifiers.iter().any(|m| m.attached.is_some_and(|a| old.contains(&a)));
+    let old_set: std::collections::HashSet<u32> = if doc.world.modifiers.iter().any(|m| m.attached.is_some()) {
+        old.iter().copied().collect()
+    } else {
+        std::collections::HashSet::new()
+    };
+    let had_pads = !old_set.is_empty() && doc.world.modifiers.iter().any(|m| m.attached.is_some_and(|a| old_set.contains(&a)));
     if had_pads {
         let modifiers = doc.world.modifiers.clone();
-        doc.world.modifiers.retain(|m| !m.attached.is_some_and(|a| old.contains(&a)));
+        doc.world.modifiers.retain(|m| !m.attached.is_some_and(|a| old_set.contains(&a)));
         doc.world.recompose(None);
         group.push(Change::Modifiers(modifiers));
     }
