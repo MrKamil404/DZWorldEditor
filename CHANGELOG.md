@@ -6,6 +6,10 @@
 
 - **Large projects open much faster, without freezing the window, and use less memory.** Model metadata (`.p3d` bounds, placement and land contact) is now preloaded in parallel off the UI thread and cached on disk between editor starts instead of reading thousands of `.p3d` files one by one on the first frame. High-resolution satellite images (`satellite.rgb` above 4096 px) open immediately using a cached 4096×4096 preview (`satellite.preview`) while the full image and modifier layers (`mask.mods`, `satellite.mods`) stream in the background after the map is already on screen, without buffering a second copy in memory. Mission `areaflags.map` is loaded only when needed, and terrain LOD, mask and satellite textures are prepared off the UI thread.
 
+### Fixed
+
+- **Spline control points can be moved after editing a curve handle.** Dragging a Bezier curve handle could leave the handle drag active after release, so later attempts to move a point or use the gizmo kept changing that curve handle instead. Re-entering edit mode did not clear it. The drag state is now reset when the edit finishes, when a new point, gizmo or edge drag starts, and when opening another world.
+
 ## 0.9.0
 
 ### New

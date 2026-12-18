@@ -2334,6 +2334,9 @@ impl App {
         self.shape.points.clear();
         self.shape.draw_heights.clear();
         self.shape.gizmo_drag = None;
+        self.shape.handle_drag = None;
+        self.shape.move_from = None;
+        self.shape.drag_before = None;
         self.line.selected_route = None;
         self.line.selected_point = None;
         self.line.point_drag = None;

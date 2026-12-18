@@ -2490,6 +2490,9 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
     let settled = !ui.ctx().input(|i| i.pointer.any_down()) && !ui.ctx().wants_keyboard_input() && app.shape.boxing.is_none();
     if settled {
         if let Some(before) = app.shape.drag_before.take() {
+            app.shape.move_from = None;
+            app.shape.gizmo_drag = None;
+            app.shape.handle_drag = None;
             app.doc.as_mut().unwrap().history.push(t("Edit shape"), dz_core::edit::Change::Shapes(before));
         }
     }

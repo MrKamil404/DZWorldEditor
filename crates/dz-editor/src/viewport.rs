@@ -4129,6 +4129,7 @@ fn shapes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &V
                         whole,
                         pivot,
                     });
+                    app.shape.handle_drag = None;
                     app.shape.move_from = None;
                     app.shape.drag_before = Some(world.shape_layers.clone());
                 }
@@ -4147,6 +4148,7 @@ fn shapes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &V
                     app.shape.vertices.insert(i);
                 }
                 app.shape.gizmo_drag = None;
+                app.shape.handle_drag = None;
                 app.shape.move_from = ground.map(|g| [g[0], g[2]]);
                 app.shape.drag_before = Some(world.shape_layers.clone());
             }
@@ -4160,6 +4162,7 @@ fn shapes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &V
                     app.shape.vertices.clear();
                     app.shape.vertices.insert(a + 1);
                     app.shape.gizmo_drag = None;
+                    app.shape.handle_drag = None;
                     app.shape.move_from = Some(at);
                     app.shape.drag_before = Some(before);
                 }
