@@ -4,7 +4,9 @@
 
 ![A church selected: its model, position, rotation and layer in the Details, and the objects of the map in the Outliner](screenshots/select-object.jpg)
 
-Click selects an object, a drag selects with a box or a lasso. Shift or Ctrl with a click turns one
+Click selects an object, a drag selects with a box, a lasso or a brush (**Drag selects**). The brush
+selects every object it passes over while the button is held; its radius is under the buttons, and
+the brush keys ([ and ]) change it too. Shift or Ctrl with a click turns one
 object on or off. Shift+Alt with a drag adds what the box or lasso holds (with nothing selected yet,
 Shift alone does too), and Ctrl with a drag takes it out of the selection (the box turns red). W, E, R and T switch the
 gizmo between move, rotate, scale and copy in a row, L between world and local axes. With objects selected, a drag

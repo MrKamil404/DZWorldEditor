@@ -77,9 +77,9 @@ You need Windows 10 or 11 and a graphics card with Vulkan and up-to-date drivers
 
 | Key | Tab | What it does |
 | --- | --- | --- |
-| 1 | Select | Select objects (box or lasso), W/E/R/T gizmo, rows of walls and fences, terrain modifier under the selection, prefabs |
+| 1 | Select | Select objects (box, lasso or brush), W/E/R/T gizmo, rows of walls and fences, terrain modifier under the selection, prefabs |
 | 2 | Sculpt | Raise, lower, smooth, flatten, noise, ramp, set height, rain and landslide erosion, terrain holes and terrain stamps; Ctrl inverts, Shift smooths |
-| 3 | Paint | Paint mask surfaces, with layers from `P:\dz\surfaces*`; surfaces from the satellite; the map's own surfaces and layer materials |
+| 3 | Paint | Paint mask surfaces, with layers from `P:\dz\surfaces*`; an object eraser brush (Shift+Delete); surfaces from the satellite; the map's own surfaces and layer materials |
 | 4 | Place | Click, paint a zone with a brush, or drag a model from the library |
 | 5 | Forest | Paint forests from forest presets, with max slope, size, a forest edge and rings behind it; the forest generators of the map |
 | 6 | Roads | Roads, railways and objects along a line, by points, live or piece by piece; generated roads (experimental) |

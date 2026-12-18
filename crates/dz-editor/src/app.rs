@@ -230,6 +230,36 @@ pub struct PaintSettings {
     pub into_modifier: bool,
     /// The modifier the strokes go into; a new one when it is gone.
     pub target: Option<u32>,
+    /// The object eraser of the Paint tab.
+    pub eraser: ObjectEraser,
+}
+
+/// A brush that takes objects off the map. It lives in the Paint tab; while it is on, the
+/// button erases objects in place of painting surfaces.
+#[derive(Clone, Debug)]
+pub struct ObjectEraser {
+    pub on: bool,
+    /// The radius of the brush, in metres.
+    pub radius: f32,
+    /// The share of the objects under the brush that are taken away, 1 being all of them.
+    /// Each object is weighed once a stroke, so a lower share thins the objects out.
+    pub share: f32,
+    /// Only objects of the model the stroke began on are taken away.
+    pub same_model: bool,
+    /// Objects of roads and generators stay.
+    pub keep_owned: bool,
+    /// Objects already weighed in this stroke.
+    pub seen: std::collections::HashSet<u32>,
+    /// The model the stroke takes away, with `same_model`.
+    pub model: Option<u32>,
+    /// Objects that belong to a road or a generator, gathered when the stroke begins.
+    pub owned: Option<std::collections::HashSet<u32>>,
+}
+
+impl Default for ObjectEraser {
+    fn default() -> Self {
+        Self { on: false, radius: 10.0, share: 1.0, same_model: false, keep_owned: true, seen: Default::default(), model: None, owned: None }
+    }
 }
 
 /// A stroke of the surface brush that goes into a mask modifier.
@@ -703,6 +733,8 @@ pub struct App {
     pub box_select: Option<(egui::Pos2, egui::Pos2, crate::viewport::BoxOp)>,
     /// The outline drawn so far while selecting with the lasso, in screen points.
     pub lasso_points: Vec<egui::Pos2>,
+    /// The selection brush has been dragged in this press (a click picks as a box does).
+    pub brush_select_moved: bool,
     /// The modifier keys held this frame.
     pub modifiers_now: egui::Modifiers,
     /// The ground under the cursor in a view, last frame.
@@ -879,7 +911,7 @@ impl App {
         }
         let thumbs = Thumbnails::new(db.clone(), thumb_dir, ctx.clone());
         let surfaces = models::scan_surfaces(&root);
-        let camera_speed = settings.camera_speed;
+        let camera_speed = if settings.camera_speed.is_finite() { settings.camera_speed.clamp(1.0, 4000.0) } else { 60.0 };
         let surface_catalog = Arc::new(dz_core::surfaces::SurfaceCatalog::load(&root));
         let step_sounds: Arc<std::sync::OnceLock<dz_core::surfaces::StepSounds>> = Default::default();
         {
@@ -896,14 +928,14 @@ impl App {
             show_land_grid: false, show_tile_grid: false, show_contours: false, synthetic_modifiers: Default::default(), view_hovered: false, view_hovered_last: false, brushes: crate::brushes::load_all(), contour_interval: 10.0, camera_under: false, select_whole: true, whole: None, road_guard: (u64::MAX, 0), hole_tool: false, hole_radius: 2.0, hole_before: None, holes_seen: 0, ground_parts: Default::default(), bottom: BottomTab::Content,
             sculpt: SculptSettings { tool: SculptTool::Raise, radius: 60.0, falloff: 0.6, strength: 10.0, shape: Default::default(), noise: 0.0, picture: None, spray: false, spray_density: 0.08, height: None, erode: 0.3, deposit: 0.3, talus: 35.0, resize_size: 2048, resize_smooth: true, resize_confirm: false },
             ground: Default::default(),
-            paint: PaintSettings { layer: 0, radius: 15.0, scatter: 0.3, shape: Default::default(), picture: None, spray: false, spray_density: 0.08, only_on: None, conditions: Default::default(), picking: false, into_modifier: true, target: None },
+            paint: PaintSettings { layer: 0, radius: 15.0, scatter: 0.3, shape: Default::default(), picture: None, spray: false, spray_density: 0.08, only_on: None, conditions: Default::default(), picking: false, into_modifier: true, target: None, eraser: Default::default() },
             place: PlaceSettings { model: None, random_yaw: true, scale_min: 1.0, scale_max: 1.0, align: false, brush: false, brush_radius: 20.0, brush_spacing: 4.0, brush_density: 2.0, brush_avoid: false, preset: None, prefab: None, pool: Vec::new(), auto_pad: false, pad_falloff: 8.0, pad_margin: 1.0, pad_follow: false, snap_surface: false, yaw: 0.0, turned: false, brush_max_slope: 90.0 }, forest_tool: Default::default(),
             line: LineSettings { points: Vec::new(), action: LineAction::Road, family: "asf2".into(), grade: true, fence_model: String::new(), fence_spacing: 4.0, route: true, routing: Default::default(), rail_routing: dayz_road_tool::document::RoutingSettings::rail(), grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), extend: None, extend_only: true, selected_route: None, selected_point: None, point_drag: None, typed: None, forbidden: None, draw: Default::default(), crossroad_model: String::new(), crossroad_armed: false, roundabout_diameter: 40.0, roundabout_armed: false, roundabout: None, live_keep: true }, live: Default::default(), road_parts: Default::default(), net: Default::default(),
             stroke: None, mask_stroke: None, mask_mod_stroke: None,
             camera: Camera { pos: [0.0, 300.0, 0.0], yaw: 0.8, pitch: -0.4, fov: settings.fov.clamp(20.0, 120.0).to_radians(), speed: camera_speed },
             top_center: [0.0, 0.0], top_mpp: 8.0, view3: Default::default(), view2: Default::default(), view_mini: Default::default(), road_joins: Default::default(),
             impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), mask_tool: Default::default(), applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
-            selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], detached: false,
+            selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), brush_select_moved: false, modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(),
             last_autosave: Instant::now(), saved_at: None, pending_save: None, save_job: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
             settings,

@@ -16,6 +16,12 @@ their footprint. With the **Geometry** patch shape, **Only what is above the gro
 parts of each object above the terrain, so a rock sunk half into the ground paints round what shows
 of it, as baking into the satellite does. The lists of surfaces show the texture of each and have a search field.
 
+**Object eraser** takes objects off the map with a brush. **Erase objects** (or Shift+Delete from any
+tab) turns it on, and while it is on the button erases objects in place of painting. **Share taken
+away** below 100 % thins the objects out, **Only the model under the brush** takes away only the
+model the stroke began on, and **Keep objects of roads and generators** leaves what they made. A
+stroke is one step of Undo.
+
 The game knows a surface by its texture, not by the name of the layer. So the generators, the forests
 and **Surface under objects** find a layer by its texture first, then by its material, then by its
 name: a renamed layer still works, and a surface chosen under a model in the asset browser fits every

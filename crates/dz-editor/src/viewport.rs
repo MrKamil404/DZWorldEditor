@@ -1718,13 +1718,64 @@ fn finish_place_stroke(app: &mut App) {
     // The next stroke paints a zone of its own.
     app.place_zone.clear();
     app.place_carry = 0.0;
+    finish_object_stroke(app, t("Place object"));
+}
+
+/// Puts the objects added or taken away by a brush stroke into the history as one step.
+fn finish_object_stroke(app: &mut App, label: String) {
+    let e = &mut app.paint.eraser;
+    e.seen.clear();
+    (e.model, e.owned) = (None, None);
     if app.place_stroke.is_empty() {
         return;
     }
     let change = std::mem::take(&mut app.place_stroke);
     if let Some(doc) = &mut app.doc {
-        doc.history.push(t("Place object"), Change::Objects(change));
+        doc.history.push(label, Change::Objects(change));
         doc.dirty.objects = true;
+    }
+}
+
+/// One step of the object eraser at (x, z). `start` is the first step of a stroke: the
+/// objects of roads and generators and, when asked, the model to take away are found then.
+fn erase_objects(app: &mut App, x: f32, z: f32, start: bool) {
+    let Some(doc) = &mut app.doc else { return };
+    let e = &mut app.paint.eraser;
+    let radius = e.radius;
+    if start || (e.keep_owned && e.owned.is_none()) {
+        e.owned = e.keep_owned.then(|| {
+            let w = &doc.world;
+            w.generators.iter().flat_map(|g| g.objects.iter()).chain(w.routes.iter().flat_map(|r| r.objects.iter())).copied().collect()
+        });
+    }
+    let world = &doc.world;
+    let mut near = Vec::new();
+    world.objects.for_each_in(x - radius, z - radius, x + radius, z + radius, |id, o| {
+        let d = (o.x - x).powi(2) + (o.z - z).powi(2);
+        if d <= radius * radius && world.object_interactive(o) && !app.hidden_objects.contains(&id) && e.owned.as_ref().is_none_or(|s| !s.contains(&id)) {
+            near.push((d, id, o.model));
+        }
+    });
+    if e.same_model && e.model.is_none() {
+        // The model nearest the middle of the brush is the one the stroke takes away.
+        e.model = near.iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|n| n.2);
+    }
+    let mut gone = Vec::new();
+    for (_, id, model) in near {
+        if !e.seen.insert(id) || (e.same_model && e.model != Some(model)) {
+            continue;
+        }
+        // Each object is weighed once, by a number of its own, so a stroke thins out evenly.
+        let roll = (id.wrapping_mul(2654435761) ^ 0x9e37_79b9).wrapping_mul(0x85eb_ca6b) >> 8;
+        if (roll as f32 / (1u32 << 24) as f32) < e.share {
+            gone.push(id);
+        }
+    }
+    for id in gone {
+        app.selection.remove(&id);
+        if let Some(o) = doc.world.objects.remove(id) {
+            app.place_stroke.push((id, Some(o), None));
+        }
     }
 }
 
@@ -2741,6 +2792,16 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
                 }
             }
         }
+        Mode::Paint if app.paint.eraser.on => {
+            if primary_down && resp.contains_pointer() {
+                if let Some(h) = hit {
+                    erase_objects(app, h[0], h[2], pressed);
+                    ctx.request_repaint();
+                }
+            } else {
+                finish_object_stroke(app, t("Erase objects"));
+            }
+        }
         Mode::Landscape | Mode::Paint => {
             // The eyedropper: the tool's button, or a click with the pick modifier while painting.
             let pick = pick && app.mode == Mode::Paint;
@@ -2943,7 +3004,8 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
                 // adds what the box takes in, Ctrl takes it out, as a click with them does.
                 let op = if modifiers.ctrl || modifiers.command { BoxOp::Remove } else if modifiers.shift { BoxOp::Add } else { BoxOp::Replace };
                 app.box_select = Some((mouse, mouse, op));
-                app.lasso_points = if app.settings.lasso { vec![mouse] } else { Vec::new() };
+                app.lasso_points = if app.settings.lasso && !app.settings.select_brush { vec![mouse] } else { Vec::new() };
+                app.brush_select_moved = false;
             }
             let whole = app.whole.is_some();
             if let Some(d) = app.drag.as_mut().filter(|d| d.handle == Handle::Spin && !whole) {
@@ -2968,6 +3030,11 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
                 } else if let Some((at, add)) = end_object_drag(app) {
                     finish_selection(app, v, at, at, add);
                 }
+                return;
+            }
+            if app.settings.select_brush && app.box_select.is_some() {
+                brush_select(app, v, mouse, hit, primary_down);
+                ctx.request_repaint();
                 return;
             }
             if let Some(sel) = &mut app.box_select {
@@ -3026,6 +3093,49 @@ fn inside_outline(outline: &[Pos2], p: Pos2) -> bool {
         j = i;
     }
     inside
+}
+
+/// One frame of a drag with the selection brush: what the brush passes over is selected, or
+/// taken out with Ctrl. A press that does not move picks as a click with the box does.
+fn brush_select(app: &mut App, v: &View, mouse: Pos2, hit: Option<V3>, primary_down: bool) {
+    let Some((a, _, op)) = app.box_select else { return };
+    app.box_select = Some((a, mouse, op));
+    if !app.brush_select_moved && (mouse - a).length() >= 4.0 {
+        app.brush_select_moved = true;
+        app.leave_browser();
+        if op == BoxOp::Replace {
+            app.selection.clear();
+            app.selected_modifier = None;
+            app.selected_generator = None;
+            app.whole = None;
+        }
+    }
+    if app.brush_select_moved {
+        if let (Some(h), Some(doc)) = (hit, &app.doc) {
+            let (world, r) = (&doc.world, app.settings.select_brush_radius);
+            let mut found = Vec::new();
+            world.objects.for_each_in(h[0] - r, h[2] - r, h[0] + r, h[2] + r, |id, o| {
+                if (o.x - h[0]).powi(2) + (o.z - h[2]).powi(2) <= r * r && world.object_interactive(o) && !app.hidden_objects.contains(&id) {
+                    found.push(id);
+                }
+            });
+            let before = app.selection.len();
+            if op == BoxOp::Remove {
+                for id in found { app.selection.remove(&id); }
+            } else {
+                app.selection.extend(found);
+            }
+            if app.selection.len() != before {
+                app.selection_rev += 1;
+            }
+        }
+    }
+    if !primary_down {
+        app.box_select = None;
+        if !std::mem::take(&mut app.brush_select_moved) {
+            finish_selection_in(app, v, a, a, op, None);
+        }
+    }
 }
 
 /// What a box or lasso does with the selection.
@@ -4730,7 +4840,7 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
             let mut pts = app.lasso_points.clone();
             pts.push(pts[0]);
             painter.add(egui::Shape::line(pts, Stroke::new(1.5_f32, line)));
-        } else if !app.settings.lasso {
+        } else if !app.settings.lasso && !app.settings.select_brush {
             let r = Rect::from_two_pos(a, b);
             painter.rect(r, 0.0, fill, Stroke::new(1.0_f32, line), egui::StrokeKind::Inside);
         }
@@ -4796,6 +4906,8 @@ fn brush_of(app: &App, hit: Option<V3>) -> Option<BrushView> {
     match app.mode {
         Mode::Landscape if app.hole_tool || app.ground_locked() => Some(BrushView { x: h[0], z: h[2], radius: app.hole_radius, falloff: 0.0, color: [1.0, 0.3, 0.3], shape: 1 }),
         Mode::Landscape => Some(BrushView { x: h[0], z: h[2], radius: app.sculpt.radius, falloff: if app.sculpt.picture.is_some() { 0.0 } else { app.sculpt.falloff }, color: [0.25, 0.65, 1.0], shape: if app.sculpt.picture.is_some() { 1 } else { app.sculpt.shape as i32 } }),
+        Mode::Paint if app.paint.eraser.on => Some(BrushView { x: h[0], z: h[2], radius: app.paint.eraser.radius, falloff: 0.0, color: [1.0, 0.3, 0.3], shape: 0 }),
+        Mode::Select if app.settings.select_brush => Some(BrushView { x: h[0], z: h[2], radius: app.settings.select_brush_radius, falloff: 0.0, color: [0.35, 0.7, 1.0], shape: 0 }),
         Mode::Paint => Some(BrushView { x: h[0], z: h[2], radius: app.paint.radius, falloff: 0.0, color: [1.0, 0.75, 0.2], shape: if app.paint.picture.is_some() { 1 } else { app.paint.shape as i32 } }),
         Mode::Place => {
             let has_item = app.place.model.is_some() || app.place.preset.is_some() || app.place.prefab.is_some();
@@ -4878,8 +4990,11 @@ fn view_header(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     if !top {
         child.checkbox(&mut app.wireframe, crate::icons::with(crate::icons::CUBE_TRANSPARENT, &t("Wireframe")));
         let mut speed = app.camera.speed;
-        child.add(crate::theme::ValueField::new(&mut speed, 1.0..=4000.0).logarithmic(true).suffix(" m/s").show_value(true).text(""));
-        app.camera.speed = speed;
+        if child.add(crate::theme::ValueField::new(&mut speed, 1.0..=4000.0).logarithmic(true).suffix(" m/s").show_value(true).text("")).changed() {
+            // The speed is kept in the settings too, so the next start opens with it.
+            app.camera.speed = speed;
+            app.settings.camera_speed = speed;
+        }
         lighting_menu(app, &mut child);
         show_menu(app, &mut child);
         camera_menu(app, &mut child);
@@ -6022,13 +6137,19 @@ pub enum ActiveBrush {
     Forest,
     Clone,
     Uplift,
+    /// The object eraser of the Paint tab.
+    Eraser,
+    /// The selection brush of the Select tab.
+    Select,
 }
 
 pub fn active_brush(app: &App) -> Option<ActiveBrush> {
     match app.mode {
         Mode::Landscape if app.hole_tool || app.ground_locked() => Some(ActiveBrush::Holes),
         Mode::Landscape => Some(ActiveBrush::Sculpt),
+        Mode::Paint if app.paint.eraser.on => Some(ActiveBrush::Eraser),
         Mode::Paint => Some(ActiveBrush::Paint),
+        Mode::Select if app.settings.select_brush => Some(ActiveBrush::Select),
         Mode::Place if app.place.brush => Some(ActiveBrush::Objects),
         Mode::Forest => Some(ActiveBrush::Forest),
         Mode::Satellite => Some(ActiveBrush::Clone),
@@ -6070,6 +6191,14 @@ pub fn adjust_brush(app: &mut App, size: f32, strength: f32, noise: f32) {
             b.radius = (b.radius * size).clamp(20.0, 5000.0);
             b.strength = (b.strength * strength).clamp(0.05, 1.0);
             b.softness = (b.softness - noise).clamp(0.0, 1.0);
+        }
+        Some(ActiveBrush::Eraser) => {
+            let e = &mut app.paint.eraser;
+            e.radius = (e.radius * size).clamp(0.5, 500.0);
+            e.share = (e.share * strength).clamp(0.02, 1.0);
+        }
+        Some(ActiveBrush::Select) => {
+            app.settings.select_brush_radius = (app.settings.select_brush_radius * size).clamp(0.5, 500.0);
         }
         None => {}
     }
@@ -6213,6 +6342,15 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
         if k(a) { app.gizmo = g; }
     }
     if k(Action::GizmoSpace) { app.gizmo_local = !app.gizmo_local; }
+    if k(Action::ObjectEraser) {
+        // The eraser lives in the Paint tab: the key goes there with it on, or turns it off.
+        let on = !(app.mode == Mode::Paint && app.paint.eraser.on);
+        if app.mode_enabled(Mode::Paint) {
+            if on { app.mode = Mode::Paint; }
+            app.paint.eraser.on = on;
+            app.info(if on { t("Object eraser on") } else { t("Object eraser off") });
+        }
+    }
     if k(Action::TogglePlaceOnSurface) { app.place.snap_surface = !app.place.snap_surface; }
     if k(Action::ToggleSnapFaces) {
         app.settings.snap_faces = !app.settings.snap_faces;
@@ -6947,6 +7085,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             }
         }
         "lassomode" => app.settings.lasso = arg == "1",
+        "brushselect" => app.settings.select_brush = arg == "1",
+        "eraser" => app.paint.eraser.on = arg == "1",
         "objpos" => {
             if let Some(d) = &app.doc {
                 eprintln!("OBJCOUNT {}", d.world.objects.len());
