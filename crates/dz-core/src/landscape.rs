@@ -224,7 +224,7 @@ pub struct CliffGen {
 impl Default for CliffGen {
     fn default() -> Self {
         let rocks = ["rock_monolith1", "rock_monolith2", "rock_monolith3", "rock_wallh1", "rock_wallh2", "rock_wallh3", "rock_spike1", "rock_apart1"].iter().map(|s| (format!("dz\\rocks\\{s}.p3d"), 1.0)).collect();
-        Self { objects: ObjectSet { models: rocks, scale_min: 0.6, scale_max: 1.3, align: true, ..Default::default() }, min_slope: 38.0, density: 12.0, min_distance: 9.0, sink: 0.3, surface: String::new(), seed: 1 }
+        Self { objects: ObjectSet { models: rocks, scale_min: 0.6, scale_max: 1.3, align: false, ..Default::default() }, min_slope: 38.0, density: 12.0, min_distance: 9.0, sink: 0.55, surface: String::new(), seed: 1 }
     }
 }
 
@@ -254,10 +254,20 @@ pub fn cliff_objects(w: &mut World, g: &CliffGen, area: Option<&PolygonIndex>, b
             let down = n[0].atan2(n[2]).to_degrees() + rng.gen_range(-25.0..25.0);
             let model = picker.model(&mut rng);
             let mut o = picker.object(w, &mut rng, model, x, z, Some(down));
+            // Cliff boulders and monoliths are modelled upright (with snow/strata on top): keep
+            // them mostly upright with only a gentle tilt instead of leaning 45° perpendicular to
+            // the slope.
             if g.objects.align {
-                (o.pitch, o.roll) = slope_angles(&w.height, x, z, o.yaw);
+                let (p, r) = slope_angles(&w.height, x, z, o.yaw);
+                o.pitch = (p * 0.2).clamp(-10.0, 10.0);
+                o.roll = (r * 0.2).clamp(-10.0, 10.0);
+            } else {
+                o.pitch = rng.gen_range(-4.0..4.0);
+                o.roll = rng.gen_range(-4.0..4.0);
             }
-            o.elevation = -g.sink * 3.0 * o.scale;
+            // Embed deeper on steeper slopes so the downhill side of wide rocks never floats.
+            let slope_tan = slope.to_radians().tan();
+            o.elevation = -g.sink * (2.5 + slope_tan * 4.5) * o.scale;
             out.push(o);
         }
     }

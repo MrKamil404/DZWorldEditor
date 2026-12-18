@@ -76,7 +76,7 @@ impl BiomeForest {
 }
 
 fn cliffs(folder: &str, models: &[&str], min_slope: f32, density: f32) -> Option<CliffGen> {
-    Some(CliffGen { objects: ObjectSet { models: models.iter().map(|m| (format!("dz\\{folder}\\{m}.p3d"), 1.0)).collect(), scale_min: 0.6, scale_max: 1.3, align: true, ..Default::default() }, min_slope, density, ..Default::default() })
+    Some(CliffGen { objects: ObjectSet { models: models.iter().map(|m| (format!("dz\\{folder}\\{m}.p3d"), 1.0)).collect(), scale_min: 0.6, scale_max: 1.3, align: false, ..Default::default() }, min_slope, density, sink: 0.55, ..Default::default() })
 }
 
 /// `density` stones a hectare.
