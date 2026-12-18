@@ -1609,7 +1609,7 @@ mod tests {
         w.meta.config.extra_file = "class CfgMods {};".into();
         let cfg = world_config_text(&w, None, false);
         assert!(cfg.contains("class ChernarusPlus: CAWorld") && cfg.contains("class Isle: ChernarusPlus"), "{cfg}");
-        assert!(cfg.contains("requiredAddons[]={\"DZ_Data\",\"DZ_Worlds_Chernarusplus\",\"MyMod_Data\"};"), "{cfg}");
+        assert!(cfg.contains("requiredAddons[]={\"DZ_Data\",\"DZ_Worlds_Chernarusplus_World\",\"MyMod_Data\"};"), "{cfg}");
         assert!(cfg.contains("description=\"The isle\"") && cfg.contains("hasOcean=0") && cfg.contains("centerPosition[]={100.0,200.0,"), "{cfg}");
         assert!(cfg.contains("stepX=50;") && cfg.contains("stepY=-5000;"), "{cfg}");
         assert!(cfg.contains("\t\tminTreesInForestSquare=10;\n\t\tclass Ambient {};\n\t};"), "{cfg}");

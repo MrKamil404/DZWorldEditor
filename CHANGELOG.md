@@ -41,6 +41,7 @@
 
 ### Fixed
 
+- **Maps built on Chernarus start again.** The game showed *Addon '..._world' requires addon 'DZ_Worlds_Chernarusplus'*: the map now asks for the addon the game really has, `DZ_Worlds_Chernarusplus_World`. Build the map again.
 - **Biomes keeps the forest floor under its trees.** Where several biomes meet, a tile could hold more surfaces than the game allows, and the forest floor went first, so many trees stood on grass and the satellite drew no forest under them. The floor under trees now stays, and a tree whose model has a surface chosen in the asset browser stands on that one.
 - **Gravel under the water of streams.** The bed of the streams of the Biomes generator was often grass, so tall grass stood out of the water. The bed and banks of water now come first when a tile holds too many surfaces, and the bank of one stretch of a river no longer paints over the bed of the next one at a bend.
 - **No patches of a biome cut along a tile.** A small patch of one biome in another, such as snow in a meadow, that would bring too many surfaces to a texture tile now goes to the biome round it, whole, instead of being cut off along the edge of the tile.
