@@ -101,6 +101,20 @@ pub enum BaseWorld {
 }
 
 impl BaseWorld {
+    /// Sakhal (Frostline DLC), kept as `Custom` so older editor versions still open the project.
+    pub fn sakhal() -> Self {
+        Self::Custom { class: "Sakhal".into(), addon: "DZ_Worlds_Sakhal".into() }
+    }
+    /// Nasdara (Takistan / Badlands DLC), kept as `Custom` so older editor versions still open the project.
+    pub fn nasdara() -> Self {
+        Self::Custom { class: "Nasdara".into(), addon: "DZ_Worlds_Nasdara".into() }
+    }
+    pub fn is_sakhal(&self) -> bool {
+        matches!(self, Self::Custom { class, addon } if class.eq_ignore_ascii_case("Sakhal") && addon.eq_ignore_ascii_case("DZ_Worlds_Sakhal"))
+    }
+    pub fn is_nasdara(&self) -> bool {
+        matches!(self, Self::Custom { class, addon } if class.eq_ignore_ascii_case("Nasdara") && addon.eq_ignore_ascii_case("DZ_Worlds_Nasdara"))
+    }
     pub fn class(&self) -> &str {
         match self {
             BaseWorld::Enoch => "Enoch",

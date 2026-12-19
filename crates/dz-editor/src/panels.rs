@@ -5644,21 +5644,43 @@ fn map_config_window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                     ui.weak(t("The name the game shows; empty takes the name of the project."));
                     row(ui, &t("Map ID"), |ui| { ui.text_edit_singleline(&mut m.map_id); });
                     row(ui, &t("Author"), |ui| { ui.text_edit_singleline(&mut m.author); });
-                    let kind = match &m.config.base { BaseWorld::Enoch => 0, BaseWorld::ChernarusPlus => 1, BaseWorld::Custom { .. } => 2 };
+                    let kind = match &m.config.base {
+                        BaseWorld::Enoch => 0,
+                        BaseWorld::ChernarusPlus => 1,
+                        b if b.is_sakhal() => 2,
+                        b if b.is_nasdara() => 3,
+                        BaseWorld::Custom { .. } => 4,
+                    };
                     let mut pick = kind;
                     row(ui, &t("Built on"), |ui| {
-                        egui::ComboBox::from_id_salt("cfg_base").selected_text(match kind { 0 => "Enoch (Livonia)".to_string(), 1 => "ChernarusPlus".to_string(), _ => t("Another world") }).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt("cfg_base").selected_text(match kind {
+                            0 => "Enoch (Livonia)".to_string(),
+                            1 => "ChernarusPlus".to_string(),
+                            2 => "Sakhal".to_string(),
+                            3 => "Nasdara (Takistan)".to_string(),
+                            _ => t("Another world"),
+                        }).show_ui(ui, |ui| {
                             ui.selectable_value(&mut pick, 0, "Enoch (Livonia)");
                             ui.selectable_value(&mut pick, 1, "ChernarusPlus");
-                            ui.selectable_value(&mut pick, 2, t("Another world"));
+                            ui.selectable_value(&mut pick, 2, "Sakhal");
+                            ui.selectable_value(&mut pick, 3, "Nasdara (Takistan)");
+                            ui.selectable_value(&mut pick, 4, t("Another world"));
                         });
                     });
                     if pick != kind {
-                        m.config.base = match pick { 0 => BaseWorld::Enoch, 1 => BaseWorld::ChernarusPlus, _ => BaseWorld::Custom { class: "Enoch".into(), addon: "DZ_Worlds_Enoch".into() } };
+                        m.config.base = match pick {
+                            0 => BaseWorld::Enoch,
+                            1 => BaseWorld::ChernarusPlus,
+                            2 => BaseWorld::sakhal(),
+                            3 => BaseWorld::nasdara(),
+                            _ => BaseWorld::Custom { class: "Enoch".into(), addon: "DZ_Worlds_Enoch".into() },
+                        };
                     }
-                    if let BaseWorld::Custom { class, addon } = &mut m.config.base {
-                        row(ui, &t("World class"), |ui| { ui.text_edit_singleline(class); });
-                        row(ui, &t("Its addon"), |ui| { ui.text_edit_singleline(addon); });
+                    if pick == 4 {
+                        if let BaseWorld::Custom { class, addon } = &mut m.config.base {
+                            row(ui, &t("World class"), |ui| { ui.text_edit_singleline(class); });
+                            row(ui, &t("Its addon"), |ui| { ui.text_edit_singleline(addon); });
+                        }
                     }
                     ui.weak(t("The map takes over the settings of this world: its weather, light, sounds and the rest the config does not set."));
                     ui.checkbox(&mut m.config.has_ocean, t("Sea around the map (hasOcean)"));

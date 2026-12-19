@@ -303,6 +303,8 @@ pub fn open(game: &GameWorld, work_drive: &Path, db: &ModelDb, job: &Job) -> Res
     w.meta.config.base = match game.world.as_str() {
         "chernarusplus" => BaseWorld::ChernarusPlus,
         "enoch" => BaseWorld::Enoch,
+        "sakhal" => BaseWorld::sakhal(),
+        "nasdara" => BaseWorld::nasdara(),
         _ => w.meta.config.base.clone(),
     };
     let rel = game.wrp.strip_prefix(work_drive).unwrap_or(&game.wrp).to_string_lossy().replace('/', "\\");

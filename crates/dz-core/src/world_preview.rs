@@ -28,22 +28,24 @@ use std::path::Path;
 /// Default string representation of a `CfgWorlds` property inherited from `base`.
 pub fn base_value(base: &BaseWorld, key: &str) -> &'static str {
     let chernarus = matches!(base, BaseWorld::ChernarusPlus);
+    let sakhal = base.is_sakhal();
+    let nasdara = base.is_nasdara();
     match key {
-        "cutscenes" => if chernarus { "ChernarusPlusIntro" } else { "EnochIntro" },
+        "cutscenes" => if chernarus { "ChernarusPlusIntro" } else if sakhal { "SakhalIntro" } else if nasdara { "NasdaraIntro" } else { "EnochIntro" },
         "startTime" => "9:00",
         "startDate" => if chernarus { "5/10/2015" } else { "25/8/2015" },
-        "ceFiles" => if chernarus { r"DZ\worlds\chernarusplus\ce" } else { r"DZ\worlds\enoch\ce" },
+        "ceFiles" => if chernarus { r"DZ\worlds\chernarusplus\ce" } else if sakhal { r"DZ\worlds\sakhal\ce" } else if nasdara { r"DZ\worlds\nasdara\ce" } else { r"DZ\worlds\enoch\ce" },
         "mapDisplayNameKey" => "#STR_CfgVehicles_ChernarusMap0",
         "mapDescriptionKey" => "#STR_CfgVehicles_ChernarusMap1",
-        "mapTextureClosed" => if chernarus { r"dz\gear\navigation\data\map_chernarus_co.paa" } else { r"dz\gear\navigation\data\map_enoch_co.paa" },
-        "mapTextureOpened" => if chernarus { r"dz\structures\signs\tourist\data\karta_co.paa" } else { r"dz\structures_bliss\signs\tourist\data\karta_enoch_co.paa" },
-        "mapTextureLegend" => if chernarus { r"dz\structures\signs\tourist\data\karta_side_co.paa" } else { r"dz\structures_bliss\signs\tourist\data\karta_enoch_side_co.paa" },
+        "mapTextureClosed" => if chernarus { r"dz\gear\navigation\data\map_chernarus_co.paa" } else if sakhal { r"DZ\worlds\sakhal\data\map_folded_sakhal_co.paa" } else if nasdara { r"DZ\worlds\nasdara\data\map_folded_nasdara_co.paa" } else { r"dz\gear\navigation\data\map_enoch_co.paa" },
+        "mapTextureOpened" => if chernarus { r"dz\structures\signs\tourist\data\karta_co.paa" } else if sakhal { r"DZ\worlds\sakhal\data\map_unfolded_sakhal_co.paa" } else if nasdara { r"DZ\worlds\nasdara\data\map_unfolded_nasdara_co.paa" } else { r"dz\structures_bliss\signs\tourist\data\karta_enoch_co.paa" },
+        "mapTextureLegend" => if chernarus { r"dz\structures\signs\tourist\data\karta_side_co.paa" } else if sakhal { r"DZ\worlds\sakhal\data\map_legend_sakhal_co.paa" } else if nasdara { r"DZ\worlds\nasdara\data\map_legend_nasdara_co.paa" } else { r"dz\structures_bliss\signs\tourist\data\karta_enoch_side_co.paa" },
         "userMapPath" => if chernarus { r"dz\gear\navigation\data\usermap" } else { r"dz\worlds\enoch\data\usermap" },
-        "satellite" => if chernarus { r"DZ\worlds\chernarusplus\data\outside_sat_co.paa" } else { r"DZ\worlds\enoch\data\enoch_satout_co.paa" },
+        "satellite" => if chernarus { r"DZ\worlds\chernarusplus\data\outside_sat_co.paa" } else if nasdara { r"DZ\worlds\nasdara\data\nasdara_satout_co.paa" } else { r"DZ\worlds\enoch\data\enoch_satout_co.paa" },
         "texture" => if chernarus { r"DZ\surfaces\data\terrain\cp_grass_ca.paa" } else { r"DZ\surfaces_bliss\data\terrain\en_grass1_ca.paa" },
         "nopx" => if chernarus { r"DZ\surfaces\data\terrain\cp_grass_nopx.paa" } else { r"DZ\surfaces_bliss\data\terrain\en_grass1_nopx.paa" },
-        "midDetailTexture" => if chernarus { r"DZ\worlds\chernarusplus\data\middle_sat_mco.paa" } else { r"DZ\worlds\enoch\data\enoch_middle_mco.paa" },
-        "terrainNormalTexture" => if chernarus { r"DZ\worlds\chernarusplus\data\global_nohq.paa" } else { r"DZ\worlds\enoch\data\enoch_global_nohq.paa" },
+        "midDetailTexture" => if chernarus { r"DZ\worlds\chernarusplus\data\middle_sat_mco.paa" } else if sakhal { r"DZ\worlds\sakhal\data\sakhal_middle_mco.paa" } else if nasdara { r"DZ\worlds\nasdara\data\middle_sat_nasdara_mco.paa" } else { r"DZ\worlds\enoch\data\enoch_middle_mco.paa" },
+        "terrainNormalTexture" => if chernarus { r"DZ\worlds\chernarusplus\data\global_nohq.paa" } else if sakhal { r"DZ\worlds\sakhal\data\sakhal_global_nohq.paa" } else if nasdara { r"DZ\worlds\nasdara\data\global_nohq.paa" } else { r"DZ\worlds\enoch\data\enoch_global_nohq.paa" },
         "oceanMaterial" => if chernarus { "" } else { r"dz\worlds\enoch\data\enoch_riversea.emat" },
         "noDetailDist" => if chernarus { "40" } else { "65" },
         "fullDetailDist" => if chernarus { "15" } else { "10" },
@@ -52,7 +54,7 @@ pub fn base_value(base: &BaseWorld, key: &str) -> &'static str {
         "minTrees" => "10",
         "minRocks" => "5",
         "envTexture" => r"DZ\Data\data\env_co.paa",
-        "atmosphereTexture" => r"DZ\worlds\chernarusplus\data\Sky_Stage01_Clear_sky.paa",
+        "atmosphereTexture" => if sakhal { r"DZ\worlds\sakhal\data\Sky_Stage10_Cirrus_sakhal_sky.paa" } else if nasdara { r"DZ\worlds\nasdara\data\Sky_Stage10_Cirrus_Nasdara_sky.paa" } else { r"DZ\worlds\chernarusplus\data\Sky_Stage01_Clear_sky.paa" },
         "maxTide" => "1.5",
         "maxWave" => "0.25",
         "waveAmplitude" => "0.081",

@@ -1594,6 +1594,28 @@ mod tests {
     }
 
     #[test]
+    fn sakhal_and_nasdara_base_worlds_keep_old_format_and_write_config() {
+        use crate::world::BaseWorld;
+        for (base, class, addon, ce) in [
+            (BaseWorld::sakhal(), "Sakhal", "DZ_Worlds_Sakhal", r"DZ\worlds\sakhal\ce"),
+            (BaseWorld::nasdara(), "Nasdara", "DZ_Worlds_Nasdara", r"DZ\worlds\nasdara\ce"),
+        ] {
+            // Serializes as `Custom`, so older editor versions open the project without failing on an unknown enum variant.
+            let json = serde_json::to_string(&base).unwrap();
+            assert!(json.contains("\"Custom\""), "{json}");
+            let back: BaseWorld = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, base);
+            assert_eq!(crate::world_preview::base_value(&back, "ceFiles"), ce);
+
+            let mut w = World::new(WorldMeta::new("Isle", 64, 8.0), 10.0);
+            w.meta.config.base = back;
+            let cfg = world_config_text(&w, None, false);
+            assert!(cfg.contains(&format!("class {class}: CAWorld")) && cfg.contains(&format!("class Isle: {class}")), "{cfg}");
+            assert!(cfg.contains(&format!("\"DZ_Data\",\"{addon}\"")), "{cfg}");
+        }
+    }
+
+    #[test]
     fn the_world_config_takes_its_settings() {
         let mut w = World::new(WorldMeta::new("Isle", 64, 8.0), 10.0);
         let plain = world_config_text(&w, None, false);
