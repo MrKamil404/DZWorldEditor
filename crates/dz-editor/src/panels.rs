@@ -1105,16 +1105,16 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
     });
 }
 
-/// The object eraser of the Paint tab: while it is on, the brush takes objects off the map.
+/// The object eraser of the Place tab: while it is on, the brush takes objects off the map.
 fn object_eraser_section(app: &mut App, ui: &mut egui::Ui) {
     section(ui, &icons::with(icons::ERASER, &t("Object eraser")), true, |ui| {
         let w = ui.available_width();
-        let tip = format!("{}\n{}", app.settings.keys.tip(Action::ObjectEraser), t("While it is on, the button takes objects off the map instead of painting surfaces."));
-        let on = app.paint.eraser.on;
+        let tip = format!("{}\n{}", app.settings.keys.tip(Action::ObjectEraser), t("While it is on, the button takes objects off the map instead of placing objects."));
+        let on = app.place.eraser.on;
         if ui.add(egui::Button::new(icons::with(icons::ERASER, &t("Erase objects"))).selected(on).min_size(vec2(w, 24.0))).on_hover_text(tip).clicked() {
-            app.paint.eraser.on = !on;
+            app.place.eraser.on = !on;
         }
-        let e = &mut app.paint.eraser;
+        let e = &mut app.place.eraser;
         slider(ui, &t("Radius"), &mut e.radius, 0.5..=500.0, true);
         row(ui, &t("Share taken away"), |ui| {
             let mut pct = e.share * 100.0;
@@ -1804,7 +1804,6 @@ fn paint_mode(app: &mut App, ui: &mut egui::Ui) {
             if theme::strokes_target_row(ui, target.as_deref()) { app.paint.target = None; }
         }
     });
-    object_eraser_section(app, ui);
     section(ui, &icons::with(icons::STACK, &t("Surface layers")), true, |ui| {
         layer_list(app, ui);
         layer_warnings(app, ui);
@@ -1910,6 +1909,7 @@ fn place_mode(app: &mut App, ui: &mut egui::Ui) {
             });
         }
     });
+    object_eraser_section(app, ui);
     section(ui, &icons::with(icons::ARROWS_CLOCKWISE, &t("Rotation and size")), true, |ui| {
         // A preset places its models with its own options, so those are the ones shown here.
         let own_preset = app.place.preset.and_then(|id| app.library.objects.iter().position(|p| p.id == id));

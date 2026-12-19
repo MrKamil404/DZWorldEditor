@@ -140,6 +140,12 @@ Snap works when you drag objects over the ground and for the ghost and the click
 
 ![A wall turned flat against the next one by Snap in Faces mode; the side it lies against in red](screenshots/snap.jpg)
 
+**Object eraser** takes objects off the map with a brush. **Erase objects** (or Shift+Delete from any
+tab) turns it on, and while it is on the button erases objects instead of placing them. **Share taken
+away** below 100 % thins the objects out, **Only the model under the brush** takes away only the
+model the stroke began on, and **Keep objects of roads and generators** leaves what they made. A
+stroke is one step of Undo.
+
 Forests have a tab of their own, **Forest** (key `5`); see [below](#forest).
 
 ## Forest

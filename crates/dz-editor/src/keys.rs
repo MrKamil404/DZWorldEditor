@@ -173,7 +173,7 @@ pub enum Action {
     Commands,
     /// The window that finds objects by what they are and where they stand.
     FindObjects,
-    /// The object eraser of the Paint tab, on or off.
+    /// The object eraser of the Place tab, on or off.
     ObjectEraser,
 }
 

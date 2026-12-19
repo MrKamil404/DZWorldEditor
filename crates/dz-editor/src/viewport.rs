@@ -1726,7 +1726,7 @@ fn finish_place_stroke(app: &mut App) {
 
 /// Puts the objects added or taken away by a brush stroke into the history as one step.
 fn finish_object_stroke(app: &mut App, label: String) {
-    let e = &mut app.paint.eraser;
+    let e = &mut app.place.eraser;
     e.seen.clear();
     (e.model, e.owned) = (None, None);
     if app.place_stroke.is_empty() {
@@ -1743,7 +1743,7 @@ fn finish_object_stroke(app: &mut App, label: String) {
 /// objects of roads and generators and, when asked, the model to take away are found then.
 fn erase_objects(app: &mut App, x: f32, z: f32, start: bool) {
     let Some(doc) = &mut app.doc else { return };
-    let e = &mut app.paint.eraser;
+    let e = &mut app.place.eraser;
     let radius = e.radius;
     if start || (e.keep_owned && e.owned.is_none()) {
         e.owned = e.keep_owned.then(|| {
@@ -2795,7 +2795,7 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
                 }
             }
         }
-        Mode::Paint if app.paint.eraser.on => {
+        Mode::Place if app.place.eraser.on => {
             if primary_down && resp.contains_pointer() {
                 if let Some(h) = hit {
                     erase_objects(app, h[0], h[2], pressed);
@@ -4881,7 +4881,7 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
 /// Counts the surfaces of the texture tile under the brush when the Paint tool shows it: again
 /// when the brush moves to another tile, after an edit, and every frame while painting.
 fn refresh_tile_debug(app: &mut App, hover: Option<V3>) {
-    if app.mode != Mode::Paint || !app.paint.tile_debug || app.paint.eraser.on {
+    if app.mode != Mode::Paint || !app.paint.tile_debug {
         app.paint.tile_debug_cache = None;
         return;
     }
@@ -5015,7 +5015,7 @@ fn brush_of(app: &App, hit: Option<V3>) -> Option<BrushView> {
     match app.mode {
         Mode::Landscape if app.hole_tool || app.ground_locked() => Some(BrushView { x: h[0], z: h[2], radius: app.hole_radius, falloff: 0.0, color: [1.0, 0.3, 0.3], shape: 1 }),
         Mode::Landscape => Some(BrushView { x: h[0], z: h[2], radius: app.sculpt.radius, falloff: if app.sculpt.picture.is_some() { 0.0 } else { app.sculpt.falloff }, color: [0.25, 0.65, 1.0], shape: if app.sculpt.picture.is_some() { 1 } else { app.sculpt.shape as i32 } }),
-        Mode::Paint if app.paint.eraser.on => Some(BrushView { x: h[0], z: h[2], radius: app.paint.eraser.radius, falloff: 0.0, color: [1.0, 0.3, 0.3], shape: 0 }),
+        Mode::Place if app.place.eraser.on => Some(BrushView { x: h[0], z: h[2], radius: app.place.eraser.radius, falloff: 0.0, color: [1.0, 0.3, 0.3], shape: 0 }),
         Mode::Select if app.settings.select_brush => Some(BrushView { x: h[0], z: h[2], radius: app.settings.select_brush_radius, falloff: 0.0, color: [0.35, 0.7, 1.0], shape: 0 }),
         Mode::Paint => Some(BrushView { x: h[0], z: h[2], radius: app.paint.radius, falloff: 0.0, color: [1.0, 0.75, 0.2], shape: if app.paint.picture.is_some() { 1 } else { app.paint.shape as i32 } }),
         Mode::Place => {
@@ -5809,7 +5809,7 @@ fn prefab_ghost(pf: &dz_core::library::Prefab, target: V3, surface_y: Option<f32
 /// resting on the terrain or on top of another object when `snap_surface` is on.
 fn append_place_preview(app: &mut App, ctx: &egui::Context, v: &View, resp: &egui::Response, hover: Option<V3>, objects: &mut ObjectDraw) {
     let dragging = egui::DragAndDrop::has_any_payload(ctx) && resp.contains_pointer();
-    let place_one = app.mode == Mode::Place && !app.place.brush && (resp.hovered() || app.place_turn.is_some());
+    let place_one = app.mode == Mode::Place && !app.place.brush && !app.place.eraser.on && (resp.hovered() || app.place_turn.is_some());
     if !dragging && !place_one {
         return;
     }
@@ -6110,7 +6110,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         }
     }
     // The turn of the object about to be placed, while Shift and a drag turn it.
-    if app.mode != Mode::Place || app.place.brush {
+    if app.mode != Mode::Place || app.place.brush || app.place.eraser.on {
         app.place_turn = None;
         app.place_slow = None;
     }
@@ -6247,7 +6247,7 @@ pub enum ActiveBrush {
     Forest,
     Clone,
     Uplift,
-    /// The object eraser of the Paint tab.
+    /// The object eraser of the Place tab.
     Eraser,
     /// The selection brush of the Select tab.
     Select,
@@ -6257,7 +6257,7 @@ pub fn active_brush(app: &App) -> Option<ActiveBrush> {
     match app.mode {
         Mode::Landscape if app.hole_tool || app.ground_locked() => Some(ActiveBrush::Holes),
         Mode::Landscape => Some(ActiveBrush::Sculpt),
-        Mode::Paint if app.paint.eraser.on => Some(ActiveBrush::Eraser),
+        Mode::Place if app.place.eraser.on => Some(ActiveBrush::Eraser),
         Mode::Paint => Some(ActiveBrush::Paint),
         Mode::Select if app.settings.select_brush => Some(ActiveBrush::Select),
         Mode::Place if app.place.brush => Some(ActiveBrush::Objects),
@@ -6303,7 +6303,7 @@ pub fn adjust_brush(app: &mut App, size: f32, strength: f32, noise: f32) {
             b.softness = (b.softness - noise).clamp(0.0, 1.0);
         }
         Some(ActiveBrush::Eraser) => {
-            let e = &mut app.paint.eraser;
+            let e = &mut app.place.eraser;
             e.radius = (e.radius * size).clamp(0.5, 500.0);
             e.share = (e.share * strength).clamp(0.02, 1.0);
         }
@@ -6453,11 +6453,11 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     }
     if k(Action::GizmoSpace) { app.gizmo_local = !app.gizmo_local; }
     if k(Action::ObjectEraser) {
-        // The eraser lives in the Paint tab: the key goes there with it on, or turns it off.
-        let on = !(app.mode == Mode::Paint && app.paint.eraser.on);
-        if app.mode_enabled(Mode::Paint) {
-            if on { app.mode = Mode::Paint; }
-            app.paint.eraser.on = on;
+        // The eraser lives in the Place tab: the key goes there with it on, or turns it off.
+        let on = !(app.mode == Mode::Place && app.place.eraser.on);
+        if app.mode_enabled(Mode::Place) {
+            if on { app.mode = Mode::Place; }
+            app.place.eraser.on = on;
             app.info(if on { t("Object eraser on") } else { t("Object eraser off") });
         }
     }
@@ -7198,7 +7198,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "lassomode" => app.settings.lasso = arg == "1",
         "brushselect" => app.settings.select_brush = arg == "1",
-        "eraser" => app.paint.eraser.on = arg == "1",
+        "eraser" => app.place.eraser.on = arg == "1",
         "objpos" => {
             if let Some(d) = &app.doc {
                 eprintln!("OBJCOUNT {}", d.world.objects.len());

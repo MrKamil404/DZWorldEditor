@@ -22499,10 +22499,10 @@
   "pl": "Pociągnięcie usuwa tylko obiekty modelu najbliższego środka pędzla w miejscu, gdzie się zaczęło.",
   "ru": "Мазок убирает только объекты модели, ближайшей к центру кисти в начале мазка."
  },
- "While it is on, the button takes objects off the map instead of painting surfaces.": {
-  "de": "Solange er an ist, entfernt die Taste Objekte von der Karte, statt Oberflächen zu malen.",
-  "pl": "Gdy jest włączona, przycisk usuwa obiekty z mapy zamiast malować powierzchnie.",
-  "ru": "Пока он включён, кнопка убирает объекты с карты вместо рисования поверхностей."
+ "While it is on, the button takes objects off the map instead of placing objects.": {
+  "de": "Solange er an ist, entfernt die Taste Objekte von der Karte, statt Objekte zu platzieren.",
+  "pl": "Gdy jest włączona, przycisk usuwa obiekty z mapy zamiast stawiać obiekty.",
+  "ru": "Пока он включён, кнопка убирает объекты с карты вместо размещения объектов."
  },
  "(missing layers will be offered to add)": {
   "de": "(fehlende Schichten werden zum Hinzufügen angeboten)",
