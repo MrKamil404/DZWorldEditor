@@ -650,12 +650,16 @@ impl SculptStroke {
                     let scale = (self.brush.radius * 0.4).max(1.0);
                     d += self.noise.fbm(px / scale, pz / scale, 3, 0.5, 2.0) * self.edge_noise * self.brush.radius;
                 }
-                let k = match &self.stamp {
+                let k_raw = match &self.stamp {
                     // The picture is the shape and its own falloff.
                     Some(s) => s.sample((px - x) / self.brush.radius, (z - pz) / self.brush.radius),
                     None => self.brush.weight(d),
                 };
-                if k <= 0.0 || (chance < 1.0 && speckle(i, j, self.dab) >= chance) {
+                // Raise/Lower preserve signed relief from terrain stamps (e.g. craters, valleys);
+                // other tools treat the stamp as a 0..1 weight mask.
+                let signed = matches!(self.tool, SculptTool::Raise | SculptTool::Lower);
+                let k = if signed { k_raw } else { k_raw.abs() };
+                if k == 0.0 || (!signed && k <= 0.0) || (chance < 1.0 && speckle(i, j, self.dab) >= chance) {
                     continue;
                 }
                 let h = w.base.at(i, j);

@@ -37,7 +37,7 @@ pub struct Landform {
 }
 
 /// The brush of the uplift map.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UpliftBrush {
     /// In metres.
     pub radius: f32,
@@ -45,11 +45,14 @@ pub struct UpliftBrush {
     pub strength: f32,
     /// 0 a hard edge, 1 a soft one.
     pub softness: f32,
+    pub shape: dz_core::edit::BrushShape,
+    /// Optional custom brush or terrain stamp key (`stamp:...` / `user_stamp:...`).
+    pub picture: Option<String>,
 }
 
 impl Default for UpliftBrush {
     fn default() -> Self {
-        Self { radius: 600.0, strength: 0.5, softness: 0.7 }
+        Self { radius: 600.0, strength: 0.5, softness: 0.7, shape: dz_core::edit::BrushShape::Circle, picture: None }
     }
 }
 
@@ -137,8 +140,9 @@ pub fn painted(app: &App) -> Option<u64> {
 /// The ring of the brush on the ground.
 pub fn brush(app: &App, at: [f32; 3]) -> Option<crate::render::BrushView> {
     painted(app)?;
-    let b = app.landform.brush;
-    Some(crate::render::BrushView { x: at[0], z: at[2], radius: b.radius, falloff: b.softness, color: [1.0, 0.55, 0.2], shape: 0 })
+    let b = &app.landform.brush;
+    let shape = if b.picture.is_some() { 1 } else { b.shape as i32 };
+    Some(crate::render::BrushView { x: at[0], z: at[2], radius: b.radius, falloff: b.softness, color: [1.0, 0.55, 0.2], shape })
 }
 
 /// Paints the uplift map where the mouse is held: the left button raises, with Ctrl it takes
@@ -151,7 +155,8 @@ pub fn paint_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, hi
     }
     let (down, erase, dt) = ctx.input(|i| (i.pointer.primary_down(), i.modifiers.ctrl, i.stable_dt.min(0.1)));
     let held = down && (resp.is_pointer_button_down_on() || app.landform.stroke.is_some());
-    let b = app.landform.brush;
+    let b = app.landform.brush.clone();
+    let stamp = crate::brushes::resolve_stamp(&app.brushes, &app.stamps, &b.picture);
     let Some(doc) = &mut app.doc else { return true };
     if held {
         let Some(h) = hit else { return true };
@@ -159,7 +164,7 @@ pub fn paint_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, hi
         let size = doc.world.meta.size_m().max(1.0);
         if let Some(GeneratorKind::Landform(g)) = doc.world.generators.iter_mut().find(|g| g.id == id).map(|g| &mut g.kind) {
             let p = g.paint.get_or_insert_with(|| landform::UpliftPaint::new(landform::UpliftPaint::SIDE));
-            p.dab(h[0] / size, h[2] / size, b.radius / size, if erase { 0.0 } else { 1.0 }, (b.strength * dt * 4.0).min(1.0), b.softness);
+            p.dab_shaped(h[0] / size, h[2] / size, b.radius / size, if erase { 0.0 } else { 1.0 }, (b.strength * dt * 4.0).min(1.0), b.softness, b.shape, stamp.as_deref());
         }
         ctx.request_repaint();
     } else if let Some(before) = app.landform.stroke.take() {
@@ -264,6 +269,10 @@ pub fn keep(app: &mut App) {
         if let Some((_, job)) = app.landform.waiting.take() { job.cancel(); }
         return;
     };
+    let inst_id = inst.id;
+    // Keep custom brush and terrain stamp thumbnails ready for the Painted uplift picker.
+    crate::brushes::ensure_thumbs(&app.ctx, &mut app.brushes);
+    crate::stamps_ui::ensure_loaded_with_thumbs(&app.ctx, &mut app.stamps);
     const PAUSE: Duration = Duration::from_millis(400);
     if app.landform.looked.is_some_and(|l| l.elapsed() < PAUSE) {
         if app.ctx.input(|i| i.pointer.any_down() || !i.events.is_empty()) { app.ctx.request_repaint_after(PAUSE); }
@@ -274,6 +283,7 @@ pub fn keep(app: &mut App) {
     if app.task.is_some() || app.ctx.input(|i| i.pointer.any_down()) { return; }
     let Some(doc) = &app.doc else { return };
     let w = &doc.world;
+    let Some(inst) = w.generators.iter().find(|g| g.id == inst_id) else { return };
     let GeneratorKind::Landform(g) = &inst.kind else { return };
     let mut g = (**g).clone();
     g.climate = g.climate_in(w);
@@ -335,6 +345,8 @@ pub struct PanelContext {
     linked: Option<(u64, Climate)>,
     painting: bool,
     brush: UpliftBrush,
+    brush_tips: Vec<(String, egui::TextureId)>,
+    stamp_tips: Vec<(String, String, egui::TextureId)>,
     acts: std::cell::RefCell<Vec<Act>>,
 }
 
@@ -361,7 +373,9 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
         busy: app.landform.waiting.is_some(),
         linked,
         painting: app.landform.painting && app.mode == Mode::Generate,
-        brush: app.landform.brush,
+        brush: app.landform.brush.clone(),
+        brush_tips: app.brushes.iter().filter_map(|b| crate::brushes::thumb_id(b).map(|id| (b.name.clone(), id))).collect(),
+        stamp_tips: crate::stamps_ui::brush_stamp_previews(&app.stamps),
         acts: Default::default(),
     })
 }
@@ -467,7 +481,44 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
             if ui.toggle_value(&mut on, crate::icons::with(crate::icons::PAINT_BRUSH, &t("Paint the uplift"))).on_hover_text(t("Paint on the map where the ground rises; hold Ctrl to take it away. Esc stops.")).changed() {
                 p.acts.borrow_mut().push(Act::Painting(on));
             }
-            let mut b = p.brush;
+            let mut b = p.brush.clone();
+            row(ui, &t("Shape"), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    use dz_core::edit::BrushShape as B;
+                    ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
+                    for (s, icon, name) in [(B::Circle, crate::tool_icons::Glyph::Circle, "Round"), (B::Square, crate::tool_icons::Glyph::Square, "Square"), (B::Diamond, crate::tool_icons::Glyph::Diamond, "Diamond")] {
+                        if crate::theme::choice(ui, b.picture.is_none() && b.shape == s, t(name), |painter, r, on| crate::tool_icons::draw(painter, r, icon, on)).clicked() {
+                            b.shape = s;
+                            b.picture = None;
+                        }
+                    }
+                    for (name, tex_id) in &p.brush_tips {
+                        let chosen = b.picture.as_deref() == Some(name.as_str());
+                        if crate::theme::choice(ui, chosen, name.as_str(), |painter, r, _| {
+                            let side = r.height() + 2.0;
+                            painter.image(*tex_id, egui::Rect::from_center_size(r.center(), egui::vec2(side, side)), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                        }).clicked() {
+                            b.picture = if chosen { None } else { Some(name.clone()) };
+                        }
+                    }
+                });
+            });
+            if !p.stamp_tips.is_empty() {
+                row(ui, &t("Stamps"), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
+                        for (key, label, tex_id) in &p.stamp_tips {
+                            let chosen = b.picture.as_deref() == Some(key.as_str());
+                            if crate::theme::choice(ui, chosen, label.as_str(), |painter, r, _| {
+                                let side = r.height() + 2.0;
+                                painter.image(*tex_id, egui::Rect::from_center_size(r.center(), egui::vec2(side, side)), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                            }).clicked() {
+                                b.picture = if chosen { None } else { Some(key.clone()) };
+                            }
+                        }
+                    });
+                });
+            }
             number(ui, t("Radius"), &mut b.radius, 20.0..=5000.0);
             number(ui, t("Strength"), &mut b.strength, 0.05..=1.0);
             number(ui, t("Falloff"), &mut b.softness, 0.0..=1.0);

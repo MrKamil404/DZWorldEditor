@@ -22743,5 +22743,30 @@
   "de": "Strandboote und Bojen (Sakhal)",
   "pl": "Łódki i boje na plaży (Sakhal)",
   "ru": "Лодки и буи на пляже (Sakhal)"
+ },
+ "Modifier": {
+  "de": "Modifikator",
+  "pl": "Modyfikator",
+  "ru": "Модификатор"
+ },
+ "Stamps": {
+  "de": "Stempel",
+  "pl": "Stemple",
+  "ru": "Штампы"
+ },
+ "Click a stamp, then on the map, to lay it as a movable terrain modifier.": {
+  "de": "Klicke auf einen Stempel und dann auf die Karte, um ihn als verschiebbaren Geländemodifikator zu platzieren.",
+  "pl": "Kliknij stempel, a potem na mapie, aby położyć go jako przesuwalny modyfikator terenu.",
+  "ru": "Нажмите на штамп, затем на карту, чтобы разместить его как перемещаемый модификатор рельефа."
+ },
+ "Click a stamp to use it as the sculpt brush tip.": {
+  "de": "Klicke auf einen Stempel, um ihn als Pinselspitze zum Modellieren zu verwenden.",
+  "pl": "Kliknij stempel, aby użyć go jako końcówki pędzla do rzeźbienia.",
+  "ru": "Нажмите на штамп, чтобы использовать его как кончик кисти скульптинга."
+ },
+ "Click a stamp to sculpt with it as a brush tip. Raise follows the stamp's relief; Lower inverts it.": {
+  "de": "Klicke auf einen Stempel, um damit als Pinselspitze zu modellieren. Anheben folgt dem Relief des Stempels; Absenken kehrt es um.",
+  "pl": "Kliknij stempel, aby rzeźbić nim jak pędzlem. Podnoszenie odwzorowuje relief stempla; Obniżanie go odwraca.",
+  "ru": "Нажмите на штамп, чтобы использовать его как кисть. Поднятие повторяет рельеф штампа; опускание инвертирует его."
  }
 }

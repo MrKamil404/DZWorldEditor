@@ -33,7 +33,41 @@ pub struct StampTool {
     pub own: Vec<UserStamp>,
     loaded: bool,
     pub armed: Option<StampPick>,
+    /// When true, clicking a stamp selects it as the Sculpt brush tip instead of arming a terrain modifier.
+    pub as_brush: bool,
     thumbs: std::collections::HashMap<String, egui::TextureHandle>,
+}
+
+/// Loads user stamps from disk once and ensures thumbnail textures exist for all built-in and user stamps.
+pub fn ensure_loaded_with_thumbs(ctx: &egui::Context, stamps: &mut StampTool) {
+    if !stamps.loaded {
+        stamps.own = load_all();
+        stamps.loaded = true;
+    }
+    for form in StampForm::ALL {
+        let _ = thumb(ctx, &mut stamps.thumbs, form.name(), terrain_stamps::builtin(form));
+    }
+    for k in 0..stamps.own.len() {
+        let key = format!("own_{}", stamps.own[k].path.display());
+        let _ = thumb(ctx, &mut stamps.thumbs, &key, &stamps.own[k].stamp);
+    }
+}
+
+/// Cached thumbnail texture ids for all built-in and user stamps: `(brush_key, display_name, texture_id)`.
+pub fn brush_stamp_previews(stamps: &StampTool) -> Vec<(String, String, egui::TextureId)> {
+    let mut out = Vec::with_capacity(StampForm::ALL.len() + stamps.own.len());
+    for form in StampForm::ALL {
+        if let Some(t) = stamps.thumbs.get(form.name()) {
+            out.push((crate::brushes::builtin_stamp_key(form), crate::i18n::t(form.name()), t.id()));
+        }
+    }
+    for u in &stamps.own {
+        let key = format!("own_{}", u.path.display());
+        if let Some(t) = stamps.thumbs.get(&key) {
+            out.push((crate::brushes::user_stamp_key(&u.name), u.name.clone(), t.id()));
+        }
+    }
+    out
 }
 
 pub fn folder() -> PathBuf {
@@ -127,7 +161,27 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         app.stamps.loaded = true;
     }
     section(ui, &icons::with(icons::STAMP, &t("Terrain stamps")), true, |ui| {
-        crate::panels::about(ui, &t("Click a stamp, then on the map, to lay a form of the ground there. It is a terrain modifier: move, turn and scale it, change its height, or take it away again."));
+        let mut as_brush = app.stamps.as_brush;
+        crate::theme::segmented(ui, &mut as_brush, &[
+            (false, t("Modifier"), t("Click a stamp, then on the map, to lay it as a movable terrain modifier.")),
+            (true, t("Brush"), t("Click a stamp to use it as the sculpt brush tip.")),
+        ]);
+        if as_brush != app.stamps.as_brush {
+            app.stamps.as_brush = as_brush;
+            if as_brush {
+                if let Some(armed) = app.stamps.armed.take() {
+                    app.sculpt.picture = match armed {
+                        StampPick::Form(f) => Some(crate::brushes::builtin_stamp_key(f)),
+                        StampPick::Own(k) => app.stamps.own.get(k).map(|u| crate::brushes::user_stamp_key(&u.name)),
+                    };
+                }
+            }
+        }
+        if app.stamps.as_brush {
+            crate::panels::about(ui, &t("Click a stamp to sculpt with it as a brush tip. Raise follows the stamp's relief; Lower inverts it."));
+        } else {
+            crate::panels::about(ui, &t("Click a stamp, then on the map, to lay a form of the ground there. It is a terrain modifier: move, turn and scale it, change its height, or take it away again."));
+        }
         let ctx = ui.ctx().clone();
         let mut chosen = None;
         let side = responsive_tile_side(ui.available_width());
@@ -141,7 +195,12 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                 let (sz, h) = form.defaults();
                 let label = t(form.name());
                 let tip = format!("{label}\n{sz:.0} m · {h:+.0} m");
-                if stamp_tile(ui, &tex, &label, tip, side, app.stamps.armed == Some(StampPick::Form(form))) {
+                let active = if app.stamps.as_brush {
+                    app.sculpt.picture.as_deref() == Some(crate::brushes::builtin_stamp_key(form).as_str())
+                } else {
+                    app.stamps.armed == Some(StampPick::Form(form))
+                };
+                if stamp_tile(ui, &tex, &label, tip, side, active) {
                     chosen = Some(StampPick::Form(form));
                 }
             }
@@ -195,7 +254,12 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                         let (sz, h) = (app.stamps.own[k].info.size, app.stamps.own[k].info.height);
                         let tex = thumb(&ctx, &mut app.stamps.thumbs, &key, &app.stamps.own[k].stamp);
                         let tip = format!("{name}\n{sz:.0} m · {h:+.0} m");
-                        if stamp_tile(ui, &tex, &name, tip, own_side, app.stamps.armed == Some(StampPick::Own(k))) {
+                        let active = if app.stamps.as_brush {
+                            app.sculpt.picture.as_deref() == Some(crate::brushes::user_stamp_key(&name).as_str())
+                        } else {
+                            app.stamps.armed == Some(StampPick::Own(k))
+                        };
+                        if stamp_tile(ui, &tex, &name, tip, own_side, active) {
                             chosen = Some(StampPick::Own(k));
                         }
                     }
@@ -204,7 +268,16 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         }
 
         if let Some(c) = chosen {
-            app.stamps.armed = if app.stamps.armed == Some(c) { None } else { Some(c) };
+            if app.stamps.as_brush {
+                let key = match c {
+                    StampPick::Form(f) => Some(crate::brushes::builtin_stamp_key(f)),
+                    StampPick::Own(k) => app.stamps.own.get(k).map(|u| crate::brushes::user_stamp_key(&u.name)),
+                };
+                app.sculpt.picture = if app.sculpt.picture == key { None } else { key };
+                app.stamps.armed = None;
+            } else {
+                app.stamps.armed = if app.stamps.armed == Some(c) { None } else { Some(c) };
+            }
         }
         if app.stamps.armed.is_some() {
             ui.add_space(4.0);

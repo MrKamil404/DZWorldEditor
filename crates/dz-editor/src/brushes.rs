@@ -48,10 +48,52 @@ fn is_picture(p: &Path) -> bool {
     p.extension().is_some_and(|x| EXTENSIONS.contains(&x.to_string_lossy().to_lowercase().as_str()))
 }
 
+/// Prefix in `picture: Option<String>` for a built-in terrain stamp used as a brush tip.
+pub const BUILTIN_STAMP_PREFIX: &str = "stamp:";
+/// Prefix in `picture: Option<String>` for a user terrain stamp used as a brush tip.
+pub const USER_STAMP_PREFIX: &str = "user_stamp:";
+
+pub fn builtin_stamp_key(form: dz_core::terrain_stamps::StampForm) -> String {
+    format!("{BUILTIN_STAMP_PREFIX}{}", form.name())
+}
+
+pub fn user_stamp_key(name: &str) -> String {
+    format!("{USER_STAMP_PREFIX}{name}")
+}
+
+/// Ensures GPU preview textures are uploaded for all loaded custom brushes.
+pub fn ensure_thumbs(ctx: &egui::Context, brushes: &mut [CustomBrush]) {
+    for b in brushes.iter_mut() {
+        b.thumb.get_or_insert_with(|| {
+            let size = [b.preview.width() as usize, b.preview.height() as usize];
+            ctx.load_texture(format!("brush-{}", b.path.display()), egui::ColorImage::from_rgba_unmultiplied(size, b.preview.as_raw()), egui::TextureOptions::LINEAR)
+        });
+    }
+}
+
+/// Preview texture id of a custom brush, once uploaded.
+pub fn thumb_id(b: &CustomBrush) -> Option<egui::TextureId> {
+    b.thumb.as_ref().map(|t| t.id())
+}
+
 /// The picture of a brush chosen by name.
 pub fn stamp(brushes: &[CustomBrush], name: &Option<String>) -> Option<Arc<Stamp>> {
     let name = name.as_ref()?;
     brushes.iter().find(|b| &b.name == name).map(|b| b.stamp.clone())
+}
+
+/// Resolves a brush tip name: a custom brush picture, a built-in terrain stamp (`stamp:...`),
+/// or a user terrain stamp (`user_stamp:...`).
+pub fn resolve_stamp(brushes: &[CustomBrush], stamps: &crate::stamps_ui::StampTool, name: &Option<String>) -> Option<Arc<Stamp>> {
+    let key = name.as_ref()?;
+    if let Some(form_name) = key.strip_prefix(BUILTIN_STAMP_PREFIX) {
+        let form = dz_core::terrain_stamps::StampForm::ALL.into_iter().find(|f| f.name() == form_name)?;
+        return Some(Arc::new(dz_core::terrain_stamps::builtin(form).clone()));
+    }
+    if let Some(stamp_name) = key.strip_prefix(USER_STAMP_PREFIX) {
+        return stamps.own.iter().find(|u| u.name == stamp_name).map(|u| Arc::new(u.stamp.clone()));
+    }
+    stamp(brushes, name)
 }
 
 /// Copies pictures into the brush folder; returns the name of the last one and any problems.

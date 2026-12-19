@@ -1483,7 +1483,7 @@ fn begin_paint_or_sculpt(app: &mut App, p: V3, invert: bool, smooth: bool) {
             if tool == SculptTool::SetHeight { stroke.target = height; }
             (stroke.erosion.erode, stroke.erosion.deposit, stroke.talus) = (app.sculpt.erode, app.sculpt.deposit, app.sculpt.talus);
             stroke.shape = app.sculpt.shape; stroke.edge_noise = app.sculpt.noise;
-            stroke.stamp = crate::brushes::stamp(&app.brushes, &app.sculpt.picture);
+            stroke.stamp = crate::brushes::resolve_stamp(&app.brushes, &app.stamps, &app.sculpt.picture);
             stroke.spray = if app.sculpt.spray { app.sculpt.spray_density } else { 0.0 };
             app.stroke = Some(stroke);
         }
