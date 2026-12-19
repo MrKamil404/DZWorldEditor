@@ -53,17 +53,25 @@ modifiers, which stay editable: they are listed in the outliner and can be chang
 deleted later.
 
 **Terrain stamps** lay a form of the ground: a crater, hill, ridge, quarry, embankment, valley,
-volcano, dunes, plateau/mesa, bomb crater field, trench, cliff, levee/dyke or pond basin. Click a
-stamp, then on the map (Esc cancels); they are also in the Content Browser under *Built-in >
-Modifiers > Terrain stamps*, to drag onto the map. A stamp is a terrain modifier: with the Select
-tool, a click on its dot or inside its square selects it (as does the outliner), and its details set
-its size, height (below 0 turns it upside down) and turn, and its effect. Stamps shape the ground
-itself: roads, rivers, ponds and pads are laid on top of them, and graded roads over a stamp follow
-it again when it changes.
-*Offset* adds the form to the ground as it is, *Flatten* lays it on a fixed level, *Fill* and *Cut*
-only raise or only lower. Your own stamps are grey pictures (white high, black low) added with
-**Add pictures…**, or a piece of the map kept with **Keep the terrain of the selected polygon**,
-with a search box to filter them. They are kept in `%LOCALAPPDATA%\DZWorldEditor\stamps`.
+volcano, dunes, plateau/mesa, bomb crater field, trench, cliff, levee/dyke or pond basin. Use the
+**Modifier / Brush** switch at the top of the section to pick how stamps work:
+
+* **Modifier**: click a stamp, then on the map (Esc cancels); they are also in the Content Browser
+  under *Built-in > Modifiers > Terrain stamps*, to drag onto the map. A stamp is a terrain
+  modifier: with the Select tool, a click on its dot or inside its square selects it (as does the
+  outliner), and its details set its size, height (below 0 turns it upside down) and turn, and its
+  effect. Stamps shape the ground itself: roads, rivers, ponds and pads are laid on top of them,
+  and graded roads over a stamp follow it again when it changes.
+  *Offset* adds the form to the ground as it is, *Flatten* lays it on a fixed level, *Fill* and
+  *Cut* only raise or only lower.
+* **Brush**: click any built-in or custom stamp to use it directly as the Sculpt brush tip (click
+  it again to return to the regular brush shape). **Raise** follows the stamp's signed relief (for
+  example, a crater or valley digs down and raises its rim) and **Lower** inverts it; the other
+  sculpt tools use the stamp as a weight mask.
+
+Your own stamps are grey pictures (white high, black low) added with **Add pictures…**, or a piece
+of the map kept with **Keep the terrain of the selected polygon**, with a search box to filter them.
+They are kept in `%LOCALAPPDATA%\DZWorldEditor\stamps`.
 
 **Terrain resolution (experimental)**: when *Show experimental features* is turned on in Settings,
 the bottom of the Sculpt tab lets you resample the heightmap grid (`512`, `1024`, `2048` or `4096`)

@@ -78,9 +78,9 @@ You need Windows 10 or 11 and a graphics card with Vulkan and up-to-date drivers
 | Key | Tab | What it does |
 | --- | --- | --- |
 | 1 | Select | Select objects (box, lasso or brush), W/E/R/T gizmo, rows of walls and fences, terrain modifier under the selection, prefabs |
-| 2 | Sculpt | Raise, lower, smooth, flatten, noise, ramp, set height, rain and landslide erosion, terrain holes and terrain stamps; Ctrl inverts, Shift smooths |
-| 3 | Paint | Paint mask surfaces, with layers from `P:\dz\surfaces*`; an object eraser brush (Shift+Delete); surfaces from the satellite; the map's own surfaces and layer materials |
-| 4 | Place | Click, paint a zone with a brush, or drag a model from the library |
+| 2 | Sculpt | Raise, lower, smooth, flatten, noise, ramp, set height, rain and landslide erosion, terrain holes and terrain stamps (as modifiers or brushes); Ctrl inverts, Shift smooths |
+| 3 | Paint | Paint mask surfaces, with layers from `P:\dz\surfaces*`; surfaces from the satellite; the map's own surfaces and layer materials |
+| 4 | Place | Click, paint a zone with a brush, drag a model from the library, or use the object eraser brush (Shift+Delete) |
 | 5 | Forest | Paint forests from forest presets, with max slope, size, a forest edge and rings behind it; the forest generators of the map |
 | 6 | Roads | Roads, railways and objects along a line, by points, live or piece by piece; generated roads (experimental) |
 | 7 | Shapes | Draw polygons, lines and points that generators can work on |
@@ -100,7 +100,7 @@ Generators are in the Content Browser at the bottom of the window. Drop one on a
 
 | Generators | |
 | --- | --- |
-| Whole landscape | Biomes: ground, forests, rocks, ponds and lakes, streams and rivers, and satellite by climate or by shape |
+| Whole landscape | Biomes: ground, forests, rocks, beach objects, ponds and lakes, streams and rivers, and satellite by climate or by shape |
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchards, vineyards, tree alleys, area and line scatter |
 | Water | Rivers and streams with water of their own, along a line or found on the terrain, with a bed, banks, bridges and fords; ponds and lakes that dig their own basins; wetlands and marshes |
 | Settlements and lines | Settlement, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
@@ -144,7 +144,7 @@ Play builds the map only when it needs to:
 The editor keeps what each build was made from in `P:\temp\dzwe_<map id>\last_build.json`. A build made by an older
 version of the editor has none, so the first Play after updating asks too.
 
-`File > Map config` sets the world config written to `config.cpp`: the name the game shows, the world it is built on,
+`File > Map config` sets the world config written to `config.cpp`: the name the game shows, the world it is built on (**Enoch (Livonia)**, **ChernarusPlus**, **Sakhal**, **Nasdara (Takistan)**, or **Another world**),
 latitude and longitude, the grid of the in-game map and the scenes behind the main menu, which can be taken from the 3D camera.
 
 The navmesh is prepared separately with `Build > Generate navmesh`: the editor starts the data server and NavMeshGenerator,

@@ -24,11 +24,13 @@ texture, the **Surface layers** section says so; **Give each layer a colour of i
 colours and leaves the painted ground as it is. Trees of a forest without a surface of their own
 have the forest floor of their kind (see [Forests](objects.md)). **Give plants the floor of their
 kind...** under **Surface under objects**, or **By kind of plant** in the asset browser's menu of the
-surface under models, gives every tree, bush, stump and fallen trunk a forest floor from the layers
-of the open project: one floor for all conifers and one for all other plants, of those the mask
-uses most, so a texture tile holds few kinds of forest floor. When the project has no layer for a
-floor, it offers to add the vanilla one of the map's world, as the Biomes generator does. It asks
-first when that replaces surfaces you chose.
+surface under models, opens the **Forest floor style** dialog first. Choose **Current project**
+(picks one conifer floor and one floor for all other plants from the layers the mask uses most),
+**By each plant's map** (Chernarus, Livonia, Sakhal, and Takistan/Nasdara plants each get their own
+map's floors, and snowy plants get snowy floors), or a single game map style: **Chernarus**,
+**Livonia**, **Sakhal**, **Sakhal (snow)** or **Takistan (Nasdara)**. When the project has no layer
+for a chosen floor, it offers to add the vanilla one before assigning. It asks first when that
+replaces surfaces you chose.
 
 To cover a whole map or a drawn area at once, with the forests, rocks and satellite that go with
 it, use the [Biomes generator](generators.md#biomes).

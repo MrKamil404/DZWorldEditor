@@ -103,7 +103,7 @@ the generator fills that polygon and leaves the rest of the map as it is.
 | Climate | Temperature at the sea, how much colder it gets higher up and on one side, how wet the map is. **Rain shadow** shares out the rain by the wind (**Wind from °**) and the hills: slopes facing the wind are wetter, the land behind the ranges drier; 0 gives even rain. **Keep the shares** gives every biome its part of the land; without it only the climate decides |
 | Regions and borders | Size of the regions, the smallest one, and how wide, ragged and patchy the borders are. A stray patch of one biome in another that would bring more surfaces to a texture tile than the game allows goes to the biome round it, whole, so the limit does not cut it along the edge of the tile. Patches larger than the smallest region, and shapes you gave a biome, stay |
 | Forests, rocks | How much forest and how many rocks, size of woods and clearings, bushes along the edge. Under each tree the mask gets the surface you chose for its model in the asset browser, else the **Ground under the trees** of its forest, which fits the climate of the biome (snowy forest floor in winter, the birch floor of Sakhal). The floor under trees is kept first when a tile has more surfaces than the game allows, so the satellite draws the forest there too. A forest without ground under the trees gets only the surfaces you chose |
-| Coast and beaches | **Paint beaches** paints a beach surface along the sea, up to **Beach height above sea m** and only where the ground is not steeper than **Steepest beach °**, with a ragged upper edge (**Ragged edge m**). **Beach surface** picks the layer; else each biome uses its own. No plants grow on the beach, and **Keep trees from sea m** keeps trees and bushes away from the water |
+| Coast and beaches | **Paint beaches** paints a beach surface along the sea, up to **Beach height above sea m** and only where the ground is not steeper than **Steepest beach °**, with a ragged upper edge (**Ragged edge m**). **Beach surface** picks the layer; else each biome uses its own. No plants grow on the beach, and **Keep trees from sea m** keeps trees and bushes away from the water. **Place beach objects** adds small coastal stones, driftwood, reeds or sea ice, coastal shrubs, and optional rare boats and buoys in natural height bands along the shore: choose **By biome** (with per-biome **Beach style** in **Edit the biome**), a map style (**Chernarus**, **Livonia**, **Sakhal**, **Sakhal (volcanic)**, **Takistan (Nasdara)**), or **Custom** to pick your own presets. Thirteen ready coastal presets are in **Content Browser > Built-in > Presets > Beaches and coast** |
 | What is there already | Distance from roads, buildings and other objects. Your own trees and rocks stay; **Replace the trees and bushes there** and **Replace the rocks there** take them away until the generator is deleted |
 | Satellite | The same settings as [Satellite from the mask](satellite.md). Each biome can have a **Satellite style** of its own in **Edit the biome**; the others take the style chosen here. Central Europe comes with Chernarus, Summer countryside with Livonia, and Arctic and volcanic, Winter forest, Taiga and First snow with Sakhal. Where two styles meet, they mix in a narrow, ragged band. On shapes the satellite fades into the image round them over half the **Width of the border m**, as one biome into another |
 
@@ -111,8 +111,7 @@ There are eleven biomes: Central Europe (Chernarus), Summer countryside (Livonia
 volcanic (Sakhal), Desert and steppe (Takistan), Alpine mountains, Winter forest, Taiga in late
 autumn, Dry steppe, Mediterranean coast, Swamp and First snow (early winter). First snow sits
 between Central Europe and the Winter forest: brown grass with thin snow in patches and in
-hollows, whole snow only on the heights, dark spruces below and snowy ones above. **Save as my biome** keeps a changed one in your library. It
-is then in the Content Browser next to the others and goes into `.dzwelib` files.
+hollows, whole snow only on the heights, dark spruces below and snowy ones above. **Save as my biome** keeps a changed one in your library. It is then in the Content Browser next to the others and goes into `.dzwelib` files. Duplicating a built-in biome or clicking **Edit** on a saved library biome opens its full biome editor in **Details**.
 
 Good to know:
 
@@ -165,8 +164,11 @@ Young mountains, Old worn hills, Plateau with gorges, Coastal hills or Rolling l
 rise. A line with heights at its points rises to those heights.
 
 **Painted uplift.** **Paint the uplift** paints on the map where the ground rises; hold Ctrl to
-take it away and press Esc to stop. The brush size and strength change with the same keys and
-wheel as the other brushes, and each stroke is one step to undo.
+take it away and press Esc to stop. Choose a brush shape (**Round**, **Square**, **Diamond**), one of
+your custom brush pictures, or any built-in or custom terrain stamp while painting. Signed terrain
+stamps raise along positive relief and lower along negative relief (reversed with Ctrl). The brush
+size and strength change with the same keys and wheel as the other brushes, and each stroke is one
+step to undo.
 
 **Preview.** While the generator is chosen, a small picture in its Details shows the valleys
 worked out on a coarse grid, with the streams in blue. It follows every change after a moment.

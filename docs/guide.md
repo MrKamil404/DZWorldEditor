@@ -158,11 +158,11 @@ Brushes, terrain holes, procedural terrain, erosion, terraces, terrain stamps an
 
 ![The Paint panel](screenshots/paint-panel.jpg)
 
-Paints the surface mask, erases objects with a brush, reads the mask from the satellite, stamps surfaces under objects, and sets up the map's surfaces and layer materials. See [Surfaces](surfaces.md).
+Paints the surface mask, reads the mask from the satellite, stamps surfaces under objects, and sets up the map's surfaces and layer materials. See [Surfaces](surfaces.md).
 
 ### 4 Place
 
-Places models and object presets with a click or a brush. See [Objects](objects.md#place).
+Places models and object presets with a click or a brush, and includes the **Object eraser** brush (**Shift+Delete** from any tab). See [Objects](objects.md#place).
 
 ![The Place tab over Chernogorsk](screenshots/place.jpg)
 
@@ -232,9 +232,11 @@ Generators for forests, water, fields, settlements, fences and more, and the Con
   tiles about as big as those of the vanilla maps; a map imported with a fine land grid gets
   bigger tiles, as a WRP can name at most 65534 terrain materials.
 * **Map config**: the `CfgWorlds` entry written to `config.cpp`: the name the game shows, the world
-  the map is built on, the sea and waves, atmosphere and sky, ambient sound map, navmesh settings,
+  the map is built on (**Enoch (Livonia)**, **ChernarusPlus**, **Sakhal**, **Nasdara (Takistan)**,
+  or **Another world**), the sea and waves, atmosphere and sky, ambient sound map, navmesh settings,
   terrain blending and clutter, the map centre, latitude and longitude, the grid of the in-game map,
-  and the main menu scenes, which can be taken from where the 3D camera stands.
+  and the main menu scenes, which can be taken from where the 3D camera stands. Projects built on
+  Sakhal or Nasdara remain compatible with older editor versions.
 
 ![The Map config window with the config.cpp it writes](screenshots/map-config.jpg)
 

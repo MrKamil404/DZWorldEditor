@@ -14,6 +14,13 @@ add them to what is already selected.
 **Biome** in the Details of a polygon sets what the [Biomes generator](generators.md#biomes) makes
 there. It is kept as an attribute of the shape, so it is exported to SHP with it.
 
+Individual shapes in **Outliner > Shape layers** can be renamed by double-clicking, from the
+context menu, or via **Name** in **Details**. Expand a shape in the Outliner (or select a shape or
+object and look in **Details**) to see its linked generators and modifiers inline, with quick
+**Generate**, visibility toggle, and delete actions. Press **Del** to delete selected shapes in
+**Select** or other modes; if any generators or modifiers depend on a deleted shape or its layer,
+a confirmation dialog warns you and lets you choose what to remove or keep in one undoable step.
+
 **Water courses from the terrain** finds the lines along which water runs down the hills and adds
 them as a new shape layer, ready for the River or Stream generator. *Wetness* sets how much water
 must gather for a course to start, *Shortest* leaves out the short ones. The **Water flow** shading
