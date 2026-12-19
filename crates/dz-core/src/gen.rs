@@ -405,19 +405,22 @@ pub fn thermal_erosion(h: &mut Heightmap, iterations: u32, talus: f32, job: &Job
     for it in 0..iterations {
         job.set_progress(it as f32 / iterations as f32);
         let src = &h.data;
-        dst.par_chunks_mut(cols).enumerate().skip(1).take(rows - 2).for_each(|(j, row)| {
-            for i in 1..cols - 1 {
+        dst.par_chunks_mut(cols).enumerate().for_each(|(j, row)| {
+            for i in 0..cols {
                 let c = src[j * cols + i];
                 let mut change = 0.0;
-                for (a, b) in [(i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)] {
-                    let n = src[b * cols + a];
-                    let d = c - n;
+                let mut step = |a: usize, b: usize| {
+                    let d = c - src[b * cols + a];
                     if d > limit {
                         change -= (d - limit) * 0.2;
                     } else if -d > limit {
                         change += (-d - limit) * 0.2;
                     }
-                }
+                };
+                if i > 0 { step(i - 1, j); }
+                if i + 1 < cols { step(i + 1, j); }
+                if j > 0 { step(i, j - 1); }
+                if j + 1 < rows { step(i, j + 1); }
                 row[i] = c + change;
             }
         });

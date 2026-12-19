@@ -645,9 +645,6 @@ impl Field {
         let (i, j) = (c % self.h.cols, c / self.h.cols);
         (i as f32 * self.h.cell + self.offset, j as f32 * self.h.cell + self.offset)
     }
-    fn land(&self, c: usize) -> bool {
-        !self.outlet[c] && self.h.data[c] >= self.sea
-    }
 }
 
 /// Runs the steps on the terrain `full` and gives the new terrain.
@@ -1118,18 +1115,55 @@ fn dense(points: &[[f32; 2]], heights: &[f32], step: f32) -> Vec<([f32; 2], Opti
 }
 
 fn rivers(f: &mut Field, r: &RiverStep, job: &Job, progress: &dyn Fn(f32)) -> Result<()> {
-    let n = f.h.data.len();
-    let land: Vec<usize> = (0..n).filter(|c| f.land(*c)).collect();
-    if land.is_empty() || r.time == 0 {
+    let (orig_cols, orig_rows) = (f.h.cols, f.h.rows);
+    let orig_n = orig_cols * orig_rows;
+    if r.time == 0 || !(0..orig_n).any(|c| !f.fixed[c] && f.h.data[c] >= f.sea) {
         return Ok(());
     }
-    let range = |h: &Heightmap| land.iter().fold((f32::MAX, f32::MIN), |m, c| (m.0.min(h.data[*c]), m.1.max(h.data[*c])));
-    let (low0, high0) = range(&f.h);
+    // Pad open map edges so river erosion, uplift and height scaling treat the map border the
+    // same as the interior instead of freezing a 1-cell rim that turns into cliffs or trenches.
+    let open_edge = (0..orig_cols).any(|i| !f.fixed[i] || !f.fixed[(orig_rows - 1) * orig_cols + i])
+        || (0..orig_rows).any(|j| !f.fixed[j * orig_cols] || !f.fixed[j * orig_cols + orig_cols - 1]);
+    let pad = if open_edge { ((orig_cols.min(orig_rows) / 8) / 4 * 4).clamp(4, 16) } else { 0 };
+    let (pcols, prows) = (orig_cols + 2 * pad, orig_rows + 2 * pad);
+    let pn = pcols * prows;
+    let src_of = |c: usize| {
+        let si = ((c % pcols) as isize - pad as isize).clamp(0, orig_cols as isize - 1) as usize;
+        let sj = ((c / pcols) as isize - pad as isize).clamp(0, orig_rows as isize - 1) as usize;
+        sj * orig_cols + si
+    };
+    let mut ph = if pad == 0 {
+        f.h.clone()
+    } else {
+        Heightmap { cols: pcols, rows: prows, cell: f.h.cell, data: (0..pn).map(|c| f.h.data[src_of(c)]).collect() }
+    };
+    let pfixed: Vec<bool> = if pad == 0 { f.fixed.clone() } else { (0..pn).map(|c| f.fixed[src_of(c)]).collect() };
+    let poutlet: Vec<bool> = (0..pn)
+        .map(|c| {
+            let (i, j) = (c % pcols, c / pcols);
+            pfixed[c] || i == 0 || j == 0 || i + 1 == pcols || j + 1 == prows
+        })
+        .collect();
+    let puplift: Vec<f32> = if pad == 0 { f.uplift.clone() } else { (0..pn).map(|c| f.uplift[src_of(c)]).collect() };
+    let prain: Option<Vec<f32>> = f.rain.as_ref().map(|rain| if pad == 0 { rain.clone() } else { (0..pn).map(|c| rain[src_of(c)]).collect() });
+    let poffset = f.offset - pad as f32 * f.h.cell;
+
+    let sim_land: Vec<usize> = (0..pn).filter(|&c| !poutlet[c] && ph.data[c] >= f.sea).collect();
+    if sim_land.is_empty() {
+        return Ok(());
+    }
+    let inner_land: Vec<usize> = (pad..pad + orig_rows)
+        .flat_map(|j| (pad..pad + orig_cols).map(move |i| j * pcols + i))
+        .filter(|&c| !poutlet[c] && ph.data[c] >= f.sea)
+        .collect();
+    let range_cells = if inner_land.is_empty() { &sim_land } else { &inner_land };
+    let range = |h: &Heightmap| range_cells.iter().fold((f32::MAX, f32::MIN), |m, c| (m.0.min(h.data[*c]), m.1.max(h.data[*c])));
+    let (low0, high0) = range(&ph);
     let relief = (high0 - low0).max(1.0);
     // The rivers first work on grids four and two times coarser, where a round carries them
     // as far in cells but over more metres: they cut through whole ranges there, cheaply, and
     // the finer grids only sharpen their valleys. The ground keeps rising on the coarsest.
-    let side = f.h.cols.max(f.h.rows);
+    let side = pcols.max(prows);
     let factors: Vec<usize> = [4usize, 2, 1].into_iter().filter(|k| *k == 1 || side / k >= 96).collect();
     let levels: Vec<(usize, u32)> = factors.iter().enumerate().map(|(i, k)| (*k, (r.time / (i as u32 + 1)).max(1))).collect();
     let rounds: u32 = levels.iter().map(|l| l.1 / (l.0 * l.0) as u32 + 1).sum();
@@ -1139,29 +1173,32 @@ fn rivers(f: &mut Field, r: &RiverStep, job: &Job, progress: &dyn Fn(f32)) -> Re
         let cost = |t: u32| t / (k * k) as u32 + 1;
         let tick = |t: u32| progress((done + cost(t)) as f32 / rounds as f32 * 0.95);
         if k == 1 {
-            let outlet = f.outlet.clone();
-            let rain = f.rain.clone();
-            let mut g = Grid { h: &mut f.h, offset: f.offset, outlet: &outlet, uplift: &f.uplift, rain: rain.as_deref(), sea: f.sea, seed: f.seed };
+            let mut g = Grid { h: &mut ph, offset: poffset, outlet: &poutlet, uplift: &puplift, rain: prain.as_deref(), sea: f.sea, seed: f.seed };
             g.erode(r, time, rise, job, &tick);
         } else {
-            let before = crate::analysis::downsample(&f.h, side.div_ceil(k));
+            let before = crate::analysis::downsample(&ph, side.div_ceil(k));
             let (cols, rows) = (before.cols, before.rows);
-            let centre = |c: usize| ((c / cols) * k + k / 2).min(f.h.rows - 1) * f.h.cols + ((c % cols) * k + k / 2).min(f.h.cols - 1);
-            let outlet: Vec<bool> = (0..cols * rows).map(|c| f.outlet[centre(c)]).collect();
-            let mean = |v: &[f32]| -> Vec<f32> { (0..cols * rows).map(|c| { let (i, j) = (c % cols, c / cols); let mut s = 0.0; for b in 0..k { for a in 0..k { s += v[((j * k + b).min(f.h.rows - 1)) * f.h.cols + (i * k + a).min(f.h.cols - 1)]; } } s / (k * k) as f32 }).collect() };
-            let uplift = mean(&f.uplift);
-            let rain = f.rain.as_deref().map(mean);
+            let centre = |c: usize| ((c / cols) * k + k / 2).min(prows - 1) * pcols + ((c % cols) * k + k / 2).min(pcols - 1);
+            let outlet: Vec<bool> = (0..cols * rows)
+                .map(|c| {
+                    let (i, j) = (c % cols, c / cols);
+                    poutlet[centre(c)] || i == 0 || j == 0 || i + 1 == cols || j + 1 == rows
+                })
+                .collect();
+            let mean = |v: &[f32]| -> Vec<f32> { (0..cols * rows).map(|c| { let (i, j) = (c % cols, c / cols); let mut s = 0.0; for b in 0..k { for a in 0..k { s += v[((j * k + b).min(prows - 1)) * pcols + (i * k + a).min(pcols - 1)]; } } s / (k * k) as f32 }).collect() };
+            let uplift = mean(&puplift);
+            let rain = prain.as_deref().map(mean);
             let mut coarse = before.clone();
-            let offset = f.offset + (k as f32 - 1.0) * 0.5 * f.h.cell;
+            let offset = poffset + (k as f32 - 1.0) * 0.5 * ph.cell;
             let mut g = Grid { h: &mut coarse, offset, outlet: &outlet, uplift: &uplift, rain: rain.as_deref(), sea: f.sea, seed: f.seed };
             g.erode(r, time, rise, job, &tick);
             // What the rivers did on the coarse grid, laid smoothly over the finer one.
             let delta = Heightmap { data: coarse.data.iter().zip(&before.data).map(|(a, b)| a - b).collect(), ..coarse };
-            let shift = (k as f32 - 1.0) * 0.5 * f.h.cell;
-            let (fc, cell) = (f.h.cols, f.h.cell);
-            let change: Vec<f32> = (0..n).into_par_iter().map(|c| delta.sample_smooth((c % fc) as f32 * cell - shift, (c / fc) as f32 * cell - shift)).collect();
-            for &c in &land {
-                f.h.data[c] += change[c];
+            let shift = (k as f32 - 1.0) * 0.5 * ph.cell;
+            let cell = ph.cell;
+            let change: Vec<f32> = (0..pn).into_par_iter().map(|c| delta.sample_smooth((c % pcols) as f32 * cell - shift, (c / pcols) as f32 * cell - shift)).collect();
+            for &c in &sim_land {
+                ph.data[c] += change[c];
             }
         }
         done += cost(time);
@@ -1170,20 +1207,23 @@ fn rivers(f: &mut Field, r: &RiverStep, job: &Job, progress: &dyn Fn(f32)) -> Re
         }
     }
     // Hollows fill with mud as lakes do, so every stream reaches the sea or the edge.
-    let filled = crate::analysis::drained_to(&f.h, f.sea, Some(&f.outlet));
-    for c in 0..n {
-        if f.land(c) {
-            f.h.data[c] = filled.data[c];
-        }
+    let filled = crate::analysis::drained_to(&ph, f.sea, Some(&poutlet));
+    for &c in &sim_land {
+        ph.data[c] = filled.data[c];
     }
     if r.keep_height {
-        let (low, high) = range(&f.h);
+        let (low, high) = range(&ph);
         if high - low > 1.0 && high0 > low {
             let s = (high0 - low) / (high - low);
-            for &c in &land {
-                f.h.data[c] = low + (f.h.data[c] - low) * s;
+            for &c in &sim_land {
+                ph.data[c] = low + (ph.data[c] - low) * s;
             }
         }
+    }
+    for j in 0..orig_rows {
+        let dst = j * orig_cols;
+        let src = (j + pad) * pcols + pad;
+        f.h.data[dst..dst + orig_cols].copy_from_slice(&ph.data[src..src + orig_cols]);
     }
     Ok(())
 }
@@ -1276,28 +1316,52 @@ impl Grid<'_> {
     }
 }
 
-/// Moves each cell towards the mean of its four neighbours by `rate` (0 to 1), leaving fixed
+/// Moves each cell towards the mean of its neighbours by `rate` (0 to 1), leaving fixed
 /// cells as they are.
 fn diffuse(h: &mut Heightmap, fixed: &[bool], rate: f32) {
     let (cols, rows) = (h.cols, h.rows);
     let src = h.data.clone();
     h.data.par_chunks_mut(cols).enumerate().for_each(|(j, row)| {
-        if j == 0 || j + 1 == rows {
-            return;
-        }
-        for i in 1..cols - 1 {
-            let c = j * cols + i;
-            if fixed[c] {
-                continue;
+        if j > 0 && j + 1 < rows {
+            for i in 1..cols.saturating_sub(1) {
+                let c = j * cols + i;
+                if fixed[c] {
+                    continue;
+                }
+                let mean = (src[c - 1] + src[c + 1] + src[c - cols] + src[c + cols]) * 0.25;
+                row[i] = src[c] + (mean - src[c]) * rate;
             }
-            let mean = (src[c - 1] + src[c + 1] + src[c - cols] + src[c + cols]) * 0.25;
-            row[i] = src[c] + (mean - src[c]) * rate;
+            for i in [0, cols.saturating_sub(1)] {
+                let c = j * cols + i;
+                if fixed[c] {
+                    continue;
+                }
+                let (mut sum, mut cnt) = (src[c - cols] + src[c + cols], 2.0);
+                if i > 0 { sum += src[c - 1]; cnt += 1.0; }
+                if i + 1 < cols { sum += src[c + 1]; cnt += 1.0; }
+                row[i] = src[c] + (sum / cnt - src[c]) * rate;
+            }
+        } else {
+            for i in 0..cols {
+                let c = j * cols + i;
+                if fixed[c] {
+                    continue;
+                }
+                let (mut sum, mut cnt) = (0.0, 0.0);
+                if i > 0 { sum += src[c - 1]; cnt += 1.0; }
+                if i + 1 < cols { sum += src[c + 1]; cnt += 1.0; }
+                if j > 0 { sum += src[c - cols]; cnt += 1.0; }
+                if j + 1 < rows { sum += src[c + cols]; cnt += 1.0; }
+                if cnt > 0.0 {
+                    row[i] = src[c] + (sum / cnt - src[c]) * rate;
+                }
+            }
         }
     });
 }
 
 fn floors(f: &mut Field, fl: &FloorStep) {
-    let (cols, cell) = (f.h.cols, f.h.cell);
+    let (cols, rows, cell) = (f.h.cols, f.h.rows, f.h.cell);
     let n = f.h.data.len();
     let d = Drainage::with_outlets(&f.h, f.sea, Some(&f.outlet));
     let area = d.area(f.rain.as_deref());
@@ -1318,9 +1382,27 @@ fn floors(f: &mut Field, fl: &FloorStep) {
             half[c] = half[to];
         }
     }
+    // Open map edges have no drainage receiver, so carry valley floors across them from the
+    // adjacent interior cell.
+    if cols >= 2 && rows >= 2 {
+        for c in 0..n {
+            let (i, j) = (c % cols, c / cols);
+            if !(i == 0 || j == 0 || i + 1 == cols || j + 1 == rows) || f.fixed[c] || !level[c].is_nan() {
+                continue;
+            }
+            let ni = if i == 0 { 1 } else if i + 1 == cols { cols - 2 } else { i };
+            let nj = if j == 0 { 1 } else if j + 1 == rows { rows - 2 } else { j };
+            let nb = nj * cols + ni;
+            if !level[nb].is_nan() {
+                level[c] = level[nb];
+                dist[c] = dist[nb] + ((i as f32 - ni as f32).hypot(j as f32 - nj as f32)) * cell;
+                half[c] = half[nb];
+            }
+        }
+    }
     let flat = fl.flatness.clamp(0.0, 1.0);
     for c in 0..n {
-        if !f.land(c) || level[c].is_nan() || dist[c] >= half[c] {
+        if f.fixed[c] || f.h.data[c] < f.sea || level[c].is_nan() || dist[c] >= half[c] {
             continue;
         }
         // A floor rising gently from the river, and banks of a few metres at its edge.

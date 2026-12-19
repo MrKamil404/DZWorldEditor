@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2.1
+
+### Fixed
+
+- **No cliffs or trenches along map edges in the Realistic terrain generator.** Open map borders were previously kept frozen during river erosion, slope diffusion, valley floors, height scaling, and scree passes, leaving a steep wall or trench where the map meets the outside terrain. River erosion now runs with a temporary margin around open edges and all edge passes update the border smoothly with the interior.
+
 ## 0.9.2
 
 ### New

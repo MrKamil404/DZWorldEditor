@@ -319,3 +319,68 @@ fn a_drawn_line_is_a_coast_with_the_land_on_one_side() {
         }
     }
 }
+
+#[test]
+fn map_edges_have_no_cliff_or_trench_from_frozen_outlets() {
+    let (gd, cl) = (Guides::default(), Climate::default());
+    // Flat inland map (no sea) large enough that rivers run the coarse k=4 and k=2 levels too.
+    let h = Heightmap::new(384, 384, 16.0, 40.0);
+    for name in ["Young mountains", "Old worn hills", "Rolling lowland"] {
+        let mut g = preset(name).unwrap();
+        g.sim_side = 384;
+        // Skip full-res droplet detail so the test stays fast; the coarse/fine edge bug is in rivers/slopes/floors.
+        g.steps.retain(|s| !matches!(s.kind, StepKind::Detail(_)));
+        let out = run(&h, &g, &inputs(&gd, &cl), &Job::default()).unwrap();
+        let (cols, rows) = (out.cols, out.rows);
+        let (mut max_edge, mut sum_edge, mut cnt_edge, mut max_edge_trench) = (0.0f32, 0.0f32, 0usize, 0.0f32);
+        for j in 2..rows - 2 {
+            for (e, n1, n2) in [(0, 1, 2), (cols - 1, cols - 2, cols - 3)] {
+                let (he, h1, h2) = (out.at(e, j), out.at(n1, j), out.at(n2, j));
+                let jump = (he - h1).abs();
+                max_edge = max_edge.max(jump);
+                sum_edge += jump;
+                cnt_edge += 1;
+                max_edge_trench = max_edge_trench.max(he.min(h2) - h1);
+            }
+        }
+        for i in 2..cols - 2 {
+            for (e, n1, n2) in [(0, 1, 2), (rows - 1, rows - 2, rows - 3)] {
+                let (he, h1, h2) = (out.at(i, e), out.at(i, n1), out.at(i, n2));
+                let jump = (he - h1).abs();
+                max_edge = max_edge.max(jump);
+                sum_edge += jump;
+                cnt_edge += 1;
+                max_edge_trench = max_edge_trench.max(he.min(h2) - h1);
+            }
+        }
+        let (mut max_inner, mut sum_inner, mut cnt_inner, mut max_inner_trench) = (0.0f32, 0.0f32, 0usize, 0.0f32);
+        for j in 16..rows - 16 {
+            for i in 16..cols - 16 {
+                let c = out.at(i, j);
+                for n in [out.at(i + 1, j), out.at(i, j + 1)] {
+                    let jump = (c - n).abs();
+                    max_inner = max_inner.max(jump);
+                    sum_inner += jump;
+                    cnt_inner += 1;
+                }
+                max_inner_trench = max_inner_trench
+                    .max(out.at(i - 1, j).min(out.at(i + 1, j)) - c)
+                    .max(out.at(i, j - 1).min(out.at(i, j + 1)) - c);
+            }
+        }
+        let mean_edge = sum_edge / cnt_edge as f32;
+        let mean_inner = sum_inner / cnt_inner as f32;
+        assert!(
+            max_edge <= max_inner * 1.15 + 1.0,
+            "{name}: edge step ({max_edge:.1} m) far steeper than interior ({max_inner:.1} m)"
+        );
+        assert!(
+            mean_edge <= mean_inner * 1.35 + 0.5,
+            "{name}: mean edge step ({mean_edge:.2} m) far steeper than interior ({mean_inner:.2} m)"
+        );
+        assert!(
+            max_edge_trench <= max_inner_trench * 1.15 + 1.0,
+            "{name}: trench along map edge ({max_edge_trench:.1} m) deeper than interior valleys ({max_inner_trench:.1} m)"
+        );
+    }
+}
