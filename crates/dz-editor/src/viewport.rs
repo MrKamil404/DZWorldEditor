@@ -6404,7 +6404,13 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     }
     // The road tool deletes the selected point of a route itself, and the shape tools their own.
     let route_point = app.mode == Mode::Lines && app.line.action == LineAction::Edit && app.line.selected_point.is_some();
-    if !matches!(app.mode, Mode::Shapes | Mode::KeyPoints | Mode::Mission) && !route_point && k(Action::Delete) { app.delete_selection(); }
+    if !matches!(app.mode, Mode::Shapes | Mode::KeyPoints | Mode::Mission) && !route_point && k(Action::Delete) {
+        if !app.selection.is_empty() || app.whole.is_some() {
+            app.delete_selection();
+        } else if !app.shape.selection.is_empty() {
+            app.delete_shape_part();
+        }
+    }
     if k(Action::Focus) { focus_selection(app); }
     if k(Action::ToggleHints) {
         app.settings.show_hints = !app.settings.show_hints;

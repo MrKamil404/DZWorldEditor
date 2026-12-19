@@ -22578,5 +22578,45 @@
   "de": "Löst die Ränder der Linienbänder in verstreute Flecken auf, wie mit einem Spray.",
   "pl": "Rozbija krawędzie pasm na rozproszone plamy, jak przy malowaniu sprayem.",
   "ru": "Разбивает края полос на разбросанные пятна, как при распылении."
+ },
+ "Generators and modifiers": {
+  "de": "Generatoren und Modifikatoren",
+  "pl": "Generatory i modyfikatory",
+  "ru": "Генераторы и модификаторы"
+ },
+ "Stream bed modifier": {
+  "de": "Bachbett-Modifikator",
+  "pl": "Modyfikator koryta strumienia",
+  "ru": "Модификатор русла"
+ },
+ "Show mask modifiers in the Paint tab": {
+  "de": "Maskenmodifikatoren im Malen-Tab anzeigen",
+  "pl": "Pokaż modyfikatory maski w zakładce Paint",
+  "ru": "Показать модификаторы маски во вкладке Paint"
+ },
+ "Show satellite modifiers in the Satellite tab": {
+  "de": "Satellitenmodifikatoren im Satelliten-Tab anzeigen",
+  "pl": "Pokaż modyfikatory satelity w zakładce Satellite",
+  "ru": "Показать модификаторы спутника во вкладке Satellite"
+ },
+ "The generators on it and what they made ({0})": {
+  "de": "Die Generatoren darauf und was sie erzeugt haben ({0})",
+  "pl": "Generatory na nim i to, co utworzyły ({0})",
+  "ru": "Генераторы на нём и то, что они создали ({0})"
+ },
+ "Delete shape {0}": {
+  "de": "Form {0} löschen",
+  "pl": "Usuń kształt {0}",
+  "ru": "Удалить фигуру {0}"
+ },
+ "Delete {0} shapes": {
+  "de": "{0} Formen löschen",
+  "pl": "Usuń {0} kształtów",
+  "ru": "Удалить фигуры ({0})"
+ },
+ "Used by {0} layer generator(s). Re-running them will no longer include the deleted shape.": {
+  "de": "Wird von {0} Ebenen-Generator(en) verwendet. Beim erneuten Ausführen wird die gelöschte Form nicht mehr einbezogen.",
+  "pl": "Używane przez {0} generator(y) warstwy. Ponowne ich uruchomienie nie uwzględni usuniętego kształtu.",
+  "ru": "Используется генераторами слоя ({0}). При повторном запуске удалённая фигура больше не будет учитываться."
  }
 }

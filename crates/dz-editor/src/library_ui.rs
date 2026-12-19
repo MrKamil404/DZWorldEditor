@@ -2344,7 +2344,11 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     if ui.button(t("Add to the project")).clicked() { add_instance(app, id, None); }
 }
 
-fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
+pub(crate) fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
+    ui.push_id(("gen_inst", id), |ui| instance_details_inner(app, ui, id));
+}
+
+fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let Some(doc) = &app.doc else { return };
     let Some(index) = doc.world.generators.iter().position(|g| g.id == id) else { app.selected_generator = None; return };
     let user = if let GeneratorKind::Forest(f) = &doc.world.generators[index].kind { f.user_presets.clone() } else { Vec::new() };

@@ -17,6 +17,8 @@ pub enum Target {
     /// A terrain modifier.
     Modifier(u64),
     MaskModifier(u32),
+    /// One or more shapes `(layer_index, shape_index)`.
+    Shapes(Vec<(usize, usize)>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +58,9 @@ pub struct Plan {
     /// In team work, who made what is deleted when it is someone else, with the key the
     /// warnings know it by.
     pub owner: Option<(String, String)>,
+    /// Extra warning shown when something broader (such as a layer-wide generator) depends on the
+    /// target.
+    pub note: Option<String>,
 }
 
 impl Plan {
@@ -69,6 +74,7 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
     let alive = |ids: &[u32]| ids.iter().filter(|id| w.objects.get(**id).is_some()).count();
     let mut parts = Vec::new();
     let mut part = |kind, label: String, remove| parts.push(Part { kind, label, remove });
+    let mut note: Option<String> = None;
     let title = match &target {
         Target::Generator(id) => {
             let g = w.generators.iter().find(|g| g.id == *id)?;
@@ -121,6 +127,39 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
             }
             tf("Delete mask modifier {0}", &[&w.mask_mods.modifiers[at].name])
         }
+        Target::Shapes(shapes) => {
+            let valid: Vec<(usize, usize)> = shapes.iter().copied().filter(|(l, s)| w.shape_layers.get(*l).is_some_and(|sl| *s < sl.shapes.len())).collect();
+            if valid.is_empty() { return None; }
+            let direct: Vec<&dz_core::library::GeneratorInstance> = w.generators.iter().filter(|g| on_shapes(&g.target, w, &valid)).collect();
+            if !direct.is_empty() {
+                part(Kind::Followers, tf("The generators on it and what they made ({0})", &[&direct.len().to_string()]), true);
+                if direct.iter().any(|g| [g.modifier, g.river_modifier].into_iter().flatten().any(|m| w.modifiers.iter().any(|x| x.id == m))) {
+                    part(Kind::KeepTerrain, t("Keep the terrain as it is for good (written into the heightmap)"), false);
+                }
+            }
+            let layer_names: std::collections::HashSet<&str> = valid.iter().filter_map(|(l, _)| w.shape_layers.get(*l).map(|sl| sl.name.as_str())).collect();
+            let layer_gens = w.generators.iter().filter(|g| matches!(&g.target, GenTarget::Layer(name) if layer_names.contains(name.as_str()))).count();
+            if layer_gens > 0 {
+                note = Some(tf("Used by {0} layer generator(s). Re-running them will no longer include the deleted shape.", &[&layer_gens.to_string()]));
+            }
+            if valid.len() == 1 {
+                let (l, s) = valid[0];
+                let sh = &w.shape_layers[l].shapes[s];
+                let label = if !sh.name().is_empty() {
+                    sh.name().to_string()
+                } else {
+                    let kind = match sh.kind {
+                        dz_core::shapes::ShapeKind::Point => t("Point"),
+                        dz_core::shapes::ShapeKind::Polyline => t("Polyline"),
+                        dz_core::shapes::ShapeKind::Polygon => t("Polygon"),
+                    };
+                    format!("{kind} #{}", s + 1)
+                };
+                tf("Delete shape {0}", &[&label])
+            } else {
+                tf("Delete {0} shapes", &[&valid.len().to_string()])
+            }
+        }
     };
     // Made by someone else in team work.
     let (key, author) = match &target {
@@ -131,9 +170,15 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
         }
         Target::Generator(id) | Target::Route(id) | Target::Modifier(id) => (format!("id:{id}"), w.author(*id)),
         Target::MaskModifier(id) => (format!("mask:{id}"), w.mask_mod_author(*id)),
+        Target::Shapes(_) => (String::new(), ""),
     };
     let owner = (!w.team_me.is_empty() && !author.is_empty() && author != w.team_me).then(|| (key, author.to_string()));
-    Some(Plan { target, title, parts, owner })
+    Some(Plan { target, title, parts, owner, note })
+}
+
+/// Whether a generator targets one of `shapes` directly.
+fn on_shapes(target: &GenTarget, w: &dz_core::world::World, shapes: &[(usize, usize)]) -> bool {
+    matches!(target, GenTarget::Shape { layer, index } if shapes.iter().any(|(l, s)| *s == *index && w.shape_layers.get(*l).is_some_and(|sl| sl.name == *layer)))
 }
 
 /// Whether a generator follows one of these parts of a generated road.
@@ -147,7 +192,7 @@ pub fn request(app: &mut App, target: Target) {
     let Some(plan) = plan(app, target) else { return };
     // Only what a modifier belongs to is a real question; the effects of a generator or a
     // route are asked about too, as they may be worth keeping.
-    if plan.parts.is_empty() && plan.owner.is_none() {
+    if plan.parts.is_empty() && plan.owner.is_none() && plan.note.is_none() {
         execute(app, &plan);
     } else {
         app.dialog = Dialog::Delete(plan);
@@ -162,6 +207,10 @@ pub fn window(app: &mut App, ctx: &egui::Context, plan: &mut Plan, open: &mut bo
             ui.colored_label(crate::theme::pal().warn, tf("{0} made this. Delete it anyway? It goes from their copy too when they merge your changes.", &[owner]));
             ui.add_space(4.0);
         }
+        if let Some(note) = &plan.note {
+            ui.colored_label(crate::theme::pal().warn, note);
+            ui.add_space(4.0);
+        }
         if plan.parts.iter().any(|p| p.kind != Kind::KeepTerrain) {
             ui.label(t("Delete with it:"));
         }
@@ -169,7 +218,9 @@ pub fn window(app: &mut App, ctx: &egui::Context, plan: &mut Plan, open: &mut bo
             ui.checkbox(&mut p.remove, &p.label);
         }
         // Keeping the ground only means something when the terrain change goes.
-        let terrain_goes = matches!(plan.target, Target::Modifier(_)) || plan.parts.iter().any(|p| p.kind == Kind::Terrain && p.remove);
+        let terrain_goes = matches!(plan.target, Target::Modifier(_))
+            || plan.parts.iter().any(|p| p.kind == Kind::Terrain && p.remove)
+            || (matches!(plan.target, Target::Shapes(_)) && plan.removes(Kind::Followers));
         if let Some(p) = plan.parts.iter_mut().find(|p| p.kind == Kind::KeepTerrain) {
             ui.add_space(4.0);
             ui.add_enabled(terrain_goes, egui::Checkbox::new(&mut p.remove, &p.label)).on_hover_text(t("The ground keeps the shape the modifier gave it, and it is part of the exported heightmap; without this, the terrain goes back to how it was before the modifier."));
@@ -212,6 +263,8 @@ pub fn execute(app: &mut App, plan: &Plan) {
     let mut drop_gens: Vec<u64> = Vec::new();
     let mut drop_route: Option<u64> = None;
     let net_before = matches!(plan.target, Target::NetRoad(_)).then(|| w.road_net.clone());
+    let shapes_before = matches!(plan.target, Target::Shapes(_)).then(|| w.shape_layers.clone());
+    let mut shapes_changed = false;
     // A generator with everything it made, as far as the plan lets it go.
     let take_generator = |w: &dz_core::world::World, id: u64, all: bool, objects: &mut Vec<u32>, restore: &mut Vec<dz_core::library::RemovedObject>, drop_mods: &mut Vec<u64>, drop_masks: &mut Vec<u32>, drop_gens: &mut Vec<u64>| {
         let Some(g) = w.generators.iter().find(|g| g.id == id) else { return };
@@ -259,6 +312,34 @@ pub fn execute(app: &mut App, plan: &Plan) {
             if plan.removes(Kind::Owner) {
                 if let Some(g) = w.generators.iter().find(|g| g.mask_modifier == Some(*id)).map(|g| g.id) {
                     take_generator(w, g, true, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens);
+                }
+            }
+        }
+        Target::Shapes(shapes) => {
+            if plan.removes(Kind::Followers) {
+                let followers: Vec<u64> = w.generators.iter().filter(|g| on_shapes(&g.target, w, shapes)).map(|g| g.id).collect();
+                for g in followers {
+                    take_generator(w, g, true, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens);
+                }
+            }
+            let mut sorted: Vec<(usize, usize)> = shapes.clone();
+            sorted.sort_unstable();
+            sorted.dedup();
+            for (l, s) in sorted.into_iter().rev() {
+                if let Some(layer) = w.shape_layers.get_mut(l) {
+                    if s < layer.shapes.len() {
+                        let layer_name = layer.name.clone();
+                        layer.shapes.remove(s);
+                        shapes_changed = true;
+                        // Keep remaining shape-targeted generators pointing at the right index.
+                        for g in &mut w.generators {
+                            if let GenTarget::Shape { layer, index } = &mut g.target {
+                                if *layer == layer_name && *index > s {
+                                    *index -= 1;
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -353,6 +434,11 @@ pub fn execute(app: &mut App, plan: &Plan) {
         group.push(Change::Height(before));
         doc.dirty.height = true;
     }
+    if let Some(before) = shapes_before {
+        if shapes_changed {
+            group.push(Change::Shapes(before));
+        }
+    }
     if terrain { group.push(Change::Modifiers(mods_before)); }
     if !drop_masks.is_empty() { group.push(Change::MaskMods(masks_before)); }
     if !drop_sats.is_empty() { group.push(Change::Satellite(sats_before)); }
@@ -386,11 +472,11 @@ pub fn execute(app: &mut App, plan: &Plan) {
         app.selection.retain(|i| d.world.objects.get(*i).is_some());
     }
     app.selection_rev += 1;
-    if let Target::Generator(id) = &plan.target {
-        if app.selected_generator == Some(*id) { app.selected_generator = None; }
-    }
-    if let Target::Modifier(id) = &plan.target {
-        if app.selected_modifier == Some(*id) { app.selected_modifier = None; }
+    if app.selected_generator.is_some_and(|id| drop_gens.contains(&id)) { app.selected_generator = None; }
+    if app.selected_modifier.is_some_and(|id| drop_mods.contains(&id)) { app.selected_modifier = None; }
+    if matches!(plan.target, Target::Shapes(_)) {
+        app.shape.selection.clear();
+        app.shape.vertices.clear();
     }
     if drop_route.is_some() {
         app.line.selected_route = None;

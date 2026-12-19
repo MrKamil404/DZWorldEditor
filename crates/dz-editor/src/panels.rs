@@ -2335,12 +2335,20 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
         theme::details_head(ui, icons::POLYGON, theme::pal().kind_shape, &tf("{0} shapes selected", &[&count.to_string()]), names.get(target).map(String::as_str).unwrap_or(""));
     } else {
         let kind_name = match shape.kind { ShapeKind::Point => t("Point"), ShapeKind::Polyline => t("Polyline"), ShapeKind::Polygon => t("Polygon") };
+        let title = if shape.name().is_empty() { kind_name.clone() } else { shape.name().to_string() };
         let subtitle = if shape.is_spline() {
             tf("{0} control points", &[&shape.edit_points().len().to_string()])
         } else {
             tf("{0} points", &[&shape.points.len().to_string()])
         };
-        theme::details_head(ui, icons::POLYGON, theme::pal().kind_shape, &kind_name, &subtitle);
+        theme::details_head(ui, icons::POLYGON, theme::pal().kind_shape, &title, &subtitle);
+        let mut sname = shape.name().to_string();
+        row(ui, &t("Name"), |ui| {
+            if ui.add(egui::TextEdit::singleline(&mut sname).hint_text(&kind_name).desired_width(f32::INFINITY)).changed() {
+                shape.set_name(sname.clone());
+                changed = true;
+            }
+        });
         if shape.kind != ShapeKind::Point {
             let mut kind = shape.kind;
             row(ui, &t("Type"), |ui| {
@@ -2524,6 +2532,13 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
         app.delete_shape_part();
     } else if let Some(add) = select_inside {
         app.select_inside_shapes(add);
+    }
+    if count == 1 && !remove {
+        let links = app.doc.as_ref().and_then(|d| {
+            let layer_name = d.world.shape_layers.get(first.0)?.name.as_str();
+            Some(linked_for_shape(&d.world, layer_name, first.1))
+        }).unwrap_or_default();
+        linked_section(app, ui, &links);
     }
 }
 
@@ -3095,6 +3110,41 @@ pub(crate) fn outliner_section(fold: Option<bool>, salt: &str, title: String, em
     egui::CollapsingHeader::new(text).id_salt(("outliner", salt, empty)).default_open(!empty).open(fold)
 }
 
+/// Same as [`outliner_section`], with compact icon buttons aligned to the right of the header.
+/// Returns the collapsing state and header response so the caller can show the body without
+/// overlapping mutable borrows between header actions and body.
+fn outliner_section_header(
+    ui: &mut egui::Ui,
+    fold: Option<bool>,
+    salt: &str,
+    title: String,
+    empty: bool,
+    actions: impl FnOnce(&mut egui::Ui),
+) -> (egui::collapsing_header::CollapsingState, egui::Response) {
+    let id = ui.make_persistent_id(("outliner", salt, empty));
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, !empty);
+    if let Some(open) = fold { state.set_open(open); }
+    let text = RichText::new(title).family(egui::FontFamily::Name(icons::STRONG.into()));
+    let text = if empty { text.color(theme::pal().text_dim) } else { text.color(theme::pal().text_bright) };
+    let header = ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let caret = state.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
+        let label = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
+        if label.clicked() && !caret.clicked() { state.toggle(ui); }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            actions(ui);
+        });
+    }).response;
+    (state, header)
+}
+
+fn header_icon_btn(ui: &mut egui::Ui, icon: &str, tip: String) -> bool {
+    ui.add_sized([20.0, 18.0], egui::Button::new(RichText::new(icon).size(13.0).color(theme::pal().text_dim)).frame(false))
+        .on_hover_text(tip)
+        .clicked()
+}
+
 fn outliner(app: &mut App, ui: &mut egui::Ui) {
     let fold = app.outliner_fold.take();
     // The search and the button that folds or opens every section, over the list.
@@ -3151,7 +3201,19 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
     let scroll = app.outliner_rev != app.selection_rev;
     let mut reveal: Option<String> = None;
     let generators: Vec<(u64, String, &'static str, usize)> = doc.world.generators.iter().filter(|g| crate::team_ui::shown(app, doc.world.author(g.id))).map(|g| (g.id, format!("{}{}", g.name, by(doc.world.author(g.id))), g.kind.type_name(), g.objects.len())).collect();
-    let open_shapes: Vec<(usize, Vec<(usize, dz_core::shapes::ShapeKind, usize)>)> = app.shape_open.iter().filter_map(|l| Some((*l, doc.world.shape_layers.get(*l)?.shapes.iter().enumerate().map(|(i, s)| (i, s.kind, s.points.len())).collect()))).collect();
+    let open_shapes: Vec<(usize, Vec<(usize, dz_core::shapes::ShapeKind, String, usize, Vec<LinkedGen>)>)> = app.shape_open.iter().filter_map(|l| {
+        let layer = doc.world.shape_layers.get(*l)?;
+        Some((*l, layer.shapes.iter().enumerate().map(|(i, s)| {
+            let links = linked_for_shape(&doc.world, &layer.name, i);
+            (i, s.kind, s.name().to_string(), s.points.len(), links)
+        }).collect()))
+    }).collect();
+    let mut toggle_shape_item_open: Option<(usize, usize)> = None;
+    let mut start_shape_item_rename: Option<(usize, usize, String)> = None;
+    let mut commit_shape_item_rename: Option<(usize, usize, String)> = None;
+    let mut cancel_shape_item_rename = false;
+    let mut select_linked_gen: Option<u64> = None;
+    let mut select_linked_mod: Option<LinkedModKind> = None;
     let mut shape_pick: Option<(usize, usize, bool)> = None;
     let mut shape_move: Option<(usize, usize, usize)> = None;
     let mut toggle_open: Option<usize> = None;
@@ -3287,8 +3349,15 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                 });
             }
         });
-        outliner_section(fold, "Shape layers", icons::with(icons::POLYGON, &tf("Shape layers ({0})", &[&shape_rows.len().to_string()])), false).show(ui, |ui| {
-            if ui.small_button(format!("+ {}", t("New layer"))).clicked() { shape_action = Some(ShapeAction::New); }
+        let (mut shape_sec, shape_hdr) = outliner_section_header(
+            ui, fold, "Shape layers",
+            icons::with(icons::POLYGON, &tf("Shape layers ({0})", &[&shape_rows.len().to_string()])),
+            false,
+            |ui| {
+                if header_icon_btn(ui, icons::PLUS, t("New layer")) { shape_action = Some(ShapeAction::New); }
+            },
+        );
+        shape_sec.show_body_indented(&shape_hdr, ui, |ui| {
             for (i, name, visible, count) in shape_rows.iter().filter(|(_, n, _, _)| n.to_ascii_lowercase().contains(&filter)) {
                 let row_resp = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
@@ -3330,17 +3399,72 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                 }
                 if let Some((_, list)) = open_shapes.iter().find(|(l, _)| l == i) {
                     ui.indent(("shapes", *i), |ui| {
-                        egui::ScrollArea::vertical().id_salt(("shape_list", *i)).max_height(180.0).auto_shrink([false, true]).show(ui, |ui| {
-                            for (s, kind, n) in list {
-                                let kind = match kind { dz_core::shapes::ShapeKind::Point => t("Point"), dz_core::shapes::ShapeKind::Polyline => t("Polyline"), dz_core::shapes::ShapeKind::Polygon => t("Polygon") };
+                        egui::ScrollArea::vertical().id_salt(("shape_list", *i)).max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
+                            for (s, kind, custom_name, n, links) in list {
+                                let kind_label = match kind { dz_core::shapes::ShapeKind::Point => t("Point"), dz_core::shapes::ShapeKind::Polyline => t("Polyline"), dz_core::shapes::ShapeKind::Polygon => t("Polygon") };
+                                let shown_name = if custom_name.is_empty() { kind_label.clone() } else { custom_name.clone() };
                                 let selected = app.shape.selection.contains(&(*i, *s));
-                                let r = theme::list_row(ui, selected, "", theme::pal().kind_shape, format!("{}  {kind}", s + 1), &n.to_string()).interact(egui::Sense::click_and_drag());
-                                if r.clicked() { shape_pick = Some((*i, *s, ui.input(|i| i.modifiers.shift || i.modifiers.command))); }
-                                r.dnd_set_drag_payload((*i, *s));
-                                r.context_menu(|ui| {
-                                    let spot = app.doc.as_ref().and_then(|d| d.world.shape_layers.get(*i)?.shapes.get(*s)).and_then(dz_core::goto::shape_spot);
-                                    if let Some(sp) = crate::goto::menu(ui, spot) { fly = Some(sp); }
+                                let has_links = !links.is_empty();
+                                let item_opened = has_links && app.shape_item_open.contains(&(*i, *s));
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    if has_links {
+                                        if theme::row_switch(ui, true, if item_opened { icons::CARET_DOWN } else { icons::CARET_RIGHT }, "", String::new()).clicked() {
+                                            toggle_shape_item_open = Some((*i, *s));
+                                        }
+                                    } else {
+                                        ui.add_space(18.0);
+                                    }
+                                    if let Some((_, _, text)) = app.shape_item_rename.as_mut().filter(|(rl, rs, _)| rl == i && rs == s) {
+                                        let edit = ui.add(egui::TextEdit::singleline(text).hint_text(&kind_label).desired_width(f32::INFINITY));
+                                        edit.request_focus();
+                                        edit.scroll_to_me(Some(egui::Align::Center));
+                                        if ui.input(|inp| inp.key_pressed(egui::Key::Escape)) {
+                                            cancel_shape_item_rename = true;
+                                        } else if edit.lost_focus() || ui.input(|inp| inp.key_pressed(egui::Key::Enter)) {
+                                            commit_shape_item_rename = Some((*i, *s, text.clone()));
+                                        }
+                                        return;
+                                    }
+                                    let r = theme::list_row(ui, selected, "", theme::pal().kind_shape, format!("{}  {shown_name}", s + 1), &n.to_string()).interact(egui::Sense::click_and_drag());
+                                    if r.double_clicked() {
+                                        start_shape_item_rename = Some((*i, *s, custom_name.clone()));
+                                    } else if r.clicked() {
+                                        shape_pick = Some((*i, *s, ui.input(|i| i.modifiers.shift || i.modifiers.command)));
+                                    }
+                                    r.dnd_set_drag_payload((*i, *s));
+                                    r.context_menu(|ui| {
+                                        let spot = app.doc.as_ref().and_then(|d| d.world.shape_layers.get(*i)?.shapes.get(*s)).and_then(dz_core::goto::shape_spot);
+                                        if let Some(sp) = crate::goto::menu(ui, spot) { fly = Some(sp); }
+                                        if ui.button(icons::with(icons::PENCIL_SIMPLE, &t("Rename"))).clicked() {
+                                            start_shape_item_rename = Some((*i, *s, custom_name.clone()));
+                                            ui.close_menu();
+                                        }
+                                    });
                                 });
+                                if item_opened {
+                                    ui.indent(("shape_links", *i, *s), |ui| {
+                                        for g in links {
+                                            let gr = theme::list_row(ui, app.selected_generator == Some(g.id), icons::MAGIC_WAND, theme::pal().kind_generator, g.name.as_str(), &t(g.kind_name));
+                                            if gr.clicked() { select_linked_gen = Some(g.id); }
+                                            if !g.mods.is_empty() {
+                                                ui.indent(("shape_link_mods", *i, *s, g.id), |ui| {
+                                                    for m in &g.mods {
+                                                        let (icon, color, mlbl, tip) = match m.kind {
+                                                            LinkedModKind::Terrain(_) => (icons::MOUNTAINS, theme::pal().kind_terrain, t("Terrain modifier"), None),
+                                                            LinkedModKind::StreamBed(_) => (icons::MOUNTAINS, theme::pal().kind_terrain, t("Stream bed modifier"), None),
+                                                            LinkedModKind::Mask(_) => (icons::PAINT_BRUSH, theme::pal().kind_shape, t("Mask modifier"), Some(t("Show mask modifiers in the Paint tab"))),
+                                                            LinkedModKind::Satellite(_) => (icons::GLOBE, theme::pal().kind_model, t("Satellite modifier"), Some(t("Show satellite modifiers in the Satellite tab"))),
+                                                        };
+                                                        let mr = theme::list_row(ui, false, icon, color, m.name.as_str(), &mlbl);
+                                                        let mr = if let Some(tip) = tip { mr.on_hover_text(tip) } else { mr };
+                                                        if mr.clicked() { select_linked_mod = Some(m.kind.clone()); }
+                                                    }
+                                                });
+                                            }
+                                        }
+                                    });
+                                }
                             }
                         });
                     });
@@ -3348,12 +3472,17 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         let live = layers.iter().filter(|l| !l.deleted).count();
-        outliner_section(fold, "Object layers", icons::with(icons::STACK, &tf("Object layers ({0})", &[&live.to_string()])), false).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if ui.small_button(format!("+ {}", t("New layer"))).clicked() { layer_action = Some(LayerAction::New); }
-                if ui.small_button(t("Edit all")).clicked() { layer_action = Some(LayerAction::EditAll); }
-                if ui.small_button(t("Show all")).clicked() { layer_action = Some(LayerAction::ShowAll); }
-            });
+        let (mut layer_sec, layer_hdr) = outliner_section_header(
+            ui, fold, "Object layers",
+            icons::with(icons::STACK, &tf("Object layers ({0})", &[&live.to_string()])),
+            false,
+            |ui| {
+                if header_icon_btn(ui, icons::EYE, t("Show all")) { layer_action = Some(LayerAction::ShowAll); }
+                if header_icon_btn(ui, icons::PENCIL_SIMPLE, t("Edit all")) { layer_action = Some(LayerAction::EditAll); }
+                if header_icon_btn(ui, icons::PLUS, t("New layer")) { layer_action = Some(LayerAction::New); }
+            },
+        );
+        layer_sec.show_body_indented(&layer_hdr, ui, |ui| {
             for (i, l) in layers.iter().enumerate().filter(|(_, l)| !l.deleted) {
                 if !filter.is_empty() && !l.name.to_ascii_lowercase().contains(&filter) { continue; }
                 if team && !crate::team_ui::shown(app, &l.owner) { continue; }
@@ -3540,6 +3669,34 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
         app.shape_action(a);
     }
     if start_shape_rename.is_some() { app.shape_rename = start_shape_rename; }
+    if let Some(key) = toggle_shape_item_open {
+        if !app.shape_item_open.remove(&key) { app.shape_item_open.insert(key); }
+    }
+    if cancel_shape_item_rename { app.shape_item_rename = None; }
+    if let Some((l, s, name)) = commit_shape_item_rename {
+        app.shape_item_rename = None;
+        if let Some(d) = &mut app.doc {
+            let trimmed = name.trim().to_string();
+            if d.world.shape_layers.get(l).and_then(|sl| sl.shapes.get(s)).is_some_and(|sh| sh.name() != trimmed) {
+                let before = d.world.shape_layers.clone();
+                d.world.shape_layers[l].shapes[s].set_name(trimmed);
+                d.history.push(t("Rename"), dz_core::edit::Change::Shapes(before));
+            }
+        }
+    }
+    if start_shape_item_rename.is_some() { app.shape_item_rename = start_shape_item_rename; }
+    if let Some(id) = select_linked_gen {
+        app.selected_modifier = None;
+        app.selected_generator = Some(id);
+    }
+    if let Some(kind) = select_linked_mod {
+        app.selected_generator = None;
+        match kind {
+            LinkedModKind::Terrain(id) | LinkedModKind::StreamBed(id) => app.selected_modifier = Some(id),
+            LinkedModKind::Mask(_) => { app.selected_modifier = None; app.mode = Mode::Paint; }
+            LinkedModKind::Satellite(_) => { app.selected_modifier = None; app.mode = Mode::Satellite; }
+        }
+    }
     if select_modifier.is_some() { app.selected_modifier = select_modifier; }
     if let Some((id, on)) = toggle_modifier {
         if let Some(d) = &mut app.doc {
@@ -3623,9 +3780,12 @@ fn details(app: &mut App, ui: &mut egui::Ui) {
         if crate::library_ui::details(app, ui) { return; }
         if app.mode != Mode::Shapes && app.selection.is_empty() && !app.shape.selection.is_empty() { shape_details(app, ui); return; }
         if app.selection.len() == 1 {
+            let obj_id = *app.selection.iter().next().unwrap();
             object_details(app, ui);
             placement_section(app, ui, false);
             replace_section(app, ui);
+            let links = app.doc.as_ref().map(|d| linked_for_object(&d.world, obj_id)).unwrap_or_default();
+            linked_section(app, ui, &links);
         } else if app.selection.len() > 1 {
             theme::details_head(ui, icons::SELECTION, theme::pal().kind_model, &selected_text(app.selection.len()), "");
             placement_section(app, ui, true);
@@ -3752,6 +3912,213 @@ fn selection_layer(app: &mut App, ui: &mut egui::Ui) {
         });
     });
     if chosen != current { app.layer_action(LayerAction::MoveSelection(chosen)); }
+}
+
+#[derive(Clone)]
+enum LinkedModKind {
+    Terrain(u64),
+    StreamBed(u64),
+    Mask(u32),
+    Satellite(u32),
+}
+
+#[derive(Clone)]
+struct LinkedMod {
+    kind: LinkedModKind,
+    name: String,
+    enabled: bool,
+}
+
+#[derive(Clone)]
+struct LinkedGen {
+    id: u64,
+    name: String,
+    kind_name: &'static str,
+    mods: Vec<LinkedMod>,
+}
+
+fn collect_linked_gen(w: &dz_core::world::World, g: &dz_core::library::GeneratorInstance) -> LinkedGen {
+    let mut mods = Vec::new();
+    if let Some(id) = g.modifier {
+        if let Some(m) = w.modifiers.iter().find(|m| m.id == id) {
+            mods.push(LinkedMod { kind: LinkedModKind::Terrain(id), name: m.name.clone(), enabled: m.enabled });
+        }
+    }
+    if let Some(id) = g.river_modifier {
+        if let Some(m) = w.modifiers.iter().find(|m| m.id == id) {
+            mods.push(LinkedMod { kind: LinkedModKind::StreamBed(id), name: m.name.clone(), enabled: m.enabled });
+        }
+    }
+    if let Some(id) = g.mask_modifier {
+        if let Some(m) = w.mask_mods.modifiers.iter().find(|m| m.id == id) {
+            mods.push(LinkedMod { kind: LinkedModKind::Mask(id), name: m.name.clone(), enabled: m.enabled });
+        }
+    }
+    if let Some(id) = g.sat_modifier {
+        if let Some(m) = w.sat.modifiers.iter().find(|m| m.id == id) {
+            mods.push(LinkedMod { kind: LinkedModKind::Satellite(id), name: m.name.clone(), enabled: m.enabled });
+        }
+    }
+    LinkedGen { id: g.id, name: g.name.clone(), kind_name: g.kind.type_name(), mods }
+}
+
+fn linked_for_object(w: &dz_core::world::World, obj_id: u32) -> Vec<LinkedGen> {
+    w.generators.iter().filter(|g| g.objects.contains(&obj_id)).map(|g| collect_linked_gen(w, g)).collect()
+}
+
+fn linked_for_shape(w: &dz_core::world::World, layer_name: &str, shape_idx: usize) -> Vec<LinkedGen> {
+    use dz_core::library::GenTarget;
+    w.generators.iter().filter(|g| match &g.target {
+        GenTarget::Shape { layer, index } => layer == layer_name && *index == shape_idx,
+        GenTarget::Layer(layer) => layer == layer_name,
+        _ => false,
+    }).map(|g| collect_linked_gen(w, g)).collect()
+}
+
+fn toggle_linked_mod(app: &mut App, kind: &LinkedModKind, on: bool) {
+    match *kind {
+        LinkedModKind::Terrain(id) | LinkedModKind::StreamBed(id) => {
+            if let Some(d) = &mut app.doc {
+                let before = d.world.modifiers.clone();
+                if let Some(at) = d.world.modifiers.iter().position(|m| m.id == id) {
+                    d.world.modifiers[at].enabled = on;
+                    let area = d.world.modifier_rect(&d.world.modifiers[at].clone());
+                    if let Some(r) = area {
+                        d.world.recompose(Some(r));
+                        d.history.push(t("Terrain modifier"), dz_core::edit::Change::Modifiers(before));
+                        app.height_changed(r);
+                    } else {
+                        d.history.push(t("Terrain modifier"), dz_core::edit::Change::Modifiers(before));
+                    }
+                }
+            }
+        }
+        LinkedModKind::Mask(id) => {
+            app.ensure_mod_layers();
+            let Some(d) = app.doc.as_mut() else { return };
+            let before = d.world.mask_mods.modifiers.clone();
+            let touched = d.world.mask_set_enabled(id, on);
+            d.history.push(t("Mask modifier"), dz_core::edit::Change::MaskMods(before));
+            if let Some(r) = touched { app.mask_recomposed(r); }
+        }
+        LinkedModKind::Satellite(id) => {
+            app.ensure_mod_layers();
+            let Some(d) = app.doc.as_mut() else { return };
+            let before = d.world.sat.modifiers.clone();
+            let touched = d.world.sat_set_enabled(id, on);
+            d.history.push(t("Satellite modifier"), dz_core::edit::Change::Satellite(before));
+            if let Some(r) = touched { app.satellite_changed(r); }
+        }
+    }
+}
+
+fn delete_linked_mod(app: &mut App, kind: &LinkedModKind) {
+    match *kind {
+        LinkedModKind::Terrain(id) | LinkedModKind::StreamBed(id) => {
+            crate::deleting::request(app, crate::deleting::Target::Modifier(id));
+        }
+        LinkedModKind::Mask(id) => {
+            crate::deleting::request(app, crate::deleting::Target::MaskModifier(id));
+        }
+        LinkedModKind::Satellite(id) => {
+            crate::satellite::remove_tiles(app, id, &t("Delete satellite modifier"));
+        }
+    }
+}
+
+fn linked_mod_inline(app: &mut App, ui: &mut egui::Ui, m: &LinkedMod) {
+    let (icon, color, kind_label, terrain_id) = match m.kind {
+        LinkedModKind::Terrain(id) => (icons::MOUNTAINS, theme::pal().kind_terrain, t("Terrain modifier"), Some(id)),
+        LinkedModKind::StreamBed(id) => (icons::MOUNTAINS, theme::pal().kind_terrain, t("Stream bed modifier"), Some(id)),
+        LinkedModKind::Mask(_) => (icons::PAINT_BRUSH, theme::pal().kind_shape, t("Mask modifier"), None),
+        LinkedModKind::Satellite(_) => (icons::GLOBE, theme::pal().kind_model, t("Satellite modifier"), None),
+    };
+    let mut toggle = false;
+    let mut delete = false;
+    if let Some(mod_id) = terrain_id {
+        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), ui.make_persistent_id(("inline_mod", mod_id)), false);
+        let header = ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if theme::row_switch(ui, true, if state.is_open() { icons::CARET_DOWN } else { icons::CARET_RIGHT }, "", String::new()).clicked() {
+                state.toggle(ui);
+            }
+            if theme::row_switch(ui, m.enabled, icons::EYE, icons::EYE_SLASH, t("Visible")).clicked() {
+                toggle = true;
+            }
+            let label = if m.enabled { RichText::new(m.name.as_str()) } else { RichText::new(m.name.as_str()).weak() };
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add_sized([20.0, 20.0], egui::Button::new(RichText::new(icons::TRASH).size(12.0)).frame(false)).on_hover_text(t("Delete")).clicked() {
+                    delete = true;
+                }
+                if theme::list_row(ui, false, icon, if m.enabled { color } else { theme::pal().text_dim }, label, &kind_label).clicked() {
+                    state.toggle(ui);
+                }
+            });
+        }).response;
+        state.show_body_indented(&header, ui, |ui| {
+            ui.push_id(("inline_mod_body", mod_id), |ui| modifier_details(app, ui, mod_id));
+        });
+    } else {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.add_space(18.0);
+            if theme::row_switch(ui, m.enabled, icons::EYE, icons::EYE_SLASH, t("Visible")).clicked() {
+                toggle = true;
+            }
+            let label = if m.enabled { RichText::new(m.name.as_str()) } else { RichText::new(m.name.as_str()).weak() };
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add_sized([20.0, 20.0], egui::Button::new(RichText::new(icons::TRASH).size(12.0)).frame(false)).on_hover_text(t("Delete")).clicked() {
+                    delete = true;
+                }
+                theme::list_row(ui, false, icon, if m.enabled { color } else { theme::pal().text_dim }, label, &kind_label);
+            });
+        });
+    }
+    if toggle { toggle_linked_mod(app, &m.kind, !m.enabled); }
+    if delete { delete_linked_mod(app, &m.kind); }
+}
+
+fn linked_section(app: &mut App, ui: &mut egui::Ui, links: &[LinkedGen]) {
+    if links.is_empty() { return; }
+    section(ui, &icons::with(icons::MAGIC_WAND, &t("Generators and modifiers")), true, |ui| {
+        let default_open = links.len() == 1;
+        for (idx, g) in links.iter().enumerate() {
+            if idx > 0 {
+                ui.add_space(4.0);
+                ui.separator();
+                ui.add_space(2.0);
+            }
+            let mut run = false;
+            let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), ui.make_persistent_id(("inline_gen", g.id)), default_open);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                if theme::row_switch(ui, true, if state.is_open() { icons::CARET_DOWN } else { icons::CARET_RIGHT }, "", String::new()).clicked() {
+                    state.toggle(ui);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add_sized([22.0, 22.0], egui::Button::new(RichText::new(icons::PLAY).color(theme::pal().on_accent).size(11.0)).fill(theme::pal().accent)).on_hover_text(t("Generate")).clicked() {
+                        run = true;
+                    }
+                    if theme::list_row(ui, false, icons::MAGIC_WAND, theme::pal().kind_generator, RichText::new(g.name.as_str()).strong(), &t(g.kind_name)).clicked() {
+                        state.toggle(ui);
+                    }
+                });
+            });
+            if !g.mods.is_empty() {
+                ui.add_space(2.0);
+                for m in &g.mods {
+                    linked_mod_inline(app, ui, m);
+                }
+            }
+            state.show_body_unindented(ui, |ui| {
+                ui.add_space(4.0);
+                ui.separator();
+                ui.add_space(2.0);
+                crate::library_ui::instance_details(app, ui, g.id);
+            });
+            if run { crate::library_ui::run_generator(app, g.id); }
+        }
+    });
 }
 
 fn object_details(app: &mut App, ui: &mut egui::Ui) {

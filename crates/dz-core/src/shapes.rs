@@ -186,6 +186,26 @@ pub fn sample_spline(pts: &[[f32; 2]], heights: &[f32], closed: bool, steps: u8)
 }
 
 impl MapShape {
+    /// User-given name of this shape, stored in `attributes` under `"name"` so older versions
+    /// keep it and shape files carry it along.
+    pub fn name(&self) -> &str {
+        self.attributes.iter().find(|(k, _)| k.eq_ignore_ascii_case("name")).map(|(_, v)| v.as_str()).unwrap_or("")
+    }
+
+    /// Sets or clears the user-given name of this shape in `attributes`.
+    pub fn set_name(&mut self, name: String) {
+        let name = name.trim().to_string();
+        if let Some((_, v)) = self.attributes.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case("name")) {
+            if name.is_empty() {
+                self.attributes.retain(|(k, _)| !k.eq_ignore_ascii_case("name"));
+            } else {
+                *v = name;
+            }
+        } else if !name.is_empty() {
+            self.attributes.push(("name".to_string(), name));
+        }
+    }
+
     /// Whether this shape is driven by spline control points.
     pub fn is_spline(&self) -> bool {
         self.spline.as_ref().is_some_and(|s| !s.points.is_empty())
@@ -1126,5 +1146,19 @@ mod tests {
         poly.bake_spline();
         assert!(!poly.is_spline());
         assert_eq!(poly.points.len(), sampled_len);
+    }
+
+    #[test]
+    fn shape_name_round_trips_through_attributes() {
+        let mut s = square(10.0);
+        assert_eq!(s.name(), "");
+        s.set_name("  North forest  ".into());
+        assert_eq!(s.name(), "North forest");
+        let saved = serde_json::to_string(&s).unwrap();
+        let loaded: MapShape = serde_json::from_str(&saved).unwrap();
+        assert_eq!(loaded.name(), "North forest");
+        s.set_name("   ".into());
+        assert_eq!(s.name(), "");
+        assert!(!s.attributes.iter().any(|(k, _)| k.eq_ignore_ascii_case("name")));
     }
 }

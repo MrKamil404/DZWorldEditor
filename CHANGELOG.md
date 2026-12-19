@@ -5,10 +5,13 @@
 ### New
 
 - **Multi-surface mask mode for the Fields generator.** Under **What to make > Surface mask**, the new **Multi surface (follow satellite lines)** option paints the other chosen strip surfaces along the lighter and darker lines generated on the satellite instead of filling each field with a single surface. **Line surface share** controls how much of each field uses the extra surfaces, and **Spray edges** breaks up the borders of the bands into scattered patches like a spray. Existing projects keep the previous single-surface behavior until you switch it on.
+- **Linked generators and modifiers in Details and Outliner.** Selecting an object or shape now shows its linked generators and modifiers directly in **Details** as expandable inline sections, with quick **Generate**, visibility toggle, and delete actions without losing your selection. Individual shapes in **Outliner > Shape layers** can also be expanded to show their linked generators and modifiers, can be renamed (double-click, context menu, or **Name** in **Details**), and display in a taller list.
+- **Delete selected shapes with `Del`.** Pressing **Del** now deletes selected shapes in **Select** and other modes as well. When generators or modifiers depend on a deleted shape (or its layer), the delete confirmation dialog warns you and lets you choose what to remove or keep in one undoable step.
 
 ### Changed
 
 - **Object eraser moved to the Place tab.** **Object eraser** (and its **Shift+Delete** shortcut) now lives under **Place** right below **Place objects** instead of in **Paint**. While it is on, clicks erase objects instead of placing them, and the placement ghost preview is hidden.
+- **Compact layer actions in the Outliner.** The **New layer**, **Edit all**, and **Show all** buttons in **Shape layers** and **Object layers** are now compact icon buttons aligned to the right of each section header.
 
 ## 0.9.1
 
