@@ -22548,5 +22548,35 @@
   "de": "Takistan (Nasdara)",
   "pl": "Takistan (Nasdara)",
   "ru": "Takistan (Nasdara)"
+ },
+ "Multi surface (follow satellite lines)": {
+  "de": "Mehrflächen (Satellitenlinien folgen)",
+  "pl": "Wiele nawierzchni (według linii satelity)",
+  "ru": "Несколько поверхностей (по линиям спутника)"
+ },
+ "Paints the other chosen strip surfaces along the lighter and darker lines made by the satellite generator.": {
+  "de": "Malt die anderen gewählten Streifenoberflächen entlang der helleren und dunkleren Linien des Satellitengenerators.",
+  "pl": "Maluje pozostałe wybrane powierzchnie pasów wzdłuż jaśniejszych i ciemniejszych linii generowanych na satelicie.",
+  "ru": "Рисует остальные выбранные поверхности полос вдоль светлых и тёмных линий, созданных генератором спутника."
+ },
+ "Line surface share": {
+  "de": "Anteil der Linienflächen",
+  "pl": "Udział nawierzchni na liniach",
+  "ru": "Доля поверхностей на линиях"
+ },
+ "How much of each field uses the extra surfaces along the lines.": {
+  "de": "Wie viel jedes Feldes die zusätzlichen Oberflächen entlang der Linien nutzt.",
+  "pl": "Jaka część każdego pola używa dodatkowych nawierzchni wzdłuż linii.",
+  "ru": "Какая часть каждого поля использует дополнительные поверхности вдоль линий."
+ },
+ "Spray edges": {
+  "de": "Ausgefranste Ränder (Spray)",
+  "pl": "Poszarpane brzegi (spray)",
+  "ru": "Рваные края (спрей)"
+ },
+ "Breaks up the edges of the line bands into scattered patches, like a spray.": {
+  "de": "Löst die Ränder der Linienbänder in verstreute Flecken auf, wie mit einem Spray.",
+  "pl": "Rozbija krawędzie pasm na rozproszone plamy, jak przy malowaniu sprayem.",
+  "ru": "Разбивает края полос на разбросанные пятна, как при распылении."
  }
 }

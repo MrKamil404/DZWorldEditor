@@ -893,6 +893,21 @@ pub struct Plot {
     pub rows: [f32; 2],
 }
 
+/// The Perlin noise used for field row bands on both the satellite image and multi-surface masks.
+pub fn field_noise(seed: u32) -> crate::noise::Perlin {
+    crate::noise::Perlin::new(seed as u64 ^ 0xf1e1d)
+}
+
+/// Wavy pass-of-the-machine band value at `f`, roughly in `-1..1` (positive on lighter lines,
+/// negative on darker lines). Shared by the satellite painter and the multi-surface field mask so
+/// both follow the exact same lines.
+pub fn field_strip_noise(noise: &crate::noise::Perlin, f: &Plot, seed: u32, turned: f32) -> f32 {
+    let unit = |h: u32| (h & 0xffff) as f32 / 65536.0;
+    let id = hash(f.id as i32, (f.id >> 16) as i32, seed ^ 0x77);
+    let [u, v] = if unit(id.rotate_left(5)) < turned { [f.rows[1], f.rows[0]] } else { f.rows };
+    noise.fbm(u / 160.0 + unit(id) * 91.0, v / 13.0, 3, 0.6, 2.2)
+}
+
 /// What the fields look like on the satellite.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FieldLook {

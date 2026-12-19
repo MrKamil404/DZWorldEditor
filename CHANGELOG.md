@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2
+
+### New
+
+- **Multi-surface mask mode for the Fields generator.** Under **What to make > Surface mask**, the new **Multi surface (follow satellite lines)** option paints the other chosen strip surfaces along the lighter and darker lines generated on the satellite instead of filling each field with a single surface. **Line surface share** controls how much of each field uses the extra surfaces, and **Spray edges** breaks up the borders of the bands into scattered patches like a spray. Existing projects keep the previous single-surface behavior until you switch it on.
+
 ## 0.9.1
 
 ### Changed

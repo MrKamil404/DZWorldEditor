@@ -257,6 +257,11 @@ Some generators with their settings in the Details, as they stand on a real map:
   surfaces, and lays hay bales along them. Draw a polygon in the Shapes tab and drop the generator
   on it, or on a whole layer of polygons. With **Satellite image** on it also paints them into the
   satellite as that of Chernarus shows them. Each part can be switched off.
+  * **Multi surface (follow satellite lines)**: under **Surface mask**, paints the other chosen
+    strip surfaces along the lighter and darker lines made by the satellite generator instead of
+    filling each field with one surface. Pick at least two surfaces in **Surfaces of the strips**.
+    **Line surface share** sets how much of each field uses the extra surfaces along the lines, and
+    **Spray edges** breaks up the borders of the bands into scattered patches like a spray.
   * **Ready layouts** set everything at once: Chernarus, Narrow strips, Large fields, Patchwork and
     Terraces on a slope. Change what you like afterwards.
   * **Number and size**: **Number of fields** cuts each polygon into about that many; 0 goes by

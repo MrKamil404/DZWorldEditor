@@ -325,6 +325,16 @@ pub struct FieldGen {
     pub density: f32,
     /// Whether the surface mask is painted.
     pub mask: bool,
+    /// Whether each field paints multiple surfaces following the satellite's row lines instead of
+    /// one surface per field. Off in generators saved before this option.
+    #[serde(default)]
+    pub multi_surface: bool,
+    /// How much of each field uses the extra surfaces along the satellite's row lines, 0 to 1.
+    #[serde(default = "default_multi_surface_amount")]
+    pub multi_surface_amount: f32,
+    /// How jagged and speckled (spray-like) the edges of the multi-surface line bands are, 0 to 1.
+    #[serde(default)]
+    pub multi_surface_spray: f32,
     /// Whether the satellite image is painted, with the fields of Chernarus; not in generators
     /// saved before 0.9.0.
     #[serde(default)]
@@ -343,10 +353,14 @@ pub struct FieldGen {
     pub edge: crate::satgen::SoftEdge,
 }
 
+fn default_multi_surface_amount() -> f32 {
+    0.5
+}
+
 impl Default for FieldGen {
     fn default() -> Self {
         let bales = vec![("dz\\structures\\industrial\\misc\\misc_haybale.p3d".to_string(), 3.0), ("dz\\structures\\industrial\\misc\\misc_haybale_decayed.p3d".to_string(), 1.0)];
-        Self { surfaces: Vec::new(), balk: String::new(), min_width: 60.0, max_width: 180.0, balk_width: 2.5, min_length: 150.0, max_length: 400.0, count: 0, amount: 1.0, max_slope: 0.0, angle: None, contour: false, bend: 0.0, uneven: 0.2, slant: 0.0, objects: ObjectSet { models: bales, scale_min: 0.95, scale_max: 1.05, random_yaw: false, align: true, ..Default::default() }, density: 1.5, mask: true, satellite: true, brightness: 1.0, look: FieldLook::Surface, rows: 1.0, variety: 1.0, turned: 0.15, hedges: 0.2, tracks: 0.2, seed: 1, edge: crate::satgen::SoftEdge { width_m: 12.0, ragged_m: 10.0 } }
+        Self { surfaces: Vec::new(), balk: String::new(), min_width: 60.0, max_width: 180.0, balk_width: 2.5, min_length: 150.0, max_length: 400.0, count: 0, amount: 1.0, max_slope: 0.0, angle: None, contour: false, bend: 0.0, uneven: 0.2, slant: 0.0, objects: ObjectSet { models: bales, scale_min: 0.95, scale_max: 1.05, random_yaw: false, align: true, ..Default::default() }, density: 1.5, mask: true, multi_surface: false, multi_surface_amount: default_multi_surface_amount(), multi_surface_spray: 0.0, satellite: true, brightness: 1.0, look: FieldLook::Surface, rows: 1.0, variety: 1.0, turned: 0.15, hedges: 0.2, tracks: 0.2, seed: 1, edge: crate::satgen::SoftEdge { width_m: 12.0, ragged_m: 10.0 } }
     }
 }
 
@@ -359,7 +373,7 @@ impl FieldGen {
     pub fn set_style(&mut self, style: usize) {
         let usual = Self::default();
         let keep = std::mem::take(self);
-        *self = Self { surfaces: keep.surfaces, balk: keep.balk, objects: keep.objects, density: keep.density, mask: keep.mask, satellite: keep.satellite, brightness: keep.brightness, count: keep.count, amount: keep.amount, max_slope: keep.max_slope, seed: keep.seed, edge: keep.edge, ..usual };
+        *self = Self { surfaces: keep.surfaces, balk: keep.balk, objects: keep.objects, density: keep.density, mask: keep.mask, multi_surface: keep.multi_surface, multi_surface_amount: keep.multi_surface_amount, multi_surface_spray: keep.multi_surface_spray, satellite: keep.satellite, brightness: keep.brightness, count: keep.count, amount: keep.amount, max_slope: keep.max_slope, seed: keep.seed, edge: keep.edge, ..usual };
         match style {
             1 => (self.min_width, self.max_width, self.min_length, self.max_length, self.balk_width, self.turned, self.hedges, self.tracks, self.bend, self.variety) = (12.0, 35.0, 0.0, 0.0, 1.5, 0.0, 0.05, 0.1, 0.2, 1.5),
             2 => (self.min_width, self.max_width, self.min_length, self.max_length, self.balk_width, self.hedges, self.tracks, self.uneven) = (200.0, 400.0, 400.0, 900.0, 4.0, 0.15, 0.35, 0.1),
@@ -668,17 +682,57 @@ fn field_strips(w: &World, g: &FieldGen, fields: &[Vec<[f32; 2]>]) -> Vec<Strips
     fields.iter().filter_map(|f| Strips::new(w, f, g, &layers, &mut rng)).collect()
 }
 
+/// Picks a surface for a pixel in a multi-surface field from `base` and the other chosen strip
+/// `layers`, following the satellite's row band noise `n` (roughly `-1..1`).
+fn multi_surface_at(base: u8, layers: &[u8], n: f32, amount: f32) -> u8 {
+    let count = layers.iter().filter(|&&l| l != base).count();
+    if count == 0 || amount <= 0.0 {
+        return base;
+    }
+    let pick = |idx: usize| layers.iter().copied().filter(|&l| l != base).nth(idx).unwrap_or(base);
+    // Typical fBm strip noise sits around -0.55..0.55; lower amount leaves more of `base`.
+    let t = (1.0 - amount.clamp(0.0, 1.0)) * 0.45;
+    if count == 1 {
+        if n > t { pick(0) } else { base }
+    } else if n < -t {
+        let half = count / 2;
+        let span = (0.55 - t).max(0.05);
+        let f = ((-t - n) / span).clamp(0.0, 0.9999);
+        pick((f * half as f32) as usize)
+    } else if n > t {
+        let half = count / 2;
+        let rest = count - half;
+        let span = (0.55 - t).max(0.05);
+        let f = ((n - t) / span).clamp(0.0, 0.9999);
+        pick(half + (f * rest as f32) as usize)
+    } else {
+        base
+    }
+}
+
 /// The fields painted in strips with balks between them.
 pub fn field_mask(w: &World, g: &FieldGen, fields: &[Vec<[f32; 2]>]) -> Vec<u8> {
+    let layers = field_layers(w, g);
     let strips = field_strips(w, g, fields);
     let balk = find_layer(w, &g.balk, &["grass", "meadow"]);
+    let multi = g.multi_surface && layers.len() > 1 && g.multi_surface_amount > 0.0;
+    let noise = multi.then(|| crate::satgen::field_noise(g.seed as u32));
     paint_mask(w, |x, z| {
         let s = strips.iter().find(|s| crate::shapes::point_in_polygon(&s.ring, x, z)).filter(|s| s.made(x, z))?;
-        let (layer, from_edge) = s.at(x, z);
-        if from_edge < g.balk_width * 0.5 {
+        let p = s.plot(x, z);
+        if p.border_m < g.balk_width * 0.5 {
             balk
+        } else if let Some(noise) = &noise {
+            let mut n = crate::satgen::field_strip_noise(noise, &p, g.seed as u32, g.turned);
+            if g.multi_surface_spray > 0.0 {
+                // Medium clumps plus fine specks scatter the edges of each band like a spray.
+                let clump = noise.fbm(x / 5.5 + 19.3, z / 5.5 - 7.1, 2, 0.55, 2.1);
+                let speck = noise.get(x / 1.8 - 41.7, z / 1.8 + 13.9);
+                n += (clump * 0.7 + speck * 0.35) * g.multi_surface_spray.clamp(0.0, 1.0) * 0.45;
+            }
+            Some(multi_surface_at(p.surface, &layers, n, g.multi_surface_amount))
         } else {
-            Some(layer)
+            Some(p.surface)
         }
     })
 }
@@ -2644,8 +2698,36 @@ mod tests {
     fn a_field_generator_of_an_older_version_makes_what_it_made() {
         let old = r#"{"surfaces":["sand"],"balk":"","min_width":18.0,"max_width":55.0,"balk_width":2.5,"angle":null,"density":1.5,"seed":4}"#;
         let g: FieldGen = serde_json::from_str(old).unwrap();
-        assert!(!g.satellite && g.mask && g.max_length == 0.0 && g.uneven == 0.0 && g.amount == 1.0 && g.count == 0 && g.bend == 0.0);
+        assert!(!g.satellite && g.mask && !g.multi_surface && (g.multi_surface_amount - 0.5).abs() < 1e-6 && g.multi_surface_spray == 0.0 && g.max_length == 0.0 && g.uneven == 0.0 && g.amount == 1.0 && g.count == 0 && g.bend == 0.0);
         assert_eq!(serde_json::from_str::<FieldGen>(&serde_json::to_string(&g).unwrap()).unwrap(), g);
+    }
+
+    #[test]
+    fn multi_surface_follows_satellite_lines_and_keeps_balks() {
+        let w = world();
+        let field = vec![[20.0, 20.0], [220.0, 20.0], [220.0, 220.0], [20.0, 220.0]];
+        let single = FieldGen { min_width: 240.0, max_width: 240.0, min_length: 0.0, max_length: 0.0, balk_width: 6.0, angle: Some(0.0), uneven: 0.0, seed: 7, ..Default::default() };
+        let multi = FieldGen { multi_surface: true, multi_surface_amount: 0.75, ..single.clone() };
+        let ms = field_mask(&w, &single, std::slice::from_ref(&field));
+        let mm = field_mask(&w, &multi, std::slice::from_ref(&field));
+        let (w_ref, ms_ref, mm_ref) = (&w, &ms, &mm);
+        let single_inner: std::collections::HashSet<u8> = (40..200).step_by(4).flat_map(|z| (40..200).step_by(4).map(move |x| mask_at(w_ref, ms_ref, x as f32, z as f32))).collect();
+        let multi_inner: std::collections::HashSet<u8> = (40..200).step_by(4).flat_map(|z| (40..200).step_by(4).map(move |x| mask_at(w_ref, mm_ref, x as f32, z as f32))).collect();
+        assert_eq!(single_inner.len(), 1, "single-surface mode paints one layer inside one field: {single_inner:?}");
+        assert!(multi_inner.len() > 1, "multi-surface mode paints multiple layers along the lines: {multi_inner:?}");
+        assert!(multi_inner.iter().all(|l| [3, 4].contains(l)), "{multi_inner:?}");
+        // Balks stay on the balk surface and outside the field stays untouched.
+        assert_eq!(mask_at(&w, &mm, 21.0, 120.0), 0);
+        assert_eq!(mask_at(&w, &mm, 10.0, 120.0), 0);
+        // Spray edges break up the bands while keeping balks and outside-field pixels untouched.
+        let sprayed = FieldGen { multi_surface_spray: 0.8, ..multi.clone() };
+        let msp = field_mask(&w, &sprayed, std::slice::from_ref(&field));
+        assert_ne!(msp, mm, "spray edges change the band borders");
+        assert_eq!(mask_at(&w, &msp, 21.0, 120.0), 0);
+        assert_eq!(mask_at(&w, &msp, 10.0, 120.0), 0);
+        // Zero amount behaves like single-surface mode.
+        let zero = FieldGen { multi_surface_amount: 0.0, ..multi };
+        assert_eq!(field_mask(&w, &zero, std::slice::from_ref(&field)), ms);
     }
 
     #[test]

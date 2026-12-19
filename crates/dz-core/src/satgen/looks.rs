@@ -432,7 +432,7 @@ impl<'a> Country<'a> {
         let wide = blurred(&near, side, 35.0 / cell);
         let close = blurred(&near, side, 9.0 / cell);
         let woods = close.par_iter().zip(&wide).map(|(a, b)| [*a, a * look.shade[0] + b * look.shade[1]]).collect();
-        Self { look, samples, kinds, seed, noise: Perlin::new(seed as u64 ^ 0xf1e1d), woods, side, cell }
+        Self { look, samples, kinds, seed, noise: super::field_noise(seed), woods, side, cell }
     }
 
     fn kind(&self, l: usize) -> Ground {
@@ -471,7 +471,7 @@ impl<'a> Country<'a> {
             // Laid mirrored beside itself, so that a large field has no seam.
             let fold = |v: f32| { let v = (v / ROWS as f32 + 0.5).rem_euclid(2.0); (if v > 1.0 { 2.0 - v } else { v }).clamp(0.01, 0.99) };
             // Strips of a pass or two of the machine, lighter and darker.
-            let strips = 1.0 + self.noise.fbm(u / 160.0 + unit(id) * 91.0, v / 13.0, 3, 0.6, 2.2) * 0.22 * s.rows;
+            let strips = 1.0 + super::field_strip_noise(&self.noise, f, self.seed, s.turned) * 0.22 * s.rows;
             let t = near(&piece.mips, ROWS as f32, p.mpp).at(fold(u), fold(v));
             let light = (1.0 + (unit(id.rotate_left(3)) - 0.5) * 0.2 * s.variety).max(0.2) * strips;
             std::array::from_fn(|c| ground[c] * piece.tint[c] * (1.0 + (t[c] - 1.0) * s.rows).max(0.15) * light)

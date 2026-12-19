@@ -1167,8 +1167,21 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         }
         GeneratorKind::Fields(g) => {
             ui.weak(t("Cuts polygons into fields with balks between them, paints them into the surface mask and the satellite image, and lays hay bales along them."));
+            let hinted = |ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeInclusive<f32>, hint: String| {
+                row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, range)).on_hover_text(hint); });
+            };
             group(ui, "field_parts", t("What to make"), true, |ui| {
                 ui.checkbox(&mut g.mask, t("Surface mask"));
+                if g.mask {
+                    ui.indent("field_multi_surface", |ui| {
+                        ui.checkbox(&mut g.multi_surface, t("Multi surface (follow satellite lines)"))
+                            .on_hover_text(t("Paints the other chosen strip surfaces along the lighter and darker lines made by the satellite generator."));
+                        if g.multi_surface {
+                            hinted(ui, t("Line surface share"), &mut g.multi_surface_amount, 0.0..=1.0, t("How much of each field uses the extra surfaces along the lines."));
+                            hinted(ui, t("Spray edges"), &mut g.multi_surface_spray, 0.0..=1.0, t("Breaks up the edges of the line bands into scattered patches, like a spray."));
+                        }
+                    });
+                }
                 ui.checkbox(&mut g.satellite, t("Satellite image")).on_hover_text(t("Paints the fields as the satellite image of Chernarus shows them, with their rows, hedges and tracks. The project needs a satellite image."));
             });
             ui.label(t("Ready layouts"));
@@ -1177,9 +1190,6 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     if ui.small_button(t(n)).clicked() { g.set_style(i); }
                 }
             });
-            let hinted = |ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeInclusive<f32>, hint: String| {
-                row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, range)).on_hover_text(hint); });
-            };
             group(ui, "field_size", t("Number and size"), true, |ui| {
                 row(ui, &t("Number of fields"), |ui| { ui.add(egui::DragValue::new(&mut g.count).range(0..=2000)).on_hover_text(t("About how many fields each polygon is cut into; the sizes below then only give their shape. 0 goes by the sizes.")); });
                 hinted(ui, t("Share of fields made"), &mut g.amount, 0.0..=1.0, t("1 makes all of them; less leaves some of the ground between them as it is."));
