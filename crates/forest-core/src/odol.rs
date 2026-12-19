@@ -487,10 +487,12 @@ fn read_normals(r: &mut Reader, vertices: usize) -> Result<Vec<[f32; 3]>> {
 }
 
 /// The stage holding the colour of a material, by the texture naming convention.
+/// Environment maps (`env_*_co.paa`, typically Stage7) are skipped so they are never used as albedo.
 fn diffuse_stage(stages: &[String]) -> Option<String> {
     let has = |suffix: &str| stages.iter().find(|s| {
         let l = s.to_ascii_lowercase();
-        !l.starts_with('#') && l.rsplit('.').nth(1).is_some_and(|stem| stem.ends_with(suffix))
+        let file = l.rsplit(['\\', '/']).next().unwrap_or(&l);
+        !l.starts_with('#') && !file.starts_with("env_") && l.rsplit('.').nth(1).is_some_and(|stem| stem.ends_with(suffix))
     });
     ["_co", "_ca", "_mco", "_mca", "_mc", "_lco"].iter().find_map(|s| has(s)).cloned()
 }
@@ -695,6 +697,12 @@ mod tests {
         assert_eq!(diffuse_stage(&m(&["a_nohq.paa", "b_co.paa", "c_smdi.paa"])), Some("b_co.paa".into()));
         assert_eq!(diffuse_stage(&m(&["a_nohq.paa", "b_mc.paa"])), Some("b_mc.paa".into()));
         assert_eq!(diffuse_stage(&m(&["a_nohq.paa", "#(argb,8,8,3)color(1,1,1,1,co)"])), None);
+        // Environment maps (`env_*_co.paa`) must not be picked as diffuse colour.
+        assert_eq!(
+            diffuse_stage(&m(&["#(argb,8,8,3)color(0.89,0.9,0.9,1,co)", "dz\\data\\data\\env_land_co.paa", "dz\\surfaces_sakhal\\data\\objects\\sakhal_snow_co.paa"])),
+            Some("dz\\surfaces_sakhal\\data\\objects\\sakhal_snow_co.paa".into())
+        );
+        assert_eq!(diffuse_stage(&m(&["#(argb,8,8,3)color(0.89,0.9,0.9,1,co)", "dz\\data\\data\\env_land_co.paa"])), None);
     }
     #[test]
     fn lzo_literals_matches_and_end_marker() {
