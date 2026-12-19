@@ -22618,5 +22618,130 @@
   "de": "Wird von {0} Ebenen-Generator(en) verwendet. Beim erneuten Ausführen wird die gelöschte Form nicht mehr einbezogen.",
   "pl": "Używane przez {0} generator(y) warstwy. Ponowne ich uruchomienie nie uwzględni usuniętego kształtu.",
   "ru": "Используется генераторами слоя ({0}). При повторном запуске удалённая фигура больше не будет учитываться."
+ },
+ "Place beach objects": {
+  "de": "Strandobjekte platzieren",
+  "pl": "Stawiaj obiekty na plażach",
+  "ru": "Размещать объекты на пляжах"
+ },
+ "Places small coastal stones, driftwood, reeds, coastal shrubs and optional boats along sea beaches.": {
+  "de": "Platziert kleine Küstensteine, Treibholz, Schilf, Küstensträucher und optionale Boote entlang der Strände.",
+  "pl": "Stawia drobne kamienie brzegowe, wyrzucone drewno, trzcinę, krzewy brzegowe oraz opcjonalne łódki wzdłuż plaż.",
+  "ru": "Размещает мелкие прибрежные камни, коряги, камыш, прибрежные кусты и опциональные лодки вдоль пляжей."
+ },
+ "Beach style": {
+  "de": "Strandstil",
+  "pl": "Styl plaży",
+  "ru": "Стиль пляжа"
+ },
+ "By biome": {
+  "de": "Nach Biom",
+  "pl": "Według biomu",
+  "ru": "По биому"
+ },
+ "Sakhal (volcanic)": {
+  "de": "Sakhal (vulkanisch)",
+  "pl": "Sakhal (wulkaniczny)",
+  "ru": "Sakhal (вулканический)"
+ },
+ "Boats and wrecks": {
+  "de": "Boote und Wracks",
+  "pl": "Łódki i wraki",
+  "ru": "Лодки и обломки"
+ },
+ "Places rare fishing boats and buoys along the beach.": {
+  "de": "Platziert seltene Fischerboote und Bojen am Strand.",
+  "pl": "Stawia rzadkie łódki rybackie i boje wzdłuż plaży.",
+  "ru": "Размещает редкие рыбацкие лодки и буи вдоль пляжа."
+ },
+ "Beach stones": {
+  "de": "Strandsteine",
+  "pl": "Kamienie na plaży",
+  "ru": "Пляжные камни"
+ },
+ "Waterline (reeds and sea ice)": {
+  "de": "Wasserlinie (Schilf und Meereis)",
+  "pl": "Linia wody (trzcina i kry lodowe)",
+  "ru": "Линия воды (камыш и морской лёд)"
+ },
+ "Driftwood": {
+  "de": "Treibholz",
+  "pl": "Wyrzucone drewno",
+  "ru": "Коряги"
+ },
+ "Beach shrubs": {
+  "de": "Strandsträucher",
+  "pl": "Krzewy na plaży",
+  "ru": "Пляжные кусты"
+ },
+ "Beaches and coast": {
+  "de": "Strände und Küste",
+  "pl": "Plaże i wybrzeże",
+  "ru": "Пляжи и побережье"
+ },
+ "Beach stones (Chernarus)": {
+  "de": "Strandsteine (Chernarus)",
+  "pl": "Kamienie na plaży (Chernarus)",
+  "ru": "Пляжные камни (Chernarus)"
+ },
+ "Beach stones (Livonia)": {
+  "de": "Strandsteine (Livonia)",
+  "pl": "Kamienie na plaży (Livonia)",
+  "ru": "Пляжные камни (Livonia)"
+ },
+ "Beach stones (Sakhal snow)": {
+  "de": "Strandsteine (Sakhal Schnee)",
+  "pl": "Kamienie na plaży (Sakhal śnieg)",
+  "ru": "Пляжные камни (Sakhal снег)"
+ },
+ "Beach stones (Sakhal volcanic)": {
+  "de": "Strandsteine (Sakhal vulkanisch)",
+  "pl": "Kamienie na plaży (Sakhal wulkaniczny)",
+  "ru": "Пляжные камни (Sakhal вулканический)"
+ },
+ "Beach stones (Takistan)": {
+  "de": "Strandsteine (Takistan)",
+  "pl": "Kamienie na plaży (Takistan)",
+  "ru": "Пляжные камни (Takistan)"
+ },
+ "Beach driftwood (Chernarus)": {
+  "de": "Treibholz am Strand (Chernarus)",
+  "pl": "Wyrzucone drewno na plaży (Chernarus)",
+  "ru": "Коряги на пляже (Chernarus)"
+ },
+ "Beach driftwood (Sakhal winter)": {
+  "de": "Treibholz am Strand (Sakhal Winter)",
+  "pl": "Wyrzucone drewno na plaży (Sakhal zima)",
+  "ru": "Коряги на пляже (Sakhal зима)"
+ },
+ "Beach shrubs (Chernarus)": {
+  "de": "Strandsträucher (Chernarus)",
+  "pl": "Krzewy na plaży (Chernarus)",
+  "ru": "Пляжные кусты (Chernarus)"
+ },
+ "Beach shrubs (Livonia)": {
+  "de": "Strandsträucher (Livonia)",
+  "pl": "Krzewy na plaży (Livonia)",
+  "ru": "Пляжные кусты (Livonia)"
+ },
+ "Beach shrubs (Takistan)": {
+  "de": "Strandsträucher (Takistan)",
+  "pl": "Krzewy na plaży (Takistan)",
+  "ru": "Пляжные кусты (Takistan)"
+ },
+ "Sea ice pieces (Sakhal)": {
+  "de": "Meereis-Schollen (Sakhal)",
+  "pl": "Kry lodowe (Sakhal)",
+  "ru": "Морской лёд (Sakhal)"
+ },
+ "Beach boats (Chernarus)": {
+  "de": "Strandboote (Chernarus)",
+  "pl": "Łódki na plaży (Chernarus)",
+  "ru": "Лодки на пляже (Chernarus)"
+ },
+ "Beach boats and buoys (Sakhal)": {
+  "de": "Strandboote und Bojen (Sakhal)",
+  "pl": "Łódki i boje na plaży (Sakhal)",
+  "ru": "Лодки и буи на пляже (Sakhal)"
  }
 }

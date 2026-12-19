@@ -2,7 +2,7 @@
 //! counted in their worlds (see the module above).
 use crate::ponds::PondStyle;
 use crate::satgen::SatGenStyle;
-use super::{Biome, BiomeForest, BiomeStones, BiomeSurface, StonePlace, SurfaceRef};
+use super::{BeachStyle, Biome, BiomeForest, BiomeStones, BiomeSurface, StonePlace, SurfaceRef};
 use crate::analysis::Conditions;
 use crate::gen::ScatterRule;
 use crate::landscape::CliffGen;
@@ -141,6 +141,8 @@ fn chernarus() -> Biome {
         ponds: Some(1.0),
         pond_style: Some(PondStyle::ChernarusPond),
         streams: None,
+        beach_style: BeachStyle::Chernarus,
+        beach_objects: Default::default(),
         cliffs: cliffs("rocks", &["rock_wallh1", "rock_spike1", "rock_monolith1", "rock_apart1", "rock_apart2", "rock_wallh2", "rock_wallh3"], 38.0, 12.0),
         stones: vec![stones("rocks", &[("stone5", 14.7), ("stone4", 8.0), ("stones_erosion", 3.2), ("stone3", 1.0), ("stone1", 0.4), ("stone2", 0.3)], 1.6, StonePlace::Anywhere)],
     }
@@ -186,6 +188,8 @@ fn livonia() -> Biome {
         ponds: Some(1.3),
         pond_style: Some(PondStyle::LivoniaPond),
         streams: None,
+        beach_style: BeachStyle::Livonia,
+        beach_objects: Default::default(),
         cliffs: cliffs("rocks_bliss", &["rock_wallh4", "rock_wallh5", "rock_wallh6"], 38.0, 12.0),
         stones: vec![
             stones("rocks_bliss", &[("stone7_moss", 8.4), ("stone6_moss", 8.3), ("stone8_moss", 6.6), ("stone9_moss", 0.7), ("stone10_moss", 0.6)], 20.0, StonePlace::Forest),
@@ -237,6 +241,8 @@ fn sakhal() -> Biome {
         ponds: Some(0.7),
         pond_style: Some(PondStyle::SakhalIce),
         streams: None,
+        beach_style: BeachStyle::Sakhal,
+        beach_objects: Default::default(),
         cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_tall", "rock_monolith5", "rock_spike4", "rock_lava_boulder1", "rock_lava_boulder2"], 36.0, 8.0),
         stones: vec![stones("rocks_sakhal", &[("stone14_lava", 3.0), ("stone15_lava", 3.0), ("stones_lava_cluster1", 1.5), ("stones_lava_cluster2", 1.5), ("rock_lava_boulder3", 0.2), ("rock_lava_boulder4", 0.2), ("stone11", 1.0), ("stone12", 1.0)], 2.0, StonePlace::Anywhere)],
     }
@@ -265,6 +271,8 @@ fn desert() -> Biome {
         ponds: Some(0.05),
         pond_style: Some(PondStyle::Takistan),
         streams: Some(0.0),
+        beach_style: BeachStyle::Takistan,
+        beach_objects: Default::default(),
         cliffs: cliffs("rocks_takistan", &["rock_sand_monolith1", "rock_sand_monolith2", "rock_sand_monolith3", "rock_sand_monolith4", "rock_sand_spike1", "rock_sand_wallh1", "rock_sand_wallh2", "rock_sand_wallh3", "rock_sand_apart1"], 32.0, 10.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 10.0), ("stone4_sand", 7.0), ("stone3_sand", 4.0), ("stones_sand_erosion", 4.0), ("stone1_sand", 1.0), ("stone2_sand", 1.0), ("rock_sand_apart2", 0.15)], 2.6, StonePlace::Anywhere)],
     }
@@ -296,6 +304,8 @@ fn alpine() -> Biome {
         ponds: Some(0.6),
         pond_style: Some(PondStyle::LivoniaClear),
         streams: None,
+        beach_style: BeachStyle::Chernarus,
+        beach_objects: Default::default(),
         cliffs: cliffs("rocks", &["rock_monolith1", "rock_monolith2", "rock_monolith3", "rock_monolith4", "rock_wallh1", "rock_wallh2", "rock_wallh3", "rock_spike1", "rock_spike2", "rock_spike3", "rock_apart1"], 35.0, 16.0),
         stones: vec![stones("rocks", &[("stone5", 10.0), ("stone4", 8.0), ("stones_erosion", 5.0), ("stone3", 3.0), ("stone1", 1.0), ("stone2", 1.0), ("rock_apart2", 0.2)], 4.0, StonePlace::Anywhere)],
     }
@@ -327,6 +337,8 @@ fn winter() -> Biome {
         ponds: Some(0.8),
         pond_style: Some(PondStyle::SakhalIce),
         streams: None,
+        beach_style: BeachStyle::Sakhal,
+        beach_objects: Default::default(),
         cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long_snow", "rock_wallh7_round_snow", "rock_wallh7_tall_snow", "rock_monolith5_snow", "rock_spike4_snow"], 38.0, 9.0),
         stones: vec![stones("rocks_sakhal", &[("stone6_snow", 4.0), ("stone7_snow", 4.0), ("stone8_snow", 3.0), ("stone9_snow", 1.0), ("stone10_snow", 1.0), ("stones_erosion2_snow", 1.5)], 2.2, StonePlace::Anywhere)],
     }
@@ -374,6 +386,8 @@ fn taiga() -> Biome {
         ponds: Some(1.0),
         pond_style: Some(PondStyle::ChernarusLake),
         streams: None,
+        beach_style: BeachStyle::Sakhal,
+        beach_objects: Default::default(),
         cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_tall", "rock_monolith5", "rock_spike4"], 38.0, 9.0),
         stones: vec![
             stones("rocks_bliss", &[("stone7_moss", 4.0), ("stone6_moss", 4.0), ("stone8_moss", 3.0), ("stone9_moss", 0.8), ("stone10_moss", 0.8)], 9.0, StonePlace::Forest),
@@ -414,6 +428,8 @@ fn first_snow() -> Biome {
         ponds: Some(0.9),
         pond_style: Some(PondStyle::ChernarusLake),
         streams: None,
+        beach_style: BeachStyle::Sakhal,
+        beach_objects: Default::default(),
         cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_long_snow", "rock_wallh7_tall_snow", "rock_monolith5", "rock_spike4_snow"], 38.0, 9.0),
         stones: vec![
             stones("rocks_bliss", &[("stone7_moss", 4.0), ("stone6_moss", 4.0), ("stone8_moss", 3.0)], 6.0, StonePlace::Forest),
@@ -446,6 +462,8 @@ fn steppe() -> Biome {
         ponds: Some(0.3),
         pond_style: Some(PondStyle::ChernarusPond),
         streams: Some(0.5),
+        beach_style: BeachStyle::Takistan,
+        beach_objects: Default::default(),
         cliffs: cliffs("rocks_takistan", &["rock_sand_monolith1", "rock_sand_monolith2", "rock_sand_wallh1", "rock_sand_wallh2", "rock_sand_apart1", "rock_sand_spike2"], 36.0, 8.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 10.0), ("stone4_sand", 7.0), ("stone3_sand", 2.0), ("stones_sand_erosion", 2.0), ("stone1_sand", 0.5)], 1.2, StonePlace::Anywhere)],
     }
@@ -477,6 +495,8 @@ fn mediterranean() -> Biome {
         ponds: Some(0.25),
         pond_style: Some(PondStyle::LivoniaClear),
         streams: Some(0.6),
+        beach_style: BeachStyle::Takistan,
+        beach_objects: Default::default(),
         cliffs: cliffs("rocks", &["rock_bright_monolith1", "rock_bright_monolith2", "rock_bright_monolith3", "rock_bright_wallh1", "rock_bright_wallh2", "rock_bright_wallh3", "rock_bright_spike1", "rock_bright_apart1"], 36.0, 10.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 8.0), ("stone4_sand", 6.0), ("stone3_sand", 2.0), ("stone2_sand", 0.6)], 1.4, StonePlace::Anywhere)],
     }
@@ -509,6 +529,8 @@ fn swamp() -> Biome {
         ponds: Some(3.0),
         pond_style: Some(PondStyle::ChernarusPond),
         streams: None,
+        beach_style: BeachStyle::Chernarus,
+        beach_objects: Default::default(),
         cliffs: None,
         stones: vec![stones("rocks_bliss", &[("stone7_moss", 4.0), ("stone6_moss", 4.0), ("stone8_moss", 2.0)], 1.5, StonePlace::Forest)],
     }

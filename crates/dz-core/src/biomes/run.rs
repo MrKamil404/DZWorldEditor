@@ -1,7 +1,8 @@
 //! Makes what a biome generator is asked for: the mask, the rocks, the forests and the satellite,
 //! in that order, all from one [`BiomeMap`].
 use super::map::BiomeMap;
-use super::{build_rules_for, match_layer, Biome, BiomeGen, StonePlace};
+use super::{build_rules_for, match_layer, BeachStyle, Biome, BiomeGen, StonePlace};
+use crate::modules::Spacing;
 use crate::satgen::SatGenStyle;
 use crate::analysis::{distance_field, Conditions, Landmarks, TerrainMaps};
 use crate::assets::AssetIndex;
@@ -66,6 +67,8 @@ pub struct Output {
     pub rocks: usize,
     /// Stones and reeds along the ponds.
     pub shore: usize,
+    /// Coastal objects placed on sea beaches.
+    pub beach: usize,
     pub mask: Option<Vec<u8>>,
     pub satellite: Option<HashMap<satmod::Key, satmod::Tile>>,
     /// Surfaces whose texture could not be read for the satellite.
@@ -454,7 +457,7 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     };
     job.check()?;
     let mut trees = None;
-    if g.rocks || g.forests {
+    if g.rocks || g.forests || g.beach.objects {
         let keep_out = KeepOut { road_margin: g.road_gap, building_margin: g.building_gap, ..input.keep_out.clone() };
         let (side, blocked) = keep_out.raster(w.meta.size_m());
         let ponds = &ponds;
@@ -492,6 +495,16 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         }
         out.objects.extend(rocks.0);
         out.objects.extend(rocks.1);
+        if g.beach.objects && g.beach.density > 0.0 {
+            job.stage("Placing beach objects");
+            let mut beach = place_beach_objects(w, g, &map, input, job)?;
+            beach.retain(&free);
+            let near: Vec<[f32; 2]> = out.objects.iter().map(|o| [o.x, o.z]).collect();
+            beach = gen::keep_apart(near.into_iter(), beach, 1.5);
+            beach = gen::keep_apart(input.existing.iter().copied(), beach, g.object_gap);
+            out.beach = beach.len();
+            out.objects.extend(beach);
+        }
         if g.water && !ponds.is_empty() {
             job.stage("Stones and reeds along the ponds");
             let mut shore = crate::pond_shore::objects(w, &super::ponds::with_styles(&ponds), &g.ponds.shore, open)?;
@@ -926,6 +939,347 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
         bases[map.at((x as f32 + 0.5) / mw as f32 * size, (1.0 - (y as f32 + 0.5) / mh as f32) * size)?]
     });
     std::mem::replace(&mut w.mask.data, before)
+}
+
+/// Resolves the effective beach style and optional custom presets for a biome.
+fn resolve_beach<'a>(g: &'a BiomeGen, biome: &'a Biome) -> (BeachStyle, Option<&'a super::BeachPresets>) {
+    let style = match g.beach.style {
+        BeachStyle::Custom => return (BeachStyle::Custom, Some(&g.beach.custom)),
+        BeachStyle::ByBiome => match biome.beach_style {
+            BeachStyle::Custom => return (BeachStyle::Custom, Some(&biome.beach_objects)),
+            BeachStyle::ByBiome => {
+                let temp = (biome.temperature[0] + biome.temperature[1]) * 0.5;
+                let moist = (biome.moisture[0] + biome.moisture[1]) * 0.5;
+                let n = biome.name.to_ascii_lowercase();
+                if n.contains("volcanic") {
+                    BeachStyle::SakhalVolcanic
+                } else if n.contains("arctic") || n.contains("winter") || n.contains("snow") || n.contains("taiga") || n.contains("sakhal") || temp < 0.25 {
+                    BeachStyle::Sakhal
+                } else if n.contains("desert") || n.contains("steppe") || n.contains("mediterranean") || n.contains("takistan") || temp > 0.72 {
+                    BeachStyle::Takistan
+                } else if n.contains("swamp") || n.contains("summer") || n.contains("livonia") || moist > 0.65 {
+                    BeachStyle::Livonia
+                } else {
+                    BeachStyle::Chernarus
+                }
+            }
+            s => s,
+        },
+        s => s,
+    };
+    (style, None)
+}
+
+struct BeachPalette {
+    /// Small coastal stones (no large rocks/boulders).
+    stones: &'static [&'static str],
+    /// Reeds or sea ice right along the waterline.
+    waterline: &'static [&'static str],
+    /// Driftwood logs lying along mid-beach.
+    driftwood: &'static [&'static str],
+    /// Coastal shrubs (and occasional palms in Takistan) along the upper beach edge.
+    shrubs: &'static [&'static str],
+    /// Rare boats / buoys when `wrecks` is enabled.
+    wrecks: &'static [&'static str],
+}
+
+fn beach_palette(style: BeachStyle) -> BeachPalette {
+    match style {
+        BeachStyle::Chernarus | BeachStyle::ByBiome | BeachStyle::Custom => BeachPalette {
+            stones: &[
+                r"dz\rocks\stone1.p3d",
+                r"dz\rocks\stone2.p3d",
+                r"dz\rocks\stone3.p3d",
+                r"dz\rocks\stone4.p3d",
+                r"dz\rocks\stone5.p3d",
+                r"dz\rocks\stones_erosion.p3d",
+            ],
+            waterline: &[],
+            driftwood: &[
+                r"dz\plants\tree\d_piceaabies_fallen.p3d",
+                r"dz\plants\tree\d_piceaabies_fallenb.p3d",
+                r"dz\plants\tree\d_piceaabies_fallenc.p3d",
+            ],
+            shrubs: &[
+                r"dz\plants\bush\b_rosaCanina_1s.p3d",
+                r"dz\plants\bush\b_rosaCanina_2s.p3d",
+                r"dz\plants\bush\b_betulaHumilis_1s.p3d",
+            ],
+            wrecks: &[
+                r"dz\structures\wrecks\ships\Boat_Small1.p3d",
+                r"dz\structures\wrecks\ships\Boat_Small2.p3d",
+                r"dz\structures\wrecks\ships\Boat_Small3.p3d",
+            ],
+        },
+        BeachStyle::Livonia => BeachPalette {
+            stones: &[
+                r"dz\rocks_bliss\stone6_moss.p3d",
+                r"dz\rocks_bliss\stone7_moss.p3d",
+                r"dz\rocks_bliss\stone8_moss.p3d",
+                r"dz\rocks_bliss\stone9_moss.p3d",
+                r"dz\rocks_bliss\stone10_moss.p3d",
+                r"dz\rocks_bliss\stone6.p3d",
+                r"dz\rocks_bliss\stone7.p3d",
+                r"dz\rocks_bliss\stone8.p3d",
+            ],
+            waterline: &[r"dz\plants_bliss\Bush\b_phragmitesAustralis_summer.p3d"],
+            driftwood: &[
+                r"dz\plants_bliss\Tree\d_piceaabies_fallend.p3d",
+                r"dz\plants_bliss\Tree\d_piceaabies_fallene.p3d",
+            ],
+            shrubs: &[
+                r"dz\plants_bliss\Bush\b_rosaCanina_1s_summer.p3d",
+                r"dz\plants_bliss\Bush\b_rosaCanina_2s_summer.p3d",
+                r"dz\plants_bliss\Bush\b_betulaNana_1s_summer.p3d",
+            ],
+            wrecks: &[
+                r"dz\structures\wrecks\ships\Boat_Small1.p3d",
+                r"dz\structures\wrecks\ships\Boat_Small2.p3d",
+                r"dz\structures\wrecks\ships\Boat_Small3.p3d",
+            ],
+        },
+        BeachStyle::Sakhal => BeachPalette {
+            stones: &[
+                r"dz\rocks_sakhal\stone6_snow_lc.p3d",
+                r"dz\rocks_sakhal\stone7_snow_lc.p3d",
+                r"dz\rocks_sakhal\stone8_snow_lc.p3d",
+                r"dz\rocks_sakhal\stone9_snow_lc.p3d",
+                r"dz\rocks_sakhal\stone10_snow_lc.p3d",
+                r"dz\rocks_sakhal\stone11_snow_lc.p3d",
+                r"dz\rocks_sakhal\stone12_snow_lc.p3d",
+                r"dz\rocks_sakhal\stone13_snow_lc.p3d",
+                r"dz\rocks_sakhal\stones_erosion2_snow.p3d",
+            ],
+            waterline: &[
+                r"dz\water_sakhal\Ice_Sea\Ice_Sea_Piece_1.p3d",
+                r"dz\water_sakhal\Ice_Sea\Ice_Sea_Piece_2.p3d",
+                r"dz\water_sakhal\Ice_Sea\Ice_Sea_Piece_3.p3d",
+                r"dz\water_sakhal\Ice_Sea\Ice_Sea_Piece_4.p3d",
+                r"dz\water_sakhal\Ice_Sea\Ice_Sea_Piece_5.p3d",
+                r"dz\water_sakhal\Ice_Sea\Ice_Sea_Piece_6.p3d",
+                r"dz\water_sakhal\Ice_Sea\Ice_Sea_Piece_7.p3d",
+                r"dz\water_sakhal\Ice_Sea\Ice_Sea_Piece_8.p3d",
+            ],
+            driftwood: &[
+                r"dz\plants_sakhal\winter\d_piceaabies_fallen_winter.p3d",
+                r"dz\plants_sakhal\winter\d_piceaabies_fallenb_winter.p3d",
+                r"dz\plants_sakhal\winter\d_BetulaPendula_fallen_winter.p3d",
+            ],
+            shrubs: &[
+                r"dz\plants_sakhal\winter\b_betulaNana_1s_winter.p3d",
+                r"dz\plants_sakhal\winter\b_betulaHumilis_1s_winter.p3d",
+            ],
+            wrecks: &[
+                r"dz\structures_sakhal\wrecks\Boat_Small7.p3d",
+                r"dz\structures_sakhal\wrecks\Boat_Small8_Blue.p3d",
+                r"dz\structures_sakhal\wrecks\Boat_Small8_Red.p3d",
+                r"dz\structures_sakhal\wrecks\Boat_Small9.p3d",
+                r"dz\structures_sakhal\wrecks\Boat_Small10_Blue.p3d",
+                r"dz\structures_sakhal\wrecks\Boat_Small10_Red.p3d",
+                r"dz\structures_sakhal\industrial\harbour\Buoy.p3d",
+                r"dz\structures_sakhal\industrial\harbour\MooringBuoy.p3d",
+            ],
+        },
+        BeachStyle::SakhalVolcanic => BeachPalette {
+            stones: &[
+                r"dz\rocks_sakhal\stone11_lc.p3d",
+                r"dz\rocks_sakhal\stone12_lc.p3d",
+                r"dz\rocks_sakhal\stone13_lc.p3d",
+                r"dz\rocks_sakhal\stone14_lava_lc.p3d",
+                r"dz\rocks_sakhal\stone15_lava_lc.p3d",
+                r"dz\rocks_sakhal\stones_lava_cluster1.p3d",
+                r"dz\rocks_sakhal\stones_lava_cluster2.p3d",
+                r"dz\rocks_sakhal\stones_erosion2.p3d",
+            ],
+            waterline: &[],
+            driftwood: &[
+                r"dz\plants_sakhal\dark\d_piceaabies_fallen_dark.p3d",
+                r"dz\plants_sakhal\dark\d_piceaabies_fallenb_dark.p3d",
+                r"dz\plants_sakhal\dark\d_piceaabies_fallenc_dark.p3d",
+            ],
+            shrubs: &[
+                r"dz\plants_sakhal\latefall\b_betulaNana_1s_latefall.p3d",
+                r"dz\plants_sakhal\latefall\b_betulaHumilis_1s_latefall.p3d",
+            ],
+            wrecks: &[
+                r"dz\structures_sakhal\wrecks\Boat_Small7.p3d",
+                r"dz\structures_sakhal\wrecks\Boat_Small8_Blue.p3d",
+                r"dz\structures_sakhal\wrecks\Boat_Small9.p3d",
+                r"dz\structures_sakhal\industrial\harbour\Buoy.p3d",
+                r"dz\structures_sakhal\industrial\harbour\MooringBuoy.p3d",
+            ],
+        },
+        BeachStyle::Takistan => BeachPalette {
+            stones: &[
+                r"dz\rocks_takistan\stone1_sand.p3d",
+                r"dz\rocks_takistan\stone2_sand.p3d",
+                r"dz\rocks_takistan\stone3_sand.p3d",
+                r"dz\rocks_takistan\stone4_sand.p3d",
+                r"dz\rocks_takistan\stone5_sand.p3d",
+                r"dz\rocks_takistan\stones_sand_erosion.p3d",
+            ],
+            waterline: &[],
+            driftwood: &[
+                r"dz\plants\tree\d_piceaabies_fallen.p3d",
+                r"dz\plants\tree\d_piceaabies_fallenb.p3d",
+            ],
+            shrubs: &[
+                r"dz\plants_takistan\Bush\b_PeganumHarmala_1s.p3d",
+                r"dz\plants_takistan\Bush\b_PeganumHarmala_2s.p3d",
+                r"dz\plants_takistan\Bush\b_NeriumOleander_1s.p3d",
+                r"dz\plants_takistan\Bush\b_Cycas_2s.p3d",
+                r"dz\plants_takistan\Tree\t_PhoenixRupicola_1s.p3d",
+            ],
+            wrecks: &[
+                r"dz\structures\wrecks\ships\Boat_Small1.p3d",
+                r"dz\structures\wrecks\ships\Boat_Small2.p3d",
+                r"dz\structures\wrecks\ships\Boat_Small3.p3d",
+            ],
+        },
+    }
+}
+
+/// Places coastal details (small stones, driftwood, reeds/sea ice, upper-beach shrubs, and
+/// optional rare boats/buoys) in three natural height bands along sea beaches.
+fn place_beach_objects(w: &mut World, g: &BiomeGen, map: &BiomeMap, input: &Input, job: &Job) -> Result<Vec<Obj>> {
+    use rand::prelude::*;
+    let sea = w.meta.sea_level;
+    let beach_h = g.beach.height_m.max(0.5);
+    let max_slope = g.beach.max_slope.max(5.0);
+    let density = g.beach.density.max(0.0);
+    let cell = w.height.cell;
+    let (i0, j0) = ((input.bounds[0] / cell).floor().max(0.0) as usize, (input.bounds[1] / cell).floor().max(0.0) as usize);
+    let (i1, j1) = (((input.bounds[2] / cell).ceil() as usize).min(w.height.cols - 1), ((input.bounds[3] / cell).ceil() as usize).min(w.height.rows - 1));
+    let beach_noise = Perlin::new((g.seed as u64) ^ 0xbeac);
+    let clump_noise = Perlin::new((g.seed as u64) ^ 0x5ea5);
+    let mut rng = StdRng::seed_from_u64((g.seed as u64) ^ 0xb3ac_40b1);
+    let mut stone_space = Spacing::new(2.2);
+    let mut ice_space = Spacing::new(18.0);
+    let mut shrub_space = Spacing::new(3.2);
+    let mut wood_space = Spacing::new(14.0);
+    let mut wreck_space = Spacing::new(75.0);
+    let area_ha = cell * cell / 10_000.0;
+    let mut out = Vec::new();
+    let empty_set = crate::library::ObjectSet::default();
+    let pick_from = |custom: Option<&crate::library::ObjectSet>, fallback: &'static [&'static str], rng: &mut StdRng, def_scale: (f32, f32), def_align: bool| -> Option<(String, f32, bool)> {
+        if let Some(custom) = custom {
+            if custom.models.is_empty() { return None; }
+            let total: f32 = custom.models.iter().map(|(_, w)| w.max(0.0)).sum();
+            let chosen = if total > 0.0 {
+                let mut r = rng.gen::<f32>() * total;
+                custom.models.iter().find(|(_, w)| { r -= w.max(0.0); r <= 0.0 }).or_else(|| custom.models.last())
+            } else {
+                custom.models.get(rng.gen_range(0..custom.models.len()))
+            }?;
+            let lo = custom.scale_min.max(0.1);
+            let hi = custom.scale_max.max(lo);
+            return Some((chosen.0.clone(), rng.gen_range(lo..=hi), custom.align));
+        }
+        if fallback.is_empty() { return None; }
+        let path = fallback[rng.gen_range(0..fallback.len())];
+        Some((path.to_string(), rng.gen_range(def_scale.0..=def_scale.1), def_align))
+    };
+    let _ = &empty_set;
+    let make = |w: &mut World, path: &str, x: f32, z: f32, yaw: f32, scale: f32, align: bool| -> Obj {
+        let model = w.objects.intern(path);
+        let (pitch, roll) = if align {
+            let n = w.height.normal(x, z);
+            let r = yaw.to_radians();
+            let (s, c) = (r.sin(), r.cos());
+            ((-(n[0] * s + n[2] * c)).atan2(n[1]).to_degrees(), (n[0] * c - n[2] * s).atan2(n[1]).to_degrees())
+        } else {
+            (0.0, 0.0)
+        };
+        Obj { model, x, z, elevation: 0.0, yaw, pitch, roll, scale, flags: 0 }
+    };
+    for j in j0..=j1 {
+        if j % 64 == 0 {
+            job.check()?;
+            job.set_progress((j - j0) as f32 / (j1 - j0 + 1) as f32);
+        }
+        for i in i0..=i1 {
+            let (x, z) = ((i as f32 + rng.gen::<f32>()) * cell, (j as f32 + rng.gen::<f32>()) * cell);
+            let h = w.height.sample(x, z);
+            let edge_h = sea + beach_h + beach_noise.fbm(x / 18.0, z / 18.0, 2, 0.5, 2.0) * g.beach.ragged_m;
+            if h < sea - 0.30 || h > edge_h + 0.35 { continue; }
+            let slope = w.height.slope(x, z);
+            if slope > max_slope { continue; }
+            if let Some(area) = &input.area {
+                if !area.contains(x, z) { continue; }
+            }
+            let Some(b) = map.at(x, z) else { continue };
+            let Some(entry) = g.biomes.get(b) else { continue };
+            let (style, custom) = resolve_beach(g, &entry.biome);
+            let pal = beach_palette(style);
+            let above = h - sea;
+            let clump = (clump_noise.fbm(x / 14.0, z / 14.0, 2, 0.5, 2.0) * 0.5 + 0.5).clamp(0.0, 1.0);
+            // Direction running along the coastline (perpendicular to the slope normal).
+            let n = w.height.normal(x, z);
+            let coast_yaw = (-n[2]).atan2(n[0]).to_degrees();
+
+            // 1. Waterline band: sea ice floes in shallow water (Sakhal / custom sea ice) or reeds (Livonia / custom).
+            let custom_waterline = custom.map(|c| &c.waterline);
+            let has_ice = style == BeachStyle::Sakhal
+                || custom_waterline.is_some_and(|s| s.models.iter().any(|(m, _)| m.to_ascii_lowercase().contains("ice_sea")));
+            let ice_zone = has_ice && above >= -0.25 && above <= 0.05;
+            let reed_zone = !has_ice && (style == BeachStyle::Livonia || custom_waterline.is_some_and(|s| !s.models.is_empty())) && above >= 0.0 && above <= 0.55;
+            if ice_zone && clump > 0.48 && rng.gen::<f32>() < 12.0 * density * area_ha && ice_space.claim(x, z) {
+                if let Some((path, scale, align)) = pick_from(custom_waterline, pal.waterline, &mut rng, (0.8, 1.2), false) {
+                    let yaw = rng.gen_range(0.0..360.0);
+                    out.push(make(w, &path, x, z, yaw, scale, align));
+                    continue;
+                }
+            } else if reed_zone && clump > 0.42 && rng.gen::<f32>() < 95.0 * density * area_ha && stone_space.claim(x, z) {
+                if let Some((path, scale, align)) = pick_from(custom_waterline, pal.waterline, &mut rng, (0.8, 1.25), false) {
+                    let yaw = rng.gen_range(0.0..360.0);
+                    out.push(make(w, &path, x, z, yaw, scale, align));
+                    continue;
+                }
+            }
+            if above < 0.0 { continue; }
+
+            // 2. Rare boats & buoys on mid-to-low beach.
+            if g.beach.wrecks && above >= 0.15 && above <= (beach_h * 0.65).max(1.2) && slope <= 14.0
+                && rng.gen::<f32>() < 0.55 * density * area_ha && wreck_space.claim(x, z)
+            {
+                if let Some((path, scale, align)) = pick_from(custom.map(|c| &c.wreck_objects), pal.wrecks, &mut rng, (0.95, 1.05), true) {
+                    let yaw = coast_yaw + rng.gen_range(-30.0..30.0) + if rng.gen::<bool>() { 180.0 } else { 0.0 };
+                    out.push(make(w, &path, x, z, yaw.rem_euclid(360.0), scale, align));
+                    continue;
+                }
+            }
+
+            // 3. Driftwood logs along the middle of the beach.
+            if above >= 0.35 && above <= (beach_h * 0.8).max(1.5) && slope <= 18.0
+                && rng.gen::<f32>() < 5.5 * density * area_ha && wood_space.claim(x, z)
+            {
+                if let Some((path, scale, align)) = pick_from(custom.map(|c| &c.driftwood), pal.driftwood, &mut rng, (0.7, 1.05), true) {
+                    let yaw = coast_yaw + rng.gen_range(-25.0..25.0) + if rng.gen::<bool>() { 180.0 } else { 0.0 };
+                    out.push(make(w, &path, x, z, yaw.rem_euclid(360.0), scale, align));
+                    continue;
+                }
+            }
+
+            // 4. Small coastal stones (clustered near waterline & mid-beach; no large rocks).
+            let stone_rate = if above <= 1.2 { 55.0 } else { 22.0 } * (0.4 + clump * 1.2);
+            if above <= beach_h * 0.9 && rng.gen::<f32>() < stone_rate * density * area_ha && stone_space.claim(x, z) {
+                if let Some((path, scale, align)) = pick_from(custom.map(|c| &c.stones), pal.stones, &mut rng, (0.65, 1.15), true) {
+                    let yaw = rng.gen_range(0.0..360.0);
+                    out.push(make(w, &path, x, z, yaw, scale, align));
+                    continue;
+                }
+            }
+
+            // 5. Upper beach edge: coastal shrubs transitioning into land.
+            if above >= beach_h * 0.55 && above <= edge_h + 0.3 && rng.gen::<f32>() < 38.0 * density * (0.3 + clump) * area_ha && shrub_space.claim(x, z) {
+                if let Some((path, scale, align)) = pick_from(custom.map(|c| &c.shrubs), pal.shrubs, &mut rng, (0.75, 1.15), false) {
+                    let yaw = rng.gen_range(0.0..360.0);
+                    out.push(make(w, &path, x, z, yaw, scale, align));
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Boulders on the steep slopes, and loose stones.
@@ -1620,5 +1974,46 @@ mod tests {
                 assert!(!fp.contains(q[0], q[1]), "pond point {:?} overlaps river", q);
             }
         }
+    }
+
+    #[test]
+    fn beach_objects_place_only_on_beaches_and_respect_style_and_wrecks() {
+        let mut g = BiomeGen {
+            mask: false,
+            satellite: false,
+            rocks: false,
+            forests: false,
+            water: false,
+            streams: false,
+            ..BiomeGen::only(entry("Central Europe (Chernarus)", 1.0).biome)
+        };
+        g.beach.objects = true;
+        g.beach.style = BeachStyle::Sakhal;
+        g.beach.density = 2.0;
+        g.beach.wrecks = false;
+        let mut w = world(&g);
+        // Gentle beach sloping from 0 m (west) to 25 m (east), sea level at 10 m.
+        for j in 0..256 {
+            for i in 0..256 {
+                w.base.set(i, j, i as f32 * 0.1);
+            }
+        }
+        w.meta.sea_level = 10.0;
+        w.recompose(None);
+        let input = whole(&w);
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        assert!(out.beach > 0 && out.objects.len() == out.beach);
+        for o in &out.objects {
+            let h = w.height.sample(o.x, o.z);
+            assert!(h >= 9.65 && h <= 15.2, "beach object outside beach band: h={h}");
+            let path = w.objects.model_path(o).to_ascii_lowercase();
+            assert!(!path.contains("boat") && !path.contains("buoy"), "wrecks=false must not place {path}");
+            assert!(!path.contains("rock_apart") && !path.contains("boulder") && !path.contains("monolith"), "must not place large rocks: {path}");
+        }
+        // Older projects without beach object fields load with objects=false and omit defaults on save.
+        let old: super::super::BeachSettings = serde_json::from_str(r#"{"paint":true,"height_m":4.0,"max_slope":25.0,"ragged_m":0.6,"tree_margin_m":6.0}"#).unwrap();
+        assert!(!old.objects && old.style == BeachStyle::ByBiome && old.wrecks);
+        let saved = serde_json::to_string(&old).unwrap();
+        assert!(!saved.contains("objects") && !saved.contains("style") && !saved.contains("wrecks"));
     }
 }

@@ -157,6 +157,12 @@ pub struct Biome {
     /// `None` is 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub streams: Option<f32>,
+    /// Beach object style for this biome when the generator is set to `BeachStyle::ByBiome`.
+    #[serde(default, skip_serializing_if = "BeachStyle::is_default")]
+    pub beach_style: BeachStyle,
+    /// Custom beach object presets for this biome when `beach_style` is `BeachStyle::Custom`.
+    #[serde(default, skip_serializing_if = "BeachPresets::is_empty")]
+    pub beach_objects: BeachPresets,
 }
 
 impl Biome {
@@ -315,8 +321,115 @@ impl Default for BiomeEntry {
     }
 }
 
-/// Sea coast and beaches: how high above sea level a beach reaches, and how far from the sea
-/// trees and bushes stay so forests never step into the water.
+/// Which map's coastal props are placed along beaches in the Biomes generator.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BeachStyle {
+    /// Picks a map style from each biome (its `beach_style`, or inferred from name and climate).
+    #[default]
+    ByBiome,
+    Chernarus,
+    Livonia,
+    Sakhal,
+    SakhalVolcanic,
+    Takistan,
+    /// Uses the custom beach object presets chosen by the user.
+    Custom,
+}
+
+impl BeachStyle {
+    pub fn is_default(&self) -> bool {
+        matches!(self, Self::ByBiome)
+    }
+}
+
+fn is_false(b: &bool) -> bool { !*b }
+fn is_true(b: &bool) -> bool { *b }
+fn default_true() -> bool { true }
+fn default_one() -> f32 { 1.0 }
+fn is_one(v: &f32) -> bool { (*v - 1.0).abs() < 1e-6 }
+fn is_empty_set(s: &crate::library::ObjectSet) -> bool { s.preset.is_none() && s.models.is_empty() }
+
+/// Custom beach object sets (each can pick a built-in or user object preset, or a custom model list).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BeachPresets {
+    #[serde(default, skip_serializing_if = "is_empty_set")]
+    pub stones: crate::library::ObjectSet,
+    #[serde(default, skip_serializing_if = "is_empty_set")]
+    pub waterline: crate::library::ObjectSet,
+    #[serde(default, skip_serializing_if = "is_empty_set")]
+    pub driftwood: crate::library::ObjectSet,
+    #[serde(default, skip_serializing_if = "is_empty_set")]
+    pub shrubs: crate::library::ObjectSet,
+    #[serde(default, skip_serializing_if = "is_empty_set")]
+    pub wreck_objects: crate::library::ObjectSet,
+}
+
+impl BeachPresets {
+    pub fn is_empty(&self) -> bool {
+        is_empty_set(&self.stones)
+            && is_empty_set(&self.waterline)
+            && is_empty_set(&self.driftwood)
+            && is_empty_set(&self.shrubs)
+            && is_empty_set(&self.wreck_objects)
+    }
+
+    pub fn resolved(&self, presets: &[crate::library::ObjectPreset]) -> Self {
+        Self {
+            stones: self.stones.resolved(presets),
+            waterline: self.waterline.resolved(presets),
+            driftwood: self.driftwood.resolved(presets),
+            shrubs: self.shrubs.resolved(presets),
+            wreck_objects: self.wreck_objects.resolved(presets),
+        }
+    }
+
+    /// Pre-fills the slots with the built-in preset IDs matching `style` so switching to Custom
+    /// starts from a ready-to-tweak set instead of blank slots.
+    pub fn for_style(style: BeachStyle) -> Self {
+        let pick = |id: u64| crate::library::ObjectSet { preset: Some(id), ..Default::default() };
+        match style {
+            BeachStyle::Livonia => Self {
+                stones: pick(1056),
+                waterline: pick(1054),
+                driftwood: pick(1060),
+                shrubs: pick(1063),
+                wreck_objects: pick(1066),
+            },
+            BeachStyle::Sakhal => Self {
+                stones: pick(1057),
+                waterline: pick(1065),
+                driftwood: pick(1061),
+                shrubs: Default::default(),
+                wreck_objects: pick(1067),
+            },
+            BeachStyle::SakhalVolcanic => Self {
+                stones: pick(1058),
+                waterline: Default::default(),
+                driftwood: pick(1061),
+                shrubs: Default::default(),
+                wreck_objects: pick(1067),
+            },
+            BeachStyle::Takistan => Self {
+                stones: pick(1059),
+                waterline: Default::default(),
+                driftwood: pick(1060),
+                shrubs: pick(1064),
+                wreck_objects: pick(1066),
+            },
+            BeachStyle::Chernarus | BeachStyle::ByBiome | BeachStyle::Custom => Self {
+                stones: pick(1055),
+                waterline: Default::default(),
+                driftwood: pick(1060),
+                shrubs: pick(1062),
+                wreck_objects: pick(1066),
+            },
+        }
+    }
+}
+
+/// Sea coast and beaches: how high above sea level a beach reaches, how far from the sea
+/// trees and bushes stay, and optional coastal props placed along beaches.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BeachSettings {
@@ -333,6 +446,21 @@ pub struct BeachSettings {
     pub ragged_m: f32,
     /// Horizontal distance from the sea kept free of trees and bushes, in metres.
     pub tree_margin_m: f32,
+    /// Place coastal objects (small stones, driftwood, reeds/sea ice, shrubs, optional boats) on beaches.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub objects: bool,
+    /// Map style of the beach objects.
+    #[serde(default, skip_serializing_if = "BeachStyle::is_default")]
+    pub style: BeachStyle,
+    /// Density multiplier of beach objects (1 is natural).
+    #[serde(default = "default_one", skip_serializing_if = "is_one")]
+    pub density: f32,
+    /// Place rare fishing boats and buoys along beaches.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub wrecks: bool,
+    /// Custom presets/models used when `style` is `BeachStyle::Custom`.
+    #[serde(default, skip_serializing_if = "BeachPresets::is_empty")]
+    pub custom: BeachPresets,
 }
 
 impl Default for BeachSettings {
@@ -344,6 +472,11 @@ impl Default for BeachSettings {
             max_slope: 25.0,
             ragged_m: 0.6,
             tree_margin_m: 6.0,
+            objects: false,
+            style: BeachStyle::ByBiome,
+            density: 1.0,
+            wrecks: true,
+            custom: Default::default(),
         }
     }
 }
@@ -493,9 +626,11 @@ impl BiomeGen {
                     (r.scale_min, r.scale_max, r.align_to_slope) = (p.scale_min, p.scale_max, p.align);
                 }
             }
+            b.beach_objects = b.beach_objects.resolved(presets);
         }
         g.ponds.shore = g.ponds.shore.resolved(presets);
         g.river.shore = g.river.shore.resolved(presets);
+        g.beach.custom = g.beach.custom.resolved(presets);
         g
     }
 

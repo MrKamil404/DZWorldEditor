@@ -188,6 +188,24 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
         if g.forests {
             let _ = hinted(ui, t("Keep trees from sea m"), &mut g.beach.tree_margin_m, 0.0..=50.0, t("Distance from the sea kept free of trees and bushes, so forests never step into the water."));
         }
+        ui.checkbox(&mut g.beach.objects, t("Place beach objects"))
+            .on_hover_text(t("Places small coastal stones, driftwood, reeds, coastal shrubs and optional boats along sea beaches."));
+        if g.beach.objects {
+            use dz_core::biomes::{BeachPresets, BeachStyle};
+            let prev_style = g.beach.style;
+            row(ui, &t("Beach style"), |ui| {
+                beach_style_combo(ui, "biome_beach_style", &mut g.beach.style);
+            });
+            if g.beach.style == BeachStyle::Custom && prev_style != BeachStyle::Custom && g.beach.custom.is_empty() {
+                g.beach.custom = BeachPresets::for_style(prev_style);
+            }
+            number(ui, t("Density"), &mut g.beach.density, 0.1..=4.0);
+            ui.checkbox(&mut g.beach.wrecks, t("Boats and wrecks"))
+                .on_hover_text(t("Places rare fishing boats and buoys along the beach."));
+            if g.beach.style == BeachStyle::Custom {
+                beach_presets_ui(ui, "biome_beach", &mut g.beach.custom, g.beach.wrecks, cx);
+            }
+        }
     });
     if g.forests {
         group(ui, "biome_forests", t("Forests"), false, |ui| {
@@ -200,7 +218,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
     if g.rocks {
         group(ui, "biome_rocks", t("Rocks and stones"), false, |ui| number(ui, t("Amount of rocks"), &mut g.rock_amount, 0.0..=5.0));
     }
-    if g.forests || g.rocks {
+    if g.forests || g.rocks || g.beach.objects {
         group(ui, "biome_existing", t("What is there already"), false, |ui| {
             number(ui, t("Distance from roads m"), &mut g.road_gap, 0.0..=60.0);
             number(ui, t("Distance from buildings m"), &mut g.building_gap, 0.0..=100.0);
@@ -355,11 +373,64 @@ fn biome_fields(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext
             for (s, name, hint) in &styles { ui.selectable_value(&mut b.sat_style, Some(*s), name).on_hover_text(hint); }
         }).response.on_hover_text(t("How the satellite of this biome is painted. Where two biomes with different styles meet, the two mix in a narrow band."));
     });
+    {
+        use dz_core::biomes::{BeachPresets, BeachStyle};
+        let prev_beach = b.beach_style;
+        row(ui, &t("Beach style"), |ui| {
+            beach_style_combo(ui, ("biome_own_beach_style", index), &mut b.beach_style);
+        });
+        if b.beach_style == BeachStyle::Custom && prev_beach != BeachStyle::Custom && b.beach_objects.is_empty() {
+            b.beach_objects = BeachPresets::for_style(prev_beach);
+        }
+        if b.beach_style == BeachStyle::Custom {
+            beach_presets_ui(ui, &format!("biome_own_beach_{index}"), &mut b.beach_objects, true, cx);
+        }
+    }
     egui::CollapsingHeader::new(format!("{} ({})", t("Surfaces"), b.surfaces.len())).id_salt("biome_surfaces").show(ui, |ui| surfaces(ui, &mut b.surfaces, cx));
     egui::CollapsingHeader::new(format!("{} ({})", t("Forests"), b.forests.len())).id_salt("biome_forests").show(ui, |ui| forests(ui, index, b, cx, p));
     egui::CollapsingHeader::new(t("Rocks and stones")).id_salt("biome_rocks").show(ui, |ui| rocks(ui, b, cx));
     if ui.button(t("Save as my biome")).on_hover_text(t("Keeps the biome with its changes in the library, for other maps too.")).clicked() {
         p.acts.borrow_mut().push(Act::Save(index));
+    }
+}
+
+fn beach_style_combo(ui: &mut egui::Ui, salt: impl std::hash::Hash, style: &mut dz_core::biomes::BeachStyle) {
+    use dz_core::biomes::BeachStyle;
+    let label = |s: BeachStyle| match s {
+        BeachStyle::ByBiome => t("By biome"),
+        BeachStyle::Chernarus => t("Chernarus"),
+        BeachStyle::Livonia => t("Livonia"),
+        BeachStyle::Sakhal => t("Sakhal"),
+        BeachStyle::SakhalVolcanic => t("Sakhal (volcanic)"),
+        BeachStyle::Takistan => t("Takistan (Nasdara)"),
+        BeachStyle::Custom => t("Custom"),
+    };
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(label(*style))
+        .show_ui(ui, |ui| {
+            for s in [BeachStyle::ByBiome, BeachStyle::Chernarus, BeachStyle::Livonia, BeachStyle::Sakhal, BeachStyle::SakhalVolcanic, BeachStyle::Takistan, BeachStyle::Custom] {
+                ui.selectable_value(style, s, label(s));
+            }
+        });
+}
+
+fn beach_presets_ui(ui: &mut egui::Ui, salt: &str, p: &mut dz_core::biomes::BeachPresets, wrecks: bool, cx: &KindContext) {
+    group(ui, &format!("{salt}_stones"), t("Beach stones"), false, |ui| {
+        objects_ui(ui, &mut p.stones, cx);
+    });
+    group(ui, &format!("{salt}_waterline"), t("Waterline (reeds and sea ice)"), false, |ui| {
+        objects_ui(ui, &mut p.waterline, cx);
+    });
+    group(ui, &format!("{salt}_driftwood"), t("Driftwood"), false, |ui| {
+        objects_ui(ui, &mut p.driftwood, cx);
+    });
+    group(ui, &format!("{salt}_shrubs"), t("Beach shrubs"), false, |ui| {
+        objects_ui(ui, &mut p.shrubs, cx);
+    });
+    if wrecks {
+        group(ui, &format!("{salt}_wrecks"), t("Boats and wrecks"), false, |ui| {
+            objects_ui(ui, &mut p.wreck_objects, cx);
+        });
     }
 }
 

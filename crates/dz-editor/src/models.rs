@@ -494,6 +494,7 @@ mod tests {
         assert!(is_water_model(r"dz\water_bliss\river\enoch_river_0.p3d"));
         assert!(is_water_model(r"dz\water\ponds\pond_50x50.p3d"));
         assert!(!is_water_model(r"dz\water\streambed\streambed_moss_long_snake.p3d"));
+        assert!(!is_water_model(r"dz\water_sakhal\Ice_Sea\Ice_Sea_Piece_1.p3d"));
         assert!(!is_water_model(r"dz\structures\industrial\farms\farm_watertower_small.p3d"));
     }
     #[test]

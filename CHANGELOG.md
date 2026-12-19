@@ -7,6 +7,7 @@
 - **Multi-surface mask mode for the Fields generator.** Under **What to make > Surface mask**, the new **Multi surface (follow satellite lines)** option paints the other chosen strip surfaces along the lighter and darker lines generated on the satellite instead of filling each field with a single surface. **Line surface share** controls how much of each field uses the extra surfaces, and **Spray edges** breaks up the borders of the bands into scattered patches like a spray. Existing projects keep the previous single-surface behavior until you switch it on.
 - **Linked generators and modifiers in Details and Outliner.** Selecting an object or shape now shows its linked generators and modifiers directly in **Details** as expandable inline sections, with quick **Generate**, visibility toggle, and delete actions without losing your selection. Individual shapes in **Outliner > Shape layers** can also be expanded to show their linked generators and modifiers, can be renamed (double-click, context menu, or **Name** in **Details**), and display in a taller list.
 - **Delete selected shapes with `Del`.** Pressing **Del** now deletes selected shapes in **Select** and other modes as well. When generators or modifiers depend on a deleted shape (or its layer), the delete confirmation dialog warns you and lets you choose what to remove or keep in one undoable step.
+- **Beach objects in the Biomes generator and built-in coastal presets.** Under **Coast and beaches**, enabling **Place beach objects** places small coastal stones, driftwood, reeds or sea ice, coastal shrubs, and optional rare boats and buoys along sea beaches in natural height bands. Choose **By biome** (with per-biome **Beach style** in **Edit the biome**), a map style (**Chernarus**, **Livonia**, **Sakhal**, **Sakhal (volcanic)**, **Takistan (Nasdara)**), or **Custom** to pick your own presets. Thirteen ready coastal presets are also available in **Content Browser > Built-in > Presets > Beaches and coast**.
 
 ### Changed
 
@@ -17,6 +18,7 @@
 
 - **Crash when collapsing or expanding the Outliner.** Toggling **Collapse all** / **Expand all** in the Outliner while scrolled down could close the editor when the **Objects** list was clipped outside the viewport during the animation. The visible row range is now guarded against empty or inverted clip rectangles.
 - **Improved Sakhal satellite style.** Replaced the Sakhal forest and meadow satellite samples with cleaner ground patches for more uniform results in **Satellite from the mask** and the **Biomes** generator.
+- **Sakhal sea ice renders with its own material.** Sea ice models (`dz\water_sakhal\Ice_Sea\...`) are no longer treated as water surfaces, so they display with their real ice texture instead of the water shader.
 
 ## 0.9.1
 
