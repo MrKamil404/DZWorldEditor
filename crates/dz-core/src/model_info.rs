@@ -151,17 +151,25 @@ pub fn read_file(path: &Path) -> Option<ModelInfo> {
     Some(info)
 }
 
-/// The LandContact LOD, which only binarised models can be asked for.
+/// The LandContact LOD (resolution `2e15`), read from either binarised (ODOL) or source (MLOD) models.
 fn read_land_contact(file: &[u8], info: &mut ModelInfo) {
-    let Some(lod) = file.starts_with(b"ODOL").then(|| forest_core::odol::read(file, |_, r| (r / 1e15 - 2.0).abs() < 0.01).ok()).flatten().and_then(|l| l.into_iter().next()) else { return };
-    let Some(first) = lod.vertices.first().copied() else { return };
-    let c = info.center;
-    info.contact_y = lod.vertices.iter().map(|v| v[1] + c[1]).sum::<f32>() / lod.vertices.len() as f32;
+    let (verts, c): (Vec<[f32; 3]>, [f32; 3]) = if file.starts_with(b"ODOL") {
+        let Some(lod) = forest_core::odol::read(file, |_, r| (r / 1e15 - 2.0).abs() < 0.01).ok().and_then(|l| l.into_iter().next()) else { return };
+        (lod.vertices, info.center)
+    } else if file.starts_with(b"MLOD") {
+        let Ok(model) = forest_core::mlod::Model::read(file) else { return };
+        let Some(lod) = model.lods.iter().find(|l| (l.resolution / 1e15 - 2.0).abs() < 0.01) else { return };
+        (lod.points.iter().map(|p| p.0).collect(), [0.0; 3])
+    } else {
+        return;
+    };
+    let Some(first) = verts.first().copied() else { return };
+    info.contact_y = verts.iter().map(|v| v[1] + c[1]).sum::<f32>() / verts.len() as f32;
     let plan = |v: &[f32; 3]| [v[0] + c[0], v[2] + c[2]];
     let distance = |v: &&[f32; 3]| (v[0] - first[0]).powi(2) + (v[2] - first[2]).powi(2);
-    let far = *lod.vertices.iter().max_by(|a, b| distance(a).total_cmp(&distance(b))).unwrap();
+    let far = *verts.iter().max_by(|a, b| distance(a).total_cmp(&distance(b))).unwrap();
     let area = |v: &&[f32; 3]| ((far[0] - first[0]) * (v[2] - first[2]) - (far[2] - first[2]) * (v[0] - first[0])).abs();
-    let side = *lod.vertices.iter().max_by(|a, b| area(a).total_cmp(&area(b))).unwrap();
+    let side = *verts.iter().max_by(|a, b| area(a).total_cmp(&area(b))).unwrap();
     info.contact[0] = plan(&first);
     info.contact[1] = plan(&far);
     info.contact_count = if distance(&&far) > 1e-4 { 2 } else { 1 };

@@ -2225,7 +2225,7 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
     use crate::library::{LineMode, OpeningKind};
     // `across` moves the model's middle onto the line; fence pieces keep their origin on it.
     // `ends`: its thickness where it starts and where it ends along the line.
-    struct Piece { model: u32, length: f32, /* across the line */ depth: f32, ends: [f32; 2], along_x: bool, shift: f32, across: f32, weight: f32, skews: bool }
+    struct Piece { model: u32, length: f32, /* across the line */ depth: f32, ends: [f32; 2], along_x: bool, shift: f32, across: f32, weight: f32, skews: bool, contact_y: f32 }
     let piece_along = |w: &mut World, path: &str, weight: f32, axis: Option<bool>| {
         let key = crate::objects::ObjectStore::normalize_path(path);
         let mut info = db.get(&key);
@@ -2244,7 +2244,8 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
         let across = if axis.is_some() { if along_x { cz } else { cx } } else { 0.0 };
         let depth = if along_x { lz } else { lx };
         let ends = piece_ends(db, path, along_x, depth, g.yaw_offset);
-        Piece { model: w.objects.intern(path), length: length.max(0.5), depth: depth.max(0.05), ends, along_x, shift: if along_x { -cx } else { cz }, across, weight, skews: info.placement.skews() }
+        let contact_y = if info.contact_count > 0 { info.contact_y } else { 0.0 };
+        Piece { model: w.objects.intern(path), length: length.max(0.5), depth: depth.max(0.05), ends, along_x, shift: if along_x { -cx } else { cz }, across, weight, skews: info.placement.skews(), contact_y }
     };
     let piece_of = |w: &mut World, path: &str, weight: f32| piece_along(w, path, weight, None);
     let list: Vec<(String, f32)> = if g.resolved.is_empty() { vec![(g.model.clone(), 1.0)] } else { g.resolved.clone() };
@@ -2445,7 +2446,7 @@ pub fn fence_objects(w: &mut World, db: &crate::model_info::ModelDb, points: &[[
         let follow = g.follow_slope && !p.skews;
         let tilt = if follow { ((gb - ga) / span).atan().to_degrees() } else { 0.0 };
         let (yaw, pitch, roll) = if p.along_x { (heading + 90.0, 0.0, -tilt) } else { (heading, -tilt, 0.0) };
-        let elevation = if follow { (ga + gb) * 0.5 - w.height.sample(x, z) } else { 0.0 };
+        let elevation = if follow { (ga + gb) * 0.5 - w.height.sample(x, z) - p.contact_y } else { -p.contact_y };
         let spin = if g.random_rotation { rng.gen_range(0.0..360.0) } else { 0.0 };
         out.push(Obj { x, z, elevation, yaw: yaw + g.yaw_offset + spin, pitch, roll, scale: 1.0, model: p.model, flags: 0 });
     }

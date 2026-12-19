@@ -1900,6 +1900,7 @@ pub const BUILT_IN_OBJECT_CATEGORIES: &[&str] = &[
     "Wrecks",
     "Props and debris",
     "Street and roadside",
+    "Beaches and coast",
 ];
 
 /// The object presets every installation starts with; they cannot be changed, only duplicated.
