@@ -4675,4 +4675,63 @@ mod vanilla_roads {
             }
         }
     }
+
+    /// Binarised (ODOL) road parts must align port-to-port after `object_matrix` / renderer
+    /// adds `bounding_center`, just like MLOD parts do.
+    #[test]
+    fn odol_road_parts_align_in_world_space() {
+        let drive = Path::new("P:\\");
+        if !drive.join(VANILLA_ROAD_FOLDERS[0]).exists() { return; }
+        let catalog = vanilla_road_catalog(drive);
+        let db = crate::model_info::ModelDb::new(drive);
+        let odol_families: Vec<String> = road_families(&catalog)
+            .into_iter()
+            .filter(|f| catalog.iter().any(|c| &c.family == f && c.category == 4 && c.model.source == "ODOL"))
+            .take(4)
+            .collect();
+        if odol_families.is_empty() { return; }
+        for family in odol_families {
+            let mut w = World::new(crate::world::WorldMeta::new("OdolRoad", 512, 2.0), 20.0);
+            let req = RouteRequest {
+                family: family.clone(),
+                points: vec![[300.0, 300.0], [420.0, 340.0], [500.0, 460.0]],
+                terrain_route: false,
+                settings: Default::default(),
+                forbidden: Vec::new(),
+                roads: Vec::new(),
+                start: None,
+                laid: Vec::new(),
+            };
+            let res = build_route(&mut w, &db, &req, &catalog, &Job::default()).unwrap();
+            assert!(res.parts.len() >= 4, "{family}: too few parts");
+            // Skip opening and closing end caps (index 0 and last); check every interior joint.
+            let world_port = |idx: usize, exit: bool| -> [f64; 2] {
+                let obj = &res.objects[idx];
+                let part = &res.parts[idx];
+                let path = w.objects.model_path(obj);
+                let bytes = std::fs::read(db.file(path)).unwrap();
+                let lods = forest_core::odol::read(&bytes, |_, r| r == forest_core::odol::MEMORY).unwrap();
+                let mem = &lods[0];
+                let pick = |a: &str, b: &str| {
+                    let pa = mem.point(a).unwrap();
+                    let pb = mem.point(b).unwrap();
+                    [(pa[0] + pb[0]) * 0.5, (pa[2] + pb[2]) * 0.5]
+                };
+                let use_end = exit ^ part.reverse;
+                let local_odol = if use_end { pick("LE", "PE") } else { pick("LB", "PB") };
+                let c = db.get(path).center;
+                // Renderer and WRP add `center` to ODOL vertices, then rotate by `obj.yaw` and translate by `(obj.x, obj.z)`.
+                let p = [(local_odol[0] + c[0]) as f64, (local_odol[1] + c[2]) as f64];
+                let angle = -(obj.yaw as f64).to_radians();
+                let r = dayz_road_tool::geometry::rotate(p, angle);
+                [obj.x as f64 + r[0], obj.z as f64 + r[1]]
+            };
+            for k in 1..res.parts.len().saturating_sub(2) {
+                let a = world_port(k, true);
+                let b = world_port(k + 1, false);
+                let gap = (a[0] - b[0]).hypot(a[1] - b[1]);
+                assert!(gap < 0.05, "{family} joint {k}->{}: gap {gap:.3} m ({a:?} vs {b:?})", k + 1);
+            }
+        }
+    }
 }

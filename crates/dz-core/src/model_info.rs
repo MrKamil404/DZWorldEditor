@@ -464,6 +464,17 @@ pub fn cap_layout_of(surfaces: &[Textured], start: f64, length: f64) -> CapLayou
 
 /// [`CapLayout`] of the model in `file`, a source (MLOD) or a binarized one.
 fn read_cap_layout(file: &Path, root: &Path, start: f64, length: f64) -> CapLayout {
+    // `start` is in MLOD origin coordinates, while ODOL meshes below are centred on `bounding_center`.
+    let center_z = std::fs::File::open(file)
+        .ok()
+        .and_then(|mut f| {
+            use std::io::Read;
+            let mut buf = [0u8; 512];
+            let n = f.read(&mut buf).ok()?;
+            forest_core::odol::bounding_center(&buf[..n])
+        })
+        .map_or(0.0, |c| c[2] as f64);
+    let start = start - center_z;
     if let Ok(m) = forest_core::model3d::load_model(file, root, 64) {
         let mut surfaces = Vec::new();
         let (mut positions, mut uvs) = (Vec::new(), Vec::new());

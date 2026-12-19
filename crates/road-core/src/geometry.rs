@@ -139,17 +139,22 @@ fn memory_ports(memory: &HashMap<String, Point>, center: Point) -> [Option<Port>
 pub fn odol_road_model(bytes: &[u8]) -> Result<Model> {
     use crate::odol;
     let lods = odol::read(bytes, |i, r| i == 0 || r == odol::MEMORY)?;
+    // ODOL vertices are stored relative to the model's bounding centre, whereas road pieces
+    // are placed by their MLOD origin (matching `parse_mlod`, `filename_model`, and the WRP
+    // exporter which adds `bounding_center` back).
+    let c = odol::bounding_center(bytes).unwrap_or([0.0; 3]);
+    let flat = |v: [f32; 3]| [(v[0] + c[0]) as f64, (v[2] + c[2]) as f64];
     let memory = lods.iter().find(|l| l.resolution == odol::MEMORY).context("ODOL road model has no memory LOD")?;
     let mut points = HashMap::new();
     for (name, indices) in &memory.selections {
-        let chosen: Vec<Point> = indices.iter().filter_map(|&i| memory.vertices.get(i as usize)).map(|v| [v[0] as f64, v[2] as f64]).collect();
+        let chosen: Vec<Point> = indices.iter().filter_map(|&i| memory.vertices.get(i as usize)).map(|&v| flat(v)).collect();
         if !chosen.is_empty() {
             let n = chosen.len() as f64;
             points.insert(name.to_uppercase(), mul(chosen.into_iter().fold([0., 0.], add), 1. / n));
         }
     }
     let visual = lods.first().filter(|l| l.resolution != odol::MEMORY).context("ODOL road model has no visual LOD")?;
-    let verts: Vec<Point> = visual.vertices.iter().map(|v| [v[0] as f64, v[2] as f64]).collect();
+    let verts: Vec<Point> = visual.vertices.iter().map(|&v| flat(v)).collect();
     ensure!(!verts.is_empty(), "ODOL road model has no vertices");
     let center = mul(verts.iter().copied().fold([0., 0.], add), 1. / verts.len() as f64);
     let ports = memory_ports(&points, center);

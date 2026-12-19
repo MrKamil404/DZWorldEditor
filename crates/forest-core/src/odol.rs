@@ -638,6 +638,25 @@ pub fn resolutions(b: &[u8]) -> Result<Vec<f32>> {
     Ok(lod_table(b)?.1.into_iter().map(|l| l.0).collect())
 }
 
+/// Bounding centre of an ODOL model from its header: the offset subtracted from every LOD's
+/// vertices when the model was binarised.
+pub fn bounding_center(b: &[u8]) -> Option<[f32; 3]> {
+    if !b.starts_with(b"ODOL") {
+        return None;
+    }
+    let f = |p: usize| Some(f32::from_le_bytes(b.get(p..p + 4)?.try_into().ok()?));
+    let n = u32::from_le_bytes(b.get(8..12)?.try_into().ok()?) as usize;
+    if !(1..=64).contains(&n) {
+        return None;
+    }
+    let center_at = 12 + n * 4 + 96;
+    let center = [f(center_at)?, f(center_at + 4)?, f(center_at + 8)?];
+    if !center.iter().all(|v| v.is_finite() && v.abs() < 20000.0) {
+        return None;
+    }
+    Some(center)
+}
+
 /// The LODs whose resolution `want` accepts, read from an ODOL file.
 pub fn read(b: &[u8], want: impl Fn(usize, f32) -> bool) -> Result<Vec<Lod>> {
     let (_, table) = lod_table(b)?;
@@ -655,6 +674,21 @@ pub fn read(b: &[u8], want: impl Fn(usize, f32) -> bool) -> Result<Vec<Lod>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bounding_center_parses_header_and_rejects_non_odol() {
+        assert_eq!(bounding_center(b"MLOD"), None);
+        assert_eq!(bounding_center(b"ODOL"), None);
+        // Synthetic ODOL header with 1 LOD (n = 1) and bounding centre at (1.5, 0.0, 12.5).
+        let mut buf = vec![0u8; 12 + 4 + 96 + 12];
+        buf[..4].copy_from_slice(b"ODOL");
+        buf[8..12].copy_from_slice(&1u32.to_le_bytes());
+        let at = 12 + 4 + 96;
+        buf[at..at + 4].copy_from_slice(&1.5f32.to_le_bytes());
+        buf[at + 4..at + 8].copy_from_slice(&0.0f32.to_le_bytes());
+        buf[at + 8..at + 12].copy_from_slice(&12.5f32.to_le_bytes());
+        assert_eq!(bounding_center(&buf), Some([1.5, 0.0, 12.5]));
+    }
+
     #[test]
     fn colour_map_is_found_by_suffix() {
         let m = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
