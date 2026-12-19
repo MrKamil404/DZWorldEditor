@@ -666,6 +666,9 @@ pub struct RiverGen {
     pub find: crate::rivers::CourseFind,
     /// Bridges and fords where the water crosses a generated road.
     pub cross: crate::rivers::RoadCrossing,
+    /// How the upper end (source) of a river is shaped.
+    #[serde(default)]
+    pub source: crate::rivers::RiverSource,
 }
 
 impl RiverGen {
@@ -699,6 +702,7 @@ impl Default for RiverGen {
             shore: crate::pond_shore::PondShore::river(),
             find: crate::rivers::CourseFind::default(),
             cross: crate::rivers::RoadCrossing::default(),
+            source: crate::rivers::RiverSource::default(),
         }
     }
 }

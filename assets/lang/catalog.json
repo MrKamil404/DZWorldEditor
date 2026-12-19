@@ -22768,5 +22768,25 @@
   "de": "Klicke auf einen Stempel, um damit als Pinselspitze zu modellieren. Anheben folgt dem Relief des Stempels; Absenken kehrt es um.",
   "pl": "Kliknij stempel, aby rzeźbić nim jak pędzlem. Podnoszenie odwzorowuje relief stempla; Obniżanie go odwraca.",
   "ru": "Нажмите на штамп, чтобы использовать его как кисть. Поднятие повторяет рельеф штампа; опускание инвертирует его."
+ },
+ "River start": {
+  "de": "Flussanfang",
+  "pl": "Początek rzeki",
+  "ru": "Исток реки"
+ },
+ "Tapered spring": {
+  "de": "Schmale Quelle",
+  "pl": "Zwężone źródło",
+  "ru": "Сужающийся исток"
+ },
+ "Source pond": {
+  "de": "Quellteich",
+  "pl": "Oczko źródłowe",
+  "ru": "Истоковый пруд"
+ },
+ "Flat end": {
+  "de": "Gerades Ende",
+  "pl": "Proste zakończenie",
+  "ru": "Прямой край"
  }
 }

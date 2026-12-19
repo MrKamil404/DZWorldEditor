@@ -1744,6 +1744,13 @@ fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGe
             }
         });
     });
+    row(ui, &t("River start"), |ui| {
+        egui::ComboBox::from_id_salt((salt, "river_source")).selected_text(t(g.source.name())).show_ui(ui, |ui| {
+            for s in dz_core::rivers::RiverSource::ALL {
+                ui.selectable_value(&mut g.source, s, t(s.name()));
+            }
+        });
+    });
     number(ui, t("Width of the water m"), &mut g.width, 0.5..=120.0);
     number(ui, t("Uneven width"), &mut g.width_change, 0.0..=1.0);
     ui.checkbox(&mut g.modify_terrain, t("Modify the terrain"));

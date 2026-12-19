@@ -889,6 +889,58 @@ pub fn pick_surface(mesh: &ModelMesh, px: f32, py: f32, size: f32, yaw: f32, pit
     best.map(|(_, h)| h)
 }
 
+fn srgb_to_lin_lut() -> &'static [f32; 256] {
+    static LUT: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    LUT.get_or_init(|| std::array::from_fn(|i| (i as f32 / 255.0).powf(2.2)))
+}
+
+#[inline]
+fn lin_to_srgb_u8(v: f32) -> u8 {
+    (v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8
+}
+
+#[inline]
+fn map_uv(s: &Shading, slot: usize, uv1: [f32; 2], uv2: [f32; 2]) -> [f32; 2] {
+    let xo = s.xo[slot];
+    let xf = s.xf[slot];
+    let b = if (xo[2] % 2.0) > 0.5 { uv2 } else { uv1 };
+    [xf[0] * b[0] + xf[2] * b[1] + xo[0], xf[1] * b[0] + xf[3] * b[1] + xo[1]]
+}
+
+#[inline]
+fn sample_raw(t: &TextureImage, uv: [f32; 2]) -> [f32; 4] {
+    if t.width == 0 || t.height == 0 || t.rgba.len() < 4 {
+        return [1.0; 4];
+    }
+    let tx = (uv[0].rem_euclid(1.0) * t.width as f32) as usize;
+    let ty = (uv[1].rem_euclid(1.0) * t.height as f32) as usize;
+    let i = (ty.min(t.height as usize - 1) * t.width as usize + tx.min(t.width as usize - 1)) * 4;
+    let p = &t.rgba[i..i + 4];
+    [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0, p[3] as f32 / 255.0]
+}
+
+#[inline]
+fn sample_lin(t: &TextureImage, uv: [f32; 2], lut: &[f32; 256]) -> [f32; 4] {
+    if t.width == 0 || t.height == 0 || t.rgba.len() < 4 {
+        return [1.0; 4];
+    }
+    let tx = (uv[0].rem_euclid(1.0) * t.width as f32) as usize;
+    let ty = (uv[1].rem_euclid(1.0) * t.height as f32) as usize;
+    let i = (ty.min(t.height as usize - 1) * t.width as usize + tx.min(t.width as usize - 1)) * 4;
+    let p = &t.rgba[i..i + 4];
+    [lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize], p[3] as f32 / 255.0]
+}
+
+#[inline]
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let d = edge1 - edge0;
+    if d.abs() < 1e-6 {
+        return if x >= edge1 { 1.0 } else { 0.0 };
+    }
+    let t = ((x - edge0) / d).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 fn render_view(mesh: &ModelMesh, size: u32, yaw: f32, pitch: f32, clip_y: Option<f32>) -> (Vec<u8>, ViewFit) {
     let out_size = size as usize;
     let s = out_size * SUPERSAMPLE;
@@ -905,11 +957,26 @@ fn render_view(mesh: &ModelMesh, size: u32, yaw: f32, pitch: f32, clip_y: Option
     };
     let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
     let projected: Vec<[f32; 3]> = mesh.vertices.iter().map(|v| view(v.pos)).collect();
-    for &i in &mesh.indices {
-        let p = projected[i as usize];
-        for a in 0..2 {
-            lo[a] = lo[a].min(p[a]);
-            hi[a] = hi[a].max(p[a]);
+    for batch in &mesh.batches {
+        if batch.shading.and_then(|i| mesh.shadings.get(i)).is_some_and(|sh| sh.hidden) {
+            continue;
+        }
+        let range = batch.first_index as usize..(batch.first_index + batch.index_count) as usize;
+        for &i in &mesh.indices[range] {
+            let p = projected[i as usize];
+            for a in 0..2 {
+                lo[a] = lo[a].min(p[a]);
+                hi[a] = hi[a].max(p[a]);
+            }
+        }
+    }
+    if lo[0] > hi[0] {
+        for &i in &mesh.indices {
+            let p = projected[i as usize];
+            for a in 0..2 {
+                lo[a] = lo[a].min(p[a]);
+                hi[a] = hi[a].max(p[a]);
+            }
         }
     }
     let extent = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(1e-3);
@@ -918,87 +985,248 @@ fn render_view(mesh: &ModelMesh, size: u32, yaw: f32, pitch: f32, clip_y: Option
     let half = s as f32 * 0.5;
     let screen = |p: [f32; 3]| [half + (p[0] - cx) * scale, half - (p[1] - cy_screen) * scale, p[2]];
 
-    let light = normalize([0.45, 0.8, -0.4]);
+    let lut = srgb_to_lin_lut();
+    let fallback_lin = FALLBACK_COLOR.map(|c| c.powf(2.2));
+    let mut means: Vec<Option<[f32; 3]>> = vec![None; mesh.textures.len()];
     for batch in &mesh.batches {
-        let texture = batch.texture.map(|t| &mesh.textures[t]);
-        // What the material of a tree does to its colour, in the terms of this picture.
-        let level: [f32; 3] = match batch.shading.and_then(|i| mesh.shadings.get(i)) {
-            Some(s) if s.kind == ShadingKind::Tree => s.diffuse.map(|v| v.powf(1.0 / 2.2)),
-            _ => [1.0; 3],
-        };
-        let one_sided = batch.shading.and_then(|i| mesh.shadings.get(i)).is_some_and(|s| s.one_sided);
-        let range = batch.first_index as usize..(batch.first_index + batch.index_count) as usize;
-        for tri in mesh.indices[range].chunks_exact(3) {
-            let v = [
-                &mesh.vertices[tri[0] as usize],
-                &mesh.vertices[tri[1] as usize],
-                &mesh.vertices[tri[2] as usize],
-            ];
-            let a = screen(projected[tri[0] as usize]);
-            let b = screen(projected[tri[1] as usize]);
-            let c = screen(projected[tri[2] as usize]);
-            let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-            // The front of a face is the side from which its corners go clockwise.
-            if area.abs() < 1e-6 || (one_sided && area < 0.0) {
+        if let Some(sh) = batch.shading.and_then(|i| mesh.shadings.get(i)) {
+            if sh.kind == ShadingKind::Multi && sh.maps[5].is_some() {
+                for k in 0..4 {
+                    let ti = if k == 0 { batch.texture.or(sh.maps[0]) } else { sh.maps[k] };
+                    if let Some(ti) = ti {
+                        if means[ti].is_none() {
+                            let m = mesh.textures[ti].mean();
+                            means[ti] = Some([m[0].max(0.015).powf(2.2), m[1].max(0.015).powf(2.2), m[2].max(0.015).powf(2.2)]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let light = normalize([0.45, 0.8, -0.4]);
+    let default_cut = ALPHA_CUTOFF as f32 / 255.0;
+    for pass in 0..2 {
+        for batch in &mesh.batches {
+            let shading = batch.shading.and_then(|i| mesh.shadings.get(i));
+            if shading.is_some_and(|sh| sh.hidden) {
                 continue;
             }
-            let x0 = a[0].min(b[0]).min(c[0]).floor().max(0.0) as usize;
-            let y0 = a[1].min(b[1]).min(c[1]).floor().max(0.0) as usize;
-            let x1 = (a[0].max(b[0]).max(c[0]).ceil() as usize).min(s - 1);
-            let y1 = (a[1].max(b[1]).max(c[1]).ceil() as usize).min(s - 1);
-            for y in y0..=y1 {
-                for x in x0..=x1 {
-                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-                    let w0 = ((b[0] - px) * (c[1] - py) - (b[1] - py) * (c[0] - px)) / area;
-                    let w1 = ((c[0] - px) * (a[1] - py) - (c[1] - py) * (a[0] - px)) / area;
-                    let w2 = 1.0 - w0 - w1;
-                    if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
-                        continue;
-                    }
-                    let z = w0 * a[2] + w1 * b[2] + w2 * c[2];
-                    if let Some(cy) = clip_y {
-                        let wy = w0 * v[0].pos[1] + w1 * v[1].pos[1] + w2 * v[2].pos[1];
-                        if wy > cy {
+            let transparent = shading.is_some_and(|sh| sh.blend != Blend::Opaque || sh.kind == ShadingKind::Glass);
+            if (pass == 0) == transparent {
+                continue;
+            }
+            let one_sided = shading.is_some_and(|sh| sh.one_sided);
+            let cut = shading.filter(|sh| sh.alpha_test > 0.0).map_or(default_cut, |sh| sh.alpha_test);
+            let range = batch.first_index as usize..(batch.first_index + batch.index_count) as usize;
+            for tri in mesh.indices[range].chunks_exact(3) {
+                let v = [
+                    &mesh.vertices[tri[0] as usize],
+                    &mesh.vertices[tri[1] as usize],
+                    &mesh.vertices[tri[2] as usize],
+                ];
+                let a = screen(projected[tri[0] as usize]);
+                let b = screen(projected[tri[1] as usize]);
+                let c = screen(projected[tri[2] as usize]);
+                let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+                // The front of a face is the side from which its corners go clockwise.
+                if area.abs() < 1e-6 || (one_sided && area < 0.0) {
+                    continue;
+                }
+                let x0 = a[0].min(b[0]).min(c[0]).floor().max(0.0) as usize;
+                let y0 = a[1].min(b[1]).min(c[1]).floor().max(0.0) as usize;
+                let x1 = (a[0].max(b[0]).max(c[0]).ceil() as usize).min(s - 1);
+                let y1 = (a[1].max(b[1]).max(c[1]).ceil() as usize).min(s - 1);
+                for y in y0..=y1 {
+                    for x in x0..=x1 {
+                        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                        let w0 = ((b[0] - px) * (c[1] - py) - (b[1] - py) * (c[0] - px)) / area;
+                        let w1 = ((c[0] - px) * (a[1] - py) - (c[1] - py) * (a[0] - px)) / area;
+                        let w2 = 1.0 - w0 - w1;
+                        if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
                             continue;
                         }
-                    }
-                    let o = y * s + x;
-                    if z >= depth[o] {
-                        continue;
-                    }
-                    let (albedo, alpha) = match texture {
-                        Some(t) => {
-                            let u = w0 * v[0].uv[0] + w1 * v[1].uv[0] + w2 * v[2].uv[0];
-                            let w = w0 * v[0].uv[1] + w1 * v[1].uv[1] + w2 * v[2].uv[1];
-                            let tx = (u.rem_euclid(1.0) * t.width as f32) as usize;
-                            let ty = (w.rem_euclid(1.0) * t.height as f32) as usize;
-                            let i = (ty.min(t.height as usize - 1) * t.width as usize
-                                + tx.min(t.width as usize - 1))
-                                * 4;
-                            let p = &t.rgba[i..i + 4];
-                            (
-                                [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0],
-                                p[3],
-                            )
+                        let z = w0 * a[2] + w1 * b[2] + w2 * c[2];
+                        if let Some(cy) = clip_y {
+                            let wy = w0 * v[0].pos[1] + w1 * v[1].pos[1] + w2 * v[2].pos[1];
+                            if wy > cy {
+                                continue;
+                            }
                         }
-                        None => (FALLBACK_COLOR, 255),
-                    };
-                    if alpha < ALPHA_CUTOFF {
-                        continue;
+                        let o = y * s + x;
+                        if z >= depth[o] {
+                            continue;
+                        }
+                        let uv1 = [
+                            w0 * v[0].uv[0] + w1 * v[1].uv[0] + w2 * v[2].uv[0],
+                            w0 * v[0].uv[1] + w1 * v[1].uv[1] + w2 * v[2].uv[1],
+                        ];
+                        let uv2 = [
+                            w0 * v[0].uv2[0] + w1 * v[1].uv2[0] + w2 * v[2].uv2[0],
+                            w0 * v[0].uv2[1] + w1 * v[1].uv2[1] + w2 * v[2].uv2[1],
+                        ];
+                        let n = normalize([
+                            w0 * v[0].normal[0] + w1 * v[1].normal[0] + w2 * v[2].normal[0],
+                            w0 * v[0].normal[1] + w1 * v[1].normal[1] + w2 * v[2].normal[1],
+                            w0 * v[0].normal[2] + w1 * v[1].normal[2] + w2 * v[2].normal[2],
+                        ]);
+
+                        let mut ao = 1.0f32;
+                        let (rgb_lin, alpha) = match shading {
+                            Some(sh) => match sh.kind {
+                                ShadingKind::Multi => {
+                                    let mm = sh.maps[4].map_or([0.0, 0.0, 0.0, 1.0], |ti| sample_raw(&mesh.textures[ti], map_uv(sh, 4, uv1, uv2)));
+                                    let mut w = [
+                                        (1.0 - mm[0]) * (1.0 - mm[1]) * (1.0 - mm[2]),
+                                        mm[0] * (1.0 - mm[1]) * (1.0 - mm[2]),
+                                        mm[1] * (1.0 - mm[2]),
+                                        mm[2],
+                                    ];
+                                    if let Some([layer, cos_start, cos_end]) = sh.top {
+                                        let t = smoothstep(cos_end, cos_start, n[1]);
+                                        let li = layer as usize;
+                                        for k in 0..4 {
+                                            let target = if k == li { 1.0 } else { 0.0 };
+                                            w[k] += (target - w[k]) * t;
+                                        }
+                                    }
+                                    let mc = sh.maps[5].map_or([1.0, 1.0, 1.0, 0.0], |ti| sample_lin(&mesh.textures[ti], map_uv(sh, 5, uv1, uv2), lut));
+                                    let mut acc = [0.0f32; 3];
+                                    for k in 0..4 {
+                                        if w[k] <= 0.001 {
+                                            continue;
+                                        }
+                                        let ti = if k == 0 { batch.texture.or(sh.maps[0]) } else { sh.maps[k] };
+                                        let col = match ti {
+                                            Some(i) => sample_lin(&mesh.textures[i], map_uv(sh, k, uv1, uv2), lut),
+                                            None => [fallback_lin[0], fallback_lin[1], fallback_lin[2], 1.0],
+                                        };
+                                        let dt = if sh.xo[11 + k][2] <= 1.5 {
+                                            sh.maps[11 + k].map_or(1.0, |i| sample_raw(&mesh.textures[i], map_uv(sh, 11 + k, uv1, uv2))[0] * 2.0)
+                                        } else {
+                                            1.0
+                                        };
+                                        let mean = ti.and_then(|i| means[i]);
+                                        for ch in 0..3 {
+                                            let tint = match mean {
+                                                Some(m) if mc[3] > 0.001 => 1.0 + ((mc[ch] / m[ch]).min(2.0) - 1.0) * mc[3],
+                                                _ => 1.0,
+                                            };
+                                            acc[ch] += col[ch] * tint * dt * w[k];
+                                        }
+                                    }
+                                    if let Some(i) = sh.maps[6] {
+                                        ao = sample_raw(&mesh.textures[i], map_uv(sh, 6, uv1, uv2))[1];
+                                    }
+                                    (acc, 1.0)
+                                }
+                                ShadingKind::Super => {
+                                    let ti = batch.texture.or(sh.maps[0]);
+                                    let col = match ti {
+                                        Some(i) => sample_lin(&mesh.textures[i], map_uv(sh, 0, uv1, uv2), lut),
+                                        None => [fallback_lin[0], fallback_lin[1], fallback_lin[2], 1.0],
+                                    };
+                                    let mut acc = [col[0], col[1], col[2]];
+                                    if let Some(i) = sh.maps[3] {
+                                        let mc = sample_lin(&mesh.textures[i], map_uv(sh, 3, uv1, uv2), lut);
+                                        for ch in 0..3 {
+                                            acc[ch] += (mc[ch] - acc[ch]) * mc[3];
+                                        }
+                                    }
+                                    if let Some(i) = sh.maps[2] {
+                                        let uv_d = map_uv(sh, 2, uv1, uv2);
+                                        let dt = if sh.xo[2][2] > 1.5 { sample_lin(&mesh.textures[i], uv_d, lut) } else { sample_raw(&mesh.textures[i], uv_d) };
+                                        for ch in 0..3 {
+                                            acc[ch] *= dt[ch] * 2.0;
+                                        }
+                                    }
+                                    if let Some(i) = sh.maps[4] {
+                                        ao = sample_raw(&mesh.textures[i], map_uv(sh, 4, uv1, uv2))[1];
+                                    }
+                                    (acc, col[3])
+                                }
+                                ShadingKind::Tree => {
+                                    let ti = batch.texture.or(sh.maps[0]);
+                                    let col = match ti {
+                                        Some(i) => sample_lin(&mesh.textures[i], map_uv(sh, 0, uv1, uv2), lut),
+                                        None => [fallback_lin[0], fallback_lin[1], fallback_lin[2], 1.0],
+                                    };
+                                    let mut acc = [col[0] * sh.diffuse[0], col[1] * sh.diffuse[1], col[2] * sh.diffuse[2]];
+                                    if let Some(i) = sh.maps[3] {
+                                        let mc = sample_raw(&mesh.textures[i], map_uv(sh, 3, uv1, uv2));
+                                        for ch in 0..3 {
+                                            acc[ch] *= (mc[ch] * 2.0).min(1.0);
+                                        }
+                                        if !sh.trunk {
+                                            ao = 0.55 + 0.45 * mc[3];
+                                        }
+                                    }
+                                    (acc, col[3])
+                                }
+                                ShadingKind::Glass => {
+                                    let ti = batch.texture.or(sh.maps[0]);
+                                    let col = match ti {
+                                        Some(i) => sample_lin(&mesh.textures[i], map_uv(sh, 0, uv1, uv2), lut),
+                                        None => [0.18, 0.25, 0.32, 0.4],
+                                    };
+                                    ([col[0] * 0.7 + 0.08, col[1] * 0.7 + 0.11, col[2] * 0.7 + 0.15], (col[3] * 0.65).clamp(0.18, 0.72))
+                                }
+                                ShadingKind::Water => ([0.05, 0.13, 0.17], 0.85),
+                            },
+                            None => match batch.texture {
+                                Some(ti) => {
+                                    let col = sample_lin(&mesh.textures[ti], uv1, lut);
+                                    ([col[0], col[1], col[2]], col[3])
+                                }
+                                None => (fallback_lin, 1.0),
+                            },
+                        };
+
+                        if pass == 0 {
+                            if alpha < cut {
+                                continue;
+                            }
+                            depth[o] = z;
+                            let shade = (0.55 + 0.6 * dot(n, light).abs()) * (0.55 + 0.45 * ao);
+                            let shade_lin = shade * shade;
+                            color[o] = [
+                                lin_to_srgb_u8(rgb_lin[0] * shade_lin),
+                                lin_to_srgb_u8(rgb_lin[1] * shade_lin),
+                                lin_to_srgb_u8(rgb_lin[2] * shade_lin),
+                                255,
+                            ];
+                        } else {
+                            if alpha < 0.01 {
+                                continue;
+                            }
+                            let shade = (0.55 + 0.6 * dot(n, light).abs()) * (0.55 + 0.45 * ao);
+                            let shade_lin = shade * shade;
+                            let src = [
+                                lin_to_srgb_u8(rgb_lin[0] * shade_lin),
+                                lin_to_srgb_u8(rgb_lin[1] * shade_lin),
+                                lin_to_srgb_u8(rgb_lin[2] * shade_lin),
+                            ];
+                            let dst = color[o];
+                            if shading.is_some_and(|sh| sh.blend == Blend::Add) {
+                                color[o] = [
+                                    dst[0].saturating_add((src[0] as f32 * alpha) as u8),
+                                    dst[1].saturating_add((src[1] as f32 * alpha) as u8),
+                                    dst[2].saturating_add((src[2] as f32 * alpha) as u8),
+                                    dst[3].max((alpha * 255.0) as u8),
+                                ];
+                            } else if dst[3] == 0 {
+                                color[o] = [src[0], src[1], src[2], (alpha * 255.0).round() as u8];
+                            } else {
+                                let inv = 1.0 - alpha;
+                                color[o] = [
+                                    (dst[0] as f32 * inv + src[0] as f32 * alpha).round() as u8,
+                                    (dst[1] as f32 * inv + src[1] as f32 * alpha).round() as u8,
+                                    (dst[2] as f32 * inv + src[2] as f32 * alpha).round() as u8,
+                                    255,
+                                ];
+                            }
+                        }
                     }
-                    depth[o] = z;
-                    let n = normalize([
-                        w0 * v[0].normal[0] + w1 * v[1].normal[0] + w2 * v[2].normal[0],
-                        w0 * v[0].normal[1] + w1 * v[1].normal[1] + w2 * v[2].normal[1],
-                        w0 * v[0].normal[2] + w1 * v[1].normal[2] + w2 * v[2].normal[2],
-                    ]);
-                    let shade = 0.55 + 0.6 * dot(n, light).abs();
-                    color[o] = [
-                        (albedo[0] * level[0] * shade * 255.0).min(255.0) as u8,
-                        (albedo[1] * level[1] * shade * 255.0).min(255.0) as u8,
-                        (albedo[2] * level[2] * shade * 255.0).min(255.0) as u8,
-                        255,
-                    ];
                 }
             }
         }
@@ -1009,12 +1237,14 @@ fn render_view(mesh: &ModelMesh, size: u32, yaw: f32, pitch: f32, clip_y: Option
     for y in 0..out_size {
         for x in 0..out_size {
             let mut sum = [0u32; 3];
+            let mut a_sum = 0u32;
             let mut covered = 0u32;
             for dy in 0..SUPERSAMPLE {
                 for dx in 0..SUPERSAMPLE {
                     let c = color[(y * SUPERSAMPLE + dy) * s + x * SUPERSAMPLE + dx];
                     if c[3] > 0 {
                         covered += 1;
+                        a_sum += u32::from(c[3]);
                         for i in 0..3 {
                             sum[i] += u32::from(c[i]);
                         }
@@ -1026,7 +1256,7 @@ fn render_view(mesh: &ModelMesh, size: u32, yaw: f32, pitch: f32, clip_y: Option
                 for i in 0..3 {
                     rgba[o + i] = (sum[i] / covered) as u8;
                 }
-                rgba[o + 3] = (covered * 255 / (SUPERSAMPLE * SUPERSAMPLE) as u32) as u8;
+                rgba[o + 3] = (a_sum / (SUPERSAMPLE * SUPERSAMPLE) as u32) as u8;
             }
         }
     }
@@ -1251,6 +1481,44 @@ mod tests {
         assert!(mesh.triangles() > 100, "tris={}", mesh.triangles());
         assert!(mesh.height() > 3.0, "h={}", mesh.height());
         assert!(!mesh.textures.is_empty());
+    }
+
+    #[test]
+    fn preview_blends_multi_layers_and_skips_hidden_batches() {
+        let mut mesh = quad_mesh();
+        // Give the quad uv2 matching uv so the mask splits left (layer 0) and right (layer 1).
+        for v in &mut mesh.vertices {
+            v.uv2 = v.uv;
+        }
+        let solid = |r: u8, g: u8, b: u8| TextureImage { width: 2, height: 2, rgba: vec![r, g, b, 255].repeat(4), raw: None };
+        // Texture 0: red (layer 0), Texture 1: green (layer 1), Texture 2: mask (left=0, right=red=layer 1).
+        let mask = TextureImage {
+            width: 2,
+            height: 2,
+            rgba: vec![0, 0, 0, 255, 255, 0, 0, 255, 0, 0, 0, 255, 255, 0, 0, 255],
+            raw: None,
+        };
+        mesh.textures = vec![solid(220, 20, 20), solid(20, 220, 20), mask];
+        let mut sh = Shading { kind: ShadingKind::Multi, ..Default::default() };
+        sh.maps[0] = Some(0);
+        sh.maps[1] = Some(1);
+        sh.maps[4] = Some(2);
+        sh.xo[4][2] = 1.0; // mask uses uv2
+        mesh.shadings = vec![sh, Shading { hidden: true, ..Default::default() }];
+        mesh.batches[0].texture = Some(0);
+        mesh.batches[0].shading = Some(0);
+        // Add a hidden batch covering the same quad that must be ignored.
+        mesh.batches.push(Batch { first_index: 0, index_count: 6, texture: None, shading: Some(1) });
+
+        let px = render_preview(&mesh, 32, 0.0, 0.0);
+        let at = |x: usize, y: usize| {
+            let o = (y * 32 + x) * 4;
+            [px[o], px[o + 1], px[o + 2], px[o + 3]]
+        };
+        let left = at(12, 16);
+        let right = at(20, 16);
+        assert!(left[3] == 255 && left[0] > left[1] + 80, "left should be layer 0 red: {left:?}");
+        assert!(right[3] == 255 && right[1] > right[0] + 80, "right should be layer 1 green: {right:?}");
     }
 }
 

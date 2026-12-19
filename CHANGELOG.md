@@ -5,6 +5,8 @@
 ### Fixed
 
 - **No cliffs or trenches along map edges in the Realistic terrain generator.** Open map borders were previously kept frozen during river erosion, slope diffusion, valley floors, height scaling, and scree passes, leaving a steep wall or trench where the map meets the outside terrain. River erosion now runs with a temporary margin around open edges and all edge passes update the border smoothly with the interior.
+- **Asset Browser thumbnails now match how buildings look on the map.** The thumbnail and 3D preview renderer now handles `Multi` layered materials (masks on the second UV set, UV tiling, macro, detail, and ambient shadow maps), `Super`, `Tree`, `Glass`, and `Water` materials, skips hidden depth/shadow passes, and uses `LOD 0` instead of `LOD 1`. Cached thumbnails are versioned so old thumbnails re-render automatically.
+- **More natural river courses and configurable river starts.** Auto-found rivers now smooth out tight grid zig-zags, add gentle meanders on ruler-straight flat runs, and drop duplicate parallel channels running side by side while keeping side tributaries. Both the **River** and **Biomes** generators also gain a **River start** option: **Tapered spring** (default, tapers cleanly to a tip tucked under the bed), **Source pond** (widens into a small natural source pool), or **Flat end**.
 
 ## 0.9.2
 

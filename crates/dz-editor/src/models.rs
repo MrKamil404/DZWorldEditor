@@ -564,9 +564,12 @@ impl ThumbPeek {
     }
 }
 
+/// Bump when thumbnail rendering changes so old cached PNGs re-render cleanly.
+const THUMB_VERSION: u32 = 2;
+
 fn thumb_path(dir: &Path, model: &str) -> PathBuf {
     let hash = model.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
-    dir.join(format!("{hash:016x}.png"))
+    dir.join(format!("v{THUMB_VERSION}_{hash:016x}.png"))
 }
 
 const THUMB: u32 = 128;
@@ -658,6 +661,20 @@ impl Thumbnails {
         let (tx, done): (Sender<_>, _) = channel();
         let generation = Arc::new(std::sync::atomic::AtomicU64::new(1));
         let _ = std::fs::create_dir_all(&dir);
+        let cleanup_dir = dir.clone();
+        std::thread::spawn(move || {
+            let prefix = format!("v{THUMB_VERSION}_");
+            if let Ok(rd) = std::fs::read_dir(&cleanup_dir) {
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    let stale = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"))
+                        && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| !n.starts_with(&prefix));
+                    if stale {
+                        let _ = std::fs::remove_file(&p);
+                    }
+                }
+            }
+        });
         let sources = dayz_road_tool::mesh3d::Cache::default();
         for _ in 0..3 {
             let (q, tx, db, dir, ctx, gens, sources) = (queue.clone(), tx.clone(), db.clone(), dir.clone(), ctx.clone(), generation.clone(), sources.clone());
@@ -669,7 +686,7 @@ impl Thumbnails {
                 let path = thumb_path(&dir, &model);
                 let pixels = image::open(&path).ok().map(|i| i.into_rgba8().into_raw()).or_else(|| {
                     let file = db.file(&model);
-                    let mesh = model3d::load_model_lod(&file, db.root(), 256, 1).ok().or_else(|| thumbnail_mesh(&file, &sources))?;
+                    let mesh = model3d::load_model_lod(&file, db.root(), 256, 0).ok().or_else(|| thumbnail_mesh(&file, &sources))?;
                     let px = model3d::render_thumbnail(&mesh, THUMB);
                     if gen == gens.load(std::sync::atomic::Ordering::Relaxed) {
                         let _ = image::save_buffer(&path, &px, THUMB, THUMB, image::ColorType::Rgba8);

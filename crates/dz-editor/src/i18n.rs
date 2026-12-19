@@ -204,6 +204,7 @@ mod tests {
             .chain(built_in_pfs.iter().map(|p| p.name.as_str()))
             .chain(dz_core::terrain_stamps::StampForm::ALL.iter().map(|f| f.name()))
             .chain(dz_core::gen::TerrainKind::ALL.iter().map(|k| k.name()))
+            .chain(dz_core::rivers::RiverSource::ALL.iter().map(|s| s.name()))
             .chain(dz_core::landform::PRESETS)
             .chain(landform_steps.iter().flat_map(|k| [k.name(), k.summary()]))
             .chain(dz_core::road_net::signs::PRESETS.iter().map(|(n, _)| *n))

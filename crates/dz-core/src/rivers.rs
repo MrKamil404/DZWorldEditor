@@ -104,6 +104,29 @@ impl RiverStyle {
     }
 }
 
+/// How the upper end (source) of a river is shaped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RiverSource {
+    /// Tapers smoothly to a narrow tip tucked under the ground.
+    #[default]
+    Spring,
+    /// Widens into a small natural source pond at the head of the river.
+    Pond,
+    /// Keeps the initial width right up to the first point.
+    Flat,
+}
+
+impl RiverSource {
+    pub const ALL: [Self; 3] = [Self::Spring, Self::Pond, Self::Flat];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Spring => "Tapered spring",
+            Self::Pond => "Source pond",
+            Self::Flat => "Flat end",
+        }
+    }
+}
+
 /// The water of one river: its middle line downstream, every [`STEP_M`] metres, with the
 /// water level and half the width of the water at each point. Kept with the generator, so the
 /// models can be made again where their files are missing.
@@ -202,26 +225,76 @@ pub fn course_by(base: &Heightmap, line: &[[f32; 2]], g: &crate::library::RiverG
     }
     let min_sink = -0.5 * g.depth.max(0.0);
     let sink = if g.modify_terrain { g.sink.max(min_sink) } else { 0.0 };
-    let level: Vec<f32> = surface.iter().map(|h| h - sink + g.water_offset).collect();
+    let mut level: Vec<f32> = surface.iter().map(|h| h - sink + g.water_offset).collect();
     let noise = crate::noise::Perlin::new(g.seed);
     let mut grown = 0.0f32;
     let mut run = 0.0;
+    let mut dists = Vec::with_capacity(points.len());
     let mut halves = Vec::with_capacity(points.len());
     for k in 0..points.len() {
         if k > 0 {
             run += (points[k][0] - points[k - 1][0]).hypot(points[k][1] - points[k - 1][1]);
         }
+        dists.push(run);
         let n = noise.get(run / 70.0, 0.37);
         grown = grown.max(share(points[k]).clamp(0.05, 4.0));
         // A bed narrower than the points of the heightmap would leave the ground between them
         // over the water, so the water is never narrower than they allow.
         halves.push((half * grown * (1.0 + g.width_change.clamp(0.0, 1.0) * 0.6 * n)).max(0.4).max(base.cell * 0.75));
     }
+    shape_source(&dists, &mut halves, &mut level, g, &noise);
     let bank = g.bank_slope.clamp(5.0, 80.0).to_radians().tan();
     // The water reaches under the banks far enough that they hide its edge, also where the
     // ground between the points of the heightmap runs straight.
     let tuck = (0.6 / bank).max(base.cell * 0.5).clamp(0.5, 2.5);
     Some(Course { points, level, half: halves, tuck, style: g.style })
+}
+
+/// Shapes the upper end (source) of a river according to `g.source`: either tapering to a
+/// narrow tip tucked under the ground (`Spring`), opening into a small source pond (`Pond`),
+/// or leaving a straight end (`Flat`).
+fn shape_source(dists: &[f32], halves: &mut [f32], level: &mut [f32], g: &crate::library::RiverGen, noise: &crate::noise::Perlin) {
+    let n = dists.len();
+    if n < 3 {
+        return;
+    }
+    let total = dists[n - 1];
+    if total < STEP_M * 2.0 {
+        return;
+    }
+    let start_half = halves[0];
+    match g.source {
+        RiverSource::Flat => {}
+        RiverSource::Spring => {
+            let taper_m = (start_half * 4.5).clamp(18.0, 60.0).min(total * 0.35);
+            for k in 0..n {
+                let d = dists[k];
+                if d >= taper_m {
+                    break;
+                }
+                let u = (d / taper_m).clamp(0.0, 1.0);
+                let s = u * u * (3.0 - 2.0 * u);
+                halves[k] *= s;
+            }
+            halves[0] = 0.0;
+        }
+        RiverSource::Pond => {
+            let r = (start_half * 2.2).clamp(9.0, 24.0).min(total * 0.16);
+            let pool_len = r * 2.2;
+            let end_idx = dists.iter().position(|&d| d >= pool_len).unwrap_or(n - 1).max(2);
+            let pool_level = level[end_idx];
+            for k in 0..=end_idx {
+                let u = (dists[k] / pool_len).clamp(0.0, 1.0);
+                let oval = (1.0 - (2.0 * u - 1.0).powi(2)).max(0.0).sqrt();
+                let neck = u * u * (3.0 - 2.0 * u);
+                let wave = 1.0 + 0.16 * noise.get(u * 4.0, 7.13);
+                let pond_half = r * oval * wave;
+                halves[k] = pond_half.max(halves[k] * neck);
+                level[k] = pool_level;
+            }
+            halves[0] = 0.0;
+        }
+    }
 }
 
 /// The bed under a course: a line modifier with the cross-section of a river. Older versions,
@@ -293,12 +366,16 @@ fn rows(c: &Course) -> Vec<Row> {
                 let sd = [mix(side[k - 1][0], side[k][0]), mix(side[k - 1][1], side[k][1])];
                 let l = sd[0].hypot(sd[1]).max(1e-4);
                 let half = mix(c.half[k - 1], c.half[k]);
-                out.push(Row { s: cut, at: [mix(a[0], b[0]), mix(a[1], b[1])], side: [sd[0] / l, sd[1] / l], level: mix(c.level[k - 1], c.level[k]), edge: half + c.tuck });
+                let tuck = if half < 0.05 { 0.0 } else { c.tuck * (half / 1.0).min(1.0) };
+                let tip_dip = if half < 1.0 { let u = 1.0 - half.max(0.0); 0.25 * u * u } else { 0.0 };
+                out.push(Row { s: cut, at: [mix(a[0], b[0]), mix(a[1], b[1])], side: [sd[0] / l, sd[1] / l], level: mix(c.level[k - 1], c.level[k]) - tip_dip, edge: half + tuck });
                 cut += TILE_M;
             }
             s += seg;
         }
-        out.push(Row { s, at: c.points[k], side: side[k], level: c.level[k], edge: c.half[k] + c.tuck });
+        let tuck = if c.half[k] < 0.05 { 0.0 } else { c.tuck * (c.half[k] / 1.0).min(1.0) };
+        let tip_dip = if c.half[k] < 1.0 { let u = 1.0 - c.half[k].max(0.0); 0.25 * u * u } else { 0.0 };
+        out.push(Row { s, at: c.points[k], side: side[k], level: c.level[k] - tip_dip, edge: c.half[k] + tuck });
     }
     out
 }
@@ -540,6 +617,147 @@ fn trim_steep<'a>(h: &Heightmap, fine: &'a [[f32; 2]], max_slope_deg: f32) -> &'
     if start >= n { &[] } else { &fine[start..] }
 }
 
+/// Smooths grid stair-stepping and tight zig-zags along a river line while keeping both ends fixed.
+fn smooth_course_line(pts: &[[f32; 2]], passes: usize) -> Vec<[f32; 2]> {
+    let mut cur = pts.to_vec();
+    let n = cur.len();
+    if n < 3 || passes == 0 {
+        return cur;
+    }
+    let mut next = cur.clone();
+    for _ in 0..passes {
+        for k in 1..n - 1 {
+            let avg_x = 0.5 * (cur[k - 1][0] + cur[k + 1][0]);
+            let avg_z = 0.5 * (cur[k - 1][1] + cur[k + 1][1]);
+            next[k] = [cur[k][0] + (avg_x - cur[k][0]) * 0.45, cur[k][1] + (avg_z - cur[k][1]) * 0.45];
+        }
+        std::mem::swap(&mut cur, &mut next);
+    }
+    cur
+}
+
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Breaks up ruler-straight D8 grid runs on flat plains by adding gentle, low-frequency meanders
+/// where the terrain beside the river is flat and the course is unusually straight. Ends stay fixed.
+fn meander_flat(h: &Heightmap, pts: &[[f32; 2]], seed: u64) -> Vec<[f32; 2]> {
+    let n = pts.len();
+    if n < 6 {
+        return pts.to_vec();
+    }
+    let mut dists = Vec::with_capacity(n);
+    dists.push(0.0f32);
+    for k in 1..n {
+        dists.push(dists[k - 1] + (pts[k][0] - pts[k - 1][0]).hypot(pts[k][1] - pts[k - 1][1]));
+    }
+    let total = dists[n - 1];
+    if total < 160.0 {
+        return pts.to_vec();
+    }
+    let side = sides(pts);
+    let noise = crate::noise::Perlin::new(seed ^ 0x51a7_cafe);
+    let step = (total / (n - 1) as f32).max(1.0);
+    let half_win = (80.0 / step).round().max(2.0) as usize;
+    let fade_m = (total * 0.25).clamp(40.0, 120.0);
+    let mut out = pts.to_vec();
+    for k in 1..n - 1 {
+        let end_fade = smoothstep(0.0, fade_m, dists[k]) * smoothstep(0.0, fade_m, total - dists[k]);
+        if end_fade <= 1e-3 {
+            continue;
+        }
+        let a = k.saturating_sub(half_win);
+        let b = (k + half_win).min(n - 1);
+        let arc = (dists[b] - dists[a]).max(1e-3);
+        let chord = (pts[b][0] - pts[a][0]).hypot(pts[b][1] - pts[a][1]);
+        let straight = smoothstep(0.955, 0.995, chord / arc);
+        if straight <= 1e-3 {
+            continue;
+        }
+        let p = pts[k];
+        let s = side[k];
+        let hp = h.sample(p[0], p[1]);
+        let probe = 28.0f32;
+        let hl = h.sample(p[0] - s[0] * probe, p[1] - s[1] * probe);
+        let hr = h.sample(p[0] + s[0] * probe, p[1] + s[1] * probe);
+        let cross_slope = ((hl - hp).abs().max((hr - hp).abs())) / probe;
+        let flat = 1.0 - smoothstep(0.015, 0.06, cross_slope);
+        if flat <= 1e-3 {
+            continue;
+        }
+        let amp = 30.0 * flat * straight * end_fade;
+        let wave = noise.fbm(dists[k] / 240.0, (seed % 997) as f32 * 0.37, 2, 0.5, 2.0);
+        let mut off = amp * wave;
+        // Never push the river uphill onto a bank.
+        let cand = [p[0] + s[0] * off, p[1] + s[1] * off];
+        if h.sample(cand[0], cand[1]) > hp + 1.2 {
+            off *= 0.25;
+        }
+        out[k] = [p[0] + s[0] * off, p[1] + s[1] * off];
+    }
+    smooth_course_line(&out, 4)
+}
+
+/// Drops secondary streams that run closely parallel to an already kept longer river on flat
+/// ground (D8 parallel channel artifact), while keeping genuine tributaries that only meet near
+/// their downstream end.
+fn drop_parallel_runs(mut lines: Vec<Vec<[f32; 2]>>, min_sep: f32) -> Vec<Vec<[f32; 2]>> {
+    if lines.len() < 2 || min_sep <= 0.0 {
+        return lines;
+    }
+    let length = |l: &[[f32; 2]]| l.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum::<f32>();
+    lines.sort_by(|a, b| length(b).total_cmp(&length(a)));
+    let cell = min_sep.max(8.0);
+    let mut grid: std::collections::HashMap<(i32, i32), Vec<[f32; 2]>> = std::collections::HashMap::new();
+    let sep2 = min_sep * min_sep;
+    let mut kept: Vec<Vec<[f32; 2]>> = Vec::with_capacity(lines.len());
+    for line in lines {
+        let total = length(&line);
+        let ignore_tail = (total - 75.0).max(total * 0.4);
+        let mut run = 0.0f32;
+        let (mut near, mut tested) = (0usize, 0usize);
+        for k in 0..line.len() {
+            if k > 0 {
+                run += (line[k][0] - line[k - 1][0]).hypot(line[k][1] - line[k - 1][1]);
+            }
+            if run > ignore_tail {
+                break;
+            }
+            tested += 1;
+            let p = line[k];
+            let (cx, cz) = ((p[0] / cell).floor() as i32, (p[1] / cell).floor() as i32);
+            let mut close = false;
+            'nb: for dz in -1..=1 {
+                for dx in -1..=1 {
+                    if let Some(pts) = grid.get(&(cx + dx, cz + dz)) {
+                        for q in pts {
+                            let d2 = (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
+                            if d2 < sep2 {
+                                close = true;
+                                break 'nb;
+                            }
+                        }
+                    }
+                }
+            }
+            if close {
+                near += 1;
+            }
+        }
+        if tested > 0 && near as f32 / tested as f32 > 0.45 {
+            continue;
+        }
+        for &p in &line {
+            let (cx, cz) = ((p[0] / cell).floor() as i32, (p[1] / cell).floor() as i32);
+            grid.entry((cx, cz)).or_default().push(p);
+        }
+        kept.push(line);
+    }
+    kept
+}
+
 /// [`find`] keeping the stretches where `keep` holds.
 pub fn find_where(h: &Heightmap, sea: f32, f: &CourseFind, keep: impl Fn([f32; 2]) -> bool) -> Found {
     let grid = crate::analysis::downsample(h, crate::analysis::MAX_SIDE);
@@ -550,8 +768,8 @@ pub fn find_where(h: &Heightmap, sea: f32, f: &CourseFind, keep: impl Fn([f32; 2
     let inside = |p: &[f32; 2]| keep(*p);
     let length = |l: &[[f32; 2]]| l.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum::<f32>();
     let smooth = crate::library::LineOptions { mode: crate::library::LineMode::Bezier, offset: 0.0 };
-    let mut lines = Vec::new();
-    for l in raw {
+    let mut candidates = Vec::new();
+    for (idx, l) in raw.into_iter().enumerate() {
         // Fine enough that the cut at the edge of an area falls near it.
         let fine = resample(&l, grid.cell.max(STEP_M));
         let gentle = trim_steep(h, &fine, f.max_slope);
@@ -562,11 +780,14 @@ pub fn find_where(h: &Heightmap, sea: f32, f: &CourseFind, keep: impl Fn([f32; 2
                 continue;
             }
             if run.len() >= 2 && length(&run) >= f.min_length {
-                lines.push(crate::gen::prepare_line(&crate::analysis::simplify(&run, grid.cell * 0.75), &smooth));
+                let smoothed = smooth_course_line(&run, 14);
+                let natural = meander_flat(h, &smoothed, idx as u64 + 1);
+                candidates.push(crate::gen::prepare_line(&crate::analysis::simplify(&natural, grid.cell * 1.1), &smooth));
             }
             run.clear();
         }
     }
+    let lines = drop_parallel_runs(candidates, (grid.cell * 3.0).max(45.0));
     Found { lines, grid, wet }
 }
 
@@ -1105,5 +1326,53 @@ mod tests {
         // A limit tighter than even the gentle valley drops the stream completely.
         let flat_only = find(&h, sea, &[], &CourseFind { min_wetness: 0.4, min_length: 80.0, max_slope: 0.5, ..Default::default() });
         assert!(flat_only.lines.is_empty());
+    }
+
+    #[test]
+    fn source_styles_shape_the_head_of_the_river() {
+        let h = valley();
+        let l = vec![[10.0, 128.0], [240.0, 128.0]];
+        let spring = course(&h, &l, &RiverGen { width: 10.0, width_change: 0.0, source: RiverSource::Spring, ..Default::default() }).unwrap();
+        let pond = course(&h, &l, &RiverGen { width: 10.0, width_change: 0.0, source: RiverSource::Pond, ..Default::default() }).unwrap();
+        let flat = course(&h, &l, &RiverGen { width: 10.0, width_change: 0.0, source: RiverSource::Flat, ..Default::default() }).unwrap();
+        assert_eq!(spring.half[0], 0.0, "spring tapers to a point");
+        assert!(spring.half[spring.half.len() / 2] > 4.5);
+        assert!(spring.level.windows(2).all(|w| w[1] <= w[0] + 1e-4), "course level never rises");
+        let spring_rows = rows(&spring);
+        assert!(spring_rows[0].level < spring.level[0] - 0.1, "water mesh tip tucks under the bed");
+        assert_eq!(spring_rows[0].edge, 0.0, "water mesh tip closes to a point");
+        assert_eq!(pond.half[0], 0.0, "pond closes cleanly at the back");
+        assert!(pond.level.windows(2).all(|w| w[1] <= w[0] + 1e-4), "pond course level never rises");
+        let pond_peak = pond.half.iter().take(12).copied().fold(0.0f32, f32::max);
+        assert!(pond_peak > flat.half[0] * 1.4, "source pond widens wider than the river: {pond_peak} vs {}", flat.half[0]);
+        assert!(flat.half[0] > 4.5, "flat end keeps the full initial width");
+        // Older projects without `source` load with the default tapered spring.
+        let old: RiverGen = serde_json::from_str(r#"{"width":10.0}"#).unwrap();
+        assert_eq!(old.source, RiverSource::Spring);
+    }
+
+    #[test]
+    fn flat_straight_courses_meander_and_parallel_duplicates_are_dropped() {
+        // Completely flat plain: a ruler-straight 1 km diagonal should gain gentle meanders while keeping ends fixed.
+        let flat = Heightmap::new(128, 128, 16.0, 20.0);
+        let straight: Vec<[f32; 2]> = (0..=80).map(|i| [100.0 + i as f32 * 10.0, 100.0 + i as f32 * 10.0]).collect();
+        let bent = meander_flat(&flat, &straight, 1);
+        assert_eq!(bent[0], straight[0]);
+        assert_eq!(bent.last(), straight.last());
+        let max_dev = bent.iter().zip(&straight).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).fold(0.0f32, f32::max);
+        assert!(max_dev > 3.0 && max_dev < 35.0, "gentle meander deviation expected, got {max_dev}");
+
+        // Tight zig-zag is smoothed down.
+        let zigzag: Vec<[f32; 2]> = (0..=40).map(|i| [i as f32 * 12.0, 100.0 + if i % 2 == 0 { 15.0 } else { -15.0 }]).collect();
+        let sm = smooth_course_line(&zigzag, 14);
+        let amp = sm[5..35].iter().map(|p| (p[1] - 100.0).abs()).fold(0.0f32, f32::max);
+        assert!(amp < 2.0, "zig-zag should be smoothed out, got amp={amp}");
+
+        // Parallel duplicate 25 m away is dropped, while a perpendicular tributary is kept.
+        let main: Vec<[f32; 2]> = (0..=50).map(|i| [100.0 + i as f32 * 15.0, 500.0]).collect();
+        let parallel: Vec<[f32; 2]> = (0..=45).map(|i| [100.0 + i as f32 * 15.0, 525.0]).collect();
+        let trib: Vec<[f32; 2]> = (0..=30).map(|i| [450.0, 100.0 + i as f32 * 13.0]).collect();
+        let kept = drop_parallel_runs(vec![main, parallel, trib], 45.0);
+        assert_eq!(kept.len(), 2, "main river and side tributary kept, parallel duplicate dropped");
     }
 }
