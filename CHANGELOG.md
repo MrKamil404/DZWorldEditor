@@ -16,6 +16,7 @@
 ### Fixed
 
 - **Crash when collapsing or expanding the Outliner.** Toggling **Collapse all** / **Expand all** in the Outliner while scrolled down could close the editor when the **Objects** list was clipped outside the viewport during the animation. The visible row range is now guarded against empty or inverted clip rectangles.
+- **Improved Sakhal satellite style.** Replaced the Sakhal forest and meadow satellite samples with cleaner ground patches for more uniform results in **Satellite from the mask** and the **Biomes** generator.
 
 ## 0.9.1
 
