@@ -2570,6 +2570,7 @@ fn open(app: &mut App, pick: &Pick) {
         app.edit_object = None;
         app.edit_generator = None;
         app.edit_forest = None;
+        app.edit_biome = None;
         app.edit_prefab = None;
         app.leave_world_details();
     };
@@ -2577,7 +2578,16 @@ fn open(app: &mut App, pick: &Pick) {
         Pick::Preset(id) => { clear(app); app.edit_object = Some(*id); }
         Pick::Generator(id) => { clear(app); app.edit_generator = Some(*id); }
         Pick::Forest(n) => { clear(app); app.edit_forest = Some(n.clone()); }
-        Pick::Biome(i) => crate::library_ui::biomes_ui::add(app, *i, None),
+        Pick::Biome(i) => {
+            if let Some(k) = i.checked_sub(dz_core::biomes::built_in_biomes().len()) {
+                if let Some(b) = app.library.biomes.get(k).cloned() {
+                    clear(app);
+                    app.edit_biome = Some(b.name);
+                }
+            } else {
+                crate::library_ui::biomes_ui::add(app, *i, None);
+            }
+        }
         Pick::Road(f) => { app.line.family = f.clone(); app.dialog = Dialog::RoadCatalog; }
         Pick::Prefab(id) => { clear(app); app.edit_prefab = Some(*id); }
         Pick::Bridge(k) => {
@@ -2636,6 +2646,12 @@ fn duplicate(app: &mut App, pick: &Pick) {
                     app.library.move_homes_to_library_folder(&h, &[format!("biome:{name}")]);
                 }
                 let idx = built_in_len + app.library.biomes.len() - 1;
+                app.edit_object = None;
+                app.edit_generator = None;
+                app.edit_forest = None;
+                app.edit_prefab = None;
+                app.leave_world_details();
+                app.edit_biome = Some(name);
                 app.browser.selected = vec![Pick::Biome(idx)];
                 app.lib_dirty = true;
             }
@@ -2896,7 +2912,11 @@ fn details(app: &mut App, ui: &mut egui::Ui, layers: &[SurfaceLayer], acts: &mut
                         if ui.button(if locked { t("Edit a copy") } else { t("Edit") }).clicked() { if locked { duplicate(app, one) } else { open(app, one) } }
                     }
                     Pick::Biome(i) => {
+                        let locked = *i < dz_core::biomes::built_in_biomes().len();
                         if ui.button(t("Add to the project")).clicked() { crate::library_ui::biomes_ui::add(app, *i, None); }
+                        if ui.button(if locked { t("Edit a copy") } else { t("Edit") }).clicked() {
+                            if locked { duplicate(app, one); } else { open(app, one); }
+                        }
                         if ui.button(t("Duplicate")).clicked() { duplicate(app, one); }
                     }
                     Pick::Prefab(id) => {
@@ -3200,10 +3220,8 @@ fn make_kit_menu(ui: &mut egui::Ui, model: Option<&str>, acts: &mut Vec<Act>) {
 }
 
 fn edit_menu(ui: &mut egui::Ui, pick: &Pick, locked: bool, acts: &mut Vec<Act>) {
-    if matches!(pick, Pick::Generator(_) | Pick::Forest(_) | Pick::Preset(_) | Pick::Prefab(_)) {
+    if matches!(pick, Pick::Generator(_) | Pick::Forest(_) | Pick::Preset(_) | Pick::Prefab(_) | Pick::Biome(_)) {
         if ui.button(if locked { t("Edit a copy") } else { t("Edit") }).clicked() { acts.push(if locked { Act::Duplicate(pick.clone()) } else { Act::Open(pick.clone()) }); ui.close_menu(); }
-        if ui.button(t("Duplicate")).clicked() { acts.push(Act::Duplicate(pick.clone())); ui.close_menu(); }
-    } else if matches!(pick, Pick::Biome(_)) {
         if ui.button(t("Duplicate")).clicked() { acts.push(Act::Duplicate(pick.clone())); ui.close_menu(); }
     }
     if !locked && matches!(pick, Pick::Generator(_) | Pick::Forest(_) | Pick::Preset(_) | Pick::Prefab(_) | Pick::Biome(_)) && ui.button(t("Delete")).clicked() { acts.push(Act::Delete(pick.clone())); ui.close_menu(); }

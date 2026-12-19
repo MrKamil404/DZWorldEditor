@@ -2068,6 +2068,10 @@ pub fn details(app: &mut App, ui: &mut egui::Ui) -> bool {
         forest_preset_details(app, ui, &name);
         return true;
     }
+    if let Some(name) = app.edit_biome.clone() {
+        biomes_ui::library_details(app, ui, &name);
+        return true;
+    }
     if let Some(id) = app.edit_object {
         object_preset_details(app, ui, id);
         return true;

@@ -32,6 +32,7 @@ struct Layout {
 }
 
 /// What the panel needs to know besides the generator.
+#[derive(Default)]
 pub struct PanelContext {
     own: Vec<Biome>,
     shape_layers: Vec<String>,
@@ -47,6 +48,8 @@ pub struct PanelContext {
     /// Parts of the game the biomes take files from that are not on the work drive.
     absent: Vec<&'static str>,
     acts: std::cell::RefCell<Vec<Act>>,
+    /// True when editing a saved user biome in the library rather than one inside a generator.
+    library_biome: bool,
 }
 
 enum Act {
@@ -91,6 +94,7 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
         max_tile_surfaces: app.doc.as_ref().map(|d| d.world.meta.max_tile_surfaces).unwrap_or(6),
         absent,
         acts: Default::default(),
+        library_biome: false,
     })
 }
 
@@ -389,8 +393,37 @@ fn biome_fields(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext
     egui::CollapsingHeader::new(format!("{} ({})", t("Surfaces"), b.surfaces.len())).id_salt("biome_surfaces").show(ui, |ui| surfaces(ui, &mut b.surfaces, cx));
     egui::CollapsingHeader::new(format!("{} ({})", t("Forests"), b.forests.len())).id_salt("biome_forests").show(ui, |ui| forests(ui, index, b, cx, p));
     egui::CollapsingHeader::new(t("Rocks and stones")).id_salt("biome_rocks").show(ui, |ui| rocks(ui, b, cx));
-    if ui.button(t("Save as my biome")).on_hover_text(t("Keeps the biome with its changes in the library, for other maps too.")).clicked() {
+    if !p.library_biome && ui.button(t("Save as my biome")).on_hover_text(t("Keeps the biome with its changes in the library, for other maps too.")).clicked() {
         p.acts.borrow_mut().push(Act::Save(index));
+    }
+}
+
+/// Edits a user biome saved in the library directly in the Details panel.
+pub fn library_details(app: &mut App, ui: &mut egui::Ui, name: &str) {
+    let Some(pos) = app.library.biomes.iter().position(|b| b.name == name) else {
+        app.edit_biome = None;
+        return;
+    };
+    let mut b = app.library.biomes[pos].clone();
+    let before = b.clone();
+    let cx = super::context(app, &[]);
+    let p = PanelContext { library_biome: true, ..Default::default() };
+    let color = egui::Color32::from_rgb(b.color[0], b.color[1], b.color[2]);
+    crate::theme::details_head(ui, crate::icons::GLOBE_HEMISPHERE_WEST, color, &b.name, &t("Biomes"));
+    biome_fields(ui, pos, &mut b, &cx, &p);
+    if b != before {
+        let renamed = b.name != before.name;
+        let new_name = b.name.clone();
+        app.library.biomes[pos] = b;
+        app.lib_dirty = true;
+        if renamed {
+            let old_key = format!("biome:{}", before.name);
+            let home = app.library.home(&old_key).to_string();
+            if !home.is_empty() {
+                app.library.move_homes_to_library_folder(&home, &[format!("biome:{new_name}")]);
+            }
+            app.edit_biome = Some(new_name);
+        }
     }
 }
 

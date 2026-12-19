@@ -19,6 +19,7 @@
 - **Crash when collapsing or expanding the Outliner.** Toggling **Collapse all** / **Expand all** in the Outliner while scrolled down could close the editor when the **Objects** list was clipped outside the viewport during the animation. The visible row range is now guarded against empty or inverted clip rectangles.
 - **Improved Sakhal satellite style.** Replaced the Sakhal forest and meadow satellite samples with cleaner ground patches for more uniform results in **Satellite from the mask** and the **Biomes** generator.
 - **Sakhal sea ice renders with its own material.** Sea ice models (`dz\water_sakhal\Ice_Sea\...`) are no longer treated as water surfaces, so they display with their real ice texture instead of the water shader.
+- **Duplicated and custom biomes in the library can now be edited.** Duplicating a built-in biome or clicking **Edit** on a saved library biome in the Content Browser now opens its full biome editor directly in **Details**.
 
 ## 0.9.1
 
