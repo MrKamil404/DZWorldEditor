@@ -23,6 +23,7 @@
 - **Sakhal sea ice renders with its own material.** Sea ice models (`dz\water_sakhal\Ice_Sea\...`) are no longer treated as water surfaces, so they display with their real ice texture instead of the water shader.
 - **Duplicated and custom biomes in the library can now be edited.** Duplicating a built-in biome or clicking **Edit** on a saved library biome in the Content Browser now opens its full biome editor directly in **Details**.
 - **Classic road parts now align when using binarized (ODOL) models.** Projects whose road parts on the work drive are binarized (`.p3d` in ODOL format, including DLC and extracted game parts) previously placed each segment offset by its model center, causing stair-stepping on curves and gaps at end pieces or turns. Binarized road models are now measured from the same origin as source (MLOD) models so segments, end caps, crossroads, and roundabouts join cleanly both in the editor and in the built map.
+- **Fence and wall ground seating with MLOD models and the Fence generator.** LandContact points are now read from unbinarized (MLOD) models as well as binarized (ODOL) ones, and the Fence generator now seats each piece using its LandContact height, matching manual placement and preventing fences from hovering or sinking after building.
 
 ## 0.9.1
 
