@@ -2,6 +2,10 @@
 
 ## 0.9.1
 
+### Changed
+
+- **Choose a map style for plant forest floors.** Clicking **Give plants the floor of their kind...** (in **Paint > Surface under objects** or from the asset browser) now opens a **Forest floor style** dialog first. You can keep the **Current project**'s most-used forest floors or pick a game map style: **Chernarus**, **Livonia**, **Sakhal** or **Sakhal (snow)**. Missing layers for the chosen style are offered to add before assigning.
+
 ### Performance
 
 - **Large projects open much faster, without freezing the window, and use less memory.** Model metadata (`.p3d` bounds, placement and land contact) is now preloaded in parallel off the UI thread and cached on disk between editor starts instead of reading thousands of `.p3d` files one by one on the first frame. High-resolution satellite images (`satellite.rgb` above 4096 px) open immediately using a cached 4096×4096 preview (`satellite.preview`) while the full image and modifier layers (`mask.mods`, `satellite.mods`) stream in the background after the map is already on screen, without buffering a second copy in memory. Mission `areaflags.map` is loaded only when needed, and terrain LOD, mask and satellite textures are prepared off the UI thread.

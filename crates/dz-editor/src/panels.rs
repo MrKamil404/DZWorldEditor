@@ -4565,6 +4565,53 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                 None => {}
             }
         }
+        Dialog::PlantFloorStyle => {
+            let mut apply = false;
+            egui::Window::new(t("Forest floor style"))
+                .collapsible(false)
+                .resizable(false)
+                .min_width(360.0)
+                .max_width(440.0)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.label(t("Choose which map style of forest floors to assign to trees, bushes, stumps and fallen trunks:"));
+                    ui.add_space(6.0);
+                    let layers = app.doc.as_ref().map(|d| d.world.layers.as_slice()).unwrap_or(&[]);
+                    for style in dz_core::plant_ground::PlantFloorStyle::ALL {
+                        let missing = style.materials().is_some_and(|(con, dec)| {
+                            dz_core::world::find_surface(layers, con).is_none()
+                                || (dec != con && dz_core::world::find_surface(layers, dec).is_none())
+                        });
+                        ui.radio_value(&mut app.plant_floor_style, style, t(style.name()));
+                        ui.indent(("plant_floor_style_desc", style as usize), |ui| {
+                            let summary = if style == dz_core::plant_ground::PlantFloorStyle::Project {
+                                t(style.summary())
+                            } else {
+                                style.summary().to_string()
+                            };
+                            ui.weak(summary);
+                            if missing {
+                                ui.weak(t("(missing layers will be offered to add)"));
+                            }
+                        });
+                        ui.add_space(2.0);
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(t("Apply")).clicked() {
+                            apply = true;
+                            close = true;
+                        }
+                        if ui.button(t("Cancel")).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            if apply {
+                crate::maskmods::apply_plant_floors_style(app);
+            }
+        }
         Dialog::BiomeLayers(dlg) => {
             let target = dlg.target.clone();
             let name = dlg.name.clone();

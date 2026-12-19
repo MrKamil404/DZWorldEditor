@@ -254,29 +254,35 @@ fn plant_models(app: &App) -> Vec<String> {
     out
 }
 
-/// The two forest floors of the open project: one under conifers, one under other plants.
-fn kind_floors(w: &dz_core::world::World) -> dz_core::plant_ground::KindFloors {
+/// The two forest floors of the open project for `style`: one under conifers, one under other plants.
+fn kind_floors(w: &dz_core::world::World, style: dz_core::plant_ground::PlantFloorStyle) -> dz_core::plant_ground::KindFloors {
     use rayon::prelude::*;
     let used = w.mask.data.par_chunks(1 << 16).map(|c| {
         let mut n = vec![0u64; 256];
         c.iter().for_each(|v| n[*v as usize] += 1);
         n
     }).reduce(|| vec![0u64; 256], |a, b| a.iter().zip(&b).map(|(x, y)| x + y).collect());
-    dz_core::plant_ground::kind_floors(&w.layers, &used, w.meta.config.base.class())
+    dz_core::plant_ground::kind_floors_for_style(&w.layers, &used, w.meta.config.base.class(), style)
 }
 
-/// Gives `models` (all plants with `None`) the forest floor of their kind in the library of the
-/// asset browser: one floor under all conifers and one under all other plants, so a tile holds
-/// few of them. A floor the project has no layer for is offered to add first.
+/// Opens the style picker dialog before giving `models` (all plants with `None`) the forest
+/// floor of their kind in the library of the asset browser.
 pub fn plant_floors(app: &mut App, models: Option<Vec<String>>) {
-    let Some(d) = &app.doc else {
+    let Some(_d) = &app.doc else {
         app.warn(t("Open a project with surface layers to choose from them."));
         return;
     };
-    let models = models.unwrap_or_else(|| plant_models(app));
-    let floors = kind_floors(&d.world);
+    app.plant_floor_models = models.unwrap_or_else(|| plant_models(app));
+    app.dialog = crate::app::Dialog::PlantFloorStyle;
+}
+
+/// Applies the chosen [`app.plant_floor_style`] to [`app.plant_floor_models`]. A floor the
+/// project has no layer for is offered to add first.
+pub fn apply_plant_floors_style(app: &mut App) {
+    let Some(d) = &app.doc else { return };
+    let floors = kind_floors(&d.world, app.plant_floor_style);
     let mut missing: Vec<dz_core::biomes::MissingSurface> = Vec::new();
-    for m in &models {
+    for m in &app.plant_floor_models {
         if let Some(Err(s)) = floors.of(m) {
             let ms = dz_core::biomes::MissingSurface::of(s);
             if !missing.iter().any(|x| x.material == ms.material) {
@@ -284,7 +290,6 @@ pub fn plant_floors(app: &mut App, models: Option<Vec<String>>) {
             }
         }
     }
-    app.plant_floor_models = models;
     if !missing.is_empty() {
         let drive = &app.settings.tools.work_drive;
         let items = missing.into_iter().map(|m| {
@@ -297,10 +302,10 @@ pub fn plant_floors(app: &mut App, models: Option<Vec<String>>) {
     plant_floors_go_on(app);
 }
 
-/// [`plant_floors`] after the question about floors the project has no layer for.
+/// [`apply_plant_floors_style`] after the question about floors the project has no layer for.
 pub fn plant_floors_go_on(app: &mut App) {
     let Some(d) = &app.doc else { return };
-    let floors = kind_floors(&d.world);
+    let floors = kind_floors(&d.world, app.plant_floor_style);
     let replace = app.library.plant_floors_to_replace(&d.world.layers, &app.plant_floor_models, &floors);
     if replace == 0 {
         finish_plant_floors(app);
@@ -315,7 +320,7 @@ pub fn plant_floors_go_on(app: &mut App) {
 fn finish_plant_floors(app: &mut App) {
     let models = std::mem::take(&mut app.plant_floor_models);
     let Some(d) = &app.doc else { return };
-    let floors = kind_floors(&d.world);
+    let floors = kind_floors(&d.world, app.plant_floor_style);
     let done = app.library.assign_plant_floors(&d.world.layers, &models, &floors);
     app.lib_dirty = true;
     app.info(tf("{0} plants got the floor of their kind ({1} in place of your own)", &[&done.assigned.to_string(), &done.replaced.to_string()]));

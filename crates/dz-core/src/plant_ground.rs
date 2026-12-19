@@ -122,11 +122,98 @@ impl KindFloors {
     }
 }
 
+/// Map style of forest floors chosen when assigning floors to all plants at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum PlantFloorStyle {
+    /// Most-used forest floor layers already in this project (or the base world's floors).
+    #[default]
+    Project,
+    Chernarus,
+    Livonia,
+    Sakhal,
+    SakhalSnow,
+}
+
+impl PlantFloorStyle {
+    pub const ALL: [Self; 5] = [Self::Project, Self::Chernarus, Self::Livonia, Self::Sakhal, Self::SakhalSnow];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Project => "Current project",
+            Self::Chernarus => "Chernarus",
+            Self::Livonia => "Livonia",
+            Self::Sakhal => "Sakhal",
+            Self::SakhalSnow => "Sakhal (snow)",
+        }
+    }
+
+    /// The `(conifer, broadleaf)` `.rvmat` paths for an explicit game-map style, or `None` for
+    /// [`Self::Project`].
+    pub fn materials(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::Project => None,
+            Self::Chernarus => Some((
+                r"dz\surfaces\data\terrain\cp_conifer_common1.rvmat",
+                r"dz\surfaces\data\terrain\cp_broadleaf_dense1.rvmat",
+            )),
+            Self::Livonia => Some((
+                r"dz\surfaces_bliss\data\terrain\en_forest_con.rvmat",
+                r"dz\surfaces_bliss\data\terrain\en_forest_dec.rvmat",
+            )),
+            Self::Sakhal => Some((
+                r"dz\surfaces_sakhal\data\terrain\sakhal_forest_spruce.rvmat",
+                r"dz\surfaces_sakhal\data\terrain\sakhal_forest_birch.rvmat",
+            )),
+            Self::SakhalSnow => Some((
+                r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat",
+                r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat",
+            )),
+        }
+    }
+
+    /// Short description of the two surfaces used by this style.
+    pub fn summary(self) -> &'static str {
+        match self {
+            Self::Project => "Most-used forest floor layers in this project",
+            Self::Chernarus => "cp_conifer_common1 / cp_broadleaf_dense1",
+            Self::Livonia => "en_forest_con / en_forest_dec",
+            Self::Sakhal => "sakhal_forest_spruce / sakhal_forest_birch",
+            Self::SakhalSnow => "sakhal_snow_forest",
+        }
+    }
+}
+
 /// The forest floors of a project for [`KindFloors`]: of the layers named as forest floor of
 /// each kind, the one the mask uses most (`used`, pixels by layer); without one, the vanilla
 /// floor of the world the map is built on (`base`, a class such as `Enoch`), which may have to
 /// be added.
 pub fn kind_floors(layers: &[SurfaceLayer], used: &[u64], base: &str) -> KindFloors {
+    kind_floors_for_style(layers, used, base, PlantFloorStyle::Project)
+}
+
+/// The forest floors of a project for [`KindFloors`] using the chosen map [`PlantFloorStyle`].
+/// For an explicit map style, matches only that map's vanilla surface (by material or texture)
+/// so a missing layer is offered to add rather than falling back to a different map's floor.
+pub fn kind_floors_for_style(
+    layers: &[SurfaceLayer],
+    used: &[u64],
+    base: &str,
+    style: PlantFloorStyle,
+) -> KindFloors {
+    if let Some((con, dec)) = style.materials() {
+        let con_role = if style == PlantFloorStyle::SakhalSnow { "Snowy forest" } else { "Conifer forest floor" };
+        let dec_role = if style == PlantFloorStyle::SakhalSnow { "Snowy forest" } else { "Deciduous forest floor" };
+        let con_words = if style == PlantFloorStyle::SakhalSnow { SNOW_WORDS } else { CONIFER_WORDS };
+        let dec_words = if style == PlantFloorStyle::SakhalSnow { SNOW_WORDS } else { BROADLEAF_WORDS };
+        let pick_exact = |role: &str, mat: &str, words: &[&[&str]]| {
+            let s = surface(role, mat, words);
+            crate::world::find_surface(layers, mat).ok_or(s)
+        };
+        return KindFloors {
+            conifer: pick_exact(con_role, con, con_words),
+            broadleaf: pick_exact(dec_role, dec, dec_words),
+        };
+    }
     let base = base.to_ascii_lowercase();
     let (con, dec) = if base.contains("enoch") {
         (r"dz\surfaces_bliss\data\terrain\en_forest_con.rvmat", r"dz\surfaces_bliss\data\terrain\en_forest_dec.rvmat")
@@ -210,6 +297,20 @@ mod tests {
         assert_eq!(floor_layer(&own, "t_PiceaAbies_2f"), Some(0));
         assert_eq!(floor_layer(&own, "t_PiceaAbies_2s"), None);
         assert_eq!(floor_layer(&[layer("grass", "cp_grass")], "t_PiceaAbies_3f"), None);
+    }
+
+    #[test]
+    fn explicit_map_style_matches_only_that_maps_surfaces() {
+        let chernarus = vec![layer("conifer", "cp_conifer_common1"), layer("broadleaf", "cp_broadleaf_dense1")];
+        let cp = kind_floors_for_style(&chernarus, &[], "ChernarusPlus", PlantFloorStyle::Chernarus);
+        assert_eq!(cp.conifer.ok(), Some(0));
+        assert_eq!(cp.broadleaf.ok(), Some(1));
+        let liv = kind_floors_for_style(&chernarus, &[], "ChernarusPlus", PlantFloorStyle::Livonia);
+        assert_eq!(liv.conifer.err().map(|s| s.material), Some(r"dz\surfaces_bliss\data\terrain\en_forest_con.rvmat".to_string()));
+        assert_eq!(liv.broadleaf.err().map(|s| s.material), Some(r"dz\surfaces_bliss\data\terrain\en_forest_dec.rvmat".to_string()));
+        let snow = kind_floors_for_style(&chernarus, &[], "ChernarusPlus", PlantFloorStyle::SakhalSnow);
+        assert_eq!(snow.conifer.err().map(|s| s.material), Some(r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat".to_string()));
+        assert_eq!(snow.broadleaf.err().map(|s| s.material), Some(r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat".to_string()));
     }
 
     /// The suggested surfaces are files of the game (skipped without the work drive).

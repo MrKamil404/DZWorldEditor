@@ -22503,5 +22503,35 @@
   "de": "Solange er an ist, entfernt die Taste Objekte von der Karte, statt Oberflächen zu malen.",
   "pl": "Gdy jest włączona, przycisk usuwa obiekty z mapy zamiast malować powierzchnie.",
   "ru": "Пока он включён, кнопка убирает объекты с карты вместо рисования поверхностей."
+ },
+ "(missing layers will be offered to add)": {
+  "de": "(fehlende Schichten werden zum Hinzufügen angeboten)",
+  "pl": "(brakujące warstwy zostaną zaproponowane do dodania)",
+  "ru": "(недостающие слои будет предложено добавить)"
+ },
+ "Choose which map style of forest floors to assign to trees, bushes, stumps and fallen trunks:": {
+  "de": "Wähle, welchen Kartenstil für Waldböden du Bäumen, Büschen, Stümpfen und umgefallenen Stämmen zuweisen willst:",
+  "pl": "Wybierz styl mapy dla ściółki leśnej przypisywanej drzewom, krzewom, pniom i powalonym kłodom:",
+  "ru": "Выберите стиль карты для лесной подстилки, назначаемой деревьям, кустам, пням и поваленным стволам:"
+ },
+ "Current project": {
+  "de": "Aktuelles Projekt",
+  "pl": "Bieżący projekt",
+  "ru": "Текущий проект"
+ },
+ "Forest floor style": {
+  "de": "Waldboden-Stil",
+  "pl": "Styl ściółki leśnej",
+  "ru": "Стиль лесной подстилки"
+ },
+ "Most-used forest floor layers in this project": {
+  "de": "Am häufigsten genutzte Waldbodenschichten in diesem Projekt",
+  "pl": "Najczęściej używane warstwy ściółki leśnej w tym projekcie",
+  "ru": "Самые используемые слои лесной подстилки в этом проекте"
+ },
+ "Sakhal (snow)": {
+  "de": "Sakhal (Schnee)",
+  "pl": "Sakhal (śnieg)",
+  "ru": "Sakhal (снег)"
  }
 }
