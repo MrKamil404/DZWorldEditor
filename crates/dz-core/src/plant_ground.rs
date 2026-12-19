@@ -107,18 +107,49 @@ pub fn is_conifer(model: &str) -> Option<bool> {
 }
 
 /// The floors the button for plants gives them: one under all conifers and one under all other
-/// plants, so a tile holds few kinds of forest floor. Each is a layer of the project, or the
-/// surface to add when the project has none.
+/// plants, so a tile holds few kinds of forest floor (or one pair per plant's map origin when
+/// [`PlantFloorStyle::ByPlantOrigin`] is chosen). Each is a layer of the project, or the surface
+/// to add when the project has none.
 #[derive(Clone, Debug)]
 pub struct KindFloors {
     pub conifer: Result<usize, SurfaceRef>,
     pub broadleaf: Result<usize, SurfaceRef>,
+    pub by_origin: Option<Box<OriginFloors>>,
+}
+
+/// Forest floor pairs resolved per DayZ map origin for [`PlantFloorStyle::ByPlantOrigin`].
+#[derive(Clone, Debug)]
+pub struct OriginFloors {
+    pub chernarus: (Result<usize, SurfaceRef>, Result<usize, SurfaceRef>),
+    pub livonia: (Result<usize, SurfaceRef>, Result<usize, SurfaceRef>),
+    pub sakhal: (Result<usize, SurfaceRef>, Result<usize, SurfaceRef>),
+    pub takistan: (Result<usize, SurfaceRef>, Result<usize, SurfaceRef>),
+    pub sakhal_snow: Result<usize, SurfaceRef>,
 }
 
 impl KindFloors {
     /// The floor of `model`, `None` when it is not a plant with one.
     pub fn of(&self, model: &str) -> Option<&Result<usize, SurfaceRef>> {
-        is_conifer(model).map(|c| if c { &self.conifer } else { &self.broadleaf })
+        let file = plant(model)?;
+        let p = parse(&file)?;
+        let conifer = CONIFERS.iter().any(|g| p.genus.starts_with(g));
+        if let Some(orig) = &self.by_origin {
+            if p.snowy {
+                return Some(&orig.sakhal_snow);
+            }
+            let m = model.to_ascii_lowercase().replace('/', "\\");
+            let pair = if m.contains(r"plants_bliss\") {
+                &orig.livonia
+            } else if m.contains(r"plants_sakhal\") {
+                &orig.sakhal
+            } else if m.contains(r"plants_takistan\") {
+                &orig.takistan
+            } else {
+                &orig.chernarus
+            };
+            return Some(if conifer { &pair.0 } else { &pair.1 });
+        }
+        Some(if conifer { &self.conifer } else { &self.broadleaf })
     }
 }
 
@@ -128,30 +159,43 @@ pub enum PlantFloorStyle {
     /// Most-used forest floor layers already in this project (or the base world's floors).
     #[default]
     Project,
+    /// Match each plant to the forest floor of the game map it comes from.
+    ByPlantOrigin,
     Chernarus,
     Livonia,
     Sakhal,
     SakhalSnow,
+    Takistan,
 }
 
 impl PlantFloorStyle {
-    pub const ALL: [Self; 5] = [Self::Project, Self::Chernarus, Self::Livonia, Self::Sakhal, Self::SakhalSnow];
+    pub const ALL: [Self; 7] = [
+        Self::Project,
+        Self::ByPlantOrigin,
+        Self::Chernarus,
+        Self::Livonia,
+        Self::Sakhal,
+        Self::SakhalSnow,
+        Self::Takistan,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Project => "Current project",
+            Self::ByPlantOrigin => "By each plant's map",
             Self::Chernarus => "Chernarus",
             Self::Livonia => "Livonia",
             Self::Sakhal => "Sakhal",
             Self::SakhalSnow => "Sakhal (snow)",
+            Self::Takistan => "Takistan (Nasdara)",
         }
     }
 
     /// The `(conifer, broadleaf)` `.rvmat` paths for an explicit game-map style, or `None` for
-    /// [`Self::Project`].
+    /// [`Self::Project`] and [`Self::ByPlantOrigin`].
     pub fn materials(self) -> Option<(&'static str, &'static str)> {
         match self {
-            Self::Project => None,
+            Self::Project | Self::ByPlantOrigin => None,
             Self::Chernarus => Some((
                 r"dz\surfaces\data\terrain\cp_conifer_common1.rvmat",
                 r"dz\surfaces\data\terrain\cp_broadleaf_dense1.rvmat",
@@ -168,17 +212,23 @@ impl PlantFloorStyle {
                 r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat",
                 r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat",
             )),
+            Self::Takistan => Some((
+                r"dz\surfaces_takistan\data\terrain\nasdara_forest_pine.rvmat",
+                r"dz\surfaces_takistan\data\terrain\nasdara_grass_dry.rvmat",
+            )),
         }
     }
 
-    /// Short description of the two surfaces used by this style.
+    /// Short description of the surfaces used by this style.
     pub fn summary(self) -> &'static str {
         match self {
             Self::Project => "Most-used forest floor layers in this project",
+            Self::ByPlantOrigin => "Chernarus plants get Chernarus floors, Livonia gets Livonia, Sakhal gets Sakhal, Takistan gets Takistan",
             Self::Chernarus => "cp_conifer_common1 / cp_broadleaf_dense1",
             Self::Livonia => "en_forest_con / en_forest_dec",
             Self::Sakhal => "sakhal_forest_spruce / sakhal_forest_birch",
             Self::SakhalSnow => "sakhal_snow_forest",
+            Self::Takistan => "nasdara_forest_pine / nasdara_grass_dry",
         }
     }
 }
@@ -200,18 +250,48 @@ pub fn kind_floors_for_style(
     base: &str,
     style: PlantFloorStyle,
 ) -> KindFloors {
+    let pick_exact = |role: &str, mat: &str, words: &[&[&str]]| {
+        let s = surface(role, mat, words);
+        crate::world::find_surface(layers, mat).ok_or(s)
+    };
+    if style == PlantFloorStyle::ByPlantOrigin {
+        let cp = PlantFloorStyle::Chernarus.materials().unwrap();
+        let lv = PlantFloorStyle::Livonia.materials().unwrap();
+        let sk = PlantFloorStyle::Sakhal.materials().unwrap();
+        let tk = PlantFloorStyle::Takistan.materials().unwrap();
+        let sn = PlantFloorStyle::SakhalSnow.materials().unwrap();
+        let chernarus = (
+            pick_exact("Conifer forest floor", cp.0, CONIFER_WORDS),
+            pick_exact("Deciduous forest floor", cp.1, BROADLEAF_WORDS),
+        );
+        let livonia = (
+            pick_exact("Conifer forest floor", lv.0, CONIFER_WORDS),
+            pick_exact("Deciduous forest floor", lv.1, BROADLEAF_WORDS),
+        );
+        let sakhal = (
+            pick_exact("Conifer forest floor", sk.0, CONIFER_WORDS),
+            pick_exact("Deciduous forest floor", sk.1, BROADLEAF_WORDS),
+        );
+        let takistan = (
+            pick_exact("Pine forest floor", tk.0, &[&["forest_pine", "conifer", "forest_con"], &["forest"]]),
+            pick_exact("Dry grass", tk.1, &[&["grass_dry", "stubble"], &["grass"]]),
+        );
+        let sakhal_snow = pick_exact("Snowy forest", sn.0, SNOW_WORDS);
+        return KindFloors {
+            conifer: chernarus.0.clone(),
+            broadleaf: chernarus.1.clone(),
+            by_origin: Some(Box::new(OriginFloors { chernarus, livonia, sakhal, takistan, sakhal_snow })),
+        };
+    }
     if let Some((con, dec)) = style.materials() {
         let con_role = if style == PlantFloorStyle::SakhalSnow { "Snowy forest" } else { "Conifer forest floor" };
         let dec_role = if style == PlantFloorStyle::SakhalSnow { "Snowy forest" } else { "Deciduous forest floor" };
         let con_words = if style == PlantFloorStyle::SakhalSnow { SNOW_WORDS } else { CONIFER_WORDS };
         let dec_words = if style == PlantFloorStyle::SakhalSnow { SNOW_WORDS } else { BROADLEAF_WORDS };
-        let pick_exact = |role: &str, mat: &str, words: &[&[&str]]| {
-            let s = surface(role, mat, words);
-            crate::world::find_surface(layers, mat).ok_or(s)
-        };
         return KindFloors {
             conifer: pick_exact(con_role, con, con_words),
             broadleaf: pick_exact(dec_role, dec, dec_words),
+            by_origin: None,
         };
     }
     let base = base.to_ascii_lowercase();
@@ -233,6 +313,7 @@ pub fn kind_floors_for_style(
     KindFloors {
         conifer: pick(CONIFER_WORDS[0], surface("Conifer forest floor", con, CONIFER_WORDS)),
         broadleaf: pick(BROADLEAF_WORDS[0], surface("Deciduous forest floor", dec, BROADLEAF_WORDS)),
+        by_origin: None,
     }
 }
 
@@ -311,6 +392,29 @@ mod tests {
         let snow = kind_floors_for_style(&chernarus, &[], "ChernarusPlus", PlantFloorStyle::SakhalSnow);
         assert_eq!(snow.conifer.err().map(|s| s.material), Some(r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat".to_string()));
         assert_eq!(snow.broadleaf.err().map(|s| s.material), Some(r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat".to_string()));
+        let by_orig = kind_floors_for_style(&chernarus, &[], "ChernarusPlus", PlantFloorStyle::ByPlantOrigin);
+        assert_eq!(by_orig.of(r"dz\plants\tree\t_PiceaAbies_3f.p3d").and_then(|r| r.as_ref().ok().copied()), Some(0));
+        assert_eq!(by_orig.of(r"dz\plants\tree\t_FagusSylvatica_3f.p3d").and_then(|r| r.as_ref().ok().copied()), Some(1));
+        assert_eq!(
+            by_orig.of(r"dz\plants_bliss\tree\t_PiceaAbies_3f.p3d").and_then(|r| r.as_ref().err()).map(|s| s.material.as_str()),
+            Some(r"dz\surfaces_bliss\data\terrain\en_forest_con.rvmat"),
+        );
+        assert_eq!(
+            by_orig.of(r"dz\plants_sakhal\latefall\b_CorylusAvellana_2s.p3d").and_then(|r| r.as_ref().err()).map(|s| s.material.as_str()),
+            Some(r"dz\surfaces_sakhal\data\terrain\sakhal_forest_birch.rvmat"),
+        );
+        assert_eq!(
+            by_orig.of(r"dz\plants_sakhal\winter\t_PiceaAbies_3f_winter.p3d").and_then(|r| r.as_ref().err()).map(|s| s.material.as_str()),
+            Some(r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat"),
+        );
+        assert_eq!(
+            by_orig.of(r"dz\plants_takistan\tree\t_PinusBrutia_2s.p3d").and_then(|r| r.as_ref().err()).map(|s| s.material.as_str()),
+            Some(r"dz\surfaces_takistan\data\terrain\nasdara_forest_pine.rvmat"),
+        );
+        assert_eq!(
+            by_orig.of(r"dz\plants_takistan\tree\t_OleaEuropaea_2s.p3d").and_then(|r| r.as_ref().err()).map(|s| s.material.as_str()),
+            Some(r"dz\surfaces_takistan\data\terrain\nasdara_grass_dry.rvmat"),
+        );
     }
 
     /// The suggested surfaces are files of the game (skipped without the work drive).

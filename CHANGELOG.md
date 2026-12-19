@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **Choose a map style for plant forest floors.** Clicking **Give plants the floor of their kind...** (in **Paint > Surface under objects** or from the asset browser) now opens a **Forest floor style** dialog first. You can keep the **Current project**'s most-used forest floors or pick a game map style: **Chernarus**, **Livonia**, **Sakhal** or **Sakhal (snow)**. Missing layers for the chosen style are offered to add before assigning.
+- **Choose a map style for plant forest floors.** Clicking **Give plants the floor of their kind...** (in **Paint > Surface under objects** or from the asset browser) now opens a **Forest floor style** dialog first. You can keep the **Current project**'s most-used forest floors, match **By each plant's map** (Chernarus, Livonia, Sakhal, and Takistan/Nasdara plants each get their own map's floors, and snowy plants get snowy floors), or pick a single game map style: **Chernarus**, **Livonia**, **Sakhal**, **Sakhal (snow)** or **Takistan (Nasdara)**. Missing layers for the chosen style are offered to add before assigning.
 
 ### Performance
 

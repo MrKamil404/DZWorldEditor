@@ -4579,13 +4579,22 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                     ui.add_space(6.0);
                     let layers = app.doc.as_ref().map(|d| d.world.layers.as_slice()).unwrap_or(&[]);
                     for style in dz_core::plant_ground::PlantFloorStyle::ALL {
-                        let missing = style.materials().is_some_and(|(con, dec)| {
-                            dz_core::world::find_surface(layers, con).is_none()
-                                || (dec != con && dz_core::world::find_surface(layers, dec).is_none())
-                        });
+                        let missing = if style == dz_core::plant_ground::PlantFloorStyle::ByPlantOrigin {
+                            let floors = dz_core::plant_ground::kind_floors_for_style(layers, &[], "", style);
+                            app.plant_floor_models.iter().any(|m| matches!(floors.of(m), Some(Err(_))))
+                        } else {
+                            style.materials().is_some_and(|(con, dec)| {
+                                dz_core::world::find_surface(layers, con).is_none()
+                                    || (dec != con && dz_core::world::find_surface(layers, dec).is_none())
+                            })
+                        };
                         ui.radio_value(&mut app.plant_floor_style, style, t(style.name()));
                         ui.indent(("plant_floor_style_desc", style as usize), |ui| {
-                            let summary = if style == dz_core::plant_ground::PlantFloorStyle::Project {
+                            let summary = if matches!(
+                                style,
+                                dz_core::plant_ground::PlantFloorStyle::Project
+                                    | dz_core::plant_ground::PlantFloorStyle::ByPlantOrigin
+                            ) {
                                 t(style.summary())
                             } else {
                                 style.summary().to_string()

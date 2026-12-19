@@ -22533,5 +22533,20 @@
   "de": "Sakhal (Schnee)",
   "pl": "Sakhal (śnieg)",
   "ru": "Sakhal (снег)"
+ },
+ "By each plant's map": {
+  "de": "Nach Karte jeder Pflanze",
+  "pl": "Według mapy każdej rośliny",
+  "ru": "По карте каждого растения"
+ },
+ "Chernarus plants get Chernarus floors, Livonia gets Livonia, Sakhal gets Sakhal, Takistan gets Takistan": {
+  "de": "Chernarus-Pflanzen erhalten Chernarus-Böden, Livonia erhält Livonia, Sakhal erhält Sakhal, Takistan erhält Takistan",
+  "pl": "Rośliny z Chernarus dostają ściółkę z Chernarus, z Livonii z Livonii, z Sakhal z Sakhal, z Takistanu z Takistanu",
+  "ru": "Растения Chernarus получают подстилку Chernarus, Livonia — Livonia, Sakhal — Sakhal, Takistan — Takistan"
+ },
+ "Takistan (Nasdara)": {
+  "de": "Takistan (Nasdara)",
+  "pl": "Takistan (Nasdara)",
+  "ru": "Takistan (Nasdara)"
  }
 }
