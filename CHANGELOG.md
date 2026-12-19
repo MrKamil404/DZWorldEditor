@@ -13,6 +13,10 @@
 - **Object eraser moved to the Place tab.** **Object eraser** (and its **Shift+Delete** shortcut) now lives under **Place** right below **Place objects** instead of in **Paint**. While it is on, clicks erase objects instead of placing them, and the placement ghost preview is hidden.
 - **Compact layer actions in the Outliner.** The **New layer**, **Edit all**, and **Show all** buttons in **Shape layers** and **Object layers** are now compact icon buttons aligned to the right of each section header.
 
+### Fixed
+
+- **Crash when collapsing or expanding the Outliner.** Toggling **Collapse all** / **Expand all** in the Outliner while scrolled down could close the editor when the **Objects** list was clipped outside the viewport during the animation. The visible row range is now guarded against empty or inverted clip rectangles.
+
 ## 0.9.1
 
 ### Changed

@@ -3097,7 +3097,7 @@ pub(crate) fn content_tab(app: &mut App, ui: &mut egui::Ui) {
 
 pub(crate) fn right_panel(app: &mut App, ui: &mut egui::Ui) {
     let h = ui.available_height();
-    egui::TopBottomPanel::top("outliner").resizable(true).default_height(h * 0.42).height_range(120.0..=h - 160.0).frame(egui::Frame::new()).show_inside(ui, |ui| outliner(app, ui));
+    egui::TopBottomPanel::top("outliner").resizable(true).default_height(h * 0.42).height_range(120.0..=(h - 160.0).max(120.0)).frame(egui::Frame::new()).show_inside(ui, |ui| outliner(app, ui));
     egui::CentralPanel::default().frame(egui::Frame::new()).show_inside(ui, |ui| details(app, ui));
 }
 
@@ -3582,8 +3582,16 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                     ui.scroll_to_rect(rect, Some(egui::Align::Center));
                 }
             }
-            let first = (((clip.top() - start_y) / stride).floor() as isize - 1).clamp(0, n as isize) as usize;
-            let last = (((clip.bottom() - start_y) / stride).ceil() as isize + 1).clamp(0, n as isize) as usize;
+            // During a collapse/expand animation, egui can clip an out-of-view body to an empty or
+            // inverted Rect::NOTHING (top = +inf, bottom = -inf). Guard against first > last so
+            // slicing `visible_objs[first..last]` can never panic while keeping total height intact.
+            let (first, last) = if !clip.is_positive() {
+                (0, 0)
+            } else {
+                let first = (((clip.top() - start_y) / stride).floor() as isize - 1).clamp(0, n as isize) as usize;
+                let last = (((clip.bottom() - start_y) / stride).ceil() as isize + 1).clamp(first as isize, n as isize) as usize;
+                (first, last)
+            };
             if first > 0 {
                 ui.add_space((first as f32 * stride - spacing).max(0.0));
             }
