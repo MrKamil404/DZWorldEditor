@@ -2,7 +2,15 @@
 
 ## 0.9.2.1
 
+### New
+
+- **See the objects of each layer in the Outliner.** The arrow beside an object layer lists its objects by model name, with their position. Click one to select it, double-click to move the camera to it, and right-click for more: **Move the camera here**, **Select**, **Hide on the server** / **Show on the server again** (objects of the game), **Move to layer**, **Show in asset browser** and **Delete**. The list stays quick even on a layer of the game with millions of trees.
+- **Hide objects of the game with a brush.** On a map of the game (Chernarus, Livonia...), turn on **Place > Object eraser** and tick **Hide objects of the game**: the brush hides the game's objects under it on the server (DayZ Editor Loader) instead of taking your own objects away. **Radius**, **Share taken away** and **Only the model under the brush** work as usual, and each stroke is one step of Undo. Hold the invert key to show hidden objects again (turn on the layer **Hidden objects of the game** first).
+
 ### Fixed
+
+- **Objects from DayZ Editor files keep their rotation and place.** Objects that a `.dze` (or Object Spawner) file names by their P3D path instead of a class, such as `dz\structures_sakhal\...\geoplant_mainhall_left.p3d`, were turned by a fraction of a degree (the file has radians, read as degrees) and stood away from where they belong, so the parts of big buildings came apart. They now import as the DayZ Editor shows them, and Export and Build write them the same way the DayZ Editor does. If you built server objects named by P3D path with an older version, build again.
+- **Lists opened in the Outliner keep their height.** A list opened near the bottom of the Outliner (the objects of a layer, the shapes of a shape layer) showed only two or three rows; it now shows up to sixteen and the Outliner scrolls.
 
 - **No cliffs or trenches along map edges in the Realistic terrain generator.** Open map borders were previously kept frozen during river erosion, slope diffusion, valley floors, height scaling, and scree passes, leaving a steep wall or trench where the map meets the outside terrain. River erosion now runs with a temporary margin around open edges and all edge passes update the border smoothly with the interior.
 - **Asset Browser thumbnails now match how buildings look on the map.** The thumbnail and 3D preview renderer now handles `Multi` layered materials (masks on the second UV set, UV tiling, macro, detail, and ambient shadow maps), `Super`, `Tree`, `Glass`, and `Water` materials, skips hidden depth/shadow passes, and uses `LOD 0` instead of `LOD 1`. Cached thumbnails are versioned so old thumbnails re-render automatically.

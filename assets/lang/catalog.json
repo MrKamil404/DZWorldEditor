@@ -1614,6 +1614,11 @@
   "pl": "Sprawdzanie ostatniego buildu",
   "ru": "Проверка последней сборки"
  },
+ "Click: select. Double-click: move the camera here.": {
+  "de": "Klick: auswählen. Doppelklick: Kamera hierher bewegen.",
+  "pl": "Klik: zaznacz. Podwójny klik: przenieś tu kamerę.",
+  "ru": "Щелчок: выбрать. Двойной щелчок: переместить сюда камеру."
+ },
  "DayZ Editor Loader (.dze)": {
   "de": "DayZ Editor Loader (.dze)",
   "pl": "DayZ Editor Loader (.dze)",
@@ -7724,6 +7729,11 @@
   "pl": "Przy końcach zaznaczenia nie kończy się żaden obiekt",
   "ru": "Рядом с концами выделения не заканчивается ни один объект"
  },
+ "No objects": {
+  "de": "Keine Objekte",
+  "pl": "Brak obiektów",
+  "ru": "Нет объектов"
+ },
  "No objects to bake": {
   "de": "Keine Objekte zum Einbrennen",
   "pl": "Brak obiektów do wypalenia",
@@ -10793,6 +10803,11 @@
   "de": "Formen zeigen",
   "pl": "Pokaż kształty",
   "ru": "Показывать фигуры"
+ },
+ "Show the objects of the layer": {
+  "de": "Objekte der Ebene anzeigen",
+  "pl": "Pokaż obiekty warstwy",
+  "ru": "Показать объекты слоя"
  },
  "Show the picture": {
   "de": "Bild zeigen",
@@ -16718,6 +16733,11 @@
   "de": "Mit dem Pinsel malen",
   "pl": "Maluj pędzlem",
   "ru": "Рисовать кистью"
+ },
+ "The brush hides the objects of the game under it on the server, with the DayZ Editor Loader, instead of taking your own objects away. With the invert key it shows hidden ones again: turn on the layer of hidden objects first.": {
+  "de": "Der Pinsel blendet die Objekte des Spiels unter ihm auf dem Server aus, mit dem DayZ Editor Loader, statt deine eigenen Objekte zu entfernen. Mit der Umkehrtaste zeigt er ausgeblendete wieder: schalte zuerst die Ebene der ausgeblendeten Objekte ein.",
+  "pl": "Pędzel ukrywa na serwerze obiekty gry pod sobą, przez DayZ Editor Loader, zamiast usuwać Twoje obiekty. Z klawiszem odwracania pokazuje ukryte z powrotem: najpierw włącz warstwę ukrytych obiektów.",
+  "ru": "Кисть скрывает объекты игры под собой на сервере через DayZ Editor Loader, вместо того чтобы удалять ваши объекты. С клавишей инверсии она снова показывает скрытые: сначала включите слой скрытых объектов."
  },
  "The brush leaves out ground steeper than this, as the forest generator does. 90 places on any slope.": {
   "de": "Der Pinsel lässt steileren Boden aus, wie der Waldgenerator. 90 platziert auf jeder Neigung.",

@@ -256,11 +256,16 @@ pub struct ObjectEraser {
     pub model: Option<u32>,
     /// Objects that belong to a road or a generator, gathered when the stroke begins.
     pub owned: Option<std::collections::HashSet<u32>>,
+    /// On a map of the game: the brush hides the objects of the game on the server instead of
+    /// taking objects away (and shows them again with the invert key).
+    pub game: bool,
+    /// The stroke going on hides objects of the game (`true`) or shows them again.
+    pub game_stroke: Option<bool>,
 }
 
 impl Default for ObjectEraser {
     fn default() -> Self {
-        Self { on: false, radius: 10.0, share: 1.0, same_model: false, keep_owned: true, seen: Default::default(), model: None, owned: None }
+        Self { on: false, radius: 10.0, share: 1.0, same_model: false, keep_owned: true, seen: Default::default(), model: None, owned: None, game: false, game_stroke: None }
     }
 }
 
@@ -902,6 +907,11 @@ pub struct App {
     /// Shape layers opened in the outliner.
     pub shape_open: BTreeSet<usize>,
     pub shape_item_open: BTreeSet<(usize, usize)>,
+    /// Object layers opened in the outliner, to list their objects.
+    pub layer_open: BTreeSet<u16>,
+    /// The objects of each opened layer, by model name, and the revision of the objects they
+    /// were gathered at.
+    pub layer_objects: HashMap<u16, (u64, Vec<u32>)>,
     pub last_autosave: Instant,
     /// When the project was last saved, shown in the status bar.
     pub saved_at: Option<Instant>,
@@ -983,7 +993,7 @@ impl App {
             top_center: [0.0, 0.0], top_mpp: 8.0, view3: Default::default(), view2: Default::default(), view_mini: Default::default(), road_joins: Default::default(),
             impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), mask_tool: Default::default(), applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
             selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), brush_select_moved: false, modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], detached: false,
-            task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, shape_item_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, edit_biome: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), plant_floor_style: dz_core::plant_ground::PlantFloorStyle::Project, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(), shape_item_open: BTreeSet::new(),
+            task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, shape_item_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, edit_biome: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), plant_floor_style: dz_core::plant_ground::PlantFloorStyle::Project, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(), shape_item_open: BTreeSet::new(), layer_open: BTreeSet::new(), layer_objects: HashMap::new(),
             last_autosave: Instant::now(), saved_at: None, pending_save: None, save_job: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, deferred_load: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
             settings,
         };
@@ -2748,13 +2758,20 @@ impl App {
         let Some(doc) = &mut self.doc else { return };
         let change = dz_core::game_map::set_hidden(&mut doc.world, ids, hide);
         if change.is_empty() { return; }
-        // A layer made for them just now gets its name in the language of the editor.
+        let n = change.len();
+        doc.history.push(if hide { t("Hide objects of the game") } else { t("Show objects of the game") }, Change::Objects(change));
+        doc.dirty.objects = true;
+        self.game_objects_hidden(n, hide);
+    }
+
+    /// Says what hiding `n` objects of the game (or showing them again) does on the server, and
+    /// names a layer of hidden objects made just now in the language of the editor.
+    pub fn game_objects_hidden(&mut self, n: usize, hide: bool) {
+        let Some(doc) = &mut self.doc else { return };
         for l in doc.world.object_layers.iter_mut().filter(|l| l.hidden && l.name == dz_core::game_map::HIDDEN_LAYER) {
             l.name = t("Hidden objects of the game");
         }
-        let n = change.len().to_string();
-        doc.history.push(if hide { t("Hide objects of the game") } else { t("Show objects of the game") }, Change::Objects(change));
-        doc.dirty.objects = true;
+        let n = n.to_string();
         self.outliner_rev += 1;
         let spawner = doc.world.meta.game_map.as_ref().is_some_and(|g| g.server == dz_core::game_map::ServerObjects::ObjectSpawner);
         if !hide {

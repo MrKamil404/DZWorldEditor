@@ -1739,6 +1739,47 @@ fn finish_object_stroke(app: &mut App, label: String) {
     }
 }
 
+/// One step of the object eraser on a map of the game, at (x, z): hides the objects of the game
+/// under the brush on the server (`hide`), or shows hidden ones again. Only objects of layers in
+/// sight are taken, so showing them again needs the layer of hidden objects turned on. The
+/// share and the model of the eraser apply as when it takes objects away.
+fn hide_game_objects_under(app: &mut App, x: f32, z: f32, start: bool, hide: bool) {
+    let Some(doc) = &mut app.doc else { return };
+    let e = &mut app.place.eraser;
+    // One stroke does one thing: the key held when it began decides.
+    if start || e.game_stroke.is_none() {
+        e.game_stroke = Some(hide);
+    }
+    let hide = e.game_stroke.unwrap_or(hide);
+    let radius = e.radius;
+    let world = &doc.world;
+    let mut near = Vec::new();
+    world.objects.for_each_in(x - radius, z - radius, x + radius, z + radius, |id, o| {
+        let d = (o.x - x).powi(2) + (o.z - z).powi(2);
+        let fits = world.object_layer(o).is_some_and(|l| l.game && !l.deleted && l.visible && l.hidden != hide);
+        if d <= radius * radius && fits && !app.hidden_objects.contains(&id) {
+            near.push((d, id, o.model));
+        }
+    });
+    if e.same_model && e.model.is_none() {
+        e.model = near.iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|n| n.2);
+    }
+    let mut picked = Vec::new();
+    for (_, id, model) in near {
+        if !e.seen.insert(id) || (e.same_model && e.model != Some(model)) {
+            continue;
+        }
+        let roll = (id.wrapping_mul(2654435761) ^ 0x9e37_79b9).wrapping_mul(0x85eb_ca6b) >> 8;
+        if (roll as f32 / (1u32 << 24) as f32) < e.share {
+            picked.push(id);
+        }
+    }
+    if !picked.is_empty() {
+        let change = dz_core::game_map::set_hidden(&mut doc.world, &picked, hide);
+        app.place_stroke.extend(change);
+    }
+}
+
 /// One step of the object eraser at (x, z). `start` is the first step of a stroke: the
 /// objects of roads and generators and, when asked, the model to take away are found then.
 fn erase_objects(app: &mut App, x: f32, z: f32, start: bool) {
@@ -2796,10 +2837,21 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
             }
         }
         Mode::Place if app.place.eraser.on => {
+            let game = app.place.eraser.game && app.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some());
             if primary_down && resp.contains_pointer() {
                 if let Some(h) = hit {
-                    erase_objects(app, h[0], h[2], pressed);
+                    if game {
+                        hide_game_objects_under(app, h[0], h[2], pressed, !invert);
+                    } else {
+                        erase_objects(app, h[0], h[2], pressed);
+                    }
                     ctx.request_repaint();
+                }
+            } else if let Some(hide) = app.place.eraser.game_stroke.take() {
+                let n = app.place_stroke.len();
+                finish_object_stroke(app, if hide { t("Hide objects of the game") } else { t("Show objects of the game") });
+                if n > 0 {
+                    app.game_objects_hidden(n, hide);
                 }
             } else {
                 finish_object_stroke(app, t("Erase objects"));
@@ -7205,6 +7257,22 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "lassomode" => app.settings.lasso = arg == "1",
         "brushselect" => app.settings.select_brush = arg == "1",
         "eraser" => app.place.eraser.on = arg == "1",
+        // `erasergame 1`: on a map of the game the eraser hides the game's objects instead.
+        "erasergame" => app.place.eraser.game = arg == "1",
+        // `importdayz <file>`: imports a DayZ Editor or Object Spawner file.
+        "importdayz" => app.import_dayz_files(vec![std::path::PathBuf::from(arg)]),
+        // `layeropen <index>`: lists the objects of an object layer in the Outliner.
+        "outlinerfilter" => app.outliner_filter = arg,
+        "layeropen" => { if let Some(l) = nums.first() { app.layer_open.insert(*l as u16); } }
+        // `layerinfo`: the object layers, their objects and how many the game's hidden layer holds.
+        "layerinfo" => {
+            if let Some(d) = &app.doc {
+                for (i, l) in d.world.object_layers.iter().enumerate() {
+                    let n = d.world.objects.iter().filter(|(_, o)| o.layer() == i as u16).count();
+                    eprintln!("LAYER {i} {:?} game={} hidden={} visible={} objects={n}", l.name, l.game, l.hidden, l.visible);
+                }
+            }
+        }
         "objpos" => {
             if let Some(d) = &app.doc {
                 eprintln!("OBJCOUNT {}", d.world.objects.len());
