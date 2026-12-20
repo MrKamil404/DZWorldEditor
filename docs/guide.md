@@ -38,6 +38,9 @@ need DayZ Tools and the `P:\` work drive.
 * **Viewport**: the map in 3D, in 2D, or both side by side, with a thin yellow frame.
 * **Outliner** (right): terrain, mask and satellite modifiers, generators, roads and object
   layers. Click one to select it; the **Details** below it shows and changes what is selected.
+  The arrow beside an object layer lists its objects: click one to select it, double-click to move
+  the camera to it, and right-click for the rest (hide it on the server, move it to another layer,
+  delete it).
 * **Content Browser**, **Output Log** and **Build** under the view.
 * **Status bar**: the position, height, slope and surface under the pointer, the map and the number
   of objects, and what the renderer draws.
@@ -333,8 +336,11 @@ The world of the game is read-only.
 * **Hiding objects of the game.** Right-click one of them in the 3D view and choose
   **Hide on the server**. It moves to the layer **Hidden objects of the game**, which is not drawn.
   **Show on the server again** in the same menu, or **Show all on the server again** in the menu of
-  that layer, brings them back. The **Remove objects** generator hides the game's objects in its area
-  the same way.
+  that layer, brings them back. To hide many at once, turn on the **Object eraser** in the **Place**
+  tab with **Hide objects of the game**: the brush then hides the game's objects under it, and with
+  the invert key it shows hidden ones again (turn on the layer of hidden objects first). The arrow
+  beside a layer in the Outliner lists its objects with the same choices. The **Remove objects**
+  generator hides the game's objects in its area the same way.
 * **Snow on buildings** works on the game's buildings too. The snow models go into a small mod of
   the project, `P:\Mods\@DZWE_<world>` (for example `@DZWE_ChernarusPlus`), which the server and the
   players load beside the game. Its name is the **Map ID** in the map settings: give each project on

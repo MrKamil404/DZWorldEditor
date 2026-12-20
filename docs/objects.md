@@ -144,7 +144,8 @@ Snap works when you drag objects over the ground and for the ghost and the click
 tab) turns it on, and while it is on the button erases objects instead of placing them. **Share taken
 away** below 100 % thins the objects out, **Only the model under the brush** takes away only the
 model the stroke began on, and **Keep objects of roads and generators** leaves what they made. A
-stroke is one step of Undo.
+stroke is one step of Undo. On a map of the game, **Hide objects of the game** makes the brush hide
+the game's objects under it on the server instead; with the invert key it shows hidden ones again.
 
 Forests have a tab of their own, **Forest** (key `5`); see [below](#forest).
 

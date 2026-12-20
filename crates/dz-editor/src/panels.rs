@@ -79,6 +79,90 @@ pub(crate) fn refresh_outliner_cache(app: &mut App) {
     }
 }
 
+/// Gathers the objects of the object layers opened in the outliner, by model name, again when
+/// the objects changed.
+fn refresh_layer_objects(app: &mut App) {
+    let Some(doc) = &app.doc else { return };
+    let revision = doc.world.objects.revision;
+    app.layer_objects.retain(|l, _| app.layer_open.contains(l));
+    for &l in &app.layer_open {
+        if app.layer_objects.get(&l).is_some_and(|(r, _)| *r == revision) {
+            continue;
+        }
+        let objects = &doc.world.objects;
+        let mut ids: Vec<(&str, u32)> = objects.iter().filter(|(_, o)| o.layer() == l).map(|(id, o)| {
+            let path = objects.model_path(o);
+            (path.rsplit('\\').next().unwrap_or(path), id)
+        }).collect();
+        ids.sort_unstable();
+        app.layer_objects.insert(l, (revision, ids.into_iter().map(|(_, id)| id).collect()));
+    }
+}
+
+/// What to do with an object listed under its layer in the outliner.
+enum LayerObjectAction {
+    Select(u32, bool),
+    Fly(dz_core::goto::Spot),
+    Hide(u32, bool),
+    MoveTo(u32, u16),
+    Delete(u32),
+    Reveal(String),
+}
+
+/// The objects of an opened object layer, under it in the outliner: a list that draws only the
+/// rows in sight, so a layer of the game with many thousands of objects stays quick.
+fn layer_object_list(app: &App, ui: &mut egui::Ui, layer: u16, action: &mut Option<LayerObjectAction>) {
+    let (Some(doc), Some((_, ids))) = (&app.doc, app.layer_objects.get(&layer)) else { return };
+    let w = &doc.world;
+    let Some(l) = w.object_layers.get(layer as usize) else { return };
+    if ids.is_empty() {
+        ui.weak(t("No objects"));
+        return;
+    }
+    let editable = !l.game && w.layer_interactive(layer);
+    // Layers a listed object can move to: the project's own, not this one.
+    let targets: Vec<(u16, &str)> = w.object_layers.iter().enumerate().filter(|(i, t)| *i as u16 != layer && !t.deleted && !t.game).map(|(i, t)| (i as u16, t.name.as_str())).collect();
+    const ROW_H: f32 = 22.0;
+    egui::ScrollArea::vertical().id_salt(("layer_objects", layer)).max_height(ROW_H * 12.0).auto_shrink([false, true]).show_rows(ui, ROW_H, ids.len(), |ui, rows| {
+        for &id in &ids[rows] {
+            let Some(o) = w.objects.get(id) else { continue };
+            let path = w.objects.model_path(o);
+            let name = path.rsplit('\\').next().unwrap_or(path);
+            let lit = app.selection.contains(&id);
+            let row = theme::list_row(ui, lit, icons::CUBE, theme::pal().kind_model, name, &format!("{:.0}, {:.0}", o.x, o.z))
+                .on_hover_text(format!("{path}\n{}", t("Click: select. Double-click: move the camera here.")));
+            let spot = dz_core::goto::Spot { x: o.x, z: o.z, radius: 20.0 };
+            if row.double_clicked() {
+                *action = Some(LayerObjectAction::Fly(spot));
+            } else if row.clicked() {
+                *action = Some(if editable { LayerObjectAction::Select(id, ui.input(|i| i.modifiers.shift)) } else { LayerObjectAction::Fly(spot) });
+            }
+            row.context_menu(|ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                ui.label(RichText::new(name).weak()).on_hover_text(path);
+                if let Some(s) = crate::goto::menu(ui, Some(spot)) { *action = Some(LayerObjectAction::Fly(s)); }
+                if editable && ui.button(t("Select")).clicked() { *action = Some(LayerObjectAction::Select(id, false)); ui.close_menu(); }
+                if l.game {
+                    let (icon, label) = if l.hidden { (icons::EYE, t("Show on the server again")) } else { (icons::EYE_SLASH, t("Hide on the server")) };
+                    if ui.button(icons::with(icon, &label)).clicked() { *action = Some(LayerObjectAction::Hide(id, !l.hidden)); ui.close_menu(); }
+                }
+                if editable && !targets.is_empty() {
+                    ui.menu_button(icons::with(icons::STACK, &t("Move to layer")), |ui| {
+                        for (to, to_name) in &targets {
+                            if ui.button(*to_name).clicked() { *action = Some(LayerObjectAction::MoveTo(id, *to)); ui.close_menu(); }
+                        }
+                    });
+                }
+                if ui.button(icons::with(icons::FOLDER_OPEN, &t("Show in asset browser"))).clicked() { *action = Some(LayerObjectAction::Reveal(path.to_string())); ui.close_menu(); }
+                if editable {
+                    ui.separator();
+                    if ui.button(icons::with(icons::TRASH, &t("Delete"))).clicked() { *action = Some(LayerObjectAction::Delete(id)); ui.close_menu(); }
+                }
+            });
+        }
+    });
+}
+
 /// What Build gives the server: how many objects from which layers, and how many of the game's
 /// are hidden.
 fn server_objects_summary(app: &mut App, ui: &mut egui::Ui) {
@@ -1123,9 +1207,17 @@ fn object_eraser_section(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         theme::check_row(ui, &mut e.same_model, t("Only the model under the brush")).on_hover_text(t("The stroke takes away only objects of the model nearest the middle of the brush where it began."));
-        theme::check_row(ui, &mut e.keep_owned, t("Keep objects of roads and generators")).on_hover_text(t("Objects made by a road or a generator stay. They would come back when it is made again."));
+        let game_map = app.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some());
+        let e = &mut app.place.eraser;
+        if game_map {
+            theme::check_row(ui, &mut e.game, t("Hide objects of the game")).on_hover_text(t("The brush hides the objects of the game under it on the server, with the DayZ Editor Loader, instead of taking your own objects away. With the invert key it shows hidden ones again: turn on the layer of hidden objects first."));
+        }
+        let game = game_map && e.game;
+        if !game {
+            theme::check_row(ui, &mut e.keep_owned, t("Keep objects of roads and generators")).on_hover_text(t("Objects made by a road or a generator stay. They would come back when it is made again."));
+        }
         ui.add_space(2.0);
-        brush_hints(app, ui, None, false, true, false);
+        brush_hints(app, ui, game.then_some("Show on the server again"), false, true, false);
     });
 }
 
@@ -3163,6 +3255,7 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
         });
     });
     refresh_outliner_cache(app);
+    refresh_layer_objects(app);
     let Some(doc) = &app.doc else { return };
     let filter = app.outliner_filter.to_ascii_lowercase();
     let Some(cache) = app.outliner_cache.as_ref() else { return };
@@ -3174,6 +3267,8 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
     let has_selection = !app.selection.is_empty();
     let mut layer_action = None;
     let mut show_hidden_layer = None;
+    let mut toggle_layer_open: Option<u16> = None;
+    let mut object_action: Option<LayerObjectAction> = None;
     // In team work: whose things are shown, and who made each.
     let team = crate::team_ui::active(app);
     let by = |who: &str| if team && !who.is_empty() { format!("  · {who}") } else { String::new() };
@@ -3487,8 +3582,10 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                 if !filter.is_empty() && !l.name.to_ascii_lowercase().contains(&filter) { continue; }
                 if team && !crate::team_ui::shown(app, &l.owner) { continue; }
                 let id = i as u16;
+                let opened = app.layer_open.contains(&id);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
+                    if theme::row_switch(ui, true, if opened { icons::CARET_DOWN } else { icons::CARET_RIGHT }, "", t("Show the objects of the layer")).clicked() { toggle_layer_open = Some(id); }
                     if theme::row_switch(ui, l.visible, icons::EYE, icons::EYE_SLASH, t("Visible")).clicked() { layer_action = Some(LayerAction::Visible(id)); }
                     if l.game && l.hidden {
                         ui.add_sized(vec2(18.0, 18.0), egui::Label::new(RichText::new(icons::PROHIBIT).color(theme::pal().warn))).on_hover_text(t("Objects of the game the server hides, with the DayZ Editor Loader. Show the layer to see them; right-click one in the view to put it back."));
@@ -3563,6 +3660,9 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                         if ui.add_enabled(id != 0, egui::Button::new(t("Delete layer and objects"))).clicked() { layer_action = Some(LayerAction::DeleteWithObjects(id)); ui.close_menu(); }
                     });
                 });
+                if opened {
+                    ui.indent(("layer_objects_indent", id), |ui| layer_object_list(app, ui, id, &mut object_action));
+                }
             }
         });
         outliner_section(fold, "Objects", icons::with(icons::CUBE, &tf("Objects ({0})", &[&total_objects.to_string()])), total_objects == 0).show(ui, |ui| {
@@ -3635,6 +3735,24 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
     if let Some(m) = select_model {
         let shift = ui.input(|i| i.modifiers.shift);
         app.select_model(m, if shift { crate::app::Pick::Add } else { crate::app::Pick::Replace });
+    }
+    if let Some(l) = toggle_layer_open {
+        if !app.layer_open.remove(&l) { app.layer_open.insert(l); }
+    }
+    match object_action {
+        Some(LayerObjectAction::Select(id, add)) => app.pick_objects(vec![id], if add { crate::app::Pick::Add } else { crate::app::Pick::Replace }),
+        Some(LayerObjectAction::Fly(s)) => crate::goto::fly_to(app, s),
+        Some(LayerObjectAction::Hide(id, hide)) => app.hide_game_objects(&[id], hide),
+        Some(LayerObjectAction::MoveTo(id, to)) => {
+            app.pick_objects(vec![id], crate::app::Pick::Replace);
+            app.layer_action(LayerAction::MoveSelection(to));
+        }
+        Some(LayerObjectAction::Delete(id)) => {
+            app.pick_objects(vec![id], crate::app::Pick::Replace);
+            app.delete_selection();
+        }
+        Some(LayerObjectAction::Reveal(p)) => app.show_in_browser(&p),
+        None => {}
     }
     if let Some(l) = show_hidden_layer {
         let ids: Vec<u32> = app.doc.as_ref().map(|d| d.world.objects.iter().filter(|(_, o)| o.layer() == l).map(|(id, _)| id).collect()).unwrap_or_default();
