@@ -156,7 +156,8 @@ The same text as in **Go to** (Ctrl+G) flies the camera to a place:
 
 ### Models on the map
 
-Type at least three letters of a model name, for example `wreck`. The list shows up to six models of
+Type at least three letters of a model name, for example `wreck`. Everyday words work too, as in
+the [search of the Content Browser](generators.md#search): `sosna` finds the pines. The list shows up to six models of
 the map that fit, with how many there are. **Select objects** selects all objects of that model.
 **Find objects** opens the Find objects window with your text, for more conditions.
 
