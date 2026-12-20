@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.3
+
+### New
+
+- **Every N-th object of a selection.** In the Details of several selected objects, **Change together > A part** now has **Every N-th** beside **At random**. It takes one object of every N along the line they stand in, so it works on a fence or a row of lamps along a curved road too. **Start at** chooses which object of each group is taken. **Keep selected** keeps those selected and **Delete** deletes them. To give every third lamp another model, keep every third selected, then use **Replace model**.
+- **More in All commands (F1).** Type the name of something in your project to work with it:
+  - an **object layer**: hide or show it, edit only it, select its objects, or move the selection to it;
+  - a **surface**: open the Paint tool with it;
+  - a **forest preset**: open the Forest tool with it;
+  - a **saved view**: take the camera there.
+
+  Type `every 3` (or another number) with objects selected to select, delete or replace one object of every three. The list also has **Back up now**, **Open backups folder**, **Keep this view**, **Find water courses**, **Clear thumbnail cache** and **Exit**.
+- **A page for All commands.** Everything the list can do, with the keys and what each command does, is in [All commands (F1)](docs/commands.md).
+
+### Changed
+
+- **A random part** in **Change together** is now called **A part**, as it can also take every N-th object.
+
 ## 0.9.2.1
 
 ### New
