@@ -271,6 +271,8 @@ Type the name of something in the project to work with it:
 Type a number, such as `every 3`, to take one object of every 3 of the selection along their line:
 keep those selected, delete them, or give them the model chosen in the Content Browser.
 
+Everything the list can do is in [All commands](commands.md).
+
 **Find objects** (Ctrl+Shift+F) selects many objects at once; see [Objects](objects.md#find-objects).
 
 The colours of the editor are in **Settings > Display**. **Theme** is *Dark* (the default),

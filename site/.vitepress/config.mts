@@ -13,6 +13,7 @@ const pageDescriptions: Record<string, string> = {
   'index.md': DEFAULT_DESC,
   'guide.md': 'Complete guide to DZ World Editor: interface layout, 3D and 2D views, tools, map config, map check, and one-click PBO build and play.',
   'real-places.md': 'Generate a playable DayZ map from any real place on Earth using satellite orthophotos, elevation data, and OpenStreetMap — no API key needed.',
+  'commands.md': 'Every command of the All commands list (F1): menu and keyboard commands with their keys, object layers, surfaces, forest presets, saved views, places, models, and every N-th object of a selection.',
   'objects.md': 'Place, find, snap objects to each other, rotate, scale, and brush DayZ models from your P:\\ drive, paint forests with the Forest brush, build prefabs, and lay rows of walls and fences.',
   'terrain.md': 'Non-destructive DayZ terrain sculpting: brushes, terrain holes, procedural heightmaps, hydraulic and thermal erosion, terraces, and terrain stamps.',
   'surfaces.md': 'Paint DayZ surface masks within per-tile engine limits, derive masks from satellite imagery, and configure custom CfgSurfaces and layer materials.',
@@ -161,6 +162,7 @@ export default defineConfig({
         items: [
           { text: 'Editor Guide', link: '/guide' },
           { text: 'Maps of Real Places', link: '/real-places' },
+          { text: 'All Commands (F1)', link: '/commands' },
         ],
       },
       {

@@ -10,7 +10,7 @@ generate forests and rivers, edit the server mission, then build the map and sta
 ## Features
 
 - **Live 3D and 2D views** of the whole map with real DayZ models, textures, satellite image, water and config-driven clutter draw distance; DayZ slope and object density heatmaps, a split view, a minimap, full screen and a view in a window of its own
-- **All commands** (F1): a list you search by typing, for any command, place or model on the map
+- **All commands** (F1): a list you search by typing, for any command with its key, a place, a model on the map, an object layer (hide, show, select, move the selection to it), a surface to paint with, a forest preset or a saved view; `every 3` keeps, deletes or replaces one object of every three along a fence or a row of lamps, see [docs/commands.md](docs/commands.md)
 - **Getting around**: go to a key point, a map grid square or a position, saved camera views, a ruler for lengths, climbs and areas, and the sun at any time of day
 - **Sky of the game**: the 3D view shows the clouds, far hills, haze and colours of the game's own sky, from a clear day to a storm and from sunrise to night
 - **Maps of real places**: choose a place on the Earth and a DayZ map size, and the editor downloads its satellite picture (worldwide, or open orthophotos of Poland, Czechia, Austria and the USA), heights and OpenStreetMap shapes, paints the surface mask from the picture and the shapes, places the game's buildings in the outlines of the real ones, builds the roads from the game's road pieces and adds forest, field, river and stream generators. No account or API key is needed, see [docs/real-places.md](docs/real-places.md)
@@ -19,7 +19,7 @@ generate forests and rivers, edit the server mission, then build the map and sta
 - **Map surfaces** (`CfgSurfaces`): new surfaces for your own textures and changes to the game's, with grass, sounds and physics, and a material window for each layer
 - **Satellite image** editing: bake objects, roads, water and decals into it, paint realistic ocean, river and pond water (with depth shading, ripples, shoreline foam, and above-water object awareness), a clone brush, a satellite painted from the surface mask (in the colours of the surfaces, with their textures, or in the look of Chernarus, Livonia or Sakhal) and a surface mask read from the satellite (by colour groups, by the natural colours of a real photo, or by colours you pick), all as modifiers that can be hidden, deleted or, for brush strokes, merged
 - **Object placement** from a searchable library of your `P:\` drive, with gizmos, angle snapping, surface snapping ("place on top of objects" and Drop onto surface), snapping objects against each other by their outlines, turning an object with Shift before placing it, hide/isolate selection, painting objects with a brush, a Forest tab that paints forests from forest presets, prefabs, replacing models and undo
-- **Find objects**: select objects by model, layer, size and the ground they stand on, and turn, size, move or thin them out together
+- **Find objects**: select objects by model, layer, size and the ground they stand on, and turn, size, move or thin them out together (a random part, or every N-th object along their line)
 - **Rows of walls and fences**: drag copies out in a row with the copy gizmo, turn them about their joint, join them to the next piece with a gap, copy the direction of another object, and take the copies from an object preset (a broken fence now and then)
 - **Roads and railways** fitted from the game's own parts, with embankments, bridges, level crossings and roundabouts
 - **Generated roads** (experimental): road models the editor makes itself, with any curve and junctions at any angle, painted lines and signs, bridges and tunnels (also made of your own FBX, OBJ, glTF or P3D models, and bridges hanging from cables between your own pylons; see [docs/model-kits.md](docs/model-kits.md) and the samples in [samples/kits](samples/kits)) and railways with switches (their track also made of your own models), kits shared as `.dzkit` files, see [docs/roads.md](docs/roads.md#generated-roads-experimental)
@@ -39,7 +39,7 @@ generate forests and rivers, edit the server mission, then build the map and sta
 - **Mission editor** (experimental): the economy, loot with prefix search and merged multi-file view, loot distribution heatmap on the 2D/3D map, dedicated `cfgspawnabletypes.xml` and `cfgrandompresets.xml` editor with roll preview and slot checks, events, spawns, player spawns, animal territories, infected zones, loot tiers, crashes, convoys and vehicles made from the layout of the map with Vanilla, Hardcore and PvP presets, a standalone 3D loot point editor for `mapgroupproto.xml` from the Content Browser, scheduled messages, and the rest of the server mission, see [docs/mission-editor.md](docs/mission-editor.md)
 - **Team work**: several people work on their own copies, preview incoming patches directly on the map (Visual Diff), and merge their changes in order through a shared folder, see [docs/team-work.md](docs/team-work.md)
 
-The [editor guide](docs/guide.md) describes the window, the views and the menus, with a page for each part: [objects](docs/objects.md), [terrain](docs/terrain.md), [surfaces](docs/surfaces.md), [roads](docs/roads.md), [shapes and key points](docs/shapes.md), [satellite image](docs/satellite.md), [generators and the Content Browser](docs/generators.md) and [maps of real places](docs/real-places.md).
+The [editor guide](docs/guide.md) describes the window, the views and the menus, with a page for each part: [objects](docs/objects.md), [terrain](docs/terrain.md), [surfaces](docs/surfaces.md), [roads](docs/roads.md), [shapes and key points](docs/shapes.md), [satellite image](docs/satellite.md), [generators and the Content Browser](docs/generators.md), [maps of real places](docs/real-places.md) and [all commands (F1)](docs/commands.md).
 
 ## Screenshots
 
@@ -92,7 +92,7 @@ You need Windows 10 or 11 and a graphics card with Vulkan and up-to-date drivers
 **2D view:** the wheel zooms, and the middle or right button pans. A click of the wheel takes the 3D camera there.
 **Views:** Ctrl+1 is the 3D view, Ctrl+2 the 2D view and Ctrl+3 both side by side; F11 is full screen.
 
-**F1** lists every command: type part of its name, a place or a model on the map, and press Enter. **Ctrl+Shift+F** finds objects by model, layer, ground, size and more, and selects them all.
+**F1** lists every command: type part of its name, a place, a model or a layer of the map, and press Enter. All it can do is in [docs/commands.md](docs/commands.md). **Ctrl+Shift+F** finds objects by model, layer, ground, size and more, and selects them all.
 
 Every shortcut can be changed in `Edit > Keyboard shortcuts` (Shift+F1) or `Edit > Settings > Shortcuts`. F2 shows the keys of the current tool in the view.
 
