@@ -1,4 +1,19 @@
 {
+ "Words in any order. A word after a minus leaves out, a comma stands between alternatives: pine big, oak -dead. Everyday words in any language also find the names of the game: tree, sosna, Kiefer. On the drive, the open folder comes first, then the other folders.": {
+  "de": "Wörter in beliebiger Reihenfolge. Ein Wort nach einem Minus wird ausgeschlossen, ein Komma trennt Alternativen: pine big, oak -dead. Alltägliche Wörter in jeder Sprache finden auch die Namen des Spiels: Baum, Kiefer, sosna. Auf dem Laufwerk kommt zuerst der geöffnete Ordner, dann die anderen Ordner.",
+  "pl": "Słowa w dowolnej kolejności. Słowo po minusie wyklucza, przecinek rozdziela alternatywy: pine big, oak -dead. Zwykłe słowa w każdym języku też znajdują nazwy z gry: drzewo, sosna, Kiefer. Na dysku najpierw jest otwarty folder, potem pozostałe foldery.",
+  "ru": "Слова в любом порядке. Слово после минуса исключается, запятая разделяет варианты: pine big, oak -dead. Обычные слова на любом языке тоже находят названия игры: дерево, сосна, Kiefer. На диске сначала открытая папка, затем другие папки."
+ },
+ "{0} in this folder, then {1} in other folders": {
+  "de": "{0} in diesem Ordner, dann {1} in anderen Ordnern",
+  "pl": "{0} w tym folderze, potem {1} w innych folderach",
+  "ru": "{0} в этой папке, затем {1} в других папках"
+ },
+ "{0} models found": {
+  "de": "{0} Modelle gefunden",
+  "pl": "Znaleziono modeli: {0}",
+  "ru": "Найдено моделей: {0}"
+ },
  "A part": {
   "de": "Ein Teil",
   "pl": "Część",

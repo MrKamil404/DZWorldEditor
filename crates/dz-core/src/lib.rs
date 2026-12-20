@@ -17,6 +17,7 @@ pub mod dressing;
 pub mod edit;
 pub mod export;
 pub mod export_files;
+pub mod concepts;
 pub mod find;
 pub mod forest_brush;
 pub mod fsutil;

@@ -89,7 +89,9 @@ with several models each object takes one of them.
 how many there are and of which models. **Select**, **Add** and **Take out** change the selection.
 
 * **Text**: part of the model name or folder. Every word must be in it. A word after a minus must not,
-  and a comma stands between alternatives: `wreck -boat, barrel`.
+  and a comma stands between alternatives: `wreck -boat, barrel`. Everyday words in any language of
+  the editor also find the names of the game: `pine` or `sosna` finds `t_PinusSylvestris`. See
+  [Search](generators.md#search).
 * **Objects**: the layer, who placed them (you or a generator), only inside areas selected in the
   Shapes tool, how high they are over the ground, how far they lean, and their scale.
 * **Ground under them**: height, slope, hollows and ridges, wetness, distance to water and to roads.

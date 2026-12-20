@@ -46,24 +46,87 @@ impl ObjectQuery {
 
 /// Text to look for, as typed: every word must be there, a word after a minus must not, and a
 /// comma stands between alternatives. `wreck -boat, barrel` finds wrecks other than boats, and
-/// barrels.
-pub struct TextFilter(Vec<(Vec<String>, Vec<String>)>);
+/// barrels. An everyday word also finds the names the game uses for it, in any language of the
+/// interface: `pine` and `sosna` find `t_PinusSylvestris` (see [`crate::concepts`]).
+pub struct TextFilter(Vec<(Vec<Term>, Vec<Term>)>);
+
+/// A typed word and what else it may be found as.
+struct Term {
+    word: String,
+    also: Vec<&'static str>,
+}
+
+impl Term {
+    fn new(word: &str) -> Self {
+        Self { word: word.to_string(), also: crate::concepts::patterns(word) }
+    }
+    fn found(&self, text: &str) -> bool {
+        text.contains(&self.word) || self.also.iter().any(|p| crate::concepts::found(p, text))
+    }
+    /// How well the word fits a path, 0 best: as a whole word of the file name (0), at the start
+    /// of one (1), inside one (3), then only in its folders (5). What it stands for counts one
+    /// less well than the word itself, but a file name that starts as the game names that kind
+    /// (`t_` for a tree) counts as a whole word, so "tree" finds the trees before a tree root.
+    fn rank(&self, text: &str) -> Option<u32> {
+        let name = crate::concepts::file_name(text);
+        let name = name.strip_suffix(".p3d").unwrap_or(name);
+        let in_name = |w: &str| -> Option<u32> {
+            let words = name.split(|c: char| !c.is_alphanumeric());
+            let mut best = None::<u32>;
+            for part in words {
+                let r = if part == w || part.strip_prefix(w).is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit())) {
+                    0
+                } else if part.starts_with(w) {
+                    1
+                } else {
+                    continue;
+                };
+                best = Some(best.map_or(r, |b| b.min(r)));
+            }
+            best.or_else(|| name.contains(w).then_some(3))
+        };
+        let own = in_name(&self.word).or_else(|| text.contains(&self.word).then_some(5));
+        let also = self.also.iter().filter_map(|p| match p.strip_prefix('\\') {
+            Some(start) => name.starts_with(start).then_some(0),
+            None => in_name(p).map(|r| r + 1).or_else(|| text.contains(p).then_some(6)),
+        }).min();
+        match (own, also) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+}
 
 impl TextFilter {
     pub fn new(text: &str) -> Self {
         let text = text.to_lowercase().replace('/', "\\");
         Self(text.split(',').filter_map(|part| {
             let (without, with): (Vec<&str>, Vec<&str>) = part.split_whitespace().partition(|w| w.starts_with('-'));
-            let without: Vec<String> = without.iter().map(|w| w[1..].to_string()).filter(|w| !w.is_empty()).collect();
-            (!with.is_empty() || !without.is_empty()).then(|| (with.iter().map(|w| w.to_string()).collect(), without))
+            let without: Vec<Term> = without.iter().map(|w| &w[1..]).filter(|w| !w.is_empty()).map(Term::new).collect();
+            (!with.is_empty() || !without.is_empty()).then(|| (with.iter().map(|w| Term::new(w)).collect(), without))
         }).collect())
+    }
+    /// Nothing was typed.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
     pub fn fits(&self, text: &str) -> bool {
         if self.0.is_empty() {
             return true;
         }
         let text = text.to_lowercase();
-        self.0.iter().any(|(with, without)| with.iter().all(|w| text.contains(w)) && !without.iter().any(|w| text.contains(w)))
+        self.0.iter().any(|(with, without)| with.iter().all(|w| w.found(&text)) && !without.iter().any(|w| w.found(&text)))
+    }
+    /// How well a path or name fits, lower first, or `None` when it does not fit. Each word
+    /// counts by where it is found (see `Term::rank`); the best of the alternatives counts.
+    pub fn rank(&self, text: &str) -> Option<u32> {
+        if self.0.is_empty() {
+            return Some(0);
+        }
+        let text = text.to_lowercase();
+        self.0.iter().filter(|(_, without)| !without.iter().any(|w| w.found(&text))).filter_map(|(with, _)| {
+            with.iter().map(|w| w.rank(&text)).sum::<Option<u32>>()
+        }).min()
     }
 }
 
@@ -122,6 +185,41 @@ pub fn find(w: &World, q: &ObjectQuery, areas: Option<&[Vec<[f32; 2]>]>, db: &Mo
 mod tests {
     use super::*;
     use crate::analysis::{Landmarks, Needs};
+
+    #[test]
+    fn words_go_in_any_order_and_better_fits_come_first() {
+        let f = TextFilter::new("big pine");
+        assert!(f.fits(r"dz\plants\tree\t_pinussylvestris_big.p3d"));
+        assert!(!f.fits(r"dz\plants\tree\t_piceaabies_big.p3d"));
+        let paths = [
+            r"dz\structures\furniture\kitchen\barrel_cover.p3d",
+            r"dz\structures\misc\barrels\stand.p3d",
+            r"dz\structures\industrial\misc\barrel_green.p3d",
+            r"dz\structures\industrial\misc\barrelsrow.p3d",
+        ];
+        let f = TextFilter::new("barrel");
+        let mut ranked: Vec<(u32, &str)> = paths.iter().filter_map(|p| Some((f.rank(p)?, *p))).collect();
+        ranked.sort();
+        let names: Vec<&str> = ranked.iter().map(|(_, p)| crate::concepts::file_name(p)).collect();
+        assert_eq!(names, ["barrel_cover.p3d", "barrel_green.p3d", "barrelsrow.p3d", "stand.p3d"]);
+    }
+
+    #[test]
+    fn everyday_words_find_models_in_every_language() {
+        let pine = r"dz\plants\tree\t_pinussylvestris_3f.p3d";
+        let bush = r"dz\plants\bush\b_corylusavellana_1f.p3d";
+        for word in ["pine", "sosna", "Kiefer", "сосна", "tree", "drzewa"] {
+            assert!(TextFilter::new(word).fits(pine), "{word}");
+        }
+        assert!(!TextFilter::new("tree").fits(bush));
+        assert!(TextFilter::new("krzak").fits(bush));
+        assert!(TextFilter::new("drzewo -sosna").rank(pine).is_none());
+        // The word itself counts more than what it stands for, but less than the start the game
+        // gives the names of that kind, and a word inside another counts least.
+        assert!(TextFilter::new("pine").rank(pine) < TextFilter::new("pine").rank(r"dz\gear\medical\epinephrine.p3d"));
+        let f = TextFilter::new("drzewo");
+        assert!(f.rank(pine) < f.rank(r"dz\plants\misc\tree_root_01_1.p3d"));
+    }
     use crate::world::WorldMeta;
 
     fn put(w: &mut World, model: &str, x: f32, z: f32) -> u32 {
@@ -135,6 +233,7 @@ mod tests {
     #[test]
     fn words_alternatives_and_exceptions() {
         let f = TextFilter::new("Wreck -boat, barrel");
+        assert!(!f.fits(r"dz\structures\wrecks\ships\wreck_boat.p3d"));
         assert!(f.fits(r"dz\structures\wrecks\wreck_uaz.p3d") && f.fits("Barrel_Green.p3d"));
         assert!(!f.fits("wreck_boat1.p3d") && !f.fits("house.p3d"));
         assert!(TextFilter::new("  , ").fits("anything"));

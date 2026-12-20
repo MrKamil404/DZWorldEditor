@@ -18,6 +18,26 @@ The Content Browser at the bottom holds:
   It also keeps favourites: shortcuts to folders of the work drive, of the library or of the
   built-in groups, and to generators, prefabs, forest presets, roads, biomes and modifiers.
 
+### Search
+
+Type a few words in the search field above the grid:
+
+* The words can be in any order, and each must be in the name or the folder: `pine big` finds
+  `t_PinusSylvestris_big`.
+* A word after a minus leaves models out, and a comma stands between alternatives:
+  `wreck -boat, barrel` finds wrecks other than boats, and barrels.
+* **Everyday words** work in English, Polish, German and Russian, also for the cryptic names of
+  the game. `tree`, `drzewo` or `Baum` finds the trees (`t_...`), `bush` or `krzak` the bushes
+  (`b_...`), `pine`, `sosna` or `Kiefer` the pines (`PinusSylvestris`), `oak` or `dąb` the oaks
+  (`Quercus`), `fence` or `płot` the fences, and so on for the kinds of trees, buildings and
+  things. Letters with marks can be typed without them: `dab` is the same as `dąb`.
+* The best fits come first: a whole word of the file name, then the start of a word, then a word
+  inside another, then only the folder. Among equal fits, models already on the map come first.
+* On the work drive the search looks through the whole drive. Models in the open folder come
+  first, then those in other folders; the line above the grid says how many there are of each.
+
+The same words work in **Find objects** (Ctrl+Shift+F) and in the models of **All commands** (F1).
+
 Above the grid, next to the search, the list chooses **All models**, **Trees and bushes** or
 **Other models**. The **proxy** button shows or hides models in folders named `proxy` (in any
 case), and those folders in the tree. They hold the small parts that buildings and vehicles place

@@ -9,7 +9,7 @@ use crate::theme;
 use dz_core::library::{in_folder, parent_folder, LibraryItem, BUILT_IN, GENERATORS_ROOT, LINK_LIBRARY, PREFABS_ROOT, PRESETS_ROOT};
 use dz_core::world::{find_surface, ModMode, ModShape, SurfaceLayer};
 use eframe::egui::{self, pos2, vec2, Color32, Rect, Stroke};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -922,12 +922,28 @@ fn hides_proxy(app: &App, source: &Source) -> bool {
     app.settings.library_hide_proxy && !matches!(source, Source::Drive(p) if dz_core::assets::is_proxy_folder(p))
 }
 
+/// Most models a search of the drive shows.
+const MOST_FOUND: usize = 3000;
+
+/// The models of the drive that fit a search, best first: those in the open folder `folder`,
+/// then those elsewhere. Among equal fits, the models already on the map come first.
+fn search_drive(app: &App, folder: &str, filter: &dz_core::find::TextFilter, model_ok: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let prefix = if folder.is_empty() { String::new() } else { format!("{folder}\\") };
+    let used: HashSet<&str> = app.doc.as_ref().map(|d| d.world.objects.models.iter().map(|m| m.path.as_str()).collect()).unwrap_or_default();
+    let mut found: Vec<(bool, u32, bool, &str)> = app.assets.assets.iter().filter_map(|a| {
+        let rank = filter.rank(&a.path)?;
+        model_ok(&a.path).then(|| (!a.path.starts_with(&prefix), rank, !used.contains(a.path.as_str()), a.path.as_str()))
+    }).collect();
+    found.sort_unstable();
+    found.into_iter().take(MOST_FOUND).map(|f| f.3.to_string()).collect()
+}
+
 /// What lies in a source, folders first.
 fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
     let mut out = Vec::new();
     let assets = &app.assets;
-    let search = app.filter.trim().to_ascii_lowercase();
-    let searching = search.len() >= 2;
+    let searching = app.filter.trim().chars().count() >= 2;
+    let filter = dz_core::find::TextFilter::new(&app.filter);
     let hide_proxy = hides_proxy(app, source);
     let model_ok = |path: &str| -> bool {
         if hide_proxy && dz_core::assets::in_proxy_folder(path) {
@@ -940,12 +956,11 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
             _ => true,
         }
     };
-    let named = |n: &str| !searching || n.to_ascii_lowercase().contains(&search);
+    let named = |n: &str| !searching || filter.fits(n);
     match source {
         Source::Drive(p) => {
             if searching {
-                let prefix = if p.is_empty() { String::new() } else { format!("{p}\\") };
-                out.extend(assets.assets.iter().filter(|a| a.path.starts_with(&prefix) && a.path.contains(&search) && model_ok(&a.path)).take(3000).map(|a| Item::Asset(Pick::Model(a.path.clone()))));
+                out.extend(search_drive(app, p, &filter, &model_ok).into_iter().map(|m| Item::Asset(Pick::Model(m))));
             } else {
                 out.extend(tree.children.get(p).into_iter().flatten().filter(|c| !hide_proxy || !dz_core::assets::is_proxy_folder(c)).map(|c| Item::Folder(Source::Drive(c.clone()))));
                 out.extend(assets.by_folder.get(p).into_iter().flatten().map(|&i| &assets.assets[i as usize]).filter(|a| model_ok(&a.path)).map(|a| Item::Asset(Pick::Model(a.path.clone()))));
@@ -1773,7 +1788,8 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                 {
                     app.settings.library_hide_proxy = !hide;
                 }
-                let search = ui.add(egui::TextEdit::singleline(&mut app.filter).hint_text(format!("{} {}", crate::icons::MAGNIFYING_GLASS, tf("Search in {0}...", &[&source.label()]))).desired_width((ui.available_width() * 0.35).clamp(70.0, 200.0)).min_size(vec2(0.0, H)).vertical_align(egui::Align::Center));
+                let search = ui.add(egui::TextEdit::singleline(&mut app.filter).hint_text(format!("{} {}", crate::icons::MAGNIFYING_GLASS, tf("Search in {0}...", &[&source.label()]))).desired_width((ui.available_width() * 0.35).clamp(70.0, 200.0)).min_size(vec2(0.0, H)).vertical_align(egui::Align::Center))
+                    .on_hover_text(t("Words in any order. A word after a minus leaves out, a comma stands between alternatives: pine big, oak -dead. Everyday words in any language also find the names of the game: tree, sosna, Kiefer. On the drive, the open folder comes first, then the other folders."));
                 if std::mem::take(&mut app.focus_search) { search.request_focus(); }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
@@ -1824,6 +1840,18 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
             app.browser.drive_cache = Some(DriveItemsCache { key, items: Arc::new(built), picks: Arc::new(built_picks) });
         }
         let cache = app.browser.drive_cache.as_ref().unwrap();
+        // How many of the models found are in the open folder, and how many elsewhere.
+        if app.filter.trim().chars().count() >= 2 {
+            let prefix = if folder.is_empty() { String::new() } else { format!("{folder}\\") };
+            let here = cache.picks.iter().filter(|p| matches!(p, Pick::Model(m) if m.starts_with(&prefix))).count();
+            let more = if cache.picks.len() >= MOST_FOUND { "+" } else { "" };
+            let text = if folder.is_empty() {
+                tf("{0} models found", &[&format!("{}{more}", cache.picks.len())])
+            } else {
+                tf("{0} in this folder, then {1} in other folders", &[&here.to_string(), &format!("{}{more}", cache.picks.len() - here)])
+            };
+            ui.weak(text);
+        }
         (Arc::clone(&cache.items), Arc::clone(&cache.picks))
     } else {
         let built = items_of(app, &source, &tree);
