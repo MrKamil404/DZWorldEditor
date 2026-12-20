@@ -78,7 +78,10 @@ with several models each object takes one of them.
 * **At random** turns, sizes, moves and raises each object by an amount of its own, within the limits
   you set.
 * **The same for all** gives them all the same yaw, scale or height over the ground.
-* **A random part** keeps only some percent of them selected, or deletes that part.
+* **A part** keeps only some of them selected, or deletes that part. **At random** takes a percent
+  of them. **Every N-th** takes one object of every N along the line they stand in, so it works on a
+  fence or a row of lamps along a curved road too. **Start at** chooses which object of each group is
+  taken. To give every third lamp another model, keep every third selected, then use **Replace model**.
 
 ## Find objects
 

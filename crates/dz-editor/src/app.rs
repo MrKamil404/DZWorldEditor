@@ -468,6 +468,7 @@ pub struct OutlinerCache {
     pub layer_counts: Vec<usize>,
 }
 
+#[derive(Clone)]
 pub enum LayerAction {
     New,
     Active(u16),
@@ -2076,6 +2077,14 @@ impl App {
         } else {
             PathBuf::from(&self.settings.backup_folder).join(dir.file_name().unwrap_or_default())
         })
+    }
+
+    /// Opens the folder of the backups of the open project in Explorer.
+    pub fn open_backups_folder(&self) {
+        if let Some(root) = self.backup_root() {
+            let _ = std::fs::create_dir_all(&root);
+            self.open_folder(&root);
+        }
     }
 
     /// Copies the project in the background, so that work can go on meanwhile.

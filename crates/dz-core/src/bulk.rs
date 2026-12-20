@@ -78,10 +78,69 @@ pub fn random_part(ids: &[u32], share: f32, rng: &mut impl Rng) -> Vec<u32> {
     rand::seq::index::sample(rng, ids.len(), n).into_iter().map(|i| ids[i]).collect()
 }
 
+/// The objects in the order they stand along a line: from the one farthest from the middle
+/// (an end of a fence or a row of lamps), each time on to the nearest one not yet taken. So a
+/// curved row keeps its order, which the numbers of the objects do not. Very large selections
+/// are ordered along their longest side instead, which costs far less.
+pub fn along_line(points: &[(u32, f32, f32)]) -> Vec<u32> {
+    let n = points.len();
+    if n < 3 {
+        return points.iter().map(|p| p.0).collect();
+    }
+    let (cx, cz) = points.iter().fold((0.0f64, 0.0f64), |(x, z), p| (x + p.1 as f64, z + p.2 as f64));
+    let (cx, cz) = ((cx / n as f64) as f32, (cz / n as f64) as f32);
+    let d2 = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).powi(2) + (a.1 - b.1).powi(2);
+    if n > 20_000 {
+        let (min_x, max_x) = points.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+        let (min_z, max_z) = points.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.2), b.max(p.2)));
+        let by_x = max_x - min_x >= max_z - min_z;
+        let mut v = points.to_vec();
+        v.sort_by(|a, b| if by_x { a.1.total_cmp(&b.1) } else { a.2.total_cmp(&b.2) });
+        return v.into_iter().map(|p| p.0).collect();
+    }
+    let mut left: Vec<(u32, f32, f32)> = points.to_vec();
+    let start = (0..n).max_by(|&a, &b| d2((left[a].1, left[a].2), (cx, cz)).total_cmp(&d2((left[b].1, left[b].2), (cx, cz)))).unwrap_or(0);
+    let mut at = left.swap_remove(start);
+    let mut out = Vec::with_capacity(n);
+    out.push(at.0);
+    while !left.is_empty() {
+        let next = (0..left.len()).min_by(|&a, &b| d2((left[a].1, left[a].2), (at.1, at.2)).total_cmp(&d2((left[b].1, left[b].2), (at.1, at.2)))).unwrap_or(0);
+        at = left.swap_remove(next);
+        out.push(at.0);
+    }
+    out
+}
+
+/// Every `n`-th of the objects along their line, starting with the one at `start` (counted
+/// from 0, below `n`). With `n` 3 and `start` 1 that is the 2nd, 5th, 8th and so on.
+pub fn every_nth(points: &[(u32, f32, f32)], n: usize, start: usize) -> Vec<u32> {
+    let n = n.max(1);
+    along_line(points).into_iter().skip(start % n).step_by(n).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rand::SeedableRng;
+
+    #[test]
+    fn every_nth_follows_a_curved_row() {
+        // A half circle of 30 objects whose numbers are shuffled.
+        let mut points: Vec<(u32, f32, f32)> = (0..30u32).map(|i| {
+            let a = i as f32 / 29.0 * std::f32::consts::PI;
+            (i, 100.0 * a.cos(), 100.0 * a.sin())
+        }).collect();
+        points.reverse();
+        points.swap(3, 17);
+        points.swap(8, 25);
+        let order = along_line(&points);
+        assert!(order == (0..30).collect::<Vec<_>>() || order == (0..30).rev().collect::<Vec<_>>(), "{order:?}");
+        let mut third = every_nth(&points, 3, 1);
+        third.sort();
+        assert!(third == vec![1, 4, 7, 10, 13, 16, 19, 22, 25, 28] || third == vec![2, 5, 8, 11, 14, 17, 20, 23, 26, 29], "{third:?}");
+        assert_eq!(every_nth(&points, 1, 0).len(), 30);
+        assert!(every_nth(&[], 3, 0).is_empty());
+    }
 
     fn object() -> Obj {
         Obj { x: 100.0, z: 2.0, elevation: 0.0, yaw: 350.0, pitch: 0.0, roll: 0.0, scale: 2.0, model: 0, flags: 0 }
