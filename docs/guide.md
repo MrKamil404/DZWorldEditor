@@ -41,7 +41,10 @@ need DayZ Tools and the `P:\` work drive.
   The arrow beside an object layer lists its objects: click one to select it, double-click to move
   the camera to it, and right-click for the rest (hide it on the server, move it to another layer,
   delete it).
-* **Content Browser**, **Output Log** and **Build** under the view.
+* **Content Browser**, **Output Log** and **Build** under the view. The Content Browser holds the
+  models of the work drive, the generators, presets and prefabs. Its search takes words in any order
+  and everyday words in any language of the editor (`tree`, `sosna`), and looks through the whole
+  drive; see [Generators and the Content Browser](generators.md) and its [Search](generators.md#search).
 * **Status bar**: the position, height, slope and surface under the pointer, the map and the number
   of objects, and what the renderer draws.
 
