@@ -109,6 +109,13 @@ enum LayerObjectAction {
     Reveal(String),
 }
 
+/// A list inside the outliner: as tall as its rows, up to `max`. A scroll area inside another
+/// takes only the room left down to the bottom of the panel, so a list opened near the bottom
+/// showed three rows; this one keeps its height and the outliner scrolls instead.
+fn outliner_list(id: impl std::hash::Hash, rows_height: f32, max: f32) -> egui::ScrollArea {
+    egui::ScrollArea::vertical().id_salt(id).max_height(max).min_scrolled_height(rows_height.min(max)).auto_shrink([false, true])
+}
+
 /// The objects of an opened object layer, under it in the outliner: a list that draws only the
 /// rows in sight, so a layer of the game with many thousands of objects stays quick.
 fn layer_object_list(app: &App, ui: &mut egui::Ui, layer: u16, action: &mut Option<LayerObjectAction>) {
@@ -123,7 +130,8 @@ fn layer_object_list(app: &App, ui: &mut egui::Ui, layer: u16, action: &mut Opti
     // Layers a listed object can move to: the project's own, not this one.
     let targets: Vec<(u16, &str)> = w.object_layers.iter().enumerate().filter(|(i, t)| *i as u16 != layer && !t.deleted && !t.game).map(|(i, t)| (i as u16, t.name.as_str())).collect();
     const ROW_H: f32 = 22.0;
-    egui::ScrollArea::vertical().id_salt(("layer_objects", layer)).max_height(ROW_H * 12.0).auto_shrink([false, true]).show_rows(ui, ROW_H, ids.len(), |ui, rows| {
+    let stride = ROW_H + ui.spacing().item_spacing.y;
+    outliner_list(("layer_objects", layer), ids.len() as f32 * stride, stride * 16.0).show_rows(ui, ROW_H, ids.len(), |ui, rows| {
         for &id in &ids[rows] {
             let Some(o) = w.objects.get(id) else { continue };
             let path = w.objects.model_path(o);
@@ -3494,7 +3502,8 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                 }
                 if let Some((_, list)) = open_shapes.iter().find(|(l, _)| l == i) {
                     ui.indent(("shapes", *i), |ui| {
-                        egui::ScrollArea::vertical().id_salt(("shape_list", *i)).max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
+                        let rows = list.len() as f32 * (22.0 + ui.spacing().item_spacing.y);
+                        outliner_list(("shape_list", *i), rows, 360.0).show(ui, |ui| {
                             for (s, kind, custom_name, n, links) in list {
                                 let kind_label = match kind { dz_core::shapes::ShapeKind::Point => t("Point"), dz_core::shapes::ShapeKind::Polyline => t("Polyline"), dz_core::shapes::ShapeKind::Polygon => t("Polygon") };
                                 let shown_name = if custom_name.is_empty() { kind_label.clone() } else { custom_name.clone() };
