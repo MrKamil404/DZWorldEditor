@@ -215,11 +215,16 @@ pub struct Bulk {
     set: SetAll,
     /// Percent of the selection.
     part: f32,
+    /// Every n-th object along the line instead of a random part.
+    every: bool,
+    /// Every how many objects, and which of them comes first (from 0).
+    every_n: u32,
+    every_start: u32,
 }
 
 impl Default for Bulk {
     fn default() -> Self {
-        Self { random: Default::default(), set: Default::default(), part: 30.0 }
+        Self { random: Default::default(), set: Default::default(), part: 30.0, every: false, every_n: 3, every_start: 0 }
     }
 }
 
@@ -253,8 +258,23 @@ pub fn bulk_section(app: &mut App, ui: &mut egui::Ui) {
             let any = !b.set.is_empty();
             ui.add_enabled_ui(any, |ui| set = wide(ui, icons::CHECK, t("Apply to all")).clicked());
         });
-        subsection(ui, &t("A random part"), true, |ui| {
-            row(ui, &t("How many"), |ui| { ui.add(ValueField::new(&mut b.part, 1.0..=99.0).step_by(1.0).suffix(" %")); });
+        subsection(ui, &t("A part"), true, |ui| {
+            row(ui, &t("Which"), |ui| {
+                theme::segmented(ui, &mut b.every, &[
+                    (false, t("At random"), String::new()),
+                    (true, t("Every N-th"), t("Every N-th object along the line they stand in, as along a fence or a row of lamps.")),
+                ]);
+            });
+            if b.every {
+                row(ui, &t("Every"), |ui| { ui.add(ValueField::new(&mut b.every_n, 2..=100).step_by(1.0)); });
+                let last = b.every_n.saturating_sub(1);
+                b.every_start = b.every_start.min(last);
+                row(ui, &t("Start at"), |ui| {
+                    ui.add(ValueField::new(&mut b.every_start, 0..=last).step_by(1.0)).on_hover_text(t("Which object of each group is taken: 0 is the first, from the end of the line."));
+                });
+            } else {
+                row(ui, &t("How many"), |ui| { ui.add(ValueField::new(&mut b.part, 1.0..=99.0).step_by(1.0).suffix(" %")); });
+            }
             theme::button_columns(ui, 2, |c| {
                 let w = c[0].available_width();
                 if c[0].add(egui::Button::new(icons::with(icons::SELECTION, &t("Keep selected"))).min_size(vec2(w, 24.0))).on_hover_text(t("Only this part of the objects stays selected.")).clicked() { part = Some(false); }
@@ -267,7 +287,14 @@ pub fn bulk_section(app: &mut App, ui: &mut egui::Ui) {
         let set = app.bulk.set;
         app.change_selection(t("Change together"), |o, w| set.apply(o, &w.height));
     }
-    if let Some(delete) = part { take_part(app, delete); }
+    if let Some(delete) = part {
+        if app.bulk.every {
+            let (n, start) = (app.bulk.every_n as usize, app.bulk.every_start as usize);
+            take_every(app, n, start, delete);
+        } else {
+            take_part(app, delete);
+        }
+    }
 }
 
 fn wide(ui: &mut egui::Ui, icon: &str, name: String) -> egui::Response {
@@ -293,6 +320,20 @@ pub fn randomize_selection(app: &mut App) {
 fn take_part(app: &mut App, delete: bool) {
     let all: Vec<u32> = app.selection.iter().copied().collect();
     let part = dz_core::bulk::random_part(&all, app.bulk.part / 100.0, &mut rand::thread_rng());
+    keep_or_delete(app, part, delete);
+}
+
+/// Keeps every `n`-th selected object along their line selected, or deletes those and keeps the
+/// rest. A model can then be put in place of the ones kept, with Replace model.
+pub fn take_every(app: &mut App, n: usize, start: usize, delete: bool) {
+    let Some(doc) = &app.doc else { return };
+    let objects = &doc.world.objects;
+    let points: Vec<(u32, f32, f32)> = app.selection.iter().filter_map(|&id| objects.get(id).map(|o| (id, o.x, o.z))).collect();
+    let part = dz_core::bulk::every_nth(&points, n, start);
+    keep_or_delete(app, part, delete);
+}
+
+fn keep_or_delete(app: &mut App, part: Vec<u32>, delete: bool) {
     if !delete {
         app.pick_objects(part, Pick::Replace);
         return;

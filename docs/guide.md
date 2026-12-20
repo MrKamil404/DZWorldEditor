@@ -261,6 +261,16 @@ the menus and the keyboard, with their keys. It also finds recent projects, key 
 positions, and the models on the map. The arrow keys choose, Enter runs, Esc closes. With nothing
 typed, the commands you used last are on top; those that cannot run now are grey.
 
+Type the name of something in the project to work with it:
+
+* an **object layer**: hide or show it, edit only it, select its objects, or move the selection to it;
+* a **surface**: paint with it;
+* a **forest preset**: plant trees with it;
+* a **saved view**: take the camera there.
+
+Type a number, such as `every 3`, to take one object of every 3 of the selection along their line:
+keep those selected, delete them, or give them the model chosen in the Content Browser.
+
 **Find objects** (Ctrl+Shift+F) selects many objects at once; see [Objects](objects.md#find-objects).
 
 The colours of the editor are in **Settings > Display**. **Theme** is *Dark* (the default),

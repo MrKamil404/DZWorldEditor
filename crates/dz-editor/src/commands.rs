@@ -1,9 +1,11 @@
 //! The list of all commands (F1): a field to type in and everything that fits it. It holds what
 //! the keyboard and the menus do, recent projects, places of the map (as Go to) and the models
 //! on the map, which it selects. A command with a key runs through the same code as its key.
-use crate::app::{App, Dialog, Pick};
+//! What is typed also finds the object layers, the surfaces to paint with, the forest presets and
+//! the saved views of the project, and "every 3" takes one object in three of the selection.
+use crate::app::{App, Dialog, LayerAction, Mode, Pick};
 use crate::exporting::{self, Part};
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::icons;
 use crate::keys::Action;
 use crate::theme;
@@ -28,6 +30,7 @@ fn always(_: &App) -> bool { true }
 fn project(app: &App) -> bool { app.doc.is_some() }
 fn idle(app: &App) -> bool { app.doc.is_some() && app.task.is_none() }
 fn selected(app: &App) -> bool { !app.selection.is_empty() && app.whole.is_none() }
+fn saved(app: &App) -> bool { app.doc.as_ref().is_some_and(|d| d.dir.is_some()) }
 
 /// What a project can import into itself; the Import menu shows the same list.
 pub const IMPORTS: &[Command] = &[
@@ -51,7 +54,10 @@ pub const MENUS: &[Command] = &[
     command("File", icons::GLOBE_HEMISPHERE_EAST, "New project from a real place...", always, |a| a.dialog = crate::panels::real_place_dialog()),
     command("File", icons::SLIDERS_HORIZONTAL, "Project settings...", project, |a| a.dialog = Dialog::ProjectSettings),
     command("File", icons::FILE_CODE, "Map config...", project, |a| a.dialog = Dialog::MapConfig),
-    command("File", icons::FOLDER_OPEN, "Open project folder", |a| a.doc.as_ref().is_some_and(|d| d.dir.is_some()), |a| a.open_project_folder()),
+    command("File", icons::FOLDER_OPEN, "Open project folder", saved, |a| a.open_project_folder()),
+    command("File", icons::FLOPPY_DISK, "Back up now", |a| saved(a) && a.backup_job.is_none(), |a| a.start_backup(true)),
+    command("File", icons::FOLDER_OPEN, "Open backups folder", saved, |a| a.open_backups_folder()),
+    command("File", icons::SIGN_OUT, "Exit", always, |a| a.ctx.send_viewport_cmd(egui::ViewportCommand::Close)),
     command("Import", icons::DOWNLOAD_SIMPLE, "Terrain Builder or built map folder...", always, |a| a.import_folder()),
     command("Import", icons::DOWNLOAD_SIMPLE, "WRP world...", always, |a| a.import_wrp()),
     command("Export", icons::EXPORT, "All files...", project, |a| exporting::open(a, None)),
@@ -72,6 +78,7 @@ pub const MENUS: &[Command] = &[
     command("Selection", icons::ARROWS_IN, "Reset scale", selected, |a| a.reset_selection_scale()),
     command("Selection", icons::PACKAGE, "Create prefab", selected, |a| { a.create_prefab(); }),
     command("Selection", icons::SHUFFLE, "Randomize", selected, crate::find_ui::randomize_selection),
+    command("Shapes", icons::WAVES, "Find water courses", idle, |a| a.find_water_courses()),
     command("View", icons::RULER, "Measure", project, |a| a.measure = crate::app::Measure { active: !a.measure.active, points: Vec::new() }),
     command("View", icons::CORNERS_OUT, "Full screen", project, |a| {
         let (ctx, on) = (a.ctx.clone(), !a.fullscreen);
@@ -88,6 +95,8 @@ pub const MENUS: &[Command] = &[
     }),
     command("View", icons::SUN, "Shadows", project, |a| a.show_shadows = !a.show_shadows),
     command("View", icons::DROP, "Water", project, |a| a.show_water = !a.show_water),
+    command("View", icons::BOOKMARK_SIMPLE, "Keep this view", project, crate::panels::keep_view),
+    command("View", icons::TRASH, "Clear thumbnail cache", always, |a| a.clear_thumbnail_cache()),
     command("Help", icons::INFO, "About", always, |a| a.dialog = Dialog::About),
 ];
 
@@ -135,6 +144,23 @@ enum Run {
     Place(dz_core::goto::Spot),
     Model(u32),
     Find,
+    Layer(LayerAction),
+    /// Paint with this surface layer.
+    Paint(usize),
+    /// Plant trees of this forest preset.
+    Forest(String),
+    /// Go to this saved view.
+    View(usize),
+    /// One object of every `n` of the selection along their line: kept selected, deleted, or
+    /// given the model chosen in the Content Browser.
+    Every { n: usize, then: Every },
+}
+
+#[derive(Clone, Copy)]
+enum Every {
+    Select,
+    Delete,
+    Replace,
 }
 
 struct Entry {
@@ -168,6 +194,85 @@ fn rank(words: &[String], name: &str, all: &str) -> Option<u8> {
     let Some(first) = words.first() else { return Some(0) };
     let starts_a_word = || name.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(first));
     Some(if name.starts_with(&words.join(" ")) { 0 } else if starts_a_word() { 1 } else { 2 })
+}
+
+/// Whether every word is in the name, in the language of the interface or in English.
+fn fits(words: &[String], texts: &[&str]) -> bool {
+    let all = texts.join(" ").to_lowercase();
+    !words.is_empty() && words.iter().all(|w| all.contains(w.as_str()))
+}
+
+/// What the list offers for each object layer; `{0}` is its name.
+const LAYER_COMMANDS: [&str; 5] = ["Hide layer {0}", "Show layer {0}", "Edit only layer {0}", "Select the objects of layer {0}", "Move the selection to layer {0}"];
+
+/// The object layers, the surfaces to paint with, the forest presets and the saved views whose
+/// names fit the words.
+fn project_entries(app: &App, d: &crate::app::Doc, words: &[String], out: &mut Vec<Entry>) {
+    let w = &d.world;
+    let any = !app.selection.is_empty();
+    for (i, l) in w.object_layers.iter().enumerate().filter(|(_, l)| !l.deleted) {
+        let i = i as u16;
+        let [hide, show, solo, select, move_to] = LAYER_COMMANDS;
+        let visible = if l.visible { (hide, icons::EYE_SLASH) } else { (show, icons::EYE) };
+        let items = [
+            (visible.0, visible.1, true, LayerAction::Visible(i)),
+            (solo, icons::PENCIL_SIMPLE, true, LayerAction::Solo(i)),
+            (select, icons::SELECTION, true, LayerAction::Select(i)),
+            (move_to, icons::ARROW_RIGHT, any, LayerAction::MoveSelection(i)),
+        ];
+        for (name, icon, can, action) in items {
+            let shown = tf(name, &[&l.name]);
+            if fits(words, &[&shown, name, "Layer", &t("Layer")]) {
+                out.push(Entry { can, ..Entry::new(icon, t("Layer"), shown, Run::Layer(action)) });
+            }
+        }
+    }
+    let paint = app.mode_enabled(Mode::Paint);
+    for (i, l) in w.layers.iter().enumerate() {
+        if fits(words, &[&l.name, "Paint", &t("Paint")]) {
+            out.push(Entry { can: paint, ..Entry::new(icons::PAINT_BRUSH, t("Paint"), l.name.clone(), Run::Paint(i)) });
+        }
+    }
+    let forest = app.mode_enabled(Mode::Forest);
+    let own: Vec<String> = app.library.forest_presets.iter().map(|p| p.name.clone()).collect();
+    let presets = own.iter().cloned().chain(dz_core::gen::forest_preset_names().into_iter().filter(|n| !own.contains(n)));
+    for name in presets {
+        if fits(words, &[&name, "Forest", &t("Forest")]) {
+            out.push(Entry { can: forest, ..Entry::new(icons::TREE, t("Forest"), name.clone(), Run::Forest(name)) });
+        }
+    }
+    for (i, v) in w.meta.views.iter().enumerate() {
+        if fits(words, &[&v.name, "View", &t("View"), "Saved views", &t("Saved views")]) {
+            out.push(Entry::new(icons::BOOKMARK_SIMPLE, t("Saved views"), v.name.clone(), Run::View(i)));
+        }
+    }
+}
+
+/// "every 3" (or a number with words of these commands) offers to take one object of every 3
+/// of the selection.
+fn every_entries(app: &App, words: &[String], out: &mut Vec<Entry>) {
+    let Some(n) = words.iter().find_map(|w| w.parse::<usize>().ok()).filter(|n| (2..=100).contains(n)) else { return };
+    let rest: Vec<String> = words.iter().filter(|w| w.parse::<usize>().is_err()).cloned().collect();
+    let can = !app.selection.is_empty() && app.whole.is_none();
+    let models = crate::panels::chosen_models(app);
+    let model = match models.len() {
+        0 => None,
+        1 => Some(models[0].rsplit('\\').next().unwrap_or(&models[0]).trim_end_matches(".p3d").to_string()),
+        k => Some(tf("{0} models", &[&k.to_string()])),
+    };
+    let count = n.to_string();
+    let mut items = vec![
+        (icons::SELECTION, "Select 1 of every {0} objects", tf("Select 1 of every {0} objects", &[&count]), can, Every::Select),
+        (icons::TRASH, "Delete 1 of every {0} objects", tf("Delete 1 of every {0} objects", &[&count]), can, Every::Delete),
+    ];
+    if let Some(m) = &model {
+        items.push((icons::SWAP, "Replace 1 of every {0} objects with {1}", tf("Replace 1 of every {0} objects with {1}", &[&count, m]), can, Every::Replace));
+    }
+    for (icon, english, name, can, then) in items {
+        if rest.is_empty() || fits(&rest, &[&name, english, "every", &t("every")]) {
+            out.push(Entry { can, ..Entry::new(icon, t("Selection"), name, Run::Every { n, then }) });
+        }
+    }
 }
 
 /// What fits the text, best first.
@@ -211,6 +316,8 @@ fn entries(app: &mut App) -> Vec<Entry> {
     for f in dz_core::goto::find(&d.world, &text) {
         out.push(Entry::new(icons::CROSSHAIR, t("Go to"), crate::goto::describe(&f), Run::Place(f.spot)));
     }
+    every_entries(app, &words, &mut out);
+    project_entries(app, d, &words, &mut out);
     out.push(Entry::new(icons::BINOCULARS, t("Find objects"), text.clone(), Run::Find));
     // Shorter texts would fit nearly every model.
     if text.chars().count() >= 3 {
@@ -312,6 +419,29 @@ fn start(app: &mut App, e: Entry) {
             let text = app.palette.text.trim().to_string();
             crate::find_ui::open(app, Some(text));
         }
+        Run::Layer(action) => app.layer_action(action),
+        Run::Paint(i) => {
+            app.mode = Mode::Paint;
+            app.paint.layer = i;
+        }
+        Run::Forest(name) => {
+            app.mode = Mode::Forest;
+            crate::library_ui::use_forest(app, &name);
+        }
+        Run::View(i) => {
+            if let Some(v) = app.doc.as_ref().and_then(|d| d.world.meta.views.get(i)).cloned() {
+                crate::panels::go_to_view(app, &v);
+            }
+        }
+        Run::Every { n, then } => match then {
+            Every::Select => crate::find_ui::take_every(app, n, 0, false),
+            Every::Delete => crate::find_ui::take_every(app, n, 0, true),
+            Every::Replace => {
+                let models = crate::panels::chosen_models(app);
+                crate::find_ui::take_every(app, n, 0, false);
+                app.replace_selection(&models);
+            }
+        },
     }
 }
 
@@ -327,7 +457,7 @@ pub fn run_first(app: &mut App, text: &str) {
 /// Every name the list shows, for the check of the translations.
 #[cfg(test)]
 pub fn names() -> impl Iterator<Item = &'static str> {
-    MENUS.iter().chain(IMPORTS).flat_map(|c| [c.group, c.name]).chain(Action::ALL.into_iter().flat_map(|a| [a.group(), a.name()]))
+    MENUS.iter().chain(IMPORTS).flat_map(|c| [c.group, c.name]).chain(Action::ALL.into_iter().flat_map(|a| [a.group(), a.name()])).chain(LAYER_COMMANDS)
 }
 
 #[cfg(test)]

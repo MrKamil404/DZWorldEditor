@@ -1,4 +1,84 @@
 {
+ "A part": {
+  "de": "Ein Teil",
+  "pl": "Część",
+  "ru": "Часть"
+ },
+ "Which": {
+  "de": "Welche",
+  "pl": "Które",
+  "ru": "Какие"
+ },
+ "Every N-th": {
+  "de": "Jedes N-te",
+  "pl": "Co N-ty",
+  "ru": "Каждый N-й"
+ },
+ "Every N-th object along the line they stand in, as along a fence or a row of lamps.": {
+  "de": "Jedes N-te Objekt entlang der Linie, in der sie stehen, etwa entlang eines Zauns oder einer Lampenreihe.",
+  "pl": "Co N-ty obiekt wzdłuż linii, w której stoją, np. wzdłuż płotu albo rzędu latarni.",
+  "ru": "Каждый N-й объект вдоль линии, в которой они стоят, например вдоль забора или ряда фонарей."
+ },
+ "Every": {
+  "de": "Alle",
+  "pl": "Co",
+  "ru": "Каждый"
+ },
+ "Start at": {
+  "de": "Beginnen bei",
+  "pl": "Zacznij od",
+  "ru": "Начать с"
+ },
+ "Which object of each group is taken: 0 is the first, from the end of the line.": {
+  "de": "Welches Objekt jeder Gruppe genommen wird: 0 ist das erste, vom Ende der Linie aus.",
+  "pl": "Który obiekt z każdej grupy jest brany: 0 to pierwszy, licząc od końca linii.",
+  "ru": "Какой объект из каждой группы берётся: 0 — первый, считая от конца линии."
+ },
+ "every": {
+  "de": "alle",
+  "pl": "co",
+  "ru": "каждый"
+ },
+ "Select 1 of every {0} objects": {
+  "de": "1 von je {0} Objekten auswählen",
+  "pl": "Zaznacz 1 z każdych {0} obiektów",
+  "ru": "Выделить 1 из каждых {0} объектов"
+ },
+ "Delete 1 of every {0} objects": {
+  "de": "1 von je {0} Objekten löschen",
+  "pl": "Usuń 1 z każdych {0} obiektów",
+  "ru": "Удалить 1 из каждых {0} объектов"
+ },
+ "Replace 1 of every {0} objects with {1}": {
+  "de": "1 von je {0} Objekten durch {1} ersetzen",
+  "pl": "Podmień 1 z każdych {0} obiektów na {1}",
+  "ru": "Заменить 1 из каждых {0} объектов на {1}"
+ },
+ "Hide layer {0}": {
+  "de": "Ebene {0} ausblenden",
+  "pl": "Ukryj warstwę {0}",
+  "ru": "Скрыть слой {0}"
+ },
+ "Show layer {0}": {
+  "de": "Ebene {0} einblenden",
+  "pl": "Pokaż warstwę {0}",
+  "ru": "Показать слой {0}"
+ },
+ "Edit only layer {0}": {
+  "de": "Nur Ebene {0} bearbeiten",
+  "pl": "Edytuj tylko warstwę {0}",
+  "ru": "Редактировать только слой {0}"
+ },
+ "Select the objects of layer {0}": {
+  "de": "Objekte der Ebene {0} auswählen",
+  "pl": "Zaznacz obiekty warstwy {0}",
+  "ru": "Выделить объекты слоя {0}"
+ },
+ "Move the selection to layer {0}": {
+  "de": "Auswahl in Ebene {0} verschieben",
+  "pl": "Przenieś zaznaczenie do warstwy {0}",
+  "ru": "Переместить выделение в слой {0}"
+ },
  "#name is the server name, #tmin the minutes left to the shutdown. Times are in minutes.": {
   "de": "#name ist der Servername, #tmin die Minuten bis zum Herunterfahren. Zeiten in Minuten.",
   "pl": "#name to nazwa serwera, #tmin minuty do wyłączenia. Czasy są w minutach.",
@@ -18283,11 +18363,6 @@
   "de": "Ein Generator",
   "pl": "Generator",
   "ru": "Генератор"
- },
- "A random part": {
-  "de": "Ein zufälliger Teil",
-  "pl": "Losowa część",
-  "ru": "Случайная часть"
  },
  "Adds these objects to the selection.": {
   "de": "Fügt diese Objekte zur Auswahl hinzu.",

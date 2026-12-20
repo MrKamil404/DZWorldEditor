@@ -2145,17 +2145,30 @@ fn forest_mode(app: &mut App, ui: &mut egui::Ui) {
     shortcuts(ui, |ui| brush_hints(app, ui, Some("Remove trees"), false, true, false));
 }
 
+/// Keeps where the camera is as a saved view of the project.
+pub(crate) fn keep_view(app: &mut App) {
+    if let Some(d) = app.doc.as_mut() {
+        let n = d.world.meta.views.len() + 1;
+        let c = &app.camera;
+        d.world.meta.views.push(dz_core::world::SavedView { name: tf("View {0}", &[&n.to_string()]), pos: c.pos, yaw: c.yaw, pitch: c.pitch });
+        d.history.revision += 1;
+    }
+}
+
+/// Takes the camera back to a saved view.
+pub(crate) fn go_to_view(app: &mut App, view: &dz_core::world::SavedView) {
+    app.camera.pos = view.pos;
+    app.camera.yaw = view.yaw;
+    app.camera.pitch = view.pitch;
+    app.top_center = [view.pos[0], view.pos[2]];
+}
+
 /// Places of the camera kept in the project, to go back to.
 fn saved_views_menu(app: &mut App, ui: &mut egui::Ui) {
     ui.add_enabled_ui(app.doc.is_some(), |ui| ui.menu_button(icons::with(icons::BOOKMARKS, &t("Saved views")), |ui| {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         if ui.button(icons::with(icons::BOOKMARK_SIMPLE, &t("Keep this view"))).clicked() {
-            if let Some(d) = app.doc.as_mut() {
-                let n = d.world.meta.views.len() + 1;
-                let c = &app.camera;
-                d.world.meta.views.push(dz_core::world::SavedView { name: tf("View {0}", &[&n.to_string()]), pos: c.pos, yaw: c.yaw, pitch: c.pitch });
-                d.history.revision += 1;
-            }
+            keep_view(app);
             ui.close_menu();
         }
         let views = app.doc.as_ref().map(|d| d.world.meta.views.clone()).unwrap_or_default();
@@ -2164,10 +2177,7 @@ fn saved_views_menu(app: &mut App, ui: &mut egui::Ui) {
         for (k, view) in views.iter().enumerate() {
             ui.horizontal(|ui| {
                 if ui.button(&view.name).clicked() {
-                    app.camera.pos = view.pos;
-                    app.camera.yaw = view.yaw;
-                    app.camera.pitch = view.pitch;
-                    app.top_center = [view.pos[0], view.pos[2]];
+                    go_to_view(app, view);
                     ui.close_menu();
                 }
                 if ui.small_button(icons::TRASH).on_hover_text(t("Delete")).clicked() { remove = Some(k); }
@@ -3982,6 +3992,13 @@ fn map_summary(app: &App, ui: &mut egui::Ui) {
 
 /// Putting another model in place of the selected objects: dropped here from the Content
 /// Browser, or the one chosen there. Where they stand, how they turn and their size stay.
+/// The model or models chosen in the Content Browser, or else the one the Place tool places.
+pub(crate) fn chosen_models(app: &App) -> Vec<String> {
+    let mut chosen: Vec<String> = app.browser.selected.iter().filter_map(|p| if let crate::asset_browser::Pick::Model(m) = p { Some(m.clone()) } else { None }).collect();
+    if chosen.is_empty() { chosen.extend(app.place.model.clone()); }
+    chosen
+}
+
 fn replace_section(app: &mut App, ui: &mut egui::Ui) {
     // A whole road or generator is changed through its own settings, not model by model.
     if app.whole.is_some() {
@@ -3992,9 +4009,7 @@ fn replace_section(app: &mut App, ui: &mut egui::Ui) {
         about(ui, &t("Puts another model in place of the selected objects; where they stand, how they are turned and their size stay."));
         let (_, dropped) = theme::model_drop_box(ui, vec2(ui.available_width(), 44.0), &tf("Drop a model here to replace {0} objects", &[&n.to_string()]), &t("Drop to replace"));
         let dropped: Vec<String> = dropped.iter().map(|m| (**m).clone()).collect();
-        // The model or models chosen in the Content Browser.
-        let mut chosen: Vec<String> = app.browser.selected.iter().filter_map(|p| if let crate::asset_browser::Pick::Model(m) = p { Some(m.clone()) } else { None }).collect();
-        if chosen.is_empty() { chosen.extend(app.place.model.clone()); }
+        let chosen = chosen_models(app);
         let label = match chosen.len() {
             0 => t("Choose a model in the Content Browser"),
             1 => tf("Use {0}", &[chosen[0].rsplit('\\').next().unwrap_or(&chosen[0]).trim_end_matches(".p3d")]),
@@ -5676,10 +5691,7 @@ fn settings_backups(app: &mut App, ui: &mut egui::Ui) {
                 app.start_backup(true);
             }
             if ui.add_enabled(saved, egui::Button::new(icons::with(icons::FOLDER_OPEN, &t("Open backups folder"))).min_size(egui::vec2(0.0, 24.0))).clicked() {
-                if let Some(root) = app.backup_root() {
-                    let _ = std::fs::create_dir_all(&root);
-                    app.open_folder(&root);
-                }
+                app.open_backups_folder();
             }
         });
         ui.add_space(4.0);
