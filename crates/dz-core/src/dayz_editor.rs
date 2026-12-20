@@ -15,6 +15,12 @@
 //!   would sink 2.3 m into the ground if its origin were written. `[yaw, pitch, roll]` are in
 //!   degrees where `yaw` matches editor yaw while `pitch` and `roll` have opposite sign to
 //!   `crate::objects::rotation`.
+//! - An object named by its P3D path (no class) is made with `CreateStaticObjectUsingP3D`, both by
+//!   the Object Spawner and by the DayZ Editor Loader, straight from the file. That function takes
+//!   the place of the origin of the P3D, not the centre, and its angles in **radians**. The DayZ
+//!   Editor (Scripts.pbo of the DayZ-Editor mod) does the same: on save it takes the bounding
+//!   centre off `Position` and turns `Orientation` into radians for every `Type` with `.p3d` in it,
+//!   and on load it does the reverse. [`is_p3d_name`] tells these objects apart.
 //! - A mission places object files in two ways: `cfggameplay.json` lists Object Spawner files in
 //!   `WorldsData.objectSpawnersArr` (paths in the mission folder; the game puts `$mission:` in
 //!   front), and the DayZ Editor Loader mod reads every `.dze` in the mission's `EditorFiles`
@@ -350,6 +356,34 @@ pub fn export_name(model_path: &str, format: DayzObjectFormat, classes: Option<&
     proxy_class(model_path)
 }
 
+/// Whether a name in a DayZ Editor or Object Spawner file is a P3D path. The game makes such
+/// objects with `CreateStaticObjectUsingP3D`: the file has the origin of the model and the angles
+/// in radians (see the module notes).
+pub fn is_p3d_name(name: &str) -> bool {
+    name.to_ascii_lowercase().contains(".p3d")
+}
+
+/// An object of a file as the editor has it: [`from_dayz_transform`] with the angles in radians
+/// and the origin for objects named by their P3D path.
+fn from_file(name: &str, pos: [f32; 3], ypr: [f32; 3], scale: f32, model: u32, w: &World, center: [f32; 3]) -> Obj {
+    if is_p3d_name(name) {
+        from_dayz_transform(pos, ypr.map(f32::to_degrees), scale, model, w, [0.0; 3])
+    } else {
+        from_dayz_transform(pos, ypr, scale, model, w, center)
+    }
+}
+
+/// The place and angles a file has for an object exported as `name`: [`to_dayz_transform`], in
+/// radians and with the origin for P3D paths.
+fn to_file(name: &str, o: &Obj, w: &World, center: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    if is_p3d_name(name) {
+        let (pos, ypr) = to_dayz_transform(o, w, [0.0; 3]);
+        (pos, ypr.map(f32::to_radians))
+    } else {
+        to_dayz_transform(o, w, center)
+    }
+}
+
 /// Converts DayZ `[x, y, z]` and `[yaw, pitch, roll]` into an editor `Obj`.
 /// `center` is the centre of the model (`ModelInfo::center`): the game gives the place of that.
 pub fn from_dayz_transform(pos: [f32; 3], ypr: [f32; 3], scale: f32, model: u32, w: &World, center: [f32; 3]) -> Obj {
@@ -387,7 +421,7 @@ pub fn parse_dayz_objects(bytes: &[u8], w: &mut World, db: &ModelDb, assets: &As
             match resolve_model(name, assets, classes) {
                 Some(path) => {
                     let model = w.objects.intern(&path);
-                    out.push(from_dayz_transform(pos, ypr, scale, model, w, db.get(&path).center));
+                    out.push(from_file(name, pos, ypr, scale, model, w, db.get(&path).center));
                 }
                 None => *missing.entry(name.to_string()).or_default() += 1,
             }
@@ -405,7 +439,7 @@ pub fn parse_dayz_objects(bytes: &[u8], w: &mut World, db: &ModelDb, assets: &As
             match resolve_model(name, assets, classes) {
                 Some(path) => {
                     let model = w.objects.intern(&path);
-                    out.push(from_dayz_transform(pos, ypr, scale, model, w, db.get(&path).center));
+                    out.push(from_file(name, pos, ypr, scale, model, w, db.get(&path).center));
                 }
                 None => *missing.entry(name.to_string()).or_default() += 1,
             }
@@ -433,9 +467,10 @@ pub fn write_dayz_objects(
                 .iter()
                 .map(|o| {
                     let path = w.objects.model_path(o);
-                    let (pos, ypr) = to_dayz_transform(o, w, db.get(path).center);
+                    let name = export_name(path, format, classes);
+                    let (pos, ypr) = to_file(&name, o, w, db.get(path).center);
                     SpawnerItem {
-                        name: export_name(path, format, classes),
+                        name,
                         pos,
                         ypr,
                         scale: o.scale,
@@ -469,8 +504,8 @@ fn dze_file(w: &World, db: &ModelDb, objects: &[&Obj], hidden: &[HiddenObject], 
         .iter()
         .map(|o| {
             let path = w.objects.model_path(o);
-            let (position, orientation) = to_dayz_transform(o, w, db.get(path).center);
             let kind = export_name(path, DayzObjectFormat::Dze, classes);
+            let (position, orientation) = to_file(&kind, o, w, db.get(path).center);
             DzeObject { display_name: kind.clone(), kind, position, orientation, scale: o.scale, flags: if persistence { DZE_PERSISTENCE } else { 0 } }
         })
         .collect();
@@ -749,7 +784,8 @@ mod tests {
             string(b, kind);
             string(b, kind);
             vector(b, pos);
-            vector(b, [30.0, 2.0, -1.0]);
+            // Radians: the DayZ Editor writes those for objects named by their P3D path.
+            vector(b, [30f32.to_radians(), 2f32.to_radians(), -1f32.to_radians()]);
             float(b, 1.5);
             int(b, 16);
             if version < 8 {
@@ -948,5 +984,48 @@ mod tests {
         assert_eq!(back_dze.len(), 1);
         assert!((back_dze[0].elevation - 1.5).abs() < 1e-4);
         assert!((back_dze[0].pitch - 10.0).abs() < 1e-4 && (back_dze[0].roll - (-5.0)).abs() < 1e-4);
+    }
+
+    /// Objects named by their P3D path go to `CreateStaticObjectUsingP3D`, which takes radians and
+    /// the origin of the model: the DayZ Editor saves them so (a power plant saved on Chernarus had
+    /// its buildings turned by 0.47 instead of 27 degrees).
+    #[test]
+    fn p3d_objects_have_radians_and_the_origin() {
+        let mut w = World::new(WorldMeta::new("TestMap", 64, 8.0), 15.0);
+        let assets = AssetIndex::default();
+        let db = ModelDb::new(std::env::temp_dir().join("dzwe-no-models"));
+        let path = r"dz\structures\industrial\garages\garage_office.p3d";
+        let rock = r"dz\rocks\stone2.p3d";
+        for p in [path, rock] {
+            db.know(p, crate::model_info::ModelInfo { known: true, center: [0.6, 3.5, -1.0], ..Default::default() });
+        }
+        let ground = w.height.sample(100.0, 200.0) - w.meta.sea_level;
+        // As the DayZ Editor wrote it: 27 degrees, at the origin of the model.
+        let dze = format!(
+            r#"{{"MapName": "TestMap", "EditorObjects": [
+                {{"Type": "{}", "Position": [100, {ground}, 200], "Orientation": [0.471238898, 0, 0], "Scale": 1, "Flags": 0}}
+            ]}}"#,
+            path.replace('\\', "\\\\")
+        );
+        let (back, missing) = parse_dayz_objects(dze.as_bytes(), &mut w, &db, &assets, None).unwrap();
+        assert!(missing.is_empty(), "{missing:?}");
+        assert!((back[0].yaw - 27.0).abs() < 1e-3, "{}", back[0].yaw);
+        assert!((back[0].x - 100.0).abs() < 1e-3 && (back[0].z - 200.0).abs() < 1e-3 && back[0].elevation.abs() < 1e-3, "{:?}", back[0]);
+        // And written back the same way, in both formats (the Object Spawner takes P3D paths of
+        // plants and rocks only).
+        for (format, model) in [(DayzObjectFormat::Dze, path), (DayzObjectFormat::ObjectSpawnerJson, rock)] {
+            let o = Obj { pitch: 5.0, model: w.objects.intern(model), ..back[0] };
+            let text = write_dayz_objects(&w, &db, &[&o], format, false, None).unwrap();
+            let v: Value = serde_json::from_str(&text).unwrap();
+            let (pos, ypr) = match format {
+                DayzObjectFormat::Dze => (&v["EditorObjects"][0]["Position"], &v["EditorObjects"][0]["Orientation"]),
+                DayzObjectFormat::ObjectSpawnerJson => (&v["Objects"][0]["pos"], &v["Objects"][0]["ypr"]),
+            };
+            let f = |v: &Value, i: usize| v[i].as_f64().unwrap() as f32;
+            assert!((f(ypr, 0) - 27f32.to_radians()).abs() < 1e-5 && (f(ypr, 1) + 5f32.to_radians()).abs() < 1e-5, "{text}");
+            assert!((f(pos, 0) - 100.0).abs() < 1e-3 && (f(pos, 1) - ground).abs() < 1e-3, "{text}");
+            let (again, _) = parse_dayz_objects(text.as_bytes(), &mut w, &db, &assets, None).unwrap();
+            assert!((again[0].yaw - 27.0).abs() < 1e-3 && (again[0].pitch - 5.0).abs() < 1e-3, "{:?}", again[0]);
+        }
     }
 }
