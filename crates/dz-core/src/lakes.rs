@@ -1,0 +1,309 @@
+//! Lakes in the hollows of the ground: the Lakes generator finds the closed hollows of the map,
+//! the places water has no way out of, and fills them with water up to a share of the height
+//! where they would spill over.
+//!
+//! * The hollows come from [`crate::analysis::drained_to`]: the ground filled up so that water
+//!   runs off everywhere. Where the filled ground is higher than the ground, water would stand:
+//!   the difference is its depth, and the cells next to each other with water make one hollow.
+//! * A hollow spills over where it is lowest on its rim: that is its spill point, and its level
+//!   when full is the filled height there.
+//! * The water stands at `fill` of the way from the bottom of the hollow to that level, so the
+//!   shore keeps off the rim. A lower level can split a hollow in parts: each big enough part is
+//!   a lake of its own.
+//! * Hollows too small, too shallow, too large, at the sea, or with roads in the water are left.
+//! * The water, bed, shore, stones and reeds are those of a lake of the Pond generator (the same
+//!   models, packed by Build in `generated_ponds`). The lakes are kept on the generator
+//!   (`GeneratorInstance::ponds`), so Biomes keeps its trees out of them and paints their shores,
+//!   and their models are made again when missing. Islands stay under the water mesh: the ground
+//!   rises above the water there, so they show as islands, but Biomes keeps them bare.
+//! * The realistic terrain generator fills every hollow unless told to keep lakes, so on its
+//!   land there is nothing to find without that.
+
+use crate::pond_shore::PondShore;
+use crate::ponds::PondStyle;
+use crate::terrain::Heightmap;
+use anyhow::Result;
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+
+/// The Lakes generator.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct LakeGen {
+    /// The look of the water.
+    pub style: PondStyle,
+    /// The smallest lake, in hectares.
+    pub min_ha: f32,
+    /// The largest hollow filled, in hectares.
+    pub max_ha: f32,
+    /// The least depth of a hollow, in metres.
+    pub min_depth: f32,
+    /// How full the hollows are, 0 to 1: 1 is up to where they would spill over.
+    pub fill: f32,
+    /// Added to the height of the water, in metres.
+    pub offset: f32,
+    /// The most lakes made, the largest first.
+    pub most: u32,
+    /// Metres kept between the water and roads.
+    pub road_gap: f32,
+    /// The ground under the water and on its shore, and the stones and reeds along it.
+    pub shore: PondShore,
+}
+
+impl Default for LakeGen {
+    fn default() -> Self {
+        Self { style: PondStyle::default(), min_ha: 0.2, max_ha: 300.0, min_depth: 1.0, fill: 0.9, offset: 0.0, most: 100, road_gap: 6.0, shore: PondShore::default() }
+    }
+}
+
+/// A lake found in a hollow.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lake {
+    /// Its shore, an anticlockwise ring in metres.
+    pub points: Vec<[f32; 2]>,
+    /// The height of its water.
+    pub level: f32,
+    /// Where its hollow spills over, and the height there.
+    pub spill: [f32; 2],
+    pub spill_level: f32,
+    /// The deepest water, in metres.
+    pub depth: f32,
+    pub hectares: f32,
+}
+
+/// The cells of `cells` (row by row, `cols` wide) that touch, as lists of cell indices.
+fn groups(cells: &[bool], cols: usize) -> Vec<Vec<usize>> {
+    let rows = cells.len() / cols.max(1);
+    let mut seen = vec![false; cells.len()];
+    let mut out = Vec::new();
+    let mut stack = Vec::new();
+    for start in 0..cells.len() {
+        if !cells[start] || seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        stack.push(start);
+        let mut group = Vec::new();
+        while let Some(c) = stack.pop() {
+            group.push(c);
+            let (i, j) = (c % cols, c / cols);
+            let mut visit = |n: usize| {
+                if cells[n] && !seen[n] {
+                    seen[n] = true;
+                    stack.push(n);
+                }
+            };
+            if i > 0 { visit(c - 1); }
+            if i + 1 < cols { visit(c + 1); }
+            if j > 0 { visit(c - cols); }
+            if j + 1 < rows { visit(c + cols); }
+        }
+        out.push(group);
+    }
+    out
+}
+
+/// The lakes `g` makes in the hollows of `h`, the largest first. Hollows at or under `sea` + 1 m
+/// are the sea's. `inside` says whether a place is in the area the generator works on, and
+/// `roads` are the lines of the roads, which stay dry.
+pub fn find(h: &Heightmap, sea: f32, g: &LakeGen, inside: &(dyn Fn(f32, f32) -> bool + Sync), roads: &[Vec<[f32; 2]>], job: &crate::Job) -> Vec<Lake> {
+    let (cols, rows, cell) = (h.cols, h.rows, h.cell);
+    if cols < 3 || rows < 3 {
+        return Vec::new();
+    }
+    job.stage("Finding the hollows");
+    let filled = crate::analysis::drained_to(h, sea, None);
+    let wet: Vec<bool> = (0..cols * rows).map(|c| filled.data[c] - h.data[c] > 0.05 && h.data[c] >= sea).collect();
+    let hollows = groups(&wet, cols);
+    let size = (cols - 1) as f32 * cell;
+    let keep_out = crate::gen::KeepOut { roads: roads.to_vec(), road_margin: g.road_gap.max(0.0), ..Default::default() };
+    let (side, blocked) = keep_out.raster(size);
+    let dry = |x: f32, z: f32| {
+        let (i, j) = ((x / 2.0).round().max(0.0) as usize, (z / 2.0).round().max(0.0) as usize);
+        !blocked.get(j.min(side - 1) * side + i.min(side - 1)).copied().unwrap_or(false)
+    };
+    let ha = |n: usize| n as f32 * cell * cell / 10_000.0;
+    let point = |c: usize| [(c % cols) as f32 * cell, (c / cols) as f32 * cell];
+    job.stage("Filling the hollows");
+    let mut lakes: Vec<Lake> = hollows
+        .par_iter()
+        .filter(|cells| ha(cells.len()) >= g.min_ha && ha(cells.len()) <= g.max_ha)
+        .flat_map_iter(|cells| {
+            let bottom = cells.iter().map(|&c| h.data[c]).fold(f32::MAX, f32::min);
+            let lowest = *cells.iter().min_by(|a, b| h.data[**a].total_cmp(&h.data[**b])).unwrap();
+            let full = cells.iter().map(|&c| filled.data[c]).fold(f32::MIN, f32::max);
+            let mut parts = Vec::new();
+            let at = point(lowest);
+            if full - bottom < g.min_depth || full <= sea + 1.0 || !inside(at[0], at[1]) {
+                return parts.into_iter();
+            }
+            // Where it spills over: the lowest ground round it.
+            let around = cells.iter().flat_map(|&c| {
+                let (i, j) = ((c % cols) as i64, (c / cols) as i64);
+                [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)].into_iter().map(move |(di, dj)| (i + di, j + dj))
+            });
+            let spill = around
+                .filter(|&(i, j)| i >= 0 && j >= 0 && (i as usize) < cols && (j as usize) < rows)
+                .map(|(i, j)| j as usize * cols + i as usize)
+                .filter(|&n| !wet[n])
+                .min_by(|a, b| h.data[*a].total_cmp(&h.data[*b]))
+                .unwrap_or(lowest);
+            let spill_level = h.data[spill].max(bottom);
+            let level = (bottom + g.fill.clamp(0.0, 1.0) * (spill_level - bottom) + g.offset).min(spill_level);
+            // The cells under the water, on a grid round the hollow.
+            let (mut i0, mut j0, mut i1, mut j1) = (usize::MAX, usize::MAX, 0, 0);
+            for &c in cells {
+                let (i, j) = (c % cols, c / cols);
+                (i0, j0, i1, j1) = (i0.min(i), j0.min(j), i1.max(i), j1.max(j));
+            }
+            let (i0, j0) = (i0.saturating_sub(1), j0.saturating_sub(1));
+            let (w, hh) = ((i1 + 2).min(cols) - i0, (j1 + 2).min(rows) - j0);
+            let mut under = vec![false; w * hh];
+            for &c in cells {
+                let (i, j) = (c % cols, c / cols);
+                if h.data[c] < level {
+                    under[(j - j0) * w + (i - i0)] = true;
+                }
+            }
+            for part in groups(&under, w) {
+                if ha(part.len()) < g.min_ha {
+                    continue;
+                }
+                let global = |k: usize| (j0 + k / w) * cols + i0 + k % w;
+                if !part.iter().all(|&k| { let p = point(global(k)); dry(p[0], p[1]) }) {
+                    continue;
+                }
+                let mut mine = vec![false; w * hh];
+                for &k in &part {
+                    mine[k] = true;
+                }
+                let Some(ring) = crate::ponds::outline(&mine, w, hh, cell) else { continue };
+                let points = ring.into_iter().map(|p| [p[0] + i0 as f32 * cell, p[1] + j0 as f32 * cell]).collect();
+                let deepest = part.iter().map(|&k| level - h.data[global(k)]).fold(0.0, f32::max);
+                parts.push(Lake { points, level, spill: point(spill), spill_level, depth: deepest, hectares: ha(part.len()) });
+            }
+            parts.into_iter()
+        })
+        .collect();
+    lakes.sort_by(|a, b| b.hectares.total_cmp(&a.hectares).then(a.spill[0].total_cmp(&b.spill[0])).then(a.spill[1].total_cmp(&b.spill[1])));
+    lakes.truncate(g.most as usize);
+    lakes
+}
+
+/// What the Lakes generator makes.
+pub struct Made {
+    /// The water and the stones and reeds of the shores.
+    pub objects: Vec<crate::objects::Obj>,
+    /// The mask with the beds and shores painted, when they are painted.
+    pub mask: Option<Vec<u8>>,
+    pub lakes: Vec<Lake>,
+}
+
+/// The shape of a lake, for the pond code.
+pub fn shape(lake: &Lake) -> crate::shapes::MapShape {
+    crate::shapes::MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: crate::shapes::ShapeKind::Polygon, points: lake.points.clone(), attributes: Vec::new() }
+}
+
+/// Makes the water of `lakes` as lakes of the Pond generator, written under `root`, with their
+/// beds and shores (`shore` is `g.shore` with its presets resolved). `ground` says whether the
+/// mask may change (a map of the game keeps its own).
+pub fn run(w: &mut crate::world::World, root: Option<&std::path::Path>, lakes: Vec<Lake>, g: &LakeGen, shore: &PondShore, ground: bool) -> Result<Made> {
+    let shapes: Vec<crate::shapes::MapShape> = lakes.iter().map(shape).collect();
+    let levels: Vec<f32> = lakes.iter().map(|l| l.level).collect();
+    let mut objects = Vec::new();
+    for (rel, mut obj) in crate::ponds::generate(&w.meta.map_id, root, &shapes, &levels, g.style)? {
+        obj.model = w.objects.intern(&crate::objects::ObjectStore::normalize_path(&rel));
+        objects.push(obj);
+    }
+    let shore = PondShore { paint: shore.paint && ground, ..shore.clone() };
+    let ponds: Vec<(&crate::shapes::MapShape, PondStyle)> = shapes.iter().map(|s| (s, g.style)).collect();
+    let (mask, stones) = crate::pond_shore::make(w, &ponds, &shore)?;
+    objects.extend(stones);
+    Ok(Made { objects, mask: ground.then_some(mask), lakes })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 200 × 200 cells of 2 m, a slope down to the south with bowls dug in it at `bowls`
+    /// (centre, radius, depth).
+    fn ground(bowls: &[([f32; 2], f32, f32)]) -> Heightmap {
+        let mut h = Heightmap::new(200, 200, 2.0, 0.0);
+        for j in 0..200 {
+            for i in 0..200 {
+                let (x, z) = (i as f32 * 2.0, j as f32 * 2.0);
+                let mut v = 20.0 + z / 40.0;
+                for (c, r, d) in bowls {
+                    let k = ((x - c[0]).hypot(z - c[1]) / r).min(1.0);
+                    v -= d * (1.0 - k * k);
+                }
+                h.set(i, j, v);
+            }
+        }
+        h
+    }
+
+    fn everywhere(_: f32, _: f32) -> bool {
+        true
+    }
+
+    #[test]
+    fn a_bowl_holds_a_lake_up_to_a_share_of_its_rim() {
+        let h = ground(&[([200.0, 200.0], 60.0, 8.0)]);
+        let g = LakeGen { fill: 1.0, ..Default::default() };
+        let lakes = find(&h, 0.0, &g, &everywhere, &[], &crate::Job::default());
+        assert_eq!(lakes.len(), 1);
+        let l = &lakes[0];
+        // It spills over on the south side, the lower one, about where the bowl ends.
+        assert!(l.spill[1] < 200.0, "{:?}", l.spill);
+        assert!((l.level - l.spill_level).abs() < 0.01);
+        assert!(crate::shapes::point_in_polygon(&l.points, 200.0, 200.0));
+        assert!(!crate::shapes::point_in_polygon(&l.points, 200.0, 290.0));
+        assert!(l.depth > 6.0 && l.depth < 8.5, "{}", l.depth);
+        // Half full: lower and smaller.
+        let half = find(&h, 0.0, &LakeGen { fill: 0.5, ..Default::default() }, &everywhere, &[], &crate::Job::default());
+        assert_eq!(half.len(), 1);
+        assert!(half[0].level < l.level - 2.0 && half[0].hectares < l.hectares);
+    }
+
+    #[test]
+    fn two_bowls_are_two_lakes_and_small_or_shallow_ones_are_left() {
+        let h = ground(&[([100.0, 200.0], 50.0, 6.0), ([300.0, 200.0], 50.0, 6.0), ([200.0, 330.0], 10.0, 3.0), ([200.0, 80.0], 50.0, 0.5)]);
+        let lakes = find(&h, 0.0, &LakeGen::default(), &everywhere, &[], &crate::Job::default());
+        assert_eq!(lakes.len(), 2, "{:?}", lakes.iter().map(|l| (l.spill, l.hectares)).collect::<Vec<_>>());
+        let mut xs: Vec<f32> = lakes.iter().map(|l| l.points.iter().map(|p| p[0]).sum::<f32>() / l.points.len() as f32).collect();
+        xs.sort_by(f32::total_cmp);
+        assert!((xs[0] - 100.0).abs() < 15.0 && (xs[1] - 300.0).abs() < 15.0, "{xs:?}");
+        // Only the most of them, the largest first.
+        let one = find(&h, 0.0, &LakeGen { most: 1, ..Default::default() }, &everywhere, &[], &crate::Job::default());
+        assert_eq!(one.len(), 1);
+    }
+
+    #[test]
+    fn hollows_at_the_sea_on_roads_or_outside_the_area_stay_dry() {
+        let h = ground(&[([200.0, 200.0], 60.0, 8.0)]);
+        let g = LakeGen::default();
+        let job = crate::Job::default();
+        assert!(find(&h, 30.0, &g, &everywhere, &[], &job).is_empty(), "under the sea");
+        let road = vec![vec![[100.0, 200.0], [300.0, 200.0]]];
+        assert!(find(&h, 0.0, &g, &everywhere, &road, &job).is_empty(), "a road through it");
+        assert!(find(&h, 0.0, &g, &|x, _| x > 300.0, &[], &job).is_empty(), "outside the area");
+    }
+
+    #[test]
+    fn the_lakes_get_water_and_a_shore() {
+        let mut w = crate::world::World::new(crate::world::WorldMeta::new("laketest", 200, 2.0), 0.0);
+        w.base = ground(&[([200.0, 200.0], 60.0, 8.0)]);
+        let dir = tempfile::tempdir().unwrap();
+        let g = LakeGen::default();
+        let lakes = find(&w.base, 0.0, &g, &everywhere, &[], &crate::Job::default());
+        let made = run(&mut w, Some(dir.path()), lakes, &g, &g.shore, true).unwrap();
+        let water: Vec<_> = made.objects.iter().filter(|o| crate::objects::is_water_model(&w.objects.models[o.model as usize].path)).collect();
+        assert_eq!(water.len(), 1);
+        assert!((water[0].elevation - made.lakes[0].level).abs() < 0.01);
+        assert!(made.mask.is_some());
+        assert!(dir.path().join("laketest").join(crate::ponds::FOLDER).join("config.cpp").is_file());
+        assert!(run(&mut w, Some(dir.path()), made.lakes.clone(), &g, &g.shore, false).unwrap().mask.is_none());
+    }
+}
