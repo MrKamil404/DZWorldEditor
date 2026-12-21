@@ -14,7 +14,9 @@ The Content Browser at the bottom holds:
   To share them, right-click an item (or a folder, or the Library) and choose **Export to a file**.
   This makes a `.dzwelib` file. **Import from a file** adds the contents of such a file as new items,
   next to what you already have. A generator takes the object presets it uses along with it.
-* **My folders**: models and presets you collect yourself, and Terrain Builder template libraries.
+* **Project templates** (in the Library): the Terrain Builder template libraries (`.tml`) of the
+  project, one folder each. Drag models onto one to add them to its file.
+* **My folders**: models and presets you collect yourself.
   It also keeps favourites: shortcuts to folders of the work drive, of the library or of the
   built-in groups, and to generators, prefabs, forest presets, roads, biomes and modifiers.
 
@@ -34,9 +36,26 @@ Type a few words in the search field above the grid:
 * The best fits come first: a whole word of the file name, then the start of a word, then a word
   inside another, then only the folder. Among equal fits, models already on the map come first.
 * On the work drive the search looks through the whole drive. Models in the open folder come
-  first, then those in other folders; the line above the grid says how many there are of each.
+  first, then those in the template libraries of the project, then those in other folders; the
+  line above the grid says how many there are of each.
+* **Where to look.** A word with a colon says where to look instead of what. It holds for the
+  whole search, and the line above the grid shows it:
+
+  | Word | Looks |
+  | --- | --- |
+  | `in:plants` | only in folders of the drive whose name starts with `plants`, at any depth (`DZ\plants`, `DZ\plants_bliss`) |
+  | `in:balticrus\structures` | only in this folder, from the top of the drive (`/` works too) |
+  | `in:templates` | only in the template libraries of the project; `in:templates:trees` in those whose name starts with `trees` |
+  | `in:my:Trees` | only in your folder `Trees` and the folders inside it; `in:my` in all your folders |
+  | `-in:dz\gear` | anywhere but there |
+  | `used:` | only models already on the map; `-used:` only those that are not |
+
+  Several `in:` words look in any of their places: `in:plants in:rocks stone`. Without other words
+  a place shows all its models: `in:templates`. This keeps a search short when the work drive holds
+  much more than the map uses.
 
 The same words work in **Find objects** (Ctrl+Shift+F) and in the models of **All commands** (F1).
+In **Find objects**, `in:` words work as well (`in:templates`, `in:my:Trees` and the folders of the drive).
 
 Above the grid, next to the search, the list chooses **All models**, **Trees and bushes** or
 **Other models**. The **proxy** button shows or hides models in folders named `proxy` (in any

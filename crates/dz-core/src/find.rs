@@ -48,7 +48,139 @@ impl ObjectQuery {
 /// comma stands between alternatives. `wreck -boat, barrel` finds wrecks other than boats, and
 /// barrels. An everyday word also finds the names the game uses for it, in any language of the
 /// interface: `pine` and `sosna` find `t_PinusSylvestris` (see [`crate::concepts`]).
-pub struct TextFilter(Vec<(Vec<Term>, Vec<Term>)>);
+///
+/// Words with a colon say where to look instead of what (see [`Scope`]): `in:plants sosna` finds
+/// pines only in the folders whose name starts with `plants`.
+pub struct TextFilter {
+    alts: Vec<(Vec<Term>, Vec<Term>)>,
+    /// Where to look, from the `in:` and `used:` words.
+    pub scope: Scope,
+}
+
+/// Where a search looks, from words with a colon. They hold for the whole text, whatever the
+/// commas between them:
+/// - `in:plants` a folder of the work drive whose name starts with `plants`, at any depth;
+///   `in:dz\plants` a path from the top of the drive,
+/// - `in:templates`, `in:templates:<library>` the Terrain Builder template libraries of the project,
+/// - `in:my:<folder>` a folder of the user in the Content Browser,
+/// - `-in:...` anywhere but there,
+/// - `used:` only models already on the map, `-used:` only those that are not.
+///
+/// Several `in:` words look in any of their places.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Scope {
+    pub inside: Vec<Place>,
+    pub outside: Vec<Place>,
+    pub used: Option<bool>,
+}
+
+/// A place an `in:` word names.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    /// The start of a folder of the work drive, lower case with backslashes.
+    Drive(String),
+    /// The template libraries whose name starts with this, or all of them.
+    Templates(Option<String>),
+    /// The folders of the user whose name, or a part of it, starts with this ("" for all).
+    Mine(String),
+}
+
+impl Place {
+    /// The place `in:<text>` names, `text` in lower case.
+    pub fn parse(text: &str) -> Option<Place> {
+        let text = text.trim_matches('\\');
+        Some(match text.split_once(':') {
+            _ if text == "templates" => Place::Templates(None),
+            _ if text == "my" => Place::Mine(String::new()),
+            Some(("templates", lib)) => Place::Templates(Some(lib.to_string())),
+            Some(("my", folder)) => Place::Mine(folder.replace('\\', "/").trim_matches('/').to_string()),
+            _ if text.is_empty() => return None,
+            _ => Place::Drive(text.to_string()),
+        })
+    }
+}
+
+/// What a search needs to know of the places that are not folders of the work drive.
+#[derive(Clone, Copy, Default)]
+pub struct Places<'a> {
+    /// The template libraries of the project: (name, models).
+    pub templates: &'a [(String, Vec<String>)],
+    /// The folders of the user.
+    pub folders: &'a [crate::library::AssetFolder],
+}
+
+/// A [`Scope`] made ready to test many models.
+pub struct ScopeTest {
+    inside: Vec<PlaceTest>,
+    outside: Vec<PlaceTest>,
+    used: Option<bool>,
+}
+
+enum PlaceTest {
+    Drive(String),
+    Models(HashSet<String>),
+}
+
+/// True when the part of `name` before its last `sep`, or one of its parts when `start` holds
+/// no `sep`, starts with `start`.
+fn folder_starts(name: &str, start: &str, sep: char) -> bool {
+    if start.contains(sep) {
+        name.starts_with(start)
+    } else {
+        name.split(sep).any(|part| part.starts_with(start))
+    }
+}
+
+impl PlaceTest {
+    fn fits(&self, path: &str) -> bool {
+        match self {
+            PlaceTest::Drive(start) => folder_starts(path.rsplit_once('\\').map_or("", |p| p.0), start, '\\'),
+            PlaceTest::Models(models) => models.contains(path),
+        }
+    }
+}
+
+impl Scope {
+    /// Takes a word that says where to look, in lower case; false for any other word.
+    fn take(&mut self, word: &str) -> bool {
+        let (minus, rest) = match word.strip_prefix('-') { Some(r) => (true, r), None => (false, word) };
+        if rest == "used:" {
+            self.used = Some(!minus);
+            return true;
+        }
+        let Some(place) = rest.strip_prefix("in:") else { return false };
+        if let Some(p) = Place::parse(place) {
+            if minus { self.outside.push(p) } else { self.inside.push(p) }
+        }
+        true
+    }
+    /// Looks everywhere.
+    pub fn is_empty(&self) -> bool {
+        self.inside.is_empty() && self.outside.is_empty() && self.used.is_none()
+    }
+    /// True when it names the template libraries of the project.
+    pub fn in_templates(&self) -> bool {
+        self.inside.iter().any(|p| matches!(p, Place::Templates(_)))
+    }
+    pub fn test(&self, places: &Places) -> ScopeTest {
+        let test = |p: &Place| match p {
+            Place::Drive(start) => PlaceTest::Drive(start.clone()),
+            Place::Templates(lib) => PlaceTest::Models(places.templates.iter().filter(|(name, _)| lib.as_ref().is_none_or(|l| name.to_lowercase().starts_with(l.as_str()))).flat_map(|(_, m)| m.iter().map(|m| m.to_lowercase())).collect()),
+            Place::Mine(folder) => PlaceTest::Models(places.folders.iter().filter(|f| folder.is_empty() || folder_starts(&f.name.to_lowercase(), folder, '/')).flat_map(|f| f.models.iter().map(|m| m.to_lowercase())).collect()),
+        };
+        ScopeTest { inside: self.inside.iter().map(test).collect(), outside: self.outside.iter().map(test).collect(), used: self.used }
+    }
+}
+
+impl ScopeTest {
+    /// True when a model, by its path in lower case, lies where the search looks; `used` when it
+    /// is on the map.
+    pub fn fits(&self, path: &str, used: bool) -> bool {
+        (self.inside.is_empty() || self.inside.iter().any(|p| p.fits(path)))
+            && !self.outside.iter().any(|p| p.fits(path))
+            && self.used.is_none_or(|u| u == used)
+    }
+}
 
 /// A typed word and what else it may be found as.
 struct Term {
@@ -100,31 +232,34 @@ impl Term {
 impl TextFilter {
     pub fn new(text: &str) -> Self {
         let text = text.to_lowercase().replace('/', "\\");
-        Self(text.split(',').filter_map(|part| {
-            let (without, with): (Vec<&str>, Vec<&str>) = part.split_whitespace().partition(|w| w.starts_with('-'));
+        let mut scope = Scope::default();
+        let alts = text.split(',').filter_map(|part| {
+            let words: Vec<&str> = part.split_whitespace().filter(|w| !scope.take(w)).collect();
+            let (without, with): (Vec<&str>, Vec<&str>) = words.into_iter().partition(|w| w.starts_with('-'));
             let without: Vec<Term> = without.iter().map(|w| &w[1..]).filter(|w| !w.is_empty()).map(Term::new).collect();
             (!with.is_empty() || !without.is_empty()).then(|| (with.iter().map(|w| Term::new(w)).collect(), without))
-        }).collect())
+        }).collect();
+        Self { alts, scope }
     }
-    /// Nothing was typed.
+    /// No words to look for were typed (there may be a [`Scope`]).
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.alts.is_empty()
     }
     pub fn fits(&self, text: &str) -> bool {
-        if self.0.is_empty() {
+        if self.alts.is_empty() {
             return true;
         }
         let text = text.to_lowercase();
-        self.0.iter().any(|(with, without)| with.iter().all(|w| w.found(&text)) && !without.iter().any(|w| w.found(&text)))
+        self.alts.iter().any(|(with, without)| with.iter().all(|w| w.found(&text)) && !without.iter().any(|w| w.found(&text)))
     }
     /// How well a path or name fits, lower first, or `None` when it does not fit. Each word
     /// counts by where it is found (see `Term::rank`); the best of the alternatives counts.
     pub fn rank(&self, text: &str) -> Option<u32> {
-        if self.0.is_empty() {
+        if self.alts.is_empty() {
             return Some(0);
         }
         let text = text.to_lowercase();
-        self.0.iter().filter(|(_, without)| !without.iter().any(|w| w.found(&text))).filter_map(|(with, _)| {
+        self.alts.iter().filter(|(_, without)| !without.iter().any(|w| w.found(&text))).filter_map(|(with, _)| {
             with.iter().map(|w| w.rank(&text)).sum::<Option<u32>>()
         }).min()
     }
@@ -136,10 +271,11 @@ pub fn tilt(o: &Obj) -> f32 {
 }
 
 /// The objects that fit the query, inside one of the outlines `areas` when there are any.
-/// `maps` hold what the conditions on the ground need.
-pub fn find(w: &World, q: &ObjectQuery, areas: Option<&[Vec<[f32; 2]>]>, db: &ModelDb, maps: &TerrainMaps) -> Vec<u32> {
+/// `maps` hold what the conditions on the ground need, `places` the places `in:` words may name.
+pub fn find(w: &World, q: &ObjectQuery, areas: Option<&[Vec<[f32; 2]>]>, db: &ModelDb, maps: &TerrainMaps, places: &Places) -> Vec<u32> {
     let text = TextFilter::new(&q.text);
-    let models: Vec<bool> = w.objects.models.iter().map(|m| text.fits(&m.path)).collect();
+    let scope = text.scope.test(places);
+    let models: Vec<bool> = w.objects.models.iter().map(|m| text.fits(&m.path) && scope.fits(&m.path.to_lowercase(), true)).collect();
     // The bottom of each model, read only when it is asked for.
     let infos: Vec<_> = if q.over_ground.is_some() { w.objects.models.par_iter().zip(&models).map(|(m, fits)| if *fits { db.get(&m.path) } else { Default::default() }).collect() } else { Vec::new() };
     let roads: HashSet<u32> = w.routes.iter().flat_map(|r| r.objects.iter().copied()).collect();
@@ -227,7 +363,7 @@ mod tests {
         w.objects.insert(Obj { x, z, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: 0 })
     }
     fn look(w: &World, q: ObjectQuery) -> Vec<u32> {
-        find(w, &q, None, &ModelDb::new("missing"), &TerrainMaps::default())
+        find(w, &q, None, &ModelDb::new("missing"), &TerrainMaps::default(), &Places::default())
     }
 
     #[test]
@@ -245,6 +381,52 @@ mod tests {
     }
 
     #[test]
+    fn words_with_a_colon_say_where_to_look() {
+        let f = TextFilter::new("in:plants sosna");
+        assert!(f.fits(r"dz\plants\tree\t_pinussylvestris_1f.p3d"));
+        assert_eq!(f.scope.inside, vec![Place::Drive("plants".into())]);
+        let t = f.scope.test(&Places::default());
+        // A folder at any depth whose name starts with the word, never the file name.
+        assert!(t.fits(r"dz\plants\tree\t_pine.p3d", false));
+        assert!(t.fits(r"dz\plants_bliss\tree\t_pine.p3d", false));
+        assert!(!t.fits(r"dz\structures\plants_pot.p3d", false));
+        // A path with a backslash counts from the top of the drive.
+        let t = TextFilter::new("in:balticrus/str").scope.test(&Places::default());
+        assert!(t.fits(r"balticrus\structures\house.p3d", false));
+        assert!(!t.fits(r"dz\balticrus\structures\house.p3d", false));
+        // Commas do not cut the places off: both folders, and only the word "rock".
+        let f = TextFilter::new("in:plants,in:rocks rock");
+        let t = f.scope.test(&Places::default());
+        assert!(t.fits(r"dz\rocks\rock_a.p3d", false) && t.fits(r"dz\plants\x.p3d", false) && !t.fits(r"dz\gear\x.p3d", false));
+        assert!(f.fits(r"dz\rocks\rock_a.p3d") && !f.fits(r"dz\plants\x.p3d"));
+        // Anywhere but, and on the map or not.
+        let t = TextFilter::new("-in:dz/gear -used:").scope.test(&Places::default());
+        assert!(t.fits(r"dz\plants\x.p3d", false) && !t.fits(r"dz\plants\x.p3d", true) && !t.fits(r"dz\gear\x.p3d", false));
+        assert!(TextFilter::new("used:").scope.test(&Places::default()).fits("a.p3d", true));
+        // Only places: nothing to look for, but a scope.
+        let f = TextFilter::new("in:plants");
+        assert!(f.is_empty() && !f.scope.is_empty());
+    }
+
+    #[test]
+    fn templates_and_folders_of_the_user_are_places_too() {
+        let templates = vec![("Balticrus_Trees".to_string(), vec![r"dz\plants\tree\t_pine.p3d".to_string()]), ("Rocks".to_string(), vec![r"dz\rocks\rock_a.p3d".to_string()])];
+        let folders = vec![crate::library::AssetFolder { name: "Trees/Pines".into(), models: vec![r"DZ\plants\tree\t_Spruce.p3d".into()], presets: Vec::new(), links: Vec::new() }];
+        let places = Places { templates: &templates, folders: &folders };
+        let fits = |text: &str, path: &str| TextFilter::new(text).scope.test(&places).fits(path, false);
+        assert!(fits("in:templates", r"dz\rocks\rock_a.p3d"));
+        assert!(fits("in:templates:baltic", r"dz\plants\tree\t_pine.p3d"));
+        assert!(!fits("in:templates:baltic", r"dz\rocks\rock_a.p3d"));
+        assert!(!fits("in:templates", r"dz\gear\x.p3d"));
+        assert!(fits("in:my:pines", r"dz\plants\tree\t_spruce.p3d"));
+        assert!(fits("in:my:trees", r"dz\plants\tree\t_spruce.p3d"));
+        assert!(fits("in:my", r"dz\plants\tree\t_spruce.p3d"));
+        assert!(!fits("in:my:rocks", r"dz\plants\tree\t_spruce.p3d"));
+        assert!(!fits("-in:templates", r"dz\rocks\rock_a.p3d"));
+        assert!(TextFilter::new("in:templates:rocks").scope.in_templates());
+    }
+
+    #[test]
     fn conditions_are_combined() {
         let mut w = World::new(WorldMeta::new("t", 64, 10.0), 0.0);
         for j in 0..64 { for i in 0..64 { w.base.set(i, j, i as f32 * 10.0); } }
@@ -255,8 +437,8 @@ mod tests {
         assert_eq!(look(&w, ObjectQuery { ground: ground.clone(), ..Default::default() }), vec![high, rock]);
         assert_eq!(look(&w, ObjectQuery { text: "spruce".into(), ground, ..Default::default() }), vec![high]);
         let square = vec![vec![[450.0, 150.0], [550.0, 150.0], [550.0, 250.0], [450.0, 250.0]]];
-        assert_eq!(find(&w, &ObjectQuery::default(), Some(&square), &ModelDb::new("missing"), &TerrainMaps::default()), vec![rock]);
-        assert!(find(&w, &ObjectQuery::default(), Some(&[]), &ModelDb::new("missing"), &TerrainMaps::default()).is_empty());
+        assert_eq!(find(&w, &ObjectQuery::default(), Some(&square), &ModelDb::new("missing"), &TerrainMaps::default(), &Places::default()), vec![rock]);
+        assert!(find(&w, &ObjectQuery::default(), Some(&[]), &ModelDb::new("missing"), &TerrainMaps::default(), &Places::default()).is_empty());
     }
 
     #[test]
@@ -266,7 +448,7 @@ mod tests {
         let marks = Landmarks { roads: vec![vec![[0.0, 100.0], [250.0, 100.0]]], ..Default::default() };
         let maps = TerrainMaps::new(&w, &marks, Needs { roads: true, ..Default::default() }, 20.0);
         let q = ObjectQuery { ground: Conditions { road_dist: Some([0.0, 6.0]), ..Default::default() }, ..Default::default() };
-        assert_eq!(find(&w, &q, None, &ModelDb::new("missing"), &maps), vec![near]);
+        assert_eq!(find(&w, &q, None, &ModelDb::new("missing"), &maps, &Places::default()), vec![near]);
     }
 
     #[test]

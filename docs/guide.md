@@ -44,7 +44,7 @@ need DayZ Tools and the `P:\` work drive.
 * **Content Browser**, **Output Log** and **Build** under the view. The Content Browser holds the
   models of the work drive, the generators, presets and prefabs. Its search takes words in any order
   and everyday words in any language of the editor (`tree`, `sosna`), and looks through the whole
-  drive; see [Generators and the Content Browser](generators.md) and its [Search](generators.md#search).
+  drive, or only where `in:` says (`in:plants`, `in:templates`); see [Generators and the Content Browser](generators.md) and its [Search](generators.md#search).
 * **Status bar**: the position, height, slope and surface under the pointer, the map and the number
   of objects, and what the renderer draws.
 
