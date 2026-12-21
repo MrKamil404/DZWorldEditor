@@ -39,14 +39,14 @@ const BOT_CHORD_H: f64 = 0.34;
 /// Half-length of concrete pier cap along bridge (accommodates twin bearing shoes + margin).
 const PIER_CAP_HALF: f64 = 0.96;
 /// Half-length of structural span end clearance from abutment/pier center.
-const ABUT_GAP: f64 = 0.08;
-const PIER_GAP: f64 = 0.20;
+pub(super) const ABUT_GAP: f64 = 0.08;
+pub(super) const PIER_GAP: f64 = 0.20;
 /// Distance from structural span end to the center of its pin bearing shoe.
-const BEARING_INSET: f64 = 0.26;
+pub(super) const BEARING_INSET: f64 = 0.26;
 /// Vertical height of the visible steel pin/rocker bearing assembly below the cross-beam flange.
-const BEARING_H: f64 = 0.34;
+pub(super) const BEARING_H: f64 = 0.34;
 /// Concrete bearing pedestal height above the main cap / seat surface.
-const PEDESTAL_H: f64 = 0.16;
+pub(super) const PEDESTAL_H: f64 = 0.16;
 
 /// Materials used across the steel truss bridge.
 pub(super) struct Skins {
@@ -156,7 +156,7 @@ fn fwd_at(s: &Site, t: f64) -> V {
 /// `flange_axis` gives the direction across the flanges (width `flange_w`); `depth` spans
 /// perpendicular to both `flange_axis` and `a -> b`.
 #[allow(clippy::too_many_arguments)]
-fn i_beam(
+pub(super) fn i_beam(
     out: &mut Builder,
     t: f64,
     skin: Skin,
@@ -188,7 +188,7 @@ fn i_beam(
 /// `out_axis` points from the open side toward the solid web back; `depth` is perpendicular to
 /// both `out_axis` and `a -> b`.
 #[allow(clippy::too_many_arguments)]
-fn c_channel(
+pub(super) fn c_channel(
     out: &mut Builder,
     t: f64,
     skin: Skin,
@@ -357,7 +357,7 @@ fn twin_channel_chord(
 
 /// Concrete abutments with bridge seat, backwall, approach railing anchor pilasters, flared wing
 /// walls with overhanging coping caps, and deep buried plinth footings.
-fn abutments(out: &mut Builder, s: &Site, supports: &[f64], total_depth: f64, skins: &Skins) {
+pub(super) fn abutments(out: &mut Builder, s: &Site, supports: &[f64], total_depth: f64, skins: &Skins) {
     let length = s.run.length;
     let (a, z) = s.open;
     let whole = a >= length;
@@ -513,7 +513,7 @@ impl PairExt for f64 {
 /// Cutwater-nosed concrete river piers with stepped `concrete_old` riverbed footings, armored steel
 /// prow angles, chamfered shafts with recessed side panels, corbel collars, cantilevered bearing
 /// caps, and subtle downstream inspection ladder rungs (LOD 1.0).
-fn piers(out: &mut Builder, s: &Site, supports: &[f64], total_depth: f64, skins: &Skins) {
+pub(super) fn piers(out: &mut Builder, s: &Site, supports: &[f64], total_depth: f64, skins: &Skins) {
     let Some(inner) = supports.get(1..supports.len().saturating_sub(1)) else { return };
 
     for &t in inner {
@@ -691,9 +691,15 @@ fn deck_fascia(out: &mut Builder, s: &Site, supports: &[f64], f_depth: f64, rail
     }
 
     // 3. Flush steel finger/treadplate expansion joint plates across the roadway at every support.
+    let d_lim = truss_offset(s.half) - BOT_CHORD_W * 0.5;
+    expansion_joints(out, s, supports, d_lim, skins);
+}
+
+/// Flush steel finger/treadplate expansion joint plates across the roadway and curb seam rails at
+/// every support (shared by steel truss, steel plate-girder, and concrete beam bridges).
+pub(super) fn expansion_joints(out: &mut Builder, s: &Site, supports: &[f64], d_lim: f64, skins: &Skins) {
     for &st in supports {
         let fw = fwd_at(s, st);
-        let d_lim = truss_offset(s.half) - BOT_CHORD_W * 0.5;
         let (t0, t1) = (st - 0.22, st + 0.22);
         let q = [
             v_add(s.deck(t0, -d_lim), [0.0, 0.012, 0.0]),
@@ -702,13 +708,11 @@ fn deck_fascia(out: &mut Builder, s: &Site, supports: &[f64], f_depth: f64, rail
             v_add(s.deck(t0, d_lim), [0.0, 0.012, 0.0]),
         ];
         out.face(st, skins.tread, &q, &[[0.0, -d_lim], [0.44, -d_lim], [0.44, d_lim], [0.0, d_lim]], [0.0, 1.0, 0.0], false);
-        // Twin dark steel expansion seam rails flanking the joint plate (`detail: true`).
         for off in [-0.23, 0.0, 0.23] {
             let p_l = v_add(s.deck(st + off, -d_lim), [0.0, 0.016, 0.0]);
             let p_r = v_add(s.deck(st + off, d_lim), [0.0, 0.016, 0.0]);
             obar(out, st, skins.hardware, p_l, p_r, fw, 0.032, 0.012, true, true);
         }
-        // Curb-level extension seam bars right across to the outer fascia (`detail: true`).
         for side in [1.0, -1.0] {
             let d0 = side * d_lim;
             let d1 = side * s.half;
@@ -721,7 +725,7 @@ fn deck_fascia(out: &mut Builder, s: &Site, supports: &[f64], f_depth: f64, rail
 
 /// Deck drainage scupper hoppers and vertical downspouts mounted at exact mid-bays so pipes drop
 /// cleanly clear of the floor cross-beams below.
-fn scuppers(out: &mut Builder, s: &Site, ts: &[f64], f_depth: f64, skins: &Skins) {
+pub(super) fn scuppers(out: &mut Builder, s: &Site, ts: &[f64], f_depth: f64, skins: &Skins) {
     let slab = s.kind.slab;
     for w in ts.windows(2) {
         if w[1] - w[0] < 2.8 {
@@ -734,9 +738,9 @@ fn scuppers(out: &mut Builder, s: &Site, ts: &[f64], f_depth: f64, skins: &Skins
             let p_top = v_add(s.deck(st, side * (s.half + 0.11)), [0.0, -0.05, 0.0]);
             // Collector hopper box projecting beside the steel fascia.
             obox(out, st, skins.hardware, p_top, sd, [0.0, 1.0, 0.0], fw, 0.09, 0.11, 0.15, 0, true);
-            // Vertical downspout hanging below the bottom flange line so its mouth is visible.
+            // Vertical downspout hanging cleanly just below the bottom flange line.
             let pipe_top = v_add(p_top, [0.0, -0.10, 0.0]);
-            let pipe_bot = v_add(p_top, v_add(v_mul(sd, side * 0.05), [0.0, -slab - f_depth - 0.18, 0.0]));
+            let pipe_bot = v_add(p_top, v_add(v_mul(sd, side * 0.05), [0.0, -slab - f_depth - 0.04, 0.0]));
             obar(out, st, skins.hardware, pipe_top, pipe_bot, fw, 0.09, 0.09, false, true);
             // Mounting collar strap bracketing pipe back against the fascia bottom edge.
             let strap_c = v_add(s.deck(st, side * (s.half + 0.09)), [0.0, -slab - 0.12, 0.0]);
@@ -853,6 +857,19 @@ fn floor_system(out: &mut Builder, s: &Site, ts: &[f64], f_depth: f64, is_throug
 /// Fixed pin bearings at span start and slightly taller expansion rocker bearings at span end.
 fn bearings(out: &mut Builder, s: &Site, ts: &[f64], total_depth: f64, skins: &Skins) {
     let truss_d = truss_offset(s.half);
+    bearings_at(out, s, ts, total_depth, &[-truss_d, truss_d], skins);
+}
+
+/// Fixed pin bearings at `ts[0]` and expansion roller bearings at `ts.last()` placed at each
+/// lateral offset in `offsets`. Reused by steel truss and plate-girder bridges.
+pub(super) fn bearings_at(
+    out: &mut Builder,
+    s: &Site,
+    ts: &[f64],
+    total_depth: f64,
+    offsets: &[f64],
+    skins: &Skins,
+) {
     let end_specs = [
         (ts[0] + BEARING_INSET, false),
         (ts[ts.len() - 1] - BEARING_INSET, true),
@@ -861,8 +878,7 @@ fn bearings(out: &mut Builder, s: &Site, ts: &[f64], total_depth: f64, skins: &S
     for (bt, is_expansion) in end_specs {
         let fw = fwd_at(s, bt);
         let sd = side_at(s, bt);
-        for side in [1.0, -1.0] {
-            let d = side * truss_d;
+        for &d in offsets {
             let beam_bot_y = s.deck(bt, d)[1] - total_depth;
             let bearing_bot_y = beam_bot_y - BEARING_H;
             let seat_y = bearing_bot_y - PEDESTAL_H;

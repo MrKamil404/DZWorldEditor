@@ -58,9 +58,9 @@ pub struct Kind {
 }
 
 pub const KINDS: &[Kind] = &[
-    Kind { id: "beams", name: "Beams", material: "concrete", rail: "wall", span: 18.0, bare: false, slab: 0.3, under: 0.8 },
+    Kind { id: "beams", name: "Beams", material: "concrete", rail: "wall", span: 18.0, bare: false, slab: 0.28, under: 0.92 },
     Kind { id: "arches", name: "Arches", material: "stone", rail: "wall", span: 12.0, bare: false, slab: 0.55, under: 0.0 },
-    Kind { id: "girders", name: "Steel girders", material: "steel_bridge", rail: "bars", span: 24.0, bare: false, slab: 0.25, under: 1.0 },
+    Kind { id: "girders", name: "Steel girders", material: "steel_bridge", rail: "bars", span: 24.0, bare: false, slab: 0.25, under: 1.15 },
     Kind { id: "truss", name: "Steel truss", material: "steel_bridge", rail: "bars", span: 32.0, bare: false, slab: 0.25, under: 0.72 },
     Kind { id: "timber", name: "Wooden", material: "timber", rail: "planks", span: 7.0, bare: true, slab: 0.14, under: 0.42 },
 ];
@@ -374,7 +374,12 @@ fn model(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textu
     let walk = b.walk.max(0.0) as f64;
     let half = run.parts.iter().map(|p| lay.edges[p.shape].half).fold(0.0, f64::max) + walk;
     let has_rail = run.parts.iter().any(|p| net.edge(lay.edges[p.shape].edge).is_some_and(|e| super::rail::is_rail(&e.family)));
-    let under = if kind.id == "truss" { super::truss::floor_depth(kind.under, half) } else { kind.under };
+    let under = match kind.id {
+        "truss" => super::truss::floor_depth(kind.under, half),
+        "girders" => super::girders::girder_depth(kind.under, half),
+        "beams" => super::beams::girder_depth(kind.under, half),
+        _ => kind.under,
+    };
     let depth = kind.slab + under;
     let mut site = Site { run, lay, ground, kind, main, plain, half, open: (0.0, 0.0), has_rail };
 
@@ -434,24 +439,27 @@ fn model(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textu
         deck(&mut out, &site, &rows);
     }
     let rail = if b.rail.is_empty() { kind.rail } else { &b.rail };
-    railing(&mut out, &site, rail, planks);
+    railing(&mut out, &site, rail, planks, &supports);
     match kind.id {
         "arches" => {
-            ends(&mut out, &site);
-            arches(&mut out, &site, &supports);
+            let skins = super::arches::Skins::new(&mut out, main);
+            super::arches::build(&mut out, &site, &supports, &skins);
+        }
+        "beams" => {
+            let skins = super::truss::Skins::new(&mut out, main, plain);
+            super::beams::build(&mut out, &site, &supports, &skins);
+        }
+        "girders" => {
+            let skins = super::truss::Skins::new(&mut out, main, plain);
+            super::girders::build(&mut out, &site, &supports, &skins);
         }
         "truss" => {
             let skins = super::truss::Skins::new(&mut out, main, plain);
             super::truss::build(&mut out, &site, &supports, rail, &skins);
         }
-        "timber" => {
+        _ => {
             let skins = super::timber::Skins::new(&mut out, main);
             super::timber::build(&mut out, &site, &supports, rail, b.bare, &skins);
-        }
-        _ => {
-            ends(&mut out, &site);
-            beams(&mut out, &site, &supports);
-            piers(&mut out, &site, &supports);
         }
     }
     out.pieces("road", &map)
@@ -479,17 +487,12 @@ fn supports(s: &Site, b: &Bridge, (a, z): (f64, f64)) -> Vec<f64> {
     out
 }
 
-/// The sides and underside of the deck.
+/// The underside of the deck and its solid collision hulls. Each bridge kind draws its own
+/// custom side fascia, cornice, or spandrel walls.
 fn deck(out: &mut Builder, s: &Site, rows: &[Row]) {
     let ts: Vec<f64> = rows.iter().map(|r| r.t).collect();
     let slab = s.kind.slab;
     let line = |d: f64, over: f64| -> Vec<V> { rows.iter().map(|r| v_add(s.deck(r.t, d * r.whole), [0.0, over, 0.0])).collect() };
-    for side in [1.0, -1.0] {
-        let outwards = |k: usize| { let l = rows[k].left; [side * l[0], 0.0, side * l[1]] };
-        if !matches!(s.kind.id, "arches" | "truss" | "timber") {
-            out.band(s.plain, &ts, &line(side, KERB), &line(side, -slab), 0.0, slab + KERB, outwards, false);
-        }
-    }
     if s.kind.id != "arches" {
         out.band(s.plain, &ts, &line(1.0, -slab), &line(-1.0, -slab), 0.0, 2.0 * rows[0].whole, |_| [0.0, -1.0, 0.0], false);
     }
@@ -508,7 +511,7 @@ fn deck(out: &mut Builder, s: &Site, rows: &[Row]) {
 }
 
 /// The railings on both sides, over the whole bridge.
-fn railing(out: &mut Builder, s: &Site, rail: &str, planks: Skin) {
+fn railing(out: &mut Builder, s: &Site, rail: &str, planks: Skin, supports: &[f64]) {
     let length = s.run.length;
     // Wooden bridges draw their own detailed plank railings with flared entry wings.
     if s.kind.id == "timber" && rail == "planks" {
@@ -537,24 +540,56 @@ fn railing(out: &mut Builder, s: &Site, rail: &str, planks: Skin) {
                     side_box(out, mid, s.main, &c, k[0], open);
                     out.hull(mid, c);
                 }
-                // A capping a little wider than the wall.
+                // A capping a little wider than the wall, plus a low beveled base plinth.
+                let cap_skin = if s.kind.id == "arches" { out.skin(material("limestone", "")) } else { s.plain };
                 for k in ts.windows(2) {
                     let c = |o: f64, t: f64, d: f64| top(t, d, h + o);
-                    let c = [c(0.0, k[0], w + 0.05), c(0.0, k[1], w + 0.05), c(0.0, k[1], -0.05), c(0.0, k[0], -0.05), c(0.1, k[0], w + 0.05), c(0.1, k[1], w + 0.05), c(0.1, k[1], -0.05), c(0.1, k[0], -0.05)];
+                    let c = [c(0.0, k[0], w + 0.06), c(0.0, k[1], w + 0.06), c(0.0, k[1], -0.06), c(0.0, k[0], -0.06), c(0.11, k[0], w + 0.06), c(0.11, k[1], w + 0.06), c(0.11, k[1], -0.06), c(0.11, k[0], -0.06)];
                     let open = if k[0] > from { 1 << 5 } else { 0 } | if k[1] < to { 1 << 3 } else { 0 };
-                    side_box(out, (k[0] + k[1]) * 0.5, s.main, &c, k[0], open);
+                    side_box(out, (k[0] + k[1]) * 0.5, cap_skin, &c, k[0], open);
+                    let b = [top(k[0], w + 0.04, -0.02), top(k[1], w + 0.04, -0.02), top(k[1], -0.02, -0.02), top(k[0], -0.02, -0.02), top(k[0], w + 0.04, 0.14), top(k[1], w + 0.04, 0.14), top(k[1], -0.02, 0.14), top(k[0], -0.02, 0.14)];
+                    side_box(out, (k[0] + k[1]) * 0.5, cap_skin, &b, k[0], open | 1);
                 }
-                // Projecting pilaster posts every ~6 m (and at wall ends) to break up long flat parapets.
-                for &pt in &steps(from, to, 6.0) {
-                    let t0 = (pt - 0.22).max(from);
-                    let t1 = (pt + 0.22).min(to);
-                    if t1 - t0 < 0.12 {
-                        continue;
+                // Projecting pilaster posts: on stone arches align them with the inner piers so
+                // cutwater, pilaster, cornice break and parapet form one vertical column.
+                if s.kind.id == "arches" {
+                    let inner = supports.get(1..supports.len().saturating_sub(1)).unwrap_or(&[]);
+                    for &pt in inner {
+                        let t0 = (pt - 0.48).max(from);
+                        let t1 = (pt + 0.48).min(to);
+                        if t1 - t0 < 0.24 {
+                            continue;
+                        }
+                        let mid = (t0 + t1) * 0.5;
+                        let p = |o: f64, t: f64, d: f64| top(t, d, o);
+                        let body = [p(-0.02, t0, w + 0.06), p(-0.02, t1, w + 0.06), p(-0.02, t1, -0.14), p(-0.02, t0, -0.14), p(h + 0.02, t0, w + 0.06), p(h + 0.02, t1, w + 0.06), p(h + 0.02, t1, -0.14), p(h + 0.02, t0, -0.14)];
+                        side_box(out, mid, s.main, &body, t0, 1 | 2);
+                        let cap = [p(h, t0 - 0.04, w + 0.09), p(h, t1 + 0.04, w + 0.09), p(h, t1 + 0.04, -0.18), p(h, t0 - 0.04, -0.18), p(h + 0.16, t0 - 0.04, w + 0.09), p(h + 0.16, t1 + 0.04, w + 0.09), p(h + 0.16, t1 + 0.04, -0.18), p(h + 0.16, t0 - 0.04, -0.18)];
+                        side_box(out, mid, cap_skin, &cap, t0, 0);
                     }
-                    let mid = (t0 + t1) * 0.5;
-                    let p = |o: f64, t: f64, d: f64| top(t, d, o);
-                    let c = [p(-0.05, t0, w + 0.06), p(-0.05, t1, w + 0.06), p(-0.05, t1, -0.06), p(-0.05, t0, -0.06), p(h + 0.14, t0, w + 0.06), p(h + 0.14, t1, w + 0.06), p(h + 0.14, t1, -0.06), p(h + 0.14, t0, -0.06)];
-                    out.solid(mid, s.plain, &c, 1, true);
+                    for &pt in &[from, to] {
+                        let t0 = (pt - 0.22).max(from);
+                        let t1 = (pt + 0.22).min(to);
+                        if t1 - t0 < 0.12 {
+                            continue;
+                        }
+                        let mid = (t0 + t1) * 0.5;
+                        let p = |o: f64, t: f64, d: f64| top(t, d, o);
+                        let c = [p(-0.05, t0, w + 0.06), p(-0.05, t1, w + 0.06), p(-0.05, t1, -0.06), p(-0.05, t0, -0.06), p(h + 0.15, t0, w + 0.06), p(h + 0.15, t1, w + 0.06), p(h + 0.15, t1, -0.06), p(h + 0.15, t0, -0.06)];
+                        out.solid(mid, cap_skin, &c, 1, true);
+                    }
+                } else {
+                    for &pt in &steps(from, to, 6.0) {
+                        let t0 = (pt - 0.22).max(from);
+                        let t1 = (pt + 0.22).min(to);
+                        if t1 - t0 < 0.12 {
+                            continue;
+                        }
+                        let mid = (t0 + t1) * 0.5;
+                        let p = |o: f64, t: f64, d: f64| top(t, d, o);
+                        let c = [p(-0.05, t0, w + 0.06), p(-0.05, t1, w + 0.06), p(-0.05, t1, -0.06), p(-0.05, t0, -0.06), p(h + 0.15, t0, w + 0.06), p(h + 0.15, t1, w + 0.06), p(h + 0.15, t1, -0.06), p(h + 0.15, t0, -0.06)];
+                        out.solid(mid, cap_skin, &c, 1, true);
+                    }
                 }
             }
             "bars" | "planks" => {
@@ -592,215 +627,6 @@ fn side_box(out: &mut Builder, mid: f64, skin: Skin, c: &[V; 8], t: f64, open: u
         let (w, h) = (super::structure::v_len(v_sub(p[1], p[0])), super::structure::v_len(v_sub(p[3], p[0])));
         let t = if matches!(k, 3 | 5) { 0.0 } else { t };
         out.face(mid, skin, &p, &[[t, 0.0], [t + w, 0.0], [t + w, -h], [t, -h]], v_sub(face, centre), false);
-    }
-}
-
-/// The solid ends: walls down into the ground on both sides, and one across where the deck
-/// goes on over the open.
-fn ends(out: &mut Builder, s: &Site) {
-    let length = s.run.length;
-    let (a, z) = s.open;
-    let whole = a >= length;
-    let ranges = if whole { vec![(0.0, length, false, false)] } else { vec![(0.0, a, false, true), (z, length, true, false)] };
-    let skin = s.plain;
-    for (from, to, wall_from, wall_to) in ranges {
-        if to - from < 0.05 {
-            continue;
-        }
-        let ts = steps(from, to, 2.0);
-        let bottom = |t: f64| s.low(t) - 0.8;
-        for side in [1.0, -1.0] {
-            let d = side * (s.half - 0.02);
-            let top: Vec<V> = ts.iter().map(|&t| v_add(s.deck(t, d), [0.0, if s.kind.id == "arches" { KERB } else { -s.kind.slab + 0.01 }, 0.0])).collect();
-            let foot: Vec<V> = ts.iter().map(|&t| up(s.point(t, d), bottom(t).min(s.deck(t, d)[1] - s.kind.slab))).collect();
-            for k in 1..ts.len() {
-                let (t0, t1) = (ts[k - 1], ts[k]);
-                let h = s.run.at(s.lay, t1).1;
-                let l = left(h);
-                let uv = [[t0, -top[k - 1][1]], [t1, -top[k][1]], [t1, -foot[k][1]], [t0, -foot[k - 1][1]]];
-                out.face((t0 + t1) * 0.5, skin, &[top[k - 1], top[k], foot[k], foot[k - 1]], &uv, [side * l[0], 0.0, side * l[1]], false);
-            }
-        }
-        for (t, there, dir) in [(from, wall_from, -1.0), (to, wall_to, 1.0)] {
-            if !there {
-                continue;
-            }
-            let h = s.run.at(s.lay, t).1;
-            let (l, r) = (s.half - 0.02, -(s.half - 0.02));
-            let y = |d: f64| s.deck(t, d)[1] - s.kind.slab;
-            let q = [up(s.point(t, l), y(l)), up(s.point(t, r), y(r)), up(s.point(t, r), bottom(t)), up(s.point(t, l), bottom(t))];
-            out.face(t - dir * 0.01, skin, &q, &[[l, -y(l)], [r, -y(r)], [r, -bottom(t)], [l, -bottom(t)]], [dir * h[0], 0.0, dir * h[1]], false);
-        }
-        for k in ts.windows(2) {
-            let c = s.block((k[0], k[1]), (-s.half, s.half), bottom, |t| s.run.level(t) - 0.05);
-            out.hull((k[0] + k[1]) * 0.5, c);
-        }
-    }
-}
-
-/// The beams under the deck, along it.
-fn beams(out: &mut Builder, s: &Site, supports: &[f64]) {
-    let (a, z) = s.open;
-    if z - a < 0.5 || s.kind.under < 0.05 {
-        return;
-    }
-    let under = s.kind.under;
-    let top = |t: f64, d: f64| v_add(s.deck(t, d), [0.0, -s.kind.slab, 0.0]);
-    let ts = steps(a - 0.3, z + 0.3, 2.0);
-    match s.kind.id {
-        "girders" => {
-            for d in [-0.72, 0.0, 0.72].map(|k| k * s.half) {
-                for k in ts.windows(2) {
-                    let mid = (k[0] + k[1]) * 0.5;
-                    let at = |t: f64, y: f64| v_add(top(t, d), [0.0, y, 0.0]);
-                    // An I: two flanges and the web between them.
-                    out.beam(mid, s.main, at(k[0], -0.02), at(k[1], -0.02), 0.42, 0.04, false);
-                    out.beam(mid, s.main, at(k[0], -under + 0.02), at(k[1], -under + 0.02), 0.42, 0.04, false);
-                    out.beam(mid, s.main, at(k[0], -under * 0.5), at(k[1], -under * 0.5), 0.04, under - 0.06, false);
-                }
-                // Stiffeners of the web.
-                for t in steps(a, z, 2.0) {
-                    let p = |y: f64| v_add(top(t, d), [0.0, y, 0.0]);
-                    out.beam(t, s.main, p(-0.04), p(-under + 0.04), 0.3, 0.03, true);
-                }
-            }
-            for t in supports.windows(2).flat_map(|w| steps(w[0], w[1], 6.0)) {
-                out.beam(t, s.main, v_add(top(t, -0.72 * s.half), [0.0, -under * 0.5, 0.0]), v_add(top(t, 0.72 * s.half), [0.0, -under * 0.5, 0.0]), 0.1, 0.25, true);
-            }
-        }
-        _ => {
-            for d in [-0.68, 0.0, 0.68].into_iter().map(|k| k * s.half) {
-                for k in ts.windows(2) {
-                    let p = |t: f64| v_add(top(t, d), [0.0, -under * 0.5, 0.0]);
-                    out.beam((k[0] + k[1]) * 0.5, s.main, p(k[0]), p(k[1]), 0.55, under, false);
-                }
-            }
-        }
-    }
-}
-
-/// What holds the deck up between its ends.
-fn piers(out: &mut Builder, s: &Site, supports: &[f64]) {
-    let Some(inner) = supports.get(1..supports.len().saturating_sub(1)) else { return };
-    let depth = s.kind.slab + s.kind.under;
-    for &t in inner {
-        let top = s.run.level(t) - depth;
-        let foot = s.low(t) - 1.2;
-        if top - foot < 0.5 {
-            continue;
-        }
-        // A wall pier under a stepped bearing cap and wider base footing. The cap follows the
-        // deck slope slightly into the beam/cross-beam underside so inclined bridges never show a gap.
-        let cap = s.block((t - 0.62, t + 0.62), (-s.half * 0.94, s.half * 0.94), |_| top - 0.58, |x| s.run.level(x) - depth + 0.04);
-        out.solid(t, s.plain, &cap, 0, false);
-        out.hull(t, cap);
-        // Stepped corbel collar transitioning from the pier shaft into the bearing cap.
-        let collar = s.block((t - 0.50, t + 0.50), (-s.half * 0.78, s.half * 0.78), |_| top - 0.92, |_| top - 0.56);
-        out.solid(t, s.plain, &collar, 0b11, true);
-        // Individual steel bearing pads under girders.
-        let pads: &[f64] = &[-0.70, 0.0, 0.70];
-        for &k_d in pads {
-            let d = k_d * s.half;
-            let pad = s.block((t - 0.30, t + 0.30), (d - 0.34, d + 0.34), |_| top - 0.02, |x| s.run.level(x) - depth + 0.08);
-            out.solid(t, s.main, &pad, 1, true);
-        }
-        let wall = s.block((t - 0.40, t + 0.40), (-s.half * 0.62, s.half * 0.62), |_| foot, |_| top - 0.88);
-        out.solid(t, s.plain, &wall, 0b11, false);
-        out.hull(t, wall);
-        // Stepped base plinth/footing anchoring the pier into terrain or riverbeds.
-        let plinth_top = (s.low(t) + 0.55).min(top - 1.1);
-        if plinth_top > foot + 0.3 {
-            let plinth = s.block((t - 0.56, t + 0.56), (-s.half * 0.74, s.half * 0.74), |_| foot, |_| plinth_top);
-            out.solid(t, s.plain, &plinth, 1, true);
-        }
-    }
-}
-
-/// Arches from pier to pier: the walls over them, and their undersides.
-fn arches(out: &mut Builder, s: &Site, supports: &[f64]) {
-    let (a, z) = s.open;
-    if z - a < 1.0 {
-        return;
-    }
-    const PIER: f64 = 0.7;
-    let crown = s.kind.slab;
-    for (i, w) in supports.windows(2).enumerate() {
-        // Piers take half their thickness from each arch; the solid ends take none.
-        let from = w[0] + if i > 0 { PIER } else { 0.0 };
-        let to = w[1] - if i + 2 < supports.len() { PIER } else { 0.0 };
-        if to - from < 1.0 {
-            continue;
-        }
-        let n = ((to - from) / 0.6).ceil().clamp(12.0, 40.0) as usize;
-        let mid = (from + to) * 0.5;
-        let free = [from, mid, to].map(|t| s.run.level(t) - crown - s.low(t)).into_iter().fold(0.0, f64::max);
-        let rise = ((to - from) * 0.42).min((free * 0.8).max(0.6));
-        // Evenly round the arch, so its steep feet are as smooth as its crown.
-        let ts: Vec<f64> = (0..=n).map(|k| mid - (to - from) * 0.5 * (std::f64::consts::PI * k as f64 / n as f64).cos()).collect();
-        let under = |t: f64| {
-            let x = ((t - mid) / ((to - from) * 0.5)).clamp(-1.0, 1.0);
-            s.run.level(t) - crown - rise * (1.0 - (1.0 - x * x).max(0.0).sqrt())
-        };
-        let round = |k: usize| {
-            // The underside looks down and to the middle of the arch.
-            let x = (ts[k - 1] + ts[k]) * 0.5 - mid;
-            let h = s.run.at(s.lay, ts[k]).1;
-            [-x.signum() * h[0] * 0.5, -1.0, -x.signum() * h[1] * 0.5]
-        };
-        let d = s.half - 0.02;
-        let line = |d: f64, y: &dyn Fn(f64) -> f64| -> Vec<V> { ts.iter().map(|&t| up(s.point(t, d), y(t))).collect() };
-        // The underside, its texture running round it.
-        let (l, r) = (line(d, &under), line(-d, &under));
-        let mut along = vec![0.0];
-        for k in 1..ts.len() {
-            along.push(along[k - 1] + (ts[k] - ts[k - 1]).hypot(under(ts[k]) - under(ts[k - 1])));
-        }
-        for k in 1..ts.len() {
-            let uv = [[0.0, along[k - 1]], [0.0, along[k]], [2.0 * d, along[k]], [2.0 * d, along[k - 1]]];
-            out.face((ts[k - 1] + ts[k]) * 0.5, s.main, &[l[k - 1], l[k], r[k], r[k - 1]], &uv, round(k), false);
-        }
-        for side in [1.0, -1.0] {
-            let top: Vec<V> = ts.iter().map(|&t| v_add(s.deck(t, side * d), [0.0, KERB, 0.0])).collect();
-            let low = if side > 0.0 { &l } else { &r };
-            for k in 1..ts.len() {
-                let o = left(s.run.at(s.lay, ts[k]).1);
-                let o = [side * o[0], 0.0, side * o[1]];
-                let t = (ts[k - 1] + ts[k]) * 0.5;
-                out.face(t, s.main, &[top[k - 1], top[k], low[k], low[k - 1]], &[[ts[k - 1], -top[k - 1][1]], [ts[k], -top[k][1]], [ts[k], -low[k][1]], [ts[k - 1], -low[k - 1][1]]], o, false);
-                // The ring of the arch stands out of the wall.
-                let ring = |p: V, q: f64| v_add(v_add(p, v_mul(o, 0.05)), [0.0, q, 0.0]);
-                let (p, q) = (low[k - 1], low[k]);
-                let high = |j: usize, p: V| ring(p, 0.42f64.min(top[j][1] - p[1]));
-                // Outwards from the middle of the arch, as the stones of a ring lie.
-                let face = [ring(p, 0.0), ring(q, 0.0), high(k, q), high(k - 1, p)];
-                out.face(t, s.plain, &face, &[[along[k - 1], 0.0], [along[k], 0.0], [along[k], 0.42], [along[k - 1], 0.42]], o, true);
-            }
-        }
-        // Solid over the arch, in a few blocks.
-        for k in (0..n).step_by(3) {
-            let (t0, t1) = (ts[k], ts[(k + 3).min(n)]);
-            let c = s.block((t0, t1), (-d, d), under, |t| s.run.level(t) - 0.05);
-            out.hull((t0 + t1) * 0.5, c);
-        }
-    }
-    // The piers between the arches.
-    for &t in supports.get(1..supports.len().saturating_sub(1)).unwrap_or(&[]) {
-        let d = s.half - 0.02;
-        let foot = s.low(t) - 1.2;
-        let c = s.block((t - PIER, t + PIER), (-d, d), |_| foot, |x| s.run.level(x) - 0.02);
-        out.hull(t, c);
-        let mut c = c;
-        let corners = [(t - PIER, -d), (t + PIER, -d), (t + PIER, d), (t - PIER, d)];
-        // Its sides go on as the walls over the arches; across the deck it ends under the road.
-        for (over, open) in [(KERB, 0b101011), (-s.kind.slab, 0b010111)] {
-            for (k, (x, e)) in corners.into_iter().enumerate() {
-                c[4 + k][1] = s.deck(x, e)[1] + over;
-            }
-            out.solid(t, s.main, &c, open, false);
-        }
-        // Its foot, a little wider.
-        let w = s.block((t - PIER - 0.15, t + PIER + 0.15), (-d - 0.15, d + 0.15), |_| foot, |_| s.low(t) + 0.5);
-        out.solid(t, s.plain, &w, 1, true);
     }
 }
 
