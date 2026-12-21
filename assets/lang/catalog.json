@@ -1,4 +1,29 @@
 {
+ "Earth dam": {
+  "de": "Erddamm",
+  "pl": "Tama ziemna",
+  "ru": "Земляная плотина"
+ },
+ "Stone weir": {
+  "de": "Steinwehr",
+  "pl": "Kamienny próg",
+  "ru": "Каменный водослив"
+ },
+ "Concrete dam": {
+  "de": "Betondamm",
+  "pl": "Tama betonowa",
+  "ru": "Бетонная плотина"
+ },
+ "The stone weir of the game, in 40 m pieces at the height of the top. Earth is filled in under it where the valley is deeper than the weir.": {
+  "de": "Das Steinwehr aus dem Spiel, in 40-m-Stücken auf der Höhe der Krone. Wo das Tal tiefer ist als das Wehr, wird darunter Erde aufgeschüttet.",
+  "pl": "Kamienny próg z gry, z kawałków po 40 m na wysokości korony. Tam, gdzie dolina jest głębsza niż próg, pod spodem jest nasypywana ziemia.",
+  "ru": "Каменный водослив из игры, секциями по 40 м на высоте гребня. Где долина глубже водослива, под ним насыпается земля."
+ },
+ "The concrete dam of the game, in 20 m pieces at the height of the top, with more pieces under them down to the ground.": {
+  "de": "Der Betondamm aus dem Spiel, in 20-m-Stücken auf der Höhe der Krone, mit weiteren Stücken darunter bis zum Boden.",
+  "pl": "Betonowa tama z gry, z kawałków po 20 m na wysokości korony, z kolejnymi kawałkami pod nimi aż do gruntu.",
+  "ru": "Бетонная плотина из игры, секциями по 20 м на высоте гребня, с дополнительными секциями под ними до самой земли."
+ },
  "Floodgate where the river goes through": {
   "de": "Schleuse, wo der Fluss durchfließt",
   "pl": "Śluza tam, gdzie przechodzi rzeka",

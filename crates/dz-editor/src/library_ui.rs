@@ -1095,6 +1095,19 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         }
         GeneratorKind::Dam(g) => {
             ui.weak(t("Draw the dam as a line across a valley, from one side to the other. The valley behind it fills with water up to a little under its top."));
+            row(ui, &t("Type"), |ui| {
+                egui::ComboBox::from_id_salt("dam_kind").selected_text(t(g.kind.name())).show_ui(ui, |ui| {
+                    for k in dz_core::dams::DamKind::ALL {
+                        ui.selectable_value(&mut g.kind, k, t(k.name()));
+                    }
+                });
+            });
+            use dz_core::dams::DamKind;
+            match g.kind {
+                DamKind::Earth => {}
+                DamKind::Stone => { ui.weak(t("The stone weir of the game, in 40 m pieces at the height of the top. Earth is filled in under it where the valley is deeper than the weir.")); }
+                DamKind::Concrete => { ui.weak(t("The concrete dam of the game, in 20 m pieces at the height of the top, with more pieces under them down to the ground.")); }
+            }
             ui.checkbox(&mut g.fixed, t("Set the height of the top"));
             if g.fixed {
                 number(ui, t("Top of the dam m"), &mut g.crest, -200.0..=2000.0);
@@ -1102,10 +1115,14 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 ui.weak(t("The top is as high as the lower end of the line."));
             }
             number(ui, t("Water under the top m"), &mut g.freeboard, 0.0..=30.0);
-            number(ui, t("Width of the top m"), &mut g.crest_width, 2.0..=40.0);
-            number(ui, t("Slope of the faces °"), &mut g.slope, 10.0..=45.0);
+            if g.kind == DamKind::Earth {
+                number(ui, t("Width of the top m"), &mut g.crest_width, 2.0..=40.0);
+            }
+            if g.kind != DamKind::Concrete {
+                number(ui, t("Slope of the faces °"), &mut g.slope, 10.0..=45.0);
+            }
             ui.checkbox(&mut g.flip, t("Water on the other side")).on_hover_text(t("The water is held up the valley, where the ground is higher. Tick it for the other side of the line."));
-            ui.checkbox(&mut g.outlet, t("Floodgate where the river goes through")).on_hover_text(t("The floodgate of the game stands in the top of the dam where a river crosses it, or else at the lowest point of the valley. A river ends in the water and starts again at the foot of the dam."));
+            if g.kind != DamKind::Stone { ui.checkbox(&mut g.outlet, t("Floodgate where the river goes through")).on_hover_text(t("The floodgate of the game stands in the top of the dam where a river crosses it, or else at the lowest point of the valley. A river ends in the water and starts again at the foot of the dam.")); }
             number(ui, t("Most water ha"), &mut g.most_area, 1.0..=20000.0);
             row(ui, &t("Water style"), |ui| {
                 egui::ComboBox::from_id_salt("dam_style").selected_text(t(g.style.name())).show_ui(ui, |ui| {

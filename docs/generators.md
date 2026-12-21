@@ -318,8 +318,19 @@ Some generators with their settings in the Details, as they stand on a real map:
   and green grass by a Takistan pond. Choose your own surfaces and models to change them. The same
   settings are in the ponds of the Biomes generator. On a map of the game only the stones and reeds
   are made.
-* **Dam** raises an earth dam along a line and fills the valley behind it with water. Draw the
+* **Dam** raises a dam along a line and fills the valley behind it with water. Draw the
   line across a valley, from one side to the other, and drop the generator on it.
+  * **Type** says what the dam is built of:
+    * **Earth dam**: a bank of earth with sloped faces.
+    * **Stone weir**: the low stone weir of the game (`Dam_Stone_40`), in 40 m pieces end to end
+      at the height of the top. Where the valley is deeper than the weir (8 m), earth is filled in
+      under it, with faces at **Slope of the faces °**.
+    * **Concrete dam**: the concrete dam pieces of the game (`Dam_Concrete_20`), 20 m each, at the
+      height of the top, with the floodgate piece where the river goes through. More pieces stand
+      under each one down to the ground, as on the dams of Chernarus.
+
+    The pieces are whole: the first and the last reach a little past the ends of the line into
+    the sides of the valley. They face the water.
   * The top of the dam is as high as the lower end of the line, where the dam meets the side of
     the valley, or as high as you set with **Set the height of the top**. **Width of the top m**
     and **Slope of the faces °** shape the body of the dam, which is made like a road's
@@ -330,8 +341,8 @@ Some generators with their settings in the Details, as they stand on a real map:
   * The water is a lake of the **Ponds and lakes** generator, with the same **Water style** and
     **Bed and shore**, so it reaches the game on Build in the same way. The status bar says how
     high it stands and how much it covers.
-  * **Floodgate where the river goes through** puts the floodgate piece of the game in the top of
-    the dam, facing the water, where a river crosses the line (or else at the lowest point of the
+  * **Floodgate where the river goes through** (earth and concrete dams) puts the floodgate piece
+    of the game in the top of the dam, facing the water, where a river crosses the line (or else at the lowest point of the
     valley). When the dam is higher than the piece, plain dam pieces stand under it down to the
     ground.
   * A river of the **River** or **Biomes** generator that runs into the dam ends in its water and

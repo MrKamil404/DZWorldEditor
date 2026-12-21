@@ -21,6 +21,15 @@
 //! lake as in Chernarus, with plain pieces under it down to the ground when the dam is higher
 //! than one piece. A river of the River or Biomes generator ends in the reservoir and starts
 //! again at the foot of the dam ([`crate::rivers::through_dams`]).
+//!
+//! A dam can also be built of the game's own pieces ([`DamKind`]), laid along the line with
+//! the code of the Fence generator, all at the height of the crest and facing the lake:
+//! * a stone weir of `Dam_Stone_40` (its top 4.08 m above its origin; the maps stand it about
+//!   a metre into the ground with the water 1 to 2 m under its top), with earth filled in under
+//!   it where the valley is deeper than the weir;
+//! * a concrete dam of `Dam_Concrete_20`, the floodgate piece where the river goes through and
+//!   plain pieces stacked under each piece down to the ground, as the maps stand them deep in a
+//!   valley.
 
 use crate::library::LineOptions;
 use crate::pond_shore::PondShore;
@@ -31,10 +40,35 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 
-/// An earth dam drawn as a line across a valley, and the reservoir behind it.
+/// What a dam is built of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DamKind {
+    /// The game's low stone weir laid along the line.
+    Stone,
+    /// The game's concrete dam pieces laid along the line.
+    Concrete,
+    /// A bank of earth with sloped faces. Also a kind from a newer version.
+    #[default]
+    #[serde(other)]
+    Earth,
+}
+
+impl DamKind {
+    pub const ALL: [DamKind; 3] = [DamKind::Earth, DamKind::Stone, DamKind::Concrete];
+    pub fn name(self) -> &'static str {
+        match self {
+            DamKind::Earth => "Earth dam",
+            DamKind::Stone => "Stone weir",
+            DamKind::Concrete => "Concrete dam",
+        }
+    }
+}
+
+/// A dam drawn as a line across a valley, and the reservoir behind it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DamGen {
+    pub kind: DamKind,
     /// Use `crest` instead of the lower end of the line.
     pub fixed: bool,
     /// Height of the top of the dam, in metres above the sea of the map's heights.
@@ -65,10 +99,14 @@ pub const DAM_PIECE: &str = "dz\\structures\\industrial\\dams\\dam_concrete_20.p
 /// How far the walkway on top of those pieces is above their origin, and their height.
 const PIECE_TOP: f32 = 8.99;
 const PIECE_HEIGHT: f32 = 20.0;
+/// The stone weir of the game, how far its top is above its origin, and its height.
+pub const DAM_STONE: &str = "dz\\structures\\industrial\\dams\\dam_stone_40.p3d";
+const STONE_TOP: f32 = 4.08;
+const STONE_HEIGHT: f32 = 8.16;
 
 impl Default for DamGen {
     fn default() -> Self {
-        Self { outlet: true, fixed: false, crest: 0.0, freeboard: 1.5, crest_width: 6.0, slope: 26.0, flip: false, most_area: 500.0, style: PondStyle::default(), shore: PondShore::default(), line: LineOptions::default() }
+        Self { kind: DamKind::Earth, outlet: true, fixed: false, crest: 0.0, freeboard: 1.5, crest_width: 6.0, slope: 26.0, flip: false, most_area: 500.0, style: PondStyle::default(), shore: PondShore::default(), line: LineOptions::default() }
     }
 }
 
@@ -154,7 +192,15 @@ impl Barrier {
 
     pub fn new(h: &Heightmap, line: Vec<[f32; 2]>, lakes: Vec<Vec<[f32; 2]>>, g: &DamGen) -> Self {
         let crest = crest(h, &line, g);
-        Barrier { line, lakes, crest, half: g.crest_width * 0.5, run: 1.0 / g.slope.clamp(5.0, 80.0).to_radians().tan() }
+        let run = 1.0 / g.slope.clamp(5.0, 80.0).to_radians().tan();
+        // Half the thickness of the top and how far the faces reach out per metre of height:
+        // earth slopes, earth under a weir, upright concrete.
+        let (half, run) = match g.kind {
+            DamKind::Earth => (g.crest_width * 0.5, run),
+            DamKind::Stone => (2.04, run),
+            DamKind::Concrete => (11.75, 0.0),
+        };
+        Barrier { line, lakes, crest, half, run }
     }
 
     pub fn in_lake(&self, p: [f32; 2]) -> bool {
@@ -209,23 +255,118 @@ fn outlet_at(h: &Heightmap, line: &[[f32; 2]], courses: &[&crate::rivers::Course
     best.map_or_else(|| bottom(h, line), |b| (b.1, b.2))
 }
 
-/// The floodgate in the crest at `at`, facing the lake (`toward`), and plain pieces under it
-/// down to the ground.
-fn outlet(w: &mut crate::world::World, at: [f32; 2], toward: [f32; 2], crest: f32) -> Vec<crate::objects::Obj> {
-    let yaw = toward[0].atan2(toward[1]).to_degrees();
-    let ground = w.base.sample(at[0], at[1]);
+/// A piece of the dam at `at` with its top at `top`, facing `yaw`, and when `stack`, plain
+/// pieces under it down to the lowest ground along its length (`half` each way).
+fn column(w: &mut crate::world::World, at: [f32; 2], yaw: f32, top: f32, model: u32, half: f32, stack: bool) -> Vec<crate::objects::Obj> {
+    let (sin, cos) = yaw.to_radians().sin_cos();
+    let ground = [-1.0f32, 0.0, 1.0].iter().map(|k| w.base.sample(at[0] + cos * half * k, at[1] - sin * half * k)).fold(f32::MAX, f32::min);
+    let (mut origin, mut model) = (top, model);
     let mut out = Vec::new();
-    let mut origin = crest - PIECE_TOP;
-    let mut model = w.objects.intern(FLOODGATE);
     loop {
         out.push(crate::objects::Obj { x: at[0], z: at[1], elevation: origin, yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: crate::objects::FLAG_ABSOLUTE });
-        if origin - PIECE_HEIGHT * 0.5 <= ground + 0.5 || out.len() >= 8 {
+        if !stack || origin - PIECE_HEIGHT * 0.5 <= ground + 0.5 || out.len() >= 8 {
             break;
         }
         origin -= PIECE_HEIGHT;
         model = w.objects.intern(DAM_PIECE);
     }
     out
+}
+
+/// The floodgate in the crest at `at`, facing the lake (`toward`), and plain pieces under it
+/// down to the ground.
+fn outlet(w: &mut crate::world::World, at: [f32; 2], toward: [f32; 2], crest: f32) -> Vec<crate::objects::Obj> {
+    let model = w.objects.intern(FLOODGATE);
+    column(w, at, toward[0].atan2(toward[1]).to_degrees(), crest - PIECE_TOP, model, 0.0, true)
+}
+
+/// Metres along the line to the point of it nearest `p`, and the normal to the right of the
+/// line there.
+fn along(line: &[[f32; 2]], p: [f32; 2]) -> (f32, [f32; 2]) {
+    let mut best = (f32::MAX, 0.0, [1.0, 0.0]);
+    let mut start = 0.0;
+    for s in line.windows(2) {
+        let (dx, dz) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+        let len = dx.hypot(dz);
+        if len < 1e-3 {
+            continue;
+        }
+        let t = (((p[0] - s[0][0]) * dx + (p[1] - s[0][1]) * dz) / (len * len)).clamp(0.0, 1.0);
+        let d = (s[0][0] + dx * t - p[0]).hypot(s[0][1] + dz * t - p[1]);
+        if d < best.0 {
+            best = (d, start + len * t, [dz / len, -dx / len]);
+        }
+        start += len;
+    }
+    (best.1, best.2)
+}
+
+/// The point `s` metres along the line, going on straight past its ends, and the normal to the
+/// right of the line there.
+fn at_along(line: &[[f32; 2]], s: f32) -> ([f32; 2], [f32; 2]) {
+    let segments: Vec<([f32; 2], [f32; 2], f32)> = line.windows(2).map(|w| (w[0], w[1], (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))).filter(|w| w.2 > 1e-3).collect();
+    let mut start = 0.0;
+    for (k, (a, b, len)) in segments.iter().enumerate() {
+        if s <= start + len || k + 1 == segments.len() {
+            let t = (s - start) / len;
+            let (dx, dz) = ((b[0] - a[0]) / len, (b[1] - a[1]) / len);
+            return ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], [dz, -dx]);
+        }
+        start += len;
+    }
+    (line[0], [1.0, 0.0])
+}
+
+/// The game's pieces of a stone weir or concrete dam laid end to end along the line at the
+/// height of the crest, facing the lake. Whole pieces only: the first and last reach into the
+/// sides of the valley, as on the maps of the game. On a concrete dam the floodgate piece
+/// stands at `gate` and plain pieces are stacked under each piece down to the ground.
+fn laid(w: &mut crate::world::World, line: &[[f32; 2]], g: &DamGen, crest: f32, gate: Option<[f32; 2]>) -> Vec<crate::objects::Obj> {
+    let concrete = g.kind == DamKind::Concrete;
+    let (piece, top, length) = if concrete { (DAM_PIECE, PIECE_TOP, 20.0) } else { (DAM_STONE, STONE_TOP, 40.0) };
+    let total: f32 = line.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum();
+    // The middle of one piece: the floodgate, or else the pieces are spread evenly about the
+    // middle of the line.
+    let gate = gate.filter(|_| concrete).map(|p| along(line, p).0);
+    let anchor = gate.unwrap_or_else(|| {
+        let n = (total / length).ceil().max(1.0);
+        (total - (n - 1.0) * length) * 0.5
+    });
+    // Every piece that covers more than a metre of the line.
+    let first = ((1.0 - length * 0.5 - anchor) / length).floor() as i32 + 1;
+    let last = ((total - 1.0 + length * 0.5 - anchor) / length).ceil() as i32 - 1;
+    let (plain, floodgate) = (w.objects.intern(piece), w.objects.intern(FLOODGATE));
+    let s = side(&w.base, line, g);
+    let mut out = Vec::new();
+    for k in first.min(0)..=last.max(0) {
+        let (p, right) = at_along(line, anchor + k as f32 * length);
+        let yaw = (right[0] * s).atan2(right[1] * s).to_degrees();
+        let model = if k == 0 && gate.is_some() { floodgate } else { plain };
+        out.extend(column(w, p, yaw, crest - top, model, length * 0.45, concrete));
+    }
+    out
+}
+
+/// Earth under a stone weir where the valley is deeper than the weir, up to a metre into it.
+fn fill_under(h: &Heightmap, line: &[[f32; 2]], crest: f32, g: &DamGen) -> Option<TerrainModifier> {
+    let fill = crest - STONE_HEIGHT + 1.0;
+    let mut points = Vec::new();
+    for s in line.windows(2) {
+        let steps = ((s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]) / h.cell).ceil().max(1.0) as usize;
+        points.extend((0..steps).map(|k| {
+            let t = k as f32 / steps as f32;
+            [s[0][0] + (s[1][0] - s[0][0]) * t, s[0][1] + (s[1][1] - s[0][1]) * t]
+        }));
+    }
+    points.push(line[line.len() - 1]);
+    let profile: Vec<[f32; 3]> = points.iter().map(|p| [p[0], p[1], h.sample(p[0], p[1]).max(fill)]).collect();
+    let deepest = profile.iter().map(|p| fill - h.sample(p[0], p[1])).fold(0.0f32, f32::max);
+    if deepest < 0.3 {
+        return None;
+    }
+    // The ground along the line is not cut where it is above the fill: its height is kept there.
+    let grading = RoadGrading { shoulder: 0.0, embankment: true, fill_slope: g.slope, cut_slope: 80.0, max_bank: deepest / g.slope.to_radians().tan().max(0.05) + 5.0, ditch_depth: 0.0, ditch_width: 0.0, smooth: 0.0, max_grade: 0.0, raise: 0.0 };
+    crate::gen::road_modifier(h, 0, "", &points, 4.0, 6.0, &[], &grading, &profile)
 }
 
 /// Why a dam holds no water, for the editor to say in the language of the interface.
@@ -405,15 +546,27 @@ pub fn run(w: &mut crate::world::World, root: Option<&std::path::Path>, line: &[
     let shore = PondShore { paint: shore.paint && ground, ..shore.clone() };
     let (mask, stones) = crate::pond_shore::make(w, &[(&shape, g.style)], &shore)?;
     objects.extend(stones);
-    if g.outlet {
-        let courses: Vec<&crate::rivers::Course> = rivers.iter().collect();
-        let (at, right) = outlet_at(&w.base, line, &courses);
-        let s = side(&w.base, line, g);
-        let toward = [right[0] * s, right[1] * s];
-        let gate = outlet(w, at, toward, reservoir.crest);
-        objects.extend(gate);
-    }
-    let modifier = if ground { body(&w.base, 0, "", line, reservoir.crest, g) } else { None };
+    let courses: Vec<&crate::rivers::Course> = rivers.iter().collect();
+    let gate = g.outlet.then(|| outlet_at(&w.base, line, &courses));
+    let modifier = match g.kind {
+        DamKind::Earth => {
+            if let Some((at, right)) = gate {
+                let s = side(&w.base, line, g);
+                let pieces = outlet(w, at, [right[0] * s, right[1] * s], reservoir.crest);
+                objects.extend(pieces);
+            }
+            body(&w.base, 0, "", line, reservoir.crest, g)
+        }
+        DamKind::Stone => {
+            objects.extend(laid(w, line, g, reservoir.crest, None));
+            fill_under(&w.base, line, reservoir.crest, g)
+        }
+        DamKind::Concrete => {
+            objects.extend(laid(w, line, g, reservoir.crest, gate.map(|g| g.0)));
+            None
+        }
+    };
+    let modifier = if ground { modifier } else { None };
     Ok(Made { objects, modifier, mask: ground.then_some(mask), reservoir })
 }
 
@@ -509,7 +662,7 @@ mod tests {
             v.sort();
             v
         };
-        let mut make = |freeboard: f32| {
+        let make = |freeboard: f32| {
             let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
             w.base = valley();
             let g = DamGen { freeboard, ..Default::default() };
@@ -607,6 +760,80 @@ mod tests {
         assert_eq!(lower.points.last(), river.points.last());
         // No dam, no change.
         assert_eq!(crate::rivers::through_dams(&h, vec![river.clone()], &[]), vec![river]);
+    }
+
+    /// The dam pieces of the game among `objects`, by the end of their file name.
+    fn pieces<'a>(w: &crate::world::World, objects: &'a [crate::objects::Obj]) -> Vec<(&'a crate::objects::Obj, String)> {
+        objects.iter().map(|o| (o, w.objects.models[o.model as usize].path.rsplit('\\').next().unwrap_or("").to_string())).filter(|(_, n)| n.starts_with("dam_")).collect()
+    }
+
+    #[test]
+    fn a_stone_weir_is_laid_along_the_line_at_the_crest() {
+        let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
+        w.base = valley();
+        let line = [[140.0, 100.0], [260.0, 100.0]];
+        let g = DamGen { kind: DamKind::Stone, ..Default::default() };
+        let made = run(&mut w, None, &line, &g, &g.shore, true, &[]).unwrap();
+        let laid = pieces(&w, &made.objects);
+        // 120 m of 40 m pieces, end to end, with no floodgate.
+        assert_eq!(laid.len(), 3, "{laid:?}");
+        assert!(laid.iter().all(|(_, n)| n == "dam_stone_40.p3d"));
+        let mut xs: Vec<f32> = laid.iter().map(|(o, _)| o.x).collect();
+        xs.sort_by(f32::total_cmp);
+        assert!(xs.iter().zip([160.0, 200.0, 240.0]).all(|(a, b)| (a - b).abs() < 0.2), "{xs:?}");
+        for (o, _) in &laid {
+            assert!(o.z == 100.0 && o.flags & crate::objects::FLAG_ABSOLUTE != 0);
+            assert!((o.elevation + STONE_TOP - 70.0).abs() < 0.01, "{}", o.elevation);
+            // Facing the lake to the north.
+            assert!(o.yaw.abs() < 0.1, "yaw {}", o.yaw);
+        }
+        // The valley is 15 m deep at the weir: earth fills in under it, a metre into it.
+        let m = made.modifier.unwrap();
+        let mut h = w.base.clone();
+        crate::world::apply_modifier(&mut h, &w.base, &m, w.base.full_rect());
+        let fill = 70.0 - STONE_HEIGHT + 1.0;
+        assert!((h.sample(200.0, 100.0) - fill).abs() < 0.3, "{}", h.sample(200.0, 100.0));
+        // The sides of the valley above the fill are not cut.
+        assert!((h.sample(145.0, 100.0) - w.base.sample(145.0, 100.0)).abs() < 0.05);
+        // Rivers go through a weir as through an earth dam.
+        let b = Barrier::new(&w.base, line.to_vec(), vec![made.reservoir.area.points.clone()], &g);
+        assert!(b.holds(&w.base, [200.0, 99.0]) && !b.holds(&w.base, [200.0, 60.0]));
+    }
+
+    #[test]
+    fn a_concrete_dam_has_its_floodgate_at_the_river_and_pieces_down_to_the_ground() {
+        let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
+        w.base = valley();
+        let line = [[140.0, 100.0], [260.0, 100.0]];
+        let g = DamGen { kind: DamKind::Concrete, fixed: true, crest: 78.0, freeboard: 10.0, ..Default::default() };
+        // A river crossing the line at x 220.
+        let river = crate::rivers::Course { points: vec![[220.0, 300.0], [220.0, 20.0]], ..Default::default() };
+        let made = run(&mut w, None, &line, &g, &g.shore, true, &[river]).unwrap();
+        assert!(made.modifier.is_none());
+        let laid = pieces(&w, &made.objects);
+        let gates: Vec<_> = laid.iter().filter(|(_, n)| n.ends_with("floodgate.p3d")).collect();
+        assert_eq!(gates.len(), 1);
+        assert!((gates[0].0.x - 220.0).abs() < 0.2, "{}", gates[0].0.x);
+        let top = 78.0 - PIECE_TOP;
+        let tops: Vec<_> = laid.iter().filter(|(o, _)| (o.elevation - top).abs() < 0.01).collect();
+        // Whole 20 m pieces every 20 m from the floodgate, to the ends of the line and a little
+        // past them into the sides of the valley.
+        let mut xs: Vec<f32> = tops.iter().map(|(o, _)| o.x).collect();
+        xs.sort_by(f32::total_cmp);
+        assert_eq!(xs, vec![140.0, 160.0, 180.0, 200.0, 220.0, 240.0, 260.0], "{laid:?}");
+        assert!(tops.iter().all(|(o, _)| o.yaw.abs() < 0.1));
+        // In the middle of the valley, at 55 m, a plain piece stands under the top one.
+        let under: Vec<_> = laid.iter().filter(|(o, _)| (o.elevation - (top - PIECE_HEIGHT)).abs() < 0.01).collect();
+        assert!(!under.is_empty() && under.iter().all(|(o, n)| n == "dam_concrete_20.p3d" && (o.x - 200.0).abs() < 30.0), "{under:?}");
+        assert!(laid.iter().all(|(o, _)| o.elevation > top - 2.0 * PIECE_HEIGHT));
+    }
+
+    #[test]
+    fn an_unknown_kind_of_dam_opens_as_earth() {
+        let g: DamGen = serde_json::from_str(r#"{"kind":"Arch","freeboard":2.0}"#).unwrap();
+        assert_eq!((g.kind, g.freeboard), (DamKind::Earth, 2.0));
+        let g: DamGen = serde_json::from_str(r#"{"freeboard":2.0}"#).unwrap();
+        assert_eq!(g.kind, DamKind::Earth);
     }
 
     #[test]
