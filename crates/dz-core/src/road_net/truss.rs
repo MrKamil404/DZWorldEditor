@@ -11,10 +11,10 @@
 
 use super::bridge::Site;
 use super::structure::{
-    material, steps, up, v_add, v_cross, v_dot, v_len, v_mul, v_sub, v_unit, Builder, Skin, KERB, V,
+    anchor_bolts, gusset_poly, material, member_frame, obar, obox, rivet_row, steel_pin, steps, up,
+    v_add, v_cross, v_dot, v_len, v_mul, v_sub, v_unit, Builder, Skin, KERB, V,
 };
 use super::left;
-use std::f64::consts::TAU;
 
 /// Depth of the truss floor cross-beam below the concrete deck slab, scaled slightly for wide
 /// bridges so girders and bearings always meet cleanly with zero gap.
@@ -144,100 +144,12 @@ pub(super) fn build(out: &mut Builder, s: &Site, supports: &[f64], rail: &str, s
 
 /// Horizontal unit vector pointing left of the bridge heading at distance `t`.
 fn side_at(s: &Site, t: f64) -> V {
-    let l = left(s.run.at(s.lay, t).1);
-    v_unit([l[0], 0.0, l[1]])
+    s.side_at(t)
 }
 
 /// Horizontal unit vector pointing forward along the bridge heading at distance `t`.
 fn fwd_at(s: &Site, t: f64) -> V {
-    let h = s.run.at(s.lay, t).1;
-    v_unit([h[0], 0.0, h[1]])
-}
-
-/// Emits an oriented rectangular box centered at `center` with orthonormal axes `(ax, ay, az)` and
-/// half-extents `(hx, hy, hz)`.
-/// `open` bitmask skips faces: 0 = -ax, 1 = +ax, 2 = -ay, 3 = +ay, 4 = -az, 5 = +az.
-#[allow(clippy::too_many_arguments)]
-fn obox(
-    out: &mut Builder,
-    t: f64,
-    skin: Skin,
-    center: V,
-    ax: V,
-    ay: V,
-    az: V,
-    hx: f64,
-    hy: f64,
-    hz: f64,
-    open: u32,
-    detail: bool,
-) {
-    if hx < 1e-4 || hy < 1e-4 || hz < 1e-4 {
-        return;
-    }
-    let pt = |sx: f64, sy: f64, sz: f64| {
-        v_add(
-            center,
-            v_add(v_mul(ax, sx * hx), v_add(v_mul(ay, sy * hy), v_mul(az, sz * hz))),
-        )
-    };
-    let (dx, dy, dz) = (hx * 2.0, hy * 2.0, hz * 2.0);
-    // -ax, +ax, -ay, +ay, -az, +az
-    let faces: [([V; 4], [f64; 2], V); 6] = [
-        ([pt(-1.0, -1.0, -1.0), pt(-1.0, -1.0, 1.0), pt(-1.0, 1.0, 1.0), pt(-1.0, 1.0, -1.0)], [dz, dy], v_mul(ax, -1.0)),
-        ([pt(1.0, -1.0, -1.0), pt(1.0, 1.0, -1.0), pt(1.0, 1.0, 1.0), pt(1.0, -1.0, 1.0)], [dy, dz], ax),
-        ([pt(-1.0, -1.0, -1.0), pt(1.0, -1.0, -1.0), pt(1.0, -1.0, 1.0), pt(-1.0, -1.0, 1.0)], [dx, dz], v_mul(ay, -1.0)),
-        ([pt(-1.0, 1.0, -1.0), pt(-1.0, 1.0, 1.0), pt(1.0, 1.0, 1.0), pt(1.0, 1.0, -1.0)], [dz, dx], ay),
-        ([pt(-1.0, -1.0, -1.0), pt(-1.0, 1.0, -1.0), pt(1.0, 1.0, -1.0), pt(1.0, -1.0, -1.0)], [dy, dx], v_mul(az, -1.0)),
-        ([pt(-1.0, -1.0, 1.0), pt(1.0, -1.0, 1.0), pt(1.0, 1.0, 1.0), pt(-1.0, 1.0, 1.0)], [dx, dy], az),
-    ];
-    for (k, (pts, [u_len, v_len], normal)) in faces.into_iter().enumerate() {
-        if open >> k & 1 != 0 {
-            continue;
-        }
-        let uv = [[t, 0.0], [t + u_len, 0.0], [t + u_len, v_len], [t, v_len]];
-        out.face(t, skin, &pts, &uv, normal, detail);
-    }
-}
-
-/// Computes an orthonormal frame along `a -> b` with `ax` aligned as closely as possible to
-/// `flange_axis` (width direction), `az` along `a -> b`, and `ay = az × ax` (depth direction).
-fn member_frame(a: V, b: V, flange_axis: V) -> Option<(V, V, V, V, f64)> {
-    let diff = v_sub(b, a);
-    let len = v_len(diff);
-    if len < 1e-4 {
-        return None;
-    }
-    let az = v_mul(diff, 1.0 / len);
-    let proj = v_sub(flange_axis, v_mul(az, v_dot(flange_axis, az)));
-    let ax = if v_len(proj) < 1e-3 {
-        let alt = if az[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
-        v_unit(v_sub(alt, v_mul(az, v_dot(alt, az))))
-    } else {
-        v_unit(proj)
-    };
-    let ay = v_unit(v_cross(az, ax));
-    let mid = v_mul(v_add(a, b), 0.5);
-    Some((mid, ax, ay, az, len))
-}
-
-/// Oriented rectangular bar from `a` to `b`, `w` along `width_axis`, `h` perpendicular to both.
-#[allow(clippy::too_many_arguments)]
-fn obar(
-    out: &mut Builder,
-    t: f64,
-    skin: Skin,
-    a: V,
-    b: V,
-    width_axis: V,
-    w: f64,
-    h: f64,
-    open_ends: bool,
-    detail: bool,
-) {
-    let Some((mid, ax, ay, az, len)) = member_frame(a, b, width_axis) else { return };
-    let open = if open_ends { 0b110000 } else { 0 };
-    obox(out, t, skin, mid, ax, ay, az, w * 0.5, h * 0.5, len * 0.5, open, detail);
+    s.fwd_at(t)
 }
 
 /// Built-up I-beam / H-beam from `a` to `b`.
@@ -439,143 +351,6 @@ fn twin_channel_chord(
         for ysgn in [-1.0, 1.0] {
             let bc = v_add(mid, v_add(v_mul(az, z_off), v_mul(ay, ysgn * (hh + 0.008))));
             obox(out, t, skin, bc, ax, ay, az, bw, 0.012, 0.095, 0, true);
-        }
-    }
-}
-
-/// Emits a solid polygonal gusset plate (3 to 6 vertices in 2D `(along, up)` coords relative to
-/// `origin`, extruded by `thick` along `side_axis`). Decomposes >4-gon polygons into triangles
-/// from vertex 0 because `structure::add_face` caps faces at 4 vertices.
-#[allow(clippy::too_many_arguments)]
-fn gusset_poly(
-    out: &mut Builder,
-    t: f64,
-    skin: Skin,
-    origin: V,
-    along_axis: V,
-    up_axis: V,
-    side_axis: V,
-    pts2: &[[f64; 2]],
-    thick: f64,
-    detail: bool,
-) {
-    if pts2.len() < 3 {
-        return;
-    }
-    let h = thick * 0.5;
-    let world = |p: [f64; 2], s_off: f64| {
-        v_add(origin, v_add(v_mul(along_axis, p[0]), v_add(v_mul(up_axis, p[1]), v_mul(side_axis, s_off))))
-    };
-    let front: Vec<V> = pts2.iter().map(|&p| world(p, h)).collect();
-    let back: Vec<V> = pts2.iter().map(|&p| world(p, -h)).collect();
-    let uv2 = |p: [f64; 2]| [t + p[0], p[1]];
-    // Cap faces (+side_axis and -side_axis).
-    if pts2.len() == 4 {
-        let uvs = [uv2(pts2[0]), uv2(pts2[1]), uv2(pts2[2]), uv2(pts2[3])];
-        out.face(t, skin, &front, &uvs, side_axis, detail);
-        out.face(t, skin, &back, &uvs, v_mul(side_axis, -1.0), detail);
-    } else {
-        for k in 1..pts2.len() - 1 {
-            let tri_f = [front[0], front[k], front[k + 1]];
-            let tri_b = [back[0], back[k], back[k + 1]];
-            let uvs = [uv2(pts2[0]), uv2(pts2[k]), uv2(pts2[k + 1])];
-            out.face(t, skin, &tri_f, &uvs, side_axis, detail);
-            out.face(t, skin, &tri_b, &uvs, v_mul(side_axis, -1.0), detail);
-        }
-    }
-    // Perimeter rim edge faces for crisp solid thickness from oblique angles.
-    let mut cx = 0.0;
-    let mut cy = 0.0;
-    for p in pts2 {
-        cx += p[0];
-        cy += p[1];
-    }
-    cx /= pts2.len() as f64;
-    cy /= pts2.len() as f64;
-    let center = world([cx, cy], 0.0);
-    for k in 0..pts2.len() {
-        let j = (k + 1) % pts2.len();
-        let edge_len = (pts2[j][0] - pts2[k][0]).hypot(pts2[j][1] - pts2[k][1]);
-        if edge_len < 1e-4 {
-            continue;
-        }
-        let quad = [front[k], front[j], back[j], back[k]];
-        let fc = v_mul(v_add(v_add(quad[0], quad[1]), v_add(quad[2], quad[3])), 0.25);
-        let uvs = [[t, 0.0], [t + edge_len, 0.0], [t + edge_len, thick], [t, thick]];
-        out.face(t, skin, &quad, &uvs, v_sub(fc, center), detail);
-    }
-}
-
-/// Emits a row of raised low-profile rivet/bolt heads along `a -> b` on a steel face whose outward
-/// normal is `out_n`. Always `detail = true` (LOD 1.0 only).
-#[allow(clippy::too_many_arguments)]
-fn rivet_row(
-    out: &mut Builder,
-    t: f64,
-    skin: Skin,
-    a: V,
-    b: V,
-    out_n: V,
-    count: usize,
-    size: f64,
-    protrude: f64,
-) {
-    if count == 0 {
-        return;
-    }
-    let Some((_, ax, ay, az, _)) = member_frame(a, b, out_n) else { return };
-    let hs = size * 0.5;
-    let hp = protrude * 0.5;
-    for i in 0..count {
-        let u = if count == 1 { 0.5 } else { i as f64 / (count - 1) as f64 };
-        let p = v_add(v_add(a, v_mul(v_sub(b, a), u)), v_mul(ax, hp));
-        // Skip hidden back face glued onto the gusset plate.
-        obox(out, t, skin, p, ax, ay, az, hp, hs, hs, 0b000001, true);
-    }
-}
-
-/// Emits a small cluster of 4 hex/square anchor bolts on a horizontal plate top face at `center`.
-#[allow(clippy::too_many_arguments)]
-fn anchor_bolts(out: &mut Builder, t: f64, skin: Skin, center: V, ax: V, az: V, dx: f64, dz: f64, bolt_r: f64, bolt_h: f64) {
-    let ay = [0.0, 1.0, 0.0];
-    for sx in [-1.0, 1.0] {
-        for sz in [-1.0, 1.0] {
-            let p = v_add(center, v_add(v_mul(ax, sx * dx), v_add(v_mul(az, sz * dz), [0.0, bolt_h * 0.5, 0.0])));
-            obox(out, t, skin, p, ax, ay, az, bolt_r, bolt_h * 0.5, bolt_r, 0b000100, true);
-        }
-    }
-}
-
-/// Horizontal cylindrical steel pin (8-sided prism) centered at `center`, axis along `axis`.
-#[allow(clippy::too_many_arguments)]
-fn steel_pin(out: &mut Builder, t: f64, skin: Skin, center: V, axis: V, radius: f64, length: f64, detail: bool) {
-    const SIDES: usize = 8;
-    let ax = v_unit(axis);
-    let ref_up = if ax[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
-    let u = v_unit(v_cross(ax, ref_up));
-    let v = v_unit(v_cross(u, ax));
-    let hl = length * 0.5;
-    let ring = |s: f64| -> [V; SIDES] {
-        std::array::from_fn(|k| {
-            let ang = TAU * k as f64 / SIDES as f64;
-            v_add(center, v_add(v_mul(ax, s * hl), v_add(v_mul(u, ang.cos() * radius), v_mul(v, ang.sin() * radius))))
-        })
-    };
-    let (r0, r1) = (ring(-1.0), ring(1.0));
-    let circ = TAU * radius;
-    for k in 0..SIDES {
-        let j = (k + 1) % SIDES;
-        let q = [r0[k], r1[k], r1[j], r0[j]];
-        let fc = v_mul(v_add(v_add(q[0], q[1]), v_add(q[2], q[3])), 0.25);
-        let u0 = circ * k as f64 / SIDES as f64;
-        let u1 = circ * (k + 1) as f64 / SIDES as f64;
-        out.face(t, skin, &q, &[[u0, 0.0], [u0, length], [u1, length], [u1, 0.0]], v_sub(fc, center), detail);
-    }
-    // End caps as 2 quads each (8-gon split into 3 quads).
-    for (r, dir) in [(r0, v_mul(ax, -1.0)), (r1, ax)] {
-        for (a, b, c, d) in [(0, 1, 2, 3), (0, 3, 4, 5), (0, 5, 6, 7)] {
-            let uvs = [[0.0, 0.0], [radius, 0.0], [radius, radius], [0.0, radius]];
-            out.face(t, skin, &[r[a], r[b], r[c], r[d]], &uvs, dir, detail);
         }
     }
 }
