@@ -278,6 +278,9 @@ fn every_entries(app: &App, words: &[String], out: &mut Vec<Entry>) {
 /// What fits the text, best first.
 fn entries(app: &mut App) -> Vec<Entry> {
     let text = app.palette.text.trim().to_string();
+    if text.contains(':') {
+        crate::asset_browser::keep_templates_current(app);
+    }
     let words: Vec<String> = text.to_lowercase().split_whitespace().map(str::to_string).collect();
     let recent = &app.settings.recent_commands;
     let mut list: Vec<(u8, usize, Entry)> = Vec::new();
@@ -326,7 +329,11 @@ fn entries(app: &mut App) -> Vec<Entry> {
             app.palette.models = (objects.revision, objects.histogram());
         }
         let filter = TextFilter::new(&text);
-        for (m, n) in app.palette.models.1.iter().filter(|(m, _)| filter.fits(&objects.models[*m as usize].path)).take(6) {
+        // Words with a colon, as in the Content Browser (`generator:forest`); all on the map.
+        let scope = (!filter.scope.is_empty()).then(|| crate::asset_browser::scope_test(app, &text, &filter));
+        let objects = &d.world.objects;
+        let fits = |path: &str| filter.fits(path) && scope.as_ref().is_none_or(|s| s.fits(&path.to_lowercase(), true));
+        for (m, n) in app.palette.models.1.iter().filter(|(m, _)| fits(&objects.models[*m as usize].path)).take(6) {
             let path = &objects.models[*m as usize].path;
             let name = path.rsplit('\\').next().unwrap_or(path).trim_end_matches(".p3d").to_string();
             out.push(Entry { right: n.to_string(), ..Entry::new(icons::CUBE, t("Select objects"), name, Run::Model(*m)) });

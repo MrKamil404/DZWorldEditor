@@ -94,7 +94,7 @@ how many there are and of which models. **Select**, **Add** and **Take out** cha
   `in:` limits the models to a folder of the drive, the project templates or one of your folders:
   `in:templates` finds the objects whose model is in a template library, and `generator:forest`
   those whose model a generator places (also `preset:`, `prefab:` and `biome:`). See
-  [Search](generators.md#search).
+  [Search](generators.md#search) and [Where to look](generators.md#where-to-look).
 * **Objects**: the layer, who placed them (you or a generator), only inside areas selected in the
   Shapes tool, how high they are over the ground, how far they lean, and their scale.
 * **Ground under them**: height, slope, hollows and ridges, wetness, distance to water and to roads.

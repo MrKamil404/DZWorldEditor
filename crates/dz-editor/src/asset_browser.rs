@@ -395,19 +395,19 @@ thread_local! {
     static SCOPE: std::cell::RefCell<Option<(String, usize, std::rc::Rc<dz_core::find::ScopeTest>)>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The scope of a search made ready to test models, kept while the search and its places stay
-/// the same, as a generator is read through for its models.
-fn scope_test(app: &App, filter: &dz_core::find::TextFilter) -> std::rc::Rc<dz_core::find::ScopeTest> {
+/// The scope of search `text` made ready to test models, kept while the search and its places
+/// stay the same, as a generator is read through for its models.
+pub(crate) fn scope_test(app: &App, text: &str, filter: &dz_core::find::TextFilter) -> std::rc::Rc<dz_core::find::ScopeTest> {
     let key = places_key(app);
     SCOPE.with(|c| {
         let mut c = c.borrow_mut();
-        if let Some((text, k, test)) = c.as_ref() {
-            if *text == app.filter && *k == key {
+        if let Some((kept, k, test)) = c.as_ref() {
+            if kept == text && *k == key {
                 return test.clone();
             }
         }
         let test = std::rc::Rc::new(filter.scope.test(&search_places(app)));
-        *c = Some((app.filter.clone(), key, test.clone()));
+        *c = Some((text.to_string(), key, test.clone()));
         test
     })
 }
@@ -1087,7 +1087,7 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
     let nothing = dz_core::find::TextFilter::new("");
     // The words looked for in lists, none until a search starts.
     let looked_for = if searching { &filter } else { &nothing };
-    let scope = (searching && !filter.scope.is_empty()).then(|| scope_test(app, &filter));
+    let scope = (searching && !filter.scope.is_empty()).then(|| scope_test(app, &app.filter, &filter));
     let model_ok = |path: &str| -> bool {
         if hide_proxy && dz_core::assets::in_proxy_folder(path) {
             return false;
