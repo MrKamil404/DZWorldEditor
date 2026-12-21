@@ -1562,8 +1562,8 @@ pub fn write_config(dir: &Path, map_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Cleans unused `.p3d` models in `P:\<map_id>\generated_underground` not referenced by `w.objects`
-/// and refreshes `config.cpp`.
+/// Cleans the `.p3d` models in `P:\<map_id>\generated_underground` that `w.objects` no longer
+/// uses (but not those another project of the same map uses) and refreshes `config.cpp`.
 pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
     let dir = root.join(&w.meta.map_id).join(FOLDER);
     if !dir.is_dir() {
@@ -1576,13 +1576,8 @@ pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
         .filter(|p| is_underground(p))
         .filter_map(|p| p.rsplit(['\\', '/']).next().map(|n| n.to_ascii_lowercase()))
         .collect();
-    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-        if name.ends_with(".p3d") && !used.contains(&name) {
-            let _ = std::fs::remove_file(e.path());
-        }
-    }
-    if used.is_empty() {
+    // Models this project no longer uses, unless another project of the map does.
+    if !crate::fsutil::prune_shared(&dir, &w.meta.project_id, &used, |n| n.ends_with(".p3d"))? {
         let _ = std::fs::remove_file(dir.join("config.cpp"));
     } else {
         write_config(&dir, &w.meta.map_id)?;
@@ -1759,7 +1754,7 @@ mod tests {
             mask_modifier: None,
             sat_modifier: None,
             holes: Vec::new(),
-            courses: Vec::new(), river_modifier: None,
+            courses: Vec::new(), river_modifier: None, ponds: Vec::new(),
         });
         crate::project::save(&w, d.path(), crate::project::SaveParts::ALL).unwrap();
         let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(d.path().join("project.dzwe")).unwrap()).unwrap();

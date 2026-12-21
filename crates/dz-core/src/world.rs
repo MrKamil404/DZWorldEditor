@@ -16,6 +16,11 @@ fn default_true() -> bool {
     true
 }
 
+/// A new id for [`WorldMeta::project_id`].
+pub fn new_project_id() -> String {
+    format!("{:016x}", crate::library::new_id())
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct WorldMeta {
     /// Display name.
@@ -69,6 +74,10 @@ pub struct WorldMeta {
     /// (see `satmod::bake_skipped`): wrecks, rubbish, fences.
     #[serde(default)]
     pub bake_skip: Vec<String>,
+    /// Tells this project apart from others that build the same map (`map_id`), so that one does
+    /// not delete the generated models another uses. Made when a project has none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub project_id: String,
     /// Model paths, or parts of them, that the generator "Snow on buildings" puts no snow on
     /// (see [`model_listed`]). They still keep snow off what is under them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -286,13 +295,19 @@ impl WorldMeta {
         let map_id = if map_id.is_empty() { "NewMap".to_string() } else { map_id };
         let side = size as f32 * cell;
         Self {
-            max_tile_surfaces: 6, geo: None, game_map: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), snow_skip: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
+            max_tile_surfaces: 6, project_id: new_project_id(), geo: None, game_map: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), snow_skip: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
             sea_level: 0.0, easting: 200000.0, northing: 0.0, tile_px: 512, cells_per_tile: 8, tile_cells: 0,
             spawn: [side / 2.0, side / 2.0], latitude: 54.0, longitude: 23.0, write_underground_flag: true, config: MapConfig::default(),
         }
     }
     pub fn size_m(&self) -> f32 {
         self.terrain_size as f32 * self.terrain_cell
+    }
+    /// Gives the project an id when it has none: see `project_id`.
+    pub fn ensure_project_id(&mut self) {
+        if self.project_id.is_empty() {
+            self.project_id = new_project_id();
+        }
     }
     /// Land grid cells per side.
     pub fn land_size(&self) -> u32 {
@@ -572,7 +587,7 @@ impl TerrainModifier {
             ModShape::Rect { half_x, half_z } => (half_x * half_x + half_z * half_z).sqrt(),
             ModShape::Stamp { size, .. } => size * std::f32::consts::FRAC_1_SQRT_2,
             ModShape::Pond { areas, bank, .. } => bank * 1.15 + self.falloff * 0.15 + areas.iter().flat_map(|a| &a.points).map(|p| (p[0] - self.x).abs().max((p[1] - self.z).abs())).fold(0.0, f32::max) * std::f32::consts::SQRT_2,
-            ModShape::Line { points, half_width, .. } => half_width + points.iter().map(|p| (p[0] - self.x).abs().max((p[1] - self.z).abs())).fold(0.0, f32::max),
+            ModShape::Line { points, half_width, channel, .. } => half_width + channel.as_ref().and_then(|c| c.levee.as_ref()).map_or(0.0, |l| (l.reach() - self.falloff).max(0.0)) + points.iter().map(|p| (p[0] - self.x).abs().max((p[1] - self.z).abs())).fold(0.0, f32::max),
         }
     }
     /// A terrain stamp, which shapes the land other modifiers are laid on.
@@ -689,7 +704,7 @@ fn apply_all_modifiers(height: &mut Heightmap, base: &Heightmap, modifiers: &[Te
 }
 
 /// Lays one modifier over `height` within `area`; `base` is the terrain targets are read from.
-fn apply_modifier(height: &mut Heightmap, base: &Heightmap, m: &TerrainModifier, area: Rect) {
+pub(crate) fn apply_modifier(height: &mut Heightmap, base: &Heightmap, m: &TerrainModifier, area: Rect) {
     let cell = base.cell;
     let Some(r) = base.rect_around(m.x, m.z, m.reach()) else { return };
     let (x0, y0, x1, y1) = (r.x0.max(area.x0), r.y0.max(area.y0), r.x1.min(area.x1), r.y1.min(area.y1));
@@ -922,7 +937,8 @@ fn apply_line(height: &mut Heightmap, m: &TerrainModifier, area: Rect, bed_only:
     // Distance to the line, and where along it: the segment and how far along that.
     let mut best = vec![(f32::MAX, 0u32, 0.0f32); w * h];
     let cell = height.cell;
-    let reach = half_width + m.falloff;
+    let levee = channel.as_ref().and_then(|c| c.levee.as_ref());
+    let reach = half_width + m.falloff.max(levee.map_or(0.0, |l| l.reach()));
     for (index, (seg, _)) in points.windows(2).zip(heights.windows(2)).enumerate() {
         if gaps.contains(&(index as u32)) {
             continue;
@@ -953,7 +969,25 @@ fn apply_line(height: &mut Heightmap, m: &TerrainModifier, area: Rect, bed_only:
                     let half = along(&c.half);
                     let v = height.at(x0 + i, y0 + j);
                     let here = c.at((x0 + i) as f32 * cell, (y0 + j) as f32 * cell);
-                    height.set(x0 + i, y0 + j, channel_height(v, d, along(&c.level), half, &here, half + m.falloff, cell));
+                    let mut goal = channel_height(v, d, along(&c.level), half, &here, half + m.falloff, cell);
+                    if let Some(l) = &c.levee {
+                        // Not round the ends of the river, where it starts and where it runs
+                        // into other water.
+                        let segments = points.len() - 1;
+                        let start = t <= 0.0 && (k == 0 || gaps.contains(&(k as u32 - 1)));
+                        let end = t >= 1.0 && (k + 1 == segments || gaps.contains(&(k as u32 + 1)));
+                        let (a, b) = (points[k], points[k + 1]);
+                        let (px, pz) = ((x0 + i) as f32 * cell - a[0], (y0 + j) as f32 * cell - a[1]);
+                        let right = px * (b[1] - a[1]) - pz * (b[0] - a[0]) > 0.0;
+                        let side = l.side == 0 || (l.side > 0) == right;
+                        if !start && !end && side && d > half {
+                            let ridge = l.ridge(d - half, along(&c.level));
+                            if ridge > goal {
+                                goal += (ridge - goal) * l.share((x0 + i) as f32 * cell, (y0 + j) as f32 * cell);
+                            }
+                        }
+                    }
+                    height.set(x0 + i, y0 + j, goal);
                 }
                 continue;
             }
@@ -1011,6 +1045,45 @@ pub struct Channel {
     /// banks are gentle and the water shallow, so a car can drive through.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fords: Vec<[f32; 3]>,
+    /// Earth banks raised along the river. Older versions leave them out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub levee: Option<Levee>,
+}
+
+/// An earth bank along a river that keeps its floods in: a ridge with a flat top and sloped
+/// faces, following the water at a distance, its top a set height above the water.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Levee {
+    /// Height of the top above the water, in metres.
+    pub height: f32,
+    /// From the edge of the water to the middle of the top, in metres.
+    pub gap: f32,
+    /// Width of the top, in metres.
+    pub top: f32,
+    /// Tangent of the slope of the faces.
+    pub slope: f32,
+    /// On the left bank looking downstream (-1), the right (1) or both (0).
+    pub side: i8,
+    /// Where roads cross the river: x, z and how far round the levee is left out, so the road
+    /// keeps its way. It comes down gently over 10 m beyond that.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gaps: Vec<[f32; 3]>,
+}
+
+impl Levee {
+    /// How far past the edge of the water it may reach.
+    pub fn reach(&self) -> f32 {
+        self.gap + self.top * 0.5 + (self.height + 6.0) / self.slope.max(0.05)
+    }
+    /// The height of the levee `d` metres from the edge of water at `level`; the ground is
+    /// raised to it where it is lower.
+    pub fn ridge(&self, d: f32, level: f32) -> f32 {
+        level + self.height - ((d - self.gap).abs() - self.top * 0.5).max(0.0) * self.slope
+    }
+    /// How much of the levee stands at `x`, `z`: 0 in a gap for a road, 1 away from them.
+    pub fn share(&self, x: f32, z: f32) -> f32 {
+        self.gaps.iter().map(|g| (((g[0] - x).hypot(g[1] - z) - g[2]) / 10.0).clamp(0.0, 1.0)).fold(1.0, f32::min)
+    }
 }
 
 /// Tangent of the banks at a ford, and the deepest its water is.
@@ -1026,7 +1099,7 @@ impl Channel {
             return std::borrow::Cow::Borrowed(self);
         }
         let mix = |a: f32, b: f32| a + (b - a) * near;
-        std::borrow::Cow::Owned(Channel { level: Vec::new(), half: Vec::new(), depth: mix(self.depth, self.depth.min(FORD_DEPTH)), bank: mix(self.bank, self.bank.min(FORD_BANK)), fords: Vec::new() })
+        std::borrow::Cow::Owned(Channel { level: Vec::new(), half: Vec::new(), depth: mix(self.depth, self.depth.min(FORD_DEPTH)), bank: mix(self.bank, self.bank.min(FORD_BANK)), fords: Vec::new(), levee: None })
     }
 }
 

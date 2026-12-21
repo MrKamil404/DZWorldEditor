@@ -446,7 +446,9 @@ pub fn load_options(dir: &Path, opts: LoadOptions) -> Result<World> {
     };
     let objects = ObjectStore::from_bytes(&std::fs::read(dir.join("objects.dzob")).context("objects.dzob")?)?;
     let modifiers = crate::apart::join(file.modifiers, file.terrain_stamps);
-    let mut w = World::from_parts(file.meta, base, mask, file.layers, satellite, objects, modifiers);
+    let mut meta = file.meta;
+    meta.ensure_project_id();
+    let mut w = World::from_parts(meta, base, mask, file.layers, satellite, objects, modifiers);
     if opts.mod_layers {
         let (mask_mods, sat) = load_mod_layers(dir)?;
         w.mask_mods = mask_mods;
@@ -694,7 +696,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("GenCompat", 64, 8.0), 10.0);
         let mk = |id, name: &str, kind| GeneratorInstance {
-            id, name: name.into(), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None,
+            id, name: name.into(), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(),
         };
         w.generators = vec![
             mk(1, "Fields", GeneratorKind::Fields(Default::default())),
@@ -719,7 +721,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("Newer", 64, 8.0), 10.0);
         let mk = |id, kind| GeneratorInstance {
-            id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None,
+            id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(),
         };
         let bends = || GeneratorKind::BendLine(Default::default());
         w.generators = vec![
@@ -730,6 +732,7 @@ mod tests {
             mk(5, GeneratorKind::Coast(Default::default())),
             GeneratorInstance { sat_modifier: Some(9), ..mk(6, GeneratorKind::Biomes(Default::default())) },
             mk(7, GeneratorKind::Landform(Box::new(crate::landform::LandformGen { guide_layer: "Ridges".into(), climate_from: Some(6), paint: Some(crate::landform::UpliftPaint::new(64)), ..Default::default() }))),
+            GeneratorInstance { ponds: vec![crate::ponds::KeptPond { points: vec![[0.0, 0.0], [9.0, 0.0], [9.0, 9.0]], style: crate::ponds::PondStyle::default() }], ..mk(8, GeneratorKind::Dam(crate::dams::DamGen { freeboard: 2.0, ..Default::default() })) },
         ];
         let ids = |g: &[GeneratorInstance]| g.iter().map(|g| g.id).collect::<Vec<_>>();
         save(&w, d.path(), SaveParts::ALL).unwrap();
@@ -740,6 +743,7 @@ mod tests {
             assert!(!file[list].to_string().contains("Snow"), "{list} is read by 0.7.0");
             assert!(!file[list].to_string().contains("Biomes"), "{list} is read by 0.9.0");
             assert!(!file[list].to_string().contains("Landform"), "{list} is read by 0.9.0");
+            assert!(!file[list].to_string().contains("Dam"), "{list} is read by 0.9.2");
             assert!(!file[list].to_string().contains("sat_modifier"));
         }
         // 0.6.1 puts its two lists together in the order the generators were in.
@@ -748,7 +752,9 @@ mod tests {
         let extra: Vec<(usize, GeneratorInstance)> = serde_json::from_value(list("extra_generators")).unwrap();
         assert_eq!(ids(&crate::apart::join(classic, extra)), vec![1, 3, 5]);
         let back = load(d.path()).unwrap().generators;
-        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        let GeneratorKind::Dam(dam) = &back[7].kind else { panic!("kind changed") };
+        assert!(dam.freeboard == 2.0 && back[7].ponds == w.generators[7].ponds);
         let (GeneratorKind::Biomes(a), GeneratorKind::Biomes(b)) = (&back[5].kind, &w.generators[5].kind) else { panic!("kind changed") };
         assert!(a == b && back[5].sat_modifier == Some(9));
         let (GeneratorKind::Landform(a), GeneratorKind::Landform(b)) = (&back[6].kind, &w.generators[6].kind) else { panic!("kind changed") };
@@ -758,7 +764,7 @@ mod tests {
         let mut file = read();
         file["newer_generators"][0][1]["kind"] = serde_json::json!({ "FromTheFuture": {} });
         std::fs::write(d.path().join(PROJECT_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
-        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7]);
+        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8]);
     }
 
     #[test]
@@ -877,7 +883,7 @@ mod tests {
             sat_modifier: None,
             removed: Vec::new(),
             holes: Vec::new(),
-            courses: Vec::new(), river_modifier: None,
+            courses: Vec::new(), river_modifier: None, ponds: Vec::new(),
         });
 
         let proj_dir = d.path().join("proj");

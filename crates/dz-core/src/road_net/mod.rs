@@ -2181,7 +2181,7 @@ fn stations_between(from: f64, to: f64) -> Vec<f64> {
 }
 
 /// FNV-1a: the same name for the same model in every run and version.
-fn fnv(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3))
 }
 

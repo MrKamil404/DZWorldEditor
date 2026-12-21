@@ -731,7 +731,7 @@ pub fn add(app: &mut App, index: usize, drop: Option<Dropped>) {
 /// The shapes a generator works on and the polygons with a biome of their own.
 fn input_of(w: &World, target: &GenTarget, g: &BiomeGen) -> biomes::run::Input {
     let (area, bounds) = area_bounds(&target_shapes(w, target, ShapeKind::Polygon), w.meta.size_m());
-    biomes::run::Input { area, bounds, chosen: biomes::map::chosen_shapes(w, g), marks: dz_core::analysis::Landmarks::of(w), ..Default::default() }
+    biomes::run::Input { area, bounds, chosen: biomes::map::chosen_shapes(w, g), marks: dz_core::analysis::Landmarks::of(w), dams: dz_core::dams::Barrier::all(w), reservoirs: dz_core::dams::reservoirs(w), ..Default::default() }
 }
 
 /// A number that changes with everything the layout of the biomes depends on.
@@ -980,7 +980,7 @@ fn finish(app: &mut App, id: u64, made: Made) {
         None if had_bed => clear_modifier_in(app, id, true),
         None => {}
     }
-    if let Some(g) = app.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) { g.courses = out.rivers; }
+    if let Some(g) = app.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) { g.courses = out.rivers; g.ponds = out.kept_ponds; }
     if let Some(net) = out.roads { store_roads(app, &label, roads_before, net, out.bridges); }
     if ponds > 0 || streams > 0 {
         if let Some(d) = &app.doc { let _ = dz_core::ponds::sync_folder(&d.world, &app.settings.tools.work_drive); }

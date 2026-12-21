@@ -1093,6 +1093,66 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             ui.weak(t("Generates a custom water mesh fitted to each polygon."));
             pond_shore_ui(ui, "pond", &mut g.shore, cx, true);
         }
+        GeneratorKind::Dam(g) => {
+            ui.weak(t("Draw the dam as a line across a valley, from one side to the other. The valley behind it fills with water up to a little under its top."));
+            row(ui, &t("Type"), |ui| {
+                egui::ComboBox::from_id_salt("dam_kind").selected_text(t(g.kind.name())).show_ui(ui, |ui| {
+                    for k in dz_core::dams::DamKind::ALL {
+                        ui.selectable_value(&mut g.kind, k, t(k.name()));
+                    }
+                });
+            });
+            use dz_core::dams::DamKind;
+            match g.kind {
+                DamKind::Earth => {}
+                DamKind::Stone => { ui.weak(t("The stone weir of the game, in 40 m pieces at the height of the top. Earth is filled in under it where the valley is deeper than the weir.")); }
+                DamKind::Concrete => { ui.weak(t("The concrete dam of the game, in 20 m pieces at the height of the top, with more pieces under them down to the ground.")); }
+                DamKind::Hydro => { ui.weak(t("A concrete dam made as models of its own: an upright face to the water, a sloped face below, a road on the top and a spillway where the river goes through.")); }
+            }
+            ui.checkbox(&mut g.fixed, t("Set the height of the top"));
+            if g.fixed {
+                number(ui, t("Top of the dam m"), &mut g.crest, -200.0..=2000.0);
+            } else {
+                ui.weak(t("The top is as high as the lower end of the line."));
+            }
+            number(ui, t("Water under the top m"), &mut g.freeboard, 0.0..=30.0);
+            let kirov = g.kind == DamKind::Hydro && g.hydro.body == dz_core::hydro_dam::DamBody::Kirov;
+            if g.kind == DamKind::Hydro {
+                row(ui, &t("Body"), |ui| {
+                    egui::ComboBox::from_id_salt("dam_body").selected_text(t(g.hydro.body.name())).show_ui(ui, |ui| {
+                        for k in dz_core::hydro_dam::DamBody::ALL {
+                            ui.selectable_value(&mut g.hydro.body, k, t(k.name()));
+                        }
+                    });
+                });
+                if kirov {
+                    ui.weak(t("The buttress dam of Takistan, 70 m high, in bays of 49 m with its spillway at the river. In a shallower valley its lower part stays under the ground."));
+                    ui.weak(t("Its pieces come with the game in its nasdara folder, apart from the base game, like the buildings of Sakhal. Its power house (KirovDam_PowerPlant) and penstocks are there too, to place by hand."));
+                }
+            }
+            if g.kind == DamKind::Earth || g.kind == DamKind::Hydro && !kirov {
+                number(ui, t("Width of the top m"), &mut g.crest_width, 2.0..=40.0);
+            }
+            if g.kind == DamKind::Hydro && !kirov {
+                number(ui, t("Spillway width m"), &mut g.hydro.spillway, 0.0..=120.0);
+                number(ui, t("Lower face out per metre of height"), &mut g.hydro.batter, 0.2..=2.0);
+            }
+            if matches!(g.kind, DamKind::Earth | DamKind::Stone) {
+                number(ui, t("Slope of the faces °"), &mut g.slope, 10.0..=45.0);
+            }
+            ui.checkbox(&mut g.flip, t("Water on the other side")).on_hover_text(t("The water is held up the valley, where the ground is higher. Tick it for the other side of the line."));
+            if matches!(g.kind, DamKind::Earth | DamKind::Concrete) { ui.checkbox(&mut g.outlet, t("Floodgate where the river goes through")).on_hover_text(t("The floodgate of the game stands in the top of the dam where a river crosses it, or else at the lowest point of the valley. A river ends in the water and starts again at the foot of the dam.")); }
+            number(ui, t("Most water ha"), &mut g.most_area, 1.0..=20000.0);
+            row(ui, &t("Water style"), |ui| {
+                egui::ComboBox::from_id_salt("dam_style").selected_text(t(g.style.name())).show_ui(ui, |ui| {
+                    for s in dz_core::ponds::PondStyle::ALL {
+                        ui.selectable_value(&mut g.style, s, t(s.name()));
+                    }
+                });
+            });
+            line_ui(ui, &mut g.line);
+            pond_shore_ui(ui, "dam", &mut g.shore, cx, true);
+        }
         GeneratorKind::Remove(g) => {
             ui.strong(t("What to remove"));
             ui.checkbox(&mut g.trees, t("Trees"));
@@ -1781,6 +1841,24 @@ fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGe
         });
         ui.weak(t("Where the water crosses a road of the road network, the road runs over a bridge, or through a ford where the water is narrower: there it follows the ground and the banks are gentle. Bridges and fords stay part of the road and can be changed there."));
     });
+    group(ui, &format!("{salt}_levees"), t("Levees"), false, |ui| {
+        let l = &mut g.levees;
+        ui.add_enabled_ui(g.modify_terrain, |ui| ui.checkbox(&mut l.on, t("Earth banks along the river")));
+        ui.add_enabled_ui(l.on && g.modify_terrain, |ui| {
+            row(ui, &t("On"), |ui| {
+                egui::ComboBox::from_id_salt((salt, "levee_side")).selected_text(t(l.side.name())).show_ui(ui, |ui| {
+                    for s in dz_core::rivers::LeveeSide::ALL {
+                        ui.selectable_value(&mut l.side, s, t(s.name()));
+                    }
+                });
+            });
+            number(ui, t("Height over the water m"), &mut l.height, 0.5..=15.0);
+            number(ui, t("From the water m"), &mut l.gap, 0.0..=200.0);
+            number(ui, t("Width of the top m"), &mut l.top, 0.0..=20.0);
+            number(ui, t("Slope of the faces °"), &mut l.slope, 10.0..=45.0);
+        });
+        ui.weak(t("Raises a bank of earth on each side of the river, its top a set height over the water, to keep floods in. Where the ground is already higher, it stays as it is. Roads go through it."));
+    });
 }
 
 /// How streams are found on the terrain.
@@ -1843,6 +1921,7 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::LineTerrain(_) => ("G", Color32::from_rgb(112, 96, 62)),
         GeneratorKind::Remove(_) => ("X", Color32::from_rgb(132, 56, 52)),
         GeneratorKind::Pond(_) => ("W", Color32::from_rgb(44, 110, 150)),
+        GeneratorKind::Dam(_) => ("D", Color32::from_rgb(70, 100, 120)),
         GeneratorKind::Terrain(_) => ("T", Color32::from_rgb(96, 110, 70)),
         GeneratorKind::Erosion(_) => ("E", Color32::from_rgb(110, 92, 70)),
         GeneratorKind::ThermalErosion { .. } => ("E", Color32::from_rgb(120, 100, 76)),
@@ -2178,6 +2257,17 @@ fn prefab_details(app: &mut App, ui: &mut egui::Ui, id: u64) -> bool {
         }
     });
     true
+}
+
+/// Why a dam holds no water, in the language of the interface.
+fn dam_error(e: dz_core::dams::DamError) -> String {
+    use dz_core::dams::DamError;
+    match e {
+        DamError::Short => t("The line is too short"),
+        DamError::AboveWater => t("The ground behind the dam is above its water: draw the dam lower down the valley, raise its top or tick Water on the other side"),
+        DamError::TooMuch(ha) => tf("The water would cover more than {0} ha: lower the top, tick Water on the other side or allow more water", &[&format!("{ha}")]),
+        DamError::OffMap => t("The water would run off the edge of the map: lower the top or tick Water on the other side"),
+    }
 }
 
 /// A name for a set of models (path or file name, weight) by what they are, such as "Spruce and
@@ -2836,7 +2926,7 @@ fn add_kind(app: &mut App, kind: GeneratorKind, name: String, drop: Option<Dropp
         GeneratorKind::BendLine(g) => !g.model.is_empty() || g.preset.is_some(),
         _ => true,
     };
-    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new(), river_modifier: None });
+    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() });
     doc.history.push(t("Add generator"), Change::Generators(before));
     app.selected_generator = Some(id);
     app.selected_modifier = None;
@@ -3127,11 +3217,12 @@ pub fn run_generator(app: &mut App, id: u64) {
             // Bridges and fords go into the generated roads.
             lite.road_net = world.road_net.clone();
             let roads_before = world.road_net.clone();
+            let dams = dz_core::dams::Barrier::all(world);
             app.spawn(label, move |job| {
                 let found = search.then(|| { job.stage("Finding where water runs"); dz_core::rivers::find(&lite.base, sea, &areas, &r.find) });
                 let lines = found.as_ref().map_or(drawn, |f| f.lines.clone());
                 if lines.is_empty() { anyhow::bail!("{}", t("No water course is long enough: lower the wetness or the shortest length")); }
-                let out = dz_core::rivers::run_many(&mut lite, Some(&root), &lines, &r, !locked, found.as_ref())?;
+                let out = dz_core::rivers::run_many(&mut lite, Some(&root), &lines, &r, !locked, found.as_ref(), &dams)?;
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, out.objects);
@@ -3201,14 +3292,8 @@ pub fn run_generator(app: &mut App, id: u64) {
                 // The bed and shore in the mask, and stones and reeds along the water.
                 let ponds: Vec<(&MapShape, dz_core::ponds::PondStyle)> = polygons.iter().map(|s| (s, p.style)).collect();
                 let shore = dz_core::pond_shore::PondShore { paint: p.shore.paint && !locked, ..p.shore.resolved(&presets) };
-                let before = lite.mask.data.clone();
-                let mut data = before.clone();
-                dz_core::pond_shore::paint(&lite, &mut data, &ponds, &shore, |_, _| false);
-                lite.mask.data = data;
-                let protected = dz_core::pond_shore::painted_layers(&lite.layers, &ponds, &shore);
-                dz_core::mask_limit::enforce_changed(&mut lite, &before, &protected);
-                let mask = std::mem::take(&mut lite.mask.data);
-                objects.extend(dz_core::pond_shore::objects(&mut lite, &ponds, &shore, |_, _| true)?);
+                let (mask, stones) = dz_core::pond_shore::make(&mut lite, &ponds, &shore)?;
+                objects.extend(stones);
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
@@ -3220,6 +3305,95 @@ pub fn run_generator(app: &mut App, id: u64) {
                     if let Some(d) = &a.doc {
                         let root = a.settings.tools.work_drive.clone();
                         let _ = dz_core::ponds::sync_folder(&d.world, &root);
+                    }
+                }) as Finish)
+            });
+        }
+        GeneratorKind::Dam(g) => {
+            let Some(line) = lines.first().map(|l| gen::prepare_line(l, &g.line)) else {
+                app.warn(t("This generator needs a line"));
+                return;
+            };
+            let root = app.settings.tools.work_drive.clone();
+            let name = label.clone();
+            // The ground of a map of the game stays as the game has it.
+            let locked = app.ground_locked();
+            let shore = g.shore.resolved(&presets);
+            let style = g.style;
+            let rivers: Vec<dz_core::rivers::Course> = world.generators.iter().filter(|o| o.id != id).flat_map(|o| o.courses.iter().cloned()).collect();
+            // The water and shore are painted into the satellite image there is, in the style of
+            // the Biomes of the map, or else of the Satellite tool.
+            let satellite = world.satellite.as_ref().filter(|_| !locked && g.shore.paint).map(|s| {
+                let colours: Vec<[u8; 3]> = world.layers.iter().enumerate().map(|(i, l)| app.sat.gen_colours.get(i).copied().unwrap_or_else(|| dz_core::satgen::ground_colour(&l.name))).collect();
+                let settings = world.generators.iter().find_map(|o| match &o.kind { GeneratorKind::Biomes(b) => Some(b.sat.clone()), _ => None }).unwrap_or_else(|| app.sat.gen.clone());
+                ((s.width, s.height), colours, settings)
+            });
+            app.spawn(label, move |job| {
+                let made = dz_core::dams::run(&mut lite, Some(&root), &line, &g, &shore, !locked, &rivers).map_err(|e| match e.downcast_ref::<dz_core::dams::DamError>() {
+                    Some(d) => anyhow::anyhow!("{}", dam_error(*d)),
+                    None => e,
+                })?;
+                let satellite = match (satellite, &made.mask) {
+                    (Some(((width, height), colours, settings)), Some(mask)) => {
+                        job.stage("Painting the satellite");
+                        lite.mask.data.clone_from(mask);
+                        let mpp = lite.meta.size_m() / width as f32;
+                        let (looks, missing) = dz_core::satgen::read_looks(&root, &lite.layers, &colours, &settings, mpp);
+                        if missing > 0 { job.log(dz_core::satgen::missing_pieces(missing)); }
+                        Some((dz_core::dams::satellite(&lite, &made.reservoir.area.points, style, &shore, &settings, &looks, width, height, job), (width, height)))
+                    }
+                    _ => None,
+                };
+                job.check()?;
+                let models = model_list(&lite);
+                Ok(Box::new(move |a: &mut App| {
+                    let r = made.reservoir;
+                    store_generated(a, id, models, made.objects);
+                    let known = a.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).and_then(|g| g.sat_modifier);
+                    let sat = match satellite {
+                        Some((tiles, size)) if !tiles.is_empty() => crate::satellite::store_tiles(a, known, &name, name.clone(), tiles, size),
+                        _ => {
+                            if let Some(k) = known { crate::satellite::remove_tiles(a, k, &name); }
+                            None
+                        }
+                    };
+                    if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) { g.sat_modifier = sat; }
+                    // What stood where the water is now goes, and what an earlier run took and
+                    // the water no longer covers comes back.
+                    let (taken, kept) = a.doc.as_ref().map(|d| {
+                        let w = &d.world;
+                        let kept = w.generators.iter().find(|g| g.id == id).map(|g| g.removed.iter().map(|s| { let o = s.object(0); dz_core::dams::drowns(&w.base, &r.area.points, r.area.level, o.x, o.z) }).collect()).unwrap_or_default();
+                        (dz_core::dams::drowned(w, &r.area.points, r.area.level), kept)
+                    }).unwrap_or_default();
+                    let gone = apply_precomputed_remove(a, id, taken, kept);
+                    let (level, ha) = (format!("{:.1}", r.area.level), format!("{:.1}", r.hectares));
+                    if gone > 0 {
+                        a.info(tf("Water {0} m high over {1} ha; {2} objects under it taken away", &[&level, &ha, &gone.to_string()]));
+                    } else {
+                        a.info(tf("Water {0} m high over {1} ha", &[&level, &ha]));
+                    }
+                    if let Some(mask) = made.mask { store_mask(a, id, &name, mask); }
+                    match made.modifier {
+                        Some(m) => store_modifier(a, id, m),
+                        None => clear_modifier(a, id),
+                    }
+                    if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) {
+                        g.ponds = vec![dz_core::ponds::KeptPond { points: r.area.points, style }];
+                    }
+                    if let Some(d) = &a.doc {
+                        let root = a.settings.tools.work_drive.clone();
+                        let _ = dz_core::ponds::sync_folder(&d.world, &root);
+                        let _ = dz_core::hydro_dam::sync_folder(&d.world, &root);
+                        // Rivers that now run into the dam are made again to go through it.
+                        let held = dz_core::dams::held_rivers(&d.world);
+                        // Biomes made before the dam runs its streams where the water is now.
+                        let biomes = d.world.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Biomes(ref b) if b.water) && !g.courses.is_empty()).count();
+                        for h in held.iter().filter(|h| d.world.generators.iter().any(|g| g.id == **h && matches!(g.kind, GeneratorKind::River(_)))) {
+                            if !a.gen_queue.contains(h) { a.gen_queue.push_back(*h); }
+                        }
+                        if biomes > 0 {
+                            a.info(t("Generate Biomes again so its streams run through the dam."));
+                        }
                     }
                 }) as Finish)
             });

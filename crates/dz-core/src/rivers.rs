@@ -127,6 +127,64 @@ impl RiverSource {
     }
 }
 
+/// Which banks of a river get levees.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LeveeSide {
+    /// The left bank, looking downstream.
+    Left,
+    /// The right bank, looking downstream.
+    Right,
+    /// Both banks. Also a side from a newer version.
+    #[default]
+    #[serde(other)]
+    Both,
+}
+
+impl LeveeSide {
+    pub const ALL: [Self; 3] = [Self::Both, Self::Left, Self::Right];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Both => "Both banks",
+            Self::Left => "Left bank",
+            Self::Right => "Right bank",
+        }
+    }
+}
+
+/// Earth banks raised along a river to keep its floods in, set in the River generator.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Levees {
+    pub on: bool,
+    /// Height of the top above the water, in metres.
+    pub height: f32,
+    /// From the edge of the water to the middle of the top, in metres.
+    pub gap: f32,
+    /// Width of the top, in metres.
+    pub top: f32,
+    /// Slope of the faces, in degrees.
+    pub slope: f32,
+    pub side: LeveeSide,
+}
+
+impl Default for Levees {
+    fn default() -> Self {
+        Self { on: false, height: 3.0, gap: 12.0, top: 4.0, slope: 25.0, side: LeveeSide::Both }
+    }
+}
+
+impl Levees {
+    /// The levees as the bed of the river raises them, or none when they are off.
+    pub fn levee(&self) -> Option<crate::world::Levee> {
+        let side = match self.side {
+            LeveeSide::Left => -1,
+            LeveeSide::Right => 1,
+            LeveeSide::Both => 0,
+        };
+        self.on.then(|| crate::world::Levee { height: self.height.max(0.1), gap: self.gap.max(0.0), top: self.top.max(0.0), slope: self.slope.clamp(5.0, 60.0).to_radians().tan(), side, gaps: Vec::new() })
+    }
+}
+
 /// The water of one river: its middle line downstream, every [`STEP_M`] metres, with the
 /// water level and half the width of the water at each point. Kept with the generator, so the
 /// models can be made again where their files are missing.
@@ -321,7 +379,7 @@ pub fn bed_modifier_of(courses: &[Course], g: &crate::library::RiverGen, id: u64
     for p in &points {
         (x0, z0, x1, z1) = (x0.min(p[0]), z0.min(p[1]), x1.max(p[0]), z1.max(p[1]));
     }
-    let channel = Channel { level, half, depth: g.depth.max(0.0), bank: g.bank_slope.clamp(5.0, 80.0).to_radians().tan(), fords: fords.to_vec() };
+    let channel = Channel { level, half, depth: g.depth.max(0.0), bank: g.bank_slope.clamp(5.0, 80.0).to_radians().tan(), fords: fords.to_vec(), levee: g.levees.levee() };
     TerrainModifier {
         id,
         name: name.to_string(),
@@ -1010,7 +1068,7 @@ pub fn cross_roads(net: &mut crate::road_net::RoadNet, courses: &[Course], s: &R
 }
 
 /// Where segments `a`-`b` and `p`-`q` cross, as parts of the way along each.
-fn intersect(a: [f32; 2], b: [f32; 2], p: [f32; 2], q: [f32; 2]) -> Option<(f32, f32)> {
+pub(crate) fn intersect(a: [f32; 2], b: [f32; 2], p: [f32; 2], q: [f32; 2]) -> Option<(f32, f32)> {
     let (r, s) = ([b[0] - a[0], b[1] - a[1]], [q[0] - p[0], q[1] - p[1]]);
     let den = r[0] * s[1] - r[1] * s[0];
     if den.abs() < 1e-9 {
@@ -1020,6 +1078,41 @@ fn intersect(a: [f32; 2], b: [f32; 2], p: [f32; 2], q: [f32; 2]) -> Option<(f32,
     let t = (dx * s[1] - dz * s[0]) / den;
     let u = (dx * r[1] - dz * r[0]) / den;
     ((0.0..=1.0).contains(&t) && (0.0..1.0).contains(&u)).then_some((t, u))
+}
+
+/// `courses` with the stretches that run in the water behind a dam or under its body left out:
+/// a river ends in the reservoir (one point past its shore, so its water goes under the lake's)
+/// and starts again at the foot of the dam, where the outlet lets the water out. Stretches too
+/// short for water are dropped.
+pub fn through_dams(base: &Heightmap, courses: Vec<Course>, dams: &[crate::dams::Barrier]) -> Vec<Course> {
+    if dams.is_empty() {
+        return courses;
+    }
+    let mut out = Vec::with_capacity(courses.len());
+    for c in courses {
+        let held: Vec<bool> = c.points.iter().map(|p| dams.iter().any(|d| d.holds(base, *p))).collect();
+        if !held.contains(&true) {
+            out.push(c);
+            continue;
+        }
+        let mut k = 0;
+        while k < held.len() {
+            if held[k] {
+                k += 1;
+                continue;
+            }
+            let start = k;
+            while k < held.len() && !held[k] {
+                k += 1;
+            }
+            // Into the lake, not out from under the dam.
+            let end = if k < held.len() && dams.iter().any(|d| d.in_lake(c.points[k])) { k + 1 } else { k };
+            if end - start >= 3 {
+                out.push(Course { points: c.points[start..end].to_vec(), level: c.level[start..end].to_vec(), half: c.half[start..end].to_vec(), tuck: c.tuck, style: c.style });
+            }
+        }
+    }
+    out
 }
 
 /// What a river with its own water makes.
@@ -1040,7 +1133,8 @@ pub struct Output {
 /// in `w`'s list of models. The object sets of `g.shore` must have their presets filled in;
 /// `paint` lets the banks into the mask.
 pub fn run(w: &mut World, root: Option<&Path>, line: &[[f32; 2]], g: &crate::library::RiverGen, paint: bool) -> Result<Output> {
-    run_many(w, root, &[line.to_vec()], g, paint, None)
+    let dams = crate::dams::Barrier::all(w);
+    run_many(w, root, &[line.to_vec()], g, paint, None, &dams)
 }
 
 /// The fords and bridges of `courses` on the roads of `w`, and the bed with its fords: the
@@ -1048,15 +1142,49 @@ pub fn run(w: &mut World, root: Option<&Path>, line: &[[f32; 2]], g: &crate::lib
 pub fn bed_and_crossings(w: &World, courses: &[Course], g: &crate::library::RiverGen) -> (Option<TerrainModifier>, Option<crate::road_net::RoadNet>, usize) {
     let mut net = w.road_net.clone();
     let (fords, bridges) = if g.modify_terrain { cross_roads(&mut net, courses, &g.cross) } else { (Vec::new(), 0) };
-    let modifier = g.modify_terrain.then(|| bed_modifier_of(courses, g, 0, "", &fords));
+    let modifier = g.modify_terrain.then(|| {
+        let mut m = bed_modifier_of(courses, g, 0, "", &fords);
+        if let ModShape::Line { channel: Some(Channel { levee: Some(l), .. }), .. } = &mut m.shape {
+            l.gaps = levee_gaps(&net, courses, l);
+        }
+        m
+    });
     (modifier, (net != w.road_net).then_some(net), bridges)
 }
 
+/// Where the roads and railways of the network cross the courses, with how far round the
+/// levees are left out there so the roads keep their way over the river.
+pub fn levee_gaps(net: &crate::road_net::RoadNet, courses: &[Course], l: &crate::world::Levee) -> Vec<[f32; 3]> {
+    let mut gaps = Vec::new();
+    for e in &net.edges {
+        let (Some(a), Some(b)) = (net.node(e.a), net.node(e.b)) else { continue };
+        let (a, b) = (a.pos, b.pos);
+        let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+        if length < 0.5 {
+            continue;
+        }
+        for c in courses {
+            for k in 0..c.points.len().saturating_sub(1) {
+                let (p, q) = (c.points[k], c.points[k + 1]);
+                let Some((_, u)) = intersect(a, b, p, q) else { continue };
+                let (rx, rz) = (q[0] - p[0], q[1] - p[1]);
+                // A road crossing at a slant meets the levee farther along the river.
+                let sin = (((b[0] - a[0]) * rz - (b[1] - a[1]) * rx).abs() / (length * rx.hypot(rz).max(1e-4))).max(0.3);
+                let half = c.half[k] + (c.half[k + 1] - c.half[k]) * u;
+                gaps.push([p[0] + rx * u, p[1] + rz * u, (half + l.gap + l.top * 0.5) / sin + 8.0]);
+            }
+        }
+    }
+    gaps
+}
+
 /// Rivers along each of `lines`; with `found` (the streams of the terrain) they widen as they
-/// gather water, and a stream that runs into another meets its water.
-pub fn run_many(w: &mut World, root: Option<&Path>, lines: &[Vec<[f32; 2]>], g: &crate::library::RiverGen, paint: bool, found: Option<&Found>) -> Result<Output> {
+/// gather water, and a stream that runs into another meets its water. They go through `dams`
+/// (see [`through_dams`]).
+pub fn run_many(w: &mut World, root: Option<&Path>, lines: &[Vec<[f32; 2]>], g: &crate::library::RiverGen, paint: bool, found: Option<&Found>, dams: &[crate::dams::Barrier]) -> Result<Output> {
     use crate::pond_shore::{self, ShoreKind, Water};
     let courses = courses_of(&w.base, lines, g, found, |_| 1.0, |_| g.style);
+    let courses = through_dams(&w.base, courses, dams);
     if courses.is_empty() {
         anyhow::bail!("The line is too short");
     }
@@ -1169,6 +1297,79 @@ mod tests {
         }
     }
 
+    #[test]
+    fn levees_rise_along_the_banks_and_not_round_the_ends() {
+        // A flat floor falling to the east, with no valley to hide the levees in.
+        let mut flat = Heightmap::new(129, 129, 2.0, 0.0);
+        for j in 0..129 {
+            for i in 0..129 {
+                flat.set(i, j, 50.0 - i as f32 * 2.0 * 0.02);
+            }
+        }
+        let line = vec![[30.0, 128.0], [230.0, 128.0]];
+        let run = |side: LeveeSide| {
+            let mut w = World::new(crate::world::WorldMeta::new("t", 129, 2.0), 0.0);
+            w.base = flat.clone();
+            w.height = w.base.clone();
+            let g = RiverGen { width: 8.0, width_change: 0.0, levees: Levees { on: true, side, ..Default::default() }, ..Default::default() };
+            let c = course(&w.base, &line, &g).unwrap();
+            w.modifiers.push(bed_modifier(&c, &g, 1, "river"));
+            w.recompose(None);
+            (w, c)
+        };
+        let l = Levees::default();
+        let (w, c) = run(LeveeSide::Both);
+        let k = c.points.len() / 2;
+        let (p, level, half) = (c.points[k], c.level[k], c.half[k]);
+        // Looking downstream (east), the right bank is to the south (-z).
+        let at = |w: &World, o: f32| w.height.sample(p[0], p[1] - o);
+        for o in [half + l.gap, -(half + l.gap)] {
+            assert!((at(&w, o) - (level + l.height)).abs() < 0.3, "top at {o}: {} for {}", at(&w, o), level + l.height);
+        }
+        // Past its outer foot the ground is as it was.
+        let far = half + l.gap + l.top * 0.5 + 6.0 / l.slope.to_radians().tan() + 2.0;
+        assert!((at(&w, far) - flat.sample(p[0], p[1] - far)).abs() < 0.05);
+        // Behind the start of the river there is no levee curling round its end.
+        let behind = [c.points[0][0] - half - l.gap, c.points[0][1]];
+        assert!((w.height.sample(behind[0], behind[1]) - flat.sample(behind[0], behind[1])).abs() < 0.05);
+        // One side only.
+        let (right, _) = run(LeveeSide::Right);
+        assert!((at(&right, half + l.gap) - (level + l.height)).abs() < 0.3);
+        assert!(at(&right, -(half + l.gap)) < level + 1.5);
+        let (left, _) = run(LeveeSide::Left);
+        assert!(at(&left, half + l.gap) < level + 1.5);
+        // A road crossing the river keeps its way: the levee is left out round it and comes
+        // back farther along.
+        let mut net = crate::road_net::RoadNet::default();
+        let (a, b) = (net.add_node([130.0, 40.0]), net.add_node([130.0, 220.0]));
+        net.connect(a, b, "asf2").unwrap();
+        let mut gw = World::new(crate::world::WorldMeta::new("t", 129, 2.0), 0.0);
+        gw.base = flat.clone();
+        gw.height = gw.base.clone();
+        gw.road_net = net;
+        let g = RiverGen { width: 8.0, width_change: 0.0, levees: Levees { on: true, ..Default::default() }, cross: RoadCrossing { on: false, ..Default::default() }, ..Default::default() };
+        let gc = course(&gw.base, &line, &g).unwrap();
+        let (m, _, _) = bed_and_crossings(&gw, std::slice::from_ref(&gc), &g);
+        gw.modifiers.push(m.unwrap());
+        gw.recompose(None);
+        let k = gc.points.iter().position(|p| (p[0] - 130.0).abs() < 2.1).unwrap();
+        let (p, level, half) = (gc.points[k], gc.level[k], gc.half[k]);
+        let on_road = gw.height.sample(130.0, p[1] - half - l.gap);
+        assert!(on_road < level + 1.5, "{on_road} over water {level}");
+        let away = gw.height.sample(200.0, p[1] - half - l.gap);
+        assert!((away - (gc.level[gc.points.iter().position(|q| (q[0] - 200.0).abs() < 2.1).unwrap()] + l.height)).abs() < 0.3, "{away}");
+        // A bed with levees still reads in a version that knows none, without them.
+        let m = bed_modifier(&c, &RiverGen { levees: Levees { on: true, ..Default::default() }, ..Default::default() }, 1, "river");
+        let mut v = serde_json::to_value(&m.shape).unwrap();
+        let channel = v["Line"]["channel"].as_object_mut().unwrap();
+        assert!(channel.remove("levee").is_some());
+        let plain: ModShape = serde_json::from_value(v).unwrap();
+        assert!(matches!(plain, ModShape::Line { channel: Some(crate::world::Channel { levee: None, .. }), .. }));
+        // Without levees nothing new is written.
+        let none = serde_json::to_value(&bed_modifier(&c, &RiverGen::default(), 1, "river").shape).unwrap();
+        assert!(none["Line"]["channel"].get("levee").is_none());
+    }
+
     /// An older version that saved the project dropped the generator's link to its bed: the
     /// bed is found again by its name, and a bed some generator owns is not.
     #[test]
@@ -1179,7 +1380,7 @@ mod tests {
         let c = course(&w.base, &line(), &g).unwrap();
         w.modifiers.push(bed_modifier(&c, &g, 7, "Biomes"));
         w.modifiers.push(TerrainModifier { id: 8, name: "Biomes".into(), ..w.modifiers[0].clone() });
-        let mut inst = crate::library::GeneratorInstance { id: 1, name: "Biomes".into(), kind: crate::library::GeneratorKind::River(g), target: crate::library::GenTarget::Map, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new(), river_modifier: Some(8) };
+        let mut inst = crate::library::GeneratorInstance { id: 1, name: "Biomes".into(), kind: crate::library::GeneratorKind::River(g), target: crate::library::GenTarget::Map, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new(), river_modifier: Some(8), ponds: Vec::new() };
         w.generators.push(inst.clone());
         assert_eq!(w.lost_bed("Biomes"), Some(7));
         assert_eq!(w.lost_bed("Other"), None);
@@ -1206,7 +1407,7 @@ mod tests {
         let mut w = World::new(crate::world::WorldMeta::new("t", 129, 2.0), 0.0);
         w.base = h.clone();
         w.height = h.clone();
-        let out = run_many(&mut w, None, &found.lines, &g, false, Some(&found)).unwrap();
+        let out = run_many(&mut w, None, &found.lines, &g, false, Some(&found), &[]).unwrap();
         let c = out.courses.iter().max_by_key(|c| c.points.len()).unwrap();
         assert!(c.half.windows(2).all(|p| p[1] >= p[0] - 1e-4), "the water only widens downstream");
         assert!(c.half[0] < c.half[c.half.len() - 1], "narrow at the source");

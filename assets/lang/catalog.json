@@ -1,4 +1,214 @@
 {
+ "Generate Biomes again so its streams run through the dam.": {
+  "de": "Erzeuge Biome erneut, damit seine Bäche durch den Damm fließen.",
+  "pl": "Wygeneruj ponownie Biomy, żeby ich strumienie przechodziły przez tamę.",
+  "ru": "Создайте биомы заново, чтобы их ручьи проходили через плотину."
+ },
+ "Water {0} m high over {1} ha; {2} objects under it taken away": {
+  "de": "Wasser {0} m hoch auf {1} ha; {2} Objekte darunter entfernt",
+  "pl": "Woda na wysokości {0} m na {1} ha; zdjęto {2} obiektów spod wody",
+  "ru": "Вода на высоте {0} м на {1} га; убрано {2} объектов под ней"
+ },
+ "Its pieces come with the game in its nasdara folder, apart from the base game, like the buildings of Sakhal. Its power house (KirovDam_PowerPlant) and penstocks are there too, to place by hand.": {
+  "de": "Seine Teile liegen im Spiel im Ordner nasdara, getrennt vom Grundspiel, wie die Gebäude von Sakhal. Sein Krafthaus (KirovDam_PowerPlant) und die Druckrohre sind auch dort, zum Setzen von Hand.",
+  "pl": "Jej części są w grze w folderze nasdara, osobno od podstawowej gry, tak jak budynki z Sakhalu. Jest tam też jej budynek elektrowni (KirovDam_PowerPlant) i rurociągi do postawienia ręcznie.",
+  "ru": "Её части лежат в игре в папке nasdara, отдельно от базовой игры, как постройки Сахала. Там же её здание ГЭС (KirovDam_PowerPlant) и напорные трубы, чтобы поставить вручную."
+ },
+ "Body": {
+  "de": "Dammkörper",
+  "pl": "Korpus",
+  "ru": "Тело плотины"
+ },
+ "Kirov dam of Takistan": {
+  "de": "Kirow-Damm aus Takistan",
+  "pl": "Zapora Kirowa z Takistanu",
+  "ru": "Плотина Кирова из Такистана"
+ },
+ "The buttress dam of Takistan, 70 m high, in bays of 49 m with its spillway at the river. In a shallower valley its lower part stays under the ground.": {
+  "de": "Der Pfeilerdamm aus Takistan, 70 m hoch, in Feldern zu 49 m mit der Hochwasserentlastung am Fluss. In einem flacheren Tal bleibt sein unterer Teil unter der Erde.",
+  "pl": "Zapora przyporowa z Takistanu, 70 m wysokości, w przęsłach po 49 m, z przelewem przy rzece. W płytszej dolinie jej dolna część zostaje pod ziemią.",
+  "ru": "Контрфорсная плотина Такистана высотой 70 м, секциями по 49 м, с водосбросом у реки. В более мелкой долине её нижняя часть остаётся под землёй."
+ },
+ "Hydro power dam": {
+  "de": "Staudamm eines Wasserkraftwerks",
+  "pl": "Tama elektrowni wodnej",
+  "ru": "Плотина ГЭС"
+ },
+ "A concrete dam made as models of its own: an upright face to the water, a sloped face below, a road on the top and a spillway where the river goes through.": {
+  "de": "Ein Betondamm aus eigenen Modellen: eine senkrechte Seite zum Wasser, eine geneigte Seite darunter, eine Straße auf der Krone und eine Hochwasserentlastung, wo der Fluss durchfließt.",
+  "pl": "Betonowa tama z własnych modeli: pionowa ściana od strony wody, pochyła poniżej, droga na koronie i przelew tam, gdzie przechodzi rzeka.",
+  "ru": "Бетонная плотина из собственных моделей: вертикальная стена со стороны воды, наклонная ниже, дорога по гребню и водосброс там, где проходит река."
+ },
+ "Spillway width m": {
+  "de": "Breite der Hochwasserentlastung m",
+  "pl": "Szerokość przelewu m",
+  "ru": "Ширина водосброса м"
+ },
+ "Lower face out per metre of height": {
+  "de": "Ausladung der Luftseite je Meter Höhe",
+  "pl": "Wysięg dolnej ściany na metr wysokości",
+  "ru": "Вынос низовой грани на метр высоты"
+ },
+ "Levees": {
+  "de": "Deiche",
+  "pl": "Wały",
+  "ru": "Дамбы"
+ },
+ "Earth banks along the river": {
+  "de": "Erdwälle entlang des Flusses",
+  "pl": "Wały ziemne wzdłuż rzeki",
+  "ru": "Земляные валы вдоль реки"
+ },
+ "Both banks": {
+  "de": "Beide Ufer",
+  "pl": "Oba brzegi",
+  "ru": "Оба берега"
+ },
+ "Left bank": {
+  "de": "Linkes Ufer",
+  "pl": "Lewy brzeg",
+  "ru": "Левый берег"
+ },
+ "Right bank": {
+  "de": "Rechtes Ufer",
+  "pl": "Prawy brzeg",
+  "ru": "Правый берег"
+ },
+ "Height over the water m": {
+  "de": "Höhe über dem Wasser m",
+  "pl": "Wysokość nad wodą m",
+  "ru": "Высота над водой м"
+ },
+ "From the water m": {
+  "de": "Abstand vom Wasser m",
+  "pl": "Odległość od wody m",
+  "ru": "Расстояние от воды м"
+ },
+ "Raises a bank of earth on each side of the river, its top a set height over the water, to keep floods in. Where the ground is already higher, it stays as it is. Roads go through it.": {
+  "de": "Schüttet auf jeder Seite des Flusses einen Erdwall auf, dessen Krone in einer festen Höhe über dem Wasser liegt, um Hochwasser zurückzuhalten. Wo der Boden schon höher ist, bleibt er, wie er ist. Straßen führen hindurch.",
+  "pl": "Usypuje wał ziemny po każdej stronie rzeki, z koroną na ustalonej wysokości nad wodą, żeby zatrzymać powódź. Tam, gdzie teren jest już wyżej, zostaje bez zmian. Drogi przechodzą przez wał.",
+  "ru": "Насыпает земляной вал с каждой стороны реки, с гребнем на заданной высоте над водой, чтобы сдерживать паводки. Где земля уже выше, она остаётся как есть. Дороги проходят сквозь вал."
+ },
+ "Earth dam": {
+  "de": "Erddamm",
+  "pl": "Tama ziemna",
+  "ru": "Земляная плотина"
+ },
+ "Stone weir": {
+  "de": "Steinwehr",
+  "pl": "Kamienny próg",
+  "ru": "Каменный водослив"
+ },
+ "Concrete dam": {
+  "de": "Betondamm",
+  "pl": "Tama betonowa",
+  "ru": "Бетонная плотина"
+ },
+ "The stone weir of the game, in 40 m pieces at the height of the top. Earth is filled in under it where the valley is deeper than the weir.": {
+  "de": "Das Steinwehr aus dem Spiel, in 40-m-Stücken auf der Höhe der Krone. Wo das Tal tiefer ist als das Wehr, wird darunter Erde aufgeschüttet.",
+  "pl": "Kamienny próg z gry, z kawałków po 40 m na wysokości korony. Tam, gdzie dolina jest głębsza niż próg, pod spodem jest nasypywana ziemia.",
+  "ru": "Каменный водослив из игры, секциями по 40 м на высоте гребня. Где долина глубже водослива, под ним насыпается земля."
+ },
+ "The concrete dam of the game, in 20 m pieces at the height of the top, with more pieces under them down to the ground.": {
+  "de": "Der Betondamm aus dem Spiel, in 20-m-Stücken auf der Höhe der Krone, mit weiteren Stücken darunter bis zum Boden.",
+  "pl": "Betonowa tama z gry, z kawałków po 20 m na wysokości korony, z kolejnymi kawałkami pod nimi aż do gruntu.",
+  "ru": "Бетонная плотина из игры, секциями по 20 м на высоте гребня, с дополнительными секциями под ними до самой земли."
+ },
+ "Floodgate where the river goes through": {
+  "de": "Schleuse, wo der Fluss durchfließt",
+  "pl": "Śluza tam, gdzie przechodzi rzeka",
+  "ru": "Затвор там, где проходит река"
+ },
+ "The floodgate of the game stands in the top of the dam where a river crosses it, or else at the lowest point of the valley. A river ends in the water and starts again at the foot of the dam.": {
+  "de": "Die Schleuse aus dem Spiel steht oben im Damm, wo ein Fluss ihn kreuzt, sonst an der tiefsten Stelle des Tals. Ein Fluss endet im Wasser und beginnt wieder am Fuß des Damms.",
+  "pl": "Śluza z gry stoi w koronie tamy tam, gdzie przecina ją rzeka, a jeśli żadnej nie ma, w najniższym punkcie doliny. Rzeka kończy się w wodzie i zaczyna znowu u stopy tamy.",
+  "ru": "Затвор из игры стоит на гребне плотины там, где её пересекает река, иначе в самой низкой точке долины. Река заканчивается в воде и начинается снова у подножия плотины."
+ },
+ "Dam": {
+  "de": "Damm",
+  "pl": "Tama",
+  "ru": "Плотина"
+ },
+ "Draw the dam as a line across a valley, from one side to the other. The valley behind it fills with water up to a little under its top.": {
+  "de": "Zeichne den Damm als Linie quer durch ein Tal, von einer Seite zur anderen. Das Tal dahinter füllt sich bis knapp unter seine Krone mit Wasser.",
+  "pl": "Narysuj tamę jako linię w poprzek doliny, od jednego zbocza do drugiego. Dolina za nią wypełni się wodą do poziomu trochę poniżej jej korony.",
+  "ru": "Нарисуйте плотину линией поперёк долины, от одного склона до другого. Долина за ней заполнится водой чуть ниже её гребня."
+ },
+ "Most water ha": {
+  "de": "Höchstens Wasser ha",
+  "pl": "Najwięcej wody ha",
+  "ru": "Не больше воды, га"
+ },
+ "Set the height of the top": {
+  "de": "Höhe der Krone festlegen",
+  "pl": "Ustal wysokość korony",
+  "ru": "Задать высоту гребня"
+ },
+ "Slope of the faces °": {
+  "de": "Neigung der Böschungen °",
+  "pl": "Nachylenie skarp °",
+  "ru": "Уклон откосов °"
+ },
+ "The ground behind the dam is above its water: draw the dam lower down the valley, raise its top or tick Water on the other side": {
+  "de": "Der Boden hinter dem Damm liegt über seinem Wasser: zeichne den Damm weiter unten im Tal, erhöhe seine Krone oder hake Wasser auf der anderen Seite an",
+  "pl": "Teren za tamą jest wyżej niż jej woda: narysuj tamę niżej w dolinie, podnieś jej koronę albo zaznacz Woda po drugiej stronie",
+  "ru": "Земля за плотиной выше её воды: нарисуйте плотину ниже по долине, поднимите гребень или отметьте Вода с другой стороны"
+ },
+ "The line is too short": {
+  "de": "Die Linie ist zu kurz",
+  "pl": "Linia jest za krótka",
+  "ru": "Линия слишком короткая"
+ },
+ "The top is as high as the lower end of the line.": {
+  "de": "Die Krone liegt so hoch wie das tiefere Ende der Linie.",
+  "pl": "Korona jest na wysokości niższego końca linii.",
+  "ru": "Гребень на высоте нижнего конца линии."
+ },
+ "The water is held up the valley, where the ground is higher. Tick it for the other side of the line.": {
+  "de": "Das Wasser wird talaufwärts gehalten, wo der Boden höher ist. Hake es für die andere Seite der Linie an.",
+  "pl": "Woda zbiera się w górę doliny, gdzie teren jest wyżej. Zaznacz, aby była po drugiej stronie linii.",
+  "ru": "Вода собирается выше по долине, где земля выше. Отметьте, чтобы она была с другой стороны линии."
+ },
+ "The water would cover more than {0} ha: lower the top, tick Water on the other side or allow more water": {
+  "de": "Das Wasser würde mehr als {0} ha bedecken: senke die Krone, hake Wasser auf der anderen Seite an oder erlaube mehr Wasser",
+  "pl": "Woda zajęłaby więcej niż {0} ha: obniż koronę, zaznacz Woda po drugiej stronie albo pozwól na więcej wody",
+  "ru": "Вода заняла бы больше {0} га: опустите гребень, отметьте Вода с другой стороны или разрешите больше воды"
+ },
+ "The water would run off the edge of the map: lower the top or tick Water on the other side": {
+  "de": "Das Wasser würde über den Rand der Karte laufen: senke die Krone oder hake Wasser auf der anderen Seite an",
+  "pl": "Woda wypłynęłaby poza krawędź mapy: obniż koronę albo zaznacz Woda po drugiej stronie",
+  "ru": "Вода ушла бы за край карты: опустите гребень или отметьте Вода с другой стороны"
+ },
+ "This generator needs a line": {
+  "de": "Dieser Generator braucht eine Linie",
+  "pl": "Ten generator potrzebuje linii",
+  "ru": "Этому генератору нужна линия"
+ },
+ "Top of the dam m": {
+  "de": "Krone des Damms m",
+  "pl": "Korona tamy m",
+  "ru": "Гребень плотины, м"
+ },
+ "Water on the other side": {
+  "de": "Wasser auf der anderen Seite",
+  "pl": "Woda po drugiej stronie",
+  "ru": "Вода с другой стороны"
+ },
+ "Water under the top m": {
+  "de": "Wasser unter der Krone m",
+  "pl": "Woda poniżej korony m",
+  "ru": "Вода ниже гребня, м"
+ },
+ "Water {0} m high over {1} ha": {
+  "de": "Wasser auf {0} m Höhe über {1} ha",
+  "pl": "Woda na wysokości {0} m na {1} ha",
+  "ru": "Вода на высоте {0} м на {1} га"
+ },
+ "Width of the top m": {
+  "de": "Breite der Krone m",
+  "pl": "Szerokość korony m",
+  "ru": "Ширина гребня, м"
+ },
  "tree": {
   "de": "Baum",
   "pl": "drzewo",
