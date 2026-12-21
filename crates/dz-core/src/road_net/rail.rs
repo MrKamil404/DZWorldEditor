@@ -2184,7 +2184,7 @@ mod tests {
         let made = super::super::pieces(&net, &styles, Some(&textures), &ground, "DeckBridge");
         let rail_pieces: Vec<&Piece> = made.iter().filter(|p| p.model.property("map").is_some_and(|m| m == "railway")).collect();
         assert!(!rail_pieces.is_empty(), "expected kit deck pieces on the bridge");
-        assert!(rail_pieces.iter().all(|p| p.model.lods[0].faces.iter().all(|f| !f.texture.contains("metalrust1_co"))), "bridge should use kit deck, not built-in rails");
+        assert!(rail_pieces.iter().all(|p| p.model.lods[0].faces.iter().all(|f| !f.material.contains("s_rail_steel"))), "bridge should use kit deck, not built-in rails");
     }
 
     #[test]

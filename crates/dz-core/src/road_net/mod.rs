@@ -21,9 +21,12 @@
 //! The models are written unturned (their axes are the map's) and centred on their bounding
 //! box, so binarising does not move them.
 
+mod arches;
+mod beams;
 pub mod bed;
 pub mod bridge;
 pub mod cache;
+mod girders;
 pub mod junction;
 pub mod kit;
 pub mod marks;
