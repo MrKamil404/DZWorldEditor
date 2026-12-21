@@ -13,6 +13,14 @@
 
   Type `every 3` (or another number) with objects selected to select, delete or replace one object of every three. The list also has **Back up now**, **Open backups folder**, **Keep this view**, **Find water courses**, **Clear thumbnail cache** and **Exit**.
 - **A smarter search in the Content Browser.** Words can be in any order (`pine big`), a minus leaves models out and a comma stands between alternatives (`wreck -boat, barrel`). Everyday words in English, Polish, German and Russian find the cryptic names of the game: `tree`, `drzewo` or `Baum` finds the trees (`t_...`), `pine` or `sosna` the pines (`PinusSylvestris`), `fence` or `płot` the fences. The best fits come first, and models already on the map come first among equal ones. On the work drive the search looks through the whole drive: the open folder first, then the other folders. **Find objects** and the models in **All commands** understand the same words. See [Search](docs/generators.md#search).
+- **Say where to look in a search.** Words with a colon in the search of the Content Browser narrow it down, which helps when the work drive holds much more than the map uses:
+  - `in:plants` looks only in folders whose name starts with `plants`, `in:dz\plants\` only in that folder, and `-in:` anywhere but there;
+  - `in:templates` looks only in the Terrain Builder template libraries of the project (`in:templates:<name>` in one of them), and `in:my:Trees` in one of your folders;
+  - `generator:Forest` shows only the models a generator places (of the library, built in or on the map), and `preset:`, `prefab:` and `biome:` do the same for object presets, prefabs and biomes. Names work in English and in the language of the editor;
+  - `used:` shows only models already on the map, and `-used:` only those that are not.
+
+  While you type one of these words, a list under the search field suggests how to end it: folders, template libraries and names. Take one with Tab, Enter or a click. The line above the grid tells where the search looks. **Find objects** and the models in **All commands** (F1) understand these words too. See [Where to look](docs/generators.md#where-to-look).
+- **Project templates first.** On the work drive, models of the project's template libraries now come right after the open folder. Searches inside the project templates and inside your folders put the best fits first, as on the drive.
 - **A page for All commands.** Everything the list can do, with the keys and what each command does, is in [All commands (F1)](docs/commands.md).
 
 ### Changed

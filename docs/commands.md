@@ -158,7 +158,9 @@ The same text as in **Go to** (Ctrl+G) flies the camera to a place:
 
 Type at least three letters of a model name, for example `wreck`. Everyday words work too, as in
 the [search of the Content Browser](generators.md#search): `sosna` finds the pines. The list shows up to six models of
-the map that fit, with how many there are. **Select objects** selects all objects of that model.
+the map that fit, with how many there are. Words with a colon narrow them down, as in the Content
+Browser ([Where to look](generators.md#where-to-look)): `generator:forest` lists only the models a
+generator places. **Select objects** selects all objects of that model.
 **Find objects** opens the Find objects window with your text, for more conditions.
 
 ### Recent projects

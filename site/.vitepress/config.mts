@@ -124,7 +124,8 @@ export default defineConfig({
             const href = child.attrs![hrefIdx][1]
             if (href === '../README.md') {
               child.attrs![hrefIdx][1] = 'https://github.com/MrKamil404/DZWorldEditor#building-a-map'
-            } else if (href.startsWith('docs/') && href.endsWith('.md')) {
+            } else if (href.startsWith('docs/') && /\.md(#.*)?$/.test(href)) {
+              // A page of the docs, with or without a part of it (`docs/generators.md#search`).
               child.attrs![hrefIdx][1] = './' + href.slice('docs/'.length)
             }
           }

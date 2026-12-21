@@ -14,7 +14,9 @@ The Content Browser at the bottom holds:
   To share them, right-click an item (or a folder, or the Library) and choose **Export to a file**.
   This makes a `.dzwelib` file. **Import from a file** adds the contents of such a file as new items,
   next to what you already have. A generator takes the object presets it uses along with it.
-* **My folders**: models and presets you collect yourself, and Terrain Builder template libraries.
+* **Project templates** (in the Library): the Terrain Builder template libraries (`.tml`) of the
+  project, one folder each. Drag models onto one to add them to its file.
+* **My folders**: models and presets you collect yourself.
   It also keeps favourites: shortcuts to folders of the work drive, of the library or of the
   built-in groups, and to generators, prefabs, forest presets, roads, biomes and modifiers.
 
@@ -34,15 +36,55 @@ Type a few words in the search field above the grid:
 * The best fits come first: a whole word of the file name, then the start of a word, then a word
   inside another, then only the folder. Among equal fits, models already on the map come first.
 * On the work drive the search looks through the whole drive. Models in the open folder come
-  first, then those in other folders; the line above the grid says how many there are of each.
-
-The same words work in **Find objects** (Ctrl+Shift+F) and in the models of **All commands** (F1).
+  first, then those in the template libraries of the project, then those in other folders; the
+  line above the grid says how many there are of each.
 
 Above the grid, next to the search, the list chooses **All models**, **Trees and bushes** or
 **Other models**. The **proxy** button shows or hides models in folders named `proxy` (in any
 case), and those folders in the tree. They hold the small parts that buildings and vehicles place
 on themselves, like doors and lights. A `proxy` folder you open yourself always shows what is in
 it. The choice is kept for the next start.
+
+#### Where to look
+
+A word with a colon says where to look instead of what to look for. It holds for the whole
+search, whatever the commas, and the line above the grid shows it (for example
+`32 models found · only in plants`).
+
+| Word | Looks |
+| --- | --- |
+| `in:plants` | only in folders of the drive whose name starts with `plants`, at any depth (`DZ\plants`, `DZ\plants_bliss`) |
+| `in:balticrus\structures` | only in folders from the top of the drive that start like this (`/` works too) |
+| `in:dz\plants\` | only in this folder and the folders inside it: with a `\` at the end, `DZ\plants_bliss` is left out |
+| `in:templates` | only in the Terrain Builder template libraries of the project; `in:templates:trees` in those whose name starts with `trees` |
+| `in:my:Trees` | only in your folder `Trees` and the folders inside it; `in:my` in all your folders |
+| `-in:dz\gear` | anywhere but there |
+| `generator:forest` | only the models a generator places: one of the library, a built-in one or one on the map |
+| `preset:`, `prefab:`, `biome:` | the same for object presets, prefabs and biomes: `prefab:camp`, `biome:taiga` |
+| `-generator:...` | all models but those (also `-preset:`, `-prefab:`, `-biome:`) |
+| `used:` | only models already on the map; `-used:` only those that are not |
+
+* Several `in:` words look in any of their places: `in:plants in:rocks stone`.
+* Without other words, a place shows all its models: `in:templates`, `generator:forest`.
+* A name fits by a word it starts with, in English and in the language of the editor
+  (`prefab:camp` and `prefab:obóz`), and letters with marks can be typed without them. For a
+  name of several words, type one of them or put `_` for the spaces (`generator:mixed_forest`).
+* This keeps a search short when the work drive holds much more than the map uses: open the
+  **Project templates**, or type `in:templates`, to look only at the models of the map's libraries.
+
+**Suggestions.** While you type such a word, a list under the search field (or above it, near the
+bottom of the window) suggests how to end it:
+
+* the words themselves: `gen` suggests `generator:`, `in` suggests `in:`;
+* after `in:`, the template libraries, your folders and the folders of the drive; a folder of the
+  drive is put with a `\` at the end, for only that folder;
+* after `generator:`, `preset:`, `prefab:` and `biome:`, their names.
+
+Choose with the arrow keys and take it with **Tab** or **Enter**, or click it. **Esc** hides the list.
+
+The same words, also those with a colon, work in **Find objects** (Ctrl+Shift+F) and in the models
+of **All commands** (F1): `generator:forest` there finds the objects of the map whose model that
+generator places.
 
 ### Favourites in My folders
 

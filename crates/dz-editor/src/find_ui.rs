@@ -49,13 +49,14 @@ pub fn open(app: &mut App, text: Option<String>) {
 fn search(app: &App, maps: &dz_core::analysis::TerrainMaps) -> Vec<u32> {
     let Some(d) = &app.doc else { return Vec::new() };
     let areas = app.find.in_areas.then(|| app.selected_rings());
-    let mut ids = find(&d.world, &app.find.query, areas.as_deref(), &app.db, maps);
+    let mut ids = find(&d.world, &app.find.query, areas.as_deref(), &app.db, maps, &crate::asset_browser::search_places(app));
     ids.retain(|id| !app.hidden_objects.contains(id));
     ids
 }
 
 /// Counts what fits again after a change. False while the ground is still being worked out.
 fn refresh(app: &mut App, ctx: &egui::Context) -> bool {
+    crate::asset_browser::keep_templates_current(app);
     let query = app.find.query.clone();
     let Some(maps) = brush_ground::ready(app, &query.ground) else { return false };
     let Some(d) = &app.doc else { return true };
@@ -78,6 +79,7 @@ fn refresh(app: &mut App, ctx: &egui::Context) -> bool {
 
 /// Takes what fits into the selection, or out of it; of one model only with `model`.
 pub fn select(app: &mut App, pick: Pick, model: Option<u32>) {
+    crate::asset_browser::keep_templates_current(app);
     let ground = app.find.query.ground.clone();
     let maps = brush_ground::maps(app, &ground);
     let mut ids = search(app, &maps);

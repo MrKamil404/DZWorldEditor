@@ -352,6 +352,71 @@ impl Templates {
     }
 }
 
+/// Reads the template libraries of the project when their list has changed.
+pub(crate) fn keep_templates_current(app: &mut App) {
+    let key = app.doc.as_ref().map(|d| (d.world.template_libraries.clone(), d.world.road_project.clone()));
+    if app.browser.templates.key != key {
+        app.browser.templates.key = key;
+        let files = project_templates(app);
+        app.browser.templates.update(files);
+    }
+}
+
+/// The name the interface shows for a name of the program.
+fn shown_name(name: &str) -> String {
+    t(name)
+}
+
+/// The places `in:`, `generator:` and the like of a search may name besides the folders of the
+/// work drive.
+pub(crate) fn search_places(app: &App) -> dz_core::find::Places<'_> {
+    dz_core::find::Places {
+        templates: &app.browser.templates.libraries,
+        folders: &app.library.asset_folders,
+        library: Some(&app.library),
+        built_in_generators: &app.built_in,
+        built_in_objects: &app.built_in_objects,
+        built_in_prefabs: &app.built_in_prefabs,
+        map_generators: app.doc.as_ref().map_or(&[][..], |d| &d.world.generators[..]),
+        shown: Some(&shown_name),
+    }
+}
+
+/// What the places of a search depend on: when it changes, they are worked out again.
+fn places_key(app: &App) -> usize {
+    let l = &app.library;
+    let map = app.doc.as_ref().map_or(0, |d| d.world.generators.len() + d.world.objects.models.len());
+    l.generators.len() + l.objects.len() + l.prefabs.len() + l.biomes.len() + l.forest_presets.len() + l.asset_folders.iter().map(|f| f.models.len() + 1).sum::<usize>()
+        + app.browser.templates.libraries.iter().map(|l| l.1.len()).sum::<usize>() + map * 7919
+}
+
+thread_local! {
+    /// The scope of the last search, ready to test models: (text, places key, test).
+    static SCOPE: std::cell::RefCell<Option<(String, usize, std::rc::Rc<dz_core::find::ScopeTest>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The scope of search `text` made ready to test models, kept while the search and its places
+/// stay the same, as a generator is read through for its models.
+pub(crate) fn scope_test(app: &App, text: &str, filter: &dz_core::find::TextFilter) -> std::rc::Rc<dz_core::find::ScopeTest> {
+    let key = places_key(app);
+    SCOPE.with(|c| {
+        let mut c = c.borrow_mut();
+        if let Some((kept, k, test)) = c.as_ref() {
+            if kept == text && *k == key {
+                return test.clone();
+            }
+        }
+        let test = std::rc::Rc::new(filter.scope.test(&search_places(app)));
+        *c = Some((text.to_string(), key, test.clone()));
+        test
+    })
+}
+
+/// The models of the map, by path.
+fn used_models(app: &App) -> HashSet<&str> {
+    app.doc.as_ref().map(|d| d.world.objects.models.iter().map(|m| m.path.as_str()).collect()).unwrap_or_default()
+}
+
 /// The template libraries of a project; one imported before they were kept takes those next
 /// to its Terrain Builder project.
 fn project_templates(app: &App) -> Vec<std::path::PathBuf> {
@@ -523,6 +588,10 @@ struct DriveItemsKey {
     kind: u8,
     hide_proxy: bool,
     assets_len: usize,
+    /// Models of the map and of the template libraries, which `used:` and `in:` look at.
+    map_models: usize,
+    templates: usize,
+    places: usize,
 }
 
 struct DriveItemsCache {
@@ -548,6 +617,12 @@ pub struct Browser {
     /// (folder, new name) while a folder is being renamed.
     rename: Option<(String, String)>,
     templates: Templates,
+    /// The suggestion of the search chosen with the arrow keys.
+    suggest_at: usize,
+    /// The search text for which Escape hid the suggestions.
+    suggest_hidden: Option<String>,
+    /// Where the suggestions were last shown, kept open while the pointer is over them.
+    suggest_rect: Option<Rect>,
     /// What follows the cursor while something is dragged out of the browser.
     ghost: Option<(Vec<egui::TextureId>, String, Color32, &'static str)>,
     /// What the dragged thing would be dropped on, set by the view under the cursor each frame.
@@ -561,7 +636,7 @@ pub struct Browser {
 
 impl Default for Browser {
     fn default() -> Self {
-        Self { source: Source::Drive(String::new()), back: Vec::new(), forward: Vec::new(), selected: Vec::new(), anchor: None, kind: 0, tree: DriveTree::default(), drive_cache: None, preview: Preview3d::default(), preview_item: None, rename: None, templates: Templates::default(), ghost: None, drop_hint: None, scroll_to: None, drag_from: None }
+        Self { source: Source::Drive(String::new()), back: Vec::new(), forward: Vec::new(), selected: Vec::new(), anchor: None, kind: 0, tree: DriveTree::default(), drive_cache: None, preview: Preview3d::default(), preview_item: None, rename: None, templates: Templates::default(), suggest_at: 0, suggest_hidden: None, suggest_rect: None, ghost: None, drop_hint: None, scroll_to: None, drag_from: None }
     }
 }
 
@@ -926,16 +1001,79 @@ fn hides_proxy(app: &App, source: &Source) -> bool {
 const MOST_FOUND: usize = 3000;
 
 /// The models of the drive that fit a search, best first: those in the open folder `folder`,
-/// then those elsewhere. Among equal fits, the models already on the map come first.
+/// then those in the template libraries of the project, then the others. Among equal fits, the
+/// models already on the map come first. `model_ok` holds the scope of the search too.
 fn search_drive(app: &App, folder: &str, filter: &dz_core::find::TextFilter, model_ok: &dyn Fn(&str) -> bool) -> Vec<String> {
     let prefix = if folder.is_empty() { String::new() } else { format!("{folder}\\") };
-    let used: HashSet<&str> = app.doc.as_ref().map(|d| d.world.objects.models.iter().map(|m| m.path.as_str()).collect()).unwrap_or_default();
-    let mut found: Vec<(bool, u32, bool, &str)> = app.assets.assets.iter().filter_map(|a| {
+    let used = used_models(app);
+    let templates: HashSet<&str> = app.browser.templates.libraries.iter().flat_map(|l| l.1.iter().map(String::as_str)).collect();
+    let mut found: Vec<(bool, bool, u32, bool, &str)> = app.assets.assets.iter().filter_map(|a| {
         let rank = filter.rank(&a.path)?;
-        model_ok(&a.path).then(|| (!a.path.starts_with(&prefix), rank, !used.contains(a.path.as_str()), a.path.as_str()))
+        let path = a.path.as_str();
+        model_ok(path).then(|| (!path.starts_with(&prefix), !templates.contains(path), rank, !used.contains(path), path))
     }).collect();
     found.sort_unstable();
-    found.into_iter().take(MOST_FOUND).map(|f| f.3.to_string()).collect()
+    found.into_iter().take(MOST_FOUND).map(|f| f.4.to_string()).collect()
+}
+
+/// Where a search looks, in words, when it is told where.
+fn scope_text(scope: &dz_core::find::Scope) -> Option<String> {
+    use dz_core::find::Place;
+    let name = |p: &Place| match p {
+        Place::Drive(f) => f.clone(),
+        Place::Templates(None) => t("project templates"),
+        Place::Templates(Some(l)) => l.clone(),
+        Place::Mine(f) if f.is_empty() => t("My folders"),
+        Place::Mine(f) => f.clone(),
+        Place::Generator(n) => tf("generator {0}", &[n.as_str()]),
+        Place::Preset(n) => tf("preset {0}", &[n.as_str()]),
+        Place::Prefab(n) => tf("prefab {0}", &[n.as_str()]),
+        Place::Biome(n) => tf("biome {0}", &[n.as_str()]),
+    };
+    let list = |ps: &[Place]| ps.iter().map(name).collect::<Vec<_>>().join(", ");
+    let mut parts = Vec::new();
+    if !scope.inside.is_empty() { parts.push(tf("only in {0}", &[&list(&scope.inside)])); }
+    if !scope.outside.is_empty() { parts.push(tf("not in {0}", &[&list(&scope.outside)])); }
+    match scope.used {
+        Some(true) => parts.push(t("only models on the map")),
+        Some(false) => parts.push(t("only models not on the map")),
+        None => {}
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+/// The icon of a suggestion of the search and what it is, in words.
+fn suggestion_kind(s: &dz_core::find::Suggestion) -> (&'static str, String) {
+    use dz_core::find::SuggestionKind as K;
+    match s.kind {
+        K::Word => (crate::icons::TAG, match s.label.as_str() {
+            "in:" => t("Look only in a folder, the project templates or one of your folders"),
+            "generator:" => t("Only the models a generator places"),
+            "preset:" => t("Only the models of an object preset"),
+            "prefab:" => t("Only the models of a prefab"),
+            "biome:" => t("Only the models of a biome"),
+            _ => t("Only models on the map"),
+        }),
+        K::Drive => (crate::icons::FOLDER, t("folder of the work drive")),
+        K::Templates => (crate::icons::BOOK_OPEN, t("template library")),
+        K::Mine => (crate::icons::STAR, t("your folder")),
+        K::Generator => (crate::icons::MAGIC_WAND, t("generator")),
+        K::Preset => (crate::icons::SQUARES_FOUR, t("object preset")),
+        K::Prefab => (crate::icons::PACKAGE, t("prefab")),
+        K::Biome => (crate::icons::TREE_EVERGREEN, t("biome")),
+    }
+}
+
+/// The models of a list that fit a search, best first, or all of them in their order when
+/// nothing is looked for.
+fn ranked<'a>(models: impl Iterator<Item = &'a String>, filter: &dz_core::find::TextFilter, used: &HashSet<&str>, model_ok: &dyn Fn(&str) -> bool) -> Vec<&'a String> {
+    let mut seen = HashSet::new();
+    let mut found: Vec<(u32, bool, usize, &String)> = models.enumerate().filter(|(_, m)| model_ok(m) && seen.insert(m.as_str())).filter_map(|(i, m)| {
+        let rank = if filter.is_empty() { 0 } else { filter.rank(m)? };
+        Some((rank, !filter.is_empty() && !used.contains(m.to_lowercase().as_str()), i, m))
+    }).collect();
+    found.sort_unstable_by_key(|f| (f.0, f.1, f.2));
+    found.into_iter().map(|f| f.3).collect()
 }
 
 /// What lies in a source, folders first.
@@ -945,9 +1083,20 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
     let searching = app.filter.trim().chars().count() >= 2;
     let filter = dz_core::find::TextFilter::new(&app.filter);
     let hide_proxy = hides_proxy(app, source);
+    let used = used_models(app);
+    let nothing = dz_core::find::TextFilter::new("");
+    // The words looked for in lists, none until a search starts.
+    let looked_for = if searching { &filter } else { &nothing };
+    let scope = (searching && !filter.scope.is_empty()).then(|| scope_test(app, &app.filter, &filter));
     let model_ok = |path: &str| -> bool {
         if hide_proxy && dz_core::assets::in_proxy_folder(path) {
             return false;
+        }
+        if let Some(scope) = &scope {
+            let path = path.to_lowercase();
+            if !scope.fits(&path, used.contains(path.as_str())) {
+                return false;
+            }
         }
         let plant = crate::viewport::is_plant(path);
         match app.browser.kind {
@@ -983,12 +1132,9 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
                 }
             }
             let mut seen = std::collections::HashSet::new();
+            let models = ranked(inside.iter().flat_map(|f| f.models.iter()), looked_for, &used, &model_ok);
+            out.extend(models.into_iter().map(|m| { seen.insert(Pick::Model(m.clone())); Item::Asset(Pick::Model(m.clone())) }));
             for f in &inside {
-                for m in &f.models {
-                    if model_ok(m) && named(m) && seen.insert(Pick::Model(m.clone())) {
-                        out.push(Item::Asset(Pick::Model(m.clone())));
-                    }
-                }
                 for id in &f.presets {
                     let name = app.object_preset(*id).map(|p| app.object_preset_name(p));
                     if name.as_deref().is_some_and(named) && seen.insert(Pick::Preset(*id)) {
@@ -1050,15 +1196,8 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
             match which {
                 None if !searching => out.extend((0..libs.len()).map(|i| Item::Folder(Source::Templates(Some(i))))),
                 _ => {
-                    let mut seen = std::collections::HashSet::new();
-                    for (i, (_, models)) in libs.iter().enumerate() {
-                        if which.is_some_and(|w| w != i) { continue; }
-                        for m in models {
-                            if model_ok(m) && named(m) && seen.insert(m.as_str()) {
-                                out.push(Item::Asset(Pick::Model(m.clone())));
-                            }
-                        }
-                    }
+                    let models = libs.iter().enumerate().filter(|(i, _)| which.is_none_or(|w| w == *i)).flat_map(|(_, l)| l.1.iter());
+                    out.extend(ranked(models, looked_for, &used, &model_ok).into_iter().map(|m| Item::Asset(Pick::Model(m.clone()))));
                 }
             }
         }
@@ -1682,12 +1821,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
         app.browser.tree.key = key;
     }
     let tree = std::mem::take(&mut app.browser.tree);
-    let key = app.doc.as_ref().map(|d| (d.world.template_libraries.clone(), d.world.road_project.clone()));
-    if app.browser.templates.key != key {
-        app.browser.templates.key = key;
-        let files = project_templates(app);
-        app.browser.templates.update(files);
-    }
+    keep_templates_current(app);
     let mut acts: Vec<Act> = Vec::new();
     let layers: Vec<SurfaceLayer> = app.doc.as_ref().map(|d| d.world.layers.clone()).unwrap_or_default();
     let mut renamed = None;
@@ -1788,8 +1922,68 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                 {
                     app.settings.library_hide_proxy = !hide;
                 }
-                let search = ui.add(egui::TextEdit::singleline(&mut app.filter).hint_text(format!("{} {}", crate::icons::MAGNIFYING_GLASS, tf("Search in {0}...", &[&source.label()]))).desired_width((ui.available_width() * 0.35).clamp(70.0, 200.0)).min_size(vec2(0.0, H)).vertical_align(egui::Align::Center))
-                    .on_hover_text(t("Words in any order. A word after a minus leaves out, a comma stands between alternatives: pine big, oak -dead. Everyday words in any language also find the names of the game: tree, sosna, Kiefer. On the drive, the open folder comes first, then the other folders."));
+                // Ways to end the word being typed, under the field: chosen with the arrow keys
+                // and taken with Tab or Enter, or with a click.
+                let search_id = egui::Id::new("asset_search");
+                let focused = ui.memory(|m| m.has_focus(search_id));
+                let over_list = app.browser.suggest_rect.is_some_and(|r| ui.rect_contains_pointer(r));
+                let suggestions = if (focused || over_list) && app.browser.suggest_hidden.as_deref() != Some(app.filter.as_str()) {
+                    let folders = tree.children.iter().flat_map(|(k, v)| std::iter::once(k).chain(v)).map(String::as_str);
+                    dz_core::find::suggest(&app.filter, &search_places(app), folders)
+                } else {
+                    Vec::new()
+                };
+                let mut taken: Option<String> = None;
+                if !suggestions.is_empty() {
+                    let at = app.browser.suggest_at.min(suggestions.len() - 1);
+                    if focused {
+                        let none = egui::Modifiers::NONE;
+                        let (down, up, take, hide) = ui.input_mut(|i| (i.consume_key(none, egui::Key::ArrowDown), i.consume_key(none, egui::Key::ArrowUp), i.consume_key(none, egui::Key::Tab) || i.consume_key(none, egui::Key::Enter), i.consume_key(none, egui::Key::Escape)));
+                        app.browser.suggest_at = if down { (at + 1) % suggestions.len() } else if up { (at + suggestions.len() - 1) % suggestions.len() } else { at };
+                        if take { taken = Some(suggestions[at].text.clone()); }
+                        if hide { app.browser.suggest_hidden = Some(app.filter.clone()); }
+                    }
+                } else {
+                    app.browser.suggest_at = 0;
+                }
+                let search = ui.add(egui::TextEdit::singleline(&mut app.filter).id(search_id).hint_text(format!("{} {}", crate::icons::MAGNIFYING_GLASS, tf("Search in {0}...", &[&source.label()]))).desired_width((ui.available_width() * 0.35).clamp(70.0, 200.0)).min_size(vec2(0.0, H)).vertical_align(egui::Align::Center))
+                    .on_hover_text(t("Words in any order. A word after a minus leaves out, a comma stands between alternatives: pine big, oak -dead. Everyday words in any language also find the names of the game: tree, sosna, Kiefer. Where to look: in:plants only folders whose name starts with plants, in:templates the template libraries of the project, in:my:Trees one of your folders, -in: anywhere but there, generator:Forest only the models a generator places, and the same with preset:, prefab: and biome:, used: only models on the map, -used: only those not on it. On the drive, the open folder comes first, then the project templates, then the other folders."));
+                if search.changed() { app.browser.suggest_at = 0; }
+                if !suggestions.is_empty() && app.browser.suggest_hidden.as_deref() != Some(app.filter.as_str()) {
+                    let at = app.browser.suggest_at.min(suggestions.len() - 1);
+                    // Above the field when there is no room below it.
+                    let tall = suggestions.len() as f32 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y) + 16.0;
+                    let below = search.rect.bottom() + tall <= ui.ctx().screen_rect().bottom();
+                    let (pos, pivot) = if below { (search.rect.left_bottom() + vec2(0.0, 2.0), egui::Align2::LEFT_TOP) } else { (search.rect.left_top() - vec2(0.0, 2.0), egui::Align2::LEFT_BOTTOM) };
+                    let list = egui::Area::new(search_id.with("suggestions")).order(egui::Order::Foreground).pivot(pivot).fixed_pos(pos).show(ui.ctx(), |ui| {
+                        egui::Frame::popup(ui.style()).show(ui, |ui| {
+                            ui.set_min_width(search.rect.width().max(240.0));
+                            for (i, s) in suggestions.iter().enumerate() {
+                                let (icon, what) = suggestion_kind(s);
+                                ui.horizontal(|ui| {
+                                    let r = ui.selectable_label(i == at, format!("{icon}  {}", s.label));
+                                    if r.hovered() { app.browser.suggest_at = i; }
+                                    if r.clicked() { taken = Some(s.text.clone()); }
+                                    ui.weak(what);
+                                });
+                            }
+                        });
+                    });
+                    app.browser.suggest_rect = Some(list.response.rect);
+                } else {
+                    app.browser.suggest_rect = None;
+                }
+                if let Some(text) = taken {
+                    app.filter = text;
+                    app.browser.suggest_at = 0;
+                    app.focus_search = true;
+                    // The cursor goes to the end, to type on.
+                    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), search_id) {
+                        let end = egui::text::CCursor::new(app.filter.chars().count());
+                        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+                        state.store(ui.ctx(), search_id);
+                    }
+                }
                 if std::mem::take(&mut app.focus_search) { search.request_focus(); }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
@@ -1833,6 +2027,9 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
             kind: app.browser.kind,
             hide_proxy: hides_proxy(app, &source),
             assets_len: app.assets.assets.len(),
+            map_models: app.doc.as_ref().map_or(0, |d| d.world.objects.models.len()),
+            templates: app.browser.templates.libraries.iter().map(|l| l.1.len()).sum(),
+            places: places_key(app),
         };
         if app.browser.drive_cache.as_ref().is_none_or(|c| c.key != key) {
             let built = items_of(app, &source, &tree);
@@ -1840,17 +2037,27 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
             app.browser.drive_cache = Some(DriveItemsCache { key, items: Arc::new(built), picks: Arc::new(built_picks) });
         }
         let cache = app.browser.drive_cache.as_ref().unwrap();
-        // How many of the models found are in the open folder, and how many elsewhere.
+        // How many of the models found are in the open folder or in the template libraries of
+        // the project, and how many elsewhere; then where the search looks.
         if app.filter.trim().chars().count() >= 2 {
             let prefix = if folder.is_empty() { String::new() } else { format!("{folder}\\") };
+            let templates: HashSet<&str> = app.browser.templates.libraries.iter().flat_map(|l| l.1.iter().map(String::as_str)).collect();
             let here = cache.picks.iter().filter(|p| matches!(p, Pick::Model(m) if m.starts_with(&prefix))).count();
-            let more = if cache.picks.len() >= MOST_FOUND { "+" } else { "" };
-            let text = if folder.is_empty() {
-                tf("{0} models found", &[&format!("{}{more}", cache.picks.len())])
+            let in_templates = cache.picks.iter().filter(|p| matches!(p, Pick::Model(m) if templates.contains(m.as_str()))).count();
+            let n = cache.picks.len();
+            let more = if n >= MOST_FOUND { "+" } else { "" };
+            let text = if !folder.is_empty() {
+                tf("{0} in this folder, then {1} in other folders", &[&here.to_string(), &format!("{}{more}", n - here)])
+            } else if in_templates > 0 && in_templates < n {
+                tf("{0} in project templates, then {1} in other folders", &[&in_templates.to_string(), &format!("{}{more}", n - in_templates)])
             } else {
-                tf("{0} in this folder, then {1} in other folders", &[&here.to_string(), &format!("{}{more}", cache.picks.len() - here)])
+                tf("{0} models found", &[&format!("{n}{more}")])
             };
-            ui.weak(text);
+            let filter = dz_core::find::TextFilter::new(&app.filter);
+            match scope_text(&filter.scope) {
+                Some(scope) => { ui.horizontal_wrapped(|ui| { ui.weak(text); ui.weak("·"); ui.weak(scope); }); }
+                None => { ui.weak(text); }
+            }
         }
         (Arc::clone(&cache.items), Arc::clone(&cache.picks))
     } else {
