@@ -10,7 +10,9 @@ The Content Browser at the bottom holds:
   presets (walls and fences with rare damaged pieces, rocks, wrecks, debris, street props) in
   **Built-in > Presets**, and ready-made scenes (*Bus stop*, *Forest camp*, *Hunting post*, *Road
   checkpoint*, *Military outpost*, *Transformer station*) in **Built-in > Prefabs**.
-* **Library**: your own generators, presets, prefabs and biomes, in folders.
+* **Library**: your own generators, presets, prefabs and biomes, in folders. Presets and prefabs
+  can be made from objects selected on the map: **Create preset**, **Create forest preset** and
+  **Create prefab** in the Select tool (see [Objects](objects.md)).
   To share them, right-click an item (or a folder, or the Library) and choose **Export to a file**.
   This makes a `.dzwelib` file. **Import from a file** adds the contents of such a file as new items,
   next to what you already have. A generator takes the object presets it uses along with it.

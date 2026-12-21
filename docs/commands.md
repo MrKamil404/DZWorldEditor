@@ -111,6 +111,8 @@ camera, and laying road pieces.
 | Selection | Align to the ground | Tilts the selected objects to the ground under them. |
 | Selection | Reset scale | Sets the selected objects back to their own size. |
 | Selection | Create prefab | Makes a prefab of the selection in the library. |
+| Selection | Create preset | Makes an object preset of the library from the models of the selection, each by how often it comes. |
+| Selection | Create forest preset | Makes a forest preset from the trees and bushes of the selection, as densely as they stand. |
 | Selection | Randomize | Turns, sizes and moves each selected object by a random amount, with the limits set in the Details. |
 | Shapes | Find water courses | Draws the lines where water runs down the terrain, in a new shape layer. |
 | View | Measure | Turns the measuring tool on or off. |

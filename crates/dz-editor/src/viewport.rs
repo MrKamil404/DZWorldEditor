@@ -6213,6 +6213,8 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     let shown_model = app.selected_model();
     let mut reveal = None;
     let mut make_prefab = false;
+    let mut make_preset = false;
+    let mut make_forest = false;
     let areas = if app.mode == Mode::Shapes { app.selected_areas() } else { 0 };
     let mut select_inside = None;
     let mut hide_game = None;
@@ -6245,6 +6247,14 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         if let Some(m) = &shown_model {
             if ui.button(crate::icons::with(crate::icons::PACKAGE, &t("Create prefab from the selection"))).clicked() {
                 make_prefab = true;
+                ui.close_menu();
+            }
+            if ui.button(crate::icons::with(crate::icons::SQUARES_FOUR, &t("Create preset from the selection"))).clicked() {
+                make_preset = true;
+                ui.close_menu();
+            }
+            if ui.button(crate::icons::with(crate::icons::TREE_EVERGREEN, &t("Create forest preset from the selection"))).clicked() {
+                make_forest = true;
                 ui.close_menu();
             }
             if ui.button(crate::icons::with(crate::icons::FOLDER_OPEN, &t("Show in asset browser"))).on_hover_text(m.as_str()).clicked() {
@@ -6283,6 +6293,12 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     }
     if make_prefab {
         app.create_prefab();
+    }
+    if make_preset {
+        app.create_preset();
+    }
+    if make_forest {
+        app.create_forest_preset();
     }
     if let Some(add) = select_inside {
         app.select_inside_shapes(add);

@@ -3063,6 +3063,86 @@ impl App {
         Some(id)
     }
 
+    /// The selected objects with their model paths.
+    fn selected_with_models(&self) -> Vec<(String, dz_core::objects::Obj)> {
+        let Some(doc) = &self.doc else { return Vec::new() };
+        self.selection.iter().filter_map(|id| doc.world.objects.get(*id)).map(|o| (doc.world.objects.model_path(o).to_string(), *o)).collect()
+    }
+
+    /// Opens what was made from the selection in the browser and in the Details.
+    fn show_made(&mut self, shown: crate::asset_browser::Source, pick: crate::asset_browser::Pick) {
+        self.lib_dirty = true;
+        self.browser.go(shown);
+        self.browser.selected = vec![pick.clone()];
+        self.bottom = BottomTab::Content;
+        self.edit_object = None;
+        self.edit_generator = None;
+        self.edit_forest = None;
+        self.edit_biome = None;
+        self.edit_prefab = None;
+        match pick {
+            crate::asset_browser::Pick::Preset(id) => self.edit_object = Some(id),
+            crate::asset_browser::Pick::Forest(name) => self.edit_forest = Some(name),
+            _ => {}
+        }
+        self.leave_world_details();
+    }
+
+    /// A folder of the library open in the browser that may hold presets, or "" for none.
+    fn open_preset_folder(&self) -> String {
+        match &self.browser.source {
+            crate::asset_browser::Source::LibFolder(f) => self.library.library_home(f, dz_core::library::LibraryItem::Preset).to_string(),
+            _ => String::new(),
+        }
+    }
+
+    /// Saves the models of the selected objects as an object preset of the library: each model
+    /// as often as it comes, their sizes, and how they are turned and lean.
+    pub fn create_preset(&mut self) -> Option<u64> {
+        let objects = self.selected_with_models();
+        if objects.is_empty() {
+            self.warn(t("Select the objects of the preset first"));
+            return None;
+        }
+        let doc = self.doc.as_ref()?;
+        let base = t("Preset");
+        let name = (1..).map(|n| format!("{base} {n}")).find(|n| !self.library.objects.iter().any(|p| p.name == *n)).unwrap();
+        let id = dz_core::library::new_id();
+        let mut preset = dz_core::library::ObjectPreset::from_objects(id, name.clone(), &objects, &doc.world.height);
+        preset.folder = self.open_preset_folder();
+        let models = preset.items.len();
+        let shown = if preset.folder.is_empty() { crate::asset_browser::Source::Group(crate::asset_browser::Group::LibraryPresets) } else { crate::asset_browser::Source::LibFolder(preset.folder.clone()) };
+        self.library.objects.push(preset);
+        self.show_made(shown, crate::asset_browser::Pick::Preset(id));
+        self.info(tf("{0} made of {1} models ({2} objects)", &[&name, &models.to_string(), &objects.len().to_string()]));
+        Some(id)
+    }
+
+    /// Saves the trees and bushes of the selection as a forest preset of the library: each kind
+    /// as often as it comes, as densely as they stand.
+    pub fn create_forest_preset(&mut self) -> Option<String> {
+        let plants: Vec<_> = self.selected_with_models().into_iter().filter(|(m, _)| dz_core::check::is_plant(m)).collect();
+        let base = t("Forest");
+        let taken = |n: &str| self.library.forest_presets.iter().any(|p| p.name == n) || dz_core::gen::forest_preset_names().iter().any(|p| p == n);
+        let name = (1..).map(|n| format!("{base} {n}")).find(|n| !taken(n)).unwrap();
+        let Some(mut preset) = dz_core::library::forest_preset_from_objects(name.clone(), &plants) else {
+            self.warn(t("Select at least three trees or bushes first"));
+            return None;
+        };
+        let folder = self.open_preset_folder();
+        let density = preset.density_per_ha;
+        self.library.forest_presets.push(preset);
+        let shown = if folder.is_empty() {
+            crate::asset_browser::Source::Group(crate::asset_browser::Group::LibraryPresets)
+        } else {
+            self.library.move_homes_to_library_folder(&folder, &[format!("forest:{name}")]);
+            crate::asset_browser::Source::LibFolder(folder)
+        };
+        self.show_made(shown, crate::asset_browser::Pick::Forest(name.clone()));
+        self.info(tf("{0} made of {1} plants, {2} a hectare", &[&name, &plants.len().to_string(), &format!("{density:.0}")]));
+        Some(name)
+    }
+
     /// Places a prefab with its middle at (x, z) and selects what it placed.
     pub fn place_prefab(&mut self, id: u64, x: f32, z: f32) -> Vec<u32> {
         let Some(prefab) = self.prefab(id).cloned() else { return Vec::new() };

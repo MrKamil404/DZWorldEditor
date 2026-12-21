@@ -1294,6 +1294,11 @@ fn select_mode(app: &mut App, ui: &mut egui::Ui) {
         });
         let objects = n > 0 && app.whole.is_none();
         theme::button_columns(ui, 2, |c| {
+            let w = c[0].available_width();
+            if c[0].add_enabled(objects, egui::Button::new(icons::with(icons::SQUARES_FOUR, &t("Create preset"))).min_size(vec2(w, 24.0))).on_hover_text(t("Saves the models of the selected objects as an object preset of the library: each as often as it comes, with their sizes and how they are turned.")).clicked() { app.create_preset(); }
+            if c[1].add_enabled(objects, egui::Button::new(icons::with(icons::TREE_EVERGREEN, &t("Create forest preset"))).min_size(vec2(w, 24.0))).on_hover_text(t("Saves the trees and bushes of the selection as a forest preset: each kind as often as it comes, as densely as they stand. Paint it with the Forest tool.")).clicked() { app.create_forest_preset(); }
+        });
+        theme::button_columns(ui, 2, |c| {
             let picking = app.pick_direction;
             let w = c[0].available_width();
             if c[0].add_enabled(objects, egui::Button::new(icons::with(icons::EYEDROPPER, &t("Copy direction"))).selected(picking).min_size(vec2(w, 24.0))).on_hover_text(t("Click another object afterwards: the selection turns the way it faces.")).clicked() {
