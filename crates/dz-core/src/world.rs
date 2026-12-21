@@ -689,7 +689,7 @@ fn apply_all_modifiers(height: &mut Heightmap, base: &Heightmap, modifiers: &[Te
 }
 
 /// Lays one modifier over `height` within `area`; `base` is the terrain targets are read from.
-fn apply_modifier(height: &mut Heightmap, base: &Heightmap, m: &TerrainModifier, area: Rect) {
+pub(crate) fn apply_modifier(height: &mut Heightmap, base: &Heightmap, m: &TerrainModifier, area: Rect) {
     let cell = base.cell;
     let Some(r) = base.rect_around(m.x, m.z, m.reach()) else { return };
     let (x0, y0, x1, y1) = (r.x0.max(area.x0), r.y0.max(area.y0), r.x1.min(area.x1), r.y1.min(area.y1));

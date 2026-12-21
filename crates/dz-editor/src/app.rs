@@ -3125,7 +3125,7 @@ impl App {
         let base = t("Forest");
         let taken = |n: &str| self.library.forest_presets.iter().any(|p| p.name == n) || dz_core::gen::forest_preset_names().iter().any(|p| p == n);
         let name = (1..).map(|n| format!("{base} {n}")).find(|n| !taken(n)).unwrap();
-        let Some(mut preset) = dz_core::library::forest_preset_from_objects(name.clone(), &plants) else {
+        let Some(preset) = dz_core::library::forest_preset_from_objects(name.clone(), &plants) else {
             self.warn(t("Select at least three trees or bushes first"));
             return None;
         };

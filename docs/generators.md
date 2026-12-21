@@ -268,7 +268,7 @@ Some generators with their settings in the Details, as they stand on a real map:
 | --- | --- |
 | Whole landscape | [Biomes](#biomes): ground, forests, rocks and satellite by climate or by shape |
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchard and vineyard rows, tree alleys, area and line scatter |
-| Water | Rivers and streams with water of their own, along your line or found on the terrain, with bridges and fords where they cross roads, shaped to the bed, with gravel, grass, stones and reeds on the banks, packed into the map on Build (or the game's straight and bend models, as before), ponds and lakes that dig their own basins, wetlands and marshes |
+| Water | Rivers and streams with water of their own, along your line or found on the terrain, with bridges and fords where they cross roads, shaped to the bed, with gravel, grass, stones and reeds on the banks, packed into the map on Build (or the game's straight and bend models, as before), ponds and lakes that dig their own basins, dams that fill the valley behind them, wetlands and marshes |
 | Settlements and lines | Settlement, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
 | Terrain | [Realistic terrain](#realistic-terrain), terrain shape (including volcanic island, fjords, sand desert and karst), hydraulic and thermal erosion, terraces, terrain along a line |
 | Surfaces and clean-up | Rule-based surface painting (with biome presets), removing objects by category or name |
@@ -318,6 +318,22 @@ Some generators with their settings in the Details, as they stand on a real map:
   and green grass by a Takistan pond. Choose your own surfaces and models to change them. The same
   settings are in the ponds of the Biomes generator. On a map of the game only the stones and reeds
   are made.
+* **Dam** raises an earth dam along a line and fills the valley behind it with water. Draw the
+  line across a valley, from one side to the other, and drop the generator on it.
+  * The top of the dam is as high as the lower end of the line, where the dam meets the side of
+    the valley, or as high as you set with **Set the height of the top**. **Width of the top m**
+    and **Slope of the faces °** shape the body of the dam, which is made like a road's
+    embankment.
+  * The water stands **Water under the top m** lower than the top. It fills the ground under that
+    height that is joined to the foot of the dam, up the valley, where the ground is higher. Tick
+    **Water on the other side** to hold it on the other side of the line.
+  * The water is a lake of the **Ponds and lakes** generator, with the same **Water style** and
+    **Bed and shore**, so it reaches the game on Build in the same way. The status bar says how
+    high it stands and how much it covers.
+  * The generator stops and says why when the ground behind the dam is above its water, when the
+    water would run off the edge of the map, or when it would cover more than **Most water ha**.
+  * On a map of the game the ground and the mask stay as they are: only the water, stones and
+    reeds are made.
 * **Cliffs and rocks** sets rocks of the game on steep slopes, facing down the slope and sunk into
   it, with a rock surface under them.
 * **Fields** cuts polygons into fields with balks between them, each sown with one of the chosen

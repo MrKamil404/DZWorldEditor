@@ -1100,7 +1100,7 @@ mod tests {
         h.begin_group();
         let id = w.objects.insert(o);
         h.push("objects", Change::Objects(vec![(id, None, Some(o))]));
-        w.generators.push(crate::library::GeneratorInstance { id: 1, name: "Biomes".into(), kind: crate::library::GeneratorKind::Biomes(Default::default()), target: crate::library::GenTarget::Map, objects: vec![id], modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None });
+        w.generators.push(crate::library::GeneratorInstance { id: 1, name: "Biomes".into(), kind: crate::library::GeneratorKind::Biomes(Default::default()), target: crate::library::GenTarget::Map, objects: vec![id], modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, reservoirs: Vec::new() });
         h.push("gens", Change::Generators(before_gens));
         h.end_group("Biomes");
         assert_eq!(h.undo_label(), Some("Biomes"));

@@ -7493,6 +7493,19 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 }
             }
         }
+        // `genpolyline x z x z ...`: a line of the first shape layer, selected.
+        "genpolyline" if nums.len() >= 4 => {
+            if let Some(d) = app.doc.as_mut() {
+                if d.world.shape_layers.is_empty() {
+                    d.world.shape_layers.push(dz_core::shapes::ShapeLayer { name: "test".into(), visible: true, shapes: Vec::new() });
+                }
+                let l = &mut d.world.shape_layers[0];
+                l.shapes.push(dz_core::shapes::MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: dz_core::shapes::ShapeKind::Polyline, points: nums.chunks_exact(2).map(|p| [p[0], p[1]]).collect(), attributes: Vec::new() });
+                // Selected, so that a generator added next (`genadd`) takes it.
+                app.shape.selection.clear();
+                app.shape.selection.insert((0, l.shapes.len() - 1));
+            }
+        }
         "genterrain" => {
             if let Some(dz_core::library::GeneratorKind::Terrain(p)) = app.doc.as_mut().and_then(|d| d.world.generators.last_mut()).map(|g| &mut g.kind) {
                 if let Some(k) = gen::TerrainKind::ALL.into_iter().find(|k| k.name().to_ascii_lowercase().starts_with(&arg.to_ascii_lowercase())) {

@@ -786,6 +786,8 @@ pub enum GeneratorKind {
     Biomes(Box<crate::biomes::BiomeGen>),
     /// Land shaped by uplift and rivers: see [`crate::landform`].
     Landform(Box<crate::landform::LandformGen>),
+    /// A dam across a valley and the water it holds back: see [`crate::dams`].
+    Dam(crate::dams::DamGen),
 }
 
 /// What a generator needs to be pointed at.
@@ -809,7 +811,7 @@ impl GeneratorKind {
             GeneratorKind::Settlement(_) => TargetKind::Point,
             // A river with water of its own also finds its streams in an area or on the map.
             GeneratorKind::River(g) if g.mesh => TargetKind::Any,
-            GeneratorKind::Fence(_) | GeneratorKind::PowerLine(_) | GeneratorKind::River(_) | GeneratorKind::Line(_) | GeneratorKind::LineTerrain(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::Underground(_) | GeneratorKind::Cableway(_) => TargetKind::Line,
+            GeneratorKind::Fence(_) | GeneratorKind::Dam(_) | GeneratorKind::PowerLine(_) | GeneratorKind::River(_) | GeneratorKind::Line(_) | GeneratorKind::LineTerrain(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::Underground(_) | GeneratorKind::Cableway(_) => TargetKind::Line,
             GeneratorKind::Remove(_) => TargetKind::Any,
             // Terrain generators work on the whole map or inside shapes, fading out at their edge.
             GeneratorKind::Terrain(_) | GeneratorKind::Erosion(_) | GeneratorKind::ThermalErosion { .. } | GeneratorKind::Terraces { .. } | GeneratorKind::Landform(_) => TargetKind::Area,
@@ -840,6 +842,7 @@ impl GeneratorKind {
                 | GeneratorKind::Cableway(_)
                 | GeneratorKind::Biomes(_)
                 | GeneratorKind::Landform(_)
+                | GeneratorKind::Dam(_)
         )
     }
     /// Variants of 0.4.4 to 0.6.1 that projects keep in `extra_generators`.
@@ -880,6 +883,7 @@ impl GeneratorKind {
             GeneratorKind::LineTerrain(_) => "Terrain along a line",
             GeneratorKind::Remove(_) => "Remove objects",
             GeneratorKind::Pond(_) => "Ponds and lakes",
+            GeneratorKind::Dam(_) => "Dam",
             GeneratorKind::Terrain(_) => "Terrain shape",
             GeneratorKind::Erosion(_) => "Hydraulic erosion",
             GeneratorKind::ThermalErosion { .. } => "Thermal erosion",
@@ -1964,6 +1968,7 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(51, "Cableway and ski lift", GeneratorKind::Cableway(Default::default())),
         make(52, "Biomes", GeneratorKind::Biomes(Default::default())),
         make(53, "Realistic terrain", GeneratorKind::Landform(Default::default())),
+        make(54, "Dam", GeneratorKind::Dam(Default::default())),
     ]
 }
 
@@ -2560,6 +2565,9 @@ pub struct GeneratorInstance {
     /// something else (the ponds of the Biomes generator).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub river_modifier: Option<u64>,
+    /// The water a dam holds back, so its model files can be made again where they are missing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reservoirs: Vec<crate::world::PondArea>,
 }
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -2814,8 +2822,8 @@ mod tests {
     #[test]
     fn built_ins_cover_every_kind() {
         let names: Vec<&str> = built_in_generators().iter().map(|g| g.kind.type_name()).collect();
-        assert_eq!(names.len(), 53);
-        assert!(names.contains(&"Biomes") && names.contains(&"Realistic terrain"));
+        assert_eq!(names.len(), 54);
+        assert!(names.contains(&"Biomes") && names.contains(&"Realistic terrain") && names.contains(&"Dam"));
         assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings") && names.contains(&"Underground passage") && names.contains(&"Cableway and ski lift"));
     }
 

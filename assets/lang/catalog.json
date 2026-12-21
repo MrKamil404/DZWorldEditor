@@ -1,4 +1,89 @@
 {
+ "Dam": {
+  "de": "Damm",
+  "pl": "Tama",
+  "ru": "Плотина"
+ },
+ "Draw the dam as a line across a valley, from one side to the other. The valley behind it fills with water up to a little under its top.": {
+  "de": "Zeichne den Damm als Linie quer durch ein Tal, von einer Seite zur anderen. Das Tal dahinter füllt sich bis knapp unter seine Krone mit Wasser.",
+  "pl": "Narysuj tamę jako linię w poprzek doliny, od jednego zbocza do drugiego. Dolina za nią wypełni się wodą do poziomu trochę poniżej jej korony.",
+  "ru": "Нарисуйте плотину линией поперёк долины, от одного склона до другого. Долина за ней заполнится водой чуть ниже её гребня."
+ },
+ "Most water ha": {
+  "de": "Höchstens Wasser ha",
+  "pl": "Najwięcej wody ha",
+  "ru": "Не больше воды, га"
+ },
+ "Set the height of the top": {
+  "de": "Höhe der Krone festlegen",
+  "pl": "Ustal wysokość korony",
+  "ru": "Задать высоту гребня"
+ },
+ "Slope of the faces °": {
+  "de": "Neigung der Böschungen °",
+  "pl": "Nachylenie skarp °",
+  "ru": "Уклон откосов °"
+ },
+ "The ground behind the dam is above its water: draw the dam lower down the valley, raise its top or tick Water on the other side": {
+  "de": "Der Boden hinter dem Damm liegt über seinem Wasser: zeichne den Damm weiter unten im Tal, erhöhe seine Krone oder hake Wasser auf der anderen Seite an",
+  "pl": "Teren za tamą jest wyżej niż jej woda: narysuj tamę niżej w dolinie, podnieś jej koronę albo zaznacz Woda po drugiej stronie",
+  "ru": "Земля за плотиной выше её воды: нарисуйте плотину ниже по долине, поднимите гребень или отметьте Вода с другой стороны"
+ },
+ "The line is too short": {
+  "de": "Die Linie ist zu kurz",
+  "pl": "Linia jest za krótka",
+  "ru": "Линия слишком короткая"
+ },
+ "The top is as high as the lower end of the line.": {
+  "de": "Die Krone liegt so hoch wie das tiefere Ende der Linie.",
+  "pl": "Korona jest na wysokości niższego końca linii.",
+  "ru": "Гребень на высоте нижнего конца линии."
+ },
+ "The water is held up the valley, where the ground is higher. Tick it for the other side of the line.": {
+  "de": "Das Wasser wird talaufwärts gehalten, wo der Boden höher ist. Hake es für die andere Seite der Linie an.",
+  "pl": "Woda zbiera się w górę doliny, gdzie teren jest wyżej. Zaznacz, aby była po drugiej stronie linii.",
+  "ru": "Вода собирается выше по долине, где земля выше. Отметьте, чтобы она была с другой стороны линии."
+ },
+ "The water would cover more than {0} ha: lower the top, tick Water on the other side or allow more water": {
+  "de": "Das Wasser würde mehr als {0} ha bedecken: senke die Krone, hake Wasser auf der anderen Seite an oder erlaube mehr Wasser",
+  "pl": "Woda zajęłaby więcej niż {0} ha: obniż koronę, zaznacz Woda po drugiej stronie albo pozwól na więcej wody",
+  "ru": "Вода заняла бы больше {0} га: опустите гребень, отметьте Вода с другой стороны или разрешите больше воды"
+ },
+ "The water would run off the edge of the map: lower the top or tick Water on the other side": {
+  "de": "Das Wasser würde über den Rand der Karte laufen: senke die Krone oder hake Wasser auf der anderen Seite an",
+  "pl": "Woda wypłynęłaby poza krawędź mapy: obniż koronę albo zaznacz Woda po drugiej stronie",
+  "ru": "Вода ушла бы за край карты: опустите гребень или отметьте Вода с другой стороны"
+ },
+ "This generator needs a line": {
+  "de": "Dieser Generator braucht eine Linie",
+  "pl": "Ten generator potrzebuje linii",
+  "ru": "Этому генератору нужна линия"
+ },
+ "Top of the dam m": {
+  "de": "Krone des Damms m",
+  "pl": "Korona tamy m",
+  "ru": "Гребень плотины, м"
+ },
+ "Water on the other side": {
+  "de": "Wasser auf der anderen Seite",
+  "pl": "Woda po drugiej stronie",
+  "ru": "Вода с другой стороны"
+ },
+ "Water under the top m": {
+  "de": "Wasser unter der Krone m",
+  "pl": "Woda poniżej korony m",
+  "ru": "Вода ниже гребня, м"
+ },
+ "Water {0} m high over {1} ha": {
+  "de": "Wasser auf {0} m Höhe über {1} ha",
+  "pl": "Woda na wysokości {0} m na {1} ha",
+  "ru": "Вода на высоте {0} м на {1} га"
+ },
+ "Width of the top m": {
+  "de": "Breite der Krone m",
+  "pl": "Szerokość korony m",
+  "ru": "Ширина гребня, м"
+ },
  "tree": {
   "de": "Baum",
   "pl": "drzewo",

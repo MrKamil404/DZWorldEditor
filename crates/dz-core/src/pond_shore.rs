@@ -378,6 +378,21 @@ pub fn painted_bed_and_bank_of(layers: &[SurfaceLayer], kinds: impl IntoIterator
     (beds, banks)
 }
 
+/// What the shore of `ponds` makes, for the Pond and Dam generators: the mask of `w` with their
+/// beds and banks painted (as far as each tile may hold another surface) and the stones and
+/// reeds along them. `w` keeps its own mask.
+pub fn make(w: &mut World, ponds: &[(&MapShape, PondStyle)], s: &PondShore) -> Result<(Vec<u8>, Vec<Obj>)> {
+    let before = w.mask.data.clone();
+    let mut data = before.clone();
+    paint(w, &mut data, ponds, s, |_, _| false);
+    w.mask.data = data;
+    let protected = painted_layers(&w.layers, ponds, s);
+    crate::mask_limit::enforce_changed(w, &before, &protected);
+    let mask = std::mem::replace(&mut w.mask.data, before);
+    let objects = objects(w, ponds, s, |_, _| true)?;
+    Ok((mask, objects))
+}
+
 /// Stones and clumps of reeds along the shores of `ponds`. `free` leaves out a place.
 pub fn objects(w: &mut World, ponds: &[(&MapShape, PondStyle)], s: &PondShore, free: impl Fn(f32, f32) -> bool) -> Result<Vec<Obj>> {
     let waters: Vec<(Water, ShoreKind)> = ponds.iter().map(|(p, st)| (Water::Pond(&p.points), ShoreKind::Pond(*st))).collect();

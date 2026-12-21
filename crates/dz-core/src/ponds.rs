@@ -752,6 +752,20 @@ pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
         }
     }
 
+    // Dams keep the water they hold back, so its models are made again too.
+    for g in &w.generators {
+        let crate::library::GeneratorKind::Dam(d) = &g.kind else { continue };
+        for area in &g.reservoirs {
+            let fname = pond_filename(&area.points, d.style);
+            let file = dir.join(&fname);
+            if used.contains(&fname.to_ascii_lowercase()) && !file.is_file() {
+                if let Some((model, _)) = build_model(&area.points, d.style) {
+                    crate::fsutil::atomic_write(&file, &model.write())?;
+                }
+            }
+        }
+    }
+
     // Rivers with water of their own keep their courses, so their models are made again too.
     for g in &w.generators {
         crate::rivers::restore(&dir, &g.courses, &used)?;
