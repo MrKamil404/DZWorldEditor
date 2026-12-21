@@ -38,6 +38,7 @@ pub mod structure;
 mod timber;
 mod truss;
 pub mod tunnel;
+mod tunnel_detail;
 
 use structure::Ground;
 use forest_core::mlod::{Lod, Model, LOD_GEOMETRY, LOD_MEMORY, LOD_ROADWAY, POINT_ON_SURFACE};

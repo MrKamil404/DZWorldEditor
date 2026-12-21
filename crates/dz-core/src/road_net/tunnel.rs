@@ -107,11 +107,12 @@ impl Tunnel {
 }
 
 /// Thickness of the lining, m.
-const LINING: f64 = 0.4;
+pub(super) const LINING: f64 = 0.4;
 /// How far the walls of a cutting stand over the ground beside them, m.
+#[allow(dead_code)]
 const COPING: f64 = 0.25;
 /// Thickness of the portals, m.
-const PORTAL: f64 = 0.6;
+pub(super) const PORTAL: f64 = 0.6;
 
 /// The tunnels of a network, with the height of their roads.
 pub fn tunnels(net: &RoadNet, lay: &Layout, ground: &Ground) -> Vec<Run> {
@@ -163,7 +164,7 @@ fn profile(kind: &str, half: f64, height: f64) -> Vec<P> {
 }
 
 /// The same line `by` metres further out.
-fn grown(p: &[P], by: f64) -> Vec<P> {
+pub(super) fn grown(p: &[P], by: f64) -> Vec<P> {
     (0..p.len())
         .map(|k| {
             // The line runs anticlockwise over the top, so its outside is on its right.
@@ -182,15 +183,15 @@ fn grown(p: &[P], by: f64) -> Vec<P> {
 }
 
 /// Everything the parts of one tunnel need.
-struct Site<'a> {
-    run: &'a Run,
-    lay: &'a Layout,
-    ground: &'a Ground,
-    half: f64,
-    inner: Vec<P>,
-    outer: Vec<P>,
+pub(super) struct Site<'a> {
+    pub(super) run: &'a Run,
+    pub(super) lay: &'a Layout,
+    pub(super) ground: &'a Ground,
+    pub(super) half: f64,
+    pub(super) inner: Vec<P>,
+    pub(super) outer: Vec<P>,
     /// Where the tube begins and ends; outside it the road runs in a cutting.
-    tube: (f64, f64),
+    pub(super) tube: (f64, f64),
     /// Indices of nearby non-tunnel road shapes in `lay.edges` whose approach may run over the
     /// hole cells around this tunnel.
     approaches: Vec<usize>,
@@ -249,25 +250,29 @@ impl<'a> Site<'a> {
     }
     /// The top of the cutting's wall on one side (1 the left, -1 the right) at `t`: over the
     /// ground there, or level with the kerb where the ground is lower.
-    fn wall(&self, t: f64, side: f64) -> f64 {
+    pub(super) fn wall(&self, t: f64, side: f64) -> f64 {
         let h = [0.0, LINING * 0.5, LINING + 0.15].map(|o| self.ground.height(self.run.beside(self.lay, t, side * (self.half + o))));
         let kerb = self.run.floor(self.lay, self.ground, t, side * self.half) + KERB;
         // Rises out of the kerb rather than jumping up from it.
         let over = h.into_iter().fold(f64::MIN, f64::max) - kerb;
         kerb + (over + COPING * ((over + 0.3) / 0.3).clamp(0.0, 1.0)).max(0.0)
     }
-    fn point(&self, t: f64, q: P) -> V {
+    pub(super) fn point(&self, t: f64, q: P) -> V {
         up(self.run.beside(self.lay, t, q[0]), self.run.level(t) + q[1])
     }
-    fn heading(&self, t: f64) -> V {
+    pub(super) fn heading(&self, t: f64) -> V {
         let h = self.run.at(self.lay, t).1;
         [h[0], 0.0, h[1]]
     }
-    fn top(&self) -> f64 {
+    pub(super) fn side_at(&self, t: f64) -> V {
+        let l = left(self.run.at(self.lay, t).1);
+        [l[0], 0.0, l[1]]
+    }
+    pub(super) fn top(&self) -> f64 {
         self.outer.iter().map(|p| p[1]).fold(f64::MIN, f64::max)
     }
     /// The lowest ground across the tunnel at `t`.
-    fn low(&self, t: f64) -> f64 {
+    pub(super) fn low(&self, t: f64) -> f64 {
         let w = self.half + LINING + 0.5;
         (-2..=2).map(|i| self.ground.height(self.run.beside(self.lay, t, w * i as f64 * 0.5))).fold(f64::MAX, f64::min)
     }
@@ -654,22 +659,24 @@ pub fn pieces(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, 
 fn of_kit(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&Textures>, map_id: &str, s: &Site, t: &Tunnel, name: &str, kit: &super::kit::Kit) -> Vec<Piece> {
     let run = s.run;
     let kind = kind(&t.kind);
-    let mut out = Builder::new(map_id, run.length, penetration(material(&t.portal_material, kind.portal)));
-    let face = out.skin(material(&t.portal_material, kind.portal));
+    let stuff = material(&t.material, kind.material);
+    let portal_mat = material(&t.portal_material, kind.portal);
+    let mut out = Builder::new(map_id, run.length, penetration(portal_mat));
+    let skins = super::tunnel_detail::Skins::new(&mut out, stuff, portal_mat);
     let (from, to) = s.tube;
     // The road's own surface runs through the tubes too, laid over theirs.
     let extra = road(&mut out, net, styles, textures, map_id, s, t, &[(0.0, run.length)]);
     if from > 0.0 {
-        cutting(&mut out, s, face, 0.0, from);
+        super::tunnel_detail::cutting(&mut out, s, &skins, 0.0, from);
     }
     if to < run.length {
-        cutting(&mut out, s, face, to, run.length);
+        super::tunnel_detail::cutting(&mut out, s, &skins, to, run.length);
     }
     let concrete = out.skin(material("concrete", ""));
     ends(&mut out, s, concrete, false);
     if !kit.parts.contains_key("portal") {
         for (at, dir) in [(from, -1.0), (to, 1.0)] {
-            portal(&mut out, s, t, face, at, dir);
+            super::tunnel_detail::portal(&mut out, s, t, &skins, at, dir);
         }
     }
     let free = |_: f64| true;
@@ -782,17 +789,18 @@ fn tube(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&Te
     let run = s.run;
     let kind = kind(&t.kind);
     let stuff = material(&t.material, kind.material);
+    let portal_mat = material(&t.portal_material, kind.portal);
     let mut out = Builder::new(map_id, run.length, penetration(stuff));
-    let lining = out.skin_interior(stuff);
-    let face = out.skin(material(&t.portal_material, kind.portal));
+    let skins = super::tunnel_detail::Skins::new(&mut out, stuff, portal_mat);
+    let (lining, face) = (skins.lining, skins.face);
     let concrete = out.skin(material("concrete", ""));
     let extra_textures = road(&mut out, net, styles, textures, map_id, s, t, &[(0.0, run.length)]);
     let (from, to) = s.tube;
     if from > 0.0 {
-        cutting(&mut out, s, face, 0.0, from);
+        super::tunnel_detail::cutting(&mut out, s, &skins, 0.0, from);
     }
     if to < run.length {
-        cutting(&mut out, s, face, to, run.length);
+        super::tunnel_detail::cutting(&mut out, s, &skins, to, run.length);
     }
     let ts = steps(from, to, 2.0);
     let round = |line: &[P]| {
@@ -849,58 +857,9 @@ fn tube(net: &RoadNet, styles: &HashMap<String, RoadStyle>, textures: Option<&Te
             k = e;
         }
     }
-    // Structural concrete/masonry ribs every ~8 m inside the tunnel to break up long flat walls.
-    if to - from > 10.0 {
-        let rib_w = 0.28;
-        let rib_in = 0.12;
-        let inner_rib: Vec<P> = {
-            let n = s.inner.len();
-            let mut r = Vec::with_capacity(n);
-            for k in 0..n {
-                let p = s.inner[k];
-                let d_len = p[0].hypot(p[1] - 1.0).max(1e-6);
-                let nx = -p[0] / d_len;
-                let ny = -(p[1] - 1.0) / d_len;
-                r.push([p[0] + nx * rib_in, p[1] + ny * rib_in]);
-            }
-            r
-        };
-        let rib_count = ((to - from) / 8.0).floor() as usize;
-        for i in 1..rib_count {
-            let at = from + (to - from) * i as f64 / rib_count as f64;
-            let (t0, t1) = (at - rib_w * 0.5, at + rib_w * 0.5);
-            let h = s.heading(at);
-            let centre = s.point(at, [0.0, 1.0]);
-            for k in 1..s.inner.len() {
-                let (a0, a1) = (s.point(t0, inner_rib[k - 1]), s.point(t1, inner_rib[k - 1]));
-                let (b0, b1) = (s.point(t0, inner_rib[k]), s.point(t1, inner_rib[k]));
-                let (o0, o1) = (s.point(t0, s.inner[k - 1]), s.point(t1, s.inner[k - 1]));
-                let (p0, p1) = (s.point(t0, s.inner[k]), s.point(t1, s.inner[k]));
-                let c = v_mul(v_add(a0, b1), 0.5);
-                out.face(at, lining, &[a0, a1, b1, b0], &[[t0, -vi[k - 1]], [t1, -vi[k - 1]], [t1, -vi[k]], [t0, -vi[k]]], v_sub(centre, c), true);
-                out.face(at, lining, &[o0, a0, b0, p0], &[[0.0, -vi[k - 1]], [rib_in, -vi[k - 1]], [rib_in, -vi[k]], [0.0, -vi[k]]], v_mul(h, -1.0), true);
-                out.face(at, lining, &[a1, o1, p1, b1], &[[0.0, -vi[k - 1]], [rib_in, -vi[k - 1]], [rib_in, -vi[k]], [0.0, -vi[k]]], h, true);
-            }
-        }
-    }
-    // Lamps down the middle of the ceiling in dark steel fixture housings.
-    if t.lamps >= 1.0 {
-        let lamp = out.glow();
-        let housing = out.skin_interior(material("steel_green", ""));
-        let y = s.inner.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
-        let n = ((to - from) / t.lamps as f64).floor().max(1.0);
-        for k in 0..n as usize {
-            let at = from + (to - from) * (k as f64 + 0.5) / n;
-            let end = |o: f64, h: f64| s.point((at + o).clamp(from, to), [0.0, y - h]);
-            // Mounting stem brackets + steel reflector body + glowing diffuser tube.
-            out.beam(at, housing, end(-0.52, 0.0), end(-0.52, 0.08), 0.14, 0.08, true);
-            out.beam(at, housing, end(0.52, 0.0), end(0.52, 0.08), 0.14, 0.08, true);
-            out.beam(at, housing, end(-0.80, 0.09), end(0.80, 0.09), 0.36, 0.08, true);
-            out.beam(at, lamp, end(-0.72, 0.14), end(0.72, 0.14), 0.20, 0.05, true);
-        }
-    }
+    super::tunnel_detail::interior(&mut out, s, t, &skins, &vi);
     for (at, dir) in [(from, -1.0), (to, 1.0)] {
-        portal(&mut out, s, t, face, at, dir);
+        super::tunnel_detail::portal(&mut out, s, t, &skins, at, dir);
     }
     finished(out, &extra_textures)
 }
@@ -1054,199 +1013,6 @@ fn approach(net: &RoadNet, styles: &HashMap<String, RoadStyle>, map_id: &str, s:
         }
     }
     out_pieces
-}
-
-/// The walls that hold the hill back on both sides of the road from `from` to `to`.
-fn cutting(out: &mut Builder, s: &Site, skin: Skin, from: f64, to: f64) {
-    let ts = steps(from, to, 1.0);
-    for side in [1.0, -1.0] {
-        let tops: Vec<f64> = ts.iter().map(|&t| s.wall(t, side)).collect();
-        let foot: Vec<f64> = ts.iter().map(|&t| s.run.floor(s.lay, s.ground, t, side * s.half)).collect();
-        let at = |k: usize, o: f64, y: f64| up(s.run.beside(s.lay, ts[k], side * (s.half + o)), y);
-        for k in 1..ts.len() {
-            let mid = (ts[k - 1] + ts[k]) * 0.5;
-            let l = left(s.run.at(s.lay, mid).1);
-            let inwards = [-side * l[0], 0.0, -side * l[1]];
-            let wall = |o: f64, y0: [f64; 2], y1: [f64; 2]| ([at(k - 1, o, y0[0]), at(k, o, y0[1]), at(k, o, y1[1]), at(k - 1, o, y1[0])], [[ts[k - 1], -y0[0]], [ts[k], -y0[1]], [ts[k], -y1[1]], [ts[k - 1], -y1[0]]]);
-            let (t, f) = ([tops[k - 1], tops[k]], [foot[k - 1], foot[k]]);
-            let lip = t.map(|y| y - 0.18);
-            let (q, uv) = wall(0.0, f, t);
-            out.face(mid, skin, &q, &uv, inwards, false);
-            // The coping stands out a little over the road, where the wall is high enough.
-            let o = [k - 1, k].map(|k| -0.06 * ((tops[k] - foot[k] - KERB - 0.25) / 0.5).clamp(0.0, 1.0));
-            if o[0].min(o[1]) < 0.0 {
-                let q = [at(k - 1, o[0], lip[0]), at(k, o[1], lip[1]), at(k, o[1], t[1]), at(k - 1, o[0], t[0])];
-                out.face(mid, skin, &q, &[[ts[k - 1], -lip[0]], [ts[k], -lip[1]], [ts[k], -t[1]], [ts[k - 1], -t[0]]], inwards, true);
-                out.face(mid, skin, &[q[0], q[1], at(k, 0.0, lip[1]), at(k - 1, 0.0, lip[0])], &[[ts[k - 1], 0.0], [ts[k], 0.0], [ts[k], 0.06], [ts[k - 1], 0.06]], [0.0, -1.0, 0.0], true);
-            }
-            out.face(mid, skin, &[at(k - 1, o[0], t[0]), at(k, o[1], t[1]), at(k, LINING, t[1]), at(k - 1, LINING, t[0])], &[[ts[k - 1], 0.0], [ts[k], 0.0], [ts[k], LINING], [ts[k - 1], LINING]], [0.0, 1.0, 0.0], false);
-            let low = |k: usize| s.ground.height(s.run.beside(s.lay, ts[k], side * (s.half + LINING))).min(tops[k]) - 0.3;
-            let (q, uv) = wall(LINING, [low(k - 1), low(k)], t);
-            out.face(mid, skin, &q, &uv, v_mul(inwards, -1.0), false);
-        }
-        // Where the wall begins.
-        for (k, dir) in [(0, -1.0), (ts.len() - 1, 1.0)] {
-            if ts[k] < 0.01 || ts[k] > s.run.length - 0.01 {
-                let y = foot[k] - 0.5;
-                let h = v_mul(s.heading(ts[k]), dir);
-                out.face(ts[k], skin, &[at(k, 0.0, y), at(k, LINING, y), at(k, LINING, tops[k]), at(k, 0.0, tops[k])], &[[0.0, -y], [LINING, -y], [LINING, -tops[k]], [0.0, -tops[k]]], h, false);
-            }
-        }
-        for a in (0..ts.len() - 1).step_by(2) {
-            let b = (a + 2).min(ts.len() - 1);
-            if tops[a].max(tops[b]) > foot[a].max(foot[b]) + KERB + 0.1 {
-                let y = foot[a].min(foot[b]) - 0.5;
-                out.hull((ts[a] + ts[b]) * 0.5, [at(a, 0.0, y), at(b, 0.0, y), at(b, LINING, y), at(a, LINING, y), at(a, 0.0, tops[a]), at(b, 0.0, tops[b]), at(b, LINING, tops[b]), at(a, LINING, tops[a])]);
-            }
-        }
-    }
-}
-
-/// The wall the tunnel opens in. `dir` is the way out along it.
-fn portal(out: &mut Builder, s: &Site, t: &Tunnel, skin: Skin, at: f64, dir: f64) {
-    let wide = s.half + LINING;
-    let top = s.top();
-    // At the end of a cutting the wall is as high as the ground behind it, and leans with it.
-    let dug = at > 0.01 && at < s.run.length - 0.01;
-    let behind = |d: f64| s.ground.height(s.run.beside(s.lay, at - dir * PORTAL, d)) - s.run.level(at);
-    let (l, r) = (behind(wide), behind(-wide));
-    let line = |d: f64| r + (l - r) * (d + wide) / (2.0 * wide);
-    let over = (-4..=4).map(|i| wide * i as f64 * 0.25).map(|d| behind(d) - line(d)).fold(0.0, f64::max) + 0.35;
-    let (l, r) = ((l + over).max(top + 0.5), (r + over).max(top + 0.5));
-    let line = |d: f64| r + (l - r) * (d + wide) / (2.0 * wide);
-    let foot = (s.low(at).min(s.low(at - dir * PORTAL)) - s.run.level(at) - 1.0).min(-0.8);
-    // The outline over the opening, from its left foot to its right one.
-    let outline: Vec<P> = match t.portal.as_str() {
-        kind if dug => {
-            // Between the walls of a cutting there is nothing but wall round the opening.
-            let steps: &[(f64, f64)] = match kind {
-                "frame" => &[(0.0, 0.0)],
-                "stepped" => &[(1.8, 0.0), (0.2, 0.0), (0.2, 0.6), (-wide * 0.45, 0.6), (-wide * 0.45, 1.2)],
-                _ => &[(1.8, 0.0)],
-            };
-            let side = |k: f64| steps.iter().map(move |(o, y)| [k * (wide + o), line(k * (wide + o)) + y]);
-            let mut o = vec![[wide + steps[0].0, foot]];
-            o.extend(side(1.0));
-            o.extend(side(-1.0).collect::<Vec<_>>().into_iter().rev());
-            o.push([-wide - steps[0].0, foot]);
-            o
-        }
-        "frame" => {
-            let mut o = grown(&s.inner, LINING + 0.25);
-            let n = o.len();
-            o[0][1] = foot;
-            o[n - 1][1] = foot;
-            o
-        }
-        "stepped" => {
-            let (w, h) = (wide + 2.6, top + 0.7);
-            let side = [[w, foot], [w, h * 0.42], [w - 1.3, h * 0.42], [w - 1.3, h * 0.74], [w - 2.6, h * 0.74], [w - 2.6, h]];
-            side.into_iter().chain(side.into_iter().rev().map(|p| [-p[0], p[1]])).collect()
-        }
-        _ => {
-            let (w, h) = (wide + 1.8, top + 0.8);
-            vec![[w, foot], [w, h], [-w, h], [-w, foot]]
-        }
-    };
-    let h = s.heading(at);
-    let outwards = v_mul(h, dir);
-    let place = |q: P, depth: f64| v_sub(s.point(at, q), v_mul(outwards, depth));
-    // The wall with its opening: the outline, and back along the inside.
-    let mut poly = outline.clone();
-    let n = s.inner.len();
-    poly.push([s.inner[n - 1][0], foot]);
-    poly.extend(s.inner[1..n - 1].iter().rev());
-    poly.push([s.inner[0][0], foot]);
-    let area: f64 = (0..poly.len()).map(|k| cross(poly[k], poly[(k + 1) % poly.len()])).sum();
-    if area < 0.0 {
-        poly.reverse();
-    }
-    for tri in super::triangulate(&poly) {
-        let q = tri.map(|i| poly[i as usize]);
-        let uv = q.map(|p| [p[0], -p[1]]);
-        out.face(at, skin, &q.map(|p| place(p, 0.0)), &uv, outwards, false);
-        out.face(at, skin, &q.map(|p| place(p, PORTAL)), &uv, v_mul(outwards, -1.0), false);
-    }
-    // Its top and sides, with a coping standing out a little over a wall.
-    for w in outline.windows(2) {
-        let q = [place(w[0], 0.0), place(w[1], 0.0), place(w[1], PORTAL), place(w[0], PORTAL)];
-        let long = super::len(sub(w[1], w[0]));
-        let n = [w[1][1] - w[0][1], w[0][0] - w[1][0]];
-        let l = left(s.run.at(s.lay, at).1);
-        out.face(at, skin, &q, &[[0.0, 0.0], [long, 0.0], [long, PORTAL], [0.0, PORTAL]], [l[0] * n[0], n[1], l[1] * n[0]], false);
-        if (dug || t.portal != "frame") && (w[0][0] - w[1][0]).abs() > 0.5 {
-            let out_by = 0.1 * (w[0][0] - w[1][0]).signum();
-            let (a, b) = ([w[0][0] + out_by, w[0][1]], [w[1][0] - out_by, w[1][1]]);
-            let c = |p: P, depth: f64, o: f64| place([p[0], p[1] + o], depth);
-            let (f, r) = (-0.12, PORTAL + 0.1);
-            let c = [c(a, f, -0.02), c(b, f, -0.02), c(b, r, -0.02), c(a, r, -0.02), c(a, f, 0.2), c(b, f, 0.2), c(b, r, 0.2), c(a, r, 0.2)];
-            out.solid(at, skin, &c, 0, false);
-        }
-    }
-    // A ring round the opening, standing out of the wall.
-    let (inner, ring) = (&s.inner, grown(&s.inner, 0.45));
-    let mut v = 0.0;
-    for k in 1..inner.len() {
-        let long = super::len(sub(ring[k], ring[k - 1]));
-        let low = |p: P| [p[0], if p[1] < 0.0 { foot } else { p[1] }];
-        let (a, b, c, d) = (low(inner[k - 1]), low(inner[k]), low(ring[k]), low(ring[k - 1]));
-        let uv = [[v, 0.0], [v + long, 0.0], [v + long, 0.45], [v, 0.45]];
-        out.face(at, skin, &[place(a, -0.1), place(b, -0.1), place(c, -0.1), place(d, -0.1)], &uv, outwards, true);
-        let centre = s.point(at, [0.0, 1.0]);
-        let m = v_mul(v_add(place(c, 0.0), place(d, 0.0)), 0.5);
-        out.face(at, skin, &[place(d, -0.1), place(c, -0.1), place(c, 0.02), place(d, 0.02)], &[[v, 0.0], [v + long, 0.0], [v + long, 0.12], [v, 0.12]], v_sub(m, centre), true);
-        out.face(at, skin, &[place(a, -0.1), place(b, -0.1), place(b, 0.02), place(a, 0.02)], &[[v, 0.0], [v + long, 0.0], [v + long, 0.12], [v, 0.12]], v_sub(centre, m), true);
-        v += long;
-    }
-    // Projecting keystone at the crown of the portal ring + flanking buttress pilasters on wall portals.
-    let crown_y = s.inner.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
-    let key_box = {
-        let c = |d: f64, depth: f64, y: f64| place([d, y], depth);
-        [
-            c(-0.34, -0.18, crown_y - 0.04),
-            c(0.34, -0.18, crown_y - 0.04),
-            c(0.34, 0.02, crown_y - 0.04),
-            c(-0.34, 0.02, crown_y - 0.04),
-            c(-0.42, -0.18, crown_y + 0.56),
-            c(0.42, -0.18, crown_y + 0.56),
-            c(0.42, 0.02, crown_y + 0.56),
-            c(-0.42, 0.02, crown_y + 0.56),
-        ]
-    };
-    out.solid(at, skin, &key_box, 0, true);
-    if t.portal != "frame" {
-        let p_high = outline.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
-        let pil_h = if t.portal == "stepped" { p_high * 0.74 } else { p_high };
-        for side in [-1.0, 1.0] {
-            let d0 = side * (s.half + LINING + 0.35);
-            let d1 = side * (s.half + LINING + 0.95);
-            let (lo_d, hi_d) = (d0.min(d1), d0.max(d1));
-            let c = |d: f64, depth: f64, y: f64| place([d, y], depth);
-            let pil = [
-                c(lo_d, -0.22, foot),
-                c(hi_d, -0.22, foot),
-                c(hi_d, 0.04, foot),
-                c(lo_d, 0.04, foot),
-                c(lo_d, -0.22, pil_h),
-                c(hi_d, -0.22, pil_h),
-                c(hi_d, 0.04, pil_h),
-                c(lo_d, 0.04, pil_h),
-            ];
-            out.solid(at, skin, &pil, 1, true);
-        }
-    }
-    // Solid beside the opening and over it.
-    let w = outline.iter().map(|p| p[0]).fold(0.0, f64::max);
-    let high = outline.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
-    let side_high = if t.portal == "stepped" { high * 0.74 } else { high };
-    let block = |d0: f64, d1: f64, y0: f64, y1: f64| {
-        let c = |d: f64, depth: f64, y: f64| place([d, y], depth);
-        [c(d0, 0.0, y0), c(d1, 0.0, y0), c(d1, PORTAL, y0), c(d0, PORTAL, y0), c(d0, 0.0, y1), c(d1, 0.0, y1), c(d1, PORTAL, y1), c(d0, PORTAL, y1)]
-    };
-    out.hull(at, block(s.half, w, foot, side_high));
-    out.hull(at, block(-w, -s.half, foot, side_high));
-    let clear = s.inner.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
-    out.hull(at, block(-s.half, s.half, clear, high.max(clear + 0.1)));
 }
 
 /// The ground of the cells taken out, all but what runs through the tube: one model for each
