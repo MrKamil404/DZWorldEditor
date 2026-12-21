@@ -929,6 +929,76 @@ pub struct ObjectPreset {
     pub align: bool,
 }
 
+/// Models by their share of `objects` in percent (as the weights of presets go up to 100), the
+/// most first.
+fn counted(objects: &[(String, crate::objects::Obj)]) -> Vec<(String, f32)> {
+    let mut counts: Vec<(String, f32)> = Vec::new();
+    for (m, _) in objects {
+        match counts.iter_mut().find(|c| c.0 == *m) {
+            Some(c) => c.1 += 1.0,
+            None => counts.push((m.clone(), 1.0)),
+        }
+    }
+    counts.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let all = objects.len().max(1) as f32;
+    counts.into_iter().map(|(m, n)| (m, ((n / all * 1000.0).round() / 10.0).max(0.1))).collect()
+}
+
+/// Degrees between two angles, 0 to 180.
+fn angle_apart(a: f32, b: f32) -> f32 {
+    let d = (a - b).rem_euclid(360.0);
+    d.min(360.0 - d)
+}
+
+impl ObjectPreset {
+    /// A preset that places objects like `objects` (model path, object), as found on the map:
+    /// each model as often as it comes there, the sizes they have, turned at random unless they
+    /// all face one way (as a fence does), and leaning with the slope when they lean with it.
+    pub fn from_objects(id: u64, name: String, objects: &[(String, crate::objects::Obj)], height: &crate::terrain::Heightmap) -> Self {
+        let round = |v: f32, up: bool| { let v = v * 20.0; (if up { v.ceil() } else { v.floor() }) / 20.0 };
+        let (lo, hi) = objects.iter().fold((f32::MAX, f32::MIN), |(lo, hi), (_, o)| (lo.min(o.scale), hi.max(o.scale)));
+        let (scale_min, scale_max) = if objects.is_empty() { (1.0, 1.0) } else { (round(lo, false).max(0.05), round(hi, true).max(0.05)) };
+        let first = objects.first().map_or(0.0, |o| o.1.yaw);
+        let random_yaw = objects.iter().any(|(_, o)| angle_apart(o.yaw, first) > 10.0);
+        // Leaning with the slope: most objects on sloping ground lean as the ground does there.
+        let sloped: Vec<bool> = objects.iter().filter(|(_, o)| {
+            let n = height.normal(o.x, o.z);
+            n[1].clamp(-1.0, 1.0).acos().to_degrees() > 3.0
+        }).map(|(_, o)| {
+            let (pitch, roll) = crate::gen::slope_angles(height, o.x, o.z, o.yaw);
+            angle_apart(o.pitch, pitch) < 2.0 && angle_apart(o.roll, roll) < 2.0
+        }).collect();
+        let align = !sloped.is_empty() && sloped.iter().filter(|a| **a).count() * 2 > sloped.len();
+        Self { id, name, folder: String::new(), items: counted(objects), scale_min, scale_max, random_yaw, align }
+    }
+}
+
+/// A forest preset that plants trees and bushes as they grow in `objects` (model path, object):
+/// each kind as often as it comes there, as densely as they stand. The density counts the
+/// outline round the plants and half the room between them along its edge, so that a small
+/// grove is not taken for a thick one. `None` for fewer than three plants.
+pub fn forest_preset_from_objects(name: String, objects: &[(String, crate::objects::Obj)]) -> Option<UserPreset> {
+    if objects.len() < 3 {
+        return None;
+    }
+    let points: Vec<[f32; 2]> = objects.iter().map(|(_, o)| [o.x, o.z]).collect();
+    let ring = crate::snap::hull(&points);
+    let n = ring.len();
+    let area = (0..n).map(|i| { let (a, b) = (ring[i], ring[(i + 1) % n]); a[0] * b[1] - b[0] * a[1] }).sum::<f32>().abs() * 0.5;
+    let edge: f32 = (0..n).map(|i| { let (a, b) = (ring[i], ring[(i + 1) % n]); ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt() }).sum();
+    // The room each plant has, and half of it round the outline.
+    let room = (area.max(1.0) / objects.len() as f32).sqrt().max(1.0);
+    let area = area + edge * room * 0.5 + std::f32::consts::PI * (room * 0.5).powi(2);
+    let weights = counted(objects).into_iter().map(|(m, w)| (forest_core::species::normalize_model_name(&m), w)).collect::<Vec<_>>();
+    // The forest presets name their plants by file name, as Terrain Builder does.
+    let mut merged: Vec<(String, f32)> = Vec::new();
+    for (m, w) in weights {
+        match merged.iter_mut().find(|x| x.0 == m) { Some(x) => x.1 += w, None => merged.push((m, w)) }
+    }
+    let density = (objects.len() as f32 / (area / 10_000.0)).clamp(1.0, 20_000.0);
+    Some(UserPreset { group: String::new(), name, density_per_ha: (density * 10.0).round() / 10.0, weights: merged })
+}
+
 impl ObjectPreset {
     pub fn is_built_in(&self) -> bool {
         self.folder == BUILT_IN || self.folder.starts_with("Built-in/")
@@ -2819,5 +2889,62 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod from_selection_tests {
+    use super::*;
+    use crate::objects::Obj;
+
+    fn obj(x: f32, z: f32, yaw: f32, scale: f32) -> Obj {
+        Obj { x, z, elevation: 0.0, yaw, pitch: 0.0, roll: 0.0, scale, model: 0, flags: 0 }
+    }
+
+    #[test]
+    fn a_preset_is_made_from_the_objects_of_the_map() {
+        let flat = crate::terrain::Heightmap::new(64, 64, 4.0, 10.0);
+        let objects = vec![
+            ("dz\\a\\t_pine.p3d".to_string(), obj(10.0, 10.0, 0.0, 0.93)),
+            ("dz\\a\\t_pine.p3d".to_string(), obj(20.0, 10.0, 120.0, 1.12)),
+            ("dz\\a\\t_birch.p3d".to_string(), obj(30.0, 10.0, 250.0, 1.0)),
+        ];
+        let p = ObjectPreset::from_objects(5, "Mix".into(), &objects, &flat);
+        // Each model as often as it comes, in percent, the most first.
+        assert_eq!(p.items, vec![("dz\\a\\t_pine.p3d".to_string(), 66.7), ("dz\\a\\t_birch.p3d".to_string(), 33.3)]);
+        assert_eq!((p.scale_min, p.scale_max), (0.9, 1.15));
+        assert!(p.random_yaw && !p.align);
+        // A fence faces one way, 359 and 1 degrees being the same.
+        let fence: Vec<_> = [1.0, 359.0, 0.5].iter().enumerate().map(|(i, y)| ("f.p3d".to_string(), obj(i as f32 * 4.0, 0.0, *y, 1.0))).collect();
+        let p = ObjectPreset::from_objects(6, "Fence".into(), &fence, &flat);
+        assert!(!p.random_yaw && p.items.len() == 1 && (p.scale_min, p.scale_max) == (1.0, 1.0));
+    }
+
+    #[test]
+    fn objects_that_lean_with_the_slope_make_a_preset_that_does() {
+        let mut slope = crate::terrain::Heightmap::new(64, 64, 4.0, 0.0);
+        for j in 0..64 { for i in 0..64 { slope.set(i, j, i as f32 * 1.0); } }
+        let leaning: Vec<_> = (0..4).map(|i| {
+            let mut o = obj(100.0, 40.0 + i as f32 * 10.0, i as f32 * 80.0, 1.0);
+            (o.pitch, o.roll) = crate::gen::slope_angles(&slope, o.x, o.z, o.yaw);
+            ("rock.p3d".to_string(), o)
+        }).collect();
+        assert!(ObjectPreset::from_objects(1, "Rocks".into(), &leaning, &slope).align);
+        let upright: Vec<_> = leaning.iter().map(|(m, o)| (m.clone(), Obj { pitch: 0.0, roll: 0.0, ..*o })).collect();
+        assert!(!ObjectPreset::from_objects(1, "Rocks".into(), &upright, &slope).align);
+    }
+
+    #[test]
+    fn a_forest_preset_plants_as_densely_as_the_trees_stand() {
+        // 100 trees 10 m apart: 100 m by 100 m with the room round the edge, 100 a hectare.
+        let trees: Vec<_> = (0..100).map(|i| {
+            let m = if i % 4 == 0 { "dz\\plants\\tree\\t_BetulaPendula_2f.p3d" } else { "dz\\plants\\tree\\t_PiceaAbies_3f.p3d" };
+            (m.to_string(), obj((i % 10) as f32 * 10.0, (i / 10) as f32 * 10.0, 0.0, 1.0))
+        }).collect();
+        let p = forest_preset_from_objects("Grove".into(), &trees).unwrap();
+        assert!((p.density_per_ha - 100.0).abs() < 3.0, "{}", p.density_per_ha);
+        // By file name, as forest presets name their plants.
+        assert_eq!(p.weights, vec![("t_piceaabies_3f".to_string(), 75.0), ("t_betulapendula_2f".to_string(), 25.0)]);
+        assert!(forest_preset_from_objects("Two".into(), &trees[..2]).is_none());
     }
 }

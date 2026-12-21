@@ -2131,7 +2131,15 @@ fn prefab_details(app: &mut App, ui: &mut egui::Ui, id: u64) -> bool {
     };
     ui.label(egui::RichText::new(t("Prefab")).strong());
     let mut name = app.library.prefabs[at].name.clone();
-    if ui.add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY)).changed() && !name.trim().is_empty() {
+    let models: Vec<(String, f32)> = app.library.prefabs[at].items.iter().map(|i| (i.model.clone(), 1.0)).collect();
+    let named = ui.horizontal(|ui| {
+        let edited = ui.add(egui::TextEdit::singleline(&mut name).desired_width(ui.available_width() - 36.0)).changed();
+        match name_button(ui, &models) {
+            Some(n) => { name = n; true }
+            None => edited,
+        }
+    }).inner;
+    if named && !name.trim().is_empty() {
         app.library.prefabs[at].name = name;
         app.lib_dirty = true;
     }
@@ -2170,6 +2178,27 @@ fn prefab_details(app: &mut App, ui: &mut egui::Ui, id: u64) -> bool {
         }
     });
     true
+}
+
+/// A name for a set of models (path or file name, weight) by what they are, such as "Spruce and
+/// birch", in the language of the interface. `None` for no models.
+pub fn name_from_models(models: &[(String, f32)]) -> Option<String> {
+    use dz_core::concepts::ModelsName;
+    let name = match dz_core::concepts::name_of(models)? {
+        ModelsName::One(a) => t(a),
+        ModelsName::Two(a, b) => tf("{0} and {1}", &[&t(a), &t(b)]),
+        ModelsName::Mix(a) => tf("{0} and more", &[&t(a)]),
+        ModelsName::File(f) => f,
+    };
+    let mut chars = name.chars();
+    Some(chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default())
+}
+
+/// The small button after a name field that names it by its models: the new name when clicked.
+fn name_button(ui: &mut egui::Ui, models: &[(String, f32)]) -> Option<String> {
+    let r = ui.add_enabled(!models.is_empty(), egui::Button::new(crate::icons::MAGIC_WAND).small())
+        .on_hover_text(t("Name it by its models"));
+    if r.clicked() { name_from_models(models) } else { None }
 }
 
 fn unused_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
@@ -2247,7 +2276,13 @@ fn forest_preset_details(app: &mut App, ui: &mut egui::Ui, name: &str) {
     let taken: Vec<String> = app.library.forest_presets.iter().map(|p| p.name.clone()).chain(gen::forest_preset_names()).filter(|n| n != name).collect();
     let p = &mut app.library.forest_presets[index];
     let before = p.clone();
-    row(ui, &t("Name"), |ui| { ui.text_edit_singleline(&mut p.name); });
+    row(ui, &t("Name"), |ui| {
+        ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(ui.available_width() - 36.0));
+        if let Some(n) = name_button(ui, &p.weights) {
+            // Forest presets are known by their names, so a taken one gets a number.
+            p.name = (1..).map(|i| if i == 1 { n.clone() } else { format!("{n} {i}") }).find(|n| *n == before.name || !taken.contains(n)).unwrap();
+        }
+    });
     if p.name.trim().is_empty() || taken.contains(&p.name) { p.name = before.name.clone(); }
     number(ui, t("Per hectare"), &mut p.density_per_ha, 1.0..=1500.0);
     let mut remove = None;
@@ -2300,7 +2335,10 @@ fn object_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let selected = app.place.model.clone();
     let Some(p) = app.library.objects.iter_mut().find(|p| p.id == id) else { app.edit_object = None; return };
     let before = p.clone();
-    row(ui, &t("Name"), |ui| { ui.text_edit_singleline(&mut p.name); });
+    row(ui, &t("Name"), |ui| {
+        ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(ui.available_width() - 36.0));
+        if let Some(n) = name_button(ui, &p.items) { p.name = n; }
+    });
     let mut remove = None;
     let list = ui.vertical(|ui| {
         for (i, (m, w)) in p.items.iter_mut().enumerate() {

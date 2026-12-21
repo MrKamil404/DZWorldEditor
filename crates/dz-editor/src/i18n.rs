@@ -206,6 +206,7 @@ mod tests {
             .chain(dz_core::gen::TerrainKind::ALL.iter().map(|k| k.name()))
             .chain(dz_core::rivers::RiverSource::ALL.iter().map(|s| s.name()))
             .chain(dz_core::landform::PRESETS)
+            .chain(dz_core::concepts::labels().map(|l| -> &str { l }))
             .chain(landform_steps.iter().flat_map(|k| [k.name(), k.summary()]))
             .chain(dz_core::road_net::signs::PRESETS.iter().map(|(n, _)| *n))
             .chain(dz_core::road_net::marks::KINDS.iter().map(|k| k.name))

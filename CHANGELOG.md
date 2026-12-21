@@ -21,6 +21,12 @@
 
   While you type one of these words, a list under the search field suggests how to end it: folders, template libraries and names. Take one with Tab, Enter or a click. The line above the grid tells where the search looks. **Find objects** and the models in **All commands** (F1) understand these words too. See [Where to look](docs/generators.md#where-to-look).
 - **Project templates first.** On the work drive, models of the project's template libraries now come right after the open folder. Searches inside the project templates and inside your folders put the best fits first, as on the drive.
+- **Presets from the selection.** Next to **Create prefab**, the Select tool has **Create preset** and **Create forest preset**, also in the right-click menu of the view and in All commands (F1).
+  - **Create preset** makes an object preset from the models of the selected objects: each model weighs as much as it comes (in percent), the sizes are those of the objects, it turns them at random unless they all face one way, and it aligns them to the slope when they lean with it.
+  - **Create forest preset** makes a forest preset from the selected trees and bushes, as densely as they stand. Select a piece of forest you like and paint the same forest elsewhere with the Forest tool.
+
+  What they make opens in the Details and goes into the library folder open in the Content Browser.
+  - **A name from the models.** The wand button after the name of an object preset, a forest preset or a prefab names it by what its models are, such as "Spruce and birch" or "Fence", in the language of the interface. See [Select](docs/objects.md#select).
 - **A page for All commands.** Everything the list can do, with the keys and what each command does, is in [All commands (F1)](docs/commands.md).
 
 ### Changed

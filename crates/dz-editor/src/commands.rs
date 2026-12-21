@@ -77,6 +77,8 @@ pub const MENUS: &[Command] = &[
     command("Selection", icons::ARROW_LINE_DOWN, "Align to the ground", selected, |a| a.align_selection_to_ground()),
     command("Selection", icons::ARROWS_IN, "Reset scale", selected, |a| a.reset_selection_scale()),
     command("Selection", icons::PACKAGE, "Create prefab", selected, |a| { a.create_prefab(); }),
+    command("Selection", icons::SQUARES_FOUR, "Create preset", selected, |a| { a.create_preset(); }),
+    command("Selection", icons::TREE_EVERGREEN, "Create forest preset", selected, |a| { a.create_forest_preset(); }),
     command("Selection", icons::SHUFFLE, "Randomize", selected, crate::find_ui::randomize_selection),
     command("Shapes", icons::WAVES, "Find water courses", idle, |a| a.find_water_courses()),
     command("View", icons::RULER, "Measure", project, |a| a.measure = crate::app::Measure { active: !a.measure.active, points: Vec::new() }),

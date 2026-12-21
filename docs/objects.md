@@ -34,7 +34,22 @@ scales them.
   points on the ground and does not use the elevation, so the editor shows them on the ground too.
   The Details panel says so, and where BI made a copy without land contact (`_nolc`) its button
   puts that copy in place, which keeps the elevation it is given.
-* **Create prefab** makes a reusable group of the selected objects in the library.
+* **Create prefab** makes a reusable group of the selected objects in the library. It keeps where
+  each object stands, so the group is placed again as it is.
+* **Create preset** makes an object preset of the library from the models of the selected objects,
+  to place or paint them again in the same mix. Each model gets a weight by how often it comes
+  (in percent), the size range is that of the selected objects, **Random rotation** is on unless
+  they all face one way (as a fence does), and **Align to slope** is on when they lean with the
+  ground.
+* **Create forest preset** makes a forest preset from the trees and bushes of the selection (at
+  least three): each kind by how often it comes, and as many a hectare as stand there. Select a
+  piece of a forest you like and paint the same forest elsewhere with the **Forest** tool.
+
+  All three are in the right-click menu of the view and in **All commands** (F1) too. What they make
+  opens in the Details to be renamed and changed, and goes into the folder of the library open in
+  the Content Browser. The wand button after the name names it by what its models are, such as
+  *Spruce and birch* or *Fence*; it is next to the name of every object preset, forest preset and
+  prefab of the library.
 * **Rows of walls and fences**, a section of its own, lays copies of the selection end to end:
 
   ![A row of walls laid round a corner with the copy gizmo](screenshots/rows.jpg)

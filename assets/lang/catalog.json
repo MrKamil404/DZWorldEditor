@@ -1,4 +1,394 @@
 {
+ "tree": {
+  "de": "Baum",
+  "pl": "drzewo",
+  "ru": "дерево"
+ },
+ "bush": {
+  "de": "Strauch",
+  "pl": "krzew",
+  "ru": "куст"
+ },
+ "dead tree": {
+  "de": "toter Baum",
+  "pl": "martwe drzewo",
+  "ru": "мёртвое дерево"
+ },
+ "stump": {
+  "de": "Baumstumpf",
+  "pl": "pień",
+  "ru": "пень"
+ },
+ "fallen tree": {
+  "de": "umgestürzter Baum",
+  "pl": "powalone drzewo",
+  "ru": "поваленное дерево"
+ },
+ "pine": {
+  "de": "Kiefer",
+  "pl": "sosna",
+  "ru": "сосна"
+ },
+ "spruce": {
+  "de": "Fichte",
+  "pl": "świerk",
+  "ru": "ель"
+ },
+ "fir": {
+  "de": "Tanne",
+  "pl": "jodła",
+  "ru": "пихта"
+ },
+ "birch": {
+  "de": "Birke",
+  "pl": "brzoza",
+  "ru": "берёза"
+ },
+ "oak": {
+  "de": "Eiche",
+  "pl": "dąb",
+  "ru": "дуб"
+ },
+ "beech": {
+  "de": "Buche",
+  "pl": "buk",
+  "ru": "бук"
+ },
+ "alder": {
+  "de": "Erle",
+  "pl": "olsza",
+  "ru": "ольха"
+ },
+ "willow": {
+  "de": "Weide",
+  "pl": "wierzba",
+  "ru": "ива"
+ },
+ "larch": {
+  "de": "Lärche",
+  "pl": "modrzew",
+  "ru": "лиственница"
+ },
+ "maple": {
+  "de": "Ahorn",
+  "pl": "klon",
+  "ru": "клён"
+ },
+ "ash": {
+  "de": "Esche",
+  "pl": "jesion",
+  "ru": "ясень"
+ },
+ "apple": {
+  "de": "Apfelbaum",
+  "pl": "jabłoń",
+  "ru": "яблоня"
+ },
+ "pear": {
+  "de": "Birnbaum",
+  "pl": "grusza",
+  "ru": "груша"
+ },
+ "plum": {
+  "de": "Pflaume",
+  "pl": "śliwa",
+  "ru": "слива"
+ },
+ "poplar": {
+  "de": "Pappel",
+  "pl": "topola",
+  "ru": "тополь"
+ },
+ "linden": {
+  "de": "Linde",
+  "pl": "lipa",
+  "ru": "липа"
+ },
+ "hazel": {
+  "de": "Hasel",
+  "pl": "leszczyna",
+  "ru": "лещина"
+ },
+ "juniper": {
+  "de": "Wacholder",
+  "pl": "jałowiec",
+  "ru": "можжевельник"
+ },
+ "elder": {
+  "de": "Holunder",
+  "pl": "bez",
+  "ru": "бузина"
+ },
+ "hawthorn": {
+  "de": "Weißdorn",
+  "pl": "głóg",
+  "ru": "боярышник"
+ },
+ "grass": {
+  "de": "Gras",
+  "pl": "trawa",
+  "ru": "трава"
+ },
+ "rock": {
+  "de": "Fels",
+  "pl": "skała",
+  "ru": "скала"
+ },
+ "building": {
+  "de": "Gebäude",
+  "pl": "budynek",
+  "ru": "здание"
+ },
+ "house": {
+  "de": "Haus",
+  "pl": "dom",
+  "ru": "дом"
+ },
+ "church": {
+  "de": "Kirche",
+  "pl": "kościół",
+  "ru": "церковь"
+ },
+ "tower": {
+  "de": "Turm",
+  "pl": "wieża",
+  "ru": "башня"
+ },
+ "ruin": {
+  "de": "Ruine",
+  "pl": "ruina",
+  "ru": "руины"
+ },
+ "farm": {
+  "de": "Bauernhof",
+  "pl": "gospodarstwo",
+  "ru": "ферма"
+ },
+ "garage": {
+  "de": "Garage",
+  "pl": "garaż",
+  "ru": "гараж"
+ },
+ "shed": {
+  "de": "Schuppen",
+  "pl": "szopa",
+  "ru": "сарай"
+ },
+ "hospital": {
+  "de": "Krankenhaus",
+  "pl": "szpital",
+  "ru": "больница"
+ },
+ "police": {
+  "de": "Polizei",
+  "pl": "policja",
+  "ru": "полиция"
+ },
+ "school": {
+  "de": "Schule",
+  "pl": "szkoła",
+  "ru": "школа"
+ },
+ "factory": {
+  "de": "Fabrik",
+  "pl": "fabryka",
+  "ru": "завод"
+ },
+ "military": {
+  "de": "Militär",
+  "pl": "wojsko",
+  "ru": "военные"
+ },
+ "cemetery": {
+  "de": "Friedhof",
+  "pl": "cmentarz",
+  "ru": "кладбище"
+ },
+ "fuel station": {
+  "de": "Tankstelle",
+  "pl": "stacja paliw",
+  "ru": "заправка"
+ },
+ "fence": {
+  "de": "Zaun",
+  "pl": "płot",
+  "ru": "забор"
+ },
+ "wall": {
+  "de": "Mauer",
+  "pl": "mur",
+  "ru": "стена"
+ },
+ "gate": {
+  "de": "Tor",
+  "pl": "brama",
+  "ru": "ворота"
+ },
+ "wreck": {
+  "de": "Wrack",
+  "pl": "wrak",
+  "ru": "обломки"
+ },
+ "boat": {
+  "de": "Boot",
+  "pl": "łódź",
+  "ru": "лодка"
+ },
+ "plane": {
+  "de": "Flugzeug",
+  "pl": "samolot",
+  "ru": "самолёт"
+ },
+ "train": {
+  "de": "Zug",
+  "pl": "pociąg",
+  "ru": "поезд"
+ },
+ "container": {
+  "de": "Container",
+  "pl": "kontener",
+  "ru": "контейнер"
+ },
+ "barrel": {
+  "de": "Fass",
+  "pl": "beczka",
+  "ru": "бочка"
+ },
+ "crate": {
+  "de": "Kiste",
+  "pl": "skrzynia",
+  "ru": "ящик"
+ },
+ "bench": {
+  "de": "Bank",
+  "pl": "ławka",
+  "ru": "скамейка"
+ },
+ "table": {
+  "de": "Tisch",
+  "pl": "stół",
+  "ru": "стол"
+ },
+ "chair": {
+  "de": "Stuhl",
+  "pl": "krzesło",
+  "ru": "стул"
+ },
+ "bed": {
+  "de": "Bett",
+  "pl": "łóżko",
+  "ru": "кровать"
+ },
+ "lamp": {
+  "de": "Lampe",
+  "pl": "latarnia",
+  "ru": "фонарь"
+ },
+ "pole": {
+  "de": "Mast",
+  "pl": "słup",
+  "ru": "столб"
+ },
+ "sign": {
+  "de": "Schild",
+  "pl": "znak",
+  "ru": "знак"
+ },
+ "bridge": {
+  "de": "Brücke",
+  "pl": "most",
+  "ru": "мост"
+ },
+ "road": {
+  "de": "Straße",
+  "pl": "droga",
+  "ru": "дорога"
+ },
+ "rail": {
+  "de": "Gleis",
+  "pl": "tory",
+  "ru": "рельсы"
+ },
+ "pier": {
+  "de": "Steg",
+  "pl": "molo",
+  "ru": "пирс"
+ },
+ "well": {
+  "de": "Brunnen",
+  "pl": "studnia",
+  "ru": "колодец"
+ },
+ "tank": {
+  "de": "Panzer",
+  "pl": "czołg",
+  "ru": "танк"
+ },
+ "{0} and {1}": {
+  "de": "{0} und {1}",
+  "pl": "{0} i {1}",
+  "ru": "{0} и {1}"
+ },
+ "{0} and more": {
+  "de": "{0} und mehr",
+  "pl": "{0} i inne",
+  "ru": "{0} и другое"
+ },
+ "Name it by its models": {
+  "de": "Nach seinen Modellen benennen",
+  "pl": "Nazwij według modeli",
+  "ru": "Назвать по моделям"
+ },
+ "Select the objects of the preset first": {
+  "de": "Wähle zuerst die Objekte der Vorlage aus",
+  "pl": "Najpierw zaznacz obiekty presetu",
+  "ru": "Сначала выберите объекты пресета"
+ },
+ "{0} made of {1} models ({2} objects)": {
+  "de": "{0} aus {1} Modellen erstellt ({2} Objekte)",
+  "pl": "{0} utworzony z {1} modeli ({2} obiektów)",
+  "ru": "{0} создан из {1} моделей ({2} объектов)"
+ },
+ "Select at least three trees or bushes first": {
+  "de": "Wähle zuerst mindestens drei Bäume oder Sträucher aus",
+  "pl": "Najpierw zaznacz co najmniej trzy drzewa lub krzewy",
+  "ru": "Сначала выберите не менее трёх деревьев или кустов"
+ },
+ "{0} made of {1} plants, {2} a hectare": {
+  "de": "{0} aus {1} Pflanzen erstellt, {2} pro Hektar",
+  "pl": "{0} utworzony z {1} roślin, {2} na hektar",
+  "ru": "{0} создан из {1} растений, {2} на гектар"
+ },
+ "Create preset": {
+  "de": "Vorlage erstellen",
+  "pl": "Utwórz preset",
+  "ru": "Создать пресет"
+ },
+ "Saves the models of the selected objects as an object preset of the library: each as often as it comes, with their sizes and how they are turned.": {
+  "de": "Speichert die Modelle der ausgewählten Objekte als Objektvorlage der Bibliothek: jedes so oft, wie es vorkommt, mit ihren Größen und Drehungen.",
+  "pl": "Zapisuje modele zaznaczonych obiektów jako preset obiektów w bibliotece: każdy tak często, jak występuje, z ich rozmiarami i obrotem.",
+  "ru": "Сохраняет модели выбранных объектов как пресет объектов библиотеки: каждую так часто, как она встречается, с их размерами и поворотом."
+ },
+ "Create forest preset": {
+  "de": "Waldvorlage erstellen",
+  "pl": "Utwórz preset lasu",
+  "ru": "Создать пресет леса"
+ },
+ "Saves the trees and bushes of the selection as a forest preset: each kind as often as it comes, as densely as they stand. Paint it with the Forest tool.": {
+  "de": "Speichert die Bäume und Sträucher der Auswahl als Waldvorlage: jede Art so oft, wie sie vorkommt, so dicht, wie sie stehen. Male sie mit dem Wald-Werkzeug.",
+  "pl": "Zapisuje drzewa i krzewy z zaznaczenia jako preset lasu: każdy gatunek tak często, jak występuje, i tak gęsto, jak stoją. Maluj nim narzędziem Forest.",
+  "ru": "Сохраняет деревья и кусты выделения как пресет леса: каждый вид так часто, как встречается, и так густо, как они стоят. Рисуйте им инструментом Forest."
+ },
+ "Create preset from the selection": {
+  "de": "Vorlage aus der Auswahl erstellen",
+  "pl": "Utwórz preset z zaznaczenia",
+  "ru": "Создать пресет из выделения"
+ },
+ "Create forest preset from the selection": {
+  "de": "Waldvorlage aus der Auswahl erstellen",
+  "pl": "Utwórz preset lasu z zaznaczenia",
+  "ru": "Создать пресет леса из выделения"
+ },
  "Look only in a folder, the project templates or one of your folders": {
   "de": "Nur in einem Ordner, den Projektvorlagen oder einem deiner Ordner suchen",
   "pl": "Szukaj tylko w folderze, szablonach projektu albo w jednym z twoich folderów",
