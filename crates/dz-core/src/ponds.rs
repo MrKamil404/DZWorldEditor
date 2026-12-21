@@ -797,6 +797,111 @@ pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Whether water, `lake` at `level`,, covers the place `(x, z)`: inside it, with the
+/// ground under the water.
+pub fn drowns(h: &crate::terrain::Heightmap, lake: &[[f32; 2]], level: f32, x: f32, z: f32) -> bool {
+    crate::shapes::point_in_polygon(lake, x, z) && h.sample(x, z) < level - 0.1
+}
+
+/// The objects the water `lake` at `level` covers, which it takes off the map like the Remove generator:
+/// trees, bushes, rocks and buildings placed by hand or left by an earlier run, not those of
+/// generators or roads, nor locked ones, nor water.
+pub fn drowned(w: &crate::world::World, lake: &[[f32; 2]], level: f32) -> Vec<u32> {
+    let mut owned: std::collections::HashSet<u32> = w.generators.iter().flat_map(|g| g.objects.iter().copied()).collect();
+    owned.extend(w.routes.iter().flat_map(|r| r.objects.iter().copied()));
+    w.objects
+        .iter()
+        .filter(|(i, o)| !owned.contains(i) && o.flags & crate::objects::FLAG_LOCKED == 0 && drowns(&w.base, lake, level, o.x, o.z))
+        .filter(|(_, o)| !crate::objects::is_water_model(w.objects.model_path(o)))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The satellite image under the water `lake` and its shore, `width` × `height` pixels: the
+/// ground painted again from the mask of `w` (which must hold the bed and shore painted round it)
+/// over the water and the shore round it, fading into the image round it, and the water painted
+/// on it as Biomes paints its lakes.
+#[allow(clippy::too_many_arguments)]
+pub fn satellite(w: &crate::world::World, lake: &[[f32; 2]], style: PondStyle, shore: &crate::pond_shore::PondShore, sat: &crate::satgen::SatGenSettings, looks: &crate::satgen::Looks, width: usize, height: usize, job: &crate::Job) -> std::collections::HashMap<crate::satmod::Key, crate::satmod::Tile> {
+    if lake.len() < 3 || width == 0 {
+        return Default::default();
+    }
+    let size = w.meta.size_m();
+    let mpp = size / width as f32;
+    let to_px = |p: &[f32; 2]| [p[0] / size * width as f32, (1.0 - p[1] / size) * height as f32];
+    let ring: Vec<[f32; 2]> = lake.iter().map(to_px).collect();
+    let mut closed = ring.clone();
+    closed.push(ring[0]);
+    // The shore and a few metres more, over which the new ground fades into the old.
+    let reach = shore.width_m.max(0.0) + shore.ragged_m.max(0.0) + 4.0;
+    let pixels = crate::satmod::shape_pixels(&[ring], &[(closed, 2.0 * reach / mpp)], 4.0 / mpp, 1.0, width, height);
+    let cover = crate::satgen::cover_tiles(&pixels);
+    let mut tiles = crate::satgen::from_mask(w, looks, sat, width, height, Some(&cover), job);
+    crate::satgen::paint_water(&mut tiles, lake, style.satellite_colour(sat.style), style == PondStyle::SakhalIce, width, height, size);
+    tiles
+}
+
+/// The water other generators than Biomes keep (the reservoirs of dams, the lakes of hollows),
+/// for Biomes, which makes the ground and plants round water: no trees there, and its bed and
+/// shore painted.
+pub fn held_waters(w: &crate::world::World) -> Vec<KeptPond> {
+    w.generators.iter().filter(|g| !matches!(g.kind, crate::library::GeneratorKind::Biomes(_))).flat_map(|g| g.ponds.iter().cloned()).collect()
+}
+
+/// The outer edge of the `true` cells of a grid (each cell a square round its point), as an
+/// anticlockwise ring in metres, with points that do not change its shape left out.
+pub fn outline(cells: &[bool], cols: usize, rows: usize, cell: f32) -> Option<Vec<[f32; 2]>> {
+    let on = |i: i64, j: i64| i >= 0 && j >= 0 && (i as usize) < cols && (j as usize) < rows && cells[j as usize * cols + i as usize];
+    // Edges between a wet and a dry cell, between corners (corner (i, j) is the lower left one
+    // of cell (i, j)), each going round the wet cell anticlockwise.
+    let mut next: HashMap<(i64, i64), Vec<(i64, i64)>> = HashMap::new();
+    for j in 0..rows as i64 {
+        for i in 0..cols as i64 {
+            if !on(i, j) {
+                continue;
+            }
+            for (dry, from, to) in [((0, -1), (i, j), (i + 1, j)), ((1, 0), (i + 1, j), (i + 1, j + 1)), ((0, 1), (i + 1, j + 1), (i, j + 1)), ((-1, 0), (i, j + 1), (i, j))] {
+                if !on(i + dry.0, j + dry.1) {
+                    next.entry(from).or_default().push(to);
+                }
+            }
+        }
+    }
+    let mut rings: Vec<Vec<(i64, i64)>> = Vec::new();
+    while let Some(&first) = next.keys().min() {
+        let mut ring = vec![first];
+        let mut at = first;
+        loop {
+            let Some(outs) = next.get_mut(&at) else { break };
+            let to = outs.pop().unwrap();
+            if outs.is_empty() {
+                next.remove(&at);
+            }
+            if to == first {
+                break;
+            }
+            ring.push(to);
+            at = to;
+        }
+        rings.push(ring);
+    }
+    let area = |r: &[(i64, i64)]| r.iter().zip(r.iter().cycle().skip(1)).map(|(a, b)| (a.0 * b.1 - b.0 * a.1) as f64).sum::<f64>() * 0.5;
+    let outer = rings.into_iter().filter(|r| area(r) > 0.0).max_by(|a, b| area(a).total_cmp(&area(b)))?;
+    let half = cell * 0.5;
+    let points: Vec<[f32; 2]> = outer.iter().map(|&(i, j)| [i as f32 * cell - half, j as f32 * cell - half]).collect();
+    // A closed ring is simplified as two lines: to the point farthest from its first and back.
+    let far = (0..points.len()).max_by(|&a, &b| {
+        let d = |k: usize| (points[k][0] - points[0][0]).hypot(points[k][1] - points[0][1]);
+        d(a).total_cmp(&d(b))
+    })?;
+    let mut ring = crate::analysis::simplify(&points[..=far], cell * 0.5);
+    let back: Vec<[f32; 2]> = points[far..].iter().chain(std::iter::once(&points[0])).copied().collect();
+    ring.pop();
+    ring.extend(crate::analysis::simplify(&back, cell * 0.5));
+    ring.pop();
+    (ring.len() >= 3).then_some(ring)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3340,7 +3340,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                         let mpp = lite.meta.size_m() / width as f32;
                         let (looks, missing) = dz_core::satgen::read_looks(&root, &lite.layers, &colours, &settings, mpp);
                         if missing > 0 { job.log(dz_core::satgen::missing_pieces(missing)); }
-                        Some((dz_core::dams::satellite(&lite, &made.reservoir.area.points, style, &shore, &settings, &looks, width, height, job), (width, height)))
+                        Some((dz_core::ponds::satellite(&lite, &made.reservoir.area.points, style, &shore, &settings, &looks, width, height, job), (width, height)))
                     }
                     _ => None,
                 };
@@ -3362,8 +3362,8 @@ pub fn run_generator(app: &mut App, id: u64) {
                     // the water no longer covers comes back.
                     let (taken, kept) = a.doc.as_ref().map(|d| {
                         let w = &d.world;
-                        let kept = w.generators.iter().find(|g| g.id == id).map(|g| g.removed.iter().map(|s| { let o = s.object(0); dz_core::dams::drowns(&w.base, &r.area.points, r.area.level, o.x, o.z) }).collect()).unwrap_or_default();
-                        (dz_core::dams::drowned(w, &r.area.points, r.area.level), kept)
+                        let kept = w.generators.iter().find(|g| g.id == id).map(|g| g.removed.iter().map(|s| { let o = s.object(0); dz_core::ponds::drowns(&w.base, &r.area.points, r.area.level, o.x, o.z) }).collect()).unwrap_or_default();
+                        (dz_core::ponds::drowned(w, &r.area.points, r.area.level), kept)
                     }).unwrap_or_default();
                     let gone = apply_precomputed_remove(a, id, taken, kept);
                     let (level, ha) = (format!("{:.1}", r.area.level), format!("{:.1}", r.hectares));

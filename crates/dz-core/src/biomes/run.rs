@@ -53,7 +53,7 @@ pub struct Input {
     pub ground_locked: bool,
     /// The dams of the world, which the streams go through.
     pub dams: Vec<crate::dams::Barrier>,
-    /// The water the dams hold ([`crate::dams::reservoirs`]), kept clear of plants and rocks,
+    /// The water the dams hold ([`crate::ponds::held_waters`]), kept clear of plants and rocks,
     /// with its bed and shore painted like those of the ponds. The dams make its water.
     pub reservoirs: Vec<crate::ponds::KeptPond>,
     pub satellite: Option<SatelliteInput>,
