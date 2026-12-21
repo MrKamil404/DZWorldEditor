@@ -19,6 +19,7 @@ pub mod export;
 pub mod export_files;
 pub mod concepts;
 pub mod find;
+pub mod uses;
 pub mod forest_brush;
 pub mod fsutil;
 pub mod gen;

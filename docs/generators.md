@@ -48,14 +48,19 @@ Type a few words in the search field above the grid:
   | `in:templates` | only in the template libraries of the project; `in:templates:trees` in those whose name starts with `trees` |
   | `in:my:Trees` | only in your folder `Trees` and the folders inside it; `in:my` in all your folders |
   | `-in:dz\gear` | anywhere but there |
+  | `generator:forest` | only the models a generator places: one of the library, a built-in one or one on the map, by a word its name starts with |
+  | `preset:`, `prefab:`, `biome:` | the same for object presets, prefabs and biomes: `prefab:camp`, `biome:taiga` |
+  | `-generator:...` | all models but those (also `-preset:`, `-prefab:`, `-biome:`) |
   | `used:` | only models already on the map; `-used:` only those that are not |
 
-  Several `in:` words look in any of their places: `in:plants in:rocks stone`. Without other words
+  Names of the program work in English and in the language of the editor (`prefab:obóz`), and
+  letters with marks can be typed without them. For a name of several words, type one of them or
+  put `_` for the spaces (`generator:mixed_forest`). Several `in:` words look in any of their places: `in:plants in:rocks stone`. Without other words
   a place shows all its models: `in:templates`. This keeps a search short when the work drive holds
   much more than the map uses.
 
 The same words work in **Find objects** (Ctrl+Shift+F) and in the models of **All commands** (F1).
-In **Find objects**, `in:` words work as well (`in:templates`, `in:my:Trees` and the folders of the drive).
+In **Find objects**, the words with a colon work as well (`in:templates`, `generator:forest`...).
 
 Above the grid, next to the search, the list chooses **All models**, **Trees and bushes** or
 **Other models**. The **proxy** button shows or hides models in folders named `proxy` (in any

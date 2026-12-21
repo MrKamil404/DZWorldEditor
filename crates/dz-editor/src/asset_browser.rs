@@ -362,9 +362,54 @@ pub(crate) fn keep_templates_current(app: &mut App) {
     }
 }
 
-/// The places `in:` words of a search may name besides the folders of the work drive.
+/// The name the interface shows for a name of the program.
+fn shown_name(name: &str) -> String {
+    t(name)
+}
+
+/// The places `in:`, `generator:` and the like of a search may name besides the folders of the
+/// work drive.
 pub(crate) fn search_places(app: &App) -> dz_core::find::Places<'_> {
-    dz_core::find::Places { templates: &app.browser.templates.libraries, folders: &app.library.asset_folders }
+    dz_core::find::Places {
+        templates: &app.browser.templates.libraries,
+        folders: &app.library.asset_folders,
+        library: Some(&app.library),
+        built_in_generators: &app.built_in,
+        built_in_objects: &app.built_in_objects,
+        built_in_prefabs: &app.built_in_prefabs,
+        map_generators: app.doc.as_ref().map_or(&[][..], |d| &d.world.generators[..]),
+        shown: Some(&shown_name),
+    }
+}
+
+/// What the places of a search depend on: when it changes, they are worked out again.
+fn places_key(app: &App) -> usize {
+    let l = &app.library;
+    let map = app.doc.as_ref().map_or(0, |d| d.world.generators.len() + d.world.objects.models.len());
+    l.generators.len() + l.objects.len() + l.prefabs.len() + l.biomes.len() + l.forest_presets.len() + l.asset_folders.iter().map(|f| f.models.len() + 1).sum::<usize>()
+        + app.browser.templates.libraries.iter().map(|l| l.1.len()).sum::<usize>() + map * 7919
+}
+
+thread_local! {
+    /// The scope of the last search, ready to test models: (text, places key, test).
+    static SCOPE: std::cell::RefCell<Option<(String, usize, std::rc::Rc<dz_core::find::ScopeTest>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The scope of a search made ready to test models, kept while the search and its places stay
+/// the same, as a generator is read through for its models.
+fn scope_test(app: &App, filter: &dz_core::find::TextFilter) -> std::rc::Rc<dz_core::find::ScopeTest> {
+    let key = places_key(app);
+    SCOPE.with(|c| {
+        let mut c = c.borrow_mut();
+        if let Some((text, k, test)) = c.as_ref() {
+            if *text == app.filter && *k == key {
+                return test.clone();
+            }
+        }
+        let test = std::rc::Rc::new(filter.scope.test(&search_places(app)));
+        *c = Some((app.filter.clone(), key, test.clone()));
+        test
+    })
 }
 
 /// The models of the map, by path.
@@ -546,6 +591,7 @@ struct DriveItemsKey {
     /// Models of the map and of the template libraries, which `used:` and `in:` look at.
     map_models: usize,
     templates: usize,
+    places: usize,
 }
 
 struct DriveItemsCache {
@@ -973,6 +1019,10 @@ fn scope_text(scope: &dz_core::find::Scope) -> Option<String> {
         Place::Templates(Some(l)) => l.clone(),
         Place::Mine(f) if f.is_empty() => t("My folders"),
         Place::Mine(f) => f.clone(),
+        Place::Generator(n) => tf("generator {0}", &[n.as_str()]),
+        Place::Preset(n) => tf("preset {0}", &[n.as_str()]),
+        Place::Prefab(n) => tf("prefab {0}", &[n.as_str()]),
+        Place::Biome(n) => tf("biome {0}", &[n.as_str()]),
     };
     let list = |ps: &[Place]| ps.iter().map(name).collect::<Vec<_>>().join(", ");
     let mut parts = Vec::new();
@@ -1009,7 +1059,7 @@ fn items_of(app: &App, source: &Source, tree: &DriveTree) -> Vec<Item> {
     let nothing = dz_core::find::TextFilter::new("");
     // The words looked for in lists, none until a search starts.
     let looked_for = if searching { &filter } else { &nothing };
-    let scope = (searching && !filter.scope.is_empty()).then(|| filter.scope.test(&search_places(app)));
+    let scope = (searching && !filter.scope.is_empty()).then(|| scope_test(app, &filter));
     let model_ok = |path: &str| -> bool {
         if hide_proxy && dz_core::assets::in_proxy_folder(path) {
             return false;
@@ -1845,7 +1895,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                     app.settings.library_hide_proxy = !hide;
                 }
                 let search = ui.add(egui::TextEdit::singleline(&mut app.filter).hint_text(format!("{} {}", crate::icons::MAGNIFYING_GLASS, tf("Search in {0}...", &[&source.label()]))).desired_width((ui.available_width() * 0.35).clamp(70.0, 200.0)).min_size(vec2(0.0, H)).vertical_align(egui::Align::Center))
-                    .on_hover_text(t("Words in any order. A word after a minus leaves out, a comma stands between alternatives: pine big, oak -dead. Everyday words in any language also find the names of the game: tree, sosna, Kiefer. Where to look: in:plants only folders whose name starts with plants, in:templates the template libraries of the project, in:my:Trees one of your folders, -in: anywhere but there, used: only models on the map, -used: only those not on it. On the drive, the open folder comes first, then the project templates, then the other folders."));
+                    .on_hover_text(t("Words in any order. A word after a minus leaves out, a comma stands between alternatives: pine big, oak -dead. Everyday words in any language also find the names of the game: tree, sosna, Kiefer. Where to look: in:plants only folders whose name starts with plants, in:templates the template libraries of the project, in:my:Trees one of your folders, -in: anywhere but there, generator:Forest only the models a generator places, and the same with preset:, prefab: and biome:, used: only models on the map, -used: only those not on it. On the drive, the open folder comes first, then the project templates, then the other folders."));
                 if std::mem::take(&mut app.focus_search) { search.request_focus(); }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
@@ -1891,6 +1941,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
             assets_len: app.assets.assets.len(),
             map_models: app.doc.as_ref().map_or(0, |d| d.world.objects.models.len()),
             templates: app.browser.templates.libraries.iter().map(|l| l.1.len()).sum(),
+            places: places_key(app),
         };
         if app.browser.drive_cache.as_ref().is_none_or(|c| c.key != key) {
             let built = items_of(app, &source, &tree);

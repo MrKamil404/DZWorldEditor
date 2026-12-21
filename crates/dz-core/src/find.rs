@@ -64,6 +64,9 @@ pub struct TextFilter {
 /// - `in:templates`, `in:templates:<library>` the Terrain Builder template libraries of the project,
 /// - `in:my:<folder>` a folder of the user in the Content Browser,
 /// - `-in:...` anywhere but there,
+/// - `generator:<name>`, `preset:<name>`, `prefab:<name>`, `biome:<name>` only the models a
+///   generator (of the library, built in or on the map), an object preset, a prefab or a biome
+///   places, by a word its name starts with (see [`crate::uses`]); with a minus, all but those,
 /// - `used:` only models already on the map, `-used:` only those that are not.
 ///
 /// Several `in:` words look in any of their places.
@@ -83,6 +86,11 @@ pub enum Place {
     Templates(Option<String>),
     /// The folders of the user whose name, or a part of it, starts with this ("" for all).
     Mine(String),
+    /// The generators whose name, or a word of it, starts with this.
+    Generator(String),
+    Preset(String),
+    Prefab(String),
+    Biome(String),
 }
 
 impl Place {
@@ -107,6 +115,15 @@ pub struct Places<'a> {
     pub templates: &'a [(String, Vec<String>)],
     /// The folders of the user.
     pub folders: &'a [crate::library::AssetFolder],
+    /// The user's generators, presets, prefabs and biomes.
+    pub library: Option<&'a crate::library::Library>,
+    pub built_in_generators: &'a [crate::library::GeneratorPreset],
+    pub built_in_objects: &'a [crate::library::ObjectPreset],
+    pub built_in_prefabs: &'a [crate::library::Prefab],
+    /// The generators placed on the map.
+    pub map_generators: &'a [crate::library::GeneratorInstance],
+    /// The name the interface shows for a name of the program, when it is translated.
+    pub shown: Option<&'a dyn Fn(&str) -> String>,
 }
 
 /// A [`Scope`] made ready to test many models.
@@ -119,6 +136,8 @@ pub struct ScopeTest {
 enum PlaceTest {
     Drive(String),
     Models(HashSet<String>),
+    /// Models by [`crate::uses::model_name`].
+    Names(HashSet<String>),
 }
 
 /// True when the part of `name` before its last `sep`, or one of its parts when `start` holds
@@ -136,6 +155,7 @@ impl PlaceTest {
         match self {
             PlaceTest::Drive(start) => folder_starts(path.rsplit_once('\\').map_or("", |p| p.0), start, '\\'),
             PlaceTest::Models(models) => models.contains(path),
+            PlaceTest::Names(names) => names.contains(&crate::uses::model_name(path)),
         }
     }
 }
@@ -148,8 +168,21 @@ impl Scope {
             self.used = Some(!minus);
             return true;
         }
-        let Some(place) = rest.strip_prefix("in:") else { return false };
-        if let Some(p) = Place::parse(place) {
+        let place = if let Some(place) = rest.strip_prefix("in:") {
+            Place::parse(place)
+        } else if let Some((key, name)) = rest.split_once(':') {
+            let name = name.to_string();
+            match key {
+                "generator" => (!name.is_empty()).then_some(Place::Generator(name)),
+                "preset" => (!name.is_empty()).then_some(Place::Preset(name)),
+                "prefab" => (!name.is_empty()).then_some(Place::Prefab(name)),
+                "biome" => (!name.is_empty()).then_some(Place::Biome(name)),
+                _ => return false,
+            }
+        } else {
+            return false;
+        };
+        if let Some(p) = place {
             if minus { self.outside.push(p) } else { self.inside.push(p) }
         }
         true
@@ -163,7 +196,20 @@ impl Scope {
         self.inside.iter().any(|p| matches!(p, Place::Templates(_)))
     }
     pub fn test(&self, places: &Places) -> ScopeTest {
+        use crate::uses::{biome_models, generator_models, name_fits, prefab_models, preset_models, Sources};
+        let sources = Sources { library: places.library, built_in_objects: places.built_in_objects };
+        // A name of the program fits in English or as the interface shows it.
+        let fits = |name: &str, word: &str| name_fits(name, word) || places.shown.is_some_and(|shown| name_fits(&shown(name), word));
+        let lib = places.library;
         let test = |p: &Place| match p {
+            Place::Generator(word) => {
+                let kinds = lib.into_iter().flat_map(|l| &l.generators).chain(places.built_in_generators).filter(|g| fits(&g.name, word)).map(|g| &g.kind);
+                let placed = places.map_generators.iter().filter(|g| fits(&g.name, word)).map(|g| &g.kind);
+                PlaceTest::Names(kinds.chain(placed).flat_map(|k| generator_models(k, &sources)).collect())
+            }
+            Place::Preset(word) => PlaceTest::Names(lib.into_iter().flat_map(|l| &l.objects).chain(places.built_in_objects).filter(|p| fits(&p.name, word)).flat_map(preset_models).collect()),
+            Place::Prefab(word) => PlaceTest::Names(lib.into_iter().flat_map(|l| &l.prefabs).chain(places.built_in_prefabs).filter(|p| fits(&p.name, word)).flat_map(prefab_models).collect()),
+            Place::Biome(word) => PlaceTest::Names(crate::biomes::all(lib.map_or(&[][..], |l| &l.biomes[..])).filter(|b| fits(&b.name, word)).flat_map(|b| biome_models(b, &sources)).collect()),
             Place::Drive(start) => PlaceTest::Drive(start.clone()),
             Place::Templates(lib) => PlaceTest::Models(places.templates.iter().filter(|(name, _)| lib.as_ref().is_none_or(|l| name.to_lowercase().starts_with(l.as_str()))).flat_map(|(_, m)| m.iter().map(|m| m.to_lowercase())).collect()),
             Place::Mine(folder) => PlaceTest::Models(places.folders.iter().filter(|f| folder.is_empty() || folder_starts(&f.name.to_lowercase(), folder, '/')).flat_map(|f| f.models.iter().map(|m| m.to_lowercase())).collect()),
@@ -412,7 +458,7 @@ mod tests {
     fn templates_and_folders_of_the_user_are_places_too() {
         let templates = vec![("Balticrus_Trees".to_string(), vec![r"dz\plants\tree\t_pine.p3d".to_string()]), ("Rocks".to_string(), vec![r"dz\rocks\rock_a.p3d".to_string()])];
         let folders = vec![crate::library::AssetFolder { name: "Trees/Pines".into(), models: vec![r"DZ\plants\tree\t_Spruce.p3d".into()], presets: Vec::new(), links: Vec::new() }];
-        let places = Places { templates: &templates, folders: &folders };
+        let places = Places { templates: &templates, folders: &folders, ..Default::default() };
         let fits = |text: &str, path: &str| TextFilter::new(text).scope.test(&places).fits(path, false);
         assert!(fits("in:templates", r"dz\rocks\rock_a.p3d"));
         assert!(fits("in:templates:baltic", r"dz\plants\tree\t_pine.p3d"));
@@ -424,6 +470,36 @@ mod tests {
         assert!(!fits("in:my:rocks", r"dz\plants\tree\t_spruce.p3d"));
         assert!(!fits("-in:templates", r"dz\rocks\rock_a.p3d"));
         assert!(TextFilter::new("in:templates:rocks").scope.in_templates());
+    }
+
+    #[test]
+    fn generators_presets_prefabs_and_biomes_are_places_too() {
+        let gens = crate::library::built_in_generators();
+        let objects = crate::library::built_in_objects();
+        let prefabs = crate::library::built_in_prefabs();
+        let fence = crate::library::FenceGen { model: r"dz\structures\walls\wall_tin_5.p3d".into(), ..Default::default() };
+        let placed = vec![crate::library::GeneratorInstance { id: 1, name: "Płot przy drodze".into(), kind: crate::library::GeneratorKind::Fence(fence), target: crate::library::GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None }];
+        let shown = |n: &str| if n == "Forest camp" { "Obóz w lesie".to_string() } else { n.to_string() };
+        let places = Places { built_in_generators: &gens, built_in_objects: &objects, built_in_prefabs: &prefabs, map_generators: &placed, shown: Some(&shown), ..Default::default() };
+        let fits = |text: &str, path: &str| TextFilter::new(text).scope.test(&places).fits(path, false);
+        // A generator on the map, by a word of its name, with or without the marks.
+        assert!(fits("generator:plot", r"dz\structures\walls\wall_tin_5.p3d"));
+        assert!(!fits("generator:plot", r"dz\structures\walls\wall_tin_6.p3d"));
+        assert!(!fits("-generator:plot", r"dz\structures\walls\wall_tin_5.p3d"));
+        // A built-in prefab, by its name in the language of the interface.
+        let camp = prefabs.iter().find(|p| p.name == "Forest camp").expect("the Forest camp prefab");
+        let model = camp.items[0].model.to_lowercase();
+        assert!(fits("prefab:obóz", &model) && fits("prefab:camp", &model));
+        // A built-in object preset, and a biome by its plants, which have no folder.
+        let preset = objects.iter().find(|p| !p.items.is_empty()).unwrap();
+        let word = preset.name.split(' ').next().unwrap().to_lowercase();
+        assert!(fits(&format!("preset:{word}"), &preset.items[0].0.to_lowercase()));
+        let biome = &crate::biomes::built_in_biomes()[0];
+        let plant = &biome.forests[0].plants[0].0;
+        let word = biome.name.split(' ').next().unwrap().to_lowercase();
+        assert!(fits(&format!("biome:{word}"), &format!(r"dz\plants\tree\{}.p3d", crate::uses::model_name(plant))));
+        // A name that fits nothing finds nothing.
+        assert!(!fits("generator:zzz", r"dz\structures\walls\wall_tin_5.p3d"));
     }
 
     #[test]
