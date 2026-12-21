@@ -200,6 +200,30 @@ pub fn drowned(w: &crate::world::World, lake: &[[f32; 2]], level: f32) -> Vec<u3
         .collect()
 }
 
+/// The satellite image under the water of a dam and its shore, `width` × `height` pixels: the
+/// ground painted again from the mask of `w` (which must hold the bed and shore the dam painted)
+/// over the water and the shore round it, fading into the image round it, and the water painted
+/// on it as Biomes paints its lakes.
+#[allow(clippy::too_many_arguments)]
+pub fn satellite(w: &crate::world::World, lake: &[[f32; 2]], style: PondStyle, shore: &PondShore, sat: &crate::satgen::SatGenSettings, looks: &crate::satgen::Looks, width: usize, height: usize, job: &crate::Job) -> std::collections::HashMap<crate::satmod::Key, crate::satmod::Tile> {
+    if lake.len() < 3 || width == 0 {
+        return Default::default();
+    }
+    let size = w.meta.size_m();
+    let mpp = size / width as f32;
+    let to_px = |p: &[f32; 2]| [p[0] / size * width as f32, (1.0 - p[1] / size) * height as f32];
+    let ring: Vec<[f32; 2]> = lake.iter().map(to_px).collect();
+    let mut closed = ring.clone();
+    closed.push(ring[0]);
+    // The shore and a few metres more, over which the new ground fades into the old.
+    let reach = shore.width_m.max(0.0) + shore.ragged_m.max(0.0) + 4.0;
+    let pixels = crate::satmod::shape_pixels(&[ring], &[(closed, 2.0 * reach / mpp)], 4.0 / mpp, 1.0, width, height);
+    let cover = crate::satgen::cover_tiles(&pixels);
+    let mut tiles = crate::satgen::from_mask(w, looks, sat, width, height, Some(&cover), job);
+    crate::satgen::paint_water(&mut tiles, lake, style.satellite_colour(sat.style), style == PondStyle::SakhalIce, width, height, size);
+    tiles
+}
+
 /// The water the dams of `w` hold, for generators that make the ground and plants round water
 /// (Biomes): no trees there, and its bed and shore painted.
 pub fn reservoirs(w: &crate::world::World) -> Vec<crate::ponds::KeptPond> {
@@ -640,6 +664,39 @@ mod tests {
             }
         }
         h
+    }
+
+    #[test]
+    fn the_satellite_is_painted_under_the_water_and_its_shore_only() {
+        let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
+        w.base = valley();
+        w.mask = crate::terrain::MaskMap::new(400, 400, 0);
+        for (name, material) in [("grass", r"dz\surfaces\data\terrain\cp_grass.rvmat"), ("cp_dirt", r"dz\surfaces\data\terrain\cp_dirt.rvmat"), ("cp_gravel", r"dz\surfaces\data\terrain\cp_gravel.rvmat")] {
+            w.layers.push(crate::world::SurfaceLayer { name: name.into(), texture: String::new(), material: material.into(), color: [0; 3] });
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let line = vec![[140.0, 100.0], [260.0, 100.0]];
+        let g = DamGen::default();
+        let made = run(&mut w, None, &line, &g, &g.shore, true, &[]).unwrap();
+        w.mask.data = made.mask.unwrap();
+        let sat = crate::satgen::SatGenSettings { style: crate::satgen::SatGenStyle::Colours, ..Default::default() };
+        let colours = vec![[90, 140, 60], [120, 90, 60], [160, 160, 150]];
+        let (looks, _) = crate::satgen::read_looks(dir.path(), &w.layers, &colours, &sat, 1.0);
+        let lake = &made.reservoir.area.points;
+        let tiles = satellite(&w, lake, g.style, &g.shore, &sat, &looks, 400, 400, &crate::Job::default());
+        let pixel = |x: f32, z: f32| {
+            let (px, py) = ((x / 400.0 * 400.0) as usize, ((1.0 - z / 400.0) * 400.0) as usize);
+            tiles.get(&((px / crate::satmod::TILE) as u16, (py / crate::satmod::TILE) as u16)).map(|t| {
+                let i = ((py % crate::satmod::TILE) * crate::satmod::TILE + px % crate::satmod::TILE) * 4;
+                [t[i], t[i + 1], t[i + 2], t[i + 3]]
+            })
+        };
+        // In the middle of the lake: the dark water of a Chernarus lake.
+        let middle = pixel(200.0, 140.0).expect("a tile under the water");
+        assert_eq!(middle[3], 255);
+        assert!(middle[0] < 60 && middle[1] < 70, "{middle:?}");
+        // Below the dam, far from the water, nothing is painted.
+        assert!(pixel(200.0, 20.0).is_none_or(|p| p[3] == 0));
     }
 
     #[test]

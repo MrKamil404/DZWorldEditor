@@ -87,6 +87,16 @@ pub enum PondStyle {
 }
 
 impl PondStyle {
+    /// The colour of its water on a satellite image painted in the style `sat`.
+    pub fn satellite_colour(self, sat: crate::satgen::SatGenStyle) -> [f32; 3] {
+        match self {
+            Self::SakhalIce => [176.0, 186.0, 190.0],
+            Self::SakhalVolcanic => [52.0, 66.0, 64.0],
+            Self::LivoniaClear | Self::ChernarusLake => [34.0, 46.0, 44.0],
+            _ => sat.water_colour().map_or([40.0, 50.0, 38.0], |c| c.map(f32::from)),
+        }
+    }
+
     pub const ALL: [PondStyle; 7] = [
         Self::ChernarusLake,
         Self::ChernarusPond,

@@ -247,59 +247,13 @@ pub fn in_any(ponds: &[Pond], x: f32, z: f32, margin: f32) -> bool {
 
 /// The colour of the water of a pond on the satellite image.
 fn water_colour(g: &BiomeGen, p: &Pond) -> [f32; 3] {
-    match p.style {
-        PondStyle::SakhalIce => [176.0, 186.0, 190.0],
-        PondStyle::SakhalVolcanic => [52.0, 66.0, 64.0],
-        PondStyle::LivoniaClear | PondStyle::ChernarusLake => [34.0, 46.0, 44.0],
-        _ => {
-            let style = g.biomes[p.biome].biome.sat_style.unwrap_or(g.sat.style);
-            style.water_colour().map_or([40.0, 50.0, 38.0], |c| c.map(f32::from))
-        }
-    }
+    p.style.satellite_colour(g.biomes[p.biome].biome.sat_style.unwrap_or(g.sat.style))
 }
 
 /// Paints the water of the ponds into the satellite tiles that lie under them, darker away from
 /// the shore and soft along it.
 pub fn paint_water(tiles: &mut std::collections::HashMap<crate::satmod::Key, crate::satmod::Tile>, ponds: &[Pond], g: &BiomeGen, width: usize, height: usize, size: f32) {
-    use crate::satmod::TILE;
-    let (px_x, px_z) = (size / width as f32, size / height as f32);
     for p in ponds {
-        let r = &p.shape.points;
-        let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
-        for q in r {
-            lo = [lo[0].min(q[0]), lo[1].min(q[1])];
-            hi = [hi[0].max(q[0]), hi[1].max(q[1])];
-        }
-        let colour = water_colour(g, p);
-        let ice = p.style == PondStyle::SakhalIce;
-        let (c0, c1) = ((lo[0] / px_x).floor().max(0.0) as usize, ((hi[0] / px_x).ceil() as usize).min(width.saturating_sub(1)));
-        let (r0, r1) = (((size - hi[1]) / px_z).floor().max(0.0) as usize, (((size - lo[1]) / px_z).ceil() as usize).min(height.saturating_sub(1)));
-        for py in r0..=r1 {
-            for px in c0..=c1 {
-                let (x, z) = ((px as f32 + 0.5) * px_x, size - (py as f32 + 0.5) * px_z);
-                if !crate::shapes::point_in_polygon(r, x, z) {
-                    continue;
-                }
-                let d = (0..r.len()).map(|k| {
-                    let (a, b) = (r[k], r[(k + 1) % r.len()]);
-                    let (ab, ap) = ([b[0] - a[0], b[1] - a[1]], [x - a[0], z - a[1]]);
-                    let t = ((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-6)).clamp(0.0, 1.0);
-                    (ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t)
-                }).fold(f32::MAX, f32::min);
-                let key = ((px / TILE) as u16, (py / TILE) as u16);
-                let Some(tile) = tiles.get_mut(&key) else { continue };
-                let t = std::sync::Arc::make_mut(tile);
-                let i = ((py % TILE) * TILE + px % TILE) * 4;
-                if t[i + 3] == 0 {
-                    continue;
-                }
-                // The shore shows through the shallows; ice is even, water darkens with depth.
-                let a = (d / 3.0).clamp(0.0, 1.0) * 0.85 + if d > 0.5 { 0.15 } else { 0.0 };
-                let deep = if ice { 1.0 } else { 1.0 - (d / 40.0).min(0.35) };
-                for k in 0..3 {
-                    t[i + k] = (t[i + k] as f32 * (1.0 - a) + colour[k] * deep * a).round().clamp(0.0, 255.0) as u8;
-                }
-            }
-        }
+        crate::satgen::paint_water(tiles, &p.shape.points, water_colour(g, p), p.style == PondStyle::SakhalIce, width, height, size);
     }
 }

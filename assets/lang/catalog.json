@@ -1,8 +1,8 @@
 {
- "Generate Biomes again: its trees, ground and satellite image make way for the water and shore of the dam, and its streams run through it.": {
-  "de": "Biomes erneut erzeugen: Bäume, Boden und Satellitenbild weichen dem Wasser und Ufer des Damms, und die Bäche fließen hindurch.",
-  "pl": "Wygeneruj Biomes ponownie: drzewa, podłoże i obraz satelitarny ustąpią wodzie i brzegowi tamy, a strumienie przez nią popłyną.",
-  "ru": "Создайте Biomes заново: деревья, грунт и спутниковый снимок уступят место воде и берегу плотины, а ручьи пройдут через неё."
+ "Generate Biomes again so its streams run through the dam.": {
+  "de": "Erzeuge Biome erneut, damit seine Bäche durch den Damm fließen.",
+  "pl": "Wygeneruj ponownie Biomy, żeby ich strumienie przechodziły przez tamę.",
+  "ru": "Создайте биомы заново, чтобы их ручьи проходили через плотину."
  },
  "Water {0} m high over {1} ha; {2} objects under it taken away": {
   "de": "Wasser {0} m hoch auf {1} ha; {2} Objekte darunter entfernt",

@@ -3321,15 +3321,43 @@ pub fn run_generator(app: &mut App, id: u64) {
             let shore = g.shore.resolved(&presets);
             let style = g.style;
             let rivers: Vec<dz_core::rivers::Course> = world.generators.iter().filter(|o| o.id != id).flat_map(|o| o.courses.iter().cloned()).collect();
-            app.spawn(label, move |_| {
+            // The water and shore are painted into the satellite image there is, in the style of
+            // the Biomes of the map, or else of the Satellite tool.
+            let satellite = world.satellite.as_ref().filter(|_| !locked && g.shore.paint).map(|s| {
+                let colours: Vec<[u8; 3]> = world.layers.iter().enumerate().map(|(i, l)| app.sat.gen_colours.get(i).copied().unwrap_or_else(|| dz_core::satgen::ground_colour(&l.name))).collect();
+                let settings = world.generators.iter().find_map(|o| match &o.kind { GeneratorKind::Biomes(b) => Some(b.sat.clone()), _ => None }).unwrap_or_else(|| app.sat.gen.clone());
+                ((s.width, s.height), colours, settings)
+            });
+            app.spawn(label, move |job| {
                 let made = dz_core::dams::run(&mut lite, Some(&root), &line, &g, &shore, !locked, &rivers).map_err(|e| match e.downcast_ref::<dz_core::dams::DamError>() {
                     Some(d) => anyhow::anyhow!("{}", dam_error(*d)),
                     None => e,
                 })?;
+                let satellite = match (satellite, &made.mask) {
+                    (Some(((width, height), colours, settings)), Some(mask)) => {
+                        job.stage("Painting the satellite");
+                        lite.mask.data.clone_from(mask);
+                        let mpp = lite.meta.size_m() / width as f32;
+                        let (looks, missing) = dz_core::satgen::read_looks(&root, &lite.layers, &colours, &settings, mpp);
+                        if missing > 0 { job.log(dz_core::satgen::missing_pieces(missing)); }
+                        Some((dz_core::dams::satellite(&lite, &made.reservoir.area.points, style, &shore, &settings, &looks, width, height, job), (width, height)))
+                    }
+                    _ => None,
+                };
+                job.check()?;
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     let r = made.reservoir;
                     store_generated(a, id, models, made.objects);
+                    let known = a.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).and_then(|g| g.sat_modifier);
+                    let sat = match satellite {
+                        Some((tiles, size)) if !tiles.is_empty() => crate::satellite::store_tiles(a, known, &name, name.clone(), tiles, size),
+                        _ => {
+                            if let Some(k) = known { crate::satellite::remove_tiles(a, k, &name); }
+                            None
+                        }
+                    };
+                    if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) { g.sat_modifier = sat; }
                     // What stood where the water is now goes, and what an earlier run took and
                     // the water no longer covers comes back.
                     let (taken, kept) = a.doc.as_ref().map(|d| {
@@ -3358,14 +3386,13 @@ pub fn run_generator(app: &mut App, id: u64) {
                         let _ = dz_core::hydro_dam::sync_folder(&d.world, &root);
                         // Rivers that now run into the dam are made again to go through it.
                         let held = dz_core::dams::held_rivers(&d.world);
-                        // Biomes made before the dam has its trees, ground and satellite image where
-                        // the water is now.
-                        let biomes = d.world.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Biomes(_)) && (!g.objects.is_empty() || g.sat_modifier.is_some() || g.mask_modifier.is_some())).count();
+                        // Biomes made before the dam runs its streams where the water is now.
+                        let biomes = d.world.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Biomes(ref b) if b.water) && !g.courses.is_empty()).count();
                         for h in held.iter().filter(|h| d.world.generators.iter().any(|g| g.id == **h && matches!(g.kind, GeneratorKind::River(_)))) {
                             if !a.gen_queue.contains(h) { a.gen_queue.push_back(*h); }
                         }
                         if biomes > 0 {
-                            a.info(t("Generate Biomes again: its trees, ground and satellite image make way for the water and shore of the dam, and its streams run through it."));
+                            a.info(t("Generate Biomes again so its streams run through the dam."));
                         }
                     }
                 }) as Finish)
