@@ -32,6 +32,7 @@ pub mod rail;
 pub mod route;
 pub mod signs;
 pub mod structure;
+mod timber;
 mod truss;
 pub mod tunnel;
 

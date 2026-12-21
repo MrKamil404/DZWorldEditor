@@ -7,7 +7,7 @@
 //! enough it runs on piers, which keep off the roads below. Roads joined end to end that are
 //! both bridges are one bridge.
 
-use super::structure::{hump, material, penetration, road_surface, roadway, runs, steps, surface, up, v_add, v_mul, v_sub, Builder, Ground, RoadLook, Row, Run, Skin, KERB, LIFT, V};
+use super::structure::{hump, material, penetration, road_surface, roadway, runs, steps, surface, up, v_add, v_mul, v_sub, v_unit, Builder, Ground, RoadLook, Row, Run, Skin, KERB, LIFT, V};
 use super::{left, Layout, Piece, RoadNet, RoadStyle, P};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -62,7 +62,7 @@ pub const KINDS: &[Kind] = &[
     Kind { id: "arches", name: "Arches", material: "stone", rail: "wall", span: 12.0, bare: false, slab: 0.55, under: 0.0 },
     Kind { id: "girders", name: "Steel girders", material: "steel_bridge", rail: "bars", span: 24.0, bare: false, slab: 0.25, under: 1.0 },
     Kind { id: "truss", name: "Steel truss", material: "steel_bridge", rail: "bars", span: 32.0, bare: false, slab: 0.25, under: 0.72 },
-    Kind { id: "timber", name: "Wooden", material: "timber", rail: "planks", span: 7.0, bare: true, slab: 0.12, under: 0.35 },
+    Kind { id: "timber", name: "Wooden", material: "timber", rail: "planks", span: 7.0, bare: true, slab: 0.14, under: 0.42 },
 ];
 
 /// Railings: their id and name.
@@ -150,6 +150,16 @@ impl Site<'_> {
     }
     pub(super) fn deck(&self, t: f64, d: f64) -> V {
         up(self.point(t, d), self.run.floor(self.lay, self.ground, t, d))
+    }
+    /// Horizontal unit vector pointing left of the bridge heading at distance `t`.
+    pub(super) fn side_at(&self, t: f64) -> V {
+        let l = left(self.run.at(self.lay, t).1);
+        v_unit([l[0], 0.0, l[1]])
+    }
+    /// Horizontal unit vector pointing forward along the bridge heading at distance `t`.
+    pub(super) fn fwd_at(&self, t: f64) -> V {
+        let h = self.run.at(self.lay, t).1;
+        v_unit([h[0], 0.0, h[1]])
     }
     /// The lowest ground across the deck at `t`.
     pub(super) fn low(&self, t: f64) -> f64 {
@@ -434,6 +444,10 @@ fn model(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textu
             let skins = super::truss::Skins::new(&mut out, main, plain);
             super::truss::build(&mut out, &site, &supports, rail, &skins);
         }
+        "timber" => {
+            let skins = super::timber::Skins::new(&mut out, main);
+            super::timber::build(&mut out, &site, &supports, rail, b.bare, &skins);
+        }
         _ => {
             ends(&mut out, &site);
             beams(&mut out, &site, &supports);
@@ -472,7 +486,7 @@ fn deck(out: &mut Builder, s: &Site, rows: &[Row]) {
     let line = |d: f64, over: f64| -> Vec<V> { rows.iter().map(|r| v_add(s.deck(r.t, d * r.whole), [0.0, over, 0.0])).collect() };
     for side in [1.0, -1.0] {
         let outwards = |k: usize| { let l = rows[k].left; [side * l[0], 0.0, side * l[1]] };
-        if !matches!(s.kind.id, "arches" | "truss") {
+        if !matches!(s.kind.id, "arches" | "truss" | "timber") {
             out.band(s.plain, &ts, &line(side, KERB), &line(side, -slab), 0.0, slab + KERB, outwards, false);
         }
     }
@@ -496,6 +510,10 @@ fn deck(out: &mut Builder, s: &Site, rows: &[Row]) {
 /// The railings on both sides, over the whole bridge.
 fn railing(out: &mut Builder, s: &Site, rail: &str, planks: Skin) {
     let length = s.run.length;
+    // Wooden bridges draw their own detailed plank railings with flared entry wings.
+    if s.kind.id == "timber" && rail == "planks" {
+        return;
+    }
     // The trusses are the railing between them; trim approach railings into the anchor pilasters.
     let ranges = if s.kind.id == "truss" {
         vec![(0.0, (s.open.0 - 0.14).max(0.0)), ((s.open.1 + 0.14).min(length), length)]
@@ -651,12 +669,10 @@ fn beams(out: &mut Builder, s: &Site, supports: &[f64]) {
             }
         }
         _ => {
-            let timber = s.kind.id == "timber";
-            let (w, ds): (f64, &[f64]) = if timber { (0.3, &[-0.85, -0.45, 0.0, 0.45, 0.85]) } else { (0.55, &[-0.68, 0.0, 0.68]) };
-            for d in ds.iter().map(|k| k * s.half) {
+            for d in [-0.68, 0.0, 0.68].into_iter().map(|k| k * s.half) {
                 for k in ts.windows(2) {
                     let p = |t: f64| v_add(top(t, d), [0.0, -under * 0.5, 0.0]);
-                    out.beam((k[0] + k[1]) * 0.5, s.main, p(k[0]), p(k[1]), w, under, false);
+                    out.beam((k[0] + k[1]) * 0.5, s.main, p(k[0]), p(k[1]), 0.55, under, false);
                 }
             }
         }
@@ -671,23 +687,6 @@ fn piers(out: &mut Builder, s: &Site, supports: &[f64]) {
         let top = s.run.level(t) - depth;
         let foot = s.low(t) - 1.2;
         if top - foot < 0.5 {
-            continue;
-        }
-        if s.kind.id == "timber" {
-            let p = |d: f64, y: f64| up(s.point(t, d), y);
-            out.beam(t, s.main, p(-s.half, top - 0.15), p(s.half, top - 0.15), 0.3, 0.3, false);
-            let legs = [-0.8, 0.0, 0.8].map(|k| k * s.half);
-            for d in legs {
-                // The outer legs lean out.
-                let lean = d * 0.12;
-                let c = out.beam(t, s.main, p(d, top - 0.2), p(d + lean, foot), 0.28, 0.28, false);
-                out.hull(t, c);
-            }
-            if top - s.low(t) > 1.6 {
-                let y = s.low(t) + 0.3;
-                out.beam(t, s.main, p(legs[0], top - 0.4), p(legs[2], y), 0.08, 0.18, true);
-                out.beam(t + 0.17, s.main, v_add(p(legs[2], top - 0.4), [0.0, 0.0, 0.0]), p(legs[0], y), 0.08, 0.18, true);
-            }
             continue;
         }
         // A wall pier under a stepped bearing cap and wider base footing. The cap follows the
