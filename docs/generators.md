@@ -53,6 +53,13 @@ Type a few words in the search field above the grid:
   | `-generator:...` | all models but those (also `-preset:`, `-prefab:`, `-biome:`) |
   | `used:` | only models already on the map; `-used:` only those that are not |
 
+  While you type such a word, a list under the search field suggests how to end it: the words
+  themselves (`gen` → `generator:`), then the template libraries, your folders, the folders of the
+  drive or the names of generators, presets, prefabs and biomes. Choose with the arrow keys and
+  take it with **Tab** or **Enter**, or click it; **Esc** hides the list. A folder of the drive is
+  put with a `\` at the end (`in:dz\plants\`), which means only that folder and those in it,
+  not `dz\plants_bliss` next to it.
+
   Names of the program work in English and in the language of the editor (`prefab:obóz`), and
   letters with marks can be typed without them. For a name of several words, type one of them or
   put `_` for the spaces (`generator:mixed_forest`). Several `in:` words look in any of their places: `in:plants in:rocks stone`. Without other words

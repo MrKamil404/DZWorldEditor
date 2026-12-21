@@ -96,13 +96,13 @@ pub enum Place {
 impl Place {
     /// The place `in:<text>` names, `text` in lower case.
     pub fn parse(text: &str) -> Option<Place> {
-        let text = text.trim_matches('\\');
+        let text = text.trim_start_matches('\\');
         Some(match text.split_once(':') {
             _ if text == "templates" => Place::Templates(None),
             _ if text == "my" => Place::Mine(String::new()),
             Some(("templates", lib)) => Place::Templates(Some(lib.to_string())),
             Some(("my", folder)) => Place::Mine(folder.replace('\\', "/").trim_matches('/').to_string()),
-            _ if text.is_empty() => return None,
+            _ if text.is_empty() || text == "\\" => return None,
             _ => Place::Drive(text.to_string()),
         })
     }
@@ -140,11 +140,14 @@ enum PlaceTest {
     Names(HashSet<String>),
 }
 
-/// True when the part of `name` before its last `sep`, or one of its parts when `start` holds
-/// no `sep`, starts with `start`.
+/// True when folder `name` lies where `start` says: with a `sep` in it, a path from the top that
+/// the folder starts with (`dz\plants` takes `dz\plants_bliss` too, `dz\plants\` only that
+/// folder and those in it); without one, a part of the folder that starts with it. Spaces of
+/// the name count as `_`, as a word of a search holds none.
 fn folder_starts(name: &str, start: &str, sep: char) -> bool {
+    let name = name.replace(' ', "_");
     if start.contains(sep) {
-        name.starts_with(start)
+        format!("{name}{sep}").starts_with(start)
     } else {
         name.split(sep).any(|part| part.starts_with(start))
     }
@@ -211,7 +214,7 @@ impl Scope {
             Place::Prefab(word) => PlaceTest::Names(lib.into_iter().flat_map(|l| &l.prefabs).chain(places.built_in_prefabs).filter(|p| fits(&p.name, word)).flat_map(prefab_models).collect()),
             Place::Biome(word) => PlaceTest::Names(crate::biomes::all(lib.map_or(&[][..], |l| &l.biomes[..])).filter(|b| fits(&b.name, word)).flat_map(|b| biome_models(b, &sources)).collect()),
             Place::Drive(start) => PlaceTest::Drive(start.clone()),
-            Place::Templates(lib) => PlaceTest::Models(places.templates.iter().filter(|(name, _)| lib.as_ref().is_none_or(|l| name.to_lowercase().starts_with(l.as_str()))).flat_map(|(_, m)| m.iter().map(|m| m.to_lowercase())).collect()),
+            Place::Templates(lib) => PlaceTest::Models(places.templates.iter().filter(|(name, _)| lib.as_ref().is_none_or(|l| name.to_lowercase().replace(' ', "_").starts_with(l.as_str()))).flat_map(|(_, m)| m.iter().map(|m| m.to_lowercase())).collect()),
             Place::Mine(folder) => PlaceTest::Models(places.folders.iter().filter(|f| folder.is_empty() || folder_starts(&f.name.to_lowercase(), folder, '/')).flat_map(|f| f.models.iter().map(|m| m.to_lowercase())).collect()),
         };
         ScopeTest { inside: self.inside.iter().map(test).collect(), outside: self.outside.iter().map(test).collect(), used: self.used }
@@ -309,6 +312,130 @@ impl TextFilter {
             with.iter().map(|w| w.rank(&text)).sum::<Option<u32>>()
         }).min()
     }
+}
+
+/// The words with a colon a search knows, with what each is followed by.
+pub const SCOPE_WORDS: [&str; 6] = ["in:", "generator:", "preset:", "prefab:", "biome:", "used:"];
+
+/// What a suggestion of [`suggest`] stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SuggestionKind {
+    /// One of [`SCOPE_WORDS`].
+    Word,
+    Drive,
+    Templates,
+    Mine,
+    Generator,
+    Preset,
+    Prefab,
+    Biome,
+}
+
+/// A way to end the word being typed in a search.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Suggestion {
+    /// The whole text of the search with the word ended.
+    pub text: String,
+    /// What to show: the place or the name.
+    pub label: String,
+    pub kind: SuggestionKind,
+}
+
+/// Most suggestions [`suggest`] gives.
+pub const MOST_SUGGESTIONS: usize = 12;
+
+/// Ways to end the last word of a search `text`: a word with a colon while one is being typed
+/// (`gen` → `generator:`), then what may follow it: for `in:` the template libraries, the
+/// folders of the user and the folders of the work drive (`drive_folders`, lower case with
+/// backslashes), for `generator:` and the like their names, spaces written as `_`. Nothing when
+/// the word is done or fits nothing.
+pub fn suggest<'a>(text: &str, places: &Places, drive_folders: impl Iterator<Item = &'a str>) -> Vec<Suggestion> {
+    let start = text.rfind(|c: char| c.is_whitespace() || c == ',').map_or(0, |i| i + text[i..].chars().next().map_or(1, char::len_utf8));
+    let (before, word) = text.split_at(start);
+    let (minus, word) = match word.strip_prefix('-') { Some(w) => ("-", w), None => ("", word) };
+    let lower = word.to_lowercase().replace('/', "\\");
+    let mut out: Vec<Suggestion> = Vec::new();
+    let mut add = |value: String, label: String, kind: SuggestionKind| {
+        let text = format!("{before}{minus}{value}");
+        if !out.iter().any(|s| s.text == text) && out.len() < MOST_SUGGESTIONS {
+            out.push(Suggestion { text, label, kind });
+        }
+    };
+    let Some((key, value)) = lower.split_once(':') else {
+        // A word with a colon being typed.
+        if lower.chars().count() >= 2 {
+            for w in SCOPE_WORDS.iter().filter(|w| w.starts_with(&lower)) {
+                add(w.to_string(), w.to_string(), SuggestionKind::Word);
+            }
+        }
+        return out;
+    };
+    let shown = |name: &str| places.shown.map_or_else(|| name.to_string(), |f| f(name));
+    let written = |name: &str| name.trim().replace(' ', "_");
+    let names = |key: &str, kind: SuggestionKind, list: Vec<String>, add: &mut dyn FnMut(String, String, SuggestionKind)| {
+        let mut list: Vec<String> = list.into_iter().filter(|n| value.is_empty() || crate::uses::name_fits(n, value)).collect();
+        list.sort_by_key(|n| n.to_lowercase());
+        list.dedup();
+        for n in list {
+            add(format!("{key}:{}", written(&n)), n, kind);
+        }
+    };
+    let lib = places.library;
+    match key {
+        "in" => {
+            let in_place = |p: &str| p.starts_with(value) || value.starts_with(p);
+            if in_place("templates") && !places.templates.is_empty() {
+                let lib_word = value.strip_prefix("templates:");
+                if lib_word.is_none() && "templates".starts_with(value) {
+                    add("in:templates".into(), shown("project templates"), SuggestionKind::Templates);
+                }
+                for (name, _) in places.templates {
+                    if lib_word.is_none_or(|w| written(name).to_lowercase().starts_with(w)) {
+                        add(format!("in:templates:{}", written(name)), name.clone(), SuggestionKind::Templates);
+                    }
+                }
+            }
+            if in_place("my") && places.folders.iter().any(|f| !f.name.is_empty()) {
+                let folder_word = value.strip_prefix("my:");
+                if folder_word.is_none() && "my".starts_with(value) {
+                    add("in:my".into(), shown("My folders"), SuggestionKind::Mine);
+                }
+                for f in places.folders.iter().filter(|f| !f.name.is_empty()) {
+                    if folder_word.is_none_or(|w| folder_starts(&f.name.to_lowercase(), &w.replace('\\', "/"), '/')) {
+                        add(format!("in:my:{}", written(&f.name)), f.name.clone(), SuggestionKind::Mine);
+                    }
+                }
+            }
+            // Folders of the drive: those at the top while nothing is typed, else those that fit,
+            // the shorter paths first; each ends in a backslash to mean only that folder.
+            let mut found: Vec<&str> = drive_folders.filter(|f| !f.is_empty() && if value.is_empty() { !f.contains('\\') } else { let (parent, last) = f.rsplit_once('\\').unwrap_or(("", f)); if value.contains('\\') { format!("{f}\\").starts_with(value) } else { last.starts_with(value) && !parent.split('\\').any(|p| p.starts_with(value)) } }).collect();
+            found.sort_by_key(|f| (f.matches('\\').count(), f.len(), *f));
+            for f in found {
+                add(format!("in:{f}\\"), f.to_string(), SuggestionKind::Drive);
+            }
+        }
+        "generator" => {
+            let list = lib.into_iter().flat_map(|l| &l.generators).chain(places.built_in_generators).map(|g| shown(&g.name)).chain(places.map_generators.iter().map(|g| g.name.clone())).collect();
+            names("generator", SuggestionKind::Generator, list, &mut add);
+        }
+        "preset" => {
+            let list = lib.into_iter().flat_map(|l| &l.objects).chain(places.built_in_objects).map(|p| shown(&p.name)).collect();
+            names("preset", SuggestionKind::Preset, list, &mut add);
+        }
+        "prefab" => {
+            let list = lib.into_iter().flat_map(|l| &l.prefabs).chain(places.built_in_prefabs).map(|p| shown(&p.name)).collect();
+            names("prefab", SuggestionKind::Prefab, list, &mut add);
+        }
+        "biome" => {
+            let list = crate::biomes::all(lib.map_or(&[][..], |l| &l.biomes[..])).map(|b| shown(&b.name)).collect();
+            names("biome", SuggestionKind::Biome, list, &mut add);
+        }
+        _ => {}
+    }
+    // The word is already all there is to it.
+    let same = |t: &str| t.to_lowercase().replace('/', "\\");
+    out.retain(|s| same(&s.text) != same(text));
+    out
 }
 
 /// How far an object leans from upright, in degrees.
@@ -500,6 +627,42 @@ mod tests {
         assert!(fits(&format!("biome:{word}"), &format!(r"dz\plants\tree\{}.p3d", crate::uses::model_name(plant))));
         // A name that fits nothing finds nothing.
         assert!(!fits("generator:zzz", r"dz\structures\walls\wall_tin_5.p3d"));
+    }
+
+    #[test]
+    fn the_word_being_typed_is_suggested_an_end() {
+        let templates = vec![("Balticrus Trees".to_string(), Vec::new())];
+        let folders = vec![crate::library::AssetFolder { name: "Moje drzewa".into(), ..Default::default() }];
+        let prefabs = crate::library::built_in_prefabs();
+        let places = Places { templates: &templates, folders: &folders, built_in_prefabs: &prefabs, ..Default::default() };
+        let drive = ["dz", r"dz\plants", r"dz\plants\tree", r"dz\plants_bliss", r"dz\rocks", "balticrus", r"balticrus\plants"];
+        let texts = |text: &str| suggest(text, &places, drive.iter().copied()).into_iter().map(|s| s.text).collect::<Vec<_>>();
+        // The words with a colon, after the words before.
+        assert_eq!(texts("sosna gen"), vec!["sosna generator:"]);
+        assert_eq!(texts("sosna -pre"), vec!["sosna -preset:", "sosna -prefab:"]);
+        assert!(texts("sosna g").is_empty());
+        // Places for in:, the top of the drive while nothing is typed.
+        let all = texts("in:");
+        assert!(all.contains(&"in:templates".to_string()) && all.contains(&"in:templates:Balticrus_Trees".to_string()) && all.contains(&"in:my:Moje_drzewa".to_string()));
+        assert!(all.contains(&"in:dz\\".to_string()) && !all.contains(&"in:dz\\plants\\".to_string()));
+        // A folder of the drive at the highest level it fits, shorter paths first.
+        assert_eq!(texts("tree in:pla"), vec!["tree in:dz\\plants\\", "tree in:dz\\plants_bliss\\", "tree in:balticrus\\plants\\"]);
+        assert_eq!(texts("in:dz/plants/"), vec!["in:dz\\plants\\tree\\"]);
+        assert_eq!(texts("in:templates:b"), vec!["in:templates:Balticrus_Trees"]);
+        assert_eq!(texts("in:my:moje"), vec!["in:my:Moje_drzewa"]);
+        // Names, spaces written as _, and what the suggestions put fits again.
+        let camp = texts("prefab:camp");
+        assert!(camp.contains(&"prefab:Forest_camp".to_string()), "{camp:?}");
+        let t = TextFilter::new("prefab:Forest_camp").scope.test(&places);
+        let model = prefabs.iter().find(|p| p.name == "Forest camp").unwrap().items[0].model.to_lowercase();
+        assert!(t.fits(&model, false));
+        let t = TextFilter::new("in:dz\\plants\\ in:my:Moje_drzewa").scope.test(&places);
+        assert!(t.fits(r"dz\plants\t.p3d", false) && t.fits(r"dz\plants\tree\t.p3d", false) && !t.fits(r"dz\plants_bliss\t.p3d", false));
+        // No template libraries, no suggestion of them.
+        let bare = Places::default();
+        assert!(!suggest("in:", &bare, drive.iter().copied()).iter().any(|s| s.kind != SuggestionKind::Drive));
+        // A word that is done gets nothing more.
+        assert!(texts("in:templates:Balticrus_Trees").is_empty());
     }
 
     #[test]

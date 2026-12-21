@@ -7698,7 +7698,10 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "save" => { app.save(Some(arg.into())); }
         "build" => app.build(false),
-        "browse" => app.filter = arg,
+        "browse" => {
+            app.filter = arg;
+            app.focus_search = true;
+        }
         // Satellite colours across a line of the map, "satpx x z0 z1".
         "satpx" if nums.len() >= 3 => {
             if let Some(d) = &app.doc {

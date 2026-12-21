@@ -1,4 +1,69 @@
 {
+ "Look only in a folder, the project templates or one of your folders": {
+  "de": "Nur in einem Ordner, den Projektvorlagen oder einem deiner Ordner suchen",
+  "pl": "Szukaj tylko w folderze, szablonach projektu albo w jednym z twoich folderów",
+  "ru": "Искать только в папке, шаблонах проекта или одной из ваших папок"
+ },
+ "Only the models a generator places": {
+  "de": "Nur die Modelle, die ein Generator setzt",
+  "pl": "Tylko modele, które stawia generator",
+  "ru": "Только модели, которые ставит генератор"
+ },
+ "Only the models of an object preset": {
+  "de": "Nur die Modelle einer Objektvorlage",
+  "pl": "Tylko modele presetu obiektów",
+  "ru": "Только модели пресета объектов"
+ },
+ "Only the models of a prefab": {
+  "de": "Nur die Modelle eines Prefabs",
+  "pl": "Tylko modele prefabu",
+  "ru": "Только модели префаба"
+ },
+ "Only the models of a biome": {
+  "de": "Nur die Modelle eines Bioms",
+  "pl": "Tylko modele biomu",
+  "ru": "Только модели биома"
+ },
+ "Only models on the map": {
+  "de": "Nur Modelle auf der Karte",
+  "pl": "Tylko modele z mapy",
+  "ru": "Только модели на карте"
+ },
+ "folder of the work drive": {
+  "de": "Ordner des Arbeitslaufwerks",
+  "pl": "folder dysku roboczego",
+  "ru": "папка рабочего диска"
+ },
+ "template library": {
+  "de": "Vorlagenbibliothek",
+  "pl": "biblioteka szablonów",
+  "ru": "библиотека шаблонов"
+ },
+ "your folder": {
+  "de": "dein Ordner",
+  "pl": "twój folder",
+  "ru": "ваша папка"
+ },
+ "generator": {
+  "de": "Generator",
+  "pl": "generator",
+  "ru": "генератор"
+ },
+ "object preset": {
+  "de": "Objektvorlage",
+  "pl": "preset obiektów",
+  "ru": "пресет объектов"
+ },
+ "prefab": {
+  "de": "Prefab",
+  "pl": "prefab",
+  "ru": "префаб"
+ },
+ "biome": {
+  "de": "Biom",
+  "pl": "biom",
+  "ru": "биом"
+ },
  "Words in any order. A word after a minus leaves out, a comma stands between alternatives: pine big, oak -dead. Everyday words in any language also find the names of the game: tree, sosna, Kiefer. Where to look: in:plants only folders whose name starts with plants, in:templates the template libraries of the project, in:my:Trees one of your folders, -in: anywhere but there, generator:Forest only the models a generator places, and the same with preset:, prefab: and biome:, used: only models on the map, -used: only those not on it. On the drive, the open folder comes first, then the project templates, then the other folders.": {
   "de": "Wörter in beliebiger Reihenfolge. Ein Wort nach einem Minus wird ausgeschlossen, ein Komma trennt Alternativen: pine big, oak -dead. Alltägliche Wörter in jeder Sprache finden auch die Namen des Spiels: Baum, Kiefer, sosna. Wo gesucht wird: in:plants nur Ordner, deren Name mit plants beginnt, in:templates die Vorlagenbibliotheken des Projekts, in:my:Trees einer deiner Ordner, -in: überall außer dort, generator:Wald nur die Modelle, die ein Generator setzt, ebenso mit preset:, prefab: und biome:, used: nur Modelle auf der Karte, -used: nur solche, die nicht darauf sind. Auf dem Laufwerk kommt zuerst der geöffnete Ordner, dann die Projektvorlagen, dann die anderen Ordner.",
   "pl": "Słowa w dowolnej kolejności. Słowo po minusie wyklucza, przecinek rozdziela alternatywy: pine big, oak -dead. Zwykłe słowa w każdym języku też znajdują nazwy z gry: drzewo, sosna, Kiefer. Gdzie szukać: in:plants tylko foldery, których nazwa zaczyna się od plants, in:templates biblioteki szablonów projektu, in:my:Drzewa jeden z twoich folderów, -in: wszędzie poza tym miejscem, generator:Las tylko modele, które stawia generator, i tak samo preset:, prefab: i biome:, used: tylko modele z mapy, -used: tylko te, których na niej nie ma. Na dysku najpierw jest otwarty folder, potem szablony projektu, potem pozostałe foldery.",

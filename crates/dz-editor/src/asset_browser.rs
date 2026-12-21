@@ -617,6 +617,12 @@ pub struct Browser {
     /// (folder, new name) while a folder is being renamed.
     rename: Option<(String, String)>,
     templates: Templates,
+    /// The suggestion of the search chosen with the arrow keys.
+    suggest_at: usize,
+    /// The search text for which Escape hid the suggestions.
+    suggest_hidden: Option<String>,
+    /// Where the suggestions were last shown, kept open while the pointer is over them.
+    suggest_rect: Option<Rect>,
     /// What follows the cursor while something is dragged out of the browser.
     ghost: Option<(Vec<egui::TextureId>, String, Color32, &'static str)>,
     /// What the dragged thing would be dropped on, set by the view under the cursor each frame.
@@ -630,7 +636,7 @@ pub struct Browser {
 
 impl Default for Browser {
     fn default() -> Self {
-        Self { source: Source::Drive(String::new()), back: Vec::new(), forward: Vec::new(), selected: Vec::new(), anchor: None, kind: 0, tree: DriveTree::default(), drive_cache: None, preview: Preview3d::default(), preview_item: None, rename: None, templates: Templates::default(), ghost: None, drop_hint: None, scroll_to: None, drag_from: None }
+        Self { source: Source::Drive(String::new()), back: Vec::new(), forward: Vec::new(), selected: Vec::new(), anchor: None, kind: 0, tree: DriveTree::default(), drive_cache: None, preview: Preview3d::default(), preview_item: None, rename: None, templates: Templates::default(), suggest_at: 0, suggest_hidden: None, suggest_rect: None, ghost: None, drop_hint: None, scroll_to: None, drag_from: None }
     }
 }
 
@@ -1034,6 +1040,28 @@ fn scope_text(scope: &dz_core::find::Scope) -> Option<String> {
         None => {}
     }
     (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+/// The icon of a suggestion of the search and what it is, in words.
+fn suggestion_kind(s: &dz_core::find::Suggestion) -> (&'static str, String) {
+    use dz_core::find::SuggestionKind as K;
+    match s.kind {
+        K::Word => (crate::icons::TAG, match s.label.as_str() {
+            "in:" => t("Look only in a folder, the project templates or one of your folders"),
+            "generator:" => t("Only the models a generator places"),
+            "preset:" => t("Only the models of an object preset"),
+            "prefab:" => t("Only the models of a prefab"),
+            "biome:" => t("Only the models of a biome"),
+            _ => t("Only models on the map"),
+        }),
+        K::Drive => (crate::icons::FOLDER, t("folder of the work drive")),
+        K::Templates => (crate::icons::BOOK_OPEN, t("template library")),
+        K::Mine => (crate::icons::STAR, t("your folder")),
+        K::Generator => (crate::icons::MAGIC_WAND, t("generator")),
+        K::Preset => (crate::icons::SQUARES_FOUR, t("object preset")),
+        K::Prefab => (crate::icons::PACKAGE, t("prefab")),
+        K::Biome => (crate::icons::TREE_EVERGREEN, t("biome")),
+    }
 }
 
 /// The models of a list that fit a search, best first, or all of them in their order when
@@ -1894,8 +1922,68 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                 {
                     app.settings.library_hide_proxy = !hide;
                 }
-                let search = ui.add(egui::TextEdit::singleline(&mut app.filter).hint_text(format!("{} {}", crate::icons::MAGNIFYING_GLASS, tf("Search in {0}...", &[&source.label()]))).desired_width((ui.available_width() * 0.35).clamp(70.0, 200.0)).min_size(vec2(0.0, H)).vertical_align(egui::Align::Center))
+                // Ways to end the word being typed, under the field: chosen with the arrow keys
+                // and taken with Tab or Enter, or with a click.
+                let search_id = egui::Id::new("asset_search");
+                let focused = ui.memory(|m| m.has_focus(search_id));
+                let over_list = app.browser.suggest_rect.is_some_and(|r| ui.rect_contains_pointer(r));
+                let suggestions = if (focused || over_list) && app.browser.suggest_hidden.as_deref() != Some(app.filter.as_str()) {
+                    let folders = tree.children.iter().flat_map(|(k, v)| std::iter::once(k).chain(v)).map(String::as_str);
+                    dz_core::find::suggest(&app.filter, &search_places(app), folders)
+                } else {
+                    Vec::new()
+                };
+                let mut taken: Option<String> = None;
+                if !suggestions.is_empty() {
+                    let at = app.browser.suggest_at.min(suggestions.len() - 1);
+                    if focused {
+                        let none = egui::Modifiers::NONE;
+                        let (down, up, take, hide) = ui.input_mut(|i| (i.consume_key(none, egui::Key::ArrowDown), i.consume_key(none, egui::Key::ArrowUp), i.consume_key(none, egui::Key::Tab) || i.consume_key(none, egui::Key::Enter), i.consume_key(none, egui::Key::Escape)));
+                        app.browser.suggest_at = if down { (at + 1) % suggestions.len() } else if up { (at + suggestions.len() - 1) % suggestions.len() } else { at };
+                        if take { taken = Some(suggestions[at].text.clone()); }
+                        if hide { app.browser.suggest_hidden = Some(app.filter.clone()); }
+                    }
+                } else {
+                    app.browser.suggest_at = 0;
+                }
+                let search = ui.add(egui::TextEdit::singleline(&mut app.filter).id(search_id).hint_text(format!("{} {}", crate::icons::MAGNIFYING_GLASS, tf("Search in {0}...", &[&source.label()]))).desired_width((ui.available_width() * 0.35).clamp(70.0, 200.0)).min_size(vec2(0.0, H)).vertical_align(egui::Align::Center))
                     .on_hover_text(t("Words in any order. A word after a minus leaves out, a comma stands between alternatives: pine big, oak -dead. Everyday words in any language also find the names of the game: tree, sosna, Kiefer. Where to look: in:plants only folders whose name starts with plants, in:templates the template libraries of the project, in:my:Trees one of your folders, -in: anywhere but there, generator:Forest only the models a generator places, and the same with preset:, prefab: and biome:, used: only models on the map, -used: only those not on it. On the drive, the open folder comes first, then the project templates, then the other folders."));
+                if search.changed() { app.browser.suggest_at = 0; }
+                if !suggestions.is_empty() && app.browser.suggest_hidden.as_deref() != Some(app.filter.as_str()) {
+                    let at = app.browser.suggest_at.min(suggestions.len() - 1);
+                    // Above the field when there is no room below it.
+                    let tall = suggestions.len() as f32 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y) + 16.0;
+                    let below = search.rect.bottom() + tall <= ui.ctx().screen_rect().bottom();
+                    let (pos, pivot) = if below { (search.rect.left_bottom() + vec2(0.0, 2.0), egui::Align2::LEFT_TOP) } else { (search.rect.left_top() - vec2(0.0, 2.0), egui::Align2::LEFT_BOTTOM) };
+                    let list = egui::Area::new(search_id.with("suggestions")).order(egui::Order::Foreground).pivot(pivot).fixed_pos(pos).show(ui.ctx(), |ui| {
+                        egui::Frame::popup(ui.style()).show(ui, |ui| {
+                            ui.set_min_width(search.rect.width().max(240.0));
+                            for (i, s) in suggestions.iter().enumerate() {
+                                let (icon, what) = suggestion_kind(s);
+                                ui.horizontal(|ui| {
+                                    let r = ui.selectable_label(i == at, format!("{icon}  {}", s.label));
+                                    if r.hovered() { app.browser.suggest_at = i; }
+                                    if r.clicked() { taken = Some(s.text.clone()); }
+                                    ui.weak(what);
+                                });
+                            }
+                        });
+                    });
+                    app.browser.suggest_rect = Some(list.response.rect);
+                } else {
+                    app.browser.suggest_rect = None;
+                }
+                if let Some(text) = taken {
+                    app.filter = text;
+                    app.browser.suggest_at = 0;
+                    app.focus_search = true;
+                    // The cursor goes to the end, to type on.
+                    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), search_id) {
+                        let end = egui::text::CCursor::new(app.filter.chars().count());
+                        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+                        state.store(ui.ctx(), search_id);
+                    }
+                }
                 if std::mem::take(&mut app.focus_search) { search.request_focus(); }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
