@@ -10,7 +10,8 @@
 //! * The water stands at `fill` of the way from the bottom of the hollow to that level, so the
 //!   shore keeps off the rim. A lower level can split a hollow in parts: each big enough part is
 //!   a lake of its own.
-//! * Hollows too small, too shallow, too large, at the sea, or with roads in the water are left.
+//! * Hollows too small, too shallow, too large, at the sea, at the edge of the map (where the
+//!   edge only looks like a rim, the land going on past it), or with roads in the water are left.
 //! * The water, bed, shore, stones and reeds are those of a lake of the Pond generator (the same
 //!   models, packed by Build in `generated_ponds`). The lakes are kept on the generator
 //!   (`GeneratorInstance::ponds`), so Biomes keeps its trees out of them and paints their shores,
@@ -72,7 +73,7 @@ pub struct Lake {
 }
 
 /// The cells of `cells` (row by row, `cols` wide) that touch, as lists of cell indices.
-fn groups(cells: &[bool], cols: usize) -> Vec<Vec<usize>> {
+pub(crate) fn groups(cells: &[bool], cols: usize) -> Vec<Vec<usize>> {
     let rows = cells.len() / cols.max(1);
     let mut seen = vec![false; cells.len()];
     let mut out = Vec::new();
@@ -134,7 +135,8 @@ pub fn find(h: &Heightmap, sea: f32, g: &LakeGen, inside: &(dyn Fn(f32, f32) -> 
             let full = cells.iter().map(|&c| filled.data[c]).fold(f32::MIN, f32::max);
             let mut parts = Vec::new();
             let at = point(lowest);
-            if full - bottom < g.min_depth || full <= sea + 1.0 || !inside(at[0], at[1]) {
+            let edge = cells.iter().any(|&c| { let (i, j) = (c % cols, c / cols); i <= 1 || j <= 1 || i + 2 >= cols || j + 2 >= rows });
+            if edge || full - bottom < g.min_depth || full <= sea + 1.0 || !inside(at[0], at[1]) {
                 return parts.into_iter();
             }
             // Where it spills over: the lowest ground round it.
@@ -148,6 +150,11 @@ pub fn find(h: &Heightmap, sea: f32, g: &LakeGen, inside: &(dyn Fn(f32, f32) -> 
                 .filter(|&n| !wet[n])
                 .min_by(|a, b| h.data[*a].total_cmp(&h.data[*b]))
                 .unwrap_or(lowest);
+            // One that spills over at the edge of the map is held only by the edge.
+            let (si, sj) = (spill % cols, spill / cols);
+            if si <= 2 || sj <= 2 || si + 3 >= cols || sj + 3 >= rows {
+                return parts.into_iter();
+            }
             let spill_level = h.data[spill].max(bottom);
             let level = (bottom + g.fill.clamp(0.0, 1.0) * (spill_level - bottom) + g.offset).min(spill_level);
             // The cells under the water, on a grid round the hollow.
@@ -289,6 +296,8 @@ mod tests {
         let road = vec![vec![[100.0, 200.0], [300.0, 200.0]]];
         assert!(find(&h, 0.0, &g, &everywhere, &road, &job).is_empty(), "a road through it");
         assert!(find(&h, 0.0, &g, &|x, _| x > 300.0, &[], &job).is_empty(), "outside the area");
+        let at_the_edge = ground(&[([10.0, 200.0], 60.0, 8.0)]);
+        assert!(find(&at_the_edge, 0.0, &g, &everywhere, &[], &job).is_empty(), "at the edge of the map");
     }
 
     #[test]

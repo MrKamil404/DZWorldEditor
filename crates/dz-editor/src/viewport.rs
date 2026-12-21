@@ -8211,6 +8211,13 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 for g in &d.world.generators {
                     let models: std::collections::HashSet<u32> = g.objects.iter().filter_map(|i| d.world.objects.get(*i)).map(|o| o.model).collect();
                     eprintln!("GEN {} {:?} kind={} target={:?} objects={} alive={} models={}", g.id, g.name, g.kind.type_name(), g.target, g.objects.len(), g.objects.iter().filter(|i| d.world.objects.get(**i).is_some()).count(), models.len());
+                    // The water it keeps: the middle and size of each pond or lake.
+                    for p in &g.ponds {
+                        let n = p.points.len().max(1) as f32;
+                        let (x, z) = p.points.iter().fold((0.0, 0.0), |a, q| (a.0 + q[0] / n, a.1 + q[1] / n));
+                        let span = p.points.iter().map(|q| (q[0] - x).hypot(q[1] - z)).fold(0.0, f32::max);
+                        eprintln!("POND {} {x:.0} {z:.0} {span:.0}", g.id);
+                    }
                 }
                 eprintln!("GENS total={} objects={}", d.world.generators.len(), d.world.objects.len());
             }
@@ -8284,6 +8291,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         // Runs generator nums[0] again, or the last one with `last`.
         // No generator selected, so commands that work on the selected one take the whole map's.
         "gennone" => app.selected_generator = None,
+        // `gensel 0`: selects the generator at that place in the list.
+        "gensel" => app.selected_generator = app.doc.as_ref().and_then(|d| d.world.generators.get(nums.first().map_or(0, |v| *v as usize))).map(|g| g.id),
         "genrun" => {
             let last = app.doc.as_ref().map_or(0, |d| d.world.generators.len().saturating_sub(1));
             let index = if arg == "last" { last } else { nums.first().map(|v| *v as usize).unwrap_or(0) };
@@ -8389,6 +8398,13 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                         x.hydro.body = dz_core::hydro_dam::DamBody::Kirov;
                     }
                     K::Dam(x) => x.kind = dz_core::dams::DamKind::ALL.into_iter().find(|k| k.name().to_ascii_lowercase().starts_with(arg.trim())).unwrap_or_default(),
+                    // `{"fill":0.7,"min_ha":1}`: settings of the lakes, as JSON.
+                    K::Lakes(x) => {
+                        if let (Ok(mut now), Ok(serde_json::Value::Object(new))) = (serde_json::to_value(&*x), serde_json::from_str::<serde_json::Value>(&arg)) {
+                            for (k, v) in new { now[k] = v; }
+                            if let Ok(v) = serde_json::from_value(now) { *x = v; }
+                        }
+                    }
                     // Its texture, material, normal map and shine; or the snow of Sakhal.
                     K::Snow(x) => {
                         x.sakhal = arg == "sakhal";

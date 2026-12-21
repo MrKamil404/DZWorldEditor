@@ -1,4 +1,14 @@
 {
+ "Keep lakes": {
+  "de": "Seen behalten",
+  "pl": "Zostaw jeziora",
+  "ru": "Оставить озёра"
+ },
+ "At the end every hollow fills up, so each stream reaches the sea. Ticked, the large, deep ones stay empty for the Lakes in hollows generator.": {
+  "de": "Am Ende füllt sich jede Senke, damit jeder Bach das Meer erreicht. Angehakt bleiben die großen, tiefen leer für den Generator Seen in Senken.",
+  "pl": "Na końcu każda niecka jest wypełniana, żeby każdy strumień dopłynął do morza. Po zaznaczeniu duże i głębokie zostają puste dla generatora Jeziora w nieckach.",
+  "ru": "В конце каждая котловина заполняется, чтобы каждый ручей доходил до моря. Если отмечено, большие и глубокие остаются пустыми для генератора «Озёра в котловинах»."
+ },
  "Lakes in hollows": {
   "de": "Seen in Senken",
   "pl": "Jeziora w nieckach",
