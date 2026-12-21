@@ -679,7 +679,7 @@ pub struct Builder {
     skins: Vec<SkinData>,
     materials: Vec<(String, String)>,
     chunks: BTreeMap<i64, Chunk>,
-    folder: String,
+    pub(super) folder: String,
     /// `concrete`, `wood`...: what stops a bullet.
     penetration: String,
     length: f64,
@@ -1367,7 +1367,7 @@ fn super_material(normal: &str, specular: &str, ambient: &str, glow: [f32; 3]) -
     super_material_spec(normal, specular, ambient, [0.4, 0.4, 0.4], 60, glow)
 }
 
-fn super_material_spec(normal: &str, specular: &str, ambient: &str, spec: [f32; 3], power: u32, glow: [f32; 3]) -> String {
+pub(super) fn super_material_spec(normal: &str, specular: &str, ambient: &str, spec: [f32; 3], power: u32, glow: [f32; 3]) -> String {
     super_material_full(normal, "#(argb,8,8,3)color(0.5,0.5,0.5,1,DT)", specular, ambient, spec, power, (0.85, 0.30), glow)
 }
 
