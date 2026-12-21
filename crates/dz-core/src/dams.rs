@@ -548,6 +548,9 @@ pub struct Made {
 fn hydro_layout(h: &Heightmap, line: &[[f32; 2]], g: &DamGen, reservoir: &Reservoir, courses: &[&crate::rivers::Course], map_id: &str) -> (Vec<crate::road_net::Piece>, f32, f32) {
     let at = along(line, outlet_at(h, line, courses).0).0;
     let s = side(h, line, g);
+    if g.hydro.body == crate::hydro_dam::DamBody::Kirov {
+        return (Vec::new(), s, at);
+    }
     (crate::hydro_dam::pieces(h, line, reservoir.crest, reservoir.area.level + 0.3, s, Some(at), g, map_id), s, at)
 }
 
@@ -588,7 +591,7 @@ pub fn run(w: &mut crate::world::World, root: Option<&std::path::Path>, line: &[
         }
         DamKind::Hydro => {
             let (pieces, s, at) = hydro_layout(&w.base, line, g, &reservoir, &courses, &w.meta.map_id);
-            let placed = crate::hydro_dam::place(w, root, pieces)?;
+            let placed = if g.hydro.body == crate::hydro_dam::DamBody::Kirov { crate::hydro_dam::kirov(w, line, reservoir.crest, s, at) } else { crate::hydro_dam::place(w, root, pieces)? };
             objects.extend(placed);
             let house = crate::hydro_dam::power_house(w, line, reservoir.crest, s, at, g);
             objects.extend(house);

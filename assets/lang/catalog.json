@@ -1,4 +1,19 @@
 {
+ "Body": {
+  "de": "Dammkörper",
+  "pl": "Korpus",
+  "ru": "Тело плотины"
+ },
+ "Kirov dam of Takistan": {
+  "de": "Kirow-Damm aus Takistan",
+  "pl": "Zapora Kirowa z Takistanu",
+  "ru": "Плотина Кирова из Такистана"
+ },
+ "The buttress dam of Takistan, 70 m high, in bays of 49 m with its spillway at the river. In a shallower valley its lower part stays under the ground.": {
+  "de": "Der Pfeilerdamm aus Takistan, 70 m hoch, in Feldern zu 49 m mit der Hochwasserentlastung am Fluss. In einem flacheren Tal bleibt sein unterer Teil unter der Erde.",
+  "pl": "Zapora przyporowa z Takistanu, 70 m wysokości, w przęsłach po 49 m, z przelewem przy rzece. W płytszej dolinie jej dolna część zostaje pod ziemią.",
+  "ru": "Контрфорсная плотина Такистана высотой 70 м, секциями по 49 м, с водосбросом у реки. В более мелкой долине её нижняя часть остаётся под землёй."
+ },
  "Hydro power dam": {
   "de": "Staudamm eines Wasserkraftwerks",
   "pl": "Tama elektrowni wodnej",

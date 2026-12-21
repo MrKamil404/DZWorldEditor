@@ -8382,6 +8382,10 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                     // `levees`: earth banks along the river.
                     K::River(x) => x.levees.on = arg.trim() == "levees",
                     // What the dam is built of: earth, stone or concrete.
+                    K::Dam(x) if arg.trim() == "kirov" => {
+                        x.kind = dz_core::dams::DamKind::Hydro;
+                        x.hydro.body = dz_core::hydro_dam::DamBody::Kirov;
+                    }
                     K::Dam(x) => x.kind = dz_core::dams::DamKind::ALL.into_iter().find(|k| k.name().to_ascii_lowercase().starts_with(arg.trim())).unwrap_or_default(),
                     // Its texture, material, normal map and shine; or the snow of Sakhal.
                     K::Snow(x) => {

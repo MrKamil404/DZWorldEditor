@@ -15,6 +15,18 @@
 //!   levels and ladders, its box x -8.5..20.6, y -6..17.2, z -13.1..17.2.
 //!
 //! They come with the game in `nasdara\addons`, apart from the base game like the Sakhal ones.
+//!
+//! No map of the game on the work drive places them, so how they go together was read from their
+//! shapes (side and top pictures of their visual LODs). It is a buttress dam with arches between
+//! the buttresses, its face to the water sloping about 0.6 m per metre, its back upright:
+//! * `Back_Bottom` (28.9 m high, face from z -14.7 at the bottom, back at z 26.5) carries
+//!   `Back_Top` (41.3 m) 16.5 m further down the valley, so their faces run on: 70.3 m in all,
+//!   the top at z 25 of the lower block.
+//! * The `Front` slabs, turned round, lie on that face: `Front_Bottom` 11.1 m before the lower
+//!   block and `Front_Top` 20.85 m over it.
+//! * `Road` has its roadway 17.8 m over its origin, put at the top.
+//! * `Overflow_Top` (13.2 m wide, 46 m high) is the spillway: a block at the top (z -17.5) and a
+//!   chute down the valley to z 13.8.
 
 use crate::dams::DamGen;
 use crate::road_net::structure::{self, v_add, v_mul, v_sub, Builder, V};
@@ -28,6 +40,23 @@ pub const FOLDER: &str = "generated_dams";
 /// The power house of the game, with an interior, and the penstocks laid to it.
 pub const POWER_PLANT: &str = r"dz\structures_takistan\industrial\dam\kirovdam_powerplant.p3d";
 pub const PENSTOCK: &str = r"dz\structures_takistan\industrial\dam\kirovdam_penstock_straight.p3d";
+const KIROV: &str = r"dz\structures_takistan\industrial\dam\";
+/// Width of a piece of the Kirov dam, along the line.
+const KIROV_BAY: f32 = 49.0;
+/// Height of the Kirov dam from the bottom of its lowest blocks to the road.
+const KIROV_HEIGHT: f32 = 70.26;
+/// The pieces of a bay of the Kirov dam: model, metres down the valley from the line, metres
+/// over the bottom, turned round, and their height (left out where the ground is over them).
+const KIROV_BAY_PIECES: [(&str, f32, f32, bool, f32); 5] = [
+    ("kirovdam_back_bottom.p3d", -24.6, 0.0, false, 28.9),
+    ("kirovdam_back_top.p3d", -8.1, 28.92, false, 41.3),
+    ("kirovdam_front_bottom.p3d", -35.7, 0.0, true, 20.85),
+    ("kirovdam_front_top.p3d", -23.5, 20.85, true, 47.3),
+    ("kirovdam_road.p3d", 0.0, KIROV_HEIGHT - 17.77, false, 20.7),
+];
+/// The spillway: its x from the left to the right of its origin, and where it stands.
+const KIROV_OVERFLOW: (&str, f32, f32) = ("kirovdam_overflow_top.p3d", -6.13, 7.09);
+
 /// Length of a straight penstock, along its z.
 const PENSTOCK_LENGTH: f32 = 36.5;
 /// Metres between the points the body is cut at.
@@ -59,10 +88,32 @@ impl PowerHouse {
     }
 }
 
+/// What the body of a hydro dam is made of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DamBody {
+    /// The buttress dam of Takistan, of the game's pieces.
+    Kirov,
+    /// Models of its own, fitted to the valley. Also a kind from a newer version.
+    #[default]
+    #[serde(other)]
+    Generated,
+}
+
+impl DamBody {
+    pub const ALL: [DamBody; 2] = [DamBody::Generated, DamBody::Kirov];
+    pub fn name(self) -> &'static str {
+        match self {
+            DamBody::Generated => "Generated",
+            DamBody::Kirov => "Kirov dam of Takistan",
+        }
+    }
+}
+
 /// The settings of a hydro dam.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HydroDam {
+    pub body: DamBody,
     /// Width of the spillway, in metres; 0 for none.
     pub spillway: f32,
     /// Metres the lower face reaches out per metre of height.
@@ -76,7 +127,7 @@ pub struct HydroDam {
 
 impl Default for HydroDam {
     fn default() -> Self {
-        Self { spillway: 24.0, batter: 0.75, house: PowerHouse::Game, house_model: POWER_PLANT.into(), pipes: true }
+        Self { body: DamBody::Generated, spillway: 24.0, batter: 0.75, house: PowerHouse::Game, house_model: POWER_PLANT.into(), pipes: true }
     }
 }
 
@@ -277,9 +328,58 @@ pub fn sync_folder(w: &crate::world::World, root: &std::path::Path) -> anyhow::R
     Ok(())
 }
 
+/// The Kirov dam of Takistan along `line`, its road at `crest`, the water on the side `toward`
+/// gives, and its spillway `gate` metres along the line: bays of 49 m out from the spillway to
+/// past both ends, each with the blocks, the slabs of the face and the road. Blocks the ground
+/// covers are left out.
+pub fn kirov(w: &mut crate::world::World, line: &[[f32; 2]], crest: f32, toward: f32, gate: f32) -> Vec<crate::objects::Obj> {
+    let total: f32 = line.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum();
+    let bottom = crest - KIROV_HEIGHT;
+    let gate = gate.clamp(0.0, total);
+    let half = KIROV_BAY * 0.5;
+    let mut centres: Vec<f32> = Vec::new();
+    let mut c = gate + KIROV_OVERFLOW.2 + half;
+    while c - half < total {
+        centres.push(c);
+        c += KIROV_BAY;
+    }
+    let mut c = gate + KIROV_OVERFLOW.1 - half;
+    while c + half > 0.0 {
+        centres.push(c);
+        c -= KIROV_BAY;
+    }
+    let mut out = Vec::new();
+    let mut put = |w: &mut crate::world::World, along: f32, model: &str, down_by: f32, over: f32, round: bool| {
+        let (p, right) = crate::dams::point_along(line, along);
+        let down = [-right[0] * toward, -right[1] * toward];
+        let at = [p[0] + down[0] * down_by, p[1] + down[1] * down_by];
+        let yaw = down[0].atan2(down[1]).to_degrees() + if round { 180.0 } else { 0.0 };
+        let model = w.objects.intern(&format!("{KIROV}{model}"));
+        out.push(crate::objects::Obj { x: at[0], z: at[1], elevation: bottom + over, yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: crate::objects::FLAG_ABSOLUTE });
+    };
+    for along in centres {
+        for (model, down_by, over, round, height) in KIROV_BAY_PIECES {
+            // Left out when the ground over its whole width is above its top.
+            let (_, right) = crate::dams::point_along(line, along);
+            let down = [-right[0] * toward, -right[1] * toward];
+            let under = (-2..=2).map(|k| {
+                let (q, _) = crate::dams::point_along(line, along + k as f32 * KIROV_BAY / 5.0);
+                w.base.sample(q[0] + down[0] * down_by, q[1] + down[1] * down_by)
+            }).fold(f32::MAX, f32::min);
+            if under > bottom + over + height {
+                continue;
+            }
+            put(w, along, model, down_by, over, round);
+        }
+    }
+    put(w, gate, KIROV_OVERFLOW.0, 17.5, KIROV_HEIGHT - 46.43, false);
+    out
+}
+
 /// The power house at the foot of the dam beside the spillway, where the ground under it is
 /// flattest and lowest, and two penstocks from the foot of the dam to it.
 pub fn power_house(w: &mut crate::world::World, line: &[[f32; 2]], crest: f32, toward: f32, gate: f32, g: &DamGen) -> Vec<crate::objects::Obj> {
+    let kirov = g.hydro.body == DamBody::Kirov;
     if g.hydro.house == PowerHouse::None || g.hydro.house_model.trim().is_empty() {
         return Vec::new();
     }
@@ -291,13 +391,14 @@ pub fn power_house(w: &mut crate::world::World, line: &[[f32; 2]], crest: f32, t
     let spot = |along: f32| {
         let (p, right) = crate::dams::point_along(line, along);
         let down = [-right[0] * toward, -right[1] * toward];
-        let toe = g.crest_width * 0.5 + (crest - h.sample(p[0], p[1])).max(0.0) * g.hydro.batter;
+        // The Kirov dam stands upright on the side down the valley.
+        let toe = if kirov { 4.0 } else { g.crest_width * 0.5 + (crest - h.sample(p[0], p[1])).max(0.0) * g.hydro.batter };
         let out = toe + gap + 15.0;
         let at = [p[0] + down[0] * out, p[1] + down[1] * out];
         let corners: Vec<f32> = [(-14.0f32, -14.0f32), (-14.0, 14.0), (14.0, -14.0), (14.0, 14.0), (0.0, 0.0)].iter().map(|(a, b)| h.sample(at[0] + down[0] * a + right[0] * b, at[1] + down[1] * a + right[1] * b)).collect();
         (p, right, down, toe, at, corners)
     };
-    let clear = g.hydro.spillway * 0.5 + 16.0;
+    let clear = if kirov { 7.0 + 16.0 } else { g.hydro.spillway * 0.5 + 16.0 };
     let best = (0..=24)
         .flat_map(|k| [gate + clear + k as f32 * 2.0, gate - clear - k as f32 * 2.0])
         .filter(|a| (0.0..=total).contains(a))
@@ -450,8 +551,32 @@ mod tests {
     }
 
     #[test]
+    fn the_kirov_dam_is_laid_in_bays_out_from_its_spillway() {
+        let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
+        w.base = valley();
+        let line = [[140.0, 100.0], [260.0, 100.0]];
+        // Water to the north, the left of the line; the spillway 60 m along, at x 200.
+        let made = kirov(&mut w, &line, 70.0, -1.0, 60.0);
+        let path = |o: &crate::objects::Obj| w.objects.models[o.model as usize].path.to_ascii_lowercase();
+        let overflow: Vec<_> = made.iter().filter(|o| path(o).ends_with("kirovdam_overflow_top.p3d")).collect();
+        assert_eq!(overflow.len(), 1);
+        // Its block at the top on the line, the chute down the valley (south, -z).
+        assert!((overflow[0].x - 200.0).abs() < 0.01 && (overflow[0].z - (100.0 - 17.5)).abs() < 0.01, "{:?}", overflow[0]);
+        assert!((overflow[0].elevation + 46.43 - 70.0).abs() < 0.01);
+        assert!((overflow[0].yaw.abs() - 180.0).abs() < 0.01, "+z faces down the valley: {}", overflow[0].yaw);
+        // Roads on the line at the height of the top, one per bay, side by side with the spillway.
+        let mut roads: Vec<f32> = made.iter().filter(|o| path(o).ends_with("kirovdam_road.p3d")).inspect(|o| assert!((o.elevation + 17.77 - 70.0).abs() < 0.01 && (o.z - 100.0).abs() < 0.01)).map(|o| o.x).collect();
+        roads.sort_by(f32::total_cmp);
+        assert_eq!(roads.len(), 4, "{roads:?}");
+        assert!((roads[1] - (200.0 - 6.13 - 24.5)).abs() < 0.01 && (roads[2] - (200.0 + 7.09 + 24.5)).abs() < 0.01, "{roads:?}");
+        // The lower blocks stand only where the valley is deep enough to show them.
+        let low = made.iter().filter(|o| path(o).ends_with("kirovdam_back_bottom.p3d")).count();
+        assert!(low < roads.len(), "{low}");
+    }
+
+    #[test]
     fn an_unknown_power_house_opens_as_the_game_one() {
-        let h: HydroDam = serde_json::from_str(r#"{"house":"Castle","spillway":10.0}"#).unwrap();
-        assert_eq!((h.house, h.spillway), (PowerHouse::Game, 10.0));
+        let h: HydroDam = serde_json::from_str(r#"{"house":"Castle","body":"Marble","spillway":10.0}"#).unwrap();
+        assert_eq!((h.house, h.body, h.spillway), (PowerHouse::Game, DamBody::Generated, 10.0));
     }
 }

@@ -1116,13 +1116,28 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 ui.weak(t("The top is as high as the lower end of the line."));
             }
             number(ui, t("Water under the top m"), &mut g.freeboard, 0.0..=30.0);
-            if matches!(g.kind, DamKind::Earth | DamKind::Hydro) {
+            let kirov = g.kind == DamKind::Hydro && g.hydro.body == dz_core::hydro_dam::DamBody::Kirov;
+            if g.kind == DamKind::Hydro {
+                row(ui, &t("Body"), |ui| {
+                    egui::ComboBox::from_id_salt("dam_body").selected_text(t(g.hydro.body.name())).show_ui(ui, |ui| {
+                        for k in dz_core::hydro_dam::DamBody::ALL {
+                            ui.selectable_value(&mut g.hydro.body, k, t(k.name()));
+                        }
+                    });
+                });
+                if kirov {
+                    ui.weak(t("The buttress dam of Takistan, 70 m high, in bays of 49 m with its spillway at the river. In a shallower valley its lower part stays under the ground."));
+                }
+            }
+            if g.kind == DamKind::Earth || g.kind == DamKind::Hydro && !kirov {
                 number(ui, t("Width of the top m"), &mut g.crest_width, 2.0..=40.0);
             }
             if g.kind == DamKind::Hydro {
                 let h = &mut g.hydro;
-                number(ui, t("Spillway width m"), &mut h.spillway, 0.0..=120.0);
-                number(ui, t("Lower face out per metre of height"), &mut h.batter, 0.2..=2.0);
+                if !kirov {
+                    number(ui, t("Spillway width m"), &mut h.spillway, 0.0..=120.0);
+                    number(ui, t("Lower face out per metre of height"), &mut h.batter, 0.2..=2.0);
+                }
                 row(ui, &t("Power house"), |ui| {
                     egui::ComboBox::from_id_salt("dam_house").selected_text(t(h.house.name())).show_ui(ui, |ui| {
                         for k in dz_core::hydro_dam::PowerHouse::ALL {
