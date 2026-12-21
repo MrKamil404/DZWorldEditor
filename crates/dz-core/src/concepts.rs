@@ -34,7 +34,7 @@ const CONCEPTS: &[Concept] = &[
     c(&["fallen", "powalon", "zwalon", "umgestürzt", "поваленн"], &["fallen"]),
     c(&["pine", "sosn", "kiefer", "сосн"], &["pinus"]),
     c(&["spruce", "świerk", "fichte", "ель", "ели", "ёлк"], &["picea"]),
-    c(&["fir", "jodł", "tanne", "пихт"], &["abies"]),
+    c(&["fir", "jodł", "tanne", "пихт"], &["abiesalba", "abies_alba", "\\t_abies", "\\b_abies"]),
     c(&["birch", "brzoz", "birke", "берёз"], &["betula"]),
     c(&["oak", "dąb", "dęby", "dębu", "eiche", "дуб"], &["quercus"]),
     c(&["beech", "buk", "buche", "бук"], &["fagus"]),
@@ -143,9 +143,92 @@ pub fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
 
+/// The words of [`CONCEPTS`] that tell only what kind of thing it is, not which: a name of a
+/// set of models takes them only when nothing tells more, and "building" never, as the file
+/// name of a building tells more.
+const GENERAL: [&str; 4] = ["tree", "bush", "dead", "building"];
+
+/// The English name of a concept, as a name of a set of models shows it.
+fn label(c: &Concept) -> &'static str {
+    match c.words[0] {
+        "dead" => "dead tree",
+        "fallen" => "fallen tree",
+        "fuel" => "fuel station",
+        w => w,
+    }
+}
+
+/// The names of the concepts in English, for the translations of [`ModelsName`].
+pub fn labels() -> impl Iterator<Item = &'static str> {
+    CONCEPTS.iter().map(label)
+}
+
+/// A name for a set of models, from what they are: see [`name_of`]. The words are English names
+/// of concepts ([`labels`]), to be shown in the language of the interface.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ModelsName {
+    One(&'static str),
+    Two(&'static str, &'static str),
+    /// Many kinds, this one the most.
+    Mix(&'static str),
+    /// Nothing known of: the file name of the model that comes the most, as words.
+    File(String),
+}
+
+/// A name for models (path or file name, weight) by what they are: the kinds that make up at
+/// least a sixth of them by weight, the most first, one or two by name and more as a mix of the
+/// first. Kinds in general (trees, bushes) count only when nothing tells more. `None` for no models.
+pub fn name_of(models: &[(String, f32)]) -> Option<ModelsName> {
+    let total: f32 = models.iter().map(|m| m.1.max(0.0)).sum();
+    if models.is_empty() || total <= 0.0 {
+        return None;
+    }
+    let paths: Vec<(String, f32)> = models.iter().map(|(m, w)| (m.to_lowercase().replace('/', "\\"), w.max(0.0))).collect();
+    let mut shares: Vec<(f32, usize)> = CONCEPTS.iter().enumerate().map(|(i, c)| {
+        let w: f32 = paths.iter().filter(|(p, _)| c.patterns.iter().any(|pat| found(pat, p))).map(|p| p.1).sum();
+        (w / total, i)
+    }).filter(|s| s.0 > 0.0).collect();
+    shares.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let pick = |general: bool| -> Vec<&'static str> {
+        shares.iter().filter(|(share, i)| *share >= 1.0 / 6.0 && GENERAL.contains(&CONCEPTS[*i].words[0]) == general).map(|(_, i)| label(&CONCEPTS[*i])).collect()
+    };
+    let mut kinds = pick(false);
+    if kinds.is_empty() {
+        kinds = pick(true);
+        kinds.retain(|k| *k != "building");
+    }
+    Some(match kinds.as_slice() {
+        [] => {
+            let top = paths.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or("", |p| file_name(&p.0));
+            let words = top.trim_end_matches(".p3d").replace('_', " ");
+            let mut chars = words.trim().chars();
+            ModelsName::File(chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default())
+        }
+        [one] => ModelsName::One(one),
+        [a, b] => ModelsName::Two(a, b),
+        [a, ..] => ModelsName::Mix(a),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_set_of_models_is_named_by_what_it_is() {
+        let m = |v: &[(&str, f32)]| v.iter().map(|(p, w)| (p.to_string(), *w)).collect::<Vec<_>>();
+        assert_eq!(name_of(&m(&[("t_PiceaAbies_3f", 60.0), ("t_BetulaPendula_2f", 30.0), ("b_x", 10.0)])), Some(ModelsName::Two("spruce", "birch")));
+        assert_eq!(name_of(&m(&[(r"dz\plants\tree\t_pinussylvestris_2f.p3d", 1.0)])), Some(ModelsName::One("pine")));
+        assert_eq!(name_of(&m(&[("t_piceaabies_1f", 1.0), ("t_betulapendula_1f", 1.0), ("t_quercusrobur_1f", 1.0), ("t_fagussylvatica_1f", 1.0)])).map(|n| matches!(n, ModelsName::Mix(_))), Some(true));
+        // Trees of no kind known are trees; things of no kind known are named by their file.
+        assert_eq!(name_of(&m(&[("t_unknownus_1f", 1.0)])), Some(ModelsName::One("tree")));
+        assert_eq!(name_of(&m(&[(r"dz\structures\misc\misc_odd_thing.p3d", 1.0)])), Some(ModelsName::File("Misc odd thing".into())));
+        assert_eq!(name_of(&[]), None);
+        // A spruce (Picea abies) is no fir (Abies alba).
+        assert!(!patterns("jodła").iter().any(|p| found(p, "t_piceaabies_3f.p3d")));
+        assert!(patterns("jodła").iter().any(|p| found(p, r"mod\plants\t_abiesalba_2f.p3d")));
+        assert!(labels().all(|l| !l.is_empty() && l == l.to_lowercase()));
+    }
 
     #[test]
     fn everyday_words_find_the_names_of_the_game() {

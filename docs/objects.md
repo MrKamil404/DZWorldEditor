@@ -47,7 +47,9 @@ scales them.
 
   All three are in the right-click menu of the view and in **All commands** (F1) too. What they make
   opens in the Details to be renamed and changed, and goes into the folder of the library open in
-  the Content Browser.
+  the Content Browser. The wand button after the name names it by what its models are, such as
+  *Spruce and birch* or *Fence*; it is next to the name of every object preset, forest preset and
+  prefab of the library.
 * **Rows of walls and fences**, a section of its own, lays copies of the selection end to end:
 
   ![A row of walls laid round a corner with the copy gizmo](screenshots/rows.jpg)

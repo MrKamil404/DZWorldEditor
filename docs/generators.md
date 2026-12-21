@@ -12,7 +12,8 @@ The Content Browser at the bottom holds:
   checkpoint*, *Military outpost*, *Transformer station*) in **Built-in > Prefabs**.
 * **Library**: your own generators, presets, prefabs and biomes, in folders. Presets and prefabs
   can be made from objects selected on the map: **Create preset**, **Create forest preset** and
-  **Create prefab** in the Select tool (see [Objects](objects.md)).
+  **Create prefab** in the Select tool (see [Objects](objects.md)). The wand button after the name
+  of a preset or a prefab in the Details names it by what its models are.
   To share them, right-click an item (or a folder, or the Library) and choose **Export to a file**.
   This makes a `.dzwelib` file. **Import from a file** adds the contents of such a file as new items,
   next to what you already have. A generator takes the object presets it uses along with it.
