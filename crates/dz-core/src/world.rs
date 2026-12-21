@@ -16,6 +16,11 @@ fn default_true() -> bool {
     true
 }
 
+/// A new id for [`WorldMeta::project_id`].
+pub fn new_project_id() -> String {
+    format!("{:016x}", crate::library::new_id())
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct WorldMeta {
     /// Display name.
@@ -69,6 +74,10 @@ pub struct WorldMeta {
     /// (see `satmod::bake_skipped`): wrecks, rubbish, fences.
     #[serde(default)]
     pub bake_skip: Vec<String>,
+    /// Tells this project apart from others that build the same map (`map_id`), so that one does
+    /// not delete the generated models another uses. Made when a project has none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub project_id: String,
     /// Model paths, or parts of them, that the generator "Snow on buildings" puts no snow on
     /// (see [`model_listed`]). They still keep snow off what is under them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -286,13 +295,19 @@ impl WorldMeta {
         let map_id = if map_id.is_empty() { "NewMap".to_string() } else { map_id };
         let side = size as f32 * cell;
         Self {
-            max_tile_surfaces: 6, geo: None, game_map: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), snow_skip: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
+            max_tile_surfaces: 6, project_id: new_project_id(), geo: None, game_map: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), snow_skip: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
             sea_level: 0.0, easting: 200000.0, northing: 0.0, tile_px: 512, cells_per_tile: 8, tile_cells: 0,
             spawn: [side / 2.0, side / 2.0], latitude: 54.0, longitude: 23.0, write_underground_flag: true, config: MapConfig::default(),
         }
     }
     pub fn size_m(&self) -> f32 {
         self.terrain_size as f32 * self.terrain_cell
+    }
+    /// Gives the project an id when it has none: see `project_id`.
+    pub fn ensure_project_id(&mut self) {
+        if self.project_id.is_empty() {
+            self.project_id = new_project_id();
+        }
     }
     /// Land grid cells per side.
     pub fn land_size(&self) -> u32 {

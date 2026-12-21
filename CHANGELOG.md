@@ -36,6 +36,7 @@
 
 ### Fixed
 
+- **Projects that build the same map keep each other's water and caves.** Two projects with the same map ID share the folders of generated water (ponds, lakes, rivers) and underground models on the work drive. Running a generator in one used to delete the models of the other. Now each project deletes only the models it made and no longer uses, and a list in the folder (`owners.dzwe`) says which project uses which. Models made before this version are no longer deleted at all, as no project is noted for them.
 - **A search for firs no longer finds spruces.** `fir`, `jodła` or `Tanne` found the spruces too, as the Latin name of the spruce, *Picea abies*, holds *abies*, the Latin name of the firs.
 
 ## 0.9.2.1

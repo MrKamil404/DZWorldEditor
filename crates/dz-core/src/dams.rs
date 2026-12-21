@@ -375,6 +375,41 @@ mod tests {
     }
 
     #[test]
+    fn two_projects_of_one_map_keep_each_others_water() {
+        let dir = tempfile::tempdir().unwrap();
+        let line = vec![[140.0, 100.0], [260.0, 100.0]];
+        let water_files = || -> Vec<String> {
+            let mut v: Vec<String> = std::fs::read_dir(dir.path().join("damtest").join(crate::ponds::FOLDER)).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".p3d")).collect()).unwrap_or_default();
+            v.sort();
+            v
+        };
+        let mut make = |freeboard: f32| {
+            let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
+            w.base = valley();
+            let g = DamGen { freeboard, ..Default::default() };
+            let made = run(&mut w, Some(dir.path()), &line, &g, &g.shore, false).unwrap();
+            let water: Vec<_> = made.objects.into_iter().filter(|o| crate::objects::is_water_model(&w.objects.models[o.model as usize].path)).collect();
+            w.objects.insert_many(water, 1);
+            crate::ponds::sync_folder(&w, dir.path()).unwrap();
+            w
+        };
+        let a = make(1.5);
+        let mut b = make(3.0);
+        assert_ne!(a.meta.project_id, b.meta.project_id);
+        // Each keeps the other's water.
+        assert_eq!(water_files().len(), 2);
+        crate::ponds::sync_folder(&a, dir.path()).unwrap();
+        assert_eq!(water_files().len(), 2);
+        // B without its dam takes only its own water away.
+        let ids: Vec<u32> = b.objects.iter().map(|(i, _)| i).collect();
+        b.objects.remove_many(&ids);
+        crate::ponds::sync_folder(&b, dir.path()).unwrap();
+        let left = water_files();
+        assert_eq!(left.len(), 1);
+        assert!(a.objects.iter().any(|(_, o)| a.objects.model_path(o).ends_with(&left[0])));
+    }
+
+    #[test]
     fn the_outline_goes_round_the_cells_anticlockwise() {
         let mut cells = vec![false; 25];
         for j in 1..4 {

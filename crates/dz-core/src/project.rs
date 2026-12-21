@@ -446,7 +446,9 @@ pub fn load_options(dir: &Path, opts: LoadOptions) -> Result<World> {
     };
     let objects = ObjectStore::from_bytes(&std::fs::read(dir.join("objects.dzob")).context("objects.dzob")?)?;
     let modifiers = crate::apart::join(file.modifiers, file.terrain_stamps);
-    let mut w = World::from_parts(file.meta, base, mask, file.layers, satellite, objects, modifiers);
+    let mut meta = file.meta;
+    meta.ensure_project_id();
+    let mut w = World::from_parts(meta, base, mask, file.layers, satellite, objects, modifiers);
     if opts.mod_layers {
         let (mask_mods, sat) = load_mod_layers(dir)?;
         w.mask_mods = mask_mods;

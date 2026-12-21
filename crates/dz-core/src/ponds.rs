@@ -709,8 +709,9 @@ pub fn generate(
     Ok(out)
 }
 
-/// Ensures `P:\<map_id>\generated_ponds\` matches the ponds currently in `w`: removes unused
-/// `.p3d` files, recreates any missing `.p3d` files from pond generators, and updates `config.cpp`.
+/// Ensures `P:\<map_id>\generated_ponds\` matches the ponds currently in `w`: recreates any
+/// missing `.p3d` files from pond generators, removes those it no longer uses (but not those another
+/// project of the same map uses, see [`crate::fsutil::prune_shared`]), and updates `config.cpp`.
 pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
     let dir = root.join(&w.meta.map_id).join(FOLDER);
     let used: HashSet<String> = w
@@ -721,14 +722,12 @@ pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
         .filter_map(|p| p.rsplit(['\\', '/']).next().map(|n| n.to_ascii_lowercase()))
         .collect();
 
-    if used.is_empty() {
-        if dir.is_dir() {
-            let _ = std::fs::remove_dir_all(&dir);
-        }
+    if used.is_empty() && !dir.is_dir() {
         return Ok(());
     }
-
-    std::fs::create_dir_all(&dir)?;
+    if !used.is_empty() {
+        std::fs::create_dir_all(&dir)?;
+    }
 
     // Recreate any missing `.p3d` files referenced by active pond generators (e.g. after moving a project).
     for g in &w.generators {
@@ -771,14 +770,11 @@ pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
         crate::rivers::restore(&dir, &g.courses, &used)?;
     }
 
-    // Prune orphaned `.p3d` files.
-    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-        if name.ends_with(".p3d") && !used.contains(&name) {
-            let _ = std::fs::remove_file(e.path());
-        }
+    // Models this project no longer uses, unless another project of the map does.
+    if !crate::fsutil::prune_shared(&dir, &w.meta.project_id, &used, |n| n.ends_with(".p3d"))? {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Ok(());
     }
-
     crate::fsutil::atomic_write(&dir.join("config.cpp"), config_cpp(&w.meta.map_id).as_bytes())?;
     Ok(())
 }
