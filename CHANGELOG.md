@@ -24,14 +24,18 @@
 - **Presets from the selection.** Next to **Create prefab**, the Select tool has **Create preset** and **Create forest preset**, also in the right-click menu of the view and in All commands (F1).
   - **Create preset** makes an object preset from the models of the selected objects: each model weighs as much as it comes (in percent), the sizes are those of the objects, it turns them at random unless they all face one way, and it aligns them to the slope when they lean with it.
   - **Create forest preset** makes a forest preset from the selected trees and bushes, as densely as they stand. Select a piece of forest you like and paint the same forest elsewhere with the Forest tool.
+  - **A name from the models.** The wand button after the name of an object preset, a forest preset or a prefab names it by what its models are, such as "Spruce and birch" or "Fence", in the language of the interface.
 
-  What they make opens in the Details and goes into the library folder open in the Content Browser.
-  - **A name from the models.** The wand button after the name of an object preset, a forest preset or a prefab names it by what its models are, such as "Spruce and birch" or "Fence", in the language of the interface. See [Select](docs/objects.md#select).
+  What they make opens in the Details and goes into the library folder open in the Content Browser. See [Select](docs/objects.md#select).
 - **A page for All commands.** Everything the list can do, with the keys and what each command does, is in [All commands (F1)](docs/commands.md).
 
 ### Changed
 
 - **A random part** in **Change together** is now called **A part**, as it can also take every N-th object.
+
+### Fixed
+
+- **A search for firs no longer finds spruces.** `fir`, `jodła` or `Tanne` found the spruces too, as the Latin name of the spruce, *Picea abies*, holds *abies*, the Latin name of the firs.
 
 ## 0.9.2.1
 
