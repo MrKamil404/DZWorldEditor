@@ -82,6 +82,8 @@ pub struct Output {
     /// The ponds and lakes, whose water models are among `objects`, and the terrain modifier
     /// that digs their basins.
     pub ponds: Vec<MapShape>,
+    /// The same ponds with the look of their water, to keep with the generator.
+    pub kept_ponds: Vec<crate::ponds::KeptPond>,
     pub pond_modifier: Option<crate::world::TerrainModifier>,
     /// The streams and rivers, whose water models are among `objects`, and the bed under them.
     pub rivers: Vec<crate::rivers::Course>,
@@ -547,6 +549,7 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             out.objects.extend(gen::pond_objects(w, input.work_drive.as_deref(), &shapes, &super::ponds::pond_gen(&g.ponds, style))?);
         }
         out.ponds = ponds.iter().map(|p| p.shape.clone()).collect();
+        out.kept_ponds = ponds.iter().map(|p| crate::ponds::KeptPond { points: p.shape.points.clone(), style: p.style }).collect();
         if g.ponds.dig {
             out.pond_modifier = gen::pond_modifier(&w.base, 0, "", &out.ponds, &super::ponds::pond_gen(&g.ponds, Default::default()));
         }

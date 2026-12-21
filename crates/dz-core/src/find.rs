@@ -605,7 +605,7 @@ mod tests {
         let objects = crate::library::built_in_objects();
         let prefabs = crate::library::built_in_prefabs();
         let fence = crate::library::FenceGen { model: r"dz\structures\walls\wall_tin_5.p3d".into(), ..Default::default() };
-        let placed = vec![crate::library::GeneratorInstance { id: 1, name: "Płot przy drodze".into(), kind: crate::library::GeneratorKind::Fence(fence), target: crate::library::GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, reservoirs: Vec::new() }];
+        let placed = vec![crate::library::GeneratorInstance { id: 1, name: "Płot przy drodze".into(), kind: crate::library::GeneratorKind::Fence(fence), target: crate::library::GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() }];
         let shown = |n: &str| if n == "Forest camp" { "Obóz w lesie".to_string() } else { n.to_string() };
         let places = Places { built_in_generators: &gens, built_in_objects: &objects, built_in_prefabs: &prefabs, map_generators: &placed, shown: Some(&shown), ..Default::default() };
         let fits = |text: &str, path: &str| TextFilter::new(text).scope.test(&places).fits(path, false);
@@ -701,7 +701,7 @@ mod tests {
         assert_eq!(look(&w, ObjectQuery { scale: Some([1.5, 3.0]), ..Default::default() }), vec![ids[0]]);
         assert_eq!(look(&w, ObjectQuery { tilt: Some([20.0, 90.0]), ..Default::default() }), vec![ids[1]]);
         assert_eq!(look(&w, ObjectQuery { over_ground: Some([0.5, 100.0]), ..Default::default() }), vec![ids[2]]);
-        w.generators.push(crate::library::GeneratorInstance { id: 1, name: String::new(), kind: crate::library::GeneratorKind::Forest(Default::default()), target: crate::library::GenTarget::Map, objects: vec![ids[3]], modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, reservoirs: Vec::new() });
+        w.generators.push(crate::library::GeneratorInstance { id: 1, name: String::new(), kind: crate::library::GeneratorKind::Forest(Default::default()), target: crate::library::GenTarget::Map, objects: vec![ids[3]], modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() });
         assert_eq!(look(&w, ObjectQuery { placed_by: PlacedBy::Generator, ..Default::default() }), vec![ids[3]]);
         assert_eq!(look(&w, ObjectQuery { placed_by: PlacedBy::Hand, ..Default::default() }), ids[..3].to_vec());
         // What tools may not touch is not found.

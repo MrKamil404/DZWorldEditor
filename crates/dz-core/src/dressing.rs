@@ -706,7 +706,7 @@ mod tests {
         assert!(outer.iter().all(|o| (50.0..=150.0).contains(&o.x) && (100.0..=400.0).contains(&o.z)), "only inside the zone");
         // A zone inside it adds its damage where the first has nothing.
         let ids: Vec<u32> = outer.iter().map(|o| w.objects.insert(*o)).collect();
-        w.generators = vec![GeneratorInstance { id: 1, name: "town".into(), kind: GeneratorKind::Wrecks(g.clone()), target: zone(0), objects: ids, modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, reservoirs: Vec::new() }];
+        w.generators = vec![GeneratorInstance { id: 1, name: "town".into(), kind: GeneratorKind::Wrecks(g.clone()), target: zone(0), objects: ids, modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() }];
         let work = road_work(&w, 2, &zone(1), g.follow);
         assert_eq!(work.taken.len(), outer.len());
         let inner = wreck_objects(&mut w, &db, &WreckGen { seed: 9, ..g.clone() }, &work, &Job::default()).unwrap();

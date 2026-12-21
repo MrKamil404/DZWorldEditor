@@ -696,7 +696,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("GenCompat", 64, 8.0), 10.0);
         let mk = |id, name: &str, kind| GeneratorInstance {
-            id, name: name.into(), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, reservoirs: Vec::new(),
+            id, name: name.into(), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(),
         };
         w.generators = vec![
             mk(1, "Fields", GeneratorKind::Fields(Default::default())),
@@ -721,7 +721,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("Newer", 64, 8.0), 10.0);
         let mk = |id, kind| GeneratorInstance {
-            id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, reservoirs: Vec::new(),
+            id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(),
         };
         let bends = || GeneratorKind::BendLine(Default::default());
         w.generators = vec![
@@ -732,7 +732,7 @@ mod tests {
             mk(5, GeneratorKind::Coast(Default::default())),
             GeneratorInstance { sat_modifier: Some(9), ..mk(6, GeneratorKind::Biomes(Default::default())) },
             mk(7, GeneratorKind::Landform(Box::new(crate::landform::LandformGen { guide_layer: "Ridges".into(), climate_from: Some(6), paint: Some(crate::landform::UpliftPaint::new(64)), ..Default::default() }))),
-            GeneratorInstance { reservoirs: vec![crate::world::PondArea { points: vec![[0.0, 0.0], [9.0, 0.0], [9.0, 9.0]], level: 12.5 }], ..mk(8, GeneratorKind::Dam(crate::dams::DamGen { freeboard: 2.0, ..Default::default() })) },
+            GeneratorInstance { ponds: vec![crate::ponds::KeptPond { points: vec![[0.0, 0.0], [9.0, 0.0], [9.0, 9.0]], style: crate::ponds::PondStyle::default() }], ..mk(8, GeneratorKind::Dam(crate::dams::DamGen { freeboard: 2.0, ..Default::default() })) },
         ];
         let ids = |g: &[GeneratorInstance]| g.iter().map(|g| g.id).collect::<Vec<_>>();
         save(&w, d.path(), SaveParts::ALL).unwrap();
@@ -754,7 +754,7 @@ mod tests {
         let back = load(d.path()).unwrap().generators;
         assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7, 8]);
         let GeneratorKind::Dam(dam) = &back[7].kind else { panic!("kind changed") };
-        assert!(dam.freeboard == 2.0 && back[7].reservoirs == w.generators[7].reservoirs);
+        assert!(dam.freeboard == 2.0 && back[7].ponds == w.generators[7].ponds);
         let (GeneratorKind::Biomes(a), GeneratorKind::Biomes(b)) = (&back[5].kind, &w.generators[5].kind) else { panic!("kind changed") };
         assert!(a == b && back[5].sat_modifier == Some(9));
         let (GeneratorKind::Landform(a), GeneratorKind::Landform(b)) = (&back[6].kind, &w.generators[6].kind) else { panic!("kind changed") };
@@ -883,7 +883,7 @@ mod tests {
             sat_modifier: None,
             removed: Vec::new(),
             holes: Vec::new(),
-            courses: Vec::new(), river_modifier: None, reservoirs: Vec::new(),
+            courses: Vec::new(), river_modifier: None, ponds: Vec::new(),
         });
 
         let proj_dir = d.path().join("proj");

@@ -2871,7 +2871,7 @@ fn add_kind(app: &mut App, kind: GeneratorKind, name: String, drop: Option<Dropp
         GeneratorKind::BendLine(g) => !g.model.is_empty() || g.preset.is_some(),
         _ => true,
     };
-    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new(), river_modifier: None, reservoirs: Vec::new() });
+    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() });
     doc.history.push(t("Add generator"), Change::Generators(before));
     app.selected_generator = Some(id);
     app.selected_modifier = None;
@@ -3263,6 +3263,7 @@ pub fn run_generator(app: &mut App, id: u64) {
             // The ground of a map of the game stays as the game has it.
             let locked = app.ground_locked();
             let shore = g.shore.resolved(&presets);
+            let style = g.style;
             app.spawn(label, move |_| {
                 let made = dz_core::dams::run(&mut lite, Some(&root), &line, &g, &shore, !locked).map_err(|e| match e.downcast_ref::<dz_core::dams::DamError>() {
                     Some(d) => anyhow::anyhow!("{}", dam_error(*d)),
@@ -3279,7 +3280,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                         None => clear_modifier(a, id),
                     }
                     if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) {
-                        g.reservoirs = vec![r.area];
+                        g.ponds = vec![dz_core::ponds::KeptPond { points: r.area.points, style }];
                     }
                     if let Some(d) = &a.doc {
                         let root = a.settings.tools.work_drive.clone();

@@ -1179,7 +1179,7 @@ mod tests {
         let c = course(&w.base, &line(), &g).unwrap();
         w.modifiers.push(bed_modifier(&c, &g, 7, "Biomes"));
         w.modifiers.push(TerrainModifier { id: 8, name: "Biomes".into(), ..w.modifiers[0].clone() });
-        let mut inst = crate::library::GeneratorInstance { id: 1, name: "Biomes".into(), kind: crate::library::GeneratorKind::River(g), target: crate::library::GenTarget::Map, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new(), river_modifier: Some(8), reservoirs: Vec::new() };
+        let mut inst = crate::library::GeneratorInstance { id: 1, name: "Biomes".into(), kind: crate::library::GeneratorKind::River(g), target: crate::library::GenTarget::Map, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new(), river_modifier: Some(8), ponds: Vec::new() };
         w.generators.push(inst.clone());
         assert_eq!(w.lost_bed("Biomes"), Some(7));
         assert_eq!(w.lost_bed("Other"), None);

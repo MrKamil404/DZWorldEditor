@@ -410,6 +410,39 @@ mod tests {
     }
 
     #[test]
+    fn kept_ponds_come_back_when_their_files_are_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
+        w.base = valley();
+        let g = DamGen::default();
+        let made = run(&mut w, Some(dir.path()), &[[140.0, 100.0], [260.0, 100.0]], &g, &g.shore, false).unwrap();
+        let ids: Vec<u32> = w.objects.insert_many(made.objects, 1).into_iter().map(|(i, _)| i).collect();
+        let folder = dir.path().join("damtest").join(crate::ponds::FOLDER);
+        let file = std::fs::read_dir(&folder).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "p3d")).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        // Without the outline kept, nothing can make it again.
+        crate::ponds::sync_folder(&w, dir.path()).unwrap();
+        assert!(!file.is_file());
+        w.generators.push(crate::library::GeneratorInstance {
+            id: 1,
+            name: "Biomes".into(),
+            kind: crate::library::GeneratorKind::Dam(g.clone()),
+            target: crate::library::GenTarget::Map,
+            objects: ids,
+            modifier: None,
+            removed: Vec::new(),
+            mask_modifier: None,
+            sat_modifier: None,
+            holes: Vec::new(),
+            courses: Vec::new(),
+            river_modifier: None,
+            ponds: vec![crate::ponds::KeptPond { points: made.reservoir.area.points.clone(), style: g.style }],
+        });
+        crate::ponds::sync_folder(&w, dir.path()).unwrap();
+        assert!(file.is_file());
+    }
+
+    #[test]
     fn the_outline_goes_round_the_cells_anticlockwise() {
         let mut cells = vec![false; 25];
         for j in 1..4 {

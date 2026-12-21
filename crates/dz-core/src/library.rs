@@ -2565,9 +2565,10 @@ pub struct GeneratorInstance {
     /// something else (the ponds of the Biomes generator).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub river_modifier: Option<u64>,
-    /// The water a dam holds back, so its model files can be made again where they are missing.
+    /// The ponds and lakes the generator made (the water a dam holds back, the ponds of biomes),
+    /// so their model files can be made again where they are missing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reservoirs: Vec<crate::world::PondArea>,
+    pub ponds: Vec<crate::ponds::KeptPond>,
 }
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);

@@ -64,6 +64,15 @@ impl Default for WaterLook {
     }
 }
 
+/// A pond or lake a generator made, kept with the generator so that [`sync_folder`] can make its
+/// model file again when it is missing (the file is named after its outline and style).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct KeptPond {
+    pub points: Vec<[f32; 2]>,
+    #[serde(default)]
+    pub style: PondStyle,
+}
+
 /// Water appearance chosen from the vanilla DayZ maps.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum PondStyle {
@@ -751,14 +760,13 @@ pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
         }
     }
 
-    // Dams keep the water they hold back, so its models are made again too.
+    // Dams and biomes keep the ponds they made, so their models are made again too.
     for g in &w.generators {
-        let crate::library::GeneratorKind::Dam(d) = &g.kind else { continue };
-        for area in &g.reservoirs {
-            let fname = pond_filename(&area.points, d.style);
+        for p in &g.ponds {
+            let fname = pond_filename(&p.points, p.style);
             let file = dir.join(&fname);
             if used.contains(&fname.to_ascii_lowercase()) && !file.is_file() {
-                if let Some((model, _)) = build_model(&area.points, d.style) {
+                if let Some((model, _)) = build_model(&p.points, p.style) {
                     crate::fsutil::atomic_write(&file, &model.write())?;
                 }
             }
