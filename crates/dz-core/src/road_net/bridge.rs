@@ -53,15 +53,15 @@ pub struct Kind {
     pub span: f32,
     bare: bool,
     /// Thickness of the deck and of the beams under it, m.
-    slab: f64,
-    under: f64,
+    pub(super) slab: f64,
+    pub(super) under: f64,
 }
 
 pub const KINDS: &[Kind] = &[
     Kind { id: "beams", name: "Beams", material: "concrete", rail: "wall", span: 18.0, bare: false, slab: 0.3, under: 0.8 },
     Kind { id: "arches", name: "Arches", material: "stone", rail: "wall", span: 12.0, bare: false, slab: 0.55, under: 0.0 },
     Kind { id: "girders", name: "Steel girders", material: "steel_bridge", rail: "bars", span: 24.0, bare: false, slab: 0.25, under: 1.0 },
-    Kind { id: "truss", name: "Steel truss", material: "steel_bridge", rail: "bars", span: 32.0, bare: false, slab: 0.25, under: 0.45 },
+    Kind { id: "truss", name: "Steel truss", material: "steel_bridge", rail: "bars", span: 32.0, bare: false, slab: 0.25, under: 0.72 },
     Kind { id: "timber", name: "Wooden", material: "timber", rail: "planks", span: 7.0, bare: true, slab: 0.12, under: 0.35 },
 ];
 
@@ -129,33 +129,35 @@ fn line_at(line: &[P], x: f64) -> f64 {
 }
 
 /// Everything the parts of one bridge need.
-struct Site<'a> {
-    run: &'a Run,
-    lay: &'a Layout,
-    ground: &'a Ground,
-    kind: &'static Kind,
-    main: Skin,
+pub(super) struct Site<'a> {
+    pub(super) run: &'a Run,
+    pub(super) lay: &'a Layout,
+    pub(super) ground: &'a Ground,
+    pub(super) kind: &'static Kind,
+    pub(super) main: Skin,
     /// The concrete of slabs and piers of steel bridges.
-    plain: Skin,
-    half: f64,
+    pub(super) plain: Skin,
+    pub(super) half: f64,
     /// Where the solid ends stop and the piers begin.
-    open: (f64, f64),
+    pub(super) open: (f64, f64),
+    /// Whether any part of this bridge carries a railway track (affects overhead truss clearance).
+    pub(super) has_rail: bool,
 }
 
 impl Site<'_> {
-    fn point(&self, t: f64, d: f64) -> P {
+    pub(super) fn point(&self, t: f64, d: f64) -> P {
         self.run.beside(self.lay, t, d)
     }
-    fn deck(&self, t: f64, d: f64) -> V {
+    pub(super) fn deck(&self, t: f64, d: f64) -> V {
         up(self.point(t, d), self.run.floor(self.lay, self.ground, t, d))
     }
     /// The lowest ground across the deck at `t`.
-    fn low(&self, t: f64) -> f64 {
+    pub(super) fn low(&self, t: f64) -> f64 {
         (-2..=2).map(|i| self.ground.height(self.point(t, self.half * i as f64 * 0.5))).fold(f64::MAX, f64::min)
     }
     /// The four corners of a block across the deck from `t0` to `t1`, between the distances
     /// `d0` and `d1` from its middle, with its bottom and top given by `t`.
-    fn block(&self, (t0, t1): (f64, f64), (d0, d1): (f64, f64), low: impl Fn(f64) -> f64, high: impl Fn(f64) -> f64) -> [V; 8] {
+    pub(super) fn block(&self, (t0, t1): (f64, f64), (d0, d1): (f64, f64), low: impl Fn(f64) -> f64, high: impl Fn(f64) -> f64) -> [V; 8] {
         let c = [(t0, d0), (t1, d0), (t1, d1), (t0, d1)];
         let at = |(t, d): (f64, f64), y: f64| up(self.point(t, d), y);
         [at(c[0], low(t0)), at(c[1], low(t1)), at(c[2], low(t1)), at(c[3], low(t0)), at(c[0], high(t0)), at(c[1], high(t1)), at(c[2], high(t1)), at(c[3], high(t0))]
@@ -361,8 +363,10 @@ fn model(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textu
     let fallback = RoadStyle::builtin("asf2");
     let walk = b.walk.max(0.0) as f64;
     let half = run.parts.iter().map(|p| lay.edges[p.shape].half).fold(0.0, f64::max) + walk;
-    let depth = kind.slab + kind.under;
-    let mut site = Site { run, lay, ground, kind, main, plain, half, open: (0.0, 0.0) };
+    let has_rail = run.parts.iter().any(|p| net.edge(lay.edges[p.shape].edge).is_some_and(|e| super::rail::is_rail(&e.family)));
+    let under = if kind.id == "truss" { super::truss::floor_depth(kind.under, half) } else { kind.under };
+    let depth = kind.slab + under;
+    let mut site = Site { run, lay, ground, kind, main, plain, half, open: (0.0, 0.0), has_rail };
 
     // Where the deck is high enough to stand on piers, from both ends.
     let solid = b.solid.max(0.2) as f64;
@@ -421,17 +425,20 @@ fn model(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, textu
     }
     let rail = if b.rail.is_empty() { kind.rail } else { &b.rail };
     railing(&mut out, &site, rail, planks);
-    ends(&mut out, &site);
     match kind.id {
-        "arches" => arches(&mut out, &site, &supports),
-        "truss" => {
-            beams(&mut out, &site, &supports);
-            truss(&mut out, &site, &supports);
+        "arches" => {
+            ends(&mut out, &site);
+            arches(&mut out, &site, &supports);
         }
-        _ => beams(&mut out, &site, &supports),
-    }
-    if kind.id != "arches" {
-        piers(&mut out, &site, &supports);
+        "truss" => {
+            let skins = super::truss::Skins::new(&mut out, main, plain);
+            super::truss::build(&mut out, &site, &supports, rail, &skins);
+        }
+        _ => {
+            ends(&mut out, &site);
+            beams(&mut out, &site, &supports);
+            piers(&mut out, &site, &supports);
+        }
     }
     out.pieces("road", &map)
 }
@@ -465,7 +472,7 @@ fn deck(out: &mut Builder, s: &Site, rows: &[Row]) {
     let line = |d: f64, over: f64| -> Vec<V> { rows.iter().map(|r| v_add(s.deck(r.t, d * r.whole), [0.0, over, 0.0])).collect() };
     for side in [1.0, -1.0] {
         let outwards = |k: usize| { let l = rows[k].left; [side * l[0], 0.0, side * l[1]] };
-        if s.kind.id != "arches" {
+        if !matches!(s.kind.id, "arches" | "truss") {
             out.band(s.plain, &ts, &line(side, KERB), &line(side, -slab), 0.0, slab + KERB, outwards, false);
         }
     }
@@ -489,8 +496,12 @@ fn deck(out: &mut Builder, s: &Site, rows: &[Row]) {
 /// The railings on both sides, over the whole bridge.
 fn railing(out: &mut Builder, s: &Site, rail: &str, planks: Skin) {
     let length = s.run.length;
-    // The trusses are the railing between them.
-    let ranges = if s.kind.id == "truss" { vec![(0.0, s.open.0), (s.open.1, length)] } else { vec![(0.0, length)] };
+    // The trusses are the railing between them; trim approach railings into the anchor pilasters.
+    let ranges = if s.kind.id == "truss" {
+        vec![(0.0, (s.open.0 - 0.14).max(0.0)), ((s.open.1 + 0.14).min(length), length)]
+    } else {
+        vec![(0.0, length)]
+    };
     for (side, (from, to)) in [1.0, -1.0].into_iter().flat_map(|s| ranges.iter().map(move |r| (s, *r))) {
         if to - from < 0.5 {
             continue;
@@ -639,27 +650,6 @@ fn beams(out: &mut Builder, s: &Site, supports: &[f64]) {
                 out.beam(t, s.main, v_add(top(t, -0.72 * s.half), [0.0, -under * 0.5, 0.0]), v_add(top(t, 0.72 * s.half), [0.0, -under * 0.5, 0.0]), 0.1, 0.25, true);
             }
         }
-        "truss" => {
-            // Heavy main cross-beams directly over every pier/abutment so piers always carry the
-            // deck cleanly with zero gap, plus evenly spaced floor cross-beams between supports.
-            for w in supports.windows(2) {
-                for (i, t) in steps(w[0], w[1], 4.0).into_iter().enumerate() {
-                    if i == 0 && w[0] > a + 0.05 {
-                        continue;
-                    }
-                    let at_pier = supports.iter().any(|&sp| (sp - t).abs() < 0.05);
-                    let w_beam = if at_pier { 0.38 } else { 0.22 };
-                    let p = |d: f64| v_add(top(t, d), [0.0, -under * 0.5, 0.0]);
-                    out.beam(t, s.main, p(-s.half), p(s.half), w_beam, under, false);
-                }
-            }
-            for d in [-0.4, 0.0, 0.4].map(|k| k * s.half) {
-                for k in ts.windows(2) {
-                    let p = |t: f64| v_add(top(t, d), [0.0, -0.14, 0.0]);
-                    out.beam((k[0] + k[1]) * 0.5, s.main, p(k[0]), p(k[1]), 0.16, 0.28, true);
-                }
-            }
-        }
         _ => {
             let timber = s.kind.id == "timber";
             let (w, ds): (f64, &[f64]) = if timber { (0.3, &[-0.85, -0.45, 0.0, 0.45, 0.85]) } else { (0.55, &[-0.68, 0.0, 0.68]) };
@@ -708,8 +698,8 @@ fn piers(out: &mut Builder, s: &Site, supports: &[f64]) {
         // Stepped corbel collar transitioning from the pier shaft into the bearing cap.
         let collar = s.block((t - 0.50, t + 0.50), (-s.half * 0.78, s.half * 0.78), |_| top - 0.92, |_| top - 0.56);
         out.solid(t, s.plain, &collar, 0b11, true);
-        // Individual steel bearing pads under girders/trusses.
-        let pads: &[f64] = if s.kind.id == "truss" { &[-0.86, 0.86] } else { &[-0.70, 0.0, 0.70] };
+        // Individual steel bearing pads under girders.
+        let pads: &[f64] = &[-0.70, 0.0, 0.70];
         for &k_d in pads {
             let d = k_d * s.half;
             let pad = s.block((t - 0.30, t + 0.30), (d - 0.34, d + 0.34), |_| top - 0.02, |x| s.run.level(x) - depth + 0.08);
@@ -723,46 +713,6 @@ fn piers(out: &mut Builder, s: &Site, supports: &[f64]) {
         if plinth_top > foot + 0.3 {
             let plinth = s.block((t - 0.56, t + 0.56), (-s.half * 0.74, s.half * 0.74), |_| foot, |_| plinth_top);
             out.solid(t, s.plain, &plinth, 1, true);
-        }
-    }
-}
-
-/// Steel trusses over both edges of the deck, span by span, and the posts they end in.
-fn truss(out: &mut Builder, s: &Site, supports: &[f64]) {
-    const TALL: f64 = 2.6;
-    for w in supports.windows(2) {
-        let n = (((w[1] - w[0]) / 3.2).round().max(2.0) as usize).next_multiple_of(2);
-        if w[1] - w[0] < 3.0 {
-            continue;
-        }
-        let at = |k: usize| w[0] + (w[1] - w[0]) * k as f64 / n as f64;
-        for side in [1.0, -1.0] {
-            let d = side * (s.half - 0.16);
-            let low = |k: usize| v_add(s.deck(at(k), d), [0.0, KERB + 0.1, 0.0]);
-            let high = |k: usize| v_add(s.deck(at(k), d), [0.0, KERB + TALL, 0.0]);
-            let ts: Vec<f64> = (0..=n).map(at).collect();
-            // One member up from the end, along the top and down again, mitred at its corners;
-            // the one along the bottom is a little wider, so their sides are not in one plane.
-            let frame: Vec<V> = (0..=n).map(|k| if k == 0 || k == n { low(k) } else { high(k) }).collect();
-            out.chain(&ts, s.main, &frame, 0.26, 0.26);
-            out.chain(&ts, s.main, &(0..=n).map(low).collect::<Vec<_>>(), 0.29, 0.29);
-            for k in 0..n {
-                let mid = (at(k) + at(k + 1)) * 0.5;
-                // Sloping members between them, to and fro.
-                if k > 0 && k + 1 < n {
-                    let (a, z) = if k % 2 == 0 { (low(k), high(k + 1)) } else { (high(k), low(k + 1)) };
-                    out.beam(mid, s.main, a, z, 0.18, 0.18, false);
-                }
-                if k > 0 {
-                    out.beam(at(k), s.main, low(k), high(k), 0.14, 0.14, true);
-                }
-                let y = |p: V, o: f64| v_add(p, [0.0, o, 0.0]);
-                let l = left(s.run.at(s.lay, mid).1);
-                let o = |p: V, e: f64| v_add(p, [l[0] * e, 0.0, l[1] * e]);
-                let (p, q) = (low(k), low(k + 1));
-                // Solid as a wall to the height of a railing.
-                out.hull(mid, [o(p, -0.13), o(q, -0.13), o(q, 0.13), o(p, 0.13), o(y(p, 1.2), -0.13), o(y(q, 1.2), -0.13), o(y(q, 1.2), 0.13), o(y(p, 1.2), 0.13)]);
-            }
         }
     }
 }
