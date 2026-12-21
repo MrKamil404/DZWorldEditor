@@ -330,6 +330,14 @@ Some generators with their settings in the Details, as they stand on a real map:
   * The water is a lake of the **Ponds and lakes** generator, with the same **Water style** and
     **Bed and shore**, so it reaches the game on Build in the same way. The status bar says how
     high it stands and how much it covers.
+  * **Floodgate where the river goes through** puts the floodgate piece of the game in the top of
+    the dam, facing the water, where a river crosses the line (or else at the lowest point of the
+    valley). When the dam is higher than the piece, plain dam pieces stand under it down to the
+    ground.
+  * A river of the **River** or **Biomes** generator that runs into the dam ends in its water and
+    starts again at the foot of the dam, below the floodgate. Its bed is not cut under the water
+    or through the dam. Rivers drawn before the dam are made again when the dam is made; Biomes
+    asks you to run it again.
   * The generator stops and says why when the ground behind the dam is above its water, when the
     water would run off the edge of the map, or when it would cover more than **Most water ha**.
   * On a map of the game the ground and the mask stay as they are: only the water, stones and

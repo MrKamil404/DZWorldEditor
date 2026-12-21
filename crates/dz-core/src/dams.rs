@@ -16,7 +16,11 @@
 //! So the generator raises an earth dam with the line modifier of roads (a flat crest and sloped
 //! faces), fills the valley behind it with water up to a little under the crest, and makes that
 //! water with the meshes and shore of the Pond generator, so it reaches the game in the same
-//! `generated_ponds` PBO on Build.
+//! `generated_ponds` PBO on Build. Where a river crosses the line (or else at the lowest point
+//! of the valley) the floodgate piece stands in the crest as the outlet, turned to face the
+//! lake as in Chernarus, with plain pieces under it down to the ground when the dam is higher
+//! than one piece. A river of the River or Biomes generator ends in the reservoir and starts
+//! again at the foot of the dam ([`crate::rivers::through_dams`]).
 
 use crate::library::LineOptions;
 use crate::pond_shore::PondShore;
@@ -51,11 +55,20 @@ pub struct DamGen {
     /// The ground under the water and on its shore, and the stones and reeds along it.
     pub shore: PondShore,
     pub line: LineOptions,
+    /// Puts the floodgate of the game in the crest where the river goes through.
+    pub outlet: bool,
 }
+
+/// The floodgate piece of the game and the plain piece put under it.
+pub const FLOODGATE: &str = "dz\\structures\\industrial\\dams\\dam_concrete_20_floodgate.p3d";
+pub const DAM_PIECE: &str = "dz\\structures\\industrial\\dams\\dam_concrete_20.p3d";
+/// How far the walkway on top of those pieces is above their origin, and their height.
+const PIECE_TOP: f32 = 8.99;
+const PIECE_HEIGHT: f32 = 20.0;
 
 impl Default for DamGen {
     fn default() -> Self {
-        Self { fixed: false, crest: 0.0, freeboard: 1.5, crest_width: 6.0, slope: 26.0, flip: false, most_area: 500.0, style: PondStyle::default(), shore: PondShore::default(), line: LineOptions::default() }
+        Self { outlet: true, fixed: false, crest: 0.0, freeboard: 1.5, crest_width: 6.0, slope: 26.0, flip: false, most_area: 500.0, style: PondStyle::default(), shore: PondShore::default(), line: LineOptions::default() }
     }
 }
 
@@ -109,6 +122,110 @@ fn distance(line: &[[f32; 2]], p: [f32; 2]) -> f32 {
         let t = (((p[0] - s[0][0]) * dx + (p[1] - s[0][1]) * dz) / (dx * dx + dz * dz).max(1e-6)).clamp(0.0, 1.0);
         (s[0][0] + dx * t - p[0]).hypot(s[0][1] + dz * t - p[1])
     }).fold(f32::MAX, f32::min)
+}
+
+/// Where a dam of a generator stands and what it holds back, for the rivers that run into it.
+/// Taken from the whole world before a generator runs on a light copy of it, which has no
+/// generators.
+#[derive(Clone, Debug, Default)]
+pub struct Barrier {
+    line: Vec<[f32; 2]>,
+    lakes: Vec<Vec<[f32; 2]>>,
+    crest: f32,
+    half: f32,
+    /// Metres the foot of a face reaches out per metre of height.
+    run: f32,
+}
+
+impl Barrier {
+    /// The dams of `w`'s generators that hold water.
+    pub fn all(w: &crate::world::World) -> Vec<Barrier> {
+        let ground = w.ground();
+        w.generators.iter().filter_map(|gen| {
+            let crate::library::GeneratorKind::Dam(g) = &gen.kind else { return None };
+            if gen.ponds.is_empty() {
+                return None;
+            }
+            let shape = gen.target.shapes(w, crate::shapes::ShapeKind::Polyline).into_iter().next()?;
+            let line = crate::gen::prepare_line(&shape.points, &g.line);
+            (line.len() >= 2).then(|| Barrier::new(&ground, line, gen.ponds.iter().map(|p| p.points.clone()).collect(), g))
+        }).collect()
+    }
+
+    pub fn new(h: &Heightmap, line: Vec<[f32; 2]>, lakes: Vec<Vec<[f32; 2]>>, g: &DamGen) -> Self {
+        let crest = crest(h, &line, g);
+        Barrier { line, lakes, crest, half: g.crest_width * 0.5, run: 1.0 / g.slope.clamp(5.0, 80.0).to_radians().tan() }
+    }
+
+    pub fn in_lake(&self, p: [f32; 2]) -> bool {
+        self.lakes.iter().any(|l| crate::shapes::point_in_polygon(l, p[0], p[1]))
+    }
+
+    /// Whether `p` is in the water behind the dam or under its body.
+    pub fn holds(&self, h: &Heightmap, p: [f32; 2]) -> bool {
+        self.in_lake(p) || distance(&self.line, p) <= self.half + (self.crest - h.sample(p[0], p[1])).max(0.0) * self.run
+    }
+}
+
+/// The generators of `w` whose rivers run where a dam now stands or holds water, so they are
+/// made again to end in the reservoir and start below the dam.
+pub fn held_rivers(w: &crate::world::World) -> Vec<u64> {
+    let dams = Barrier::all(w);
+    let ground = w.ground();
+    w.generators.iter().filter(|g| !g.courses.is_empty() && crate::rivers::through_dams(&ground, g.courses.clone(), &dams) != g.courses).map(|g| g.id).collect()
+}
+
+/// Where the water goes through the dam: where a river crosses the line, or else the lowest
+/// point of the line; and the normal to the right of the line there.
+fn outlet_at(h: &Heightmap, line: &[[f32; 2]], courses: &[&crate::rivers::Course]) -> ([f32; 2], [f32; 2]) {
+    for c in courses {
+        for s in line.windows(2) {
+            for q in c.points.windows(2) {
+                if let Some((t, _)) = crate::rivers::intersect(s[0], s[1], q[0], q[1]) {
+                    let (dx, dz) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+                    let len = dx.hypot(dz).max(1e-3);
+                    return ([s[0][0] + dx * t, s[0][1] + dz * t], [dz / len, -dx / len]);
+                }
+            }
+        }
+    }
+    // A river already let through starts again at the foot of the dam: the outlet is across
+    // from where it starts.
+    let mut best: Option<(f32, [f32; 2], [f32; 2])> = None;
+    for c in courses {
+        let Some(&p) = c.points.first() else { continue };
+        for s in line.windows(2) {
+            let (dx, dz) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+            let l2 = (dx * dx + dz * dz).max(1e-6);
+            let t = (((p[0] - s[0][0]) * dx + (p[1] - s[0][1]) * dz) / l2).clamp(0.0, 1.0);
+            let q = [s[0][0] + dx * t, s[0][1] + dz * t];
+            let d = (q[0] - p[0]).hypot(q[1] - p[1]);
+            if d < 80.0 && best.is_none_or(|b| d < b.0) {
+                let len = l2.sqrt();
+                best = Some((d, q, [dz / len, -dx / len]));
+            }
+        }
+    }
+    best.map_or_else(|| bottom(h, line), |b| (b.1, b.2))
+}
+
+/// The floodgate in the crest at `at`, facing the lake (`toward`), and plain pieces under it
+/// down to the ground.
+fn outlet(w: &mut crate::world::World, at: [f32; 2], toward: [f32; 2], crest: f32) -> Vec<crate::objects::Obj> {
+    let yaw = toward[0].atan2(toward[1]).to_degrees();
+    let ground = w.base.sample(at[0], at[1]);
+    let mut out = Vec::new();
+    let mut origin = crest - PIECE_TOP;
+    let mut model = w.objects.intern(FLOODGATE);
+    loop {
+        out.push(crate::objects::Obj { x: at[0], z: at[1], elevation: origin, yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: crate::objects::FLAG_ABSOLUTE });
+        if origin - PIECE_HEIGHT * 0.5 <= ground + 0.5 || out.len() >= 8 {
+            break;
+        }
+        origin -= PIECE_HEIGHT;
+        model = w.objects.intern(DAM_PIECE);
+    }
+    out
 }
 
 /// Why a dam holds no water, for the editor to say in the language of the interface.
@@ -278,8 +395,9 @@ pub struct Made {
 /// Raises the dam along `line` and fills the valley behind it: the water is a pond of the Pond
 /// generator at the level of the reservoir, written under `root` like the generated ponds.
 /// `shore` is `g.shore` with its presets resolved; `ground` says whether the ground and mask
-/// may change (a map of the game keeps its own).
-pub fn run(w: &mut crate::world::World, root: Option<&std::path::Path>, line: &[[f32; 2]], g: &DamGen, shore: &PondShore, ground: bool) -> Result<Made> {
+/// may change (a map of the game keeps its own). `rivers` are the courses of the world's
+/// rivers, to put the outlet where one crosses the line.
+pub fn run(w: &mut crate::world::World, root: Option<&std::path::Path>, line: &[[f32; 2]], g: &DamGen, shore: &PondShore, ground: bool, rivers: &[crate::rivers::Course]) -> Result<Made> {
     let reservoir = reservoir(&w.base, line, g)?;
     let shape = crate::shapes::MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: crate::shapes::ShapeKind::Polygon, points: reservoir.area.points.clone(), attributes: Vec::new() };
     let pond = crate::library::PondGen { style: g.style, fixed: true, level: reservoir.area.level, offset: 0.0, modify_terrain: false, ..Default::default() };
@@ -287,6 +405,14 @@ pub fn run(w: &mut crate::world::World, root: Option<&std::path::Path>, line: &[
     let shore = PondShore { paint: shore.paint && ground, ..shore.clone() };
     let (mask, stones) = crate::pond_shore::make(w, &[(&shape, g.style)], &shore)?;
     objects.extend(stones);
+    if g.outlet {
+        let courses: Vec<&crate::rivers::Course> = rivers.iter().collect();
+        let (at, right) = outlet_at(&w.base, line, &courses);
+        let s = side(&w.base, line, g);
+        let toward = [right[0] * s, right[1] * s];
+        let gate = outlet(w, at, toward, reservoir.crest);
+        objects.extend(gate);
+    }
     let modifier = if ground { body(&w.base, 0, "", line, reservoir.crest, g) } else { None };
     Ok(Made { objects, modifier, mask: ground.then_some(mask), reservoir })
 }
@@ -363,14 +489,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let line = vec![[140.0, 100.0], [260.0, 100.0]];
         let g = DamGen::default();
-        let made = run(&mut w, Some(dir.path()), &line, &g, &g.shore, true).unwrap();
+        let made = run(&mut w, Some(dir.path()), &line, &g, &g.shore, true, &[]).unwrap();
         let water: Vec<_> = made.objects.iter().filter(|o| crate::objects::is_water_model(&w.objects.models[o.model as usize].path)).collect();
         assert_eq!(water.len(), 1);
         assert_eq!(water[0].elevation, 68.5);
         assert!(dir.path().join("damtest").join(crate::ponds::FOLDER).join("config.cpp").is_file());
         assert!(made.modifier.is_some() && made.mask.is_some());
         // On a map of the game the ground and mask stay as they are.
-        let kept = run(&mut w, Some(dir.path()), &line, &g, &g.shore, false).unwrap();
+        let kept = run(&mut w, Some(dir.path()), &line, &g, &g.shore, false, &[]).unwrap();
         assert!(kept.modifier.is_none() && kept.mask.is_none());
     }
 
@@ -387,7 +513,7 @@ mod tests {
             let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
             w.base = valley();
             let g = DamGen { freeboard, ..Default::default() };
-            let made = run(&mut w, Some(dir.path()), &line, &g, &g.shore, false).unwrap();
+            let made = run(&mut w, Some(dir.path()), &line, &g, &g.shore, false, &[]).unwrap();
             let water: Vec<_> = made.objects.into_iter().filter(|o| crate::objects::is_water_model(&w.objects.models[o.model as usize].path)).collect();
             w.objects.insert_many(water, 1);
             crate::ponds::sync_folder(&w, dir.path()).unwrap();
@@ -415,7 +541,7 @@ mod tests {
         let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
         w.base = valley();
         let g = DamGen::default();
-        let made = run(&mut w, Some(dir.path()), &[[140.0, 100.0], [260.0, 100.0]], &g, &g.shore, false).unwrap();
+        let made = run(&mut w, Some(dir.path()), &[[140.0, 100.0], [260.0, 100.0]], &g, &g.shore, false, &[]).unwrap();
         let ids: Vec<u32> = w.objects.insert_many(made.objects, 1).into_iter().map(|(i, _)| i).collect();
         let folder = dir.path().join("damtest").join(crate::ponds::FOLDER);
         let file = std::fs::read_dir(&folder).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "p3d")).unwrap();
@@ -440,6 +566,47 @@ mod tests {
         });
         crate::ponds::sync_folder(&w, dir.path()).unwrap();
         assert!(file.is_file());
+    }
+
+    #[test]
+    fn the_floodgate_stands_in_the_crest_facing_the_lake() {
+        let line = [[140.0, 100.0], [260.0, 100.0]];
+        for (crest, pieces) in [(None, 1), (Some(78.0), 2)] {
+            let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
+            w.base = valley();
+            let g = DamGen { fixed: crest.is_some(), crest: crest.unwrap_or(0.0), freeboard: if crest.is_some() { 10.0 } else { 1.5 }, ..Default::default() };
+            let made = run(&mut w, None, &line, &g, &g.shore, false, &[]).unwrap();
+            let gate: Vec<_> = made.objects.iter().filter(|o| w.objects.models[o.model as usize].path.contains("dams")).collect();
+            assert_eq!(gate.len(), pieces, "crest {crest:?}");
+            assert!(w.objects.models[gate[0].model as usize].path.ends_with("floodgate.p3d"));
+            assert!((gate[0].x - 200.0).abs() < 2.5 && gate[0].z == 100.0);
+            assert!((gate[0].elevation + PIECE_TOP - made.reservoir.crest).abs() < 0.01);
+            // The lake is to the north (+z), which the pieces face.
+            assert!(gate[0].yaw.abs() < 0.1, "yaw {}", gate[0].yaw);
+            assert!(gate.last().unwrap().elevation - PIECE_HEIGHT * 0.5 <= 55.5);
+        }
+    }
+
+    #[test]
+    fn a_river_ends_in_the_lake_and_starts_again_below_the_dam() {
+        let h = valley();
+        let line = vec![[140.0, 100.0], [260.0, 100.0]];
+        let g = DamGen::default();
+        let r = reservoir(&h, &line, &g).unwrap();
+        let barrier = Barrier::new(&h, line.clone(), vec![r.area.points.clone()], &g);
+        let river = crate::rivers::course(&h, &[[200.0, 390.0], [200.0, 10.0]], &crate::library::RiverGen::default()).unwrap();
+        let pieces = crate::rivers::through_dams(&h, vec![river.clone()], &[barrier]);
+        assert_eq!(pieces.len(), 2);
+        // Down the valley: from the north into the lake, then out at the foot of the dam.
+        let (upper, lower) = (&pieces[0], &pieces[1]);
+        let last = *upper.points.last().unwrap();
+        assert!(crate::shapes::point_in_polygon(&r.area.points, last[0], last[1]));
+        assert!(!crate::shapes::point_in_polygon(&r.area.points, upper.points[upper.points.len() - 2][0], upper.points[upper.points.len() - 2][1]));
+        let foot = 100.0 - g.crest_width * 0.5 - (r.crest - 55.0) / g.slope.to_radians().tan();
+        assert!(lower.points[0][1] < foot && lower.points[0][1] > foot - 10.0, "starts at {:?}, foot {foot}", lower.points[0]);
+        assert_eq!(lower.points.last(), river.points.last());
+        // No dam, no change.
+        assert_eq!(crate::rivers::through_dams(&h, vec![river.clone()], &[]), vec![river]);
     }
 
     #[test]

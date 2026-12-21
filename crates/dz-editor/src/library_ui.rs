@@ -1105,6 +1105,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Width of the top m"), &mut g.crest_width, 2.0..=40.0);
             number(ui, t("Slope of the faces °"), &mut g.slope, 10.0..=45.0);
             ui.checkbox(&mut g.flip, t("Water on the other side")).on_hover_text(t("The water is held up the valley, where the ground is higher. Tick it for the other side of the line."));
+            ui.checkbox(&mut g.outlet, t("Floodgate where the river goes through")).on_hover_text(t("The floodgate of the game stands in the top of the dam where a river crosses it, or else at the lowest point of the valley. A river ends in the water and starts again at the foot of the dam."));
             number(ui, t("Most water ha"), &mut g.most_area, 1.0..=20000.0);
             row(ui, &t("Water style"), |ui| {
                 egui::ComboBox::from_id_salt("dam_style").selected_text(t(g.style.name())).show_ui(ui, |ui| {
@@ -3162,11 +3163,12 @@ pub fn run_generator(app: &mut App, id: u64) {
             // Bridges and fords go into the generated roads.
             lite.road_net = world.road_net.clone();
             let roads_before = world.road_net.clone();
+            let dams = dz_core::dams::Barrier::all(world);
             app.spawn(label, move |job| {
                 let found = search.then(|| { job.stage("Finding where water runs"); dz_core::rivers::find(&lite.base, sea, &areas, &r.find) });
                 let lines = found.as_ref().map_or(drawn, |f| f.lines.clone());
                 if lines.is_empty() { anyhow::bail!("{}", t("No water course is long enough: lower the wetness or the shortest length")); }
-                let out = dz_core::rivers::run_many(&mut lite, Some(&root), &lines, &r, !locked, found.as_ref())?;
+                let out = dz_core::rivers::run_many(&mut lite, Some(&root), &lines, &r, !locked, found.as_ref(), &dams)?;
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, out.objects);
@@ -3264,8 +3266,9 @@ pub fn run_generator(app: &mut App, id: u64) {
             let locked = app.ground_locked();
             let shore = g.shore.resolved(&presets);
             let style = g.style;
+            let rivers: Vec<dz_core::rivers::Course> = world.generators.iter().filter(|o| o.id != id).flat_map(|o| o.courses.iter().cloned()).collect();
             app.spawn(label, move |_| {
-                let made = dz_core::dams::run(&mut lite, Some(&root), &line, &g, &shore, !locked).map_err(|e| match e.downcast_ref::<dz_core::dams::DamError>() {
+                let made = dz_core::dams::run(&mut lite, Some(&root), &line, &g, &shore, !locked, &rivers).map_err(|e| match e.downcast_ref::<dz_core::dams::DamError>() {
                     Some(d) => anyhow::anyhow!("{}", dam_error(*d)),
                     None => e,
                 })?;
@@ -3285,6 +3288,15 @@ pub fn run_generator(app: &mut App, id: u64) {
                     if let Some(d) = &a.doc {
                         let root = a.settings.tools.work_drive.clone();
                         let _ = dz_core::ponds::sync_folder(&d.world, &root);
+                        // Rivers that now run into the dam are made again to go through it.
+                        let held = dz_core::dams::held_rivers(&d.world);
+                        let biomes = held.iter().filter(|h| d.world.generators.iter().any(|g| g.id == **h && matches!(g.kind, GeneratorKind::Biomes(_)))).count();
+                        for h in held.iter().filter(|h| d.world.generators.iter().any(|g| g.id == **h && matches!(g.kind, GeneratorKind::River(_)))) {
+                            if !a.gen_queue.contains(h) { a.gen_queue.push_back(*h); }
+                        }
+                        if biomes > 0 {
+                            a.info(t("Generate Biomes again so its streams run through the dam."));
+                        }
                     }
                 }) as Finish)
             });

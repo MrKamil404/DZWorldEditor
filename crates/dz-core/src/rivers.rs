@@ -1010,7 +1010,7 @@ pub fn cross_roads(net: &mut crate::road_net::RoadNet, courses: &[Course], s: &R
 }
 
 /// Where segments `a`-`b` and `p`-`q` cross, as parts of the way along each.
-fn intersect(a: [f32; 2], b: [f32; 2], p: [f32; 2], q: [f32; 2]) -> Option<(f32, f32)> {
+pub(crate) fn intersect(a: [f32; 2], b: [f32; 2], p: [f32; 2], q: [f32; 2]) -> Option<(f32, f32)> {
     let (r, s) = ([b[0] - a[0], b[1] - a[1]], [q[0] - p[0], q[1] - p[1]]);
     let den = r[0] * s[1] - r[1] * s[0];
     if den.abs() < 1e-9 {
@@ -1020,6 +1020,41 @@ fn intersect(a: [f32; 2], b: [f32; 2], p: [f32; 2], q: [f32; 2]) -> Option<(f32,
     let t = (dx * s[1] - dz * s[0]) / den;
     let u = (dx * r[1] - dz * r[0]) / den;
     ((0.0..=1.0).contains(&t) && (0.0..1.0).contains(&u)).then_some((t, u))
+}
+
+/// `courses` with the stretches that run in the water behind a dam or under its body left out:
+/// a river ends in the reservoir (one point past its shore, so its water goes under the lake's)
+/// and starts again at the foot of the dam, where the outlet lets the water out. Stretches too
+/// short for water are dropped.
+pub fn through_dams(base: &Heightmap, courses: Vec<Course>, dams: &[crate::dams::Barrier]) -> Vec<Course> {
+    if dams.is_empty() {
+        return courses;
+    }
+    let mut out = Vec::with_capacity(courses.len());
+    for c in courses {
+        let held: Vec<bool> = c.points.iter().map(|p| dams.iter().any(|d| d.holds(base, *p))).collect();
+        if !held.contains(&true) {
+            out.push(c);
+            continue;
+        }
+        let mut k = 0;
+        while k < held.len() {
+            if held[k] {
+                k += 1;
+                continue;
+            }
+            let start = k;
+            while k < held.len() && !held[k] {
+                k += 1;
+            }
+            // Into the lake, not out from under the dam.
+            let end = if k < held.len() && dams.iter().any(|d| d.in_lake(c.points[k])) { k + 1 } else { k };
+            if end - start >= 3 {
+                out.push(Course { points: c.points[start..end].to_vec(), level: c.level[start..end].to_vec(), half: c.half[start..end].to_vec(), tuck: c.tuck, style: c.style });
+            }
+        }
+    }
+    out
 }
 
 /// What a river with its own water makes.
@@ -1040,7 +1075,8 @@ pub struct Output {
 /// in `w`'s list of models. The object sets of `g.shore` must have their presets filled in;
 /// `paint` lets the banks into the mask.
 pub fn run(w: &mut World, root: Option<&Path>, line: &[[f32; 2]], g: &crate::library::RiverGen, paint: bool) -> Result<Output> {
-    run_many(w, root, &[line.to_vec()], g, paint, None)
+    let dams = crate::dams::Barrier::all(w);
+    run_many(w, root, &[line.to_vec()], g, paint, None, &dams)
 }
 
 /// The fords and bridges of `courses` on the roads of `w`, and the bed with its fords: the
@@ -1053,10 +1089,12 @@ pub fn bed_and_crossings(w: &World, courses: &[Course], g: &crate::library::Rive
 }
 
 /// Rivers along each of `lines`; with `found` (the streams of the terrain) they widen as they
-/// gather water, and a stream that runs into another meets its water.
-pub fn run_many(w: &mut World, root: Option<&Path>, lines: &[Vec<[f32; 2]>], g: &crate::library::RiverGen, paint: bool, found: Option<&Found>) -> Result<Output> {
+/// gather water, and a stream that runs into another meets its water. They go through `dams`
+/// (see [`through_dams`]).
+pub fn run_many(w: &mut World, root: Option<&Path>, lines: &[Vec<[f32; 2]>], g: &crate::library::RiverGen, paint: bool, found: Option<&Found>, dams: &[crate::dams::Barrier]) -> Result<Output> {
     use crate::pond_shore::{self, ShoreKind, Water};
     let courses = courses_of(&w.base, lines, g, found, |_| 1.0, |_| g.style);
+    let courses = through_dams(&w.base, courses, dams);
     if courses.is_empty() {
         anyhow::bail!("The line is too short");
     }
@@ -1206,7 +1244,7 @@ mod tests {
         let mut w = World::new(crate::world::WorldMeta::new("t", 129, 2.0), 0.0);
         w.base = h.clone();
         w.height = h.clone();
-        let out = run_many(&mut w, None, &found.lines, &g, false, Some(&found)).unwrap();
+        let out = run_many(&mut w, None, &found.lines, &g, false, Some(&found), &[]).unwrap();
         let c = out.courses.iter().max_by_key(|c| c.points.len()).unwrap();
         assert!(c.half.windows(2).all(|p| p[1] >= p[0] - 1e-4), "the water only widens downstream");
         assert!(c.half[0] < c.half[c.half.len() - 1], "narrow at the source");

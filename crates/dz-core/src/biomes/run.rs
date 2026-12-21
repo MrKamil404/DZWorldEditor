@@ -51,6 +51,8 @@ pub struct Input {
     pub existing: Vec<[f32; 2]>,
     /// The ground cannot be painted, as on a map of the game: only objects are made.
     pub ground_locked: bool,
+    /// The dams of the world, which the streams go through.
+    pub dams: Vec<crate::dams::Barrier>,
     pub satellite: Option<SatelliteInput>,
     /// The work drive, where the models of the ponds are written; `None` only names them.
     pub work_drive: Option<PathBuf>,
@@ -439,7 +441,8 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         let inside = |p: [f32; 2]| input.area.as_ref().is_none_or(|a| a.contains(p[0], p[1]));
         let found = crate::rivers::find_where(&w.base, w.meta.sea_level, &g.river.find, |p| inside(p) && amount(p) > 0.0);
         let style = |p: [f32; 2]| map.at(p[0], p[1]).map_or(g.river.style, |b| super::river_style(g, b));
-        crate::rivers::courses_of(&w.base, &found.lines, &g.river, Some(&found), |p| amount(p).max(0.05), style)
+        let courses = crate::rivers::courses_of(&w.base, &found.lines, &g.river, Some(&found), |p| amount(p).max(0.05), style);
+        crate::rivers::through_dams(&w.base, courses, &input.dams)
     } else {
         Vec::new()
     };

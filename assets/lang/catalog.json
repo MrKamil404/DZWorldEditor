@@ -1,4 +1,19 @@
 {
+ "Floodgate where the river goes through": {
+  "de": "Schleuse, wo der Fluss durchfließt",
+  "pl": "Śluza tam, gdzie przechodzi rzeka",
+  "ru": "Затвор там, где проходит река"
+ },
+ "The floodgate of the game stands in the top of the dam where a river crosses it, or else at the lowest point of the valley. A river ends in the water and starts again at the foot of the dam.": {
+  "de": "Die Schleuse aus dem Spiel steht oben im Damm, wo ein Fluss ihn kreuzt, sonst an der tiefsten Stelle des Tals. Ein Fluss endet im Wasser und beginnt wieder am Fuß des Damms.",
+  "pl": "Śluza z gry stoi w koronie tamy tam, gdzie przecina ją rzeka, a jeśli żadnej nie ma, w najniższym punkcie doliny. Rzeka kończy się w wodzie i zaczyna znowu u stopy tamy.",
+  "ru": "Затвор из игры стоит на гребне плотины там, где её пересекает река, иначе в самой низкой точке долины. Река заканчивается в воде и начинается снова у подножия плотины."
+ },
+ "Generate Biomes again so its streams run through the dam.": {
+  "de": "Erzeuge Biome erneut, damit seine Bäche durch den Damm fließen.",
+  "pl": "Wygeneruj ponownie Biomy, żeby ich strumienie przechodziły przez tamę.",
+  "ru": "Создайте биомы заново, чтобы их ручьи проходили через плотину."
+ },
  "Dam": {
   "de": "Damm",
   "pl": "Tama",
