@@ -8282,6 +8282,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             }
         }
         // Runs generator nums[0] again, or the last one with `last`.
+        // No generator selected, so commands that work on the selected one take the whole map's.
+        "gennone" => app.selected_generator = None,
         "genrun" => {
             let last = app.doc.as_ref().map_or(0, |d| d.world.generators.len().saturating_sub(1));
             let index = if arg == "last" { last } else { nums.first().map(|v| *v as usize).unwrap_or(0) };

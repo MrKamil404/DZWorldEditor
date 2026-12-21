@@ -3329,8 +3329,21 @@ pub fn run_generator(app: &mut App, id: u64) {
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     let r = made.reservoir;
-                    a.info(tf("Water {0} m high over {1} ha", &[&format!("{:.1}", r.area.level), &format!("{:.1}", r.hectares)]));
                     store_generated(a, id, models, made.objects);
+                    // What stood where the water is now goes, and what an earlier run took and
+                    // the water no longer covers comes back.
+                    let (taken, kept) = a.doc.as_ref().map(|d| {
+                        let w = &d.world;
+                        let kept = w.generators.iter().find(|g| g.id == id).map(|g| g.removed.iter().map(|s| { let o = s.object(0); dz_core::dams::drowns(&w.base, &r.area.points, r.area.level, o.x, o.z) }).collect()).unwrap_or_default();
+                        (dz_core::dams::drowned(w, &r.area.points, r.area.level), kept)
+                    }).unwrap_or_default();
+                    let gone = apply_precomputed_remove(a, id, taken, kept);
+                    let (level, ha) = (format!("{:.1}", r.area.level), format!("{:.1}", r.hectares));
+                    if gone > 0 {
+                        a.info(tf("Water {0} m high over {1} ha; {2} objects under it taken away", &[&level, &ha, &gone.to_string()]));
+                    } else {
+                        a.info(tf("Water {0} m high over {1} ha", &[&level, &ha]));
+                    }
                     if let Some(mask) = made.mask { store_mask(a, id, &name, mask); }
                     match made.modifier {
                         Some(m) => store_modifier(a, id, m),
@@ -3345,12 +3358,14 @@ pub fn run_generator(app: &mut App, id: u64) {
                         let _ = dz_core::hydro_dam::sync_folder(&d.world, &root);
                         // Rivers that now run into the dam are made again to go through it.
                         let held = dz_core::dams::held_rivers(&d.world);
-                        let biomes = held.iter().filter(|h| d.world.generators.iter().any(|g| g.id == **h && matches!(g.kind, GeneratorKind::Biomes(_)))).count();
+                        // Biomes made before the dam has its trees, ground and satellite image where
+                        // the water is now.
+                        let biomes = d.world.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Biomes(_)) && (!g.objects.is_empty() || g.sat_modifier.is_some() || g.mask_modifier.is_some())).count();
                         for h in held.iter().filter(|h| d.world.generators.iter().any(|g| g.id == **h && matches!(g.kind, GeneratorKind::River(_)))) {
                             if !a.gen_queue.contains(h) { a.gen_queue.push_back(*h); }
                         }
                         if biomes > 0 {
-                            a.info(t("Generate Biomes again so its streams run through the dam."));
+                            a.info(t("Generate Biomes again: its trees, ground and satellite image make way for the water and shore of the dam, and its streams run through it."));
                         }
                     }
                 }) as Finish)

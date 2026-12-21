@@ -372,6 +372,12 @@ Some generators with their settings in the Details, as they stand on a real map:
     starts again at the foot of the dam, below the floodgate. Its bed is not cut under the water
     or through the dam. Rivers drawn before the dam are made again when the dam is made; Biomes
     asks you to run it again.
+  * Trees, bushes, rocks and other objects under the water are taken off the map, as by the
+    **Remove** generator: not locked ones, nor those of other generators and roads. They come back
+    when the water no longer covers them. The bed and the shore are painted on the mask as for a
+    lake of **Ponds and lakes**. The satellite image is not painted again: run **Biomes** again, which
+    keeps its trees and rocks out of the water of dams, paints its bed and shore and draws the water
+    on its satellite image.
   * The generator stops and says why when the ground behind the dam is above its water, when the
     water would run off the edge of the map, or when it would cover more than **Most water ha**.
   * On a map of the game the ground and the mask stay as they are: only the water, stones and

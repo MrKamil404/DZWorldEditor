@@ -27,8 +27,14 @@
 //! * The `Front` slabs, turned round, lie on that face: `Front_Bottom` 11.1 m before the lower
 //!   block and `Front_Top` 20.85 m over it.
 //! * `Road` has its roadway 17.8 m over its origin, put at the top.
-//! * `Overflow_Top` (13.2 m wide, 46 m high) is the spillway: a block at the top (z -17.5) and a
-//!   chute down the valley to z 13.8.
+//! * `Overflow_Top` (13.2 m wide, 46 m high) is the spillway: a block at the top (z -20 to -15.5)
+//!   and a chute down the valley to z 13.8. It does not fill a gap in the body: its chute runs
+//!   the other way to the face, so it stands against the upright back, its block at the top.
+//!   `Overflow_Bottom` (34 m high) carries the chute on, its curve starting at z -18.3, y 34 where
+//!   the chute of the upper one ends, 32.1 m further down the valley and 34 m lower, and turns it
+//!   out at the bottom.
+//! * The `_Dam` pieces are the same ones broken (`Front_Top_Dam`, `Road_Dam`); the `_Special`
+//!   ones have a door at the bottom and a hatch at the top.
 
 use crate::dams::DamGen;
 use crate::road_net::structure::{self, v_add, v_mul, v_sub, Builder, V};
@@ -54,8 +60,12 @@ const KIROV_BAY_PIECES: [(&str, f32, f32, bool, f32); 5] = [
     ("kirovdam_front_top.p3d", -23.5, 20.85, true, 47.3),
     ("kirovdam_road.p3d", 0.0, KIROV_HEIGHT - 17.77, false, 20.7),
 ];
-/// The spillway: its x from the left to the right of its origin, and where it stands.
-const KIROV_OVERFLOW: (&str, f32, f32) = ("kirovdam_overflow_top.p3d", -6.13, 7.09);
+/// The spillway against the back of the dam, like the bays: model, metres down the valley,
+/// metres over the bottom of the bays, and height.
+const KIROV_OVERFLOW: [(&str, f32, f32, f32); 2] = [
+    ("kirovdam_overflow_top.p3d", 21.9, KIROV_HEIGHT - 46.43, 46.1),
+    ("kirovdam_overflow_bottom.p3d", 54.0, KIROV_HEIGHT - 46.43 - 34.0, 34.1),
+];
 
 /// Metres between the points the body is cut at.
 const STEP: f32 = 4.0;
@@ -300,50 +310,43 @@ pub fn sync_folder(w: &crate::world::World, root: &std::path::Path) -> anyhow::R
 }
 
 /// The Kirov dam of Takistan along `line`, its road at `crest`, the water on the side `toward`
-/// gives, and its spillway `gate` metres along the line: bays of 49 m out from the spillway to
-/// past both ends, each with the blocks, the slabs of the face and the road. Blocks the ground
-/// covers are left out.
+/// gives: bays of 49 m end to end, one of them in the middle of the spillway `gate` metres along
+/// the line, to past both ends, each with the blocks, the slabs of the face and the road, and the
+/// spillway against the back of that bay. Pieces the ground covers are left out.
 pub fn kirov(w: &mut crate::world::World, line: &[[f32; 2]], crest: f32, toward: f32, gate: f32) -> Vec<crate::objects::Obj> {
     let total: f32 = line.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum();
     let bottom = crest - KIROV_HEIGHT;
     let gate = gate.clamp(0.0, total);
     let half = KIROV_BAY * 0.5;
-    let mut centres: Vec<f32> = Vec::new();
-    let mut c = gate + KIROV_OVERFLOW.2 + half;
-    while c - half < total {
-        centres.push(c);
-        c += KIROV_BAY;
-    }
-    let mut c = gate + KIROV_OVERFLOW.1 - half;
-    while c + half > 0.0 {
-        centres.push(c);
-        c -= KIROV_BAY;
-    }
+    // Every bay that reaches over a part of the line.
+    let first = ((-half - gate) / KIROV_BAY).floor() as i32 + 1;
+    let last = ((total + half - gate) / KIROV_BAY).ceil() as i32 - 1;
     let mut out = Vec::new();
-    let mut put = |w: &mut crate::world::World, along: f32, model: &str, down_by: f32, over: f32, round: bool| {
+    let mut put = |w: &mut crate::world::World, along: f32, model: &str, down_by: f32, over: f32, round: bool, height: f32, width: f32| {
         let (p, right) = crate::dams::point_along(line, along);
         let down = [-right[0] * toward, -right[1] * toward];
+        // Left out when the ground over its whole width is above its top.
+        let under = (-2..=2).map(|k| {
+            let (q, _) = crate::dams::point_along(line, along + k as f32 * width / 5.0);
+            w.base.sample(q[0] + down[0] * down_by, q[1] + down[1] * down_by)
+        }).fold(f32::MAX, f32::min);
+        if under > bottom + over + height {
+            return;
+        }
         let at = [p[0] + down[0] * down_by, p[1] + down[1] * down_by];
         let yaw = down[0].atan2(down[1]).to_degrees() + if round { 180.0 } else { 0.0 };
         let model = w.objects.intern(&format!("{KIROV}{model}"));
         out.push(crate::objects::Obj { x: at[0], z: at[1], elevation: bottom + over, yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: crate::objects::FLAG_ABSOLUTE });
     };
-    for along in centres {
+    for k in first..=last {
+        let along = gate + k as f32 * KIROV_BAY;
         for (model, down_by, over, round, height) in KIROV_BAY_PIECES {
-            // Left out when the ground over its whole width is above its top.
-            let (_, right) = crate::dams::point_along(line, along);
-            let down = [-right[0] * toward, -right[1] * toward];
-            let under = (-2..=2).map(|k| {
-                let (q, _) = crate::dams::point_along(line, along + k as f32 * KIROV_BAY / 5.0);
-                w.base.sample(q[0] + down[0] * down_by, q[1] + down[1] * down_by)
-            }).fold(f32::MAX, f32::min);
-            if under > bottom + over + height {
-                continue;
-            }
-            put(w, along, model, down_by, over, round);
+            put(w, along, model, down_by, over, round, height, KIROV_BAY);
         }
     }
-    put(w, gate, KIROV_OVERFLOW.0, 17.5, KIROV_HEIGHT - 46.43, false);
+    for (model, down_by, over, height) in KIROV_OVERFLOW {
+        put(w, gate, model, down_by, over, false, height, 13.2);
+    }
     out
 }
 
@@ -464,23 +467,48 @@ mod tests {
         let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
         w.base = valley();
         let line = [[140.0, 100.0], [260.0, 100.0]];
-        // Water to the north, the left of the line; the spillway 60 m along, at x 200.
-        let made = kirov(&mut w, &line, 70.0, -1.0, 60.0);
+        // Water to the north, the left of the line; the spillway 60 m along, at x 200. The top
+        // is 55 m over the floor of the valley, so most of the dam shows.
+        let made = kirov(&mut w, &line, 110.0, -1.0, 60.0);
         let path = |o: &crate::objects::Obj| w.objects.models[o.model as usize].path.to_ascii_lowercase();
-        let overflow: Vec<_> = made.iter().filter(|o| path(o).ends_with("kirovdam_overflow_top.p3d")).collect();
-        assert_eq!(overflow.len(), 1);
-        // Its block at the top on the line, the chute down the valley (south, -z).
-        assert!((overflow[0].x - 200.0).abs() < 0.01 && (overflow[0].z - (100.0 - 17.5)).abs() < 0.01, "{:?}", overflow[0]);
-        assert!((overflow[0].elevation + 46.43 - 70.0).abs() < 0.01);
-        assert!((overflow[0].yaw.abs() - 180.0).abs() < 0.01, "+z faces down the valley: {}", overflow[0].yaw);
-        // Roads on the line at the height of the top, one per bay, side by side with the spillway.
-        let mut roads: Vec<f32> = made.iter().filter(|o| path(o).ends_with("kirovdam_road.p3d")).inspect(|o| assert!((o.elevation + 17.77 - 70.0).abs() < 0.01 && (o.z - 100.0).abs() < 0.01)).map(|o| o.x).collect();
+        // Roads on the line at the height of the top, end to end, one in the middle of the spillway.
+        let mut roads: Vec<f32> = made.iter().filter(|o| path(o).ends_with("kirovdam_road.p3d")).inspect(|o| assert!((o.elevation + 17.77 - 110.0).abs() < 0.01 && (o.z - 100.0).abs() < 0.01)).map(|o| o.x).collect();
         roads.sort_by(f32::total_cmp);
-        assert_eq!(roads.len(), 4, "{roads:?}");
-        assert!((roads[1] - (200.0 - 6.13 - 24.5)).abs() < 0.01 && (roads[2] - (200.0 + 7.09 + 24.5)).abs() < 0.01, "{roads:?}");
-        // The lower blocks stand only where the valley is deep enough to show them.
-        let low = made.iter().filter(|o| path(o).ends_with("kirovdam_back_bottom.p3d")).count();
-        assert!(low < roads.len(), "{low}");
+        // Three bays reach over the line, from x 126.5 to 273.5.
+        assert_eq!(roads, vec![151.0, 200.0, 249.0]);
+        // The spillway against the back of the dam, down the valley (south, -z), its block at the
+        // top; the lower one 32.1 m further and 34 m lower, carrying its chute on.
+        let top: Vec<_> = made.iter().filter(|o| path(o).ends_with("kirovdam_overflow_top.p3d")).collect();
+        assert_eq!(top.len(), 1);
+        assert!((top[0].x - 200.0).abs() < 0.01 && (top[0].z - (100.0 - 21.9)).abs() < 0.01, "{:?}", top[0]);
+        assert!((top[0].elevation + 46.43 - 110.0).abs() < 0.01);
+        assert!((top[0].yaw.abs() - 180.0).abs() < 0.01, "+z faces down the valley: {}", top[0].yaw);
+        let low: Vec<_> = made.iter().filter(|o| path(o).ends_with("kirovdam_overflow_bottom.p3d")).collect();
+        assert_eq!(low.len(), 1);
+        assert!((top[0].z - low[0].z - 32.1).abs() < 0.01 && (top[0].elevation - low[0].elevation - 34.0).abs() < 0.01);
+        // In a valley 15 m deep the lower blocks and the lower spillway are all under the ground.
+        let shallow = kirov(&mut w, &line, 70.0, -1.0, 60.0);
+        let path = |o: &crate::objects::Obj| w.objects.models[o.model as usize].path.to_ascii_lowercase();
+        assert!(!shallow.iter().any(|o| path(o).ends_with("kirovdam_back_bottom.p3d") || path(o).ends_with("kirovdam_overflow_bottom.p3d")));
+        assert_eq!(shallow.iter().filter(|o| path(o).ends_with("kirovdam_road.p3d")).count(), 3);
+    }
+
+    #[test]
+    fn trees_under_the_water_of_a_dam_are_taken_and_others_stay() {
+        let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
+        w.base = valley();
+        let line = [[140.0, 100.0], [260.0, 100.0]];
+        let r = crate::dams::reservoir(&w.base, &line, &DamGen::default()).unwrap();
+        let tree = w.objects.intern(r"dz\plants\tree\t_betulapendula_1f.p3d");
+        let at = |w: &mut crate::world::World, x: f32, z: f32, flags: u32| w.objects.insert(crate::objects::Obj { x, z, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: tree, flags });
+        let wet = at(&mut w, 200.0, 140.0, 0);
+        let dry = at(&mut w, 200.0, 60.0, 0);
+        let up_the_side = at(&mut w, 120.0, 140.0, 0);
+        let locked = at(&mut w, 202.0, 140.0, crate::objects::FLAG_LOCKED);
+        let owned = at(&mut w, 198.0, 140.0, 0);
+        w.generators.push(crate::library::GeneratorInstance { id: 9, name: "Forest".into(), kind: crate::library::GeneratorKind::Forest(Default::default()), target: crate::library::GenTarget::Map, objects: vec![owned], modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() });
+        let gone = crate::dams::drowned(&w, &r.area.points, r.area.level);
+        assert_eq!(gone, vec![wet], "not {dry}, {up_the_side}, {locked} nor {owned}");
     }
 
     #[test]

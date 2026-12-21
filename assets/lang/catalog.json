@@ -1,4 +1,14 @@
 {
+ "Generate Biomes again: its trees, ground and satellite image make way for the water and shore of the dam, and its streams run through it.": {
+  "de": "Biomes erneut erzeugen: Bäume, Boden und Satellitenbild weichen dem Wasser und Ufer des Damms, und die Bäche fließen hindurch.",
+  "pl": "Wygeneruj Biomes ponownie: drzewa, podłoże i obraz satelitarny ustąpią wodzie i brzegowi tamy, a strumienie przez nią popłyną.",
+  "ru": "Создайте Biomes заново: деревья, грунт и спутниковый снимок уступят место воде и берегу плотины, а ручьи пройдут через неё."
+ },
+ "Water {0} m high over {1} ha; {2} objects under it taken away": {
+  "de": "Wasser {0} m hoch auf {1} ha; {2} Objekte darunter entfernt",
+  "pl": "Woda na wysokości {0} m na {1} ha; zdjęto {2} obiektów spod wody",
+  "ru": "Вода на высоте {0} м на {1} га; убрано {2} объектов под ней"
+ },
  "Its pieces come with the game in its nasdara folder, apart from the base game, like the buildings of Sakhal. Its power house (KirovDam_PowerPlant) and penstocks are there too, to place by hand.": {
   "de": "Seine Teile liegen im Spiel im Ordner nasdara, getrennt vom Grundspiel, wie die Gebäude von Sakhal. Sein Krafthaus (KirovDam_PowerPlant) und die Druckrohre sind auch dort, zum Setzen von Hand.",
   "pl": "Jej części są w grze w folderze nasdara, osobno od podstawowej gry, tak jak budynki z Sakhalu. Jest tam też jej budynek elektrowni (KirovDam_PowerPlant) i rurociągi do postawienia ręcznie.",
@@ -113,11 +123,6 @@
   "de": "Die Schleuse aus dem Spiel steht oben im Damm, wo ein Fluss ihn kreuzt, sonst an der tiefsten Stelle des Tals. Ein Fluss endet im Wasser und beginnt wieder am Fuß des Damms.",
   "pl": "Śluza z gry stoi w koronie tamy tam, gdzie przecina ją rzeka, a jeśli żadnej nie ma, w najniższym punkcie doliny. Rzeka kończy się w wodzie i zaczyna znowu u stopy tamy.",
   "ru": "Затвор из игры стоит на гребне плотины там, где её пересекает река, иначе в самой низкой точке долины. Река заканчивается в воде и начинается снова у подножия плотины."
- },
- "Generate Biomes again so its streams run through the dam.": {
-  "de": "Erzeuge Biome erneut, damit seine Bäche durch den Damm fließen.",
-  "pl": "Wygeneruj ponownie Biomy, żeby ich strumienie przechodziły przez tamę.",
-  "ru": "Создайте биомы заново, чтобы их ручьи проходили через плотину."
  },
  "Dam": {
   "de": "Damm",

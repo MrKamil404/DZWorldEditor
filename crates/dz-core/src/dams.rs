@@ -180,6 +180,32 @@ pub struct Barrier {
     run: f32,
 }
 
+/// Whether the water of a dam, `lake` at `level`, covers the place `(x, z)`: inside it, with the
+/// ground under the water.
+pub fn drowns(h: &Heightmap, lake: &[[f32; 2]], level: f32, x: f32, z: f32) -> bool {
+    crate::shapes::point_in_polygon(lake, x, z) && h.sample(x, z) < level - 0.1
+}
+
+/// The objects the water of a dam covers, which it takes off the map like the Remove generator:
+/// trees, bushes, rocks and buildings placed by hand or left by an earlier run, not those of
+/// generators or roads, nor locked ones, nor water.
+pub fn drowned(w: &crate::world::World, lake: &[[f32; 2]], level: f32) -> Vec<u32> {
+    let mut owned: std::collections::HashSet<u32> = w.generators.iter().flat_map(|g| g.objects.iter().copied()).collect();
+    owned.extend(w.routes.iter().flat_map(|r| r.objects.iter().copied()));
+    w.objects
+        .iter()
+        .filter(|(i, o)| !owned.contains(i) && o.flags & crate::objects::FLAG_LOCKED == 0 && drowns(&w.base, lake, level, o.x, o.z))
+        .filter(|(_, o)| !crate::objects::is_water_model(w.objects.model_path(o)))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The water the dams of `w` hold, for generators that make the ground and plants round water
+/// (Biomes): no trees there, and its bed and shore painted.
+pub fn reservoirs(w: &crate::world::World) -> Vec<crate::ponds::KeptPond> {
+    w.generators.iter().filter(|g| matches!(g.kind, crate::library::GeneratorKind::Dam(_))).flat_map(|g| g.ponds.iter().cloned()).collect()
+}
+
 impl Barrier {
     /// The dams of `w`'s generators that hold water.
     pub fn all(w: &crate::world::World) -> Vec<Barrier> {
