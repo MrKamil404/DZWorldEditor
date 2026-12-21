@@ -306,6 +306,14 @@ Some generators with their settings in the Details, as they stand on a real map:
   road follows the ground, the banks are gentle and the water shallow, so you can drive through.
   Bridges and fords become part of the road, so you can change or remove them on the road. Roads
   drawn as classic routes are not changed: build them again and they bridge the water themselves.
+  Under **Levees**, **Earth banks along the river** raises a bank of earth along the river to keep
+  its floods in, on **Both banks** or on one (left or right, looking downstream). Its top stands
+  **Height over the water m** above the water, **From the water m** away from its edge, with a top
+  **Width of the top m** wide and faces at **Slope of the faces °**. Where the ground is already
+  higher, it stays as it is, so levees show on flat ground by the river. They stop at the ends of
+  the river and are left out where a road or railway of the road network crosses it, so the road
+  keeps its way. The same settings are in the streams of the Biomes generator. Levees are part of
+  the river's bed: an older version opens the project with the bed and without them.
 
   ![Streams found on the terrain of a whole map, joining on their way to the sea](screenshots/rivers-terrain.jpg)
 

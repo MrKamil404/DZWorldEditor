@@ -669,6 +669,9 @@ pub struct RiverGen {
     /// How the upper end (source) of a river is shaped.
     #[serde(default)]
     pub source: crate::rivers::RiverSource,
+    /// Earth banks along the river that keep its floods in.
+    #[serde(default)]
+    pub levees: crate::rivers::Levees,
 }
 
 impl RiverGen {
@@ -703,6 +706,7 @@ impl Default for RiverGen {
             find: crate::rivers::CourseFind::default(),
             cross: crate::rivers::RoadCrossing::default(),
             source: crate::rivers::RiverSource::default(),
+            levees: crate::rivers::Levees::default(),
         }
     }
 }

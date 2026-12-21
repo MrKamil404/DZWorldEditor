@@ -1822,6 +1822,24 @@ fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGe
         });
         ui.weak(t("Where the water crosses a road of the road network, the road runs over a bridge, or through a ford where the water is narrower: there it follows the ground and the banks are gentle. Bridges and fords stay part of the road and can be changed there."));
     });
+    group(ui, &format!("{salt}_levees"), t("Levees"), false, |ui| {
+        let l = &mut g.levees;
+        ui.add_enabled_ui(g.modify_terrain, |ui| ui.checkbox(&mut l.on, t("Earth banks along the river")));
+        ui.add_enabled_ui(l.on && g.modify_terrain, |ui| {
+            row(ui, &t("On"), |ui| {
+                egui::ComboBox::from_id_salt((salt, "levee_side")).selected_text(t(l.side.name())).show_ui(ui, |ui| {
+                    for s in dz_core::rivers::LeveeSide::ALL {
+                        ui.selectable_value(&mut l.side, s, t(s.name()));
+                    }
+                });
+            });
+            number(ui, t("Height over the water m"), &mut l.height, 0.5..=15.0);
+            number(ui, t("From the water m"), &mut l.gap, 0.0..=200.0);
+            number(ui, t("Width of the top m"), &mut l.top, 0.0..=20.0);
+            number(ui, t("Slope of the faces °"), &mut l.slope, 10.0..=45.0);
+        });
+        ui.weak(t("Raises a bank of earth on each side of the river, its top a set height over the water, to keep floods in. Where the ground is already higher, it stays as it is. Roads go through it."));
+    });
 }
 
 /// How streams are found on the terrain.

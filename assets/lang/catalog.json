@@ -1,4 +1,44 @@
 {
+ "Levees": {
+  "de": "Deiche",
+  "pl": "Wały",
+  "ru": "Дамбы"
+ },
+ "Earth banks along the river": {
+  "de": "Erdwälle entlang des Flusses",
+  "pl": "Wały ziemne wzdłuż rzeki",
+  "ru": "Земляные валы вдоль реки"
+ },
+ "Both banks": {
+  "de": "Beide Ufer",
+  "pl": "Oba brzegi",
+  "ru": "Оба берега"
+ },
+ "Left bank": {
+  "de": "Linkes Ufer",
+  "pl": "Lewy brzeg",
+  "ru": "Левый берег"
+ },
+ "Right bank": {
+  "de": "Rechtes Ufer",
+  "pl": "Prawy brzeg",
+  "ru": "Правый берег"
+ },
+ "Height over the water m": {
+  "de": "Höhe über dem Wasser m",
+  "pl": "Wysokość nad wodą m",
+  "ru": "Высота над водой м"
+ },
+ "From the water m": {
+  "de": "Abstand vom Wasser m",
+  "pl": "Odległość od wody m",
+  "ru": "Расстояние от воды м"
+ },
+ "Raises a bank of earth on each side of the river, its top a set height over the water, to keep floods in. Where the ground is already higher, it stays as it is. Roads go through it.": {
+  "de": "Schüttet auf jeder Seite des Flusses einen Erdwall auf, dessen Krone in einer festen Höhe über dem Wasser liegt, um Hochwasser zurückzuhalten. Wo der Boden schon höher ist, bleibt er, wie er ist. Straßen führen hindurch.",
+  "pl": "Usypuje wał ziemny po każdej stronie rzeki, z koroną na ustalonej wysokości nad wodą, żeby zatrzymać powódź. Tam, gdzie teren jest już wyżej, zostaje bez zmian. Drogi przechodzą przez wał.",
+  "ru": "Насыпает земляной вал с каждой стороны реки, с гребнем на заданной высоте над водой, чтобы сдерживать паводки. Где земля уже выше, она остаётся как есть. Дороги проходят сквозь вал."
+ },
  "Earth dam": {
   "de": "Erddamm",
   "pl": "Tama ziemna",

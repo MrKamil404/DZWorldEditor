@@ -8379,6 +8379,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                     K::Line(x) => x.objects.models = models,
                     K::Fence(x) => { x.model = models[0].0.clone(); x.start_model = models[0].0.clone(); x.flip_end = true; x.end_model = models[0].0.clone(); }
                     K::Scatter(x) => x.models = models,
+                    // `levees`: earth banks along the river.
+                    K::River(x) => x.levees.on = arg.trim() == "levees",
                     // What the dam is built of: earth, stone or concrete.
                     K::Dam(x) => x.kind = dz_core::dams::DamKind::ALL.into_iter().find(|k| k.name().to_ascii_lowercase().starts_with(arg.trim())).unwrap_or_default(),
                     // Its texture, material, normal map and shine; or the snow of Sakhal.
