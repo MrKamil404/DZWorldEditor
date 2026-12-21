@@ -1,4 +1,44 @@
 {
+ "Hydro power dam": {
+  "de": "Staudamm eines Wasserkraftwerks",
+  "pl": "Tama elektrowni wodnej",
+  "ru": "Плотина ГЭС"
+ },
+ "A concrete dam made as models of its own: an upright face to the water, a sloped face below, a road on the top and a spillway where the river goes through.": {
+  "de": "Ein Betondamm aus eigenen Modellen: eine senkrechte Seite zum Wasser, eine geneigte Seite darunter, eine Straße auf der Krone und eine Hochwasserentlastung, wo der Fluss durchfließt.",
+  "pl": "Betonowa tama z własnych modeli: pionowa ściana od strony wody, pochyła poniżej, droga na koronie i przelew tam, gdzie przechodzi rzeka.",
+  "ru": "Бетонная плотина из собственных моделей: вертикальная стена со стороны воды, наклонная ниже, дорога по гребню и водосброс там, где проходит река."
+ },
+ "Spillway width m": {
+  "de": "Breite der Hochwasserentlastung m",
+  "pl": "Szerokość przelewu m",
+  "ru": "Ширина водосброса м"
+ },
+ "Lower face out per metre of height": {
+  "de": "Ausladung der Luftseite je Meter Höhe",
+  "pl": "Wysięg dolnej ściany na metr wysokości",
+  "ru": "Вынос низовой грани на метр высоты"
+ },
+ "Power house": {
+  "de": "Krafthaus",
+  "pl": "Budynek elektrowni",
+  "ru": "Здание ГЭС"
+ },
+ "Power plant of Takistan": {
+  "de": "Kraftwerk aus Takistan",
+  "pl": "Elektrownia z Takistanu",
+  "ru": "Электростанция Такистана"
+ },
+ "Penstocks to the power house": {
+  "de": "Druckrohre zum Krafthaus",
+  "pl": "Rurociągi do elektrowni",
+  "ru": "Напорные трубы к зданию ГЭС"
+ },
+ "The power house and penstocks of Takistan come with the game in its nasdara folder, apart from the base game, like the buildings of Sakhal.": {
+  "de": "Das Krafthaus und die Druckrohre aus Takistan liegen im Spiel im Ordner nasdara, getrennt vom Grundspiel, wie die Gebäude von Sakhal.",
+  "pl": "Budynek elektrowni i rurociągi z Takistanu są w grze w folderze nasdara, osobno od podstawowej gry, tak jak budynki z Sakhalu.",
+  "ru": "Здание ГЭС и трубы Такистана лежат в игре в папке nasdara, отдельно от базовой игры, как постройки Сахала."
+ },
  "Levees": {
   "de": "Deiche",
   "pl": "Wały",

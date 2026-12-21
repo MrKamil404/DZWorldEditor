@@ -1107,6 +1107,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 DamKind::Earth => {}
                 DamKind::Stone => { ui.weak(t("The stone weir of the game, in 40 m pieces at the height of the top. Earth is filled in under it where the valley is deeper than the weir.")); }
                 DamKind::Concrete => { ui.weak(t("The concrete dam of the game, in 20 m pieces at the height of the top, with more pieces under them down to the ground.")); }
+                DamKind::Hydro => { ui.weak(t("A concrete dam made as models of its own: an upright face to the water, a sloped face below, a road on the top and a spillway where the river goes through.")); }
             }
             ui.checkbox(&mut g.fixed, t("Set the height of the top"));
             if g.fixed {
@@ -1115,14 +1116,31 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 ui.weak(t("The top is as high as the lower end of the line."));
             }
             number(ui, t("Water under the top m"), &mut g.freeboard, 0.0..=30.0);
-            if g.kind == DamKind::Earth {
+            if matches!(g.kind, DamKind::Earth | DamKind::Hydro) {
                 number(ui, t("Width of the top m"), &mut g.crest_width, 2.0..=40.0);
             }
-            if g.kind != DamKind::Concrete {
+            if g.kind == DamKind::Hydro {
+                let h = &mut g.hydro;
+                number(ui, t("Spillway width m"), &mut h.spillway, 0.0..=120.0);
+                number(ui, t("Lower face out per metre of height"), &mut h.batter, 0.2..=2.0);
+                row(ui, &t("Power house"), |ui| {
+                    egui::ComboBox::from_id_salt("dam_house").selected_text(t(h.house.name())).show_ui(ui, |ui| {
+                        for k in dz_core::hydro_dam::PowerHouse::ALL {
+                            ui.selectable_value(&mut h.house, k, t(k.name()));
+                        }
+                    });
+                });
+                if h.house != dz_core::hydro_dam::PowerHouse::None {
+                    model_field(ui, t("Model"), &mut h.house_model, cx);
+                    ui.checkbox(&mut h.pipes, t("Penstocks to the power house"));
+                    ui.weak(t("The power house and penstocks of Takistan come with the game in its nasdara folder, apart from the base game, like the buildings of Sakhal."));
+                }
+            }
+            if matches!(g.kind, DamKind::Earth | DamKind::Stone) {
                 number(ui, t("Slope of the faces °"), &mut g.slope, 10.0..=45.0);
             }
             ui.checkbox(&mut g.flip, t("Water on the other side")).on_hover_text(t("The water is held up the valley, where the ground is higher. Tick it for the other side of the line."));
-            if g.kind != DamKind::Stone { ui.checkbox(&mut g.outlet, t("Floodgate where the river goes through")).on_hover_text(t("The floodgate of the game stands in the top of the dam where a river crosses it, or else at the lowest point of the valley. A river ends in the water and starts again at the foot of the dam.")); }
+            if matches!(g.kind, DamKind::Earth | DamKind::Concrete) { ui.checkbox(&mut g.outlet, t("Floodgate where the river goes through")).on_hover_text(t("The floodgate of the game stands in the top of the dam where a river crosses it, or else at the lowest point of the valley. A river ends in the water and starts again at the foot of the dam.")); }
             number(ui, t("Most water ha"), &mut g.most_area, 1.0..=20000.0);
             row(ui, &t("Water style"), |ui| {
                 egui::ComboBox::from_id_salt("dam_style").selected_text(t(g.style.name())).show_ui(ui, |ui| {
@@ -3323,6 +3341,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                     if let Some(d) = &a.doc {
                         let root = a.settings.tools.work_drive.clone();
                         let _ = dz_core::ponds::sync_folder(&d.world, &root);
+                        let _ = dz_core::hydro_dam::sync_folder(&d.world, &root);
                         // Rivers that now run into the dam are made again to go through it.
                         let held = dz_core::dams::held_rivers(&d.world);
                         let biomes = held.iter().filter(|h| d.world.generators.iter().any(|g| g.id == **h && matches!(g.kind, GeneratorKind::Biomes(_)))).count();

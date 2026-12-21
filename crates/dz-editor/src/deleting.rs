@@ -455,6 +455,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     if dropped_ponds {
         let root = app.settings.tools.work_drive.clone();
         let _ = dz_core::ponds::sync_folder(&doc.world, &root);
+        let _ = dz_core::hydro_dam::sync_folder(&doc.world, &root);
     }
     if terrain {
         doc.world.recompose(None);

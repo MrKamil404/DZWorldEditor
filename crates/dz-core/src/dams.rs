@@ -47,6 +47,8 @@ pub enum DamKind {
     Stone,
     /// The game's concrete dam pieces laid along the line.
     Concrete,
+    /// A concrete dam of a power station, made as models of its own.
+    Hydro,
     /// A bank of earth with sloped faces. Also a kind from a newer version.
     #[default]
     #[serde(other)]
@@ -54,12 +56,13 @@ pub enum DamKind {
 }
 
 impl DamKind {
-    pub const ALL: [DamKind; 3] = [DamKind::Earth, DamKind::Stone, DamKind::Concrete];
+    pub const ALL: [DamKind; 4] = [DamKind::Earth, DamKind::Stone, DamKind::Concrete, DamKind::Hydro];
     pub fn name(self) -> &'static str {
         match self {
             DamKind::Earth => "Earth dam",
             DamKind::Stone => "Stone weir",
             DamKind::Concrete => "Concrete dam",
+            DamKind::Hydro => "Hydro power dam",
         }
     }
 }
@@ -91,6 +94,8 @@ pub struct DamGen {
     pub line: LineOptions,
     /// Puts the floodgate of the game in the crest where the river goes through.
     pub outlet: bool,
+    /// The spillway, power house and penstocks of a hydro dam.
+    pub hydro: crate::hydro_dam::HydroDam,
 }
 
 /// The floodgate piece of the game and the plain piece put under it.
@@ -106,7 +111,7 @@ const STONE_HEIGHT: f32 = 8.16;
 
 impl Default for DamGen {
     fn default() -> Self {
-        Self { kind: DamKind::Earth, outlet: true, fixed: false, crest: 0.0, freeboard: 1.5, crest_width: 6.0, slope: 26.0, flip: false, most_area: 500.0, style: PondStyle::default(), shore: PondShore::default(), line: LineOptions::default() }
+        Self { kind: DamKind::Earth, hydro: crate::hydro_dam::HydroDam::default(), outlet: true, fixed: false, crest: 0.0, freeboard: 1.5, crest_width: 6.0, slope: 26.0, flip: false, most_area: 500.0, style: PondStyle::default(), shore: PondShore::default(), line: LineOptions::default() }
     }
 }
 
@@ -199,6 +204,7 @@ impl Barrier {
             DamKind::Earth => (g.crest_width * 0.5, run),
             DamKind::Stone => (2.04, run),
             DamKind::Concrete => (11.75, 0.0),
+            DamKind::Hydro => (g.crest_width * 0.5, g.hydro.batter),
         };
         Barrier { line, lakes, crest, half, run }
     }
@@ -303,7 +309,7 @@ fn along(line: &[[f32; 2]], p: [f32; 2]) -> (f32, [f32; 2]) {
 
 /// The point `s` metres along the line, going on straight past its ends, and the normal to the
 /// right of the line there.
-fn at_along(line: &[[f32; 2]], s: f32) -> ([f32; 2], [f32; 2]) {
+pub fn point_along(line: &[[f32; 2]], s: f32) -> ([f32; 2], [f32; 2]) {
     let segments: Vec<([f32; 2], [f32; 2], f32)> = line.windows(2).map(|w| (w[0], w[1], (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))).filter(|w| w.2 > 1e-3).collect();
     let mut start = 0.0;
     for (k, (a, b, len)) in segments.iter().enumerate() {
@@ -339,7 +345,7 @@ fn laid(w: &mut crate::world::World, line: &[[f32; 2]], g: &DamGen, crest: f32, 
     let s = side(&w.base, line, g);
     let mut out = Vec::new();
     for k in first.min(0)..=last.max(0) {
-        let (p, right) = at_along(line, anchor + k as f32 * length);
+        let (p, right) = point_along(line, anchor + k as f32 * length);
         let yaw = (right[0] * s).atan2(right[1] * s).to_degrees();
         let model = if k == 0 && gate.is_some() { floodgate } else { plain };
         out.extend(column(w, p, yaw, crest - top, model, length * 0.45, concrete));
@@ -537,6 +543,21 @@ pub struct Made {
 /// generator at the level of the reservoir, written under `root` like the generated ponds.
 /// `shore` is `g.shore` with its presets resolved; `ground` says whether the ground and mask
 /// may change (a map of the game keeps its own). `rivers` are the courses of the world's
+/// The models of a hydro dam, the side its water is on and how far along the line its spillway
+/// is: where the river crosses, or the lowest point of the valley.
+fn hydro_layout(h: &Heightmap, line: &[[f32; 2]], g: &DamGen, reservoir: &Reservoir, courses: &[&crate::rivers::Course], map_id: &str) -> (Vec<crate::road_net::Piece>, f32, f32) {
+    let at = along(line, outlet_at(h, line, courses).0).0;
+    let s = side(h, line, g);
+    (crate::hydro_dam::pieces(h, line, reservoir.crest, reservoir.area.level + 0.3, s, Some(at), g, map_id), s, at)
+}
+
+/// The models of the hydro dam `g` along `line`, as running it makes them: to make them again.
+pub fn hydro_pieces(h: &Heightmap, line: &[[f32; 2]], g: &DamGen, rivers: &[crate::rivers::Course], map_id: &str) -> Result<Vec<crate::road_net::Piece>> {
+    let reservoir = reservoir(h, line, g)?;
+    let courses: Vec<&crate::rivers::Course> = rivers.iter().collect();
+    Ok(hydro_layout(h, line, g, &reservoir, &courses, map_id).0)
+}
+
 /// rivers, to put the outlet where one crosses the line.
 pub fn run(w: &mut crate::world::World, root: Option<&std::path::Path>, line: &[[f32; 2]], g: &DamGen, shore: &PondShore, ground: bool, rivers: &[crate::rivers::Course]) -> Result<Made> {
     let reservoir = reservoir(&w.base, line, g)?;
@@ -563,6 +584,14 @@ pub fn run(w: &mut crate::world::World, root: Option<&std::path::Path>, line: &[
         }
         DamKind::Concrete => {
             objects.extend(laid(w, line, g, reservoir.crest, gate.map(|g| g.0)));
+            None
+        }
+        DamKind::Hydro => {
+            let (pieces, s, at) = hydro_layout(&w.base, line, g, &reservoir, &courses, &w.meta.map_id);
+            let placed = crate::hydro_dam::place(w, root, pieces)?;
+            objects.extend(placed);
+            let house = crate::hydro_dam::power_house(w, line, reservoir.crest, s, at, g);
+            objects.extend(house);
             None
         }
     };
