@@ -1,4 +1,6 @@
-//! The concrete dam of a hydro power station, made as models of its own: a gravity dam with an
+//! The concrete dam of a hydro power station, made as models of its own or of the pieces of the
+//! Kirov dam of Takistan. The power house and its pipes are left to be placed by hand. Made as
+//! models of its own it is a gravity dam with an
 //! upright face to the water and a sloped one below, a road on its top between low walls, and a
 //! spillway where the river goes through, its sill a little over the water and the road on a
 //! deck over it. The models are made like the generated bridges (`road_net::structure`), of the
@@ -11,8 +13,8 @@
 //! * blocks of the body 49 m wide (`KirovDam_Front_*`, `KirovDam_Back_*`), up to 47 m high, an
 //!   overflow (`KirovDam_Overflow_*`), outlets, a road for the top (`KirovDam_Road*`), penstocks
 //!   (`KirovDam_Penstock_*`, straight ones 36.5 m long along z) and houses;
-//! * `KirovDam_PowerPlant`, a power house with an interior: more than 20 doors, floors on several
-//!   levels and ladders, its box x -8.5..20.6, y -6..17.2, z -13.1..17.2.
+//! * `KirovDam_PowerPlant`, a power house with an interior (more than 20 doors, floors on several
+//!   levels and ladders), which goes well at the foot of the dam.
 //!
 //! They come with the game in `nasdara\addons`, apart from the base game like the Sakhal ones.
 //!
@@ -37,9 +39,7 @@ use serde::{Deserialize, Serialize};
 /// Folder of the map the models go into, packed by Build.
 pub const FOLDER: &str = "generated_dams";
 
-/// The power house of the game, with an interior, and the penstocks laid to it.
-pub const POWER_PLANT: &str = r"dz\structures_takistan\industrial\dam\kirovdam_powerplant.p3d";
-pub const PENSTOCK: &str = r"dz\structures_takistan\industrial\dam\kirovdam_penstock_straight.p3d";
+/// The folder of the Kirov dam pieces.
 const KIROV: &str = r"dz\structures_takistan\industrial\dam\";
 /// Width of a piece of the Kirov dam, along the line.
 const KIROV_BAY: f32 = 49.0;
@@ -57,36 +57,12 @@ const KIROV_BAY_PIECES: [(&str, f32, f32, bool, f32); 5] = [
 /// The spillway: its x from the left to the right of its origin, and where it stands.
 const KIROV_OVERFLOW: (&str, f32, f32) = ("kirovdam_overflow_top.p3d", -6.13, 7.09);
 
-/// Length of a straight penstock, along its z.
-const PENSTOCK_LENGTH: f32 = 36.5;
 /// Metres between the points the body is cut at.
 const STEP: f32 = 4.0;
 /// How far the body goes on past the ends of the line, into the sides of the valley.
 const INTO_SIDES: f32 = 6.0;
 /// The low walls along the top.
 const PARAPET: [f64; 2] = [0.35, 1.1];
-
-/// What stands at the foot of a hydro dam.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PowerHouse {
-    /// Nothing.
-    None,
-    /// The power house of the game (Takistan), with an interior. Also a kind from a newer
-    /// version.
-    #[default]
-    #[serde(other)]
-    Game,
-}
-
-impl PowerHouse {
-    pub const ALL: [PowerHouse; 2] = [PowerHouse::Game, PowerHouse::None];
-    pub fn name(self) -> &'static str {
-        match self {
-            PowerHouse::None => "None",
-            PowerHouse::Game => "Power plant of Takistan",
-        }
-    }
-}
 
 /// What the body of a hydro dam is made of.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,16 +94,11 @@ pub struct HydroDam {
     pub spillway: f32,
     /// Metres the lower face reaches out per metre of height.
     pub batter: f32,
-    pub house: PowerHouse,
-    /// The model of the power house.
-    pub house_model: String,
-    /// Penstocks from the dam to the power house.
-    pub pipes: bool,
 }
 
 impl Default for HydroDam {
     fn default() -> Self {
-        Self { body: DamBody::Generated, spillway: 24.0, batter: 0.75, house: PowerHouse::Game, house_model: POWER_PLANT.into(), pipes: true }
+        Self { body: DamBody::Generated, spillway: 24.0, batter: 0.75 }
     }
 }
 
@@ -376,56 +347,6 @@ pub fn kirov(w: &mut crate::world::World, line: &[[f32; 2]], crest: f32, toward:
     out
 }
 
-/// The power house at the foot of the dam beside the spillway, where the ground under it is
-/// flattest and lowest, and two penstocks from the foot of the dam to it.
-pub fn power_house(w: &mut crate::world::World, line: &[[f32; 2]], crest: f32, toward: f32, gate: f32, g: &DamGen) -> Vec<crate::objects::Obj> {
-    let kirov = g.hydro.body == DamBody::Kirov;
-    if g.hydro.house == PowerHouse::None || g.hydro.house_model.trim().is_empty() {
-        return Vec::new();
-    }
-    let total: f32 = line.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum();
-    let gap = if g.hydro.pipes { PENSTOCK_LENGTH } else { 8.0 };
-    let h = &w.base;
-    // Where the house would stand `along` the line, its centre, the ground under its corners
-    // and the direction down the valley.
-    let spot = |along: f32| {
-        let (p, right) = crate::dams::point_along(line, along);
-        let down = [-right[0] * toward, -right[1] * toward];
-        // The Kirov dam stands upright on the side down the valley.
-        let toe = if kirov { 4.0 } else { g.crest_width * 0.5 + (crest - h.sample(p[0], p[1])).max(0.0) * g.hydro.batter };
-        let out = toe + gap + 15.0;
-        let at = [p[0] + down[0] * out, p[1] + down[1] * out];
-        let corners: Vec<f32> = [(-14.0f32, -14.0f32), (-14.0, 14.0), (14.0, -14.0), (14.0, 14.0), (0.0, 0.0)].iter().map(|(a, b)| h.sample(at[0] + down[0] * a + right[0] * b, at[1] + down[1] * a + right[1] * b)).collect();
-        (p, right, down, toe, at, corners)
-    };
-    let clear = if kirov { 7.0 + 16.0 } else { g.hydro.spillway * 0.5 + 16.0 };
-    let best = (0..=24)
-        .flat_map(|k| [gate + clear + k as f32 * 2.0, gate - clear - k as f32 * 2.0])
-        .filter(|a| (0.0..=total).contains(a))
-        .map(|a| {
-            let c = spot(a).5;
-            let (lo, hi) = c.iter().fold((f32::MAX, f32::MIN), |(l, u), v| (l.min(*v), u.max(*v)));
-            (a, (hi - lo) + 0.5 * (lo - crest + 30.0).max(0.0))
-        })
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(a, _)| a)
-        .unwrap_or(gate);
-    let (p, right, down, toe, at, corners) = spot(best);
-    let floor = corners.iter().copied().fold(f32::MAX, f32::min);
-    let yaw = down[0].atan2(down[1]).to_degrees();
-    let mut out = Vec::new();
-    let house = w.objects.intern(g.hydro.house_model.trim());
-    out.push(crate::objects::Obj { x: at[0], z: at[1], elevation: floor, yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model: house, flags: crate::objects::FLAG_ABSOLUTE });
-    if g.hydro.pipes {
-        let pipe = w.objects.intern(PENSTOCK);
-        for k in [-1.0f32, 1.0] {
-            let m = [p[0] + down[0] * (toe + gap * 0.5) + right[0] * k * 4.0, p[1] + down[1] * (toe + gap * 0.5) + right[1] * k * 4.0];
-            out.push(crate::objects::Obj { x: m[0], z: m[1], elevation: 0.0, yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model: pipe, flags: 0 });
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -446,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hydro_dam_has_a_body_a_spillway_a_road_and_a_power_house() {
+    fn a_hydro_dam_has_a_body_a_spillway_and_a_road() {
         let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
         w.base = valley();
         let dir = tempfile::tempdir().unwrap();
@@ -473,18 +394,6 @@ mod tests {
         // The low walls stand on the top of the dam, at the height of the lower end of the line.
         assert!((top - (70.0 + PARAPET[1] as f32)).abs() < 0.05, "{top}");
         assert!(folder.join("s_concrete_old.rvmat").is_file());
-        // The power house and two penstocks stand below the dam, to the south.
-        let house: Vec<_> = made.objects.iter().filter(|o| path(o) == POWER_PLANT).collect();
-        assert_eq!(house.len(), 1);
-        assert!(house[0].z < 100.0 - 20.0, "{}", house[0].z);
-        // Beside the spillway in the middle of the valley, not up its side.
-        assert!((house[0].x - 200.0).abs() < 50.0 && (house[0].x - 200.0).abs() > 20.0, "{}", house[0].x);
-        assert_eq!(made.objects.iter().filter(|o| path(o) == PENSTOCK).count(), 2);
-        // Without a power house only the dam is made.
-        let mut bare = g.clone();
-        bare.hydro.house = PowerHouse::None;
-        let made = crate::dams::run(&mut w, Some(dir.path()), &line, &bare, &bare.shore, true, &[]).unwrap();
-        assert!(!made.objects.iter().any(|o| { let p = w.objects.models[o.model as usize].path.clone(); p == POWER_PLANT || p == PENSTOCK }));
     }
 
     #[test]
@@ -575,8 +484,8 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_power_house_opens_as_the_game_one() {
-        let h: HydroDam = serde_json::from_str(r#"{"house":"Castle","body":"Marble","spillway":10.0}"#).unwrap();
-        assert_eq!((h.house, h.body, h.spillway), (PowerHouse::Game, DamBody::Generated, 10.0));
+    fn an_unknown_body_opens_as_a_generated_one() {
+        let h: HydroDam = serde_json::from_str(r#"{"body":"Marble","spillway":10.0}"#).unwrap();
+        assert_eq!((h.body, h.spillway), (DamBody::Generated, 10.0));
     }
 }

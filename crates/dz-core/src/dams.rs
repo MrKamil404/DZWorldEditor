@@ -94,7 +94,7 @@ pub struct DamGen {
     pub line: LineOptions,
     /// Puts the floodgate of the game in the crest where the river goes through.
     pub outlet: bool,
-    /// The spillway, power house and penstocks of a hydro dam.
+    /// The body and spillway of a hydro dam.
     pub hydro: crate::hydro_dam::HydroDam,
 }
 
@@ -539,19 +539,13 @@ pub struct Made {
     pub reservoir: Reservoir,
 }
 
-/// Raises the dam along `line` and fills the valley behind it: the water is a pond of the Pond
-/// generator at the level of the reservoir, written under `root` like the generated ponds.
-/// `shore` is `g.shore` with its presets resolved; `ground` says whether the ground and mask
-/// may change (a map of the game keeps its own). `rivers` are the courses of the world's
 /// The models of a hydro dam, the side its water is on and how far along the line its spillway
 /// is: where the river crosses, or the lowest point of the valley.
 fn hydro_layout(h: &Heightmap, line: &[[f32; 2]], g: &DamGen, reservoir: &Reservoir, courses: &[&crate::rivers::Course], map_id: &str) -> (Vec<crate::road_net::Piece>, f32, f32) {
     let at = along(line, outlet_at(h, line, courses).0).0;
     let s = side(h, line, g);
-    if g.hydro.body == crate::hydro_dam::DamBody::Kirov {
-        return (Vec::new(), s, at);
-    }
-    (crate::hydro_dam::pieces(h, line, reservoir.crest, reservoir.area.level + 0.3, s, Some(at), g, map_id), s, at)
+    let pieces = if g.hydro.body == crate::hydro_dam::DamBody::Kirov { Vec::new() } else { crate::hydro_dam::pieces(h, line, reservoir.crest, reservoir.area.level + 0.3, s, Some(at), g, map_id) };
+    (pieces, s, at)
 }
 
 /// The models of the hydro dam `g` along `line`, as running it makes them: to make them again.
@@ -561,6 +555,10 @@ pub fn hydro_pieces(h: &Heightmap, line: &[[f32; 2]], g: &DamGen, rivers: &[crat
     Ok(hydro_layout(h, line, g, &reservoir, &courses, map_id).0)
 }
 
+/// Raises the dam along `line` and fills the valley behind it: the water is a pond of the Pond
+/// generator at the level of the reservoir, written under `root` like the generated ponds.
+/// `shore` is `g.shore` with its presets resolved; `ground` says whether the ground and mask
+/// may change (a map of the game keeps its own). `rivers` are the courses of the world's
 /// rivers, to put the outlet where one crosses the line.
 pub fn run(w: &mut crate::world::World, root: Option<&std::path::Path>, line: &[[f32; 2]], g: &DamGen, shore: &PondShore, ground: bool, rivers: &[crate::rivers::Course]) -> Result<Made> {
     let reservoir = reservoir(&w.base, line, g)?;
@@ -591,10 +589,10 @@ pub fn run(w: &mut crate::world::World, root: Option<&std::path::Path>, line: &[
         }
         DamKind::Hydro => {
             let (pieces, s, at) = hydro_layout(&w.base, line, g, &reservoir, &courses, &w.meta.map_id);
-            let placed = if g.hydro.body == crate::hydro_dam::DamBody::Kirov { crate::hydro_dam::kirov(w, line, reservoir.crest, s, at) } else { crate::hydro_dam::place(w, root, pieces)? };
-            objects.extend(placed);
-            let house = crate::hydro_dam::power_house(w, line, reservoir.crest, s, at, g);
-            objects.extend(house);
+            if g.hydro.body == crate::hydro_dam::DamBody::Kirov {
+                objects.extend(crate::hydro_dam::kirov(w, line, reservoir.crest, s, at));
+            }
+            objects.extend(crate::hydro_dam::place(w, root, pieces)?);
             None
         }
     };

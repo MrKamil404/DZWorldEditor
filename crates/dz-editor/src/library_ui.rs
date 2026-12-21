@@ -1127,29 +1127,15 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 });
                 if kirov {
                     ui.weak(t("The buttress dam of Takistan, 70 m high, in bays of 49 m with its spillway at the river. In a shallower valley its lower part stays under the ground."));
+                    ui.weak(t("Its pieces come with the game in its nasdara folder, apart from the base game, like the buildings of Sakhal. Its power house (KirovDam_PowerPlant) and penstocks are there too, to place by hand."));
                 }
             }
             if g.kind == DamKind::Earth || g.kind == DamKind::Hydro && !kirov {
                 number(ui, t("Width of the top m"), &mut g.crest_width, 2.0..=40.0);
             }
-            if g.kind == DamKind::Hydro {
-                let h = &mut g.hydro;
-                if !kirov {
-                    number(ui, t("Spillway width m"), &mut h.spillway, 0.0..=120.0);
-                    number(ui, t("Lower face out per metre of height"), &mut h.batter, 0.2..=2.0);
-                }
-                row(ui, &t("Power house"), |ui| {
-                    egui::ComboBox::from_id_salt("dam_house").selected_text(t(h.house.name())).show_ui(ui, |ui| {
-                        for k in dz_core::hydro_dam::PowerHouse::ALL {
-                            ui.selectable_value(&mut h.house, k, t(k.name()));
-                        }
-                    });
-                });
-                if h.house != dz_core::hydro_dam::PowerHouse::None {
-                    model_field(ui, t("Model"), &mut h.house_model, cx);
-                    ui.checkbox(&mut h.pipes, t("Penstocks to the power house"));
-                    ui.weak(t("The power house and penstocks of Takistan come with the game in its nasdara folder, apart from the base game, like the buildings of Sakhal."));
-                }
+            if g.kind == DamKind::Hydro && !kirov {
+                number(ui, t("Spillway width m"), &mut g.hydro.spillway, 0.0..=120.0);
+                number(ui, t("Lower face out per metre of height"), &mut g.hydro.batter, 0.2..=2.0);
             }
             if matches!(g.kind, DamKind::Earth | DamKind::Stone) {
                 number(ui, t("Slope of the faces °"), &mut g.slope, 10.0..=45.0);

@@ -336,6 +336,21 @@ Some generators with their settings in the Details, as they stand on a real map:
     * **Concrete dam**: the concrete dam pieces of the game (`Dam_Concrete_20`), 20 m each, at the
       height of the top, with the floodgate piece where the river goes through. More pieces stand
       under each one down to the ground, as on the dams of Chernarus.
+    * **Hydro power dam**: the big concrete dam of a power station, with a road on its top and a
+      spillway where the river goes through. **Body** says what it is made of:
+      * **Generated**: models made for your valley. The face to the water is upright, the face
+        below slopes out by **Lower face out per metre of height**, and the top is **Width of the
+        top m** wide, with low walls on both sides. The spillway is **Spillway width m** wide,
+        its sill a little over the water, and the road crosses it on a deck on piers. The models
+        go into the `generated_dams` folder of the map, which Build packs, and they are made
+        again where they are missing.
+      * **Kirov dam of Takistan**: the buttress dam of the game's Takistan pieces
+        (`KirovDam_*`), 70 m high, in bays of 49 m out from its spillway at the river. In a
+        valley less deep than that, its lower part stays under the ground. These pieces come
+        with the game in its `nasdara` folder, apart from the base game.
+
+      The power house is not made: place one yourself at the foot of the dam, for example the
+      game's `KirovDam_PowerPlant` with its penstocks (`KirovDam_Penstock_*`).
 
     The pieces are whole: the first and the last reach a little past the ends of the line into
     the sides of the valley. They face the water.

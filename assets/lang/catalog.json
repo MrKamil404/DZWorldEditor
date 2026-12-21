@@ -1,4 +1,9 @@
 {
+ "Its pieces come with the game in its nasdara folder, apart from the base game, like the buildings of Sakhal. Its power house (KirovDam_PowerPlant) and penstocks are there too, to place by hand.": {
+  "de": "Seine Teile liegen im Spiel im Ordner nasdara, getrennt vom Grundspiel, wie die Gebäude von Sakhal. Sein Krafthaus (KirovDam_PowerPlant) und die Druckrohre sind auch dort, zum Setzen von Hand.",
+  "pl": "Jej części są w grze w folderze nasdara, osobno od podstawowej gry, tak jak budynki z Sakhalu. Jest tam też jej budynek elektrowni (KirovDam_PowerPlant) i rurociągi do postawienia ręcznie.",
+  "ru": "Её части лежат в игре в папке nasdara, отдельно от базовой игры, как постройки Сахала. Там же её здание ГЭС (KirovDam_PowerPlant) и напорные трубы, чтобы поставить вручную."
+ },
  "Body": {
   "de": "Dammkörper",
   "pl": "Korpus",
@@ -33,26 +38,6 @@
   "de": "Ausladung der Luftseite je Meter Höhe",
   "pl": "Wysięg dolnej ściany na metr wysokości",
   "ru": "Вынос низовой грани на метр высоты"
- },
- "Power house": {
-  "de": "Krafthaus",
-  "pl": "Budynek elektrowni",
-  "ru": "Здание ГЭС"
- },
- "Power plant of Takistan": {
-  "de": "Kraftwerk aus Takistan",
-  "pl": "Elektrownia z Takistanu",
-  "ru": "Электростанция Такистана"
- },
- "Penstocks to the power house": {
-  "de": "Druckrohre zum Krafthaus",
-  "pl": "Rurociągi do elektrowni",
-  "ru": "Напорные трубы к зданию ГЭС"
- },
- "The power house and penstocks of Takistan come with the game in its nasdara folder, apart from the base game, like the buildings of Sakhal.": {
-  "de": "Das Krafthaus und die Druckrohre aus Takistan liegen im Spiel im Ordner nasdara, getrennt vom Grundspiel, wie die Gebäude von Sakhal.",
-  "pl": "Budynek elektrowni i rurociągi z Takistanu są w grze w folderze nasdara, osobno od podstawowej gry, tak jak budynki z Sakhalu.",
-  "ru": "Здание ГЭС и трубы Такистана лежат в игре в папке nasdara, отдельно от базовой игры, как постройки Сахала."
  },
  "Levees": {
   "de": "Deiche",
