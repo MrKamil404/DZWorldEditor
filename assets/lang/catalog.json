@@ -1,4 +1,59 @@
 {
+ "Lakes in hollows": {
+  "de": "Seen in Senken",
+  "pl": "Jeziora w nieckach",
+  "ru": "Озёра в котловинах"
+ },
+ "Finds the hollows of the ground that water cannot run out of and fills them with lakes. Without a shape it works on the whole map.": {
+  "de": "Findet die Senken im Gelände, aus denen Wasser nicht abfließen kann, und füllt sie mit Seen. Ohne Form wirkt er auf der ganzen Karte.",
+  "pl": "Znajduje niecki w terenie, z których woda nie ma którędy spłynąć, i wypełnia je jeziorami. Bez kształtu działa na całej mapie.",
+  "ru": "Находит котловины рельефа, из которых вода не может стечь, и заполняет их озёрами. Без фигуры работает на всей карте."
+ },
+ "How full": {
+  "de": "Füllstand",
+  "pl": "Napełnienie",
+  "ru": "Наполнение"
+ },
+ "1 fills a hollow up to where it would spill over; less keeps the water lower, off its rim.": {
+  "de": "1 füllt eine Senke bis dorthin, wo sie überlaufen würde; weniger hält das Wasser tiefer, weg vom Rand.",
+  "pl": "1 wypełnia nieckę aż do miejsca, gdzie by się przelała; mniej trzyma wodę niżej, z dala od krawędzi.",
+  "ru": "1 заполняет котловину до места перелива; меньше держит воду ниже, подальше от края."
+ },
+ "Least depth m": {
+  "de": "Mindesttiefe m",
+  "pl": "Najmniejsza głębokość m",
+  "ru": "Наименьшая глубина м"
+ },
+ "Smallest lake ha": {
+  "de": "Kleinster See ha",
+  "pl": "Najmniejsze jezioro ha",
+  "ru": "Наименьшее озеро га"
+ },
+ "Largest hollow ha": {
+  "de": "Größte Senke ha",
+  "pl": "Największa niecka ha",
+  "ru": "Наибольшая котловина га"
+ },
+ "Most lakes": {
+  "de": "Höchstens Seen",
+  "pl": "Najwięcej jezior",
+  "ru": "Не больше озёр"
+ },
+ "The realistic terrain generator fills every hollow, so streams reach the sea. Tick Keep lakes in it to leave them for this generator.": {
+  "de": "Der Generator für realistisches Gelände füllt jede Senke, damit Bäche das Meer erreichen. Hake dort Seen behalten an, um sie für diesen Generator zu lassen.",
+  "pl": "Generator realistycznego terenu wypełnia każdą nieckę, żeby strumienie dopłynęły do morza. Zaznacz w nim Zostaw jeziora, żeby zostawił je dla tego generatora.",
+  "ru": "Генератор реалистичного рельефа заполняет каждую котловину, чтобы ручьи доходили до моря. Отметьте в нём «Оставить озёра», чтобы оставить их для этого генератора."
+ },
+ "No hollow here holds a lake: they are too small, too shallow or too large, at the sea, or roads run through them.": {
+  "de": "Keine Senke hier hält einen See: Sie sind zu klein, zu flach oder zu groß, liegen am Meer, oder Straßen führen hindurch.",
+  "pl": "Żadna niecka tutaj nie utrzyma jeziora: są za małe, za płytkie albo za duże, leżą przy morzu albo biegną przez nie drogi.",
+  "ru": "Ни одна котловина здесь не удержит озеро: они слишком малы, мелки или велики, лежат у моря, или через них идут дороги."
+ },
+ "{0} lakes over {1} ha; {2} objects under them taken away": {
+  "de": "{0} Seen auf {1} ha; {2} Objekte darunter entfernt",
+  "pl": "Jezior: {0} na {1} ha; zdjęto {2} obiektów spod wody",
+  "ru": "Озёр: {0} на {1} га; убрано {2} объектов под водой"
+ },
  "Generate Biomes again so its streams run through the dam.": {
   "de": "Erzeuge Biome erneut, damit seine Bäche durch den Damm fließen.",
   "pl": "Wygeneruj ponownie Biomy, żeby ich strumienie przechodziły przez tamę.",

@@ -507,7 +507,7 @@ mod tests {
         let locked = at(&mut w, 202.0, 140.0, crate::objects::FLAG_LOCKED);
         let owned = at(&mut w, 198.0, 140.0, 0);
         w.generators.push(crate::library::GeneratorInstance { id: 9, name: "Forest".into(), kind: crate::library::GeneratorKind::Forest(Default::default()), target: crate::library::GenTarget::Map, objects: vec![owned], modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() });
-        let gone = crate::ponds::drowned(&w, &r.area.points, r.area.level);
+        let gone = crate::ponds::drowned(&w, &[(&r.area.points, r.area.level)]);
         assert_eq!(gone, vec![wet], "not {dry}, {up_the_side}, {locked} nor {owned}");
     }
 

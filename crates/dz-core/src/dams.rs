@@ -579,7 +579,7 @@ mod tests {
         let colours = vec![[90, 140, 60], [120, 90, 60], [160, 160, 150]];
         let (looks, _) = crate::satgen::read_looks(dir.path(), &w.layers, &colours, &sat, 1.0);
         let lake = &made.reservoir.area.points;
-        let tiles = crate::ponds::satellite(&w, lake, g.style, &g.shore, &sat, &looks, 400, 400, &crate::Job::default());
+        let tiles = crate::ponds::satellite(&w, &[lake], g.style, &g.shore, &sat, &looks, 400, 400, &crate::Job::default());
         let pixel = |x: f32, z: f32| {
             let (px, py) = ((x / 400.0 * 400.0) as usize, ((1.0 - z / 400.0) * 400.0) as usize);
             tiles.get(&((px / crate::satmod::TILE) as u16, (py / crate::satmod::TILE) as u16)).map(|t| {

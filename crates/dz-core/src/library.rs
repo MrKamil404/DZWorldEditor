@@ -792,6 +792,8 @@ pub enum GeneratorKind {
     Landform(Box<crate::landform::LandformGen>),
     /// A dam across a valley and the water it holds back: see [`crate::dams`].
     Dam(crate::dams::DamGen),
+    /// Lakes in the hollows of the ground: see [`crate::lakes`].
+    Lakes(crate::lakes::LakeGen),
 }
 
 /// What a generator needs to be pointed at.
@@ -809,7 +811,7 @@ pub enum TargetKind {
 impl GeneratorKind {
     pub fn target_kind(&self) -> TargetKind {
         match self {
-            GeneratorKind::Forest(_) | GeneratorKind::SurfacePaint { .. } | GeneratorKind::Scatter(_) | GeneratorKind::Area(_) | GeneratorKind::Pond(_) | GeneratorKind::Coast(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Fields(_) | GeneratorKind::Orchard(_) | GeneratorKind::Wetland(_) | GeneratorKind::GridArea(_) | GeneratorKind::Biomes(_) => TargetKind::Area,
+            GeneratorKind::Forest(_) | GeneratorKind::SurfacePaint { .. } | GeneratorKind::Scatter(_) | GeneratorKind::Area(_) | GeneratorKind::Pond(_) | GeneratorKind::Coast(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Fields(_) | GeneratorKind::Orchard(_) | GeneratorKind::Wetland(_) | GeneratorKind::GridArea(_) | GeneratorKind::Biomes(_) | GeneratorKind::Lakes(_) => TargetKind::Area,
             GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Roadblock(_) | GeneratorKind::BendLine(_) => TargetKind::Line,
             GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) => TargetKind::Area,
             GeneratorKind::Settlement(_) => TargetKind::Point,
@@ -847,6 +849,7 @@ impl GeneratorKind {
                 | GeneratorKind::Biomes(_)
                 | GeneratorKind::Landform(_)
                 | GeneratorKind::Dam(_)
+                | GeneratorKind::Lakes(_)
         )
     }
     /// Variants of 0.4.4 to 0.6.1 that projects keep in `extra_generators`.
@@ -888,6 +891,7 @@ impl GeneratorKind {
             GeneratorKind::Remove(_) => "Remove objects",
             GeneratorKind::Pond(_) => "Ponds and lakes",
             GeneratorKind::Dam(_) => "Dam",
+            GeneratorKind::Lakes(_) => "Lakes in hollows",
             GeneratorKind::Terrain(_) => "Terrain shape",
             GeneratorKind::Erosion(_) => "Hydraulic erosion",
             GeneratorKind::ThermalErosion { .. } => "Thermal erosion",
@@ -1973,6 +1977,7 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(52, "Biomes", GeneratorKind::Biomes(Default::default())),
         make(53, "Realistic terrain", GeneratorKind::Landform(Default::default())),
         make(54, "Dam", GeneratorKind::Dam(Default::default())),
+        make(55, "Lakes in hollows", GeneratorKind::Lakes(Default::default())),
     ]
 }
 

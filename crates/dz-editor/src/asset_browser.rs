@@ -119,7 +119,7 @@ fn generator_category(kind: &dz_core::library::GeneratorKind) -> usize {
         K::Settlement(_) | K::Scatter(_) | K::Area(_) | K::Remove(_) | K::GridArea(_) => 2,
         K::Fence(_) | K::PowerLine(_) | K::Line(_) | K::Roadside(_) | K::Wrecks(_) | K::TreeAlley(_) | K::Roadblock(_) | K::Trench(_) | K::Trail(_) | K::BendLine(_) | K::Underground(_) | K::Cableway(_) => 3,
         K::Dressing(_) | K::Snow(_) => 2,
-        K::River(_) | K::Pond(_) | K::Dam(_) => 4,
+        K::River(_) | K::Pond(_) | K::Dam(_) | K::Lakes(_) => 4,
         K::Coast(_) | K::Cliffs(_) | K::Fields(_) | K::Orchard(_) | K::Wetland(_) => 5,
     }
 }

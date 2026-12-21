@@ -803,41 +803,43 @@ pub fn drowns(h: &crate::terrain::Heightmap, lake: &[[f32; 2]], level: f32, x: f
     crate::shapes::point_in_polygon(lake, x, z) && h.sample(x, z) < level - 0.1
 }
 
-/// The objects the water `lake` at `level` covers, which it takes off the map like the Remove generator:
+/// The objects the `waters` (each a shore and the height of its water) cover, which it takes off the map like the Remove generator:
 /// trees, bushes, rocks and buildings placed by hand or left by an earlier run, not those of
 /// generators or roads, nor locked ones, nor water.
-pub fn drowned(w: &crate::world::World, lake: &[[f32; 2]], level: f32) -> Vec<u32> {
+pub fn drowned(w: &crate::world::World, waters: &[(&[[f32; 2]], f32)]) -> Vec<u32> {
     let mut owned: std::collections::HashSet<u32> = w.generators.iter().flat_map(|g| g.objects.iter().copied()).collect();
     owned.extend(w.routes.iter().flat_map(|r| r.objects.iter().copied()));
     w.objects
         .iter()
-        .filter(|(i, o)| !owned.contains(i) && o.flags & crate::objects::FLAG_LOCKED == 0 && drowns(&w.base, lake, level, o.x, o.z))
+        .filter(|(i, o)| !owned.contains(i) && o.flags & crate::objects::FLAG_LOCKED == 0 && waters.iter().any(|(lake, level)| drowns(&w.base, lake, *level, o.x, o.z)))
         .filter(|(_, o)| !crate::objects::is_water_model(w.objects.model_path(o)))
         .map(|(i, _)| i)
         .collect()
 }
 
-/// The satellite image under the water `lake` and its shore, `width` × `height` pixels: the
+/// The satellite image under the water of `lakes` and their shores, `width` × `height` pixels: the
 /// ground painted again from the mask of `w` (which must hold the bed and shore painted round it)
 /// over the water and the shore round it, fading into the image round it, and the water painted
 /// on it as Biomes paints its lakes.
 #[allow(clippy::too_many_arguments)]
-pub fn satellite(w: &crate::world::World, lake: &[[f32; 2]], style: PondStyle, shore: &crate::pond_shore::PondShore, sat: &crate::satgen::SatGenSettings, looks: &crate::satgen::Looks, width: usize, height: usize, job: &crate::Job) -> std::collections::HashMap<crate::satmod::Key, crate::satmod::Tile> {
-    if lake.len() < 3 || width == 0 {
+pub fn satellite(w: &crate::world::World, lakes: &[&[[f32; 2]]], style: PondStyle, shore: &crate::pond_shore::PondShore, sat: &crate::satgen::SatGenSettings, looks: &crate::satgen::Looks, width: usize, height: usize, job: &crate::Job) -> std::collections::HashMap<crate::satmod::Key, crate::satmod::Tile> {
+    let lakes: Vec<&[[f32; 2]]> = lakes.iter().copied().filter(|l| l.len() >= 3).collect();
+    if lakes.is_empty() || width == 0 {
         return Default::default();
     }
     let size = w.meta.size_m();
     let mpp = size / width as f32;
     let to_px = |p: &[f32; 2]| [p[0] / size * width as f32, (1.0 - p[1] / size) * height as f32];
-    let ring: Vec<[f32; 2]> = lake.iter().map(to_px).collect();
-    let mut closed = ring.clone();
-    closed.push(ring[0]);
+    let rings: Vec<Vec<[f32; 2]>> = lakes.iter().map(|l| l.iter().map(to_px).collect()).collect();
     // The shore and a few metres more, over which the new ground fades into the old.
     let reach = shore.width_m.max(0.0) + shore.ragged_m.max(0.0) + 4.0;
-    let pixels = crate::satmod::shape_pixels(&[ring], &[(closed, 2.0 * reach / mpp)], 4.0 / mpp, 1.0, width, height);
+    let edges: Vec<(Vec<[f32; 2]>, f32)> = rings.iter().map(|r| (r.iter().chain(std::iter::once(&r[0])).copied().collect(), 2.0 * reach / mpp)).collect();
+    let pixels = crate::satmod::shape_pixels(&rings, &edges, 4.0 / mpp, 1.0, width, height);
     let cover = crate::satgen::cover_tiles(&pixels);
     let mut tiles = crate::satgen::from_mask(w, looks, sat, width, height, Some(&cover), job);
-    crate::satgen::paint_water(&mut tiles, lake, style.satellite_colour(sat.style), style == PondStyle::SakhalIce, width, height, size);
+    for lake in lakes {
+        crate::satgen::paint_water(&mut tiles, lake, style.satellite_colour(sat.style), style == PondStyle::SakhalIce, width, height, size);
+    }
     tiles
 }
 
