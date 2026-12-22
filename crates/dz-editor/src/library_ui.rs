@@ -3368,7 +3368,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                         None => clear_modifier(a, id),
                     }
                     if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) {
-                        g.ponds = vec![dz_core::ponds::KeptPond { points: r.area.points, style }];
+                        g.ponds = vec![dz_core::ponds::KeptPond { points: r.area.points, holes: Vec::new(), style }];
                     }
                     if let Some(d) = &a.doc {
                         let root = a.settings.tools.work_drive.clone();
@@ -3411,7 +3411,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                     a.info(tf("{0} lakes over {1} ha; {2} objects under them taken away", &[&made.lakes.len().to_string(), &format!("{ha:.1}"), &gone.to_string()]));
                     if let Some(mask) = made.mask { store_mask(a, id, &name, mask); }
                     if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) {
-                        g.ponds = made.lakes.iter().map(|l| dz_core::ponds::KeptPond { points: l.points.clone(), style }).collect();
+                        g.ponds = made.lakes.iter().map(|l| dz_core::ponds::KeptPond { points: l.points.clone(), holes: l.holes.clone(), style }).collect();
                     }
                     if let Some(d) = &a.doc {
                         let _ = dz_core::ponds::sync_folder(&d.world, &a.settings.tools.work_drive);

@@ -735,7 +735,7 @@ mod tests {
             holes: Vec::new(),
             courses: Vec::new(),
             river_modifier: None,
-            ponds: vec![crate::ponds::KeptPond { points: made.reservoir.area.points.clone(), style: g.style }],
+            ponds: vec![crate::ponds::KeptPond { points: made.reservoir.area.points.clone(), holes: Vec::new(), style: g.style }],
         });
         crate::ponds::sync_folder(&w, dir.path()).unwrap();
         assert!(file.is_file());

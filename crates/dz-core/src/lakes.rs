@@ -62,6 +62,8 @@ impl Default for LakeGen {
 pub struct Lake {
     /// Its shore, an anticlockwise ring in metres.
     pub points: Vec<[f32; 2]>,
+    /// Any islands inside the lake, each a clockwise ring in metres.
+    pub holes: Vec<Vec<[f32; 2]>>,
     /// The height of its water.
     pub level: f32,
     /// Where its hollow spills over, and the height there.
@@ -185,10 +187,12 @@ pub fn find(h: &Heightmap, sea: f32, g: &LakeGen, inside: &(dyn Fn(f32, f32) -> 
                 for &k in &part {
                     mine[k] = true;
                 }
-                let Some(ring) = crate::ponds::outline(&mine, w, hh, cell) else { continue };
-                let points = ring.into_iter().map(|p| [p[0] + i0 as f32 * cell, p[1] + j0 as f32 * cell]).collect();
+                let Some((ring, raw_holes)) = crate::ponds::outline_with_holes(&mine, w, hh, cell) else { continue };
+                let shift = |p: [f32; 2]| [p[0] + i0 as f32 * cell, p[1] + j0 as f32 * cell];
+                let points = ring.into_iter().map(shift).collect();
+                let holes = raw_holes.into_iter().map(|r| r.into_iter().map(shift).collect()).collect();
                 let deepest = part.iter().map(|&k| level - h.data[global(k)]).fold(0.0, f32::max);
-                parts.push(Lake { points, level, spill: point(spill), spill_level, depth: deepest, hectares: ha(part.len()) });
+                parts.push(Lake { points, holes, level, spill: point(spill), spill_level, depth: deepest, hectares: ha(part.len()) });
             }
             parts.into_iter()
         })
@@ -209,7 +213,7 @@ pub struct Made {
 
 /// The shape of a lake, for the pond code.
 pub fn shape(lake: &Lake) -> crate::shapes::MapShape {
-    crate::shapes::MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: crate::shapes::ShapeKind::Polygon, points: lake.points.clone(), attributes: Vec::new() }
+    crate::shapes::MapShape { holes: lake.holes.clone(), heights: Vec::new(), spline: None, kind: crate::shapes::ShapeKind::Polygon, points: lake.points.clone(), attributes: Vec::new() }
 }
 
 /// Makes the water of `lakes` as lakes of the Pond generator, written under `root`, with their
@@ -313,6 +317,25 @@ mod tests {
         assert!(barrier.in_lake(*pieces[0].points.last().unwrap()));
         assert!(!barrier.in_lake(pieces[1].points[0]));
         assert!(pieces[1].points[0][1] < 200.0);
+    }
+
+    #[test]
+    fn an_island_in_a_bowl_becomes_a_hole() {
+        let mut h = ground(&[([200.0, 200.0], 80.0, 10.0)]);
+        // Raise a peak in the middle of the bowl above the spill level.
+        for j in 0..200 {
+            for i in 0..200 {
+                let (x, z) = (i as f32 * 2.0, j as f32 * 2.0);
+                let k = ((x - 200.0).hypot(z - 200.0) / 18.0).min(1.0);
+                if k < 1.0 {
+                    h.set(i, j, h.data[j * 200 + i] + 18.0 * (1.0 - k * k));
+                }
+            }
+        }
+        let lakes = find(&h, 0.0, &LakeGen { fill: 1.0, ..Default::default() }, &everywhere, &[], &crate::Job::default());
+        assert_eq!(lakes.len(), 1);
+        assert_eq!(lakes[0].holes.len(), 1, "island inside the lake should become a hole");
+        assert!(crate::shapes::point_in_polygon(&lakes[0].holes[0], 200.0, 200.0));
     }
 
     #[test]

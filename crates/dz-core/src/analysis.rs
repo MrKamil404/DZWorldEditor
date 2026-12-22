@@ -968,7 +968,7 @@ mod tests {
             holes: Vec::new(),
             courses: Vec::new(),
             river_modifier: None,
-            ponds: vec![crate::ponds::KeptPond { points: ring.clone(), style: Default::default() }],
+            ponds: vec![crate::ponds::KeptPond { points: ring.clone(), holes: Vec::new(), style: Default::default() }],
         };
         w.generators.push(g);
         let marks = Landmarks::of(&w);

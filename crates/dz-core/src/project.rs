@@ -732,8 +732,8 @@ mod tests {
             mk(5, GeneratorKind::Coast(Default::default())),
             GeneratorInstance { sat_modifier: Some(9), ..mk(6, GeneratorKind::Biomes(Default::default())) },
             mk(7, GeneratorKind::Landform(Box::new(crate::landform::LandformGen { guide_layer: "Ridges".into(), climate_from: Some(6), paint: Some(crate::landform::UpliftPaint::new(64)), ..Default::default() }))),
-            GeneratorInstance { ponds: vec![crate::ponds::KeptPond { points: vec![[0.0, 0.0], [9.0, 0.0], [9.0, 9.0]], style: crate::ponds::PondStyle::default() }], ..mk(8, GeneratorKind::Dam(crate::dams::DamGen { freeboard: 2.0, ..Default::default() })) },
-            GeneratorInstance { ponds: vec![crate::ponds::KeptPond { points: vec![[0.0, 0.0], [5.0, 0.0], [5.0, 5.0]], style: crate::ponds::PondStyle::SakhalIce }], ..mk(9, GeneratorKind::Lakes(crate::lakes::LakeGen { fill: 0.7, ..Default::default() })) },
+            GeneratorInstance { ponds: vec![crate::ponds::KeptPond { points: vec![[0.0, 0.0], [9.0, 0.0], [9.0, 9.0]], holes: Vec::new(), style: crate::ponds::PondStyle::default() }], ..mk(8, GeneratorKind::Dam(crate::dams::DamGen { freeboard: 2.0, ..Default::default() })) },
+            GeneratorInstance { ponds: vec![crate::ponds::KeptPond { points: vec![[0.0, 0.0], [5.0, 0.0], [5.0, 5.0]], holes: Vec::new(), style: crate::ponds::PondStyle::SakhalIce }], ..mk(9, GeneratorKind::Lakes(crate::lakes::LakeGen { fill: 0.7, ..Default::default() })) },
         ];
         let ids = |g: &[GeneratorInstance]| g.iter().map(|g| g.id).collect::<Vec<_>>();
         save(&w, d.path(), SaveParts::ALL).unwrap();

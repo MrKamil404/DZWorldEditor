@@ -171,7 +171,7 @@ pub fn in_hollows(w: &World, g: &BiomeGen, map: &BiomeMap, keep_out: &KeepOut, e
             continue;
         }
         taken.push((c, r));
-        out.push(Pond { shape: MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: ShapeKind::Polygon, points: l.points, attributes: Vec::new() }, style: style_for(g, b), biome: b });
+        out.push(Pond { shape: MapShape { holes: l.holes, heights: Vec::new(), spline: None, kind: ShapeKind::Polygon, points: l.points, attributes: Vec::new() }, style: style_for(g, b), biome: b });
     }
     out
 }
@@ -299,15 +299,21 @@ pub fn in_any(ponds: &[Pond], x: f32, z: f32, margin: f32) -> bool {
         if x < lo[0] - margin || z < lo[1] - margin || x > hi[0] + margin || z > hi[1] + margin {
             return false;
         }
+        let near_ring = |ring: &[[f32; 2]]| {
+            (0..ring.len()).any(|k| {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                let (ab, ap) = ([b[0] - a[0], b[1] - a[1]], [x - a[0], z - a[1]]);
+                let t = ((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-6)).clamp(0.0, 1.0);
+                (ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t) < margin
+            })
+        };
+        if p.shape.holes.iter().any(|h| crate::shapes::point_in_polygon(h, x, z) && !near_ring(h)) {
+            return false;
+        }
         if crate::shapes::point_in_polygon(r, x, z) {
             return true;
         }
-        (0..r.len()).any(|k| {
-            let (a, b) = (r[k], r[(k + 1) % r.len()]);
-            let (ab, ap) = ([b[0] - a[0], b[1] - a[1]], [x - a[0], z - a[1]]);
-            let t = ((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-6)).clamp(0.0, 1.0);
-            (ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t) < margin
-        })
+        near_ring(r)
     })
 }
 

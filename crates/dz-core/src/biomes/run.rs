@@ -482,7 +482,7 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         for k in input.reservoirs.iter().filter(|k| k.points.len() >= 3) {
             let n = k.points.len() as f32;
             let c = k.points.iter().fold([0.0f32; 2], |a, p| [a[0] + p[0] / n, a[1] + p[1] / n]);
-            let shape = MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: crate::shapes::ShapeKind::Polygon, points: k.points.clone(), attributes: Vec::new() };
+            let shape = MapShape { holes: k.holes.clone(), heights: Vec::new(), spline: None, kind: crate::shapes::ShapeKind::Polygon, points: k.points.clone(), attributes: Vec::new() };
             waters.push(super::ponds::Pond { shape, style: k.style, biome: map.at(c[0], c[1]).unwrap_or(0) });
         }
     }
@@ -580,7 +580,7 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             out.objects.extend(gen::pond_objects(w, input.work_drive.as_deref(), &shapes, &super::ponds::pond_gen(&g.ponds, style))?);
         }
         out.ponds = ponds.iter().map(|p| p.shape.clone()).collect();
-        out.kept_ponds = ponds.iter().map(|p| crate::ponds::KeptPond { points: p.shape.points.clone(), style: p.style }).collect();
+        out.kept_ponds = ponds.iter().map(|p| crate::ponds::KeptPond { points: p.shape.points.clone(), holes: p.shape.holes.clone(), style: p.style }).collect();
         if g.ponds.dig {
             out.pond_modifier = gen::pond_modifier(&w.base, 0, "", &out.ponds, &super::ponds::pond_gen(&g.ponds, Default::default()));
         }
