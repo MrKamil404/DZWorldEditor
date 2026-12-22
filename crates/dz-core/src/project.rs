@@ -768,7 +768,7 @@ mod tests {
         let mut file = read();
         file["newer_generators"][0][1]["kind"] = serde_json::json!({ "FromTheFuture": {} });
         std::fs::write(d.path().join(PROJECT_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
-        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8, 9]);
     }
 
     #[test]

@@ -437,7 +437,17 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     });
     job.check()?;
     let ground = !input.ground_locked;
-    // Streams and rivers come first along the natural valleys; ponds and trees stay clear of them.
+    // Ponds in the hollows of the ground come first: the streams run into them and out again.
+    let size = w.meta.size_m();
+    let bounds = if input.area.is_some() { input.bounds } else { [0.0, 0.0, size, size] };
+    let pond_keep_out = KeepOut { road_margin: g.road_gap.max(g.ponds.gap_m), building_margin: g.building_gap.max(g.ponds.gap_m), ..input.keep_out.clone() };
+    let hollows = if g.water && ground && g.ponds.from_hollows > 0.0 {
+        job.stage("Finding the hollows");
+        super::ponds::in_hollows(w, g, &map, &pond_keep_out, &input.existing, bounds)
+    } else {
+        Vec::new()
+    };
+    // Streams and rivers come next along the natural valleys; ponds and trees stay clear of them.
     let rivers = if g.streams && ground {
         job.stage("Finding where water runs");
         let amount = |p: [f32; 2]| map.at(p[0], p[1]).map_or(0.0, |b| g.biomes[b].biome.streams.unwrap_or(1.0).max(0.0));
@@ -445,7 +455,11 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         let found = crate::rivers::find_where(&w.base, w.meta.sea_level, &g.river.find, |p| inside(p) && amount(p) > 0.0);
         let style = |p: [f32; 2]| map.at(p[0], p[1]).map_or(g.river.style, |b| super::river_style(g, b));
         let courses = crate::rivers::courses_of(&w.base, &found.lines, &g.river, Some(&found), |p| amount(p).max(0.05), style);
-        crate::rivers::through_dams(&w.base, courses, &input.dams)
+        let mut held = input.dams.clone();
+        if !hollows.is_empty() {
+            held.push(crate::dams::Barrier::lakes(hollows.iter().map(|p| p.shape.points.clone()).collect()));
+        }
+        crate::rivers::through_dams(&w.base, courses, &held)
     } else {
         Vec::new()
     };
@@ -454,12 +468,10 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     // Ponds and lakes keep clear of roads, buildings and the full corridor of any river.
     let ponds = if g.water && ground {
         job.stage("Finding places for ponds");
-        let keep_out = KeepOut { road_margin: g.road_gap.max(g.ponds.gap_m), building_margin: g.building_gap.max(g.ponds.gap_m), ..input.keep_out.clone() };
         let river_margin = g.ponds.bank.max(0.0) + g.ponds.gap_m.max(6.0);
         let pond_river_guard = crate::rivers::Footprint::new(&rivers, w.meta.size_m(), river_margin);
-        let size = w.meta.size_m();
-        let bounds = if input.area.is_some() { input.bounds } else { [0.0, 0.0, size, size] };
-        super::ponds::place(w, g, &map, &keep_out, &pond_river_guard, &input.existing, bounds)
+        let flat = super::ponds::place(w, g, &map, &pond_keep_out, &pond_river_guard, &input.existing, bounds, &hollows);
+        hollows.into_iter().chain(flat).collect()
     } else {
         Vec::new()
     };
@@ -1711,6 +1723,35 @@ mod tests {
         }
         assert!(other[1] * 100 < same[1] && same[1] > 1000, "the desert keeps the style of the generator: {same:?} {other:?}");
         assert!(other[0] > same[0] * 4, "the winter forest is painted as Sakhal: {same:?} {other:?}");
+    }
+
+    /// With all its ponds from hollows, a pond fills the hollow dug in the high land, its water
+    /// in the shape the ground gives.
+    #[test]
+    fn ponds_from_hollows_fill_the_hollows_of_the_ground() {
+        let mut g = BiomeGen { satellite: false, rocks: false, ..BiomeGen::only(entry("Swamp", 1.0).biome) };
+        g.ponds.per_km2 = 2.0;
+        g.ponds.from_hollows = 1.0;
+        let mut w = world(&g);
+        let cols = w.base.cols;
+        for j in 0..w.base.rows {
+            for i in 0..cols {
+                let (x, z) = (i as f32 * 8.0, j as f32 * 8.0);
+                let k = ((x - 1500.0).hypot(z - 1000.0) / 90.0).min(1.0);
+                let v = w.base.data[j * cols + i] - 6.0 * (1.0 - k * k);
+                w.base.set(i, j, v);
+            }
+        }
+        w.recompose(None);
+        let input = whole(&w);
+        let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+        let hollow = out.ponds.iter().find(|p| crate::shapes::point_in_polygon(&p.points, 1500.0, 1000.0)).expect("a pond in the hollow");
+        // Its shore follows the ground: all of it near the same height.
+        let heights: Vec<f32> = hollow.points.iter().map(|q| w.base.sample(q[0], q[1])).collect();
+        let (lo, hi) = heights.iter().fold((f32::MAX, f32::MIN), |(a, b), h| (a.min(*h), b.max(*h)));
+        assert!(hi - lo < 2.0, "{lo} {hi}");
+        // Without the setting the old projects keep their ponds.
+        assert_eq!(super::super::ponds::PondSettings::default().from_hollows, 0.0);
     }
 
     /// Ponds lie on flat land above the sea, off the steep step and away from a road, with a

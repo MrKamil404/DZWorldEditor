@@ -3374,17 +3374,8 @@ pub fn run_generator(app: &mut App, id: u64) {
                         let root = a.settings.tools.work_drive.clone();
                         let _ = dz_core::ponds::sync_folder(&d.world, &root);
                         let _ = dz_core::hydro_dam::sync_folder(&d.world, &root);
-                        // Rivers that now run into the dam are made again to go through it.
-                        let held = dz_core::dams::held_rivers(&d.world);
-                        // Biomes made before the dam runs its streams where the water is now.
-                        let biomes = d.world.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Biomes(ref b) if b.water) && !g.courses.is_empty()).count();
-                        for h in held.iter().filter(|h| d.world.generators.iter().any(|g| g.id == **h && matches!(g.kind, GeneratorKind::River(_)))) {
-                            if !a.gen_queue.contains(h) { a.gen_queue.push_back(*h); }
-                        }
-                        if biomes > 0 {
-                            a.info(t("Generate Biomes again so its streams run through the dam."));
-                        }
                     }
+                    rivers_through_new_water(a, t("Generate Biomes again so its streams run through the dam."));
                 }) as Finish)
             });
         }
@@ -3425,6 +3416,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                     if let Some(d) = &a.doc {
                         let _ = dz_core::ponds::sync_folder(&d.world, &a.settings.tools.work_drive);
                     }
+                    rivers_through_new_water(a, t("Generate Biomes again so its streams run into the lakes."));
                 }) as Finish)
             });
         }
@@ -4125,6 +4117,21 @@ fn swap_objects(app: &mut App, id: u64, r: &dz_core::library::RemoveGen, polygon
     app.selection.retain(|i| doc.world.objects.get(*i).is_some());
     app.selection_rev += 1;
     count
+}
+
+/// After a dam or lakes hold new water: the River generators that now run into it are made again
+/// to go through it, and when Biomes has streams of its own, `hint` says to generate it again.
+fn rivers_through_new_water(a: &mut App, hint: String) {
+    let Some(d) = &a.doc else { return };
+    let held = dz_core::dams::held_rivers(&d.world);
+    let biomes = d.world.generators.iter().any(|g| matches!(g.kind, GeneratorKind::Biomes(ref b) if b.water) && !g.courses.is_empty());
+    let rivers: Vec<u64> = held.into_iter().filter(|h| d.world.generators.iter().any(|g| g.id == *h && matches!(g.kind, GeneratorKind::River(_)))).collect();
+    for h in rivers {
+        if !a.gen_queue.contains(&h) { a.gen_queue.push_back(h); }
+    }
+    if biomes {
+        a.info(hint);
+    }
 }
 
 /// What a generator fills: its polygons, or the whole map without any.

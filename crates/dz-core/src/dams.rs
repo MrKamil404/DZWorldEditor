@@ -181,10 +181,14 @@ pub struct Barrier {
 }
 
 impl Barrier {
-    /// The dams of `w`'s generators that hold water.
+    /// The dams of `w`'s generators that hold water, and the lakes of hollows, which hold the
+    /// rivers that run into them as a reservoir does.
     pub fn all(w: &crate::world::World) -> Vec<Barrier> {
         let ground = w.ground();
         w.generators.iter().filter_map(|gen| {
+            if matches!(gen.kind, crate::library::GeneratorKind::Lakes(_)) {
+                return (!gen.ponds.is_empty()).then(|| Barrier::lakes(gen.ponds.iter().map(|p| p.points.clone()).collect()));
+            }
             let crate::library::GeneratorKind::Dam(g) = &gen.kind else { return None };
             if gen.ponds.is_empty() {
                 return None;
@@ -207,6 +211,11 @@ impl Barrier {
             DamKind::Hydro => (g.crest_width * 0.5, g.hydro.batter),
         };
         Barrier { line, lakes, crest, half, run }
+    }
+
+    /// Lakes without a dam: a river ends in them and starts again where it leaves them.
+    pub fn lakes(lakes: Vec<Vec<[f32; 2]>>) -> Self {
+        Barrier { lakes, ..Default::default() }
     }
 
     pub fn in_lake(&self, p: [f32; 2]) -> bool {

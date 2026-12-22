@@ -1,4 +1,7 @@
 {
+  "Generate Biomes again so its streams run into the lakes.": {"pl": "Wygeneruj ponownie Biomes, żeby jego strumienie wpadały do jezior.", "de": "Biome erneut erzeugen, damit seine Bäche in die Seen fließen.", "ru": "Сгенерируйте Биомы заново, чтобы их ручьи впадали в озёра."},
+  "In hollows": {"pl": "W nieckach", "de": "In Senken", "ru": "В низинах"},
+  "The share of them that fill the hollows of the ground, shaped by where the water would stand. Streams run into them and out again. The rest go on flat, low land.": {"pl": "Część z nich, która wypełnia niecki terenu, w kształcie, w jakim stanęłaby tam woda. Strumienie wpływają do nich i wypływają dalej. Reszta trafia na płaski, niski teren.", "de": "Der Anteil, der die Senken des Geländes füllt, so geformt, wie das Wasser dort stehen würde. Bäche fließen hinein und wieder hinaus. Der Rest kommt auf flaches, tiefes Land.", "ru": "Доля тех, что заполняют низины рельефа, в форме, в какой там стояла бы вода. Ручьи втекают в них и вытекают дальше. Остальные ложатся на ровную низкую землю."},
  "Keep lakes": {
   "de": "Seen behalten",
   "pl": "Zostaw jeziora",

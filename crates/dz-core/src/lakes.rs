@@ -113,7 +113,8 @@ pub fn find(h: &Heightmap, sea: f32, g: &LakeGen, inside: &(dyn Fn(f32, f32) -> 
         return Vec::new();
     }
     job.stage("Finding the hollows");
-    let filled = crate::analysis::drained_to(h, sea, None);
+    // Filled flat, so a wide flat plain is not taken for a shallow hollow.
+    let filled = crate::analysis::filled_up(h, sea, None, 0.0);
     let wet: Vec<bool> = (0..cols * rows).map(|c| filled.data[c] - h.data[c] > 0.05 && h.data[c] >= sea).collect();
     let hollows = groups(&wet, cols);
     let size = (cols - 1) as f32 * cell;
@@ -298,6 +299,20 @@ mod tests {
         assert!(find(&h, 0.0, &g, &|x, _| x > 300.0, &[], &job).is_empty(), "outside the area");
         let at_the_edge = ground(&[([10.0, 200.0], 60.0, 8.0)]);
         assert!(find(&at_the_edge, 0.0, &g, &everywhere, &[], &job).is_empty(), "at the edge of the map");
+    }
+
+    #[test]
+    fn a_river_ends_in_a_lake_and_starts_again_where_it_leaves() {
+        let h = ground(&[([200.0, 200.0], 60.0, 8.0)]);
+        let lakes = find(&h, 0.0, &LakeGen { fill: 1.0, ..Default::default() }, &everywhere, &[], &crate::Job::default());
+        let barrier = crate::dams::Barrier::lakes(lakes.iter().map(|l| l.points.clone()).collect());
+        let river = crate::rivers::course(&h, &[[200.0, 390.0], [200.0, 10.0]], &crate::library::RiverGen::default()).unwrap();
+        let pieces = crate::rivers::through_dams(&h, vec![river], &[barrier.clone()]);
+        assert_eq!(pieces.len(), 2, "into the lake and out of it");
+        // The first ends one point into the water; the second starts out of it.
+        assert!(barrier.in_lake(*pieces[0].points.last().unwrap()));
+        assert!(!barrier.in_lake(pieces[1].points[0]));
+        assert!(pieces[1].points[0][1] < 200.0);
     }
 
     #[test]

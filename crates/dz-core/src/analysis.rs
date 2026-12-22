@@ -43,6 +43,10 @@ impl Landmarks {
                 out.ponds.extend(areas.iter().map(|a| a.points.clone()));
             }
         }
+        // Water kept on generators (Lakes, Dams, Biomes ponds) is water on the map too.
+        for g in &w.generators {
+            out.ponds.extend(g.ponds.iter().map(|p| p.points.clone()));
+        }
         out
     }
 }
@@ -255,6 +259,13 @@ pub fn drained(h: &Heightmap, sea: f32) -> Heightmap {
 /// round the area a generator works in) instead of at the edge of the map; an edge cell lets
 /// it out only when it is one of the `outlets`.
 pub fn drained_to(h: &Heightmap, sea: f32, outlets: Option<&[bool]>) -> Heightmap {
+    filled_up(h, sea, outlets, 0.001)
+}
+
+/// The ground filled up to where water standing in it would spill over, each step over flat
+/// ground raised by `step` metres so water runs across it ([`drained_to`] uses a millimetre);
+/// with a `step` of 0 the water in a hollow is flat, as a lake is.
+pub fn filled_up(h: &Heightmap, sea: f32, outlets: Option<&[bool]>, step: f32) -> Heightmap {
     use std::cmp::Reverse;
     use std::collections::BinaryHeap;
     let (cols, rows) = (h.cols, h.rows);
@@ -292,7 +303,7 @@ pub fn drained_to(h: &Heightmap, sea: f32, outlets: Option<&[bool]>) -> Heightma
             }
             done[n] = true;
             // A step up of a millimetre keeps the water running across what was flat.
-            let v = out.data[n].max(here + 0.001);
+            let v = out.data[n].max(here + step);
             out.data[n] = v;
             queue.push((key(v), n as u32));
         }
@@ -938,6 +949,30 @@ mod tests {
         assert!((m.road_dist_at(50.0, 140.0) - 40.0).abs() < 6.0);
         assert!(m.water_dist_at(200.0, 200.0) < 1.0);
         assert!(m.water_dist_at(100.0, 200.0) > 80.0);
+    }
+
+    #[test]
+    fn landmarks_include_generator_ponds() {
+        let mut w = valley();
+        let ring = vec![[10.0, 10.0], [30.0, 10.0], [30.0, 30.0], [10.0, 30.0]];
+        let g = crate::library::GeneratorInstance {
+            id: 1,
+            name: "Lakes".into(),
+            kind: crate::library::GeneratorKind::Lakes(Default::default()),
+            target: crate::library::GenTarget::Map,
+            objects: Vec::new(),
+            modifier: None,
+            removed: Vec::new(),
+            mask_modifier: None,
+            sat_modifier: None,
+            holes: Vec::new(),
+            courses: Vec::new(),
+            river_modifier: None,
+            ponds: vec![crate::ponds::KeptPond { points: ring.clone(), style: Default::default() }],
+        };
+        w.generators.push(g);
+        let marks = Landmarks::of(&w);
+        assert!(marks.ponds.contains(&ring));
     }
 
     /// Noisy hills with hollows, 300 cells a side.

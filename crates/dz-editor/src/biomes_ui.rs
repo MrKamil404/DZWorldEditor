@@ -160,6 +160,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
             let _ = hinted(ui, t("Uneven shore"), &mut s.irregular, 0.0..=1.0, t("0 gives a smooth shore, 1 deep bays and points."));
             let _ = hinted(ui, t("Steepest ground °"), &mut s.max_slope, 0.0..=20.0, t("How much the ground under a pond may slope. Ponds go only where it is flatter."));
             let _ = hinted(ui, t("Low places first"), &mut s.lowland, 0.0..=1.0, t("How much hollows and valleys are preferred to open ground."));
+            let _ = hinted(ui, t("In hollows"), &mut s.from_hollows, 0.0..=1.0, t("The share of them that fill the hollows of the ground, shaped by where the water would stand. Streams run into them and out again. The rest go on flat, low land."));
             let _ = hinted(ui, t("Distance m"), &mut s.gap_m, 0.0..=500.0, t("From one pond to the next, and from roads and buildings."));
             ui.checkbox(&mut s.dig, t("Modify the terrain"));
             ui.add_enabled_ui(s.dig, |ui| {

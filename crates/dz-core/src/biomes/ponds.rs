@@ -47,11 +47,14 @@ pub struct PondSettings {
     pub bank: f32,
     /// The bed and shore painted into the mask, and the stones and reeds along the water.
     pub shore: crate::pond_shore::PondShore,
+    /// The share of them, 0 to 1, made first in the hollows of the ground (see
+    /// [`crate::lakes`]), shaped as the water would stand there; the rest go on flat, low land.
+    pub from_hollows: f32,
 }
 
 impl Default for PondSettings {
     fn default() -> Self {
-        Self { per_km2: 0.5, min_m: 15.0, max_m: 160.0, lakes: 0.3, elongation: 2.0, irregular: 0.5, max_slope: 3.0, lowland: 0.7, gap_m: 30.0, dig: true, depth: 2.5, blend: 6.0, bank: 16.0, shore: Default::default() }
+        Self { per_km2: 0.5, min_m: 15.0, max_m: 160.0, lakes: 0.3, elongation: 2.0, irregular: 0.5, max_slope: 3.0, lowland: 0.7, gap_m: 30.0, dig: true, depth: 2.5, blend: 6.0, bank: 16.0, shore: Default::default(), from_hollows: 0.0 }
     }
 }
 
@@ -94,22 +97,22 @@ fn outline(c: [f32; 2], length: f32, s: &PondSettings, rng: &mut impl Rng, noise
     }).collect()
 }
 
-/// Ponds for the biomes of a generator, in the land the biome map covers, keeping clear of
-/// `in_river` so ponds and lakes never overlap streams or rivers.
-pub fn place(w: &World, g: &BiomeGen, map: &BiomeMap, keep_out: &KeepOut, in_river: &crate::rivers::Footprint, existing: &[[f32; 2]], bounds: [f32; 4]) -> Vec<Pond> {
+/// How many ponds go in `bounds`, by the land of each biome there and its amount of ponds:
+/// the amount of each biome, the largest, and the number.
+fn wanted(w: &World, g: &BiomeGen, map: &BiomeMap, bounds: [f32; 4]) -> (Vec<f32>, f32, usize) {
     let s = &g.ponds;
     let size = w.meta.size_m();
     let sea = w.meta.sea_level;
     let amount: Vec<f32> = g.biomes.iter().map(|e| if e.on { e.biome.ponds.unwrap_or(1.0).max(0.0) } else { 0.0 }).collect();
     let most = amount.iter().copied().fold(0.0f32, f32::max);
     if s.per_km2 <= 0.0 || most <= 0.0 || s.max_m <= 0.0 {
-        return Vec::new();
+        return (amount, most, 0);
     }
     let [x0, z0, x1, z1] = [bounds[0].max(0.0), bounds[1].max(0.0), bounds[2].min(size), bounds[3].min(size)];
     if x1 <= x0 || z1 <= z0 {
-        return Vec::new();
+        return (amount, most, 0);
     }
-    // How many go in: by the land of each biome in the box, from a grid of samples.
+    // By the land of each biome in the box, from a grid of samples.
     let (mut land, mut weighted) = (0usize, 0.0f32);
     const GRID: usize = 64;
     for j in 0..GRID {
@@ -125,10 +128,67 @@ pub fn place(w: &World, g: &BiomeGen, map: &BiomeMap, keep_out: &KeepOut, in_riv
         }
     }
     let km2 = (x1 - x0) * (z1 - z0) / 1e6 / (GRID * GRID) as f32;
-    let want = (weighted * km2 * s.per_km2).round() as usize;
-    if land == 0 || want == 0 {
+    let want = if land == 0 { 0 } else { (weighted * km2 * s.per_km2).round() as usize };
+    (amount, most, want)
+}
+
+/// The share `from_hollows` of the ponds of `bounds`, in the hollows of the ground, filled as
+/// water would stand there, as many in each biome as its amount of ponds gives. They come
+/// before the streams, which run into them and out again.
+pub fn in_hollows(w: &World, g: &BiomeGen, map: &BiomeMap, keep_out: &KeepOut, existing: &[[f32; 2]], bounds: [f32; 4]) -> Vec<Pond> {
+    let s = &g.ponds;
+    let (amount, most, want) = wanted(w, g, map, bounds);
+    let mine = (want as f32 * s.from_hollows.clamp(0.0, 1.0)).round() as usize;
+    if mine == 0 {
         return Vec::new();
     }
+    let size = w.meta.size_m();
+    let [x0, z0, x1, z1] = [bounds[0].max(0.0), bounds[1].max(0.0), bounds[2].min(size), bounds[3].min(size)];
+    let (lo, hi) = (s.min_m.max(4.0), s.max_m.max(s.min_m.max(4.0)));
+    let lakes = crate::lakes::LakeGen { min_ha: lo * lo * 0.5 / 10_000.0, max_ha: hi * hi * 2.0 / 10_000.0, min_depth: 0.5, fill: 0.9, road_gap: s.gap_m.max(0.0), most: u32::MAX, ..Default::default() };
+    let inside = |x: f32, z: f32| x >= x0 && z >= z0 && x <= x1 && z <= z1 && map.at(x, z).is_some();
+    let found = crate::lakes::find(&w.height, w.meta.sea_level, &lakes, &inside, &keep_out.roads, &crate::Job::default());
+    let (side, blocked) = keep_out.raster(size);
+    let at = |v: f32| ((v / 2.0).round().max(0.0) as usize).min(side - 1);
+    let mut rng = rand::rngs::StdRng::seed_from_u64(g.seed as u64 ^ 0x401105);
+    let mut out: Vec<Pond> = Vec::new();
+    let mut taken: Vec<([f32; 2], f32)> = Vec::new();
+    for l in found {
+        if out.len() >= mine {
+            break;
+        }
+        let n = l.points.len() as f32;
+        let c = l.points.iter().fold([0.0, 0.0], |a, p| [a[0] + p[0] / n, a[1] + p[1] / n]);
+        let Some(b) = map.at(c[0], c[1]) else { continue };
+        if rng.gen::<f32>() * most > amount[b] {
+            continue;
+        }
+        let r = l.points.iter().map(|p| (p[0] - c[0]).hypot(p[1] - c[1])).fold(0.0, f32::max);
+        if taken.iter().any(|(p, q)| (p[0] - c[0]).hypot(p[1] - c[1]) < r + q + s.gap_m.max(0.0)) {
+            continue;
+        }
+        if l.points.iter().any(|p| blocked[at(p[1]) * side + at(p[0])]) || existing.iter().any(|p| crate::shapes::point_in_polygon(&l.points, p[0], p[1])) {
+            continue;
+        }
+        taken.push((c, r));
+        out.push(Pond { shape: MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: ShapeKind::Polygon, points: l.points, attributes: Vec::new() }, style: style_for(g, b), biome: b });
+    }
+    out
+}
+
+/// Ponds on flat, low land in `bounds`, the rest of those the biomes want after `held` (the
+/// ponds in hollows), apart from them.
+#[allow(clippy::too_many_arguments)]
+pub fn place(w: &World, g: &BiomeGen, map: &BiomeMap, keep_out: &KeepOut, in_river: &crate::rivers::Footprint, existing: &[[f32; 2]], bounds: [f32; 4], held: &[Pond]) -> Vec<Pond> {
+    let s = &g.ponds;
+    let size = w.meta.size_m();
+    let sea = w.meta.sea_level;
+    let (amount, most, want) = wanted(w, g, map, bounds);
+    let want = want.saturating_sub(held.len());
+    if want == 0 {
+        return Vec::new();
+    }
+    let [x0, z0, x1, z1] = [bounds[0].max(0.0), bounds[1].max(0.0), bounds[2].min(size), bounds[3].min(size)];
     let (side, blocked) = keep_out.raster(size);
     let at = |v: f32| ((v / 2.0).round().max(0.0) as usize).min(side - 1);
     let mut near: std::collections::HashMap<(i32, i32), Vec<[f32; 2]>> = std::collections::HashMap::new();
@@ -141,7 +201,15 @@ pub fn place(w: &World, g: &BiomeGen, map: &BiomeMap, keep_out: &KeepOut, in_riv
     let (lo, hi) = (s.min_m.max(4.0), s.max_m.max(s.min_m.max(4.0)));
     let tan = s.max_slope.max(0.0).to_radians().tan();
     let mut out: Vec<Pond> = Vec::new();
-    let mut taken: Vec<([f32; 2], f32)> = Vec::new();
+    let mut taken: Vec<([f32; 2], f32)> = held.iter().map(|p| {
+        let n = p.shape.points.len().max(1) as f32;
+        let c = p.shape.points.iter().fold([0.0, 0.0], |a, q| [a[0] + q[0] / n, a[1] + q[1] / n]);
+        (c, p.shape.points.iter().map(|q| (q[0] - c[0]).hypot(q[1] - c[1])).fold(0.0, f32::max))
+    }).collect();
+    let over_existing = |ring: &[[f32; 2]], c: [f32; 2], length: f32| {
+        let (bx0, bz0, bx1, bz1) = ((c[0] - length) / CELL, (c[1] - length) / CELL, (c[0] + length) / CELL, (c[1] + length) / CELL);
+        (bz0 as i32..=bz1 as i32).any(|j| (bx0 as i32..=bx1 as i32).any(|i| near.get(&(i, j)).is_some_and(|l| l.iter().any(|p| crate::shapes::point_in_polygon(ring, p[0], p[1])))))
+    };
     let tries = want * 60 + 200;
     for _ in 0..tries {
         if out.len() >= want {
@@ -199,9 +267,7 @@ pub fn place(w: &World, g: &BiomeGen, map: &BiomeMap, keep_out: &KeepOut, in_riv
         if rng.gen::<f32>() > 1.0 - s.lowland.clamp(0.0, 1.0) * (1.0 - hollow) {
             continue;
         }
-        let (bx0, bz0, bx1, bz1) = ((c[0] - length) / CELL, (c[1] - length) / CELL, (c[0] + length) / CELL, (c[1] + length) / CELL);
-        let over = (bz0 as i32..=bz1 as i32).any(|j| (bx0 as i32..=bx1 as i32).any(|i| near.get(&(i, j)).is_some_and(|l| l.iter().any(|p| crate::shapes::point_in_polygon(&ring, p[0], p[1])))));
-        if over {
+        if over_existing(&ring, c, length) {
             continue;
         }
         taken.push((c, length * 0.5));
