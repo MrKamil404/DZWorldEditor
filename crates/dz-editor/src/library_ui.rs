@@ -3422,8 +3422,8 @@ pub fn run_generator(app: &mut App, id: u64) {
                     job,
                 );
                 let made = dz_core::lakes::run_styled(&mut lite, Some(&root), lakes, &styles, &shore, !locked)?;
-                let rings: Vec<(&[[f32; 2]], dz_core::ponds::PondStyle)> = made.lakes.iter().enumerate().map(|(i, l)| (l.points.as_slice(), styles[i])).collect();
-                let satellite = paint_water_satellite_styled(&mut lite, &root, satellite, made.mask.as_deref(), &rings, &shore, job);
+                let rings: Vec<(&[[f32; 2]], &[Vec<[f32; 2]>], dz_core::ponds::PondStyle)> = made.lakes.iter().enumerate().map(|(i, l)| (l.points.as_slice(), l.holes.as_slice(), styles[i])).collect();
+                let satellite = paint_water_satellite_with_holes(&mut lite, &root, satellite, made.mask.as_deref(), &rings, &shore, job);
                 job.check()?;
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
@@ -4176,12 +4176,13 @@ fn water_satellite(app: &App, world: &World, paints: bool) -> WaterSatellite {
 /// beds and shores), in the background job of a generator.
 #[allow(clippy::too_many_arguments)]
 fn paint_water_satellite(lite: &mut World, root: &std::path::Path, sat: WaterSatellite, mask: Option<&[u8]>, lakes: &[&[[f32; 2]]], style: dz_core::ponds::PondStyle, shore: &dz_core::pond_shore::PondShore, job: &dz_core::Job) -> Option<(std::collections::HashMap<dz_core::satmod::Key, dz_core::satmod::Tile>, (usize, usize))> {
-    let styled: Vec<(&[[f32; 2]], dz_core::ponds::PondStyle)> = lakes.iter().map(|l| (*l, style)).collect();
-    paint_water_satellite_styled(lite, root, sat, mask, &styled, shore, job)
+    let empty: &[Vec<[f32; 2]>] = &[];
+    let with_holes: Vec<(&[[f32; 2]], &[Vec<[f32; 2]>], dz_core::ponds::PondStyle)> = lakes.iter().map(|l| (*l, empty, style)).collect();
+    paint_water_satellite_with_holes(lite, root, sat, mask, &with_holes, shore, job)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint_water_satellite_styled(lite: &mut World, root: &std::path::Path, sat: WaterSatellite, mask: Option<&[u8]>, lakes: &[(&[[f32; 2]], dz_core::ponds::PondStyle)], shore: &dz_core::pond_shore::PondShore, job: &dz_core::Job) -> Option<(std::collections::HashMap<dz_core::satmod::Key, dz_core::satmod::Tile>, (usize, usize))> {
+fn paint_water_satellite_with_holes(lite: &mut World, root: &std::path::Path, sat: WaterSatellite, mask: Option<&[u8]>, lakes: &[(&[[f32; 2]], &[Vec<[f32; 2]>], dz_core::ponds::PondStyle)], shore: &dz_core::pond_shore::PondShore, job: &dz_core::Job) -> Option<(std::collections::HashMap<dz_core::satmod::Key, dz_core::satmod::Tile>, (usize, usize))> {
     let (((width, height), colours, settings), mask) = (sat?, mask?);
     job.stage("Painting the satellite");
     lite.mask.data.clear();
@@ -4189,7 +4190,7 @@ fn paint_water_satellite_styled(lite: &mut World, root: &std::path::Path, sat: W
     let mpp = lite.meta.size_m() / width as f32;
     let (looks, missing) = dz_core::satgen::read_looks(root, &lite.layers, &colours, &settings, mpp);
     if missing > 0 { job.log(dz_core::satgen::missing_pieces(missing)); }
-    Some((dz_core::ponds::satellite_styled(lite, lakes, shore, &settings, &looks, width, height, job), (width, height)))
+    Some((dz_core::ponds::satellite_with_holes(lite, lakes, shore, &settings, &looks, width, height, job), (width, height)))
 }
 
 /// Keeps the satellite tiles of generator `id` (or takes away those of an earlier run).

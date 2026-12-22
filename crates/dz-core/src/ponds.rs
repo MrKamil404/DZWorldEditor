@@ -1174,22 +1174,36 @@ pub fn satellite(w: &crate::world::World, lakes: &[&[[f32; 2]]], style: PondStyl
 /// styles share a tile without overwriting each other.
 #[allow(clippy::too_many_arguments)]
 pub fn satellite_styled(w: &crate::world::World, lakes: &[(&[[f32; 2]], PondStyle)], shore: &crate::pond_shore::PondShore, sat: &crate::satgen::SatGenSettings, looks: &crate::satgen::Looks, width: usize, height: usize, job: &crate::Job) -> std::collections::HashMap<crate::satmod::Key, crate::satmod::Tile> {
-    let lakes: Vec<(&[[f32; 2]], PondStyle)> = lakes.iter().copied().filter(|(l, _)| l.len() >= 3).collect();
+    let empty: &[Vec<[f32; 2]>] = &[];
+    let with_holes: Vec<(&[[f32; 2]], &[Vec<[f32; 2]>], PondStyle)> = lakes.iter().map(|&(l, st)| (l, empty, st)).collect();
+    satellite_with_holes(w, &with_holes, shore, sat, looks, width, height, job)
+}
+
+/// Same as [`satellite_styled`], keeping any island `holes` painted as land/shore rather than water.
+#[allow(clippy::too_many_arguments)]
+pub fn satellite_with_holes(w: &crate::world::World, lakes: &[(&[[f32; 2]], &[Vec<[f32; 2]>], PondStyle)], shore: &crate::pond_shore::PondShore, sat: &crate::satgen::SatGenSettings, looks: &crate::satgen::Looks, width: usize, height: usize, job: &crate::Job) -> std::collections::HashMap<crate::satmod::Key, crate::satmod::Tile> {
+    let lakes: Vec<(&[[f32; 2]], &[Vec<[f32; 2]>], PondStyle)> = lakes.iter().copied().filter(|(l, _, _)| l.len() >= 3).collect();
     if lakes.is_empty() || width == 0 {
         return Default::default();
     }
     let size = w.meta.size_m();
     let mpp = size / width as f32;
     let to_px = |p: &[f32; 2]| [p[0] / size * width as f32, (1.0 - p[1] / size) * height as f32];
-    let rings: Vec<Vec<[f32; 2]>> = lakes.iter().map(|(l, _)| l.iter().map(to_px).collect()).collect();
+    let rings: Vec<Vec<[f32; 2]>> = lakes.iter().map(|(l, _, _)| l.iter().map(to_px).collect()).collect();
     // The shore and a few metres more, over which the new ground fades into the old.
     let reach = shore.width_m.max(0.0) + shore.ragged_m.max(0.0) + 4.0;
-    let edges: Vec<(Vec<[f32; 2]>, f32)> = rings.iter().map(|r| (r.iter().chain(std::iter::once(&r[0])).copied().collect(), 2.0 * reach / mpp)).collect();
+    let mut edges: Vec<(Vec<[f32; 2]>, f32)> = rings.iter().map(|r| (r.iter().chain(std::iter::once(&r[0])).copied().collect(), 2.0 * reach / mpp)).collect();
+    for (_, holes, _) in &lakes {
+        for hole in holes.iter().filter(|h| h.len() >= 3) {
+            let hr: Vec<[f32; 2]> = hole.iter().map(to_px).collect();
+            edges.push((hr.iter().chain(std::iter::once(&hr[0])).copied().collect(), 2.0 * reach / mpp));
+        }
+    }
     let pixels = crate::satmod::shape_pixels(&rings, &edges, 4.0 / mpp, 1.0, width, height);
     let cover = crate::satgen::cover_tiles(&pixels);
     let mut tiles = crate::satgen::from_mask(w, looks, sat, width, height, Some(&cover), job);
-    for (lake, style) in lakes {
-        crate::satgen::paint_water(&mut tiles, lake, style.satellite_colour(sat.style), style == PondStyle::SakhalIce, width, height, size);
+    for (lake, holes, style) in lakes {
+        crate::satgen::paint_water_with_holes(&mut tiles, lake, holes, style.satellite_colour(sat.style), style == PondStyle::SakhalIce, width, height, size);
     }
     tiles
 }

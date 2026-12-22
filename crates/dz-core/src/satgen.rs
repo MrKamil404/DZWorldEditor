@@ -1696,6 +1696,13 @@ mod tests {
 /// ground shows through the first metres from the shore, and the water darkens with the distance
 /// from it up to 40 m, unless it is `even` (ice). Only pixels the tiles already hold are painted.
 pub fn paint_water(tiles: &mut HashMap<Key, Tile>, ring: &[[f32; 2]], colour: [f32; 3], even: bool, width: usize, height: usize, size: f32) {
+    paint_water_with_holes(tiles, ring, &[], colour, even, width, height, size);
+}
+
+/// Same as [`paint_water`], leaving any island `holes` unpainted and lightening the water next
+/// to island shores as well as the outer shore.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_water_with_holes(tiles: &mut HashMap<Key, Tile>, ring: &[[f32; 2]], holes: &[Vec<[f32; 2]>], colour: [f32; 3], even: bool, width: usize, height: usize, size: f32) {
     const DEEP: f32 = 40.0;
     const CELL: f32 = 20.0;
     if ring.len() < 3 || width == 0 || height == 0 {
@@ -1707,12 +1714,20 @@ pub fn paint_water(tiles: &mut HashMap<Key, Tile>, ring: &[[f32; 2]], colour: [f
         lo = [lo[0].min(q[0]), lo[1].min(q[1])];
         hi = [hi[0].max(q[0]), hi[1].max(q[1])];
     }
-    // The edges by cells of 20 m, so a pixel measures only to the edges near it.
+    // Index outer and island shore edges by 20 m cells so each pixel checks only nearby segments.
+    let mut edges: Vec<([f32; 2], [f32; 2])> = Vec::with_capacity(ring.len() + holes.iter().map(|h| h.len()).sum::<usize>());
+    for k in 0..ring.len() {
+        edges.push((ring[k], ring[(k + 1) % ring.len()]));
+    }
+    for hole in holes.iter().filter(|h| h.len() >= 3) {
+        for k in 0..hole.len() {
+            edges.push((hole[k], hole[(k + 1) % hole.len()]));
+        }
+    }
     let (cols, rows) = (((hi[0] - lo[0]) / CELL) as usize + 1, ((hi[1] - lo[1]) / CELL) as usize + 1);
     let cell = |x: f32, z: f32| ((((x - lo[0]) / CELL).max(0.0) as usize).min(cols - 1), (((z - lo[1]) / CELL).max(0.0) as usize).min(rows - 1));
     let mut grid: Vec<Vec<usize>> = vec![Vec::new(); cols * rows];
-    for k in 0..ring.len() {
-        let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+    for (k, &(a, b)) in edges.iter().enumerate() {
         let (c0, r0) = cell(a[0].min(b[0]), a[1].min(b[1]));
         let (c1, r1) = cell(a[0].max(b[0]), a[1].max(b[1]));
         for r in r0..=r1 {
@@ -1728,7 +1743,7 @@ pub fn paint_water(tiles: &mut HashMap<Key, Tile>, ring: &[[f32; 2]], colour: [f
         for rr in r.saturating_sub(reach)..=(r + reach).min(rows - 1) {
             for cc in c.saturating_sub(reach)..=(c + reach).min(cols - 1) {
                 for &k in &grid[rr * cols + cc] {
-                    let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                    let (a, b) = edges[k];
                     let (ab, ap) = ([b[0] - a[0], b[1] - a[1]], [x - a[0], z - a[1]]);
                     let t = ((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-6)).clamp(0.0, 1.0);
                     d = d.min((ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t));
@@ -1748,7 +1763,7 @@ pub fn paint_water(tiles: &mut HashMap<Key, Tile>, ring: &[[f32; 2]], colour: [f
                 continue;
             }
             let (x, z) = ((px as f32 + 0.5) * px_x, size - (py as f32 + 0.5) * px_z);
-            if !crate::shapes::point_in_polygon(ring, x, z) {
+            if !crate::shapes::point_in_polygon(ring, x, z) || holes.iter().any(|h| h.len() >= 3 && crate::shapes::point_in_polygon(h, x, z)) {
                 continue;
             }
             let d = shore(x, z);

@@ -326,6 +326,6 @@ fn water_colour(g: &BiomeGen, p: &Pond) -> [f32; 3] {
 /// the shore and soft along it.
 pub fn paint_water(tiles: &mut std::collections::HashMap<crate::satmod::Key, crate::satmod::Tile>, ponds: &[Pond], g: &BiomeGen, width: usize, height: usize, size: f32) {
     for p in ponds {
-        crate::satgen::paint_water(tiles, &p.shape.points, water_colour(g, p), p.style == PondStyle::SakhalIce, width, height, size);
+        crate::satgen::paint_water_with_holes(tiles, &p.shape.points, &p.shape.holes, water_colour(g, p), p.style == PondStyle::SakhalIce, width, height, size);
     }
 }
