@@ -662,8 +662,8 @@ mod tests {
         let g = DamGen::default();
         let made = run(&mut w, Some(dir.path()), &line, &g, &g.shore, true, &[]).unwrap();
         let water: Vec<_> = made.objects.iter().filter(|o| crate::objects::is_water_model(&w.objects.models[o.model as usize].path)).collect();
-        assert_eq!(water.len(), 1);
-        assert_eq!(water[0].elevation, 68.5);
+        assert!(water.len() > 1, "large reservoir splits into tiles");
+        assert!(water.iter().all(|o| o.elevation == 68.5));
         assert!(dir.path().join("damtest").join(crate::ponds::FOLDER).join("config.cpp").is_file());
         assert!(made.modifier.is_some() && made.mask.is_some());
         // On a map of the game the ground and mask stay as they are.
@@ -692,18 +692,20 @@ mod tests {
         };
         let a = make(1.5);
         let mut b = make(3.0);
+        let a_count = a.objects.iter().count();
+        let b_count = b.objects.iter().count();
         assert_ne!(a.meta.project_id, b.meta.project_id);
         // Each keeps the other's water.
-        assert_eq!(water_files().len(), 2);
+        assert_eq!(water_files().len(), a_count + b_count);
         crate::ponds::sync_folder(&a, dir.path()).unwrap();
-        assert_eq!(water_files().len(), 2);
+        assert_eq!(water_files().len(), a_count + b_count);
         // B without its dam takes only its own water away.
         let ids: Vec<u32> = b.objects.iter().map(|(i, _)| i).collect();
         b.objects.remove_many(&ids);
         crate::ponds::sync_folder(&b, dir.path()).unwrap();
         let left = water_files();
-        assert_eq!(left.len(), 1);
-        assert!(a.objects.iter().any(|(_, o)| a.objects.model_path(o).ends_with(&left[0])));
+        assert_eq!(left.len(), a_count);
+        assert!(left.iter().all(|f| a.objects.iter().any(|(_, o)| a.objects.model_path(o).ends_with(f))));
     }
 
     #[test]

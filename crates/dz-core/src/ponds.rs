@@ -33,6 +33,13 @@ const UV_TILE_M: f32 = 50.0;
 /// Maximum triangle edge length in metres after subdivision.
 const MAX_EDGE_M: f32 = 16.0;
 
+/// Grid size in metres when splitting large water bodies into tiles so neither the game nor the
+/// editor hides a lake or reservoir when its centre leaves the view. Two UV repeats wide.
+pub const TILE_M: f32 = 100.0;
+
+/// Water bodies wider than this in either direction are split into [`TILE_M`] tiles.
+const TILE_THRESHOLD_M: f32 = 150.0;
+
 /// Safety cap on triangle count for a single pond mesh.
 const MAX_TRIANGLES: usize = 16_000;
 
@@ -602,6 +609,98 @@ pub(crate) fn add_ice_collision(geo: &mut Lod, pts: &[[f32; 2]], cx: f32, cz: f3
     }
 }
 
+/// Clips a convex polygon against an axis-aligned half-space (`axis`: 0 = x, 1 = z).
+/// Endpoints are ordered canonically before interpolating so adjacent tiles share exact vertices.
+fn clip_poly_axis(poly: &[[f32; 2]], axis: usize, bound: f32, keep_ge: bool) -> Vec<[f32; 2]> {
+    if poly.is_empty() {
+        return Vec::new();
+    }
+    let inside = |p: [f32; 2]| if keep_ge { p[axis] >= bound } else { p[axis] <= bound };
+    let intersect = |a: [f32; 2], b: [f32; 2]| -> [f32; 2] {
+        let (p0, p1) = if a[0] < b[0] || (a[0] == b[0] && a[1] <= b[1]) { (a, b) } else { (b, a) };
+        let other = 1 - axis;
+        let denom = p1[axis] - p0[axis];
+        let t = if denom.abs() > 1e-12 { ((bound - p0[axis]) / denom).clamp(0.0, 1.0) } else { 0.5 };
+        let mut out = [0.0f32; 2];
+        out[axis] = bound;
+        out[other] = p0[other] + (p1[other] - p0[other]) * t;
+        out
+    };
+    let mut out = Vec::with_capacity(poly.len() + 1);
+    let mut prev = poly[poly.len() - 1];
+    let mut prev_in = inside(prev);
+    for &cur in poly {
+        let cur_in = inside(cur);
+        match (prev_in, cur_in) {
+            (true, true) => out.push(cur),
+            (true, false) => out.push(intersect(prev, cur)),
+            (false, true) => {
+                out.push(intersect(prev, cur));
+                out.push(cur);
+            }
+            (false, false) => {}
+        }
+        prev = cur;
+        prev_in = cur_in;
+    }
+    out
+}
+
+fn norm_bits(v: f32) -> u32 {
+    if v == 0.0 { 0.0f32.to_bits() } else { v.to_bits() }
+}
+
+fn tile_coord_tag(v: i32) -> String {
+    if v < 0 { format!("n{}", v.unsigned_abs()) } else { v.to_string() }
+}
+
+/// Builds the MLOD model for one water piece from its world-space `coarse_pts`/`coarse_tris`
+/// (before subdivision, also used for solid ice collision). UVs use world coordinates so tiled
+/// lakes join seamlessly across tile boundaries.
+fn finalize_model(
+    coarse_pts: &[[f32; 2]],
+    coarse_tris: &[[u32; 3]],
+    style: PondStyle,
+    world_uv: bool,
+) -> Option<(Model, [f32; 2])> {
+    if coarse_tris.is_empty() {
+        return None;
+    }
+    let mut pts = coarse_pts.to_vec();
+    let mut tris = coarse_tris.to_vec();
+    subdivide_mesh(&mut pts, &mut tris, MAX_EDGE_M);
+
+    let eb = pts.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
+        [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+    });
+    let (cx, cz) = ((eb[0] + eb[2]) * 0.5, (eb[1] + eb[3]) * 0.5);
+    let pts3: Vec<[f32; 3]> = pts.iter().map(|p| [p[0] - cx, 0.0, p[1] - cz]).collect();
+    let uv: Vec<[f32; 2]> = if world_uv {
+        pts.iter().map(|p| [p[0] / UV_TILE_M, -p[1] / UV_TILE_M]).collect()
+    } else {
+        pts3.iter().map(|p| [p[0] / UV_TILE_M, -p[2] / UV_TILE_M]).collect()
+    };
+
+    let mut visual = Lod::new(1.0);
+    visual.add_triangles(&pts3, &uv, &tris, 0, style.texture(), style.material());
+    visual.add_uv_set();
+    visual.set_property("lodnoshadow", "1");
+
+    let mut roadway = Lod::new(LOD_ROADWAY);
+    roadway.add_triangles(&pts3, &uv, &tris, 0, style.roadway(), "");
+
+    let mut geo = Lod::new(LOD_GEOMETRY);
+    geo.set_property("class", "pond");
+    geo.set_property("autocenter", "0");
+    if style.is_ice() {
+        add_ice_collision(&mut geo, coarse_pts, cx, cz, coarse_tris);
+    } else {
+        geo.add_empty_tag("#Mass#");
+    }
+
+    Some((Model { lods: vec![visual, roadway, geo] }, [cx, cz]))
+}
+
 /// Builds a custom MLOD pond model fitted to `points` and returns `(model, [cx, cz])`.
 pub fn build_model(points: &[[f32; 2]], style: PondStyle) -> Option<(Model, [f32; 2])> {
     let ring = clean_ring(points);
@@ -616,43 +715,104 @@ pub fn build_model(points: &[[f32; 2]], style: PondStyle) -> Option<(Model, [f32
     let margin = (min_extent * 0.2).clamp(0.4, 2.0);
     let expanded = offset_ring(&ring, margin);
     let coarse_tris = triangulate(&expanded);
-    if coarse_tris.is_empty() {
-        return None;
-    }
-
-    let mut pts = expanded.clone();
-    let mut tris = coarse_tris.clone();
-    subdivide_mesh(&mut pts, &mut tris, MAX_EDGE_M);
-
-    let eb = pts.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
-        [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
-    });
-    let (cx, cz) = ((eb[0] + eb[2]) * 0.5, (eb[1] + eb[3]) * 0.5);
-    let pts3: Vec<[f32; 3]> = pts.iter().map(|p| [p[0] - cx, 0.0, p[1] - cz]).collect();
-    let uv: Vec<[f32; 2]> = pts3.iter().map(|p| [p[0] / UV_TILE_M, -p[2] / UV_TILE_M]).collect();
-
-    let mut visual = Lod::new(1.0);
-    visual.add_triangles(&pts3, &uv, &tris, 0, style.texture(), style.material());
-    visual.add_uv_set();
-    visual.set_property("lodnoshadow", "1");
-
-    let mut roadway = Lod::new(LOD_ROADWAY);
-    roadway.add_triangles(&pts3, &uv, &tris, 0, style.roadway(), "");
-
-    let mut geo = Lod::new(LOD_GEOMETRY);
-    geo.set_property("class", "pond");
-    geo.set_property("autocenter", "0");
-    if style.is_ice() {
-        add_ice_collision(&mut geo, &expanded, cx, cz, &coarse_tris);
-    } else {
-        geo.add_empty_tag("#Mass#");
-    }
-
-    Some((Model { lods: vec![visual, roadway, geo] }, [cx, cz]))
+    finalize_model(&expanded, &coarse_tris, style, false)
 }
 
-/// Stable content hash for a pond polygon and style, used as its `.p3d` filename.
-pub fn pond_filename(points: &[[f32; 2]], style: PondStyle) -> String {
+/// Builds one MLOD model for a compact pond, or [`TILE_M`] × [`TILE_M`] tile models for a large
+/// lake or reservoir so neither DayZ nor the editor culls the whole water body when its centre is
+/// off-camera. Returns `(filename, model, [cx, cz])`.
+pub fn build_models(points: &[[f32; 2]], style: PondStyle) -> Vec<(String, Model, [f32; 2])> {
+    let ring = clean_ring(points);
+    if ring.len() < 3 {
+        return Vec::new();
+    }
+    let b = ring.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
+        [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+    });
+    let min_extent = (b[2] - b[0]).min(b[3] - b[1]).max(0.5);
+    let margin = (min_extent * 0.2).clamp(0.4, 2.0);
+    let expanded = offset_ring(&ring, margin);
+    let eb = expanded.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
+        [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+    });
+    let coarse_tris = triangulate(&expanded);
+    if coarse_tris.is_empty() {
+        return Vec::new();
+    }
+
+    if eb[2] - eb[0] <= TILE_THRESHOLD_M && eb[3] - eb[1] <= TILE_THRESHOLD_M {
+        let Some((model, center)) = finalize_model(&expanded, &coarse_tris, style, false) else {
+            return Vec::new();
+        };
+        return vec![(pond_filename(points, style), model, center)];
+    }
+
+    let hash = pond_hash(points, style);
+    let mut tiles: std::collections::BTreeMap<(i32, i32), (Vec<[f32; 2]>, Vec<[u32; 3]>, HashMap<(u32, u32), u32>)> =
+        std::collections::BTreeMap::new();
+    let mut poly_buf = Vec::new();
+
+    for &[i0, i1, i2] in &coarse_tris {
+        let (a, b, c) = (expanded[i0 as usize], expanded[i1 as usize], expanded[i2 as usize]);
+        let tx0 = (a[0].min(b[0]).min(c[0]) / TILE_M).floor() as i32;
+        let tx1 = ((a[0].max(b[0]).max(c[0]) / TILE_M).ceil() as i32 - 1).max(tx0);
+        let tz0 = (a[1].min(b[1]).min(c[1]) / TILE_M).floor() as i32;
+        let tz1 = ((a[1].max(b[1]).max(c[1]) / TILE_M).ceil() as i32 - 1).max(tz0);
+        for tz in tz0..=tz1 {
+            let (z_lo, z_hi) = (tz as f32 * TILE_M, (tz + 1) as f32 * TILE_M);
+            for tx in tx0..=tx1 {
+                let (x_lo, x_hi) = (tx as f32 * TILE_M, (tx + 1) as f32 * TILE_M);
+                let mut clipped = vec![a, b, c];
+                clipped = clip_poly_axis(&clipped, 0, x_lo, true);
+                clipped = clip_poly_axis(&clipped, 0, x_hi, false);
+                clipped = clip_poly_axis(&clipped, 1, z_lo, true);
+                clipped = clip_poly_axis(&clipped, 1, z_hi, false);
+                if clipped.len() < 3 {
+                    continue;
+                }
+                let entry = tiles.entry((tx, tz)).or_default();
+                poly_buf.clear();
+                for p in clipped {
+                    let key = (norm_bits(p[0]), norm_bits(p[1]));
+                    let idx = *entry.2.entry(key).or_insert_with(|| {
+                        let id = entry.0.len() as u32;
+                        entry.0.push(p);
+                        id
+                    });
+                    if poly_buf.last().copied() != Some(idx) {
+                        poly_buf.push(idx);
+                    }
+                }
+                while poly_buf.len() >= 2 && poly_buf[0] == poly_buf[poly_buf.len() - 1] {
+                    poly_buf.pop();
+                }
+                if poly_buf.len() < 3 {
+                    continue;
+                }
+                let a_idx = poly_buf[0];
+                for k in 1..poly_buf.len() - 1 {
+                    let (b_idx, c_idx) = (poly_buf[k], poly_buf[k + 1]);
+                    if a_idx != b_idx && b_idx != c_idx && c_idx != a_idx
+                        && cross2(entry.0[a_idx as usize], entry.0[b_idx as usize], entry.0[c_idx as usize]) > 1e-6
+                    {
+                        entry.1.push([a_idx, b_idx, c_idx]);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(tiles.len());
+    for ((tx, tz), (pts, tris, _)) in tiles {
+        if let Some((model, center)) = finalize_model(&pts, &tris, style, true) {
+            let fname = format!("pond_{hash}_{}_{}.p3d", tile_coord_tag(tx), tile_coord_tag(tz));
+            out.push((fname, model, center));
+        }
+    }
+    out
+}
+
+fn pond_hash(points: &[[f32; 2]], style: PondStyle) -> String {
     let mut h = sha1_smol::Sha1::new();
     h.update(b"dzwe_pond_v1:");
     h.update(style.tag().as_bytes());
@@ -662,13 +822,22 @@ pub fn pond_filename(points: &[[f32; 2]], style: PondStyle) -> String {
         h.update(&x.to_le_bytes());
         h.update(&z.to_le_bytes());
     }
-    let hex = h.digest().to_string();
-    format!("pond_{}.p3d", &hex[..12])
+    h.digest().to_string()[..12].to_string()
+}
+
+/// Stable content hash for a pond polygon and style, used as its `.p3d` filename.
+pub fn pond_filename(points: &[[f32; 2]], style: PondStyle) -> String {
+    format!("pond_{}.p3d", pond_hash(points, style))
+}
+
+/// Relative model path stored in the world (`<map_id>\generated_ponds\<filename>`).
+fn model_path_for(map_id: &str, filename: &str) -> String {
+    format!("{}\\{FOLDER}\\{filename}", map_id.to_ascii_lowercase())
 }
 
 /// Relative model path stored in the world (`<map_id>\generated_ponds\pond_<hash>.p3d`).
 pub fn model_path(map_id: &str, points: &[[f32; 2]], style: PondStyle) -> String {
-    format!("{}\\{FOLDER}\\{}", map_id.to_ascii_lowercase(), pond_filename(points, style))
+    model_path_for(map_id, &pond_filename(points, style))
 }
 
 pub(crate) fn config_cpp(map_id: &str) -> String {
@@ -695,30 +864,35 @@ pub fn generate(
         if shape.points.len() < 3 {
             continue;
         }
-        let Some((model, [cx, cz])) = build_model(&shape.points, style) else { continue };
-        let rel = model_path(map_id, &shape.points, style);
-        if let Some(ref d) = dir {
-            std::fs::create_dir_all(d)?;
-            let file = d.join(pond_filename(&shape.points, style));
-            if !file.is_file() {
-                crate::fsutil::atomic_write(&file, &model.write())?;
-            }
-            wrote_any = true;
+        let models = build_models(&shape.points, style);
+        if models.is_empty() {
+            continue;
         }
-        out.push((
-            rel,
-            Obj {
-                x: cx,
-                z: cz,
-                elevation: level,
-                yaw: 0.0,
-                pitch: 0.0,
-                roll: 0.0,
-                scale: 1.0,
-                model: 0,
-                flags: FLAG_ABSOLUTE,
-            },
-        ));
+        for (fname, model, [cx, cz]) in models {
+            let rel = model_path_for(map_id, &fname);
+            if let Some(ref d) = dir {
+                std::fs::create_dir_all(d)?;
+                let file = d.join(&fname);
+                if !file.is_file() {
+                    crate::fsutil::atomic_write(&file, &model.write())?;
+                }
+                wrote_any = true;
+            }
+            out.push((
+                rel,
+                Obj {
+                    x: cx,
+                    z: cz,
+                    elevation: level,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    roll: 0.0,
+                    scale: 1.0,
+                    model: 0,
+                    flags: FLAG_ABSOLUTE,
+                },
+            ));
+        }
     }
     if wrote_any {
         if let Some(d) = dir {
@@ -748,6 +922,31 @@ pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
         std::fs::create_dir_all(&dir)?;
     }
 
+    let restore_one = |points: &[[f32; 2]], style: PondStyle| -> Result<()> {
+        if points.len() < 3 {
+            return Ok(());
+        }
+        let hash = pond_hash(points, style);
+        let single = format!("pond_{hash}.p3d");
+        let tile_prefix = format!("pond_{hash}_");
+        let single_missing = used.contains(&single) && !dir.join(&single).is_file();
+        if single_missing {
+            if let Some((model, _)) = build_model(points, style) {
+                crate::fsutil::atomic_write(&dir.join(&single), &model.write())?;
+            }
+        }
+        let tile_missing = used.iter().any(|n| n.starts_with(&tile_prefix) && !dir.join(n).is_file());
+        if tile_missing {
+            for (fname, model, _) in build_models(points, style) {
+                let file = dir.join(&fname);
+                if used.contains(&fname.to_ascii_lowercase()) && !file.is_file() {
+                    crate::fsutil::atomic_write(&file, &model.write())?;
+                }
+            }
+        }
+        Ok(())
+    };
+
     // Recreate any missing `.p3d` files referenced by active pond generators (e.g. after moving a project).
     for g in &w.generators {
         let crate::library::GeneratorKind::Pond(p) = &g.kind else { continue };
@@ -756,30 +955,15 @@ pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
         }
         for layer in &w.shape_layers {
             for s in layer.shapes.iter().filter(|s| s.kind == crate::shapes::ShapeKind::Polygon && s.points.len() >= 3) {
-                let fname = pond_filename(&s.points, p.style);
-                if !used.contains(&fname.to_ascii_lowercase()) {
-                    continue;
-                }
-                let file = dir.join(&fname);
-                if !file.is_file() {
-                    if let Some((model, _)) = build_model(&s.points, p.style) {
-                        crate::fsutil::atomic_write(&file, &model.write())?;
-                    }
-                }
+                restore_one(&s.points, p.style)?;
             }
         }
     }
 
-    // Dams and biomes keep the ponds they made, so their models are made again too.
+    // Dams, lakes and biomes keep the ponds they made, so their models are made again too.
     for g in &w.generators {
         for p in &g.ponds {
-            let fname = pond_filename(&p.points, p.style);
-            let file = dir.join(&fname);
-            if used.contains(&fname.to_ascii_lowercase()) && !file.is_file() {
-                if let Some((model, _)) = build_model(&p.points, p.style) {
-                    crate::fsutil::atomic_write(&file, &model.write())?;
-                }
-            }
+            restore_one(&p.points, p.style)?;
         }
     }
 
@@ -965,6 +1149,29 @@ mod tests {
         let (model, _) = build_model(&pts, PondStyle::ChernarusLake).expect("lake model");
         let vis = model.lod(1.0).expect("visual LOD");
         assert!(vis.faces.len() > 20, "large lake should be subdivided, got {} faces", vis.faces.len());
+    }
+
+    #[test]
+    fn large_lake_splits_into_seamless_tiles() {
+        let pts = vec![[10.0, 10.0], [310.0, 10.0], [310.0, 260.0], [10.0, 260.0]];
+        let models = build_models(&pts, PondStyle::ChernarusLake);
+        assert!(models.len() >= 9, "300x250 m lake should split into tiles, got {}", models.len());
+        let mut total_area = 0.0f64;
+        for (fname, model, center) in &models {
+            assert!(fname.starts_with("pond_") && fname.ends_with(".p3d"), "{fname}");
+            let vis = model.lod(1.0).expect("visual LOD");
+            let (lo, hi) = vis.bounds().expect("bounds");
+            assert!(hi[0] - lo[0] <= TILE_M + 0.05 && hi[2] - lo[2] <= TILE_M + 0.05, "tile too large: {lo:?}..{hi:?}");
+            // Every tile stays well inside the viewport cell cull margin.
+            assert!(center[0] >= 0.0 && center[1] >= 0.0);
+            for f in &vis.faces {
+                let p = |k: usize| vis.points[f.vertices[k].point as usize].0;
+                let (a, b, c) = (p(0), p(1), p(2));
+                total_area += (((b[0] - a[0]) as f64) * ((c[2] - a[2]) as f64) - ((b[2] - a[2]) as f64) * ((c[0] - a[0]) as f64)).abs() * 0.5;
+            }
+        }
+        // 300x250 expanded by 2 m on each side = 304 x 254 = 77216 m^2.
+        assert!((total_area - 304.0 * 254.0).abs() < 5.0, "tiles should cover exact area without gaps or overlap, got {total_area}");
     }
 
     #[test]

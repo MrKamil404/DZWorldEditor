@@ -928,7 +928,9 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         order.sort_unstable();
         order.retain(|&(_, gx, gz)| {
             let (cx0, cz0) = (gx as f32 * GRID_CELL, gz as f32 * GRID_CELL);
-            !world.objects.cell((gx, gz)).is_empty() && !crate::camera::box_outside(&planes, [cx0 - 30.0, hl, cz0 - 30.0], [cx0 + GRID_CELL + 30.0, hh, cz0 + GRID_CELL + 30.0])
+            // Large meshes (water tiles, dams, bridges) can extend past their grid cell.
+            const CELL_MARGIN: f32 = 80.0;
+            !world.objects.cell((gx, gz)).is_empty() && !crate::camera::box_outside(&planes, [cx0 - CELL_MARGIN, hl, cz0 - CELL_MARGIN], [cx0 + GRID_CELL + CELL_MARGIN, hh, cz0 + GRID_CELL + CELL_MARGIN])
         });
         // Where each object stands is worked out on all cores, cell by cell; the budgets below
         // then go through them in order, nearest cells first.
