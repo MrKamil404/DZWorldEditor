@@ -4424,6 +4424,28 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
     let painter = ui.painter_at(v.rect);
     let Some(doc) = &app.doc else { return };
     let world = &doc.world;
+    // Preview of the hollows a selected Lakes generator will fill, before Generate runs.
+    if let Some(id) = app.selected_generator.filter(|id| *id == app.lakes_preview.for_id) {
+        let _ = id;
+        for lake in &app.lakes_preview.lakes {
+            if lake.points.len() >= 3 {
+                let mut closed = lake.points.clone();
+                closed.push(lake.points[0]);
+                for (width, col) in [(3.0f32, Color32::BLACK), (1.6f32, Color32::from_rgb(70, 185, 255))] {
+                    draw_polyline(&painter, v, world, &closed, Stroke::new(width, col));
+                }
+            }
+            for hole in &lake.holes {
+                if hole.len() >= 3 {
+                    let mut closed = hole.clone();
+                    closed.push(hole[0]);
+                    for (width, col) in [(2.5f32, Color32::BLACK), (1.4f32, Color32::from_rgb(230, 210, 110))] {
+                        draw_polyline(&painter, v, world, &closed, Stroke::new(width, col));
+                    }
+                }
+            }
+        }
+    }
     // The square an armed stamp will cover.
     if let (Some(size), Some(c), Mode::Landscape) = (crate::stamps_ui::armed_size(app), app.cursor_ground.filter(|_| resp.hovered() && !app.ground_locked()), app.mode) {
         let h = size * 0.5;

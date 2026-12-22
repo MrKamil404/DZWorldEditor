@@ -2567,6 +2567,15 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let snow = matches!(g.kind, GeneratorKind::Snow(_));
     let biome_names = biomes_ui::names(&g.kind);
     if kind_ui(ui, &mut g.kind, &cx) { app.sampling = Some(id); }
+    if matches!(g.kind, GeneratorKind::Lakes(_)) && app.lakes_preview.for_id == id {
+        if app.lakes_preview.busy() {
+            ui.weak(t("Finding hollows..."));
+        } else if app.lakes_preview.ready {
+            let n = app.lakes_preview.lakes.len();
+            let ha: f32 = app.lakes_preview.lakes.iter().map(|l| l.hectares).sum();
+            ui.weak(tf("Preview: {0} hollows ({1} ha)", &[&n.to_string(), &format!("{ha:.1}")]));
+        }
+    }
     let renamed = biomes_ui::names(&g.kind);
     if renamed != biome_names { biomes_ui::follow_names(&mut doc.world, &biome_names, &renamed); }
     let g = &mut doc.world.generators[index];
@@ -5195,6 +5204,132 @@ fn save_catalog(app: &mut App, base: PathBuf) {
         Ok(()) => app.info(t("Road types saved")),
         Err(e) => app.error(format!("{e:#}")),
     }
+}
+
+/// Outlines of the hollows a selected Lakes generator will fill, computed off the render thread.
+#[derive(Default)]
+pub struct LakesPreview {
+    /// Generator id the current `lakes` and `key` belong to (`0` = none).
+    pub for_id: u64,
+    key: u64,
+    changed: Option<std::time::Instant>,
+    waiting: Option<(std::sync::mpsc::Receiver<Vec<dz_core::lakes::Lake>>, dz_core::Job)>,
+    pub lakes: Vec<dz_core::lakes::Lake>,
+    pub ready: bool,
+}
+
+impl LakesPreview {
+    fn clear(&mut self) {
+        if let Some((_, job)) = self.waiting.take() {
+            job.cancel();
+        }
+        self.for_id = 0;
+        self.key = 0;
+        self.changed = None;
+        self.lakes.clear();
+        self.ready = false;
+    }
+
+    pub fn busy(&self) -> bool {
+        self.waiting.is_some()
+    }
+}
+
+fn quick_height_hash(data: &[f32]) -> u64 {
+    let step = (data.len() / 4096).max(1);
+    data.iter().step_by(step).fold(data.len() as u64, |h, v| (h ^ v.to_bits() as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// Keeps [`App::lakes_preview`] up to date when a Lakes generator is selected.
+pub fn keep_lakes_preview(app: &mut App) {
+    if let Some((rx, _)) = &app.lakes_preview.waiting {
+        match rx.try_recv() {
+            Ok(lakes) => {
+                app.lakes_preview.lakes = lakes;
+                app.lakes_preview.waiting = None;
+                app.lakes_preview.ready = true;
+                app.ctx.request_repaint();
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                app.lakes_preview.waiting = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                app.ctx.request_repaint_after(std::time::Duration::from_millis(80));
+            }
+        }
+    }
+    let Some(doc) = &app.doc else {
+        app.lakes_preview.clear();
+        return;
+    };
+    let Some(id) = app.selected_generator else {
+        if app.lakes_preview.for_id != 0 {
+            app.lakes_preview.clear();
+        }
+        return;
+    };
+    let world = &doc.world;
+    let Some(inst) = world.generators.iter().find(|g| g.id == id) else {
+        app.lakes_preview.clear();
+        return;
+    };
+    let GeneratorKind::Lakes(g) = &inst.kind else {
+        if app.lakes_preview.for_id != 0 {
+            app.lakes_preview.clear();
+        }
+        return;
+    };
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    id.hash(&mut hasher);
+    if let Ok(s) = serde_json::to_string(g) { s.hash(&mut hasher); }
+    let polygons = inst.target.shapes(world, ShapeKind::Polygon);
+    polygons.len().hash(&mut hasher);
+    for p in &polygons {
+        p.points.len().hash(&mut hasher);
+        for q in &p.points { q[0].to_bits().hash(&mut hasher); q[1].to_bits().hash(&mut hasher); }
+    }
+    world.meta.sea_level.to_bits().hash(&mut hasher);
+    world.routes.len().hash(&mut hasher);
+    quick_height_hash(&world.base.data).hash(&mut hasher);
+    let key = hasher.finish();
+
+    if app.lakes_preview.for_id != id || app.lakes_preview.key != key {
+        if let Some((_, old)) = app.lakes_preview.waiting.take() {
+            old.cancel();
+        }
+        app.lakes_preview.for_id = id;
+        app.lakes_preview.key = key;
+        app.lakes_preview.ready = false;
+        app.lakes_preview.changed = Some(std::time::Instant::now());
+    }
+    let Some(since) = app.lakes_preview.changed else { return };
+    if since.elapsed() < std::time::Duration::from_millis(120) {
+        app.ctx.request_repaint_after(std::time::Duration::from_millis(60));
+        return;
+    }
+    app.lakes_preview.changed = None;
+    let g = g.clone();
+    let sea = world.meta.sea_level;
+    let (area, _) = area_bounds(&polygons, world.meta.size_m());
+    let roads: Vec<Vec<[f32; 2]>> = world.road_lines().into_iter().map(|r| r.line).collect();
+    let base = if world.base.cols.max(world.base.rows) > 512 {
+        dz_core::analysis::downsample(&world.base, 512)
+    } else {
+        world.base.clone()
+    };
+    let job = dz_core::Job::default();
+    let job_thread = job.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let inside = |x: f32, z: f32| area.as_ref().is_none_or(|a| a.contains(x, z));
+        let found = dz_core::lakes::find(&base, sea, &g, &inside, &roads, &job_thread);
+        if !job_thread.cancelled() {
+            let _ = tx.send(found);
+        }
+    });
+    app.lakes_preview.waiting = Some((rx, job));
+    app.ctx.request_repaint_after(std::time::Duration::from_millis(80));
 }
 
 /// Files dropped on the window from outside.

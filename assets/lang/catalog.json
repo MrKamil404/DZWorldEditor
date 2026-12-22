@@ -1,4 +1,6 @@
 {
+  "Finding hollows...": {"pl": "Szukam niecek...", "de": "Suche Senken...", "ru": "Поиск котловин..."},
+  "Preview: {0} hollows ({1} ha)": {"pl": "Podgląd: {0} niecek ({1} ha)", "de": "Vorschau: {0} Senken ({1} ha)", "ru": "Предпросмотр: {0} котловин ({1} га)"},
   "Water look from biomes": {"pl": "Wygląd wody z biomów", "de": "Wasseraussehen aus Biomen", "ru": "Вид воды из биомов"},
   "When a Biomes generator is in the project, each lake takes the water look of the biome at its centre (for example ice in cold biomes). Otherwise the style below is used.": {"pl": "Gdy w projekcie jest generator Biomes, każde jezioro bierze wygląd wody z biomu w swoim środku (np. lód w zimnych biomach). W przeciwnym razie używany jest styl poniżej.", "de": "Wenn ein Biome-Generator im Projekt ist, übernimmt jeder See das Wasseraussehen des Bioms in seiner Mitte (z. B. Eis in kalten Biomen). Sonst wird der Stil unten verwendet.", "ru": "Если в проекте есть генератор Биомы, каждое озеро берёт вид воды из биома в своём центре (например, лёд в холодных биомах). Иначе используется стиль ниже."},
   "Generate Biomes again so its streams run into the lakes.": {"pl": "Wygeneruj ponownie Biomes, żeby jego strumienie wpadały do jezior.", "de": "Biome erneut erzeugen, damit seine Bäche in die Seen fließen.", "ru": "Сгенерируйте Биомы заново, чтобы их ручьи впадали в озёра."},
