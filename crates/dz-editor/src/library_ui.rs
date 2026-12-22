@@ -1153,6 +1153,27 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             line_ui(ui, &mut g.line);
             pond_shore_ui(ui, "dam", &mut g.shore, cx, true);
         }
+        GeneratorKind::Lakes(g) => {
+            ui.weak(t("Finds the hollows of the ground that water cannot run out of and fills them with lakes. Without a shape it works on the whole map."));
+            ui.checkbox(&mut g.from_biomes, t("Water look from biomes")).on_hover_text(t("When a Biomes generator is in the project, each lake takes the water look of the biome at its centre (for example ice in cold biomes). Otherwise the style below is used."));
+            row(ui, &t("Water style"), |ui| {
+                egui::ComboBox::from_id_salt("lakes_style").selected_text(t(g.style.name())).show_ui(ui, |ui| {
+                    for s in dz_core::ponds::PondStyle::ALL {
+                        ui.selectable_value(&mut g.style, s, t(s.name()));
+                    }
+                });
+            });
+            number(ui, t("How full"), &mut g.fill, 0.0..=1.0);
+            ui.weak(t("1 fills a hollow up to where it would spill over; less keeps the water lower, off its rim."));
+            number(ui, t("Water height m"), &mut g.offset, -20.0..=20.0);
+            number(ui, t("Least depth m"), &mut g.min_depth, 0.1..=50.0);
+            number(ui, t("Smallest lake ha"), &mut g.min_ha, 0.01..=100.0);
+            number(ui, t("Largest hollow ha"), &mut g.max_ha, 1.0..=20000.0);
+            row(ui, &t("Most lakes"), |ui| { ui.add(egui::DragValue::new(&mut g.most).range(1..=2000)); });
+            number(ui, t("Keep from roads m"), &mut g.road_gap, 0.0..=100.0);
+            ui.weak(t("The realistic terrain generator fills every hollow, so streams reach the sea. Tick Keep lakes in it to leave them for this generator."));
+            pond_shore_ui(ui, "lakes", &mut g.shore, cx, true);
+        }
         GeneratorKind::Remove(g) => {
             ui.strong(t("What to remove"));
             ui.checkbox(&mut g.trees, t("Trees"));
@@ -1922,6 +1943,7 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::Remove(_) => ("X", Color32::from_rgb(132, 56, 52)),
         GeneratorKind::Pond(_) => ("W", Color32::from_rgb(44, 110, 150)),
         GeneratorKind::Dam(_) => ("D", Color32::from_rgb(70, 100, 120)),
+        GeneratorKind::Lakes(_) => ("L", Color32::from_rgb(52, 104, 140)),
         GeneratorKind::Terrain(_) => ("T", Color32::from_rgb(96, 110, 70)),
         GeneratorKind::Erosion(_) => ("E", Color32::from_rgb(110, 92, 70)),
         GeneratorKind::ThermalErosion { .. } => ("E", Color32::from_rgb(120, 100, 76)),
@@ -2545,6 +2567,15 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let snow = matches!(g.kind, GeneratorKind::Snow(_));
     let biome_names = biomes_ui::names(&g.kind);
     if kind_ui(ui, &mut g.kind, &cx) { app.sampling = Some(id); }
+    if matches!(g.kind, GeneratorKind::Lakes(_)) && app.lakes_preview.for_id == id {
+        if app.lakes_preview.busy() {
+            ui.weak(t("Finding hollows..."));
+        } else if app.lakes_preview.ready {
+            let n = app.lakes_preview.lakes.len();
+            let ha: f32 = app.lakes_preview.lakes.iter().map(|l| l.hectares).sum();
+            ui.weak(tf("Preview: {0} hollows ({1} ha)", &[&n.to_string(), &format!("{ha:.1}")]));
+        }
+    }
     let renamed = biomes_ui::names(&g.kind);
     if renamed != biome_names { biomes_ui::follow_names(&mut doc.world, &biome_names, &renamed); }
     let g = &mut doc.world.generators[index];
@@ -3321,51 +3352,20 @@ pub fn run_generator(app: &mut App, id: u64) {
             let shore = g.shore.resolved(&presets);
             let style = g.style;
             let rivers: Vec<dz_core::rivers::Course> = world.generators.iter().filter(|o| o.id != id).flat_map(|o| o.courses.iter().cloned()).collect();
-            // The water and shore are painted into the satellite image there is, in the style of
-            // the Biomes of the map, or else of the Satellite tool.
-            let satellite = world.satellite.as_ref().filter(|_| !locked && g.shore.paint).map(|s| {
-                let colours: Vec<[u8; 3]> = world.layers.iter().enumerate().map(|(i, l)| app.sat.gen_colours.get(i).copied().unwrap_or_else(|| dz_core::satgen::ground_colour(&l.name))).collect();
-                let settings = world.generators.iter().find_map(|o| match &o.kind { GeneratorKind::Biomes(b) => Some(b.sat.clone()), _ => None }).unwrap_or_else(|| app.sat.gen.clone());
-                ((s.width, s.height), colours, settings)
-            });
+            let satellite = water_satellite(app, world, !locked && g.shore.paint);
             app.spawn(label, move |job| {
                 let made = dz_core::dams::run(&mut lite, Some(&root), &line, &g, &shore, !locked, &rivers).map_err(|e| match e.downcast_ref::<dz_core::dams::DamError>() {
                     Some(d) => anyhow::anyhow!("{}", dam_error(*d)),
                     None => e,
                 })?;
-                let satellite = match (satellite, &made.mask) {
-                    (Some(((width, height), colours, settings)), Some(mask)) => {
-                        job.stage("Painting the satellite");
-                        lite.mask.data.clone_from(mask);
-                        let mpp = lite.meta.size_m() / width as f32;
-                        let (looks, missing) = dz_core::satgen::read_looks(&root, &lite.layers, &colours, &settings, mpp);
-                        if missing > 0 { job.log(dz_core::satgen::missing_pieces(missing)); }
-                        Some((dz_core::dams::satellite(&lite, &made.reservoir.area.points, style, &shore, &settings, &looks, width, height, job), (width, height)))
-                    }
-                    _ => None,
-                };
+                let satellite = paint_water_satellite(&mut lite, &root, satellite, made.mask.as_deref(), &[&made.reservoir.area.points], style, &shore, job);
                 job.check()?;
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
                     let r = made.reservoir;
                     store_generated(a, id, models, made.objects);
-                    let known = a.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).and_then(|g| g.sat_modifier);
-                    let sat = match satellite {
-                        Some((tiles, size)) if !tiles.is_empty() => crate::satellite::store_tiles(a, known, &name, name.clone(), tiles, size),
-                        _ => {
-                            if let Some(k) = known { crate::satellite::remove_tiles(a, k, &name); }
-                            None
-                        }
-                    };
-                    if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) { g.sat_modifier = sat; }
-                    // What stood where the water is now goes, and what an earlier run took and
-                    // the water no longer covers comes back.
-                    let (taken, kept) = a.doc.as_ref().map(|d| {
-                        let w = &d.world;
-                        let kept = w.generators.iter().find(|g| g.id == id).map(|g| g.removed.iter().map(|s| { let o = s.object(0); dz_core::dams::drowns(&w.base, &r.area.points, r.area.level, o.x, o.z) }).collect()).unwrap_or_default();
-                        (dz_core::dams::drowned(w, &r.area.points, r.area.level), kept)
-                    }).unwrap_or_default();
-                    let gone = apply_precomputed_remove(a, id, taken, kept);
+                    store_water_satellite(a, id, &name, satellite);
+                    let gone = take_drowned(a, id, &[(&r.area.points, r.area.level)]);
                     let (level, ha) = (format!("{:.1}", r.area.level), format!("{:.1}", r.hectares));
                     if gone > 0 {
                         a.info(tf("Water {0} m high over {1} ha; {2} objects under it taken away", &[&level, &ha, &gone.to_string()]));
@@ -3378,23 +3378,69 @@ pub fn run_generator(app: &mut App, id: u64) {
                         None => clear_modifier(a, id),
                     }
                     if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) {
-                        g.ponds = vec![dz_core::ponds::KeptPond { points: r.area.points, style }];
+                        g.ponds = vec![dz_core::ponds::KeptPond { points: r.area.points, holes: Vec::new(), style }];
                     }
                     if let Some(d) = &a.doc {
                         let root = a.settings.tools.work_drive.clone();
                         let _ = dz_core::ponds::sync_folder(&d.world, &root);
                         let _ = dz_core::hydro_dam::sync_folder(&d.world, &root);
-                        // Rivers that now run into the dam are made again to go through it.
-                        let held = dz_core::dams::held_rivers(&d.world);
-                        // Biomes made before the dam runs its streams where the water is now.
-                        let biomes = d.world.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Biomes(ref b) if b.water) && !g.courses.is_empty()).count();
-                        for h in held.iter().filter(|h| d.world.generators.iter().any(|g| g.id == **h && matches!(g.kind, GeneratorKind::River(_)))) {
-                            if !a.gen_queue.contains(h) { a.gen_queue.push_back(*h); }
-                        }
-                        if biomes > 0 {
-                            a.info(t("Generate Biomes again so its streams run through the dam."));
-                        }
                     }
+                    rivers_through_new_water(a, t("Generate Biomes again so its streams run through the dam."));
+                }) as Finish)
+            });
+        }
+        GeneratorKind::Lakes(g) => {
+            let root = app.settings.tools.work_drive.clone();
+            let name = label.clone();
+            // The ground of a map of the game stays as the game has it.
+            let locked = app.ground_locked();
+            let shore = g.shore.resolved(&presets);
+            let style = g.style;
+            let biome_src: Option<(dz_core::biomes::BiomeGen, Vec<(usize, MapShape)>)> = g.from_biomes.then(|| {
+                world.generators.iter().find_map(|o| match &o.kind {
+                    GeneratorKind::Biomes(b) => Some(((**b).clone(), dz_core::biomes::map::chosen_shapes(world, b))),
+                    _ => None,
+                })
+            }).flatten();
+            let (area, _) = area_bounds(&polygons, world.meta.size_m());
+            let roads: Vec<Vec<[f32; 2]>> = world.road_lines().into_iter().map(|r| r.line).collect();
+            let sea = world.meta.sea_level;
+            let satellite = water_satellite(app, world, !locked && g.shore.paint);
+            app.spawn(label, move |job| {
+                let inside = |x: f32, z: f32| area.as_ref().is_none_or(|a| a.contains(x, z));
+                let lakes = dz_core::lakes::find(&lite.base, sea, &g, &inside, &roads, job);
+                job.check()?;
+                if lakes.is_empty() {
+                    anyhow::bail!("{}", t("No hollow here holds a lake: they are too small, too shallow or too large, at the sea, or roads run through them."));
+                }
+                let styles = dz_core::lakes::styles_from_biomes(
+                    &lite,
+                    biome_src.as_ref().map(|(b, _)| b),
+                    biome_src.as_ref().map_or(&[][..], |(_, c)| c.as_slice()),
+                    &lakes,
+                    style,
+                    job,
+                );
+                let made = dz_core::lakes::run_styled(&mut lite, Some(&root), lakes, &styles, &shore, !locked)?;
+                let rings: Vec<(&[[f32; 2]], &[Vec<[f32; 2]>], dz_core::ponds::PondStyle)> = made.lakes.iter().enumerate().map(|(i, l)| (l.points.as_slice(), l.holes.as_slice(), styles[i])).collect();
+                let satellite = paint_water_satellite_with_holes(&mut lite, &root, satellite, made.mask.as_deref(), &rings, &shore, job);
+                job.check()?;
+                let models = model_list(&lite);
+                Ok(Box::new(move |a: &mut App| {
+                    store_generated(a, id, models, made.objects);
+                    store_water_satellite(a, id, &name, satellite);
+                    let waters: Vec<(&[[f32; 2]], f32)> = made.lakes.iter().map(|l| (l.points.as_slice(), l.level)).collect();
+                    let gone = take_drowned(a, id, &waters);
+                    let ha: f32 = made.lakes.iter().map(|l| l.hectares).sum();
+                    a.info(tf("{0} lakes over {1} ha; {2} objects under them taken away", &[&made.lakes.len().to_string(), &format!("{ha:.1}"), &gone.to_string()]));
+                    if let Some(mask) = made.mask { store_mask(a, id, &name, mask); }
+                    if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) {
+                        g.ponds = made.lakes.iter().enumerate().map(|(i, l)| dz_core::ponds::KeptPond { points: l.points.clone(), holes: l.holes.clone(), style: styles[i] }).collect();
+                    }
+                    if let Some(d) = &a.doc {
+                        let _ = dz_core::ponds::sync_folder(&d.world, &a.settings.tools.work_drive);
+                    }
+                    rivers_through_new_water(a, t("Generate Biomes again so its streams run into the lakes."));
                 }) as Finish)
             });
         }
@@ -4097,7 +4143,81 @@ fn swap_objects(app: &mut App, id: u64, r: &dz_core::library::RemoveGen, polygon
     count
 }
 
+/// After a dam or lakes hold new water: the River generators that now run into it are made again
+/// to go through it, and when Biomes has streams of its own, `hint` says to generate it again.
+fn rivers_through_new_water(a: &mut App, hint: String) {
+    let Some(d) = &a.doc else { return };
+    let held = dz_core::dams::held_rivers(&d.world);
+    let biomes = d.world.generators.iter().any(|g| matches!(g.kind, GeneratorKind::Biomes(ref b) if b.water) && !g.courses.is_empty());
+    let rivers: Vec<u64> = held.into_iter().filter(|h| d.world.generators.iter().any(|g| g.id == *h && matches!(g.kind, GeneratorKind::River(_)))).collect();
+    for h in rivers {
+        if !a.gen_queue.contains(&h) { a.gen_queue.push_back(h); }
+    }
+    if biomes {
+        a.info(hint);
+    }
+}
+
 /// What a generator fills: its polygons, or the whole map without any.
+/// What painting water into the satellite image needs, taken before a generator runs: the size
+/// of the image, the colours of the surfaces and the settings, in the style of the Biomes of the
+/// map, or else of the Satellite tool. `None` when it is not painted or there is no image.
+type WaterSatellite = Option<((usize, usize), Vec<[u8; 3]>, dz_core::satgen::SatGenSettings)>;
+
+fn water_satellite(app: &App, world: &World, paints: bool) -> WaterSatellite {
+    world.satellite.as_ref().filter(|_| paints).map(|s| {
+        let colours: Vec<[u8; 3]> = world.layers.iter().enumerate().map(|(i, l)| app.sat.gen_colours.get(i).copied().unwrap_or_else(|| dz_core::satgen::ground_colour(&l.name))).collect();
+        let settings = world.generators.iter().find_map(|o| match &o.kind { GeneratorKind::Biomes(b) => Some(b.sat.clone()), _ => None }).unwrap_or_else(|| app.sat.gen.clone());
+        ((s.width, s.height), colours, settings)
+    })
+}
+
+/// The satellite tiles under `lakes` and their shores, painted from `mask` (the mask with their
+/// beds and shores), in the background job of a generator.
+#[allow(clippy::too_many_arguments)]
+fn paint_water_satellite(lite: &mut World, root: &std::path::Path, sat: WaterSatellite, mask: Option<&[u8]>, lakes: &[&[[f32; 2]]], style: dz_core::ponds::PondStyle, shore: &dz_core::pond_shore::PondShore, job: &dz_core::Job) -> Option<(std::collections::HashMap<dz_core::satmod::Key, dz_core::satmod::Tile>, (usize, usize))> {
+    let empty: &[Vec<[f32; 2]>] = &[];
+    let with_holes: Vec<(&[[f32; 2]], &[Vec<[f32; 2]>], dz_core::ponds::PondStyle)> = lakes.iter().map(|l| (*l, empty, style)).collect();
+    paint_water_satellite_with_holes(lite, root, sat, mask, &with_holes, shore, job)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_water_satellite_with_holes(lite: &mut World, root: &std::path::Path, sat: WaterSatellite, mask: Option<&[u8]>, lakes: &[(&[[f32; 2]], &[Vec<[f32; 2]>], dz_core::ponds::PondStyle)], shore: &dz_core::pond_shore::PondShore, job: &dz_core::Job) -> Option<(std::collections::HashMap<dz_core::satmod::Key, dz_core::satmod::Tile>, (usize, usize))> {
+    let (((width, height), colours, settings), mask) = (sat?, mask?);
+    job.stage("Painting the satellite");
+    lite.mask.data.clear();
+    lite.mask.data.extend_from_slice(mask);
+    let mpp = lite.meta.size_m() / width as f32;
+    let (looks, missing) = dz_core::satgen::read_looks(root, &lite.layers, &colours, &settings, mpp);
+    if missing > 0 { job.log(dz_core::satgen::missing_pieces(missing)); }
+    Some((dz_core::ponds::satellite_with_holes(lite, lakes, shore, &settings, &looks, width, height, job), (width, height)))
+}
+
+/// Keeps the satellite tiles of generator `id` (or takes away those of an earlier run).
+fn store_water_satellite(a: &mut App, id: u64, name: &str, satellite: Option<(std::collections::HashMap<dz_core::satmod::Key, dz_core::satmod::Tile>, (usize, usize))>) {
+    let known = a.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).and_then(|g| g.sat_modifier);
+    let sat = match satellite {
+        Some((tiles, size)) if !tiles.is_empty() => crate::satellite::store_tiles(a, known, name, name.to_string(), tiles, size),
+        _ => {
+            if let Some(k) = known { crate::satellite::remove_tiles(a, k, name); }
+            None
+        }
+    };
+    if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) { g.sat_modifier = sat; }
+}
+
+/// Takes off the map what stands in `waters` (shores and heights of the water) for generator
+/// `id`, and puts back what an earlier run took and the water no longer covers. Returns how
+/// many objects are under the water now.
+fn take_drowned(a: &mut App, id: u64, waters: &[(&[[f32; 2]], f32)]) -> usize {
+    let (taken, kept) = a.doc.as_ref().map(|d| {
+        let w = &d.world;
+        let kept = w.generators.iter().find(|g| g.id == id).map(|g| g.removed.iter().map(|s| { let o = s.object(0); waters.iter().any(|(lake, level)| dz_core::ponds::drowns(&w.base, lake, *level, o.x, o.z)) }).collect()).unwrap_or_default();
+        (dz_core::ponds::drowned(w, waters), kept)
+    }).unwrap_or_default();
+    apply_precomputed_remove(a, id, taken, kept)
+}
+
 fn area_bounds(polygons: &[MapShape], size: f32) -> (Option<dz_core::shapes::PolygonIndex>, [f32; 4]) {
     if polygons.is_empty() {
         return (None, [0.0, 0.0, size, size]);
@@ -5085,6 +5205,132 @@ fn save_catalog(app: &mut App, base: PathBuf) {
         Ok(()) => app.info(t("Road types saved")),
         Err(e) => app.error(format!("{e:#}")),
     }
+}
+
+/// Outlines of the hollows a selected Lakes generator will fill, computed off the render thread.
+#[derive(Default)]
+pub struct LakesPreview {
+    /// Generator id the current `lakes` and `key` belong to (`0` = none).
+    pub for_id: u64,
+    key: u64,
+    changed: Option<std::time::Instant>,
+    waiting: Option<(std::sync::mpsc::Receiver<Vec<dz_core::lakes::Lake>>, dz_core::Job)>,
+    pub lakes: Vec<dz_core::lakes::Lake>,
+    pub ready: bool,
+}
+
+impl LakesPreview {
+    fn clear(&mut self) {
+        if let Some((_, job)) = self.waiting.take() {
+            job.cancel();
+        }
+        self.for_id = 0;
+        self.key = 0;
+        self.changed = None;
+        self.lakes.clear();
+        self.ready = false;
+    }
+
+    pub fn busy(&self) -> bool {
+        self.waiting.is_some()
+    }
+}
+
+fn quick_height_hash(data: &[f32]) -> u64 {
+    let step = (data.len() / 4096).max(1);
+    data.iter().step_by(step).fold(data.len() as u64, |h, v| (h ^ v.to_bits() as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// Keeps [`App::lakes_preview`] up to date when a Lakes generator is selected.
+pub fn keep_lakes_preview(app: &mut App) {
+    if let Some((rx, _)) = &app.lakes_preview.waiting {
+        match rx.try_recv() {
+            Ok(lakes) => {
+                app.lakes_preview.lakes = lakes;
+                app.lakes_preview.waiting = None;
+                app.lakes_preview.ready = true;
+                app.ctx.request_repaint();
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                app.lakes_preview.waiting = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                app.ctx.request_repaint_after(std::time::Duration::from_millis(80));
+            }
+        }
+    }
+    let Some(doc) = &app.doc else {
+        app.lakes_preview.clear();
+        return;
+    };
+    let Some(id) = app.selected_generator else {
+        if app.lakes_preview.for_id != 0 {
+            app.lakes_preview.clear();
+        }
+        return;
+    };
+    let world = &doc.world;
+    let Some(inst) = world.generators.iter().find(|g| g.id == id) else {
+        app.lakes_preview.clear();
+        return;
+    };
+    let GeneratorKind::Lakes(g) = &inst.kind else {
+        if app.lakes_preview.for_id != 0 {
+            app.lakes_preview.clear();
+        }
+        return;
+    };
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    id.hash(&mut hasher);
+    if let Ok(s) = serde_json::to_string(g) { s.hash(&mut hasher); }
+    let polygons = inst.target.shapes(world, ShapeKind::Polygon);
+    polygons.len().hash(&mut hasher);
+    for p in &polygons {
+        p.points.len().hash(&mut hasher);
+        for q in &p.points { q[0].to_bits().hash(&mut hasher); q[1].to_bits().hash(&mut hasher); }
+    }
+    world.meta.sea_level.to_bits().hash(&mut hasher);
+    world.routes.len().hash(&mut hasher);
+    quick_height_hash(&world.base.data).hash(&mut hasher);
+    let key = hasher.finish();
+
+    if app.lakes_preview.for_id != id || app.lakes_preview.key != key {
+        if let Some((_, old)) = app.lakes_preview.waiting.take() {
+            old.cancel();
+        }
+        app.lakes_preview.for_id = id;
+        app.lakes_preview.key = key;
+        app.lakes_preview.ready = false;
+        app.lakes_preview.changed = Some(std::time::Instant::now());
+    }
+    let Some(since) = app.lakes_preview.changed else { return };
+    if since.elapsed() < std::time::Duration::from_millis(120) {
+        app.ctx.request_repaint_after(std::time::Duration::from_millis(60));
+        return;
+    }
+    app.lakes_preview.changed = None;
+    let g = g.clone();
+    let sea = world.meta.sea_level;
+    let (area, _) = area_bounds(&polygons, world.meta.size_m());
+    let roads: Vec<Vec<[f32; 2]>> = world.road_lines().into_iter().map(|r| r.line).collect();
+    let base = if world.base.cols.max(world.base.rows) > 512 {
+        dz_core::analysis::downsample(&world.base, 512)
+    } else {
+        world.base.clone()
+    };
+    let job = dz_core::Job::default();
+    let job_thread = job.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let inside = |x: f32, z: f32| area.as_ref().is_none_or(|a| a.contains(x, z));
+        let found = dz_core::lakes::find(&base, sea, &g, &inside, &roads, &job_thread);
+        if !job_thread.cancelled() {
+            let _ = tx.send(found);
+        }
+    });
+    app.lakes_preview.waiting = Some((rx, job));
+    app.ctx.request_repaint_after(std::time::Duration::from_millis(80));
 }
 
 /// Files dropped on the window from outside.

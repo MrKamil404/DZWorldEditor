@@ -38,7 +38,7 @@ use crate::terrain::Heightmap;
 use crate::world::{PondArea, RoadGrading, TerrainModifier};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
 /// What a dam is built of.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,61 +180,15 @@ pub struct Barrier {
     run: f32,
 }
 
-/// Whether the water of a dam, `lake` at `level`, covers the place `(x, z)`: inside it, with the
-/// ground under the water.
-pub fn drowns(h: &Heightmap, lake: &[[f32; 2]], level: f32, x: f32, z: f32) -> bool {
-    crate::shapes::point_in_polygon(lake, x, z) && h.sample(x, z) < level - 0.1
-}
-
-/// The objects the water of a dam covers, which it takes off the map like the Remove generator:
-/// trees, bushes, rocks and buildings placed by hand or left by an earlier run, not those of
-/// generators or roads, nor locked ones, nor water.
-pub fn drowned(w: &crate::world::World, lake: &[[f32; 2]], level: f32) -> Vec<u32> {
-    let mut owned: std::collections::HashSet<u32> = w.generators.iter().flat_map(|g| g.objects.iter().copied()).collect();
-    owned.extend(w.routes.iter().flat_map(|r| r.objects.iter().copied()));
-    w.objects
-        .iter()
-        .filter(|(i, o)| !owned.contains(i) && o.flags & crate::objects::FLAG_LOCKED == 0 && drowns(&w.base, lake, level, o.x, o.z))
-        .filter(|(_, o)| !crate::objects::is_water_model(w.objects.model_path(o)))
-        .map(|(i, _)| i)
-        .collect()
-}
-
-/// The satellite image under the water of a dam and its shore, `width` × `height` pixels: the
-/// ground painted again from the mask of `w` (which must hold the bed and shore the dam painted)
-/// over the water and the shore round it, fading into the image round it, and the water painted
-/// on it as Biomes paints its lakes.
-#[allow(clippy::too_many_arguments)]
-pub fn satellite(w: &crate::world::World, lake: &[[f32; 2]], style: PondStyle, shore: &PondShore, sat: &crate::satgen::SatGenSettings, looks: &crate::satgen::Looks, width: usize, height: usize, job: &crate::Job) -> std::collections::HashMap<crate::satmod::Key, crate::satmod::Tile> {
-    if lake.len() < 3 || width == 0 {
-        return Default::default();
-    }
-    let size = w.meta.size_m();
-    let mpp = size / width as f32;
-    let to_px = |p: &[f32; 2]| [p[0] / size * width as f32, (1.0 - p[1] / size) * height as f32];
-    let ring: Vec<[f32; 2]> = lake.iter().map(to_px).collect();
-    let mut closed = ring.clone();
-    closed.push(ring[0]);
-    // The shore and a few metres more, over which the new ground fades into the old.
-    let reach = shore.width_m.max(0.0) + shore.ragged_m.max(0.0) + 4.0;
-    let pixels = crate::satmod::shape_pixels(&[ring], &[(closed, 2.0 * reach / mpp)], 4.0 / mpp, 1.0, width, height);
-    let cover = crate::satgen::cover_tiles(&pixels);
-    let mut tiles = crate::satgen::from_mask(w, looks, sat, width, height, Some(&cover), job);
-    crate::satgen::paint_water(&mut tiles, lake, style.satellite_colour(sat.style), style == PondStyle::SakhalIce, width, height, size);
-    tiles
-}
-
-/// The water the dams of `w` hold, for generators that make the ground and plants round water
-/// (Biomes): no trees there, and its bed and shore painted.
-pub fn reservoirs(w: &crate::world::World) -> Vec<crate::ponds::KeptPond> {
-    w.generators.iter().filter(|g| matches!(g.kind, crate::library::GeneratorKind::Dam(_))).flat_map(|g| g.ponds.iter().cloned()).collect()
-}
-
 impl Barrier {
-    /// The dams of `w`'s generators that hold water.
+    /// The dams of `w`'s generators that hold water, and the lakes of hollows, which hold the
+    /// rivers that run into them as a reservoir does.
     pub fn all(w: &crate::world::World) -> Vec<Barrier> {
         let ground = w.ground();
         w.generators.iter().filter_map(|gen| {
+            if matches!(gen.kind, crate::library::GeneratorKind::Lakes(_)) {
+                return (!gen.ponds.is_empty()).then(|| Barrier::lakes(gen.ponds.iter().map(|p| p.points.clone()).collect()));
+            }
             let crate::library::GeneratorKind::Dam(g) = &gen.kind else { return None };
             if gen.ponds.is_empty() {
                 return None;
@@ -257,6 +211,11 @@ impl Barrier {
             DamKind::Hydro => (g.crest_width * 0.5, g.hydro.batter),
         };
         Barrier { line, lakes, crest, half, run }
+    }
+
+    /// Lakes without a dam: a river ends in them and starts again where it leaves them.
+    pub fn lakes(lakes: Vec<Vec<[f32; 2]>>) -> Self {
+        Barrier { lakes, ..Default::default() }
     }
 
     pub fn in_lake(&self, p: [f32; 2]) -> bool {
@@ -511,62 +470,8 @@ pub fn reservoir(h: &Heightmap, line: &[[f32; 2]], g: &DamGen) -> Result<Reservo
             queue.push_back((a, b));
         }
     }
-    let ring = outline(&wet, cols, rows, cell).ok_or(DamError::AboveWater)?;
+    let ring = crate::ponds::outline(&wet, cols, rows, cell).ok_or(DamError::AboveWater)?;
     Ok(Reservoir { area: PondArea { points: ring, level }, crest, hectares: count as f32 * cell * cell / 10_000.0 })
-}
-
-/// The outer edge of the `true` cells of a grid (each cell a square round its point), as an
-/// anticlockwise ring in metres, with points that do not change its shape left out.
-pub fn outline(cells: &[bool], cols: usize, rows: usize, cell: f32) -> Option<Vec<[f32; 2]>> {
-    let on = |i: i64, j: i64| i >= 0 && j >= 0 && (i as usize) < cols && (j as usize) < rows && cells[j as usize * cols + i as usize];
-    // Edges between a wet and a dry cell, between corners (corner (i, j) is the lower left one
-    // of cell (i, j)), each going round the wet cell anticlockwise.
-    let mut next: HashMap<(i64, i64), Vec<(i64, i64)>> = HashMap::new();
-    for j in 0..rows as i64 {
-        for i in 0..cols as i64 {
-            if !on(i, j) {
-                continue;
-            }
-            for (dry, from, to) in [((0, -1), (i, j), (i + 1, j)), ((1, 0), (i + 1, j), (i + 1, j + 1)), ((0, 1), (i + 1, j + 1), (i, j + 1)), ((-1, 0), (i, j + 1), (i, j))] {
-                if !on(i + dry.0, j + dry.1) {
-                    next.entry(from).or_default().push(to);
-                }
-            }
-        }
-    }
-    let mut rings: Vec<Vec<(i64, i64)>> = Vec::new();
-    while let Some(&first) = next.keys().min() {
-        let mut ring = vec![first];
-        let mut at = first;
-        loop {
-            let Some(outs) = next.get_mut(&at) else { break };
-            let to = outs.pop().unwrap();
-            if outs.is_empty() {
-                next.remove(&at);
-            }
-            if to == first {
-                break;
-            }
-            ring.push(to);
-            at = to;
-        }
-        rings.push(ring);
-    }
-    let area = |r: &[(i64, i64)]| r.iter().zip(r.iter().cycle().skip(1)).map(|(a, b)| (a.0 * b.1 - b.0 * a.1) as f64).sum::<f64>() * 0.5;
-    let outer = rings.into_iter().filter(|r| area(r) > 0.0).max_by(|a, b| area(a).total_cmp(&area(b)))?;
-    let half = cell * 0.5;
-    let points: Vec<[f32; 2]> = outer.iter().map(|&(i, j)| [i as f32 * cell - half, j as f32 * cell - half]).collect();
-    // A closed ring is simplified as two lines: to the point farthest from its first and back.
-    let far = (0..points.len()).max_by(|&a, &b| {
-        let d = |k: usize| (points[k][0] - points[0][0]).hypot(points[k][1] - points[0][1]);
-        d(a).total_cmp(&d(b))
-    })?;
-    let mut ring = crate::analysis::simplify(&points[..=far], cell * 0.5);
-    let back: Vec<[f32; 2]> = points[far..].iter().chain(std::iter::once(&points[0])).copied().collect();
-    ring.pop();
-    ring.extend(crate::analysis::simplify(&back, cell * 0.5));
-    ring.pop();
-    (ring.len() >= 3).then_some(ring)
 }
 
 /// The body of the dam: the ground along the line raised to the crest, with faces of the set
@@ -683,7 +588,7 @@ mod tests {
         let colours = vec![[90, 140, 60], [120, 90, 60], [160, 160, 150]];
         let (looks, _) = crate::satgen::read_looks(dir.path(), &w.layers, &colours, &sat, 1.0);
         let lake = &made.reservoir.area.points;
-        let tiles = satellite(&w, lake, g.style, &g.shore, &sat, &looks, 400, 400, &crate::Job::default());
+        let tiles = crate::ponds::satellite(&w, &[lake], g.style, &g.shore, &sat, &looks, 400, 400, &crate::Job::default());
         let pixel = |x: f32, z: f32| {
             let (px, py) = ((x / 400.0 * 400.0) as usize, ((1.0 - z / 400.0) * 400.0) as usize);
             tiles.get(&((px / crate::satmod::TILE) as u16, (py / crate::satmod::TILE) as u16)).map(|t| {
@@ -757,8 +662,8 @@ mod tests {
         let g = DamGen::default();
         let made = run(&mut w, Some(dir.path()), &line, &g, &g.shore, true, &[]).unwrap();
         let water: Vec<_> = made.objects.iter().filter(|o| crate::objects::is_water_model(&w.objects.models[o.model as usize].path)).collect();
-        assert_eq!(water.len(), 1);
-        assert_eq!(water[0].elevation, 68.5);
+        assert!(water.len() > 1, "large reservoir splits into tiles");
+        assert!(water.iter().all(|o| o.elevation == 68.5));
         assert!(dir.path().join("damtest").join(crate::ponds::FOLDER).join("config.cpp").is_file());
         assert!(made.modifier.is_some() && made.mask.is_some());
         // On a map of the game the ground and mask stay as they are.
@@ -787,18 +692,20 @@ mod tests {
         };
         let a = make(1.5);
         let mut b = make(3.0);
+        let a_count = a.objects.iter().count();
+        let b_count = b.objects.iter().count();
         assert_ne!(a.meta.project_id, b.meta.project_id);
         // Each keeps the other's water.
-        assert_eq!(water_files().len(), 2);
+        assert_eq!(water_files().len(), a_count + b_count);
         crate::ponds::sync_folder(&a, dir.path()).unwrap();
-        assert_eq!(water_files().len(), 2);
+        assert_eq!(water_files().len(), a_count + b_count);
         // B without its dam takes only its own water away.
         let ids: Vec<u32> = b.objects.iter().map(|(i, _)| i).collect();
         b.objects.remove_many(&ids);
         crate::ponds::sync_folder(&b, dir.path()).unwrap();
         let left = water_files();
-        assert_eq!(left.len(), 1);
-        assert!(a.objects.iter().any(|(_, o)| a.objects.model_path(o).ends_with(&left[0])));
+        assert_eq!(left.len(), a_count);
+        assert!(left.iter().all(|f| a.objects.iter().any(|(_, o)| a.objects.model_path(o).ends_with(f))));
     }
 
     #[test]
@@ -828,7 +735,7 @@ mod tests {
             holes: Vec::new(),
             courses: Vec::new(),
             river_modifier: None,
-            ponds: vec![crate::ponds::KeptPond { points: made.reservoir.area.points.clone(), style: g.style }],
+            ponds: vec![crate::ponds::KeptPond { points: made.reservoir.area.points.clone(), holes: Vec::new(), style: g.style }],
         });
         crate::ponds::sync_folder(&w, dir.path()).unwrap();
         assert!(file.is_file());
@@ -957,7 +864,7 @@ mod tests {
                 cells[j * 5 + i] = true;
             }
         }
-        let ring = outline(&cells, 5, 5, 2.0).unwrap();
+        let ring = crate::ponds::outline(&cells, 5, 5, 2.0).unwrap();
         assert_eq!(ring.len(), 4, "{ring:?}");
         let area: f32 = ring.iter().zip(ring.iter().cycle().skip(1)).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f32>() * 0.5;
         assert!((area - 36.0).abs() < 1e-3, "{area}");

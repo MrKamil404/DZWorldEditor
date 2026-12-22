@@ -291,11 +291,17 @@ pub struct RiverStep {
     pub slopes: f32,
     /// Keep the highest point as high as before.
     pub keep_height: bool,
+    /// Leave the larger, deeper hollows empty for lakes (the Lakes generator fills them) instead
+    /// of filling every hollow so its streams reach the sea. Off in older projects.
+    pub keep_lakes: bool,
+    /// The smallest hollow kept, in hectares, and its least depth in metres.
+    pub lake_ha: f32,
+    pub lake_depth: f32,
 }
 
 impl Default for RiverStep {
     fn default() -> Self {
-        Self { strength: 0.5, time: 120, uplift: 0.4, rock: 0.3, rock_layer: 60.0, slopes: 0.15, keep_height: true }
+        Self { strength: 0.5, time: 120, uplift: 0.4, rock: 0.3, rock_layer: 60.0, slopes: 0.15, keep_height: true, keep_lakes: false, lake_ha: 2.0, lake_depth: 3.0 }
     }
 }
 
@@ -473,7 +479,7 @@ pub fn preset(name: &str) -> Option<LandformGen> {
         ],
         "Plateau with gorges" => vec![
             K::Base(BaseStep { new_shape: true, shape: TerrainParams { kind: crate::gen::TerrainKind::Highlands, base: 60.0, amplitude: 260.0, ..Default::default() }, roughness: 6.0, roughness_size: 300.0 }),
-            K::Rivers(RiverStep { strength: 0.7, time: 130, uplift: 0.0, rock: 0.8, rock_layer: 40.0, slopes: 0.03, keep_height: true }),
+            K::Rivers(RiverStep { strength: 0.7, time: 130, uplift: 0.0, rock: 0.8, rock_layer: 40.0, slopes: 0.03, keep_height: true, ..Default::default() }),
             K::Terraces(TerraceStep { step: 20.0, sharpness: 0.7, amount: 0.5 }),
             K::Scree(ScreeStep { talus: 42.0, passes: 30 }),
             K::Detail(DetailStep { droplets: 1200.0, talus: 0.0, roughness: 0.5 }),
@@ -1206,10 +1212,14 @@ fn rivers(f: &mut Field, r: &RiverStep, job: &Job, progress: &dyn Fn(f32)) -> Re
             return Ok(());
         }
     }
-    // Hollows fill with mud as lakes do, so every stream reaches the sea or the edge.
+    // Hollows fill with mud as lakes do, so every stream reaches the sea or the edge; with
+    // `keep_lakes` the large, deep ones stay for the water of lakes.
     let filled = crate::analysis::drained_to(&ph, f.sea, Some(&poutlet));
+    let kept = if r.keep_lakes { kept_hollows(&ph, &filled, r) } else { Vec::new() };
     for &c in &sim_land {
-        ph.data[c] = filled.data[c];
+        if !kept.get(c).copied().unwrap_or(false) {
+            ph.data[c] = filled.data[c];
+        }
     }
     if r.keep_height {
         let (low, high) = range(&ph);
@@ -1506,6 +1516,24 @@ pub fn picture(h: &Heightmap, sea: f32, size: usize) -> Vec<u8> {
         }
     });
     out
+}
+
+
+/// The cells of the hollows of `h` (where `filled` stands above it) that are at least
+/// `r.lake_ha` large and `r.lake_depth` deep, which stay empty for lakes.
+fn kept_hollows(h: &Heightmap, filled: &Heightmap, r: &RiverStep) -> Vec<bool> {
+    let wet: Vec<bool> = h.data.iter().zip(&filled.data).map(|(a, b)| b - a > 0.05).collect();
+    let mut kept = vec![false; wet.len()];
+    let cell_ha = h.cell * h.cell / 10_000.0;
+    for group in crate::lakes::groups(&wet, h.cols) {
+        let deep = group.iter().map(|&c| filled.data[c] - h.data[c]).fold(0.0, f32::max);
+        if group.len() as f32 * cell_ha >= r.lake_ha && deep >= r.lake_depth {
+            for c in group {
+                kept[c] = true;
+            }
+        }
+    }
+    kept
 }
 
 #[cfg(test)]

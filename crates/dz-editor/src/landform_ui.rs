@@ -234,6 +234,19 @@ pub fn script(app: &mut App, arg: &str) {
                 }
             }
         }
+        // `lakes on [ha] [depth]`: the river steps leave the large, deep hollows for lakes.
+        "lakes" => {
+            let on = words.next() != Some("off");
+            if let Some(GeneratorKind::Landform(g)) = app.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)).map(|g| &mut g.kind) {
+                for s in &mut g.steps {
+                    if let StepKind::Rivers(r) = &mut s.kind {
+                        r.keep_lakes = on;
+                        if let Some(v) = nums.first() { r.lake_ha = *v; }
+                        if let Some(v) = nums.get(1) { r.lake_depth = *v; }
+                    }
+                }
+            }
+        }
         "preset" => {
             let name = arg.trim_start_matches("preset").trim();
             if let Some(GeneratorKind::Landform(g)) = app.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)).map(|g| &mut g.kind) {
@@ -695,6 +708,11 @@ fn step_fields(ui: &mut egui::Ui, kind: &mut StepKind, index: usize, p: &PanelCo
             number(ui, t("Thickness of a layer m"), &mut r.rock_layer, 5.0..=300.0);
             hinted(ui, t("Soil creep"), &mut r.slopes, 0.0..=1.0, t("How much soil creeps down the slopes meanwhile, rounding the ridges."));
             ui.checkbox(&mut r.keep_height, t("Keep the height of the peaks")).on_hover_text(t("The highest point stays as high as it was before the rivers."));
+            ui.checkbox(&mut r.keep_lakes, t("Keep lakes")).on_hover_text(t("At the end every hollow fills up, so each stream reaches the sea. Ticked, the large, deep ones stay empty for the Lakes in hollows generator."));
+            if r.keep_lakes {
+                number(ui, t("Smallest lake ha"), &mut r.lake_ha, 0.1..=500.0);
+                number(ui, t("Least depth m"), &mut r.lake_depth, 0.5..=100.0);
+            }
         }
         StepKind::Slopes(s) => hinted(ui, t("Amount"), &mut s.amount, 0.0..=1.0, t("How much the hills are rounded.")),
         StepKind::Floors(f) => {

@@ -20,6 +20,7 @@ pub mod export_files;
 pub mod concepts;
 pub mod dams;
 pub mod hydro_dam;
+pub mod lakes;
 pub mod find;
 pub mod uses;
 pub mod forest_brush;

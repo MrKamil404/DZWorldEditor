@@ -188,32 +188,33 @@ const RIVER_BEACH_M: f32 = 1.5;
 /// Segments of a river either way of the one at hand that are looked at for the nearest water.
 const RIVER_WINDOW: usize = 3;
 
-/// A body of water a shore runs round: the outline of a pond, or the course of a river with
-/// its two banks.
+/// A body of water a shore runs round: the outline of a pond (with any island holes), or the
+/// course of a river with its two banks.
 #[derive(Clone, Copy)]
 pub enum Water<'a> {
     Pond(&'a [[f32; 2]]),
+    PondWithHoles(&'a [[f32; 2]], &'a [Vec<[f32; 2]>]),
     River(&'a Course),
 }
 
 impl Water<'_> {
     fn usable(&self) -> bool {
         match self {
-            Water::Pond(r) => r.len() >= 3,
+            Water::Pond(r) | Water::PondWithHoles(r, _) => r.len() >= 3,
             Water::River(c) => c.points.len() >= 2 && c.half.len() == c.points.len(),
         }
     }
     /// Parts looked at one by one: a pond is one, a river each segment of its course.
     fn pieces(&self) -> usize {
         match self {
-            Water::Pond(_) => 1,
+            Water::Pond(_) | Water::PondWithHoles(_, _) => 1,
             Water::River(c) => c.points.len() - 1,
         }
     }
     fn piece_box(&self, i: usize) -> [f32; 4] {
         let fold = |pts: &[[f32; 2]], grow: f32| pts.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0] - grow), b[1].min(p[1] - grow), b[2].max(p[0] + grow), b[3].max(p[1] + grow)]);
         match self {
-            Water::Pond(r) => fold(r, 0.0),
+            Water::Pond(r) | Water::PondWithHoles(r, _) => fold(r, 0.0),
             Water::River(c) => fold(&c.points[i..i + 2], c.half[i].max(c.half[i + 1])),
         }
     }
@@ -222,6 +223,16 @@ impl Water<'_> {
     fn distance(&self, i: usize, x: f32, z: f32) -> f32 {
         match self {
             Water::Pond(r) => signed_distance(r, x, z),
+            Water::PondWithHoles(r, holes) => {
+                let mut d = signed_distance(r, x, z);
+                for h in *holes {
+                    if h.len() >= 3 {
+                        // Inside an island hole, `-signed_distance` is positive (land distance).
+                        d = d.max(-signed_distance(h, x, z));
+                    }
+                }
+                d
+            }
             Water::River(c) => {
                 let (lo, hi) = (i.saturating_sub(RIVER_WINDOW), (i + RIVER_WINDOW + 1).min(c.points.len() - 1));
                 (lo..hi)
@@ -242,8 +253,10 @@ impl Water<'_> {
     }
     /// Length of the shore.
     fn length(&self) -> f32 {
+        let ring_len = |r: &[[f32; 2]]| -> f32 { (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); (b[0] - a[0]).hypot(b[1] - a[1]) }).sum() };
         match self {
-            Water::Pond(r) => (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); (b[0] - a[0]).hypot(b[1] - a[1]) }).sum(),
+            Water::Pond(r) => ring_len(r),
+            Water::PondWithHoles(r, holes) => ring_len(r) + holes.iter().filter(|h| h.len() >= 3).map(|h| ring_len(h)).sum::<f32>(),
             Water::River(c) => 2.0 * c.points.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum::<f32>(),
         }
     }
@@ -263,16 +276,35 @@ impl Water<'_> {
             }
             (0, 0.0)
         };
+        let ring_len = |r: &[[f32; 2]]| -> f32 { (0..r.len()).map(|i| { let (a, b) = (r[i], r[(i + 1) % r.len()]); (b[0] - a[0]).hypot(b[1] - a[1]) }).sum() };
+        let on_ring = |ring: &[[f32; 2]], t: f32, is_hole: bool| {
+            let (i, k) = walk(ring, true, t);
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+            let e = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
+            let p = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+            let n = [(b[1] - a[1]) / e, -(b[0] - a[0]) / e];
+            let into = point_in_polygon(ring, p[0] + n[0] * 0.5, p[1] + n[1] * 0.5);
+            // For the outer shore, out of water is outside the ring; for an island hole, inside it.
+            let out = if into != is_hole { [-n[0], -n[1]] } else { n };
+            (p, out, 0)
+        };
         match self {
-            Water::Pond(ring) => {
-                let (i, k) = walk(ring, true, t.rem_euclid(self.length().max(1e-6)));
-                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-                let e = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
-                let p = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
-                let n = [(b[1] - a[1]) / e, -(b[0] - a[0]) / e];
-                // The outline may run either way round: out is where the point leaves it.
-                let out = if point_in_polygon(ring, p[0] + n[0] * 0.5, p[1] + n[1] * 0.5) { [-n[0], -n[1]] } else { n };
-                (p, out, 0)
+            Water::Pond(ring) => on_ring(ring, t.rem_euclid(self.length().max(1e-6)), false),
+            Water::PondWithHoles(ring, holes) => {
+                let mut left = t.rem_euclid(self.length().max(1e-6));
+                let outer_len = ring_len(ring);
+                if left <= outer_len {
+                    return on_ring(ring, left, false);
+                }
+                left -= outer_len;
+                for h in holes.iter().filter(|h| h.len() >= 3) {
+                    let hl = ring_len(h);
+                    if left <= hl {
+                        return on_ring(h, left, true);
+                    }
+                    left -= hl;
+                }
+                on_ring(ring, 0.0, false)
             }
             Water::River(c) => {
                 let half_length = self.length() * 0.5;
@@ -292,7 +324,7 @@ impl Water<'_> {
 /// Paints the bed and shore of `ponds` into `mask` (row 0 on the north edge of the map).
 /// `skip` keeps a pixel as it is, at its world x and z.
 pub fn paint(w: &World, mask: &mut [u8], ponds: &[(&MapShape, PondStyle)], s: &PondShore, skip: impl Fn(f32, f32) -> bool + Sync) {
-    let waters: Vec<(Water, ShoreKind)> = ponds.iter().map(|(p, st)| (Water::Pond(&p.points), ShoreKind::Pond(*st))).collect();
+    let waters: Vec<(Water, ShoreKind)> = ponds.iter().map(|(p, st)| (if p.holes.is_empty() { Water::Pond(&p.points) } else { Water::PondWithHoles(&p.points, &p.holes) }, ShoreKind::Pond(*st))).collect();
     paint_waters(w, mask, &waters, s, skip);
 }
 
@@ -395,7 +427,7 @@ pub fn make(w: &mut World, ponds: &[(&MapShape, PondStyle)], s: &PondShore) -> R
 
 /// Stones and clumps of reeds along the shores of `ponds`. `free` leaves out a place.
 pub fn objects(w: &mut World, ponds: &[(&MapShape, PondStyle)], s: &PondShore, free: impl Fn(f32, f32) -> bool) -> Result<Vec<Obj>> {
-    let waters: Vec<(Water, ShoreKind)> = ponds.iter().map(|(p, st)| (Water::Pond(&p.points), ShoreKind::Pond(*st))).collect();
+    let waters: Vec<(Water, ShoreKind)> = ponds.iter().map(|(p, st)| (if p.holes.is_empty() { Water::Pond(&p.points) } else { Water::PondWithHoles(&p.points, &p.holes) }, ShoreKind::Pond(*st))).collect();
     objects_of(w, &waters, s, free)
 }
 
@@ -475,6 +507,26 @@ mod tests {
             w.layers.push(SurfaceLayer { name: name.into(), texture: String::new(), material: material.into(), color: [0; 3] });
         }
         w
+    }
+
+    #[test]
+    fn island_hole_keeps_its_middle_dry_and_paints_a_shore_round_it() {
+        let w = world();
+        let mut pond = square([256.0, 256.0], 80.0);
+        pond.holes.push(vec![[226.0, 226.0], [226.0, 286.0], [286.0, 286.0], [286.0, 226.0]]);
+        let mut mask = vec![0u8; 512 * 512];
+        let s = PondShore { ragged_m: 0.0, width_m: 6.0, ..Default::default() };
+        paint(&w, &mut mask, &[(&pond, PondStyle::ChernarusPond)], &s, |_, _| false);
+        let at = |x: f32, z: f32| mask[((1.0 - z / 512.0) * 512.0) as usize * 512 + x as usize];
+        let (dirt, tall) = (w.layer_index("cp_dirt").unwrap() as u8, w.layer_index("cp_grass_tall").unwrap() as u8);
+        assert_eq!(at(256.0, 256.0), 0, "island middle stays untouched");
+        assert_eq!(at(229.0, 256.0), tall, "island rim gets shore surface");
+        assert_eq!(at(200.0, 256.0), dirt, "water between island and outer rim gets bed");
+        // Water along the island hole gets shore points pointing into the island.
+        let water = Water::PondWithHoles(&pond.points, &pond.holes);
+        let outer_len = 8.0 * 80.0;
+        let (p, n, _) = water.along(outer_len + 30.0);
+        assert!(point_in_polygon(&pond.holes[0], p[0] + n[0] * 1.0, p[1] + n[1] * 1.0), "hole normal points into island");
     }
 
     #[test]

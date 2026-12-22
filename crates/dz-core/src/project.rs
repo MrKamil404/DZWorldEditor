@@ -732,7 +732,8 @@ mod tests {
             mk(5, GeneratorKind::Coast(Default::default())),
             GeneratorInstance { sat_modifier: Some(9), ..mk(6, GeneratorKind::Biomes(Default::default())) },
             mk(7, GeneratorKind::Landform(Box::new(crate::landform::LandformGen { guide_layer: "Ridges".into(), climate_from: Some(6), paint: Some(crate::landform::UpliftPaint::new(64)), ..Default::default() }))),
-            GeneratorInstance { ponds: vec![crate::ponds::KeptPond { points: vec![[0.0, 0.0], [9.0, 0.0], [9.0, 9.0]], style: crate::ponds::PondStyle::default() }], ..mk(8, GeneratorKind::Dam(crate::dams::DamGen { freeboard: 2.0, ..Default::default() })) },
+            GeneratorInstance { ponds: vec![crate::ponds::KeptPond { points: vec![[0.0, 0.0], [9.0, 0.0], [9.0, 9.0]], holes: Vec::new(), style: crate::ponds::PondStyle::default() }], ..mk(8, GeneratorKind::Dam(crate::dams::DamGen { freeboard: 2.0, ..Default::default() })) },
+            GeneratorInstance { ponds: vec![crate::ponds::KeptPond { points: vec![[0.0, 0.0], [5.0, 0.0], [5.0, 5.0]], holes: Vec::new(), style: crate::ponds::PondStyle::SakhalIce }], ..mk(9, GeneratorKind::Lakes(crate::lakes::LakeGen { fill: 0.7, ..Default::default() })) },
         ];
         let ids = |g: &[GeneratorInstance]| g.iter().map(|g| g.id).collect::<Vec<_>>();
         save(&w, d.path(), SaveParts::ALL).unwrap();
@@ -744,6 +745,7 @@ mod tests {
             assert!(!file[list].to_string().contains("Biomes"), "{list} is read by 0.9.0");
             assert!(!file[list].to_string().contains("Landform"), "{list} is read by 0.9.0");
             assert!(!file[list].to_string().contains("Dam"), "{list} is read by 0.9.2");
+            assert!(!file[list].to_string().contains("Lakes"), "{list} is read by 0.9.3");
             assert!(!file[list].to_string().contains("sat_modifier"));
         }
         // 0.6.1 puts its two lists together in the order the generators were in.
@@ -752,7 +754,9 @@ mod tests {
         let extra: Vec<(usize, GeneratorInstance)> = serde_json::from_value(list("extra_generators")).unwrap();
         assert_eq!(ids(&crate::apart::join(classic, extra)), vec![1, 3, 5]);
         let back = load(d.path()).unwrap().generators;
-        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        let GeneratorKind::Lakes(lakes) = &back[8].kind else { panic!("kind changed") };
+        assert!(lakes.fill == 0.7 && back[8].ponds == w.generators[8].ponds);
         let GeneratorKind::Dam(dam) = &back[7].kind else { panic!("kind changed") };
         assert!(dam.freeboard == 2.0 && back[7].ponds == w.generators[7].ponds);
         let (GeneratorKind::Biomes(a), GeneratorKind::Biomes(b)) = (&back[5].kind, &w.generators[5].kind) else { panic!("kind changed") };
@@ -764,7 +768,7 @@ mod tests {
         let mut file = read();
         file["newer_generators"][0][1]["kind"] = serde_json::json!({ "FromTheFuture": {} });
         std::fs::write(d.path().join(PROJECT_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
-        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8, 9]);
     }
 
     #[test]

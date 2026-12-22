@@ -384,3 +384,26 @@ fn map_edges_have_no_cliff_or_trench_from_frozen_outlets() {
         );
     }
 }
+
+#[test]
+fn keep_lakes_leaves_the_large_deep_hollows_and_fills_the_rest() {
+    // A slope with a large bowl 20 m deep and a small one 6 m deep.
+    let mut h = ground();
+    for j in 0..256 {
+        for i in 0..256 {
+            let (x, z) = (i as f32 * 8.0, j as f32 * 8.0);
+            let bowl = |c: [f32; 2], r: f32, d: f32| { let k = ((x - c[0]).hypot(z - c[1]) / r).min(1.0); d * (1.0 - k * k) };
+            let v = h.data[j * 256 + i] - bowl([1000.0, 1200.0], 150.0, 20.0) - bowl([600.0, 1600.0], 30.0, 6.0);
+            h.set(i, j, v);
+        }
+    }
+    let filled = crate::analysis::drained_to(&h, 0.0, None);
+    let r = RiverStep { keep_lakes: true, lake_ha: 2.0, lake_depth: 3.0, ..Default::default() };
+    let kept = kept_hollows(&h, &filled, &r);
+    let at = |x: f32, z: f32| kept[(z / 8.0) as usize * 256 + (x / 8.0) as usize];
+    assert!(at(1000.0, 1200.0), "the large bowl stays for a lake");
+    assert!(!at(600.0, 1600.0), "the small one is filled");
+    assert!(!at(1000.0, 400.0), "the slope is no hollow");
+    // Without it, nothing is kept and older projects keep their land.
+    assert!(!RiverStep::default().keep_lakes);
+}
