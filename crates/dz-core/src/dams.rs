@@ -470,7 +470,81 @@ pub fn reservoir(h: &Heightmap, line: &[[f32; 2]], g: &DamGen) -> Result<Reservo
             queue.push_back((a, b));
         }
     }
-    let ring = crate::ponds::outline(&wet, cols, rows, cell).ok_or(DamError::AboveWater)?;
+    // Extend the drawn water up to the dam axis on the reservoir side (so no dry strip shows
+    // against the wall) and one cell under the natural shore (so the mesh always tucks cleanly
+    // into beaches without gaps or jagged step cutouts).
+    let water_side = |x: f32, z: f32| {
+        let mut best_d2 = f32::MAX;
+        let mut best_dot = 0.0f32;
+        for seg in line.windows(2) {
+            let (dx, dz) = (seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]);
+            let len2 = (dx * dx + dz * dz).max(1e-6);
+            let t = (((x - seg[0][0]) * dx + (z - seg[0][1]) * dz) / len2).clamp(0.0, 1.0);
+            let (qx, qz) = (seg[0][0] + dx * t, seg[0][1] + dz * t);
+            let d2 = (x - qx) * (x - qx) + (z - qz) * (z - qz);
+            if d2 < best_d2 {
+                best_d2 = d2;
+                let n = [dz, -dx];
+                let orient = if n[0] * r[0] + n[1] * r[1] >= 0.0 { 1.0 } else { -1.0 };
+                best_dot = ((x - qx) * n[0] + (z - qz) * n[1]) * orient * s;
+            }
+        }
+        best_dot >= 0.0
+    };
+    let mut drawn = wet.clone();
+    // 1. Fill the flooded strip held back by `near_wall`, up to the dam line.
+    let fill_passes = ((wall / cell).ceil() as usize).clamp(1, 8);
+    for _ in 0..fill_passes {
+        let prev = drawn.clone();
+        let mut any = false;
+        for j in 0..rows as i64 {
+            for i in 0..cols as i64 {
+                let k = j as usize * cols + i as usize;
+                if prev[k] || h.data[k] >= level || !near_wall(i, j) {
+                    continue;
+                }
+                let (x, z) = (i as f32 * cell, j as f32 * cell);
+                if !water_side(x, z) {
+                    continue;
+                }
+                let touches = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(di, dj)| {
+                    let (a, b) = (i + di, j + dj);
+                    inside(a, b) && prev[b as usize * cols + a as usize]
+                });
+                if touches {
+                    drawn[k] = true;
+                    any = true;
+                }
+            }
+        }
+        if !any {
+            break;
+        }
+    }
+    // 2. Tuck one cell into the natural shore and into the dam face (staying off the dry back).
+    let base = drawn.clone();
+    for j in 0..rows as i64 {
+        for i in 0..cols as i64 {
+            let k = j as usize * cols + i as usize;
+            if base[k] {
+                continue;
+            }
+            let touches = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)].iter().any(|&(di, dj)| {
+                let (a, b) = (i + di, j + dj);
+                inside(a, b) && base[b as usize * cols + a as usize]
+            });
+            if !touches {
+                continue;
+            }
+            let (x, z) = (i as f32 * cell, j as f32 * cell);
+            // Keep the water from spilling through the dry back of the dam wall.
+            if near_wall(i, j) && !water_side(x, z) {
+                continue;
+            }
+            drawn[k] = true;
+        }
+    }
+    let ring = crate::ponds::outline(&drawn, cols, rows, cell).ok_or(DamError::AboveWater)?;
     Ok(Reservoir { area: PondArea { points: ring, level }, crest, hectares: count as f32 * cell * cell / 10_000.0 })
 }
 

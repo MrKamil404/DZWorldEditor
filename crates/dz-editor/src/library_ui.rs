@@ -2389,11 +2389,13 @@ fn forest_preset_details(app: &mut App, ui: &mut egui::Ui, name: &str) {
     let p = &mut app.library.forest_presets[index];
     let before = p.clone();
     row(ui, &t("Name"), |ui| {
-        ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(ui.available_width() - 36.0));
-        if let Some(n) = name_button(ui, &p.weights) {
-            // Forest presets are known by their names, so a taken one gets a number.
-            p.name = (1..).map(|i| if i == 1 { n.clone() } else { format!("{n} {i}") }).find(|n| *n == before.name || !taken.contains(n)).unwrap();
-        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(n) = name_button(ui, &p.weights) {
+                // Forest presets are known by their names, so a taken one gets a number.
+                p.name = (1..).map(|i| if i == 1 { n.clone() } else { format!("{n} {i}") }).find(|n| *n == before.name || !taken.contains(n)).unwrap();
+            }
+            ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(ui.available_width()));
+        });
     });
     if p.name.trim().is_empty() || taken.contains(&p.name) { p.name = before.name.clone(); }
     number(ui, t("Per hectare"), &mut p.density_per_ha, 1.0..=1500.0);
@@ -2448,8 +2450,10 @@ fn object_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let Some(p) = app.library.objects.iter_mut().find(|p| p.id == id) else { app.edit_object = None; return };
     let before = p.clone();
     row(ui, &t("Name"), |ui| {
-        ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(ui.available_width() - 36.0));
-        if let Some(n) = name_button(ui, &p.items) { p.name = n; }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(n) = name_button(ui, &p.items) { p.name = n; }
+            ui.add(egui::TextEdit::singleline(&mut p.name).desired_width(ui.available_width()));
+        });
     });
     let mut remove = None;
     let list = ui.vertical(|ui| {
@@ -2490,7 +2494,7 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     cx.biomes = app.library.generators.iter().find(|g| g.id == id).and_then(|g| biomes_ui::panel_context(app, &g.kind, None));
     cx.landform = app.library.generators.iter().find(|g| g.id == id).and_then(|g| landform_ui::panel_context(app, &g.kind, None));
     let Some(g) = app.library.generators.iter_mut().find(|g| g.id == id) else { app.edit_generator = None; return };
-    row(ui, &t("Name"), |ui| { ui.text_edit_singleline(&mut g.name); });
+    row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut g.name).desired_width((ui.available_width() - 6.0).max(40.0))); });
     ui.weak(t(g.kind.type_name()));
     let sample = kind_ui(ui, &mut g.kind, &cx);
     keep_forest_presets(&mut app.library, &mut app.lib_dirty, cx.loaded.take());
@@ -2523,7 +2527,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let selected_route = crate::road_net_ui::selected_road(app);
     let doc = app.doc.as_mut().unwrap();
     let g = &mut doc.world.generators[index];
-    row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut g.name).desired_width(f32::INFINITY)); });
+    row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut g.name).desired_width((ui.available_width() - 6.0).max(40.0))); });
     let mut made = format!("{} · {}", t(g.kind.type_name()), tf("{0} objects", &[&g.objects.len().to_string()]));
     if !g.removed.is_empty() { made = format!("{made} · {}", tf("{0} objects removed", &[&g.removed.len().to_string()])); }
     ui.weak(made);

@@ -493,36 +493,38 @@ fn offset_ring(ring: &[[f32; 2]], margin: f32) -> Vec<[f32; 2]> {
     if n < 3 || margin <= 0.0 {
         return ring.to_vec();
     }
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        let prev = ring[(i + n - 1) % n];
-        let cur = ring[i];
-        let next = ring[(i + 1) % n];
-        let e1 = [cur[0] - prev[0], cur[1] - prev[1]];
-        let e2 = [next[0] - cur[0], next[1] - cur[1]];
-        let l1 = e1[0].hypot(e1[1]).max(1e-5);
-        let l2 = e2[0].hypot(e2[1]).max(1e-5);
-        // Outward right-hand normal for a CCW polygon.
-        let n1 = [e1[1] / l1, -e1[0] / l1];
-        let n2 = [e2[1] / l2, -e2[0] / l2];
-        let bx = n1[0] + n2[0];
-        let bz = n1[1] + n2[1];
-        let bl = bx.hypot(bz);
-        let shift = if bl > 1e-4 {
-            let dir = [bx / bl, bz / bl];
-            let dot = (dir[0] * n1[0] + dir[1] * n1[1]).max(0.5);
-            let scale = (margin / dot).min(margin * 2.0);
-            [dir[0] * scale, dir[1] * scale]
-        } else {
-            [n1[0] * margin, n1[1] * margin]
-        };
-        out.push([cur[0] + shift[0], cur[1] + shift[1]]);
+    for factor in [1.0f32, 0.5, 0.25] {
+        let m = margin * factor;
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let prev = ring[(i + n - 1) % n];
+            let cur = ring[i];
+            let next = ring[(i + 1) % n];
+            let e1 = [cur[0] - prev[0], cur[1] - prev[1]];
+            let e2 = [next[0] - cur[0], next[1] - cur[1]];
+            let l1 = e1[0].hypot(e1[1]).max(1e-5);
+            let l2 = e2[0].hypot(e2[1]).max(1e-5);
+            // Outward right-hand normal for a CCW polygon.
+            let n1 = [e1[1] / l1, -e1[0] / l1];
+            let n2 = [e2[1] / l2, -e2[0] / l2];
+            let bx = n1[0] + n2[0];
+            let bz = n1[1] + n2[1];
+            let bl = bx.hypot(bz);
+            let shift = if bl > 1e-4 {
+                let dir = [bx / bl, bz / bl];
+                let dot = (dir[0] * n1[0] + dir[1] * n1[1]).max(0.5);
+                let scale = (m / dot).min(m * 2.0);
+                [dir[0] * scale, dir[1] * scale]
+            } else {
+                [n1[0] * m, n1[1] * m]
+            };
+            out.push([cur[0] + shift[0], cur[1] + shift[1]]);
+        }
+        if signed_area(&out).abs() > signed_area(ring).abs() * 0.5 && signed_area(&out) * signed_area(ring) > 0.0 && !is_self_intersecting(&out) {
+            return out;
+        }
     }
-    if signed_area(&out).abs() > signed_area(ring).abs() * 0.5 && signed_area(&out) * signed_area(ring) > 0.0 && !is_self_intersecting(&out) {
-        out
-    } else {
-        ring.to_vec()
-    }
+    ring.to_vec()
 }
 
 fn point_in_tri(p: [f32; 2], a: [f32; 2], b: [f32; 2], c: [f32; 2]) -> bool {

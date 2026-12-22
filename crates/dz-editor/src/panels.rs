@@ -3346,6 +3346,7 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
     let mut select_modifier = None;
     let mut toggle_modifier: Option<(u64, bool)> = None;
     let mut move_modifier: Option<(u64, usize)> = None;
+    let mut delete_modifier: Option<u64> = None;
     let mut rename_modifier: Option<(u64, String)> = None;
     let mut rename_route: Option<(usize, String)> = None;
     let mut start_outliner_rename: Option<(crate::app::OutlinerRenameTarget, String)> = None;
@@ -3406,6 +3407,10 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                                 move_modifier = Some((*id, vec_idx - 1));
                                 ui.close_menu();
                             }
+                        }
+                        if ui.button(icons::with(icons::TRASH, &t("Delete"))).clicked() {
+                            delete_modifier = Some(*id);
+                            ui.close_menu();
                         }
                         if team { crate::team_ui::author_menu(app, ui, *id); }
                     });
@@ -3875,6 +3880,9 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         }
+    }
+    if let Some(id) = delete_modifier {
+        crate::deleting::request(app, crate::deleting::Target::Modifier(id));
     }
     if let Some((from, to)) = move_shape_layer {
         if let Some(d) = &mut app.doc {
