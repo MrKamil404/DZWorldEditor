@@ -155,7 +155,8 @@ impl Look {
             for i in 0..cols {
                 let (x, z) = (lo[0] + i as f64 * step, lo[1] + j as f64 * step);
                 out.ids.push(w.mask.sample(x as f32, z as f32, size as f32));
-                if let Some(s) = w.satellite.as_ref().filter(|s| s.width > 0) {
+                // Large projects open before satellite.rgb finishes streaming in, so `data` can be empty.
+                if let Some(s) = w.satellite.as_ref().filter(|s| s.width > 0 && s.height > 0 && s.data.len() >= s.width * s.height * 3) {
                     let px = |v: f64, n: usize| ((v / size * n as f64) as i64).clamp(0, n as i64 - 1) as usize;
                     let k = (px(size - z, s.height) * s.width + px(x, s.width)) * 3;
                     out.sat.push([s.data[k], s.data[k + 1], s.data[k + 2]]);
@@ -1608,6 +1609,15 @@ mod tests {
         assert_eq!(m.property("autocenter").as_deref(), Some("0"));
         // Every material of the table has its file with the models.
         assert!(p.materials.iter().any(|(n, t)| n == "m\\generated_roads\\s_concrete.rvmat" && t.contains("Super")));
+    }
+
+    #[test]
+    fn look_skips_unloaded_satellite() {
+        let mut w = World::new(crate::world::WorldMeta::new("t", 64, 4.0), 0.0);
+        w.satellite = Some(crate::terrain::RgbImage { width: 8192, height: 8192, data: Vec::new() });
+        let look = Look::of(&w, [0.0, 0.0], [16.0, 16.0]);
+        assert!(!look.ids.is_empty());
+        assert!(look.sat.is_empty());
     }
 
     #[test]
