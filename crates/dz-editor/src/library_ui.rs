@@ -1155,6 +1155,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         }
         GeneratorKind::Lakes(g) => {
             ui.weak(t("Finds the hollows of the ground that water cannot run out of and fills them with lakes. Without a shape it works on the whole map."));
+            ui.checkbox(&mut g.from_biomes, t("Water look from biomes")).on_hover_text(t("When a Biomes generator is in the project, each lake takes the water look of the biome at its centre (for example ice in cold biomes). Otherwise the style below is used."));
             row(ui, &t("Water style"), |ui| {
                 egui::ComboBox::from_id_salt("lakes_style").selected_text(t(g.style.name())).show_ui(ui, |ui| {
                     for s in dz_core::ponds::PondStyle::ALL {
@@ -3386,6 +3387,12 @@ pub fn run_generator(app: &mut App, id: u64) {
             let locked = app.ground_locked();
             let shore = g.shore.resolved(&presets);
             let style = g.style;
+            let biome_src: Option<(dz_core::biomes::BiomeGen, Vec<(usize, MapShape)>)> = g.from_biomes.then(|| {
+                world.generators.iter().find_map(|o| match &o.kind {
+                    GeneratorKind::Biomes(b) => Some(((**b).clone(), dz_core::biomes::map::chosen_shapes(world, b))),
+                    _ => None,
+                })
+            }).flatten();
             let (area, _) = area_bounds(&polygons, world.meta.size_m());
             let roads: Vec<Vec<[f32; 2]>> = world.road_lines().into_iter().map(|r| r.line).collect();
             let sea = world.meta.sea_level;
@@ -3397,9 +3404,17 @@ pub fn run_generator(app: &mut App, id: u64) {
                 if lakes.is_empty() {
                     anyhow::bail!("{}", t("No hollow here holds a lake: they are too small, too shallow or too large, at the sea, or roads run through them."));
                 }
-                let made = dz_core::lakes::run(&mut lite, Some(&root), lakes, &g, &shore, !locked)?;
-                let rings: Vec<&[[f32; 2]]> = made.lakes.iter().map(|l| l.points.as_slice()).collect();
-                let satellite = paint_water_satellite(&mut lite, &root, satellite, made.mask.as_deref(), &rings, style, &shore, job);
+                let styles = dz_core::lakes::styles_from_biomes(
+                    &lite,
+                    biome_src.as_ref().map(|(b, _)| b),
+                    biome_src.as_ref().map_or(&[][..], |(_, c)| c.as_slice()),
+                    &lakes,
+                    style,
+                    job,
+                );
+                let made = dz_core::lakes::run_styled(&mut lite, Some(&root), lakes, &styles, &shore, !locked)?;
+                let rings: Vec<(&[[f32; 2]], dz_core::ponds::PondStyle)> = made.lakes.iter().enumerate().map(|(i, l)| (l.points.as_slice(), styles[i])).collect();
+                let satellite = paint_water_satellite_styled(&mut lite, &root, satellite, made.mask.as_deref(), &rings, &shore, job);
                 job.check()?;
                 let models = model_list(&lite);
                 Ok(Box::new(move |a: &mut App| {
@@ -3411,7 +3426,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                     a.info(tf("{0} lakes over {1} ha; {2} objects under them taken away", &[&made.lakes.len().to_string(), &format!("{ha:.1}"), &gone.to_string()]));
                     if let Some(mask) = made.mask { store_mask(a, id, &name, mask); }
                     if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) {
-                        g.ponds = made.lakes.iter().map(|l| dz_core::ponds::KeptPond { points: l.points.clone(), holes: l.holes.clone(), style }).collect();
+                        g.ponds = made.lakes.iter().enumerate().map(|(i, l)| dz_core::ponds::KeptPond { points: l.points.clone(), holes: l.holes.clone(), style: styles[i] }).collect();
                     }
                     if let Some(d) = &a.doc {
                         let _ = dz_core::ponds::sync_folder(&d.world, &a.settings.tools.work_drive);
@@ -4152,6 +4167,12 @@ fn water_satellite(app: &App, world: &World, paints: bool) -> WaterSatellite {
 /// beds and shores), in the background job of a generator.
 #[allow(clippy::too_many_arguments)]
 fn paint_water_satellite(lite: &mut World, root: &std::path::Path, sat: WaterSatellite, mask: Option<&[u8]>, lakes: &[&[[f32; 2]]], style: dz_core::ponds::PondStyle, shore: &dz_core::pond_shore::PondShore, job: &dz_core::Job) -> Option<(std::collections::HashMap<dz_core::satmod::Key, dz_core::satmod::Tile>, (usize, usize))> {
+    let styled: Vec<(&[[f32; 2]], dz_core::ponds::PondStyle)> = lakes.iter().map(|l| (*l, style)).collect();
+    paint_water_satellite_styled(lite, root, sat, mask, &styled, shore, job)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_water_satellite_styled(lite: &mut World, root: &std::path::Path, sat: WaterSatellite, mask: Option<&[u8]>, lakes: &[(&[[f32; 2]], dz_core::ponds::PondStyle)], shore: &dz_core::pond_shore::PondShore, job: &dz_core::Job) -> Option<(std::collections::HashMap<dz_core::satmod::Key, dz_core::satmod::Tile>, (usize, usize))> {
     let (((width, height), colours, settings), mask) = (sat?, mask?);
     job.stage("Painting the satellite");
     lite.mask.data.clear();
@@ -4159,7 +4180,7 @@ fn paint_water_satellite(lite: &mut World, root: &std::path::Path, sat: WaterSat
     let mpp = lite.meta.size_m() / width as f32;
     let (looks, missing) = dz_core::satgen::read_looks(root, &lite.layers, &colours, &settings, mpp);
     if missing > 0 { job.log(dz_core::satgen::missing_pieces(missing)); }
-    Some((dz_core::ponds::satellite(lite, lakes, style, shore, &settings, &looks, width, height, job), (width, height)))
+    Some((dz_core::ponds::satellite_styled(lite, lakes, shore, &settings, &looks, width, height, job), (width, height)))
 }
 
 /// Keeps the satellite tiles of generator `id` (or takes away those of an earlier run).

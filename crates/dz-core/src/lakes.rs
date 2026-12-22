@@ -15,8 +15,8 @@
 //! * The water, bed, shore, stones and reeds are those of a lake of the Pond generator (the same
 //!   models, packed by Build in `generated_ponds`). The lakes are kept on the generator
 //!   (`GeneratorInstance::ponds`), so Biomes keeps its trees out of them and paints their shores,
-//!   and their models are made again when missing. Islands stay under the water mesh: the ground
-//!   rises above the water there, so they show as islands, but Biomes keeps them bare.
+//!   and their models are made again when missing. Islands inside a lake become holes in the water
+//!   mesh, so trees and rocks stay on them.
 //! * The realistic terrain generator fills every hollow unless told to keep lakes, so on its
 //!   land there is nothing to find without that.
 
@@ -33,6 +33,9 @@ use serde::{Deserialize, Serialize};
 pub struct LakeGen {
     /// The look of the water.
     pub style: PondStyle,
+    /// When true and the project has a Biomes generator, each lake takes the water look of the
+    /// biome at its centre (e.g. ice lakes in cold biomes); otherwise [`Self::style`] is used.
+    pub from_biomes: bool,
     /// The smallest lake, in hectares.
     pub min_ha: f32,
     /// The largest hollow filled, in hectares.
@@ -53,7 +56,7 @@ pub struct LakeGen {
 
 impl Default for LakeGen {
     fn default() -> Self {
-        Self { style: PondStyle::default(), min_ha: 0.2, max_ha: 300.0, min_depth: 1.0, fill: 0.9, offset: 0.0, most: 100, road_gap: 6.0, shore: PondShore::default() }
+        Self { style: PondStyle::default(), from_biomes: false, min_ha: 0.2, max_ha: 300.0, min_depth: 1.0, fill: 0.9, offset: 0.0, most: 100, road_gap: 6.0, shore: PondShore::default() }
     }
 }
 
@@ -216,19 +219,54 @@ pub fn shape(lake: &Lake) -> crate::shapes::MapShape {
     crate::shapes::MapShape { holes: lake.holes.clone(), heights: Vec::new(), spline: None, kind: crate::shapes::ShapeKind::Polygon, points: lake.points.clone(), attributes: Vec::new() }
 }
 
+/// Picks a [`PondStyle`] for each lake from the biome at its centre when a `biome_gen` is given,
+/// falling back to `fallback` otherwise.
+pub fn styles_from_biomes(
+    w: &crate::world::World,
+    biome_gen: Option<&crate::biomes::BiomeGen>,
+    chosen: &[(usize, crate::shapes::MapShape)],
+    lakes: &[Lake],
+    fallback: PondStyle,
+    job: &crate::Job,
+) -> Vec<PondStyle> {
+    let Some(bg) = biome_gen else {
+        return vec![fallback; lakes.len()];
+    };
+    let Ok(map) = crate::biomes::map::BiomeMap::build(w, bg, &crate::analysis::Landmarks::default(), None, chosen, job) else {
+        return vec![fallback; lakes.len()];
+    };
+    lakes
+        .iter()
+        .map(|l| {
+            let n = l.points.len().max(1) as f32;
+            let c = l.points.iter().fold([0.0f32; 2], |a, p| [a[0] + p[0] / n, a[1] + p[1] / n]);
+            map.at(c[0], c[1]).map_or(fallback, |b| crate::biomes::ponds::style_for(bg, b))
+        })
+        .collect()
+}
+
 /// Makes the water of `lakes` as lakes of the Pond generator, written under `root`, with their
 /// beds and shores (`shore` is `g.shore` with its presets resolved). `ground` says whether the
 /// mask may change (a map of the game keeps its own).
 pub fn run(w: &mut crate::world::World, root: Option<&std::path::Path>, lakes: Vec<Lake>, g: &LakeGen, shore: &PondShore, ground: bool) -> Result<Made> {
+    let styles = vec![g.style; lakes.len()];
+    run_styled(w, root, lakes, &styles, shore, ground)
+}
+
+/// Same as [`run`], giving each lake its own [`PondStyle`] (e.g. from the biome at its centre).
+pub fn run_styled(w: &mut crate::world::World, root: Option<&std::path::Path>, lakes: Vec<Lake>, styles: &[PondStyle], shore: &PondShore, ground: bool) -> Result<Made> {
     let shapes: Vec<crate::shapes::MapShape> = lakes.iter().map(shape).collect();
     let levels: Vec<f32> = lakes.iter().map(|l| l.level).collect();
     let mut objects = Vec::new();
-    for (rel, mut obj) in crate::ponds::generate(&w.meta.map_id, root, &shapes, &levels, g.style)? {
-        obj.model = w.objects.intern(&crate::objects::ObjectStore::normalize_path(&rel));
-        objects.push(obj);
+    for (i, sh) in shapes.iter().enumerate() {
+        let style = styles.get(i).copied().unwrap_or_default();
+        for (rel, mut obj) in crate::ponds::generate(&w.meta.map_id, root, std::slice::from_ref(sh), &levels[i..=i], style)? {
+            obj.model = w.objects.intern(&crate::objects::ObjectStore::normalize_path(&rel));
+            objects.push(obj);
+        }
     }
     let shore = PondShore { paint: shore.paint && ground, ..shore.clone() };
-    let ponds: Vec<(&crate::shapes::MapShape, PondStyle)> = shapes.iter().map(|s| (s, g.style)).collect();
+    let ponds: Vec<(&crate::shapes::MapShape, PondStyle)> = shapes.iter().enumerate().map(|(i, s)| (s, styles.get(i).copied().unwrap_or_default())).collect();
     let (mask, stones) = crate::pond_shore::make(w, &ponds, &shore)?;
     objects.extend(stones);
     Ok(Made { objects, mask: ground.then_some(mask), lakes })
@@ -336,6 +374,24 @@ mod tests {
         assert_eq!(lakes.len(), 1);
         assert_eq!(lakes[0].holes.len(), 1, "island inside the lake should become a hole");
         assert!(crate::shapes::point_in_polygon(&lakes[0].holes[0], 200.0, 200.0));
+    }
+
+    #[test]
+    fn water_style_follows_biome_when_requested() {
+        let mut w = crate::world::World::new(crate::world::WorldMeta::new("laketest", 200, 2.0), 0.0);
+        w.base = ground(&[([200.0, 200.0], 60.0, 8.0)]);
+        w.recompose(None);
+        let lakes = find(&w.base, 0.0, &LakeGen { fill: 1.0, ..Default::default() }, &everywhere, &[], &crate::Job::default());
+        assert_eq!(lakes.len(), 1);
+        let mut arctic = crate::biomes::Biome::default();
+        arctic.name = "Arctic".into();
+        arctic.pond_style = Some(PondStyle::SakhalIce);
+        let bg = crate::biomes::BiomeGen::only(arctic);
+        let styles = styles_from_biomes(&w, Some(&bg), &[], &lakes, PondStyle::ChernarusLake, &crate::Job::default());
+        assert_eq!(styles, vec![PondStyle::SakhalIce]);
+        // Without a Biomes generator, the fallback style is kept.
+        let fallback = styles_from_biomes(&w, None, &[], &lakes, PondStyle::LivoniaClear, &crate::Job::default());
+        assert_eq!(fallback, vec![PondStyle::LivoniaClear]);
     }
 
     #[test]

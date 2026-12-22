@@ -331,8 +331,13 @@ Some generators with their settings in the Details, as they stand on a real map:
   shore in the mask, stones and reeds along the water, water on the satellite image, and trees or
   rocks under the water taken off the map. Drop it on the map for the whole map, or on a polygon.
   Set **Smallest lake ha**, **Largest hollow ha**, **Least depth m**, **Fill** (how close the
-  water stands to where it would spill over), **Height offset m**, **Most lakes** and
-  **Distance from roads m**. Hollows at the sea or held only by the edge of the map are left out.
+  water stands to where it would spill over), **Height offset m**, **Most lakes**,
+  **Distance from roads m** and **Water look from biomes** (takes each lake's water look from the
+  biome at its centre when a **Biomes** generator is present). Hollows at the sea or held only by
+  the edge of the map are left out; islands inside a lake become holes in the water mesh. Large
+  lakes and dam reservoirs are split into seamless 100 m water tiles so they stay visible when
+  their centre is out of view. When a **Lakes in hollows** generator is selected, the viewport
+  previews the outlines of the hollows it will fill.
   Rivers run into the lakes and start again where they leave; **Biomes** keeps trees out of them
   and paints their bed, shore and water. **Realistic terrain** fills every hollow unless **Keep
   lakes** is ticked on its river erosion step.
