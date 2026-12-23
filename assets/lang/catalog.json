@@ -23685,5 +23685,20 @@
   "de": "Gerades Ende",
   "pl": "Proste zakończenie",
   "ru": "Прямой край"
+ },
+ "Wetlands": {
+  "de": "Feuchtgebiete",
+  "pl": "Tereny podmokłe",
+  "ru": "Болотистые участки"
+ },
+ "Share of flat, low ground in this biome covered by shallow marsh pools using vanilla pond_50x50.p3d: 0 none, 0.35 about a third.": {
+  "de": "Anteil des flachen, niedrigen Geländes in diesem Biom, der mit flachen Sumpflachen aus dem Standardmodell pond_50x50.p3d bedeckt ist: 0 keine, 0.35 etwa ein Drittel.",
+  "pl": "Część płaskiego, niskiego terenu w tym biomie pokryta płytkimi rozlewiskami z waniliowego modelu pond_50x50.p3d: 0 brak, 0.35 około jednej trzeciej.",
+  "ru": "Доля ровной низкой местности в этом биоме, покрытая мелкими болотистыми лужами из стандартной модели pond_50x50.p3d: 0 нет, 0.35 около трети."
+ },
+ "{0} wetland patches (pond_50x50)": {
+  "de": "{0} Feuchtgebietsflächen (pond_50x50)",
+  "pl": "{0} obszarów podmokłych (pond_50x50)",
+  "ru": "{0} болотистых участков (pond_50x50)"
  }
 }

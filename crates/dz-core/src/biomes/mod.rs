@@ -28,6 +28,7 @@ mod built_in;
 pub mod map;
 pub mod ponds;
 pub mod run;
+pub mod wetlands;
 
 /// Attribute of a polygon naming the biome inside it.
 pub const SHAPE_ATTRIBUTE: &str = "Biome";
@@ -157,6 +158,10 @@ pub struct Biome {
     /// `None` is 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub streams: Option<f32>,
+    /// Share of flat, low ground covered by shallow wetlands using vanilla `pond_50x50.p3d`,
+    /// 0 (none) to 1. `None` is 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wetlands: Option<f32>,
     /// Beach object style for this biome when the generator is set to `BeachStyle::ByBiome`.
     #[serde(default, skip_serializing_if = "BeachStyle::is_default")]
     pub beach_style: BeachStyle,
@@ -500,6 +505,9 @@ pub struct BiomeGen {
     #[serde(default)]
     pub streams: bool,
     pub river: crate::library::RiverGen,
+    /// Shallow marshy wetlands using vanilla `pond_50x50.p3d` in biomes that configure `wetlands`.
+    #[serde(default = "default_true")]
+    pub wetlands: bool,
     /// Sea coast and beaches, and how far from the sea trees and bushes stay.
     #[serde(default)]
     pub beach: BeachSettings,
@@ -552,6 +560,7 @@ impl Default for BiomeGen {
             water: true,
             ponds: ponds::PondSettings::default(),
             streams: true,
+            wetlands: true,
             river: crate::library::RiverGen {
                 width: 30.0,
                 depth: 1.0,

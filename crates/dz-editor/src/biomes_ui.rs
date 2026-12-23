@@ -137,6 +137,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
         ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.satellite, t("Satellite image")));
         ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.water, t("Ponds and lakes")));
         ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.streams, t("Streams and rivers")));
+        ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.wetlands, t("Wetlands")));
         if p.locked { ui.weak(t("A map of the game keeps its ground and satellite, so only the forests and rocks are made.")); }
     });
     group(ui, "biome_list", t("Biomes"), true, |ui| list(ui, g, cx, p));
@@ -360,6 +361,10 @@ fn biome_fields(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext
     let mut amount = b.streams.unwrap_or(1.0);
     if hinted(ui, t("Streams and rivers"), &mut amount, 0.0..=3.0, t("How wide against the width set in the generator: 0 none, 2 twice as wide.")) {
         b.streams = Some(amount);
+    }
+    let mut wet = b.wetlands.unwrap_or(0.0);
+    if hinted(ui, t("Wetlands"), &mut wet, 0.0..=1.0, t("Share of flat, low ground in this biome covered by shallow marsh pools using vanilla pond_50x50.p3d: 0 none, 0.35 about a third.")) {
+        b.wetlands = (wet > 0.0).then_some(wet);
     }
     row(ui, &t("Water of the ponds"), |ui| {
         let usual = t("By the satellite style");
@@ -1006,6 +1011,7 @@ fn finish(app: &mut App, id: u64, made: Made) {
     // What was made can be seen now.
     app.biomes.show = false;
     app.info(tf("{0}: {1} trees and bushes, {2} rocks and stones, {3} ponds and lakes, {4} streams and rivers", &[&label, &grouped(out.plants), &grouped(out.rocks), &grouped(ponds), &grouped(streams)]));
+    if out.wetlands > 0 { app.info(tf("{0} wetland patches (pond_50x50)", &[&grouped(out.wetlands)])); }
     if let Some(k) = out.thinned { app.warn(tf("The forests are {0}% as dense as their settings say, to stay under the most one generator can plant", &[&format!("{:.0}", k * 100.0)])); }
     if out.missing_textures > 0 { app.warn(crate::satellite::missing_textures(out.missing_textures)); }
     if !out.missing_models.is_empty() {

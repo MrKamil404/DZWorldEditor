@@ -87,6 +87,8 @@ pub struct Output {
     /// The ponds and lakes, whose water models are among `objects`, and the terrain modifier
     /// that digs their basins.
     pub ponds: Vec<MapShape>,
+    /// Vanilla `pond_50x50.p3d` wetland patches placed inside biomes that configure `wetlands`.
+    pub wetlands: usize,
     /// The same ponds with the look of their water, to keep with the generator.
     pub kept_ponds: Vec<crate::ponds::KeptPond>,
     pub pond_modifier: Option<crate::world::TerrainModifier>,
@@ -476,6 +478,15 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         Vec::new()
     };
     job.check()?;
+    // Shallow marshy wetlands using vanilla `pond_50x50.p3d` (no custom generated water meshes).
+    let wetlands = if g.wetlands && ground {
+        job.stage("Finding places for wetlands");
+        let wl_river_guard = crate::rivers::Footprint::new(&rivers, w.meta.size_m(), 4.0);
+        super::wetlands::place(w, g, &map, &maps, &pond_keep_out, &ponds, &wl_river_guard, bounds)
+    } else {
+        Vec::new()
+    };
+    job.check()?;
     // The ponds and the water of the dams: what the land keeps clear of and paints round.
     let mut waters: Vec<super::ponds::Pond> = ponds.iter().map(|p| super::ponds::Pond { shape: p.shape.clone(), style: p.style, biome: p.biome }).collect();
     if ground {
@@ -497,7 +508,8 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             !blocked[at(z) * side + at(x)]
         };
         let in_river = &in_river;
-        let free = move |o: &Obj| open(o.x, o.z) && !super::ponds::in_any(waters, o.x, o.z, 2.0) && !in_river.contains(o.x, o.z);
+        let wetlands_ref = &wetlands;
+        let free = move |o: &Obj| open(o.x, o.z) && !super::ponds::in_any(waters, o.x, o.z, 2.0) && !super::wetlands::in_any(wetlands_ref, o.x, o.z, 0.5) && !in_river.contains(o.x, o.z);
         let mut rocks = (Vec::new(), Vec::new());
         if g.rocks {
             job.stage("Placing rocks");
@@ -554,6 +566,19 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             out.shore += shore.len();
             out.objects.extend(shore);
         }
+        if !wetlands.is_empty() {
+            job.stage("Reeds and stones around wetlands");
+            let mut shore = crate::pond_shore::objects(w, &super::wetlands::with_styles(&wetlands), &g.ponds.shore, open)?;
+            let near: Vec<[f32; 2]> = out.objects.iter().map(|o| [o.x, o.z]).collect();
+            shore = gen::keep_apart(near.into_iter(), shore, 1.0);
+            shore = gen::keep_apart(input.existing.iter().copied(), shore, g.object_gap);
+            out.shore += shore.len();
+            out.objects.extend(shore);
+            job.stage("Deadwood and bog vegetation in wetlands");
+            let deadwood = super::wetlands::dressing_objects(w, &wetlands, g.seed, open);
+            out.plants += deadwood.len();
+            out.objects.extend(deadwood);
+        }
     }
     job.check()?;
     // After the planting: the floor of a forest goes only where its trees still stand, not
@@ -564,8 +589,9 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         let (own, held) = waters.split_at(ponds.len());
         let mut shores = if g.water && g.ponds.shore.paint { super::ponds::with_styles(own) } else { Vec::new() };
         shores.extend(super::ponds::with_styles(held));
+        shores.extend(super::wetlands::with_styles(&wetlands));
         let streams = if g.river.shore.paint { rivers.as_slice() } else { &[] };
-        let data = paint(w, g, &map, &maps, woods.as_ref().zip(trees.as_ref()), &shores, streams, input.area.is_some(), job);
+        let data = paint(w, g, &map, &maps, woods.as_ref().zip(trees.as_ref()), &shores, streams, &wetlands, input.area.is_some(), job);
         job.check()?;
         out.mask = Some(data);
     }
@@ -584,6 +610,12 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         if g.ponds.dig {
             out.pond_modifier = gen::pond_modifier(&w.base, 0, "", &out.ponds, &super::ponds::pond_gen(&g.ponds, Default::default()));
         }
+    }
+    if !wetlands.is_empty() {
+        job.stage("Placing wetland water");
+        out.objects.extend(super::wetlands::objects(w, &wetlands));
+        out.wetlands = wetlands.len();
+        out.pond_modifier = super::wetlands::merge_modifier(out.pond_modifier.take(), &wetlands);
     }
     if !rivers.is_empty() {
         job.stage("Making the water of the streams");
@@ -634,6 +666,9 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         }
         if let Some(tiles) = out.satellite.as_mut() {
             super::ponds::paint_water(tiles, &waters, g, s.width, s.height, w.meta.size_m());
+            if !wetlands.is_empty() {
+                super::wetlands::paint_satellite(tiles, &wetlands, g, s.width, s.height, w.meta.size_m());
+            }
         }
         job.check()?;
     }
@@ -869,7 +904,7 @@ fn river_waters(rivers: &[crate::rivers::Course]) -> Vec<(crate::pond_shore::Wat
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods: Option<(&Woods, &NearPlants)>, shores: &[(&MapShape, crate::ponds::PondStyle)], rivers: &[crate::rivers::Course], shapes: bool, job: &Job) -> Vec<u8> {
+fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods: Option<(&Woods, &NearPlants)>, shores: &[(&MapShape, crate::ponds::PondStyle)], rivers: &[crate::rivers::Course], wetlands: &[super::wetlands::Wetland], shapes: bool, job: &Job) -> Vec<u8> {
     let sea = w.meta.sea_level;
     let size = w.meta.size_m();
     let seed = g.seed as u64;
@@ -930,6 +965,7 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
         let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         job.set_progress(n as f32 / mh as f32);
     });
+    let moss_layer = super::wetlands::paint_moss_rim(w, &mut data, wetlands, g.seed);
     crate::pond_shore::paint(w, &mut data, shores, &g.ponds.shore, |_, _| false);
     let waters = river_waters(rivers);
     crate::pond_shore::paint_waters(w, &mut data, &waters, &g.river.shore, |_, _| false);
@@ -947,6 +983,9 @@ fn paint(w: &mut World, g: &BiomeGen, map: &BiomeMap, maps: &TerrainMaps, woods:
     first.sort();
     first.dedup();
     protected.extend(river_banks);
+    if let Some(m) = moss_layer {
+        protected.push(m);
+    }
     protected.sort();
     protected.dedup();
     let mut second: Vec<u8> = rules.iter().filter_map(|r| r.first()).map(|r| r.layer as u8).collect();
@@ -1729,7 +1768,7 @@ mod tests {
     /// in the shape the ground gives.
     #[test]
     fn ponds_from_hollows_fill_the_hollows_of_the_ground() {
-        let mut g = BiomeGen { satellite: false, rocks: false, ..BiomeGen::only(entry("Swamp", 1.0).biome) };
+        let mut g = BiomeGen { satellite: false, rocks: false, wetlands: false, ..BiomeGen::only(entry("Swamp", 1.0).biome) };
         g.ponds.per_km2 = 2.0;
         g.ponds.from_hollows = 1.0;
         let mut w = world(&g);
@@ -1768,7 +1807,7 @@ mod tests {
     /// water model each, a basin dug under them and no plant in them.
     #[test]
     fn ponds_lie_on_flat_land_with_their_water_and_nothing_grows_in_them() {
-        let mut g = BiomeGen { satellite: false, rocks: false, ..BiomeGen::only(entry("Swamp", 1.0).biome) };
+        let mut g = BiomeGen { satellite: false, rocks: false, wetlands: false, ..BiomeGen::only(entry("Swamp", 1.0).biome) };
         g.ponds.per_km2 = 8.0;
         let mut w = world(&g);
         let road = vec![[1100.0, 1500.0], [2048.0, 1500.0]];
