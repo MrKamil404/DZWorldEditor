@@ -38,7 +38,7 @@ pub mod structure;
 mod timber;
 mod truss;
 pub mod tunnel;
-mod tunnel_detail;
+pub(crate) mod tunnel_detail;
 
 use structure::Ground;
 use forest_core::mlod::{Lod, Model, LOD_GEOMETRY, LOD_MEMORY, LOD_ROADWAY, POINT_ON_SURFACE};
@@ -2122,7 +2122,7 @@ fn lift_piece_over_holes(p: &mut Piece, ground: &Ground, holes: &crate::holes::H
 /// Triangles of a simple anticlockwise polygon, all anticlockwise, by cutting off ears. A
 /// junction is not seen whole from its middle where a road leaves at a sharp angle, so a fan
 /// from the middle would fold over itself there.
-fn triangulate(poly: &[P]) -> Vec<[u32; 3]> {
+pub(crate) fn triangulate(poly: &[P]) -> Vec<[u32; 3]> {
     let mut left: Vec<usize> = (0..poly.len()).collect();
     // Points on a straight line between their neighbours make empty triangles.
     left.retain(|&i| {

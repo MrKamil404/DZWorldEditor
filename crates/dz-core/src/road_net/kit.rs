@@ -1198,7 +1198,24 @@ pub fn underground(
         }
     }
     if let Some(cap) = kit.parts.get("end") {
-        let cap_z0 = cap.visual().and_then(|v| v.points.iter().map(|p| p.0[2]).min_by(|a, b| a.total_cmp(b))).unwrap_or(0.0);
+        // Prefer LB/PB memory points as the seam when present; otherwise keep Z=0 anchored when
+        // geometry spans both sides of Z=0 (e.g. rubble extending inward from a Z=0 bulkhead).
+        let cap_z0 = ends(cap).map(|e| e.start[2]).unwrap_or_else(|| {
+            let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+            if let Some(vis) = cap.visual() {
+                for p in &vis.points {
+                    lo = lo.min(p.0[2]);
+                    hi = hi.max(p.0[2]);
+                }
+            }
+            if lo <= hi && lo < -0.05 && hi > 0.05 {
+                0.0
+            } else if lo <= hi {
+                lo
+            } else {
+                0.0
+            }
+        });
         if !open_start {
             if let Some(p) = placed(cap, &|v| at(-(v[2] - cap_z0) as f64, v[0] as f64, v[1] as f64 - level), kit, &tag, &l) {
                 out.push(p);

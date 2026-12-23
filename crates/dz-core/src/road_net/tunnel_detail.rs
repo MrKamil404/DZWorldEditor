@@ -16,26 +16,26 @@ use super::tunnel::{grown, Site, Tunnel, LINING, PORTAL};
 use super::{cross, left, sub, P};
 
 /// Shared materials for tunnel walls, portals, cuttings, and interior infrastructure.
-pub(super) struct Skins {
-    pub lining: Skin,
-    pub face: Skin,
-    pub trim: Skin,
-    pub trim_int: Skin,
-    pub dark_base: Skin,
-    pub dark_int: Skin,
-    pub steel: Skin,
-    pub steel_int: Skin,
-    pub rust: Skin,
-    pub rust_int: Skin,
-    pub hazard: Skin,
-    pub hazard_int: Skin,
-    pub emergency: Skin,
-    pub dark_void: Skin,
-    pub lamp: Skin,
+pub(crate) struct Skins {
+    pub(crate) lining: Skin,
+    pub(crate) face: Skin,
+    pub(crate) trim: Skin,
+    pub(crate) trim_int: Skin,
+    pub(crate) dark_base: Skin,
+    pub(crate) dark_int: Skin,
+    pub(crate) steel: Skin,
+    pub(crate) steel_int: Skin,
+    pub(crate) rust: Skin,
+    pub(crate) rust_int: Skin,
+    pub(crate) hazard: Skin,
+    pub(crate) hazard_int: Skin,
+    pub(crate) emergency: Skin,
+    pub(crate) dark_void: Skin,
+    pub(crate) lamp: Skin,
 }
 
 impl Skins {
-    pub(super) fn new(out: &mut Builder, stuff: &'static Material, portal_mat: &'static Material) -> Self {
+    pub(crate) fn new(out: &mut Builder, stuff: &'static Material, portal_mat: &'static Material) -> Self {
         let masonry = matches!(portal_mat.id, "stone" | "stone_rough" | "brick");
         let lining_masonry = matches!(stuff.id, "stone" | "stone_rough" | "brick");
         let trim_mat = if masonry || portal_mat.id == "concrete" {
@@ -158,7 +158,7 @@ impl Skins {
 
 /// Samples the lateral position and inward-pointing 2D unit normal on `inner` at height `y` for
 /// `side` (`+1.0` = left / `+x`, `-1.0` = right / `-x`).
-fn wall_sample(inner: &[P], side: f64, y: f64) -> Option<(f64, P)> {
+pub(crate) fn wall_sample(inner: &[P], side: f64, y: f64) -> Option<(f64, P)> {
     for w in inner.windows(2) {
         let (a, b) = (w[0], w[1]);
         let going_up = side > 0.0 && b[1] > a[1] + 1e-6;
@@ -327,7 +327,7 @@ pub(super) fn cutting(out: &mut Builder, s: &Site, skins: &Skins, from: f64, to:
 
 /// Emits a weathered steel pedestrian guardrail along a curve/range wherever `sample(t)` returns
 /// the base anchor point on the coping top.
-fn guardrail_strip(out: &mut Builder, skin: Skin, from: f64, to: f64, sample: impl Fn(f64) -> Option<V>) {
+pub(crate) fn guardrail_strip(out: &mut Builder, skin: Skin, from: f64, to: f64, sample: impl Fn(f64) -> Option<V>) {
     if to - from < 1.0 {
         return;
     }

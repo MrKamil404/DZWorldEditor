@@ -1103,7 +1103,7 @@ pub(crate) fn obox(
 
 /// Oriented rectangular bar from `a` to `b`, `w` along `width_axis`, `h` perpendicular to both.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn obar(
+pub(crate) fn obar(
     out: &mut Builder,
     t: f64,
     skin: Skin,
@@ -1230,7 +1230,7 @@ pub(super) fn anchor_bolts(out: &mut Builder, t: f64, skin: Skin, center: V, ax:
 /// pins as well as round timber piles and crib logs). When `grain_along_v` is true, UV runs along
 /// the cylinder axis (`v`) and wraps around the circumference (`u`).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn cylinder(
+pub(crate) fn cylinder(
     out: &mut Builder,
     t: f64,
     skin: Skin,
