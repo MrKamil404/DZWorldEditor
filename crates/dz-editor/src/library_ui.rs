@@ -1242,6 +1242,8 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Per hectare"), &mut g.density, 0.5..=200.0);
             number(ui, t("Minimum distance"), &mut g.min_distance, 1.0..=60.0);
             number(ui, t("Sunk into the slope"), &mut g.sink, 0.0..=1.0);
+            number(ui, t("Follow the slope"), &mut g.slope_align, 0.0..=1.0);
+            number(ui, t("Random tilt ±°"), &mut g.random_tilt, 0.0..=30.0);
             layer_pick(ui, "cliff_surface", t("Surface"), &mut g.surface, &cx.layers, &cx.layer_pics);
             objects_ui(ui, &mut g.objects, cx);
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });

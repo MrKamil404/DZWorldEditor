@@ -10296,6 +10296,11 @@
   "pl": "Losowy obrót plam",
   "ru": "Случайный поворот пятен"
  },
+ "Random tilt ±°": {
+  "de": "Zufällige Neigung ±°",
+  "pl": "Losowe pochylenie ±°",
+  "ru": "Случайный наклон ±°"
+ },
  "Random turn in a jam ±°": {
   "de": "Zufällige Drehung im Stau ±°",
   "pl": "Losowy obrót w korku ±°",

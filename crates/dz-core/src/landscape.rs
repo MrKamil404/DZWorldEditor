@@ -205,6 +205,13 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 
 // ---------------------------------------------------------------- cliffs
 
+fn default_cliff_slope_align() -> f32 {
+    0.65
+}
+fn default_cliff_random_tilt() -> f32 {
+    8.0
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct CliffGen {
@@ -216,6 +223,12 @@ pub struct CliffGen {
     pub min_distance: f32,
     /// How deep each rock is sunk into the slope, as a share of its size.
     pub sink: f32,
+    /// How strongly rocks tilt to follow the terrain normal (0 = upright, 1 = flush with slope).
+    #[serde(default = "default_cliff_slope_align")]
+    pub slope_align: f32,
+    /// Random pitch and roll variation in degrees, so neighbouring rocks do not share one angle.
+    #[serde(default = "default_cliff_random_tilt")]
+    pub random_tilt: f32,
     /// Surface painted under the rocks; empty takes a layer named like rock.
     pub surface: String,
     pub seed: u64,
@@ -224,11 +237,54 @@ pub struct CliffGen {
 impl Default for CliffGen {
     fn default() -> Self {
         let rocks = ["rock_monolith1", "rock_monolith2", "rock_monolith3", "rock_wallh1", "rock_wallh2", "rock_wallh3", "rock_spike1", "rock_apart1"].iter().map(|s| (format!("dz\\rocks\\{s}.p3d"), 1.0)).collect();
-        Self { objects: ObjectSet { models: rocks, scale_min: 0.6, scale_max: 1.3, align: false, ..Default::default() }, min_slope: 38.0, density: 12.0, min_distance: 9.0, sink: 0.55, surface: String::new(), seed: 1 }
+        Self { objects: ObjectSet { models: rocks, scale_min: 0.6, scale_max: 1.3, align: false, ..Default::default() }, min_slope: 38.0, density: 12.0, min_distance: 9.0, sink: 0.55, slope_align: default_cliff_slope_align(), random_tilt: default_cliff_random_tilt(), surface: String::new(), seed: 1 }
     }
 }
 
-/// Rocks on the steep slopes, turned to face down the slope and sunk into it.
+/// Measured `(width_x, height_y, depth_z)` in metres of the vanilla DayZ rock models (visual
+/// LOD 0). All of them keep their pivot at the mesh centre (`y ≈ -height_y / 2 .. +height_y / 2`).
+/// Used so cliff placement embeds each rock according to its own size and runs long walls along
+/// the slope contour, matching how Chernarus and Livonia place them.
+fn rock_dims(model_path: &str) -> [f32; 3] {
+    let low = model_path.to_ascii_lowercase();
+    let stem = low.rsplit('\\').next().unwrap_or(&low).trim_end_matches(".p3d");
+    let stem = stem
+        .replace("_bright_", "_")
+        .replace("_sand_", "_")
+        .trim_end_matches("_snow")
+        .trim_end_matches("_int")
+        .to_string();
+    match stem.as_str() {
+        "rock_wallh1" => [25.4, 28.3, 69.8],
+        "rock_wallh2" => [26.2, 28.0, 70.3],
+        "rock_wallh3" => [27.4, 13.4, 12.4],
+        "rock_wallh4" => [13.4, 8.3, 13.3],
+        "rock_wallh5" => [23.7, 12.4, 16.7],
+        "rock_wallh6" => [19.7, 8.9, 15.5],
+        "rock_wallh7_long" => [45.7, 22.9, 18.6],
+        "rock_wallh7_round" => [26.8, 30.3, 18.3],
+        "rock_wallh7_tall" => [31.8, 44.6, 19.2],
+        "rock_wallv" => [43.5, 79.2, 39.1],
+        "rock_monolith1" => [18.5, 19.5, 27.8],
+        "rock_monolith2" => [10.8, 10.1, 14.0],
+        "rock_monolith3" => [9.9, 5.4, 11.0],
+        "rock_monolith4" => [7.9, 5.1, 10.6],
+        "rock_monolith5" => [8.8, 7.3, 16.0],
+        "rock_spike1" => [19.6, 27.0, 22.0],
+        "rock_spike2" => [15.6, 14.0, 15.0],
+        "rock_spike3" => [10.3, 11.4, 11.4],
+        "rock_spike4" => [23.3, 18.3, 19.8],
+        "rock_apart1" => [12.8, 8.1, 13.7],
+        "rock_apart2" => [9.5, 4.9, 8.2],
+        "rock_lava_boulder1" => [20.0, 9.0, 33.0],
+        "rock_lava_boulder2" => [11.5, 7.4, 18.3],
+        "rock_lava_boulder3" => [11.6, 9.2, 12.5],
+        "rock_lava_boulder4" => [11.0, 6.0, 9.9],
+        _ => [12.0, 10.0, 12.0],
+    }
+}
+
+/// Rocks on the steep slopes, oriented along the contour and embedded according to their size.
 pub fn cliff_objects(w: &mut World, g: &CliffGen, area: Option<&PolygonIndex>, bounds: [f32; 4], job: &Job) -> Result<Vec<Obj>> {
     let picker = Picker::new(w, &g.objects)?;
     let mut rng = StdRng::seed_from_u64(g.seed);
@@ -250,24 +306,38 @@ pub fn cliff_objects(w: &mut World, g: &CliffGen, area: Option<&PolygonIndex>, b
                 continue;
             }
             let n = w.height.normal(x, z);
-            // Facing down the slope, give or take a little.
-            let down = n[0].atan2(n[2]).to_degrees() + rng.gen_range(-25.0..25.0);
+            let down = n[0].atan2(n[2]).to_degrees();
             let model = picker.model(&mut rng);
-            let mut o = picker.object(w, &mut rng, model, x, z, Some(down));
-            // Cliff boulders and monoliths are modelled upright (with snow/strata on top): keep
-            // them mostly upright with only a gentle tilt instead of leaning 45° perpendicular to
-            // the slope.
-            if g.objects.align {
-                let (p, r) = slope_angles(&w.height, x, z, o.yaw);
-                o.pitch = (p * 0.2).clamp(-10.0, 10.0);
-                o.roll = (r * 0.2).clamp(-10.0, 10.0);
+            let dims = w.objects.models.get(model as usize).map(|m| rock_dims(&m.path)).unwrap_or([12.0, 10.0, 12.0]);
+            // Run elongated rock walls along the slope contour, matching Chernarus and Livonia:
+            // models longer on Z turn sideways to the fall line; models longer on X face down/up.
+            let yaw = if dims[2] > dims[0] * 1.3 {
+                let side = if rng.gen_bool(0.5) { 90.0 } else { -90.0 };
+                down + side + rng.gen_range(-20.0..20.0)
+            } else if dims[0] > dims[2] * 1.3 {
+                let face = if rng.gen_bool(0.5) { 0.0 } else { 180.0 };
+                down + face + rng.gen_range(-20.0..20.0)
             } else {
-                o.pitch = rng.gen_range(-4.0..4.0);
-                o.roll = rng.gen_range(-4.0..4.0);
-            }
-            // Embed deeper on steeper slopes so the downhill side of wide rocks never floats.
+                down + rng.gen_range(-25.0..25.0)
+            };
+            let mut o = picker.object(w, &mut rng, model, x, z, Some(yaw));
+            // Tilt rocks naturally to follow the terrain normal in 3D, with gentle random variation
+            // so neighbouring rocks do not share one identical angle. If the object set's legacy
+            // `align` toggle is on, force full alignment.
+            let effective_align = if g.objects.align { 1.0 } else { g.slope_align.clamp(0.0, 1.0) };
+            let (sp, sr) = slope_angles(&w.height, x, z, o.yaw);
+            let jt = g.random_tilt.max(0.0);
+            o.pitch = (sp * effective_align + rng.gen_range(-jt..=jt)).clamp(-75.0, 75.0);
+            o.roll = (sr * effective_align + rng.gen_range(-jt..=jt)).clamp(-75.0, 75.0);
+            // In-game rock pivots sit at the mesh centre, so half_h is how far the rock reaches
+            // below its origin. Embed proportionally to its height and slope, needing less extra
+            // downhill embedding when the rock already tilts with the slope.
+            let half_h = dims[1] * 0.5;
+            let narrow_half = dims[0].min(dims[2]) * 0.5;
             let slope_tan = slope.to_radians().tan();
-            o.elevation = -g.sink * (2.5 + slope_tan * 4.5) * o.scale;
+            let remaining_slope = (1.0 - effective_align * 0.7).clamp(0.3, 1.0);
+            let slope_embed = narrow_half * slope_tan * 0.35 * remaining_slope;
+            o.elevation = -(g.sink * 0.85 * half_h + slope_embed).clamp(0.0, half_h * 1.05) * o.scale;
             out.push(o);
         }
     }
@@ -2603,6 +2673,35 @@ mod tests {
         let m = cliff_mask(&w, &g, None);
         assert_eq!(mask_at(&w, &m, 160.0, 128.0), 2);
         assert_eq!(mask_at(&w, &m, 100.0, 128.0), 0);
+    }
+
+    #[test]
+    fn cliff_rocks_embed_by_size_and_run_along_the_slope() {
+        let mut w = world();
+        let make = |name: &str| CliffGen {
+            objects: ObjectSet { models: vec![(format!("dz\\rocks\\{name}.p3d"), 1.0)], scale_min: 1.0, scale_max: 1.0, align: false, ..Default::default() },
+            density: 400.0,
+            min_distance: 6.0,
+            ..Default::default()
+        };
+        let wall1 = cliff_objects(&mut w, &make("rock_wallh1"), None, [0.0, 0.0, 256.0, 256.0], &Job::default()).unwrap();
+        let apart2 = cliff_objects(&mut w, &make("rock_apart2"), None, [0.0, 0.0, 256.0, 256.0], &Job::default()).unwrap();
+        assert!(!wall1.is_empty() && !apart2.is_empty());
+        // Larger wallh1 (28 m tall) must be embedded deeper than apart2 (5 m tall).
+        let avg_elev = |v: &[Obj]| v.iter().map(|o| o.elevation).sum::<f32>() / v.len() as f32;
+        assert!(avg_elev(&wall1) < avg_elev(&apart2) - 4.0, "wall1={} apart2={}", avg_elev(&wall1), avg_elev(&apart2));
+        // On the east-west facing wall, rock_wallh1 (long along Z) turns roughly north-south.
+        for o in &wall1 {
+            let n = w.height.normal(o.x, o.z);
+            let down = n[0].atan2(n[2]).to_degrees();
+            let mut d = (o.yaw - down) % 360.0;
+            if d > 180.0 { d -= 360.0; }
+            if d < -180.0 { d += 360.0; }
+            assert!((d.abs() - 90.0).abs() <= 25.0, "yaw={} down={} diff={d}", o.yaw, down);
+            // Rocks should visibly tilt with the steep slope in 3D instead of staying upright.
+            let tilt = o.pitch.hypot(o.roll);
+            assert!(tilt > 10.0, "expected rock to tilt with the wall, got pitch={} roll={}", o.pitch, o.roll);
+        }
     }
 
     #[test]

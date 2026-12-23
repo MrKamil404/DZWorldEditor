@@ -733,7 +733,7 @@ pub fn slope_angles(h: &Heightmap, x: f32, z: f32, yaw: f32) -> (f32, f32) {
     let (s, c) = yaw.to_radians().sin_cos();
     let forward = n[0] * s + n[2] * c;
     let right = n[0] * c - n[2] * s;
-    ((forward).clamp(-1.0, 1.0).asin().to_degrees(), (-right).clamp(-1.0, 1.0).asin().to_degrees())
+    (forward.atan2(n[1]).to_degrees(), (-right).clamp(-1.0, 1.0).asin().to_degrees())
 }
 
 /// Forest generation through the DayZForests engine, with a whole DayZForests project.
@@ -4501,6 +4501,22 @@ mod tests {
     fn slope_angles_are_zero_on_flat_ground() {
         let h = Heightmap::new(16, 16, 8.0, 5.0);
         assert_eq!(slope_angles(&h, 40.0, 40.0, 30.0), (0.0, 0.0));
+    }
+    #[test]
+    fn slope_angles_match_steep_normal_for_any_yaw() {
+        let mut h = Heightmap::new(16, 16, 4.0, 0.0);
+        for z in 0..16 {
+            for x in 0..16 {
+                h.set(x, z, x as f32 * 4.0); // 45-degree slope
+            }
+        }
+        let n = h.normal(32.0, 32.0);
+        for yaw in [0.0, 35.0, 45.0, 90.0, 137.0, 210.0, 315.0] {
+            let (pitch, roll) = slope_angles(&h, 32.0, 32.0, yaw);
+            let up = crate::objects::rotation(yaw, pitch, roll, 1.0)[1];
+            let err = (up[0] - n[0]).hypot(up[1] - n[1]).hypot(up[2] - n[2]);
+            assert!(err < 1e-4, "yaw={yaw} up={up:?} n={n:?} err={err}");
+        }
     }
     /// Real road parts when P: is mounted.
     #[test]

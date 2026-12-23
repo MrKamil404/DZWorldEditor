@@ -545,6 +545,8 @@ fn rocks(ui: &mut egui::Ui, b: &mut Biome, cx: &KindContext) {
                 number(ui, t("Per hectare"), &mut c.density, 0.5..=200.0);
                 number(ui, t("Minimum distance"), &mut c.min_distance, 1.0..=60.0);
                 number(ui, t("Sunk into the slope"), &mut c.sink, 0.0..=1.0);
+                number(ui, t("Follow the slope"), &mut c.slope_align, 0.0..=1.0);
+                number(ui, t("Random tilt ±°"), &mut c.random_tilt, 0.0..=30.0);
                 objects_ui(ui, &mut c.objects, cx);
             });
         });

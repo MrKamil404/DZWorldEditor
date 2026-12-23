@@ -71,14 +71,30 @@ impl BiomeForest {
     }
 }
 
-fn cliffs(folder: &str, models: &[&str], min_slope: f32, density: f32) -> Option<CliffGen> {
-    Some(CliffGen { objects: ObjectSet { models: models.iter().map(|m| (format!("dz\\{folder}\\{m}.p3d"), 1.0)).collect(), scale_min: 0.6, scale_max: 1.3, align: false, ..Default::default() }, min_slope, density, sink: 0.55, ..Default::default() })
+fn cliffs(folder: &str, models: &[&str], min_slope: f32, density: f32, min_distance: f32) -> Option<CliffGen> {
+    let (slope_align, random_tilt) = match folder {
+        "rocks_bliss" => (0.45, 6.0),
+        "rocks_sakhal" => (0.70, 8.0),
+        _ => (0.65, 8.0),
+    };
+    Some(CliffGen {
+        objects: ObjectSet { models: models.iter().map(|m| (format!("dz\\{folder}\\{m}.p3d"), 1.0)).collect(), scale_min: 0.7, scale_max: 1.25, align: false, ..Default::default() },
+        min_slope,
+        density,
+        min_distance,
+        sink: 0.55,
+        slope_align,
+        random_tilt,
+        ..Default::default()
+    })
 }
 
-/// `density` stones a hectare.
+/// `density` stones a hectare. Stones with moss or snow on top stay upright, matching Livonia
+/// and Sakhal.
 fn stones(folder: &str, models: &[(&str, f32)], density: f32, place: StonePlace) -> BiomeStones {
+    let keep_upright = models.iter().any(|(m, _)| m.contains("_moss") || m.contains("_snow"));
     BiomeStones {
-        rule: ScatterRule { models: models.iter().map(|(m, w)| (format!("dz\\{folder}\\{m}.p3d"), *w)).collect(), density, min_distance: 2.0, max_slope: 45.0, min_height: 0.5, scale_min: 0.7, scale_max: 1.3, align_to_slope: true, ..Default::default() },
+        rule: ScatterRule { models: models.iter().map(|(m, w)| (format!("dz\\{folder}\\{m}.p3d"), *w)).collect(), density, min_distance: 4.0, max_slope: 30.0, min_height: 0.5, scale_min: 0.7, scale_max: 1.3, align_to_slope: !keep_upright, ..Default::default() },
         place,
     }
 }
@@ -144,7 +160,7 @@ fn chernarus() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Chernarus,
         beach_objects: Default::default(),
-        cliffs: cliffs("rocks", &["rock_wallh1", "rock_spike1", "rock_monolith1", "rock_apart1", "rock_apart2", "rock_wallh2", "rock_wallh3"], 38.0, 12.0),
+        cliffs: cliffs("rocks", &["rock_wallh1", "rock_spike1", "rock_monolith1", "rock_apart1", "rock_apart2", "rock_wallh2", "rock_wallh3"], 30.0, 12.0, 20.0),
         stones: vec![stones("rocks", &[("stone5", 14.7), ("stone4", 8.0), ("stones_erosion", 3.2), ("stone3", 1.0), ("stone1", 0.4), ("stone2", 0.3)], 1.6, StonePlace::Anywhere)],
     }
 }
@@ -192,7 +208,7 @@ fn livonia() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Livonia,
         beach_objects: Default::default(),
-        cliffs: cliffs("rocks_bliss", &["rock_wallh4", "rock_wallh5", "rock_wallh6"], 38.0, 12.0),
+        cliffs: cliffs("rocks_bliss", &["rock_wallh4", "rock_wallh5", "rock_wallh6"], 26.0, 12.0, 22.0),
         stones: vec![
             stones("rocks_bliss", &[("stone7_moss", 8.4), ("stone6_moss", 8.3), ("stone8_moss", 6.6), ("stone9_moss", 0.7), ("stone10_moss", 0.6)], 20.0, StonePlace::Forest),
             stones("rocks_bliss", &[("stone7", 2.0), ("stone6", 1.4), ("stone8", 1.1), ("stone9", 0.4), ("stone10", 0.3)], 0.6, StonePlace::Open),
@@ -246,7 +262,7 @@ fn sakhal() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Sakhal,
         beach_objects: Default::default(),
-        cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_tall", "rock_monolith5", "rock_spike4", "rock_lava_boulder1", "rock_lava_boulder2"], 36.0, 8.0),
+        cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_tall", "rock_monolith5", "rock_spike4", "rock_lava_boulder1", "rock_lava_boulder2"], 30.0, 8.0, 22.0),
         stones: vec![stones("rocks_sakhal", &[("stone14_lava", 3.0), ("stone15_lava", 3.0), ("stones_lava_cluster1", 1.5), ("stones_lava_cluster2", 1.5), ("rock_lava_boulder3", 0.2), ("rock_lava_boulder4", 0.2), ("stone11", 1.0), ("stone12", 1.0)], 2.0, StonePlace::Anywhere)],
     }
 }
@@ -277,7 +293,7 @@ fn desert() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Takistan,
         beach_objects: Default::default(),
-        cliffs: cliffs("rocks_takistan", &["rock_sand_monolith1", "rock_sand_monolith2", "rock_sand_monolith3", "rock_sand_monolith4", "rock_sand_spike1", "rock_sand_wallh1", "rock_sand_wallh2", "rock_sand_wallh3", "rock_sand_apart1"], 32.0, 10.0),
+        cliffs: cliffs("rocks_takistan", &["rock_sand_monolith1", "rock_sand_monolith2", "rock_sand_monolith3", "rock_sand_monolith4", "rock_sand_spike1", "rock_sand_wallh1", "rock_sand_wallh2", "rock_sand_wallh3", "rock_sand_apart1"], 28.0, 10.0, 20.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 10.0), ("stone4_sand", 7.0), ("stone3_sand", 4.0), ("stones_sand_erosion", 4.0), ("stone1_sand", 1.0), ("stone2_sand", 1.0), ("rock_sand_apart2", 0.15)], 2.6, StonePlace::Anywhere)],
     }
 }
@@ -311,7 +327,7 @@ fn alpine() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Chernarus,
         beach_objects: Default::default(),
-        cliffs: cliffs("rocks", &["rock_monolith1", "rock_monolith2", "rock_monolith3", "rock_monolith4", "rock_wallh1", "rock_wallh2", "rock_wallh3", "rock_spike1", "rock_spike2", "rock_spike3", "rock_apart1"], 35.0, 16.0),
+        cliffs: cliffs("rocks", &["rock_monolith1", "rock_monolith2", "rock_monolith3", "rock_monolith4", "rock_wallh1", "rock_wallh2", "rock_wallh3", "rock_spike1", "rock_spike2", "rock_spike3", "rock_apart1"], 28.0, 16.0, 18.0),
         stones: vec![stones("rocks", &[("stone5", 10.0), ("stone4", 8.0), ("stones_erosion", 5.0), ("stone3", 3.0), ("stone1", 1.0), ("stone2", 1.0), ("rock_apart2", 0.2)], 4.0, StonePlace::Anywhere)],
     }
 }
@@ -345,7 +361,7 @@ fn winter() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Sakhal,
         beach_objects: Default::default(),
-        cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long_snow", "rock_wallh7_round_snow", "rock_wallh7_tall_snow", "rock_monolith5_snow", "rock_spike4_snow"], 38.0, 9.0),
+        cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long_snow", "rock_wallh7_round_snow", "rock_wallh7_tall_snow", "rock_monolith5_snow", "rock_spike4_snow"], 30.0, 9.0, 22.0),
         stones: vec![stones("rocks_sakhal", &[("stone6_snow", 4.0), ("stone7_snow", 4.0), ("stone8_snow", 3.0), ("stone9_snow", 1.0), ("stone10_snow", 1.0), ("stones_erosion2_snow", 1.5)], 2.2, StonePlace::Anywhere)],
     }
 }
@@ -358,7 +374,7 @@ fn birch_floor() -> SurfaceRef {
 }
 /// Birches and poplars of Sakhal without leaves.
 fn latefall_birch() -> Vec<(String, f32)> {
-    plants(&[("t_BetulaPendula_2fb", 27.0), ("t_BetulaPendula_3f", 21.0), ("t_BetulaPendula_1f", 10.0), ("t_BetulaPendula_1fb", 9.0), ("t_BetulaPendula_3fc", 8.0), ("t_BetulaPendula_2f", 8.0), ("t_BetulaPendula_2s", 8.0), ("t_BetulaPendula_1s", 6.0), ("t_populusAlba_2s", 4.0), ("t_populusNigra_3s", 2.0), ("b_BetulaPendula_1f", 6.0), ("b_betulaHumilis_1s", 6.0), ("d_BetulaPendula_fallen", 2.0)], "_latefall")
+    plants(&[("t_BetulaPendula_2fb", 27.0), ("t_BetulaPendula_3f", 21.0), ("t_BetulaPendula_1f", 10.0), ("t_BetulaPendula_1fb", 9.0), ("t_BetulaPendula_3fc", 8.0), ("t_BetulaPendula_2f", 8.0), ("t_BetulaPendula_2s", 8.0), ("t_BetulaPendula_1s", 6.0), ("t_populusAlba_2s", 4.0), ("b_BetulaPendula_1f", 6.0), ("b_betulaHumilis_1s", 6.0), ("d_BetulaPendula_fallen", 2.0)], "_latefall")
 }
 fn bare_bushes() -> BiomeForest {
     forest("Bare bushes", 0.12, 100.0, plants(&[("b_betulaHumilis_1s_latefall", 4.0), ("b_betulaNana_1s_latefall", 4.0), ("b_caraganaArborescens_2s_leafless", 2.0), ("b_BetulaPendula_1f_latefall", 1.5), ("t_PiceaAbies_1s_dark", 0.6)], ""), SurfaceRef::default()).open()
@@ -395,7 +411,7 @@ fn taiga() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Sakhal,
         beach_objects: Default::default(),
-        cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_tall", "rock_monolith5", "rock_spike4"], 38.0, 9.0),
+        cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_tall", "rock_monolith5", "rock_spike4"], 30.0, 9.0, 22.0),
         stones: vec![
             stones("rocks_bliss", &[("stone7_moss", 4.0), ("stone6_moss", 4.0), ("stone8_moss", 3.0), ("stone9_moss", 0.8), ("stone10_moss", 0.8)], 9.0, StonePlace::Forest),
             stones("rocks_sakhal", &[("stone11", 2.0), ("stone12", 2.0), ("stone13", 2.0), ("stones_erosion2", 1.0)], 1.0, StonePlace::Open),
@@ -438,7 +454,7 @@ fn first_snow() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Sakhal,
         beach_objects: Default::default(),
-        cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_long_snow", "rock_wallh7_tall_snow", "rock_monolith5", "rock_spike4_snow"], 38.0, 9.0),
+        cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_long_snow", "rock_wallh7_tall_snow", "rock_monolith5", "rock_spike4_snow"], 30.0, 9.0, 22.0),
         stones: vec![
             stones("rocks_bliss", &[("stone7_moss", 4.0), ("stone6_moss", 4.0), ("stone8_moss", 3.0)], 6.0, StonePlace::Forest),
             stones("rocks_sakhal", &[("stone11", 2.0), ("stone12", 2.0), ("stone6_snow", 2.0), ("stone7_snow", 2.0), ("stones_erosion2", 1.0)], 1.2, StonePlace::Open),
@@ -473,7 +489,7 @@ fn steppe() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Takistan,
         beach_objects: Default::default(),
-        cliffs: cliffs("rocks_takistan", &["rock_sand_monolith1", "rock_sand_monolith2", "rock_sand_wallh1", "rock_sand_wallh2", "rock_sand_apart1", "rock_sand_spike2"], 36.0, 8.0),
+        cliffs: cliffs("rocks_takistan", &["rock_sand_monolith1", "rock_sand_monolith2", "rock_sand_wallh1", "rock_sand_wallh2", "rock_sand_apart1", "rock_sand_spike2"], 30.0, 8.0, 22.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 10.0), ("stone4_sand", 7.0), ("stone3_sand", 2.0), ("stones_sand_erosion", 2.0), ("stone1_sand", 0.5)], 1.2, StonePlace::Anywhere)],
     }
 }
@@ -507,7 +523,7 @@ fn mediterranean() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Takistan,
         beach_objects: Default::default(),
-        cliffs: cliffs("rocks", &["rock_bright_monolith1", "rock_bright_monolith2", "rock_bright_monolith3", "rock_bright_wallh1", "rock_bright_wallh2", "rock_bright_wallh3", "rock_bright_spike1", "rock_bright_apart1"], 36.0, 10.0),
+        cliffs: cliffs("rocks", &["rock_bright_monolith1", "rock_bright_monolith2", "rock_bright_monolith3", "rock_bright_wallh1", "rock_bright_wallh2", "rock_bright_wallh3", "rock_bright_spike1", "rock_bright_apart1"], 30.0, 10.0, 20.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 8.0), ("stone4_sand", 6.0), ("stone3_sand", 2.0), ("stone2_sand", 0.6)], 1.4, StonePlace::Anywhere)],
     }
 }
@@ -529,7 +545,7 @@ fn swamp() -> Biome {
         ],
         forests: vec![
             forest("Pine and birch bog", 0.22, 175.0, plants(&[("t_PinusSylvestris_2s", 3.5), ("t_PinusSylvestris_3s", 2.5), ("t_PinusSylvestris_1s", 1.5), ("t_BetulaPendula_2s", 2.0), ("t_BetulaPendula_2f", 1.5), ("t_BetulaPendula_1f", 1.5), ("t_PinusSylvestris_3d", 0.6), ("b_betulaHumilis_1s", 3.0), ("d_PinusSylvestris_fallen", 0.6), ("d_PinusSylvestris_stump", 0.7)], ""), moss()).heights(0.2, 9000.0),
-            forest("Willow and poplar swamp", 0.16, 130.0, plants(&[("t_salixAlba_2sb_swamp", 4.0), ("t_salixAlba_2s", 2.0), ("t_populusNigra_3s", 1.0), ("t_BetulaPendula_2f", 1.5), ("t_BetulaPendula_1f", 1.5), ("b_sambucusNigra_2s", 2.0), ("b_betulaHumilis_1s", 3.0), ("d_BetulaPendula_fallen", 0.6), ("d_BetulaPendula_stump", 0.6)], ""), moss()).heights(0.2, 9000.0),
+            forest("Willow and poplar swamp", 0.16, 130.0, plants(&[("t_salixAlba_2sb_swamp", 4.0), ("t_salixAlba_2s", 2.0), ("t_BetulaPendula_2f", 1.5), ("t_BetulaPendula_1f", 1.5), ("b_sambucusNigra_2s", 2.0), ("b_betulaHumilis_1s", 3.0), ("d_BetulaPendula_fallen", 0.6), ("d_BetulaPendula_stump", 0.6)], ""), moss()).heights(0.2, 9000.0),
             forest("Drowned forest", 0.10, 110.0, plants(&[("t_naked_1s", 3.0), ("t_naked_2s", 3.0), ("b_naked_2s", 2.0), ("t_piceaabies_2d", 1.8), ("t_piceaabies_3d", 1.2), ("t_PinusSylvestris_3d", 1.5), ("d_piceaabies_stump", 1.6), ("d_PinusSylvestris_stump", 1.2), ("d_piceaabies_fallenb", 1.1), ("d_PinusSylvestris_fallen", 1.0), ("b_betulaHumilis_1s", 2.5)], ""), moss()).heights(0.2, 9000.0).open(),
             forest("Reeds", 0.20, 260.0, plants(&[("b_phragmitesAustralis_summer", 8.0), ("b_betulaHumilis_1s", 0.8)], ""), SurfaceRef::default()).open().heights(-0.6, 9000.0).on(near_water(30.0, 10.0)),
             forest("Birch scrub", 0.10, 160.0, plants(&[("b_betulaHumilis_1s", 5.0), ("t_BetulaPendula_1s", 1.5), ("t_BetulaPendula_1f", 1.0), ("b_BetulaPendula_1f", 1.5)], ""), SurfaceRef::default()).open(),
@@ -553,4 +569,28 @@ fn swamp() -> Biome {
 /// go at the end.
 pub(super) fn all() -> Vec<Biome> {
     vec![chernarus(), livonia(), sakhal(), desert(), alpine(), winter(), taiga(), steppe(), mediterranean(), swamp(), first_snow()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_populus_nigra_in_default_forests_and_moss_snow_stones_stay_upright() {
+        for b in all() {
+            for f in &b.forests {
+                for (model, _) in &f.plants {
+                    assert!(!model.to_ascii_lowercase().contains("populusnigra"), "{} / {}: {model}", b.name, f.name);
+                }
+            }
+            for (model, _) in &b.edge {
+                assert!(!model.to_ascii_lowercase().contains("populusnigra"), "{} edge: {model}", b.name);
+            }
+            for s in &b.stones {
+                if s.rule.models.iter().any(|(m, _)| m.contains("_moss") || m.contains("_snow")) {
+                    assert!(!s.rule.align_to_slope, "{} stones with moss/snow should stay upright", b.name);
+                }
+            }
+        }
+    }
 }
