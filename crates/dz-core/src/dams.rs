@@ -101,9 +101,16 @@ pub struct DamGen {
 /// The floodgate piece of the game and the plain piece put under it.
 pub const FLOODGATE: &str = "dz\\structures\\industrial\\dams\\dam_concrete_20_floodgate.p3d";
 pub const DAM_PIECE: &str = "dz\\structures\\industrial\\dams\\dam_concrete_20.p3d";
-/// How far the walkway on top of those pieces is above their origin, and their height.
+/// How far the walkway on top of those pieces is above their origin, how far their bottom extends
+/// below it, and the vertical drop / downstream run per stacked tier so lower blocks continue the
+/// sloped face seamlessly (`dam_concrete_20.p3d` ODOL bounds: y -10.07..10.07, roadway z
+/// 0.06..10.26, downstream toe z -10.34).
 const PIECE_TOP: f32 = 8.99;
+const PIECE_BOTTOM: f32 = 10.07;
+#[cfg(test)]
 const PIECE_HEIGHT: f32 = 20.0;
+const PIECE_STEP: f32 = 19.0;
+const PIECE_RUN: f32 = 10.4;
 /// The stone weir of the game, how far its top is above its origin, and its height.
 pub const DAM_STONE: &str = "dz\\structures\\industrial\\dams\\dam_stone_40.p3d";
 const STONE_TOP: f32 = 4.08;
@@ -271,18 +278,23 @@ fn outlet_at(h: &Heightmap, line: &[[f32; 2]], courses: &[&crate::rivers::Course
 }
 
 /// A piece of the dam at `at` with its top at `top`, facing `yaw`, and when `stack`, plain
-/// pieces under it down to the lowest ground along its length (`half` each way).
+/// pieces stepped downstream along the slope under it down into the lowest ground along its width.
 fn column(w: &mut crate::world::World, at: [f32; 2], yaw: f32, top: f32, model: u32, half: f32, stack: bool) -> Vec<crate::objects::Obj> {
     let (sin, cos) = yaw.to_radians().sin_cos();
-    let ground = [-1.0f32, 0.0, 1.0].iter().map(|k| w.base.sample(at[0] + cos * half * k, at[1] - sin * half * k)).fold(f32::MAX, f32::min);
-    let (mut origin, mut model) = (top, model);
+    let (mut cur, mut origin, mut model) = (at, top, model);
     let mut out = Vec::new();
     loop {
-        out.push(crate::objects::Obj { x: at[0], z: at[1], elevation: origin, yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: crate::objects::FLAG_ABSOLUTE });
-        if !stack || origin - PIECE_HEIGHT * 0.5 <= ground + 0.5 || out.len() >= 8 {
+        out.push(crate::objects::Obj { x: cur[0], z: cur[1], elevation: origin, yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: crate::objects::FLAG_ABSOLUTE });
+        let ground = [-1.0f32, -0.5, 0.0, 0.5, 1.0]
+            .iter()
+            .flat_map(|&k| [0.0f32, PIECE_RUN * 0.5, PIECE_RUN].into_iter().map(move |back| (k, back)))
+            .map(|(k, back)| w.base.sample(cur[0] + cos * half * k - sin * back, cur[1] - sin * half * k - cos * back))
+            .fold(f32::MAX, f32::min);
+        if !stack || origin - PIECE_BOTTOM <= ground - 2.0 || out.len() >= 8 {
             break;
         }
-        origin -= PIECE_HEIGHT;
+        cur = [cur[0] - sin * PIECE_RUN, cur[1] - cos * PIECE_RUN];
+        origin -= PIECE_STEP;
         model = w.objects.intern(DAM_PIECE);
     }
     out
@@ -1048,9 +1060,9 @@ mod tests {
         xs.sort_by(f32::total_cmp);
         assert_eq!(xs, vec![140.0, 160.0, 180.0, 200.0, 220.0, 240.0, 260.0], "{laid:?}");
         assert!(tops.iter().all(|(o, _)| o.yaw.abs() < 0.1));
-        // In the middle of the valley, at 55 m, a plain piece stands under the top one.
-        let under: Vec<_> = laid.iter().filter(|(o, _)| (o.elevation - (top - PIECE_HEIGHT)).abs() < 0.01).collect();
-        assert!(!under.is_empty() && under.iter().all(|(o, n)| n == "dam_concrete_20.p3d" && (o.x - 200.0).abs() < 30.0), "{under:?}");
+        // In the middle of the valley, at 55 m, a plain piece stands stepped downstream under the top one.
+        let under: Vec<_> = laid.iter().filter(|(o, _)| (o.elevation - (top - PIECE_STEP)).abs() < 0.01).collect();
+        assert!(!under.is_empty() && under.iter().all(|(o, n)| n == "dam_concrete_20.p3d" && (o.x - 200.0).abs() < 30.0 && (o.z - (100.0 - PIECE_RUN)).abs() < 0.1), "{under:?}");
         assert!(laid.iter().all(|(o, _)| o.elevation > top - 2.0 * PIECE_HEIGHT));
     }
 
