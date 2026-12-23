@@ -86,7 +86,7 @@ pub const MATERIALS: &[Material] = &[
     m("steel_red", "Red steel", "metal\\metalcoloured_co", "metal\\metalcoloured_nohq", "metal\\metalcoloured_smdi", "detailmaps\\metal_detail_dt", 0.85, 72, (1.26, 0.18), 1.5, "iron", "metal_thick"),
     m("steel_rust", "Rusty steel", "metal\\metalrust1_co", "metal\\metalrust1_nohq", "metal\\rusty_metal_dtsmdi", "detailmaps\\metal_detail_dt", 0.45, 55, (1.10, 0.22), 2.0, "iron", "metal_thick"),
     m("planks", "Planks", "wood\\bridge_wood_planks_co", "wood\\bridge_wood_planks_nohq", "wood\\bridge_wood_planks_dtsmdi", "detailmaps\\concrete_rough_small_dt", 0.20, 35, (0.60, 0.25), 3.0, "wood", "wood_planks"),
-    m("timber", "Timber", "wood\\wood_barkstripped_co", "wood\\wood_planks_brown_old_nohq", "detailmaps\\woodold_dtsmdi", "detailmaps\\concrete_rough_small_dt", 0.18, 32, (0.55, 0.25), 2.0, "wood", "wood_planks"),
+    m("timber", "Timber", "wood\\wood_barkstripped_co", "wood\\wood_bark_old_nohq", "detailmaps\\woodold_dtsmdi", "detailmaps\\concrete_rough_small_dt", 0.18, 32, (0.55, 0.25), 2.0, "wood", "wood_planks"),
 ];
 
 /// The material named `id`, or else the one named `otherwise`.
@@ -734,11 +734,18 @@ impl Builder {
         self.add_skin(texture, &material, size, Some(text))
     }
 
-    /// The skin of a lamp: it glows.
+    /// The skin of an unlit outdoor lamp lens (no emission so lamps never glow in the dark).
     pub fn glow(&mut self) -> Skin {
         let material = format!("{}\\s_lamp.rvmat", self.folder);
-        let text = super_material("#(argb,8,8,3)color(0.5,0.5,1,1,NOHQ)", "#(argb,8,8,3)color(1,0,0,1,SMDI)", "#(argb,8,8,3)color(1,1,1,1,AS)", [1.0, 0.93, 0.75]);
-        self.add_skin("#(argb,8,8,3)color(1,0.95,0.8,1,CO)", &material, 1.0, Some(text))
+        let text = super_material("#(argb,8,8,3)color(0.5,0.5,1,1,NOHQ)", "#(argb,8,8,3)color(1,0.18,0.35,1,SMDI)", "#(argb,8,8,3)color(1,1,1,1,AS)", [0.0; 3]);
+        self.add_skin("#(argb,8,8,3)color(0.58,0.60,0.58,1,CO)", &material, 1.0, Some(text))
+    }
+
+    /// The skin of an unlit interior lamp lens (no emission and darkened AS so it shades cleanly inside tunnels and bunkers).
+    pub fn glow_interior(&mut self) -> Skin {
+        let material = format!("{}\\s_lamp_int.rvmat", self.folder);
+        let text = super_material("#(argb,8,8,3)color(0.5,0.5,1,1,NOHQ)", "#(argb,8,8,3)color(1,0.18,0.35,1,SMDI)", "#(argb,8,8,3)color(1,0.45,0.28,1,AS)", [0.0; 3]);
+        self.add_skin("#(argb,8,8,3)color(0.56,0.58,0.56,1,CO)", &material, 1.0, Some(text))
     }
 
     /// The skin of a road's own texture, whose coordinates are given as they are.

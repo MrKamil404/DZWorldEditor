@@ -37,13 +37,15 @@ const GRAVEL_NOHQ: &str = "dz\\rocks\\data\\maintextures\\terrain\\cp_gravel_noh
 const GROUND_TEX: &str = "dz\\structures\\data\\dirt\\ground_02_co.paa";
 const GROUND_NOHQ: &str = "dz\\structures\\data\\dirt\\ground_01_nohq.paa";
 const TIMBER_POST: &str = "dz\\structures\\data\\wood\\wood_barkstripped_co.paa";
-const TIMBER_PLANK: &str = "dz\\structures\\data\\wood\\wood_planks_brown_old_co.paa";
-const TIMBER_PLANK_NOHQ: &str = "dz\\structures\\data\\wood\\wood_planks_brown_old_nohq.paa";
-const TIMBER_PLANK_SMDI: &str = "dz\\structures\\data\\wood\\wood_planks_smdi.paa";
+const TIMBER_POST_NOHQ: &str = "dz\\structures\\data\\wood\\wood_bark_old_nohq.paa";
+const TIMBER_POST_SMDI: &str = "dz\\structures\\data\\detailmaps\\woodold_dtsmdi.paa";
+const TIMBER_PLANK: &str = "dz\\structures\\data\\wood\\bridge_wood_planks_co.paa";
+const TIMBER_PLANK_NOHQ: &str = "dz\\structures\\data\\wood\\bridge_wood_planks_nohq.paa";
+const TIMBER_PLANK_SMDI: &str = "dz\\structures\\data\\wood\\bridge_wood_planks_dtsmdi.paa";
 const METAL_RUST: &str = "dz\\structures\\data\\metal\\metalrust1_co.paa";
 const METAL_RUST_NOHQ: &str = "dz\\structures\\data\\metal\\metalrust1_nohq.paa";
 const METAL_RUST_SMDI: &str = "dz\\structures\\data\\metal\\rusty_metal_dtsmdi.paa";
-const LAMP_GLOW: &str = "#(argb,8,8,3)color(1.0,0.88,0.62,1.0,co)";
+const LAMP_OFF: &str = "#(argb,8,8,3)color(0.56,0.58,0.56,1.0,co)";
 
 /// Thickness of the generated underground shell wall, m.
 const SHELL_THICK: f64 = 0.72;
@@ -918,12 +920,12 @@ fn build_builtin(
         }
     };
     let rock_ext = b.skin_files("ug_rock_ext", match g.style { UndergroundStyle::Mine => ROCK_MID, _ => ROCK_GREY }, ROCK_NOHQ, "", "", 5.0, [0.07; 3], 16, (1.0, 0.2), false);
-    let post_skin = b.skin_files("ug_post", TIMBER_POST, TIMBER_PLANK_NOHQ, "", TIMBER_PLANK_SMDI, 2.5, [0.12; 3], 20, (1.1, 0.2), true);
+    let post_skin = b.skin_files("ug_post", TIMBER_POST, TIMBER_POST_NOHQ, "", TIMBER_POST_SMDI, 2.5, [0.12; 3], 20, (1.1, 0.2), true);
     let plank_skin = b.skin_files("ug_plank", TIMBER_PLANK, TIMBER_PLANK_NOHQ, "", TIMBER_PLANK_SMDI, 3.0, [0.12; 3], 20, (1.1, 0.2), true);
     let plank_ext = b.skin_files("ug_plank", TIMBER_PLANK, TIMBER_PLANK_NOHQ, "", TIMBER_PLANK_SMDI, 3.0, [0.12; 3], 20, (1.1, 0.2), false);
-    let post_ext = b.skin_files("ug_post", TIMBER_POST, TIMBER_PLANK_NOHQ, "", TIMBER_PLANK_SMDI, 2.5, [0.12; 3], 20, (1.1, 0.2), false);
+    let post_ext = b.skin_files("ug_post", TIMBER_POST, TIMBER_POST_NOHQ, "", TIMBER_POST_SMDI, 2.5, [0.12; 3], 20, (1.1, 0.2), false);
     let rail_skin = b.skin_files("ug_rail", METAL_RUST, METAL_RUST_NOHQ, "", METAL_RUST_SMDI, 1.5, [0.35; 3], 40, (1.5, 0.3), true);
-    let lamp_skin = b.skin_files("ug_lamp", LAMP_GLOW, "", "", "", 1.0, [0.9; 3], 60, (1.0, 0.1), false);
+    let lamp_skin = b.skin_files("ug_lamp", LAMP_OFF, "", "", "", 1.0, [0.25; 3], 32, (1.0, 0.1), true);
 
     // Build open hillside cuttings in front of open portals when terrain is shallower than the roof.
     let dug_start = g.open_start && tube_from > 0.25;
@@ -1163,9 +1165,18 @@ fn build_builtin(
                 b.beam(tube_from + s, post_skin, pt(side * w_bot, 0.02, -0.22), pt(side * w_bot, 0.02, 0.22), 0.34, 0.10, true);
             }
             if g.lamps && idx % 2 == 0 {
-                let ly = hh - 0.30;
-                b.beam(tube_from + s, rail_skin, pt(0.0, ly + 0.10, -0.20), pt(0.0, ly + 0.10, 0.20), 0.24, 0.06, true);
-                b.beam(tube_from + s, lamp_skin, pt(0.0, ly + 0.02, -0.14), pt(0.0, ly + 0.02, 0.14), 0.16, 0.08, true);
+                // Flush caged industrial mine bulkhead lamp bolted directly to the underside of the cap beam.
+                let mount_y = cap_y - 0.14;
+                cylinder(&mut b, tube_from + s, rail_skin, pt(0.0, mount_y + 0.02, 0.0), pt(0.0, mount_y - 0.05, 0.0), 0.16, 8, true, true);
+                cylinder(&mut b, tube_from + s, rail_skin, pt(0.0, mount_y - 0.05, 0.0), pt(0.0, mount_y - 0.10, 0.0), 0.125, 8, true, true);
+                // Unlit frosted glass globe enclosed by 4 wire-guard ribs and a bottom protective ring.
+                cylinder(&mut b, tube_from + s, lamp_skin, pt(0.0, mount_y - 0.10, 0.0), pt(0.0, mount_y - 0.28, 0.0), 0.09, 8, true, true);
+                for (gx, gz) in [(0.105, 0.0), (-0.105, 0.0), (0.0, 0.105), (0.0, -0.105)] {
+                    cylinder(&mut b, tube_from + s, rail_skin, pt(gx, mount_y - 0.09, gz), pt(gx, mount_y - 0.295, gz), 0.011, 4, false, true);
+                }
+                cylinder(&mut b, tube_from + s, rail_skin, pt(0.0, mount_y - 0.285, 0.0), pt(0.0, mount_y - 0.305, 0.0), 0.11, 8, true, true);
+                // Short metal conduit stub connecting the lamp along the timber cap.
+                cylinder(&mut b, tube_from + s, rail_skin, pt(0.14, mount_y - 0.025, 0.0), pt(w_top * 0.85, mount_y - 0.025, 0.0), 0.022, 6, false, true);
             }
             s += spacing;
             idx += 1;
@@ -1892,12 +1903,29 @@ fn build_bunker_interior(
                 let cy = KERB + 0.80;
                 obox(b, ws, skins.steel_int, pt_s(ct, xc + nc[0] * 0.075, cy), head_v(ct), [0.0, 1.0, 0.0], side_v(ct), 0.44, 0.68, 0.08, 0, true);
                 obox(b, ws, skins.emergency, pt_s(ct, xc + nc[0] * 0.16, cy), head_v(ct), [0.0, 1.0, 0.0], side_v(ct), 0.36, 0.60, 0.018, 0, true);
-                obox(b, ws, skins.lamp, pt_s(ct, xc + nc[0] * 0.09, cy + 0.82), head_v(ct), [0.0, 1.0, 0.0], side_v(ct), 0.08, 0.05, 0.05, 0, true);
+                // Door stiffener trims, hinges, lever handle, lower vent slots & flush caged indicator beacon.
+                for ry in [-0.48f64, 0.48] {
+                    obox(b, ws, skins.steel_int, pt_s(ct, xc + nc[0] * 0.182, cy + ry), head_v(ct), [0.0, 1.0, 0.0], side_v(ct), 0.33, 0.024, 0.012, 0, true);
+                }
+                for hy in [-0.38f64, 0.0, 0.38] {
+                    let hp = pt_s(ct - 0.35, xc + nc[0] * 0.184, cy + hy);
+                    cylinder(b, ws, skins.steel_int, v_add(hp, [0.0, -0.05, 0.0]), v_add(hp, [0.0, 0.05, 0.0]), 0.016, 6, true, true);
+                }
+                obox(b, ws, skins.steel_int, pt_s(ct + 0.25, xc + nc[0] * 0.186, cy - 0.04), head_v(ct), [0.0, 1.0, 0.0], side_v(ct), 0.026, 0.085, 0.015, 0, true);
+                obox(b, ws, skins.steel_int, pt_s(ct + 0.19, xc + nc[0] * 0.206, cy - 0.04), head_v(ct), [0.0, 1.0, 0.0], side_v(ct), 0.06, 0.015, 0.015, 0, true);
+                for slot in 0..3 {
+                    obox(b, ws, skins.steel_int, pt_s(ct, xc + nc[0] * 0.186, cy - 0.34 + slot as f64 * 0.065), head_v(ct), [0.0, 1.0, 0.0], side_v(ct), 0.22, 0.015, 0.014, 0, true);
+                }
+                obox(b, ws, skins.steel_int, pt_s(ct, xc + nc[0] * 0.09, cy + 0.72), head_v(ct), [0.0, 1.0, 0.0], side_v(ct), 0.11, 0.02, 0.07, 0, true);
+                obox(b, ws, skins.lamp, pt_s(ct, xc + nc[0] * 0.09, cy + 0.77), head_v(ct), [0.0, 1.0, 0.0], side_v(ct), 0.08, 0.04, 0.045, 0, true);
+                for gx in [-0.05f64, 0.05] {
+                    obox(b, ws, skins.steel_int, pt_s(ct + gx, xc + nc[0] * 0.135, cy + 0.77), head_v(ct), [0.0, 1.0, 0.0], side_v(ct), 0.01, 0.048, 0.01, 0, true);
+                }
             }
         }
     }
 
-    // Conduit-linked ceiling lamps.
+    // Conduit-linked dual-tube industrial fluorescent ceiling lamps.
     if lamps {
         for w in steps(0.5, tube_len - 0.5, 4.0).windows(2) {
             cylinder(b, tube_from + (w[0] + w[1]) * 0.5, skins.steel_int, pt_s(w[0], 0.0, hh - 0.035), pt_s(w[1], 0.0, hh - 0.035), 0.03, 6, false, true);
@@ -1906,8 +1934,28 @@ fn build_bunker_interior(
         for k in 0..n {
             let at = tube_len * (k as f64 + 0.5) / n as f64;
             let ws = tube_from + at;
-            b.beam(ws, skins.steel_int, pt_s((at - 0.68).max(0.0), 0.0, hh - 0.10), pt_s((at + 0.68).min(tube_len), 0.0, hh - 0.10), 0.34, 0.07, true);
-            b.beam(ws, skins.lamp, pt_s((at - 0.60).max(0.0), 0.0, hh - 0.15), pt_s((at + 0.60).min(tube_len), 0.0, hh - 0.15), 0.20, 0.05, true);
+            let a_t = (at - 0.72).max(0.0);
+            let b_t = (at + 0.72).min(tube_len);
+            obox(b, ws, skins.steel_int, pt_s(at, 0.0, hh - 0.04), head_v(at), [0.0, 1.0, 0.0], side_v(at), 0.09, 0.04, 0.09, 0, true);
+            for o in [-0.46, 0.46] {
+                let st = (at + o).clamp(0.0, tube_len);
+                cylinder(b, ws, skins.steel_int, pt_s(st, 0.0, hh), pt_s(st, 0.0, hh - 0.11), 0.022, 6, false, true);
+            }
+            b.beam(ws, skins.steel_int, pt_s(a_t, 0.0, hh - 0.11), pt_s(b_t, 0.0, hh - 0.11), 0.30, 0.05, true);
+            b.beam(ws, skins.steel_int, pt_s(a_t, 0.0, hh - 0.14), pt_s(b_t, 0.0, hh - 0.14), 0.40, 0.022, true);
+            for sx in [-0.185f64, 0.185] {
+                b.beam(ws, skins.steel_int, pt_s(a_t, sx, hh - 0.17), pt_s(b_t, sx, hh - 0.17), 0.022, 0.055, true);
+            }
+            for e_t in [a_t, b_t] {
+                obox(b, ws, skins.steel_int, pt_s(e_t, 0.0, hh - 0.16), head_v(e_t), [0.0, 1.0, 0.0], side_v(e_t), 0.03, 0.06, 0.19, 0, true);
+            }
+            for tx in [-0.075f64, 0.075] {
+                cylinder(b, ws, skins.lamp, pt_s(a_t + 0.05, tx, hh - 0.18), pt_s(b_t - 0.05, tx, hh - 0.18), 0.028, 6, true, true);
+            }
+            for o in [-0.36, 0.0, 0.36] {
+                let st = (at + o).clamp(a_t, b_t);
+                obox(b, ws, skins.steel_int, pt_s(st, 0.0, hh - 0.215), head_v(st), [0.0, 1.0, 0.0], side_v(st), 0.013, 0.01, 0.185, 0, true);
+            }
         }
     }
 }

@@ -134,7 +134,7 @@ impl Skins {
                 [0.0; 3],
             )),
         );
-        let lamp = out.glow();
+        let lamp = out.glow_interior();
 
         Self {
             lining,
@@ -879,16 +879,32 @@ pub(super) fn interior(out: &mut Builder, s: &Site, t: &Tunnel, skins: &Skins, v
                 obox(out, ct, skins.steel_int, frame_c, fw, [0.0, 1.0, 0.0], sd, 0.48, 0.72, 0.085, 0, true);
                 let door_c = s.point(ct, [xc + nc[0] * 0.165, cy]);
                 obox(out, ct, skins.emergency, door_c, fw, [0.0, 1.0, 0.0], sd, 0.40, 0.64, 0.018, 0, true);
-                let handle_c = s.point(ct + 0.28, [xc + nc[0] * 0.188, cy]);
-                obox(out, ct, skins.steel_int, handle_c, fw, [0.0, 1.0, 0.0], sd, 0.025, 0.09, 0.018, 0, true);
-                // Small glowing SOS indicator beacon above cabinet.
-                let beacon_c = s.point(ct, [xc + nc[0] * 0.10, cy + 0.86]);
-                obox(out, ct, skins.lamp, beacon_c, fw, [0.0, 1.0, 0.0], sd, 0.08, 0.055, 0.055, 0, true);
+                // Recessed bezel trim, door ribs, hinges, lever handle, and lower vent louvers.
+                for ry in [-0.52f64, 0.52] {
+                    obox(out, ct, skins.steel_int, s.point(ct, [xc + nc[0] * 0.186, cy + ry]), fw, [0.0, 1.0, 0.0], sd, 0.36, 0.028, 0.012, 0, true);
+                }
+                for hy in [-0.42f64, 0.0, 0.42] {
+                    let hp = s.point(ct - 0.39, [xc + nc[0] * 0.188, cy + hy]);
+                    cylinder(out, ct, skins.steel_int, v_add(hp, [0.0, -0.055, 0.0]), v_add(hp, [0.0, 0.055, 0.0]), 0.018, 6, true, true);
+                }
+                let handle_c = s.point(ct + 0.28, [xc + nc[0] * 0.190, cy - 0.04]);
+                obox(out, ct, skins.steel_int, handle_c, fw, [0.0, 1.0, 0.0], sd, 0.028, 0.09, 0.015, 0, true);
+                obox(out, ct, skins.steel_int, s.point(ct + 0.22, [xc + nc[0] * 0.212, cy - 0.04]), fw, [0.0, 1.0, 0.0], sd, 0.065, 0.016, 0.016, 0, true);
+                for slot in 0..3 {
+                    obox(out, ct, skins.steel_int, s.point(ct, [xc + nc[0] * 0.190, cy - 0.38 + slot as f64 * 0.07]), fw, [0.0, 1.0, 0.0], sd, 0.24, 0.016, 0.014, 0, true);
+                }
+                // Caged unlit indicator beacon mounted flush on the top edge of the cabinet frame.
+                let bc = s.point(ct, [xc + nc[0] * 0.095, cy + 0.77]);
+                obox(out, ct, skins.steel_int, bc, fw, [0.0, 1.0, 0.0], sd, 0.12, 0.022, 0.075, 0, true);
+                obox(out, ct, skins.lamp, s.point(ct, [xc + nc[0] * 0.095, cy + 0.825]), fw, [0.0, 1.0, 0.0], sd, 0.085, 0.045, 0.05, 0, true);
+                for gx in [-0.055f64, 0.055] {
+                    obox(out, ct, skins.steel_int, s.point(ct + gx, [xc + nc[0] * 0.145, cy + 0.825]), fw, [0.0, 1.0, 0.0], sd, 0.010, 0.052, 0.010, 0, true);
+                }
             }
         }
     }
 
-    // 4. Upgraded ceiling lamps connected by a continuous overhead galvanized power conduit pipe.
+    // 4. Upgraded dual-tube industrial fluorescent lamps linked by an overhead conduit pipe.
     let mut lamp_positions = Vec::new();
     if t.lamps >= 1.0 {
         let n = (tube_len / t.lamps as f64).floor().max(1.0) as usize;
@@ -902,19 +918,34 @@ pub(super) fn interior(out: &mut Builder, s: &Site, t: &Tunnel, skins: &Skins, v
             let at = from + tube_len * (k as f64 + 0.5) / n as f64;
             lamp_positions.push(at);
             let end = |o: f64, h: f64| s.point((at + o).clamp(from, to), [0.0, crown_y - h]);
+            let end_x = |o: f64, x: f64, h: f64| s.point((at + o).clamp(from, to), [x, crown_y - h]);
             let fw = s.heading(at);
             let sd = s.side_at(at);
-            // Anchor plates & suspension stems.
+            // Junction box, anchor plates & twin suspension stems.
+            obox(out, at, skins.steel_int, end(0.0, 0.04), fw, [0.0, 1.0, 0.0], sd, 0.10, 0.04, 0.10, 0, true);
             for o in [-0.56, 0.56] {
                 obox(out, at, skins.steel_int, end(o, 0.015), fw, [0.0, 1.0, 0.0], sd, 0.10, 0.018, 0.14, 0, true);
-                out.beam(at, skins.steel_int, end(o, 0.0), end(o, 0.11), 0.065, 0.065, true);
+                cylinder(out, at, skins.steel_int, end(o, 0.0), end(o, 0.12), 0.024, 6, false, true);
             }
-            // Galvanized steel reflector hood + end caps + glowing diffuser tube.
-            out.beam(at, skins.steel_int, end(-0.84, 0.12), end(0.84, 0.12), 0.40, 0.075, true);
+            // Stepped metal reflector hood + flared side skirts + sealed end caps.
+            out.beam(at, skins.steel_int, end(-0.84, 0.12), end(0.84, 0.12), 0.34, 0.055, true);
+            out.beam(at, skins.steel_int, end(-0.84, 0.155), end(0.84, 0.155), 0.44, 0.024, true);
+            for sx in [-0.205f64, 0.205] {
+                out.beam(at, skins.steel_int, end_x(-0.84, sx, 0.185), end_x(0.84, sx, 0.185), 0.024, 0.06, true);
+            }
             for o in [-0.82, 0.82] {
-                obox(out, at, skins.steel_int, end(o, 0.15), fw, [0.0, 1.0, 0.0], sd, 0.03, 0.055, 0.16, 0, true);
+                obox(out, at, skins.steel_int, end(o, 0.175), fw, [0.0, 1.0, 0.0], sd, 0.032, 0.065, 0.21, 0, true);
             }
-            out.beam(at, skins.lamp, end(-0.76, 0.17), end(0.76, 0.17), 0.22, 0.05, true);
+            // Dual parallel frosted unlit glass tubes + end socket collars + wire guard straps.
+            for tx in [-0.085f64, 0.085] {
+                cylinder(out, at, skins.lamp, end_x(-0.77, tx, 0.195), end_x(0.77, tx, 0.195), 0.032, 6, true, true);
+                for o in [-0.77, 0.77] {
+                    cylinder(out, at, skins.steel_int, end_x(o - 0.025, tx, 0.195), end_x(o + 0.025, tx, 0.195), 0.038, 6, true, true);
+                }
+            }
+            for o in [-0.42, 0.0, 0.42] {
+                obox(out, at, skins.steel_int, end(o, 0.232), fw, [0.0, 1.0, 0.0], sd, 0.014, 0.010, 0.205, 0, true);
+            }
         }
     }
 

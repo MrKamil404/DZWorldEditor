@@ -344,7 +344,7 @@ impl RailSkins {
             "timber" => b.skin_files(
                 "rail_sleeper_timber",
                 "dz\\structures\\data\\wood\\wood_barkstripped_co.paa",
-                "dz\\structures\\data\\wood\\wood_planks_brown_old_nohq.paa",
+                "dz\\structures\\data\\wood\\wood_bark_old_nohq.paa",
                 "dz\\structures\\data\\detailmaps\\concrete_rough_small_dt.paa",
                 "dz\\structures\\data\\detailmaps\\woodold_dtsmdi.paa",
                 1.8,
@@ -355,10 +355,10 @@ impl RailSkins {
             ),
             _ => b.skin_files(
                 "rail_sleeper_wood",
-                "dz\\structures\\data\\wood\\wood_planks_brown_old_co.paa",
-                "dz\\structures\\data\\wood\\wood_planks_brown_old_nohq.paa",
+                "dz\\structures\\data\\wood\\bridge_wood_planks_co.paa",
+                "dz\\structures\\data\\wood\\bridge_wood_planks_nohq.paa",
                 "dz\\structures\\data\\detailmaps\\concrete_rough_small_dt.paa",
-                "dz\\structures\\data\\wood\\wood_planks_smdi.paa",
+                "dz\\structures\\data\\wood\\bridge_wood_planks_dtsmdi.paa",
                 2.0,
                 [0.18, 0.18, 0.18],
                 38,

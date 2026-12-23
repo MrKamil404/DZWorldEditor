@@ -53,10 +53,10 @@ impl Skins {
         );
         let aged_planks = out.skin_files(
             "wood_planks_old",
-            "dz\\structures\\data\\wood\\wood_planks_brown_old_co.paa",
-            "dz\\structures\\data\\wood\\wood_planks_brown_old_nohq.paa",
+            "dz\\structures\\data\\wood\\bridge_wood_planks_co.paa",
+            "dz\\structures\\data\\wood\\bridge_wood_planks_nohq.paa",
             "dz\\structures\\data\\detailmaps\\concrete_rough_small_dt.paa",
-            "dz\\structures\\data\\wood\\wood_planks_dtsmdi.paa",
+            "dz\\structures\\data\\wood\\bridge_wood_planks_dtsmdi.paa",
             2.5,
             [0.20; 3],
             34,
@@ -906,9 +906,9 @@ mod tests {
         for rel in [
             "wood/wood_bark_old_co.paa",
             "wood/wood_bark_old_nohq.paa",
-            "wood/wood_planks_brown_old_co.paa",
-            "wood/wood_planks_brown_old_nohq.paa",
-            "wood/wood_planks_dtsmdi.paa",
+            "wood/bridge_wood_planks_co.paa",
+            "wood/bridge_wood_planks_nohq.paa",
+            "wood/bridge_wood_planks_dtsmdi.paa",
             "detailmaps/concrete_rough_small_dt.paa",
             "detailmaps/woodold_dtsmdi.paa",
         ] {
