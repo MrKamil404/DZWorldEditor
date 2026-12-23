@@ -77,6 +77,116 @@ pub struct Lake {
     pub hectares: f32,
 }
 
+/// Minimum dry cell count and area (m²) for a dry region inside a lake to stay as an island hole.
+/// Smaller bumps (such as rocks or single grid cells poking slightly above the water) are covered
+/// by the water sheet so they poke through naturally instead of leaving square cutouts.
+const MIN_ISLAND_CELLS: usize = 4;
+const MIN_ISLAND_M2: f32 = 100.0;
+
+/// Fills interior dry components smaller than [`MIN_ISLAND_CELLS`] or [`MIN_ISLAND_M2`] so tiny
+/// terrain bumps and rocks never punch square holes in the water mesh.
+fn fill_small_holes(cells: &mut [bool], cols: usize, rows: usize, cell: f32) {
+    let mut seen = vec![false; cells.len()];
+    let mut stack = Vec::new();
+    let mut comp = Vec::new();
+    let cell_m2 = cell * cell;
+    for start in 0..cells.len() {
+        if cells[start] || seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        stack.push(start);
+        comp.clear();
+        let mut touches_border = false;
+        while let Some(c) = stack.pop() {
+            comp.push(c);
+            let (i, j) = (c % cols, c / cols);
+            if i == 0 || j == 0 || i + 1 == cols || j + 1 == rows {
+                touches_border = true;
+            }
+            for (di, dj) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+                let (ni, nj) = (i as i64 + di, j as i64 + dj);
+                if ni >= 0 && nj >= 0 && (ni as usize) < cols && (nj as usize) < rows {
+                    let n = nj as usize * cols + ni as usize;
+                    if !cells[n] && !seen[n] {
+                        seen[n] = true;
+                        stack.push(n);
+                    }
+                }
+            }
+        }
+        if !touches_border && (comp.len() < MIN_ISLAND_CELLS || comp.len() as f32 * cell_m2 < MIN_ISLAND_M2) {
+            for &c in &comp {
+                cells[c] = true;
+            }
+        }
+    }
+}
+
+/// Expands the exterior shoreline of `cells` by one grid cell (8-connected) so the water sheet
+/// tucks cleanly beneath the bank and meets the terrain smoothly along the actual water level.
+/// Interior island holes are left untouched.
+fn dilate_exterior(cells: &mut [bool], cols: usize, rows: usize) {
+    let mut exterior = vec![false; cells.len()];
+    let mut stack = Vec::new();
+    for j in 0..rows {
+        for i in 0..cols {
+            if i == 0 || j == 0 || i + 1 == cols || j + 1 == rows {
+                let c = j * cols + i;
+                if !cells[c] && !exterior[c] {
+                    exterior[c] = true;
+                    stack.push(c);
+                }
+            }
+        }
+    }
+    while let Some(c) = stack.pop() {
+        let (i, j) = (c % cols, c / cols);
+        for (di, dj) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+            let (ni, nj) = (i as i64 + di, j as i64 + dj);
+            if ni >= 0 && nj >= 0 && (ni as usize) < cols && (nj as usize) < rows {
+                let n = nj as usize * cols + ni as usize;
+                if !cells[n] && !exterior[n] {
+                    exterior[n] = true;
+                    stack.push(n);
+                }
+            }
+        }
+    }
+    let orig = cells.to_vec();
+    for j in 0..rows {
+        for i in 0..cols {
+            let c = j * cols + i;
+            if !exterior[c] {
+                continue;
+            }
+            let touches = [(-1i64, -1i64), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)].iter().any(|&(di, dj)| {
+                let (ni, nj) = (i as i64 + di, j as i64 + dj);
+                ni >= 0 && nj >= 0 && (ni as usize) < cols && (nj as usize) < rows && orig[nj as usize * cols + ni as usize]
+            });
+            if touches {
+                cells[c] = true;
+            }
+        }
+    }
+}
+
+/// One Chaikin corner-cutting pass on a closed ring to remove blocky 90-degree grid steps.
+fn smooth_ring(ring: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let n = ring.len();
+    if n < 3 {
+        return ring.to_vec();
+    }
+    let mut out = Vec::with_capacity(n * 2);
+    for i in 0..n {
+        let a = ring[i];
+        let b = ring[(i + 1) % n];
+        out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25]);
+        out.push([a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+    }
+    out
+}
+
 /// The cells of `cells` (row by row, `cols` wide) that touch, as lists of cell indices.
 pub(crate) fn groups(cells: &[bool], cols: usize) -> Vec<Vec<usize>> {
     let rows = cells.len() / cols.max(1);
@@ -190,10 +300,12 @@ pub fn find(h: &Heightmap, sea: f32, g: &LakeGen, inside: &(dyn Fn(f32, f32) -> 
                 for &k in &part {
                     mine[k] = true;
                 }
+                fill_small_holes(&mut mine, w, hh, cell);
+                dilate_exterior(&mut mine, w, hh);
                 let Some((ring, raw_holes)) = crate::ponds::outline_with_holes(&mine, w, hh, cell) else { continue };
                 let shift = |p: [f32; 2]| [p[0] + i0 as f32 * cell, p[1] + j0 as f32 * cell];
-                let points = ring.into_iter().map(shift).collect();
-                let holes = raw_holes.into_iter().map(|r| r.into_iter().map(shift).collect()).collect();
+                let points = smooth_ring(&ring).into_iter().map(shift).collect();
+                let holes = raw_holes.into_iter().map(|r| smooth_ring(&r).into_iter().map(shift).collect()).collect();
                 let deepest = part.iter().map(|&k| level - h.data[global(k)]).fold(0.0, f32::max);
                 parts.push(Lake { points, holes, level, spill: point(spill), spill_level, depth: deepest, hectares: ha(part.len()) });
             }
@@ -374,6 +486,68 @@ mod tests {
         assert_eq!(lakes.len(), 1);
         assert_eq!(lakes[0].holes.len(), 1, "island inside the lake should become a hole");
         assert!(crate::shapes::point_in_polygon(&lakes[0].holes[0], 200.0, 200.0));
+        // An object standing inside the island hole is not drowned, even on a low spot inside it.
+        assert!(!crate::ponds::drowns_with_holes(&h, &lakes[0].points, &lakes[0].holes, lakes[0].level, 200.0, 200.0));
+    }
+
+    #[test]
+    fn tiny_dry_bumps_do_not_punch_holes_in_a_lake() {
+        let mut h = ground(&[([200.0, 200.0], 80.0, 10.0)]);
+        // A single-cell spike and a 2x2 bump (16 m^2 at 2 m cell) poking well above the water.
+        h.set(95, 100, 40.0);
+        for dj in 0..2 {
+            for di in 0..2 {
+                h.set(105 + di, 100 + dj, 40.0);
+            }
+        }
+        let lakes = find(&h, 0.0, &LakeGen { fill: 1.0, ..Default::default() }, &everywhere, &[], &crate::Job::default());
+        assert_eq!(lakes.len(), 1);
+        assert!(lakes[0].holes.is_empty(), "tiny bumps should not create holes, got {:?}", lakes[0].holes);
+        assert!(crate::shapes::point_in_polygon(&lakes[0].points, 190.0, 200.0));
+        assert!(crate::shapes::point_in_polygon(&lakes[0].points, 211.0, 201.0));
+    }
+
+    #[test]
+    fn drowned_lakes_remove_biomes_and_forest_trees_but_keep_water_and_islands() {
+        let mut w = crate::world::World::new(crate::world::WorldMeta::new("laketest", 200, 2.0), 0.0);
+        w.base = ground(&[([200.0, 200.0], 80.0, 10.0)]);
+        for j in 0..200 {
+            for i in 0..200 {
+                let (x, z) = (i as f32 * 2.0, j as f32 * 2.0);
+                let k = ((x - 200.0).hypot(z - 200.0) / 18.0).min(1.0);
+                if k < 1.0 {
+                    w.base.set(i, j, w.base.data[j * 200 + i] + 18.0 * (1.0 - k * k));
+                }
+            }
+        }
+        w.recompose(None);
+        let lakes = find(&w.base, 0.0, &LakeGen { fill: 1.0, ..Default::default() }, &everywhere, &[], &crate::Job::default());
+        assert_eq!(lakes.len(), 1);
+        let tree_model = w.objects.intern(r"dz\plants\tree\t_piceaabies_2f.p3d");
+        let water_model = w.objects.intern(r"laketest\generated_ponds\pond_abc.p3d");
+        let in_water = w.objects.insert(crate::objects::Obj { x: 240.0, z: 200.0, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: tree_model, flags: 0 });
+        let on_island = w.objects.insert(crate::objects::Obj { x: 200.0, z: 200.0, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: tree_model, flags: 0 });
+        let water_obj = w.objects.insert(crate::objects::Obj { x: 240.0, z: 200.0, elevation: lakes[0].level, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: water_model, flags: crate::objects::FLAG_ABSOLUTE });
+        w.generators.push(crate::library::GeneratorInstance {
+            id: 1,
+            name: "Biomes".into(),
+            target: crate::library::GenTarget::Map,
+            holes: Vec::new(),
+            kind: crate::library::GeneratorKind::Biomes(Box::default()),
+            objects: vec![in_water, on_island],
+            modifier: None,
+            river_modifier: None,
+            mask_modifier: None,
+            sat_modifier: None,
+            removed: Vec::new(),
+            courses: Vec::new(),
+            ponds: Vec::new(),
+        });
+        let waters = [(lakes[0].points.as_slice(), lakes[0].holes.as_slice(), lakes[0].level)];
+        let gone = crate::ponds::drowned_with_holes(&w, &waters);
+        assert!(gone.contains(&in_water), "tree generated by Biomes inside lake should be removed");
+        assert!(!gone.contains(&on_island), "tree on real island should stay");
+        assert!(!gone.contains(&water_obj), "water model should never be removed");
     }
 
     #[test]

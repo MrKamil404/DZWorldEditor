@@ -1117,7 +1117,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             }
             number(ui, t("Water under the top m"), &mut g.freeboard, 0.0..=30.0);
             let kirov = g.kind == DamKind::Hydro && g.hydro.body == dz_core::hydro_dam::DamBody::Kirov;
-            if g.kind == DamKind::Hydro {
+            if g.kind == DamKind::Hydro && dz_core::hydro_dam::DamBody::ALL.len() > 1 {
                 row(ui, &t("Body"), |ui| {
                     egui::ComboBox::from_id_salt("dam_body").selected_text(t(g.hydro.body.name())).show_ui(ui, |ui| {
                         for k in dz_core::hydro_dam::DamBody::ALL {
@@ -1125,10 +1125,10 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                         }
                     });
                 });
-                if kirov {
-                    ui.weak(t("The buttress dam of Takistan, 70 m high, in bays of 49 m with its spillway at the river. In a shallower valley its lower part stays under the ground."));
-                    ui.weak(t("Its pieces come with the game in its nasdara folder, apart from the base game, like the buildings of Sakhal. Its power house (KirovDam_PowerPlant) and penstocks are there too, to place by hand."));
-                }
+            }
+            if kirov {
+                ui.weak(t("The buttress dam of Takistan, 70 m high, in bays of 49 m with its spillway at the river. In a shallower valley its lower part stays under the ground."));
+                ui.weak(t("Its pieces come with the game in its nasdara folder, apart from the base game, like the buildings of Sakhal. Its power house (KirovDam_PowerPlant) and penstocks are there too, to place by hand."));
             }
             if g.kind == DamKind::Earth || g.kind == DamKind::Hydro && !kirov {
                 number(ui, t("Width of the top m"), &mut g.crest_width, 2.0..=40.0);
@@ -3380,7 +3380,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                     } else {
                         a.info(tf("Water {0} m high over {1} ha", &[&level, &ha]));
                     }
-                    if let Some(mask) = made.mask { store_mask(a, id, &name, mask); }
+                    if let Some(mask) = made.mask { store_mask_checked(a, id, &name, mask, Some(0)); }
                     match made.modifier {
                         Some(m) => store_modifier(a, id, m),
                         None => clear_modifier(a, id),
@@ -3437,11 +3437,11 @@ pub fn run_generator(app: &mut App, id: u64) {
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, made.objects);
                     store_water_satellite(a, id, &name, satellite);
-                    let waters: Vec<(&[[f32; 2]], f32)> = made.lakes.iter().map(|l| (l.points.as_slice(), l.level)).collect();
-                    let gone = take_drowned(a, id, &waters);
+                    let waters: Vec<(&[[f32; 2]], &[Vec<[f32; 2]>], f32)> = made.lakes.iter().map(|l| (l.points.as_slice(), l.holes.as_slice(), l.level)).collect();
+                    let gone = take_drowned_with_holes(a, id, &waters);
                     let ha: f32 = made.lakes.iter().map(|l| l.hectares).sum();
                     a.info(tf("{0} lakes over {1} ha; {2} objects under them taken away", &[&made.lakes.len().to_string(), &format!("{ha:.1}"), &gone.to_string()]));
-                    if let Some(mask) = made.mask { store_mask(a, id, &name, mask); }
+                    if let Some(mask) = made.mask { store_mask_checked(a, id, &name, mask, Some(0)); }
                     if let Some(g) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) {
                         g.ponds = made.lakes.iter().enumerate().map(|(i, l)| dz_core::ponds::KeptPond { points: l.points.clone(), holes: l.holes.clone(), style: styles[i] }).collect();
                     }
@@ -3997,12 +3997,18 @@ fn prewarm_models(db: &dz_core::model_info::ModelDb, models: &[String]) {
 
 /// What a generator changed in the mask becomes its mask modifier, replacing its earlier run.
 fn store_mask(a: &mut App, id: u64, name: &str, data: Vec<u8>) {
+    store_mask_checked(a, id, name, data, None);
+}
+
+/// Like [`store_mask`], skipping the second un-tiered tile-limit pass when the generator already
+/// enforced the tile limit with protected bed/shore layers (e.g. [`dz_core::pond_shore::make`]).
+fn store_mask_checked(a: &mut App, id: u64, name: &str, data: Vec<u8>, prechecked: Option<usize>) {
     let Some(d) = a.doc.as_ref() else { return };
     if d.world.mask.data.len() != data.len() { return; }
     let old = d.world.generators.iter().find(|g| g.id == id).and_then(|g| g.mask_modifier);
     let tiles = dz_core::maskmod::diff_tiles(&d.world.mask.data, &data, d.world.mask.width, d.world.mask.height, |x, y| old.is_some_and(|m| d.world.mask_covered(m, x, y)));
     if tiles.is_empty() && old.is_none() { return; }
-    if crate::maskmods::store(a, Some(id), dz_core::maskmod::MaskKind::Paint, name.to_string(), tiles).is_some() {
+    if crate::maskmods::store_checked(a, Some(id), dz_core::maskmod::MaskKind::Paint, name.to_string(), tiles, prechecked).is_some() {
         if let Some(d) = a.doc.as_mut() { d.history.group_last(2, name); }
     }
 }
@@ -4218,10 +4224,16 @@ fn store_water_satellite(a: &mut App, id: u64, name: &str, satellite: Option<(st
 /// `id`, and puts back what an earlier run took and the water no longer covers. Returns how
 /// many objects are under the water now.
 fn take_drowned(a: &mut App, id: u64, waters: &[(&[[f32; 2]], f32)]) -> usize {
+    let empty: &[Vec<[f32; 2]>] = &[];
+    let with_holes: Vec<(&[[f32; 2]], &[Vec<[f32; 2]>], f32)> = waters.iter().map(|&(lake, level)| (lake, empty, level)).collect();
+    take_drowned_with_holes(a, id, &with_holes)
+}
+
+fn take_drowned_with_holes(a: &mut App, id: u64, waters: &[(&[[f32; 2]], &[Vec<[f32; 2]>], f32)]) -> usize {
     let (taken, kept) = a.doc.as_ref().map(|d| {
         let w = &d.world;
-        let kept = w.generators.iter().find(|g| g.id == id).map(|g| g.removed.iter().map(|s| { let o = s.object(0); waters.iter().any(|(lake, level)| dz_core::ponds::drowns(&w.base, lake, *level, o.x, o.z)) }).collect()).unwrap_or_default();
-        (dz_core::ponds::drowned(w, waters), kept)
+        let kept = w.generators.iter().find(|g| g.id == id).map(|g| g.removed.iter().map(|s| { let o = s.object(0); waters.iter().any(|(lake, holes, level)| dz_core::ponds::drowns_with_holes(&w.base, lake, holes, *level, o.x, o.z)) }).collect()).unwrap_or_default();
+        (dz_core::ponds::drowned_with_holes(w, waters), kept)
     }).unwrap_or_default();
     apply_precomputed_remove(a, id, taken, kept)
 }

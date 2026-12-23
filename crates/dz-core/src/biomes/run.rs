@@ -1750,6 +1750,16 @@ mod tests {
         let heights: Vec<f32> = hollow.points.iter().map(|q| w.base.sample(q[0], q[1])).collect();
         let (lo, hi) = heights.iter().fold((f32::MAX, f32::MIN), |(a, b), h| (a.min(*h), b.max(*h)));
         assert!(hi - lo < 2.0, "{lo} {hi}");
+        // No trees or plants may stand inside the hollow lake.
+        let plants = &out.objects[..out.plants];
+        let in_lake = plants.iter().filter(|o| crate::shapes::point_in_polygon(&hollow.points, o.x, o.z) && !hollow.holes.iter().any(|h| crate::shapes::point_in_polygon(h, o.x, o.z))).count();
+        assert_eq!(in_lake, 0, "{in_lake} plants placed inside hollow lake (holes={})", hollow.holes.len());
+        // The lake bed must be painted in the mask.
+        let mask = out.mask.as_ref().unwrap();
+        let bed = w.layer_index("cp_dirt").unwrap() as u8;
+        let (mw, size) = (w.mask.width, w.meta.size_m());
+        let at_bed = mask[((1.0 - 1000.0 / size) * mw as f32) as usize * mw + (1500.0 / size * mw as f32) as usize];
+        assert_eq!(at_bed, bed, "lake center mask layer {at_bed} != bed {bed}");
         // Without the setting the old projects keep their ponds.
         assert_eq!(super::super::ponds::PondSettings::default().from_hollows, 0.0);
     }
