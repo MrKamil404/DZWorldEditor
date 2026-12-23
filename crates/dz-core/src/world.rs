@@ -517,6 +517,15 @@ pub enum ModShape {
 pub struct PondArea {
     pub points: Vec<[f32; 2]>,
     pub level: f32,
+    /// Optional per-area basin depth override (older projects omit this and use `ModShape::Pond::depth`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<f32>,
+    /// Optional per-area rim blend override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<f32>,
+    /// Optional per-area bank width override (`0.0` disables raised dikes around swamp pools).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bank: Option<f32>,
 }
 
 impl PondArea {
@@ -813,7 +822,15 @@ fn apply_ponds(height: &mut Heightmap, mods: &[&TerrainModifier], area: Rect) {
                 [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
             });
             let min_extent = (bounds[2] - bounds[0]).min(bounds[3] - bounds[1]).max(cell);
-            entries.push(PondEntry { area: a, bounds, min_extent, depth: *depth, blend: *blend, bank: *bank, falloff: m.falloff });
+            entries.push(PondEntry {
+                area: a,
+                bounds,
+                min_extent,
+                depth: a.depth.unwrap_or(*depth),
+                blend: a.blend.unwrap_or(*blend),
+                bank: a.bank.unwrap_or(*bank),
+                falloff: m.falloff,
+            });
         }
     }
     if entries.is_empty() {
@@ -2335,7 +2352,7 @@ mod tests {
         let mut w = World::new(WorldMeta::new("t", 64, 8.0), 10.0);
         // Ground falling away to the east, past the shore.
         for j in 0..64 { for i in 0..64 { w.base.set(i, j, 20.0 - i as f32 * 0.2); } }
-        let area = PondArea { points: vec![[100.0, 100.0], [300.0, 100.0], [300.0, 300.0], [100.0, 300.0]], level: 10.0 };
+        let area = PondArea { points: vec![[100.0, 100.0], [300.0, 100.0], [300.0, 300.0], [100.0, 300.0]], level: 10.0, depth: None, blend: None, bank: None };
         w.modifiers.push(TerrainModifier { id: 1, name: "p".into(), enabled: true, x: 200.0, z: 200.0, yaw: 0.0, shape: ModShape::Pond { areas: vec![area], depth: 3.0, blend: 16.0, bank: 24.0 }, mode: ModMode::Flatten, target: None, amount: 0.0, falloff: 16.0, attached: None, follow: false });
         w.recompose(None);
         // The middle is the floor; the low side just outside is raised over the water.
@@ -2348,8 +2365,8 @@ mod tests {
     #[test]
     fn adjacent_ponds_do_not_bury_each_other() {
         let mut w = World::new(WorldMeta::new("t", 64, 4.0), 10.0);
-        let upper = PondArea { points: vec![[40.0, 40.0], [100.0, 40.0], [100.0, 100.0], [40.0, 100.0]], level: 14.0 };
-        let lower = PondArea { points: vec![[112.0, 40.0], [172.0, 40.0], [172.0, 100.0], [112.0, 100.0]], level: 10.0 };
+        let upper = PondArea { points: vec![[40.0, 40.0], [100.0, 40.0], [100.0, 100.0], [40.0, 100.0]], level: 14.0, depth: None, blend: None, bank: None };
+        let lower = PondArea { points: vec![[112.0, 40.0], [172.0, 40.0], [172.0, 100.0], [112.0, 100.0]], level: 10.0, depth: None, blend: None, bank: None };
         w.modifiers.push(TerrainModifier { id: 1, name: "upper".into(), enabled: true, x: 70.0, z: 70.0, yaw: 0.0, shape: ModShape::Pond { areas: vec![upper], depth: 2.5, blend: 6.0, bank: 24.0 }, mode: ModMode::Flatten, target: None, amount: 0.0, falloff: 12.0, attached: None, follow: false });
         w.modifiers.push(TerrainModifier { id: 2, name: "lower".into(), enabled: true, x: 142.0, z: 70.0, yaw: 0.0, shape: ModShape::Pond { areas: vec![lower], depth: 2.5, blend: 6.0, bank: 24.0 }, mode: ModMode::Flatten, target: None, amount: 0.0, falloff: 12.0, attached: None, follow: false });
         w.recompose(None);
@@ -2362,7 +2379,7 @@ mod tests {
     #[test]
     fn small_pond_reaches_full_depth() {
         let mut w = World::new(WorldMeta::new("t", 64, 1.0), 10.0);
-        let small = PondArea { points: vec![[20.0, 20.0], [28.0, 20.0], [28.0, 28.0], [20.0, 28.0]], level: 10.0 };
+        let small = PondArea { points: vec![[20.0, 20.0], [28.0, 20.0], [28.0, 28.0], [20.0, 28.0]], level: 10.0, depth: None, blend: None, bank: None };
         w.modifiers.push(TerrainModifier { id: 1, name: "small".into(), enabled: true, x: 24.0, z: 24.0, yaw: 0.0, shape: ModShape::Pond { areas: vec![small], depth: 2.0, blend: 12.0, bank: 12.0 }, mode: ModMode::Flatten, target: None, amount: 0.0, falloff: 8.0, attached: None, follow: false });
         w.recompose(None);
         assert!((w.height.sample(24.0, 24.0) - 8.0).abs() < 0.05, "small pond center {}", w.height.sample(24.0, 24.0));

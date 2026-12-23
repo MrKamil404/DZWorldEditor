@@ -567,7 +567,7 @@ pub fn reservoir(h: &Heightmap, line: &[[f32; 2]], g: &DamGen) -> Result<Reservo
     if ring.len() < 3 {
         return Err(DamError::AboveWater.into());
     }
-    Ok(Reservoir { area: PondArea { points: ring, level }, crest, hectares: count as f32 * cell * cell / 10_000.0 })
+    Ok(Reservoir { area: PondArea { points: ring, level, depth: None, blend: None, bank: None }, crest, hectares: count as f32 * cell * cell / 10_000.0 })
 }
 
 /// Keeps the edge of the reservoir polygon behind `safe_off` metres on the water side of the dam

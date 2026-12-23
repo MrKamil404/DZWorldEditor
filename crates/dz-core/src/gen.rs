@@ -3257,7 +3257,7 @@ fn pond_level(base: &Heightmap, shape: &crate::shapes::MapShape, g: &crate::libr
 
 /// The basins of the polygons, for a generator that shapes the terrain under its ponds.
 pub fn pond_modifier(base: &Heightmap, id: u64, name: &str, polygons: &[crate::shapes::MapShape], g: &crate::library::PondGen) -> Option<TerrainModifier> {
-    let areas: Vec<crate::world::PondArea> = polygons.iter().filter(|s| s.points.len() >= 3).map(|s| crate::world::PondArea { points: s.points.clone(), level: pond_level(base, s, g) }).collect();
+    let areas: Vec<crate::world::PondArea> = polygons.iter().filter(|s| s.points.len() >= 3).map(|s| crate::world::PondArea { points: s.points.clone(), level: pond_level(base, s, g), depth: None, blend: None, bank: None }).collect();
     let b = areas.iter().flat_map(|a| &a.points).fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
     let falloff = (g.bank * 0.75).max(g.blend).max(6.0);
     (!areas.is_empty()).then(|| TerrainModifier { id, name: name.to_string(), enabled: true, x: (b[0] + b[2]) * 0.5, z: (b[1] + b[3]) * 0.5, yaw: 0.0, shape: ModShape::Pond { areas, depth: g.depth, blend: g.blend, bank: g.bank }, mode: ModMode::Flatten, target: None, amount: 0.0, falloff, attached: None, follow: false })
