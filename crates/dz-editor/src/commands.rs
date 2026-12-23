@@ -82,9 +82,12 @@ pub const MENUS: &[Command] = &[
     command("Selection", icons::SHUFFLE, "Randomize", selected, crate::find_ui::randomize_selection),
     command("Shapes", icons::WAVES, "Find water courses", idle, |a| a.find_water_courses()),
     command("View", icons::RULER, "Measure", project, |a| a.measure = crate::app::Measure { active: !a.measure.active, points: Vec::new() }),
-    command("View", icons::CORNERS_OUT, "Full screen", project, |a| {
+    command("View", icons::CORNERS_OUT, "Full screen", |a| a.fullscreen || (a.doc.is_some() && !a.detached), |a| {
         let (ctx, on) = (a.ctx.clone(), !a.fullscreen);
         crate::panels::set_fullscreen(a, &ctx, on)
+    }),
+    command("View", icons::EYE_SLASH, "Clean view", |a| a.fullscreen, |a| {
+        crate::panels::set_fullscreen_clean(a, !a.fullscreen_clean);
     }),
     command("View", icons::ARROW_SQUARE_OUT, "View in a separate window", project, |a| a.detached = !a.detached),
     command("View", icons::LAYOUT, "Default layout", always, crate::layout::reset),

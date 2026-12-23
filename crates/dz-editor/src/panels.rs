@@ -342,14 +342,52 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
         app.lib_dirty = false;
         if let Err(e) = app.library.save(&crate::library_ui::library_path()) { app.error(format!("{e:#}")); }
     }
-    if ctx.input(|i| i.key_pressed(egui::Key::F11)) && !ctx.wants_keyboard_input() {
-        set_fullscreen(app, ctx, !app.fullscreen);
+    if let Some((target_fs, wait)) = app.fullscreen_step {
+        let ready = if target_fs {
+            !ctx.input(|i| i.viewport().maximized.unwrap_or(false)) || wait == 0
+        } else {
+            !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)) || wait == 0
+        };
+        if ready {
+            app.fullscreen_step = None;
+            if target_fs {
+                if app.fullscreen {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+                }
+            } else if !app.fullscreen && app.fullscreen_was_maximized {
+                app.fullscreen_was_maximized = false;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            }
+        } else {
+            app.fullscreen_step = Some((target_fs, wait.saturating_sub(1)));
+            ctx.request_repaint();
+        }
+    }
+    if app.fullscreen && (app.doc.is_none() || app.detached) {
+        set_fullscreen(app, ctx, false);
+    }
+    if !ctx.wants_keyboard_input() {
+        let (f11_plain, f11_shift, esc) = ctx.input(|i| (
+            i.key_pressed(egui::Key::F11) && i.modifiers.is_none(),
+            i.key_pressed(egui::Key::F11) && i.modifiers.shift_only(),
+            i.key_pressed(egui::Key::Escape),
+        ));
+        if f11_plain && (app.fullscreen || (app.doc.is_some() && !app.detached)) {
+            set_fullscreen(app, ctx, !app.fullscreen);
+        } else if f11_shift && app.fullscreen {
+            set_fullscreen_clean(app, !app.fullscreen_clean);
+        } else if esc && app.fullscreen && app.fullscreen_clean && matches!(app.dialog, Dialog::None) && !ctx.memory(|m| m.any_popup_open()) {
+            set_fullscreen_clean(app, false);
+        }
     }
     if app.fullscreen && app.doc.is_some() && !app.detached {
+        // Compute insets before drawing the viewport so view_header and minimap shift out of the way.
+        app.fullscreen_insets = crate::layout::fullscreen_insets(app, ctx);
         // The view takes the whole screen; the panels slide in over it at the edges.
         egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::pal().card)).show(ctx, |ui| viewport::central(app, ui));
         edge_panels(app, ctx);
     } else {
+        app.fullscreen_insets = [0.0; 4];
         menu_bar(app, ctx);
         toolbar(app, ctx);
         status_bar(app, ctx);
@@ -409,23 +447,86 @@ fn saving_overlay(app: &App, ctx: &egui::Context) {
 
 /// Turns the full screen view on or off, for the window as well.
 pub fn set_fullscreen(app: &mut App, ctx: &egui::Context, on: bool) {
+    let on = on && app.doc.is_some() && !app.detached;
     app.fullscreen = on;
     app.edge_open = [false; 4];
-    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(on));
+    app.fullscreen_clean = false;
+    app.fullscreen_clean_at = None;
+    app.edge_timers = [(None, None); 4];
+    app.fullscreen_insets = [0.0; 4];
+    if on {
+        let was_max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        app.fullscreen_was_maximized = was_max;
+        if was_max {
+            // Un-maximise first: on Windows, entering borderless fullscreen directly from a
+            // maximised borderless window leaves the client area clipped to the work area above
+            // the taskbar (showing a black strip at the bottom).
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+            app.fullscreen_step = Some((true, 2));
+            ctx.request_repaint();
+        } else {
+            app.fullscreen_step = None;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+        }
+    } else {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        if app.fullscreen_was_maximized {
+            app.fullscreen_step = Some((false, 2));
+            ctx.request_repaint();
+        } else {
+            app.fullscreen_step = None;
+        }
+    }
 }
 
-/// The full screen view's panels (see [`crate::layout::edge_panels`]), with the work going on
-/// and a hint where the panels are.
+/// Turns clean view on or off while in full screen, hiding all interface overlays for an unobstructed 3D view.
+pub fn set_fullscreen_clean(app: &mut App, on: bool) {
+    if !app.fullscreen {
+        return;
+    }
+    app.fullscreen_clean = on;
+    app.fullscreen_clean_at = on.then(std::time::Instant::now);
+    app.edge_timers = [(None, None); 4];
+}
+
+/// The full screen view's panels (see [`crate::layout::edge_panels`]), background task progress,
+/// and the brief fading hint when clean view is enabled.
 fn edge_panels(app: &mut App, ctx: &egui::Context) {
     let screen = ctx.screen_rect();
     crate::layout::edge_panels(app, ctx);
-    let frame = egui::Frame::new().fill(theme::pal().panel).stroke(egui::Stroke::new(1.0_f32, theme::pal().edge)).inner_margin(egui::Margin::same(6)).corner_radius(4.0);
+    if app.fullscreen_clean {
+        if let Some(at) = app.fullscreen_clean_at {
+            let elapsed = at.elapsed().as_secs_f32();
+            const TOTAL: f32 = 2.8;
+            if elapsed < TOTAL {
+                let alpha = if elapsed > TOTAL - 1.0 { (TOTAL - elapsed).clamp(0.0, 1.0) } else { 1.0 };
+                let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("clean_view_hint")));
+                let text = t("Clean view · Shift+F11 or Esc to show UI");
+                let fg = Color32::from_white_alpha((220.0 * alpha) as u8);
+                let bg = Color32::from_black_alpha((160.0 * alpha) as u8);
+                let galley = p.layout_no_wrap(text, egui::FontId::proportional(12.0), fg);
+                let pill = egui::Rect::from_center_size(pos2(screen.center().x, screen.top() + 20.0), galley.size() + vec2(20.0, 10.0));
+                p.rect_filled(pill, 12.0, bg);
+                p.galley(pill.center() - galley.size() * 0.5, galley, fg);
+                ctx.request_repaint();
+            } else {
+                app.fullscreen_clean_at = None;
+            }
+        }
+        return;
+    }
+    let frame = egui::Frame::new()
+        .fill(theme::pal().panel)
+        .stroke(egui::Stroke::new(1.0_f32, theme::pal().edge))
+        .inner_margin(egui::Margin::same(6))
+        .corner_radius(4.0);
+    let bottom_clear = if app.fullscreen_insets[3] > 0.0 { app.fullscreen_insets[3] + 40.0 } else { 64.0 };
     // Work going on in the background, which the hidden status bar would show.
     if let Some(task) = &app.task {
         let (title, stage, progress) = (task.title.clone(), task.job.current_stage(), task.job.progress());
         let mut cancel = false;
-        let at = pos2(screen.center().x - 200.0, screen.bottom() - if app.edge_open[3] { 320.0 } else { 46.0 });
-        egui::Area::new(egui::Id::new("fullscreen_task")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
+        let at = pos2(screen.center().x - 200.0, screen.bottom() - bottom_clear);
+        egui::Area::new(egui::Id::new("fullscreen_task")).order(egui::Order::Middle).fixed_pos(at).show(ctx, |ui| {
             frame.show(ui, |ui| {
                 ui.set_width(400.0);
                 ui.horizontal(|ui| {
@@ -437,11 +538,29 @@ fn edge_panels(app: &mut App, ctx: &egui::Context) {
         });
         if cancel { task.job.cancel(); }
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
-    }
-    // A hint where the panels are, faint until used.
-    if crate::layout::none_open(app) {
-        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("edge_hint")));
-        p.text(pos2(screen.center().x, screen.top() + 6.0), egui::Align2::CENTER_TOP, t("Move to an edge for the panels · F11 leaves full screen"), egui::FontId::proportional(11.0), egui::Color32::from_white_alpha(70));
+    } else if let Some((progress, stage)) = crate::road_net_ui::building(app) {
+        let at = pos2(screen.center().x - 200.0, screen.bottom() - bottom_clear);
+        egui::Area::new(egui::Id::new("fullscreen_task")).order(egui::Order::Middle).fixed_pos(at).show(ctx, |ui| {
+            frame.show(ui, |ui| {
+                ui.set_width(400.0);
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.add(egui::ProgressBar::new(progress).desired_width(360.0).text(format!("{}: {stage}", t("Making the generated roads"))));
+                });
+            });
+        });
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    } else if app.loader.pending() > 0 {
+        let pending = app.loader.pending();
+        let at = pos2(screen.center().x - 110.0, screen.bottom() - bottom_clear);
+        egui::Area::new(egui::Id::new("fullscreen_task")).order(egui::Order::Middle).fixed_pos(at).show(ctx, |ui| {
+            frame.show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new(tf("Loading models: {0}", &[&pending.to_string()])).small().color(theme::pal().warn));
+                });
+            });
+        });
     }
 }
 
@@ -724,10 +843,19 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui) {
                 }
                 saved_views_menu(app, ui);
                 ui.separator();
-                if ui.add_enabled(app.doc.is_some(), egui::Button::new(icons::with(icons::CORNERS_OUT, &t("Full screen"))).shortcut_text("F11")).on_hover_text(t("The view takes the whole screen; move the pointer to an edge for the panels.")).clicked() {
+                if ui.add_enabled(app.fullscreen || (app.doc.is_some() && !app.detached), egui::Button::new(icons::with(if app.fullscreen { icons::CORNERS_IN } else { icons::CORNERS_OUT }, &t("Full screen"))).shortcut_text("F11")).on_hover_text(t("The view takes the whole screen; use the edge handles or hover an edge for the panels.")).clicked() {
                     let on = !app.fullscreen;
                     set_fullscreen(app, ctx, on);
                     ui.close_menu();
+                }
+                if app.fullscreen {
+                    if ui.add(egui::Button::new(icons::with(icons::EYE_SLASH, &t("Clean view"))).shortcut_text("Shift+F11").selected(app.fullscreen_clean)).on_hover_text(t("Hide all overlays, handles and panels for an unobstructed 3D view.")).clicked() {
+                        set_fullscreen_clean(app, !app.fullscreen_clean);
+                        ui.close_menu();
+                    }
+                    if ui.checkbox(&mut app.settings.layout.edge_hover, t("Open panels on edge hover")).on_hover_text(t("Slide panels open when resting the pointer on a screen edge in full screen.")).changed() {
+                        app.settings.save();
+                    }
                 }
                 if ui.add_enabled(app.doc.is_some(), egui::Button::new(icons::with(icons::ARROW_SQUARE_OUT, &if app.detached { t("Bring the view back") } else { t("View in a separate window") }))).clicked() {
                     app.detached = !app.detached;
@@ -790,6 +918,28 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui) {
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if own_title_bar(app) { window_buttons(ui); }
+                if app.fullscreen {
+                    if ui.add(egui::Button::new(RichText::new(icons::CORNERS_IN).color(theme::pal().text_bright)).small()).on_hover_text(t("Exit full screen (F11)")).clicked() {
+                        set_fullscreen(app, ctx, false);
+                    }
+                    let pinned = app.settings.layout.pinned[0];
+                    let pin_icon = if pinned { icons::PUSH_PIN } else { icons::PUSH_PIN_SLASH };
+                    let pin_tip = if pinned { t("Pinned: stays on screen. Click to let it slide away again.") } else { t("Pin: keep this panel on screen.") };
+                    if ui.add(egui::Button::new(RichText::new(pin_icon).color(if pinned { theme::pal().accent } else { theme::pal().text_dim })).small().frame(pinned)).on_hover_text(pin_tip).clicked() {
+                        app.settings.layout.pinned[0] = !pinned;
+                        app.settings.save();
+                    }
+                    if ui.add(egui::Button::new(RichText::new(icons::EYE_SLASH).color(theme::pal().text_dim)).small().frame(false)).on_hover_text(t("Clean view (Shift+F11): hides all overlays, handles and panels.")).clicked() {
+                        set_fullscreen_clean(app, true);
+                    }
+                    let hover = app.settings.layout.edge_hover;
+                    let hover_tip = if hover { t("Edge hover on: resting at a screen edge opens its panel. Click to use edge handles only.") } else { t("Edge hover off: click edge handles to open panels. Click to re-enable edge hover.") };
+                    if ui.add(egui::Button::new(RichText::new(icons::CURSOR_CLICK).color(if hover { theme::pal().accent } else { theme::pal().text_dim })).small().frame(hover)).on_hover_text(hover_tip).clicked() {
+                        app.settings.layout.edge_hover = !hover;
+                        app.settings.save();
+                    }
+                    ui.add_space(4.0);
+                }
                 app.updater.bar(ui);
                 ui.add_space(6.0);
                 coffee_button(ui);
@@ -4423,7 +4573,12 @@ fn modifier_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     }
 }
 
+#[allow(dead_code)]
 pub(crate) fn bottom_panel(app: &mut App, ui: &mut egui::Ui) {
+    bottom_panel_with_right(app, ui, |_, _| {});
+}
+
+pub(crate) fn bottom_panel_with_right(app: &mut App, ui: &mut egui::Ui, right_actions: impl FnOnce(&mut App, &mut egui::Ui)) {
     ui.horizontal(|ui| {
         // What the log took in while it was not open is read once it is.
         if app.bottom == BottomTab::Output { app.log_seen = app.log.len(); }
@@ -4453,6 +4608,10 @@ pub(crate) fn bottom_panel(app: &mut App, ui: &mut egui::Ui) {
             ui.separator();
             ui.add(crate::theme::ValueField::new(&mut app.settings.library_tile, 48.0..=240.0).show_value(false).text(icons::MAGNIFYING_GLASS_PLUS));
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            right_actions(app, ui);
+        });
     });
     match app.bottom {
         BottomTab::Content => crate::asset_browser::ui(app, ui),

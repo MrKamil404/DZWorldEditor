@@ -4935,23 +4935,44 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
     }
     crate::mission_ui::draw_map(app, &painter, v, resp);
     crate::team_ui::draw_diff_overlay(app, &painter, v);
-    // Frames per second, small in the top right corner.
-    if app.settings.show_fps && app.frame_ms > 0.0 {
-        let text = format!("{:.0} FPS  {:.1} ms", 1000.0 / app.frame_ms, app.frame_ms);
-        let font = egui::FontId::monospace(11.0);
-        let galley = painter.layout_no_wrap(text, font, Color32::from_gray(225));
-        let at = pos2(v.rect.right() - galley.size().x - 10.0, v.rect.top() + 8.0);
-        painter.rect_filled(Rect::from_min_size(at - vec2(5.0, 3.0), galley.size() + vec2(10.0, 6.0)), 4.0, Color32::from_black_alpha(130));
-        painter.galley(at, galley, Color32::from_gray(225));
+    // Frames per second, tile debug and compass: shifted into the unobstructed HUD rect in full
+    // screen, and hidden altogether in clean view.
+    let clean_view = app.fullscreen && app.fullscreen_clean;
+    if !clean_view {
+        let hud = hud_rect_for(app, painter.ctx(), v.rect);
+        if hud.width() > 80.0 && hud.height() > 60.0 {
+            if app.settings.show_fps && app.frame_ms > 0.0 {
+                let text = format!("{:.0} FPS  {:.1} ms", 1000.0 / app.frame_ms, app.frame_ms);
+                let font = egui::FontId::monospace(11.0);
+                let galley = painter.layout_no_wrap(text, font, Color32::from_gray(225));
+                let at = pos2(hud.right() - galley.size().x - 10.0, hud.top() + 8.0);
+                painter.rect_filled(Rect::from_min_size(at - vec2(5.0, 3.0), galley.size() + vec2(10.0, 6.0)), 4.0, Color32::from_black_alpha(130));
+                painter.galley(at, galley, Color32::from_gray(225));
+            }
+            draw_tile_debug(app, &painter, v, hud);
+            // Compass.
+            let c = pos2(hud.right() - 34.0, hud.bottom() - 34.0);
+            let (nx, nz) = if v.ortho { (0.0, -1.0) } else { (-v.right[2], -(v.forward[2] * 0.5 + 0.5).max(0.3)) };
+            let n = vec2(nx, nz).normalized() * 18.0;
+            painter.circle_filled(c, 22.0, Color32::from_black_alpha(110));
+            painter.arrow(c - n * 0.6, n * 1.5, Stroke::new(2.0_f32, Color32::from_rgb(230, 80, 70)));
+            painter.text(c + n * 1.15, egui::Align2::CENTER_CENTER, "N", egui::FontId::proportional(10.0), Color32::WHITE);
+        }
     }
-    draw_tile_debug(app, &painter, v);
-    // Compass.
-    let c = pos2(v.rect.right() - 34.0, v.rect.bottom() - 34.0);
-    let (nx, nz) = if v.ortho { (0.0, -1.0) } else { (-v.right[2], -(v.forward[2] * 0.5 + 0.5).max(0.3)) };
-    let n = vec2(nx, nz).normalized() * 18.0;
-    painter.circle_filled(c, 22.0, Color32::from_black_alpha(110));
-    painter.arrow(c - n * 0.6, n * 1.5, Stroke::new(2.0_f32, Color32::from_rgb(230, 80, 70)));
-    painter.text(c + n * 1.15, egui::Align2::CENTER_CENTER, "N", egui::FontId::proportional(10.0), Color32::WHITE);
+}
+
+/// Viewport sub-rectangle unobstructed by visible full screen edge panels, for HUD overlays.
+fn hud_rect_for(app: &App, ctx: &egui::Context, rect: Rect) -> Rect {
+    if !app.fullscreen {
+        return rect;
+    }
+    let screen = ctx.screen_rect();
+    let [top_in, left_in, right_in, bot_in] = app.fullscreen_insets;
+    let safe = Rect::from_min_max(
+        pos2(screen.left() + left_in, screen.top() + top_in),
+        pos2(screen.right() - right_in, screen.bottom() - bot_in),
+    );
+    rect.intersect(safe)
 }
 
 /// Counts the surfaces of the texture tile under the brush when the Paint tool shows it: again
@@ -4977,7 +4998,7 @@ fn refresh_tile_debug(app: &mut App, hover: Option<V3>) {
 
 /// The outline of the texture tile under the brush and the list of its surfaces in the top
 /// right corner of the view.
-fn draw_tile_debug(app: &App, painter: &egui::Painter, v: &View) {
+fn draw_tile_debug(app: &App, painter: &egui::Painter, v: &View, hud: Rect) {
     let (Some((_, _, info)), Some(doc)) = (&app.paint.tile_debug_cache, &app.doc) else { return };
     let world = &doc.world;
     let n = info.surfaces.len();
@@ -5013,8 +5034,8 @@ fn draw_tile_debug(app: &App, painter: &egui::Painter, v: &View) {
     let brush = app.paint.layer;
     let fits = u8::try_from(brush).is_ok_and(|l| info.allows(l));
     let rows = n + 2;
-    let top = v.rect.top() + if app.settings.show_fps && app.frame_ms > 0.0 { 34.0 } else { 8.0 };
-    let frame = Rect::from_min_size(pos2(v.rect.right() - width - 10.0, top), vec2(width, rows as f32 * line + 10.0));
+    let top = hud.top() + if app.settings.show_fps && app.frame_ms > 0.0 { 34.0 } else { 8.0 };
+    let frame = Rect::from_min_size(pos2(hud.right() - width - 10.0, top), vec2(width, rows as f32 * line + 10.0));
     painter.rect_filled(frame, 4.0, Color32::from_black_alpha(160));
     painter.rect_stroke(frame, 4.0, Stroke::new(1.0_f32, status.gamma_multiply(0.6)), egui::StrokeKind::Inside);
     let mut y = frame.top() + 5.0;
@@ -6152,7 +6173,11 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         }
         ctx.request_repaint();
     }
-    view_header(app, ui, rect, top);
+    let hud_rect = hud_rect_for(app, &ctx, rect);
+    let clean_view = app.fullscreen && app.fullscreen_clean;
+    if !clean_view && hud_rect.width() > 60.0 && hud_rect.height() > 40.0 {
+        view_header(app, ui, hud_rect, top);
+    }
     // How far a turn has gone, and its step while it goes by steps.
     if let (Some(d), Some(m)) = (app.drag.as_ref().filter(|d| d.started && d.handle == Handle::Spin), ctx.pointer_latest_pos()) {
         if let Some((id, b)) = d.before.first() {
@@ -6202,8 +6227,10 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     }
     if top {
         camera_marker(app, &ui.painter_at(rect), &v);
-    } else if app.settings.minimap {
-        minimap(app, ui, rect);
+    } else if app.settings.minimap && !clean_view {
+        minimap(app, ui, hud_rect);
+    } else if clean_view {
+        app.minimap_hover = false;
     }
     if resp.secondary_clicked() {
         app.game_pick = None;
@@ -7335,7 +7362,14 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "shottask" => app.shot_during_task = Some(arg),
         "selcount" => eprintln!("SELCOUNT {}", app.selection.len()),
         "fullscreen" => crate::panels::set_fullscreen(app, ctx, arg == "1"),
-        "edge" => { if let Ok(k) = arg.parse::<usize>() { if k < 4 { app.edge_open[k] = true; } } }
+        "cleanview" => crate::panels::set_fullscreen_clean(app, arg == "1"),
+        "edge" => {
+            if arg == "none" || arg == "-1" {
+                app.edge_open = [false; 4];
+            } else if let Ok(k) = arg.parse::<usize>() {
+                if k < 4 { app.edge_open[k] = true; }
+            }
+        }
         "detach" => app.detached = arg == "1",
         "selall" => {
             if let Some(d) = &app.doc {

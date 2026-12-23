@@ -1,4 +1,19 @@
 {
+  "Click or hover edge to open": {"pl": "Kliknij lub najedź na krawędź, aby otworzyć", "de": "Klicken oder Rand berühren zum Öffnen", "ru": "Нажмите или подведите к краю, чтобы открыть"},
+  "Click to open": {"pl": "Kliknij, aby otworzyć", "de": "Zum Öffnen klicken", "ru": "Нажмите, чтобы открыть"},
+  "Menu": {"pl": "Menu", "de": "Menü", "ru": "Меню"},
+  "Menu & toolbar": {"pl": "Menu i pasek narzędzi", "de": "Menü & Werkzeugleiste", "ru": "Меню и панель инструментов"},
+  "Outliner & Details": {"pl": "Lista i szczegóły", "de": "Gliederung & Details", "ru": "Структура и свойства"},
+  "Content": {"pl": "Zasoby", "de": "Inhalt", "ru": "Контент"},
+  "Clean view": {"pl": "Czysty widok", "de": "Freie Ansicht", "ru": "Чистый вид"},
+  "Clean view · Shift+F11 or Esc to show UI": {"pl": "Czysty widok · Shift+F11 lub Esc przywraca interfejs", "de": "Freie Ansicht · Shift+F11 oder Esc zeigt die Oberfläche", "ru": "Чистый вид · Shift+F11 или Esc покажут интерфейс"},
+  "Hide all overlays, handles and panels for an unobstructed 3D view.": {"pl": "Ukrywa wszystkie nakładki, uchwyty i panele, dając czysty widok 3D.", "de": "Blendet alle Overlays, Griffe und Leisten für eine freie 3D-Ansicht aus.", "ru": "Скрывает все наложения, ручки и панели для чистого 3D-вида."},
+  "Open panels on edge hover": {"pl": "Otwieraj panele po najechaniu na krawędź", "de": "Leisten am Bildschirmrand automatisch öffnen", "ru": "Открывать панели при наведении на край"},
+  "Slide panels open when resting the pointer on a screen edge in full screen.": {"pl": "Wysuwa panele po zatrzymaniu kursora przy krawędzi ekranu w trybie pełnoekranowym.", "de": "Öffnet Leisten, wenn der Zeiger im Vollbild kurz am Bildschirmrand ruht.", "ru": "Выдвигает панели при задержке указателя у края экрана в полноэкранном режиме."},
+  "Exit full screen (F11)": {"pl": "Wyjdź z pełnego ekranu (F11)", "de": "Vollbild beenden (F11)", "ru": "Выйти из полного экрана (F11)"},
+  "Clean view (Shift+F11): hides all overlays, handles and panels.": {"pl": "Czysty widok (Shift+F11): ukrywa wszystkie nakładki, uchwyty i panele.", "de": "Freie Ansicht (Shift+F11): blendet alle Overlays, Griffe und Leisten aus.", "ru": "Чистый вид (Shift+F11): скрывает все наложения, ручки и панели."},
+  "Edge hover on: resting at a screen edge opens its panel. Click to use edge handles only.": {"pl": "Wysuwanie na krawędzi włączone: zatrzymanie kursora przy krawędzi otwiera panel. Kliknij, aby używać tylko uchwytów.", "de": "Rand-Hover aktiv: Kurzes Ruhen am Bildschirmrand öffnet die Leiste. Klicken für reine Randgriffe.", "ru": "Наведение на край включено: задержка у края открывает панель. Нажмите, чтобы использовать только ручки."},
+  "Edge hover off: click edge handles to open panels. Click to re-enable edge hover.": {"pl": "Wysuwanie na krawędzi wyłączone: klikaj uchwyty przy krawędziach, aby otwierać panele. Kliknij, aby włączyć wysuwanie.", "de": "Rand-Hover aus: Randgriffe anklicken, um Leisten zu öffnen. Klicken, um Rand-Hover wieder einzuschalten.", "ru": "Наведение на край выключено: нажимайте на ручки у краёв для открытия панелей. Нажмите, чтобы снова включить."},
   "Pine and birch bog": {"pl": "Torfowisko sosnowo-brzozowe", "de": "Kiefern- und Birkenmoor", "ru": "Сосново-берёзовое болото"},
   "Ivy on buildings": {"pl": "Bluszcz na budynkach", "de": "Efeu an Gebäuden", "ru": "Плющ на зданиях"},
   "Ivy": {"pl": "Bluszcz", "de": "Efeu", "ru": "Плющ"},
@@ -8321,11 +8336,6 @@
   "pl": "Przejdź kamerą do",
   "ru": "Переместить камеру сюда"
  },
- "Move to an edge for the panels · F11 leaves full screen": {
-  "de": "Zum Rand für die Leisten · F11 beendet das Vollbild",
-  "pl": "Najedź na krawędź po panele · F11 wychodzi z pełnego ekranu",
-  "ru": "Подведите к краю, чтобы показать панели · F11 выходит из полного экрана"
- },
  "Move to layer": {
   "de": "In Ebene verschieben",
   "pl": "Przenieś do warstwy",
@@ -13931,10 +13941,10 @@
   "pl": "Podgląd jest w osobnym oknie.",
   "ru": "Вид в отдельном окне."
  },
- "The view takes the whole screen; move the pointer to an edge for the panels.": {
-  "de": "Die Ansicht füllt den ganzen Bildschirm; die Leisten erscheinen am Rand.",
-  "pl": "Podgląd zajmuje cały ekran; panele wysuwają się po najechaniu na krawędź.",
-  "ru": "Вид занимает весь экран; подведите указатель к краю, чтобы показать панели."
+ "The view takes the whole screen; use the edge handles or hover an edge for the panels.": {
+  "de": "Die Ansicht füllt den ganzen Bildschirm; nutze die Randgriffe oder berühre einen Rand für die Leisten.",
+  "pl": "Podgląd zajmuje cały ekran; użyj uchwytów lub najedź na krawędź, aby otworzyć panele.",
+  "ru": "Вид занимает весь экран; используйте ручки или подведите указатель к краю, чтобы показать панели."
  },
  "The water stands at the lowest ground around the shape.": {
   "de": "Das Wasser steht auf der Höhe des tiefsten Geländes rund um die Form.",

@@ -7,9 +7,10 @@ use crate::app::{App, BottomTab};
 use crate::i18n::t;
 use crate::icons;
 use crate::theme;
-use eframe::egui::{self, pos2, vec2, Rect};
+use eframe::egui::{self, pos2, vec2, Color32, CornerRadius, Rect, Sense, Stroke};
 use egui_dock::{DockArea, DockState, NodeIndex};
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 
 /// Where a panel is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -19,40 +20,6 @@ pub enum Dock {
     Bottom,
     Window,
     Hidden,
-}
-
-/// The panels that can be moved.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Pane {
-    /// Tools and their settings.
-    Tools,
-    /// Outliner and details.
-    Scene,
-    /// Content browser and log.
-    Content,
-}
-
-impl Pane {
-    pub const ALL: [Pane; 3] = [Pane::Tools, Pane::Scene, Pane::Content];
-    fn key(self) -> &'static str {
-        match self {
-            Pane::Tools => "tools",
-            Pane::Scene => "scene",
-            Pane::Content => "content",
-        }
-    }
-    /// Panels without a project have nothing to show, except the content browser.
-    fn needs_project(self) -> bool {
-        self != Pane::Content
-    }
-    /// Default width as a side panel, and the widths it may take.
-    fn side_width(self) -> (f32, std::ops::RangeInclusive<f32>) {
-        match self {
-            Pane::Tools => (300.0, 240.0..=460.0),
-            Pane::Scene => (320.0, 240.0..=520.0),
-            Pane::Content => (420.0, 280.0..=900.0),
-        }
-    }
 }
 
 /// A panel of the window, shown as a tab. Tabs are dragged by their title to another panel,
@@ -113,6 +80,9 @@ impl Tab {
     }
 }
 
+fn default_true() -> bool { true }
+fn default_edge_sizes() -> [f32; 3] { [320.0, 340.0, 280.0] }
+
 /// The layout of the window, kept with the settings.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -124,6 +94,12 @@ pub struct Layout {
     pub content: Dock,
     /// Panels kept on screen in full screen: the menu bar, then the panels in `Pane::ALL` order.
     pub pinned: [bool; 4],
+    /// Whether hovering the screen edges opens panels automatically in full screen.
+    #[serde(default = "default_true")]
+    pub edge_hover: bool,
+    /// Saved sizes of the full screen edge panels: [left_width, right_width, bottom_height].
+    #[serde(default = "default_edge_sizes")]
+    pub edge_sizes: [f32; 3],
     /// Bumped by going back to the default layout, so panels forget the sizes they were given.
     pub generation: u32,
     /// The tabs and how they are split. A layout this version cannot read (one saved by a newer
@@ -134,7 +110,16 @@ pub struct Layout {
 
 impl Default for Layout {
     fn default() -> Self {
-        Self { tools: Dock::Left, scene: Dock::Right, content: Dock::Bottom, pinned: [false; 4], generation: 0, dock: None }
+        Self {
+            tools: Dock::Left,
+            scene: Dock::Right,
+            content: Dock::Bottom,
+            pinned: [false; 4],
+            edge_hover: true,
+            edge_sizes: default_edge_sizes(),
+            generation: 0,
+            dock: None,
+        }
     }
 }
 
@@ -170,21 +155,6 @@ fn save_dock<S: serde::Serializer>(dock: &Option<DockState<Tab>>, s: S) -> Resul
 fn valid(s: &DockState<Tab>) -> bool {
     let mut seen = std::collections::HashSet::new();
     s.iter_all_tabs().all(|(_, t)| seen.insert(*t)) && s.find_main_surface_tab(&Tab::Viewport).is_some()
-}
-
-impl Layout {
-    /// Where a panel slides in from in full screen.
-    pub fn dock(&self, p: Pane) -> Dock {
-        let d = Layout::default();
-        match p {
-            Pane::Tools => d.tools,
-            Pane::Scene => d.scene,
-            Pane::Content => d.content,
-        }
-    }
-    fn pin_index(p: Pane) -> usize {
-        1 + Pane::ALL.iter().position(|q| *q == p).unwrap()
-    }
 }
 
 /// The tabs as they are at first: tools on the left, outliner over details on the right, the
@@ -460,123 +430,480 @@ pub fn menu(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
-/// Every panel back where and as big as it was at first; pins stay.
+/// Every panel back where and as big as it was at first; pins and edge hover stay.
 pub fn reset(app: &mut App) {
     let l = &mut app.settings.layout;
     let generation = l.generation + 1;
-    *l = Layout { pinned: l.pinned, generation, ..Default::default() };
+    *l = Layout { pinned: l.pinned, edge_hover: l.edge_hover, generation, ..Default::default() };
     app.settings.save();
 }
 
-/// A panel's contents in full screen.
-fn pane_ui(app: &mut App, ui: &mut egui::Ui, p: Pane) {
-    match p {
-        Pane::Tools => crate::panels::modes_panel(app, ui),
-        Pane::Scene => crate::panels::right_panel(app, ui),
-        Pane::Content => crate::panels::bottom_panel(app, ui),
+/// Clamped `[left_width, right_width, bottom_height]` for full screen edge panels.
+fn clamped_edge_sizes(layout: &Layout, screen: Rect) -> [f32; 3] {
+    let max_side = (screen.width() * 0.42).clamp(260.0, 560.0);
+    let max_bot = (screen.height() * 0.58).clamp(200.0, 560.0);
+    [
+        layout.edge_sizes[0].clamp(240.0, max_side),
+        layout.edge_sizes[1].clamp(240.0, max_side),
+        layout.edge_sizes[2].clamp(160.0, max_bot),
+    ]
+}
+
+/// Insets `[top, left, right, bottom]` currently covered by visible full screen edge panels,
+/// so viewport overlays (`view_header`, `minimap`) shift out of the way instead of being hidden.
+pub fn fullscreen_insets(app: &App, ctx: &egui::Context) -> [f32; 4] {
+    if !app.fullscreen || app.fullscreen_clean {
+        return [0.0; 4];
     }
+    let screen = ctx.screen_rect();
+    let sizes = clamped_edge_sizes(&app.settings.layout, screen);
+    let vis = |k: usize| app.edge_open[k] || app.settings.layout.pinned[k];
+    let top_h = app.fullscreen_top_h.clamp(48.0, 140.0);
+    [
+        if vis(0) { top_h + 4.0 } else { 0.0 },
+        if vis(1) { sizes[0] + 6.0 } else { 0.0 },
+        if vis(2) { sizes[1] + 6.0 } else { 0.0 },
+        if vis(3) { sizes[2] + 6.0 } else { 0.0 },
+    ]
 }
 
-fn shown(app: &App, p: Pane) -> bool {
-    !p.needs_project() || app.doc.is_some()
+/// Pin and close buttons for a full screen panel header.
+/// Returns `(pin_changed, close_clicked)`.
+fn panel_header_actions(ui: &mut egui::Ui, pinned: &mut bool) -> (bool, bool) {
+    let mut pin_changed = false;
+    let mut close_clicked = false;
+    // Right to left: close first, then pin.
+    let close_text = egui::RichText::new(icons::X).color(theme::pal().text_dim);
+    if ui.add(egui::Button::new(close_text).small().frame(false)).on_hover_text(t("Close")).clicked() {
+        close_clicked = true;
+    }
+    let icon = if *pinned { icons::PUSH_PIN } else { icons::PUSH_PIN_SLASH };
+    let tip = if *pinned { t("Pinned: stays on screen. Click to let it slide away again.") } else { t("Pin: keep this panel on screen.") };
+    let text = egui::RichText::new(icon).color(if *pinned { theme::pal().accent } else { theme::pal().text_dim });
+    if ui.add(egui::Button::new(text).small().frame(*pinned)).on_hover_text(tip).clicked() {
+        *pinned = !*pinned;
+        pin_changed = true;
+    }
+    (pin_changed, close_clicked)
 }
 
-/// A pin in the corner of a full screen panel: pinned, it stays on screen.
-fn pin(ui: &mut egui::Ui, pinned: &mut bool) -> bool {
-    let mut changed = false;
+/// Compact header bar for left/right full screen panels (icon + title on the left, pin + close on the right).
+/// Returns `(pin_changed, close_clicked)`.
+fn side_panel_header(ui: &mut egui::Ui, icon: &str, title: &str, pinned: &mut bool) -> (bool, bool) {
+    let mut result = (false, false);
     ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(icons::with(icon, title)).family(egui::FontFamily::Name(icons::STRONG.into())).color(theme::pal().text_bright));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let icon = if *pinned { icons::PUSH_PIN } else { icons::PUSH_PIN_SLASH };
-            let tip = if *pinned { t("Pinned: stays on screen. Click to let it slide away again.") } else { t("Pin: keep this panel on screen.") };
-            let text = egui::RichText::new(icon).color(if *pinned { theme::pal().accent } else { theme::pal().text_dim });
-            if ui.add(egui::Button::new(text).small().frame(*pinned)).on_hover_text(tip).clicked() {
-                *pinned = !*pinned;
-                changed = true;
-            }
+            ui.spacing_mut().item_spacing.x = 2.0;
+            result = panel_header_actions(ui, pinned);
         });
     });
-    changed
+    ui.separator();
+    result
 }
 
-/// The panels of the full screen view, each sliding in over the view while the pointer is at
-/// the edge it is docked to or over the panel, or staying while pinned: the menu and tools at
-/// the top, the others at their edge, panels in windows as windows.
+/// Interactive resize grip drawn along one edge of a full screen panel.
+/// Returns `true` when the size changed and `drag_stopped` when the drag ended.
+fn resize_grip(ctx: &egui::Context, id: &str, rect: Rect, vertical: bool, value: &mut f32, delta_sign: f32, range: std::ops::RangeInclusive<f32>) -> (bool, bool) {
+    let mut changed = false;
+    let mut stopped = false;
+    egui::Area::new(egui::Id::new(("edge_resize", id)))
+        .order(egui::Order::Middle)
+        .fixed_pos(rect.min)
+        .constrain(false)
+        .show(ctx, |ui| {
+            let (_, resp) = ui.allocate_exact_size(rect.size(), Sense::drag());
+            if resp.hovered() || resp.dragged() {
+                ctx.set_cursor_icon(if vertical { egui::CursorIcon::ResizeVertical } else { egui::CursorIcon::ResizeHorizontal });
+                let p = ui.painter();
+                let col = theme::pal().accent.gamma_multiply(if resp.dragged() { 0.9 } else { 0.55 });
+                if vertical {
+                    p.hline(rect.x_range(), rect.center().y, Stroke::new(2.0_f32, col));
+                } else {
+                    p.vline(rect.center().x, rect.y_range(), Stroke::new(2.0_f32, col));
+                }
+            }
+            if resp.dragged() {
+                let d = if vertical { resp.drag_delta().y } else { resp.drag_delta().x } * delta_sign;
+                let next = (*value + d).clamp(*range.start(), *range.end());
+                if (next - *value).abs() > 0.01 {
+                    *value = next;
+                    changed = true;
+                }
+            }
+            if resp.drag_stopped() {
+                stopped = true;
+            }
+        });
+    (changed, stopped)
+}
+
+/// Discreet edge handle shown for a closed panel in full screen.
+/// Clicking opens the panel immediately; hovering opens it after a short dwell when edge hover is on.
+fn draw_edge_handle(
+    ctx: &egui::Context,
+    k: usize,
+    rect: Rect,
+    icon: &str,
+    label: Option<&str>,
+    badge: Option<(usize, Color32)>,
+    tip: String,
+) -> bool {
+    let mut clicked = false;
+    let radii = match k {
+        0 => CornerRadius { nw: 0, ne: 0, sw: 6, se: 6 },
+        1 => CornerRadius { nw: 0, ne: 6, sw: 0, se: 6 },
+        2 => CornerRadius { nw: 6, ne: 0, sw: 6, se: 0 },
+        _ => CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 },
+    };
+    egui::Area::new(egui::Id::new(("edge_handle", k)))
+        .order(egui::Order::Middle)
+        .fade_in(false)
+        .fixed_pos(rect.min)
+        .constrain(false)
+        .show(ctx, |ui| {
+            let (r, resp) = ui.allocate_exact_size(rect.size(), Sense::click());
+            let hovered = resp.hovered();
+            let pal = theme::pal();
+            let fill = if hovered {
+                pal.panel
+            } else {
+                Color32::from_rgba_unmultiplied(pal.panel.r(), pal.panel.g(), pal.panel.b(), 220)
+            };
+            let stroke_col = if hovered { pal.accent } else { pal.edge };
+            let fg = if hovered { pal.text_bright } else { pal.text };
+            let p = ui.painter();
+            p.rect_filled(r, radii, fill);
+            p.rect_stroke(r, radii, Stroke::new(1.0_f32, stroke_col), egui::StrokeKind::Inside);
+            if k == 1 || k == 2 {
+                // Vertical side handle: icon stacked above a small caret pointing inward.
+                let caret = if k == 1 { icons::CARET_RIGHT } else { icons::CARET_LEFT };
+                p.text(pos2(r.center().x, r.center().y - 10.0), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(14.0), fg);
+                p.text(pos2(r.center().x, r.center().y + 12.0), egui::Align2::CENTER_CENTER, caret, egui::FontId::proportional(10.0), fg);
+            } else {
+                // Horizontal top/bottom handle: icon + short label (+ optional unseen log badge).
+                let text = match label {
+                    Some(l) if !l.is_empty() => format!("{icon}  {l}"),
+                    _ => icon.to_string(),
+                };
+                if let Some((count, bcol)) = badge {
+                    let galley = p.layout_no_wrap(text, egui::FontId::proportional(11.5), fg);
+                    let bgalley = p.layout_no_wrap(count.to_string(), egui::FontId::proportional(10.0), Color32::BLACK);
+                    let badge_w = bgalley.size().x + 8.0;
+                    let total_w = galley.size().x + 6.0 + badge_w;
+                    let x0 = r.center().x - total_w * 0.5;
+                    p.galley(pos2(x0, r.center().y - galley.size().y * 0.5), galley, fg);
+                    let pill = Rect::from_min_size(pos2(x0 + total_w - badge_w, r.center().y - 7.0), vec2(badge_w, 14.0));
+                    p.rect_filled(pill, 7.0, bcol);
+                    p.galley(pill.center() - bgalley.size() * 0.5, bgalley, Color32::BLACK);
+                } else {
+                    p.text(r.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(11.5), fg);
+                }
+            }
+            if resp.on_hover_text(tip).clicked() {
+                clicked = true;
+            }
+        });
+    clicked
+}
+
+/// The panels of the full screen view: discreet handles at the four edges, optional edge-hover
+/// with dwell/close hysteresis (blocked while dragging or orbiting), resizable floating overlays
+/// that shift viewport HUD elements out of the way, and pin/close controls.
 pub fn edge_panels(app: &mut App, ctx: &egui::Context) {
+    if app.fullscreen_clean {
+        app.edge_timers = [(None, None); 4];
+        return;
+    }
     const EDGE: f32 = 4.0;
+    const OPEN_DELAY: Duration = Duration::from_millis(180);
+    const CLOSE_DELAY: Duration = Duration::from_millis(260);
     let screen = ctx.screen_rect();
     let pointer = ctx.pointer_latest_pos();
-    // A menu, a drag or a typed field keeps its panel open.
-    let busy = ctx.is_using_pointer() || egui::DragAndDrop::has_any_payload(ctx) || ctx.wants_keyboard_input() || ctx.memory(|m| m.any_popup_open());
-    let at_edge = |k: usize| pointer.is_some_and(|p| match k {
-        0 => p.y <= screen.top() + EDGE,
-        1 => p.x <= screen.left() + EDGE,
-        2 => p.x >= screen.right() - EDGE,
-        _ => p.y >= screen.bottom() - EDGE,
-    });
-    let layout = app.settings.layout.clone();
-    // Panels by edge: 1 left, 2 right, 3 bottom.
-    let on = |k: usize| -> Vec<Pane> {
-        let d = match k { 1 => Dock::Left, 2 => Dock::Right, _ => Dock::Bottom };
-        Pane::ALL.into_iter().filter(|p| layout.dock(*p) == d && shown(app, *p)).collect()
+    let now = Instant::now();
+    let any_down = ctx.input(|i| i.pointer.any_down());
+    let any_pressed = ctx.input(|i| i.pointer.any_pressed());
+    // A menu, a drag, a camera orbit, or a typed field keeps its panel open and blocks hover-open.
+    let busy = any_down
+        || ctx.is_using_pointer()
+        || egui::DragAndDrop::has_any_payload(ctx)
+        || ctx.wants_keyboard_input()
+        || ctx.memory(|m| m.any_popup_open());
+
+    let sizes = clamped_edge_sizes(&app.settings.layout, screen);
+    let pinned = app.settings.layout.pinned;
+    let edge_hover = app.settings.layout.edge_hover;
+    let top_h = app.fullscreen_top_h.clamp(48.0, 140.0);
+
+    let top_vis_prev = app.edge_open[0] || pinned[0];
+    let bot_vis_prev = app.edge_open[3] || pinned[3];
+    let side_top = screen.top() + if top_vis_prev { top_h + 4.0 } else { 8.0 };
+    let side_bot = (screen.bottom() - if bot_vis_prev { sizes[2] + 4.0 } else { 8.0 }).max(side_top + 120.0);
+
+    let panel_rects = [
+        Rect::from_min_size(screen.min, vec2(screen.width(), top_h)),
+        Rect::from_min_max(pos2(screen.left(), side_top), pos2(screen.left() + sizes[0], side_bot)),
+        Rect::from_min_max(pos2(screen.right() - sizes[1], side_top), pos2(screen.right(), side_bot)),
+        Rect::from_min_max(pos2(screen.left() + 8.0, screen.bottom() - sizes[2]), pos2(screen.right() - 8.0, screen.bottom())),
+    ];
+
+    let handle_rects = [
+        Rect::from_center_size(pos2(screen.center().x, screen.top() + 11.0), vec2(170.0, 22.0)),
+        Rect::from_center_size(pos2(screen.left() + 11.0, screen.center().y), vec2(22.0, 76.0)),
+        Rect::from_center_size(pos2(screen.right() - 11.0, screen.center().y), vec2(22.0, 76.0)),
+        Rect::from_center_size(pos2(screen.center().x, screen.bottom() - 11.0), vec2(150.0, 22.0)),
+    ];
+
+    // Keep the top-left view header area free from top-edge hover triggers when the left panel is closed.
+    let header_guard_x = screen.left() + if app.edge_open[1] || pinned[1] { sizes[0] } else { 0.0 } + 560.0;
+    let in_trigger = |k: usize| -> bool {
+        pointer.is_some_and(|p| {
+            if handle_rects[k].contains(p) {
+                return true;
+            }
+            match k {
+                0 => p.y <= screen.top() + EDGE && p.x >= header_guard_x,
+                1 => p.x <= screen.left() + EDGE && p.y >= screen.top() + 44.0 && p.y <= screen.bottom() - 44.0,
+                2 => p.x >= screen.right() - EDGE && p.y >= screen.top() + 44.0 && p.y <= screen.bottom() - 44.0,
+                _ => p.y >= screen.bottom() - EDGE && p.x >= screen.left() + 44.0 && p.x <= screen.right() - 44.0,
+            }
+        })
     };
-    let top = Rect::from_min_size(screen.min, vec2(screen.width(), 96.0));
-    // Side panels start under the menu bar when it is pinned.
-    let below = if layout.pinned[0] { top.bottom() + 4.0 } else { screen.top() + 40.0 };
-    let mut rects: Vec<(Pane, usize, Rect)> = Vec::new();
-    for k in 1..=3 {
-        let panes = on(k);
-        for (i, p) in panes.iter().enumerate() {
-            let r = match k {
-                1 => { let w = p.side_width().0 + 20.0; let x = screen.left() + i as f32 * (w + 4.0); Rect::from_min_max(pos2(x, below), pos2(x + w, screen.bottom() - 40.0)) }
-                2 => { let w = p.side_width().0 + 20.0; let x = screen.right() - i as f32 * (w + 4.0); Rect::from_min_max(pos2(x - w, below), pos2(x, screen.bottom() - 40.0)) }
-                _ => {
-                    let n = panes.len() as f32;
-                    let width = (screen.width() - 80.0 - (n - 1.0) * 4.0) / n;
-                    let x = screen.left() + 40.0 + i as f32 * (width + 4.0);
-                    Rect::from_min_max(pos2(x, screen.bottom() - 280.0), pos2(x + width, screen.bottom()))
-                }
-            };
-            rects.push((*p, k, r));
-        }
-    }
+
     for k in 0..4 {
-        let area = if k == 0 { vec![top] } else { rects.iter().filter(|r| r.1 == k).map(|r| r.2).collect() };
-        if area.is_empty() { app.edge_open[k] = false; continue; }
-        let inside = pointer.is_some_and(|p| area.iter().any(|r| r.expand(12.0).contains(p)));
-        if at_edge(k) {
-            app.edge_open[k] = true;
-        } else if app.edge_open[k] && !inside && !busy {
-            app.edge_open[k] = false;
+        let open_or_pinned = app.edge_open[k] || pinned[k];
+        if !open_or_pinned {
+            app.edge_timers[k].1 = None;
+            if edge_hover && !busy && in_trigger(k) {
+                let since = *app.edge_timers[k].0.get_or_insert(now);
+                if now.saturating_duration_since(since) >= OPEN_DELAY {
+                    app.edge_open[k] = true;
+                    app.edge_timers[k] = (None, None);
+                } else {
+                    ctx.request_repaint_after(Duration::from_millis(40));
+                }
+            } else {
+                app.edge_timers[k].0 = None;
+            }
+        } else if app.edge_open[k] && !pinned[k] {
+            app.edge_timers[k].0 = None;
+            let inside = pointer.is_some_and(|p| panel_rects[k].expand(14.0).contains(p));
+            if !inside && any_pressed {
+                // Clicking in the viewport immediately dismisses an unpinned panel.
+                app.edge_open[k] = false;
+                app.edge_timers[k] = (None, None);
+            } else if !inside && !busy {
+                let since = *app.edge_timers[k].1.get_or_insert(now);
+                if now.saturating_duration_since(since) >= CLOSE_DELAY {
+                    app.edge_open[k] = false;
+                    app.edge_timers[k] = (None, None);
+                } else {
+                    ctx.request_repaint_after(Duration::from_millis(50));
+                }
+            } else {
+                app.edge_timers[k].1 = None;
+            }
+        } else {
+            app.edge_timers[k] = (None, None);
         }
     }
-    let frame = egui::Frame::new().fill(theme::pal().panel).stroke(egui::Stroke::new(1.0_f32, theme::pal().edge)).inner_margin(egui::Margin::same(6)).corner_radius(4.0);
-    let area = |key: &str, r: Rect| egui::Area::new(egui::Id::new(("edge", key))).order(egui::Order::Foreground).fixed_pos(r.min).constrain(false);
-    let mut pins_changed = false;
-    for (p, k, r) in rects.iter().copied() {
-        let slot = Layout::pin_index(p);
-        if !(app.edge_open[k] || app.settings.layout.pinned[slot]) { continue; }
-        area(p.key(), r).show(ctx, |ui| frame.show(ui, |ui| {
-            ui.set_min_size(r.size() - vec2(12.0, 12.0));
-            ui.set_max_size(r.size() - vec2(12.0, 12.0));
-            pins_changed |= pin(ui, &mut app.settings.layout.pinned[slot]);
-            pane_ui(app, ui, p);
-        }));
+
+    // Draw discreet handles for closed edges.
+    let hover_hint = if edge_hover { t("Click or hover edge to open") } else { t("Click to open") };
+    if !(app.edge_open[0] || pinned[0]) {
+        let title = app.doc.as_ref().map(|d| {
+            if d.history.dirty() { format!("{} *", d.world.meta.name) } else { d.world.meta.name.clone() }
+        }).unwrap_or_else(|| t("Menu"));
+        let tip = format!("{}\n{}", t("Menu & toolbar"), hover_hint);
+        if draw_edge_handle(ctx, 0, handle_rects[0], icons::LIST, Some(&title), None, tip) {
+            app.edge_open[0] = true;
+            app.edge_timers[0] = (None, None);
+        }
     }
+    if !(app.edge_open[1] || pinned[1]) {
+        let (mode_icon, mode_name) = crate::panels::MODES
+            .iter()
+            .find(|m| m.0 == app.mode)
+            .map(|m| (m.1, t(m.2)))
+            .unwrap_or((icons::WRENCH, t("Tools")));
+        let tip = format!("{mode_name}\n{hover_hint}");
+        if draw_edge_handle(ctx, 1, handle_rects[1], mode_icon, None, None, tip) {
+            app.edge_open[1] = true;
+            app.edge_timers[1] = (None, None);
+        }
+    }
+    if !(app.edge_open[2] || pinned[2]) {
+        let tip = format!("{}\n{hover_hint}", t("Outliner & Details"));
+        if draw_edge_handle(ctx, 2, handle_rects[2], icons::TREE_STRUCTURE, None, None, tip) {
+            app.edge_open[2] = true;
+            app.edge_timers[2] = (None, None);
+        }
+    }
+    if !(app.edge_open[3] || pinned[3]) {
+        let (errors, warnings) = unseen(app);
+        let badge = if errors > 0 {
+            Some((errors, theme::pal().error))
+        } else if warnings > 0 {
+            Some((warnings, theme::pal().warn))
+        } else {
+            None
+        };
+        let tip = format!("{}\n{hover_hint}", t("Content Browser"));
+        if draw_edge_handle(ctx, 3, handle_rects[3], icons::SQUARES_FOUR, Some(&t("Content")), badge, tip) {
+            app.edge_open[3] = true;
+            app.edge_timers[3] = (None, None);
+        }
+    }
+
+    // Draw open or pinned panels (Order::Middle so dialogs and floating windows stay above them).
+    let shadow = egui::Shadow { offset: [0, 2], blur: 10, spread: 0, color: Color32::from_black_alpha(90) };
+    let frame = egui::Frame::new()
+        .fill(theme::pal().panel)
+        .stroke(Stroke::new(1.0_f32, theme::pal().edge))
+        .inner_margin(egui::Margin::same(6))
+        .corner_radius(4.0)
+        .shadow(shadow);
+    let top_frame = egui::Frame::new()
+        .fill(theme::pal().panel)
+        .stroke(Stroke::new(1.0_f32, theme::pal().edge))
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .shadow(shadow);
+
+    let mut save_settings = false;
+    let max_side = (screen.width() * 0.42).clamp(260.0, 560.0);
+    let max_bot = (screen.height() * 0.58).clamp(200.0, 560.0);
+
+    // Recompute panel rects using current open states so panels open immediately on handle click.
+    let top_vis = app.edge_open[0] || app.settings.layout.pinned[0];
+    let bot_vis = app.edge_open[3] || app.settings.layout.pinned[3];
+    let side_top = screen.top() + if top_vis { top_h + 4.0 } else { 8.0 };
+    let side_bot = (screen.bottom() - if bot_vis { sizes[2] + 4.0 } else { 8.0 }).max(side_top + 120.0);
+
+    // Left panel: Tools
+    if app.edge_open[1] || app.settings.layout.pinned[1] {
+        let r = Rect::from_min_max(pos2(screen.left(), side_top), pos2(screen.left() + sizes[0], side_bot));
+        let (mode_icon, mode_name) = crate::panels::MODES
+            .iter()
+            .find(|m| m.0 == app.mode)
+            .map(|m| (m.1, t(m.2)))
+            .unwrap_or((icons::WRENCH, t("Tools")));
+        let mut close = false;
+        egui::Area::new(egui::Id::new(("edge", "tools")))
+            .order(egui::Order::Middle)
+            .fade_in(false)
+            .fixed_pos(r.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                frame.show(ui, |ui| {
+                    ui.set_min_size(r.size() - vec2(12.0, 12.0));
+                    ui.set_max_size(r.size() - vec2(12.0, 12.0));
+                    let (p_ch, c_cl) = side_panel_header(ui, mode_icon, &mode_name, &mut app.settings.layout.pinned[1]);
+                    save_settings |= p_ch;
+                    close = c_cl;
+                    crate::panels::modes_panel(app, ui);
+                });
+            });
+        if close {
+            app.edge_open[1] = false;
+            if app.settings.layout.pinned[1] {
+                app.settings.layout.pinned[1] = false;
+                save_settings = true;
+            }
+        }
+        let grip = Rect::from_min_max(pos2(r.right() - 3.0, r.top() + 6.0), pos2(r.right() + 4.0, r.bottom() - 6.0));
+        let (_, stopped) = resize_grip(ctx, "left", grip, false, &mut app.settings.layout.edge_sizes[0], 1.0, 240.0..=max_side);
+        save_settings |= stopped;
+    }
+
+    // Right panel: Outliner & Details
+    if app.edge_open[2] || app.settings.layout.pinned[2] {
+        let r = Rect::from_min_max(pos2(screen.right() - sizes[1], side_top), pos2(screen.right(), side_bot));
+        let mut close = false;
+        egui::Area::new(egui::Id::new(("edge", "scene")))
+            .order(egui::Order::Middle)
+            .fade_in(false)
+            .fixed_pos(r.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                frame.show(ui, |ui| {
+                    ui.set_min_size(r.size() - vec2(12.0, 12.0));
+                    ui.set_max_size(r.size() - vec2(12.0, 12.0));
+                    let (p_ch, c_cl) = side_panel_header(ui, icons::TREE_STRUCTURE, &t("Outliner & Details"), &mut app.settings.layout.pinned[2]);
+                    save_settings |= p_ch;
+                    close = c_cl;
+                    crate::panels::right_panel(app, ui);
+                });
+            });
+        if close {
+            app.edge_open[2] = false;
+            if app.settings.layout.pinned[2] {
+                app.settings.layout.pinned[2] = false;
+                save_settings = true;
+            }
+        }
+        let grip = Rect::from_min_max(pos2(r.left() - 4.0, r.top() + 6.0), pos2(r.left() + 3.0, r.bottom() - 6.0));
+        let (_, stopped) = resize_grip(ctx, "right", grip, false, &mut app.settings.layout.edge_sizes[1], -1.0, 240.0..=max_side);
+        save_settings |= stopped;
+    }
+
+    // Bottom panel: Content Browser / Output Log / Build
+    if app.edge_open[3] || app.settings.layout.pinned[3] {
+        let r = Rect::from_min_max(pos2(screen.left() + 8.0, screen.bottom() - sizes[2]), pos2(screen.right() - 8.0, screen.bottom()));
+        let mut close = false;
+        egui::Area::new(egui::Id::new(("edge", "content")))
+            .order(egui::Order::Middle)
+            .fade_in(false)
+            .fixed_pos(r.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                frame.show(ui, |ui| {
+                    ui.set_min_size(r.size() - vec2(12.0, 12.0));
+                    ui.set_max_size(r.size() - vec2(12.0, 12.0));
+                    crate::panels::bottom_panel_with_right(app, ui, |app, ui| {
+                        let (p_ch, c_cl) = panel_header_actions(ui, &mut app.settings.layout.pinned[3]);
+                        save_settings |= p_ch;
+                        close = c_cl;
+                    });
+                });
+            });
+        if close {
+            app.edge_open[3] = false;
+            if app.settings.layout.pinned[3] {
+                app.settings.layout.pinned[3] = false;
+                save_settings = true;
+            }
+        }
+        let grip = Rect::from_min_max(pos2(r.left() + 6.0, r.top() - 4.0), pos2(r.right() - 6.0, r.top() + 3.0));
+        let (_, stopped) = resize_grip(ctx, "bottom", grip, true, &mut app.settings.layout.edge_sizes[2], -1.0, 160.0..=max_bot);
+        save_settings |= stopped;
+    }
+
+    // Top panel: Menu bar (with full screen controls on the right) + Toolbar
     if app.edge_open[0] || app.settings.layout.pinned[0] {
-        area("top", top).show(ctx, |ui| frame.show(ui, |ui| {
-            ui.set_min_width(top.width() - 12.0);
-            ui.set_max_width(top.width() - 12.0);
-            pins_changed |= pin(ui, &mut app.settings.layout.pinned[0]);
-            crate::panels::menu_contents(app, ui);
-            crate::panels::toolbar_contents(app, ui);
-        }));
+        let resp = egui::Area::new(egui::Id::new(("edge", "top")))
+            .order(egui::Order::Middle)
+            .fade_in(false)
+            .fixed_pos(screen.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                top_frame.show(ui, |ui| {
+                    ui.set_min_width((screen.width() - 16.0).max(200.0));
+                    ui.set_max_width((screen.width() - 16.0).max(200.0));
+                    crate::panels::menu_contents(app, ui);
+                    ui.add_space(2.0);
+                    crate::panels::toolbar_contents(app, ui);
+                });
+            });
+        app.fullscreen_top_h = resp.response.rect.height();
     }
-    if pins_changed {
+
+    if save_settings {
         app.settings.save();
     }
 }
 
-/// True when no panel of the full screen view is on screen, for the hint where they are.
+/// True when no panel of the full screen view is on screen.
+#[allow(dead_code)]
 pub fn none_open(app: &App) -> bool {
     !app.edge_open.iter().any(|o| *o) && !app.settings.layout.pinned.iter().any(|p| *p)
 }
@@ -611,6 +938,8 @@ mod tests {
         let l: Layout = serde_json::from_str(r#"{"tools":"Left","scene":"Right","content":"Bottom","pinned":[false,true,false,false],"generation":2}"#).unwrap();
         assert!(l.dock.is_none());
         assert!(l.pinned[1]);
+        assert!(l.edge_hover);
+        assert_eq!(l.edge_sizes, default_edge_sizes());
         assert_eq!(l.generation, 2);
     }
 
