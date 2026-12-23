@@ -62,7 +62,7 @@ impl DamKind {
             DamKind::Earth => "Earth dam",
             DamKind::Stone => "Stone weir",
             DamKind::Concrete => "Concrete dam",
-            DamKind::Hydro => "Hydro power dam",
+            DamKind::Hydro => "Large concrete dam",
         }
     }
 }
@@ -544,8 +544,137 @@ pub fn reservoir(h: &Heightmap, line: &[[f32; 2]], g: &DamGen) -> Result<Reservo
             drawn[k] = true;
         }
     }
+    // Clamp the outline on the reservoir side so no water vertex crosses the dam axis or pokes
+    // through a thin or sloped dam wall (even on curved dams or coarse heightmap grids).
+    let safe_off = match g.kind {
+        DamKind::Hydro | DamKind::Earth => (g.crest_width * 0.5 - 1.8).max(0.5),
+        DamKind::Stone | DamKind::Concrete => 0.4,
+    };
     let ring = crate::ponds::outline(&drawn, cols, rows, cell).ok_or(DamError::AboveWater)?;
+    let ring = clamp_ring_to_dam(&ring, line, r, s, safe_off, wall * 2.0, cell.min(4.0));
+    if ring.len() < 3 {
+        return Err(DamError::AboveWater.into());
+    }
     Ok(Reservoir { area: PondArea { points: ring, level }, crest, hectares: count as f32 * cell * cell / 10_000.0 })
+}
+
+/// Keeps the edge of the reservoir polygon behind `safe_off` metres on the water side of the dam
+/// line, subdividing nearby edges first so chords across a curved dam cannot poke through its back.
+fn clamp_ring_to_dam(ring: &[[f32; 2]], line: &[[f32; 2]], r: [f32; 2], s: f32, safe_off: f32, reach: f32, max_step: f32) -> Vec<[f32; 2]> {
+    let closest = |p: [f32; 2]| {
+        let mut best_d2 = f32::MAX;
+        let mut best_q = p;
+        let mut best_n = [r[0] * s, r[1] * s];
+        for seg in line.windows(2) {
+            let (dx, dz) = (seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]);
+            let len2 = (dx * dx + dz * dz).max(1e-6);
+            let t = (((p[0] - seg[0][0]) * dx + (p[1] - seg[0][1]) * dz) / len2).clamp(0.0, 1.0);
+            let q = [seg[0][0] + dx * t, seg[0][1] + dz * t];
+            let d2 = (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]);
+            if d2 < best_d2 {
+                best_d2 = d2;
+                best_q = q;
+                let len = len2.sqrt();
+                let n = [dz / len, -dx / len];
+                let orient = if n[0] * r[0] + n[1] * r[1] >= 0.0 { 1.0 } else { -1.0 };
+                best_n = [n[0] * orient * s, n[1] * orient * s];
+            }
+        }
+        (best_d2.sqrt(), best_q, best_n)
+    };
+    let step = max_step.max(1.0);
+    let mut dense = Vec::with_capacity(ring.len());
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+        let seg_len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let near = closest(a).0 < reach || closest(b).0 < reach || closest(mid).0 < reach;
+        if near && seg_len > step {
+            let parts = (seg_len / step).ceil() as usize;
+            for k in 0..parts {
+                let t = k as f32 / parts as f32;
+                dense.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        } else {
+            dense.push(a);
+        }
+    }
+    let mut out: Vec<[f32; 2]> = Vec::with_capacity(dense.len());
+    for p in dense {
+        let (d, q, n) = closest(p);
+        let signed = (p[0] - q[0]) * n[0] + (p[1] - q[1]) * n[1];
+        let clamped = if d < reach && signed < safe_off {
+            [q[0] + n[0] * safe_off, q[1] + n[1] * safe_off]
+        } else {
+            p
+        };
+        if out.last().is_none_or(|prev| (prev[0] - clamped[0]).hypot(prev[1] - clamped[1]) > 0.1) {
+            out.push(clamped);
+        }
+    }
+    while out.len() >= 2 && (out[0][0] - out[out.len() - 1][0]).hypot(out[0][1] - out[out.len() - 1][1]) <= 0.1 {
+        out.pop();
+    }
+    out
+}
+
+/// The ground footprint of the dam body (with a small margin), so trees, bushes and rocks
+/// standing inside the dam are taken off the map just like those under its water.
+pub fn footprint(h: &Heightmap, line: &[[f32; 2]], crest: f32, g: &DamGen) -> Vec<[f32; 2]> {
+    let total: f32 = line.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum();
+    if total < 1.0 {
+        return Vec::new();
+    }
+    let s = side(h, line, g);
+    let pad_ends = match g.kind {
+        DamKind::Hydro if g.hydro.body == crate::hydro_dam::DamBody::Kirov => 26.0,
+        DamKind::Hydro => 8.0,
+        DamKind::Earth | DamKind::Stone => 6.0,
+        DamKind::Concrete => 11.0,
+    };
+    let (from, to) = (-pad_ends, total + pad_ends);
+    let n = ((to - from) / 4.0).ceil().max(2.0) as usize;
+    let mut front = Vec::with_capacity(n + 1);
+    let mut back = Vec::with_capacity(n + 1);
+    for k in 0..=n {
+        let along = from + (to - from) * k as f32 / n as f32;
+        let (p, right) = point_along(line, along);
+        let nx = right[0] * s;
+        let nz = right[1] * s;
+        let drop = (crest - h.sample(p[0], p[1])).max(0.0);
+        let (water_w, dry_w) = match g.kind {
+            DamKind::Hydro if g.hydro.body == crate::hydro_dam::DamBody::Kirov => (45.0, 68.0),
+            DamKind::Hydro => {
+                let half = (g.crest_width * 0.5).max(1.5);
+                let batter = g.hydro.batter.clamp(0.2, 2.0);
+                let mut foot = crest - drop - 1.5;
+                let mut reach = half + (crest - foot).max(0.0) * batter;
+                for _ in 0..3 {
+                    let lowest = (0..=6).map(|j| {
+                        let d = half - (half + reach) * j as f32 / 6.0;
+                        h.sample(p[0] + nx * d, p[1] + nz * d)
+                    }).fold(f32::MAX, f32::min);
+                    foot = lowest - 1.5;
+                    reach = half + (crest - foot).max(0.0) * batter;
+                }
+                (half + 2.0, reach + 3.0)
+            }
+            DamKind::Earth => {
+                let half = (g.crest_width * 0.5).max(1.0);
+                let reach = half + drop / g.slope.max(5.0).to_radians().tan().max(0.08) + 2.5;
+                (reach, reach)
+            }
+            DamKind::Stone => {
+                let reach = 4.0 + drop / g.slope.max(5.0).to_radians().tan().max(0.08) + 2.5;
+                (reach, reach)
+            }
+            DamKind::Concrete => (10.0, 10.0),
+        };
+        front.push([p[0] + nx * water_w, p[1] + nz * water_w]);
+        back.push([p[0] - nx * dry_w, p[1] - nz * dry_w]);
+    }
+    front.extend(back.into_iter().rev());
+    front
 }
 
 /// The body of the dam: the ground along the line raised to the crest, with faces of the set
@@ -565,6 +694,8 @@ pub struct Made {
     pub modifier: Option<TerrainModifier>,
     /// The mask with the bed and shore of the water painted, when they are painted.
     pub mask: Option<Vec<u8>>,
+    /// The ground footprint of the dam body, cleared of trees, bushes and rocks like the water.
+    pub footprint: Vec<[f32; 2]>,
     pub reservoir: Reservoir,
 }
 
@@ -626,7 +757,8 @@ pub fn run(w: &mut crate::world::World, root: Option<&std::path::Path>, line: &[
         }
     };
     let modifier = if ground { modifier } else { None };
-    Ok(Made { objects, modifier, mask: ground.then_some(mask), reservoir })
+    let footprint = footprint(&w.base, line, reservoir.crest, g);
+    Ok(Made { objects, modifier, mask: ground.then_some(mask), footprint, reservoir })
 }
 
 #[cfg(test)]
@@ -920,6 +1052,45 @@ mod tests {
         let under: Vec<_> = laid.iter().filter(|(o, _)| (o.elevation - (top - PIECE_HEIGHT)).abs() < 0.01).collect();
         assert!(!under.is_empty() && under.iter().all(|(o, n)| n == "dam_concrete_20.p3d" && (o.x - 200.0).abs() < 30.0), "{under:?}");
         assert!(laid.iter().all(|(o, _)| o.elevation > top - 2.0 * PIECE_HEIGHT));
+    }
+
+    #[test]
+    fn water_never_passes_behind_a_curved_hydro_dam() {
+        let mut h = Heightmap::new(200, 200, 5.0, 0.0);
+        for j in 0..200 {
+            for i in 0..200 {
+                let (x, z) = (i as f32 * 5.0, j as f32 * 5.0);
+                h.set(i, j, 40.0 + z / 25.0 + (x - 500.0).abs() / 6.0);
+            }
+        }
+        // Curved dam arcing into the reservoir.
+        let line = [[360.0, 260.0], [450.0, 235.0], [550.0, 235.0], [640.0, 260.0]];
+        let g = DamGen { kind: DamKind::Hydro, fixed: true, crest: 64.0, freeboard: 1.5, crest_width: 6.0, ..Default::default() };
+        let r = reservoir(&h, &line, &g).unwrap();
+        let (_, rad) = bottom(&h, &line);
+        let s = side(&h, &line, &g);
+        let safe_off = (g.crest_width * 0.5 - 1.8).max(0.5);
+        for &p in &r.area.points {
+            if distance(&line, p) < 10.0 {
+                // Closest segment normal pointing toward the water.
+                let (mut best_d2, mut best_s) = (f32::MAX, 0.0f32);
+                for seg in line.windows(2) {
+                    let (dx, dz) = (seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]);
+                    let len2 = (dx * dx + dz * dz).max(1e-6);
+                    let t = (((p[0] - seg[0][0]) * dx + (p[1] - seg[0][1]) * dz) / len2).clamp(0.0, 1.0);
+                    let q = [seg[0][0] + dx * t, seg[0][1] + dz * t];
+                    let d2 = (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]);
+                    if d2 < best_d2 {
+                        best_d2 = d2;
+                        let len = len2.sqrt();
+                        let n = [dz / len, -dx / len];
+                        let orient = if n[0] * rad[0] + n[1] * rad[1] >= 0.0 { 1.0 } else { -1.0 };
+                        best_s = (p[0] - q[0]) * n[0] * orient * s + (p[1] - q[1]) * n[1] * orient * s;
+                    }
+                }
+                assert!(best_s >= safe_off - 0.05, "water poked behind dam at {p:?}: signed={best_s}, safe_off={safe_off}");
+            }
+        }
     }
 
     #[test]

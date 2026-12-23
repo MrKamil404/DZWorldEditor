@@ -3369,7 +3369,11 @@ pub fn run_generator(app: &mut App, id: u64) {
                     let r = made.reservoir;
                     store_generated(a, id, models, made.objects);
                     store_water_satellite(a, id, &name, satellite);
-                    let gone = take_drowned(a, id, &[(&r.area.points, r.area.level)]);
+                    let mut clear: Vec<(&[[f32; 2]], f32)> = vec![(&r.area.points, r.area.level)];
+                    if made.footprint.len() >= 3 {
+                        clear.push((&made.footprint, f32::INFINITY));
+                    }
+                    let gone = take_drowned(a, id, &clear);
                     let (level, ha) = (format!("{:.1}", r.area.level), format!("{:.1}", r.hectares));
                     if gone > 0 {
                         a.info(tf("Water {0} m high over {1} ha; {2} objects under it taken away", &[&level, &ha, &gone.to_string()]));

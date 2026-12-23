@@ -1035,11 +1035,31 @@ pub(super) fn member_frame(a: V, b: V, flange_axis: V) -> Option<(V, V, V, V, f6
     Some((mid, ax, ay, az, len))
 }
 
+/// Returns the eight corners of an oriented rectangular box (matching `obox`).
+pub(crate) fn obox_corners(center: V, ax: V, ay: V, az: V, hx: f64, hy: f64, hz: f64) -> [V; 8] {
+    let pt = |sx: f64, sy: f64, sz: f64| {
+        v_add(
+            center,
+            v_add(v_mul(ax, sx * hx), v_add(v_mul(ay, sy * hy), v_mul(az, sz * hz))),
+        )
+    };
+    [
+        pt(-1.0, -1.0, -1.0),
+        pt(1.0, -1.0, -1.0),
+        pt(1.0, 1.0, -1.0),
+        pt(-1.0, 1.0, -1.0),
+        pt(-1.0, -1.0, 1.0),
+        pt(1.0, -1.0, 1.0),
+        pt(1.0, 1.0, 1.0),
+        pt(-1.0, 1.0, 1.0),
+    ]
+}
+
 /// Emits an oriented rectangular box centered at `center` with orthonormal axes `(ax, ay, az)` and
 /// half-extents `(hx, hy, hz)`.
 /// `open` bitmask skips faces: 0 = -ax, 1 = +ax, 2 = -ay, 3 = +ay, 4 = -az, 5 = +az.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn obox(
+pub(crate) fn obox(
     out: &mut Builder,
     t: f64,
     skin: Skin,

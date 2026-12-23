@@ -101,10 +101,10 @@
   "pl": "Zapora przyporowa z Takistanu, 70 m wysokości, w przęsłach po 49 m, z przelewem przy rzece. W płytszej dolinie jej dolna część zostaje pod ziemią.",
   "ru": "Контрфорсная плотина Такистана высотой 70 м, секциями по 49 м, с водосбросом у реки. В более мелкой долине её нижняя часть остаётся под землёй."
  },
- "Hydro power dam": {
-  "de": "Staudamm eines Wasserkraftwerks",
-  "pl": "Tama elektrowni wodnej",
-  "ru": "Плотина ГЭС"
+ "Large concrete dam": {
+  "de": "Große Betonstaumauer",
+  "pl": "Duża tama betonowa",
+  "ru": "Большая бетонная плотина"
  },
  "A concrete dam made as models of its own: an upright face to the water, a sloped face below, a road on the top and a spillway where the river goes through.": {
   "de": "Ein Betondamm aus eigenen Modellen: eine senkrechte Seite zum Wasser, eine geneigte Seite darunter, eine Straße auf der Krone und eine Hochwasserentlastung, wo der Fluss durchfließt.",

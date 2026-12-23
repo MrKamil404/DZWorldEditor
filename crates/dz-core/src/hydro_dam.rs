@@ -131,7 +131,48 @@ pub fn pieces(h: &Heightmap, line: &[[f32; 2]], crest: f32, sill: f32, toward: f
     let half = (g.crest_width * 0.5).max(1.5) as f64;
     let batter = g.hydro.batter.clamp(0.2, 2.0) as f64;
     let mut b = Builder::new(map_id, (total + 2.0 * INTO_SIDES) as f64, "concrete").in_folder(map_id, FOLDER);
-    let skin = b.skin(structure::material("concrete_old", "concrete"));
+    let skin_body = b.skin_files(
+        "dam_beton",
+        r"dz\structures\industrial\dams\data\dam_conc_beton1_co.paa",
+        r"dz\structures\industrial\dams\data\dam_conc_beton1_nohq.paa",
+        r"dz\structures\data\detailmaps\concrete_rough_dt.paa",
+        r"dz\structures\data\concrete\concretewall_dtsmdi.paa",
+        10.0,
+        [0.24; 3],
+        40,
+        (0.85, 0.30),
+        false,
+    );
+    let skin_old = b.skin(structure::material("concrete_old", "concrete"));
+    let skin_conc = b.skin(structure::material("concrete", "concrete"));
+    let skin_panel = b.skin(structure::material("concrete_panels", "concrete"));
+    let skin_road = b.skin_files(
+        "dam_road",
+        r"dz\structures\industrial\dams\data\dam_conc_cesta_co.paa",
+        r"dz\structures\industrial\dams\data\dam_conc_cesta_nohq.paa",
+        r"dz\structures\data\detailmaps\concrete_rough_dt.paa",
+        r"dz\structures\data\concrete\concretewall_dtsmdi.paa",
+        4.5,
+        [0.22; 3],
+        36,
+        (0.8, 0.3),
+        false,
+    );
+    let skin_steel = b.skin(structure::material("steel_bridge", "steel_green"));
+    let skin_gate = b.skin_files(
+        "dam_iron",
+        r"dz\structures\industrial\dams\data\dam_conc_zelezo_co.paa",
+        r"dz\structures\industrial\dams\data\dam_conc_zelezo_nohq.paa",
+        r"dz\structures\data\detailmaps\metal_detail_dt.paa",
+        r"dz\structures\industrial\dams\data\dam_conc_zelezo_dtsmdi.paa",
+        2.5,
+        [0.55; 3],
+        55,
+        (1.15, 0.22),
+        false,
+    );
+    let skin_lamp = b.glow();
+
     // A cut at `s` metres along the line, its top at `top`.
     let cut = |s: f32, top: f32| -> Cut {
         let (p, right) = crate::dams::point_along(line, s);
@@ -162,30 +203,200 @@ pub fn pieces(h: &Heightmap, line: &[[f32; 2]], crest: f32, sill: f32, toward: f
         None => vec![(-INTO_SIDES, total + INTO_SIDES, false)],
     };
     let crest_y = crest as f64;
+    let curb_w = if half >= 2.2 { 0.65 } else { 0.0 };
+    let curb_h = 0.22;
+    let wall_h = 0.82;
+    let rail_y = PARAPET[1];
+    let cornice_out = 1.05;
+    let cornice_h = 0.9;
+    let down_vec = |c: &Cut| v_mul(v_unit_across(c), -1.0);
+    // Draws the road surface, raised curbs, concrete parapets, coping and top rail between `p` and `q`.
+    let draw_crest = |b: &mut Builder, t: f64, p: &Cut, q: &Cut, p_mid_y: f64, q_mid_y: f64| {
+        let mid_top = |c: &Cut, y: f64| { let m = v_mul(v_add(c.corners[0], c.corners[1]), 0.5); [m[0], y, m[2]] };
+        let (pm, qm) = (mid_top(p, p_mid_y), mid_top(q, q_mid_y));
+        let (pd, qd) = (v_unit_across(p), v_unit_across(q));
+        let length = (q.t - p.t).abs();
+        let road_half = (half - PARAPET[0] - curb_w).max(0.5);
+        // Asphalt road deck (raised 0.03 m to prevent z-fighting with structural top face).
+        let (r0, r1) = (v_add(pm, v_mul(pd, road_half)), v_add(pm, v_mul(pd, -road_half)));
+        let (s0, s1) = (v_add(qm, v_mul(qd, road_half)), v_add(qm, v_mul(qd, -road_half)));
+        let lift_road = [0.0, 0.03, 0.0];
+        b.face(t, skin_road, &[v_add(r0, lift_road), v_add(s0, lift_road), v_add(s1, lift_road), v_add(r1, lift_road)], &[[p.t, 0.0], [p.t + length, 0.0], [p.t + length, 2.0 * road_half], [p.t, 2.0 * road_half]], [0.0, 1.0, 0.0], false);
+        // Raised concrete sidewalks/curbs on both sides of the asphalt.
+        if curb_w > 0.0 {
+            for side in [-1.0f64, 1.0] {
+                let off = side * (half - PARAPET[0] - curb_w * 0.5);
+                let a = v_add(v_add(pm, v_mul(pd, off)), [0.0, curb_h * 0.5, 0.0]);
+                let c = v_add(v_add(qm, v_mul(qd, off)), [0.0, curb_h * 0.5, 0.0]);
+                b.beam(t, skin_panel, a, c, curb_w, curb_h, true);
+            }
+        }
+        // Low parapet wall + wider coping cap + steel guard rail on both edges.
+        for side in [-1.0f64, 1.0] {
+            let off = side * (half - PARAPET[0] * 0.5);
+            let wa = v_add(v_add(pm, v_mul(pd, off)), [0.0, wall_h * 0.5, 0.0]);
+            let wc = v_add(v_add(qm, v_mul(qd, off)), [0.0, wall_h * 0.5, 0.0]);
+            let corners = b.beam(t, skin_panel, wa, wc, PARAPET[0], wall_h, true);
+            b.hull(t, corners);
+            let cap_h = 0.14;
+            let ca = v_add(v_add(pm, v_mul(pd, off)), [0.0, wall_h + cap_h * 0.5, 0.0]);
+            let cc = v_add(v_add(qm, v_mul(qd, off)), [0.0, wall_h + cap_h * 0.5, 0.0]);
+            b.beam(t, skin_conc, ca, cc, PARAPET[0] + 0.14, cap_h, true);
+            let ra = v_add(v_add(pm, v_mul(pd, off)), [0.0, rail_y - 0.04, 0.0]);
+            let rc = v_add(v_add(qm, v_mul(qd, off)), [0.0, rail_y - 0.04, 0.0]);
+            b.beam(t, skin_steel, ra, rc, 0.08, 0.07, true);
+            // Rail post at start of segment.
+            let post_bot = v_add(v_add(pm, v_mul(pd, off)), [0.0, wall_h + cap_h, 0.0]);
+            let post_top = v_add(v_add(pm, v_mul(pd, off)), [0.0, rail_y, 0.0]);
+            b.beam(t, skin_steel, post_bot, post_top, 0.07, 0.07, true);
+        }
+    };
+    // Draws a streetlamp standing on the downstream parapet edge at `s`.
+    let draw_lamp = |b: &mut Builder, s: f32| {
+        let c = cut(s, crest);
+        let d = v_unit_across(&c);
+        let base = v_add(c.corners[1], v_mul(d, PARAPET[0] * 0.5));
+        let pole_top = v_add(base, [0.0, 4.4, 0.0]);
+        let arm_end = v_add(pole_top, v_mul(d, 1.35));
+        let lamp_pos = v_add(arm_end, [0.0, -0.14, 0.0]);
+        b.beam(c.t, skin_steel, v_add(base, [0.0, wall_h, 0.0]), pole_top, 0.14, 0.14, true);
+        b.beam(c.t, skin_steel, v_add(pole_top, [0.0, -0.05, 0.0]), arm_end, 0.09, 0.09, true);
+        b.beam(c.t, skin_lamp, v_add(lamp_pos, v_mul(d, -0.16)), v_add(lamp_pos, v_mul(d, 0.16)), 0.24, 0.12, true);
+    };
+    // Helper: finds a point on the downstream sloped face at world elevation `y`.
+    let face_point_at = |c: &Cut, y: f64| -> V {
+        let h_tot = (c.corners[1][1] - c.corners[2][1]).max(0.01);
+        let k = ((c.corners[1][1] - y) / h_tot).clamp(0.0, 1.0);
+        v_add(c.corners[1], v_mul(v_sub(c.corners[2], c.corners[1]), k))
+    };
+
+    // Place one inspection gallery portal at the deepest solid point (strictly inside its run).
+    let portal_s = {
+        let mut best: Option<(f32, f32, f32, f64)> = None;
+        for &(a, z, is_spill) in &runs {
+            if is_spill || z - a < 16.0 {
+                continue;
+            }
+            let lo = a + 5.5;
+            let hi = z - 5.5;
+            let mut s = lo;
+            while s <= hi {
+                let c = cut(s, crest);
+                let foot_y = c.corners[2][1];
+                if crest_y - foot_y > 10.0 && best.is_none_or(|(_, _, _, by)| foot_y < by) {
+                    best = Some((s, lo, hi, foot_y));
+                }
+                s += 4.0;
+            }
+        }
+        best.map(|(s, lo, hi, _)| {
+            // Shift midway between adjacent 16 m buttresses (at 8 + 16*k) without leaving the run.
+            let phase = (s - 8.0).rem_euclid(16.0);
+            let shifted = if phase < 4.5 {
+                if s + (8.0 - phase) <= hi { s + (8.0 - phase) } else { s }
+            } else if phase > 11.5 {
+                if s - (phase - 8.0) >= lo { s - (phase - 8.0) } else { s }
+            } else {
+                s
+            };
+            shifted.clamp(lo, hi)
+        })
+    };
+    let mut next_buttress = 8.0f32;
+    let mut next_lamp = 12.0f32;
+
     for (from, to, spillway) in runs {
-        let top = if spillway { sill } else { crest };
+        let chute_top = if spillway {
+            let spill_floor = stations(from, to)
+                .into_iter()
+                .map(|s| {
+                    let (p, _) = crate::dams::point_along(line, s);
+                    h.sample(p[0], p[1])
+                })
+                .fold(f32::MAX, f32::min);
+            sill.min(crest - 4.0).max(spill_floor + 1.5).min(sill)
+        } else {
+            crest
+        };
+        let top = if spillway { chute_top } else { crest };
         let cuts: Vec<Cut> = stations(from, to).into_iter().map(|s| cut(s, top)).collect();
         for pair in cuts.windows(2) {
             let (p, q) = (pair[0], pair[1]);
             let t = (p.t + q.t) * 0.5;
+            let s_mid = (t - INTO_SIDES as f64) as f32;
             let mid = v_mul(p.corners.iter().chain(&q.corners).fold([0.0; 3], |a, c| v_add(a, *c)), 0.125);
             let length = (q.t - p.t).abs();
-            // Top, face to the water, sloped face, bottom.
+            // Main body: top, vertical upstream face, sloped downstream face, bottom.
             for (i, j) in [(0, 1), (3, 0), (1, 2), (2, 3)] {
                 let face = [p.corners[i], q.corners[i], q.corners[j], p.corners[j]];
                 let centre = v_mul(face.iter().fold([0.0; 3], |a, c| v_add(a, *c)), 0.25);
                 let across = structure::v_len(v_sub(p.corners[j], p.corners[i]));
+                let skin = if spillway && (i, j) == (1, 2) { skin_conc } else { skin_body };
                 b.face(t, skin, &face, &[[p.t, 0.0], [p.t + length, 0.0], [p.t + length, across], [p.t, across]], v_sub(centre, mid), false);
             }
             b.hull(t, [p.corners[0], p.corners[1], p.corners[2], p.corners[3], q.corners[0], q.corners[1], q.corners[2], q.corners[3]]);
             if !spillway {
                 b.walk(t, "concrete_ext", [p.corners[0], q.corners[0], q.corners[1], p.corners[1]]);
-                // Low walls along both edges of the top.
-                for (e, inward) in [(0usize, 1usize), (1, 0)] {
-                    let edge = |c: &Cut| v_add(c.corners[e], v_mul(v_sub(c.corners[inward], c.corners[e]), PARAPET[0] * 0.5 / (2.0 * half)));
-                    let lift = [0.0, PARAPET[1] * 0.5, 0.0];
-                    let corners = b.beam(t, skin, v_add(edge(&p), lift), v_add(edge(&q), lift), PARAPET[0], PARAPET[1], true);
-                    b.hull(t, corners);
+                draw_crest(&mut b, t, &p, &q, crest_y, crest_y);
+                // Cantilevered downstream cornice under the road deck for a monumental silhouette.
+                let (pd, qd) = (down_vec(&p), down_vec(&q));
+                let co_a = v_add(v_add(p.corners[1], v_mul(pd, cornice_out * 0.5)), [0.0, -cornice_h * 0.5, 0.0]);
+                let co_b = v_add(v_add(q.corners[1], v_mul(qd, cornice_out * 0.5)), [0.0, -cornice_h * 0.5, 0.0]);
+                b.beam(t, skin_conc, co_a, co_b, cornice_out + 0.3, cornice_h, true);
+                // Inspection galleries with steel railings every 14 m on tall sections (leaving headroom for the portal).
+                let min_h = (crest_y - p.corners[2][1]).min(crest_y - q.corners[2][1]);
+                let mut lvl = crest_y - 14.0;
+                while lvl > crest_y - min_h + 6.5 {
+                    let (fa, fb) = (face_point_at(&p, lvl), face_point_at(&q, lvl));
+                    let ga = v_add(fa, v_mul(pd, 0.7));
+                    let gb = v_add(fb, v_mul(qd, 0.7));
+                    b.beam(t, skin_conc, v_add(ga, [0.0, -0.22, 0.0]), v_add(gb, [0.0, -0.22, 0.0]), 1.6, 0.44, true);
+                    let ra = v_add(v_add(fa, v_mul(pd, 1.38)), [0.0, 1.0, 0.0]);
+                    let rb = v_add(v_add(fb, v_mul(qd, 1.38)), [0.0, 1.0, 0.0]);
+                    b.beam(t, skin_steel, ra, rb, 0.07, 0.07, true);
+                    let p0 = v_add(fa, v_mul(pd, 1.38));
+                    b.beam(t, skin_steel, p0, ra, 0.07, 0.07, true);
+                    lvl -= 14.0;
+                }
+                // Vertical buttresses / pilasters every 16 m along the sloped face.
+                if s_mid >= next_buttress {
+                    next_buttress = s_mid + 16.0;
+                    if (s_mid - from) > 3.0 && (to - s_mid) > 3.0 && min_h > 5.0 {
+                        let c = cut(s_mid, crest);
+                        let d = down_vec(&c);
+                        let top_pt = v_add(face_point_at(&c, crest_y - cornice_h), v_mul(d, 0.5));
+                        let bot_pt = v_add(c.corners[2], v_mul(d, 0.5));
+                        b.beam(c.t, skin_old, top_pt, bot_pt, 1.5, 1.65, true);
+                        // Beveled buttress cap under the cornice.
+                        let cap_a = face_point_at(&c, crest_y - cornice_h * 0.5);
+                        let cap_b = v_add(cap_a, v_mul(d, 1.35));
+                        b.beam(c.t, skin_conc, cap_a, cap_b, 1.65, cornice_h * 0.7, true);
+                    }
+                }
+                // Streetlamps every 24 m along the solid crest.
+                if s_mid >= next_lamp {
+                    next_lamp = s_mid + 24.0;
+                    if (s_mid - from) > 4.0 && (to - s_mid) > 4.0 {
+                        draw_lamp(&mut b, s_mid);
+                    }
+                }
+            } else {
+                // Smooth lighter chute overlay and energy-dissipator baffle blocks near the foot.
+                let (pd, qd) = (down_vec(&p), down_vec(&q));
+                let lift = 0.08;
+                let ca = v_add(p.corners[1], v_mul(pd, lift));
+                let cb = v_add(q.corners[1], v_mul(qd, lift));
+                let cc = v_add(q.corners[2], v_mul(qd, lift));
+                let cd = v_add(p.corners[2], v_mul(pd, lift));
+                let across = structure::v_len(v_sub(cd, ca));
+                b.face(t, skin_conc, &[ca, cb, cc, cd], &[[p.t, 0.0], [p.t + length, 0.0], [p.t + length, across], [p.t, across]], v_mul(v_add(pd, qd), 0.5), false);
+                let blk_y = p.corners[2][1].max(q.corners[2][1]) + 2.4;
+                if blk_y < sill as f64 - 2.0 {
+                    let bp = v_add(face_point_at(&p, blk_y), v_mul(pd, 0.9));
+                    let bq = v_add(face_point_at(&q, blk_y), v_mul(qd, 0.9));
+                    let mid_b = v_mul(v_add(bp, bq), 0.5);
+                    let along_ax = structure::v_unit(structure::v_cross(pd, [0.0, 1.0, 0.0]));
+                    structure::obox(&mut b, t, skin_old, mid_b, along_ax, [0.0, 1.0, 0.0], pd, 0.8, 0.9, 0.9, 0, true);
                 }
             }
         }
@@ -193,31 +404,117 @@ pub fn pieces(h: &Heightmap, line: &[[f32; 2]], crest: f32, sill: f32, toward: f
         for (c, sign) in [(cuts[0], -1.0), (cuts[cuts.len() - 1], 1.0)] {
             let along = v_sub(cut(c.t as f32 - INTO_SIDES + sign as f32, top).corners[0], c.corners[0]);
             let size = structure::v_len(v_sub(c.corners[0], c.corners[2]));
-            b.face(c.t, skin, &c.corners, &[[0.0, 0.0], [size, 0.0], [size, size], [0.0, size]], along, false);
+            b.face(c.t, skin_body, &c.corners, &[[0.0, 0.0], [size, 0.0], [size, size], [0.0, size]], along, false);
         }
         if spillway && cuts.len() >= 2 {
-            // The road crosses on a deck, on piers standing on the sill.
+            // Training / wing walls flanking both sides of the spillway chute.
             let (first, last) = (cuts[0], cuts[cuts.len() - 1]);
+            for side_c in [&first, &last] {
+                let d = down_vec(side_c);
+                let wa = v_add(v_add(side_c.corners[1], [0.0, 1.1, 0.0]), v_mul(d, 0.5));
+                let wb = v_add(v_add(side_c.corners[2], [0.0, 1.1, 0.0]), v_mul(d, 0.9));
+                b.beam(side_c.t, skin_old, wa, wb, 1.15, 2.2, true);
+            }
+            // The road crosses on a deck, on piers standing on the sill, with sluice gates and hoist boxes.
             let middle = |c: &Cut, y: f64| { let m = v_mul(v_add(c.corners[0], c.corners[1]), 0.5); [m[0], y, m[2]] };
             let deck = 1.0;
             let width = 2.0 * half;
             let t = (first.t + last.t) * 0.5;
-            let corners = b.beam(t, skin, middle(&first, crest_y - deck * 0.5), middle(&last, crest_y - deck * 0.5), width, deck, false);
+            let corners = b.beam(t, skin_conc, middle(&first, crest_y - deck * 0.5), middle(&last, crest_y - deck * 0.5), width, deck, false);
             b.hull(t, corners);
             let (a0, a1, b1, b0) = (corners[4], corners[5], corners[6], corners[7]);
             b.walk(t, "concrete_ext", [a0, a1, b1, b0]);
-            for side in [-1.0, 1.0] {
-                let off = |c: &Cut| v_add(middle(c, crest_y + PARAPET[1] * 0.5), v_mul(v_unit_across(c), side * (half - PARAPET[0] * 0.5)));
-                let corners = b.beam(t, skin, off(&first), off(&last), PARAPET[0], PARAPET[1], true);
-                b.hull(t, corners);
+            // Road deck, curbs, parapets and rails across the spillway bridge.
+            let bridge_step = ((last.t - first.t) / STEP as f64).ceil().max(1.0) as usize;
+            let b_cuts: Vec<Cut> = (0..=bridge_step).map(|k| {
+                let s = (first.t as f32 - INTO_SIDES) + (last.t - first.t) as f32 * k as f32 / bridge_step as f32;
+                cut(s, crest)
+            }).collect();
+            for pair in b_cuts.windows(2) {
+                let (bp, bq) = (pair[0], pair[1]);
+                let bt = (bp.t + bq.t) * 0.5;
+                draw_crest(&mut b, bt, &bp, &bq, crest_y, crest_y);
             }
-            let piers = ((last.t - first.t) / 8.0).floor() as usize;
-            for k in 1..piers.max(1) {
-                let c = cut(first.t as f32 - INTO_SIDES + (last.t - first.t) as f32 * k as f32 / piers.max(1) as f32, sill);
-                let corners = b.beam(c.t, skin, middle(&c, sill as f64), middle(&c, crest_y - deck), 1.5, width * 0.8, false);
-                b.hull(c.t, corners);
+            // Piers, hoist housings and ribbed steel sluice gates across each bay.
+            // Gates sit toward the downstream edge of the bridge deck (-0.45 * half) so the clamped
+            // reservoir water stays cleanly behind the closed gates and never peeks into the chute.
+            let gate_off = -half * 0.45;
+            let bays = ((last.t - first.t) / 8.0).floor().max(1.0) as usize;
+            let gate_bot = chute_top as f64;
+            let gate_top = (crest_y - deck - 0.15).max(gate_bot + 0.4);
+            let pier_ts: Vec<f32> = (0..=bays).map(|k| (first.t as f32 - INTO_SIDES) + (last.t - first.t) as f32 * k as f32 / bays as f32).collect();
+            for (k, &ps) in pier_ts.iter().enumerate() {
+                if k > 0 && k < bays {
+                    let c = cut(ps, chute_top);
+                    let pd = v_unit_across(&c);
+                    let along_ax = structure::v_unit(structure::v_cross(pd, [0.0, 1.0, 0.0]));
+                    let up_ax = [0.0, 1.0, 0.0];
+                    let pier_h = (crest_y - deck - gate_bot).max(0.4);
+                    let pier_mid = middle(&c, gate_bot + pier_h * 0.5);
+                    structure::obox(&mut b, c.t, skin_panel, pier_mid, along_ax, up_ax, pd, 0.75, pier_h * 0.5, width * 0.44, 0, false);
+                    b.hull(c.t, structure::obox_corners(pier_mid, along_ax, up_ax, pd, 0.75, pier_h * 0.5, width * 0.44));
+                    // Pier cap under the road deck and steel gate guide rails.
+                    structure::obox(&mut b, c.t, skin_conc, middle(&c, crest_y - deck - 0.18), along_ax, up_ax, pd, 0.95, 0.18, width * 0.48, 0, true);
+                    for s_off in [-0.72f64, 0.72] {
+                        let gp = v_add(v_add(middle(&c, (gate_bot + gate_top) * 0.5), v_mul(pd, gate_off)), v_mul(along_ax, s_off));
+                        structure::obox(&mut b, c.t, skin_steel, gp, along_ax, up_ax, pd, 0.10, (gate_top - gate_bot).max(0.2) * 0.5, 0.18, 0, true);
+                    }
+                    // Hoist machinery housing on the downstream crest parapet beside the road.
+                    let hb_xz = v_add(c.corners[1], v_mul(pd, PARAPET[0] * 0.5));
+                    let hb = [hb_xz[0], crest_y, hb_xz[2]];
+                    structure::obox(&mut b, c.t, skin_conc, v_add(hb, [0.0, 0.85, 0.0]), along_ax, up_ax, pd, 0.72, 0.85, 0.58, 0, true);
+                    structure::obox(&mut b, c.t, skin_gate, v_add(v_add(hb, [0.0, 0.82, 0.0]), v_mul(pd, 0.60)), along_ax, up_ax, pd, 0.38, 0.55, 0.04, 0, true);
+                }
+            }
+            for w in pier_ts.windows(2) {
+                let (ca, cb) = (cut(w[0] + 0.75, chute_top), cut(w[1] - 0.75, chute_top));
+                if cb.t - ca.t < 0.8 {
+                    continue;
+                }
+                let gt = (ca.t + cb.t) * 0.5;
+                let gm = (gate_bot + gate_top) * 0.5;
+                let gh = (gate_top - gate_bot).max(0.3);
+                // Sluice gate panel tucked inside the piers.
+                let pa = v_add(middle(&ca, gm), v_mul(v_unit_across(&ca), gate_off));
+                let pb = v_add(middle(&cb, gm), v_mul(v_unit_across(&cb), gate_off));
+                b.beam(gt, skin_gate, pa, pb, 0.28, gh, true);
+                // Horizontal stiffening ribs flush against the downstream face of the gate.
+                for f in [0.22f64, 0.5, 0.78] {
+                    let ry = gate_bot + gh * f;
+                    let ra = v_add(middle(&ca, ry), v_mul(v_unit_across(&ca), gate_off - 0.16));
+                    let rb = v_add(middle(&cb, ry), v_mul(v_unit_across(&cb), gate_off - 0.16));
+                    b.beam(gt, skin_steel, ra, rb, 0.16, 0.14, true);
+                }
             }
         }
+    }
+    if let Some(ps) = portal_s {
+        let c = cut(ps, crest);
+        let d = down_vec(&c);
+        let along_ax = structure::v_unit(structure::v_cross(d, [0.0, 1.0, 0.0]));
+        let up_ax = [0.0, 1.0, 0.0];
+        let door_half_h = 1.45;
+        let out = (door_half_h * batter + 0.5).max(1.25);
+        let front_probe = v_add(c.corners[2], v_mul(d, out));
+        let ground_front = h.sample(front_probe[0] as f32, front_probe[2] as f32) as f64;
+        let base_y = (ground_front + door_half_h).max(c.corners[2][1] + 2.2).min(crest_y - 6.0);
+        let fp = face_point_at(&c, base_y);
+        let body_hz = (out + 2.0) * 0.5;
+        // Concrete surround anchored down below ground level.
+        let body_top = base_y + door_half_h + 0.45;
+        let body_bot = ground_front - 1.2;
+        let body_hy = ((body_top - body_bot) * 0.5).max(1.8);
+        let body_y = (body_top + body_bot) * 0.5;
+        structure::obox(&mut b, c.t, skin_panel, v_add([fp[0], body_y, fp[2]], v_mul(d, (out - 2.0) * 0.5)), along_ax, up_ax, d, 1.85, body_hy, body_hz, 0, true);
+        // Roof canopy over the doorway.
+        let cap_hz = (out + 1.55) * 0.5;
+        structure::obox(&mut b, c.t, skin_conc, v_add([fp[0], body_top + 0.16, fp[2]], v_mul(d, (out - 0.45) * 0.5)), along_ax, up_ax, d, 2.15, 0.16, cap_hz, 0, true);
+        // Concrete doorstep / landing pad in front of the doors.
+        let pad_hz = 1.1;
+        structure::obox(&mut b, c.t, skin_conc, v_add([fp[0], ground_front - 0.25, fp[2]], v_mul(d, out + 0.65)), along_ax, up_ax, d, 1.7, 0.45, pad_hz, 0, true);
+        // Heavy rusted steel double doors with a center seam bar.
+        structure::obox(&mut b, c.t, skin_gate, v_add(fp, v_mul(d, out + 0.05)), along_ax, up_ax, d, 0.98, door_half_h, 0.06, 0, true);
+        structure::obox(&mut b, c.t, skin_steel, v_add(fp, v_mul(d, out + 0.11)), along_ax, up_ax, d, 0.04, door_half_h, 0.03, 0, true);
     }
     b.pieces("house", "hide")
 }
@@ -271,7 +568,7 @@ pub fn is_generated_dam(path: &str) -> bool {
 }
 
 fn config_cpp(map_id: &str) -> String {
-    format!("class CfgPatches {{\n    class {map_id}_{FOLDER} {{\n        units[] = {{}};\n        weapons[] = {{}};\n        requiredVersion = 0.1;\n        requiredAddons[] = {{\"DZ_Data\"}};\n    }};\n}};\n")
+    format!("class CfgPatches {{\n    class {map_id}_{FOLDER} {{\n        units[] = {{}};\n        weapons[] = {{}};\n        requiredVersion = 0.1;\n        requiredAddons[] = {{\"DZ_Data\", \"DZ_Structures_Industrial\"}};\n    }};\n}};\n")
 }
 
 /// Makes `P:\<map_id>\generated_dams\` match the dams in `w`: makes the models it uses again
@@ -394,9 +691,13 @@ mod tests {
             top = top.max(o.elevation + hi[1]);
         }
         assert!(walked > 0, "the road on the top can be walked on");
-        // The low walls stand on the top of the dam, at the height of the lower end of the line.
-        assert!((top - (70.0 + PARAPET[1] as f32)).abs() < 0.05, "{top}");
+        // Parapets sit at crest + PARAPET[1], with streetlamp poles rising above them.
+        assert!(top >= 70.0 + PARAPET[1] as f32 - 0.05 && top <= 70.0 + 6.0, "{top}");
+        assert!(folder.join("s_dam_beton.rvmat").is_file());
         assert!(folder.join("s_concrete_old.rvmat").is_file());
+        assert!(folder.join("s_dam_road.rvmat").is_file());
+        assert!(folder.join("s_dam_iron.rvmat").is_file());
+        assert!(folder.join("s_steel_bridge.rvmat").is_file());
     }
 
     #[test]
@@ -416,16 +717,17 @@ mod tests {
         };
         assert!(road_at(&with, 200.0).iter().all(|y| (y - 70.0).abs() < 0.01), "{:?}", road_at(&with, 200.0));
         assert!(!road_at(&without, 200.0).is_empty());
-        // The sill of the spillway is under the top: the body there reaches only to it.
+        // The sill of the spillway is under the top: check its concrete face just downstream of the sluice gates.
         let solid_top_at = |pcs: &[Piece], x: f32| -> f32 {
             pcs.iter().flat_map(|p| {
                 let o = [p.origin[0], p.height.unwrap(), p.origin[1]];
-                p.model.lod(1.0).unwrap().points.iter().map(move |(q, _)| [q[0] + o[0], q[1] + o[1], q[2] + o[2]]).filter(|q| (q[0] - x).abs() < 2.1 && q[2] < 100.0 - 2.0).map(|q| q[1]).collect::<Vec<_>>()
+                p.model.lod(1.0).unwrap().points.iter().map(move |(q, _)| [q[0] + o[0], q[1] + o[1], q[2] + o[2]]).filter(|q| (q[0] - x).abs() < 2.1 && q[2] < 100.0 - 3.5 && q[2] > 100.0 - 8.0).map(|q| q[1]).collect::<Vec<_>>()
             }).fold(f32::MIN, f32::max)
         };
-        assert!((solid_top_at(&with, 192.0) - 68.8).abs() < 0.01, "{}", solid_top_at(&with, 192.0));
-        // Without a spillway the top and its low walls run on there.
-        assert!((solid_top_at(&without, 192.0) - 70.0 - PARAPET[1] as f32).abs() < 0.01, "{}", solid_top_at(&without, 192.0));
+        assert!(solid_top_at(&with, 192.0) < 69.5, "{}", solid_top_at(&with, 192.0));
+        // Without a spillway the solid crest and its downstream cornice run on at crest height.
+        let top_no_spill = solid_top_at(&without, 192.0);
+        assert!(top_no_spill >= 69.9 && top_no_spill <= 70.05, "{top_no_spill}");
     }
 
     #[test]
@@ -509,6 +811,23 @@ mod tests {
         w.generators.push(crate::library::GeneratorInstance { id: 9, name: "Forest".into(), kind: crate::library::GeneratorKind::Forest(Default::default()), target: crate::library::GenTarget::Map, objects: vec![owned], modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() });
         let gone = crate::ponds::drowned(&w, &[(&r.area.points, r.area.level)]);
         assert_eq!(gone, vec![wet], "not {dry}, {up_the_side}, {locked} nor {owned}");
+    }
+
+    #[test]
+    fn trees_inside_the_dam_body_are_taken_and_others_stay() {
+        let mut w = crate::world::World::new(crate::world::WorldMeta::new("damtest", 200, 2.0), 0.0);
+        w.base = valley();
+        let line = [[140.0, 100.0], [260.0, 100.0]];
+        let g = DamGen { kind: DamKind::Hydro, ..Default::default() };
+        let r = crate::dams::reservoir(&w.base, &line, &g).unwrap();
+        let fp = crate::dams::footprint(&w.base, &line, r.crest, &g);
+        let tree = w.objects.intern(r"dz\plants\tree\t_betulapendula_1f.p3d");
+        let at = |w: &mut crate::world::World, x: f32, z: f32| w.objects.insert(crate::objects::Obj { x, z, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: tree, flags: 0 });
+        let on_slope = at(&mut w, 200.0, 92.0);
+        let far_dry = at(&mut w, 200.0, 30.0);
+        let gone = crate::ponds::drowned(&w, &[(&r.area.points, r.area.level), (&fp, f32::INFINITY)]);
+        assert!(gone.contains(&on_slope), "tree inside dam body must be cleared");
+        assert!(!gone.contains(&far_dry), "tree well below the dam must stay");
     }
 
     #[test]
