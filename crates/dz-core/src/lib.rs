@@ -31,6 +31,7 @@ pub mod ground_parts;
 pub mod goto;
 pub mod import;
 pub mod infra;
+pub mod ivy;
 pub mod holes;
 pub mod layer_material;
 pub mod layers_cfg;

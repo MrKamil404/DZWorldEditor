@@ -13,6 +13,8 @@ pub enum SkipList {
     Bake,
     /// The generator "Snow on buildings".
     Snow,
+    /// The generator "Ivy on buildings".
+    Ivy,
 }
 
 impl SkipList {
@@ -20,12 +22,14 @@ impl SkipList {
         match self {
             SkipList::Bake => &meta.bake_skip,
             SkipList::Snow => &meta.snow_skip,
+            SkipList::Ivy => &meta.ivy_skip,
         }
     }
     fn list_mut(self, meta: &mut dz_core::world::WorldMeta) -> &mut Vec<String> {
         match self {
             SkipList::Bake => &mut meta.bake_skip,
             SkipList::Snow => &mut meta.snow_skip,
+            SkipList::Ivy => &mut meta.ivy_skip,
         }
     }
     /// Whether every one of `models` is on the list by its whole path.
@@ -40,6 +44,7 @@ impl SkipList {
         match self {
             SkipList::Bake => (t("Satellite bake"), t("Baking objects into the satellite image skips these models.")),
             SkipList::Snow => (t("Snow"), t("The generator Snow on buildings puts no snow on these models. They still keep snow off what is under them.")),
+            SkipList::Ivy => (t("Ivy"), t("The generator Ivy on buildings puts no ivy on these models.")),
         }
     }
 }
@@ -49,7 +54,7 @@ impl SkipList {
 pub fn leave_out_menu(app: &App, ui: &mut egui::Ui, models: &[String]) -> Option<(SkipList, bool)> {
     let mut out = None;
     ui.menu_button(t("Leave out"), |ui| {
-        for which in [SkipList::Bake, SkipList::Snow] {
+        for which in [SkipList::Bake, SkipList::Snow, SkipList::Ivy] {
             let on = which.holds_all(app, models);
             let (text, hover) = which.menu_text();
             let mut tick = on;
@@ -77,6 +82,7 @@ pub fn set(app: &mut App, which: SkipList, models: &[String], skip: bool) {
     app.info(match which {
         SkipList::Bake => tf("{0} models on the list left out of the satellite bake", &[&count]),
         SkipList::Snow => tf("{0} models on the list left out of the snow", &[&count]),
+        SkipList::Ivy => tf("{0} models on the list left out of the ivy", &[&count]),
     });
 }
 
@@ -88,6 +94,7 @@ pub fn list_ui(app: &mut App, ui: &mut egui::Ui, which: SkipList) {
     let name = match which {
         SkipList::Bake => t("Left out when baking the whole map"),
         SkipList::Snow => t("Left out of the snow"),
+        SkipList::Ivy => t("Left out of the ivy"),
     };
     let title = if list.is_empty() { name } else { format!("{name} ({})", list.len()) };
     crate::theme::subsection(ui, &title, false, |ui| {
@@ -107,6 +114,7 @@ pub fn list_ui(app: &mut App, ui: &mut egui::Ui, which: SkipList) {
             let back = match which {
                 SkipList::Bake => t("Bake it again"),
                 SkipList::Snow => t("Put snow on it again"),
+                SkipList::Ivy => t("Put ivy on it again"),
             };
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
