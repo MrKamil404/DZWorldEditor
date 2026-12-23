@@ -1717,6 +1717,31 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             }
             number(ui, t("Texture repeat m"), &mut g.repeat, 0.25..=100.0);
         }
+        GeneratorKind::Ivy(g) => {
+            ui.weak(t("Places vanilla ivy and climbing vines from the game onto the exterior walls and roofs of buildings already on the map, avoiding windows and doors. Works on the whole map or inside shapes, using only game models."));
+            group(ui, "ivy_groups", t("Put ivy on"), true, |ui| {
+                ui.checkbox(&mut g.buildings, t("Buildings"));
+                ui.checkbox(&mut g.props, t("Other structures and props"));
+                ui.weak(t("Sheds, shelters, containers, tanks, tents, piles of wood, crates and rubbish."));
+                ui.checkbox(&mut g.wrecks, t("Wrecks"));
+                ui.checkbox(&mut g.walls, t("Walls and fences"));
+                ui.checkbox(&mut g.rocks, t("Rocks and stones"));
+            });
+            group(ui, "ivy_kinds", t("What to place"), true, |ui| {
+                ui.checkbox(&mut g.walls_ivy, t("Green ivy on walls"));
+                ui.checkbox(&mut g.dry_vines, t("Dry climbing vines"));
+                ui.checkbox(&mut g.roofs, t("Ivy on roofs"));
+            });
+            number(ui, t("Buildings covered"), &mut g.building_chance, 0.0..=1.0);
+            number(ui, t("Ivy density"), &mut g.coverage, 0.1..=2.5);
+            number(ui, t("Prefer lower walls"), &mut g.ground_bias, 0.0..=1.0);
+            ui.weak(t("Higher values keep most ivy on lower stories closer to the ground."));
+            number(ui, t("Min scale"), &mut g.scale_min, 0.4..=2.0);
+            number(ui, t("Max scale"), &mut g.scale_max, g.scale_min..=2.5);
+            if g.scale_max < g.scale_min { g.scale_max = g.scale_min; }
+            number(ui, t("Surface offset m"), &mut g.offset, 0.0..=0.25);
+            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+        }
         GeneratorKind::Underground(g) => {
             use dz_core::road_net::kit;
             use dz_core::underground::UndergroundStyle;
@@ -1965,6 +1990,7 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::Trail(_) => ("T", Color32::from_rgb(138, 104, 62)),
         GeneratorKind::BendLine(_) => ("B", Color32::from_rgb(84, 110, 128)),
         GeneratorKind::Snow(_) => ("S", Color32::from_rgb(120, 140, 160)),
+        GeneratorKind::Ivy(_) => ("I", Color32::from_rgb(72, 128, 68)),
         GeneratorKind::Underground(_) => ("U", Color32::from_rgb(92, 82, 74)),
         GeneratorKind::Cableway(_) => ("C", Color32::from_rgb(118, 134, 152)),
         GeneratorKind::Biomes(_) => ("B", Color32::from_rgb(104, 114, 62)),
@@ -2023,6 +2049,7 @@ pub(crate) fn preview_of(app: &App, kind: &GeneratorKind) -> Preview {
         GeneratorKind::Trail(g) => Some(g.marker_color.pole_model().to_string()),
         GeneratorKind::BendLine(g) => g.preset.and_then(|id| app.object_preset(id)).and_then(|p| p.items.first().map(|m| m.0.clone())).or_else(|| Some(g.model.clone()).filter(|m| !m.is_empty())),
         GeneratorKind::Cableway(_) => Some(r"dz\structures\specific\skilift\skilift_tower_middle.p3d".to_string()),
+        GeneratorKind::Ivy(_) => Some(dz_core::ivy::PREVIEW_MODEL.to_string()),
         _ => None,
     };
     match model {
@@ -2571,6 +2598,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     }
     ui.separator();
     let snow = matches!(g.kind, GeneratorKind::Snow(_));
+    let ivy = matches!(g.kind, GeneratorKind::Ivy(_));
     let biome_names = biomes_ui::names(&g.kind);
     if kind_ui(ui, &mut g.kind, &cx) { app.sampling = Some(id); }
     if matches!(g.kind, GeneratorKind::Lakes(_)) && app.lakes_preview.for_id == id {
@@ -2602,8 +2630,9 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
         }
     }
     if let Some(e) = failed { app.error(e); }
-    // What gets no snow is kept with the map, for all of its snow generators.
+    // What gets no snow or ivy is kept with the map, for all of its generators.
     if snow { crate::skip_lists::list_ui(app, ui, crate::skip_lists::SkipList::Snow); }
+    if ivy { crate::skip_lists::list_ui(app, ui, crate::skip_lists::SkipList::Ivy); }
     if let Some(bi) = cx.picked_biome.take() {
         request_biome_apply(app, bi, crate::app::BiomeApplyTarget::Instance(id, bi));
     }
@@ -3555,7 +3584,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 }) as Finish)
             });
         }
-        kind @ (GeneratorKind::Wrecks(_) | GeneratorKind::Dressing(_) | GeneratorKind::Snow(_)) => run_dressing(app, id, label, kind, &g_target, polygons),
+        kind @ (GeneratorKind::Wrecks(_) | GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) | GeneratorKind::Ivy(_)) => run_dressing(app, id, label, kind, &g_target, polygons),
         GeneratorKind::Underground(g) => {
             if lines.is_empty() {
                 app.warn(t("This generator needs a polyline"));
@@ -3954,6 +3983,31 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
                 Ok(Box::new(move |a: &mut App| {
                     store_generated(a, id, models, objects);
                     if none { a.warn(t("No roof here is flat enough to hold snow")); }
+                }) as Finish)
+            });
+        }
+        GeneratorKind::Ivy(g) => {
+            let root = app.settings.tools.work_drive.clone();
+            if !root.is_dir() {
+                app.warn(t("Set the work drive in the settings first"));
+                return;
+            }
+            let (area, _) = area_bounds(&polygons, world.meta.size_m());
+            lite.objects = world.objects.clone();
+            app.spawn(label, move |job| {
+                let buildings = dz_core::ivy::buildings(&lite, &db, &g, area.as_ref());
+                if buildings.is_empty() {
+                    return Ok(Box::new(move |a: &mut App| {
+                        a.warn(t("There is nothing here to cover with ivy"));
+                    }) as Finish);
+                }
+                let objects = dz_core::ivy::ivy_objects(&mut lite, &db, &g, &buildings, job)?;
+                let models = model_list(&lite);
+                prewarm_models(&db, &models);
+                let none = objects.is_empty();
+                Ok(Box::new(move |a: &mut App| {
+                    store_generated(a, id, models, objects);
+                    if none { a.warn(t("No wall or roof here had room for ivy")); }
                 }) as Finish)
             });
         }

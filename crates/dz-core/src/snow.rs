@@ -1137,12 +1137,12 @@ pub fn model_triangles(db: &ModelDb, model: &str) -> Option<Vec<Tri>> {
 /// The parts the doors of each model move, from the classes of the `config.cpp` files in the
 /// folders over the model (`class Doors` of `CfgVehicles`, [`door_part`]), each file read once.
 #[derive(Default)]
-struct DoorParts {
+pub(crate) struct DoorParts {
     configs: std::sync::Mutex<HashMap<std::path::PathBuf, Option<std::sync::Arc<crate::mission::classes::ClassIndex>>>>,
 }
 
 impl DoorParts {
-    fn of(&self, db: &ModelDb, model: &str) -> Vec<String> {
+    pub(crate) fn of(&self, db: &ModelDb, model: &str) -> Vec<String> {
         let file = db.file(model);
         let root = db.root();
         for dir in file.ancestors().skip(1) {
@@ -1276,7 +1276,7 @@ pub fn group_of(path: &str, info: &crate::model_info::ModelInfo) -> Option<Group
 }
 
 /// Whether a model keeps snow off what is under it: anything but trees, bushes and snow.
-fn shelters(path: &str) -> bool {
+pub(crate) fn shelters(path: &str) -> bool {
     !is_snow(path) && !crate::check::is_plant(path)
 }
 
@@ -1342,7 +1342,7 @@ pub fn buildings(w: &World, db: &ModelDb, g: &SnowGen, area: Option<&PolygonInde
 }
 
 /// The box of `o` in the world, from the box of its model `info` (lowest and highest corner).
-fn world_box(w: &World, o: &Obj, info: &crate::model_info::ModelInfo) -> ([f32; 3], [f32; 3]) {
+pub(crate) fn world_box(w: &World, o: &Obj, info: &crate::model_info::ModelInfo) -> ([f32; 3], [f32; 3]) {
     let m = crate::objects::rotation(o.yaw, o.pitch, o.roll, o.scale);
     let y = crate::objects::ObjectStore::origin_y(o, &w.height);
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);

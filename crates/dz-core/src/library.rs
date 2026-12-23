@@ -784,6 +784,8 @@ pub enum GeneratorKind {
     Trail(crate::landscape::TrailGen),
     BendLine(crate::landscape::BendLineGen),
     Snow(crate::snow::SnowGen),
+    /// Places vanilla Livonia ivy models onto the walls and roofs of buildings: see [`crate::ivy`].
+    Ivy(crate::ivy::IvyGen),
     Underground(crate::underground::UndergroundGen),
     Cableway(crate::infra::CablewayGen),
     /// Divides the map between biomes: their ground, forests, rocks and satellite image.
@@ -813,7 +815,7 @@ impl GeneratorKind {
         match self {
             GeneratorKind::Forest(_) | GeneratorKind::SurfacePaint { .. } | GeneratorKind::Scatter(_) | GeneratorKind::Area(_) | GeneratorKind::Pond(_) | GeneratorKind::Coast(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Fields(_) | GeneratorKind::Orchard(_) | GeneratorKind::Wetland(_) | GeneratorKind::GridArea(_) | GeneratorKind::Biomes(_) | GeneratorKind::Lakes(_) => TargetKind::Area,
             GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Roadblock(_) | GeneratorKind::BendLine(_) => TargetKind::Line,
-            GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) => TargetKind::Area,
+            GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) | GeneratorKind::Ivy(_) => TargetKind::Area,
             GeneratorKind::Settlement(_) => TargetKind::Point,
             // A river with water of its own also finds its streams in an area or on the map.
             GeneratorKind::River(g) if g.mesh => TargetKind::Any,
@@ -844,6 +846,7 @@ impl GeneratorKind {
             self,
             GeneratorKind::BendLine(_)
                 | GeneratorKind::Snow(_)
+                | GeneratorKind::Ivy(_)
                 | GeneratorKind::Underground(_)
                 | GeneratorKind::Cableway(_)
                 | GeneratorKind::Biomes(_)
@@ -911,6 +914,7 @@ impl GeneratorKind {
             GeneratorKind::Trail(_) => "Tourist trail",
             GeneratorKind::BendLine(_) => "Objects on bends",
             GeneratorKind::Snow(_) => "Snow on buildings",
+            GeneratorKind::Ivy(_) => "Ivy on buildings",
             GeneratorKind::Underground(_) => "Underground passage",
             GeneratorKind::Cableway(_) => "Cableway and ski lift",
             GeneratorKind::Biomes(_) => "Biomes",
@@ -1978,6 +1982,7 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(53, "Realistic terrain", GeneratorKind::Landform(Default::default())),
         make(54, "Dam", GeneratorKind::Dam(Default::default())),
         make(55, "Lakes in hollows", GeneratorKind::Lakes(Default::default())),
+        make(56, "Ivy on buildings", GeneratorKind::Ivy(Default::default())),
     ]
 }
 
@@ -2832,8 +2837,8 @@ mod tests {
     #[test]
     fn built_ins_cover_every_kind() {
         let names: Vec<&str> = built_in_generators().iter().map(|g| g.kind.type_name()).collect();
-        assert_eq!(names.len(), 54);
-        assert!(names.contains(&"Biomes") && names.contains(&"Realistic terrain") && names.contains(&"Dam"));
+        assert_eq!(names.len(), 56);
+        assert!(names.contains(&"Biomes") && names.contains(&"Realistic terrain") && names.contains(&"Dam") && names.contains(&"Lakes in hollows") && names.contains(&"Ivy on buildings"));
         assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings") && names.contains(&"Underground passage") && names.contains(&"Cableway and ski lift"));
     }
 

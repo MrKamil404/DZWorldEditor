@@ -8437,6 +8437,12 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                             *field = own.next().unwrap_or_default();
                         }
                     }
+                    K::Ivy(x) => {
+                        if let (Ok(mut now), Ok(serde_json::Value::Object(new))) = (serde_json::to_value(&*x), serde_json::from_str::<serde_json::Value>(&arg)) {
+                            for (k, v) in new { now[k] = v; }
+                            if let Ok(v) = serde_json::from_value(now) { *x = v; }
+                        }
+                    }
                     _ => {}
                 }
             }

@@ -165,9 +165,9 @@ const KEEP_VERSIONS: usize = 12;
 const SATELLITE: &str = "satellite.rgb";
 /// Settings of the map that are never merged: they make it another map.
 const FIXED_SETTINGS: [&str; 3] = ["terrain_size", "terrain_cell", "map_id"];
-/// Map settings that are lists of models (Leave out of the satellite bake and of the snow):
+/// Map settings that are lists of models (Leave out of the satellite bake, snow and ivy):
 /// merged model by model, so what both people put on or took off stays.
-const LIST_SETTINGS: [&str; 2] = ["bake_skip", "snow_skip"];
+const LIST_SETTINGS: [&str; 3] = ["bake_skip", "snow_skip", "ivy_skip"];
 
 /// Merges a list setting: `mine` with what `theirs` put on or took off since `base`. A list left
 /// out of the file (empty) is `null`. Models are told apart without regard to case.
