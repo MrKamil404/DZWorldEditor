@@ -191,6 +191,23 @@ fn every_preset_has_steps() {
 }
 
 #[test]
+fn every_biome_has_a_preset_that_suits_it_and_shares_decide_between_them() {
+    use crate::biomes::{built_in_biomes, BiomeEntry, BiomeGen};
+    let with = |list: &[(&str, f32)]| BiomeGen { biomes: list.iter().map(|(n, share)| BiomeEntry { share: *share, biome: built_in_biomes().iter().find(|b| b.name == *n).unwrap().clone(), ..Default::default() }).collect(), ..Default::default() };
+    for b in built_in_biomes() {
+        assert!(preset_for(&BiomeGen::only(b.clone())).is_some_and(|p| preset(p).is_some()), "{}", b.name);
+    }
+    assert_eq!(preset_for(&with(&[("Alpine mountains", 70.0), ("Swamp", 30.0)])), Some("Young mountains"));
+    assert_eq!(preset_for(&with(&[("Alpine mountains", 30.0), ("Swamp", 70.0)])), Some("Rolling lowland"));
+    assert_eq!(preset_for(&with(&[("Swamp", 0.0)])), Some("Rolling lowland"));
+    let mut own = with(&[("Swamp", 50.0)]);
+    own.biomes[0].biome.name = "Swamp 2".into();
+    assert_eq!(preset_for(&own), Some("Rolling lowland"));
+    own.biomes[0].biome.name = "My land".into();
+    assert_eq!(preset_for(&own), None);
+}
+
+#[test]
 fn the_picture_is_square_and_shows_the_sea() {
     let p = picture(&ground(), 0.0, 64);
     assert_eq!(p.len(), 64 * 64 * 4);

@@ -22286,6 +22286,31 @@
   "pl": "Oleandry i topole nad wodą",
   "ru": "Олеандры и тополя у воды"
  },
+ "Suits the biomes of the map: {0}": {
+  "de": "Passt zu den Biomen der Karte: {0}",
+  "pl": "Pasuje do biomów mapy: {0}",
+  "ru": "Подходит к биомам карты: {0}"
+ },
+ "Use it": {
+  "de": "Verwenden",
+  "pl": "Użyj",
+  "ru": "Применить"
+ },
+ "Fit the heights to the map": {
+  "de": "Höhen an die Karte anpassen",
+  "pl": "Dopasuj wysokości do mapy",
+  "ru": "Подогнать высоты под карту"
+ },
+ "Moves the belts of forest and the snow of the biomes up or down with the highest point of the map. Their heights are made for land up to {0} m above the sea. Off: they stay as written in each biome.": {
+  "de": "Verschiebt die Waldstufen und den Schnee der Biome mit dem höchsten Punkt der Karte nach oben oder unten. Ihre Höhen gelten für Land bis {0} m über dem Meer. Aus: Sie bleiben so, wie sie im Biom stehen.",
+  "pl": "Przesuwa piętra lasów i śnieg biomów w górę lub w dół razem z najwyższym punktem mapy. Ich wysokości są ustalone dla lądu do {0} m nad morzem. Wyłączone: zostają takie, jak zapisano w każdym biomie.",
+  "ru": "Сдвигает пояса лесов и снег биомов вверх или вниз вместе с самой высокой точкой карты. Их высоты рассчитаны на сушу до {0} м над морем. Выключено: они остаются такими, как записано в биоме."
+ },
+ "The preset {0} of the Realistic terrain generator suits these biomes.": {
+  "de": "Zu diesen Biomen passt die Vorlage {0} des Generators für realistisches Gelände.",
+  "pl": "Do tych biomów pasuje preset {0} generatora Realistyczny teren.",
+  "ru": "Этим биомам подходит пресет {0} генератора реалистичного рельефа."
+ },
  "Dry steppe (Chernarus and Livonia)": {
   "de": "Trockene Steppe (Chernarus und Livonia)",
   "pl": "Suchy step (Chernarus i Livonia)",

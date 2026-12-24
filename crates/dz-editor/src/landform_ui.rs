@@ -350,6 +350,8 @@ pub struct PanelContext {
     shape_layers: Vec<String>,
     /// The Biomes generators of the project, whose climate it can follow.
     biomes: Vec<(u64, String)>,
+    /// The preset that suits the biomes of the generator it follows, or of the first one.
+    suits: Option<&'static str>,
     /// Set on the map, so it has a preview.
     placed: bool,
     picture: Option<egui::TextureId>,
@@ -377,8 +379,11 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
     let GeneratorKind::Landform(g) = kind else { return None };
     let w = app.doc.as_ref().map(|d| &d.world);
     let linked = w.filter(|_| id.is_some()).and_then(|w| g.climate_source(w)).and_then(|s| if let GeneratorKind::Biomes(b) = &s.kind { Some((s.id, b.climate.clone())) } else { None });
+    let followed = w.filter(|_| id.is_some()).and_then(|w| g.climate_source(w).or_else(|| w.generators.iter().find(|g| matches!(g.kind, GeneratorKind::Biomes(_)))));
+    let suits = followed.and_then(|s| if let GeneratorKind::Biomes(b) = &s.kind { landform::preset_for(b) } else { None });
     Some(PanelContext {
         id,
+        suits,
         shape_layers: w.map(|w| w.shape_layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
         biomes: w.filter(|_| id.is_some()).map(|w| w.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Biomes(_))).map(|g| (g.id, g.name.clone())).collect()).unwrap_or_default(),
         placed: id.is_some(),
@@ -471,6 +476,12 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
             }
         }).response.on_hover_text(t("Takes the steps of a preset. The seed, the shapes and the climate stay."));
     });
+    if let Some(name) = p.suits {
+        ui.horizontal_wrapped(|ui| {
+            ui.weak(tf("Suits the biomes of the map: {0}", &[&t(name)]));
+            if ui.small_button(t("Use it")).on_hover_text(t("Takes the steps of a preset. The seed, the shapes and the climate stay.")).clicked() { g.take_preset(name); }
+        });
+    }
     row(ui, &t("Seed"), |ui| {
         ui.add(egui::DragValue::new(&mut g.seed));
         if ui.small_button(crate::icons::DICE_FIVE).on_hover_text(t("Another seed")).clicked() {

@@ -140,7 +140,13 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
         ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.wetlands, t("Wetlands")));
         if p.locked { ui.weak(t("A map of the game keeps its ground and satellite, so only the forests and rocks are made.")); }
     });
-    group(ui, "biome_list", t("Biomes"), true, |ui| list(ui, g, cx, p));
+    group(ui, "biome_list", t("Biomes"), true, |ui| {
+        ui.checkbox(&mut g.fit_heights, t("Fit the heights to the map")).on_hover_text(tf("Moves the belts of forest and the snow of the biomes up or down with the highest point of the map. Their heights are made for land up to {0} m above the sea. Off: they stay as written in each biome.", &[&format!("{:.0}", biomes::BELTS_TOP)]));
+        list(ui, g, cx, p);
+        if let Some(name) = dz_core::landform::preset_for(g) {
+            ui.weak(tf("The preset {0} of the Realistic terrain generator suits these biomes.", &[&t(name)]));
+        }
+    });
     if g.active().count() > 1 {
         group(ui, "biome_climate", t("Climate"), false, |ui| climate(ui, g));
         group(ui, "biome_borders", t("Regions and borders"), false, |ui| {
