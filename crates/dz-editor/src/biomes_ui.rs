@@ -2,7 +2,11 @@
 //! biomes given to shapes, and running it as one step to undo.
 use super::*;
 use dz_core::biomes::{self, Biome, BiomeEntry, BiomeForest, BiomeGen, BiomeStones, BiomeSurface, StonePlace, SurfaceRef};
+use crate::camera::View;
+use dz_core::biomes::waters::{Pick, State, WaterOff, Waters};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Pixels a side of the picture of the biomes over the map.
@@ -13,22 +17,42 @@ const PICTURE: usize = 1024;
 pub struct Biomes {
     /// The biomes are drawn over the map while their generator is chosen.
     pub show: bool,
-    /// What the picture on the map was made from, and when that was last looked at.
+    /// Its rivers and lakes are drawn there too.
+    pub show_water: bool,
+    /// What the layout was made from, and when that was last looked at.
     key: u64,
     looked: Option<Instant>,
     waiting: Option<std::sync::mpsc::Receiver<anyhow::Result<Layout>>>,
     /// Worked out last: for which generator, the shares of its biomes and its plants.
     layout: Option<Layout>,
-    drawn: bool,
+    /// The key of the picture that lies over the map, 0 for none.
+    drawn: u64,
+    /// Which waters of the layout are off, kept for as long as the layout and that list last.
+    states: std::cell::RefCell<Option<(u64, Vec<WaterOff>, Rc<(Vec<State>, Vec<State>)>)>>,
+    /// The water under the pointer in the list of the panel.
+    pointed: std::cell::Cell<Option<Pick>>,
     /// Surfaces the user went on without, by generator.
     declined: HashSet<(u64, String)>,
 }
 
+impl Biomes {
+    fn states_of(&self, l: &Layout, off: &[WaterOff]) -> Rc<(Vec<State>, Vec<State>)> {
+        let mut kept = self.states.borrow_mut();
+        if let Some((_, _, s)) = kept.as_ref().filter(|(key, o, _)| *key == l.key && o == off) { return s.clone(); }
+        let s = Rc::new(l.waters.states(off));
+        *kept = Some((l.key, off.to_vec(), s.clone()));
+        s
+    }
+}
+
 struct Layout {
     id: u64,
+    /// What it was made from, see [`layout_key`].
+    key: u64,
     shares: Vec<f32>,
     plants: usize,
     rgba: Vec<u8>,
+    waters: Arc<Waters>,
 }
 
 /// What the panel needs to know besides the generator.
@@ -40,6 +64,8 @@ pub struct PanelContext {
     /// Set on the map, so there is something to draw over it.
     placed: bool,
     show: bool,
+    show_water: bool,
+    water: Option<(Arc<Waters>, Rc<(Vec<State>, Vec<State>)>)>,
     layout: Option<(Vec<f32>, usize)>,
     /// The ground is the game's own: only objects are made.
     locked: bool,
@@ -56,6 +82,12 @@ pub struct PanelContext {
 
 enum Act {
     Show(bool),
+    ShowWater(bool),
+    /// Switches a river or lake off or on.
+    Water(Pick),
+    AllWater,
+    GoToWater(Pick),
+    PointWater(Pick),
     /// Gives the selected shapes the biome with this place in the list.
     Shapes(usize),
     /// Keeps the biome with this place in the list in the library.
@@ -90,6 +122,8 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
         selected_areas: app.selected_areas(),
         placed: id.is_some(),
         show: app.biomes.show,
+        show_water: app.biomes.show_water,
+        water: id.and_then(|id| app.biomes.layout.as_ref().filter(|l| l.id == id)).map(|l| (l.waters.clone(), app.biomes.states_of(l, &g.waters_off))),
         layout: app.biomes.layout.as_ref().filter(|l| Some(l.id) == id).map(|l| (l.shares.clone(), l.plants)),
         locked: id.is_some() && app.ground_locked(),
         has_satellite: app.doc.as_ref().is_some_and(|d| d.world.satellite.is_some()),
@@ -143,6 +177,9 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
         ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.wetlands, t("Wetlands")));
         if p.locked { ui.weak(t("A map of the game keeps its ground and satellite, so only the forests and rocks are made.")); }
     });
+    if p.placed && !p.locked && (g.water || g.streams) {
+        group(ui, "biome_water", t("Rivers and lakes on the map"), true, |ui| water_ui(ui, g, p));
+    }
     group(ui, "biome_list", t("Biomes"), true, |ui| {
         ui.checkbox(&mut g.fit_heights, t("Fit the heights to the map")).on_hover_text(tf("Moves the belts of forest and the snow of the biomes up or down with the highest point of the map. Their heights are made for land up to {0} m above the sea. Off: they stay as written in each biome.", &[&format!("{:.0}", biomes::BELTS_TOP)]));
         list(ui, g, cx, p);
@@ -664,6 +701,11 @@ pub(super) fn apply(app: &mut App, owner: Owner, cx: &KindContext) {
     for act in p.acts.take() {
         match act {
             Act::Show(on) => app.biomes.show = on,
+            Act::ShowWater(on) => app.biomes.show_water = on,
+            Act::Water(pick) => if let Owner::Map(id) = owner { switch_water(app, id, pick) },
+            Act::AllWater => if let Owner::Map(id) = owner { change_water(app, id, Vec::clear) },
+            Act::GoToWater(pick) => if let Some(spot) = app.biomes.layout.as_ref().and_then(|l| water_spot(&l.waters, pick)) { crate::goto::fly_to(app, spot) },
+            Act::PointWater(pick) => app.biomes.pointed.set(Some(pick)),
             Act::Shapes(i) => {
                 let Some(name) = gen_mut(app, owner).and_then(|g| g.biomes.get(i)).map(|e| e.biome.name.clone()) else { continue };
                 let chosen: Vec<_> = app.shape.selection.iter().copied().collect();
@@ -775,7 +817,7 @@ pub fn add(app: &mut App, index: usize, drop: Option<Dropped>) {
     }
     app.selected_generator = Some(id);
     app.selected_modifier = None;
-    app.biomes.show = true;
+    (app.biomes.show, app.biomes.show_water) = (true, true);
     app.info(tf("The shape has the biome {0}. Press Generate to make it.", &[&shown(&name)]));
 }
 
@@ -788,7 +830,7 @@ fn input_of(w: &World, target: &GenTarget, g: &BiomeGen) -> biomes::run::Input {
 }
 
 /// A number that changes with everything the layout of the biomes depends on.
-fn layout_key(w: &World, inst: &GeneratorInstance, g: &BiomeGen) -> u64 {
+fn layout_key(w: &World, inst: &GeneratorInstance, g: &BiomeGen, locked: bool) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     inst.id.hash(&mut h);
@@ -801,9 +843,19 @@ fn layout_key(w: &World, inst: &GeneratorInstance, g: &BiomeGen) -> u64 {
     }
     w.meta.sea_level.to_bits().hash(&mut h);
     w.meta.max_tile_surfaces.hash(&mut h);
-    let heights = &w.height.data;
+    locked.hash(&mut h);
+    let heights = &w.base.data;
     heights.iter().step_by((heights.len() / 8192).max(1)).for_each(|v| v.to_bits().hash(&mut h));
-    h.finish()
+    // What others dug and built; what this generator made itself changes nothing.
+    let own = own_digs(inst);
+    for m in w.modifiers.iter().filter(|m| m.enabled && !own.contains(&m.id)) {
+        m.id.hash(&mut h);
+        for v in [m.x, m.z, m.yaw, m.amount, m.falloff, m.target.unwrap_or(f32::MIN)] { v.to_bits().hash(&mut h); }
+    }
+    w.road_beds.len().hash(&mut h);
+    (w.objects.len() + inst.removed.len()).saturating_sub(inst.objects.len()).hash(&mut h);
+    // 0 stands for none.
+    h.finish().max(1)
 }
 
 fn work_out(w: &World, id: u64, g: &BiomeGen, input: &biomes::run::Input) -> anyhow::Result<Layout> {
@@ -817,10 +869,11 @@ fn work_out(w: &World, id: u64, g: &BiomeGen, input: &biomes::run::Input) -> any
             None => [0; 4],
         });
     }
-    Ok(Layout { id, shares: p.shares, plants: p.plants, rgba })
+    Ok(Layout { id, key: 0, shares: p.shares, plants: p.plants, rgba, waters: Arc::new(p.waters) })
 }
 
-/// Keeps the picture of the biomes over the map current while their generator is chosen.
+/// Keeps the picture of the biomes over the map and the water drawn on it current while their
+/// generator is chosen.
 pub fn keep(app: &mut App) {
     let ready = app.biomes.waiting.as_ref().and_then(|r| match r.try_recv() {
         Ok(r) => Some(r.ok()),
@@ -830,34 +883,33 @@ pub fn keep(app: &mut App) {
     if let Some(made) = ready {
         app.biomes.waiting = None;
         if let Some(mut l) = made {
-            app.renderer.lock().unwrap().set_overlay(PICTURE, PICTURE, std::mem::take(&mut l.rgba));
+            l.key = app.biomes.key;
             app.biomes.layout = Some(l);
-            app.biomes.drawn = true;
         }
     }
-    if app.biomes.waiting.is_some() || app.task.is_some() { return; }
-    let chosen = app.selected_generator.filter(|_| app.biomes.show && app.mode != Mode::Mission);
+    if app.task.is_some() { return; }
+    let (show, water) = (app.biomes.show, app.biomes.show_water);
+    let chosen = app.selected_generator.filter(|_| (show || water) && app.mode != Mode::Mission);
     // Over a Realistic terrain that shapes the land by biome lie the biomes of its preview.
-    if app.landform.painting { app.biomes.key = 0; }
-    if let Some((_, key, rgba)) = app.landform.biomes.as_ref().filter(|b| Some(b.0) == chosen && !app.landform.painting) {
-        if app.biomes.key != *key {
-            let side = super::landform_ui::BIOMES_SIDE;
+    let land = app.landform.biomes.as_ref().filter(|b| show && Some(b.0) == chosen && !app.landform.painting).map(|(_, key, rgba)| (*key, super::landform_ui::BIOMES_SIDE, rgba));
+    let own = app.biomes.layout.as_ref().filter(|l| show && Some(l.id) == chosen).map(|l| (l.key, PICTURE, &l.rgba));
+    match land.or(own) {
+        Some((key, side, rgba)) if app.biomes.drawn != key => {
             app.renderer.lock().unwrap().set_overlay(side, side, rgba.clone());
-            (app.biomes.key, app.biomes.drawn) = (*key, true);
+            app.biomes.drawn = key;
         }
-        return;
-    }
-    let found = chosen.zip(app.doc.as_ref()).and_then(|(id, d)| Some((&d.world, d.world.generators.iter().find(|g| g.id == id)?)));
-    let Some((w, inst, g)) = found.and_then(|(w, i)| if let GeneratorKind::Biomes(g) = &i.kind { Some((w, i, g)) } else { None }).filter(|(_, _, g)| g.active().next().is_some()) else {
-        app.biomes.key = 0;
-        if app.biomes.drawn {
-            app.biomes.drawn = false;
+        // Stays until the new one is worked out.
+        None if app.biomes.drawn != 0 && !(show && app.biomes.waiting.is_some()) => {
+            app.biomes.drawn = 0;
             // Drawn again if the uplift map lies there.
             app.landform.overlay = 0;
             app.renderer.lock().unwrap().set_overlay(0, 0, Vec::new());
         }
-        return;
-    };
+        _ => {}
+    }
+    if app.biomes.waiting.is_some() { return; }
+    let found = chosen.zip(app.doc.as_ref()).and_then(|(id, d)| Some((&d.world, d.world.generators.iter().find(|g| g.id == id)?)));
+    let Some((w, inst, g)) = found.and_then(|(w, i)| if let GeneratorKind::Biomes(g) = &i.kind { Some((w, i, g)) } else { None }).filter(|(_, _, g)| g.active().next().is_some()) else { return };
     const PAUSE: Duration = Duration::from_millis(300);
     if app.biomes.looked.is_some_and(|l| l.elapsed() < PAUSE) {
         // Looked at again once a change made meanwhile has settled.
@@ -865,20 +917,212 @@ pub fn keep(app: &mut App) {
         return;
     }
     let mut g = (**g).clone();
+    // All the water is found whatever is off, so switching one needs no new layout.
+    g.waters_off.clear();
     dz_core::landform::agree_with_terrain(w, inst.id, &mut g);
-    let key = layout_key(w, inst, &g);
-    let known = key == app.biomes.key;
-    let work = (!known).then(|| (inst.id, g.clone(), input_of(w, &inst.target, &g), w.lite_land()));
+    let locked = app.ground_locked();
+    let key = layout_key(w, inst, &g, locked);
+    let known = key == app.biomes.key && app.biomes.layout.as_ref().is_none_or(|l| l.id == inst.id);
     app.biomes.looked = Some(Instant::now());
-    let Some((id, g, input, land)) = work else { return };
+    if known { return; }
+    let (id, mut input, mut land) = (inst.id, input_of(w, &inst.target, &g), w.lite_land());
+    land.height = w.height_without(&own_digs(inst));
+    input.ground_locked = locked;
+    let polygons = target_shapes(w, &inst.target, ShapeKind::Polygon);
+    // Ponds keep off the same things as when the generator runs.
+    let buildings = (g.water && !locked).then(|| stands_in_the_way(w, inst, &g, &polygons, &mut input));
+    let db = app.db.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     let ctx = app.ctx.clone();
     std::thread::spawn(move || {
+        if let Some(raw) = buildings { input.keep_out.buildings = resolve_buildings(&raw, &db); }
         let _ = tx.send(crate::app::App::bg_pool().install(|| work_out(&land, id, &g, &input)));
         ctx.request_repaint();
     });
     app.biomes.key = key;
     app.biomes.waiting = Some(rx);
+}
+
+/// The basins and beds an earlier run of the generator dug. It works on the land without them,
+/// so running it again makes the same water in the same places.
+fn own_digs(inst: &GeneratorInstance) -> Vec<u64> {
+    inst.modifier.into_iter().chain(inst.river_modifier).collect()
+}
+
+/// What new water, plants and rocks keep away from: roads, the objects that stay, and buildings,
+/// which are returned to be measured on another thread.
+fn stands_in_the_way(w: &World, inst: &GeneratorInstance, g: &BiomeGen, polygons: &[MapShape], input: &mut biomes::run::Input) -> RawBuildings {
+    input.keep_out = gen::KeepOut { roads: w.road_lines().into_iter().map(|r| r.line).collect(), buildings: Vec::new(), road_margin: 0.0, building_margin: 0.0 };
+    input.existing = staying(w, inst, &takes_of(g), polygons);
+    buildings_raw(w)
+}
+
+/// What the generator takes off the map before it makes its own.
+fn takes_of(g: &BiomeGen) -> RemoveGen {
+    RemoveGen { trees: g.replace_plants, bushes: g.replace_plants, rocks: g.replace_rocks, ..Default::default() }
+}
+
+// ---------------------------------------------------------------- the water on the map
+
+/// The water of the chosen generator as it was worked out, with what is off in it.
+struct Shown {
+    id: u64,
+    waters: Arc<Waters>,
+    states: Rc<(Vec<State>, Vec<State>)>,
+}
+
+fn shown_water(app: &App) -> Option<Shown> {
+    let id = app.selected_generator.filter(|_| app.biomes.show_water && app.mode != Mode::Mission && !app.ground_locked())?;
+    let l = app.biomes.layout.as_ref().filter(|l| l.id == id)?;
+    let inst = app.doc.as_ref()?.world.generators.iter().find(|g| g.id == id)?;
+    let GeneratorKind::Biomes(g) = &inst.kind else { return None };
+    Some(Shown { id, waters: l.waters.clone(), states: app.biomes.states_of(l, &g.waters_off) })
+}
+
+fn state_of(states: &(Vec<State>, Vec<State>), pick: Pick) -> State {
+    match pick {
+        Pick::River(i) => states.0.get(i),
+        Pick::Lake(i) => states.1.get(i),
+    }.copied().unwrap_or(State::On)
+}
+
+/// From this size on a pond is called a lake.
+const LAKE_HA: f32 = 1.0;
+
+fn water_label(w: &Waters, pick: Pick) -> String {
+    match pick {
+        Pick::River(i) => {
+            let r = &w.rivers[i];
+            let args = [&format!("{:.1}", r.length / 1000.0) as &str, &format!("{:.0}", r.width.max(1.0))];
+            if r.into.is_some() { tf("Tributary, {0} km, up to {1} m wide", &args) } else { tf("River, {0} km, up to {1} m wide", &args) }
+        }
+        Pick::Lake(i) => {
+            let ha = [&format!("{:.2}", w.lakes[i].hectares) as &str];
+            if w.lakes[i].hectares >= LAKE_HA { tf("Lake, {0} ha", &ha) } else { tf("Pond, {0} ha", &ha) }
+        }
+    }
+}
+
+/// Switches a river or a lake off or on again, as a step to undo.
+fn switch_water(app: &mut App, id: u64, pick: Pick) {
+    let Some(waters) = app.biomes.layout.as_ref().filter(|l| l.id == id).map(|l| l.waters.clone()) else { return };
+    change_water(app, id, |off| waters.switch(off, pick));
+}
+
+fn change_water(app: &mut App, id: u64, change: impl FnOnce(&mut Vec<WaterOff>)) {
+    let Some(before) = app.doc.as_ref().map(|d| d.world.generators.clone()) else { return };
+    let Some(g) = gen_mut(app, Owner::Map(id)) else { return };
+    change(&mut g.waters_off);
+    if let Some(d) = &mut app.doc { d.history.push(t("Rivers and lakes"), Change::Generators(before)); }
+}
+
+/// The water under the pointer.
+fn water_at(shown: &Shown, v: &View, at: [f32; 3]) -> Option<Pick> {
+    // Eight points of the screen, in metres on the ground there.
+    let p = v.project(at)?;
+    let ten = [[at[0] + 10.0, at[1], at[2]], [at[0], at[1], at[2] + 10.0]].iter().filter_map(|q| v.project(*q)).map(|q| q.distance(p)).fold(0.0, f32::max);
+    shown.waters.at([at[0], at[2]], (80.0 / ten.max(0.01)).min(400.0))
+}
+
+/// A click on a river or lake drawn over the map switches it. True when the click was taken.
+pub fn water_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &View, hit: Option<[f32; 3]>) -> bool {
+    if app.mode != Mode::Generate { return false; }
+    let Some((shown, at)) = shown_water(app).zip(hit) else { return false };
+    let Some(pick) = water_at(&shown, v, at) else { return false };
+    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+    if !resp.clicked() { return false; }
+    switch_water(app, shown.id, pick);
+    true
+}
+
+/// Draws the rivers and lakes the chosen generator would make, those that are off in red.
+pub fn draw_water(app: &App, painter: &egui::Painter, v: &View, hover: Option<[f32; 3]>) {
+    let Some(shown) = shown_water(app) else { return };
+    let Some(world) = app.doc.as_ref().map(|d| &d.world) else { return };
+    let under = hover.filter(|_| app.mode == Mode::Generate).and_then(|at| water_at(&shown, v, at));
+    let marked = app.biomes.pointed.take().or(under);
+    let line = |points: &[[f32; 2]], pick: Pick| {
+        let state = state_of(&shown.states, pick);
+        let color = match state {
+            State::On => egui::Color32::from_rgb(70, 185, 255),
+            State::Off => egui::Color32::from_rgb(235, 80, 70),
+            State::Dry => egui::Color32::from_rgb(240, 165, 80),
+        };
+        let wide = if marked == Some(pick) { 4.5f32 } else if state == State::On { 2.6 } else { 1.8 };
+        for (width, color) in [(wide + 1.6, egui::Color32::from_black_alpha(170)), (wide, color)] {
+            crate::viewport::draw_polyline(painter, v, world, points, egui::Stroke::new(width, color));
+        }
+    };
+    for (i, r) in shown.waters.rivers.iter().enumerate() { line(&r.points, Pick::River(i)); }
+    for (i, l) in shown.waters.lakes.iter().enumerate() {
+        for ring in std::iter::once(&l.points).chain(&l.holes) {
+            let mut closed = ring.clone();
+            closed.extend(ring.first().copied());
+            line(&closed, Pick::Lake(i));
+        }
+    }
+    let (Some(pick), Some(at)) = (under, hover.and_then(|h| v.project(h))) else { return };
+    let what = match state_of(&shown.states, pick) {
+        State::On => t("Click to switch it off"),
+        State::Off => t("Off. Click to switch it on again"),
+        State::Dry => t("Not made: the river it runs into is off"),
+    };
+    let galley = painter.layout_no_wrap(format!("{}\n{what}", water_label(&shown.waters, pick)), egui::FontId::proportional(12.0), egui::Color32::WHITE);
+    let at = at + egui::vec2(16.0, 16.0);
+    painter.rect_filled(egui::Rect::from_min_size(at - egui::vec2(6.0, 4.0), galley.size() + egui::vec2(12.0, 8.0)), 4.0, egui::Color32::from_black_alpha(200));
+    painter.galley(at, galley, egui::Color32::WHITE);
+}
+
+/// The list of the rivers and lakes in the panel.
+fn water_ui(ui: &mut egui::Ui, g: &BiomeGen, p: &PanelContext) {
+    let mut show = p.show_water;
+    if ui.checkbox(&mut show, t("Show the rivers and lakes on the map")).on_hover_text(t("Draws the water as it would be made, before anything is made. Click a river or a lake on the map to leave it out, and again to bring it back.")).changed() {
+        p.acts.borrow_mut().push(Act::ShowWater(show));
+    }
+    if !p.show_water { return; }
+    let Some((waters, states)) = &p.water else {
+        ui.weak(t("Finding the water..."));
+        return;
+    };
+    // The largest first: they matter most, and a map may have hundreds of ponds.
+    let mut rows: Vec<Pick> = (0..waters.rivers.len()).map(Pick::River).collect();
+    rows.sort_by(|a, b| { let l = |p: &Pick| if let Pick::River(i) = p { waters.rivers[*i].length } else { 0.0 }; l(b).total_cmp(&l(a)) });
+    let mut lakes: Vec<usize> = (0..waters.lakes.len()).collect();
+    lakes.sort_by(|a, b| waters.lakes[*b].hectares.total_cmp(&waters.lakes[*a].hectares));
+    rows.extend(lakes.into_iter().map(Pick::Lake));
+    let made = |s: &[State]| s.iter().filter(|s| **s == State::On).count().to_string();
+    ui.weak(tf("Made: {0} of {1} rivers, {2} of {3} lakes and ponds", &[&made(&states.0), &states.0.len().to_string(), &made(&states.1), &states.1.len().to_string()]));
+    if g.streams && waters.rivers.is_empty() {
+        ui.weak(t("No rivers here: they are made only where a valley leads down to the sea."));
+    }
+    let height = ui.spacing().interact_size.y;
+    egui::ScrollArea::vertical().id_salt("biome_water_list").max_height(height * 9.0).auto_shrink([false, true]).show_rows(ui, height, rows.len(), |ui, range| {
+        for pick in &rows[range] {
+            let state = state_of(states, *pick);
+            let line = ui.horizontal(|ui| {
+                let mut on = state == State::On;
+                let hint = match state {
+                    State::Dry => t("Not made: the river it runs into is off"),
+                    _ => t("Off: the generator leaves it out and its place stays land."),
+                };
+                if ui.add_enabled(state != State::Dry, egui::Checkbox::new(&mut on, water_label(waters, *pick))).on_hover_text(&hint).on_disabled_hover_text(&hint).changed() {
+                    p.acts.borrow_mut().push(Act::Water(*pick));
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button(crate::icons::CROSSHAIR).on_hover_text(t("Show on the map")).clicked() { p.acts.borrow_mut().push(Act::GoToWater(*pick)); }
+                });
+            }).response;
+            if ui.rect_contains_pointer(line.rect) { p.acts.borrow_mut().push(Act::PointWater(*pick)); }
+        }
+    });
+    if ui.add_enabled(!g.waters_off.is_empty(), egui::Button::new(t("Switch all on"))).clicked() { p.acts.borrow_mut().push(Act::AllWater); }
+}
+
+/// The middle of a water and how far it reaches from there, to look at it.
+fn water_spot(w: &Waters, pick: Pick) -> Option<dz_core::goto::Spot> {
+    let points = match pick { Pick::River(i) => &w.rivers.get(i)?.points, Pick::Lake(i) => &w.lakes.get(i)?.points };
+    let (lo, hi) = points.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(a, b), p| ([a[0].min(p[0]), a[1].min(p[1])], [b[0].max(p[0]), b[1].max(p[1])]));
+    Some(dz_core::goto::Spot { x: (lo[0] + hi[0]) * 0.5, z: (lo[1] + hi[1]) * 0.5, radius: ((hi[0] - lo[0]).hypot(hi[1] - lo[1]) * 0.5).max(20.0) })
 }
 
 // ---------------------------------------------------------------- running it
@@ -933,15 +1177,13 @@ fn start(app: &mut App, id: u64, mut g: BiomeGen) {
         return;
     }
     let g = g.resolved(&presets);
-    let takes = RemoveGen { trees: g.replace_plants, bushes: g.replace_plants, rocks: g.replace_rocks, ..Default::default() };
+    let takes = takes_of(&g);
     let mut input = input_of(w, &inst.target, &g);
     input.ground_locked = locked;
     input.work_drive = Some(root.clone());
     input.model_surfaces = app.library.model_surfaces.clone();
     let raw_buildings = if g.forests || g.rocks || g.water || g.streams {
-        input.keep_out = gen::KeepOut { roads: w.road_lines().into_iter().map(|r| r.line).collect(), buildings: Vec::new(), road_margin: 0.0, building_margin: 0.0 };
-        input.existing = staying(w, inst, &takes, &polygons);
-        Some(buildings_raw(w))
+        Some(stands_in_the_way(w, inst, &g, &polygons, &mut input))
     } else {
         None
     };
@@ -950,6 +1192,7 @@ fn start(app: &mut App, id: u64, mut g: BiomeGen) {
     }
     // The ground is painted on what lies under this generator's own earlier result.
     let mut lite = w.lite();
+    lite.height = w.height_without(&own_digs(inst));
     // Bridges and fords of the streams go into the generated roads.
     if g.streams && !locked { lite.road_net = w.road_net.clone(); }
     let roads_before = w.road_net.clone();
@@ -1072,7 +1315,7 @@ fn finish(app: &mut App, id: u64, made: Made) {
         d.history.end_group(label.clone());
     }
     // What was made can be seen now.
-    app.biomes.show = false;
+    (app.biomes.show, app.biomes.show_water) = (false, false);
     app.info(tf("{0}: {1} trees and bushes, {2} rocks and stones, {3} ponds and lakes, {4} streams and rivers", &[&label, &grouped(out.plants), &grouped(out.rocks), &grouped(ponds), &grouped(streams)]));
     if out.wetlands > 0 { app.info(tf("{0} wetland patches (pond_50x50)", &[&grouped(out.wetlands)])); }
     if let Some(k) = out.thinned { app.warn(tf("The forests are {0}% as dense as their settings say, to stay under the most one generator can plant", &[&format!("{:.0}", k * 100.0)])); }
@@ -1086,7 +1329,8 @@ fn finish(app: &mut App, id: u64, made: Made) {
 // ---------------------------------------------------------------- scripted runs
 
 /// The command `biomes` of scripted runs: `add` puts one on the whole map, `set {...}` changes its
-/// settings, `only NAME|NAME` gives it these biomes, `show 0` hides the picture, `run` runs it
+/// settings, `only NAME|NAME` gives it these biomes, `show 0` hides the picture, `water 1` shows the
+/// rivers and lakes and `water river 0` or `water lake 0` switches one, `run` runs it
 /// without asking, adding what surfaces it lacks, `drop NAME` drops a biome on the shape drawn
 /// last, `delete` takes the generator away, `state` writes what there is.
 pub fn script(app: &mut App, arg: &str) {
@@ -1111,6 +1355,14 @@ pub fn script(app: &mut App, arg: &str) {
             }
         }
         "show" => app.biomes.show = rest != "0",
+        "water" => match rest.split_once(' ') {
+            // `water river 0`, `water lake 3`: switches that one.
+            Some((kind, n)) => {
+                let n = n.parse().unwrap_or(0);
+                switch_water(app, id, if kind == "river" { Pick::River(n) } else { Pick::Lake(n) });
+            }
+            None => app.biomes.show_water = rest != "0",
+        },
         "select" => app.selected_generator = Some(id),
         // `drop NAME`: the biome dropped on the shape drawn last.
         "drop" => {
@@ -1142,7 +1394,7 @@ pub fn script(app: &mut App, arg: &str) {
         _ => {
             let Some(d) = &app.doc else { return };
             let n = d.world.generators.iter().find(|g| g.id == id).map(|g| (g.objects.len(), g.removed.len(), g.mask_modifier, g.sat_modifier));
-            eprintln!("BIOMES objects={} generator={n:?} masks={} satellites={} layers={} layout={:?} undo={:?}", d.world.objects.len(), d.world.mask_mods.modifiers.len(), d.world.sat.modifiers.len(), d.world.layers.len(), app.biomes.layout.as_ref().map(|l| (l.shares.clone(), l.plants)), d.history.undo_label());
+            eprintln!("BIOMES objects={} generator={n:?} masks={} satellites={} layers={} layout={:?} undo={:?} waters={:?}", d.world.objects.len(), d.world.mask_mods.modifiers.len(), d.world.sat.modifiers.len(), d.world.layers.len(), app.biomes.layout.as_ref().map(|l| (l.shares.clone(), l.plants)), d.history.undo_label(), app.biomes.layout.as_ref().and_then(|l| if let Some(GeneratorKind::Biomes(g)) = d.world.generators.iter().find(|g| g.id == id).map(|g| &g.kind) { Some((l.waters.states(&g.waters_off), g.waters_off.clone(), l.waters.rivers.iter().map(|r| (r.points[r.points.len() / 2], r.length, r.into)).collect::<Vec<_>>())) } else { None }));
         }
     }
 }

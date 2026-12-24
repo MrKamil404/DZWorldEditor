@@ -181,6 +181,16 @@ the generator fills that polygon and leaves the rest of the map as it is.
 | What is there already | Distance from roads, buildings and other objects. Your own trees and rocks stay; **Replace the trees and bushes there** and **Replace the rocks there** take them away until the generator is deleted |
 | Satellite | The same settings as [Satellite from the mask](satellite.md). Each biome can have a **Satellite style** of its own in **Edit the biome**; the others take the style chosen here. Central Europe comes with Chernarus, Summer countryside with Livonia, and Arctic and volcanic, Winter forest, Taiga and First snow with Sakhal. **Dry grass** in **Edit the biome** turns the grass of these styles to straw. Where two styles meet, they mix in a narrow, ragged band. On shapes the satellite fades into the image round them over half the **Width of the border m**, as one biome into another |
 
+**See the water first.** **Show the rivers and lakes on the map**, under **Rivers and lakes on the
+map**, draws the rivers, lakes and ponds as they would be made, before anything is made. To leave
+one out, click it on the map or untick it in the list; do the same again to bring it back. The list
+has the largest first, and the button beside each takes the camera to it. Blue ones are made, red
+ones are off. A stream that runs into a river that is off is not made either and is drawn orange.
+The place of a water that is off stays land, and the others do not move. What is off is saved with
+the project and can be undone. When you change the settings or the terrain so much that a water goes
+elsewhere, it is made there again. Press **Generate** to apply the changes to a map already made.
+There are no rivers where no valley leads down to the sea.
+
 There are twelve biomes: Central Europe (Chernarus), Summer countryside (Livonia), Arctic and
 volcanic (Sakhal), Desert and steppe (Takistan), Alpine mountains, Winter forest, Taiga in late
 autumn, Dry steppe, Dry steppe (Chernarus and Livonia), Mediterranean coast, Swamp and First snow

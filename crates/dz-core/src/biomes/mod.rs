@@ -30,6 +30,7 @@ pub mod ponds;
 mod relief;
 pub use relief::BiomeRelief;
 pub mod run;
+pub mod waters;
 pub mod wetlands;
 
 /// Attribute of a polygon naming the biome inside it.
@@ -590,6 +591,9 @@ pub struct BiomeGen {
     /// for; see [`map::RegionMap`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub regions: Option<map::RegionMap>,
+    /// Streams, rivers, ponds and lakes switched off by hand, see [`waters`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waters_off: Vec<waters::WaterOff>,
 }
 
 impl Default for BiomeGen {
@@ -640,6 +644,7 @@ impl Default for BiomeGen {
             sat: SatGenSettings::for_style(SatGenStyle::Chernarus),
             seed: 1,
             regions: None,
+            waters_off: Vec::new(),
         }
     }
 }
@@ -663,6 +668,13 @@ fn default_tile_reserve() -> u8 {
 }
 
 impl BiomeGen {
+    /// Forgets what belongs to one map alone, for a generator that goes to the library: the
+    /// regions its land was shaped for and the waters switched off there.
+    pub fn leave_map(&mut self) {
+        self.regions = None;
+        self.waters_off.clear();
+    }
+
     /// Most surfaces this generator may put on one texture tile, leaving `tile_reserve` free
     /// under the project's `limit`. Always at least 1.
     pub fn tile_budget(&self, limit: u8) -> usize {

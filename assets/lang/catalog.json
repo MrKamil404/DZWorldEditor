@@ -24080,5 +24080,85 @@
   "de": "{0} Feuchtgebietsflächen (pond_50x50)",
   "pl": "{0} obszarów podmokłych (pond_50x50)",
   "ru": "{0} болотистых участков (pond_50x50)"
- }
+ },
+  "Show the rivers and lakes on the map": {
+    "pl": "Pokaż rzeki i jeziora na mapie",
+    "de": "Flüsse und Seen auf der Karte zeigen",
+    "ru": "Показать реки и озёра на карте"
+  },
+  "Draws the water as it would be made, before anything is made. Click a river or a lake on the map to leave it out, and again to bring it back.": {
+    "pl": "Rysuje wodę tak, jak powstanie, zanim cokolwiek zostanie zrobione. Kliknij rzekę lub jezioro na mapie, aby je pominąć, i jeszcze raz, aby je przywrócić.",
+    "de": "Zeichnet das Wasser so, wie es entstehen würde, bevor etwas erzeugt wird. Klicke auf einen Fluss oder See auf der Karte, um ihn wegzulassen, und noch einmal, um ihn zurückzuholen.",
+    "ru": "Рисует воду такой, какой она получится, ещё до создания. Щёлкните реку или озеро на карте, чтобы пропустить, и ещё раз, чтобы вернуть."
+  },
+  "Finding the water...": {
+    "pl": "Szukanie wody...",
+    "de": "Wasser wird gesucht...",
+    "ru": "Поиск воды..."
+  },
+  "Made: {0} of {1} rivers, {2} of {3} lakes and ponds": {
+    "pl": "Powstanie: {0} z {1} rzek, {2} z {3} jezior i stawów",
+    "de": "Entstehen: {0} von {1} Flüssen, {2} von {3} Seen und Teichen",
+    "ru": "Будет создано: рек {0} из {1}, озёр и прудов {2} из {3}"
+  },
+  "No rivers here: they are made only where a valley leads down to the sea.": {
+    "pl": "Brak rzek: powstają tylko tam, gdzie dolina schodzi do morza.",
+    "de": "Keine Flüsse: Sie entstehen nur, wo ein Tal zum Meer hinunterführt.",
+    "ru": "Рек нет: они появляются только там, где долина спускается к морю."
+  },
+  "Tributary, {0} km, up to {1} m wide": {
+    "pl": "Dopływ, {0} km, do {1} m szerokości",
+    "de": "Nebenfluss, {0} km, bis {1} m breit",
+    "ru": "Приток, {0} км, шириной до {1} м"
+  },
+  "River, {0} km, up to {1} m wide": {
+    "pl": "Rzeka, {0} km, do {1} m szerokości",
+    "de": "Fluss, {0} km, bis {1} m breit",
+    "ru": "Река, {0} км, шириной до {1} м"
+  },
+  "Lake, {0} ha": {
+    "pl": "Jezioro, {0} ha",
+    "de": "See, {0} ha",
+    "ru": "Озеро, {0} га"
+  },
+  "Pond, {0} ha": {
+    "pl": "Staw, {0} ha",
+    "de": "Teich, {0} ha",
+    "ru": "Пруд, {0} га"
+  },
+  "Click to switch it off": {
+    "pl": "Kliknij, aby wyłączyć",
+    "de": "Klicken zum Ausschalten",
+    "ru": "Щёлкните, чтобы выключить"
+  },
+  "Off. Click to switch it on again": {
+    "pl": "Wyłączone. Kliknij, aby włączyć z powrotem",
+    "de": "Aus. Klicken zum Wiedereinschalten",
+    "ru": "Выключено. Щёлкните, чтобы снова включить"
+  },
+  "Not made: the river it runs into is off": {
+    "pl": "Nie powstanie: rzeka, do której wpada, jest wyłączona",
+    "de": "Entsteht nicht: Der Fluss, in den er mündet, ist aus",
+    "ru": "Не будет создан: река, в которую он впадает, выключена"
+  },
+  "Off: the generator leaves it out and its place stays land.": {
+    "pl": "Wyłączone: generator to pominie, a w tym miejscu zostanie ląd.",
+    "de": "Aus: Der Generator lässt es weg und an der Stelle bleibt Land.",
+    "ru": "Выключено: генератор пропустит это, и на этом месте останется суша."
+  },
+  "Rivers and lakes on the map": {
+    "pl": "Rzeki i jeziora na mapie",
+    "de": "Flüsse und Seen auf der Karte",
+    "ru": "Реки и озёра на карте"
+  },
+  "Rivers and lakes": {
+    "pl": "Rzeki i jeziora",
+    "de": "Flüsse und Seen",
+    "ru": "Реки и озёра"
+  },
+  "Switch all on": {
+    "pl": "Włącz wszystkie",
+    "de": "Alle einschalten",
+    "ru": "Включить все"
+  }
 }
