@@ -30,16 +30,17 @@ pub enum Shading {
 }
 
 impl Shading {
+    /// In the order of the list in the view. The shader knows a mode by its place in the enum.
     pub const ALL: [Shading; 9] = [
         Shading::Lit,
         Shading::Satellite,
         Shading::Mask,
+        Shading::Wireframe,
         Shading::Hillshade,
         Shading::Height,
         Shading::Slope,
         Shading::Flow,
         Shading::Density,
-        Shading::Wireframe,
     ];
 
     /// What the renderer draws it with: the wireframe is lit, with the lines of the triangles

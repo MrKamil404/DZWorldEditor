@@ -1867,7 +1867,7 @@ impl Renderer {
         };
         let mc = &f.map_config;
         let l = &f.lighting;
-        let mode = Shading::ALL.iter().position(|s| *s == f.shading).unwrap_or(0) as i32;
+        let mode = f.shading as i32;
         let light_wgpu = active_light.filter(|_| gpu.shadow_valid).map(gl_to_wgpu_z).unwrap_or([0.0; 16]);
         let has_shadow = (active_light.is_some() && gpu.shadow_valid) as i32;
         let has_env = (mc.use_env_texture && gpu.env_tex.is_some()) as i32;
