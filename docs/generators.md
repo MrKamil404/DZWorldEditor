@@ -489,6 +489,7 @@ Some generators with their settings in the Details, as they stand on a real map:
   comes down softly to nothing at the edges and where a roof gets too steep. It bridges gaps
   narrower than 30 cm (between logs, boards or the parts of a car), lies on glass (a windscreen,
   a sunroof) as on the roof round it, and leaves out bits too small or too thin to see well.
+  Through an open window in a roof it falls on the floor inside, and comes down to nothing round the edge.
   Where a roof, a shelter or another thing is over
   something (a car under a carport, timbers half under a shed), no snow lies under it; trees,
   wires and poles do not keep snow off. Set **Snow depth**,
