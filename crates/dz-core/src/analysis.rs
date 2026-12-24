@@ -642,7 +642,7 @@ pub fn box_blur(v: &[f32], cols: usize, rows: usize, r: usize) -> Vec<f32> {
     transpose(&down, rows, cols)
 }
 
-fn blur_rows(v: &[f32], cols: usize, r: usize) -> Vec<f32> {
+pub(crate) fn blur_rows(v: &[f32], cols: usize, r: usize) -> Vec<f32> {
     let mut out = vec![0.0f32; v.len()];
     out.par_chunks_mut(cols).zip(v.par_chunks(cols)).for_each(|(o, row)| {
         let mut sum = Vec::with_capacity(cols + 1);
@@ -658,7 +658,7 @@ fn blur_rows(v: &[f32], cols: usize, r: usize) -> Vec<f32> {
     out
 }
 
-fn transpose(v: &[f32], cols: usize, rows: usize) -> Vec<f32> {
+pub(crate) fn transpose(v: &[f32], cols: usize, rows: usize) -> Vec<f32> {
     let mut out = vec![0.0f32; v.len()];
     out.par_chunks_mut(rows).enumerate().for_each(|(i, col)| {
         for (j, o) in col.iter_mut().enumerate() {

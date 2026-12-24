@@ -176,9 +176,22 @@ fn climate(w: &World, g: &BiomeGen, marks: &Landmarks, side: usize, cell: f32) -
     // Wet slopes facing the wind and dry land behind the ranges, when the climate shares out
     // the rain.
     let rain = crate::climate::relative_rain(&ground, sea, c).map(|r| spread(Heightmap { data: r, cols: side, rows: side, cell }, round));
+    // On flat ground water has nowhere to gather: it would run straight to the four edges of the
+    // map and the biomes would part along its diagonals. There valleys count for nothing,
+    // nor on an even slope such as a straight coast: hills differ from the ground round them
+    // both ways.
+    let hilly: Vec<f32> = if c.valleys > 0.0 {
+        let r = ((g.region_m * 0.15 / cell).round() as usize).max(1);
+        let along = analysis::blur_rows(&ground.data, side, r);
+        let across = analysis::transpose(&analysis::blur_rows(&analysis::transpose(&ground.data, side, side), side, r), side, side);
+        let off: Vec<f32> = ground.data.iter().zip(along.iter().zip(&across)).map(|(h, (a, b))| (h - a).abs().min((h - b).abs())).collect();
+        analysis::box_blur(&off, side, side, r).into_iter().map(|v| { let t = ((v - 0.2) / 1.8).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }).collect()
+    } else {
+        Vec::new()
+    };
     let height = spread(ground, round);
     let wet = if c.valleys > 0.0 { spread(grid(&|x, z| maps.wetness_at(x, z)), round) } else { Vec::new() };
-    let middle = if wet.is_empty() { 0.0 } else { wet.iter().sum::<f32>() / wet.len() as f32 };
+    let middle = if wet.is_empty() { 0.0 } else { wet.iter().zip(&hilly).map(|(v, h)| v * h).sum::<f32>() / hilly.iter().sum::<f32>().max(1e-3) };
     let noise = Perlin::new(g.seed as u64 ^ 0xb10e);
     let (s, co) = c.cold_side.to_radians().sin_cos();
     let region = g.region_m.max(100.0);
@@ -192,7 +205,7 @@ fn climate(w: &World, g: &BiomeGen, marks: &Landmarks, side: usize, cell: f32) -
             m += c.water * 0.45 * (-maps.water_dist_at(x, z) / 260.0).exp();
         }
         if !wet.is_empty() {
-            m += c.valleys * (wet[i] - middle) * 1.6;
+            m += c.valleys * (wet[i] - middle) * hilly[i] * 1.6;
         }
         if let Some(rain) = &rain {
             m += (rain[i] - 1.0).clamp(-1.0, 1.5) * 0.35;

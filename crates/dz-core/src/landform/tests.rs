@@ -567,3 +567,46 @@ fn the_rise_inland_falls_all_the_way_to_the_sea() {
         assert!(up[j * cols + 30] >= up[(j - 1) * cols + 30] - 0.01, "row {j}");
     }
 }
+
+#[test]
+fn flat_ground_gives_no_cross_of_biomes_or_ridges_whatever_the_seed() {
+    use crate::library::GeneratorKind;
+    // How much more of `v` lies on the diagonals of the map than between them.
+    let cross = |v: &[f32], n: usize| {
+        let (mut on, mut off) = ((0.0, 0.0f32), (0.0, 0.0f32));
+        for (c, v) in v.iter().enumerate() {
+            let (x, z) = ((c % n) as f32 / n as f32 - 0.5, (c / n) as f32 / n as f32 - 0.5);
+            let (r, t) = (x.hypot(z), x.abs().min(z.abs()) / x.hypot(z).max(1e-3));
+            if r > 0.2 && r < 0.47 {
+                if t > 0.6 { on = (on.0 + v, on.1 + 1.0) } else if t < 0.3 { off = (off.0 + v, off.1 + 1.0) }
+            }
+        }
+        on.0 / on.1 - off.0 / off.1
+    };
+    for (coast, seeds) in [(false, 8u32), (true, 8)] {
+        let (mut regions, mut land) = (0.0, 0.0);
+        for seed in 1..=seeds {
+            let mut w = world_of(&["Alpine mountains", "Swamp"]);
+            if !coast {
+                w.base = Heightmap::new(256, 256, 16.0, 20.0);
+                w.recompose(None);
+            }
+            let GeneratorKind::Biomes(b) = &mut w.generators[0].kind else { unreachable!() };
+            (b.seed, b.region_m) = (seed, 1200.0);
+            let b = biomes_of(&w);
+            let map = crate::biomes::map::BiomeMap::build(&w, &b, &Default::default(), None, &[], &Job::default()).unwrap();
+            let ids: Vec<f32> = (0..128 * 128).map(|c| (map.at((c % 128) as f32 * 32.0 + 16.0, (c / 128) as f32 * 32.0 + 16.0) == Some(0)) as u8 as f32).collect();
+            regions += cross(&ids, 128) / seeds as f32;
+            if !coast {
+                let g = LandformGen { sim_side: 128, seed: seed as u64, ..preset(LAND_OF_BIOMES).unwrap() };
+                let (relief, _) = ReliefSource::of(&w, &g).unwrap().work_out(w.lite_land(), &w.base, &Job::default()).unwrap();
+                let (guides, climate) = (Guides::default(), Climate::default());
+                let h = run(&w.base, &g, &Inputs { sea: 0.0, area: None, guides: &guides, climate: &climate, relief: Some(&relief) }, &Job::default()).unwrap();
+                let top = h.min_max().1;
+                land += cross(&h.data.iter().map(|v| v / top).collect::<Vec<_>>(), h.cols) / seeds as f32;
+            }
+        }
+        assert!(regions.abs() < 0.2, "regions {regions}, coast {coast}");
+        assert!(land.abs() < 0.12, "land {land}");
+    }
+}

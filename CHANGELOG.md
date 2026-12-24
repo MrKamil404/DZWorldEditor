@@ -27,6 +27,7 @@
 
 ### Fixed
 
+- **No more X of biomes on a flat map.** On flat ground the Biomes generator laid the biomes out along the diagonals of the map, whatever the seed and the biomes. Now they lie in natural patches that change with the seed.
 - **Undo works while you draw a shape or a road.** Ctrl+Z now takes back the last point of the polygon or polyline being drawn, instead of undoing an earlier change of the map. The same goes for generated roads. The Undo button, the **Edit** menu and **All commands** (F1) now do the same as the key.
 - **Redo brings the points back.** While you draw, Redo returns the points (or road pieces) taken back with Undo or Backspace, one by one, and leaves the map alone. Placing a new point ends that. Once the shape or road is finished, Undo takes it back as a whole, as before.
 - **Cancel really stops a generator.** Many generators ran on to their end after **Cancel**, or left half of their work on the map (erosion). Now a cancelled generator changes nothing on the map, and the next one can start at once. Those that write models to the work drive (water, snow, underground, Biomes) first come to a safe end; the status bar shows **Stopping** meanwhile.

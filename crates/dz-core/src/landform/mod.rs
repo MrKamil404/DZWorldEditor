@@ -1124,6 +1124,9 @@ fn area_frame(f: &Field, size: f32) -> [f32; 4] {
     if b[0] > b[2] { [0.0, 0.0, size, size] } else { b }
 }
 
+/// How far the land of a map without a sea keeps rising from where its water leaves, in metres.
+const LEAN: f32 = 6000.0;
+
 fn uplift(f: &mut Field, u: &UpliftStep, g: &LandformGen, inp: &Inputs) {
     let (cols, rows, cell) = (f.h.cols, f.h.rows, f.h.cell);
     let n = cols * rows;
@@ -1213,7 +1216,20 @@ fn uplift(f: &mut Field, u: &UpliftStep, g: &LandformGen, inp: &Inputs) {
     // By biome: how high the ground rises, and the rise inland at the pace of the biomes on
     // the way. Ridges and areas drawn or painted by hand are never made lower by a biome.
     let mut lift = f.setting(inp.relief, relief::HEIGHT);
-    let climb = lift.as_ref().map(|l| relief::rise_inland(if has_sea { &sea } else { &f.outlet }, &l.iter().map(|v| v.clamp(0.08, 1.3)).collect::<Vec<_>>(), cols, rows, cell));
+    // Without a sea the whole map leans towards one place on its edge, where the main river
+    // leaves it. Rising from all four edges alike it would be a pyramid with ridges along the
+    // diagonals.
+    let inside = !has_sea && !f.fixed.iter().any(|v| *v);
+    let climb = lift.as_ref().map(|l| {
+        let pace: Vec<f32> = l.iter().map(|v| v.clamp(0.08, 1.3)).collect();
+        if !inside {
+            return relief::rise_inland(if has_sea { &sea } else { &f.outlet }, &pace, cols, rows, cell);
+        }
+        let mut v = relief::rise_inland(&relief::way_out(l, cols, rows, f.seed), &pace, cols, rows, cell);
+        // Ever slower far from there, so a large map does not become one long slope.
+        v.iter_mut().for_each(|v| *v = LEAN * (1.0 - (-*v / LEAN).exp()));
+        v
+    });
     if let Some(l) = &mut lift {
         for (c, v) in l.iter_mut().enumerate() {
             let by_hand = guide[c].max(reach[c]).clamp(0.0, 1.0);

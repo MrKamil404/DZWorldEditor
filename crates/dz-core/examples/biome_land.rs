@@ -34,7 +34,8 @@ fn main() -> anyhow::Result<()> {
         b.biomes.push(BiomeEntry { share: share.parse()?, biome: biome.clone(), ..Default::default() });
     }
     let mut w = World::new(WorldMeta::new("L", vertices as u32, cell), 20.0);
-    for j in 0..vertices / 16 {
+    // Flat land with a coast in the south, or without a sea at all when FLAT is set.
+    for j in 0..if std::env::var("FLAT").is_ok() { 0 } else { vertices / 16 } {
         for i in 0..w.base.cols {
             w.base.set(i, j, -10.0 + j as f32 / (vertices / 16) as f32 * 30.0);
         }

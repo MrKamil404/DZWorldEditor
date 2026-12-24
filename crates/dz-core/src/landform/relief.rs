@@ -166,6 +166,29 @@ impl ReliefSource {
     }
 }
 
+/// Where the main river leaves a map without a sea: a short stretch of its edge in the lowest
+/// biomes there, and where they are alike one the seed picks.
+pub(super) fn way_out(lift: &[f32], cols: usize, rows: usize, seed: u64) -> Vec<bool> {
+    let mut ring: Vec<usize> = (0..cols).collect();
+    ring.extend((1..rows).map(|j| j * cols + cols - 1));
+    ring.extend((0..cols - 1).rev().map(|i| (rows - 1) * cols + i));
+    ring.extend((1..rows - 1).rev().map(|j| j * cols));
+    let n = ring.len();
+    let chance = Perlin::new(seed ^ 0x3a17);
+    let reach = n / 24;
+    let score = |k: usize| {
+        let mean = (0..=2 * reach).map(|d| lift[ring[(k + n + d - reach) % n]].max(0.02).ln()).sum::<f32>() / (2 * reach + 1) as f32;
+        let (s, c) = (k as f32 / n as f32 * std::f32::consts::TAU).sin_cos();
+        mean + chance.fbm(s * 1.3 + 7.1, c * 1.3 - 3.7, 3, 0.5, 2.0) * 1.5
+    };
+    let best = (0..n).map(|k| (score(k), k)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0, |b| b.1);
+    let mut out = vec![false; cols * rows];
+    for d in 0..=(n / 60).max(1) {
+        out[ring[(best + d) % n]] = true;
+    }
+    out
+}
+
 /// How far each cell lies from the nearest of `from`, every metre counting as `pace` there: the
 /// climb along the easiest way, so the ground falls all the way to where the water leaves.
 pub(super) fn rise_inland(from: &[bool], pace: &[f32], cols: usize, rows: usize, cell: f32) -> Vec<f32> {
