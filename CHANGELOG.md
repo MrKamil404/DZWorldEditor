@@ -13,6 +13,7 @@
 
 ### Changed
 
+- **Ivy on buildings grows from the ground.** Plants now take root at the foot of a wall: a bushy base with a few tongues that climb up, thinner towards the top. Every piece stands on the ground or grows out of the leaves below it, with its shoots up and its leaves away from the wall, as the ivy of Livonia does. Before, pieces were turned at random and most of their leaves were inside the wall. Windows and doors without glass, such as boarded or painted ones, now stay free too. **Ivy on roofs** now comes over the eaves from ivy on the wall, so it needs **Green ivy on walls**. Ivy already on your map stays as it is until you generate it again.
 - **Wireframe is a display mode.** It moved from its own switch in the bar to the list with Lit, Mask and the others, in the 3D view. Choose another mode to leave it.
 - **Seven biomes are closer to nature.** Projects you already have keep their biomes as they are; add a biome again to get the new one.
   - **Dry steppe** (Nasdara): patches of bare soil and gravel, greener grass and ash groves only in the hollows, much less scrub, no oleanders on the open land, a cooler climate. A new Biomes generator now starts with the steppe of Chernarus and Livonia instead of this one.

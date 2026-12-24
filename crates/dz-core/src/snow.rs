@@ -1141,6 +1141,9 @@ pub struct Surfaces {
     /// The parts its doors move (a door, a bonnet, a boot lid; see [`door_part`]): they hold no
     /// snow and keep it off what is under them, so no snow is left in the air when one opens.
     pub moving: Vec<Tri>,
+    /// Windows and doors by the names of their textures, see-through or not: glass, and the
+    /// frames and painted panes of windows without it. Snow does not use them, ivy keeps off them.
+    pub openings: Vec<Tri>,
 }
 
 impl Surfaces {
@@ -1179,10 +1182,19 @@ pub fn model_surfaces(db: &ModelDb, model: &str, doors: &[String]) -> Option<Sur
         (t.contains("_ca.") || t.ends_with("_ca") || t.contains("ca)")) && !t.contains("glass")
     };
     let is_glass = |t: &str| t.to_ascii_lowercase().contains("glass");
+    // The game names them in English and Czech (`tb_windows_ca`, `okna_co`, `oknadvere_co`).
+    let is_opening = |t: &str| {
+        let t = t.to_ascii_lowercase();
+        let name = t.rsplit(['\\', '/']).next().unwrap_or(&t);
+        ["glass", "window", "okna", "okno", "door", "dvere"].iter().any(|n| name.contains(n))
+    };
     let tris = |s: &dayz_road_tool::mesh3d::Surface| -> Vec<Tri> {
         s.positions.chunks_exact(3).map(|t| [0, 1, 2].map(|k| [t[k][0] + c[0], t[k][1] + c[1], t[k][2] + c[2]])).collect()
     };
     let mut out = Surfaces::default();
+    for s in rest.surfaces.iter().filter(|s| is_opening(&s.texture)) {
+        out.openings.extend(tris(s));
+    }
     for s in rest.surfaces.iter().filter(|s| !see_through(&s.texture)) {
         let t = tris(s);
         if is_glass(&s.texture) {
@@ -2118,7 +2130,7 @@ mod tests {
         // As one block that does not open, the bay holds snow.
         let still = snow_mesh_under(&Surfaces::fixed(&fixed), &[], &s, 0.1);
         assert!(still.points.iter().any(|p| p[0] < 1.3 && p[1] > 0.65));
-        let opens = Surfaces { fixed: fixed.clone(), glass: Vec::new(), moving: bonnet };
+        let opens = Surfaces { fixed: fixed.clone(), glass: Vec::new(), moving: bonnet, ..Default::default() };
         let m = snow_mesh_under(&opens, &[], &s, 0.1);
         assert!(m.points.iter().all(|p| p[0] > 1.35), "nothing on the bonnet nor in the bay");
         assert!(m.points.iter().any(|p| p[0] > 2.0 && p[1] > 1.15), "the roof keeps its snow");
@@ -2138,7 +2150,7 @@ mod tests {
         assert!(down(&snow_mesh(&car, &s, 0.1)).is_empty(), "no underside on a roof of metal");
         // The top of the box is glass.
         let glass: Vec<Tri> = car[..2].to_vec();
-        let m = snow_mesh_under(&Surfaces { fixed: car.clone(), glass, moving: Vec::new() }, &[], &s, 0.1);
+        let m = snow_mesh_under(&Surfaces { fixed: car.clone(), glass, moving: Vec::new(), ..Default::default() }, &[], &s, 0.1);
         let under = down(&m);
         assert!(!under.is_empty());
         for t in &under {
@@ -2152,10 +2164,10 @@ mod tests {
         // Steep glass (a windscreen at 45°) holds none, a steep roof of metal does.
         let roof = vec![[[0.0, 0.0, 0.0], [3.0, 0.0, 0.0], [3.0, 1.5, 1.5]], [[0.0, 0.0, 0.0], [3.0, 1.5, 1.5], [0.0, 1.5, 1.5]]];
         assert!(!snow_mesh(&roof, &s, 0.1).triangles.is_empty());
-        let screen = snow_mesh_under(&Surfaces { fixed: roof.clone(), glass: roof.clone(), moving: Vec::new() }, &[], &s, 0.1);
+        let screen = snow_mesh_under(&Surfaces { fixed: roof.clone(), glass: roof.clone(), moving: Vec::new(), ..Default::default() }, &[], &s, 0.1);
         assert!(screen.triangles.is_empty(), "no band of snow on a windscreen");
         // The walked-on snow stays the top.
-        let model = snow_model(&snow_lods_under(&Surfaces { fixed: car.clone(), glass: car[..2].to_vec(), moving: Vec::new() }, &[], &s), &look("Test", &SnowGen::default()));
+        let model = snow_model(&snow_lods_under(&Surfaces { fixed: car.clone(), glass: car[..2].to_vec(), moving: Vec::new(), ..Default::default() }, &[], &s), &look("Test", &SnowGen::default()));
         let road = model.lods.iter().find(|l| l.resolution == forest_core::mlod::LOD_ROADWAY).unwrap();
         assert!(road.points.iter().zip(0..).all(|(p, _)| p.0[1] >= 1.0));
     }

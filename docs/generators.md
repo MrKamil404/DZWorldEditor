@@ -533,14 +533,16 @@ Some generators with their settings in the Details, as they stand on a real map:
   ![Snow on buildings: snow depth, soft edge, Snow textures of Sakhal and Own texture and material](screenshots/snow-2.jpg)
 
   ![Snow on buildings: the colour texture, the material settings and the texture repeat](screenshots/snow-3.jpg)
-* **Ivy on buildings** places vanilla ivy patches and dry climbing vines from the game
-  (`dz\plants_bliss\building\ivy_*.p3d`) onto the exterior walls and roofs of buildings and other
-  structures already on the map (in **Built-in > Generators > Objects in areas**). Drop it on the
-  map for the whole world, or on a polygon to cover only the buildings inside it. It reads each
-  building's model to find exterior wall faces and roof slopes while avoiding windows, doors,
-  interior rooms and walls pressed against a neighbouring building. Because it uses only vanilla
-  game models, it needs no extra mod or PBO. Under **Left out of the ivy** you can skip specific
-  models or folders.
+* **Ivy on buildings** grows vanilla ivy and dry climbing vines from the game
+  (`dz\plants_bliss\building\ivy_*.p3d`) on buildings and other structures already on the map (in
+  **Built-in > Generators > Objects in areas**). Drop it on the map for the whole world, or on a
+  polygon to cover only the buildings inside it. Plants take root where a wall meets the ground. Each
+  has a bushy base and a few tongues that climb the wall, thinner towards the top, and no piece hangs
+  in the air. Windows, doors, interior rooms and walls pressed against a neighbouring building stay
+  free, and so do walls that start high over the ground. *Ivy density* sets how many plants there are
+  and how wide they grow, *Prefer lower walls* how high they climb. With *Ivy on roofs*, ivy that
+  reaches the eaves goes on over the edge of the roof. Because it uses only vanilla game models, it
+  needs no extra mod or PBO. Under **Left out of the ivy** you can skip specific models or folders.
 * **Underground passage** (**Cave**, **Mine adit**, **Underground bunker**, or a custom
   **Underground** `.dzkit`) lays a hollow, walkable underground passage along a polyline: natural
   rock caves with 3D organic rock walls, timbered mine adits with wooden frames, lagging, optional
