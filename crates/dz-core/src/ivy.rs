@@ -1,28 +1,35 @@
 //! Ivy on buildings: places vanilla Livonia ivy models (`dz\plants_bliss\building\ivy_*.p3d`)
 //! onto the exterior walls and roofs of buildings and structures already on the map.
 //!
-//! What the game ships: `DZ\plants_bliss\building\` contains two families of building ivy that
-//! work on any structure without custom P3D models:
-//! * Flat green leafy patches (`ivy_B`, `ivy_C2`, `ivy_D`, `ivy_F`..`ivy_M`, `ivy_P`, `ivy_R`,
-//!   `ivy_S`, `ivy_U`, `ivy_V`) whose mesh lies flat in the X-Z plane around `y = 0` with normal
-//!   along `+Y`. Placed with local `up = surface_normal`, they hug any vertical wall or sloped
-//!   roof cleanly.
-//! * Upright dry climbing vines (`ivy_dry_B`..`ivy_dry_J`) standing vertically in the X-Y plane
-//!   from `y = 0` upwards with normal along `+Z` (or `-Z` for `ivy_dry_J`), meant for vertical
-//!   walls.
+//! What the game ships, measured on the models and on the 271 ivy objects of `enoch.wrp`:
+//! * Green patches (`ivy_A`..`ivy_X`) lie in the X-Z plane of their model. The leaves bulge up to
+//!   0.5 m to the side of `-Y`, so `+Y` goes into the wall: on Livonia the wall stands behind the
+//!   origin, at about 0.13 m on `+Y` ([`LEAF_DEPTH`] with the default offset).
+//! * Each patch has its own way up. `M`, `K`, `L`, `N` have a flat, leafy foot along `z = 0` and
+//!   shoots along `+Z`, and stand on the ground. `N` and `A` on their side are climbers whose
+//!   tail reaches 3 to 5 m up. The shoots of `I` and `D` go along `-Z`, so Livonia sets them
+//!   upside down. `T`, `U`, `V`, `X` are single shoots. See [`WAYS`].
+//! * Dry stems (`ivy_dry_*`) stand in the X-Y plane with the trunk at the origin, facing `+Z`
+//!   (`ivy_dry_J`: `-Z`).
 //!
 //! How surfaces are found (cached once per unique building model):
 //! * The building's visual LOD is read with [`crate::snow::model_surfaces`], which already skips
-//!   see-through `_ca` faces and separates glass (`surfaces.glass`) and door parts
-//!   (`surfaces.moving`).
+//!   see-through `_ca` faces and separates windows (`surfaces.glass`, `surfaces.openings`) and
+//!   door parts (`surfaces.moving`).
 //! * Coplanar vertical wall faces and upward-facing roof slopes are grouped into 2D grids
-//!   (0.25 m cell). Glass and door parts close to a wall plane mark cells as blocked (with a
-//!   margin) so ivy never covers windows or doors; unglazed openings stay empty in the grid.
+//!   (0.25 m cell). Glass and door parts close to a wall plane mark cells as blocked, so ivy never
+//!   covers windows or doors, and the cells round them as near, where only single leaves may
+//!   reach; unglazed openings stay empty in the grid.
 //! * An outward ray test against the building's own triangles rejects interior room walls and
 //!   floors under roofs, keeping only true exterior surfaces.
-//! * Per placed building, candidates are checked against terrain height and neighbouring objects'
-//!   bounding boxes so ivy is neither buried underground nor placed between adjoining walls.
+//!
+//! How ivy grows ([`grow`]): a plant has its root where a wall meets the ground. Its outline is a
+//! low, wide skirt with a few taller tongues. The outline is filled from the ground up with
+//! patches chosen by the real shape of their leaves ([`crate::ivy_shapes`]): each patch must stand
+//! on the ground or on leaves below it, keep to the wall and leave windows and doors free. Where
+//! a plant reaches the top of its wall it can go on over the edge of the roof.
 
+use crate::ivy_shapes::{SHAPES, SHAPE_CELL};
 use crate::model_info::ModelDb;
 use crate::objects::{angles, rotation, Obj, ObjectStore, FLAG_ABSOLUTE};
 use crate::shapes::PolygonIndex;
@@ -36,7 +43,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// The generator "Ivy on buildings": places vanilla ivy models onto buildings and other
 /// structures in its area, of the groups chosen.
@@ -57,7 +64,7 @@ pub struct IvyGen {
     pub walls_ivy: bool,
     /// Put dry climbing vines on vertical walls.
     pub dry_vines: bool,
-    /// Put green leafy ivy patches on roofs and ledges.
+    /// Let the ivy of the walls go on over the edge of the roof.
     pub roofs: bool,
     /// Share of eligible buildings that receive ivy (0.0..=1.0).
     pub building_chance: f32,
@@ -110,62 +117,71 @@ impl IvyGen {
     }
 }
 
+/// How far the plane of a green patch stands off its wall, in metres, with an `offset` of 0. The
+/// default offset adds up to the 0.13 m of Livonia.
+const LEAF_DEPTH: f32 = 0.08;
+
+/// Where the leaves (or stems) of a model are, in metres on its plane.
+struct Piece {
+    path: String,
+    /// Middle of each cell and whether it is full.
+    cells: Vec<([f32; 2], bool)>,
+}
+
+/// The pieces of [`SHAPES`], by the name of the shape.
+static PIECES: LazyLock<HashMap<&'static str, Piece>> = LazyLock::new(|| {
+    SHAPES
+        .iter()
+        .map(|s| {
+            let mut cells = Vec::new();
+            for (r, row) in s.rows.iter().rev().enumerate() {
+                for (c, ch) in row.bytes().enumerate().filter(|(_, ch)| *ch != b'.') {
+                    let at = |k: i32, i: usize| (k as f32 + i as f32 + 0.5) * SHAPE_CELL;
+                    cells.push(([at(s.x, c), at(s.y, r)], ch == b'#'));
+                }
+            }
+            (s.name, Piece { path: format!(r"dz\plants_bliss\building\ivy_{}.p3d", s.name), cells })
+        })
+        .collect()
+});
+
+/// What part of a plant a patch makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PieceKind {
-    /// Flat in local X-Z with normal `+Y` (green leafy patches).
-    GreenPatch,
-    /// Upright in local X-Y with base at `y = 0` and normal `+Z` (or `-Z` if `flip`).
-    DryVine,
+enum Part {
+    /// The bushy foot, on the ground.
+    Foot,
+    /// The leafy body over it.
+    Body,
+    /// A single shoot at the edge of the plant.
+    Shoot,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct IvyPiece {
-    path: &'static str,
-    kind: PieceKind,
-    /// Extent along the model's local U axis (`X`).
-    width: f32,
-    /// Extent along the model's local V axis (`Z` for GreenPatch, `Y` for DryVine).
-    height: f32,
-    /// Visual centre offset along local `X` from model origin.
-    center_u: f32,
-    /// Visual centre offset along local `Z` (GreenPatch) or `Y` (DryVine) from model origin.
-    center_v: f32,
-    /// True when the model's front normal faces `-Z` instead of `+Z`.
-    flip: bool,
-}
+/// One way to set a green patch so that it grows upwards: the shape, the angle its `+Z` is turned
+/// from straight up (degrees, from `v` towards `-u`), how far that may vary, the part of the
+/// plant it makes and how often it is tried.
+type Way = (&'static str, f32, f32, Part, f32);
 
-/// Vanilla green leafy ivy patches from `DZ\plants_bliss\building\`.
-/// Dimensions and visual centres are measured directly from the binarised P3D meshes.
-const GREEN_PATCHES: &[IvyPiece] = &[
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_b.p3d",  kind: PieceKind::GreenPatch, width: 2.4, height: 1.4, center_u:  0.30, center_v:  0.20, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_c2.p3d", kind: PieceKind::GreenPatch, width: 3.7, height: 3.6, center_u:  0.00, center_v:  1.20, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_d.p3d",  kind: PieceKind::GreenPatch, width: 4.4, height: 4.2, center_u: -0.15, center_v: -0.50, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_f.p3d",  kind: PieceKind::GreenPatch, width: 5.3, height: 3.2, center_u:  0.65, center_v: -0.30, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_g.p3d",  kind: PieceKind::GreenPatch, width: 4.0, height: 2.5, center_u:  0.10, center_v:  0.30, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_h.p3d",  kind: PieceKind::GreenPatch, width: 5.1, height: 4.8, center_u: -0.55, center_v: -0.40, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_i.p3d",  kind: PieceKind::GreenPatch, width: 5.2, height: 2.8, center_u:  1.15, center_v: -0.80, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_j.p3d",  kind: PieceKind::GreenPatch, width: 4.4, height: 2.8, center_u:  0.10, center_v:  0.90, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_k.p3d",  kind: PieceKind::GreenPatch, width: 4.2, height: 2.9, center_u:  0.40, center_v:  0.90, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_l.p3d",  kind: PieceKind::GreenPatch, width: 4.9, height: 2.4, center_u: -0.20, center_v:  0.45, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_m.p3d",  kind: PieceKind::GreenPatch, width: 7.7, height: 2.3, center_u:  0.05, center_v:  0.50, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_p.p3d",  kind: PieceKind::GreenPatch, width: 3.0, height: 3.7, center_u:  0.05, center_v:  0.25, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_r.p3d",  kind: PieceKind::GreenPatch, width: 4.3, height: 3.1, center_u:  0.35, center_v:  0.80, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_s.p3d",  kind: PieceKind::GreenPatch, width: 2.7, height: 2.9, center_u: -0.15, center_v:  0.20, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_u.p3d",  kind: PieceKind::GreenPatch, width: 2.5, height: 1.3, center_u:  1.05, center_v:  0.05, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_v.p3d",  kind: PieceKind::GreenPatch, width: 3.0, height: 2.4, center_u: -0.15, center_v:  0.10, flip: false },
+#[rustfmt::skip]
+const WAYS: &[Way] = &[
+    ("m", 0.0, 3.0, Part::Foot, 3.0), ("k", 0.0, 6.0, Part::Foot, 2.0), ("l", 0.0, 5.0, Part::Foot, 2.0),
+    ("n", 0.0, 3.0, Part::Foot, 1.5), ("i", 180.0, 6.0, Part::Foot, 1.5), ("a", 0.0, 4.0, Part::Foot, 1.0),
+    ("j", 0.0, 6.0, Part::Foot, 1.0), ("b", 0.0, 8.0, Part::Foot, 0.8), ("c2", 0.0, 8.0, Part::Foot, 0.8),
+    ("s", 0.0, 8.0, Part::Foot, 0.8), ("r", 0.0, 6.0, Part::Foot, 0.8),
+    ("n", -90.0, 5.0, Part::Body, 2.0), ("a", 90.0, 6.0, Part::Body, 2.0), ("m", 90.0, 5.0, Part::Body, 1.0),
+    ("m", -90.0, 5.0, Part::Body, 1.0), ("l", 90.0, 10.0, Part::Body, 1.2), ("l", -90.0, 10.0, Part::Body, 1.2),
+    ("h", 0.0, 12.0, Part::Body, 1.5), ("h", 180.0, 12.0, Part::Body, 0.8), ("f", 0.0, 12.0, Part::Body, 1.0),
+    ("f", 90.0, 12.0, Part::Body, 1.0), ("g", 0.0, 12.0, Part::Body, 1.5), ("r", 0.0, 10.0, Part::Body, 1.5),
+    ("p", 0.0, 12.0, Part::Body, 1.5), ("s", 0.0, 12.0, Part::Body, 1.0), ("k", 0.0, 10.0, Part::Body, 1.0),
+    ("j", 0.0, 10.0, Part::Body, 0.8), ("d", 180.0, 15.0, Part::Body, 1.0), ("i", 180.0, 12.0, Part::Body, 1.0),
+    ("i", 80.0, 10.0, Part::Body, 1.0), ("c2", 0.0, 10.0, Part::Body, 1.0), ("b", 90.0, 15.0, Part::Body, 0.8),
+    ("t", -45.0, 22.0, Part::Shoot, 1.5), ("u", 90.0, 25.0, Part::Shoot, 1.5), ("v", 45.0, 22.0, Part::Shoot, 1.5),
+    ("x", 45.0, 18.0, Part::Shoot, 1.0), ("c2", 0.0, 10.0, Part::Shoot, 0.8), ("p", 0.0, 12.0, Part::Shoot, 0.8),
 ];
 
-/// Vanilla upright dry climbing vines from `DZ\plants_bliss\building\`.
-const DRY_VINES: &[IvyPiece] = &[
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_dry_b.p3d", kind: PieceKind::DryVine, width: 1.0, height: 2.3, center_u:  0.10, center_v: 1.15, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_dry_c.p3d", kind: PieceKind::DryVine, width: 1.4, height: 4.1, center_u: -0.15, center_v: 2.05, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_dry_d.p3d", kind: PieceKind::DryVine, width: 0.5, height: 2.1, center_u: -0.25, center_v: 1.05, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_dry_f.p3d", kind: PieceKind::DryVine, width: 0.5, height: 2.1, center_u:  0.25, center_v: 1.05, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_dry_g.p3d", kind: PieceKind::DryVine, width: 1.3, height: 2.8, center_u:  0.00, center_v: 1.40, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_dry_h.p3d", kind: PieceKind::DryVine, width: 0.4, height: 2.7, center_u:  0.00, center_v: 1.35, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_dry_i.p3d", kind: PieceKind::DryVine, width: 0.4, height: 2.5, center_u:  0.05, center_v: 1.25, flip: false },
-    IvyPiece { path: r"dz\plants_bliss\building\ivy_dry_j.p3d", kind: PieceKind::DryVine, width: 0.4, height: 2.7, center_u:  0.00, center_v: 1.35, flip: true  },
-];
+/// Dry stems with branches, for the foot of a plant.
+const TRUNKS: &[&str] = &["dry_b", "dry_c", "dry_c", "dry_g", "dry_g"];
+/// Thin dry stems, beside a trunk and on top of one.
+const TWIGS: &[&str] = &["dry_d", "dry_f", "dry_h", "dry_i", "dry_j"];
 
 /// Default preview model for the generator in the library browser.
 pub const PREVIEW_MODEL: &str = r"dz\plants_bliss\building\ivy_g.p3d";
@@ -177,7 +193,10 @@ const MAX_GRID_SIDE: usize = 320;
 
 const CELL_EMPTY: u8 = 0;
 const CELL_SURFACE: u8 = 1;
+/// A window or door.
 const CELL_BLOCKED: u8 = 2;
+/// Right beside a window or door.
+const CELL_NEAR: u8 = 3;
 
 #[inline]
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -308,8 +327,6 @@ struct PlanarSurface {
     cols: usize,
     rows: usize,
     cells: Vec<u8>,
-    /// Approximate usable surface area in m².
-    area: f32,
     /// Valid cell indices `(i, j)` that are `CELL_SURFACE` and face the outside.
     valid_cells: Vec<(u16, u16)>,
     /// Maximum `v` among `valid_cells`, for climbing height.
@@ -323,44 +340,6 @@ impl PlanarSurface {
 
     fn cell_uv(&self, i: usize, j: usize) -> (f32, f32) {
         (self.u0 + (i as f32 + 0.5) * self.step, self.v0 + (j as f32 + 0.5) * self.step)
-    }
-
-    /// Checks whether a rectangle centred at `(u, v)` of size `(w, h)` fits cleanly on this
-    /// surface without overlapping any blocked window/door cell or hanging far off an edge.
-    fn fits(&self, u: f32, v: f32, w: f32, h: f32) -> bool {
-        let hw = (w * 0.44).max(self.step * 0.5);
-        let hh = (h * 0.44).max(self.step * 0.5);
-        let i0 = ((u - hw - self.u0) / self.step).floor() as isize;
-        let i1 = ((u + hw - self.u0) / self.step).floor() as isize;
-        let j0 = ((v - hh - self.v0) / self.step).floor() as isize;
-        let j1 = ((v + hh - self.v0) / self.step).floor() as isize;
-        if i0 < 0 || j0 < 0 || i1 >= self.cols as isize || j1 >= self.rows as isize {
-            return false;
-        }
-        let mut total = 0usize;
-        let mut solid = 0usize;
-        for j in j0..=j1 {
-            let row = j as usize * self.cols;
-            for i in i0..=i1 {
-                total += 1;
-                match self.cells[row + i as usize] {
-                    CELL_BLOCKED => return false,
-                    CELL_SURFACE => solid += 1,
-                    _ => {}
-                }
-            }
-        }
-        if total == 0 || (solid as f32 / total as f32) < 0.78 {
-            return false;
-        }
-        // Require at least 3 of the 4 inset corners to lie on solid wall/roof.
-        let mut corners = 0usize;
-        for (ci, cj) in [(i0, j0), (i1, j0), (i0, j1), (i1, j1)] {
-            if self.cells[cj as usize * self.cols + ci as usize] == CELL_SURFACE {
-                corners += 1;
-            }
-        }
-        corners >= 3
     }
 }
 
@@ -476,7 +455,7 @@ fn extract_facets(surfaces: &Surfaces) -> ModelFacets {
         }
     }
 
-    let obstacles: Vec<&Tri> = surfaces.glass.iter().chain(&surfaces.moving).collect();
+    let obstacles: Vec<&Tri> = surfaces.glass.iter().chain(&surfaces.openings).chain(&surfaces.moving).collect();
     let mut out = ModelFacets::default();
 
     let build_plane = |tris: &[(Tri, [f32; 3], f32)], is_roof: bool| -> Option<PlanarSurface> {
@@ -568,7 +547,7 @@ fn extract_facets(surfaces: &Surfaces) -> ModelFacets {
             raster_tri_2d(&mut cells, cols, rows, u0, v0, step, tri_2d, CELL_BLOCKED);
         }
 
-        // Dilate blocked cells by 1 cell (~0.25 m) so ivy stays clear of window frames and doors.
+        // Mark the cells round the blocked ones (~0.25 m) as near: window frames and door posts.
         if cells.contains(&CELL_BLOCKED) {
             let before = cells.clone();
             for j in 0..rows {
@@ -581,7 +560,10 @@ fn extract_facets(surfaces: &Surfaces) -> ModelFacets {
                             let ni = i as isize + di;
                             let nj = j as isize + dj;
                             if ni >= 0 && nj >= 0 && ni < cols as isize && nj < rows as isize {
-                                cells[nj as usize * cols + ni as usize] = CELL_BLOCKED;
+                                let c = &mut cells[nj as usize * cols + ni as usize];
+                                if *c != CELL_BLOCKED {
+                                    *c = CELL_NEAR;
+                                }
                             }
                         }
                     }
@@ -631,7 +613,6 @@ fn extract_facets(surfaces: &Surfaces) -> ModelFacets {
             cols,
             rows,
             cells,
-            area: usable_area,
             valid_cells,
             v_max,
         })
@@ -785,46 +766,358 @@ struct PlacedIvy {
     scale: f32,
 }
 
-/// Computes world-space placement `(origin, yaw, pitch, roll)` for `piece` centred at world point
-/// `center` on a surface with unit axes `(u_w, v_w, n_w)` (`cross(u_w, v_w) == n_w`).
-fn orient_piece(
-    piece: &IvyPiece,
-    center: [f32; 3],
-    u_w: [f32; 3],
-    v_w: [f32; 3],
-    n_w: [f32; 3],
+/// Computes world-space placement `(yaw, pitch, roll)` of a model on a surface with unit axes
+/// `(u, v, n)` (`cross(u, v) == n`), turned by `angle` (radians) in the plane from `v` towards `-u`.
+fn orient_piece(name: &str, u: [f32; 3], v: [f32; 3], n: [f32; 3], angle: f32) -> (f32, f32, f32) {
+    let (s, c) = angle.sin_cos();
+    let grow = add(mul(v, c), mul(u, -s));
+    let (up, dir) = if !name.starts_with("dry") {
+        // The leaves of a patch face `-Y`, its shoots go along `+Z`.
+        (mul(n, -1.0), grow)
+    } else {
+        (grow, if mirrored(name) { mul(n, -1.0) } else { n })
+    };
+    let (yaw, pitch, roll, _) = angles(&[cross(up, dir), up, dir]);
+    (yaw, pitch, roll)
+}
+
+/// The dry stem that faces `-Z`: turned to face away from the wall, its `+X` goes along `-u`.
+fn mirrored(name: &str) -> bool {
+    name == "dry_j"
+}
+
+/// What a leaf at some place of a surface would lie on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Under {
+    /// The wall, in this cell of its grid; `None` just below the grid.
+    Wall(Option<usize>),
+    /// Right beside a window or door.
+    Near,
+    /// A window or door.
+    Blocked,
+    /// Under the ground (or outside the edge of a roof), by this many metres.
+    Ground(f32),
+    /// Nothing: past the edge of the wall or in an opening.
+    Air,
+}
+
+/// A surface of one placed building, ready to be grown over. Places on it are `[u, v]` in metres
+/// of the world (the coordinates of the surface times the scale of the building).
+struct Bed<'a> {
+    s: &'a PlanarSurface,
+    /// Scale of the building.
     scale: f32,
-    offset: f32,
-    in_plane_angle: f32,
-) -> ([f32; 3], f32, f32, f32) {
-    let (right, up, dir) = match piece.kind {
-        PieceKind::GreenPatch => {
-            let (sa, ca) = in_plane_angle.sin_cos();
-            let right = normalize(add(mul(u_w, ca), mul(v_w, sa))).unwrap_or(u_w);
-            let up = n_w;
-            let dir = normalize(cross(right, up)).unwrap_or(mul(v_w, -1.0));
-            (right, up, dir)
+    /// Cells of the surface, without those another building covers.
+    cells: Vec<u8>,
+    /// The way ivy grows on the surface, of length 1: up on a wall, away from the edge on a roof.
+    up: [f32; 2],
+    /// First strip across `up`, and one entry for each strip of the width of a cell.
+    side0: f32,
+    strips: Vec<Strip>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Strip {
+    /// Where the ground is along `up`.
+    ground: f32,
+    /// Where the surface starts, for a strip that a plant can root in.
+    root: Option<f32>,
+}
+
+impl Bed<'_> {
+    fn step(&self) -> f32 {
+        self.s.step * self.scale
+    }
+    fn side(&self, p: [f32; 2]) -> f32 {
+        p[0] * self.up[1] - p[1] * self.up[0]
+    }
+    fn along(&self, p: [f32; 2]) -> f32 {
+        p[0] * self.up[0] + p[1] * self.up[1]
+    }
+    fn at(&self, side: f32, along: f32) -> [f32; 2] {
+        [side * self.up[1] + along * self.up[0], along * self.up[1] - side * self.up[0]]
+    }
+    fn strip(&self, p: [f32; 2]) -> Option<&Strip> {
+        let i = ((self.side(p) - self.side0) / self.step()).floor();
+        (i >= 0.0).then(|| self.strips.get(i as usize)).flatten()
+    }
+    fn cell(&self, p: [f32; 2]) -> Option<usize> {
+        let i = ((p[0] / self.scale - self.s.u0) / self.s.step).floor();
+        let j = ((p[1] / self.scale - self.s.v0) / self.s.step).floor();
+        (i >= 0.0 && j >= 0.0 && (i as usize) < self.s.cols && (j as usize) < self.s.rows).then(|| j as usize * self.s.cols + i as usize)
+    }
+    fn middle(&self, cell: usize) -> [f32; 2] {
+        let (u, v) = self.s.cell_uv(cell % self.s.cols, cell / self.s.cols);
+        [u * self.scale, v * self.scale]
+    }
+    fn under(&self, p: [f32; 2]) -> Under {
+        let Some(strip) = self.strip(p) else { return Under::Air };
+        let along = self.along(p);
+        if along < strip.ground {
+            return if strip.root.is_some() { Under::Ground(strip.ground - along) } else { Under::Air };
         }
-        PieceKind::DryVine => {
-            let up = [0.0, 1.0, 0.0];
-            let horiz_n = normalize([n_w[0], 0.0, n_w[2]]).unwrap_or([0.0, 0.0, 1.0]);
-            let dir = if piece.flip { mul(horiz_n, -1.0) } else { horiz_n };
-            let right = normalize(cross(up, dir)).unwrap_or([1.0, 0.0, 0.0]);
-            (right, up, dir)
+        let cell = self.cell(p);
+        match cell.map(|c| self.cells[c]) {
+            Some(CELL_SURFACE) => Under::Wall(cell),
+            Some(CELL_BLOCKED) => Under::Blocked,
+            Some(CELL_NEAR) => Under::Near,
+            // A plinth or kerb in another plane, between the ground and the wall.
+            _ if strip.root.is_some_and(|r| along < r) => Under::Wall(cell),
+            _ => Under::Air,
         }
-    };
-    let origin = match piece.kind {
-        PieceKind::GreenPatch => sub(
-            sub(add(center, mul(n_w, offset)), mul(right, piece.center_u * scale)),
-            mul(dir, piece.center_v * scale),
-        ),
-        PieceKind::DryVine => sub(
-            sub(add(center, mul(n_w, offset)), mul(right, piece.center_u * scale)),
-            mul(up, piece.center_v * scale),
-        ),
-    };
-    let (yaw, pitch, roll, _) = angles(&[right, up, dir]);
-    (origin, yaw, pitch, roll)
+    }
+}
+
+/// One plant: its root and the outline it grows to, in metres on its [`Bed`].
+#[derive(Clone, Debug)]
+struct Plant {
+    /// Where across the bed it has its root.
+    side: f32,
+    /// Half the width of its foot.
+    half: f32,
+    height: f32,
+    /// Tongues that climb over the foot: how far from the root, half the width, the height.
+    tongues: Vec<[f32; 3]>,
+}
+
+impl Plant {
+    fn new(rng: &mut StdRng, side: f32, half: f32, height: f32) -> Plant {
+        let width = |rng: &mut StdRng, h: f32| rng.gen_range(0.55..1.0) + h * 0.06;
+        let mut tongues = vec![[half * rng.gen_range(-0.25..=0.25), width(rng, height), height]];
+        for _ in 0..rng.gen_range(1..=3) {
+            let h = height * rng.gen_range(0.35..0.85);
+            tongues.push([half * rng.gen_range(-0.85..=0.85), width(rng, h), h]);
+        }
+        Plant { side, half, height, tongues }
+    }
+    /// How high the plant grows at `side`, 0 beside it.
+    fn top(&self, side: f32) -> f32 {
+        let x = side - self.side;
+        let foot = (1.0 - (x / self.half).powi(2)).max(0.0).sqrt() * (self.height * 0.3).clamp(0.7, 2.2);
+        self.tongues.iter().map(|t| t[2] * (1.0 - (x - t[0]).abs() / t[1]).max(0.0).powf(0.45)).fold(foot, f32::max)
+    }
+}
+
+/// A model set on a [`Bed`]: its shape, where its origin is, its angle there and its scale.
+#[derive(Clone, Copy, Debug)]
+struct Set {
+    name: &'static str,
+    origin: [f32; 2],
+    angle: f32,
+    scale: f32,
+}
+
+impl Set {
+    /// Where the cells of its shape lie on the bed, and which are full.
+    fn cells(&self) -> impl Iterator<Item = ([f32; 2], bool)> + '_ {
+        let (s, c) = self.angle.sin_cos();
+        let flip = if mirrored(self.name) { -1.0 } else { 1.0 };
+        PIECES[self.name].cells.iter().map(move |&([x, z], full)| {
+            let (x, z) = (x * flip * self.scale, z * self.scale);
+            ([self.origin[0] + x * c - z * s, self.origin[1] + x * s + z * c], full)
+        })
+    }
+}
+
+/// Grows `plants` over `bed` with green patches and dry stems. Every piece stands on the ground
+/// or on one below it.
+fn grow(rng: &mut StdRng, bed: &Bed, plants: &[Plant], g: &IvyGen) -> Vec<Set> {
+    let s_lo = g.scale_min.clamp(0.25, 3.0);
+    let s_hi = g.scale_max.clamp(s_lo, 3.0);
+    let turn = (-bed.up[0]).atan2(bed.up[1]);
+    let mut out = Vec::new();
+    // Cells full of leaves, and cells a patch may grow from: leaves and stems.
+    let mut leaves = vec![false; bed.cells.len()];
+    let mut stems = vec![false; bed.cells.len()];
+
+    if g.dry_vines {
+        for p in plants {
+            // With leaves round them a trunk or two show between the leaves; alone they make the plant.
+            let count = if g.walls_ivy { rng.gen_range(0..=2) } else { 2 + (p.half * 1.3) as usize };
+            for k in 0..count {
+                let reach = if k == 0 { 0.15 } else { 0.85 };
+                let side = p.side + p.half * rng.gen_range(-reach..=reach);
+                let top = p.top(side).max(1.2);
+                let mut foot = match bed.strip(bed.at(side, 0.0)) {
+                    Some(Strip { ground, root: Some(_) }) => *ground - 0.05,
+                    _ => continue,
+                };
+                let end = foot + top;
+                let mut side = side;
+                for storey in 0..8 {
+                    // The top of a stem may pass the outline a little.
+                    if storey > 0 && foot + 1.6 > end {
+                        break;
+                    }
+                    let names = if storey == 0 && rng.gen_bool(0.7) { TRUNKS } else { TWIGS };
+                    let set = Set {
+                        name: names[rng.gen_range(0..names.len())],
+                        origin: bed.at(side, foot),
+                        angle: turn + rng.gen_range(-5.0f32..=5.0).to_radians(),
+                        scale: rng.gen_range(s_lo..=s_hi),
+                    };
+                    let (mut all, mut air, mut hit) = (0, 0, false);
+                    let mut tip = bed.at(side, foot);
+                    for (q, full) in set.cells() {
+                        all += 1;
+                        match bed.under(q) {
+                            Under::Blocked | Under::Near => hit = true,
+                            Under::Air => air += 1,
+                            _ => {}
+                        }
+                        if full && bed.along(q) > bed.along(tip) {
+                            tip = q;
+                        }
+                    }
+                    if hit || air * 30 > all {
+                        break;
+                    }
+                    for (q, _) in set.cells() {
+                        if let Under::Wall(Some(c)) = bed.under(q) {
+                            stems[c] = true;
+                        }
+                    }
+                    foot = bed.along(tip) - 0.35;
+                    side = bed.side(tip);
+                    out.push(set);
+                    if g.walls_ivy {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if !g.walls_ivy {
+        return out;
+    }
+
+    // The outline of the plants, from the ground up.
+    let mut wanted = vec![false; bed.cells.len()];
+    let mut todo: Vec<(f32, usize, f32, f32)> = Vec::new();
+    for c in (0..bed.cells.len()).filter(|&c| bed.cells[c] == CELL_SURFACE) {
+        let p = bed.middle(c);
+        let Some(strip) = bed.strip(p) else { continue };
+        let (h, side) = (bed.along(p) - strip.ground, bed.side(p));
+        let top = plants.iter().map(|p| p.top(side)).fold(0.0, f32::max);
+        if h >= 0.0 && h < top {
+            wanted[c] = true;
+            todo.push((h + rng.gen_range(0.0..0.6), c, h, top));
+        }
+    }
+    todo.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+
+    let step = bed.step();
+    // Cells of the wall for one cell of a shape.
+    let per = (SHAPE_CELL / step).powi(2);
+    // Cells round one that no patch fits on: not tried again, as they would mostly fail too.
+    let mut given_up = vec![false; bed.cells.len()];
+    for (_, c, h, top) in todo {
+        if leaves[c] || given_up[c] {
+            continue;
+        }
+        let part = if h < 0.7 {
+            Part::Foot
+        } else if h > top * 0.8 && rng.gen_bool(0.6) {
+            Part::Shoot
+        } else {
+            Part::Body
+        };
+        let ways: Vec<&Way> = WAYS.iter().filter(|w| w.3 == part).collect();
+        let total: f32 = ways.iter().map(|w| w.4).sum();
+        let goal = bed.middle(c);
+        let mut best: Option<(f32, Set)> = None;
+        for _ in 0..14 {
+            let mut pick = rng.gen_range(0.0..total);
+            let way = ways.iter().find(|w| { pick -= w.4; pick < 0.0 }).unwrap_or(&ways[0]);
+            let mut set = Set {
+                name: way.0,
+                origin: [0.0; 2],
+                angle: turn + (way.1 + rng.gen_range(-way.2..=way.2)).to_radians(),
+                scale: rng.gen_range(s_lo..=s_hi),
+            };
+            // One of its full cells comes on the cell to be covered.
+            let full: Vec<[f32; 2]> = set.cells().filter(|q| q.1).map(|q| q.0).collect();
+            let low = full.iter().map(|q| bed.along(*q)).fold(f32::MAX, f32::min);
+            if part == Part::Foot {
+                // The foot of a patch goes a little into the ground, as on Livonia.
+                let at = full[rng.gen_range(0..full.len())];
+                let Some(strip) = bed.strip(goal) else { break };
+                set.origin = bed.at(bed.side(goal) - bed.side(at), strip.ground - low - rng.gen_range(0.1..0.3));
+            } else {
+                let low: Vec<_> = full.iter().filter(|q| bed.along(**q) < low + 1.0).collect();
+                let at = low[rng.gen_range(0..low.len())];
+                set.origin = [goal[0] - at[0], goal[1] - at[1]];
+            }
+            if let Some(score) = worth(bed, &set, &wanted, &leaves, &stems, per) {
+                let score = score * rng.gen_range(0.8..1.2);
+                if best.is_none_or(|b| score > b.0) {
+                    best = Some((score, set));
+                }
+            }
+        }
+        let Some((_, set)) = best else {
+            let (i, j) = (c % bed.s.cols, c / bed.s.cols);
+            for j in j.saturating_sub(1)..=(j + 1).min(bed.s.rows - 1) {
+                for i in i.saturating_sub(1)..=(i + 1).min(bed.s.cols - 1) {
+                    given_up[j * bed.s.cols + i] = true;
+                }
+            }
+            continue;
+        };
+        for (q, full) in set.cells() {
+            if let Under::Wall(Some(c)) = bed.under(q) {
+                leaves[c] |= full;
+            }
+        }
+        out.push(set);
+    }
+    out
+}
+
+/// How much a green patch adds to the plants: `None` where it cannot be. It must have its foot
+/// in the ground, in leaves or on a stem, cover no window or door and not hang in the air.
+fn worth(bed: &Bed, set: &Set, wanted: &[bool], leaves: &[bool], stems: &[bool], per: f32) -> Option<f32> {
+    let low = set.cells().filter(|q| q.1).map(|q| bed.along(q.0)).fold(f32::MAX, f32::min);
+    let (mut all, mut new, mut twice, mut past, mut air, mut deep) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    let (mut foot, mut held) = (0, 0);
+    for (q, full) in set.cells() {
+        let w = if full { 1.0 } else { 0.4 };
+        all += w;
+        let mut holds = false;
+        match bed.under(q) {
+            Under::Blocked => return None,
+            Under::Near if full => return None,
+            Under::Near => {}
+            Under::Air => air += w,
+            Under::Ground(d) => {
+                holds = true;
+                if d > 0.45 {
+                    deep += w;
+                }
+            }
+            Under::Wall(None) => holds = true,
+            Under::Wall(Some(c)) => {
+                holds = leaves[c] || stems[c];
+                if leaves[c] {
+                    twice += w;
+                } else if wanted[c] {
+                    new += w;
+                } else {
+                    past += w;
+                }
+            }
+        }
+        if full && bed.along(q) < low + 0.45 * set.scale {
+            foot += 1;
+            held += usize::from(holds);
+        }
+    }
+    if held * 5 < foot * 2 || air > all * 0.08 || deep > all * 0.2 || new < all * 0.3 {
+        return None;
+    }
+    // Shoots past the outline make it uneven, too many blur it.
+    let score = (new - past * 0.7 - twice * 0.3 - air * 3.0 - deep) * per;
+    (score > 2.0 * per).then_some(score)
 }
 
 /// Places ivy onto a single building instance `o` using its cached `facets`.
@@ -846,358 +1139,177 @@ fn place_on_building(
 
     let coverage = g.coverage.clamp(0.05, 3.0);
     let ground_bias = g.ground_bias.clamp(0.0, 1.0);
-    let s_lo = g.scale_min.clamp(0.25, 3.0);
-    let s_hi = g.scale_max.clamp(s_lo, 3.0);
     let offset = g.offset.clamp(0.0, 0.5);
 
     let b_scale = o.scale.max(1e-4);
-    let rot_unit = rotation(o.yaw, o.pitch, o.roll, 1.0);
-    let rot_scaled = rotation(o.yaw, o.pitch, o.roll, b_scale);
+    let axes = rotation(o.yaw, o.pitch, o.roll, 1.0);
     let b_origin = [o.x, ObjectStore::origin_y(o, &w.height), o.z];
-
-    let to_world_pt = |p: [f32; 3]| -> [f32; 3] {
-        [
-            b_origin[0] + rot_scaled[0][0] * p[0] + rot_scaled[1][0] * p[1] + rot_scaled[2][0] * p[2],
-            b_origin[1] + rot_scaled[0][1] * p[0] + rot_scaled[1][1] * p[1] + rot_scaled[2][1] * p[2],
-            b_origin[2] + rot_scaled[0][2] * p[0] + rot_scaled[1][2] * p[1] + rot_scaled[2][2] * p[2],
-        ]
+    let to_world_dir = |d: [f32; 3]| add(add(mul(axes[0], d[0]), mul(axes[1], d[1])), mul(axes[2], d[2]));
+    let to_world_pt = |p: [f32; 3]| add(b_origin, mul(to_world_dir(p), b_scale));
+    // The cells of a surface that no other building covers, tried in blocks of about a metre.
+    let free_cells = |s: &PlanarSurface, n_w: [f32; 3]| {
+        const BLOCK: usize = 4;
+        let mut cells = s.cells.clone();
+        for j0 in (0..s.rows).step_by(BLOCK) {
+            for i0 in (0..s.cols).step_by(BLOCK) {
+                let (i1, j1) = ((i0 + BLOCK).min(s.cols), (j0 + BLOCK).min(s.rows));
+                let (a, b) = (s.cell_uv(i0, j0), s.cell_uv(i1 - 1, j1 - 1));
+                let p = to_world_pt(s.point_3d((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5));
+                if neighbours.blocked(id, add(p, mul(n_w, 0.45))) {
+                    for j in j0..j1 {
+                        cells[j * s.cols + i0..j * s.cols + i1].fill(CELL_EMPTY);
+                    }
+                }
+            }
+        }
+        cells
     };
-    let to_world_dir = |d: [f32; 3]| -> [f32; 3] {
-        normalize([
-            rot_unit[0][0] * d[0] + rot_unit[1][0] * d[1] + rot_unit[2][0] * d[2],
-            rot_unit[0][1] * d[0] + rot_unit[1][1] * d[1] + rot_unit[2][1] * d[2],
-            rot_unit[0][2] * d[0] + rot_unit[1][2] * d[1] + rot_unit[2][2] * d[2],
-        ])
-        .unwrap_or(d)
+
+    let mut out: Vec<PlacedIvy> = Vec::new();
+    let mut put = |rng: &mut StdRng, bed: &Bed, sets: &[Set]| {
+        let (u_w, v_w, n_w) = (to_world_dir(bed.s.u_axis), to_world_dir(bed.s.v_axis), to_world_dir(bed.s.normal));
+        for set in sets {
+            let on = to_world_pt(bed.s.point_3d(set.origin[0] / b_scale, set.origin[1] / b_scale));
+            // Patches over each other lie at slightly different depths, so their leaves do not flicker.
+            let depth = if set.name.starts_with("dry") { 0.0 } else { LEAF_DEPTH * set.scale + rng.gen_range(0.0..0.04) };
+            let at = add(on, mul(n_w, offset + depth));
+            let (yaw, pitch, roll) = orient_piece(set.name, u_w, v_w, n_w, set.angle);
+            out.push(PlacedIvy { model: &PIECES[set.name].path, x: at[0], y: at[1], z: at[2], yaw, pitch, roll, scale: set.scale });
+        }
     };
 
-    let mut out = Vec::new();
-    let mut placed_pts: Vec<([f32; 3], f32)> = Vec::new();
+    // Where plants reach the top of their wall: the place, half the width there, the wall's normal.
+    let mut over: Vec<([f32; 3], f32, [f32; 3])> = Vec::new();
+    let climbs = g.walls_ivy || g.dry_vines;
+    for wall in facets.walls.iter().filter(|_| climbs) {
+        let n_w = to_world_dir(wall.normal);
+        let cells = free_cells(wall, n_w);
+        // Where the ground meets each column of the wall. A column that starts higher over the
+        // ground than a plinth (over a door, a bay, a dormer) takes no root.
+        let strips: Vec<Strip> = (0..wall.cols)
+            .map(|i| {
+                let (u, v) = wall.cell_uv(i, 0);
+                let p = to_world_pt(wall.point_3d(u, v));
+                let ground = v * b_scale + w.height.sample(p[0], p[2]) - p[1];
+                let root = (0..wall.rows)
+                    .map(|j| (wall.cell_uv(i, j).1 * b_scale, cells[j * wall.cols + i]))
+                    .find(|&(v, c)| v > ground - 0.2 && c == CELL_SURFACE)
+                    .map(|(v, _)| v)
+                    .filter(|v| v - ground <= 1.25);
+                Strip { ground, root }
+            })
+            .collect();
+        let bed = Bed { s: wall, scale: b_scale, cells, up: [0.0, 1.0], side0: wall.u0 * b_scale, strips };
+        let sides: Vec<f32> = (0..wall.cols).filter(|&i| bed.strips[i].root.is_some()).map(|i| wall.cell_uv(i, 0).0 * b_scale).collect();
+        if sides.is_empty() {
+            continue;
+        }
 
-    // 1. Vertical walls: continuous climbing stems rooted at the ground and growing upwards.
-    if g.walls_ivy || g.dry_vines {
-        // Smaller green patches tried as fallback on narrow wall piers between windows.
-        const COMPACT_GREEN: &[usize] = &[0, 13, 14, 15, 11, 4]; // b, s, u, v, p, g
-
-        for wall in &facets.walls {
-            if wall.valid_cells.is_empty() {
+        // Some walls of a building are overgrown, others nearly bare.
+        let width = sides.len() as f32 * bed.step();
+        let spacing = (4.8 / coverage).clamp(1.6, 12.0);
+        let expected = (width + 1.5) / spacing * 0.85 * rng.gen_range(0.3..1.7);
+        let count = expected as usize + usize::from(rng.gen::<f32>() < expected.fract());
+        let apart = (2.2 / coverage.sqrt()).clamp(1.0, 4.0);
+        let mut plants: Vec<Plant> = Vec::new();
+        for _ in 0..(count * 10).min(80) {
+            if plants.len() >= count {
+                break;
+            }
+            let side = sides[rng.gen_range(0..sides.len())];
+            if plants.iter().any(|p| (p.side - side).abs() < apart) {
                 continue;
             }
-            let n_w = to_world_dir(wall.normal);
-            let u_w = to_world_dir(wall.u_axis);
-            let v_w = to_world_dir(wall.v_axis);
-
-            // Find ground-contact base cells along each column of this wall.
-            // Walls that start well above ground (dormers, chimneys, upper bays) get no detached wall ivy.
-            let mut base_points: Vec<(f32, f32)> = Vec::new();
-            for i in 0..wall.cols {
-                for j in 0..wall.rows {
-                    if wall.cells[j * wall.cols + i] != CELL_SURFACE {
-                        continue;
-                    }
-                    let (u, v) = wall.cell_uv(i, j);
-                    let wp = to_world_pt(wall.point_3d(u, v));
-                    let gy = w.height.sample(wp[0], wp[2]);
-                    let over = wp[1] - gy;
-                    if over < -0.20 {
-                        continue;
-                    }
-                    if over <= 1.25 {
-                        // Make sure this base point is not buried inside a neighbouring building.
-                        if !neighbours.blocked(id, add(wp, mul(n_w, 0.45))) {
-                            base_points.push((u, v));
-                        }
-                    }
-                    break;
-                }
+            // Higher `ground_bias` keeps most plants on the lower storeys; lower values let them
+            // climb to the eaves.
+            let strip = bed.strips[(((side - bed.side0) / bed.step()) as usize).min(wall.cols - 1)];
+            let room = (wall.v_max * b_scale - strip.ground).max(0.5);
+            let mut share = (0.20 + 0.80 * rng.gen::<f32>().powf(0.45 + ground_bias * 2.1)).clamp(0.18, 1.0);
+            if g.roofs && rng.gen_bool(0.4) {
+                share = 1.05;
             }
-            if base_points.is_empty() {
-                continue;
-            }
+            let height = (room * share).max(1.8);
+            let half = rng.gen_range(1.2..2.4) * coverage.sqrt().clamp(0.7, 1.4) + height * 0.08;
+            plants.push(Plant::new(&mut rng, side, half, height));
+        }
+        if plants.is_empty() {
+            continue;
+        }
+        let sets = grow(&mut rng, &bed, &plants, g);
+        put(&mut rng, &bed, &sets);
 
-            let base_span_world = (base_points.last().unwrap().0 - base_points.first().unwrap().0).abs() * b_scale;
-            let stem_spacing = (4.8 / coverage).clamp(1.6, 12.0);
-            let expected_stems = ((base_span_world + 1.5) / stem_spacing) * 0.85;
-            let stem_count = (expected_stems.floor() as usize)
-                + usize::from(rng.gen::<f32>() < expected_stems.fract());
-            if stem_count == 0 {
-                continue;
-            }
-
-            // Pick well-spaced root positions along the ground line of the wall.
-            let min_root_sep = (2.2 / coverage.sqrt()).clamp(1.0, 4.0) / b_scale;
-            let mut roots: Vec<(f32, f32)> = Vec::new();
-            let root_tries = (stem_count * 10).min(80);
-            for _ in 0..root_tries {
-                if roots.len() >= stem_count {
-                    break;
+        if g.roofs && g.walls_ivy {
+            // Leaves within half a metre of the top of the wall, one place for each plant.
+            let top = wall.v_max * b_scale;
+            for p in &plants {
+                let high: Vec<f32> = sets
+                    .iter()
+                    .filter(|s| !s.name.starts_with("dry"))
+                    .flat_map(|s| s.cells().filter(|q| q.1 && q.0[1] > top - 0.5).map(|q| q.0[0]).collect::<Vec<_>>())
+                    .filter(|u| (u - p.side).abs() <= p.half)
+                    .collect();
+                if high.is_empty() {
+                    continue;
                 }
-                let cand = base_points[rng.gen_range(0..base_points.len())];
-                if roots.iter().all(|&(ru, _)| (ru - cand.0).abs() >= min_root_sep) {
-                    roots.push(cand);
-                }
-            }
-
-            // Helper to try placing one segment near `(target_u, bottom_v)` on this wall.
-            let try_segment = |rng: &mut StdRng,
-                               out: &mut Vec<PlacedIvy>,
-                               placed_pts: &mut Vec<([f32; 3], f32)>,
-                               target_u: f32,
-                               bottom_v: f32,
-                               prefer_compact: bool,
-                               scale_mul: f32,
-                               allow_dry_first: bool,
-                               lateral_offsets: &[f32]|
-             -> Option<(f32, f32, f32, f32)> {
-                // Build a short ordered list of candidate pieces so narrow piers between windows
-                // fall back to compact green patches or slim dry vines instead of failing.
-                let mut candidates: Vec<&IvyPiece> = Vec::with_capacity(4);
-                let dry_first = match (g.walls_ivy, g.dry_vines) {
-                    (false, true) => true,
-                    (true, true) => allow_dry_first && rng.gen::<f32>() < 0.25,
-                    _ => false,
-                };
-                if dry_first {
-                    candidates.push(&DRY_VINES[rng.gen_range(0..DRY_VINES.len())]);
-                }
-                if g.walls_ivy {
-                    if !prefer_compact {
-                        candidates.push(&GREEN_PATCHES[rng.gen_range(0..GREEN_PATCHES.len())]);
-                    }
-                    let ci = COMPACT_GREEN[rng.gen_range(0..COMPACT_GREEN.len())];
-                    candidates.push(&GREEN_PATCHES[ci]);
-                    let ci2 = COMPACT_GREEN[rng.gen_range(0..COMPACT_GREEN.len())];
-                    if ci2 != ci {
-                        candidates.push(&GREEN_PATCHES[ci2]);
-                    }
-                }
-                if g.dry_vines && !dry_first {
-                    candidates.push(&DRY_VINES[rng.gen_range(0..DRY_VINES.len())]);
-                }
-
-                for piece in candidates {
-                    let base_s = if (s_hi - s_lo).abs() < 1e-4 { s_lo } else { rng.gen_range(s_lo..=s_hi) };
-                    let scale = (base_s * scale_mul).clamp(0.45, 2.5);
-                    // For green patches, orient the longer side vertically more often so climbs look natural.
-                    let quarter = if piece.kind == PieceKind::GreenPatch {
-                        let vertical_pref = if piece.width > piece.height * 1.15 && rng.gen::<f32>() < 0.65 {
-                            if rng.gen::<bool>() { 1 } else { 3 }
-                        } else {
-                            rng.gen_range(0..4)
-                        };
-                        vertical_pref
-                    } else {
-                        0
-                    };
-                    let angle = quarter as f32 * std::f32::consts::FRAC_PI_2;
-                    let (eff_w, eff_h) = if quarter % 2 == 1 {
-                        (piece.height * scale / b_scale, piece.width * scale / b_scale)
-                    } else {
-                        (piece.width * scale / b_scale, piece.height * scale / b_scale)
-                    };
-                    let center_v = bottom_v + eff_h * 0.48;
-
-                    for &du in lateral_offsets {
-                        let cand_u = target_u + du / b_scale;
-                        if !wall.fits(cand_u, center_v, eff_w, eff_h) {
-                            continue;
-                        }
-                        let world_p = to_world_pt(wall.point_3d(cand_u, center_v));
-                        let probe = add(world_p, mul(n_w, 0.45));
-                        if neighbours.blocked(id, probe) {
-                            continue;
-                        }
-                        // Allow close overlap within the same climbing stem, only block near-identical centres.
-                        let min_d = (eff_w.min(eff_h) * b_scale * 0.32).max(0.35);
-                        if placed_pts.iter().any(|(q, _)| {
-                            let d = sub(world_p, *q);
-                            dot(d, d) < min_d * min_d
-                        }) {
-                            continue;
-                        }
-                        let (origin, yaw, pitch, roll) =
-                            orient_piece(piece, world_p, u_w, v_w, n_w, scale, offset, angle);
-                        out.push(PlacedIvy {
-                            model: piece.path,
-                            x: origin[0],
-                            y: origin[1],
-                            z: origin[2],
-                            yaw,
-                            pitch,
-                            roll,
-                            scale,
-                        });
-                        placed_pts.push((world_p, eff_w.max(eff_h) * b_scale * 0.4));
-                        return Some((cand_u, center_v, eff_w, eff_h));
-                    }
-                }
-                None
-            };
-
-            // Grow each climbing stem continuously from its ground root upwards.
-            for (u_root, v_root) in roots {
-                let wall_avail_h = (wall.v_max - v_root).max(0.5);
-                // Higher `ground_bias` keeps most climbs shorter (lower stories); lower values climb to the eaves.
-                let climb_frac = (0.20 + 0.80 * rng.gen::<f32>().powf(0.45 + ground_bias * 2.1)).clamp(0.18, 1.0);
-                let target_top_v = v_root + (wall_avail_h * climb_frac).max(1.8 / b_scale);
-
-                let mut cur_u = u_root;
-                // Anchor the root slightly into the ground line so there is no gap at the base.
-                let mut cur_bottom_v = v_root - 0.12 / b_scale;
-                let max_steps = 10usize;
-                let mut branch_seed: Option<(f32, f32, f32)> = None;
-
-                for step in 0..max_steps {
-                    if step > 0 && cur_bottom_v >= target_top_v - 0.4 / b_scale {
-                        break;
-                    }
-                    let progress = ((cur_bottom_v - v_root) / wall_avail_h).clamp(0.0, 1.0);
-                    // Taper slightly near the tip of a climb.
-                    let scale_mul = if step == 0 {
-                        rng.gen_range(0.95..=1.10)
-                    } else {
-                        (1.02 - progress * 0.25).clamp(0.72, 1.05)
-                    };
-                    let prefer_compact = step >= 2 && progress > 0.55;
-                    let drift = if step == 0 { 0.0 } else { rng.gen_range(-0.40..=0.40) };
-                    let offsets: &[f32] = if step == 0 {
-                        &[0.0, 0.35, -0.35, 0.75, -0.75]
-                    } else {
-                        &[drift, drift + 0.55, drift - 0.55, drift + 1.05, drift - 1.05]
-                    };
-
-                    let Some((placed_u, placed_v, placed_w, placed_h)) = try_segment(
-                        &mut rng,
-                        &mut out,
-                        &mut placed_pts,
-                        cur_u,
-                        cur_bottom_v,
-                        prefer_compact,
-                        scale_mul,
-                        step == 0 || step >= 2,
-                        offsets,
-                    ) else {
-                        break;
-                    };
-
-                    // Optionally add a slim dry vine right beside the ground root for realistic stems.
-                    if step == 0 && g.dry_vines && g.walls_ivy && rng.gen::<f32>() < 0.45 {
-                        let side = if rng.gen::<bool>() { 1.0 } else { -1.0 };
-                        let vine = &DRY_VINES[rng.gen_range(0..DRY_VINES.len())];
-                        let vs = if (s_hi - s_lo).abs() < 1e-4 { s_lo } else { rng.gen_range(s_lo..=s_hi) };
-                        let vu = placed_u + side * (placed_w * 0.32);
-                        let vv = v_root + (vine.height * vs / b_scale) * 0.46;
-                        if wall.fits(vu, vv, vine.width * vs / b_scale, vine.height * vs / b_scale) {
-                            let wp = to_world_pt(wall.point_3d(vu, vv));
-                            if !neighbours.blocked(id, add(wp, mul(n_w, 0.45))) {
-                                let (origin, yaw, pitch, roll) =
-                                    orient_piece(vine, wp, u_w, v_w, n_w, vs, offset + 0.01, 0.0);
-                                out.push(PlacedIvy {
-                                    model: vine.path,
-                                    x: origin[0],
-                                    y: origin[1],
-                                    z: origin[2],
-                                    yaw,
-                                    pitch,
-                                    roll,
-                                    scale: vs,
-                                });
-                            }
-                        }
-                    }
-
-                    // Remember a mid-stem point for a possible connected side shoot.
-                    if step == 1 && branch_seed.is_none() && rng.gen::<f32>() < (0.28 * coverage).min(0.65) {
-                        let side = if rng.gen::<bool>() { 1.0 } else { -1.0 };
-                        branch_seed = Some((placed_u + side * placed_w * 0.55, placed_v - placed_h * 0.1, side));
-                    }
-
-                    // Advance upwards with 30-45% vertical overlap so the stem stays continuous.
-                    let advance = placed_h * rng.gen_range(0.55..=0.70);
-                    cur_u = placed_u;
-                    cur_bottom_v = placed_v - placed_h * 0.5 + advance;
-                }
-
-                // Grow one short connected side shoot from the main stem when triggered.
-                if let Some((bu, bv, side)) = branch_seed {
-                    let _ = try_segment(
-                        &mut rng,
-                        &mut out,
-                        &mut placed_pts,
-                        bu,
-                        bv,
-                        true,
-                        0.85,
-                        true,
-                        &[0.0, side * 0.45, side * 0.85],
-                    );
-                }
+                let (lo, hi) = (high.iter().copied().fold(f32::MAX, f32::min), high.iter().copied().fold(f32::MIN, f32::max));
+                over.push((to_world_pt(wall.point_3d((lo + hi) * 0.5 / b_scale, wall.v_max)), (hi - lo) * 0.5, n_w));
             }
         }
     }
 
-    // 2. Roofs and exposed horizontal/sloped ledges (green patches only).
+    // On over the edge of the roof, away from the wall the plant came up.
     if g.roofs {
         for roof in &facets.roofs {
-            if roof.valid_cells.is_empty() {
-                continue;
-            }
-            let world_area = roof.area * b_scale * b_scale;
-            let expected = (world_area / 28.0) * coverage;
-            let count = (expected.floor() as usize) + usize::from(rng.gen::<f32>() < expected.fract());
-            if count == 0 {
-                continue;
-            }
-
-            let n_w = to_world_dir(roof.normal);
-            let u_w = to_world_dir(roof.u_axis);
-            let v_w = to_world_dir(roof.v_axis);
-
-            let attempts = (count * 10).min(120);
-            let mut placed_here = 0usize;
-            for _ in 0..attempts {
-                if placed_here >= count {
-                    break;
-                }
-                let piece = &GREEN_PATCHES[rng.gen_range(0..GREEN_PATCHES.len())];
-                let scale = if (s_hi - s_lo).abs() < 1e-4 { s_lo } else { rng.gen_range(s_lo..=s_hi) };
-                let (ci, cj) = roof.valid_cells[rng.gen_range(0..roof.valid_cells.len())];
-                let (u, v) = roof.cell_uv(ci as usize, cj as usize);
-                let angle = rng.gen_range(0.0..std::f32::consts::TAU);
-                let extent = piece.width.max(piece.height) * scale / b_scale;
-                if !roof.fits(u, v, extent * 0.85, extent * 0.85) {
+            let (u_w, v_w, n_w) = (to_world_dir(roof.u_axis), to_world_dir(roof.v_axis), to_world_dir(roof.normal));
+            let places: Vec<([f32; 3], [f32; 2])> = roof
+                .valid_cells
+                .iter()
+                .map(|&(i, j)| {
+                    let (u, v) = roof.cell_uv(i as usize, j as usize);
+                    (to_world_pt(roof.point_3d(u, v)), [u * b_scale, v * b_scale])
+                })
+                .collect();
+            let mut cells = None;
+            for &(at, half, wall_n) in &over {
+                // The edge of the roof nearest to the top of the plant.
+                let far = |p: [f32; 3]| dot(sub(p, at), sub(p, at));
+                let Some(&(edge, edge_uv)) = places.iter().min_by(|a, b| far(a.0).total_cmp(&far(b.0))) else { break };
+                if far(edge) > 1.3 * 1.3 {
                     continue;
                 }
-
-                let local_p = roof.point_3d(u, v);
-                let world_p = to_world_pt(local_p);
-                let probe = add(world_p, mul(n_w, 0.55));
-                if neighbours.blocked(id, probe) {
+                let into = mul(wall_n, -1.0);
+                let up = [dot(into, u_w), dot(into, v_w)];
+                let l = (up[0] * up[0] + up[1] * up[1]).sqrt();
+                // Over the eaves only: past the slanted edge of a gable the plant would lie beside its stem.
+                if l < 0.3 || (n_w[1] < 0.97 && up[1] < 0.7 * l) {
                     continue;
                 }
-
-                let radius = (piece.width.max(piece.height) * scale * 0.42).max(0.6);
-                if placed_pts.iter().any(|(q, r)| {
-                    let d = sub(world_p, *q);
-                    let min_d = (radius + *r) * 0.70;
-                    dot(d, d) < min_d * min_d
-                }) {
-                    continue;
+                let cells = cells.get_or_insert_with(|| free_cells(roof, n_w)).clone();
+                let mut bed = Bed { s: roof, scale: b_scale, cells, up: [up[0] / l, up[1] / l], side0: 0.0, strips: Vec::new() };
+                let half = (half + 0.4).max(1.0);
+                let side = bed.side(edge_uv);
+                let step = bed.step();
+                // The lowest cell of the roof in each strip near the plant is its edge.
+                bed.side0 = side - half - 4.0;
+                let mut low = vec![f32::MAX; ((half + 4.0) * 2.0 / step).ceil() as usize];
+                for (_, p) in &places {
+                    let i = ((bed.side(*p) - bed.side0) / step).floor();
+                    if let Some(l) = (i >= 0.0).then(|| low.get_mut(i as usize)).flatten() {
+                        *l = l.min(bed.along(*p));
+                    }
                 }
-
-                let (origin, yaw, pitch, roll) = orient_piece(piece, world_p, u_w, v_w, n_w, scale, offset, angle);
-                out.push(PlacedIvy {
-                    model: piece.path,
-                    x: origin[0],
-                    y: origin[1],
-                    z: origin[2],
-                    yaw,
-                    pitch,
-                    roll,
-                    scale,
-                });
-                placed_pts.push((world_p, radius));
-                placed_here += 1;
+                let edge_along = bed.along(edge_uv);
+                bed.strips = low
+                    .iter()
+                    .map(|&l| {
+                        let ok = (l - edge_along).abs() < 1.2;
+                        Strip { ground: if ok { l - step * 0.5 } else { edge_along }, root: ok.then_some(l) }
+                    })
+                    .collect();
+                let height = rng.gen_range(1.0..2.6) * coverage.sqrt().clamp(0.7, 1.6);
+                let plant = Plant::new(&mut rng, side, half, height);
+                let sets = grow(&mut rng, &bed, &[plant], &IvyGen { dry_vines: false, ..g.clone() });
+                put(&mut rng, &bed, &sets);
             }
         }
     }
@@ -1214,7 +1326,7 @@ pub fn ivy_objects(
     things: &[(u32, Obj, String)],
     job: &Job,
 ) -> Result<Vec<Obj>> {
-    if things.is_empty() || (!g.walls_ivy && !g.dry_vines && !g.roofs) {
+    if things.is_empty() || (!g.walls_ivy && !g.dry_vines) {
         return Ok(Vec::new());
     }
 
@@ -1308,85 +1420,157 @@ mod tests {
         s
     }
 
+    fn flat_world() -> World {
+        World::new(crate::world::WorldMeta::new("IvyTest", 64, 4.0), 10.0)
+    }
+
+    fn building() -> Obj {
+        Obj { model: 0, x: 100.0, z: 100.0, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, flags: 0 }
+    }
+
+    /// The ivy on the box building, for a few seeds, with every wall green.
+    fn grown(g: &IvyGen) -> Vec<Vec<PlacedIvy>> {
+        let w = flat_world();
+        let none = Neighbours { boxes: Vec::new(), grid: HashMap::new() };
+        let facets = extract_facets(&box_building_surfaces());
+        (0..12).map(|seed| place_on_building(&w, &none, &IvyGen { seed, ..g.clone() }, 7, &building(), &facets)).collect()
+    }
+
+    /// Where the full cells of a placed piece (all of a thin stem) are in the world, read back
+    /// through its angles as the game does.
+    fn leaves(p: &PlacedIvy) -> Vec<[f32; 3]> {
+        let (name, piece) = PIECES.iter().find(|(_, x)| x.path == p.model).unwrap();
+        let m = rotation(p.yaw, p.pitch, p.roll, p.scale);
+        let high = if name.starts_with("dry") { 1 } else { 2 };
+        piece.cells.iter().filter(|c| c.1 || high == 1).map(|(c, _)| add([p.x, p.y, p.z], add(mul(m[0], c[0]), mul(m[high], c[1])))).collect()
+    }
+
     #[test]
     fn extracts_exterior_walls_and_roof_and_blocks_window() {
-        let s = box_building_surfaces();
-        let facets = extract_facets(&s);
+        let facets = extract_facets(&box_building_surfaces());
         // Exactly 4 exterior walls (interior partition at z=0 rejected).
         assert_eq!(facets.walls.len(), 4, "expected 4 exterior walls, got {}", facets.walls.len());
         // Exactly 1 exterior roof (interior floor under roof rejected).
         assert_eq!(facets.roofs.len(), 1, "expected 1 exterior roof, got {}", facets.roofs.len());
-        // On the +Z wall, a patch right over the window (u=0, v=2.5) must not fit.
         let z_wall = facets.walls.iter().find(|w| w.normal[2] > 0.9).unwrap();
-        assert!(!z_wall.fits(0.0, 2.5, 2.0, 1.5), "ivy must not cover the window");
-        // Clear brick beside the window must fit.
-        assert!(z_wall.fits(3.5, 2.5, 2.0, 1.5), "clear wall beside window should fit ivy");
+        let at = |u: f32, v: f32| z_wall.cells[((v - z_wall.v0) / z_wall.step) as usize * z_wall.cols + ((u - z_wall.u0) / z_wall.step) as usize];
+        assert_eq!(at(0.0, 2.5), CELL_BLOCKED);
+        assert_eq!(at(0.0, 3.6), CELL_NEAR);
+        assert_eq!(at(3.5, 2.5), CELL_SURFACE);
     }
 
     #[test]
-    fn orient_piece_aligns_green_patch_and_dry_vine_to_wall() {
-        let n_w = [0.0, 0.0, 1.0];
-        let (u_w, v_w) = plane_axes(n_w, false);
-        let center = [10.0, 3.0, 4.0];
+    fn every_way_to_set_a_patch_has_a_shape() {
+        for w in WAYS {
+            assert!(PIECES.contains_key(w.0), "{}", w.0);
+        }
+        for n in TRUNKS.iter().chain(TWIGS) {
+            assert!(PIECES.contains_key(n), "{n}");
+        }
+        assert!(PIECES.values().any(|p| p.path == PREVIEW_MODEL));
+        assert!(SHAPES.iter().all(|s| s.rows.iter().all(|r| r.len() == s.rows[0].len())));
+    }
 
-        // Green patch: local +Y must map to n_w, and visual centre must land on center + n_w * offset.
-        let patch = &GREEN_PATCHES[3]; // ivy_f with non-zero center_u/center_v
-        let (orig, yaw, pitch, roll) = orient_piece(patch, center, u_w, v_w, n_w, 1.0, 0.05, 0.0);
-        let m = rotation(yaw, pitch, roll, 1.0);
-        // Up column m[1] must equal n_w.
-        assert!((m[1][0] - n_w[0]).abs() < 1e-3 && (m[1][1] - n_w[1]).abs() < 1e-3 && (m[1][2] - n_w[2]).abs() < 1e-3);
-        let vis = [
-            orig[0] + m[0][0] * patch.center_u + m[2][0] * patch.center_v,
-            orig[1] + m[0][1] * patch.center_u + m[2][1] * patch.center_v,
-            orig[2] + m[0][2] * patch.center_u + m[2][2] * patch.center_v,
-        ];
-        assert!((vis[0] - 10.0).abs() < 1e-3 && (vis[1] - 3.0).abs() < 1e-3 && (vis[2] - 4.05).abs() < 1e-3);
-
-        // Dry vine: local +Y stays vertical (0, 1, 0), local +Z maps to n_w (or -n_w when flipped).
-        for vine in [DRY_VINES[0], *DRY_VINES.last().unwrap()] {
-            let (orig, yaw, pitch, roll) = orient_piece(&vine, center, u_w, v_w, n_w, 1.0, 0.05, 0.0);
+    #[test]
+    fn leaves_face_away_from_the_wall_and_shoots_go_up() {
+        let n = [0.0, 0.0, 1.0];
+        let (u, v) = plane_axes(n, false);
+        for angle in [0.0f32, 0.3, -1.2] {
+            let (yaw, pitch, roll) = orient_piece("m", u, v, n, angle);
             let m = rotation(yaw, pitch, roll, 1.0);
-            assert!((m[1][1] - 1.0).abs() < 1e-3, "dry vine must stand vertically");
-            let expected_z = if vine.flip { -1.0 } else { 1.0 };
-            assert!((m[2][2] - expected_z).abs() < 1e-3);
-            let vis = [
-                orig[0] + m[0][0] * vine.center_u + m[1][0] * vine.center_v,
-                orig[1] + m[0][1] * vine.center_u + m[1][1] * vine.center_v,
-                orig[2] + m[0][2] * vine.center_u + m[1][2] * vine.center_v,
-            ];
-            assert!((vis[0] - 10.0).abs() < 1e-3 && (vis[1] - 3.0).abs() < 1e-3 && (vis[2] - 4.05).abs() < 1e-3);
+            // The leaves of a patch bulge to -Y, so +Y goes into the wall.
+            assert!(dot(m[1], n) < -0.999, "{m:?}");
+            assert!((m[2][1] - angle.cos()).abs() < 1e-3, "{m:?}");
+        }
+        for (name, faces) in [("dry_c", 1.0), ("dry_j", -1.0)] {
+            let (yaw, pitch, roll) = orient_piece(name, u, v, n, 0.0);
+            let m = rotation(yaw, pitch, roll, 1.0);
+            assert!(m[1][1] > 0.999 && (m[2][2] - faces).abs() < 1e-3, "{name} {m:?}");
         }
     }
 
     #[test]
-    fn place_on_building_is_deterministic_and_respects_options() {
-        let w = World::new(crate::world::WorldMeta::new("IvyTest", 64, 4.0), 10.0);
-        let neighbours = Neighbours { boxes: Vec::new(), grid: HashMap::new() };
-        let facets = extract_facets(&box_building_surfaces());
-        let o = Obj {
-            model: 0,
-            x: 100.0,
-            z: 100.0,
-            elevation: 0.0,
-            yaw: 35.0,
-            pitch: 0.0,
-            roll: 0.0,
-            scale: 1.0,
-            flags: 0,
-        };
-        let g = IvyGen { building_chance: 1.0, coverage: 1.2, roofs: true, seed: 42, ..Default::default() };
-        let a = place_on_building(&w, &neighbours, &g, 7, &o, &facets);
-        let b = place_on_building(&w, &neighbours, &g, 7, &o, &facets);
-        assert!(!a.is_empty(), "should place ivy on exterior walls and roof");
-        assert_eq!(a.len(), b.len());
-        for (x, y) in a.iter().zip(&b) {
-            assert_eq!(x.model, y.model);
-            assert!((x.x - y.x).abs() < 1e-6 && (x.y - y.y).abs() < 1e-6 && (x.z - y.z).abs() < 1e-6);
+    fn ivy_is_the_same_each_time_and_keeps_off_the_window() {
+        let g = IvyGen { coverage: 2.0, ground_bias: 0.0, ..Default::default() };
+        let (a, b) = (grown(&g), grown(&g));
+        assert!(a.iter().map(Vec::len).sum::<usize>() > 100);
+        for (a, b) in a.iter().flatten().zip(b.iter().flatten()) {
+            assert!(a.model == b.model && a.x == b.x && a.y == b.y && a.z == b.z && a.yaw == b.yaw);
         }
-        // Every placed model must be a vanilla plants_bliss ivy model.
-        for p in &a {
-            assert!(p.model.starts_with(r"dz\plants_bliss\building\ivy_"), "unexpected model {}", p.model);
+        for p in a.iter().flatten() {
+            for q in leaves(p) {
+                let (x, y, z) = (q[0] - 100.0, q[1] - 10.0, q[2] - 100.0);
+                assert!(!(z > 3.9 && x.abs() < 1.4 && y > 1.6 && y < 3.4), "{} covers the window at {x} {y}", p.model);
+            }
         }
+    }
+
+    #[test]
+    fn ivy_grows_from_the_ground_up() {
+        for g in [
+            IvyGen { coverage: 1.2, ground_bias: 0.0, ..Default::default() },
+            IvyGen { coverage: 1.2, ground_bias: 0.0, dry_vines: false, ..Default::default() },
+            IvyGen { coverage: 1.2, ground_bias: 0.0, walls_ivy: false, ..Default::default() },
+        ] {
+            let mut highest = 0.0f32;
+            for all in grown(&g) {
+                let pieces: Vec<Vec<[f32; 3]>> = all.iter().map(leaves).collect();
+                highest = pieces.iter().flatten().fold(highest, |h, q| h.max(q[1] - 10.0));
+                // Start with the pieces that reach the ground and follow those that touch.
+                let mut held: Vec<bool> = pieces.iter().map(|p| p.iter().any(|q| q[1] < 10.3)).collect();
+                loop {
+                    let next: Vec<usize> = (0..pieces.len())
+                        .filter(|&i| !held[i])
+                        .filter(|&i| {
+                            (0..pieces.len()).filter(|&j| held[j]).any(|j| {
+                                pieces[i].iter().any(|a| pieces[j].iter().any(|b| dot(sub(*a, *b), sub(*a, *b)) < 0.5 * 0.5))
+                            })
+                        })
+                        .collect();
+                    if next.is_empty() {
+                        break;
+                    }
+                    next.iter().for_each(|&i| held[i] = true);
+                }
+                for (i, p) in all.iter().enumerate() {
+                    assert!(held[i], "{} at height {:.1} hangs in the air", p.model, p.y - 10.0);
+                }
+            }
+            assert!(highest > 4.5, "plants climb the wall: {highest}");
+        }
+    }
+
+    #[test]
+    fn ivy_thins_out_towards_the_top() {
+        let g = IvyGen { coverage: 1.0, dry_vines: false, ..Default::default() };
+        let heights: Vec<f32> = grown(&g).iter().flatten().flat_map(leaves).map(|q| q[1] - 10.0).collect();
+        let share = |lo: f32, hi: f32| heights.iter().filter(|h| (lo..hi).contains(*h)).count();
+        assert!(share(0.0, 2.0) > share(2.0, 4.0) && share(2.0, 4.0) > share(4.0, 6.0), "{} {} {}", share(0.0, 2.0), share(2.0, 4.0), share(4.0, 6.0));
+    }
+
+    #[test]
+    fn ivy_on_a_roof_comes_over_its_edge() {
+        let g = IvyGen { coverage: 1.5, ground_bias: 0.0, roofs: true, ..Default::default() };
+        let mut on_roof = 0;
+        for all in grown(&g) {
+            for p in all.iter().filter(|p| rotation(p.yaw, p.pitch, p.roll, 1.0)[1][1] < -0.9) {
+                on_roof += 1;
+                let edge = leaves(p).iter().map(|q| (5.0 - (q[0] - 100.0).abs()).min(4.0 - (q[2] - 100.0).abs())).fold(f32::MAX, f32::min);
+                assert!(edge < 3.0, "a patch lies {edge} m from the edge");
+            }
+        }
+        assert!(on_roof > 0);
+        // Without ivy on the walls none reaches the roof.
+        assert!(grown(&IvyGen { walls_ivy: false, dry_vines: false, ..g }).iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn a_wall_over_the_ground_takes_no_ivy() {
+        let mut s = Surfaces::default();
+        s.fixed.extend(quad([-6.0, 3.0, 4.0], [6.0, 3.0, 4.0], [6.0, 9.0, 4.0], [-6.0, 9.0, 4.0]));
+        let none = Neighbours { boxes: Vec::new(), grid: HashMap::new() };
+        let g = IvyGen { coverage: 2.0, ..Default::default() };
+        assert!(place_on_building(&flat_world(), &none, &g, 1, &building(), &extract_facets(&s)).is_empty());
     }
 
     #[test]
@@ -1411,29 +1595,5 @@ mod tests {
         // A point 0.45 m past building 1's shared party wall (+X by 8.45 m) MUST be blocked by building 2.
         let party_probe = add(b1, mul(axes[0], 8.45));
         assert!(obb2.contains(party_probe), "shared party wall between adjoining buildings must be blocked");
-    }
-
-    #[test]
-    fn wall_ivy_grows_from_ground_without_floating_patches() {
-        // A 12 m wide, 12 m tall exterior wall on flat ground at y = 10.
-        let mut s = Surfaces::default();
-        s.fixed.extend(quad([-6.0, 0.0, 4.0], [6.0, 0.0, 4.0], [6.0, 12.0, 4.0], [-6.0, 12.0, 4.0]));
-        let facets = extract_facets(&s);
-        let w = World::new(crate::world::WorldMeta::new("ClimbTest", 64, 4.0), 10.0);
-        let neighbours = Neighbours { boxes: Vec::new(), grid: HashMap::new() };
-        let o = Obj { model: 0, x: 100.0, z: 100.0, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, flags: 0 };
-        let g = IvyGen { building_chance: 1.0, coverage: 1.2, ground_bias: 0.2, roofs: false, seed: 7, ..Default::default() };
-        let placed = place_on_building(&w, &neighbours, &g, 1, &o, &facets);
-        assert!(!placed.is_empty(), "should grow climbing ivy on the wall");
-        // Every piece placed above y = 13.5 m (3.5 m above ground) must have another piece below it
-        // within 3.5 m horizontally and 4.5 m vertically (forming a continuous stem from the ground).
-        for (idx, p) in placed.iter().enumerate() {
-            if p.y > 13.5 {
-                let supported = placed.iter().enumerate().any(|(j, q)| {
-                    j != idx && q.y < p.y - 0.1 && (p.y - q.y) < 4.5 && (p.x - q.x).abs() < 3.5
-                });
-                assert!(supported, "ivy piece at y={:.2} is floating without a stem below it", p.y);
-            }
-        }
     }
 }

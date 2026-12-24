@@ -1718,7 +1718,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Texture repeat m"), &mut g.repeat, 0.25..=100.0);
         }
         GeneratorKind::Ivy(g) => {
-            ui.weak(t("Places vanilla ivy and climbing vines from the game onto the exterior walls and roofs of buildings already on the map, avoiding windows and doors. Works on the whole map or inside shapes, using only game models."));
+            ui.weak(t("Grows vanilla ivy and climbing vines from the game on buildings already on the map. Plants take root where a wall meets the ground and climb up it, leaving windows and doors free. Works on the whole map or inside shapes, using only game models."));
             group(ui, "ivy_groups", t("Put ivy on"), true, |ui| {
                 ui.checkbox(&mut g.buildings, t("Buildings"));
                 ui.checkbox(&mut g.props, t("Other structures and props"));
@@ -1730,7 +1730,8 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             group(ui, "ivy_kinds", t("What to place"), true, |ui| {
                 ui.checkbox(&mut g.walls_ivy, t("Green ivy on walls"));
                 ui.checkbox(&mut g.dry_vines, t("Dry climbing vines"));
-                ui.checkbox(&mut g.roofs, t("Ivy on roofs"));
+                ui.add_enabled(g.walls_ivy, egui::Checkbox::new(&mut g.roofs, t("Ivy on roofs")));
+                ui.weak(t("Where ivy on a wall reaches the eaves, it goes on over the edge of the roof."));
             });
             number(ui, t("Buildings covered"), &mut g.building_chance, 0.0..=1.0);
             number(ui, t("Ivy density"), &mut g.coverage, 0.1..=2.5);
