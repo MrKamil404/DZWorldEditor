@@ -2774,7 +2774,9 @@ fn select_objects(app: &mut App, id: u64) {
 fn save_as_preset(app: &mut App, id: u64) {
     let Some(g) = app.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).cloned() else { return };
     let new = new_id();
-    app.library.generators.push(GeneratorPreset { id: new, name: g.name, folder: String::new(), kind: g.kind });
+    let mut kind = g.kind;
+    if let GeneratorKind::Biomes(b) = &mut kind { b.leave_map(); }
+    app.library.generators.push(GeneratorPreset { id: new, name: g.name, folder: String::new(), kind });
     app.lib_dirty = true;
     app.info(t("Saved in the generator library"));
 }
@@ -2999,7 +3001,7 @@ fn add_kind(app: &mut App, kind: GeneratorKind, name: String, drop: Option<Dropp
     app.selected_generator = Some(id);
     app.selected_modifier = None;
     // A new biome generator first shows what it would lay out.
-    app.biomes.show = true;
+    (app.biomes.show, app.biomes.show_water) = (true, true);
     if run { run_generator(app, id); }
 }
 

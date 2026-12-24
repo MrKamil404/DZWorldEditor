@@ -1763,6 +1763,20 @@ impl World {
         World { mask: self.mask.clone(), ..self.lite_land() }
     }
 
+    /// The terrain as it is without these modifiers: what a generator that digs lays its work out
+    /// on when it runs again, so that its own earlier ponds and river beds do not lead it.
+    pub fn height_without(&self, ids: &[u64]) -> Heightmap {
+        if !self.modifiers.iter().any(|m| m.enabled && ids.contains(&m.id)) {
+            return self.height.clone();
+        }
+        let mut h = self.base.clone();
+        let area = h.full_rect();
+        let left: Vec<TerrainModifier> = self.modifiers.iter().filter(|m| !ids.contains(&m.id)).cloned().collect();
+        apply_all_modifiers(&mut h, &self.base, &left, area);
+        crate::road_net::bed::apply(&mut h, &self.road_beds, area);
+        h
+    }
+
     /// Like [`World::lite`], without the mask too: for what only looks at the land.
     pub fn lite_land(&self) -> World {
         let mut objects = ObjectStore::default();

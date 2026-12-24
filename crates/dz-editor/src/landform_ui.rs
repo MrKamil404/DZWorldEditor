@@ -2,7 +2,7 @@
 //! preview of the valleys, and running it. The work itself is in [`dz_core::landform`].
 use super::*;
 use dz_core::climate::Climate;
-use dz_core::landform::{self, Guides, Inputs, LandformGen, SmoothWhere, Step, StepKind};
+use dz_core::landform::{self, Guides, Inputs, LandformGen, ReliefSource, SmoothWhere, Step, StepKind};
 use dz_core::terrain::Heightmap;
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -24,17 +24,29 @@ pub struct Landform {
     /// What the preview was made from, and when that was last looked at.
     key: u64,
     looked: Option<Instant>,
-    waiting: Option<(Receiver<Option<egui::ColorImage>>, dz_core::Job)>,
+    waiting: Option<(Receiver<Option<Preview>>, dz_core::Job)>,
     /// The preview of the generator with this id.
     picture: Option<(u64, egui::TextureHandle)>,
+    /// The biomes on the land of that preview, to lay over the map: the generator, a number that
+    /// changes with it, and the picture from the south edge up.
+    pub biomes: Option<(u64, u64, Vec<u8>)>,
     /// The uplift map of the chosen generator is painted with the mouse.
     pub painting: bool,
     pub brush: UpliftBrush,
     /// The generators as they were when the stroke being painted began, to undo it.
     stroke: Option<Vec<GeneratorInstance>>,
     /// What the uplift map over the terrain was drawn from; 0 for none.
-    overlay: u64,
+    pub overlay: u64,
 }
+
+/// What the background work of the preview gives back.
+struct Preview {
+    image: egui::ColorImage,
+    biomes: Option<Vec<u8>>,
+}
+
+/// Pixels a side of [`Landform::biomes`].
+pub const BIOMES_SIDE: usize = 512;
 
 /// The brush of the uplift map.
 #[derive(Clone, Debug, PartialEq)]
@@ -110,13 +122,30 @@ pub(super) fn run(app: &mut App, id: u64) {
     let label = inst.name.clone();
     let biomes: Vec<u64> = w.generators.iter().filter(|b| matches!(b.kind, GeneratorKind::Biomes(_))).map(|b| b.id).collect();
     let input = start_terrain(app, id, false).unwrap_or_else(|| Arc::new(w.base.clone()));
+    // The biomes that shape the land, with the project they are laid out in.
+    let by_biome = ReliefSource::of(w, &g).map(|s| (s, w.lite_land()));
+    let source = g.biomes_source(w).map(|s| s.id);
     app.spawn(label.clone(), move |job| {
-        let inp = Inputs { sea, area: area.as_ref(), guides: &guides, climate: &g.climate };
+        let shaped = by_biome.map(|(s, land)| s.work_out(land, &input, job)).transpose()?;
+        let (relief, regions) = shaped.map_or((None, None), |(r, m)| (Some(r), Some(m)));
+        let inp = Inputs { sea, area: area.as_ref(), guides: &guides, climate: &g.climate, relief: relief.as_ref() };
         let out = landform::run(&input, &g, &inp, job)?;
         job.check()?;
         let (made, made_sample) = (fingerprint(&out.data), sample_fingerprint(&out.data));
         Ok(Box::new(move |a: &mut App| {
+            if let Some(d) = &mut a.doc { d.history.begin_group(); }
             a.apply_heights(&label, out.data);
+            // The biomes keep the regions their land was made for, or forget older ones.
+            if let Some(d) = &mut a.doc {
+                let before = d.world.generators.clone();
+                if let Some(GeneratorKind::Biomes(b)) = source.and_then(|s| d.world.generators.iter_mut().find(|g| g.id == s)).map(|g| &mut g.kind) {
+                    if b.regions != regions {
+                        b.regions = regions;
+                        d.history.push(label.clone(), Change::Generators(before));
+                    }
+                }
+                d.history.end_group(label.clone());
+            }
             a.landform.inputs.insert(id, Started { made, made_sample, input });
             // The streams, forests and surfaces of the biomes follow the new valleys.
             if g.rerun_biomes {
@@ -196,13 +225,18 @@ fn keep_overlay(app: &mut App) {
 
 /// Commands of `DZWE_AUTO` for the generator chosen: `paint on|off`, `dab <x> <z> [radius]
 /// [value]` paints the uplift map at a place of the map, `coast <x z>...` an island, `coastline <x z>...` a coast line, `preset
-/// <name>`.
+/// <name>`, `select` the first one on the map, `run` the chosen one.
 pub fn script(app: &mut App, arg: &str) {
     let mut words = arg.split_whitespace();
     let cmd = words.next().unwrap_or("");
     let nums: Vec<f32> = words.clone().filter_map(|v| v.parse().ok()).collect();
+    if cmd == "select" {
+        app.selected_generator = app.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| matches!(g.kind, GeneratorKind::Landform(_)))).map(|g| g.id);
+        return;
+    }
     let Some(id) = app.selected_generator else { return };
     match cmd {
+        "run" => run(app, id),
         "paint" => {
             app.landform.painting = words.next() != Some("off");
             app.mode = Mode::Generate;
@@ -270,9 +304,10 @@ pub fn keep(app: &mut App) {
     });
     if let Some(made) = ready {
         app.landform.waiting = None;
-        if let (Some(image), Some(id)) = (made, app.selected_generator) {
-            let tex = app.ctx.load_texture("landform_preview", image, egui::TextureOptions::LINEAR);
+        if let (Some(made), Some(id)) = (made, app.selected_generator) {
+            let tex = app.ctx.load_texture("landform_preview", made.image, egui::TextureOptions::LINEAR);
             app.landform.picture = Some((id, tex));
+            app.landform.biomes = made.biomes.map(|b| (id, app.landform.key, b));
         }
     }
     let chosen = app.selected_generator.filter(|_| app.mode != Mode::Mission);
@@ -303,11 +338,13 @@ pub fn keep(app: &mut App) {
     // The terrain the next run would start from.
     let start = start_terrain(app, inst.id, true);
     let ground = start.as_deref().unwrap_or(&w.base);
+    let by_biome = ReliefSource::of(w, &g);
     let key = {
         use std::hash::{Hash, Hasher};
         let mut s = std::collections::hash_map::DefaultHasher::new();
         (inst.id, serde_json::to_string(&g).unwrap_or_default(), serde_json::to_string(&inst.target).unwrap_or_default()).hash(&mut s);
         sample_fingerprint(&ground.data).hash(&mut s);
+        by_biome.as_ref().map(|b| b.fingerprint()).hash(&mut s);
         w.meta.sea_level.to_bits().hash(&mut s);
         let used = g.layers_used();
         for l in w.shape_layers.iter().filter(|l| used.contains(&l.name.as_str()) || matches!(&inst.target, GenTarget::Layer(n) | GenTarget::Shape { layer: n, .. } if *n == l.name)) {
@@ -320,19 +357,30 @@ pub fn keep(app: &mut App) {
     let guides = Guides::of(w, &g);
     let sea = w.meta.sea_level;
     let small = dz_core::analysis::downsample(ground, PREVIEW_SIDE);
+    let by_biome = by_biome.map(|s| (s, w.lite_land(), ground.clone()));
     if let Some((_, job)) = app.landform.waiting.take() { job.cancel(); }
     let job = dz_core::Job::default();
     let (tx, rx) = std::sync::mpsc::channel();
     let (ctx, j) = (app.ctx.clone(), job.clone());
     std::thread::spawn(move || {
         let picture = App::bg_pool().install(|| {
-            let inp = Inputs { sea, area: area.as_ref(), guides: &guides, climate: &g.climate };
+            let source = by_biome.as_ref().map(|(s, land, _)| (s, land));
+            let shaped = by_biome.as_ref().and_then(|(s, land, ground)| s.work_out(land.lite_land(), ground, &j).ok());
+            let inp = Inputs { sea, area: area.as_ref(), guides: &guides, climate: &g.climate, relief: shaped.as_ref().map(|r| &r.0) };
             let sim = landform::simulate(&small, &g, &inp, PREVIEW_SIDE, &j).ok()?;
             // The steps at full resolution too, on the small grid.
             let out = landform::finish(&small, &sim, &g, &inp, &j).ok()?;
-            let rgba = landform::picture(&out, sea, PICTURE);
+            // The biomes on the land they will have, as the Biomes generator makes them after it.
+            let laid = source.zip(shaped.as_ref()).and_then(|((s, land), (_, regions))| Some((s, s.laid_out(land.lite_land(), &out, regions.clone(), &j).ok()?)));
+            let colour = |x: f32, z: f32| laid.as_ref().and_then(|(s, m)| Some(s.biomes.biomes.get(m.at(x, z)?)?.biome.color));
+            let rgba = landform::picture_of(&out, sea, PICTURE, &colour);
+            let size = by_biome.as_ref().map_or(0.0, |b| b.1.meta.size_m());
+            let biomes = laid.is_some().then(|| (0..BIOMES_SIDE * BIOMES_SIDE).flat_map(|i| {
+                let (x, z) = (((i % BIOMES_SIDE) as f32 + 0.5) / BIOMES_SIDE as f32 * size, ((i / BIOMES_SIDE) as f32 + 0.5) / BIOMES_SIDE as f32 * size);
+                colour(x, z).filter(|_| out.sample(x, z) >= sea).map_or([0; 4], |c| [c[0], c[1], c[2], 255])
+            }).collect());
             let side = ((rgba.len() / 4) as f64).sqrt() as usize;
-            (side * side * 4 == rgba.len()).then(|| egui::ColorImage::from_rgba_unmultiplied([side, side], &rgba))
+            (side * side * 4 == rgba.len()).then(|| Preview { image: egui::ColorImage::from_rgba_unmultiplied([side, side], &rgba), biomes })
         });
         let _ = tx.send(picture);
         ctx.request_repaint();
@@ -352,10 +400,16 @@ pub struct PanelContext {
     biomes: Vec<(u64, String)>,
     /// The preset that suits the biomes of the generator it follows, or of the first one.
     suits: Option<&'static str>,
+    /// The name of the Biomes generator that shapes the land, and the size of its regions.
+    shaped_by: Option<(String, f32)>,
     /// Set on the map, so it has a preview.
     placed: bool,
     picture: Option<egui::TextureId>,
     busy: bool,
+    /// The biomes are shown on the map, by this generator and by the Biomes generator alike.
+    show: bool,
+    /// The colours and names of the biomes that shape the land.
+    legend: Vec<([u8; 3], String)>,
     /// The Biomes generator it follows and its climate, edited here for both.
     linked: Option<(u64, Climate)>,
     painting: bool,
@@ -366,6 +420,7 @@ pub struct PanelContext {
 }
 
 enum Act {
+    ShowBiomes(bool),
     /// The climate of the Biomes generator with this id.
     Climate(u64, Climate),
     Painting(bool),
@@ -379,16 +434,20 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
     let GeneratorKind::Landform(g) = kind else { return None };
     let w = app.doc.as_ref().map(|d| &d.world);
     let linked = w.filter(|_| id.is_some()).and_then(|w| g.climate_source(w)).and_then(|s| if let GeneratorKind::Biomes(b) = &s.kind { Some((s.id, b.climate.clone())) } else { None });
-    let followed = w.filter(|_| id.is_some()).and_then(|w| g.climate_source(w).or_else(|| w.generators.iter().find(|g| matches!(g.kind, GeneratorKind::Biomes(_)))));
+    let followed = w.filter(|_| id.is_some()).and_then(|w| g.biomes_source(w));
+    let shaped_by = followed.and_then(|s| if let GeneratorKind::Biomes(b) = &s.kind { Some((s.name.clone(), b.region_m)) } else { None });
     let suits = followed.and_then(|s| if let GeneratorKind::Biomes(b) = &s.kind { landform::preset_for(b) } else { None });
     Some(PanelContext {
         id,
         suits,
+        shaped_by,
         shape_layers: w.map(|w| w.shape_layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default(),
         biomes: w.filter(|_| id.is_some()).map(|w| w.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Biomes(_))).map(|g| (g.id, g.name.clone())).collect()).unwrap_or_default(),
         placed: id.is_some(),
         picture: app.landform.picture.as_ref().filter(|p| Some(p.0) == id).map(|p| p.1.id()),
         busy: app.landform.waiting.is_some(),
+        show: app.biomes.show,
+        legend: followed.and_then(|s| if let GeneratorKind::Biomes(b) = &s.kind { Some(b.active().map(|(_, e)| (e.biome.color, super::biomes_ui::name_of(&e.biome))).collect()) } else { None }).unwrap_or_default(),
         linked,
         painting: app.landform.painting && app.mode == Mode::Generate,
         brush: app.landform.brush.clone(),
@@ -409,6 +468,7 @@ pub(super) fn apply(app: &mut App, cx: &KindContext) {
                     b.climate = c;
                 }
             }
+            Act::ShowBiomes(on) => app.biomes.show = on,
             Act::Painting(on) => {
                 app.landform.painting = on;
                 if on {
@@ -468,6 +528,19 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
         if p.busy {
             ui.horizontal(|ui| { ui.add(egui::Spinner::new()); ui.weak(t("Working out the preview...")); });
         }
+        if g.by_biome && p.shaped_by.is_some() {
+            ui.horizontal_wrapped(|ui| {
+                for (c, name) in &p.legend {
+                    let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
+                    ui.painter().rect_filled(r, 2.0, egui::Color32::from_rgb(c[0], c[1], c[2]));
+                    ui.label(name);
+                }
+            });
+            let mut show = p.show;
+            if ui.checkbox(&mut show, t("Show the biomes on the map")).on_hover_text(t("Colours the map with the biomes as they will lie on the new terrain, before anything is made. The Biomes generator uses the same regions.")).changed() {
+                p.acts.borrow_mut().push(Act::ShowBiomes(show));
+            }
+        }
     }
     row(ui, &t("Preset"), |ui| {
         egui::ComboBox::from_id_salt("lf_preset").selected_text(t("Choose...")).show_ui(ui, |ui| {
@@ -481,6 +554,20 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
             ui.weak(tf("Suits the biomes of the map: {0}", &[&t(name)]));
             if ui.small_button(t("Use it")).on_hover_text(t("Takes the steps of a preset. The seed, the shapes and the climate stay.")).clicked() { g.take_preset(name); }
         });
+    }
+    ui.add_enabled_ui(!p.placed || p.shaped_by.is_some(), |ui| {
+        ui.checkbox(&mut g.by_biome, t("Shape the land by biome")).on_hover_text(t("Each biome of the Biomes generator takes as much of the steps as suits its land: high and sharp in the Alps, flat in a swamp, dunes in a desert. The rivers run on from one to the next. Change it in Edit the biome > Shape of the land."));
+        if g.by_biome {
+            hinted(ui, t("Width of the change m"), &mut g.relief_blend_m, 100.0..=5000.0, t("Over how many metres the land of one biome turns into that of the next: the width of the foothills. It is never more than about half the size of the regions."));
+        }
+    });
+    match &p.shaped_by {
+        None if p.placed => { ui.weak(t("Put a Biomes generator on the map to shape the land by biome.")); }
+        Some((name, region)) if g.by_biome => {
+            ui.weak(tf("The biomes come from {0}. Regions of 2500 m and more give the mountains room.", &[name]));
+            if g.relief_blend_m > region * 0.6 { ui.weak(tf("The regions are {0} m wide, so the change takes {1} m.", &[&format!("{region:.0}"), &format!("{:.0}", region * 0.6)])); }
+        }
+        _ => {}
     }
     row(ui, &t("Seed"), |ui| {
         ui.add(egui::DragValue::new(&mut g.seed));

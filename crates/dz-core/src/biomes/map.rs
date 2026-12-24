@@ -8,6 +8,7 @@ use crate::world::World;
 use crate::Job;
 use anyhow::{bail, Result};
 use rayon::prelude::*;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// No biome: outside the shapes the generator is put on.
 const NONE: u8 = u8::MAX;
@@ -45,6 +46,74 @@ pub fn set_shape_biome(s: &mut MapShape, name: Option<&str>) {
     }
 }
 
+/// The regions of the biomes as they were when the Realistic terrain generator shaped the land
+/// for them.
+///
+/// Biomes are laid out by the climate, and the climate follows the heights. Without this the
+/// new mountains would move the regions, and end up under another biome than the one they were
+/// made for. The biomes are known by their names, as their places in the list can change.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RegionMap {
+    /// What the regions depend on, see [`RegionMap::key_of`].
+    pub key: u64,
+    pub names: Vec<String>,
+    #[serde(serialize_with = "ids_to_text", deserialize_with = "ids_from_text")]
+    ids: (usize, Vec<u8>),
+}
+
+fn ids_to_text<S: Serializer>(v: &(usize, Vec<u8>), s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&crate::landform::paint::to_text(v.0, &v.1))
+}
+
+fn ids_from_text<'de, D: Deserializer<'de>>(d: D) -> Result<(usize, Vec<u8>), D::Error> {
+    let s = String::deserialize(d)?;
+    crate::landform::paint::from_text(&s).ok_or_else(|| serde::de::Error::custom("not a map of regions"))
+}
+
+impl RegionMap {
+    /// Cells a side at most.
+    const SIDE: usize = 512;
+
+    /// A number that changes with all that the regions depend on besides the terrain: the
+    /// biomes switched on with their shares and climates, the climate, the size and seed of the
+    /// regions, and the size of the map. Polygons with a biome of their own always win, so they
+    /// are not in it.
+    pub fn key_of(g: &BiomeGen, size: f32) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut add = |b: &[u8]| b.iter().for_each(|b| h = (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3));
+        for (_, e) in g.active() {
+            add(e.biome.name.as_bytes());
+            for v in [e.share, e.biome.temperature[0], e.biome.temperature[1], e.biome.moisture[0], e.biome.moisture[1]] {
+                add(&v.to_bits().to_le_bytes());
+            }
+        }
+        let c = &g.climate;
+        for v in [c.temperature, c.drop_per_100m, c.north_south, c.cold_side, c.moisture, c.water, c.valleys, c.wind_from, c.rain_shadow, g.region_m, g.min_region_ha, size] {
+            add(&v.to_bits().to_le_bytes());
+        }
+        add(&g.seed.to_le_bytes());
+        add(&[g.keep_shares as u8]);
+        h
+    }
+
+    /// Whether it still fits the settings of `g` on a map of `size` metres.
+    pub fn fits(&self, g: &BiomeGen, size: f32) -> bool {
+        self.key == Self::key_of(g, size)
+    }
+
+    /// The regions on a grid of `side` cells, as places in the list of `g`; `None` when a biome
+    /// of theirs is gone.
+    fn on_grid(&self, g: &BiomeGen, side: usize) -> Option<Vec<u8>> {
+        let place: Option<Vec<u8>> = self.names.iter().map(|n| g.active().find(|(_, e)| e.biome.name == *n).map(|(i, _)| i as u8)).collect();
+        let place = place?;
+        let (own, ids) = &self.ids;
+        if ids.iter().any(|v| *v as usize >= place.len()) {
+            return None;
+        }
+        Some((0..side * side).map(|i| place[ids[(i / side * own / side) * own + i % side * own / side] as usize]).collect())
+    }
+}
+
 /// The biome of every place of a map: a number into the biomes of the generator.
 pub struct BiomeMap {
     /// Cells a side of the grid over the whole map, row 0 on the south edge, and metres a cell.
@@ -62,6 +131,8 @@ pub struct BiomeMap {
     pub shares: Vec<f32>,
     /// Cells with a biome the user gave a shape.
     hand: Vec<bool>,
+    /// The regions before the shapes with a biome of their own, to keep them.
+    regions: Vec<u8>,
     /// Patches given to the biome round them ([`BiomeMap::give_away`]).
     given: Option<Given>,
 }
@@ -105,9 +176,22 @@ fn climate(w: &World, g: &BiomeGen, marks: &Landmarks, side: usize, cell: f32) -
     // Wet slopes facing the wind and dry land behind the ranges, when the climate shares out
     // the rain.
     let rain = crate::climate::relative_rain(&ground, sea, c).map(|r| spread(Heightmap { data: r, cols: side, rows: side, cell }, round));
+    // On flat ground water has nowhere to gather: it would run straight to the four edges of the
+    // map and the biomes would part along its diagonals. There valleys count for nothing,
+    // nor on an even slope such as a straight coast: hills differ from the ground round them
+    // both ways.
+    let hilly: Vec<f32> = if c.valleys > 0.0 {
+        let r = ((g.region_m * 0.15 / cell).round() as usize).max(1);
+        let along = analysis::blur_rows(&ground.data, side, r);
+        let across = analysis::transpose(&analysis::blur_rows(&analysis::transpose(&ground.data, side, side), side, r), side, side);
+        let off: Vec<f32> = ground.data.iter().zip(along.iter().zip(&across)).map(|(h, (a, b))| (h - a).abs().min((h - b).abs())).collect();
+        analysis::box_blur(&off, side, side, r).into_iter().map(|v| { let t = ((v - 0.2) / 1.8).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }).collect()
+    } else {
+        Vec::new()
+    };
     let height = spread(ground, round);
     let wet = if c.valleys > 0.0 { spread(grid(&|x, z| maps.wetness_at(x, z)), round) } else { Vec::new() };
-    let middle = if wet.is_empty() { 0.0 } else { wet.iter().sum::<f32>() / wet.len() as f32 };
+    let middle = if wet.is_empty() { 0.0 } else { wet.iter().zip(&hilly).map(|(v, h)| v * h).sum::<f32>() / hilly.iter().sum::<f32>().max(1e-3) };
     let noise = Perlin::new(g.seed as u64 ^ 0xb10e);
     let (s, co) = c.cold_side.to_radians().sin_cos();
     let region = g.region_m.max(100.0);
@@ -121,7 +205,7 @@ fn climate(w: &World, g: &BiomeGen, marks: &Landmarks, side: usize, cell: f32) -
             m += c.water * 0.45 * (-maps.water_dist_at(x, z) / 260.0).exp();
         }
         if !wet.is_empty() {
-            m += c.valleys * (wet[i] - middle) * 1.6;
+            m += c.valleys * (wet[i] - middle) * hilly[i] * 1.6;
         }
         if let Some(rain) = &rain {
             m += (rain[i] - 1.0).clamp(-1.0, 1.5) * 0.35;
@@ -175,8 +259,15 @@ impl BiomeMap {
         if auto.is_empty() {
             auto = active.clone();
         }
+        let kept = g.regions.as_ref().filter(|r| r.fits(g, size)).and_then(|r| r.on_grid(g, side));
+        let mut regions = Vec::new();
         let mut ids = if auto.len() == 1 {
             vec![auto[0] as u8; side * side]
+        } else if let Some(kept) = kept {
+            regions = kept.clone();
+            let mut ids = follow_the_land(w, g, kept, side, cell);
+            drop_small(&mut ids, side, (g.min_region_ha * 10_000.0 / (cell * cell)) as usize);
+            ids
         } else {
             let field = Self::field(w, g, marks, &auto, side, cell);
             job.check()?;
@@ -188,6 +279,9 @@ impl BiomeMap {
             drop_small(&mut ids, side, (g.min_region_ha * 10_000.0 / (cell * cell)) as usize);
             ids
         };
+        if regions.is_empty() {
+            regions = ids.clone();
+        }
         for (id, hand) in ids.iter_mut().zip(&by_hand) {
             if *hand != NONE {
                 *id = *hand;
@@ -216,7 +310,22 @@ impl BiomeMap {
         let reach = border * 0.75 + ragged * 1.5 + cell * 3.0;
         let calm = if edge.iter().any(|e| *e) { analysis::distance_field(&edge, side, side, cell).into_iter().map(|d| d > reach).collect() } else { vec![true; side * side] };
         let hand = by_hand.iter().map(|b| *b != NONE).collect();
-        Ok(Self { side, cell, ids, calm, area, noise: Perlin::new(g.seed as u64 ^ 0xb0d3), border, ragged, patches, shares, hand, given: None })
+        Ok(Self { side, cell, ids, calm, area, noise: Perlin::new(g.seed as u64 ^ 0xb0d3), border, ragged, patches, shares, hand, regions, given: None })
+    }
+
+    /// The regions, to keep them in the generator once the land has been shaped for them.
+    pub fn keep_regions(&self, g: &BiomeGen, size: f32) -> RegionMap {
+        let names: Vec<String> = g.active().map(|(_, e)| e.biome.name.clone()).collect();
+        let mut number = [0u8; 256];
+        for (k, (i, _)) in g.active().enumerate() {
+            number[i] = k as u8;
+        }
+        let own = self.side.min(RegionMap::SIDE).max(16);
+        let ids = (0..own * own).map(|i| {
+            let at = |v: usize| ((v * 2 + 1) * self.side / (own * 2)).min(self.side - 1);
+            number[self.regions[at(i / own) * self.side + at(i % own)] as usize]
+        }).collect();
+        RegionMap { key: RegionMap::key_of(g, size), names, ids: (own, ids) }
     }
 
     fn field(w: &World, g: &BiomeGen, marks: &Landmarks, auto: &[usize], side: usize, cell: f32) -> Field {
@@ -381,6 +490,56 @@ impl Field {
         }
         best.1
     }
+}
+
+/// Moves the borders of kept regions a little so they follow the land that was made for them:
+/// the biome of high ground reaches down the spurs and that of low ground up the valley floors,
+/// as forests, bogs and meadows do. Far from a border nothing changes.
+fn follow_the_land(w: &World, g: &BiomeGen, ids: Vec<u8>, side: usize, cell: f32) -> Vec<u8> {
+    // Width of the strip a border can move in, on either side.
+    let strip = (g.region_m * 0.15).clamp(60.0, 450.0);
+    let blur = |v: &[f32], metres: f32| {
+        let r = ((metres / cell).round() as usize).max(1);
+        let once = analysis::box_blur(v, side, side, r);
+        analysis::box_blur(&once, side, side, r)
+    };
+    let here: Vec<usize> = (0..g.biomes.len()).filter(|k| ids.contains(&(*k as u8))).collect();
+    if here.len() < 2 {
+        return ids;
+    }
+    // How much a place stands above or lies below the land round it, -1 to 1.
+    let ground: Vec<f32> = (0..side * side).into_par_iter().map(|i| w.height.sample(((i % side) as f32 + 0.5) * cell, ((i / side) as f32 + 0.5) * cell)).collect();
+    let mean = blur(&ground, strip);
+    let off: Vec<f32> = ground.iter().zip(&mean).map(|(h, m)| (h - m).abs()).collect();
+    let usual = blur(&off, strip * 2.0);
+    let stands: Vec<f32> = (0..side * side).map(|i| ((ground[i] - mean[i]) / (usual[i] * 2.0).max(1.5)).clamp(-1.0, 1.0)).collect();
+    // The higher the hills of a biome and the drier it is, the more it keeps to high ground.
+    let high = |k: usize| {
+        let b = &g.biomes[k].biome;
+        b.relief().height.clamp(0.03, 5.0).ln() - (b.moisture[0] + b.moisture[1]) * 0.75
+    };
+    let (lo, hi) = here.iter().fold((f32::MAX, f32::MIN), |m, k| (m.0.min(high(*k)), m.1.max(high(*k))));
+    // The regions run on over the sea, where nothing grows: they do not reach back to the land.
+    let dry: Vec<f32> = ground.iter().map(|h| (*h >= w.meta.sea_level) as u8 as f32).collect();
+    let near_dry = blur(&dry, strip * 0.8);
+    let mut best: Vec<(f32, u8)> = ids.iter().map(|v| (f32::MIN, *v)).collect();
+    for &k in &here {
+        let own = Perlin::new(g.seed as u64 ^ (k as u64 + 7).wrapping_mul(0x51d7_348d));
+        let near = blur(&ids.iter().zip(&dry).map(|(v, d)| if *v as usize == k { *d } else { 0.0 }).collect::<Vec<_>>(), strip * 0.8);
+        let keeps = if hi - lo > 0.05 { ((high(k) - lo) / (hi - lo) * 2.0 - 1.0) * (hi - lo).min(1.0) } else { 0.0 };
+        best.par_iter_mut().enumerate().for_each(|(i, b)| {
+            let near = near[i] / near_dry[i].max(0.02);
+            if near > 0.04 {
+                let (x, z) = ((i % side) as f32 * cell / strip, (i / side) as f32 * cell / strip);
+                // The land leads, and where it is even a little chance does.
+                let v = near + 0.38 * keeps * stands[i] + 0.4 * own.fbm(x * 0.8, z * 0.8, 5, 0.55, 2.0);
+                if v > b.0 {
+                    *b = (v, k as u8);
+                }
+            }
+        });
+    }
+    best.into_iter().map(|b| b.1).collect()
 }
 
 fn ring_area(ring: &[[f32; 2]]) -> f32 {

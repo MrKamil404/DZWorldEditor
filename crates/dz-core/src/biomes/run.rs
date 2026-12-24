@@ -403,6 +403,14 @@ pub struct Preview {
     pub shares: Vec<f32>,
     /// About how many plants its forests would hold, before they are thinned.
     pub plants: usize,
+    /// All its water, that switched off too.
+    pub waters: super::waters::Waters,
+}
+
+/// The box the generator works in.
+fn bounds_of(w: &World, input: &Input) -> [f32; 4] {
+    let size = w.meta.size_m();
+    if input.area.is_some() { input.bounds } else { [0.0, 0.0, size, size] }
 }
 
 pub fn preview(w: &World, g: &BiomeGen, input: &Input, side: usize, job: &Job) -> Result<Preview> {
@@ -419,7 +427,8 @@ pub fn preview(w: &World, g: &BiomeGen, input: &Input, side: usize, job: &Job) -
     } else {
         0
     };
-    Ok(Preview { side, biomes: map.picture(side, side, size), shares: map.shares.clone(), plants })
+    let waters = super::waters::lay_out(w, g, &map, input, bounds_of(w, input), job)?.seen;
+    Ok(Preview { side, biomes: map.picture(side, side, size), shares: map.shares.clone(), plants, waters })
 }
 
 /// Runs the generator on a copy of the world without objects ([`World::lite`]) whose mask is
@@ -441,50 +450,15 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     });
     job.check()?;
     let ground = !input.ground_locked;
-    // Ponds in the hollows of the ground come first: the streams run into them and out again.
-    let size = w.meta.size_m();
-    let bounds = if input.area.is_some() { input.bounds } else { [0.0, 0.0, size, size] };
-    let pond_keep_out = KeepOut { road_margin: g.road_gap.max(g.ponds.gap_m), building_margin: g.building_gap.max(g.ponds.gap_m), ..input.keep_out.clone() };
-    let hollows = if g.water && ground && g.ponds.from_hollows > 0.0 {
-        job.stage("Finding the hollows");
-        super::ponds::in_hollows(w, g, &map, &pond_keep_out, &input.existing, bounds)
-    } else {
-        Vec::new()
-    };
-    // Streams and rivers come next along the natural valleys; ponds and trees stay clear of them.
-    let rivers = if g.streams && ground {
-        job.stage("Finding where water runs");
-        let amount = |p: [f32; 2]| map.at(p[0], p[1]).map_or(0.0, |b| g.biomes[b].biome.streams.unwrap_or(1.0).max(0.0));
-        let inside = |p: [f32; 2]| input.area.as_ref().is_none_or(|a| a.contains(p[0], p[1]));
-        let found = crate::rivers::find_where(&w.base, w.meta.sea_level, &g.river.find, |p| inside(p) && amount(p) > 0.0);
-        let style = |p: [f32; 2]| map.at(p[0], p[1]).map_or(g.river.style, |b| super::river_style(g, b));
-        let courses = crate::rivers::courses_of(&w.base, &found.lines, &g.river, Some(&found), |p| amount(p).max(0.05), style);
-        let mut held = input.dams.clone();
-        if !hollows.is_empty() {
-            held.push(crate::dams::Barrier::lakes(hollows.iter().map(|p| p.shape.points.clone()).collect()));
-        }
-        crate::rivers::through_dams(&w.base, courses, &held)
-    } else {
-        Vec::new()
-    };
+    let bounds = bounds_of(w, input);
+    let super::waters::Laid { rivers, ponds, every_pond, every_river, .. } = super::waters::lay_out(w, g, &map, input, bounds, job)?;
     let in_river = crate::rivers::Footprint::new(&rivers, w.meta.size_m(), 1.5);
-    job.check()?;
-    // Ponds and lakes keep clear of roads, buildings and the full corridor of any river.
-    let ponds = if g.water && ground {
-        job.stage("Finding places for ponds");
-        let river_margin = g.ponds.bank.max(0.0) + g.ponds.gap_m.max(6.0);
-        let pond_river_guard = crate::rivers::Footprint::new(&rivers, w.meta.size_m(), river_margin);
-        let flat = super::ponds::place(w, g, &map, &pond_keep_out, &pond_river_guard, &input.existing, bounds, &hollows);
-        hollows.into_iter().chain(flat).collect()
-    } else {
-        Vec::new()
-    };
     job.check()?;
     // Shallow marshy wetlands using vanilla `pond_50x50.p3d` (no custom generated water meshes).
     let wetlands = if g.wetlands && ground {
         job.stage("Finding places for wetlands");
-        let wl_river_guard = crate::rivers::Footprint::new(&rivers, w.meta.size_m(), 4.0);
-        super::wetlands::place(w, g, &map, &maps, &pond_keep_out, &ponds, &wl_river_guard, bounds)
+        let wl_river_guard = crate::rivers::Footprint::new(&every_river, w.meta.size_m(), 4.0);
+        super::wetlands::place(w, g, &map, &maps, &super::waters::pond_keep_out(g, input), &every_pond, &wl_river_guard, bounds)
     } else {
         Vec::new()
     };
@@ -2090,6 +2064,52 @@ mod tests {
                 assert!(!fp.contains(q[0], q[1]), "pond point {:?} overlaps river", q);
             }
         }
+    }
+
+    /// The picture shows what the run makes, and a water switched off is left out without moving
+    /// the others or getting another water in its place.
+    #[test]
+    fn a_water_switched_off_is_not_made_and_the_others_stay_where_they_are() {
+        use crate::biomes::waters::{Pick, State};
+        let mut g = BiomeGen { satellite: false, rocks: false, forests: false, water: true, streams: true, ..BiomeGen::only(entry("Central Europe (Chernarus)", 1.0).biome) };
+        g.ponds.per_km2 = 6.0;
+        let mut w = world(&g);
+        for j in 0..256 {
+            for i in 0..256 {
+                w.base.set(i, j, 18.0 + (j as f32 - 128.0).abs() * 0.4 + (255 - i) as f32 * 0.15);
+            }
+        }
+        w.meta.sea_level = 20.0;
+        w.recompose(None);
+        let input = whole(&w);
+        let seen = preview(&w, &g, &input, 64, &Job::default()).unwrap().waters;
+        let all = run(&mut w.lite(), &assets(&g), &g, &input, &Job::default()).unwrap();
+        assert!(!seen.rivers.is_empty() && seen.lakes.len() > 2);
+        assert_eq!(seen.rivers.len(), all.rivers.len());
+        let rings = |o: &Output| o.ponds.iter().map(|p| p.points.clone()).collect::<Vec<_>>();
+        assert_eq!(seen.lakes.iter().map(|l| l.points.clone()).collect::<Vec<_>>(), rings(&all));
+        // One pond off: the rest is as before.
+        let mut one = g.clone();
+        seen.switch(&mut one.waters_off, Pick::Lake(1));
+        let out = run(&mut w.lite(), &assets(&g), &one, &input, &Job::default()).unwrap();
+        let mut left = rings(&all);
+        left.remove(1);
+        assert_eq!(rings(&out), left);
+        assert_eq!(out.rivers, all.rivers);
+        // The river off: no water, bed or models of it, and the ponds do not move into its valley.
+        let main = (0..seen.rivers.len()).max_by(|a, b| seen.rivers[*a].length.total_cmp(&seen.rivers[*b].length)).unwrap();
+        let mut dry = g.clone();
+        seen.switch(&mut dry.waters_off, Pick::River(main));
+        let out = run(&mut w.lite(), &assets(&g), &dry, &input, &Job::default()).unwrap();
+        assert_eq!(rings(&out), rings(&all));
+        assert_eq!(out.rivers.len(), seen.states(&dry.waters_off).0.iter().filter(|s| **s == State::On).count());
+        assert!(out.rivers.len() < all.rivers.len());
+        // The picture still shows it, to switch it on again.
+        assert_eq!(preview(&w, &dry, &input, 64, &Job::default()).unwrap().waters, seen);
+        // Written with the project, and nothing is written while all of them are on.
+        let back: BiomeGen = serde_json::from_str(&serde_json::to_string(&dry).unwrap()).unwrap();
+        assert_eq!(back, dry);
+        assert!(serde_json::to_value(&g).unwrap().get("waters_off").is_none());
     }
 
     #[test]

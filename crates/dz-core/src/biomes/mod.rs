@@ -27,7 +27,10 @@ use serde::{Deserialize, Serialize};
 mod built_in;
 pub mod map;
 pub mod ponds;
+mod relief;
+pub use relief::BiomeRelief;
 pub mod run;
+pub mod waters;
 pub mod wetlands;
 
 /// Attribute of a polygon naming the biome inside it.
@@ -172,9 +175,33 @@ pub struct Biome {
     /// Custom beach object presets for this biome when `beach_style` is `BeachStyle::Custom`.
     #[serde(default, skip_serializing_if = "BeachPresets::is_empty")]
     pub beach_objects: BeachPresets,
+    /// The shape of its land in the Realistic terrain generator; `None` takes that of the
+    /// built-in biome of the same name, see [`Biome::relief`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relief: Option<BiomeRelief>,
 }
 
 impl Biome {
+    /// The shape of its land: its own, or that of the built-in biome of its name (biomes of
+    /// older projects have none), or the steps as they are.
+    pub fn relief(&self) -> BiomeRelief {
+        self.relief.unwrap_or_else(|| self.usual_relief())
+    }
+
+    /// The shape of the land of the built-in biome of its name, or the steps as they are for a
+    /// biome of the user's own.
+    pub fn usual_relief(&self) -> BiomeRelief {
+        relief::built_in(self.base_name()).unwrap_or_default()
+    }
+
+    /// The name without the number a second one of a kind has after it.
+    fn base_name(&self) -> &str {
+        match self.name.rsplit_once(' ') {
+            Some((n, k)) if k.parse::<u32>().is_ok() => n,
+            _ => &self.name,
+        }
+    }
+
     /// The worlds of the expansions whose files it uses ("Sakhal", "Nasdara").
     pub fn expansions(&self) -> Vec<&'static str> {
         let uses = |part: &str| {
@@ -559,6 +586,14 @@ pub struct BiomeGen {
     pub replace_rocks: bool,
     pub sat: SatGenSettings,
     pub seed: u32,
+    /// The regions the Realistic terrain generator shaped the land for. They are kept while
+    /// nothing they depend on changes, so the mountains stay under the biome they were made
+    /// for; see [`map::RegionMap`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regions: Option<map::RegionMap>,
+    /// Streams, rivers, ponds and lakes switched off by hand, see [`waters`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waters_off: Vec<waters::WaterOff>,
 }
 
 impl Default for BiomeGen {
@@ -608,6 +643,8 @@ impl Default for BiomeGen {
             // Dark as the game, as the styles of the biomes that have their own are.
             sat: SatGenSettings::for_style(SatGenStyle::Chernarus),
             seed: 1,
+            regions: None,
+            waters_off: Vec::new(),
         }
     }
 }
@@ -631,6 +668,13 @@ fn default_tile_reserve() -> u8 {
 }
 
 impl BiomeGen {
+    /// Forgets what belongs to one map alone, for a generator that goes to the library: the
+    /// regions its land was shaped for and the waters switched off there.
+    pub fn leave_map(&mut self) {
+        self.regions = None;
+        self.waters_off.clear();
+    }
+
     /// Most surfaces this generator may put on one texture tile, leaving `tile_reserve` free
     /// under the project's `limit`. Always at least 1.
     pub fn tile_budget(&self, limit: u8) -> usize {

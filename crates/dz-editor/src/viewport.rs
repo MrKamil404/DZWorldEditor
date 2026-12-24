@@ -2762,6 +2762,10 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
     if crate::library_ui::landform_ui::paint_input(app, ctx, resp, hit) {
         return;
     }
+    // The rivers and lakes of a Biomes generator, switched off and on.
+    if crate::library_ui::biomes_ui::water_input(app, ctx, resp, v, hit) {
+        return;
+    }
     // Generators and presets dropped from their libraries.
     if let Some(p) = crate::theme::take::<crate::library_ui::LibDrag>(&resp) {
         if let Some(h) = hit {
@@ -4421,6 +4425,7 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
     let painter = ui.painter_at(v.rect);
     let Some(doc) = &app.doc else { return };
     let world = &doc.world;
+    crate::library_ui::biomes_ui::draw_water(app, &painter, v, hover);
     // Preview of the hollows a selected Lakes generator will fill, before Generate runs.
     if let Some(id) = app.selected_generator.filter(|id| *id == app.lakes_preview.for_id) {
         let _ = id;

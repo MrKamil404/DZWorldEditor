@@ -626,6 +626,11 @@ pub struct Found {
 }
 
 impl Found {
+    /// Metres between the places the water was followed over.
+    pub fn cell(&self) -> f32 {
+        self.grid.cell
+    }
+
     /// How wide the water is at a point, against the width set for the river: narrow where a
     /// stream begins, full where most water has gathered.
     pub fn share(&self, f: &CourseFind, p: [f32; 2]) -> f32 {
