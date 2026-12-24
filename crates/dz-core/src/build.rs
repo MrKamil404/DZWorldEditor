@@ -14,6 +14,9 @@ pub struct ToolPaths {
     /// Private key (`.biprivatekey`) the built PBOs are signed with; empty leaves them unsigned.
     #[serde(default)]
     pub sign_key: PathBuf,
+    /// Folder the user chose to mount as the work drive; empty takes the one of DayZ Tools.
+    #[serde(default)]
+    pub work_folder: PathBuf,
 }
 
 #[cfg(windows)]
@@ -70,7 +73,93 @@ pub fn detect() -> ToolPaths {
     p
 }
 
+/// The folder DayZ Tools mounts as the work drive, from the text of its `settings.ini`
+/// (`path=` in `[ProjectDrive]`).
+fn project_drive(ini: &str) -> Option<PathBuf> {
+    let mut inside = false;
+    for l in ini.lines().map(str::trim) {
+        if l.starts_with('[') {
+            inside = l.eq_ignore_ascii_case("[ProjectDrive]");
+        } else if let (true, Some((key, value))) = (inside, l.split_once('=')) {
+            let value = value.trim().trim_matches('"');
+            if key.trim().eq_ignore_ascii_case("path") && !value.is_empty() {
+                return Some(value.into());
+            }
+        }
+    }
+    None
+}
+
+/// The letter of a path that is a whole drive (`P:\`), which a folder can be mounted as.
+fn drive_letter(path: &Path) -> Option<char> {
+    let text = path.to_string_lossy();
+    let mut c = text.trim_end_matches(['\\', '/']).chars();
+    match (c.next(), c.next(), c.next()) {
+        (Some(l), Some(':'), None) if l.is_ascii_alphabetic() => Some(l.to_ascii_uppercase()),
+        _ => None,
+    }
+}
+
 impl ToolPaths {
+    /// Finds everything again, keeping what the user chose and cannot be found.
+    pub fn detect_again(&mut self) {
+        let found = detect();
+        *self = ToolPaths { sign_key: std::mem::take(&mut self.sign_key), work_folder: std::mem::take(&mut self.work_folder), ..found };
+    }
+    /// Looks for DayZ Tools and the game where the set folder does not hold them. What is not
+    /// found, and the work drive once it is set, stay as they are.
+    pub fn find_missing(&mut self) {
+        if self.has_tools() && self.has_game() && !self.work_drive.as_os_str().is_empty() {
+            return;
+        }
+        let found = detect();
+        if !self.has_game() && found.has_game() {
+            self.dayz = found.dayz.clone();
+        }
+        if !self.has_tools() && (found.has_tools() || self.dayz_tools.as_os_str().is_empty()) {
+            self.dayz_tools = found.dayz_tools.clone();
+        }
+        if self.work_drive.as_os_str().is_empty() {
+            self.work_drive = found.work_drive;
+        }
+    }
+    pub fn has_tools(&self) -> bool {
+        self.addon_builder().is_file()
+    }
+    pub fn has_game(&self) -> bool {
+        self.diag().is_file()
+    }
+    pub fn work_drive_mounted(&self) -> bool {
+        self.work_drive.is_dir()
+    }
+    /// True when the work drive is a drive letter, so a folder can be mounted as it.
+    pub fn can_mount(&self) -> bool {
+        drive_letter(&self.work_drive).is_some()
+    }
+    /// The folder to mount as the work drive: the one the user chose, the one set in DayZ Tools,
+    /// or the `DayZ Projects` folder DayZ Tools uses when none is set. Only one that exists.
+    pub fn mount_folder(&self) -> Option<PathBuf> {
+        let ini = std::fs::read(self.dayz_tools.join("settings.ini")).ok();
+        let set = ini.and_then(|b| project_drive(&String::from_utf8_lossy(&b)));
+        let documents = ["OneDrive", "USERPROFILE"].into_iter().filter_map(std::env::var_os).map(|d| PathBuf::from(d).join("Documents").join("DayZ Projects"));
+        let letter = drive_letter(&self.work_drive);
+        [Some(self.work_folder.clone()), set].into_iter().flatten().chain(documents)
+            .find(|f| !f.as_os_str().is_empty() && (letter.is_none() || drive_letter(f) != letter) && f.is_dir())
+    }
+    /// Mounts a folder as the work drive until Windows restarts, the way DayZ Tools does it
+    /// (`subst`). Its own `WorkDrive.exe` is not used: it asks questions in a console window.
+    pub fn mount(&self, folder: &Path) -> Result<()> {
+        let letter = drive_letter(&self.work_drive).context("The work drive is not a drive letter")?;
+        ensure!(folder.is_dir(), "{} is not a folder", folder.display());
+        // `subst` takes a folder without the slash at its end, but a whole drive only with it.
+        let source = match drive_letter(folder) {
+            Some(l) => format!("{l}:\\"),
+            None => folder.to_string_lossy().trim_end_matches(['\\', '/']).replace('/', "\\"),
+        };
+        let status = hide(Command::new("subst").arg(format!("{letter}:")).arg(source)).stdout(Stdio::null()).stderr(Stdio::null()).status()?;
+        ensure!(status.success() && self.work_drive_mounted(), "Windows could not mount {} as {letter}:", folder.display());
+        Ok(())
+    }
     pub fn sign_tool(&self) -> PathBuf {
         self.dayz_tools.join("Bin/DsUtils/DSSignFile.exe")
     }
@@ -86,13 +175,13 @@ impl ToolPaths {
     /// Problems to show the user before building.
     pub fn check(&self) -> Vec<String> {
         let mut v = Vec::new();
-        if !self.work_drive.is_dir() {
+        if !self.work_drive_mounted() {
             v.push(format!("Work drive {} is not mounted", self.work_drive.display()));
         }
-        if !self.addon_builder().is_file() {
+        if !self.has_tools() {
             v.push("AddonBuilder.exe not found; set the DayZ Tools folder".into());
         }
-        if !self.diag().is_file() {
+        if !self.has_game() {
             v.push("DayZDiag_x64.exe not found; set the DayZ folder".into());
         }
         v
@@ -945,6 +1034,35 @@ mod tests {
     fn missing_tools_are_reported() {
         let p = ToolPaths { work_drive: "Z:/nope".into(), dayz_tools: "Z:/x".into(), dayz: "Z:/y".into(), ..Default::default() };
         assert_eq!(p.check().len(), 3);
+    }
+    #[test]
+    fn the_folder_to_mount_comes_from_dayz_tools() {
+        let d = tempfile::tempdir().unwrap();
+        let (own, set) = (d.path().join("own"), d.path().join("set"));
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::create_dir_all(&set).unwrap();
+        std::fs::write(d.path().join("settings.ini"), format!("[Game]\r\npath=C:\\DayZ\r\n\r\n[ProjectDrive]\r\nuser=1\r\npath={}\r\nLetter=P\r\n", set.display())).unwrap();
+        let mut p = ToolPaths { work_drive: "P:\\".into(), dayz_tools: d.path().into(), ..Default::default() };
+        assert_eq!(p.mount_folder(), Some(set.clone()));
+        // The folder the user chose goes first, while it is there.
+        p.work_folder = own.clone();
+        assert_eq!(p.mount_folder(), Some(own.clone()));
+        std::fs::remove_dir(&own).unwrap();
+        assert_eq!(p.mount_folder(), Some(set));
+        assert_eq!(project_drive("[Game]\npath=C:\\DayZ\n[ProjectDrive]\npath=\n"), None);
+    }
+    #[test]
+    fn only_a_drive_letter_can_be_mounted() {
+        assert_eq!(drive_letter(Path::new("p:")), Some('P'));
+        assert_eq!(drive_letter(Path::new("P:\\")), Some('P'));
+        assert_eq!(drive_letter(Path::new("P:/")), Some('P'));
+        assert_eq!(drive_letter(Path::new("D:\\Work")), None);
+        assert_eq!(drive_letter(Path::new("")), None);
+    }
+    #[test]
+    fn settings_without_a_folder_to_mount_are_read() {
+        let p: ToolPaths = serde_json::from_str(r#"{"work_drive":"P:\\","dayz_tools":"T","dayz":"D"}"#).unwrap();
+        assert_eq!(p.work_folder, PathBuf::new());
     }
     #[test]
     fn server_config_uses_the_map_mission() {
