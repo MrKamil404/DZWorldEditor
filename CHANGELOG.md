@@ -12,8 +12,8 @@
 ### Changed
 
 - **Wireframe is a display mode.** It moved from its own switch in the bar to the list with Lit, Mask and the others, in the 3D view. Choose another mode to leave it.
-- **The Dry steppe (Nasdara) looks more like one.** It has patches of bare soil and gravel, greener grass and ash groves only in the hollows, much less scrub and no oleanders on the open land. It also suits a cooler climate than before. A new Biomes generator now starts with the steppe of Chernarus and Livonia instead of this one. Projects you already have keep their biomes as they are; add the biome again to get the new one.
-- **Six more biomes are closer to nature.** As above, biomes already in your projects stay as they are.
+- **Seven biomes are closer to nature.** Projects you already have keep their biomes as they are; add a biome again to get the new one.
+  - **Dry steppe** (Nasdara): patches of bare soil and gravel, greener grass and ash groves only in the hollows, much less scrub, no oleanders on the open land, a cooler climate. A new Biomes generator now starts with the steppe of Chernarus and Livonia instead of this one.
   - **Swamp**: mostly open tall grass and reeds; moss only under the trees.
   - **Taiga in late autumn**: pine forests, bogs with small pines and pools in the wet lows, dry brown grass, a colder climate.
   - **Arctic and volcanic (Sakhal)**: more birch than spruce, low thickets above the forest, bare volcanic ground higher up.
