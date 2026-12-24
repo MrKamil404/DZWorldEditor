@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.4
+
+### Fixed
+
+- **Undo works while you draw a shape or a road.** Ctrl+Z now takes back the last point of the polygon or polyline being drawn, instead of undoing an earlier change of the map. The same goes for generated roads. The Undo button, the **Edit** menu and **All commands** (F1) now do the same as the key.
+- **Redo brings the points back.** While you draw, Redo returns the points (or road pieces) taken back with Undo or Backspace, one by one, and leaves the map alone. Placing a new point ends that. Once the shape or road is finished, Undo takes it back as a whole, as before.
+
 ## 0.9.3
 
 ### New
