@@ -32,11 +32,15 @@ impl LiveFit {
         self.marks.iter().position(|m| *m == self.kept.len()).map_or(0, |i| i + 1)
     }
     /// Lets go of what belonged to points taken away since.
-    fn sync(&mut self, points: usize) {
+    pub fn sync(&mut self, points: usize) {
         if self.marks.len() > points {
             self.marks.truncate(points);
             self.kept.truncate(self.marks.last().copied().unwrap_or(0));
         }
+    }
+    /// Points taken away came back: the stretch to them is fitted again, past the kept pieces.
+    pub fn points_back(&mut self, points: usize) {
+        self.marks.resize(points, self.kept.len());
     }
 }
 
