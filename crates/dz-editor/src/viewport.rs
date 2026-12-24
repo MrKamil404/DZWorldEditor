@@ -1174,7 +1174,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         };
         let range_m = range_f.ceil() as i32;
         let shading = if top { app.shading2 } else { app.shading3 };
-        if shading == Shading::Lit {
+        if shading.drawn() == Shading::Lit {
             let (ex, ez) = (v.eye[0].round() as i32, v.eye[2].round() as i32);
             let size = world.meta.size_m();
             let mut triangles_left: i64 = 5_000_000;
@@ -5179,19 +5179,18 @@ fn view_header(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     let backing = ui.painter().add(egui::Shape::Noop);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::left_to_right(egui::Align::Center)));
     let shading = if top { &mut app.shading2 } else { &mut app.shading3 };
-    egui::ComboBox::from_id_salt(if top { "shade2" } else { "shade3" }).selected_text(t(shading.name())).width(110.0).show_ui(&mut child, |ui| {
-        for s in Shading::ALL {
+    egui::ComboBox::from_id_salt(if top { "shade2" } else { "shade3" }).selected_text(t(shading.name())).width(110.0).height(400.0).show_ui(&mut child, |ui| {
+        for s in Shading::ALL.into_iter().filter(|s| !top || *s != Shading::Wireframe) {
             ui.selectable_value(shading, s, t(s.name()));
         }
     });
-    // The name of the view lies on the backing of the controls, which is dark or light with the theme.
-    let (name, plate) = if theme::pal().dark { (Color32::WHITE, Color32::from_black_alpha(100)) } else { (theme::pal().text_bright, Color32::TRANSPARENT) };
-    child.label(egui::RichText::new(if top { t("Top") } else { t("Perspective") }).color(name).background_color(plate));
     if top {
+        // The name of the view lies on the backing of the controls, which is dark or light with the theme.
+        let (name, plate) = if theme::pal().dark { (Color32::WHITE, Color32::from_black_alpha(100)) } else { (theme::pal().text_bright, Color32::TRANSPARENT) };
+        child.label(egui::RichText::new(t("Top")).color(name).background_color(plate));
         top_view_menu(app, &mut child);
     }
     if !top {
-        child.checkbox(&mut app.wireframe, crate::icons::with(crate::icons::CUBE_TRANSPARENT, &t("Wireframe")));
         let mut speed = app.camera.speed;
         if child.add(crate::theme::ValueField::new(&mut speed, 1.0..=4000.0).logarithmic(true).suffix(" m/s").show_value(true).text("")).changed() {
             // The speed is kept in the settings too, so the next start opens with it.
@@ -5314,9 +5313,58 @@ fn edit_in_map_config_button(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// Where the cameras are, to see that one moved while a menu of the view is open.
+fn camera_pose(app: &App) -> [f32; 7] {
+    let (c, t) = (&app.camera, app.top_center);
+    [c.pos[0], c.pos[1], c.pos[2], c.yaw, c.pitch, t[0], t[1]]
+}
+
+/// A menu of the bar over a view. Once one is open, pointing at another button opens that one.
+/// It closes by itself as the work goes on: at a press of any button, a turn of the wheel or a
+/// camera key outside it, and soon after the pointer has left it and the bar.
+fn view_menu(ui: &mut egui::Ui, camera: [f32; 7], title: String, add: impl FnOnce(&mut egui::Ui)) {
+    /// Seconds the pointer may be away, so that cutting a corner does not close the menu.
+    const AWAY: f64 = 0.5;
+    #[derive(Clone, Copy)]
+    struct Open {
+        frame: u64,
+        since: Option<f64>,
+        camera: [f32; 7],
+    }
+    let bar = ui.max_rect().expand(6.0);
+    ui.menu_button(title, |ui| {
+        add(ui);
+        let ctx = ui.ctx().clone();
+        let id = ui.id().with("view_menu_open");
+        let frame = ctx.cumulative_pass_nr();
+        let mut open = ctx.data(|d| d.get_temp::<Open>(id)).filter(|o| o.frame + 1 >= frame).unwrap_or(Open { frame, since: None, camera });
+        let near = ui.min_rect().expand(12.0);
+        // A list or a colour picker opened from the menu may reach out of it; a value being
+        // dragged or typed keeps the menu too.
+        let held = ctx.memory(|m| m.any_popup_open());
+        let typing = ctx.wants_keyboard_input();
+        let (now, pointer, pressed, down, wheel, keys) = ctx.input(|i| (i.time, i.pointer.latest_pos(), i.pointer.secondary_pressed() || i.pointer.button_pressed(PointerButton::Middle), i.pointer.any_down(), i.raw_scroll_delta != egui::Vec2::ZERO, !i.keys_down.is_empty()));
+        let outside = !held && pointer.is_some_and(|p| !near.contains(p));
+        let away = outside && pointer.is_some_and(|p| !bar.contains(p));
+        let moved = keys && !typing && camera != open.camera;
+        (open.frame, open.camera) = (frame, camera);
+        open.since = if away && !down && !typing { Some(open.since.unwrap_or(now)) } else { None };
+        let left = open.since.map(|s| AWAY - (now - s));
+        // The left button is left to the menu itself, which knows its own button.
+        if (outside && pressed) || (away && wheel) || moved || left.is_some_and(|l| l <= 0.0) {
+            ui.close_menu();
+            ctx.request_repaint();
+        } else if let Some(l) = left {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(l));
+        }
+        ctx.data_mut(|d| d.insert_temp(id, open));
+    });
+}
+
 /// What the top view shows and how the split view is laid out.
 fn top_view_menu(app: &mut App, ui: &mut egui::Ui) {
-    ui.menu_button(crate::icons::with(crate::icons::MAP_TRIFOLD, &t("Top view")), |ui| {
+    let camera = camera_pose(app);
+    view_menu(ui, camera, crate::icons::with(crate::icons::MAP_TRIFOLD, &t("Top view")), |ui| {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         let mut changed = ui.checkbox(&mut app.settings.top_models, t("Models from above")).on_hover_text(t("Close up the top view draws the models themselves, as a drone sees them, instead of their outlines.")).changed();
         changed |= ui.checkbox(&mut app.settings.top_follow, t("Follow the 3D camera")).on_hover_text(t("In the split view the top view keeps the 3D camera in its middle.")).changed();
@@ -5377,7 +5425,8 @@ fn source_combo(ui: &mut egui::Ui, id: &str, label: &str, value: &mut crate::set
 
 fn camera_menu(app: &mut App, ui: &mut egui::Ui) {
     use crate::settings::{GrassRangeSource, PreviewSource};
-    ui.menu_button(crate::icons::with(crate::icons::CAMERA, &t("Camera")), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+    let camera = camera_pose(app);
+    view_menu(ui, camera, crate::icons::with(crate::icons::CAMERA, &t("Camera")), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         ui.set_min_width(310.0);
         let mut save = false;
         let row = |ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeInclusive<f32>| {
@@ -5507,12 +5556,14 @@ fn camera_menu(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn show_menu(app: &mut App, ui: &mut egui::Ui) {
-    ui.menu_button(crate::icons::with(crate::icons::EYE, &t("Show")), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); crate::panels::visibility_toggles(app, ui) });
+    let camera = camera_pose(app);
+    view_menu(ui, camera, crate::icons::with(crate::icons::EYE, &t("Show")), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); crate::panels::visibility_toggles(app, ui) });
 }
 
 fn lighting_menu(app: &mut App, ui: &mut egui::Ui) {
     use crate::settings::{Lighting, PreviewSource};
-    ui.menu_button(crate::icons::with(crate::icons::SUN, &t("Lighting")), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+    let camera = camera_pose(app);
+    view_menu(ui, camera, crate::icons::with(crate::icons::SUN, &t("Lighting")), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         ui.set_min_width(290.0);
         let mut save = false;
         let resolved = resolved_config(app);
@@ -6118,8 +6169,8 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         viewport_key: top as u8,
         patches: Arc::new(patches),
         ranges,
-        shading: if top { app.shading2 } else { app.shading3 },
-        wireframe: app.wireframe && !top,
+        shading: if top { app.shading2 } else { app.shading3 }.drawn(),
+        wireframe: !top && app.shading3 == Shading::Wireframe,
         brush: brush_of(app, hover),
         grid: [land_grid, if app.show_tile_grid { meta.tile_step() } else { 0.0 }, if app.show_contours { app.contour_interval } else { 0.0 }],
         sea: meta.sea_level,
@@ -6137,7 +6188,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         time: ctx.input(|i| i.time) as f32,
         light: (!top && app.show_shadows && app.settings.lighting.elevation > 1.0).then(|| sun_matrix(&v, app.settings.lighting.sun_direction(), app.settings.lighting.shadow_range)),
         shadow_bias: shadow_bias(app.settings.lighting.shadow_range),
-        ao: if top || (if top { app.shading2 } else { app.shading3 }) != Shading::Lit { 0 } else { app.settings.ambient_occlusion },
+        ao: if top || (if top { app.shading2 } else { app.shading3 }).drawn() != Shading::Lit { 0 } else { app.settings.ambient_occlusion },
         smoothing: app.settings.edge_smoothing,
         map_config,
         loot_heat: app.mode == Mode::Mission && app.mission.dist_overlay && app.mission.dist_heatmap && app.mission.dist_report.is_some(),
@@ -6798,7 +6849,7 @@ fn minimap(app: &mut App, ui: &mut egui::Ui, view: Rect) {
             viewport_key: 2,
             patches: Arc::new(doc.lod.select(&v, quality)),
             ranges: doc.lod.ranges(quality),
-            shading: app.shading2,
+            shading: app.shading2.drawn(),
             wireframe: false,
             brush: None,
             grid: [0.0; 3],
@@ -7114,7 +7165,6 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         // `terrainsize 1024`: another resolution of the terrain, as in Sculpt.
         "terrainsize" => app.resize_terrain(arg.parse().unwrap_or(1024), true),
-        "wireframe" => app.wireframe = arg == "1",
         // `tiledebug 1`: the Paint tool outlines the texture tile under the brush.
         "tiledebug" => app.paint.tile_debug = arg == "1",
         "shadows" => app.show_shadows = arg == "1",
@@ -7623,6 +7673,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "mods" => {
             app.synthetic_modifiers = egui::Modifiers { shift: arg.contains("shift"), ctrl: arg.contains("ctrl"), command: arg.contains("ctrl"), alt: arg == "alt", ..Default::default() };
         }
+        // Whether a menu or a list is open: `menuopen <note>`.
+        "menuopen" => eprintln!("MENUOPEN {arg} {}", ctx.memory(|m| m.areas().visible_layer_ids().iter().filter(|l| l.order == egui::Order::Foreground).count())),
         "mmove" if nums.len() >= 2 => app.synthetic.push(egui::Event::PointerMoved(pos2(nums[0], nums[1]))),
         "mbutton" if nums.len() >= 2 => {
             // "mbutton l 1 x y": which button (l, r or m), pressed or released, where.

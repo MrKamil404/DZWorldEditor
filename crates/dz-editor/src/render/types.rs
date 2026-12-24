@@ -25,19 +25,29 @@ pub enum Shading {
     /// Where water runs and gathers; see `dz_core::analysis::wetness`.
     Flow,
     Density,
+    /// The lit ground as the lines of its triangles; only in the 3D view.
+    Wireframe,
 }
 
 impl Shading {
-    pub const ALL: [Shading; 8] = [
+    /// In the order of the list in the view. The shader knows a mode by its place in the enum.
+    pub const ALL: [Shading; 9] = [
         Shading::Lit,
         Shading::Satellite,
         Shading::Mask,
+        Shading::Wireframe,
         Shading::Hillshade,
         Shading::Height,
         Shading::Slope,
         Shading::Flow,
         Shading::Density,
     ];
+
+    /// What the renderer draws it with: the wireframe is lit, with the lines of the triangles
+    /// in place of their faces.
+    pub fn drawn(self) -> Shading {
+        if self == Shading::Wireframe { Shading::Lit } else { self }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -49,6 +59,7 @@ impl Shading {
             Shading::Slope => "Slope",
             Shading::Flow => "Water flow",
             Shading::Density => "Object density",
+            Shading::Wireframe => "Wireframe",
         }
     }
 }
