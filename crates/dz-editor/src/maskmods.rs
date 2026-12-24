@@ -7,9 +7,10 @@ use dz_core::edit::Change;
 use dz_core::maskmod::{MaskKind, Stamp, StampSettings, StampShape, Tile};
 use dz_core::terrain::Rect;
 use eframe::egui;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// Settings of the tool that stamps a surface under objects.
+#[derive(Clone)]
 pub struct MaskTool {
     /// Index of the surface layer to stamp.
     pub surface: usize,
@@ -30,6 +31,20 @@ pub struct MaskTool {
 impl Default for MaskTool {
     fn default() -> Self {
         Self { surface: 0, stamp: StampSettings::default(), selection_only: true, plants: true, buildings: false, roads: false, footprint: true, own_surfaces: true, above_ground: true }
+    }
+}
+
+/// The tool as the Details have it, for whatever is selected.
+pub struct SelectionMask {
+    pub tool: MaskTool,
+    /// The objects last painted under and the modifier made: painting under the same ones again
+    /// replaces it, as when the surface or the size was changed.
+    pub last: Option<(BTreeSet<u32>, u32)>,
+}
+impl Default for SelectionMask {
+    fn default() -> Self {
+        // Every kind of object counts: the selection says which are meant.
+        Self { tool: MaskTool { surface: usize::MAX, roads: true, buildings: true, ..Default::default() }, last: None }
     }
 }
 
@@ -129,9 +144,26 @@ pub fn remove(app: &mut App, id: u32, label: &str) {
 
 /// Stamps the chosen surface under the selected objects, or under all of them.
 pub fn stamp_under_objects(app: &mut App) {
+    let tool = app.mask_tool.clone();
+    stamp_with(app, tool, None);
+}
+
+/// Stamps the surface chosen in the Details under the selected objects: that surface under all
+/// of them, or with none chosen the one assigned to each model.
+pub fn stamp_under_selection(app: &mut App) {
+    if app.selection.is_empty() { return; }
+    let mut tool = app.mask_details.tool.clone();
+    let layers = app.doc.as_ref().map_or(0, |d| d.world.layers.len());
+    tool.own_surfaces = tool.surface >= layers;
+    let picked: BTreeSet<u32> = app.selection.iter().copied().collect();
+    stamp_with(app, tool, Some(picked));
+}
+
+/// `picked`: the objects chosen in the Details, whose modifier is replaced when they were the
+/// last ones painted under.
+fn stamp_with(app: &mut App, tool: MaskTool, picked: Option<BTreeSet<u32>>) {
     let Some(d) = &app.doc else { return };
     let w = &d.world;
-    let tool = &app.mask_tool;
     let fallback = (tool.surface < w.layers.len()).then_some(tool.surface as u8);
     // With surfaces of their own, trees of a forest have their forest floor at least.
     if fallback.is_none() && !(tool.own_surfaces && (tool.plants || !app.library.model_surfaces.is_empty())) {
@@ -184,15 +216,18 @@ pub fn stamp_under_objects(app: &mut App) {
         None => Vec::new(),
     };
     if stamps.is_empty() && paved.is_empty() {
-        app.warn(t("No objects to paint under"));
+        app.warn(t(if picked.is_some() && fallback.is_none() { "Choose a surface first" } else { "No objects to paint under" }));
         return;
     }
     let (settings, width, height, size) = (tool.stamp, w.mask.width, w.mask.height, w.meta.size_m());
     let n = w.mask_mods.modifiers.iter().filter(|m| m.kind == MaskKind::UnderObjects).count() + 1;
-    let name = tf("Surface under objects {0}", &[&n.to_string()]);
+    let earlier = picked.as_ref().and_then(|p| app.mask_details.last.as_ref().filter(|(ids, _)| ids == p)).and_then(|(_, id)| w.mask_mods.modifiers.iter().find(|m| m.id == *id && m.enabled));
+    let name = earlier.map_or_else(|| tf("Surface under objects {0}", &[&n.to_string()]), |m| m.name.clone());
+    let known = earlier.map(|m| m.id);
     let count = stamps.len() + if paved.is_empty() { 0 } else { w.road_net.whole_roads().len() };
     let finish = move |app: &mut App, tiles| {
-        if store(app, None, MaskKind::UnderObjects, name, tiles).is_some() {
+        if let Some(id) = store_in(app, known, None, MaskKind::UnderObjects, name, tiles) {
+            if let Some(p) = picked { app.mask_details.last = Some((p, id)); }
             app.info(tf("Painted the surface under {0} objects", &[&count.to_string()]));
         }
     };
@@ -206,7 +241,7 @@ pub fn stamp_under_objects(app: &mut App) {
     let db = app.db.clone();
     // The ground the objects stand on, and whether only what is above it counts.
     let heights = std::sync::Arc::new(w.height.clone());
-    let above_ground = app.mask_tool.above_ground;
+    let above_ground = tool.above_ground;
     app.spawn(t("Painting under objects"), move |job| {
         job.stage("Reading the outlines of the models");
         // Room round an outline for the margin of the smallest object of the model.
@@ -388,17 +423,42 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         crate::theme::check_row(ui, &mut app.mask_tool.plants, t("Under trees and bushes"));
         crate::theme::check_row(ui, &mut app.mask_tool.buildings, t("Under buildings and other objects"));
         crate::theme::check_row(ui, &mut app.mask_tool.roads, t("Under road parts")).on_hover_text(t("The whole of each road part takes the surface; the patch size is the margin round it."));
-        ui.add_enabled_ui(app.mask_tool.buildings && app.mask_tool.stamp.shape != StampShape::Geometry, |ui| {
-            crate::theme::check_row(ui, &mut app.mask_tool.footprint, t("Fill the footprint of buildings")).on_hover_text(t("The patch size is then the margin round the footprint."));
-        });
-        stamp_ui(ui, &mut app.mask_tool.stamp, "under_shape", true);
-        ui.add_enabled_ui(app.mask_tool.stamp.shape == StampShape::Geometry, |ui| {
-            crate::theme::check_row(ui, &mut app.mask_tool.above_ground, t("Only what is above the ground")).on_hover_text(t("With the outline of the model: the parts of an object sunk into the terrain leave no surface, so a rock half in the ground paints only round what shows of it, as baking into the satellite does."));
-        });
+        patch_ui(ui, &mut app.mask_tool, "under_shape");
         ui.add_space(4.0);
         let w = ui.available_width();
         if ui.add(egui::Button::new(crate::icons::with(crate::icons::STAMP, &t("Paint under objects"))).min_size(egui::vec2(w, 24.0))).clicked() {
             stamp_under_objects(app);
+        }
+    });
+}
+
+/// The patch each object gets, shared by the paint panel and the Details.
+fn patch_ui(ui: &mut egui::Ui, tool: &mut MaskTool, salt: &str) {
+    ui.add_enabled_ui(tool.buildings && tool.stamp.shape != StampShape::Geometry, |ui| {
+        crate::theme::check_row(ui, &mut tool.footprint, t("Fill the footprint of buildings")).on_hover_text(t("The patch size is then the margin round the footprint."));
+    });
+    stamp_ui(ui, &mut tool.stamp, salt, true);
+    ui.add_enabled_ui(tool.stamp.shape == StampShape::Geometry, |ui| {
+        crate::theme::check_row(ui, &mut tool.above_ground, t("Only what is above the ground")).on_hover_text(t("With the outline of the model: the parts of an object sunk into the terrain leave no surface, so a rock half in the ground paints only round what shows of it, as baking into the satellite does."));
+    });
+}
+
+/// The section of the Details that paints a surface under the selected objects.
+pub fn selection_section(app: &mut App, ui: &mut egui::Ui) {
+    section(ui, &crate::icons::with(crate::icons::STAMP, &t("Surface under objects")), false, |ui| {
+        crate::panels::about(ui, &t("Paints a surface under the selected objects as a mask modifier. Painting under the same objects again replaces it; it does not move with them."));
+        ui.add_space(2.0);
+        let names: Vec<String> = app.doc.as_ref().map(|d| d.world.layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default();
+        row(ui, &t("Surface"), |ui| {
+            let pics: Vec<_> = app.layer_thumbs.iter().map(|t| t.as_ref().map(|t| t.id())).collect();
+            let w = ui.available_width();
+            crate::theme::surface_pick(ui, "details_surface", &mut app.mask_details.tool.surface, Some((usize::MAX, t("As assigned to each model"))), &names, &pics, |i, _| i, w);
+        });
+        patch_ui(ui, &mut app.mask_details.tool, "details_shape");
+        ui.add_space(4.0);
+        let w = ui.available_width();
+        if ui.add(egui::Button::new(crate::icons::with(crate::icons::STAMP, &t("Paint under objects"))).min_size(egui::vec2(w, 24.0))).clicked() {
+            stamp_under_selection(app);
         }
     });
 }

@@ -5,6 +5,7 @@
 ### New
 
 - **Generators wait in a queue.** Press **Generate** while another generator or task is running and the generator starts by itself once that is done. Before, the click was lost with "Another task is still running". The status bar shows how many are waiting; click it for the list, where the X takes one out. **Cancel** stops the current task and empties the queue; what you add afterwards stays. A waiting generator uses the settings it has when it starts, so you can still change them.
+- **Terrain and surface under objects in the Details.** With one or more objects selected, the Details have **Terrain under objects** (level the ground under them, change the margin and blend, take it away again) and **Surface under objects** (paint a surface under them). Both work on whatever is selected, with nothing else to choose. Painting under the same objects again replaces the earlier surface.
 
 ### Fixed
 

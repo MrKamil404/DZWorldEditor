@@ -1529,22 +1529,7 @@ fn select_mode(app: &mut App, ui: &mut egui::Ui) {
         if ui.add_enabled(!app.selection.is_empty(), egui::Button::new(icons::with(icons::ARROW_LINE_DOWN, &t("Align to the ground"))).min_size(vec2(w, 24.0))).on_hover_text(t("Tilts the selected objects to the ground under them now.")).clicked() { app.align_selection_to_ground(); }
     });
     // The ground of a map of the game stays as the game has it.
-    if !app.ground_locked() { section(ui, &icons::with(icons::STACK, &t("Terrain under objects")), false, |ui| {
-        about(ui, &t("A modifier levels the ground under the object and follows it. The sculpted terrain stays untouched."));
-        let mut changed = pad_sliders(app, ui);
-        if theme::check_row(ui, &mut app.place.pad_follow, t("The ground follows the height of the object")).on_hover_text(t("The ground is levelled to the height the object stands at and comes up or down with it. The object keeps a height of its own, so lifting the ground does not lift it again.")).changed() {
-            let (ids, on): (Vec<u32>, bool) = (app.selection.iter().copied().collect(), app.place.pad_follow);
-            app.set_pad_follow(&ids, on);
-        }
-        ui.add_space(4.0);
-        let w = ui.available_width();
-        if ui.add_enabled(!app.selection.is_empty(), egui::Button::new(icons::with(icons::PLUS, &t("Add modifier to selection"))).min_size(vec2(w, 24.0))).clicked() {
-            let f = app.place.pad_falloff;
-            app.add_pads_for_selection(f);
-            changed = false;
-        }
-        if changed { app.update_selected_pads(); }
-    }); }
+    if !app.ground_locked() { terrain_under_section(app, ui); }
     shortcuts(ui, |ui| {
         let k = &app.settings.keys;
         key_hints(ui, &[
@@ -1639,6 +1624,33 @@ fn rows_section(app: &mut App, ui: &mut egui::Ui) {
         theme::check_row(ui, &mut app.settings.row_flip, t("Turn copies by 180° at random")).on_hover_text(t("About half of the copies face the other way, so both sides of a wall or fence show along it."));
         slider(ui, &t("Random turn ±°"), &mut app.settings.row_turn, 0.0..=45.0, false);
         if (app.settings.row_gap, app.settings.row_angle, app.settings.row_flip, app.settings.row_turn) != before { app.settings.save(); }
+    });
+}
+
+/// The terrain modifiers under the selected objects, in the Select tool and in the Details.
+fn terrain_under_section(app: &mut App, ui: &mut egui::Ui) {
+    section(ui, &icons::with(icons::STACK, &t("Terrain under objects")), false, |ui| {
+        about(ui, &t("A modifier levels the ground under the object and follows it. The sculpted terrain stays untouched."));
+        app.read_selected_pads();
+        let (with, all) = (app.selected_pads(), app.selection.len());
+        if with > 0 { ui.weak(tf("Levelled under {0} of {1} objects", &[&with.to_string(), &all.to_string()])); }
+        let mut changed = pad_sliders(app, ui);
+        if theme::check_row(ui, &mut app.place.pad_follow, t("The ground follows the height of the object")).on_hover_text(t("The ground is levelled to the height the object stands at and comes up or down with it. The object keeps a height of its own, so lifting the ground does not lift it again.")).changed() {
+            let (ids, on): (Vec<u32>, bool) = (app.selection.iter().copied().collect(), app.place.pad_follow);
+            app.set_pad_follow(&ids, on);
+        }
+        ui.add_space(4.0);
+        let w = ui.available_width();
+        if ui.add_enabled(with < all, egui::Button::new(icons::with(icons::PLUS, &t("Add modifier to selection"))).min_size(vec2(w, 24.0))).clicked() {
+            let f = app.place.pad_falloff;
+            app.add_pads_for_selection(f);
+            changed = false;
+        }
+        if with > 0 && ui.add(egui::Button::new(icons::with(icons::TRASH, &t("Remove modifiers from selection"))).min_size(vec2(w, 24.0))).on_hover_text(t("The ground under the selected objects goes back to how it was.")).clicked() {
+            app.remove_selected_pads();
+            changed = false;
+        }
+        if changed { app.update_selected_pads(); }
     });
 }
 
@@ -4121,18 +4133,28 @@ fn details(app: &mut App, ui: &mut egui::Ui) {
             let obj_id = *app.selection.iter().next().unwrap();
             object_details(app, ui);
             placement_section(app, ui, false);
+            ground_sections(app, ui);
             replace_section(app, ui);
             let links = app.doc.as_ref().map(|d| linked_for_object(&d.world, obj_id)).unwrap_or_default();
             linked_section(app, ui, &links);
         } else if app.selection.len() > 1 {
             theme::details_head(ui, icons::SELECTION, theme::pal().kind_model, &selected_text(app.selection.len()), "");
             placement_section(app, ui, true);
+            ground_sections(app, ui);
             crate::find_ui::bulk_section(app, ui);
             replace_section(app, ui);
         } else {
             map_summary(app, ui);
         }
     });
+}
+
+/// The terrain and the surface under the selected objects, one or many. The ground of a map of
+/// the game stays as the game has it.
+fn ground_sections(app: &mut App, ui: &mut egui::Ui) {
+    if app.ground_locked() { return; }
+    terrain_under_section(app, ui);
+    crate::maskmods::selection_section(app, ui);
 }
 
 /// The flags of several selected objects, each shown as set, cleared or mixed; changing one

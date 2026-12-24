@@ -7488,6 +7488,20 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             }
             crate::maskmods::stamp_under_objects(app);
         }
+        // `selground N [size]`: surface N under the selected objects, as the Details paint it;
+        // `unpad` takes the terrain modifiers under them away.
+        "selground" => {
+            app.mask_details.tool.surface = nums.first().map(|v| *v as usize).unwrap_or(usize::MAX);
+            if let Some(s) = nums.get(1) { app.mask_details.tool.stamp.size_m = *s; }
+            crate::maskmods::stamp_under_selection(app);
+            if let Some(d) = &app.doc {
+                eprintln!("SELGROUND {:?} undo={:?}", d.world.mask_mods.modifiers.iter().map(|m| (m.name.clone(), m.tiles.len())).collect::<Vec<_>>(), d.history.undo_label());
+            }
+        }
+        "padinfo" => {
+            if let Some(d) = &app.doc { eprintln!("PADINFO under={} of={} total={} undo={:?}", app.selected_pads(), app.selection.len(), d.world.modifiers.len(), d.history.undo_label()); }
+        }
+        "unpad" => app.remove_selected_pads(),
         "maskunder" => {
             app.mask_tool.surface = nums.first().map(|v| *v as usize).unwrap_or(0);
             app.mask_tool.selection_only = false;

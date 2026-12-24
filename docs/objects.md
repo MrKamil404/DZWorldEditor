@@ -88,6 +88,12 @@ level). **Replace model** puts another model in place of the selected objects: c
 Content Browser, or drop one on it. Where the objects stand, how they are turned and their size stay;
 with several models each object takes one of them.
 
+**Terrain under objects** in the Details is the same as in the Select tool. It also shows how many of
+the selected objects have the ground levelled under them, and takes the modifiers away again.
+**Surface under objects** paints a surface under the selected objects: choose the surface, or leave the
+one assigned to each model in the asset browser. Painting under the same objects again replaces the
+earlier surface. It does not move with the objects: after moving them, paint again.
+
 **Change together**, in the Details of several selected objects, changes all of them in one step:
 
 * **At random** turns, sizes, moves and raises each object by an amount of its own, within the limits
