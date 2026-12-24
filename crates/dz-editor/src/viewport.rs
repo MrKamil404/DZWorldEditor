@@ -1174,7 +1174,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
         };
         let range_m = range_f.ceil() as i32;
         let shading = if top { app.shading2 } else { app.shading3 };
-        if shading == Shading::Lit {
+        if shading.drawn() == Shading::Lit {
             let (ex, ez) = (v.eye[0].round() as i32, v.eye[2].round() as i32);
             let size = world.meta.size_m();
             let mut triangles_left: i64 = 5_000_000;
@@ -5179,8 +5179,8 @@ fn view_header(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     let backing = ui.painter().add(egui::Shape::Noop);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::left_to_right(egui::Align::Center)));
     let shading = if top { &mut app.shading2 } else { &mut app.shading3 };
-    egui::ComboBox::from_id_salt(if top { "shade2" } else { "shade3" }).selected_text(t(shading.name())).width(110.0).show_ui(&mut child, |ui| {
-        for s in Shading::ALL {
+    egui::ComboBox::from_id_salt(if top { "shade2" } else { "shade3" }).selected_text(t(shading.name())).width(110.0).height(400.0).show_ui(&mut child, |ui| {
+        for s in Shading::ALL.into_iter().filter(|s| !top || *s != Shading::Wireframe) {
             ui.selectable_value(shading, s, t(s.name()));
         }
     });
@@ -5191,7 +5191,6 @@ fn view_header(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         top_view_menu(app, &mut child);
     }
     if !top {
-        child.checkbox(&mut app.wireframe, crate::icons::with(crate::icons::CUBE_TRANSPARENT, &t("Wireframe")));
         let mut speed = app.camera.speed;
         if child.add(crate::theme::ValueField::new(&mut speed, 1.0..=4000.0).logarithmic(true).suffix(" m/s").show_value(true).text("")).changed() {
             // The speed is kept in the settings too, so the next start opens with it.
@@ -6170,8 +6169,8 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         viewport_key: top as u8,
         patches: Arc::new(patches),
         ranges,
-        shading: if top { app.shading2 } else { app.shading3 },
-        wireframe: app.wireframe && !top,
+        shading: if top { app.shading2 } else { app.shading3 }.drawn(),
+        wireframe: !top && app.shading3 == Shading::Wireframe,
         brush: brush_of(app, hover),
         grid: [land_grid, if app.show_tile_grid { meta.tile_step() } else { 0.0 }, if app.show_contours { app.contour_interval } else { 0.0 }],
         sea: meta.sea_level,
@@ -6189,7 +6188,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         time: ctx.input(|i| i.time) as f32,
         light: (!top && app.show_shadows && app.settings.lighting.elevation > 1.0).then(|| sun_matrix(&v, app.settings.lighting.sun_direction(), app.settings.lighting.shadow_range)),
         shadow_bias: shadow_bias(app.settings.lighting.shadow_range),
-        ao: if top || (if top { app.shading2 } else { app.shading3 }) != Shading::Lit { 0 } else { app.settings.ambient_occlusion },
+        ao: if top || (if top { app.shading2 } else { app.shading3 }).drawn() != Shading::Lit { 0 } else { app.settings.ambient_occlusion },
         smoothing: app.settings.edge_smoothing,
         map_config,
         loot_heat: app.mode == Mode::Mission && app.mission.dist_overlay && app.mission.dist_heatmap && app.mission.dist_report.is_some(),
@@ -6850,7 +6849,7 @@ fn minimap(app: &mut App, ui: &mut egui::Ui, view: Rect) {
             viewport_key: 2,
             patches: Arc::new(doc.lod.select(&v, quality)),
             ranges: doc.lod.ranges(quality),
-            shading: app.shading2,
+            shading: app.shading2.drawn(),
             wireframe: false,
             brush: None,
             grid: [0.0; 3],
@@ -7166,7 +7165,6 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         // `terrainsize 1024`: another resolution of the terrain, as in Sculpt.
         "terrainsize" => app.resize_terrain(arg.parse().unwrap_or(1024), true),
-        "wireframe" => app.wireframe = arg == "1",
         // `tiledebug 1`: the Paint tool outlines the texture tile under the brush.
         "tiledebug" => app.paint.tile_debug = arg == "1",
         "shadows" => app.show_shadows = arg == "1",

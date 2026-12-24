@@ -95,7 +95,7 @@ generator, road, shape, shape layer or model in the Outliner and choose **Move t
 fly to it.
 
 The bar at the top of each view chooses the shading (Lit, Satellite, Mask, Hillshade, Height,
-Slope — coloured by DayZ vehicle and foot thresholds, Object density, Water flow), wireframe, the speed of the camera, **Lighting** (sun, shadows, atmosphere), **Show** and **Camera**.
+Slope — coloured by DayZ vehicle and foot thresholds, Object density, Water flow, and Wireframe in the 3D view), the speed of the camera, **Lighting** (sun, shadows, atmosphere), **Show** and **Camera**.
 With one of these menus open, point at another to switch to it. A menu closes by itself when you move
 the camera or click in the view, and soon after the pointer has left it.
 Each visual group (**Terrain look**, **Grass range**, **Sea and waves** in **Camera**, and
