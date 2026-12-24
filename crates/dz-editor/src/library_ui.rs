@@ -3047,6 +3047,13 @@ fn target_shapes(w: &World, target: &GenTarget, kind: ShapeKind) -> Vec<MapShape
 
 /// Runs a generator, or puts it in the queue while a task runs; what it made before is replaced.
 pub fn run_generator(app: &mut App, id: u64) {
+    let busy = app.task.is_some();
+    let writes = app.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).is_some_and(|g| g.kind.writes_files());
+    start_generator(app, id);
+    if !busy { app.task_is_generator(writes); }
+}
+
+fn start_generator(app: &mut App, id: u64) {
     app.ensure_mod_layers();
     let Some(doc) = &app.doc else { return };
     let Some(g) = doc.world.generators.iter().find(|g| g.id == id).cloned() else { return };
@@ -4338,6 +4345,8 @@ fn height_job(app: &mut App, title: String, area: Option<dz_core::shapes::Polygo
         job.check()?;
         Ok(Box::new(move |a: &mut App| a.apply_heights(&label, base.data)) as Finish)
     });
+    // Also when it follows another task of the generator, as the beaches of a coast do.
+    app.task_is_generator(false);
 }
 
 /// Replaces the terrain modifier of a generator with a new one, undone together with its objects.

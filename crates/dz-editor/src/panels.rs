@@ -523,7 +523,7 @@ fn edge_panels(app: &mut App, ctx: &egui::Context) {
     let bottom_clear = if app.fullscreen_insets[3] > 0.0 { app.fullscreen_insets[3] + 40.0 } else { 64.0 };
     // Work going on in the background, which the hidden status bar would show.
     if let Some(task) = &app.task {
-        let (title, stage, progress) = (task.title.clone(), task.job.current_stage(), task.job.progress());
+        let (text, stopping, progress) = (task_text(task), task.job.cancelled(), task.job.progress());
         let mut cancel = false;
         let at = pos2(screen.center().x - 200.0, screen.bottom() - bottom_clear);
         egui::Area::new(egui::Id::new("fullscreen_task")).order(egui::Order::Middle).fixed_pos(at).show(ctx, |ui| {
@@ -531,8 +531,8 @@ fn edge_panels(app: &mut App, ctx: &egui::Context) {
                 ui.set_width(400.0);
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.add(egui::ProgressBar::new(progress).desired_width(300.0).text(format!("{title}: {stage}")));
-                    cancel = ui.small_button(t("Cancel")).on_hover_text(cancel_tip(app)).clicked();
+                    ui.add(egui::ProgressBar::new(progress).desired_width(300.0).text(text));
+                    cancel = ui.add_enabled(!stopping, egui::Button::new(t("Cancel")).small()).on_hover_text(cancel_tip(app)).clicked();
                 });
                 waiting_generators(app, ui);
             });
@@ -1296,6 +1296,12 @@ pub fn brush_hints(app: &App, ui: &mut egui::Ui, invert: Option<&str>, smooth: b
     key_hints(ui, &rows);
 }
 
+/// What the running task does, or that it is being stopped.
+fn task_text(task: &crate::app::Task) -> String {
+    if task.job.cancelled() { return tf("Stopping: {0}", &[&task.title]); }
+    format!("{}: {}", task.title, task.job.current_stage())
+}
+
 fn cancel_tip(app: &App) -> String {
     t(if app.gen_queue.is_empty() { "Stops this task" } else { "Stops this task and takes the waiting generators out of the queue" })
 }
@@ -1330,8 +1336,8 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
                 ui.label(RichText::new(msg).small().strong().color(theme::pal().accent));
             } else if let Some(task) = &app.task {
                 ui.spinner();
-                ui.add(egui::ProgressBar::new(task.job.progress()).desired_width(220.0).text(format!("{}: {}", task.title, task.job.current_stage())));
-                cancel = ui.small_button(t("Cancel")).on_hover_text(cancel_tip(app)).clicked();
+                ui.add(egui::ProgressBar::new(task.job.progress()).desired_width(220.0).text(task_text(task)));
+                cancel = ui.add_enabled(!task.job.cancelled(), egui::Button::new(t("Cancel")).small()).on_hover_text(cancel_tip(app)).clicked();
             } else if let Some((at, stage)) = crate::road_net_ui::building(app) {
                 ui.spinner();
                 ui.add(egui::ProgressBar::new(at).desired_width(340.0).text(format!("{}: {stage}", t("Making the generated roads"))));

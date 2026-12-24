@@ -8333,15 +8333,18 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "genrun" => {
             let last = app.doc.as_ref().map_or(0, |d| d.world.generators.len().saturating_sub(1));
             // Several numbers run as if clicked one after another: those after the first wait.
-            let mut which: Vec<usize> = nums.iter().map(|v| *v as usize).collect();
-            if arg == "last" { which = vec![last]; } else if which.is_empty() { which = vec![0]; }
-            for index in which {
+            // Between them `cancel` presses Cancel, and `sleep:800` lets the task run meanwhile.
+            for word in if arg.is_empty() { "0" } else { arg.as_str() }.split_whitespace() {
+                if word == "cancel" { app.cancel_task(); continue; }
+                if let Some(ms) = word.strip_prefix("sleep:").and_then(|v| v.parse().ok()) {
+                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                    continue;
+                }
+                let index = if word == "last" { last } else { word.parse().unwrap_or(0) };
                 if let Some(id) = app.doc.as_ref().and_then(|d| d.world.generators.get(index)).map(|g| g.id) {
                     crate::library_ui::run_generator(app, id);
                 }
             }
-            // `genrun 0 1 cancel`: and Cancel pressed right after.
-            if arg.ends_with("cancel") { app.cancel_task(); }
             eprintln!("GENQUEUE running={:?} waiting={:?}", app.task.as_ref().map(|t| t.title.clone()), app.gen_queue);
         }
         // genfields <style> {settings}: the last generator, which must be Fields.

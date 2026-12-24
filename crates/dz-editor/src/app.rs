@@ -394,6 +394,9 @@ pub struct Task {
     pub title: String,
     pub job: Job,
     rx: Receiver<Result<Finish, String>>,
+    /// A generator: once cancelled, nothing of it reaches the map. `Some(true)` for one that
+    /// writes files, which must have ended before the next one starts.
+    generator: Option<bool>,
 }
 
 #[derive(Clone, Default)]
@@ -1788,12 +1791,21 @@ impl App {
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Self::bg_pool().install(|| f(&j))));
             let r = match r {
                 Ok(r) => r.map_err(|e| format!("{e:#}")),
+                Err(e) if Job::was_stopped(&*e) => Err("Cancelled".to_string()),
                 Err(_) => Err("Internal error".to_string()),
             };
             let _ = tx.send(r);
             ctx.request_repaint();
         });
-        self.task = Some(Task { title, job, rx });
+        self.task = Some(Task { title, job, rx, generator: None });
+    }
+
+    /// Says that the task just started is a generator, which Cancel stops wherever it is.
+    pub fn task_is_generator(&mut self, writes_files: bool) {
+        if let Some(task) = &mut self.task {
+            task.job.stop_anywhere();
+            task.generator = Some(writes_files);
+        }
     }
 
     /// Lets a generator run once the work before it is done. One that waits already keeps its place.
@@ -1801,10 +1813,19 @@ impl App {
         if !self.gen_queue.contains(&id) { self.gen_queue.push_back(id); }
     }
 
-    /// Stops the task that runs, and with it the generators and roads waiting after it. Some
-    /// tasks cannot stop halfway and still finish, so what waits is let go of here.
+    /// Stops the task that runs, and with it the generators and roads waiting after it. What is
+    /// put in the queue later stays there.
     pub fn cancel_task(&mut self) {
-        if let Some(task) = &self.task { task.job.cancel(); }
+        if let Some(task) = &self.task {
+            task.job.cancel();
+            // A generator that only computes is let go of at once: its thread ends by itself
+            // and nothing takes its result.
+            if task.generator == Some(false) {
+                let title = task.title.clone();
+                self.task = None;
+                self.info(tf("{0}: stopped", &[&title]));
+            }
+        }
         self.gen_queue.clear();
         self.route_queue.clear();
     }
@@ -1884,10 +1905,15 @@ impl App {
         self.warn_foreign_edits();
         let mut messages = Vec::new();
         let mut finished = None;
+        let mut stopped = false;
         if let Some(task) = &self.task {
             messages = task.job.take_log();
             match task.rx.try_recv() {
-                Ok(r) => finished = Some((r, task.title.clone())),
+                Ok(r) => {
+                    // Some generators end with what they have when cancelled, or never look.
+                    stopped = task.generator.is_some() && task.job.cancelled();
+                    finished = Some((r, task.title.clone()));
+                }
                 Err(std::sync::mpsc::TryRecvError::Empty) => self.ctx.request_repaint_after(Duration::from_millis(100)),
                 Err(_) => finished = Some((Err("Task stopped".to_string()), task.title.clone())),
             }
@@ -1901,20 +1927,14 @@ impl App {
         if let Some((r, title)) = finished {
             self.task = None;
             match r {
+                _ if stopped => self.info(tf("{0}: stopped", &[&title])),
                 Ok(f) => {
                     f(self);
                     if self.status.is_empty() {
                         self.status = title;
                     }
                 }
-                Err(e) => {
-                    // A run that was stopped stops those waiting after it too.
-                    if e.contains("Cancelled") {
-                        self.gen_queue.clear();
-                        self.route_queue.clear();
-                    }
-                    self.error(format!("{title}: {e}"));
-                }
+                Err(e) => self.error(format!("{title}: {e}")),
             }
         }
         if self.task.is_none() {

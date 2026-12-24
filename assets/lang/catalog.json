@@ -8006,6 +8006,16 @@
   "pl": "Czeka na swoją kolej",
   "ru": "Ждёт своей очереди"
  },
+ "{0}: stopped": {
+  "de": "{0}: abgebrochen",
+  "pl": "{0}: zatrzymano",
+  "ru": "{0}: остановлено"
+ },
+ "Stopping: {0}": {
+  "de": "Wird abgebrochen: {0}",
+  "pl": "Zatrzymywanie: {0}",
+  "ru": "Остановка: {0}"
+ },
  "Stops this task": {
   "de": "Bricht diese Aufgabe ab",
   "pl": "Zatrzymuje to zadanie",

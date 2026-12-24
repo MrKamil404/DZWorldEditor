@@ -140,7 +140,9 @@ by the roads. Surface painting also has **Biome presets**: the surfaces of one o
 **Generate** can be pressed while another generator, a build or an import is running. The generator
 then waits and starts by itself when the work before it is done, with the settings it has by then.
 **Waiting** in the status bar shows how many are waiting. Click it for the list in the order they
-run; the X takes one out. **Cancel** stops the current task and empties the queue.
+run; the X takes one out. **Cancel** stops the current task and empties the queue. A
+cancelled generator changes nothing on the map. One that writes models to the work drive (water,
+snow, underground, Biomes) first comes to a safe end; the status bar shows **Stopping** meanwhile.
 
 ## Biomes
 
