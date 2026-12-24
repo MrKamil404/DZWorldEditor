@@ -9801,11 +9801,6 @@
   "pl": "Persistence serwera: to, co jest teraz na mapie. Usunięcie uruchamia ekonomię od nowa.",
   "ru": "Persistence сервера: то, что сейчас на карте. Удаление запускает экономику заново."
  },
- "Perspective": {
-  "de": "Perspektive",
-  "pl": "Perspektywa",
-  "ru": "Перспектива"
- },
  "Physics and sounds": {
   "de": "Physik und Geräusche",
   "pl": "Fizyka i dźwięki",
