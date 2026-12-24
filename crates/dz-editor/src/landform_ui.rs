@@ -121,7 +121,7 @@ pub(super) fn run(app: &mut App, id: u64) {
             // The streams, forests and surfaces of the biomes follow the new valleys.
             if g.rerun_biomes {
                 for b in biomes {
-                    if !a.gen_queue.contains(&b) { a.gen_queue.push_back(b); }
+                    a.queue_generator(b);
                 }
             }
         }) as Finish)

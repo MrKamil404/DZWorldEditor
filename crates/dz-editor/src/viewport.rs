@@ -8332,10 +8332,17 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "gensel" => app.selected_generator = app.doc.as_ref().and_then(|d| d.world.generators.get(nums.first().map_or(0, |v| *v as usize))).map(|g| g.id),
         "genrun" => {
             let last = app.doc.as_ref().map_or(0, |d| d.world.generators.len().saturating_sub(1));
-            let index = if arg == "last" { last } else { nums.first().map(|v| *v as usize).unwrap_or(0) };
-            if let Some(id) = app.doc.as_ref().and_then(|d| d.world.generators.get(index)).map(|g| g.id) {
-                crate::library_ui::run_generator(app, id);
+            // Several numbers run as if clicked one after another: those after the first wait.
+            let mut which: Vec<usize> = nums.iter().map(|v| *v as usize).collect();
+            if arg == "last" { which = vec![last]; } else if which.is_empty() { which = vec![0]; }
+            for index in which {
+                if let Some(id) = app.doc.as_ref().and_then(|d| d.world.generators.get(index)).map(|g| g.id) {
+                    crate::library_ui::run_generator(app, id);
+                }
             }
+            // `genrun 0 1 cancel`: and Cancel pressed right after.
+            if arg.ends_with("cancel") { app.cancel_task(); }
+            eprintln!("GENQUEUE running={:?} waiting={:?}", app.task.as_ref().map(|t| t.title.clone()), app.gen_queue);
         }
         // genfields <style> {settings}: the last generator, which must be Fields.
         "genfields" => {

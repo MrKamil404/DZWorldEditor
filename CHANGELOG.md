@@ -2,10 +2,15 @@
 
 ## 0.9.4
 
+### New
+
+- **Generators wait in a queue.** Press **Generate** while another generator or task is running and the generator starts by itself once that is done. Before, the click was lost with "Another task is still running". The status bar shows how many are waiting; click it for the list, where the X takes one out. **Cancel** stops the current task and empties the queue. A waiting generator uses the settings it has when it starts, so you can still change them.
+
 ### Fixed
 
 - **Undo works while you draw a shape or a road.** Ctrl+Z now takes back the last point of the polygon or polyline being drawn, instead of undoing an earlier change of the map. The same goes for generated roads. The Undo button, the **Edit** menu and **All commands** (F1) now do the same as the key.
 - **Redo brings the points back.** While you draw, Redo returns the points (or road pieces) taken back with Undo or Backspace, one by one, and leaves the map alone. Placing a new point ends that. Once the shape or road is finished, Undo takes it back as a whole, as before.
+- **Undo of Surface painting takes back only the painting.** One Undo after this generator also took back the change made just before it, whatever that was.
 
 ## 0.9.3
 

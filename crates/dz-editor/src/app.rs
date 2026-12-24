@@ -1796,6 +1796,32 @@ impl App {
         self.task = Some(Task { title, job, rx });
     }
 
+    /// Lets a generator run once the work before it is done. One that waits already keeps its place.
+    pub fn queue_generator(&mut self, id: u64) {
+        if !self.gen_queue.contains(&id) { self.gen_queue.push_back(id); }
+    }
+
+    /// Stops the task that runs, and with it the generators and roads waiting after it. Some
+    /// tasks cannot stop halfway and still finish, so what waits is let go of here.
+    pub fn cancel_task(&mut self) {
+        if let Some(task) = &self.task { task.job.cancel(); }
+        self.gen_queue.clear();
+        self.route_queue.clear();
+    }
+
+    /// The next generator of the queue that can start now: none while the list of models is
+    /// read, and Biomes, which may ask about surfaces, not over a dialog that is open.
+    fn next_generator(&mut self) -> Option<u64> {
+        if self.assets_rx.is_some() { return None; }
+        let world = &self.doc.as_ref()?.world;
+        // Those deleted while they waited are passed over.
+        self.gen_queue.retain(|id| world.generators.iter().any(|g| g.id == *id));
+        let id = *self.gen_queue.front()?;
+        let asks = world.generators.iter().any(|g| g.id == id && matches!(g.kind, dz_core::library::GeneratorKind::Biomes(_)));
+        if asks && !matches!(self.dialog, Dialog::None) { return None; }
+        self.gen_queue.pop_front()
+    }
+
     /// Works out where water flows again when a view shows it and the terrain has changed,
     /// at most every second and a half, so sculpting stays smooth.
     fn keep_flow(&mut self) {
@@ -1906,8 +1932,7 @@ impl App {
                 } else {
                     self.info(tf("{0} roads built", &[&tried.to_string()]));
                 }
-            } else if let Some(id) = self.gen_queue.front().copied().filter(|_| self.assets_rx.is_none()) {
-                self.gen_queue.pop_front();
+            } else if let Some(id) = self.next_generator() {
                 crate::library_ui::run_generator(self, id);
             }
         }
@@ -2376,6 +2401,9 @@ impl App {
         self.camera.pos = [(center[0] - side * 0.15).clamp(0.0, side), ground + side * 0.09, (center[1] - side * 0.2).clamp(0.0, side)];
         self.camera.look_at([center[0], ground, center[1]]);
         self.line.points.clear();
+        // What waited belongs to the project that was open before.
+        self.gen_queue.clear();
+        self.route_queue.clear();
         self.net.reset_for_world();
         self.shape.selection.clear();
         self.shape.vertices.clear();
