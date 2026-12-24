@@ -7,10 +7,12 @@
 - **Generators wait in a queue.** Press **Generate** while another generator or task is running and the generator starts by itself once that is done. Before, the click was lost with "Another task is still running". The status bar shows how many are waiting; click it for the list, where the X takes one out. **Cancel** stops the current task and empties the queue; what you add afterwards stays. A waiting generator uses the settings it has when it starts, so you can still change them.
 - **Terrain and surface under objects in the Details.** With one or more objects selected, the Details have **Terrain under objects** (level the ground under them, change the margin and blend, take it away again) and **Surface under objects** (paint a surface under them). Both work on whatever is selected, with nothing else to choose. Painting under the same objects again replaces the earlier surface.
 - **The menus over the view close by themselves.** **Lighting**, **Show**, **Camera** and **Top view** close when you go back to work: when you move the camera, turn the wheel or click in the view, or half a second after the pointer has left the menu. No need to click the button again. With one open, point at another button to switch to it. The label **Perspective** is gone from the bar.
+- **A dry steppe from Chernarus and Livonia.** The Biomes generator has a new biome, **Dry steppe (Chernarus and Livonia)**, made after the steppe north of the Black Sea: dry grass with patches of bare soil, taller grass in the hollows, oak woods and blackthorn only in the ravines, willows and poplars along the water. It needs no files of Nasdara. **Edit the biome** has a new setting, **Dry grass**, that turns the grass on the satellite to straw in any biome with the style of Chernarus, Livonia or Sakhal.
 
 ### Changed
 
 - **Wireframe is a display mode.** It moved from its own switch in the bar to the list with Lit, Mask and the others, in the 3D view. Choose another mode to leave it.
+- **The Dry steppe (Nasdara) looks more like one.** It has patches of bare soil and gravel, greener grass and ash groves only in the hollows, much less scrub and no oleanders on the open land. It also suits a cooler climate than before. A new Biomes generator now starts with the steppe of Chernarus and Livonia instead of this one. Projects you already have keep their biomes as they are; add the biome again to get the new one.
 
 ### Fixed
 

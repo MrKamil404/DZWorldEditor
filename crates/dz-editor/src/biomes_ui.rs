@@ -383,6 +383,10 @@ fn biome_fields(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext
             for (s, name, hint) in &styles { ui.selectable_value(&mut b.sat_style, Some(*s), name).on_hover_text(hint); }
         }).response.on_hover_text(t("How the satellite of this biome is painted. Where two biomes with different styles meet, the two mix in a narrow band."));
     });
+    let mut dry = b.dry_grass.unwrap_or(0.0);
+    if hinted(ui, t("Dry grass"), &mut dry, 0.0..=1.0, t("How far the grass has dried to straw on the satellite: 0 fresh, 1 straw. Works in the styles of Chernarus, Livonia and Sakhal.")) {
+        b.dry_grass = (dry > 0.0).then_some(dry);
+    }
     {
         use dz_core::biomes::{BeachPresets, BeachStyle};
         let prev_beach = b.beach_style;

@@ -31,10 +31,18 @@ impl BiomeSurface {
         self.conditions = conditions;
         self
     }
+    /// Left out when the project has no surface for it, instead of a stand-in.
+    fn distinct(mut self) -> Self {
+        self.distinct = true;
+        self
+    }
 }
 
 fn hollow(from: f32, edge_noise: f32) -> Conditions {
     Conditions { hollow: Some([from, 100.0]), edge_noise, ..Default::default() }
+}
+fn crest(from: f32, edge_noise: f32) -> Conditions {
+    Conditions { hollow: Some([-100.0, -from]), edge_noise, ..Default::default() }
 }
 fn wet(from: f32, edge_noise: f32) -> Conditions {
     Conditions { wetness: Some([from, 1.0]), edge_noise, ..Default::default() }
@@ -154,6 +162,7 @@ fn chernarus() -> Biome {
         edge: plants(&[("b_prunusSpinosa_2s", 3.0), ("b_prunusSpinosa_1s", 3.0), ("b_crataegusLaevigata_2s", 2.5), ("b_crataegusLaevigata_1s", 1.5), ("b_corylusAvellana_2s", 1.5), ("b_rosaCanina_2s", 1.0), ("t_FagusSylvatica_1s", 0.7)], ""),
         edge_density: 160.0,
         sat_style: Some(SatGenStyle::Chernarus),
+        dry_grass: None,
         ponds: Some(1.0),
         pond_style: Some(PondStyle::ChernarusPond),
         streams: None,
@@ -202,6 +211,7 @@ fn livonia() -> Biome {
         edge: plants(&[("b_corylusHeterophylla_1s_summer", 3.0), ("b_betulaNana_1s_summer", 2.5), ("b_rosaCanina_2s_summer", 2.5), ("b_sambucusNigra_1s_summer", 1.5), ("b_caraganaArborescens_2s_summer", 1.0), ("t_BetulaPendulaE_1s_summer", 0.8)], ""),
         edge_density: 190.0,
         sat_style: Some(SatGenStyle::Livonia),
+        dry_grass: None,
         ponds: Some(1.3),
         pond_style: Some(PondStyle::LivoniaPond),
         streams: None,
@@ -256,6 +266,7 @@ fn sakhal() -> Biome {
         edge: plants(&[("b_betulaNana_1s_winter", 3.0), ("b_betulaHumilis_1s_winter", 3.0), ("b_BetulaPendula_1f_winter", 1.5), ("b_PiceaAbies_1f_winter", 1.5)], ""),
         edge_density: 130.0,
         sat_style: Some(SatGenStyle::Sakhal),
+        dry_grass: None,
         ponds: Some(0.7),
         pond_style: Some(PondStyle::SakhalIce),
         streams: None,
@@ -287,6 +298,7 @@ fn desert() -> Biome {
         edge: Vec::new(),
         edge_density: 0.0,
         sat_style: None,
+        dry_grass: None,
         ponds: Some(0.05),
         pond_style: Some(PondStyle::Takistan),
         streams: Some(0.0),
@@ -321,6 +333,7 @@ fn alpine() -> Biome {
         edge: plants(&[("b_PiceaAbies_1f", 3.0), ("b_PiceaAbies_1fb", 3.0), ("t_PiceaAbies_1s", 1.5), ("b_betulaHumilis_1s", 1.5)], ""),
         edge_density: 150.0,
         sat_style: None,
+        dry_grass: None,
         ponds: Some(0.6),
         pond_style: Some(PondStyle::LivoniaClear),
         streams: None,
@@ -355,6 +368,7 @@ fn winter() -> Biome {
         edge: plants(&[("b_betulaHumilis_1s_winter", 3.0), ("b_BetulaPendula_1f_winter", 2.0), ("b_PiceaAbies_1f_winter", 2.0), ("b_caraganaArborescens_2s_winter", 1.5), ("t_PiceaAbies_1s_winter", 1.0)], ""),
         edge_density: 140.0,
         sat_style: Some(SatGenStyle::Sakhal),
+        dry_grass: None,
         ponds: Some(0.8),
         pond_style: Some(PondStyle::SakhalIce),
         streams: None,
@@ -405,6 +419,7 @@ fn taiga() -> Biome {
         edge: latefall_edge(),
         edge_density: 150.0,
         sat_style: Some(SatGenStyle::Sakhal),
+        dry_grass: None,
         ponds: Some(1.0),
         pond_style: Some(PondStyle::ChernarusLake),
         streams: None,
@@ -448,6 +463,7 @@ fn first_snow() -> Biome {
         edge: latefall_edge(),
         edge_density: 150.0,
         sat_style: Some(SatGenStyle::Sakhal),
+        dry_grass: None,
         ponds: Some(0.9),
         pond_style: Some(PondStyle::ChernarusLake),
         streams: None,
@@ -462,27 +478,33 @@ fn first_snow() -> Biome {
     }
 }
 
+/// The steppe of Nasdara. See [`plains_steppe`] for what a dry steppe is like.
 fn steppe() -> Biome {
     Biome {
         name: "Dry steppe".into(),
         summary: "Yellow grass to the horizon, bare soil on the slopes, poplars along the water".into(),
         color: [204, 196, 92],
-        temperature: [12.0, 20.0],
+        temperature: [10.0, 17.0],
         moisture: [0.15, 0.38],
         surfaces: vec![
             rule(surface("Dry grass", r"dz\surfaces_takistan\data\terrain\nasdara_grass_dry.rvmat", &[&["grass_dry", "stubble", "grass_brown"], &["grass"]]), ALL, ANY, 0.0, 1.0),
+            rule(surface("Soil", r"dz\surfaces_takistan\data\terrain\nasdara_soil.rvmat", &[&["soil", "dirt"]]), [1.0, 9000.0], [0.0, 12.0], 60.0, 0.15).distinct(),
+            rule(surface("Soil", r"dz\surfaces_takistan\data\terrain\nasdara_soil.rvmat", &[&["soil", "dirt"]]), [1.0, 9000.0], [12.0, 28.0], 45.0, 0.45).distinct(),
+            rule(surface("Gravel", r"dz\surfaces_takistan\data\terrain\nasdara_desert_gravel.rvmat", &[&["gravel"]]), [1.0, 9000.0], [0.0, 28.0], 50.0, 0.5).when(crest(0.6, 12.0)).distinct(),
+            rule(surface("Green grass", r"dz\surfaces_takistan\data\terrain\nasdara_grass_green.rvmat", &[&["grass_green", "grass1"], &["grass"]]), [0.2, 9000.0], [0.0, 25.0], 0.0, 1.0).when(hollow(0.7, 12.0)),
             rule(surface("Green grass", r"dz\surfaces_takistan\data\terrain\nasdara_grass_green.rvmat", &[&["grass_green", "grass1"], &["grass"]]), [0.2, 9000.0], [0.0, 25.0], 0.0, 1.0).when(near_water(35.0, 12.0)),
             rule(surface("Rock", r"dz\surfaces_takistan\data\terrain\nasdara_stony.rvmat", &[&["stony", "rock", "stone", "cliff"]]), ALL, [28.0, 90.0], 0.0, 1.0),
             rule(surface("Shore", r"dz\surfaces_takistan\data\terrain\nasdara_sand.rvmat", &[&["sand", "beach"], &["gravel", "mud", "stone"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
         ],
         forests: vec![
-            forest("Poplars by the water", 0.35, 80.0, plants(&[("t_Populus_2s", 4.0), ("t_Populus_2sb", 4.0), ("t_FraxinusExcelsior_2s_spring", 1.5), ("t_FraxinusExcelsior_2w_spring", 1.0), ("b_NeriumOleander_1s", 1.5), ("b_PeganumHarmala_2s", 1.5)], ""), SurfaceRef::default()).open().on(near_water(70.0, 20.0)),
-            forest("Ash grove", 0.04, 120.0, plants(&[("t_FraxinusExcelsior_2s_spring", 4.0), ("t_FraxinusExcelsior_2w_spring", 3.0), ("t_PrunusDomestica_1s", 1.5), ("t_PrunusDomestica_2s", 1.0), ("b_PeganumHarmala_1s", 2.0)], ""), SurfaceRef::default()),
-            forest("Steppe scrub", 0.22, 45.0, plants(&[("b_PeganumHarmala_1s", 3.0), ("b_PeganumHarmala_2s", 2.5), ("b_PeganumHarmala_2sb", 2.0), ("b_NeriumOleander_1d", 0.5), ("t_FraxinusExcelsior_2s_spring", 0.1)], ""), SurfaceRef::default()).open(),
+            forest("Poplars by the water", 0.35, 80.0, plants(&[("t_Populus_2s", 4.0), ("t_Populus_2sb", 4.0), ("t_FraxinusExcelsior_2s_spring", 1.5), ("t_FraxinusExcelsior_2w_spring", 1.0)], ""), SurfaceRef::default()).open().on(near_water(70.0, 20.0)),
+            forest("Ash grove", 0.35, 120.0, plants(&[("t_FraxinusExcelsior_2s_spring", 4.0), ("t_FraxinusExcelsior_2w_spring", 3.0), ("t_PrunusDomestica_1s", 1.5), ("t_PrunusDomestica_2s", 1.0), ("b_PeganumHarmala_1s", 2.0)], ""), SurfaceRef::default()).on(hollow(0.9, 12.0)),
+            forest("Steppe scrub", 0.07, 90.0, plants(&[("b_PeganumHarmala_1s", 4.0), ("b_PeganumHarmala_2s", 2.5), ("b_PeganumHarmala_2sb", 2.0)], ""), SurfaceRef::default()).open(),
         ],
-        edge: plants(&[("b_PeganumHarmala_2s", 3.0), ("b_PeganumHarmala_1s", 2.0), ("b_NeriumOleander_1s", 1.0)], ""),
+        edge: plants(&[("b_PeganumHarmala_2s", 3.0), ("b_PeganumHarmala_1s", 2.0)], ""),
         edge_density: 60.0,
         sat_style: None,
+        dry_grass: None,
         ponds: Some(0.3),
         pond_style: Some(PondStyle::ChernarusPond),
         streams: Some(0.5),
@@ -491,6 +513,63 @@ fn steppe() -> Biome {
         beach_objects: Default::default(),
         cliffs: cliffs("rocks_takistan", &["rock_sand_monolith1", "rock_sand_monolith2", "rock_sand_wallh1", "rock_sand_wallh2", "rock_sand_apart1", "rock_sand_spike2"], 30.0, 8.0, 22.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 10.0), ("stone4_sand", 7.0), ("stone3_sand", 2.0), ("stones_sand_erosion", 2.0), ("stone1_sand", 0.5)], 1.2, StonePlace::Anywhere)],
+    }
+}
+
+/// The steppe north of the Black Sea, with the plants and surfaces of Chernarus and Livonia.
+///
+/// Dry steppe gets 250 to 400 mm of rain a year at a mean of about 10 °C (Askania-Nova: 9.8).
+/// Tufts of feather grass and fescue cover 50 to 70 % of the ground and bare soil shows between
+/// them, most of all on patches of salty soil, while the grass is taller and greener in the
+/// hollows. Woods take some 3 % of the land: oak with ash and wild pear in the ravines, thickets
+/// of blackthorn and pea shrub round them, willows and poplars along the rivers. The flat land
+/// between has no trees.
+fn plains_steppe() -> Biome {
+    // The hollows and patches of taller grass share a surface, and the pond style takes the soil
+    // and the dry grass, so that a texture tile has room for all of them.
+    let tall = || surface("Tall grass", r"dz\surfaces\data\terrain\cp_grass_tall.rvmat", &[&["grass_tall"], &["grass1", "grass_green"]]);
+    let soil = || surface("Soil", r"dz\surfaces_bliss\data\terrain\en_soil.rvmat", &[&["soil", "dirt"]]);
+    let floor = || surface("Forest floor", r"dz\surfaces\data\terrain\cp_broadleaf_sparse1.rvmat", &[&["broadleaf", "forest_dec"], &["forest"]]);
+    let stones_floor = || surface("Rock", r"dz\surfaces_bliss\data\terrain\en_stones.rvmat", &[&["stones", "stony", "rock", "stone", "cliff", "gravel"]]);
+    Biome {
+        name: "Dry steppe (Chernarus and Livonia)".into(),
+        summary: "Dry grass with patches of bare soil, oaks and blackthorn only in the ravines, willows along the water".into(),
+        color: [176, 168, 74],
+        temperature: [7.0, 13.0],
+        moisture: [0.18, 0.42],
+        surfaces: vec![
+            rule(surface("Dry grass", r"dz\surfaces_bliss\data\terrain\en_grass2.rvmat", &[&["grass2", "grass_dry", "grass_brown"], &["grass"]]), ALL, ANY, 0.0, 1.0),
+            rule(tall(), [1.0, 9000.0], [0.0, 25.0], 170.0, 0.2).distinct(),
+            rule(soil(), [1.0, 9000.0], [0.0, 12.0], 50.0, 0.1).distinct(),
+            rule(soil(), [1.0, 9000.0], [12.0, 30.0], 45.0, 0.35).distinct(),
+            rule(stones_floor(), [1.0, 9000.0], [0.0, 30.0], 40.0, 0.35).when(crest(0.8, 12.0)),
+            rule(tall(), [0.2, 9000.0], [0.0, 30.0], 0.0, 1.0).when(hollow(0.6, 12.0)),
+            rule(tall(), [0.2, 9000.0], [0.0, 25.0], 0.0, 1.0).when(near_water(35.0, 12.0)),
+            rule(stones_floor(), ALL, [32.0, 90.0], 0.0, 1.0),
+            rule(stones_floor(), [-1000.0, 1.6], ANY, 0.0, 1.0),
+        ],
+        forests: vec![
+            forest("Oak wood in the ravines", 0.5, 170.0, plants(&[
+                ("t_quercusRobur_2s", 5.0), ("t_quercusRobur_2sb", 5.0), ("t_quercusRobur_1s", 5.0), ("t_quercusRobur_1f", 3.0), ("t_quercusRobur_2f", 3.0), ("t_quercusRobur_2fb", 3.0), ("t_FraxinusExcelsior_2s", 3.0), ("t_FraxinusExcelsior_2f", 2.0), ("t_pyrusCommunis_2s", 1.5), ("t_pyrusCommunis_3s", 0.5),
+                ("b_crataegusLaevigata_1s", 2.5), ("b_crataegusLaevigata_2s", 2.5), ("b_prunusSpinosa_2s", 3.0), ("b_sambucusNigra_1s", 1.0),
+            ], ""), floor()).on(hollow(1.0, 12.0)),
+            forest("Willows and poplars by the water", 0.30, 90.0, plants(&[("t_salixAlba_2s", 5.0), ("t_salixAlba_2sb", 4.0), ("t_populusAlba_2s", 2.0), ("t_populusAlba_3s", 1.5), ("t_populusAlba_1f", 1.5), ("b_sambucusNigra_2s", 1.0), ("b_rosaCanina_2s", 1.0)], ""), SurfaceRef::default()).open().on(near_water(60.0, 18.0)),
+            forest("Reeds", 0.20, 260.0, plants(&[("b_phragmitesAustralis_summer", 1.0)], ""), SurfaceRef::default()).open().heights(-0.6, 9000.0).on(near_water(12.0, 5.0)),
+            forest("Blackthorn thickets", 0.30, 190.0, plants(&[("b_prunusSpinosa_1s", 5.0), ("b_prunusSpinosa_2s", 5.0), ("b_rosaCanina_1s", 1.5), ("b_rosaCanina_2s", 1.5), ("b_crataegusLaevigata_1s", 1.5), ("b_caraganaArborescens_2s_summer", 2.0)], ""), SurfaceRef::default()).open().on(hollow(0.5, 15.0)),
+            forest("Steppe shrubs", 0.025, 60.0, plants(&[("b_caraganaArborescens_2s_summer", 3.0), ("b_prunusSpinosa_1s", 2.0), ("b_rosaCanina_1s", 2.0), ("t_pyrusCommunis_2s", 0.05)], ""), SurfaceRef::default()).open(),
+        ],
+        edge: plants(&[("b_prunusSpinosa_1s", 3.0), ("b_prunusSpinosa_2s", 3.0), ("b_caraganaArborescens_2s_summer", 1.5), ("b_rosaCanina_2s", 1.5), ("b_crataegusLaevigata_1s", 1.0)], ""),
+        edge_density: 170.0,
+        sat_style: Some(SatGenStyle::Livonia),
+        dry_grass: Some(1.0),
+        ponds: Some(0.3),
+        pond_style: Some(PondStyle::LivoniaPond),
+        streams: Some(0.5),
+        wetlands: None,
+        beach_style: BeachStyle::Chernarus,
+        beach_objects: Default::default(),
+        cliffs: cliffs("rocks", &["rock_wallh1", "rock_wallh2", "rock_wallh3", "rock_apart1", "rock_apart2", "rock_monolith1"], 32.0, 6.0, 24.0),
+        stones: vec![stones("rocks", &[("stone5", 12.0), ("stone4", 6.0), ("stones_erosion", 2.0), ("stone3", 0.6)], 0.5, StonePlace::Open)],
     }
 }
 
@@ -517,6 +596,7 @@ fn mediterranean() -> Biome {
         edge: plants(&[("b_NeriumOleander_1s", 2.0), ("b_NeriumOleander_1sb", 2.0), ("b_PinusBrutia_1s", 2.0), ("b_PeganumHarmala_2s", 1.5)], ""),
         edge_density: 100.0,
         sat_style: None,
+        dry_grass: None,
         ponds: Some(0.25),
         pond_style: Some(PondStyle::LivoniaClear),
         streams: Some(0.6),
@@ -553,6 +633,7 @@ fn swamp() -> Biome {
         edge: plants(&[("b_betulaHumilis_1s", 4.0), ("b_sambucusNigra_1s", 2.0), ("b_BetulaPendula_1f", 1.5)], ""),
         edge_density: 170.0,
         sat_style: Some(SatGenStyle::Chernarus),
+        dry_grass: None,
         ponds: Some(3.0),
         pond_style: Some(PondStyle::ChernarusPond),
         streams: None,
@@ -568,7 +649,7 @@ fn swamp() -> Biome {
 /// names are kept in the favourites of users. A biome is known by its place here, so new ones
 /// go at the end.
 pub(super) fn all() -> Vec<Biome> {
-    vec![chernarus(), livonia(), sakhal(), desert(), alpine(), winter(), taiga(), steppe(), mediterranean(), swamp(), first_snow()]
+    vec![chernarus(), livonia(), sakhal(), desert(), alpine(), winter(), taiga(), steppe(), mediterranean(), swamp(), first_snow(), plains_steppe()]
 }
 
 #[cfg(test)]
@@ -592,5 +673,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A dry steppe has no trees on the flat land: they stand in hollows or by the water, and
+    /// what grows anywhere is thin scrub.
+    #[test]
+    fn trees_of_the_dry_steppes_keep_to_hollows_and_water() {
+        for b in [steppe(), plains_steppe()] {
+            for f in &b.forests {
+                let anywhere = f.conditions.hollow.is_none() && f.conditions.water_dist.is_none();
+                let all: f32 = f.plants.iter().map(|p| p.1).sum();
+                let trees: f32 = f.plants.iter().filter(|p| p.0.starts_with("t_")).map(|p| p.1).sum();
+                assert!(!anywhere || (f.cover <= 0.1 && trees < all * 0.02), "{} / {}", b.name, f.name);
+            }
+            assert!(b.surfaces.iter().any(|s| s.surface.role == "Soil"), "{}", b.name);
+        }
+        assert!(plains_steppe().expansions().is_empty());
     }
 }

@@ -263,8 +263,13 @@ impl From<Vec<LayerLook>> for Looks {
 /// The colour a surface is painted in: `chosen`, unless it is still the one guessed from the
 /// name and the style has its own.
 pub fn style_colour(style: SatGenStyle, name: &str, chosen: [u8; 3]) -> [u8; 3] {
+    dried_colour(style, name, chosen, 0.0)
+}
+
+/// [`style_colour`] with the grass dried to straw by `dry`, 0 to 1. Tall grass stays greener.
+fn dried_colour(style: SatGenStyle, name: &str, chosen: [u8; 3], dry: f32) -> [u8; 3] {
     match style.look() {
-        Some(look) if chosen == ground_colour(name) => look.colour(name),
+        Some(look) if chosen == ground_colour(name) => look.dried(name, dry),
         _ => chosen,
     }
 }
@@ -276,7 +281,7 @@ pub fn read_looks(root: &std::path::Path, layers: &[crate::world::SurfaceLayer],
     let side = s.texture_side(mpp);
     let mut missing = 0;
     let looks = layers.iter().zip(colours).map(|(l, colour)| {
-        let colour = style_colour(s.style, &l.name, *colour);
+        let colour = dried_colour(s.style, &l.name, *colour, s.dry_grass);
         let (rgba, average, found) = layer_texture(root, &l.texture, colour, 512);
         let look = LayerLook::new(colour, &rgba, 512, side);
         if s.style == SatGenStyle::Colours {
@@ -378,6 +383,13 @@ pub struct SatGenSettings {
     pub seed: u32,
     /// How a satellite made on shapes fades into the image round it.
     pub edge: SoftEdge,
+    /// How far the grass has dried to straw in the styles of a map, 0 to 1; a biome sets it.
+    #[serde(skip_serializing_if = "no_straw")]
+    pub dry_grass: f32,
+}
+
+fn no_straw(v: &f32) -> bool {
+    *v == 0.0
 }
 
 /// How a satellite painted on part of the map fades into the image already there: over a band
@@ -521,7 +533,7 @@ pub fn soften_edges(tiles: &mut HashMap<Key, Tile>, width: usize, height: usize,
 
 impl Default for SatGenSettings {
     fn default() -> Self {
-        Self { style: SatGenStyle::Colours, texture_colour: 0.25, texture_m: 8.0, detail: 0.6, blend_m: 3.0, variation: 0.18, variation_m: 140.0, hillshade: 0.4, sun_deg: 315.0, water: true, water_colour: [44, 66, 74], seed: 1, edge: SoftEdge::default() }
+        Self { style: SatGenStyle::Colours, texture_colour: 0.25, texture_m: 8.0, detail: 0.6, blend_m: 3.0, variation: 0.18, variation_m: 140.0, hillshade: 0.4, sun_deg: 315.0, water: true, water_colour: [44, 66, 74], seed: 1, edge: SoftEdge::default(), dry_grass: 0.0 }
     }
 }
 
@@ -1601,6 +1613,13 @@ mod tests {
         assert!(light(&sak, 505, 511)[1] > open[1] * 0.93, "trees that stand apart shade nothing");
         assert!(style_colour(SatGenStyle::Sakhal, "sakhal_snow", ground_colour("sakhal_snow"))[0] > 200);
         assert_eq!(style_colour(SatGenStyle::Sakhal, "sakhal_forest_spruce", ground_colour("sakhal_forest_spruce")), [32, 33, 19]);
+        // Dried grass is straw, tall grass half way there, and nothing else changes.
+        let dried = |n: &str, dry: f32| dried_colour(SatGenStyle::Livonia, n, ground_colour(n), dry);
+        assert_eq!((dried("grass2", 0.0), dried("grass2", 1.0)), ([52, 57, 29], [88, 81, 53]));
+        assert!(dried("cp_grass_tall", 1.0)[0] < 70 && dried("cp_grass_tall", 1.0)[0] > 60);
+        assert_eq!(dried("en_forest_dec", 1.0), dried("en_forest_dec", 0.0));
+        // Fresh grass writes nothing, so projects without a dry biome stay as they were.
+        assert!(!serde_json::to_string(&SatGenSettings::default()).unwrap().contains("dry_grass"));
         assert_eq!(SatGenSettings::for_style(SatGenStyle::Sakhal).water_colour, [30, 33, 34]);
     }
 
