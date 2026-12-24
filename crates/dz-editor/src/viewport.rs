@@ -2946,7 +2946,7 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
             let typing = ctx.wants_keyboard_input();
             let (enter, esc, back) = ctx.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape), i.key_pressed(Key::Backspace)));
             if !typing {
-                if back { crate::road_draw::parts_back(app); }
+                if back { crate::drawing::undo(app); }
                 if enter { crate::road_draw::parts_finish(app, app.line.grade); }
             }
             if esc {
@@ -2972,7 +2972,7 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
             }
             let (enter, esc, back) = ctx.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape), i.key_pressed(Key::Backspace)));
             if back && !ctx.wants_keyboard_input() {
-                app.line.points.pop();
+                crate::drawing::undo(app);
             }
             if esc {
                 app.line.points.clear();
@@ -3953,10 +3953,7 @@ fn shapes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &V
             }
         }
         if !typing {
-            if back {
-                app.shape.points.pop();
-                app.shape.draw_heights.pop();
-            }
+            if back { crate::drawing::undo(app); }
             if enter { app.finish_shape(); }
         }
         if esc {
@@ -6439,25 +6436,8 @@ pub fn brush_wheel(app: &App, m: egui::Modifiers) -> bool {
     active_brush(app).is_some() && [Hold::WheelSize, Hold::WheelStrength, Hold::WheelNoise].iter().any(|h| k.held(*h, m))
 }
 
-/// Takes back the last point of the road or line being drawn, or the last piece laid. False
-/// when nothing is being drawn.
-fn undo_drawn_point(app: &mut App) -> bool {
-    if app.mode != Mode::Lines {
-        return false;
-    }
-    match app.line.action {
-        LineAction::Road if app.line.draw == RoadDraw::Parts => {
-            let d = &app.road_parts;
-            if d.start.is_none() && d.open.is_none() { return false; }
-            crate::road_draw::parts_back(app);
-            true
-        }
-        LineAction::Road | LineAction::Fence | LineAction::Plain => app.line.points.pop().is_some(),
-        LineAction::Edit => false,
-    }
-}
-
 fn shortcuts(app: &mut App, ctx: &egui::Context) {
+    crate::drawing::keep_up(app);
     // Experimental features turned off take their tools with them.
     if !app.mode_enabled(app.mode) { app.mode = Mode::Select; }
     if app.mode == Mode::Landscape && app.ground_locked() { app.hole_tool = true; }
@@ -6480,12 +6460,9 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     // An action chosen in the list of all commands runs as if its key was pressed.
     let asked = app.asked_action.take();
     let k = |a: Action| asked == Some(a) || keys.pressed(ctx, a);
-    // These work everywhere, also while flying. While a road or line is being drawn, Undo
-    // takes back its last point instead of a change of the map.
+    // These work everywhere, also while flying.
     line_angle_step_input(app, ctx);
-    if k(Action::Undo) && !app.loot_proto.open {
-        if !undo_drawn_point(app) { app.undo(); }
-    }
+    if k(Action::Undo) && !app.loot_proto.open { app.undo(); }
     if k(Action::Redo) && !app.loot_proto.open { app.redo(); }
     if k(Action::Save) { app.request_save(None, false); }
     if k(Action::SaveAs) { app.save_as(); }
@@ -7757,6 +7734,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         // The scale range of the Place tool: `placescale 0.8 1.4`.
         "placescale" if nums.len() >= 2 => (app.place.scale_min, app.place.scale_max) = (nums[0], nums[1]),
         "undo" => app.undo(),
+        "redo" => app.redo(),
+        "undoinfo" => eprintln!("UNDOINFO shape={} line={} parts={} labels={:?}", app.shape.points.len(), app.line.points.len(), app.road_parts.parts.len(), crate::drawing::labels(app)),
         "pad" => { let f = app.place.pad_falloff; app.add_pads_for_selection(f); }
         "gen" => match arg.as_str() {
             "road" => { app.mode = Mode::Lines; app.line.action = LineAction::Road; }

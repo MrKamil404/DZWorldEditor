@@ -819,7 +819,7 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui) {
                 if ui.button(icons::with(icons::SIGN_OUT, &t("Exit"))).clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
             });
             ui.menu_button(t("Edit"), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); 
-                let (u, r) = app.doc.as_ref().map(|d| (d.history.undo_label().map(str::to_string), d.history.redo_label().map(str::to_string))).unwrap_or((None, None));
+                let (u, r) = crate::drawing::labels(app);
                 if ui.add_enabled(u.is_some(), egui::Button::new(icons::with(icons::ARROW_COUNTER_CLOCKWISE, &format!("{} {}", t("Undo"), u.unwrap_or_default()))).shortcut_text(keys.text(Action::Undo))).clicked() { app.undo(); ui.close_menu(); }
                 if ui.add_enabled(r.is_some(), egui::Button::new(icons::with(icons::ARROW_CLOCKWISE, &format!("{} {}", t("Redo"), r.unwrap_or_default()))).shortcut_text(keys.text(Action::Redo))).clicked() { app.redo(); ui.close_menu(); }
                 ui.separator();
@@ -1048,7 +1048,7 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.add_enabled_ui(has, |ui| {
                 if flat_tool(ui, false, icons::FLOPPY_DISK, None, keys.tip(Action::Save)).clicked() { app.request_save(None, false); }
-                let (u, r) = app.doc.as_ref().map(|d| (d.history.undo_label().map(str::to_string), d.history.redo_label().map(str::to_string))).unwrap_or((None, None));
+                let (u, r) = crate::drawing::labels(app);
                 let undo = format!("{}: {}", keys.tip(Action::Undo), u.clone().unwrap_or_default());
                 if ui.add_enabled_ui(u.is_some(), |ui| flat_tool(ui, false, icons::ARROW_COUNTER_CLOCKWISE, None, undo)).inner.clicked() { app.undo(); }
                 let redo = format!("{}: {}", keys.tip(Action::Redo), r.clone().unwrap_or_default());

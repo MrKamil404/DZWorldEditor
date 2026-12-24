@@ -648,6 +648,8 @@ pub struct App {
     /// The list of all commands, and the action chosen in it.
     pub palette: crate::commands::Palette,
     pub asked_action: Option<crate::keys::Action>,
+    /// Points taken back while drawing, for Redo.
+    pub drawn_taken: crate::drawing::Taken,
     /// The measuring tool: on, and the points clicked.
     pub measure: Measure,
     /// Terrain stamps: the user's own, and the one a click on the map lays next.
@@ -998,7 +1000,7 @@ impl App {
         let mut app = Self {
             ctx, db, loader, thumbs, updater, surfaces,
             assets: Arc::new(AssetIndex::default()), assets_rx: None,
-            doc: None, renderer: Default::default(), layer_rx: None, layer_averages: Vec::new(), map_cfg_assets_key: Default::default(), map_cfg_assets_rx: None, map_cfg_asset_status: Default::default(), map_cfg_ocean_nice: None, map_cfg_ocean_storm: None, map_cfg_preview: None, check: Default::default(), shown_game_surfaces: false, goto: Default::default(), find: Default::default(), bulk: Default::default(), palette: Default::default(), asked_action: None, measure: Default::default(), stamps: Default::default(), time_of_day: 10.0, sky: Default::default(), overcast: 0.2, flow_key: 0, flow_at: None, density_rev: u64::MAX, layer_thumbs: Vec::new(),
+            doc: None, renderer: Default::default(), layer_rx: None, layer_averages: Vec::new(), map_cfg_assets_key: Default::default(), map_cfg_assets_rx: None, map_cfg_asset_status: Default::default(), map_cfg_ocean_nice: None, map_cfg_ocean_storm: None, map_cfg_preview: None, check: Default::default(), shown_game_surfaces: false, goto: Default::default(), find: Default::default(), bulk: Default::default(), palette: Default::default(), asked_action: None, drawn_taken: Default::default(), measure: Default::default(), stamps: Default::default(), time_of_day: 10.0, sky: Default::default(), overcast: 0.2, flow_key: 0, flow_at: None, density_rev: u64::MAX, layer_thumbs: Vec::new(),
             road_catalog: Arc::new(Vec::new()), road_families: Vec::new(), road_rx: None,
             mode: Mode::Select, gizmo: Gizmo::Move, gizmo_local: false, view_mode: ViewMode::Perspective,
             shading3: Shading::Lit, shading2: Shading::Lit, wireframe: false, show_objects: true, show_grass: true, show_proxies: false, proxies: Default::default(), show_shadows: true, surface_catalog, step_sounds, surface_edit: None, material_edit: None, last_click: None, clutter_layers: Vec::new(), clutter_models: Vec::new(), show_water: true, show_lines: true, show_road_markers: true,
@@ -2683,7 +2685,9 @@ impl App {
         }
     }
 
+    /// Takes back the last point of what is being drawn, or else the last change of the map.
     pub fn undo(&mut self) {
+        if crate::drawing::undo(self) { return; }
         self.ensure_mod_layers();
         crate::mission_ui::flush(self);
         let Some(doc) = &mut self.doc else { return };
@@ -2692,6 +2696,7 @@ impl App {
         }
     }
     pub fn redo(&mut self) {
+        if crate::drawing::redo(self) { return; }
         self.ensure_mod_layers();
         crate::mission_ui::flush(self);
         let Some(doc) = &mut self.doc else { return };

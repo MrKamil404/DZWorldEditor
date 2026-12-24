@@ -6726,6 +6726,16 @@
   "pl": "Obiekt na końcu",
   "ru": "Последний объект"
  },
+ "Last piece": {
+  "de": "Letztes Teil",
+  "pl": "Ostatni part",
+  "ru": "Последняя часть"
+ },
+ "Last point": {
+  "de": "Letzter Punkt",
+  "pl": "Ostatni punkt",
+  "ru": "Последняя точка"
+ },
  "Later": {
   "de": "Später",
   "pl": "Później",

@@ -10,6 +10,7 @@ mod camera;
 mod commands;
 mod crossroads;
 mod deleting;
+mod drawing;
 mod exporting;
 mod forest_tool;
 mod i18n;
