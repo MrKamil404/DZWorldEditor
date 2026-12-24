@@ -22261,6 +22261,31 @@
   "pl": "Jak bardzo trawa na satelicie wyschła na słomę: 0 świeża, 1 słoma. Działa w stylach Chernarusa, Livonii i Sakhalu.",
   "ru": "Насколько трава на спутниковом снимке высохла до соломы: 0 свежая, 1 солома. Работает в стилях Chernarus, Livonia и Sakhal."
  },
+ "Reed beds": {
+  "de": "Röhricht",
+  "pl": "Trzcinowiska",
+  "ru": "Заросли тростника"
+ },
+ "Pine bog": {
+  "de": "Kiefernmoor",
+  "pl": "Bór bagienny",
+  "ru": "Сосновое болото"
+ },
+ "Alpine grass": {
+  "de": "Almgras",
+  "pl": "Trawa wysokogórska",
+  "ru": "Высокогорная трава"
+ },
+ "Dry scrub and prickly pears": {
+  "de": "Trockenes Gebüsch und Feigenkakteen",
+  "pl": "Suche zarośla i opuncje",
+  "ru": "Сухие заросли и опунции"
+ },
+ "Oleanders and poplars by the water": {
+  "de": "Oleander und Pappeln am Wasser",
+  "pl": "Oleandry i topole nad wodą",
+  "ru": "Олеандры и тополя у воды"
+ },
  "Dry steppe (Chernarus and Livonia)": {
   "de": "Trockene Steppe (Chernarus und Livonia)",
   "pl": "Suchy step (Chernarus i Livonia)",

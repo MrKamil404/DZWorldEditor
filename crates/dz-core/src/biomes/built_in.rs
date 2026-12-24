@@ -47,6 +47,9 @@ fn crest(from: f32, edge_noise: f32) -> Conditions {
 fn wet(from: f32, edge_noise: f32) -> Conditions {
     Conditions { wetness: Some([from, 1.0]), edge_noise, ..Default::default() }
 }
+fn dry(to: f32) -> Conditions {
+    Conditions { wetness: Some([0.0, to]), edge_noise: 14.0, ..Default::default() }
+}
 fn near_water(metres: f32, edge_noise: f32) -> Conditions {
     Conditions { water_dist: Some([0.0, metres]), edge_noise, ..Default::default() }
 }
@@ -244,7 +247,10 @@ fn snowy_floor() -> SurfaceRef {
     surface("Snowy forest", r"dz\surfaces_sakhal\data\terrain\sakhal_snow_forest.rvmat", &[&["snow_forest", "forest_spruce", "forest_con", "conifer"], &["forest"]])
 }
 
+/// The belts of Kamchatka: some spruce low down, birch up to the edge of the forest, dwarf
+/// thickets (pine and alder there, low spruces here) above it, then bare volcanic ground.
 fn sakhal() -> Biome {
+    let volcanic = || surface("Rock", r"dz\surfaces_sakhal\data\terrain\sakhal_volcanic_red.rvmat", &[&["volcanic_red", "volcanic", "rock", "stone", "gravel"]]);
     Biome {
         name: "Arctic and volcanic (Sakhal)".into(),
         summary: "Snow cover, snowy spruce woods, tundra lows, volcanic slopes and dark beaches".into(),
@@ -253,14 +259,16 @@ fn sakhal() -> Biome {
         moisture: [0.5, 0.85],
         surfaces: vec![
             rule(surface("Snow", r"dz\surfaces_sakhal\data\terrain\sakhal_snow.rvmat", SNOW_WORDS), ALL, ANY, 0.0, 1.0),
+            rule(volcanic(), [230.0, 9000.0], ANY, 170.0, 0.4),
             rule(snowy_floor(), [5.0, 250.0], [0.0, 28.0], 220.0, 0.45).without_forest(),
             rule(surface("Tundra grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_brown.rvmat", &[&["grass_brown", "grass_green", "grass", "moss"]]), [2.0, 50.0], [0.0, 20.0], 180.0, 0.40),
-            rule(surface("Rock", r"dz\surfaces_sakhal\data\terrain\sakhal_volcanic_red.rvmat", &[&["volcanic_red", "volcanic", "rock", "stone", "gravel"]]), ALL, [30.0, 90.0], 0.0, 1.0),
+            rule(volcanic(), ALL, [24.0, 90.0], 0.0, 1.0),
             rule(surface("Beach", r"dz\surfaces_sakhal\data\terrain\sakhal_beach.rvmat", &[&["sakhal_beach", "beach", "gravel", "sand"], &["stone"]]), [-1000.0, 2.5], ANY, 0.0, 1.0),
         ],
         forests: vec![
-            forest("Snowy spruce forest", 0.22, 210.0, northern_spruce("_winter"), snowy_floor()).heights(1.0, 260.0),
-            forest("Snowy birch grove", 0.12, 170.0, winter_birch(), snowy_floor()).heights(1.0, 220.0),
+            forest("Snowy spruce forest", 0.13, 210.0, northern_spruce("_winter"), snowy_floor()).heights(1.0, 170.0),
+            forest("Snowy birch grove", 0.27, 170.0, winter_birch(), snowy_floor()).heights(1.0, 240.0),
+            forest("Dwarf spruces", 0.40, 200.0, plants(&[("b_PiceaAbies_1f_winter", 5.0), ("b_PiceaAbies_1fb_winter", 4.0), ("b_betulaHumilis_1s_winter", 3.0)], ""), SurfaceRef::default()).open().heights(190.0, 330.0),
             forest("Tundra scrub", 0.15, 120.0, plants(&[("b_betulaNana_1s_winter", 4.0), ("b_betulaHumilis_1s_winter", 3.0), ("b_caraganaArborescens_2s_winter", 1.0), ("b_PiceaAbies_1f_winter", 1.5), ("t_BetulaPendula_1s_winter", 0.6)], ""), SurfaceRef::default()).open(),
         ],
         edge: plants(&[("b_betulaNana_1s_winter", 3.0), ("b_betulaHumilis_1s_winter", 3.0), ("b_BetulaPendula_1f_winter", 1.5), ("b_PiceaAbies_1f_winter", 1.5)], ""),
@@ -287,13 +295,13 @@ fn desert() -> Biome {
         moisture: [0.0, 0.2],
         surfaces: vec![
             rule(surface("Desert", r"dz\surfaces_takistan\data\terrain\nasdara_desert.rvmat", &[&["desert", "sand"], &["stubble", "soil", "dirt"]]), ALL, ANY, 0.0, 1.0),
-            rule(surface("Dry grass", r"dz\surfaces_takistan\data\terrain\nasdara_grass_dry.rvmat", &[&["grass_dry", "stubble", "grass_brown", "grass2"], &["grass"]]), [1.0, 9000.0], [0.0, 22.0], 0.0, 1.0).when(hollow(0.5, 20.0)),
+            rule(surface("Dry grass", r"dz\surfaces_takistan\data\terrain\nasdara_grass_dry.rvmat", &[&["grass_dry", "stubble", "grass_brown", "grass2"], &["grass"]]), [1.0, 9000.0], [0.0, 22.0], 0.0, 1.0).when(hollow(0.9, 20.0)),
             rule(surface("Oasis", r"dz\surfaces_takistan\data\terrain\nasdara_grass_green.rvmat", &[&["grass_green", "grass1", "mud"], &["grass", "soil"]]), [0.2, 9000.0], [0.0, 25.0], 0.0, 1.0).when(near_water(18.0, 6.0)),
             rule(surface("Rock", r"dz\surfaces_takistan\data\terrain\nasdara_stony.rvmat", &[&["stony", "rock", "stone", "cliff"]]), ALL, [28.0, 90.0], 0.0, 1.0),
         ],
         forests: vec![
-            forest("Palm oasis", 0.45, 110.0, plants(&[("t_PhoenixRupicola_3s", 4.0), ("t_PhoenixRupicola_1s", 3.0), ("t_FicusBenjamina_2s", 0.8), ("b_FicusBenjamina_2s", 1.2), ("b_Cycas_2s", 1.0), ("b_NeriumOleander_1s", 2.0)], ""), SurfaceRef::default()).open().on(near_water(55.0, 15.0)),
-            forest("Desert scrub", 0.22, 34.0, plants(&[("b_PeganumHarmala_1s", 3.0), ("b_PeganumHarmala_2s", 2.5), ("b_PeganumHarmala_2sb", 2.0), ("b_NeriumOleander_1d", 0.7), ("b_OpuntiaFicusIndica_1s", 0.3), ("b_FicusBenjamina_2d", 0.2)], ""), SurfaceRef::default()).open(),
+            forest("Palm oasis", 0.45, 110.0, plants(&[("t_PhoenixRupicola_3s", 4.0), ("t_PhoenixRupicola_1s", 3.0), ("t_Populus_2s", 1.5), ("t_Populus_2sb", 1.5), ("b_NeriumOleander_1s", 1.0)], ""), SurfaceRef::default()).open().on(near_water(55.0, 15.0)),
+            forest("Desert scrub", 0.09, 34.0, plants(&[("b_PeganumHarmala_1s", 4.0), ("b_PeganumHarmala_2s", 2.5), ("b_PeganumHarmala_2sb", 2.0)], ""), SurfaceRef::default()).open(),
         ],
         edge: Vec::new(),
         edge_density: 0.0,
@@ -310,7 +318,12 @@ fn desert() -> Biome {
     }
 }
 
+/// The belts of the Alps and the Tatras, pressed into the few hundred metres a map has: beech
+/// with spruce, then spruce and larch, dwarf thickets (low spruces, as the game has no mountain
+/// pine), grass above the forest, and rock and snow at the top.
 fn alpine() -> Biome {
+    let rock = || surface("Rock", r"dz\surfaces_bliss\data\terrain\en_stones.rvmat", &[&["stones", "rock", "stone", "cliff", "gravel"]]);
+    let beech_floor = || surface("Forest floor", r"dz\surfaces_bliss\data\terrain\en_forest_dec.rvmat", &[&["forest_dec", "broadleaf", "birch"], &["forest"]]);
     let floor = || surface("Mountain forest", r"dz\surfaces_bliss\data\terrain\en_forest_con.rvmat", &[&["forest_con", "conifer", "forest_spruce", "moss"], &["forest"]]);
     Biome {
         name: "Alpine mountains".into(),
@@ -321,14 +334,17 @@ fn alpine() -> Biome {
         surfaces: vec![
             rule(surface("Valley grass", r"dz\surfaces_bliss\data\terrain\en_grass1.rvmat", &[&["grass1", "grass_green", "grass", "meadow"]]), ALL, ANY, 0.0, 1.0),
             rule(floor(), [40.0, 210.0], [8.0, 32.0], 200.0, 0.55).without_forest(),
-            rule(surface("Rock", r"dz\surfaces_bliss\data\terrain\en_stones.rvmat", &[&["stones", "rock", "stone", "cliff", "gravel"]]), ALL, [28.0, 90.0], 0.0, 1.0),
-            rule(surface("Snow", r"dz\surfaces_sakhal\data\terrain\sakhal_snow.rvmat", &[&["snow", "ice"]]), [220.0, 9000.0], [0.0, 42.0], 180.0, 0.75),
+            rule(surface("Alpine grass", r"dz\surfaces_bliss\data\terrain\en_grass2.rvmat", &[&["grass2", "grass_dry", "grass_tall"]]), [215.0, 9000.0], [0.0, 90.0], 0.0, 1.0).distinct(),
+            rule(rock(), [270.0, 9000.0], ANY, 120.0, 0.4),
+            rule(rock(), ALL, [28.0, 90.0], 0.0, 1.0),
+            rule(surface("Snow", r"dz\surfaces_sakhal\data\terrain\sakhal_snow.rvmat", &[&["snow", "ice"]]), [330.0, 9000.0], [0.0, 42.0], 180.0, 0.75),
             rule(surface("Shore", r"dz\surfaces_bliss\data\terrain\en_stones.rvmat", &[&["stones", "gravel", "sand", "beach"], &["stone", "rock"]]), ALL, [0.0, 40.0], 0.0, 1.0).when(near_water(6.0, 3.0)),
         ],
         forests: vec![
-            forest("Mountain spruce forest", 0.34, 220.0, plants(&[("t_PiceaAbies_3f", 50.0), ("t_PiceaAbies_2f", 16.0), ("t_PiceaAbies_2fb", 14.0), ("t_PiceaAbies_1f", 20.0), ("t_PiceaAbies_2s", 12.0), ("t_PiceaAbies_1s", 14.0), ("t_PiceaAbies_1sb", 12.0), ("t_piceaabies_3d", 5.0), ("t_LarixDecidua_2f", 8.0), ("t_LarixDecidua_3f", 8.0), ("b_PiceaAbies_1f", 12.0), ("b_PiceaAbies_1fb", 12.0), ("d_piceaabies_fallenb", 3.0)], ""), floor()).heights(1.0, 230.0),
-            forest("Mountain larch forest", 0.10, 170.0, plants(&[("t_LarixDecidua_2f", 49.0), ("t_LarixDecidua_3f", 26.0), ("t_LarixDecidua_1s", 25.0), ("t_LarixDecidua_2s", 15.0), ("t_LarixDecidua_1f", 11.0), ("t_PiceaAbies_2s", 10.0), ("b_PiceaAbies_1f", 8.0)], ""), floor()).heights(60.0, 260.0),
-            forest("Dwarf spruces", 0.16, 170.0, plants(&[("b_PiceaAbies_1f", 5.0), ("b_PiceaAbies_1fb", 4.0), ("b_betulaHumilis_1s", 2.0), ("t_PiceaAbies_1s", 0.8)], ""), SurfaceRef::default()).open().heights(140.0, 340.0),
+            forest("Beech forest", 0.34, 200.0, plants(&[("t_FagusSylvatica_2sb", 13.0), ("t_FagusSylvatica_2f", 12.0), ("t_FagusSylvatica_3f", 10.0), ("t_FagusSylvatica_1fd", 9.0), ("t_FagusSylvatica_1fc", 9.0), ("t_FagusSylvatica_2fc", 7.0), ("t_FagusSylvatica_1s", 6.0), ("t_FagusSylvatica_1f", 6.0), ("t_PiceaAbies_3f", 12.0), ("t_PiceaAbies_1f", 5.0), ("b_FagusSylvatica_1f", 6.0), ("d_FagusSylvatica_fallen", 1.0), ("d_FagusSylvatica_stump", 1.0)], ""), beech_floor()).heights(1.0, 105.0),
+            forest("Mountain spruce forest", 0.36, 220.0, plants(&[("t_PiceaAbies_3f", 50.0), ("t_PiceaAbies_2f", 16.0), ("t_PiceaAbies_2fb", 14.0), ("t_PiceaAbies_1f", 20.0), ("t_PiceaAbies_2s", 12.0), ("t_PiceaAbies_1s", 14.0), ("t_PiceaAbies_1sb", 12.0), ("t_piceaabies_3d", 5.0), ("t_LarixDecidua_2f", 8.0), ("t_LarixDecidua_3f", 8.0), ("b_PiceaAbies_1f", 12.0), ("b_PiceaAbies_1fb", 12.0), ("d_piceaabies_fallenb", 3.0)], ""), floor()).heights(85.0, 230.0),
+            forest("Mountain larch forest", 0.10, 170.0, plants(&[("t_LarixDecidua_2f", 49.0), ("t_LarixDecidua_3f", 26.0), ("t_LarixDecidua_1s", 25.0), ("t_LarixDecidua_2s", 15.0), ("t_LarixDecidua_1f", 11.0), ("t_PiceaAbies_2s", 10.0), ("b_PiceaAbies_1f", 8.0)], ""), floor()).heights(110.0, 245.0),
+            forest("Dwarf spruces", 0.35, 170.0, plants(&[("b_PiceaAbies_1f", 5.0), ("b_PiceaAbies_1fb", 4.0), ("b_betulaHumilis_1s", 2.0), ("t_PiceaAbies_1s", 0.8)], ""), SurfaceRef::default()).open().heights(205.0, 295.0),
         ],
         edge: plants(&[("b_PiceaAbies_1f", 3.0), ("b_PiceaAbies_1fb", 3.0), ("t_PiceaAbies_1s", 1.5), ("b_betulaHumilis_1s", 1.5)], ""),
         edge_density: 150.0,
@@ -397,33 +413,45 @@ fn latefall_edge() -> Vec<(String, f32)> {
     plants(&[("b_betulaHumilis_1s_latefall", 3.0), ("b_BetulaPendula_1f_latefall", 2.0), ("b_PiceaAbies_1f_dark", 2.0), ("b_caraganaArborescens_2s_leafless", 1.5), ("t_PiceaAbies_1s_dark", 1.0)], "")
 }
 
+fn bog_moss() -> SurfaceRef {
+    surface("Wet moss", r"dz\surfaces\data\terrain\cp_conifer_moss1.rvmat", &[&["moss"], &["mud", "forest"]])
+}
+
+/// Spruce, pine and birch as in the European taiga, with a mean of -5 to 5 °C. A third of
+/// Finland is peatland: small pines and dwarf birch on moss, with pools between. The brown
+/// grass of Sakhal has snow in its texture, so the dry grass of Livonia stands for it.
 fn taiga() -> Biome {
+    // Where the ground gathers this much water there is a bog instead of forest.
+    const BOG: f32 = 0.35;
     Biome {
         name: "Taiga in late autumn".into(),
         summary: "Dark spruce forests, bare birches and poplars, brown grass and mossy boulders".into(),
         color: [126, 98, 62],
-        temperature: [0.0, 6.0],
+        temperature: [-5.0, 5.0],
         moisture: [0.5, 0.8],
         surfaces: vec![
-            rule(surface("Green grass", r"dz\surfaces_sakhal\data\terrain\sakhal_grass_green.rvmat", &[&["grass_green", "grass2", "grass_tall"], &["grass"]]), ALL, ANY, 0.0, 1.0),
+            rule(surface("Dry grass", r"dz\surfaces_bliss\data\terrain\en_grass2.rvmat", &[&["grass2", "grass_dry", "grass_tall"], &["grass"]]), ALL, ANY, 0.0, 1.0),
             rule(needles(), [5.0, 9000.0], [0.0, 30.0], 240.0, 0.5).without_forest(),
             rule(needles(), [1.0, 9000.0], [0.0, 25.0], 0.0, 1.0).when(wet(0.42, 14.0)).without_forest(),
+            rule(bog_moss(), [0.5, 9000.0], [0.0, 12.0], 0.0, 1.0).when(wet(BOG, 14.0)),
             rule(surface("Rock", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel", "rock", "stone", "cliff"]]), ALL, [32.0, 90.0], 0.0, 1.0),
             rule(surface("Beach", r"dz\surfaces_sakhal\data\terrain\sakhal_gravel.rvmat", &[&["gravel", "beach", "sand"], &["stone"]]), [-1000.0, 1.8], ANY, 0.0, 1.0),
         ],
         forests: vec![
-            forest("Dark spruce forest", 0.42, 240.0, northern_spruce("_dark"), needles()),
-            forest("Bare birch grove", 0.13, 180.0, latefall_birch(), birch_floor()),
+            forest("Dark spruce forest", 0.31, 240.0, northern_spruce("_dark"), needles()).on(dry(BOG)),
+            forest("Pine forest", 0.14, 210.0, plants(&[("t_PinusSylvestris_3f", 26.0), ("t_PinusSylvestris_2f", 23.0), ("t_PinusSylvestris_1f", 16.0), ("t_PinusSylvestris_1s", 14.0), ("t_PinusSylvestris_2sb", 14.0), ("t_PinusSylvestris_2s", 12.0), ("t_PinusSylvestris_3fb", 7.0), ("t_PiceaAbies_2f_dark", 8.0), ("b_betulaNana_1s_latefall", 6.0), ("d_PinusSylvestris_stumpb", 3.0)], ""), needles()).on(dry(BOG)),
+            forest("Bare birch grove", 0.11, 180.0, latefall_birch(), birch_floor()).on(dry(BOG)),
+            forest("Pine bog", 0.45, 110.0, plants(&[("t_PinusSylvestris_1s", 5.0), ("t_PinusSylvestris_2s", 2.0), ("t_PinusSylvestris_3d", 0.5), ("b_betulaNana_1s_latefall", 6.0), ("t_BetulaPendula_1s_latefall", 1.0)], ""), bog_moss()).open().on(wet(BOG, 14.0)),
             bare_bushes(),
         ],
         edge: latefall_edge(),
         edge_density: 150.0,
         sat_style: Some(SatGenStyle::Sakhal),
-        dry_grass: None,
+        dry_grass: Some(0.4),
         ponds: Some(1.0),
         pond_style: Some(PondStyle::ChernarusLake),
         streams: None,
-        wetlands: None,
+        wetlands: Some(0.12),
         beach_style: BeachStyle::Sakhal,
         beach_objects: Default::default(),
         cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_tall", "rock_monolith5", "rock_spike4"], 30.0, 9.0, 22.0),
@@ -588,12 +616,12 @@ fn mediterranean() -> Biome {
             rule(surface("Beach", r"dz\surfaces_takistan\data\terrain\nasdara_sand.rvmat", &[&["sand", "beach"], &["gravel", "stone"]]), [-1000.0, 2.2], ANY, 0.0, 1.0),
         ],
         forests: vec![
-            forest("Pine wood", 0.26, 170.0, plants(&[("t_PinusBrutia_2s", 4.0), ("t_PinusBrutia_2sb", 4.0), ("t_PinusBrutia_1s", 2.5), ("b_PinusBrutia_1s", 2.0), ("b_PeganumHarmala_2s", 0.7), ("b_NeriumOleander_1s", 0.5)], ""), needles()),
-            forest("Olive grove", 0.10, 90.0, plants(&[("t_OleaEuropaea_2s", 5.0), ("t_OleaEuropaea_1s", 3.0), ("t_PrunusDomestica_1s", 0.5), ("b_PeganumHarmala_1s", 1.0), ("b_NeriumOleander_1s", 0.5)], ""), SurfaceRef::default()).open(),
-            forest("Oleanders and prickly pears", 0.16, 70.0, plants(&[("b_NeriumOleander_1s", 2.0), ("b_NeriumOleander_1sb", 2.0), ("b_OpuntiaFicusIndica_1s", 0.8), ("b_OpuntiaFicusIndica_1sb", 0.8), ("b_OpuntiaFicusIndica_2s", 0.7), ("b_OpuntiaFicusIndica_3s", 0.5), ("b_PeganumHarmala_1s", 2.0), ("b_PinusBrutia_1s", 1.0), ("t_OleaEuropaea_1s", 0.4)], ""), SurfaceRef::default()).open(),
-            forest("Figs and palms by the water", 0.25, 70.0, plants(&[("t_FicusBenjamina_1s", 2.0), ("t_FicusBenjamina_2s", 2.0), ("t_PhoenixRupicola_1s", 1.0), ("t_PhoenixRupicola_3s", 1.0), ("t_Populus_2s", 1.0), ("b_Gardenia_1s", 1.5), ("b_Cycas_2s", 1.0), ("b_NeriumOleander_1s", 2.0)], ""), SurfaceRef::default()).open().on(near_water(45.0, 15.0)),
+            forest("Pine wood", 0.26, 170.0, plants(&[("t_PinusBrutia_2s", 4.0), ("t_PinusBrutia_2sb", 4.0), ("t_PinusBrutia_1s", 2.5), ("b_PinusBrutia_1s", 2.0), ("b_PeganumHarmala_2s", 0.7)], ""), needles()),
+            forest("Olive grove", 0.10, 90.0, plants(&[("t_OleaEuropaea_2s", 5.0), ("t_OleaEuropaea_1s", 3.0), ("t_PrunusDomestica_1s", 0.5), ("b_PeganumHarmala_1s", 1.0)], ""), SurfaceRef::default()).open(),
+            forest("Dry scrub and prickly pears", 0.16, 70.0, plants(&[("b_PinusBrutia_1s", 3.0), ("t_OleaEuropaea_1s", 1.5), ("b_PeganumHarmala_1s", 2.0), ("b_PeganumHarmala_2s", 1.0), ("b_OpuntiaFicusIndica_1s", 0.6), ("b_OpuntiaFicusIndica_1sb", 0.6), ("b_OpuntiaFicusIndica_2s", 0.5), ("b_OpuntiaFicusIndica_3s", 0.3)], ""), SurfaceRef::default()).open(),
+            forest("Oleanders and poplars by the water", 0.35, 90.0, plants(&[("b_NeriumOleander_1s", 4.0), ("b_NeriumOleander_1sb", 4.0), ("t_Populus_2s", 1.5), ("t_Populus_2sb", 1.0), ("t_PhoenixRupicola_1s", 0.4)], ""), SurfaceRef::default()).open().on(near_water(45.0, 15.0)),
         ],
-        edge: plants(&[("b_NeriumOleander_1s", 2.0), ("b_NeriumOleander_1sb", 2.0), ("b_PinusBrutia_1s", 2.0), ("b_PeganumHarmala_2s", 1.5)], ""),
+        edge: plants(&[("b_PinusBrutia_1s", 3.0), ("t_OleaEuropaea_1s", 1.0), ("b_PeganumHarmala_2s", 1.5)], ""),
         edge_density: 100.0,
         sat_style: None,
         dry_grass: None,
@@ -608,6 +636,8 @@ fn mediterranean() -> Biome {
     }
 }
 
+/// After the marshes of the Biebrza: more than half is open fen of sedges and reeds, the rest
+/// bog wood and willow. Moss lies under the trees. The game has no alder.
 fn swamp() -> Biome {
     let moss = || surface("Wet moss", r"dz\surfaces\data\terrain\cp_conifer_moss1.rvmat", &[&["moss"], &["mud", "forest"]]);
     Biome {
@@ -618,17 +648,18 @@ fn swamp() -> Biome {
         moisture: [0.8, 1.0],
         surfaces: vec![
             rule(surface("Tall grass", r"dz\surfaces\data\terrain\cp_grass_tall.rvmat", &[&["grass_tall", "grass2"], &["grass"]]), ALL, ANY, 0.0, 1.0),
-            rule(moss(), ALL, [0.0, 26.0], 90.0, 0.42),
+            rule(moss(), ALL, [0.0, 26.0], 60.0, 0.08),
             rule(surface("Mud", r"dz\surfaces\data\terrain\cp_dirt.rvmat", &[&["mud", "swamp", "dirt", "soil"]]), ALL, [0.0, 20.0], 0.0, 1.0).when(wet(0.5, 12.0)),
             rule(surface("Soil", r"dz\surfaces\data\terrain\cp_dirt.rvmat", &[&["dirt", "soil"]]), ALL, [26.0, 38.0], 0.0, 1.0),
             rule(surface("Rock", r"dz\surfaces\data\terrain\cp_rock.rvmat", ROCK_WORDS), ALL, [38.0, 90.0], 0.0, 1.0),
         ],
         forests: vec![
-            forest("Pine and birch bog", 0.22, 175.0, plants(&[("t_PinusSylvestris_2s", 3.5), ("t_PinusSylvestris_3s", 2.5), ("t_PinusSylvestris_1s", 1.5), ("t_BetulaPendula_2s", 2.0), ("t_BetulaPendula_2f", 1.5), ("t_BetulaPendula_1f", 1.5), ("t_PinusSylvestris_3d", 0.6), ("b_betulaHumilis_1s", 3.0), ("d_PinusSylvestris_fallen", 0.6), ("d_PinusSylvestris_stump", 0.7)], ""), moss()).heights(0.2, 9000.0),
-            forest("Willow and poplar swamp", 0.16, 130.0, plants(&[("t_salixAlba_2sb_swamp", 4.0), ("t_salixAlba_2s", 2.0), ("t_BetulaPendula_2f", 1.5), ("t_BetulaPendula_1f", 1.5), ("b_sambucusNigra_2s", 2.0), ("b_betulaHumilis_1s", 3.0), ("d_BetulaPendula_fallen", 0.6), ("d_BetulaPendula_stump", 0.6)], ""), moss()).heights(0.2, 9000.0),
-            forest("Drowned forest", 0.10, 110.0, plants(&[("t_naked_1s", 3.0), ("t_naked_2s", 3.0), ("b_naked_2s", 2.0), ("t_piceaabies_2d", 1.8), ("t_piceaabies_3d", 1.2), ("t_PinusSylvestris_3d", 1.5), ("d_piceaabies_stump", 1.6), ("d_PinusSylvestris_stump", 1.2), ("d_piceaabies_fallenb", 1.1), ("d_PinusSylvestris_fallen", 1.0), ("b_betulaHumilis_1s", 2.5)], ""), moss()).heights(0.2, 9000.0).open(),
-            forest("Reeds", 0.20, 260.0, plants(&[("b_phragmitesAustralis_summer", 8.0), ("b_betulaHumilis_1s", 0.8)], ""), SurfaceRef::default()).open().heights(-0.6, 9000.0).on(near_water(30.0, 10.0)),
-            forest("Birch scrub", 0.10, 160.0, plants(&[("b_betulaHumilis_1s", 5.0), ("t_BetulaPendula_1s", 1.5), ("t_BetulaPendula_1f", 1.0), ("b_BetulaPendula_1f", 1.5)], ""), SurfaceRef::default()).open(),
+            forest("Pine and birch bog", 0.12, 175.0, plants(&[("t_PinusSylvestris_2s", 3.5), ("t_PinusSylvestris_3s", 2.5), ("t_PinusSylvestris_1s", 1.5), ("t_BetulaPendula_2s", 2.0), ("t_BetulaPendula_2f", 1.5), ("t_BetulaPendula_1f", 1.5), ("t_PinusSylvestris_3d", 0.6), ("b_betulaHumilis_1s", 3.0), ("d_PinusSylvestris_fallen", 0.6), ("d_PinusSylvestris_stump", 0.7)], ""), moss()).heights(0.2, 9000.0),
+            forest("Willow and poplar swamp", 0.13, 130.0, plants(&[("t_salixAlba_2sb_swamp", 4.0), ("t_salixAlba_2s", 2.0), ("t_BetulaPendula_2f", 1.5), ("t_BetulaPendula_1f", 1.5), ("b_sambucusNigra_2s", 2.0), ("b_betulaHumilis_1s", 3.0), ("d_BetulaPendula_fallen", 0.6), ("d_BetulaPendula_stump", 0.6)], ""), moss()).heights(0.2, 9000.0),
+            forest("Drowned forest", 0.04, 110.0, plants(&[("t_naked_1s", 3.0), ("t_naked_2s", 3.0), ("b_naked_2s", 2.0), ("t_piceaabies_2d", 1.8), ("t_piceaabies_3d", 1.2), ("t_PinusSylvestris_3d", 1.5), ("d_piceaabies_stump", 1.6), ("d_PinusSylvestris_stump", 1.2), ("d_piceaabies_fallenb", 1.1), ("d_PinusSylvestris_fallen", 1.0), ("b_betulaHumilis_1s", 2.5)], ""), moss()).heights(0.2, 9000.0).open(),
+            forest("Reeds", 0.40, 260.0, plants(&[("b_phragmitesAustralis_summer", 8.0), ("b_betulaHumilis_1s", 0.8)], ""), SurfaceRef::default()).open().heights(-0.6, 9000.0).on(near_water(45.0, 15.0)),
+            forest("Reed beds", 0.22, 260.0, plants(&[("b_phragmitesAustralis_summer", 1.0)], ""), SurfaceRef::default()).open().heights(0.2, 9000.0).on(wet(0.45, 15.0)),
+            forest("Birch scrub", 0.12, 160.0, plants(&[("b_betulaHumilis_1s", 5.0), ("t_BetulaPendula_1s", 1.5), ("t_BetulaPendula_1f", 1.0), ("b_BetulaPendula_1f", 1.5)], ""), SurfaceRef::default()).open(),
         ],
         edge: plants(&[("b_betulaHumilis_1s", 4.0), ("b_sambucusNigra_1s", 2.0), ("b_BetulaPendula_1f", 1.5)], ""),
         edge_density: 170.0,
@@ -671,6 +702,19 @@ mod tests {
                 if s.rule.models.iter().any(|(m, _)| m.contains("_moss") || m.contains("_snow")) {
                     assert!(!s.rule.align_to_slope, "{} stones with moss/snow should stay upright", b.name);
                 }
+            }
+        }
+    }
+
+    /// Garden plants belong to no wild country, and oleanders grow by the water.
+    #[test]
+    fn wild_biomes_have_no_garden_plants_and_oleanders_only_by_the_water() {
+        for b in all() {
+            let edge = b.edge.iter().map(|p| (&p.0, false));
+            for (model, by_water) in b.forests.iter().flat_map(|f| f.plants.iter().map(|p| (&p.0, f.conditions.water_dist.is_some()))).chain(edge) {
+                let m = model.to_ascii_lowercase();
+                assert!(!["cycas", "ficus", "gardenia"].iter().any(|g| m.contains(g) && !m.contains("opuntia")), "{}: {model}", b.name);
+                assert!(by_water || !m.contains("oleander"), "{}: {model}", b.name);
             }
         }
     }

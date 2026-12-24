@@ -186,7 +186,9 @@ volcanic (Sakhal), Desert and steppe (Takistan), Alpine mountains, Winter forest
 autumn, Dry steppe, Dry steppe (Chernarus and Livonia), Mediterranean coast, Swamp and First snow
 (early winter). The two dry steppes look like a real one: dry grass with patches of bare soil, no
 trees on the flat land, woods only in the ravines and along the water. **Dry steppe** uses the files
-of Nasdara and suits a warmer map; the other needs only those of Chernarus and Livonia. First snow sits
+of Nasdara and suits a warmer map; the other needs only those of Chernarus and Livonia. In the Alpine
+mountains and on Sakhal the plants change with height, up to about 330 m above the sea, so they need
+a map with hills. First snow sits
 between Central Europe and the Winter forest: brown grass with thin snow in patches and in
 hollows, whole snow only on the heights, dark spruces below and snowy ones above. **Save as my biome** keeps a changed one in your library. It is then in the Content Browser next to the others and goes into `.dzwelib` files. Duplicating a built-in biome or clicking **Edit** on a saved library biome opens its full biome editor in **Details**.
 
