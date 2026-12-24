@@ -18,6 +18,7 @@
 - **Redo brings the points back.** While you draw, Redo returns the points (or road pieces) taken back with Undo or Backspace, one by one, and leaves the map alone. Placing a new point ends that. Once the shape or road is finished, Undo takes it back as a whole, as before.
 - **Cancel really stops a generator.** Many generators ran on to their end after **Cancel**, or left half of their work on the map (erosion). Now a cancelled generator changes nothing on the map, and the next one can start at once. Those that write models to the work drive (water, snow, underground, Biomes) first come to a safe end; the status bar shows **Stopping** meanwhile.
 - **Undo of Surface painting takes back only the painting.** One Undo after this generator also took back the change made just before it, whatever that was.
+- **Snow under a roof window lies on the floor.** With **Snow on buildings**, the snow that fell through an open window in a roof (as in `Shed_Closed`) hung over the floor as a flat sheet. Now it comes down to the floor at its edges. Run the generator again to get the new snow.
 
 ## 0.9.3
 

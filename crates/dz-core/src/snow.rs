@@ -20,7 +20,9 @@
 //!   next to it goes down, gets too steep or is covered. Only where it meets a surface that
 //!   rises (a chimney, a wall over a lower roof) it stays deep and runs into it, as snow lies
 //!   against a wall; it goes on one cell under that thing, with points shared by those cells, so
-//!   it has no cracks there.
+//!   it has no cracks there. Something that rises there but only hangs over the surface (the
+//!   frame of a window in a roof, seen from the floor under it) is no wall: the snow that fell
+//!   through the window comes down to nothing at its edge.
 //! * Snow thinner than 1.5 cm all over a cell is left out, so it does not flicker with the
 //!   surface under it on steep faces.
 //! * Things narrower than 0.3 m on a surface (wires, masts, brackets) are left out of that
@@ -109,6 +111,10 @@ const THIN: f32 = 0.3;
 /// Gaps narrower than this many metres are bridged by the snow.
 const GAP: f32 = 0.3;
 
+/// Metres over a surface within which something must begin to stand on it; what begins higher
+/// (a roof over a floor) hangs over it.
+const STANDS: f32 = 0.3;
+
 /// A triangle, its three corners.
 pub type Tri = [[f32; 3]; 3];
 
@@ -131,6 +137,31 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// Metres a wall may be off the line between two cells and still count in both.
+const ON_LINE: f32 = 1e-3;
+
+/// The corners of the part of `t` that lies over the rectangle from `lo` to `hi` (x and z).
+fn clipped(t: &Tri, lo: [f32; 2], hi: [f32; 2]) -> Vec<[f32; 3]> {
+    let mut part = t.to_vec();
+    for (axis, limit, sign) in [(0, lo[0], 1.0), (0, hi[0], -1.0), (2, lo[1], 1.0), (2, hi[1], -1.0)] {
+        let inside = |p: &[f32; 3]| (p[axis] - limit) * sign;
+        let mut out = Vec::with_capacity(part.len() + 1);
+        for (n, a) in part.iter().enumerate() {
+            let b = &part[(n + 1) % part.len()];
+            let (da, db) = (inside(a), inside(b));
+            if da >= 0.0 {
+                out.push(*a);
+            }
+            if (da >= 0.0) != (db >= 0.0) {
+                let f = da / (da - db);
+                out.push([0, 1, 2].map(|c| a[c] + (b[c] - a[c]) * f));
+            }
+        }
+        part = out;
+    }
+    part
 }
 
 /// What can be seen of `triangles` from above, on a grid of `step` metres.
@@ -594,6 +625,45 @@ pub fn snow_mesh_under(surfaces: &Surfaces, cover: &[Tri], s: &SnowSettings, ste
     // Whether a cell without snow next to the snow rises from it (a chimney, a wall over a lower
     // roof), so the snow runs into it, and does not go down anywhere.
     let rises = |over: Option<[f32; 4]>| over.is_some_and(|o| o.iter().all(|&d| d >= -wall) && o.iter().any(|&d| d > wall));
+    // Taking out thin things and filling gaps moves the edge of a thing by up to this much, so
+    // what it stands on is looked for this far round the cell.
+    let round = ((THIN.max(GAP) * 0.5 / step).round().max(1.0)) * step + ON_LINE;
+    // The triangles over each cell without snow that is next to one with snow, walls too.
+    let mut beside: HashMap<usize, Vec<u32>> = HashMap::new();
+    for j in 0..crows {
+        for i in 0..ccols {
+            if !cell[j * ccols + i] && (-1..=1).any(|b| (-1..=1).any(|a| has(i as i64 + a, j as i64 + b))) {
+                beside.insert(j * ccols + i, Vec::new());
+            }
+        }
+    }
+    let cell_of = |v: f32, lo: f32, n: usize| (((v - lo) / step).floor().max(0.0) as usize).min(n - 1);
+    for (n, t) in surfaces.fixed.iter().enumerate() {
+        let span = |a: usize| t.iter().fold((f32::MAX, f32::MIN), |(l, u), p| (l.min(p[a]), u.max(p[a])));
+        let ((x0, x1), (z0, z1)) = (span(0), span(2));
+        for j in cell_of(z0 - round, top.lo[1], crows)..=cell_of(z1 + round, top.lo[1], crows) {
+            for i in cell_of(x0 - round, top.lo[0], ccols)..=cell_of(x1 + round, top.lo[0], ccols) {
+                if let Some(list) = beside.get_mut(&(j * ccols + i)) {
+                    list.push(n as u32);
+                }
+            }
+        }
+    }
+    // Whether what rises in cell (i, j) stands on the plane through point `k` going up by `g`,
+    // and does not only hang high over it as a roof over a floor.
+    let stands = |i: usize, j: usize, k: usize, g: (f32, f32)| -> bool {
+        let lo = [top.lo[0] + i as f32 * step - round, top.lo[1] + j as f32 * step - round];
+        let hi = [lo[0] + step + 2.0 * round, lo[1] + step + 2.0 * round];
+        let (kx, kz) = (top.lo[0] + (k % cols) as f32 * step, top.lo[1] + (k / cols) as f32 * step);
+        beside.get(&(j * ccols + i)).into_iter().flatten().any(|&n| {
+            let (mut least, mut most) = (f32::MAX, f32::MIN);
+            for p in clipped(&surfaces.fixed[n as usize], lo, hi) {
+                let over = p[1] - (h[k] + g.0 * (p[0] - kx) + g.1 * (p[2] - kz));
+                (least, most) = (least.min(over), most.max(over));
+            }
+            most > wall && least < STANDS.max(s.depth)
+        })
+    };
     // Points where the snow ends: on the edge of the grid, with nothing under them or under cover,
     // and next to a cell without snow that does not rise from it (an eave, a roof that gets too
     // steep, a dent). There the snow comes down to nothing.
@@ -613,7 +683,7 @@ pub fn snow_mesh_under(surfaces: &Surfaces, cover: &[Tri], s: &SnowSettings, ste
                 if has(ci, cj) {
                     continue;
                 }
-                if ci < 0 || cj < 0 || ci as usize >= ccols || cj as usize >= crows || !rises(over_plane(ci as usize, cj as usize, k, g)) {
+                if ci < 0 || cj < 0 || ci as usize >= ccols || cj as usize >= crows || !rises(over_plane(ci as usize, cj as usize, k, g)) || !stands(ci as usize, cj as usize, k, g) {
                     edge_point[k] = true;
                     break;
                 }
@@ -749,7 +819,7 @@ pub fn snow_mesh_under(surfaces: &Surfaces, cover: &[Tri], s: &SnowSettings, ste
                 let (li, lj) = (li as usize, lj as usize);
                 let base = at(li, lj);
                 let over = over_plane(i, j, base, grad(li, lj));
-                if !rises(over) {
+                if !rises(over) || !stands(i, j, base, grad(li, lj)) {
                     continue;
                 }
                 let over = over.unwrap();
@@ -1308,7 +1378,7 @@ pub fn model_name(map_id: &str, building: &str, g: &SnowGen) -> String {
 }
 
 /// Bumped when the way the cover is made changes, so models of earlier versions are made again.
-const VERSION: u32 = 6;
+const VERSION: u32 = 7;
 
 /// The class of a snow model in the config of its folder: `DZWE_Snow_<name of the model>`.
 /// A class name holds only letters, digits and `_`; some models of the game have a dot or a
@@ -1829,6 +1899,60 @@ mod tests {
         assert!(m.points.iter().filter(|p| p[0] > 1.99).all(|p| p[1] < 1.0 + 1e-3));
         // No wall of snow where it ends.
         assert!(walls(&m).all(|h| h < 0.01));
+    }
+
+    #[test]
+    fn snow_that_falls_through_a_roof_window_lies_down_on_the_floor() {
+        let s = SnowSettings { depth: 0.12, max_slope: 50.0, edge: 0.4 };
+        // A floor and a flat roof 4 m over it with a window of 1.5 m, open all round.
+        let mut shed = cuboid([0.0, -0.2, 0.0], [8.0, 0.0, 8.0]);
+        for (lo, hi) in [([0.0, 0.0], [8.0, 3.0]), ([0.0, 4.5], [8.0, 8.0]), ([0.0, 3.0], [3.0, 4.5]), ([4.5, 3.0], [8.0, 4.5])] {
+            shed.extend(cuboid([lo[0], 4.0, lo[1]], [hi[0], 4.1, hi[1]]));
+        }
+        let m = snow_mesh(&shed, &s, 0.1);
+        // Snow in the middle of the patch, coming down to the floor at its edges.
+        assert!(snow_at(&m, 3.75, 3.75).unwrap_or(snow_at(&m, 3.7, 3.7).unwrap_or(0.0)) > 0.1);
+        let floor: Vec<[f32; 3]> = m.points.iter().copied().filter(|p| p[1] < 1.0).collect();
+        for p in &floor {
+            let from_edge = (p[0] - 3.0).min(4.5 - p[0]).min(p[2] - 3.0).min(4.5 - p[2]);
+            assert!(from_edge > -1e-3, "snow under the roof: {p:?}");
+            assert!(from_edge > 0.11 || p[1] < 0.06, "snow in the air at the edge: {p:?}");
+        }
+        assert!(floor.iter().any(|p| p[1].abs() < 1e-3), "it reaches the floor");
+        // The snow on the roof still ends at the window, and a wall that stands on the floor
+        // under the window still has deep snow against it.
+        shed.extend(cuboid([3.6, 0.0, 3.0], [4.0, 2.0, 4.5]));
+        let m = snow_mesh(&shed, &s, 0.1);
+        let beside = m.points.iter().filter(|p| p[1] < 1.0 && (p[2] - 3.75).abs() < 0.3 && (4.0..4.2).contains(&p[0])).map(|p| p[1]).fold(0.0, f32::max);
+        assert!(beside > 0.1, "{beside}");
+    }
+
+    #[test]
+    fn snow_under_the_roof_windows_of_a_shed_of_the_game_ends_on_its_floor() {
+        // On the work drive only.
+        let root = Path::new("P:/");
+        let model = r"dz\structures\industrial\sheds\shed_closed.p3d";
+        if !root.join(model.replace('\\', "/")).is_file() {
+            return;
+        }
+        let surfaces = model_surfaces(&ModelDb::new(root), model, &[]).unwrap();
+        let m = snow_mesh_under(&surfaces, &[], &SnowSettings::default(), 0.15);
+        // The snow on the floor, away from the walls: its free edges, sides of only one triangle.
+        let inside = |k: u32| { let p = m.points[k as usize]; p[1] < 1.0 && p[0].abs() < 4.5 && p[2].abs() < 8.5 };
+        let key = |k: u32| m.points[k as usize].map(|v| (v * 1000.0).round() as i32);
+        let mut sides: HashMap<_, (u32, [u32; 2])> = HashMap::new();
+        for t in m.triangles.iter().filter(|t| t.iter().all(|&k| inside(k))) {
+            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                sides.entry((key(a).min(key(b)), key(a).max(key(b)))).or_insert((0, [a, b])).0 += 1;
+            }
+        }
+        let ends: Vec<[f32; 3]> = sides.values().filter(|s| s.0 == 1).flat_map(|s| s.1).map(|k| m.points[k as usize]).collect();
+        assert!(!ends.is_empty(), "snow falls through the windows");
+        for p in ends {
+            let below: Vec<Tri> = surfaces.fixed.iter().copied().filter(|t| t.iter().all(|q| q[1] < p[1] + 0.02)).collect();
+            let floor = raster(&below, [p[0], p[2]], 1.0, 1, 1).0[0];
+            assert!(p[1] - floor < 0.03, "the snow ends {} m over the floor at {p:?}", p[1] - floor);
+        }
     }
 
     #[test]
