@@ -118,6 +118,30 @@ pub struct ReliefSource {
     seed: u64,
 }
 
+/// A region needs room for the land of its biome: one narrower than the strip between two would
+/// have mountains that are not there. Regions kept from an earlier run are taken as they are.
+fn give_room(layout: &mut BiomeGen, blend: f32, size: f32) {
+    if layout.regions.as_ref().is_some_and(|r| r.fits(layout, size)) {
+        return;
+    }
+    let blend = blend.clamp(0.0, layout.region_m * 0.6);
+    layout.regions = None;
+    layout.min_region_ha = layout.min_region_ha.max(blend * blend * 0.7 / 10_000.0);
+}
+
+/// Makes the Biomes generator `id` lay its regions out as the Realistic terrain generator that
+/// shapes the land for it does, when there is one, so both show and make the same regions
+/// whichever runs first.
+pub fn agree_with_terrain(w: &World, id: u64, biomes: &mut BiomeGen) {
+    let blend = w.generators.iter().find_map(|g| match &g.kind {
+        crate::library::GeneratorKind::Landform(l) if l.by_biome && l.biomes_source(w).is_some_and(|s| s.id == id) => Some(l.relief_blend_m),
+        _ => None,
+    });
+    if let Some(blend) = blend {
+        give_room(biomes, blend, w.meta.size_m());
+    }
+}
+
 impl ReliefSource {
     /// `None` when `g` does not shape the land by biome or the map has no biomes.
     pub fn of(w: &World, g: &LandformGen) -> Option<Self> {
@@ -150,19 +174,20 @@ impl ReliefSource {
     /// [`World::lite_land`]) and gives the shape of the land with the regions to keep.
     pub fn work_out(&self, mut land: World, ground: &Heightmap, job: &Job) -> Result<(Relief, RegionMap)> {
         land.height = ground.clone();
-        // A region needs room for the land of its biome: one narrower than the strip between
-        // two would have mountains that are not there.
-        let blend = self.blend.clamp(0.0, self.biomes.region_m * 0.6);
         let mut layout = self.biomes.clone();
-        // Those of an earlier run are taken as they are.
-        if !layout.regions.as_ref().is_some_and(|r| r.fits(&self.biomes, land.meta.size_m())) {
-            layout.regions = None;
-            layout.min_region_ha = layout.min_region_ha.max(blend * blend * 0.7 / 10_000.0);
-        }
+        give_room(&mut layout, self.blend, land.meta.size_m());
         let marks = crate::analysis::Landmarks::default();
         let map = BiomeMap::build(&land, &layout, &marks, self.area.clone(), &self.chosen, job)?;
         let size = land.meta.size_m();
         Ok((Relief::of(&map, &self.biomes, size, self.blend, self.seed), map.keep_regions(&self.biomes, size)))
+    }
+
+    /// The biomes as they lie on `made`, the land shaped for `regions`: what the Biomes generator
+    /// makes when it runs after the terrain.
+    pub fn laid_out(&self, mut land: World, made: &Heightmap, regions: RegionMap, job: &Job) -> Result<BiomeMap> {
+        (land.base, land.height) = (made.clone(), made.clone());
+        let g = BiomeGen { regions: Some(regions), ..self.biomes.clone() };
+        BiomeMap::build(&land, &g, &crate::analysis::Landmarks::default(), self.area.clone(), &self.chosen, job)
     }
 }
 

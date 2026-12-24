@@ -22461,6 +22461,11 @@
   "pl": "Regiony mają {0} m szerokości, więc przejście zajmie {1} m.",
   "ru": "Ширина регионов {0} м, поэтому переход займёт {1} м."
  },
+ "Colours the map with the biomes as they will lie on the new terrain, before anything is made. The Biomes generator uses the same regions.": {
+  "de": "Färbt die Karte mit den Biomen, wie sie auf dem neuen Gelände liegen werden, bevor etwas erzeugt wird. Der Biom-Generator nutzt dieselben Regionen.",
+  "pl": "Koloruje mapę biomami tak, jak ułożą się na nowym terenie, zanim cokolwiek powstanie. Generator Biomy używa tych samych regionów.",
+  "ru": "Раскрашивает карту биомами так, как они лягут на новый рельеф, ещё до создания чего-либо. Генератор биомов использует те же регионы."
+ },
  "Use it": {
   "de": "Verwenden",
   "pl": "Użyj",

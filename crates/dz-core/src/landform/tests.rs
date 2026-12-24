@@ -610,3 +610,29 @@ fn flat_ground_gives_no_cross_of_biomes_or_ridges_whatever_the_seed() {
         assert!(land.abs() < 0.12, "land {land}");
     }
 }
+
+#[test]
+fn the_biomes_generator_and_the_terrain_lay_out_the_same_regions_whichever_runs_first() {
+    use crate::library::{GenTarget, GeneratorInstance, GeneratorKind};
+    let mut w = world_of(&["Alpine mountains", "Swamp", "Summer countryside (Livonia)"]);
+    let alone = biomes_of(&w);
+    let mut b = alone.clone();
+    agree_with_terrain(&w, 3, &mut b);
+    assert_eq!(b, alone, "without a terrain generator nothing changes");
+    let g = LandformGen { by_biome: true, ..Default::default() };
+    w.generators.push(GeneratorInstance { id: 4, name: "Terrain".into(), kind: GeneratorKind::Landform(Box::new(g.clone())), target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() });
+    agree_with_terrain(&w, 3, &mut b);
+    let map = |b: &crate::biomes::BiomeGen| crate::biomes::map::BiomeMap::build(&w, b, &Default::default(), None, &[], &Job::default()).unwrap().keep_regions(b, w.meta.size_m());
+    let (_, regions) = ReliefSource::of(&w, &g).unwrap().work_out(w.lite_land(), &w.base, &Job::default()).unwrap();
+    // The key tells the settings apart, the regions themselves are the same.
+    let mut own = serde_json::to_value(map(&b)).unwrap();
+    let mut made = serde_json::to_value(&regions).unwrap();
+    own.as_object_mut().unwrap().remove("key");
+    made.as_object_mut().unwrap().remove("key");
+    assert_eq!(own, made);
+    // Once kept they stay as they are.
+    let kept = crate::biomes::BiomeGen { regions: Some(regions), ..alone };
+    let mut same = kept.clone();
+    agree_with_terrain(&w, 3, &mut same);
+    assert_eq!(same, kept);
+}

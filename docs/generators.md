@@ -272,6 +272,9 @@ rivers run on from one biome to the next, and the mountains come down to the pla
 **Width of the change m** sets how wide these are. It needs a Biomes generator on the map;
 regions (**Size of regions m**) of 2500 m and more give mountains room. Sand dunes lie across the wind of the climate.
 
+* **See it first.** The preview shows the land in the colours of its biomes. **Show the biomes on the
+  map** lays them over the map too, and the Biomes generator shows and makes the same regions,
+  whichever of the two runs first.
 * **Change the land of a biome** in the Biomes generator, **Edit the biome > Shape of the land**:
   the height of the hills, how hard the rivers cut, rounding, valley floors, sharp crests, rock
   benches, small bumps, dunes and wet hollows. 1 leaves a step as it is, 2 doubles it. The values
@@ -284,7 +287,9 @@ regions (**Size of regions m**) of 2500 m and more give mountains room. Sand dun
   given to a biome always win.
 * It works best from flat or low land. On land that already has mountains, the old ones stay in it
   unless **Base ground** starts from a new shape.
-* It is off in older projects, so their terrain comes out as before.
+* On a map without a sea the land leans towards one place on the edge of the map, in the lowest
+  biomes there.
+* It is off in older projects, so their terrain keeps its shape.
 
 Good to know:
 

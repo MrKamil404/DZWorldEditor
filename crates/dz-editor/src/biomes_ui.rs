@@ -837,11 +837,23 @@ pub fn keep(app: &mut App) {
     }
     if app.biomes.waiting.is_some() || app.task.is_some() { return; }
     let chosen = app.selected_generator.filter(|_| app.biomes.show && app.mode != Mode::Mission);
+    // Over a Realistic terrain that shapes the land by biome lie the biomes of its preview.
+    if app.landform.painting { app.biomes.key = 0; }
+    if let Some((_, key, rgba)) = app.landform.biomes.as_ref().filter(|b| Some(b.0) == chosen && !app.landform.painting) {
+        if app.biomes.key != *key {
+            let side = super::landform_ui::BIOMES_SIDE;
+            app.renderer.lock().unwrap().set_overlay(side, side, rgba.clone());
+            (app.biomes.key, app.biomes.drawn) = (*key, true);
+        }
+        return;
+    }
     let found = chosen.zip(app.doc.as_ref()).and_then(|(id, d)| Some((&d.world, d.world.generators.iter().find(|g| g.id == id)?)));
     let Some((w, inst, g)) = found.and_then(|(w, i)| if let GeneratorKind::Biomes(g) = &i.kind { Some((w, i, g)) } else { None }).filter(|(_, _, g)| g.active().next().is_some()) else {
         app.biomes.key = 0;
         if app.biomes.drawn {
             app.biomes.drawn = false;
+            // Drawn again if the uplift map lies there.
+            app.landform.overlay = 0;
             app.renderer.lock().unwrap().set_overlay(0, 0, Vec::new());
         }
         return;
@@ -852,9 +864,11 @@ pub fn keep(app: &mut App) {
         if app.ctx.input(|i| i.pointer.any_down() || !i.events.is_empty()) { app.ctx.request_repaint_after(PAUSE); }
         return;
     }
-    let key = layout_key(w, inst, g);
+    let mut g = (**g).clone();
+    dz_core::landform::agree_with_terrain(w, inst.id, &mut g);
+    let key = layout_key(w, inst, &g);
     let known = key == app.biomes.key;
-    let work = (!known).then(|| (inst.id, (**g).clone(), input_of(w, &inst.target, g), w.lite_land()));
+    let work = (!known).then(|| (inst.id, g.clone(), input_of(w, &inst.target, &g), w.lite_land()));
     app.biomes.looked = Some(Instant::now());
     let Some((id, g, input, land)) = work else { return };
     let (tx, rx) = std::sync::mpsc::channel();
@@ -898,7 +912,8 @@ pub(super) fn go_on(app: &mut App, id: u64) {
     super::run_generator(app, id);
 }
 
-fn start(app: &mut App, id: u64, g: BiomeGen) {
+fn start(app: &mut App, id: u64, mut g: BiomeGen) {
+    if let Some(d) = &app.doc { dz_core::landform::agree_with_terrain(&d.world, id, &mut g); }
     app.ensure_mod_layers();
     let locked = app.ground_locked();
     let presets = app.all_object_presets();

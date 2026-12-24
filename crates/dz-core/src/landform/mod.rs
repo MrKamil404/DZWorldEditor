@@ -67,7 +67,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) mod paint;
 mod relief;
 pub use paint::UpliftPaint;
-pub use relief::{Relief, ReliefSource};
+pub use relief::{agree_with_terrain, Relief, ReliefSource};
 
 /// The generator "Realistic terrain".
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1649,6 +1649,11 @@ fn detail(h: &mut Heightmap, d: &DetailStep, seed: u64, inp: &Inputs, job: &Job)
 /// A shaded picture of `h`, `size` pixels a side, RGBA: the sea blue, the land tinted by
 /// height and lit from the north-west, and the biggest streams drawn in.
 pub fn picture(h: &Heightmap, sea: f32, size: usize) -> Vec<u8> {
+    picture_of(h, sea, size, &|_, _| None)
+}
+
+/// [`picture`] with the land tinted by the colour of its place, such as that of its biome.
+pub fn picture_of(h: &Heightmap, sea: f32, size: usize, tint: &(dyn Fn(f32, f32) -> Option<[u8; 3]> + Sync)) -> Vec<u8> {
     let small = crate::analysis::downsample(h, size.max(16));
     let (cols, rows, cell) = (small.cols, small.rows, small.cell);
     let (low, high) = small.data.iter().filter(|v| **v >= sea).fold((f32::MAX, f32::MIN), |m, v| (m.0.min(*v), m.1.max(*v)));
@@ -1665,7 +1670,8 @@ pub fn picture(h: &Heightmap, sea: f32, size: usize) -> Vec<u8> {
             let v = small.data[c];
             let rgb = if v < sea {
                 [40, 80, 130]
-            } else if area[c] > stream {
+            } else if area[c] > stream && d.filled.data[c] - v < 0.2 {
+                // Not across hollows, where the water stands.
                 [70, 120, 200]
             } else {
                 let dx = small.clamped(i as i64 + 1, j as i64) - small.clamped(i as i64 - 1, j as i64);
@@ -1682,6 +1688,9 @@ pub fn picture(h: &Heightmap, sea: f32, size: usize) -> Vec<u8> {
                         let s = (t - w[0].0) / (w[1].0 - w[0].0);
                         col = [0, 1, 2].map(|k| w[0].1[k] + (w[1].1[k] - w[0].1[k]) * s);
                     }
+                }
+                if let Some(t) = tint((x as f32 + 0.5) / size as f32 * cols as f32 * cell, (size as f32 - y as f32 - 0.5) / size as f32 * rows as f32 * cell) {
+                    col = [0, 1, 2].map(|k| col[k] * 0.35 + (t[k] as f32 * 0.8 + 30.0) * 0.65);
                 }
                 let shade = 0.45 + 0.75 * light;
                 col.map(|k| (k * shade).clamp(0.0, 255.0) as u8)

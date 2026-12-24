@@ -308,6 +308,8 @@ pub fn hydraulic_erosion(h: &mut Heightmap, p: &ErosionParams, job: &Job) {
 /// The droplets of hydraulic erosion, each starting where `start` says, in cells of `h`, at
 /// least one cell from its first edge and two from its last.
 pub fn erode_droplets(h: &mut Heightmap, p: &ErosionParams, job: &Job, mut start: impl FnMut(&mut StdRng) -> (f32, f32)) {
+    /// Cells along the edge that droplets do not dig.
+    const RIM: i32 = 3;
     let mut rng = StdRng::seed_from_u64(p.seed);
     let (cols, rows) = (h.cols as i32, h.rows as i32);
     // Weights of the erosion brush, by offset.
@@ -375,7 +377,9 @@ pub fn erode_droplets(h: &mut Heightmap, p: &ErosionParams, job: &Job, mut start
                 let amount = ((cap - sediment) * p.erode).min(-delta).max(0.0);
                 for (ox, oy, w) in &brush {
                     let (px, py) = (ix + ox, iy + oy);
-                    if px >= 0 && py >= 0 && px < cols && py < rows {
+                    // What droplets carry over the edge never comes back: without a rim that
+                    // stays, the ground there would sink deeper with every one of them.
+                    if px >= RIM && py >= RIM && px < cols - RIM && py < rows - RIM {
                         let i = (py * cols + px) as usize;
                         h.data[i] -= amount * w;
                     }
@@ -4421,6 +4425,21 @@ mod tests {
         assert!(h.at(0, 0) < 0.0 && h.at(255, 255) < 0.0);
         assert!(h.at(128, 128) > 10.0);
     }
+    #[test]
+    fn many_droplets_do_not_dig_a_pit_at_the_edge() {
+        // A coarse grid with far more droplets than cells, the ground falling to the south edge.
+        let n = Perlin::new(5);
+        let mut h = Heightmap::new(128, 128, 32.0, 0.0);
+        for j in 0..128 {
+            for i in 0..128 {
+                h.set(i, j, 30.0 + j as f32 * 2.0 + n.fbm(i as f32 / 20.0, j as f32 / 20.0, 4, 0.5, 2.0) * 40.0);
+            }
+        }
+        let low = h.min_max().0;
+        hydraulic_erosion(&mut h, &ErosionParams { droplets: 400_000, ..Default::default() }, &Job::default());
+        assert!(h.min_max().0 > low - 5.0, "from {low} to {}", h.min_max().0);
+    }
+
     #[test]
     fn erosion_changes_terrain_without_nans() {
         let mut h = Heightmap::new(128, 128, 8.0, 0.0);
