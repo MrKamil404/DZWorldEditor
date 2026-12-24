@@ -2773,7 +2773,10 @@ fn select_objects(app: &mut App, id: u64) {
 fn save_as_preset(app: &mut App, id: u64) {
     let Some(g) = app.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).cloned() else { return };
     let new = new_id();
-    app.library.generators.push(GeneratorPreset { id: new, name: g.name, folder: String::new(), kind: g.kind });
+    let mut kind = g.kind;
+    // The regions the land was shaped for belong to this map alone.
+    if let GeneratorKind::Biomes(b) = &mut kind { b.regions = None; }
+    app.library.generators.push(GeneratorPreset { id: new, name: g.name, folder: String::new(), kind });
     app.lib_dirty = true;
     app.info(t("Saved in the generator library"));
 }
