@@ -18,7 +18,7 @@ use dz_core::shapes::{MapShape, ShapeKind, ShapeLayer};
 use dz_core::world::{World, WorldMeta};
 use dz_core::Job;
 use eframe::egui;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{channel, Receiver};
@@ -742,6 +742,10 @@ pub struct App {
     pub lakes_preview: crate::library_ui::LakesPreview,
     /// The tool that stamps a surface under objects.
     pub mask_tool: crate::maskmods::MaskTool,
+    /// The same in the Details, for the selected objects.
+    pub mask_details: crate::maskmods::SelectionMask,
+    /// The selection (`selection_rev`) the pad settings were last read from.
+    pub pads_read: u64,
     /// What the conditions of the surface and satellite brushes are tested on.
     pub ground: crate::brush_ground::GroundMaps,
     pub place: PlaceSettings,
@@ -1016,7 +1020,7 @@ impl App {
             stroke: None, mask_stroke: None, mask_mod_stroke: None,
             camera: Camera { pos: [0.0, 300.0, 0.0], yaw: 0.8, pitch: -0.4, fov: settings.fov.clamp(20.0, 120.0).to_radians(), speed: camera_speed },
             top_center: [0.0, 0.0], top_mpp: 8.0, view3: Default::default(), view2: Default::default(), view_mini: Default::default(), road_joins: Default::default(),
-            impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), lakes_preview: Default::default(), mask_tool: Default::default(), applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
+            impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), lakes_preview: Default::default(), mask_tool: Default::default(), mask_details: Default::default(), pads_read: u64::MAX, applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
             selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), brush_select_moved: false, modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], fullscreen_clean: false, fullscreen_clean_at: None, edge_timers: [(None, None); 4], fullscreen_insets: [0.0; 4], fullscreen_top_h: 78.0, fullscreen_was_maximized: false, fullscreen_step: None, detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, shape_item_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, edit_biome: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), plant_floor_style: dz_core::plant_ground::PlantFloorStyle::Project, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(), shape_item_open: BTreeSet::new(), layer_open: BTreeSet::new(), layer_objects: HashMap::new(),
             last_autosave: Instant::now(), saved_at: None, pending_save: None, save_job: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, deferred_load: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
@@ -2421,6 +2425,7 @@ impl App {
         self.camera.pos = [(center[0] - side * 0.15).clamp(0.0, side), ground + side * 0.09, (center[1] - side * 0.2).clamp(0.0, side)];
         self.camera.look_at([center[0], ground, center[1]]);
         self.line.points.clear();
+        self.mask_details.last = None;
         // What waited belongs to the project that was open before.
         self.gen_queue.clear();
         self.route_queue.clear();
@@ -3913,6 +3918,48 @@ impl App {
         self.add_pads(&ids, falloff);
     }
 
+    /// How many of the selected objects have a modifier that levels the ground under them.
+    pub fn selected_pads(&self) -> usize {
+        let Some(doc) = &self.doc else { return 0 };
+        let ids: HashSet<u32> = doc.world.modifiers.iter().filter_map(|m| m.attached).filter(|id| self.selection.contains(id)).collect();
+        ids.len()
+    }
+
+    /// Shows the margin, blend and following of the modifier under a newly selected object, so
+    /// that moving one slider does not change the rest of it.
+    pub fn read_selected_pads(&mut self) {
+        if self.pads_read == self.selection_rev { return; }
+        self.pads_read = self.selection_rev;
+        let Some(doc) = &self.doc else { return };
+        let Some(m) = doc.world.modifiers.iter().find(|m| m.attached.is_some_and(|id| self.selection.contains(&id))) else { return };
+        let Some(o) = m.attached.and_then(|id| doc.world.objects.get(id)) else { return };
+        if let dz_core::world::ModShape::Rect { half_x, .. } = m.shape {
+            let info = self.db.get(doc.world.objects.model_path(o));
+            let hx = if info.known { info.footprint().0 } else { 4.0 };
+            self.place.pad_margin = (half_x - hx * o.scale).max(0.0);
+        }
+        (self.place.pad_falloff, self.place.pad_follow) = (m.falloff, m.follow);
+    }
+
+    /// Takes away the modifiers under the selected objects, as one step to undo. Objects their
+    /// ground followed go back down onto the terrain.
+    pub fn remove_selected_pads(&mut self) {
+        let ids: Vec<u32> = self.selection.iter().copied().collect();
+        let Some(doc) = &mut self.doc else { return };
+        doc.history.begin_group();
+        self.set_pad_follow(&ids, false);
+        let Some(doc) = &mut self.doc else { return };
+        let before = doc.world.modifiers.clone();
+        doc.world.modifiers.retain(|m| !m.attached.is_some_and(|id| self.selection.contains(&id)));
+        let label = t("Remove terrain modifiers");
+        if doc.world.modifiers.len() != before.len() {
+            doc.world.recompose(None);
+            doc.history.push(label.clone(), Change::Modifiers(before));
+        }
+        doc.history.end_group(label);
+        self.whole_height_changed();
+    }
+
     /// Applies the margin and blend to the modifiers of the selected objects.
     pub fn update_selected_pads(&mut self) {
         let (margin, falloff) = (self.place.pad_margin, self.place.pad_falloff);
@@ -3943,8 +3990,9 @@ impl App {
         let Some(doc) = &mut self.doc else { return };
         let before = doc.world.modifiers.clone();
         let mut added = 0;
+        let have: HashSet<u32> = before.iter().filter_map(|m| m.attached).collect();
         for id in ids {
-            if doc.world.modifiers.iter().any(|m| m.attached == Some(*id)) {
+            if have.contains(id) {
                 continue;
             }
             let Some(o) = doc.world.objects.get(*id).copied() else { continue };

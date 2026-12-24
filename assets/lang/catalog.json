@@ -6726,6 +6726,36 @@
   "pl": "Obiekt na końcu",
   "ru": "Последний объект"
  },
+ "Levelled under {0} of {1} objects": {
+  "de": "Eingeebnet unter {0} von {1} Objekten",
+  "pl": "Wyrównany pod {0} z {1} obiektów",
+  "ru": "Выровнено под {0} из {1} объектов"
+ },
+ "Remove modifiers from selection": {
+  "de": "Modifikatoren der Auswahl entfernen",
+  "pl": "Usuń modyfikatory zaznaczenia",
+  "ru": "Удалить модификаторы выделения"
+ },
+ "The ground under the selected objects goes back to how it was.": {
+  "de": "Der Boden unter den ausgewählten Objekten wird wieder, wie er war.",
+  "pl": "Teren pod zaznaczonymi obiektami wraca do poprzedniego kształtu.",
+  "ru": "Земля под выбранными объектами станет такой, как была."
+ },
+ "Remove terrain modifiers": {
+  "de": "Geländemodifikatoren entfernen",
+  "pl": "Usuń modyfikatory terenu",
+  "ru": "Удалить модификаторы рельефа"
+ },
+ "As assigned to each model": {
+  "de": "Wie jedem Modell zugewiesen",
+  "pl": "Przypisana do modelu",
+  "ru": "Как назначено модели"
+ },
+ "Paints a surface under the selected objects as a mask modifier. Painting under the same objects again replaces it; it does not move with them.": {
+  "de": "Malt eine Oberfläche unter die ausgewählten Objekte, als Maskenmodifikator. Erneutes Malen unter denselben Objekten ersetzt sie; sie bewegt sich nicht mit.",
+  "pl": "Maluje powierzchnię pod zaznaczonymi obiektami jako modyfikator maski. Ponowne malowanie pod tymi samymi obiektami ją zastępuje; nie przesuwa się ona razem z nimi.",
+  "ru": "Рисует поверхность под выбранными объектами как модификатор маски. Повторное рисование под теми же объектами заменяет её; вместе с ними она не двигается."
+ },
  "Last piece": {
   "de": "Letztes Teil",
   "pl": "Ostatni part",
