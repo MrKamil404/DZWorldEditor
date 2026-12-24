@@ -405,6 +405,7 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
     crate::commands::window(app, ctx);
     crate::team_ui::window(app, ctx);
     app.updater.window(ctx);
+    crate::path_notices::show(app, ctx);
     saving_overlay(app, ctx);
     crate::asset_browser::drag_ghost(app, ctx);
 }
@@ -5640,22 +5641,21 @@ fn settings_window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
 fn settings_paths(app: &mut App, ui: &mut egui::Ui) {
     use egui::Stroke;
     let mut changed = false;
+    let drive_before = app.settings.tools.work_drive.clone();
     section(ui, &icons::with(icons::FOLDER_OPEN, &t("Paths")), true, |ui| {
         about(ui, &t("Where the work drive, DayZ Tools and the game are; the editor reads models and builds the map with them."));
         ui.add_space(4.0);
-        let mut path_row = |ui: &mut egui::Ui, label: String, p: &mut std::path::PathBuf| {
+        let path_row = |ui: &mut egui::Ui, label: String, p: &mut std::path::PathBuf| {
             row(ui, &label, |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(egui::Button::new(icons::FOLDER_OPEN).min_size(egui::vec2(26.0, 22.0))).on_hover_text(t("Choose...")).clicked() {
                         if let Some(d) = rfd::FileDialog::new().pick_folder() {
                             *p = d;
-                            changed = true;
                         }
                     }
                     let mut s = p.display().to_string();
                     if ui.add(egui::TextEdit::singleline(&mut s).desired_width(f32::INFINITY)).changed() {
                         *p = s.into();
-                        changed = true;
                     }
                 });
             });
@@ -5675,10 +5675,10 @@ fn settings_paths(app: &mut App, ui: &mut egui::Ui) {
                 .min_size(egui::vec2(0.0, 24.0))
         };
         if ui.add(detect_btn).clicked() {
-            app.settings.tools = dz_core::build::detect();
+            app.settings.tools.detect_again();
             changed = true;
         }
-        if changed {
+        if changed || app.settings.tools.work_drive != drive_before {
             app.work_drive_changed();
         }
         let problems = app.settings.tools.check();

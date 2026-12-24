@@ -66,7 +66,7 @@ The [editor guide](docs/guide.md) describes the window, the views and the menus,
 
 ## Getting started
 
-1. Install [DayZ](https://store.steampowered.com/app/221100/DayZ/) and DayZ Tools, and mount the `P:\` work drive.
+1. Install [DayZ](https://store.steampowered.com/app/221100/DayZ/) and DayZ Tools, and mount the `P:\` work drive. If the drive is not mounted when the editor starts, a notice offers to mount it.
 2. Download `DZWorldEditor.exe` from the [latest release](https://github.com/MrKamil404/DZWorldEditor/releases/latest) and run it.
 3. Check the DayZ and DayZ Tools folders in `Edit > Settings`.
 4. Create a new map with `File > New project` (flat ground or a real place), or use `File > Import` to bring in a Terrain Builder project.

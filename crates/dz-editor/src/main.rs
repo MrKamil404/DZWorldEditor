@@ -32,6 +32,7 @@ mod models;
 mod occlusion;
 mod palette;
 mod panels;
+mod path_notices;
 mod real_terrain_ui;
 mod render;
 mod satellite;

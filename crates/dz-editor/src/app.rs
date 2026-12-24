@@ -629,6 +629,8 @@ pub struct App {
     pub thumbs: Thumbnails,
     pub db: ModelDb,
     pub updater: Updater,
+    /// What the editor needs and did not find when it started.
+    pub path_notices: crate::path_notices::PathNotices,
     pub assets: Arc<AssetIndex>,
     pub(crate) assets_rx: Option<Receiver<AssetIndex>>,
     pub surfaces: Vec<String>,
@@ -970,6 +972,14 @@ pub struct App {
     pub team: crate::team_ui::TeamUi,
 }
 
+/// The sounds of steps on the surfaces of the game, read in the background.
+fn read_step_sounds(root: &std::path::Path) -> Arc<std::sync::OnceLock<dz_core::surfaces::StepSounds>> {
+    let cell: Arc<std::sync::OnceLock<dz_core::surfaces::StepSounds>> = Default::default();
+    let (to, root) = (cell.clone(), root.to_path_buf());
+    std::thread::spawn(move || { let _ = to.set(dz_core::surfaces::StepSounds::load(&root)); });
+    cell
+}
+
 impl App {
     pub fn new(ctx: egui::Context) -> Self {
         let mut settings = Settings::load();
@@ -989,6 +999,7 @@ impl App {
         if settings.check_updates {
             updater.startup();
         }
+        let path_notices = crate::path_notices::PathNotices::at_start(&settings.tools);
         let loader = ModelLoader::new(db.clone(), ctx.clone());
         let thumb_dir = data_dir().join("thumbnails");
         if settings.regenerate_thumbnails_on_start {
@@ -998,13 +1009,9 @@ impl App {
         let surfaces = models::scan_surfaces(&root);
         let camera_speed = if settings.camera_speed.is_finite() { settings.camera_speed.clamp(1.0, 4000.0) } else { 60.0 };
         let surface_catalog = Arc::new(dz_core::surfaces::SurfaceCatalog::load(&root));
-        let step_sounds: Arc<std::sync::OnceLock<dz_core::surfaces::StepSounds>> = Default::default();
-        {
-            let (cell, root) = (step_sounds.clone(), root.clone());
-            std::thread::spawn(move || { let _ = cell.set(dz_core::surfaces::StepSounds::load(&root)); });
-        }
+        let step_sounds = read_step_sounds(&root);
         let mut app = Self {
-            ctx, db, loader, thumbs, updater, surfaces,
+            ctx, db, loader, thumbs, updater, path_notices, surfaces,
             assets: Arc::new(AssetIndex::default()), assets_rx: None,
             doc: None, renderer: Default::default(), layer_rx: None, layer_averages: Vec::new(), map_cfg_assets_key: Default::default(), map_cfg_assets_rx: None, map_cfg_asset_status: Default::default(), map_cfg_ocean_nice: None, map_cfg_ocean_storm: None, map_cfg_preview: None, check: Default::default(), shown_game_surfaces: false, goto: Default::default(), find: Default::default(), bulk: Default::default(), palette: Default::default(), asked_action: None, drawn_taken: Default::default(), measure: Default::default(), stamps: Default::default(), time_of_day: 10.0, sky: Default::default(), overcast: 0.2, flow_key: 0, flow_at: None, density_rev: u64::MAX, layer_thumbs: Vec::new(),
             road_catalog: Arc::new(Vec::new()), road_families: Vec::new(), road_rx: None,
@@ -1095,11 +1102,15 @@ impl App {
         self.bottom = BottomTab::Output;
     }
 
-    /// After another work drive was chosen in the settings: models, thumbnails, the list of
-    /// models and the road pieces are read from it from now on.
+    /// After another work drive was chosen in the settings, or it was mounted: models, thumbnails,
+    /// surfaces, the sky, the list of models and the road pieces are read from it from now on.
     pub fn work_drive_changed(&mut self) {
         let root = self.settings.tools.work_drive.clone();
         dayz_road_tool::drive::set(&root);
+        self.surfaces = models::scan_surfaces(&root);
+        self.surface_catalog = Arc::new(dz_core::surfaces::SurfaceCatalog::load(&root));
+        self.step_sounds = read_step_sounds(&root);
+        self.sky = Default::default();
         self.db = ModelDb::new(root);
         self.db.load_disk_cache(&data_dir().join("model_info_cache.bin"));
         self.loader = ModelLoader::new(self.db.clone(), self.ctx.clone());
@@ -1109,6 +1120,7 @@ impl App {
         self.map_cfg_assets_key = Default::default();
         self.map_cfg_preview = None;
         self.sync_map_config_assets();
+        self.reload_layer_textures();
     }
 
     /// Removes all cached object thumbnails from disk and memory so they regenerate fresh.

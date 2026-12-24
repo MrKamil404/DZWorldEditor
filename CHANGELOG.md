@@ -10,6 +10,7 @@
 - **A dry steppe from Chernarus and Livonia.** The Biomes generator has a new biome, **Dry steppe (Chernarus and Livonia)**, made after the steppe north of the Black Sea: dry grass with patches of bare soil, taller grass in the hollows, oak woods and blackthorn only in the ravines, willows and poplars along the water. It needs no files of Nasdara. **Edit the biome** has a new setting, **Dry grass**, that turns the grass on the satellite to straw in any biome with the style of Chernarus, Livonia or Sakhal.
 - **Biomes fit the height of the map.** The belts of forest and the snow of a biome move up or down with the highest point of the map, so the Alpine mountains have snow on a low map too, and more forest on a high one. Switch it with **Fit the heights to the map** in the Biomes generator. It is on in new generators; those in older projects keep their heights until you tick it.
 - **The terrain that suits your biomes.** The Realistic terrain generator names the preset that suits the biomes of the map, and **Use it** takes it. The Biomes generator names it too.
+- **Notices about missing paths at the start.** When the editor starts and does not find DayZ Tools or DayZ, a notice says so and opens the settings. When the work drive is not mounted, another one offers to mount it: the folder set in DayZ Tools with one click, or a folder you choose. Models and textures load right after.
 
 ### Changed
 

@@ -22,6 +22,16 @@ since 0.9.0; OpenGL alone is no longer enough. If the editor does not start, or 
 project, update the drivers of the graphics card first. Models, the sky of the game and building a map
 need DayZ Tools and the `P:\` work drive.
 
+When the editor starts without them, notices in the lower right corner say what is missing:
+
+* **DayZ Tools or DayZ were not found**: install them from Steam, or choose their folders in
+  **Settings**.
+* **The work drive is not mounted**: **Mount** mounts the folder set in DayZ Tools, and **Another
+  folder...** one of your choice, which the editor remembers. Windows forgets the drive when it
+  restarts. Mounting needs DayZ Tools.
+
+A notice closes by itself once what it tells about is there, also when you mount the drive in DayZ Tools.
+
 ## The window
 
 * **Title bar**: the editor draws its own, with the menus in it: File, Edit,

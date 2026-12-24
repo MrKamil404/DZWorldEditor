@@ -23905,5 +23905,20 @@
   "de": "{0} Feuchtgebietsflächen (pond_50x50)",
   "pl": "{0} obszarów podmokłych (pond_50x50)",
   "ru": "{0} болотистых участков (pond_50x50)"
- }
+ },
+ "Work drive {0} is mounted": {"pl": "Dysk roboczy {0} jest zamontowany", "de": "Arbeitslaufwerk {0} ist eingebunden", "ru": "Рабочий диск {0} подключён"},
+ "Work drive {0} is not mounted": {"pl": "Dysk roboczy {0} nie jest zamontowany", "de": "Arbeitslaufwerk {0} ist nicht eingebunden", "ru": "Рабочий диск {0} не подключён"},
+ "DayZ Tools and DayZ were not found": {"pl": "Nie znaleziono DayZ Tools ani DayZ", "de": "DayZ Tools und DayZ wurden nicht gefunden", "ru": "DayZ Tools и DayZ не найдены"},
+ "DayZ Tools were not found": {"pl": "Nie znaleziono DayZ Tools", "de": "DayZ Tools wurden nicht gefunden", "ru": "DayZ Tools не найдены"},
+ "DayZ was not found": {"pl": "Nie znaleziono DayZ", "de": "DayZ wurde nicht gefunden", "ru": "DayZ не найдена"},
+ "Without DayZ Tools the editor cannot build the map.": {"pl": "Bez DayZ Tools edytor nie zbuduje mapy.", "de": "Ohne DayZ Tools kann der Editor die Karte nicht bauen.", "ru": "Без DayZ Tools редактор не может собрать карту."},
+ "Without DayZ the editor cannot start the map in the game.": {"pl": "Bez DayZ edytor nie uruchomi mapy w grze.", "de": "Ohne DayZ kann der Editor die Karte nicht im Spiel starten.", "ru": "Без DayZ редактор не может запустить карту в игре."},
+ "Install what is missing from Steam, or choose its folder in the settings.": {"pl": "Zainstaluj brakujący program ze Steama albo wskaż jego folder w ustawieniach.", "de": "Installiere das Fehlende über Steam oder wähle seinen Ordner in den Einstellungen.", "ru": "Установите недостающее из Steam или укажите папку в настройках."},
+ "Without it the editor has no models and textures of the game and cannot build the map.": {"pl": "Bez niego edytor nie ma modeli i tekstur gry i nie zbuduje mapy.", "de": "Ohne es hat der Editor keine Modelle und Texturen des Spiels und kann die Karte nicht bauen.", "ru": "Без него у редактора нет моделей и текстур игры, и он не может собрать карту."},
+ "Folder to mount: {0}": {"pl": "Folder do zamontowania: {0}", "de": "Einzubindender Ordner: {0}", "ru": "Папка для подключения: {0}"},
+ "Choose the folder with the unpacked files of the game.": {"pl": "Wybierz folder z rozpakowanymi plikami gry.", "de": "Wähle den Ordner mit den entpackten Dateien des Spiels.", "ru": "Выберите папку с распакованными файлами игры."},
+ "Windows could not mount this folder. Another drive may have this letter.": {"pl": "Windows nie zamontował tego folderu. Tę literę może mieć inny dysk.", "de": "Windows konnte diesen Ordner nicht einbinden. Vielleicht hat ein anderes Laufwerk diesen Buchstaben.", "ru": "Windows не удалось подключить эту папку. Возможно, эта буква занята другим диском."},
+ "Mount": {"pl": "Zamontuj", "de": "Einbinden", "ru": "Подключить"},
+ "Another folder...": {"pl": "Inny folder...", "de": "Anderer Ordner...", "ru": "Другая папка..."},
+ "Choose a folder and mount...": {"pl": "Wybierz folder i zamontuj...", "de": "Ordner wählen und einbinden...", "ru": "Выбрать папку и подключить..."}
 }

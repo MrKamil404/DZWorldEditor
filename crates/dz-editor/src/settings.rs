@@ -387,9 +387,7 @@ pub fn data_dir() -> PathBuf {
 impl Settings {
     pub fn load() -> Self {
         let mut s: Settings = std::fs::read(data_dir().join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        if s.tools.dayz_tools.as_os_str().is_empty() || s.tools.dayz.as_os_str().is_empty() {
-            s.tools = dz_core::build::detect();
-        }
+        s.tools.find_missing();
         s
     }
     pub fn save(&self) {
