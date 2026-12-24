@@ -22291,6 +22291,176 @@
   "pl": "Pasuje do biomów mapy: {0}",
   "ru": "Подходит к биомам карты: {0}"
  },
+ "Land of the biomes": {
+  "de": "Land der Biome",
+  "pl": "Teren biomów",
+  "ru": "Рельеф по биомам"
+ },
+ "The regions are those Realistic terrain shaped the land for.": {
+  "de": "Die Regionen sind die, für die Realistisches Gelände das Land geformt hat.",
+  "pl": "Regiony są takie, dla jakich Realistyczny teren ukształtował ziemię.",
+  "ru": "Регионы те же, для которых реалистичный рельеф сформировал землю."
+ },
+ "The biomes or the climate changed since the land was shaped for them. Run Realistic terrain again to fit the land.": {
+  "de": "Die Biome oder das Klima haben sich geändert, seit das Land für sie geformt wurde. Führe Realistisches Gelände erneut aus, um es anzupassen.",
+  "pl": "Biomy lub klimat zmieniły się od czasu ukształtowania terenu. Uruchom ponownie Realistyczny teren, aby go dopasować.",
+  "ru": "Биомы или климат изменились после формирования рельефа. Запустите реалистичный рельеф снова, чтобы подогнать землю."
+ },
+ "Lay the regions out again": {
+  "de": "Regionen neu verteilen",
+  "pl": "Rozłóż regiony od nowa",
+  "ru": "Разложить регионы заново"
+ },
+ "Forgets the regions the land was shaped for: the climate lays the biomes out on the terrain as it is now.": {
+  "de": "Vergisst die Regionen, für die das Land geformt wurde: Das Klima verteilt die Biome auf dem jetzigen Gelände.",
+  "pl": "Zapomina regiony, dla których powstał teren: klimat rozłoży biomy na terenie takim, jaki jest teraz.",
+  "ru": "Забывает регионы, для которых был создан рельеф: климат разложит биомы по нынешнему рельефу."
+ },
+ "Shape of the land": {
+  "de": "Form des Landes",
+  "pl": "Rzeźba terenu",
+  "ru": "Форма рельефа"
+ },
+ "How the Realistic terrain generator shapes the land of this biome when Shape the land by biome is on. 1 is as in the step.": {
+  "de": "Wie der Generator Realistisches Gelände das Land dieses Bioms formt, wenn Land nach Biom formen an ist. 1 ist wie im Schritt.",
+  "pl": "Jak generator Realistyczny teren kształtuje ziemię tego biomu, gdy włączone jest Kształtuj teren według biomu. 1 oznacza tak jak w kroku.",
+  "ru": "Как генератор реалистичного рельефа формирует землю этого биома, когда включено «Формировать рельеф по биомам». 1 — как в шаге."
+ },
+ "Height of the hills": {
+  "de": "Hügelhöhe",
+  "pl": "Wysokość",
+  "ru": "Высота"
+ },
+ "Times the height of the Uplift step: 0.05 is flat as a swamp, 0.7 old hills, 1.7 high mountains.": {
+  "de": "Mal die Höhe des Schritts Hebung: 0,05 ist flach wie ein Sumpf, 0,7 alte Hügel, 1,7 hohe Berge.",
+  "pl": "Mnożnik wysokości z kroku Wypiętrzenie: 0,05 to płasko jak na bagnie, 0,7 stare wzgórza, 1,7 wysokie góry.",
+  "ru": "Множитель высоты шага «Поднятие»: 0,05 — плоско, как болото, 0,7 — старые холмы, 1,7 — высокие горы."
+ },
+ "Cutting of the rivers": {
+  "de": "Flusseinschnitt",
+  "pl": "Wcinanie rzek",
+  "ru": "Врезание рек"
+ },
+ "Times how hard the rivers cut. More gives deeper valleys.": {
+  "de": "Mal wie stark die Flüsse einschneiden. Mehr ergibt tiefere Täler.",
+  "pl": "Mnożnik siły, z jaką wcinają się rzeki. Więcej daje głębsze doliny.",
+  "ru": "Множитель силы врезания рек. Больше — глубже долины."
+ },
+ "Rounding of the slopes": {
+  "de": "Rundung",
+  "pl": "Zaokrąglenie",
+  "ru": "Сглаженность"
+ },
+ "Times how much soil creeps down and smooths the slopes. Little leaves bare, sharp land, much gives soft hills.": {
+  "de": "Mal wie viel Boden hinabkriecht und die Hänge glättet. Wenig lässt kahles, scharfes Land, viel ergibt sanfte Hügel.",
+  "pl": "Mnożnik tego, ile gleby zsuwa się i wygładza stoki. Mało daje surowy, ostry teren, dużo łagodne wzgórza.",
+  "ru": "Множитель того, сколько почвы сползает и сглаживает склоны. Мало — голый, резкий рельеф, много — мягкие холмы."
+ },
+ "Width of the valley floors": {
+  "de": "Talböden",
+  "pl": "Dno dolin",
+  "ru": "Дно долин"
+ },
+ "Times the width of the flat floors along the big rivers.": {
+  "de": "Mal die Breite der flachen Böden entlang der großen Flüsse.",
+  "pl": "Mnożnik szerokości płaskiego dna wzdłuż dużych rzek.",
+  "ru": "Множитель ширины плоского дна вдоль крупных рек."
+ },
+ "Sharp crests": {
+  "de": "Scharfe Kämme",
+  "pl": "Ostre granie",
+  "ru": "Острые гребни"
+ },
+ "Times the strength of the Sharpen ridges step.": {
+  "de": "Mal die Stärke des Schritts Kämme schärfen.",
+  "pl": "Mnożnik siły kroku Wyostrz grzbiety.",
+  "ru": "Множитель силы шага «Заострить гребни»."
+ },
+ "Rock benches": {
+  "de": "Felsstufen",
+  "pl": "Półki skalne",
+  "ru": "Скальные уступы"
+ },
+ "Times the strength of the Terraces step: steps of hard rock on the slopes, as in dry country.": {
+  "de": "Mal die Stärke des Schritts Terrassen: Stufen aus hartem Fels an den Hängen, wie in trockenen Ländern.",
+  "pl": "Mnożnik siły kroku Tarasy: stopnie twardej skały na stokach, jak w suchych krajach.",
+  "ru": "Множитель силы шага «Террасы»: ступени твёрдой породы на склонах, как в засушливых краях."
+ },
+ "Small bumps": {
+  "de": "Unebenheiten",
+  "pl": "Nierówności",
+  "ru": "Неровности"
+ },
+ "Times the fine roughness of the Detail step.": {
+  "de": "Mal die feine Rauheit des Schritts Detail.",
+  "pl": "Mnożnik drobnej szorstkości z kroku Szczegółowość.",
+  "ru": "Множитель мелкой шероховатости шага «Детализация»."
+ },
+ "Dunes m": {
+  "de": "Dünen m",
+  "pl": "Wydmy m",
+  "ru": "Дюны, м"
+ },
+ "Height of the sand dunes on open, flat ground. They lie across the wind of the climate, with their steep side away from it. 0 for none.": {
+  "de": "Höhe der Sanddünen auf offenem, flachem Boden. Sie liegen quer zum Wind des Klimas, die steile Seite von ihm abgewandt. 0 für keine.",
+  "pl": "Wysokość wydm na otwartym, płaskim terenie. Leżą w poprzek wiatru z ustawień klimatu, stromą stroną od niego. 0 wyłącza.",
+  "ru": "Высота песчаных дюн на открытой ровной земле. Они лежат поперёк ветра климата, крутой стороной от него. 0 — нет."
+ },
+ "Wet hollows m": {
+  "de": "Senken m",
+  "pl": "Zagłębienia m",
+  "ru": "Впадины, м"
+ },
+ "Depth of the shallow hollows on flat ground where water stands, as in swamps and bogs. 0 for none.": {
+  "de": "Tiefe der flachen Senken auf ebenem Boden, in denen Wasser steht, wie in Sümpfen und Mooren. 0 für keine.",
+  "pl": "Głębokość płytkich zagłębień na płaskim terenie, w których stoi woda, jak na bagnach i torfowiskach. 0 wyłącza.",
+  "ru": "Глубина мелких впадин на ровной земле, где стоит вода, как на болотах и торфяниках. 0 — нет."
+ },
+ "Back to the usual shape": {
+  "de": "Zurück zur üblichen Form",
+  "pl": "Przywróć domyślną rzeźbę",
+  "ru": "Вернуть обычную форму"
+ },
+ "The shape a built-in biome comes with; for a biome of your own, the steps as they are.": {
+  "de": "Die Form, die ein eingebautes Biom mitbringt; bei einem eigenen Biom die Schritte, wie sie sind.",
+  "pl": "Rzeźba, z jaką przychodzi wbudowany biom; dla własnego biomu kroki bez zmian.",
+  "ru": "Форма, с которой поставляется встроенный биом; для своего биома — шаги без изменений."
+ },
+ "Shape the land by biome": {
+  "de": "Land nach Biom formen",
+  "pl": "Kształtuj teren według biomu",
+  "ru": "Формировать рельеф по биомам"
+ },
+ "Each biome of the Biomes generator takes as much of the steps as suits its land: high and sharp in the Alps, flat in a swamp, dunes in a desert. The rivers run on from one to the next. Change it in Edit the biome > Shape of the land.": {
+  "de": "Jedes Biom des Biom-Generators nimmt so viel von den Schritten, wie zu seinem Land passt: hoch und scharf in den Alpen, flach im Sumpf, Dünen in der Wüste. Die Flüsse laufen von einem ins nächste weiter. Ändern unter Biom bearbeiten > Form des Landes.",
+  "pl": "Każdy biom generatora Biomy bierze z kroków tyle, ile pasuje do jego terenu: wysoko i ostro w Alpach, płasko na bagnie, wydmy na pustyni. Rzeki płyną z jednego do drugiego. Zmienisz to w Edytuj biom > Rzeźba terenu.",
+  "ru": "Каждый биом генератора биомов берёт от шагов столько, сколько подходит его земле: высоко и остро в Альпах, плоско на болоте, дюны в пустыне. Реки текут из одного в другой. Меняется в «Изменить биом» > «Форма рельефа»."
+ },
+ "Width of the change m": {
+  "de": "Breite des Übergangs m",
+  "pl": "Szerokość przejścia m",
+  "ru": "Ширина перехода, м"
+ },
+ "Over how many metres the land of one biome turns into that of the next: the width of the foothills. It is never more than about half the size of the regions.": {
+  "de": "Auf wie vielen Metern das Land eines Bioms in das nächste übergeht: die Breite des Vorlands. Sie ist nie größer als etwa die halbe Größe der Regionen.",
+  "pl": "Na ilu metrach teren jednego biomu przechodzi w następny, czyli szerokość pogórza. Nigdy nie jest większa niż około połowa rozmiaru regionów.",
+  "ru": "На скольких метрах земля одного биома переходит в следующую: ширина предгорий. Не больше примерно половины размера регионов."
+ },
+ "Put a Biomes generator on the map to shape the land by biome.": {
+  "de": "Setze einen Biom-Generator auf die Karte, um das Land nach Biom zu formen.",
+  "pl": "Dodaj do mapy generator Biomy, aby kształtować teren według biomu.",
+  "ru": "Добавьте на карту генератор биомов, чтобы формировать рельеф по биомам."
+ },
+ "The biomes come from {0}. Regions of 2500 m and more give the mountains room.": {
+  "de": "Die Biome kommen aus {0}. Regionen ab 2500 m geben den Bergen Platz.",
+  "pl": "Biomy pochodzą z generatora {0}. Regiony od 2500 m dają górom miejsce.",
+  "ru": "Биомы берутся из {0}. Регионы от 2500 м дают горам место."
+ },
+ "The regions are {0} m wide, so the change takes {1} m.": {
+  "de": "Die Regionen sind {0} m breit, daher nimmt der Übergang {1} m ein.",
+  "pl": "Regiony mają {0} m szerokości, więc przejście zajmie {1} m.",
+  "ru": "Ширина регионов {0} м, поэтому переход займёт {1} м."
+ },
  "Use it": {
   "de": "Verwenden",
   "pl": "Użyj",

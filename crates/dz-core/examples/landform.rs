@@ -47,7 +47,7 @@ fn main() -> anyhow::Result<()> {
     }
     let guides = Guides::default();
     let climate = dz_core::climate::Climate { rain_shadow: 0.6, ..Default::default() };
-    let inp = Inputs { sea: 0.0, area: None, guides: &guides, climate: &climate };
+    let inp = Inputs { sea: 0.0, area: None, guides: &guides, climate: &climate, relief: None };
     let job = Job::default();
     let t = std::time::Instant::now();
     let sim = landform::simulate(&h, &g, &inp, side as usize, &job)?;

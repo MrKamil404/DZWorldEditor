@@ -223,7 +223,8 @@ a shape**.
 moved up or down, deleted, and has its own settings. **Add a step** puts a new one in its usual
 place. Smooth, Height curve, Sharpen ridges, Terraces, Scree and Detail work at the full
 resolution of the map, so they always come after the other steps, in their order in the list. **Preset** takes the steps of a ready mix:
-Young mountains, Old worn hills, Plateau with gorges, Coastal hills or Rolling lowland.
+Young mountains, Old worn hills, Plateau with gorges, Coastal hills, Rolling lowland or Land of the
+biomes, which also switches on **Shape the land by biome**, see below.
 
 | Step | What it does |
 | --- | --- |
@@ -262,7 +263,28 @@ after the terrain** runs the Biomes generators of the project once the terrain i
 of** can follow the climate of a Biomes generator: with a **Rain shadow**, slopes facing the wind
 get more rain and their valleys are cut deeper, and the same rain makes them greener in the biomes.
 Under **Preset** stands the preset that suits the biomes of the map, such as Rolling lowland for a
-swamp; **Use it** takes its steps. The Biomes generator names the same preset under its list.
+swamp; **Use it** takes its steps. The Biomes generator names the same preset under its list. When
+the biomes need very different land, such as mountains and a swamp, it is Land of the biomes.
+
+**Shape the land by biome.** Each biome gets land of its own: high and sharp in the Alpine mountains,
+flat with wet hollows in a swamp, dunes in a desert, soft hills in Livonia. It is all one land: the
+rivers run on from one biome to the next, and the mountains come down to the plain through foothills.
+**Width of the change m** sets how wide these are. It needs a Biomes generator on the map;
+regions (**Size of regions m**) of 2500 m and more give mountains room. Sand dunes lie across the wind of the climate.
+
+* **Change the land of a biome** in the Biomes generator, **Edit the biome > Shape of the land**:
+  the height of the hills, how hard the rivers cut, rounding, valley floors, sharp crests, rock
+  benches, small bumps, dunes and wet hollows. 1 leaves a step as it is, 2 doubles it. The values
+  are saved with your own biomes in the library too. **Back to the usual shape** takes the changes
+  back.
+* **The biomes stay on the land made for them.** The Biomes generator keeps the regions the land was
+  shaped for, and their borders follow the land: mountain biomes run out along the spurs, wet and low
+  ones up the valleys. When you change its list, its climate or its regions afterwards, it says that
+  the terrain should be run again. **Lay the regions out again** forgets the kept regions. Polygons
+  given to a biome always win.
+* It works best from flat or low land. On land that already has mountains, the old ones stay in it
+  unless **Base ground** starts from a new shape.
+* It is off in older projects, so their terrain comes out as before.
 
 Good to know:
 

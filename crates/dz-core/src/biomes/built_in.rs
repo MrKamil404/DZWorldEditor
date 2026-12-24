@@ -172,6 +172,7 @@ fn chernarus() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Chernarus,
         beach_objects: Default::default(),
+        relief: None,
         cliffs: cliffs("rocks", &["rock_wallh1", "rock_spike1", "rock_monolith1", "rock_apart1", "rock_apart2", "rock_wallh2", "rock_wallh3"], 30.0, 12.0, 20.0),
         stones: vec![stones("rocks", &[("stone5", 14.7), ("stone4", 8.0), ("stones_erosion", 3.2), ("stone3", 1.0), ("stone1", 0.4), ("stone2", 0.3)], 1.6, StonePlace::Anywhere)],
     }
@@ -221,6 +222,7 @@ fn livonia() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Livonia,
         beach_objects: Default::default(),
+        relief: None,
         cliffs: cliffs("rocks_bliss", &["rock_wallh4", "rock_wallh5", "rock_wallh6"], 26.0, 12.0, 22.0),
         stones: vec![
             stones("rocks_bliss", &[("stone7_moss", 8.4), ("stone6_moss", 8.3), ("stone8_moss", 6.6), ("stone9_moss", 0.7), ("stone10_moss", 0.6)], 20.0, StonePlace::Forest),
@@ -281,6 +283,7 @@ fn sakhal() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Sakhal,
         beach_objects: Default::default(),
+        relief: None,
         cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_tall", "rock_monolith5", "rock_spike4", "rock_lava_boulder1", "rock_lava_boulder2"], 30.0, 8.0, 22.0),
         stones: vec![stones("rocks_sakhal", &[("stone14_lava", 3.0), ("stone15_lava", 3.0), ("stones_lava_cluster1", 1.5), ("stones_lava_cluster2", 1.5), ("rock_lava_boulder3", 0.2), ("rock_lava_boulder4", 0.2), ("stone11", 1.0), ("stone12", 1.0)], 2.0, StonePlace::Anywhere)],
     }
@@ -313,6 +316,7 @@ fn desert() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Takistan,
         beach_objects: Default::default(),
+        relief: None,
         cliffs: cliffs("rocks_takistan", &["rock_sand_monolith1", "rock_sand_monolith2", "rock_sand_monolith3", "rock_sand_monolith4", "rock_sand_spike1", "rock_sand_wallh1", "rock_sand_wallh2", "rock_sand_wallh3", "rock_sand_apart1"], 28.0, 10.0, 20.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 10.0), ("stone4_sand", 7.0), ("stone3_sand", 4.0), ("stones_sand_erosion", 4.0), ("stone1_sand", 1.0), ("stone2_sand", 1.0), ("rock_sand_apart2", 0.15)], 2.6, StonePlace::Anywhere)],
     }
@@ -356,6 +360,7 @@ fn alpine() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Chernarus,
         beach_objects: Default::default(),
+        relief: None,
         cliffs: cliffs("rocks", &["rock_monolith1", "rock_monolith2", "rock_monolith3", "rock_monolith4", "rock_wallh1", "rock_wallh2", "rock_wallh3", "rock_spike1", "rock_spike2", "rock_spike3", "rock_apart1"], 28.0, 16.0, 18.0),
         stones: vec![stones("rocks", &[("stone5", 10.0), ("stone4", 8.0), ("stones_erosion", 5.0), ("stone3", 3.0), ("stone1", 1.0), ("stone2", 1.0), ("rock_apart2", 0.2)], 4.0, StonePlace::Anywhere)],
     }
@@ -391,6 +396,7 @@ fn winter() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Sakhal,
         beach_objects: Default::default(),
+        relief: None,
         cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long_snow", "rock_wallh7_round_snow", "rock_wallh7_tall_snow", "rock_monolith5_snow", "rock_spike4_snow"], 30.0, 9.0, 22.0),
         stones: vec![stones("rocks_sakhal", &[("stone6_snow", 4.0), ("stone7_snow", 4.0), ("stone8_snow", 3.0), ("stone9_snow", 1.0), ("stone10_snow", 1.0), ("stones_erosion2_snow", 1.5)], 2.2, StonePlace::Anywhere)],
     }
@@ -454,6 +460,7 @@ fn taiga() -> Biome {
         wetlands: Some(0.12),
         beach_style: BeachStyle::Sakhal,
         beach_objects: Default::default(),
+        relief: None,
         cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_tall", "rock_monolith5", "rock_spike4"], 30.0, 9.0, 22.0),
         stones: vec![
             stones("rocks_bliss", &[("stone7_moss", 4.0), ("stone6_moss", 4.0), ("stone8_moss", 3.0), ("stone9_moss", 0.8), ("stone10_moss", 0.8)], 9.0, StonePlace::Forest),
@@ -498,6 +505,7 @@ fn first_snow() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Sakhal,
         beach_objects: Default::default(),
+        relief: None,
         cliffs: cliffs("rocks_sakhal", &["rock_wallh7_long", "rock_wallh7_round", "rock_wallh7_long_snow", "rock_wallh7_tall_snow", "rock_monolith5", "rock_spike4_snow"], 30.0, 9.0, 22.0),
         stones: vec![
             stones("rocks_bliss", &[("stone7_moss", 4.0), ("stone6_moss", 4.0), ("stone8_moss", 3.0)], 6.0, StonePlace::Forest),
@@ -539,6 +547,7 @@ fn steppe() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Takistan,
         beach_objects: Default::default(),
+        relief: None,
         cliffs: cliffs("rocks_takistan", &["rock_sand_monolith1", "rock_sand_monolith2", "rock_sand_wallh1", "rock_sand_wallh2", "rock_sand_apart1", "rock_sand_spike2"], 30.0, 8.0, 22.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 10.0), ("stone4_sand", 7.0), ("stone3_sand", 2.0), ("stones_sand_erosion", 2.0), ("stone1_sand", 0.5)], 1.2, StonePlace::Anywhere)],
     }
@@ -596,6 +605,7 @@ fn plains_steppe() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Chernarus,
         beach_objects: Default::default(),
+        relief: None,
         cliffs: cliffs("rocks", &["rock_wallh1", "rock_wallh2", "rock_wallh3", "rock_apart1", "rock_apart2", "rock_monolith1"], 32.0, 6.0, 24.0),
         stones: vec![stones("rocks", &[("stone5", 12.0), ("stone4", 6.0), ("stones_erosion", 2.0), ("stone3", 0.6)], 0.5, StonePlace::Open)],
     }
@@ -631,6 +641,7 @@ fn mediterranean() -> Biome {
         wetlands: None,
         beach_style: BeachStyle::Takistan,
         beach_objects: Default::default(),
+        relief: None,
         cliffs: cliffs("rocks", &["rock_bright_monolith1", "rock_bright_monolith2", "rock_bright_monolith3", "rock_bright_wallh1", "rock_bright_wallh2", "rock_bright_wallh3", "rock_bright_spike1", "rock_bright_apart1"], 30.0, 10.0, 20.0),
         stones: vec![stones("rocks_takistan", &[("stone5_sand", 8.0), ("stone4_sand", 6.0), ("stone3_sand", 2.0), ("stone2_sand", 0.6)], 1.4, StonePlace::Anywhere)],
     }
@@ -671,6 +682,7 @@ fn swamp() -> Biome {
         wetlands: Some(0.35),
         beach_style: BeachStyle::Chernarus,
         beach_objects: Default::default(),
+        relief: None,
         cliffs: None,
         stones: vec![stones("rocks_bliss", &[("stone7_moss", 4.0), ("stone6_moss", 4.0), ("stone8_moss", 2.0)], 1.5, StonePlace::Forest)],
     }
@@ -680,7 +692,11 @@ fn swamp() -> Biome {
 /// names are kept in the favourites of users. A biome is known by its place here, so new ones
 /// go at the end.
 pub(super) fn all() -> Vec<Biome> {
-    vec![chernarus(), livonia(), sakhal(), desert(), alpine(), winter(), taiga(), steppe(), mediterranean(), swamp(), first_snow(), plains_steppe()]
+    let mut out = vec![chernarus(), livonia(), sakhal(), desert(), alpine(), winter(), taiga(), steppe(), mediterranean(), swamp(), first_snow(), plains_steppe()];
+    for b in &mut out {
+        b.relief = super::relief::built_in(&b.name);
+    }
+    out
 }
 
 #[cfg(test)]

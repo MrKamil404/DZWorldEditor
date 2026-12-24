@@ -45,6 +45,8 @@ pub struct PanelContext {
     locked: bool,
     has_satellite: bool,
     max_tile_surfaces: u8,
+    /// Metres a side of the map.
+    size: f32,
     /// Parts of the game the biomes take files from that are not on the work drive.
     absent: Vec<&'static str>,
     acts: std::cell::RefCell<Vec<Act>>,
@@ -92,6 +94,7 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
         locked: id.is_some() && app.ground_locked(),
         has_satellite: app.doc.as_ref().is_some_and(|d| d.world.satellite.is_some()),
         max_tile_surfaces: app.doc.as_ref().map(|d| d.world.meta.max_tile_surfaces).unwrap_or(6),
+        size: app.doc.as_ref().map_or(0.0, |d| d.world.meta.size_m()),
         absent,
         acts: Default::default(),
         library_biome: false,
@@ -143,6 +146,14 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
     group(ui, "biome_list", t("Biomes"), true, |ui| {
         ui.checkbox(&mut g.fit_heights, t("Fit the heights to the map")).on_hover_text(tf("Moves the belts of forest and the snow of the biomes up or down with the highest point of the map. Their heights are made for land up to {0} m above the sea. Off: they stay as written in each biome.", &[&format!("{:.0}", biomes::BELTS_TOP)]));
         list(ui, g, cx, p);
+        if let Some(fits) = g.regions.as_ref().filter(|_| p.placed).map(|r| r.fits(g, p.size)) {
+            if fits {
+                ui.weak(t("The regions are those Realistic terrain shaped the land for."));
+            } else {
+                ui.colored_label(crate::theme::pal().warn, t("The biomes or the climate changed since the land was shaped for them. Run Realistic terrain again to fit the land."));
+            }
+            if ui.button(t("Lay the regions out again")).on_hover_text(t("Forgets the regions the land was shaped for: the climate lays the biomes out on the terrain as it is now.")).clicked() { g.regions = None; }
+        }
         if let Some(name) = dz_core::landform::preset_for(g) {
             ui.weak(tf("The preset {0} of the Realistic terrain generator suits these biomes.", &[&t(name)]));
         }
@@ -354,7 +365,11 @@ fn biome_fields(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext
     row(ui, &t("Name"), |ui| {
         let mut name = name_of(b);
         // Shapes know the biome by its name, so it always has one.
-        if ui.add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY)).changed() && !name.trim().is_empty() { b.name = name; }
+        if ui.add(egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY)).changed() && !name.trim().is_empty() {
+            // The land of a built-in biome goes by its name when it has none of its own.
+            b.relief = Some(b.relief());
+            b.name = name;
+        }
     });
     let [lo, hi] = &mut b.temperature;
     range_row(ui, t("Temperature °C"), lo, hi, -30.0..=40.0, 0.2);
@@ -406,11 +421,31 @@ fn biome_fields(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext
             beach_presets_ui(ui, &format!("biome_own_beach_{index}"), &mut b.beach_objects, true, cx);
         }
     }
+    egui::CollapsingHeader::new(t("Shape of the land")).id_salt("biome_relief").show(ui, |ui| relief(ui, b));
     egui::CollapsingHeader::new(format!("{} ({})", t("Surfaces"), b.surfaces.len())).id_salt("biome_surfaces").show(ui, |ui| surfaces(ui, &mut b.surfaces, cx));
     egui::CollapsingHeader::new(format!("{} ({})", t("Forests"), b.forests.len())).id_salt("biome_forests").show(ui, |ui| forests(ui, index, b, cx, p));
     egui::CollapsingHeader::new(t("Rocks and stones")).id_salt("biome_rocks").show(ui, |ui| rocks(ui, b, cx));
     if !p.library_biome && ui.button(t("Save as my biome")).on_hover_text(t("Keeps the biome with its changes in the library, for other maps too.")).clicked() {
         p.acts.borrow_mut().push(Act::Save(index));
+    }
+}
+
+/// The shape of its land in the Realistic terrain generator.
+fn relief(ui: &mut egui::Ui, b: &mut Biome) {
+    ui.weak(t("How the Realistic terrain generator shapes the land of this biome when Shape the land by biome is on. 1 is as in the step."));
+    let mut r = b.relief();
+    let _ = hinted(ui, t("Height of the hills"), &mut r.height, 0.0..=3.0, t("Times the height of the Uplift step: 0.05 is flat as a swamp, 0.7 old hills, 1.7 high mountains."));
+    let _ = hinted(ui, t("Cutting of the rivers"), &mut r.rivers, 0.0..=3.0, t("Times how hard the rivers cut. More gives deeper valleys."));
+    let _ = hinted(ui, t("Rounding of the slopes"), &mut r.creep, 0.0..=3.0, t("Times how much soil creeps down and smooths the slopes. Little leaves bare, sharp land, much gives soft hills."));
+    let _ = hinted(ui, t("Width of the valley floors"), &mut r.floors, 0.0..=3.0, t("Times the width of the flat floors along the big rivers."));
+    let _ = hinted(ui, t("Sharp crests"), &mut r.crests, 0.0..=3.0, t("Times the strength of the Sharpen ridges step."));
+    let _ = hinted(ui, t("Rock benches"), &mut r.benches, 0.0..=2.0, t("Times the strength of the Terraces step: steps of hard rock on the slopes, as in dry country."));
+    let _ = hinted(ui, t("Small bumps"), &mut r.roughness, 0.0..=3.0, t("Times the fine roughness of the Detail step."));
+    let _ = hinted(ui, t("Dunes m"), &mut r.dunes, 0.0..=30.0, t("Height of the sand dunes on open, flat ground. They lie across the wind of the climate, with their steep side away from it. 0 for none."));
+    let _ = hinted(ui, t("Wet hollows m"), &mut r.hollows, 0.0..=5.0, t("Depth of the shallow hollows on flat ground where water stands, as in swamps and bogs. 0 for none."));
+    if r != b.relief() { b.relief = Some(r); }
+    if ui.add_enabled(b.relief() != b.usual_relief(), egui::Button::new(t("Back to the usual shape"))).on_hover_text(t("The shape a built-in biome comes with; for a biome of your own, the steps as they are.")).clicked() {
+        b.relief = Some(b.usual_relief());
     }
 }
 

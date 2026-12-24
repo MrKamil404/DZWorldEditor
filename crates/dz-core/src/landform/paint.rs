@@ -98,40 +98,43 @@ impl UpliftPaint {
         self.data.iter().all(|v| *v == 0)
     }
 
-    fn to_text(&self) -> String {
-        let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
-        let _ = z.write_all(&self.data);
-        let bytes = z.finish().unwrap_or_default();
-        let mut s = format!("{}:", self.side);
-        for b in bytes {
-            s.push_str(&format!("{b:02x}"));
-        }
-        s
-    }
+}
 
-    fn from_text(s: &str) -> Option<Self> {
-        let (side, hex) = s.split_once(':')?;
-        let side: usize = side.parse().ok()?;
-        if !(16..=4096).contains(&side) || hex.len() % 2 != 0 {
-            return None;
-        }
-        let bytes: Option<Vec<u8>> = (0..hex.len()).step_by(2).map(|k| u8::from_str_radix(hex.get(k..k + 2)?, 16).ok()).collect();
-        let mut data = Vec::with_capacity(side * side);
-        flate2::read::DeflateDecoder::new(&bytes?[..]).read_to_end(&mut data).ok()?;
-        (data.len() == side * side).then_some(Self { side, data })
+/// A square picture of bytes as text for the project file: its side and the packed bytes.
+pub(crate) fn to_text(side: usize, data: &[u8]) -> String {
+    let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    let _ = z.write_all(data);
+    let bytes = z.finish().unwrap_or_default();
+    let mut s = format!("{side}:");
+    for b in bytes {
+        s.push_str(&format!("{b:02x}"));
     }
+    s
+}
+
+/// The picture [`to_text`] wrote; `None` when it is not one.
+pub(crate) fn from_text(s: &str) -> Option<(usize, Vec<u8>)> {
+    let (side, hex) = s.split_once(':')?;
+    let side: usize = side.parse().ok()?;
+    if !(16..=4096).contains(&side) || hex.len() % 2 != 0 {
+        return None;
+    }
+    let bytes: Option<Vec<u8>> = (0..hex.len()).step_by(2).map(|k| u8::from_str_radix(hex.get(k..k + 2)?, 16).ok()).collect();
+    let mut data = Vec::with_capacity(side * side);
+    flate2::read::DeflateDecoder::new(&bytes?[..]).read_to_end(&mut data).ok()?;
+    (data.len() == side * side).then_some((side, data))
 }
 
 impl Serialize for UpliftPaint {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&self.to_text())
+        s.serialize_str(&to_text(self.side, &self.data))
     }
 }
 
 impl<'de> Deserialize<'de> for UpliftPaint {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let s = String::deserialize(d)?;
-        Self::from_text(&s).ok_or_else(|| serde::de::Error::custom("not an uplift map"))
+        from_text(&s).map(|(side, data)| Self { side, data }).ok_or_else(|| serde::de::Error::custom("not an uplift map"))
     }
 }
 
