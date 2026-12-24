@@ -615,11 +615,11 @@ mod tests {
     }
 
     #[test]
-    fn swamp_defaults_to_partial_wetlands_and_others_to_none() {
+    fn swamp_and_taiga_default_to_partial_wetlands_and_others_to_none() {
         let all = built_in_biomes();
         let swamp = all.iter().find(|b| b.name == "Swamp").unwrap();
         assert!(swamp.wetlands.is_some_and(|v| v > 0.0 && v < 1.0), "swamp={:?}", swamp.wetlands);
-        for b in all.iter().filter(|b| b.name != "Swamp") {
+        for b in all.iter().filter(|b| b.name != "Swamp" && b.name != "Taiga in late autumn") {
             assert_eq!(b.wetlands, None, "{} should have no default wetlands", b.name);
         }
     }

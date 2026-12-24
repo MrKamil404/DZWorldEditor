@@ -189,6 +189,17 @@ impl Look {
         c.map(|v| v as u8)
     }
 
+    /// [`Look::colour`] with the grass gone to straw, the colour of the stubble of this map, by
+    /// `dry`, 0 to 1. Tall grass grows where it is wetter and dries half as much.
+    pub(super) fn dried(&self, name: &str, dry: f32) -> [u8; 3] {
+        let c = self.colour(name);
+        if ground_of(name) != Ground::Grass || dry <= 0.0 {
+            return c;
+        }
+        let k = dry.min(1.0) * if name.to_ascii_lowercase().contains("tall") { 0.5 } else { 1.0 };
+        std::array::from_fn(|i| (c[i] as f32 + (self.palette.stubble[i] - c[i] as f32) * k).round() as u8)
+    }
+
     pub(super) fn water(&self) -> [u8; 3] {
         self.palette.water
     }

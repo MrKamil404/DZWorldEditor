@@ -22256,6 +22256,66 @@
   "pl": "Zatopiony las",
   "ru": "Затопленный лес"
  },
+ "How far the grass has dried to straw on the satellite: 0 fresh, 1 straw. Works in the styles of Chernarus, Livonia and Sakhal.": {
+  "de": "Wie weit das Gras auf dem Satellitenbild zu Stroh vertrocknet ist: 0 frisch, 1 Stroh. Wirkt in den Stilen von Chernarus, Livonia und Sakhal.",
+  "pl": "Jak bardzo trawa na satelicie wyschła na słomę: 0 świeża, 1 słoma. Działa w stylach Chernarusa, Livonii i Sakhalu.",
+  "ru": "Насколько трава на спутниковом снимке высохла до соломы: 0 свежая, 1 солома. Работает в стилях Chernarus, Livonia и Sakhal."
+ },
+ "Reed beds": {
+  "de": "Röhricht",
+  "pl": "Trzcinowiska",
+  "ru": "Заросли тростника"
+ },
+ "Pine bog": {
+  "de": "Kiefernmoor",
+  "pl": "Bór bagienny",
+  "ru": "Сосновое болото"
+ },
+ "Alpine grass": {
+  "de": "Almgras",
+  "pl": "Trawa wysokogórska",
+  "ru": "Высокогорная трава"
+ },
+ "Dry scrub and prickly pears": {
+  "de": "Trockenes Gebüsch und Feigenkakteen",
+  "pl": "Suche zarośla i opuncje",
+  "ru": "Сухие заросли и опунции"
+ },
+ "Oleanders and poplars by the water": {
+  "de": "Oleander und Pappeln am Wasser",
+  "pl": "Oleandry i topole nad wodą",
+  "ru": "Олеандры и тополя у воды"
+ },
+ "Dry steppe (Chernarus and Livonia)": {
+  "de": "Trockene Steppe (Chernarus und Livonia)",
+  "pl": "Suchy step (Chernarus i Livonia)",
+  "ru": "Сухая степь (Chernarus и Livonia)"
+ },
+ "Dry grass with patches of bare soil, oaks and blackthorn only in the ravines, willows along the water": {
+  "de": "Trockenes Gras mit Flecken nackter Erde, Eichen und Schlehen nur in den Schluchten, Weiden am Wasser",
+  "pl": "Sucha trawa z plamami gołej ziemi, dęby i tarnina tylko w wąwozach, wierzby nad wodą",
+  "ru": "Сухая трава с пятнами голой земли, дубы и тёрн только в оврагах, ивы вдоль воды"
+ },
+ "Oak wood in the ravines": {
+  "de": "Eichenwald in den Schluchten",
+  "pl": "Las dębowy w wąwozach",
+  "ru": "Дубрава в оврагах"
+ },
+ "Willows and poplars by the water": {
+  "de": "Weiden und Pappeln am Wasser",
+  "pl": "Wierzby i topole nad wodą",
+  "ru": "Ивы и тополя у воды"
+ },
+ "Blackthorn thickets": {
+  "de": "Schlehengebüsch",
+  "pl": "Zarośla tarniny",
+  "ru": "Заросли тёрна"
+ },
+ "Steppe shrubs": {
+  "de": "Steppensträucher",
+  "pl": "Krzewy stepowe",
+  "ru": "Степные кустарники"
+ },
  "Dry steppe": {
   "de": "Trockene Steppe",
   "pl": "Suchy step",

@@ -631,7 +631,7 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
         let styles = styles_of(g);
         let mpp = w.meta.size_m() / s.width as f32;
         if styles.len() < 2 {
-            let sat = settings_in(g, styles.first().copied().unwrap_or(g.sat.style));
+            let sat = settings_in(g, styles.first().copied().unwrap_or((g.sat.style, 0.0)));
             let (looks, missing) = satgen::read_looks(&s.root, &w.layers, &s.colours, &sat, mpp);
             out.missing_textures = missing;
             job.stage("Painting the satellite");
@@ -1443,12 +1443,13 @@ fn plant(w: &mut World, assets: &AssetIndex, g: &BiomeGen, woods: &Woods, out: &
 
 /// How much of each pixel of the satellite the biomes cover.
 /// The look of the satellite of biome `b` of a generator.
-fn style_of(g: &BiomeGen, b: usize) -> SatGenStyle {
-    g.biomes.get(b).and_then(|e| e.biome.sat_style).unwrap_or(g.sat.style)
+fn style_of(g: &BiomeGen, b: usize) -> (SatGenStyle, f32) {
+    let biome = g.biomes.get(b).map(|e| &e.biome);
+    (biome.and_then(|b| b.sat_style).unwrap_or(g.sat.style), biome.and_then(|b| b.dry_grass).unwrap_or(0.0))
 }
 
 /// The looks the biomes that are on use, each once.
-fn styles_of(g: &BiomeGen) -> Vec<SatGenStyle> {
+fn styles_of(g: &BiomeGen) -> Vec<(SatGenStyle, f32)> {
     let mut all = Vec::new();
     for (b, _) in g.biomes.iter().enumerate().filter(|(_, e)| e.on) {
         let s = style_of(g, b);
@@ -1458,9 +1459,10 @@ fn styles_of(g: &BiomeGen) -> Vec<SatGenStyle> {
 }
 
 /// The satellite settings of the generator, in another look.
-fn settings_in(g: &BiomeGen, style: SatGenStyle) -> satgen::SatGenSettings {
+fn settings_in(g: &BiomeGen, (style, dry_grass): (SatGenStyle, f32)) -> satgen::SatGenSettings {
     let mut s = g.sat.clone();
     s.set_style(style);
+    s.dry_grass = dry_grass;
     s
 }
 

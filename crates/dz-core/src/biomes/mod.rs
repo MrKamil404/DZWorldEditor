@@ -148,6 +148,10 @@ pub struct Biome {
     /// The look of its satellite; `None` takes that of the generator.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sat_style: Option<SatGenStyle>,
+    /// How far its grass has dried to straw on the satellite, 0 to 1, in a style of a map of
+    /// the game; `None` is 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dry_grass: Option<f32>,
     /// How many ponds and lakes it has against the number set in the generator; `None` is 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ponds: Option<f32>,
@@ -552,7 +556,7 @@ impl Default for BiomeGen {
     fn default() -> Self {
         let named = |name: &str, share: f32| built_in_biomes().iter().find(|b| b.name == name).map(|b| BiomeEntry { share, biome: b.clone(), ..Default::default() });
         Self {
-            biomes: [named("Winter forest", 25.0), named("Central Europe (Chernarus)", 50.0), named("Dry steppe", 25.0)].into_iter().flatten().collect(),
+            biomes: [named("Winter forest", 25.0), named("Central Europe (Chernarus)", 50.0), named("Dry steppe (Chernarus and Livonia)", 25.0)].into_iter().flatten().collect(),
             mask: true,
             forests: true,
             rocks: true,
@@ -775,8 +779,12 @@ mod tests {
     fn built_in_biomes_use_only_files_of_the_game() {
         for b in built_in_biomes() {
             assert!(!b.surfaces.is_empty() && !b.summary.is_empty() && b.temperature[0] < b.temperature[1] && b.moisture[0] < b.moisture[1], "{}", b.name);
-            let cover: f32 = b.forests.iter().map(|f| f.cover).sum();
-            assert!(cover < 0.9, "{}: {cover}", b.name);
+            // The closed forests are laid out first and the open scrub between them, each within
+            // its own share of the land.
+            for closed in [true, false] {
+                let cover: f32 = b.forests.iter().filter(|f| f.edge == closed).map(|f| f.cover).sum();
+                assert!(cover < 0.9, "{}: {cover}", b.name);
+            }
         }
         if !Path::new(r"P:\dz\plants").is_dir() {
             return;
