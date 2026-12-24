@@ -6752,10 +6752,10 @@
   "pl": "Przypisana do modelu",
   "ru": "Как назначено модели"
  },
- "Paints a surface under the selected objects as a mask modifier. Painting under the same objects again replaces it; it does not move with them.": {
-  "de": "Malt eine Oberfläche unter die ausgewählten Objekte, als Maskenmodifikator. Erneutes Malen unter denselben Objekten ersetzt sie; sie bewegt sich nicht mit.",
-  "pl": "Maluje powierzchnię pod zaznaczonymi obiektami jako modyfikator maski. Ponowne malowanie pod tymi samymi obiektami ją zastępuje; nie przesuwa się ona razem z nimi.",
-  "ru": "Рисует поверхность под выбранными объектами как модификатор маски. Повторное рисование под теми же объектами заменяет её; вместе с ними она не двигается."
+ "Paints a surface under the selected objects as a mask modifier. Painting again under the objects painted last replaces it; it does not move with them.": {
+  "de": "Malt eine Oberfläche unter die ausgewählten Objekte, als Maskenmodifikator. Erneutes Malen unter den zuletzt bemalten Objekten ersetzt sie; sie bewegt sich nicht mit.",
+  "pl": "Maluje powierzchnię pod zaznaczonymi obiektami jako modyfikator maski. Ponowne malowanie pod ostatnio malowanymi obiektami ją zastępuje; nie przesuwa się ona razem z nimi.",
+  "ru": "Рисует поверхность под выбранными объектами как модификатор маски. Повторное рисование под объектами, под которыми рисовали последними, заменяет её; вместе с ними она не двигается."
  },
  "Last piece": {
   "de": "Letztes Teil",
