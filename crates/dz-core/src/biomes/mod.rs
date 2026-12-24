@@ -283,8 +283,12 @@ impl BiomeSurface {
 pub fn build_rules_for(layers: &[SurfaceLayer], sea: f32, biome: &Biome, forests: bool) -> BiomeMatch {
     let mut out = BiomeMatch::default();
     let mut used: Vec<usize> = Vec::new();
+    let mut taken: Vec<(&SurfaceRef, usize)> = Vec::new();
     for r in biome.surfaces.iter().filter(|r| !(forests && r.without_forest)) {
-        let Some(layer) = match_layer(layers, &r.surface, &used, r.distinct) else {
+        // Two rules with the same surface (rock on the tops and on the slopes, soil on flat and on steep ground) get the same
+        // layer, not a stand-in for the second.
+        let same = taken.iter().find(|(s, _)| !s.material.is_empty() && s.material.eq_ignore_ascii_case(&r.surface.material) && s.layer == r.surface.layer).map(|(_, l)| *l);
+        let Some(layer) = same.or_else(|| match_layer(layers, &r.surface, &used, r.distinct)) else {
             if !r.surface.material.is_empty() && !out.missing.iter().any(|m| m.material.eq_ignore_ascii_case(&r.surface.material)) {
                 out.missing.push(MissingSurface::of(&r.surface));
             }
@@ -293,6 +297,7 @@ pub fn build_rules_for(layers: &[SurfaceLayer], sea: f32, biome: &Biome, forests
         if !used.contains(&layer) {
             used.push(layer);
         }
+        taken.push((&r.surface, layer));
         out.rules.push(r.paint_rule(layer, sea));
     }
     // Never return an empty list if the project has at least one layer.
@@ -519,6 +524,10 @@ pub struct BiomeGen {
     /// With the project limit at 6 and this at 2, the generator uses at most 4 surfaces a tile.
     #[serde(default = "default_tile_reserve")]
     pub tile_reserve: u8,
+    /// Move the heights of the biomes (belts of forest, snow) to the height of the map, see
+    /// [`BiomeGen::fitted`]. Off in generators made before there was any.
+    #[serde(default)]
+    pub fit_heights: bool,
     pub climate: Climate,
     /// Every biome gets its share of the land, the coldest parts going to the coldest of them
     /// and so on. Without it only the climate decides and a biome may get nothing.
@@ -578,6 +587,7 @@ impl Default for BiomeGen {
             },
             beach: BeachSettings::default(),
             tile_reserve: default_tile_reserve(),
+            fit_heights: true,
             climate: Climate::default(),
             keep_shares: true,
             region_m: 1800.0,
@@ -609,6 +619,12 @@ pub fn river_style(g: &BiomeGen, biome: usize) -> crate::rivers::RiverStyle {
         _ => g.river.style,
     }
 }
+
+/// The highest point of the land the heights of the built-in biomes are made for, in metres
+/// above the sea.
+pub const BELTS_TOP: f32 = 400.0;
+/// Heights up to this belong to the shore and stay as they are.
+const SHORE_TOP: f32 = 20.0;
 
 fn default_tile_reserve() -> u8 {
     2
@@ -644,6 +660,39 @@ impl BiomeGen {
         g.ponds.shore = g.ponds.shore.resolved(presets);
         g.river.shore = g.river.shore.resolved(presets);
         g.beach.custom = g.beach.custom.resolved(presets);
+        g
+    }
+
+    /// How many times higher or lower the belts of the biomes lie in `w`: its highest point
+    /// against [`BELTS_TOP`]. 1 when the heights are not fitted.
+    pub fn height_factor(&self, w: &World) -> f32 {
+        if !self.fit_heights {
+            return 1.0;
+        }
+        ((w.height.min_max().1 - w.meta.sea_level) / BELTS_TOP).clamp(0.2, 5.0)
+    }
+
+    /// The generator with the heights of its biomes moved to the height of the map, so a low
+    /// map has snow on its tops and a high one does not lie under it. The heights of the shore
+    /// and those that mean no limit stay.
+    pub fn fitted(&self, w: &World) -> Self {
+        let mut g = self.clone();
+        let k = self.height_factor(w);
+        let fit = |v: &mut f32| if *v > SHORE_TOP && *v < 5000.0 { *v = (*v * k).max(SHORE_TOP) };
+        for b in g.biomes.iter_mut().map(|e| &mut e.biome) {
+            for s in b.surfaces.iter_mut().filter(|s| s.above_sea) {
+                fit(&mut s.min_height);
+                fit(&mut s.max_height);
+            }
+            for f in &mut b.forests {
+                fit(&mut f.min_height);
+                fit(&mut f.max_height);
+            }
+            for s in &mut b.stones {
+                fit(&mut s.rule.min_height);
+                fit(&mut s.rule.max_height);
+            }
+        }
         g
     }
 
@@ -731,6 +780,59 @@ mod tests {
         let sak_on_liv = build_rules(&w_liv, sakhal);
         assert!(sak_on_liv.missing.iter().any(|m| m.role == "Snow" && m.material.contains("sakhal_snow.rvmat")));
         assert!(!sak_on_liv.rules.is_empty());
+    }
+
+    /// Two rules of a biome with one surface share its layer, also beside a layer that could
+    /// stand in, such as the gravel of the ponds of Sakhal.
+    #[test]
+    fn rules_with_the_same_surface_get_the_same_layer() {
+        let w = World::new(WorldMeta::new("m", 64, 4.0), 10.0);
+        for b in built_in_biomes() {
+            let g = BiomeGen::only(b.clone());
+            let mut layers = w.layers.clone();
+            layers.extend(g.missing_surfaces(&w.layers).into_iter().map(|(m, _)| SurfaceLayer { name: m.name, texture: m.texture, material: m.material, color: [1, 2, 3] }));
+            let rules = build_rules_for(&layers, 0.0, b, true).rules;
+            let ground: Vec<_> = b.surfaces.iter().filter(|s| !s.without_forest).collect();
+            assert_eq!(rules.len(), ground.len(), "{}", b.name);
+            for (r, s) in rules.iter().zip(&ground) {
+                let first = ground.iter().position(|o| o.surface.material == s.surface.material).unwrap();
+                assert_eq!(r.layer, rules[first].layer, "{}: {}", b.name, s.surface.role);
+            }
+            if b.name.contains("Sakhal") {
+                assert!(rules.iter().zip(&ground).filter(|(_, s)| s.surface.role == "Rock").all(|(r, _)| layers[r.layer].name == "sakhal_volcanic_red"));
+            }
+        }
+    }
+
+    /// The belts move with the highest point of the map; the shore and old generators stay.
+    #[test]
+    fn the_belts_of_plants_fit_the_height_of_the_map() {
+        let world = |top: f32| {
+            let mut meta = WorldMeta::new("m", 64, 4.0);
+            meta.sea_level = 10.0;
+            let mut w = World::new(meta, 10.0);
+            w.base.set(30, 30, 10.0 + top);
+            w.recompose(None);
+            w
+        };
+        let g = BiomeGen::only(by_name("Alpine mountains").clone());
+        let snow = |g: &BiomeGen| g.biomes[0].biome.surfaces.iter().find(|s| s.surface.role == "Snow").unwrap().min_height;
+        let at = snow(&g);
+        assert!((snow(&g.fitted(&world(BELTS_TOP))) - at).abs() < 0.5);
+        assert!((snow(&g.fitted(&world(BELTS_TOP / 2.0))) - at / 2.0).abs() < 0.5);
+        assert!((snow(&g.fitted(&world(BELTS_TOP * 2.0))) - at * 2.0).abs() < 0.5);
+        let low = g.fitted(&world(100.0));
+        for (a, b) in g.biomes[0].biome.surfaces.iter().zip(&low.biomes[0].biome.surfaces) {
+            assert!(b.min_height <= b.max_height);
+            assert!(a.max_height > SHORE_TOP || a.max_height == b.max_height, "the shore stays");
+            assert!(a.max_height < 5000.0 || a.max_height == b.max_height, "no limit stays none");
+        }
+        // Projects made before keep the heights they have.
+        let mut old = serde_json::to_value(&g).unwrap();
+        old.as_object_mut().unwrap().remove("fit_heights");
+        let old: BiomeGen = serde_json::from_value(old).unwrap();
+        assert!(!old.fit_heights);
+        assert_eq!(snow(&old.fitted(&world(100.0))), at);
     }
 
     #[test]

@@ -406,6 +406,7 @@ pub struct Preview {
 }
 
 pub fn preview(w: &World, g: &BiomeGen, input: &Input, side: usize, job: &Job) -> Result<Preview> {
+    let g = &g.fitted(w);
     let mut map = BiomeMap::build(w, g, &input.marks, input.area.clone(), &input.chosen, job)?;
     let size = w.meta.size_m();
     let paints = g.mask && !input.ground_locked;
@@ -424,6 +425,7 @@ pub fn preview(w: &World, g: &BiomeGen, input: &Input, side: usize, job: &Job) -
 /// Runs the generator on a copy of the world without objects ([`World::lite`]) whose mask is
 /// what lies under the generator's own earlier result.
 pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job: &Job) -> Result<Output> {
+    let g = &g.fitted(w);
     let mut out = Output::default();
     let mut map = BiomeMap::build(w, g, &input.marks, input.area.clone(), &input.chosen, job)?;
     out.shares = map.shares.clone();

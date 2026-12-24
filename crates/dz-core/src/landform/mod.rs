@@ -507,6 +507,44 @@ pub fn preset(name: &str) -> Option<LandformGen> {
     Some(LandformGen { steps: steps.into_iter().map(Step::new).collect(), ..LandformGen { steps: Vec::new(), ..default_settings() } })
 }
 
+/// The presets whose ground suits a biome, the best first; none for a biome that is not known.
+fn presets_of(b: &crate::biomes::Biome) -> &'static [&'static str] {
+    // A second one of a kind has a number after its name.
+    let is = |n: &str| b.name.strip_prefix(n).is_some_and(|r| r.is_empty() || r.trim().parse::<u32>().is_ok());
+    const FOR: [(&str, &[&str]); 12] = [
+        ("Central Europe (Chernarus)", &["Old worn hills", "Coastal hills"]),
+        ("Summer countryside (Livonia)", &["Old worn hills", "Rolling lowland"]),
+        ("Arctic and volcanic (Sakhal)", &["Young mountains", "Coastal hills"]),
+        ("Desert and steppe (Takistan)", &["Plateau with gorges"]),
+        ("Alpine mountains", &["Young mountains"]),
+        ("Winter forest", &["Old worn hills", "Young mountains"]),
+        ("First snow (early winter)", &["Old worn hills", "Young mountains"]),
+        ("Taiga in late autumn", &["Old worn hills", "Rolling lowland"]),
+        ("Dry steppe", &["Rolling lowland", "Plateau with gorges"]),
+        ("Dry steppe (Chernarus and Livonia)", &["Rolling lowland", "Plateau with gorges"]),
+        ("Mediterranean coast", &["Coastal hills"]),
+        ("Swamp", &["Rolling lowland"]),
+    ];
+    FOR.iter().find(|(n, _)| is(n)).map_or(&[], |(_, p)| *p)
+}
+
+/// The preset whose ground suits the biomes of a generator best, each biome counting by its
+/// share of the land. `None` when no biome is known.
+pub fn preset_for(g: &crate::biomes::BiomeGen) -> Option<&'static str> {
+    let even = g.active().all(|(_, e)| e.share <= 0.0);
+    let score = |name: &str| g.active().map(|(_, e)| {
+        let share = if even { 1.0 } else { e.share.max(0.0) };
+        // The second choice counts half.
+        presets_of(&e.biome).iter().position(|p| *p == name).map_or(0.0, |k| share / (k + 1) as f32)
+    }).sum::<f32>();
+    let mut best: Option<(&'static str, f32)> = None;
+    for name in PRESETS {
+        let s = score(name);
+        if s > best.map_or(0.0, |b| b.1) { best = Some((name, s)); }
+    }
+    best.map(|b| b.0)
+}
+
 /// The settings of a new generator without any steps.
 fn default_settings() -> LandformGen {
     LandformGen { seed: 1, steps: Vec::new(), guide_layer: String::new(), climate_from: None, climate: Climate::default(), rerun_biomes: true, sim_side: 1024, edge: 200.0, paint: None }

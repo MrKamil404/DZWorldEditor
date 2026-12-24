@@ -187,8 +187,10 @@ autumn, Dry steppe, Dry steppe (Chernarus and Livonia), Mediterranean coast, Swa
 (early winter). The two dry steppes look like a real one: dry grass with patches of bare soil, no
 trees on the flat land, woods only in the ravines and along the water. **Dry steppe** uses the files
 of Nasdara and suits a warmer map; the other needs only those of Chernarus and Livonia. In the Alpine
-mountains and on Sakhal the plants change with height, up to about 330 m above the sea, so they need
-a map with hills. First snow sits
+mountains and on Sakhal the plants change with height, so they need a map with hills. **Fit the heights
+to the map** moves these belts and the snow up or down with the highest point of the map; without it
+they stay at the heights written in each biome, made for land up to 400 m above the sea. It is on in
+new generators and off in those of older projects. First snow sits
 between Central Europe and the Winter forest: brown grass with thin snow in patches and in
 hollows, whole snow only on the heights, dark spruces below and snowy ones above. **Save as my biome** keeps a changed one in your library. It is then in the Content Browser next to the others and goes into `.dzwelib` files. Duplicating a built-in biome or clicking **Edit** on a saved library biome opens its full biome editor in **Details**.
 
@@ -259,6 +261,8 @@ Biomes and River generators, so their streams run in the valleys cut here. **Run
 after the terrain** runs the Biomes generators of the project once the terrain is made. **Climate
 of** can follow the climate of a Biomes generator: with a **Rain shadow**, slopes facing the wind
 get more rain and their valleys are cut deeper, and the same rain makes them greener in the biomes.
+Under **Preset** stands the preset that suits the biomes of the map, such as Rolling lowland for a
+swamp; **Use it** takes its steps. The Biomes generator names the same preset under its list.
 
 Good to know:
 
