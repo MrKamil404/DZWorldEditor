@@ -91,18 +91,39 @@ pub struct Job {
 #[derive(Default)]
 struct JobInner {
     cancel: AtomicBool,
+    stops_anywhere: AtomicBool,
     progress: AtomicU32,
     log: Mutex<Vec<String>>,
     stage: Mutex<String>,
 }
+/// What a cancelled job unwinds with.
+struct Stopped;
 impl Job {
+    /// Lets a cancelled job end wherever it next tells its progress, also deep in code that
+    /// does not look whether it was cancelled. Only for work whose result is thrown away then,
+    /// run where the unwinding is caught ([`Job::was_stopped`]).
+    pub fn stop_anywhere(&self) {
+        self.inner.stops_anywhere.store(true, Ordering::Relaxed);
+    }
+    fn stop_here(&self) {
+        if self.cancelled() && self.inner.stops_anywhere.load(Ordering::Relaxed) {
+            // Unlike a panic this writes no message.
+            std::panic::resume_unwind(Box::new(Stopped));
+        }
+    }
+    /// Whether what was caught is a cancelled job ending, not a fault.
+    pub fn was_stopped(caught: &(dyn std::any::Any + Send)) -> bool {
+        caught.is::<Stopped>()
+    }
     pub fn set_progress(&self, value: f32) {
+        self.stop_here();
         self.inner.progress.store((value.clamp(0.0, 1.0) * 1_000_000.0) as u32, Ordering::Relaxed);
     }
     pub fn progress(&self) -> f32 {
         self.inner.progress.load(Ordering::Relaxed) as f32 / 1_000_000.0
     }
     pub fn stage(&self, text: impl Into<String>) {
+        self.stop_here();
         let text = text.into();
         self.log(text.clone());
         *self.inner.stage.lock().unwrap() = text;
@@ -129,5 +150,33 @@ impl Job {
     pub fn check(&self) -> anyhow::Result<()> {
         anyhow::ensure!(!self.cancelled(), "Cancelled");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod job_tests {
+    use super::Job;
+    use rayon::prelude::*;
+
+    /// Work that never asks whether it was cancelled still ends, also on other threads.
+    #[test]
+    fn a_cancelled_job_stops_where_it_tells_its_progress() {
+        let job = Job::default();
+        job.stop_anywhere();
+        job.set_progress(0.5);
+        job.cancel();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (0..100).into_par_iter().for_each(|_| job.set_progress(0.6)))).unwrap_err();
+        assert!(Job::was_stopped(&*caught));
+        assert_eq!(job.progress(), 0.5);
+        assert!(!Job::was_stopped(&"a fault"));
+    }
+
+    #[test]
+    fn other_jobs_end_only_where_they_check() {
+        let job = Job::default();
+        job.cancel();
+        job.stage("Packing");
+        job.set_progress(0.5);
+        assert!(job.check().is_err());
     }
 }

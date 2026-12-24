@@ -7996,6 +7996,56 @@
   "pl": "Wyłącz, aby generator Śnieg na budynkach nie kładł śniegu na obiektach tej warstwy. Nadal osłaniają przed śniegiem to, co jest pod nimi.",
   "ru": "Выключите, чтобы генератор «Снег на зданиях» не клал снег на объекты этого слоя. Они по-прежнему укрывают от снега то, что под ними."
  },
+ "{0} waits for its turn": {
+  "de": "{0} wartet, bis es an der Reihe ist",
+  "pl": "{0} czeka na swoją kolej",
+  "ru": "{0} ждёт своей очереди"
+ },
+ "Waits for its turn": {
+  "de": "Wartet, bis es an der Reihe ist",
+  "pl": "Czeka na swoją kolej",
+  "ru": "Ждёт своей очереди"
+ },
+ "{0}: stopped": {
+  "de": "{0}: abgebrochen",
+  "pl": "{0}: zatrzymano",
+  "ru": "{0}: остановлено"
+ },
+ "Stopping: {0}": {
+  "de": "Wird abgebrochen: {0}",
+  "pl": "Zatrzymywanie: {0}",
+  "ru": "Остановка: {0}"
+ },
+ "Stops this task": {
+  "de": "Bricht diese Aufgabe ab",
+  "pl": "Zatrzymuje to zadanie",
+  "ru": "Останавливает эту задачу"
+ },
+ "Stops this task and takes the waiting generators out of the queue": {
+  "de": "Bricht diese Aufgabe ab und nimmt die wartenden Generatoren aus der Warteschlange",
+  "pl": "Zatrzymuje to zadanie i usuwa czekające generatory z kolejki",
+  "ru": "Останавливает эту задачу и убирает ожидающие генераторы из очереди"
+ },
+ "Waiting: {0}": {
+  "de": "Wartend: {0}",
+  "pl": "W kolejce: {0}",
+  "ru": "В очереди: {0}"
+ },
+ "Generators run in this order": {
+  "de": "Generatoren laufen in dieser Reihenfolge",
+  "pl": "Generatory uruchomią się w tej kolejności",
+  "ru": "Генераторы запускаются в этом порядке"
+ },
+ "Take out of the queue": {
+  "de": "Aus der Warteschlange nehmen",
+  "pl": "Usuń z kolejki",
+  "ru": "Убрать из очереди"
+ },
+ "Generators that start by themselves once the current task is done. Click for the list.": {
+  "de": "Generatoren, die von selbst starten, sobald die laufende Aufgabe fertig ist. Klicken zeigt die Liste.",
+  "pl": "Generatory, które ruszą same, gdy skończy się bieżące zadanie. Kliknij, aby zobaczyć listę.",
+  "ru": "Генераторы, которые запустятся сами после текущей задачи. Нажмите, чтобы увидеть список."
+ },
  "Waiting for an earlier version": {
   "de": "Wartet auf eine frühere Version",
   "pl": "Czeka na wcześniejszą wersję",

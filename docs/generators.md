@@ -135,6 +135,15 @@ ragged edges if wanted. Moss in wet hollows, reeds along the water, dry grass on
 by the roads. Surface painting also has **Biome presets**: the surfaces of one of the
 [biomes](#biomes) as rules, matched to your layers, with missing layers of the game added if you want.
 
+### Running several generators
+
+**Generate** can be pressed while another generator, a build or an import is running. The generator
+then waits and starts by itself when the work before it is done, with the settings it has by then.
+**Waiting** in the status bar shows how many are waiting. Click it for the list in the order they
+run; the X takes one out. **Cancel** stops the current task and empties the queue. A
+cancelled generator changes nothing on the map. One that writes models to the work drive (water,
+snow, underground, Biomes) first comes to a safe end; the status bar shows **Stopping** meanwhile.
+
 ## Biomes
 
 ![The Biomes generator shows where each biome goes before anything is made. The orange shape has a biome of its own](screenshots/biomes.jpg)

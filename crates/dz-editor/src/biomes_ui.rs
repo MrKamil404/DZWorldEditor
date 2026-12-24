@@ -849,7 +849,8 @@ pub(super) fn go_on(app: &mut App, id: u64) {
     let Some(g) = gen_mut(app, Owner::Map(id)).map(|g| g.clone()) else { return };
     let missing = app.doc.as_ref().map(|d| g.missing_surfaces(&d.world.layers)).unwrap_or_default();
     app.biomes.declined.extend(missing.into_iter().map(|(m, _)| (id, m.material)));
-    start(app, id, g);
+    // Something else may have started while the question was open: then it waits its turn.
+    super::run_generator(app, id);
 }
 
 fn start(app: &mut App, id: u64, g: BiomeGen) {

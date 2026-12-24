@@ -523,7 +523,7 @@ fn edge_panels(app: &mut App, ctx: &egui::Context) {
     let bottom_clear = if app.fullscreen_insets[3] > 0.0 { app.fullscreen_insets[3] + 40.0 } else { 64.0 };
     // Work going on in the background, which the hidden status bar would show.
     if let Some(task) = &app.task {
-        let (title, stage, progress) = (task.title.clone(), task.job.current_stage(), task.job.progress());
+        let (text, stopping, progress) = (task_text(task), task.job.cancelled(), task.job.progress());
         let mut cancel = false;
         let at = pos2(screen.center().x - 200.0, screen.bottom() - bottom_clear);
         egui::Area::new(egui::Id::new("fullscreen_task")).order(egui::Order::Middle).fixed_pos(at).show(ctx, |ui| {
@@ -531,12 +531,13 @@ fn edge_panels(app: &mut App, ctx: &egui::Context) {
                 ui.set_width(400.0);
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.add(egui::ProgressBar::new(progress).desired_width(300.0).text(format!("{title}: {stage}")));
-                    cancel = ui.small_button(t("Cancel")).clicked();
+                    ui.add(egui::ProgressBar::new(progress).desired_width(300.0).text(text));
+                    cancel = ui.add_enabled(!stopping, egui::Button::new(t("Cancel")).small()).on_hover_text(cancel_tip(app)).clicked();
                 });
+                waiting_generators(app, ui);
             });
         });
-        if cancel { task.job.cancel(); }
+        if cancel { app.cancel_task(); }
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     } else if let Some((progress, stage)) = crate::road_net_ui::building(app) {
         let at = pos2(screen.center().x - 200.0, screen.bottom() - bottom_clear);
@@ -1295,6 +1296,36 @@ pub fn brush_hints(app: &App, ui: &mut egui::Ui, invert: Option<&str>, smooth: b
     key_hints(ui, &rows);
 }
 
+/// What the running task does, or that it is being stopped.
+fn task_text(task: &crate::app::Task) -> String {
+    if task.job.cancelled() { return tf("Stopping: {0}", &[&task.title]); }
+    format!("{}: {}", task.title, task.job.current_stage())
+}
+
+fn cancel_tip(app: &App) -> String {
+    t(if app.gen_queue.is_empty() { "Stops this task" } else { "Stops this task and takes the waiting generators out of the queue" })
+}
+
+/// The generators that run once the current task is done: how many, and a list to take some out.
+fn waiting_generators(app: &mut App, ui: &mut egui::Ui) {
+    let Some(d) = &app.doc else { return };
+    let waiting: Vec<(u64, String)> = app.gen_queue.iter().filter_map(|id| d.world.generators.iter().find(|g| g.id == *id)).map(|g| (g.id, g.name.clone())).collect();
+    if waiting.is_empty() { return; }
+    let label = RichText::new(icons::with(icons::CLOCK, &tf("Waiting: {0}", &[&waiting.len().to_string()]))).small();
+    ui.menu_button(label, |ui| {
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        ui.label(RichText::new(t("Generators run in this order")).small().color(theme::pal().text_dim));
+        for (n, (id, name)) in waiting.iter().enumerate() {
+            ui.horizontal(|ui| {
+                if ui.add(egui::Button::new(icons::X).frame(false)).on_hover_text(t("Take out of the queue")).clicked() {
+                    app.gen_queue.retain(|q| q != id);
+                }
+                ui.label(format!("{}. {name}", n + 1));
+            });
+        }
+    }).response.on_hover_text(t("Generators that start by themselves once the current task is done. Click for the list."));
+}
+
 fn status_bar(app: &mut App, ctx: &egui::Context) {
     egui::TopBottomPanel::bottom("status").exact_height(24.0).frame(egui::Frame::new().fill(theme::pal().strip).inner_margin(egui::Margin::symmetric(8, 0))).show(ctx, |ui| {
         ui.horizontal_centered(|ui| {
@@ -1305,8 +1336,8 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
                 ui.label(RichText::new(msg).small().strong().color(theme::pal().accent));
             } else if let Some(task) = &app.task {
                 ui.spinner();
-                ui.add(egui::ProgressBar::new(task.job.progress()).desired_width(220.0).text(format!("{}: {}", task.title, task.job.current_stage())));
-                cancel = ui.small_button(t("Cancel")).clicked();
+                ui.add(egui::ProgressBar::new(task.job.progress()).desired_width(220.0).text(task_text(task)));
+                cancel = ui.add_enabled(!task.job.cancelled(), egui::Button::new(t("Cancel")).small()).on_hover_text(cancel_tip(app)).clicked();
             } else if let Some((at, stage)) = crate::road_net_ui::building(app) {
                 ui.spinner();
                 ui.add(egui::ProgressBar::new(at).desired_width(340.0).text(format!("{}: {stage}", t("Making the generated roads"))));
@@ -1319,9 +1350,8 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
                     ui.add(egui::Label::new(RichText::new(first).small()).truncate()).on_hover_text(&app.status);
                 });
             }
-            if cancel {
-                if let Some(task) = &app.task { task.job.cancel(); }
-            }
+            if cancel { app.cancel_task(); }
+            waiting_generators(app, ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // The figures of the main view: the 3D one, or the top view when it is alone; the
                 // minimap is drawn last and would otherwise stand in for them.

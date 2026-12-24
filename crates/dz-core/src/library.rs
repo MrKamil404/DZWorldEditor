@@ -825,6 +825,15 @@ impl GeneratorKind {
             GeneratorKind::Terrain(_) | GeneratorKind::Erosion(_) | GeneratorKind::ThermalErosion { .. } | GeneratorKind::Terraces { .. } | GeneratorKind::Landform(_) => TargetKind::Area,
         }
     }
+    /// The generator writes models of its own to the work drive while it runs, so two runs must
+    /// not go on at once.
+    pub fn writes_files(&self) -> bool {
+        match self {
+            GeneratorKind::River(g) => g.mesh,
+            GeneratorKind::Pond(_) | GeneratorKind::Dam(_) | GeneratorKind::Lakes(_) | GeneratorKind::Snow(_) | GeneratorKind::Underground(_) | GeneratorKind::Biomes(_) => true,
+            _ => false,
+        }
+    }
     /// The generator places nothing and only changes the ground or its surfaces, which a map of
     /// the game keeps as the game has them.
     pub fn shapes_ground_only(&self) -> bool {

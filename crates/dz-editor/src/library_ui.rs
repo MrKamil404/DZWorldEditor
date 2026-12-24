@@ -2563,6 +2563,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let mut generate = false;
     // The main action first, where it is found without scrolling.
     if ui.add(egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::PLAY, &t("Generate"))).color(crate::theme::pal().on_accent)).fill(crate::theme::pal().accent)).on_hover_text(t("Replaces what this generator made before.")).clicked() { generate = true; }
+    if app.gen_queue.contains(&id) { ui.weak(crate::icons::with(crate::icons::CLOCK, &t("Waits for its turn"))); }
     match g.kind.target_kind() {
         TargetKind::Point => {
             if let GenTarget::Point(p) = &mut g.target {
@@ -3044,16 +3045,30 @@ fn target_shapes(w: &World, target: &GenTarget, kind: ShapeKind) -> Vec<MapShape
     target.shapes(w, kind)
 }
 
-/// Runs a generator; what it made before is replaced.
+/// Runs a generator, or puts it in the queue while a task runs; what it made before is replaced.
 pub fn run_generator(app: &mut App, id: u64) {
+    let busy = app.task.is_some();
+    let writes = app.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).is_some_and(|g| g.kind.writes_files());
+    start_generator(app, id);
+    if !busy { app.task_is_generator(writes); }
+}
+
+fn start_generator(app: &mut App, id: u64) {
     app.ensure_mod_layers();
     let Some(doc) = &app.doc else { return };
     let Some(g) = doc.world.generators.iter().find(|g| g.id == id).cloned() else { return };
     // Plants are looked up in the list of models, which is still being read just after the
     // start: without it none would be found, so the run waits its turn.
     if app.assets_rx.is_some() && matches!(g.kind, GeneratorKind::Biomes(_) | GeneratorKind::Forest(_)) {
-        if !app.gen_queue.contains(&id) { app.gen_queue.push_back(id); }
+        app.queue_generator(id);
         app.status = t("Waiting for the list of models...");
+        return;
+    }
+    // While something else is made, the run waits its turn; it then works on what that left and
+    // with the settings the generator has by then.
+    if app.task.is_some() {
+        app.info(tf("{0} waits for its turn", &[&g.name]));
+        app.queue_generator(id);
         return;
     }
     if matches!(g.kind, GeneratorKind::Biomes(_)) { return biomes_ui::run(app, id); }
@@ -3176,7 +3191,7 @@ pub fn run_generator(app: &mut App, id: u64) {
                 Ok(Box::new(move |a: &mut App| {
                     // What the rules changed becomes the generator's mask modifier; the pixels of
                     // its earlier run stay part of it, so running again replaces them.
-                    store_mask(a, id, &name, data);
+                    put_mask(a, id, &name, data, None);
                     a.info(name);
                 }) as Finish)
             });
@@ -4052,6 +4067,8 @@ fn prewarm_models(db: &dz_core::model_info::ModelDb, models: &[String]) {
 }
 
 /// What a generator changed in the mask becomes its mask modifier, replacing its earlier run.
+/// One step to undo with the objects stored just before; a generator without objects uses
+/// [`put_mask`], or the step of something else would be joined to it.
 fn store_mask(a: &mut App, id: u64, name: &str, data: Vec<u8>) {
     store_mask_checked(a, id, name, data, None);
 }
@@ -4059,14 +4076,19 @@ fn store_mask(a: &mut App, id: u64, name: &str, data: Vec<u8>) {
 /// Like [`store_mask`], skipping the second un-tiered tile-limit pass when the generator already
 /// enforced the tile limit with protected bed/shore layers (e.g. [`dz_core::pond_shore::make`]).
 fn store_mask_checked(a: &mut App, id: u64, name: &str, data: Vec<u8>, prechecked: Option<usize>) {
-    let Some(d) = a.doc.as_ref() else { return };
-    if d.world.mask.data.len() != data.len() { return; }
-    let old = d.world.generators.iter().find(|g| g.id == id).and_then(|g| g.mask_modifier);
-    let tiles = dz_core::maskmod::diff_tiles(&d.world.mask.data, &data, d.world.mask.width, d.world.mask.height, |x, y| old.is_some_and(|m| d.world.mask_covered(m, x, y)));
-    if tiles.is_empty() && old.is_none() { return; }
-    if crate::maskmods::store_checked(a, Some(id), dz_core::maskmod::MaskKind::Paint, name.to_string(), tiles, prechecked).is_some() {
+    if put_mask(a, id, name, data, prechecked) {
         if let Some(d) = a.doc.as_mut() { d.history.group_last(2, name); }
     }
+}
+
+/// Stores the mask of a generator as a step to undo of its own. False when nothing changed.
+fn put_mask(a: &mut App, id: u64, name: &str, data: Vec<u8>, prechecked: Option<usize>) -> bool {
+    let Some(d) = a.doc.as_ref() else { return false };
+    if d.world.mask.data.len() != data.len() { return false; }
+    let old = d.world.generators.iter().find(|g| g.id == id).and_then(|g| g.mask_modifier);
+    let tiles = dz_core::maskmod::diff_tiles(&d.world.mask.data, &data, d.world.mask.width, d.world.mask.height, |x, y| old.is_some_and(|m| d.world.mask_covered(m, x, y)));
+    if tiles.is_empty() && old.is_none() { return false; }
+    crate::maskmods::store_checked(a, Some(id), dz_core::maskmod::MaskKind::Paint, name.to_string(), tiles, prechecked).is_some()
 }
 
 /// Takes objects off the map in a background task, after putting back what the last run took.
@@ -4221,7 +4243,7 @@ fn rivers_through_new_water(a: &mut App, hint: String) {
     let biomes = d.world.generators.iter().any(|g| matches!(g.kind, GeneratorKind::Biomes(ref b) if b.water) && !g.courses.is_empty());
     let rivers: Vec<u64> = held.into_iter().filter(|h| d.world.generators.iter().any(|g| g.id == *h && matches!(g.kind, GeneratorKind::River(_)))).collect();
     for h in rivers {
-        if !a.gen_queue.contains(&h) { a.gen_queue.push_back(h); }
+        a.queue_generator(h);
     }
     if biomes {
         a.info(hint);
@@ -4323,6 +4345,8 @@ fn height_job(app: &mut App, title: String, area: Option<dz_core::shapes::Polygo
         job.check()?;
         Ok(Box::new(move |a: &mut App| a.apply_heights(&label, base.data)) as Finish)
     });
+    // Also when it follows another task of the generator, as the beaches of a coast do.
+    app.task_is_generator(false);
 }
 
 /// Replaces the terrain modifier of a generator with a new one, undone together with its objects.
