@@ -446,7 +446,7 @@ fn patch_ui(ui: &mut egui::Ui, tool: &mut MaskTool, salt: &str) {
 /// The section of the Details that paints a surface under the selected objects.
 pub fn selection_section(app: &mut App, ui: &mut egui::Ui) {
     section(ui, &crate::icons::with(crate::icons::STAMP, &t("Surface under objects")), false, |ui| {
-        crate::panels::about(ui, &t("Paints a surface under the selected objects as a mask modifier. Painting under the same objects again replaces it; it does not move with them."));
+        crate::panels::about(ui, &t("Paints a surface under the selected objects as a mask modifier. Painting again under the objects painted last replaces it; it does not move with them."));
         ui.add_space(2.0);
         let names: Vec<String> = app.doc.as_ref().map(|d| d.world.layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default();
         row(ui, &t("Surface"), |ui| {
