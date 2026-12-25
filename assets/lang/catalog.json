@@ -17652,10 +17652,10 @@
   "pl": "Komórki siatki terenu na kafel ustalają, ile terenu obejmuje jeden kafel satelity i maski. Większe kafle to mniej plików i mniej materiałów terenu.",
   "ru": "«Ячеек местности на тайл» задаёт, сколько земли покрывает один тайл спутника и маски. Крупные тайлы — меньше файлов и материалов рельефа."
  },
- "Show shapes, road lines and road markers": {
-  "de": "Formen, Straßenlinien und Straßenmarkierungen zeigen",
-  "pl": "Pokaż kształty, linie i znaczniki dróg",
-  "ru": "Показывать фигуры, линии дорог и маркеры дорог"
+ "Show shapes, road lines and terrain markers": {
+  "de": "Formen, Straßenlinien und Geländemarkierungen zeigen",
+  "pl": "Pokaż kształty, linie dróg i znaczniki terenu",
+  "ru": "Показывать фигуры, линии дорог и маркеры рельефа"
  },
  "Road terrain markers": {
   "de": "Geländemarkierungen der Straßen",
@@ -24812,5 +24812,35 @@
   "Regular blocks": {"pl": "Regularność kwartałów", "de": "Regelmäßige Blöcke", "ru": "Ровные кварталы"},
   "High: straight streets and even blocks, as drawn with a ruler. Low: bent streets and blocks of all sizes, as in a town that grew over the centuries.": {"pl": "Dużo: proste ulice i równe kwartały, jak od linijki. Mało: kręte ulice i kwartały różnej wielkości, jak w mieście, które rosło przez wieki.", "de": "Hoch: gerade Straßen und gleiche Blöcke, wie mit dem Lineal gezogen. Niedrig: krumme Straßen und Blöcke jeder Größe, wie in einer über Jahrhunderte gewachsenen Stadt.", "ru": "Много: прямые улицы и одинаковые кварталы, как по линейке. Мало: изогнутые улицы и кварталы разного размера, как в городе, который рос веками."},
   "Main roads out": {"pl": "Drogi wylotowe", "de": "Ausfallstraßen", "ru": "Дороги из города"},
-  "How many main roads leave the place. The main street makes two of them. Counts only where the main street is a new one.": {"pl": "Ile głównych dróg wychodzi z miejscowości. Główna ulica to dwie z nich. Działa tylko wtedy, gdy główna ulica jest nowa.", "de": "Wie viele Hauptstraßen aus dem Ort führen. Die Hauptstraße zählt als zwei davon. Gilt nur, wenn die Hauptstraße neu ist.", "ru": "Сколько главных дорог выходит из населённого пункта. Главная улица — это две из них. Действует только если главная улица новая."}
+  "How many main roads leave the place. The main street makes two of them. Counts only where the main street is a new one.": {"pl": "Ile głównych dróg wychodzi z miejscowości. Główna ulica to dwie z nich. Działa tylko wtedy, gdy główna ulica jest nowa.", "de": "Wie viele Hauptstraßen aus dem Ort führen. Die Hauptstraße zählt als zwei davon. Gilt nur, wenn die Hauptstraße neu ist.", "ru": "Сколько главных дорог выходит из населённого пункта. Главная улица — это две из них. Действует только если главная улица новая."},
+  "Terrain modifier markers": {
+    "pl": "Znaczniki modyfikatorów terenu",
+    "de": "Markierungen der Geländemodifikatoren",
+    "ru": "Маркеры модификаторов рельефа"
+  },
+  "Circles at the other terrain modifiers: under objects, of generators and stamps. A selected one always shows.": {
+    "pl": "Kółka w miejscach pozostałych modyfikatorów terenu: pod obiektami, z generatorów i stempli. Zaznaczony widać zawsze.",
+    "de": "Kreise an den übrigen Geländemodifikatoren: unter Objekten, von Generatoren und Stempeln. Ein ausgewählter ist immer zu sehen.",
+    "ru": "Круги у остальных модификаторов рельефа: под объектами, от генераторов и штампов. Выбранный виден всегда."
+  },
+  "Search settings...": {
+    "pl": "Szukaj ustawień...",
+    "de": "Einstellungen suchen...",
+    "ru": "Поиск настроек..."
+  },
+  "Shows only the settings and groups whose names hold these words. The main buttons stay.": {
+    "pl": "Pokazuje tylko ustawienia i grupy, które mają te słowa w nazwie. Główne przyciski zostają.",
+    "de": "Zeigt nur Einstellungen und Gruppen, deren Namen diese Wörter enthalten. Die Hauptschaltflächen bleiben.",
+    "ru": "Показывает только настройки и группы, в названии которых есть эти слова. Главные кнопки остаются."
+  },
+  "No setting or group here is called {0}.": {
+    "pl": "Żadne ustawienie ani grupa nie nazywa się tu „{0}”.",
+    "de": "Keine Einstellung oder Gruppe heißt hier „{0}“.",
+    "ru": "Здесь нет настройки или группы с названием «{0}»."
+  },
+  "Models": {
+    "pl": "Modele",
+    "de": "Modelle",
+    "ru": "Модели"
+  }
 }

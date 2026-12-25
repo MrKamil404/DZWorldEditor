@@ -176,7 +176,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             ui.scope(|ui| share(ui, t("Scattered blocks"), &mut e.scattered)).response.on_hover_text(t("Share of the estates whose blocks stand freely, each at an angle of its own, with winding paths of old panels. In the others they stand in straight rows."));
             let [a, b] = &mut e.apart;
             range_row(ui, t("Between the blocks m"), a, b, 12.0..=60.0, 0.5);
-            ui.checkbox(&mut e.paths, t("Paths to the entrances"));
+            crate::theme::check(ui, &mut e.paths, t("Paths to the entrances"));
             share(ui, t("Rows of garages"), &mut e.garages);
             share(ui, t("Playgrounds"), &mut e.playgrounds);
             share(ui, t("Trees on the lawns"), &mut e.trees);
@@ -193,7 +193,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             ui.weak(t("Bigger buildings get bigger car parks."));
             share(ui, t("Wrecks in the bays"), &mut c.cars);
             ui.scope(|ui| share(ui, t("In front of big shops"), &mut c.in_front)).response.on_hover_text(t("How often a big shop stands back from the street behind its car park, with a yard for deliveries at its back. The others have the car park beside them."));
-            ui.checkbox(&mut c.kerbs, t("Kerbs round them")).on_hover_text(t("Round car parks and petrol stations on paved streets."));
+            crate::theme::check(ui, &mut c.kerbs, t("Kerbs round them")).on_hover_text(t("Round car parks and petrol stations on paved streets."));
             layer_pick(ui, "town_parks_surface", t("Surface"), &mut c.surface, &cx.layers, &cx.layer_pics);
         }
         share(ui, t("Details round them"), &mut c.details);
@@ -204,7 +204,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             ui.weak(t("Terraced houses: the share of blocks that have them. They take a whole block, or else half of it, one side or a corner."));
         }
         for (name, z) in zone_names().into_iter().zip(&mut g.zones) {
-            ui.push_id(&name, |ui| {
+            crate::details_search::part(ui, &name, |ui| { ui.push_id(&name, |ui| {
                 ui.strong(&name);
                 let ([a, b], [c, d]) = (&mut z.setback, &mut z.gap);
                 range_row(ui, t("From the road m"), a, b, 0.5..=60.0, 0.1);
@@ -215,7 +215,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
                     share(ui, t("Whole blocks of them"), &mut z.closed);
                 }
                 share(ui, t("Blocks of flats"), &mut z.flats);
-            });
+            }); });
         }
         ui.scope(|ui| share(ui, t("Overgrown empty plots"), &mut g.yards.overgrown)).response.on_hover_text(t("Share of the empty plots with bushes and young trees on them."));
         number(ui, t("Random turn ±°"), &mut g.turn, 0.0..=15.0);
@@ -269,14 +269,14 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         }
         let spacing = |ui: &mut egui::Ui, label: String, v: &mut f32, usual: f32| {
             let mut on = *v > 0.0;
-            if ui.checkbox(&mut on, label).changed() { *v = if on { usual } else { 0.0 }; }
+            if crate::theme::check(ui, &mut on, label).changed() { *v = if on { usual } else { 0.0 }; }
             if on { number(ui, t("Spacing"), v, 8.0..=120.0); }
             on
         };
         if spacing(ui, t("Power poles"), &mut s.pole_spacing, 30.0) {
             model_field(ui, t("Pole"), &mut s.pole, cx);
             model_field(ui, t("Every third pole"), &mut s.pole_lamp, cx);
-            ui.checkbox(&mut s.wires, t("Wires between poles")).on_hover_text(t("Strung between the wooden poles of the game. Other models get none."));
+            crate::theme::check(ui, &mut s.wires, t("Wires between poles")).on_hover_text(t("Strung between the wooden poles of the game. Other models get none."));
         }
         if spacing(ui, t("Street lamps in the middle"), &mut s.lamp_spacing, 30.0) { model_field(ui, t("Lamp"), &mut s.lamp, cx); }
         spacing(ui, t("Trees by the pavement"), &mut s.tree_spacing, 15.0);
@@ -284,15 +284,15 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         count_row(ui, t("Water pumps"), &mut s.pumps, 0..=20);
         share(ui, t("Benches and bins"), &mut s.benches);
         ui.scope(|ui| number(ui, t("Cars at the kerb per 100 m"), &mut s.parked, 0.0..=10.0)).response.on_hover_text(t("Wrecks parked along the paved streets in the middle. Round it there are half as many."));
-        ui.checkbox(&mut s.signs, t("Road signs at junctions"));
+        crate::theme::check(ui, &mut s.signs, t("Road signs at junctions"));
     });
     group(ui, "town_ground", t("Ground"), false, |ui| {
         let s = &mut g.ground;
         number(ui, t("Max slope"), &mut s.max_slope, 2.0..=45.0);
-        ui.checkbox(&mut s.flatten, t("Level the ground under buildings"));
-        ui.checkbox(&mut s.clear, t("Clear trees and bushes")).on_hover_text(t("Takes away the plants in the way of streets, buildings and yards. They come back when the place is deleted."));
+        crate::theme::check(ui, &mut s.flatten, t("Level the ground under buildings"));
+        crate::theme::check(ui, &mut s.clear, t("Clear trees and bushes")).on_hover_text(t("Takes away the plants in the way of streets, buildings and yards. They come back when the place is deleted."));
         skipped(ui, &mut s.skip, cx);
-        ui.checkbox(&mut s.paint, t("Paint surfaces"));
+        crate::theme::check(ui, &mut s.paint, t("Paint surfaces"));
         if s.paint {
             layer_pick(ui, "town_yard", t("Yards"), &mut s.yard, &cx.layers, &cx.layer_pics);
             layer_pick(ui, "town_roadside", t("Roadside"), &mut s.roadside, &cx.layers, &cx.layer_pics);
@@ -315,11 +315,11 @@ fn skipped(ui: &mut egui::Ui, list: &mut Vec<String>, cx: &KindContext) {
     }
     if let Some(i) = remove { list.remove(i); }
     ui.horizontal_wrapped(|ui| {
-        if ui.button(format!("+ {}", t("Add a surface"))).clicked() {
+        if crate::theme::button(ui, format!("+ {}", t("Add a surface"))).clicked() {
             if let Some(n) = cx.layers.iter().find(|n| !list.contains(n)) { list.push(n.clone()); }
         }
         let woods: Vec<&String> = cx.layers.iter().filter(|n| town::is_forest_floor(n) && !list.contains(n)).collect();
-        if !woods.is_empty() && ui.button(format!("+ {}", t("Forest floors"))).on_hover_text(t("Adds the surfaces of this map that are named like the ground of a forest, so the woods that are there stay.")).clicked() {
+        if !woods.is_empty() && crate::theme::button(ui, format!("+ {}", t("Forest floors"))).on_hover_text(t("Adds the surfaces of this map that are named like the ground of a forest, so the woods that are there stay.")).clicked() {
             list.extend(woods.into_iter().cloned().collect::<Vec<_>>());
         }
     });
@@ -332,12 +332,12 @@ fn streets(ui: &mut egui::Ui, g: &mut TownGen, p: &PanelContext) {
     road_type(ui, t("Main street"), &mut s.main_road, &p.families);
     road_type(ui, t("Side streets"), &mut s.side_road, &p.families);
     road_type(ui, t("Lanes"), &mut s.lane_road, &p.families);
-    ui.checkbox(&mut s.use_roads, t("Build along roads that are already there")).on_hover_text(t("Roads through the place become its main streets, and side streets join them."));
+    crate::theme::check(ui, &mut s.use_roads, t("Build along roads that are already there")).on_hover_text(t("Roads through the place become its main streets, and side streets join them."));
     let mut link = s.link > 0.0;
-    if ui.checkbox(&mut link, t("Join a road nearby")).on_hover_text(t("Leads the main street on to the nearest road outside the place.")).changed() { s.link = if link { 250.0 } else { 0.0 }; }
+    if crate::theme::check(ui, &mut link, t("Join a road nearby")).on_hover_text(t("Leads the main street on to the nearest road outside the place.")).changed() { s.link = if link { 250.0 } else { 0.0 }; }
     if link { number(ui, t("Up to m"), &mut s.link, 20.0..=1000.0); }
     let mut own = s.heading.is_some();
-    if ui.checkbox(&mut own, t("Set the direction of the main street")).on_hover_text(t("Otherwise it follows the flattest way through the place.")).changed() { s.heading = own.then_some(90.0); }
+    if crate::theme::check(ui, &mut own, t("Set the direction of the main street")).on_hover_text(t("Otherwise it follows the flattest way through the place.")).changed() { s.heading = own.then_some(90.0); }
     if let Some(h) = &mut s.heading { number(ui, t("Direction °"), h, 0.0..=360.0); }
     if s.layout == TownLayout::Grid {
         ui.scope(|ui| share(ui, t("Regular blocks"), &mut s.regular)).response.on_hover_text(t("High: straight streets and even blocks, as drawn with a ruler. Low: bent streets and blocks of all sizes, as in a town that grew over the centuries."));
@@ -350,9 +350,9 @@ fn streets(ui: &mut egui::Ui, g: &mut TownGen, p: &PanelContext) {
     share(ui, t("Dead ends"), &mut s.dead_ends);
     share(ui, t("Bends"), &mut s.curves);
     number(ui, t("Steepest street %"), &mut s.max_grade, 2.0..=30.0);
-    ui.checkbox(&mut s.grade, t("Level the ground under streets"));
+    crate::theme::check(ui, &mut s.grade, t("Level the ground under streets"));
     let mut square = s.square > 0.0;
-    if ui.checkbox(&mut square, t("Open square in the middle")).changed() { s.square = if square { 34.0 } else { 0.0 }; }
+    if crate::theme::check(ui, &mut square, t("Open square in the middle")).changed() { s.square = if square { 34.0 } else { 0.0 }; }
     if square {
         number(ui, t("Side of the square m"), &mut s.square, 20.0..=120.0);
         ui.scope(|ui| share(ui, t("Town hall on the square"), &mut s.town_hall)).response.on_hover_text(t("How often one of the offices, a town hall if there is one, stands at the end of the square away from the street. The square gets longer by it."));
@@ -411,7 +411,7 @@ fn buildings(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
     for id in g.groups.iter().map(|k| k.id).collect::<Vec<_>>() {
         building_list(ui, g, Kind::Own(id), cx);
     }
-    if ui.button(format!("+ {}", t("New kind"))).on_hover_text(t("A kind of building or place with a number of its own, such as a town hall or a market.")).clicked() {
+    if crate::theme::button(ui, format!("+ {}", t("New kind"))).on_hover_text(t("A kind of building or place with a number of its own, such as a town hall or a market.")).clicked() {
         g.add_group(&t("New kind"), TownRole::Other);
     }
 }
@@ -489,7 +489,7 @@ fn building_list(ui: &mut egui::Ui, g: &mut TownGen, kind: Kind, cx: &KindContex
             }
         }
         added.extend(crate::theme::dropped_models(&list).iter().map(|m| m.to_string()));
-        if ui.button(format!("+ {}", t("Add selected model"))).clicked() { added.extend(cx.model.clone()); }
+        if crate::theme::button(ui, format!("+ {}", t("Add selected model"))).clicked() { added.extend(cx.model.clone()); }
         for model in added {
             if !g.buildings.iter().any(|b| Kind::of(b) == kind && b.model.eq_ignore_ascii_case(&model)) {
                 g.buildings.push(TownBuilding { model, ..Default::default() });
@@ -559,14 +559,14 @@ fn plot_sizes(ui: &mut egui::Ui, p: &mut dz_core::town::TownPlots) {
         (t("Shops and services"), c, [30.0, 60.0], t("The width of a plot along the road. Without it a plot reaches half way to the neighbours.")),
     ];
     for (name, (width, depth), usual, hint) in kinds {
-        ui.push_id(&name, |ui| {
+        crate::details_search::part(ui, &name, |ui| { ui.push_id(&name, |ui| {
             ui.strong(&name);
             let mut on = width[1] > 0.0;
-            if ui.checkbox(&mut on, t("Set the width")).on_hover_text(&hint).changed() { *width = if on { usual } else { [0.0; 2] }; }
+            if crate::theme::check(ui, &mut on, t("Set the width")).on_hover_text(&hint).changed() { *width = if on { usual } else { [0.0; 2] }; }
             if on { let [a, b] = width; range_row(ui, t("Width m"), a, b, 8.0..=150.0, 0.5); }
             let [a, b] = depth;
             range_row(ui, t("Depth m"), a, b, 12.0..=150.0, 0.5);
-        });
+        }); });
     }
 }
 
@@ -610,12 +610,12 @@ fn fences(ui: &mut egui::Ui, list: &mut Vec<TownFence>, cx: &KindContext) {
                 model_field(ui, t("Gate for cars"), &mut f.wide_gate, cx);
                 ui.horizontal(|ui| {
                     ui.add(egui::DragValue::new(&mut f.weight).speed(0.05).range(0.0..=100.0)).on_hover_text(t("Weight"));
-                    ui.checkbox(&mut f.street, t("Also by the road"));
+                    crate::theme::check(ui, &mut f.street, t("Also by the road"));
                     if ui.small_button(crate::icons::TRASH).on_hover_text(t("Delete")).clicked() { remove = Some(i); }
                 });
             });
         });
     }
     if let Some(i) = remove { list.remove(i); }
-    if ui.button(format!("+ {}", t("Add a fence"))).clicked() { list.push(TownFence { model: cx.model.clone().unwrap_or_default(), weight: 1.0, street: true, ..Default::default() }); }
+    if crate::theme::button(ui, format!("+ {}", t("Add a fence"))).clicked() { list.push(TownFence { model: cx.model.clone().unwrap_or_default(), weight: 1.0, street: true, ..Default::default() }); }
 }

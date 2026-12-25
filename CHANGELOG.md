@@ -16,6 +16,8 @@
 - **Each biome shapes its own land.** With the new preset **Land of the biomes**, or **Shape the land by biome** in the Realistic terrain generator, the Alpine mountains are high and sharp, a swamp is flat with wet hollows, a desert has dunes, and Livonia has soft hills. The change between biomes is natural: foothills between mountains and plain, rivers that run on from one biome to the next, and borders that follow the ridges and valleys. The biomes stay on the land made for them. The preview shows the land in the colours of its biomes, and **Show the biomes on the map** shows the same layout in both generators before anything is made.
 - **Choose which rivers and lakes are made.** The Biomes generator shows its rivers, lakes and ponds on the map before anything is made. Click one on the map, or untick it in the list, to leave it out; do it again to bring it back. The others do not move, but streams that run into a river you leave out are left out too. Running the generator again on a finished map now makes the same water in the same places.
 - **A report after an error.** When the editor closes because of an error, it writes what went wrong to `crash.txt` in `%LOCALAPPDATA%\DZWorldEditor`. The next start shows the report in a window, where you can copy it and send it to the author. Errors in background work are written too. The editor sends nothing by itself.
+- **Search in the Details.** A field at the top of the Details finds settings and groups by their names, also those in folded groups. The rest is hidden while you search, but the name, **Generate** and the buttons at the bottom stay. The name of a group shows all of its settings.
+- **Hide the circles of terrain modifiers.** **Show > Terrain modifier markers** turns off the circles at the terrain modifiers under objects, of generators and stamps. **Shift+H** hides them too, together with the shapes, road lines and road markers. Hidden circles cannot be clicked by accident any more, those of roads included.
 - **Change the land of a biome.** **Edit the biome** has a new group, **Shape of the land**: height of the hills, cutting of the rivers, rounding, valley floors, sharp crests, rock benches, small bumps, dunes and wet hollows. It is saved with your own biomes in the library. Older projects keep their terrain until you switch this on.
 
 ### Changed
@@ -35,6 +37,7 @@
 
 ### Fixed
 
+- **Sculpt tools in even rows.** **Holes** stood alone under the other tools of the Sculpt panel, below an empty gap. Now it follows them in the same rows.
 - **No pits at the edge of the map.** Droplet erosion, in the Realistic terrain and Erosion generators, could dig deep pits along the edge, most of all on coarse grids and in the preview. The fine gullies come out a little different than before; the shape of the land stays.
 - **No more X of biomes on a flat map.** On flat ground the Biomes generator laid the biomes out along the diagonals of the map, whatever the seed and the biomes. Now they lie in natural patches that change with the seed.
 - **Undo works while you draw a shape or a road.** Ctrl+Z now takes back the last point of the polygon or polyline being drawn, instead of undoing an earlier change of the map. The same goes for generated roads. The Undo button, the **Edit** menu and **All commands** (F1) now do the same as the key.

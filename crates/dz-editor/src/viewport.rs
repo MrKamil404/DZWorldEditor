@@ -409,12 +409,34 @@ fn ray_in_model(o: &V3, d: &V3, ob: &Obj, ground: f32) -> (V3, V3) {
     ([dot(rel, m[0]) / s2, dot(rel, m[1]) / s2, dot(rel, m[2]) / s2], [dot(*d, m[0]) / s2, dot(*d, m[1]) / s2, dot(*d, m[2]) / s2])
 }
 
+/// Which terrain modifiers have their circle on the map: those of roads and all the others are
+/// switched on their own in the Show menu. A circle that is not shown cannot be clicked.
+struct ModifierMarkers {
+    roads: bool,
+    others: bool,
+    /// The modifiers of roads, when they have to be told from the others.
+    of_roads: std::collections::HashSet<u64>,
+}
+
+impl ModifierMarkers {
+    fn of(app: &App, world: &dz_core::world::World) -> Self {
+        Self::new(app.show_road_markers, app.show_modifier_markers, world.routes.iter().filter_map(|r| r.modifier))
+    }
+    fn new(roads: bool, others: bool, of_roads: impl Iterator<Item = u64>) -> Self {
+        Self { roads, others, of_roads: if roads == others { Default::default() } else { of_roads.collect() } }
+    }
+    fn shown(&self, id: u64) -> bool {
+        if self.roads == self.others { self.roads } else if self.of_roads.contains(&id) { self.roads } else { self.others }
+    }
+}
+
 /// The terrain modifier whose dot is under the cursor; with `inside`, the smallest terrain stamp
 /// whose square the cursor is in.
 fn pick_modifier(app: &App, v: &View, s: Pos2, inside: bool) -> Option<u64> {
     let world = &app.doc.as_ref()?.world;
     if !inside {
-        return world.modifiers.iter().filter(|m| m.enabled).filter_map(|m| {
+        let markers = ModifierMarkers::of(app, world);
+        return world.modifiers.iter().filter(|m| m.enabled && (app.selected_modifier == Some(m.id) || markers.shown(m.id))).filter_map(|m| {
             let c = v.project([m.x, world.height.sample(m.x, m.z) + 0.5, m.z])?;
             let d = (c - s).length();
             (d <= 9.0).then_some((d, m.id))
@@ -4827,11 +4849,11 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
             }
         }
     }
-    // The modifiers of roads, when their markers are hidden (a selected one still shows).
-    let road_mods: std::collections::HashSet<u64> = if app.show_road_markers { Default::default() } else { world.routes.iter().filter_map(|r| r.modifier).collect() };
+    // Hidden markers stay hidden, but a selected one still shows.
+    let markers = ModifierMarkers::of(app, world);
     for m in world.modifiers.iter().filter(|m| m.enabled) {
         let selected = app.selected_modifier == Some(m.id);
-        if !selected && (road_mods.contains(&m.id) || eye_distance(v, [m.x, m.z], [m.x, m.z]) > reach) {
+        if !selected && (!markers.shown(m.id) || eye_distance(v, [m.x, m.z], [m.x, m.z]) > reach) {
             continue;
         }
         if let Some(c) = v.project([m.x, world.height.sample(m.x, m.z) + 0.5, m.z]) {
@@ -6589,11 +6611,12 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     if k(Action::ToggleGrass) { app.show_grass = !app.show_grass; }
     if k(Action::ToggleObjects) { app.show_objects = !app.show_objects; }
     if k(Action::ToggleShapes) {
-        // Shapes, road lines and road markers go together: hidden while any shows, shown when all are off.
-        let show = !(app.show_shapes || app.show_lines || app.show_road_markers);
+        // Shapes, road lines and the markers of terrain modifiers go together: hidden while any shows, shown when all are off.
+        let show = !(app.show_shapes || app.show_lines || app.show_road_markers || app.show_modifier_markers);
         app.show_shapes = show;
         app.show_lines = show;
         app.show_road_markers = show;
+        app.show_modifier_markers = show;
     }
     // Only checked in the Select tool, so Esc reaches the other tools (it cancels a line).
     if app.mode == Mode::Select && k(Action::Deselect) {
@@ -8200,6 +8223,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         // Text typed into the focused field.
         "type" => app.synthetic.push(egui::Event::Text(arg)),
+        // Puts words into the search of the Details; without any it is cleared.
+        "detailsearch" => app.details_filter = arg,
         // Team work: `team` opens its window, `teamname n`, `teamstart folder`, `teamsend`,
         // `teammerge` reads the oldest waiting changes and `teammergego` merges them.
         "team" => {
@@ -8363,6 +8388,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "showset" if arg.starts_with("lines") => app.show_lines = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("objects") => app.show_objects = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("grass") => app.show_grass = nums.first().is_some_and(|v| *v > 0.0),
+        "showset" if arg.starts_with("modmarkers") => app.show_modifier_markers = nums.first().is_some_and(|v| *v > 0.0),
         "showset" if arg.starts_with("roadmarkers") => app.show_road_markers = nums.first().is_some_and(|v| *v > 0.0),
         "riverjoin" => {
             if let Some(dz_core::library::GeneratorKind::River(x)) = app.doc.as_mut().and_then(|d| d.world.generators.last_mut()).map(|g| &mut g.kind) { x.join_offset = nums[0]; }
@@ -8840,6 +8866,15 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
 #[cfg(test)]
 mod picking_tests {
     use super::*;
+
+    #[test]
+    fn markers_of_roads_and_of_the_rest_are_switched_on_their_own() {
+        // Modifier 1 is of a road, 2 is not.
+        let shown = |roads, others| { let m = ModifierMarkers::new(roads, others, [1].into_iter()); (m.shown(1), m.shown(2)) };
+        for (roads, others) in [(true, true), (true, false), (false, true), (false, false)] {
+            assert_eq!(shown(roads, others), (roads, others));
+        }
+    }
 
     fn obj(x: f32, z: f32, yaw: f32, pitch: f32, roll: f32) -> Obj {
         Obj { x, z, elevation: 0.0, yaw, pitch, roll, scale: 1.0, model: 0, flags: 0 }
