@@ -163,6 +163,7 @@ pub(super) struct Builder<'a> {
     pub walks: Vec<Option<super::pavements::Walk>>,
     /// The power poles that stand so far.
     pub poles: Vec<super::street_side::Pole>,
+    pub lots: Vec<super::services::Lot>,
     models: HashMap<String, Option<Model>>,
     /// Buildings by role, part of the place and kind of road.
     lists: HashMap<(TownRole, usize, usize), Vec<(usize, f32)>>,
@@ -171,9 +172,9 @@ pub(super) struct Builder<'a> {
 }
 
 /// What a building may not be nearer to than so many metres.
-struct Room {
-    others: f32,
-    road: f32,
+pub(super) struct Room {
+    pub others: f32,
+    pub road: f32,
 }
 
 impl<'a> Builder<'a> {
@@ -187,7 +188,7 @@ impl<'a> Builder<'a> {
                 }
             }
         }
-        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, kept: Vec::new(), walks: Vec::new(), poles: Vec::new(), models: HashMap::new(), lists, recent: Vec::new() }
+        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, kept: Vec::new(), walks: Vec::new(), poles: Vec::new(), lots: Vec::new(), models: HashMap::new(), lists, recent: Vec::new() }
     }
 
     /// A model by its path, or `None` when it is not on the work drive.
@@ -280,7 +281,7 @@ impl<'a> Builder<'a> {
         hi - lo
     }
 
-    fn fits(&self, f: &Footprint, room: &Room) -> bool {
+    pub fn fits(&self, f: &Footprint, room: &Room) -> bool {
         let slope = self.g.ground.max_slope.clamp(1.0, 60.0).to_radians().tan() * f.reach() * 2.0;
         f.corners().iter().all(|p| self.area.contains(*p) && self.site.dry(self.w, *p))
             && !self.site.solids.hit(f, room.others)
@@ -429,7 +430,7 @@ impl<'a> Builder<'a> {
         let (out, back) = match role {
             TownRole::Church => (0.15, [6.0, 14.0]),
             TownRole::School => (0.45, [8.0, 16.0]),
-            TownRole::FireStation => (0.5, [9.0, 13.0]),
+            TownRole::FireStation => (0.5, [10.5, 14.0]),
             TownRole::Garage => (0.7, [5.0, 9.0]),
             TownRole::Kiosk => (0.2, [2.0, 4.0]),
             TownRole::Office => (0.15, [4.0, 9.0]),
@@ -461,6 +462,7 @@ impl<'a> Builder<'a> {
             let Some(b) = self.pick(role, zone, street, rng).or_else(|| self.pick(role, 1, street, rng)).or_else(|| self.pick(role, 0, street, rng)) else { continue };
             let room = Room { others: if role == TownRole::Kiosk { 1.5 } else { 4.0 }, road: 0.8 };
             if self.stand(b, street, side, t, rng.gen_range(back[0]..back[1]), room, true, rng).is_some() {
+                self.car_park(self.placed.len() - 1, rng);
                 return;
             }
         }
@@ -708,6 +710,10 @@ impl<'a> Builder<'a> {
                     }
                     match end {
                         // Small gaps are common, wide ones rare.
+                        Some(e) if role == TownRole::Flats => {
+                            let e = self.car_park(self.placed.len() - 1, rng).map_or(e, |lot| e.max(lot));
+                            t = e + least + (most - least) * rng.gen::<f32>().powf(1.9);
+                        }
                         Some(e) => t = e + least + (most - least) * rng.gen::<f32>().powf(1.9),
                         None => t += 4.0,
                     }
@@ -745,6 +751,10 @@ impl<'a> Builder<'a> {
                 let (street, side, half) = (p.street, p.side, self.edge(p.street, p.t));
                 let left = n.checked_sub(1).map_or(0.0, |j| { let q = &self.placed[on[j]]; (q.t + q.half + p.t - p.half) * 0.5 }).max(p.t - p.half - MARGIN).max(0.0);
                 let right = on.get(n + 1).map_or(self.lengths[street], |j| { let q = &self.placed[*j]; (q.t - q.half + p.t + p.half) * 0.5 }).min(p.t + p.half + MARGIN).min(self.lengths[street]);
+                // A car park is a neighbour like any other.
+                let lots = || self.lots.iter().filter(|l| l.street == street && l.side == side);
+                let left = lots().filter(|l| l.t[0] < p.t).fold(left, |a, l| a.max(l.t[1] + 0.3));
+                let right = lots().filter(|l| l.t[0] > p.t).fold(right, |a, l| a.min(l.t[0] - 0.3));
                 let (t0, t1) = (left.min(p.t - p.half), right.max(p.t + p.half));
                 // Behind a pavement the fence stands right at its back.
                 let verge = if self.walk(street, p.t).is_some() { 0.3 } else { self.g.plots.verge.max(0.3) };
@@ -844,6 +854,7 @@ impl<'a> Builder<'a> {
         let yard = find(&ground.yard, &["cp_grass", "en_grass1", "sa_grass", "grass"]);
         let roadside = find(&ground.roadside, &["cp_dirt", "en_soil", "sa_soil", "cp_gravel", "dirt", "soil", "gravel"]);
         let middle = find(&ground.middle, &["cp_concrete1", "en_tarmac_old", "sa_concrete", "concrete", "tarmac", "asphalt"]);
+        let parks = (!self.g.car_parks.surface.trim().is_empty()).then(|| find(&self.g.car_parks.surface, &[])).flatten();
         let mut painted = Vec::new();
         let mut paint = |layer: Option<u8>, polygons: Vec<Vec<Point>>| {
             if let (Some(layer), false) = (layer, polygons.is_empty()) {
@@ -882,6 +893,15 @@ impl<'a> Builder<'a> {
         plain.extend(self.placed.iter().filter(|p| matches!(p.role, TownRole::Garage | TownRole::FireStation)).map(|p| p.foot.grown(3.0).corners().to_vec()));
         paint(roadside, plain);
         paint(middle, paved);
+        // The car parks with their ways in from the edge of the road.
+        for dirt in [true, false] {
+            let lots = self.lots.iter().filter(|l| (self.road_kind(l.street) == 2) == dirt).flat_map(|l| {
+                let (near, far) = (self.net.streets[l.street].half - 0.1, self.edge(l.street, (l.entry[0] + l.entry[1]) * 0.5) + 0.8);
+                let at = |t: f32, d: f32| self.at(l.street, l.side, t, d).0;
+                [l.foot.corners().to_vec(), vec![at(l.entry[0], near), at(l.entry[1], near), at(l.entry[1], far), at(l.entry[0], far)]]
+            }).collect();
+            paint(parks.or(if dirt { roadside } else { middle }), lots);
+        }
         self.out.paint.extend(painted);
     }
 

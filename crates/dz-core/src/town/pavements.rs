@@ -123,7 +123,7 @@ impl Builder<'_> {
         for i in 0..self.walks.len() {
             let Some(walk) = self.walks[i].clone() else { continue };
             for side in [1.0f32, -1.0] {
-                for [a, b] in self.kerbs(i, side, &walk) {
+                for [a, b] in self.open_entries(i, side, self.kerbs(i, side, &walk)) {
                     self.row_of_pieces(i, side, &walk, a.t + if a.corner.is_some() { CORNER } else { 0.0 }, b.t - if b.corner.is_some() { CORNER } else { 0.0 }, &mut out);
                     for (end, sign) in [(&a, 1.0f32), (&b, -1.0)] {
                         let (Some((at, other)), Some(m)) = (end.corner, &walk.corner) else { continue };
@@ -142,6 +142,28 @@ impl Builder<'_> {
         let fixed = self.site.fixed;
         out.retain(|(_, f)| f.corners().iter().all(|c| self.site.dry(self.w, *c)) && !self.site.solids.hit_first(&f.grown(-1.2), fixed));
         self.out.objects.extend(out.into_iter().map(|(o, _)| o));
+    }
+
+    /// Leaves out the ways into car parks.
+    fn open_entries(&self, i: usize, side: f32, kerbs: Vec<[End; 2]>) -> Vec<[End; 2]> {
+        let entries = self.entries(i, side);
+        let mut out = Vec::new();
+        for [mut a, b] in kerbs {
+            for e in &entries {
+                if e[1] <= a.t || e[0] >= b.t {
+                    continue;
+                }
+                // The pieces slope down past their ends.
+                if e[0] - 1.0 > a.t {
+                    out.push([std::mem::replace(&mut a, End { t: 0.0, corner: None }), End { t: e[0] - 1.0, corner: None }]);
+                }
+                a = End { t: e[1] + 1.0, corner: None };
+            }
+            if b.t > a.t {
+                out.push([a, b]);
+            }
+        }
+        out
     }
 
     /// The stretches of a street's kerb that no other street cuts through.

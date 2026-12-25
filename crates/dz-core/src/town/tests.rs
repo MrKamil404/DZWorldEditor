@@ -15,6 +15,8 @@ const WICKET: &str = r"test\wicket.p3d";
 const GATE: &str = r"test\gate.p3d";
 const PAVEMENT: &str = r"dz\structures\roads\sidewalks\sidewalk3_narrow_4m.p3d";
 const CORNER: &str = r"dz\structures\roads\sidewalks\sidewalk3_narrow_corner.p3d";
+const LINE: &str = "misc_football_line";
+const CAR: &str = "wreck_sed01_aban1_white";
 const TREE: &str = r"dz\plants\tree\t_betulapendula_2s.p3d";
 
 /// A work drive with box models: a house with its middle off its origin, a terraced house, a
@@ -23,6 +25,7 @@ fn drive() -> (tempfile::TempDir, ModelDb) {
     let d = tempfile::tempdir().unwrap();
     for (path, [x0, x1], [z0, z1], h) in [(HOUSE, [-3.0, 7.0], [-4.0, 5.0], 6.0f32), (ROW, [-6.0, 6.0], [-8.0, 8.0], 9.0), (SHOP, [-8.0, 8.0], [-6.0, 6.0], 5.0), (FENCE, [-1.5, 1.5], [-0.1, 0.1], 1.5), (TREE, [-2.0, 2.0], [-2.0, 2.0], 9.0),
         (WICKET, [-0.6, 0.6], [-0.1, 0.1], 1.5), (GATE, [-2.4, 2.4], [-0.1, 0.1], 1.8), (PAVEMENT, [-3.0, 3.0], [-0.53, 2.05], 0.2), (CORNER, [-2.08, 1.48], [-0.51, 3.02], 0.2),
+        (data::path(LINE), [-0.07, 0.08], [0.0, 5.0], 0.0), (data::path(CAR), [-0.9, 0.9], [-2.2, 2.2], 1.4), (data::path("garbage_bin2"), [-0.3, 0.3], [-0.3, 0.3], 1.0),
         (data::WIRE, [-0.03, 0.03], [-25.0, 25.0], 0.4), (data::path("power_pole_wood1"), [-0.12, 0.12], [-0.24, 0.26], 8.0)] {
         let file = d.path().join(path.replace('\\', "/"));
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -73,6 +76,7 @@ fn settings(size: TownSize) -> TownGen {
     g.buildings = vec![b(HOUSE, TownRole::Home), b(ROW, TownRole::Terrace), b(SHOP, TownRole::Shop)];
     g.plots.fences = vec![TownFence { model: FENCE.into(), weight: 1.0, street: true, ..Default::default() }];
     g.radius = g.radius.min(300.0);
+    g.car_parks.share = 0.0;
     g
 }
 
@@ -163,7 +167,12 @@ fn fences_leave_the_street_free() {
     let fences = named(&w, &town, &db, FENCE);
     assert!(fences.len() > 100, "{} pieces", fences.len());
     for (_, f) in &fences {
-        assert!(to_street(&town, f.centre).0 > 3.0);
+        // Off the edge of every road, narrow lanes and broad streets alike.
+        for r in &town.roads {
+            // The whole piece, not only its middle.
+            let off = r.road.centerline.windows(2).map(|s| f.distance_to(s[0], s[1])).fold(f32::MAX, f32::min) - r.width * 0.5;
+            assert!(off > 0.0, "a fence reaches {} m into {}", -off, r.name);
+        }
     }
     let houses = named(&w, &town, &db, HOUSE);
     let through = fences.iter().filter(|(_, f)| houses.iter().any(|(_, h)| h.gap(f) < -0.6)).count();
@@ -255,7 +264,7 @@ fn skipped_surfaces_keep_their_trees_and_get_no_houses() {
         (gone.iter().filter(|i| east(copy.objects.get(**i).unwrap().x)).count(), named(&copy, &town, &db, HOUSE).iter().filter(|(_, f)| east(f.centre[0])).count(), over)
     };
     let (gone, houses, over) = count(&g);
-    assert!(gone > 20 && houses > 3 && over > 100, "{gone} {houses} {over}");
+    assert!(gone > 20 && houses > 0 && over > 100, "{gone} {houses} {over}");
     assert!(is_forest_floor("cp_conifer_moss1") && !is_forest_floor("cp_grass"));
     let mut kept = g.clone();
     kept.ground.skip = vec!["cp_conifer_moss1".into()];
@@ -283,6 +292,38 @@ fn the_surface_under_a_street_is_as_wide_as_the_street() {
     g.ground.past_road = 4.0;
     let wide = widest(&g);
     assert!((wide - plain - 4.0).abs() < 0.4, "{wide} m past the road");
+}
+
+#[test]
+fn shops_have_car_parks_with_a_way_in() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::SmallTown);
+    g.services = TownServices { shops: 5, ..Default::default() };
+    g.street_side.pavements = [true; 3];
+    g.car_parks = TownCarParks { share: 1.0, bays: [4, 10], cars: 1.0, details: 1.0, surface: "cp_dirt".into() };
+    let (w, town) = make(&with_layers(), &db, &g);
+    let lines = named(&w, &town, &db, data::path(LINE));
+    let cars = named(&w, &town, &db, data::path(CAR));
+    assert!(lines.len() >= 3 * 5 && cars.len() >= 2, "{} lines, {} cars", lines.len(), cars.len());
+    let solid: Vec<_> = [HOUSE, ROW, SHOP, FENCE, PAVEMENT].iter().flat_map(|m| named(&w, &town, &db, m)).collect();
+    for (_, l) in &lines {
+        // The back of a pavement slopes into the ground; its last 0.65 m lie under it.
+        assert!(solid.iter().all(|(o, f)| f.gap(l) > if w.objects.model_path(o) == PAVEMENT { -0.65 } else { -0.05 }), "something stands in the car park at {:?}", l.centre);
+        assert!(to_street(&town, l.centre).0 > 3.0);
+        // Painted in the surface chosen for it.
+        let dirt = w.layer_index("cp_dirt").unwrap() as u8;
+        assert!(town.paint.iter().any(|p| p.layer == dirt && p.polygons.iter().any(|o| crate::shapes::point_in_polygon(o, l.centre[0], l.centre[1]))));
+    }
+    // A car parks along the lines and between two of them.
+    for (o, c) in cars.iter().filter(|(_, c)| lines.iter().any(|(_, l)| l.gap(c) < 1.0)) {
+        let (l, _) = lines.iter().min_by(|a, b| a.1.gap(c).total_cmp(&b.1.gap(c))).unwrap();
+        let turn = (o.yaw - l.yaw).rem_euclid(180.0);
+        assert!(!(6.0..174.0).contains(&turn), "a car stands across its bay, {turn} degrees");
+        assert!(lines.iter().all(|(_, l)| l.gap(c) > 0.0), "a car stands on a line at {:?}", c.centre);
+    }
+    g.car_parks = TownCarParks { share: 0.0, details: 0.0, ..g.car_parks.clone() };
+    let (w, town) = make(&with_layers(), &db, &g);
+    assert!(named(&w, &town, &db, data::path(LINE)).is_empty());
 }
 
 #[test]

@@ -88,6 +88,7 @@ impl Builder<'_> {
         let want = self.g.street_side.clone();
         // The gates stay clear of poles, the square is done.
         self.free = Default::default();
+        self.keep_entries_free();
         let plots: Vec<(usize, f32, f32, f32)> = self.plots.iter().filter_map(|plot| {
             let p = &self.placed[plot.placed];
             (p.role != TownRole::Terrace).then_some((p.street, p.side, p.t, p.half))

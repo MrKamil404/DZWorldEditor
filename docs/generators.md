@@ -254,6 +254,12 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
 * **Shops, services and farms** sets how many shops, pubs, churches, schools, police stations and
   so on the place has. The most important ones stand by the square and the main street. Farms stand
   on the edge.
+* **Car parks and details** is about shops, pubs, offices, clinics, stations and schools. A car park
+  lies beside the building with its own way in from the road, painted bays and wrecks in some of
+  them. The size of the building decides how many bays it has, between **Fewest bays** and **Most
+  bays**. **Details round them** sets how much stands there: tables and sunshades at pubs, pallets,
+  crates and containers behind shops, fire engines before a fire station, police cars and concrete
+  blocks at the police, tyres round garages.
 * **Plots and fences**, **In the yards** and **Along the streets** set the rest: how many plots are
   fenced and with what, sheds, outdoor toilets, greenhouses, fruit trees, firewood, power poles,
   street lamps, bus stops, water pumps and road signs.

@@ -2,7 +2,8 @@
 //! `town_plan OUT.png [hamlet|village|town|city] [chernarus|livonia|sakhal] [SEED] [option...]`
 //! Options: `flat` for level land, `road` for a road already there, `grid`, `line`, `branch` for
 //! the layout, `zoom=N` pixels to a metre, `at=X,Z,R` to draw only the part round a point,
-//! `project=DIR` to save the land and the generator as a project before it is run.
+//! `project=DIR` to save the land and the generator as a project before it is run, `find=NAME`
+//! to list where the models with that in their name stand.
 //!
 //! Every building is drawn with a red line along the side that faces the road.
 use dz_core::model_info::ModelDb;
@@ -72,6 +73,12 @@ fn main() -> anyhow::Result<()> {
     let put = town::put(&mut w, &db, id, made, &models);
     println!("put on the map in {:.2} s, {} changes, {} modifiers", start.elapsed().as_secs_f32(), put.changes.len(), w.modifiers.len());
 
+    if let Some(part) = args.iter().find_map(|a| a.strip_prefix("find=")) {
+        for (_, o) in w.objects.iter().filter(|(_, o)| w.objects.model_path(o).to_ascii_lowercase().contains(part)) {
+            println!("  {} at {:.0} {:.0}, yaw {:.0}", w.objects.model_path(o), o.x, o.z, o.yaw);
+        }
+    }
+
     let view: Vec<f32> = args.iter().find_map(|a| a.strip_prefix("at=")).map(|v| v.split(',').filter_map(|n| n.parse().ok()).collect()).filter(|v: &Vec<f32>| v.len() == 3).unwrap_or_else(|| vec![middle, middle, g.radius + 60.0]);
     draw(&w, &db, &paint, &view, zoom, Path::new(&out))
 }
@@ -94,7 +101,7 @@ fn draw(w: &World, db: &ModelDb, paint: &[Vec<Vec<[f32; 2]>>], view: &[f32], zoo
     };
     const GROUND: [[u8; 3]; 4] = [[134, 158, 88], [150, 128, 92], [150, 128, 92], [158, 156, 150]];
     for (k, p) in paint.iter().enumerate() {
-        for o in p { fill(o, GROUND[k.min(3)], 0.8); }
+        for o in p { fill(o, GROUND[if k > 3 { 2 } else { k }], 0.8); }
     }
     let mut late = Vec::new();
     for (_, o) in w.objects.iter() {
@@ -115,7 +122,7 @@ fn draw(w: &World, db: &ModelDb, paint: &[Vec<Vec<[f32; 2]>>], view: &[f32], zoo
             let tall = f.half[0].min(f.half[1]) > 2.6 && !plant;
             if (pass == 0) != (!tall && !plant) && (pass == 1) != tall && (pass == 2) != plant { continue; }
             if pass == 0 && !tall && !plant {
-                let colour = if path.contains("wall") { [70, 50, 34] } else if path.contains("pole") || path.contains("lamp") { [250, 230, 60] } else if path.contains("wreck") { [60, 90, 190] } else if path.contains("shed") { [140, 80, 60] } else { [230, 160, 50] };
+                let colour = if path.contains("wall") { [70, 50, 34] } else if path.contains("pole") || path.contains("lamp") { [250, 230, 60] } else if path.contains("decal") { [70, 70, 72] } else if path.contains("football") { [245, 245, 245] } else if path.contains("wreck") { [60, 90, 190] } else if path.contains("shed") { [140, 80, 60] } else { [230, 160, 50] };
                 fill(&f.grown(0.12).corners(), colour, 1.0);
             }
             if pass == 1 && tall {

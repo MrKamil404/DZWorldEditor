@@ -4,7 +4,8 @@
 //! Modes: `kinds` (how many of each model), `front` (the side of each building to its road),
 //! `roads` (the road types in towns and villages), `beside` (what stands round a model, see
 //! [`beside`]), `yards` (what the things in yards lean on), `services` (what stands round shops,
-//! pubs, stations and the like, and on which side).
+//! pubs, stations and the like, and on which side), `parking` (the painted lines of car parks:
+//! how far apart they lie, how long a row is and which wrecks stand between them).
 use dayz_road_tool::roads::{self, PlacedPart};
 use dz_core::model_info::ModelDb;
 use dz_core::*;
@@ -534,6 +535,57 @@ fn yards(maps: &[Map], db: &ModelDb) {
     }
 }
 
+/// Car parks: rows of the lines of a football pitch laid side by side.
+fn parking(maps: &[Map], db: &ModelDb) {
+    let l = db.get("dz\\structures\\residential\\misc\\misc_football_line.p3d");
+    println!("line {:?} {:?}", l.min, l.max);
+    for m in maps {
+        let lines = squares(m, |p| p.ends_with("misc_football_line.p3d"));
+        let cars = squares(m, |p| p.contains("\\wrecks\\vehicles\\") && !p.contains("decal"));
+        let solid = squares(m, |p| p.contains("\\residential\\") && !p.contains("\\misc\\") || p.contains("\\specific\\"));
+        let mut steps: BTreeMap<i32, usize> = BTreeMap::new();
+        let mut shift: BTreeMap<i32, usize> = BTreeMap::new();
+        let mut seen = vec![false; m.things.len()];
+        let mut rows = Vec::new();
+        for v in lines.values().flatten() {
+            let t = &m.things[*v as usize];
+            let mut best: Option<(f32, f32)> = None;
+            for o in near(&lines, t.x, t.z) {
+                let o2 = &m.things[o as usize];
+                let turn = (o2.yaw - t.yaw).rem_euclid(180.0);
+                if o == *v || (3.0..177.0).contains(&turn) { continue; }
+                let (s, c) = t.yaw.to_radians().sin_cos();
+                let (dx, dz) = (o2.x - t.x, o2.z - t.z);
+                let (x, z) = ((dx * c - dz * s).abs(), (dx * s + dz * c).abs());
+                let (across, along) = if l.max[0] - l.min[0] > l.max[2] - l.min[2] { (z, x) } else { (x, z) };
+                if across > 1.0 && along < 1.5 && best.is_none_or(|b| across < b.0) { best = Some((across, along)); }
+            }
+            if let Some((a, b)) = best.filter(|b| b.0 < 8.0) { *steps.entry((a * 4.0).round() as i32).or_default() += 1; *shift.entry((b * 4.0).round() as i32).or_default() += 1; }
+            if seen[*v as usize] { continue; }
+            // All lines within 6 m of each other are one car park.
+            let mut group = vec![*v];
+            seen[*v as usize] = true;
+            let mut k = 0;
+            while k < group.len() {
+                let a = &m.things[group[k] as usize];
+                for o in near(&lines, a.x, a.z).collect::<Vec<_>>() {
+                    let b = &m.things[o as usize];
+                    if !seen[o as usize] && (b.x - a.x).hypot(b.z - a.z) < 6.0 { seen[o as usize] = true; group.push(o); }
+                }
+                k += 1;
+            }
+            let inside: Vec<&str> = near(&cars, t.x, t.z).filter(|c| { let c = &m.things[*c as usize]; group.iter().any(|g| { let g = &m.things[*g as usize]; (g.x - c.x).hypot(g.z - c.z) < 4.0 }) }).map(|c| m.models[m.things[c as usize].model].rsplit('\\').next().unwrap_or("")).collect();
+            let house = near(&solid, t.x, t.z).map(|h| { let h = &m.things[h as usize]; ((h.x - t.x).hypot(h.z - t.z), m.models[h.model].rsplit('\\').next().unwrap_or("")) }).min_by(|a, b| a.0.total_cmp(&b.0));
+            rows.push((group.len(), inside, house, t.x, t.z));
+        }
+        println!("{}: across (quarter metres) {steps:?}\n along {shift:?}", m.name);
+        rows.sort_by_key(|r| std::cmp::Reverse(r.0));
+        println!("{} car parks, sizes {:?}", rows.len(), rows.iter().map(|r| r.0).collect::<Vec<_>>());
+        for r in rows.iter().filter(|r| r.0 >= 4).take(24) { println!("  {} lines at {:.0} {:.0}, cars {:?}, by {:?}", r.0, r.3, r.4, r.1, r.2); }
+    }
+    let _ = db;
+}
+
 /// What stands within 22 m of the buildings of each kind: how many per building, how many times
 /// more often than round houses, how far from the building, and on which of its sides (to the
 /// road, left of it, behind, right of it).
@@ -727,6 +779,8 @@ fn main() -> anyhow::Result<()> {
         "poles" => poles(&maps),
         "beside" => beside(&maps, &db),
         "yards" => yards(&maps, &db),
+        "services" => services(&maps, &db),
+        "parking" => parking(&maps, &db),
         _ => anyhow::bail!("Unknown mode {mode}"),
     }
     Ok(())

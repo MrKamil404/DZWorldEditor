@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod data;
 mod pavements;
+mod services;
 mod plots;
 mod store;
 mod streets;
@@ -387,6 +388,30 @@ impl Default for TownYards {
     }
 }
 
+/// Car parks beside shops, pubs, stations and the like, and what stands round them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownCarParks {
+    /// Share of these buildings with a car park, where there is room.
+    pub share: f32,
+    /// Fewest and most bays; between them the size of the building decides.
+    pub bays: [u32; 2],
+    /// Share of the bays a wreck stands in.
+    pub cars: f32,
+    /// How much stands round these buildings, 0..1: tables at pubs, pallets behind shops, fire
+    /// engines, sandbags.
+    pub details: f32,
+    /// Surface of the car parks. Empty takes that of the middle of the place, or of the roadside
+    /// along dirt roads.
+    pub surface: String,
+}
+
+impl Default for TownCarParks {
+    fn default() -> Self {
+        Self { share: 0.7, bays: [3, 12], cars: 0.28, details: 0.8, surface: String::new() }
+    }
+}
+
 /// What stands along the streets.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -479,6 +504,7 @@ pub struct TownGen {
     pub services: TownServices,
     pub plots: TownPlots,
     pub yards: TownYards,
+    pub car_parks: TownCarParks,
     pub street_side: TownStreetSide,
     pub ground: TownGround,
     /// Degrees buildings are turned off the line of the road at random.
@@ -509,6 +535,7 @@ impl TownGen {
             services: TownServices { shops: 1, pubs: 1, churches: 1, farms: 1, ..Default::default() },
             plots: TownPlots { fences: data::fences(region), ..Default::default() },
             yards: TownYards::default(),
+            car_parks: TownCarParks::default(),
             street_side: TownStreetSide::default(),
             ground: TownGround::default(),
             turn: 2.0,
@@ -523,9 +550,10 @@ impl TownGen {
                 g.streets = TownStreets { layout: TownLayout::Linear, branches: 0.4, lanes: 1.0, dead_ends: 1.0, length: 80.0, ..g.streets };
                 g.services = TownServices { farms: 1, ..Default::default() };
                 g.street_side.bus_stops = 0;
+                g.car_parks = TownCarParks { share: 0.3, bays: [2, 5], ..g.car_parks };
                 g.yards.sheds = 0.9;
             }
-            TownSize::Village => {}
+            TownSize::Village => g.car_parks = TownCarParks { share: 0.6, bays: [3, 8], ..g.car_parks },
             TownSize::SmallTown => {
                 g.radius = 330.0;
                 g.streets = TownStreets { block: 95.0, length: 260.0, curves: 0.35, branches: 0.85, lanes: 0.3, dead_ends: 0.4, square: 34.0, ..g.streets };
@@ -535,6 +563,7 @@ impl TownGen {
             }
             TownSize::City => {
                 g.radius = 480.0;
+                g.car_parks = TownCarParks { share: 0.85, bays: [4, 18], ..g.car_parks };
                 g.streets = TownStreets { layout: TownLayout::Grid, block: 105.0, length: 700.0, curves: 0.15, branches: 0.95, lanes: 0.1, dead_ends: 0.2, square: 48.0, ..g.streets };
                 g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.02, 0.85, 0.1), zone([2.0, 7.0], [4.0, 22.0], 0.05, 0.25, 0.35), zone([3.0, 9.0], [6.0, 32.0], 0.1, 0.0, 0.1)];
                 g.services = TownServices { shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 1, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, farms: 0 };

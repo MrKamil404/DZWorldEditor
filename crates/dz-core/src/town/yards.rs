@@ -1,6 +1,7 @@
 //! What stands in the yards, and the fences round them.
 use super::data::path;
 use super::plots::{Builder, Plot};
+use super::services::CARS;
 use super::streets::length;
 use super::TownRole;
 use crate::footprint::{Footprint, Point};
@@ -14,7 +15,6 @@ const SHEDS: [&str; 10] = ["shed_w1", "shed_w2", "shed_w3", "shed_w4", "shed_w5"
 const FRUIT: [&str; 6] = ["t_malusdomestica_2s", "t_malusdomestica_3s", "t_pyruscommunis_2s", "t_pyruscommunis_3s", "t_prunusdomestica_2s", "t_malusdomestica_1s"];
 const SHADE: [&str; 5] = ["t_fagussylvatica_2s", "t_fraxinusexcelsior_2s", "t_betulapendula_2s", "t_quercusrobur_2s", "t_juglansregia_2s"];
 const BUSHES: [&str; 4] = ["b_prunusspinosa_1s", "b_corylusavellana_1f", "b_sambucusnigra_1s", "b_rosacanina_2s"];
-const CARS: [&str; 9] = ["wreck_sed01_aban1_white", "wreck_sed01_aban1_wine", "wreck_sed01_aban2_black", "wreck_sed02_aban1_red", "wreck_sed02_aban2_grey", "wreck_hb01_aban1_blue", "wreck_hb01_aban2_green", "wreck_hb02_aban1_red", "wreck_hb02_aban2_blue"];
 
 /// A yard seen from its house: x to the right of someone looking out of the back, y towards the
 /// back of the plot, both from the middle of the house.
@@ -23,11 +23,11 @@ pub(super) struct Yard {
     right: Point,
     back: Point,
     /// Half the width and half the depth of the house.
-    house: [f32; 2],
+    pub house: [f32; 2],
     /// How far the plot reaches: left, right, front, back.
-    x: [f32; 2],
-    y: [f32; 2],
-    outline: Vec<Point>,
+    pub x: [f32; 2],
+    pub y: [f32; 2],
+    pub outline: Vec<Point>,
     /// Its borders beside and behind the house, each with the direction into the yard; the one
     /// at the back is marked.
     borders: Vec<([Point; 2], Point, bool)>,
@@ -37,7 +37,7 @@ pub(super) struct Yard {
 
 /// Where along the borders of a yard a thing goes.
 #[derive(Clone, Copy)]
-enum Spot {
+pub(super) enum Spot {
     /// In a corner.
     Corner,
     Back,
@@ -47,15 +47,15 @@ enum Spot {
 }
 
 impl Yard {
-    fn at(&self, x: f32, y: f32) -> Point {
+    pub fn at(&self, x: f32, y: f32) -> Point {
         [self.centre[0] + self.right[0] * x + self.back[0] * y, self.centre[1] + self.right[1] * x + self.back[1] * y]
     }
     /// Where the back of the plot is, as an angle from north.
-    fn away(&self) -> f32 {
+    pub fn away(&self) -> f32 {
         self.back[0].atan2(self.back[1])
     }
     /// A point of the map as x and y of the yard.
-    fn local(&self, p: Point) -> Point {
+    pub fn local(&self, p: Point) -> Point {
         let (dx, dz) = (p[0] - self.centre[0], p[1] - self.centre[1]);
         [dx * self.right[0] + dz * self.right[1], dx * self.back[0] + dz * self.back[1]]
     }
@@ -104,7 +104,7 @@ impl Builder<'_> {
 
     /// Stands a thing in a yard with its front towards `towards`, unless something is there.
     #[allow(clippy::too_many_arguments)]
-    fn set(&mut self, name: &str, yard: &Yard, at: Point, towards: f32, turn: f32, room: f32, rng: &mut StdRng) -> bool {
+    pub fn set(&mut self, name: &str, yard: &Yard, at: Point, towards: f32, turn: f32, room: f32, rng: &mut StdRng) -> bool {
         let Some(m) = self.model(path(name)) else { return false };
         let side = self.front_of(&m, super::TownFront::Auto, rng);
         let (o, f) = self.pose(&m, side, at, towards, turn);
@@ -132,7 +132,7 @@ impl Builder<'_> {
 
     /// Against a wall of the house: 0 the front, 1 the right, 2 the back, 3 the left. Gives
     /// where it stands.
-    fn by_wall(&mut self, name: &str, yard: &Yard, walls: &[usize], off: f32, room: f32, rng: &mut StdRng) -> Option<Point> {
+    pub fn by_wall(&mut self, name: &str, yard: &Yard, walls: &[usize], off: f32, room: f32, rng: &mut StdRng) -> Option<Point> {
         let m = self.model(path(name))?;
         for _ in 0..8 {
             let wall = *walls.choose(rng).unwrap();
@@ -156,7 +156,7 @@ impl Builder<'_> {
 
     /// With its back to the fence and square to it, as nearly everything in the yards of the
     /// game's maps stands. Gives where it stands.
-    fn by_fence(&mut self, name: &str, yard: &Yard, spot: Spot, off: f32, room: f32, rng: &mut StdRng) -> Option<Point> {
+    pub fn by_fence(&mut self, name: &str, yard: &Yard, spot: Spot, off: f32, room: f32, rng: &mut StdRng) -> Option<Point> {
         let m = self.model(path(name))?;
         for _ in 0..18 {
             let side = self.front_of(&m, super::TownFront::Auto, rng);
@@ -199,10 +199,22 @@ impl Builder<'_> {
                 TownRole::Flats => self.flats_yard(&yard, rng),
                 TownRole::Church | TownRole::School => self.green_yard(&yard, rng),
                 TownRole::Farm => {}
-                _ => self.front_yard(&yard, rng),
+                _ => self.front_yard(role, &yard, rng),
             }
+            self.service_things(role, &yard, rng);
         }
         self.plots = plots;
+        // Kiosks and garages have no plot of their own.
+        for k in 0..self.placed.len() {
+            let role = self.placed[k].role;
+            if !matches!(role, TownRole::Kiosk | TownRole::Garage) {
+                continue;
+            }
+            if let Some(plot) = self.small_plot(k) {
+                let yard = self.yard(&plot);
+                self.service_things(role, &yard, rng);
+            }
+        }
         self.fill_square(rng);
     }
 
@@ -326,10 +338,8 @@ impl Builder<'_> {
         }
         if let Some(x) = yard.drive.filter(|_| rng.gen::<f32>() < want.wrecks * full) {
             // Left standing in the drive.
-            let free = std::mem::take(&mut self.free);
             let nose = if rng.gen_bool(0.5) { 0.0 } else { PI };
-            self.set(CARS.choose(rng).unwrap(), yard, yard.at(x, -hy + rng.gen_range(1.0..5.0)), away + nose, rng.gen_range(-3.0..3.0), 0.3, rng);
-            self.free = free;
+            self.car(CARS.choose(rng).unwrap(), yard.at(x, -hy + rng.gen_range(1.0..5.0)), away + nose, rng.gen_range(-3.0..3.0), Some(&yard.outline));
         }
         if has(want.trees, rng) {
             self.orchard(yard, ground, rng);
@@ -421,7 +431,7 @@ impl Builder<'_> {
         }
         if rng.gen::<f32>() < self.g.yards.wrecks * 2.0 {
             let p = yard.at(-x, -hy - 1.0);
-            self.set(CARS.choose(rng).unwrap(), yard, p, away + FRAC_PI_2, rng.gen_range(-5.0..5.0), 0.4, rng);
+            self.car(CARS.choose(rng).unwrap(), p, away, rng.gen_range(-5.0..5.0), Some(&yard.outline));
         }
     }
 
@@ -446,7 +456,7 @@ impl Builder<'_> {
     }
 
     /// In front of shops, pubs and offices.
-    fn front_yard(&mut self, yard: &Yard, rng: &mut StdRng) {
+    fn front_yard(&mut self, role: TownRole, yard: &Yard, rng: &mut StdRng) {
         let away = yard.away();
         let share = self.g.street_side.benches;
         let hy = yard.house[1];
@@ -463,10 +473,8 @@ impl Builder<'_> {
             self.by_wall("garbage_container", yard, &[1, 2, 3], 0.5, 0.2, rng);
         }
         if rng.gen::<f32>() < self.g.yards.wrecks * 2.0 {
-            let free = std::mem::take(&mut self.free);
             let x = yard.drive.unwrap_or(yard.x[1]);
-            self.set(CARS.choose(rng).unwrap(), yard, yard.at(x, -hy * 0.4), away, rng.gen_range(-5.0..5.0), 0.3, rng);
-            self.free = free;
+            self.car(Self::car_for(role, rng), yard.at(x, -hy * 0.4), away, rng.gen_range(-5.0..5.0), Some(&yard.outline));
         }
         for _ in 0..rng.gen_range(0..=2) {
             let p = yard.at(rng.gen_range(yard.x[0]..yard.x[1]), rng.gen_range(hy..yard.y[1].max(hy + 0.1)));
