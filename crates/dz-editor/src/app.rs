@@ -204,7 +204,7 @@ pub struct SculptSettings {
     pub deposit: f32,
     /// Degrees of slope the thermal erosion brush leaves alone.
     pub talus: f32,
-    /// Experimental terrain grid resize controls.
+    /// Terrain grid resize controls.
     pub resize_size: u32,
     pub resize_smooth: bool,
     pub resize_confirm: bool,

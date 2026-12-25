@@ -73,8 +73,7 @@ Your own stamps are grey pictures (white high, black low) added with **Add pictu
 of the map kept with **Keep the terrain of the selected polygon**, with a search box to filter them.
 They are kept in `%LOCALAPPDATA%\DZWorldEditor\stamps`.
 
-**Terrain resolution (experimental)**: when *Show experimental features* is turned on in Settings,
-the bottom of the Sculpt tab lets you resample the heightmap grid (`512`, `1024`, `2048` or `4096`)
+**Terrain resolution**: the bottom of the Sculpt tab lets you resample the heightmap grid (`512`, `1024`, `2048` or `4096`)
 with bicubic or linear interpolation while keeping the exact same map size in metres. Terrain holes
 are remapped to the same world positions and all non-destructive terrain modifiers are re-applied.
 Resizing clears undo history, so make a backup first.
