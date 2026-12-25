@@ -1552,6 +1552,12 @@ pub fn cap_tail(db: &crate::model_info::ModelDb, catalog: &[dayz_road_tool::road
     catalog.iter().find(|c| c.family == family && c.category == 6 && c.path.to_ascii_lowercase().contains("konec")).and_then(|cap| cap_layout(db, catalog, &cap.path, prefix)).map_or(0.0, |(l, _)| l.tail)
 }
 
+/// How long the stretch at the far end of the end piece of road type `family` is where the road is
+/// not at its full width: its ragged tips and the bare stretch beyond them.
+pub fn cap_fade(db: &crate::model_info::ModelDb, catalog: &[dayz_road_tool::roads::CatalogPart], family: &str, prefix: &str) -> f64 {
+    catalog.iter().find(|c| c.family == family && c.category == 6 && c.path.to_ascii_lowercase().contains("konec")).and_then(|cap| cap_layout(db, catalog, &cap.path, prefix)).map_or(0.0, |(l, _)| l.fade)
+}
+
 /// Position and yaw of a piece of a road laid by the editor as an object. End pieces are set
 /// by how their own road lies along them, `cap(model)` giving that and the span of their ports
 /// (see [`cap_shift`]).
@@ -2851,26 +2857,31 @@ pub fn power_objects(w: &mut World, db: &crate::model_info::ModelDb, assets: &As
         for (n, (ja, jb)) in from.iter().zip(&to).enumerate() {
             let wire = if n == 0 { main } else { plain };
             let (a, b) = (joint(&pair[0], ja), joint(&pair[1], jb));
-            let path = path_of(&wire.name)?;
-            let info = db.get(&path);
-            let flat = ((b[0] - a[0]).powi(2) + (b[2] - a[2]).powi(2)).sqrt().max(0.1);
-            let span = (flat * flat + (b[1] - a[1]).powi(2)).sqrt();
-            let scale = span / wire.length.max(1.0);
-            let along_x = info.known && info.max[0] - info.min[0] > info.max[2] - info.min[2];
-            let tilt = ((b[1] - a[1]) / flat).atan().to_degrees();
-            let h = heading([a[0], a[2]], [b[0], b[2]]);
-            let (yaw, pitch, roll) = if along_x { (h + 90.0, 0.0, -tilt) } else { (h, -tilt, 0.0) };
-            // The wire model may have its origin anywhere along its length.
-            let (cx, cz) = if info.known { ((info.min[0] + info.max[0]) * 0.5, (info.min[2] + info.max[2]) * 0.5) } else { (0.0, 0.0) };
-            let shift = if along_x { -cx } else { cz } * scale;
-            let (ux, uz) = ((b[0] - a[0]) / flat, (b[2] - a[2]) / flat);
-            let (x, z) = ((a[0] + b[0]) * 0.5 - ux * shift, (a[2] + b[2]) * 0.5 - uz * shift);
-            let elevation = (a[1] + b[1]) * 0.5 + wire.height - w.height.sample(x, z);
-            let model = w.objects.intern(&path);
-            out.push(Obj { x, z, elevation, yaw, pitch, roll, scale, model, flags: 0 });
+            out.push(wire_between(w, db, &path_of(&wire.name)?, wire.length, wire.height, a, b));
         }
     }
     Ok(out)
+}
+
+/// The wire model `path`, `length` metres long and `height` over its fastenings, strung from `a`
+/// to `b` (x, height, z).
+pub fn wire_between(w: &mut World, db: &crate::model_info::ModelDb, path: &str, length: f32, height: f32, a: [f32; 3], b: [f32; 3]) -> Obj {
+    let info = db.get(path);
+    let flat = ((b[0] - a[0]).powi(2) + (b[2] - a[2]).powi(2)).sqrt().max(0.1);
+    let span = (flat * flat + (b[1] - a[1]).powi(2)).sqrt();
+    let scale = span / length.max(1.0);
+    let along_x = info.known && info.max[0] - info.min[0] > info.max[2] - info.min[2];
+    let tilt = ((b[1] - a[1]) / flat).atan().to_degrees();
+    let h = (b[0] - a[0]).atan2(b[2] - a[2]).to_degrees();
+    let (yaw, pitch, roll) = if along_x { (h + 90.0, 0.0, -tilt) } else { (h, -tilt, 0.0) };
+    // The wire model may have its origin anywhere along its length.
+    let (cx, cz) = if info.known { ((info.min[0] + info.max[0]) * 0.5, (info.min[2] + info.max[2]) * 0.5) } else { (0.0, 0.0) };
+    let shift = if along_x { -cx } else { cz } * scale;
+    let (ux, uz) = ((b[0] - a[0]) / flat, (b[2] - a[2]) / flat);
+    let (x, z) = ((a[0] + b[0]) * 0.5 - ux * shift, (a[2] + b[2]) * 0.5 - uz * shift);
+    let elevation = (a[1] + b[1]) * 0.5 + height - w.height.sample(x, z);
+    let model = w.objects.intern(path);
+    Obj { x, z, elevation, yaw, pitch, roll, scale, model, flags: 0 }
 }
 
 /// A river bed along a line: it only ever runs downhill, `depth` under the bank.

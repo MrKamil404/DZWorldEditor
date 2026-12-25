@@ -11,13 +11,19 @@ const HOUSE: &str = r"test\house.p3d";
 const ROW: &str = r"test\row.p3d";
 const SHOP: &str = r"test\shop.p3d";
 const FENCE: &str = r"test\fence.p3d";
+const WICKET: &str = r"test\wicket.p3d";
+const GATE: &str = r"test\gate.p3d";
+const PAVEMENT: &str = r"dz\structures\roads\sidewalks\sidewalk3_narrow_4m.p3d";
+const CORNER: &str = r"dz\structures\roads\sidewalks\sidewalk3_narrow_corner.p3d";
 const TREE: &str = r"dz\plants\tree\t_betulapendula_2s.p3d";
 
 /// A work drive with box models: a house with its middle off its origin, a terraced house, a
 /// shop, a fence and a tree.
 fn drive() -> (tempfile::TempDir, ModelDb) {
     let d = tempfile::tempdir().unwrap();
-    for (path, [x0, x1], [z0, z1], h) in [(HOUSE, [-3.0, 7.0], [-4.0, 5.0], 6.0f32), (ROW, [-6.0, 6.0], [-8.0, 8.0], 9.0), (SHOP, [-8.0, 8.0], [-6.0, 6.0], 5.0), (FENCE, [-1.5, 1.5], [-0.1, 0.1], 1.5), (TREE, [-2.0, 2.0], [-2.0, 2.0], 9.0)] {
+    for (path, [x0, x1], [z0, z1], h) in [(HOUSE, [-3.0, 7.0], [-4.0, 5.0], 6.0f32), (ROW, [-6.0, 6.0], [-8.0, 8.0], 9.0), (SHOP, [-8.0, 8.0], [-6.0, 6.0], 5.0), (FENCE, [-1.5, 1.5], [-0.1, 0.1], 1.5), (TREE, [-2.0, 2.0], [-2.0, 2.0], 9.0),
+        (WICKET, [-0.6, 0.6], [-0.1, 0.1], 1.5), (GATE, [-2.4, 2.4], [-0.1, 0.1], 1.8), (PAVEMENT, [-3.0, 3.0], [-0.53, 2.05], 0.2), (CORNER, [-2.08, 1.48], [-0.51, 3.02], 0.2),
+        (data::WIRE, [-0.03, 0.03], [-25.0, 25.0], 0.4), (data::path("power_pole_wood1"), [-0.12, 0.12], [-0.24, 0.26], 8.0)] {
         let file = d.path().join(path.replace('\\', "/"));
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         let corners: Vec<[f32; 3]> = (0..8).map(|k| [if k & 1 == 0 { x0 } else { x1 }, if k & 2 == 0 { 0.0 } else { h }, if k & 4 == 0 { z0 } else { z1 }]).collect();
@@ -52,12 +58,20 @@ fn land(hills: f32) -> World {
     w
 }
 
+fn with_layers() -> World {
+    let mut w = land(0.0);
+    for name in ["cp_grass", "cp_dirt", "cp_conifer_moss1"] {
+        w.layers.push(crate::world::SurfaceLayer { name: name.into(), texture: format!("{name}_ca.paa"), material: format!("{name}.rvmat"), color: [90; 3] });
+    }
+    w
+}
+
 fn settings(size: TownSize) -> TownGen {
     let b = |model: &str, role| TownBuilding { model: model.into(), role, front: TownFront::South, ..Default::default() };
     let mut g = TownGen::preset(TownRegion::Chernarus, size);
     (g.streets.main_road, g.streets.side_road, g.streets.lane_road) = ("asf2".into(), "asf3".into(), "mud".into());
     g.buildings = vec![b(HOUSE, TownRole::Home), b(ROW, TownRole::Terrace), b(SHOP, TownRole::Shop)];
-    g.plots.fences = vec![TownFence { model: FENCE.into(), weight: 1.0, street: true, gate: String::new() }];
+    g.plots.fences = vec![TownFence { model: FENCE.into(), weight: 1.0, street: true, ..Default::default() }];
     g.radius = g.radius.min(300.0);
     g
 }
@@ -154,6 +168,144 @@ fn fences_leave_the_street_free() {
     let houses = named(&w, &town, &db, HOUSE);
     let through = fences.iter().filter(|(_, f)| houses.iter().any(|(_, h)| h.gap(f) < -0.6)).count();
     assert!(through * 50 < fences.len(), "{through} of {} pieces run into houses", fences.len());
+}
+
+#[test]
+fn gates_stand_in_openings_of_the_fence() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::Village);
+    (g.plots.fenced, g.plots.front_fence) = (1.0, 1.0);
+    g.plots.fences = vec![TownFence { model: FENCE.into(), weight: 1.0, street: true, gate: WICKET.into(), wide_gate: GATE.into() }];
+    let (w, town) = make(&land(3.0), &db, &g);
+    let fences = named(&w, &town, &db, FENCE);
+    let (wickets, gates) = (named(&w, &town, &db, WICKET), named(&w, &town, &db, GATE));
+    assert!(wickets.len() > 8 && gates.len() > 8, "{} wickets, {} gates", wickets.len(), gates.len());
+    for (_, gate) in wickets.iter().chain(&gates) {
+        // Nothing stands in the way through, half a metre before it or behind it.
+        let way = Footprint { half: [gate.half[0] - 0.3, 0.5], ..*gate };
+        assert!(!fences.iter().any(|(_, f)| f.gap(&way) < 0.0), "a fence runs behind the gate at {:?}", gate.centre);
+    }
+}
+
+#[test]
+fn pavements_line_paved_streets_only() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::Village);
+    g.street_side.pavements = [true; 3];
+    g.streets.lanes = 0.5;
+    let (w, town) = make(&land(3.0), &db, &g);
+    let pieces = named(&w, &town, &db, PAVEMENT);
+    assert!(pieces.len() > 80, "{} pieces", pieces.len());
+    assert!(!named(&w, &town, &db, CORNER).is_empty(), "no corner where two pavements meet");
+    let houses = named(&w, &town, &db, HOUSE);
+    for (o, f) in &pieces {
+        // The kerb lies on the road's edge and nothing of the flat part on another road.
+        let near = town.roads.iter().map(|r| (streets::nearest(&r.road.centerline, [o.x, o.z]).0 - r.width * 0.5, &r.family)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+        assert!(near.0 > -0.2 && near.0 < 2.5, "{} m from the edge of {}", near.0, near.1);
+        assert!(houses.iter().all(|(_, h)| h.gap(f) > -0.7), "a house stands on the pavement at {:?}", f.centre);
+        let edge = town.roads.iter().filter(|r| r.family != "mud").map(|r| streets::nearest(&r.road.centerline, [o.x, o.z]).0 - r.width * 0.5).fold(f32::MAX, f32::min);
+        assert!(edge < 2.5, "a pavement along a dirt road");
+    }
+    g.street_side.pavements = [false; 3];
+    let (w, town) = make(&land(3.0), &db, &g);
+    assert!(named(&w, &town, &db, PAVEMENT).is_empty());
+}
+
+#[test]
+fn buildings_stand_along_the_roads_chosen_for_them() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::SmallTown);
+    g.turn = 0.0;
+    g.streets.lanes = 0.6;
+    for z in &mut g.zones { z.terraces = 0.8; }
+    g.buildings[1].roads = [true, true, false];
+    let (w, town) = make(&land(0.0), &db, &g);
+    let rows = named(&w, &town, &db, ROW);
+    assert!(rows.len() > 6 && town.roads.iter().any(|r| r.family == "mud"));
+    for (o, f) in &rows {
+        // The row faces along yaw + 180; that way lies its street.
+        let (s, c) = (o.yaw + 180.0).to_radians().sin_cos();
+        let front = [f.centre[0] + s * (f.half[1] + 4.0), f.centre[1] + c * (f.half[1] + 4.0)];
+        let road = town.roads.iter().min_by(|a, b| streets::nearest(&a.road.centerline, front).0.total_cmp(&streets::nearest(&b.road.centerline, front).0)).unwrap();
+        assert_ne!(road.family, "mud", "a terraced house looks at a dirt road at {:?}", f.centre);
+    }
+}
+
+#[test]
+fn skipped_surfaces_keep_their_trees_and_get_no_houses() {
+    let (_d, db) = drive();
+    let mut w = with_layers();
+    // A wood in the east.
+    let wood = w.layer_index("cp_conifer_moss1").unwrap() as u8;
+    w.mask = crate::terrain::MaskMap::new(512, 512, 0);
+    for (k, v) in w.mask.data.iter_mut().enumerate() { if k % 512 > 280 { *v = wood; } }
+    let tree = w.objects.intern(TREE);
+    for k in 0..3000 {
+        w.objects.insert(Obj { x: 300.0 + (k * 37 % 420) as f32, z: 300.0 + (k * 91 % 431) as f32, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: tree, flags: 0 });
+    }
+    let g = settings(TownSize::Village);
+    let count = |g: &TownGen| {
+        let (copy, town) = make(&w, &db, g);
+        let gone = town.cleared.plants(&copy, &Default::default());
+        let east = |x: f32| x > 562.0;
+        let paint: Vec<(u8, &[Vec<Point>])> = town.paint.iter().map(|p| (p.layer, p.polygons.as_slice())).collect();
+        let mut tiles = crate::landscape::polygon_tiles(&copy, &paint);
+        KeptSurfaces::of(&copy, g).unpaint(&copy, &mut tiles);
+        let over = tiles.iter().flat_map(|(k, t)| t.iter().enumerate().map(move |(i, v)| (k.0 as usize * crate::maskmod::TILE + i % crate::maskmod::TILE, *v))).filter(|(x, v)| *x > 280 && *v != crate::maskmod::NONE).count();
+        (gone.iter().filter(|i| east(copy.objects.get(**i).unwrap().x)).count(), named(&copy, &town, &db, HOUSE).iter().filter(|(_, f)| east(f.centre[0])).count(), over)
+    };
+    let (gone, houses, over) = count(&g);
+    assert!(gone > 20 && houses > 3 && over > 100, "{gone} {houses} {over}");
+    assert!(is_forest_floor("cp_conifer_moss1") && !is_forest_floor("cp_grass"));
+    let mut kept = g.clone();
+    kept.ground.skip = vec!["cp_conifer_moss1".into()];
+    assert_eq!(count(&kept), (0, 0, 0));
+}
+
+#[test]
+fn the_surface_under_a_street_is_as_wide_as_the_street() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::Village);
+    // Farms and garages lie on the same surface as the roadside.
+    g.buildings.retain(|b| !matches!(b.role, TownRole::Farm | TownRole::Garage | TownRole::FireStation));
+    g.streets.square = 0.0;
+    g.street_side.pavements = [false; 3];
+    (g.ground.yard, g.ground.roadside, g.ground.middle) = ("cp_grass".into(), "cp_dirt".into(), "cp_dirt".into());
+    let widest = |g: &TownGen| {
+        let (w, town) = make(&with_layers(), &db, g);
+        let dirt = w.layer_index("cp_dirt").unwrap() as u8;
+        let points: Vec<Point> = town.paint.iter().filter(|p| p.layer == dirt).flat_map(|p| p.polygons.iter().flatten().copied()).collect();
+        assert!(points.len() > 40);
+        points.iter().map(|p| town.roads.iter().map(|r| streets::nearest(&r.road.centerline, *p).0 - r.width * 0.5).fold(f32::MAX, f32::min)).fold(f32::MIN, f32::max)
+    };
+    let plain = widest(&g);
+    assert!(plain < 0.4, "{plain} m past the road");
+    g.ground.past_road = 4.0;
+    let wide = widest(&g);
+    assert!((wide - plain - 4.0).abs() < 0.4, "{wide} m past the road");
+}
+
+#[test]
+fn wires_hang_from_pole_to_pole() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::Village);
+    g.street_side.pole_lamp = String::new();
+    let (w, town) = make(&land(4.0), &db, &g);
+    let poles = named(&w, &town, &db, data::path("power_pole_wood1"));
+    let wires = named(&w, &town, &db, data::WIRE);
+    assert!(poles.len() > 10 && wires.len() > poles.len(), "{} poles, {} wires", poles.len(), wires.len());
+    for (o, _) in &wires {
+        for end in [25.0f32, -25.0] {
+            let (s, c) = o.yaw.to_radians().sin_cos();
+            let flat = end * o.scale * o.pitch.to_radians().cos();
+            let p = [o.x + s * flat, o.z + c * flat];
+            let near = poles.iter().map(|(q, _)| (q.x - p[0]).hypot(q.z - p[1])).fold(f32::MAX, f32::min);
+            assert!(near < 0.3, "a wire ends {near} m from the nearest pole");
+        }
+    }
+    g.street_side.wires = false;
+    let (w, town) = make(&land(4.0), &db, &g);
+    assert!(named(&w, &town, &db, data::WIRE).is_empty());
 }
 
 #[test]

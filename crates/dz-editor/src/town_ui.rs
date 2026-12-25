@@ -63,6 +63,7 @@ pub(super) fn run(app: &mut App, id: u64) {
         job.stage("Painting the yards");
         let paint: Vec<(u8, &[Vec<[f32; 2]>])> = made.paint.iter().map(|p| (p.layer, p.polygons.as_slice())).collect();
         let mut tiles = dz_core::landscape::polygon_tiles(&copy, &paint);
+        town::KeptSurfaces::of(&copy, &g).unpaint(&copy, &mut tiles);
         let dropped = dz_core::maskmod::keep_tile_limit(&copy, &mut tiles);
         made.paint.clear();
         let (homes, others, streets) = (made.homes, made.others, made.roads.len());
@@ -120,7 +121,11 @@ fn road_type(ui: &mut egui::Ui, label: String, value: &mut String, families: &[S
 }
 
 fn zone_names() -> [String; 3] {
-    [t("Middle"), t("Round it"), t("Edge")]
+    [t("In the middle"), t("Round it"), t("Edge")]
+}
+
+fn road_names() -> [String; 3] {
+    [t("Main streets"), t("Side streets"), t("Lanes and dirt roads")]
 }
 
 pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
@@ -187,6 +192,15 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
     });
     group(ui, "town_side", t("Along the streets"), false, |ui| {
         let s = &mut g.street_side;
+        ui.label(t("Pavements")).on_hover_text(t("Along main and side streets with a hard surface. Lanes and dirt roads have none."));
+        ui.horizontal_wrapped(|ui| {
+            for (name, on) in zone_names().into_iter().zip(&mut s.pavements) { ui.toggle_value(on, name); }
+        });
+        if s.pavements.contains(&true) {
+            model_field(ui, t("Wide pavement"), &mut s.pavement, cx);
+            model_field(ui, t("Narrow pavement"), &mut s.pavement_narrow, cx);
+            ui.weak(t("Wide ones line the middle of towns and cities, narrow ones the rest."));
+        }
         let spacing = |ui: &mut egui::Ui, label: String, v: &mut f32, usual: f32| {
             let mut on = *v > 0.0;
             if ui.checkbox(&mut on, label).changed() { *v = if on { usual } else { 0.0 }; }
@@ -196,6 +210,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         if spacing(ui, t("Power poles"), &mut s.pole_spacing, 30.0) {
             model_field(ui, t("Pole"), &mut s.pole, cx);
             model_field(ui, t("Every third pole"), &mut s.pole_lamp, cx);
+            ui.checkbox(&mut s.wires, t("Wires between poles")).on_hover_text(t("Strung between the wooden poles of the game. Other models get none."));
         }
         if spacing(ui, t("Street lamps in the middle"), &mut s.lamp_spacing, 30.0) { model_field(ui, t("Lamp"), &mut s.lamp, cx); }
         spacing(ui, t("Trees in the pavement"), &mut s.tree_spacing, 15.0);
@@ -209,11 +224,36 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         number(ui, t("Max slope"), &mut s.max_slope, 2.0..=45.0);
         ui.checkbox(&mut s.flatten, t("Level the ground under buildings"));
         ui.checkbox(&mut s.clear, t("Clear trees and bushes")).on_hover_text(t("Takes away the plants in the way of streets, buildings and yards. They come back when the place is deleted."));
+        skipped(ui, &mut s.skip, cx);
         ui.checkbox(&mut s.paint, t("Paint surfaces"));
         if s.paint {
             layer_pick(ui, "town_yard", t("Yards"), &mut s.yard, &cx.layers, &cx.layer_pics);
             layer_pick(ui, "town_roadside", t("Roadside"), &mut s.roadside, &cx.layers, &cx.layer_pics);
-            layer_pick(ui, "town_middle", t("Middle"), &mut s.middle, &cx.layers, &cx.layer_pics);
+            layer_pick(ui, "town_middle", t("In the middle"), &mut s.middle, &cx.layers, &cx.layer_pics);
+            row(ui, &t("Past the road's edge m"), |ui| { ui.add(crate::theme::ValueField::new(&mut s.past_road, -5.0..=15.0)).on_hover_text(t("How far the surface under a street reaches past its edge on each side. 0 is as wide as the street with its pavements, below 0 is narrower.")); });
+        }
+    });
+}
+
+/// The surfaces the place leaves alone.
+fn skipped(ui: &mut egui::Ui, list: &mut Vec<String>, cx: &KindContext) {
+    ui.label(t("Skipped surfaces")).on_hover_text(t("Nothing is built or painted on these surfaces, and their trees stay."));
+    let mut remove = None;
+    for (i, name) in list.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - 30.0).max(60.0);
+            crate::theme::surface_pick(ui, ("town_skip", i), name, None, &cx.layers, &cx.layer_pics, |_, n| n.to_string(), w);
+            if ui.small_button(crate::icons::TRASH).on_hover_text(t("Delete")).clicked() { remove = Some(i); }
+        });
+    }
+    if let Some(i) = remove { list.remove(i); }
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(format!("+ {}", t("Add a surface"))).clicked() {
+            if let Some(n) = cx.layers.iter().find(|n| !list.contains(n)) { list.push(n.clone()); }
+        }
+        let woods: Vec<&String> = cx.layers.iter().filter(|n| town::is_forest_floor(n) && !list.contains(n)).collect();
+        if !woods.is_empty() && ui.button(format!("+ {}", t("Forest floors"))).on_hover_text(t("Adds the surfaces of this map that are named like the ground of a forest, so the woods that are there stay.")).clicked() {
+            list.extend(woods.into_iter().cloned().collect::<Vec<_>>());
         }
     });
 }
@@ -262,7 +302,10 @@ fn buildings(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
                             if ui.small_button("✖").on_hover_text(t("Delete")).clicked() { remove = Some(i); }
                         });
                         ui.horizontal_wrapped(|ui| {
-                            for (name, on) in zone_names().into_iter().zip(&mut b.zones) { ui.toggle_value(on, name); }
+                            for (name, on) in road_names().into_iter().zip(&mut b.roads) { ui.toggle_value(on, name).on_hover_text(t("Along which roads it may stand.")); }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            for (name, on) in zone_names().into_iter().zip(&mut b.zones) { ui.toggle_value(on, name).on_hover_text(t("In which part of the place it may stand.")); }
                             ui.label(t("Front"));
                             egui::ComboBox::from_id_salt("front").width(84.0).selected_text(t(b.front.name())).show_ui(ui, |ui| {
                                 for f in TownFront::ALL { ui.selectable_value(&mut b.front, f, t(f.name())); }
@@ -276,7 +319,7 @@ fn buildings(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             added.extend(crate::theme::add_models_box(ui).iter().map(|m| m.to_string()));
             if ui.button(format!("+ {}", t("Add selected model"))).clicked() { added.extend(cx.model.clone()); }
             for model in added {
-                if !g.buildings.iter().any(|b| b.role == role && b.model.eq_ignore_ascii_case(&model)) { g.buildings.push(TownBuilding { model, role, ..Default::default() }); }
+                if !g.buildings.iter().any(|b| b.role == role && b.model.eq_ignore_ascii_case(&model)) { g.buildings.push(TownBuilding { model, role, roads: role.usual_roads(), ..Default::default() }); }
             }
         });
     }
@@ -289,7 +332,8 @@ fn fences(ui: &mut egui::Ui, list: &mut Vec<TownFence>, cx: &KindContext) {
         ui.push_id(i, |ui| {
             egui::Frame::group(ui.style()).show(ui, |ui| {
                 model_field(ui, t("Fence"), &mut f.model, cx);
-                model_field(ui, t("Gate"), &mut f.gate, cx);
+                model_field(ui, t("Wicket"), &mut f.gate, cx);
+                model_field(ui, t("Gate for cars"), &mut f.wide_gate, cx);
                 ui.horizontal(|ui| {
                     ui.add(egui::DragValue::new(&mut f.weight).speed(0.05).range(0.0..=100.0)).on_hover_text(t("Weight"));
                     ui.checkbox(&mut f.street, t("Also by the road"));
@@ -299,5 +343,5 @@ fn fences(ui: &mut egui::Ui, list: &mut Vec<TownFence>, cx: &KindContext) {
         });
     }
     if let Some(i) = remove { list.remove(i); }
-    if ui.button(format!("+ {}", t("Add a fence"))).clicked() { list.push(TownFence { model: cx.model.clone().unwrap_or_default(), weight: 1.0, street: true, gate: String::new() }); }
+    if ui.button(format!("+ {}", t("Add a fence"))).clicked() { list.push(TownFence { model: cx.model.clone().unwrap_or_default(), weight: 1.0, street: true, ..Default::default() }); }
 }

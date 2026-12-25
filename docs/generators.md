@@ -248,16 +248,29 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
 * **Buildings** are listed by what they are for. Choose where each may stand and how often it
   comes. **Front** is the side that looks at the road. *Automatic* takes the side the game's maps
   turn to the road; for your own models it takes the side with the most doors. If a model of yours
-  stands with its back to the road, choose its front here.
+  stands with its back to the road, choose its front here. **Main streets**, **Side streets** and
+  **Lanes and dirt roads** say along which roads a building may stand: terraced houses, blocks of
+  flats and most services keep away from lanes and dirt roads unless you allow it.
 * **Shops, services and farms** sets how many shops, pubs, churches, schools, police stations and
   so on the place has. The most important ones stand by the square and the main street. Farms stand
   on the edge.
 * **Plots and fences**, **In the yards** and **Along the streets** set the rest: how many plots are
-  fenced and with what, gates, sheds, outdoor toilets, greenhouses, fruit trees, firewood, power
-  poles, street lamps, bus stops, water pumps and road signs.
+  fenced and with what, sheds, outdoor toilets, greenhouses, fruit trees, firewood, power poles,
+  street lamps, bus stops, water pumps and road signs.
+  * Each fence has a **Wicket** and a **Gate for cars**. The wicket stands near the path to the
+    door and the gate where the drive is, both only where whole fence pieces fit beside them.
+  * **Pavements** line main and side streets with a hard surface, in the parts of the place you
+    choose. They turn the corners at crossings and stop at lanes and dirt roads. Trees in the
+    pavement grow out of a grate.
+  * **Wires between poles** hang the wires on the wooden poles of the game.
 * **Ground**: no building stands on ground steeper than **Max slope**, in water or on another
   building. The ground under buildings and streets is levelled, plants in the way are taken away
   and the yards, roadsides and the middle get their surfaces.
+  * The surface under a street is as wide as the street with its pavements. **Past the road's edge
+    m** makes it wider, or narrower below 0.
+  * **Skipped surfaces** are left alone: nothing is built or painted on them and their trees stay.
+    **+ Forest floors** adds those of the map that are named like the ground of a forest, so the
+    woods you already have are not cut down.
 
 Good to know:
 

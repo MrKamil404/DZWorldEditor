@@ -8,6 +8,19 @@ use rand::rngs::StdRng;
 use rand::Rng;
 use std::f32::consts::PI;
 
+/// A power pole with the places on the map its wires are fastened at.
+#[derive(Clone)]
+pub(super) struct Pole {
+    at: Point,
+    joints: Vec<[f32; 3]>,
+}
+
+impl Pole {
+    fn apart(&self, other: &Pole) -> f32 {
+        (self.at[0] - other.at[0]).hypot(self.at[1] - other.at[1])
+    }
+}
+
 impl Builder<'_> {
     /// Stands a thing at the side of a street with its front to the road, `d` metres from the
     /// edge of the road to its near side. Gives its footprint.
@@ -81,8 +94,9 @@ impl Builder<'_> {
         }).collect();
         for (street, side, t, half) in plots {
             for x in [t - half - 2.6, t, t + half + 2.6] {
-                let (c, out) = self.at(street, side, x, self.net.streets[street].half);
-                self.free.push(Footprint::new(c, out[0].atan2(out[1]).to_degrees(), [if x == t { 0.8 } else { 1.5 }, 2.0]));
+                let (road, back) = (self.net.streets[street].half, self.edge(street, x));
+                let (c, out) = self.at(street, side, x, (road + back) * 0.5);
+                self.free.push(Footprint::new(c, out[0].atan2(out[1]).to_degrees(), [if x == t { 0.8 } else { 1.5 }, 2.0 + (back - road) * 0.5]));
             }
         }
         for i in 0..self.net.streets.len() {
@@ -118,8 +132,9 @@ impl Builder<'_> {
             return;
         }
         let side = if rng.gen_bool(0.5) { 1.0 } else { -1.0 };
-        let lamps = want.lamp_spacing >= 8.0 && self.net.streets[i].level < 2;
+        let lamps = want.lamp_spacing >= 8.0 && self.road_kind(i) < 2;
         let (mut t, mut n) = (rng.gen_range(4.0..want.pole_spacing.min(14.0)), rng.gen_range(0..3usize));
+        let mut last: Option<Pole> = None;
         while t < self.lengths[i] {
             let p = along(&self.net.streets[i].points, t).0;
             let zone = self.zone_at(p);
@@ -127,15 +142,55 @@ impl Builder<'_> {
             if self.area.contains(p) && !(zone == 0 && lamps) {
                 let lamp = n % 3 == 0 && zone < 2 && !want.pole_lamp.trim().is_empty();
                 let model = if lamp { want.pole_lamp.clone() } else { want.pole.clone() };
-                let _ = [0.0, 2.0, -2.0, 4.0, -4.0, 6.0, -6.0, 8.0].iter().any(|k| self.roadside(&model, i, side, t + k, 0.55, rng.gen_range(-2.0..2.0), 0.25, rng).is_some());
+                let stood = [0.0, 2.0, -2.0, 4.0, -4.0, 6.0, -6.0, 8.0].iter().any(|k| {
+                    // At the back of a pavement.
+                    let off = self.walk(i, t + k).map_or(0.55, |w| w.width - 0.5);
+                    self.roadside(&model, i, side, t + k, off, rng.gen_range(-2.0..2.0), 0.2, rng).is_some()
+                });
+                if let (true, Some(o)) = (stood, self.out.objects.last().copied()) {
+                    let pole = self.pole(&model, &o);
+                    // The first pole of a side street is joined to the line it branches off.
+                    let before = last.take().or_else(|| self.poles.iter().filter(|p| p.apart(&pole) > 8.0).min_by(|a, b| a.apart(&pole).total_cmp(&b.apart(&pole))).cloned());
+                    if let Some(before) = before.filter(|p| want.wires && p.apart(&pole) < want.pole_spacing * 1.6) {
+                        self.string_wires(&before, &pole);
+                    }
+                    self.poles.push(pole.clone());
+                    last = Some(pole);
+                }
                 n += 1;
             }
             t += want.pole_spacing;
         }
     }
 
+    /// A pole that stands, with the places its wires are fastened at.
+    fn pole(&self, model: &str, o: &crate::objects::Obj) -> Pole {
+        let (s, c) = o.yaw.to_radians().sin_cos();
+        let ground = self.w.height.sample(o.x, o.z) + o.elevation;
+        Pole { at: [o.x, o.z], joints: super::data::joints(model).iter().map(|[x, y, z]| [o.x + x * c + z * s, ground + y, o.z - x * s + z * c]).collect() }
+    }
+
+    /// Wires from pole to pole, each to the nearest free fastening of the other. None runs
+    /// through a house.
+    fn string_wires(&mut self, a: &Pole, b: &Pole) {
+        if self.placed.iter().any(|p| p.foot.distance_to(a.at, b.at) <= 0.0) || !self.db.get(super::data::WIRE).known {
+            return;
+        }
+        let (few, many) = if a.joints.len() <= b.joints.len() { (&a.joints, &b.joints) } else { (&b.joints, &a.joints) };
+        let far = |p: &[f32; 3], q: &[f32; 3]| (p[0] - q[0]).hypot(p[2] - q[2]);
+        let straight: f32 = few.iter().zip(many).map(|(p, q)| far(p, q)).sum();
+        let turned: f32 = few.iter().zip(many.iter().rev()).map(|(p, q)| far(p, q)).sum();
+        let middle = (many.len() - few.len()) / 2;
+        for (k, p) in few.iter().enumerate() {
+            // Two rows of the same length never cross; a single wire goes to the middle.
+            let q = if few.len() < many.len() { many[k + middle] } else if turned < straight { many[many.len() - 1 - k] } else { many[k] };
+            let wire = crate::gen::wire_between(self.w, self.db, super::data::WIRE, 50.0, -0.4, *p, q);
+            self.out.objects.push(wire);
+        }
+    }
+
     fn lamps(&mut self, i: usize, want: &super::TownStreetSide, rng: &mut StdRng) {
-        if want.lamp_spacing < 8.0 || want.lamp.trim().is_empty() || self.net.streets[i].level > 1 {
+        if want.lamp_spacing < 8.0 || want.lamp.trim().is_empty() || self.road_kind(i) == 2 {
             return;
         }
         // One side and the other in turn.
@@ -156,20 +211,17 @@ impl Builder<'_> {
             return;
         }
         for i in 0..self.net.streets.len() {
-            if self.net.streets[i].level > 1 {
+            if self.road_kind(i) == 2 {
                 continue;
             }
             for side in [1.0f32, -1.0] {
                 let mut t = rng.gen_range(5.0..12.0);
                 while t < self.lengths[i] {
-                    let (c, _) = self.at(i, side, t, self.net.streets[i].half + 1.7);
-                    if self.area.contains(c) && self.zone_at(c) == 0 {
-                        let Some(m) = self.model(path("misc_tree_pavement1")) else { return };
-                        let trunk = Footprint::new(c, 0.0, [0.5, 0.5]);
-                        if !self.site.solids.hit(&trunk, 2.2) && !self.free.hit(&trunk, 0.0) && self.off_roads(&trunk, 0.6) {
-                            let (o, _) = self.pose(&m, 0, c, 0.0, rng.gen_range(0..4) as f32 * 90.0);
-                            self.put(o, trunk);
-                        }
+                    // In the flat part of a wide pavement; a narrow one has no room for trees.
+                    let walk = self.walk(i, t).map(|w| w.wide);
+                    let (c, _) = self.at(i, side, t, self.net.streets[i].half + 1.5);
+                    if walk != Some(false) && self.area.contains(c) && self.zone_at(c) == 0 {
+                        self.pavement_tree(c, 1.0, rng);
                     }
                     t += want.tree_spacing;
                 }
@@ -177,11 +229,39 @@ impl Builder<'_> {
         }
     }
 
+    /// A town tree in the grate that covers its roots, `room` metres from anything else.
+    pub fn pavement_tree(&mut self, at: Point, room: f32, rng: &mut StdRng) -> bool {
+        let kinds = super::data::pavement_trees(self.g.region);
+        let (Some(grate), Some(tree)) = (self.model(path("misc_tree_pavement1")), self.model(path(kinds[usize::from(kinds.len() > 1 && rng.gen_bool(0.45))]))) else { return false };
+        // The grate reaches a metre out from the trunk.
+        let square = Footprint::new(at, 0.0, [1.1, 1.1]);
+        if self.site.solids.hit(&square, room) || self.free.hit(&square, 0.0) || !self.off_roads(&square, 0.1) || !self.site.dry(self.w, at) {
+            return false;
+        }
+        let ground = |x: f32, z: f32| self.w.height.sample(at[0] + x, at[1] + z);
+        let (rise_x, rise_z) = ((ground(1.0, 0.0) - ground(-1.0, 0.0)) * 0.5, (ground(0.0, 1.0) - ground(0.0, -1.0)) * 0.5);
+        // It lies on the ground, or just above the top of a pavement.
+        let up = if self.on_walk(at) { 0.06 } else { 0.0 };
+        let turn = self.net.streets.iter().map(|s| nearest(&s.points, at)).zip(&self.net.streets).min_by(|a, b| a.0.0.total_cmp(&b.0.0)).map_or(0.0, |((_, t, _), s)| { let d = along(&s.points, t).1; d[0].atan2(d[1]) });
+        let (mut o, _) = self.pose(&grate, 0, at, turn, 0.0);
+        let (s, c) = o.yaw.to_radians().sin_cos();
+        o.elevation = up;
+        o.pitch = -(rise_x * s + rise_z * c).atan().to_degrees();
+        o.roll = (rise_x * c - rise_z * s).atan().to_degrees();
+        self.put(o, square);
+        let (mut o, _) = self.pose(&tree, 0, at, 0.0, rng.gen_range(0.0..360.0));
+        (o.x, o.z, o.elevation) = (at[0], at[1], up);
+        o.scale = rng.gen_range(0.9..1.08);
+        self.out.objects.push(o);
+        true
+    }
+
     fn post_boxes(&mut self, want: &super::TownStreetSide, rng: &mut StdRng) {
         let at: Vec<(usize, f32, f32)> = self.plots.iter().map(|p| &self.placed[p.placed]).filter(|p| p.role == TownRole::Home).map(|p| (p.street, p.side, p.t + if p.t as i32 % 2 == 0 { 1.4 } else { -1.4 })).collect();
         for (street, side, t) in at {
             if rng.gen::<f32>() < want.benches * 0.5 {
-                self.roadside(path("misc_postbox1"), street, side, t, self.g.plots.verge.max(0.5) - 0.45, 0.0, 0.05, rng);
+                let off = self.walk(street, t).map_or(self.g.plots.verge.max(0.5) - 0.45, |w| w.width - 0.35);
+                self.roadside(path("misc_postbox1"), street, side, t, off, 0.0, 0.05, rng);
             }
         }
     }

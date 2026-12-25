@@ -41,6 +41,7 @@ const MODELS: &[(&str, &[&str])] = &[
     (r"dz\structures\wrecks\vehicles", &["wreck_sed01_aban1_white", "wreck_sed01_aban1_wine", "wreck_sed01_aban2_black", "wreck_sed02_aban1_red", "wreck_sed02_aban2_grey", "wreck_hb01_aban1_blue", "wreck_hb01_aban2_green", "wreck_hb02_aban1_red", "wreck_hb02_aban2_blue", "wreck_uaz", "wreck_trailer_flat"]),
     (r"dz\structures_bliss\wrecks\vehicles", &["wreck_tractor"]),
     (r"dz\plants\tree", &["t_malusdomestica_1s", "t_malusdomestica_2s", "t_malusdomestica_3s", "t_pyruscommunis_2s", "t_pyruscommunis_3s", "t_prunusdomestica_2s", "t_juglansregia_2s", "t_fagussylvatica_2s", "t_fraxinusexcelsior_2s", "t_betulapendula_2s", "t_town_1s", "t_town_1sb", "t_quercusrobur_2s"]),
+    (r"dz\plants_bliss\tree", &["t_malusdomestica_2s_summer", "t_fagussylvatica_2s_summer", "t_juglansregia_2s_summer"]),
     (r"dz\plants\bush", &["b_prunusspinosa_1s", "b_corylusavellana_1f", "b_sambucusnigra_1s", "b_rosacanina_2s"]),
 ];
 
@@ -147,6 +148,45 @@ pub fn roads(region: TownRegion, size: TownSize) -> [&'static str; 3] {
     }
 }
 
+/// Whether a road type has a hard surface, by the names of the game's.
+pub fn paved(family: &str) -> bool {
+    let f = family.to_ascii_lowercase();
+    !["mud", "grav", "dirt", "path", "forest", "trail", "track", "field", "sand", "soil"].iter().any(|n| f.contains(n))
+}
+
+/// The pieces of a wide and of a narrow pavement.
+pub fn pavements(region: TownRegion) -> [String; 2] {
+    match region {
+        TownRegion::Livonia => ["wide", "narrow"].map(|n| format!(r"dz\structures_bliss\roads\sidewalks\sidewalk5_{n}.p3d")),
+        _ => ["wide", "narrow"].map(|n| format!(r"dz\structures\roads\sidewalks\sidewalk3_{n}_4m.p3d")),
+    }
+}
+
+/// Where wires fasten on a pole, in its own axes.
+pub fn joints(pole: &str) -> &'static [[f32; 3]] {
+    // The insulators of `wood1` are measured on the model; the others are those of the power
+    // line settings that come with DayZ Tools.
+    match stem(pole).as_str() {
+        "power_pole_wood1" => &[[0.0, 7.85, 0.19], [0.0, 7.85, -0.15]],
+        "power_pole_wood1_lamp" => &[[0.0, 7.8, 0.22], [0.0, 7.8, -0.18]],
+        "power_pole_wood4" => &[[0.808, 9.132, 0.15], [-0.013, 9.246, 0.15], [-0.832, 9.132, 0.15]],
+        "power_pole_wood4_lamp" => &[[0.628, 9.132, 0.15], [-0.193, 9.246, 0.15], [-1.012, 9.132, 0.15]],
+        "power_pole_wood6_h" => &[[0.17, 7.9, 0.0]],
+        _ => &[],
+    }
+}
+
+/// The wire strung between poles, 50 m long.
+pub const WIRE: &str = r"dz\structures_bliss\industrial\power\power_wiretel_50_main.p3d";
+
+/// The trees that grow in the pavements.
+pub fn pavement_trees(region: TownRegion) -> &'static [&'static str] {
+    match region {
+        TownRegion::Livonia => &["t_malusdomestica_2s_summer", "t_fagussylvatica_2s_summer", "t_juglansregia_2s_summer"],
+        _ => &["t_town_1s", "t_town_1sb"],
+    }
+}
+
 /// The power pole and the one with a lamp.
 pub fn poles(region: TownRegion) -> [&'static str; 2] {
     match region {
@@ -164,7 +204,7 @@ pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
     const MIDDLE: [bool; 3] = [true, false, false];
     let mut out = Vec::new();
     let mut add = |folder: &str, names: &[(&str, f32)], role: TownRole, zones: [bool; 3]| {
-        out.extend(names.iter().map(|(n, weight)| TownBuilding { model: format!("{folder}\\{n}.p3d"), role, weight: *weight, zones, front: TownFront::Auto }));
+        out.extend(names.iter().map(|(n, weight)| TownBuilding { model: format!("{folder}\\{n}.p3d"), role, weight: *weight, zones, roads: role.usual_roads(), front: TownFront::Auto }));
     };
     // Weights are how many of each stand on Chernarus, or for Livonia on Livonia.
     let homes: &[(&str, f32)] = &[("house_1w01", 1.6), ("house_1w02", 1.6), ("house_1w03", 2.2), ("house_1w04", 2.1), ("house_1w05", 0.9), ("house_1w05_yellow", 0.9), ("house_1w06", 1.6), ("house_1w07", 1.4), ("house_1w08", 0.9), ("house_1w08_brown", 0.9), ("house_1w09", 1.0), ("house_1w09_yellow", 1.0), ("house_1w10", 1.1), ("house_1w10_brown", 1.0), ("house_1w11", 2.0)];
@@ -231,7 +271,13 @@ pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
 
 /// The fences round plots, by how much of them runs near homes.
 pub fn fences(region: TownRegion) -> Vec<TownFence> {
-    let f = |folder: &str, model: &str, weight: f32, street: bool, gate: &str| TownFence { model: format!("{folder}\\{model}.p3d"), weight, street, gate: if gate.is_empty() { String::new() } else { format!("{WALLS}\\{gate}.p3d") } };
+    let f = |folder: &str, model: &str, weight: f32, street: bool, gate: &str| {
+        // The game has gates for cars only of wire mesh, green and red; its maps use them in
+        // wooden fences too.
+        let big = if model.contains("feng") || model.contains("cbrk") { "wall_gate_feng_big" } else { "wall_gate_fenr_big" };
+        let part = |name: &str| if name.is_empty() { String::new() } else { format!("{WALLS}\\{name}.p3d") };
+        TownFence { model: format!("{folder}\\{model}.p3d"), weight, street, gate: part(gate), wide_gate: part(big) }
+    };
     let mut out = vec![
         f(WALLS, "wall_wood2_5", 1.3, true, "wall_gate_wood2"),
         f(WALLS, "wall_wood1_5", 1.2, true, "wall_gate_wood1"),

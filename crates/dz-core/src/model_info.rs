@@ -394,11 +394,14 @@ pub struct CapLayout {
     pub inset: f64,
     /// How long the stretch at the far end is where nothing of the road shows any more.
     pub tail: f64,
+    /// How long the stretch at the far end is where the road is not yet at its full width: the
+    /// ragged tips it fades out in, with the bare `tail` beyond them.
+    pub fade: f64,
 }
 
 impl Default for CapLayout {
     fn default() -> Self {
-        Self { joint_at_end: true, inset: 0.0, tail: 0.0 }
+        Self { joint_at_end: true, inset: 0.0, tail: 0.0, fade: 0.0 }
     }
 }
 
@@ -463,10 +466,13 @@ pub fn cap_layout_of(surfaces: &[Textured], start: f64, length: f64) -> CapLayou
     let empty = |k: &usize| cover[*k] <= top * 0.05;
     let snap = |bins: usize| if (bins as f64 * step) < 0.3 { 0.0 } else { bins as f64 * step };
     let (from_start, from_end) = (snap((0..BINS).take_while(empty).count()), snap((0..BINS).rev().take_while(empty).count()));
+    // The edges of a road are ragged too, so its full width is measured on its solid stretch.
+    let full = { let mut v: Vec<f64> = solid.iter().map(|&k| cover[k]).collect(); v.sort_by(f64::total_cmp); v[v.len() / 2] * 0.94 };
+    let thin = |k: &usize| cover[*k] < full;
     if above > below * 1.2 + top * 0.05 {
-        CapLayout { joint_at_end: false, inset: from_start, tail: from_end }
+        CapLayout { joint_at_end: false, inset: from_start, tail: from_end, fade: ((0..BINS).rev().take_while(thin).count() as f64 * step).max(from_end) }
     } else {
-        CapLayout { joint_at_end: true, inset: from_end, tail: from_start }
+        CapLayout { joint_at_end: true, inset: from_end, tail: from_start, fade: ((0..BINS).take_while(thin).count() as f64 * step).max(from_start) }
     }
 }
 

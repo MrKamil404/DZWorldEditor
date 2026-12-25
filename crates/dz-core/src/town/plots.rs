@@ -43,6 +43,10 @@ impl Solids {
         let [x0, z0, x1, z1] = Self::span(f, by);
         (x0..=x1).flat_map(move |x| (z0..=z1).map(move |z| (x, z))).filter_map(|c| self.cells.get(&c)).flatten().map(|i| &self.items[*i as usize])
     }
+    /// Whether one of the first `count` footprints stands there.
+    pub fn hit_first(&self, f: &Footprint, count: usize) -> bool {
+        self.items[..count.min(self.items.len())].iter().any(|o| o.gap(f) < 0.0)
+    }
     /// Whether anything stands closer than `room` metres.
     pub fn hit(&self, f: &Footprint, room: f32) -> bool {
         self.near(f, room.max(0.0)).any(|o| o.gap(f) < room)
@@ -54,8 +58,12 @@ pub(super) struct Site {
     size: f32,
     sea: f32,
     water: crate::gen::InlandWater,
-    /// Buildings, walls and other things on the map that stay.
+    /// Buildings, walls and other things on the map that stay, and then what the place adds.
     pub solids: Solids,
+    /// How many of them were on the map before.
+    pub fixed: usize,
+    /// Surfaces nothing is built on.
+    keep: super::KeptSurfaces,
 }
 
 impl Site {
@@ -75,17 +83,18 @@ impl Site {
                 solids.push(Footprint::of(o, info));
             }
         });
-        Self { size: w.meta.size_m(), sea: w.meta.sea_level, water: crate::gen::InlandWater::of(w, db), solids }
+        Self { size: w.meta.size_m(), sea: w.meta.sea_level, water: crate::gen::InlandWater::of(w, db), fixed: solids.items.len(), solids, keep: super::KeptSurfaces::of(w, g) }
     }
 
-    /// Whether a point is dry land inside the map with nothing on it within `room` metres.
+    /// Whether a point may be built on and has nothing on it within `room` metres.
     pub fn open(&self, w: &World, p: Point, room: f32) -> bool {
         self.dry(w, p) && !self.solids.hit(&Footprint::new(p, 0.0, [0.1, 0.1]), room)
     }
 
+    /// Whether a point is dry land inside the map, on a surface that may be built on.
     pub fn dry(&self, w: &World, p: Point) -> bool {
         let edge = 12.0;
-        p[0] > edge && p[1] > edge && p[0] < self.size - edge && p[1] < self.size - edge && w.height.sample(p[0], p[1]) > self.sea + 0.8 && !self.water.contains(p[0], p[1])
+        p[0] > edge && p[1] > edge && p[0] < self.size - edge && p[1] < self.size - edge && w.height.sample(p[0], p[1]) > self.sea + 0.8 && !self.water.contains(p[0], p[1]) && !self.keep.has(w, p)
     }
 }
 
@@ -150,8 +159,13 @@ pub(super) struct Builder<'a> {
     pub square: Option<Footprint>,
     /// Ground no plot may take: the square, bus stops and pumps.
     pub kept: Vec<Footprint>,
+    /// The pavements of each street.
+    pub walks: Vec<Option<super::pavements::Walk>>,
+    /// The power poles that stand so far.
+    pub poles: Vec<super::street_side::Pole>,
     models: HashMap<String, Option<Model>>,
-    lists: HashMap<(TownRole, usize), Vec<(usize, f32)>>,
+    /// Buildings by role, part of the place and kind of road.
+    lists: HashMap<(TownRole, usize, usize), Vec<(usize, f32)>>,
     /// The last homes placed, so neighbours differ.
     recent: Vec<usize>,
 }
@@ -165,13 +179,15 @@ struct Room {
 impl<'a> Builder<'a> {
     pub fn new(w: &'a mut World, db: &'a ModelDb, area: &'a Area, g: &'a TownGen, site: Site, net: Net) -> Self {
         let lengths = net.streets.iter().map(|s| length(&s.points)).collect();
-        let mut lists: HashMap<(TownRole, usize), Vec<(usize, f32)>> = HashMap::new();
+        let mut lists: HashMap<(TownRole, usize, usize), Vec<(usize, f32)>> = HashMap::new();
         for (i, b) in g.buildings.iter().enumerate().filter(|(_, b)| b.weight > 0.0 && !b.model.trim().is_empty()) {
             for zone in (0..3).filter(|z| b.zones[*z]) {
-                lists.entry((b.role, zone)).or_default().push((i, b.weight));
+                for road in (0..3).filter(|r| b.roads[*r]) {
+                    lists.entry((b.role, zone, road)).or_default().push((i, b.weight));
+                }
             }
         }
-        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, kept: Vec::new(), models: HashMap::new(), lists, recent: Vec::new() }
+        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, kept: Vec::new(), walks: Vec::new(), poles: Vec::new(), models: HashMap::new(), lists, recent: Vec::new() }
     }
 
     /// A model by its path, or `None` when it is not on the work drive.
@@ -270,6 +286,7 @@ impl<'a> Builder<'a> {
             && !self.site.solids.hit(f, room.others)
             && !self.free.hit(f, 0.0)
             && self.off_roads(f, room.road)
+            && self.off_walks(f, 0.05)
             && self.unevenness(f) <= slope
     }
 
@@ -310,8 +327,16 @@ impl<'a> Builder<'a> {
         index
     }
 
-    fn pick(&mut self, role: TownRole, zone: usize, rng: &mut StdRng) -> Option<usize> {
-        let list = self.lists.get(&(role, zone))?;
+    /// The kind of a street for the choice of buildings: 0 a main street, 1 a side street, 2 a
+    /// lane or any road without a hard surface.
+    pub fn road_kind(&self, street: usize) -> usize {
+        let s = &self.net.streets[street];
+        // The smaller streets of a grid are far from the main one but no lanes.
+        if !data::paved(&s.family) || s.level > 1 && s.family.eq_ignore_ascii_case(self.g.streets.lane_road.trim()) { 2 } else { s.level.min(1) as usize }
+    }
+
+    fn pick(&mut self, role: TownRole, zone: usize, street: usize, rng: &mut StdRng) -> Option<usize> {
+        let list = self.lists.get(&(role, zone, self.road_kind(street)))?;
         let fresh: Vec<&(usize, f32)> = list.iter().filter(|(i, _)| !self.recent.contains(i)).collect();
         let pool = if fresh.is_empty() { list.iter().collect() } else { fresh };
         let i = pool.choose_weighted(rng, |(_, w)| *w).ok()?.0;
@@ -335,7 +360,7 @@ impl<'a> Builder<'a> {
         if mid - wide < 0.0 || mid + wide > self.lengths[street] {
             return None;
         }
-        let near = self.net.streets[street].half + setback;
+        let near = self.edge(street, mid) + setback;
         let (centre, out) = self.at(street, side, mid, near + deep);
         let turn = if self.g.turn > 0.0 { let r = |rng: &mut StdRng| rng.gen_range(-1.0f32..1.0); (r(rng) + r(rng) + r(rng)) / 1.5 * self.g.turn } else { 0.0 };
         let (o, f) = self.pose(&m, face, centre, (-out[0]).atan2(-out[1]), turn);
@@ -348,6 +373,7 @@ impl<'a> Builder<'a> {
     }
 
     pub fn place_buildings(&mut self, rng: &mut StdRng) {
+        self.plan_pavements();
         self.open_square(rng);
         self.place_services(rng);
         self.place_stops(rng);
@@ -376,7 +402,7 @@ impl<'a> Builder<'a> {
             if t < half || t > self.lengths[street] - half {
                 continue;
             }
-            let (centre, out) = self.at(street, side, t, self.net.streets[street].half + 1.0 + half);
+            let (centre, out) = self.at(street, side, t, self.edge(street, t) + 0.5 + half);
             let f = Footprint::new(centre, out[0].atan2(out[1]).to_degrees(), [half, half]);
             if self.fits(&f, &Room { others: 1.0, road: 0.2 }) {
                 self.square = Some(f);
@@ -417,7 +443,8 @@ impl<'a> Builder<'a> {
                 for side in [1.0f32, -1.0] {
                     let (p, _) = self.at(i, side, t, s.half + 10.0);
                     if self.area.contains(p) {
-                        let main = match role { TownRole::Garage => if s.level == 0 { 0.4 } else { 0.0 }, _ => s.level as f32 * 0.22 };
+                        // Shops and offices stand on dirt roads only where there is nothing else.
+                        let main = match role { TownRole::Garage => if s.level == 0 { 0.4 } else { 0.0 }, _ => self.road_kind(i) as f32 * 0.22 };
                         let near = same.iter().map(|q| (q[0] - p[0]).hypot(q[1] - p[1])).fold(f32::MAX, f32::min);
                         let crowd = if role == TownRole::Garage { 0.0 } else { (1.0 - near / (self.area.radius * 0.7)).max(0.0) * 0.6 };
                         // Churches and kiosks like the square.
@@ -431,7 +458,7 @@ impl<'a> Builder<'a> {
         spots.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, street, side, t) in spots.into_iter().take(400) {
             let zone = self.zone_at(self.at(street, side, t, self.net.streets[street].half + 10.0).0);
-            let Some(b) = self.pick(role, zone, rng).or_else(|| self.pick(role, 1, rng)).or_else(|| self.pick(role, 0, rng)) else { return };
+            let Some(b) = self.pick(role, zone, street, rng).or_else(|| self.pick(role, 1, street, rng)).or_else(|| self.pick(role, 0, street, rng)) else { continue };
             let room = Room { others: if role == TownRole::Kiosk { 1.5 } else { 4.0 }, road: 0.8 };
             if self.stand(b, street, side, t, rng.gen_range(back[0]..back[1]), room, true, rng).is_some() {
                 return;
@@ -465,7 +492,7 @@ impl<'a> Builder<'a> {
     }
 
     fn farm(&mut self, street: usize, side: f32, t: f32, rng: &mut StdRng) -> bool {
-        let half = self.net.streets[street].half;
+        let half = self.edge(street, t);
         let (wide, deep) = (rng.gen_range(26.0..32.0f32), rng.gen_range(24.0..32.0f32));
         let (centre, out) = self.at(street, side, t, half + 4.0 + deep);
         let away = out[0].atan2(out[1]);
@@ -478,7 +505,7 @@ impl<'a> Builder<'a> {
         let spots = [([0.0, 1.0], 0.0f32), ([-1.0, 0.1], 90.0), ([1.0, 0.0], -90.0)];
         for (k, ([x, z], facing)) in spots.into_iter().enumerate() {
             for _ in 0..6 {
-                let Some(b) = self.pick(TownRole::Farm, 2, rng).or_else(|| self.pick(TownRole::Farm, 1, rng)) else { return false };
+                let Some(b) = self.pick(TownRole::Farm, 2, street, rng).or_else(|| self.pick(TownRole::Farm, 1, street, rng)) else { return false };
                 let TownBuilding { model, front, .. } = self.g.buildings[b].clone();
                 let Some(m) = self.model(&model) else { continue };
                 let face = self.front_of(&m, front, rng);
@@ -538,13 +565,12 @@ impl<'a> Builder<'a> {
     /// Rows of terraced houses that share their walls.
     fn place_terraces(&mut self, zone: usize, rng: &mut StdRng) {
         let share = self.g.zones[zone].terraces.clamp(0.0, 1.0);
-        if share <= 0.0 || !self.lists.contains_key(&(TownRole::Terrace, zone)) {
+        if share <= 0.0 {
             return;
         }
         let set = self.g.zones[zone].clone();
         for street in 0..self.net.streets.len() {
-            // Lanes are too narrow and out of the way for city houses.
-            if self.net.streets[street].level > 1 && self.g.streets.layout != super::TownLayout::Grid {
+            if !self.lists.contains_key(&(TownRole::Terrace, zone, self.road_kind(street))) {
                 continue;
             }
             for side in [1.0f32, -1.0] {
@@ -575,7 +601,9 @@ impl<'a> Builder<'a> {
         // Metres from the fronts of the game's city houses to the line their joints are given from.
         const BACK: f32 = 10.5;
         let most = rng.gen_range(3..=8usize);
-        let half = self.net.streets[street].half;
+        let half = self.edge(street, t + 8.0);
+        // City houses rise right behind the pavement.
+        let setback = if self.walk(street, t + 8.0).is_some() { setback * 0.2 } else { setback };
         // The row is straight, at the angle the street has where it starts; seen with the
         // front to the south its west end comes first on the left of a street that runs north.
         let (_, dir) = along(&self.net.streets[street].points, t + 8.0);
@@ -594,7 +622,7 @@ impl<'a> Builder<'a> {
             if made >= most {
                 break;
             }
-            let Some(b) = self.pick(TownRole::Terrace, zone, rng) else { break };
+            let Some(b) = self.pick(TownRole::Terrace, zone, street, rng) else { break };
             let Some(m) = self.model(&self.g.buildings[b].model.clone()) else { continue };
             let (hx, _) = m.info.footprint();
             let [cx, _, cz] = m.info.center;
@@ -666,10 +694,10 @@ impl<'a> Builder<'a> {
                         t += rng.gen_range(16.0..34.0);
                         continue;
                     }
-                    let role = if rng.gen::<f32>() < set.flats && self.lists.contains_key(&(TownRole::Flats, zone)) { TownRole::Flats } else { TownRole::Home };
+                    let role = if rng.gen::<f32>() < set.flats && self.lists.contains_key(&(TownRole::Flats, zone, self.road_kind(street))) { TownRole::Flats } else { TownRole::Home };
                     let mut end = None;
                     for _ in 0..4 {
-                        let Some(b) = self.pick(role, zone, rng) else { break };
+                        let Some(b) = self.pick(role, zone, street, rng) else { break };
                         // One in eight stands back from its neighbours.
                         let deep = if rng.gen::<f32>() < 0.12 { rng.gen_range(3.0..9.0) } else { 0.0 };
                         let setback = (near + (far - near) * (line * 0.75 + rng.gen_range(0.0..0.25)) + deep + if role == TownRole::Flats { 4.0 } else { 0.0 }).max(0.5);
@@ -691,6 +719,8 @@ impl<'a> Builder<'a> {
     /// Shares the land behind the houses out among them.
     pub fn divide_plots(&mut self, rng: &mut StdRng) {
         const MARGIN: f32 = 16.0;
+        // The cosine of 3 degrees: a street that turns more along a plot bends there.
+        const BEND: f32 = 0.99863;
         let (deep0, deep1) = (self.g.plots.depth[0].min(self.g.plots.depth[1]), self.g.plots.depth[0].max(self.g.plots.depth[1]));
         let mut fronts: HashMap<(usize, bool), Vec<usize>> = HashMap::new();
         let mut farms = HashSet::new();
@@ -712,17 +742,28 @@ impl<'a> Builder<'a> {
                 if matches!(p.role, TownRole::Kiosk | TownRole::Garage) {
                     continue;
                 }
-                let (street, side, half) = (p.street, p.side, self.net.streets[p.street].half);
+                let (street, side, half) = (p.street, p.side, self.edge(p.street, p.t));
                 let left = n.checked_sub(1).map_or(0.0, |j| { let q = &self.placed[on[j]]; (q.t + q.half + p.t - p.half) * 0.5 }).max(p.t - p.half - MARGIN).max(0.0);
                 let right = on.get(n + 1).map_or(self.lengths[street], |j| { let q = &self.placed[*j]; (q.t - q.half + p.t + p.half) * 0.5 }).min(p.t + p.half + MARGIN).min(self.lengths[street]);
                 let (t0, t1) = (left.min(p.t - p.half), right.max(p.t + p.half));
-                let d0 = (half + self.g.plots.verge.max(0.3)).min(p.front.max(half + 0.3));
+                // Behind a pavement the fence stands right at its back.
+                let verge = if self.walk(street, p.t).is_some() { 0.3 } else { self.g.plots.verge.max(0.3) };
+                let d0 = (half + verge).min(p.front.max(half + 0.3));
                 let back = if p.role == TownRole::Farm { p.back + 1.0 } else { (half + depth).max(p.back + 6.0) };
-                let shapes = [(1.0, 1.0f32), (1.0, 0.75), (0.6, 1.0), (1.0, 0.5), (0.6, 0.6), (0.3, 0.8), (0.3, 0.4), (0.0, 0.5), (0.0, 0.15)];
-                for (wide, long) in shapes {
-                    let (a, b) = (p.t - p.half - (p.t - p.half - t0) * wide, p.t + p.half + (t1 - p.t - p.half) * wide);
+                // How much of the land on its left, on its right and behind it a plot takes.
+                let mut shapes: Vec<[f32; 3]> = [(1.0, 1.0f32), (1.0, 0.75), (0.6, 1.0), (1.0, 0.5), (0.6, 0.6), (0.3, 0.8), (0.3, 0.4), (0.0, 0.5), (0.0, 0.15)].map(|(wide, long)| [wide, wide, long]).to_vec();
+                let ways = [t0, t1].map(|t| along(&self.net.streets[street].points, t).1);
+                let bend = ways[0][0] * ways[1][0] + ways[0][1] * ways[1][1] < BEND;
+                if bend {
+                    // A plot on a bend that has no room on one side keeps its border with the
+                    // neighbour on the other, and follows the road in shorter steps.
+                    let one_side = [[1.0, 1.0, 0.5], [1.0, 0.6, 1.0], [0.6, 1.0, 1.0], [1.0, 0.3, 1.0], [0.3, 1.0, 1.0], [1.0, 1.0, 0.25], [1.0, 0.6, 0.5], [0.6, 1.0, 0.5], [1.0, 0.3, 0.5], [0.3, 1.0, 0.5], [1.0, 0.0, 0.6], [0.0, 1.0, 0.6], [1.0, 0.0, 0.2], [0.0, 1.0, 0.2]];
+                    shapes.splice(2..2, one_side);
+                }
+                for [on_left, on_right, long] in shapes {
+                    let (a, b) = (p.t - p.half - (p.t - p.half - t0) * on_left, p.t + p.half + (t1 - p.t - p.half) * on_right);
                     let d1 = p.back + 1.5 + (back - p.back - 1.5).max(0.0) * long;
-                    let steps = ((b - a) / 9.0).ceil().max(1.0) as usize;
+                    let steps = ((b - a) / if bend { 2.5 } else { 9.0 }).ceil().max(1.0) as usize;
                     let row = |d: f32| (0..=steps).map(|k| self.at(street, side, a + (b - a) * k as f32 / steps as f32, d).0).collect::<Vec<_>>();
                     let mut outline = row(d0);
                     let near = outline.len();
@@ -759,8 +800,15 @@ impl<'a> Builder<'a> {
                 return false;
             }
         }
-        for s in &self.net.streets {
-            if edges().any(|(a, b)| s.points.windows(2).any(|l| segments_apart(a, b, l[0], l[1]) < s.half + 0.25)) || inside(s.points[s.points.len() / 2]) {
+        for (k, s) in self.net.streets.iter().enumerate() {
+            let mut run = 0.0;
+            let touched = s.points.windows(2).any(|l| {
+                let from = run;
+                run += (l[1][0] - l[0][0]).hypot(l[1][1] - l[0][1]);
+                let near = self.edge(k, (from + run) * 0.5) + 0.25;
+                edges().any(|(a, b)| segments_apart(a, b, l[0], l[1]) < near)
+            });
+            if touched || inside(s.points[s.points.len() / 2]) {
                 return false;
             }
         }
@@ -796,9 +844,10 @@ impl<'a> Builder<'a> {
         let yard = find(&ground.yard, &["cp_grass", "en_grass1", "sa_grass", "grass"]);
         let roadside = find(&ground.roadside, &["cp_dirt", "en_soil", "sa_soil", "cp_gravel", "dirt", "soil", "gravel"]);
         let middle = find(&ground.middle, &["cp_concrete1", "en_tarmac_old", "sa_concrete", "concrete", "tarmac", "asphalt"]);
+        let mut painted = Vec::new();
         let mut paint = |layer: Option<u8>, polygons: Vec<Vec<Point>>| {
             if let (Some(layer), false) = (layer, polygons.is_empty()) {
-                self.out.paint.push(super::TownPaint { layer, polygons });
+                painted.push(super::TownPaint { layer, polygons });
             }
         };
         let (farms, yards): (Vec<&Plot>, Vec<&Plot>) = self.plots.iter().partition(|p| self.placed[p.placed].role == TownRole::Farm);
@@ -806,7 +855,7 @@ impl<'a> Builder<'a> {
         paint(roadside, farms.iter().map(|p| p.outline.clone()).collect());
         let city = |p: Point| self.g.zone(self.area.out(p)) == 0 && self.g.zones[0].terraces > 0.0;
         let (mut plain, mut paved) = (Vec::new(), Vec::new());
-        for s in &self.net.streets {
+        for (k, s) in self.net.streets.iter().enumerate() {
             for l in s.points.windows(2) {
                 let len = (l[1][0] - l[0][0]).hypot(l[1][1] - l[0][1]);
                 if len < 0.05 {
@@ -816,11 +865,16 @@ impl<'a> Builder<'a> {
                 if !self.area.contains(mid) && s.there {
                     continue;
                 }
-                let paved_here = city(mid) && s.level < 2;
+                let paved_here = city(mid) && self.road_kind(k) < 2;
                 // Reaching a little past its ends, so bends leave no gaps.
-                let half = s.half + if paved_here { 5.0 } else { 1.4 };
-                let f = Footprint::new(mid, (l[1][0] - l[0][0]).atan2(l[1][1] - l[0][1]).to_degrees(), [half, len * 0.5 + 0.8]);
-                if paved_here { &mut paved } else { &mut plain }.push(f.corners().to_vec());
+                let (_, t, _) = nearest(&s.points, mid);
+                let edge = self.edge(k, t);
+                let half = edge + ground.past_road;
+                if half < 0.1 {
+                    continue;
+                }
+                let f = Footprint::new(mid, (l[1][0] - l[0][0]).atan2(l[1][1] - l[0][1]).to_degrees(), [half, len * 0.5 + 0.3]);
+                if paved_here || edge > s.half { &mut paved } else { &mut plain }.push(f.corners().to_vec());
             }
         }
         paved.extend(self.square.iter().map(|q| q.corners().to_vec()));
@@ -828,6 +882,7 @@ impl<'a> Builder<'a> {
         plain.extend(self.placed.iter().filter(|p| matches!(p.role, TownRole::Garage | TownRole::FireStation)).map(|p| p.foot.grown(3.0).corners().to_vec()));
         paint(roadside, plain);
         paint(middle, paved);
+        self.out.paint.extend(painted);
     }
 
     /// Where plants would be in the way of streets, buildings and yards.
@@ -838,8 +893,8 @@ impl<'a> Builder<'a> {
         let mut areas: Vec<Vec<Point>> = self.plots.iter().map(|p| p.outline.clone()).collect();
         areas.extend(self.placed.iter().map(|p| p.foot.grown(4.0).corners().to_vec()));
         areas.extend(self.kept.iter().map(|q| q.grown(1.0).corners().to_vec()));
-        let lines = self.net.streets.iter().filter(|s| !s.there).map(|s| (s.points.clone(), s.half + 2.5)).collect();
-        self.out.cleared = super::Clearing::new(areas, lines);
+        let lines = self.net.streets.iter().zip(&self.walks).filter(|(s, w)| !s.there || w.is_some()).map(|(s, w)| (s.points.clone(), s.half + w.as_ref().map_or(2.5, |w| w.width + 1.0))).collect();
+        self.out.cleared = super::Clearing::new(areas, lines, super::KeptSurfaces::of(self.w, self.g));
     }
 }
 

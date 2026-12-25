@@ -27,6 +27,7 @@ use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
 pub mod data;
+mod pavements;
 mod plots;
 mod store;
 mod streets;
@@ -177,6 +178,13 @@ impl TownRole {
         TownRole::Shop, TownRole::Kiosk, TownRole::Pub, TownRole::Church, TownRole::Clinic, TownRole::Police,
         TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::Garage, TownRole::Farm,
     ];
+    /// The roads buildings of this kind usually stand along, see [`TownBuilding::roads`].
+    pub fn usual_roads(self) -> [bool; 3] {
+        match self {
+            TownRole::Home | TownRole::Garage | TownRole::Farm | TownRole::Church | TownRole::Pub => [true; 3],
+            _ => [true, true, false],
+        }
+    }
     pub fn name(self) -> &'static str {
         match self {
             TownRole::Home => "House",
@@ -206,12 +214,14 @@ pub struct TownBuilding {
     pub weight: f32,
     /// Where it may stand: in the middle of the place, round it, and on the edge.
     pub zones: [bool; 3],
+    /// Along which roads it may stand: main streets, side streets, and lanes and dirt roads.
+    pub roads: [bool; 3],
     pub front: TownFront,
 }
 
 impl Default for TownBuilding {
     fn default() -> Self {
-        Self { model: String::new(), role: TownRole::Home, weight: 1.0, zones: [true; 3], front: TownFront::Auto }
+        Self { model: String::new(), role: TownRole::Home, weight: 1.0, zones: [true; 3], roads: [true; 3], front: TownFront::Auto }
     }
 }
 
@@ -327,8 +337,10 @@ pub struct TownFence {
     pub weight: f32,
     /// Also stands on the side of the road.
     pub street: bool,
-    /// The gate set into it; empty leaves a gap.
+    /// The wicket on the path to the house, and the gate for cars where there is room for one;
+    /// empty for none.
     pub gate: String,
+    pub wide_gate: String,
 }
 
 /// The plots round houses.
@@ -392,6 +404,15 @@ pub struct TownStreetSide {
     pub pumps: u32,
     /// Metres between two trees along the streets in the middle; 0 for none.
     pub tree_spacing: f32,
+    /// Which parts of the place have pavements along their paved streets: the middle, round it,
+    /// the edge.
+    pub pavements: [bool; 3],
+    /// A piece of a wide pavement, for the middle of towns, and of a narrow one. The corner that
+    /// goes with it is found by its name.
+    pub pavement: String,
+    pub pavement_narrow: String,
+    /// Wires between the poles.
+    pub wires: bool,
     /// Share of street fronts with benches, bins, post boxes and notice boards.
     pub benches: f32,
     pub signs: bool,
@@ -401,6 +422,7 @@ impl Default for TownStreetSide {
     fn default() -> Self {
         Self {
             pole_spacing: 30.0, pole: data::path("power_pole_wood1").into(), pole_lamp: data::path("power_pole_wood1_lamp").into(), lamp_spacing: 0.0, lamp: data::path("lamp_city1").into(),
+            pavements: [true, false, false], pavement: data::pavements(TownRegion::Chernarus)[0].clone(), pavement_narrow: data::pavements(TownRegion::Chernarus)[1].clone(), wires: true,
             bus_stops: 1, pumps: 1, tree_spacing: 0.0, benches: 0.4, signs: true,
         }
     }
@@ -423,11 +445,17 @@ pub struct TownGround {
     pub yard: String,
     pub roadside: String,
     pub middle: String,
+    /// How many metres past the edge of a street (or the back of its pavement) the surface under
+    /// it reaches on each side. 0 is as wide as the street, below 0 is narrower.
+    pub past_road: f32,
+    /// Surfaces nothing is built on or painted over, and whose trees stay: forest floors, for
+    /// one.
+    pub skip: Vec<String>,
 }
 
 impl Default for TownGround {
     fn default() -> Self {
-        Self { max_slope: 14.0, flatten: true, clear: true, paint: true, yard: String::new(), roadside: String::new(), middle: String::new() }
+        Self { max_slope: 14.0, flatten: true, clear: true, paint: true, yard: String::new(), roadside: String::new(), middle: String::new(), past_road: 0.0, skip: Vec::new() }
     }
 }
 
@@ -487,8 +515,10 @@ impl TownGen {
         };
         let [pole, pole_lamp] = data::poles(region);
         (g.street_side.pole, g.street_side.pole_lamp) = (pole.into(), pole_lamp.into());
+        [g.street_side.pavement, g.street_side.pavement_narrow] = data::pavements(region);
         match size {
             TownSize::Hamlet => {
+                g.street_side.pavements = [false; 3];
                 g.radius = 120.0;
                 g.streets = TownStreets { layout: TownLayout::Linear, branches: 0.4, lanes: 1.0, dead_ends: 1.0, length: 80.0, ..g.streets };
                 g.services = TownServices { farms: 1, ..Default::default() };
@@ -501,14 +531,14 @@ impl TownGen {
                 g.streets = TownStreets { block: 95.0, length: 260.0, curves: 0.35, branches: 0.85, lanes: 0.3, dead_ends: 0.4, square: 34.0, ..g.streets };
                 g.zones = [zone([1.0, 4.0], [2.0, 12.0], 0.03, 0.45, 0.0), zone([2.0, 7.0], [5.0, 26.0], 0.06, 0.0, 0.12), zone([3.0, 10.0], [8.0, 38.0], 0.12, 0.0, 0.0)];
                 g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, garages: 2, farms: 1, ..Default::default() };
-                g.street_side = TownStreetSide { lamp_spacing: 30.0, bus_stops: 2, pumps: 2, tree_spacing: 16.0, benches: 0.6, ..g.street_side };
+                g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true, true, false], bus_stops: 2, pumps: 2, tree_spacing: 16.0, benches: 0.6, ..g.street_side };
             }
             TownSize::City => {
                 g.radius = 480.0;
                 g.streets = TownStreets { layout: TownLayout::Grid, block: 105.0, length: 700.0, curves: 0.15, branches: 0.95, lanes: 0.1, dead_ends: 0.2, square: 48.0, ..g.streets };
                 g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.02, 0.85, 0.1), zone([2.0, 7.0], [4.0, 22.0], 0.05, 0.25, 0.35), zone([3.0, 9.0], [6.0, 32.0], 0.1, 0.0, 0.1)];
                 g.services = TownServices { shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 1, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, farms: 0 };
-                g.street_side = TownStreetSide { lamp_spacing: 30.0, bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, ..g.street_side };
+                g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true; 3], bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, ..g.street_side };
                 (g.middle, g.outer) = (0.38, 0.78);
                 g.turn = 1.0;
             }
@@ -611,18 +641,71 @@ pub struct TownPaint {
     pub polygons: Vec<Vec<Point>>,
 }
 
+/// Whether a surface is named like the ground of a forest on the game's maps: `cp_conifer_moss1`,
+/// `cp_broadleaf_dense1`, `en_forest_con`, `sa_forest_spruce`.
+pub fn is_forest_floor(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    ["forest", "conifer", "broadleaf", "decid", "woodland"].iter().any(|w| n.contains(w))
+}
+
+/// The surfaces of the map a place leaves alone.
+#[derive(Clone)]
+pub struct KeptSurfaces {
+    layers: [bool; 256],
+    any: bool,
+}
+
+impl Default for KeptSurfaces {
+    fn default() -> Self {
+        Self { layers: [false; 256], any: false }
+    }
+}
+
+impl KeptSurfaces {
+    pub fn of(w: &World, g: &TownGen) -> Self {
+        let mut out = Self::default();
+        for i in g.ground.skip.iter().filter_map(|n| w.layer_index(n)).filter(|i| *i < 256) {
+            (out.layers[i], out.any) = (true, true);
+        }
+        out
+    }
+
+    pub fn has(&self, w: &World, p: Point) -> bool {
+        self.any && self.layers[w.mask.sample(p[0], p[1], w.meta.size_m()) as usize]
+    }
+
+    /// Takes back what would be painted over them.
+    pub fn unpaint(&self, w: &World, tiles: &mut std::collections::HashMap<crate::maskmod::Key, crate::maskmod::Tile>) {
+        use crate::maskmod::{NONE, TILE};
+        if !self.any {
+            return;
+        }
+        for (key, tile) in tiles.iter_mut() {
+            let tile = std::sync::Arc::make_mut(tile);
+            for (k, v) in tile.iter_mut().enumerate().filter(|(_, v)| **v != NONE) {
+                let (x, y) = (key.0 as usize * TILE + k % TILE, key.1 as usize * TILE + k / TILE);
+                if x < w.mask.width && y < w.mask.height && self.layers[w.mask.at(x, y) as usize] {
+                    *v = NONE;
+                }
+            }
+        }
+        tiles.retain(|_, t| t.iter().any(|v| *v != NONE));
+    }
+}
+
 /// The ground plants are taken away from.
 #[derive(Default)]
 pub struct Clearing {
+    keep: KeptSurfaces,
     areas: Vec<(Vec<Point>, [f32; 4])>,
     /// Streets, and how far from their middle nothing may grow.
     lines: Vec<(Vec<Point>, f32)>,
 }
 
 impl Clearing {
-    fn new(areas: Vec<Vec<Point>>, lines: Vec<(Vec<Point>, f32)>) -> Self {
+    fn new(areas: Vec<Vec<Point>>, lines: Vec<(Vec<Point>, f32)>, keep: KeptSurfaces) -> Self {
         let bounds = |a: &[Point]| a.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
-        Self { areas: areas.into_iter().map(|a| { let b = bounds(&a); (a, b) }).collect(), lines }
+        Self { areas: areas.into_iter().map(|a| { let b = bounds(&a); (a, b) }).collect(), lines, keep }
     }
 
     fn contains(&self, p: Point) -> bool {
@@ -638,7 +721,7 @@ impl Clearing {
         }
         let mut plants: std::collections::HashMap<u32, bool> = std::collections::HashMap::new();
         w.objects.for_each_in(bounds[0], bounds[1], bounds[2], bounds[3], |id, o| {
-            if o.flags & crate::objects::FLAG_LOCKED == 0 && !keep.contains(&id) && *plants.entry(o.model).or_insert_with(|| crate::check::is_plant(w.objects.model_path(o))) && self.contains([o.x, o.z]) {
+            if o.flags & crate::objects::FLAG_LOCKED == 0 && !keep.contains(&id) && *plants.entry(o.model).or_insert_with(|| crate::check::is_plant(w.objects.model_path(o))) && self.contains([o.x, o.z]) && !self.keep.has(w, [o.x, o.z]) {
                 out.push(id);
             }
         });
@@ -680,10 +763,12 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[dayz_road_tool::roads::Cata
     town.place_buildings(&mut rng);
     job.check()?;
     town.divide_plots(&mut rng);
+    town.lay_pavements();
     job.stage("Filling the yards");
     town.fill_yards(&mut rng);
     town.fence_plots(&mut rng);
     town.fill_streets(&mut rng);
+    town.lift_on_walks();
     job.check()?;
     let mut out = town.finish();
     out.roads = roads;

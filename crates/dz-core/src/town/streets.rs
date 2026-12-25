@@ -588,7 +588,8 @@ pub(super) fn lay(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], net: &mu
             continue;
         }
         let family = net.streets[i].family.clone();
-        let tail = gen::cap_tail(db, catalog, &family, r"dz\structures\roads\parts");
+        // The road is as wide as it gets where it was drawn to; its ragged tips lie on the other road.
+        let tail = gen::cap_fade(db, catalog, &family, r"dz\structures\roads\parts");
         let (starts, ends) = (net.streets[i].from.is_some(), net.streets[i].to.is_some());
         // The parts come in fixed lengths, so a street between two others starts a little
         // further under the first one until its far end meets the second.
@@ -666,8 +667,11 @@ fn trimmed(net: &Net, i: usize) -> Vec<Point> {
         let (dx, dz) = (line[1][0] - at[0], line[1][1] - at[1]);
         let l = dx.hypot(dz).max(1e-3);
         let sin = ((dx * cross[1] - dz * cross[0]) / l).abs().max(0.5);
-        // A hand's breadth of the end lies over the edge of the other road.
-        let off = ((other.half / sin) - 0.35).clamp(0.0, l - 5.0);
+        // Where the two meet at a slant, one side of the street reaches the other road later
+        // than its middle. The full width of the street runs on until that side is over the edge
+        // too, and a little further, so no grass shows between them.
+        let slant = s.half * ((1.0 - sin * sin).sqrt() / sin).min(1.0);
+        let off = (other.half / sin - slant - 0.6).clamp(0.0, l - 5.0);
         line[0] = [at[0] + dx / l * off, at[1] + dz / l * off];
         if end == 1 {
             line.reverse();
