@@ -32,6 +32,7 @@
 
 ### Fixed
 
+- **Sculpt tools in even rows.** **Holes** stood alone under the other tools of the Sculpt panel, below an empty gap. Now it follows them in the same rows.
 - **No pits at the edge of the map.** Droplet erosion, in the Realistic terrain and Erosion generators, could dig deep pits along the edge, most of all on coarse grids and in the preview. The fine gullies come out a little different than before; the shape of the land stays.
 - **No more X of biomes on a flat map.** On flat ground the Biomes generator laid the biomes out along the diagonals of the map, whatever the seed and the biomes. Now they lie in natural patches that change with the seed.
 - **Undo works while you draw a shape or a road.** Ctrl+Z now takes back the last point of the polygon or polyline being drawn, instead of undoing an earlier change of the map. The same goes for generated roads. The Undo button, the **Edit** menu and **All commands** (F1) now do the same as the key.
