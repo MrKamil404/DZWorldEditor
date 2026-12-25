@@ -220,6 +220,179 @@ Good to know:
   for the whole map.
 * On a map of the game only the forests and rocks are made.
 
+## Villages, towns and cities
+
+**Hamlet**, **Village**, **Small town** and **City** (in **Built-in > Generators**) build a whole
+place at once: streets, buildings, plots with fences, yards and what stands along the streets.
+How far houses stand from the road, how the streets branch and which side of a building looks at
+the road were measured on Chernarus, Livonia and Sakhal.
+
+![A small town made by the generator: the square with a church, the main street and side streets](screenshots/gen-town.jpg)
+
+Drop one on the map and press **Generate**. It fills a circle round the point; the rings show its
+radius, its middle and its edge. Dropped on a polygon it fills that shape instead.
+
+* **Kind of place** and **Built like on** choose the size and the map whose buildings, fences and
+  roads are used. Changing one of them fills in all other settings; your prefabs stay. **Seed**
+  gives another place with the same settings.
+  * **Chernarus and Sakhal** mixes the two, as both maps are in the same country. **Livonia** is
+    built in the Polish way, with its own fences, benches, bins, signs and monuments.
+* **Streets** are classic roads, laid from the road parts of the game. Each of them is a road of
+  its own: you can select it, change its line or its type, or delete it. Generating the place
+  again lays all of them anew, so make such changes last. Layouts: *Along one street*, *Branching
+  streets* and *Blocks*. Side streets start at the edge of the street they leave, as on the maps
+  of the game, and keep below the **steepest street** you allow.
+  * **Regular blocks** (for *Blocks*) says how even the streets of a city are. Low, they bend, meet
+    at all angles and make blocks of all sizes, as in towns that grew over the centuries. High, they
+    are straight as if drawn with a ruler. Cities built like Livonia and Chernarus start low, those
+    like Sakhal higher; this and the numbers of streets come from the maps of 15 real towns.
+  * **Main roads out** is how many main roads leave the place. The main street makes two of them, the
+    others start near the middle.
+  * **Open square in the middle** is paved, with trees in grates, benches, lamps and a monument or a
+    fountain. **Town hall on the square** says how often one of the offices, a town hall if there is
+    one, stands at its far end and looks at the street across it.
+  * With **Build along roads that are already there**, a road through the place becomes its main
+    street. With **Join a road nearby**, the main street is led on to the nearest road outside.
+* **Middle, round it, edge**: houses stand closer to each other and to the road in the middle.
+  Each of the three parts has its own distances, share of empty plots and terraced houses.
+  * **Overgrown empty plots** says how many of the empty plots have bushes and young trees on them.
+  * **Houses askew to the road** is the share of houses with a garden that stand clearly turned off
+    the line of the road, by up to the angle below it. Neighbours are often turned alike.
+    **Random turn** moves all houses a little.
+* **Terraced houses** is the share of blocks that have them. No two blocks are alike: the houses
+  take the whole block, about half of it, one side of a street, two sides or only a corner, and
+  houses with gardens stand on the rest. **Whole blocks of them** says how many blocks they close
+  on all sides; set it to 0 for short rows like those on Chernarus, or higher for an old town.
+  Where a row goes round the corner of two streets, a corner house joins its two sides. It needs
+  streets that meet about square and room on the corner; shops and offices keep away from it.
+  The houses between two corners are chosen so that their widths fill the street, wall to wall.
+  Where no choice fits, or a row gets long, a way into the yards stays open, wide enough for a
+  car. The more different terraced houses there are under **Buildings**, the more rows close.
+  * Behind each row lie long yards, and two rows never stand back to back without them. Two or
+    three houses share a yard. A path of old panels leads along the back doors, then comes the
+    court, and at the back of many yards lie small fenced gardens with greenhouses, firewood and
+    hutches.
+* **Housing estates** are where blocks of flats stand: on a lawn of their own, with paths to the
+  entrances, a playground, garages, trees and a car park by the street. Set how many estates there
+  are and how many blocks each has. **Blocks of flats** in the settings above puts single blocks
+  between the houses too; it is 0 in new places.
+  * **Scattered blocks** is the share of estates whose blocks stand freely, each at an angle of its
+    own, with winding paths between them. In the others the blocks stand in straight rows. At 0 all
+    estates have rows, at 100 % none has.
+  * **Between the blocks m** says how far apart they stand; each estate takes a value between the
+    two. Where streets leave too little room they stand closer.
+* **Buildings** are listed by what they are for. Choose where each may stand and how often it
+  comes. **Front** is the side that looks at the road. *Automatic* takes the side the game's maps
+  turn to the road; for your own models it takes the side with the most doors. If a model of yours
+  stands with its back to the road, choose its front here. **Main streets**, **Side streets** and
+  **Lanes and dirt roads** say along which roads a building may stand: terraced houses, blocks of
+  flats and most services keep away from lanes and dirt roads unless you allow it.
+  * Each building has a button that moves it to another kind. **New kind** makes a kind of your
+    own, such as *Town hall* or *Market*: give it a name, say how many there are and which kind it
+    is **treated like** (where it stands, whether it has a car park and what stands round it).
+* **Shops, services and farms** sets how many shops, pubs, churches, schools, police stations and
+  so on the place has. The most important ones stand by the square and the main street. Farms stand
+  on the edge.
+  * A **Factory** is two or three halls and workshops round a fenced yard, away from the middle.
+  * **Parks** are lawns by a street with paths, benches, old trees and a monument, each in another
+    part of the place.
+* **Car parks and details** is about shops, pubs, offices, clinics, stations and schools. A car park
+  lies beside the building with its own way in from the road, painted bays and wrecks in some of
+  them. Big shops stand back from the street behind theirs, with a way past the shop to a yard for
+  deliveries; **In front of big shops** says how often. **Kerbs round them** lays kerbs along car
+  parks and petrol stations on paved streets. The size of the building decides how many bays it has, between **Fewest bays** and **Most
+  bays**. **Details round them** sets how much stands there: tables and sunshades at pubs, pallets,
+  crates and containers behind shops, fire engines before a fire station, police cars and concrete
+  blocks at the police, tyres round garages. Town halls and offices have a paved forecourt with
+  benches, lamps and flags, and a place has only one town hall. Hospitals have an ambulance by the
+  entrance and a way for cars to the back. Behind them lies a garden with benches, or a camp with
+  tents, ambulances before the garages and army lorries by the kerb. Shops have containers, pallets,
+  rubbish and now and then an old bus at the back.
+* **Petrol stations** (in **Shops, services and farms**) stand on main roads, on a hard surface
+  with two ways in, so a car drives through past the pumps. Some have a garage for repairs.
+* **Plots and fences**, **In the yards** and **Along the streets** set the rest: how many plots are
+  fenced and with what, sheds, outdoor toilets, greenhouses, fruit trees, firewood, power poles,
+  street lamps, bus stops, water pumps and road signs.
+  * How big plots are is set for houses, terraced houses, blocks of flats, and shops and services,
+    each on its own. **Depth m** is the length from the road to the back. With **Set the width** you
+    choose the width along the road too. Give terraced houses a large depth for long yards behind
+    them, and houses a large width for wide gardens. Where there is less room, plots are smaller.
+  * **Houses in a second row** is the share of houses with another one behind them, on a plot of its
+    own at the end of a dirt way between two older plots. They stand only where there is enough land.
+  * **Shared courtyards** says how many yards behind terraced houses belong to all neighbours:
+    bins, a row of sheds, parked cars, garages and a sandbox. The others look like the yard of one
+    house. **Small gardens at the back** says how many rows have gardens at the far end.
+  * **Cars at the kerb per 100 m** parks wrecks along the paved streets in the middle, and half as
+    many round it. None stands at a crossing, a gate or a bus stop.
+  * Each fence has a **Wicket** and a **Gate for cars**. The wicket stands near the path to the
+    door and the gate where the drive is, both only where whole fence pieces fit beside them.
+  * Fences keep clear of houses, sheds and wrecks: a piece that would go through one is left out.
+    Their good side looks out of the plot, the posts and rails stand inside.
+  * **Fences of shops, clinics and stations** are a list of their own: wire mesh, brick and concrete.
+    With none in the list they get the same fences as houses.
+  * **Pavements** line main and side streets with a hard surface, in the parts of the place you
+    choose. They turn the corners at crossings and stop at lanes and dirt roads. Choose the pavement
+    for main streets and for side streets: *Wide*, *Narrow*, *None* or *Automatic*, which is wide in
+    the middle of towns and narrow elsewhere. **Gap to the road m** moves the pavement away from the
+    road.
+  * **Trees by the pavement** stand behind it, in a grate, and never in the pavement itself.
+  * **Wires between poles** hang the wires on the wooden poles of the game. Poles stand behind the
+    pavement. At the end of a line and where lines meet stand the poles made for that, and the lines
+    of side streets join the one of the street they leave.
+* **Ground**: no building stands on ground steeper than **Max slope**, in water or on another
+  building. The ground under buildings and streets is levelled, plants in the way are taken away
+  and the yards, roadsides and the middle get their surfaces.
+  * The surface under a street is as wide as the street with its pavements. **Past the road's edge
+    m** makes it wider, or narrower below 0.
+  * **Skipped surfaces** are left alone: nothing is built or painted on them and their trees stay.
+    **+ Forest floors** adds those of the map that are named like the ground of a forest, so the
+    woods you already have are not cut down.
+
+### Your own plots and places
+
+The generator can build with your prefabs: a farmhouse with its yard, a town hall with its
+promenade, a playground.
+
+1. Lay the place out on the map, select its objects and press **Create prefab** (see
+   [Objects](objects.md)).
+2. In the Details of the prefab choose **What it is**: a house, a shop, offices, a petrol station, a
+   square, a housing estate and so on. *Other place* is for anything else. The generator then
+   knows where it belongs and how often it comes.
+3. **Side by the road** is the side that looks at the street. *Automatic* finds it from the gates,
+   or from the front of the main building. The text below says what was recognised: the size, the
+   side by the road, the fence and its ways in.
+4. In the settings of the village or town tick it under **Prefabs**, or drop it there. The number is
+   its weight against the models of the same kind. It starts so high that about every second place
+   of that kind is your prefab.
+5. The list beside the number says what it is in this place. Choose another kind there, or
+   **+ New kind** to give the prefab a number of its own. A prefab that does not say what it is gets
+   the kind of its buildings, if they are models of the game.
+
+How many there are of each kind is set under **Shops, services and farms**: with 3 shops there are
+three, and some of them are your prefab. Houses have no number, they fill the streets. To see only
+your prefab, set the weight of the other models of that kind to 0 or delete them.
+
+What happens to its fence:
+
+* **With a fence all round**, the prefab is a plot. Plots are rarely the same shape as yours, so the
+  fence is laid anew along the borders of each one, with your fence, wickets and gates. What stands
+  by the fence moves with it and turns along it; the house and what stands by it stay together.
+  Neighbours share the fence between them.
+* **Without a fence**, or with fences only here and there, the prefab is copied as it is, and the
+  generator adds no fence. This suits a town hall on a promenade.
+
+A changed prefab is taken anew when you press **Generate** again. The project keeps a copy of the
+prefabs it uses, so it can be opened on another computer without your library.
+
+Good to know:
+
+* Moving, copying or deleting the generator takes its streets with it. When you delete it, you can
+  keep the streets as roads of their own.
+* One undo takes a whole run back, and the trees that were in the way return.
+* On maps of the game the ground and surfaces stay as they are; only streets and buildings are
+  placed.
+* The generator needs the game's road and building models on the work drive.
+
 ## Realistic terrain
 
 The **Realistic terrain** generator shapes the ground the way the Earth does. Rock is pushed up
@@ -324,7 +497,7 @@ Some generators with their settings in the Details, as they stand on a real map:
 | Whole landscape | [Biomes](#biomes): ground, forests, rocks and satellite by climate or by shape |
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchard and vineyard rows, tree alleys, area and line scatter |
 | Water | Rivers and streams with water of their own, along your line or found on the terrain, with bridges and fords where they cross roads, shaped to the bed, with gravel, grass, stones and reeds on the banks, packed into the map on Build (or the game's straight and bend models, as before), ponds and lakes that dig their own basins, dams that fill the valley behind them, wetlands and marshes |
-| Settlements and lines | Settlement, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
+| Settlements and lines | [Hamlets, villages, small towns and cities](#villages-towns-and-cities), groups of buildings, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
 | Terrain | [Realistic terrain](#realistic-terrain), terrain shape (including volcanic island, fjords, sand desert and karst), hydraulic and thermal erosion, terraces, terrain along a line |
 | Surfaces and clean-up | Rule-based surface painting (with biome presets), removing objects by category or name |
 | Landscape | Coast, cliffs and rocks, fields, wetland and marsh |
@@ -596,8 +769,9 @@ Some generators with their settings in the Details, as they stand on a real map:
   and leaves the places another zone has used. Dropped on a shape layer, one generator makes a zone
   of each of its polygons. How much of everything there is, and which models, can be changed in the
   Details.
-* **Settlement** can take the game's buildings of a village, town, farm, industrial area or
-  military base from the work drive, gives each building a yard with its own surface, and fences
+* **Group of buildings** (called Settlement before) scatters buildings round a point without
+  streets. For a village or a town use [Villages, towns and cities](#villages-towns-and-cities).
+  It can take the game's buildings of a village, town, farm, industrial area or military base from the work drive, gives each building a yard with its own surface, and fences
   some of the plots, leaving the side to the street open.
 * **Fence** sets wall or fence pieces along a line. With *Join the pieces at corners*, two more
   options help thick walls: *Close the corners of thick walls* lets the pieces on both sides of a
@@ -617,7 +791,7 @@ Some generators with their settings in the Details, as they stand on a real map:
   *One fence on shared borders* (on by default) lays a single fence where neighbouring plots
   meet. When a Fence generator works on a layer of plots, the first plot gets the fence on the
   border it shares with the next one. When two Fence generators meet, the older one keeps the
-  fence. Settlement fences its yards the same way.
+  fence. Group of buildings fences its yards the same way.
 
   *Wickets, gates and gaps* puts openings into the fence. Add one with a button, then click the
   fence on the map to place it (or type its distance from the start of the line):

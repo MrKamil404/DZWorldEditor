@@ -1403,6 +1403,11 @@ impl Motion {
     pub fn is_still(&self) -> bool {
         self.yaw.abs() < 1e-4 && self.shift[0].abs() < 1e-4 && self.shift[1].abs() < 1e-4
     }
+    /// The motion that takes everything back.
+    pub fn back(&self) -> Self {
+        let turned = Motion { pivot: [0.0; 2], yaw: -self.yaw, shift: [0.0; 2] }.apply(self.shift);
+        Motion { pivot: self.pivot, yaw: -self.yaw, shift: [-turned[0], -turned[1]] }
+    }
     pub fn apply(&self, p: [f32; 2]) -> [f32; 2] {
         let (sin, cos) = self.yaw.to_radians().sin_cos();
         let (rx, rz) = (p[0] - self.pivot[0], p[1] - self.pivot[1]);

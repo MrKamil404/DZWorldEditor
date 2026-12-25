@@ -482,28 +482,8 @@ pub fn contains(o: &crate::objects::Obj, info: &crate::model_info::ModelInfo, at
 /// How deep two objects stand in one another, in metres: the least overlap of their rotated
 /// footprints along the four axes of the two boxes (0 when they do not touch).
 fn overlap(a: &crate::objects::Obj, ia: &crate::model_info::ModelInfo, b: &crate::objects::Obj, ib: &crate::model_info::ModelInfo) -> f32 {
-    let boxed = |o: &crate::objects::Obj, i: &crate::model_info::ModelInfo| {
-        let (hx, hz) = i.footprint();
-        // The box's middle may be off its origin.
-        let (cx, cz) = ((i.min[0] + i.max[0]) * 0.5 * o.scale, (i.min[2] + i.max[2]) * 0.5 * o.scale);
-        let (s, c) = o.yaw.to_radians().sin_cos();
-        let centre = [o.x + cx * c + cz * s, o.z - cx * s + cz * c];
-        (centre, [[c, -s], [s, c]], [hx * o.scale, hz * o.scale])
-    };
-    let (ca, axa, ha) = boxed(a, ia);
-    let (cb, axb, hb) = boxed(b, ib);
-    let d = [cb[0] - ca[0], cb[1] - ca[1]];
-    let mut least = f32::MAX;
-    for axis in [axa[0], axa[1], axb[0], axb[1]] {
-        let project = |ax: &[[f32; 2]; 2], h: &[f32; 2]| h[0] * (ax[0][0] * axis[0] + ax[0][1] * axis[1]).abs() + h[1] * (ax[1][0] * axis[0] + ax[1][1] * axis[1]).abs();
-        let gap = (d[0] * axis[0] + d[1] * axis[1]).abs();
-        let depth = project(&axa, &ha) + project(&axb, &hb) - gap;
-        if depth <= 0.0 {
-            return 0.0;
-        }
-        least = least.min(depth);
-    }
-    least
+    use crate::footprint::Footprint;
+    (-Footprint::of(a, ia).gap(&Footprint::of(b, ib))).max(0.0)
 }
 
 /// Groups of items that lie within `radius` of the first of their group.

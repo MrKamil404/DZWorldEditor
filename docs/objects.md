@@ -35,7 +35,9 @@ scales them.
   The Details panel says so, and where BI made a copy without land contact (`_nolc`) its button
   puts that copy in place, which keeps the elevation it is given.
 * **Create prefab** makes a reusable group of the selected objects in the library. It keeps where
-  each object stands, so the group is placed again as it is.
+  each object stands, so the group is placed again as it is. With **What it is** in its Details,
+  the generator of villages and towns builds with it too (see
+  [Your own plots and places](generators.md#your-own-plots-and-places)).
 * **Create preset** makes an object preset of the library from the models of the selected objects,
   to place or paint them again in the same mix. Each model gets a weight by how often it comes
   (in percent), the size range is that of the selected objects, **Random rotation** is on unless

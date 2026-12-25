@@ -945,6 +945,7 @@ mod tests {
             name: "Biomes".into(),
             kind: crate::library::GeneratorKind::Dam(g.clone()),
             target: crate::library::GenTarget::Map,
+            routes: Vec::new(),
             objects: ids,
             modifier: None,
             removed: Vec::new(),

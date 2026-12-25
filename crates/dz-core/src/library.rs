@@ -1,6 +1,7 @@
 //! Reusable generators and object presets, and the generators placed in a project.
 use crate::objects::Obj;
 use crate::gen::{ErosionParams, PaintRule, ScatterRule, SettlementRule, TerrainParams};
+use crate::town::{TownGen, TownRegion, TownSize};
 use forest_core::preset::{ColorFilter, ForestProject};
 use forest_core::user_presets::UserPreset;
 use serde::{Deserialize, Serialize};
@@ -796,6 +797,8 @@ pub enum GeneratorKind {
     Dam(crate::dams::DamGen),
     /// Lakes in the hollows of the ground: see [`crate::lakes`].
     Lakes(crate::lakes::LakeGen),
+    /// Villages, small towns and cities with streets of road parts: see [`crate::town`].
+    Town(Box<crate::town::TownGen>),
 }
 
 /// What a generator needs to be pointed at.
@@ -808,6 +811,8 @@ pub enum TargetKind {
     Any,
     /// Works on the terrain of the whole map.
     Map,
+    /// A point with a radius round it, or an area.
+    Place,
 }
 
 impl GeneratorKind {
@@ -817,6 +822,7 @@ impl GeneratorKind {
             GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Roadblock(_) | GeneratorKind::BendLine(_) => TargetKind::Line,
             GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) | GeneratorKind::Ivy(_) => TargetKind::Area,
             GeneratorKind::Settlement(_) => TargetKind::Point,
+            GeneratorKind::Town(_) => TargetKind::Place,
             // A river with water of its own also finds its streams in an area or on the map.
             GeneratorKind::River(g) if g.mesh => TargetKind::Any,
             GeneratorKind::Fence(_) | GeneratorKind::Dam(_) | GeneratorKind::PowerLine(_) | GeneratorKind::River(_) | GeneratorKind::Line(_) | GeneratorKind::LineTerrain(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::Underground(_) | GeneratorKind::Cableway(_) => TargetKind::Line,
@@ -862,6 +868,7 @@ impl GeneratorKind {
                 | GeneratorKind::Landform(_)
                 | GeneratorKind::Dam(_)
                 | GeneratorKind::Lakes(_)
+                | GeneratorKind::Town(_)
         )
     }
     /// Variants of 0.4.4 to 0.6.1 that projects keep in `extra_generators`.
@@ -882,7 +889,8 @@ impl GeneratorKind {
         match self {
             GeneratorKind::Forest(_) => "Forest",
             GeneratorKind::SurfacePaint { .. } => "Surface painting",
-            GeneratorKind::Settlement(_) => "Settlement",
+            GeneratorKind::Settlement(_) => "Group of buildings",
+            GeneratorKind::Town(_) => "Village, town, city",
             GeneratorKind::Fence(_) => "Fence",
             GeneratorKind::PowerLine(_) => "Power line",
             GeneratorKind::Scatter(_) => "Area: Random",
@@ -1095,6 +1103,13 @@ pub struct Prefab {
     pub name: String,
     #[serde(default)]
     pub folder: String,
+    /// What it is for the generator of villages, towns and cities (see `town::prefabs`); `None`
+    /// for a set that is only placed by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<crate::town::TownRole>,
+    /// The side of it that generator turns to the road.
+    #[serde(default, skip_serializing_if = "crate::town::TownFront::is_auto")]
+    pub front: crate::town::TownFront,
     pub items: Vec<PrefabItem>,
 }
 
@@ -1127,7 +1142,7 @@ impl Prefab {
                 flags: o.flags & ((1 << crate::objects::LAYER_SHIFT) - 1),
             }
         }).collect();
-        Prefab { id, name, folder: String::new(), items }
+        Prefab { id, name, folder: String::new(), place: None, front: Default::default(), items }
     }
     /// The objects of the prefab with its middle at (x, z), turned by `yaw` degrees.
     pub fn objects_at(&self, x: f32, z: f32, yaw: f32, height: &crate::terrain::Heightmap) -> Vec<(String, Obj)> {
@@ -1807,7 +1822,7 @@ mod bundle_tests {
         l.objects.push(ObjectPreset { id: 7, name: "Crates".into(), folder: String::new(), items: vec![("a.p3d".into(), 1.0)], scale_min: 1.0, scale_max: 1.0, random_yaw: true, align: false });
         let kind = GeneratorKind::Fence(FenceGen { preset: Some(7), ..Default::default() });
         l.generators.push(GeneratorPreset { id: 1, name: "Farm fence".into(), folder: f, kind });
-        l.prefabs.push(Prefab { id: 3, name: "Camp".into(), folder: String::new(), items: Vec::new() });
+        l.prefabs.push(Prefab { id: 3, name: "Camp".into(), folder: String::new(), place: None, front: Default::default(), items: Vec::new() });
         l
     }
 
@@ -1935,10 +1950,15 @@ mod bundle_tests {
 pub fn built_in_generators() -> Vec<GeneratorPreset> {
     let rule = PaintRule::default();
     let make = |id, name: &str, kind| GeneratorPreset { id, name: name.to_string(), folder: BUILT_IN.to_string(), kind };
+    let town = |size| GeneratorKind::Town(Box::new(TownGen::preset(TownRegion::Chernarus, size)));
     vec![
         make(1, "Forest", GeneratorKind::Forest(Box::default())),
         make(2, "Surface painting", GeneratorKind::SurfacePaint { rules: vec![rule], seed: 1 }),
-        make(3, "Settlement", GeneratorKind::Settlement(SettlementRule::default())),
+        make(57, "Hamlet", town(TownSize::Hamlet)),
+        make(58, "Village", town(TownSize::Village)),
+        make(59, "Small town", town(TownSize::SmallTown)),
+        make(60, "City", town(TownSize::City)),
+        make(3, "Group of buildings", GeneratorKind::Settlement(SettlementRule::default())),
         make(4, "Fence", GeneratorKind::Fence(FenceGen::default())),
         make(5, "Power line", GeneratorKind::PowerLine(PowerGen::default())),
         make(6, "Area: Random", GeneratorKind::Scatter(ScatterRule::default())),
@@ -2477,6 +2497,8 @@ pub fn built_in_prefabs() -> Vec<Prefab> {
         id,
         name: name.to_string(),
         folder: BUILT_IN.to_string(),
+        place: None,
+        front: Default::default(),
         items,
     };
     vec![
@@ -2592,6 +2614,9 @@ pub struct GeneratorInstance {
     /// so their model files can be made again where they are missing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ponds: Vec<crate::ponds::KeptPond>,
+    /// The roads the generator laid: the streets of a town, by their ids in the project's roads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<u64>,
 }
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -2846,7 +2871,8 @@ mod tests {
     #[test]
     fn built_ins_cover_every_kind() {
         let names: Vec<&str> = built_in_generators().iter().map(|g| g.kind.type_name()).collect();
-        assert_eq!(names.len(), 56);
+        assert_eq!(names.len(), 60);
+        assert!(names.contains(&"Village, town, city") && names.contains(&"Group of buildings"));
         assert!(names.contains(&"Biomes") && names.contains(&"Realistic terrain") && names.contains(&"Dam") && names.contains(&"Lakes in hollows") && names.contains(&"Ivy on buildings"));
         assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings") && names.contains(&"Underground passage") && names.contains(&"Cableway and ski lift"));
     }

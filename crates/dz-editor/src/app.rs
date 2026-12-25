@@ -3815,17 +3815,20 @@ impl App {
     /// Copies a generator with its objects, its terrain modifier and the shape it works on.
     fn duplicate_generator(&mut self, id: u64) {
         use dz_core::library::GenTarget;
+        self.ensure_mod_layers();
         let Some(doc) = &mut self.doc else { return };
         let Some(g) = doc.world.generators.iter().find(|g| g.id == id).cloned() else { return };
-        let (before_gens, before_mods, before_shapes) = (doc.world.generators.clone(), doc.world.modifiers.clone(), doc.world.shape_layers.clone());
-        let (change, map) = copy_objects(&mut doc.world, &g.objects);
+        let (before_gens, before_mods, before_shapes, before_routes) = (doc.world.generators.clone(), doc.world.modifiers.clone(), doc.world.shape_layers.clone(), doc.world.routes.clone());
+        let (mut change, mut map) = copy_objects(&mut doc.world, &g.objects);
         let mut n = g.clone();
         n.id = dz_core::library::new_id();
         n.name = copy_name(&g.name, |x| doc.world.generators.iter().any(|g| g.name == x));
         n.objects = g.objects.iter().filter_map(|o| map.get(o).copied()).collect();
-        // What it took off the map is gone already, and its painted ground is a picture.
+        // What it took off the map is gone already. The surface it painted goes with the copy
+        // when that is moved; without objects there is nothing to move.
         n.removed.clear();
-        n.mask_modifier = None;
+        let before_masks = doc.world.mask_mods.modifiers.clone();
+        n.mask_modifier = g.mask_modifier.filter(|_| !g.objects.is_empty()).and_then(|m| doc.world.mask_copy(m, n.name.clone()));
         n.sat_modifier = None;
         let mut copy_modifier = |known: Option<u64>| known.and_then(|m| doc.world.modifiers.iter().find(|x| x.id == m).cloned()).map(|mut m| {
             m.id = doc.world.new_modifier_id();
@@ -3846,11 +3849,34 @@ impl App {
                 }
             }
         }
+        // The streets of a town are copied with it.
+        n.routes.clear();
+        let first_street = doc.world.routes.len();
+        for route in before_routes.iter().filter(|r| g.routes.contains(&r.id)) {
+            let (c, m) = copy_objects(&mut doc.world, &route.objects);
+            change.extend(c);
+            let mut copy = route.clone();
+            copy.id = dz_core::library::new_id();
+            copy.objects = route.objects.iter().filter_map(|o| m.get(o).copied()).collect();
+            copy.modifier = None;
+            n.routes.push(copy.id);
+            doc.world.routes.push(copy);
+            map.extend(m);
+        }
         let new_id = n.id;
         doc.world.generators.push(n);
+        for i in first_street..first_street + before_routes.iter().filter(|r| g.routes.contains(&r.id)).count() { self.sync_route_modifier(i); }
+        let Some(doc) = &mut self.doc else { return };
         let mut steps = vec![Change::Objects(change), Change::Generators(before_gens)];
+        if doc.world.routes.len() != before_routes.len() {
+            steps.push(Change::Routes(before_routes));
+        }
         if doc.world.modifiers.len() != before_mods.len() {
             steps.push(Change::Modifiers(before_mods));
+        }
+        if doc.world.mask_mods.modifiers.len() != before_masks.len() {
+            steps.push(Change::MaskMods(before_masks));
+            doc.dirty.mask = true;
         }
         if shapes_changed {
             steps.push(Change::Shapes(before_shapes));
@@ -3895,6 +3921,17 @@ impl App {
                         doc.world.recompose(Some(r));
                         self.height_changed(r);
                     }
+                }
+                // The surface it painted goes with what stands on it.
+                steps.extend(g.mask_modifier.and_then(|id| crate::maskmods::follow(self, id, m)));
+                // The streets of a town go with its houses.
+                let streets: Vec<usize> = self.doc.as_ref().map(|d| (0..d.world.routes.len()).filter(|i| g.routes.contains(&d.world.routes[*i].id)).collect()).unwrap_or_default();
+                if let Some(doc) = self.doc.as_mut().filter(|_| !streets.is_empty()) {
+                    steps.push(Change::Routes(doc.world.routes.clone()));
+                    let mods = doc.world.modifiers.clone();
+                    for i in &streets { doc.world.routes[*i].moved(m); }
+                    let changed = streets.iter().filter(|i| self.sync_route_modifier(**i).is_some()).count();
+                    if changed > 0 && !steps.iter().any(|s| matches!(s, Change::Modifiers(_))) { steps.push(Change::Modifiers(mods)); }
                 }
                 let Some(doc) = &mut self.doc else { return steps };
                 match &g.target {

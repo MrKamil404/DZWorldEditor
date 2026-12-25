@@ -127,6 +127,21 @@ fn store_in_inner(app: &mut App, known: Option<u32>, generator: Option<u64>, kin
     Some(id)
 }
 
+/// Takes the surface a generator painted along when what it made is moved. Gives the change for
+/// the history.
+pub fn follow(app: &mut App, id: u32, m: &dz_core::world::Motion) -> Option<Change> {
+    app.ensure_mod_layers();
+    if app.ground_locked() { return None; }
+    let d = app.doc.as_mut()?;
+    let mut tiles = d.world.mask_moved_tiles(id, m)?;
+    let before = d.world.mask_mods.modifiers.clone();
+    let cleared = d.world.mask_replace_tiles(id, HashMap::new());
+    dz_core::maskmod::keep_tile_limit(&d.world, &mut tiles);
+    let touched = d.world.mask_replace_tiles(id, tiles);
+    for r in cleared.into_iter().chain(touched) { app.mask_recomposed(r); }
+    Some(Change::MaskMods(before))
+}
+
 /// Takes a generator's mask modifier away with it.
 pub fn remove(app: &mut App, id: u32, label: &str) {
     app.ensure_mod_layers();
