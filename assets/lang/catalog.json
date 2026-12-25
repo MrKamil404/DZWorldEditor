@@ -24176,5 +24176,30 @@
     "pl": "Włącz wszystkie",
     "de": "Alle einschalten",
     "ru": "Включить все"
+  },
+  "The editor had an error last time": {
+    "pl": "Ostatnio w edytorze wystąpił błąd",
+    "de": "Beim letzten Mal gab es einen Fehler im Editor",
+    "ru": "В прошлый раз в редакторе произошла ошибка"
+  },
+  "Copy the report and send it to the author of the editor, with a few words on what you were doing. It helps to fix the error.": {
+    "pl": "Skopiuj raport i wyślij go autorowi edytora, z kilkoma słowami o tym, co było robione. To pomaga naprawić błąd.",
+    "de": "Kopieren Sie den Bericht und senden Sie ihn dem Autor des Editors, mit ein paar Worten dazu, was Sie gerade gemacht haben. Das hilft, den Fehler zu beheben.",
+    "ru": "Скопируйте отчёт и отправьте его автору редактора, коротко описав, что вы делали. Это поможет исправить ошибку."
+  },
+  "The editor sends nothing by itself. The report can hold names of your files and folders.": {
+    "pl": "Edytor sam niczego nie wysyła. Raport może zawierać nazwy Twoich plików i folderów.",
+    "de": "Der Editor sendet nichts von selbst. Der Bericht kann Namen Ihrer Dateien und Ordner enthalten.",
+    "ru": "Редактор сам ничего не отправляет. В отчёте могут быть имена ваших файлов и папок."
+  },
+  "Copy the report": {
+    "pl": "Skopiuj raport",
+    "de": "Bericht kopieren",
+    "ru": "Скопировать отчёт"
+  },
+  "Open its folder": {
+    "pl": "Otwórz jego folder",
+    "de": "Seinen Ordner öffnen",
+    "ru": "Открыть его папку"
   }
 }

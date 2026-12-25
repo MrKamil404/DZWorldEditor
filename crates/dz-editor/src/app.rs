@@ -631,6 +631,8 @@ pub struct App {
     pub updater: Updater,
     /// What the editor needs and did not find when it started.
     pub path_notices: crate::path_notices::PathNotices,
+    /// The error report of the last run, while its window is open.
+    pub crash_report: Option<String>,
     pub assets: Arc<AssetIndex>,
     pub(crate) assets_rx: Option<Receiver<AssetIndex>>,
     pub surfaces: Vec<String>,
@@ -1011,7 +1013,7 @@ impl App {
         let surface_catalog = Arc::new(dz_core::surfaces::SurfaceCatalog::load(&root));
         let step_sounds = read_step_sounds(&root);
         let mut app = Self {
-            ctx, db, loader, thumbs, updater, path_notices, surfaces,
+            ctx, db, loader, thumbs, updater, path_notices, crash_report: crate::crash::take(&data_dir()), surfaces,
             assets: Arc::new(AssetIndex::default()), assets_rx: None,
             doc: None, renderer: Default::default(), layer_rx: None, layer_averages: Vec::new(), map_cfg_assets_key: Default::default(), map_cfg_assets_rx: None, map_cfg_asset_status: Default::default(), map_cfg_ocean_nice: None, map_cfg_ocean_storm: None, map_cfg_preview: None, check: Default::default(), shown_game_surfaces: false, goto: Default::default(), find: Default::default(), bulk: Default::default(), palette: Default::default(), asked_action: None, drawn_taken: Default::default(), measure: Default::default(), stamps: Default::default(), time_of_day: 10.0, sky: Default::default(), overcast: 0.2, flow_key: 0, flow_at: None, density_rev: u64::MAX, layer_thumbs: Vec::new(),
             road_catalog: Arc::new(Vec::new()), road_families: Vec::new(), road_rx: None,

@@ -406,6 +406,7 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
     crate::team_ui::window(app, ctx);
     app.updater.window(ctx);
     crate::path_notices::show(app, ctx);
+    crate::crash::window(app, ctx);
     saving_overlay(app, ctx);
     crate::asset_browser::drag_ghost(app, ctx);
 }
