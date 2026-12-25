@@ -1722,11 +1722,14 @@ fn sculpt_mode(app: &mut App, ui: &mut egui::Ui) {
         ];
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
-            ui.add_enabled_ui(!ground_locked, |ui| {
-                for (tool, icon, name, what) in tools {
-                    if crate::tool_icons::tile(ui, app.sculpt.tool == tool && !app.hole_tool, icon, &t(name), t(what)).clicked() { app.sculpt.tool = tool; app.hole_tool = false; }
-                }
-            });
+            // Faded rather than put in a disabled part of their own: that part would be one block
+            // of the row, and Holes would land under it with a gap.
+            let opacity = ui.opacity();
+            if ground_locked { ui.set_opacity(opacity * 0.4); }
+            for (tool, icon, name, what) in tools {
+                if crate::tool_icons::tile(ui, app.sculpt.tool == tool && !app.hole_tool, icon, &t(name), t(what)).clicked() && !ground_locked { app.sculpt.tool = tool; app.hole_tool = false; }
+            }
+            ui.set_opacity(opacity);
             if crate::tool_icons::tile(ui, app.hole_tool, G::Holes, &t("Holes"), t("Paints the cells the game does not draw, for entrances under the ground.")).clicked() && !ground_locked { app.hole_tool = !app.hole_tool; }
         });
         let what = if app.hole_tool {
