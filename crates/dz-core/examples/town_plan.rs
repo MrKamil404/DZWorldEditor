@@ -197,8 +197,8 @@ fn sample_prefabs(db: &ModelDb) -> Vec<dz_core::library::Prefab> {
     let ring = |x: f32, z: f32| vec![[-x, -z], [x, -z], [x, z], [-x, z], [-x, -z]];
     vec![
         make("My farmhouse plot", TownRole::Home, 37.0, Some((r"walls\wall_fen1_5", ring(12.5, 17.5), vec![(4.5, r"walls\wall_gate_fenr_big"), (13.0, r"walls\wall_gate_fenr")])), &[
-            (r"residential\houses\house_1w01", 1.0, -4.0, 0.0, 0.0), ("shed_w1", -9.5, 13.5, 0.0, 180.0), ("misc_toilet_dry", 11.0, 15.8, 0.0, 180.0), ("misc_greenhouse", 9.0, 5.0, 0.0, 90.0),
-            ("misc_woodreserve", -11.4, 3.0, 0.0, 90.0), ("misc_woodpile1", -10.6, 5.5, 0.0, 80.0), ("misc_bench3", 1.0, 3.6, 0.0, 0.0), ("t_malusdomestica_2s", 0.0, 11.0, 0.0, 30.0), ("t_malusdomestica_3s", 4.0, 12.5, 0.0, 80.0),
+            (r"residential\houses\house_1w01", 1.0, -4.0, 0.0, 0.0), ("shed_w1", -9.0, 13.5, 0.0, 180.0), ("misc_toilet_dry", 11.0, 15.8, 0.0, 180.0), ("misc_greenhouse", 9.0, 5.0, 0.0, 90.0),
+            ("misc_woodreserve", -11.6, 3.0, 0.0, 0.0), ("misc_woodpile1", -11.4, 7.0, 0.0, 0.0), ("misc_bench3", 1.0, 3.6, 0.0, 0.0), ("t_malusdomestica_2s", 0.0, 11.0, 0.0, 30.0), ("t_malusdomestica_3s", 4.0, 12.5, 0.0, 80.0),
         ]),
         make("Town hall on a promenade", TownRole::Office, 0.0, None, &[
             (r"residential\offices\office_municipal1", 0.0, 10.0, 0.0, 0.0), ("misc_bench2", -12.0, -10.0, 0.0, 90.0), ("misc_bench2", 12.0, -10.0, 0.0, -90.0), ("misc_bench2", -12.0, -5.0, 0.0, 90.0), ("misc_bench2", 12.0, -5.0, 0.0, -90.0),
