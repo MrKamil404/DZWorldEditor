@@ -3433,6 +3433,7 @@ pub fn script(app: &mut App, cmd: &str, arg: &str) {
         "presets" => Source::Group(Group::BuiltInPresets),
         "modifiers" => Source::Group(Group::BuiltInModifiers),
         "library" => Source::Group(Group::LibraryPresets),
+        "prefabs" => Source::Group(Group::LibraryPrefabs),
         "templates" => Source::Templates(rest.parse().ok()),
         _ => Source::Group(Group::BuiltIn),
     });

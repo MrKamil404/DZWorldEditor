@@ -233,8 +233,10 @@ Drop one on the map and press **Generate**. It fills a circle round the point; t
 radius, its middle and its edge. Dropped on a polygon it fills that shape instead.
 
 * **Kind of place** and **Built like on** choose the size and the map whose buildings, fences and
-  roads are used. Changing one of them fills in all other settings. **Seed** gives another place
-  with the same settings.
+  roads are used. Changing one of them fills in all other settings; your prefabs stay. **Seed**
+  gives another place with the same settings.
+  * **Chernarus and Sakhal** mixes the two, as both maps are in the same country. **Livonia** is
+    built in the Polish way, with its own fences, benches, bins, signs and monuments.
 * **Streets** are classic roads, laid from the road parts of the game. Each of them is a road of
   its own: you can select it, change its line or its type, or delete it. Generating the place
   again lays all of them anew, so make such changes last. Layouts: *Along one street*, *Branching
@@ -243,8 +245,12 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   * With **Build along roads that are already there**, a road through the place becomes its main
     street. With **Join a road nearby**, the main street is led on to the nearest road outside.
 * **Middle, round it, edge**: houses stand closer to each other and to the road in the middle.
-  Each of the three parts has its own distances, share of empty plots, terraced houses and blocks
-  of flats.
+  Each of the three parts has its own distances, share of empty plots and terraced houses. A row of
+  terraced houses turns the corner of two streets with a corner house, where the game has one.
+* **Housing estates** are where blocks of flats stand: rows of blocks on a lawn of their own, with
+  paths to the entrances, a playground, rows of garages, trees and a car park by the street. Set how
+  many estates there are and how many blocks each has. **Blocks of flats** in the settings above
+  puts single blocks between the houses too; it is 0 in new places.
 * **Buildings** are listed by what they are for. Choose where each may stand and how often it
   comes. **Front** is the side that looks at the road. *Automatic* takes the side the game's maps
   turn to the road; for your own models it takes the side with the most doors. If a model of yours
@@ -259,15 +265,23 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   them. The size of the building decides how many bays it has, between **Fewest bays** and **Most
   bays**. **Details round them** sets how much stands there: tables and sunshades at pubs, pallets,
   crates and containers behind shops, fire engines before a fire station, police cars and concrete
-  blocks at the police, tyres round garages.
+  blocks at the police, tyres round garages. Town halls and offices have a paved forecourt with
+  benches, lamps and flags, hospitals an ambulance by the entrance, and shops their deliveries at
+  the back.
+* **Petrol stations** (in **Shops, services and farms**) stand on main roads, on a hard surface
+  with two ways in, so a car drives through past the pumps.
 * **Plots and fences**, **In the yards** and **Along the streets** set the rest: how many plots are
   fenced and with what, sheds, outdoor toilets, greenhouses, fruit trees, firewood, power poles,
   street lamps, bus stops, water pumps and road signs.
   * Each fence has a **Wicket** and a **Gate for cars**. The wicket stands near the path to the
     door and the gate where the drive is, both only where whole fence pieces fit beside them.
+  * Fences keep clear of houses, sheds and wrecks: a piece that would go through one is left out.
   * **Pavements** line main and side streets with a hard surface, in the parts of the place you
-    choose. They turn the corners at crossings and stop at lanes and dirt roads. Trees in the
-    pavement grow out of a grate.
+    choose. They turn the corners at crossings and stop at lanes and dirt roads. Choose the pavement
+    for main streets and for side streets: *Wide*, *Narrow*, *None* or *Automatic*, which is wide in
+    the middle of towns and narrow elsewhere. **Gap to the road m** moves the pavement away from the
+    road.
+  * **Trees by the pavement** stand behind it, in a grate, and never in the pavement itself.
   * **Wires between poles** hang the wires on the wooden poles of the game.
 * **Ground**: no building stands on ground steeper than **Max slope**, in water or on another
   building. The ground under buildings and streets is levelled, plants in the way are taken away
@@ -277,6 +291,35 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   * **Skipped surfaces** are left alone: nothing is built or painted on them and their trees stay.
     **+ Forest floors** adds those of the map that are named like the ground of a forest, so the
     woods you already have are not cut down.
+
+### Your own plots and places
+
+The generator can build with your prefabs: a farmhouse with its yard, a town hall with its
+promenade, a playground.
+
+1. Lay the place out on the map, select its objects and press **Create prefab** (see
+   [Objects](objects.md)).
+2. In the Details of the prefab choose **What it is**: a house, a shop, offices, a petrol station, a
+   square, a housing estate and so on. *Other place* is for anything else. The generator then
+   knows where it belongs and how often it comes.
+3. **Side by the road** is the side that looks at the street. *Automatic* finds it from the gates,
+   or from the front of the main building. The text below says what was recognised: the size, the
+   side by the road, the fence and its ways in.
+4. In the settings of the village or town tick it under **Prefabs**, or drop it there. The number is
+   its weight against the models of the same kind. It starts so high that about every second place
+   of that kind is your prefab.
+
+What happens to its fence:
+
+* **With a fence all round**, the prefab is a plot. Plots are rarely the same shape as yours, so the
+  fence is laid anew along the borders of each one, with your fence, wickets and gates. What stands
+  by the fence moves with it and turns along it; the house and what stands by it stay together.
+  Neighbours share the fence between them.
+* **Without a fence**, or with fences only here and there, the prefab is copied as it is, and the
+  generator adds no fence. This suits a town hall on a promenade.
+
+A changed prefab is taken anew when you press **Generate** again. The project keeps a copy of the
+prefabs it uses, so it can be opened on another computer without your library.
 
 Good to know:
 

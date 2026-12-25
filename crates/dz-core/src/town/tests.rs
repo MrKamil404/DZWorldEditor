@@ -25,7 +25,7 @@ const TREE: &str = r"dz\plants\tree\t_betulapendula_2s.p3d";
 fn drive() -> (tempfile::TempDir, ModelDb) {
     let d = tempfile::tempdir().unwrap();
     for (path, [x0, x1], [z0, z1], h) in [(HOUSE, [-3.0, 7.0], [-4.0, 5.0], 6.0f32), (ROW, [-6.0, 6.0], [-8.0, 8.0], 9.0), (SHOP, [-8.0, 8.0], [-6.0, 6.0], 5.0), (ANGLE, [-9.0, 7.0], [-6.0, 8.0], 9.0), (FENCE, [-1.5, 1.5], [-0.1, 0.1], 1.5), (TREE, [-2.0, 2.0], [-2.0, 2.0], 9.0),
-        (WICKET, [-0.6, 0.6], [-0.1, 0.1], 1.5), (GATE, [-2.4, 2.4], [-0.1, 0.1], 1.8), (PAVEMENT, [-3.0, 3.0], [-0.53, 2.05], 0.2), (CORNER, [-2.08, 1.48], [-0.51, 3.02], 0.2),
+        (WICKET, [-0.6, 0.6], [-0.1, 0.1], 1.5), (SHED, [-1.5, 1.5], [-1.0, 1.0], 2.4), (BIN, [-0.2, 0.2], [-0.2, 0.2], 0.8), (GATE, [-2.4, 2.4], [-0.1, 0.1], 1.8), (PAVEMENT, [-3.0, 3.0], [-0.53, 2.05], 0.2), (CORNER, [-2.08, 1.48], [-0.51, 3.02], 0.2),
         (data::path(LINE), [-0.07, 0.08], [0.0, 5.0], 0.0), (data::path(CAR), [-0.9, 0.9], [-2.2, 2.2], 1.4), (data::path("garbage_bin"), [-0.3, 0.3], [-0.3, 0.3], 1.0),
         (data::path("tenement_small"), [-11.3, 11.6], [-8.7, 9.0], 21.0), (data::path("tenement_small_entry"), [-1.3, 1.3], [-2.0, 2.0], 3.0), (data::path("garage_row_small"), [-8.0, 8.0], [-3.0, 3.0], 3.0), (data::path("misc_sandbox"), [-2.4, 2.4], [-2.4, 2.4], 0.3),
         (data::path("fuelstation_build"), [-3.2, 3.2], [-2.7, 2.7], 4.0), (data::path("fuelstation_shed"), [-9.2, 9.2], [-4.8, 4.8], 6.9), (data::path("fuelstation_feed"), [-0.5, 0.5], [-0.2, 0.2], 1.8), (data::path("fuelstation_sign"), [-0.2, 0.2], [-0.5, 0.5], 5.0),
@@ -756,4 +756,146 @@ fn each_region_has_models_of_its_own() {
         }
     }
     assert!(data::path(data::like_on(TownRegion::Livonia, "misc_bench2")).contains("structures_bliss"));
+}
+
+/// A plot 18 by 27 metres made on a map where its sides run at `turn` degrees: a house, a fence
+/// with a gate for cars and a wicket in the south, a shed in the back corner on the left with a
+/// bin on it, a table by the house and a post before the wicket.
+fn plot_prefab(turn: f32, fenced: bool) -> crate::library::Prefab {
+    let mut items: Vec<(&str, f32, f32, f32)> = vec![(HOUSE, -2.0, 0.0, 0.0), (data::path("garbage_bin"), 6.0, 0.0, 0.0), (SHED, -7.2, 11.2, 90.0), (BIN, -7.2, 11.2, 90.0), (BIN, 3.3, -14.3, 0.0)];
+    if fenced {
+        items.extend([(GATE, -6.6, -13.5, 0.0), (WICKET, -3.6, -13.5, 0.0), (FENCE, -1.5, -13.5, 0.0), (FENCE, 1.5, -13.5, 0.0), (FENCE, 4.5, -13.5, 0.0), (FENCE, 7.5, -13.5, 0.0)]);
+        for k in 0..6 { items.push((FENCE, -7.5 + k as f32 * 3.0, 13.5, 0.0)); }
+        for k in 0..9 { for x in [-9.0, 9.0] { items.push((FENCE, x, -12.0 + k as f32 * 3.0, 90.0)); } }
+    }
+    let m = crate::world::Motion { pivot: [0.0, 0.0], yaw: turn, shift: [500.0, 430.0] };
+    let mut w = land(0.0);
+    let objects: Vec<(String, Obj)> = items.iter().map(|(model, x, z, yaw)| {
+        let p = m.apply([*x, *z]);
+        (model.to_string(), Obj { x: p[0], z: p[1], elevation: 0.0, yaw: yaw + turn, pitch: 0.0, roll: 0.0, scale: 1.0, model: w.objects.intern(model), flags: 0 })
+    }).collect();
+    let mut p = crate::library::Prefab::from_objects(9, "Plot".into(), &objects, &w.height);
+    p.place = Some(TownRole::Home);
+    p
+}
+
+const SHED: &str = r"test\shed.p3d";
+const BIN: &str = r"test\bin.p3d";
+
+#[test]
+fn a_prefab_is_read_whatever_way_it_was_laid() {
+    let (_d, db) = drive();
+    for turn in [0.0f32, 37.0, 90.0, 163.0, 245.0] {
+        let l = prefabs::Layout::read(&plot_prefab(turn, true), &db).unwrap();
+        let [wide, deep] = l.size();
+        assert!((wide - 18.0).abs() < 0.6 && (deep - 27.0).abs() < 0.6, "{turn}: {wide} x {deep}");
+        let sides = l.sides.as_ref().unwrap();
+        assert!(sides.iter().all(|s| s.fence.eq_ignore_ascii_case(FENCE)), "{turn}: {sides:?}");
+        let mut gates: Vec<&str> = sides[0].gates.iter().map(|g| g.model.as_str()).collect();
+        gates.sort_unstable();
+        assert_eq!(gates, [GATE, WICKET], "{turn}");
+        assert!(sides[1..].iter().all(|s| s.gates.is_empty()), "{turn}: {sides:?}");
+        // Without a fence it is only the ground its things take.
+        let open = prefabs::Layout::read(&plot_prefab(turn, false), &db).unwrap();
+        assert!(open.sides.is_none() && open.size()[0] < 18.0);
+    }
+    // A piece that reaches past its corner moves no border.
+    let mut p = plot_prefab(0.0, true);
+    let corner = p.items.iter_mut().filter(|i| i.model == FENCE).max_by(|a, b| (a.x - a.z).total_cmp(&(b.x - b.z))).unwrap();
+    corner.x += 1.4;
+    let l = prefabs::Layout::read(&p, &db).unwrap();
+    assert_eq!((l.size().map(f32::round), l.gates()), ([18.0, 27.0], 3), "{:?}", l.sides);
+    // The side by the road can be chosen.
+    let mut p = plot_prefab(0.0, true);
+    assert_eq!(prefabs::Layout::read(&p, &db).unwrap().front(), TownFront::South);
+    p.front = TownFront::East;
+    let l = prefabs::Layout::read(&p, &db).unwrap();
+    assert_eq!((l.front(), l.size().map(f32::round)), (TownFront::East, [27.0, 18.0]));
+}
+
+#[test]
+fn fences_of_prefabs_follow_the_plot_with_what_stands_by_them() {
+    let (_d, db) = drive();
+    let mut found = 0;
+    for (seed, turn) in [(1, 0.0f32), (2, 37.0), (3, 200.0)] {
+        let mut g = settings(TownSize::Village);
+        g.seed = seed;
+        g.buildings.clear();
+        g.plots.fences.clear();
+        g.services = Default::default();
+        g.add_prefab(&plot_prefab(turn, true));
+        let (w, town) = make(&land(3.0), &db, &g);
+        assert!(town.homes > 5, "{} plots", town.homes);
+        let (houses, sheds, fences) = (named(&w, &town, &db, HOUSE), named(&w, &town, &db, SHED), named(&w, &town, &db, FENCE));
+        let (gates, wickets) = (named(&w, &town, &db, GATE), named(&w, &town, &db, WICKET));
+        assert_eq!(houses.len(), town.homes);
+        assert_eq!((gates.len(), wickets.len()), (town.homes, town.homes));
+        assert!(sheds.len() * 10 >= town.homes * 9, "{} sheds on {} plots", sheds.len(), town.homes);
+        for (_, s) in &sheds {
+            // As near the fence as it was made, whatever the shape of the plot.
+            let near = fences.iter().map(|(_, f)| f.gap(s)).fold(f32::MAX, f32::min);
+            assert!((-0.05..1.2).contains(&near), "a shed {near} m from the fence");
+            // The bin on it went along.
+            assert!(named(&w, &town, &db, BIN).iter().any(|(_, b)| (b.centre[0] - s.centre[0]).hypot(b.centre[1] - s.centre[1]) < 0.05));
+            found += 1;
+        }
+        for (_, g) in gates.iter().chain(&wickets) {
+            let (d, _) = to_street(&town, g.centre);
+            assert!(d < 11.0, "a gate {d} m from the street");
+        }
+        for (_, h) in &houses {
+            // Its front, the south side of the model, looks at its wicket.
+            let near = wickets.iter().map(|(_, g)| h.local(g.centre)).min_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1]))).unwrap();
+            assert!(near[1] < -6.0 && near[0].abs() < 9.0, "a wicket at {near:?} from its house");
+            assert!(fences.iter().all(|(_, f)| f.gap(h) > 0.0), "a fence through a house");
+        }
+    }
+    assert!(found > 20, "{found}");
+}
+
+#[test]
+fn a_prefab_without_a_fence_is_copied_and_nothing_is_added() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::SmallTown);
+    let mut p = plot_prefab(37.0, false);
+    p.place = Some(TownRole::Office);
+    g.buildings.retain(|b| b.role != TownRole::Home);
+    g.add_prefab(&p);
+    g.services = TownServices { offices: 1, ..Default::default() };
+    let (w, town) = make(&land(0.0), &db, &g);
+    let houses = named(&w, &town, &db, HOUSE);
+    assert_eq!((houses.len(), town.others), (1, 1));
+    let h = houses[0].1;
+    // Its things lie round it as they were made.
+    let l = |f: &Footprint| h.local(f.centre).map(|v| (v * 10.0).round() / 10.0);
+    let bins = named(&w, &town, &db, BIN);
+    let sheds = named(&w, &town, &db, SHED);
+    assert_eq!((bins.len(), sheds.len()), (2, 1));
+    assert_eq!(l(&sheds[0].1), [-7.2, 10.7]);
+    assert!(named(&w, &town, &db, FENCE).iter().all(|(_, f)| f.gap(&h) > 5.0), "it got a fence");
+}
+
+#[test]
+fn prefabs_are_kept_in_the_settings_and_taken_anew_from_the_library() {
+    let mut g = settings(TownSize::Village);
+    let mut p = plot_prefab(0.0, true);
+    p.place = Some(TownRole::Other);
+    g.add_prefab(&p);
+    g.add_prefab(&p);
+    assert_eq!((g.buildings.iter().filter(|b| b.prefab.is_some()).count(), g.services.others), (1, 1));
+    let back: TownGen = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+    assert_eq!(back, g);
+    assert!(!g.take_newer_prefabs(&[p.clone()]));
+    p.items.pop();
+    p.place = Some(TownRole::Shop);
+    assert!(g.take_newer_prefabs(&[p.clone()]));
+    let b = g.buildings.last().unwrap();
+    assert_eq!((b.role, b.prefab.as_deref()), (TownRole::Shop, Some(&p)));
+    g.remove_prefab(p.id);
+    assert!(!g.has_prefab(p.id));
+    // One saved before prefabs said what they are, and one that says nothing.
+    let plain = crate::library::Prefab { place: None, ..p };
+    let text = serde_json::to_string(&plain).unwrap();
+    assert!(!text.contains("place") && !text.contains("front"));
+    assert_eq!(serde_json::from_str::<crate::library::Prefab>(&text).unwrap(), plain);
 }

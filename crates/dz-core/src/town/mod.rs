@@ -31,6 +31,7 @@ mod estates;
 mod pavements;
 mod services;
 mod plots;
+pub mod prefabs;
 mod store;
 mod streets;
 mod street_side;
@@ -136,6 +137,9 @@ impl TownFront {
             TownFront::West => "West",
         }
     }
+    pub fn is_auto(&self) -> bool {
+        *self == TownFront::Auto
+    }
     /// Which side it is: 0 north (+z), 1 east (+x), 2 south, 3 west.
     pub fn side(self) -> Option<usize> {
         match self {
@@ -172,6 +176,10 @@ pub enum TownRole {
     PetrolStation,
     /// Buildings of farms on the edge of the place.
     Farm,
+    /// The open square in the middle, or what stands in the middle of it.
+    Square,
+    /// Any other place there are only a few of: a playground, a market, a memorial.
+    Other,
     /// A house on its own plot.
     #[default]
     #[serde(other)]
@@ -179,19 +187,25 @@ pub enum TownRole {
 }
 
 impl TownRole {
-    pub const ALL: [TownRole; 16] = [
+    pub const ALL: [TownRole; 18] = [
         TownRole::Home, TownRole::Terrace, TownRole::TerraceCorner, TownRole::Flats, TownRole::Shop, TownRole::Kiosk, TownRole::Pub, TownRole::Church,
         TownRole::Clinic, TownRole::Police, TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::PetrolStation, TownRole::Garage, TownRole::Farm,
+        TownRole::Square, TownRole::Other,
     ];
+    /// What a prefab can be, see [`prefabs`]. Terraced houses share their walls with their
+    /// neighbours, so they have no plots of their own.
+    pub fn for_prefabs() -> impl Iterator<Item = TownRole> {
+        Self::ALL.into_iter().filter(|r| !matches!(r, TownRole::Terrace | TownRole::TerraceCorner))
+    }
     /// The roles placed by number instead of filling the streets.
-    pub const COUNTED: [TownRole; 12] = [
+    pub const COUNTED: [TownRole; 13] = [
         TownRole::Shop, TownRole::Kiosk, TownRole::Pub, TownRole::Church, TownRole::Clinic, TownRole::Police,
-        TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::PetrolStation, TownRole::Garage, TownRole::Farm,
+        TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::PetrolStation, TownRole::Garage, TownRole::Farm, TownRole::Other,
     ];
     /// The roads buildings of this kind usually stand along, see [`TownBuilding::roads`].
     pub fn usual_roads(self) -> [bool; 3] {
         match self {
-            TownRole::Home | TownRole::Garage | TownRole::Farm | TownRole::Church | TownRole::Pub => [true; 3],
+            TownRole::Home | TownRole::Garage | TownRole::Farm | TownRole::Church | TownRole::Pub | TownRole::Other => [true; 3],
             _ => [true, true, false],
         }
     }
@@ -213,6 +227,8 @@ impl TownRole {
             TownRole::Garage => "Garages",
             TownRole::PetrolStation => "Petrol station",
             TownRole::Farm => "Farm",
+            TownRole::Square => "Town square",
+            TownRole::Other => "Other place",
         }
     }
 }
@@ -222,6 +238,10 @@ impl TownRole {
 #[serde(default)]
 pub struct TownBuilding {
     pub model: String,
+    /// A plot or a place laid out by hand, in place of the model. A copy of the one in the
+    /// library, so the map holds all it needs; see [`TownGen::take_newer_prefabs`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefab: Option<Box<crate::library::Prefab>>,
     pub role: TownRole,
     pub weight: f32,
     /// Where it may stand: in the middle of the place, round it, and on the edge.
@@ -233,7 +253,7 @@ pub struct TownBuilding {
 
 impl Default for TownBuilding {
     fn default() -> Self {
-        Self { model: String::new(), role: TownRole::Home, weight: 1.0, zones: [true; 3], roads: [true; 3], front: TownFront::Auto }
+        Self { model: String::new(), prefab: None, role: TownRole::Home, weight: 1.0, zones: [true; 3], roads: [true; 3], front: TownFront::Auto }
     }
 }
 
@@ -318,6 +338,8 @@ pub struct TownServices {
     pub garages: u32,
     pub petrol_stations: u32,
     pub farms: u32,
+    /// Places of the kind [`TownRole::Other`].
+    pub others: u32,
 }
 
 /// Housing estates: blocks of flats in rows on a lawn, with paths, a car park and a playground.
@@ -357,7 +379,8 @@ impl TownServices {
             TownRole::Garage => &mut self.garages,
             TownRole::PetrolStation => &mut self.petrol_stations,
             TownRole::Farm => &mut self.farms,
-            TownRole::Home | TownRole::Terrace | TownRole::TerraceCorner | TownRole::Flats => return None,
+            TownRole::Other => &mut self.others,
+            TownRole::Home | TownRole::Terrace | TownRole::TerraceCorner | TownRole::Flats | TownRole::Square => return None,
         })
     }
     pub fn count(&self, role: TownRole) -> u32 {
@@ -632,7 +655,7 @@ impl TownGen {
                 g.car_parks = TownCarParks { share: 0.85, bays: [4, 18], ..g.car_parks };
                 g.streets = TownStreets { layout: TownLayout::Grid, block: 105.0, length: 700.0, curves: 0.15, branches: 0.95, lanes: 0.1, dead_ends: 0.2, square: 48.0, ..g.streets };
                 g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.02, 0.85, 0.0), zone([2.0, 7.0], [4.0, 22.0], 0.05, 0.25, 0.0), zone([3.0, 9.0], [6.0, 32.0], 0.1, 0.0, 0.0)];
-                g.services = TownServices { shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 2, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0 };
+                g.services = TownServices { others: 0, shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 2, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0 };
                 g.estates = TownEstates { count: match region { TownRegion::Sakhal => 6, TownRegion::ChernarusSakhal => 5, _ => 4 }, blocks: [4, 9], ..g.estates };
                 g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true; 3], bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, ..g.street_side };
                 (g.middle, g.outer) = (0.38, 0.78);
@@ -654,6 +677,48 @@ impl TownGen {
         g
     }
 
+    /// Whether a prefab of the library is among the buildings.
+    pub fn has_prefab(&self, id: u64) -> bool {
+        self.buildings.iter().any(|b| b.prefab.as_ref().is_some_and(|p| p.id == id))
+    }
+
+    /// Adds a prefab as what it says it is. It starts with the weight of all the models of its
+    /// kind together, so about every second one is it, and there is room for at least one.
+    pub fn add_prefab(&mut self, prefab: &crate::library::Prefab) {
+        let role = prefab.place.unwrap_or(TownRole::Other);
+        if self.has_prefab(prefab.id) {
+            return;
+        }
+        let others: f32 = self.buildings.iter().filter(|b| b.role == role && b.prefab.is_none()).map(|b| b.weight).sum();
+        self.buildings.push(TownBuilding { prefab: Some(Box::new(prefab.clone())), role, weight: ((others * 10.0).round() * 0.1).clamp(1.0, 100.0), roads: role.usual_roads(), ..Default::default() });
+        if let Some(n) = self.services.count_mut(role) {
+            *n = (*n).max(1);
+        }
+        if role == TownRole::Flats {
+            self.estates.count = self.estates.count.max(1);
+        }
+    }
+
+    pub fn remove_prefab(&mut self, id: u64) {
+        self.buildings.retain(|b| b.prefab.as_ref().is_none_or(|p| p.id != id));
+    }
+
+    /// Takes the prefabs that were changed in the library since they were added. True when
+    /// there were any.
+    pub fn take_newer_prefabs(&mut self, library: &[crate::library::Prefab]) -> bool {
+        let mut newer = false;
+        for b in &mut self.buildings {
+            let Some(own) = &mut b.prefab else { continue };
+            let Some(p) = library.iter().find(|p| p.id == own.id).filter(|p| **p != **own) else { continue };
+            if let Some(role) = p.place.filter(|r| own.place != Some(*r)) {
+                b.role = role;
+            }
+            **own = p.clone();
+            newer = true;
+        }
+        newer
+    }
+
     /// The model that stands for the place in a list: the one its pictures suit best.
     pub fn preview_model(&self) -> Option<String> {
         let role = match self.size {
@@ -662,7 +727,8 @@ impl TownGen {
             TownSize::SmallTown => TownRole::Church,
             TownSize::City => TownRole::Terrace,
         };
-        self.buildings.iter().find(|b| b.role == role).or(self.buildings.first()).map(|b| b.model.clone())
+        let models = || self.buildings.iter().filter(|b| !b.model.trim().is_empty());
+        models().find(|b| b.role == role).or_else(|| models().next()).map(|b| b.model.clone())
     }
 
     /// Which part of the place a point is in, from 0 in the middle to 1 on the edge.
@@ -838,6 +904,8 @@ pub struct Town {
     pub objects: Vec<Obj>,
     /// (index in `objects`, half length and half width of the ground levelled under it).
     pub pads: Vec<(usize, [f32; 2])>,
+    /// Level ground under a whole prefab, held by one of its objects.
+    pub plates: Vec<(usize, crate::footprint::Footprint)>,
     pub paint: Vec<TownPaint>,
     /// Where plants are taken away.
     pub cleared: Clearing,
@@ -850,7 +918,7 @@ pub struct Town {
 /// `w` is a copy without what the generator made before, see [`copy_for`].
 pub fn build(w: &mut World, db: &ModelDb, catalog: &[dayz_road_tool::roads::CatalogPart], area: &Area, g: &TownGen, job: &Job) -> Result<Town> {
     use rand::SeedableRng;
-    if !g.buildings.iter().any(|b| !b.model.trim().is_empty() && b.weight > 0.0) {
+    if !g.buildings.iter().any(|b| (b.prefab.is_some() || !b.model.trim().is_empty()) && b.weight > 0.0) {
         bail!("Choose at least one building");
     }
     let mut rng = rand::rngs::StdRng::seed_from_u64(g.seed);

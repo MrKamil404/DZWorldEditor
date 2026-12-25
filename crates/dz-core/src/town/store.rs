@@ -121,6 +121,14 @@ pub fn put(w: &mut World, db: &ModelDb, id: u64, town: Town, models: &[String]) 
         }
     };
     // The level ground under buildings first: where it reaches a street, the street wins.
+    for (k, f) in &town.plates {
+        if let Some(mut m) = crate::gen::pad_modifier(w, ids[*k], f.half[0], f.half[1], 0.3, 5.0) {
+            // It lies where the prefab does, not round the object that holds it.
+            (m.x, m.z, m.yaw) = (f.centre[0], f.centre[1], f.axes[1][0].atan2(f.axes[1][1]).to_degrees());
+            touched(w, &m);
+            w.modifiers.push(m);
+        }
+    }
     for (k, [hx, hz]) in &town.pads {
         if let Some(m) = crate::gen::pad_modifier(w, ids[*k], *hx, *hz, 0.8, 5.0) {
             touched(w, &m);

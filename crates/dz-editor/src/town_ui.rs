@@ -36,6 +36,10 @@ pub fn outlines(app: &App) -> Vec<(Vec<[f32; 2]>, f32)> {
 }
 
 pub(super) fn run(app: &mut App, id: u64) {
+    // Prefabs changed in the library since they were added are taken as they are now.
+    if let Some(GeneratorKind::Town(g)) = app.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)).map(|g| &mut g.kind) {
+        g.take_newer_prefabs(&app.library.prefabs);
+    }
     let Some(doc) = &app.doc else { return };
     let w = &doc.world;
     let Some(inst) = w.generators.iter().find(|g| g.id == id) else { return };
@@ -136,7 +140,9 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
     row(ui, &t("Built like on"), |ui| { changed |= choice(ui, "town_region", &mut region, &TownRegion::ALL, TownRegion::name); });
     let reset = ui.small_button(crate::icons::with(crate::icons::ARROW_COUNTER_CLOCKWISE, &t("Default settings"))).on_hover_text(t("Fills in all settings below as for a new place of this kind.")).clicked();
     if changed || reset {
+        let own: Vec<_> = g.buildings.iter().filter_map(|b| b.prefab.clone()).collect();
         *g = TownGen { seed: g.seed, ..TownGen::preset(region, size) };
+        for p in own { g.add_prefab(&p); }
     }
     ui.weak(t("Choosing another kind of place or map fills in all settings below."));
     row(ui, &t("Seed"), |ui| {
@@ -202,6 +208,8 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         }
         number(ui, t("Random turn ±°"), &mut g.turn, 0.0..=15.0);
     });
+    let own = g.buildings.iter().filter(|b| b.prefab.is_some()).count();
+    group(ui, "town_prefabs", format!("{} ({own})", t("Prefabs")), false, |ui| prefabs(ui, g, cx));
     group(ui, "town_buildings", format!("{} ({})", t("Buildings"), g.buildings.len()), false, |ui| buildings(ui, g, cx));
     group(ui, "town_plots", t("Plots and fences"), false, |ui| {
         let [a, b] = &mut g.plots.depth;
@@ -332,8 +340,12 @@ fn buildings(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
                     ui.push_id(i, |ui| {
                         ui.horizontal(|ui| {
                             ui.add(egui::DragValue::new(&mut b.weight).speed(0.05).range(0.0..=100.0)).on_hover_text(t("Weight"));
-                            crate::slots::small_picture(ui, &b.model, &cx.thumbs);
-                            ui.add(egui::Label::new(b.model.rsplit('\\').next().unwrap_or(&b.model)).truncate()).on_hover_text(b.model.as_str());
+                            if let Some(p) = &b.prefab {
+                                ui.add(egui::Label::new(crate::icons::with(crate::icons::PACKAGE, &p.name)).truncate()).on_hover_text(t("A prefab of the library"));
+                            } else {
+                                crate::slots::small_picture(ui, &b.model, &cx.thumbs);
+                                ui.add(egui::Label::new(b.model.rsplit('\\').next().unwrap_or(&b.model)).truncate()).on_hover_text(b.model.as_str());
+                            }
                             if ui.small_button("✖").on_hover_text(t("Delete")).clicked() { remove = Some(i); }
                         });
                         ui.horizontal_wrapped(|ui| {
@@ -341,6 +353,8 @@ fn buildings(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
                         });
                         ui.horizontal_wrapped(|ui| {
                             for (name, on) in zone_names().into_iter().zip(&mut b.zones) { ui.toggle_value(on, name).on_hover_text(t("In which part of the place it may stand.")); }
+                            // A prefab says itself which side is by the road.
+                            if b.prefab.is_some() { return; }
                             ui.label(t("Front"));
                             egui::ComboBox::from_id_salt("front").width(84.0).selected_text(t(b.front.name())).show_ui(ui, |ui| {
                                 for f in TownFront::ALL { ui.selectable_value(&mut b.front, f, t(f.name())); }
@@ -359,6 +373,71 @@ fn buildings(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         });
     }
     if let Some(i) = remove { g.buildings.remove(i); }
+}
+
+/// What a prefab is called as a kind of place.
+fn place_name(role: TownRole) -> String {
+    if role == TownRole::Flats { t("Housing estate") } else { t(role.name()) }
+}
+
+/// The prefabs of the library that say what they are, each ticked when the place uses it.
+fn prefabs(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
+    ui.weak(t("Plots and places you laid out yourself. Save the selected objects as a prefab and choose in its details what it is; it is then listed here."));
+    let list = ui.vertical(|ui| {
+        let (mut add, mut remove) = (None, None);
+        let known = |id: u64| cx.prefabs.iter().any(|p| p.id == id);
+        // Those of the map that this library does not have come from another computer.
+        let foreign: Vec<_> = g.buildings.iter().filter_map(|b| b.prefab.as_deref()).filter(|p| !known(p.id)).cloned().collect();
+        let mut shown: Vec<&dz_core::library::Prefab> = cx.prefabs.iter().filter(|p| p.place.is_some() || g.has_prefab(p.id)).chain(&foreign).collect();
+        shown.sort_by_key(|p| TownRole::ALL.iter().position(|r| Some(*r) == p.place));
+        for p in shown {
+            ui.push_id(p.id, |ui| ui.horizontal(|ui| {
+                let mut on = g.has_prefab(p.id);
+                if ui.checkbox(&mut on, "").changed() { if on { add = Some(p.clone()); } else { remove = Some(p.id); } }
+                if let Some(b) = g.buildings.iter_mut().find(|b| b.prefab.as_ref().is_some_and(|q| q.id == p.id)) {
+                    ui.add(egui::DragValue::new(&mut b.weight).speed(0.05).range(0.0..=100.0)).on_hover_text(t("Weight against the models of the same kind. It starts as high as all of them together, so about every second one is this prefab."));
+                }
+                let name = if known(p.id) { p.name.clone() } else { tf("{0} (not in the library)", &[&p.name]) };
+                ui.add(egui::Label::new(format!("{}: {name}", place_name(p.place.unwrap_or(TownRole::Other)))).truncate());
+            }));
+        }
+        if let Some(p) = add { g.add_prefab(&p); }
+        if let Some(id) = remove { g.remove_prefab(id); }
+        ui.add_space(4.0);
+        ui.weak(t("Drop prefabs here to add them"));
+    }).response;
+    let dragged = egui::DragAndDrop::payload::<LibDrag>(&list.ctx).is_some_and(|d| matches!(*d, LibDrag::Prefab(_)));
+    crate::theme::drop_zone(&list, dragged);
+    if dragged {
+        if let Some(LibDrag::Prefab(id)) = crate::theme::take::<LibDrag>(&list).as_deref() {
+            if let Some(p) = cx.prefabs.iter().find(|p| p.id == *id) { g.add_prefab(p); }
+        }
+    }
+}
+
+/// What a prefab is for the generator of settlements, and what that makes of it. True when it
+/// was changed.
+pub(super) fn prefab_place(ui: &mut egui::Ui, p: &mut dz_core::library::Prefab, db: &dz_core::model_info::ModelDb) -> bool {
+    let (place, front) = (p.place, p.front);
+    row(ui, &t("What it is"), |ui| {
+        let name = |v: Option<TownRole>| v.map_or_else(|| t("Only placed by hand"), place_name);
+        egui::ComboBox::from_id_salt("prefab_place").selected_text(name(p.place)).truncate().show_ui(ui, |ui| {
+            for v in std::iter::once(None).chain(TownRole::for_prefabs().map(Some)) { ui.selectable_value(&mut p.place, v, name(v)); }
+        }).response.on_hover_text(t("The generator of villages, towns and cities can build with it: tick it there under Prefabs."));
+    });
+    if p.place.is_some() {
+        row(ui, &t("Side by the road"), |ui| { choice(ui, "prefab_front", &mut p.front, &TownFront::ALL, TownFront::name); });
+        if let Some(l) = town::prefabs::Layout::read(p, db) {
+            let [wide, deep] = l.size();
+            ui.weak(tf("{0} × {1} m, the road in the {2}", &[&format!("{wide:.0}"), &format!("{deep:.0}"), &t(match l.front() { TownFront::North => "north", TownFront::East => "east", TownFront::West => "west", _ => "south" })]));
+            if l.sides.is_some() {
+                ui.weak(tf("Its fence is laid anew along the borders of each plot, with {0} ways in. What stands by the fence moves with it.", &[&l.gates().to_string()]));
+            } else {
+                ui.weak(t("It has no fence, so it is copied as it is and gets none."));
+            }
+        }
+    }
+    (place, front) != (p.place, p.front)
 }
 
 fn fences(ui: &mut egui::Ui, list: &mut Vec<TownFence>, cx: &KindContext) {

@@ -1,5 +1,4 @@
 //! What stands in the yards, and the fences round them.
-use super::data::path;
 use super::plots::{Builder, Plot, Solids};
 use super::services::CARS;
 use super::streets::{along, length};
@@ -194,6 +193,10 @@ impl Builder<'_> {
     pub fn fill_yards(&mut self, rng: &mut StdRng) {
         let plots = std::mem::take(&mut self.plots);
         for plot in &plots {
+            if self.sets.contains_key(&plot.placed) {
+                self.fill_prefab(plot);
+                continue;
+            }
             let role = self.placed[plot.placed].role;
             let yard = self.yard(plot);
             if !matches!(role, TownRole::Farm) {
@@ -219,7 +222,7 @@ impl Builder<'_> {
         // Kiosks and garages have no plot of their own.
         for k in 0..self.placed.len() {
             let role = self.placed[k].role;
-            if !matches!(role, TownRole::Kiosk | TownRole::Garage) {
+            if !matches!(role, TownRole::Kiosk | TownRole::Garage) || self.sets.contains_key(&k) {
                 continue;
             }
             if let Some(plot) = self.small_plot(k) {
@@ -491,13 +494,20 @@ impl Builder<'_> {
 
     /// A monument in the middle of the square with benches and trees round it.
     fn fill_square(&mut self, rng: &mut StdRng) {
-        let Some(q) = self.square else { return };
+        let Some(q) = self.square.filter(|_| !self.own_square()) else { return };
         self.free = Default::default();
         let half = q.half[0];
         let away = q.axes[1][0].atan2(q.axes[1][1]);
         let yard = Yard::open(&q);
-        let monument = *super::data::monuments(self.g.region).choose(rng).unwrap();
-        self.set(monument, &yard, q.centre, away + PI, 0.0, 0.5, rng);
+        let own: Vec<String> = self.g.buildings.iter().filter(|b| b.role == TownRole::Square && b.weight > 0.0 && !b.model.trim().is_empty()).map(|b| b.model.clone()).collect();
+        if let Some(m) = own.choose(rng).and_then(|m| self.model(m)) {
+            let side = self.front_of(&m, super::TownFront::Auto, rng);
+            let (o, f) = self.pose(&m, side, q.centre, away + PI, 0.0);
+            self.put(o, f);
+        } else {
+            let monument = *super::data::monuments(self.g.region).choose(rng).unwrap();
+            self.set(monument, &yard, q.centre, away + PI, 0.0, 0.5, rng);
+        }
         let ring = (half * 0.55).max(6.0);
         for k in 0..8 {
             let a = away + k as f32 * PI / 4.0;
@@ -526,14 +536,15 @@ impl Builder<'_> {
     /// Fences round the plots, each border fenced once, with a gate to the road.
     pub fn fence_plots(&mut self, rng: &mut StdRng) {
         let want = self.g.plots.clone();
-        let fences: Vec<&super::TownFence> = want.fences.iter().filter(|f| f.weight > 0.0 && !f.model.trim().is_empty()).collect();
-        if fences.is_empty() || want.fenced <= 0.0 {
-            return;
-        }
         let plots = std::mem::take(&mut self.plots);
         let mut laid: Vec<Vec<Point>> = Vec::new();
         let mut pieces = Solids::default();
+        // Prefabs first: they have fences of their own, which their neighbours share.
         for plot in &plots {
+            self.fence_prefab(plot, &mut laid, &mut pieces, rng);
+        }
+        let fences: Vec<&super::TownFence> = want.fences.iter().filter(|f| f.weight > 0.0 && !f.model.trim().is_empty()).collect();
+        for plot in plots.iter().filter(|p| !fences.is_empty() && want.fenced > 0.0 && !self.sets.contains_key(&p.placed)).collect::<Vec<_>>() {
             let role = self.placed[plot.placed].role;
             let share = match role {
                 TownRole::Home => 1.0,
@@ -564,34 +575,36 @@ impl Builder<'_> {
                 line = self.fence_line(plot, &yard, false, role).0;
                 inside = self.in_walls(&line);
             }
-            openings.extend(inside.iter().map(|(a, b)| {
-                let mut gap = FenceOpening { gate: true, at: (a + b) * 0.5, ..Default::default() };
-                gap.set_kind(OpeningKind::Gap, false);
-                gap.width = b - a;
-                gap
-            }));
+            openings.extend(gaps(&inside));
             let g = FenceGen { model: fence.model.clone(), join_corners: true, follow_slope: true, fill_with_shorter: true, one_fence_on_shared_borders: true, laid_before: laid.clone(), openings, seed: rng.gen(), ..Default::default() };
-            for o in crate::gen::fence_objects(self.w, self.db, &line, &g) {
-                let model = self.w.objects.models[o.model as usize].path.clone();
-                let info = self.db.get(&model);
-                let info = self.db.visual_box(&model).map_or(info, |(min, max)| ModelInfo { min, max, ..info });
-                let f = Footprint::of(&o, &info);
-                let gate = [&fence.gate, &fence.wide_gate].iter().any(|m| !m.trim().is_empty() && crate::objects::ObjectStore::normalize_path(m) == crate::objects::ObjectStore::normalize_path(&model));
-                // Where a stretch is shorter than the shortest piece, the piece reaches past both
-                // of its ends: into a house, or through the fence of the neighbour.
-                if !gate && (self.runs_into_walls(&f) || self.runs_into_cars(&f) || pieces.near(&f, 0.5).any(|p| crossed(&f, p))) {
-                    continue;
-                }
-                pieces.push(f);
-                self.put(o, f);
-            }
+            self.lay_fence(&line, &g, &[&fence.gate, &fence.wide_gate], None, &mut pieces);
             laid.push(line);
         }
         self.plots = plots;
     }
 
+    /// Lays a fence along a line, without the pieces that would go through something. What
+    /// stands in `own` ground was laid out together with the fence and does not count.
+    pub fn lay_fence(&mut self, line: &[Point], g: &FenceGen, gates: &[&str], own: Option<&[Point]>, pieces: &mut Solids) {
+        let key = |m: &str| crate::objects::ObjectStore::normalize_path(m);
+        let gates: Vec<String> = gates.iter().filter(|m| !m.trim().is_empty()).map(|m| key(m)).collect();
+        for o in crate::gen::fence_objects(self.w, self.db, line, g) {
+            let model = self.w.objects.models[o.model as usize].path.clone();
+            let info = self.db.get(&model);
+            let info = self.db.visual_box(&model).map_or(info, |(min, max)| ModelInfo { min, max, ..info });
+            let f = Footprint::of(&o, &info);
+            // Where a stretch is shorter than the shortest piece, the piece reaches past both
+            // of its ends: into a house, or through the fence of the neighbour.
+            if !gates.contains(&key(&model)) && (self.runs_into_walls(&f) || self.runs_into_cars(&f, own) || pieces.near(&f, 0.5).any(|p| crossed(&f, p))) {
+                continue;
+            }
+            pieces.push(f);
+            self.put(o, f);
+        }
+    }
+
     /// The stretches of a line that lie inside buildings of the place.
-    fn in_walls(&self, line: &[Point]) -> Vec<(f32, f32)> {
+    pub fn in_walls(&self, line: &[Point]) -> Vec<(f32, f32)> {
         const STEP: f32 = 0.2;
         let total = length(line);
         let near: Vec<Footprint> = self.placed.iter().map(|p| p.foot.grown(-0.05)).filter(|f| line.windows(2).any(|s| f.distance_to(s[0], s[1]) <= 0.0)).collect();
@@ -616,9 +629,9 @@ impl Builder<'_> {
     }
 
     /// Whether a fence piece goes through a wreck, a shed or another thing one has to walk round.
-    fn runs_into_cars(&self, f: &Footprint) -> bool {
+    fn runs_into_cars(&self, f: &Footprint, own: Option<&[Point]>) -> bool {
         let ends = spine(f);
-        self.site.solids.near(f, 0.0).any(|s| s.half[0].min(s.half[1]) > 0.7 && s.grown(-0.3).distance_to(ends[0], ends[1]) <= 0.0)
+        self.site.solids.near(f, 0.0).any(|s| s.half[0].min(s.half[1]) > 0.7 && s.grown(-0.3).distance_to(ends[0], ends[1]) <= 0.0 && !own.is_some_and(|o| crate::shapes::point_in_polygon(o, s.centre[0], s.centre[1])))
     }
 
     /// Whether more than a metre of a fence piece is inside a building.
@@ -639,96 +652,24 @@ impl Builder<'_> {
     /// would reach across it.
     fn gates(&self, plot: &Plot, yard: &Yard, fence: &super::TownFence, line: &[Point], runs: &[Front], role: TownRole, taken: &[(f32, f32)]) -> Vec<FenceOpening> {
         let p = &self.placed[plot.placed];
-        let key = |model: &str| crate::objects::ObjectStore::normalize_path(model);
-        let width = |model: &str| self.db.visual_box(&key(model)).map(|(a, b)| b[0] - a[0]).filter(|w| *w > 0.3);
-        let piece = |model: &str| { let i = self.db.get(&key(model)); i.known.then(|| (i.max[0] - i.min[0]).max(i.max[2] - i.min[2])) };
-        let whole = piece(&fence.model).unwrap_or(4.0);
-        let shorter: Vec<f32> = self.db.length_variants(&key(&fence.model)).iter().filter(|m| !crate::model_info::is_damaged_copy(&key(m), &key(&fence.model))).filter_map(|m| piece(m)).filter(|l| *l < whole).collect();
-        let fits = |gap: f32| gap > whole - 0.05 || shorter.iter().any(|l| (l - gap).abs() < 0.1);
-        // The corners of the line: pieces start anew at each.
-        let mut corners = vec![0.0f32];
-        for s in line.windows(2) {
-            corners.push(corners[corners.len() - 1] + (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]));
-        }
-        let total = corners[corners.len() - 1];
-        // What is open already: from, to, and whether a gate with posts stands there.
-        let mut out: Vec<(f32, f32, bool)> = taken.iter().map(|&(a, b)| (a, b, true)).collect();
-        let mut openings = Vec::new();
-        let mut open = |t: f32, reach: f32, model: &str, gap: f32| {
-            let empty = model.is_empty();
-            let wide = if empty { gap } else { width(model).unwrap_or(gap) };
-            let mut best: Option<(f32, f32)> = None;
-            for run in runs.iter().filter(|r| r.long() >= wide - 0.1) {
-                let wish = run.along(t);
-                for c in corners.windows(2).filter(|c| c[1] > run.from + 0.05 && c[0] < run.to - 0.05) {
-                    // Free stretches of this straight part.
-                    let mut from = c[0].max(run.from);
-                    let end = c[1].min(run.to);
-                    let mut from_gate = true;
-                    let mut inside: Vec<(f32, f32, bool)> = out.iter().copied().filter(|o| o.1 > from && o.0 < end).collect();
-                    inside.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    inside.push((end, end, true));
-                    for (a, b, gate) in inside {
-                        let spare = a - from - wide;
-                        if spare > -0.1 {
-                            let spare = spare.max(0.0);
-                            // Between a gate and the wall of the house a crack may stay open.
-                            let (wall_left, wall_right) = (runs.len() > 1 && from < 0.02, runs.len() > 1 && a > total - 0.02);
-                            let ok = |left: f32| {
-                                let right = spare - left;
-                                (left < 0.02 && (from_gate && !empty || from <= c[0] + 0.02) || left < 0.7 && wall_left || fits(left)) && (right < 0.02 && (gate && !empty || a >= c[1] - 0.02) || right < 0.7 && wall_right || fits(right))
-                            };
-                            let near = (wish - wide * 0.5 - from).clamp(0.0, spare);
-                            let ends = [0.0, spare, whole, spare - whole].into_iter().chain(shorter.iter().flat_map(|l| [*l, spare - l]));
-                            for left in ends.chain(std::iter::once(near)).filter(|l| *l >= 0.0 && *l <= spare && ok(*l)) {
-                                let at = from + left + wide * 0.5;
-                                let off = (at - wish).abs();
-                                if off <= reach && best.is_none_or(|b| off < b.0) {
-                                    best = Some((off, at));
-                                }
-                            }
-                        }
-                        (from, from_gate) = (from.max(b), gate);
-                    }
-                }
-            }
-            let Some((_, at)) = best else { return false };
-            out.push((at - wide * 0.5, at + wide * 0.5, !empty));
-            if runs.len() > 1 {
-                for (a, b) in [(0.0, at - wide * 0.5), (at + wide * 0.5, total)] {
-                    if (0.02..0.7).contains(&(b - a)) {
-                        let mut crack = FenceOpening { gate: true, at: (a + b) * 0.5, ..Default::default() };
-                        crack.set_kind(OpeningKind::Gap, false);
-                        crack.width = b - a;
-                        openings.push(crack);
-                    }
-                }
-            }
-            let mut o = FenceOpening { gate: true, at, width: 0.0, model: model.to_string(), ..Default::default() };
-            if empty {
-                o.set_kind(OpeningKind::Gap, false);
-                o.width = gap;
-            }
-            openings.push(o);
-            true
-        };
+        let mut openings = Openings::new(self.db, &fence.model, line, taken, runs.len() > 1);
         let along_street = self.runs_with_street(plot, yard);
         let on_street = |x: f32| if along_street { p.t + x } else { p.t - x };
         if let Some(x) = yard.drive {
             let model = fence.wide_gate.trim();
             // Without a gate that fits, a gap a car gets through.
-            if model.is_empty() || !open(on_street(x), 4.0, model, 4.75) {
+            if model.is_empty() || !openings.open(runs, on_street(x), 4.0, model, 4.75) {
                 // Beside a house right on the road the whole stretch stays open.
                 let whole_run = runs.iter().find(|r| r.long() > 2.8 && r.long() < 6.5 && on_street(x) > r.t[0].min(r.t[1]) - 1.0 && on_street(x) < r.t[0].max(r.t[1]) + 1.0);
                 let widths = whole_run.map(|r| r.long()).into_iter().chain([3.4, 3.9, 4.4, 4.9, 5.4]);
-                let _ = widths.into_iter().any(|w| open(on_street(x), 5.0, "", w));
+                let _ = widths.into_iter().any(|w| openings.open(runs, on_street(x), 5.0, "", w));
             }
         }
         if role != TownRole::Farm {
             // Near the path to the door, else as close to it as the pieces allow.
-            open(p.t, f32::MAX, fence.gate.trim(), 1.2);
+            openings.open(runs, p.t, f32::MAX, fence.gate.trim(), 1.2);
         }
-        openings
+        openings.list
     }
 
     /// Whether the right of a yard is further along its street.
@@ -782,6 +723,136 @@ impl Builder<'_> {
     }
 }
 
+/// The openings of a fence under way. Its pieces have a fixed length, so an opening goes where
+/// whole pieces fit beside it.
+pub(super) struct Openings<'a> {
+    db: &'a crate::model_info::ModelDb,
+    /// The length of a piece, and of the shorter ones of the same fence.
+    whole: f32,
+    shorter: Vec<f32>,
+    /// The corners of the line, in metres along it: pieces start anew at each.
+    corners: Vec<f32>,
+    total: f32,
+    /// What is open already: from, to, and whether a gate with posts stands there.
+    out: Vec<(f32, f32, bool)>,
+    /// The fence starts and ends at the walls of a house.
+    walls: bool,
+    pub list: Vec<FenceOpening>,
+}
+
+impl<'a> Openings<'a> {
+    pub fn new(db: &'a crate::model_info::ModelDb, fence: &str, line: &[Point], taken: &[(f32, f32)], walls: bool) -> Self {
+        let key = |model: &str| crate::objects::ObjectStore::normalize_path(model);
+        let piece = |model: &str| { let i = db.get(&key(model)); i.known.then(|| (i.max[0] - i.min[0]).max(i.max[2] - i.min[2])) };
+        let whole = piece(fence).unwrap_or(4.0);
+        let shorter: Vec<f32> = db.length_variants(&key(fence)).iter().filter(|m| !crate::model_info::is_damaged_copy(&key(m), &key(fence))).filter_map(|m| piece(m)).filter(|l| *l < whole).collect();
+        let mut corners = vec![0.0f32];
+        for s in line.windows(2) {
+            corners.push(corners[corners.len() - 1] + (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]));
+        }
+        let total = corners[corners.len() - 1];
+        Self { db, whole, shorter, corners, total, out: taken.iter().map(|&(a, b)| (a, b, true)).collect(), walls, list: Vec::new() }
+    }
+    fn width(&self, model: &str) -> Option<f32> {
+        self.db.visual_box(&crate::objects::ObjectStore::normalize_path(model)).map(|(a, b)| b[0] - a[0]).filter(|w| *w > 0.3)
+    }
+    fn fits(&self, gap: f32) -> bool {
+        gap > self.whole - 0.05 || self.shorter.iter().any(|l| (l - gap).abs() < 0.1)
+    }
+
+    /// Opens the fence at `t` or up to `reach` metres from there, on one of `runs`: with a gate
+    /// of `model`, or a gap of `gap` metres where that is empty.
+    pub fn open(&mut self, runs: &[Front], t: f32, reach: f32, model: &str, gap: f32) -> bool {
+        let empty = model.is_empty();
+        let wide = if empty { gap } else { self.width(model).unwrap_or(gap) };
+        let mut best: Option<(f32, f32)> = None;
+        for run in runs.iter().filter(|r| r.long() >= wide - 0.1) {
+            let wish = run.along(t);
+            for c in self.corners.windows(2).filter(|c| c[1] > run.from + 0.05 && c[0] < run.to - 0.05) {
+                // Free stretches of this straight part.
+                let mut from = c[0].max(run.from);
+                let end = c[1].min(run.to);
+                let mut from_gate = true;
+                let mut inside: Vec<(f32, f32, bool)> = self.out.iter().copied().filter(|o| o.1 > from && o.0 < end).collect();
+                inside.sort_by(|a, b| a.0.total_cmp(&b.0));
+                inside.push((end, end, true));
+                for (a, b, gate) in inside {
+                    let spare = a - from - wide;
+                    if spare > -0.1 {
+                        let spare = spare.max(0.0);
+                        // Between a gate and the wall of the house a crack may stay open.
+                        let (wall_left, wall_right) = (self.walls && from < 0.02, self.walls && a > self.total - 0.02);
+                        let ok = |left: f32| {
+                            let right = spare - left;
+                            (left < 0.02 && (from_gate && !empty || from <= c[0] + 0.02) || left < 0.7 && wall_left || self.fits(left)) && (right < 0.02 && (gate && !empty || a >= c[1] - 0.02) || right < 0.7 && wall_right || self.fits(right))
+                        };
+                        let near = (wish - wide * 0.5 - from).clamp(0.0, spare);
+                        let ends = [0.0, spare, self.whole, spare - self.whole].into_iter().chain(self.shorter.iter().flat_map(|l| [*l, spare - l]));
+                        for left in ends.chain(std::iter::once(near)).filter(|l| *l >= 0.0 && *l <= spare && ok(*l)) {
+                            let at = from + left + wide * 0.5;
+                            let off = (at - wish).abs();
+                            if off <= reach && best.is_none_or(|b| off < b.0) {
+                                best = Some((off, at));
+                            }
+                        }
+                    }
+                    (from, from_gate) = (from.max(b), gate);
+                }
+            }
+        }
+        let Some((_, at)) = best else { return false };
+        self.out.push((at - wide * 0.5, at + wide * 0.5, !empty));
+        if self.walls {
+            for (a, b) in [(0.0, at - wide * 0.5), (at + wide * 0.5, self.total)] {
+                if (0.02..0.7).contains(&(b - a)) {
+                    let mut crack = FenceOpening { gate: true, at: (a + b) * 0.5, ..Default::default() };
+                    crack.set_kind(OpeningKind::Gap, false);
+                    crack.width = b - a;
+                    self.list.push(crack);
+                }
+            }
+        }
+        let mut o = FenceOpening { gate: true, at, width: 0.0, model: model.to_string(), ..Default::default() };
+        if empty {
+            o.set_kind(OpeningKind::Gap, false);
+            o.width = gap;
+        }
+        self.list.push(o);
+        true
+    }
+
+    /// Opens the fence at `t` where no whole pieces fit beside the opening: what is too short
+    /// for a piece stays open too.
+    pub fn force(&mut self, run: &Front, t: f32, model: &str, gap: f32) {
+        let wide = if model.is_empty() { gap } else { self.width(model).unwrap_or(gap) }.min(run.long());
+        let at = run.along(t).clamp(run.from + wide * 0.5, run.to - wide * 0.5);
+        let (a, b) = (at - wide * 0.5, at + wide * 0.5);
+        if self.out.iter().any(|o| o.0 < b - 0.05 && o.1 > a + 0.05) {
+            return;
+        }
+        let before = self.corners.iter().copied().chain(self.out.iter().map(|o| o.1)).filter(|e| *e <= a + 0.05).fold(0.0, f32::max);
+        let after = self.corners.iter().copied().chain(self.out.iter().map(|o| o.0)).filter(|e| *e >= b - 0.05).fold(self.total, f32::min);
+        let cracks: Vec<(f32, f32)> = [(before, a), (b, after)].into_iter().filter(|(x, y)| y - x > 0.05 && !self.fits(y - x)).collect();
+        self.list.extend(gaps(&cracks));
+        self.out.push((a, b, !model.is_empty()));
+        if model.is_empty() {
+            self.list.extend(gaps(&[(a, b)]));
+        } else {
+            self.list.push(FenceOpening { gate: true, at, width: 0.0, model: model.to_string(), ..Default::default() });
+        }
+    }
+}
+
+/// Empty stretches of a fence.
+pub(super) fn gaps(stretches: &[(f32, f32)]) -> Vec<FenceOpening> {
+    stretches.iter().map(|(a, b)| {
+        let mut gap = FenceOpening { gate: true, at: (a + b) * 0.5, ..Default::default() };
+        gap.set_kind(OpeningKind::Gap, false);
+        gap.width = b - a;
+        gap
+    }).collect()
+}
+
 /// The ends of a fence piece.
 fn spine(f: &Footprint) -> [Point; 2] {
     let k = usize::from(f.half[1] > f.half[0]);
@@ -805,12 +876,12 @@ fn crossed(a: &Footprint, b: &Footprint) -> bool {
 }
 
 /// A stretch of a fence by the road.
-struct Front {
+pub(super) struct Front {
     /// How far along the street it starts and ends, in the order of the fence.
-    t: [f32; 2],
+    pub t: [f32; 2],
     /// The same along the fence.
-    from: f32,
-    to: f32,
+    pub from: f32,
+    pub to: f32,
 }
 
 impl Front {

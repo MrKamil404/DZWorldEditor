@@ -94,7 +94,15 @@ impl Builder<'_> {
         // The gates stay clear of poles, the square is done.
         self.free = Default::default();
         self.keep_entries_free();
-        let plots: Vec<(usize, f32, f32, f32)> = self.plots.iter().filter_map(|plot| {
+        for (placed, set) in &self.sets {
+            let p = &self.placed[*placed];
+            for t in &set.ways {
+                let (road, back) = (self.net.streets[p.street].half, self.edge(p.street, *t));
+                let (c, out) = self.at(p.street, p.side, *t, (road + back) * 0.5);
+                self.free.push(Footprint::new(c, out[0].atan2(out[1]).to_degrees(), [2.6, 2.0 + (back - road) * 0.5]));
+            }
+        }
+        let plots: Vec<(usize, f32, f32, f32)> = self.plots.iter().filter(|p| !self.sets.contains_key(&p.placed)).filter_map(|plot| {
             let p = &self.placed[plot.placed];
             (!matches!(p.role, TownRole::Terrace | TownRole::TerraceCorner)).then_some((p.street, p.side, p.t, p.half))
         }).collect();
@@ -261,7 +269,7 @@ impl Builder<'_> {
     }
 
     fn post_boxes(&mut self, want: &super::TownStreetSide, rng: &mut StdRng) {
-        let at: Vec<(usize, f32, f32)> = self.plots.iter().map(|p| &self.placed[p.placed]).filter(|p| p.role == TownRole::Home).map(|p| (p.street, p.side, p.t + if p.t as i32 % 2 == 0 { 1.4 } else { -1.4 })).collect();
+        let at: Vec<(usize, f32, f32)> = self.plots.iter().filter(|p| !self.sets.contains_key(&p.placed)).map(|p| &self.placed[p.placed]).filter(|p| p.role == TownRole::Home).map(|p| (p.street, p.side, p.t + if p.t as i32 % 2 == 0 { 1.4 } else { -1.4 })).collect();
         for (street, side, t) in at {
             if rng.gen::<f32>() < want.benches * 0.5 {
                 let off = self.walk(street, t).map_or(self.g.plots.verge.max(0.5) - 0.45, |w| w.width - 0.35);

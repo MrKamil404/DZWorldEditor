@@ -1103,6 +1103,13 @@ pub struct Prefab {
     pub name: String,
     #[serde(default)]
     pub folder: String,
+    /// What it is for the generator of villages, towns and cities (see `town::prefabs`); `None`
+    /// for a set that is only placed by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<crate::town::TownRole>,
+    /// The side of it that generator turns to the road.
+    #[serde(default, skip_serializing_if = "crate::town::TownFront::is_auto")]
+    pub front: crate::town::TownFront,
     pub items: Vec<PrefabItem>,
 }
 
@@ -1135,7 +1142,7 @@ impl Prefab {
                 flags: o.flags & ((1 << crate::objects::LAYER_SHIFT) - 1),
             }
         }).collect();
-        Prefab { id, name, folder: String::new(), items }
+        Prefab { id, name, folder: String::new(), place: None, front: Default::default(), items }
     }
     /// The objects of the prefab with its middle at (x, z), turned by `yaw` degrees.
     pub fn objects_at(&self, x: f32, z: f32, yaw: f32, height: &crate::terrain::Heightmap) -> Vec<(String, Obj)> {
@@ -1815,7 +1822,7 @@ mod bundle_tests {
         l.objects.push(ObjectPreset { id: 7, name: "Crates".into(), folder: String::new(), items: vec![("a.p3d".into(), 1.0)], scale_min: 1.0, scale_max: 1.0, random_yaw: true, align: false });
         let kind = GeneratorKind::Fence(FenceGen { preset: Some(7), ..Default::default() });
         l.generators.push(GeneratorPreset { id: 1, name: "Farm fence".into(), folder: f, kind });
-        l.prefabs.push(Prefab { id: 3, name: "Camp".into(), folder: String::new(), items: Vec::new() });
+        l.prefabs.push(Prefab { id: 3, name: "Camp".into(), folder: String::new(), place: None, front: Default::default(), items: Vec::new() });
         l
     }
 
@@ -2490,6 +2497,8 @@ pub fn built_in_prefabs() -> Vec<Prefab> {
         id,
         name: name.to_string(),
         folder: BUILT_IN.to_string(),
+        place: None,
+        front: Default::default(),
         items,
     };
     vec![

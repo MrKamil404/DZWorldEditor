@@ -53,6 +53,8 @@ struct CachedKindBase {
     db: dz_core::model_info::ModelDb,
     /// Full surface layers and sea level of the open project, for biome preset matching.
     surface_layers: Vec<dz_core::world::SurfaceLayer>,
+    /// The prefabs of the library and the built-in ones, for settlements.
+    prefabs: Vec<dz_core::library::Prefab>,
 }
 
 /// Everything the panels of a generator need to know about the project.
@@ -122,6 +124,17 @@ fn kind_base_key(app: &App, user: &[forest_core::user_presets::UserPreset]) -> u
         p.weights.len().hash(&mut h);
         p.weights.first().map(|w| w.0.as_str()).hash(&mut h);
     }
+    app.library.prefabs.len().hash(&mut h);
+    for p in &app.library.prefabs {
+        p.id.hash(&mut h);
+        p.name.hash(&mut h);
+        p.place.hash(&mut h);
+        p.front.side().hash(&mut h);
+        p.items.len().hash(&mut h);
+        for i in &p.items {
+            (i.x.to_bits(), i.z.to_bits(), i.yaw.to_bits(), i.model.len()).hash(&mut h);
+        }
+    }
     user.len().hash(&mut h);
     for p in user {
         p.name.hash(&mut h);
@@ -156,6 +169,7 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
             forest_items: forest_items(app, user),
             db: app.db.clone(),
             surface_layers: doc.map(|d| d.world.layers.clone()).unwrap_or_default(),
+            prefabs: app.library.prefabs.iter().chain(&app.built_in_prefabs).cloned().collect(),
         });
         *guard = Some((key, std::rc::Rc::clone(&built)));
         built
@@ -2280,6 +2294,9 @@ fn prefab_details(app: &mut App, ui: &mut egui::Ui, id: u64) -> bool {
     }).inner;
     if named && !name.trim().is_empty() {
         app.library.prefabs[at].name = name;
+        app.lib_dirty = true;
+    }
+    if town_ui::prefab_place(ui, &mut app.library.prefabs[at], &app.db) {
         app.lib_dirty = true;
     }
     let items = app.library.prefabs[at].items.clone();

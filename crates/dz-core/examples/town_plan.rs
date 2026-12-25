@@ -3,7 +3,8 @@
 //! Options: `flat` for level land, `road` for a road already there, `grid`, `line`, `branch` for
 //! the layout, `zoom=N` pixels to a metre, `at=X,Z,R` to draw only the part round a point,
 //! `project=DIR` to save the land and the generator as a project before it is run, `find=NAME`
-//! to list where the models with that in their name stand.
+//! to list where the models with that in their name stand, `prefabs` to put in a plot, a town
+//! hall and a playground laid out as prefabs.
 //!
 //! Every building is drawn with a red line along the side that faces the road.
 use dz_core::model_info::ModelDb;
@@ -21,6 +22,14 @@ fn main() -> anyhow::Result<()> {
     let region = if has("mixed") { TownRegion::ChernarusSakhal } else if has("livonia") { TownRegion::Livonia } else if has("sakhal") { TownRegion::Sakhal } else { TownRegion::Chernarus };
     let mut g = TownGen::preset(region, size);
     g.seed = args.iter().find_map(|a| a.parse().ok()).unwrap_or(1);
+    if has("prefabs") {
+        for p in sample_prefabs(&ModelDb::new("P:\\")) {
+            let l = town::prefabs::Layout::read(&p, &ModelDb::new("P:\\")).unwrap();
+            println!("{}: {:?} m, front {:?}, {} gates, fence {}", p.name, l.size(), l.front(), l.gates(), l.sides.is_some());
+            if has("sides") { for s in l.sides.iter().flatten() { println!("  {} {:?}", s.fence, s.gates); } }
+            g.add_prefab(&p);
+        }
+    }
     if has("grid") { g.streets.layout = TownLayout::Grid }
     if has("line") { g.streets.layout = TownLayout::Linear }
     if has("branch") { g.streets.layout = TownLayout::Branching }
@@ -157,4 +166,46 @@ fn draw(w: &World, db: &ModelDb, paint: &[Vec<Vec<[f32; 2]>>], view: &[f32], zoo
     }
     img.save(out)?;
     Ok(())
+}
+
+/// Prefabs as someone would lay them out on a map, turned any way.
+fn sample_prefabs(db: &ModelDb) -> Vec<dz_core::library::Prefab> {
+    use dz_core::library::{FenceGen, FenceOpening, Prefab};
+    use dz_core::objects::Obj;
+    use dz_core::town::{data::path, TownRole};
+    let path = |m: &str| if m.contains('\\') { format!("dz\\structures\\{m}.p3d") } else { path(m).to_string() };
+    let mut make = |name: &str, role: TownRole, turn: f32, fence: Option<(&str, Vec<[f32; 2]>, Vec<(f32, &str)>)>, things: &[(&str, f32, f32, f32, f32)]| {
+        let mut w = World::new(WorldMeta::new("Prefab", 64, 4.0), 20.0);
+        let m = dz_core::world::Motion { pivot: [0.0; 2], yaw: turn, shift: [120.0, 110.0] };
+        let mut objects: Vec<Obj> = Vec::new();
+        if let Some((model, line, gates)) = fence {
+            let line: Vec<[f32; 2]> = line.iter().map(|p| m.apply(*p)).collect();
+            let openings = gates.iter().map(|(at, g)| FenceOpening { gate: true, at: *at, width: 0.0, model: path(g), ..Default::default() }).collect();
+            objects.extend(gen::fence_objects(&mut w, db, &line, &FenceGen { model: path(model), join_corners: true, fill_with_shorter: true, openings, ..Default::default() }));
+        }
+        for (model, x, z, up, yaw) in things {
+            let p = m.apply([*x, *z]);
+            let model = w.objects.intern(&path(model));
+            objects.push(Obj { x: p[0], z: p[1], elevation: *up, yaw: yaw + turn, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: 0 });
+        }
+        let objects: Vec<(String, Obj)> = objects.into_iter().map(|o| (w.objects.model_path(&o).to_string(), o)).collect();
+        let mut p = Prefab::from_objects(name.len() as u64 + 5000, name.into(), &objects, &w.height);
+        p.place = Some(role);
+        p
+    };
+    // From the corner on the left of the road round to it again, with the road in the south.
+    let ring = |x: f32, z: f32| vec![[-x, -z], [x, -z], [x, z], [-x, z], [-x, -z]];
+    vec![
+        make("My farmhouse plot", TownRole::Home, 37.0, Some((r"walls\wall_fen1_5", ring(12.5, 17.5), vec![(4.5, r"walls\wall_gate_fenr_big"), (13.0, r"walls\wall_gate_fenr")])), &[
+            (r"residential\houses\house_1w01", 1.0, -4.0, 0.0, 0.0), ("shed_w1", -9.5, 13.5, 0.0, 180.0), ("misc_toilet_dry", 11.0, 15.8, 0.0, 180.0), ("misc_greenhouse", 9.0, 5.0, 0.0, 90.0),
+            ("misc_woodreserve", -11.4, 3.0, 0.0, 90.0), ("misc_woodpile1", -10.6, 5.5, 0.0, 80.0), ("misc_bench3", 1.0, 3.6, 0.0, 0.0), ("t_malusdomestica_2s", 0.0, 11.0, 0.0, 30.0), ("t_malusdomestica_3s", 4.0, 12.5, 0.0, 80.0),
+        ]),
+        make("Town hall on a promenade", TownRole::Office, 0.0, None, &[
+            (r"residential\offices\office_municipal1", 0.0, 10.0, 0.0, 0.0), ("misc_bench2", -12.0, -10.0, 0.0, 90.0), ("misc_bench2", 12.0, -10.0, 0.0, -90.0), ("misc_bench2", -12.0, -5.0, 0.0, 90.0), ("misc_bench2", 12.0, -5.0, 0.0, -90.0),
+            ("statue_general", 0.0, -11.0, 0.0, 180.0), ("misc_flagpole", -6.0, -4.0, 0.0, 0.0), ("misc_flagpole", 6.0, -4.0, 0.0, 0.0), ("t_betulapendula_2s", -15.0, -12.0, 0.0, 0.0), ("t_betulapendula_2s", 15.0, -12.0, 0.0, 0.0),
+        ]),
+        make("Fenced playground for all", TownRole::Other, 110.0, Some((r"walls\wall_feng_3", ring(8.0, 8.0), vec![(8.0, r"walls\wall_gate_feng")])), &[
+            (r"residential\misc\misc_carousel", 0.0, 3.0, 0.0, 0.0), ("misc_bench2", -7.0, 0.0, 0.0, 90.0), ("misc_bench2", 7.0, 0.0, 0.0, -90.0),
+        ]),
+    ]
 }
