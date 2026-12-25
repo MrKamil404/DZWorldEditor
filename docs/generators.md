@@ -245,8 +245,9 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   * With **Build along roads that are already there**, a road through the place becomes its main
     street. With **Join a road nearby**, the main street is led on to the nearest road outside.
 * **Middle, round it, edge**: houses stand closer to each other and to the road in the middle.
-  Each of the three parts has its own distances, share of empty plots and terraced houses. A row of
-  terraced houses turns the corner of two streets with a corner house, where the game has one.
+  Each of the three parts has its own distances, share of empty plots and terraced houses. Where
+  rows of terraced houses come to the corner of two streets, a corner house joins them. It needs
+  streets that meet about square and room on the corner; shops and offices keep away from it.
 * **Housing estates** are where blocks of flats stand: rows of blocks on a lawn of their own, with
   paths to the entrances, a playground, rows of garages, trees and a car park by the street. Set how
   many estates there are and how many blocks each has. **Blocks of flats** in the settings above
@@ -257,6 +258,9 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   stands with its back to the road, choose its front here. **Main streets**, **Side streets** and
   **Lanes and dirt roads** say along which roads a building may stand: terraced houses, blocks of
   flats and most services keep away from lanes and dirt roads unless you allow it.
+  * Each building has a button that moves it to another kind. **New kind** makes a kind of your
+    own, such as *Town hall* or *Market*: give it a name, say how many there are and which kind it
+    is **treated like** (where it stands, whether it has a car park and what stands round it).
 * **Shops, services and farms** sets how many shops, pubs, churches, schools, police stations and
   so on the place has. The most important ones stand by the square and the main street. Farms stand
   on the edge.
@@ -273,6 +277,11 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
 * **Plots and fences**, **In the yards** and **Along the streets** set the rest: how many plots are
   fenced and with what, sheds, outdoor toilets, greenhouses, fruit trees, firewood, power poles,
   street lamps, bus stops, water pumps and road signs.
+  * How big plots are is set for houses, terraced houses, blocks of flats, and shops and services,
+    each on its own. **Depth m** is the length from the road to the back. With **Set the width** you
+    choose the width along the road too. Give terraced houses a large depth for long yards behind
+    them, and houses a large width for wide gardens. With a width for terraced houses, neighbours
+    share one yard. Where there is less room, plots are smaller.
   * Each fence has a **Wicket** and a **Gate for cars**. The wicket stands near the path to the
     door and the gate where the drive is, both only where whole fence pieces fit beside them.
   * Fences keep clear of houses, sheds and wrecks: a piece that would go through one is left out.
@@ -308,6 +317,13 @@ promenade, a playground.
 4. In the settings of the village or town tick it under **Prefabs**, or drop it there. The number is
    its weight against the models of the same kind. It starts so high that about every second place
    of that kind is your prefab.
+5. The list beside the number says what it is in this place. Choose another kind there, or
+   **+ New kind** to give the prefab a number of its own. A prefab that does not say what it is gets
+   the kind of its buildings, if they are models of the game.
+
+How many there are of each kind is set under **Shops, services and farms**: with 3 shops there are
+three, and some of them are your prefab. Houses have no number, they fill the streets. To see only
+your prefab, set the weight of the other models of that kind to 0 or delete them.
 
 What happens to its fence:
 

@@ -82,7 +82,7 @@ impl Builder<'_> {
         let want = self.g.estates.clone();
         let (least, most) = (want.blocks[0].min(want.blocks[1]).max(1), want.blocks[0].max(want.blocks[1]).max(1));
         for _ in 0..want.count {
-            if let Some(b) = self.roll_prefab(TownRole::Flats, None, rng) {
+            if let Some(b) = self.roll_prefab(TownRole::Flats, None, None, rng) {
                 if self.place_prefab(b, 0.55, rng) {
                     continue;
                 }
@@ -398,7 +398,7 @@ impl Builder<'_> {
 
     pub fn place_petrol(&mut self, rng: &mut StdRng) {
         for _ in 0..self.g.services.petrol_stations {
-            if let Some(b) = self.roll_prefab(TownRole::PetrolStation, None, rng) {
+            if let Some(b) = self.roll_prefab(TownRole::PetrolStation, None, None, rng) {
                 if self.place_prefab(b, 0.7, rng) {
                     continue;
                 }

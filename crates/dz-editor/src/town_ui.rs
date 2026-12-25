@@ -140,9 +140,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
     row(ui, &t("Built like on"), |ui| { changed |= choice(ui, "town_region", &mut region, &TownRegion::ALL, TownRegion::name); });
     let reset = ui.small_button(crate::icons::with(crate::icons::ARROW_COUNTER_CLOCKWISE, &t("Default settings"))).on_hover_text(t("Fills in all settings below as for a new place of this kind.")).clicked();
     if changed || reset {
-        let own: Vec<_> = g.buildings.iter().filter_map(|b| b.prefab.clone()).collect();
-        *g = TownGen { seed: g.seed, ..TownGen::preset(region, size) };
-        for p in own { g.add_prefab(&p); }
+        g.renew(region, size);
     }
     ui.weak(t("Choosing another kind of place or map fills in all settings below."));
     row(ui, &t("Seed"), |ui| {
@@ -156,11 +154,12 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
     share(ui, t("Edge starts at"), &mut g.outer);
     if g.outer < g.middle { g.outer = g.middle; }
     group(ui, "town_streets", t("Streets"), true, |ui| streets(ui, g, p));
-    let total: u32 = TownRole::COUNTED.iter().map(|r| g.services.count(*r)).sum();
-    group(ui, "town_services", format!("{} ({total})", t("Shops, services and farms")), false, |ui| {
+    group(ui, "town_services", format!("{} ({})", t("Shops, services and farms"), g.counted()), false, |ui| {
+        ui.weak(t("How many there are of each kind. Which models and prefabs they are is set under Prefabs and Buildings."));
         for role in TownRole::COUNTED {
             if let Some(n) = g.services.count_mut(role) { count_row(ui, t(role.name()), n, 0..=20); }
         }
+        for k in &mut g.groups { ui.push_id(k.id, |ui| count_row(ui, k.name.clone(), &mut k.count, 0..=20)); }
     });
     group(ui, "town_estates", format!("{} ({})", t("Housing estates"), g.estates.count), false, |ui| {
         let e = &mut g.estates;
@@ -212,8 +211,9 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
     group(ui, "town_prefabs", format!("{} ({own})", t("Prefabs")), false, |ui| prefabs(ui, g, cx));
     group(ui, "town_buildings", format!("{} ({})", t("Buildings"), g.buildings.len()), false, |ui| buildings(ui, g, cx));
     group(ui, "town_plots", t("Plots and fences"), false, |ui| {
-        let [a, b] = &mut g.plots.depth;
-        range_row(ui, t("Plot depth m"), a, b, 12.0..=150.0, 0.5);
+        ui.weak(t("How big plots are. Where there is less room they are smaller."));
+        plot_sizes(ui, &mut g.plots);
+        ui.separator();
         number(ui, t("Verge by the road m"), &mut g.plots.verge, 0.0..=10.0);
         share(ui, t("Fenced plots"), &mut g.plots.fenced);
         share(ui, t("Fence by the road"), &mut g.plots.front_fence);
@@ -328,63 +328,166 @@ fn streets(ui: &mut egui::Ui, g: &mut TownGen, p: &PanelContext) {
     if square { number(ui, t("Side of the square m"), &mut s.square, 20.0..=120.0); }
 }
 
+/// Which kind of building a list shows: one of the kinds there are, or one of the user.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Role(TownRole),
+    Own(u32),
+    /// A new kind of the user.
+    New,
+}
+
+impl Kind {
+    fn of(b: &TownBuilding) -> Self {
+        b.group.map_or(Kind::Role(b.role), Kind::Own)
+    }
+    /// Its name. A prefab of blocks of flats is a whole estate.
+    fn name(self, g: &TownGen, prefab: bool) -> String {
+        match self {
+            Kind::Role(TownRole::Flats) if prefab => t("Housing estate"),
+            Kind::Role(r) => t(r.name()),
+            Kind::Own(id) => g.groups.iter().find(|k| k.id == id).map_or_else(String::new, |k| k.name.clone()),
+            Kind::New => format!("+ {}", t("New kind")),
+        }
+    }
+    /// The kinds a building or a prefab can be.
+    fn all(g: &TownGen, prefab: bool) -> Vec<Self> {
+        let roles: Vec<TownRole> = if prefab { TownRole::for_prefabs().collect() } else { TownRole::ALL.to_vec() };
+        roles.into_iter().map(Kind::Role).chain(g.groups.iter().map(|k| Kind::Own(k.id))).chain([Kind::New]).collect()
+    }
+    /// Makes a building of the place this kind.
+    fn give(self, g: &mut TownGen, building: usize) {
+        match self {
+            Kind::Role(r) => g.set_kind(building, r, None),
+            Kind::Own(id) => g.set_kind(building, TownRole::Other, Some(id)),
+            Kind::New => {
+                let Some(b) = g.buildings.get(building) else { return };
+                let name = b.prefab.as_ref().map_or_else(|| b.model.rsplit('\\').next().unwrap_or_default().trim_end_matches(".p3d").to_string(), |p| p.name.clone());
+                let like = if TownRole::for_groups().any(|r| r == b.role) { b.role } else { TownRole::Other };
+                let id = g.add_group(&name, like);
+                g.set_kind(building, like, Some(id));
+            }
+        }
+    }
+}
+
 /// The buildings by what they are for, each with where it stands and its front.
 fn buildings(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
     ui.weak(t("The front is the side of the model that looks at the road. Automatic takes the side the game's maps turn to the road, and for other models the side with the most doors."));
-    let mut remove = None;
     for role in TownRole::ALL {
-        let count = g.buildings.iter().filter(|b| b.role == role).count();
-        group(ui, &format!("town_role_{role:?}"), format!("{} ({count})", t(role.name())), false, |ui| {
-            let list = ui.vertical(|ui| {
-                for (i, b) in g.buildings.iter_mut().enumerate().filter(|(_, b)| b.role == role) {
-                    ui.push_id(i, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.add(egui::DragValue::new(&mut b.weight).speed(0.05).range(0.0..=100.0)).on_hover_text(t("Weight"));
-                            if let Some(p) = &b.prefab {
-                                ui.add(egui::Label::new(crate::icons::with(crate::icons::PACKAGE, &p.name)).truncate()).on_hover_text(t("A prefab of the library"));
-                            } else {
-                                crate::slots::small_picture(ui, &b.model, &cx.thumbs);
-                                ui.add(egui::Label::new(b.model.rsplit('\\').next().unwrap_or(&b.model)).truncate()).on_hover_text(b.model.as_str());
-                            }
-                            if ui.small_button("✖").on_hover_text(t("Delete")).clicked() { remove = Some(i); }
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            for (name, on) in road_names().into_iter().zip(&mut b.roads) { ui.toggle_value(on, name).on_hover_text(t("Along which roads it may stand.")); }
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            for (name, on) in zone_names().into_iter().zip(&mut b.zones) { ui.toggle_value(on, name).on_hover_text(t("In which part of the place it may stand.")); }
-                            // A prefab says itself which side is by the road.
-                            if b.prefab.is_some() { return; }
-                            ui.label(t("Front"));
-                            egui::ComboBox::from_id_salt("front").width(84.0).selected_text(t(b.front.name())).show_ui(ui, |ui| {
-                                for f in TownFront::ALL { ui.selectable_value(&mut b.front, f, t(f.name())); }
-                            });
-                        });
+        building_list(ui, g, Kind::Role(role), cx);
+    }
+    for id in g.groups.iter().map(|k| k.id).collect::<Vec<_>>() {
+        building_list(ui, g, Kind::Own(id), cx);
+    }
+    if ui.button(format!("+ {}", t("New kind"))).on_hover_text(t("A kind of building or place with a number of its own, such as a town hall or a market.")).clicked() {
+        g.add_group(&t("New kind"), TownRole::Other);
+    }
+}
+
+/// The buildings of one kind.
+fn building_list(ui: &mut egui::Ui, g: &mut TownGen, kind: Kind, cx: &KindContext) {
+    let count = g.buildings.iter().filter(|b| Kind::of(b) == kind).count();
+    let id = match kind { Kind::Role(r) => format!("town_role_{r:?}"), Kind::Own(id) => format!("town_own_{id}"), Kind::New => return };
+    let (mut remove, mut given) = (None, None);
+    group(ui, &id, format!("{} ({count})", kind.name(g, false)), false, |ui| {
+        match kind {
+            Kind::Own(id) => {
+                let mut like = None;
+                if let Some(k) = g.groups.iter_mut().find(|k| k.id == id) {
+                    row(ui, &t("Name"), |ui| { ui.text_edit_singleline(&mut k.name); });
+                    count_row(ui, t("How many"), &mut k.count, 0..=20);
+                    row(ui, &t("Treated like"), |ui| {
+                        egui::ComboBox::from_id_salt("like").selected_text(t(k.like.name())).show_ui(ui, |ui| {
+                            for r in TownRole::for_groups() { if ui.selectable_label(k.like == r, t(r.name())).clicked() { like = Some(r); } }
+                        }).response.on_hover_text(t("Where in the place it stands, whether it has a car park and what stands round it."));
                     });
                 }
-            }).response;
-            crate::theme::drop_zone(&list, crate::theme::dragging_models(&list.ctx));
-            let mut added: Vec<String> = crate::theme::dropped_models(&list).iter().map(|m| m.to_string()).collect();
-            added.extend(crate::theme::add_models_box(ui).iter().map(|m| m.to_string()));
-            if ui.button(format!("+ {}", t("Add selected model"))).clicked() { added.extend(cx.model.clone()); }
-            for model in added {
-                if !g.buildings.iter().any(|b| b.role == role && b.model.eq_ignore_ascii_case(&model)) { g.buildings.push(TownBuilding { model, role, roads: role.usual_roads(), ..Default::default() }); }
+                if let Some(r) = like { g.set_like(id, r); }
+                if ui.small_button(crate::icons::with(crate::icons::TRASH, &t("Delete this kind"))).on_hover_text(t("Its prefabs go back to the kind it was treated like.")).clicked() { g.remove_group(id); return; }
             }
-        });
-    }
+            Kind::Role(role) => if let Some(n) = g.services.count_mut(role) { count_row(ui, t("How many"), n, 0..=20); },
+            Kind::New => {}
+        }
+        let list = ui.vertical(|ui| {
+            for i in (0..g.buildings.len()).filter(|i| Kind::of(&g.buildings[*i]) == kind).collect::<Vec<_>>() {
+                ui.push_id(i, |ui| {
+                    ui.horizontal(|ui| {
+                        let b = &mut g.buildings[i];
+                        ui.add(egui::DragValue::new(&mut b.weight).speed(0.05).range(0.0..=100.0)).on_hover_text(t("Weight"));
+                        if ui.small_button("✖").on_hover_text(t("Delete")).clicked() { remove = Some(i); }
+                        let prefab = b.prefab.is_some();
+                        ui.menu_button(crate::icons::ARROWS_LEFT_RIGHT, |ui| {
+                            for k in Kind::all(g, prefab) {
+                                if ui.selectable_label(k == kind, k.name(g, prefab)).clicked() { given = Some((i, k)); ui.close_menu(); }
+                            }
+                        }).response.on_hover_text(t("Move to another kind"));
+                        let b = &g.buildings[i];
+                        if let Some(p) = &b.prefab {
+                            ui.add(egui::Label::new(crate::icons::with(crate::icons::PACKAGE, &p.name)).truncate()).on_hover_text(t("A prefab of the library"));
+                        } else {
+                            crate::slots::small_picture(ui, &b.model, &cx.thumbs);
+                            ui.add(egui::Label::new(b.model.rsplit('\\').next().unwrap_or(&b.model)).truncate()).on_hover_text(b.model.as_str());
+                        }
+                    });
+                    let b = &mut g.buildings[i];
+                    ui.horizontal_wrapped(|ui| {
+                        for (name, on) in road_names().into_iter().zip(&mut b.roads) { ui.toggle_value(on, name).on_hover_text(t("Along which roads it may stand.")); }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        for (name, on) in zone_names().into_iter().zip(&mut b.zones) { ui.toggle_value(on, name).on_hover_text(t("In which part of the place it may stand.")); }
+                        // A prefab says itself which side is by the road.
+                        if b.prefab.is_some() { return; }
+                        ui.label(t("Front"));
+                        egui::ComboBox::from_id_salt("front").width(84.0).selected_text(t(b.front.name())).show_ui(ui, |ui| {
+                            for f in TownFront::ALL { ui.selectable_value(&mut b.front, f, t(f.name())); }
+                        });
+                    });
+                });
+            }
+        }).response;
+        let mut added: Vec<String> = Vec::new();
+        let boxed = ui.scope(|ui| added.extend(crate::theme::add_models_box(ui).iter().map(|m| m.to_string()))).response;
+        // Prefabs can be dropped here too, but no whole prefab is one house of a row.
+        let takes = !matches!(kind, Kind::Role(TownRole::Terrace | TownRole::TerraceCorner)) && dragging_prefab(ui.ctx());
+        for area in [&list, &boxed] {
+            crate::theme::drop_zone(area, takes || std::ptr::eq(area, &list) && crate::theme::dragging_models(ui.ctx()));
+            if let Some(p) = takes.then(|| dropped_prefab(area, cx)).flatten() {
+                g.add_prefab(p);
+                given = g.buildings.iter().position(|b| b.prefab.as_ref().is_some_and(|q| q.id == p.id)).map(|i| (i, kind));
+            }
+        }
+        added.extend(crate::theme::dropped_models(&list).iter().map(|m| m.to_string()));
+        if ui.button(format!("+ {}", t("Add selected model"))).clicked() { added.extend(cx.model.clone()); }
+        for model in added {
+            if !g.buildings.iter().any(|b| Kind::of(b) == kind && b.model.eq_ignore_ascii_case(&model)) {
+                g.buildings.push(TownBuilding { model, ..Default::default() });
+                kind.give(g, g.buildings.len() - 1);
+            }
+        }
+    });
+    if let Some((i, k)) = given { k.give(g, i); }
     if let Some(i) = remove { g.buildings.remove(i); }
 }
 
-/// What a prefab is called as a kind of place.
-fn place_name(role: TownRole) -> String {
-    if role == TownRole::Flats { t("Housing estate") } else { t(role.name()) }
+fn dragging_prefab(ctx: &egui::Context) -> bool {
+    egui::DragAndDrop::payload::<LibDrag>(ctx).is_some_and(|d| matches!(*d, LibDrag::Prefab(_)))
+}
+
+/// The prefab dropped on a place this frame.
+fn dropped_prefab<'a>(resp: &egui::Response, cx: &'a KindContext) -> Option<&'a dz_core::library::Prefab> {
+    if !dragging_prefab(&resp.ctx) { return None; }
+    match crate::theme::take::<LibDrag>(resp).as_deref() {
+        Some(LibDrag::Prefab(id)) => cx.prefabs.iter().find(|p| p.id == *id),
+        _ => None,
+    }
 }
 
 /// The prefabs of the library that say what they are, each ticked when the place uses it.
 fn prefabs(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
     ui.weak(t("Plots and places you laid out yourself. Save the selected objects as a prefab and choose in its details what it is; it is then listed here."));
     let list = ui.vertical(|ui| {
-        let (mut add, mut remove) = (None, None);
+        let (mut add, mut remove, mut given) = (None, None, None);
         let known = |id: u64| cx.prefabs.iter().any(|p| p.id == id);
         // Those of the map that this library does not have come from another computer.
         let foreign: Vec<_> = g.buildings.iter().filter_map(|b| b.prefab.as_deref()).filter(|p| !known(p.id)).cloned().collect();
@@ -394,25 +497,51 @@ fn prefabs(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             ui.push_id(p.id, |ui| ui.horizontal(|ui| {
                 let mut on = g.has_prefab(p.id);
                 if ui.checkbox(&mut on, "").changed() { if on { add = Some(p.clone()); } else { remove = Some(p.id); } }
-                if let Some(b) = g.buildings.iter_mut().find(|b| b.prefab.as_ref().is_some_and(|q| q.id == p.id)) {
-                    ui.add(egui::DragValue::new(&mut b.weight).speed(0.05).range(0.0..=100.0)).on_hover_text(t("Weight against the models of the same kind. It starts as high as all of them together, so about every second one is this prefab."));
+                if let Some(i) = g.buildings.iter().position(|b| b.prefab.as_ref().is_some_and(|q| q.id == p.id)) {
+                    ui.add(egui::DragValue::new(&mut g.buildings[i].weight).speed(0.05).range(0.0..=100.0)).on_hover_text(t("Weight against the models of the same kind. It starts as high as all of them together, so about every second one is this prefab."));
+                    let kind = Kind::of(&g.buildings[i]);
+                    egui::ComboBox::from_id_salt("kind").width(104.0).selected_text(kind.name(g, true)).truncate().show_ui(ui, |ui| {
+                        for k in Kind::all(g, true) { if ui.selectable_label(k == kind, k.name(g, true)).clicked() { given = Some((i, k)); } }
+                    }).response.on_hover_text(t("What it is in this place. How many there are is set for the whole kind; a new kind has a number of its own."));
                 }
                 let name = if known(p.id) { p.name.clone() } else { tf("{0} (not in the library)", &[&p.name]) };
-                ui.add(egui::Label::new(format!("{}: {name}", place_name(p.place.unwrap_or(TownRole::Other)))).truncate());
+                ui.add(egui::Label::new(&name).truncate()).on_hover_text(&name);
             }));
         }
+        if let Some((i, k)) = given { k.give(g, i); }
         if let Some(p) = add { g.add_prefab(&p); }
         if let Some(id) = remove { g.remove_prefab(id); }
         ui.add_space(4.0);
         ui.weak(t("Drop prefabs here to add them"));
     }).response;
-    let dragged = egui::DragAndDrop::payload::<LibDrag>(&list.ctx).is_some_and(|d| matches!(*d, LibDrag::Prefab(_)));
-    crate::theme::drop_zone(&list, dragged);
-    if dragged {
-        if let Some(LibDrag::Prefab(id)) = crate::theme::take::<LibDrag>(&list).as_deref() {
-            if let Some(p) = cx.prefabs.iter().find(|p| p.id == *id) { g.add_prefab(p); }
-        }
+    crate::theme::drop_zone(&list, dragging_prefab(&list.ctx));
+    if let Some(p) = dropped_prefab(&list, cx) { g.add_prefab(p); }
+}
+
+/// How big the plots of each kind of building are.
+fn plot_sizes(ui: &mut egui::Ui, p: &mut dz_core::town::TownPlots) {
+    let [a, b, c] = [&mut p.terraces, &mut p.flats, &mut p.services].map(|s| (&mut s.width, &mut s.depth));
+    let kinds = [
+        (t("Houses"), (&mut p.width, &mut p.depth), [18.0, 36.0], t("The width of a plot along the road. Without it plots are as wide as the gaps between the houses, set in How densely houses stand.")),
+        (t("Terraced houses"), a, [24.0, 40.0], t("The width of a yard along the road. Without it each house has a yard of its own; with it neighbours share one.")),
+        (t("Blocks of flats"), b, [40.0, 70.0], t("The width of a plot along the road. Without it plots are as wide as the gaps between the houses, set in How densely houses stand.")),
+        (t("Shops and services"), c, [30.0, 60.0], t("The width of a plot along the road. Without it a plot reaches half way to the neighbours.")),
+    ];
+    for (name, (width, depth), usual, hint) in kinds {
+        ui.push_id(&name, |ui| {
+            ui.strong(&name);
+            let mut on = width[1] > 0.0;
+            if ui.checkbox(&mut on, t("Set the width")).on_hover_text(&hint).changed() { *width = if on { usual } else { [0.0; 2] }; }
+            if on { let [a, b] = width; range_row(ui, t("Width m"), a, b, 8.0..=150.0, 0.5); }
+            let [a, b] = depth;
+            range_row(ui, t("Depth m"), a, b, 12.0..=150.0, 0.5);
+        });
     }
+}
+
+/// What a prefab is called as a kind of place.
+fn place_name(role: TownRole) -> String {
+    if role == TownRole::Flats { t("Housing estate") } else { t(role.name()) }
 }
 
 /// What a prefab is for the generator of settlements, and what that makes of it. True when it

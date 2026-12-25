@@ -330,6 +330,6 @@ impl Builder<'_> {
         let taken = |q: &Point| {
             self.plots.iter().any(|o| crate::shapes::point_in_polygon(&o.outline, q[0], q[1])) || self.net.streets.iter().any(|s| nearest(&s.points, *q).0 < s.half + 0.1)
         };
-        (!outline.iter().any(taken)).then_some(Plot { placed, t, d, outline, near: 2 })
+        (!outline.iter().any(taken)).then_some(Plot { placed, house: self.placed[placed].clone(), t, d, outline, near: 2 })
     }
 }

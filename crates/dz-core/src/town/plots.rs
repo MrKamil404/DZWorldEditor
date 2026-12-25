@@ -116,6 +116,7 @@ impl Model {
 }
 
 /// A building on a street.
+#[derive(Clone)]
 pub(super) struct Placed {
     pub role: TownRole,
     pub street: usize,
@@ -131,10 +132,10 @@ pub(super) struct Placed {
 }
 
 /// Metres from the fronts of the game's city houses to the line their joints are given from.
-const BACK: f32 = 4.8;
+pub(super) const BACK: f32 = 4.8;
 
 /// A house of a row before it is built.
-struct Joined {
+pub(super) struct Joined {
     building: usize,
     object: Obj,
     foot: Footprint,
@@ -143,19 +144,8 @@ struct Joined {
     middle: Point,
 }
 
-/// The corner of a block between two streets.
-struct BlockCorner {
-    /// Where their middles cross, and how far along each that is.
-    at: Point,
-    streets: [usize; 2],
-    t: [f32; 2],
-    /// Along each street away from the crossing, and the side of each the block lies on.
-    dirs: [Point; 2],
-    sides: [f32; 2],
-}
-
 /// Where the stretch `a` to `b` crosses `c` to `d`: how much of it lies before that, and the point.
-fn crossing(a: Point, b: Point, c: Point, d: Point) -> Option<(f32, Point)> {
+pub(super) fn crossing(a: Point, b: Point, c: Point, d: Point) -> Option<(f32, Point)> {
     let (r, s) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
     let den = r[0] * s[1] - r[1] * s[0];
     if den.abs() < 1e-6 {
@@ -169,6 +159,8 @@ fn crossing(a: Point, b: Point, c: Point, d: Point) -> Option<(f32, Point)> {
 /// A plot with its building.
 pub(super) struct Plot {
     pub placed: usize,
+    /// The building, or the whole stretch of a row of houses that share the yard.
+    pub house: Placed,
     /// Along the street from `t0` to `t1`, and from `d0` to `d1` metres from the middle of the
     /// road.
     pub t: [f32; 2],
@@ -210,6 +202,13 @@ pub(super) struct Builder<'a> {
     models: HashMap<String, Option<Model>>,
     /// Buildings by role, part of the place and kind of road.
     pub lists: HashMap<(TownRole, usize, usize), Vec<(usize, f32)>>,
+    /// The same for the kinds of the user, by their number.
+    groups: HashMap<(u32, usize, usize), Vec<(usize, f32)>>,
+    /// From where to where along the street the plots reach that were given a width, by the
+    /// number of their building in `placed`.
+    lands: HashMap<usize, [f32; 2]>,
+    /// The corners of blocks, for corner houses.
+    pub corners: Vec<super::corners::BlockCorner>,
     /// The last homes placed, so neighbours differ.
     recent: Vec<usize>,
     /// Prefabs that stand in the place, by their number in `placed`.
@@ -273,14 +272,18 @@ impl<'a> Builder<'a> {
     pub fn new(w: &'a mut World, db: &'a ModelDb, area: &'a Area, g: &'a TownGen, site: Site, net: Net) -> Self {
         let lengths = net.streets.iter().map(|s| length(&s.points)).collect();
         let mut lists: HashMap<(TownRole, usize, usize), Vec<(usize, f32)>> = HashMap::new();
+        let mut groups: HashMap<(u32, usize, usize), Vec<(usize, f32)>> = HashMap::new();
         for (i, b) in g.buildings.iter().enumerate().filter(|(_, b)| b.weight > 0.0 && !b.model.trim().is_empty()) {
             for zone in (0..3).filter(|z| b.zones[*z]) {
                 for road in (0..3).filter(|r| b.roads[*r]) {
-                    lists.entry((b.role, zone, road)).or_default().push((i, b.weight));
+                    match b.group {
+                        Some(id) => groups.entry((id, zone, road)).or_default(),
+                        None => lists.entry((b.role, zone, road)).or_default(),
+                    }.push((i, b.weight));
                 }
             }
         }
-        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, kept: Vec::new(), greens: Vec::new(), drives: Vec::new(), plazas: Vec::new(), grounds: Vec::new(), walks: Vec::new(), poles: Vec::new(), lots: Vec::new(), models: HashMap::new(), lists, recent: Vec::new(), sets: HashMap::new(), layouts: HashMap::new() }
+        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, kept: Vec::new(), greens: Vec::new(), drives: Vec::new(), plazas: Vec::new(), grounds: Vec::new(), walks: Vec::new(), poles: Vec::new(), lots: Vec::new(), models: HashMap::new(), lists, groups, lands: HashMap::new(), corners: Vec::new(), recent: Vec::new(), sets: HashMap::new(), layouts: HashMap::new() }
     }
 
     /// A model by its path, or `None` when it is not on the work drive.
@@ -374,7 +377,7 @@ impl<'a> Builder<'a> {
     }
 
     /// Puts a building with the parts that belong to it and levels the ground under it.
-    fn put_building(&mut self, o: Obj, f: Footprint, model: &str, rng: &mut StdRng) -> usize {
+    pub fn put_building(&mut self, o: Obj, f: Footprint, model: &str, rng: &mut StdRng) -> usize {
         let index = self.put_on_level(o, f, model, rng.gen()).0;
         if self.g.ground.flatten && self.unevenness(&f) > 0.25 {
             self.out.pads.push((index, f.half));
@@ -420,6 +423,13 @@ impl<'a> Builder<'a> {
 
     fn pick(&mut self, role: TownRole, zone: usize, street: usize, rng: &mut StdRng) -> Option<usize> {
         self.pick_for(role, zone, self.road_kind(street), rng)
+    }
+
+    /// A building of a kind of the user, or else of one of the kinds there are.
+    fn pick_of(&mut self, role: TownRole, group: Option<u32>, zone: usize, street: usize, rng: &mut StdRng) -> Option<usize> {
+        let Some(id) = group else { return self.pick(role, zone, street, rng) };
+        let list = self.groups.get(&(id, zone, self.road_kind(street)))?;
+        list.choose_weighted(rng, |(_, w)| *w).ok().map(|b| b.0)
     }
 
     /// A building of a kind for a part of the place and a kind of road.
@@ -475,6 +485,7 @@ impl<'a> Builder<'a> {
 
     pub fn place_buildings(&mut self, rng: &mut StdRng) {
         self.plan_pavements();
+        self.corners = self.block_corners();
         self.open_square(rng);
         self.place_petrol(rng);
         self.place_estates(rng);
@@ -485,6 +496,7 @@ impl<'a> Builder<'a> {
             self.place_corners(zone, rng);
             self.place_terraces(zone, rng);
         }
+        self.out.corners = self.count_corners();
         self.place_homes(rng);
         self.out.homes = self.placed.iter().filter(|p| matches!(p.role, TownRole::Home | TownRole::Terrace | TownRole::TerraceCorner | TownRole::Flats)).count();
         self.out.others = self.placed.len() - self.out.homes;
@@ -492,7 +504,7 @@ impl<'a> Builder<'a> {
 
     /// Keeps a square free beside the main street in the middle of the place.
     fn open_square(&mut self, rng: &mut StdRng) {
-        if let Some(b) = self.roll_prefab(TownRole::Square, None, rng) {
+        if let Some(b) = self.roll_prefab(TownRole::Square, None, None, rng) {
             if self.place_prefab(b, 0.0, rng) {
                 self.square = self.sets.get(&(self.placed.len() - 1)).map(|s| s.ground);
                 return;
@@ -528,13 +540,18 @@ impl<'a> Builder<'a> {
         // The biggest first, while there is the most room.
         const ORDER: [TownRole; 11] = [TownRole::School, TownRole::FireStation, TownRole::Church, TownRole::Office, TownRole::Police, TownRole::Clinic, TownRole::Shop, TownRole::Pub, TownRole::Kiosk, TownRole::Garage, TownRole::Other];
         for role in ORDER {
+            for g in self.g.groups.iter().filter(|g| g.like == role) {
+                for _ in 0..g.count {
+                    self.place_service(role, Some(g.id), rng);
+                }
+            }
             for _ in 0..self.g.services.count(role) {
-                self.place_service(role, rng);
+                self.place_service(role, None, rng);
             }
         }
     }
 
-    fn place_service(&mut self, role: TownRole, rng: &mut StdRng) {
+    fn place_service(&mut self, role: TownRole, group: Option<u32>, rng: &mut StdRng) {
         // How far out it likes to be, and how far back from the road it stands.
         let (out, back) = match role {
             TownRole::Church => (0.15, [6.0, 14.0]),
@@ -547,7 +564,7 @@ impl<'a> Builder<'a> {
             TownRole::Other => (0.35, [2.5, 6.0]),
             _ => (0.2, [2.5, 6.0]),
         };
-        if let Some(b) = self.roll_prefab(role, None, rng) {
+        if let Some(b) = self.roll_prefab(role, group, None, rng) {
             if self.place_prefab(b, out, rng) {
                 return;
             }
@@ -566,7 +583,9 @@ impl<'a> Builder<'a> {
                         let crowd = if role == TownRole::Garage { 0.0 } else { (1.0 - near / (self.area.radius * 0.7)).max(0.0) * 0.6 };
                         // Churches and kiosks like the square.
                         let square = self.square.filter(|_| matches!(role, TownRole::Church | TownRole::Kiosk | TownRole::Office | TownRole::Shop)).map_or(0.0, |q| ((q.centre[0] - p[0]).hypot(q.centre[1] - p[1]) / self.area.radius).min(0.5));
-                        spots.push(((self.area.out(p) - out).abs() + main + crowd + square + rng.gen_range(0.0..0.15), i, side, t));
+                        // Corners are for the city houses with two fronts.
+                        let corner = self.on_corner(i, side, t) * 0.3;
+                        spots.push(((self.area.out(p) - out).abs() + main + crowd + square + corner + rng.gen_range(0.0..0.15), i, side, t));
                     }
                 }
                 t += 7.0;
@@ -579,10 +598,12 @@ impl<'a> Builder<'a> {
         for behind in [ground, ground * 0.5, 0.0] {
             for &(_, street, side, t) in &spots {
                 let zone = self.zone_at(self.at(street, side, t, self.net.streets[street].half + 10.0).0);
-                let Some(b) = self.pick(role, zone, street, rng).or_else(|| self.pick(role, 1, street, rng)).or_else(|| self.pick(role, 0, street, rng)) else { continue };
+                let Some(b) = self.pick_of(role, group, zone, street, rng).or_else(|| self.pick_of(role, group, 1, street, rng)).or_else(|| self.pick_of(role, group, 0, street, rng)) else { continue };
                 let room = Room { others: if role == TownRole::Kiosk { 1.5 } else { 4.0 }, road: 0.8, behind };
                 if self.stand(b, street, side, t, rng.gen_range(back[0]..back[1]), room, true, rng).is_some() {
-                    self.car_park(self.placed.len() - 1, rng);
+                    let own = self.placed.len() - 1;
+                    self.car_park(own, rng);
+                    self.widen(own, rng);
                     return;
                 }
             }
@@ -592,10 +613,31 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Keeps the ground beside a building for its plot, as wide as the settings ask for.
+    fn widen(&mut self, k: usize, rng: &mut StdRng) {
+        let p = &self.placed[k];
+        let (street, side) = (p.street, p.side);
+        let Some(wide) = self.g.plots.size(p.role).wide(rng.gen()) else { return };
+        for share in [1.0f32, 0.7, 0.4] {
+            let half = p.half + (wide * 0.5 - p.half).max(0.0) * share;
+            let lots = || self.lots.iter().filter(|l| l.street == street && l.side == side);
+            let a = lots().filter(|l| l.t[0] < p.t).fold((p.t - half).max(0.0), |a, l| a.max(l.t[1] + 0.3)).min(p.t - p.half);
+            let b = lots().filter(|l| l.t[0] > p.t).fold((p.t + half).min(self.lengths[street]), |b, l| b.min(l.t[0] - 0.3)).max(p.t + p.half);
+            let (centre, away) = self.at(street, side, (a + b) * 0.5, (p.front + p.back) * 0.5);
+            let ground = Footprint::new(centre, away[0].atan2(away[1]).to_degrees(), [(b - a) * 0.5, (p.back - p.front) * 0.5]);
+            if self.placed.iter().enumerate().any(|(n, q)| n != k && q.foot.gap(&ground) < 0.5) || self.grounds.iter().any(|(n, g)| *n != k && g.gap(&ground) < 0.0) || self.kept.iter().any(|g| g.gap(&ground) < 0.0) {
+                continue;
+            }
+            self.grounds.push((k, ground));
+            self.lands.insert(k, [a, b]);
+            return;
+        }
+    }
+
     /// Farms on the edge: buildings round a yard that opens to the street.
     fn place_farms(&mut self, rng: &mut StdRng) {
         for _ in 0..self.g.services.farms {
-            if let Some(b) = self.roll_prefab(TownRole::Farm, None, rng) {
+            if let Some(b) = self.roll_prefab(TownRole::Farm, None, None, rng) {
                 if self.place_prefab(b, 1.0, rng) {
                     continue;
                 }
@@ -717,6 +759,7 @@ impl<'a> Builder<'a> {
                         t += rng.gen_range(18.0..40.0);
                         continue;
                     }
+                    self.corner_by(street, side, t, rng);
                     match self.row(street, side, t, setback, zone, rng) {
                         // A way through between two rows.
                         Some(end) => t = end + rng.gen_range(3.0..9.0),
@@ -746,22 +789,23 @@ impl<'a> Builder<'a> {
     }
 
     /// City houses rise right behind the pavement.
-    fn city_setback(&self, street: usize, t: f32, setback: f32) -> f32 {
+    pub fn city_setback(&self, street: usize, t: f32, setback: f32) -> f32 {
         if self.walk(street, t).is_some() { (setback * 0.05).clamp(0.05, 0.3) } else { setback }
     }
 
     /// Up to `most` joined houses whose fronts start at `start` and run along `dir`, with `out`
     /// pointing away from their street.
-    fn joined(&mut self, street: usize, start: Point, dir: Point, out: Point, most: usize, zone: usize, rng: &mut StdRng) -> Vec<Joined> {
+    pub fn joined(&mut self, street: usize, start: Point, dir: Point, out: Point, most: usize, zone: usize, rng: &mut StdRng) -> Vec<Joined> {
         // With the front to the south, east lies to the right of someone looking out of the
         // back: along the row when it lies on its left.
         let yaw = (-out[0]).atan2(-out[1]).to_degrees() - 180.0;
         let east = { let (s, c) = yaw.to_radians().sin_cos(); [c, -s] };
         let forward = east[0] * dir[0] + east[1] * dir[1] > 0.0;
         let far = nearest(&self.net.streets[street].points, start).0;
-        let (mut run, mut row) = (0.0f32, Vec::new());
+        let (mut run, mut row, mut missed) = (0.0f32, Vec::new(), 0);
         for _ in 0..most * 3 {
-            if row.len() >= most {
+            // Where one house is too wide, another may still fit.
+            if row.len() >= most || missed > 3 {
                 break;
             }
             let Some(b) = self.pick(TownRole::Terrace, zone, street, rng) else { break };
@@ -782,8 +826,12 @@ impl<'a> Builder<'a> {
             let f = Footprint::of(&o, &m.info);
             // The street has to stay beside the row.
             let near = f.corners().iter().map(|c| nearest(&self.net.streets[street].points, *c).0).fold(f32::MAX, f32::min);
-            if near > far + 5.0 || !self.fits(&f.grown(-0.05), &Room { others: 0.8, road: 0.3, behind: 0.0 }) {
+            if near > far + 5.0 {
                 break;
+            }
+            if !self.fits(&f.grown(-0.05), &Room { others: 0.8, road: 0.3, behind: 0.0 }) {
+                missed += 1;
+                continue;
             }
             let at = run + width * 0.5;
             row.push(Joined { building: b, object: o, foot: f, width, middle: [start[0] + dir[0] * at, start[1] + dir[1] * at] });
@@ -792,7 +840,7 @@ impl<'a> Builder<'a> {
         row
     }
 
-    fn put_joined(&mut self, row: Vec<Joined>, street: usize, side: f32, rng: &mut StdRng) {
+    pub fn put_joined(&mut self, row: Vec<Joined>, street: usize, side: f32, rng: &mut StdRng) {
         for h in row {
             let model = self.g.buildings[h.building].model.clone();
             self.put_building(h.object, h.foot, &model, rng);
@@ -802,123 +850,6 @@ impl<'a> Builder<'a> {
             let (_, t, _) = nearest(line, h.middle);
             self.placed.push(Placed { role: TownRole::Terrace, street, side, t, half: h.width * 0.5, front: d - h.foot.half[1], back: d + h.foot.half[1], foot: h.foot });
         }
-    }
-
-    /// The corners of the blocks: two streets that meet about square, and the block between them.
-    fn block_corners(&self) -> Vec<BlockCorner> {
-        let mut out: Vec<BlockCorner> = Vec::new();
-        for i in 0..self.net.streets.len() {
-            let mine = &self.net.streets[i].points;
-            for o in self.others(i) {
-                let k = o.street;
-                // Two streets that cross see one another; one that ends at the other is seen by it.
-                if o.joins.is_empty() && k < i {
-                    continue;
-                }
-                let (mut ran, theirs) = (0.0, length(&o.line));
-                for s in o.line.windows(2) {
-                    let long = (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]);
-                    let from = ran;
-                    ran += long;
-                    let Some((on, p)) = mine.windows(2).find_map(|m| crossing(s[0], s[1], m[0], m[1])) else { continue };
-                    let (tk, ti) = (from + on * long, nearest(mine, p).1);
-                    let (di, dk) = (along(mine, ti).1, along(&o.line, tk).1);
-                    if (di[0] * dk[0] + di[1] * dk[1]).abs() > 0.1 {
-                        continue;
-                    }
-                    for si in [1.0f32, -1.0] {
-                        for sk in [1.0f32, -1.0] {
-                            let room = |t: f32, s: f32, all: f32| if s > 0.0 { all - t } else { t };
-                            if room(ti, si, self.lengths[i]) < 30.0 || room(tk, sk, theirs) < 30.0 {
-                                continue;
-                            }
-                            // Along each street, away from the crossing.
-                            let (a, b) = ([di[0] * si, di[1] * si], [dk[0] * sk, dk[1] * sk]);
-                            let side = |d: Point, into: Point| if into[0] * d[1] - into[1] * d[0] > 0.0 { 1.0 } else { -1.0 };
-                            out.push(BlockCorner { at: p, streets: [i, k], t: [ti, (tk - o.before).clamp(0.0, self.lengths[k])], dirs: [a, b], sides: [side(di, b), side(dk, a)] });
-                        }
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    /// City houses with fronts to both streets on the corners of blocks, each with the starts of
-    /// the two rows it joins.
-    fn place_corners(&mut self, zone: usize, rng: &mut StdRng) {
-        let set = self.g.zones[zone].clone();
-        let share = set.terraces.clamp(0.0, 1.0);
-        if share <= 0.0 || !self.lists.keys().any(|(role, z, _)| *role == TownRole::TerraceCorner && *z == zone) {
-            return;
-        }
-        for c in self.block_corners() {
-            if self.zone_at(c.at) != zone || rng.gen::<f32>() > share {
-                continue;
-            }
-            // The kind of road that matters is the smaller one.
-            let [k0, k1] = c.streets.map(|s| self.road_kind(s));
-            let small = c.streets[usize::from(k1 > k0)];
-            for _ in 0..3 {
-                let Some(b) = self.pick(TownRole::TerraceCorner, zone, small, rng) else { break };
-                if self.corner_house(&c, b, set.setback, zone, rng) {
-                    break;
-                }
-            }
-        }
-    }
-
-    fn corner_house(&mut self, c: &BlockCorner, building: usize, setback: [f32; 2], zone: usize, rng: &mut StdRng) -> bool {
-        let Some(m) = self.model(&self.g.buildings[building].model.clone()) else { return false };
-        let (shape, [cx, cz]) = match data::corner(&self.g.buildings[building].model) {
-            Some(shape) => (shape, [m.info.center[0], m.info.center[2]]),
-            None => {
-                let ((hx, hz), i) = (m.info.footprint(), &m.info);
-                // Not one of the game's: its fronts are taken to be its south and its east side.
-                (data::Corner { west: false, row: [hx - 0.02, hz - BACK], arm: [hz - 0.02, hx - BACK] }, [(i.min[0] + i.max[0]) * 0.5, (i.min[2] + i.max[2]) * 0.5])
-            }
-        };
-        // Its first front looks at the street the other one lies on the right turn from.
-        let turn = c.dirs[1][0] * c.dirs[0][1] - c.dirs[1][1] * c.dirs[0][0];
-        let (u, v) = if (turn > 0.0) != shape.west { (0, 1) } else { (1, 0) };
-        // Into the block, away from each street: along the other one.
-        let (into_u, into_v) = (c.dirs[v], c.dirs[u]);
-        let line = |k: usize| {
-            let (s, t) = (c.streets[k], c.t[k]);
-            // Beside the junction, where the pavement has its full width.
-            let sign = if along(&self.net.streets[s].points, t).1[0] * c.dirs[k][0] + along(&self.net.streets[s].points, t).1[1] * c.dirs[k][1] > 0.0 { 1.0 } else { -1.0 };
-            let t = (t + sign * 15.0).clamp(0.0, self.lengths[s]);
-            self.edge(s, t) + self.city_setback(s, t, (setback[0] + setback[1]) * 0.5)
-        };
-        let (off_u, off_v) = (line(u), line(v));
-        // Where the two lines of fronts cross.
-        let p = [c.at[0] + into_u[0] * off_u + into_v[0] * off_v, c.at[1] + into_u[1] * off_u + into_v[1] * off_v];
-        let (deep_u, deep_v) = (BACK + shape.row[1], BACK + shape.arm[1]);
-        let middle = [p[0] + into_u[0] * deep_u + into_v[0] * deep_v, p[1] + into_u[1] * deep_u + into_v[1] * deep_v];
-        let yaw = (-into_u[0]).atan2(-into_u[1]).to_degrees() - 180.0;
-        let (sin, cos) = yaw.to_radians().sin_cos();
-        let o = Obj { x: middle[0] - (cx * cos + cz * sin), z: middle[1] - (-cx * sin + cz * cos), elevation: 0.0, yaw: yaw.rem_euclid(360.0), pitch: 0.0, roll: 0.0, scale: 1.0, model: m.index, flags: 0 };
-        let f = Footprint::of(&o, &m.info);
-        if !self.fits(&f.grown(-0.25), &Room { others: 0.8, road: 0.3, behind: 0.0 }) {
-            return false;
-        }
-        // The two rows start at its shared walls.
-        let start = |into: Point, reach: f32| [p[0] + into[0] * reach, p[1] + into[1] * reach];
-        let (first, second) = (start(into_v, deep_v + shape.row[0]), start(into_u, deep_u + shape.arm[0]));
-        let most = [rng.gen_range(2..=6usize), rng.gen_range(1..=5usize)];
-        let row = self.joined(c.streets[u], first, into_v, into_u, most[0], zone, rng);
-        let arm = self.joined(c.streets[v], second, into_u, into_v, most[1], zone, rng);
-        if row.is_empty() && arm.is_empty() {
-            return false;
-        }
-        let model = self.g.buildings[building].model.clone();
-        self.put_building(o, f, &model, rng);
-        let (street, side) = (c.streets[u], c.sides[u]);
-        let (d, t, _) = nearest(&self.net.streets[street].points, f.centre);
-        self.placed.push(Placed { role: TownRole::TerraceCorner, street, side, t, half: f.half[0], front: d - f.half[1], back: d + f.half[1], foot: f });
-        self.put_joined(row, street, side, rng);
-        self.put_joined(arm, c.streets[v], c.sides[v], rng);
-        true
     }
 
     /// Fills what is left of the fronts with houses and blocks of flats.
@@ -953,7 +884,7 @@ impl<'a> Builder<'a> {
                     }
                     let role = if rng.gen::<f32>() < set.flats && self.lists.contains_key(&(TownRole::Flats, zone, self.road_kind(street))) { TownRole::Flats } else { TownRole::Home };
                     if role == TownRole::Home {
-                        if let Some(b) = self.roll_prefab(role, Some((zone, self.road_kind(street))), rng) {
+                        if let Some(b) = self.roll_prefab(role, None, Some((zone, self.road_kind(street))), rng) {
                             if let Some(e) = self.stand_prefab(b, street, side, t, near + (far - near) * line, least.max(1.0)) {
                                 // It brings its own yard, so its neighbour may be close.
                                 t = e + rng.gen_range(0.0..=least.max(1.0));
@@ -962,17 +893,32 @@ impl<'a> Builder<'a> {
                         }
                     }
                     let mut end = None;
+                    let wide = self.g.plots.size(role).wide(rng.gen());
                     for _ in 0..4 {
                         let Some(b) = self.pick(role, zone, street, rng) else { break };
+                        // On a plot of a given width it stands somewhere near its middle.
+                        let (lead, least) = match wide {
+                            Some(w) => {
+                                let long = self.model(&self.g.buildings[b].model.clone()).map_or(10.0, |m| { let (x, z) = m.info.footprint(); x.max(z) * 2.0 });
+                                ((w - long).max(1.0) * rng.gen_range(0.3..0.7), 0.0)
+                            }
+                            None => (0.0, least),
+                        };
                         // One in eight stands back from its neighbours.
                         let deep = if rng.gen::<f32>() < 0.12 { rng.gen_range(3.0..9.0) } else { 0.0 };
                         let setback = (near + (far - near) * (line * 0.75 + rng.gen_range(0.0..0.25)) + deep + if role == TownRole::Flats { 4.0 } else { 0.0 }).max(0.5);
-                        end = self.stand(b, street, side, t, setback, Room { others: least.max(1.0), road: 0.5, behind: 0.0 }, false, rng);
+                        end = self.stand(b, street, side, t + lead, setback, Room { others: least.max(1.0), road: 0.5, behind: 0.0 }, false, rng);
                         if end.is_some() {
                             break;
                         }
                     }
                     match end {
+                        Some(e) if wide.is_some() => {
+                            let own = self.placed.len() - 1;
+                            let end = (t + wide.unwrap_or(0.0)).max(e + 0.5).min(self.lengths[street]);
+                            self.lands.insert(own, [t, end]);
+                            t = if role == TownRole::Flats { self.car_park(own, rng).map_or(end, |lot| end.max(lot)) } else { end };
+                        }
                         // Small gaps are common, wide ones rare.
                         Some(e) if role == TownRole::Flats => {
                             let e = self.car_park(self.placed.len() - 1, rng).map_or(e, |lot| e.max(lot));
@@ -991,7 +937,6 @@ impl<'a> Builder<'a> {
         const MARGIN: f32 = 16.0;
         // The cosine of 3 degrees: a street that turns more along a plot bends there.
         const BEND: f32 = 0.99863;
-        let (deep0, deep1) = (self.g.plots.depth[0].min(self.g.plots.depth[1]), self.g.plots.depth[0].max(self.g.plots.depth[1]));
         let mut fronts: HashMap<(usize, bool), Vec<usize>> = HashMap::new();
         let mut farms = HashSet::new();
         for (k, p) in self.placed.iter().enumerate() {
@@ -1006,17 +951,46 @@ impl<'a> Builder<'a> {
         for key in keys {
             let mut on = fronts.remove(&key).unwrap();
             on.sort_by(|a, b| self.placed[*a].t.total_cmp(&self.placed[*b].t));
-            let depth = rng.gen_range(deep0..=deep1);
+            // The plots of one kind end on one line.
+            let deep = rng.gen::<f32>();
+            let mut shared = 0;
             for (n, &k) in on.iter().enumerate() {
-                let p = &self.placed[k];
+                // Its yard is that of a neighbour in its row.
+                if shared > 0 {
+                    shared -= 1;
+                    continue;
+                }
+                let depth = self.g.plots.size(self.placed[k].role).deep(deep);
+                let mut p = self.placed[k].clone();
+                if let Some(wide) = self.g.plots.size(p.role).wide(rng.gen()).filter(|_| p.role == TownRole::Terrace) {
+                    for q in on[n + 1..].iter().map(|j| &self.placed[*j]) {
+                        let (end, run) = (p.t + p.half, p.half * 2.0);
+                        // Wall to wall with it, and nearer to the width than without it.
+                        if q.role != TownRole::Terrace || (q.t - q.half - end).abs() > 1.0 || (q.front - p.front).abs() > 3.0 || run + q.half > wide {
+                            break;
+                        }
+                        shared += 1;
+                        let far = q.t + q.half;
+                        p = Placed { t: (p.t - p.half + far) * 0.5, half: (far - p.t + p.half) * 0.5, front: p.front.min(q.front), back: p.back.max(q.back), ..p };
+                    }
+                }
+                if shared > 0 {
+                    let (centre, away) = self.at(p.street, p.side, p.t, (p.front + p.back) * 0.5);
+                    p.foot = Footprint::new(centre, away[0].atan2(away[1]).to_degrees(), [p.half, (p.back - p.front) * 0.5]);
+                }
+                let n_last = n + shared;
                 let own = self.sets.contains_key(&k);
                 let on_green = |q: &Footprint| { let l = q.local(p.foot.centre); l[0].abs() < q.half[0] && l[1].abs() < q.half[1] };
                 if !own && matches!(p.role, TownRole::Kiosk | TownRole::Garage | TownRole::TerraceCorner | TownRole::PetrolStation) || !own && p.role == TownRole::Flats && self.greens.iter().any(on_green) {
                     continue;
                 }
                 let (street, side, half) = (p.street, p.side, self.edge(p.street, p.t));
-                let left = n.checked_sub(1).map_or(0.0, |j| { let q = &self.placed[on[j]]; (q.t + q.half + p.t - p.half) * 0.5 }).max(p.t - p.half - MARGIN).max(0.0);
-                let right = on.get(n + 1).map_or(self.lengths[street], |j| { let q = &self.placed[*j]; (q.t - q.half + p.t + p.half) * 0.5 }).min(p.t + p.half + MARGIN).min(self.lengths[street]);
+                let (before, after) = (n.checked_sub(1).map(|j| on[j]), on.get(n_last + 1).copied());
+                // Half way to the neighbour, or up to a plot that was given its width.
+                let own_land = self.lands.get(&k).copied();
+                let land = |j: usize, end: usize, half_way: f32, wall: f32| self.lands.get(&j).map_or(if own_land.is_some() { wall } else { half_way }, |l| l[end]);
+                let left = before.map_or(0.0, |j| { let q = &self.placed[j]; land(j, 1, (q.t + q.half + p.t - p.half) * 0.5, q.t + q.half) }).max(own_land.map_or(p.t - p.half - MARGIN, |l| l[0])).max(0.0);
+                let right = after.map_or(self.lengths[street], |j| { let q = &self.placed[j]; land(j, 0, (q.t - q.half + p.t + p.half) * 0.5, q.t - q.half) }).min(own_land.map_or(p.t + p.half + MARGIN, |l| l[1])).min(self.lengths[street]);
                 // A car park is a neighbour like any other.
                 let lots = || self.lots.iter().filter(|l| l.street == street && l.side == side);
                 let left = lots().filter(|l| l.t[0] < p.t).fold(left, |a, l| a.max(l.t[1] + 0.3));
@@ -1054,7 +1028,7 @@ impl<'a> Builder<'a> {
                     let near = outline.len();
                     outline.extend(row(d1).into_iter().rev());
                     if self.plot_free(&outline, k) {
-                        self.plots.push(Plot { placed: k, t: [a, b], d: [d0, d1], outline, near });
+                        self.plots.push(Plot { placed: k, house: p.clone(), t: [a, b], d: [d0, d1], outline, near });
                         break;
                     }
                 }

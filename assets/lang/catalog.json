@@ -24432,11 +24432,6 @@
     "de": "Außentoilette",
     "ru": "Уличный туалет"
   },
-  "Plot depth m": {
-    "pl": "Głębokość działki m",
-    "de": "Grundstückstiefe m",
-    "ru": "Глубина участка, м"
-  },
   "Plots and fences": {
     "pl": "Działki i płoty",
     "de": "Grundstücke und Zäune",
@@ -24533,7 +24528,7 @@
     "ru": "Убирает растения, которые мешают улицам, зданиям и дворам. Они вернутся, если удалить поселение."
   },
   "Terraced houses": {
-    "pl": "Szeregówki",
+    "pl": "Kamienice",
     "de": "Reihenhäuser",
     "ru": "Дома в ряд"
   },
@@ -24638,7 +24633,7 @@
     "ru": "Дом"
   },
   "Terraced house": {
-    "pl": "Szeregówka",
+    "pl": "Kamienica",
     "de": "Reihenhaus",
     "ru": "Дом в ряду"
   },
@@ -24769,5 +24764,20 @@
   "east": {"pl": "wschód", "de": "Osten", "ru": "восток"},
   "south": {"pl": "południe", "de": "Süden", "ru": "юг"},
   "west": {"pl": "zachód", "de": "Westen", "ru": "запад"},
-  "Town square": {"pl": "Plac miejski", "de": "Stadtplatz", "ru": "Городская площадь"}
+  "Town square": {"pl": "Plac miejski", "de": "Stadtplatz", "ru": "Городская площадь"},
+  "New kind": {"pl": "Nowy rodzaj", "de": "Neue Art", "ru": "Новый вид"},
+  "A kind of building or place with a number of its own, such as a town hall or a market.": {"pl": "Rodzaj budynku lub miejsca z własną liczbą sztuk, na przykład ratusz albo targ.", "de": "Eine Art von Gebäude oder Ort mit eigener Anzahl, etwa ein Rathaus oder ein Markt.", "ru": "Вид здания или места со своим количеством, например ратуша или рынок."},
+  "Treated like": {"pl": "Traktuj jak", "de": "Behandelt wie", "ru": "Считать как"},
+  "Where in the place it stands, whether it has a car park and what stands round it.": {"pl": "Gdzie w miejscowości stoi, czy ma parking i co stoi wokół.", "de": "Wo im Ort es steht, ob es einen Parkplatz hat und was darum herum steht.", "ru": "Где в поселении оно стоит, есть ли парковка и что стоит вокруг."},
+  "Delete this kind": {"pl": "Usuń ten rodzaj", "de": "Diese Art löschen", "ru": "Удалить этот вид"},
+  "Its prefabs go back to the kind it was treated like.": {"pl": "Jego prefaby wracają do rodzaju, jak który był traktowany.", "de": "Seine Prefabs kehren zu der Art zurück, wie die sie behandelt wurde.", "ru": "Его префабы возвращаются к виду, как который он считался."},
+  "Move to another kind": {"pl": "Przenieś do innego rodzaju", "de": "In eine andere Art verschieben", "ru": "Переместить в другой вид"},
+  "What it is in this place. How many there are is set for the whole kind; a new kind has a number of its own.": {"pl": "Czym jest w tej miejscowości. Liczbę sztuk ustawia się dla całego rodzaju; nowy rodzaj ma własną liczbę.", "de": "Was es in diesem Ort ist. Die Anzahl gilt für die ganze Art; eine neue Art hat eine eigene Anzahl.", "ru": "Что это в данном поселении. Количество задаётся для всего вида; у нового вида своё количество."},
+  "How many there are of each kind. Which models and prefabs they are is set under Prefabs and Buildings.": {"pl": "Ile sztuk każdego rodzaju stoi w miejscowości. Które to modele i prefaby, ustawia się w grupach Prefaby i Budynki.", "de": "Wie viele es von jeder Art gibt. Welche Modelle und Prefabs das sind, steht unter Prefabs und Gebäude.", "ru": "Сколько построек каждого вида. Какие это модели и префабы, задаётся в группах «Префабы» и «Здания»."},
+  "How big plots are. Where there is less room they are smaller.": {"pl": "Jak duże są działki. Gdzie brakuje miejsca, są mniejsze.", "de": "Wie groß die Grundstücke sind. Wo weniger Platz ist, sind sie kleiner.", "ru": "Размер участков. Где меньше места, они меньше."},
+  "Shops and services": {"pl": "Sklepy i usługi", "de": "Läden und Dienste", "ru": "Магазины и услуги"},
+  "Set the width": {"pl": "Ustaw szerokość", "de": "Breite festlegen", "ru": "Задать ширину"},
+  "The width of a plot along the road. Without it plots are as wide as the gaps between the houses, set in How densely houses stand.": {"pl": "Szerokość działki wzdłuż drogi. Bez niej działki są tak szerokie, jak odstępy między domami ustawione w grupie Gęstość zabudowy.", "de": "Die Breite eines Grundstücks an der Straße. Ohne sie richtet sie sich nach den Abständen zwischen den Häusern aus der Gruppe Wie dicht die Häuser stehen.", "ru": "Ширина участка вдоль дороги. Без неё участки такие широкие, как промежутки между домами, заданные в группе «Плотность застройки»."},
+  "The width of a yard along the road. Without it each house has a yard of its own; with it neighbours share one.": {"pl": "Szerokość podwórka wzdłuż drogi. Bez niej każda kamienica ma własne podwórko, z nią sąsiednie dzielą jedno wspólne.", "de": "Die Breite eines Hofs an der Straße. Ohne sie hat jedes Haus einen eigenen Hof, mit ihr teilen sich Nachbarn einen.", "ru": "Ширина двора вдоль дороги. Без неё у каждого дома свой двор, с ней соседние дома делят один."},
+  "The width of a plot along the road. Without it a plot reaches half way to the neighbours.": {"pl": "Szerokość działki wzdłuż drogi. Bez niej działka sięga do połowy odległości od sąsiadów.", "de": "Die Breite eines Grundstücks an der Straße. Ohne sie reicht es bis zur Hälfte des Abstands zu den Nachbarn.", "ru": "Ширина участка вдоль дороги. Без неё участок доходит до середины расстояния к соседям."}
 }

@@ -68,7 +68,7 @@ impl Yard {
 
 impl Builder<'_> {
     fn yard(&self, plot: &Plot) -> Yard {
-        let p = &self.placed[plot.placed];
+        let p = &plot.house;
         // Of a farm the yard is the whole plot, with no house in it.
         let (_, out) = self.at(p.street, p.side, p.t, 0.0);
         let f = &p.foot;
@@ -499,7 +499,7 @@ impl Builder<'_> {
         let half = q.half[0];
         let away = q.axes[1][0].atan2(q.axes[1][1]);
         let yard = Yard::open(&q);
-        let own: Vec<String> = self.g.buildings.iter().filter(|b| b.role == TownRole::Square && b.weight > 0.0 && !b.model.trim().is_empty()).map(|b| b.model.clone()).collect();
+        let own: Vec<String> = self.g.buildings.iter().filter(|b| b.role == TownRole::Square && b.group.is_none() && b.weight > 0.0 && !b.model.trim().is_empty()).map(|b| b.model.clone()).collect();
         if let Some(m) = own.choose(rng).and_then(|m| self.model(m)) {
             let side = self.front_of(&m, super::TownFront::Auto, rng);
             let (o, f) = self.pose(&m, side, q.centre, away + PI, 0.0);
@@ -594,8 +594,8 @@ impl Builder<'_> {
             let info = self.db.visual_box(&model).map_or(info, |(min, max)| ModelInfo { min, max, ..info });
             let f = Footprint::of(&o, &info);
             // Where a stretch is shorter than the shortest piece, the piece reaches past both
-            // of its ends: into a house, or through the fence of the neighbour.
-            if !gates.contains(&key(&model)) && (self.runs_into_walls(&f) || self.runs_into_cars(&f, own) || pieces.near(&f, 0.5).any(|p| crossed(&f, p))) {
+            // of its ends: into a house or a street, or through the fence of the neighbour.
+            if !gates.contains(&key(&model)) && (self.runs_into_walls(&f) || !self.off_roads(&f, 0.0) || !self.off_walks(&f, -0.1) || self.runs_into_cars(&f, own) || pieces.near(&f, 0.5).any(|p| crossed(&f, p))) {
                 continue;
             }
             pieces.push(f);
@@ -651,7 +651,7 @@ impl Builder<'_> {
     /// sides of it, or where it touches a corner or another gate. Anywhere else the last piece
     /// would reach across it.
     fn gates(&self, plot: &Plot, yard: &Yard, fence: &super::TownFence, line: &[Point], runs: &[Front], role: TownRole, taken: &[(f32, f32)]) -> Vec<FenceOpening> {
-        let p = &self.placed[plot.placed];
+        let p = &plot.house;
         let mut openings = Openings::new(self.db, &fence.model, line, taken, runs.len() > 1);
         let along_street = self.runs_with_street(plot, yard);
         let on_street = |x: f32| if along_street { p.t + x } else { p.t - x };
@@ -674,7 +674,7 @@ impl Builder<'_> {
 
     /// Whether the right of a yard is further along its street.
     fn runs_with_street(&self, plot: &Plot, yard: &Yard) -> bool {
-        let p = &self.placed[plot.placed];
+        let p = &plot.house;
         let (_, dir) = super::streets::along(&self.net.streets[p.street].points, p.t);
         yard.right[0] * dir[0] + yard.right[1] * dir[1] > 0.0
     }
@@ -683,7 +683,7 @@ impl Builder<'_> {
     /// on the road takes the place of the fence in front of it.
     fn fence_line(&self, plot: &Plot, yard: &Yard, front: bool, role: TownRole) -> (Vec<Point>, Vec<Front>) {
         let _ = yard;
-        let p = &self.placed[plot.placed];
+        let p = &plot.house;
         // Long straight stretches: whole fence pieces do not fit the short steps of a bend.
         let straight = |l: &[Point]| crate::gen::simplify_line(l, 0.25);
         let (near, far) = (&straight(&plot.outline[..plot.near])[..], &straight(&plot.outline[plot.near..])[..]);

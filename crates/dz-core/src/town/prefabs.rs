@@ -30,6 +30,19 @@ const BY_FENCE: f32 = 1.6;
 /// How far a piece may lie from the outer line of the fence and still be part of it.
 const ON_LINE: f32 = 1.2;
 
+/// What a prefab is by its buildings, when it does not say so: what the game's models among them
+/// are for. A town hall between houses makes it an office, not a home.
+pub fn guess(prefab: &Prefab) -> Option<TownRole> {
+    static KNOWN: std::sync::OnceLock<std::collections::HashMap<String, TownRole>> = std::sync::OnceLock::new();
+    let known = KNOWN.get_or_init(|| super::TownRegion::ALL.into_iter().flat_map(super::data::buildings).map(|b| (super::data::stem(&b.model), b.role)).collect());
+    const ORDER: [TownRole; 14] = [
+        TownRole::Church, TownRole::Office, TownRole::School, TownRole::FireStation, TownRole::Police, TownRole::Clinic, TownRole::PetrolStation,
+        TownRole::Shop, TownRole::Pub, TownRole::Farm, TownRole::Kiosk, TownRole::Flats, TownRole::Home, TownRole::Garage,
+    ];
+    let there: Vec<TownRole> = prefab.items.iter().filter_map(|i| known.get(&super::data::stem(&i.model)).copied()).collect();
+    ORDER.into_iter().find(|r| there.contains(r))
+}
+
 /// One of the four sides of a prefab: its front, right, back and left, in this order.
 #[derive(Clone, Debug, Default)]
 pub struct Side {
@@ -472,8 +485,8 @@ impl Builder<'_> {
 
     /// A prefab for a place of a kind, as often as its weight says among the models of that
     /// kind. `spot`: the part of the place and the kind of road it is for.
-    pub fn roll_prefab(&mut self, role: TownRole, spot: Option<(usize, usize)>, rng: &mut StdRng) -> Option<usize> {
-        let fits = |b: &super::TownBuilding| b.role == role && b.weight > 0.0 && spot.is_none_or(|(z, r)| b.zones[z] && b.roads[r]);
+    pub fn roll_prefab(&mut self, role: TownRole, group: Option<u32>, spot: Option<(usize, usize)>, rng: &mut StdRng) -> Option<usize> {
+        let fits = |b: &super::TownBuilding| b.group == group && (group.is_some() || b.role == role) && b.weight > 0.0 && spot.is_none_or(|(z, r)| b.zones[z] && b.roads[r]);
         let sets: Vec<usize> = (0..self.g.buildings.len()).filter(|k| { let b = &self.g.buildings[*k]; b.prefab.is_some() && fits(b) }).collect();
         if sets.is_empty() {
             return None;
@@ -511,7 +524,8 @@ impl Builder<'_> {
             spots.retain(|s| zones[self.zone_at(s.4.centre)]);
             // Not two of a kind next to each other.
             let crowd = |f: &Footprint| there.iter().map(|q| (q[0] - f.centre[0]).hypot(q[1] - f.centre[1])).fold(f32::MAX, f32::min) / (self.area.radius * 0.7);
-            spots.sort_by(|a, b| (a.0 + (1.0 - crowd(&a.4)).max(0.0) * 0.6).total_cmp(&(b.0 + (1.0 - crowd(&b.4)).max(0.0) * 0.6)));
+            let cost = |s: &(f32, usize, f32, f32, Footprint)| s.0 + (1.0 - crowd(&s.4)).max(0.0) * 0.6 + self.on_corner(s.1, s.2, s.3) * 0.3;
+            spots.sort_by_cached_key(|s| (cost(s) * 1e5) as i64);
             if let Some(&(_, street, side, t, _)) = spots.first() {
                 let off = self.prefab_verge(&l, street, t);
                 self.put_prefab(b, l, street, side, t, off, reach);
@@ -633,13 +647,13 @@ impl Builder<'_> {
             let near = outline.len();
             outline.extend(row(d1).into_iter().rev());
             if own.iter().all(|c| crate::shapes::point_in_polygon(&outline, c[0], c[1])) && self.plot_free(&outline, placed) {
-                return Some(Plot { placed, t: [a, b], d: [p.front, d1], outline, near });
+                return Some(Plot { placed, house: p.clone(), t: [a, b], d: [p.front, d1], outline, near });
             }
         }
         // The ground it was given.
         let [lf, rf, rb, lb] = set.ground.corners();
         let outline = if dot(set.right, along(line, p.t).1) > 0.0 { vec![lf, rf, rb, lb] } else { vec![rf, lf, lb, rb] };
-        Some(Plot { placed, t: [a, b], d: [p.front, p.back], outline, near: 2 })
+        Some(Plot { placed, house: p.clone(), t: [a, b], d: [p.front, p.back], outline, near: 2 })
     }
 
     /// The four borders of its plot, each with the plot on its left.

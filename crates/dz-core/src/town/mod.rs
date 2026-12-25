@@ -26,6 +26,7 @@ use crate::Job;
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
+mod corners;
 pub mod data;
 mod estates;
 mod pavements;
@@ -197,6 +198,10 @@ impl TownRole {
     pub fn for_prefabs() -> impl Iterator<Item = TownRole> {
         Self::ALL.into_iter().filter(|r| !matches!(r, TownRole::Terrace | TownRole::TerraceCorner))
     }
+    /// What a kind made by the user can be treated like, see [`TownGroup`].
+    pub fn for_groups() -> impl Iterator<Item = TownRole> {
+        Self::COUNTED.into_iter().filter(|r| !matches!(r, TownRole::Farm | TownRole::PetrolStation))
+    }
     /// The roles placed by number instead of filling the streets.
     pub const COUNTED: [TownRole; 13] = [
         TownRole::Shop, TownRole::Kiosk, TownRole::Pub, TownRole::Church, TownRole::Clinic, TownRole::Police,
@@ -243,6 +248,10 @@ pub struct TownBuilding {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prefab: Option<Box<crate::library::Prefab>>,
     pub role: TownRole,
+    /// The kind of the user it belongs to, see [`TownGroup`]. Its `role` is then the one that
+    /// kind is treated like.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
     pub weight: f32,
     /// Where it may stand: in the middle of the place, round it, and on the edge.
     pub zones: [bool; 3],
@@ -253,7 +262,25 @@ pub struct TownBuilding {
 
 impl Default for TownBuilding {
     fn default() -> Self {
-        Self { model: String::new(), prefab: None, role: TownRole::Home, weight: 1.0, zones: [true; 3], roads: [true; 3], front: TownFront::Auto }
+        Self { model: String::new(), prefab: None, role: TownRole::Home, group: None, weight: 1.0, zones: [true; 3], roads: [true; 3], front: TownFront::Auto }
+    }
+}
+
+/// A kind of building or place the user made: it has a number of its own and is placed like one
+/// of the kinds there are.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownGroup {
+    pub id: u32,
+    pub name: String,
+    pub count: u32,
+    /// Where it stands, whether it has a car park and what stands round it.
+    pub like: TownRole,
+}
+
+impl Default for TownGroup {
+    fn default() -> Self {
+        Self { id: 0, name: String::new(), count: 1, like: TownRole::Other }
     }
 }
 
@@ -406,8 +433,15 @@ pub struct TownFence {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TownPlots {
-    /// Metres from the road to the back of a plot, from and to.
+    /// Plots of houses: metres from the road to the back, and along the road, both from and to.
+    /// A width of 0 leaves it to the gaps between the houses.
     pub depth: [f32; 2],
+    pub width: [f32; 2],
+    /// Plots behind terraced houses. With a width, several houses share one yard.
+    pub terraces: TownPlotSize,
+    /// Plots of blocks of flats that stand on their own, and of shops and other services.
+    pub flats: TownPlotSize,
+    pub services: TownPlotSize,
     /// Share of plots with a fence, and of those the share that is also closed to the road.
     pub fenced: f32,
     pub front_fence: f32,
@@ -416,9 +450,52 @@ pub struct TownPlots {
     pub verge: f32,
 }
 
+/// How big the plots of one kind of building are, in metres, each from and to.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownPlotSize {
+    /// Along the road; 0 leaves it to what stands beside it.
+    pub width: [f32; 2],
+    /// From the road to the back.
+    pub depth: [f32; 2],
+}
+
+impl Default for TownPlotSize {
+    fn default() -> Self {
+        Self { width: [0.0; 2], depth: [26.0, 48.0] }
+    }
+}
+
+impl TownPlotSize {
+    /// A width between the two, or `None` where it is left to the neighbours.
+    pub fn wide(&self, share: f32) -> Option<f32> {
+        let [a, b] = [self.width[0].min(self.width[1]), self.width[0].max(self.width[1])];
+        (b > 1.0).then(|| a + (b - a) * share)
+    }
+    pub fn deep(&self, share: f32) -> f32 {
+        let [a, b] = [self.depth[0].min(self.depth[1]), self.depth[0].max(self.depth[1])];
+        a + (b - a) * share
+    }
+}
+
+impl TownPlots {
+    /// How big the plot of a kind of building is.
+    pub fn size(&self, role: TownRole) -> TownPlotSize {
+        match role {
+            TownRole::Home => TownPlotSize { width: self.width, depth: self.depth },
+            TownRole::Terrace | TownRole::TerraceCorner => self.terraces,
+            TownRole::Flats => self.flats,
+            // A farm is as wide as its yard.
+            TownRole::Farm => TownPlotSize { width: [0.0; 2], depth: self.depth },
+            _ => self.services,
+        }
+    }
+}
+
 impl Default for TownPlots {
     fn default() -> Self {
-        Self { depth: [26.0, 48.0], fenced: 0.8, front_fence: 0.75, fences: Vec::new(), verge: 1.8 }
+        let terraces = TownPlotSize { depth: [32.0, 56.0], ..Default::default() };
+        Self { depth: [26.0, 48.0], width: [0.0; 2], terraces, flats: Default::default(), services: Default::default(), fenced: 0.8, front_fence: 0.75, fences: Vec::new(), verge: 1.8 }
     }
 }
 
@@ -588,6 +665,9 @@ pub struct TownGen {
     /// The middle, the part round it and the edge.
     pub zones: [TownZone; 3],
     pub services: TownServices,
+    /// Kinds of buildings and places the user made.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<TownGroup>,
     pub estates: TownEstates,
     pub plots: TownPlots,
     pub yards: TownYards,
@@ -620,6 +700,7 @@ impl TownGen {
             buildings: data::buildings(region),
             zones: [zone([1.5, 6.0], [4.0, 20.0], 0.04, 0.0, 0.0), zone([2.0, 8.0], [6.0, 34.0], 0.08, 0.0, 0.0), zone([3.0, 12.0], [10.0, 46.0], 0.16, 0.0, 0.0)],
             services: TownServices { shops: 1, pubs: 1, churches: 1, farms: 1, ..Default::default() },
+            groups: Vec::new(),
             estates: TownEstates::default(),
             plots: TownPlots { fences: data::fences(region), ..Default::default() },
             yards: TownYards::default(),
@@ -667,7 +748,7 @@ impl TownGen {
             g.buildings.retain(|b| !data::stem(&b.model).starts_with("city_hospital"));
         }
         // A map without terraced houses or blocks of flats asks for none.
-        let has = |role| g.buildings.iter().any(|b| b.role == role);
+        let has = |role| g.buildings.iter().any(|b| b.role == role && b.group.is_none());
         let (terraces, flats) = (has(TownRole::Terrace), has(TownRole::Flats));
         for z in &mut g.zones {
             if !terraces { z.terraces = 0.0; }
@@ -682,21 +763,84 @@ impl TownGen {
         self.buildings.iter().any(|b| b.prefab.as_ref().is_some_and(|p| p.id == id))
     }
 
-    /// Adds a prefab as what it says it is. It starts with the weight of all the models of its
-    /// kind together, so about every second one is it, and there is room for at least one.
+    /// Adds a prefab as what it says it is, or else as what its buildings are.
     pub fn add_prefab(&mut self, prefab: &crate::library::Prefab) {
-        let role = prefab.place.unwrap_or(TownRole::Other);
         if self.has_prefab(prefab.id) {
             return;
         }
-        let others: f32 = self.buildings.iter().filter(|b| b.role == role && b.prefab.is_none()).map(|b| b.weight).sum();
-        self.buildings.push(TownBuilding { prefab: Some(Box::new(prefab.clone())), role, weight: ((others * 10.0).round() * 0.1).clamp(1.0, 100.0), roads: role.usual_roads(), ..Default::default() });
+        let role = prefab.place.or_else(|| prefabs::guess(prefab)).unwrap_or(TownRole::Other);
+        self.buildings.push(TownBuilding { prefab: Some(Box::new(prefab.clone())), ..Default::default() });
+        self.set_kind(self.buildings.len() - 1, role, None);
+    }
+
+    /// Makes a building or a prefab of the place another kind: one of the kinds there are, or
+    /// one of the user. A prefab gets the weight of all the models of that kind together, so
+    /// about every second one is it, and there is room for at least one.
+    pub fn set_kind(&mut self, building: usize, role: TownRole, group: Option<u32>) {
+        let own = group.and_then(|id| self.groups.iter().find(|g| g.id == id));
+        let (role, group) = own.map_or((role, None), |g| (g.like, Some(g.id)));
+        let others: f32 = self.buildings.iter().enumerate().filter(|(k, b)| *k != building && b.role == role && b.group == group && b.prefab.is_none()).map(|(_, b)| b.weight).sum();
+        let Some(b) = self.buildings.get_mut(building) else { return };
+        (b.role, b.group, b.roads) = (role, group, role.usual_roads());
+        if b.prefab.is_some() {
+            b.weight = ((others * 10.0).round() * 0.1).clamp(1.0, 100.0);
+        }
+        if group.is_some() {
+            return;
+        }
         if let Some(n) = self.services.count_mut(role) {
             *n = (*n).max(1);
         }
         if role == TownRole::Flats {
             self.estates.count = self.estates.count.max(1);
         }
+    }
+
+    /// Makes a new kind, placed like `like`. Gives its number.
+    pub fn add_group(&mut self, name: &str, like: TownRole) -> u32 {
+        let id = self.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+        self.groups.push(TownGroup { id, name: name.to_string(), like, ..Default::default() });
+        id
+    }
+
+    /// Treats a kind of the user like another one.
+    pub fn set_like(&mut self, id: u32, like: TownRole) {
+        for g in self.groups.iter_mut().filter(|g| g.id == id) {
+            g.like = like;
+        }
+        for b in self.buildings.iter_mut().filter(|b| b.group == Some(id)) {
+            b.role = like;
+        }
+    }
+
+    /// Takes a kind of the user away. Its prefabs go back to the kind it was treated like, its
+    /// models go with it.
+    pub fn remove_group(&mut self, id: u32) {
+        self.groups.retain(|g| g.id != id);
+        self.buildings.retain(|b| b.group != Some(id) || b.prefab.is_some());
+        for b in self.buildings.iter_mut().filter(|b| b.group == Some(id)) {
+            b.group = None;
+        }
+    }
+
+    /// The settings of another place, with the prefabs and the kinds of the user.
+    pub fn renew(&mut self, region: TownRegion, size: TownSize) {
+        let mut new = Self { seed: self.seed, groups: std::mem::take(&mut self.groups), ..Self::preset(region, size) };
+        for b in self.buildings.drain(..).filter(|b| b.prefab.is_some() || b.group.is_some()) {
+            if let Some(n) = new.services.count_mut(b.role).filter(|_| b.group.is_none()) {
+                *n = (*n).max(1);
+            }
+            if b.role == TownRole::Flats && b.group.is_none() {
+                new.estates.count = new.estates.count.max(1);
+            }
+            new.buildings.push(b);
+        }
+        *self = new;
+    }
+
+    /// How many buildings and places are placed by number.
+    pub fn counted(&self) -> u32 {
+        TownRole::COUNTED.iter().map(|r| self.services.count(*r)).sum::<u32>() + self.groups.iter().map(|g| g.count).sum::<u32>()
     }
 
     pub fn remove_prefab(&mut self, id: u64) {
@@ -710,7 +854,7 @@ impl TownGen {
         for b in &mut self.buildings {
             let Some(own) = &mut b.prefab else { continue };
             let Some(p) = library.iter().find(|p| p.id == own.id).filter(|p| **p != **own) else { continue };
-            if let Some(role) = p.place.filter(|r| own.place != Some(*r)) {
+            if let Some(role) = p.place.filter(|r| own.place != Some(*r) && b.group.is_none()) {
                 b.role = role;
             }
             **own = p.clone();
@@ -912,6 +1056,8 @@ pub struct Town {
     /// How many homes, other buildings, and road parts there are, for the message.
     pub homes: usize,
     pub others: usize,
+    /// Corners of blocks with city houses near them, and how many of those have a corner house.
+    pub corners: [usize; 2],
 }
 
 /// Makes a place in `area` of the map `w`. Nothing of it is put on the map yet, see [`put`].

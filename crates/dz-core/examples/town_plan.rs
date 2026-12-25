@@ -4,7 +4,8 @@
 //! the layout, `zoom=N` pixels to a metre, `at=X,Z,R` to draw only the part round a point,
 //! `project=DIR` to save the land and the generator as a project before it is run, `find=NAME`
 //! to list where the models with that in their name stand, `prefabs` to put in a plot, a town
-//! hall and a playground laid out as prefabs.
+//! hall and a playground laid out as prefabs, `homes=W0,W1,D0,D1`, `terraces=...` and
+//! `services=...` for the width and depth of plots.
 //!
 //! Every building is drawn with a red line along the side that faces the road.
 use dz_core::model_info::ModelDb;
@@ -30,6 +31,10 @@ fn main() -> anyhow::Result<()> {
             g.add_prefab(&p);
         }
     }
+    let size_of = |key: &str| args.iter().find_map(|a| { let v: Vec<f32> = a.strip_prefix(key)?.split(',').filter_map(|n| n.parse().ok()).collect(); (v.len() == 4).then(|| town::TownPlotSize { width: [v[0], v[1]], depth: [v[2], v[3]] }) });
+    if let Some(s) = size_of("homes=") { (g.plots.width, g.plots.depth) = (s.width, s.depth); }
+    if let Some(s) = size_of("terraces=") { g.plots.terraces = s; }
+    if let Some(s) = size_of("services=") { g.plots.services = s; }
     if has("grid") { g.streets.layout = TownLayout::Grid }
     if has("line") { g.streets.layout = TownLayout::Linear }
     if has("branch") { g.streets.layout = TownLayout::Branching }
@@ -71,7 +76,7 @@ fn main() -> anyhow::Result<()> {
     }
     let start = std::time::Instant::now();
     let made = town::build(&mut w, &db, &catalog, &area, &g, &job)?;
-    println!("made in {:.2} s: {} homes, {} others, {} objects, {} streets with {} parts, {} pads", start.elapsed().as_secs_f32(), made.homes, made.others, made.objects.len(), made.roads.len(), made.roads.iter().map(|r| r.road.objects.len()).sum::<usize>(), made.pads.len());
+    println!("made in {:.2} s: {} homes, {} others, {} objects, {} streets with {} parts, {} pads, {} of {} corners with a corner house", start.elapsed().as_secs_f32(), made.homes, made.others, made.objects.len(), made.roads.len(), made.roads.iter().map(|r| r.road.objects.len()).sum::<usize>(), made.pads.len(), made.corners[1], made.corners[0]);
     for r in &made.roads {
         let climb = r.profile.windows(2).map(|s| (s[1][2] - s[0][2]).abs() / (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]).max(0.1) * 100.0).fold(0.0, f32::max);
         println!("  {:<16} {:<10} {:>5.0} m, steepest {:.0} %", r.name, r.family, r.road.centerline.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum::<f32>(), climb);

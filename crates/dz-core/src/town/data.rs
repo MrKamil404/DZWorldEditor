@@ -289,7 +289,7 @@ pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
     const MIDDLE: [bool; 3] = [true, false, false];
     let mut out = Vec::new();
     let mut add = |folder: &str, names: &[(&str, f32)], role: TownRole, zones: [bool; 3]| {
-        out.extend(names.iter().map(|(n, weight)| TownBuilding { prefab: None, model: format!("{folder}\\{n}.p3d"), role, weight: *weight, zones, roads: role.usual_roads(), front: TownFront::Auto }));
+        out.extend(names.iter().map(|(n, weight)| TownBuilding { prefab: None, group: None, model: format!("{folder}\\{n}.p3d"), role, weight: *weight, zones, roads: role.usual_roads(), front: TownFront::Auto }));
     };
     // Weights are how many of each stand on Chernarus, or for Livonia on Livonia.
     let homes: &[(&str, f32)] = &[("house_1w01", 1.6), ("house_1w02", 1.6), ("house_1w03", 2.2), ("house_1w04", 2.1), ("house_1w05", 0.9), ("house_1w05_yellow", 0.9), ("house_1w06", 1.6), ("house_1w07", 1.4), ("house_1w08", 0.9), ("house_1w08_brown", 0.9), ("house_1w09", 1.0), ("house_1w09_yellow", 1.0), ("house_1w10", 1.1), ("house_1w10_brown", 1.0), ("house_1w11", 2.0)];

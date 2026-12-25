@@ -164,7 +164,7 @@ fn terraced_houses_share_their_walls() {
 #[test]
 fn corner_houses_join_the_rows_of_both_streets() {
     let (_d, db) = drive();
-    let (mut corners, mut both) = (0, 0);
+    let (mut corners, mut both, mut wanted) = (0, 0, 0);
     for seed in 1..=4 {
         let mut g = settings(TownSize::City);
         g.seed = seed;
@@ -172,13 +172,16 @@ fn corner_houses_join_the_rows_of_both_streets() {
         g.buildings.push(TownBuilding { model: ANGLE.into(), role: TownRole::TerraceCorner, ..Default::default() });
         let (w, town) = make(&land(0.0), &db, &g);
         let rows = named(&w, &town, &db, ROW);
+        assert_eq!(town.corners[1], named(&w, &town, &db, ANGLE).len());
+        wanted += town.corners[0];
         for (_, f) in named(&w, &town, &db, ANGLE) {
             corners += 1;
             // Its south and its east side look at a street each: right behind the pavement, or as
             // far from a lane without one as houses of that part stand.
             for q in [f.at(0.0, -f.half[1]), f.at(f.half[0], 0.0)] {
                 let (off, r) = town.roads.iter().map(|r| (streets::nearest(&r.road.centerline, q).0 - r.width * 0.5, r)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
-                let wanted = if r.family == "mud" { 1.9..4.6 } else { 1.2..1.8 };
+                // Where the streets meet at a slant, the middle of one front is a little further off.
+                let wanted = if r.family == "mud" { 1.9..6.3 } else { 1.2..3.5 };
                 assert!(wanted.contains(&off), "a front {off} m off a road of {}", r.family);
             }
             // A house joins it on its west side, or on its north side, or on both.
@@ -189,7 +192,8 @@ fn corner_houses_join_the_rows_of_both_streets() {
             assert!(!rows.iter().any(|(_, r)| r.gap(&f) < -1.0), "a row runs into the corner house at {:?}", f.centre);
         }
     }
-    assert!(corners >= 8 && both * 2 >= corners, "{corners} corner houses, {both} with a row on both sides");
+    assert!(corners >= 30 && both * 2 >= corners, "{corners} corner houses, {both} with a row on both sides");
+    assert!(corners * 10 >= wanted * 7, "{corners} corner houses on {wanted} corners with city houses near them");
 }
 
 #[test]
@@ -898,4 +902,95 @@ fn prefabs_are_kept_in_the_settings_and_taken_anew_from_the_library() {
     let text = serde_json::to_string(&plain).unwrap();
     assert!(!text.contains("place") && !text.contains("front"));
     assert_eq!(serde_json::from_str::<crate::library::Prefab>(&text).unwrap(), plain);
+}
+
+#[test]
+fn plots_are_as_big_as_their_kind_asks_for() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::Village);
+    g.zones.iter_mut().for_each(|z| z.empty = 0.0);
+    // The fences of the back and the sides show how big the plots are.
+    (g.plots.fenced, g.plots.front_fence, g.turn) = (1.0, 0.0, 0.0);
+    g.streets.curves = 0.0;
+    let gaps = |width: [f32; 2]| {
+        let mut g = g.clone();
+        g.plots.width = width;
+        let (w, town) = make(&land(0.0), &db, &g);
+        let houses = named(&w, &town, &db, HOUSE);
+        // To the next house in the same row, facing the same way.
+        let mut out: Vec<f32> = houses.iter().filter_map(|(o, h)| houses.iter().filter(|(q, _)| (q.yaw - o.yaw).abs() < 5.0).map(|(_, q)| h.local(q.centre)).filter(|d| d[1].abs() < 12.0 && d[0] > 1.0).map(|d| d[0]).min_by(f32::total_cmp)).collect();
+        out.sort_by(f32::total_cmp);
+        assert!(out.len() > 8, "{} houses", out.len());
+        out[out.len() / 2]
+    };
+    let (narrow, wide) = (gaps([14.0, 16.0]), gaps([45.0, 50.0]));
+    assert!((12.0..19.0).contains(&narrow) && wide > 34.0, "houses stand {narrow} m apart on narrow plots and {wide} m on wide ones");
+}
+
+#[test]
+fn yards_behind_terraced_houses_can_be_shared_and_deep() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::City);
+    g.zones.iter_mut().for_each(|z| z.terraces = 1.0);
+    g.buildings.retain(|b| b.role != TownRole::Home);
+    (g.plots.fenced, g.estates.count, g.services) = (3.0, 0, TownServices::default());
+    let pieces = |change: &dyn Fn(&mut TownGen)| {
+        let mut g = g.clone();
+        change(&mut g);
+        let (w, town) = make(&land(0.0), &db, &g);
+        let rows = named(&w, &town, &db, ROW);
+        assert!(rows.len() > 60, "{} terraced houses", rows.len());
+        for (_, f) in named(&w, &town, &db, FENCE) {
+            assert!(rows.iter().all(|(_, r)| r.gap(&f) > -1.0), "a fence runs into a terraced house at {:?}", f.centre);
+        }
+        // How far from the nearest terraced house the fences get.
+        let mut far: Vec<f32> = named(&w, &town, &db, FENCE).iter().map(|(_, f)| rows.iter().map(|(_, r)| r.gap(f)).fold(f32::MAX, f32::min)).filter(|d| *d < 40.0).collect();
+        far.sort_by(f32::total_cmp);
+        (far.len(), far[far.len() * 9 / 10])
+    };
+    let shallow = pieces(&|g| g.plots.terraces.depth = [22.0, 24.0]);
+    let deep = pieces(&|g| g.plots.terraces.depth = [48.0, 50.0]);
+    assert!(deep.1 > shallow.1 + 3.0, "yards reach {} m, and {} m when they are to be deep", shallow.1, deep.1);
+    let shared = pieces(&|g| (g.plots.terraces.depth, g.plots.terraces.width) = ([48.0, 50.0], [36.0, 40.0]));
+    assert!(shared.0 * 10 < deep.0 * 9, "{} pieces of fence with shared yards, {} without", shared.0, deep.0);
+}
+
+#[test]
+fn prefabs_can_be_made_another_kind_or_one_of_their_own() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::Village);
+    let mut p = plot_prefab(0.0, false);
+    // It does not say what it is, and none of its models is known.
+    p.place = None;
+    g.add_prefab(&p);
+    let at = g.buildings.len() - 1;
+    assert_eq!((g.buildings[at].role, g.services.others), (TownRole::Other, 1));
+    // A model of the game among its buildings tells.
+    let mut known = p.clone();
+    known.id += 1;
+    known.items[0].model = r"dz\structures\residential\offices\office_municipal1.p3d".to_string();
+    assert_eq!(prefabs::guess(&known), Some(TownRole::Office));
+    // As a shop there are as many as shops are asked for.
+    g.services = TownServices::default();
+    g.set_kind(at, TownRole::Shop, None);
+    g.buildings.retain(|b| b.role != TownRole::Shop || b.prefab.is_some());
+    let at = g.buildings.len() - 1;
+    g.services.shops = 3;
+    let count = |g: &TownGen| { let (w, town) = make(&land(0.0), &db, g); named(&w, &town, &db, SHED).len() };
+    assert_eq!(count(&g), 3);
+    // A kind of its own has a number of its own.
+    let id = g.add_group("Town hall", TownRole::Office);
+    g.set_kind(at, TownRole::Home, Some(id));
+    assert_eq!((g.buildings[at].role, g.buildings[at].group, g.counted()), (TownRole::Office, Some(id), 4));
+    g.services.shops = 0;
+    g.groups[0].count = 2;
+    assert_eq!(count(&g), 2);
+    // Another place keeps both, and a file does.
+    g.renew(TownRegion::Livonia, TownSize::City);
+    assert!(g.groups.len() == 1 && g.buildings.iter().any(|b| b.group == Some(id) && b.prefab.is_some()));
+    let back: TownGen = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+    assert_eq!(back, g);
+    // Without the kind the prefab is one of those it was treated like.
+    g.remove_group(id);
+    assert!(g.groups.is_empty() && g.buildings.iter().any(|b| b.role == TownRole::Office && b.group.is_none() && b.prefab.is_some()));
 }
