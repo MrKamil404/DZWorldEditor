@@ -25,6 +25,8 @@ pub enum Target {
 pub enum Kind {
     /// The objects a generator placed or the models of a route.
     Objects,
+    /// The streets a village or town laid; what is kept stays as roads of their own.
+    Streets,
     /// The objects a generator took off the map come back.
     Restore,
     /// The terrain change of a generator or route.
@@ -80,9 +82,15 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
             let g = w.generators.iter().find(|g| g.id == *id)?;
             let n = alive(&g.objects);
             if n > 0 { part(Kind::Objects, tf("The objects it placed ({0})", &[&n.to_string()]), true); }
+            let streets: Vec<&dz_core::world::RoadRoute> = w.routes.iter().filter(|r| g.routes.contains(&r.id)).collect();
+            if !streets.is_empty() { part(Kind::Streets, tf("Its streets ({0})", &[&streets.len().to_string()]), true); }
             if !g.removed.is_empty() { part(Kind::Restore, tf("Put back the objects it removed ({0})", &[&g.removed.len().to_string()]), true); }
             if [g.modifier, g.river_modifier].into_iter().flatten().any(|m| w.modifiers.iter().any(|x| x.id == m)) {
                 part(Kind::Terrain, t("Its change of the terrain"), true);
+                part(Kind::KeepTerrain, t("Keep the terrain as it is for good (written into the heightmap)"), false);
+            }
+            let mine: std::collections::HashSet<u32> = if streets.is_empty() { Default::default() } else { g.objects.iter().copied().collect() };
+            if streets.iter().any(|r| r.modifier.is_some()) || w.modifiers.iter().any(|m| m.attached.is_some_and(|a| mine.contains(&a))) {
                 part(Kind::KeepTerrain, t("Keep the terrain as it is for good (written into the heightmap)"), false);
             }
             if g.mask_modifier.is_some_and(|m| w.mask_mods.position(m).is_some()) { part(Kind::Surface, t("The surface it painted"), true); }
@@ -219,7 +227,7 @@ pub fn window(app: &mut App, ctx: &egui::Context, plan: &mut Plan, open: &mut bo
         }
         // Keeping the ground only means something when the terrain change goes.
         let terrain_goes = matches!(plan.target, Target::Modifier(_))
-            || plan.parts.iter().any(|p| p.kind == Kind::Terrain && p.remove)
+            || plan.parts.iter().any(|p| matches!(p.kind, Kind::Terrain | Kind::Streets) && p.remove)
             || (matches!(plan.target, Target::Shapes(_)) && plan.removes(Kind::Followers));
         if let Some(p) = plan.parts.iter_mut().find(|p| p.kind == Kind::KeepTerrain) {
             ui.add_space(4.0);
@@ -261,7 +269,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     let mut drop_mods: Vec<u64> = Vec::new();
     let mut drop_masks: Vec<u32> = Vec::new();
     let mut drop_gens: Vec<u64> = Vec::new();
-    let mut drop_route: Option<u64> = None;
+    let mut drop_routes: Vec<u64> = Vec::new();
     let net_before = matches!(plan.target, Target::NetRoad(_)).then(|| w.road_net.clone());
     let shapes_before = matches!(plan.target, Target::Shapes(_)).then(|| w.shape_layers.clone());
     let mut shapes_changed = false;
@@ -273,12 +281,18 @@ pub fn execute(app: &mut App, plan: &Plan) {
         if all || plan.removes(Kind::Restore) { restore.extend(g.removed.iter().cloned()); }
         if all || plan.removes(Kind::Terrain) { drop_mods.extend(g.modifier.into_iter().chain(g.river_modifier)); }
         if let Some(m) = g.mask_modifier.filter(|_| all || plan.removes(Kind::Surface)) { drop_masks.push(m); }
+        if all || plan.removes(Kind::Streets) {
+            for r in w.routes.iter().filter(|r| g.routes.contains(&r.id)) {
+                objects.extend(&r.objects);
+                drop_mods.extend(r.modifier);
+            }
+        }
     };
     match &plan.target {
         Target::Generator(id) => take_generator(w, *id, false, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens),
         Target::Route(id) => {
             if let Some(r) = w.routes.iter().find(|r| r.id == *id) {
-                drop_route = Some(*id);
+                drop_routes.push(*id);
                 if plan.removes(Kind::Objects) { objects.extend(&r.objects); }
                 if let Some(m) = r.modifier.filter(|_| plan.removes(Kind::Terrain)) { drop_mods.push(m); }
             }
@@ -298,7 +312,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
             drop_mods.push(*id);
             if plan.removes(Kind::Owner) {
                 if let Some(r) = w.routes.iter().find(|r| r.modifier == Some(*id)) {
-                    drop_route = Some(r.id);
+                    drop_routes.push(r.id);
                     objects.extend(&r.objects);
                 } else if let Some(g) = w.generators.iter().find(|g| g.modifier == Some(*id) || g.river_modifier == Some(*id)).map(|g| g.id) {
                     take_generator(w, g, true, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens);
@@ -406,7 +420,11 @@ pub fn execute(app: &mut App, plan: &Plan) {
         if g.river_modifier.is_some_and(|m| drop_mods.contains(&m)) { g.river_modifier = None; }
         if g.mask_modifier.is_some_and(|m| drop_masks.contains(&m)) { g.mask_modifier = None; }
     }
-    if let Some(id) = drop_route { w.routes.retain(|r| r.id != id); }
+    // The streets of a town that goes; when they are kept, they stay as roads of their own.
+    if !matches!(plan.target, Target::Generator(_)) || plan.removes(Kind::Streets) {
+        drop_routes.extend(gens_before.iter().filter(|g| drop_gens.contains(&g.id)).flat_map(|g| g.routes.iter().copied()));
+    }
+    w.routes.retain(|r| !drop_routes.contains(&r.id));
     for r in &mut w.routes {
         // A route whose levelling was deleted no longer levels the terrain.
         if r.modifier.is_some_and(|m| drop_mods.contains(&m)) { r.modifier = None; r.grade = false; }
@@ -479,7 +497,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
         app.shape.selection.clear();
         app.shape.vertices.clear();
     }
-    if drop_route.is_some() {
+    if !drop_routes.is_empty() {
         app.line.selected_route = None;
         app.line.selected_point = None;
     }

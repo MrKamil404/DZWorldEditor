@@ -1,0 +1,691 @@
+//! Villages, small towns and cities: streets laid from the game's road parts, buildings that
+//! face them, and what stands round the buildings.
+//!
+//! What a place looks like was measured on Chernarus and Livonia
+//! (`examples/settlement_survey.rs`):
+//!
+//! * Which side of a building is its front cannot be read from its model, so `data.rs` keeps for
+//!   every building of the game the sides it turns to the road on those maps.
+//! * Homes stand 2 to 9 m from the road, square to it to within 3 degrees. In a village 5 to
+//!   43 m are left between two of them, half of the time under 16 m; in the middle of a city
+//!   the walls touch.
+//! * The houses of a city block (`houseblock_*`) join at walls that are not at the ends of their
+//!   boxes. The way from the origin to each shared wall is always the same, see
+//!   [`data::TERRACES`].
+//! * Side streets are not joined to the main one with crossroad models: they begin with their
+//!   end piece at the edge of the main road. Livonia has no crossroad models at all.
+//! * Sheds stand 4 to 6 m from the house, square to it, with the door towards it. Fences run
+//!   about 2 m from the edge of the road. Lamps stand 30 m apart, poles 28 to 32 m.
+//! * Yards are mown grass, the roadside is dirt or gravel, and the middle of a city concrete.
+use crate::footprint::Point;
+use crate::gen::RoadResult;
+use crate::model_info::ModelDb;
+use crate::objects::Obj;
+use crate::world::World;
+use crate::Job;
+use anyhow::{bail, Result};
+use serde::{Deserialize, Serialize};
+
+pub mod data;
+mod plots;
+mod store;
+mod streets;
+mod street_side;
+#[cfg(test)]
+mod tests;
+mod yards;
+
+pub use store::{copy_for, own, put, Own, Put};
+
+/// The map whose buildings, roads and fences a preset takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TownRegion {
+    Livonia,
+    Sakhal,
+    #[default]
+    #[serde(other)]
+    Chernarus,
+}
+
+impl TownRegion {
+    pub const ALL: [TownRegion; 3] = [TownRegion::Chernarus, TownRegion::Livonia, TownRegion::Sakhal];
+    pub fn name(self) -> &'static str {
+        match self {
+            TownRegion::Chernarus => "Chernarus",
+            TownRegion::Livonia => "Livonia",
+            TownRegion::Sakhal => "Sakhal",
+        }
+    }
+}
+
+/// How big a place a preset makes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TownSize {
+    Hamlet,
+    SmallTown,
+    City,
+    #[default]
+    #[serde(other)]
+    Village,
+}
+
+impl TownSize {
+    pub const ALL: [TownSize; 4] = [TownSize::Hamlet, TownSize::Village, TownSize::SmallTown, TownSize::City];
+    pub fn name(self) -> &'static str {
+        match self {
+            TownSize::Hamlet => "Hamlet",
+            TownSize::Village => "Village",
+            TownSize::SmallTown => "Small town",
+            TownSize::City => "City",
+        }
+    }
+}
+
+/// How the streets run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TownLayout {
+    /// One long street with a few short lanes.
+    Linear,
+    /// Blocks between streets that cross at right angles.
+    Grid,
+    /// Streets that branch off one another and follow the land.
+    #[default]
+    #[serde(other)]
+    Branching,
+}
+
+impl TownLayout {
+    pub const ALL: [TownLayout; 3] = [TownLayout::Linear, TownLayout::Branching, TownLayout::Grid];
+    pub fn name(self) -> &'static str {
+        match self {
+            TownLayout::Linear => "Along one street",
+            TownLayout::Branching => "Branching streets",
+            TownLayout::Grid => "Blocks",
+        }
+    }
+}
+
+/// The side of a model that is turned to the road.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TownFront {
+    North,
+    East,
+    South,
+    West,
+    /// As on the game's own maps; for other models the side with the most doors.
+    #[default]
+    #[serde(other)]
+    Auto,
+}
+
+impl TownFront {
+    pub const ALL: [TownFront; 5] = [TownFront::Auto, TownFront::North, TownFront::East, TownFront::South, TownFront::West];
+    pub fn name(self) -> &'static str {
+        match self {
+            TownFront::Auto => "Automatic",
+            TownFront::North => "North",
+            TownFront::East => "East",
+            TownFront::South => "South",
+            TownFront::West => "West",
+        }
+    }
+    /// Which side it is: 0 north (+z), 1 east (+x), 2 south, 3 west.
+    pub fn side(self) -> Option<usize> {
+        match self {
+            TownFront::Auto => None,
+            TownFront::North => Some(0),
+            TownFront::East => Some(1),
+            TownFront::South => Some(2),
+            TownFront::West => Some(3),
+        }
+    }
+}
+
+/// What a building is for, and so where and how many of it are placed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TownRole {
+    /// Joined to its neighbours in a row.
+    Terrace,
+    /// A block of flats.
+    Flats,
+    Shop,
+    /// A stand by the pavement.
+    Kiosk,
+    Pub,
+    Church,
+    Clinic,
+    Police,
+    FireStation,
+    School,
+    Office,
+    Garage,
+    /// Buildings of farms on the edge of the place.
+    Farm,
+    /// A house on its own plot.
+    #[default]
+    #[serde(other)]
+    Home,
+}
+
+impl TownRole {
+    pub const ALL: [TownRole; 14] = [
+        TownRole::Home, TownRole::Terrace, TownRole::Flats, TownRole::Shop, TownRole::Kiosk, TownRole::Pub, TownRole::Church,
+        TownRole::Clinic, TownRole::Police, TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::Garage, TownRole::Farm,
+    ];
+    /// The roles placed by number instead of filling the streets.
+    pub const COUNTED: [TownRole; 11] = [
+        TownRole::Shop, TownRole::Kiosk, TownRole::Pub, TownRole::Church, TownRole::Clinic, TownRole::Police,
+        TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::Garage, TownRole::Farm,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            TownRole::Home => "House",
+            TownRole::Terrace => "Terraced house",
+            TownRole::Flats => "Block of flats",
+            TownRole::Shop => "Shop",
+            TownRole::Kiosk => "Kiosk",
+            TownRole::Pub => "Pub",
+            TownRole::Church => "Church",
+            TownRole::Clinic => "Clinic",
+            TownRole::Police => "Police station",
+            TownRole::FireStation => "Fire station",
+            TownRole::School => "School",
+            TownRole::Office => "Offices",
+            TownRole::Garage => "Garages",
+            TownRole::Farm => "Farm",
+        }
+    }
+}
+
+/// A building the place is made of.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownBuilding {
+    pub model: String,
+    pub role: TownRole,
+    pub weight: f32,
+    /// Where it may stand: in the middle of the place, round it, and on the edge.
+    pub zones: [bool; 3],
+    pub front: TownFront,
+}
+
+impl Default for TownBuilding {
+    fn default() -> Self {
+        Self { model: String::new(), role: TownRole::Home, weight: 1.0, zones: [true; 3], front: TownFront::Auto }
+    }
+}
+
+/// How the streets are laid.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownStreets {
+    pub layout: TownLayout,
+    /// Roads that already run through the place become its main streets.
+    pub use_roads: bool,
+    /// How far, in metres, the main street may be led to join a road outside; 0 for no joining.
+    pub link: f32,
+    /// Direction of the main street in degrees from north; `None` follows the land.
+    pub heading: Option<f32>,
+    /// Road types of the main street, the side streets and the lanes.
+    pub main_road: String,
+    pub side_road: String,
+    pub lane_road: String,
+    /// Metres between two side streets on the same side.
+    pub block: f32,
+    /// Longest side street, in metres.
+    pub length: f32,
+    /// How much streets wind, 0..1.
+    pub curves: f32,
+    /// How many of the possible side streets are built, 0..1.
+    pub branches: f32,
+    /// Share of side streets that are lanes.
+    pub lanes: f32,
+    /// Share of streets that may end without joining another one.
+    pub dead_ends: f32,
+    /// Steepest street, in percent.
+    pub max_grade: f32,
+    /// Levels the ground under the streets.
+    pub grade: bool,
+    /// Side of the open square in the middle, in metres; 0 for none.
+    pub square: f32,
+}
+
+impl Default for TownStreets {
+    fn default() -> Self {
+        Self {
+            layout: TownLayout::Branching, use_roads: true, link: 250.0, heading: None, main_road: "asf2".into(), side_road: "asf3".into(), lane_road: "mud".into(),
+            block: 85.0, length: 190.0, curves: 0.5, branches: 0.7, lanes: 0.45, dead_ends: 0.6, max_grade: 12.0, grade: true, square: 0.0,
+        }
+    }
+}
+
+/// How buildings stand along the streets in one part of the place.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownZone {
+    /// Metres between the edge of the road and the front of a building, from and to.
+    pub setback: [f32; 2],
+    /// Metres left between two buildings, from and to.
+    pub gap: [f32; 2],
+    /// Share of plots left empty.
+    pub empty: f32,
+    /// Share of the street fronts taken by terraced houses and by blocks of flats.
+    pub terraces: f32,
+    pub flats: f32,
+}
+
+impl Default for TownZone {
+    fn default() -> Self {
+        Self { setback: [2.0, 8.0], gap: [6.0, 36.0], empty: 0.08, terraces: 0.0, flats: 0.0 }
+    }
+}
+
+/// How many buildings of each kind there are besides homes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownServices {
+    pub shops: u32,
+    pub kiosks: u32,
+    pub pubs: u32,
+    pub churches: u32,
+    pub clinics: u32,
+    pub police: u32,
+    pub fire_stations: u32,
+    pub schools: u32,
+    pub offices: u32,
+    pub garages: u32,
+    pub farms: u32,
+}
+
+impl TownServices {
+    pub fn count_mut(&mut self, role: TownRole) -> Option<&mut u32> {
+        Some(match role {
+            TownRole::Shop => &mut self.shops,
+            TownRole::Kiosk => &mut self.kiosks,
+            TownRole::Pub => &mut self.pubs,
+            TownRole::Church => &mut self.churches,
+            TownRole::Clinic => &mut self.clinics,
+            TownRole::Police => &mut self.police,
+            TownRole::FireStation => &mut self.fire_stations,
+            TownRole::School => &mut self.schools,
+            TownRole::Office => &mut self.offices,
+            TownRole::Garage => &mut self.garages,
+            TownRole::Farm => &mut self.farms,
+            TownRole::Home | TownRole::Terrace | TownRole::Flats => return None,
+        })
+    }
+    pub fn count(&self, role: TownRole) -> u32 {
+        self.clone().count_mut(role).map_or(0, |n| *n)
+    }
+}
+
+/// A kind of fence round plots.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownFence {
+    pub model: String,
+    pub weight: f32,
+    /// Also stands on the side of the road.
+    pub street: bool,
+    /// The gate set into it; empty leaves a gap.
+    pub gate: String,
+}
+
+/// The plots round houses.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownPlots {
+    /// Metres from the road to the back of a plot, from and to.
+    pub depth: [f32; 2],
+    /// Share of plots with a fence, and of those the share that is also closed to the road.
+    pub fenced: f32,
+    pub front_fence: f32,
+    pub fences: Vec<TownFence>,
+    /// Metres between the edge of the road and the fence.
+    pub verge: f32,
+}
+
+impl Default for TownPlots {
+    fn default() -> Self {
+        Self { depth: [26.0, 48.0], fenced: 0.8, front_fence: 0.75, fences: Vec::new(), verge: 1.8 }
+    }
+}
+
+/// What stands in the yards: the share of yards that have it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownYards {
+    pub sheds: f32,
+    pub toilets: f32,
+    pub animals: f32,
+    pub gardens: f32,
+    pub trees: f32,
+    pub bushes: f32,
+    pub wood: f32,
+    pub seats: f32,
+    pub tanks: f32,
+    pub bins: f32,
+    pub rubbish: f32,
+    pub wrecks: f32,
+}
+
+impl Default for TownYards {
+    fn default() -> Self {
+        Self { sheds: 0.75, toilets: 0.3, animals: 0.4, gardens: 0.35, trees: 0.7, bushes: 0.45, wood: 0.5, seats: 0.45, tanks: 0.2, bins: 0.5, rubbish: 0.12, wrecks: 0.12 }
+    }
+}
+
+/// What stands along the streets.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownStreetSide {
+    /// Metres between two power poles; 0 for none.
+    pub pole_spacing: f32,
+    pub pole: String,
+    /// Stands in place of every third pole outside the edge of the place; empty for none.
+    pub pole_lamp: String,
+    /// Metres between two street lamps in the middle of the place; 0 for none.
+    pub lamp_spacing: f32,
+    pub lamp: String,
+    pub bus_stops: u32,
+    /// Hand pumps, which give water in the game.
+    pub pumps: u32,
+    /// Metres between two trees along the streets in the middle; 0 for none.
+    pub tree_spacing: f32,
+    /// Share of street fronts with benches, bins, post boxes and notice boards.
+    pub benches: f32,
+    pub signs: bool,
+}
+
+impl Default for TownStreetSide {
+    fn default() -> Self {
+        Self {
+            pole_spacing: 30.0, pole: data::path("power_pole_wood1").into(), pole_lamp: data::path("power_pole_wood1_lamp").into(), lamp_spacing: 0.0, lamp: data::path("lamp_city1").into(),
+            bus_stops: 1, pumps: 1, tree_spacing: 0.0, benches: 0.4, signs: true,
+        }
+    }
+}
+
+/// What happens to the ground.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownGround {
+    /// Steepest ground a building is put on, in degrees.
+    pub max_slope: f32,
+    /// Levels the ground under buildings that would not stand level.
+    pub flatten: bool,
+    /// Trees, bushes and grass models in the way of streets, buildings and yards are taken away.
+    pub clear: bool,
+    /// Paints the surfaces below.
+    pub paint: bool,
+    /// Surface of the yards, of the roadside and of the middle of the place. Empty finds one of
+    /// the map's own by name.
+    pub yard: String,
+    pub roadside: String,
+    pub middle: String,
+}
+
+impl Default for TownGround {
+    fn default() -> Self {
+        Self { max_slope: 14.0, flatten: true, clear: true, paint: true, yard: String::new(), roadside: String::new(), middle: String::new() }
+    }
+}
+
+/// A village, a small town or a city.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownGen {
+    pub seed: u64,
+    /// The preset the settings come from.
+    pub region: TownRegion,
+    pub size: TownSize,
+    /// Metres from the middle to the edge, when the place is given by a point.
+    pub radius: f32,
+    /// How far from the middle to the edge the middle reaches, and the part round it, 0..1.
+    pub middle: f32,
+    pub outer: f32,
+    pub streets: TownStreets,
+    pub buildings: Vec<TownBuilding>,
+    /// The middle, the part round it and the edge.
+    pub zones: [TownZone; 3],
+    pub services: TownServices,
+    pub plots: TownPlots,
+    pub yards: TownYards,
+    pub street_side: TownStreetSide,
+    pub ground: TownGround,
+    /// Degrees buildings are turned off the line of the road at random.
+    pub turn: f32,
+}
+
+impl Default for TownGen {
+    fn default() -> Self {
+        Self::preset(TownRegion::Chernarus, TownSize::Village)
+    }
+}
+
+impl TownGen {
+    /// The settings of a place like those of the game's map `region`.
+    pub fn preset(region: TownRegion, size: TownSize) -> Self {
+        let zone = |setback: [f32; 2], gap: [f32; 2], empty: f32, terraces: f32, flats: f32| TownZone { setback, gap, empty, terraces, flats };
+        let roads = data::roads(region, size);
+        let mut g = Self {
+            seed: 1,
+            region,
+            size,
+            radius: 220.0,
+            middle: 0.3,
+            outer: 0.75,
+            streets: TownStreets { main_road: roads[0].into(), side_road: roads[1].into(), lane_road: roads[2].into(), ..Default::default() },
+            buildings: data::buildings(region),
+            zones: [zone([1.5, 6.0], [4.0, 20.0], 0.04, 0.0, 0.0), zone([2.0, 8.0], [6.0, 34.0], 0.08, 0.0, 0.0), zone([3.0, 12.0], [10.0, 46.0], 0.16, 0.0, 0.0)],
+            services: TownServices { shops: 1, pubs: 1, churches: 1, farms: 1, ..Default::default() },
+            plots: TownPlots { fences: data::fences(region), ..Default::default() },
+            yards: TownYards::default(),
+            street_side: TownStreetSide::default(),
+            ground: TownGround::default(),
+            turn: 2.0,
+        };
+        let [pole, pole_lamp] = data::poles(region);
+        (g.street_side.pole, g.street_side.pole_lamp) = (pole.into(), pole_lamp.into());
+        match size {
+            TownSize::Hamlet => {
+                g.radius = 120.0;
+                g.streets = TownStreets { layout: TownLayout::Linear, branches: 0.4, lanes: 1.0, dead_ends: 1.0, length: 80.0, ..g.streets };
+                g.services = TownServices { farms: 1, ..Default::default() };
+                g.street_side.bus_stops = 0;
+                g.yards.sheds = 0.9;
+            }
+            TownSize::Village => {}
+            TownSize::SmallTown => {
+                g.radius = 330.0;
+                g.streets = TownStreets { block: 95.0, length: 260.0, curves: 0.35, branches: 0.85, lanes: 0.3, dead_ends: 0.4, square: 34.0, ..g.streets };
+                g.zones = [zone([1.0, 4.0], [2.0, 12.0], 0.03, 0.45, 0.0), zone([2.0, 7.0], [5.0, 26.0], 0.06, 0.0, 0.12), zone([3.0, 10.0], [8.0, 38.0], 0.12, 0.0, 0.0)];
+                g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, garages: 2, farms: 1, ..Default::default() };
+                g.street_side = TownStreetSide { lamp_spacing: 30.0, bus_stops: 2, pumps: 2, tree_spacing: 16.0, benches: 0.6, ..g.street_side };
+            }
+            TownSize::City => {
+                g.radius = 480.0;
+                g.streets = TownStreets { layout: TownLayout::Grid, block: 105.0, length: 700.0, curves: 0.15, branches: 0.95, lanes: 0.1, dead_ends: 0.2, square: 48.0, ..g.streets };
+                g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.02, 0.85, 0.1), zone([2.0, 7.0], [4.0, 22.0], 0.05, 0.25, 0.35), zone([3.0, 9.0], [6.0, 32.0], 0.1, 0.0, 0.1)];
+                g.services = TownServices { shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 1, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, farms: 0 };
+                g.street_side = TownStreetSide { lamp_spacing: 30.0, bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, ..g.street_side };
+                (g.middle, g.outer) = (0.38, 0.78);
+                g.turn = 1.0;
+            }
+        }
+        // A map without terraced houses or blocks of flats asks for none.
+        let has = |role| g.buildings.iter().any(|b| b.role == role);
+        let (terraces, flats) = (has(TownRole::Terrace), has(TownRole::Flats));
+        for z in &mut g.zones {
+            if !terraces { z.terraces = 0.0; }
+            if !flats { z.flats = 0.0; }
+        }
+        g
+    }
+
+    /// The model that stands for the place in a list: the one its pictures suit best.
+    pub fn preview_model(&self) -> Option<String> {
+        let role = match self.size {
+            TownSize::Hamlet => TownRole::Farm,
+            TownSize::Village => TownRole::Home,
+            TownSize::SmallTown => TownRole::Church,
+            TownSize::City => TownRole::Terrace,
+        };
+        self.buildings.iter().find(|b| b.role == role).or(self.buildings.first()).map(|b| b.model.clone())
+    }
+
+    /// Which part of the place a point is in, from 0 in the middle to 1 on the edge.
+    fn zone(&self, out: f32) -> usize {
+        if out < self.middle { 0 } else if out < self.outer.max(self.middle) { 1 } else { 2 }
+    }
+}
+
+/// Where the place is.
+#[derive(Clone, Debug)]
+pub struct Area {
+    pub centre: Point,
+    /// The outlines it fills; empty for a circle of `radius`.
+    pub outlines: Vec<Vec<Point>>,
+    pub radius: f32,
+}
+
+impl Area {
+    pub fn round(centre: Point, radius: f32) -> Self {
+        Self { centre, outlines: Vec::new(), radius }
+    }
+
+    /// The area inside outlines drawn on the map, with its middle where it is widest.
+    pub fn of(outlines: Vec<Vec<Point>>) -> Option<Self> {
+        let edge = |p: Point| outlines.iter().flat_map(|o| (0..o.len()).map(move |k| (o[k], o[(k + 1) % o.len()]))).map(|(a, b)| crate::footprint::to_segment(p, a, b).0).fold(f32::MAX, f32::min);
+        let inside = |p: Point| outlines.iter().any(|o| crate::shapes::point_in_polygon(o, p[0], p[1]));
+        let points = || outlines.iter().flatten();
+        let lo = points().fold([f32::MAX; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
+        let hi = points().fold([f32::MIN; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]);
+        if lo[0] >= hi[0] || lo[1] >= hi[1] {
+            return None;
+        }
+        const STEPS: usize = 48;
+        let at = |i: usize, j: usize| [lo[0] + (hi[0] - lo[0]) * (i as f32 + 0.5) / STEPS as f32, lo[1] + (hi[1] - lo[1]) * (j as f32 + 0.5) / STEPS as f32];
+        let centre = (0..STEPS * STEPS).map(|k| at(k % STEPS, k / STEPS)).filter(|p| inside(*p)).max_by(|a, b| edge(*a).total_cmp(&edge(*b)))?;
+        let radius = points().map(|p| (p[0] - centre[0]).hypot(p[1] - centre[1])).fold(0.0, f32::max);
+        Some(Self { centre, outlines, radius })
+    }
+
+    pub fn contains(&self, p: Point) -> bool {
+        if self.outlines.is_empty() {
+            return (p[0] - self.centre[0]).hypot(p[1] - self.centre[1]) <= self.radius;
+        }
+        self.outlines.iter().any(|o| crate::shapes::point_in_polygon(o, p[0], p[1]))
+    }
+
+    /// How far out a point is: 0 in the middle, 1 on the edge.
+    pub fn out(&self, p: Point) -> f32 {
+        let d = (p[0] - self.centre[0]).hypot(p[1] - self.centre[1]);
+        if self.outlines.is_empty() {
+            return (d / self.radius.max(1.0)).min(1.0);
+        }
+        if !self.contains(p) {
+            return 1.0;
+        }
+        let edge = self.outlines.iter().flat_map(|o| (0..o.len()).map(move |k| (o[k], o[(k + 1) % o.len()]))).map(|(a, b)| crate::footprint::to_segment(p, a, b).0).fold(f32::MAX, f32::min);
+        d / (d + edge).max(0.1)
+    }
+}
+
+/// A street laid from road parts.
+pub struct TownRoad {
+    pub name: String,
+    pub family: String,
+    /// What the road is drawn through, for changing it later.
+    pub points: Vec<Point>,
+    pub road: RoadResult,
+    pub settings: dayz_road_tool::document::RoutingSettings,
+    /// Heights of the levelled road bed along its line; empty when the ground is left alone.
+    pub profile: Vec<[f32; 3]>,
+    pub width: f32,
+}
+
+/// Polygons and the surface painted in them.
+pub struct TownPaint {
+    pub layer: u8,
+    pub polygons: Vec<Vec<Point>>,
+}
+
+/// The ground plants are taken away from.
+#[derive(Default)]
+pub struct Clearing {
+    areas: Vec<(Vec<Point>, [f32; 4])>,
+    /// Streets, and how far from their middle nothing may grow.
+    lines: Vec<(Vec<Point>, f32)>,
+}
+
+impl Clearing {
+    fn new(areas: Vec<Vec<Point>>, lines: Vec<(Vec<Point>, f32)>) -> Self {
+        let bounds = |a: &[Point]| a.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+        Self { areas: areas.into_iter().map(|a| { let b = bounds(&a); (a, b) }).collect(), lines }
+    }
+
+    fn contains(&self, p: Point) -> bool {
+        self.areas.iter().any(|(a, b)| p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && crate::shapes::point_in_polygon(a, p[0], p[1])) || self.lines.iter().any(|(l, r)| streets::nearest(l, p).0 < *r)
+    }
+
+    /// The plants of the map that stand there, without the locked ones and those of `keep`.
+    pub fn plants(&self, w: &World, keep: &std::collections::HashSet<u32>) -> Vec<u32> {
+        let bounds = self.areas.iter().map(|a| a.1).chain(self.lines.iter().flat_map(|(l, r)| l.iter().map(move |p| [p[0] - r, p[1] - r, p[0] + r, p[1] + r]))).fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[2]), b[3].max(p[3])]);
+        let mut out = Vec::new();
+        if bounds[0] > bounds[2] {
+            return out;
+        }
+        let mut plants: std::collections::HashMap<u32, bool> = std::collections::HashMap::new();
+        w.objects.for_each_in(bounds[0], bounds[1], bounds[2], bounds[3], |id, o| {
+            if o.flags & crate::objects::FLAG_LOCKED == 0 && !keep.contains(&id) && *plants.entry(o.model).or_insert_with(|| crate::check::is_plant(w.objects.model_path(o))) && self.contains([o.x, o.z]) {
+                out.push(id);
+            }
+        });
+        out.sort_unstable();
+        out
+    }
+}
+
+/// What a run of the generator made.
+#[derive(Default)]
+pub struct Town {
+    pub roads: Vec<TownRoad>,
+    pub objects: Vec<Obj>,
+    /// (index in `objects`, half length and half width of the ground levelled under it).
+    pub pads: Vec<(usize, [f32; 2])>,
+    pub paint: Vec<TownPaint>,
+    /// Where plants are taken away.
+    pub cleared: Clearing,
+    /// How many homes, other buildings, and road parts there are, for the message.
+    pub homes: usize,
+    pub others: usize,
+}
+
+/// Makes a place in `area` of the map `w`. Nothing of it is put on the map yet, see [`put`].
+/// `w` is a copy without what the generator made before, see [`copy_for`].
+pub fn build(w: &mut World, db: &ModelDb, catalog: &[dayz_road_tool::roads::CatalogPart], area: &Area, g: &TownGen, job: &Job) -> Result<Town> {
+    use rand::SeedableRng;
+    if !g.buildings.iter().any(|b| !b.model.trim().is_empty() && b.weight > 0.0) {
+        bail!("Choose at least one building");
+    }
+    let mut rng = rand::rngs::StdRng::seed_from_u64(g.seed);
+    job.stage("Laying out the streets");
+    let site = plots::Site::read(w, db, area, g);
+    let mut net = streets::plan(w, area, g, catalog, &site, &mut rng)?;
+    let roads = streets::lay(w, db, catalog, &mut net, g, job)?;
+    job.check()?;
+    job.stage("Placing the buildings");
+    let mut town = plots::Builder::new(w, db, area, g, site, net);
+    town.place_buildings(&mut rng);
+    job.check()?;
+    town.divide_plots(&mut rng);
+    job.stage("Filling the yards");
+    town.fill_yards(&mut rng);
+    town.fence_plots(&mut rng);
+    town.fill_streets(&mut rng);
+    job.check()?;
+    let mut out = town.finish();
+    out.roads = roads;
+    Ok(out)
+}

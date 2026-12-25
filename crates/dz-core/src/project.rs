@@ -696,7 +696,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("GenCompat", 64, 8.0), 10.0);
         let mk = |id, name: &str, kind| GeneratorInstance {
-            id, name: name.into(), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(),
+            id, name: name.into(), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new(),
         };
         w.generators = vec![
             mk(1, "Fields", GeneratorKind::Fields(Default::default())),
@@ -721,7 +721,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut w = World::new(WorldMeta::new("Newer", 64, 8.0), 10.0);
         let mk = |id, kind| GeneratorInstance {
-            id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(),
+            id, name: format!("g{id}"), kind, target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new(),
         };
         let bends = || GeneratorKind::BendLine(Default::default());
         w.generators = vec![
@@ -735,6 +735,7 @@ mod tests {
             GeneratorInstance { ponds: vec![crate::ponds::KeptPond { points: vec![[0.0, 0.0], [9.0, 0.0], [9.0, 9.0]], holes: Vec::new(), style: crate::ponds::PondStyle::default() }], ..mk(8, GeneratorKind::Dam(crate::dams::DamGen { freeboard: 2.0, ..Default::default() })) },
             GeneratorInstance { ponds: vec![crate::ponds::KeptPond { points: vec![[0.0, 0.0], [5.0, 0.0], [5.0, 5.0]], holes: Vec::new(), style: crate::ponds::PondStyle::SakhalIce }], ..mk(9, GeneratorKind::Lakes(crate::lakes::LakeGen { fill: 0.7, ..Default::default() })) },
             mk(10, GeneratorKind::Ivy(crate::ivy::IvyGen { coverage: 0.9, roofs: true, ..Default::default() })),
+            GeneratorInstance { routes: vec![77, 78], ..mk(11, GeneratorKind::Town(Box::new(crate::town::TownGen::preset(crate::town::TownRegion::Livonia, crate::town::TownSize::City)))) },
         ];
         let ids = |g: &[GeneratorInstance]| g.iter().map(|g| g.id).collect::<Vec<_>>();
         save(&w, d.path(), SaveParts::ALL).unwrap();
@@ -748,6 +749,7 @@ mod tests {
             assert!(!file[list].to_string().contains("Dam"), "{list} is read by 0.9.2");
             assert!(!file[list].to_string().contains("Lakes"), "{list} is read by 0.9.3");
             assert!(!file[list].to_string().contains("Ivy"), "{list} is read by 0.9.3");
+            assert!(!file[list].to_string().contains("Town") && !file[list].to_string().contains("routes"), "{list} is read by 0.9.3");
             assert!(!file[list].to_string().contains("sat_modifier"));
         }
         // 0.6.1 puts its two lists together in the order the generators were in.
@@ -756,7 +758,9 @@ mod tests {
         let extra: Vec<(usize, GeneratorInstance)> = serde_json::from_value(list("extra_generators")).unwrap();
         assert_eq!(ids(&crate::apart::join(classic, extra)), vec![1, 3, 5]);
         let back = load(d.path()).unwrap().generators;
-        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        let GeneratorKind::Town(town) = &back[10].kind else { panic!("kind changed") };
+        assert!(town.size == crate::town::TownSize::City && back[10].routes == vec![77, 78]);
         let GeneratorKind::Ivy(ivy) = &back[9].kind else { panic!("kind changed") };
         assert!(ivy.coverage == 0.9 && ivy.roofs);
         let GeneratorKind::Lakes(lakes) = &back[8].kind else { panic!("kind changed") };
@@ -772,7 +776,7 @@ mod tests {
         let mut file = read();
         file["newer_generators"][0][1]["kind"] = serde_json::json!({ "FromTheFuture": {} });
         std::fs::write(d.path().join(PROJECT_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
-        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     }
 
     #[test]
@@ -891,7 +895,7 @@ mod tests {
             sat_modifier: None,
             removed: Vec::new(),
             holes: Vec::new(),
-            courses: Vec::new(), river_modifier: None, ponds: Vec::new(),
+            courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new(),
         });
 
         let proj_dir = d.path().join("proj");

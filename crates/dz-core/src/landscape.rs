@@ -55,6 +55,32 @@ pub fn polygons_mask(w: &World, polygons: &[Vec<[f32; 2]>], layer: u8) -> Vec<u8
     })
 }
 
+/// The pixels of a mask modifier that paints each layer inside its polygons, later ones over
+/// earlier ones. Only the pixels round each polygon are looked at, so thousands of small ones
+/// are quick.
+pub fn polygon_tiles(w: &World, paint: &[(u8, &[Vec<[f32; 2]>])]) -> HashMap<crate::maskmod::Key, crate::maskmod::Tile> {
+    use crate::maskmod::{NONE, TILE};
+    let (mw, mh, size) = (w.mask.width, w.mask.height, w.meta.size_m());
+    let (sx, sz) = (mw as f32 / size, mh as f32 / size);
+    let mut tiles: HashMap<crate::maskmod::Key, Vec<u8>> = HashMap::new();
+    for (layer, polygons) in paint {
+        for p in polygons.iter().filter(|p| p.len() > 2) {
+            let b = p.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])]);
+            let (x0, x1) = ((b[0] * sx).floor().max(0.0) as usize, (b[2] * sx).ceil().clamp(0.0, mw as f32) as usize);
+            let (y0, y1) = (((size - b[3]) * sz).floor().max(0.0) as usize, ((size - b[1]) * sz).ceil().clamp(0.0, mh as f32) as usize);
+            for y in y0..y1 {
+                let z = size - (y as f32 + 0.5) / sz;
+                for x in x0..x1 {
+                    if crate::shapes::point_in_polygon(p, (x as f32 + 0.5) / sx, z) {
+                        tiles.entry(((x / TILE) as u16, (y / TILE) as u16)).or_insert_with(|| vec![NONE; TILE * TILE])[(y % TILE) * TILE + x % TILE] = *layer;
+                    }
+                }
+            }
+        }
+    }
+    tiles.into_iter().map(|(k, t)| (k, std::sync::Arc::new(t))).collect()
+}
+
 /// A little noise that moves an edge by up to `metres`.
 fn ragged(noise: &Perlin, x: f32, z: f32, metres: f32) -> f32 {
     if metres <= 0.0 {
@@ -2619,6 +2645,28 @@ pub fn bend_line_objects(w: &mut World, db: &crate::model_info::ModelDb, g: &Ben
 mod tests {
     use super::*;
     use crate::world::{SurfaceLayer, WorldMeta};
+
+    /// Painting polygon by polygon gives the same pixels as looking at the whole mask.
+    #[test]
+    fn polygon_tiles_match_the_mask_of_the_polygons() {
+        use crate::maskmod::{NONE, TILE};
+        let mut w = World::new(WorldMeta::new("Tiles", 64, 8.0), 0.0);
+        w.mask = crate::terrain::MaskMap::new(300, 300, 9);
+        let square = |x: f32, z: f32, r: f32| vec![[x - r, z - r * 0.6], [x + r, z - r], [x + r * 0.7, z + r], [x - r * 0.9, z + r * 0.8]];
+        let first = vec![square(100.0, 120.0, 60.0), square(5.0, 505.0, 40.0), square(300.0, 260.0, 90.0)];
+        let second = vec![square(320.0, 250.0, 50.0)];
+        let tiles = polygon_tiles(&w, &[(3, &first), (4, &second)]);
+        let (a, b) = (polygons_mask(&w, &first, 3), polygons_mask(&w, &second, 4));
+        for y in 0..300 {
+            for x in 0..300 {
+                let k = y * 300 + x;
+                let want = if b[k] == 4 { 4 } else if a[k] == 3 { 3 } else { NONE };
+                let got = tiles.get(&((x / TILE) as u16, (y / TILE) as u16)).map_or(NONE, |t| t[(y % TILE) * TILE + x % TILE]);
+                assert_eq!(got, want, "pixel {x}, {y}");
+            }
+        }
+        assert!(tiles.len() < 9, "only the tiles painted are made");
+    }
 
     /// Sea in the west, land rising to the east; a steep wall at x 150..170.
     fn world() -> World {

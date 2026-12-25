@@ -441,7 +441,7 @@ fn world_of(names: &[&str]) -> World {
     w.recompose(None);
     let biomes = names.iter().map(|n| BiomeEntry { biome: built_in_biomes().iter().find(|b| b.name == *n).unwrap().clone(), ..Default::default() }).collect();
     let g = BiomeGen { biomes, region_m: 2000.0, ..Default::default() };
-    w.generators.push(GeneratorInstance { id: 3, name: "Biomes".into(), kind: GeneratorKind::Biomes(Box::new(g)), target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() });
+    w.generators.push(GeneratorInstance { id: 3, name: "Biomes".into(), kind: GeneratorKind::Biomes(Box::new(g)), target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new() });
     w
 }
 
@@ -620,7 +620,7 @@ fn the_biomes_generator_and_the_terrain_lay_out_the_same_regions_whichever_runs_
     agree_with_terrain(&w, 3, &mut b);
     assert_eq!(b, alone, "without a terrain generator nothing changes");
     let g = LandformGen { by_biome: true, ..Default::default() };
-    w.generators.push(GeneratorInstance { id: 4, name: "Terrain".into(), kind: GeneratorKind::Landform(Box::new(g.clone())), target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() });
+    w.generators.push(GeneratorInstance { id: 4, name: "Terrain".into(), kind: GeneratorKind::Landform(Box::new(g.clone())), target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new() });
     agree_with_terrain(&w, 3, &mut b);
     let map = |b: &crate::biomes::BiomeGen| crate::biomes::map::BiomeMap::build(&w, b, &Default::default(), None, &[], &Job::default()).unwrap().keep_regions(b, w.meta.size_m());
     let (_, regions) = ReliefSource::of(&w, &g).unwrap().work_out(w.lite_land(), &w.base, &Job::default()).unwrap();

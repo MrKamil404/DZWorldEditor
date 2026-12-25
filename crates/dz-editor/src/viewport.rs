@@ -3122,7 +3122,8 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
 /// The road or generator under a click, with all its objects.
 fn owner_of(world: &dz_core::world::World, id: u32) -> Option<(SelectedWhole, Vec<u32>)> {
     if let Some(g) = world.generators.iter().find(|g| g.objects.contains(&id)) {
-        return Some((SelectedWhole::Generator(g.id), g.objects.clone()));
+        // The streets of a town go with its houses.
+        return Some((SelectedWhole::Generator(g.id), dz_core::town::own(world, g.id).objects));
     }
     world.routes.iter().find(|r| r.objects.contains(&id)).map(|r| (SelectedWhole::Route(r.id), r.objects.clone()))
 }
@@ -4426,6 +4427,12 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
     let Some(doc) = &app.doc else { return };
     let world = &doc.world;
     crate::library_ui::biomes_ui::draw_water(app, &painter, v, hover);
+    // How far the selected village or town reaches, and where its middle and edge are.
+    for (line, strong) in crate::library_ui::town_ui::outlines(app) {
+        for (width, col) in [(3.0f32, Color32::from_black_alpha(150)), (1.6, Color32::from_rgb(255, 170, 90))] {
+            draw_polyline(&painter, v, world, &line, Stroke::new(width, col.gamma_multiply(strong)));
+        }
+    }
     // Preview of the hollows a selected Lakes generator will fill, before Generate runs.
     if let Some(id) = app.selected_generator.filter(|id| *id == app.lakes_preview.for_id) {
         let _ = id;
@@ -7884,7 +7891,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "selgen" => {
             if let Some(g) = app.doc.as_ref().and_then(|d| d.world.generators.get(nums.first().map(|v| *v as usize).unwrap_or(0))) {
-                app.selection = g.objects.iter().copied().collect();
+                app.selection = app.doc.as_ref().map(|d| dz_core::town::own(&d.world, g.id).objects.into_iter().collect()).unwrap_or_default();
                 app.whole = Some(SelectedWhole::Generator(g.id));
                 app.selected_generator = Some(g.id);
                 app.selection_rev += 1;

@@ -220,6 +220,54 @@ Good to know:
   for the whole map.
 * On a map of the game only the forests and rocks are made.
 
+## Villages, towns and cities
+
+**Hamlet**, **Village**, **Small town** and **City** (in **Built-in > Generators**) build a whole
+place at once: streets, buildings, plots with fences, yards and what stands along the streets.
+How far houses stand from the road, how the streets branch and which side of a building looks at
+the road were measured on Chernarus, Livonia and Sakhal.
+
+![A small town made by the generator: the square with a church, the main street and side streets](screenshots/gen-town.jpg)
+
+Drop one on the map and press **Generate**. It fills a circle round the point; the rings show its
+radius, its middle and its edge. Dropped on a polygon it fills that shape instead.
+
+* **Kind of place** and **Built like on** choose the size and the map whose buildings, fences and
+  roads are used. Changing one of them fills in all other settings. **Seed** gives another place
+  with the same settings.
+* **Streets** are classic roads, laid from the road parts of the game. Each of them is a road of
+  its own: you can select it, change its line or its type, or delete it. Generating the place
+  again lays all of them anew, so make such changes last. Layouts: *Along one street*, *Branching
+  streets* and *Blocks*. Side streets start at the edge of the street they leave, as on the maps
+  of the game, and keep below the **steepest street** you allow.
+  * With **Build along roads that are already there**, a road through the place becomes its main
+    street. With **Join a road nearby**, the main street is led on to the nearest road outside.
+* **Middle, round it, edge**: houses stand closer to each other and to the road in the middle.
+  Each of the three parts has its own distances, share of empty plots, terraced houses and blocks
+  of flats.
+* **Buildings** are listed by what they are for. Choose where each may stand and how often it
+  comes. **Front** is the side that looks at the road. *Automatic* takes the side the game's maps
+  turn to the road; for your own models it takes the side with the most doors. If a model of yours
+  stands with its back to the road, choose its front here.
+* **Shops, services and farms** sets how many shops, pubs, churches, schools, police stations and
+  so on the place has. The most important ones stand by the square and the main street. Farms stand
+  on the edge.
+* **Plots and fences**, **In the yards** and **Along the streets** set the rest: how many plots are
+  fenced and with what, gates, sheds, outdoor toilets, greenhouses, fruit trees, firewood, power
+  poles, street lamps, bus stops, water pumps and road signs.
+* **Ground**: no building stands on ground steeper than **Max slope**, in water or on another
+  building. The ground under buildings and streets is levelled, plants in the way are taken away
+  and the yards, roadsides and the middle get their surfaces.
+
+Good to know:
+
+* Moving, copying or deleting the generator takes its streets with it. When you delete it, you can
+  keep the streets as roads of their own.
+* One undo takes a whole run back, and the trees that were in the way return.
+* On maps of the game the ground and surfaces stay as they are; only streets and buildings are
+  placed.
+* The generator needs the game's road and building models on the work drive.
+
 ## Realistic terrain
 
 The **Realistic terrain** generator shapes the ground the way the Earth does. Rock is pushed up
@@ -324,7 +372,7 @@ Some generators with their settings in the Details, as they stand on a real map:
 | Whole landscape | [Biomes](#biomes): ground, forests, rocks and satellite by climate or by shape |
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchard and vineyard rows, tree alleys, area and line scatter |
 | Water | Rivers and streams with water of their own, along your line or found on the terrain, with bridges and fords where they cross roads, shaped to the bed, with gravel, grass, stones and reeds on the banks, packed into the map on Build (or the game's straight and bend models, as before), ponds and lakes that dig their own basins, dams that fill the valley behind them, wetlands and marshes |
-| Settlements and lines | Settlement, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
+| Settlements and lines | [Hamlets, villages, small towns and cities](#villages-towns-and-cities), groups of buildings, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
 | Terrain | [Realistic terrain](#realistic-terrain), terrain shape (including volcanic island, fjords, sand desert and karst), hydraulic and thermal erosion, terraces, terrain along a line |
 | Surfaces and clean-up | Rule-based surface painting (with biome presets), removing objects by category or name |
 | Landscape | Coast, cliffs and rocks, fields, wetland and marsh |
@@ -596,8 +644,9 @@ Some generators with their settings in the Details, as they stand on a real map:
   and leaves the places another zone has used. Dropped on a shape layer, one generator makes a zone
   of each of its polygons. How much of everything there is, and which models, can be changed in the
   Details.
-* **Settlement** can take the game's buildings of a village, town, farm, industrial area or
-  military base from the work drive, gives each building a yard with its own surface, and fences
+* **Group of buildings** (called Settlement before) scatters buildings round a point without
+  streets. For a village or a town use [Villages, towns and cities](#villages-towns-and-cities).
+  It can take the game's buildings of a village, town, farm, industrial area or military base from the work drive, gives each building a yard with its own surface, and fences
   some of the plots, leaving the side to the street open.
 * **Fence** sets wall or fence pieces along a line. With *Join the pieces at corners*, two more
   options help thick walls: *Close the corners of thick walls* lets the pieces on both sides of a
@@ -617,7 +666,7 @@ Some generators with their settings in the Details, as they stand on a real map:
   *One fence on shared borders* (on by default) lays a single fence where neighbouring plots
   meet. When a Fence generator works on a layer of plots, the first plot gets the fence on the
   border it shares with the next one. When two Fence generators meet, the older one keeps the
-  fence. Settlement fences its yards the same way.
+  fence. Group of buildings fences its yards the same way.
 
   *Wickets, gates and gaps* puts openings into the fence. Add one with a button, then click the
   fence on the map to place it (or type its distance from the start of the line):

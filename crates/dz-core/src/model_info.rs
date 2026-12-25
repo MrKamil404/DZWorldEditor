@@ -812,7 +812,7 @@ pub fn free_variant(root: &Path, model: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     #[test]
     fn the_copy_without_land_contact_is_found_next_to_the_model() {
@@ -915,7 +915,7 @@ mod tests {
         assert!((skew(&level, &slope, &h).unwrap().lift).abs() < 0.01);
     }
 
-    fn mlod(lods: &[&[[f32; 3]]], property: Option<&str>) -> Vec<u8> {
+    pub(crate) fn mlod(lods: &[&[[f32; 3]]], property: Option<&str>) -> Vec<u8> {
         use forest_core::mlod::{Lod, Model};
         let lods = lods
             .iter()

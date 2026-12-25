@@ -11587,11 +11587,6 @@
   "pl": "Ustawienia...",
   "ru": "Настройки..."
  },
- "Settlement": {
-  "de": "Siedlung",
-  "pl": "Osada",
-  "ru": "Поселение"
- },
  "Shadow detail": {
   "de": "Schattendetails",
   "pl": "Szczegółowość cieni",
@@ -24201,5 +24196,520 @@
     "pl": "Otwórz jego folder",
     "de": "Seinen Ordner öffnen",
     "ru": "Открыть его папку"
+  },
+  "A point with a radius": {
+    "pl": "Punkt z promieniem",
+    "de": "Ein Punkt mit Radius",
+    "ru": "Точка с радиусом"
+  },
+  "Add a fence": {
+    "pl": "Dodaj płot",
+    "de": "Zaun hinzufügen",
+    "ru": "Добавить забор"
+  },
+  "Along the streets": {
+    "pl": "Przy ulicach",
+    "de": "An den Straßen",
+    "ru": "Вдоль улиц"
+  },
+  "Also by the road": {
+    "pl": "Także od strony drogi",
+    "de": "Auch an der Straße",
+    "ru": "Также у дороги"
+  },
+  "Benches and tables": {
+    "pl": "Ławki i stoły",
+    "de": "Bänke und Tische",
+    "ru": "Скамейки и столы"
+  },
+  "Benches and bins": {
+    "pl": "Ławki i kosze",
+    "de": "Bänke und Mülleimer",
+    "ru": "Скамейки и урны"
+  },
+  "Bends": {
+    "pl": "Zakręty",
+    "de": "Kurven",
+    "ru": "Изгибы"
+  },
+  "Side streets every m": {
+    "pl": "Boczne ulice co m",
+    "de": "Nebenstraßen alle m",
+    "ru": "Шаг боковых улиц, м"
+  },
+  "Blocks of flats": {
+    "pl": "Bloki mieszkalne",
+    "de": "Wohnblocks",
+    "ru": "Многоквартирные дома"
+  },
+  "Build along roads that are already there": {
+    "pl": "Zabuduj istniejące drogi",
+    "de": "An vorhandenen Straßen bauen",
+    "ru": "Застраивать уже имеющиеся дороги"
+  },
+  "Built like on": {
+    "pl": "Zabudowa jak na",
+    "de": "Gebaut wie auf",
+    "ru": "Застройка как на"
+  },
+  "Bus stops": {
+    "pl": "Przystanki autobusowe",
+    "de": "Bushaltestellen",
+    "ru": "Автобусные остановки"
+  },
+  "Choosing another kind of place or map fills in all settings below.": {
+    "pl": "Wybór innego rodzaju miejscowości lub mapy ustawia od nowa wszystkie opcje poniżej.",
+    "de": "Eine andere Art von Ort oder Karte füllt alle Einstellungen darunter neu aus.",
+    "ru": "Выбор другого вида поселения или карты заново заполняет все настройки ниже."
+  },
+  "Clear trees and bushes": {
+    "pl": "Usuń drzewa i krzewy",
+    "de": "Bäume und Büsche entfernen",
+    "ru": "Убрать деревья и кусты"
+  },
+  "Coops and kennels": {
+    "pl": "Kurniki i budy",
+    "de": "Ställe, Hundehütten",
+    "ru": "Курятники и будки"
+  },
+  "Dead ends": {
+    "pl": "Ślepe ulice",
+    "de": "Sackgassen",
+    "ru": "Тупики"
+  },
+  "Default settings": {
+    "pl": "Ustawienia domyślne",
+    "de": "Standardeinstellungen",
+    "ru": "Настройки по умолчанию"
+  },
+  "From the road m": {
+    "pl": "Od drogi m",
+    "de": "Von der Straße m",
+    "ru": "От дороги, м"
+  },
+  "Edge": {
+    "pl": "Obrzeża",
+    "de": "Rand",
+    "ru": "Окраина"
+  },
+  "Edge starts at": {
+    "pl": "Obrzeża od",
+    "de": "Rand beginnt bei",
+    "ru": "Окраина начинается с"
+  },
+  "Empty plots": {
+    "pl": "Puste działki",
+    "de": "Leere Grundstücke",
+    "ru": "Пустые участки"
+  },
+  "Every third pole": {
+    "pl": "Co trzeci słup",
+    "de": "Jeder dritte Mast",
+    "ru": "Каждый третий столб"
+  },
+  "Fenced plots": {
+    "pl": "Ogrodzone działki",
+    "de": "Eingezäunt",
+    "ru": "Огорожено участков"
+  },
+  "Fills in all settings below as for a new place of this kind.": {
+    "pl": "Ustawia wszystkie opcje poniżej jak dla nowej miejscowości tego rodzaju.",
+    "de": "Füllt alle Einstellungen darunter wie für einen neuen Ort dieser Art aus.",
+    "ru": "Заполняет все настройки ниже как для нового поселения этого вида."
+  },
+  "Firewood": {
+    "pl": "Drewno na opał",
+    "de": "Brennholz",
+    "ru": "Дрова"
+  },
+  "Fruit trees": {
+    "pl": "Drzewa owocowe",
+    "de": "Obstbäume",
+    "ru": "Плодовые деревья"
+  },
+  "Between houses m": {
+    "pl": "Między domami m",
+    "de": "Zwischen Häusern m",
+    "ru": "Между домами, м"
+  },
+  "Gas tank": {
+    "pl": "Zbiornik na gaz",
+    "de": "Gastank",
+    "ru": "Газовый баллон"
+  },
+  "Greenhouse": {
+    "pl": "Szklarnia",
+    "de": "Gewächshaus",
+    "ru": "Теплица"
+  },
+  "How densely houses stand": {
+    "pl": "Gęstość zabudowy",
+    "de": "Wie dicht die Häuser stehen",
+    "ru": "Плотность застройки"
+  },
+  "In the yards": {
+    "pl": "Na podwórkach",
+    "de": "In den Höfen",
+    "ru": "Во дворах"
+  },
+  "Its streets ({0})": {
+    "pl": "Jej ulice ({0})",
+    "de": "Seine Straßen ({0})",
+    "ru": "Его улицы ({0})"
+  },
+  "Join a road nearby": {
+    "pl": "Połącz z pobliską drogą",
+    "de": "Mit einer Straße in der Nähe verbinden",
+    "ru": "Соединить с ближайшей дорогой"
+  },
+  "Kind of place": {
+    "pl": "Rodzaj miejscowości",
+    "de": "Art des Ortes",
+    "ru": "Вид поселения"
+  },
+  "Lamp": {
+    "pl": "Latarnia",
+    "de": "Laterne",
+    "ru": "Фонарь"
+  },
+  "Lanes": {
+    "pl": "Dróżki",
+    "de": "Gassen",
+    "ru": "Переулки"
+  },
+  "Leads the main street on to the nearest road outside the place.": {
+    "pl": "Prowadzi główną ulicę dalej, do najbliższej drogi poza miejscowością.",
+    "de": "Führt die Hauptstraße weiter bis zur nächsten Straße außerhalb des Ortes.",
+    "ru": "Продолжает главную улицу до ближайшей дороги за пределами поселения."
+  },
+  "Level the ground under streets": {
+    "pl": "Wyrównaj teren pod ulicami",
+    "de": "Boden unter den Straßen ebnen",
+    "ru": "Выровнять землю под улицами"
+  },
+  "Longest side street m": {
+    "pl": "Najdłuższa boczna m",
+    "de": "Längste Nebenstr. m",
+    "ru": "Длина боковой до, м"
+  },
+  "Main street": {
+    "pl": "Główna ulica",
+    "de": "Hauptstraße",
+    "ru": "Главная улица"
+  },
+  "Middle reaches": {
+    "pl": "Centrum sięga do",
+    "de": "Mitte reicht bis",
+    "ru": "Центр доходит до"
+  },
+  "No building fits here. Try flatter ground, a larger area or a higher slope limit.": {
+    "pl": "Żaden budynek się tu nie mieści. Wybierz bardziej płaski teren, większy obszar albo zwiększ dozwolone nachylenie.",
+    "de": "Hier passt kein Gebäude. Versuche flacheren Boden, eine größere Fläche oder eine höhere Neigungsgrenze.",
+    "ru": "Здесь не помещается ни одно здание. Выберите более ровное место, область побольше или увеличьте допустимый уклон."
+  },
+  "Fence by the road": {
+    "pl": "Płot od drogi",
+    "de": "Zaun zur Straße",
+    "ru": "Забор у дороги"
+  },
+  "Of them lanes": {
+    "pl": "Z nich dróżki",
+    "de": "Davon Gassen",
+    "ru": "Из них переулки"
+  },
+  "Open square in the middle": {
+    "pl": "Rynek w centrum",
+    "de": "Offener Platz in der Mitte",
+    "ru": "Площадь в центре"
+  },
+  "Otherwise it follows the flattest way through the place.": {
+    "pl": "Bez tego biegnie najbardziej płaską drogą przez miejscowość.",
+    "de": "Sonst folgt sie dem flachsten Weg durch den Ort.",
+    "ru": "Иначе она идёт по самому ровному пути через поселение."
+  },
+  "Outdoor toilet": {
+    "pl": "Wychodek",
+    "de": "Außentoilette",
+    "ru": "Уличный туалет"
+  },
+  "Plot depth m": {
+    "pl": "Głębokość działki m",
+    "de": "Grundstückstiefe m",
+    "ru": "Глубина участка, м"
+  },
+  "Plots and fences": {
+    "pl": "Działki i płoty",
+    "de": "Grundstücke und Zäune",
+    "ru": "Участки и заборы"
+  },
+  "Pole": {
+    "pl": "Słup",
+    "de": "Mast",
+    "ru": "Столб"
+  },
+  "Power poles": {
+    "pl": "Słupy elektryczne",
+    "de": "Strommasten",
+    "ru": "Столбы электросети"
+  },
+  "Road signs at junctions": {
+    "pl": "Znaki drogowe przy skrzyżowaniach",
+    "de": "Verkehrsschilder an Kreuzungen",
+    "ru": "Дорожные знаки на перекрёстках"
+  },
+  "Roads through the place become its main streets, and side streets join them.": {
+    "pl": "Drogi biegnące przez miejscowość stają się jej głównymi ulicami, a boczne ulice się z nimi łączą.",
+    "de": "Straßen durch den Ort werden zu seinen Hauptstraßen, und Nebenstraßen schließen an sie an.",
+    "ru": "Дороги через поселение становятся его главными улицами, а боковые улицы примыкают к ним."
+  },
+  "Roadside": {
+    "pl": "Pobocze",
+    "de": "Straßenrand",
+    "ru": "Обочина"
+  },
+  "Round it": {
+    "pl": "Wokół centrum",
+    "de": "Darum herum",
+    "ru": "Вокруг центра"
+  },
+  "Rubbish and pallets": {
+    "pl": "Śmieci i palety",
+    "de": "Müll und Paletten",
+    "ru": "Мусор и поддоны"
+  },
+  "Rubbish bin": {
+    "pl": "Kosz na śmieci",
+    "de": "Mülltonne",
+    "ru": "Мусорный бак"
+  },
+  "Set the direction of the main street": {
+    "pl": "Ustaw kierunek głównej ulicy",
+    "de": "Richtung der Hauptstraße festlegen",
+    "ru": "Задать направление главной улицы"
+  },
+  "Share of yards that have it.": {
+    "pl": "Jaka część podwórek to ma.",
+    "de": "Anteil der Höfe, die es haben.",
+    "ru": "Доля дворов, где это есть."
+  },
+  "Sheds and garages": {
+    "pl": "Szopy i garaże",
+    "de": "Schuppen und Garagen",
+    "ru": "Сараи и гаражи"
+  },
+  "Shops, services and farms": {
+    "pl": "Sklepy, usługi i gospodarstwa",
+    "de": "Läden, Dienste und Höfe",
+    "ru": "Магазины, службы и фермы"
+  },
+  "Side of the square m": {
+    "pl": "Bok rynku m",
+    "de": "Platzseite m",
+    "ru": "Сторона площади, м"
+  },
+  "Side streets": {
+    "pl": "Boczne ulice",
+    "de": "Nebenstraßen",
+    "ru": "Боковые улицы"
+  },
+  "Side streets built": {
+    "pl": "Ile bocznych ulic",
+    "de": "Anteil Nebenstraßen",
+    "ru": "Доля боковых улиц"
+  },
+  "Steepest street %": {
+    "pl": "Maks. nachylenie %",
+    "de": "Steilste Straße %",
+    "ru": "Самая крутая, %"
+  },
+  "Street lamps in the middle": {
+    "pl": "Latarnie w centrum",
+    "de": "Straßenlaternen in der Mitte",
+    "ru": "Фонари в центре"
+  },
+  "Takes away the plants in the way of streets, buildings and yards. They come back when the place is deleted.": {
+    "pl": "Usuwa rośliny, które stoją na ulicach, w budynkach i na podwórkach. Wracają po usunięciu miejscowości.",
+    "de": "Entfernt die Pflanzen, die Straßen, Gebäuden und Höfen im Weg stehen. Sie kommen zurück, wenn der Ort gelöscht wird.",
+    "ru": "Убирает растения, которые мешают улицам, зданиям и дворам. Они вернутся, если удалить поселение."
+  },
+  "Terraced houses": {
+    "pl": "Szeregówki",
+    "de": "Reihenhäuser",
+    "ru": "Дома в ряд"
+  },
+  "The front is the side of the model that looks at the road. Automatic takes the side the game's maps turn to the road, and for other models the side with the most doors.": {
+    "pl": "Front to strona modelu zwrócona do drogi. „Automatycznie” bierze stronę, którą obracają do drogi mapy gry, a dla innych modeli stronę z największą liczbą drzwi.",
+    "de": "Die Front ist die Seite des Modells, die zur Straße zeigt. „Automatisch“ nimmt die Seite, die auf den Karten des Spiels zur Straße zeigt, und bei anderen Modellen die Seite mit den meisten Türen.",
+    "ru": "Фасад — это сторона модели, обращённая к дороге. «Автоматически» берёт сторону, которой модель стоит к дороге на картах игры, а для других моделей — сторону, где больше всего дверей."
+  },
+  "The streets are classic roads: you can change each of them like any other road.": {
+    "pl": "Ulice to klasyczne drogi: każdą możesz zmieniać tak jak inne drogi.",
+    "de": "Die Straßen sind klassische Straßen: Jede lässt sich wie jede andere Straße ändern.",
+    "ru": "Улицы — это классические дороги: каждую можно изменить, как любую другую."
+  },
+  "The streets need the game's road models from the work drive": {
+    "pl": "Ulice potrzebują modeli dróg gry z dysku roboczego",
+    "de": "Die Straßen brauchen die Straßenmodelle des Spiels vom Arbeitslaufwerk",
+    "ru": "Для улиц нужны модели дорог игры с рабочего диска"
+  },
+  "Trees in the pavement": {
+    "pl": "Drzewa w chodniku",
+    "de": "Bäume im Gehweg",
+    "ru": "Деревья в тротуаре"
+  },
+"Up to m": {
+    "pl": "Do m",
+    "de": "Bis zu m",
+    "ru": "До, м"
+  },
+  "Verge by the road m": {
+    "pl": "Pas przy drodze m",
+    "de": "Streifen zur Straße m",
+    "ru": "Полоса у дороги, м"
+  },
+  "Water pumps": {
+    "pl": "Pompy z wodą",
+    "de": "Wasserpumpen",
+    "ru": "Водяные колонки"
+  },
+  "Wrecked car": {
+    "pl": "Wrak samochodu",
+    "de": "Autowrack",
+    "ru": "Разбитая машина"
+  },
+  "Yards": {
+    "pl": "Podwórka",
+    "de": "Höfe",
+    "ru": "Дворы"
+  },
+  "{0}: {1} homes, {2} other buildings, {3} streets": {
+    "pl": "{0}: domy: {1}, inne budynki: {2}, ulice: {3}",
+    "de": "{0}: {1} Wohnhäuser, {2} andere Gebäude, {3} Straßen",
+    "ru": "{0}: домов: {1}, других зданий: {2}, улиц: {3}"
+  },
+  "Hamlet": {
+    "pl": "Osada",
+    "de": "Weiler",
+    "ru": "Хутор"
+  },
+  "Small town": {
+    "pl": "Miasteczko",
+    "de": "Kleinstadt",
+    "ru": "Городок"
+  },
+  "City": {
+    "pl": "Miasto",
+    "de": "Stadt",
+    "ru": "Город"
+  },
+  "Along one street": {
+    "pl": "Wzdłuż jednej ulicy",
+    "de": "An einer Straße entlang",
+    "ru": "Вдоль одной улицы"
+  },
+  "Branching streets": {
+    "pl": "Rozgałęzione ulice",
+    "de": "Verzweigte Straßen",
+    "ru": "Разветвлённые улицы"
+  },
+  "Blocks": {
+    "pl": "Kwartały",
+    "de": "Häuserblöcke",
+    "ru": "Кварталы"
+  },
+  "North": {
+    "pl": "Północ",
+    "de": "Norden",
+    "ru": "Север"
+  },
+  "East": {
+    "pl": "Wschód",
+    "de": "Osten",
+    "ru": "Восток"
+  },
+  "South": {
+    "pl": "Południe",
+    "de": "Süden",
+    "ru": "Юг"
+  },
+  "West": {
+    "pl": "Zachód",
+    "de": "Westen",
+    "ru": "Запад"
+  },
+  "House": {
+    "pl": "Dom",
+    "de": "Haus",
+    "ru": "Дом"
+  },
+  "Terraced house": {
+    "pl": "Szeregówka",
+    "de": "Reihenhaus",
+    "ru": "Дом в ряду"
+  },
+  "Block of flats": {
+    "pl": "Blok mieszkalny",
+    "de": "Wohnblock",
+    "ru": "Многоквартирный дом"
+  },
+  "Shop": {
+    "pl": "Sklep",
+    "de": "Laden",
+    "ru": "Магазин"
+  },
+  "Kiosk": {
+    "pl": "Kiosk",
+    "de": "Kiosk",
+    "ru": "Киоск"
+  },
+  "Pub": {
+    "pl": "Pub",
+    "de": "Kneipe",
+    "ru": "Паб"
+  },
+  "Church": {
+    "pl": "Kościół",
+    "de": "Kirche",
+    "ru": "Церковь"
+  },
+  "Clinic": {
+    "pl": "Przychodnia",
+    "de": "Klinik",
+    "ru": "Поликлиника"
+  },
+  "Police station": {
+    "pl": "Posterunek policji",
+    "de": "Polizeiwache",
+    "ru": "Полицейский участок"
+  },
+  "Fire station": {
+    "pl": "Remiza strażacka",
+    "de": "Feuerwache",
+    "ru": "Пожарная часть"
+  },
+  "School": {
+    "pl": "Szkoła",
+    "de": "Schule",
+    "ru": "Школа"
+  },
+  "Offices": {
+    "pl": "Biura",
+    "de": "Büros",
+    "ru": "Конторы"
+  },
+  "Garages": {
+    "pl": "Garaże",
+    "de": "Garagen",
+    "ru": "Гаражи"
+  },
+  "Village, town, city": {
+    "pl": "Wieś, miasteczko, miasto",
+    "de": "Dorf, Kleinstadt, Stadt",
+    "ru": "Деревня, городок, город"
+  },
+  "Group of buildings": {
+    "pl": "Grupa budynków",
+    "de": "Gebäudegruppe",
+    "ru": "Группа зданий"
   }
 }

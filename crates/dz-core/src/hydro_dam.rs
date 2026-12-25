@@ -877,7 +877,7 @@ mod tests {
         let g = DamGen { kind: DamKind::Hydro, ..Default::default() };
         let made = crate::dams::run(&mut w, Some(dir.path()), &line, &g, &g.shore, true, &[]).unwrap();
         let ids: Vec<u32> = made.objects.iter().map(|o| w.objects.insert(*o)).collect();
-        w.generators.push(crate::library::GeneratorInstance { id: 1, name: "Dam".into(), kind: crate::library::GeneratorKind::Dam(g), target: crate::library::GenTarget::Shape { layer: "S".into(), index: 0 }, objects: ids.clone(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() });
+        w.generators.push(crate::library::GeneratorInstance { id: 1, name: "Dam".into(), kind: crate::library::GeneratorKind::Dam(g), target: crate::library::GenTarget::Shape { layer: "S".into(), index: 0 }, objects: ids.clone(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new() });
         let folder = dir.path().join("damtest").join(FOLDER);
         let models = || -> Vec<String> {
             let mut v: Vec<String> = std::fs::read_dir(&folder).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".p3d")).collect()).unwrap_or_default();
@@ -944,7 +944,7 @@ mod tests {
         let up_the_side = at(&mut w, 120.0, 140.0, 0);
         let locked = at(&mut w, 202.0, 140.0, crate::objects::FLAG_LOCKED);
         let owned = at(&mut w, 198.0, 140.0, 0);
-        w.generators.push(crate::library::GeneratorInstance { id: 9, name: "Forest".into(), kind: crate::library::GeneratorKind::Forest(Default::default()), target: crate::library::GenTarget::Map, objects: vec![owned], modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() });
+        w.generators.push(crate::library::GeneratorInstance { id: 9, name: "Forest".into(), kind: crate::library::GeneratorKind::Forest(Default::default()), target: crate::library::GenTarget::Map, objects: vec![owned], modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new() });
         let gone = crate::ponds::drowned(&w, &[(&r.area.points, r.area.level)]);
         assert_eq!(gone, vec![wet, owned], "Forest trees under water are taken; not {dry}, {up_the_side}, nor {locked}");
     }

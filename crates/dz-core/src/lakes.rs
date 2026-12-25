@@ -541,7 +541,7 @@ mod tests {
             sat_modifier: None,
             removed: Vec::new(),
             courses: Vec::new(),
-            ponds: Vec::new(),
+            ponds: Vec::new(), routes: Vec::new(),
         });
         let waters = [(lakes[0].points.as_slice(), lakes[0].holes.as_slice(), lakes[0].level)];
         let gone = crate::ponds::drowned_with_holes(&w, &waters);

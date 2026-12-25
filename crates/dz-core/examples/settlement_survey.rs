@@ -1,0 +1,559 @@
+//! How the vanilla maps build their villages and towns: which side of each building faces the
+//! road and how far it stands from it, which roads run between them and what stands round them.
+//! `settlement_survey MODE [MAP.wrp...]`; without maps it reads Chernarus and Livonia on `P:\`.
+//! Modes: `kinds` (how many of each model), `front` (the side of each building to its road),
+//! `roads` (the road types in towns and villages).
+use dayz_road_tool::roads::{self, PlacedPart};
+use dz_core::model_info::ModelDb;
+use dz_core::*;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+pub struct Thing {
+    pub model: usize,
+    pub x: f32,
+    pub z: f32,
+    pub yaw: f32,
+}
+
+/// A stretch of road: its two ends, half its width and its family.
+pub struct Seg {
+    pub a: [f32; 2],
+    pub b: [f32; 2],
+    pub family: usize,
+}
+
+pub struct Map {
+    pub name: String,
+    pub models: Vec<String>,
+    pub things: Vec<Thing>,
+    pub segs: Vec<Seg>,
+    pub families: Vec<String>,
+    pub grid: HashMap<(i32, i32), Vec<u32>>,
+    pub places: Vec<keypoints::KeyPoint>,
+}
+
+const CELL: f32 = 50.0;
+
+fn key(x: f32, z: f32) -> (i32, i32) {
+    ((x / CELL).floor() as i32, (z / CELL).floor() as i32)
+}
+
+impl Map {
+    pub fn read(path: &Path, catalog: &[roads::CatalogPart]) -> anyhow::Result<Map> {
+        let wrp = wrp::Wrp::parse(&std::fs::read(path)?)?;
+        let mut index: HashMap<String, usize> = HashMap::new();
+        let mut models: Vec<String> = Vec::new();
+        let mut things = Vec::with_capacity(wrp.objects.len());
+        for o in &wrp.objects {
+            let model = match index.get(&o.model) {
+                Some(k) => *k,
+                None => {
+                    models.push(objects::ObjectStore::normalize_path(&o.model));
+                    index.insert(o.model.clone(), models.len() - 1);
+                    models.len() - 1
+                }
+            };
+            let m = &o.matrix;
+            let (yaw, _, _, _) = objects::angles(&[[m[0], m[1], m[2]], [m[3], m[4], m[5]], [m[6], m[7], m[8]]]);
+            things.push(Thing { model, x: m[9], z: m[11], yaw });
+        }
+        let file = |p: &str| p.rsplit('\\').next().unwrap_or(p).to_ascii_lowercase();
+        let by_file: HashMap<String, usize> = catalog.iter().enumerate().map(|(k, c)| (file(&c.path), k)).collect();
+        let part_of: Vec<Option<usize>> = models.iter().map(|m| m.contains("\\roads\\").then(|| by_file.get(&file(m)).copied()).flatten()).collect();
+        let (mut segs, mut families) = (Vec::new(), Vec::<String>::new());
+        for t in &things {
+            let Some(c) = part_of[t.model].map(|k| &catalog[k]) else { continue };
+            let family = families.iter().position(|f| *f == c.family).unwrap_or_else(|| { families.push(c.family.clone()); families.len() - 1 });
+            let part = PlacedPart { model: c.path.clone(), reverse: false, position: [t.x as f64, t.z as f64], rotation: t.yaw as f64 };
+            let line = roads::centerline(&[part], std::slice::from_ref(c));
+            segs.extend(line.windows(2).map(|s| Seg { a: s[0].map(|v| v as f32), b: s[1].map(|v| v as f32), family }));
+        }
+        let mut grid: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        for (k, s) in segs.iter().enumerate() {
+            let (a, b) = (key(s.a[0].min(s.b[0]), s.a[1].min(s.b[1])), key(s.a[0].max(s.b[0]), s.a[1].max(s.b[1])));
+            for i in a.0..=b.0 { for j in a.1..=b.1 { grid.entry((i, j)).or_default().push(k as u32); } }
+        }
+        let config = path.with_file_name("config.cpp");
+        let text = std::fs::read(&config).map(|t| String::from_utf8_lossy(&t).into_owned()).unwrap_or_default();
+        // The places are the classes inside `Names`.
+        let names = text.find("class Names").and_then(|k| text[k..].find('{').map(|b| &text[k + b + 1..])).unwrap_or("");
+        let places: Vec<_> = keypoints::parse_hpp(names).into_iter().filter(|p| !p.kind.is_empty()).collect();
+        let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        Ok(Map { name, models, things, segs, families, grid, places })
+    }
+
+    /// The nearest road to a point: its distance, the point on it and its family.
+    pub fn road_near(&self, p: [f32; 2], reach: i32) -> Option<(f32, [f32; 2], usize)> {
+        let (i, j) = key(p[0], p[1]);
+        let mut best: Option<(f32, [f32; 2], usize)> = None;
+        for di in -reach..=reach {
+            for dj in -reach..=reach {
+                for k in self.grid.get(&(i + di, j + dj)).into_iter().flatten() {
+                    let s = &self.segs[*k as usize];
+                    let (dx, dz) = (s.b[0] - s.a[0], s.b[1] - s.a[1]);
+                    let t = (((p[0] - s.a[0]) * dx + (p[1] - s.a[1]) * dz) / (dx * dx + dz * dz).max(1e-6)).clamp(0.0, 1.0);
+                    let q = [s.a[0] + dx * t, s.a[1] + dz * t];
+                    let d = (q[0] - p[0]).hypot(q[1] - p[1]);
+                    if best.is_none_or(|b| d < b.0) { best = Some((d, q, s.family)); }
+                }
+            }
+        }
+        best
+    }
+}
+
+fn median(v: &mut [f32]) -> f32 {
+    if v.is_empty() { return 0.0; }
+    v.sort_by(f32::total_cmp);
+    v[v.len() / 2]
+}
+
+fn is_home(p: &str) -> bool {
+    ["\\residential\\houses\\", "\\residential\\houseblocks\\", "\\residential\\tenements\\tenement_"].iter().any(|k| p.contains(k)) && !p.contains("entry") && !p.contains("ruin")
+}
+
+/// The things of a map by the square they stand in.
+fn squares(m: &Map, keep: impl Fn(&str) -> bool) -> HashMap<(i32, i32), Vec<u32>> {
+    let kept: Vec<bool> = m.models.iter().map(|p| keep(p)).collect();
+    let mut out: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+    for (k, t) in m.things.iter().enumerate() {
+        if kept[t.model] { out.entry(key(t.x, t.z)).or_default().push(k as u32); }
+    }
+    out
+}
+
+fn near<'a>(g: &'a HashMap<(i32, i32), Vec<u32>>, x: f32, z: f32) -> impl Iterator<Item = u32> + 'a {
+    let (i, j) = key(x, z);
+    (-1..=1).flat_map(move |a| (-1..=1).map(move |b| (i + a, j + b))).filter_map(move |c| g.get(&c)).flatten().copied()
+}
+
+type Attached = (String, f32, [f32; 3], f32);
+
+/// Models that stand at the same place of a building again and again, in the building's own axes.
+fn attached(maps: &[Map], db: &ModelDb) -> BTreeMap<String, Vec<Attached>> {
+    // (building, thing, place in quarter metres, turn in 10 degrees) -> (count, sum of offsets)
+    let mut seen: HashMap<(String, String, i32, i32, i32), (usize, [f32; 3])> = HashMap::new();
+    let mut count: HashMap<String, usize> = HashMap::new();
+    for m in maps {
+        let g = squares(m, |p| p.contains("structures") && !p.contains("\\walls\\") && !p.contains("\\roads\\") && !p.contains("garbage"));
+        for t in &m.things {
+            let path = &m.models[t.model];
+            if !(is_home(path) || ["\\residential\\stores", "\\residential\\schools", "\\residential\\offices", "\\residential\\medical\\", "\\residential\\police", "\\residential\\firedep"].iter().any(|k| path.contains(k))) { continue; }
+            *count.entry(path.clone()).or_default() += 1;
+            let info = db.get(path);
+            let (hx, hz) = info.footprint();
+            let (s, c) = t.yaw.to_radians().sin_cos();
+            for k in near(&g, t.x, t.z) {
+                let o = &m.things[k as usize];
+                let (dx, dz) = (o.x - t.x, o.z - t.z);
+                if (dx == 0.0 && dz == 0.0) || dx.hypot(dz) > hx.max(hz) * 1.5 + 3.0 { continue; }
+                let l = [dx * c - dz * s, dx * s + dz * c];
+                let turn = (o.yaw - t.yaw).rem_euclid(360.0);
+                let e = seen.entry((path.clone(), m.models[o.model].clone(), (l[0] * 2.0).round() as i32, (l[1] * 2.0).round() as i32, (turn / 15.0).round() as i32 % 24)).or_default();
+                e.0 += 1;
+                e.1 = [e.1[0] + l[0], e.1[1] + l[1], 0.0];
+            }
+        }
+    }
+    let mut out: BTreeMap<String, Vec<Attached>> = BTreeMap::new();
+    for ((b, m, _, _, r), (n, s)) in seen {
+        let all = count[&b];
+        if n < 4 || (n as f32) < all as f32 * 0.12 { continue; }
+        out.entry(b).or_default().push((m, n as f32 / all as f32, [s[0] / n as f32, s[1] / n as f32, 0.0], r as f32 * 15.0));
+    }
+    for v in out.values_mut() { v.sort_by(|a, b| b.1.total_cmp(&a.1)); }
+    out
+}
+
+/// What belongs to a home: per model how many homes have one, how far behind the front of the
+/// house and to its side it stands, and how it is turned against the house.
+fn around(maps: &[Map], db: &ModelDb) {
+    #[derive(Default)]
+    struct Stat { n: usize, homes: usize, deep: Vec<f32>, side: Vec<f32>, square: usize, back: usize }
+    let mut stats: BTreeMap<(usize, String), Stat> = BTreeMap::new();
+    let mut homes = [0usize; 2];
+    for (mi, m) in maps.iter().enumerate() {
+        let g = squares(m, is_home);
+        let house: Vec<bool> = m.models.iter().map(|p| p.contains("\\residential\\houses\\")).collect();
+        homes[mi.min(1)] += m.things.iter().filter(|t| house[t.model]).count();
+        let mut last: HashMap<(u32, usize), ()> = HashMap::new();
+        for t in &m.things {
+            let path = &m.models[t.model];
+            let plant = path.contains("\\plants");
+            if is_home(path) || path.contains("\\roads\\") || !(path.contains("structures") || plant) { continue; }
+            let best = near(&g, t.x, t.z).map(|k| { let h = &m.things[k as usize]; ((h.x - t.x).hypot(h.z - t.z), k) }).min_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((d, k)) = best else { continue };
+            let h = &m.things[k as usize];
+            if d > 28.0 || !house[h.model] { continue; }
+            let Some((rd, q, _)) = m.road_near([h.x, h.z], 1) else { continue };
+            if rd > 35.0 { continue; }
+            // Towards the road, and along it.
+            let (ux, uz) = ((q[0] - h.x) / rd.max(0.1), (q[1] - h.z) / rd.max(0.1));
+            let (dx, dz) = (t.x - h.x, t.z - h.z);
+            let (front, side) = (dx * ux + dz * uz, dx * uz - dz * ux);
+            let name = path.trim_start_matches("dz\\").to_string();
+            let e = stats.entry((mi.min(1), name)).or_default();
+            e.n += 1;
+            if last.insert((k, t.model), ()).is_none() { e.homes += 1; }
+            e.deep.push(-front);
+            e.side.push(side.abs());
+            let turn = (t.yaw - h.yaw).rem_euclid(90.0);
+            if !(8.0..=82.0).contains(&turn) { e.square += 1; }
+            if -front > db.get(&m.models[h.model]).footprint().1.min(4.0) { e.back += 1; }
+        }
+    }
+    println!("homes: {} and {}", homes[0], homes[1]);
+    println!("map {:<62} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6}", "model", "n", "homes%", "deep", "side", "square%", "behind%");
+    for ((mi, p), s) in &mut stats {
+        if s.homes * 100 < homes[*mi] { continue; }
+        println!("{mi}   {p:<62} {:>6} {:>6.1} {:>6.1} {:>6.1} {:>6} {:>6}", s.n, s.homes as f32 * 100.0 / homes[*mi] as f32, median(&mut s.deep), median(&mut s.side), s.square * 100 / s.n, s.back * 100 / s.n);
+    }
+}
+
+/// How streets are lined: the room between neighbouring homes along one side of a road, how
+/// square they stand to it, and how far fences and lamps stand from the middle of the road.
+fn streets(maps: &[Map], db: &ModelDb) {
+    for m in maps {
+        println!("== {}", m.name);
+        let g = squares(m, is_home);
+        // By the kind of the place: gap between the homes, turn against the road, homes there.
+        let (mut gaps, mut turns): (BTreeMap<String, Vec<f32>>, BTreeMap<String, Vec<f32>>) = Default::default();
+        let mut per_place: BTreeMap<String, (String, usize, Vec<[f32; 2]>)> = BTreeMap::new();
+        for t in &m.things {
+            if !is_home(&m.models[t.model]) { continue; }
+            let place = m.places.iter().filter(|p| keypoints::is_town(&p.kind)).map(|p| ((p.x - t.x).hypot(p.z - t.z), p)).min_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((far, place)) = place else { continue };
+            if far > 900.0 { continue; }
+            let kind = place.kind.clone();
+            let e = per_place.entry(place.name.clone()).or_insert_with(|| (kind.clone(), 0, Vec::new()));
+            e.1 += 1;
+            e.2.push([t.x, t.z]);
+            let Some((d, q, _)) = m.road_near([t.x, t.z], 1) else { continue };
+            if d > 30.0 { continue; }
+            let (ux, uz) = ((q[0] - t.x) / d.max(0.1), (q[1] - t.z) / d.max(0.1));
+            let a = (ux.atan2(uz).to_degrees() - t.yaw).rem_euclid(90.0);
+            turns.entry(kind.clone()).or_default().push(a.min(90.0 - a));
+            let half = |k: u32| { let o = &m.things[k as usize]; let (hx, hz) = db.get(&m.models[o.model]).footprint(); let a = (ux.atan2(uz) - o.yaw.to_radians()).sin().abs(); hx * (1.0 - a) + hz * a };
+            let own = { let (hx, hz) = db.get(&m.models[t.model]).footprint(); let a = (ux.atan2(uz) - t.yaw.to_radians()).sin().abs(); hx * (1.0 - a) + hz * a };
+            // The next home to the right on the same side of the road.
+            let next = near(&g, t.x, t.z).filter_map(|k| {
+                let o = &m.things[k as usize];
+                let (dx, dz) = (o.x - t.x, o.z - t.z);
+                let (front, side) = (dx * ux + dz * uz, dx * uz - dz * ux);
+                (side > 1.0 && front.abs() < 12.0).then(|| side - own - half(k))
+            }).min_by(f32::total_cmp);
+            if let Some(n) = next { gaps.entry(kind).or_default().push(n); }
+        }
+        let quart = |v: &mut Vec<f32>| { v.sort_by(f32::total_cmp); let q = |f: f32| v[((v.len() - 1) as f32 * f) as usize]; format!("{:.1} {:.1} {:.1} {:.1} {:.1} (n {})", q(0.1), q(0.25), q(0.5), q(0.75), q(0.9), v.len()) };
+        for (k, v) in &mut gaps { println!("gap between homes  {k:<12} {}", quart(v)); }
+        for (k, v) in &mut turns { println!("turn off the road  {k:<12} {}", quart(v)); }
+        let mut by_kind: BTreeMap<String, (Vec<f32>, Vec<f32>)> = BTreeMap::new();
+        for (kind, n, pts) in per_place.values() {
+            let c = [pts.iter().map(|p| p[0]).sum::<f32>() / pts.len() as f32, pts.iter().map(|p| p[1]).sum::<f32>() / pts.len() as f32];
+            let mut r: Vec<f32> = pts.iter().map(|p| (p[0] - c[0]).hypot(p[1] - c[1])).collect();
+            r.sort_by(f32::total_cmp);
+            let e = by_kind.entry(kind.clone()).or_default();
+            e.0.push(*n as f32);
+            e.1.push(r[(r.len() - 1) * 9 / 10]);
+        }
+        for (k, (n, r)) in &mut by_kind { println!("homes in a place   {k:<12} {}", quart(n)); println!("radius (90%)       {k:<12} {}", quart(r)); }
+        // Long things and lamps: distance of their middle from the road, near homes only.
+        for what in ["\\walls\\wall_wood", "\\walls\\wall_vil", "\\walls\\wall_fen", "\\walls\\wall_c", "\\walls\\wall_stone", "lamp_city", "power_pole_wood1", "power_pole_wood5", "power_pole_wood6", "power_pole_conc", "misc_postbox", "garbage_bin", "garbage_container", "misc_bench", "pavement"] {
+            let mut v: Vec<f32> = m.things.iter().filter(|t| m.models[t.model].contains(what) && near(&g, t.x, t.z).any(|k| { let h = &m.things[k as usize]; (h.x - t.x).hypot(h.z - t.z) < 25.0 })).filter_map(|t| m.road_near([t.x, t.z], 0).map(|r| r.0)).filter(|d| *d < 20.0).collect();
+            if v.len() > 20 { println!("from the road      {what:<26} {}", quart(&mut v)); }
+        }
+    }
+}
+
+/// Which side of small things faces the nearest home, and the room between them and its box:
+/// sheds in the yard, and what stands against the walls.
+fn facing(maps: &[Map], db: &ModelDb) {
+    let mut by: BTreeMap<String, (Vec<[f32; 2]>, Vec<f32>)> = BTreeMap::new();
+    for m in maps {
+        let g = squares(m, is_home);
+        for t in &m.things {
+            let path = &m.models[t.model];
+            if !path.contains("structures") || is_home(path) || path.contains("\\roads\\") || path.contains("\\walls\\") || path.contains("wreck") { continue; }
+            // The nearest side of a home's box, measured in the home's own axes.
+            let best = near(&g, t.x, t.z).filter_map(|k| {
+                let h = &m.things[k as usize];
+                let i = db.get(&m.models[h.model]);
+                let (s, c) = h.yaw.to_radians().sin_cos();
+                let (dx, dz) = (t.x - h.x, t.z - h.z);
+                let l = [dx * c - dz * s, dx * s + dz * c];
+                let q = [l[0].clamp(i.min[0], i.max[0]), l[1].clamp(i.min[2], i.max[2])];
+                let d = (l[0] - q[0]).hypot(l[1] - q[1]);
+                // Back to the map: the way from the thing to that wall.
+                let v = [q[0] - l[0], q[1] - l[1]];
+                (d > 0.05 && d < 14.0).then(|| (d, [v[0] * c + v[1] * s, -v[0] * s + v[1] * c]))
+            }).min_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((d, v)) = best else { continue };
+            let (s, c) = t.yaw.to_radians().sin_cos();
+            let l = [(v[0] * c - v[1] * s) / d, (v[0] * s + v[1] * c) / d];
+            let (hx, hz) = db.get(path).footprint();
+            let e = by.entry(path.clone()).or_default();
+            e.0.push(l);
+            e.1.push(d - if l[1].abs() > l[0].abs() { hz } else { hx });
+        }
+    }
+    println!("{:<70} {:>5} {:>5} {:>5} {:>5} {:>5}  room: 10% 50% 90%   size", "model", "n", "+z%", "+x%", "-z%", "-x%");
+    for (p, (dirs, room)) in &mut by {
+        if dirs.len() < 15 { continue; }
+        let mut n = [0usize; 4];
+        for d in dirs.iter() { n[if d[1].abs() >= d[0].abs() { if d[1] > 0.0 { 0 } else { 2 } } else if d[0] > 0.0 { 1 } else { 3 }] += 1; }
+        room.sort_by(f32::total_cmp);
+        let q = |f: f32| room[((room.len() - 1) as f32 * f) as usize];
+        let pct = |k: usize| n[k] * 100 / dirs.len();
+        let (hx, hz) = db.get(p).footprint();
+        println!("{p:<70} {:>5} {:>5} {:>5} {:>5} {:>5}  {:>5.1} {:>5.1} {:>5.1}  {:.1}x{:.1}", dirs.len(), pct(0), pct(1), pct(2), pct(3), q(0.1), q(0.5), q(0.9), hx * 2.0, hz * 2.0);
+    }
+}
+
+/// Houses built wall to wall: where the next one stands, in the axes of the first.
+fn rows(maps: &[Map]) {
+    let row = |p: &str| p.contains("houseblocks\\houseblock") && !p.contains("ruin");
+    let mut by: BTreeMap<(String, String, i32), Vec<[f32; 2]>> = BTreeMap::new();
+    for m in maps {
+        let g = squares(m, row);
+        for (i, t) in m.things.iter().enumerate() {
+            if !row(&m.models[t.model]) { continue; }
+            let (s, c) = t.yaw.to_radians().sin_cos();
+            for k in near(&g, t.x, t.z) {
+                if k as usize == i { continue; }
+                let o = &m.things[k as usize];
+                let (dx, dz) = (o.x - t.x, o.z - t.z);
+                let l = [dx * c - dz * s, dx * s + dz * c];
+                let turn = (o.yaw - t.yaw).rem_euclid(360.0);
+                let quarter = ((turn / 90.0).round() as i32) % 4;
+                if (turn - quarter as f32 * 90.0).abs() > 2.0 && turn < 358.0 { continue; }
+                if l[0] < 5.0 || l[0] > 24.0 || l[1].abs() > 12.0 { continue; }
+                let name = |k: usize| m.models[k].rsplit('\\').next().unwrap_or("").trim_end_matches(".p3d").trim_start_matches("houseblock_").to_string();
+                by.entry((name(t.model), name(o.model), quarter * 90)).or_default().push(l);
+            }
+        }
+    }
+    for ((a, b, turn), v) in &by {
+        let mut x: Vec<f32> = v.iter().map(|l| l[0]).collect();
+        let mut z: Vec<f32> = v.iter().map(|l| l[1]).collect();
+        println!("{a} {b} {turn} {} {:.2} {:.2}", v.len(), median(&mut x), median(&mut z));
+    }
+}
+
+/// Fences: how near their nearest home they run, and which kinds stand on the side to the road.
+fn fences(maps: &[Map], db: &ModelDb) {
+    for m in maps {
+        let g = squares(m, is_home);
+        // Family of the fence -> (front of the house, side and back, distance from the road, length)
+        let mut by: BTreeMap<String, (usize, usize, Vec<f32>, f32)> = BTreeMap::new();
+        for t in &m.things {
+            let path = &m.models[t.model];
+            if !path.contains("\\walls\\") || path.contains("pole") { continue; }
+            let best = near(&g, t.x, t.z).map(|k| { let h = &m.things[k as usize]; ((h.x - t.x).hypot(h.z - t.z), k) }).min_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((d, k)) = best else { continue };
+            if d > 30.0 { continue; }
+            let h = &m.things[k as usize];
+            let Some((rd, q, _)) = m.road_near([h.x, h.z], 1) else { continue };
+            let (ux, uz) = ((q[0] - h.x) / rd.max(0.1), (q[1] - h.z) / rd.max(0.1));
+            let (hx, hz) = db.get(path).footprint();
+            let len = hx.max(hz) * 2.0;
+            // The way the fence runs, against the way to the road.
+            let (s, c) = t.yaw.to_radians().sin_cos();
+            let run = if hx > hz { [c, -s] } else { [s, c] };
+            let across = (run[0] * ux + run[1] * uz).abs() < 0.5;
+            let front = (t.x - h.x) * ux + (t.z - h.z) * uz;
+            let stem = path.rsplit('\\').next().unwrap_or("").trim_end_matches(".p3d");
+            let family = stem.split('_').take(2).collect::<Vec<_>>().join("_");
+            let e = by.entry(family).or_default();
+            if across && front > 2.0 { e.0 += 1; if let Some(r) = m.road_near([t.x, t.z], 0) { e.2.push(r.0); } } else { e.1 += 1; }
+            e.3 += len;
+        }
+        println!("== {}", m.name);
+        let mut v: Vec<_> = by.into_iter().collect();
+        v.sort_by(|a, b| b.1.3.total_cmp(&a.1.3));
+        for (f, mut e) in v.into_iter().take(45) { println!("{f:<24} front {:>5} else {:>5}  from road {:>5.1}  {:.1} km", e.0, e.1, median(&mut e.2), e.3 / 1000.0); }
+    }
+}
+
+/// How far apart street lamps and poles stand along the roads of towns.
+fn poles(maps: &[Map]) {
+    for m in maps {
+        println!("== {}", m.name);
+        for what in ["lamp_city1", "lamp_city2", "lamp_city3", "power_pole_wood1", "power_pole_wood5", "power_pole_wood6", "power_pole_conc1", "power_pole_conc4"] {
+            let g = squares(m, |p| p.contains(what));
+            let pts: Vec<u32> = g.values().flatten().copied().collect();
+            let mut v: Vec<f32> = pts.iter().filter_map(|k| {
+                let t = &m.things[*k as usize];
+                near(&g, t.x, t.z).filter(|o| o != k).map(|o| { let o = &m.things[o as usize]; (o.x - t.x).hypot(o.z - t.z) }).filter(|d| *d > 1.0).min_by(f32::total_cmp)
+            }).collect();
+            v.sort_by(f32::total_cmp);
+            if v.len() > 10 { println!("{what:<20} n {:>5}  next one {:.0} {:.0} {:.0} m", v.len(), v[v.len() / 10], v[v.len() / 2], v[v.len() * 9 / 10]); }
+        }
+    }
+}
+
+/// How roads meet: how near the end pieces of roads come to the middle of the road they join.
+fn junctions(maps: &[Map]) {
+    for m in maps {
+        println!("== {}", m.name);
+        let mut by: BTreeMap<(String, String), Vec<f32>> = BTreeMap::new();
+        let mut lone = 0;
+        for t in &m.things {
+            let path = &m.models[t.model];
+            if !path.contains("konec") { continue; }
+            let own = path.rsplit('\\').next().unwrap_or("").split('_').next().unwrap_or("").to_string();
+            // The nearest stretch that does not run on from this piece.
+            let (i, j) = key(t.x, t.z);
+            let mut best: Option<(f32, usize)> = None;
+            let (s, c) = t.yaw.to_radians().sin_cos();
+            for k in (-1..=1).flat_map(|a| (-1..=1).map(move |b| (i + a, j + b))).filter_map(|c| m.grid.get(&c)).flatten() {
+                let g = &m.segs[*k as usize];
+                let (dx, dz) = (g.b[0] - g.a[0], g.b[1] - g.a[1]);
+                let len = dx.hypot(dz).max(0.01);
+                // Roads running the same way are the road itself.
+                if ((dx * s + dz * c) / len).abs() > 0.85 { continue; }
+                let u = (((t.x - g.a[0]) * dx + (t.z - g.a[1]) * dz) / (len * len)).clamp(0.0, 1.0);
+                let d = (g.a[0] + dx * u - t.x).hypot(g.a[1] + dz * u - t.z);
+                if best.is_none_or(|b| d < b.0) { best = Some((d, g.family)); }
+            }
+            match best { Some((d, f)) if d < 9.0 => by.entry((m.families[f].clone(), own)).or_default().push(d), _ => lone += 1 }
+        }
+        println!("ends that join no road: {lone}");
+        for ((main, side), v) in &mut by { v.sort_by(f32::total_cmp); if v.len() >= 5 { println!("{main:<14} <- {side:<14} n {:>5}  end from the middle: {:.1} {:.1} {:.1}", v.len(), v[v.len() / 10], v[v.len() / 2], v[v.len() * 9 / 10]); } }
+        let kr: usize = m.things.iter().filter(|t| m.models[t.model].contains("\\kr_")).count();
+        println!("crossroad pieces: {kr}");
+    }
+}
+
+/// Which surface of the mask lies in front of, beside and behind homes, and beside the roads
+/// that run past them.
+fn ground(maps: &[Map], db: &ModelDb, files: &[PathBuf]) -> anyhow::Result<()> {
+    for (m, file) in maps.iter().zip(files) {
+        let w = import::import_wrp(file, None, db, &Job::default())?;
+        let size = w.meta.size_m();
+        let tex = |x: f32, z: f32| w.layers.get(w.mask.sample(x, z, size) as usize).map(|l| surfaces::layer_stem(&l.texture)).unwrap_or_default();
+        let mut by: BTreeMap<(String, &'static str), HashMap<String, usize>> = BTreeMap::new();
+        for t in &m.things {
+            let path = &m.models[t.model];
+            if !is_home(path) { continue; }
+            let kind = if path.contains("houseblock") { "houseblock" } else if path.contains("tenement") { "tenement" } else { "house" };
+            let info = db.get(path);
+            let (hx, hz) = info.footprint();
+            let Some((d, q, _)) = m.road_near([t.x, t.z], 1) else { continue };
+            if d > 40.0 { continue; }
+            let (ux, uz) = ((q[0] - t.x) / d.max(0.1), (q[1] - t.z) / d.max(0.1));
+            let r = hx.max(hz);
+            let mut put = |name: &'static str, x: f32, z: f32| *by.entry((kind.to_string(), name)).or_default().entry(tex(x, z)).or_default() += 1;
+            put("0 road", q[0], q[1]);
+            put("1 road edge", q[0] - ux * 5.0, q[1] - uz * 5.0);
+            put("2 under", t.x, t.z);
+            for s in [-1.0f32, 1.0] { put("3 beside", t.x + uz * s * (r + 3.0), t.z - ux * s * (r + 3.0)); }
+            put("4 behind 4", t.x - ux * (r + 4.0), t.z - uz * (r + 4.0));
+            put("5 behind 12", t.x - ux * (r + 12.0), t.z - uz * (r + 12.0));
+            put("6 behind 25", t.x - ux * (r + 25.0), t.z - uz * (r + 25.0));
+        }
+        println!("== {}", m.name);
+        for ((kind, place), counts) in by {
+            let total: usize = counts.values().sum();
+            let mut v: Vec<(String, usize)> = counts.into_iter().collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1));
+            println!("{kind:<11} {place:<12} {total:>5}  {}", v.iter().take(5).map(|(t, n)| format!("{t} {:.0}%", *n as f32 * 100.0 / total as f32)).collect::<Vec<_>>().join(", "));
+        }
+    }
+    Ok(())
+}
+
+fn main() -> anyhow::Result<()> {
+    let mut args = std::env::args().skip(1);
+    let mode = args.next().unwrap_or_else(|| "kinds".into());
+    let mut maps: Vec<PathBuf> = args.map(PathBuf::from).collect();
+    if maps.is_empty() {
+        maps = vec![r"P:\DZ\worlds\chernarusplus\world\ChernarusPlus.wrp".into(), r"P:\DZ\worlds\enoch\world\enoch.wrp".into()];
+    }
+    let catalog = gen::vanilla_road_catalog(Path::new("P:\\"));
+    let db = ModelDb::new("P:\\");
+    let files = maps;
+    let maps: Vec<Map> = std::thread::scope(|s| {
+        let runs: Vec<_> = files.iter().map(|p| { let c = &catalog; s.spawn(move || Map::read(p, c)) }).collect();
+        runs.into_iter().map(|r| r.join().expect("a map was not read")).collect::<anyhow::Result<Vec<_>>>()
+    })?;
+    match mode.as_str() {
+        "ground" => ground(&maps, &db, &files)?,
+        "kinds" => {
+            for m in &maps {
+                println!("== {} {} objects, {} road stretches, {} places", m.name, m.things.len(), m.segs.len(), m.places.len());
+                let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+                for t in &m.things { *counts.entry(&m.models[t.model]).or_default() += 1; }
+                for (p, n) in counts.iter().filter(|(p, _)| p.contains("structures")) { println!("{n:>6} {p}"); }
+            }
+        }
+        "places" => {
+            for m in &maps {
+                println!("== {}", m.name);
+                for p in &m.places { println!("{} | {} | {} | {:.0} {:.0}", p.name, p.kind, p.text, p.x, p.z); }
+            }
+        }
+        "roads" => {
+            for m in &maps {
+                println!("== {}", m.name);
+                let mut by: BTreeMap<(String, String), f32> = BTreeMap::new();
+                for s in &m.segs {
+                    let mid = [(s.a[0] + s.b[0]) * 0.5, (s.a[1] + s.b[1]) * 0.5];
+                    let near = m.places.iter().filter(|p| keypoints::is_town(&p.kind)).map(|p| ((p.x - mid[0]).hypot(p.z - mid[1]), p)).min_by(|a, b| a.0.total_cmp(&b.0));
+                    let kind = match near { Some((d, p)) if d < if p.kind.contains("Village") { 250.0 } else { 500.0 } => p.kind.clone(), _ => "country".into() };
+                    *by.entry((kind, m.families[s.family].clone())).or_default() += (s.b[0] - s.a[0]).hypot(s.b[1] - s.a[1]);
+                }
+                for ((k, f), l) in by { println!("{k:<14} {f:<24} {:.1} km", l / 1000.0); }
+            }
+        }
+        "front" => {
+            // Per model: which local side faces the nearest road (0 +z, 1 +x, 2 -z, 3 -x), and
+            // the room between that face and the middle of the road.
+            let mut by: BTreeMap<String, (Vec<[f32; 2]>, Vec<f32>, usize)> = BTreeMap::new();
+            for m in &maps {
+                let keep: Vec<bool> = m.models.iter().map(|p| p.contains("structures") && !p.contains("\\roads\\") && !p.contains("\\walls\\") && !p.contains("furniture") && !p.contains("wrecks")).collect();
+                for t in &m.things {
+                    if !keep[t.model] { continue; }
+                    let e = by.entry(m.models[t.model].clone()).or_default();
+                    e.2 += 1;
+                    let info = db.get(&m.models[t.model]);
+                    let (hx, hz) = info.footprint();
+                    let (cx, cz) = ((info.min[0] + info.max[0]) * 0.5, (info.min[2] + info.max[2]) * 0.5);
+                    let (s, c) = t.yaw.to_radians().sin_cos();
+                    let mid = [t.x + cx * c + cz * s, t.z - cx * s + cz * c];
+                    let Some((d, q, _)) = m.road_near(mid, 1) else { continue };
+                    if d > hx.max(hz) + 25.0 { continue; }
+                    let (dx, dz) = (q[0] - mid[0], q[1] - mid[1]);
+                    let local = [dx * c - dz * s, dx * s + dz * c];
+                    e.0.push([local[0] / d.max(0.01), local[1] / d.max(0.01)]);
+                    let side = if local[0].abs() / hx > local[1].abs() / hz { local[0].abs() - hx } else { local[1].abs() - hz };
+                    e.1.push(side);
+                }
+            }
+            println!("{:<78} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>13}", "model", "all", "road", "+z%", "+x%", "-z%", "-x%", "back", "size");
+            for (p, (dirs, backs, all)) in &mut by {
+                if *all < 3 { continue; }
+                let mut n = [0usize; 4];
+                for d in dirs.iter() { n[if d[1].abs() >= d[0].abs() { if d[1] > 0.0 { 0 } else { 2 } } else if d[0] > 0.0 { 1 } else { 3 }] += 1; }
+                let pct = |k: usize| n[k] * 100 / dirs.len().max(1);
+                let (hx, hz) = db.get(p).footprint();
+                println!("{p:<78} {all:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6.1} {:>6.1}x{:<6.1}", dirs.len(), pct(0), pct(1), pct(2), pct(3), median(backs), hx * 2.0, hz * 2.0);
+            }
+        }
+        "attached" => {
+            // What stands at one fixed place of a building: entrances of flats, meters, lamps.
+            for (p, v) in attached(&maps, &db) {
+                for a in v { println!("{p} | {} | {:.0}% | {:.2} {:.2} {:.2} | {:.0}", a.0, a.1 * 100.0, a.2[0], a.2[1], a.2[2], a.3); }
+            }
+        }
+        "around" => around(&maps, &db),
+        "streets" => streets(&maps, &db),
+        "junctions" => junctions(&maps),
+        "facing" => facing(&maps, &db),
+        "rows" => rows(&maps),
+        "fences" => fences(&maps, &db),
+        "poles" => poles(&maps),
+        _ => anyhow::bail!("Unknown mode {mode}"),
+    }
+    Ok(())
+}

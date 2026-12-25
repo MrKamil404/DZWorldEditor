@@ -41,7 +41,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
     w.recompose(None);
-    w.generators.push(GeneratorInstance { id: 5, name: "Biomes".into(), kind: GeneratorKind::Biomes(Box::new(b.clone())), target: dz_core::library::GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new() });
+    w.generators.push(GeneratorInstance { id: 5, name: "Biomes".into(), kind: GeneratorKind::Biomes(Box::new(b.clone())), target: dz_core::library::GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new() });
     let mut g = landform::preset(&preset).ok_or_else(|| anyhow::anyhow!("no preset {preset}"))?;
     g = LandformGen { seed, by_biome: std::env::var("OFF").is_err(), relief_blend_m: number(8, g.relief_blend_m), ..g };
     let job = Job::default();

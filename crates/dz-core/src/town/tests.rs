@@ -1,0 +1,282 @@
+use super::*;
+use crate::edit::{Change, History};
+use crate::footprint::Footprint;
+use crate::library::{GenTarget, GeneratorInstance, GeneratorKind};
+use crate::objects::Obj;
+use crate::world::{RoadRoute, WorldMeta};
+use dayz_road_tool::geometry::filename_model;
+use dayz_road_tool::roads::CatalogPart;
+
+const HOUSE: &str = r"test\house.p3d";
+const ROW: &str = r"test\row.p3d";
+const SHOP: &str = r"test\shop.p3d";
+const FENCE: &str = r"test\fence.p3d";
+const TREE: &str = r"dz\plants\tree\t_betulapendula_2s.p3d";
+
+/// A work drive with box models: a house with its middle off its origin, a terraced house, a
+/// shop, a fence and a tree.
+fn drive() -> (tempfile::TempDir, ModelDb) {
+    let d = tempfile::tempdir().unwrap();
+    for (path, [x0, x1], [z0, z1], h) in [(HOUSE, [-3.0, 7.0], [-4.0, 5.0], 6.0f32), (ROW, [-6.0, 6.0], [-8.0, 8.0], 9.0), (SHOP, [-8.0, 8.0], [-6.0, 6.0], 5.0), (FENCE, [-1.5, 1.5], [-0.1, 0.1], 1.5), (TREE, [-2.0, 2.0], [-2.0, 2.0], 9.0)] {
+        let file = d.path().join(path.replace('\\', "/"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let corners: Vec<[f32; 3]> = (0..8).map(|k| [if k & 1 == 0 { x0 } else { x1 }, if k & 2 == 0 { 0.0 } else { h }, if k & 4 == 0 { z0 } else { z1 }]).collect();
+        std::fs::write(file, crate::model_info::tests::mlod(&[&corners], Some("0"))).unwrap();
+    }
+    let db = ModelDb::new(d.path());
+    (d, db)
+}
+
+/// Road parts by the names and sizes of the game's.
+fn catalog() -> Vec<CatalogPart> {
+    let mut out = Vec::new();
+    for family in ["asf2", "asf3", "mud"] {
+        for part in ["6", "12", "25", "6konec", "10 25", "10 50", "10 75", "10 100", "22 50", "7 100", "15 75", "30 25", "60 10"] {
+            let path = format!("dz\\structures\\roads\\parts\\{family}_{part}.p3d");
+            let model = filename_model(&path).unwrap();
+            let category = if part.contains("konec") { 6 } else if part.contains(' ') { 4 } else { 3 };
+            out.push(CatalogPart { path, family: family.into(), category, index: out.len() as u32, road_type_index: 0, model });
+        }
+    }
+    out
+}
+
+fn land(hills: f32) -> World {
+    let mut w = World::new(WorldMeta::new("Town", 256, 4.0), 40.0);
+    let (cols, cell) = (w.base.cols, w.base.cell);
+    for (k, v) in w.base.data.iter_mut().enumerate() {
+        let (x, z) = ((k % cols) as f32 * cell, (k / cols) as f32 * cell);
+        *v += (x / 90.0).sin() * hills + (z / 110.0).cos() * hills;
+    }
+    w.recompose(None);
+    w
+}
+
+fn settings(size: TownSize) -> TownGen {
+    let b = |model: &str, role| TownBuilding { model: model.into(), role, front: TownFront::South, ..Default::default() };
+    let mut g = TownGen::preset(TownRegion::Chernarus, size);
+    (g.streets.main_road, g.streets.side_road, g.streets.lane_road) = ("asf2".into(), "asf3".into(), "mud".into());
+    g.buildings = vec![b(HOUSE, TownRole::Home), b(ROW, TownRole::Terrace), b(SHOP, TownRole::Shop)];
+    g.plots.fences = vec![TownFence { model: FENCE.into(), weight: 1.0, street: true, gate: String::new() }];
+    g.radius = g.radius.min(300.0);
+    g
+}
+
+fn centre() -> Area {
+    Area::round([512.0, 512.0], 0.0)
+}
+
+fn make(w: &World, db: &ModelDb, g: &TownGen) -> (World, Town) {
+    let mut copy = copy_for(w, 5, &Area { radius: g.radius, ..centre() });
+    let town = build(&mut copy, db, &catalog(), &Area { radius: g.radius, ..centre() }, g, &Job::default()).unwrap();
+    (copy, town)
+}
+
+fn named<'a>(w: &'a World, town: &'a Town, db: &'a ModelDb, model: &'a str) -> Vec<(&'a Obj, Footprint)> {
+    town.objects.iter().filter(|o| w.objects.model_path(o).eq_ignore_ascii_case(model)).map(|o| (o, Footprint::of(o, &db.get(&model.to_ascii_lowercase())))).collect()
+}
+
+/// How far a point is from the nearest street, and the direction to it.
+fn to_street(town: &Town, p: Point) -> (f32, f32) {
+    town.roads.iter().map(|r| { let (d, _, q) = streets::nearest(&r.road.centerline, p); (d, (q[0] - p[0]).atan2(q[1] - p[1])) }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
+}
+
+#[test]
+fn streets_are_built_of_road_parts_and_meet() {
+    let (_d, db) = drive();
+    for size in [TownSize::Village, TownSize::SmallTown, TownSize::City] {
+        let (w, town) = make(&land(5.0), &db, &settings(size));
+        assert!(town.roads.len() > 2, "{size:?}: {} streets", town.roads.len());
+        for (i, r) in town.roads.iter().enumerate() {
+            assert!(!r.road.objects.is_empty() && r.road.objects.iter().all(|o| w.objects.model_path(o).contains(r"\roads\parts\")));
+            if i == 0 {
+                continue;
+            }
+            // Every street but the main one starts at the edge of one laid before it.
+            let gap = town.roads[..i].iter().map(|o| streets::nearest(&o.road.centerline, r.road.centerline[0]).0 - o.width * 0.5).fold(f32::MAX, f32::min);
+            assert!(gap < 0.6, "{size:?} {}: starts {gap} m off the edge of the road", r.name);
+        }
+    }
+}
+
+#[test]
+fn houses_look_at_their_street_and_keep_apart() {
+    let (_d, db) = drive();
+    let (w, town) = make(&land(4.0), &db, &settings(TownSize::Village));
+    let houses = named(&w, &town, &db, HOUSE);
+    assert!(houses.len() > 15, "{} houses", houses.len());
+    assert_eq!(town.homes, houses.len());
+    let mut facing = 0;
+    for (i, (o, f)) in houses.iter().enumerate() {
+        let (d, dir) = to_street(&town, f.centre);
+        // The front of the model is its south side, which looks along yaw + 180.
+        let off = (o.yaw.to_radians() + std::f32::consts::PI - dir).rem_euclid(std::f32::consts::TAU);
+        facing += usize::from(off.min(std::f32::consts::TAU - off) < 25f32.to_radians());
+        assert!(d < 45.0);
+        for (_, other) in &houses[i + 1..] {
+            assert!(f.gap(other) > 0.5, "houses {} m apart", f.gap(other));
+        }
+        for r in &town.roads {
+            for s in r.road.centerline.windows(2) {
+                assert!(f.distance_to(s[0], s[1]) > 2.0, "a house stands on {}", r.name);
+            }
+        }
+    }
+    // A house on a corner may be nearer to the other street.
+    assert!(facing * 10 >= houses.len() * 8, "{facing} of {} look at the road", houses.len());
+}
+
+#[test]
+fn terraced_houses_share_their_walls() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::City);
+    g.turn = 0.0;
+    let (w, town) = make(&land(0.0), &db, &g);
+    let row = named(&w, &town, &db, ROW);
+    assert!(row.len() > 6, "{} terraced houses", row.len());
+    for (i, (_, f)) in row.iter().enumerate() {
+        let near = row.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, (_, o))| (o.centre[0] - f.centre[0]).hypot(o.centre[1] - f.centre[1])).fold(f32::MAX, f32::min);
+        assert!((near - 11.96).abs() < 0.1, "the next house is {near} m on");
+    }
+}
+
+#[test]
+fn fences_leave_the_street_free() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::Village);
+    (g.plots.fenced, g.plots.front_fence) = (1.0, 1.0);
+    let (w, town) = make(&land(0.0), &db, &g);
+    let fences = named(&w, &town, &db, FENCE);
+    assert!(fences.len() > 100, "{} pieces", fences.len());
+    for (_, f) in &fences {
+        assert!(to_street(&town, f.centre).0 > 3.0);
+    }
+    let houses = named(&w, &town, &db, HOUSE);
+    let through = fences.iter().filter(|(_, f)| houses.iter().any(|(_, h)| h.gap(f) < -0.6)).count();
+    assert!(through * 50 < fences.len(), "{through} of {} pieces run into houses", fences.len());
+}
+
+#[test]
+fn a_place_keeps_inside_its_outline_and_off_water_and_buildings() {
+    let (_d, db) = drive();
+    let mut w = land(3.0);
+    let shop = w.objects.intern(SHOP);
+    let old = Obj { x: 560.0, z: 512.0, elevation: 0.0, yaw: 20.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: shop, flags: 0 };
+    w.objects.insert(old);
+    // The west goes under the sea.
+    let (cols, cell) = (w.base.cols, w.base.cell);
+    for (k, v) in w.base.data.iter_mut().enumerate() {
+        if ((k % cols) as f32 * cell) < 430.0 { *v = w.meta.sea_level - 5.0; }
+    }
+    w.recompose(None);
+    let outline = vec![[300.0, 380.0], [760.0, 360.0], [780.0, 660.0], [320.0, 680.0]];
+    let area = Area::of(vec![outline.clone()]).unwrap();
+    let mut g = settings(TownSize::Village);
+    g.streets.link = 0.0;
+    let mut copy = copy_for(&w, 5, &area);
+    let town = build(&mut copy, &db, &catalog(), &area, &g, &Job::default()).unwrap();
+    let houses = named(&copy, &town, &db, HOUSE);
+    assert!(houses.len() > 5);
+    let there = Footprint::of(&old, &db.get(SHOP));
+    for (_, f) in houses {
+        assert!(crate::shapes::point_in_polygon(&outline, f.centre[0], f.centre[1]) && f.centre[0] > 428.0, "{:?}", f.centre);
+        assert!(f.gap(&there) > 0.5);
+    }
+}
+
+#[test]
+fn a_road_through_the_place_is_its_main_street() {
+    let (_d, db) = drive();
+    let mut w = land(0.0);
+    let line: Vec<Point> = (0..=16).map(|k| [100.0 + k as f32 * 50.0, 520.0]).collect();
+    w.routes.push(RoadRoute { name: "Old".into(), family: "asf2".into(), points: vec![line[0], line[16]], centerline: line.clone(), objects: Vec::new(), id: 9, decks: Vec::new(), terrain_route: false, settings: Default::default(), grade: false, grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), profile: Vec::new(), modifier: None, parts: Vec::new(), fitted: Vec::new(), method: Default::default() });
+    let (w, town) = make(&w, &db, &settings(TownSize::Village));
+    assert!(town.roads.iter().all(|r| !r.name.starts_with("Main")), "a second main street was laid");
+    let on_it = named(&w, &town, &db, HOUSE).iter().filter(|(_, f)| (f.centre[1] - 520.0).abs() < 25.0).count();
+    assert!(on_it > 4, "{on_it} houses along the old road");
+}
+
+#[test]
+fn running_again_replaces_the_place_and_undo_brings_back_the_map() {
+    let (_d, db) = drive();
+    let mut w = land(6.0);
+    let tree = w.objects.intern(TREE);
+    for k in 0..4000 {
+        let (x, z) = (300.0 + (k * 37 % 420) as f32, 300.0 + (k * 91 % 431) as f32);
+        w.objects.insert(Obj { x, z, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: tree, flags: 0 });
+    }
+    let g = settings(TownSize::Village);
+    w.generators.push(GeneratorInstance { id: 5, name: "Town".into(), kind: GeneratorKind::Town(Box::new(g.clone())), target: GenTarget::Point([512.0, 512.0]), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new() });
+    let sorted = |w: &World| { let mut v: Vec<(String, [i32; 3])> = w.objects.iter().map(|(_, o)| (w.objects.model_path(o).to_string(), [o.x, o.z, o.elevation].map(|v| (v * 100.0).round() as i32))).collect(); v.sort(); v };
+    let (start, ground) = (sorted(&w), w.height.data.clone());
+    let mut history = History::default();
+    let mut states = vec![start.clone()];
+    for seed in [1, 2] {
+        let (copy, town) = make(&w, &db, &TownGen { seed, ..g.clone() });
+        let models: Vec<String> = copy.objects.models.iter().map(|m| m.path.clone()).collect();
+        let (placed, streets) = (town.objects.len(), town.roads.len());
+        let put = put(&mut w, &db, 5, town, &models);
+        history.push("Town", Change::Group(put.changes));
+        let inst = &w.generators[0];
+        assert_eq!((inst.objects.len(), inst.routes.len(), w.routes.len()), (placed, streets, streets));
+        assert!(w.routes.iter().all(|r| r.modifier.is_some_and(|m| w.modifiers.iter().any(|x| x.id == m))));
+        assert!(!inst.removed.is_empty(), "no tree stood in the way");
+        // Every tree of the map still stands or is kept to come back; the place has birches of its own.
+        let planted: std::collections::HashSet<u32> = inst.objects.iter().copied().collect();
+        let trees = w.objects.iter().filter(|(id, o)| o.model == tree && !planted.contains(id)).count();
+        assert_eq!(trees + inst.removed.len(), 4000);
+        states.push(sorted(&w));
+    }
+    assert_ne!(w.height.data, ground, "the streets level the ground");
+    history.undo(&mut w);
+    assert_eq!(sorted(&w), states[1]);
+    history.undo(&mut w);
+    assert_eq!(sorted(&w), start);
+    assert!(w.routes.is_empty() && w.modifiers.is_empty() && w.generators[0].objects.is_empty());
+    assert_eq!(w.height.data, ground);
+}
+
+#[test]
+fn a_seed_always_gives_the_same_place() {
+    let (_d, db) = drive();
+    let w = land(5.0);
+    let g = settings(TownSize::SmallTown);
+    let places = |g: &TownGen| make(&w, &db, g).1.objects.iter().map(|o| [o.x, o.z, o.yaw].map(f32::to_bits)).collect::<Vec<_>>();
+    let one = places(&g);
+    assert_eq!(one, places(&g));
+    assert_ne!(one, places(&TownGen { seed: 99, ..g.clone() }));
+}
+
+#[test]
+fn settings_of_other_versions_still_read() {
+    assert_eq!(serde_json::from_str::<TownGen>("{}").unwrap(), TownGen::default());
+    let g = TownGen::preset(TownRegion::Livonia, TownSize::City);
+    let mut v = serde_json::to_value(&g).unwrap();
+    assert_eq!(serde_json::from_value::<TownGen>(v.clone()).unwrap(), g);
+    // Kinds a newer version may add fall back to the usual ones instead of failing.
+    v["size"] = "Megacity".into();
+    v["region"] = "Deadfall".into();
+    v["streets"]["layout"] = "Rings".into();
+    v["buildings"][0]["role"] = "Airport".into();
+    v["buildings"][0]["front"] = "Up".into();
+    let back: TownGen = serde_json::from_value(v).unwrap();
+    assert_eq!((back.size, back.region, back.streets.layout), (TownSize::Village, TownRegion::Chernarus, TownLayout::Branching));
+    assert_eq!((back.buildings[0].role, back.buildings[0].front), (TownRole::Home, TownFront::Auto));
+}
+
+#[test]
+fn every_preset_has_what_it_asks_for() {
+    for region in TownRegion::ALL {
+        for size in TownSize::ALL {
+            let g = TownGen::preset(region, size);
+            for role in TownRole::COUNTED {
+                assert!(g.services.count(role) == 0 || g.buildings.iter().any(|b| b.role == role), "{region:?} {size:?}: no {role:?}");
+            }
+            for role in [TownRole::Home, TownRole::Terrace, TownRole::Flats] {
+                let wanted = match role { TownRole::Terrace => g.zones.iter().any(|z| z.terraces > 0.0), TownRole::Flats => g.zones.iter().any(|z| z.flats > 0.0), _ => true };
+                assert!(!wanted || g.buildings.iter().any(|b| b.role == role), "{region:?} {size:?}: no {role:?}");
+            }
+            assert!(g.buildings.iter().all(|b| !b.model.is_empty()) && g.plots.fences.iter().all(|f| !f.model.is_empty()));
+        }
+    }
+}

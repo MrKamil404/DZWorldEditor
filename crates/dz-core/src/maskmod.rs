@@ -481,6 +481,59 @@ impl World {
         self.mask_mods.position(id).and_then(|at| self.mask_mods.modifiers[at].tiles.get(&((x / TILE) as u16, (y / TILE) as u16))).is_some_and(|t| t[(y % TILE) * TILE + x % TILE] != NONE)
     }
 
+    /// The tiles of modifier `id` as they are once what it was painted for has moved by `m`.
+    /// What leaves the map is lost.
+    pub fn mask_moved_tiles(&self, id: u32, m: &crate::world::Motion) -> Option<HashMap<Key, Tile>> {
+        use rayon::prelude::*;
+        let old = &self.mask_mods.modifiers[self.mask_mods.position(id)?].tiles;
+        let (w, h, size) = (self.mask.width, self.mask.height, self.meta.size_m());
+        let (sx, sy) = (w as f32 / size, h as f32 / size);
+        let pixel = |p: [f32; 2]| [p[0] * sx, (size - p[1]) * sy];
+        let place = |x: f32, y: f32| [x / sx, size - y / sy];
+        let mut keys: BTreeSet<Key> = BTreeSet::new();
+        for (kx, ky) in old.keys() {
+            let (x, y, t) = (*kx as f32 * TILE as f32, *ky as f32 * TILE as f32, TILE as f32);
+            let c = [[x, y], [x + t, y], [x, y + t], [x + t, y + t]].map(|c| pixel(m.apply(place(c[0], c[1]))));
+            let span = |a: usize, max: usize| {
+                let (lo, hi) = c.iter().fold((f32::MAX, f32::MIN), |s, p| (s.0.min(p[a]), s.1.max(p[a])));
+                (lo.max(0.0) as usize / TILE, hi.min(max as f32 - 1.0))
+            };
+            let ((x0, x1), (y0, y1)) = (span(0, w), span(1, h));
+            if x1 >= 0.0 && y1 >= 0.0 {
+                keys.extend((y0..=y1 as usize / TILE).flat_map(|y| (x0..=x1 as usize / TILE).map(move |x| (x as u16, y as u16))));
+            }
+        }
+        let back = m.back();
+        Some(keys.into_par_iter().filter_map(|(kx, ky)| {
+            let mut tile = vec![NONE; TILE * TILE];
+            for (k, v) in tile.iter_mut().enumerate() {
+                let (x, y) = (kx as usize * TILE + k % TILE, ky as usize * TILE + k / TILE);
+                if x >= w || y >= h {
+                    continue;
+                }
+                let from = pixel(back.apply(place(x as f32 + 0.5, y as f32 + 0.5)));
+                if from[0] < 0.0 || from[1] < 0.0 {
+                    continue;
+                }
+                let (fx, fy) = (from[0] as usize, from[1] as usize);
+                if let Some(t) = old.get(&((fx / TILE) as u16, (fy / TILE) as u16)) {
+                    *v = t[(fy % TILE) * TILE + fx % TILE];
+                }
+            }
+            tile.iter().any(|v| *v != NONE).then(|| ((kx, ky), Arc::new(tile)))
+        }).collect())
+    }
+
+    /// Copies modifier `id` and puts the copy right over it, so the map looks the same.
+    pub fn mask_copy(&mut self, id: u32, name: String) -> Option<u32> {
+        let m = self.mask_mods.modifiers[self.mask_mods.position(id)?].clone();
+        let copy = self.mask_mods.add(m.kind, name);
+        let made = MaskModifier { enabled: m.enabled, tiles: m.tiles, ..self.mask_mods.modifiers.pop()? };
+        let at = self.mask_mods.position(id)?;
+        self.mask_mods.modifiers.insert(at + 1, made);
+        Some(copy)
+    }
+
     /// Moves mask modifier `id` to `to_index` in the stacking order (0 = bottom, len-1 = top)
     /// and recomposes every affected tile.
     pub fn mask_move(&mut self, id: u32, to_index: usize) -> Option<Rect> {
@@ -812,6 +865,55 @@ mod tests {
     }
     fn at(w: &World, x: usize, y: usize) -> u8 {
         w.mask.data[y * 256 + x]
+    }
+
+    #[test]
+    fn paint_goes_with_what_it_was_painted_for() {
+        use crate::world::Motion;
+        let mut w = world();
+        let id = w.mask_mods.add(MaskKind::Paint, "Yards".into());
+        // An L of 40 by 40 pixels in the middle of the map; a pixel is a metre.
+        let mut t = vec![NONE; TILE * TILE];
+        for y in 10..50 {
+            for x in 60..100 {
+                if x < 70 || y >= 40 { t[y * TILE + x] = 3; }
+            }
+        }
+        w.mask_replace_tiles(id, HashMap::from([((0, 0), Arc::new(t))]));
+        let before = w.mask.data.clone();
+        let count = |w: &World| w.mask.data.iter().filter(|v| **v == 3).count();
+        let all = count(&w);
+        // 100 m to the east and 30 to the south, over the edge of a tile.
+        let there = Motion { pivot: [80.0, 200.0], yaw: 0.0, shift: [100.0, -30.0] };
+        let tiles = w.mask_moved_tiles(id, &there).unwrap();
+        w.mask_replace_tiles(id, tiles);
+        assert_eq!((at(&w, 60, 10), at(&w, 160, 40), at(&w, 199, 79), at(&w, 199, 60)), (1, 3, 3, 1));
+        assert_eq!(count(&w), all);
+        let tiles = w.mask_moved_tiles(id, &there.back()).unwrap();
+        w.mask_replace_tiles(id, tiles);
+        assert_eq!(w.mask.data, before);
+        // A quarter turn about its middle keeps its size; objects turn the same way.
+        let turn = Motion { pivot: [80.0, 226.0], yaw: 90.0, shift: [0.0, 0.0] };
+        let tiles = w.mask_moved_tiles(id, &turn).unwrap();
+        w.mask_replace_tiles(id, tiles);
+        assert!(count(&w).abs_diff(all) < 60, "{} of {all}", count(&w));
+        let to = turn.apply([65.0, 256.0 - 15.0]);
+        assert_eq!(at(&w, to[0] as usize, (256.0 - to[1]) as usize), 3);
+        // Off the map nothing is left of it.
+        assert!(w.mask_moved_tiles(id, &Motion { pivot: [0.0; 2], yaw: 0.0, shift: [900.0, 0.0] }).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_copy_of_a_modifier_lies_over_it() {
+        let mut w = world();
+        let one = w.mask_mods.add(MaskKind::Paint, "One".into());
+        let top = w.mask_mods.add(MaskKind::Strokes, "Top".into());
+        w.mask_replace_tiles(one, HashMap::from([((0, 0), Arc::new(vec![3; TILE * TILE]))]));
+        w.mask_replace_tiles(top, HashMap::from([((0, 0), Arc::new(vec![5; TILE * TILE]))]));
+        let copy = w.mask_copy(one, "Copy".into()).unwrap();
+        assert_eq!(w.mask_mods.modifiers.iter().map(|m| m.id).collect::<Vec<_>>(), vec![one, copy, top]);
+        assert_eq!(w.mask_mods.modifiers[1].tiles, w.mask_mods.modifiers[0].tiles);
+        assert_eq!(at(&w, 5, 5), 5);
     }
 
     #[test]

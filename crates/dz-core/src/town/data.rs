@@ -1,0 +1,250 @@
+//! What the game's own models are and how they stand on Chernarus and Livonia. Models are named
+//! by their file name without the extension.
+use super::{TownBuilding, TownFence, TownFront, TownRegion, TownRole, TownSize};
+
+const HOUSES: &str = r"dz\structures\residential\houses";
+const BLOCKS: &str = r"dz\structures\residential\houseblocks";
+const FLATS: &str = r"dz\structures\residential\tenements";
+const STORES: &str = r"dz\structures\residential\stores";
+const MISC: &str = r"dz\structures\residential\misc";
+const SHEDS: &str = r"dz\structures\residential\sheds";
+const POWER: &str = r"dz\structures\industrial\power";
+const FARMS: &str = r"dz\structures\industrial\farms";
+const WALLS: &str = r"dz\structures\walls";
+const CHURCHES: &str = r"dz\structures\specific\churches";
+const L_POWER: &str = r"dz\structures_bliss\industrial\power";
+const L_WALLS: &str = r"dz\structures_bliss\walls";
+const L_MISC: &str = r"dz\structures_bliss\residential\misc";
+const L_CULTURE: &str = r"dz\structures_bliss\specific\cultural";
+const S_HOUSES: &str = r"dz\structures_sakhal\residential\houses";
+const S_FLATS: &str = r"dz\structures_sakhal\residential\tenements";
+
+/// The models the generator knows by name, with their folders.
+const MODELS: &[(&str, &[&str])] = &[
+    (MISC, &["garbage_bin", "garbage_container", "garbage_container_glass", "garbage_container_paper", "garbage_container_plastic", "garbage_pile1", "garbage_pile3", "garbage_ground_6m", "lamp_city1", "lamp_city2", "misc_advertcolumn", "misc_bench1", "misc_bench2", "misc_bench3", "misc_bench4", "misc_carousel_small", "misc_chickencoop", "misc_doghouse", "misc_fountain", "misc_greenhouse", "misc_haystack", "misc_hutch", "misc_noticeboard1", "misc_noticeboard2", "misc_polytunnel", "misc_postbox1", "misc_sandbox", "misc_seesaw", "misc_sunshade", "misc_table", "misc_toilet_dry", "misc_tree_pavement1", "misc_tree_pavement2", "misc_well", "misc_well_pump_blue", "misc_well_pump_yellow", "misc_woodblock", "misc_woodpile1", "misc_woodreserve", "misc_woodtable_outdoor", "misc_boogieman"]),
+    (L_MISC, &["garbage_bin2", "misc_bench6", "misc_bench7", "misc_gasmetercabinet", "misc_table_large"]),
+    (SHEDS, &["shed_m1", "shed_m2", "shed_m3", "shed_m4", "shed_w1", "shed_w2", "shed_w3", "shed_w4", "shed_w5", "shed_w6"]),
+    (r"dz\structures\industrial\garages", &["garage_small", "garage_row_small", "garage_row_big"]),
+    (r"dz\structures\industrial\tanks", &["tank_small_gas"]),
+    (r"dz\structures\industrial\misc", &["misc_haybale", "misc_pallets1", "misc_timbers1", "misc_through_static"]),
+    (POWER, &["power_pole_wood1", "power_pole_wood1_lamp", "power_pole_conc4", "power_pole_conc4_lamp", "power_transformer_small"]),
+    (L_POWER, &["power_pole_wood5", "power_pole_wood6_h", "power_pole_wood4_lamp"]),
+    (r"dz\structures\residential\bus", &["busstop_village", "busstop_village_sign", "busstop_city", "busstop_city_sign"]),
+    (r"dz\structures_bliss\residential\bus", &["busstop_village2", "busstop_village2_sign"]),
+    (r"dz\structures\signs\traffic", &["sign_main", "sign_priority", "sign_stop", "sign_blindway", "sign_pedcrossing", "sign_bus", "sign_speed50"]),
+    (r"dz\structures\specific\statues", &["statue_general", "monument_war1", "monument_war2", "monument_soldiers"]),
+    (L_CULTURE, &["misc_calvary1", "misc_calvary2", "monument_enoch1"]),
+    (FARMS, &["barn_brick1", "barn_brick2", "barn_wood1", "barn_wood2", "barn_metal_big", "farm_cowsheda", "farm_cowshedb", "farm_cowshedc", "farm_hopper", "farm_strawstack", "farm_watertower_small"]),
+    (r"dz\structures_bliss\industrial\farms", &["farm_manurepile", "farm_hopper2"]),
+    (FLATS, &["tenement_big", "tenement_big_entry", "tenement_small", "tenement_small_entry"]),
+    (r"dz\structures\signs\misc", &["sign_pub_village"]),
+    (r"dz\structures\wrecks\vehicles", &["wreck_sed01_aban1_white", "wreck_sed01_aban1_wine", "wreck_sed01_aban2_black", "wreck_sed02_aban1_red", "wreck_sed02_aban2_grey", "wreck_hb01_aban1_blue", "wreck_hb01_aban2_green", "wreck_hb02_aban1_red", "wreck_hb02_aban2_blue", "wreck_uaz", "wreck_trailer_flat"]),
+    (r"dz\structures_bliss\wrecks\vehicles", &["wreck_tractor"]),
+    (r"dz\plants\tree", &["t_malusdomestica_1s", "t_malusdomestica_2s", "t_malusdomestica_3s", "t_pyruscommunis_2s", "t_pyruscommunis_3s", "t_prunusdomestica_2s", "t_juglansregia_2s", "t_fagussylvatica_2s", "t_fraxinusexcelsior_2s", "t_betulapendula_2s", "t_town_1s", "t_town_1sb", "t_quercusrobur_2s"]),
+    (r"dz\plants\bush", &["b_prunusspinosa_1s", "b_corylusavellana_1f", "b_sambucusnigra_1s", "b_rosacanina_2s"]),
+];
+
+/// The whole path of a model [`MODELS`] knows by its name.
+pub fn path(name: &str) -> &'static str {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static PATHS: OnceLock<HashMap<&'static str, String>> = OnceLock::new();
+    let all = PATHS.get_or_init(|| MODELS.iter().flat_map(|(folder, names)| names.iter().map(move |n| (*n, format!("{folder}\\{n}.p3d")))).collect());
+    all.get(name).map_or("", String::as_str)
+}
+
+/// The whole paths of all models of the tables.
+pub fn all() -> impl Iterator<Item = &'static str> {
+    MODELS.iter().flat_map(|(_, names)| names.iter().map(|n| path(n)))
+}
+
+/// File name without its folder and extension, in lower case.
+pub fn stem(model: &str) -> String {
+    let file = model.rsplit(['\\', '/']).next().unwrap_or(model).to_ascii_lowercase();
+    file.strip_suffix(".p3d").map(str::to_string).unwrap_or(file)
+}
+
+/// How often each side of a model faces the road: north, east, south, west, in percent. Sides
+/// that got under a quarter of them are left out: those are houses beside a second road.
+const FRONTS: &[(&str, [u8; 4])] = &[
+    ("house_1w01", [0, 0, 77, 0]), ("house_1w02", [0, 0, 72, 0]), ("house_1w03", [0, 60, 0, 0]), ("house_1w04", [0, 61, 0, 0]),
+    ("house_1w05", [0, 0, 0, 64]), ("house_1w06", [0, 0, 0, 66]), ("house_1w07", [26, 0, 43, 0]), ("house_1w08", [0, 0, 68, 0]),
+    ("house_1w09", [0, 38, 28, 0]), ("house_1w09_yellow", [31, 43, 0, 0]), ("house_1w10", [67, 0, 0, 0]), ("house_1w11", [55, 0, 0, 0]),
+    ("house_1w12", [0, 0, 0, 73]), ("house_1w13_dam", [50, 25, 0, 0]), ("house_1b01_pub", [0, 0, 0, 69]), ("house_2b01", [0, 0, 0, 54]),
+    ("house_2b02", [0, 0, 52, 0]), ("house_2b03", [0, 33, 32, 27]), ("house_2b04", [0, 0, 52, 0]), ("house_2w01", [0, 0, 71, 0]),
+    ("house_2w02", [0, 0, 49, 39]), ("house_2w03", [0, 0, 78, 0]), ("house_2w04", [0, 0, 73, 0]), ("village_pub", [0, 0, 76, 0]),
+    ("houseblock", [0, 0, 100, 0]), ("houseblock_1f_corner", [0, 50, 45, 0]), ("houseblock_3f_corner1", [0, 0, 16, 83]), ("houseblock_3f_corner2", [0, 0, 18, 81]),
+    ("tenement_big", [65, 0, 0, 0]), ("tenement_small", [74, 0, 0, 0]), ("village_store", [0, 0, 53, 0]), ("city_store", [77, 0, 0, 0]),
+    ("city_stand", [0, 0, 57, 0]), ("village_healthcare", [0, 58, 0, 0]), ("village_healthcare_enoch", [80, 0, 0, 0]), ("city_hospital", [0, 0, 50, 0]),
+    ("village_policestation", [0, 0, 76, 0]), ("city_policestation", [0, 0, 85, 0]), ("city_firestation", [0, 0, 57, 0]), ("office1", [0, 33, 66, 0]),
+    ("office2", [0, 0, 66, 0]), ("city_school", [0, 0, 60, 0]), ("chapel", [0, 77, 0, 0]), ("chapel2", [0, 0, 80, 0]), ("church1", [0, 0, 50, 40]),
+    ("garage_row_small", [47, 0, 0, 0]), ("garage_row_big", [0, 0, 39, 0]), ("garage_small", [0, 0, 73, 0]),
+    // Farm buildings, by the side that opens to the yard.
+    ("barn_brick1", [0, 50, 0, 28]), ("barn_brick2", [0, 50, 0, 0]), ("barn_wood1", [0, 0, 0, 40]), ("barn_wood2", [0, 25, 0, 25]), ("farm_cowsheda", [0, 65, 0, 0]), ("farm_cowshedb", [0, 0, 0, 41]), ("farm_cowshedc", [37, 0, 0, 0]),
+    // By the street.
+    ("busstop_city", [0, 0, 90, 0]), ("busstop_village", [0, 0, 92, 0]), ("busstop_village2", [0, 0, 90, 0]), ("busstop_village_sign", [0, 0, 0, 95]), ("busstop_village2_sign", [0, 0, 0, 84]), ("busstop_city_sign", [0, 0, 0, 52]),
+    ("lamp_city1", [0, 0, 0, 80]), ("lamp_city2", [0, 0, 0, 47]), ("power_pole_wood1", [34, 0, 53, 0]), ("power_pole_wood1_lamp", [73, 0, 0, 0]), ("power_pole_wood4", [0, 45, 0, 47]), ("power_pole_wood5", [0, 45, 0, 47]), ("power_pole_wood6", [0, 49, 0, 42]), ("power_pole_conc4", [0, 57, 0, 0]), ("power_pole_conc4_lamp", [0, 0, 0, 82]),
+    ("misc_postbox1", [0, 0, 0, 86]), ("misc_noticeboard1", [0, 0, 74, 0]), ("misc_noticeboard2", [0, 0, 66, 0]), ("sign", [0, 0, 0, 90]), ("misc_calvary1", [0, 0, 82, 0]), ("misc_calvary2", [0, 0, 85, 0]),
+    // In yards, by the side that faces the house.
+    ("shed_m1", [0, 0, 60, 0]), ("shed_m2", [0, 0, 0, 60]), ("shed_m3", [0, 60, 0, 0]), ("shed_m4", [0, 0, 60, 0]), ("shed_w1", [0, 0, 60, 0]), ("shed_w2", [0, 0, 0, 60]),
+    ("shed_w3", [0, 0, 60, 0]), ("shed_w4", [0, 0, 60, 0]), ("shed_w5", [0, 0, 0, 60]), ("shed_w6", [0, 0, 58, 0]), ("misc_toilet_dry", [0, 0, 56, 0]), ("misc_chickencoop", [0, 0, 47, 0]), ("misc_hutch", [0, 0, 49, 0]),
+    ("misc_greenhouse", [0, 0, 0, 48]), ("misc_polytunnel", [0, 0, 0, 41]), ("tank_small_gas", [0, 0, 0, 46]), ("misc_woodreserve", [0, 42, 0, 0]), ("misc_bench3", [40, 0, 0, 0]), ("misc_bench4", [51, 0, 0, 0]), ("misc_bench2", [47, 0, 0, 0]),
+    ("misc_gasmetercabinet", [90, 0, 0, 0]), ("garbage_bin", [0, 0, 100, 0]), ("misc_doghouse", [0, 0, 60, 0]),
+];
+
+/// The sides a model of the game turns to the road, with their shares.
+pub fn fronts(model: &str) -> Option<[u8; 4]> {
+    let stem = stem(model);
+    // The most telling name wins: `village_healthcare_enoch` before `village_healthcare`.
+    FRONTS.iter().filter(|(n, _)| stem.strip_prefix(n).is_some_and(|rest| rest.is_empty() || rest.starts_with('_') || rest.starts_with(|c: char| c.is_ascii_digit()))).max_by_key(|(n, _)| n.len()).map(|(_, f)| *f)
+}
+
+/// How a terraced house joins its neighbours, seen with its front to the south: metres from
+/// the middle of the model to the wall it shares on the east and on the west, and how far north
+/// of the line of the row its middle stands.
+pub struct Terrace {
+    pub east: f32,
+    pub west: f32,
+    pub north: f32,
+}
+
+pub const TERRACES: &[(&str, [f32; 3])] = &[
+    ("houseblock_1f1", [5.08, 6.92, 0.28]), ("houseblock_1f2", [7.38, 8.60, -0.45]), ("houseblock_1f3", [3.31, 4.69, 0.46]), ("houseblock_1f4", [4.40, 5.63, 0.40]),
+    ("houseblock_2f1", [5.27, 6.67, 0.29]), ("houseblock_2f2", [6.95, 9.03, 1.17]), ("houseblock_2f3", [9.87, 11.41, 0.15]), ("houseblock_2f4", [5.78, 6.99, 0.30]),
+    ("houseblock_2f5", [3.58, 4.89, -2.28]), ("houseblock_2f6", [5.65, 7.11, 0.29]), ("houseblock_2f7", [10.23, 10.94, -1.91]), ("houseblock_2f8", [9.37, 10.56, 0.44]),
+    ("houseblock_3f1", [5.60, 6.40, 0.27]), ("houseblock_3f2", [7.38, 8.58, 0.21]),
+];
+
+pub fn terrace(model: &str) -> Option<Terrace> {
+    let stem = stem(model);
+    TERRACES.iter().find(|(n, _)| *n == stem).map(|(_, [east, west, north])| Terrace { east: *east, west: *west, north: *north })
+}
+
+/// Parts that belong to a building and stand at a fixed place in its own axes: (the building,
+/// the part, x, z, share of buildings that have it). Of the parts of one building one is taken.
+pub const ATTACHED: &[(&str, &str, [f32; 2], f32)] = &[
+    ("tenement_big", "tenement_big_entry", [0.10, 10.64], 0.74),
+    ("tenement_big", "tenement_small_entry", [0.16, 9.16], 0.26),
+    ("tenement_small", "tenement_small_entry", [-0.29, 9.08], 0.52),
+    ("tenement_small", "tenement_big_entry", [-0.29, 10.57], 0.48),
+    ("village_pub", "sign_pub_village", [-5.35, -5.42], 0.5),
+];
+
+/// Road types of the main street, the side streets and the lanes.
+pub fn roads(region: TownRegion, size: TownSize) -> [&'static str; 3] {
+    use TownSize::*;
+    match (region, size) {
+        (TownRegion::Chernarus, City) => ["city", "asf3", "grav"],
+        (TownRegion::Chernarus, SmallTown) => ["city", "asf3", "mud"],
+        (TownRegion::Chernarus, Village) => ["asf3", "asf2", "mud"],
+        (TownRegion::Chernarus, Hamlet) => ["asf3", "grav", "mud"],
+        (TownRegion::Livonia, City | SmallTown) => ["asf1enoch", "asf2enoch", "mudenoch"],
+        (TownRegion::Livonia, Village) => ["asf2enoch", "asf2enoch", "mudenoch"],
+        (TownRegion::Livonia, Hamlet) => ["asf2enoch", "mudenoch", "mudenoch"],
+        (TownRegion::Sakhal, City | SmallTown) => ["asf2sakhal", "asf3sakhal", "gravsakhal"],
+        (TownRegion::Sakhal, Village) => ["asf3sakhal", "asf3sakhal", "gravsakhal"],
+        (TownRegion::Sakhal, Hamlet) => ["asf3sakhal", "gravsakhal", "mudsakhal"],
+    }
+}
+
+/// The power pole and the one with a lamp.
+pub fn poles(region: TownRegion) -> [&'static str; 2] {
+    match region {
+        TownRegion::Livonia => [path("power_pole_wood6_h"), path("power_pole_wood4_lamp")],
+        _ => [path("power_pole_wood1"), path("power_pole_wood1_lamp")],
+    }
+}
+
+/// The buildings of a region with their roles and the parts of the place they stand in.
+pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
+    use TownRole::*;
+    const ALL: [bool; 3] = [true; 3];
+    const IN: [bool; 3] = [true, true, false];
+    const OUT: [bool; 3] = [false, true, true];
+    const MIDDLE: [bool; 3] = [true, false, false];
+    let mut out = Vec::new();
+    let mut add = |folder: &str, names: &[(&str, f32)], role: TownRole, zones: [bool; 3]| {
+        out.extend(names.iter().map(|(n, weight)| TownBuilding { model: format!("{folder}\\{n}.p3d"), role, weight: *weight, zones, front: TownFront::Auto }));
+    };
+    // Weights are how many of each stand on Chernarus, or for Livonia on Livonia.
+    let homes: &[(&str, f32)] = &[("house_1w01", 1.6), ("house_1w02", 1.6), ("house_1w03", 2.2), ("house_1w04", 2.1), ("house_1w05", 0.9), ("house_1w05_yellow", 0.9), ("house_1w06", 1.6), ("house_1w07", 1.4), ("house_1w08", 0.9), ("house_1w08_brown", 0.9), ("house_1w09", 1.0), ("house_1w09_yellow", 1.0), ("house_1w10", 1.1), ("house_1w10_brown", 1.0), ("house_1w11", 2.0)];
+    let big: &[(&str, f32)] = &[("house_1w12", 0.4), ("house_1w12_brown", 0.4), ("house_2b01", 1.4), ("house_2b02", 0.4), ("house_2b03", 0.5), ("house_2b04", 0.7), ("house_2w01", 1.6), ("house_2w02", 1.3), ("house_2w03", 0.4), ("house_2w03_brown", 0.4), ("house_2w04", 0.4), ("house_2w04_yellow", 0.4)];
+    match region {
+        TownRegion::Chernarus => {
+            add(HOUSES, homes, Home, OUT);
+            add(HOUSES, big, Home, IN);
+            add(HOUSES, &[("house_1w09", 0.5), ("house_1w10", 0.5), ("house_1w11", 0.6), ("house_1w03", 0.6)], Home, MIDDLE);
+        }
+        TownRegion::Livonia => {
+            add(HOUSES, homes, Home, OUT);
+            add(HOUSES, big, Home, IN);
+            add(HOUSES, &[("house_1w10", 0.8), ("house_1w11", 1.0), ("house_1w03", 0.8), ("house_1w04", 0.8)], Home, MIDDLE);
+            add(r"dz\structures_bliss\residential\houses", &[("house_1w13_dam", 0.8)], Home, OUT);
+        }
+        TownRegion::Sakhal => {
+            add(S_HOUSES, &[("house_1w01_red", 1.6), ("house_1w02_blue", 1.6), ("house_1w03_yellow", 2.0), ("house_1w04_yellow", 2.0), ("house_1w06_blue", 1.5), ("house_1w07_green", 1.4), ("house_1w08_blue", 1.4), ("house_1w11_blue", 1.8)], Home, ALL);
+            add(S_HOUSES, &[("house_2w01_yellow", 1.5), ("house_2w04_blue", 0.7)], Home, IN);
+        }
+    }
+    if region != TownRegion::Sakhal {
+        add(BLOCKS, &[("houseblock_1f1", 1.5), ("houseblock_1f2", 1.2), ("houseblock_1f3", 1.4), ("houseblock_1f4", 1.0)], Terrace, [false, true, false]);
+        add(BLOCKS, &[("houseblock_2f1", 1.5), ("houseblock_2f2", 1.5), ("houseblock_2f3", 0.9), ("houseblock_2f4", 1.5), ("houseblock_2f5", 1.6), ("houseblock_2f6", 1.4), ("houseblock_2f7", 0.7), ("houseblock_2f8", 1.0), ("houseblock_1f1", 0.4), ("houseblock_1f3", 0.4)], Terrace, MIDDLE);
+        add(BLOCKS, &[("houseblock_3f1", 0.6), ("houseblock_3f2", 0.6)], Terrace, MIDDLE);
+        add(FLATS, &[("tenement_small", 1.6), ("tenement_big", 0.5)], Flats, ALL);
+    } else {
+        add(S_FLATS, &[("tenement_small_brick", 1.0), ("tenement_small_brown", 1.0), ("tenement_small_yellow", 1.0), ("tenement_medium", 0.7)], Flats, ALL);
+    }
+    add(HOUSES, &[("village_pub", 1.0), ("house_1b01_pub", 1.0)], Pub, IN);
+    add(STORES, &[("city_store", 0.4)], Shop, MIDDLE);
+    add(STORES, &[("city_stand_news1", 1.0), ("city_stand_news2", 1.0), ("city_stand_grocery", 1.0), ("city_stand_fastfood", 1.0)], Kiosk, IN);
+    match region {
+        TownRegion::Chernarus => {
+            add(STORES, &[("village_store", 1.0)], Shop, IN);
+            add(CHURCHES, &[("church1_yellow", 1.0), ("church2_1", 0.7), ("church2_2", 0.7), ("church3", 0.6)], Church, IN);
+            add(r"dz\structures\residential\medical", &[("village_healthcare", 1.0)], Clinic, IN);
+            add(r"dz\structures\residential\police", &[("village_policestation", 1.0), ("city_policestation", 0.6)], Police, IN);
+        }
+        TownRegion::Livonia => {
+            add(r"dz\structures_bliss\residential\stores", &[("village_store_enoch", 1.0)], Shop, IN);
+            add(L_CULTURE, &[("church4", 1.0), ("church4_white", 1.0), ("church5", 1.0), ("church5_white", 1.0)], Church, IN);
+            add(r"dz\structures_bliss\residential\medical", &[("village_healthcare_enoch", 1.0)], Clinic, IN);
+            add(r"dz\structures_bliss\residential\police", &[("village_policestation_enoch", 1.0), ("city_policestation_enoch", 0.6)], Police, IN);
+        }
+        TownRegion::Sakhal => {
+            add(r"dz\structures_sakhal\residential\stores", &[("village_store_east", 1.0)], Shop, IN);
+            add(CHURCHES, &[("church2_1", 1.0), ("church2_2", 1.0)], Church, IN);
+            add(r"dz\structures_sakhal\residential\medical", &[("village_healthcare_east", 1.0)], Clinic, IN);
+            add(r"dz\structures_sakhal\residential\police", &[("village_policestation_east", 1.0)], Police, IN);
+        }
+    }
+    add(r"dz\structures\residential\firedep", &[("city_firestation", 1.0)], FireStation, IN);
+    if region == TownRegion::Sakhal {
+        add(r"dz\structures_sakhal\residential\schools", &[("city_school_east", 1.0)], School, IN);
+    } else {
+        add(r"dz\structures\residential\schools", &[("city_school", 1.0)], School, IN);
+    }
+    add(r"dz\structures\residential\offices", &[("office_municipal1", 1.0), ("office_municipal2", 1.0), ("office1", 0.5), ("office2", 0.5)], Office, IN);
+    add(r"dz\structures\industrial\garages", &[("garage_row_small", 1.0), ("garage_row_big", 0.3)], Garage, OUT);
+    add(FARMS, &[("barn_brick1", 0.8), ("barn_brick2", 1.4), ("barn_wood2", 1.2), ("barn_wood1", 0.6), ("farm_cowsheda", 0.8), ("farm_cowshedb", 0.9), ("farm_cowshedc", 0.7)], Farm, OUT);
+    out
+}
+
+/// The fences round plots, by how much of them runs near homes.
+pub fn fences(region: TownRegion) -> Vec<TownFence> {
+    let f = |folder: &str, model: &str, weight: f32, street: bool, gate: &str| TownFence { model: format!("{folder}\\{model}.p3d"), weight, street, gate: if gate.is_empty() { String::new() } else { format!("{WALLS}\\{gate}.p3d") } };
+    let mut out = vec![
+        f(WALLS, "wall_wood2_5", 1.3, true, "wall_gate_wood2"),
+        f(WALLS, "wall_wood1_5", 1.2, true, "wall_gate_wood1"),
+        f(WALLS, "wall_vilvar2_4", 1.4, true, "wall_gate_village"),
+        f(WALLS, "wall_woodvil_4", 0.8, true, "wall_gate_village"),
+        f(WALLS, "wall_wood1d_5", 0.5, false, "wall_gate_wood1"),
+        f(WALLS, "wall_fenr_3", 0.35, true, "wall_gate_fenr"),
+        f(WALLS, "wall_feng_3", 0.35, true, "wall_gate_feng"),
+    ];
+    match region {
+        TownRegion::Chernarus => out.extend([f(WALLS, "wall_vilvar1_6", 0.8, true, "wall_gate_village"), f(WALLS, "wall_fen1_5", 0.7, false, ""), f(WALLS, "wall_cbrk_5", 0.3, false, "")]),
+        TownRegion::Livonia => out.extend([f(L_WALLS, "wall_fen4_4", 0.5, false, ""), f(WALLS, "wall_cbrk_5", 0.4, false, "")]),
+        TownRegion::Sakhal => out.extend([f(WALLS, "wall_tin_5", 0.6, false, ""), f(WALLS, "wall_fen1_5", 0.7, false, "")]),
+    }
+    out
+}
