@@ -16,6 +16,7 @@ import roadsImg from '../../../docs/screenshots/roads.jpg'
 import bridgeImg from '../../../docs/screenshots/bridge.jpg'
 import rowsImg from '../../../docs/screenshots/rows.jpg'
 import generatorsImg from '../../../docs/screenshots/generators.jpg'
+import genTownImg from '../../../docs/screenshots/gen-town.jpg'
 import forestImg from '../../../docs/screenshots/forest.jpg'
 import satelliteImg from '../../../docs/screenshots/satellite.jpg'
 import keypointsImg from '../../../docs/screenshots/keypoints.jpg'
@@ -129,7 +130,7 @@ const tabs: ShowcaseTab[] = [
     key: 'Gen',
     label: 'Generators',
     img: forestImg,
-    caption: 'Rule-based generators for forests, rivers, ponds, coasts, fields, fences, power lines and settlements.',
+    caption: 'Rule-based generators for biomes, forests, rivers, lakes, fields, fences, power lines, and whole villages, towns and cities.',
     statusLeft: 'Content Browser | Drag onto a shape or road',
     statusRight: 'Shareable as .dzwelib',
     color: 'var(--dz-kind-generator)',
@@ -224,9 +225,17 @@ const features: FeatureCard[] = [
     title: 'Procedural Generators',
     category: 'Content Browser',
     color: 'var(--dz-kind-generator)',
-    desc: 'Lay out whole biomes by climate, populate forests, rivers, ponds, coasts, cliffs, fields, road verges, road damage zones, settlements, fences and power lines, or paint forests by hand with the Forest brush. Share presets and prefabs as .dzwelib packages.',
+    desc: 'Lay out whole biomes by climate, populate forests, rivers, ponds, coasts, cliffs, fields, road verges, road damage zones, fences and power lines, or paint forests by hand with the Forest brush. Share presets and prefabs as .dzwelib packages.',
     link: '/generators',
     linkLabel: 'Generators Guide',
+  },
+  {
+    title: 'Villages, Towns & Cities',
+    category: 'Content Browser',
+    color: 'var(--dz-kind-generator)',
+    desc: 'Build a whole hamlet, village, small town or city at once, like those of Chernarus, Livonia or Sakhal: streets of the game\'s road parts, houses facing them, terraces, housing estates, services, fenced yards and your own prefabs.',
+    link: '/generators#villages-towns-and-cities',
+    linkLabel: 'Villages & Towns',
   },
   {
     title: 'Satellite & Water Tools',
@@ -272,6 +281,7 @@ const gallery: GalleryItem[] = [
   { img: bridgeImg, title: 'Bridges & Rivers', desc: 'Stone bridge over a river from a Terrain Builder project' },
   { img: rowsImg, title: 'Rows of Walls & Fences', desc: 'Laid end to end around corners with the copy gizmo' },
   { img: generatorsImg, title: 'Generator Library', desc: 'Built-in generators and presets in the Content Browser' },
+  { img: genTownImg, title: 'Villages & Towns', desc: 'A small town made by the generator, with its square, church and streets' },
   { img: forestImg, title: 'Forest Generator', desc: 'Filling an area with settings live in the Details panel' },
   { img: forestBrushImg, title: 'Forest Brush', desc: 'A forest painted by hand, with an edge of birches' },
   { img: snapImg, title: 'Snap by Faces', desc: 'A wall turned flat against the next one, the side it meets in red' },
