@@ -242,6 +242,9 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   again lays all of them anew, so make such changes last. Layouts: *Along one street*, *Branching
   streets* and *Blocks*. Side streets start at the edge of the street they leave, as on the maps
   of the game, and keep below the **steepest street** you allow.
+  * **Open square in the middle** is paved, with trees in grates, benches, lamps and a monument or a
+    fountain. **Town hall on the square** says how often one of the offices, a town hall if there is
+    one, stands at its far end and looks at the street across it.
   * With **Build along roads that are already there**, a road through the place becomes its main
     street. With **Join a road nearby**, the main street is led on to the nearest road outside.
 * **Middle, round it, edge**: houses stand closer to each other and to the road in the middle.
@@ -273,14 +276,18 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   on the edge.
 * **Car parks and details** is about shops, pubs, offices, clinics, stations and schools. A car park
   lies beside the building with its own way in from the road, painted bays and wrecks in some of
-  them. The size of the building decides how many bays it has, between **Fewest bays** and **Most
+  them. Big shops stand back from the street behind theirs, with a way past the shop to a yard for
+  deliveries; **In front of big shops** says how often. **Kerbs round them** lays kerbs along car
+  parks and petrol stations on paved streets. The size of the building decides how many bays it has, between **Fewest bays** and **Most
   bays**. **Details round them** sets how much stands there: tables and sunshades at pubs, pallets,
   crates and containers behind shops, fire engines before a fire station, police cars and concrete
   blocks at the police, tyres round garages. Town halls and offices have a paved forecourt with
-  benches, lamps and flags, hospitals an ambulance by the entrance, and shops their deliveries at
-  the back.
+  benches, lamps and flags, hospitals an ambulance by the entrance, a way for cars to the back and
+  a garden with benches there, and shops their deliveries at the back.
 * **Petrol stations** (in **Shops, services and farms**) stand on main roads, on a hard surface
-  with two ways in, so a car drives through past the pumps.
+  with two ways in, so a car drives through past the pumps. Some have a garage for repairs.
+* **Allotment gardens** (in the same place) are rows of small fenced gardens on both sides of a
+  path, near the edge: greenhouses, sheds, firewood, tables and fruit trees.
 * **Plots and fences**, **In the yards** and **Along the streets** set the rest: how many plots are
   fenced and with what, sheds, outdoor toilets, greenhouses, fruit trees, firewood, power poles,
   street lamps, bus stops, water pumps and road signs.
@@ -289,6 +296,10 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
     choose the width along the road too. Give terraced houses a large depth for long yards behind
     them, and houses a large width for wide gardens. With a width for terraced houses, neighbours
     share one yard. Where there is less room, plots are smaller.
+  * **Shared courtyards** says how many yards behind terraced houses belong to all neighbours: a
+    path along the back doors, bins, parked cars, garages and a sandbox, without fences.
+  * **Cars at the kerb per 100 m** parks wrecks along the paved streets in the middle, and half as
+    many round it. None stands at a crossing, a gate or a bus stop.
   * Each fence has a **Wicket** and a **Gate for cars**. The wicket stands near the path to the
     door and the gate where the drive is, both only where whole fence pieces fit beside them.
   * Fences keep clear of houses, sheds and wrecks: a piece that would go through one is left out.

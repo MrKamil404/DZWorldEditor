@@ -9,7 +9,8 @@
 //!
 //! Petrol stations look the same all over the game's maps: the building faces the road, the roof
 //! stands lengthways between the two, its middle 15 to 20 m before the building, with three pairs
-//! of pumps 6.9 m apart under it, and the sign stands by the road.
+//! of pumps 6.9 m apart under it, and the sign stands by the road. On maps built by players there
+//! are kerbs round the yard and often a garage for repairs in a corner at its back.
 use super::data::path;
 use super::pavements::{lay_row, Row};
 use super::plots::{Builder, Model, Placed, Room};
@@ -243,12 +244,12 @@ impl Builder<'_> {
         let foot = g.part([0.2, strip - 0.2], [0.0, deep]);
         let runs = self.runs(street, t, g);
         let parks = self.g.car_parks.clone();
-        self.mark_bays(TownRole::Flats, street, &foot, per * plan.rows, per, plan.rows, -g.mirror, &parks, rng);
+        self.mark_bays(TownRole::Flats, street, &foot, &foot, per * plan.rows, per, plan.rows, -g.mirror, &parks, rng);
         // The lane, along the street.
         let x = if plan.rows == 2 { strip * 0.5 } else { BAY + 0.2 + LANE * 0.5 };
         let on_street = |x: f32| t + g.mirror * runs * (x - plan.wide * 0.5);
         let (a, b, mid) = (on_street(0.2), on_street(strip - 0.2), on_street(x));
-        self.lots.push(Lot { street, side, t: [a.min(b), a.max(b)], entry: [mid - LANE * 0.5, mid + LANE * 0.5], foot });
+        self.lots.push(Lot { street, side, t: [a.min(b), a.max(b)], entry: [mid - LANE * 0.5, mid + LANE * 0.5], foot, before: None });
         self.free.push(foot);
         let mut y = deep + 1.0;
         if let (Some((m, face, name)), Some((w, d))) = (garage, row) {
@@ -423,7 +424,9 @@ impl Builder<'_> {
         // The roof stands lengthways between the road and the building.
         let (roof, mid) = shed.as_ref().map_or((0.0, 9.0), |s| { let (x, z) = s.info.footprint(); (x.max(z), x.max(z) + 3.2) });
         let front = (mid + roof + 5.0).max(16.0);
-        let (wide, long) = ((half * 2.0 + 6.0).max(31.0), front + deep * 2.0 + 2.5);
+        // Every other one has a garage for repairs in a corner at the back.
+        let repair = self.model(path("repair_center")).filter(|_| self.g.car_parks.details > 0.0 && rng.gen_bool(0.5));
+        let (wide, long) = ((half * 2.0 + 6.0).max(31.0), (front + deep * 2.0 + 2.5).max(if repair.is_some() { front + 13.5 } else { 0.0 }));
         let there = self.placed.iter().filter(|p| p.role == TownRole::PetrolStation).map(|p| p.foot.centre).collect::<Vec<_>>();
         let spread = self.area.radius;
         let roads = |k: usize| (0..3).any(|z| self.lists.contains_key(&(TownRole::PetrolStation, z, self.road_kind(k)))).then(|| if self.net.streets[k].level == 0 { 0.0 } else { 0.8 + self.road_kind(k) as f32 * 0.4 });
@@ -441,7 +444,7 @@ impl Builder<'_> {
                 self.out.pads.push((self.out.objects.len() - 1, foot.half));
             }
         }
-        let off = rng.gen_range(-3.0..3.0f32);
+        let off = if repair.is_some() { rng.gen_range(3.5..5.0f32) * if rng.gen_bool(0.5) { 1.0 } else { -1.0 } } else { rng.gen_range(-3.0..3.0f32) };
         let (o, f) = self.pose(&m, face, g.at(wide * 0.5 + off, front + deep), g.towards(0.0, -1.0), 0.0);
         self.put_on_level(o, f, &building.model, 0.0);
         let near = self.edge(street, t);
@@ -473,7 +476,18 @@ impl Builder<'_> {
         for s in [-1.0f32, 1.0] {
             let at = t + s * (wide * 0.25 + 1.0);
             let half = g.part(if s * g.mirror * runs > 0.0 { [wide * 0.5, wide] } else { [0.0, wide * 0.5] }, [0.0, long]);
-            self.lots.push(Lot { street, side, t: [t + s * wide * 0.25 - wide * 0.25, t + s * wide * 0.25 + wide * 0.25], entry: [at - 3.6, at + 3.6], foot: half });
+            self.lots.push(Lot { street, side, t: [t + s * wide * 0.25 - wide * 0.25, t + s * wide * 0.25 + wide * 0.25], entry: [at - 3.6, at + 3.6], foot: half, before: None });
+        }
+        let ways = [-1.0f32, 1.0].map(|s| { let at = t + s * (wide * 0.25 + 1.0); [at - 3.6, at + 3.6] });
+        self.lot_kerbs(&foot, street, side, &ways, 0.4);
+        if let Some(m) = repair {
+            let face = self.front_of(&m, TownFront::Auto, rng);
+            let (w, d) = m.half(face);
+            let x = if off > 0.0 { w + 0.8 } else { wide - w - 0.8 };
+            let (o, f) = self.pose(&m, face, g.at(x, (long - d - 0.8).max(front + d - 1.0)), g.towards(0.0, -1.0), 0.0);
+            if !self.site.solids.hit(&f, 0.8) {
+                self.put_on_level(o, f, path("repair_center"), 0.0);
+            }
         }
         self.petrol_things(&g, [wide, front, mid], [off, half, deep], rng);
         self.kept.push(foot);
@@ -491,6 +505,19 @@ impl Builder<'_> {
         for (name, x, share) in [("garbage_bin", half - 0.4, 0.8f32), ("misc_bench2", -half + 1.0, 0.45)] {
             if has(share, rng) {
                 self.set(name, &yard, g.at(c + off + x, front - 0.5), door, 0.0, 0.0, rng);
+            }
+        }
+        if has(0.5, rng) {
+            // A table or two under a sunshade, where drivers rest.
+            let s = if off > 0.0 { 1.0f32 } else { -1.0 };
+            for k in 0..rng.gen_range(1..=2) {
+                let p = g.at(c + off + s * (half + 2.4), front - 0.5 + k as f32 * 3.4);
+                if self.set("misc_woodtable_outdoor", &yard, p, door, rng.gen_range(-6.0..6.0), 0.3, rng) {
+                    if let Some(m) = self.model(path("misc_sunshade")).filter(|_| rng.gen_bool(0.6)) {
+                        let (o, _) = self.pose(&m, 0, p, door, rng.gen_range(0.0..90.0));
+                        self.out.objects.push(o);
+                    }
+                }
             }
         }
         // Beside the building: the gas tank, pallets, bins and tyres.

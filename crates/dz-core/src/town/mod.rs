@@ -26,10 +26,12 @@ use crate::Job;
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
+mod allotments;
 mod blocks;
 mod corners;
 pub mod data;
 mod estates;
+mod market;
 mod pavements;
 mod services;
 mod plots;
@@ -319,13 +321,15 @@ pub struct TownStreets {
     pub grade: bool,
     /// Side of the open square in the middle, in metres; 0 for none.
     pub square: f32,
+    /// How often the town hall stands on it, 0..1. The square gets longer by its depth.
+    pub town_hall: f32,
 }
 
 impl Default for TownStreets {
     fn default() -> Self {
         Self {
             layout: TownLayout::Branching, use_roads: true, link: 250.0, heading: None, main_road: "asf2".into(), side_road: "asf3".into(), lane_road: "mud".into(),
-            block: 85.0, length: 190.0, curves: 0.5, branches: 0.7, lanes: 0.45, dead_ends: 0.6, max_grade: 12.0, grade: true, square: 0.0,
+            block: 85.0, length: 190.0, curves: 0.5, branches: 0.7, lanes: 0.45, dead_ends: 0.6, max_grade: 12.0, grade: true, square: 0.0, town_hall: 0.85,
         }
     }
 }
@@ -372,6 +376,8 @@ pub struct TownServices {
     pub farms: u32,
     /// Places of the kind [`TownRole::Other`].
     pub others: u32,
+    /// Groups of small gardens near the edge.
+    pub allotments: u32,
 }
 
 /// Housing estates: blocks of flats in rows on a lawn, with paths, a car park and a playground.
@@ -520,11 +526,14 @@ pub struct TownYards {
     pub bins: f32,
     pub rubbish: f32,
     pub wrecks: f32,
+    /// Share of the yards behind terraced houses that are courtyards for everyone: bins, cars, a
+    /// sandbox and garages in place of sheds and gardens.
+    pub courts: f32,
 }
 
 impl Default for TownYards {
     fn default() -> Self {
-        Self { sheds: 0.75, toilets: 0.3, animals: 0.4, gardens: 0.35, trees: 0.7, bushes: 0.45, wood: 0.5, seats: 0.45, tanks: 0.2, bins: 0.5, rubbish: 0.12, wrecks: 0.12 }
+        Self { sheds: 0.75, toilets: 0.3, animals: 0.4, gardens: 0.35, trees: 0.7, bushes: 0.45, wood: 0.5, seats: 0.45, tanks: 0.2, bins: 0.5, rubbish: 0.12, wrecks: 0.12, courts: 0.45 }
     }
 }
 
@@ -538,6 +547,10 @@ pub struct TownCarParks {
     pub bays: [u32; 2],
     /// Share of the bays a wreck stands in.
     pub cars: f32,
+    /// Share of the big shops that stand back from the street behind their car park.
+    pub in_front: f32,
+    /// Kerbs round car parks and petrol stations on paved streets.
+    pub kerbs: bool,
     /// How much stands round these buildings, 0..1: tables at pubs, pallets behind shops, fire
     /// engines, sandbags.
     pub details: f32,
@@ -548,7 +561,7 @@ pub struct TownCarParks {
 
 impl Default for TownCarParks {
     fn default() -> Self {
-        Self { share: 0.7, bays: [3, 12], cars: 0.28, details: 0.8, surface: String::new() }
+        Self { share: 0.7, bays: [3, 12], cars: 0.28, in_front: 0.7, kerbs: true, details: 0.8, surface: String::new() }
     }
 }
 
@@ -608,6 +621,9 @@ pub struct TownStreetSide {
     pub wires: bool,
     /// Share of street fronts with benches, bins, post boxes and notice boards.
     pub benches: f32,
+    /// Cars parked at the kerb on every 100 m of the paved streets in the middle. Round it there
+    /// are half as many.
+    pub parked: f32,
     pub signs: bool,
 }
 
@@ -616,7 +632,7 @@ impl Default for TownStreetSide {
         Self {
             pole_spacing: 30.0, pole: data::path("power_pole_wood1").into(), pole_lamp: data::path("power_pole_wood1_lamp").into(), lamp_spacing: 0.0, lamp: data::path("lamp_city1").into(),
             pavements: [true, false, false], road_pavements: [TownPavement::Auto, TownPavement::Auto, TownPavement::None], pavement_gap: 0.0, pavement: data::pavements(TownRegion::Chernarus)[0].clone(), pavement_narrow: data::pavements(TownRegion::Chernarus)[1].clone(), wires: true,
-            bus_stops: 1, pumps: 1, tree_spacing: 0.0, benches: 0.4, signs: true,
+            bus_stops: 1, pumps: 1, tree_spacing: 0.0, benches: 0.4, parked: 0.0, signs: true,
         }
     }
 }
@@ -732,18 +748,18 @@ impl TownGen {
                 g.radius = 330.0;
                 g.streets = TownStreets { block: 95.0, length: 260.0, curves: 0.35, branches: 0.85, lanes: 0.3, dead_ends: 0.4, square: 34.0, ..g.streets };
                 g.zones = [zone([1.0, 4.0], [2.0, 12.0], 0.03, 0.6, 0.0), zone([2.0, 7.0], [5.0, 26.0], 0.06, 0.0, 0.0), zone([3.0, 10.0], [8.0, 38.0], 0.12, 0.0, 0.0)];
-                g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, garages: 2, petrol_stations: 1, farms: 1, ..Default::default() };
+                g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, garages: 2, petrol_stations: 1, farms: 1, allotments: 1, ..Default::default() };
                 g.estates = TownEstates { count: 1, blocks: [2, 4], ..g.estates };
-                g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true, true, false], bus_stops: 2, pumps: 2, tree_spacing: 16.0, benches: 0.6, ..g.street_side };
+                g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true, true, false], bus_stops: 2, pumps: 2, tree_spacing: 16.0, benches: 0.6, parked: 1.0, ..g.street_side };
             }
             TownSize::City => {
                 g.radius = 480.0;
                 g.car_parks = TownCarParks { share: 0.85, bays: [4, 18], ..g.car_parks };
                 g.streets = TownStreets { layout: TownLayout::Grid, block: 105.0, length: 700.0, curves: 0.15, branches: 0.95, lanes: 0.1, dead_ends: 0.2, square: 48.0, ..g.streets };
                 g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.02, 0.95, 0.0), zone([2.0, 7.0], [4.0, 22.0], 0.05, 0.35, 0.0), zone([3.0, 9.0], [6.0, 32.0], 0.1, 0.0, 0.0)];
-                g.services = TownServices { others: 0, shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 2, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0 };
+                g.services = TownServices { others: 0, shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 2, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0, allotments: 2 };
                 g.estates = TownEstates { count: match region { TownRegion::Sakhal => 6, TownRegion::ChernarusSakhal => 5, _ => 4 }, blocks: [4, 9], ..g.estates };
-                g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true; 3], bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, ..g.street_side };
+                g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true; 3], bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, parked: 1.8, ..g.street_side };
                 g.zones[0].closed = 0.3;
                 (g.middle, g.outer) = (0.38, 0.78);
                 g.turn = 1.0;
@@ -846,7 +862,7 @@ impl TownGen {
 
     /// How many buildings and places are placed by number.
     pub fn counted(&self) -> u32 {
-        TownRole::COUNTED.iter().map(|r| self.services.count(*r)).sum::<u32>() + self.groups.iter().map(|g| g.count).sum::<u32>()
+        TownRole::COUNTED.iter().map(|r| self.services.count(*r)).sum::<u32>() + self.services.allotments + self.groups.iter().map(|g| g.count).sum::<u32>()
     }
 
     pub fn remove_prefab(&mut self, id: u64) {

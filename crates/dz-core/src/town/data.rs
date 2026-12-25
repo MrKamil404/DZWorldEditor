@@ -22,9 +22,14 @@ const S_FLATS: &str = r"dz\structures_sakhal\residential\tenements";
 
 /// The models the generator knows by name, with their folders.
 const MODELS: &[(&str, &[&str])] = &[
-    (MISC, &["garbage_bin", "garbage_container", "garbage_container_glass", "garbage_container_paper", "garbage_container_plastic", "garbage_pile1", "garbage_pile3", "garbage_ground_6m", "lamp_city1", "lamp_city2", "misc_advertcolumn", "misc_bench1", "misc_bench2", "misc_bench3", "misc_bench4", "misc_carousel_small", "misc_chickencoop", "misc_doghouse", "misc_fountain", "misc_greenhouse", "misc_haystack", "misc_hutch", "misc_noticeboard1", "misc_noticeboard2", "misc_polytunnel", "misc_postbox1", "misc_sandbox", "misc_seesaw", "misc_sunshade", "misc_table", "misc_toilet_dry", "misc_tree_pavement1", "misc_tree_pavement2", "misc_well", "misc_well_pump_blue", "misc_well_pump_yellow", "misc_woodblock", "misc_woodpile1", "misc_woodreserve", "misc_woodtable_outdoor", "misc_boogieman", "misc_boxwooden", "misc_football_line", "misc_football_gate"]),
-    (L_MISC, &["misc_woodencrate", "garbage_bin2", "garbage_container2_closed", "garbage_container2_open", "misc_bench6", "misc_bench7", "misc_gasmetercabinet", "misc_table_large"]),
+    (MISC, &["garbage_bin", "garbage_container", "garbage_container_glass", "garbage_container_paper", "garbage_container_plastic", "garbage_pile1", "garbage_pile3", "garbage_ground_6m", "lamp_city1", "lamp_city2", "misc_advertcolumn", "misc_bench1", "misc_bench2", "misc_bench3", "misc_bench4", "misc_carousel_small", "misc_chickencoop", "misc_doghouse", "misc_fountain", "misc_greenhouse", "misc_haystack", "misc_hutch", "misc_noticeboard1", "misc_noticeboard2", "misc_polytunnel", "misc_postbox1", "misc_sandbox", "misc_seesaw", "misc_sunshade", "misc_table", "misc_toilet_dry", "misc_tree_pavement1", "misc_tree_pavement2", "misc_well", "misc_well_pump_blue", "misc_well_pump_yellow", "misc_woodblock", "misc_woodpile1", "misc_woodreserve", "misc_woodtable_outdoor", "misc_boogieman", "misc_boxwooden", "misc_football_line", "misc_football_gate", "misc_tree_protector", "misc_stadiumbenches"]),
+    (L_MISC, &["misc_woodencrate", "garbage_bin2", "garbage_container2_closed", "garbage_container2_open", "misc_bench6", "misc_bench7", "misc_gasmetercabinet", "misc_table_large", "lamp_decorative"]),
     (SHEDS, &["shed_m1", "shed_m2", "shed_m3", "shed_m4", "shed_w1", "shed_w2", "shed_w3", "shed_w4", "shed_w5", "shed_w6"]),
+    (r"dz\structures\industrial\containers", &["container_1a", "container_1b", "container_1c", "container_1d", "container_1bo"]),
+    (r"dz\structures\industrial\houses", &["repair_center"]),
+    (r"dz\structures\residential\medical", &["medical_tent_big"]),
+    (r"dz\structures\roads\sidewalks", &["sidewalk3_border"]),
+    (r"dz\structures\roads\panels", &["path_panels_damaged"]),
     (r"dz\structures\industrial\garages", &["garage_small", "garage_row_small", "garage_row_big"]),
     (r"dz\structures\industrial\tanks", &["tank_small_gas", "tank_small_rusty"]),
     (r"dz\structures\industrial\misc", &["misc_haybale", "misc_pallets1", "misc_timbers1", "misc_through_static", "misc_pallet", "misc_pallets3"]),
@@ -47,7 +52,7 @@ const MODELS: &[(&str, &[&str])] = &[
     (WALLS, &["wall_garbcont"]),
     (r"dz\structures\specific\fuelstation", &["fuelstation_build", "fuelstation_shed", "fuelstation_feed", "fuelstation_sign"]),
     (r"dz\structures_bliss\specific\fuelstation", &["fuelstation_build_enoch", "fuelstation_shed_enoch", "fuelstation_feed_enoch", "fuelstation_sign_enoch"]),
-    (r"dz\structures\wrecks\vehicles", &["wreck_sed01_aban1_white", "wreck_sed01_aban1_wine", "wreck_sed01_aban2_black", "wreck_sed02_aban1_red", "wreck_sed02_aban2_grey", "wreck_hb01_aban1_blue", "wreck_hb01_aban2_green", "wreck_hb02_aban1_red", "wreck_hb02_aban2_blue", "wreck_uaz", "wreck_trailer_flat", "wreck_sed02_aban1_yellow", "wreck_hb01_aban2_white", "wreck_hb02_aban1_black", "wreck_volha_blue", "wreck_lada_red", "wreck_s1023_beige", "wreck_s1023_medic", "wreck_volha_police", "wreck_sed01_aban1_police", "wreck_sed01_aban2_police", "wreck_hb01_aban1_police", "wreck_truck01_aban1_firetruck", "wreck_truck01_aban2_firetruck", "wreck_decal_small1"]),
+    (r"dz\structures\wrecks\vehicles", &["wreck_sed01_aban1_white", "wreck_sed01_aban1_wine", "wreck_sed01_aban2_black", "wreck_sed02_aban1_red", "wreck_sed02_aban2_grey", "wreck_hb01_aban1_blue", "wreck_hb01_aban2_green", "wreck_hb02_aban1_red", "wreck_hb02_aban2_blue", "wreck_uaz", "wreck_trailer_flat", "wreck_sed02_aban1_yellow", "wreck_hb01_aban2_white", "wreck_hb02_aban1_black", "wreck_volha_blue", "wreck_lada_red", "wreck_s1023_beige", "wreck_s1023_medic", "wreck_volha_police", "wreck_sed01_aban1_police", "wreck_sed01_aban2_police", "wreck_hb01_aban1_police", "wreck_truck01_aban1_firetruck", "wreck_truck01_aban2_firetruck", "wreck_truck01_aban1_blue", "wreck_truck01_aban2_orange", "wreck_truck01_aban1_green", "wreck_decal_small1"]),
     (r"dz\structures_bliss\wrecks\vehicles", &["wreck_tractor"]),
     (r"dz\plants\tree", &["t_malusdomestica_1s", "t_malusdomestica_2s", "t_malusdomestica_3s", "t_pyruscommunis_2s", "t_pyruscommunis_3s", "t_prunusdomestica_2s", "t_juglansregia_2s", "t_fagussylvatica_2s", "t_fraxinusexcelsior_2s", "t_betulapendula_2s", "t_town_1s", "t_town_1sb", "t_quercusrobur_2s"]),
     (r"dz\plants_bliss\tree", &["t_malusdomestica_2s_summer", "t_fagussylvatica_2s_summer", "t_juglansregia_2s_summer"]),
@@ -100,7 +105,7 @@ const FRONTS: &[(&str, [u8; 4])] = &[
     ("shed_m1", [0, 0, 60, 0]), ("shed_m2", [0, 0, 0, 60]), ("shed_m3", [0, 60, 0, 0]), ("shed_m4", [0, 0, 60, 0]), ("shed_w1", [0, 0, 60, 0]), ("shed_w2", [0, 0, 0, 60]),
     ("shed_w3", [0, 0, 60, 0]), ("shed_w4", [0, 0, 60, 0]), ("shed_w5", [0, 0, 0, 60]), ("shed_w6", [0, 0, 58, 0]), ("misc_toilet_dry", [0, 0, 56, 0]), ("misc_chickencoop", [0, 0, 47, 0]), ("misc_hutch", [0, 0, 49, 0]),
     ("misc_greenhouse", [0, 0, 0, 48]), ("misc_polytunnel", [0, 0, 0, 41]), ("tank_small_gas", [0, 0, 0, 46]), ("misc_woodreserve", [0, 42, 0, 0]), ("misc_bench3", [40, 0, 0, 0]), ("misc_bench4", [51, 0, 0, 0]), ("misc_bench2", [47, 0, 0, 0]),
-    ("misc_gasmetercabinet", [90, 0, 0, 0]), ("garbage_bin", [0, 0, 100, 0]), ("misc_doghouse", [0, 0, 60, 0]),
+    ("misc_gasmetercabinet", [90, 0, 0, 0]), ("garbage_bin", [0, 0, 100, 0]), ("misc_stadiumbenches", [0, 0, 90, 0]), ("misc_doghouse", [0, 0, 60, 0]),
 ];
 
 /// The sides a model of the game turns to the road, with their shares.
@@ -262,6 +267,11 @@ pub fn monuments(region: TownRegion) -> &'static [&'static str] {
         TownRegion::Sakhal => &["monument_workcamp", "statue_general", "misc_fountain_frozen", "monument_war2"],
         TownRegion::ChernarusSakhal => &["monument_war1", "statue_general", "misc_fountain", "monument_war2", "monument_workcamp"],
     }
+}
+
+/// The lamp of squares, where the map has one of its own for them.
+pub fn square_lamp(region: TownRegion) -> Option<&'static str> {
+    (region == TownRegion::Livonia).then(|| path("lamp_decorative"))
 }
 
 /// The power pole and the one with a lamp.

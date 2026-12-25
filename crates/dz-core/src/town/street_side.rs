@@ -5,6 +5,7 @@ use super::streets::{along, nearest};
 use super::TownRole;
 use crate::footprint::{Footprint, Point};
 use rand::rngs::StdRng;
+use rand::seq::SliceRandom;
 use rand::Rng;
 use std::f32::consts::PI;
 
@@ -121,6 +122,7 @@ impl Builder<'_> {
             self.lamps(i, &want, rng);
         }
         self.street_trees(&want, rng);
+        self.kerb_cars(want.parked, rng);
         self.post_boxes(&want, rng);
         if want.signs {
             self.signs(rng);
@@ -235,10 +237,55 @@ impl Builder<'_> {
                     let (c, _) = self.at(i, side, t, self.edge(i, t) + 1.4);
                     // Gardens have trees of their own.
                     let garden = |c: Point| self.plots.iter().any(|p| matches!(self.placed[p.placed].role, TownRole::Home | TownRole::Farm) && crate::shapes::point_in_polygon(&p.outline, c[0], c[1]));
-                    if self.area.contains(c) && self.zone_at(c) == 0 && !garden(c) {
+                    // The square has rows of its own.
+                    let square = self.square.is_some_and(|q| q.grown(4.0).contains(c));
+                    if self.area.contains(c) && self.zone_at(c) == 0 && !garden(c) && !square {
                         self.pavement_tree(c, 0.6, rng);
                     }
                     t += want.tree_spacing;
+                }
+            }
+        }
+    }
+
+    /// Cars left at the kerb, one to three behind one another. On maps built by players their
+    /// middle is 0.6 to 1 m inside the edge of the road, and 13 to 20 stand on a kilometre.
+    fn kerb_cars(&mut self, parked: f32, rng: &mut StdRng) {
+        if parked < 0.05 {
+            return;
+        }
+        let Some(m) = self.model(path(super::services::CARS[0])) else { return };
+        let long = { let (x, z) = m.info.footprint(); x.max(z) * 2.0 };
+        for i in 0..self.net.streets.len() {
+            // Two cars and one that drives have to fit beside one another.
+            if self.road_kind(i) == 2 || self.net.streets[i].half < 3.0 {
+                continue;
+            }
+            let half = self.net.streets[i].half;
+            // Nobody parks on a junction.
+            let junctions: Vec<f32> = self.corners.iter().flat_map(|c| c.arms()).filter(|a| a.0 == i).map(|a| a.2).collect();
+            for side in [1.0f32, -1.0] {
+                // Metres of kerb to a group of two, on average.
+                let every = 2.0 * 200.0 / parked;
+                let mut t = rng.gen_range(0.0..every);
+                while t < self.lengths[i] - 8.0 {
+                    let p = along(&self.net.streets[i].points, t).0;
+                    let share = [1.0f32, 0.5, 0.0][self.zone_at(p)];
+                    if self.area.contains(p) && rng.gen::<f32>() < share {
+                        for _ in 0..rng.gen_range(1..=3) {
+                            let (centre, out) = self.at(i, side, t, half - rng.gen_range(0.95..1.15));
+                            let ahead = (-out[1] * side).atan2(out[0] * side);
+                            // Mostly the way one drives on this side.
+                            let nose = ahead + if (side > 0.0) == rng.gen_bool(0.85) { 0.0 } else { PI };
+                            let spot = Footprint::new(centre, ahead.to_degrees(), [0.95, long * 0.5]);
+                            let clear = t > 9.0 && t < self.lengths[i] - 9.0 && junctions.iter().all(|j| (j - t).abs() > 13.0) && !self.free.hit(&spot, 0.2) && !self.kept.iter().any(|k| k.gap(&spot) < 1.0);
+                            if clear && self.off_roads_of(&spot, 0.5, |k| k != i) {
+                                self.car_on_road(super::services::CARS.choose(rng).unwrap(), centre, nose, rng.gen_range(-2.5..2.5));
+                            }
+                            t += long + rng.gen_range(0.8..2.4);
+                        }
+                    }
+                    t += every * rng.gen_range(0.4..1.6);
                 }
             }
         }

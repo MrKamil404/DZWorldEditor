@@ -5,11 +5,14 @@
 //! - a town hall has a paved forecourt with flags, benches along the way to the door, trees in
 //!   grates and a notice board, and no fence;
 //! - a hospital has benches at the door, an ambulance at a way in of its own and its bins at the
-//!   back;
+//!   back; behind a big one lies a yard with a drive along the wall, where its cars stand, and
+//!   beyond that a green with a path between benches;
 //! - a fire station has a clear apron before its doors, a training yard and tyres at the back;
 //! - a police station has a flag, visitors in front and its cars in a yard behind it;
-//! - a school has a pitch or a playground behind it, and old trees round it;
-//! - a shop has its bins and what was delivered at the back;
+//! - a school has a pitch with stands or a playground behind it, pavement all round its walls,
+//!   and old trees round its ground;
+//! - a shop has its bins and what was delivered at the back; behind a big one is a fenced yard
+//!   with containers, stacks of pallets and a lorry;
 //! - a pub has a garden with tables under sunshades.
 use super::data::path;
 use super::estates::Ground;
@@ -25,10 +28,17 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 const POLICE_CARS: [&str; 3] = ["wreck_sed01_aban1_police", "wreck_sed01_aban2_police", "wreck_hb01_aban1_police"];
 
+/// From how many square metres on a clinic is a hospital, and a shop a supermarket.
+const HOSPITAL: f32 = 600.0;
+const MARKET: f32 = 250.0;
+
 /// How far behind a building of a kind its ground reaches where there is room.
-pub(super) fn ground_behind(role: TownRole) -> f32 {
+/// `area` is how many square metres the building stands on.
+pub(super) fn ground_behind(role: TownRole, area: f32) -> f32 {
     match role {
         TownRole::School => 30.0,
+        TownRole::Clinic if area > HOSPITAL => 30.0,
+        TownRole::Shop if area > MARKET => 14.0,
         TownRole::FireStation | TownRole::Police => 16.0,
         TownRole::Clinic | TownRole::Pub => 13.0,
         TownRole::Shop | TownRole::Office => 10.0,
@@ -46,11 +56,18 @@ impl Builder<'_> {
         // From the plot's border by the road to the building.
         let before = -hy - yard.y[0];
         let side = if rng.gen_bool(0.5) { 1.0f32 } else { -1.0 };
+        let area = 4.0 * hx * hy;
         let paved = matches!(role, TownRole::Office | TownRole::Clinic | TownRole::Police | TownRole::FireStation | TownRole::Shop);
         if paved && before > 0.5 && much > 0.0 {
             let x = [yard.x[0].max(-hx - 2.0), yard.x[1].min(hx + 2.0)];
             let at = |x: f32, y: f32| yard.at(x, y);
             self.plazas.push(vec![at(x[0], yard.y[0]), at(x[1], yard.y[0]), at(x[1], -hy + 0.5), at(x[0], -hy + 0.5)]);
+        }
+        if role == TownRole::School && much > 0.0 {
+            // A broad way to the door, and pavement all round the walls.
+            for (x, y) in [([-2.2, 2.2], [yard.y[0], -hy]), ([-hx - 2.4, hx + 2.4], [-hy - 2.4, hy + 2.4])] {
+                self.pave(yard, x, y);
+            }
         }
         match role {
             TownRole::Office => {
@@ -106,6 +123,9 @@ impl Builder<'_> {
                     self.set("misc_noticeboard1", yard, yard.at(-side * 4.4, yard.y[0] + 0.8), road, 0.0, 0.15, rng);
                 }
                 self.yard_lamps(yard, &[[side * hx * 0.8, -hy - 1.6]], rng);
+                if area > HOSPITAL && much > 0.0 {
+                    self.hospital_yard(yard, much, rng);
+                }
                 self.bins_at_the_back(yard, -side, 0.9 * much, rng);
                 if has(0.5, rng) {
                     self.by_wall("tank_small_gas", yard, &[2], 1.0, 0.3, rng);
@@ -169,8 +189,14 @@ impl Builder<'_> {
                             self.set("misc_football_gate", yard, g.at(x, deep * 0.5), g.towards(look, 0.0), 0.0, 0.3, rng);
                         }
                         self.free.push(g.part([1.0, 1.0 + long], [(deep * 0.5 - 7.0).max(0.0), (deep * 0.5 + 7.0).min(deep)]));
+                        // Stands along one side of it, or else benches.
+                        let y = deep * 0.5 - 8.8;
+                        let stands = if y > -0.5 && long > 26.0 && has(0.75, rng) { rng.gen_range(2..=4) } else { 0 };
+                        for k in 0..stands {
+                            self.set("misc_stadiumbenches", yard, g.at(long * 0.5 + (k as f32 - (stands - 1) as f32 * 0.5) * 4.1, y), g.towards(0.0, 1.0), 0.0, 0.0, rng);
+                        }
                         for x in [long * 0.35, long * 0.65] {
-                            if has(0.7, rng) {
+                            if stands == 0 && has(0.7, rng) {
                                 self.set(seat, yard, g.at(x, (deep * 0.5 - 8.0).max(-1.0)), g.towards(0.0, 1.0), 0.0, 0.1, rng);
                             }
                         }
@@ -203,6 +229,9 @@ impl Builder<'_> {
                 if has(0.6, rng) {
                     self.set(seat, yard, yard.at(side * (hx - 1.2).max(1.8), -hy - 0.6), road, 0.0, 0.05, rng);
                 }
+                if area > MARKET && much > 0.0 {
+                    self.goods_yard(yard, side, much, rng);
+                }
                 self.bins_at_the_back(yard, side, 0.75 * much, rng);
             }
             TownRole::Pub => {
@@ -228,6 +257,118 @@ impl Builder<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Paves a part of a yard, from where to where to its right and towards its back.
+    fn pave(&mut self, yard: &Yard, x: [f32; 2], y: [f32; 2]) {
+        let x = [x[0].max(yard.x[0]), x[1].min(yard.x[1])];
+        let y = [y[0].max(yard.y[0]), y[1].min(yard.y[1])];
+        if x[1] - x[0] > 0.8 && y[1] - y[0] > 0.8 {
+            self.plazas.push(vec![yard.at(x[0], y[0]), yard.at(x[1], y[0]), yard.at(x[1], y[1]), yard.at(x[0], y[1])]);
+        }
+    }
+
+    /// The yard of a hospital: a drive from the street along its back wall with its cars, and a
+    /// green beyond it with a path between two rows of benches.
+    fn hospital_yard(&mut self, yard: &Yard, much: f32, rng: &mut StdRng) {
+        const DRIVE: f32 = 8.0;
+        let [hx, hy] = yard.house;
+        let deep = yard.y[1] - hy;
+        if deep < 14.0 {
+            return;
+        }
+        let has = |share: f32, rng: &mut StdRng| rng.gen::<f32>() < share * much;
+        let away = yard.away();
+        let gate = yard.gate();
+        let s = gate.map_or(1.0, f32::signum);
+        self.pave(yard, [-hx, hx], [hy, hy + DRIVE]);
+        if let Some(x) = gate {
+            self.pave(yard, [x - 2.3, x + 2.3], [yard.y[0], hy + DRIVE]);
+            self.pave(yard, [x.min(s * hx), x.max(s * hx)], [hy, hy + DRIVE]);
+        }
+        // Its cars stand in a row with their backs to the green.
+        let row = rng.gen_range(3..=5);
+        for k in 0..row {
+            if has(0.7, rng) {
+                let name = if k == 0 || rng.gen_bool(0.3) { "wreck_s1023_medic" } else { CARS.choose(rng).unwrap() };
+                let nose = if rng.gen_bool(0.7) { away + PI } else { away };
+                self.car(name, yard.at(s * (hx - 3.0 - k as f32 * 3.3), hy + DRIVE - 2.8), nose, rng.gen_range(-3.0..3.0), Some(&yard.outline));
+            }
+        }
+        self.free.push(Footprint { centre: yard.at(0.0, hy + DRIVE * 0.5), axes: [yard.right, yard.back], half: [hx, DRIVE * 0.5] });
+        let (near, far) = (hy + DRIVE, yard.y[1] - 2.0);
+        if far - near < 6.0 {
+            return;
+        }
+        // Off the middle, so that the corner by the drive holds the tent or the garages.
+        let x = -s * hx * 0.3;
+        self.pave(yard, [x - 1.2, x + 1.2], [near, far]);
+        let mut y = near + 2.0;
+        while y < far - 1.0 {
+            for k in [-1.0f32, 1.0] {
+                if has(0.85, rng) {
+                    self.set("misc_bench2", yard, yard.at(x + k * 1.9, y), away - k * FRAC_PI_2, 0.0, 0.1, rng);
+                }
+                if has(0.35, rng) {
+                    self.set("garbage_bin", yard, yard.at(x + k * 1.9, y + 1.6), away - k * FRAC_PI_2, 0.0, 0.05, rng);
+                }
+            }
+            y += 5.2;
+        }
+        self.yard_lamps(yard, &[[x + 2.4, (near + far) * 0.5 + 2.2], [s * (hx - 1.0), hy + 0.8]], rng);
+        if has(0.4, rng) {
+            self.set("medical_tent_big", yard, yard.at(s * (hx - 7.0), far - 4.4), away + PI, rng.gen_range(-3.0..3.0), 0.8, rng);
+        } else if has(0.6, rng) {
+            self.set("garage_row_small", yard, yard.at(s * (hx - 9.0), far - 3.4), away + PI, 0.0, 0.8, rng);
+        }
+        let kind = *super::yards::SHADE.choose(rng).unwrap();
+        for k in [-1.0f32, 1.0] {
+            let mut y = near + rng.gen_range(2.0..5.0);
+            while y < far {
+                if rng.gen_bool(0.8) {
+                    self.plant(kind, yard.at(x + k * rng.gen_range(6.0..8.0), y), 3.2, Some(&yard.outline), rng);
+                }
+                y += rng.gen_range(7.0..10.0);
+            }
+        }
+    }
+
+    /// Where goods come in behind a big shop: containers and stacks of pallets along the fence,
+    /// crates by the wall and now and then a lorry.
+    fn goods_yard(&mut self, yard: &Yard, side: f32, much: f32, rng: &mut StdRng) {
+        const CONTAINERS: [&str; 5] = ["container_1a", "container_1b", "container_1c", "container_1d", "container_1bo"];
+        const LORRIES: [&str; 3] = ["wreck_truck01_aban1_blue", "wreck_truck01_aban2_orange", "wreck_truck01_aban1_green"];
+        let [hx, hy] = yard.house;
+        let deep = yard.y[1] - hy;
+        if deep < 6.0 {
+            return;
+        }
+        let has = |share: f32, rng: &mut StdRng| rng.gen::<f32>() < share * much;
+        let away = yard.away();
+        self.pave(yard, [-hx, hx], [hy, yard.y[1]]);
+        if let Some(x) = yard.gate() {
+            self.pave(yard, [x.min(0.0) - 2.3, x.max(0.0) + 2.3], [hy, hy + deep.min(8.0)]);
+            self.pave(yard, [x - 2.3, x + 2.3], [yard.y[0], hy + 1.0]);
+        }
+        // The far end from the bins.
+        if has(0.7, rng) {
+            for k in 0..rng.gen_range(1..=2) {
+                self.set(CONTAINERS.choose(rng).unwrap(), yard, yard.at(-side * (hx - 2.0 - k as f32 * 2.9), yard.y[1] - 3.9), away + PI, rng.gen_range(-2.0..2.0), 0.15, rng);
+            }
+        }
+        if deep > 9.0 && has(0.55, rng) {
+            let nose = if rng.gen_bool(0.5) { FRAC_PI_2 } else { -FRAC_PI_2 };
+            self.car(LORRIES.choose(rng).unwrap(), yard.at(side * hx * 0.1, hy + 3.4), away + nose, rng.gen_range(-4.0..4.0), Some(&yard.outline));
+        }
+        // Stacks side by side along the fence.
+        let mut x = -side * (hx - 9.0);
+        for _ in 0..rng.gen_range(3..=6) {
+            if has(0.85, rng) {
+                let name = *["misc_pallets3", "misc_pallets1", "misc_pallets3", "misc_woodencrate", "misc_pallet"].choose(rng).unwrap();
+                self.set(name, yard, yard.at(x, yard.y[1] - 1.5), away + PI, rng.gen_range(-6.0..6.0), 0.1, rng);
+            }
+            x += side * 2.1;
         }
     }
 

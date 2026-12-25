@@ -6,6 +6,10 @@
 //! stand by the walls of pubs, pallets and crates behind shops, fire engines 3 to 4 m in front
 //! of fire stations with their noses to the road, concrete blocks and sandbags before police
 //! stations, tyres and crates round garages.
+//!
+//! On maps built by players the big shops stand 30 to 40 m from the street with the car park
+//! before them: a row of bays along the street, a lane, and a shorter row before the shop with
+//! slanted lines where nobody may park. Kerbs lie round it, and goods are delivered behind.
 use super::data::path;
 use super::plots::{Builder, Plot, Room};
 use super::streets::nearest;
@@ -18,6 +22,13 @@ use rand::Rng;
 use std::f32::consts::PI;
 
 const LINE: &str = "misc_football_line";
+const KERB: &str = "sidewalk3_border";
+/// From how many square metres on a shop stands behind its car park.
+const BIG: f32 = 250.0;
+/// Metres of pavement between a car park and the shop behind it.
+const WALK: f32 = 2.4;
+/// Metres left beside a building for the way to the yard behind it.
+const DRIVE: f32 = 5.4;
 /// Metres from one line to the next, the length of a bay and the width of the lane.
 pub(super) const PITCH: f32 = 3.25;
 pub(super) const BAY: f32 = 5.0;
@@ -38,6 +49,8 @@ pub(super) struct Lot {
     pub t: [f32; 2],
     pub entry: [f32; 2],
     pub foot: Footprint,
+    /// The building that stands behind it, and how far from the middle of the road it ends.
+    pub before: Option<(usize, f32)>,
 }
 
 /// Where round a building a thing stands.
@@ -125,6 +138,16 @@ impl Builder<'_> {
         true
     }
 
+    /// The same on a street.
+    pub fn car_on_road(&mut self, name: &str, at: Point, towards: f32, turn: f32) {
+        let Some(m) = self.model(path(name)) else { return };
+        let (x, z) = m.info.footprint();
+        let (o, f) = self.pose(&m, usize::from(x > z), at, towards, turn);
+        if !self.site.solids.hit(&f, 0.3) {
+            self.put(o, f);
+        }
+    }
+
     /// Makes a car park beside building `of`, on the side of it that has room. Gives how far
     /// along the street it reaches.
     pub fn car_park(&mut self, of: usize, rng: &mut StdRng) -> Option<f32> {
@@ -158,33 +181,183 @@ impl Builder<'_> {
                 }
                 // Which way along the street the x of the car park runs.
                 let along_street = { let d = super::streets::along(&self.net.streets[street].points, c).1; (foot.axes[0][0] * d[0] + foot.axes[0][1] * d[1]).signum() };
-                self.mark_bays(role, street, &foot, n, per, rows, dir * along_street, &want, rng);
+                self.mark_bays(role, street, &foot, &foot, n, per, rows, dir * along_street, &want, rng);
                 let lane = if rows == 2 { c } else { c - dir * (BAY * 0.5) };
                 self.kept.push(foot);
                 self.free.push(foot);
-                self.lots.push(Lot { street, side, t: [c - wide * 0.5, c + wide * 0.5], entry: [lane - LANE * 0.5, lane + LANE * 0.5], foot });
+                self.lots.push(Lot { street, side, t: [c - wide * 0.5, c + wide * 0.5], entry: [lane - LANE * 0.5, lane + LANE * 0.5], foot, before: None });
+                self.lot_kerbs(&foot, street, side, &[[lane - LANE * 0.5, lane + LANE * 0.5]], 0.0);
                 return Some(c + wide * 0.5);
             }
         }
         None
     }
 
+    /// Stands a big shop back from the street with its car park before it. Gives whether there
+    /// was room.
+    pub fn shop_behind_cars(&mut self, b: usize, street: usize, side: f32, t: f32, rng: &mut StdRng) -> bool {
+        let super::TownBuilding { model, role, front, .. } = self.g.buildings[b].clone();
+        if self.road_kind(street) == 2 {
+            return false;
+        }
+        let Some(m) = self.model(&model) else { return false };
+        let face = self.front_of(&m, front, rng);
+        let (half, deep) = m.half(face);
+        let area = 4.0 * half * deep;
+        if area < BIG {
+            return false;
+        }
+        let want = self.g.car_parks.clone();
+        let most = want.bays[0].max(want.bays[1]).max(6);
+        let count = ((area / bays(role).1 * rng.gen_range(0.8..1.25)).round() as u32).clamp(want.bays[0].clamp(6, most), most);
+        let lot_deep = LANE + BAY * 2.0 + 0.2;
+        let behind = super::surroundings::ground_behind(role, area);
+        let edge = self.edge(street, t);
+        let first = if rng.gen_bool(0.5) { 1.0f32 } else { -1.0 };
+        for (per, behind) in [(count.div_ceil(2), behind), (count.div_ceil(2), behind * 0.6), (3, behind * 0.6)] {
+            let row = per as f32 * PITCH + 0.9;
+            let long = LANE + row;
+            // The way in leads on past the shop to its yard.
+            let wide = long.max(half * 2.0 + DRIVE);
+            if t - wide * 0.5 < 1.0 || t + wide * 0.5 > self.lengths[street] - 1.0 {
+                continue;
+            }
+            let front = 0.2 + lot_deep + WALK;
+            let all = front + deep * 2.0 + behind;
+            let (centre, out) = self.at(street, side, t, edge + 0.1 + all * 0.5);
+            let away = out[0].atan2(out[1]);
+            let room = Room { others: 1.5, road: 0.1, behind: 0.0 };
+            if !self.fits(&Footprint::new(centre, away.to_degrees(), [wide * 0.5, all * 0.5]), &room) {
+                continue;
+            }
+            let lot = Footprint::new(self.at(street, side, t, edge + 0.2 + lot_deep * 0.5).0, away.to_degrees(), [long * 0.5, lot_deep * 0.5]);
+            if self.unevenness(&lot) > 2.2 {
+                continue;
+            }
+            // From the end with the way in to the other one, seen along the street.
+            let d = super::streets::along(&self.net.streets[street].points, t).1;
+            let (dir, on) = (first, [-first * d[0], -first * d[1]]);
+            let turned = Footprint { centre: lot.centre, axes: [out, on], half: [lot_deep * 0.5, long * 0.5] };
+            let rows = Footprint { centre: turned.at(0.0, LANE * 0.5), half: [lot_deep * 0.5, row * 0.5], ..turned };
+            let n = (per * 2).saturating_sub(rng.gen_range(0..=2u32.min(per - 2)));
+            self.mark_bays(role, street, &rows, &turned, n, per, 2, -1.0, &want, rng);
+            let mid = t + dir * (long - LANE) * 0.5;
+            let entry = [mid - LANE * 0.5, mid + LANE * 0.5];
+            self.lot_kerbs(&lot, street, side, &[entry], 0.0);
+            let own = self.placed.len();
+            self.kept.push(lot);
+            self.free.push(lot);
+            self.lots.push(Lot { street, side, t: [t - long * 0.5, t + long * 0.5], entry, foot: lot, before: Some((own, edge + 0.2 + lot_deep)) });
+            let at = t - dir * (wide * 0.5 - half).min(DRIVE * 0.5);
+            let (o, f) = self.pose(&m, face, self.at(street, side, at, edge + front + deep).0, (-out[0]).atan2(-out[1]), 0.0);
+            self.put_building(o, f, &model, rng);
+            let yard = edge + 0.4 + lot_deep;
+            let far = edge + front + deep * 2.0 + behind;
+            self.grounds.push((own, Footprint::new(self.at(street, side, t, (yard + far) * 0.5).0, away.to_degrees(), [wide * 0.5, (far - yard) * 0.5])));
+            self.lands.insert(own, [t - wide * 0.5, t + wide * 0.5]);
+            self.placed.push(super::plots::Placed { role, street, side, t: at, half, front: edge + front, back: edge + front + deep * 2.0, foot: f });
+            return true;
+        }
+        false
+    }
+
+    /// On which side of a building there is room for a way to the yard behind it, which reaches
+    /// `far` metres from the edge of the road. Gives its ground too.
+    pub fn way_beside(&self, street: usize, side: f32, t: f32, half: f32, far: f32, rng: &mut StdRng) -> Option<(f32, Footprint)> {
+        let first = if rng.gen_bool(0.5) { 1.0f32 } else { -1.0 };
+        [first, -first].into_iter().find_map(|s| {
+            let c = t + s * (half + DRIVE * 0.5 + 0.1);
+            if c < DRIVE || c > self.lengths[street] - DRIVE {
+                return None;
+            }
+            let (centre, out) = self.at(street, side, c, self.edge(street, c) + 0.3 + far * 0.5);
+            let f = Footprint::new(centre, out[0].atan2(out[1]).to_degrees(), [DRIVE * 0.5, far * 0.5]);
+            self.fits(&f, &Room { others: 0.6, road: 0.2, behind: 0.0 }).then_some((s, f))
+        })
+    }
+
+    /// Keeps the way beside building `k` free, and a strip of garden on its other side.
+    pub fn keep_way(&mut self, k: usize, (s, way): (f32, Footprint)) {
+        let p = self.placed[k].clone();
+        let mut land = [p.t - p.half, p.t + p.half];
+        land[usize::from(s > 0.0)] += s * DRIVE;
+        self.grounds.push((k, way));
+        for wide in [7.0f32, 4.0, 2.0] {
+            let c = p.t - s * (p.half + wide * 0.5);
+            let (centre, out) = self.at(p.street, p.side, c, (p.front + p.back) * 0.5);
+            let f = Footprint::new(centre, out[0].atan2(out[1]).to_degrees(), [wide * 0.5 - 0.1, (p.back - p.front) * 0.5]);
+            if c > wide && c < self.lengths[p.street] - wide && self.fits(&f, &Room { others: 0.5, road: 0.3, behind: 0.0 }) {
+                self.grounds.push((k, f));
+                land[usize::from(s < 0.0)] -= s * wide;
+                break;
+            }
+        }
+        self.lands.insert(k, land);
+    }
+
+    /// Kerbs round a piece of asphalt by a street, `inside` its border, open where one drives in.
+    pub fn lot_kerbs(&mut self, foot: &Footprint, street: usize, side: f32, entries: &[[f32; 2]], inside: f32) {
+        if !self.g.car_parks.kerbs || self.road_kind(street) == 2 {
+            return;
+        }
+        let Some(m) = self.model(path(KERB)) else { return };
+        let level = self.g.ground.flatten && self.unevenness(foot) > 0.01;
+        let c = foot.grown(-inside).corners();
+        let line = &self.net.streets[street].points;
+        let sides: Vec<(Point, Point)> = (0..4).map(|k| (c[k], c[(k + 1) % 4])).collect();
+        let far = |(a, b): &(Point, Point)| nearest(line, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]).0;
+        let front = (0..4).min_by(|a, b| far(&sides[*a]).total_cmp(&far(&sides[*b]))).unwrap();
+        for (k, (a, b)) in sides.iter().enumerate() {
+            let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let d = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+            // The stretches between the ways in.
+            let mut open: Vec<[f32; 2]> = entries.iter().filter(|_| k == front).map(|e| {
+                let u = e.map(|t| { let p = self.at(street, side, t, 0.0).0; (p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] });
+                [u[0].min(u[1]), u[0].max(u[1])]
+            }).collect();
+            open.sort_by(|x, y| x[0].total_cmp(&y[0]));
+            open.push([long, long]);
+            let mut from = 0.0;
+            for [stop, on] in open {
+                let run = stop.min(long) - from;
+                if run > 2.0 {
+                    let n = (run / 4.0 - 0.1).ceil().max(1.0) as usize;
+                    for i in 0..n {
+                        // The last ones overlap a little where the stretch is no multiple of 4 m.
+                        let s = if n == 1 { run * 0.5 } else { 2.0 + (run - 4.0) * i as f32 / (n - 1) as f32 } + from;
+                        let p = [a[0] + d[0] * s, a[1] + d[1] * s];
+                        // Its face looks at the asphalt.
+                        let look = (foot.centre[0] - p[0]) * d[1] - (foot.centre[1] - p[1]) * d[0];
+                        let to = if look > 0.0 { d[1].atan2(-d[0]) } else { (-d[1]).atan2(d[0]) };
+                        let (mut o, f) = self.pose(&m, 0, p, to, 0.0);
+                        if !level {
+                            let h = |s: f32| { let q = f.at(s * 1.9, 0.0); self.w.height.sample(q[0], q[1]) };
+                            o.roll = ((h(1.0) - h(-1.0)) / 3.8).atan().to_degrees();
+                        }
+                        self.out.objects.push(o);
+                    }
+                }
+                from = on.max(from);
+            }
+        }
+    }
+
     /// The lines, the cars, the sign and the lamp of a car park. With one row its bays lie on
-    /// the side `outer`, away from the building.
+    /// the side `outer`, away from the building. `whole` is all of its ground, with the same axes.
     #[allow(clippy::too_many_arguments)]
-    pub fn mark_bays(&mut self, role: TownRole, street: usize, foot: &Footprint, n: u32, per: u32, rows: u32, outer: f32, want: &super::TownCarParks, rng: &mut StdRng) {
+    pub fn mark_bays(&mut self, role: TownRole, street: usize, foot: &Footprint, whole: &Footprint, n: u32, per: u32, rows: u32, outer: f32, want: &super::TownCarParks, rng: &mut StdRng) {
         let [wide, deep] = foot.half;
         let out = foot.axes[1][0].atan2(foot.axes[1][1]);
         let right = foot.axes[0][0].atan2(foot.axes[0][1]);
         // An oil stain in the middle, which also carries the levelled ground. The lines are flat
         // and would sink into the smallest bump.
-        let level = self.g.ground.flatten && self.unevenness(foot) > 0.01;
+        let level = self.g.ground.flatten && self.unevenness(whole) > 0.01;
         if let Some(m) = self.model(path("wreck_decal_small1")) {
-            let (o, _) = self.pose(&m, 0, foot.centre, out, 0.0);
+            let (o, _) = self.pose(&m, 0, whole.centre, out, 0.0);
             self.out.objects.push(o);
             if level {
                 // First, so that it gives way to the ground under buildings.
-                self.out.pads.insert(0, (self.out.objects.len() - 1, foot.half));
+                self.out.pads.insert(0, (self.out.objects.len() - 1, whole.half));
             }
         }
         // Nobody paints lines on dirt.
@@ -206,6 +379,14 @@ impl Builder<'_> {
                         o.pitch = -((end(1.0) - end(-1.0)) / (2.0 * f.half[1]).max(0.1)).atan().to_degrees();
                     }
                     self.out.objects.push(o);
+                }
+                // Slanted lines where the shorter row leaves room, and one where it ends.
+                for k in here..per.min(here + 3) {
+                    for (at, turn) in [(k as f32 + 0.5, 32.0f32), (k as f32 + 1.0, 0.0)] {
+                        let (mut o, _) = self.pose(m, 0, foot.at(x, y(at)), right, turn);
+                        o.elevation = 0.025;
+                        self.out.objects.push(o);
+                    }
                 }
             }
             for k in 0..here {

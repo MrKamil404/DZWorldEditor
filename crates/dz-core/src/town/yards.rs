@@ -2,6 +2,7 @@
 use super::plots::{Builder, Plot, Solids};
 use super::services::CARS;
 use super::streets::{along, length};
+use super::surroundings::ground_behind;
 use super::TownRole;
 use crate::footprint::{Footprint, Point};
 use crate::library::{FenceGen, FenceOpening, OpeningKind};
@@ -11,8 +12,8 @@ use rand::seq::SliceRandom;
 use rand::Rng;
 use std::f32::consts::{FRAC_PI_2, PI};
 
-const SHEDS: [&str; 10] = ["shed_w1", "shed_w2", "shed_w3", "shed_w4", "shed_w5", "shed_w6", "shed_m1", "shed_m3", "shed_m2", "shed_m4"];
-const FRUIT: [&str; 6] = ["t_malusdomestica_2s", "t_malusdomestica_3s", "t_pyruscommunis_2s", "t_pyruscommunis_3s", "t_prunusdomestica_2s", "t_malusdomestica_1s"];
+pub(super) const SHEDS: [&str; 10] = ["shed_w1", "shed_w2", "shed_w3", "shed_w4", "shed_w5", "shed_w6", "shed_m1", "shed_m3", "shed_m2", "shed_m4"];
+pub(super) const FRUIT: [&str; 6] = ["t_malusdomestica_2s", "t_malusdomestica_3s", "t_pyruscommunis_2s", "t_pyruscommunis_3s", "t_prunusdomestica_2s", "t_malusdomestica_1s"];
 pub(super) const SHADE: [&str; 5] = ["t_fagussylvatica_2s", "t_fraxinusexcelsior_2s", "t_betulapendula_2s", "t_quercusrobur_2s", "t_juglansregia_2s"];
 const BUSHES: [&str; 4] = ["b_prunusspinosa_1s", "b_corylusavellana_1f", "b_sambucusnigra_1s", "b_rosacanina_2s"];
 
@@ -52,8 +53,32 @@ impl Yard {
         let [hx, hy] = q.half;
         Yard { centre: q.centre, right: q.axes[0], back: q.axes[1], house: [0.0; 2], x: [-hx, hx], y: [-hy, hy], outline: q.corners().to_vec(), borders: Vec::new(), drive: None }
     }
+    /// A garden without a house, fenced on all sides but the one its y begins at.
+    pub fn fenced(q: &Footprint) -> Self {
+        let [hx, hy] = q.half;
+        let [a, b] = q.axes;
+        let borders = vec![
+            ([q.at(-hx, -hy), q.at(-hx, hy)], a, false),
+            ([q.at(-hx, hy), q.at(hx, hy)], [-b[0], -b[1]], true),
+            ([q.at(hx, hy), q.at(hx, -hy)], [-a[0], -a[1]], false),
+        ];
+        Yard { centre: q.at(0.0, -hy), y: [0.0, hy * 2.0], borders, ..Yard::open(q) }
+    }
+    /// The ground round a building that stands free on `q`, as far as `before` metres before its
+    /// front.
+    pub fn round(q: &Footprint, house: &Footprint, before: f32) -> Self {
+        let c = q.local(house.centre);
+        let corners = house.corners().map(|p| q.local(p));
+        let half = [0, 1].map(|k| corners.iter().map(|p| (p[k] - c[k]).abs()).fold(0.0, f32::max));
+        let [hx, hy] = q.half;
+        Yard { centre: house.centre, house: half, x: [-hx - c[0], hx - c[0]], y: [-half[1] - before, hy - c[1]], ..Yard::open(q) }
+    }
     pub fn at(&self, x: f32, y: f32) -> Point {
         [self.centre[0] + self.right[0] * x + self.back[0] * y, self.centre[1] + self.right[1] * x + self.back[1] * y]
+    }
+    /// How far to the right of its middle a car gets in beside the house, where one does.
+    pub fn gate(&self) -> Option<f32> {
+        self.drive
     }
     /// Where the back of the plot is, as an angle from north.
     pub fn away(&self) -> f32 {
@@ -204,6 +229,7 @@ impl Builder<'_> {
             }
             match role {
                 TownRole::Home => self.home_yard(&yard, 1.0, rng),
+                TownRole::Terrace if self.court(plot.placed, &yard, rng) => {}
                 TownRole::Terrace => self.home_yard(&yard, 0.45, rng),
                 TownRole::Flats => self.flats_yard(&yard, rng),
                 TownRole::Church | TownRole::School => self.green_yard(&yard, rng),
@@ -231,6 +257,8 @@ impl Builder<'_> {
             }
         }
         self.fill_square(rng);
+        self.free = Default::default();
+        self.fill_allotments(rng);
     }
 
     /// The way from the road to the house and to the back of the yard stays open.
@@ -384,6 +412,79 @@ impl Builder<'_> {
         }
     }
 
+    /// The courtyard behind terraced houses that all of them share: a path along the back doors,
+    /// bins in a pen, a few cars, garages, and a sandbox or a table in the middle. Gives whether
+    /// there is room for one and it was drawn.
+    fn court(&mut self, placed: usize, yard: &Yard, rng: &mut StdRng) -> bool {
+        let hy = yard.house[1];
+        let (wide, deep) = (yard.x[1] - yard.x[0], yard.y[1] - hy);
+        if wide < 12.0 || deep < 13.0 || rng.gen::<f32>() >= self.g.yards.courts {
+            return false;
+        }
+        self.courts.insert(placed);
+        let away = yard.away();
+        if let Some(m) = self.model(super::data::path("path_panels_damaged")).filter(|_| rng.gen_bool(0.7)) {
+            // Panels end to end, a step from the back doors.
+            let long = m.info.footprint().1 * 2.0 - 0.05;
+            let n = ((wide - 1.0) / long).floor() as usize;
+            for k in 0..n {
+                let p = yard.at((yard.x[0] + yard.x[1]) * 0.5 + (k as f32 - (n as f32 - 1.0) * 0.5) * long, hy + 1.7);
+                let (mut o, f) = self.pose(&m, 0, p, away + FRAC_PI_2, 0.0);
+                let inside = f.corners().iter().all(|c| crate::shapes::point_in_polygon(&yard.outline, c[0], c[1]));
+                if !inside || self.site.solids.hit(&f, 0.0) {
+                    continue;
+                }
+                let h = |x: f32, z: f32| { let q = f.at(x, z); self.w.height.sample(q[0], q[1]) };
+                o.pitch = -((h(0.0, 1.5) - h(0.0, -1.5)) / 3.0).atan().to_degrees();
+                o.roll = (h(0.6, 0.0) - h(-0.6, 0.0)).atan().to_degrees();
+                self.out.objects.push(o);
+                self.free.push(f);
+            }
+        }
+        let side = if rng.gen_bool(0.5) { 1.0f32 } else { -1.0 };
+        let edge = |s: f32| yard.x[usize::from(s > 0.0)];
+        // One pen for all the houses round it.
+        let pen = yard.at(edge(side) - side * 3.0, yard.y[1] - 1.8);
+        if self.pens.iter().all(|p| (p[0] - pen[0]).hypot(p[1] - pen[1]) > 45.0) {
+            self.pens.push(pen);
+            self.bin_pen(yard, pen, away + PI, rng);
+        }
+        let garages = wide > 24.0 && deep > 19.0 && rng.gen_bool(0.5) && self.set("garage_row_small", yard, yard.at(edge(-side) + side * 9.0, yard.y[1] - 3.6), away + PI, 0.0, 0.5, rng);
+        // Cars with their noses to the fence, or before the garages.
+        let (mut x, y) = (edge(-side) + side * 2.2, if garages { yard.y[1] - 10.0 } else { yard.y[1] - 3.0 });
+        for _ in 0..rng.gen_range(1..=3) {
+            if rng.gen::<f32>() < 0.4 + self.g.yards.wrecks {
+                let nose = if rng.gen_bool(0.75) { 0.0 } else { PI };
+                self.car(CARS.choose(rng).unwrap(), yard.at(x, y), away + nose, rng.gen_range(-6.0..6.0), Some(&yard.outline));
+            }
+            x += side * 3.1;
+        }
+        let mid = hy + 2.6 + (y - 3.0 - hy - 2.6) * 0.5;
+        let c = (yard.x[0] + yard.x[1]) * 0.5;
+        if deep > 16.0 && rng.gen_bool(0.55) {
+            self.set("misc_sandbox", yard, yard.at(c, mid), away, 0.0, 0.3, rng);
+            let toy = *["misc_seesaw", "misc_carousel_small"].choose(rng).unwrap();
+            self.set(toy, yard, yard.at(c + side * 5.2, mid + rng.gen_range(-1.0..1.0)), away + FRAC_PI_2, rng.gen_range(-10.0..10.0), 0.4, rng);
+            for s in [-1.4f32, 1.4] {
+                self.set("misc_bench2", yard, yard.at(c + s, mid - 3.4), away, 0.0, 0.2, rng);
+            }
+        } else if rng.gen::<f32>() < 0.4 + self.g.yards.seats {
+            self.set("misc_woodtable_outdoor", yard, yard.at(c - side * 1.5, mid), away, rng.gen_range(-5.0..5.0), 0.4, rng);
+            self.set("misc_bench2", yard, yard.at(c + side * 2.4, mid), away + FRAC_PI_2, 0.0, 0.2, rng);
+        }
+        for _ in 0..2 {
+            // A shed or two of the households, side by side by the fence.
+            if rng.gen::<f32>() < self.g.yards.sheds * 0.4 {
+                self.by_fence(SHEDS.choose(rng).unwrap(), yard, Spot::Corner, 0.2, 0.5, rng);
+            }
+        }
+        for _ in 0..rng.gen_range(1..=2) {
+            let p = yard.at(rng.gen_range(yard.x[0]..yard.x[1]), rng.gen_range(hy + 5.0..yard.y[1]));
+            self.plant(SHADE.choose(rng).unwrap(), p, 3.0, Some(&yard.outline), rng);
+        }
+        true
+    }
+
     /// Fruit trees in rows behind the house, of one or two kinds, with a gap here and there.
     fn orchard(&mut self, yard: &Yard, ground: f32, rng: &mut StdRng) {
         let hy = yard.house[1];
@@ -492,47 +593,6 @@ impl Builder<'_> {
         }
     }
 
-    /// A monument in the middle of the square with benches and trees round it.
-    fn fill_square(&mut self, rng: &mut StdRng) {
-        let Some(q) = self.square.filter(|_| !self.own_square()) else { return };
-        self.free = Default::default();
-        let half = q.half[0];
-        let away = q.axes[1][0].atan2(q.axes[1][1]);
-        let yard = Yard::open(&q);
-        let own: Vec<String> = self.g.buildings.iter().filter(|b| b.role == TownRole::Square && b.group.is_none() && b.weight > 0.0 && !b.model.trim().is_empty()).map(|b| b.model.clone()).collect();
-        if let Some(m) = own.choose(rng).and_then(|m| self.model(m)) {
-            let side = self.front_of(&m, super::TownFront::Auto, rng);
-            let (o, f) = self.pose(&m, side, q.centre, away + PI, 0.0);
-            self.put(o, f);
-        } else {
-            let monument = *super::data::monuments(self.g.region).choose(rng).unwrap();
-            self.set(monument, &yard, q.centre, away + PI, 0.0, 0.5, rng);
-        }
-        let ring = (half * 0.55).max(6.0);
-        for k in 0..8 {
-            let a = away + k as f32 * PI / 4.0;
-            let p = [q.centre[0] + a.sin() * ring, q.centre[1] + a.cos() * ring];
-            // Benches look at the middle, with trees between them.
-            if k % 2 == 0 {
-                self.set("misc_bench2", &yard, p, a + PI, 0.0, 0.3, rng);
-                let bin = [p[0] + a.cos() * 1.7, p[1] - a.sin() * 1.7];
-                self.set("garbage_bin", &yard, bin, a + PI, 0.0, 0.1, rng);
-            }
-        }
-        let mut t = 4.0;
-        let round: Vec<Point> = q.grown(-3.0).corners().iter().copied().chain([q.grown(-3.0).corners()[0]]).collect();
-        while t < length(&round) {
-            let (p, _) = super::streets::along(&round, t);
-            // The side of the road stays open.
-            if q.local(p)[1] > -half + 6.0 {
-                self.pavement_tree(p, 2.4, rng);
-            }
-            t += 8.0;
-        }
-        self.set("misc_noticeboard2", &yard, yard.at(half * 0.7, -half + 1.2), away + PI, 0.0, 0.2, rng);
-        self.set("misc_advertcolumn", &yard, yard.at(-half * 0.7, -half + 2.2), away + PI, 0.0, 0.2, rng);
-    }
-
     /// Fences round the plots, each border fenced once, with a gate to the road.
     pub fn fence_plots(&mut self, rng: &mut StdRng) {
         let want = self.g.plots.clone();
@@ -543,21 +603,28 @@ impl Builder<'_> {
         for plot in &plots {
             self.fence_prefab(plot, &mut laid, &mut pieces, rng);
         }
+        self.fence_allotments(&mut laid, &mut pieces, rng);
         let fences: Vec<&super::TownFence> = want.fences.iter().filter(|f| f.weight > 0.0 && !f.model.trim().is_empty()).collect();
         for plot in plots.iter().filter(|p| !fences.is_empty() && want.fenced > 0.0 && !self.sets.contains_key(&p.placed)).collect::<Vec<_>>() {
             let role = self.placed[plot.placed].role;
+            let area = { let h = self.placed[plot.placed].foot.half; 4.0 * h[0] * h[1] };
             let share = match role {
                 TownRole::Home => 1.0,
+                // Cars have to get into the yard all share.
+                TownRole::Terrace if self.courts.contains(&plot.placed) => 0.0,
                 TownRole::Terrace => 0.4,
                 TownRole::Church | TownRole::School | TownRole::Farm => 1.2,
-                TownRole::Clinic | TownRole::Police => 0.5,
+                TownRole::Shop if self.lots.iter().any(|l| l.before.is_some_and(|b| b.0 == plot.placed)) => 1.0,
+                TownRole::Clinic if ground_behind(role, area) > 20.0 => 1.2,
+                TownRole::Clinic | TownRole::Police => 0.7,
                 TownRole::Flats | TownRole::Office => 0.0,
                 _ => 0.3,
             };
             if rng.gen::<f32>() > want.fenced * share {
                 continue;
             }
-            let front = rng.gen::<f32>() < want.front_fence || matches!(role, TownRole::Church | TownRole::School);
+            let behind_cars = self.lots.iter().any(|l| l.before.is_some_and(|b| b.0 == plot.placed));
+            let front = !behind_cars && rng.gen::<f32>() < want.front_fence || matches!(role, TownRole::Church | TownRole::School);
             let pool: Vec<&&super::TownFence> = fences.iter().filter(|f| f.street || !front).collect();
             let Some(fence) = pool.choose_weighted(rng, |f| f.weight).ok().copied().or_else(|| fences.first()).copied() else { continue };
             let yard = self.yard(plot);

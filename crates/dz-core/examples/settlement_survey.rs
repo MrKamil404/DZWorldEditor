@@ -1,6 +1,7 @@
 //! How the vanilla maps build their villages and towns: which side of each building faces the
 //! road and how far it stands from it, which roads run between them and what stands round them.
 //! `settlement_survey MODE [MAP.wrp...]`; without maps it reads Chernarus and Livonia on `P:\`.
+//! The folder of a project of the editor will do too.
 //! Modes: `kinds` (how many of each model), `front` (the side of each building to its road),
 //! `roads` (the road types in towns and villages), `beside` (what stands round a model, see
 //! [`beside`]), `yards` (what the things in yards lean on), `services` (what stands round shops,
@@ -45,6 +46,9 @@ fn key(x: f32, z: f32) -> (i32, i32) {
 
 impl Map {
     pub fn read(path: &Path, catalog: &[roads::CatalogPart]) -> anyhow::Result<Map> {
+        if path.is_dir() {
+            return Self::project(path, catalog);
+        }
         let wrp = wrp::Wrp::parse(&std::fs::read(path)?)?;
         let mut index: HashMap<String, usize> = HashMap::new();
         let mut models: Vec<String> = Vec::new();
@@ -62,6 +66,19 @@ impl Map {
             let (yaw, _, _, _) = objects::angles(&[[m[0], m[1], m[2]], [m[3], m[4], m[5]], [m[6], m[7], m[8]]]);
             things.push(Thing { model, x: m[9], z: m[11], yaw });
         }
+        Self::from_things(path, models, things, catalog)
+    }
+
+    /// The objects of a project of the editor. Nothing is written to its folder.
+    fn project(path: &Path, catalog: &[roads::CatalogPart]) -> anyhow::Result<Map> {
+        let w = project::load_with(path, false)?;
+        let models = w.objects.models.iter().map(|m| objects::ObjectStore::normalize_path(&m.path)).collect();
+        let mut things: Vec<Thing> = w.objects.iter().map(|(_, o)| Thing { model: o.model as usize, x: o.x, z: o.z, yaw: o.yaw }).collect();
+        things.retain(|t| t.x.is_finite() && t.z.is_finite());
+        Self::from_things(path, models, things, catalog)
+    }
+
+    fn from_things(path: &Path, models: Vec<String>, things: Vec<Thing>, catalog: &[roads::CatalogPart]) -> anyhow::Result<Map> {
         let file = |p: &str| p.rsplit('\\').next().unwrap_or(p).to_ascii_lowercase();
         let by_file: HashMap<String, usize> = catalog.iter().enumerate().map(|(k, c)| (file(&c.path), k)).collect();
         let part_of: Vec<Option<usize>> = models.iter().map(|m| m.contains("\\roads\\").then(|| by_file.get(&file(m)).copied()).flatten()).collect();
@@ -763,6 +780,16 @@ fn main() -> anyhow::Result<()> {
                 let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
                 for t in &m.things { *counts.entry(&m.models[t.model]).or_default() += 1; }
                 for (p, n) in counts.iter().filter(|(p, _)| p.contains("structures")) { println!("{n:>6} {p}"); }
+            }
+        }
+        // Every object that is no plant or rock, with the size of what can be seen of it.
+        "list" => {
+            for m in &maps {
+                for t in m.things.iter().filter(|t| !m.models[t.model].contains("\\plants") && !m.models[t.model].contains("\\rocks")) {
+                    let p = &m.models[t.model];
+                    let (a, b) = db.visual_box(p).unwrap_or_else(|| { let i = db.get(p); (i.min, i.max) });
+                    println!("{p}\t{:.2}\t{:.2}\t{:.1}\t{:.2}\t{:.2}\t{:.2}\t{:.2}", t.x, t.z, t.yaw, a[0], a[2], b[0], b[2]);
+                }
             }
         }
         "places" => {

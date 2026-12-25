@@ -160,6 +160,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             if let Some(n) = g.services.count_mut(role) { count_row(ui, t(role.name()), n, 0..=20); }
         }
         for k in &mut g.groups { ui.push_id(k.id, |ui| count_row(ui, k.name.clone(), &mut k.count, 0..=20)); }
+        ui.scope(|ui| count_row(ui, t("Allotment gardens"), &mut g.services.allotments, 0..=20)).response.on_hover_text(t("Rows of small fenced gardens along a path, with greenhouses and sheds, near the edge of the place."));
     });
     group(ui, "town_estates", format!("{} ({})", t("Housing estates"), g.estates.count), false, |ui| {
         let e = &mut g.estates;
@@ -188,6 +189,8 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             if c.bays[1] < c.bays[0] { c.bays[1] = c.bays[0]; }
             ui.weak(t("Bigger buildings get bigger car parks."));
             share(ui, t("Wrecks in the bays"), &mut c.cars);
+            ui.scope(|ui| share(ui, t("In front of big shops"), &mut c.in_front)).response.on_hover_text(t("How often a big shop stands back from the street behind its car park, with a yard for deliveries at its back. The others have the car park beside them."));
+            ui.checkbox(&mut c.kerbs, t("Kerbs round them")).on_hover_text(t("Round car parks and petrol stations on paved streets."));
             layer_pick(ui, "town_parks_surface", t("Surface"), &mut c.surface, &cx.layers, &cx.layer_pics);
         }
         share(ui, t("Details round them"), &mut c.details);
@@ -235,6 +238,9 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         ] {
             share(ui, label, v);
         }
+        if g.zones.iter().any(|z| z.terraces > 0.0) {
+            ui.scope(|ui| share(ui, t("Shared courtyards"), &mut y.courts)).response.on_hover_text(t("Yards behind terraced houses that all neighbours use: a path along the back doors, bins, parked cars, garages and a sandbox in place of sheds and gardens."));
+        }
     });
     group(ui, "town_side", t("Along the streets"), false, |ui| {
         let s = &mut g.street_side;
@@ -266,6 +272,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         count_row(ui, t("Bus stops"), &mut s.bus_stops, 0..=20);
         count_row(ui, t("Water pumps"), &mut s.pumps, 0..=20);
         share(ui, t("Benches and bins"), &mut s.benches);
+        ui.scope(|ui| number(ui, t("Cars at the kerb per 100 m"), &mut s.parked, 0.0..=10.0)).response.on_hover_text(t("Wrecks parked along the paved streets in the middle. Round it there are half as many."));
         ui.checkbox(&mut s.signs, t("Road signs at junctions"));
     });
     group(ui, "town_ground", t("Ground"), false, |ui| {
@@ -331,7 +338,10 @@ fn streets(ui: &mut egui::Ui, g: &mut TownGen, p: &PanelContext) {
     ui.checkbox(&mut s.grade, t("Level the ground under streets"));
     let mut square = s.square > 0.0;
     if ui.checkbox(&mut square, t("Open square in the middle")).changed() { s.square = if square { 34.0 } else { 0.0 }; }
-    if square { number(ui, t("Side of the square m"), &mut s.square, 20.0..=120.0); }
+    if square {
+        number(ui, t("Side of the square m"), &mut s.square, 20.0..=120.0);
+        ui.scope(|ui| share(ui, t("Town hall on the square"), &mut s.town_hall)).response.on_hover_text(t("How often one of the offices, a town hall if there is one, stands at the end of the square away from the street. The square gets longer by it."));
+    }
 }
 
 /// Which kind of building a list shows: one of the kinds there are, or one of the user.
