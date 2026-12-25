@@ -111,7 +111,7 @@ impl Builder<'_> {
     /// Stands a thing in a yard with its front towards `towards`, unless something is there.
     #[allow(clippy::too_many_arguments)]
     pub fn set(&mut self, name: &str, yard: &Yard, at: Point, towards: f32, turn: f32, room: f32, rng: &mut StdRng) -> bool {
-        let Some(m) = self.model(path(name)) else { return false };
+        let Some(m) = self.model(self.local(name)) else { return false };
         let side = self.front_of(&m, super::TownFront::Auto, rng);
         let (o, f) = self.pose(&m, side, at, towards, turn);
         let inside = f.grown(0.1).corners().iter().all(|c| crate::shapes::point_in_polygon(&yard.outline, c[0], c[1]));
@@ -124,7 +124,7 @@ impl Builder<'_> {
 
     /// A tree or bush: only its trunk takes up ground, but its crown keeps off the walls.
     pub fn plant(&mut self, name: &str, at: Point, crown: f32, outline: Option<&[Point]>, rng: &mut StdRng) -> bool {
-        let Some(m) = self.model(path(name)) else { return false };
+        let Some(m) = self.model(self.local(name)) else { return false };
         let trunk = Footprint::new(at, 0.0, [0.4, 0.4]);
         if outline.is_some_and(|o| !trunk.grown(0.3).corners().iter().all(|c| crate::shapes::point_in_polygon(o, c[0], c[1]))) || self.site.solids.hit(&trunk, crown) || self.free.hit(&trunk, 0.2) || !self.off_roads(&trunk, 0.8) {
             return false;
@@ -139,7 +139,7 @@ impl Builder<'_> {
     /// Against a wall of the house: 0 the front, 1 the right, 2 the back, 3 the left. Gives
     /// where it stands.
     pub fn by_wall(&mut self, name: &str, yard: &Yard, walls: &[usize], off: f32, room: f32, rng: &mut StdRng) -> Option<Point> {
-        let m = self.model(path(name))?;
+        let m = self.model(self.local(name))?;
         for _ in 0..8 {
             let wall = *walls.choose(rng).unwrap();
             // Its front looks away from the wall.
@@ -163,7 +163,7 @@ impl Builder<'_> {
     /// With its back to the fence and square to it, as nearly everything in the yards of the
     /// game's maps stands. Gives where it stands.
     pub fn by_fence(&mut self, name: &str, yard: &Yard, spot: Spot, off: f32, room: f32, rng: &mut StdRng) -> Option<Point> {
-        let m = self.model(path(name))?;
+        let m = self.model(self.local(name))?;
         for _ in 0..18 {
             let side = self.front_of(&m, super::TownFront::Auto, rng);
             let (wide, deep) = m.half(side);
@@ -295,6 +295,10 @@ impl Builder<'_> {
                     self.set("misc_boogieman", yard, [p[0] + yard.right[0] * side * 5.0, p[1] + yard.right[1] * side * 5.0], away + PI, rng.gen_range(-20.0..20.0), 1.0, rng);
                 }
             }
+        }
+        if self.g.region == super::TownRegion::Livonia && rng.gen::<f32>() < 0.4 * full.max(0.6) {
+            // The cabinet of the gas meter, on the wall of every other house of Livonia.
+            self.by_wall("misc_gasmetercabinet", yard, &[0, 1, 3], 0.0, 0.0, rng);
         }
         if has(want.tanks, rng) {
             // Off the wall of the house on its blind sides, or by the fence.
@@ -492,7 +496,7 @@ impl Builder<'_> {
         let half = q.half[0];
         let away = q.axes[1][0].atan2(q.axes[1][1]);
         let yard = Yard::open(&q);
-        let monument = *["monument_war1", "statue_general", "misc_fountain", "monument_war2"].choose(rng).unwrap();
+        let monument = *super::data::monuments(self.g.region).choose(rng).unwrap();
         self.set(monument, &yard, q.centre, away + PI, 0.0, 0.5, rng);
         let ring = (half * 0.55).max(6.0);
         for k in 0..8 {

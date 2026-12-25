@@ -272,7 +272,7 @@ impl Builder<'_> {
 
     /// A road sign on the right of whoever drives past `t`, facing them.
     fn sign(&mut self, name: &str, street: usize, t: f32, forward: bool, rng: &mut StdRng) {
-        let Some(m) = self.model(path(name)) else { return };
+        let Some(m) = self.model(self.local(name)) else { return };
         let (c, _) = self.at(street, if forward { 1.0 } else { -1.0 }, t, self.net.streets[street].half + 0.9);
         let (_, d) = along(&self.net.streets[street].points, t);
         let towards = d[0].atan2(d[1]) + if forward { PI } else { 0.0 };

@@ -336,6 +336,11 @@ impl<'a> Builder<'a> {
         hi - lo
     }
 
+    /// The path of a small model as the region has it.
+    pub fn local(&self, name: &str) -> &'static str {
+        data::path(data::like_on(self.g.region, name))
+    }
+
     pub fn fits(&self, f: &Footprint, room: &Room) -> bool {
         let slope = self.g.ground.max_slope.clamp(1.0, 60.0).to_radians().tan() * f.reach() * 2.0;
         f.corners().iter().all(|p| self.area.contains(*p) && self.site.dry(self.w, *p))

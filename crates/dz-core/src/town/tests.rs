@@ -26,7 +26,7 @@ fn drive() -> (tempfile::TempDir, ModelDb) {
     let d = tempfile::tempdir().unwrap();
     for (path, [x0, x1], [z0, z1], h) in [(HOUSE, [-3.0, 7.0], [-4.0, 5.0], 6.0f32), (ROW, [-6.0, 6.0], [-8.0, 8.0], 9.0), (SHOP, [-8.0, 8.0], [-6.0, 6.0], 5.0), (ANGLE, [-9.0, 7.0], [-6.0, 8.0], 9.0), (FENCE, [-1.5, 1.5], [-0.1, 0.1], 1.5), (TREE, [-2.0, 2.0], [-2.0, 2.0], 9.0),
         (WICKET, [-0.6, 0.6], [-0.1, 0.1], 1.5), (GATE, [-2.4, 2.4], [-0.1, 0.1], 1.8), (PAVEMENT, [-3.0, 3.0], [-0.53, 2.05], 0.2), (CORNER, [-2.08, 1.48], [-0.51, 3.02], 0.2),
-        (data::path(LINE), [-0.07, 0.08], [0.0, 5.0], 0.0), (data::path(CAR), [-0.9, 0.9], [-2.2, 2.2], 1.4), (data::path("garbage_bin2"), [-0.3, 0.3], [-0.3, 0.3], 1.0),
+        (data::path(LINE), [-0.07, 0.08], [0.0, 5.0], 0.0), (data::path(CAR), [-0.9, 0.9], [-2.2, 2.2], 1.4), (data::path("garbage_bin"), [-0.3, 0.3], [-0.3, 0.3], 1.0),
         (data::path("tenement_small"), [-11.3, 11.6], [-8.7, 9.0], 21.0), (data::path("tenement_small_entry"), [-1.3, 1.3], [-2.0, 2.0], 3.0), (data::path("garage_row_small"), [-8.0, 8.0], [-3.0, 3.0], 3.0), (data::path("misc_sandbox"), [-2.4, 2.4], [-2.4, 2.4], 0.3),
         (data::path("fuelstation_build"), [-3.2, 3.2], [-2.7, 2.7], 4.0), (data::path("fuelstation_shed"), [-9.2, 9.2], [-4.8, 4.8], 6.9), (data::path("fuelstation_feed"), [-0.5, 0.5], [-0.2, 0.2], 1.8), (data::path("fuelstation_sign"), [-0.2, 0.2], [-0.5, 0.5], 5.0),
         (data::WIRE, [-0.03, 0.03], [-25.0, 25.0], 0.4), (data::path("power_pole_wood1"), [-0.12, 0.12], [-0.24, 0.26], 8.0)] {
@@ -728,4 +728,32 @@ fn public_buildings_have_their_ground_behind_them_and_a_clear_front() {
             }
         }
     }
+}
+
+#[test]
+fn each_region_has_models_of_its_own() {
+    let of = |region, size| {
+        let g = TownGen::preset(region, size);
+        g.buildings.iter().map(|b| b.model.clone()).chain(g.plots.fences.iter().flat_map(|f| [f.model.clone(), f.gate.clone(), f.wide_gate.clone()])).filter(|m| !m.is_empty()).collect::<Vec<_>>()
+    };
+    let has = |list: &[String], folder: &str| list.iter().any(|m| m.contains(folder));
+    let [chernarus, sakhal, both, livonia] = TownRegion::ALL.map(|r| of(r, TownSize::City));
+    assert!(!has(&chernarus, "structures_bliss") && !has(&chernarus, "structures_sakhal"));
+    assert!(has(&sakhal, "structures_sakhal") && !has(&sakhal, "structures_bliss"));
+    // The two maps of one country together, and nothing of Livonia.
+    assert!(!has(&both, "structures_bliss"));
+    assert!(chernarus.iter().chain(&sakhal).all(|m| both.contains(m)));
+    // Livonia is Chernarus with buildings and fences of its own.
+    assert!(has(&livonia, "structures_bliss") && !has(&livonia, "structures_sakhal"));
+    assert!(livonia.iter().filter(|m| chernarus.contains(m)).count() > 30);
+    // Small things too, whatever the tables ask for.
+    for name in ["garbage_bin", "garbage_bin2", "garbage_container", "garbage_container2_closed", "misc_bench2", "sign_stop"] {
+        for region in TownRegion::ALL {
+            let own = data::like_on(region, name);
+            assert_eq!(data::like_on(region, own), own);
+            assert!(!data::path(own).is_empty(), "{own}");
+            assert!(region == TownRegion::Livonia || !data::path(own).contains("structures_bliss"), "{own} on {region:?}");
+        }
+    }
+    assert!(data::path(data::like_on(TownRegion::Livonia, "misc_bench2")).contains("structures_bliss"));
 }

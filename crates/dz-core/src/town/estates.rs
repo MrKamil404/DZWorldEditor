@@ -189,7 +189,7 @@ impl Builder<'_> {
             self.estate_paths(plan, g, front, steps.clamp(1.9, LAWN - 3.0), [strip + 3.5, first + step * (plan.blocks - 1) as f32 + half * 0.4]);
         }
         let yard = Yard::open(&g.foot);
-        let seat = self.bench();
+        let seat = "misc_bench2";
         // By every entrance.
         for slab in 0..plan.slabs {
             for k in 0..plan.blocks {
@@ -325,7 +325,7 @@ impl Builder<'_> {
                 self.set(name, yard, g.at(c + a, mid + b), g.towards(1.0, 0.0), rng.gen_range(-12.0..12.0), 0.5, rng);
             }
         }
-        let seat = self.bench();
+        let seat = "misc_bench2";
         for [dx, dy] in [[-2.2f32, 7.4f32], [3.0, 7.4], [-2.2, -7.4], [3.0, -7.4], [11.0, 0.0], [-10.4, 0.6]] {
             if rng.gen_bool(0.6) {
                 // They look at the sandbox.

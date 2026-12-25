@@ -1,5 +1,5 @@
 //! Makes a village, town or city on empty rolling land and draws it from above.
-//! `town_plan OUT.png [hamlet|village|town|city] [chernarus|livonia|sakhal] [SEED] [option...]`
+//! `town_plan OUT.png [hamlet|village|town|city] [chernarus|livonia|sakhal|mixed] [SEED] [option...]`
 //! Options: `flat` for level land, `road` for a road already there, `grid`, `line`, `branch` for
 //! the layout, `zoom=N` pixels to a metre, `at=X,Z,R` to draw only the part round a point,
 //! `project=DIR` to save the land and the generator as a project before it is run, `find=NAME`
@@ -18,7 +18,7 @@ fn main() -> anyhow::Result<()> {
     let out = args.first().cloned().unwrap_or_else(|| "town.png".into());
     let has = |w: &str| args.iter().any(|a| a.eq_ignore_ascii_case(w));
     let size = if has("hamlet") { TownSize::Hamlet } else if has("town") { TownSize::SmallTown } else if has("city") { TownSize::City } else { TownSize::Village };
-    let region = if has("livonia") { TownRegion::Livonia } else if has("sakhal") { TownRegion::Sakhal } else { TownRegion::Chernarus };
+    let region = if has("mixed") { TownRegion::ChernarusSakhal } else if has("livonia") { TownRegion::Livonia } else if has("sakhal") { TownRegion::Sakhal } else { TownRegion::Chernarus };
     let mut g = TownGen::preset(region, size);
     g.seed = args.iter().find_map(|a| a.parse().ok()).unwrap_or(1);
     if has("grid") { g.streets.layout = TownLayout::Grid }

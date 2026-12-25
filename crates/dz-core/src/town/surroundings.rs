@@ -41,7 +41,7 @@ impl Builder<'_> {
     pub fn surroundings(&mut self, role: TownRole, yard: &Yard, rng: &mut StdRng) {
         let much = self.g.car_parks.details.clamp(0.0, 1.0);
         let has = |share: f32, rng: &mut StdRng| rng.gen::<f32>() < share * much;
-        let ([hx, hy], seat) = (yard.house, self.bench());
+        let ([hx, hy], seat) = (yard.house, "misc_bench2");
         let (road, away) = (yard.away() + PI, yard.away());
         // From the plot's border by the road to the building.
         let before = -hy - yard.y[0];
@@ -239,10 +239,6 @@ impl Builder<'_> {
         }
     }
 
-    pub fn bench(&mut self) -> &'static str {
-        if self.g.region == super::TownRegion::Livonia && self.model(path("misc_bench7")).is_some() { "misc_bench7" } else { "misc_bench2" }
-    }
-
     /// Lamps of the streets on the ground of a building, with their arms away from it.
     fn yard_lamps(&mut self, yard: &Yard, at: &[[f32; 2]], rng: &mut StdRng) {
         if self.g.street_side.lamp_spacing < 8.0 || rng.gen::<f32>() > self.g.car_parks.details * 1.1 {
@@ -275,15 +271,14 @@ impl Builder<'_> {
     /// Bins side by side with a low wall behind them and at both ends. `open` is where they look.
     pub fn bin_pen(&mut self, yard: &Yard, at: Point, open: f32, rng: &mut StdRng) {
         const APART: f32 = 1.6;
-        let livonia = self.g.region == super::TownRegion::Livonia;
-        let kinds: &[&str] = if livonia { &["garbage_container2_closed", "garbage_container2_closed", "garbage_container2_open"] } else { &["garbage_container", "garbage_container", "garbage_container_glass", "garbage_container_paper"] };
+        const KINDS: [&str; 4] = ["garbage_container", "garbage_container", "garbage_container_glass", "garbage_container_paper"];
         let count = rng.gen_range(2..=3);
         let (s, c) = open.sin_cos();
         // `a` to the side, `b` to where they look.
         let spot = |a: f32, b: f32| [at[0] + c * a + s * b, at[1] - s * a + c * b];
         let mut stands = false;
         for k in 0..count {
-            stands |= self.set(kinds[rng.gen_range(0..kinds.len())], yard, spot((k as f32 - (count - 1) as f32 * 0.5) * APART, 0.0), open, rng.gen_range(-5.0..5.0), 0.0, rng);
+            stands |= self.set(KINDS[rng.gen_range(0..KINDS.len())], yard, spot((k as f32 - (count - 1) as f32 * 0.5) * APART, 0.0), open, rng.gen_range(-5.0..5.0), 0.0, rng);
         }
         let Some(m) = self.model(path("wall_garbcont")).filter(|_| stands) else { return };
         let piece = m.info.footprint().1 * 2.0;

@@ -17,12 +17,13 @@ const L_WALLS: &str = r"dz\structures_bliss\walls";
 const L_MISC: &str = r"dz\structures_bliss\residential\misc";
 const L_CULTURE: &str = r"dz\structures_bliss\specific\cultural";
 const S_HOUSES: &str = r"dz\structures_sakhal\residential\houses";
+const S_WALLS: &str = r"dz\structures_sakhal\walls";
 const S_FLATS: &str = r"dz\structures_sakhal\residential\tenements";
 
 /// The models the generator knows by name, with their folders.
 const MODELS: &[(&str, &[&str])] = &[
     (MISC, &["garbage_bin", "garbage_container", "garbage_container_glass", "garbage_container_paper", "garbage_container_plastic", "garbage_pile1", "garbage_pile3", "garbage_ground_6m", "lamp_city1", "lamp_city2", "misc_advertcolumn", "misc_bench1", "misc_bench2", "misc_bench3", "misc_bench4", "misc_carousel_small", "misc_chickencoop", "misc_doghouse", "misc_fountain", "misc_greenhouse", "misc_haystack", "misc_hutch", "misc_noticeboard1", "misc_noticeboard2", "misc_polytunnel", "misc_postbox1", "misc_sandbox", "misc_seesaw", "misc_sunshade", "misc_table", "misc_toilet_dry", "misc_tree_pavement1", "misc_tree_pavement2", "misc_well", "misc_well_pump_blue", "misc_well_pump_yellow", "misc_woodblock", "misc_woodpile1", "misc_woodreserve", "misc_woodtable_outdoor", "misc_boogieman", "misc_boxwooden", "misc_football_line", "misc_football_gate"]),
-    (L_MISC, &["garbage_bin2", "garbage_container2_closed", "garbage_container2_open", "misc_bench6", "misc_bench7", "misc_gasmetercabinet", "misc_table_large"]),
+    (L_MISC, &["misc_woodencrate", "garbage_bin2", "garbage_container2_closed", "garbage_container2_open", "misc_bench6", "misc_bench7", "misc_gasmetercabinet", "misc_table_large"]),
     (SHEDS, &["shed_m1", "shed_m2", "shed_m3", "shed_m4", "shed_w1", "shed_w2", "shed_w3", "shed_w4", "shed_w5", "shed_w6"]),
     (r"dz\structures\industrial\garages", &["garage_small", "garage_row_small", "garage_row_big"]),
     (r"dz\structures\industrial\tanks", &["tank_small_gas", "tank_small_rusty"]),
@@ -34,9 +35,11 @@ const MODELS: &[(&str, &[&str])] = &[
     (L_POWER, &["power_pole_wood5", "power_pole_wood6_h", "power_pole_wood4_lamp"]),
     (r"dz\structures\residential\bus", &["busstop_village", "busstop_village_sign", "busstop_city", "busstop_city_sign"]),
     (r"dz\structures_bliss\residential\bus", &["busstop_village2", "busstop_village2_sign"]),
-    (r"dz\structures\signs\traffic", &["sign_main", "sign_priority", "sign_stop", "sign_blindway", "sign_pedcrossing", "sign_bus", "sign_speed50", "sign_parking"]),
+    (r"dz\structures\signs\traffic", &["sign_main", "sign_priority", "sign_stop", "sign_blindway", "sign_pedcrossing", "sign_bus", "sign_speed50", "sign_parking", "sign_priority_new", "sign_stop_new"]),
+    (r"dz\structures_sakhal\specific\monuments", &["monument_workcamp"]),
+    (r"dz\structures_sakhal\residential\misc", &["misc_fountain_frozen"]),
     (r"dz\structures\specific\statues", &["statue_general", "monument_war1", "monument_war2", "monument_soldiers"]),
-    (L_CULTURE, &["misc_calvary1", "misc_calvary2", "monument_enoch1"]),
+    (L_CULTURE, &["misc_calvary1", "misc_calvary2", "monument_enoch1", "monument_enoch2", "statue_enoch1"]),
     (FARMS, &["barn_brick1", "barn_brick2", "barn_wood1", "barn_wood2", "barn_metal_big", "farm_cowsheda", "farm_cowshedb", "farm_cowshedc", "farm_hopper", "farm_strawstack", "farm_watertower_small"]),
     (r"dz\structures_bliss\industrial\farms", &["farm_manurepile", "farm_hopper2"]),
     (FLATS, &["tenement_big", "tenement_big_entry", "tenement_small", "tenement_small_entry"]),
@@ -172,6 +175,7 @@ pub const ATTACHED: &[(&str, &str, [f32; 2], f32)] = &[
 pub fn roads(region: TownRegion, size: TownSize) -> [&'static str; 3] {
     use TownSize::*;
     match (region, size) {
+        (TownRegion::ChernarusSakhal, _) => roads(TownRegion::Chernarus, size),
         (TownRegion::Chernarus, City) => ["city", "asf3", "grav"],
         (TownRegion::Chernarus, SmallTown) => ["city", "asf3", "mud"],
         (TownRegion::Chernarus, Village) => ["asf3", "asf2", "mud"],
@@ -224,6 +228,41 @@ pub fn pavement_trees(region: TownRegion) -> &'static [&'static str] {
     }
 }
 
+/// The model a region has in place of the one that is asked for: Livonia has its own benches,
+/// bins and signs, and none of them stand on Chernarus or Sakhal.
+pub fn like_on(region: TownRegion, name: &str) -> &str {
+    if region == TownRegion::Livonia {
+        match name {
+            "misc_bench1" => "misc_bench6",
+            "misc_bench2" => "misc_bench7",
+            "misc_boxwooden" => "misc_woodencrate",
+            "misc_table" => "misc_table_large",
+            "garbage_bin" => "garbage_bin2",
+            "garbage_container" | "garbage_container_glass" | "garbage_container_plastic" => "garbage_container2_closed",
+            "garbage_container_paper" => "garbage_container2_open",
+            "sign_priority" => "sign_priority_new",
+            "sign_stop" => "sign_stop_new",
+            _ => name,
+        }
+    } else {
+        match name {
+            "garbage_bin2" => "garbage_bin",
+            "garbage_container2_closed" | "garbage_container2_open" => "garbage_container",
+            _ => name,
+        }
+    }
+}
+
+/// What stands in the middle of a square.
+pub fn monuments(region: TownRegion) -> &'static [&'static str] {
+    match region {
+        TownRegion::Chernarus => &["monument_war1", "statue_general", "misc_fountain", "monument_war2"],
+        TownRegion::Livonia => &["monument_enoch1", "monument_enoch2", "statue_enoch1", "misc_calvary1", "misc_fountain"],
+        TownRegion::Sakhal => &["monument_workcamp", "statue_general", "misc_fountain_frozen", "monument_war2"],
+        TownRegion::ChernarusSakhal => &["monument_war1", "statue_general", "misc_fountain", "monument_war2", "monument_workcamp"],
+    }
+}
+
 /// The power pole and the one with a lamp.
 pub fn poles(region: TownRegion) -> [&'static str; 2] {
     match region {
@@ -235,6 +274,15 @@ pub fn poles(region: TownRegion) -> [&'static str; 2] {
 /// The buildings of a region with their roles and the parts of the place they stand in.
 pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
     use TownRole::*;
+    if region == TownRegion::ChernarusSakhal {
+        let mut both = buildings(TownRegion::Chernarus);
+        for b in buildings(TownRegion::Sakhal) {
+            if !both.iter().any(|o| o.role == b.role && o.model.eq_ignore_ascii_case(&b.model)) {
+                both.push(b);
+            }
+        }
+        return both;
+    }
     const ALL: [bool; 3] = [true; 3];
     const IN: [bool; 3] = [true, true, false];
     const OUT: [bool; 3] = [false, true, true];
@@ -258,7 +306,7 @@ pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
             add(HOUSES, &[("house_1w10", 0.8), ("house_1w11", 1.0), ("house_1w03", 0.8), ("house_1w04", 0.8)], Home, MIDDLE);
             add(r"dz\structures_bliss\residential\houses", &[("house_1w13_dam", 0.8)], Home, OUT);
         }
-        TownRegion::Sakhal => {
+        TownRegion::Sakhal | TownRegion::ChernarusSakhal => {
             add(S_HOUSES, &[("house_1w01_red", 1.6), ("house_1w02_blue", 1.6), ("house_1w03_yellow", 2.0), ("house_1w04_yellow", 2.0), ("house_1w06_blue", 1.5), ("house_1w07_green", 1.4), ("house_1w08_blue", 1.4), ("house_1w11_blue", 1.8)], Home, ALL);
             add(S_HOUSES, &[("house_2w01_yellow", 1.5), ("house_2w04_blue", 0.7)], Home, IN);
         }
@@ -289,7 +337,7 @@ pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
             add(r"dz\structures_bliss\residential\medical", &[("village_healthcare_enoch", 1.0)], Clinic, IN);
             add(r"dz\structures_bliss\residential\police", &[("village_policestation_enoch", 1.0), ("city_policestation_enoch", 0.6)], Police, IN);
         }
-        TownRegion::Sakhal => {
+        TownRegion::Sakhal | TownRegion::ChernarusSakhal => {
             add(r"dz\structures_sakhal\residential\stores", &[("village_store_east", 1.0)], Shop, IN);
             add(CHURCHES, &[("church2_1", 1.0), ("church2_2", 1.0)], Church, IN);
             add(r"dz\structures_sakhal\residential\medical", &[("village_healthcare_east", 1.0), ("city_hospital_east", 0.7)], Clinic, IN);
@@ -318,8 +366,18 @@ pub fn fences(region: TownRegion) -> Vec<TownFence> {
     let f = |folder: &str, model: &str, weight: f32, street: bool, gate: &str| {
         // The game has gates for cars only of wire mesh, green and red; its maps use them in
         // wooden fences too.
-        let big = if model.contains("feng") || model.contains("cbrk") { "wall_gate_feng_big" } else { "wall_gate_fenr_big" };
-        let part = |name: &str| if name.is_empty() { String::new() } else { format!("{WALLS}\\{name}.p3d") };
+        let big = match model {
+            "wall_fen4_4" => "wall_gate_fen4",
+            "wall_tin6_1_4" => "wall_gate_tin6_1",
+            _ if model.contains("feng") || model.contains("cbrk") || model.contains("green") => "wall_gate_feng_big",
+            _ => "wall_gate_fenr_big",
+        };
+        let part = |name: &str| match name {
+            "" => String::new(),
+            "wall_gate_fen4" | "wall_gate_tin6_1" => format!("{L_WALLS}\\{name}.p3d"),
+            "wall_gate_village_green" | "wall_gate_village_red" => format!("{S_WALLS}\\{name}.p3d"),
+            _ => format!("{WALLS}\\{name}.p3d"),
+        };
         TownFence { model: format!("{folder}\\{model}.p3d"), weight, street, gate: part(gate), wide_gate: part(big) }
     };
     let mut out = vec![
@@ -331,10 +389,19 @@ pub fn fences(region: TownRegion) -> Vec<TownFence> {
         f(WALLS, "wall_fenr_3", 0.35, true, "wall_gate_fenr"),
         f(WALLS, "wall_feng_3", 0.35, true, "wall_gate_feng"),
     ];
-    match region {
-        TownRegion::Chernarus => out.extend([f(WALLS, "wall_vilvar1_6", 0.8, true, "wall_gate_village"), f(WALLS, "wall_fen1_5", 0.7, false, ""), f(WALLS, "wall_cbrk_5", 0.3, false, "")]),
-        TownRegion::Livonia => out.extend([f(L_WALLS, "wall_fen4_4", 0.5, false, ""), f(WALLS, "wall_cbrk_5", 0.4, false, "")]),
-        TownRegion::Sakhal => out.extend([f(WALLS, "wall_tin_5", 0.6, false, ""), f(WALLS, "wall_fen1_5", 0.7, false, "")]),
+    if region == TownRegion::Livonia {
+        out.extend([f(L_WALLS, "wall_fen4_4", 0.6, false, ""), f(L_WALLS, "wall_fen7_4", 0.7, true, "wall_gate_village"), f(L_WALLS, "wall_fen5_5", 0.4, false, ""), f(L_WALLS, "wall_tin6_1_4", 0.4, false, ""), f(WALLS, "wall_cbrk_5", 0.4, false, "")]);
+        return out;
+    }
+    out.push(f(WALLS, "wall_fen1_5", 0.7, false, ""));
+    if region != TownRegion::Sakhal {
+        out.extend([f(WALLS, "wall_vilvar1_6", 0.8, true, "wall_gate_village"), f(WALLS, "wall_cbrk_5", 0.3, false, "")]);
+    }
+    if region != TownRegion::Chernarus {
+        out.extend([
+            f(S_WALLS, "wall_vilvar2_green_4", 0.7, true, "wall_gate_village_green"), f(S_WALLS, "wall_vilvar2_red_4", 0.5, true, "wall_gate_village_red"),
+            f(S_WALLS, "wall_tin7_blue_4", 0.3, false, ""), f(S_WALLS, "wall_tin7_green_4", 0.3, false, ""), f(S_WALLS, "wall_tin7_red_4", 0.2, false, ""), f(WALLS, "wall_tin_5", 0.5, false, ""),
+        ]);
     }
     out
 }

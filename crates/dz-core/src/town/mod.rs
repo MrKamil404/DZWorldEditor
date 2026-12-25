@@ -46,18 +46,21 @@ pub use store::{copy_for, own, put, Own, Put};
 pub enum TownRegion {
     Livonia,
     Sakhal,
+    /// Both maps lie in the same country: the buildings and fences of the two together.
+    ChernarusSakhal,
     #[default]
     #[serde(other)]
     Chernarus,
 }
 
 impl TownRegion {
-    pub const ALL: [TownRegion; 3] = [TownRegion::Chernarus, TownRegion::Livonia, TownRegion::Sakhal];
+    pub const ALL: [TownRegion; 4] = [TownRegion::Chernarus, TownRegion::Sakhal, TownRegion::ChernarusSakhal, TownRegion::Livonia];
     pub fn name(self) -> &'static str {
         match self {
             TownRegion::Chernarus => "Chernarus",
             TownRegion::Livonia => "Livonia",
             TownRegion::Sakhal => "Sakhal",
+            TownRegion::ChernarusSakhal => "Chernarus and Sakhal",
         }
     }
 }
@@ -630,7 +633,7 @@ impl TownGen {
                 g.streets = TownStreets { layout: TownLayout::Grid, block: 105.0, length: 700.0, curves: 0.15, branches: 0.95, lanes: 0.1, dead_ends: 0.2, square: 48.0, ..g.streets };
                 g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.02, 0.85, 0.0), zone([2.0, 7.0], [4.0, 22.0], 0.05, 0.25, 0.0), zone([3.0, 9.0], [6.0, 32.0], 0.1, 0.0, 0.0)];
                 g.services = TownServices { shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 2, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0 };
-                g.estates = TownEstates { count: if region == TownRegion::Sakhal { 6 } else { 4 }, blocks: [4, 9], ..g.estates };
+                g.estates = TownEstates { count: match region { TownRegion::Sakhal => 6, TownRegion::ChernarusSakhal => 5, _ => 4 }, blocks: [4, 9], ..g.estates };
                 g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true; 3], bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, ..g.street_side };
                 (g.middle, g.outer) = (0.38, 0.78);
                 g.turn = 1.0;

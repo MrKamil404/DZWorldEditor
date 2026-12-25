@@ -6,11 +6,11 @@ use dz_core::town::{data, TownGen, TownRegion, TownSize};
 fn main() {
     let db = ModelDb::new("P:\\");
     let mut all: std::collections::BTreeSet<String> = data::all().map(str::to_string).collect();
-    for region in [TownRegion::Chernarus, TownRegion::Livonia, TownRegion::Sakhal] {
+    for region in TownRegion::ALL {
         for size in [TownSize::Hamlet, TownSize::Village, TownSize::SmallTown, TownSize::City] {
             let g = TownGen::preset(region, size);
             all.extend(g.buildings.iter().map(|b| b.model.clone()));
-            all.extend(g.plots.fences.iter().flat_map(|f| [f.model.clone(), f.gate.clone()]));
+            all.extend(g.plots.fences.iter().flat_map(|f| [f.model.clone(), f.gate.clone(), f.wide_gate.clone()]));
             all.extend([g.street_side.pole.clone(), g.street_side.pole_lamp.clone(), g.street_side.lamp.clone()]);
         }
     }
