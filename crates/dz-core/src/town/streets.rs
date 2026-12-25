@@ -281,6 +281,75 @@ impl Grower<'_> {
         }).max_by(|a, b| a.0.total_cmp(&b.0)).map_or(0.0, |b| b.1)
     }
 
+    /// How freely the blocks grew, 0 for a layout drawn with a ruler.
+    fn free(&self) -> f32 {
+        if self.g.streets.layout == TownLayout::Grid { 1.0 - self.g.streets.regular.clamp(0.0, 1.0) } else { 1.0 }
+    }
+
+    /// More main roads that leave the place, from near its middle on.
+    fn lead_out(&mut self, rng: &mut StdRng) {
+        let s = &self.g.streets;
+        for k in 0..s.exits.clamp(2, 6) - 2 {
+            // One on each side of the main street first.
+            let side = if k % 2 == 0 { 1.0f32 } else { -1.0 };
+            for _ in 0..12 {
+                let main = &self.streets[0];
+                let mid = nearest(&main.points, self.area.centre).1;
+                let near = (k / 2) as f32 * s.block + rng.gen_range(0.0..s.block * 0.6);
+                let t = mid + near * if rng.gen_bool(0.5) { 1.0 } else { -1.0 };
+                if t < 25.0 || t > main.length() - 25.0 || self.meetings(0).iter().any(|(_, j, _)| (j - t).abs() < 30.0) {
+                    continue;
+                }
+                let (at, d) = along(&main.points, t);
+                let aim = bearing(d) + std::f32::consts::FRAC_PI_2 * side + rng.gen_range(-0.5..0.5) * self.free();
+                let grown = self.grow(at, aim, self.area.radius * 1.2, s.curves * 0.8, &[0], None, rng);
+                if length(&grown.points) < self.area.radius * 0.45 {
+                    continue;
+                }
+                self.streets.push(Street { points: grown.points, level: 0, family: s.main_road.clone(), half: 0.0, there: false, from: Some(0), to: grown.joined });
+                break;
+            }
+        }
+    }
+
+    /// Short blind streets into land that is far from the others.
+    fn alleys(&mut self, rng: &mut StdRng) {
+        let s = &self.g.streets;
+        if s.layout == TownLayout::Linear || self.free() < 0.15 || s.dead_ends <= 0.0 {
+            return;
+        }
+        for i in 0..self.streets.len() {
+            let line = self.streets[i].points.clone();
+            let total = length(&line);
+            for side in [1.0f32, -1.0] {
+                let mut t = rng.gen_range(30.0..90.0);
+                while t < total - 28.0 {
+                    let (at, d) = along(&line, t);
+                    let here = t;
+                    t += rng.gen_range(50.0..130.0);
+                    let zone = self.g.zone(self.area.out(at));
+                    // The yards behind the terraced houses in the middle stay whole.
+                    if rng.gen::<f32>() > s.dead_ends * self.free() * [0.3, 1.0, 0.8][zone] || !self.area.contains(at) || self.meetings(i).iter().any(|(_, j, _)| (j - here).abs() < 26.0) {
+                        continue;
+                    }
+                    let aim = bearing(d) + std::f32::consts::FRAC_PI_2 * side + rng.gen_range(-0.25..0.25);
+                    let mut points = self.grow(at, aim, rng.gen_range(50.0..120.0), s.curves, &[i], None, rng);
+                    if points.joined.is_some() {
+                        // It ends well before the next street, with room for a house between.
+                        let long = length(&points.points);
+                        points.points = if long > 85.0 { cut(&points.points, long - 38.0) } else { Vec::new() };
+                    }
+                    let points = points.points;
+                    if points.len() < 2 || length(&points) < 40.0 {
+                        continue;
+                    }
+                    let lane = rng.gen::<f32>() < 0.25 + s.lanes;
+                    self.streets.push(Street { points, level: if lane { 2 } else { 1 }, family: if lane { &s.lane_road } else { &s.side_road }.clone(), half: 0.0, there: false, from: Some(i), to: None });
+                }
+            }
+        }
+    }
+
     /// Side streets of street `i`.
     fn branch(&mut self, i: usize, rng: &mut StdRng) -> Vec<usize> {
         let s = &self.g.streets;
@@ -290,21 +359,39 @@ impl Grower<'_> {
             return Vec::new();
         }
         let block = s.block.max(self.apart);
+        // Blocks drawn with a ruler start straight across from one another and are all alike;
+        // the less so, the more freely the place grew.
+        let free = self.free();
+        let ruled = grid && free < 0.15;
+        // Freely grown blocks get wider towards the edge of the place.
+        let wider = |t: f32| if grid { 1.0 + free * (0.05 + 0.75 * self.area.out(along(&line, t.clamp(0.0, total)).0).clamp(0.0, 1.0)) } else { 1.0 };
         // Both ways from the middle of a main street, else from the start of the street.
         let middle = if level == 0 { nearest(&line, self.area.centre).1 } else { 0.0 };
         let mut spots: Vec<(f32, f32)> = Vec::new();
         for side in [1.0f32, -1.0] {
             for way in [1.0f32, -1.0] {
-                let loose = if grid { 0.04 } else { 0.32 };
-                let mut t = middle + way * if level == 0 { if way > 0.0 { if grid || side > 0.0 { 0.0 } else { block * rng.gen_range(0.2..0.6) } } else { block * if grid { 1.0 } else { rng.gen_range(0.7..1.3) } } } else { block * if grid { 1.0 } else { rng.gen_range(0.6..1.2) } };
+                let loose = if grid { 0.04 + free * 0.46 } else { 0.32 };
+                let mut t = middle + way * if level == 0 { if way > 0.0 { if ruled || side > 0.0 { 0.0 } else { block * rng.gen_range(0.2..0.6) } } else { block * if ruled { 1.0 } else { rng.gen_range(0.7..1.3) } } } else { block * if ruled { 1.0 } else { rng.gen_range(0.6..1.2) } };
                 while t >= 0.0 && t <= total - 18.0 {
                     if t > 18.0 || level == 0 && t >= 0.0 {
                         spots.push((t.max(20.0), side));
                     }
-                    t += way * block * (1.0 + rng.gen_range(-loose..=loose));
+                    t += way * block * wider(t) * (1.0 + rng.gen_range(-loose..=loose));
                 }
                 if level > 0 {
                     break;
+                }
+            }
+        }
+        if !ruled {
+            // Most streets of a place that grew meet in a T: of 100 junctions 9 to 15 are
+            // crossroads.
+            let first: Vec<f32> = spots.iter().filter(|s| s.1 > 0.0).map(|s| s.0).collect();
+            for s in spots.iter_mut().filter(|s| s.1 < 0.0) {
+                if let Some(t) = first.iter().copied().min_by(|a, b| (a - s.0).abs().total_cmp(&(b - s.0).abs())).filter(|t| (t - s.0).abs() < block * 0.5) {
+                    if rng.gen_bool(if grid { 0.7 } else { 0.35 }) {
+                        s.0 = t;
+                    }
                 }
             }
         }
@@ -325,10 +412,11 @@ impl Grower<'_> {
             }
             let skip: Vec<usize> = met.iter().filter(|(_, j, _)| (j - t).abs() < 3.0).map(|(k, _, _)| *k).chain([i]).collect();
             let square = std::f32::consts::FRAC_PI_2 * side;
-            let slant = if grid { rng.gen_range(-0.03..0.03) } else { rng.gen_range(-0.28..0.28) * s.curves.clamp(0.0, 1.0) };
+            // Most streets still leave the other one nearly square, so corner houses fit there.
+            let slant = if grid { let u = rng.gen_range(-1.0f32..1.0); rng.gen_range(-0.03..0.03) + u * u.abs() * 0.55 * free } else { rng.gen_range(-0.28..0.28) * s.curves.clamp(0.0, 1.0) };
             let aim = bearing(d) + square + slant;
-            let reach = s.length * if grid { 1.0 } else if level == 0 { rng.gen_range(0.45..1.0) } else { rng.gen_range(0.3..0.7) };
-            let mut grown = self.grow(at, aim, reach, s.curves * if grid { 0.25 } else { 1.0 }, &skip, None, rng);
+            let reach = s.length * if grid { 1.0 - free * rng.gen_range(0.0..0.8) } else if level == 0 { rng.gen_range(0.45..1.0) } else { rng.gen_range(0.3..0.7) };
+            let mut grown = self.grow(at, aim, reach, s.curves * if grid { 0.25 + free * 0.75 } else { 1.0 }, &skip, None, rng);
             if grown.joined.is_none() && grown.points.len() > 3 {
                 self.lead_on(&mut grown, i);
             }
@@ -337,7 +425,8 @@ impl Grower<'_> {
             if long < least {
                 continue;
             }
-            let lane = level > 0 && !grid || lane_roll < s.lanes;
+            // Away from the main street more of them are lanes.
+            let lane = lane_roll < if level > 0 && !grid { 1.0 - (1.0 - s.lanes).powi(2) } else { s.lanes };
             let (level, family) = if lane { (2, &s.lane_road) } else { ((level + 1).min(if grid { 5 } else { 1 }), &s.side_road) };
             self.streets.push(Street { points: grown.points, level, family: family.clone(), half: 0.0, there: false, from: Some(i), to: grown.joined });
             made.push(self.streets.len() - 1);
@@ -429,10 +518,11 @@ pub(super) fn plan(w: &World, area: &Area, g: &TownGen, catalog: &[CatalogPart],
     if grower.streets.is_empty() {
         let heading = grower.best_heading(rng);
         let reach = area.radius * if s.layout == TownLayout::Grid { 1.0 } else { rng.gen_range(0.85..1.0) };
-        let winding = s.curves * if s.layout == TownLayout::Grid { 0.3 } else { 0.8 };
-        // One way and the other from the middle; both leave it along the same line.
+        let winding = s.curves * (0.3 + 0.5 * grower.free());
+        // One way and the other from the middle, nearly along the same line.
         let one = grower.grow(area.centre, heading, reach, winding, &[], None, rng).points;
-        let other = grower.grow(area.centre, heading + std::f32::consts::PI, reach, winding, &[], None, rng).points;
+        let bend = if s.heading.is_none() { rng.gen_range(-0.3..0.3) * grower.free() * s.curves.clamp(0.0, 1.0) } else { 0.0 };
+        let other = grower.grow(area.centre, heading + std::f32::consts::PI + bend, reach, winding, &[], None, rng).points;
         let mut points: Vec<Point> = one.into_iter().rev().chain(other.into_iter().skip(1)).collect();
         if length(&points) < 60.0 {
             bail!("There is no even, dry ground for a street here");
@@ -448,6 +538,7 @@ pub(super) fn plan(w: &World, area: &Area, g: &TownGen, catalog: &[CatalogPart],
             grower.streets.push(Street { points: line, level: 0, family, half: 0.0, there: true, from: None, to: None });
             grower.streets[0].to = Some(1);
         }
+        grower.lead_out(rng);
     }
     let mut queue: std::collections::VecDeque<usize> = (0..grower.streets.len()).collect();
     while let Some(i) = queue.pop_front() {
@@ -457,6 +548,7 @@ pub(super) fn plan(w: &World, area: &Area, g: &TownGen, catalog: &[CatalogPart],
         queue.extend(grower.branch(i, rng));
     }
     grower.close_ends(rng);
+    grower.alleys(rng);
     let mut streets = grower.streets;
     for s in &mut streets {
         if let (false, Some(f)) = (s.there, family(catalog, &s.family)) {

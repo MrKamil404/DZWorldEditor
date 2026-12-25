@@ -32,7 +32,7 @@ const MODELS: &[(&str, &[&str])] = &[
     (r"dz\structures\roads\panels", &["path_panels_damaged"]),
     (r"dz\structures\industrial\garages", &["garage_small", "garage_row_small", "garage_row_big"]),
     (r"dz\structures\industrial\tanks", &["tank_small_gas", "tank_small_rusty"]),
-    (r"dz\structures\industrial\misc", &["misc_haybale", "misc_pallets1", "misc_timbers1", "misc_through_static", "misc_pallet", "misc_pallets3"]),
+    (r"dz\structures\industrial\misc", &["misc_haybale", "misc_pallets1", "misc_timbers1", "misc_through_static", "misc_pallet", "misc_pallets3", "misc_gcontainer_big", "misc_boardspack1", "misc_concretepanels", "misc_pipes", "misc_tirepile"]),
     (r"dz\structures_bliss\industrial\misc", &["misc_tire", "misc_tirepile_large"]),
     (r"dz\structures\military\improvised", &["roadblock_bags_long", "roadblock_cncblock"]),
     (r"dz\structures\military\misc", &["misc_concreteblock1", "misc_flagpole"]),
@@ -413,6 +413,10 @@ pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
         add(r"dz\structures\specific\fuelstation", &[("fuelstation_build", 1.0)], PetrolStation, ALL);
     }
     add(r"dz\structures\industrial\garages", &[("garage_row_small", 1.0), ("garage_row_big", 0.3)], Garage, OUT);
+    add(r"dz\structures\industrial\houses", &[("factory_lathes", 1.1), ("factory_small", 0.7), ("workshop1", 0.4), ("workshop2", 0.4), ("workshop3", 0.4), ("workshop4", 0.4)], Works, OUT);
+    add(r"dz\structures\industrial\cementworks", &[("cementworks_hall2_grey", 0.7), ("cementworks_hall2_brick", 0.7), ("cementworks_hall1", 0.6)], Works, OUT);
+    add(r"dz\structures\industrial\garages", &[("garage_big", 1.0)], Works, OUT);
+    add(r"dz\structures\industrial\sheds", &[("shed_closed", 1.2)], Works, OUT);
     add(FARMS, &[("barn_brick1", 0.8), ("barn_brick2", 1.4), ("barn_wood2", 1.2), ("barn_wood1", 0.6), ("farm_cowsheda", 0.8), ("farm_cowshedb", 0.9), ("farm_cowshedc", 0.7)], Farm, OUT);
     out
 }

@@ -5,9 +5,10 @@
 //! `project=DIR` to save the land and the generator as a project before it is run, `find=NAME`
 //! to list where the models with that in their name stand, `prefabs` to put in a plot, a town
 //! hall and a playground laid out as prefabs, `homes=W0,W1,D0,D1`, `terraces=...` and
-//! `services=...` for the width and depth of plots, `scattered=S` for the share of estates whose
-//! blocks stand freely, `slits` to list where city houses stand
-//! next to one another without touching, and those that stand on their own.
+//! `services=...` for the width and depth of plots, `regular=R` and `exits=N` for the streets,
+//! `scattered=S` for the share of estates whose blocks stand freely, `slits` to list where city
+//! houses stand next to one another without touching (at a slant they are further apart than it
+//! says), and those that stand on their own.
 //!
 //! Every building is drawn with a red line along the side that faces the road.
 use dz_core::model_info::ModelDb;
@@ -40,6 +41,8 @@ fn main() -> anyhow::Result<()> {
     if has("grid") { g.streets.layout = TownLayout::Grid }
     if has("line") { g.streets.layout = TownLayout::Linear }
     if has("branch") { g.streets.layout = TownLayout::Branching }
+    if let Some(s) = args.iter().find_map(|a| a.strip_prefix("regular=")?.parse().ok()) { g.streets.regular = s; }
+    if let Some(s) = args.iter().find_map(|a| a.strip_prefix("exits=")?.parse().ok()) { g.streets.exits = s; }
     if let Some(s) = args.iter().find_map(|a| a.strip_prefix("scattered=")?.parse().ok()) { g.estates.scattered = s; }
     let zoom: f32 = args.iter().find_map(|a| a.strip_prefix("zoom=")?.parse().ok()).unwrap_or(2.0);
 

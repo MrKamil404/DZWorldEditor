@@ -242,6 +242,12 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   again lays all of them anew, so make such changes last. Layouts: *Along one street*, *Branching
   streets* and *Blocks*. Side streets start at the edge of the street they leave, as on the maps
   of the game, and keep below the **steepest street** you allow.
+  * **Regular blocks** (for *Blocks*) says how even the streets of a city are. Low, they bend, meet
+    at all angles and make blocks of all sizes, as in towns that grew over the centuries. High, they
+    are straight as if drawn with a ruler. Cities built like Livonia and Chernarus start low, those
+    like Sakhal higher; this and the numbers of streets come from the maps of 15 real towns.
+  * **Main roads out** is how many main roads leave the place. The main street makes two of them, the
+    others start near the middle.
   * **Open square in the middle** is paved, with trees in grates, benches, lamps and a monument or a
     fountain. **Town hall on the square** says how often one of the offices, a town hall if there is
     one, stands at its far end and looks at the street across it.
@@ -249,6 +255,10 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
     street. With **Join a road nearby**, the main street is led on to the nearest road outside.
 * **Middle, round it, edge**: houses stand closer to each other and to the road in the middle.
   Each of the three parts has its own distances, share of empty plots and terraced houses.
+  * **Overgrown empty plots** says how many of the empty plots have bushes and young trees on them.
+  * **Houses askew to the road** is the share of houses with a garden that stand clearly turned off
+    the line of the road, by up to the angle below it. Neighbours are often turned alike.
+    **Random turn** moves all houses a little.
 * **Terraced houses** is the share of blocks that have them. No two blocks are alike: the houses
   take the whole block, about half of it, one side of a street, two sides or only a corner, and
   houses with gardens stand on the rest. **Whole blocks of them** says how many blocks they close
@@ -283,6 +293,9 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
 * **Shops, services and farms** sets how many shops, pubs, churches, schools, police stations and
   so on the place has. The most important ones stand by the square and the main street. Farms stand
   on the edge.
+  * A **Factory** is two or three halls and workshops round a fenced yard, away from the middle.
+  * **Parks** are lawns by a street with paths, benches, old trees and a monument, each in another
+    part of the place.
 * **Car parks and details** is about shops, pubs, offices, clinics, stations and schools. A car park
   lies beside the building with its own way in from the road, painted bays and wrecks in some of
   them. Big shops stand back from the street behind theirs, with a way past the shop to a yard for
@@ -304,6 +317,8 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
     each on its own. **Depth m** is the length from the road to the back. With **Set the width** you
     choose the width along the road too. Give terraced houses a large depth for long yards behind
     them, and houses a large width for wide gardens. Where there is less room, plots are smaller.
+  * **Houses in a second row** is the share of houses with another one behind them, on a plot of its
+    own at the end of a dirt way between two older plots. They stand only where there is enough land.
   * **Shared courtyards** says how many yards behind terraced houses belong to all neighbours:
     bins, a row of sheds, parked cars, garages and a sandbox. The others look like the yard of one
     house. **Small gardens at the back** says how many rows have gardens at the far end.

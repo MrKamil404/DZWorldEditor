@@ -13,8 +13,9 @@ use rand::seq::SliceRandom;
 use rand::Rng;
 use std::collections::HashMap;
 
-/// Round a corner the row goes on for so many metres: the corner house and a neighbour.
-const ROUND: std::ops::Range<f32> = 27.0..42.0;
+/// Round a corner the row goes on for so many metres: half the road, the corner house and at
+/// least one neighbour.
+const ROUND: std::ops::Range<f32> = 38.0..52.0;
 /// So far from a corner a row ends that does not go round it.
 const SHORT: std::ops::Range<f32> = 22.0..36.0;
 /// What is longer in metres is no block but the edge of the place.

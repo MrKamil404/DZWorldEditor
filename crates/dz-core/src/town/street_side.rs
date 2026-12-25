@@ -143,7 +143,10 @@ impl Builder<'_> {
         }
         let plots: Vec<(usize, f32, f32, f32)> = self.plots.iter().filter(|p| !self.sets.contains_key(&p.placed)).filter_map(|plot| {
             let p = &self.placed[plot.placed];
-            (!matches!(p.role, TownRole::Terrace | TownRole::TerraceCorner)).then_some((p.street, p.side, p.t, p.half))
+            (!matches!(p.role, TownRole::Terrace | TownRole::TerraceCorner)).then_some(match self.rear(plot.placed) {
+                Some(r) => (r.street, r.side, r.gate(), 0.0),
+                None => (p.street, p.side, p.t, p.half),
+            })
         }).collect();
         for (street, side, t, half) in plots {
             for x in [t - half - 2.6, t, t + half + 2.6] {
@@ -456,7 +459,7 @@ impl Builder<'_> {
     }
 
     fn post_boxes(&mut self, want: &super::TownStreetSide, rng: &mut StdRng) {
-        let at: Vec<(usize, f32, f32)> = self.plots.iter().filter(|p| !self.sets.contains_key(&p.placed)).map(|p| &self.placed[p.placed]).filter(|p| p.role == TownRole::Home).map(|p| (p.street, p.side, p.t + if p.t as i32 % 2 == 0 { 1.4 } else { -1.4 })).collect();
+        let at: Vec<(usize, f32, f32)> = self.plots.iter().filter(|p| !self.sets.contains_key(&p.placed) && self.rear(p.placed).is_none()).map(|p| &self.placed[p.placed]).filter(|p| p.role == TownRole::Home).map(|p| (p.street, p.side, p.t + if p.t as i32 % 2 == 0 { 1.4 } else { -1.4 })).collect();
         for (street, side, t) in at {
             if rng.gen::<f32>() < want.benches * 0.5 {
                 let off = self.walk(street, t).map_or(self.g.plots.verge.max(0.5) - 0.45, |w| w.width - 0.35);

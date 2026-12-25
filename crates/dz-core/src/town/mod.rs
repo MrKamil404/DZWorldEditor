@@ -32,8 +32,10 @@ mod corners;
 pub mod data;
 mod estates;
 mod market;
+mod parks;
 mod pavements;
 mod scattered;
+mod second_row;
 mod services;
 mod plots;
 pub mod prefabs;
@@ -182,6 +184,8 @@ pub enum TownRole {
     PetrolStation,
     /// Buildings of farms on the edge of the place.
     Farm,
+    /// Halls and workshops of a factory round a yard.
+    Works,
     /// The open square in the middle, or what stands in the middle of it.
     Square,
     /// Any other place there are only a few of: a playground, a market, a memorial.
@@ -193,10 +197,10 @@ pub enum TownRole {
 }
 
 impl TownRole {
-    pub const ALL: [TownRole; 18] = [
+    pub const ALL: [TownRole; 19] = [
         TownRole::Home, TownRole::Terrace, TownRole::TerraceCorner, TownRole::Flats, TownRole::Shop, TownRole::Kiosk, TownRole::Pub, TownRole::Church,
         TownRole::Clinic, TownRole::Police, TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::PetrolStation, TownRole::Garage, TownRole::Farm,
-        TownRole::Square, TownRole::Other,
+        TownRole::Works, TownRole::Square, TownRole::Other,
     ];
     /// What a prefab can be, see [`prefabs`]. Terraced houses share their walls with their
     /// neighbours, so they have no plots of their own.
@@ -205,12 +209,12 @@ impl TownRole {
     }
     /// What a kind made by the user can be treated like, see [`TownGroup`].
     pub fn for_groups() -> impl Iterator<Item = TownRole> {
-        Self::COUNTED.into_iter().filter(|r| !matches!(r, TownRole::Farm | TownRole::PetrolStation))
+        Self::COUNTED.into_iter().filter(|r| !matches!(r, TownRole::Farm | TownRole::Works | TownRole::PetrolStation))
     }
     /// The roles placed by number instead of filling the streets.
-    pub const COUNTED: [TownRole; 13] = [
+    pub const COUNTED: [TownRole; 14] = [
         TownRole::Shop, TownRole::Kiosk, TownRole::Pub, TownRole::Church, TownRole::Clinic, TownRole::Police,
-        TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::PetrolStation, TownRole::Garage, TownRole::Farm, TownRole::Other,
+        TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::PetrolStation, TownRole::Garage, TownRole::Farm, TownRole::Works, TownRole::Other,
     ];
     /// The roads buildings of this kind usually stand along, see [`TownBuilding::roads`].
     pub fn usual_roads(self) -> [bool; 3] {
@@ -218,6 +222,10 @@ impl TownRole {
             TownRole::Home | TownRole::Garage | TownRole::Farm | TownRole::Church | TownRole::Pub | TownRole::Other => [true; 3],
             _ => [true, true, false],
         }
+    }
+    /// Whether several buildings of it stand round one yard, on one plot.
+    pub fn has_yard(self) -> bool {
+        matches!(self, TownRole::Farm | TownRole::Works)
     }
     pub fn name(self) -> &'static str {
         match self {
@@ -237,6 +245,7 @@ impl TownRole {
             TownRole::Garage => "Garages",
             TownRole::PetrolStation => "Petrol station",
             TownRole::Farm => "Farm",
+            TownRole::Works => "Factory",
             TownRole::Square => "Town square",
             TownRole::Other => "Other place",
         }
@@ -310,6 +319,11 @@ pub struct TownStreets {
     pub length: f32,
     /// How much streets wind, 0..1.
     pub curves: f32,
+    /// How square and alike the blocks are, 0..1: at 0 as in a town that grew by itself, at 1
+    /// drawn with a ruler. Only for [`TownLayout::Grid`].
+    pub regular: f32,
+    /// How many main roads lead out of the place; the main street makes two of them.
+    pub exits: u32,
     /// How many of the possible side streets are built, 0..1.
     pub branches: f32,
     /// Share of side streets that are lanes.
@@ -330,7 +344,7 @@ impl Default for TownStreets {
     fn default() -> Self {
         Self {
             layout: TownLayout::Branching, use_roads: true, link: 250.0, heading: None, main_road: "asf2".into(), side_road: "asf3".into(), lane_road: "mud".into(),
-            block: 85.0, length: 190.0, curves: 0.5, branches: 0.7, lanes: 0.45, dead_ends: 0.6, max_grade: 12.0, grade: true, square: 0.0, town_hall: 0.85,
+            block: 85.0, length: 190.0, curves: 0.5, regular: 1.0, exits: 2, branches: 0.7, lanes: 0.45, dead_ends: 0.6, max_grade: 12.0, grade: true, square: 0.0, town_hall: 0.85,
         }
     }
 }
@@ -375,6 +389,10 @@ pub struct TownServices {
     pub garages: u32,
     pub petrol_stations: u32,
     pub farms: u32,
+    /// Factories: halls and workshops round a fenced yard.
+    pub works: u32,
+    /// Parks with paths, benches and old trees.
+    pub parks: u32,
     /// Places of the kind [`TownRole::Other`].
     pub others: u32,
 }
@@ -421,6 +439,7 @@ impl TownServices {
             TownRole::Garage => &mut self.garages,
             TownRole::PetrolStation => &mut self.petrol_stations,
             TownRole::Farm => &mut self.farms,
+            TownRole::Works => &mut self.works,
             TownRole::Other => &mut self.others,
             TownRole::Home | TownRole::Terrace | TownRole::TerraceCorner | TownRole::Flats | TownRole::Square => return None,
         })
@@ -466,6 +485,9 @@ pub struct TownPlots {
     pub service_fences: Vec<TownFence>,
     /// Metres between the edge of the road and the fence.
     pub verge: f32,
+    /// Share of the houses with another one behind them, at the end of a way of its own, where
+    /// the land allows it.
+    pub second_row: f32,
 }
 
 /// How big the plots of one kind of building are, in metres, each from and to.
@@ -504,7 +526,7 @@ impl TownPlots {
             TownRole::Terrace | TownRole::TerraceCorner => self.terraces,
             TownRole::Flats => self.flats,
             // A farm is as wide as its yard.
-            TownRole::Farm => TownPlotSize { width: [0.0; 2], depth: self.depth },
+            TownRole::Farm | TownRole::Works => TownPlotSize { width: [0.0; 2], depth: self.depth },
             _ => self.services,
         }
     }
@@ -513,7 +535,7 @@ impl TownPlots {
 impl Default for TownPlots {
     fn default() -> Self {
         let terraces = TownPlotSize { width: [22.0, 34.0], depth: [44.0, 74.0] };
-        Self { depth: [26.0, 48.0], width: [0.0; 2], terraces, flats: Default::default(), services: Default::default(), fenced: 0.8, front_fence: 0.75, fences: Vec::new(), service_fences: Vec::new(), verge: 1.8 }
+        Self { depth: [26.0, 48.0], width: [0.0; 2], terraces, flats: Default::default(), services: Default::default(), fenced: 0.8, front_fence: 0.75, fences: Vec::new(), service_fences: Vec::new(), verge: 1.8, second_row: 0.0 }
     }
 }
 
@@ -539,11 +561,14 @@ pub struct TownYards {
     /// Share of the rows of terraced houses that have small fenced gardens at the back of their
     /// yards, where these are long enough.
     pub back_gardens: f32,
+    /// Share of the plots left empty that are grown over with bushes and trees.
+    #[serde(default)]
+    pub overgrown: f32,
 }
 
 impl Default for TownYards {
     fn default() -> Self {
-        Self { sheds: 0.75, toilets: 0.3, animals: 0.4, gardens: 0.35, trees: 0.7, bushes: 0.45, wood: 0.5, seats: 0.45, tanks: 0.2, bins: 0.5, rubbish: 0.12, wrecks: 0.12, courts: 0.75, back_gardens: 0.55 }
+        Self { sheds: 0.75, toilets: 0.3, animals: 0.4, gardens: 0.35, trees: 0.7, bushes: 0.45, wood: 0.5, seats: 0.45, tanks: 0.2, bins: 0.5, rubbish: 0.12, wrecks: 0.12, courts: 0.75, back_gardens: 0.55, overgrown: 0.6 }
     }
 }
 
@@ -707,6 +732,11 @@ pub struct TownGen {
     pub ground: TownGround,
     /// Degrees buildings are turned off the line of the road at random.
     pub turn: f32,
+    /// Share of the houses that stand clearly askew to the road, and by how many degrees at
+    /// most. Neighbours are often turned alike.
+    #[serde(default)]
+    pub askew: f32,
+    pub askew_by: f32,
 }
 
 impl Default for TownGen {
@@ -738,8 +768,11 @@ impl TownGen {
             car_parks: TownCarParks::default(),
             street_side: TownStreetSide::default(),
             ground: TownGround::default(),
-            turn: 2.0,
+            turn: 4.0,
+            askew: 0.3,
+            askew_by: 22.0,
         };
+        g.plots.second_row = 0.6;
         [g.street_side.pavement, g.street_side.pavement_narrow] = data::pavements(region);
         match size {
             TownSize::Hamlet => {
@@ -751,26 +784,35 @@ impl TownGen {
                 g.car_parks = TownCarParks { share: 0.3, bays: [2, 5], ..g.car_parks };
                 g.yards.sheds = 0.9;
             }
-            TownSize::Village => g.car_parks = TownCarParks { share: 0.6, bays: [3, 8], ..g.car_parks },
+            TownSize::Village => {
+                g.car_parks = TownCarParks { share: 0.6, bays: [3, 8], ..g.car_parks };
+                g.streets = TownStreets { block: 76.0, length: 210.0, exits: 3, branches: 0.8, lanes: 0.4, dead_ends: 0.35, ..g.streets };
+            }
             TownSize::SmallTown => {
                 g.radius = 330.0;
-                g.streets = TownStreets { block: 95.0, length: 260.0, curves: 0.35, branches: 0.85, lanes: 0.3, dead_ends: 0.4, square: 34.0, ..g.streets };
-                g.zones = [zone([1.0, 4.0], [2.0, 12.0], 0.03, 0.6, 0.0), zone([2.0, 7.0], [5.0, 26.0], 0.06, 0.0, 0.0), zone([3.0, 10.0], [8.0, 38.0], 0.12, 0.0, 0.0)];
-                g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, garages: 2, petrol_stations: 1, farms: 1, ..Default::default() };
+                g.streets = TownStreets { block: 80.0, length: 260.0, curves: 0.45, exits: 3, branches: 0.9, lanes: 0.25, dead_ends: 0.6, square: 34.0, ..g.streets };
+                g.zones = [zone([1.0, 4.0], [2.0, 12.0], 0.03, 0.85, 0.0), zone([2.0, 7.0], [5.0, 34.0], 0.16, 0.45, 0.0), zone([3.0, 10.0], [8.0, 46.0], 0.24, 0.05, 0.0)];
+                g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, garages: 2, petrol_stations: 1, farms: 1, works: 1, parks: 1, ..Default::default() };
+                (g.turn, g.askew, g.plots.second_row) = (2.5, 0.25, 0.5);
                 g.estates = TownEstates { count: 1, blocks: [2, 4], ..g.estates };
                 g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true, true, false], bus_stops: 2, pumps: 2, tree_spacing: 16.0, benches: 0.6, parked: 1.0, ..g.street_side };
             }
             TownSize::City => {
                 g.radius = 480.0;
                 g.car_parks = TownCarParks { share: 0.85, bays: [4, 18], ..g.car_parks };
-                g.streets = TownStreets { layout: TownLayout::Grid, block: 105.0, length: 700.0, curves: 0.15, branches: 0.95, lanes: 0.1, dead_ends: 0.2, square: 48.0, ..g.streets };
-                g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.02, 0.95, 0.0), zone([2.0, 7.0], [4.0, 22.0], 0.05, 0.35, 0.0), zone([3.0, 9.0], [6.0, 32.0], 0.1, 0.0, 0.0)];
-                g.services = TownServices { others: 0, shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 2, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0 };
+                g.streets = TownStreets { layout: TownLayout::Grid, block: 140.0, length: 700.0, curves: 0.45, exits: 4, branches: 0.78, lanes: 0.1, dead_ends: 0.7, square: 48.0, ..g.streets };
+                // Measured on real towns: those of Poland and Bohemia grew by themselves, those of
+                // Russia have more straight streets and even blocks.
+                g.streets.regular = match region { TownRegion::Livonia => 0.15, TownRegion::Chernarus => 0.3, TownRegion::ChernarusSakhal => 0.45, TownRegion::Sakhal => 0.6 };
+                g.streets.curves *= 1.2 - g.streets.regular;
+                g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.03, 0.95, 0.0), zone([2.0, 7.0], [6.0, 42.0], 0.28, 0.6, 0.0), zone([3.0, 9.0], [8.0, 56.0], 0.36, 0.08, 0.0)];
+                g.services = TownServices { others: 0, shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 2, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0, works: 4, parks: 3 };
                 g.estates = TownEstates { count: match region { TownRegion::Sakhal => 6, TownRegion::ChernarusSakhal => 5, _ => 4 }, blocks: [4, 9], ..g.estates };
                 g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true; 3], bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, parked: 1.8, ..g.street_side };
                 g.zones[0].closed = 0.3;
                 (g.middle, g.outer) = (0.38, 0.78);
                 g.turn = 1.0;
+                (g.askew, g.plots.second_row) = (0.12, 0.6);
             }
         }
         if matches!(size, TownSize::Hamlet | TownSize::Village) {
@@ -870,7 +912,7 @@ impl TownGen {
 
     /// How many buildings and places are placed by number.
     pub fn counted(&self) -> u32 {
-        TownRole::COUNTED.iter().map(|r| self.services.count(*r)).sum::<u32>() + self.groups.iter().map(|g| g.count).sum::<u32>()
+        TownRole::COUNTED.iter().map(|r| self.services.count(*r)).sum::<u32>() + self.services.parks + self.groups.iter().map(|g| g.count).sum::<u32>()
     }
 
     pub fn remove_prefab(&mut self, id: u64) {

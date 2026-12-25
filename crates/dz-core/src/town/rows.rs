@@ -489,16 +489,18 @@ impl Builder<'_> {
         Some(Joined { building: c.building, object: o, foot, width, middle: [from[0] + dir[0] * width * 0.5, from[1] + dir[1] * width * 0.5] })
     }
 
-    /// Whether a house of a row fits. It joins the corner houses at `walls`, and may touch the
-    /// first house of the other row there, behind the corner house. From any other building it
-    /// keeps far enough for a way between them.
+    /// Whether a house of a row fits. It joins the corner houses at `walls`. The first houses of
+    /// the two rows there may touch behind the corner house. From any other building it keeps far
+    /// enough for a way between them.
     fn fits_beside(&self, f: &Footprint, walls: &[Point]) -> bool {
         let f = f.grown(-0.05);
         let away = |o: &Footprint| walls.iter().map(|w| (w[0] - o.centre[0]).hypot(w[1] - o.centre[1])).fold(f32::MAX, f32::min);
+        let corners: Vec<&Footprint> = self.placed.iter().map(|p| &p.foot).filter(|o| away(o) < 0.01).collect();
+        let first = |o: &Footprint| corners.iter().any(|c| c.gap(o) < 0.4 && c.gap(&f) < 0.4);
         // How near it may come: nothing holds for a corner house it joins.
         let room = |p: &Placed| match away(&p.foot) {
             d if d < 0.01 => f32::MIN,
-            d if d < 26.0 && p.role == TownRole::Terrace => -0.6,
+            _ if p.role == TownRole::Terrace && first(&p.foot) => -0.6,
             _ => WAY[0] - 1.0,
         };
         let own = |o: &Footprint| self.placed.iter().any(|p| p.foot.centre == o.centre && room(p) < 0.0);

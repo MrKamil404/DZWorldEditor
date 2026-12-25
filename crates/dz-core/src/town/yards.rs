@@ -116,7 +116,9 @@ impl Builder<'_> {
         let house = [f.half[1 - deep], f.half[deep]];
         let (left, on_right) = (-house[0] - x[0], x[1] - house[0]);
         let wide = left.max(on_right);
-        let drive = (wide >= 4.0).then(|| if on_right >= left { house[0] + (on_right * 0.5).min(3.2) } else { -house[0] - (left * 0.5).min(3.2) });
+        // To a house in the second row one comes by its way.
+        let by_right = self.rear(plot.placed).map_or(on_right >= left, |r| local(&self.at(r.street, r.side, r.gate(), r.d[0]).0).0 > 0.0);
+        let drive = (wide >= 4.0).then(|| if by_right { house[0] + (on_right * 0.5).min(3.2) } else { -house[0] - (left * 0.5).min(3.2) });
         let ring = &plot.outline;
         let n = ring.len();
         // The first edges run along the street.
@@ -224,7 +226,7 @@ impl Builder<'_> {
             }
             let role = self.placed[plot.placed].role;
             let yard = self.yard(plot);
-            if !matches!(role, TownRole::Farm) {
+            if !role.has_yard() {
                 self.keep_ways_free(plot, &yard);
             }
             match role {
@@ -232,10 +234,9 @@ impl Builder<'_> {
                 TownRole::Terrace => self.fill_back_yard(plot, &yard, rng),
                 TownRole::Flats => self.flats_yard(&yard, rng),
                 TownRole::Church | TownRole::School => self.green_yard(&yard, rng),
-                TownRole::Farm => {}
                 _ => {}
             }
-            if !matches!(role, TownRole::Home | TownRole::Terrace | TownRole::Flats | TownRole::Farm) {
+            if !matches!(role, TownRole::Home | TownRole::Terrace | TownRole::Flats) && !role.has_yard() {
                 self.surroundings(role, &yard, rng);
                 if !matches!(role, TownRole::Church | TownRole::School) {
                     self.front_yard(role, &yard, rng);
@@ -258,6 +259,7 @@ impl Builder<'_> {
         self.fill_square(rng);
         self.free = Default::default();
         self.fill_gardens(rng);
+        self.grow_over(rng);
     }
 
     /// The way from the road to the house and to the back of the yard stays open.
@@ -543,6 +545,8 @@ impl Builder<'_> {
             let share = match role {
                 TownRole::Home => 1.0,
                 TownRole::Church | TownRole::School | TownRole::Farm => 1.2,
+                // Nobody leaves a factory open.
+                TownRole::Works => 4.0,
                 TownRole::Shop if area > super::surroundings::MARKET || self.lots.iter().any(|l| l.before.is_some_and(|b| b.0 == plot.placed)) => 1.1,
                 TownRole::Clinic if ground_behind(role, area) > 20.0 => 1.2,
                 TownRole::Clinic | TownRole::Police => 0.7,
@@ -553,8 +557,8 @@ impl Builder<'_> {
                 continue;
             }
             let behind_cars = self.lots.iter().any(|l| l.before.is_some_and(|b| b.0 == plot.placed));
-            let front = !behind_cars && rng.gen::<f32>() < want.front_fence || matches!(role, TownRole::Church | TownRole::School);
-            let service = matches!(role, TownRole::Shop | TownRole::Clinic | TownRole::Police | TownRole::FireStation | TownRole::Garage | TownRole::PetrolStation);
+            let front = !behind_cars && rng.gen::<f32>() < want.front_fence || matches!(role, TownRole::Church | TownRole::School | TownRole::Works);
+            let service = matches!(role, TownRole::Shop | TownRole::Clinic | TownRole::Police | TownRole::FireStation | TownRole::Garage | TownRole::PetrolStation | TownRole::Works);
             let fences = if service && !services.is_empty() { &services } else { &fences };
             let pool: Vec<&&super::TownFence> = fences.iter().filter(|f| f.street || !front).collect();
             let Some(fence) = pool.choose_weighted(rng, |f| f.weight).ok().copied().or_else(|| fences.first()).copied() else { continue };
@@ -654,6 +658,16 @@ impl Builder<'_> {
         let mut openings = Openings::new(self.db, &fence.model, line, taken, runs.len() > 1);
         let along_street = self.runs_with_street(plot, yard);
         let on_street = |x: f32| if along_street { p.t + x } else { p.t - x };
+        if let (Some(rear), [front]) = (self.rear(plot.placed), runs) {
+            // At the end of its way, and not past it: there is the fence of the house before.
+            let (wide, at, model) = (rear.way[1] - rear.way[0], rear.gate(), fence.wide_gate.trim());
+            if model.is_empty() || openings.width(model).is_none_or(|w| w > wide + 0.1) {
+                openings.force(front, at, "", wide - 0.4);
+            } else if !openings.open(runs, at, 0.4, model, wide) {
+                openings.force(front, at, model, wide);
+            }
+            return openings.list;
+        }
         if let Some(x) = yard.drive {
             let model = fence.wide_gate.trim();
             // Without a gate that fits, a gap a car gets through.
@@ -664,7 +678,7 @@ impl Builder<'_> {
                 let _ = widths.into_iter().any(|w| openings.open(runs, on_street(x), 5.0, "", w));
             }
         }
-        if role != TownRole::Farm {
+        if !role.has_yard() {
             // Near the path to the door, else as close to it as the pieces allow.
             openings.open(runs, p.t, f32::MAX, fence.gate.trim(), 1.2);
         }
@@ -696,7 +710,7 @@ impl Builder<'_> {
             line.push(at(plot.t[0], d));
             return (line, Vec::new());
         }
-        if p.front - plot.d[0] < 2.6 && role != TownRole::Farm {
+        if p.front - plot.d[0] < 2.6 && !role.has_yard() {
             let d = p.front + 0.4;
             let (left, right) = ([at(p.t - p.half, d), at(plot.t[0], d)], [at(plot.t[1], d), at(p.t + p.half, d)]);
             let mut line = left.to_vec();

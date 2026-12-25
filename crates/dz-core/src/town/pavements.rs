@@ -235,7 +235,12 @@ impl Builder<'_> {
     pub fn others(&self, i: usize) -> Vec<Other> {
         const ON: f32 = 9.0;
         let me = &self.net.streets[i];
-        self.net.streets.iter().enumerate().filter(|(k, _)| *k != i).map(|(k, s)| {
+        // Streets in other parts of the place do not matter.
+        const NEAR: f32 = 40.0;
+        let bounds = |o: &[Point]| o.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+        let mine = bounds(&me.points);
+        let near = |o: [f32; 4]| o[0] < mine[2] + NEAR && o[2] > mine[0] - NEAR && o[1] < mine[3] + NEAR && o[3] > mine[1] - NEAR;
+        self.net.streets.iter().enumerate().filter(|(k, s)| *k != i && near(bounds(&s.points))).map(|(k, s)| {
             let mut o = Other { street: k, line: s.points.clone(), before: 0.0, joins: Vec::new() };
             for end in 0..2 {
                 if end == 1 {

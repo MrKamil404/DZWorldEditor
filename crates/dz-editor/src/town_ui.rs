@@ -159,6 +159,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         for role in TownRole::COUNTED {
             if let Some(n) = g.services.count_mut(role) { count_row(ui, t(role.name()), n, 0..=20); }
         }
+        ui.scope(|ui| count_row(ui, t("Parks"), &mut g.services.parks, 0..=20)).response.on_hover_text(t("Lawns by a street with paths, benches, old trees and a monument."));
         for k in &mut g.groups { ui.push_id(k.id, |ui| count_row(ui, k.name.clone(), &mut k.count, 0..=20)); }
     });
     group(ui, "town_estates", format!("{} ({})", t("Housing estates"), g.estates.count), false, |ui| {
@@ -216,7 +217,10 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
                 share(ui, t("Blocks of flats"), &mut z.flats);
             });
         }
+        ui.scope(|ui| share(ui, t("Overgrown empty plots"), &mut g.yards.overgrown)).response.on_hover_text(t("Share of the empty plots with bushes and young trees on them."));
         number(ui, t("Random turn ±°"), &mut g.turn, 0.0..=15.0);
+        ui.scope(|ui| share(ui, t("Houses askew to the road"), &mut g.askew)).response.on_hover_text(t("Share of the houses with a garden that stand clearly askew. Neighbours are often turned alike, as along an old field border."));
+        if g.askew > 0.0 { number(ui, t("Askew by up to °"), &mut g.askew_by, 3.0..=45.0); }
     });
     let own = g.buildings.iter().filter(|b| b.prefab.is_some()).count();
     group(ui, "town_prefabs", format!("{} ({own})", t("Prefabs")), false, |ui| prefabs(ui, g, cx));
@@ -225,6 +229,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         ui.weak(t("How big plots are. Where there is less room they are smaller."));
         plot_sizes(ui, &mut g.plots);
         ui.separator();
+        ui.scope(|ui| share(ui, t("Houses in a second row"), &mut g.plots.second_row)).response.on_hover_text(t("Share of the houses with another one behind them, at the end of a way of its own, where there is enough land."));
         number(ui, t("Verge by the road m"), &mut g.plots.verge, 0.0..=10.0);
         share(ui, t("Fenced plots"), &mut g.plots.fenced);
         share(ui, t("Fence by the road"), &mut g.plots.front_fence);
@@ -334,6 +339,10 @@ fn streets(ui: &mut egui::Ui, g: &mut TownGen, p: &PanelContext) {
     let mut own = s.heading.is_some();
     if ui.checkbox(&mut own, t("Set the direction of the main street")).on_hover_text(t("Otherwise it follows the flattest way through the place.")).changed() { s.heading = own.then_some(90.0); }
     if let Some(h) = &mut s.heading { number(ui, t("Direction °"), h, 0.0..=360.0); }
+    if s.layout == TownLayout::Grid {
+        ui.scope(|ui| share(ui, t("Regular blocks"), &mut s.regular)).response.on_hover_text(t("High: straight streets and even blocks, as drawn with a ruler. Low: bent streets and blocks of all sizes, as in a town that grew over the centuries."));
+    }
+    ui.scope(|ui| count_row(ui, t("Main roads out"), &mut s.exits, 2..=6)).response.on_hover_text(t("How many main roads leave the place. The main street makes two of them. Counts only where the main street is a new one."));
     number(ui, t("Side streets every m"), &mut s.block, 40.0..=300.0);
     number(ui, t("Longest side street m"), &mut s.length, 40.0..=1500.0);
     share(ui, t("Side streets built"), &mut s.branches);
