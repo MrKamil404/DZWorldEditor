@@ -1,6 +1,7 @@
 //! Interface modelled on Unreal Engine 5 and Enfusion Workbench: panels with tabs on a darker
 //! ground, fields darker than the panel, one accent for what is active and a yellow frame round
 //! the view in use. The colours are those of the theme in use, [`pal`] (see [`crate::palette`]).
+use crate::details_search;
 use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, Stroke, TextStyle};
 
 pub use crate::palette::current as pal;
@@ -156,9 +157,20 @@ pub fn tool_group<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) ->
 
 /// Section header used in the side panels, like the Details panel of the Unreal editor.
 pub fn section(ui: &mut egui::Ui, title: &str, open: bool, add: impl FnOnce(&mut egui::Ui)) {
-    let id = ui.make_persistent_id(title);
-    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
-    let is_open = state.is_open();
+    details_search::fold(ui, &[title], 26.0, 8.0, |ui| { section_bar(ui, title, true); }, |ui, found, add| {
+        let id = ui.make_persistent_id(title);
+        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open || found);
+        if section_bar(ui, title, state.is_open()).clicked() {
+            state.toggle(ui);
+        }
+        state.show_body_unindented(ui, |ui| {
+            egui::Frame::new().inner_margin(Margin { left: 8, right: 8, top: 6, bottom: 8 }).show(ui, add);
+        });
+    }, add);
+}
+
+/// The bar of a [`section`].
+fn section_bar(ui: &mut egui::Ui, title: &str, is_open: bool) -> egui::Response {
     let rect = ui.available_rect_before_wrap();
     let height = 26.0;
     let (bar, resp) = ui.allocate_exact_size(egui::vec2(rect.width(), height), egui::Sense::click());
@@ -174,12 +186,7 @@ pub fn section(ui: &mut egui::Ui, title: &str, open: bool, add: impl FnOnce(&mut
     let arrow = if is_open { vec![c + egui::vec2(-4.0, -2.0), c + egui::vec2(4.0, -2.0), c + egui::vec2(0.0, 3.0)] } else { vec![c + egui::vec2(-2.0, -4.0), c + egui::vec2(3.0, 0.0), c + egui::vec2(-2.0, 4.0)] };
     p.add(egui::Shape::convex_polygon(arrow, pal().text_dim, Stroke::NONE));
     p.text(egui::pos2(bar.left() + 21.0, bar.center().y), egui::Align2::LEFT_CENTER, title, crate::icons::strong(13.0), pal().text_bright);
-    if resp.clicked() {
-        state.toggle(ui);
-    }
-    state.show_body_unindented(ui, |ui| {
-        egui::Frame::new().inner_margin(Margin { left: 8, right: 8, top: 6, bottom: 8 }).show(ui, add);
-    });
+    resp
 }
 
 /// A row of a list as wide as the list, as in the Unreal outliner: an icon in the colour of
@@ -301,7 +308,10 @@ pub fn reorder_target(from_disp: usize, target_disp: usize, after: bool, len: us
 /// is over (a drag let go or typing left), for the undo step.
 pub fn vector_row(ui: &mut egui::Ui, label: &str, fields: &mut [(&mut f32, f64, Color32, String)]) -> bool {
     let mut done = false;
-    row(ui, label, |ui| {
+    // Found by the name of a field too, such as the pitch in the rotation.
+    let names: Vec<String> = std::iter::once(label.to_string()).chain(fields.iter().map(|f| f.3.clone())).filter(|n| !n.is_empty()).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    details_search::item(ui, &names, |ui| row(ui, label, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
             let n = fields.len() as f32;
@@ -321,7 +331,7 @@ pub fn vector_row(ui: &mut egui::Ui, label: &str, fields: &mut [(&mut f32, f64, 
                 if !tip.is_empty() { r.on_hover_text(tip.as_str()); }
             }
         });
-    });
+    }));
     done
 }
 
@@ -489,7 +499,10 @@ impl egui::Widget for ValueField<'_> {
 /// A switch in the column of values with its name in the column of names, as the Unreal
 /// details show them; long names wrap within their column.
 pub fn check_row(ui: &mut egui::Ui, value: &mut bool, label: impl Into<egui::WidgetText>) -> egui::Response {
-    let label = label.into();
+    details_search::widget(ui, label, |ui, label| check_row_shown(ui, value, label))
+}
+
+fn check_row_shown(ui: &mut egui::Ui, value: &mut bool, label: egui::WidgetText) -> egui::Response {
     // The switches of one list line up: their column is as wide as the longest name of the
     // list needed in the last frame, at least the column of the other rows.
     let key = ui.id().with("check_column");
@@ -588,20 +601,47 @@ pub fn button_columns(ui: &mut egui::Ui, n: usize, add: impl FnOnce(&mut [egui::
 
 /// A smaller fold inside a section, for settings few need: a line with an arrow and a name.
 pub fn subsection(ui: &mut egui::Ui, title: &str, open: bool, add: impl FnOnce(&mut egui::Ui)) {
-    let id = ui.make_persistent_id(("sub", title));
-    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
+    details_search::fold(ui, &[title], 22.0, 10.0, |ui| { subsection_bar(ui, title, true); }, |ui, found, add| {
+        let id = ui.make_persistent_id(("sub", title));
+        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open || found);
+        if subsection_bar(ui, title, state.is_open()).clicked() { state.toggle(ui); }
+        state.show_body_unindented(ui, |ui| {
+            egui::Frame::new().inner_margin(Margin { left: 10, right: 0, top: 2, bottom: 4 }).show(ui, add);
+        });
+    }, add);
+}
+
+/// The line of a [`subsection`].
+fn subsection_bar(ui: &mut egui::Ui, title: &str, is_open: bool) -> egui::Response {
     let (bar, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::click());
     let p = ui.painter();
     if resp.hovered() { p.rect_filled(bar, 3.0, pal().fold_hover); }
     let c = egui::pos2(bar.left() + 7.0, bar.center().y);
-    let arrow = if state.is_open() { vec![c + egui::vec2(-3.5, -2.0), c + egui::vec2(3.5, -2.0), c + egui::vec2(0.0, 2.5)] } else { vec![c + egui::vec2(-2.0, -3.5), c + egui::vec2(2.5, 0.0), c + egui::vec2(-2.0, 3.5)] };
+    let arrow = if is_open { vec![c + egui::vec2(-3.5, -2.0), c + egui::vec2(3.5, -2.0), c + egui::vec2(0.0, 2.5)] } else { vec![c + egui::vec2(-2.0, -3.5), c + egui::vec2(2.5, 0.0), c + egui::vec2(-2.0, 3.5)] };
     p.add(egui::Shape::convex_polygon(arrow, pal().text_dim, Stroke::NONE));
     p.text(egui::pos2(bar.left() + 16.0, bar.center().y), egui::Align2::LEFT_CENTER, title, crate::icons::strong(12.5), pal().text);
     p.hline(egui::Rangef::new(bar.left() + 16.0 + ui.fonts(|f| f.layout_no_wrap(title.to_string(), crate::icons::strong(12.5), pal().text).size().x) + 8.0, bar.right()), bar.center().y, Stroke::new(1.0_f32, pal().fold_line));
-    if resp.clicked() { state.toggle(ui); }
-    state.show_body_unindented(ui, |ui| {
-        egui::Frame::new().inner_margin(Margin { left: 10, right: 0, top: 2, bottom: 4 }).show(ui, add);
-    });
+    resp
+}
+
+/// A group of settings under an arrow and its name, as in the settings of the generators.
+/// `salt` stays the same while the title changes with a count or a mark, so the group keeps
+/// its open state. The search of the Details looks into it.
+pub fn fold(ui: &mut egui::Ui, salt: impl std::hash::Hash, title: &str, strong: bool, open: bool, add: impl FnOnce(&mut egui::Ui)) {
+    details_search::fold(ui, &[title], details_search::HEAD, ui.spacing().indent, |ui| details_search::head(ui, title), |ui, found, add| {
+        let text = egui::RichText::new(title);
+        egui::CollapsingHeader::new(if strong { text.strong() } else { text }).id_salt(salt).default_open(open || found).show(ui, add);
+    }, add);
+}
+
+/// A checkbox the search of the Details finds by its name.
+pub fn check(ui: &mut egui::Ui, on: &mut bool, name: impl Into<egui::WidgetText>) -> egui::Response {
+    details_search::widget(ui, name, |ui, name| ui.checkbox(on, name))
+}
+
+/// A button the search of the Details finds by its name.
+pub fn button(ui: &mut egui::Ui, name: impl Into<egui::WidgetText>) -> egui::Response {
+    details_search::widget(ui, name, |ui, name| ui.button(name))
 }
 
 /// A square choice of a row of choices (brush tips and the like), all the same size: lit blue
@@ -634,7 +674,7 @@ pub fn strokes_target_row(ui: &mut egui::Ui, target: Option<&str>) -> bool {
 
 /// `label  [widget]` row with aligned columns.
 pub fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
-    row_with(ui, |ui, w| {
+    details_search::item(ui, &[label], |ui| row_with(ui, |ui, w| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 22.0), egui::Sense::hover());
         // The name is placed once the row is laid out, in the middle of its height, so it stays
         // level with buttons and fields taller than a line of text.
@@ -645,7 +685,7 @@ pub fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
         let text = ui.fonts(|f| egui::Shape::text(f, egui::pos2(rect.left(), y), egui::Align2::LEFT_CENTER, label, FontId::proportional(12.5), pal().label));
         // Cut to its column, so a long name does not run under the value.
         ui.painter().with_clip_rect(clip).set(at, text);
-    });
+    }));
 }
 
 /// A row of a panel: the name column is `w` wide, the rest is the value. Every other row of

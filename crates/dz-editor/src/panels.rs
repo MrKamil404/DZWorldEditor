@@ -2,6 +2,7 @@
 //! outliner and details on the right, content browser and log at the bottom.
 use crate::road_draw::RoadDraw;
 use crate::app::*;
+use crate::details_search;
 use crate::i18n::{t, tf};
 use crate::icons;
 use crate::keys::{Action, Hold};
@@ -618,8 +619,10 @@ pub fn visibility_toggles(app: &mut App, ui: &mut egui::Ui) {
     ui.checkbox(&mut app.show_lines, t("Roads and lines")).on_hover_text(keys.tip(Action::ToggleShapes));
     ui.checkbox(&mut app.show_road_markers, t("Road terrain markers"))
         .on_hover_text(format!("{}\n{}", t("Circles at the terrain modifiers that level the ground under roads."), keys.tip(Action::ToggleShapes)));
+    ui.checkbox(&mut app.show_modifier_markers, t("Terrain modifier markers"))
+        .on_hover_text(format!("{}\n{}", t("Circles at the other terrain modifiers: under objects, of generators and stamps. A selected one always shows."), keys.tip(Action::ToggleShapes)));
     ui.checkbox(&mut app.show_shapes, t("Shapes")).on_hover_text(keys.tip(Action::ToggleShapes));
-    if app.show_shapes || app.show_lines || app.show_road_markers {
+    if app.show_shapes || app.show_lines || app.show_road_markers || app.show_modifier_markers {
         shape_distance_row(app, ui);
     }
     ui.checkbox(&mut app.show_keypoints, t("Key points"));
@@ -1643,12 +1646,12 @@ fn terrain_under_section(app: &mut App, ui: &mut egui::Ui) {
         }
         ui.add_space(4.0);
         let w = ui.available_width();
-        if ui.add_enabled(with < all, egui::Button::new(icons::with(icons::PLUS, &t("Add modifier to selection"))).min_size(vec2(w, 24.0))).clicked() {
+        if details_search::widget(ui, icons::with(icons::PLUS, &t("Add modifier to selection")), |ui, name| ui.add_enabled(with < all, egui::Button::new(name).min_size(vec2(w, 24.0)))).clicked() {
             let f = app.place.pad_falloff;
             app.add_pads_for_selection(f);
             changed = false;
         }
-        if with > 0 && ui.add(egui::Button::new(icons::with(icons::TRASH, &t("Remove modifiers from selection"))).min_size(vec2(w, 24.0))).on_hover_text(t("The ground under the selected objects goes back to how it was.")).clicked() {
+        if with > 0 && details_search::widget(ui, icons::with(icons::TRASH, &t("Remove modifiers from selection")), |ui, name| ui.add(egui::Button::new(name).min_size(vec2(w, 24.0)))).on_hover_text(t("The ground under the selected objects goes back to how it was.")).clicked() {
             app.remove_selected_pads();
             changed = false;
         }
@@ -2642,7 +2645,7 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
     let mut remove = false;
     let mut to_line = None;
     if count > 1 {
-        theme::details_head(ui, icons::POLYGON, theme::pal().kind_shape, &tf("{0} shapes selected", &[&count.to_string()]), names.get(target).map(String::as_str).unwrap_or(""));
+        details_search::keep(ui, |ui| theme::details_head(ui, icons::POLYGON, theme::pal().kind_shape, &tf("{0} shapes selected", &[&count.to_string()]), names.get(target).map(String::as_str).unwrap_or("")));
     } else {
         let kind_name = match shape.kind { ShapeKind::Point => t("Point"), ShapeKind::Polyline => t("Polyline"), ShapeKind::Polygon => t("Polygon") };
         let title = if shape.name().is_empty() { kind_name.clone() } else { shape.name().to_string() };
@@ -2651,7 +2654,7 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
         } else {
             tf("{0} points", &[&shape.points.len().to_string()])
         };
-        theme::details_head(ui, icons::POLYGON, theme::pal().kind_shape, &title, &subtitle);
+        details_search::keep(ui, |ui| theme::details_head(ui, icons::POLYGON, theme::pal().kind_shape, &title, &subtitle));
         let mut sname = shape.name().to_string();
         row(ui, &t("Name"), |ui| {
             if ui.add(egui::TextEdit::singleline(&mut sname).hint_text(&kind_name).desired_width(f32::INFINITY)).changed() {
@@ -2694,7 +2697,8 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
     });
     if count == 1 {
         let height_ref = &doc.world.height;
-        ui.horizontal_wrapped(|ui| {
+        let names = [t("All points"), t("Whole shape"), t("Reset handles"), t("Bake to vertices"), t("Smooth (spline)"), t("Snap to ground")];
+        details_search::item(ui, &names.each_ref().map(String::as_str), |ui| ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
             if ui.small_button(t("All points")).on_hover_text(t("Select every point of this shape (Ctrl+A).")).clicked() {
                 app.shape.vertices = (0..shape.edit_points().len()).collect();
@@ -2725,7 +2729,7 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
                 shape.snap_to_ground();
                 changed = true;
             }
-        });
+        }));
         let edit_count = shape.edit_points().len();
         let list_title = if shape.is_spline() {
             tf("{0} control points", &[&edit_count.to_string()])
@@ -2785,7 +2789,7 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
         if shape.kind != ShapeKind::Point {
             ui.add_space(4.0);
             let w = ui.available_width();
-            if ui.add(egui::Button::new(icons::with(icons::PATH, &t("Use as a road or object line"))).min_size(vec2(w, 24.0))).on_hover_text(t("Opens the Roads tool with these points.")).clicked() {
+            if details_search::keep(ui, |ui| ui.add(egui::Button::new(icons::with(icons::PATH, &t("Use as a road or object line"))).min_size(vec2(w, 24.0)))).on_hover_text(t("Opens the Roads tool with these points.")).clicked() {
                 to_line = Some(shape.points.clone());
             }
         }
@@ -2793,11 +2797,11 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
     let mut select_inside = None;
     if app.selected_areas() > 0 {
         let w = ui.available_width();
-        let r = ui.add(egui::Button::new(icons::with(icons::SELECTION_ALL, &t("Select objects inside"))).min_size(vec2(w, 24.0))).on_hover_text(t("Selects the objects inside the selected areas and opens the Select tool. Hold Shift to add them to what is already selected."));
+        let r = details_search::keep(ui, |ui| ui.add(egui::Button::new(icons::with(icons::SELECTION_ALL, &t("Select objects inside"))).min_size(vec2(w, 24.0)))).on_hover_text(t("Selects the objects inside the selected areas and opens the Select tool. Hold Shift to add them to what is already selected."));
         if r.clicked() { select_inside = Some(ui.input(|i| i.modifiers.shift)); }
     }
     let w = ui.available_width();
-    if ui.add(egui::Button::new(RichText::new(icons::with(icons::TRASH, &t("Delete shape"))).color(theme::pal().danger)).min_size(vec2(w, 24.0))).clicked() { remove = true; }
+    if details_search::keep(ui, |ui| ui.add(egui::Button::new(RichText::new(icons::with(icons::TRASH, &t("Delete shape"))).color(theme::pal().danger)).min_size(vec2(w, 24.0)))).clicked() { remove = true; }
     if changed {
         layers[first.0].shapes[first.1] = shape;
         let doc = app.doc.as_mut().unwrap();
@@ -4127,29 +4131,48 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// Whether the Details show something with settings, not just the summary of the map.
+fn has_details(app: &App) -> bool {
+    app.selected_modifier.is_some() || crate::library_ui::searchable(app).unwrap_or(!app.selection.is_empty() || (app.mode != Mode::Shapes && !app.shape.selection.is_empty()))
+}
+
 fn details(app: &mut App, ui: &mut egui::Ui) {
+    let mut wanted = String::new();
+    if has_details(app) {
+        let w = ui.available_width();
+        theme::search_field(ui, &mut app.details_filter, &t("Search settings..."), w).on_hover_text(t("Shows only the settings and groups whose names hold these words. The main buttons stay."));
+        ui.add_space(2.0);
+        wanted.clone_from(&app.details_filter);
+    }
     egui::ScrollArea::vertical().id_salt("det").auto_shrink([false, false]).show(ui, |ui| {
-        if let Some(id) = app.selected_modifier { modifier_details(app, ui, id); return; }
-        if crate::library_ui::details(app, ui) { return; }
-        if app.mode != Mode::Shapes && app.selection.is_empty() && !app.shape.selection.is_empty() { shape_details(app, ui); return; }
-        if app.selection.len() == 1 {
-            let obj_id = *app.selection.iter().next().unwrap();
-            object_details(app, ui);
-            placement_section(app, ui, false);
-            ground_sections(app, ui);
-            replace_section(app, ui);
-            let links = app.doc.as_ref().map(|d| linked_for_object(&d.world, obj_id)).unwrap_or_default();
-            linked_section(app, ui, &links);
-        } else if app.selection.len() > 1 {
-            theme::details_head(ui, icons::SELECTION, theme::pal().kind_model, &selected_text(app.selection.len()), "");
-            placement_section(app, ui, true);
-            ground_sections(app, ui);
-            crate::find_ui::bulk_section(app, ui);
-            replace_section(app, ui);
-        } else {
-            map_summary(app, ui);
+        if !details_search::scope(ui, &wanted, |ui| details_body(app, ui)) {
+            ui.add_space(4.0);
+            ui.weak(tf("No setting or group here is called {0}.", &[wanted.trim()]));
         }
     });
+}
+
+fn details_body(app: &mut App, ui: &mut egui::Ui) {
+    if let Some(id) = app.selected_modifier { modifier_details(app, ui, id); return; }
+    if crate::library_ui::details(app, ui) { return; }
+    if app.mode != Mode::Shapes && app.selection.is_empty() && !app.shape.selection.is_empty() { shape_details(app, ui); return; }
+    if app.selection.len() == 1 {
+        let obj_id = *app.selection.iter().next().unwrap();
+        object_details(app, ui);
+        placement_section(app, ui, false);
+        ground_sections(app, ui);
+        replace_section(app, ui);
+        let links = app.doc.as_ref().map(|d| linked_for_object(&d.world, obj_id)).unwrap_or_default();
+        linked_section(app, ui, &links);
+    } else if app.selection.len() > 1 {
+        details_search::keep(ui, |ui| theme::details_head(ui, icons::SELECTION, theme::pal().kind_model, &selected_text(app.selection.len()), ""));
+        placement_section(app, ui, true);
+        ground_sections(app, ui);
+        crate::find_ui::bulk_section(app, ui);
+        replace_section(app, ui);
+    } else {
+        map_summary(app, ui);
+    }
 }
 
 /// The terrain and the surface under the selected objects, one or many. The ground of a map of
@@ -4177,7 +4200,7 @@ fn selection_flags(app: &mut App, ui: &mut egui::Ui) {
         let on = objects.iter().filter(|f| *f & flag != 0).count();
         let (all, mixed) = (on == objects.len(), on > 0 && on < objects.len());
         let mut shown = all;
-        let r = ui.add(egui::Checkbox::new(&mut shown, &label).indeterminate(mixed));
+        let r = details_search::widget(ui, &label, |ui, label| ui.add(egui::Checkbox::new(&mut shown, label).indeterminate(mixed)));
         let r = if hint.is_empty() { r } else { r.on_hover_text(hint) };
         if r.clicked() {
             // A mixed selection turns the flag on for all.
@@ -4234,7 +4257,7 @@ fn replace_section(app: &mut App, ui: &mut egui::Ui) {
             k => tf("Use the {0} models chosen, at random", &[&k.to_string()]),
         };
         let use_chosen = ui.add_enabled(!chosen.is_empty(), egui::Button::new(icons::with(icons::SWAP, &label))).on_hover_text(t("The models selected in the Content Browser; with several, each object takes one of them.")).clicked();
-        ui.checkbox(&mut app.replace_keep_ground, t("Rest on the ground as the old model did")).on_hover_text(t("A model whose bottom lies higher or lower than the old one's is raised or lowered so that it stands on the ground the same way. Objects at a fixed height keep it."));
+        theme::check(ui, &mut app.replace_keep_ground, t("Rest on the ground as the old model did")).on_hover_text(t("A model whose bottom lies higher or lower than the old one's is raised or lowered so that it stands on the ground the same way. Objects at a fixed height keep it."));
         if !dropped.is_empty() {
             app.replace_selection(&dropped);
         } else if use_chosen {
@@ -4260,10 +4283,10 @@ fn placement_section(app: &mut App, ui: &mut egui::Ui, flags: bool) {
 }
 
 fn ground_fit(app: &mut App, ui: &mut egui::Ui) {
-    ui.horizontal_wrapped(|ui| {
+    details_search::item(ui, &[&t("Align to the ground"), &t("Stick to the ground")], |ui| ui.horizontal_wrapped(|ui| {
         if ui.button(t("Align to the ground")).on_hover_text(t("Tilts the selected objects to the ground under them now.")).clicked() { app.align_selection_to_ground(); }
         if ui.checkbox(&mut app.settings.align_to_ground, t("Stick to the ground")).on_hover_text(t("Moved and turned objects tilt with the ground under them.")).changed() { app.settings.save(); }
-    });
+    }));
 }
 
 /// Layer of the selected objects, with a way to move them to another one.
@@ -4403,6 +4426,14 @@ fn linked_mod_inline(app: &mut App, ui: &mut egui::Ui, m: &LinkedMod) {
     };
     let mut toggle = false;
     let mut delete = false;
+    if details_search::active() {
+        // Found by its name or by a setting in it; what is found is shown without the switches.
+        let head = |ui: &mut egui::Ui| { theme::list_row(ui, false, icon, color, m.name.as_str(), &kind_label); };
+        details_search::under(ui, &[&m.name, &kind_label], 22.0, 12.0, head, |ui| {
+            if let Some(id) = terrain_id { details_search::quietly(ui, |ui| { ui.push_id(("inline_mod_body", id), |ui| modifier_details(app, ui, id)); }); }
+        });
+        return;
+    }
     if let Some(mod_id) = terrain_id {
         let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), ui.make_persistent_id(("inline_mod", mod_id)), false);
         let header = ui.horizontal(|ui| {
@@ -4456,6 +4487,14 @@ fn linked_section(app: &mut App, ui: &mut egui::Ui, links: &[LinkedGen]) {
                 ui.separator();
                 ui.add_space(2.0);
             }
+            if details_search::active() {
+                let head = |ui: &mut egui::Ui| { theme::list_row(ui, false, icons::MAGIC_WAND, theme::pal().kind_generator, RichText::new(g.name.as_str()).strong(), &t(g.kind_name)); };
+                details_search::under(ui, &[&g.name], 22.0, 0.0, head, |ui| {
+                    for m in &g.mods { linked_mod_inline(app, ui, m); }
+                    crate::library_ui::instance_details(app, ui, g.id);
+                });
+                continue;
+            }
             let mut run = false;
             let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), ui.make_persistent_id(("inline_gen", g.id)), default_open);
             ui.horizontal(|ui| {
@@ -4499,7 +4538,7 @@ fn object_details(app: &mut App, ui: &mut egui::Ui) {
     let mut free_variant = false;
     let file = path.rsplit('\\').next().unwrap_or(&path).to_string();
     let folder = path[..path.len() - file.len()].trim_end_matches('\\').to_string();
-    theme::details_head(ui, icons::CUBE, theme::pal().kind_model, &file, &folder);
+    details_search::keep(ui, |ui| theme::details_head(ui, icons::CUBE, theme::pal().kind_model, &file, &folder));
     section(ui, &icons::with(icons::ARROWS_OUT_CARDINAL, &t("Transform")), true, |ui| {
         let [x, y, z] = theme::AXIS;
         done |= theme::vector_row(ui, &t("Location"), &mut [(&mut o.x, 0.1, x, "X".into()), (&mut o.elevation, 0.02, y, t("Elevation")), (&mut o.z, 0.1, z, "Z".into())]);
@@ -4507,9 +4546,9 @@ fn object_details(app: &mut App, ui: &mut egui::Ui) {
         done |= theme::vector_row(ui, &t("Scale"), &mut [(&mut o.scale, 0.01, theme::pal().text_dim, String::new())]);
         ui.add_space(2.0);
         let mut under = o.flags & FLAG_UNDERGROUND != 0;
-        if ui.checkbox(&mut under, t("Underground")).changed() { o.flags ^= FLAG_UNDERGROUND; done = true; }
+        if theme::check(ui, &mut under, t("Underground")).changed() { o.flags ^= FLAG_UNDERGROUND; done = true; }
         let mut abs = o.flags & FLAG_ABSOLUTE != 0;
-        if ui.checkbox(&mut abs, t("Fixed height, ignores the terrain")).on_hover_text(t("The elevation is then measured from sea level")).changed() {
+        if theme::check(ui, &mut abs, t("Fixed height, ignores the terrain")).on_hover_text(t("The elevation is then measured from sea level")).changed() {
             let ground = doc.world.height.sample(o.x, o.z);
             o.elevation += if abs { ground } else { -ground };
             o.flags ^= FLAG_ABSOLUTE;
@@ -4555,7 +4594,7 @@ fn modifier_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let mut follow: Option<(u32, bool)> = None;
     section(ui, &icons::with(icons::MOUNTAINS, &t("Terrain modifier")), true, |ui| {
         row(ui, &t("Name"), |ui| { ui.text_edit_singleline(&mut m.name); });
-        ui.checkbox(&mut m.enabled, t("Enabled"));
+        theme::check(ui, &mut m.enabled, t("Enabled"));
         row(ui, &t("Effect"), |ui| {
             egui::ComboBox::from_id_salt("mm").selected_text(match m.mode { ModMode::Flatten => t("Flatten"), ModMode::Offset => t("Offset"), ModMode::Fill => t("Fill"), ModMode::Cut => t("Cut") }).show_ui(ui, |ui| {
                 ui.selectable_value(&mut m.mode, ModMode::Flatten, t("Flatten"));
@@ -4586,20 +4625,20 @@ fn modifier_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
         slider(ui, &t("Height offset"), &mut m.amount, -50.0..=50.0, false);
         if let Some(object) = m.attached {
             let mut on = m.follow;
-            if ui.checkbox(&mut on, t("The ground follows the height of the object")).changed() { follow = Some((object, on)); }
+            if theme::check(ui, &mut on, t("The ground follows the height of the object")).changed() { follow = Some((object, on)); }
         }
         if m.follow {
             if let Some(v) = m.target { ui.weak(tf("Levelled to {0} m, the height of the object", &[&format!("{v:.2}")])); }
         } else {
             let mut fixed = m.target.is_some();
-            if ui.checkbox(&mut fixed, t("Fixed target height")).changed() { m.target = if fixed { Some(0.0) } else { None }; }
+            if theme::check(ui, &mut fixed, t("Fixed target height")).changed() { m.target = if fixed { Some(0.0) } else { None }; }
             if let Some(v) = &mut m.target { row(ui, &t("Height"), |ui| { ui.add(egui::DragValue::new(v).speed(0.1)); }); }
         }
         if m.attached.is_none() {
             slider(ui, "X", &mut m.x, 0.0..=30000.0, false);
             slider(ui, "Z", &mut m.z, 0.0..=30000.0, false);
         }
-        remove = ui.button(t("Remove modifier")).clicked();
+        remove = details_search::keep(ui, |ui| ui.button(t("Remove modifier"))).clicked();
     });
     if remove {
         crate::deleting::request(app, crate::deleting::Target::Modifier(id));

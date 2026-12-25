@@ -1251,7 +1251,7 @@ pub(crate) fn gen_fields(ui: &mut egui::Ui, g: &mut dz_core::satgen::SatGenSetti
         row(ui, &t("Hill shading"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.hillshade, 0.0..=1.0)); });
         row(ui, &t("Sun from"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.sun_deg, 0.0..=360.0).suffix("°")).on_hover_text(t("Where the sun stands that shades the hills: 0 north, 90 east.")); });
         ui.horizontal(|ui| {
-            ui.checkbox(&mut g.water, t("Water under the sea level"));
+            crate::theme::check(ui, &mut g.water, t("Water under the sea level"));
             if g.water { ui.color_edit_button_srgb(&mut g.water_colour); }
         });
         row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
@@ -1262,7 +1262,7 @@ fn surface_colours(app: &mut App, ui: &mut egui::Ui) {
     let Some(d) = app.doc.as_ref() else { return };
     let names: Vec<String> = d.world.layers.iter().map(|l| l.name.clone()).collect();
     sync_colours(app);
-    ui.collapsing(t("Colours of the surfaces"), |ui| {
+    crate::theme::fold(ui, "surface_colours", &t("Colours of the surfaces"), false, false, |ui| {
         ui.weak(t("The game takes the colour of the ground from the satellite image and only the pattern from the surface texture, so each surface is given its colour here."));
         for (i, n) in names.iter().enumerate() {
             row(ui, n, |ui| {

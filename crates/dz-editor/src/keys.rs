@@ -247,7 +247,7 @@ impl Action {
             Action::CameraBelow => "Camera below the terrain",
             Action::ToggleGrass => "Show grass",
             Action::ToggleObjects => "Show objects",
-            Action::ToggleShapes => "Show shapes, road lines and road markers",
+            Action::ToggleShapes => "Show shapes, road lines and terrain markers",
             Action::BrushSmaller => "Smaller brush",
             Action::BrushBigger => "Bigger brush",
             Action::BrushWeaker => "Weaker brush",

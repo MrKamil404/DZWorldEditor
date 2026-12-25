@@ -142,7 +142,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
     ui.weak(t("Divides the map, or the shapes it is put on, between biomes and makes the ground, forests, rocks and satellite of each. A shape with a biome of its own always gets that one."));
     if p.placed {
         let mut show = p.show;
-        if ui.checkbox(&mut show, t("Show the biomes on the map")).on_hover_text(t("Colours the map with the biomes as they would be laid out, before anything is made.")).changed() {
+        if crate::theme::check(ui, &mut show, t("Show the biomes on the map")).on_hover_text(t("Colours the map with the biomes as they would be laid out, before anything is made.")).changed() {
             p.acts.borrow_mut().push(Act::Show(show));
         }
     }
@@ -156,7 +156,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
         ui.colored_label(crate::theme::pal().warn, tf("These biomes use files of {0}, which are not on the work drive: what is missing is left out.", &[&p.absent.join(", ")]));
     }
     group(ui, "biome_parts", t("What to make"), true, |ui| {
-        ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.mask, t("Surface mask")));
+        ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.mask, t("Surface mask")));
         if g.mask && !p.locked {
             let max_res = p.max_tile_surfaces.saturating_sub(1);
             g.tile_reserve = g.tile_reserve.min(max_res);
@@ -169,19 +169,19 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
                 ui.weak(tf("max {0} of {1}", &[&budget.to_string(), &p.max_tile_surfaces.to_string()]));
             });
         }
-        ui.checkbox(&mut g.forests, t("Forests and bushes"));
-        ui.checkbox(&mut g.rocks, t("Rocks and stones"));
-        ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.satellite, t("Satellite image")));
-        ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.water, t("Ponds and lakes")));
-        ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.streams, t("Streams and rivers")));
-        ui.add_enabled_ui(!p.locked, |ui| ui.checkbox(&mut g.wetlands, t("Wetlands")));
+        crate::theme::check(ui, &mut g.forests, t("Forests and bushes"));
+        crate::theme::check(ui, &mut g.rocks, t("Rocks and stones"));
+        ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.satellite, t("Satellite image")));
+        ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.water, t("Ponds and lakes")));
+        ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.streams, t("Streams and rivers")));
+        ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.wetlands, t("Wetlands")));
         if p.locked { ui.weak(t("A map of the game keeps its ground and satellite, so only the forests and rocks are made.")); }
     });
     if p.placed && !p.locked && (g.water || g.streams) {
         group(ui, "biome_water", t("Rivers and lakes on the map"), true, |ui| water_ui(ui, g, p));
     }
     group(ui, "biome_list", t("Biomes"), true, |ui| {
-        ui.checkbox(&mut g.fit_heights, t("Fit the heights to the map")).on_hover_text(tf("Moves the belts of forest and the snow of the biomes up or down with the highest point of the map. Their heights are made for land up to {0} m above the sea. Off: they stay as written in each biome.", &[&format!("{:.0}", biomes::BELTS_TOP)]));
+        crate::theme::check(ui, &mut g.fit_heights, t("Fit the heights to the map")).on_hover_text(tf("Moves the belts of forest and the snow of the biomes up or down with the highest point of the map. Their heights are made for land up to {0} m above the sea. Off: they stay as written in each biome.", &[&format!("{:.0}", biomes::BELTS_TOP)]));
         list(ui, g, cx, p);
         if let Some(fits) = g.regions.as_ref().filter(|_| p.placed).map(|r| r.fits(g, p.size)) {
             if fits {
@@ -189,7 +189,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
             } else {
                 ui.colored_label(crate::theme::pal().warn, t("The biomes or the climate changed since the land was shaped for them. Run Realistic terrain again to fit the land."));
             }
-            if ui.button(t("Lay the regions out again")).on_hover_text(t("Forgets the regions the land was shaped for: the climate lays the biomes out on the terrain as it is now.")).clicked() { g.regions = None; }
+            if crate::theme::button(ui, t("Lay the regions out again")).on_hover_text(t("Forgets the regions the land was shaped for: the climate lays the biomes out on the terrain as it is now.")).clicked() { g.regions = None; }
         }
         if let Some(name) = dz_core::landform::preset_for(g) {
             ui.weak(tf("The preset {0} of the Realistic terrain generator suits these biomes.", &[&t(name)]));
@@ -217,7 +217,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
             let _ = hinted(ui, t("Low places first"), &mut s.lowland, 0.0..=1.0, t("How much hollows and valleys are preferred to open ground."));
             let _ = hinted(ui, t("In hollows"), &mut s.from_hollows, 0.0..=1.0, t("The share of them that fill the hollows of the ground, shaped by where the water would stand. Streams run into them and out again. The rest go on flat, low land."));
             let _ = hinted(ui, t("Distance m"), &mut s.gap_m, 0.0..=500.0, t("From one pond to the next, and from roads and buildings."));
-            ui.checkbox(&mut s.dig, t("Modify the terrain"));
+            crate::theme::check(ui, &mut s.dig, t("Modify the terrain"));
             ui.add_enabled_ui(s.dig, |ui| {
                 number(ui, t("Depth"), &mut s.depth, 0.3..=30.0);
                 number(ui, t("Blend"), &mut s.blend, 0.0..=80.0);
@@ -237,7 +237,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
     }
     group(ui, "biome_beach", t("Coast and beaches"), false, |ui| {
         if g.mask && !p.locked {
-            ui.checkbox(&mut g.beach.paint, t("Paint beaches"));
+            crate::theme::check(ui, &mut g.beach.paint, t("Paint beaches"));
             ui.add_enabled_ui(g.beach.paint, |ui| {
                 layer_pick(ui, "biome_beach_surface", t("Beach surface"), &mut g.beach.surface, &cx.layers, &cx.layer_pics);
                 number(ui, t("Beach height above sea m"), &mut g.beach.height_m, 0.0..=15.0);
@@ -248,7 +248,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
         if g.forests {
             let _ = hinted(ui, t("Keep trees from sea m"), &mut g.beach.tree_margin_m, 0.0..=50.0, t("Distance from the sea kept free of trees and bushes, so forests never step into the water."));
         }
-        ui.checkbox(&mut g.beach.objects, t("Place beach objects"))
+        crate::theme::check(ui, &mut g.beach.objects, t("Place beach objects"))
             .on_hover_text(t("Places small coastal stones, driftwood, reeds, coastal shrubs and optional boats along sea beaches."));
         if g.beach.objects {
             use dz_core::biomes::{BeachPresets, BeachStyle};
@@ -260,7 +260,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
                 g.beach.custom = BeachPresets::for_style(prev_style);
             }
             number(ui, t("Density"), &mut g.beach.density, 0.1..=4.0);
-            ui.checkbox(&mut g.beach.wrecks, t("Boats and wrecks"))
+            crate::theme::check(ui, &mut g.beach.wrecks, t("Boats and wrecks"))
                 .on_hover_text(t("Places rare fishing boats and buoys along the beach."));
             if g.beach.style == BeachStyle::Custom {
                 beach_presets_ui(ui, "biome_beach", &mut g.beach.custom, g.beach.wrecks, cx);
@@ -284,8 +284,8 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
             number(ui, t("Distance from buildings m"), &mut g.building_gap, 0.0..=100.0);
             number(ui, t("Distance from other objects m"), &mut g.object_gap, 0.0..=30.0);
             let back = t("They come back when the generator is deleted. Locked objects and those of other generators and roads stay.");
-            ui.checkbox(&mut g.replace_plants, t("Replace the trees and bushes there")).on_hover_text(&back);
-            ui.checkbox(&mut g.replace_rocks, t("Replace the rocks there")).on_hover_text(&back);
+            crate::theme::check(ui, &mut g.replace_plants, t("Replace the trees and bushes there")).on_hover_text(&back);
+            crate::theme::check(ui, &mut g.replace_rocks, t("Replace the rocks there")).on_hover_text(&back);
         });
     }
     if g.satellite && !p.locked {
@@ -321,7 +321,8 @@ fn list(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext, p: &PanelContext)
     let several = g.biomes.len() > 1;
     for (i, e) in g.biomes.iter_mut().enumerate() {
         ui.push_id(("biome", i), |ui| {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            let title = name_of(&e.biome);
+            details_search::part(ui, &title, |ui| { egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.color_edit_button_srgb(&mut e.biome.color).on_hover_text(t("Its colour on the map of the biomes"));
                     ui.checkbox(&mut e.on, egui::RichText::new(name_of(&e.biome)).strong()).on_hover_text(summary_of(&e.biome));
@@ -345,8 +346,8 @@ fn list(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext, p: &PanelContext)
                         p.acts.borrow_mut().push(Act::Shapes(i));
                     }
                 }
-                egui::CollapsingHeader::new(t("Edit the biome")).id_salt("biome_edit").show(ui, |ui| biome_fields(ui, i, &mut e.biome, cx, p));
-            });
+                crate::theme::fold(ui, "biome_edit", &t("Edit the biome"), false, false, |ui| biome_fields(ui, i, &mut e.biome, cx, p));
+            }); });
         });
     }
     if let Some(i) = remove { g.biomes.remove(i); }
@@ -355,7 +356,7 @@ fn list(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext, p: &PanelContext)
     ui.add_enabled_ui(room, |ui| {
         ui.menu_button(format!("+ {}", t("Add a biome")), |ui| {
             for b in biomes::all(&p.own) {
-                if ui.button(name_of(b)).on_hover_text(summary_of(b)).clicked() {
+                if crate::theme::button(ui, name_of(b)).on_hover_text(summary_of(b)).clicked() {
                     let mut biome = b.clone();
                     // Shapes tell biomes apart by their names.
                     let taken = |n: &str| g.biomes.iter().any(|e| e.biome.name == n);
@@ -369,7 +370,7 @@ fn list(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext, p: &PanelContext)
 }
 
 fn climate(ui: &mut egui::Ui, g: &mut BiomeGen) {
-    ui.checkbox(&mut g.keep_shares, t("Keep the shares")).on_hover_text(t("On: every biome gets its share of the land, the coldest places going to the coldest biome and so on. Off: only the climate decides, and a biome that suits no place gets none."));
+    crate::theme::check(ui, &mut g.keep_shares, t("Keep the shares")).on_hover_text(t("On: every biome gets its share of the land, the coldest places going to the coldest biome and so on. Off: only the climate decides, and a biome that suits no place gets none."));
     climate_fields(ui, &mut g.climate);
 }
 
@@ -458,11 +459,11 @@ fn biome_fields(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext
             beach_presets_ui(ui, &format!("biome_own_beach_{index}"), &mut b.beach_objects, true, cx);
         }
     }
-    egui::CollapsingHeader::new(t("Shape of the land")).id_salt("biome_relief").show(ui, |ui| relief(ui, b));
-    egui::CollapsingHeader::new(format!("{} ({})", t("Surfaces"), b.surfaces.len())).id_salt("biome_surfaces").show(ui, |ui| surfaces(ui, &mut b.surfaces, cx));
-    egui::CollapsingHeader::new(format!("{} ({})", t("Forests"), b.forests.len())).id_salt("biome_forests").show(ui, |ui| forests(ui, index, b, cx, p));
-    egui::CollapsingHeader::new(t("Rocks and stones")).id_salt("biome_rocks").show(ui, |ui| rocks(ui, b, cx));
-    if !p.library_biome && ui.button(t("Save as my biome")).on_hover_text(t("Keeps the biome with its changes in the library, for other maps too.")).clicked() {
+    crate::theme::fold(ui, "biome_relief", &t("Shape of the land"), false, false, |ui| relief(ui, b));
+    crate::theme::fold(ui, "biome_surfaces", &format!("{} ({})", t("Surfaces"), b.surfaces.len()), false, false, |ui| surfaces(ui, &mut b.surfaces, cx));
+    crate::theme::fold(ui, "biome_forests", &format!("{} ({})", t("Forests"), b.forests.len()), false, false, |ui| forests(ui, index, b, cx, p));
+    crate::theme::fold(ui, "biome_rocks", &t("Rocks and stones"), false, false, |ui| rocks(ui, b, cx));
+    if !p.library_biome && crate::theme::button(ui, t("Save as my biome")).on_hover_text(t("Keeps the biome with its changes in the library, for other maps too.")).clicked() {
         p.acts.borrow_mut().push(Act::Save(index));
     }
 }
@@ -497,7 +498,7 @@ pub fn library_details(app: &mut App, ui: &mut egui::Ui, name: &str) {
     let cx = super::context(app, &[]);
     let p = PanelContext { library_biome: true, ..Default::default() };
     let color = egui::Color32::from_rgb(b.color[0], b.color[1], b.color[2]);
-    crate::theme::details_head(ui, crate::icons::GLOBE_HEMISPHERE_WEST, color, &b.name, &t("Biomes"));
+    details_search::keep(ui, |ui| crate::theme::details_head(ui, crate::icons::GLOBE_HEMISPHERE_WEST, color, &b.name, &t("Biomes")));
     biome_fields(ui, pos, &mut b, &cx, &p);
     if b != before {
         let renamed = b.name != before.name;
@@ -561,9 +562,10 @@ fn surfaces(ui: &mut egui::Ui, list: &mut Vec<BiomeSurface>, cx: &KindContext) {
     let mut remove = None;
     for (i, r) in list.iter_mut().enumerate() {
         ui.push_id(("surface", i), |ui| {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            let name = if r.surface.role.is_empty() { t("Surface") } else { t(&r.surface.role) };
+            details_search::part(ui, &name, |ui| { egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.strong(if r.surface.role.is_empty() { t("Surface") } else { t(&r.surface.role) });
+                    ui.strong(&name);
                     if bin(ui) { remove = Some(i); }
                 });
                 surface_row(ui, "layer", t("Surface"), &mut r.surface, cx);
@@ -572,20 +574,21 @@ fn surfaces(ui: &mut egui::Ui, list: &mut Vec<BiomeSurface>, cx: &KindContext) {
                 number(ui, t("Blotch size m"), &mut r.noise_scale, 0.0..=2000.0);
                 number(ui, t("Coverage"), &mut r.coverage, 0.0..=1.0);
                 conditions_ui(ui, &mut r.conditions);
-            });
+            }); });
         });
     }
     if let Some(i) = remove { list.remove(i); }
-    if ui.button(format!("+ {}", t("Add rule"))).clicked() { list.push(BiomeSurface::default()); }
+    if crate::theme::button(ui, format!("+ {}", t("Add rule"))).clicked() { list.push(BiomeSurface::default()); }
 }
 
 fn forests(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext, p: &PanelContext) {
     let mut remove = None;
     for (i, f) in b.forests.iter_mut().enumerate() {
         ui.push_id(("forest", i), |ui| {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            let name = t(&f.name);
+            details_search::part(ui, &name, |ui| { egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.strong(t(&f.name));
+                    ui.strong(&name);
                     if bin(ui) { remove = Some(i); }
                 });
                 row(ui, &t("Covers"), |ui| { ui.add(crate::theme::ValueField::new(&mut f.cover, 0.0..=1.0)).on_hover_text(t("Part of the land of the biome under this forest, 0 to 1.")); });
@@ -593,9 +596,9 @@ fn forests(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext, p: 
                 range_row(ui, t("Height m"), &mut f.min_height, &mut f.max_height, -200.0..=9000.0, 1.0);
                 number(ui, t("Max slope"), &mut f.max_slope, 0.0..=90.0);
                 surface_row(ui, "floor", t("Ground under the trees"), &mut f.floor, cx);
-                ui.checkbox(&mut f.edge, t("Bushes along its edge"));
+                crate::theme::check(ui, &mut f.edge, t("Bushes along its edge"));
                 conditions_ui(ui, &mut f.conditions);
-                egui::CollapsingHeader::new(format!("{} ({})", t("Plants"), f.plants.len())).id_salt("plants").show(ui, |ui| {
+                crate::theme::fold(ui, "plants", &format!("{} ({})", t("Plants"), f.plants.len()), false, false, |ui| {
                     let mut from = String::new();
                     forest_field(ui, &t("Take from a preset"), "plants_from", &mut from, cx, Some(t("Choose...")), None);
                     if !from.is_empty() { p.acts.borrow_mut().push(Act::Plants(index, i, from)); }
@@ -609,17 +612,17 @@ fn forests(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext, p: 
                     }
                     if let Some(k) = gone { f.plants.remove(k); }
                 });
-            });
+            }); });
         });
     }
     if let Some(i) = remove { b.forests.remove(i); }
-    if ui.button(format!("+ {}", t("Add a forest"))).clicked() { b.forests.push(BiomeForest { name: t("Forest"), ..Default::default() }); }
+    if crate::theme::button(ui, format!("+ {}", t("Add a forest"))).clicked() { b.forests.push(BiomeForest { name: t("Forest"), ..Default::default() }); }
     number(ui, t("Bushes along the edge per ha"), &mut b.edge_density, 0.0..=2000.0);
 }
 
 fn rocks(ui: &mut egui::Ui, b: &mut Biome, cx: &KindContext) {
     let mut on = b.cliffs.is_some();
-    if ui.checkbox(&mut on, t("Rocks on steep slopes")).changed() { b.cliffs = on.then(Default::default); }
+    if crate::theme::check(ui, &mut on, t("Rocks on steep slopes")).changed() { b.cliffs = on.then(Default::default); }
     if let Some(c) = &mut b.cliffs {
         ui.push_id("cliffs", |ui| {
             egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -636,7 +639,7 @@ fn rocks(ui: &mut egui::Ui, b: &mut Biome, cx: &KindContext) {
     let mut remove = None;
     for (i, s) in b.stones.iter_mut().enumerate() {
         ui.push_id(("stones", i), |ui| {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            details_search::part(ui, &t("Stones"), |ui| { egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.strong(t("Stones"));
                     if bin(ui) { remove = Some(i); }
@@ -655,11 +658,11 @@ fn rocks(ui: &mut egui::Ui, b: &mut Biome, cx: &KindContext) {
                 range_row(ui, t("Slope °"), &mut s.rule.min_slope, &mut s.rule.max_slope, 0.0..=90.0, 0.5);
                 range_row(ui, t("Scale"), &mut s.rule.scale_min, &mut s.rule.scale_max, 0.1..=4.0, 0.01);
                 conditions_ui(ui, &mut s.rule.conditions);
-            });
+            }); });
         });
     }
     if let Some(i) = remove { b.stones.remove(i); }
-    if ui.button(format!("+ {}", t("Add stones"))).clicked() { b.stones.push(BiomeStones::default()); }
+    if crate::theme::button(ui, format!("+ {}", t("Add stones"))).clicked() { b.stones.push(BiomeStones::default()); }
 }
 
 // ---------------------------------------------------------------- what the panel asks for
@@ -1076,7 +1079,7 @@ pub fn draw_water(app: &App, painter: &egui::Painter, v: &View, hover: Option<[f
 /// The list of the rivers and lakes in the panel.
 fn water_ui(ui: &mut egui::Ui, g: &BiomeGen, p: &PanelContext) {
     let mut show = p.show_water;
-    if ui.checkbox(&mut show, t("Show the rivers and lakes on the map")).on_hover_text(t("Draws the water as it would be made, before anything is made. Click a river or a lake on the map to leave it out, and again to bring it back.")).changed() {
+    if crate::theme::check(ui, &mut show, t("Show the rivers and lakes on the map")).on_hover_text(t("Draws the water as it would be made, before anything is made. Click a river or a lake on the map to leave it out, and again to bring it back.")).changed() {
         p.acts.borrow_mut().push(Act::ShowWater(show));
     }
     if !p.show_water { return; }
