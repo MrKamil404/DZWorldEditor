@@ -5,7 +5,8 @@
 //! `project=DIR` to save the land and the generator as a project before it is run, `find=NAME`
 //! to list where the models with that in their name stand, `prefabs` to put in a plot, a town
 //! hall and a playground laid out as prefabs, `homes=W0,W1,D0,D1`, `terraces=...` and
-//! `services=...` for the width and depth of plots.
+//! `services=...` for the width and depth of plots, `slits` to list where city houses stand
+//! next to one another without touching, and those that stand on their own.
 //!
 //! Every building is drawn with a red line along the side that faces the road.
 use dz_core::model_info::ModelDb;
@@ -93,8 +94,39 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    if has("slits") {
+        let houses: Vec<_> = w.objects.iter().filter(|(_, o)| w.objects.model_path(o).contains("houseblock")).map(|(_, o)| {
+            let path = w.objects.model_path(o);
+            let mut info = db.get(path);
+            if let Some((min, max)) = db.visual_box(path) { (info.min, info.max) = (min, max); }
+            dz_core::footprint::Footprint::of(o, &info)
+        }).collect();
+        let mut slits: Vec<(f32, [f32; 2])> = Vec::new();
+        for (i, a) in houses.iter().enumerate() {
+            for b in houses.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, b)| b) {
+                let (l, wide, deep) = (a.local(b.centre), reach(b, a.axes[0]), reach(b, a.axes[1]));
+                let gap = l[0].abs() - a.half[0] - wide;
+                // Side by side, and not one behind the other.
+                if (0.4..3.8).contains(&gap) && l[1].abs() < (a.half[1] + deep) * 0.8 {
+                    let at = a.at(l[0].signum() * (a.half[0] + gap * 0.5), 0.0);
+                    if houses.iter().any(|h| h.contains(at)) { continue; }
+                    if !slits.iter().any(|(_, p)| (p[0] - at[0]).hypot(p[1] - at[1]) < 6.0) { slits.push((gap, at)); }
+                }
+            }
+        }
+        let alone: Vec<_> = houses.iter().enumerate().filter(|(i, a)| !houses.iter().enumerate().any(|(k, b)| k != *i && a.gap(b) < 0.4)).map(|(_, a)| a.centre).collect();
+        println!("{} slits between {} city houses, {} houses on their own", slits.len(), houses.len(), alone.len());
+        for p in &alone { println!("  alone at {:.0},{:.0}", p[0], p[1]); }
+        for (gap, p) in &slits { println!("  {gap:.1} m at {:.0},{:.0}", p[0], p[1]); }
+    }
+
     let view: Vec<f32> = args.iter().find_map(|a| a.strip_prefix("at=")).map(|v| v.split(',').filter_map(|n| n.parse().ok()).collect()).filter(|v: &Vec<f32>| v.len() == 3).unwrap_or_else(|| vec![middle, middle, g.radius + 60.0]);
     draw(&w, &db, &paint, &view, zoom, Path::new(&out))
+}
+
+/// Half of what a footprint covers along a direction.
+fn reach(f: &dz_core::footprint::Footprint, d: [f32; 2]) -> f32 {
+    (0..2).map(|k| f.half[k] * (f.axes[k][0] * d[0] + f.axes[k][1] * d[1]).abs()).sum()
 }
 
 fn draw(w: &World, db: &ModelDb, paint: &[Vec<Vec<[f32; 2]>>], view: &[f32], zoom: f32, out: &Path) -> anyhow::Result<()> {

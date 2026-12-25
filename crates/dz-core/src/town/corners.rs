@@ -1,11 +1,11 @@
 //! City houses on the corners of blocks, with a front to each of the two streets.
 //!
-//! The corner houses of the game are square, streets seldom are: the house stands right behind the
-//! pavement of one street and as near to the other as its square corner lets it. The row in the
-//! first street is joined to it wall to wall. In the other street the row follows that street, so
-//! where the two do not meet square a narrow wedge stays open at the back or the front.
+//! The corner houses of the game are square, streets seldom are: the house turns half way between
+//! the two and stands as near to both pavements as its square corner lets it. All of them stand
+//! before the rows, which then reach from one corner house to the next (see `rows`).
 
 use super::plots::{crossing, Placed, Room, BACK};
+use super::rows::Wall;
 use super::streets::{along, length, nearest};
 use super::{data, plots::Builder, TownRole};
 use crate::footprint::{Footprint, Point};
@@ -15,8 +15,6 @@ use rand::Rng;
 
 /// The largest cosine of the angle between two streets for a corner house: 12 degrees off.
 const SLANT: f32 = 0.21;
-/// Below this the second row is joined wall to wall too.
-const SQUARE: f32 = 0.012;
 /// Metres along a street from a corner that a corner house and its first neighbours take.
 const REACH: f32 = 40.0;
 
@@ -119,7 +117,7 @@ impl Builder<'_> {
         self.corners.iter().filter(|c| self.city_corner(c)).filter_map(|c| c.from(street, side, t)).map(|d| (1.0 - (d - 20.0).max(0.0) / 20.0).clamp(0.0, 1.0)).fold(0.0, f32::max)
     }
 
-    /// City houses on the corners of blocks, each with the starts of the two rows it joins.
+    /// City houses on the corners of blocks. The rows between them come later.
     pub fn place_corners(&mut self, zone: usize, rng: &mut StdRng) {
         // Two fronts meet here, and a row in either of them asks for the house.
         let share = (self.g.zones[zone].terraces * 2.0).clamp(0.0, 1.0);
@@ -130,15 +128,27 @@ impl Builder<'_> {
         }
     }
 
+    /// The corners near a place on a street that may still get a house.
+    fn waiting(&self, street: usize, side: f32, t: f32) -> Vec<usize> {
+        (0..self.corners.len()).filter(|c| {
+            let c = &self.corners[*c];
+            !c.tried && c.from(street, side, t).is_some_and(|d| d < 25.0) && self.city_corner(c)
+        }).collect()
+    }
+
+    pub fn corner_waits(&self, street: usize, side: f32, t: f32) -> bool {
+        !self.waiting(street, side, t).is_empty()
+    }
+
     /// Where a row is about to stand on a street, the corner it would run up to gets its house
-    /// first.
-    pub fn corner_by(&mut self, street: usize, side: f32, t: f32, rng: &mut StdRng) {
-        let near = |c: &BlockCorner| c.from(street, side, t).is_some_and(|d| d < REACH + 20.0);
-        for c in 0..self.corners.len() {
-            if !self.corners[c].tried && near(&self.corners[c]) && self.city_corner(&self.corners[c]) {
-                self.try_corner(c, rng);
-            }
+    /// first. Says whether one was built.
+    pub fn corner_by(&mut self, street: usize, side: f32, t: f32, rng: &mut StdRng) -> bool {
+        let mut built = false;
+        for c in self.waiting(street, side, t) {
+            self.try_corner(c, rng);
+            built |= self.corners[c].built;
         }
+        built
     }
 
     fn try_corner(&mut self, c: usize, rng: &mut StdRng) {
@@ -176,10 +186,15 @@ impl Builder<'_> {
         // Its first front looks at the street the other one lies on the right turn from.
         let turn = c.dirs[1][0] * c.dirs[0][1] - c.dirs[1][1] * c.dirs[0][0];
         let (u, v) = if (turn > 0.0) != shape.west { (0, 1) } else { (1, 0) };
+        // Square to one another, and half way between the directions of the two streets.
         let (along_u, along_v) = (c.dirs[u], c.dirs[v]);
-        // Away from each street, into the block.
-        let (into_u, into_v) = (square_to(along_u, along_v), square_to(along_v, along_u));
-        let (cos, sin) = (dot(along_u, along_v), dot(along_v, into_u));
+        let half = [along_u[0] + along_v[0], along_u[1] + along_v[1]];
+        let l = half[0].hypot(half[1]).max(0.01);
+        let half = [half[0] / l, half[1] / l];
+        let aside = square_to(half, along_u);
+        let r = std::f32::consts::FRAC_1_SQRT_2;
+        let (first, second) = ([(half[0] + aside[0]) * r, (half[1] + aside[1]) * r], [(half[0] - aside[0]) * r, (half[1] - aside[1]) * r]);
+        let ways = [c.ways[u], c.ways[v]];
         let line = |k: usize| {
             let (s, t) = (c.streets[k], c.t[k]);
             // Beside the junction, where the pavement has its full width.
@@ -190,10 +205,9 @@ impl Builder<'_> {
         // The house has its first front along street `u`. Its second one is nearest to the other
         // street at one of its ends.
         let (deep_u, deep_v) = (BACK + shape.row[1], BACK + shape.arm[1]);
-        let far = off_u + hz * 2.0;
-        let mut p = [((off_v + off_u * cos) / sin).max((off_v + far * cos) / sin), off_u];
-        let point = |q: Point| plus(plus(at, along_u, q[0]), into_u, q[1]);
-        let yaw = (-into_u[0]).atan2(-into_u[1]).to_degrees() - 180.0;
+        let mut p = [off_v, off_u];
+        let point = |q: Point| plus(plus(at, first, q[0]), second, q[1]);
+        let yaw = (-second[0]).atan2(-second[1]).to_degrees() - 180.0;
         let (s, k) = yaw.to_radians().sin_cos();
         let stand = |p: Point| {
             let middle = point([p[0] + deep_v, p[1] + deep_u]);
@@ -201,40 +215,37 @@ impl Builder<'_> {
         };
         // Streets bend a little: measured, the house moves to where it keeps both distances.
         let gap = |f: &Footprint, street: usize| self.net.streets[street].points.windows(2).map(|l| f.distance_to(l[0], l[1])).fold(f32::MAX, f32::min);
-        for _ in 0..4 {
+        for _ in 0..8 {
             let f = Footprint::of(&stand(p), &m.info);
             p = [p[0] + (off_v - gap(&f, streets[v])).clamp(-3.0, 3.0), p[1] + (off_u - gap(&f, streets[u])).clamp(-3.0, 3.0)];
         }
         let o = stand(p);
         let f = Footprint::of(&o, &m.info);
-        if !self.fits(&f.grown(-0.25), &Room { others: 0.8, road: 0.3, behind: 0.0 }) {
+        // A street that comes to the crossing from another side ends in the middle of it.
+        let beside = |s: usize| streets.contains(&s) || !self.net.streets[s].points.iter().take(1).chain(self.net.streets[s].points.last()).any(|e| (e[0] - at[0]).hypot(e[1] - at[1]) < 9.0);
+        if !self.fits_by(&f.grown(-0.25), &Room { others: 0.8, road: 0.3, behind: 0.0 }, beside) {
             return false;
         }
-        // The first row starts at the wall it shares with the house, and so does the second one
-        // where the streets are square. Otherwise it follows its own street from there on.
-        let first = point([p[0] + deep_v + shape.row[0], p[1]]);
-        let wall = p[1] + deep_u + shape.arm[0];
-        let (second, way, out) = if cos.abs() < SQUARE {
-            (point([p[0], wall]), into_u, along_u)
-        } else {
-            let start = plus(at, into_v, off_v);
-            // Its first house is about 11 metres deep, and none of it reaches past the wall.
-            let from = (wall - dot([start[0] - at[0], start[1] - at[1]], into_u) + (cos * 11.0).max(0.0)) / sin;
-            let q = plus(start, along_v, from);
-            (plus(q, into_v, off_v - nearest(&self.net.streets[streets[v]].points, q).0), along_v, into_v)
-        };
-        let most = [rng.gen_range(2..=6usize), rng.gen_range(1..=5usize)];
-        let row = self.joined(streets[u], first, along_u, into_u, most[0], zone, rng);
-        let arm = self.joined(streets[v], second, way, out, most[1], zone, rng);
-        if row.is_empty() && arm.is_empty() {
+        // The walls it shares with the rows in the two streets. A house has to fit beside one of
+        // them, and nothing may stand so close to the other that only a slit is left.
+        let walls = [
+            Wall { street: streets[u], side: sides[u], way: ways[0], at: point([p[0] + deep_v + shape.row[0], p[1]]), dir: first, house: f.centre },
+            Wall { street: streets[v], side: sides[v], way: ways[1], at: point([p[0], p[1] + deep_u + shape.arm[0]]), dir: second, house: f.centre },
+        ];
+        let room = walls.each_ref().map(|w| self.free_from(w, (setback[0] + setback[1]) * 0.5, 14.0));
+        if room.iter().all(|(far, _)| *far < 13.0) || room.iter().any(|(far, taken)| *taken && *far < 4.4) {
+            return false;
+        }
+        let first = self.walls.len();
+        self.walls.extend(walls);
+        if !(first..first + 2).any(|w| self.takes_house(w, (setback[0] + setback[1]) * 0.5, rng)) {
+            self.walls.truncate(first);
             return false;
         }
         let model = self.g.buildings[building].model.clone();
         self.put_building(o, f, &model, rng);
         let (d, t, _) = nearest(&self.net.streets[streets[u]].points, f.centre);
         self.placed.push(Placed { role: TownRole::TerraceCorner, street: streets[u], side: sides[u], t, half: f.half[0], front: d - f.half[1], back: d + f.half[1], foot: f });
-        self.put_joined(row, streets[u], sides[u], rng);
-        self.put_joined(arm, streets[v], sides[v], rng);
         true
     }
 

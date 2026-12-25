@@ -33,6 +33,7 @@ mod pavements;
 mod services;
 mod plots;
 pub mod prefabs;
+mod rows;
 mod store;
 mod streets;
 mod street_side;

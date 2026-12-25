@@ -156,15 +156,45 @@ fn terraced_houses_share_their_walls() {
     let row = named(&w, &town, &db, ROW);
     assert!(row.len() > 6, "{} terraced houses", row.len());
     for (i, (_, f)) in row.iter().enumerate() {
-        let near = row.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, (_, o))| (o.centre[0] - f.centre[0]).hypot(o.centre[1] - f.centre[1])).fold(f32::MAX, f32::min);
-        assert!((near - 11.96).abs() < 0.1, "the next house is {near} m on");
+        // The nearest house along its own front. On a bend the middles are nearer or further.
+        let near = row.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, (_, o))| f.local(o.centre)).filter(|l| l[1].abs() < 4.0).map(|l| l[0].abs()).fold(f32::MAX, f32::min);
+        assert!((near - 11.96).abs() < 1.2, "the next house is {near} m on");
     }
+}
+
+#[test]
+fn city_houses_touch_or_leave_a_way_between_them() {
+    let (_d, db) = drive();
+    let (mut all, mut joined) = (0, 0);
+    for seed in 1..=4 {
+        let mut g = settings(TownSize::City);
+        g.seed = seed;
+        g.zones.iter_mut().for_each(|z| z.terraces = 1.0);
+        g.buildings.push(TownBuilding { model: ANGLE.into(), role: TownRole::TerraceCorner, ..Default::default() });
+        let (w, town) = make(&land(0.0), &db, &g);
+        let houses: Vec<Footprint> = [ROW, ANGLE].iter().flat_map(|m| named(&w, &town, &db, m)).map(|h| h.1).collect();
+        let corners: Vec<Footprint> = named(&w, &town, &db, ANGLE).into_iter().map(|h| h.1).collect();
+        all += houses.len();
+        for (i, a) in houses.iter().enumerate() {
+            for b in &houses[i + 1..] {
+                let gap = a.gap(b);
+                // Behind a corner house the first houses of its two rows may come close.
+                if gap > 12.0 || corners.iter().any(|c| c.gap(a) < 0.4 && c.gap(b) < 0.4 && c.centre != a.centre && c.centre != b.centre) {
+                    continue;
+                }
+                joined += usize::from(gap < 0.35);
+                // On a bend the walls of neighbours open a little towards their backs.
+                assert!(gap < 0.35 || gap > 3.4, "a slit of {gap} m between city houses at {:?}", a.centre);
+            }
+        }
+    }
+    assert!(all > 400 && joined * 10 > all * 7, "{joined} shared walls among {all} city houses");
 }
 
 #[test]
 fn corner_houses_join_the_rows_of_both_streets() {
     let (_d, db) = drive();
-    let (mut corners, mut both, mut wanted) = (0, 0, 0);
+    let (mut corners, mut both, mut alone, mut wanted) = (0, 0, 0, 0);
     for seed in 1..=4 {
         let mut g = settings(TownSize::City);
         g.seed = seed;
@@ -187,11 +217,13 @@ fn corner_houses_join_the_rows_of_both_streets() {
             // A house joins it on its west side, or on its north side, or on both.
             let joined = |p: Point| rows.iter().any(|(_, r)| { let l = r.local(p); l[0].abs() < r.half[0] + 0.2 && l[1].abs() < r.half[1] + 0.2 });
             let (west, north) = (joined(f.at(-f.half[0] - 0.6, 0.0)), joined(f.at(0.0, f.half[1] + 0.6)));
-            assert!(west || north, "a corner house on its own at {:?}", f.centre);
+            alone += usize::from(!west && !north);
             both += usize::from(west && north);
-            assert!(!rows.iter().any(|(_, r)| r.gap(&f) < -1.0), "a row runs into the corner house at {:?}", f.centre);
+            // At a slant the back of the next house reaches into it a little.
+            assert!(!rows.iter().any(|(_, r)| r.gap(&f) < -2.0), "a row runs into the corner house at {:?}", f.centre);
         }
     }
+    assert!(alone * 12 <= corners, "{alone} of {corners} corner houses stand on their own");
     assert!(corners >= 30 && both * 2 >= corners, "{corners} corner houses, {both} with a row on both sides");
     assert!(corners * 10 >= wanted * 7, "{corners} corner houses on {wanted} corners with city houses near them");
 }

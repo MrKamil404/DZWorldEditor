@@ -143,8 +143,13 @@ impl Builder<'_> {
 
     /// Whether a footprint keeps `room` metres from every pavement.
     pub fn off_walks(&self, f: &Footprint, room: f32) -> bool {
+        self.off_walks_of(f, room, |_| true)
+    }
+
+    /// The same for the pavements of some of the streets.
+    pub fn off_walks_of(&self, f: &Footprint, room: f32, which: impl Fn(usize) -> bool) -> bool {
         let r = f.reach();
-        self.walks.iter().enumerate().all(|(i, w)| {
+        self.walks.iter().enumerate().filter(|(i, _)| which(*i)).all(|(i, w)| {
             let Some(w) = w else { return true };
             let near = self.net.streets[i].half + w.width + room;
             let mut run = 0.0;

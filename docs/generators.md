@@ -248,6 +248,9 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   Each of the three parts has its own distances, share of empty plots and terraced houses. Where
   rows of terraced houses come to the corner of two streets, a corner house joins them. It needs
   streets that meet about square and room on the corner; shops and offices keep away from it.
+  The houses between two corners are chosen so that their widths fill the street, wall to wall.
+  Where no choice fits, or a row gets long, a way into the yards stays open, wide enough for a
+  car. The more different terraced houses there are under **Buildings**, the more rows close.
 * **Housing estates** are where blocks of flats stand: rows of blocks on a lawn of their own, with
   paths to the entrances, a playground, rows of garages, trees and a car park by the street. Set how
   many estates there are and how many blocks each has. **Blocks of flats** in the settings above

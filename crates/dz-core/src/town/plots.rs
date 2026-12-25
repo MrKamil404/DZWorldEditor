@@ -136,12 +136,12 @@ pub(super) const BACK: f32 = 4.8;
 
 /// A house of a row before it is built.
 pub(super) struct Joined {
-    building: usize,
-    object: Obj,
-    foot: Footprint,
-    width: f32,
+    pub building: usize,
+    pub object: Obj,
+    pub foot: Footprint,
+    pub width: f32,
     /// The middle of its front.
-    middle: Point,
+    pub middle: Point,
 }
 
 /// Where the stretch `a` to `b` crosses `c` to `d`: how much of it lies before that, and the point.
@@ -209,6 +209,8 @@ pub(super) struct Builder<'a> {
     lands: HashMap<usize, [f32; 2]>,
     /// The corners of blocks, for corner houses.
     pub corners: Vec<super::corners::BlockCorner>,
+    /// The walls of corner houses that rows are joined to.
+    pub walls: Vec<super::rows::Wall>,
     /// The last homes placed, so neighbours differ.
     recent: Vec<usize>,
     /// Prefabs that stand in the place, by their number in `placed`.
@@ -283,7 +285,7 @@ impl<'a> Builder<'a> {
                 }
             }
         }
-        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, kept: Vec::new(), greens: Vec::new(), drives: Vec::new(), plazas: Vec::new(), grounds: Vec::new(), walks: Vec::new(), poles: Vec::new(), lots: Vec::new(), models: HashMap::new(), lists, groups, lands: HashMap::new(), corners: Vec::new(), recent: Vec::new(), sets: HashMap::new(), layouts: HashMap::new() }
+        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, kept: Vec::new(), greens: Vec::new(), drives: Vec::new(), plazas: Vec::new(), grounds: Vec::new(), walks: Vec::new(), poles: Vec::new(), lots: Vec::new(), models: HashMap::new(), lists, groups, lands: HashMap::new(), corners: Vec::new(), walls: Vec::new(), recent: Vec::new(), sets: HashMap::new(), layouts: HashMap::new() }
     }
 
     /// A model by its path, or `None` when it is not on the work drive.
@@ -324,8 +326,13 @@ impl<'a> Builder<'a> {
 
     /// Whether a footprint keeps away from every street by `room` metres from its edge.
     pub fn off_roads(&self, f: &Footprint, room: f32) -> bool {
+        self.off_roads_of(f, room, |_| true)
+    }
+
+    /// The same for some of the streets.
+    fn off_roads_of(&self, f: &Footprint, room: f32, which: impl Fn(usize) -> bool) -> bool {
         let r = f.reach();
-        self.net.streets.iter().all(|s| {
+        self.net.streets.iter().enumerate().filter(|(i, _)| which(*i)).all(|(_, s)| {
             let near = s.half + room;
             s.points.windows(2).all(|l| {
                 let (d, _) = crate::footprint::to_segment(f.centre, l[0], l[1]);
@@ -359,13 +366,18 @@ impl<'a> Builder<'a> {
     }
 
     pub fn fits(&self, f: &Footprint, room: &Room) -> bool {
+        self.fits_by(f, room, |_| true)
+    }
+
+    /// The same with only some of the streets in the way.
+    pub fn fits_by(&self, f: &Footprint, room: &Room, which: impl Fn(usize) -> bool + Copy) -> bool {
         let slope = self.g.ground.max_slope.clamp(1.0, 60.0).to_radians().tan() * f.reach() * 2.0;
         f.corners().iter().all(|p| self.area.contains(*p) && self.site.dry(self.w, *p))
             && !self.site.solids.hit(f, room.others)
             && !self.free.hit(f, 0.0)
             && !self.grounds.iter().any(|(_, g)| g.gap(f) < 0.0)
-            && self.off_roads(f, room.road)
-            && self.off_walks(f, 0.05)
+            && self.off_roads_of(f, room.road, which)
+            && self.off_walks_of(f, 0.05, which)
             && self.unevenness(f) <= slope
     }
 
@@ -494,8 +506,8 @@ impl<'a> Builder<'a> {
         self.place_farms(rng);
         for zone in 0..3 {
             self.place_corners(zone, rng);
-            self.place_terraces(zone, rng);
         }
+        self.place_terraces(rng);
         self.out.corners = self.count_corners();
         self.place_homes(rng);
         self.out.homes = self.placed.iter().filter(|p| matches!(p.role, TownRole::Home | TownRole::Terrace | TownRole::TerraceCorner | TownRole::Flats)).count();
@@ -735,109 +747,9 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Rows of terraced houses that share their walls.
-    fn place_terraces(&mut self, zone: usize, rng: &mut StdRng) {
-        let share = self.g.zones[zone].terraces.clamp(0.0, 1.0);
-        if share <= 0.0 {
-            return;
-        }
-        let set = self.g.zones[zone].clone();
-        for street in 0..self.net.streets.len() {
-            if !self.lists.contains_key(&(TownRole::Terrace, zone, self.road_kind(street))) {
-                continue;
-            }
-            for side in [1.0f32, -1.0] {
-                let setback = rng.gen_range(set.setback[0].min(set.setback[1])..=set.setback[1].max(set.setback[0]));
-                let mut t = 3.0;
-                while t < self.lengths[street] {
-                    let p = self.at(street, side, t, self.net.streets[street].half + 8.0).0;
-                    if self.zone_at(p) != zone {
-                        t += 6.0;
-                        continue;
-                    }
-                    if rng.gen::<f32>() > share {
-                        t += rng.gen_range(18.0..40.0);
-                        continue;
-                    }
-                    self.corner_by(street, side, t, rng);
-                    match self.row(street, side, t, setback, zone, rng) {
-                        // A way through between two rows.
-                        Some(end) => t = end + rng.gen_range(3.0..9.0),
-                        None => t += 3.0,
-                    }
-                }
-            }
-        }
-    }
-
-    /// One row of joined houses from `t`. Gives where it ends.
-    fn row(&mut self, street: usize, side: f32, t: f32, setback: f32, zone: usize, rng: &mut StdRng) -> Option<f32> {
-        let half = self.edge(street, t + 8.0);
-        let setback = self.city_setback(street, t + 8.0, setback);
-        // The row is straight, at the angle the street has where it starts.
-        let (_, dir) = along(&self.net.streets[street].points, t + 8.0);
-        let start = self.at(street, side, t, half + setback).0;
-        let most = rng.gen_range(3..=8usize);
-        let row = self.joined(street, start, dir, [dir[1] * side, -dir[0] * side], most, zone, rng);
-        // One city house on its own looks cut off.
-        if row.len() < 2 {
-            return None;
-        }
-        let run: f32 = row.iter().map(|h| h.width).sum();
-        self.put_joined(row, street, side, rng);
-        Some(t + run)
-    }
-
     /// City houses rise right behind the pavement.
     pub fn city_setback(&self, street: usize, t: f32, setback: f32) -> f32 {
         if self.walk(street, t).is_some() { (setback * 0.05).clamp(0.05, 0.3) } else { setback }
-    }
-
-    /// Up to `most` joined houses whose fronts start at `start` and run along `dir`, with `out`
-    /// pointing away from their street.
-    pub fn joined(&mut self, street: usize, start: Point, dir: Point, out: Point, most: usize, zone: usize, rng: &mut StdRng) -> Vec<Joined> {
-        // With the front to the south, east lies to the right of someone looking out of the
-        // back: along the row when it lies on its left.
-        let yaw = (-out[0]).atan2(-out[1]).to_degrees() - 180.0;
-        let east = { let (s, c) = yaw.to_radians().sin_cos(); [c, -s] };
-        let forward = east[0] * dir[0] + east[1] * dir[1] > 0.0;
-        let far = nearest(&self.net.streets[street].points, start).0;
-        let (mut run, mut row, mut missed) = (0.0f32, Vec::new(), 0);
-        for _ in 0..most * 3 {
-            // Where one house is too wide, another may still fit.
-            if row.len() >= most || missed > 3 {
-                break;
-            }
-            let Some(b) = self.pick(TownRole::Terrace, zone, street, rng) else { break };
-            let Some(m) = self.model(&self.g.buildings[b].model.clone()) else { continue };
-            let (hx, _) = m.info.footprint();
-            let [cx, _, cz] = m.info.center;
-            // The table counts from the middles of the models, objects stand by their origins.
-            let joint = match data::terrace(&self.g.buildings[b].model) {
-                Some(j) => data::Terrace { east: j.east + cx, west: j.west - cx, north: j.north - cz },
-                None => data::Terrace { east: (m.info.max[0] - 0.02).max(hx * 0.5), west: (-m.info.min[0] - 0.02).max(hx * 0.5), north: -m.info.min[2] - BACK },
-            };
-            let width = joint.east + joint.west;
-            let first = if forward { joint.west } else { joint.east };
-            // The origin on the line of the row; the fronts line up at `north` from it.
-            let along_row = run + first;
-            let line = [start[0] + dir[0] * along_row + out[0] * BACK, start[1] + dir[1] * along_row + out[1] * BACK];
-            let o = Obj { x: line[0] + out[0] * joint.north, z: line[1] + out[1] * joint.north, elevation: 0.0, yaw: yaw.rem_euclid(360.0), pitch: 0.0, roll: 0.0, scale: 1.0, model: m.index, flags: 0 };
-            let f = Footprint::of(&o, &m.info);
-            // The street has to stay beside the row.
-            let near = f.corners().iter().map(|c| nearest(&self.net.streets[street].points, *c).0).fold(f32::MAX, f32::min);
-            if near > far + 5.0 {
-                break;
-            }
-            if !self.fits(&f.grown(-0.05), &Room { others: 0.8, road: 0.3, behind: 0.0 }) {
-                missed += 1;
-                continue;
-            }
-            let at = run + width * 0.5;
-            row.push(Joined { building: b, object: o, foot: f, width, middle: [start[0] + dir[0] * at, start[1] + dir[1] * at] });
-            run += width;
-        }
-        row
     }
 
     pub fn put_joined(&mut self, row: Vec<Joined>, street: usize, side: f32, rng: &mut StdRng) {

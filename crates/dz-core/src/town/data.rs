@@ -112,7 +112,8 @@ pub fn fronts(model: &str) -> Option<[u8; 4]> {
 
 /// How a terraced house joins its neighbours, seen with its front to the south: metres from
 /// the middle of the model to the wall it shares on the east and on the west, and how far north
-/// of the line of the row its middle stands.
+/// of the line of the row its middle stands. Only the sum of the east of one and the west of the
+/// next can be measured, so all have to be measured against the same houses.
 pub struct Terrace {
     pub east: f32,
     pub west: f32,
@@ -123,7 +124,7 @@ pub const TERRACES: &[(&str, [f32; 3])] = &[
     ("houseblock_1f1", [5.08, 6.92, 0.28]), ("houseblock_1f2", [7.38, 8.60, -0.45]), ("houseblock_1f3", [3.31, 4.69, 0.46]), ("houseblock_1f4", [4.40, 5.63, 0.40]),
     ("houseblock_2f1", [5.27, 6.67, 0.29]), ("houseblock_2f2", [6.95, 9.03, 1.17]), ("houseblock_2f3", [9.87, 11.41, 0.15]), ("houseblock_2f4", [5.78, 6.99, 0.30]),
     ("houseblock_2f5", [3.58, 4.89, -2.28]), ("houseblock_2f6", [5.65, 7.11, 0.29]), ("houseblock_2f7", [10.23, 10.94, -1.91]), ("houseblock_2f8", [9.37, 10.56, 0.44]),
-    ("houseblock_3f1", [5.60, 6.40, 0.27]), ("houseblock_3f2", [7.38, 8.58, 0.21]),
+    ("houseblock_3f1", [5.10, 6.90, 0.27]), ("houseblock_3f2", [6.88, 9.08, 0.21]),
 ];
 
 pub fn terrace(model: &str) -> Option<Terrace> {
@@ -143,7 +144,7 @@ pub struct Corner {
 
 const CORNERS: &[(&str, bool, [f32; 2], [f32; 2])] = &[
     ("houseblock_1f_corner", false, [8.81, 3.06], [7.38, 2.98]), ("houseblock_2f_corner", false, [9.83, -0.96], [8.61, -0.99]),
-    ("houseblock_3f_corner1", true, [10.76, 3.45], [8.83, 5.60]), ("houseblock_3f_corner2", true, [10.76, 3.45], [8.83, 5.60]),
+    ("houseblock_3f_corner1", true, [10.24, 3.45], [9.33, 5.60]), ("houseblock_3f_corner2", true, [10.24, 3.45], [9.33, 5.60]),
 ];
 
 pub fn corner(model: &str) -> Option<Corner> {
