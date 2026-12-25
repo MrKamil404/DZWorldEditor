@@ -268,6 +268,36 @@ fewer sides than you think at the distance a bridge is seen from; the sample col
   properties are kept and only what is missing is added; its textures and `.rvmat` files are read
   from the work drive and copied into the kit. A binarised P3D (ODOL) cannot be used.
 
+## Signs with your own textures
+
+A style of the [place-name signs](shapes.md#place-name-signs) is a kit too, but it needs no models:
+the editor makes the board and the posts, and writes the name on them. Open **Key points >
+Place-name signs > Own style > New...**, or **New sign style...** in the content browser, and choose
+the pictures under **Pictures**. All of them are optional:
+
+| Picture | What it is for |
+| --- | --- |
+| **Front** | The board. The name is written over it, and the border too when it has a width. |
+| **Front for those who leave** | The same board with your own bar. What differs from the front lies over the name. Without it the bar is drawn in the colour you choose. |
+| **Back** | The back of the board, as you see it from behind. |
+| **Posts** | Goes once round a post; its height is one metre of the post. |
+| **Normal map of the front** | OpenGL, as Blender makes it, or tick **Normal maps made for DirectX (Unreal)**. |
+
+Pictures can be PNG, TGA, JPG, BMP, TIF or PAA. Make the board about as wide for its height as the
+sign will be: a front of 1024 × 256 is right for a board four times as long as it is high. A longer
+board stretches it. Sides are changed to the nearest powers of two, up to 1024. **Thickness**,
+**Thickness of the posts** and **Square posts** turn sheet metal on pipes into planks on timber.
+**Wear** takes only the paint of the name and the border off a board with a picture; the dirt and
+rust of the board itself belong in the picture.
+
+There is a sample in [`samples/kits/sign`](../samples/kits/sign): a village sign of old planks. Add
+`village-sign-of-planks.dzkit` with **Make a kit > Import kits...** or drop it on the editor's window,
+then choose it as the **Look** of the signs. Its pictures lie beside it, to paint over and to choose
+in a style of your own.
+
+The project keeps a copy of the kit its signs with pictures are made of, so they are made the same
+on the computers of your team.
+
 ## Sharing kits
 
 A kit is one file (`.dzkit`) with its models, textures and settings. To give a kit to someone,

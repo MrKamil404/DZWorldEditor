@@ -1419,6 +1419,17 @@ pub fn merge(base: &World, patch: &Patch, mine: &mut World, dirs: Dirs, choices:
                 if v.is_null() { side.as_object_mut().map(|o| o.remove(k)); } else { side[k] = v.clone(); }
             }
         }
+        // What place-name signs were made from: both sides' signs, by their files.
+        let mut signs: Vec<crate::town_signs::SignModel> = mine.meta.signs.clone();
+        for s in serde_json::from_value::<Vec<crate::town_signs::SignModel>>(t["signs"].clone()).unwrap_or_default() {
+            match signs.iter_mut().find(|m| m.file == s.file) {
+                Some(m) => m.keep |= s.keep,
+                None => signs.push(s),
+            }
+        }
+        for side in [&mut bv, &mut mv, &mut t] {
+            if signs.is_empty() { side.as_object_mut().map(|o| o.remove("signs")); } else { side["signs"] = serde_json::to_value(&signs)?; }
+        }
         merge_value("", &bv, &mut mv, &t, choices, &mut out);
         for k in FIXED_SETTINGS {
             mv[k] = before[k].clone();

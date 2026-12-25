@@ -14,65 +14,130 @@
 //!   (`road_net::signs`).
 //!
 //! The models here are made anew in the measures of the game's, with the game's own materials
-//! and board (`dz\structures\signs\settlements\data`), and a texture with the name. They go into
-//! the `generated_signs` folder of the map, which Build packs into a PBO of its own, and are made
-//! again from the key points where they are missing (a project moved to another computer).
+//! and board (`dz\structures\signs\settlements\data`), and a texture with the name; or as boards
+//! painted in the look of a country or of the user (`look`). They go into the `generated_signs`
+//! folder of the map, which Build packs into a PBO of its own. The project keeps what each was
+//! made from ([`SignModel`]), so they are made again where they are missing (a project moved to
+//! another computer).
+//!
+//! The models can also be made without placing them. Signs placed by hand are told from those
+//! put at the roads by [`crate::objects::FLAG_TOWN_SIGN`]: only the latter are replaced and
+//! taken away here.
 
 use crate::keypoints::{tb_kind, KeyPoint};
 use crate::model_info::ModelDb;
-use crate::objects::{Obj, ObjectStore};
+use crate::objects::{Obj, ObjectStore, FLAG_TOWN_SIGN};
+use crate::road_net::junction::Image;
 use crate::world::World;
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use dayz_road_tool::roads::{self, CatalogPart, PlacedPart};
-use forest_core::mlod::{self, Lod, Model, Triangle};
+use forest_core::mlod::Model;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 type P = [f32; 2];
 
+mod look;
+mod wear;
+pub use look::{looks, pictures_in, read_picture, OwnLook, SignLook, SignPictures, PICTURES};
+
 /// Folder of the map the models go into, packed by Build.
 pub const FOLDER: &str = "generated_signs";
 
-/// Whose signs they look like.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SignStyle {
-    Chernarus,
-    Livonia,
-    /// Livonia for names in Latin letters, Chernarus for Cyrillic ones.
-    #[default]
-    #[serde(other)]
-    Auto,
+const LIVONIA: &str = r"dz\structures_bliss\signs\settlements\data";
+const CHERNARUS: &str = r"dz\structures\signs\settlements\data";
+
+/// The styles everyone has: id and name.
+pub fn styles() -> Vec<(&'static str, &'static str)> {
+    [("auto", "By the letters of the names"), ("chernarus", "Chernarus"), ("livonia", "Livonia")].into_iter().chain(look::looks().into_iter().map(|l| (l.0, l.1))).collect()
 }
 
-impl SignStyle {
-    pub const ALL: [SignStyle; 3] = [SignStyle::Auto, SignStyle::Chernarus, SignStyle::Livonia];
-    pub fn name(self) -> &'static str {
-        match self {
-            SignStyle::Auto => "By the letters of the names",
-            SignStyle::Chernarus => "Chernarus",
-            SignStyle::Livonia => "Livonia",
+/// What a sign with some name is made as.
+#[derive(Clone, Debug)]
+enum Style {
+    Chernarus,
+    Livonia,
+    /// A painted board, with the id of its style and the pictures of its kit.
+    Look(String, SignLook, SignPictures),
+}
+
+impl Style {
+    /// The style `id` for a name; `own` is the look of a kit. A style that is not known here is
+    /// taken as `auto`: Livonia for names in Latin letters, Chernarus for Cyrillic ones.
+    fn of(id: &str, own: Option<&OwnLook>, text: &str) -> Style {
+        if let Some(o) = own {
+            return Style::Look(id.to_string(), o.look.sane(), o.pictures.clone());
+        }
+        match id {
+            "chernarus" => Style::Chernarus,
+            "livonia" => Style::Livonia,
+            _ => match look::looks().into_iter().find(|l| l.0 == id) {
+                Some(l) => Style::Look(id.to_string(), l.3.sane(), SignPictures::new()),
+                None if text.chars().any(|c| ('\u{400}'..'\u{530}').contains(&c)) => Style::Chernarus,
+                None => Style::Livonia,
+            },
         }
     }
-    /// The style for a name: never `Auto`.
-    fn of(self, text: &str) -> SignStyle {
+
+    fn id(&self) -> &str {
         match self {
-            SignStyle::Auto if text.chars().any(|c| ('\u{400}'..'\u{530}').contains(&c)) => SignStyle::Chernarus,
-            SignStyle::Auto => SignStyle::Livonia,
-            s => s,
+            Style::Chernarus => "chernarus",
+            Style::Livonia => "livonia",
+            Style::Look(id, ..) => id,
         }
     }
-    fn data(self) -> &'static str {
-        if self == SignStyle::Livonia { r"dz\structures_bliss\signs\settlements\data" } else { r"dz\structures\signs\settlements\data" }
+
+    /// The name as the sign has it.
+    fn written(&self, text: &str) -> String {
+        match self {
+            Style::Look(_, l, _) => l.written(text),
+            _ => text.to_uppercase(),
+        }
     }
+
+    /// How the names of the files its signs share begin.
+    fn shared(&self) -> String {
+        match self {
+            Style::Look(id, l, _) if l.textured => format!("board_{:08x}", crate::road_net::fnv(id.as_bytes()) as u32),
+            _ => "board".into(),
+        }
+    }
+
+    /// The model of the sign and the picture of its face, for the file `texture`; `shared` is how
+    /// the game paths of what the signs of a painted style share begin. With `short` the posts
+    /// reach only so far under the board.
+    fn sign(&self, text: &str, leaving: bool, texture: &str, shared: &str, short: Option<f32>) -> Result<(Model, Image)> {
+        let livonia = matches!(self, Style::Livonia);
+        match self {
+            Style::Look(_, l, pictures) => l.sign(text, leaving, texture, shared, pictures, short),
+            _ => Ok((look::game_sign(texture, livonia, leaving, short), look::game_letters(&self.written(text), livonia)?)),
+        }
+    }
+}
+
+/// The two signs of a style, one over the other, to show what it looks like: of the style `id`,
+/// or of the look of a kit; with the name `text`, or one of the country.
+pub fn sample(id: &str, own: Option<&OwnLook>, text: Option<&str>) -> Vec<crate::road_net::Piece> {
+    // One made larger shows its posts too.
+    let whole = text.is_some();
+    let text = match (text, id) {
+        (Some(t), _) => t,
+        (None, "chernarus") => "Балота",
+        _ => look::looks().into_iter().find(|l| own.is_none() && l.0 == id).map_or("Krypinki", |l| l.2),
+    };
+    look::sample(&Style::of(id, own, text), text, whole)
 }
 
 /// Which places get signs, and at which roads.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SignSettings {
-    pub style: SignStyle,
+    /// One of [`styles`], or `kit:<file>`.
+    pub style: String,
+    /// The look of the kit the style names, for who makes the signs to fill in.
+    #[serde(skip)]
+    pub own: Option<std::sync::Arc<OwnLook>>,
     pub cities: bool,
     pub villages: bool,
     /// Places of the type `NameLocal`: hamlets, farms and the like.
@@ -85,11 +150,15 @@ pub struct SignSettings {
 
 impl Default for SignSettings {
     fn default() -> Self {
-        Self { style: SignStyle::Auto, cities: true, villages: true, local: false, leaving: true, dirt_roads: false }
+        Self { style: "auto".into(), own: None, cities: true, villages: true, local: false, leaving: true, dirt_roads: false }
     }
 }
 
 impl SignSettings {
+    fn style_for(&self, text: &str) -> Style {
+        Style::of(&self.style, self.own.as_deref(), text)
+    }
+
     pub fn takes(&self, k: &KeyPoint) -> bool {
         !text_of(k).is_empty()
             && match tb_kind(&k.kind) {
@@ -101,10 +170,19 @@ impl SignSettings {
     }
 }
 
-/// What the signs of a place say: its text in capitals, or its name without one.
+/// What the signs of a place say: its text, or its name without one. A name all in capitals is
+/// given as names are written, for the styles that write them so.
 pub fn text_of(k: &KeyPoint) -> String {
     let t = if k.text.trim().is_empty() { &k.name } else { &k.text };
-    t.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase()
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.chars().any(char::is_lowercase) {
+        return t;
+    }
+    let mut first = true;
+    t.chars().flat_map(|c| {
+        let up = std::mem::replace(&mut first, !c.is_alphanumeric() && c != '\'');
+        if up { vec![c] } else { c.to_lowercase().collect() }
+    }).collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -113,21 +191,42 @@ pub fn text_of(k: &KeyPoint) -> String {
 /// Changes with the look of the models, so that a new version makes them anew.
 const LOOK: u32 = 2;
 
+/// What a sign in the folder of the map was made from, kept with the project.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SignModel {
+    /// The start of its files' names.
+    pub file: String,
+    pub text: String,
+    pub style: String,
+    /// The look of a painted board, as it was when the sign was made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub look: Option<SignLook>,
+    /// Made to be placed by hand: stays though nothing on the map uses it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep: bool,
+}
+
 /// The start of the file names of the signs with `text`.
-fn base_name(text: &str, style: SignStyle) -> String {
-    let style = style.of(text);
+fn base_name(text: &str, style: &Style) -> String {
+    let look = match style {
+        Style::Chernarus => "Chernarus".to_string(),
+        Style::Livonia => "Livonia".to_string(),
+        // The name of a kit with pictures says what is in them.
+        Style::Look(id, l, _) => serde_json::to_string(l).unwrap_or_default() + if l.textured { id } else { "" },
+    };
     let plain: String = text.to_lowercase().chars().map(|c| (crate::map2d::ascii_fold(c) as char).to_ascii_lowercase()).filter(char::is_ascii_alphanumeric).take(24).collect();
-    let hash = crate::road_net::fnv(format!("{LOOK}|{style:?}|{text}").as_bytes()) as u32;
+    let hash = crate::road_net::fnv(format!("{LOOK}|{look}|{}", style.written(text)).as_bytes()) as u32;
     if plain.is_empty() { format!("sign_{hash:08x}") } else { format!("sign_{plain}_{hash:08x}") }
 }
 
-fn file_name(text: &str, style: SignStyle, leaving: bool) -> String {
-    format!("{}_{}.p3d", base_name(text, style), if leaving { "end" } else { "start" })
+fn end_of(leaving: bool) -> &'static str {
+    if leaving { "end" } else { "start" }
 }
 
 /// The game path of the sign with `text`.
-pub fn model_name(map_id: &str, text: &str, style: SignStyle, leaving: bool) -> String {
-    format!("{}\\{FOLDER}\\{}", map_id.to_ascii_lowercase(), file_name(text, style, leaving))
+pub fn model_name(map_id: &str, text: &str, s: &SignSettings, leaving: bool) -> String {
+    format!("{}\\{FOLDER}\\{}_{}.p3d", map_id.to_ascii_lowercase(), base_name(text, &s.style_for(text)), end_of(leaving))
 }
 
 /// Whether a model is one of the signs made here.
@@ -135,191 +234,124 @@ pub fn is_town_sign(path: &str) -> bool {
     path.to_ascii_lowercase().replace('/', "\\").contains(&format!("\\{FOLDER}\\"))
 }
 
-/// Size of the texture with the name, as the game's are.
-const TEXT: [usize; 2] = [512, 64];
-
-/// The name in worn black letters on nothing, as RGBA.
-fn text_picture(text: &str, style: SignStyle) -> Result<Vec<u8>> {
-    use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
-    // The letters of the game's signs are close to these.
-    let wanted = if style.of(text) == SignStyle::Livonia { ["Arial Bold", "Segoe UI Bold", "Tahoma Bold"] } else { ["Tahoma Bold", "Verdana Bold", "Arial Bold"] };
-    let fonts = crate::map2d::system_fonts();
-    let font = wanted
-        .iter()
-        .filter_map(|n| fonts.iter().find(|f| f.0 == *n))
-        .chain(fonts.iter())
-        .find_map(|f| FontVec::try_from_vec(std::fs::read(&f.1).ok()?).ok())
-        .context("No font for the names on the signs was found in Windows")?;
-    // Capitals 35 pixels high, the middle of the board at 30; long names are set narrower.
-    const CAPITAL: f32 = 35.0;
-    const MIDDLE: f32 = 30.0;
-    const ROOM: f32 = 440.0;
-    let capital = {
-        let g = font.glyph_id('H').with_scale(PxScale::from(100.0));
-        font.outline_glyph(g).map_or(70.0, |o| o.px_bounds().height())
-    };
-    let size = 100.0 * CAPITAL / capital;
-    let lay = |sx: f32, sy: f32| {
-        let scale = PxScale { x: sx, y: sy };
-        let f = font.as_scaled(scale);
-        let (mut x, mut last, mut out) = (0.0, None, Vec::new());
-        for c in text.chars() {
-            let id = font.glyph_id(c);
-            if let Some(l) = last {
-                x += f.kern(l, id);
-            }
-            out.extend(font.outline_glyph(id.with_scale_and_position(scale, ab_glyph::point(x, 0.0))));
-            x += f.h_advance(id);
-            last = Some(id);
-        }
-        out
-    };
-    let bounds = |g: &[ab_glyph::OutlinedGlyph]| g.iter().map(|g| g.px_bounds()).fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, r| [b[0].min(r.min.x), b[1].min(r.min.y), b[2].max(r.max.x), b[3].max(r.max.y)]);
-    let mut glyphs = lay(size, size);
-    if glyphs.is_empty() {
-        bail!("The name {text} has no letters that can be written");
-    }
-    let b = bounds(&glyphs);
-    let wide = ROOM / (b[2] - b[0]);
-    let mut low = 1.0;
-    if wide < 1.0 {
-        // Below 62 % of their width letters get lower too.
-        low = (wide / 0.62).min(1.0);
-        glyphs = lay(size * wide, size * low);
-    }
-    let b = bounds(&glyphs);
-    let left = (TEXT[0] as f32 - (b[2] - b[0])) * 0.5 - b[0];
-    // Accents and tails stay on the board.
-    let mut base = MIDDLE + CAPITAL * low * 0.5;
-    base += (5.0 - (base + b[1])).max(0.0);
-    base -= (base + b[3] - 55.0).max(0.0);
-    let mut cover = vec![0.0f32; TEXT[0] * TEXT[1]];
-    let (left, base) = (left.round(), base.round());
-    for g in &glyphs {
-        let r = g.px_bounds();
-        g.draw(|x, y, c| {
-            let (x, y) = ((r.min.x + left) as i32 + x as i32, (r.min.y + base) as i32 + y as i32);
-            if x >= 0 && y >= 0 && (x as usize) < TEXT[0] && (y as usize) < TEXT[1] {
-                let v = &mut cover[y as usize * TEXT[0] + x as usize];
-                *v = v.max(c.min(1.0));
-            }
-        });
-    }
-    // Paint that has worn off in patches.
-    let worn = crate::noise::Perlin::new(crate::road_net::fnv(text.as_bytes()));
-    let mut out = Vec::with_capacity(cover.len() * 4);
-    for (k, c) in cover.iter().enumerate() {
-        let (x, y) = ((k % TEXT[0]) as f32, (k / TEXT[0]) as f32);
-        let n = worn.fbm(x * 0.035, y * 0.05, 4, 0.55, 2.1);
-        let wear = ((n - 0.12) * 1.6).clamp(0.0, 0.42);
-        out.extend([14, 14, 13, (c * (1.0 - wear) * 255.0).round() as u8]);
-    }
-    Ok(out)
-}
-
-/// Adds a flat face with corners `p` going round it, seen from the side `out` points to.
-fn face(l: &mut Lod, p: &[[f32; 3]], uv: &[P], out: [f32; 3], texture: &str, material: &str) {
-    let e = |k: usize| [0, 1, 2].map(|i| p[k][i] - p[0][i]);
-    let (a, b) = (e(1), e(2));
-    let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    // `add_mesh` wants the corners the other way round from what `out` says.
-    let turn = n[0] * out[0] + n[1] * out[1] + n[2] * out[2] > 0.0;
-    let tris: Vec<Triangle> = (1..p.len() - 1)
-        .map(|k| {
-            let c = if turn { [0, k + 1, k] } else { [0, k, k + 1] };
-            Triangle { points: c.map(|i| i as u32), normals: [out; 3], uv: c.map(|i| uv[i]) }
-        })
-        .collect();
-    l.add_mesh(p, &tris, texture, material);
-}
-
-/// Half the distance between the posts, and where the board is, all in metres from the ground
-/// between the posts, as the game's signs measure.
-const POST: f32 = 0.36;
-const POST_Z: f32 = 0.047;
-const POST_R: f32 = 0.028;
-const POST_Y: [f32; 2] = [-0.43, 2.25];
-const BOARD: [f32; 2] = [0.715, 0.16];
-const BOARD_Y: f32 = 2.133;
-
-/// The model of a sign, `texture` with its name.
-fn sign_model(texture: &str, style: SignStyle, leaving: bool) -> Model {
-    let data = style.data();
-    let which = if leaving { "end" } else { "start" };
-    let (board, material) = (format!("{data}\\base{which}_co.paa"), format!("{data}\\sign_{which}.rvmat"));
-    let mut lods = Vec::new();
-    for (resolution, sides) in [(1.0, 8usize), (2.0, 4)] {
-        let mut l = Lod::new(resolution);
-        for x in [-POST, POST] {
-            let at = |k: usize| { let a = k as f32 / sides as f32 * std::f32::consts::TAU; [a.sin(), a.cos()] };
-            for k in 0..sides {
-                let (a, b) = (at(k), at(k + 1));
-                let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-                let len = mid[0].hypot(mid[1]);
-                let v = |k: usize| 0.747 + 0.185 * k as f32 / sides as f32;
-                let q = |d: P, y: f32| [x + d[0] * POST_R, y, POST_Z + d[1] * POST_R];
-                face(&mut l, &[q(a, POST_Y[0]), q(b, POST_Y[0]), q(b, POST_Y[1]), q(a, POST_Y[1])], &[[0.001, v(k)], [0.001, v(k + 1)], [0.995, v(k + 1)], [0.995, v(k)]], [mid[0] / len, 0.0, mid[1] / len], &board, &material);
-            }
-            let cap: Vec<[f32; 3]> = (0..sides).map(|k| { let d = at(k); [x + d[0] * POST_R, POST_Y[1], POST_Z + d[1] * POST_R] }).collect();
-            let uv: Vec<P> = (0..sides).map(|k| { let d = at(k); [0.985 + d[0] * 0.012, 0.965 + d[1] * 0.012] }).collect();
-            face(&mut l, &cap, &uv, [0.0, 1.0, 0.0], &board, &material);
-            if sides > 4 {
-                // The bar that holds the board to the post.
-                let (x0, x1, y0, y1, z) = (x - 0.2, x + 0.2, BOARD_Y - 0.016, BOARD_Y + 0.016, POST_Z + POST_R + 0.004);
-                face(&mut l, &[[x0, y0, 0.004], [x0, y1, 0.004], [x, y1, z], [x, y0, z]], &[[0.158, 0.946], [0.158, 0.988], [0.45, 0.988], [0.45, 0.946]], [-0.36, 0.0, 0.93], &board, &material);
-                face(&mut l, &[[x, y0, z], [x, y1, z], [x1, y1, 0.004], [x1, y0, 0.004]], &[[0.45, 0.946], [0.45, 0.988], [0.747, 0.988], [0.747, 0.946]], [0.36, 0.0, 0.93], &board, &material);
-            }
-        }
-        let (w, h) = (BOARD[0], BOARD[1]);
-        let rect = |w: f32, y0: f32, y1: f32, z: f32| [[-w, y1, z], [w, y1, z], [w, y0, z], [-w, y0, z]];
-        // Two sides with a gap: in one plane the back shows through the front.
-        let plate = |z: f32| rect(w, BOARD_Y - h, BOARD_Y + h, z);
-        face(&mut l, &plate(-0.004), &[[0.001, 0.004], [1.0, 0.004], [1.0, 0.368], [0.001, 0.368]], [0.0, 0.0, -1.0], &board, &material);
-        face(&mut l, &plate(0.002), &[[0.02, 0.375], [0.978, 0.375], [0.978, 0.736], [0.02, 0.736]], [0.0, 0.0, 1.0], &board, &material);
-        // The name last: what is see-through is drawn over what is there already.
-        face(&mut l, &rect(0.707, BOARD_Y - 0.106, BOARD_Y + 0.106, -0.012), &[[0.044, 0.075], [0.945, 0.075], [0.945, 0.863], [0.044, 0.863]], [0.0, 0.0, -1.0], texture, &material);
-        lods.push(l);
-    }
-    // What stops people, sight and bullets: the board and the posts.
-    let parts = |thick: f32, post: f32| -> Vec<(Vec<[f32; 3]>, Vec<[u32; 3]>)> {
-        let solid = |x: [f32; 2], y: [f32; 2], z: [f32; 2]| {
-            let pts: Vec<[f32; 3]> = (0..8).map(|k| [x[k & 1], y[k >> 1 & 1], z[k >> 2 & 1]]).collect();
-            crate::model_import::hull::solid(&pts)
-        };
-        let post_at = |x: f32| solid([x - post, x + post], [POST_Y[0], BOARD_Y], [POST_Z - post, POST_Z + post]);
-        [solid([-BOARD[0], BOARD[0]], [BOARD_Y - BOARD[1], BOARD_Y + BOARD[1]], [-0.005, thick]), post_at(-POST), post_at(POST)].into_iter().flatten().collect()
-    };
-    let mut geometry = crate::model_import::p3d::solid_lod(mlod::LOD_GEOMETRY, &parts(0.1, 0.08), "");
-    geometry.set_property("autocenter", "0");
-    geometry.add_mass(60.0);
-    lods.push(geometry);
-    lods.push(crate::model_import::p3d::solid_lod(mlod::LOD_VIEW, &parts(0.02, POST_R), ""));
-    lods.push(crate::model_import::p3d::solid_lod(mlod::LOD_FIRE, &parts(0.02, POST_R), r"dz\data\data\penetration\metalplate.rvmat"));
-    for l in &mut lods {
-        l.add_uv_set();
-    }
-    Model { lods }
-}
-
-/// Writes the two signs with `text` and the texture of its name, those that are not there yet.
-fn write_files(root: &Path, map_id: &str, text: &str, style: SignStyle) -> Result<()> {
-    let style = style.of(text);
-    let dir = root.join(map_id).join(FOLDER);
-    std::fs::create_dir_all(&dir).with_context(|| dir.display().to_string())?;
-    let picture = format!("{}_ca.paa", base_name(text, style));
-    let file = dir.join(&picture);
-    if !file.is_file() {
-        let rgba = text_picture(text, style)?;
-        crate::fsutil::atomic_write(&file, &crate::paa_write::encode(&rgba, TEXT[0], TEXT[1], crate::paa_write::Format::Dxt5))?;
-    }
-    for leaving in [false, true] {
-        let file = dir.join(file_name(text, style, leaving));
+/// Writes the files the signs of a style share, those that are not there yet. Not to be done by
+/// several at once.
+fn write_shared(root: &Path, map_id: &str, style: &Style) -> Result<()> {
+    let Style::Look(_, l, pictures) = style else { return Ok(()) };
+    let (dir, base) = (root.join(map_id).join(FOLDER), style.shared());
+    for (name, f) in look::shared_files(l, pictures, &format!("{}\\{FOLDER}\\{base}", map_id.to_ascii_lowercase())) {
+        let file = dir.join(format!("{base}{name}"));
         if !file.is_file() {
-            let texture = format!("{}\\{FOLDER}\\{picture}", map_id.to_ascii_lowercase());
-            crate::fsutil::atomic_write(&file, &sign_model(&texture, style, leaving).write())?;
+            crate::fsutil::atomic_write(&file, &f.bytes())?;
         }
     }
     Ok(())
+}
+
+/// Writes the two signs `base` with `text` and their textures, those that are not there yet.
+fn write_files(root: &Path, map_id: &str, base: &str, text: &str, style: &Style) -> Result<()> {
+    use crate::paa_write::{encode, Format};
+    let dir = root.join(map_id).join(FOLDER);
+    std::fs::create_dir_all(&dir).with_context(|| dir.display().to_string())?;
+    let at = |n: &str| format!("{}\\{FOLDER}\\{n}", map_id.to_ascii_lowercase());
+    let painted = matches!(style, Style::Look(..));
+    for leaving in [false, true] {
+        let model = dir.join(format!("{base}_{}.p3d", end_of(leaving)));
+        // The letters for the board of the game are the same on both signs.
+        let picture = if painted { format!("{base}_{}_co.paa", end_of(leaving)) } else { format!("{base}_ca.paa") };
+        let file = dir.join(&picture);
+        if model.is_file() && file.is_file() {
+            continue;
+        }
+        let (m, i) = style.sign(text, leaving, &at(&picture), &at(&style.shared()), None)?;
+        if !file.is_file() {
+            crate::fsutil::atomic_write(&file, &encode(&i.rgba, i.width as usize, i.height as usize, if painted { Format::Dxt1 } else { Format::Dxt5 }))?;
+        }
+        crate::fsutil::atomic_write(&model, &m.write())?;
+    }
+    Ok(())
+}
+
+/// The names on the signs of the places `only` or the settings choose.
+pub fn names(w: &World, s: &SignSettings, only: Option<usize>) -> BTreeSet<String> {
+    let chosen = |(i, k): &(usize, &KeyPoint)| only.map_or_else(|| s.takes(k), |o| o == *i);
+    w.keypoints.iter().enumerate().filter(chosen).map(|(_, k)| text_of(k)).filter(|t| !t.is_empty()).collect()
+}
+
+/// Writes the signs with `names` into the folder of the map under `root`, and gives what they
+/// were made from, for [`remember`].
+pub fn write_models(w: &World, root: &Path, s: &SignSettings, names: &BTreeSet<String>) -> Result<Vec<SignModel>> {
+    use rayon::prelude::*;
+    // The names decide only between the styles of the game, which share nothing.
+    if let Some(t) = names.first() {
+        write_shared(root, &w.meta.map_id, &s.style_for(t))?;
+    }
+    names.par_iter().map(|t| {
+        let style = s.style_for(t);
+        let file = base_name(t, &style);
+        write_files(root, &w.meta.map_id, &file, t, &style)?;
+        let id = style.id().to_string();
+        Ok(SignModel { file, text: t.clone(), style: id, look: if let Style::Look(_, l, _) = style { Some(l) } else { None }, keep: false })
+    }).collect()
+}
+
+/// Keeps in the project what signs were made from; with `keep` they stay in the folder though
+/// nothing uses them. The kit they are of is kept too when it has pictures.
+pub fn remember(w: &mut World, made: Vec<SignModel>, s: &SignSettings, keep: bool) {
+    if let (Some(own), Some(file)) = (s.own.as_ref().filter(|o| o.look.textured), crate::road_net::kit::name_in(&s.style)) {
+        w.pictures.insert(file.to_string(), own.file.clone());
+    }
+    // Signs placed before the project kept this were all put at the roads here.
+    let older: Vec<(u32, Obj)> = w.objects.iter().filter(|(_, o)| o.flags & FLAG_TOWN_SIGN == 0 && put_here(w, o)).map(|(i, o)| (i, *o)).collect();
+    for (i, mut o) in older {
+        o.flags |= FLAG_TOWN_SIGN;
+        w.objects.update(i, o);
+    }
+    for mut m in made {
+        match w.meta.signs.iter_mut().find(|x| x.file == m.file) {
+            Some(x) => x.keep |= keep,
+            None => {
+                m.keep = keep;
+                w.meta.signs.push(m);
+            }
+        }
+    }
+}
+
+/// The kits whose pictures the signs of the project need, by their files.
+pub fn kits_used(w: &World) -> BTreeSet<String> {
+    let of = |m: &SignModel| m.look.as_ref().is_some_and(|l| l.textured).then(|| crate::road_net::kit::name_in(&m.style).map(str::to_string)).flatten();
+    if !w.meta.signs.iter().any(|m| of(m).is_some()) {
+        return BTreeSet::new();
+    }
+    let used = files_used(w);
+    w.meta.signs.iter().filter(|m| m.keep || used.contains(&m.file)).filter_map(of).collect()
+}
+
+/// What the files of the signs on the map begin with.
+fn files_used(w: &World) -> HashSet<String> {
+    w.objects.histogram().into_iter().filter(|h| h.1 > 0).filter_map(|h| w.objects.models.get(h.0 as usize)).filter(|m| is_town_sign(&m.path)).map(|m| base_of(&m.path)).collect()
+}
+
+/// The files of the models that were only made and that nothing on the map uses.
+pub fn unused(w: &World) -> usize {
+    if !w.meta.signs.iter().any(|m| m.keep) {
+        return 0;
+    }
+    let used = files_used(w);
+    w.meta.signs.iter().filter(|m| m.keep && !used.contains(&m.file)).count()
+}
+
+/// Lets go of the models that were only made: those nothing on the map uses go with the next
+/// [`sync_folder`]. Gives how many there were.
+pub fn let_go(w: &mut World) -> usize {
+    w.meta.signs.iter_mut().map(|m| std::mem::take(&mut m.keep)).filter(|k| *k).count()
+}
+
+/// The start of the names of a sign's files, from the path of its model.
+fn base_of(path: &str) -> String {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+    file.trim_end_matches(".p3d").rsplit_once('_').map_or(String::new(), |b| b.0.to_string())
 }
 
 /// Makes the signs on the map whose models are missing in the folder of the map, takes away the
@@ -327,23 +359,32 @@ fn write_files(root: &Path, map_id: &str, text: &str, style: SignStyle) -> Resul
 pub fn sync_folder(w: &World, root: &Path) -> Result<()> {
     let map_id = &w.meta.map_id;
     let dir = root.join(map_id).join(FOLDER);
-    let used: HashSet<String> = w.objects.iter().map(|(_, o)| w.objects.model_path(o)).filter(|p| is_town_sign(p)).filter_map(|p| p.rsplit(['\\', '/']).next().map(|n| n.to_ascii_lowercase())).collect();
+    let mut used: HashSet<String> = w.objects.iter().map(|(_, o)| w.objects.model_path(o)).filter(|p| is_town_sign(p)).filter_map(|p| p.rsplit(['\\', '/']).next().map(|n| n.to_ascii_lowercase())).collect();
+    used.extend(w.meta.signs.iter().filter(|m| m.keep).flat_map(|m| [false, true].map(|l| format!("{}_{}.p3d", m.file, end_of(l)))));
     if used.is_empty() && !dir.is_dir() {
         return Ok(());
     }
-    let there = |n: &str| {
-        let base = n.trim_end_matches(".p3d").rsplit_once('_').map_or("", |b| b.0);
-        dir.join(n).is_file() && dir.join(format!("{base}_ca.paa")).is_file()
-    };
-    let missing: Vec<&String> = used.iter().filter(|n| !there(n)).collect();
-    if !missing.is_empty() {
-        for text in w.keypoints.iter().map(text_of).filter(|t| !t.is_empty()) {
-            for style in [SignStyle::Chernarus, SignStyle::Livonia] {
-                let base = base_name(&text, style);
-                if missing.iter().any(|m| m.starts_with(&base)) {
-                    write_files(root, map_id, &text, style)?;
+    let there = |n: &str| dir.join(n).is_file() && (dir.join(format!("{}_ca.paa", base_of(n))).is_file() || dir.join(format!("{}_co.paa", n.trim_end_matches(".p3d"))).is_file());
+    let missing: BTreeSet<String> = used.iter().filter(|n| !there(n)).map(|n| base_of(n)).collect();
+    for base in &missing {
+        if let Some(m) = w.meta.signs.iter().find(|m| m.file == *base) {
+            let style = match &m.look {
+                // The look as it was, and the pictures of the kit the project keeps.
+                Some(l) => {
+                    let kit = crate::road_net::kit::name_in(&m.style).filter(|_| l.textured).and_then(|f| w.pictures.get(f)).and_then(|b| OwnLook::read(b.clone()).ok());
+                    Style::Look(m.style.clone(), l.clone(), kit.map(|k| k.pictures).unwrap_or_default())
                 }
-            }
+                None => Style::of(&m.style, None, &m.text),
+            };
+            write_shared(root, map_id, &style)?;
+            write_files(root, map_id, base, &m.text, &style)?;
+            continue;
+        }
+        // Not kept with the project: made again from the key point with its name.
+        let known = w.keypoints.iter().map(text_of).filter(|t| !t.is_empty()).flat_map(|t| styles().into_iter().map(move |s| (Style::of(s.0, None, &t), t.clone()))).find(|(s, t)| base_name(t, s) == *base);
+        if let Some((style, text)) = known {
+            write_shared(root, map_id, &style)?;
+            write_files(root, map_id, base, &text, &style)?;
         }
     }
     if !crate::fsutil::prune_shared(&dir, &w.meta.project_id, &used, |n| n.ends_with(".p3d"))? {
@@ -359,8 +400,25 @@ fn write_config(dir: &Path, map_id: &str) -> Result<()> {
     let names: BTreeSet<String> = std::fs::read_dir(dir)?.flatten().map(|e| e.file_name().to_string_lossy().to_ascii_lowercase()).collect();
     let stems: Vec<&str> = names.iter().filter_map(|n| n.strip_suffix(".p3d")).collect();
     for n in names.iter().filter(|n| n.starts_with("sign_")) {
-        if n.strip_suffix("_ca.paa").is_some_and(|b| !stems.iter().any(|s| s.starts_with(b))) {
+        let lone = n.strip_suffix("_ca.paa").is_some_and(|b| !stems.iter().any(|s| s.starts_with(b))) || n.strip_suffix("_co.paa").is_some_and(|b| !stems.contains(&b));
+        if lone {
             let _ = std::fs::remove_file(dir.join(n));
+        }
+    }
+    // What the boards of a style share goes with the last sign that names it.
+    let shared: Vec<&String> = names.iter().filter(|n| n.starts_with("board") && (n.ends_with(".rvmat") || n.ends_with(".paa"))).collect();
+    if !shared.is_empty() {
+        let mut models = Vec::new();
+        for m in &stems {
+            models.extend(std::fs::read(dir.join(format!("{m}.p3d")))?.to_ascii_lowercase());
+        }
+        let models = String::from_utf8_lossy(&models);
+        for n in shared {
+            // `board.rvmat`, or all of `board_<hash>...` together.
+            let start = if n.starts_with("board_") { n.get(..14).unwrap_or(n) } else { "board.rvmat" };
+            if !models.contains(&format!("\\{FOLDER}\\{start}")) {
+                let _ = std::fs::remove_file(dir.join(n));
+            }
         }
     }
     let mut s = format!("class CfgPatches\n{{\n\tclass {map_id}_{FOLDER}\n\t{{\n\t\tunits[]={{}};\n\t\tweapons[]={{}};\n\t\trequiredVersion=0.1;\n\t\trequiredAddons[]={{\"DZ_Data\"}};\n\t}};\n}};\nclass CfgVehicles\n{{\n\tclass HouseNoDestruct;\n");
@@ -758,17 +816,18 @@ pub fn plan(w: &World, db: &ModelDb, catalog: &[CatalogPart], s: &SignSettings, 
             }
         }
     }
-    // Signs that stay where they are: those of the map itself and, for one place, of the others.
+    // Signs that stay where they are: those of the map itself, those placed by hand and, for one
+    // place, those of the others.
     let old = old_signs(w, only);
     let mut stand: Vec<P> = Vec::new();
     let mut of_the_map: Vec<P> = Vec::new();
     for (id, o) in w.objects.iter().filter(|(_, o)| w.object_in_world(o)) {
         let path = w.objects.model_path(o);
-        if is_town_sign(path) {
+        if is_town_sign(path) && put_here(w, o) {
             if !old.contains(&id) {
                 stand.push([o.x, o.z]);
             }
-        } else if path.to_ascii_lowercase().contains("\\signs\\settlements\\") {
+        } else if is_town_sign(path) || path.to_ascii_lowercase().contains("\\signs\\settlements\\") {
             of_the_map.push([o.x, o.z]);
         }
     }
@@ -840,7 +899,7 @@ pub fn plan(w: &World, db: &ModelDb, catalog: &[CatalogPart], s: &SignSettings, 
             }
             // Where one place ends at the next, its signs stand on its own side.
             let begin = if place_of.get(&first).is_some_and(|v| v.0 != i) { -4.0 } else { 8.0 };
-            let apart = if s.style.of(&text_of(&w.keypoints[k])) == SignStyle::Livonia { 1.0 } else { 9.0 };
+            let apart = if matches!(s.style_for(&text_of(&w.keypoints[k])), Style::Chernarus) { 9.0 } else { 1.0 };
             let limit = to_junction.min(total - start - 4.0).max(begin + 1.0);
             for leaving in [false, true] {
                 if leaving && !s.leaving {
@@ -879,33 +938,39 @@ pub fn plan(w: &World, db: &ModelDb, catalog: &[CatalogPart], s: &SignSettings, 
     out
 }
 
+/// Whether a sign was put at its road here, not placed by hand. Signs of projects that do not
+/// say what their models were made from were all put here.
+fn put_here(w: &World, o: &Obj) -> bool {
+    let path = w.objects.model_path(o);
+    is_town_sign(path) && (o.flags & FLAG_TOWN_SIGN != 0 || { let b = base_of(path); !w.meta.signs.iter().any(|m| m.file == b) })
+}
+
 /// The signs made before that new ones take the place of: all, or those of one key point (with
 /// its name, or with a name no key point has any more when it is the nearest).
 fn old_signs(w: &World, only: Option<usize>) -> HashSet<u32> {
-    let signs = w.objects.iter().filter(|(_, o)| is_town_sign(w.objects.model_path(o)));
+    let signs = w.objects.iter().filter(|(_, o)| put_here(w, o));
     let Some(k) = only else { return signs.map(|s| s.0).collect() };
-    let names: Vec<[String; 2]> = w.keypoints.iter().map(|p| { let t = text_of(p); [SignStyle::Chernarus, SignStyle::Livonia].map(|s| base_name(&t, s)) }).collect();
+    let names: Vec<String> = w.keypoints.iter().map(|p| text_of(p).to_uppercase()).collect();
+    // The names by the files of their signs.
+    let mut said: HashMap<String, String> = names.iter().filter(|n| !n.is_empty()).flat_map(|n| [Style::Chernarus, Style::Livonia].map(|s| (base_name(n, &s), n.clone()))).collect();
+    said.extend(w.meta.signs.iter().map(|m| (m.file.clone(), m.text.to_uppercase())));
     signs.filter(|(_, o)| {
-        let file = w.objects.model_path(o).rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
-        let mine = |n: &[String; 2]| n.iter().any(|b| file.starts_with(b.as_str()));
-        if names.iter().any(mine) {
-            return names.get(k).is_some_and(mine);
+        if let Some(n) = said.get(&base_of(w.objects.model_path(o))).filter(|n| names.contains(n)) {
+            return names.get(k) == Some(n);
         }
         let near = w.keypoints.iter().enumerate().filter(|(_, p)| crate::keypoints::is_town(&p.kind)).min_by(|a, b| dist([o.x, o.z], [a.1.x, a.1.z]).total_cmp(&dist([o.x, o.z], [b.1.x, b.1.z])));
         near.is_some_and(|n| n.0 == k)
     }).map(|s| s.0).collect()
 }
 
-/// Writes the models the plan needs into the folder of the map under `root`.
-pub fn write_models(w: &World, root: &Path, s: &SignSettings, plan: &Plan) -> Result<()> {
-    use rayon::prelude::*;
-    let texts: BTreeSet<String> = plan.spots.iter().map(|p| text_of(&w.keypoints[p.place])).collect();
-    texts.into_par_iter().try_for_each(|t| write_files(root, &w.meta.map_id, &t, s.style))
+/// The names on the signs of the plan.
+pub fn names_in(w: &World, plan: &Plan) -> BTreeSet<String> {
+    plan.spots.iter().filter_map(|p| Some(text_of(w.keypoints.get(p.place)?))).collect()
 }
 
-/// The models of the signs of the plan, as objects name them.
-pub fn models(w: &World, s: &SignSettings, plan: &Plan) -> BTreeSet<String> {
-    plan.spots.iter().filter_map(|p| Some(ObjectStore::normalize_path(&model_name(&w.meta.map_id, &text_of(w.keypoints.get(p.place)?), s.style, p.leaving)))).collect()
+/// The models of the signs with `names`, as objects name them.
+pub fn models(w: &World, s: &SignSettings, names: &BTreeSet<String>) -> BTreeSet<String> {
+    names.iter().flat_map(|t| [false, true].map(|l| ObjectStore::normalize_path(&model_name(&w.meta.map_id, t, s, l)))).collect()
 }
 
 /// Puts the signs of the plan on the map, in place of the ones made before. Returns what
@@ -918,8 +983,8 @@ pub fn place(w: &mut World, s: &SignSettings, plan: &Plan, only: Option<usize>) 
     let map_id = w.meta.map_id.clone();
     let objects: Vec<Obj> = plan.spots.iter().filter_map(|p| {
         let text = text_of(w.keypoints.get(p.place)?);
-        let model = w.objects.intern(&ObjectStore::normalize_path(&model_name(&map_id, &text, s.style, p.leaving)));
-        let mut o = Obj { x: p.x, z: p.z, elevation: 0.0, yaw: p.yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: 0 };
+        let model = w.objects.intern(&ObjectStore::normalize_path(&model_name(&map_id, &text, s, p.leaving)));
+        let mut o = Obj { x: p.x, z: p.z, elevation: 0.0, yaw: p.yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: FLAG_TOWN_SIGN };
         o.set_layer(layer);
         Some(o)
     }).collect();
@@ -1020,7 +1085,8 @@ mod tests {
         w.keypoints[1].text = "Новодмитровск".into();
         let s = SignSettings::default();
         let p = made(&w, &s, None);
-        write_models(&w, dir.path(), &s, &p).unwrap();
+        let made_of = write_models(&w, dir.path(), &s, &names_in(&w, &p)).unwrap();
+        remember(&mut w, made_of, &s, false);
         place(&mut w, &s, &p, None);
         sync_folder(&w, dir.path()).unwrap();
         let folder = dir.path().join("SignTest").join(FOLDER);
@@ -1054,20 +1120,137 @@ mod tests {
         assert!(files().is_empty());
     }
 
+    /// Files of the signs of the map, sorted.
+    fn files(root: &Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(root.join("SignTest").join(FOLDER)).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".p3d") || n.ends_with(".paa")).collect()).unwrap_or_default();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn models_made_without_placing_stay_and_signs_placed_by_hand_are_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = world();
+        let s = SignSettings { style: "poland".into(), ..Default::default() };
+        let chosen = names(&w, &s, None);
+        assert_eq!(chosen.iter().map(String::as_str).collect::<Vec<_>>(), ["Ostrowiec", "Żółwiny"]);
+        assert_eq!(names(&w, &s, Some(0)).len(), 1);
+        let recipes = write_models(&w, dir.path(), &s, &chosen).unwrap();
+        remember(&mut w, recipes, &s, true);
+        sync_folder(&w, dir.path()).unwrap();
+        assert_eq!(files(dir.path()).len(), 8, "two models and two textures for each name");
+        assert_eq!(w.objects.iter().count(), 0);
+        for _ in 0..2 {
+            sync_folder(&w, dir.path()).unwrap();
+            assert_eq!(files(dir.path()).len(), 8, "a build keeps them though nothing uses them");
+        }
+        // One by hand at the road north out of the village: that road gets no other.
+        let model = w.objects.intern(&ObjectStore::normalize_path(&model_name("SignTest", "Żółwiny", &s, false)));
+        let by_hand = w.objects.insert(Obj { x: 1005.0, z: 620.0, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: 0 });
+        let p = made(&w, &s, None);
+        assert_eq!(p.spots.len(), 6);
+        place(&mut w, &s, &p, None);
+        assert_eq!(w.objects.iter().count(), 7);
+        assert_eq!(made(&w, &s, None).spots, p.spots, "the same again");
+        assert_eq!(place(&mut w, &s, &Plan::default(), None).len(), 6);
+        assert!(w.objects.get(by_hand).is_some());
+        // Let go, those of the other name leave; what is on the map stays.
+        assert_eq!(let_go(&mut w), 2);
+        sync_folder(&w, dir.path()).unwrap();
+        let left = files(dir.path());
+        assert!(left.iter().any(|f| f.starts_with("sign_zolwiny_") && f.ends_with("_start.p3d")), "{left:?}");
+        assert!(!left.iter().any(|f| f.starts_with("sign_ostrowiec_")), "{left:?}");
+        // On another computer it is made again, also for a name no key point has any more, in a
+        // look only the project knows.
+        let picture = |c: u8| std::sync::Arc::new(Image { width: 8, height: 4, rgba: [c, 90, 40, 255].repeat(32) });
+        let pictures: SignPictures = [("front", 200), ("back", 90), ("post", 60), ("normal", 128)].map(|(k, c)| (k.to_string(), picture(c))).into();
+        let kit = crate::road_net::kit::Kit::of_signs("Mine", SignLook { capitals: true, thick: 0.04, square_posts: true, ..Default::default() }, &pictures);
+        let own = OwnLook::read(std::sync::Arc::new(kit.to_bytes())).unwrap();
+        assert!(own.look.textured && own.pictures.len() == 4);
+        let look = own.look.clone();
+        let s = SignSettings { style: "kit:mine-1.dzkit".into(), own: Some(std::sync::Arc::new(own)), ..Default::default() };
+        let recipes = write_models(&w, dir.path(), &s, &names(&w, &s, Some(1))).unwrap();
+        assert_eq!(recipes[0].look, Some(look));
+        remember(&mut w, recipes, &s, true);
+        let back: crate::world::WorldMeta = serde_json::from_str(&serde_json::to_string(&w.meta).unwrap()).unwrap();
+        assert_eq!(back, w.meta);
+        assert_eq!(crate::pictures::used_in_world(&w).into_iter().collect::<Vec<_>>(), ["mine-1.dzkit"], "its pictures go with the project");
+        let shared = |root: &Path| files(root).into_iter().filter(|f| f.starts_with("board_")).count();
+        assert_eq!(shared(dir.path()), 3);
+        w.keypoints.clear();
+        let other = tempfile::tempdir().unwrap();
+        sync_folder(&w, other.path()).unwrap();
+        assert_eq!(files(other.path()), files(dir.path()).into_iter().filter(|f| !f.starts_with("sign_zolwiny_") || f.contains("_start")).chain(files(other.path()).into_iter().filter(|f| f.starts_with("sign_zolwiny_") && f.contains("_end"))).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>());
+        for o in w.objects.iter().map(|(_, o)| w.objects.model_path(o)) {
+            assert!(other.path().join(o).is_file(), "{o}");
+        }
+        let_go(&mut w);
+        sync_folder(&w, other.path()).unwrap();
+        assert_eq!(shared(other.path()), 0);
+        assert!(crate::pictures::used_in_world(&w).is_empty());
+    }
+
+    #[test]
+    fn signs_of_projects_without_their_making_count_as_put_at_the_roads() {
+        let mut w = world();
+        let s = SignSettings::default();
+        let p = made(&w, &s, None);
+        place(&mut w, &s, &p, None);
+        // As the first version had them.
+        for (i, o) in w.objects.iter().map(|(i, o)| (i, *o)).collect::<Vec<_>>() {
+            w.objects.update(i, Obj { flags: 0, ..o });
+        }
+        assert_eq!(old_signs(&w, None).len(), 8);
+        assert_eq!(old_signs(&w, Some(1)).len(), 4);
+        let dir = tempfile::tempdir().unwrap();
+        let recipes = write_models(&w, dir.path(), &s, &names(&w, &s, None)).unwrap();
+        remember(&mut w, recipes, &s, true);
+        assert_eq!(old_signs(&w, None).len(), 8, "still, once their making is known");
+    }
+
+    #[test]
+    fn every_style_makes_whole_signs() {
+        let dir = tempfile::tempdir().unwrap();
+        for (id, _) in styles() {
+            assert_eq!(sample(id, None, None).len(), 2, "{id}");
+            for text in ["Bór", "Świętokrzyskie Wielkie-Żółwiny Dolne nad Rzeką", "Берёзовка"] {
+                let style = Style::of(id, None, text);
+                let (m, i) = style.sign(text, true, "a_co.paa", "b", None).unwrap();
+                assert!(i.width.is_power_of_two() && i.height.is_power_of_two());
+                assert_eq!(i.rgba.len(), (i.width * i.height * 4) as usize);
+                let l = m.lod(1.0).unwrap();
+                assert!(l.faces.iter().any(|f| f.texture == "a_co.paa"), "{id}");
+                // Whole: it stands on the ground and the board is not wider than allowed.
+                let x = l.points.iter().map(|p| p.0[0].abs()).fold(0.0, f32::max);
+                assert!((0.45..1.7).contains(&x), "{id} {text}: {x}");
+                assert!([LOD_GEOMETRY, LOD_VIEW, LOD_FIRE].iter().all(|l| !m.lod(*l).unwrap().faces.is_empty()));
+            }
+        }
+        // A kit of a look goes through its file.
+        let kit = crate::road_net::kit::Kit::of_signs("My signs", SignLook { posts: 1, ..Default::default() }, &SignPictures::new());
+        let file = crate::road_net::kit::save_to_library(&kit, dir.path()).unwrap();
+        let back = crate::road_net::kit::library(dir.path());
+        assert_eq!((back[0].0.as_str(), back[0].1.kind(), back[0].1.sign.clone()), (file.as_str(), "sign", kit.manifest.sign.clone()));
+        let to = tempfile::tempdir().unwrap();
+        assert_eq!(crate::road_net::kit::import(&dir.path().join(&file), to.path()).unwrap(), file);
+    }
+
     #[test]
     fn names_get_letters_that_fit_on_the_board() {
-        for (text, style) in [("BÓR", SignStyle::Auto), ("ŻÓŁWINY ŚWIĘTOKRZYSKIE WIELKIE", SignStyle::Livonia), ("ВЫСОКОЕ", SignStyle::Auto)] {
-            let px = text_picture(text, style).unwrap();
-            let painted: Vec<usize> = (0..TEXT[0] * TEXT[1]).filter(|i| px[i * 4 + 3] > 40).collect();
-            let xs = painted.iter().map(|i| i % TEXT[0]);
-            let ys = painted.iter().map(|i| i / TEXT[0]);
+        for (text, livonia) in [("BÓR", true), ("ŻÓŁWINY ŚWIĘTOKRZYSKIE WIELKIE", true), ("ВЫСОКОЕ", false)] {
+            let px = look::game_letters(text, livonia).unwrap().rgba;
+            let painted: Vec<usize> = (0..look::TEXT[0] * look::TEXT[1]).filter(|i| px[i * 4 + 3] > 40).collect();
+            let xs = painted.iter().map(|i| i % look::TEXT[0]);
+            let ys = painted.iter().map(|i| i / look::TEXT[0]);
             assert!(painted.len() > 500, "{text}");
-            assert!(xs.clone().min() > Some(20) && xs.max() < Some(TEXT[0] - 20), "{text}");
+            assert!(xs.clone().min() > Some(20) && xs.max() < Some(look::TEXT[0] - 20), "{text}");
             assert!(ys.clone().min() > Some(2) && ys.max() < Some(57), "{text}");
         }
-        assert_eq!(SignStyle::Auto.of("ВЫСОКОЕ"), SignStyle::Chernarus);
-        assert_eq!(SignStyle::Auto.of("BÓR"), SignStyle::Livonia);
-        // Settings of a later version with a style this one does not know still load.
-        assert_eq!(serde_json::from_str::<SignSettings>(r#"{"style":"sakhal"}"#).unwrap(), SignSettings::default());
+        assert_eq!(Style::of("auto", None, "Высокое").id(), "chernarus");
+        assert_eq!(Style::of("auto", None, "Bór").id(), "livonia");
+        // A style this version does not know is taken as the first one.
+        assert_eq!(Style::of("sakhal", None, "Bór").id(), "livonia");
+        let k = |t: &str| text_of(&KeyPoint { text: t.into(), ..Default::default() });
+        assert_eq!([k("NOWA  WIEŚ"), k("BIELSKO-BIAŁA"), k("Stary Bór nad Wisłą")], ["Nowa Wieś", "Bielsko-Biała", "Stary Bór nad Wisłą"]);
     }
 }

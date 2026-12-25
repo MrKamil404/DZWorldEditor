@@ -81,6 +81,14 @@ pub fn from_paths(paths: Vec<String>) -> AssetIndex {
 }
 
 impl AssetIndex {
+    /// The index with the models `add`, and without those in `remove`.
+    pub fn changed(&self, add: impl IntoIterator<Item = String>, remove: impl Fn(&str) -> bool) -> AssetIndex {
+        let mut paths: Vec<String> = self.assets.iter().map(|a| a.path.clone()).filter(|p| !remove(p)).chain(add).collect();
+        paths.sort();
+        paths.dedup();
+        from_paths(paths)
+    }
+
     /// Full model path for a Terrain Builder template name.
     pub fn resolve(&self, model: &str) -> Option<&str> {
         let n = ObjectStore::normalize_path(model);

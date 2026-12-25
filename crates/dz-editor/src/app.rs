@@ -537,6 +537,8 @@ pub enum Dialog {
     RoadCatalog,
     /// The window making a bridge kit of one's own models.
     BridgeKit,
+    /// The window making a style of place-name signs.
+    SignKit,
     NewProject(NewProject),
     Settings,
     ProjectSettings,
@@ -4425,14 +4427,16 @@ impl App {
         use dz_core::town_signs;
         let Some(doc) = &self.doc else { return };
         let w = town_signs::copy_for_plan(&doc.world);
-        let (db, catalog, s) = (self.db.clone(), self.road_catalog.clone(), self.settings.town_signs);
+        let (db, catalog, s) = (self.db.clone(), self.road_catalog.clone(), crate::sign_ui::settings(self));
         self.spawn(t("Place-name signs"), move |job| {
             job.stage("Finding the roads into the places");
             let plan = town_signs::plan(&w, &db, &catalog, &s, only);
             job.stage("Making the signs");
-            town_signs::write_models(&w, db.root(), &s, &plan)?;
-            for m in town_signs::models(&w, &s, &plan) {
-                db.forget(&m);
+            let chosen = town_signs::names_in(&w, &plan);
+            let made = town_signs::write_models(&w, db.root(), &s, &chosen)?;
+            let models = town_signs::models(&w, &s, &chosen);
+            for m in &models {
+                db.forget(m);
             }
             let names = |list: &[usize]| list.iter().filter_map(|k| w.keypoints.get(*k)).map(|k| k.name.clone()).collect::<Vec<_>>();
             let without = names(&plan.without_roads);
@@ -4444,6 +4448,8 @@ impl App {
                     return;
                 }
                 if !plan.spots.is_empty() {
+                    app.assets = Arc::new(app.assets.changed(models, |_| false));
+                    town_signs::remember(&mut doc.world, made, &s, false);
                     let change = town_signs::place(&mut doc.world, &s, &plan, only);
                     doc.history.push(t("Place-name signs"), Change::Objects(change));
                     doc.dirty.objects = true;
@@ -4457,6 +4463,54 @@ impl App {
                 }
             }) as Finish)
         });
+    }
+
+    /// Makes the models of the signs of one key point, or of all the settings take, without
+    /// placing them, and shows them in the Content Browser.
+    pub fn make_sign_models(&mut self, only: Option<usize>) {
+        use dz_core::town_signs;
+        let Some(doc) = &self.doc else { return };
+        let w = town_signs::copy_for_plan(&doc.world);
+        let (db, s) = (self.db.clone(), crate::sign_ui::settings(self));
+        let chosen = town_signs::names(&w, &s, only);
+        if chosen.is_empty() {
+            self.warn(t("There are no key points of the chosen kinds."));
+            return;
+        }
+        self.spawn(t("Place-name signs"), move |job| {
+            job.stage("Making the signs");
+            let made = town_signs::write_models(&w, db.root(), &s, &chosen)?;
+            let models = town_signs::models(&w, &s, &chosen);
+            for m in &models {
+                db.forget(m);
+            }
+            Ok(Box::new(move |app: &mut App| {
+                let Some(doc) = app.doc.as_mut().filter(|d| d.world.meta.map_id == w.meta.map_id) else { return };
+                town_signs::remember(&mut doc.world, made, &s, true);
+                doc.history.revision += 1;
+                let done = town_signs::sync_folder(&doc.world, db.root());
+                if let Err(e) = done { app.error(format!("{e:#}")); }
+                app.info(tf("Models of {0} signs were made. Drag them from the Content Browser onto the map.", &[&models.len().to_string()]));
+                let folder = models.first().and_then(|m| m.rsplit_once('\\')).map_or(String::new(), |m| m.0.to_string());
+                app.assets = Arc::new(app.assets.changed(models, |_| false));
+                app.browser.go(crate::asset_browser::Source::Drive(folder));
+                app.filter.clear();
+                app.bottom = BottomTab::Content;
+            }) as Finish)
+        });
+    }
+
+    /// Deletes the models of signs that were made without placing them and that nothing on the
+    /// map uses.
+    pub fn drop_sign_models(&mut self) {
+        let Some(doc) = &mut self.doc else { return };
+        dz_core::town_signs::let_go(&mut doc.world);
+        doc.history.revision += 1;
+        let root = self.db.root().to_path_buf();
+        let done = dz_core::town_signs::sync_folder(&doc.world, &root);
+        if let Err(e) = done { self.error(format!("{e:#}")); }
+        self.assets = Arc::new(self.assets.changed([], |p| dz_core::town_signs::is_town_sign(p) && !root.join(p).is_file()));
+        self.info(t("The unused sign models were deleted"));
     }
 
     /// Takes away the signs with the names of places: those of one key point, or all.

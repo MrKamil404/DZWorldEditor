@@ -118,6 +118,7 @@ pub fn used(net: &crate::road_net::RoadNet) -> BTreeSet<String> {
 /// Every picture kept in the project that is referenced by generated roads, catalog items or custom roads.
 pub fn used_in_world(w: &crate::world::World) -> BTreeSet<String> {
     let mut out = used(&w.road_net);
+    out.extend(crate::town_signs::kits_used(w));
     for r in &w.custom_roads {
         if let Some(n) = name_in(&r.texture) {
             out.insert(n.to_string());

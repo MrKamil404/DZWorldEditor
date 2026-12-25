@@ -8041,6 +8041,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 "tunnel" => crate::asset_browser::TUNNELS,
                 "track" => crate::asset_browser::TRACKS,
                 "underground" => crate::asset_browser::UNDERGROUND,
+                "sign" => crate::asset_browser::SIGNS,
                 _ => crate::asset_browser::BRIDGES,
             };
             app.browser.go(crate::asset_browser::Source::Category(crate::asset_browser::Group::BuiltInPresets, category));
@@ -8380,7 +8381,16 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 eprintln!("GENSTATS keypoints {} {:?}", d.world.keypoints.len(), d.world.keypoints.first());
             }
         }
-        // `townsigns [INDEX]`, `townsigns off`: signs with the names of places.
+        // `townsigns [INDEX]`, `townsigns off`: signs with the names of places;
+        // `townsigns models [INDEX]`: only their models; `townsigns drop`: the unused ones go;
+        // `townsigns style ID`; `signkit STYLE` and `signkit save NAME`: the window of styles.
+        "townsigns" if arg.trim().starts_with("models") => app.make_sign_models(arg.trim()[6..].trim().parse().ok()),
+        "townsigns" if arg.trim().starts_with("style ") => crate::sign_ui::choose(app, arg.trim()[6..].trim()),
+        "townsigns" if arg.trim() == "drop" => app.drop_sign_models(),
+        "signkit" => match arg.trim().strip_prefix("save ") {
+            Some(name) => crate::sign_ui::save_as(app, name),
+            None => crate::sign_ui::open_window(app, None, arg.trim()),
+        },
         "townsigns" if arg.trim() == "off" => app.remove_town_signs(None),
         "townsigns" => app.make_town_signs(arg.trim().parse().ok()),
         "keypointadd" if nums.len() >= 2 => app.add_keypoint(nums[0], nums[1]),

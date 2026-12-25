@@ -42,19 +42,37 @@ written to the `Names` of the world config on export, so the in-game map shows t
 
 **Generate signs** puts signs with the names of your cities and villages at the roads into them, as
 on Chernarus and Livonia. Drivers who come in see the name, and those who leave see it struck
-through in red. The signs say the **Text** of the key point, in capitals, with Polish and Cyrillic
-letters too. Each sign stands on the right of the driver who reads it, a little outside the last
+through in red. The signs say the **Text** of the key point, with Polish and Cyrillic letters too. Each sign stands on the right of the driver who reads it, a little outside the last
 houses.
 
-* **Look**: the signs of Livonia or of Chernarus. By default the letters of the name decide: names
-  in Cyrillic get the signs of Chernarus. As in the game, cities and villages have the same kind of
-  sign.
+* **Look**: the signs of Livonia or of Chernarus, painted boards as in Poland (green, or the white
+  ones used until 2005), Czechia, Germany, France or Russia, or a style of your own. By default the
+  letters of the name decide: names in Cyrillic get the signs of Chernarus, others those of Livonia.
+  The boards of the countries are drawn as such signs commonly look, not to their exact standards,
+  and they are as old as those of the game: faded, rusty, with chipped paint and a bullet hole here
+  and there.
+* **Own style**: **New...** opens a window where you make a style from the chosen one: colours, font,
+  size of the board and letters, border, round corners, posts, wear. It can have pictures of your
+  own too, such as a board of wood (see
+  [Signs with your own textures](model-kits.md#signs-with-your-own-textures)). The preview beside it
+  shows both signs as you change them.
 * **Cities**, **Villages** and **Local places** choose the types of key points that get signs.
 * **Signs for those who leave** turns the signs with the struck-through name on or off.
 * **On dirt roads too**: when off, dirt and gravel roads get signs only where no paved road leads out
   of the place.
 
-Generating again replaces the signs made before, so do it after you rename a place, move its key
+**Make the models only** makes the signs of the chosen places without placing them, and opens their
+folder in the Content Browser. Drag them onto the map or place them with the Place tool, as any other
+model. **Models of its signs only** in **Selected key point** does it for one place. Build packs these
+models too. You can make them in several styles. **Delete unused sign models** takes away the ones
+that nothing on the map uses.
+
+All styles are also in the Content Browser, under the built-in presets in **Place-name signs**, where
+you see them before you choose one. Your own styles are kits: they are kept in your library, and you
+share them as `.dzkit` files with **Export...** and **Import kits...**.
+
+Signs you place by hand stay when you generate or remove the others, and a road that already has one
+gets no more. Generating again replaces the signs it made before, so do it after you rename a place, move its key
 point or change its roads. **Signs of this place** in **Selected key point** does it for one place.
 Roads that have signs of the game already get no more. The signs are ordinary objects that you can
 move or delete, and Ctrl+Z takes them back. Their models are made in the `generated_signs` folder of

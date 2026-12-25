@@ -1,0 +1,19 @@
+{
+  "letters": [222, 214, 192],
+  "bar": [136, 30, 24],
+  "height": 0.5,
+  "width": 1.6,
+  "fit": true,
+  "corner": 0.0,
+  "edge": 0.0,
+  "inset": 0.12,
+  "size": 0.44,
+  "capitals": false,
+  "font": "Georgia Bold",
+  "posts": 2,
+  "under": 1.25,
+  "wear": 0.6,
+  "thick": 0.05,
+  "post": 0.11,
+  "square_posts": true
+}

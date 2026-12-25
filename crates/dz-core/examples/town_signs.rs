@@ -2,9 +2,14 @@
 //! `town_signs check [MAP.wrp...]`: takes the signs away from maps of the game, makes them anew
 //! and says how close they come to where the game has them.
 //! `town_signs list PROJECT`: where the signs of a project would go; writes nothing.
+//! `town_signs pictures DIR [KIT.dzkit]`: the fronts of all styles, or of a kit, as PNG files.
+//! `town_signs kit NAME LIBRARY LOOK.json [front=FILE] [end=FILE] [back=FILE] [post=FILE] [normal=FILE]`:
+//! makes a kit of signs from the numbers in LOOK.json (what it leaves out is as in the green signs of
+//! Poland) and pictures.
 //! `town_signs pack PROJECT`: writes the signs of a project to the folder of its map on the work
 //! drive and packs them into `@<map id>`; the project itself is not changed.
 use dz_core::model_info::ModelDb;
+use anyhow::Context;
 use dz_core::town_signs::{self, SignSettings};
 use dz_core::*;
 use std::path::{Path, PathBuf};
@@ -63,7 +68,8 @@ fn main() -> anyhow::Result<()> {
         Some("pack") if args.len() == 2 => {
             let (mut w, s, drive, job) = (project::load(Path::new(&args[1]))?, SignSettings::default(), Path::new("P:\\"), Job::default());
             let plan = town_signs::plan(&w, &db, &gen::vanilla_road_catalog(drive), &s, None);
-            town_signs::write_models(&w, drive, &s, &plan)?;
+            let made = town_signs::write_models(&w, drive, &s, &town_signs::names_in(&w, &plan))?;
+            town_signs::remember(&mut w, made, &s, false);
             town_signs::place(&mut w, &s, &plan, None);
             town_signs::sync_folder(&w, drive)?;
             let r = build::build_game_map_mod(&build::detect(), &w.meta.map_id, &[], &job);
@@ -72,7 +78,30 @@ fn main() -> anyhow::Result<()> {
             }
             println!("{:?}", r?);
         }
-        _ => anyhow::bail!("town_signs check [MAP.wrp...] | list PROJECT | pack PROJECT"),
+        Some("pictures") if args.len() >= 2 => {
+            let dir = Path::new(&args[1]);
+            std::fs::create_dir_all(dir)?;
+            let own = args.get(2).map(|f| town_signs::OwnLook::read(std::sync::Arc::new(std::fs::read(f)?))).transpose()?;
+            let list: Vec<&str> = if own.is_some() { vec!["kit"] } else { town_signs::styles().into_iter().skip(1).map(|s| s.0).collect() };
+            for id in list {
+                for p in town_signs::sample(id, own.as_ref(), None) {
+                    let (name, i) = &p.textures[0];
+                    let i = image::RgbaImage::from_raw(i.width, i.height, i.rgba.clone()).context("a picture")?;
+                    i.save(dir.join(format!("{id}_{}.png", name.rsplit('\\').next().unwrap_or(name).trim_end_matches(".paa"))))?;
+                }
+            }
+        }
+        Some("kit") if args.len() >= 4 => {
+            let look: town_signs::SignLook = serde_json::from_slice(&std::fs::read(&args[3])?)?;
+            let mut pictures = town_signs::SignPictures::new();
+            for (role, file) in args[4..].iter().filter_map(|a| a.split_once('=')) {
+                anyhow::ensure!(town_signs::PICTURES.iter().any(|p| p.0 == role), "{role} is no picture of a sign");
+                pictures.insert(role.to_string(), town_signs::read_picture(Path::new(file))?);
+            }
+            let kit = dz_core::road_net::kit::Kit::of_signs(&args[1], look, &pictures);
+            println!("{}", dz_core::road_net::kit::save_to_library(&kit, Path::new(&args[2]))?);
+        }
+        _ => anyhow::bail!("town_signs pictures DIR [KIT] | kit NAME LIBRARY LOOK.json [ROLE=FILE...] | check [MAP.wrp...] | list PROJECT | pack PROJECT"),
     }
     Ok(())
 }

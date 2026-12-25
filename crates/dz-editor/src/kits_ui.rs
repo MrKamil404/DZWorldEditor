@@ -7,6 +7,7 @@ use crate::app::{App, Dialog};
 use crate::asset_browser::Preview3d;
 use crate::i18n::{t, tf};
 use crate::panels::hint;
+use crate::sign_ui::SIGN;
 use crate::theme::row;
 use dz_core::road_net::{bridge, kit, tunnel};
 use eframe::egui;
@@ -94,6 +95,8 @@ pub struct KitTool {
     /// The view of the bridge selected in the browser.
     pub preview: Preview3d,
     editor: Editor,
+    /// The style of place-name signs being made.
+    pub signs: crate::sign_ui::Editor,
     /// A kit of the library waiting for its deletion to be confirmed.
     delete: Option<String>,
 }
@@ -101,7 +104,7 @@ pub struct KitTool {
 impl Default for KitTool {
     fn default() -> Self {
         let (tx, rx) = channel();
-        KitTool { library: Default::default(), samples: HashMap::new(), tx, rx, preview: Preview3d::default(), editor: Editor::default(), delete: None }
+        KitTool { library: Default::default(), samples: HashMap::new(), tx, rx, preview: Preview3d::default(), editor: Editor::default(), signs: Default::default(), delete: None }
     }
 }
 
@@ -117,7 +120,7 @@ impl KitTool {
     }
 
     /// Reads the library again, and forgets the samples of the kits.
-    fn reread(&mut self) {
+    pub fn reread(&mut self) {
         *self.library.borrow_mut() = None;
         self.samples.retain(|k, _| kit::name_in(k).is_none());
     }
@@ -150,6 +153,7 @@ impl KitTool {
                     _ => dz_core::underground::UndergroundStyle::Mine,
                 }),
                 (None, None, None) if kind == TRACK => track_sample(),
+                (None, None, None) if kind.starts_with(SIGN) => dz_core::town_signs::sample(crate::sign_ui::style_of(&kind), None, None),
                 (None, None, None) => kit::sample(false, &kind, None),
             };
             let mesh = crate::models::pieces_mesh(&pieces, &root).map(Arc::new);
@@ -188,6 +192,8 @@ pub fn kinds(app: &App, of: &str) -> Vec<String> {
         "tunnel" => tunnel::KINDS.iter().map(|k| format!("{TUNNEL}{}", k.id)).collect(),
         "track" => vec![TRACK.to_string()],
         "underground" => vec![format!("{UNDERGROUND}cave"), format!("{UNDERGROUND}mine"), format!("{UNDERGROUND}bunker")],
+        // The first one is no look of its own: it chooses by the letters.
+        "sign" => dz_core::town_signs::styles().iter().skip(1).map(|s| format!("{SIGN}{}", s.0)).collect(),
         _ => bridge::KINDS.iter().map(|k| k.id.to_string()).collect(),
     };
     out.extend(app.kits.library().iter().filter(|(_, m)| m.kind() == of).map(|(file, _)| format!("{}{file}", kit::PREFIX)));
@@ -206,6 +212,7 @@ pub fn kind_of(app: &App, kind: &str) -> &'static str {
         None if kind.starts_with(TUNNEL) => "tunnel",
         None if kind.starts_with(TRACK) => "track",
         None if kind.starts_with(UNDERGROUND) => "underground",
+        None if kind.starts_with(SIGN) => "sign",
         None => "bridge",
     }
 }
@@ -220,6 +227,7 @@ pub fn kind_name(app: &App, kind: &str) -> String {
         (None, None, Some("bunker")) => t("Concrete bunker"),
         (None, None, Some(_)) => t("Timbered mine adit"),
         (None, None, None) if kind == TRACK => t("Track made by the editor"),
+        (None, None, None) if kind.starts_with(SIGN) => crate::sign_ui::style_name(app, crate::sign_ui::style_of(kind)),
         (None, None, None) => t(bridge::kind(kind).name),
     }
 }
@@ -230,6 +238,8 @@ pub fn sort_of(app: &App, kind: &str) -> String {
         (true, "tunnel") => t("Tunnel kit of your own models"),
         (true, "track") => t("Track kit of your own models"),
         (true, "underground") => t("Underground kit of your own models"),
+        (true, "sign") => t("Your own style of place-name signs"),
+        (false, "sign") => t("Built-in style of place-name signs"),
         (true, _) => t("Bridge kit of your own models"),
         (false, "tunnel") => t("Built-in tunnel"),
         (false, "track") => t("Built-in track"),
@@ -244,6 +254,7 @@ pub fn new_kit(of: &str) -> String {
         "tunnel" => t("New tunnel kit..."),
         "track" => t("New track kit..."),
         "underground" => t("New underground kit..."),
+        "sign" => t("New sign style..."),
         _ => t("New bridge kit..."),
     }
 }
@@ -279,7 +290,8 @@ pub fn choices(app: &App) -> Vec<(String, kit::Manifest, bool)> {
             }
         }
     }
-    for (file, m) in app.kits.library() {
+    // Styles of signs are no models to build with.
+    for (file, m) in app.kits.library().into_iter().filter(|(_, m)| m.kind() != kit::SIGN) {
         if !out.iter().any(|c| c.0 == file) {
             out.push((file, m, false));
         }
@@ -291,6 +303,10 @@ pub fn choices(app: &App) -> Vec<(String, kit::Manifest, bool)> {
 /// Opens the kit window: for the kit `file` of the library, or for a new one of `of` (`bridge`,
 /// `tunnel` or `track`).
 pub fn open_window(app: &mut App, file: Option<&str>, of: &str) {
+    if of == kit::SIGN || file.is_some_and(|f| manifest_of(app, f).is_some_and(|m| m.kind() == kit::SIGN)) {
+        crate::sign_ui::open_window(app, file, "");
+        return;
+    }
     let ed = &mut app.kits.editor;
     *ed = Editor { kind: kit::kind_of(of), ..Editor::default() };
     if ed.kind == "track" {
@@ -442,7 +458,7 @@ pub fn window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                 row(ui, &t("Kind"), |ui| {
                     let mut kind = ed.kind;
                     egui::ComboBox::from_id_salt("kit_kind").selected_text(t(kit::KINDS.iter().find(|k| k.0 == kind).map_or("Bridge", |k| k.1))).width(ui.available_width()).show_ui(ui, |ui| {
-                        for (id, name, _) in kit::KINDS {
+                        for (id, name, _) in kit::KINDS.iter().filter(|k| k.0 != kit::SIGN) {
                             ui.selectable_value(&mut kind, *id, t(name));
                         }
                     });
@@ -697,7 +713,7 @@ pub fn details(app: &mut App, ui: &mut egui::Ui, kind: &str) {
         ui.weak(t("Kind"));
         ui.label(sort_of(app, kind));
     });
-    if let Some(m) = &manifest {
+    if let Some(m) = manifest.as_ref().filter(|m| m.kind() != kit::SIGN) {
         let parts: Vec<String> = kit::roles(m.kind()).iter().filter(|r| m.sources.contains_key(**r)).map(|r| role_name(r)).collect();
         ui.horizontal_wrapped(|ui| {
             ui.weak(t("Parts"));
@@ -717,7 +733,14 @@ pub fn details(app: &mut App, ui: &mut egui::Ui, kind: &str) {
     }
     let edge = app.doc.as_ref().and(app.net.selected_edge);
     ui.horizontal_wrapped(|ui| {
-        if ui.add_enabled(edge.is_some(), egui::Button::new(t("Use for the selected road"))).on_disabled_hover_text(t("Select a generated road first.")).clicked() {
+        if of == kit::SIGN {
+            if ui.button(t("Use for the signs of the map")).on_hover_text(t("Chooses this style in the Key points tool, where the signs are made.")).clicked() {
+                crate::sign_ui::choose(app, crate::sign_ui::style_of(kind));
+            }
+            if ui.button(t("Make a style from it...")).clicked() {
+                crate::sign_ui::open_window(app, None, crate::sign_ui::style_of(kind));
+            }
+        } else if ui.add_enabled(edge.is_some(), egui::Button::new(t("Use for the selected road"))).on_disabled_hover_text(t("Select a generated road first.")).clicked() {
             use_for_selected(app, kind);
         }
         if let Some(f) = &file {

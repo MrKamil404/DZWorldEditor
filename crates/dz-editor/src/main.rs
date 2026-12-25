@@ -39,6 +39,7 @@ mod real_terrain_ui;
 mod render;
 mod satellite;
 mod settings;
+mod sign_ui;
 mod skip_lists;
 mod sky;
 mod slots;
