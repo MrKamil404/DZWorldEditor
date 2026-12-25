@@ -277,11 +277,11 @@ pub fn bulk_section(app: &mut App, ui: &mut egui::Ui) {
             } else {
                 row(ui, &t("How many"), |ui| { ui.add(ValueField::new(&mut b.part, 1.0..=99.0).step_by(1.0).suffix(" %")); });
             }
-            theme::button_columns(ui, 2, |c| {
+            crate::details_search::item(ui, &[&t("Keep selected"), &t("Delete")], |ui| theme::button_columns(ui, 2, |c| {
                 let w = c[0].available_width();
                 if c[0].add(egui::Button::new(icons::with(icons::SELECTION, &t("Keep selected"))).min_size(vec2(w, 24.0))).on_hover_text(t("Only this part of the objects stays selected.")).clicked() { part = Some(false); }
                 if c[1].add(egui::Button::new(icons::with(icons::TRASH, &t("Delete"))).min_size(vec2(w, 24.0))).on_hover_text(t("Deletes this part of the objects; the others stay selected.")).clicked() { part = Some(true); }
-            });
+            }));
         });
     });
     if randomize { randomize_selection(app); }
@@ -302,7 +302,7 @@ pub fn bulk_section(app: &mut App, ui: &mut egui::Ui) {
 fn wide(ui: &mut egui::Ui, icon: &str, name: String) -> egui::Response {
     ui.add_space(2.0);
     let w = ui.available_width();
-    ui.add(egui::Button::new(icons::with(icon, &name)).min_size(vec2(w, 24.0)))
+    crate::details_search::widget(ui, icons::with(icon, &name), |ui, name| ui.add(egui::Button::new(name).min_size(vec2(w, 24.0))))
 }
 
 pub fn randomize_selection(app: &mut App) {

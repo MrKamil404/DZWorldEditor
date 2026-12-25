@@ -17657,10 +17657,10 @@
   "pl": "Komórki siatki terenu na kafel ustalają, ile terenu obejmuje jeden kafel satelity i maski. Większe kafle to mniej plików i mniej materiałów terenu.",
   "ru": "«Ячеек местности на тайл» задаёт, сколько земли покрывает один тайл спутника и маски. Крупные тайлы — меньше файлов и материалов рельефа."
  },
- "Show shapes, road lines and road markers": {
-  "de": "Formen, Straßenlinien und Straßenmarkierungen zeigen",
-  "pl": "Pokaż kształty, linie i znaczniki dróg",
-  "ru": "Показывать фигуры, линии дорог и маркеры дорог"
+ "Show shapes, road lines and terrain markers": {
+  "de": "Formen, Straßenlinien und Geländemarkierungen zeigen",
+  "pl": "Pokaż kształty, linie dróg i znaczniki terenu",
+  "ru": "Показывать фигуры, линии дорог и маркеры рельефа"
  },
  "Road terrain markers": {
   "de": "Geländemarkierungen der Straßen",
@@ -24201,5 +24201,35 @@
     "pl": "Otwórz jego folder",
     "de": "Seinen Ordner öffnen",
     "ru": "Открыть его папку"
+  },
+  "Terrain modifier markers": {
+    "pl": "Znaczniki modyfikatorów terenu",
+    "de": "Markierungen der Geländemodifikatoren",
+    "ru": "Маркеры модификаторов рельефа"
+  },
+  "Circles at the other terrain modifiers: under objects, of generators and stamps. A selected one always shows.": {
+    "pl": "Kółka w miejscach pozostałych modyfikatorów terenu: pod obiektami, z generatorów i stempli. Zaznaczony widać zawsze.",
+    "de": "Kreise an den übrigen Geländemodifikatoren: unter Objekten, von Generatoren und Stempeln. Ein ausgewählter ist immer zu sehen.",
+    "ru": "Круги у остальных модификаторов рельефа: под объектами, от генераторов и штампов. Выбранный виден всегда."
+  },
+  "Search settings...": {
+    "pl": "Szukaj ustawień...",
+    "de": "Einstellungen suchen...",
+    "ru": "Поиск настроек..."
+  },
+  "Shows only the settings and groups whose names hold these words. The main buttons stay.": {
+    "pl": "Pokazuje tylko ustawienia i grupy, które mają te słowa w nazwie. Główne przyciski zostają.",
+    "de": "Zeigt nur Einstellungen und Gruppen, deren Namen diese Wörter enthalten. Die Hauptschaltflächen bleiben.",
+    "ru": "Показывает только настройки и группы, в названии которых есть эти слова. Главные кнопки остаются."
+  },
+  "No setting or group here is called {0}.": {
+    "pl": "Żadne ustawienie ani grupa nie nazywa się tu „{0}”.",
+    "de": "Keine Einstellung oder Gruppe heißt hier „{0}“.",
+    "ru": "Здесь нет настройки или группы с названием «{0}»."
+  },
+  "Models": {
+    "pl": "Modele",
+    "de": "Modelle",
+    "ru": "Модели"
   }
 }

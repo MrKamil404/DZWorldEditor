@@ -537,7 +537,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
                 }
             });
             let mut show = p.show;
-            if ui.checkbox(&mut show, t("Show the biomes on the map")).on_hover_text(t("Colours the map with the biomes as they will lie on the new terrain, before anything is made. The Biomes generator uses the same regions.")).changed() {
+            if crate::theme::check(ui, &mut show, t("Show the biomes on the map")).on_hover_text(t("Colours the map with the biomes as they will lie on the new terrain, before anything is made. The Biomes generator uses the same regions.")).changed() {
                 p.acts.borrow_mut().push(Act::ShowBiomes(show));
             }
         }
@@ -556,7 +556,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
         });
     }
     ui.add_enabled_ui(!p.placed || p.shaped_by.is_some(), |ui| {
-        ui.checkbox(&mut g.by_biome, t("Shape the land by biome")).on_hover_text(t("Each biome of the Biomes generator takes as much of the steps as suits its land: high and sharp in the Alps, flat in a swamp, dunes in a desert. The rivers run on from one to the next. Change it in Edit the biome > Shape of the land."));
+        crate::theme::check(ui, &mut g.by_biome, t("Shape the land by biome")).on_hover_text(t("Each biome of the Biomes generator takes as much of the steps as suits its land: high and sharp in the Alps, flat in a swamp, dunes in a desert. The rivers run on from one to the next. Change it in Edit the biome > Shape of the land."));
         if g.by_biome {
             hinted(ui, t("Width of the change m"), &mut g.relief_blend_m, 100.0..=5000.0, t("Over how many metres the land of one biome turns into that of the next: the width of the foothills. It is never more than about half the size of the regions."));
         }
@@ -659,7 +659,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
         ui.weak(t("Only the rain matters here: with a rain shadow, slopes facing the wind get more water and their valleys are cut deeper."));
     });
     group(ui, "lf_run", t("Running"), false, |ui| {
-        ui.checkbox(&mut g.rerun_biomes, t("Run the biomes again after the terrain")).on_hover_text(t("The Biomes generators of the project run once the terrain is made, so their streams, forests and surfaces fit the new valleys."));
+        crate::theme::check(ui, &mut g.rerun_biomes, t("Run the biomes again after the terrain")).on_hover_text(t("The Biomes generators of the project run once the terrain is made, so their streams, forests and surfaces fit the new valleys."));
         row(ui, &t("Grid of the valleys"), |ui| {
             egui::ComboBox::from_id_salt("lf_side").selected_text(format!("{0} × {0}", g.sim_side)).show_ui(ui, |ui| {
                 for s in [512u32, 1024, 2048] { ui.selectable_value(&mut g.sim_side, s, format!("{s} × {s}")); }
@@ -676,7 +676,8 @@ fn steps(ui: &mut egui::Ui, g: &mut LandformGen, p: &PanelContext) {
     let n = g.steps.len();
     for (i, s) in g.steps.iter_mut().enumerate() {
         ui.push_id(("lf_step", i), |ui| {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
+            let name = t(s.kind.name());
+            details_search::part(ui, &name, |ui| { egui::Frame::group(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.checkbox(&mut s.on, egui::RichText::new(t(s.kind.name())).strong()).on_hover_text(t(s.kind.summary()));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -686,9 +687,9 @@ fn steps(ui: &mut egui::Ui, g: &mut LandformGen, p: &PanelContext) {
                     });
                 });
                 ui.add_enabled_ui(s.on, |ui| {
-                    egui::CollapsingHeader::new(t("Settings")).id_salt("lf_step_fields").show(ui, |ui| step_fields(ui, &mut s.kind, i, p));
+                    crate::theme::fold(ui, "lf_step_fields", &t("Settings"), false, false, |ui| step_fields(ui, &mut s.kind, i, p));
                 });
-            });
+            }); });
         });
     }
     if let Some(i) = remove { g.steps.remove(i); }
@@ -704,7 +705,7 @@ fn steps(ui: &mut egui::Ui, g: &mut LandformGen, p: &PanelContext) {
                 fine = true;
                 ui.separator();
             }
-            if ui.button(t(k.name())).on_hover_text(t(k.summary())).clicked() {
+            if crate::theme::button(ui, t(k.name())).on_hover_text(t(k.summary())).clicked() {
                 let at = landform::place_for(&g.steps, &k);
                 g.steps.insert(at, Step::new(k));
                 ui.close_menu();
@@ -728,13 +729,13 @@ fn step_fields(ui: &mut egui::Ui, kind: &mut StepKind, index: usize, p: &PanelCo
                     for l in &p.shape_layers { ui.selectable_value(&mut c.layer, l.clone(), l); }
                 }).response.on_hover_text(t("A line of this layer is a coast: the land lies on one side of it and the sea on the other, even when it stops short of the edges of the map. A polygon is an island, and holes in it are lakes and bays."));
             });
-            ui.checkbox(&mut c.land_right, t("Land on the right of the line")).on_hover_text(t("Off: the land lies on the left of the line, looking the way it was drawn. On: on the right. Turn it round when the sea is on the wrong side."));
+            crate::theme::check(ui, &mut c.land_right, t("Land on the right of the line")).on_hover_text(t("Off: the land lies on the left of the line, looking the way it was drawn. On: on the right. Turn it round when the sea is on the wrong side."));
             if p.placed {
                 ui.horizontal(|ui| {
-                    if ui.button(crate::icons::with(crate::icons::PENCIL_SIMPLE, &t("Draw a coast"))).on_hover_text(t("Opens the Shapes tab on this layer, made first when there is none, to draw the coast as a line.")).clicked() {
+                    if crate::theme::button(ui, crate::icons::with(crate::icons::PENCIL_SIMPLE, &t("Draw a coast"))).on_hover_text(t("Opens the Shapes tab on this layer, made first when there is none, to draw the coast as a line.")).clicked() {
                         p.acts.borrow_mut().push(Act::DrawCoast(index, false));
                     }
-                    if ui.button(crate::icons::with(crate::icons::POLYGON, &t("Draw an island"))).on_hover_text(t("Opens the Shapes tab on this layer, made first when there is none, to draw the land as polygons.")).clicked() {
+                    if crate::theme::button(ui, crate::icons::with(crate::icons::POLYGON, &t("Draw an island"))).on_hover_text(t("Opens the Shapes tab on this layer, made first when there is none, to draw the land as polygons.")).clicked() {
                         p.acts.borrow_mut().push(Act::DrawCoast(index, true));
                     }
                 });
@@ -774,7 +775,7 @@ fn step_fields(ui: &mut egui::Ui, kind: &mut StepKind, index: usize, p: &PanelCo
             row(ui, &t("Passes"), |ui| { ui.add(crate::theme::ValueField::new(&mut r.passes, 1..=300)); });
         }
         StepKind::Base(b) => {
-            ui.checkbox(&mut b.new_shape, t("Start from a new shape")).on_hover_text(t("Off: the terrain there now is worn into valleys. On: a new shape of the Terrain shape generator is made first."));
+            crate::theme::check(ui, &mut b.new_shape, t("Start from a new shape")).on_hover_text(t("Off: the terrain there now is worn into valleys. On: a new shape of the Terrain shape generator is made first."));
             if b.new_shape {
                 let s = &mut b.shape;
                 row(ui, &t("Type"), |ui| {
@@ -795,8 +796,8 @@ fn step_fields(ui: &mut egui::Ui, kind: &mut StepKind, index: usize, p: &PanelCo
             hinted(ui, t("Width of the ranges m"), &mut u.size, 500.0..=15000.0, t("About how wide a range is."));
             hinted(ui, t("Noise"), &mut u.noise, 0.0..=1.0, t("How much noise breaks up the ranges."));
             hinted(ui, t("Rise inland m per km"), &mut u.inland, 0.0..=100.0, t("The land rises away from the sea, or from the edge of the map where there is none, so the rivers find their way out."));
-            ui.checkbox(&mut u.guides, t("Follow the ridges and areas")).on_hover_text(t("Use the lines and polygons of the shape layer chosen under Ridges and areas."));
-            ui.checkbox(&mut u.painted, t("Use the painted uplift"));
+            crate::theme::check(ui, &mut u.guides, t("Follow the ridges and areas")).on_hover_text(t("Use the lines and polygons of the shape layer chosen under Ridges and areas."));
+            crate::theme::check(ui, &mut u.painted, t("Use the painted uplift"));
         }
         StepKind::Rivers(r) => {
             hinted(ui, t("Strength"), &mut r.strength, 0.0..=1.0, t("How hard the rivers cut."));
@@ -805,8 +806,8 @@ fn step_fields(ui: &mut egui::Ui, kind: &mut StepKind, index: usize, p: &PanelCo
             hinted(ui, t("Rock layers"), &mut r.rock, 0.0..=1.0, t("How much harder and softer layers of rock differ. They make benches and cliffs."));
             number(ui, t("Thickness of a layer m"), &mut r.rock_layer, 5.0..=300.0);
             hinted(ui, t("Soil creep"), &mut r.slopes, 0.0..=1.0, t("How much soil creeps down the slopes meanwhile, rounding the ridges."));
-            ui.checkbox(&mut r.keep_height, t("Keep the height of the peaks")).on_hover_text(t("The highest point stays as high as it was before the rivers."));
-            ui.checkbox(&mut r.keep_lakes, t("Keep lakes")).on_hover_text(t("At the end every hollow fills up, so each stream reaches the sea. Ticked, the large, deep ones stay empty for the Lakes in hollows generator."));
+            crate::theme::check(ui, &mut r.keep_height, t("Keep the height of the peaks")).on_hover_text(t("The highest point stays as high as it was before the rivers."));
+            crate::theme::check(ui, &mut r.keep_lakes, t("Keep lakes")).on_hover_text(t("At the end every hollow fills up, so each stream reaches the sea. Ticked, the large, deep ones stay empty for the Lakes in hollows generator."));
             if r.keep_lakes {
                 number(ui, t("Smallest lake ha"), &mut r.lake_ha, 0.1..=500.0);
                 number(ui, t("Least depth m"), &mut r.lake_depth, 0.5..=100.0);

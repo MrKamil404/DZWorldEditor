@@ -1,5 +1,6 @@
 //! The generator and object preset libraries, generators in the project and the road catalog.
 use crate::app::*;
+use crate::details_search;
 use crate::i18n::{t, tf};
 use crate::theme::row;
 use dz_core::edit::Change;
@@ -274,6 +275,14 @@ pub fn object_preset_slot(ui: &mut egui::Ui, label: &str, id: impl std::hash::Ha
 }
 
 fn models_list(ui: &mut egui::Ui, models: &mut Vec<(String, f32)>, cx: &KindContext) {
+    if !details_search::active() { return models_rows(ui, models, cx); }
+    let mut names = vec![t("Models"), t("Add selected model")];
+    names.extend(models.iter().map(|m| m.0.rsplit('\\').next().unwrap_or(&m.0).to_string()));
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    details_search::item(ui, &names, |ui| models_rows(ui, models, cx));
+}
+
+fn models_rows(ui: &mut egui::Ui, models: &mut Vec<(String, f32)>, cx: &KindContext) {
     let mut remove = None;
     let list = ui.vertical(|ui| {
         for (i, (m, k)) in models.iter_mut().enumerate() {
@@ -290,7 +299,7 @@ fn models_list(ui: &mut egui::Ui, models: &mut Vec<(String, f32)>, cx: &KindCont
     dropped.extend(crate::theme::add_models_box(ui));
     for p in dropped { if !models.iter().any(|m| m.0 == *p) { models.push(((*p).clone(), 1.0)); } }
     if let Some(i) = remove { models.remove(i); }
-    if ui.button(format!("+ {}", t("Add selected model"))).clicked() {
+    if crate::theme::button(ui, format!("+ {}", t("Add selected model"))).clicked() {
         if let Some(m) = &cx.model { if !models.iter().any(|x| x.0 == *m) { models.push((m.clone(), 1.0)); } }
     }
 }
@@ -304,8 +313,8 @@ fn objects_ui(ui: &mut egui::Ui, set: &mut ObjectSet, cx: &KindContext) {
     number(ui, t("Min scale"), &mut set.scale_min, 0.1..=4.0);
     number(ui, t("Max scale"), &mut set.scale_max, 0.1..=4.0);
     if set.scale_max < set.scale_min { set.scale_max = set.scale_min; }
-    ui.checkbox(&mut set.random_yaw, t("Random rotation"));
-    ui.checkbox(&mut set.align, t("Align to slope"));
+    crate::theme::check(ui, &mut set.random_yaw, t("Random rotation"));
+    crate::theme::check(ui, &mut set.align, t("Align to slope"));
 }
 
 fn count_row(ui: &mut egui::Ui, label: String, v: &mut u32, range: std::ops::RangeInclusive<u32>) {
@@ -318,20 +327,20 @@ fn powerlines() -> PathBuf {
 
 /// A margin that can be switched off.
 fn margin_field(ui: &mut egui::Ui, label: String, value: &mut Option<f32>) {
-    ui.horizontal(|ui| {
+    details_search::item(ui, &[&label], |ui| ui.horizontal(|ui| {
         let mut on = value.is_some();
-        if ui.checkbox(&mut on, label).changed() { *value = on.then_some(10.0); }
+        if ui.checkbox(&mut on, &label).changed() { *value = on.then_some(10.0); }
         if let Some(v) = value { ui.add(egui::DragValue::new(v).speed(0.5).range(0.0..=200.0).suffix(" m")); }
-    });
+    }));
 }
 
 /// How a generator follows its line.
 fn line_ui(ui: &mut egui::Ui, o: &mut LineOptions) {
-    ui.horizontal(|ui| {
+    details_search::item(ui, &[&t("Along the line"), &t("Bezier curve")], |ui| ui.horizontal(|ui| {
         for (mode, name) in [(LineMode::Polyline, "Along the line"), (LineMode::Bezier, "Bezier curve")] {
             if crate::theme::tool_button(ui, o.mode == mode, &t(name)).clicked() { o.mode = mode; }
         }
-    });
+    }));
     number(ui, t("Distance from the line"), &mut o.offset, -60.0..=60.0);
 }
 
@@ -399,7 +408,7 @@ fn opening_ui(ui: &mut egui::Ui, o: &mut dz_core::library::FenceOpening, cx: &Ki
         number(ui, t("Turn °"), &mut o.turn, 0.0..=180.0);
     }
     ui.weak(t("Turned about its middle, up to 180° to open the other way. The fence closes up to what a turned object leaves of the gap."));
-    ui.checkbox(&mut o.upright, t("Stand upright")).on_hover_text(t("The wicket or gate stays level instead of leaning with the slope like the fence."));
+    crate::theme::check(ui, &mut o.upright, t("Stand upright")).on_hover_text(t("The wicket or gate stays level instead of leaning with the slope like the fence."));
 }
 
 
@@ -407,7 +416,7 @@ fn opening_ui(ui: &mut egui::Ui, o: &mut dz_core::library::FenceOpening, cx: &Ki
 /// A part of a generator's settings that folds away.
 /// Uses a stable `id` so changing counts or markers in `title` does not collapse the section.
 fn group(ui: &mut egui::Ui, id: &str, title: String, open: bool, add: impl FnOnce(&mut egui::Ui)) {
-    egui::CollapsingHeader::new(egui::RichText::new(&title).strong()).id_salt(("gen_group", id)).default_open(open).show(ui, add);
+    crate::theme::fold(ui, ("gen_group", id), &title, true, open, add);
 }
 
 /// A lower and an upper bound in one row.
@@ -422,7 +431,7 @@ fn range_row(ui: &mut egui::Ui, label: String, lo: &mut f32, hi: &mut f32, range
 /// The conditions of a rule beyond height and slope.
 fn conditions_ui(ui: &mut egui::Ui, c: &mut dz_core::analysis::Conditions) {
     let open = !c.is_empty();
-    egui::CollapsingHeader::new(t("More conditions")).id_salt("conditions").default_open(open).show(ui, |ui| condition_rows(ui, c));
+    crate::theme::fold(ui, "conditions", &t("More conditions"), false, open, |ui| condition_rows(ui, c));
 }
 
 /// One condition as it is offered to the user.
@@ -450,7 +459,7 @@ pub fn condition_fields(c: &mut dz_core::analysis::Conditions) -> [ConditionFiel
 fn condition_rows(ui: &mut egui::Ui, c: &mut dz_core::analysis::Conditions) {
     for f in condition_fields(c) {
         let mut on = f.value.is_some();
-        if ui.checkbox(&mut on, &f.label).on_hover_text(f.hint).changed() {
+        if crate::theme::check(ui, &mut on, &f.label).on_hover_text(f.hint).changed() {
             *f.value = on.then_some(f.default);
         }
         if let Some([lo, hi]) = f.value {
@@ -541,9 +550,9 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             // The ground under the trees, with the settings DayZ Forests has for its tree layer.
             let ground = if g.ground.enabled { t("Ground under the trees") + " ✔" } else { t("Ground under the trees") };
             group(ui, "ground", ground, false, |ui| {
-                ui.checkbox(&mut g.ground.enabled, t("Paint the ground under the trees")).on_hover_text(t("Kept as a mask modifier of this generator: running it again repaints it, deleting it brings the mask back."));
+                crate::theme::check(ui, &mut g.ground.enabled, t("Paint the ground under the trees")).on_hover_text(t("Kept as a mask modifier of this generator: running it again repaints it, deleting it brings the mask back."));
                 ui.add_enabled_ui(g.ground.enabled, |ui| {
-                    ui.checkbox(&mut g.ground.by_kind, t("Forest floor by kind of tree")).on_hover_text(t("Trees of a forest get the floor they stand on in the vanilla maps: needles under spruce, pine and larch, leaves under beech, oak and birch. Lone trees and bushes get the surface below."));
+                    crate::theme::check(ui, &mut g.ground.by_kind, t("Forest floor by kind of tree")).on_hover_text(t("Trees of a forest get the floor they stand on in the vanilla maps: needles under spruce, pine and larch, leaves under beech, oak and birch. Lone trees and bushes get the surface below."));
                     if g.ground.by_kind {
                         // Floors of the trees of the forest that the project has no layer for.
                         let mut missing: Vec<String> = Vec::new();
@@ -576,7 +585,8 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 let mut remove = None;
                 for (i, l) in g.layers.iter_mut().enumerate() {
                     ui.push_id(("layer", i), |ui| {
-                        egui::Frame::group(ui.style()).show(ui, |ui| {
+                        let name = l.preset.clone();
+                        details_search::part(ui, &name, |ui| { egui::Frame::group(ui.style()).show(ui, |ui| {
                             let mut gone = false;
                             forest_field(ui, &t("Preset"), "preset", &mut l.preset, cx, None, Some(&mut gone));
                             if gone { remove = Some(i); }
@@ -584,18 +594,18 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                             number64(ui, t("Spacing"), &mut l.spacing, 0.3..=4.0);
                             range_row(ui, t("Scale"), &mut l.scale_min, &mut l.scale_max, 0.1..=3.0, 0.01);
                             number(ui, t("Distance from earlier presets m"), &mut l.gap, 0.0..=20.0);
-                            ui.collapsing(t("More"), |ui| {
+                            crate::theme::fold(ui, "More", &t("More"), false, false, |ui| {
                                 number64(ui, t("Clearings"), &mut l.clearing_strength, 0.0..=0.95);
                                 number64(ui, t("Clearing size m"), &mut l.clearing_scale_m, 0.0..=1500.0);
                                 number64(ui, t("Max slope"), &mut l.max_slope_deg, 5.0..=90.0);
                                 number64(ui, t("Edge padding m"), &mut l.edge_padding_m, 0.0..=200.0);
                                 row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut l.seed)); });
                             });
-                        });
+                        }); });
                     });
                 }
                 if let Some(i) = remove { g.layers.remove(i); }
-                if ui.button(format!("+ {}", t("Add preset"))).clicked() {
+                if crate::theme::button(ui, format!("+ {}", t("Add preset"))).clicked() {
                     g.layers.push(dz_core::library::ForestLayer { preset: cx.presets.first().cloned().unwrap_or_default(), ..Default::default() });
                 }
             });
@@ -615,14 +625,14 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     }));
                 }
                 if let Some(i) = remove { g.zones.remove(i); }
-                if ui.button(format!("+ {}", t("Add zone"))).clicked() {
+                if crate::theme::button(ui, format!("+ {}", t("Add zone"))).clicked() {
                     g.zones.push((cx.layers.first().cloned().unwrap_or_default(), cx.presets.first().cloned().unwrap_or_default()));
                 }
             });
             }
             let edge = if g.project.edges.enabled { t("Forest edge") + " ✔" } else { t("Forest edge") };
             group(ui, "edge", edge, false, |ui| {
-                ui.checkbox(&mut g.project.edges.enabled, t("Forest edge"));
+                crate::theme::check(ui, &mut g.project.edges.enabled, t("Forest edge"));
                 ui.add_enabled_ui(g.project.edges.enabled, |ui| {
                     number64(ui, t("Edge width m"), &mut g.project.edges.band_width_m, 1.0..=80.0);
                     number(ui, t("Edge density"), &mut g.project.edges.density_per_ha, 0.0..=600.0);
@@ -661,7 +671,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                         });
                     }
                     if let Some(i) = remove { g.edge_presets.remove(i); }
-                    if !g.edge_presets.is_empty() && ui.button(format!("+ {}", t("Add edge preset"))).clicked() {
+                    if !g.edge_presets.is_empty() && crate::theme::button(ui, format!("+ {}", t("Add edge preset"))).clicked() {
                         g.edge_presets.push((cx.presets.first().cloned().unwrap_or_default(), 0.5));
                     }
                     ui.weak(t("Rings behind the edge, from the edge inwards; the forest itself starts behind the last one."));
@@ -676,7 +686,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                         }));
                     }
                     if let Some(i) = remove { g.rings.remove(i); }
-                    if ui.button(format!("+ {}", t("Add ring"))).clicked() {
+                    if crate::theme::button(ui, format!("+ {}", t("Add ring"))).clicked() {
                         g.rings.push(dz_core::library::ForestRing { preset: cx.presets.first().cloned().unwrap_or_default(), ..Default::default() });
                     }
                 });
@@ -691,7 +701,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     }));
                 }
                 if let Some(i) = remove { g.skip_surfaces.remove(i); }
-                if ui.button(format!("+ {}", t("Add surface"))).clicked() {
+                if crate::theme::button(ui, format!("+ {}", t("Add surface"))).clicked() {
                     g.skip_surfaces.push((cx.layers.first().cloned().unwrap_or_default(), 10.0));
                 }
                 margin_field(ui, t("Roads"), &mut g.avoid_roads);
@@ -701,7 +711,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             let colours = if g.color_filter.is_some() { t("Only on satellite colours") + " ✔" } else { t("Only on satellite colours") };
             group(ui, "colours", colours, false, |ui| {
                 let mut filtered = g.color_filter.is_some();
-                if ui.checkbox(&mut filtered, t("Only on satellite colours")).changed() {
+                if crate::theme::check(ui, &mut filtered, t("Only on satellite colours")).changed() {
                     g.color_filter = filtered.then(|| forest_core::preset::ColorFilter { samples: Vec::new(), tolerance: 60, invert: false });
                 }
                 if let Some(f) = &mut g.color_filter {
@@ -716,19 +726,19 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                         if let Some(i) = remove { f.samples.remove(i); }
                     });
                     ui.add_enabled_ui(cx.has_satellite, |ui| {
-                        if ui.button(t("Pick from the map")).on_hover_text(t("The next click in a view takes the satellite colour there.")).clicked() { sample = true; }
+                        if crate::theme::button(ui, t("Pick from the map")).on_hover_text(t("The next click in a view takes the satellite colour there.")).clicked() { sample = true; }
                     });
                     let mut tolerance = f.tolerance as f32;
                     number(ui, t("Tolerance"), &mut tolerance, 0.0..=255.0);
                     f.tolerance = tolerance as u32;
-                    ui.checkbox(&mut f.invert, t("Everywhere except these colours"));
+                    crate::theme::check(ui, &mut f.invert, t("Everywhere except these colours"));
                 }
             });
             group(ui, "forest_project", t("DayZForests project"), false, |ui| {
                 let p = &g.project;
                 ui.weak(tf("{0} species, {1} areas, {2} zones in the project", &[&p.species.len().to_string(), &p.areas.len().to_string(), &p.zones.len().to_string()]));
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button(t("Load DayZForests project...")).clicked() {
+                    if crate::theme::button(ui, t("Load DayZForests project...")).clicked() {
                         if let Some(f) = rfd::FileDialog::new().add_filter("DayZForests", &["json"]).pick_file() {
                             if let Some(p) = std::fs::read(&f).ok().and_then(|b| serde_json::from_slice::<forest_core::preset::ForestProject>(&b).ok()) {
                                 // The project's settings for its tree layer become those of the ground.
@@ -746,7 +756,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                             }
                         }
                     }
-                    if ui.button(t("Load zone presets...")).on_hover_text("zones.json, presets_user.json").clicked() {
+                    if crate::theme::button(ui, t("Load zone presets...")).on_hover_text("zones.json, presets_user.json").clicked() {
                         if let Some(f) = rfd::FileDialog::new().add_filter("DayZForests", &["json"]).pick_file() {
                             if let Ok(l) = forest_core::user_presets::UserPresetLibrary::load(&f) { cx.loaded.borrow_mut().extend(l.presets.iter().cloned()); g.user_presets = l.presets; }
                         }
@@ -774,7 +784,8 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             ui.weak(t("Each rule paints its surface where the height and slope fit; later rules paint over earlier ones."));
             for (i, r) in rules.iter_mut().enumerate() {
                 ui.push_id(i, |ui| {
-                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                    let name = cx.layers.get(r.layer).cloned().unwrap_or_default();
+                    details_search::part(ui, &name, |ui| { egui::Frame::group(ui.style()).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             crate::theme::surface_pick(ui, "layer", &mut r.layer, None, &cx.layers, &cx.layer_pics, |k, _| k, 140.0);
                             if ui.small_button(crate::icons::TRASH).on_hover_text(t("Delete")).clicked() { remove = Some(i); }
@@ -784,17 +795,18 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                         number(ui, t("Blotch size m"), &mut r.noise_scale, 0.0..=2000.0);
                         number(ui, t("Coverage"), &mut r.coverage, 0.0..=1.0);
                         conditions_ui(ui, &mut r.conditions);
-                    });
+                    }); });
                 });
             }
             if let Some(i) = remove { rules.remove(i); }
-            if ui.button(format!("+ {}", t("Add rule"))).clicked() {
+            if crate::theme::button(ui, format!("+ {}", t("Add rule"))).clicked() {
                 rules.push(gen::PaintRule::default());
             }
         }
         GeneratorKind::Biomes(g) => biomes_ui::panel(ui, g, cx),
         GeneratorKind::Landform(g) => landform_ui::panel(ui, g, cx),
         GeneratorKind::Settlement(s) => {
+            details_search::item(ui, &[&t("Buildings"), &t("Models"), &t("Add selected model")], |ui| {
             ui.weak(t("Buildings"));
             let mut remove = None;
             let list = ui.vertical(|ui| {
@@ -810,16 +822,18 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             dropped.extend(crate::theme::add_models_box(ui));
             for p in dropped { if !s.buildings.contains(&p) { s.buildings.push((*p).clone()); } }
             if let Some(i) = remove { s.buildings.remove(i); }
-            if ui.button(format!("+ {}", t("Add selected model"))).clicked() {
+            if crate::theme::button(ui, format!("+ {}", t("Add selected model"))).clicked() {
                 if let Some(m) = &cx.model { if !s.buildings.contains(m) { s.buildings.push(m.clone()); } }
             }
+            });
             number(ui, t("Radius"), &mut s.radius, 40.0..=1500.0);
             row(ui, &t("Streets"), |ui| { ui.add(crate::theme::ValueField::new(&mut s.streets, 1..=12)); });
             number(ui, t("Plot size"), &mut s.plot, 10.0..=80.0);
             number(ui, t("Distance from street"), &mut s.setback, 2.0..=40.0);
             number(ui, t("Max slope"), &mut s.max_slope, 2.0..=45.0);
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut s.seed)); });
-            ui.checkbox(&mut s.flatten, t("Level the ground under buildings"));
+            crate::theme::check(ui, &mut s.flatten, t("Level the ground under buildings"));
+            details_search::item(ui, &[&t("Buildings of the game")], |ui| {
             ui.label(t("Buildings of the game"));
             ui.horizontal_wrapped(|ui| {
                 for style in gen::SettlementStyle::ALL {
@@ -828,6 +842,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                         if !found.is_empty() { s.buildings = found; }
                     }
                 }
+            });
             });
             group(ui, "yards", t("Yards and fences"), false, |ui| {
                 number(ui, t("Yard round a building m"), &mut s.yard, 0.0..=30.0);
@@ -843,24 +858,24 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Spacing"), &mut g.spacing, -30.0..=100.0);
             ui.weak(t("Gap between the pieces. 0 makes them touch, negative values overlap them."));
             number(ui, t("Turn"), &mut g.yaw_offset, -180.0..=180.0);
-            ui.checkbox(&mut g.random_rotation, t("Random rotation"));
-            ui.checkbox(&mut g.follow_slope, t("Follow the slope"));
-            ui.checkbox(&mut g.join_corners, t("Join the pieces at corners"));
-            ui.checkbox(&mut g.fill_with_shorter, t("End stretches with shorter pieces")).on_hover_text(t("Where whole pieces do not fit the end of a stretch, shorter ones fill it instead of all pieces being pushed over each other."));
+            crate::theme::check(ui, &mut g.random_rotation, t("Random rotation"));
+            crate::theme::check(ui, &mut g.follow_slope, t("Follow the slope"));
+            crate::theme::check(ui, &mut g.join_corners, t("Join the pieces at corners"));
+            crate::theme::check(ui, &mut g.fill_with_shorter, t("End stretches with shorter pieces")).on_hover_text(t("Where whole pieces do not fit the end of a stretch, shorter ones fill it instead of all pieces being pushed over each other."));
             if g.fill_with_shorter {
                 model_field(ui, t("Shorter piece"), &mut g.short_piece, cx);
                 ui.weak(t("The other pieces of the preset and the same fence in other lengths from the game are used too."));
             }
-            ui.checkbox(&mut g.one_fence_on_shared_borders, t("One fence on shared borders")).on_hover_text(t("Where two outlines of this generator meet, or the line runs along an older fence generator, only one fence is laid there."));
+            crate::theme::check(ui, &mut g.one_fence_on_shared_borders, t("One fence on shared borders")).on_hover_text(t("Where two outlines of this generator meet, or the line runs along an older fence generator, only one fence is laid there."));
             if g.join_corners && g.line.mode == dz_core::library::LineMode::Polyline {
-                ui.checkbox(&mut g.close_corners, t("Close the corners of thick walls")).on_hover_text(t("At each corner the pieces on both sides reach past it by half the thickness of the fence, so the outer edge of a thick wall closes. Where one end of the wall has a pillar, the pillar stands centred on the corner and the thinner end of the other piece runs into its middle."));
+                crate::theme::check(ui, &mut g.close_corners, t("Close the corners of thick walls")).on_hover_text(t("At each corner the pieces on both sides reach past it by half the thickness of the fence, so the outer edge of a thick wall closes. Where one end of the wall has a pillar, the pillar stands centred on the corner and the thinner end of the other piece runs into its middle."));
                 if g.close_corners {
                     // What the generator read from the model, and the reach it works out of it.
                     let ends = gen::fence_ends(&cx.db, g);
                     if g.preset.is_none() && ends[0] > 0.0 {
                         ui.weak(tf("Pieces are {0} m thick where they start and {1} m where they end.", &[&format!("{:.2}", ends[0]), &format!("{:.2}", ends[1])]));
                     }
-                    if ui.checkbox(&mut g.corner_by_hand, t("Set the reach at corners by hand")).changed() && g.corner_by_hand {
+                    if crate::theme::check(ui, &mut g.corner_by_hand, t("Set the reach at corners by hand")).changed() && g.corner_by_hand {
                         g.corner_reach = gen::corner_reach(ends, std::f32::consts::FRAC_PI_2).map(|r| (r * 100.0).round() / 100.0);
                     }
                     if g.corner_by_hand {
@@ -874,11 +889,11 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             }
             group(ui, "fence_ends", t("First and last object"), false, |ui| {
                 model_field(ui, t("First object"), &mut g.start_model, cx);
-                if !g.start_model.is_empty() { ui.checkbox(&mut g.flip_start, t("Rotate the first object by 180°")); }
+                if !g.start_model.is_empty() { crate::theme::check(ui, &mut g.flip_start, t("Rotate the first object by 180°")); }
                 model_field(ui, t("Last object"), &mut g.end_model, cx);
-                if !g.end_model.is_empty() { ui.checkbox(&mut g.flip_end, t("Rotate the last object by 180°")); }
+                if !g.end_model.is_empty() { crate::theme::check(ui, &mut g.flip_end, t("Rotate the last object by 180°")); }
                 if !g.start_model.is_empty() || !g.end_model.is_empty() {
-                    ui.checkbox(&mut g.ends_inside, t("Inside the line, not beyond its ends")).on_hover_text(t("The first and last object lie between the end of the line and the fence instead of on the end point, and the fence is shorter by their length."));
+                    crate::theme::check(ui, &mut g.ends_inside, t("Inside the line, not beyond its ends")).on_hover_text(t("The first and last object lie between the end of the line and the fence instead of on the end point, and the fence is shorter by their length."));
                 }
             });
             let openings = g.openings.len() + usize::from(g.road_gate.is_some());
@@ -903,21 +918,21 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             ui.horizontal(|ui| {
                 let at = g.openings.last().map_or(10.0, |o| o.at + 20.0);
                 // A new one is placed on the fence with the next click, when the fence is on the map.
-                if ui.button(format!("+ {}", t("Wicket"))).clicked() { g.openings.push(dz_core::library::FenceOpening { at, ..Default::default() }); if cx.can_pick { cx.pick.set(Some(g.openings.len() - 1)); } }
-                if ui.button(format!("+ {}", t("Gate"))).clicked() { g.openings.push(dz_core::library::FenceOpening { at, gate: true, ..Default::default() }); if cx.can_pick { cx.pick.set(Some(g.openings.len() - 1)); } }
+                if crate::theme::button(ui, format!("+ {}", t("Wicket"))).clicked() { g.openings.push(dz_core::library::FenceOpening { at, ..Default::default() }); if cx.can_pick { cx.pick.set(Some(g.openings.len() - 1)); } }
+                if crate::theme::button(ui, format!("+ {}", t("Gate"))).clicked() { g.openings.push(dz_core::library::FenceOpening { at, gate: true, ..Default::default() }); if cx.can_pick { cx.pick.set(Some(g.openings.len() - 1)); } }
             });
             ui.horizontal(|ui| {
                 let at = g.openings.last().map_or(10.0, |o| o.at + 20.0);
                 use dz_core::library::OpeningKind;
                 for (kind, name) in [(OpeningKind::Gap, t("Empty gap")), (OpeningKind::Damaged, t("Damaged stretch"))] {
-                    if ui.button(format!("+ {name}")).clicked() {
+                    if crate::theme::button(ui, format!("+ {name}")).clicked() {
                         g.openings.push(dz_core::library::FenceOpening { at, kind, ..Default::default() });
                         if cx.can_pick { cx.pick.set(Some(g.openings.len() - 1)); }
                     }
                 }
             });
             let mut road_gate = g.road_gate.is_some();
-            if ui.checkbox(&mut road_gate, t("A gate where a road or track crosses the fence")).changed() {
+            if crate::theme::check(ui, &mut road_gate, t("A gate where a road or track crosses the fence")).changed() {
                 g.road_gate = road_gate.then(|| dz_core::library::FenceOpening { gate: true, width: 8.0, ..Default::default() });
             }
             if let Some(o) = &mut g.road_gate {
@@ -929,12 +944,12 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 });
             }
             let mut props = g.gate_object_share > 0.0;
-            if ui.checkbox(&mut props, t("Postboxes and bins at wickets and gates")).on_hover_text(t("Stood beside the wicket or gate, outside the fence and facing away from it.")).changed() {
+            if crate::theme::check(ui, &mut props, t("Postboxes and bins at wickets and gates")).on_hover_text(t("Stood beside the wicket or gate, outside the fence and facing away from it.")).changed() {
                 g.gate_object_share = if props { 1.0 } else { 0.0 };
             }
             if props {
                 number(ui, t("Share"), &mut g.gate_object_share, 0.01..=1.0);
-                ui.checkbox(&mut g.gate_objects_inside, t("Inside the fence"));
+                crate::theme::check(ui, &mut g.gate_objects_inside, t("Inside the fence"));
                 number(ui, t("Turn °"), &mut g.gate_object_turn, -180.0..=180.0);
                 ui.weak(t("The game's postbox and bins face away from the fence by themselves. Turn models of your own that do not."));
                 ui.push_id("gate_objects", |ui| objects_ui(ui, &mut g.gate_objects, cx));
@@ -1026,12 +1041,12 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             range_row(ui, t("Scale"), &mut s.scale_min, &mut s.scale_max, 0.1..=4.0, 0.01);
             range_row(ui, t("Slope °"), &mut s.min_slope, &mut s.max_slope, 0.0..=90.0, 0.5);
             range_row(ui, t("Height m"), &mut s.min_height, &mut s.max_height, -200.0..=9000.0, 1.0);
-            ui.checkbox(&mut s.align_to_slope, t("Align to slope"));
+            crate::theme::check(ui, &mut s.align_to_slope, t("Align to slope"));
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut s.seed)); });
-            ui.collapsing(t("Only on surfaces"), |ui| {
+            crate::theme::fold(ui, "Only on surfaces", &t("Only on surfaces"), false, false, |ui| {
                 for n in &cx.layers {
                     let mut on = s.layers.contains(n);
-                    if ui.checkbox(&mut on, n).changed() {
+                    if crate::theme::check(ui, &mut on, n).changed() {
                         if on { s.layers.push(n.clone()); } else { s.layers.retain(|l| l != n); }
                     }
                 }
@@ -1039,7 +1054,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             conditions_ui(ui, &mut s.conditions);
         }
         GeneratorKind::River(g) if g.mesh => {
-            ui.checkbox(&mut g.mesh, t("Water mesh of its own"));
+            crate::theme::check(ui, &mut g.mesh, t("Water mesh of its own"));
             river_fields(ui, "river", g, true);
             group(ui, "river_find", t("Streams found on the terrain"), false, |ui| {
                 ui.weak(t("On an area or the whole map the generator finds where water runs and lays a stream there. On a line it follows the line."));
@@ -1050,9 +1065,9 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             line_ui(ui, &mut g.line);
         }
         GeneratorKind::River(g) => {
-            ui.checkbox(&mut g.mesh, t("Water mesh of its own"));
+            crate::theme::check(ui, &mut g.mesh, t("Water mesh of its own"));
             number(ui, t("Width"), &mut g.width, 2.0..=120.0);
-            ui.checkbox(&mut g.modify_terrain, t("Modify the terrain"));
+            crate::theme::check(ui, &mut g.modify_terrain, t("Modify the terrain"));
             ui.add_enabled_ui(g.modify_terrain, |ui| {
                 number(ui, t("Depth"), &mut g.depth, 0.3..=20.0);
                 number(ui, t("Blend"), &mut g.falloff, 0.0..=80.0);
@@ -1060,7 +1075,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             model_field(ui, t("Water model"), &mut g.model, cx);
             number(ui, t("Overlap of the water models m"), &mut g.join_offset, -6.0..=12.0);
             number(ui, t("Water height m"), &mut g.water_offset, -5.0..=5.0);
-            ui.checkbox(&mut g.reverse_flow, t("Current runs the other way"));
+            crate::theme::check(ui, &mut g.reverse_flow, t("Current runs the other way"));
             ui.weak(t("The river runs from the first point of the line to the last."));
             ui.weak(t("Bends of the same family are used where the line turns. The bed and its blend stay within the width of the water."));
             line_ui(ui, &mut g.line);
@@ -1077,14 +1092,14 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     }
                 });
             });
-            ui.checkbox(&mut g.fixed, t("Fixed water level"));
+            crate::theme::check(ui, &mut g.fixed, t("Fixed water level"));
             if g.fixed {
                 number(ui, t("Water level m"), &mut g.level, -200.0..=2000.0);
             } else {
                 ui.weak(t("The water stands at the lowest ground around the shape."));
             }
             number(ui, t("Water height m"), &mut g.offset, -20.0..=20.0);
-            ui.checkbox(&mut g.modify_terrain, t("Modify the terrain"));
+            crate::theme::check(ui, &mut g.modify_terrain, t("Modify the terrain"));
             ui.add_enabled_ui(g.modify_terrain, |ui| {
                 number(ui, t("Depth"), &mut g.depth, 0.3..=30.0);
                 number(ui, t("Blend"), &mut g.blend, 0.0..=80.0);
@@ -1109,7 +1124,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 DamKind::Concrete => { ui.weak(t("The concrete dam of the game, in 20 m pieces at the height of the top, with more pieces under them down to the ground.")); }
                 DamKind::Hydro => { ui.weak(t("A concrete dam made as models of its own: an upright face to the water, a sloped face below, a road on the top and a spillway where the river goes through.")); }
             }
-            ui.checkbox(&mut g.fixed, t("Set the height of the top"));
+            crate::theme::check(ui, &mut g.fixed, t("Set the height of the top"));
             if g.fixed {
                 number(ui, t("Top of the dam m"), &mut g.crest, -200.0..=2000.0);
             } else {
@@ -1140,8 +1155,8 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             if matches!(g.kind, DamKind::Earth | DamKind::Stone) {
                 number(ui, t("Slope of the faces °"), &mut g.slope, 10.0..=45.0);
             }
-            ui.checkbox(&mut g.flip, t("Water on the other side")).on_hover_text(t("The water is held up the valley, where the ground is higher. Tick it for the other side of the line."));
-            if matches!(g.kind, DamKind::Earth | DamKind::Concrete) { ui.checkbox(&mut g.outlet, t("Floodgate where the river goes through")).on_hover_text(t("The floodgate of the game stands in the top of the dam where a river crosses it, or else at the lowest point of the valley. A river ends in the water and starts again at the foot of the dam.")); }
+            crate::theme::check(ui, &mut g.flip, t("Water on the other side")).on_hover_text(t("The water is held up the valley, where the ground is higher. Tick it for the other side of the line."));
+            if matches!(g.kind, DamKind::Earth | DamKind::Concrete) { crate::theme::check(ui, &mut g.outlet, t("Floodgate where the river goes through")).on_hover_text(t("The floodgate of the game stands in the top of the dam where a river crosses it, or else at the lowest point of the valley. A river ends in the water and starts again at the foot of the dam.")); }
             number(ui, t("Most water ha"), &mut g.most_area, 1.0..=20000.0);
             row(ui, &t("Water style"), |ui| {
                 egui::ComboBox::from_id_salt("dam_style").selected_text(t(g.style.name())).show_ui(ui, |ui| {
@@ -1155,7 +1170,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         }
         GeneratorKind::Lakes(g) => {
             ui.weak(t("Finds the hollows of the ground that water cannot run out of and fills them with lakes. Without a shape it works on the whole map."));
-            ui.checkbox(&mut g.from_biomes, t("Water look from biomes")).on_hover_text(t("When a Biomes generator is in the project, each lake takes the water look of the biome at its centre (for example ice in cold biomes). Otherwise the style below is used."));
+            crate::theme::check(ui, &mut g.from_biomes, t("Water look from biomes")).on_hover_text(t("When a Biomes generator is in the project, each lake takes the water look of the biome at its centre (for example ice in cold biomes). Otherwise the style below is used."));
             row(ui, &t("Water style"), |ui| {
                 egui::ComboBox::from_id_salt("lakes_style").selected_text(t(g.style.name())).show_ui(ui, |ui| {
                     for s in dz_core::ponds::PondStyle::ALL {
@@ -1176,11 +1191,11 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         }
         GeneratorKind::Remove(g) => {
             ui.strong(t("What to remove"));
-            ui.checkbox(&mut g.trees, t("Trees"));
-            ui.checkbox(&mut g.bushes, t("Bushes"));
-            ui.checkbox(&mut g.rocks, t("Rocks"));
-            ui.checkbox(&mut g.buildings, t("Buildings and structures"));
-            ui.checkbox(&mut g.other, t("Other objects"));
+            crate::theme::check(ui, &mut g.trees, t("Trees"));
+            crate::theme::check(ui, &mut g.bushes, t("Bushes"));
+            crate::theme::check(ui, &mut g.rocks, t("Rocks"));
+            crate::theme::check(ui, &mut g.buildings, t("Buildings and structures"));
+            crate::theme::check(ui, &mut g.other, t("Other objects"));
             row(ui, &t("Only these names"), |ui| { ui.text_edit_singleline(&mut g.names); });
             ui.weak(t("Parts of model names, separated by commas. When filled in, they replace the categories above."));
             row(ui, &t("Always keep"), |ui| { ui.text_edit_singleline(&mut g.keep); });
@@ -1228,7 +1243,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Beach up to m above the sea"), &mut g.max_height, 0.5..=20.0);
             number(ui, t("Rock on shores steeper than °"), &mut g.cliff_slope, 10.0..=70.0);
             number(ui, t("Ragged edges m"), &mut g.edge_noise, 0.0..=40.0);
-            ui.checkbox(&mut g.shape, t("Lay the beaches to a gentle slope"));
+            crate::theme::check(ui, &mut g.shape, t("Lay the beaches to a gentle slope"));
             if g.shape { number(ui, t("Beach slope °"), &mut g.beach_slope, 1.0..=15.0); }
             group(ui, "coast_stones", t("Stones along the water"), false, |ui| {
                 number(ui, t("Per hectare"), &mut g.density, 0.0..=80.0);
@@ -1254,10 +1269,10 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, range)).on_hover_text(hint); });
             };
             group(ui, "field_parts", t("What to make"), true, |ui| {
-                ui.checkbox(&mut g.mask, t("Surface mask"));
+                crate::theme::check(ui, &mut g.mask, t("Surface mask"));
                 if g.mask {
                     ui.indent("field_multi_surface", |ui| {
-                        ui.checkbox(&mut g.multi_surface, t("Multi surface (follow satellite lines)"))
+                        crate::theme::check(ui, &mut g.multi_surface, t("Multi surface (follow satellite lines)"))
                             .on_hover_text(t("Paints the other chosen strip surfaces along the lighter and darker lines made by the satellite generator."));
                         if g.multi_surface {
                             hinted(ui, t("Line surface share"), &mut g.multi_surface_amount, 0.0..=1.0, t("How much of each field uses the extra surfaces along the lines."));
@@ -1265,13 +1280,15 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                         }
                     });
                 }
-                ui.checkbox(&mut g.satellite, t("Satellite image")).on_hover_text(t("Paints the fields as the satellite image of Chernarus shows them, with their rows, hedges and tracks. The project needs a satellite image."));
+                crate::theme::check(ui, &mut g.satellite, t("Satellite image")).on_hover_text(t("Paints the fields as the satellite image of Chernarus shows them, with their rows, hedges and tracks. The project needs a satellite image."));
             });
-            ui.label(t("Ready layouts"));
-            ui.horizontal_wrapped(|ui| {
-                for (i, n) in dz_core::landscape::FIELD_STYLES.iter().enumerate() {
-                    if ui.small_button(t(n)).clicked() { g.set_style(i); }
-                }
+            details_search::item(ui, &[&t("Ready layouts")], |ui| {
+                ui.label(t("Ready layouts"));
+                ui.horizontal_wrapped(|ui| {
+                    for (i, n) in dz_core::landscape::FIELD_STYLES.iter().enumerate() {
+                        if ui.small_button(t(n)).clicked() { g.set_style(i); }
+                    }
+                });
             });
             group(ui, "field_size", t("Number and size"), true, |ui| {
                 row(ui, &t("Number of fields"), |ui| { ui.add(egui::DragValue::new(&mut g.count).range(0..=2000)).on_hover_text(t("About how many fields each polygon is cut into; the sizes below then only give their shape. 0 goes by the sizes.")); });
@@ -1326,7 +1343,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             group(ui, "field_surfaces", t("Surfaces of the strips"), false, |ui| {
                 for n in &cx.layers {
                     let mut on = g.surfaces.contains(n);
-                    if ui.checkbox(&mut on, n).changed() {
+                    if crate::theme::check(ui, &mut on, n).changed() {
                         if on { g.surfaces.push(n.clone()); } else { g.surfaces.retain(|l| l != n); }
                     }
                 }
@@ -1344,7 +1361,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             layer_pick(ui, "verge_surface", t("Verge surface"), &mut g.verge, &cx.layers, &cx.layer_pics);
             number(ui, t("Verge from the middle of the road m"), &mut g.offset, 1.0..=40.0);
             number(ui, t("Verge width m"), &mut g.verge_width, 0.5..=20.0);
-            ui.checkbox(&mut g.both_sides, t("Both sides"));
+            crate::theme::check(ui, &mut g.both_sides, t("Both sides"));
             group(ui, "roadside_plants", t("Bushes and trees"), false, |ui| {
                 number(ui, t("Per 100 m"), &mut g.plant_density, 0.0..=60.0);
                 number(ui, t("Band width m"), &mut g.plant_band, 0.5..=60.0);
@@ -1380,7 +1397,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Row spacing m"), &mut g.row_spacing, 1.0..=50.0);
             number(ui, t("Plant spacing m"), &mut g.plant_spacing, 1.0..=50.0);
             let mut fixed = g.angle.is_some();
-            ui.checkbox(&mut fixed, t("Rows in one direction")).on_hover_text(t("Off: rows follow the longest side of each polygon."));
+            crate::theme::check(ui, &mut fixed, t("Rows in one direction")).on_hover_text(t("Off: rows follow the longest side of each polygon."));
             match (fixed, g.angle) {
                 (true, None) => g.angle = Some(0.0),
                 (false, Some(_)) => g.angle = None,
@@ -1390,7 +1407,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Position jitter m"), &mut g.jitter, 0.0..=4.0);
             number(ui, t("Missing share"), &mut g.missing, 0.0..=0.8);
             number(ui, t("Edge margin m"), &mut g.margin, 0.0..=20.0);
-            ui.checkbox(&mut g.align_to_row, t("Align to row direction"));
+            crate::theme::check(ui, &mut g.align_to_row, t("Align to row direction"));
             if g.align_to_row {
                 number(ui, t("Turn °"), &mut g.yaw_offset, -180.0..=180.0);
             }
@@ -1418,7 +1435,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     });
             });
             if g.sides == AlleySide::Both {
-                ui.checkbox(&mut g.stagger, t("Stagger opposite side"));
+                crate::theme::check(ui, &mut g.stagger, t("Stagger opposite side"));
             }
             number(ui, t("From the middle m"), &mut g.offset, 1.5..=40.0);
             number(ui, t("Spacing m"), &mut g.spacing, 2.0..=80.0);
@@ -1433,7 +1450,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         GeneratorKind::Wetland(g) => {
             ui.weak(t("Paints mud, peat or moss in wet hollows or polygons, and plants clumped reedbeds, swamp willows and fallen logs."));
             layer_pick(ui, "wetland_surface", t("Wetland surface"), &mut g.surface, &cx.layers, &cx.layer_pics);
-            ui.checkbox(&mut g.use_wetness, t("Follow terrain wetness")).on_hover_text(t("On: only in damp hollows. Off: fills the whole polygon up to the max slope."));
+            crate::theme::check(ui, &mut g.use_wetness, t("Follow terrain wetness")).on_hover_text(t("On: only in damp hollows. Off: fills the whole polygon up to the max slope."));
             if g.use_wetness {
                 number(ui, t("Min wetness"), &mut g.min_wetness, 0.0..=1.0);
                 number(ui, t("Min hollow m"), &mut g.min_hollow, -10.0..=15.0);
@@ -1474,19 +1491,19 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("One every m (0 = middle)"), &mut g.spacing, 0.0..=5000.0);
             number(ui, t("Half the road width m"), &mut g.road_half, 2.0..=12.0);
             if g.style != RoadblockStyle::Civilian {
-                ui.checkbox(&mut g.add_booth, t("Guard booth"));
+                crate::theme::check(ui, &mut g.add_booth, t("Guard booth"));
             }
-            ui.checkbox(&mut g.add_wire, t("Barbed wire and hedgehogs"));
-            ui.checkbox(&mut g.add_wrecks, t("Abandoned vehicles"));
+            crate::theme::check(ui, &mut g.add_wire, t("Barbed wire and hedgehogs"));
+            crate::theme::check(ui, &mut g.add_wrecks, t("Abandoned vehicles"));
             follow_row(ui, &mut g.follow);
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
         }
         GeneratorKind::GridArea(g) => {
             ui.weak(t("Fills polygons with a grid and aisles (cemetery, parking lot, container yard), with jitter and clustered gaps so it looks natural."));
             ui.horizontal_wrapped(|ui| {
-                if ui.button(t("Cemetery")).clicked() { *g = dz_core::landscape::GridAreaGen::cemetery(); }
-                if ui.button(t("Parking lot")).clicked() { *g = dz_core::landscape::GridAreaGen::parking(); }
-                if ui.button(t("Container yard")).clicked() { *g = dz_core::landscape::GridAreaGen::containers(); }
+                if crate::theme::button(ui, t("Cemetery")).clicked() { *g = dz_core::landscape::GridAreaGen::cemetery(); }
+                if crate::theme::button(ui, t("Parking lot")).clicked() { *g = dz_core::landscape::GridAreaGen::parking(); }
+                if crate::theme::button(ui, t("Container yard")).clicked() { *g = dz_core::landscape::GridAreaGen::containers(); }
             });
             number(ui, t("Row spacing m"), &mut g.row_spacing, 1.0..=40.0);
             number(ui, t("Column spacing m"), &mut g.col_spacing, 1.0..=40.0);
@@ -1495,7 +1512,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 number(ui, t("Aisle extra width m"), &mut g.aisle_width, 0.0..=25.0);
             }
             let mut fixed = g.angle.is_some();
-            ui.checkbox(&mut fixed, t("Rows in one direction")).on_hover_text(t("Off: rows follow the longest side of each polygon."));
+            crate::theme::check(ui, &mut fixed, t("Rows in one direction")).on_hover_text(t("Off: rows follow the longest side of each polygon."));
             match (fixed, g.angle) {
                 (true, None) => g.angle = Some(0.0),
                 (false, Some(_)) => g.angle = None,
@@ -1505,7 +1522,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Turn °"), &mut g.yaw_offset, -180.0..=180.0);
             number(ui, t("Position jitter m"), &mut g.jitter, 0.0..=3.0);
             number(ui, t("Rotation jitter °"), &mut g.yaw_jitter, 0.0..=45.0);
-            ui.checkbox(&mut g.allow_flip, t("Flip some by 180°"));
+            crate::theme::check(ui, &mut g.allow_flip, t("Flip some by 180°"));
             number(ui, t("Missing share"), &mut g.missing, 0.0..=0.95);
             number(ui, t("Clustered gaps"), &mut g.cluster_noise, 0.0..=1.0);
             ui.weak(t("Higher values group empty slots into natural open patches."));
@@ -1527,12 +1544,12 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Blend m"), &mut g.falloff, 0.5..=10.0);
             number(ui, t("Zigzag length m"), &mut g.zigzag_length, 0.0..=40.0);
             number(ui, t("Zigzag swing m"), &mut g.zigzag_amplitude, 0.0..=12.0);
-            ui.checkbox(&mut g.parapet_sandbags, t("Parapet sandbags"));
-            ui.checkbox(&mut g.add_wire, t("Barbed wire in front"));
+            crate::theme::check(ui, &mut g.parapet_sandbags, t("Parapet sandbags"));
+            crate::theme::check(ui, &mut g.add_wire, t("Barbed wire in front"));
             if g.add_wire {
                 number(ui, t("Wire distance m"), &mut g.wire_offset, 1.5..=25.0);
             }
-            ui.checkbox(&mut g.add_timbers, t("Timbers and crates"));
+            crate::theme::check(ui, &mut g.add_timbers, t("Timbers and crates"));
             layer_pick(ui, "trench_surface", t("Ground surface"), &mut g.surface, &cx.layers, &cx.layer_pics);
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
         }
@@ -1543,7 +1560,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Path width m"), &mut g.width, 0.8..=10.0);
             number(ui, t("Ragged edge m"), &mut g.edge_noise, 0.0..=4.0);
             layer_pick(ui, "trail_surface", t("Ground surface"), &mut g.surface, &cx.layers, &cx.layer_pics);
-            ui.checkbox(&mut g.clear_corridor, t("Clear vegetation"));
+            crate::theme::check(ui, &mut g.clear_corridor, t("Clear vegetation"));
             if g.clear_corridor {
                 number(ui, t("Clear half-width m"), &mut g.clear_width, 0.5..=12.0);
             }
@@ -1564,7 +1581,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             });
             number(ui, t("Marker every m"), &mut g.marker_spacing, 0.0..=1000.0);
             number(ui, t("Bench every m"), &mut g.bench_spacing, 0.0..=2000.0);
-            ui.checkbox(&mut g.add_map_board, t("Start map board"));
+            crate::theme::check(ui, &mut g.add_map_board, t("Start map board"));
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
         }
         GeneratorKind::BendLine(g) => {
@@ -1603,8 +1620,8 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             ui.weak(t("Gap between the pieces. 0 makes them touch, negative values overlap them."));
             number(ui, t("Turn"), &mut g.yaw_offset, -180.0..=180.0);
             number(ui, t("Vertical offset m"), &mut g.sink, -2.0..=2.0);
-            ui.checkbox(&mut g.face_road, t("Face the road on both sides"));
-            ui.checkbox(&mut g.follow_slope, t("Follow the slope"));
+            crate::theme::check(ui, &mut g.face_road, t("Face the road on both sides"));
+            crate::theme::check(ui, &mut g.follow_slope, t("Follow the slope"));
             follow_row(ui, &mut g.follow);
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
         }
@@ -1636,8 +1653,8 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             group(ui, "road_decals", t("Road decals"), false, |ui| {
                 number(ui, t("Per km"), &mut g.decals_per_km, 0.0..=200.0);
                 number(ui, t("Most metres from the middle"), &mut g.decal_reach, 0.0..=15.0);
-                ui.checkbox(&mut g.decals_inside, t("Keep decals inside the road")).on_hover_text(t("A wide decal stays nearer the middle, so its edge does not reach past half the road width."));
-                ui.checkbox(&mut g.decals_paved_only, t("Only on paved roads"));
+                crate::theme::check(ui, &mut g.decals_inside, t("Keep decals inside the road")).on_hover_text(t("A wide decal stays nearer the middle, so its edge does not reach past half the road width."));
+                crate::theme::check(ui, &mut g.decals_paved_only, t("Only on paved roads"));
                 objects_ui(ui, &mut g.decals, cx);
             });
             group(ui, "road_debris", t("Debris"), false, |ui| {
@@ -1651,11 +1668,11 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         }
         GeneratorKind::Dressing(g) => {
             ui.weak(t("Things round the buildings already on the map, chosen by the kind of building: woodpiles and bins at houses, pallets and barrels at works, sandbags and crates at military buildings, hay and logs at farms. Against the walls or standing free, never inside another building or on a road."));
-            ui.horizontal(|ui| {
+            details_search::item(ui, &[&t("Per building")], |ui| ui.horizontal(|ui| {
                 ui.label(t("Per building"));
                 ui.add(egui::DragValue::new(&mut g.min_count).range(0..=20).prefix(format!("{} ", t("from"))));
                 ui.add(egui::DragValue::new(&mut g.max_count).range(0..=30).prefix(format!("{} ", t("to"))));
-            });
+            }));
             if g.max_count < g.min_count { g.max_count = g.min_count; }
             number(ui, t("Share against the walls"), &mut g.against_wall, 0.0..=1.0);
             number(ui, t("Free ones up to m from the walls"), &mut g.max_distance, 0.7..=20.0);
@@ -1669,20 +1686,20 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         GeneratorKind::Snow(g) => {
             ui.weak(t("A layer of snow on the roofs, sills and ledges of the buildings and other things already on the map, made from each one's own model. Nothing gets snow where a roof, a shelter or another thing is over it; trees and bushes are left out. Each kind of thing gets one snow model, packed with the map at Build."));
             group(ui, "snow_groups", t("Put snow on"), true, |ui| {
-                ui.checkbox(&mut g.buildings, t("Buildings"));
-                ui.checkbox(&mut g.props, t("Other structures and props"));
+                crate::theme::check(ui, &mut g.buildings, t("Buildings"));
+                crate::theme::check(ui, &mut g.props, t("Other structures and props"));
                 ui.weak(t("Sheds, shelters, containers, tanks, tents, piles of wood, crates and rubbish."));
-                ui.checkbox(&mut g.wrecks, t("Wrecks"));
-                ui.checkbox(&mut g.walls, t("Walls and fences"));
-                ui.checkbox(&mut g.rocks, t("Rocks and stones"));
+                crate::theme::check(ui, &mut g.wrecks, t("Wrecks"));
+                crate::theme::check(ui, &mut g.walls, t("Walls and fences"));
+                crate::theme::check(ui, &mut g.rocks, t("Rocks and stones"));
             });
             number(ui, t("Snow depth m"), &mut g.depth, 0.01..=1.0);
             number(ui, t("Max roof slope °"), &mut g.max_slope, 5.0..=80.0);
             number(ui, t("Soft edge m"), &mut g.edge, 0.0..=2.0);
             ui.weak(t("Over this distance from an eave or the end of a ledge the snow comes down to nothing."));
-            ui.checkbox(&mut g.smooth, t("Smooth edges"));
+            crate::theme::check(ui, &mut g.smooth, t("Smooth edges"));
             ui.weak(t("Smooth shading over gentle bends of the snow, like Shade Auto Smooth in Blender; sharp edges stay sharp. Off, every face is flat."));
-            ui.checkbox(&mut g.sakhal, t("Snow textures of Sakhal"));
+            crate::theme::check(ui, &mut g.sakhal, t("Snow textures of Sakhal"));
             ui.weak(t("Sakhal is part of the Frostline DLC. Without this the snow has its own texture, packed with the map."));
             if !g.sakhal {
                 group(ui, "snow_look", t("Own texture and material"), true, |ui| {
@@ -1720,17 +1737,17 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         GeneratorKind::Ivy(g) => {
             ui.weak(t("Grows vanilla ivy and climbing vines from the game on buildings already on the map. Plants take root where a wall meets the ground and climb up it, leaving windows and doors free. Works on the whole map or inside shapes, using only game models."));
             group(ui, "ivy_groups", t("Put ivy on"), true, |ui| {
-                ui.checkbox(&mut g.buildings, t("Buildings"));
-                ui.checkbox(&mut g.props, t("Other structures and props"));
+                crate::theme::check(ui, &mut g.buildings, t("Buildings"));
+                crate::theme::check(ui, &mut g.props, t("Other structures and props"));
                 ui.weak(t("Sheds, shelters, containers, tanks, tents, piles of wood, crates and rubbish."));
-                ui.checkbox(&mut g.wrecks, t("Wrecks"));
-                ui.checkbox(&mut g.walls, t("Walls and fences"));
-                ui.checkbox(&mut g.rocks, t("Rocks and stones"));
+                crate::theme::check(ui, &mut g.wrecks, t("Wrecks"));
+                crate::theme::check(ui, &mut g.walls, t("Walls and fences"));
+                crate::theme::check(ui, &mut g.rocks, t("Rocks and stones"));
             });
             group(ui, "ivy_kinds", t("What to place"), true, |ui| {
-                ui.checkbox(&mut g.walls_ivy, t("Green ivy on walls"));
-                ui.checkbox(&mut g.dry_vines, t("Dry climbing vines"));
-                ui.add_enabled(g.walls_ivy, egui::Checkbox::new(&mut g.roofs, t("Ivy on roofs")));
+                crate::theme::check(ui, &mut g.walls_ivy, t("Green ivy on walls"));
+                crate::theme::check(ui, &mut g.dry_vines, t("Dry climbing vines"));
+                ui.add_enabled_ui(g.walls_ivy, |ui| crate::theme::check(ui, &mut g.roofs, t("Ivy on roofs"))).inner;
                 ui.weak(t("Where ivy on a wall reaches the eaves, it goes on over the edge of the roof."));
             });
             number(ui, t("Buildings covered"), &mut g.building_chance, 0.0..=1.0);
@@ -1784,9 +1801,9 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     number(ui, t("Height m"), &mut g.height, 2.4..=8.0);
                 }
                 number(ui, t("Slope %"), &mut g.grade, -15.0..=15.0);
-                ui.checkbox(&mut g.open_start, t("Open entrance at start"));
-                ui.checkbox(&mut g.open_end, t("Open entrance at end"));
-                ui.checkbox(&mut g.cut_holes, t("Cut terrain holes at entrances"));
+                crate::theme::check(ui, &mut g.open_start, t("Open entrance at start"));
+                crate::theme::check(ui, &mut g.open_end, t("Open entrance at end"));
+                crate::theme::check(ui, &mut g.cut_holes, t("Cut terrain holes at entrances"));
             });
             if g.kit.is_empty() {
                 group(ui, "ug_details", t("Details"), true, |ui| {
@@ -1796,12 +1813,12 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     if matches!(g.style, UndergroundStyle::Mine | UndergroundStyle::Bunker) {
                         number(ui, t("Frame spacing m"), &mut g.timber_spacing, 1.4..=8.0);
                     }
-                    ui.checkbox(&mut g.mine_rails, t("Mine rails"));
-                    ui.checkbox(&mut g.lamps, t("Lamps"));
+                    crate::theme::check(ui, &mut g.mine_rails, t("Mine rails"));
+                    crate::theme::check(ui, &mut g.lamps, t("Lamps"));
                     row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
                 });
             }
-            ui.checkbox(&mut g.underground_trigger, t("Underground lighting trigger"))
+            crate::theme::check(ui, &mut g.underground_trigger, t("Underground lighting trigger"))
                 .on_hover_text(t("Writes underground darkness and transition zones to cfgundergroundtriggers.json in the mission."));
         }
         GeneratorKind::Cableway(g) => {
@@ -1816,9 +1833,9 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 });
             });
             number(ui, t("Tower spacing m"), &mut g.tower_spacing, 12.0..=90.0);
-            ui.checkbox(&mut g.place_ropes, t("Span ropes"));
+            crate::theme::check(ui, &mut g.place_ropes, t("Span ropes"));
             if g.style == CablewayStyle::Cableway {
-                ui.checkbox(&mut g.place_carts, t("Hanging carts"));
+                crate::theme::check(ui, &mut g.place_carts, t("Hanging carts"));
                 if g.place_carts {
                     number(ui, t("Cart spacing m"), &mut g.cart_spacing, 10.0..=80.0);
                 }
@@ -1862,7 +1879,7 @@ fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGe
     });
     number(ui, t("Width of the water m"), &mut g.width, 0.5..=120.0);
     number(ui, t("Uneven width"), &mut g.width_change, 0.0..=1.0);
-    ui.checkbox(&mut g.modify_terrain, t("Modify the terrain"));
+    crate::theme::check(ui, &mut g.modify_terrain, t("Modify the terrain"));
     ui.add_enabled_ui(g.modify_terrain, |ui| {
         number(ui, t("Depth of the water m"), &mut g.depth, 0.1..=10.0);
         let min_sink = -(g.depth.max(0.0) * 0.5);
@@ -1872,11 +1889,11 @@ fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGe
         number(ui, t("Blend"), &mut g.falloff, 1.0..=80.0);
     });
     number(ui, t("Water height m"), &mut g.water_offset, -5.0..=5.0);
-    if drawn { ui.checkbox(&mut g.reverse_flow, t("Current runs the other way")); }
+    if drawn { crate::theme::check(ui, &mut g.reverse_flow, t("Current runs the other way")); }
     row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
     group(ui, &format!("{salt}_cross"), t("Where it crosses a road"), false, |ui| {
         let c = &mut g.cross;
-        ui.add_enabled_ui(g.modify_terrain, |ui| ui.checkbox(&mut c.on, t("Bridges and fords on generated roads")));
+        ui.add_enabled_ui(g.modify_terrain, |ui| crate::theme::check(ui, &mut c.on, t("Bridges and fords on generated roads")));
         ui.add_enabled_ui(c.on && g.modify_terrain, |ui| {
             number(ui, t("Bridge where the water is wider than m"), &mut c.bridge_from, 0.0..=100.0);
             let kinds: Vec<(&str, &str)> = dz_core::road_net::bridge::KINDS.iter().map(|k| (k.id, k.name)).collect();
@@ -1892,7 +1909,7 @@ fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGe
     });
     group(ui, &format!("{salt}_levees"), t("Levees"), false, |ui| {
         let l = &mut g.levees;
-        ui.add_enabled_ui(g.modify_terrain, |ui| ui.checkbox(&mut l.on, t("Earth banks along the river")));
+        ui.add_enabled_ui(g.modify_terrain, |ui| crate::theme::check(ui, &mut l.on, t("Earth banks along the river")));
         ui.add_enabled_ui(l.on && g.modify_terrain, |ui| {
             row(ui, &t("On"), |ui| {
                 egui::ComboBox::from_id_salt((salt, "levee_side")).selected_text(t(l.side.name())).show_ui(ui, |ui| {
@@ -1923,7 +1940,7 @@ fn find_fields(ui: &mut egui::Ui, f: &mut dz_core::rivers::CourseFind) {
 fn pond_shore_ui(ui: &mut egui::Ui, salt: &str, s: &mut dz_core::pond_shore::PondShore, cx: &KindContext, paint: bool) {
     group(ui, &format!("{salt}_ground"), t("Bed and shore"), false, |ui| {
         ui.add_enabled_ui(paint, |ui| {
-            ui.checkbox(&mut s.paint, t("Paint the bed and the shore")).on_hover_text(t("Paints a surface under the water and a strip of another round it into the mask."));
+            crate::theme::check(ui, &mut s.paint, t("Paint the bed and the shore")).on_hover_text(t("Paints a surface under the water and a strip of another round it into the mask."));
             ui.add_enabled_ui(s.paint, |ui| {
                 layer_pick(ui, &format!("{salt}_bed"), t("Bed under the water"), &mut s.bed, &cx.layers, &cx.layer_pics);
                 layer_pick(ui, &format!("{salt}_shore"), t("Shore"), &mut s.shore, &cx.layers, &cx.layer_pics);
@@ -2168,8 +2185,8 @@ fn whole_route_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     crate::theme::details_head(ui, crate::icons::ROAD_HORIZON, crate::theme::pal().kind_road, &r.name, &format!("{}  ·  {}", r.family, tf("{0} models", &[&r.objects.len().to_string()])));
     let (mut edit, mut delete) = (false, false);
     ui.horizontal_wrapped(|ui| {
-        edit = ui.button(t("Edit route")).clicked();
-        delete = ui.button(t("Delete route")).clicked();
+        edit = crate::theme::button(ui, t("Edit route")).clicked();
+        delete = crate::theme::button(ui, t("Delete route")).clicked();
     });
     if edit {
         app.mode = Mode::Lines;
@@ -2184,13 +2201,25 @@ fn whole_route_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     }
 }
 
+/// Whether [`details`] would show settings that can be searched, or `None` when it would show
+/// nothing. A whole road, a prefab and what comes with the program have none.
+pub fn searchable(app: &App) -> Option<bool> {
+    if matches!(app.whole, Some(SelectedWhole::NetRoad(_) | SelectedWhole::Route(_))) { return Some(false); }
+    if app.selected_generator.is_some() { return Some(true); }
+    if app.edit_prefab.is_some() { return Some(false); }
+    if let Some(name) = &app.edit_forest { return Some(app.library.forest_presets.iter().any(|p| p.name == *name)); }
+    if app.edit_biome.is_some() { return Some(true); }
+    if let Some(id) = app.edit_object { return Some(app.library.objects.iter().any(|p| p.id == id)); }
+    app.edit_generator.map(|id| app.library.generators.iter().any(|g| g.id == id))
+}
+
 pub fn details(app: &mut App, ui: &mut egui::Ui) -> bool {
     if let Some(SelectedWhole::NetRoad(id)) = app.whole {
         crate::road_net_ui::whole_details(app, ui, id);
         return true;
     }
     if let Some(SelectedWhole::Route(id)) = app.whole {
-        whole_route_details(app, ui, id);
+        details_search::keep(ui, |ui| whole_route_details(app, ui, id));
         return true;
     }
     if let Some(id) = app.selected_generator {
@@ -2238,12 +2267,12 @@ fn prefab_details(app: &mut App, ui: &mut egui::Ui, id: u64) -> bool {
         });
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            if ui.button(t("Place")).on_hover_text(t("Click on the map to place it; it can also be dragged onto the map.")).clicked() {
+            if crate::theme::button(ui, t("Place")).on_hover_text(t("Click on the map to place it; it can also be dragged onto the map.")).clicked() {
                 app.place.prefab = Some(id);
                 app.place.preset = None;
                 app.mode = crate::app::Mode::Place;
             }
-            if ui.button(t("Duplicate")).clicked() {
+            if crate::theme::button(ui, t("Duplicate")).clicked() {
                 let mut copy = p.clone();
                 copy.id = new_id();
                 copy.folder.clear();
@@ -2287,7 +2316,7 @@ fn prefab_details(app: &mut App, ui: &mut egui::Ui, id: u64) -> bool {
     });
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
-        if ui.button(t("Place")).on_hover_text(t("Click on the map to place it; it can also be dragged onto the map.")).clicked() {
+        if crate::theme::button(ui, t("Place")).on_hover_text(t("Click on the map to place it; it can also be dragged onto the map.")).clicked() {
             app.place.prefab = Some(id);
             app.place.preset = None;
             app.mode = crate::app::Mode::Place;
@@ -2301,7 +2330,7 @@ fn prefab_details(app: &mut App, ui: &mut egui::Ui, id: u64) -> bool {
                 app.lib_dirty = true;
             }
         }
-        if ui.button(t("Delete")).clicked() {
+        if crate::theme::button(ui, t("Delete")).clicked() {
             app.library.prefabs.remove(at);
             app.edit_prefab = None;
             if app.place.prefab == Some(id) { app.place.prefab = None; }
@@ -2395,7 +2424,7 @@ pub(crate) fn remove_forest_preset(app: &mut App, name: &str) {
 
 /// The button that takes a forest preset to the brush of the Place tool.
 fn paint_forest_button(ui: &mut egui::Ui) -> bool {
-    ui.button(t("Paint with the brush")).on_hover_text(t("The brush of the Forest tab plants the trees of this preset where you paint.")).clicked()
+    crate::theme::button(ui, t("Paint with the brush")).on_hover_text(t("The brush of the Forest tab plants the trees of this preset where you paint.")).clicked()
 }
 
 fn forest_preset_details(app: &mut App, ui: &mut egui::Ui, name: &str) {
@@ -2409,8 +2438,8 @@ fn forest_preset_details(app: &mut App, ui: &mut egui::Ui, name: &str) {
         for (m, k) in current.weights.iter().take(30) { ui.label(format!("{k:.2}  {m}")); }
         ui.horizontal_wrapped(|ui| {
             if paint_forest_button(ui) { use_forest(app, name); app.mode = crate::app::Mode::Forest; }
-            if ui.button(t("Duplicate")).clicked() { duplicate_forest_preset(app, name); }
-            if ui.button(t("Add to the project")).clicked() { add_forest(app, name, None); }
+            if crate::theme::button(ui, t("Duplicate")).clicked() { duplicate_forest_preset(app, name); }
+            if crate::theme::button(ui, t("Add to the project")).clicked() { add_forest(app, name, None); }
         });
         return;
     };
@@ -2445,19 +2474,19 @@ fn forest_preset_details(app: &mut App, ui: &mut egui::Ui, name: &str) {
     dropped.extend(crate::theme::add_models_box(ui));
     for m in dropped { let s = stem(&m); if !p.weights.iter().any(|w| w.0 == s) { p.weights.push((s, 1.0)); } }
     if let Some(i) = remove { p.weights.remove(i); }
-    if ui.button(format!("+ {}", t("Add selected model"))).clicked() {
+    if crate::theme::button(ui, format!("+ {}", t("Add selected model"))).clicked() {
         if let Some(m) = &model { let s = stem(m); if !p.weights.iter().any(|w| w.0 == s) { p.weights.push((s, 1.0)); } }
     }
     let changed = *p != before;
     let renamed = (p.name != before.name).then(|| p.name.clone());
     if changed { app.lib_dirty = true; }
     if let Some(n) = renamed { app.edit_forest = Some(n); }
-    ui.horizontal_wrapped(|ui| {
+    details_search::keep(ui, |ui| ui.horizontal_wrapped(|ui| {
         if paint_forest_button(ui) { let n = app.library.forest_presets[index].name.clone(); use_forest(app, &n); app.mode = crate::app::Mode::Forest; }
-        if ui.button(t("Duplicate")).clicked() { let n = app.library.forest_presets[index].name.clone(); duplicate_forest_preset(app, &n); }
-        if ui.button(t("Add to the project")).clicked() { let n = app.library.forest_presets[index].name.clone(); add_forest(app, &n, None); }
-        if ui.button(t("Delete")).clicked() { let n = app.library.forest_presets[index].name.clone(); remove_forest_preset(app, &n); }
-    });
+        if crate::theme::button(ui, t("Duplicate")).clicked() { let n = app.library.forest_presets[index].name.clone(); duplicate_forest_preset(app, &n); }
+        if crate::theme::button(ui, t("Add to the project")).clicked() { let n = app.library.forest_presets[index].name.clone(); add_forest(app, &n, None); }
+        if crate::theme::button(ui, t("Delete")).clicked() { let n = app.library.forest_presets[index].name.clone(); remove_forest_preset(app, &n); }
+    }));
 }
 
 fn object_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
@@ -2472,10 +2501,10 @@ fn object_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
             let short = m.rsplit('\\').next().unwrap_or(m);
             ui.label(format!("{w:.2}  ({:.0}%)  {short}", *w / total * 100.0)).on_hover_text(m.as_str());
         }
-        if ui.button(t("Duplicate")).clicked() { duplicate_object_preset(app, id); }
+        if crate::theme::button(ui, t("Duplicate")).clicked() { duplicate_object_preset(app, id); }
         return;
     }
-    if ui.button(t("Duplicate")).clicked() { duplicate_object_preset(app, id); return; }
+    if details_search::keep(ui, |ui| ui.button(t("Duplicate"))).clicked() { duplicate_object_preset(app, id); return; }
     let selected = app.place.model.clone();
     let Some(p) = app.library.objects.iter_mut().find(|p| p.id == id) else { app.edit_object = None; return };
     let before = p.clone();
@@ -2500,14 +2529,14 @@ fn object_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     dropped.extend(crate::theme::add_models_box(ui));
     for m in dropped { if !p.items.iter().any(|i| i.0 == *m) { p.items.push(((*m).clone(), 1.0)); } }
     if let Some(i) = remove { p.items.remove(i); }
-    if ui.button(format!("+ {}", t("Add selected model"))).clicked() {
+    if crate::theme::button(ui, format!("+ {}", t("Add selected model"))).clicked() {
         if let Some(m) = selected { if !p.items.iter().any(|i| i.0 == m) { p.items.push((m, 1.0)); } }
     }
     number(ui, t("Min scale"), &mut p.scale_min, 0.1..=4.0);
     number(ui, t("Max scale"), &mut p.scale_max, 0.1..=4.0);
     if p.scale_max < p.scale_min { p.scale_max = p.scale_min; }
-    ui.checkbox(&mut p.random_yaw, t("Random rotation"));
-    ui.checkbox(&mut p.align, t("Align to slope"));
+    crate::theme::check(ui, &mut p.random_yaw, t("Random rotation"));
+    crate::theme::check(ui, &mut p.align, t("Align to slope"));
     if *p != before { app.lib_dirty = true; }
 }
 
@@ -2516,7 +2545,7 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
         let name = app.built_in.iter().find(|g| g.id == id).map(|g| t(&g.name)).unwrap_or_default();
         ui.strong(name);
         ui.weak(t("A built-in generator. Duplicate it to make your own version, or drop it on the map."));
-        if ui.button(t("Add to the project")).clicked() { add_instance(app, id, None); }
+        if crate::theme::button(ui, t("Add to the project")).clicked() { add_instance(app, id, None); }
         return;
     }
     let user = app.library.generators.iter().find(|g| g.id == id).and_then(|g| if let GeneratorKind::Forest(f) = &g.kind { Some(f.user_presets.clone()) } else { None }).unwrap_or_default();
@@ -2524,8 +2553,10 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     cx.biomes = app.library.generators.iter().find(|g| g.id == id).and_then(|g| biomes_ui::panel_context(app, &g.kind, None));
     cx.landform = app.library.generators.iter().find(|g| g.id == id).and_then(|g| landform_ui::panel_context(app, &g.kind, None));
     let Some(g) = app.library.generators.iter_mut().find(|g| g.id == id) else { app.edit_generator = None; return };
-    row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut g.name).desired_width((ui.available_width() - 6.0).max(40.0))); });
-    ui.weak(t(g.kind.type_name()));
+    details_search::keep(ui, |ui| {
+        row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut g.name).desired_width((ui.available_width() - 6.0).max(40.0))); });
+        ui.weak(t(g.kind.type_name()));
+    });
     let sample = kind_ui(ui, &mut g.kind, &cx);
     keep_forest_presets(&mut app.library, &mut app.lib_dirty, cx.loaded.take());
     if let Some(bi) = cx.picked_biome.take() {
@@ -2536,7 +2567,7 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     if sample { app.sampling = Some(id); }
     let released = !ui.ctx().input(|i| i.pointer.any_down());
     app.lib_dirty |= released;
-    if ui.button(t("Add to the project")).clicked() { add_instance(app, id, None); }
+    if details_search::keep(ui, |ui| ui.button(t("Add to the project"))).clicked() { add_instance(app, id, None); }
 }
 
 pub(crate) fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
@@ -2557,14 +2588,17 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let selected_route = crate::road_net_ui::selected_road(app);
     let doc = app.doc.as_mut().unwrap();
     let g = &mut doc.world.generators[index];
+    let mut generate = false;
+    // The name, the main action and the buttons at the bottom stay in sight during a search.
+    details_search::keep(ui, |ui| {
     row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut g.name).desired_width((ui.available_width() - 6.0).max(40.0))); });
     let mut made = format!("{} · {}", t(g.kind.type_name()), tf("{0} objects", &[&g.objects.len().to_string()]));
     if !g.removed.is_empty() { made = format!("{made} · {}", tf("{0} objects removed", &[&g.removed.len().to_string()])); }
     ui.weak(made);
-    let mut generate = false;
     // The main action first, where it is found without scrolling.
     if ui.add(egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::PLAY, &t("Generate"))).color(crate::theme::pal().on_accent)).fill(crate::theme::pal().accent)).on_hover_text(t("Replaces what this generator made before.")).clicked() { generate = true; }
     if app.gen_queue.contains(&id) { ui.weak(crate::icons::with(crate::icons::CLOCK, &t("Waits for its turn"))); }
+    });
     match g.kind.target_kind() {
         TargetKind::Point => {
             if let GenTarget::Point(p) = &mut g.target {
@@ -2590,10 +2624,10 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
                     }
                 });
             });
-            if matches!(kind, TargetKind::Line | TargetKind::Any) && ui.add_enabled(selected_route.is_some(), egui::Button::new(t("Use selected route"))).clicked() {
+            if matches!(kind, TargetKind::Line | TargetKind::Any) && ui.add_enabled_ui(selected_route.is_some(), |ui| crate::theme::button(ui, t("Use selected route"))).inner.clicked() {
                 if let Some(id) = selected_route { g.target = GenTarget::Route(id); }
             }
-            if ui.add_enabled(selected_shape.is_some(), egui::Button::new(t("Use selected shape"))).clicked() {
+            if ui.add_enabled_ui(selected_shape.is_some(), |ui| crate::theme::button(ui, t("Use selected shape"))).inner.clicked() {
                 if let Some((layer, index)) = selected_shape { g.target = GenTarget::Shape { layer, index }; }
             }
         }
@@ -2646,20 +2680,22 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
         app.status = t("Click on the fence where the opening goes. Esc cancels.");
     }
     if app.pick_opening.is_some_and(|p| p.0 == id) {
-        ui.colored_label(crate::theme::pal().accent, t("Click on the fence where the opening goes. Esc cancels."));
+        details_search::keep(ui, |ui| ui.colored_label(crate::theme::pal().accent, t("Click on the fence where the opening goes. Esc cancels.")));
     }
     keep_forest_presets(&mut app.library, &mut app.lib_dirty, cx.loaded.take());
     if let Some(d) = &mut app.doc { d.history.revision += ui.ctx().input(|i| u64::from(i.pointer.any_released())); }
-    ui.separator();
-    ui.horizontal_wrapped(|ui| instance_buttons(app, ui, id));
+    details_search::keep(ui, |ui| {
+        ui.separator();
+        ui.horizontal_wrapped(|ui| instance_buttons(app, ui, id));
+    });
     if generate { run_generator(app, id); }
 }
 
 fn instance_buttons(app: &mut App, ui: &mut egui::Ui, id: u64) {
-    if ui.button(t("Select objects")).clicked() { select_objects(app, id); }
-    if ui.button(t("Save as preset")).clicked() { save_as_preset(app, id); }
-    if ui.button(t("Duplicate")).clicked() { duplicate_instance(app, id); }
-    if ui.button(egui::RichText::new(crate::icons::with(crate::icons::TRASH, &t("Delete generator..."))).color(crate::theme::pal().danger)).on_hover_text(t("Removes the generator and what it made; asks what of it to keep.")).clicked() { crate::deleting::request(app, crate::deleting::Target::Generator(id)); }
+    if crate::theme::button(ui, t("Select objects")).clicked() { select_objects(app, id); }
+    if crate::theme::button(ui, t("Save as preset")).clicked() { save_as_preset(app, id); }
+    if crate::theme::button(ui, t("Duplicate")).clicked() { duplicate_instance(app, id); }
+    if crate::theme::button(ui, egui::RichText::new(crate::icons::with(crate::icons::TRASH, &t("Delete generator..."))).color(crate::theme::pal().danger)).on_hover_text(t("Removes the generator and what it made; asks what of it to keep.")).clicked() { crate::deleting::request(app, crate::deleting::Target::Generator(id)); }
 }
 
 /// Rows of the generators in the outliner.

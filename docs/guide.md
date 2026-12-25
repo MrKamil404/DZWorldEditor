@@ -51,6 +51,9 @@ A notice closes by itself once what it tells about is there, also when you mount
   The arrow beside an object layer lists its objects: click one to select it, double-click to move
   the camera to it, and right-click for the rest (hide it on the server, move it to another layer,
   delete it).
+  The search at the top of the Details leaves only the settings and groups whose names hold the
+  words you type, also those in folded groups. The name, **Generate** and the buttons at the bottom
+  stay. The search keeps its words when you select something else; the cross clears it.
 * **Content Browser**, **Output Log** and **Build** under the view. The Content Browser holds the
   models of the work drive, the generators, presets and prefabs. Its search takes words in any order
   and everyday words in any language of the editor (`tree`, `sosna`), and looks through the whole
@@ -152,7 +155,9 @@ switches and direct **Edit in Map config...** links:
 
 **Show** and the View menu turn parts of the map on and off: grass (G), objects (H), shapes
 (Shift+H), water, outside terrain, the land grid and texture tiles. **Road terrain markers** hides
-the circles at the terrain modifiers of roads; Shift+H hides them too, with the shapes and road lines.
+the circles at the terrain modifiers of roads, and **Terrain modifier markers** those of all the
+others: under objects, of generators and stamps. Shift+H hides both too, with the shapes and road
+lines. A hidden circle cannot be clicked, so it does not get in the way of the object under it.
 **3D view distance** under Shapes (also in the Shapes tool) sets how far from the camera the 3D view
 draws shapes, road lines and the circles of terrain modifiers. Selected ones always show, and at the
 largest value everything is drawn.

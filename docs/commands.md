@@ -83,7 +83,7 @@ in **Edit > Keyboard shortcuts** (Shift+F1), and the list shows your own keys.
 | Camera below the terrain | B | Lets the camera go under the ground. |
 | Show grass | G | Shows or hides the grass. |
 | Show objects | H | Shows or hides all objects. |
-| Show shapes, road lines and road markers | Shift+H | Shows or hides lines and markers. |
+| Show shapes, road lines and terrain markers | Shift+H | Shows or hides shapes, road lines and the circles of terrain modifiers. |
 | Search the Content Browser | Ctrl+F | Puts the keyboard in the search field of the Content Browser. |
 | Show key help | F2 | Shows the keys of the current tool in the view. |
 

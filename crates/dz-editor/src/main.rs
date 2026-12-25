@@ -11,6 +11,7 @@ mod commands;
 mod crash;
 mod crossroads;
 mod deleting;
+mod details_search;
 mod drawing;
 mod exporting;
 mod forest_tool;

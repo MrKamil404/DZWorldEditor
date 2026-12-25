@@ -457,7 +457,7 @@ pub fn selection_section(app: &mut App, ui: &mut egui::Ui) {
         patch_ui(ui, &mut app.mask_details.tool, "details_shape");
         ui.add_space(4.0);
         let w = ui.available_width();
-        if ui.add(egui::Button::new(crate::icons::with(crate::icons::STAMP, &t("Paint under objects"))).min_size(egui::vec2(w, 24.0))).clicked() {
+        if crate::details_search::widget(ui, crate::icons::with(crate::icons::STAMP, &t("Paint under objects")), |ui, name| ui.add(egui::Button::new(name).min_size(egui::vec2(w, 24.0)))).clicked() {
             stamp_under_selection(app);
         }
     });
