@@ -44,11 +44,13 @@
 - **Redo brings the points back.** While you draw, Redo returns the points (or road pieces) taken back with Undo or Backspace, one by one, and leaves the map alone. Placing a new point ends that. Once the shape or road is finished, Undo takes it back as a whole, as before.
 - **Cancel really stops a generator.** Many generators ran on to their end after **Cancel**, or left half of their work on the map (erosion). Now a cancelled generator changes nothing on the map, and the next one can start at once. Those that write models to the work drive (water, snow, underground, Biomes) first come to a safe end; the status bar shows **Stopping** meanwhile.
 - **Undo of Surface painting takes back only the painting.** One Undo after this generator also took back the change made just before it, whatever that was.
+- **Wires of power lines meet the insulators.** Where the **Power line** generator makes a wire shorter or longer to fit between two poles, its ends no longer hang above or below the insulators. Run the generator again to get this on lines already on your map.
 - **Snow under a roof window lies on the floor.** With **Snow on buildings**, the snow that fell through an open window in a roof (as in `Shed_Closed`) hung over the floor as a flat sheet. Now it comes down to the floor at its edges. Run the generator again to get the new snow.
 
 ### Good to know
 
 - Projects saved in 0.9.4 still open in 0.9.3. The new settings are left out there: rivers and lakes you switched off come back when you run Biomes again, and the land is no longer shaped by biome when you run Realistic terrain again.
+- 0.9.3 opens a project with a hamlet, village, town or city without that generator. Its buildings and streets stay, but if you save the project there, the generator is gone in 0.9.4 too.
 
 ## 0.9.3
 
