@@ -245,8 +245,12 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   * With **Build along roads that are already there**, a road through the place becomes its main
     street. With **Join a road nearby**, the main street is led on to the nearest road outside.
 * **Middle, round it, edge**: houses stand closer to each other and to the road in the middle.
-  Each of the three parts has its own distances, share of empty plots and terraced houses. Where
-  rows of terraced houses come to the corner of two streets, a corner house joins them. It needs
+  Each of the three parts has its own distances, share of empty plots and terraced houses.
+* **Terraced houses** is the share of blocks that have them. No two blocks are alike: the houses
+  take the whole block, about half of it, one side of a street, two sides or only a corner, and
+  houses with gardens stand on the rest. **Whole blocks of them** says how many blocks they close
+  on all sides; set it to 0 for short rows like those on Chernarus, or higher for an old town.
+  Where a row goes round the corner of two streets, a corner house joins its two sides. It needs
   streets that meet about square and room on the corner; shops and offices keep away from it.
   The houses between two corners are chosen so that their widths fill the street, wall to wall.
   Where no choice fits, or a row gets long, a way into the yards stays open, wide enough for a

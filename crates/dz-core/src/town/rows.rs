@@ -130,37 +130,18 @@ impl Builder<'_> {
         }
         order.sort_by_key(|o| (o.0, o.1));
         for (zone, street, side) in order {
-            if !(0..3).any(|z| self.g.zones[z].terraces > 0.0 && self.lists.contains_key(&(TownRole::Terrace, z, self.road_kind(street)))) {
+            if !self.has_part(street, side) {
                 continue;
             }
             let set = self.g.zones[zone].setback;
             let (near, far) = (set[0].min(set[1]), set[0].max(set[1]));
             let setback = rng.gen_range(near..=far);
             // Beside a corner house the row keeps to its line.
-            let line = |b: &Self| if b.walls.iter().any(|w| w.street == street && w.side == side) { (near + far) * 0.5 } else { setback };
-            let mut runs = self.free_runs(street, side, line(self));
-            // A row that would reach a corner gets the corner house first.
-            let ends: Vec<f32> = runs.iter().flat_map(|r| (0..2).filter(|k| r.ends[*k] == End::Open).map(|k| r.t[k])).collect();
-            let mut more = false;
-            for t in ends {
-                if rng.gen::<f32>() < self.terraces_at(street, side, t) {
-                    more |= self.corner_by(street, side, t, rng);
-                }
-            }
-            if more {
-                runs = self.free_runs(street, side, line(self));
-            }
-            let setback = line(self);
-            for run in runs {
+            let setback = if self.walls.iter().any(|w| w.street == street && w.side == side) { (near + far) * 0.5 } else { setback };
+            for run in self.free_runs(street, side, setback) {
                 self.fill_run(street, side, setback, &run, rng);
             }
         }
-    }
-
-    /// The share of terraced houses at a place on a street.
-    fn terraces_at(&self, street: usize, side: f32, t: f32) -> f32 {
-        let zone = self.zone_at(self.at(street, side, t, self.net.streets[street].half + 8.0).0);
-        if self.lists.contains_key(&(TownRole::Terrace, zone, self.road_kind(street))) { self.g.zones[zone].terraces.clamp(0.0, 1.0) } else { 0.0 }
     }
 
     /// A point on the line of the fronts. It follows the street without its small corners.
@@ -195,7 +176,7 @@ impl Builder<'_> {
 
     /// What is in the way of a house at a place on a street, if anything is.
     fn in_way(&self, street: usize, side: f32, t: f32, setback: f32) -> Option<End> {
-        if self.terraces_at(street, side, t) <= 0.0 {
+        if self.part_at(street, side, t).is_none() {
             return Some(End::Open);
         }
         // No row runs round a sharp bend, or where a pavement ends.
@@ -316,12 +297,9 @@ impl Builder<'_> {
         let line = self.front_line(street, side, setback, run, 0.0);
         let wall = |e: End| matches!(e, End::Wall(_));
         let (mut s, end) = (self.margin(street, side, setback, run, 0), length(&line) - self.margin(street, side, setback, run, 1));
-        let share = |b: &Self, s: f32| b.terraces_at(street, side, run.t[0] + s);
+        let Some((share, most)) = self.part_at(street, side, (run.t[0] + run.t[1]) * 0.5).map(|p| (p.share, p.most)) else { return };
         let mut joined = wall(run.ends[0]);
-        // A row that reaches a corner without its house would look cut off.
-        let bare = [0, 1].map(|k| run.ends[k] == End::Open && self.corner_waits(street, side, run.t[k]));
-        let end = if bare[1] { end - rng.gen_range(16.0..26.0) } else { end };
-        let mut built = joined || !bare[0] && rng.gen::<f32>() < share(self, s);
+        let mut built = joined || rng.gen::<f32>() < share;
         while end - s > 7.0 {
             if !built {
                 let empty = rng.gen_range(18.0..40.0);
@@ -332,12 +310,11 @@ impl Builder<'_> {
                     return;
                 }
                 s += empty;
-                built = rng.gen::<f32>() < share(self, s);
+                built = rng.gen::<f32>() < share;
                 joined = false;
                 continue;
             }
-            let most = if joined { 3 + (5.0 * share(self, s)) as usize } else { 8 };
-            let want = USUAL * rng.gen_range(3..=most.max(3)) as f32;
+            let want = USUAL * rng.gen_range(2..=most.max(2)) as f32;
             let rest = if wall(run.ends[1]) { WAY[1] + USUAL } else { WAY[1] + USUAL * 2.0 };
             let last = s + want + rest > end;
             // What is too little for another row is closed.
@@ -348,7 +325,7 @@ impl Builder<'_> {
             }
             s = ended + rng.gen_range(WAY[0]..WAY[1]);
             joined = false;
-            built = rng.gen::<f32>() < share(self, s);
+            built = rng.gen::<f32>() < share;
         }
     }
 

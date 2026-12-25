@@ -194,6 +194,9 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         ui.weak(t("Tables at pubs, pallets and containers behind shops, fire engines at fire stations, concrete blocks at the police and so on."));
     });
     group(ui, "town_zones", t("How densely houses stand"), false, |ui| {
+        if g.zones.iter().any(|z| z.terraces > 0.0) {
+            ui.weak(t("Terraced houses: the share of blocks that have them. They take a whole block, or else half of it, one side or a corner."));
+        }
         for (name, z) in zone_names().into_iter().zip(&mut g.zones) {
             ui.push_id(&name, |ui| {
                 ui.strong(&name);
@@ -202,6 +205,9 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
                 range_row(ui, t("Between houses m"), c, d, 0.5..=150.0, 0.2);
                 share(ui, t("Empty plots"), &mut z.empty);
                 share(ui, t("Terraced houses"), &mut z.terraces);
+                if z.terraces > 0.0 {
+                    share(ui, t("Whole blocks of them"), &mut z.closed);
+                }
                 share(ui, t("Blocks of flats"), &mut z.flats);
             });
         }

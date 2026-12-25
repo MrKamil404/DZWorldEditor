@@ -26,6 +26,7 @@ use crate::Job;
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
+mod blocks;
 mod corners;
 pub mod data;
 mod estates;
@@ -339,14 +340,17 @@ pub struct TownZone {
     pub gap: [f32; 2],
     /// Share of plots left empty.
     pub empty: f32,
-    /// Share of the street fronts taken by terraced houses and by blocks of flats.
+    /// Share of the blocks that have terraced houses, and of those the share they take whole.
+    /// They stand on a half, on one side or on a corner of the others.
     pub terraces: f32,
+    pub closed: f32,
+    /// Share of the street fronts taken by blocks of flats.
     pub flats: f32,
 }
 
 impl Default for TownZone {
     fn default() -> Self {
-        Self { setback: [2.0, 8.0], gap: [6.0, 36.0], empty: 0.08, terraces: 0.0, flats: 0.0 }
+        Self { setback: [2.0, 8.0], gap: [6.0, 36.0], empty: 0.08, terraces: 0.0, closed: 0.2, flats: 0.0 }
     }
 }
 
@@ -688,7 +692,7 @@ impl Default for TownGen {
 impl TownGen {
     /// The settings of a place like those of the game's map `region`.
     pub fn preset(region: TownRegion, size: TownSize) -> Self {
-        let zone = |setback: [f32; 2], gap: [f32; 2], empty: f32, terraces: f32, flats: f32| TownZone { setback, gap, empty, terraces, flats };
+        let zone = |setback: [f32; 2], gap: [f32; 2], empty: f32, terraces: f32, flats: f32| TownZone { setback, gap, empty, terraces, flats, ..Default::default() };
         let roads = data::roads(region, size);
         let mut g = Self {
             seed: 1,
@@ -727,7 +731,7 @@ impl TownGen {
             TownSize::SmallTown => {
                 g.radius = 330.0;
                 g.streets = TownStreets { block: 95.0, length: 260.0, curves: 0.35, branches: 0.85, lanes: 0.3, dead_ends: 0.4, square: 34.0, ..g.streets };
-                g.zones = [zone([1.0, 4.0], [2.0, 12.0], 0.03, 0.45, 0.0), zone([2.0, 7.0], [5.0, 26.0], 0.06, 0.0, 0.0), zone([3.0, 10.0], [8.0, 38.0], 0.12, 0.0, 0.0)];
+                g.zones = [zone([1.0, 4.0], [2.0, 12.0], 0.03, 0.6, 0.0), zone([2.0, 7.0], [5.0, 26.0], 0.06, 0.0, 0.0), zone([3.0, 10.0], [8.0, 38.0], 0.12, 0.0, 0.0)];
                 g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, garages: 2, petrol_stations: 1, farms: 1, ..Default::default() };
                 g.estates = TownEstates { count: 1, blocks: [2, 4], ..g.estates };
                 g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true, true, false], bus_stops: 2, pumps: 2, tree_spacing: 16.0, benches: 0.6, ..g.street_side };
@@ -736,10 +740,11 @@ impl TownGen {
                 g.radius = 480.0;
                 g.car_parks = TownCarParks { share: 0.85, bays: [4, 18], ..g.car_parks };
                 g.streets = TownStreets { layout: TownLayout::Grid, block: 105.0, length: 700.0, curves: 0.15, branches: 0.95, lanes: 0.1, dead_ends: 0.2, square: 48.0, ..g.streets };
-                g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.02, 0.85, 0.0), zone([2.0, 7.0], [4.0, 22.0], 0.05, 0.25, 0.0), zone([3.0, 9.0], [6.0, 32.0], 0.1, 0.0, 0.0)];
+                g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.02, 0.95, 0.0), zone([2.0, 7.0], [4.0, 22.0], 0.05, 0.35, 0.0), zone([3.0, 9.0], [6.0, 32.0], 0.1, 0.0, 0.0)];
                 g.services = TownServices { others: 0, shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 2, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0 };
                 g.estates = TownEstates { count: match region { TownRegion::Sakhal => 6, TownRegion::ChernarusSakhal => 5, _ => 4 }, blocks: [4, 9], ..g.estates };
                 g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true; 3], bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, ..g.street_side };
+                g.zones[0].closed = 0.3;
                 (g.middle, g.outer) = (0.38, 0.78);
                 g.turn = 1.0;
             }

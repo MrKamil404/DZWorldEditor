@@ -5,7 +5,8 @@
 //! `roads` (the road types in towns and villages), `beside` (what stands round a model, see
 //! [`beside`]), `yards` (what the things in yards lean on), `services` (what stands round shops,
 //! pubs, stations and the like, and on which side), `parking` (the painted lines of car parks:
-//! how far apart they lie, how long a row is and which wrecks stand between them).
+//! how far apart they lie, how long a row is and which wrecks stand between them), `blocks`
+//! (terraced houses that touch: how many stand in one row and on how many sides of a block).
 use dayz_road_tool::roads::{self, PlacedPart};
 use dz_core::model_info::ModelDb;
 use dz_core::*;
@@ -344,6 +345,59 @@ fn rows(maps: &[Map]) {
 }
 
 /// Fences: how near their nearest home they run, and which kinds stand on the side to the road.
+/// Terraced houses that share their walls: how many there are, how long the row is and how many
+/// directions their fronts look in.
+fn blocks(maps: &[Map], db: &ModelDb) {
+    use footprint::Footprint;
+    for m in maps {
+        let mut houses: Vec<(Footprint, bool)> = Vec::new();
+        for t in m.things.iter().filter(|t| m.models[t.model].contains("houseblock_") && !m.models[t.model].contains("ruin")) {
+            let path = &m.models[t.model];
+            let i = db.visual_box(path).unwrap_or_else(|| { let i = db.get(path); (i.min, i.max) });
+            let (s, c) = t.yaw.to_radians().sin_cos();
+            let (cx, cz) = ((i.0[0] + i.1[0]) * 0.5, (i.0[2] + i.1[2]) * 0.5);
+            houses.push((Footprint::new([t.x + cx * c + cz * s, t.z - cx * s + cz * c], t.yaw, [(i.1[0] - i.0[0]) * 0.5, (i.1[2] - i.0[2]) * 0.5]), path.contains("corner")));
+        }
+        let mut of: Vec<usize> = (0..houses.len()).collect();
+        for a in 0..houses.len() {
+            for b in 0..a {
+                if (houses[a].0.centre[0] - houses[b].0.centre[0]).abs() < 45.0 && houses[a].0.gap(&houses[b].0) < 0.4 {
+                    let (x, y) = (of[a], of[b]);
+                    of.iter_mut().filter(|o| **o == x).for_each(|o| *o = y);
+                }
+            }
+        }
+        let mut rows: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (k, o) in of.iter().enumerate() { rows.entry(*o).or_default().push(k); }
+        println!("== {}: {} houses in {} rows", m.name, houses.len(), rows.len());
+        let mut rows: Vec<(usize, usize, f32, usize, [f32; 2])> = rows.values().map(|r| {
+            let long: f32 = r.iter().map(|k| houses[*k].0.half[0] * 2.0).sum();
+            let mut ways: Vec<(f32, usize)> = Vec::new();
+            for k in r.iter().filter(|k| !houses[**k].1) {
+                let a = houses[*k].0.axes[1];
+                let yaw = a[0].atan2(a[1]).to_degrees();
+                match ways.iter_mut().find(|w| ((w.0 - yaw + 540.0).rem_euclid(360.0) - 180.0).abs() < 40.0) { Some(w) => w.1 += 1, None => ways.push((yaw, 1)) }
+            }
+            (r.len(), r.iter().filter(|k| houses[**k].1).count(), long, ways.len(), houses[r[0]].0.centre)
+        }).collect();
+        // The room between a house and the next one in the same line that it does not touch.
+        let mut gaps = [0usize; 9];
+        for (k, (a, _)) in houses.iter().enumerate() {
+            for way in [1.0f32, -1.0] {
+                let next = houses.iter().enumerate().filter(|(i, _)| *i != k).filter_map(|(_, (b, _))| {
+                    let l = a.local(b.centre);
+                    (l[1].abs() < 6.0 && l[0] * way > 0.0 && l[0].abs() < 80.0).then(|| a.gap(b))
+                }).fold(f32::MAX, f32::min);
+                let at = [0.4, 1.0, 2.0, 3.5, 6.0, 10.0, 20.0, 40.0].iter().position(|g| next < *g).unwrap_or(8);
+                gaps[at] += 1;
+            }
+        }
+        println!("gaps to the next: <0.4 {}, <1 {}, <2 {}, <3.5 {}, <6 {}, <10 {}, <20 {}, <40 {}, none {}", gaps[0], gaps[1], gaps[2], gaps[3], gaps[4], gaps[5], gaps[6], gaps[7], gaps[8]);
+        rows.sort_by_key(|r| std::cmp::Reverse(r.0));
+        for r in &rows { println!("{:>3} houses, {} on corners, {:>4.0} m, {} sides, at {:.0} {:.0}", r.0, r.1, r.2, r.3, r.4[0], r.4[1]); }
+    }
+}
+
 fn fences(maps: &[Map], db: &ModelDb) {
     for m in maps {
         let g = squares(m, is_home);
@@ -775,6 +829,7 @@ fn main() -> anyhow::Result<()> {
         "junctions" => junctions(&maps),
         "facing" => facing(&maps, &db),
         "rows" => rows(&maps),
+        "blocks" => blocks(&maps, &db),
         "fences" => fences(&maps, &db),
         "poles" => poles(&maps),
         "beside" => beside(&maps, &db),

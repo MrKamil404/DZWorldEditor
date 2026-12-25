@@ -11,14 +11,13 @@ use super::{data, plots::Builder, TownRole};
 use crate::footprint::{Footprint, Point};
 use crate::objects::Obj;
 use rand::rngs::StdRng;
-use rand::Rng;
 
 /// The largest cosine of the angle between two streets for a corner house: 12 degrees off.
 const SLANT: f32 = 0.21;
 /// Metres along a street from a corner that a corner house and its first neighbours take.
 const REACH: f32 = 40.0;
 
-/// The corner of a block between two streets.
+/// The corner of a block between two streets, whatever their angle.
 pub(super) struct BlockCorner {
     /// Where their middles cross, and how far along each that is.
     at: Point,
@@ -29,8 +28,10 @@ pub(super) struct BlockCorner {
     dirs: [Point; 2],
     ways: [f32; 2],
     sides: [f32; 2],
-    /// Whether a house was tried here, and whether one stands here.
-    tried: bool,
+    /// Whether the streets meet square enough for a corner house and are long enough for one.
+    square: bool,
+    /// Whether terraced houses go round it, and there is a corner house for it.
+    city: bool,
     built: bool,
 }
 
@@ -38,6 +39,16 @@ impl BlockCorner {
     /// How far a place on a street is from this corner, when it lies on the same block.
     fn from(&self, street: usize, side: f32, t: f32) -> Option<f32> {
         (0..2).filter(|k| self.streets[*k] == street && self.sides[*k] == side).map(|k| (t - self.t[k]) * self.ways[k]).find(|d| *d > -6.0)
+    }
+
+    /// The street, the side of it, the place along it and the way along it, for both streets.
+    pub fn arms(&self) -> [(usize, f32, f32, f32); 2] {
+        [0, 1].map(|k| (self.streets[k], self.sides[k], self.t[k], self.ways[k]))
+    }
+
+    /// The cosine of the angle between the two streets: the larger, the sharper.
+    pub fn sharp(&self) -> f32 {
+        dot(self.dirs[0], self.dirs[1])
     }
 }
 
@@ -56,7 +67,7 @@ fn square_to(d: Point, to: Point) -> Point {
 }
 
 impl Builder<'_> {
-    /// The corners of the blocks: two streets that meet about square, and the block between them.
+    /// The corners of the blocks: two streets that meet, and the block between them.
     pub fn block_corners(&self) -> Vec<BlockCorner> {
         let mut out: Vec<BlockCorner> = Vec::new();
         for i in 0..self.net.streets.len() {
@@ -77,7 +88,9 @@ impl Builder<'_> {
                     for si in [1.0f32, -1.0] {
                         for sk in [1.0f32, -1.0] {
                             let room = |t: f32, s: f32, all: f32| if s > 0.0 { all - t } else { t };
-                            if room(ti, si, self.lengths[i]) < 30.0 || room(tk, sk, theirs) < 30.0 {
+                            let free = room(ti, si, self.lengths[i]).min(room(tk, sk, theirs));
+                            // One street ends at the other.
+                            if free < 8.0 {
                                 continue;
                             }
                             // Along each street away from the crossing, as it runs beside a house.
@@ -87,11 +100,9 @@ impl Builder<'_> {
                                 [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
                             };
                             let (a, b) = (way(mine, ti, si), way(&o.line, tk, sk));
-                            if dot(a, b).abs() > SLANT {
-                                continue;
-                            }
+                            let square = free >= 30.0 && dot(a, b).abs() <= SLANT;
                             let side = |t: f32, line: &[Point], into: Point| { let d = along(line, t).1; if into[0] * d[1] - into[1] * d[0] > 0.0 { 1.0 } else { -1.0 } };
-                            out.push(BlockCorner { at: p, streets: [i, k], t: [ti, (tk - o.before).clamp(0.0, self.lengths[k])], dirs: [a, b], ways: [si, sk], sides: [side(ti, mine, b), side(tk, &o.line, a)], tried: false, built: false });
+                            out.push(BlockCorner { at: p, streets: [i, k], t: [ti, (tk - o.before).clamp(0.0, self.lengths[k])], dirs: [a, b], ways: [si, sk], sides: [side(ti, mine, b), side(tk, &o.line, a)], square, city: false, built: false });
                         }
                     }
                 }
@@ -105,56 +116,36 @@ impl Builder<'_> {
         self.road_kind(c.streets[0]).max(self.road_kind(c.streets[1]))
     }
 
-    /// Whether city houses may stand on a corner by the settings.
+    /// Finds the corners terraced houses go round, once it is drawn where they stand.
+    pub fn mark_corners(&mut self) {
+        let city: Vec<bool> = self.corners.iter().map(|c| self.city_corner(c)).collect();
+        self.corners.iter_mut().zip(city).for_each(|(c, city)| c.city = city);
+    }
+
     fn city_corner(&self, c: &BlockCorner) -> bool {
-        let zone = self.zone_at(c.at);
-        self.g.zones[zone].terraces > 0.0 && self.lists.contains_key(&(TownRole::TerraceCorner, zone, self.corner_kind(c)))
+        c.square
+            && self.lists.contains_key(&(TownRole::TerraceCorner, self.zone_at(c.at), self.corner_kind(c)))
+            && c.arms().iter().all(|(street, side, t, way)| self.part_at(*street, *side, t + way * 18.0).is_some())
     }
 
     /// How little a place on a street suits a building that stands on its own: 1 right on a
     /// corner where a corner house belongs, 0 away from it.
     pub fn on_corner(&self, street: usize, side: f32, t: f32) -> f32 {
-        self.corners.iter().filter(|c| self.city_corner(c)).filter_map(|c| c.from(street, side, t)).map(|d| (1.0 - (d - 20.0).max(0.0) / 20.0).clamp(0.0, 1.0)).fold(0.0, f32::max)
+        self.corners.iter().filter(|c| c.city).filter_map(|c| c.from(street, side, t)).map(|d| (1.0 - (d - 20.0).max(0.0) / 20.0).clamp(0.0, 1.0)).fold(0.0, f32::max)
     }
 
     /// City houses on the corners of blocks. The rows between them come later.
     pub fn place_corners(&mut self, zone: usize, rng: &mut StdRng) {
-        // Two fronts meet here, and a row in either of them asks for the house.
-        let share = (self.g.zones[zone].terraces * 2.0).clamp(0.0, 1.0);
         for c in 0..self.corners.len() {
-            if self.zone_at(self.corners[c].at) == zone && self.city_corner(&self.corners[c]) && rng.gen::<f32>() < share {
+            if self.zone_at(self.corners[c].at) == zone && self.corners[c].city {
                 self.try_corner(c, rng);
             }
         }
     }
 
-    /// The corners near a place on a street that may still get a house.
-    fn waiting(&self, street: usize, side: f32, t: f32) -> Vec<usize> {
-        (0..self.corners.len()).filter(|c| {
-            let c = &self.corners[*c];
-            !c.tried && c.from(street, side, t).is_some_and(|d| d < 25.0) && self.city_corner(c)
-        }).collect()
-    }
-
-    pub fn corner_waits(&self, street: usize, side: f32, t: f32) -> bool {
-        !self.waiting(street, side, t).is_empty()
-    }
-
-    /// Where a row is about to stand on a street, the corner it would run up to gets its house
-    /// first. Says whether one was built.
-    pub fn corner_by(&mut self, street: usize, side: f32, t: f32, rng: &mut StdRng) -> bool {
-        let mut built = false;
-        for c in self.waiting(street, side, t) {
-            self.try_corner(c, rng);
-            built |= self.corners[c].built;
-        }
-        built
-    }
-
     fn try_corner(&mut self, c: usize, rng: &mut StdRng) {
         let zone = self.zone_at(self.corners[c].at);
         let kind = self.corner_kind(&self.corners[c]);
-        self.corners[c].tried = true;
         let mut refused: Vec<usize> = Vec::new();
         for _ in 0..12 {
             let Some(b) = self.pick_for(TownRole::TerraceCorner, zone, kind, rng) else { return };
@@ -254,7 +245,7 @@ impl Builder<'_> {
         let mut out = [0; 2];
         for c in &self.corners {
             let near = |p: &Placed| p.role == TownRole::Terrace && c.from(p.street, p.side, p.t).is_some_and(|d| d < REACH);
-            if c.built || self.city_corner(c) && self.placed.iter().any(near) {
+            if c.built || c.city && self.placed.iter().any(near) {
                 out[0] += 1;
                 out[1] += usize::from(c.built);
             }

@@ -209,6 +209,8 @@ pub(super) struct Builder<'a> {
     lands: HashMap<usize, [f32; 2]>,
     /// The corners of blocks, for corner houses.
     pub corners: Vec<super::corners::BlockCorner>,
+    /// Where terraced houses go, block by block.
+    pub parts: Vec<super::blocks::Part>,
     /// The walls of corner houses that rows are joined to.
     pub walls: Vec<super::rows::Wall>,
     /// The last homes placed, so neighbours differ.
@@ -218,6 +220,9 @@ pub(super) struct Builder<'a> {
     /// What prefabs were read as, by their number among the buildings.
     pub layouts: HashMap<usize, Option<std::rc::Rc<super::prefabs::Layout>>>,
 }
+
+/// Metres between a building that stands on its own and a terraced house.
+const BESIDE: f32 = 3.5;
 
 /// What a building may not be nearer to than so many metres.
 pub(super) struct Room {
@@ -285,7 +290,7 @@ impl<'a> Builder<'a> {
                 }
             }
         }
-        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, kept: Vec::new(), greens: Vec::new(), drives: Vec::new(), plazas: Vec::new(), grounds: Vec::new(), walks: Vec::new(), poles: Vec::new(), lots: Vec::new(), models: HashMap::new(), lists, groups, lands: HashMap::new(), corners: Vec::new(), walls: Vec::new(), recent: Vec::new(), sets: HashMap::new(), layouts: HashMap::new() }
+        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, kept: Vec::new(), greens: Vec::new(), drives: Vec::new(), plazas: Vec::new(), grounds: Vec::new(), walks: Vec::new(), poles: Vec::new(), lots: Vec::new(), models: HashMap::new(), lists, groups, lands: HashMap::new(), corners: Vec::new(), parts: Vec::new(), walls: Vec::new(), recent: Vec::new(), sets: HashMap::new(), layouts: HashMap::new() }
     }
 
     /// A model by its path, or `None` when it is not on the work drive.
@@ -477,6 +482,10 @@ impl<'a> Builder<'a> {
         if !self.fits(&f, &room) {
             return None;
         }
+        // Beside the bare wall of a terraced house there is a way through, no slit.
+        if self.placed.iter().any(|p| matches!(p.role, TownRole::Terrace | TownRole::TerraceCorner) && p.foot.gap(&f) < BESIDE) {
+            return None;
+        }
         if room.behind > 0.5 {
             let (centre, away) = self.at(street, side, mid, near + deep * 2.0 + room.behind * 0.5);
             let ground = Footprint::new(centre, away[0].atan2(away[1]).to_degrees(), [wide, room.behind * 0.5 - 0.1]);
@@ -498,6 +507,8 @@ impl<'a> Builder<'a> {
     pub fn place_buildings(&mut self, rng: &mut StdRng) {
         self.plan_pavements();
         self.corners = self.block_corners();
+        self.plan_blocks(rng);
+        self.mark_corners();
         self.open_square(rng);
         self.place_petrol(rng);
         self.place_estates(rng);
@@ -596,7 +607,7 @@ impl<'a> Builder<'a> {
                         // Churches and kiosks like the square.
                         let square = self.square.filter(|_| matches!(role, TownRole::Church | TownRole::Kiosk | TownRole::Office | TownRole::Shop)).map_or(0.0, |q| ((q.centre[0] - p[0]).hypot(q.centre[1] - p[1]) / self.area.radius).min(0.5));
                         // Corners are for the city houses with two fronts.
-                        let corner = self.on_corner(i, side, t) * 0.3;
+                        let corner = self.on_corner(i, side, t) * 0.3 + if self.part_at(i, side, t).is_some() { 0.1 } else { 0.0 };
                         spots.push(((self.area.out(p) - out).abs() + main + crowd + square + corner + rng.gen_range(0.0..0.15), i, side, t));
                     }
                 }

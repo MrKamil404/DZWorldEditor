@@ -169,7 +169,8 @@ fn city_houses_touch_or_leave_a_way_between_them() {
     for seed in 1..=4 {
         let mut g = settings(TownSize::City);
         g.seed = seed;
-        g.zones.iter_mut().for_each(|z| z.terraces = 1.0);
+        // Whole blocks, and blocks with rows on a part of them.
+        g.zones.iter_mut().for_each(|z| (z.terraces, z.closed) = (1.0, (seed % 2) as f32));
         g.buildings.push(TownBuilding { model: ANGLE.into(), role: TownRole::TerraceCorner, ..Default::default() });
         let (w, town) = make(&land(0.0), &db, &g);
         let houses: Vec<Footprint> = [ROW, ANGLE].iter().flat_map(|m| named(&w, &town, &db, m)).map(|h| h.1).collect();
@@ -188,7 +189,35 @@ fn city_houses_touch_or_leave_a_way_between_them() {
             }
         }
     }
-    assert!(all > 400 && joined * 10 > all * 7, "{joined} shared walls among {all} city houses");
+    assert!(all > 300 && joined * 10 > all * 7, "{joined} shared walls among {all} city houses");
+}
+
+#[test]
+fn terraced_houses_take_whole_blocks_or_a_part_of_them() {
+    let (_d, db) = drive();
+    let count = |closed: f32| {
+        let mut all = Vec::new();
+        for seed in 1..=3 {
+            let mut g = settings(TownSize::City);
+            g.seed = seed;
+            // All of the place, so that there are enough blocks to compare.
+            g.zones.iter_mut().for_each(|z| (z.terraces, z.closed) = (1.0, closed));
+            g.buildings.push(TownBuilding { model: ANGLE.into(), role: TownRole::TerraceCorner, ..Default::default() });
+            let (w, town) = make(&land(0.0), &db, &g);
+            let homes = named(&w, &town, &db, HOUSE);
+            let rows: Vec<Footprint> = [ROW, ANGLE].iter().flat_map(|m| named(&w, &town, &db, m)).map(|h| h.1).collect();
+            // Houses with gardens keep a way to the bare wall of a row.
+            for (_, h) in &homes {
+                assert!(rows.iter().all(|r| r.gap(h) > 3.4), "a house right by a row at {:?}", h.centre);
+            }
+            all.push(rows.len());
+        }
+        all
+    };
+    let (whole, part) = (count(1.0), count(0.0));
+    for (w, p) in whole.iter().zip(&part) {
+        assert!(p * 10 < w * 8 && *p > 12, "{p} city houses on parts of blocks, {w} on whole ones");
+    }
 }
 
 #[test]
@@ -255,7 +284,7 @@ fn fences_of_terraces_stay_behind_the_houses_and_no_fences_cross() {
     for (seed, hills) in [(1, 0.0), (2, 6.0), (3, 0.0)] {
         let mut g = settings(TownSize::SmallTown);
         (g.plots.fenced, g.plots.front_fence, g.seed) = (3.0, 1.0, seed);
-        g.zones[0].terraces = 1.0;
+        (g.zones[0].terraces, g.zones[0].closed) = (1.0, 1.0);
         let (w, town) = make(&land(hills), &db, &g);
         let (fences, rows) = (named(&w, &town, &db, FENCE), named(&w, &town, &db, ROW));
         assert!(rows.len() > 10 && fences.len() > 200, "{} houses, {} pieces", rows.len(), fences.len());
