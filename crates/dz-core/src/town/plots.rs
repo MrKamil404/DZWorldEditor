@@ -192,6 +192,8 @@ pub(super) struct Builder<'a> {
     pub square: Option<Footprint>,
     /// The town hall on the square, by its number in `placed`.
     pub hall: Option<usize>,
+    /// Whether a town hall stands anywhere: a place has only one.
+    pub has_hall: bool,
     /// Ground no plot may take: the square, bus stops and pumps.
     pub kept: Vec<Footprint>,
     /// The lawns of housing estates, and the drives to their garages with their street.
@@ -210,9 +212,15 @@ pub(super) struct Builder<'a> {
     pub courts: HashSet<usize>,
     /// Where the bins of these courtyards stand.
     pub pens: Vec<Point>,
-    /// Allotment gardens, and the ground of the paths between them with their street.
-    pub gardens: Vec<super::allotments::Garden>,
+    /// The yards behind rows of houses, by the number of their first house in `placed`, the small
+    /// gardens in them, and the ground of the lanes to both with their street.
+    pub backs: HashMap<usize, super::backyards::Back>,
+    pub gardens: Vec<super::backyards::Garden>,
     pub tracks: Vec<(usize, Vec<Point>)>,
+    /// The pieces of the pavements as they were laid.
+    pub paved: Solids,
+    /// Metres each side of a street wants between its row and one back to back with it.
+    pub room_behind: Vec<[f32; 2]>,
     models: HashMap<String, Option<Model>>,
     /// Buildings by role, part of the place and kind of road.
     pub lists: HashMap<(TownRole, usize, usize), Vec<(usize, f32)>>,
@@ -304,7 +312,7 @@ impl<'a> Builder<'a> {
                 }
             }
         }
-        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, hall: None, courts: HashSet::new(), pens: Vec::new(), gardens: Vec::new(), tracks: Vec::new(), kept: Vec::new(), greens: Vec::new(), drives: Vec::new(), plazas: Vec::new(), grounds: Vec::new(), walks: Vec::new(), poles: Vec::new(), lots: Vec::new(), models: HashMap::new(), lists, groups, lands: HashMap::new(), corners: Vec::new(), parts: Vec::new(), walls: Vec::new(), recent: Vec::new(), sets: HashMap::new(), layouts: HashMap::new() }
+        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, hall: None, has_hall: false, courts: HashSet::new(), pens: Vec::new(), backs: HashMap::new(), gardens: Vec::new(), tracks: Vec::new(), paved: Solids::default(), room_behind: Vec::new(), kept: Vec::new(), greens: Vec::new(), drives: Vec::new(), plazas: Vec::new(), grounds: Vec::new(), walks: Vec::new(), poles: Vec::new(), lots: Vec::new(), models: HashMap::new(), lists, groups, lands: HashMap::new(), corners: Vec::new(), parts: Vec::new(), walls: Vec::new(), recent: Vec::new(), sets: HashMap::new(), layouts: HashMap::new() }
     }
 
     /// A model by its path, or `None` when it is not on the work drive.
@@ -421,6 +429,9 @@ impl<'a> Builder<'a> {
     pub fn put_on_level(&mut self, o: Obj, f: Footprint, model: &str, mut roll: f32) -> (usize, Option<Footprint>) {
         let index = self.put(o, f);
         let stem = data::stem(model);
+        if data::is_town_hall(model) {
+            self.hall_stands();
+        }
         for (name, part, [x, z], share) in data::ATTACHED {
             if !stem.starts_with(name) {
                 continue;
@@ -450,6 +461,14 @@ impl<'a> Builder<'a> {
         let s = &self.net.streets[street];
         // The smaller streets of a grid are far from the main one but no lanes.
         if !data::paved(&s.family) || s.level > 1 && s.family.eq_ignore_ascii_case(self.g.streets.lane_road.trim()) { 2 } else { s.level.min(1) as usize }
+    }
+
+    /// Once a town hall stands, none of the offices still to come is another one.
+    pub fn hall_stands(&mut self) {
+        self.has_hall = true;
+        for list in self.lists.values_mut() {
+            list.retain(|(b, _)| !data::is_town_hall(&self.g.buildings[*b].model));
+        }
     }
 
     fn pick(&mut self, role: TownRole, zone: usize, street: usize, rng: &mut StdRng) -> Option<usize> {
@@ -529,11 +548,12 @@ impl<'a> Builder<'a> {
         self.place_services(rng);
         self.place_stops(rng);
         self.place_farms(rng);
-        self.place_allotments(rng);
+        self.draw_room_behind(rng);
         for zone in 0..3 {
             self.place_corners(zone, rng);
         }
         self.place_terraces(rng);
+        self.lay_back_yards(rng);
         self.out.corners = self.count_corners();
         self.place_homes(rng);
         self.out.homes = self.placed.iter().filter(|p| matches!(p.role, TownRole::Home | TownRole::Terrace | TownRole::TerraceCorner | TownRole::Flats)).count();
@@ -881,39 +901,17 @@ impl<'a> Builder<'a> {
             on.sort_by(|a, b| self.placed[*a].t.total_cmp(&self.placed[*b].t));
             // The plots of one kind end on one line.
             let deep = rng.gen::<f32>();
-            let mut shared = 0;
             for (n, &k) in on.iter().enumerate() {
-                // Its yard is that of a neighbour in its row.
-                if shared > 0 {
-                    shared -= 1;
-                    continue;
-                }
                 let depth = self.g.plots.size(self.placed[k].role).deep(deep);
-                let mut p = self.placed[k].clone();
-                if let Some(wide) = self.g.plots.size(p.role).wide(rng.gen()).filter(|_| p.role == TownRole::Terrace) {
-                    for q in on[n + 1..].iter().map(|j| &self.placed[*j]) {
-                        let (end, run) = (p.t + p.half, p.half * 2.0);
-                        // Wall to wall with it, and nearer to the width than without it.
-                        if q.role != TownRole::Terrace || (q.t - q.half - end).abs() > 1.0 || (q.front - p.front).abs() > 3.0 || run + q.half > wide {
-                            break;
-                        }
-                        shared += 1;
-                        let far = q.t + q.half;
-                        p = Placed { t: (p.t - p.half + far) * 0.5, half: (far - p.t + p.half) * 0.5, front: p.front.min(q.front), back: p.back.max(q.back), ..p };
-                    }
-                }
-                if shared > 0 {
-                    let (centre, away) = self.at(p.street, p.side, p.t, (p.front + p.back) * 0.5);
-                    p.foot = Footprint::new(centre, away[0].atan2(away[1]).to_degrees(), [p.half, (p.back - p.front) * 0.5]);
-                }
-                let n_last = n + shared;
+                let p = self.placed[k].clone();
                 let own = self.sets.contains_key(&k);
                 let on_green = |q: &Footprint| { let l = q.local(p.foot.centre); l[0].abs() < q.half[0] && l[1].abs() < q.half[1] };
-                if self.hall == Some(k) || !own && matches!(p.role, TownRole::Kiosk | TownRole::Garage | TownRole::TerraceCorner | TownRole::PetrolStation) || !own && p.role == TownRole::Flats && self.greens.iter().any(on_green) {
+                // Terraced houses have the yards behind their rows.
+                if self.hall == Some(k) || !own && matches!(p.role, TownRole::Kiosk | TownRole::Garage | TownRole::Terrace | TownRole::TerraceCorner | TownRole::PetrolStation) || !own && p.role == TownRole::Flats && self.greens.iter().any(on_green) {
                     continue;
                 }
                 let (street, side, half) = (p.street, p.side, self.edge(p.street, p.t));
-                let (before, after) = (n.checked_sub(1).map(|j| on[j]), on.get(n_last + 1).copied());
+                let (before, after) = (n.checked_sub(1).map(|j| on[j]), on.get(n + 1).copied());
                 // Half way to the neighbour, or up to a plot that was given its width.
                 let own_land = self.lands.get(&k).copied();
                 let land = |j: usize, end: usize, half_way: f32, wall: f32| self.lands.get(&j).map_or(if own_land.is_some() { wall } else { half_way }, |l| l[end]);
@@ -1006,9 +1004,7 @@ impl<'a> Builder<'a> {
             return false;
         }
         // The buildings of the place stand in their own plots only.
-        let me = &self.placed[own];
-        let joined = |p: &Placed| me.role == TownRole::Terrace && (p.role == TownRole::Terrace && p.street == me.street && p.side == me.side || p.role == TownRole::TerraceCorner);
-        !self.placed.iter().enumerate().any(|(k, p)| k != own && !joined(p) && !(p.role == TownRole::Farm && self.placed[own].role == TownRole::Farm && p.t == self.placed[own].t && p.street == self.placed[own].street) && touches(&p.foot.grown(-0.6)))
+        !self.placed.iter().enumerate().any(|(k, p)| k != own && !(p.role == TownRole::Farm && self.placed[own].role == TownRole::Farm && p.t == self.placed[own].t && p.street == self.placed[own].street) && touches(&p.foot.grown(-0.6)))
     }
 
     pub fn finish(mut self) -> Town {
@@ -1046,7 +1042,7 @@ impl<'a> Builder<'a> {
             }
         };
         let (farms, yards): (Vec<&Plot>, Vec<&Plot>) = self.plots.iter().partition(|p| self.placed[p.placed].role == TownRole::Farm);
-        paint(yard, yards.iter().map(|p| p.outline.clone()).chain(self.greens.iter().map(|q| q.corners().to_vec())).chain(self.gardens.iter().map(|g| g.foot.corners().to_vec())).collect());
+        paint(yard, yards.iter().map(|p| p.outline.clone()).chain(self.greens.iter().map(|q| q.corners().to_vec())).collect());
         paint(roadside, farms.iter().map(|p| p.outline.clone()).collect());
         let city = |p: Point| self.g.zone(self.area.out(p)) == 0 && self.g.zones[0].terraces > 0.0;
         let (mut plain, mut paved) = (Vec::new(), Vec::new());

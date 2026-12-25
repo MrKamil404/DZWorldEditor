@@ -406,12 +406,20 @@ impl Builder<'_> {
             }
         }
         if self.g.street_side.lamp_spacing >= 8.0 && self.road_kind(street) < 2 {
-            let lamp = self.g.street_side.lamp.clone();
-            if let Some(m) = self.model(&lamp) {
+            // The car parks of big shops have tall lamps with arms to both sides.
+            let lamp = if role == TownRole::Shop && rows == 2 && n >= 12 { path("lamp_city3").to_string() } else { self.g.street_side.lamp.clone() };
+            if let Some(m) = self.model(&lamp).or_else(|| self.model(&self.g.street_side.lamp.clone())) {
                 let face = self.front_of(&m, super::TownFront::Auto, rng);
                 let x = if rows == 2 { 0.0 } else { -outer * BAY * 0.5 };
                 let (o, f) = self.pose(&m, face, foot.at(x, deep - 0.25), out + PI, 0.0);
                 self.put(o, f);
+            }
+        }
+        if role == TownRole::Shop {
+            for _ in 0..n / 4 {
+                if rng.gen::<f32>() < want.details * 0.8 {
+                    self.litter("garbage_groundsq_3m", foot.at(rng.gen_range(-wide + 1.8..wide - 1.8), rng.gen_range(-deep + 1.8..(deep - 1.8).max(-deep + 1.9))), rng.gen_range(0.0..PI));
+                }
             }
         }
     }

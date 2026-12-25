@@ -22,12 +22,12 @@ const S_FLATS: &str = r"dz\structures_sakhal\residential\tenements";
 
 /// The models the generator knows by name, with their folders.
 const MODELS: &[(&str, &[&str])] = &[
-    (MISC, &["garbage_bin", "garbage_container", "garbage_container_glass", "garbage_container_paper", "garbage_container_plastic", "garbage_pile1", "garbage_pile3", "garbage_ground_6m", "lamp_city1", "lamp_city2", "misc_advertcolumn", "misc_bench1", "misc_bench2", "misc_bench3", "misc_bench4", "misc_carousel_small", "misc_chickencoop", "misc_doghouse", "misc_fountain", "misc_greenhouse", "misc_haystack", "misc_hutch", "misc_noticeboard1", "misc_noticeboard2", "misc_polytunnel", "misc_postbox1", "misc_sandbox", "misc_seesaw", "misc_sunshade", "misc_table", "misc_toilet_dry", "misc_tree_pavement1", "misc_tree_pavement2", "misc_well", "misc_well_pump_blue", "misc_well_pump_yellow", "misc_woodblock", "misc_woodpile1", "misc_woodreserve", "misc_woodtable_outdoor", "misc_boogieman", "misc_boxwooden", "misc_football_line", "misc_football_gate", "misc_tree_protector", "misc_stadiumbenches"]),
+    (MISC, &["garbage_bin", "garbage_container", "garbage_container_glass", "garbage_container_paper", "garbage_container_plastic", "garbage_pile1", "garbage_pile3", "garbage_pile5", "garbage_pile6", "garbage_ground_6m", "garbage_groundsq_3m", "lamp_city1", "lamp_city2", "lamp_city3", "misc_advertcolumn", "misc_bench1", "misc_bench2", "misc_bench3", "misc_bench4", "misc_carousel_small", "misc_chickencoop", "misc_doghouse", "misc_fountain", "misc_greenhouse", "misc_haystack", "misc_hutch", "misc_noticeboard1", "misc_noticeboard2", "misc_polytunnel", "misc_postbox1", "misc_sandbox", "misc_seesaw", "misc_sunshade", "misc_table", "misc_toilet_dry", "misc_tree_pavement1", "misc_tree_pavement2", "misc_well", "misc_well_pump_blue", "misc_well_pump_yellow", "misc_woodblock", "misc_woodpile1", "misc_woodreserve", "misc_woodtable_outdoor", "misc_boogieman", "misc_boxwooden", "misc_football_line", "misc_football_gate", "misc_tree_protector", "misc_stadiumbenches"]),
     (L_MISC, &["misc_woodencrate", "garbage_bin2", "garbage_container2_closed", "garbage_container2_open", "misc_bench6", "misc_bench7", "misc_gasmetercabinet", "misc_table_large", "lamp_decorative"]),
     (SHEDS, &["shed_m1", "shed_m2", "shed_m3", "shed_m4", "shed_w1", "shed_w2", "shed_w3", "shed_w4", "shed_w5", "shed_w6"]),
     (r"dz\structures\industrial\containers", &["container_1a", "container_1b", "container_1c", "container_1d", "container_1bo"]),
     (r"dz\structures\industrial\houses", &["repair_center"]),
-    (r"dz\structures\residential\medical", &["medical_tent_big"]),
+    (r"dz\structures\residential\medical", &["medical_tent_big", "medical_tent_shower"]),
     (r"dz\structures\roads\sidewalks", &["sidewalk3_border"]),
     (r"dz\structures\roads\panels", &["path_panels_damaged"]),
     (r"dz\structures\industrial\garages", &["garage_small", "garage_row_small", "garage_row_big"]),
@@ -37,7 +37,7 @@ const MODELS: &[(&str, &[&str])] = &[
     (r"dz\structures\military\improvised", &["roadblock_bags_long", "roadblock_cncblock"]),
     (r"dz\structures\military\misc", &["misc_concreteblock1", "misc_flagpole"]),
     (POWER, &["power_pole_wood1", "power_pole_wood1_lamp", "power_pole_conc4", "power_pole_conc4_lamp", "power_transformer_small"]),
-    (L_POWER, &["power_pole_wood5", "power_pole_wood6_h", "power_pole_wood4_lamp"]),
+    (L_POWER, &["power_pole_wood4", "power_pole_wood4_end", "power_pole_wood4_a_j", "power_pole_wood4_lamp", "power_pole_wood5", "power_pole_wood5_end", "power_pole_wood5_j", "power_pole_wood5_rus", "power_pole_wood5_end_rus", "power_pole_wood5_j_rus", "power_pole_wood6_h", "power_pole_wood6_end", "power_pole_wood6_j"]),
     (r"dz\structures\residential\bus", &["busstop_village", "busstop_village_sign", "busstop_city", "busstop_city_sign"]),
     (r"dz\structures_bliss\residential\bus", &["busstop_village2", "busstop_village2_sign"]),
     (r"dz\structures\signs\traffic", &["sign_main", "sign_priority", "sign_stop", "sign_blindway", "sign_pedcrossing", "sign_bus", "sign_speed50", "sign_parking", "sign_priority_new", "sign_stop_new"]),
@@ -54,6 +54,8 @@ const MODELS: &[(&str, &[&str])] = &[
     (r"dz\structures_bliss\specific\fuelstation", &["fuelstation_build_enoch", "fuelstation_shed_enoch", "fuelstation_feed_enoch", "fuelstation_sign_enoch"]),
     (r"dz\structures\wrecks\vehicles", &["wreck_sed01_aban1_white", "wreck_sed01_aban1_wine", "wreck_sed01_aban2_black", "wreck_sed02_aban1_red", "wreck_sed02_aban2_grey", "wreck_hb01_aban1_blue", "wreck_hb01_aban2_green", "wreck_hb02_aban1_red", "wreck_hb02_aban2_blue", "wreck_uaz", "wreck_trailer_flat", "wreck_sed02_aban1_yellow", "wreck_hb01_aban2_white", "wreck_hb02_aban1_black", "wreck_volha_blue", "wreck_lada_red", "wreck_s1023_beige", "wreck_s1023_medic", "wreck_volha_police", "wreck_sed01_aban1_police", "wreck_sed01_aban2_police", "wreck_hb01_aban1_police", "wreck_truck01_aban1_firetruck", "wreck_truck01_aban2_firetruck", "wreck_truck01_aban1_blue", "wreck_truck01_aban2_orange", "wreck_truck01_aban1_green", "wreck_decal_small1"]),
     (r"dz\structures_bliss\wrecks\vehicles", &["wreck_tractor"]),
+    (r"dz\structures\wrecks\vehicles", &["wreck_ikarus", "wreck_hmmwv", "wreck_ural", "wreck_bmp1"]),
+    (r"dz\structures\specific\deadbodies", &["dead_massgrave_8m", "dead_pile2"]),
     (r"dz\plants\tree", &["t_malusdomestica_1s", "t_malusdomestica_2s", "t_malusdomestica_3s", "t_pyruscommunis_2s", "t_pyruscommunis_3s", "t_prunusdomestica_2s", "t_juglansregia_2s", "t_fagussylvatica_2s", "t_fraxinusexcelsior_2s", "t_betulapendula_2s", "t_town_1s", "t_town_1sb", "t_quercusrobur_2s"]),
     (r"dz\plants_bliss\tree", &["t_malusdomestica_2s_summer", "t_fagussylvatica_2s_summer", "t_juglansregia_2s_summer"]),
     (r"dz\plants\bush", &["b_prunusspinosa_1s", "b_corylusavellana_1f", "b_sambucusnigra_1s", "b_rosacanina_2s"]),
@@ -106,6 +108,10 @@ const FRONTS: &[(&str, [u8; 4])] = &[
     ("shed_w3", [0, 0, 60, 0]), ("shed_w4", [0, 0, 60, 0]), ("shed_w5", [0, 0, 0, 60]), ("shed_w6", [0, 0, 58, 0]), ("misc_toilet_dry", [0, 0, 56, 0]), ("misc_chickencoop", [0, 0, 47, 0]), ("misc_hutch", [0, 0, 49, 0]),
     ("misc_greenhouse", [0, 0, 0, 48]), ("misc_polytunnel", [0, 0, 0, 41]), ("tank_small_gas", [0, 0, 0, 46]), ("misc_woodreserve", [0, 42, 0, 0]), ("misc_bench3", [40, 0, 0, 0]), ("misc_bench4", [51, 0, 0, 0]), ("misc_bench2", [47, 0, 0, 0]),
     ("misc_gasmetercabinet", [90, 0, 0, 0]), ("garbage_bin", [0, 0, 100, 0]), ("misc_stadiumbenches", [0, 0, 90, 0]), ("misc_doghouse", [0, 0, 60, 0]),
+    // Tents stand side by side with their open ends in line.
+    ("medical_tent_big", [0, 20, 0, 0]),
+    // The side to the other goal of the pitch.
+    ("misc_football_gate", [77, 0, 0, 0]),
 ];
 
 /// The sides a model of the game turns to the road, with their shares.
@@ -212,19 +218,56 @@ pub fn pavements(region: TownRegion) -> [String; 2] {
 /// Where wires fasten on a pole, in its own axes.
 pub fn joints(pole: &str) -> &'static [[f32; 3]] {
     // The insulators of `wood1` are measured on the model; the others are those of the power
-    // line settings that come with DayZ Tools.
+    // line settings that come with DayZ Tools, checked against where the wires of Chernarus and
+    // Livonia end (`settlement_survey wires`).
     match stem(pole).as_str() {
         "power_pole_wood1" => &[[0.0, 7.85, 0.19], [0.0, 7.85, -0.15]],
         "power_pole_wood1_lamp" => &[[0.0, 7.8, 0.22], [0.0, 7.8, -0.18]],
         "power_pole_wood4" => &[[0.808, 9.132, 0.15], [-0.013, 9.246, 0.15], [-0.832, 9.132, 0.15]],
         "power_pole_wood4_lamp" => &[[0.628, 9.132, 0.15], [-0.193, 9.246, 0.15], [-1.012, 9.132, 0.15]],
-        "power_pole_wood6_h" => &[[0.17, 7.9, 0.0]],
+        "power_pole_wood4_end" => &[[0.808, 9.132, 0.15], [-0.013, 9.246, 0.15], [-0.832, 9.132, 0.15]],
+        "power_pole_wood5" | "power_pole_wood5_rus" | "power_pole_wood5_end" | "power_pole_wood5_end_rus" => &[[1.4, 9.17, 0.09], [0.0, 9.17, 0.09], [-1.4, 9.17, 0.09]],
+        "power_pole_wood6_h" => &[[0.26, 7.9, 0.0]],
+        "power_pole_wood6_end" => &[[0.0, 7.82, 0.04]],
         _ => &[],
     }
 }
 
-/// The wire strung between poles, 50 m long.
-pub const WIRE: &str = r"dz\structures_bliss\industrial\power\power_wiretel_50_main.p3d";
+/// The pole for the end of a line and the one where lines meet, for the poles that have them.
+pub fn line_poles(pole: &str) -> Option<[&'static str; 2]> {
+    let stem = stem(pole);
+    Some(match stem.as_str() {
+        "power_pole_wood4" | "power_pole_wood4_a" | "power_pole_wood4_lamp" => ["power_pole_wood4_end", "power_pole_wood4_a_j"],
+        "power_pole_wood5" => ["power_pole_wood5_end", "power_pole_wood5_j"],
+        "power_pole_wood5_rus" => ["power_pole_wood5_end_rus", "power_pole_wood5_j_rus"],
+        "power_pole_wood6_h" => ["power_pole_wood6_end", "power_pole_wood6_j"],
+        _ => return None,
+    }.map(path))
+}
+
+/// Where wires fasten on a pole where lines meet, in its own axes: those of the line that goes
+/// on through it, along x or along z, and those of a branch on its positive side. For a branch on
+/// the other side these are mirrored.
+pub struct Junction {
+    pub along_x: bool,
+    pub through: &'static [[f32; 3]],
+    pub branch: &'static [[f32; 3]],
+}
+
+pub fn junction(pole: &str) -> Option<Junction> {
+    Some(match stem(pole).as_str() {
+        "power_pole_wood4_a_j" => Junction { along_x: true, through: &[[-0.175, 11.233, -0.834], [-0.175, 11.344, -0.017], [-0.175, 11.233, 0.806]], branch: &[[0.808, 8.881, 0.276], [-0.013, 8.881, 0.276], [-0.832, 8.881, 0.276]] },
+        "power_pole_wood5_j" | "power_pole_wood5_j_rus" => Junction { along_x: false, through: &[[1.4, 9.17, 0.16], [0.0, 9.17, 0.16], [-1.4, 9.17, 0.16]], branch: &[[0.38, 7.38, 1.16], [0.38, 7.38, 0.09], [0.38, 7.38, -1.0]] },
+        "power_pole_wood6_j" => Junction { along_x: false, through: &[[0.0, 7.82, 0.0]], branch: &[[0.0, 7.82, 0.0]] },
+        _ => return None,
+    })
+}
+
+/// The wires strung between poles, 50 m long: the one of telephone lines, and the middle one and
+/// the outer ones of three.
+pub const WIRES: [&str; 3] = [r"dz\structures_bliss\industrial\power\power_wiretel_50_main.p3d", r"dz\structures_bliss\industrial\power\power_wire_50_main.p3d", r"dz\structures_bliss\industrial\power\power_wire_50.p3d"];
+/// How long they are, and how far their ends lie above their middle.
+pub const WIRE_SIZE: [f32; 2] = [50.0, 0.4];
 
 /// The trees that grow in the pavements.
 pub fn pavement_trees(region: TownRegion) -> &'static [&'static str] {
@@ -259,6 +302,11 @@ pub fn like_on(region: TownRegion, name: &str) -> &str {
     }
 }
 
+/// The town halls among the offices: `office_municipal1` and the like.
+pub fn is_town_hall(model: &str) -> bool {
+    stem(model).contains("municipal")
+}
+
 /// What stands in the middle of a square.
 pub fn monuments(region: TownRegion) -> &'static [&'static str] {
     match region {
@@ -274,13 +322,10 @@ pub fn square_lamp(region: TownRegion) -> Option<&'static str> {
     (region == TownRegion::Livonia).then(|| path("lamp_decorative"))
 }
 
-/// The power pole and the one with a lamp.
-pub fn poles(region: TownRegion) -> [&'static str; 2] {
-    match region {
-        TownRegion::Livonia => [path("power_pole_wood6_h"), path("power_pole_wood4_lamp")],
-        _ => [path("power_pole_wood1"), path("power_pole_wood1_lamp")],
-    }
-}
+/// The power pole and the one with a lamp. On all maps of the game the poles that carry wires are
+/// `wood4`, `wood5` and `wood6`; `wood1`, the usual one in the villages of Chernarus, stands there
+/// without any. Of the others only `wood4` has a lamp.
+pub const POLES: [&str; 2] = [r"dz\structures_bliss\industrial\power\power_pole_wood4.p3d", r"dz\structures_bliss\industrial\power\power_pole_wood4_lamp.p3d"];
 
 /// The buildings of a region with their roles and the parts of the place they stand in.
 pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
@@ -372,25 +417,39 @@ pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
     out
 }
 
+/// A fence with the gates that go with it.
+fn fence(folder: &str, model: &str, weight: f32, street: bool, gate: &str) -> TownFence {
+    // The game has gates for cars only of wire mesh, green and red; its maps use them in wooden
+    // fences too.
+    let big = match model {
+        "wall_fen4_4" => "wall_gate_fen4",
+        "wall_tin6_1_4" => "wall_gate_tin6_1",
+        _ if model.contains("feng") || model.contains("cbrk") || model.contains("cnc") || model.contains("fen1") || model.contains("green") => "wall_gate_feng_big",
+        _ => "wall_gate_fenr_big",
+    };
+    let part = |name: &str| match name {
+        "" => String::new(),
+        "wall_gate_fen4" | "wall_gate_tin6_1" => format!("{L_WALLS}\\{name}.p3d"),
+        "wall_gate_village_green" | "wall_gate_village_red" => format!("{S_WALLS}\\{name}.p3d"),
+        _ => format!("{WALLS}\\{name}.p3d"),
+    };
+    TownFence { model: format!("{folder}\\{model}.p3d"), weight, street, gate: part(gate), wide_gate: part(big) }
+}
+
+/// The fences round shops, hospitals and stations: wire mesh, brick and concrete, as round the
+/// big ones on the game's maps and on those of players.
+pub fn service_fences(region: TownRegion) -> Vec<TownFence> {
+    let mut out = vec![fence(WALLS, "wall_fen1_5", 1.0, true, "wall_gate_feng"), fence(WALLS, "wall_cbrk_5", 0.8, true, "wall_gate_feng"), fence(WALLS, "wall_feng_3", 0.6, true, "wall_gate_feng")];
+    out.push(match region {
+        TownRegion::Livonia => fence(L_WALLS, "wall_indcnc4_4", 0.8, false, ""),
+        _ => fence(WALLS, "wall_indcnc_4", 0.6, false, ""),
+    });
+    out
+}
+
 /// The fences round plots, by how much of them runs near homes.
 pub fn fences(region: TownRegion) -> Vec<TownFence> {
-    let f = |folder: &str, model: &str, weight: f32, street: bool, gate: &str| {
-        // The game has gates for cars only of wire mesh, green and red; its maps use them in
-        // wooden fences too.
-        let big = match model {
-            "wall_fen4_4" => "wall_gate_fen4",
-            "wall_tin6_1_4" => "wall_gate_tin6_1",
-            _ if model.contains("feng") || model.contains("cbrk") || model.contains("green") => "wall_gate_feng_big",
-            _ => "wall_gate_fenr_big",
-        };
-        let part = |name: &str| match name {
-            "" => String::new(),
-            "wall_gate_fen4" | "wall_gate_tin6_1" => format!("{L_WALLS}\\{name}.p3d"),
-            "wall_gate_village_green" | "wall_gate_village_red" => format!("{S_WALLS}\\{name}.p3d"),
-            _ => format!("{WALLS}\\{name}.p3d"),
-        };
-        TownFence { model: format!("{folder}\\{model}.p3d"), weight, street, gate: part(gate), wide_gate: part(big) }
-    };
+    let f = fence;
     let mut out = vec![
         f(WALLS, "wall_wood2_5", 1.3, true, "wall_gate_wood2"),
         f(WALLS, "wall_wood1_5", 1.2, true, "wall_gate_wood1"),

@@ -99,7 +99,7 @@ impl Builder<'_> {
             return None;
         }
         let all: Vec<(usize, f32)> = (0..3).filter_map(|zone| self.lists.get(&(TownRole::Office, zone, 0))).find(|l| !l.is_empty())?.clone();
-        let halls: Vec<(usize, f32)> = all.iter().filter(|(b, _)| data::stem(&self.g.buildings[*b].model).contains("municipal")).copied().collect();
+        let halls: Vec<(usize, f32)> = all.iter().filter(|(b, _)| data::is_town_hall(&self.g.buildings[*b].model)).copied().collect();
         let b = if halls.is_empty() { &all } else { &halls }.choose_weighted(rng, |b| b.1).ok()?.0;
         let (path, front) = (self.g.buildings[b].model.clone(), self.g.buildings[b].front);
         let model = self.model(&path)?;

@@ -185,6 +185,9 @@ impl Builder<'_> {
         if ways[0][0] * ways[1][0] + ways[0][1] * ways[1][1] < 0.987 || (self.edge(street, t - 1.0) - self.edge(street, t + 1.0)).abs() > 0.5 {
             return Some(End::Taken);
         }
+        if self.crowded(street, side, t, setback) {
+            return Some(End::Open);
+        }
         let f = self.slice(street, side, t, setback);
         if !self.off_roads(&f, 0.3) || !self.off_walks(&f, 0.05) || !f.corners().iter().all(|p| self.area.contains(*p) && self.site.dry(self.w, *p)) {
             return Some(End::Open);

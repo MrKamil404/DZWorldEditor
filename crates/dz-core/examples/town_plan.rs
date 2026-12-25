@@ -5,7 +5,8 @@
 //! `project=DIR` to save the land and the generator as a project before it is run, `find=NAME`
 //! to list where the models with that in their name stand, `prefabs` to put in a plot, a town
 //! hall and a playground laid out as prefabs, `homes=W0,W1,D0,D1`, `terraces=...` and
-//! `services=...` for the width and depth of plots, `slits` to list where city houses stand
+//! `services=...` for the width and depth of plots, `scattered=S` for the share of estates whose
+//! blocks stand freely, `slits` to list where city houses stand
 //! next to one another without touching, and those that stand on their own.
 //!
 //! Every building is drawn with a red line along the side that faces the road.
@@ -39,6 +40,7 @@ fn main() -> anyhow::Result<()> {
     if has("grid") { g.streets.layout = TownLayout::Grid }
     if has("line") { g.streets.layout = TownLayout::Linear }
     if has("branch") { g.streets.layout = TownLayout::Branching }
+    if let Some(s) = args.iter().find_map(|a| a.strip_prefix("scattered=")?.parse().ok()) { g.estates.scattered = s; }
     let zoom: f32 = args.iter().find_map(|a| a.strip_prefix("zoom=")?.parse().ok()).unwrap_or(2.0);
 
     let root = Path::new("P:\\");
@@ -211,7 +213,7 @@ fn sample_prefabs(db: &ModelDb) -> Vec<dz_core::library::Prefab> {
     use dz_core::objects::Obj;
     use dz_core::town::{data::path, TownRole};
     let path = |m: &str| if m.contains('\\') { format!("dz\\structures\\{m}.p3d") } else { path(m).to_string() };
-    let mut make = |name: &str, role: TownRole, turn: f32, fence: Option<(&str, Vec<[f32; 2]>, Vec<(f32, &str)>)>, things: &[(&str, f32, f32, f32, f32)]| {
+    let make = |name: &str, role: TownRole, turn: f32, fence: Option<(&str, Vec<[f32; 2]>, Vec<(f32, &str)>)>, things: &[(&str, f32, f32, f32, f32)]| {
         let mut w = World::new(WorldMeta::new("Prefab", 64, 4.0), 20.0);
         let m = dz_core::world::Motion { pivot: [0.0; 2], yaw: turn, shift: [120.0, 110.0] };
         let mut objects: Vec<Obj> = Vec::new();

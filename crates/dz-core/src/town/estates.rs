@@ -5,7 +5,7 @@
 //! their entrances to the same side. Paths of narrow pavement run past the entrances, with two
 //! benches to a block, 5 m to the left and right of its door. Between the slabs lie sandboxes with
 //! seesaws, carousels and benches within 5 to 9 m; bins stand in threes in a pen of low walls, and
-//! rows of garages are never far.
+//! rows of garages are never far. Estates whose blocks stand freely are laid out in `scattered`.
 //!
 //! Petrol stations look the same all over the game's maps: the building faces the road, the roof
 //! stands lengthways between the two, its middle 15 to 20 m before the building, with three pairs
@@ -24,16 +24,14 @@ use rand::seq::SliceRandom;
 use rand::Rng;
 use std::f32::consts::PI;
 
-/// From the edge of the estate to the first front, from the back of one slab to the front of the
-/// next, and what is left behind the last one.
+/// From the edge of the estate to the first front, and what is left behind the last slab.
 const LAWN: f32 = 10.0;
-const COURT: f32 = 26.0;
 const BEHIND: f32 = 6.0;
 /// Beside the slabs: next to the car park, and at the far end.
 const ASIDE: f32 = 5.2;
 const END: f32 = 2.0;
 /// How far the ground of an estate may rise.
-const RISE: f32 = 7.0;
+pub(super) const RISE: f32 = 7.0;
 
 /// A rectangle beside a street with its own measure: `x` along the street from one of its ends,
 /// `y` away from the street.
@@ -62,18 +60,18 @@ impl Ground {
 
 /// How an estate is laid out.
 #[derive(Clone, Copy)]
-struct Plan {
-    slabs: usize,
-    blocks: usize,
+pub(super) struct Plan {
+    pub slabs: usize,
+    pub blocks: usize,
     /// Rows of bays in its car park.
-    rows: u32,
-    wide: f32,
-    deep: f32,
+    pub rows: u32,
+    pub wide: f32,
+    pub deep: f32,
 }
 
 impl Plan {
     /// The width of the strip with the car park and the garages.
-    fn strip(rows: u32) -> f32 {
+    pub fn strip(rows: u32) -> f32 {
         LANE + rows as f32 * BAY + 0.6
     }
 }
@@ -132,12 +130,18 @@ impl Builder<'_> {
         let (half, deep) = m.half(face);
         // From the middle of one block to that of the next.
         let step = super::data::joined(&building.model).unwrap_or(half * 2.0 + 8.0);
+        // From the back of one slab to the front of the next.
+        let (near, far) = (want.apart[0].min(want.apart[1]).max(12.0), want.apart[0].max(want.apart[1]).max(12.0));
+        let court = rng.gen_range(near..=far);
+        if rng.gen::<f32>() < want.scattered && self.scattered_estate(count, (&building.model, &m, face, step), court, rng) {
+            return true;
+        }
         let mut plans: Vec<Plan> = Vec::new();
         for slabs in 1..=3usize {
             for blocks in 1..=5usize {
                 for rows in [2u32, 1] {
                     let wide = Plan::strip(rows) + ASIDE + step * (blocks - 1) as f32 + half * 2.0 + END;
-                    let long = LAWN + deep * 2.0 * slabs as f32 + COURT * (slabs - 1) as f32 + if slabs == 1 { COURT } else { BEHIND };
+                    let long = LAWN + deep * 2.0 * slabs as f32 + court * (slabs - 1) as f32 + if slabs == 1 { court } else { BEHIND };
                     if wide < 125.0 && long < 130.0 {
                         plans.push(Plan { slabs, blocks, rows, wide, deep: long });
                     }
@@ -151,7 +155,7 @@ impl Builder<'_> {
             let spots = self.grounds(plan.wide, plan.deep, 0.55, RISE, |i| (self.road_kind(i) < 2).then_some(0.0), rng);
             let Some(&(_, street, side, t, foot)) = spots.first() else { continue };
             let ground = Ground { foot, mirror: if rng.gen_bool(0.5) { 1.0 } else { -1.0 } };
-            self.build_estate(plan, &ground, street, side, t, (&building.model, &m, face, step), &want, rng);
+            self.build_estate(plan, &ground, street, side, t, (&building.model, &m, face, step), court, &want, rng);
             self.kept.push(foot);
             self.free.push(foot);
             self.greens.push(foot);
@@ -161,34 +165,19 @@ impl Builder<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn build_estate(&mut self, plan: Plan, g: &Ground, street: usize, side: f32, t: f32, (name, m, face, step): (&str, &Model, usize, f32), want: &super::TownEstates, rng: &mut StdRng) {
+    fn build_estate(&mut self, plan: Plan, g: &Ground, street: usize, side: f32, t: f32, block: (&str, &Model, usize, f32), court: f32, want: &super::TownEstates, rng: &mut StdRng) {
+        let (_, m, face, step) = block;
         let (half, deep) = m.half(face);
         let strip = Plan::strip(plan.rows);
         let first = strip + ASIDE + half;
-        let front = |slab: usize| LAWN + (deep * 2.0 + COURT) * slab as f32;
+        let front = |slab: usize| LAWN + (deep * 2.0 + court) * slab as f32;
         // All blocks have the same entrance, and the path runs right past its steps.
         let (roll, mut steps) = (rng.gen::<f32>(), 0.0f32);
         for slab in 0..plan.slabs {
             let y = front(slab) + deep;
-            // One level for the whole slab: under its middle lies a stain no one sees, which
-            // carries the levelled ground.
             let long = step * (plan.blocks - 1) as f32;
             let all = g.part([first - half, first + long + half], [y - deep, y + deep]);
-            if self.g.ground.flatten && self.unevenness(&all) > 0.25 {
-                if let Some(s) = self.model(path("wreck_decal_small1")) {
-                    let (o, _) = self.pose(&s, 0, all.centre, g.towards(0.0, 1.0), 0.0);
-                    self.out.objects.push(o);
-                    self.out.pads.push((self.out.objects.len() - 1, all.half));
-                }
-            }
-            for k in 0..plan.blocks {
-                let (o, f) = self.pose(m, face, g.at(first + step * k as f32, y), g.towards(0.0, -1.0), 0.0);
-                if let (_, Some(e)) = self.put_on_level(o, f, name, roll) {
-                    let near = e.corners().iter().map(|p| g.foot.local(*p)[1] + g.foot.half[1]).fold(f32::MAX, f32::min);
-                    steps = steps.max(front(slab) - near);
-                }
-                self.placed.push(Placed { role: TownRole::Flats, street, side, t: t + g.mirror * self.runs(street, t, g) * (first + step * k as f32 - plan.wide * 0.5), half, front: self.edge(street, t) + front(slab), back: self.edge(street, t) + front(slab) + deep * 2.0, foot: f });
-            }
+            steps = steps.max(self.stand_slab(all, plan.blocks, block, (street, side, t, g), roll));
         }
         self.estate_strip(plan, g, street, side, t, want, rng);
         if want.paths {
@@ -211,15 +200,46 @@ impl Builder<'_> {
         }
         let far = first + step * (plan.blocks - 1) as f32 + half;
         // The courts: behind each slab but the last, and behind that one when it is the only one.
-        for court in 0..plan.slabs.max(2) - 1 {
-            let from = front(court) + deep * 2.0;
-            let to = from + COURT - if plan.slabs == 1 { 2.0 } else { 6.0 };
+        for slab in 0..plan.slabs.max(2) - 1 {
+            let from = front(slab) + deep * 2.0;
+            let to = from + court - if plan.slabs == 1 { 2.0 } else { 6.0 };
             if rng.gen::<f32>() < want.playgrounds {
                 self.playground(&yard, g, [strip + 5.0, far], [from + 1.5, to], rng);
             }
         }
         self.estate_lamps(plan, g, front, steps.max(1.9) + 2.4, strip, rng);
         self.estate_trees(plan, g, front, strip, want.trees, rng);
+    }
+
+    /// Stands blocks of flats wall to wall on `all`, with the entrances at its -y side. `at` is the
+    /// street with its side, the middle of the estate along it, and its ground. Gives how far
+    /// the steps of the entrances reach.
+    pub fn stand_slab(&mut self, all: Footprint, count: usize, (name, m, face, step): (&str, &Model, usize, f32), at: (usize, f32, f32, &Ground), roll: f32) -> f32 {
+        let (street, side, t, g) = at;
+        let (half, deep) = m.half(face);
+        let away = all.axes[1][0].atan2(all.axes[1][1]);
+        // One level for the whole slab: under its middle lies a stain no one sees, which carries
+        // the levelled ground.
+        if self.g.ground.flatten && self.unevenness(&all) > 0.25 {
+            if let Some(s) = self.model(path("wreck_decal_small1")) {
+                let (o, _) = self.pose(&s, 0, all.centre, away, 0.0);
+                self.out.objects.push(o);
+                self.out.pads.push((self.out.objects.len() - 1, all.half));
+            }
+        }
+        let mut steps = 0.0f32;
+        for k in 0..count {
+            let p = all.at(step * (k as f32 - (count - 1) as f32 * 0.5), 0.0);
+            let (o, f) = self.pose(m, face, p, away + PI, 0.0);
+            if let (_, Some(e)) = self.put_on_level(o, f, name, roll) {
+                let near = e.corners().iter().map(|p| all.local(*p)[1]).fold(f32::MAX, f32::min);
+                steps = steps.max(-all.half[1] - near);
+            }
+            let l = g.foot.local(p);
+            let near = self.edge(street, t) + l[1] + g.foot.half[1];
+            self.placed.push(Placed { role: TownRole::Flats, street, side, t: t + self.runs(street, t, g) * l[0], half, front: near - deep, back: near + deep, foot: f });
+        }
+        steps
     }
 
     /// Whether the `x` of a ground runs along the street or against it.
@@ -230,7 +250,7 @@ impl Builder<'_> {
 
     /// The car park by the street, the bins beside it and the garages at its end.
     #[allow(clippy::too_many_arguments)]
-    fn estate_strip(&mut self, plan: Plan, g: &Ground, street: usize, side: f32, t: f32, want: &super::TownEstates, rng: &mut StdRng) {
+    pub fn estate_strip(&mut self, plan: Plan, g: &Ground, street: usize, side: f32, t: f32, want: &super::TownEstates, rng: &mut StdRng) {
         let strip = Plan::strip(plan.rows);
         let garage = self.garage().filter(|_| plan.rows == 2 && rng.gen::<f32>() < want.garages);
         let room = plan.deep - 3.0;

@@ -473,6 +473,11 @@ impl Set {
     }
 }
 
+/// Whether a town hall is part of a prefab.
+fn holds_hall(b: &super::TownBuilding) -> bool {
+    b.prefab.as_ref().is_some_and(|p| p.items.iter().any(|i| super::data::is_town_hall(&i.model)))
+}
+
 impl Builder<'_> {
     fn layout(&mut self, b: usize) -> Option<Rc<Layout>> {
         if let Some(l) = self.layouts.get(&b) {
@@ -486,7 +491,7 @@ impl Builder<'_> {
     /// A prefab for a place of a kind, as often as its weight says among the models of that
     /// kind. `spot`: the part of the place and the kind of road it is for.
     pub fn roll_prefab(&mut self, role: TownRole, group: Option<u32>, spot: Option<(usize, usize)>, rng: &mut StdRng) -> Option<usize> {
-        let fits = |b: &super::TownBuilding| b.group == group && (group.is_some() || b.role == role) && b.weight > 0.0 && spot.is_none_or(|(z, r)| b.zones[z] && b.roads[r]);
+        let fits = |b: &super::TownBuilding| (group.is_some() || !self.has_hall || !holds_hall(b)) && b.group == group && (group.is_some() || b.role == role) && b.weight > 0.0 && spot.is_none_or(|(z, r)| b.zones[z] && b.roads[r]);
         let sets: Vec<usize> = (0..self.g.buildings.len()).filter(|k| { let b = &self.g.buildings[*k]; b.prefab.is_some() && fits(b) }).collect();
         if sets.is_empty() {
             return None;
@@ -597,6 +602,9 @@ impl Builder<'_> {
         }
         let near = self.edge(street, t) + off;
         let role = self.g.buildings[b].role;
+        if holds_hall(&self.g.buildings[b]) {
+            self.hall_stands();
+        }
         self.placed.push(Placed { role, street, side, t, half: ground.half[0], front: near, back: near + reach[2], foot });
         self.grounds.push((placed, ground));
         if role == TownRole::Flats {

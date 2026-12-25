@@ -6,13 +6,14 @@
 //!   grates and a notice board, and no fence;
 //! - a hospital has benches at the door, an ambulance at a way in of its own and its bins at the
 //!   back; behind a big one lies a yard with a drive along the wall, where its cars stand, and
-//!   beyond that a green with a path between benches;
+//!   beyond that a green with a path between benches, or the camp of the last days: tents side by
+//!   side, garages with ambulances before them, a pit for the dead, and army lorries by the kerb;
 //! - a fire station has a clear apron before its doors, a training yard and tyres at the back;
 //! - a police station has a flag, visitors in front and its cars in a yard behind it;
 //! - a school has a pitch with stands or a playground behind it, pavement all round its walls,
 //!   and old trees round its ground;
 //! - a shop has its bins and what was delivered at the back; behind a big one is a fenced yard
-//!   with containers, stacks of pallets and a lorry;
+//!   with containers, stacks of pallets, a lorry, rubbish everywhere and now and then an old bus;
 //! - a pub has a garden with tables under sunshades.
 use super::data::path;
 use super::estates::Ground;
@@ -30,15 +31,15 @@ const POLICE_CARS: [&str; 3] = ["wreck_sed01_aban1_police", "wreck_sed01_aban2_p
 
 /// From how many square metres on a clinic is a hospital, and a shop a supermarket.
 const HOSPITAL: f32 = 600.0;
-const MARKET: f32 = 250.0;
+pub(super) const MARKET: f32 = 250.0;
 
 /// How far behind a building of a kind its ground reaches where there is room.
 /// `area` is how many square metres the building stands on.
 pub(super) fn ground_behind(role: TownRole, area: f32) -> f32 {
     match role {
         TownRole::School => 30.0,
-        TownRole::Clinic if area > HOSPITAL => 30.0,
-        TownRole::Shop if area > MARKET => 14.0,
+        TownRole::Clinic if area > HOSPITAL => 36.0,
+        TownRole::Shop if area > MARKET => 20.0,
         TownRole::FireStation | TownRole::Police => 16.0,
         TownRole::Clinic | TownRole::Pub => 13.0,
         TownRole::Shop | TownRole::Office => 10.0,
@@ -297,6 +298,10 @@ impl Builder<'_> {
             }
         }
         self.free.push(Footprint { centre: yard.at(0.0, hy + DRIVE * 0.5), axes: [yard.right, yard.back], half: [hx, DRIVE * 0.5] });
+        if deep > DRIVE + 11.0 && has(0.7, rng) {
+            self.hospital_camp(yard, hy + DRIVE, s, much, rng);
+            return;
+        }
         let (near, far) = (hy + DRIVE, yard.y[1] - 2.0);
         if far - near < 6.0 {
             return;
@@ -330,6 +335,102 @@ impl Builder<'_> {
                     self.plant(kind, yard.at(x + k * rng.gen_range(6.0..8.0), y), 3.2, Some(&yard.outline), rng);
                 }
                 y += rng.gen_range(7.0..10.0);
+            }
+        }
+    }
+
+    /// The camp behind a hospital: tents side by side with their open ends to the building, a row
+    /// of garages with ambulances before it at the end by the gate (`s`), and a pit for the dead.
+    fn hospital_camp(&mut self, yard: &Yard, near: f32, s: f32, much: f32, rng: &mut StdRng) {
+        const APART: f32 = 9.2;
+        const AMBULANCE: &str = "wreck_s1023_medic";
+        let has = |share: f32, rng: &mut StdRng| rng.gen::<f32>() < share * much;
+        let away = yard.away();
+        let (x0, x1, far) = (yard.x[0], yard.x[1], yard.y[1]);
+        // The garages by the gate, the tents from the far end on. The borders are seldom square to
+        // the building, so each takes the first place that is wide enough.
+        let end = if s > 0.0 { x0 } else { x1 };
+        let wide = x1 - x0;
+        let mut mid = None;
+        if wide > 33.0 && has(0.85, rng) {
+            for k in 0..16 {
+                let (x, y) = (end + s * (wide - 9.6 - (k / 2) as f32 * 0.7), far - 3.6 - (k % 2) as f32 * 1.6);
+                if self.set("garage_row_small", yard, yard.at(x, y), away + PI, 0.0, 0.2, rng) {
+                    mid = Some(x);
+                    break;
+                }
+            }
+        }
+        let room = wide - if mid.is_some() { 20.0 } else { 1.0 };
+        let deep = far - near;
+        let y = far - 6.2;
+        let (most, mut tents, mut at) = (rng.gen_range(3..=4), 0, 4.4);
+        while tents < most && at < room - 4.0 {
+            if self.set("medical_tent_big", yard, yard.at(end + s * at, y), away + PI, rng.gen_range(-2.0..2.0), 0.2, rng) {
+                tents += 1;
+                at += APART;
+            } else {
+                at += 0.8;
+            }
+        }
+        if deep > 19.0 && has(0.75, rng) {
+            let at = yard.at(end + s * 7.4, near + 3.2);
+            if self.set("dead_massgrave_8m", yard, at, away + FRAC_PI_2, rng.gen_range(-6.0..6.0), 0.3, rng) {
+                self.set("dead_pile2", yard, yard.at(end + s * 16.0, near + 3.4), away, rng.gen_range(0.0..180.0), 0.3, rng);
+            }
+        }
+        if has(0.6, rng) {
+            self.set("medical_tent_shower", yard, yard.at(end + s * (tents as f32 * APART * 0.7), y - 9.0), away + PI, rng.gen_range(-8.0..8.0), 0.5, rng);
+        }
+        // Ambulances where they were left before the garages, or on the drive.
+        let row = if mid.is_some() { far - 11.0 } else { near + 3.0 };
+        let garages = mid.is_some();
+        let mid = mid.unwrap_or((x0 + x1) * 0.5);
+        if garages {
+            self.pave(yard, [mid - 9.6, mid + 9.6], [near, far - 6.8]);
+        }
+        for k in 0..rng.gen_range(2..=3) {
+            if has(0.85, rng) {
+                self.car(AMBULANCE, yard.at(mid + (k as f32 - 1.0) * 5.4, row + rng.gen_range(-1.2..0.6)), away + PI, rng.gen_range(-32.0..32.0), Some(&yard.outline));
+            }
+        }
+        // Army lorries and more ambulances along the kerb before the hospital.
+        let along = if rng.gen_bool(0.5) { away + FRAC_PI_2 } else { away - FRAC_PI_2 };
+        let front = yard.y[0] + 2.2;
+        if -yard.house[1] - yard.y[0] > 4.8 {
+            let mut x = yard.x[0].max(-yard.house[0]) + 4.2;
+            while x < yard.x[1].min(yard.house[0]) - 3.0 {
+                if x.abs() > 6.5 && has(0.6, rng) {
+                    let name = *[AMBULANCE, AMBULANCE, "wreck_hmmwv", "wreck_ural", "wreck_bmp1"].choose(rng).unwrap();
+                    self.car(name, yard.at(x, front), along, rng.gen_range(-9.0..9.0), Some(&yard.outline));
+                }
+                x += rng.gen_range(8.0..11.0);
+            }
+        }
+        for (name, count) in [("misc_boxwooden", 5), ("garbage_pile5", 2), ("garbage_pile6", 1), ("misc_pallets1", 2), ("misc_pallets3", 1)] {
+            for _ in 0..count {
+                if has(0.6, rng) {
+                    self.by_fence(name, yard, super::yards::Spot::Any, 0.15, 0.2, rng);
+                }
+            }
+        }
+        self.strew(yard, [x0, x1], [near, far], 7, much, rng);
+        if has(0.8, rng) {
+            let p = yard.at(end + s * room * rng.gen_range(0.4..0.8), near + rng.gen_range(2.0..5.0));
+            self.plant(super::yards::SHADE.choose(rng).unwrap(), p, 3.0, Some(&yard.outline), rng);
+        }
+        self.yard_lamps(yard, &[[s * (yard.house[0] - 1.0), yard.house[1] + 0.8], [-s * yard.house[0] * 0.4, yard.house[1] + 0.8]], rng);
+    }
+
+    /// Patches of rubbish on the ground of a part of a yard.
+    fn strew(&mut self, yard: &Yard, x: [f32; 2], y: [f32; 2], count: u32, much: f32, rng: &mut StdRng) {
+        if x[1] - x[0] < 4.0 || y[1] - y[0] < 4.0 {
+            return;
+        }
+        for _ in 0..count {
+            if rng.gen::<f32>() < 0.8 * much {
+                let p = yard.at(rng.gen_range(x[0] + 1.8..x[1] - 1.8), rng.gen_range(y[0] + 1.8..y[1] - 1.8));
+                self.litter("garbage_groundsq_3m", p, rng.gen_range(0.0..2.0 * PI));
             }
         }
     }
@@ -370,6 +471,25 @@ impl Builder<'_> {
             }
             x += side * 2.1;
         }
+        // An old bus along the wall, and cars that never got away.
+        if deep > 13.0 && has(0.5, rng) {
+            self.car("wreck_ikarus", yard.at(side * hx * 0.45, hy + 2.6), away + FRAC_PI_2, rng.gen_range(-3.0..3.0), Some(&yard.outline));
+        }
+        if deep > 15.0 {
+            for k in 0..rng.gen_range(2..=5) {
+                if has(0.6, rng) {
+                    self.car(CARS.choose(rng).unwrap(), yard.at((k as f32 - 2.0) * 3.6, hy + deep * 0.55), away, rng.gen_range(-14.0..14.0), Some(&yard.outline));
+                }
+            }
+        }
+        for name in ["garbage_pile5", "garbage_pile6", "garbage_pile1", "misc_tirepile_large", "misc_boxwooden", "misc_boxwooden"] {
+            if has(0.45, rng) {
+                self.by_fence(name, yard, super::yards::Spot::Any, 0.2, 0.2, rng);
+            }
+        }
+        self.strew(yard, yard.x, [hy, yard.y[1]], 6, much, rng);
+        self.strew(yard, yard.x, [yard.y[0], -hy], 3, much, rng);
+        self.yard_lamps(yard, &[[-side * hx * 0.6, hy + 0.8], [side * hx * 0.6, hy + 0.8]], rng);
     }
 
     /// Flag poles in a row before a building.
@@ -405,8 +525,13 @@ impl Builder<'_> {
             return;
         }
         let x = side * (yard.house[0] - 2.8).max(0.0);
-        let at = yard.at(x, yard.y[1] - 1.7);
-        self.bin_pen(yard, at, yard.away() + PI, rng);
+        // The back border is seldom square to the building: as far from it as the whole pen needs.
+        let whole = |y: f32| [[-3.4, -1.5], [3.4, -1.5], [3.4, 1.0], [-3.4, 1.0]].iter().all(|[a, b]| {
+            let p = yard.at(x + a, y - b);
+            crate::shapes::point_in_polygon(&yard.outline, p[0], p[1])
+        });
+        let Some(y) = (0..12).map(|k| yard.y[1] - 1.7 - k as f32 * 0.4).find(|y| *y > yard.house[1] + 2.5 && whole(*y)) else { return };
+        self.bin_pen(yard, yard.at(x, y), yard.away() + PI, rng);
     }
 
     /// Bins side by side with a low wall behind them and at both ends. `open` is where they look.
@@ -429,7 +554,9 @@ impl Builder<'_> {
         let ends = [-1.0f32, 1.0].into_iter().flat_map(|s| (0..2).map(move |k| (s, k))).map(|(s, k)| (spot(s * end, -0.45 + k as f32 * piece), open));
         for (p, along) in behind.chain(ends).collect::<Vec<_>>() {
             let (o, f) = self.pose(&m, 0, p, along, 0.0);
-            if !self.site.solids.hit(&f, 0.0) {
+            // The fence itself is up to half a metre thick.
+            let inside = f.grown(0.3).corners().iter().all(|c| crate::shapes::point_in_polygon(&yard.outline, c[0], c[1]));
+            if inside && !self.site.solids.hit(&f, 0.0) {
                 self.put(o, f);
             }
         }

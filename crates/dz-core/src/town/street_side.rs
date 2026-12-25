@@ -4,22 +4,60 @@ use super::plots::Builder;
 use super::streets::{along, nearest};
 use super::TownRole;
 use crate::footprint::{Footprint, Point};
+use crate::objects::Obj;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 use rand::Rng;
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 
-/// A power pole with the places on the map its wires are fastened at.
+/// The place of a power pole. The whole net is planned first; which model stands there and how it
+/// is turned depends on the wires that come together at it.
 #[derive(Clone)]
 pub(super) struct Pole {
     at: Point,
-    joints: Vec<[f32; 3]>,
+    /// The way to the road, as an angle from north.
+    road: f32,
+    lamp: bool,
+    /// The poles it is joined to, by their numbers.
+    links: Vec<usize>,
 }
 
 impl Pole {
     fn apart(&self, other: &Pole) -> f32 {
         (self.at[0] - other.at[0]).hypot(self.at[1] - other.at[1])
     }
+}
+
+/// Two ways that differ by more than so much go on through a pole: 125 degrees.
+const THROUGH: f32 = 2.18;
+/// Metres from the edge of the road or the back of a pavement to a pole, best first.
+const POLE_OFF: [f32; 4] = [0.45, 1.0, 1.7, 2.6];
+/// Half the width of the ground a pole takes up. Its arms are far above everything else.
+const POLE_FOOT: f32 = 0.22;
+
+/// The angle between two directions, 0 to a half turn.
+fn between(a: f32, b: f32) -> f32 {
+    let d = (a - b).rem_euclid(2.0 * PI);
+    d.min(2.0 * PI - d)
+}
+
+/// Where the wires of a line fasten on a pole, in its own axes. `way` is where they lead, as an
+/// angle from the pole's own front, and `through` tells the line that goes on from a branch.
+fn fastened(pole: &str, way: f32, through: bool) -> Vec<[f32; 3]> {
+    let Some(j) = super::data::junction(pole) else { return super::data::joints(pole).to_vec() };
+    if through {
+        return j.through.to_vec();
+    }
+    // The arms for a branch lie on both sides of the pole.
+    let k = if j.along_x { 2 } else { 0 };
+    let side = if (if j.along_x { way.cos() } else { way.sin() }) < 0.0 { -1.0 } else { 1.0 };
+    j.branch.iter().map(|p| { let mut p = *p; p[k] *= side; p }).collect()
+}
+
+/// A point of an upright object on the map: x, height and z.
+pub(super) fn joint_at(w: &crate::world::World, o: &Obj, [x, y, z]: [f32; 3]) -> [f32; 3] {
+    let (s, c) = o.yaw.to_radians().sin_cos();
+    [o.x + x * c + z * s, w.height.sample(o.x, o.z) + o.elevation + y, o.z - x * s + z * c]
 }
 
 impl Builder<'_> {
@@ -121,6 +159,7 @@ impl Builder<'_> {
             self.poles(i, &want, rng);
             self.lamps(i, &want, rng);
         }
+        self.raise_poles(&want);
         self.street_trees(&want, rng);
         self.kerb_cars(want.parked, rng);
         self.post_boxes(&want, rng);
@@ -143,65 +182,166 @@ impl Builder<'_> {
         count > 2
     }
 
+    /// Where a pole can stand near `t` metres along a street: behind the pavement, or beside the
+    /// road where there is none. `off` is how far back the last one stands.
+    fn pole_spot(&self, i: usize, side: f32, t: f32, off: f32) -> Option<(Point, f32, f32)> {
+        let mut offs = POLE_OFF;
+        // The poles of a street keep to one line.
+        offs.sort_by(|a, b| (a - off).abs().total_cmp(&(b - off).abs()));
+        offs.into_iter().flat_map(|d| [0.0f32, 2.0, -2.0, 4.0, -4.0, 6.0, -6.0, 8.0].map(move |k| (d, t + k))).filter(|(_, t)| *t > 1.0 && *t < self.lengths[i] - 1.0).find_map(|(d, t)| {
+            let (at, out) = self.at(i, side, t, self.edge(i, t) + d);
+            let f = Footprint::new(at, 0.0, [POLE_FOOT; 2]);
+            let clear = self.site.dry(self.w, at) && !self.site.solids.hit(&f, 0.15) && !self.free.hit(&f, 0.0) && self.off_roads(&f, 0.3) && self.off_walks(&f, 0.05) && !self.paved.hit(&f, 0.0);
+            clear.then(|| (at, (-out[0]).atan2(-out[1]), d))
+        })
+    }
+
+    /// Plans the poles along a street and what they are joined to.
     fn poles(&mut self, i: usize, want: &super::TownStreetSide, rng: &mut StdRng) {
         if want.pole_spacing < 8.0 || want.pole.trim().is_empty() {
             return;
         }
-        let side = if rng.gen_bool(0.5) { 1.0 } else { -1.0 };
         let lamps = want.lamp_spacing >= 8.0 && self.road_kind(i) < 2;
-        let (mut t, mut n) = (rng.gen_range(4.0..want.pole_spacing.min(14.0)), rng.gen_range(0..3usize));
-        let mut last: Option<Pole> = None;
+        // One stands where a side street turns off, for the wires that go with it.
+        let turns: Vec<f32> = self.corners.iter().flat_map(|c| c.arms()).filter(|a| a.0 == i).map(|a| a.2).collect();
+        let mut places = Vec::new();
+        let mut t = rng.gen_range(4.0..want.pole_spacing.min(14.0));
         while t < self.lengths[i] {
-            let p = along(&self.net.streets[i].points, t).0;
-            let zone = self.zone_at(p);
+            if let Some(j) = turns.iter().copied().filter(|j| (j - t).abs() < want.pole_spacing * 0.35).min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs())) {
+                t = j + if t < j { -7.0 } else { 7.0 };
+            }
+            let p = along(&self.net.streets[i].points, t.max(0.0)).0;
             // The middle of a city has lamps instead.
+            let zone = self.zone_at(p);
             if self.area.contains(p) && !(zone == 0 && lamps) {
-                let lamp = n % 3 == 0 && zone < 2 && !want.pole_lamp.trim().is_empty();
-                let model = if lamp { want.pole_lamp.clone() } else { want.pole.clone() };
-                let stood = [0.0, 2.0, -2.0, 4.0, -4.0, 6.0, -6.0, 8.0].iter().any(|k| {
-                    // At the back of a pavement.
-                    let off = self.walk(i, t + k).map_or(0.55, |w| w.width - 0.5);
-                    self.roadside(&model, i, side, t + k, off, rng.gen_range(-2.0..2.0), 0.2, rng).is_some()
-                });
-                if let (true, Some(o)) = (stood, self.out.objects.last().copied()) {
-                    let pole = self.pole(&model, &o);
-                    // The first pole of a side street is joined to the line it branches off.
-                    let before = last.take().or_else(|| self.poles.iter().filter(|p| p.apart(&pole) > 8.0).min_by(|a, b| a.apart(&pole).total_cmp(&b.apart(&pole))).cloned());
-                    if let Some(before) = before.filter(|p| want.wires && p.apart(&pole) < want.pole_spacing * 1.6) {
-                        self.string_wires(&before, &pole);
-                    }
-                    self.poles.push(pole.clone());
-                    last = Some(pole);
-                }
-                n += 1;
+                places.push((t, zone));
             }
             t += want.pole_spacing;
         }
-    }
-
-    /// A pole that stands, with the places its wires are fastened at.
-    fn pole(&self, model: &str, o: &crate::objects::Obj) -> Pole {
-        let (s, c) = o.yaw.to_radians().sin_cos();
-        let ground = self.w.height.sample(o.x, o.z) + o.elevation;
-        Pole { at: [o.x, o.z], joints: super::data::joints(model).iter().map(|[x, y, z]| [o.x + x * c + z * s, ground + y, o.z - x * s + z * c]).collect() }
-    }
-
-    /// Wires from pole to pole, each to the nearest free fastening of the other. None runs
-    /// through a house.
-    fn string_wires(&mut self, a: &Pole, b: &Pole) {
-        if self.placed.iter().any(|p| p.foot.distance_to(a.at, b.at) <= 0.0) || !self.db.get(super::data::WIRE).known {
-            return;
+        // The side of the street with more room for them.
+        let first = if rng.gen_bool(0.5) { 1.0f32 } else { -1.0 };
+        let room = |side: f32| places.iter().filter(|(t, _)| self.pole_spot(i, side, *t, POLE_OFF[0]).is_some()).count();
+        let side = if room(-first) > room(first) + places.len() / 5 { -first } else { first };
+        let lamp = rng.gen_range(0..3usize);
+        let mut last: Option<usize> = None;
+        let mut off = POLE_OFF[0];
+        let from = self.poles.len();
+        for (n, (t, zone)) in places.into_iter().enumerate() {
+            let Some((at, road, d)) = self.pole_spot(i, side, t, off) else { continue };
+            off = d;
+            let k = self.poles.len();
+            self.site.solids.push(Footprint::new(at, 0.0, [POLE_FOOT; 2]));
+            self.poles.push(Pole { at, road, lamp: (n + lamp) % 3 == 0 && zone < 2 && !want.pole_lamp.trim().is_empty(), links: Vec::new() });
+            if let Some(l) = last.or_else(|| self.pole_beside(k, from, want.pole_spacing * 1.3)) {
+                self.join(l, k, want.pole_spacing * 1.7);
+            }
+            last = Some(k);
         }
-        let (few, many) = if a.joints.len() <= b.joints.len() { (&a.joints, &b.joints) } else { (&b.joints, &a.joints) };
-        let far = |p: &[f32; 3], q: &[f32; 3]| (p[0] - q[0]).hypot(p[2] - q[2]);
-        let straight: f32 = few.iter().zip(many).map(|(p, q)| far(p, q)).sum();
-        let turned: f32 = few.iter().zip(many.iter().rev()).map(|(p, q)| far(p, q)).sum();
-        let middle = (many.len() - few.len()) / 2;
-        for (k, p) in few.iter().enumerate() {
-            // Two rows of the same length never cross; a single wire goes to the middle.
-            let q = if few.len() < many.len() { many[k + middle] } else if turned < straight { many[many.len() - 1 - k] } else { many[k] };
-            let wire = crate::gen::wire_between(self.w, self.db, super::data::WIRE, 50.0, -0.4, *p, q);
-            self.out.objects.push(wire);
+        // Where the street ends at another one, the two lines meet.
+        if let Some(k) = last.filter(|k| *k > from && self.poles[*k].links.len() == 1) {
+            if let Some(l) = self.pole_beside(k, from, want.pole_spacing) {
+                self.join(l, k, want.pole_spacing);
+            }
+        }
+    }
+
+    /// The nearest pole of another street, of the first `before`, that can take one more line.
+    fn pole_beside(&self, k: usize, before: usize, most: f32) -> Option<usize> {
+        let me = &self.poles[k];
+        (0..before).filter(|l| self.poles[*l].links.len() < 3 && (6.0..most).contains(&self.poles[*l].apart(me))).min_by(|a, b| self.poles[*a].apart(me).total_cmp(&self.poles[*b].apart(me)))
+    }
+
+    /// Joins two poles, unless they are too far apart or a house stands between them.
+    fn join(&mut self, a: usize, b: usize, most: f32) {
+        let (p, q) = (self.poles[a].at, self.poles[b].at);
+        if self.poles[a].apart(&self.poles[b]) < most && !self.placed.iter().any(|h| h.foot.distance_to(p, q) <= 0.0) {
+            self.poles[a].links.push(b);
+            self.poles[b].links.push(a);
+        }
+    }
+
+    /// Stands the poles and strings the wires. At the end of a line and where lines meet stand
+    /// the poles made for that, where the kind that was chosen has them.
+    fn raise_poles(&mut self, want: &super::TownStreetSide) {
+        use super::data;
+        let poles = std::mem::take(&mut self.poles);
+        let to = |a: usize, b: usize| (poles[b].at[0] - poles[a].at[0]).atan2(poles[b].at[1] - poles[a].at[1]);
+        let special = data::line_poles(&want.pole).filter(|_| want.wires);
+        // Each pole: its object, the turn of its model, and its two links that run through it.
+        let mut stood: Vec<Option<(usize, f32, String, [usize; 2])>> = Vec::with_capacity(poles.len());
+        for (k, p) in poles.iter().enumerate() {
+            let ways: Vec<f32> = p.links.iter().map(|l| to(k, *l)).collect();
+            // The two that go straightest on.
+            let pairs = (0..ways.len()).flat_map(|a| (a + 1..ways.len()).map(move |b| (a, b)));
+            let through = pairs.max_by(|a, b| between(ways[a.0], ways[a.1]).total_cmp(&between(ways[b.0], ways[b.1]))).filter(|(a, b)| between(ways[*a], ways[*b]) > THROUGH);
+            if ways.is_empty() && want.wires && !p.lamp {
+                // On its own it would carry nothing.
+                stood.push(None);
+                continue;
+            }
+            // The way the line runs here, half way between its two wires.
+            let line = match (through, ways.first()) {
+                (Some((a, b)), _) => { let v = [ways[a].sin() - ways[b].sin(), ways[a].cos() - ways[b].cos()]; v[0].atan2(v[1]) }
+                (None, Some(w)) => *w,
+                _ => p.road + FRAC_PI_2,
+            };
+            let meet = ways.len() > 2 || ways.len() == 2 && through.is_none();
+            let usual = if p.lamp { &want.pole_lamp } else { &want.pole };
+            let own = |yaw: f32, front: usize| if between(yaw + front as f32 * FRAC_PI_2, p.road) > FRAC_PI_2 { yaw + PI } else { yaw };
+            let (model, yaw) = match special {
+                Some([_, junction]) if meet => {
+                    let yaw = if data::junction(junction).is_some_and(|j| j.along_x) { line - FRAC_PI_2 } else { line };
+                    (junction.to_string(), yaw)
+                }
+                // Its braced side looks away from the wires.
+                Some([end, _]) if ways.len() == 1 && !p.lamp => (end.to_string(), line + PI),
+                _ => {
+                    // The arms of the poles lie across the line, those of a lamp over the road.
+                    let across_x = data::joints(usual).windows(2).all(|j| (j[0][0] - j[1][0]).abs() >= (j[0][2] - j[1][2]).abs());
+                    let front = if across_x { 1 } else { 0 };
+                    (usual.clone(), own(if across_x { line } else { line - FRAC_PI_2 }, front))
+                }
+            };
+            let Some(m) = self.model(&model).or_else(|| self.model(usual)) else { stood.push(None); continue };
+            let o = Obj { x: p.at[0], z: p.at[1], elevation: 0.0, yaw: yaw.to_degrees().rem_euclid(360.0), pitch: 0.0, roll: 0.0, scale: 1.0, model: m.index, flags: 0 };
+            self.out.objects.push(o);
+            let ends = through.map_or([p.links.first().copied().unwrap_or(k); 2], |(a, b)| [p.links[a], p.links[b]]);
+            stood.push(Some((self.out.objects.len() - 1, yaw, model, ends)));
+        }
+        if want.wires {
+            for (a, p) in poles.iter().enumerate() {
+                for &b in p.links.iter().filter(|b| **b > a) {
+                    let (Some(from), Some(there)) = (&stood[a], &stood[b]) else { continue };
+                    let ends = [(from, b, to(a, b)), (there, a, to(b, a))].map(|((object, yaw, model, through), other, way)| (*object, fastened(model, way - yaw, through.contains(&other))));
+                    self.string_wires(ends);
+                }
+            }
+        }
+        self.poles = poles;
+    }
+
+    /// Wires between two poles, each from a fastening of one to the one opposite it. `ends` are
+    /// the poles among the objects with where wires fasten on them, in their own axes.
+    fn string_wires(&mut self, ends: [(usize, Vec<[f32; 3]>); 2]) {
+        let at = |k: usize, j: usize| joint_at(self.w, &self.out.objects[ends[k].0], ends[k].1[j]);
+        let (n, m) = (ends[0].1.len(), ends[1].1.len());
+        let far = |p: [f32; 3], q: [f32; 3]| (p[0] - q[0]).hypot(p[2] - q[2]);
+        let few = n.min(m);
+        // A single wire goes to the middle of three.
+        let (skip_a, skip_b) = ((n - few) / 2, (m - few) / 2);
+        let straight: f32 = (0..few).map(|k| far(at(0, k + skip_a), at(1, k + skip_b))).sum();
+        let turned: f32 = (0..few).map(|k| far(at(0, k + skip_a), at(1, m - 1 - k - skip_b))).sum();
+        for k in 0..few {
+            let (a, b) = (k + skip_a, if turned < straight { m - 1 - k - skip_b } else { k + skip_b });
+            // The outer ones of three are thinner far away.
+            let model = super::data::WIRES[if few < 3 { 0 } else if k == 1 { 1 } else { 2 }];
+            if !self.db.get(model).known {
+                continue;
+            }
+            let wire = super::Wire { object: self.out.objects.len(), model, ends: [(ends[0].0, ends[0].1[a]), (ends[1].0, ends[1].1[b])] };
+            let o = wire.between(self.w, self.db, self.out.objects[ends[0].0], self.out.objects[ends[1].0]);
+            self.out.objects.push(o);
+            self.out.wires.push(wire);
         }
     }
 

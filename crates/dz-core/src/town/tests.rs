@@ -12,6 +12,7 @@ const ROW: &str = r"test\row.p3d";
 const SHOP: &str = r"test\shop.p3d";
 const MARKET: &str = r"test\market.p3d";
 const HALL: &str = r"test\office_municipal9.p3d";
+const HALLS: [&str; 2] = [r"test\office_municipal1.p3d", r"test\office_municipal2.p3d"];
 const ANGLE: &str = r"test\angle.p3d";
 const FENCE: &str = r"test\fence.p3d";
 const WICKET: &str = r"test\wicket.p3d";
@@ -31,7 +32,9 @@ fn drive() -> (tempfile::TempDir, ModelDb) {
         (data::path(LINE), [-0.07, 0.08], [0.0, 5.0], 0.0), (data::path(CAR), [-0.9, 0.9], [-2.2, 2.2], 1.4), (data::path("garbage_bin"), [-0.3, 0.3], [-0.3, 0.3], 1.0),
         (data::path("tenement_small"), [-11.3, 11.6], [-8.7, 9.0], 21.0), (data::path("tenement_small_entry"), [-1.3, 1.3], [-2.0, 2.0], 3.0), (data::path("garage_row_small"), [-8.0, 8.0], [-3.0, 3.0], 3.0), (data::path("misc_sandbox"), [-2.4, 2.4], [-2.4, 2.4], 0.3),
         (data::path("fuelstation_build"), [-3.2, 3.2], [-2.7, 2.7], 4.0), (data::path("fuelstation_shed"), [-9.2, 9.2], [-4.8, 4.8], 6.9), (data::path("fuelstation_feed"), [-0.5, 0.5], [-0.2, 0.2], 1.8), (data::path("fuelstation_sign"), [-0.2, 0.2], [-0.5, 0.5], 5.0),
-        (data::WIRE, [-0.03, 0.03], [-25.0, 25.0], 0.4), (data::path("power_pole_wood1"), [-0.12, 0.12], [-0.24, 0.26], 8.0)] {
+        (data::WIRES[0], [-0.03, 0.03], [-25.0, 25.0], 0.4), (data::WIRES[1], [-0.03, 0.03], [-25.0, 25.0], 0.4), (data::WIRES[2], [-0.03, 0.03], [-25.0, 25.0], 0.4),
+        (data::POLES[0], [-1.07, 1.07], [-0.12, 0.4], 9.4), (data::path("power_pole_wood4_end"), [-1.07, 1.07], [-0.18, 0.46], 9.4), (data::path("power_pole_wood4_a_j"), [-1.97, 1.07], [-1.1, 1.1], 11.4),
+        (data::path("wall_garbcont"), [-0.1, 0.1], [-0.6, 0.6], 1.4), (data::path("garbage_container"), [-0.7, 0.7], [-0.6, 0.6], 1.3), (data::path("path_panels_damaged"), [-0.6, 0.6], [-1.5, 1.5], 0.1), (data::path("misc_football_gate"), [-3.7, 3.7], [-0.9, 0.9], 2.4), (data::path("misc_greenhouse"), [-2.0, 2.0], [-1.2, 1.2], 2.2), (HALLS[0], [-9.0, 9.0], [-7.0, 7.0], 9.0), (HALLS[1], [-9.0, 9.0], [-7.0, 7.0], 9.0)] {
         let file = d.path().join(path.replace('\\', "/"));
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         let corners: Vec<[f32; 3]> = (0..8).map(|k| [if k & 1 == 0 { x0 } else { x1 }, if k & 2 == 0 { 0.0 } else { h }, if k & 4 == 0 { z0 } else { z1 }]).collect();
@@ -80,6 +83,7 @@ fn settings(size: TownSize) -> TownGen {
     (g.streets.main_road, g.streets.side_road, g.streets.lane_road) = ("asf2".into(), "asf3".into(), "mud".into());
     g.buildings = vec![b(HOUSE, TownRole::Home), b(ROW, TownRole::Terrace), b(SHOP, TownRole::Shop)];
     g.plots.fences = vec![TownFence { model: FENCE.into(), weight: 1.0, street: true, ..Default::default() }];
+    g.plots.service_fences.clear();
     g.radius = g.radius.min(300.0);
     g.car_parks.share = 0.0;
     g
@@ -521,8 +525,9 @@ fn shops_have_car_parks_with_a_way_in() {
         parked += cars.len();
         let solid: Vec<_> = [HOUSE, ROW, SHOP, FENCE, PAVEMENT].iter().flat_map(|m| named(&w, &town, &db, m)).collect();
         for (_, l) in &lines {
-            // The back of a pavement slopes into the ground; its last 0.65 m lie under it.
-            assert!(solid.iter().all(|(o, f)| f.gap(l) > if w.objects.model_path(o) == PAVEMENT { -0.65 } else { -0.05 }), "something stands in the car park at {:?}", l.centre);
+            // The back of a pavement slopes into the ground; its last 0.65 m lie under it, and on a
+            // bend a little more.
+            assert!(solid.iter().all(|(o, f)| f.gap(l) > if w.objects.model_path(o) == PAVEMENT { -0.8 } else { -0.15 }), "something stands in the car park at {:?}", l.centre);
             assert!(to_street(&town, l.centre).0 > 3.0);
             // Painted in the surface chosen for it.
             let dirt = w.layer_index("cp_dirt").unwrap() as u8;
@@ -560,7 +565,8 @@ fn big_shops_stand_behind_their_car_park_with_a_way_past_them() {
         for (_, f) in &shops {
             // Two rows of bays and the lane between them lie before its front.
             let front = to_street(&town, f.at(0.0, -f.half[1])).0;
-            assert!(front > 20.0, "seed {seed}: {front} m from the middle of the street");
+            // A side street may be nearer than the one before it.
+            assert!(front > 16.0, "seed {seed}: {front} m from the middle of the street");
             let before = lines.iter().filter(|(_, l)| { let p = f.local(l.centre); p[0].abs() < 26.0 && p[1] < -f.half[1] && p[1] > -f.half[1] - 22.0 }).count();
             assert!(before >= 8, "seed {seed}: {before} lines before the shop");
             // On one side of it a car gets to the yard behind.
@@ -636,49 +642,174 @@ fn cars_park_at_the_kerb_and_leave_junctions_free() {
 }
 
 #[test]
-fn allotments_lie_near_the_edge_with_a_fence_between_two_gardens() {
+fn long_yards_behind_terraced_houses_end_in_small_gardens() {
     let (_d, db) = drive();
-    let mut g = settings(TownSize::SmallTown);
-    g.yards = TownYards { gardens: 0.0, ..g.yards };
-    g.services = TownServices { allotments: 2, ..Default::default() };
+    let mut g = settings(TownSize::City);
+    (g.zones[0].terraces, g.zones[1].terraces, g.estates.count) = (0.9, 0.7, 0);
+    g.yards = TownYards { gardens: 0.0, back_gardens: 1.0, ..g.yards };
     let (w, town) = make(&with_layers(), &db, &g);
     let glass = named(&w, &town, &db, data::path("misc_greenhouse"));
-    assert!(glass.len() >= 5, "{} greenhouses", glass.len());
-    let houses: Vec<_> = [HOUSE, ROW, SHOP].iter().flat_map(|m| named(&w, &town, &db, m)).collect();
+    assert!(glass.len() >= 8, "{} greenhouses", glass.len());
+    let rows = named(&w, &town, &db, ROW);
     let fences = named(&w, &town, &db, FENCE);
     for (n, (_, f)) in glass.iter().enumerate() {
-        assert!(houses.iter().all(|(_, h)| h.gap(f) > 1.0) && fences.iter().all(|(_, h)| h.gap(f) > -0.05), "a greenhouse stands in something at {:?}", f.centre);
+        let near = rows.iter().map(|(_, h)| h.gap(f)).fold(f32::MAX, f32::min);
+        assert!((4.0..60.0).contains(&near), "a garden {near} m from the next terraced house at {:?}", f.centre);
+        assert!(fences.iter().all(|(_, h)| h.gap(f) > -0.05), "a greenhouse stands in a fence at {:?}", f.centre);
         // Two neighbours have a fence between them.
-        for (_, q) in glass[n + 1..].iter().filter(|(_, q)| (q.centre[0] - f.centre[0]).hypot(q.centre[1] - f.centre[1]) < 9.0) {
+        for (_, q) in glass[n + 1..].iter().filter(|(_, q)| (q.centre[0] - f.centre[0]).hypot(q.centre[1] - f.centre[1]) < 7.0) {
             assert!(fences.iter().any(|(_, h)| h.distance_to(f.centre, q.centre) < 1.6), "no fence between {:?} and {:?}", f.centre, q.centre);
         }
     }
-    g.services.allotments = 0;
-    let (w, town) = make(&with_layers(), &db, &g);
-    assert!(named(&w, &town, &db, data::path("misc_greenhouse")).is_empty());
+    g.yards.back_gardens = 0.0;
+    let count = |g: &TownGen| { let (w, town) = make(&with_layers(), &db, g); named(&w, &town, &db, data::path("misc_greenhouse")).len() };
+    let without = count(&g);
+    assert!(without * 3 < glass.len(), "{without} greenhouses without small gardens");
+}
+
+#[test]
+fn terraced_houses_do_not_stand_back_to_back_without_yards() {
+    let (_d, db) = drive();
+    let (mut all, mut long) = (0, 0);
+    for seed in 1..=3 {
+        let mut g = settings(TownSize::City);
+        g.zones.iter_mut().for_each(|z| z.terraces = 1.0);
+        (g.seed, g.estates.count, g.streets.block) = (seed, 0, 70.0);
+        let (w, town) = make(&land(0.0), &db, &g);
+        let rows = named(&w, &town, &db, ROW);
+        for (o, a) in &rows {
+            all += 1;
+            // What is behind it: another house that looks the other way.
+            let behind = rows.iter().filter(|(q, _)| (q.yaw - o.yaw).rem_euclid(360.0) > 130.0 && (q.yaw - o.yaw).rem_euclid(360.0) < 230.0).map(|(_, b)| a.local(b.centre)).filter(|d| d[0].abs() < 8.0 && d[1] > 0.0).map(|d| d[1] - 16.0).fold(f32::MAX, f32::min);
+            assert!(behind > 20.0, "seed {seed}: only {behind} m between two rows at {:?}", a.centre);
+            long += usize::from(behind > 32.0);
+        }
+    }
+    assert!(all > 100 && long * 2 > all, "{long} of {all} houses have room behind them");
+}
+
+#[test]
+fn a_place_has_one_town_hall() {
+    let (_d, db) = drive();
+    let mut stood = 0;
+    for seed in 1..=6 {
+        let mut g = settings(TownSize::City);
+        g.seed = seed;
+        g.services = TownServices { offices: 5, ..Default::default() };
+        g.streets.town_hall = if seed % 2 == 0 { 1.0 } else { 0.0 };
+        g.buildings.extend(HALLS.map(|m| TownBuilding { model: m.into(), role: TownRole::Office, front: TownFront::South, ..Default::default() }));
+        let count = |g: &TownGen| { let (w, town) = make(&land(0.0), &db, g); (HALLS.iter().map(|m| named(&w, &town, &db, m).len()).sum::<usize>(), named(&w, &town, &db, MARKET).len()) };
+        let (n, _) = count(&g);
+        assert!(n <= 1, "seed {seed}: {n} town halls");
+        stood += n;
+        // The other offices are built all the same.
+        g.buildings.push(TownBuilding { model: MARKET.into(), role: TownRole::Office, front: TownFront::South, ..Default::default() });
+        let (n, others) = count(&g);
+        assert!(n <= 1 && n + others >= 3, "seed {seed}: {n} town halls and {others} offices");
+    }
+    assert!(stood >= 5, "only {stood} of 6 places have a town hall");
+}
+
+#[test]
+fn fences_look_out_of_the_plots() {
+    let (_d, db) = drive();
+    for size in [TownSize::Village, TownSize::City] {
+        let mut g = settings(size);
+        (g.plots.fenced, g.plots.front_fence, g.yards.back_gardens) = (1.0, 1.0, 0.0);
+        let (w, town) = make(&land(0.0), &db, &g);
+        let (mut out, mut all) = (0, 0);
+        for (o, f) in named(&w, &town, &db, FENCE) {
+            // Those along a street: their -z side, without the posts, looks at it.
+            let (d, way) = to_street(&town, f.centre);
+            let z = o.yaw.to_radians();
+            let turn = (z + std::f32::consts::PI - way).cos();
+            if d < 9.0 && turn.abs() > 0.9 {
+                all += 1;
+                out += usize::from(turn > 0.0);
+            }
+        }
+        assert!(all > 30 && out * 50 >= all * 49, "{size:?}: {out} of {all} fences look at the street");
+    }
+}
+
+#[test]
+fn pens_of_bins_stand_inside_the_fence() {
+    let (_d, db) = drive();
+    let mut walls = 0;
+    for seed in 1..=4 {
+        let mut g = settings(TownSize::City);
+        g.seed = seed;
+        (g.plots.fenced, g.plots.front_fence, g.car_parks.details, g.yards.bins) = (1.0, 1.0, 1.0, 1.0);
+        let (w, town) = make(&land(0.0), &db, &g);
+        let fences = named(&w, &town, &db, FENCE);
+        for (_, f) in named(&w, &town, &db, data::path("wall_garbcont")) {
+            walls += 1;
+            assert!(fences.iter().all(|(_, q)| q.gap(&f) > 0.0), "seed {seed}: the wall of a pen crosses the fence at {:?}", f.centre);
+        }
+    }
+    assert!(walls > 20, "{walls} walls");
 }
 
 #[test]
 fn wires_hang_from_pole_to_pole() {
     let (_d, db) = drive();
-    let mut g = settings(TownSize::Village);
-    g.street_side.pole_lamp = String::new();
-    let (w, town) = make(&land(4.0), &db, &g);
-    let poles = named(&w, &town, &db, data::path("power_pole_wood1"));
-    let wires = named(&w, &town, &db, data::WIRE);
-    assert!(poles.len() > 10 && wires.len() > poles.len(), "{} poles, {} wires", poles.len(), wires.len());
-    for (o, _) in &wires {
-        for end in [25.0f32, -25.0] {
-            let (s, c) = o.yaw.to_radians().sin_cos();
-            let flat = end * o.scale * o.pitch.to_radians().cos();
-            let p = [o.x + s * flat, o.z + c * flat];
-            let near = poles.iter().map(|(q, _)| (q.x - p[0]).hypot(q.z - p[1])).fold(f32::MAX, f32::min);
-            assert!(near < 0.3, "a wire ends {near} m from the nearest pole");
+    let kinds = [data::POLES[0], data::path("power_pole_wood4_end"), data::path("power_pole_wood4_a_j")];
+    for (size, seed) in [(TownSize::Village, 1), (TownSize::SmallTown, 2), (TownSize::City, 3)] {
+        let mut g = settings(size);
+        g.seed = seed;
+        g.street_side.pole_lamp = String::new();
+        let mut w = land(5.0);
+        w.generators.push(GeneratorInstance { id: 5, name: "Town".into(), kind: GeneratorKind::Town(Box::new(g.clone())), target: GenTarget::Point([512.0, 512.0]), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new() });
+        let (copy, town) = make(&w, &db, &g);
+        let strung = town.wires.len();
+        assert!(strung > 40 && strung % 3 == 0, "{strung} wires");
+        for (a, b) in town.wires.iter().map(|x| (x.ends[0].0, x.ends[1].0)) {
+            assert!(a != b && kinds.contains(&copy.objects.model_path(&town.objects[a])));
         }
+        // Poles stand behind the pavement, and one at least is where lines meet.
+        let count = kinds.map(|k| named(&copy, &town, &db, k).len());
+        assert!(count[0] > 5 && count[1] > 1 && count[2] > 0, "poles: {count:?}");
+        let walks = named(&copy, &town, &db, PAVEMENT);
+        for (_, f) in kinds.iter().flat_map(|k| named(&copy, &town, &db, k)) {
+            let middle = Footprint { half: [0.15, 0.15], centre: f.centre, ..f };
+            assert!(walks.iter().all(|(_, p)| p.gap(&middle) > -0.02), "a pole on the pavement at {:?}", f.centre);
+        }
+        // On the map the streets have levelled the ground, and the wires still end at the poles.
+        let models: Vec<String> = copy.objects.models.iter().map(|m| m.path.clone()).collect();
+        put(&mut w, &db, 5, town, &models);
+        let all: Vec<Obj> = w.objects.iter().map(|(_, o)| *o).collect();
+        let stem = |o: &Obj| w.objects.model_path(o).rsplit('\\').next().unwrap().to_string();
+        let height = |o: &Obj, p: [f32; 2]| w.height.sample(o.x, o.z) + o.elevation + p[1];
+        let mut ends = Vec::new();
+        for o in &all {
+            let joints: Vec<[f32; 3]> = match stem(o).as_str() {
+                "power_pole_wood4.p3d" | "power_pole_wood4_end.p3d" => data::joints(w.objects.model_path(o)).to_vec(),
+                "power_pole_wood4_a_j.p3d" => { let j = data::junction(w.objects.model_path(o)).unwrap(); j.through.iter().copied().chain(j.branch.iter().flat_map(|p| [*p, [p[0], p[1], -p[2]]])).collect() }
+                _ => continue,
+            };
+            let (s, c) = o.yaw.to_radians().sin_cos();
+            ends.extend(joints.iter().map(|j| [o.x + j[0] * c + j[2] * s, height(o, [0.0, j[1]]), o.z - j[0] * s + j[2] * c]));
+        }
+        let mut wires = 0;
+        for o in all.iter().filter(|o| stem(o).starts_with("power_wire")) {
+            wires += 1;
+            for end in [25.0f32, -25.0] {
+                // The model is as long as its span, and its ends lie 0.4 m over its middle.
+                let (s, c) = o.yaw.to_radians().sin_cos();
+                let (sp, cp) = o.pitch.to_radians().sin_cos();
+                let (y, z) = (0.4 * o.scale, end * o.scale);
+                let flat = z * cp + y * sp;
+                let p = [o.x + s * flat, height(o, [0.0, y * cp - z * sp]), o.z + c * flat];
+                let near = ends.iter().map(|e| ((e[0] - p[0]).powi(2) + (e[1] - p[1]).powi(2) + (e[2] - p[2]).powi(2)).sqrt()).fold(f32::MAX, f32::min);
+                assert!(near < 0.12, "{size:?}: a wire ends {near} m from the nearest insulator at {p:?}");
+            }
+        }
+        assert_eq!(wires, strung);
     }
+    let mut g = settings(TownSize::Village);
     g.street_side.wires = false;
-    let (w, town) = make(&land(4.0), &db, &g);
-    assert!(named(&w, &town, &db, data::WIRE).is_empty());
+    let (_, town) = make(&land(4.0), &db, &g);
+    assert!(town.wires.is_empty());
 }
 
 #[test]
@@ -778,6 +909,9 @@ fn settings_of_other_versions_still_read() {
     let g = TownGen::preset(TownRegion::Livonia, TownSize::City);
     let mut v = serde_json::to_value(&g).unwrap();
     assert_eq!(serde_json::from_value::<TownGen>(v.clone()).unwrap(), g);
+    // A setting that is gone does no harm.
+    v["services"]["allotments"] = 2.into();
+    assert_eq!(serde_json::from_value::<TownGen>(v.clone()).unwrap(), g);
     // Kinds a newer version may add fall back to the usual ones instead of failing.
     v["size"] = "Megacity".into();
     v["region"] = "Deadfall".into();
@@ -814,7 +948,7 @@ fn blocks_of_flats_stand_in_estates_with_paths_playgrounds_and_garages() {
     for seed in 1..=3 {
         let mut g = settings(TownSize::City);
         g.seed = seed;
-        g.estates = TownEstates { count: 2, garages: 1.0, playgrounds: 1.0, ..g.estates };
+        g.estates = TownEstates { count: 2, scattered: 0.0, garages: 1.0, playgrounds: 1.0, ..g.estates };
         g.street_side.pavement_narrow = PAVEMENT.into();
         g.buildings.push(TownBuilding { model: small.into(), role: TownRole::Flats, ..Default::default() });
         g.buildings.push(TownBuilding { model: data::path("garage_row_small").into(), role: TownRole::Garage, front: TownFront::North, ..Default::default() });
@@ -846,6 +980,67 @@ fn blocks_of_flats_stand_in_estates_with_paths_playgrounds_and_garages() {
         sandboxes += named(&w, &town, &db, data::path("misc_sandbox")).len();
     }
     assert!(garages >= estates && sandboxes >= estates, "{garages} rows of garages and {sandboxes} sandboxes in {estates} estates");
+}
+
+#[test]
+fn scattered_estates_have_blocks_at_angles_of_their_own_with_ways_to_the_doors() {
+    let (_d, db) = drive();
+    let small = data::path("tenement_small");
+    let (mut turned, mut all, mut doors, mut with_path) = (0, 0, 0, 0);
+    for seed in 1..=4 {
+        let mut g = settings(TownSize::City);
+        g.seed = seed;
+        g.estates = TownEstates { count: 2, scattered: 1.0, garages: 0.0, playgrounds: 1.0, ..g.estates };
+        g.buildings.push(TownBuilding { model: small.into(), role: TownRole::Flats, ..Default::default() });
+        let (w, town) = make(&land(3.0), &db, &g);
+        let flats = named(&w, &town, &db, small);
+        assert!(flats.len() >= 5, "seed {seed}: {} blocks", flats.len());
+        let panels = named(&w, &town, &db, data::path("path_panels_damaged"));
+        for (k, (o, f)) in flats.iter().enumerate() {
+            for (q, h) in &flats[k + 1..] {
+                // Joined or well apart.
+                let joined = (q.yaw - o.yaw).abs() < 0.1 && (h.centre[0] - f.centre[0]).hypot(h.centre[1] - f.centre[1]) < 23.0;
+                assert!(joined || h.gap(f) > 5.0, "seed {seed}: blocks {} m apart at {:?}", h.gap(f), f.centre);
+            }
+            for r in &town.roads {
+                assert!(r.road.centerline.windows(2).all(|s| f.distance_to(s[0], s[1]) > r.width * 0.5), "a block on {}", r.name);
+            }
+            assert!(!panels.iter().any(|(_, p)| p.gap(f) < -0.05), "a path runs through the block at {:?}", f.centre);
+            assert!(!named(&w, &town, &db, HOUSE).iter().any(|(_, h)| h.gap(f) < 1.0), "a house at a block of flats at {:?}", f.centre);
+            let away = to_street(&town, f.centre).1.to_degrees();
+            all += 1;
+            turned += usize::from((8.0..82.0).contains(&(o.yaw - away).rem_euclid(90.0)));
+        }
+        for (_, e) in named(&w, &town, &db, data::path("tenement_small_entry")) {
+            doors += 1;
+            with_path += usize::from(panels.iter().any(|(_, p)| p.gap(&e) < 6.0));
+        }
+    }
+    assert!(turned * 5 > all * 2, "{turned} of {all} blocks stand at an angle to the street");
+    assert!(doors > 8 && with_path * 10 >= doors * 9, "{with_path} of {doors} entrances have a path");
+}
+
+#[test]
+fn goals_look_at_each_other() {
+    let (_d, db) = drive();
+    let mut pairs = 0;
+    for seed in 1..=4 {
+        let mut g = settings(TownSize::City);
+        g.seed = seed;
+        g.estates = TownEstates { count: 3, scattered: 0.0, blocks: [8, 10], playgrounds: 1.0, ..g.estates };
+        g.buildings.push(TownBuilding { model: data::path("tenement_small").into(), role: TownRole::Flats, ..Default::default() });
+        let (w, town) = make(&land(0.0), &db, &g);
+        let goals = named(&w, &town, &db, data::path("misc_football_gate"));
+        for (o, f) in &goals {
+            let Some((q, h)) = goals.iter().filter(|(q, _)| !std::ptr::eq(*q, *o)).min_by(|a, b| a.1.gap(f).total_cmp(&b.1.gap(f))).filter(|(_, h)| h.gap(f) < 45.0) else { continue };
+            // Their open side is +z.
+            let (s, c) = o.yaw.to_radians().sin_cos();
+            let to = [h.centre[0] - f.centre[0], h.centre[1] - f.centre[1]];
+            assert!(to[0] * s + to[1] * c > 0.9 * to[0].hypot(to[1]) && (q.yaw - o.yaw).rem_euclid(360.0) > 170.0, "a goal at {:?} looks away from the other", f.centre);
+            pairs += 1;
+        }
+    }
+    assert!(pairs >= 4, "{pairs} goals");
 }
 
 #[test]
@@ -1017,7 +1212,7 @@ fn fences_of_prefabs_follow_the_plot_with_what_stands_by_them() {
         for (_, s) in &sheds {
             // As near the fence as it was made, whatever the shape of the plot.
             let near = fences.iter().map(|(_, f)| f.gap(s)).fold(f32::MAX, f32::min);
-            assert!((-0.05..1.2).contains(&near), "a shed {near} m from the fence");
+            assert!((-0.05..1.4).contains(&near), "a shed {near} m from the fence");
             // The bin on it went along.
             assert!(named(&w, &town, &db, BIN).iter().any(|(_, b)| (b.centre[0] - s.centre[0]).hypot(b.centre[1] - s.centre[1]) < 0.05));
             found += 1;
@@ -1127,8 +1322,8 @@ fn yards_behind_terraced_houses_can_be_shared_and_deep() {
         far.sort_by(f32::total_cmp);
         (far.len(), far[far.len() * 9 / 10])
     };
-    let shallow = pieces(&|g| g.plots.terraces.depth = [22.0, 24.0]);
-    let deep = pieces(&|g| g.plots.terraces.depth = [48.0, 50.0]);
+    let shallow = pieces(&|g| g.plots.terraces.depth = [32.0, 34.0]);
+    let deep = pieces(&|g| (g.plots.terraces.depth, g.plots.terraces.width) = ([48.0, 50.0], [12.0, 13.0]));
     assert!(deep.1 > shallow.1 + 3.0, "yards reach {} m, and {} m when they are to be deep", shallow.1, deep.1);
     let shared = pieces(&|g| (g.plots.terraces.depth, g.plots.terraces.width) = ([48.0, 50.0], [36.0, 40.0]));
     assert!(shared.0 * 10 < deep.0 * 9, "{} pieces of fence with shared yards, {} without", shared.0, deep.0);

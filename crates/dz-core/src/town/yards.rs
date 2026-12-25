@@ -229,8 +229,7 @@ impl Builder<'_> {
             }
             match role {
                 TownRole::Home => self.home_yard(&yard, 1.0, rng),
-                TownRole::Terrace if self.court(plot.placed, &yard, rng) => {}
-                TownRole::Terrace => self.home_yard(&yard, 0.45, rng),
+                TownRole::Terrace => self.fill_back_yard(plot, &yard, rng),
                 TownRole::Flats => self.flats_yard(&yard, rng),
                 TownRole::Church | TownRole::School => self.green_yard(&yard, rng),
                 TownRole::Farm => {}
@@ -258,7 +257,7 @@ impl Builder<'_> {
         }
         self.fill_square(rng);
         self.free = Default::default();
-        self.fill_allotments(rng);
+        self.fill_gardens(rng);
     }
 
     /// The way from the road to the house and to the back of the yard stays open.
@@ -280,7 +279,7 @@ impl Builder<'_> {
     /// stand against the fence with their backs to it, mostly close to one another; firewood,
     /// the kennel, benches and tables stand by the walls of the house; the middle stays open but
     /// for an orchard. `full` is less than 1 for the small yards of city houses.
-    fn home_yard(&mut self, yard: &Yard, full: f32, rng: &mut StdRng) {
+    pub fn home_yard(&mut self, yard: &Yard, full: f32, rng: &mut StdRng) {
         let want = self.g.yards.clone();
         let away = yard.away();
         let [hx, hy] = yard.house;
@@ -392,101 +391,32 @@ impl Builder<'_> {
             self.orchard(yard, ground, rng);
         }
         if has(want.bushes, rng) {
-            // A row along one of the fences.
-            let kind = *BUSHES.choose(rng).unwrap();
-            if let Some(([a, b], inward, _)) = yard.borders.choose(rng).copied() {
-                let long = length(&[a, b]);
-                let step = rng.gen_range(2.2..3.4);
-                let mut s = rng.gen_range(1.0..step);
-                let count = rng.gen_range(2..=6);
-                for _ in 0..count {
-                    if s > long - 1.0 {
-                        break;
-                    }
-                    let off = rng.gen_range(1.0..1.4);
-                    let p = [a[0] + (b[0] - a[0]) * s / long + inward[0] * off, a[1] + (b[1] - a[1]) * s / long + inward[1] * off];
-                    self.plant(kind, p, 0.8, Some(&yard.outline), rng);
-                    s += step * rng.gen_range(0.85..1.15);
-                }
-            }
+            self.bushes(yard, rng);
         }
     }
 
-    /// The courtyard behind terraced houses that all of them share: a path along the back doors,
-    /// bins in a pen, a few cars, garages, and a sandbox or a table in the middle. Gives whether
-    /// there is room for one and it was drawn.
-    fn court(&mut self, placed: usize, yard: &Yard, rng: &mut StdRng) -> bool {
-        let hy = yard.house[1];
-        let (wide, deep) = (yard.x[1] - yard.x[0], yard.y[1] - hy);
-        if wide < 12.0 || deep < 13.0 || rng.gen::<f32>() >= self.g.yards.courts {
-            return false;
-        }
-        self.courts.insert(placed);
-        let away = yard.away();
-        if let Some(m) = self.model(super::data::path("path_panels_damaged")).filter(|_| rng.gen_bool(0.7)) {
-            // Panels end to end, a step from the back doors.
-            let long = m.info.footprint().1 * 2.0 - 0.05;
-            let n = ((wide - 1.0) / long).floor() as usize;
-            for k in 0..n {
-                let p = yard.at((yard.x[0] + yard.x[1]) * 0.5 + (k as f32 - (n as f32 - 1.0) * 0.5) * long, hy + 1.7);
-                let (mut o, f) = self.pose(&m, 0, p, away + FRAC_PI_2, 0.0);
-                let inside = f.corners().iter().all(|c| crate::shapes::point_in_polygon(&yard.outline, c[0], c[1]));
-                if !inside || self.site.solids.hit(&f, 0.0) {
-                    continue;
+    /// A row of bushes along one of the fences.
+    pub fn bushes(&mut self, yard: &Yard, rng: &mut StdRng) {
+        let kind = *BUSHES.choose(rng).unwrap();
+        if let Some(([a, b], inward, _)) = yard.borders.choose(rng).copied() {
+            let long = length(&[a, b]);
+            let step = rng.gen_range(2.2..3.4);
+            let mut s = rng.gen_range(1.0..step);
+            let count = rng.gen_range(2..=6);
+            for _ in 0..count {
+                if s > long - 1.0 {
+                    break;
                 }
-                let h = |x: f32, z: f32| { let q = f.at(x, z); self.w.height.sample(q[0], q[1]) };
-                o.pitch = -((h(0.0, 1.5) - h(0.0, -1.5)) / 3.0).atan().to_degrees();
-                o.roll = (h(0.6, 0.0) - h(-0.6, 0.0)).atan().to_degrees();
-                self.out.objects.push(o);
-                self.free.push(f);
+                let off = rng.gen_range(1.0..1.4);
+                let p = [a[0] + (b[0] - a[0]) * s / long + inward[0] * off, a[1] + (b[1] - a[1]) * s / long + inward[1] * off];
+                self.plant(kind, p, 0.8, Some(&yard.outline), rng);
+                s += step * rng.gen_range(0.85..1.15);
             }
         }
-        let side = if rng.gen_bool(0.5) { 1.0f32 } else { -1.0 };
-        let edge = |s: f32| yard.x[usize::from(s > 0.0)];
-        // One pen for all the houses round it.
-        let pen = yard.at(edge(side) - side * 3.0, yard.y[1] - 1.8);
-        if self.pens.iter().all(|p| (p[0] - pen[0]).hypot(p[1] - pen[1]) > 45.0) {
-            self.pens.push(pen);
-            self.bin_pen(yard, pen, away + PI, rng);
-        }
-        let garages = wide > 24.0 && deep > 19.0 && rng.gen_bool(0.5) && self.set("garage_row_small", yard, yard.at(edge(-side) + side * 9.0, yard.y[1] - 3.6), away + PI, 0.0, 0.5, rng);
-        // Cars with their noses to the fence, or before the garages.
-        let (mut x, y) = (edge(-side) + side * 2.2, if garages { yard.y[1] - 10.0 } else { yard.y[1] - 3.0 });
-        for _ in 0..rng.gen_range(1..=3) {
-            if rng.gen::<f32>() < 0.4 + self.g.yards.wrecks {
-                let nose = if rng.gen_bool(0.75) { 0.0 } else { PI };
-                self.car(CARS.choose(rng).unwrap(), yard.at(x, y), away + nose, rng.gen_range(-6.0..6.0), Some(&yard.outline));
-            }
-            x += side * 3.1;
-        }
-        let mid = hy + 2.6 + (y - 3.0 - hy - 2.6) * 0.5;
-        let c = (yard.x[0] + yard.x[1]) * 0.5;
-        if deep > 16.0 && rng.gen_bool(0.55) {
-            self.set("misc_sandbox", yard, yard.at(c, mid), away, 0.0, 0.3, rng);
-            let toy = *["misc_seesaw", "misc_carousel_small"].choose(rng).unwrap();
-            self.set(toy, yard, yard.at(c + side * 5.2, mid + rng.gen_range(-1.0..1.0)), away + FRAC_PI_2, rng.gen_range(-10.0..10.0), 0.4, rng);
-            for s in [-1.4f32, 1.4] {
-                self.set("misc_bench2", yard, yard.at(c + s, mid - 3.4), away, 0.0, 0.2, rng);
-            }
-        } else if rng.gen::<f32>() < 0.4 + self.g.yards.seats {
-            self.set("misc_woodtable_outdoor", yard, yard.at(c - side * 1.5, mid), away, rng.gen_range(-5.0..5.0), 0.4, rng);
-            self.set("misc_bench2", yard, yard.at(c + side * 2.4, mid), away + FRAC_PI_2, 0.0, 0.2, rng);
-        }
-        for _ in 0..2 {
-            // A shed or two of the households, side by side by the fence.
-            if rng.gen::<f32>() < self.g.yards.sheds * 0.4 {
-                self.by_fence(SHEDS.choose(rng).unwrap(), yard, Spot::Corner, 0.2, 0.5, rng);
-            }
-        }
-        for _ in 0..rng.gen_range(1..=2) {
-            let p = yard.at(rng.gen_range(yard.x[0]..yard.x[1]), rng.gen_range(hy + 5.0..yard.y[1]));
-            self.plant(SHADE.choose(rng).unwrap(), p, 3.0, Some(&yard.outline), rng);
-        }
-        true
     }
 
     /// Fruit trees in rows behind the house, of one or two kinds, with a gap here and there.
-    fn orchard(&mut self, yard: &Yard, ground: f32, rng: &mut StdRng) {
+    pub fn orchard(&mut self, yard: &Yard, ground: f32, rng: &mut StdRng) {
         let hy = yard.house[1];
         let count = ((ground / 110.0) * rng.gen_range(0.4..1.2)).round().clamp(1.0, 9.0) as usize;
         let kinds = [*FRUIT.choose(rng).unwrap(), *FRUIT.choose(rng).unwrap()];
@@ -603,18 +533,17 @@ impl Builder<'_> {
         for plot in &plots {
             self.fence_prefab(plot, &mut laid, &mut pieces, rng);
         }
-        self.fence_allotments(&mut laid, &mut pieces, rng);
-        let fences: Vec<&super::TownFence> = want.fences.iter().filter(|f| f.weight > 0.0 && !f.model.trim().is_empty()).collect();
-        for plot in plots.iter().filter(|p| !fences.is_empty() && want.fenced > 0.0 && !self.sets.contains_key(&p.placed)).collect::<Vec<_>>() {
+        self.fence_back_yards(&plots, &mut laid, &mut pieces, rng);
+        let usable = |list: &'_ [super::TownFence]| list.iter().filter(|f| f.weight > 0.0 && !f.model.trim().is_empty()).cloned().collect::<Vec<_>>();
+        let (fences, services) = (usable(&want.fences), usable(&want.service_fences));
+        let (fences, services): (Vec<&super::TownFence>, Vec<&super::TownFence>) = (fences.iter().collect(), services.iter().collect());
+        for plot in plots.iter().filter(|p| !(fences.is_empty() && services.is_empty()) && want.fenced > 0.0 && !self.sets.contains_key(&p.placed) && !self.backs.contains_key(&p.placed)).collect::<Vec<_>>() {
             let role = self.placed[plot.placed].role;
             let area = { let h = self.placed[plot.placed].foot.half; 4.0 * h[0] * h[1] };
             let share = match role {
                 TownRole::Home => 1.0,
-                // Cars have to get into the yard all share.
-                TownRole::Terrace if self.courts.contains(&plot.placed) => 0.0,
-                TownRole::Terrace => 0.4,
                 TownRole::Church | TownRole::School | TownRole::Farm => 1.2,
-                TownRole::Shop if self.lots.iter().any(|l| l.before.is_some_and(|b| b.0 == plot.placed)) => 1.0,
+                TownRole::Shop if area > super::surroundings::MARKET || self.lots.iter().any(|l| l.before.is_some_and(|b| b.0 == plot.placed)) => 1.1,
                 TownRole::Clinic if ground_behind(role, area) > 20.0 => 1.2,
                 TownRole::Clinic | TownRole::Police => 0.7,
                 TownRole::Flats | TownRole::Office => 0.0,
@@ -625,6 +554,8 @@ impl Builder<'_> {
             }
             let behind_cars = self.lots.iter().any(|l| l.before.is_some_and(|b| b.0 == plot.placed));
             let front = !behind_cars && rng.gen::<f32>() < want.front_fence || matches!(role, TownRole::Church | TownRole::School);
+            let service = matches!(role, TownRole::Shop | TownRole::Clinic | TownRole::Police | TownRole::FireStation | TownRole::Garage | TownRole::PetrolStation);
+            let fences = if service && !services.is_empty() { &services } else { &fences };
             let pool: Vec<&&super::TownFence> = fences.iter().filter(|f| f.street || !front).collect();
             let Some(fence) = pool.choose_weighted(rng, |f| f.weight).ok().copied().or_else(|| fences.first()).copied() else { continue };
             let yard = self.yard(plot);
@@ -643,6 +574,7 @@ impl Builder<'_> {
                 inside = self.in_walls(&line);
             }
             openings.extend(gaps(&inside));
+            face_out(&mut line, &mut openings);
             let g = FenceGen { model: fence.model.clone(), join_corners: true, follow_slope: true, fill_with_shorter: true, one_fence_on_shared_borders: true, laid_before: laid.clone(), openings, seed: rng.gen(), ..Default::default() };
             self.lay_fence(&line, &g, &[&fence.gate, &fence.wide_gate], None, &mut pieces);
             laid.push(line);
@@ -755,15 +687,6 @@ impl Builder<'_> {
         let straight = |l: &[Point]| crate::gen::simplify_line(l, 0.25);
         let (near, far) = (&straight(&plot.outline[..plot.near])[..], &straight(&plot.outline[plot.near..])[..]);
         let at = |t: f32, d: f32| self.at(p.street, p.side, t, d).0;
-        if role == TownRole::Terrace {
-            // Joined houses close the yard to the road, so the fence starts at their backs.
-            let d = p.back - 0.3;
-            let mut line = vec![at(p.t + p.half, d), at(plot.t[1], d)];
-            line.extend(far.iter().copied());
-            line.extend([at(plot.t[0], d), at(p.t - p.half, d)]);
-            line.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.4);
-            return (line, Vec::new());
-        }
         if !front {
             // Only as far as the front of the house, so the house and its fence face the road
             // as one.
@@ -906,6 +829,21 @@ impl<'a> Openings<'a> {
             self.list.extend(gaps(&[(a, b)]));
         } else {
             self.list.push(FenceOpening { gate: true, at, width: 0.0, model: model.to_string(), ..Default::default() });
+        }
+    }
+}
+
+/// Turns the line of a fence so that the fences look out of the ground they close: their -z side,
+/// without posts and rails, lies on the left of the line. On Chernarus and Livonia 8 500 of 8 600
+/// wooden fences by a road stand like that (`settlement_survey sides`).
+pub(super) fn face_out(line: &mut [Point], openings: &mut [FenceOpening]) {
+    let n = line.len();
+    let turn: f32 = (0..n).map(|k| { let (a, b) = (line[k], line[(k + 1) % n]); a[0] * b[1] - b[0] * a[1] }).sum();
+    if turn > 0.0 {
+        let total = length(line);
+        line.reverse();
+        for o in openings {
+            o.at = total - o.at;
         }
     }
 }

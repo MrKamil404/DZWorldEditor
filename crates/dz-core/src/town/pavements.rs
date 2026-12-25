@@ -201,7 +201,10 @@ impl Builder<'_> {
         // Houses keep off pavements, but what was on the map before may stand there.
         let fixed = self.site.fixed;
         out.retain(|(_, f)| f.corners().iter().all(|c| self.site.dry(self.w, *c)) && !self.site.solids.hit_first(&f.grown(-1.2), fixed));
-        self.out.objects.extend(out.into_iter().map(|(o, _)| o));
+        for (o, f) in out {
+            self.out.objects.push(o);
+            self.paved.push(f);
+        }
     }
 
     /// Leaves out the ways into car parks.

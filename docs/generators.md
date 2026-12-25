@@ -258,10 +258,19 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   The houses between two corners are chosen so that their widths fill the street, wall to wall.
   Where no choice fits, or a row gets long, a way into the yards stays open, wide enough for a
   car. The more different terraced houses there are under **Buildings**, the more rows close.
-* **Housing estates** are where blocks of flats stand: rows of blocks on a lawn of their own, with
-  paths to the entrances, a playground, rows of garages, trees and a car park by the street. Set how
-  many estates there are and how many blocks each has. **Blocks of flats** in the settings above
-  puts single blocks between the houses too; it is 0 in new places.
+  * Behind each row lie long yards, and two rows never stand back to back without them. Two or
+    three houses share a yard. A path of old panels leads along the back doors, then comes the
+    court, and at the back of many yards lie small fenced gardens with greenhouses, firewood and
+    hutches.
+* **Housing estates** are where blocks of flats stand: on a lawn of their own, with paths to the
+  entrances, a playground, garages, trees and a car park by the street. Set how many estates there
+  are and how many blocks each has. **Blocks of flats** in the settings above puts single blocks
+  between the houses too; it is 0 in new places.
+  * **Scattered blocks** is the share of estates whose blocks stand freely, each at an angle of its
+    own, with winding paths between them. In the others the blocks stand in straight rows. At 0 all
+    estates have rows, at 100 % none has.
+  * **Between the blocks m** says how far apart they stand; each estate takes a value between the
+    two. Where streets leave too little room they stand closer.
 * **Buildings** are listed by what they are for. Choose where each may stand and how often it
   comes. **Front** is the side that looks at the road. *Automatic* takes the side the game's maps
   turn to the road; for your own models it takes the side with the most doors. If a model of yours
@@ -282,34 +291,39 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   bays**. **Details round them** sets how much stands there: tables and sunshades at pubs, pallets,
   crates and containers behind shops, fire engines before a fire station, police cars and concrete
   blocks at the police, tyres round garages. Town halls and offices have a paved forecourt with
-  benches, lamps and flags, hospitals an ambulance by the entrance, a way for cars to the back and
-  a garden with benches there, and shops their deliveries at the back.
+  benches, lamps and flags, and a place has only one town hall. Hospitals have an ambulance by the
+  entrance and a way for cars to the back. Behind them lies a garden with benches, or a camp with
+  tents, ambulances before the garages and army lorries by the kerb. Shops have containers, pallets,
+  rubbish and now and then an old bus at the back.
 * **Petrol stations** (in **Shops, services and farms**) stand on main roads, on a hard surface
   with two ways in, so a car drives through past the pumps. Some have a garage for repairs.
-* **Allotment gardens** (in the same place) are rows of small fenced gardens on both sides of a
-  path, near the edge: greenhouses, sheds, firewood, tables and fruit trees.
 * **Plots and fences**, **In the yards** and **Along the streets** set the rest: how many plots are
   fenced and with what, sheds, outdoor toilets, greenhouses, fruit trees, firewood, power poles,
   street lamps, bus stops, water pumps and road signs.
   * How big plots are is set for houses, terraced houses, blocks of flats, and shops and services,
     each on its own. **Depth m** is the length from the road to the back. With **Set the width** you
     choose the width along the road too. Give terraced houses a large depth for long yards behind
-    them, and houses a large width for wide gardens. With a width for terraced houses, neighbours
-    share one yard. Where there is less room, plots are smaller.
-  * **Shared courtyards** says how many yards behind terraced houses belong to all neighbours: a
-    path along the back doors, bins, parked cars, garages and a sandbox, without fences.
+    them, and houses a large width for wide gardens. Where there is less room, plots are smaller.
+  * **Shared courtyards** says how many yards behind terraced houses belong to all neighbours:
+    bins, a row of sheds, parked cars, garages and a sandbox. The others look like the yard of one
+    house. **Small gardens at the back** says how many rows have gardens at the far end.
   * **Cars at the kerb per 100 m** parks wrecks along the paved streets in the middle, and half as
     many round it. None stands at a crossing, a gate or a bus stop.
   * Each fence has a **Wicket** and a **Gate for cars**. The wicket stands near the path to the
     door and the gate where the drive is, both only where whole fence pieces fit beside them.
   * Fences keep clear of houses, sheds and wrecks: a piece that would go through one is left out.
+    Their good side looks out of the plot, the posts and rails stand inside.
+  * **Fences of shops, clinics and stations** are a list of their own: wire mesh, brick and concrete.
+    With none in the list they get the same fences as houses.
   * **Pavements** line main and side streets with a hard surface, in the parts of the place you
     choose. They turn the corners at crossings and stop at lanes and dirt roads. Choose the pavement
     for main streets and for side streets: *Wide*, *Narrow*, *None* or *Automatic*, which is wide in
     the middle of towns and narrow elsewhere. **Gap to the road m** moves the pavement away from the
     road.
   * **Trees by the pavement** stand behind it, in a grate, and never in the pavement itself.
-  * **Wires between poles** hang the wires on the wooden poles of the game.
+  * **Wires between poles** hang the wires on the wooden poles of the game. Poles stand behind the
+    pavement. At the end of a line and where lines meet stand the poles made for that, and the lines
+    of side streets join the one of the street they leave.
 * **Ground**: no building stands on ground steeper than **Max slope**, in water or on another
   building. The ground under buildings and streets is levelled, plants in the way are taken away
   and the yards, roadsides and the middle get their surfaces.

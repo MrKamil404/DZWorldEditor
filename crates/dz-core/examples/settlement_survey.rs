@@ -7,7 +7,9 @@
 //! [`beside`]), `yards` (what the things in yards lean on), `services` (what stands round shops,
 //! pubs, stations and the like, and on which side), `parking` (the painted lines of car parks:
 //! how far apart they lie, how long a row is and which wrecks stand between them), `blocks`
-//! (terraced houses that touch: how many stand in one row and on how many sides of a block).
+//! (terraced houses that touch: how many stand in one row and on how many sides of a block),
+//! `sides` (which side of a fence looks to the road, and which of a goal to the other goal),
+//! `wires` (where wires end at the poles of a map, in the axes of the pole).
 use dayz_road_tool::roads::{self, PlacedPart};
 use dz_core::model_info::ModelDb;
 use dz_core::*;
@@ -449,6 +451,101 @@ fn fences(maps: &[Map], db: &ModelDb) {
     }
 }
 
+/// Which side of the fences in a town looks to the road, and which way the goals of football
+/// pitches stand: per model how often its +z side faces the road, or the other goal.
+fn sides(maps: &[Map], db: &ModelDb) {
+    // Model -> (+z to the road, -z to the road), then (+z away from the nearest home, -z).
+    let mut by: BTreeMap<String, [usize; 4]> = BTreeMap::new();
+    let mut goals: BTreeMap<String, [usize; 4]> = BTreeMap::new();
+    for m in maps {
+        let g = squares(m, is_home);
+        let gates = squares(m, |p| p.contains("football_gate") || p.contains("basket"));
+        for (n, t) in m.things.iter().enumerate() {
+            let path = &m.models[t.model];
+            let (s, c) = t.yaw.to_radians().sin_cos();
+            let local = |v: [f32; 2]| [v[0] * c - v[1] * s, v[0] * s + v[1] * c];
+            if path.contains("football_gate") || path.contains("basket") {
+                let other = near(&gates, t.x, t.z).filter(|k| *k as usize != n).map(|k| { let o = &m.things[k as usize]; let v = [o.x - t.x, o.z - t.z]; (v[0].hypot(v[1]), v) }).filter(|o| o.0 > 8.0).min_by(|a, b| a.0.total_cmp(&b.0));
+                if let Some((_, v)) = other {
+                    let l = local(v);
+                    let e = goals.entry(path.clone()).or_default();
+                    e[if l[1].abs() >= l[0].abs() { if l[1] > 0.0 { 0 } else { 2 } } else if l[0] > 0.0 { 1 } else { 3 }] += 1;
+                }
+                continue;
+            }
+            if !path.contains("\\walls\\") || path.contains("pole") { continue; }
+            let i = db.get(path);
+            let mid = [(i.min[0] + i.max[0]) * 0.5, (i.min[2] + i.max[2]) * 0.5];
+            let at = [t.x + mid[0] * c + mid[1] * s, t.z - mid[0] * s + mid[1] * c];
+            // Only those along a road, with a home on their other side.
+            let Some((d, q, _)) = m.road_near(at, 1) else { continue };
+            if d > 14.0 { continue; }
+            let road = local([q[0] - at[0], q[1] - at[1]]);
+            if road[1].abs() < d * 0.9 { continue; }
+            let home = near(&g, t.x, t.z).map(|k| { let h = &m.things[k as usize]; local([h.x - at[0], h.z - at[1]]) }).min_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
+            let Some(h) = home.filter(|h| h[0].hypot(h[1]) < 30.0) else { continue };
+            let e = by.entry(path.clone()).or_default();
+            e[if road[1] > 0.0 { 0 } else { 1 }] += 1;
+            if h[1] * road[1] < 0.0 { e[if road[1] > 0.0 { 2 } else { 3 }] += 1; }
+        }
+    }
+    println!("{:<70} {:>6} {:>6}   with the home behind it {:>6} {:>6}", "fence", "+z", "-z", "+z", "-z");
+    for (p, e) in by.iter().filter(|(_, e)| e[0] + e[1] >= 8) { println!("{p:<70} {:>6} {:>6} {:>30} {:>6}", e[0], e[1], e[2], e[3]); }
+    println!("goals: the side to the other goal, +z +x -z -x");
+    for (p, e) in &goals { println!("{p:<70} {e:?}"); }
+}
+
+/// Where wires end near the poles of a map, in the axes of the pole: right, up and to its front.
+fn wires(files: &[PathBuf], db: &ModelDb) -> anyhow::Result<()> {
+    for file in files.iter().filter(|f| f.is_file()) {
+        let map = wrp::Wrp::parse(&std::fs::read(file)?)?;
+        // From the place of the mesh a file stores to a point measured from the ground origin.
+        let point = |o: &wrp::WrpObject, p: [f32; 3], c: [f32; 3]| [0, 1, 2].map(|k| o.matrix[9 + k] + (0..3).map(|a| o.matrix[a * 3 + k] * (p[a] - c[a])).sum::<f32>());
+        let mut ends: HashMap<(i32, i32), Vec<([f32; 3], usize)>> = HashMap::new();
+        let mut names: Vec<String> = Vec::new();
+        for o in map.objects.iter().filter(|o| o.model.to_ascii_lowercase().contains("power_wire")) {
+            let path = objects::ObjectStore::normalize_path(&o.model);
+            let i = db.get(&path);
+            let stem = path.rsplit('\\').next().unwrap_or("").to_string();
+            let name = names.iter().position(|n| *n == stem).unwrap_or_else(|| { names.push(stem); names.len() - 1 });
+            let (y, along_x) = (i.max[1], i.max[0] - i.min[0] > i.max[2] - i.min[2]);
+            for e in [0, 1] {
+                let p = if along_x { [[i.min[0], i.max[0]][e], y, 0.0] } else { [0.0, y, [i.min[2], i.max[2]][e]] };
+                let p = point(o, p, i.center);
+                ends.entry(key(p[0], p[2])).or_default().push((p, name));
+            }
+        }
+        // Pole -> (count, those with wires, place in 0.1 m and wire -> count).
+        type Seen = (usize, usize, HashMap<([i32; 3], usize), usize>);
+        let mut by: BTreeMap<String, Seen> = BTreeMap::new();
+        for o in map.objects.iter().filter(|o| o.model.to_ascii_lowercase().contains("power_pole")) {
+            let path = objects::ObjectStore::normalize_path(&o.model);
+            let i = db.get(&path);
+            let at = point(o, [0.0; 3], i.center);
+            let e = by.entry(path).or_default();
+            e.0 += 1;
+            let (a, b) = key(at[0], at[2]);
+            let mut any = false;
+            for (p, name) in (-1..=1).flat_map(|i| (-1..=1).map(move |j| (a + i, b + j))).filter_map(|k| ends.get(&k)).flatten() {
+                let d = [p[0] - at[0], p[1] - at[1], p[2] - at[2]];
+                if d[0].hypot(d[2]) > 2.2 || !(3.0..20.0).contains(&d[1]) { continue; }
+                any = true;
+                let l = [0, 1, 2].map(|a| ((0..3).map(|k| o.matrix[a * 3 + k] * d[k]).sum::<f32>() * 10.0).round() as i32);
+                *e.2.entry((l, *name)).or_default() += 1;
+            }
+            e.1 += usize::from(any);
+        }
+        println!("== {}", file.display());
+        for (p, (n, with, at)) in &by {
+            println!("{p}  {n}, {with} with wires");
+            let mut v: Vec<_> = at.iter().collect();
+            v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+            for ((l, name), c) in v.into_iter().take(9) { println!("    {c:>5}  {:?}  {}", l.map(|v| v as f32 / 10.0), names[*name]); }
+        }
+    }
+    Ok(())
+}
+
 /// How far apart street lamps and poles stand along the roads of towns.
 fn poles(maps: &[Map]) {
     for m in maps {
@@ -859,6 +956,8 @@ fn main() -> anyhow::Result<()> {
         "blocks" => blocks(&maps, &db),
         "fences" => fences(&maps, &db),
         "poles" => poles(&maps),
+        "sides" => sides(&maps, &db),
+        "wires" => wires(&files, &db)?,
         "beside" => beside(&maps, &db),
         "yards" => yards(&maps, &db),
         "services" => services(&maps, &db),

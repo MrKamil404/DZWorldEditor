@@ -173,11 +173,25 @@ pub fn put(w: &mut World, db: &ModelDb, id: u64, town: Town, models: &[String]) 
     let again: HashSet<u32> = taken.iter().map(|(i, _)| *i).filter(|i| fresh.remove(i)).collect();
     change.retain(|c| c.1.is_some() || !again.contains(&c.0));
     change.extend(taken.into_iter().filter(|(i, _)| !again.contains(i)).map(|(i, o)| (i, Some(o), None)));
-    if let Some(g) = w.generators.iter_mut().find(|g| g.id == id) {
-        (g.objects, g.routes, g.removed) = (ids, routes, removed);
-    }
     if let Some(r) = area {
         w.recompose(Some(r));
+        // The ground under the poles is another one now, and that under the middle of a wire too.
+        let mut hung: HashMap<u32, crate::objects::Obj> = HashMap::new();
+        for wire in &town.wires {
+            let [Some(a), Some(b), Some(old)] = [wire.ends[0].0, wire.ends[1].0, wire.object].map(|k| w.objects.get(ids[k]).copied()) else { continue };
+            let mut o = wire.between(w, db, a, b);
+            o.set_layer(old.layer());
+            w.objects.update(ids[wire.object], o);
+            hung.insert(ids[wire.object], o);
+        }
+        for (i, _, now) in &mut change {
+            if let (Some(o), Some(n)) = (hung.get(i), now.as_mut()) {
+                *n = *o;
+            }
+        }
+    }
+    if let Some(g) = w.generators.iter_mut().find(|g| g.id == id) {
+        (g.objects, g.routes, g.removed) = (ids, routes, removed);
     }
     let mut changes = vec![Change::Objects(change), Change::Generators(before.0), Change::Routes(before.2)];
     if area.is_some() {

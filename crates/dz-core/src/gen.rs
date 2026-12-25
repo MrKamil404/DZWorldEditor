@@ -2864,7 +2864,7 @@ pub fn power_objects(w: &mut World, db: &crate::model_info::ModelDb, assets: &As
 }
 
 /// The wire model `path`, `length` metres long and `height` over its fastenings, strung from `a`
-/// to `b` (x, height, z).
+/// to `b` (x, height, z). A wire that is made shorter hangs less, and its ends lie lower too.
 pub fn wire_between(w: &mut World, db: &crate::model_info::ModelDb, path: &str, length: f32, height: f32, a: [f32; 3], b: [f32; 3]) -> Obj {
     let info = db.get(path);
     let flat = ((b[0] - a[0]).powi(2) + (b[2] - a[2]).powi(2)).sqrt().max(0.1);
@@ -2879,7 +2879,7 @@ pub fn wire_between(w: &mut World, db: &crate::model_info::ModelDb, path: &str, 
     let shift = if along_x { -cx } else { cz } * scale;
     let (ux, uz) = ((b[0] - a[0]) / flat, (b[2] - a[2]) / flat);
     let (x, z) = ((a[0] + b[0]) * 0.5 - ux * shift, (a[2] + b[2]) * 0.5 - uz * shift);
-    let elevation = (a[1] + b[1]) * 0.5 + height - w.height.sample(x, z);
+    let elevation = (a[1] + b[1]) * 0.5 + height * scale - w.height.sample(x, z);
     let model = w.objects.intern(path);
     Obj { x, z, elevation, yaw, pitch, roll, scale, model, flags: 0 }
 }

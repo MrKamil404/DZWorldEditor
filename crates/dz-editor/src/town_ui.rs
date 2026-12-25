@@ -160,11 +160,10 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             if let Some(n) = g.services.count_mut(role) { count_row(ui, t(role.name()), n, 0..=20); }
         }
         for k in &mut g.groups { ui.push_id(k.id, |ui| count_row(ui, k.name.clone(), &mut k.count, 0..=20)); }
-        ui.scope(|ui| count_row(ui, t("Allotment gardens"), &mut g.services.allotments, 0..=20)).response.on_hover_text(t("Rows of small fenced gardens along a path, with greenhouses and sheds, near the edge of the place."));
     });
     group(ui, "town_estates", format!("{} ({})", t("Housing estates"), g.estates.count), false, |ui| {
         let e = &mut g.estates;
-        ui.weak(t("Blocks of flats in rows on a lawn of their own, with a car park by the street."));
+        ui.weak(t("Blocks of flats on a lawn of their own, with a car park by the street."));
         count_row(ui, t("Housing estates"), &mut e.count, 0..=20);
         if e.count > 0 {
             let had = e.blocks;
@@ -173,6 +172,9 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             if e.blocks[1] < e.blocks[0] {
                 if had[0] != e.blocks[0] { e.blocks[1] = e.blocks[0]; } else { e.blocks[0] = e.blocks[1]; }
             }
+            ui.scope(|ui| share(ui, t("Scattered blocks"), &mut e.scattered)).response.on_hover_text(t("Share of the estates whose blocks stand freely, each at an angle of its own, with winding paths of old panels. In the others they stand in straight rows."));
+            let [a, b] = &mut e.apart;
+            range_row(ui, t("Between the blocks m"), a, b, 12.0..=60.0, 0.5);
             ui.checkbox(&mut e.paths, t("Paths to the entrances"));
             share(ui, t("Rows of garages"), &mut e.garages);
             share(ui, t("Playgrounds"), &mut e.playgrounds);
@@ -227,6 +229,9 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         share(ui, t("Fenced plots"), &mut g.plots.fenced);
         share(ui, t("Fence by the road"), &mut g.plots.front_fence);
         fences(ui, &mut g.plots.fences, cx);
+        ui.separator();
+        ui.label(t("Fences of shops, clinics and stations")).on_hover_text(t("With none in the list they get the fences above."));
+        ui.push_id("service_fences", |ui| fences(ui, &mut g.plots.service_fences, cx));
     });
     group(ui, "town_yards", t("In the yards"), false, |ui| {
         ui.weak(t("Share of yards that have it."));
@@ -239,7 +244,8 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             share(ui, label, v);
         }
         if g.zones.iter().any(|z| z.terraces > 0.0) {
-            ui.scope(|ui| share(ui, t("Shared courtyards"), &mut y.courts)).response.on_hover_text(t("Yards behind terraced houses that all neighbours use: a path along the back doors, bins, parked cars, garages and a sandbox in place of sheds and gardens."));
+            ui.scope(|ui| share(ui, t("Shared courtyards"), &mut y.courts)).response.on_hover_text(t("Yards behind terraced houses that all neighbours use: bins, a row of sheds, parked cars, garages and a sandbox. The others look like the yard of one house."));
+            ui.scope(|ui| share(ui, t("Small gardens at the back"), &mut y.back_gardens)).response.on_hover_text(t("Share of the rows of terraced houses with small fenced gardens at the far end of their yards: greenhouses, firewood, sheds and hutches. They need deep plots."));
         }
     });
     group(ui, "town_side", t("Along the streets"), false, |ui| {
@@ -539,7 +545,7 @@ fn plot_sizes(ui: &mut egui::Ui, p: &mut dz_core::town::TownPlots) {
     let [a, b, c] = [&mut p.terraces, &mut p.flats, &mut p.services].map(|s| (&mut s.width, &mut s.depth));
     let kinds = [
         (t("Houses"), (&mut p.width, &mut p.depth), [18.0, 36.0], t("The width of a plot along the road. Without it plots are as wide as the gaps between the houses, set in How densely houses stand.")),
-        (t("Terraced houses"), a, [24.0, 40.0], t("The width of a yard along the road. Without it each house has a yard of its own; with it neighbours share one.")),
+        (t("Terraced houses"), a, [24.0, 40.0], t("The width of a yard along the road. The houses of a row share their yards, two or three of them each; without a width it is chosen for them.")),
         (t("Blocks of flats"), b, [40.0, 70.0], t("The width of a plot along the road. Without it plots are as wide as the gaps between the houses, set in How densely houses stand.")),
         (t("Shops and services"), c, [30.0, 60.0], t("The width of a plot along the road. Without it a plot reaches half way to the neighbours.")),
     ];
