@@ -37,24 +37,24 @@ const RISE: f32 = 7.0;
 /// A rectangle beside a street with its own measure: `x` along the street from one of its ends,
 /// `y` away from the street.
 #[derive(Clone, Copy)]
-struct Ground {
-    foot: Footprint,
-    mirror: f32,
+pub(super) struct Ground {
+    pub foot: Footprint,
+    pub mirror: f32,
 }
 
 impl Ground {
-    fn at(&self, x: f32, y: f32) -> Point {
+    pub fn at(&self, x: f32, y: f32) -> Point {
         let [hx, hy] = self.foot.half;
         self.foot.at(self.mirror * (x - hx), y - hy)
     }
     /// A direction of its own as an angle from north.
-    fn towards(&self, x: f32, y: f32) -> f32 {
+    pub fn towards(&self, x: f32, y: f32) -> f32 {
         let a = self.foot.axes;
         let v = [a[0][0] * self.mirror * x + a[1][0] * y, a[0][1] * self.mirror * x + a[1][1] * y];
         v[0].atan2(v[1])
     }
     /// The part of it from `x0`, `y0` to `x1`, `y1`.
-    fn part(&self, x: [f32; 2], y: [f32; 2]) -> Footprint {
+    pub fn part(&self, x: [f32; 2], y: [f32; 2]) -> Footprint {
         Footprint { centre: self.at((x[0] + x[1]) * 0.5, (y[0] + y[1]) * 0.5), axes: self.foot.axes, half: [(x[1] - x[0]) * 0.5, (y[1] - y[0]) * 0.5] }
     }
 }
@@ -111,7 +111,7 @@ impl Builder<'_> {
         }
         spots.sort_by(|a, b| a.0.total_cmp(&b.0));
         // On a bend the street reaches into the rectangle: that is left to `fits`.
-        spots.retain(|s| self.fits(&s.4, &Room { others: 1.0, road: 0.2 }));
+        spots.retain(|s| self.fits(&s.4, &Room { others: 1.0, road: 0.2, behind: 0.0 }));
         spots
     }
 
@@ -189,7 +189,7 @@ impl Builder<'_> {
             self.estate_paths(plan, g, front, steps.clamp(1.9, LAWN - 3.0), [strip + 3.5, first + step * (plan.blocks - 1) as f32 + half * 0.4]);
         }
         let yard = Yard::open(&g.foot);
-        let seat = self.seat();
+        let seat = self.bench();
         // By every entrance.
         for slab in 0..plan.slabs {
             for k in 0..plan.blocks {
@@ -220,10 +220,6 @@ impl Builder<'_> {
     fn runs(&self, street: usize, t: f32, g: &Ground) -> f32 {
         let d = along(&self.net.streets[street].points, t).1;
         (g.foot.axes[0][0] * d[0] + g.foot.axes[0][1] * d[1]).signum()
-    }
-
-    fn seat(&mut self) -> &'static str {
-        if self.g.region == super::TownRegion::Livonia && self.model(path("misc_bench7")).is_some() { "misc_bench7" } else { "misc_bench2" }
     }
 
     /// The car park by the street, the bins beside it and the garages at its end.
@@ -265,35 +261,9 @@ impl Builder<'_> {
                 self.free.push(drive);
             }
         }
-        // Three bins in a pen, open to the car park.
-        let bins: &[&str] = if self.g.region == super::TownRegion::Livonia { &["garbage_container2_closed", "garbage_container2_closed", "garbage_container2_open"] } else { &["garbage_container", "garbage_container", "garbage_container_glass", "garbage_container_paper"] };
+        // The bins stand beside it.
         let yard = Yard::open(&g.foot);
-        let (x, y) = (strip + 1.3, (deep * 0.5).min(8.0));
-        let count = rng.gen_range(2..=3);
-        let long = count as f32 * 1.6 + 0.3;
-        for k in 0..count {
-            let at = g.at(x, y + (k as f32 - (count - 1) as f32 * 0.5) * 1.6);
-            self.set(bins[rng.gen_range(0..bins.len())], &yard, at, g.towards(-1.0, 0.0), rng.gen_range(-5.0..5.0), 0.0, rng);
-        }
-        if let Some(m) = self.model(path("wall_garbcont")) {
-            let piece = m.info.footprint().1 * 2.0;
-            // Behind the bins, and at both ends.
-            let n = (long / piece).ceil() as usize;
-            let mut wall = |at: Point, along: f32| {
-                let (o, f) = self.pose(&m, 0, at, along, 0.0);
-                if !self.site.solids.hit(&f, 0.0) {
-                    self.put(o, f);
-                }
-            };
-            for k in 0..n {
-                wall(g.at(x + 1.05, y + (k as f32 - (n - 1) as f32 * 0.5) * piece), g.towards(0.0, 1.0));
-            }
-            for s in [-1.0f32, 1.0] {
-                for k in 0..2 {
-                    wall(g.at(x + 0.45 - k as f32 * piece, y + s * (n as f32 * piece * 0.5 + 0.1)), g.towards(1.0, 0.0));
-                }
-            }
-        }
+        self.bin_pen(&yard, g.at(strip + 1.3, (deep * 0.5).min(8.0)), g.towards(-1.0, 0.0), rng);
     }
 
     fn garage(&mut self) -> Option<(Model, usize, String)> {
@@ -338,7 +308,7 @@ impl Builder<'_> {
 
     /// Sandboxes, a seesaw and a carousel with benches round them, and a small football pitch
     /// where the court is long enough.
-    fn playground(&mut self, yard: &Yard, g: &Ground, x: [f32; 2], y: [f32; 2], rng: &mut StdRng) {
+    pub fn playground(&mut self, yard: &Yard, g: &Ground, x: [f32; 2], y: [f32; 2], rng: &mut StdRng) {
         let mid = (y[0] + y[1]) * 0.5;
         let long = x[1] - x[0];
         let pitch = long > 46.0;
@@ -355,7 +325,7 @@ impl Builder<'_> {
                 self.set(name, yard, g.at(c + a, mid + b), g.towards(1.0, 0.0), rng.gen_range(-12.0..12.0), 0.5, rng);
             }
         }
-        let seat = self.seat();
+        let seat = self.bench();
         for [dx, dy] in [[-2.2f32, 7.4f32], [3.0, 7.4], [-2.2, -7.4], [3.0, -7.4], [11.0, 0.0], [-10.4, 0.6]] {
             if rng.gen_bool(0.6) {
                 // They look at the sandbox.

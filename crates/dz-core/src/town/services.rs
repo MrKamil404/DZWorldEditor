@@ -57,27 +57,26 @@ fn things(role: TownRole) -> &'static [(&'static str, Place, u32, u32)] {
     use Place::*;
     match role {
         TownRole::Shop => &[
-            ("garbage_container2_closed", Wall(&[2, 2, 1, 3], 0.4), 2, 8), ("misc_pallets3", Wall(&[2, 2, 1, 3], 0.4), 2, 7), ("misc_boxwooden", Wall(&[2], 0.15), 3, 6), ("misc_pallet", Wall(&[1, 2, 3], 0.4), 2, 5),
+            ("garbage_container2_closed", Wall(&[2, 1, 3], 0.4), 1, 3), ("misc_pallets3", Wall(&[2, 2, 1, 3], 0.4), 2, 7), ("misc_boxwooden", Wall(&[2], 0.15), 3, 6), ("misc_pallet", Wall(&[1, 2, 3], 0.4), 2, 5),
             ("garbage_bin2", Wall(&[0], 0.15), 1, 8), ("misc_pallets1", Fence, 1, 4), ("misc_woodtable_outdoor", Wall(&[1, 3], 1.2), 1, 2),
         ],
         TownRole::Pub => &[
-            ("misc_woodtable_outdoor", Wall(&[0, 1, 1, 2, 2, 3, 3], 0.8), 4, 10), ("garbage_bin2", Wall(&[0, 1, 3], 0.15), 1, 7), ("garbage_container2_closed", Wall(&[2], 0.4), 1, 5), ("misc_pallets3", Wall(&[2], 0.4), 1, 4),
+            ("misc_woodtable_outdoor", Wall(&[0, 1, 3], 0.8), 2, 7), ("garbage_bin2", Wall(&[0, 1, 3], 0.15), 1, 7), ("garbage_container2_closed", Wall(&[2], 0.4), 1, 5), ("misc_pallets3", Wall(&[2], 0.4), 1, 4),
             ("misc_boxwooden", Wall(&[1, 2, 3], 0.15), 2, 4), ("misc_table", Wall(&[2, 3], 1.0), 1, 2),
         ],
         TownRole::Kiosk => &[("garbage_bin2", Wall(&[0, 1, 3], 0.1), 1, 8), ("misc_boxwooden", Wall(&[2], 0.1), 1, 4), ("misc_woodtable_outdoor", Wall(&[1, 3], 0.7), 1, 4)],
-        TownRole::Clinic => &[("misc_bench1", Wall(&[0], 0.2), 2, 8), ("garbage_bin2", Wall(&[0], 0.15), 1, 8), ("garbage_container2_closed", Wall(&[1, 2, 3], 0.4), 2, 7), ("misc_pallets1", Wall(&[2], 0.5), 1, 2)],
+        TownRole::Clinic => &[("misc_bench1", Wall(&[1, 2, 3], 0.2), 2, 5), ("misc_pallets1", Wall(&[2], 0.5), 1, 2)],
         TownRole::Police => &[
-            ("roadblock_cncblock", Before, 3, 6), ("roadblock_bags_long", Before, 1, 4), ("garbage_container2_closed", Wall(&[1, 2, 3], 0.4), 1, 6), ("garbage_bin2", Wall(&[0], 0.15), 1, 7), ("misc_pallets3", Wall(&[1, 2, 3], 0.4), 1, 4),
+            ("roadblock_cncblock", Before, 3, 6), ("roadblock_bags_long", Before, 1, 4), ("garbage_bin2", Wall(&[0], 0.15), 1, 7), ("misc_pallets3", Wall(&[1, 2, 3], 0.4), 1, 4),
             ("misc_concreteblock1", Fence, 2, 3),
         ],
         TownRole::FireStation => &[
-            ("misc_pallets3", Wall(&[1, 2, 3], 0.4), 2, 7), ("tank_small_rusty", Wall(&[1, 3], 0.8), 1, 5), ("garbage_container2_closed", Wall(&[1, 2, 3], 0.4), 1, 7), ("misc_tire", Wall(&[1, 2, 3], 0.3), 3, 6),
+            ("misc_pallets3", Wall(&[1, 2, 3], 0.4), 2, 7), ("tank_small_rusty", Wall(&[1, 3], 0.8), 1, 5), ("misc_tire", Wall(&[1, 2, 3], 0.3), 3, 6),
             ("misc_boxwooden", Wall(&[1, 2, 3], 0.15), 2, 5), ("misc_pallet", Fence, 2, 6),
         ],
-        TownRole::School => &[("misc_bench2", Wall(&[0, 0, 1, 2, 3], 0.2), 5, 10), ("garbage_bin2", Wall(&[0, 0, 2], 0.15), 2, 8), ("garbage_container", Wall(&[2], 0.5), 2, 9), ("misc_woodtable_outdoor", Wall(&[2], 2.0), 2, 5)],
+        TownRole::School => &[("misc_bench2", Wall(&[0, 0, 1, 2, 3], 0.2), 5, 10), ("garbage_bin2", Wall(&[0, 0, 2], 0.15), 2, 8), ("misc_woodtable_outdoor", Wall(&[2], 2.0), 2, 5)],
         TownRole::Office => &[
-            ("misc_bench1", Wall(&[0], 0.2), 2, 7), ("garbage_bin2", Wall(&[0], 0.15), 1, 7), ("garbage_container2_closed", Wall(&[1, 2, 3], 0.4), 2, 7), ("misc_woodtable_outdoor", Wall(&[1, 2, 3], 1.5), 2, 5),
-            ("misc_pallets3", Wall(&[2], 0.4), 1, 4),
+            ("garbage_bin2", Wall(&[0], 0.15), 1, 7), ("garbage_container2_closed", Wall(&[2], 0.4), 2, 6), ("misc_woodtable_outdoor", Wall(&[1, 2, 3], 1.5), 2, 5), ("misc_pallets3", Wall(&[2], 0.4), 1, 4),
         ],
         TownRole::Garage => &[
             ("misc_tire", Wall(&[1, 2, 3], 0.2), 3, 7), ("misc_boxwooden", Wall(&[1, 2, 3], 0.15), 2, 5), ("misc_pallets3", Wall(&[1, 2, 3], 0.3), 1, 5), ("misc_tirepile_large", Wall(&[1, 3], 0.4), 1, 3),
@@ -154,7 +153,7 @@ impl Builder<'_> {
                 }
                 let (centre, out) = self.at(street, side, c, self.edge(street, c) + 0.2 + deep * 0.5);
                 let foot = Footprint::new(centre, out[0].atan2(out[1]).to_degrees(), [wide * 0.5, deep * 0.5]);
-                if !self.fits(&foot, &Room { others: 0.6, road: 0.1 }) || self.unevenness(&foot) > 2.2 {
+                if !self.fits(&foot, &Room { others: 0.6, road: 0.1, behind: 0.0 }) || self.unevenness(&foot) > 2.2 {
                     continue;
                 }
                 // Which way along the street the x of the car park runs.

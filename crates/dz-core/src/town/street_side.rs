@@ -67,6 +67,11 @@ impl Builder<'_> {
                 spots.sort_by(|a, b| a.0.total_cmp(&b.0));
                 for (_, i, side, t) in spots.into_iter().take(80) {
                     let bus = level == 0;
+                    // Not before the door of a public building.
+                    let probe = Footprint::new(self.at(i, side, t, self.edge(i, t) + 1.5).0, 0.0, [2.5, 2.5]);
+                    if self.grounds.iter().any(|(_, g)| g.gap(&probe) < 0.0) {
+                        continue;
+                    }
                     let model = if bus { path(stop) } else if livonia || rng.gen_bool(0.5) { path("misc_well_pump_yellow") } else { path("misc_well_pump_blue") };
                     if let Some(f) = self.roadside(model, i, side, t, if bus { 0.4 } else { 1.4 }, 0.0, 1.5, rng) {
                         self.kept.push(f.grown(0.8));

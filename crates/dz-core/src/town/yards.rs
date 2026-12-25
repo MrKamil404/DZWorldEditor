@@ -21,8 +21,8 @@ const BUSHES: [&str; 4] = ["b_prunusspinosa_1s", "b_corylusavellana_1f", "b_samb
 /// back of the plot, both from the middle of the house.
 pub(super) struct Yard {
     centre: Point,
-    right: Point,
-    back: Point,
+    pub right: Point,
+    pub back: Point,
     /// Half the width and half the depth of the house.
     pub house: [f32; 2],
     /// How far the plot reaches: left, right, front, back.
@@ -205,7 +205,13 @@ impl Builder<'_> {
                 TownRole::Flats => self.flats_yard(&yard, rng),
                 TownRole::Church | TownRole::School => self.green_yard(&yard, rng),
                 TownRole::Farm => {}
-                _ => self.front_yard(role, &yard, rng),
+                _ => {}
+            }
+            if !matches!(role, TownRole::Home | TownRole::Terrace | TownRole::Flats | TownRole::Farm) {
+                self.surroundings(role, &yard, rng);
+                if !matches!(role, TownRole::Church | TownRole::School) {
+                    self.front_yard(role, &yard, rng);
+                }
             }
             self.service_things(role, &yard, rng);
         }
@@ -467,16 +473,7 @@ impl Builder<'_> {
         let share = self.g.street_side.benches;
         let hy = yard.house[1];
         if rng.gen::<f32>() < share {
-            self.by_wall("misc_bench2", yard, &[0], 0.2, 0.05, rng);
-        }
-        if rng.gen::<f32>() < share {
             self.by_wall("garbage_bin", yard, &[0, 1, 3], 0.2, 0.05, rng);
-        }
-        if rng.gen::<f32>() < share * 0.7 {
-            self.set("misc_noticeboard1", yard, yard.at(yard.house[0] * 0.8, yard.y[0] + 0.8), away + PI, 0.0, 0.2, rng);
-        }
-        if rng.gen_bool(0.6) {
-            self.by_wall("garbage_container", yard, &[1, 2, 3], 0.5, 0.2, rng);
         }
         if rng.gen::<f32>() < self.g.yards.wrecks * 2.0 {
             let x = yard.drive.unwrap_or(yard.x[1]);

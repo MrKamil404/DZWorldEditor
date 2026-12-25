@@ -29,7 +29,7 @@ const MODELS: &[(&str, &[&str])] = &[
     (r"dz\structures\industrial\misc", &["misc_haybale", "misc_pallets1", "misc_timbers1", "misc_through_static", "misc_pallet", "misc_pallets3"]),
     (r"dz\structures_bliss\industrial\misc", &["misc_tire", "misc_tirepile_large"]),
     (r"dz\structures\military\improvised", &["roadblock_bags_long", "roadblock_cncblock"]),
-    (r"dz\structures\military\misc", &["misc_concreteblock1"]),
+    (r"dz\structures\military\misc", &["misc_concreteblock1", "misc_flagpole"]),
     (POWER, &["power_pole_wood1", "power_pole_wood1_lamp", "power_pole_conc4", "power_pole_conc4_lamp", "power_transformer_small"]),
     (L_POWER, &["power_pole_wood5", "power_pole_wood6_h", "power_pole_wood4_lamp"]),
     (r"dz\structures\residential\bus", &["busstop_village", "busstop_village_sign", "busstop_city", "busstop_city_sign"]),
@@ -280,7 +280,7 @@ pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
         TownRegion::Chernarus => {
             add(STORES, &[("village_store", 1.0)], Shop, IN);
             add(CHURCHES, &[("church1_yellow", 1.0), ("church2_1", 0.7), ("church2_2", 0.7), ("church3", 0.6)], Church, IN);
-            add(r"dz\structures\residential\medical", &[("village_healthcare", 1.0)], Clinic, IN);
+            add(r"dz\structures\residential\medical", &[("village_healthcare", 1.0), ("city_hospital", 0.7)], Clinic, IN);
             add(r"dz\structures\residential\police", &[("village_policestation", 1.0), ("city_policestation", 0.6)], Police, IN);
         }
         TownRegion::Livonia => {
@@ -292,7 +292,7 @@ pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
         TownRegion::Sakhal => {
             add(r"dz\structures_sakhal\residential\stores", &[("village_store_east", 1.0)], Shop, IN);
             add(CHURCHES, &[("church2_1", 1.0), ("church2_2", 1.0)], Church, IN);
-            add(r"dz\structures_sakhal\residential\medical", &[("village_healthcare_east", 1.0)], Clinic, IN);
+            add(r"dz\structures_sakhal\residential\medical", &[("village_healthcare_east", 1.0), ("city_hospital_east", 0.7)], Clinic, IN);
             add(r"dz\structures_sakhal\residential\police", &[("village_policestation_east", 1.0)], Police, IN);
         }
     }

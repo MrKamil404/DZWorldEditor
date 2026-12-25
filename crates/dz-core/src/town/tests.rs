@@ -281,7 +281,8 @@ fn pavements_line_paved_streets_only() {
         // The kerb lies on the road's edge and nothing of the flat part on another road.
         let near = town.roads.iter().map(|r| (streets::nearest(&r.road.centerline, [o.x, o.z]).0 - r.width * 0.5, &r.family)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
         assert!(near.0 > -0.2 && near.0 < 2.5, "{} m from the edge of {}", near.0, near.1);
-        assert!(houses.iter().all(|(_, h)| h.gap(f) > -0.7), "a house stands on the pavement at {:?}", f.centre);
+        // The last 1.05 m of a piece slope into the ground.
+        assert!(houses.iter().all(|(_, h)| h.gap(f) > -1.05), "a house stands on the pavement at {:?}", f.centre);
         let edge = town.roads.iter().filter(|r| r.family != "mud").map(|r| streets::nearest(&r.road.centerline, [o.x, o.z]).0 - r.width * 0.5).fold(f32::MAX, f32::min);
         assert!(edge < 2.5, "a pavement along a dirt road");
     }
@@ -418,6 +419,8 @@ fn the_surface_under_a_street_is_as_wide_as_the_street() {
     g.buildings.retain(|b| !matches!(b.role, TownRole::Farm | TownRole::Garage | TownRole::FireStation));
     g.streets.square = 0.0;
     g.street_side.pavements = [false; 3];
+    // So do the forecourts of shops.
+    g.car_parks.details = 0.0;
     (g.ground.yard, g.ground.roadside, g.ground.middle) = ("cp_grass".into(), "cp_dirt".into(), "cp_dirt".into());
     let widest = |g: &TownGen| {
         let (w, town) = make(&with_layers(), &db, g);
@@ -687,5 +690,42 @@ fn petrol_stations_stand_on_the_main_road_with_two_ways_in() {
         let covered: Vec<bool> = along.iter().map(|p| laid.iter().any(|(_, f)| { let l = f.local(*p); l[0].abs() < f.half[0] && l[1].abs() < f.half[1] })).collect();
         let ways = covered.windows(2).filter(|c| c[0] && !c[1]).count();
         assert!(ways >= 2 || !covered[0] && ways >= 1, "{size:?}: {ways} ways in");
+    }
+}
+
+#[test]
+fn public_buildings_have_their_ground_behind_them_and_a_clear_front() {
+    let (_d, db) = drive();
+    for role in [TownRole::Office, TownRole::School, TownRole::FireStation, TownRole::Police, TownRole::Clinic] {
+        let mut g = settings(TownSize::City);
+        g.buildings.retain(|b| b.role != TownRole::Shop);
+        g.buildings.push(TownBuilding { model: SHOP.into(), role, front: TownFront::South, ..Default::default() });
+        g.services = TownServices { ..Default::default() };
+        *g.services.count_mut(role).unwrap() = 2;
+        g.street_side.pavements = [true; 3];
+        let (w, town) = make(&with_layers(), &db, &g);
+        let public = named(&w, &town, &db, SHOP);
+        assert_eq!(public.len(), 2, "{role:?}");
+        let houses: Vec<_> = [HOUSE, ROW].iter().flat_map(|m| named(&w, &town, &db, m)).collect();
+        for (_, f) in &public {
+            // Its front is on its south side; what is behind it is its own.
+            let behind = (surroundings::ground_behind(role) * 0.5 - 1.0).max(3.0);
+            for y in [f.half[1] + 1.5, f.half[1] + behind, -f.half[1] - 2.5] {
+                for x in [-0.7f32, 0.0, 0.7] {
+                    let p = f.at(x * f.half[0], y);
+                    assert!(!houses.iter().any(|(_, h)| { let l = h.local(p); l[0].abs() < h.half[0] && l[1].abs() < h.half[1] }), "{role:?}: a house on its ground at {p:?}");
+                }
+            }
+            // Paved from the pavement to the door.
+            let door = f.at(0.0, -f.half[1] - 1.0);
+            if role != TownRole::School {
+                assert!(town.paint.iter().any(|p| p.polygons.iter().any(|o| o.len() == 4 && crate::shapes::point_in_polygon(o, door[0], door[1]))), "{role:?} has no forecourt");
+            }
+            // A town hall has no fence.
+            if role == TownRole::Office {
+                let fences = named(&w, &town, &db, FENCE);
+                assert!(!fences.iter().any(|(_, q)| { let l = f.local(q.centre); l[0].abs() < f.half[0] && l[1] < -f.half[1] && l[1] > -f.half[1] - 6.0 }), "a fence before the town hall");
+            }
+        }
     }
 }
