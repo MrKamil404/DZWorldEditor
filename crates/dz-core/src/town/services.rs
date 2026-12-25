@@ -19,9 +19,9 @@ use std::f32::consts::PI;
 
 const LINE: &str = "misc_football_line";
 /// Metres from one line to the next, the length of a bay and the width of the lane.
-const PITCH: f32 = 3.25;
-const BAY: f32 = 5.0;
-const LANE: f32 = 5.6;
+pub(super) const PITCH: f32 = 3.25;
+pub(super) const BAY: f32 = 5.0;
+pub(super) const LANE: f32 = 5.6;
 
 pub(super) const CARS: [&str; 15] = [
     "wreck_sed01_aban1_white", "wreck_sed01_aban1_wine", "wreck_sed01_aban2_black", "wreck_sed02_aban1_red", "wreck_sed02_aban2_grey", "wreck_sed02_aban1_yellow", "wreck_hb01_aban1_blue", "wreck_hb01_aban2_green", "wreck_hb01_aban2_white",
@@ -99,7 +99,6 @@ fn bays(role: TownRole) -> (f32, f32) {
         TownRole::School => (1.0, 80.0),
         TownRole::Church => (0.7, 45.0),
         TownRole::Garage => (0.25, 60.0),
-        TownRole::Flats => (0.6, 40.0),
         _ => (0.0, 1.0),
     }
 }
@@ -174,7 +173,7 @@ impl Builder<'_> {
     /// The lines, the cars, the sign and the lamp of a car park. With one row its bays lie on
     /// the side `outer`, away from the building.
     #[allow(clippy::too_many_arguments)]
-    fn mark_bays(&mut self, role: TownRole, street: usize, foot: &Footprint, n: u32, per: u32, rows: u32, outer: f32, want: &super::TownCarParks, rng: &mut StdRng) {
+    pub fn mark_bays(&mut self, role: TownRole, street: usize, foot: &Footprint, n: u32, per: u32, rows: u32, outer: f32, want: &super::TownCarParks, rng: &mut StdRng) {
         let [wide, deep] = foot.half;
         let out = foot.axes[1][0].atan2(foot.axes[1][1]);
         let right = foot.axes[0][0].atan2(foot.axes[0][1]);

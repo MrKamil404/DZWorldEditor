@@ -156,6 +156,23 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             if let Some(n) = g.services.count_mut(role) { count_row(ui, t(role.name()), n, 0..=20); }
         }
     });
+    group(ui, "town_estates", format!("{} ({})", t("Housing estates"), g.estates.count), false, |ui| {
+        let e = &mut g.estates;
+        ui.weak(t("Blocks of flats in rows on a lawn of their own, with a car park by the street."));
+        count_row(ui, t("Housing estates"), &mut e.count, 0..=20);
+        if e.count > 0 {
+            let had = e.blocks;
+            count_row(ui, t("Fewest blocks"), &mut e.blocks[0], 1..=15);
+            count_row(ui, t("Most blocks"), &mut e.blocks[1], 1..=15);
+            if e.blocks[1] < e.blocks[0] {
+                if had[0] != e.blocks[0] { e.blocks[1] = e.blocks[0]; } else { e.blocks[0] = e.blocks[1]; }
+            }
+            ui.checkbox(&mut e.paths, t("Paths to the entrances"));
+            share(ui, t("Rows of garages"), &mut e.garages);
+            share(ui, t("Playgrounds"), &mut e.playgrounds);
+            share(ui, t("Trees on the lawns"), &mut e.trees);
+        }
+    });
     group(ui, "town_parks", t("Car parks and details"), false, |ui| {
         let c = &mut g.car_parks;
         ui.weak(t("Round shops, pubs, offices, stations, schools and the like."));

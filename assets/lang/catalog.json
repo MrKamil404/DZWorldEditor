@@ -24740,5 +24740,14 @@
   "Wide": {"pl": "Szeroki", "de": "Breit", "ru": "Широкий"},
   "Narrow": {"pl": "Wąski", "de": "Schmal", "ru": "Узкий"},
   "Trees by the pavement": {"pl": "Drzewa przy chodniku", "de": "Bäume am Gehweg", "ru": "Деревья у тротуара"},
-  "Corner house": {"pl": "Kamienica narożna", "de": "Eckhaus", "ru": "Угловой дом"}
+  "Corner house": {"pl": "Kamienica narożna", "de": "Eckhaus", "ru": "Угловой дом"},
+  "Petrol station": {"pl": "Stacja benzynowa", "de": "Tankstelle", "ru": "Заправка"},
+  "Housing estates": {"pl": "Blokowiska", "de": "Plattenbausiedlungen", "ru": "Жилые микрорайоны"},
+  "Blocks of flats in rows on a lawn of their own, with a car park by the street.": {"pl": "Bloki w rzędach na własnym trawniku, z parkingiem przy ulicy.", "de": "Wohnblöcke in Reihen auf eigener Wiese, mit Parkplatz an der Straße.", "ru": "Многоэтажки рядами на своём газоне, с парковкой у улицы."},
+  "Fewest blocks": {"pl": "Najmniej bloków", "de": "Wenigste Blöcke", "ru": "Минимум домов"},
+  "Most blocks": {"pl": "Najwięcej bloków", "de": "Meiste Blöcke", "ru": "Максимум домов"},
+  "Paths to the entrances": {"pl": "Ścieżki do klatek", "de": "Wege zu den Eingängen", "ru": "Дорожки к подъездам"},
+  "Rows of garages": {"pl": "Rzędy garaży", "de": "Garagenreihen", "ru": "Ряды гаражей"},
+  "Playgrounds": {"pl": "Place zabaw", "de": "Spielplätze", "ru": "Детские площадки"},
+  "Trees on the lawns": {"pl": "Drzewa na trawnikach", "de": "Bäume auf den Wiesen", "ru": "Деревья на газонах"}
 }

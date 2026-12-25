@@ -49,6 +49,13 @@ fn corner_name(model: &str) -> String {
     format!("{base}_corner.p3d")
 }
 
+impl Row {
+    /// From the kerb to the back.
+    pub fn back(&self) -> f32 {
+        self.back
+    }
+}
+
 /// Where a street's pavement stops at another street.
 struct End {
     t: f32,

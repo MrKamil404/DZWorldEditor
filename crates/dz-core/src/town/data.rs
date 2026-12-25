@@ -21,8 +21,8 @@ const S_FLATS: &str = r"dz\structures_sakhal\residential\tenements";
 
 /// The models the generator knows by name, with their folders.
 const MODELS: &[(&str, &[&str])] = &[
-    (MISC, &["garbage_bin", "garbage_container", "garbage_container_glass", "garbage_container_paper", "garbage_container_plastic", "garbage_pile1", "garbage_pile3", "garbage_ground_6m", "lamp_city1", "lamp_city2", "misc_advertcolumn", "misc_bench1", "misc_bench2", "misc_bench3", "misc_bench4", "misc_carousel_small", "misc_chickencoop", "misc_doghouse", "misc_fountain", "misc_greenhouse", "misc_haystack", "misc_hutch", "misc_noticeboard1", "misc_noticeboard2", "misc_polytunnel", "misc_postbox1", "misc_sandbox", "misc_seesaw", "misc_sunshade", "misc_table", "misc_toilet_dry", "misc_tree_pavement1", "misc_tree_pavement2", "misc_well", "misc_well_pump_blue", "misc_well_pump_yellow", "misc_woodblock", "misc_woodpile1", "misc_woodreserve", "misc_woodtable_outdoor", "misc_boogieman", "misc_boxwooden", "misc_football_line"]),
-    (L_MISC, &["garbage_bin2", "garbage_container2_closed", "misc_bench6", "misc_bench7", "misc_gasmetercabinet", "misc_table_large"]),
+    (MISC, &["garbage_bin", "garbage_container", "garbage_container_glass", "garbage_container_paper", "garbage_container_plastic", "garbage_pile1", "garbage_pile3", "garbage_ground_6m", "lamp_city1", "lamp_city2", "misc_advertcolumn", "misc_bench1", "misc_bench2", "misc_bench3", "misc_bench4", "misc_carousel_small", "misc_chickencoop", "misc_doghouse", "misc_fountain", "misc_greenhouse", "misc_haystack", "misc_hutch", "misc_noticeboard1", "misc_noticeboard2", "misc_polytunnel", "misc_postbox1", "misc_sandbox", "misc_seesaw", "misc_sunshade", "misc_table", "misc_toilet_dry", "misc_tree_pavement1", "misc_tree_pavement2", "misc_well", "misc_well_pump_blue", "misc_well_pump_yellow", "misc_woodblock", "misc_woodpile1", "misc_woodreserve", "misc_woodtable_outdoor", "misc_boogieman", "misc_boxwooden", "misc_football_line", "misc_football_gate"]),
+    (L_MISC, &["garbage_bin2", "garbage_container2_closed", "garbage_container2_open", "misc_bench6", "misc_bench7", "misc_gasmetercabinet", "misc_table_large"]),
     (SHEDS, &["shed_m1", "shed_m2", "shed_m3", "shed_m4", "shed_w1", "shed_w2", "shed_w3", "shed_w4", "shed_w5", "shed_w6"]),
     (r"dz\structures\industrial\garages", &["garage_small", "garage_row_small", "garage_row_big"]),
     (r"dz\structures\industrial\tanks", &["tank_small_gas", "tank_small_rusty"]),
@@ -41,6 +41,9 @@ const MODELS: &[(&str, &[&str])] = &[
     (r"dz\structures_bliss\industrial\farms", &["farm_manurepile", "farm_hopper2"]),
     (FLATS, &["tenement_big", "tenement_big_entry", "tenement_small", "tenement_small_entry"]),
     (r"dz\structures\signs\misc", &["sign_pub_village"]),
+    (WALLS, &["wall_garbcont"]),
+    (r"dz\structures\specific\fuelstation", &["fuelstation_build", "fuelstation_shed", "fuelstation_feed", "fuelstation_sign"]),
+    (r"dz\structures_bliss\specific\fuelstation", &["fuelstation_build_enoch", "fuelstation_shed_enoch", "fuelstation_feed_enoch", "fuelstation_sign_enoch"]),
     (r"dz\structures\wrecks\vehicles", &["wreck_sed01_aban1_white", "wreck_sed01_aban1_wine", "wreck_sed01_aban2_black", "wreck_sed02_aban1_red", "wreck_sed02_aban2_grey", "wreck_hb01_aban1_blue", "wreck_hb01_aban2_green", "wreck_hb02_aban1_red", "wreck_hb02_aban2_blue", "wreck_uaz", "wreck_trailer_flat", "wreck_sed02_aban1_yellow", "wreck_hb01_aban2_white", "wreck_hb02_aban1_black", "wreck_volha_blue", "wreck_lada_red", "wreck_s1023_beige", "wreck_s1023_medic", "wreck_volha_police", "wreck_sed01_aban1_police", "wreck_sed01_aban2_police", "wreck_hb01_aban1_police", "wreck_truck01_aban1_firetruck", "wreck_truck01_aban2_firetruck", "wreck_decal_small1"]),
     (r"dz\structures_bliss\wrecks\vehicles", &["wreck_tractor"]),
     (r"dz\plants\tree", &["t_malusdomestica_1s", "t_malusdomestica_2s", "t_malusdomestica_3s", "t_pyruscommunis_2s", "t_pyruscommunis_3s", "t_prunusdomestica_2s", "t_juglansregia_2s", "t_fagussylvatica_2s", "t_fraxinusexcelsior_2s", "t_betulapendula_2s", "t_town_1s", "t_town_1sb", "t_quercusrobur_2s"]),
@@ -71,6 +74,7 @@ pub fn stem(model: &str) -> String {
 /// How often each side of a model faces the road: north, east, south, west, in percent. Sides
 /// that got under a quarter of them are left out: those are houses beside a second road.
 const FRONTS: &[(&str, [u8; 4])] = &[
+    ("fuelstation_build", [0, 0, 90, 0]), ("fuelstation_build_enoch", [0, 0, 90, 0]),
     ("house_1w01", [0, 0, 77, 0]), ("house_1w02", [0, 0, 72, 0]), ("house_1w03", [0, 60, 0, 0]), ("house_1w04", [0, 61, 0, 0]),
     ("house_1w05", [0, 0, 0, 64]), ("house_1w06", [0, 0, 0, 66]), ("house_1w07", [26, 0, 43, 0]), ("house_1w08", [0, 0, 68, 0]),
     ("house_1w09", [0, 38, 28, 0]), ("house_1w09_yellow", [31, 43, 0, 0]), ("house_1w10", [67, 0, 0, 0]), ("house_1w11", [55, 0, 0, 0]),
@@ -142,6 +146,16 @@ const CORNERS: &[(&str, bool, [f32; 2], [f32; 2])] = &[
 pub fn corner(model: &str) -> Option<Corner> {
     let stem = stem(model);
     CORNERS.iter().find(|(n, ..)| *n == stem).map(|(_, west, row, arm)| Corner { west: *west, row: *row, arm: *arm })
+}
+
+/// Metres from the middle of one block of flats to that of the next where they are joined into a
+/// slab, for those the game's maps join.
+pub fn joined(model: &str) -> Option<f32> {
+    match stem(model).as_str() {
+        "tenement_small" => Some(22.58),
+        "tenement_big" => Some(22.59),
+        _ => None,
+    }
 }
 
 /// Parts that belong to a building and stand at a fixed place in its own axes: (the building,
@@ -289,6 +303,11 @@ pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
         add(r"dz\structures\residential\schools", &[("city_school", 1.0)], School, IN);
     }
     add(r"dz\structures\residential\offices", &[("office_municipal1", 1.0), ("office_municipal2", 1.0), ("office1", 0.5), ("office2", 0.5)], Office, IN);
+    if region == TownRegion::Livonia {
+        add(r"dz\structures_bliss\specific\fuelstation", &[("fuelstation_build_enoch", 1.0)], PetrolStation, ALL);
+    } else {
+        add(r"dz\structures\specific\fuelstation", &[("fuelstation_build", 1.0)], PetrolStation, ALL);
+    }
     add(r"dz\structures\industrial\garages", &[("garage_row_small", 1.0), ("garage_row_big", 0.3)], Garage, OUT);
     add(FARMS, &[("barn_brick1", 0.8), ("barn_brick2", 1.4), ("barn_wood2", 1.2), ("barn_wood1", 0.6), ("farm_cowsheda", 0.8), ("farm_cowshedb", 0.9), ("farm_cowshedc", 0.7)], Farm, OUT);
     out

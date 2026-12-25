@@ -27,6 +27,7 @@ use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
 pub mod data;
+mod estates;
 mod pavements;
 mod services;
 mod plots;
@@ -163,6 +164,8 @@ pub enum TownRole {
     School,
     Office,
     Garage,
+    /// With its pumps and roof on the main road.
+    PetrolStation,
     /// Buildings of farms on the edge of the place.
     Farm,
     /// A house on its own plot.
@@ -172,14 +175,14 @@ pub enum TownRole {
 }
 
 impl TownRole {
-    pub const ALL: [TownRole; 15] = [
+    pub const ALL: [TownRole; 16] = [
         TownRole::Home, TownRole::Terrace, TownRole::TerraceCorner, TownRole::Flats, TownRole::Shop, TownRole::Kiosk, TownRole::Pub, TownRole::Church,
-        TownRole::Clinic, TownRole::Police, TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::Garage, TownRole::Farm,
+        TownRole::Clinic, TownRole::Police, TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::PetrolStation, TownRole::Garage, TownRole::Farm,
     ];
     /// The roles placed by number instead of filling the streets.
-    pub const COUNTED: [TownRole; 11] = [
+    pub const COUNTED: [TownRole; 12] = [
         TownRole::Shop, TownRole::Kiosk, TownRole::Pub, TownRole::Church, TownRole::Clinic, TownRole::Police,
-        TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::Garage, TownRole::Farm,
+        TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::PetrolStation, TownRole::Garage, TownRole::Farm,
     ];
     /// The roads buildings of this kind usually stand along, see [`TownBuilding::roads`].
     pub fn usual_roads(self) -> [bool; 3] {
@@ -204,6 +207,7 @@ impl TownRole {
             TownRole::School => "School",
             TownRole::Office => "Offices",
             TownRole::Garage => "Garages",
+            TownRole::PetrolStation => "Petrol station",
             TownRole::Farm => "Farm",
         }
     }
@@ -308,7 +312,30 @@ pub struct TownServices {
     pub schools: u32,
     pub offices: u32,
     pub garages: u32,
+    pub petrol_stations: u32,
     pub farms: u32,
+}
+
+/// Housing estates: blocks of flats in rows on a lawn, with paths, a car park and a playground.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownEstates {
+    pub count: u32,
+    /// Blocks of flats in one of them, from and to.
+    pub blocks: [u32; 2],
+    /// Share of them with rows of garages, and of their courts with a playground.
+    pub garages: f32,
+    pub playgrounds: f32,
+    /// Paths of narrow pavement to the entrances.
+    pub paths: bool,
+    /// How many trees stand on the lawns, 0..1.
+    pub trees: f32,
+}
+
+impl Default for TownEstates {
+    fn default() -> Self {
+        Self { count: 0, blocks: [4, 8], garages: 0.75, playgrounds: 0.9, paths: true, trees: 0.6 }
+    }
 }
 
 impl TownServices {
@@ -324,6 +351,7 @@ impl TownServices {
             TownRole::School => &mut self.schools,
             TownRole::Office => &mut self.offices,
             TownRole::Garage => &mut self.garages,
+            TownRole::PetrolStation => &mut self.petrol_stations,
             TownRole::Farm => &mut self.farms,
             TownRole::Home | TownRole::Terrace | TownRole::TerraceCorner | TownRole::Flats => return None,
         })
@@ -533,6 +561,7 @@ pub struct TownGen {
     /// The middle, the part round it and the edge.
     pub zones: [TownZone; 3],
     pub services: TownServices,
+    pub estates: TownEstates,
     pub plots: TownPlots,
     pub yards: TownYards,
     pub car_parks: TownCarParks,
@@ -564,6 +593,7 @@ impl TownGen {
             buildings: data::buildings(region),
             zones: [zone([1.5, 6.0], [4.0, 20.0], 0.04, 0.0, 0.0), zone([2.0, 8.0], [6.0, 34.0], 0.08, 0.0, 0.0), zone([3.0, 12.0], [10.0, 46.0], 0.16, 0.0, 0.0)],
             services: TownServices { shops: 1, pubs: 1, churches: 1, farms: 1, ..Default::default() },
+            estates: TownEstates::default(),
             plots: TownPlots { fences: data::fences(region), ..Default::default() },
             yards: TownYards::default(),
             car_parks: TownCarParks::default(),
@@ -588,16 +618,18 @@ impl TownGen {
             TownSize::SmallTown => {
                 g.radius = 330.0;
                 g.streets = TownStreets { block: 95.0, length: 260.0, curves: 0.35, branches: 0.85, lanes: 0.3, dead_ends: 0.4, square: 34.0, ..g.streets };
-                g.zones = [zone([1.0, 4.0], [2.0, 12.0], 0.03, 0.45, 0.0), zone([2.0, 7.0], [5.0, 26.0], 0.06, 0.0, 0.12), zone([3.0, 10.0], [8.0, 38.0], 0.12, 0.0, 0.0)];
-                g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, garages: 2, farms: 1, ..Default::default() };
+                g.zones = [zone([1.0, 4.0], [2.0, 12.0], 0.03, 0.45, 0.0), zone([2.0, 7.0], [5.0, 26.0], 0.06, 0.0, 0.0), zone([3.0, 10.0], [8.0, 38.0], 0.12, 0.0, 0.0)];
+                g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, garages: 2, petrol_stations: 1, farms: 1, ..Default::default() };
+                g.estates = TownEstates { count: 1, blocks: [2, 4], ..g.estates };
                 g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true, true, false], bus_stops: 2, pumps: 2, tree_spacing: 16.0, benches: 0.6, ..g.street_side };
             }
             TownSize::City => {
                 g.radius = 480.0;
                 g.car_parks = TownCarParks { share: 0.85, bays: [4, 18], ..g.car_parks };
                 g.streets = TownStreets { layout: TownLayout::Grid, block: 105.0, length: 700.0, curves: 0.15, branches: 0.95, lanes: 0.1, dead_ends: 0.2, square: 48.0, ..g.streets };
-                g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.02, 0.85, 0.1), zone([2.0, 7.0], [4.0, 22.0], 0.05, 0.25, 0.35), zone([3.0, 9.0], [6.0, 32.0], 0.1, 0.0, 0.1)];
-                g.services = TownServices { shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 1, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, farms: 0 };
+                g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.02, 0.85, 0.0), zone([2.0, 7.0], [4.0, 22.0], 0.05, 0.25, 0.0), zone([3.0, 9.0], [6.0, 32.0], 0.1, 0.0, 0.0)];
+                g.services = TownServices { shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 1, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0 };
+                g.estates = TownEstates { count: if region == TownRegion::Sakhal { 6 } else { 4 }, blocks: [4, 9], ..g.estates };
                 g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true; 3], bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, ..g.street_side };
                 (g.middle, g.outer) = (0.38, 0.78);
                 g.turn = 1.0;
@@ -610,6 +642,7 @@ impl TownGen {
             if !terraces { z.terraces = 0.0; }
             if !flats { z.flats = 0.0; }
         }
+        if !flats { g.estates.count = 0; }
         g
     }
 

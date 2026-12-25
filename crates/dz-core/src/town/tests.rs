@@ -27,6 +27,8 @@ fn drive() -> (tempfile::TempDir, ModelDb) {
     for (path, [x0, x1], [z0, z1], h) in [(HOUSE, [-3.0, 7.0], [-4.0, 5.0], 6.0f32), (ROW, [-6.0, 6.0], [-8.0, 8.0], 9.0), (SHOP, [-8.0, 8.0], [-6.0, 6.0], 5.0), (ANGLE, [-9.0, 7.0], [-6.0, 8.0], 9.0), (FENCE, [-1.5, 1.5], [-0.1, 0.1], 1.5), (TREE, [-2.0, 2.0], [-2.0, 2.0], 9.0),
         (WICKET, [-0.6, 0.6], [-0.1, 0.1], 1.5), (GATE, [-2.4, 2.4], [-0.1, 0.1], 1.8), (PAVEMENT, [-3.0, 3.0], [-0.53, 2.05], 0.2), (CORNER, [-2.08, 1.48], [-0.51, 3.02], 0.2),
         (data::path(LINE), [-0.07, 0.08], [0.0, 5.0], 0.0), (data::path(CAR), [-0.9, 0.9], [-2.2, 2.2], 1.4), (data::path("garbage_bin2"), [-0.3, 0.3], [-0.3, 0.3], 1.0),
+        (data::path("tenement_small"), [-11.3, 11.6], [-8.7, 9.0], 21.0), (data::path("tenement_small_entry"), [-1.3, 1.3], [-2.0, 2.0], 3.0), (data::path("garage_row_small"), [-8.0, 8.0], [-3.0, 3.0], 3.0), (data::path("misc_sandbox"), [-2.4, 2.4], [-2.4, 2.4], 0.3),
+        (data::path("fuelstation_build"), [-3.2, 3.2], [-2.7, 2.7], 4.0), (data::path("fuelstation_shed"), [-9.2, 9.2], [-4.8, 4.8], 6.9), (data::path("fuelstation_feed"), [-0.5, 0.5], [-0.2, 0.2], 1.8), (data::path("fuelstation_sign"), [-0.2, 0.2], [-0.5, 0.5], 5.0),
         (data::WIRE, [-0.03, 0.03], [-25.0, 25.0], 0.4), (data::path("power_pole_wood1"), [-0.12, 0.12], [-0.24, 0.26], 8.0)] {
         let file = d.path().join(path.replace('\\', "/"));
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -438,26 +440,33 @@ fn shops_have_car_parks_with_a_way_in() {
     g.services = TownServices { shops: 5, ..Default::default() };
     g.street_side.pavements = [true; 3];
     g.car_parks = TownCarParks { share: 1.0, bays: [4, 10], cars: 1.0, details: 1.0, surface: "cp_dirt".into() };
-    let (w, town) = make(&with_layers(), &db, &g);
-    let lines = named(&w, &town, &db, data::path(LINE));
-    let cars = named(&w, &town, &db, data::path(CAR));
-    assert!(lines.len() >= 3 * 5 && cars.len() >= 2, "{} lines, {} cars", lines.len(), cars.len());
-    let solid: Vec<_> = [HOUSE, ROW, SHOP, FENCE, PAVEMENT].iter().flat_map(|m| named(&w, &town, &db, m)).collect();
-    for (_, l) in &lines {
-        // The back of a pavement slopes into the ground; its last 0.65 m lie under it.
-        assert!(solid.iter().all(|(o, f)| f.gap(l) > if w.objects.model_path(o) == PAVEMENT { -0.65 } else { -0.05 }), "something stands in the car park at {:?}", l.centre);
-        assert!(to_street(&town, l.centre).0 > 3.0);
-        // Painted in the surface chosen for it.
-        let dirt = w.layer_index("cp_dirt").unwrap() as u8;
-        assert!(town.paint.iter().any(|p| p.layer == dirt && p.polygons.iter().any(|o| crate::shapes::point_in_polygon(o, l.centre[0], l.centre[1]))));
+    // Only one of the many cars has a model here, so not every place has one.
+    let mut parked = 0;
+    for seed in 1..=6 {
+        g.seed = seed;
+        let (w, town) = make(&with_layers(), &db, &g);
+        let lines = named(&w, &town, &db, data::path(LINE));
+        let cars = named(&w, &town, &db, data::path(CAR));
+        assert!(lines.len() >= 3 * 5, "{} lines", lines.len());
+        parked += cars.len();
+        let solid: Vec<_> = [HOUSE, ROW, SHOP, FENCE, PAVEMENT].iter().flat_map(|m| named(&w, &town, &db, m)).collect();
+        for (_, l) in &lines {
+            // The back of a pavement slopes into the ground; its last 0.65 m lie under it.
+            assert!(solid.iter().all(|(o, f)| f.gap(l) > if w.objects.model_path(o) == PAVEMENT { -0.65 } else { -0.05 }), "something stands in the car park at {:?}", l.centre);
+            assert!(to_street(&town, l.centre).0 > 3.0);
+            // Painted in the surface chosen for it.
+            let dirt = w.layer_index("cp_dirt").unwrap() as u8;
+            assert!(town.paint.iter().any(|p| p.layer == dirt && p.polygons.iter().any(|o| crate::shapes::point_in_polygon(o, l.centre[0], l.centre[1]))));
+        }
+        // A car parks along the lines and between two of them.
+        for (o, c) in cars.iter().filter(|(_, c)| lines.iter().any(|(_, l)| l.gap(c) < 1.0)) {
+            let (l, _) = lines.iter().min_by(|a, b| a.1.gap(c).total_cmp(&b.1.gap(c))).unwrap();
+            let turn = (o.yaw - l.yaw).rem_euclid(180.0);
+            assert!(!(6.0..174.0).contains(&turn), "a car stands across its bay, {turn} degrees");
+            assert!(lines.iter().all(|(_, l)| l.gap(c) > 0.0), "a car stands on a line at {:?}", c.centre);
+        }
     }
-    // A car parks along the lines and between two of them.
-    for (o, c) in cars.iter().filter(|(_, c)| lines.iter().any(|(_, l)| l.gap(c) < 1.0)) {
-        let (l, _) = lines.iter().min_by(|a, b| a.1.gap(c).total_cmp(&b.1.gap(c))).unwrap();
-        let turn = (o.yaw - l.yaw).rem_euclid(180.0);
-        assert!(!(6.0..174.0).contains(&turn), "a car stands across its bay, {turn} degrees");
-        assert!(lines.iter().all(|(_, l)| l.gap(c) > 0.0), "a car stands on a line at {:?}", c.centre);
-    }
+    assert!(parked >= 2, "{parked} cars");
     g.car_parks = TownCarParks { share: 0.0, details: 0.0, ..g.car_parks.clone() };
     let (w, town) = make(&with_layers(), &db, &g);
     assert!(named(&w, &town, &db, data::path(LINE)).is_empty());
@@ -608,5 +617,75 @@ fn every_preset_has_what_it_asks_for() {
             }
             assert!(g.buildings.iter().all(|b| !b.model.is_empty()) && g.plots.fences.iter().all(|f| !f.model.is_empty()));
         }
+    }
+}
+
+#[test]
+fn blocks_of_flats_stand_in_estates_with_paths_playgrounds_and_garages() {
+    let (_d, db) = drive();
+    let small = data::path("tenement_small");
+    let (mut estates, mut garages, mut sandboxes) = (0, 0, 0);
+    for seed in 1..=3 {
+        let mut g = settings(TownSize::City);
+        g.seed = seed;
+        g.estates = TownEstates { count: 2, garages: 1.0, playgrounds: 1.0, ..g.estates };
+        g.street_side.pavement_narrow = PAVEMENT.into();
+        g.buildings.push(TownBuilding { model: small.into(), role: TownRole::Flats, ..Default::default() });
+        g.buildings.push(TownBuilding { model: data::path("garage_row_small").into(), role: TownRole::Garage, front: TownFront::North, ..Default::default() });
+        g.services.garages = 0;
+        let (w, town) = make(&land(3.0), &db, &g);
+        let flats = named(&w, &town, &db, small);
+        assert!(flats.len() >= 8, "{} blocks", flats.len());
+        let paths = named(&w, &town, &db, PAVEMENT);
+        let entries = named(&w, &town, &db, data::path("tenement_small_entry"));
+        for (o, f) in &flats {
+            // In a row with another block, wall to wall.
+            assert!(flats.iter().any(|(p, _)| { let d = f.local([p.x, p.z]); let me = f.local([o.x, o.z]); ((d[0] - me[0]).abs() - 22.58).abs() < 0.1 && (d[1] - me[1]).abs() < 0.1 && (o.yaw - p.yaw).abs() < 0.1 }), "a block on its own at {:?}", f.centre);
+            for (q, h) in &flats {
+                assert!(std::ptr::eq(*o, *q) || h.gap(f) > -0.5, "blocks run into each other at {:?}", f.centre);
+            }
+            assert!(!named(&w, &town, &db, HOUSE).iter().any(|(_, h)| h.gap(f) < 1.0), "a house at a block of flats at {:?}", f.centre);
+            for r in &town.roads {
+                assert!(r.road.centerline.windows(2).all(|s| f.distance_to(s[0], s[1]) > r.width * 0.5), "a block on {}", r.name);
+            }
+        }
+        // A path passes right at the steps of every entrance and does not run through them.
+        for (_, e) in &entries {
+            // Its last 1.05 m slope into the ground.
+            let near = paths.iter().map(|(_, p)| p.gap(e) + 1.05).fold(f32::MAX, f32::min);
+            assert!((-0.1..0.3).contains(&near), "the next path is {near} m from an entrance at {:?}", e.centre);
+        }
+        estates += 2;
+        garages += named(&w, &town, &db, data::path("garage_row_small")).len();
+        sandboxes += named(&w, &town, &db, data::path("misc_sandbox")).len();
+    }
+    assert!(garages >= estates && sandboxes >= estates, "{garages} rows of garages and {sandboxes} sandboxes in {estates} estates");
+}
+
+#[test]
+fn petrol_stations_stand_on_the_main_road_with_two_ways_in() {
+    let (_d, db) = drive();
+    for size in [TownSize::Village, TownSize::SmallTown, TownSize::City] {
+        let mut g = settings(size);
+        g.services.petrol_stations = 1;
+        g.street_side.pavements = [true; 3];
+        g.street_side.pavement = PAVEMENT.into();
+        g.buildings.push(TownBuilding { model: data::path("fuelstation_build").into(), role: TownRole::PetrolStation, roads: [true, false, false], ..Default::default() });
+        let (w, town) = make(&land(2.0), &db, &g);
+        let one = |name: &str| { let all = named(&w, &town, &db, data::path(name)); assert_eq!(all.len(), 1, "{size:?}: {name}"); all[0] };
+        let (house, roof, sign) = (one("fuelstation_build").1, one("fuelstation_shed").1, one("fuelstation_sign").1);
+        assert!(named(&w, &town, &db, data::path("fuelstation_feed")).len() >= 3);
+        // The sign, the roof and the building one behind the other, away from the main road.
+        let road = town.roads.iter().min_by(|a, b| { let d = |r: &TownRoad| streets::nearest(&r.road.centerline, sign.centre).0; d(a).total_cmp(&d(b)) }).unwrap();
+        assert_eq!(road.family, "asf2");
+        let off = |p: Point| streets::nearest(&road.road.centerline, p).0;
+        assert!(off(sign.centre) < off(roof.centre) - 6.0 && off(roof.centre) + 10.0 < off(house.centre), "sign {}, roof {}, building {}", off(sign.centre), off(roof.centre), off(house.centre));
+        assert!((12.0..22.0).contains(&(off(house.centre) - off(roof.centre))));
+        // The pavement before it is open twice.
+        let along: Vec<Point> = { let (_, _, q) = streets::nearest(&road.road.centerline, sign.centre); let d = [sign.centre[0] - q[0], sign.centre[1] - q[1]]; let l = d[0].hypot(d[1]); let (n, a) = ([d[0] / l, d[1] / l], [-d[1] / l, d[0] / l]); (-30..=30).map(|k| { let s = k as f32 * 0.5; [q[0] + n[0] * (road.width * 0.5 + 0.8) + a[0] * s, q[1] + n[1] * (road.width * 0.5 + 0.8) + a[1] * s] }).collect() };
+        let laid = named(&w, &town, &db, PAVEMENT);
+        let covered: Vec<bool> = along.iter().map(|p| laid.iter().any(|(_, f)| { let l = f.local(*p); l[0].abs() < f.half[0] && l[1].abs() < f.half[1] })).collect();
+        let ways = covered.windows(2).filter(|c| c[0] && !c[1]).count();
+        assert!(ways >= 2 || !covered[0] && ways >= 1, "{size:?}: {ways} ways in");
     }
 }

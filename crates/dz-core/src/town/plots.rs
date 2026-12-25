@@ -195,6 +195,9 @@ pub(super) struct Builder<'a> {
     pub square: Option<Footprint>,
     /// Ground no plot may take: the square, bus stops and pumps.
     pub kept: Vec<Footprint>,
+    /// The lawns of housing estates, and the drives to their garages with their street.
+    pub greens: Vec<Footprint>,
+    pub drives: Vec<(usize, Footprint)>,
     /// The pavements of each street.
     pub walks: Vec<Option<super::pavements::Walk>>,
     /// The power poles that stand so far.
@@ -202,7 +205,7 @@ pub(super) struct Builder<'a> {
     pub lots: Vec<super::services::Lot>,
     models: HashMap<String, Option<Model>>,
     /// Buildings by role, part of the place and kind of road.
-    lists: HashMap<(TownRole, usize, usize), Vec<(usize, f32)>>,
+    pub lists: HashMap<(TownRole, usize, usize), Vec<(usize, f32)>>,
     /// The last homes placed, so neighbours differ.
     recent: Vec<usize>,
 }
@@ -224,7 +227,7 @@ impl<'a> Builder<'a> {
                 }
             }
         }
-        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, kept: Vec::new(), walks: Vec::new(), poles: Vec::new(), lots: Vec::new(), models: HashMap::new(), lists, recent: Vec::new() }
+        Self { w, db, area, g, site, net, lengths, out: Town::default(), placed: Vec::new(), plots: Vec::new(), free: Solids::default(), square: None, kept: Vec::new(), greens: Vec::new(), drives: Vec::new(), walks: Vec::new(), poles: Vec::new(), lots: Vec::new(), models: HashMap::new(), lists, recent: Vec::new() }
     }
 
     /// A model by its path, or `None` when it is not on the work drive.
@@ -346,12 +349,18 @@ impl<'a> Builder<'a> {
 
     /// Puts a building with the parts that belong to it and levels the ground under it.
     fn put_building(&mut self, o: Obj, f: Footprint, model: &str, rng: &mut StdRng) -> usize {
-        let index = self.put(o, f);
+        let index = self.put_on_level(o, f, model, rng.gen()).0;
         if self.g.ground.flatten && self.unevenness(&f) > 0.25 {
             self.out.pads.push((index, f.half));
         }
+        index
+    }
+
+    /// The same on ground that is level already. `roll` (0..1) chooses the parts. Gives the
+    /// place of the building and what its part stands on.
+    pub fn put_on_level(&mut self, o: Obj, f: Footprint, model: &str, mut roll: f32) -> (usize, Option<Footprint>) {
+        let index = self.put(o, f);
         let stem = data::stem(model);
-        let mut roll = rng.gen::<f32>();
         for (name, part, [x, z], share) in data::ATTACHED {
             if !stem.starts_with(name) {
                 continue;
@@ -368,10 +377,11 @@ impl<'a> Builder<'a> {
                 let p = Obj { x: o.x + x * c + z * s, z: o.z - x * s + z * c, model: m.index, ..o };
                 let f = Footprint::of(&p, &m.info);
                 self.put(p, f);
+                return (index, Some(f));
             }
             break;
         }
-        index
+        (index, None)
     }
 
     /// The kind of a street for the choice of buildings: 0 a main street, 1 a side street, 2 a
@@ -383,7 +393,12 @@ impl<'a> Builder<'a> {
     }
 
     fn pick(&mut self, role: TownRole, zone: usize, street: usize, rng: &mut StdRng) -> Option<usize> {
-        let list = self.lists.get(&(role, zone, self.road_kind(street)))?;
+        self.pick_for(role, zone, self.road_kind(street), rng)
+    }
+
+    /// A building of a kind for a part of the place and a kind of road.
+    pub fn pick_for(&mut self, role: TownRole, zone: usize, road: usize, rng: &mut StdRng) -> Option<usize> {
+        let list = self.lists.get(&(role, zone, road))?;
         let fresh: Vec<&(usize, f32)> = list.iter().filter(|(i, _)| !self.recent.contains(i)).collect();
         let pool = if fresh.is_empty() { list.iter().collect() } else { fresh };
         let i = pool.choose_weighted(rng, |(_, w)| *w).ok()?.0;
@@ -422,6 +437,8 @@ impl<'a> Builder<'a> {
     pub fn place_buildings(&mut self, rng: &mut StdRng) {
         self.plan_pavements();
         self.open_square(rng);
+        self.place_petrol(rng);
+        self.place_estates(rng);
         self.place_services(rng);
         self.place_stops(rng);
         self.place_farms(rng);
@@ -918,7 +935,8 @@ impl<'a> Builder<'a> {
             let depth = rng.gen_range(deep0..=deep1);
             for (n, &k) in on.iter().enumerate() {
                 let p = &self.placed[k];
-                if matches!(p.role, TownRole::Kiosk | TownRole::Garage | TownRole::TerraceCorner) {
+                let on_green = |q: &Footprint| { let l = q.local(p.foot.centre); l[0].abs() < q.half[0] && l[1].abs() < q.half[1] };
+                if matches!(p.role, TownRole::Kiosk | TownRole::Garage | TownRole::TerraceCorner | TownRole::PetrolStation) || p.role == TownRole::Flats && self.greens.iter().any(on_green) {
                     continue;
                 }
                 let (street, side, half) = (p.street, p.side, self.edge(p.street, p.t));
@@ -1035,7 +1053,7 @@ impl<'a> Builder<'a> {
             }
         };
         let (farms, yards): (Vec<&Plot>, Vec<&Plot>) = self.plots.iter().partition(|p| self.placed[p.placed].role == TownRole::Farm);
-        paint(yard, yards.iter().map(|p| p.outline.clone()).collect());
+        paint(yard, yards.iter().map(|p| p.outline.clone()).chain(self.greens.iter().map(|q| q.corners().to_vec())).collect());
         paint(roadside, farms.iter().map(|p| p.outline.clone()).collect());
         let city = |p: Point| self.g.zone(self.area.out(p)) == 0 && self.g.zones[0].terraces > 0.0;
         let (mut plain, mut paved) = (Vec::new(), Vec::new());
@@ -1071,7 +1089,10 @@ impl<'a> Builder<'a> {
             let lots = self.lots.iter().filter(|l| (self.road_kind(l.street) == 2) == dirt).flat_map(|l| {
                 let (near, far) = (self.net.streets[l.street].half - 0.1, self.edge(l.street, (l.entry[0] + l.entry[1]) * 0.5) + 0.8);
                 let at = |t: f32, d: f32| self.at(l.street, l.side, t, d).0;
-                [l.foot.corners().to_vec(), vec![at(l.entry[0], near), at(l.entry[1], near), at(l.entry[1], far), at(l.entry[0], far)]]
+                let drives = self.drives.iter().filter(|d| l.foot.gap(&d.1) < 0.6 && d.0 == l.street).map(|d| d.1.corners().to_vec());
+                let mut out: Vec<Vec<Point>> = drives.collect();
+                out.extend([l.foot.corners().to_vec(), vec![at(l.entry[0], near), at(l.entry[1], near), at(l.entry[1], far), at(l.entry[0], far)]]);
+                out
             }).collect();
             paint(parks.or(if dirt { roadside } else { middle }), lots);
         }

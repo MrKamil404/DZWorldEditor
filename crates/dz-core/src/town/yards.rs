@@ -14,7 +14,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 const SHEDS: [&str; 10] = ["shed_w1", "shed_w2", "shed_w3", "shed_w4", "shed_w5", "shed_w6", "shed_m1", "shed_m3", "shed_m2", "shed_m4"];
 const FRUIT: [&str; 6] = ["t_malusdomestica_2s", "t_malusdomestica_3s", "t_pyruscommunis_2s", "t_pyruscommunis_3s", "t_prunusdomestica_2s", "t_malusdomestica_1s"];
-const SHADE: [&str; 5] = ["t_fagussylvatica_2s", "t_fraxinusexcelsior_2s", "t_betulapendula_2s", "t_quercusrobur_2s", "t_juglansregia_2s"];
+pub(super) const SHADE: [&str; 5] = ["t_fagussylvatica_2s", "t_fraxinusexcelsior_2s", "t_betulapendula_2s", "t_quercusrobur_2s", "t_juglansregia_2s"];
 const BUSHES: [&str; 4] = ["b_prunusspinosa_1s", "b_corylusavellana_1f", "b_sambucusnigra_1s", "b_rosacanina_2s"];
 
 /// A yard seen from its house: x to the right of someone looking out of the back, y towards the
@@ -48,6 +48,11 @@ pub(super) enum Spot {
 }
 
 impl Yard {
+    /// Open ground without a house on it.
+    pub fn open(q: &Footprint) -> Self {
+        let [hx, hy] = q.half;
+        Yard { centre: q.centre, right: q.axes[0], back: q.axes[1], house: [0.0; 2], x: [-hx, hx], y: [-hy, hy], outline: q.corners().to_vec(), borders: Vec::new(), drive: None }
+    }
     pub fn at(&self, x: f32, y: f32) -> Point {
         [self.centre[0] + self.right[0] * x + self.back[0] * y, self.centre[1] + self.right[1] * x + self.back[1] * y]
     }
@@ -118,7 +123,7 @@ impl Builder<'_> {
     }
 
     /// A tree or bush: only its trunk takes up ground, but its crown keeps off the walls.
-    fn plant(&mut self, name: &str, at: Point, crown: f32, outline: Option<&[Point]>, rng: &mut StdRng) -> bool {
+    pub fn plant(&mut self, name: &str, at: Point, crown: f32, outline: Option<&[Point]>, rng: &mut StdRng) -> bool {
         let Some(m) = self.model(path(name)) else { return false };
         let trunk = Footprint::new(at, 0.0, [0.4, 0.4]);
         if outline.is_some_and(|o| !trunk.grown(0.3).corners().iter().all(|c| crate::shapes::point_in_polygon(o, c[0], c[1]))) || self.site.solids.hit(&trunk, crown) || self.free.hit(&trunk, 0.2) || !self.off_roads(&trunk, 0.8) {
@@ -489,8 +494,7 @@ impl Builder<'_> {
         self.free = Default::default();
         let half = q.half[0];
         let away = q.axes[1][0].atan2(q.axes[1][1]);
-        let outline = q.corners().to_vec();
-        let yard = Yard { centre: q.centre, right: q.axes[0], back: q.axes[1], house: [0.0; 2], x: [-half, half], y: [-half, half], outline: outline.clone(), borders: Vec::new(), drive: None };
+        let yard = Yard::open(&q);
         let monument = *["monument_war1", "statue_general", "misc_fountain", "monument_war2"].choose(rng).unwrap();
         self.set(monument, &yard, q.centre, away + PI, 0.0, 0.5, rng);
         let ring = (half * 0.55).max(6.0);
