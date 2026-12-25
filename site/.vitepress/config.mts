@@ -21,7 +21,7 @@ const pageDescriptions: Record<string, string> = {
   'model-kits.md': 'Model your own DayZ bridge, tunnel, and railway track kits in Blender or any 3D program: units, road ends, collision, LODs, PBR textures, and sample files.',
   'shapes.md': 'Draw and import polygons, polylines, points, and Terrain Builder compatible key points to drive generators and surface masks.',
   'satellite.md': 'Bake objects, roads, decals, and realistic water with depth shading and shoreline foam into the DayZ satellite image, plus clone brush tools.',
-  'generators.md': 'Use built-in procedural generators for forests, rivers, ponds, coasts, fields, settlements, fences, and power lines, and share .dzwelib packages.',
+  'generators.md': 'Use built-in procedural generators for biomes, forests, rivers, lakes, fields, villages, towns and cities, fences, and power lines, and share .dzwelib packages.',
   'team-work.md': 'Collaborate on a DayZ map with a team using visual diff previews, object ownership, and ordered patch merges through a shared folder.',
   'mission-editor.md': 'Edit DayZ server mission Central Economy files (types.xml, events.xml, spawns) and 3D loot points for mapgroupproto.xml directly on the map.',
   'changelog.md': 'Release history and changelog for DZ World Editor — new features, improvements, and bug fixes for DayZ map creators.',

@@ -13,7 +13,7 @@
   tree) hides it. Baking the whole map can leave things out, so wrecks, rubbish or fences do
   not end up in the image: turn off **Bake into the satellite** in the menu of an object layer (the
   layers of a built map are sorted by kind), or right click a model in the Outliner or the Content
-  Browser and choose **Leave out of the satellite bake**. Objects you select by hand are always baked.
+  Browser and choose **Leave out > Satellite bake**. Objects you select by hand are always baked.
 * **Water** paints realistic ocean, river and pond water into the satellite image as a modifier:
   **Ocean / sea** shades water below sea level by depth with subtle ripples and optional
   **Shoreline foam**; **Rivers and ponds** paints placed water models by depth to the terrain bed.

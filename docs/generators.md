@@ -496,13 +496,14 @@ Some generators with their settings in the Details, as they stand on a real map:
 | --- | --- |
 | Whole landscape | [Biomes](#biomes): ground, forests, rocks and satellite by climate or by shape |
 | Vegetation | Forest (including orchard, windthrow, tundra and dead forest presets), orchard and vineyard rows, tree alleys, area and line scatter |
-| Water | Rivers and streams with water of their own, along your line or found on the terrain, with bridges and fords where they cross roads, shaped to the bed, with gravel, grass, stones and reeds on the banks, packed into the map on Build (or the game's straight and bend models, as before), ponds and lakes that dig their own basins, dams that fill the valley behind them, wetlands and marshes |
-| Settlements and lines | [Hamlets, villages, small towns and cities](#villages-towns-and-cities), groups of buildings, grid areas (cemetery, parking lot, container yard), fence, power line, trenches, tourist trail |
+| Water | Rivers and streams with water of their own, along your line or found on the terrain, with bridges and fords where they cross roads, shaped to the bed, with gravel, grass, stones and reeds on the banks, packed into the map on Build (or the game's straight and bend models, as before), ponds and lakes that dig their own basins, dams that fill the valley behind them, lakes in the hollows of the terrain, wetlands and marshes |
+| Settlements and lines | [Hamlets, villages, small towns and cities](#villages-towns-and-cities), groups of buildings, grid areas (cemetery, parking lot, container yard), fence, power line, cableway and ski lift, trenches, tourist trail |
 | Terrain | [Realistic terrain](#realistic-terrain), terrain shape (including volcanic island, fjords, sand desert and karst), hydraulic and thermal erosion, terraces, terrain along a line |
 | Surfaces and clean-up | Rule-based surface painting (with biome presets), removing objects by category or name |
 | Landscape | Coast, cliffs and rocks, fields, wetland and marsh |
 | Along roads | Road verges with bushes and signs, railway surroundings, wrecks and road decals, road damage zones, roadblocks and checkpoints, tree alleys, objects on bends (guardrails), tourist trails |
-| Round buildings | Things round the buildings already on the map |
+| Round buildings | Things round the buildings already on the map, snow and ivy on buildings |
+| Under the ground | Cave, mine adit, underground bunker |
 
 * **Coast** paints beaches by the water and sand on the shallow sea floor (a layer named like sand,
   or else gravel), rock on steep shores, lays stones along the water and can lay the beaches to a
@@ -558,9 +559,9 @@ Some generators with their settings in the Details, as they stand on a real map:
   fills them with lakes and ponds: water models (packed by Build in `generated_ponds`), bed and
   shore in the mask, stones and reeds along the water, water on the satellite image, and trees or
   rocks under the water taken off the map. Drop it on the map for the whole map, or on a polygon.
-  Set **Smallest lake ha**, **Largest hollow ha**, **Least depth m**, **Fill** (how close the
-  water stands to where it would spill over), **Height offset m**, **Most lakes**,
-  **Distance from roads m** and **Water look from biomes** (takes each lake's water look from the
+  Set **Smallest lake ha**, **Largest hollow ha**, **Least depth m**, **How full** (how close the
+  water stands to where it would spill over), **Water height m** (raises or lowers all of them), **Most lakes**,
+  **Keep from roads m** and **Water look from biomes** (takes each lake's water look from the
   biome at its centre when a **Biomes** generator is present). Hollows at the sea or held only by
   the edge of the map are left out; islands inside a lake become holes in the water mesh. Large
   lakes and dam reservoirs are split into seamless 100 m water tiles so they stay visible when
@@ -731,7 +732,7 @@ Some generators with their settings in the Details, as they stand on a real map:
   none lies under them, so nothing is left hanging in the air when one is opened.
   To keep snow off some things, as with the satellite bake: turn off **Snow on its objects** in the
   menu of an object layer, right click a model in the Outliner or the Content Browser and choose
-  **Leave out of the snow**, or add a part of a model path (such as `\wrecks\`) under
+  **Leave out > Snow**, or add a part of a model path (such as `\wrecks\`) under
   **Left out of the snow** in the generator's settings. The list belongs to the map, so every snow
   generator uses it. Things left out get no snow, but still keep it off what is under them.
   Run the generator again to take the snow off them.
@@ -760,6 +761,12 @@ Some generators with their settings in the Details, as they stand on a real map:
   holes with a terrain-matched collar, add underground darkness and transition zones to
   `cfgundergroundtriggers.json` in the mission, and write their models to
   `P:\<map id>\generated_underground` (packed into `generated_underground.pbo` at Build).
+* **Cableway and ski lift** builds a lift along a line drawn up a slope, from the game's own models (in
+  **Built-in > Generators > Objects along lines**). **Style** is a *Ski lift* or an *Industrial
+  cableway*. A station stands at each end of the line and towers between them, **Tower spacing m**
+  apart; the ski lift rounds this to whole 20 m, the length of its rope. **Span ropes** hangs the ropes
+  from tower to tower, tilted with the slope. The industrial cableway can have **Hanging carts** too,
+  **Cart spacing m** apart.
 * **Road damage zones** are the same generator laid on polygons: draw a shape over a part of the
   map and drop *Road damage zone: light*, *medium* or *heavy* (in **Built-in > Generators > Objects
   in areas**) on it. Only the roads inside the polygon are hurt, classic and generated ones;
