@@ -148,6 +148,8 @@ impl TownFront {
 pub enum TownRole {
     /// Joined to its neighbours in a row.
     Terrace,
+    /// Joined to a row in each of the two streets that meet at its corner.
+    TerraceCorner,
     /// A block of flats.
     Flats,
     Shop,
@@ -170,8 +172,8 @@ pub enum TownRole {
 }
 
 impl TownRole {
-    pub const ALL: [TownRole; 14] = [
-        TownRole::Home, TownRole::Terrace, TownRole::Flats, TownRole::Shop, TownRole::Kiosk, TownRole::Pub, TownRole::Church,
+    pub const ALL: [TownRole; 15] = [
+        TownRole::Home, TownRole::Terrace, TownRole::TerraceCorner, TownRole::Flats, TownRole::Shop, TownRole::Kiosk, TownRole::Pub, TownRole::Church,
         TownRole::Clinic, TownRole::Police, TownRole::FireStation, TownRole::School, TownRole::Office, TownRole::Garage, TownRole::Farm,
     ];
     /// The roles placed by number instead of filling the streets.
@@ -190,6 +192,7 @@ impl TownRole {
         match self {
             TownRole::Home => "House",
             TownRole::Terrace => "Terraced house",
+            TownRole::TerraceCorner => "Corner house",
             TownRole::Flats => "Block of flats",
             TownRole::Shop => "Shop",
             TownRole::Kiosk => "Kiosk",
@@ -322,7 +325,7 @@ impl TownServices {
             TownRole::Office => &mut self.offices,
             TownRole::Garage => &mut self.garages,
             TownRole::Farm => &mut self.farms,
-            TownRole::Home | TownRole::Terrace | TownRole::Flats => return None,
+            TownRole::Home | TownRole::Terrace | TownRole::TerraceCorner | TownRole::Flats => return None,
         })
     }
     pub fn count(&self, role: TownRole) -> u32 {
@@ -412,6 +415,30 @@ impl Default for TownCarParks {
     }
 }
 
+/// The pavement along one kind of road.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TownPavement {
+    None,
+    Narrow,
+    Wide,
+    /// Wide in the middle of a town, narrow elsewhere.
+    #[default]
+    #[serde(other)]
+    Auto,
+}
+
+impl TownPavement {
+    pub const ALL: [TownPavement; 4] = [TownPavement::Auto, TownPavement::Wide, TownPavement::Narrow, TownPavement::None];
+    pub fn name(self) -> &'static str {
+        match self {
+            TownPavement::Auto => "Automatic",
+            TownPavement::Wide => "Wide",
+            TownPavement::Narrow => "Narrow",
+            TownPavement::None => "None",
+        }
+    }
+}
+
 /// What stands along the streets.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -432,6 +459,10 @@ pub struct TownStreetSide {
     /// Which parts of the place have pavements along their paved streets: the middle, round it,
     /// the edge.
     pub pavements: [bool; 3],
+    /// Which pavement goes along main streets, side streets, and lanes and dirt roads.
+    pub road_pavements: [TownPavement; 3],
+    /// Metres between the edge of the road and the kerb.
+    pub pavement_gap: f32,
     /// A piece of a wide pavement, for the middle of towns, and of a narrow one. The corner that
     /// goes with it is found by its name.
     pub pavement: String,
@@ -447,7 +478,7 @@ impl Default for TownStreetSide {
     fn default() -> Self {
         Self {
             pole_spacing: 30.0, pole: data::path("power_pole_wood1").into(), pole_lamp: data::path("power_pole_wood1_lamp").into(), lamp_spacing: 0.0, lamp: data::path("lamp_city1").into(),
-            pavements: [true, false, false], pavement: data::pavements(TownRegion::Chernarus)[0].clone(), pavement_narrow: data::pavements(TownRegion::Chernarus)[1].clone(), wires: true,
+            pavements: [true, false, false], road_pavements: [TownPavement::Auto, TownPavement::Auto, TownPavement::None], pavement_gap: 0.0, pavement: data::pavements(TownRegion::Chernarus)[0].clone(), pavement_narrow: data::pavements(TownRegion::Chernarus)[1].clone(), wires: true,
             bus_stops: 1, pumps: 1, tree_spacing: 0.0, benches: 0.4, signs: true,
         }
     }

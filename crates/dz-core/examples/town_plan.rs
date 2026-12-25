@@ -106,10 +106,16 @@ fn draw(w: &World, db: &ModelDb, paint: &[Vec<Vec<[f32; 2]>>], view: &[f32], zoo
     let mut late = Vec::new();
     for (_, o) in w.objects.iter() {
         let path = w.objects.model_path(o).to_ascii_lowercase();
-        let info = db.get(&path);
+        let mut info = db.get(&path);
+        if info.max[0] - info.min[0] > 3.0 && !path.contains("\\roads\\") && !dz_core::check::is_plant(&path) {
+            if let Some((min, max)) = db.visual_box(&path) { (info.min, info.max) = (min, max); }
+        }
         let f = dz_core::footprint::Footprint::of(o, &info);
         let c = f.corners();
-        if path.contains("\\roads\\") {
+        if path.contains("sidewalk") {
+            // Without the metre that slopes into the ground at its ends and its back.
+            late.push((path, f.grown(-0.9), *o));
+        } else if path.contains("\\roads\\") {
             let colour = if path.contains("mud") { [120, 96, 66] } else if path.contains("grav") { [142, 132, 112] } else { [84, 84, 86] };
             fill(&c, colour, 1.0);
         } else {
@@ -122,7 +128,7 @@ fn draw(w: &World, db: &ModelDb, paint: &[Vec<Vec<[f32; 2]>>], view: &[f32], zoo
             let tall = f.half[0].min(f.half[1]) > 2.6 && !plant;
             if (pass == 0) != (!tall && !plant) && (pass == 1) != tall && (pass == 2) != plant { continue; }
             if pass == 0 && !tall && !plant {
-                let colour = if path.contains("wall") { [70, 50, 34] } else if path.contains("pole") || path.contains("lamp") { [250, 230, 60] } else if path.contains("decal") { [70, 70, 72] } else if path.contains("football") { [245, 245, 245] } else if path.contains("wreck") { [60, 90, 190] } else if path.contains("shed") { [140, 80, 60] } else { [230, 160, 50] };
+                let colour = if path.contains("sidewalk") { if path.contains("corner") { [235, 200, 170] } else { [205, 205, 200] } } else if path.contains("wall") { [70, 50, 34] } else if path.contains("pole") || path.contains("lamp") { [250, 230, 60] } else if path.contains("decal") { [70, 70, 72] } else if path.contains("football") { [245, 245, 245] } else if path.contains("wreck") { [60, 90, 190] } else if path.contains("shed") { [140, 80, 60] } else { [230, 160, 50] };
                 fill(&f.grown(0.12).corners(), colour, 1.0);
             }
             if pass == 1 && tall {

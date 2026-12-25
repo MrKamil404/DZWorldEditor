@@ -211,6 +211,7 @@ mod tests {
             .chain(dz_core::town::TownLayout::ALL.iter().map(|v| v.name()))
             .chain(dz_core::town::TownFront::ALL.iter().map(|v| v.name()))
             .chain(dz_core::town::TownRole::ALL.iter().map(|v| v.name()))
+            .chain(dz_core::town::TownPavement::ALL.iter().map(|v| v.name()))
             .chain(dz_core::concepts::labels().map(|l| -> &str { l }))
             .chain(landform_steps.iter().flat_map(|k| [k.name(), k.summary()]))
             .chain(dz_core::road_net::signs::PRESETS.iter().map(|(n, _)| *n))

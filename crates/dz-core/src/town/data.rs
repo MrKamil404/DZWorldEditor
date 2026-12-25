@@ -124,6 +124,26 @@ pub fn terrace(model: &str) -> Option<Terrace> {
     TERRACES.iter().find(|(n, _)| *n == stem).map(|(_, [east, west, north])| Terrace { east: *east, west: *west, north: *north })
 }
 
+/// How a city house on a street corner joins its two rows, from the middle of the model, measured
+/// on the game's maps. Seen with its first front to the south, the second one looks east, or west
+/// when `west` is set, and the second row runs north. For each row: how far away the wall it
+/// shares with the corner is, and how far behind the line of the row's joints the middle lies.
+pub struct Corner {
+    pub west: bool,
+    pub row: [f32; 2],
+    pub arm: [f32; 2],
+}
+
+const CORNERS: &[(&str, bool, [f32; 2], [f32; 2])] = &[
+    ("houseblock_1f_corner", false, [8.81, 3.06], [7.38, 2.98]), ("houseblock_2f_corner", false, [9.83, -0.96], [8.61, -0.99]),
+    ("houseblock_3f_corner1", true, [10.76, 3.45], [8.83, 5.60]), ("houseblock_3f_corner2", true, [10.76, 3.45], [8.83, 5.60]),
+];
+
+pub fn corner(model: &str) -> Option<Corner> {
+    let stem = stem(model);
+    CORNERS.iter().find(|(n, ..)| *n == stem).map(|(_, west, row, arm)| Corner { west: *west, row: *row, arm: *arm })
+}
+
 /// Parts that belong to a building and stand at a fixed place in its own axes: (the building,
 /// the part, x, z, share of buildings that have it). Of the parts of one building one is taken.
 pub const ATTACHED: &[(&str, &str, [f32; 2], f32)] = &[
@@ -233,6 +253,8 @@ pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
         add(BLOCKS, &[("houseblock_1f1", 1.5), ("houseblock_1f2", 1.2), ("houseblock_1f3", 1.4), ("houseblock_1f4", 1.0)], Terrace, [false, true, false]);
         add(BLOCKS, &[("houseblock_2f1", 1.5), ("houseblock_2f2", 1.5), ("houseblock_2f3", 0.9), ("houseblock_2f4", 1.5), ("houseblock_2f5", 1.6), ("houseblock_2f6", 1.4), ("houseblock_2f7", 0.7), ("houseblock_2f8", 1.0), ("houseblock_1f1", 0.4), ("houseblock_1f3", 0.4)], Terrace, MIDDLE);
         add(BLOCKS, &[("houseblock_3f1", 0.6), ("houseblock_3f2", 0.6)], Terrace, MIDDLE);
+        add(BLOCKS, &[("houseblock_1f_corner", 1.0)], TerraceCorner, IN);
+        add(BLOCKS, &[("houseblock_2f_corner", 1.6), ("houseblock_3f_corner1", 0.5), ("houseblock_3f_corner2", 0.5)], TerraceCorner, MIDDLE);
         add(FLATS, &[("tenement_small", 1.6), ("tenement_big", 0.5)], Flats, ALL);
     } else {
         add(S_FLATS, &[("tenement_small_brick", 1.0), ("tenement_small_brown", 1.0), ("tenement_small_yellow", 1.0), ("tenement_medium", 0.7)], Flats, ALL);

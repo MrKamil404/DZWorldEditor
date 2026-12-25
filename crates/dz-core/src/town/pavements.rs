@@ -24,12 +24,21 @@ pub(super) struct Walk {
     pub to: f32,
     /// From the edge of the road to its back.
     pub width: f32,
-    /// Wide enough for trees and lamps.
-    pub wide: bool,
+    /// Strip left between the edge of the road and the kerb.
+    pub gap: f32,
+    /// From the middle of the road to its kerb.
+    line: f32,
+    row: Row,
+}
+
+/// The pieces a pavement is laid from.
+#[derive(Clone)]
+pub(super) struct Row {
     piece: Model,
     corner: Option<Model>,
-    /// From the origin of a piece to its kerb, and how long it is.
+    /// From the origin of a piece to its kerb, from there to its back, and how long it is.
     kerb: f32,
+    back: f32,
     pitch: f32,
 }
 
@@ -40,25 +49,57 @@ fn corner_name(model: &str) -> String {
     format!("{base}_corner.p3d")
 }
 
-/// The kerb of a street's pavement where it stops at another street.
+/// Where a street's pavement stops at another street.
 struct End {
     t: f32,
-    /// Where the kerbs cross, and the direction of the other pavement away from there.
-    corner: Option<(Point, Point)>,
+    corner: Option<Turn>,
+}
+
+/// The corner two rows of a pavement meet at.
+struct Turn {
+    /// Where the kerbs cross.
+    at: Point,
+    /// The way the other pavement leaves from there.
+    along: Point,
+    piece: Model,
+}
+
+/// Another street as seen from the kerb of one.
+pub(super) struct Other {
+    pub street: usize,
+    pub line: Vec<Point>,
+    /// How much longer the line is at its start than the street.
+    pub before: f32,
+    /// Where along the street it begins or ends, and on which side of it.
+    pub joins: Vec<(f32, f32)>,
 }
 
 impl Builder<'_> {
+    /// The pieces that go with one piece of a pavement.
+    pub fn pavement_row(&mut self, name: &str) -> Option<Row> {
+        let piece = self.model(name)?;
+        let ([x0, _, z0], [x1, _, z1]) = (piece.info.min, piece.info.max);
+        // The game's own pieces slope into the ground past their ends and their back.
+        let own = data::stem(name).starts_with("sidewalk");
+        let (kerb, back, pitch) = if own { (-z0 - 0.06, z1 - 1.05, x1 - x0 - 2.0) } else { (-z0, z1, x1 - x0) };
+        let corner = self.model(&corner_name(&name.to_ascii_lowercase()));
+        Some(Row { piece, corner, kerb, back: kerb + back, pitch: pitch.round().max(1.0) })
+    }
+
     /// Decides which streets get pavements, before anything is built beside them.
     pub fn plan_pavements(&mut self) {
+        use super::TownPavement;
         let want = self.g.street_side.clone();
         self.walks = vec![None; self.net.streets.len()];
         if !want.pavements.contains(&true) {
             return;
         }
+        let gap = want.pavement_gap.clamp(0.0, 10.0);
         // Only places with city houses have broad pavements.
         let city = self.g.zones[0].terraces > 0.0 || self.g.zones[0].flats > 0.0;
         for i in 0..self.net.streets.len() {
-            if self.road_kind(i) == 2 {
+            let kind = want.road_pavements[self.road_kind(i)];
+            if kind == TownPavement::None {
                 continue;
             }
             let long = self.lengths[i];
@@ -72,15 +113,14 @@ impl Builder<'_> {
             if last.0 - first.0 < 16.0 {
                 continue;
             }
-            let wide = city && on.iter().filter(|o| o.1 == 0).count() * 5 >= on.len() * 2;
+            let wide = match kind {
+                TownPavement::Wide => true,
+                TownPavement::Narrow => false,
+                _ => city && on.iter().filter(|o| o.1 == 0).count() * 5 >= on.len() * 2,
+            };
             let names = if wide { [&want.pavement, &want.pavement_narrow] } else { [&want.pavement_narrow, &want.pavement] };
-            let Some((name, piece)) = names.into_iter().filter(|n| !n.trim().is_empty()).find_map(|n| Some((n.clone(), self.model(n)?))) else { continue };
-            let ([x0, _, z0], [x1, _, z1]) = (piece.info.min, piece.info.max);
-            // The game's own pieces slope into the ground past their ends and their back.
-            let own = data::stem(&name).starts_with("sidewalk");
-            let (kerb, back, pitch) = if own { (-z0 - 0.06, z1 - 1.05, x1 - x0 - 2.0) } else { (-z0, z1, x1 - x0) };
-            let corner = self.model(&corner_name(&name.to_ascii_lowercase()));
-            self.walks[i] = Some(Walk { from: first.0, to: last.0, width: kerb + back - OVER, wide: kerb + back > 2.4, piece, corner, kerb, pitch: pitch.round().max(1.0) });
+            let Some(row) = names.into_iter().filter(|n| !n.trim().is_empty()).find_map(|n| self.pavement_row(n)) else { continue };
+            self.walks[i] = Some(Walk { from: first.0, to: last.0, width: gap + row.back - OVER, gap, line: self.net.streets[i].half - OVER + gap, row });
         }
     }
 
@@ -113,7 +153,7 @@ impl Builder<'_> {
     pub fn on_walk(&self, p: Point) -> bool {
         self.walks.iter().enumerate().any(|(i, w)| w.as_ref().is_some_and(|w| {
             let (d, t, _) = nearest(&self.net.streets[i].points, p);
-            d < self.net.streets[i].half + w.width && d > self.net.streets[i].half - OVER && t > w.from && t < w.to
+            d < self.net.streets[i].half + w.width && d > w.line && t > w.from && t < w.to
         }))
     }
 
@@ -122,18 +162,26 @@ impl Builder<'_> {
         let mut corners: Vec<Point> = Vec::new();
         for i in 0..self.walks.len() {
             let Some(walk) = self.walks[i].clone() else { continue };
+            let others = self.others(i);
             for side in [1.0f32, -1.0] {
-                for [a, b] in self.open_entries(i, side, self.kerbs(i, side, &walk)) {
-                    self.row_of_pieces(i, side, &walk, a.t + if a.corner.is_some() { CORNER } else { 0.0 }, b.t - if b.corner.is_some() { CORNER } else { 0.0 }, &mut out);
+                for [a, b] in self.open_entries(i, side, self.kerbs(i, side, &walk, &others)) {
+                    let (from, to) = (a.t + if a.corner.is_some() { CORNER } else { 0.0 }, b.t - if b.corner.is_some() { CORNER } else { 0.0 });
+                    // Between two corners even the smallest gap is closed.
+                    if to - from > if a.corner.is_some() && b.corner.is_some() { 0.1 } else { walk.row.pitch * 0.4 } {
+                        // Measured along the kerb, which is longer than the street outside a bend.
+                        let n = ((to - from) / 0.5).ceil().max(1.0) as usize;
+                        let line: Vec<Point> = (0..=n).map(|k| self.at(i, side, from + (to - from) * k as f32 / n as f32, walk.line).0).collect();
+                        lay_row(&walk.row, &line, side, &mut out);
+                    }
                     for (end, sign) in [(&a, 1.0f32), (&b, -1.0)] {
-                        let (Some((at, other)), Some(m)) = (end.corner, &walk.corner) else { continue };
-                        if corners.iter().any(|c| (c[0] - at[0]).hypot(c[1] - at[1]) < 1.0) {
+                        let Some(turn) = &end.corner else { continue };
+                        // The other street comes to the same corner.
+                        if corners.iter().any(|c| (c[0] - turn.at[0]).hypot(c[1] - turn.at[1]) < 1.5) {
                             continue;
                         }
-                        corners.push(at);
+                        corners.push(turn.at);
                         let d = along(&self.net.streets[i].points, end.t).1;
-                        let own = [d[0] * sign, d[1] * sign];
-                        out.push(corner_piece(m, at, own, other));
+                        out.push(corner_piece(&turn.piece, turn.at, [d[0] * sign, d[1] * sign], turn.along));
                     }
                 }
             }
@@ -166,54 +214,103 @@ impl Builder<'_> {
         out
     }
 
+    /// The other streets as they cut the kerbs of street `i`. One that begins at `i` starts near
+    /// the edge of it, and at a slant only one of its sides reaches that far, so its line is led
+    /// on. It never cuts the kerb on the far side of `i`.
+    pub fn others(&self, i: usize) -> Vec<Other> {
+        const ON: f32 = 9.0;
+        let me = &self.net.streets[i];
+        self.net.streets.iter().enumerate().filter(|(k, _)| *k != i).map(|(k, s)| {
+            let mut o = Other { street: k, line: s.points.clone(), before: 0.0, joins: Vec::new() };
+            for end in 0..2 {
+                if end == 1 {
+                    o.line.reverse();
+                }
+                let (p, inwards) = (o.line[0], along(&o.line, 6.0).0);
+                let (d, t, _) = nearest(&me.points, p);
+                let l = (inwards[0] - p[0]).hypot(inwards[1] - p[1]).max(0.01);
+                let a = [(inwards[0] - p[0]) / l, (inwards[1] - p[1]) / l];
+                let dir = along(&me.points, t).1;
+                let across = a[0] * dir[1] - a[1] * dir[0];
+                // One that runs on in the same direction cuts no kerb.
+                if d < me.half + 1.5 && across.abs() > 0.5 {
+                    o.line.insert(0, [p[0] - a[0] * ON, p[1] - a[1] * ON]);
+                    o.joins.push((t, across.signum()));
+                    if end == 0 {
+                        o.before = ON;
+                    }
+                }
+                if end == 1 {
+                    o.line.reverse();
+                }
+            }
+            o
+        }).collect()
+    }
+
+    /// The street a point beside street `i` lies in, `t` metres along on `side`, and how far
+    /// along that one: past its kerb, or its edge where it has no pavement.
+    fn cut_by(&self, others: &[Other], side: f32, t: f32, p: Point) -> Option<(usize, f32)> {
+        others.iter().find_map(|o| {
+            if o.joins.iter().any(|(at, s)| (at - t).abs() < 16.0 && *s != side) {
+                return None;
+            }
+            let (d, at, q) = nearest(&o.line, p);
+            let half = self.net.streets[o.street].half;
+            if d > half + 10.0 {
+                return None;
+            }
+            // A road stops square at its end.
+            let long = super::streets::length(&o.line);
+            let past = |end: f32, sign: f32| { let d = along(&o.line, end).1; ((p[0] - q[0]) * d[0] + (p[1] - q[1]) * d[1]) * sign > 0.05 };
+            if at < 0.01 && past(0.0, -1.0) || at > long - 0.01 && past(long, 1.0) {
+                return None;
+            }
+            let along_it = (at - o.before).clamp(0.0, self.lengths[o.street]);
+            let reach = self.walk(o.street, along_it).map_or(half + 0.1, |w| w.line);
+            (d < reach).then_some((o.street, along_it))
+        })
+    }
+
     /// The stretches of a street's kerb that no other street cuts through.
-    fn kerbs(&self, i: usize, side: f32, walk: &Walk) -> Vec<[End; 2]> {
+    fn kerbs(&self, i: usize, side: f32, walk: &Walk, others: &[Other]) -> Vec<[End; 2]> {
         const STEP: f32 = 0.5;
-        let half = self.net.streets[i].half - OVER;
-        let kerb = |t: f32| self.at(i, side, t, half).0;
-        // The other street whose road a point of the kerb lies in.
-        let on = |t: f32| {
-            let p = kerb(t);
-            self.net.streets.iter().enumerate().filter(|(k, _)| *k != i).find(|(_, s)| nearest(&s.points, p).0 < s.half - OVER + 0.2).map(|(k, _)| k)
-        };
+        let kerb = |t: f32| self.at(i, side, t, walk.line).0;
+        let on = |t: f32| self.cut_by(others, side, t, kerb(t));
         // `open` is on the free side of the end, `shut` on the road that cuts the kerb.
-        let end = |open: f32, shut: f32, other: usize| -> End {
-            let (mut open, mut shut) = (open, shut);
+        let end = |open: f32, shut: f32, other: (usize, f32)| -> End {
+            let (mut open, mut shut, mut other) = (open, shut, other);
             for _ in 0..7 {
                 let m = (open + shut) * 0.5;
-                if on(m).is_some() { shut = m } else { open = m }
+                if let Some(o) = on(m) { (shut, other) = (m, o) } else { open = m }
             }
+            let (other, t) = other;
             let sign = (open - shut).signum();
-            let at = kerb(open);
-            let o = &self.net.streets[other];
+            let theirs = self.walk(other, t);
             // Without a corner the sloping end of the last piece still has to fit.
-            let plain = End { t: open + sign * if self.walks[other].is_some() { 1.0 } else { 1.3 }, corner: None };
-            let (_, t, q) = nearest(&o.points, at);
-            let Some(theirs) = self.walk(other, t) else { return plain };
-            if theirs.corner.is_none() || walk.corner.is_none() || theirs.wide != walk.wide {
-                return plain;
-            }
+            let plain = End { t: open + sign * if theirs.is_some() { 1.0 } else { 1.3 }, corner: None };
+            // Two pavements of different widths meet at the corner of the wide one.
+            let row = theirs.filter(|w| w.row.back > walk.row.back + 0.1).map_or(&walk.row, |w| &w.row);
+            let Some(piece) = row.corner.clone() else { return plain };
             // Along the other street, away from this one.
             let (_, away) = self.at(i, side, open, 0.0);
-            let along_other = along(&o.points, t).1;
+            let along_other = along(&self.net.streets[other].points, t).1;
             let v = if along_other[0] * away[0] + along_other[1] * away[1] >= 0.0 { along_other } else { [-along_other[0], -along_other[1]] };
             // The other street has to run on on this side.
-            let room = self.lengths[other];
-            let ahead = if v == along_other { room - t } else { t };
+            let ahead = if v == along_other { self.lengths[other] - t } else { t };
             let own = along(&self.net.streets[i].points, open).1;
-            let cos = (own[0] * v[0] + own[1] * v[1]) * sign;
-            let beside = (at[0] - q[0]) * own[0] * sign + (at[1] - q[1]) * own[1] * sign > 0.0;
-            if ahead < 7.0 || cos.abs() > 0.45 || !beside {
+            let cos = own[0] * v[0] + own[1] * v[1];
+            if ahead < 5.0 || cos.abs() > 0.64 {
                 return plain;
             }
-            End { t: open, corner: Some((at, v)) }
+            End { t: open, corner: Some(Turn { at: kerb(open), along: v, piece }) }
         };
         let (from, to) = (walk.from.max(0.0), walk.to.min(self.lengths[i]));
         let n = ((to - from) / STEP).ceil().max(1.0) as usize;
         let at = |k: usize| from + (to - from) * k as f32 / n as f32;
         let mut out = Vec::new();
         let mut open: Option<End> = None;
-        let mut before: Option<usize> = None;
+        let mut before = None;
         for k in 0..=n {
             let t = at(k);
             let now = on(t);
@@ -230,35 +327,6 @@ impl Builder<'_> {
         out
     }
 
-    /// Pieces from `a` to `b` along the kerb. What is left at the end is covered by a last piece
-    /// that lies a little lower under the one before it.
-    fn row_of_pieces(&self, i: usize, side: f32, walk: &Walk, a: f32, b: f32, out: &mut Vec<(Obj, Footprint)>) {
-        if b - a < walk.pitch * 0.4 {
-            return;
-        }
-        let half = self.net.streets[i].half - OVER;
-        // Measured along the kerb, which is longer than the street outside a bend.
-        let n = ((b - a) / 0.5).ceil().max(1.0) as usize;
-        let line: Vec<Point> = (0..=n).map(|k| self.at(i, side, a + (b - a) * k as f32 / n as f32, half).0).collect();
-        let long = super::streets::length(&line);
-        let count = (long / walk.pitch + 0.02).floor() as usize;
-        let mut starts: Vec<(f32, f32)> = (0..count).map(|k| (k as f32 * walk.pitch, 0.0)).collect();
-        let left = long - count as f32 * walk.pitch;
-        if left > 0.25 {
-            starts.push(((long - walk.pitch).max((long - walk.pitch) * 0.5), -0.012));
-        }
-        for (s, low) in starts {
-            let (p, q) = (along(&line, s.max(0.0)).0, along(&line, (s + walk.pitch).min(long)).0);
-            let mid = [(p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5];
-            let l = (q[0] - p[0]).hypot(q[1] - p[1]).max(0.01);
-            let d = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
-            let away = [d[1] * side, -d[0] * side];
-            let yaw = away[0].atan2(away[1]).to_degrees().rem_euclid(360.0);
-            let o = Obj { x: mid[0] + away[0] * walk.kerb, z: mid[1] + away[1] * walk.kerb, elevation: low, yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model: walk.piece.index, flags: 0 };
-            out.push((o, Footprint::of(&o, &walk.piece.info)));
-        }
-    }
-
     /// Lifts what stands on a pavement on to its top.
     pub fn lift_on_walks(&mut self) {
         const TOP: f32 = 0.16;
@@ -270,6 +338,28 @@ impl Builder<'_> {
                 self.out.objects[k].elevation += TOP;
             }
         }
+    }
+}
+
+/// Lays pieces with their kerb on `line` and their back on its right (`side` 1) or left (-1).
+/// What is left at the end is covered by a last piece that lies a little lower under the one
+/// before it.
+pub(super) fn lay_row(row: &Row, line: &[Point], side: f32, out: &mut Vec<(Obj, Footprint)>) {
+    let long = super::streets::length(line);
+    let count = (long / row.pitch + 0.02).floor() as usize;
+    let mut starts: Vec<(f32, f32)> = (0..count).map(|k| (k as f32 * row.pitch, 0.0)).collect();
+    if long - count as f32 * row.pitch > if count == 0 { 0.0 } else { 0.25 } {
+        starts.push(((long - row.pitch).max((long - row.pitch) * 0.5), -0.012));
+    }
+    for (s, low) in starts {
+        let (p, q) = (along(line, s.max(0.0)).0, along(line, (s + row.pitch).min(long)).0);
+        let mid = [(p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5];
+        let l = (q[0] - p[0]).hypot(q[1] - p[1]).max(0.01);
+        let d = [(q[0] - p[0]) / l, (q[1] - p[1]) / l];
+        let away = [d[1] * side, -d[0] * side];
+        let yaw = away[0].atan2(away[1]).to_degrees().rem_euclid(360.0);
+        let o = Obj { x: mid[0] + away[0] * row.kerb, z: mid[1] + away[1] * row.kerb, elevation: low, yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model: row.piece.index, flags: 0 };
+        out.push((o, Footprint::of(&o, &row.piece.info)));
     }
 }
 

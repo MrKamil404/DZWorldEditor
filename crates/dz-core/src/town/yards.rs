@@ -1,11 +1,12 @@
 //! What stands in the yards, and the fences round them.
 use super::data::path;
-use super::plots::{Builder, Plot};
+use super::plots::{Builder, Plot, Solids};
 use super::services::CARS;
-use super::streets::length;
+use super::streets::{along, length};
 use super::TownRole;
 use crate::footprint::{Footprint, Point};
 use crate::library::{FenceGen, FenceOpening, OpeningKind};
+use crate::model_info::ModelInfo;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 use rand::Rng;
@@ -526,6 +527,7 @@ impl Builder<'_> {
         }
         let plots = std::mem::take(&mut self.plots);
         let mut laid: Vec<Vec<Point>> = Vec::new();
+        let mut pieces = Solids::default();
         for plot in &plots {
             let role = self.placed[plot.placed].role;
             let share = match role {
@@ -549,18 +551,79 @@ impl Builder<'_> {
             }
             // Where a fence laid before serves both sides, a gate would stand in front of it.
             let mut line = line;
-            let taken = crate::gen::shared_ranges(&line, &laid, 1.5);
-            let openings = self.gates(plot, &yard, fence, &line, &runs, role, &taken);
+            let mut inside = self.in_walls(&line);
+            let taken: Vec<(f32, f32)> = crate::gen::shared_ranges(&line, &laid, 1.5).into_iter().chain(inside.iter().copied()).collect();
+            let mut openings = self.gates(plot, &yard, fence, &line, &runs, role, &taken);
             if openings.is_empty() && !runs.is_empty() {
                 // No way in fits between the pieces: open to the road instead.
                 line = self.fence_line(plot, &yard, false, role).0;
+                inside = self.in_walls(&line);
             }
+            openings.extend(inside.iter().map(|(a, b)| {
+                let mut gap = FenceOpening { gate: true, at: (a + b) * 0.5, ..Default::default() };
+                gap.set_kind(OpeningKind::Gap, false);
+                gap.width = b - a;
+                gap
+            }));
             let g = FenceGen { model: fence.model.clone(), join_corners: true, follow_slope: true, fill_with_shorter: true, one_fence_on_shared_borders: true, laid_before: laid.clone(), openings, seed: rng.gen(), ..Default::default() };
-            let objects = crate::gen::fence_objects(self.w, self.db, &line, &g);
-            self.out.objects.extend(objects);
+            for o in crate::gen::fence_objects(self.w, self.db, &line, &g) {
+                let model = self.w.objects.models[o.model as usize].path.clone();
+                let info = self.db.get(&model);
+                let info = self.db.visual_box(&model).map_or(info, |(min, max)| ModelInfo { min, max, ..info });
+                let f = Footprint::of(&o, &info);
+                let gate = [&fence.gate, &fence.wide_gate].iter().any(|m| !m.trim().is_empty() && crate::objects::ObjectStore::normalize_path(m) == crate::objects::ObjectStore::normalize_path(&model));
+                // Where a stretch is shorter than the shortest piece, the piece reaches past both
+                // of its ends: into a house, or through the fence of the neighbour.
+                if !gate && (self.runs_into_walls(&f) || self.runs_into_cars(&f) || pieces.near(&f, 0.5).any(|p| crossed(&f, p))) {
+                    continue;
+                }
+                pieces.push(f);
+                self.put(o, f);
+            }
             laid.push(line);
         }
         self.plots = plots;
+    }
+
+    /// The stretches of a line that lie inside buildings of the place.
+    fn in_walls(&self, line: &[Point]) -> Vec<(f32, f32)> {
+        const STEP: f32 = 0.2;
+        let total = length(line);
+        let near: Vec<Footprint> = self.placed.iter().map(|p| p.foot.grown(-0.05)).filter(|f| line.windows(2).any(|s| f.distance_to(s[0], s[1]) <= 0.0)).collect();
+        let mut out: Vec<(f32, f32)> = Vec::new();
+        if near.is_empty() {
+            return out;
+        }
+        let n = (total / STEP).ceil().max(1.0) as usize;
+        for k in 0..=n {
+            let t = total * k as f32 / n as f32;
+            let p = along(line, t).0;
+            if near.iter().any(|f| { let l = f.local(p); l[0].abs() < f.half[0] && l[1].abs() < f.half[1] }) {
+                match out.last_mut() {
+                    // Too little is left between two houses for a fence.
+                    Some(o) if t - o.1 < 1.2 => o.1 = t,
+                    _ => out.push((t, t)),
+                }
+            }
+        }
+        out.retain(|o| o.1 - o.0 > 0.3);
+        out
+    }
+
+    /// Whether a fence piece goes through a wreck, a shed or another thing one has to walk round.
+    fn runs_into_cars(&self, f: &Footprint) -> bool {
+        let ends = spine(f);
+        self.site.solids.near(f, 0.0).any(|s| s.half[0].min(s.half[1]) > 0.7 && s.grown(-0.3).distance_to(ends[0], ends[1]) <= 0.0)
+    }
+
+    /// Whether more than a metre of a fence piece is inside a building.
+    fn runs_into_walls(&self, f: &Footprint) -> bool {
+        let [a, b] = spine(f);
+        let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+        self.placed.iter().filter(|p| p.foot.distance_to(a, b) <= 0.0).any(|p| {
+            let hits = (0..=20).filter(|k| { let t = *k as f32 / 20.0; let l = p.foot.local([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); l[0].abs() < p.foot.half[0] - 0.1 && l[1].abs() < p.foot.half[1] - 0.1 }).count();
+            hits as f32 / 21.0 * long > 1.0
+        })
     }
 
     /// The openings in the front of a fence: a gate for cars where the drive is, and a wicket on
@@ -679,7 +742,16 @@ impl Builder<'_> {
         let straight = |l: &[Point]| crate::gen::simplify_line(l, 0.25);
         let (near, far) = (&straight(&plot.outline[..plot.near])[..], &straight(&plot.outline[plot.near..])[..]);
         let at = |t: f32, d: f32| self.at(p.street, p.side, t, d).0;
-        if !front || role == TownRole::Terrace {
+        if role == TownRole::Terrace {
+            // Joined houses close the yard to the road, so the fence starts at their backs.
+            let d = p.back - 0.3;
+            let mut line = vec![at(p.t + p.half, d), at(plot.t[1], d)];
+            line.extend(far.iter().copied());
+            line.extend([at(plot.t[0], d), at(p.t - p.half, d)]);
+            line.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.4);
+            return (line, Vec::new());
+        }
+        if !front {
             // Only as far as the front of the house, so the house and its fence face the road
             // as one.
             let d = p.front + 0.4;
@@ -703,6 +775,28 @@ impl Builder<'_> {
         line.push(near[0]);
         (line, vec![Front { t: plot.t, from: 0.0, to: length(near) }])
     }
+}
+
+/// The ends of a fence piece.
+fn spine(f: &Footprint) -> [Point; 2] {
+    let k = usize::from(f.half[1] > f.half[0]);
+    let (a, l) = (f.axes[k], f.half[k]);
+    [[f.centre[0] - a[0] * l, f.centre[1] - a[1] * l], [f.centre[0] + a[0] * l, f.centre[1] + a[1] * l]]
+}
+
+/// Whether two fence pieces cross and both reach well past the other.
+fn crossed(a: &Footprint, b: &Footprint) -> bool {
+    const PAST: f32 = 0.45;
+    let ([p, q], [c, d]) = (spine(a), spine(b));
+    let (r, s) = ([q[0] - p[0], q[1] - p[1]], [d[0] - c[0], d[1] - c[1]]);
+    let (lr, ls) = (r[0].hypot(r[1]), s[0].hypot(s[1]));
+    let den = r[0] * s[1] - r[1] * s[0];
+    if (den / (lr * ls).max(0.01)).abs() < 0.15 {
+        return false;
+    }
+    let e = [c[0] - p[0], c[1] - p[1]];
+    let (t, u) = ((e[0] * s[1] - e[1] * s[0]) / den * lr, (e[0] * r[1] - e[1] * r[0]) / den * ls);
+    t > PAST && lr - t > PAST && u > PAST && ls - u > PAST
 }
 
 /// A stretch of a fence by the road.

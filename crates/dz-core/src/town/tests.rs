@@ -10,6 +10,7 @@ use dayz_road_tool::roads::CatalogPart;
 const HOUSE: &str = r"test\house.p3d";
 const ROW: &str = r"test\row.p3d";
 const SHOP: &str = r"test\shop.p3d";
+const ANGLE: &str = r"test\angle.p3d";
 const FENCE: &str = r"test\fence.p3d";
 const WICKET: &str = r"test\wicket.p3d";
 const GATE: &str = r"test\gate.p3d";
@@ -23,7 +24,7 @@ const TREE: &str = r"dz\plants\tree\t_betulapendula_2s.p3d";
 /// shop, a fence and a tree.
 fn drive() -> (tempfile::TempDir, ModelDb) {
     let d = tempfile::tempdir().unwrap();
-    for (path, [x0, x1], [z0, z1], h) in [(HOUSE, [-3.0, 7.0], [-4.0, 5.0], 6.0f32), (ROW, [-6.0, 6.0], [-8.0, 8.0], 9.0), (SHOP, [-8.0, 8.0], [-6.0, 6.0], 5.0), (FENCE, [-1.5, 1.5], [-0.1, 0.1], 1.5), (TREE, [-2.0, 2.0], [-2.0, 2.0], 9.0),
+    for (path, [x0, x1], [z0, z1], h) in [(HOUSE, [-3.0, 7.0], [-4.0, 5.0], 6.0f32), (ROW, [-6.0, 6.0], [-8.0, 8.0], 9.0), (SHOP, [-8.0, 8.0], [-6.0, 6.0], 5.0), (ANGLE, [-9.0, 7.0], [-6.0, 8.0], 9.0), (FENCE, [-1.5, 1.5], [-0.1, 0.1], 1.5), (TREE, [-2.0, 2.0], [-2.0, 2.0], 9.0),
         (WICKET, [-0.6, 0.6], [-0.1, 0.1], 1.5), (GATE, [-2.4, 2.4], [-0.1, 0.1], 1.8), (PAVEMENT, [-3.0, 3.0], [-0.53, 2.05], 0.2), (CORNER, [-2.08, 1.48], [-0.51, 3.02], 0.2),
         (data::path(LINE), [-0.07, 0.08], [0.0, 5.0], 0.0), (data::path(CAR), [-0.9, 0.9], [-2.2, 2.2], 1.4), (data::path("garbage_bin2"), [-0.3, 0.3], [-0.3, 0.3], 1.0),
         (data::WIRE, [-0.03, 0.03], [-25.0, 25.0], 0.4), (data::path("power_pole_wood1"), [-0.12, 0.12], [-0.24, 0.26], 8.0)] {
@@ -159,6 +160,37 @@ fn terraced_houses_share_their_walls() {
 }
 
 #[test]
+fn corner_houses_join_the_rows_of_both_streets() {
+    let (_d, db) = drive();
+    let (mut corners, mut both) = (0, 0);
+    for seed in 1..=4 {
+        let mut g = settings(TownSize::City);
+        g.seed = seed;
+        g.zones[0].terraces = 1.0;
+        g.buildings.push(TownBuilding { model: ANGLE.into(), role: TownRole::TerraceCorner, ..Default::default() });
+        let (w, town) = make(&land(0.0), &db, &g);
+        let rows = named(&w, &town, &db, ROW);
+        for (_, f) in named(&w, &town, &db, ANGLE) {
+            corners += 1;
+            // Its south and its east side look at a street each: right behind the pavement, or as
+            // far from a lane without one as houses of that part stand.
+            for q in [f.at(0.0, -f.half[1]), f.at(f.half[0], 0.0)] {
+                let (off, r) = town.roads.iter().map(|r| (streets::nearest(&r.road.centerline, q).0 - r.width * 0.5, r)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+                let wanted = if r.family == "mud" { 1.9..4.6 } else { 1.2..1.8 };
+                assert!(wanted.contains(&off), "a front {off} m off a road of {}", r.family);
+            }
+            // A house joins it on its west side, or on its north side, or on both.
+            let joined = |p: Point| rows.iter().any(|(_, r)| { let l = r.local(p); l[0].abs() < r.half[0] + 0.2 && l[1].abs() < r.half[1] + 0.2 });
+            let (west, north) = (joined(f.at(-f.half[0] - 0.6, 0.0)), joined(f.at(0.0, f.half[1] + 0.6)));
+            assert!(west || north, "a corner house on its own at {:?}", f.centre);
+            both += usize::from(west && north);
+            assert!(!rows.iter().any(|(_, r)| r.gap(&f) < -1.0), "a row runs into the corner house at {:?}", f.centre);
+        }
+    }
+    assert!(corners >= 8 && both * 2 >= corners, "{corners} corner houses, {both} with a row on both sides");
+}
+
+#[test]
 fn fences_leave_the_street_free() {
     let (_d, db) = drive();
     let mut g = settings(TownSize::Village);
@@ -177,6 +209,42 @@ fn fences_leave_the_street_free() {
     let houses = named(&w, &town, &db, HOUSE);
     let through = fences.iter().filter(|(_, f)| houses.iter().any(|(_, h)| h.gap(f) < -0.6)).count();
     assert!(through * 50 < fences.len(), "{through} of {} pieces run into houses", fences.len());
+}
+
+#[test]
+fn fences_of_terraces_stay_behind_the_houses_and_no_fences_cross() {
+    let (_d, db) = drive();
+    for (seed, hills) in [(1, 0.0), (2, 6.0), (3, 0.0)] {
+        let mut g = settings(TownSize::SmallTown);
+        (g.plots.fenced, g.plots.front_fence, g.seed) = (3.0, 1.0, seed);
+        g.zones[0].terraces = 1.0;
+        let (w, town) = make(&land(hills), &db, &g);
+        let (fences, rows) = (named(&w, &town, &db, FENCE), named(&w, &town, &db, ROW));
+        assert!(rows.len() > 10 && fences.len() > 200, "{} houses, {} pieces", rows.len(), fences.len());
+        for (_, h) in &rows {
+            for (_, f) in fences.iter().filter(|(_, f)| (f.centre[0] - h.centre[0]).hypot(f.centre[1] - h.centre[1]) < 20.0) {
+                let inside = (-6..=6).filter(|k| { let l = h.local(f.at(*k as f32 * 0.25, 0.0)); l[0].abs() < h.half[0] - 0.1 && l[1].abs() < h.half[1] - 0.1 }).count();
+                assert!(inside < 6, "a fence at {:?} runs into the house at {:?}", f.centre, h.centre);
+            }
+        }
+        // In front of a row there is only the street.
+        for (o, h) in &rows {
+            let front = { let (s, c) = o.yaw.to_radians().sin_cos(); [-s, -c] };
+            let near = [h.centre[0] + front[0] * (h.half[1] + 2.0), h.centre[1] + front[1] * (h.half[1] + 2.0)];
+            assert!(!fences.iter().any(|(_, f)| (f.centre[0] - near[0]).hypot(f.centre[1] - near[1]) < 2.0), "a fence stands in front of the house at {:?}", h.centre);
+        }
+        for (i, (_, a)) in fences.iter().enumerate() {
+            for (_, b) in &fences[i + 1..] {
+                if (a.centre[0] - b.centre[0]).hypot(a.centre[1] - b.centre[1]) < 3.0 {
+                    let (p, q) = (a.local(b.at(-1.5, 0.0)), a.local(b.at(1.5, 0.0)));
+                    if p[1] * q[1] < 0.0 && p[1].abs().min(q[1].abs()) > 0.6 {
+                        let x = p[0] + (q[0] - p[0]) * p[1] / (p[1] - q[1]);
+                        assert!(x.abs() > 1.0, "fences cross at {:?}", a.centre);
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -218,6 +286,75 @@ fn pavements_line_paved_streets_only() {
     g.street_side.pavements = [false; 3];
     let (w, town) = make(&land(3.0), &db, &g);
     assert!(named(&w, &town, &db, PAVEMENT).is_empty());
+}
+
+/// The share of the kerbs of paved streets, away from other streets, with no pavement behind.
+fn bare_kerbs(w: &World, town: &Town, db: &ModelDb, gap: f32) -> (f32, Vec<Point>) {
+    let laid: Vec<Footprint> = named(w, town, db, PAVEMENT).into_iter().chain(named(w, town, db, CORNER)).map(|(_, f)| f).collect();
+    let paved: Vec<&TownRoad> = town.roads.iter().filter(|r| r.family != "mud").collect();
+    let (mut all, mut bare) = (0, Vec::new());
+    for r in &paved {
+        let long = streets::length(&r.road.centerline);
+        for side in [1.0f32, -1.0] {
+            let mut t = 4.0;
+            while t < long - 4.0 {
+                let (p, d) = streets::along(&r.road.centerline, t);
+                let at = |off: f32| [p[0] + d[1] * side * off, p[1] - d[0] * side * off];
+                let q = at(r.width * 0.5 + gap + 1.0);
+                let free = town.roads.iter().filter(|o| !std::ptr::eq(*o, *r)).all(|o| streets::nearest(&o.road.centerline, q).0 > o.width * 0.5 + gap + 0.9);
+                if free {
+                    all += 1;
+                    if !laid.iter().any(|f| { let l = f.local(q); l[0].abs() < f.half[0] + 0.3 && l[1].abs() < f.half[1] + 0.3 }) {
+                        bare.push(q);
+                    }
+                }
+                t += 0.5;
+            }
+        }
+    }
+    (bare.len() as f32 / all.max(1) as f32, bare)
+}
+
+#[test]
+fn pavements_turn_every_corner_and_run_on_opposite_side_streets() {
+    let (_d, db) = drive();
+    for (size, gap, seed) in [(TownSize::City, 0.0, 1), (TownSize::City, 1.5, 2), (TownSize::SmallTown, 0.0, 3), (TownSize::SmallTown, 0.0, 4), (TownSize::Village, 0.0, 5)] {
+        let mut g = settings(size);
+        g.seed = seed;
+        g.street_side.pavements = [true; 3];
+        g.street_side.road_pavements = [TownPavement::Narrow, TownPavement::Narrow, TownPavement::None];
+        g.street_side.pavement_gap = gap;
+        let (w, town) = make(&land(0.0), &db, &g);
+        let (share, bare) = bare_kerbs(&w, &town, &db, gap);
+        assert!(share < 0.002, "{size:?} {seed}: {:.1} % of the kerbs are bare, first at {:?}", share * 100.0, &bare[..bare.len().min(12)]);
+        // The kerb keeps the distance asked for.
+        for (o, _) in named(&w, &town, &db, PAVEMENT) {
+            let off = town.roads.iter().filter(|r| r.family != "mud").map(|r| streets::nearest(&r.road.centerline, [o.x, o.z]).0 - r.width * 0.5).fold(f32::MAX, f32::min);
+            assert!((off - gap - 0.32).abs() < 0.45, "{size:?}: a piece {off} m off the road");
+        }
+    }
+}
+
+#[test]
+fn each_kind_of_road_has_the_pavement_chosen_for_it() {
+    let (_d, db) = drive();
+    let mut g = settings(TownSize::Village);
+    g.street_side.pavements = [true; 3];
+    g.streets.lanes = 0.6;
+    let families = |g: &TownGen| {
+        let (w, town) = make(&land(0.0), &db, g);
+        let mut out: Vec<String> = named(&w, &town, &db, PAVEMENT).iter().map(|(o, _)| town.roads.iter().min_by(|a, b| {
+            let d = |r: &TownRoad| (streets::nearest(&r.road.centerline, [o.x, o.z]).0 - r.width * 0.5).abs();
+            d(a).total_cmp(&d(b))
+        }).unwrap().family.clone()).collect();
+        out.sort();
+        out.dedup();
+        out
+    };
+    g.street_side.road_pavements = [TownPavement::Narrow, TownPavement::None, TownPavement::None];
+    assert_eq!(families(&g), ["asf2"]);
+    g.street_side.road_pavements = [TownPavement::None, TownPavement::None, TownPavement::Narrow];
+    assert_eq!(families(&g), ["mud"]);
 }
 
 #[test]

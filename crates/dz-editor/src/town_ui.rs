@@ -1,7 +1,7 @@
 //! The generator of villages, towns and cities in the editor: its settings, the outline of the
 //! place on the map, and running it. The work itself is in [`dz_core::town`].
 use super::*;
-use dz_core::town::{self, Area, TownBuilding, TownFence, TownFront, TownGen, TownLayout, TownRegion, TownRole, TownSize};
+use dz_core::town::{self, Area, TownBuilding, TownFence, TownFront, TownGen, TownLayout, TownPavement, TownRegion, TownRole, TownSize};
 
 /// What the panel needs to know besides the settings.
 pub(super) struct PanelContext {
@@ -207,14 +207,17 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
     });
     group(ui, "town_side", t("Along the streets"), false, |ui| {
         let s = &mut g.street_side;
-        ui.label(t("Pavements")).on_hover_text(t("Along main and side streets with a hard surface. Lanes and dirt roads have none."));
+        ui.label(t("Pavements")).on_hover_text(t("The parts of the place with pavements along their streets."));
         ui.horizontal_wrapped(|ui| {
             for (name, on) in zone_names().into_iter().zip(&mut s.pavements) { ui.toggle_value(on, name); }
         });
         if s.pavements.contains(&true) {
+            for ((k, name), kind) in road_names().into_iter().enumerate().zip(&mut s.road_pavements) {
+                ui.scope(|ui| row(ui, &name, |ui| { choice(ui, ("town_pavement", k), kind, &TownPavement::ALL, TownPavement::name); })).response.on_hover_text(t("The pavement along these roads. Automatic is wide in the middle of towns and cities and narrow elsewhere."));
+            }
+            number(ui, t("Gap to the road m"), &mut s.pavement_gap, 0.0..=10.0);
             model_field(ui, t("Wide pavement"), &mut s.pavement, cx);
             model_field(ui, t("Narrow pavement"), &mut s.pavement_narrow, cx);
-            ui.weak(t("Wide ones line the middle of towns and cities, narrow ones the rest."));
         }
         let spacing = |ui: &mut egui::Ui, label: String, v: &mut f32, usual: f32| {
             let mut on = *v > 0.0;
@@ -228,7 +231,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             ui.checkbox(&mut s.wires, t("Wires between poles")).on_hover_text(t("Strung between the wooden poles of the game. Other models get none."));
         }
         if spacing(ui, t("Street lamps in the middle"), &mut s.lamp_spacing, 30.0) { model_field(ui, t("Lamp"), &mut s.lamp, cx); }
-        spacing(ui, t("Trees in the pavement"), &mut s.tree_spacing, 15.0);
+        spacing(ui, t("Trees by the pavement"), &mut s.tree_spacing, 15.0);
         count_row(ui, t("Bus stops"), &mut s.bus_stops, 0..=20);
         count_row(ui, t("Water pumps"), &mut s.pumps, 0..=20);
         share(ui, t("Benches and bins"), &mut s.benches);

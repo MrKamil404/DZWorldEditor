@@ -24552,11 +24552,6 @@
     "de": "Die Straßen brauchen die Straßenmodelle des Spiels vom Arbeitslaufwerk",
     "ru": "Для улиц нужны модели дорог игры с рабочего диска"
   },
-  "Trees in the pavement": {
-    "pl": "Drzewa w chodniku",
-    "de": "Bäume im Gehweg",
-    "ru": "Деревья в тротуаре"
-  },
 "Up to m": {
     "pl": "Do m",
     "de": "Bis zu m",
@@ -24720,10 +24715,8 @@
   "Wires between poles": {"pl": "Przewody między słupami", "de": "Leitungen zwischen Masten", "ru": "Провода между столбами"},
   "Strung between the wooden poles of the game. Other models get none.": {"pl": "Wiszą między drewnianymi słupami z gry. Inne modele ich nie dostają.", "de": "Sie hängen zwischen den Holzmasten des Spiels. Andere Modelle bekommen keine.", "ru": "Натягиваются между деревянными столбами из игры. У других моделей их нет."},
   "Pavements": {"pl": "Chodniki", "de": "Gehwege", "ru": "Тротуары"},
-  "Along main and side streets with a hard surface. Lanes and dirt roads have none.": {"pl": "Przy głównych i bocznych ulicach z twardą nawierzchnią. Dróżki i drogi gruntowe ich nie mają.", "de": "An Haupt- und Nebenstraßen mit festem Belag. Gassen und Feldwege haben keine.", "ru": "Вдоль главных и боковых улиц с твёрдым покрытием. У переулков и грунтовок их нет."},
   "Wide pavement": {"pl": "Szeroki chodnik", "de": "Breiter Gehweg", "ru": "Широкий тротуар"},
   "Narrow pavement": {"pl": "Wąski chodnik", "de": "Schmaler Gehweg", "ru": "Узкий тротуар"},
-  "Wide ones line the middle of towns and cities, narrow ones the rest.": {"pl": "Szerokie biegną w centrum miasteczek i miast, wąskie w pozostałych miejscach.", "de": "Breite säumen die Mitte von Städten, schmale den Rest.", "ru": "Широкие идут в центре городов, узкие — в остальных местах."},
   "Skipped surfaces": {"pl": "Pomijane powierzchnie", "de": "Ausgelassene Oberflächen", "ru": "Пропускаемые поверхности"},
   "Nothing is built or painted on these surfaces, and their trees stay.": {"pl": "Na tych powierzchniach nic nie jest budowane ani malowane, a ich drzewa zostają.", "de": "Auf diesen Oberflächen wird nichts gebaut oder gemalt, und ihre Bäume bleiben.", "ru": "На этих поверхностях ничего не строится и не красится, а их деревья остаются."},
   "Add a surface": {"pl": "Dodaj powierzchnię", "de": "Oberfläche hinzufügen", "ru": "Добавить поверхность"},
@@ -24740,5 +24733,12 @@
   "Bigger buildings get bigger car parks.": {"pl": "Większe budynki dostają większe parkingi.", "de": "Größere Gebäude bekommen größere Parkplätze.", "ru": "Большие здания получают большие парковки."},
   "Wrecks in the bays": {"pl": "Wraki na miejscach", "de": "Wracks auf Plätzen", "ru": "Обломки на местах"},
   "Details round them": {"pl": "Detale wokół nich", "de": "Details drumherum", "ru": "Детали вокруг них"},
-  "Tables at pubs, pallets and containers behind shops, fire engines at fire stations, concrete blocks at the police and so on.": {"pl": "Stoły przy pubach, palety i kontenery za sklepami, wozy strażackie przy remizach, bloki betonowe przy policji i tak dalej.", "de": "Tische an Kneipen, Paletten und Container hinter Läden, Feuerwehrautos an Feuerwachen, Betonblöcke an der Polizei und so weiter.", "ru": "Столы у пабов, поддоны и контейнеры за магазинами, пожарные машины у пожарных частей, бетонные блоки у полиции и так далее."}
+  "Tables at pubs, pallets and containers behind shops, fire engines at fire stations, concrete blocks at the police and so on.": {"pl": "Stoły przy pubach, palety i kontenery za sklepami, wozy strażackie przy remizach, bloki betonowe przy policji i tak dalej.", "de": "Tische an Kneipen, Paletten und Container hinter Läden, Feuerwehrautos an Feuerwachen, Betonblöcke an der Polizei und so weiter.", "ru": "Столы у пабов, поддоны и контейнеры за магазинами, пожарные машины у пожарных частей, бетонные блоки у полиции и так далее."},
+  "The parts of the place with pavements along their streets.": {"pl": "Części miejscowości, w których ulice mają chodniki.", "de": "Die Teile des Ortes, deren Straßen Gehwege haben.", "ru": "Части поселения, где вдоль улиц есть тротуары."},
+  "The pavement along these roads. Automatic is wide in the middle of towns and cities and narrow elsewhere.": {"pl": "Chodnik przy tych drogach. Automatyczny jest szeroki w centrum miasteczek i miast, a wąski w pozostałych miejscach.", "de": "Der Gehweg an diesen Straßen. Automatisch ist er in der Mitte von Städten breit und sonst schmal.", "ru": "Тротуар вдоль этих дорог. Автоматический — широкий в центре городов и узкий в остальных местах."},
+  "Gap to the road m": {"pl": "Odstęp od drogi m", "de": "Abstand zur Straße m", "ru": "Отступ от дороги, м"},
+  "Wide": {"pl": "Szeroki", "de": "Breit", "ru": "Широкий"},
+  "Narrow": {"pl": "Wąski", "de": "Schmal", "ru": "Узкий"},
+  "Trees by the pavement": {"pl": "Drzewa przy chodniku", "de": "Bäume am Gehweg", "ru": "Деревья у тротуара"},
+  "Corner house": {"pl": "Kamienica narożna", "de": "Eckhaus", "ru": "Угловой дом"}
 }

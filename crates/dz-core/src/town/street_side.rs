@@ -91,7 +91,7 @@ impl Builder<'_> {
         self.keep_entries_free();
         let plots: Vec<(usize, f32, f32, f32)> = self.plots.iter().filter_map(|plot| {
             let p = &self.placed[plot.placed];
-            (p.role != TownRole::Terrace).then_some((p.street, p.side, p.t, p.half))
+            (!matches!(p.role, TownRole::Terrace | TownRole::TerraceCorner)).then_some((p.street, p.side, p.t, p.half))
         }).collect();
         for (street, side, t, half) in plots {
             for x in [t - half - 2.6, t, t + half + 2.6] {
@@ -199,14 +199,15 @@ impl Builder<'_> {
         while t < self.lengths[i] {
             let p = along(&self.net.streets[i].points, t).0;
             if self.area.contains(p) && self.zone_at(p) == 0 {
-                let _ = [0.0, 2.0, -2.0, 4.0, -4.0, 6.0].iter().any(|k| self.roadside(&want.lamp.clone(), i, side, t + k, 0.35, 0.0, 0.15, rng).is_some());
+                let _ = [0.0, 2.0, -2.0, 4.0, -4.0, 6.0].iter().any(|k| self.roadside(&want.lamp.clone(), i, side, t + k, 0.35 + self.walk(i, t + k).map_or(0.0, |w| w.gap), 0.0, 0.15, rng).is_some());
             }
             side = -side;
             t += want.lamp_spacing;
         }
     }
 
-    /// Trees in the pavement where the houses leave room for them.
+    /// Trees behind the pavement where the houses leave room for them. On the game's maps nineteen
+    /// of twenty grates lie beside a pavement, not in it: half of them within 1.7 m of its back.
     fn street_trees(&mut self, want: &super::TownStreetSide, rng: &mut StdRng) {
         if want.tree_spacing < 4.0 {
             return;
@@ -218,11 +219,11 @@ impl Builder<'_> {
             for side in [1.0f32, -1.0] {
                 let mut t = rng.gen_range(5.0..12.0);
                 while t < self.lengths[i] {
-                    // In the flat part of a wide pavement; a narrow one has no room for trees.
-                    let walk = self.walk(i, t).map(|w| w.wide);
-                    let (c, _) = self.at(i, side, t, self.net.streets[i].half + 1.5);
-                    if walk != Some(false) && self.area.contains(c) && self.zone_at(c) == 0 {
-                        self.pavement_tree(c, 1.0, rng);
+                    let (c, _) = self.at(i, side, t, self.edge(i, t) + 1.4);
+                    // Gardens have trees of their own.
+                    let garden = |c: Point| self.plots.iter().any(|p| matches!(self.placed[p.placed].role, TownRole::Home | TownRole::Farm) && crate::shapes::point_in_polygon(&p.outline, c[0], c[1]));
+                    if self.area.contains(c) && self.zone_at(c) == 0 && !garden(c) {
+                        self.pavement_tree(c, 0.6, rng);
                     }
                     t += want.tree_spacing;
                 }
@@ -236,22 +237,19 @@ impl Builder<'_> {
         let (Some(grate), Some(tree)) = (self.model(path("misc_tree_pavement1")), self.model(path(kinds[usize::from(kinds.len() > 1 && rng.gen_bool(0.45))]))) else { return false };
         // The grate reaches a metre out from the trunk.
         let square = Footprint::new(at, 0.0, [1.1, 1.1]);
-        if self.site.solids.hit(&square, room) || self.free.hit(&square, 0.0) || !self.off_roads(&square, 0.1) || !self.site.dry(self.w, at) {
+        if self.site.solids.hit(&square, room) || self.free.hit(&square, 0.0) || !self.off_roads(&square, 0.1) || !self.off_walks(&square, 0.05) || !self.site.dry(self.w, at) {
             return false;
         }
         let ground = |x: f32, z: f32| self.w.height.sample(at[0] + x, at[1] + z);
         let (rise_x, rise_z) = ((ground(1.0, 0.0) - ground(-1.0, 0.0)) * 0.5, (ground(0.0, 1.0) - ground(0.0, -1.0)) * 0.5);
-        // It lies on the ground, or just above the top of a pavement.
-        let up = if self.on_walk(at) { 0.06 } else { 0.0 };
         let turn = self.net.streets.iter().map(|s| nearest(&s.points, at)).zip(&self.net.streets).min_by(|a, b| a.0.0.total_cmp(&b.0.0)).map_or(0.0, |((_, t, _), s)| { let d = along(&s.points, t).1; d[0].atan2(d[1]) });
         let (mut o, _) = self.pose(&grate, 0, at, turn, 0.0);
         let (s, c) = o.yaw.to_radians().sin_cos();
-        o.elevation = up;
         o.pitch = -(rise_x * s + rise_z * c).atan().to_degrees();
         o.roll = (rise_x * c - rise_z * s).atan().to_degrees();
         self.put(o, square);
         let (mut o, _) = self.pose(&tree, 0, at, 0.0, rng.gen_range(0.0..360.0));
-        (o.x, o.z, o.elevation) = (at[0], at[1], up);
+        (o.x, o.z) = (at[0], at[1]);
         o.scale = rng.gen_range(0.9..1.08);
         self.out.objects.push(o);
         true
