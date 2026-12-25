@@ -160,7 +160,7 @@ The interval, the number of copies and the folder are in `Edit > Settings > Back
 
 ## Experimental features
 
-The mission editor and generated roads are turned on with `Edit > Settings > General > Show experimental features`.
+The mission editor, generated roads and model kits are turned on with `Edit > Settings > General > Show experimental features`.
 They work, but may still change.
 
 ## Building from source

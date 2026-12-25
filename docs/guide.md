@@ -56,6 +56,9 @@ A notice closes by itself once what it tells about is there, also when you mount
   and everyday words in any language of the editor (`tree`, `sosna`), and looks through the whole
   drive, or only where a word with a colon says (`in:plants`, `in:templates`, `generator:forest`),
   with suggestions while you type; see [Generators and the Content Browser](generators.md) and its [Search](generators.md#search).
+* **Error report**: if the editor closed because of an error, the next start shows a window with the
+  report. **Copy the report** puts it on the clipboard, to send it to the author. It stays in
+  `%LOCALAPPDATA%\DZWorldEditor` as `last_crash.txt`. The editor sends nothing by itself.
 * **Status bar**: the position, height, slope and surface under the pointer, the map and the number
   of objects, and what the renderer draws.
 

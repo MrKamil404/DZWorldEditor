@@ -8,6 +8,7 @@ mod brush_ground;
 mod brushes;
 mod camera;
 mod commands;
+mod crash;
 mod crossroads;
 mod deleting;
 mod drawing;
@@ -123,6 +124,7 @@ impl eframe::App for Host {
 }
 
 fn main() -> eframe::Result<()> {
+    crash::install();
     let options = eframe::NativeOptions {
         // Without the Windows title bar when the editor draws its own.
         viewport: egui::ViewportBuilder::default().with_title(format!("DZ World Editor {}", updater::version())).with_inner_size(window_size()).with_min_inner_size([1000.0, 600.0]).with_decorations(!settings::Settings::load().own_title_bar).with_icon(icons::window_icon()),
@@ -162,6 +164,8 @@ fn main() -> eframe::Result<()> {
     };
     eframe::run_native("DZ World Editor", options, Box::new(|cc| {
         if let Some(ws) = &cc.wgpu_render_state {
+            let card = ws.adapter.get_info();
+            let _ = crash::CARD.set(format!("{}, driver {} {}", card.name, card.driver, card.driver_info));
             ws.renderer.write().callback_resources.insert(render::TargetFormat(ws.target_format));
         }
         // Maximised only now, with the first frame: a window made maximised is shown empty for a
