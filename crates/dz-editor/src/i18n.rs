@@ -205,6 +205,7 @@ mod tests {
             .chain(dz_core::terrain_stamps::StampForm::ALL.iter().map(|f| f.name()))
             .chain(dz_core::gen::TerrainKind::ALL.iter().map(|k| k.name()))
             .chain(dz_core::rivers::RiverSource::ALL.iter().map(|s| s.name()))
+            .chain(dz_core::town_signs::SignStyle::ALL.iter().map(|s| s.name()))
             .chain(dz_core::landform::PRESETS)
             .chain(dz_core::town::TownRegion::ALL.iter().map(|v| v.name()))
             .chain(dz_core::town::TownSize::ALL.iter().map(|v| v.name()))

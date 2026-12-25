@@ -4419,6 +4419,60 @@ impl App {
         self.shape.keypoint = None;
     }
 
+    /// Puts the signs with the names of places at the roads into them: at the place of one key
+    /// point, or at all the settings take. They replace the signs made there before.
+    pub fn make_town_signs(&mut self, only: Option<usize>) {
+        use dz_core::town_signs;
+        let Some(doc) = &self.doc else { return };
+        let w = town_signs::copy_for_plan(&doc.world);
+        let (db, catalog, s) = (self.db.clone(), self.road_catalog.clone(), self.settings.town_signs);
+        self.spawn(t("Place-name signs"), move |job| {
+            job.stage("Finding the roads into the places");
+            let plan = town_signs::plan(&w, &db, &catalog, &s, only);
+            job.stage("Making the signs");
+            town_signs::write_models(&w, db.root(), &s, &plan)?;
+            for m in town_signs::models(&w, &s, &plan) {
+                db.forget(&m);
+            }
+            let names = |list: &[usize]| list.iter().filter_map(|k| w.keypoints.get(*k)).map(|k| k.name.clone()).collect::<Vec<_>>();
+            let without = names(&plan.without_roads);
+            let points = w.keypoints.clone();
+            Ok(Box::new(move |app: &mut App| {
+                let Some(doc) = &mut app.doc else { return };
+                if doc.world.keypoints != points {
+                    app.warn(t("The key points changed while the signs were made. Generate them again."));
+                    return;
+                }
+                if !plan.spots.is_empty() {
+                    let change = town_signs::place(&mut doc.world, &s, &plan, only);
+                    doc.history.push(t("Place-name signs"), Change::Objects(change));
+                    doc.dirty.objects = true;
+                    let places = plan.spots.iter().map(|p| p.place).collect::<std::collections::BTreeSet<_>>().len();
+                    app.info(tf("{0} signs placed at {1} places", &[&plan.spots.len().to_string(), &places.to_string()]));
+                } else if without.is_empty() {
+                    app.warn(t("No signs were made: there are no key points of the chosen kinds, or their roads have signs of the map already."));
+                }
+                if !without.is_empty() {
+                    app.warn(tf("No road leads out of: {0}", &[&without.join(", ")]));
+                }
+            }) as Finish)
+        });
+    }
+
+    /// Takes away the signs with the names of places: those of one key point, or all.
+    pub fn remove_town_signs(&mut self, only: Option<usize>) {
+        let Some(doc) = &mut self.doc else { return };
+        let change = dz_core::town_signs::place(&mut doc.world, &self.settings.town_signs, &Default::default(), only);
+        if change.is_empty() {
+            self.info(t("There are no generated signs to remove"));
+            return;
+        }
+        let n = change.len();
+        doc.history.push(t("Remove place-name signs"), Change::Objects(change));
+        doc.dirty.objects = true;
+        self.info(tf("{0} signs removed", &[&n.to_string()]));
+    }
+
     pub fn import_shapes(&mut self) {
         let Some(files) = rfd::FileDialog::new().add_filter("Shapes", &["shp", "tv4s"]).pick_files() else { return };
         self.load_shape_files(files);
@@ -5147,6 +5201,7 @@ impl App {
             if made > 0 {
                 job.log(format!("{made} snow models made again in {}.", dz_core::snow::FOLDER));
             }
+            dz_core::town_signs::sync_folder(&w, &paths.work_drive)?;
             if dz_core::game_map::write_holes(&w, &paths.work_drive)? {
                 job.log(format!("Terrain holes written to {}.", dz_core::holes::FOLDER));
             }

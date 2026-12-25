@@ -2503,6 +2503,41 @@ fn keypoints_mode(app: &mut App, ui: &mut egui::Ui) {
     };
     section(ui, &list_title, true, |ui| keypoints_list_ui(app, ui));
     section(ui, &icons::with(icons::CROSSHAIR, &t("Selected key point")), true, |ui| keypoint_details_ui(app, ui));
+    section(ui, &icons::with(icons::SIGNPOST, &t("Place-name signs")), true, |ui| town_signs_ui(app, ui));
+}
+
+/// The signs with the names of places at the roads into them.
+fn town_signs_ui(app: &mut App, ui: &mut egui::Ui) {
+    use dz_core::town_signs::SignStyle;
+    about(ui, &t("Puts signs with the names of cities and villages at the roads into them, as on Chernarus and Livonia, and signs with the name struck through for those who leave. The text of the key point is what they say."));
+    let mut s = app.settings.town_signs;
+    row(ui, &t("Look"), |ui| {
+        egui::ComboBox::from_id_salt("town sign style").width(ui.available_width()).selected_text(t(s.style.name())).show_ui(ui, |ui| {
+            for v in SignStyle::ALL { ui.selectable_value(&mut s.style, v, t(v.name())); }
+        }).response.on_hover_text(t("By the letters: names in Latin letters get the signs of Livonia, names in Cyrillic those of Chernarus."));
+    });
+    theme::check_row(ui, &mut s.cities, t("Cities")).on_hover_text("NameCityCapital, NameCity");
+    theme::check_row(ui, &mut s.villages, t("Villages")).on_hover_text("NameVillage");
+    theme::check_row(ui, &mut s.local, t("Local places")).on_hover_text("NameLocal");
+    theme::check_row(ui, &mut s.leaving, t("Signs for those who leave"));
+    theme::check_row(ui, &mut s.dirt_roads, t("On dirt roads too")).on_hover_text(t("Off, dirt and gravel roads get signs only where no paved road leads out of the place."));
+    if s != app.settings.town_signs {
+        app.settings.town_signs = s;
+        app.settings.save();
+    }
+    ui.add_space(4.0);
+    let any = app.doc.as_ref().is_some_and(|d| d.world.keypoints.iter().any(|k| s.takes(k)));
+    let w = ui.available_width();
+    if ui.add_enabled(any, egui::Button::new(icons::with(icons::SIGNPOST, &t("Generate signs"))).min_size(vec2(w, 24.0)))
+        .on_hover_text(t("Signs generated before are replaced."))
+        .on_disabled_hover_text(t("There are no key points of the chosen kinds."))
+        .clicked()
+    {
+        app.make_town_signs(None);
+    }
+    if ui.add(egui::Button::new(icons::with(icons::TRASH, &t("Remove generated signs"))).min_size(vec2(w, 24.0))).clicked() {
+        app.remove_town_signs(None);
+    }
 }
 
 /// Filterable list of map key points styled with native `theme::list_row` widgets.
@@ -2550,6 +2585,7 @@ fn keypoint_details_ui(app: &mut App, ui: &mut egui::Ui) {
     };
     let mut jump: Option<(f32, f32)> = None;
     let mut delete = false;
+    let mut signs = false;
     {
         let doc = app.doc.as_mut().unwrap();
         let mut k = doc.world.keypoints[i].clone();
@@ -2593,6 +2629,12 @@ fn keypoint_details_ui(app: &mut App, ui: &mut egui::Ui) {
                 delete = true;
             }
         });
+        if dz_core::keypoints::is_town(&k.kind) || dz_core::keypoints::tb_kind(&k.kind) == "NameLocal" {
+            let w = ui.available_width();
+            signs = ui.add(egui::Button::new(icons::with(icons::SIGNPOST, &t("Signs of this place"))).min_size(vec2(w, 24.0)))
+                .on_hover_text(t("Puts the signs with its name at the roads into this place. Those it had are replaced."))
+                .clicked();
+        }
         let edited = k != doc.world.keypoints[i];
         if edited {
             let before = doc.world.keypoints.clone();
@@ -2612,6 +2654,9 @@ fn keypoint_details_ui(app: &mut App, ui: &mut egui::Ui) {
         app.camera.pos = [x, ground + 80.0, z - 120.0];
         app.camera.look_at([x, ground, z]);
         app.top_center = [x, z];
+    }
+    if signs {
+        app.make_town_signs(Some(i));
     }
     if delete {
         app.delete_keypoint(i);

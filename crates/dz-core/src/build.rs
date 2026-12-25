@@ -229,7 +229,7 @@ pub fn mod_folder(paths: &ToolPaths, id: &str) -> PathBuf {
 /// and changed surfaces (CfgSurfaces) when it has any. The generated roads have folders of
 /// their own beside these (`road_net::packing`), and `generated_snow` holds the snow on
 /// buildings (`snow`).
-pub const MAP_PARTS: [&str; 9] = ["world", "data", "navmesh", "surfaces", "ce", crate::snow::FOLDER, crate::underground::FOLDER, crate::ponds::FOLDER, crate::hydro_dam::FOLDER];
+pub const MAP_PARTS: [&str; 10] = ["world", "data", "navmesh", "surfaces", "ce", crate::snow::FOLDER, crate::underground::FOLDER, crate::ponds::FOLDER, crate::hydro_dam::FOLDER, crate::town_signs::FOLDER];
 
 /// The biggest PBO the game can use.
 const PBO_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
@@ -490,7 +490,8 @@ pub fn build_game_map_mod(paths: &ToolPaths, id: &str, extra: &[BuildFolder], jo
     let ponds = has_files(&paths.work_drive.join(id).join(crate::ponds::FOLDER));
     let holes = has_files(&paths.work_drive.join(id).join(crate::holes::FOLDER));
     let dams = has_files(&paths.work_drive.join(id).join(crate::hydro_dam::FOLDER));
-    if !snow && !ug && !ponds && !holes && !dams && !extra.iter().any(|f| f.enabled && !normalize(&f.folder).is_empty()) {
+    let signs = has_files(&paths.work_drive.join(id).join(crate::town_signs::FOLDER));
+    if !snow && !ug && !ponds && !holes && !dams && !signs && !extra.iter().any(|f| f.enabled && !normalize(&f.folder).is_empty()) {
         return Ok(None);
     }
     build_mod(paths, id, extra, false, job)?;
@@ -538,7 +539,7 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, r
             obsolete.push(e.file_name().to_string_lossy().to_string());
         }
     }
-    let own: &[&str] = if whole { &MAP_PARTS } else { &[crate::snow::FOLDER, crate::underground::FOLDER, crate::ponds::FOLDER, crate::holes::FOLDER, crate::hydro_dam::FOLDER] };
+    let own: &[&str] = if whole { &MAP_PARTS } else { &[crate::snow::FOLDER, crate::underground::FOLDER, crate::ponds::FOLDER, crate::holes::FOLDER, crate::hydro_dam::FOLDER, crate::town_signs::FOLDER] };
     let parts: Vec<&str> = own.iter().copied().chain(roads.iter().map(|r| r.as_str())).collect();
     // AddonBuilder leaves here what it binarised. Roads left by the last build break binarising
     // the world ("can't resize AutoArray to negative size"), and it only clears the folder it
@@ -551,7 +552,7 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, r
         let pbo = target.join(format!("{part}.pbo"));
         if !has_files(&source) {
             // Surfaces or a mission removed from the project must not stay in the mod.
-            if part == "surfaces" || part == "ce" || part == crate::snow::FOLDER || part == crate::underground::FOLDER || part == crate::ponds::FOLDER || part == crate::holes::FOLDER || part == crate::hydro_dam::FOLDER {
+            if part == "surfaces" || part == "ce" || part == crate::snow::FOLDER || part == crate::underground::FOLDER || part == crate::ponds::FOLDER || part == crate::holes::FOLDER || part == crate::hydro_dam::FOLDER || part == crate::town_signs::FOLDER {
                 obsolete.push(format!("{part}.pbo"));
             }
             continue;

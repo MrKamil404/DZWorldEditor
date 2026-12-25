@@ -2692,6 +2692,16 @@
   "pl": "Według szerokości drogi",
   "ru": "По ширине дороги"
  },
+ "By the letters of the names": {
+  "de": "Nach den Buchstaben der Namen",
+  "pl": "Według liter w nazwach",
+  "ru": "По буквам в названиях"
+ },
+ "By the letters: names in Latin letters get the signs of Livonia, names in Cyrillic those of Chernarus.": {
+  "de": "Nach den Buchstaben: Namen in lateinischer Schrift bekommen die Schilder von Livonia, Namen in kyrillischer die von Chernarus.",
+  "pl": "Według liter: nazwy pisane alfabetem łacińskim dostają znaki z Livonii, a cyrylicą z Chernarusa.",
+  "ru": "По буквам: названия латиницей получают знаки Ливонии, кириллицей — знаки Чернаруси."
+ },
  "Camera": {
   "de": "Kamera",
   "pl": "Kamera",
@@ -3041,6 +3051,11 @@
   "de": "Kreis",
   "pl": "Koło",
   "ru": "Круг"
+ },
+ "Cities": {
+  "de": "Städte",
+  "pl": "Miasta",
+  "ru": "Города"
  },
  "Class name": {
   "de": "Klassenname",
@@ -5677,6 +5692,11 @@
   "pl": "Generuj osadę",
   "ru": "Сгенерировать поселение"
  },
+ "Generate signs": {
+  "de": "Schilder generieren",
+  "pl": "Generuj znaki",
+  "ru": "Создать знаки"
+ },
  "Generate terrain": {
   "de": "Gelände erzeugen",
   "pl": "Generuj teren",
@@ -6732,10 +6752,75 @@
   "pl": "Wyrównany pod {0} z {1} obiektów",
   "ru": "Выровнено под {0} из {1} объектов"
  },
+ "Local places": {
+  "de": "Kleine Orte",
+  "pl": "Małe miejsca",
+  "ru": "Местные названия"
+ },
+ "No road leads out of: {0}": {
+  "de": "Keine Straße führt hinaus aus: {0}",
+  "pl": "Żadna droga nie wychodzi z: {0}",
+  "ru": "Нет дорог, ведущих из: {0}"
+ },
+ "No signs were made: there are no key points of the chosen kinds, or their roads have signs of the map already.": {
+  "de": "Es wurden keine Schilder erstellt: Es gibt keine Keypoints der gewählten Arten, oder an ihren Straßen stehen schon Schilder der Karte.",
+  "pl": "Nie powstały żadne znaki: nie ma keypointów wybranych typów albo ich drogi mają już znaki z mapy.",
+  "ru": "Знаки не созданы: нет ключевых точек выбранных типов или на их дорогах уже стоят знаки карты."
+ },
+ "Off, dirt and gravel roads get signs only where no paved road leads out of the place.": {
+  "de": "Wenn aus, bekommen Feld- und Schotterwege nur dort Schilder, wo keine befestigte Straße aus dem Ort führt.",
+  "pl": "Gdy wyłączone, drogi gruntowe i żwirowe dostają znaki tylko tam, gdzie z miejscowości nie wychodzi żadna droga utwardzona.",
+  "ru": "Если выключено, грунтовые и гравийные дороги получают знаки только там, где из места не ведёт ни одна дорога с покрытием."
+ },
+ "On dirt roads too": {
+  "de": "Auch an Feldwegen",
+  "pl": "Także na drogach gruntowych",
+  "ru": "Также на грунтовых дорогах"
+ },
+ "Place-name signs": {
+  "de": "Ortsschilder",
+  "pl": "Znaki miejscowości",
+  "ru": "Знаки населённых пунктов"
+ },
+ "Puts signs with the names of cities and villages at the roads into them, as on Chernarus and Livonia, and signs with the name struck through for those who leave. The text of the key point is what they say.": {
+  "de": "Stellt an den Zufahrtsstraßen Schilder mit den Namen der Städte und Dörfer auf, wie auf Chernarus und Livonia, und Schilder mit durchgestrichenem Namen für die Ausfahrt. Auf ihnen steht der Text des Keypoints.",
+  "pl": "Stawia przy drogach wjazdowych znaki z nazwami miast i wsi, tak jak na Chernarusie i Livonii, oraz znaki z przekreśloną nazwą dla wyjeżdżających. Na znaku jest tekst z keypointu.",
+  "ru": "Ставит у въездных дорог знаки с названиями городов и деревень, как на Чернаруси и Ливонии, и знаки с перечёркнутым названием для выезжающих. На знаке пишется текст ключевой точки."
+ },
+ "Puts the signs with its name at the roads into this place. Those it had are replaced.": {
+  "de": "Stellt die Schilder mit seinem Namen an den Straßen in diesen Ort auf. Vorhandene werden ersetzt.",
+  "pl": "Stawia znaki z jej nazwą przy drogach do tej miejscowości. Dotychczasowe zostaną zastąpione.",
+  "ru": "Ставит знаки с его названием у дорог в это место. Прежние будут заменены."
+ },
+ "Remove generated signs": {
+  "de": "Generierte Schilder entfernen",
+  "pl": "Usuń wygenerowane znaki",
+  "ru": "Удалить созданные знаки"
+ },
  "Remove modifiers from selection": {
   "de": "Modifikatoren der Auswahl entfernen",
   "pl": "Usuń modyfikatory zaznaczenia",
   "ru": "Удалить модификаторы выделения"
+ },
+ "Remove place-name signs": {
+  "de": "Ortsschilder entfernen",
+  "pl": "Usunięcie znaków miejscowości",
+  "ru": "Удалить знаки населённых пунктов"
+ },
+ "Signs for those who leave": {
+  "de": "Schilder für die Ausfahrt",
+  "pl": "Znaki dla wyjeżdżających",
+  "ru": "Знаки для выезжающих"
+ },
+ "Signs generated before are replaced.": {
+  "de": "Zuvor generierte Schilder werden ersetzt.",
+  "pl": "Znaki wygenerowane wcześniej zostaną zastąpione.",
+  "ru": "Созданные ранее знаки будут заменены."
+ },
+ "Signs of this place": {
+  "de": "Schilder dieses Ortes",
+  "pl": "Znaki tej miejscowości",
+  "ru": "Знаки этого места"
  },
  "The ground under the selected objects goes back to how it was.": {
   "de": "Der Boden unter den ausgewählten Objekten wird wieder, wie er war.",
@@ -7922,6 +8007,11 @@
   "pl": "Generator Śnieg na budynkach nie kładzie śniegu na tych modelach. Nadal osłaniają przed śniegiem to, co jest pod nimi.",
   "ru": "Генератор «Снег на зданиях» не кладёт снег на эти модели. Они по-прежнему укрывают от снега то, что под ними."
  },
+ "The key points changed while the signs were made. Generate them again.": {
+  "de": "Die Keypoints haben sich geändert, während die Schilder erstellt wurden. Bitte erneut generieren.",
+  "pl": "Keypointy zmieniły się w trakcie tworzenia znaków. Wygeneruj je jeszcze raz.",
+  "ru": "Ключевые точки изменились, пока создавались знаки. Сгенерируйте их ещё раз."
+ },
  "The map has changed since its last build.": {
   "de": "Die Karte hat sich seit dem letzten Build geändert.",
   "pl": "Mapa zmieniła się od ostatniego buildu.",
@@ -7982,6 +8072,16 @@
   "pl": "Powierzchnia powyżej trafia pod drzewa bez własnego podłoża.",
   "ru": "Поверхность выше кладётся под деревья без своей подстилки."
  },
+ "There are no generated signs to remove": {
+  "de": "Es gibt keine generierten Schilder zum Entfernen",
+  "pl": "Nie ma wygenerowanych znaków do usunięcia",
+  "ru": "Нет созданных знаков для удаления"
+ },
+ "There are no key points of the chosen kinds.": {
+  "de": "Es gibt keine Keypoints der gewählten Arten.",
+  "pl": "Nie ma keypointów wybranych typów.",
+  "ru": "Нет ключевых точек выбранных типов."
+ },
  "This generator only changes the ground or its surfaces, which a map of the game keeps as the game has them.": {
   "de": "Dieser Generator ändert nur das Gelände oder seine Oberflächen, und eine Karte des Spiels behält sie so, wie das Spiel sie hat.",
   "pl": "Ten generator zmienia tylko teren albo jego powierzchnie, a mapa gry zachowuje je takie, jakie ma gra.",
@@ -8026,6 +8126,16 @@
   "de": "Ausschalten, damit der Generator Schnee auf Gebäuden keinen Schnee auf die Objekte dieser Ebene legt. Was unter ihnen ist, halten sie trotzdem schneefrei.",
   "pl": "Wyłącz, aby generator Śnieg na budynkach nie kładł śniegu na obiektach tej warstwy. Nadal osłaniają przed śniegiem to, co jest pod nimi.",
   "ru": "Выключите, чтобы генератор «Снег на зданиях» не клал снег на объекты этого слоя. Они по-прежнему укрывают от снега то, что под ними."
+ },
+ "{0} signs placed at {1} places": {
+  "de": "{0} Schilder an {1} Orten aufgestellt",
+  "pl": "Postawiono znaki: {0}, miejscowości: {1}",
+  "ru": "Поставлено знаков: {0}, населённых пунктов: {1}"
+ },
+ "{0} signs removed": {
+  "de": "{0} Schilder entfernt",
+  "pl": "Usunięto znaki: {0}",
+  "ru": "Удалено знаков: {0}"
  },
  "{0} waits for its turn": {
   "de": "{0} wartet, bis es an der Reihe ist",

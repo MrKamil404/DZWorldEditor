@@ -8380,6 +8380,9 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 eprintln!("GENSTATS keypoints {} {:?}", d.world.keypoints.len(), d.world.keypoints.first());
             }
         }
+        // `townsigns [INDEX]`, `townsigns off`: signs with the names of places.
+        "townsigns" if arg.trim() == "off" => app.remove_town_signs(None),
+        "townsigns" => app.make_town_signs(arg.trim().parse().ok()),
         "keypointadd" if nums.len() >= 2 => app.add_keypoint(nums[0], nums[1]),
         "saveto" => { app.save(Some(std::path::PathBuf::from(arg.trim()))); }
         "mapid" => { if let Some(d) = app.doc.as_mut() { d.world.meta.map_id = arg.trim().to_string(); } }

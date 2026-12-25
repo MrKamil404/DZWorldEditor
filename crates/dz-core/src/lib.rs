@@ -74,6 +74,7 @@ pub mod team;
 pub mod terrain;
 pub mod terrain_stamps;
 pub mod town;
+pub mod town_signs;
 pub mod tv4l;
 pub mod underground;
 pub mod world;
