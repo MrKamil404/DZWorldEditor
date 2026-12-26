@@ -183,7 +183,9 @@ the generator fills that polygon and leaves the rest of the map as it is.
 
 **See the water first.** **Show the rivers and lakes on the map**, under **Rivers and lakes on the
 map**, draws the rivers, lakes and ponds as they would be made, before anything is made. To leave
-one out, click it on the map or untick it in the list; do the same again to bring it back. The list
+one out, click it on the map or untick it in the list; do the same again to bring it back. Point at
+one to see what it is. Clicks work with the Select tool and while editing shapes, roads or key
+points, also where objects stand on the water. To select those objects, hold **Shift** or draw a box. The list
 has the largest first, and the button beside each takes the camera to it. Blue ones are made, red
 ones are off. A stream that runs into a river that is off is not made either and is drawn orange.
 The place of a water that is off stays land, and the others do not move. What is off is saved with

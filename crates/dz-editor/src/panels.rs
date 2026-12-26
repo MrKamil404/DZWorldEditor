@@ -1704,6 +1704,33 @@ pub(crate) fn grading_ui(ui: &mut egui::Ui, g: &mut dz_core::world::RoadGrading,
     slider(ui, &t("Raise the bed"), &mut g.raise, -6.0..=12.0, false);
 }
 
+/// Raises or lowers the whole map.
+fn terrain_level(app: &mut App, ui: &mut egui::Ui) {
+    let Some([low, high]) = app.doc.as_ref().map(|d| d.height_range) else { return };
+    section(ui, &icons::with(icons::MOUNTAINS, &t("Raise or lower the terrain")), false, |ui| {
+        theme::card(ui, theme::pal().accent.gamma_multiply(0.7), |ui| {
+            ui.label(RichText::new(icons::with(icons::INFO, &t("This is a permanent change"))).strong());
+            ui.label(RichText::new(t("It is written into the terrain itself, not laid over it like a terrain modifier. You can undo it only until the project is closed.")).small());
+        });
+        ui.add_space(2.0);
+        ui.label(tf("Lowest point: {0} m, highest: {1} m", &[&format!("{low:.1}"), &format!("{high:.1}")]));
+        row(ui, &t("Change by"), |ui| {
+            ui.add(crate::theme::ValueField::new(&mut app.sculpt.level_by, 0.1..=2000.0).suffix(" m"));
+        });
+        let by = app.sculpt.level_by;
+        let tip = |by: f32| tf("The lowest point will be at {0} m and the highest at {1} m.", &[&format!("{:.1}", low + by), &format!("{:.1}", high + by)]);
+        let mut go = None;
+        ui.add_enabled_ui(app.task.is_none(), |ui| {
+            ui.columns(2, |c| {
+                if c[0].add_sized([c[0].available_width(), 24.0], egui::Button::new(t("Raise"))).on_hover_text(tip(by)).clicked() { go = Some(by); }
+                if c[1].add_sized([c[1].available_width(), 24.0], egui::Button::new(t("Lower"))).on_hover_text(tip(-by)).clicked() { go = Some(-by); }
+            });
+        });
+        about(ui, &t("Moves the whole map, with its roads, water, bridges and objects at a fixed height. The sea stays at its level."));
+        if let Some(by) = go { app.shift_terrain(by); }
+    });
+}
+
 fn sculpt_mode(app: &mut App, ui: &mut egui::Ui) {
     let ground_locked = app.ground_locked();
     if ground_locked {
@@ -1790,6 +1817,7 @@ fn sculpt_mode(app: &mut App, ui: &mut egui::Ui) {
         slider(ui, &t("Edge noise"), &mut app.sculpt.noise, 0.0..=1.0, false);
     });
     crate::stamps_ui::panel(app, ui);
+    terrain_level(app, ui);
     let cur = app.doc.as_ref().map(|d| (d.world.meta.terrain_size, d.world.meta.terrain_cell, d.world.meta.size_m()));
     if let Some((cur_size, cur_cell, size_m)) = cur {
         section(ui, &icons::with(icons::GRID_FOUR, &t("Terrain resolution")), false, |ui| {

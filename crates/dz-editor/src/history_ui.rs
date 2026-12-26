@@ -29,10 +29,12 @@ fn icon(c: &Change) -> &'static str {
         // terrain too, and a road does.
         Change::Group(list) => {
             let telling = |c: &&Change| match c {
-                Change::Generators(_) => 0,
-                Change::Routes(_) | Change::RoadNet(_) => 1,
-                Change::Objects(o) if !o.is_empty() => 2,
-                _ => 3,
+                // The whole terrain moved, and all that has a height with it.
+                Change::WholeHeight(_) => 0,
+                Change::Generators(_) => 1,
+                Change::Routes(_) | Change::RoadNet(_) => 2,
+                Change::Objects(o) if !o.is_empty() => 3,
+                _ => 4,
             };
             list.iter().min_by_key(telling).map_or(icons::STACK, icon)
         }

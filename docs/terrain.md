@@ -73,6 +73,11 @@ Your own stamps are grey pictures (white high, black low) added with **Add pictu
 of the map kept with **Keep the terrain of the selected polygon**, with a search box to filter them.
 They are kept in `%LOCALAPPDATA%\DZWorldEditor\stamps`.
 
+**Raise or lower the terrain**: near the bottom of the Sculpt tab. Set the metres and click **Raise** or **Lower** to move
+the whole map up or down. Roads, ponds, rivers, bridges, objects at a fixed height and the places of the server mission go
+along; the sea stays at its level, so this also makes more or less land. The change is permanent: it is written into the
+terrain itself, not laid over it like a terrain modifier. It is one step to undo, until you close the project.
+
 **Terrain resolution**: the bottom of the Sculpt tab lets you resample the heightmap grid (`512`, `1024`, `2048` or `4096`)
 with bicubic or linear interpolation while keeping the exact same map size in metres. Terrain holes
 are remapped to the same world positions and all non-destructive terrain modifiers are re-applied.

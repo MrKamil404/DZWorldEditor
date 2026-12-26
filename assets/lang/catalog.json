@@ -18067,6 +18067,51 @@
   "pl": "Zmieniono siatkę terenu na {0} × {0} ({1} m/komórkę)",
   "ru": "Сетка рельефа изменена на {0} × {0} ({1} м/ячейка)"
  },
+ "Raise or lower the terrain": {
+  "de": "Gelände anheben oder absenken",
+  "pl": "Podnieś lub obniż teren",
+  "ru": "Поднять или опустить рельеф"
+ },
+ "This is a permanent change": {
+  "de": "Dies ist eine dauerhafte Änderung",
+  "pl": "To jest zmiana stała",
+  "ru": "Это постоянное изменение"
+ },
+ "It is written into the terrain itself, not laid over it like a terrain modifier. You can undo it only until the project is closed.": {
+  "de": "Sie wird in das Gelände selbst geschrieben und nicht wie ein Geländemodifikator darübergelegt. Rückgängig machen kannst du sie nur, bis das Projekt geschlossen wird.",
+  "pl": "Jest zapisywana w samym terenie, a nie nakładana na niego jak modyfikator terenu. Możesz ją cofnąć tylko do zamknięcia projektu.",
+  "ru": "Оно записывается в сам рельеф, а не накладывается на него, как модификатор рельефа. Отменить его можно только до закрытия проекта."
+ },
+ "Lowest point: {0} m, highest: {1} m": {
+  "de": "Tiefster Punkt: {0} m, höchster: {1} m",
+  "pl": "Najniższy punkt: {0} m, najwyższy: {1} m",
+  "ru": "Самая низкая точка: {0} м, самая высокая: {1} м"
+ },
+ "Change by": {
+  "de": "Ändern um",
+  "pl": "Zmień o",
+  "ru": "Изменить на"
+ },
+ "The lowest point will be at {0} m and the highest at {1} m.": {
+  "de": "Der tiefste Punkt liegt dann bei {0} m, der höchste bei {1} m.",
+  "pl": "Najniższy punkt będzie na {0} m, a najwyższy na {1} m.",
+  "ru": "Самая низкая точка будет на {0} м, а самая высокая на {1} м."
+ },
+ "Moves the whole map, with its roads, water, bridges and objects at a fixed height. The sea stays at its level.": {
+  "de": "Verschiebt die ganze Karte mit ihren Straßen, Gewässern, Brücken und Objekten auf fester Höhe. Das Meer bleibt auf seiner Höhe.",
+  "pl": "Przesuwa całą mapę razem z drogami, wodą, mostami i obiektami na stałej wysokości. Morze zostaje na swoim poziomie.",
+  "ru": "Сдвигает всю карту вместе с дорогами, водой, мостами и объектами на фиксированной высоте. Море остаётся на своём уровне."
+ },
+ "Terrain raised by {0} m": {
+  "de": "Gelände um {0} m angehoben",
+  "pl": "Teren podniesiony o {0} m",
+  "ru": "Рельеф поднят на {0} м"
+ },
+ "Terrain lowered by {0} m": {
+  "de": "Gelände um {0} m abgesenkt",
+  "pl": "Teren obniżony o {0} m",
+  "ru": "Рельеф опущен на {0} м"
+ },
  "Terrain resolution": {
   "de": "Geländeauflösung",
   "pl": "Rozdzielczość terenu",

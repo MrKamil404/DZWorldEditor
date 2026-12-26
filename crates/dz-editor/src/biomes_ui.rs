@@ -31,6 +31,8 @@ pub struct Biomes {
     states: std::cell::RefCell<Option<(u64, Vec<WaterOff>, Rc<(Vec<State>, Vec<State>)>)>>,
     /// The water under the pointer in the list of the panel.
     pointed: std::cell::Cell<Option<Pick>>,
+    /// Where the button went down on a river or lake with the Select tool.
+    pressed: Option<egui::Pos2>,
     /// Surfaces the user went on without, by generator.
     declined: HashSet<(u64, String)>,
 }
@@ -1027,11 +1029,50 @@ fn water_at(shown: &Shown, v: &View, at: [f32; 3]) -> Option<Pick> {
     shown.waters.at([at[0], at[2]], (80.0 / ten.max(0.01)).min(400.0))
 }
 
-/// A click on a river or lake drawn over the map switches it. True when the click was taken.
-pub fn water_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &View, hit: Option<[f32; 3]>) -> bool {
-    if app.mode != Mode::Generate { return false; }
-    let Some((shown, at)) = shown_water(app).zip(hit) else { return false };
+/// Whether a click may switch a river or lake: with the tools that pick things on the map, but
+/// not with a brush or while something is drawn, placed or moved.
+fn takes_clicks(app: &App) -> bool {
+    use crate::app::{LineAction, ShapeTool};
+    match app.mode {
+        Mode::Generate => true,
+        Mode::Select => app.drag.is_none() && app.box_select.is_none(),
+        Mode::Shapes => app.shape.tool == ShapeTool::Edit && app.shape.drag_before.is_none() && app.shape.boxing.is_none(),
+        Mode::Lines => app.line.action == LineAction::Edit && !app.line.join_armed && app.line.point_drag.is_none() && app.box_select.is_none(),
+        Mode::KeyPoints => !app.shape.keypoint_adding && !app.shape.keypoint_moving,
+        _ => false,
+    }
+}
+
+/// A click on a river or lake drawn over the map switches it, whatever stands there: the
+/// generator is chosen to set it up, and picking an object would let go of it. A click with a
+/// key held and a box drawn from there select as usual. True when the pointer was taken.
+pub fn water_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &View, hit: Option<[f32; 3]>, mouse: egui::Pos2) -> bool {
+    let held = app.biomes.pressed.take();
+    if !takes_clicks(app) { return false; }
+    let (down, pressed, keys) = ctx.input(|i| (i.pointer.primary_down(), i.pointer.primary_pressed(), i.modifiers.any()));
+    if let Some(from) = held {
+        if down && from.distance(mouse) >= 4.0 {
+            // Moved on: a box or lasso from there, as the Select tool draws one.
+            app.box_select = Some((from, mouse, crate::viewport::BoxOp::Replace));
+            app.lasso_points = if app.settings.lasso && !app.settings.select_brush { vec![from] } else { Vec::new() };
+            app.brush_select_moved = false;
+            return false;
+        }
+        if down {
+            app.biomes.pressed = held;
+            return true;
+        }
+    }
+    let Some((shown, at)) = shown_water(app).filter(|_| !keys).zip(hit) else { return false };
     let Some(pick) = water_at(&shown, v, at) else { return false };
+    // The Select tool acts as soon as the button goes down, the others on the click.
+    if app.mode == Mode::Select {
+        if held.is_none() && crate::viewport::on_selection(app, v, mouse) { return false; }
+        if pressed && resp.is_pointer_button_down_on() {
+            app.biomes.pressed = Some(mouse);
+            return true;
+        }
+    }
     ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
     if !resp.clicked() { return false; }
     switch_water(app, shown.id, pick);
@@ -1042,7 +1083,7 @@ pub fn water_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v:
 pub fn draw_water(app: &App, painter: &egui::Painter, v: &View, hover: Option<[f32; 3]>) {
     let Some(shown) = shown_water(app) else { return };
     let Some(world) = app.doc.as_ref().map(|d| &d.world) else { return };
-    let under = hover.filter(|_| app.mode == Mode::Generate).and_then(|at| water_at(&shown, v, at));
+    let under = hover.filter(|_| takes_clicks(app)).and_then(|at| water_at(&shown, v, at));
     let marked = app.biomes.pointed.take().or(under);
     let line = |points: &[[f32; 2]], pick: Pick| {
         let state = state_of(&shown.states, pick);

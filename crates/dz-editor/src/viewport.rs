@@ -2785,7 +2785,7 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
         return;
     }
     // The rivers and lakes of a Biomes generator, switched off and on.
-    if crate::library_ui::biomes_ui::water_input(app, ctx, resp, v, hit) {
+    if crate::library_ui::biomes_ui::water_input(app, ctx, resp, v, hit, mouse) {
         return;
     }
     // Generators and presets dropped from their libraries.
@@ -3139,6 +3139,11 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
             }
         }
     }
+}
+
+/// The mouse is on a handle of the selection or on one of its objects, which a press takes hold of.
+pub(crate) fn on_selection(app: &App, v: &View, mouse: Pos2) -> bool {
+    selection_pivot(app).is_some_and(|p| gizmo_handle(app, v, p, mouse).is_some()) || !app.selection.is_empty() && pick_object(app, v, mouse).is_some_and(|id| app.selection.contains(&id))
 }
 
 /// The road or generator under a click, with all its objects.
@@ -7259,6 +7264,8 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         // `terrainsize 1024`: another resolution of the terrain, as in Sculpt.
         "terrainsize" => app.resize_terrain(arg.parse().unwrap_or(1024), true),
+        // `terrainlevel -5`: the whole terrain up or down, as in Sculpt.
+        "terrainlevel" => app.shift_terrain(arg.parse().unwrap_or(0.0)),
         // `tiledebug 1`: the Paint tool outlines the texture tile under the brush.
         "tiledebug" => app.paint.tile_debug = arg == "1",
         "shadows" => app.show_shadows = arg == "1",
