@@ -353,8 +353,11 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   * **Pavements** line main and side streets with a hard surface, in the parts of the place you
     choose. They turn the corners at crossings and stop at lanes and dirt roads. Choose the pavement
     for main streets and for side streets: *Wide*, *Narrow*, *None* or *Automatic*, which is wide in
-    the middle of towns and narrow elsewhere. **Gap to the road m** moves the pavement away from the
-    road.
+    the middle of towns and narrow elsewhere. **From the middle m** is how far the kerb stands from
+    the middle of the road, for each kind of road. *Auto* puts it at the edge of the road, however
+    wide that is. Set a larger distance to leave a strip between the road and the pavement, or a
+    smaller one to bring the pavement on to a wide shoulder. The arrow beside it goes back to
+    *Auto*.
   * **Trees by the pavement** stand behind it, in a grate, and never in the pavement itself.
   * **Wires between poles** hang the wires on the wooden poles of the game. Poles stand behind the
     pavement. At the end of a line and where lines meet stand the poles made for that, and the lines

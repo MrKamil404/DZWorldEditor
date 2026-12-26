@@ -6,7 +6,8 @@
 //! to list where the models with that in their name stand, `prefabs` to put in a plot, a town
 //! hall and a playground laid out as prefabs, `homes=W0,W1,D0,D1`, `terraces=...` and
 //! `services=...` for the width and depth of plots, `regular=R` and `exits=N` for the streets,
-//! `river=W` for a river of that width, `off=M` metres from the middle, with `bridges=N`,
+//! `kerb=M`, `kerb2=M` and `kerb3=M` from the middle of main streets, side streets and lanes to
+//! the kerb, `river=W` for a river of that width, `off=M` metres from the middle, with `bridges=N`,
 //! `longest=M` and `generated` or `nobridge` for the bridges over it,
 //! `scattered=S` for the share of estates whose blocks stand freely, `slits` to list where city
 //! houses stand next to one another without touching (at a slant they are further apart than it
@@ -47,6 +48,7 @@ fn main() -> anyhow::Result<()> {
     if let Some(s) = args.iter().find_map(|a| a.strip_prefix("exits=")?.parse().ok()) { g.streets.exits = s; }
     if let Some(s) = args.iter().find_map(|a| a.strip_prefix("scattered=")?.parse().ok()) { g.estates.scattered = s; }
     let number = |key: &str| args.iter().find_map(|a| a.strip_prefix(key)?.parse::<f32>().ok());
+    for (k, key) in ["kerb=", "kerb2=", "kerb3="].into_iter().enumerate() { if let Some(d) = number(key) { g.street_side.pavement_from_middle[k] = d; } }
     if let Some(n) = number("bridges=") { g.streets.bridges.most = n as u32; }
     if let Some(n) = number("longest=") { g.streets.bridges.longest = n; }
     if has("generated") { g.streets.bridges.roads.iter_mut().for_each(|b| b.kind = town::TownBridgeKind::Generated); }

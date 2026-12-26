@@ -686,6 +686,14 @@ impl TownPavement {
     }
 }
 
+/// The least and the most metres from the middle of a road to its kerb.
+pub const KERB_FROM_MIDDLE: [f32; 2] = [1.0, 15.0];
+
+/// Metres from the middle of a road of type `family` to the kerb of a pavement at its edge.
+pub fn kerb_at_edge(catalog: &[dayz_road_tool::roads::CatalogPart], family: &str) -> f32 {
+    streets::half_width(catalog, family) - pavements::OVER
+}
+
 /// What stands along the streets.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -708,8 +716,9 @@ pub struct TownStreetSide {
     pub pavements: [bool; 3],
     /// Which pavement goes along main streets, side streets, and lanes and dirt roads.
     pub road_pavements: [TownPavement; 3],
-    /// Metres between the edge of the road and the kerb.
-    pub pavement_gap: f32,
+    /// Metres from the middle of the road to the kerb, for the same kinds of road; 0 puts it at
+    /// the edge of the road, however wide that is.
+    pub pavement_from_middle: [f32; 3],
     /// A piece of a wide pavement, for the middle of towns, and of a narrow one. The corner that
     /// goes with it is found by its name.
     pub pavement: String,
@@ -728,7 +737,7 @@ impl Default for TownStreetSide {
     fn default() -> Self {
         Self {
             pole_spacing: 30.0, pole: data::POLES[0].into(), pole_lamp: data::POLES[1].into(), lamp_spacing: 0.0, lamp: data::path("lamp_city1").into(),
-            pavements: [true, false, false], road_pavements: [TownPavement::Auto, TownPavement::Auto, TownPavement::None], pavement_gap: 0.0, pavement: data::pavements(TownRegion::Chernarus)[0].clone(), pavement_narrow: data::pavements(TownRegion::Chernarus)[1].clone(), wires: true,
+            pavements: [true, false, false], road_pavements: [TownPavement::Auto, TownPavement::Auto, TownPavement::None], pavement_from_middle: [0.0; 3], pavement: data::pavements(TownRegion::Chernarus)[0].clone(), pavement_narrow: data::pavements(TownRegion::Chernarus)[1].clone(), wires: true,
             bus_stops: 1, pumps: 1, tree_spacing: 0.0, benches: 0.4, parked: 0.0, signs: true,
         }
     }

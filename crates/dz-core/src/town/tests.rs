@@ -368,19 +368,30 @@ fn pavements_line_paved_streets_only() {
 }
 
 /// The share of the kerbs of paved streets, away from other streets, with no pavement behind.
-fn bare_kerbs(w: &World, town: &Town, db: &ModelDb, gap: f32) -> (f32, Vec<Point>) {
-    let laid: Vec<Footprint> = named(w, town, db, PAVEMENT).into_iter().chain(named(w, town, db, CORNER)).map(|(_, f)| f).collect();
+/// `kerb` gives how far from the middle of a road its kerb is.
+fn bare_kerbs(w: &World, town: &Town, db: &ModelDb, kerb: impl Fn(&TownRoad) -> f32) -> (f32, Vec<Point>) {
+    // The last metre of a piece slopes into the ground.
+    let flat = |f: Footprint| Footprint { half: [f.half[0] - 1.0, f.half[1]], ..f };
+    let laid: Vec<Footprint> = named(w, town, db, PAVEMENT).into_iter().map(|(_, f)| flat(f)).chain(named(w, town, db, CORNER).into_iter().map(|(o, f)| {
+        // The kerbs of a corner cross at its +x and -z end, and it is flat for 2.45 m from there.
+        let info = db.get(&CORNER.to_ascii_lowercase());
+        let (x, z) = (info.max[0] - 0.15 - 1.225, info.min[2] + 0.08 + 1.225);
+        let (s, c) = o.yaw.to_radians().sin_cos();
+        Footprint { centre: [o.x + x * c + z * s, o.z + z * c - x * s], half: [1.225; 2], ..f }
+    })).collect();
     let paved: Vec<&TownRoad> = town.roads.iter().filter(|r| r.family != "mud").collect();
     let (mut all, mut bare) = (0, Vec::new());
     for r in &paved {
         let long = streets::length(&r.road.centerline);
         for side in [1.0f32, -1.0] {
-            let mut t = 4.0;
-            while t < long - 4.0 {
+            // Right from another paved street on, but not up to the last metres of a dead end.
+            let start = |t: f32| if paved.iter().any(|o| !std::ptr::eq(*o, *r) && streets::nearest(&o.road.centerline, streets::along(&r.road.centerline, t).0).0 < o.width * 0.5) { 0.0 } else { 4.0 };
+            let (mut t, last) = (start(0.0), long - start(long));
+            while t < last {
                 let (p, d) = streets::along(&r.road.centerline, t);
                 let at = |off: f32| [p[0] + d[1] * side * off, p[1] - d[0] * side * off];
-                let q = at(r.width * 0.5 + gap + 1.0);
-                let free = town.roads.iter().filter(|o| !std::ptr::eq(*o, *r)).all(|o| streets::nearest(&o.road.centerline, q).0 > o.width * 0.5 + gap + 0.9);
+                let q = at(kerb(r) + 1.15);
+                let free = town.roads.iter().filter(|o| !std::ptr::eq(*o, *r)).all(|o| streets::nearest(&o.road.centerline, q).0 > kerb(o) + 1.05);
                 if free {
                     all += 1;
                     if !laid.iter().any(|f| { let l = f.local(q); l[0].abs() < f.half[0] + 0.3 && l[1].abs() < f.half[1] + 0.3 }) {
@@ -397,25 +408,51 @@ fn bare_kerbs(w: &World, town: &Town, db: &ModelDb, gap: f32) -> (f32, Vec<Point
 #[test]
 fn pavements_turn_every_corner_and_run_on_opposite_side_streets() {
     let (_d, db) = drive();
-    for (size, gap, seed) in [(TownSize::City, 0.0, 1), (TownSize::City, 1.5, 2), (TownSize::SmallTown, 0.0, 3), (TownSize::SmallTown, 0.0, 4), (TownSize::Village, 0.0, 5)] {
+    // Metres from the middle of main and side streets to their kerbs; 0 for the edge of the road.
+    let cases = [
+        (TownSize::City, [0.0; 2], 1), (TownSize::City, [5.0, 4.5], 2), (TownSize::SmallTown, [0.0; 2], 3), (TownSize::SmallTown, [0.0; 2], 4), (TownSize::Village, [0.0; 2], 5),
+        // On the road, further out, and one kind of road only.
+        (TownSize::City, [2.2, 2.0], 1), (TownSize::SmallTown, [1.5, 0.0], 3), (TownSize::SmallTown, [0.0, 1.5], 4), (TownSize::City, [9.0, 0.0], 2), (TownSize::City, [1.0; 2], 3),
+    ];
+    let at_edge = ["asf2", "asf3", "mud"].map(|f| kerb_at_edge(&catalog(), f));
+    use rayon::prelude::*;
+    cases.into_par_iter().for_each(|(size, from_middle, seed)| {
         let mut g = settings(size);
         g.seed = seed;
         g.street_side.pavements = [true; 3];
         g.street_side.road_pavements = [TownPavement::Narrow, TownPavement::Narrow, TownPavement::None];
-        g.street_side.pavement_gap = gap;
+        g.street_side.pavement_from_middle = [from_middle[0], from_middle[1], 0.0];
+        let kerb = |r: &TownRoad| {
+            let (own, usual) = match r.family.as_str() { "asf2" => (from_middle[0], at_edge[0]), "asf3" => (from_middle[1], at_edge[1]), _ => (0.0, at_edge[2]) };
+            if own > 0.0 { own } else { usual }
+        };
         let (w, town) = make(&land(0.0), &db, &g);
-        let (share, bare) = bare_kerbs(&w, &town, &db, gap);
-        assert!(share < 0.002, "{size:?} {seed}: {:.1} % of the kerbs are bare, first at {:?}", share * 100.0, &bare[..bare.len().min(12)]);
+        let (share, bare) = bare_kerbs(&w, &town, &db, kerb);
+        assert!(share < 0.0005, "{size:?} {seed} {from_middle:?}: {:.2} % of the kerbs are bare, first at {:?}", share * 100.0, &bare[..bare.len().min(12)]);
         // The kerb keeps the distance asked for. Only where a street begins right by the end of
         // another one may a piece or two lie across.
         let (mut pieces, mut astray) = (0, 0);
         for (o, _) in named(&w, &town, &db, PAVEMENT) {
-            let off = town.roads.iter().filter(|r| r.family != "mud").map(|r| streets::nearest(&r.road.centerline, [o.x, o.z]).0 - r.width * 0.5).fold(f32::MAX, f32::min);
+            let off = town.roads.iter().filter(|r| r.family != "mud").map(|r| streets::nearest(&r.road.centerline, [o.x, o.z]).0 - kerb(r)).min_by(|a, b| (a - 0.47).abs().total_cmp(&(b - 0.47).abs())).unwrap();
             pieces += 1;
-            astray += usize::from((off - gap - 0.32).abs() >= 0.45);
+            astray += usize::from((off - 0.47).abs() >= 0.45);
         }
-        assert!(astray * 200 <= pieces, "{size:?} {seed}: {astray} of {pieces} pieces are not beside the road");
-    }
+        assert!(pieces > 40 && astray * 200 <= pieces, "{size:?} {seed} {from_middle:?}: {astray} of {pieces} pieces are not at the kerb");
+        // No pavement lies on the part of a road that is left to drive on.
+        let on_road = named(&w, &town, &db, PAVEMENT).iter().filter(|(o, _)| town.roads.iter().any(|r| r.family != "mud" && streets::nearest(&r.road.centerline, [o.x, o.z]).0 < kerb(r) - 0.3)).count();
+        assert!(on_road * 200 <= pieces, "{size:?} {seed} {from_middle:?}: {on_road} of {pieces} pieces lie on a road");
+        // Moved on to the road they turn the same corners, and none across from a junction.
+        if from_middle.iter().zip(at_edge).any(|(d, e)| *d > 0.0 && *d < e) {
+            let mut auto = g.clone();
+            auto.street_side.pavement_from_middle = [0.0; 3];
+            let (v, usual) = make(&land(0.0), &db, &auto);
+            assert_eq!(named(&w, &town, &db, CORNER).len(), named(&v, &usual, &db, CORNER).len(), "{size:?} {seed} {from_middle:?}: corners");
+        }
+        // Homes stand beside the road and behind the pavement.
+        for (_, h) in named(&w, &town, &db, HOUSE) {
+            assert!(town.roads.iter().all(|r| r.road.centerline.windows(2).all(|l| h.distance_to(l[0], l[1]) > r.width * 0.5)), "a house on a road at {:?}", h.centre);
+        }
+    });
 }
 
 #[test]

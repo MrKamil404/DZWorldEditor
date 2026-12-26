@@ -14,7 +14,7 @@ use crate::objects::Obj;
 /// From the crossing of two kerbs to the first straight piece of each.
 const CORNER: f32 = 2.45;
 /// How far the kerb stands inside the edge of the road, whose texture fades out there.
-const OVER: f32 = 0.15;
+pub(super) const OVER: f32 = 0.15;
 
 /// The pavement on both sides of a street.
 #[derive(Clone)]
@@ -24,10 +24,10 @@ pub(super) struct Walk {
     pub to: f32,
     /// From the edge of the road to its back.
     pub width: f32,
-    /// Strip left between the edge of the road and the kerb.
+    /// How much further out than at the edge of the road the kerb is, below 0 on the road.
     pub gap: f32,
     /// From the middle of the road to its kerb.
-    line: f32,
+    pub line: f32,
     row: Row,
 }
 
@@ -101,11 +101,11 @@ impl Builder<'_> {
         if !want.pavements.contains(&true) {
             return;
         }
-        let gap = want.pavement_gap.clamp(0.0, 10.0);
         // Only places with city houses have broad pavements.
         let city = self.g.zones[0].terraces > 0.0 || self.g.zones[0].flats > 0.0;
         for i in 0..self.net.streets.len() {
-            let kind = want.road_pavements[self.road_kind(i)];
+            let road = self.road_kind(i);
+            let kind = want.road_pavements[road];
             if kind == TownPavement::None {
                 continue;
             }
@@ -127,7 +127,11 @@ impl Builder<'_> {
             };
             let names = if wide { [&want.pavement, &want.pavement_narrow] } else { [&want.pavement_narrow, &want.pavement] };
             let Some(row) = names.into_iter().filter(|n| !n.trim().is_empty()).find_map(|n| self.pavement_row(n)) else { continue };
-            self.walks[i] = Some(Walk { from: first.0, to: last.0, width: gap + row.back - OVER, gap, line: self.net.streets[i].half - OVER + gap, row });
+            let half = self.net.streets[i].half;
+            let [least, most] = super::KERB_FROM_MIDDLE;
+            let line = match want.pavement_from_middle[road] { d if d > 0.0 => d.clamp(least, most), _ => half - OVER };
+            // Nothing is built on the road, even where the whole pavement lies on it.
+            self.walks[i] = Some(Walk { from: first.0, to: last.0, width: (line + row.back - half).max(0.0), gap: line + OVER - half, line, row });
         }
     }
 
@@ -182,7 +186,7 @@ impl Builder<'_> {
                     if to - from > if a.corner.is_some() && b.corner.is_some() { 0.1 } else { walk.row.pitch * 0.4 } {
                         // Measured along the kerb, which is longer than the street outside a bend.
                         let n = ((to - from) / 0.5).ceil().max(1.0) as usize;
-                        let line: Vec<Point> = (0..=n).map(|k| self.at(i, side, from + (to - from) * k as f32 / n as f32, walk.line).0).collect();
+                        let line: Vec<Point> = (0..=n).map(|k| self.kerb_point(i, side, from + (to - from) * k as f32 / n as f32, walk.line)).collect();
                         lay_row(&walk.row, &line, side, &mut out);
                     }
                     for (end, sign) in [(&a, 1.0f32), (&b, -1.0)] {
@@ -276,8 +280,9 @@ impl Builder<'_> {
                 return None;
             }
             let (d, at, q) = nearest(&o.line, p);
-            let half = self.net.streets[o.street].half;
-            if d > half + 10.0 {
+            let along_it = (at - o.before).clamp(0.0, self.lengths[o.street]);
+            let reach = self.walk(o.street, along_it).map_or(self.net.streets[o.street].half + 0.1, |w| w.line);
+            if d >= reach {
                 return None;
             }
             // A road stops square at its end.
@@ -286,16 +291,38 @@ impl Builder<'_> {
             if at < 0.01 && past(0.0, -1.0) || at > long - 0.01 && past(long, 1.0) {
                 return None;
             }
-            let along_it = (at - o.before).clamp(0.0, self.lengths[o.street]);
-            let reach = self.walk(o.street, along_it).map_or(half + 0.1, |w| w.line);
-            (d < reach).then_some((o.street, along_it))
+            Some((o.street, along_it))
         })
+    }
+
+    /// A point `d` metres beside street `i`, which runs straight on past its ends.
+    fn kerb_point(&self, i: usize, side: f32, t: f32, d: f32) -> Point {
+        let p = self.at(i, side, t, d).0;
+        let past = t - t.clamp(0.0, self.lengths[i]);
+        if past == 0.0 {
+            return p;
+        }
+        let dir = along(&self.net.streets[i].points, t).1;
+        [p[0] + dir[0] * past, p[1] + dir[1] * past]
+    }
+
+    /// The street that street `i` joins with its first or last point, where the kerb of that one
+    /// stands on the road, and how far from there the two kerbs can meet.
+    fn joined(&self, i: usize, end: usize) -> Option<(usize, f32)> {
+        let points = &self.net.streets[i].points;
+        let p = if end == 0 { points[0] } else { points[points.len() - 1] };
+        self.net.streets.iter().enumerate().filter(|(k, _)| *k != i).filter_map(|(k, s)| {
+            let (d, t, _) = nearest(&s.points, p);
+            let theirs = self.walk(k, t).filter(|w| d < s.half && w.gap < -0.01)?;
+            // At a slant it is further to there.
+            Some((d, k, (d + theirs.line) * 2.0 + self.walks[i].as_ref()?.line))
+        }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, k, reach)| (k, reach.min(self.lengths[i] * 0.4)))
     }
 
     /// The stretches of a street's kerb that no other street cuts through.
     fn kerbs(&self, i: usize, side: f32, walk: &Walk, others: &[Other]) -> Vec<[End; 2]> {
         const STEP: f32 = 0.5;
-        let kerb = |t: f32| self.at(i, side, t, walk.line).0;
+        let kerb = |t: f32| self.kerb_point(i, side, t, walk.line);
         let on = |t: f32| self.cut_by(others, side, t, kerb(t));
         // `open` is on the free side of the end, `shut` on the road that cuts the kerb.
         let end = |open: f32, shut: f32, other: (usize, f32)| -> End {
@@ -325,7 +352,20 @@ impl Builder<'_> {
             }
             End { t: open, corner: Some(Turn { at: kerb(open), along: v, piece }) }
         };
-        let (from, to) = (walk.from.max(0.0), walk.to.min(self.lengths[i]));
+        let (mut from, mut to) = (walk.from.max(0.0), walk.to.min(self.lengths[i]));
+        // Each side of a street begins on the road it joins, between the kerbs of that one: past
+        // the end of the street or, at a slant, a little way along it.
+        let meets = |t: f32, end: usize| {
+            let Some((k, reach)) = self.joined(i, end) else { return t };
+            let on_it = |t: &f32| on(*t).is_some_and(|o| o.0 == k);
+            (0..=(reach / 0.25) as usize).flat_map(|n| [t - n as f32 * 0.25, t + n as f32 * 0.25]).find(on_it).unwrap_or(t)
+        };
+        if from < 0.01 {
+            from = meets(from, 0);
+        }
+        if to > self.lengths[i] - 0.01 {
+            to = meets(to, 1);
+        }
         let n = ((to - from) / STEP).ceil().max(1.0) as usize;
         let at = |k: usize| from + (to - from) * k as f32 / n as f32;
         let mut out = Vec::new();

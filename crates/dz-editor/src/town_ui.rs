@@ -13,13 +13,16 @@ pub(super) struct PanelContext {
     generated: bool,
     /// The kits of the user's own models for bridges: file, name, and whether the project has it.
     kits: Vec<(String, String, bool)>,
+    /// Metres from the middle to a kerb at the edge of main streets, side streets, and lanes.
+    kerbs: [f32; 3],
 }
 
 pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) -> Option<PanelContext> {
-    if !matches!(kind, GeneratorKind::Town(_)) { return None; }
+    let GeneratorKind::Town(g) = kind else { return None };
+    let kerbs = [&g.streets.main_road, &g.streets.side_road, &g.streets.lane_road].map(|f| town::kerb_at_edge(&app.road_catalog, f));
     let target = id.and_then(|id| app.doc.as_ref()?.world.generators.iter().find(|g| g.id == id)).map(|g| &g.target);
     let kits = crate::kits_ui::choices(app).into_iter().filter(|(_, m, _)| m.kind() == "bridge").map(|(file, m, kept)| (file, m.name, kept)).collect();
-    Some(PanelContext { families: app.road_families.clone(), by_point: target.is_none_or(|t| matches!(t, GenTarget::Point(_) | GenTarget::Map)), generated: app.settings.experimental, kits })
+    Some(PanelContext { families: app.road_families.clone(), by_point: target.is_none_or(|t| matches!(t, GenTarget::Point(_) | GenTarget::Map)), generated: app.settings.experimental, kits, kerbs })
 }
 
 /// The ground a generator builds on: a circle round its point, or its polygons.
@@ -286,10 +289,10 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             for (name, on) in zone_names().into_iter().zip(&mut s.pavements) { ui.toggle_value(on, name); }
         });
         if s.pavements.contains(&true) {
-            for ((k, name), kind) in road_names().into_iter().enumerate().zip(&mut s.road_pavements) {
+            for ((k, name), (kind, from_middle)) in road_names().into_iter().enumerate().zip(s.road_pavements.iter_mut().zip(&mut s.pavement_from_middle)) {
                 ui.scope(|ui| row(ui, &name, |ui| { choice(ui, ("town_pavement", k), kind, &TownPavement::ALL, TownPavement::name); })).response.on_hover_text(t("The pavement along these roads. Automatic is wide in the middle of towns and cities and narrow elsewhere."));
+                if *kind != TownPavement::None { ui.push_id(("town_kerb", k), |ui| kerb_row(ui, from_middle, p.kerbs[k])); }
             }
-            number(ui, t("Gap to the road m"), &mut s.pavement_gap, 0.0..=10.0);
             model_field(ui, t("Wide pavement"), &mut s.pavement, cx);
             model_field(ui, t("Narrow pavement"), &mut s.pavement_narrow, cx);
         }
@@ -383,6 +386,22 @@ fn streets(ui: &mut egui::Ui, g: &mut TownGen, p: &PanelContext) {
         number(ui, t("Side of the square m"), &mut s.square, 20.0..=120.0);
         ui.scope(|ui| share(ui, t("Town hall on the square"), &mut s.town_hall)).response.on_hover_text(t("How often one of the offices, a town hall if there is one, stands at the end of the square away from the street. The square gets longer by it."));
     }
+}
+
+/// How far from the middle of a road its kerb stands: `at_edge` until it is set.
+fn kerb_row(ui: &mut egui::Ui, from_middle: &mut f32, at_edge: f32) {
+    ui.scope(|ui| row(ui, &t("From the middle m"), |ui| {
+        let [least, most] = town::KERB_FROM_MIDDLE;
+        let own = *from_middle > 0.0;
+        let mut v = if own { *from_middle } else { at_edge };
+        let field = crate::theme::ValueField::new(&mut v, least..=most).step_by(0.05);
+        let field = if own { field } else { field.custom_formatter(|v, _| tf("Auto ({0})", &[&format!("{v:.2}")])).custom_parser(|s| s.trim_matches(|c: char| !c.is_ascii_digit()).replace(',', ".").parse().ok()) };
+        // Room for the arrow beside it, which is there all the time so that nothing moves.
+        let wide = ui.available_width() - 28.0;
+        // Opened and left as it was, it stays automatic.
+        if ui.scope(|ui| { ui.set_max_width(wide); ui.add(field) }).inner.changed() && (own || (v - at_edge).abs() > 0.03) { *from_middle = v; }
+        if ui.add_enabled(own, egui::Button::new(crate::icons::ARROW_COUNTER_CLOCKWISE).small()).on_hover_text(t("Back to the edge of the road")).clicked() { *from_middle = 0.0; }
+    })).response.on_hover_text(t("From the middle of the road to the kerb. Auto puts the kerb at the edge of the road, however wide the road is. A distance you set is the same on every road of this kind."));
 }
 
 /// How the streets get over rivers: which bridge on which kind of street.

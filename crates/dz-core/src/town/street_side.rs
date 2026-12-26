@@ -401,10 +401,14 @@ impl Builder<'_> {
         let long = { let (x, z) = m.info.footprint(); x.max(z) * 2.0 };
         for i in 0..self.net.streets.len() {
             // Two cars and one that drives have to fit beside one another.
-            if self.road_kind(i) == 2 || self.net.streets[i].half < 3.0 {
+            if self.road_kind(i) == 2 {
                 continue;
             }
-            let half = self.net.streets[i].half;
+            // At the kerb where that stands on the road.
+            let half = self.net.streets[i].half.min(self.walks[i].as_ref().map_or(f32::MAX, |w| w.line + super::pavements::OVER));
+            if half < 3.0 {
+                continue;
+            }
             // Nobody parks on a junction.
             let junctions: Vec<f32> = self.corners.iter().flat_map(|c| c.arms()).filter(|a| a.0 == i).map(|a| a.2).collect();
             for side in [1.0f32, -1.0] {
