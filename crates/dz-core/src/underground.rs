@@ -3031,7 +3031,7 @@ mod tests {
             holes: Vec::new(),
             courses: Vec::new(),
             river_modifier: None,
-            ponds: Vec::new(), routes: Vec::new(),
+            ponds: Vec::new(), routes: Vec::new(), net_roads: Vec::new(),
         });
         crate::project::save(&w, d.path(), crate::project::SaveParts::ALL).unwrap();
         let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(d.path().join("project.dzwe")).unwrap()).unwrap();

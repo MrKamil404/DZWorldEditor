@@ -57,7 +57,7 @@ impl Solids {
 pub(super) struct Site {
     size: f32,
     sea: f32,
-    water: crate::gen::InlandWater,
+    water: super::water::Water,
     /// Buildings, walls and other things on the map that stay, and then what the place adds.
     pub solids: Solids,
     /// How many of them were on the map before.
@@ -83,7 +83,7 @@ impl Site {
                 solids.push(Footprint::of(o, info));
             }
         });
-        Self { size: w.meta.size_m(), sea: w.meta.sea_level, water: crate::gen::InlandWater::of(w, db), fixed: solids.items.len(), solids, keep: super::KeptSurfaces::of(w, g) }
+        Self { size: w.meta.size_m(), sea: w.meta.sea_level, water: super::water::Water::read(w, db, c, r + 40.0), fixed: solids.items.len(), solids, keep: super::KeptSurfaces::of(w, g) }
     }
 
     /// Whether a point may be built on and has nothing on it within `room` metres.
@@ -91,10 +91,36 @@ impl Site {
         self.dry(w, p) && !self.solids.hit(&Footprint::new(p, 0.0, [0.1, 0.1]), room)
     }
 
+    /// The height of the water at a point, or `None` where there is land.
+    pub fn water_level(&self, w: &World, p: Point) -> Option<f32> {
+        self.water.level(w, p)
+    }
+
+    /// Whether no water lies under a footprint, between its corners as well.
+    pub fn dry_under(&self, w: &World, f: &Footprint) -> bool {
+        let [x, z] = f.half.map(|h| (h / 2.0).ceil().max(1.0) as i32);
+        (-x..=x).all(|i| (-z..=z).all(|j| !self.wet(w, f.at(f.half[0] * i as f32 / x as f32, f.half[1] * j as f32 / z as f32))))
+    }
+
+    /// The same for the ground inside an outline.
+    pub fn dry_inside(&self, w: &World, outline: &[Point]) -> bool {
+        let b = outline.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+        let steps = [b[2] - b[0], b[3] - b[1]].map(|l| (l / 4.0).ceil().max(1.0) as usize);
+        (0..=steps[0]).all(|i| (0..=steps[1]).all(|j| {
+            let p = [b[0] + (b[2] - b[0]) * i as f32 / steps[0] as f32, b[1] + (b[3] - b[1]) * j as f32 / steps[1] as f32];
+            !self.wet(w, p) || !crate::shapes::point_in_polygon(outline, p[0], p[1])
+        }))
+    }
+
+    /// Whether there is water at a point, or right beside it.
+    fn wet(&self, w: &World, p: Point) -> bool {
+        self.water.near(p) || w.height.sample(p[0], p[1]) <= self.sea + 0.8
+    }
+
     /// Whether a point is dry land inside the map, on a surface that may be built on.
     pub fn dry(&self, w: &World, p: Point) -> bool {
         let edge = 12.0;
-        p[0] > edge && p[1] > edge && p[0] < self.size - edge && p[1] < self.size - edge && w.height.sample(p[0], p[1]) > self.sea + 0.8 && !self.water.contains(p[0], p[1]) && !self.keep.has(w, p)
+        p[0] > edge && p[1] > edge && p[0] < self.size - edge && p[1] < self.size - edge && !self.wet(w, p) && !self.keep.has(w, p)
     }
 }
 
@@ -411,6 +437,7 @@ impl<'a> Builder<'a> {
             && !self.grounds.iter().any(|(_, g)| g.gap(f) < 0.0)
             && self.off_roads_of(f, room.road, which)
             && self.off_walks_of(f, 0.05, which)
+            && self.site.dry_under(self.w, f)
             && self.unevenness(f) <= slope
     }
 
@@ -1049,7 +1076,7 @@ impl<'a> Builder<'a> {
         let n = outline.len();
         let edges = || (0..n).map(|k| (outline[k], outline[(k + 1) % n]));
         let inside = |p: Point| crate::shapes::point_in_polygon(outline, p[0], p[1]);
-        if !outline.iter().all(|p| self.site.dry(self.w, *p)) {
+        if !outline.iter().all(|p| self.site.dry(self.w, *p)) || !self.site.dry_inside(self.w, outline) {
             return false;
         }
         let bounds = |o: &[Point]| o.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);

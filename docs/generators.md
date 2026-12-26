@@ -255,6 +255,24 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
     one, stands at its far end and looks at the street across it.
   * With **Build along roads that are already there**, a road through the place becomes its main
     street. With **Join a road nearby**, the main street is led on to the nearest road outside.
+* **Bridges** take the streets over a river, so the place is built on both of its banks. A street
+  that comes to water looks for a short way over it with even ground on both sides, and goes on
+  beyond. Where no street gets over by itself, one is led to the other bank. Bridges are level, as
+  high as the higher bank, and the street climbs to them.
+  * Choose the bridge for main streets, side streets and lanes on their own. **Bridge of the game**
+    is part of the street and comes in pieces of one length; it is as wide as the road, or the
+    model you choose. The wooden bridge for narrow roads is one piece long, so lanes only cross
+    small rivers with it. With **No bridges** such streets end at the water.
+  * **Generated bridge** is a short [generated road](roads.md) between two streets, exactly as long
+    as it has to be. Choose what it is built of, or a kit of your own models, and how wide its
+    walkways are. It can be changed like any other generated road. Generated roads are experimental:
+    turn on **Edit > Settings > General > Show experimental features** to choose it.
+  * **Most bridges**, **Longest bridge m** and **Apart at least m** say how many there are. Where the
+    water is wider than the longest bridge, the place ends at it, as it does with **Bridges over
+    rivers** off.
+  * Rivers and lakes made by the generators of the editor are known by their exact outline. Of water
+    built from the models of the game only the box round each model is known, so houses stay
+    further away from it.
 * **Middle, round it, edge**: houses stand closer to each other and to the road in the middle.
   Each of the three parts has its own distances, share of empty plots and terraced houses.
   * **Overgrown empty plots** says how many of the empty plots have bushes and young trees on them.
@@ -335,8 +353,11 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   * **Pavements** line main and side streets with a hard surface, in the parts of the place you
     choose. They turn the corners at crossings and stop at lanes and dirt roads. Choose the pavement
     for main streets and for side streets: *Wide*, *Narrow*, *None* or *Automatic*, which is wide in
-    the middle of towns and narrow elsewhere. **Gap to the road m** moves the pavement away from the
-    road.
+    the middle of towns and narrow elsewhere. **From the middle m** is how far the kerb stands from
+    the middle of the road, for each kind of road. *Auto* puts it at the edge of the road, however
+    wide that is. Set a larger distance to leave a strip between the road and the pavement, or a
+    smaller one to bring the pavement on to a wide shoulder. The arrow beside it goes back to
+    *Auto*.
   * **Trees by the pavement** stand behind it, in a grate, and never in the pavement itself.
   * **Wires between poles** hang the wires on the wooden poles of the game. Poles stand behind the
     pavement. At the end of a line and where lines meet stand the poles made for that, and the lines

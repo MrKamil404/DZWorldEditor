@@ -2617,6 +2617,9 @@ pub struct GeneratorInstance {
     /// The roads the generator laid: the streets of a town, by their ids in the project's roads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routes: Vec<u64>,
+    /// The generated roads it laid: the bridges of a town, by their ids in the network of roads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub net_roads: Vec<u64>,
 }
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);

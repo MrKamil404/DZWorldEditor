@@ -368,19 +368,30 @@ fn pavements_line_paved_streets_only() {
 }
 
 /// The share of the kerbs of paved streets, away from other streets, with no pavement behind.
-fn bare_kerbs(w: &World, town: &Town, db: &ModelDb, gap: f32) -> (f32, Vec<Point>) {
-    let laid: Vec<Footprint> = named(w, town, db, PAVEMENT).into_iter().chain(named(w, town, db, CORNER)).map(|(_, f)| f).collect();
+/// `kerb` gives how far from the middle of a road its kerb is.
+fn bare_kerbs(w: &World, town: &Town, db: &ModelDb, kerb: impl Fn(&TownRoad) -> f32) -> (f32, Vec<Point>) {
+    // The last metre of a piece slopes into the ground.
+    let flat = |f: Footprint| Footprint { half: [f.half[0] - 1.0, f.half[1]], ..f };
+    let laid: Vec<Footprint> = named(w, town, db, PAVEMENT).into_iter().map(|(_, f)| flat(f)).chain(named(w, town, db, CORNER).into_iter().map(|(o, f)| {
+        // The kerbs of a corner cross at its +x and -z end, and it is flat for 2.45 m from there.
+        let info = db.get(&CORNER.to_ascii_lowercase());
+        let (x, z) = (info.max[0] - 0.15 - 1.225, info.min[2] + 0.08 + 1.225);
+        let (s, c) = o.yaw.to_radians().sin_cos();
+        Footprint { centre: [o.x + x * c + z * s, o.z + z * c - x * s], half: [1.225; 2], ..f }
+    })).collect();
     let paved: Vec<&TownRoad> = town.roads.iter().filter(|r| r.family != "mud").collect();
     let (mut all, mut bare) = (0, Vec::new());
     for r in &paved {
         let long = streets::length(&r.road.centerline);
         for side in [1.0f32, -1.0] {
-            let mut t = 4.0;
-            while t < long - 4.0 {
+            // Right from another paved street on, but not up to the last metres of a dead end.
+            let start = |t: f32| if paved.iter().any(|o| !std::ptr::eq(*o, *r) && streets::nearest(&o.road.centerline, streets::along(&r.road.centerline, t).0).0 < o.width * 0.5) { 0.0 } else { 4.0 };
+            let (mut t, last) = (start(0.0), long - start(long));
+            while t < last {
                 let (p, d) = streets::along(&r.road.centerline, t);
                 let at = |off: f32| [p[0] + d[1] * side * off, p[1] - d[0] * side * off];
-                let q = at(r.width * 0.5 + gap + 1.0);
-                let free = town.roads.iter().filter(|o| !std::ptr::eq(*o, *r)).all(|o| streets::nearest(&o.road.centerline, q).0 > o.width * 0.5 + gap + 0.9);
+                let q = at(kerb(r) + 1.15);
+                let free = town.roads.iter().filter(|o| !std::ptr::eq(*o, *r)).all(|o| streets::nearest(&o.road.centerline, q).0 > kerb(o) + 1.05);
                 if free {
                     all += 1;
                     if !laid.iter().any(|f| { let l = f.local(q); l[0].abs() < f.half[0] + 0.3 && l[1].abs() < f.half[1] + 0.3 }) {
@@ -397,25 +408,51 @@ fn bare_kerbs(w: &World, town: &Town, db: &ModelDb, gap: f32) -> (f32, Vec<Point
 #[test]
 fn pavements_turn_every_corner_and_run_on_opposite_side_streets() {
     let (_d, db) = drive();
-    for (size, gap, seed) in [(TownSize::City, 0.0, 1), (TownSize::City, 1.5, 2), (TownSize::SmallTown, 0.0, 3), (TownSize::SmallTown, 0.0, 4), (TownSize::Village, 0.0, 5)] {
+    // Metres from the middle of main and side streets to their kerbs; 0 for the edge of the road.
+    let cases = [
+        (TownSize::City, [0.0; 2], 1), (TownSize::City, [5.0, 4.5], 2), (TownSize::SmallTown, [0.0; 2], 3), (TownSize::SmallTown, [0.0; 2], 4), (TownSize::Village, [0.0; 2], 5),
+        // On the road, further out, and one kind of road only.
+        (TownSize::City, [2.2, 2.0], 1), (TownSize::SmallTown, [1.5, 0.0], 3), (TownSize::SmallTown, [0.0, 1.5], 4), (TownSize::City, [9.0, 0.0], 2), (TownSize::City, [1.0; 2], 3),
+    ];
+    let at_edge = ["asf2", "asf3", "mud"].map(|f| kerb_at_edge(&catalog(), f));
+    use rayon::prelude::*;
+    cases.into_par_iter().for_each(|(size, from_middle, seed)| {
         let mut g = settings(size);
         g.seed = seed;
         g.street_side.pavements = [true; 3];
         g.street_side.road_pavements = [TownPavement::Narrow, TownPavement::Narrow, TownPavement::None];
-        g.street_side.pavement_gap = gap;
+        g.street_side.pavement_from_middle = [from_middle[0], from_middle[1], 0.0];
+        let kerb = |r: &TownRoad| {
+            let (own, usual) = match r.family.as_str() { "asf2" => (from_middle[0], at_edge[0]), "asf3" => (from_middle[1], at_edge[1]), _ => (0.0, at_edge[2]) };
+            if own > 0.0 { own } else { usual }
+        };
         let (w, town) = make(&land(0.0), &db, &g);
-        let (share, bare) = bare_kerbs(&w, &town, &db, gap);
-        assert!(share < 0.002, "{size:?} {seed}: {:.1} % of the kerbs are bare, first at {:?}", share * 100.0, &bare[..bare.len().min(12)]);
+        let (share, bare) = bare_kerbs(&w, &town, &db, kerb);
+        assert!(share < 0.0005, "{size:?} {seed} {from_middle:?}: {:.2} % of the kerbs are bare, first at {:?}", share * 100.0, &bare[..bare.len().min(12)]);
         // The kerb keeps the distance asked for. Only where a street begins right by the end of
         // another one may a piece or two lie across.
         let (mut pieces, mut astray) = (0, 0);
         for (o, _) in named(&w, &town, &db, PAVEMENT) {
-            let off = town.roads.iter().filter(|r| r.family != "mud").map(|r| streets::nearest(&r.road.centerline, [o.x, o.z]).0 - r.width * 0.5).fold(f32::MAX, f32::min);
+            let off = town.roads.iter().filter(|r| r.family != "mud").map(|r| streets::nearest(&r.road.centerline, [o.x, o.z]).0 - kerb(r)).min_by(|a, b| (a - 0.47).abs().total_cmp(&(b - 0.47).abs())).unwrap();
             pieces += 1;
-            astray += usize::from((off - gap - 0.32).abs() >= 0.45);
+            astray += usize::from((off - 0.47).abs() >= 0.45);
         }
-        assert!(astray * 200 <= pieces, "{size:?} {seed}: {astray} of {pieces} pieces are not beside the road");
-    }
+        assert!(pieces > 40 && astray * 200 <= pieces, "{size:?} {seed} {from_middle:?}: {astray} of {pieces} pieces are not at the kerb");
+        // No pavement lies on the part of a road that is left to drive on.
+        let on_road = named(&w, &town, &db, PAVEMENT).iter().filter(|(o, _)| town.roads.iter().any(|r| r.family != "mud" && streets::nearest(&r.road.centerline, [o.x, o.z]).0 < kerb(r) - 0.3)).count();
+        assert!(on_road * 200 <= pieces, "{size:?} {seed} {from_middle:?}: {on_road} of {pieces} pieces lie on a road");
+        // Moved on to the road they turn the same corners, and none across from a junction.
+        if from_middle.iter().zip(at_edge).any(|(d, e)| *d > 0.0 && *d < e) {
+            let mut auto = g.clone();
+            auto.street_side.pavement_from_middle = [0.0; 3];
+            let (v, usual) = make(&land(0.0), &db, &auto);
+            assert_eq!(named(&w, &town, &db, CORNER).len(), named(&v, &usual, &db, CORNER).len(), "{size:?} {seed} {from_middle:?}: corners");
+        }
+        // Homes stand beside the road and behind the pavement.
+        for (_, h) in named(&w, &town, &db, HOUSE) {
+            assert!(town.roads.iter().all(|r| r.road.centerline.windows(2).all(|l| h.distance_to(l[0], l[1]) > r.width * 0.5)), "a house on a road at {:?}", h.centre);
+        }
+    });
 }
 
 #[test]
@@ -769,7 +806,7 @@ fn wires_hang_from_pole_to_pole() {
         g.seed = seed;
         g.street_side.pole_lamp = String::new();
         let mut w = land(5.0);
-        w.generators.push(GeneratorInstance { id: 5, name: "Town".into(), kind: GeneratorKind::Town(Box::new(g.clone())), target: GenTarget::Point([512.0, 512.0]), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new() });
+        w.generators.push(GeneratorInstance { id: 5, name: "Town".into(), kind: GeneratorKind::Town(Box::new(g.clone())), target: GenTarget::Point([512.0, 512.0]), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new(), net_roads: Vec::new() });
         let (copy, town) = make(&w, &db, &g);
         let strung = town.wires.len();
         assert!(strung > 40 && strung % 3 == 0, "{strung} wires");
@@ -873,7 +910,7 @@ fn running_again_replaces_the_place_and_undo_brings_back_the_map() {
         w.objects.insert(Obj { x, z, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: tree, flags: 0 });
     }
     let g = settings(TownSize::Village);
-    w.generators.push(GeneratorInstance { id: 5, name: "Town".into(), kind: GeneratorKind::Town(Box::new(g.clone())), target: GenTarget::Point([512.0, 512.0]), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new() });
+    w.generators.push(GeneratorInstance { id: 5, name: "Town".into(), kind: GeneratorKind::Town(Box::new(g.clone())), target: GenTarget::Point([512.0, 512.0]), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new(), net_roads: Vec::new() });
     let sorted = |w: &World| { let mut v: Vec<(String, [i32; 3])> = w.objects.iter().map(|(_, o)| (w.objects.model_path(o).to_string(), [o.x, o.z, o.elevation].map(|v| (v * 100.0).round() as i32))).collect(); v.sort(); v };
     let (start, ground) = (sorted(&w), w.height.data.clone());
     let mut history = History::default();
@@ -930,6 +967,7 @@ fn settings_of_other_versions_still_read() {
     v["size"] = "Megacity".into();
     v["region"] = "Deadfall".into();
     v["streets"]["layout"] = "Rings".into();
+    v["streets"]["bridges"]["roads"][1]["kind"] = "Ferry".into();
     v["buildings"][0]["role"] = "Airport".into();
     v["buildings"][0]["front"] = "Up".into();
     let back: TownGen = serde_json::from_value(v).unwrap();
@@ -1521,4 +1559,206 @@ fn prefabs_can_be_made_another_kind_or_one_of_their_own() {
     // Without the kind the prefab is one of those it was treated like.
     g.remove_group(id);
     assert!(g.groups.is_empty() && g.buildings.iter().any(|b| b.role == TownRole::Office && b.group.is_none() && b.prefab.is_some()));
+}
+
+/// Digs a winding river through the land north of the middle, `half` metres from its middle to
+/// its edge, as a river generator keeps it.
+fn dig_river(w: &mut World, half: f32) {
+    let points: Vec<Point> = (0..=128).map(|k| { let x = k as f32 * 8.0; [x, 590.0 + (x / 120.0).sin() * 18.0] }).collect();
+    let (cols, cell) = (w.base.cols, w.base.cell);
+    for (k, v) in w.base.data.iter_mut().enumerate() {
+        let d = streets::nearest(&points, [(k % cols) as f32 * cell, (k / cols) as f32 * cell]).0;
+        *v = if d < half { 36.0 } else if d < half + 8.0 { 36.0 + (d - half) * 0.5 } else { *v };
+    }
+    w.recompose(None);
+    let n = points.len();
+    let course = crate::rivers::Course { points, level: vec![37.5; n], half: vec![half; n], ..Default::default() };
+    w.generators.push(GeneratorInstance { id: 9, name: "River".into(), kind: GeneratorKind::Pond(Default::default()), target: GenTarget::Map, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: vec![course], river_modifier: None, ponds: Vec::new(), routes: Vec::new(), net_roads: Vec::new() });
+}
+
+fn generated_bridges(mut g: TownGen) -> TownGen {
+    g.streets.bridges.roads.iter_mut().for_each(|b| b.kind = TownBridgeKind::Generated);
+    g
+}
+
+/// Which side of the river of [`dig_river`] a point is on, and how far from its middle.
+fn from_river(w: &World, p: Point) -> (bool, f32) {
+    let c = &w.generators.iter().find(|g| !g.courses.is_empty()).unwrap().courses[0];
+    let (d, _, q) = streets::nearest(&c.points, p);
+    (p[1] > q[1], d)
+}
+
+#[test]
+fn a_town_goes_on_beyond_a_river_over_bridges() {
+    let (_d, db) = drive();
+    let mut land = land(0.0);
+    dig_river(&mut land, 8.0);
+    for size in [TownSize::Village, TownSize::SmallTown, TownSize::City] {
+        let mut crossed = 0;
+        for seed in 1..=4 {
+            let g = generated_bridges(TownGen { seed, ..settings(size) });
+            let (w, town) = make(&land, &db, &g);
+            assert!(town.bridges == town.spans.len() && town.bridges <= g.streets.bridges.most as usize, "{size:?} {seed}: {} bridges", town.bridges);
+            crossed += usize::from(town.bridges > 0);
+            let homes: Vec<Footprint> = [HOUSE, ROW, SHOP].iter().flat_map(|m| named(&w, &town, &db, m)).map(|n| n.1).collect();
+            let over = homes.iter().filter(|f| from_river(&w, f.centre).0).count();
+            assert!(town.bridges == 0 || over > 2, "{size:?} {seed}: {over} of {} houses beyond the river", homes.len());
+            for f in &homes {
+                assert!(f.corners().iter().chain([&f.centre]).all(|p| from_river(&w, *p).1 > 8.0), "{size:?} {seed}: a house in the river at {:?}", f.centre);
+            }
+            for s in &town.spans {
+                let (a, b) = (from_river(&w, s.from), from_river(&w, s.to));
+                assert!(a.0 != b.0 && a.1 > 8.0 && b.1 > 8.0, "{size:?} {seed}: a bridge from {a:?} to {b:?}");
+                let long = (s.to[0] - s.from[0]).hypot(s.to[1] - s.from[1]);
+                assert!(long < g.streets.bridges.longest + 6.0, "{size:?} {seed}: a bridge of {long} m");
+                // A street begins or ends right at each end of it, well above the water.
+                for p in [s.from, s.to] {
+                    let met = town.roads.iter().flat_map(|r| [r.profile.first(), r.profile.last()]).flatten().map(|q| ((q[0] - p[0]).hypot(q[1] - p[1]), q[2])).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+                    assert!(met.0 < 0.2, "{size:?} {seed}: the street stops {} m before the bridge", met.0);
+                    assert!(met.1 > 38.0, "{size:?} {seed}: the bridge starts at {} m, the water is at 37.5 m", met.1);
+                }
+            }
+            // Without bridges everything stays on one bank.
+            if town.bridges > 0 {
+                let mut g = g.clone();
+                g.streets.bridges.on = false;
+                let (w, town) = make(&land, &db, &g);
+                let sides: std::collections::HashSet<bool> = [HOUSE, ROW, SHOP].iter().flat_map(|m| named(&w, &town, &db, m)).map(|n| from_river(&w, n.1.centre).0).collect();
+                assert!(town.bridges == 0 && town.spans.is_empty() && sides.len() == 1, "{size:?} {seed}: houses on both banks without a bridge");
+            }
+        }
+        assert!(crossed > 1, "{size:?}: only {crossed} of 4 places have a bridge");
+    }
+}
+
+#[test]
+fn a_river_too_wide_for_a_bridge_ends_the_streets() {
+    let (_d, db) = drive();
+    let mut land = land(0.0);
+    dig_river(&mut land, 30.0);
+    let mut g = generated_bridges(settings(TownSize::SmallTown));
+    g.streets.bridges.longest = 50.0;
+    assert_eq!(make(&land, &db, &g).1.bridges, 0);
+    // Only the kinds of street that have bridges go over.
+    g.streets.bridges.longest = 120.0;
+    g.streets.bridges.roads.iter_mut().for_each(|b| b.kind = TownBridgeKind::None);
+    assert_eq!(make(&land, &db, &g).1.bridges, 0);
+}
+
+#[test]
+fn generated_bridges_come_and_go_with_the_place() {
+    let (_d, db) = drive();
+    let mut w = land(0.0);
+    dig_river(&mut w, 8.0);
+    // A generated road of the user is left alone.
+    let (a, b) = (w.road_net.add_node([20.0, 20.0]), w.road_net.add_node([90.0, 20.0]));
+    let theirs = w.road_net.connect(a, b, "asf2").unwrap();
+    let g = generated_bridges(settings(TownSize::SmallTown));
+    w.generators.push(GeneratorInstance { id: 5, name: "Town".into(), kind: GeneratorKind::Town(Box::new(g.clone())), target: GenTarget::Point([512.0, 512.0]), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new(), net_roads: Vec::new() });
+    let mut history = History::default();
+    let start = w.road_net.clone();
+    let mut nets = Vec::new();
+    for seed in [1, 2] {
+        let (copy, town) = make(&w, &db, &TownGen { seed, ..g.clone() });
+        let models: Vec<String> = copy.objects.models.iter().map(|m| m.path.clone()).collect();
+        let bridges = town.spans.len();
+        assert!(bridges > 0, "seed {seed} has no bridge");
+        let put = put(&mut w, &db, 5, town, &models);
+        history.push("Town", Change::Group(put.changes));
+        let own = w.generators.iter().find(|g| g.id == 5).unwrap().net_roads.clone();
+        assert_eq!((own.len(), w.road_net.edges.len()), (bridges, bridges + 1), "the bridges of the first time are gone");
+        assert!(own.iter().all(|e| w.road_net.edge(*e).is_some_and(|e| e.bridge.as_ref().is_some_and(|b| b.walk > 0.0))) && w.road_net.edge(theirs).is_some());
+        nets.push(w.road_net.clone());
+    }
+    // A copy of the place has bridges of its own, and they move with it.
+    let own = w.generators.iter().find(|g| g.id == 5).unwrap().net_roads.clone();
+    let copies = copy_net_roads(&mut w, &own);
+    assert!(copies.len() == own.len() && copies.iter().all(|c| !own.contains(c)));
+    let ends = |w: &World, ids: &[u64]| ids.iter().filter_map(|e| w.road_net.edge(*e)).flat_map(|e| [e.a, e.b]).filter_map(|n| Some(w.road_net.node(n)?.pos)).collect::<Vec<_>>();
+    assert_eq!(ends(&w, &own), ends(&w, &copies));
+    copies.iter().for_each(|e| w.road_net.remove_edge(*e));
+    history.undo(&mut w);
+    assert_eq!(w.road_net.edges, nets[0].edges);
+    history.undo(&mut w);
+    assert_eq!(w.road_net.edges, start.edges);
+    assert!(w.generators.iter().all(|g| g.net_roads.is_empty()));
+}
+
+/// The map with `town` on it.
+fn with_town(land: &World, db: &ModelDb, g: TownGen, town: Town, models: &[String]) -> World {
+    let mut map = land.clone();
+    map.generators.push(GeneratorInstance { id: 5, name: "Town".into(), kind: GeneratorKind::Town(Box::new(g)), target: GenTarget::Point([512.0, 512.0]), objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new(), net_roads: Vec::new() });
+    put(&mut map, db, 5, town, models);
+    map
+}
+
+/// How far the ground rises over the road of a bridge between two points.
+fn over_deck(map: &World, ends: [Point; 2], deck: f32) -> f32 {
+    bridges::ground_over(&map.height, &bridges::Span { from: ends[0], to: ends[1], water: 0.0 }, 3.0, deck)
+}
+
+#[test]
+fn the_ground_stays_under_generated_bridges() {
+    let (_d, db) = drive();
+    let mut found = 0;
+    for (seed, hills) in [(1, 0.0), (2, 3.0), (3, 3.0), (4, 3.0)] {
+        let mut land = land(hills);
+        dig_river(&mut land, 8.0);
+        let g = generated_bridges(TownGen { seed, ..settings(TownSize::SmallTown) });
+        let (copy, town) = make(&land, &db, &g);
+        let spans: Vec<[Point; 2]> = town.spans.iter().map(|s| [s.from, s.to]).collect();
+        let models: Vec<String> = copy.objects.models.iter().map(|m| m.path.clone()).collect();
+        let map = with_town(&land, &db, g, town, &models);
+        found += spans.len();
+        for ends in spans {
+            let [a, b] = ends.map(|p| map.height.sample(p[0], p[1]));
+            assert!((a - b).abs() < 0.05, "seed {seed}, hills {hills}: the bridge at {ends:?} goes from {a} m to {b} m");
+            let over = over_deck(&map, ends, a.min(b));
+            assert!(over < crate::gen::BRIDGE_LIFT * 0.9, "seed {seed}, hills {hills}: the ground is {over} m over the bridge at {ends:?}");
+        }
+    }
+    assert!(found > 3, "{found} bridges in 4 towns");
+}
+
+/// With the models of the game, when P: is mounted.
+#[test]
+fn bridges_of_the_game_are_part_of_their_street() {
+    if !std::path::Path::new("P:/dz/structures/roads/Bridges/Bridge_Stone_25.p3d").exists() {
+        return;
+    }
+    let (_d, db) = drive();
+    let catalog = crate::gen::vanilla_road_catalog(std::path::Path::new("P:\\"));
+    let mut found = 0;
+    for (seed, hills) in [(1, 0.0), (2, 0.0), (3, 0.0), (1, 3.0), (2, 3.0), (4, 3.0)] {
+        let mut land = land(hills);
+        dig_river(&mut land, 8.0);
+        let mut g = TownGen { seed, ..settings(TownSize::SmallTown) };
+        (g.streets.main_road, g.streets.side_road, g.streets.lane_road) = ("city".into(), "asf3".into(), "mud".into());
+        let mut w = copy_for(&land, 5, &Area { radius: g.radius, ..centre() });
+        let town = build(&mut w, &db, &catalog, &Area { radius: g.radius, ..centre() }, &g, &Job::default()).unwrap();
+        assert!(town.spans.is_empty());
+        let decks: Vec<(&TownRoad, &crate::world::BridgeDeck)> = town.roads.iter().flat_map(|r| r.road.decks.iter().map(move |d| (r, d))).collect();
+        assert_eq!(decks.len(), town.bridges);
+        found += decks.len();
+        for (r, d) in decks {
+            let long = (d.to[0] - d.from[0]).hypot(d.to[1] - d.from[1]);
+            assert!((long / 25.0 - (long / 25.0).round()).abs() < 0.08, "{}: a bridge of {long} m", r.name);
+            assert!(d.free && d.height > 39.0 && from_river(&land, d.from).0 != from_river(&land, d.to).0, "{}: {d:?}", r.name);
+            // The ground is levelled up to the bridge at the height of its deck.
+            for p in [d.from, d.to] {
+                let bed = r.profile.iter().min_by(|a, b| (a[0] - p[0]).hypot(a[1] - p[1]).total_cmp(&(b[0] - p[0]).hypot(b[1] - p[1]))).unwrap();
+                assert!((bed[2] - d.height).abs() < 0.05, "{}: the road is at {} m, the deck at {} m", r.name, bed[2], d.height);
+            }
+            assert!(r.road.objects.iter().any(|o| w.objects.model_path(o).to_ascii_lowercase().contains("bridge")), "{}", r.name);
+        }
+        // The ground, levelled for the streets, stays under the decks.
+        let decks: Vec<([Point; 2], f32, String)> = town.roads.iter().flat_map(|r| r.road.decks.iter().map(|d| ([d.from, d.to], d.height, r.name.clone()))).collect();
+        let models: Vec<String> = w.objects.models.iter().map(|m| m.path.clone()).collect();
+        let map = with_town(&land, &db, g, town, &models);
+        for (ends, height, name) in decks {
+            let over = over_deck(&map, ends, height);
+            assert!(over < crate::gen::BRIDGE_LIFT * 0.9, "seed {seed}, hills {hills}, {name}: the ground is {over} m over the deck of the bridge at {ends:?}");
+        }
+    }
+    assert!(found > 1, "{found} bridges in 6 towns");
 }
