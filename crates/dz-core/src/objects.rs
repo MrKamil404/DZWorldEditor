@@ -23,6 +23,9 @@ pub const FLAG_UNDERGROUND: u32 = 1;
 pub const FLAG_ABSOLUTE: u32 = 2;
 /// Set when a modifier is attached to the object.
 pub const FLAG_LOCKED: u32 = 4;
+/// Set on the signs with the names of places put at the roads by the editor, which it replaces
+/// when it makes them again; those placed by hand do not have it (see `town_signs`).
+pub const FLAG_TOWN_SIGN: u32 = 8;
 /// The object layer is kept in the upper half of `flags`.
 pub const LAYER_SHIFT: u32 = 16;
 

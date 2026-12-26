@@ -90,7 +90,11 @@ pub const KINDS: &[(&str, &str, &[&str])] = &[
     ("tunnel", "Tunnel", &["tube", "portal"]),
     ("track", "Track", &["track", "buffer", "crossing", "deck"]),
     ("underground", "Underground", &["corridor", "portal", "end"]),
+    // The look of the signs with the names of places: numbers and colours, no models.
+    (SIGN, "Place-name sign", &["board"]),
 ];
+/// The kind of kits that hold only the look of signs (`town_signs`).
+pub const SIGN: &str = "sign";
 
 /// The parts of a kit of `kind` (`bridge`, `tunnel` or `track`).
 pub fn roles(kind: &str) -> &'static [&'static str] {
@@ -121,6 +125,8 @@ pub const PENETRATIONS: &[(&str, &str)] = &[("concrete", "Concrete"), ("bricks",
 const FOLDER: &str = "kit";
 /// Start of a kit's file, with its version.
 const MAGIC: &[u8; 8] = b"DZKIT\0\0\x01";
+/// The same of a kit of signs, which editors that only know kits of models leave out.
+const MAGIC_SIGN: &[u8; 8] = b"DZKIT\0\0\x02";
 
 /// The file types a part may be made from, by extension.
 pub const PART_EXTENSIONS: &[&str] = &["fbx", "obj", "gltf", "glb", "p3d"];
@@ -195,6 +201,9 @@ pub struct Manifest {
     /// one, as halves of the road's width to the left and metres over the road.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub outline: Vec<[f32; 2]>,
+    /// Of a kit of signs with the names of places: what they look like.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign: Option<crate::town_signs::SignLook>,
     /// Of a track kit: how far apart the middles of its rails are, m.
     #[serde(skip_serializing_if = "is_zero")]
     pub gauge: f32,
@@ -438,9 +447,19 @@ impl Kit {
         Ok(kit)
     }
 
+    /// A kit of signs with the names of places, with the pictures it has.
+    pub fn of_signs(name: &str, look: crate::town_signs::SignLook, pictures: &crate::town_signs::SignPictures) -> Kit {
+        let look = crate::town_signs::SignLook { textured: !pictures.is_empty(), ..look.sane() };
+        Kit {
+            manifest: Manifest { name: name.trim().to_string(), kind: SIGN.into(), sign: Some(look), ..Default::default() },
+            pictures: pictures.iter().map(|(role, i)| (format!("{FOLDER}\\{role}_co.paa"), i.clone())).collect(),
+            ..Default::default()
+        }
+    }
+
     /// The kit as the bytes of its file.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = MAGIC.to_vec();
+        let mut out = if self.manifest.sign.is_some() { MAGIC_SIGN } else { MAGIC }.to_vec();
         let manifest = serde_json::to_vec(&self.manifest).unwrap_or_default();
         out.extend((manifest.len() as u32).to_le_bytes());
         out.extend(manifest);
@@ -475,7 +494,7 @@ impl Kit {
     /// Only what a kit is, read from the start of its file.
     pub fn manifest(bytes: &[u8]) -> Result<Manifest> {
         let mut r = Reader { bytes, at: 0 };
-        if r.take(8)? != MAGIC {
+        if ![&MAGIC[..], &MAGIC_SIGN[..]].contains(&r.take(8)?) {
             bail!("Not a kit of this version");
         }
         let n = r.u32()? as usize;
@@ -487,7 +506,7 @@ impl Kit {
         let mut f = std::fs::File::open(path)?;
         let mut hdr = [0u8; 12];
         f.read_exact(&mut hdr)?;
-        if &hdr[..8] != MAGIC {
+        if ![&MAGIC[..], &MAGIC_SIGN[..]].contains(&&hdr[..8]) {
             bail!("Not a kit of this version");
         }
         let n = u32::from_le_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]) as usize;
@@ -547,7 +566,10 @@ impl Kit {
             }
         }
         let main = main_part(kit.manifest.kind());
-        if !kit.parts.contains_key(main) {
+        if kit.manifest.kind() == SIGN && kit.manifest.sign.is_none() {
+            bail!("The kit does not say what its signs look like");
+        }
+        if kit.manifest.kind() != SIGN && !kit.parts.contains_key(main) {
             bail!("The kit has no {main}");
         }
         Ok(kit)
@@ -700,6 +722,10 @@ pub fn take_from_library(pictures: &mut crate::pictures::Pictures, dir: &Path, n
 /// `kind` or of `kit`, to show what it looks like: its models, standing around the middle of
 /// the map. A kit says itself whether it is a bridge or a tunnel.
 pub fn sample(tunnel: bool, kind: &str, kit: Option<Arc<Kit>>) -> Vec<Piece> {
+    if let Some((k, look)) = kit.as_ref().and_then(|k| Some((k, k.manifest.sign.clone()?))) {
+        let own = crate::town_signs::OwnLook { look, pictures: crate::town_signs::pictures_in(k), file: Default::default() };
+        return crate::town_signs::sample("", Some(&own), None);
+    }
     if let Some(k) = kit.as_ref().filter(|k| k.manifest.track()) {
         return track_sample(k.clone());
     }

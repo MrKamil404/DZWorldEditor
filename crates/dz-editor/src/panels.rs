@@ -2503,6 +2503,63 @@ fn keypoints_mode(app: &mut App, ui: &mut egui::Ui) {
     };
     section(ui, &list_title, true, |ui| keypoints_list_ui(app, ui));
     section(ui, &icons::with(icons::CROSSHAIR, &t("Selected key point")), true, |ui| keypoint_details_ui(app, ui));
+    section(ui, &icons::with(icons::SIGNPOST, &t("Place-name signs")), true, |ui| town_signs_ui(app, ui));
+}
+
+/// The signs with the names of places at the roads into them.
+fn town_signs_ui(app: &mut App, ui: &mut egui::Ui) {
+    about(ui, &t("Puts signs with the names of cities and villages at the roads into them, as on Chernarus and Livonia, and signs with the name struck through for those who leave. The text of the key point is what they say."));
+    let mut s = app.settings.town_signs.clone();
+    s.style = crate::sign_ui::style_now(app);
+    row(ui, &t("Look"), |ui| {
+        egui::ComboBox::from_id_salt("town sign style").width(ui.available_width()).selected_text(crate::sign_ui::style_name(app, &s.style)).show_ui(ui, |ui| {
+            for (id, name) in dz_core::town_signs::styles() { ui.selectable_value(&mut s.style, id.to_string(), t(name)); }
+            let own: Vec<String> = crate::kits_ui::kinds(app, "sign").into_iter().filter(|k| dz_core::road_net::kit::name_in(k).is_some()).collect();
+            if !own.is_empty() { ui.separator(); }
+            for k in own { let name = crate::kits_ui::kind_name(app, &k); ui.selectable_value(&mut s.style, k, name); }
+        }).response.on_hover_text(t("By the letters: names in Latin letters get the signs of Livonia, names in Cyrillic those of Chernarus."));
+    });
+    row(ui, &t("Own style"), |ui| {
+        let own = dz_core::road_net::kit::name_in(&s.style).map(str::to_string);
+        if own.is_some() && ui.button(t("Edit")).clicked() { crate::sign_ui::open_window(app, own.as_deref(), ""); }
+        if ui.button(t("New...")).on_hover_text(t("Makes a style of your own, starting from the chosen one. It is kept in the library as a kit and can be shared.")).clicked() { crate::sign_ui::open_window(app, None, &s.style); }
+    });
+    theme::check_row(ui, &mut s.cities, t("Cities")).on_hover_text("NameCityCapital, NameCity");
+    theme::check_row(ui, &mut s.villages, t("Villages")).on_hover_text("NameVillage");
+    theme::check_row(ui, &mut s.local, t("Local places")).on_hover_text("NameLocal");
+    theme::check_row(ui, &mut s.leaving, t("Signs for those who leave"));
+    theme::check_row(ui, &mut s.dirt_roads, t("On dirt roads too")).on_hover_text(t("Off, dirt and gravel roads get signs only where no paved road leads out of the place."));
+    if s != app.settings.town_signs {
+        app.settings.town_signs = s.clone();
+        app.settings.save();
+    }
+    ui.add_space(4.0);
+    let any = app.doc.as_ref().is_some_and(|d| d.world.keypoints.iter().any(|k| s.takes(k)));
+    let w = ui.available_width();
+    if ui.add_enabled(any, egui::Button::new(icons::with(icons::SIGNPOST, &t("Generate signs"))).min_size(vec2(w, 24.0)))
+        .on_hover_text(t("Signs generated before are replaced. Those placed by hand stay, and a road that has them gets no more."))
+        .on_disabled_hover_text(t("There are no key points of the chosen kinds."))
+        .clicked()
+    {
+        app.make_town_signs(None);
+    }
+    if ui.add_enabled(any, egui::Button::new(icons::with(icons::CUBE, &t("Make the models only"))).min_size(vec2(w, 24.0)))
+        .on_hover_text(t("Makes the signs without placing them and shows them in the Content Browser, to place them by hand."))
+        .on_disabled_hover_text(t("There are no key points of the chosen kinds."))
+        .clicked()
+    {
+        app.make_sign_models(None);
+    }
+    if ui.add(egui::Button::new(icons::with(icons::TRASH, &t("Remove generated signs"))).min_size(vec2(w, 24.0))).clicked() {
+        app.remove_town_signs(None);
+    }
+    let unused = app.doc.as_ref().map_or(0, |d| dz_core::town_signs::unused(&d.world));
+    if unused > 0 && ui.add(egui::Button::new(icons::with(icons::BROOM, &t("Delete unused sign models"))).min_size(vec2(w, 24.0)))
+        .on_hover_text(t("Deletes the models made without placing them that nothing on the map uses."))
+        .clicked()
+    {
+        app.drop_sign_models();
+    }
 }
 
 /// Filterable list of map key points styled with native `theme::list_row` widgets.
@@ -2550,6 +2607,7 @@ fn keypoint_details_ui(app: &mut App, ui: &mut egui::Ui) {
     };
     let mut jump: Option<(f32, f32)> = None;
     let mut delete = false;
+    let mut signs = false; let mut models = false;
     {
         let doc = app.doc.as_mut().unwrap();
         let mut k = doc.world.keypoints[i].clone();
@@ -2593,6 +2651,15 @@ fn keypoint_details_ui(app: &mut App, ui: &mut egui::Ui) {
                 delete = true;
             }
         });
+        if dz_core::keypoints::is_town(&k.kind) || dz_core::keypoints::tb_kind(&k.kind) == "NameLocal" {
+            let w = ui.available_width();
+            signs = ui.add(egui::Button::new(icons::with(icons::SIGNPOST, &t("Signs of this place"))).min_size(vec2(w, 24.0)))
+                .on_hover_text(t("Puts the signs with its name at the roads into this place. Those it had are replaced."))
+                .clicked();
+            models = ui.add(egui::Button::new(icons::with(icons::CUBE, &t("Models of its signs only"))).min_size(vec2(w, 24.0)))
+                .on_hover_text(t("Makes the signs without placing them and shows them in the Content Browser, to place them by hand."))
+                .clicked();
+        }
         let edited = k != doc.world.keypoints[i];
         if edited {
             let before = doc.world.keypoints.clone();
@@ -2612,6 +2679,12 @@ fn keypoint_details_ui(app: &mut App, ui: &mut egui::Ui) {
         app.camera.pos = [x, ground + 80.0, z - 120.0];
         app.camera.look_at([x, ground, z]);
         app.top_center = [x, z];
+    }
+    if signs {
+        app.make_town_signs(Some(i));
+    }
+    if models {
+        app.make_sign_models(Some(i));
     }
     if delete {
         app.delete_keypoint(i);
@@ -5258,6 +5331,7 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
         }
         Dialog::RoadCatalog => crate::library_ui::road_catalog_window(app, ctx, &mut open),
         Dialog::BridgeKit => crate::kits_ui::window(app, ctx, &mut open),
+        Dialog::SignKit => crate::sign_ui::window(app, ctx, &mut open),
         Dialog::Settings => settings_window(app, ctx, &mut open),
         Dialog::Delete(plan) => {
             if crate::deleting::window(app, ctx, plan, &mut open) { close = true; }

@@ -1139,7 +1139,7 @@ impl Prefab {
                 roll: o.roll,
                 scale: o.scale,
                 // Its layer is chosen where it is placed.
-                flags: o.flags & ((1 << crate::objects::LAYER_SHIFT) - 1),
+                flags: o.flags & ((1 << crate::objects::LAYER_SHIFT) - 1) & !crate::objects::FLAG_TOWN_SIGN,
             }
         }).collect();
         Prefab { id, name, folder: String::new(), place: None, front: Default::default(), items }

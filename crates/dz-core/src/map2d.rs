@@ -524,7 +524,7 @@ fn fill_quad(img: &mut RgbImage, pts: [(f32, f32); 4], col: [u8; 3], alpha: f32)
 }
 
 /// Folds common Central/Eastern European diacritics to crisp ASCII equivalents for the 5×7 font.
-fn ascii_fold(ch: char) -> u8 {
+pub(crate) fn ascii_fold(ch: char) -> u8 {
     match ch {
         'a'..='z' => ch as u8 - 32,
         ' '..='_' => ch as u8,

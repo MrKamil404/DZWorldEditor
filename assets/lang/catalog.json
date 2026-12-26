@@ -2647,6 +2647,41 @@
   "pl": "Licencja i warunki dla zmienionych wersji",
   "ru": "Лицензия и условия для изменённых версий"
  },
+ "A name to see the style with. It is not kept.": {
+  "de": "Ein Name nur für die Vorschau. Er wird nicht gespeichert.",
+  "pl": "Nazwa tylko do podglądu stylu. Nie jest zapisywana.",
+  "ru": "Название только для просмотра стиля. Оно не сохраняется."
+ },
+ "Above the sign for those who come in, below the one for those who leave.": {
+  "de": "Oben das Schild für die Einfahrt, unten das für die Ausfahrt.",
+  "pl": "Na górze znak dla wjeżdżających, na dole dla wyjeżdżających.",
+  "ru": "Сверху знак для въезжающих, снизу для выезжающих."
+ },
+ "All in capitals": {
+  "de": "Nur Großbuchstaben",
+  "pl": "Same wielkie litery",
+  "ru": "Только заглавные"
+ },
+ "Bar across the name": {
+  "de": "Strich durch den Namen",
+  "pl": "Przekreślenie nazwy",
+  "ru": "Перечёркивание названия"
+ },
+ "Board": {
+  "de": "Tafel",
+  "pl": "Tablica",
+  "ru": "Щит"
+ },
+ "Border": {
+  "de": "Rand",
+  "pl": "Obwódka",
+  "ru": "Кайма"
+ },
+ "Border from the edge": {
+  "de": "Abstand des Rands zur Kante",
+  "pl": "Obwódka od krawędzi",
+  "ru": "Отступ каймы от края"
+ },
  "Built world (WRP)": {
   "de": "Erstellte Welt (WRP)",
   "pl": "Zbudowany świat (WRP)",
@@ -2656,6 +2691,11 @@
   "de": "Eingebaut",
   "pl": "Wbudowane",
   "ru": "Встроенные"
+ },
+ "Built-in style of place-name signs": {
+  "de": "Mitgelieferter Stil der Ortsschilder",
+  "pl": "Wbudowany styl znaków miejscowości",
+  "ru": "Встроенный стиль знаков населённых пунктов"
  },
  "Built-up land": {
   "de": "Bebautes Land",
@@ -2691,6 +2731,16 @@
   "de": "Nach Straßenbreite",
   "pl": "Według szerokości drogi",
   "ru": "По ширине дороги"
+ },
+ "By the letters of the names": {
+  "de": "Nach den Buchstaben der Namen",
+  "pl": "Według liter w nazwach",
+  "ru": "По буквам в названиях"
+ },
+ "By the letters: names in Latin letters get the signs of Livonia, names in Cyrillic those of Chernarus.": {
+  "de": "Nach den Buchstaben: Namen in lateinischer Schrift bekommen die Schilder von Livonia, Namen in kyrillischer die von Chernarus.",
+  "pl": "Według liter: nazwy pisane alfabetem łacińskim dostają znaki z Livonii, a cyrylicą z Chernarusa.",
+  "ru": "По буквам: названия латиницей получают знаки Ливонии, кириллицей — знаки Чернаруси."
  },
  "Camera": {
   "de": "Kamera",
@@ -2937,6 +2987,11 @@
   "pl": "Wybierz part i kliknij na mapie (albo naciśnij jego klawisz), aby go położyć.",
   "ru": "Выберите часть и щёлкните по карте (или нажмите её клавишу), чтобы уложить её."
  },
+ "Choose a style...": {
+  "de": "Stil wählen...",
+  "pl": "Wybierz styl...",
+  "ru": "Выберите стиль..."
+ },
  "Choose a surface below": {
   "de": "Unten eine Oberfläche wählen",
   "pl": "Wybierz powierzchnię poniżej",
@@ -3032,6 +3087,11 @@
   "pl": "Wybierz...",
   "ru": "Выбрать..."
  },
+ "Chooses this style in the Key points tool, where the signs are made.": {
+  "de": "Wählt diesen Stil im Keypoint-Werkzeug, in dem die Schilder erstellt werden.",
+  "pl": "Wybiera ten styl w narzędziu Keypointy, gdzie tworzy się znaki.",
+  "ru": "Выбирает этот стиль в инструменте ключевых точек, где создаются знаки."
+ },
  "Chosen surface": {
   "de": "Gewählte Oberfläche",
   "pl": "Wybrana powierzchnia",
@@ -3041,6 +3101,11 @@
   "de": "Kreis",
   "pl": "Koło",
   "ru": "Круг"
+ },
+ "Cities": {
+  "de": "Städte",
+  "pl": "Miasta",
+  "ru": "Города"
  },
  "Class name": {
   "de": "Klassenname",
@@ -3822,6 +3887,11 @@
   "pl": "Cyjan",
   "ru": "Голубой"
  },
+ "Czechia": {
+  "de": "Tschechien",
+  "pl": "Czechy",
+  "ru": "Чехия"
+ },
  "Czechia only. Sharp; CC BY 4.0: may be published, if ČÚZK is named.": {
   "de": "Nur Tschechien. Scharf; CC BY 4.0: darf veröffentlicht werden, wenn ČÚZK genannt wird.",
   "pl": "Tylko Czechy. Ostre; CC BY 4.0: można publikować, podając ČÚZK.",
@@ -4077,10 +4147,20 @@
   "pl": "Usuń typy",
   "ru": "Удалить типы"
  },
+ "Delete unused sign models": {
+  "de": "Unbenutzte Schildmodelle löschen",
+  "pl": "Usuń nieużywane modele znaków",
+  "ru": "Удалить неиспользуемые модели знаков"
+ },
  "Delete with it:": {
   "de": "Mit löschen:",
   "pl": "Usuń razem z nim:",
   "ru": "Удалить вместе с этим:"
+ },
+ "Deletes the models made without placing them that nothing on the map uses.": {
+  "de": "Löscht die ohne Setzen erstellten Modelle, die nichts auf der Karte benutzt.",
+  "pl": "Usuwa modele utworzone bez stawiania, których nic na mapie nie używa.",
+  "ru": "Удаляет модели, созданные без размещения, которые на карте не используются."
  },
  "Dense forest": {
   "de": "Dichter Wald",
@@ -5492,6 +5572,11 @@
   "pl": "Klatki na sekundę",
   "ru": "Кадров в секунду"
  },
+ "France": {
+  "de": "Frankreich",
+  "pl": "Francja",
+  "ru": "Франция"
+ },
  "Free ones up to m from the walls": {
   "de": "Freistehende bis m von den Wänden",
   "pl": "Wolnostojące do m od ścian",
@@ -5561,6 +5646,11 @@
   "de": "Aus den ausgewählten Objekten ({0})",
   "pl": "Z zaznaczonych obiektów ({0})",
   "ru": "Из выбранных объектов ({0})"
+ },
+ "Front for those who leave": {
+  "de": "Vorderseite für die Ausfahrt",
+  "pl": "Przód dla wyjeżdżających",
+  "ru": "Лицевая сторона для выезжающих"
  },
  "Full": {
   "de": "Voll",
@@ -5677,6 +5767,11 @@
   "pl": "Generuj osadę",
   "ru": "Сгенерировать поселение"
  },
+ "Generate signs": {
+  "de": "Schilder generieren",
+  "pl": "Generuj znaki",
+  "ru": "Создать знаки"
+ },
  "Generate terrain": {
   "de": "Gelände erzeugen",
   "pl": "Generuj teren",
@@ -5707,6 +5802,11 @@
   "pl": "Generatory ({0})",
   "ru": "Генераторы ({0})"
  },
+ "Germany": {
+  "de": "Deutschland",
+  "pl": "Niemcy",
+  "ru": "Германия"
+ },
  "Give it a height over the spawn": {
   "de": "Eine Höhe über dem Spawn geben",
   "pl": "Nadaj wysokość nad spawnem",
@@ -5721,6 +5821,11 @@
   "de": "Ausgewählte Objekte übergeben",
   "pl": "Oddaj zaznaczone obiekty",
   "ru": "Передать выбранные объекты"
+ },
+ "Give the style a name first.": {
+  "de": "Gib dem Stil zuerst einen Namen.",
+  "pl": "Najpierw nadaj stylowi nazwę.",
+  "ru": "Сначала дайте стилю название."
  },
  "Gizmo and turn centre": {
   "de": "Gizmo und Drehzentrum",
@@ -5957,6 +6062,11 @@
   "pl": "Wysokość drobnych nierówności na całym terenie.",
   "ru": "Высота мелких неровностей по всему рельефу."
  },
+ "Height of the capitals as a share of the height of the board.": {
+  "de": "Höhe der Großbuchstaben als Anteil der Tafelhöhe.",
+  "pl": "Wysokość wielkich liter jako część wysokości tablicy.",
+  "ru": "Высота заглавных букв как доля высоты щита."
+ },
  "Height of the driving surface above sea level. The road on both banks rises or falls to it.": {
   "de": "Höhe der Fahrbahn über dem Meeresspiegel. Die Straße an beiden Ufern steigt oder fällt zu ihr.",
   "pl": "Wysokość jezdni nad poziomem morza. Droga na obu brzegach wznosi się lub opada do niej.",
@@ -5966,6 +6076,11 @@
   "de": "Höhenversatz",
   "pl": "Przesunięcie wysokości",
   "ru": "Смещение по высоте"
+ },
+ "Height over the ground": {
+  "de": "Höhe über dem Boden",
+  "pl": "Wysokość nad ziemią",
+  "ru": "Высота над землёй"
  },
  "Height range": {
   "de": "Höhenbereich",
@@ -6727,15 +6842,215 @@
   "pl": "Obiekt na końcu",
   "ru": "Последний объект"
  },
+ "Letters": {
+  "de": "Buchstaben",
+  "pl": "Litery",
+  "ru": "Буквы"
+ },
  "Levelled under {0} of {1} objects": {
   "de": "Eingeebnet unter {0} von {1} Objekten",
   "pl": "Wyrównany pod {0} z {1} obiektów",
   "ru": "Выровнено под {0} из {1} объектов"
  },
+ "Local places": {
+  "de": "Kleine Orte",
+  "pl": "Małe miejsca",
+  "ru": "Местные названия"
+ },
+ "Longer for long names": {
+  "de": "Länger bei langen Namen",
+  "pl": "Dłuższa dla długich nazw",
+  "ru": "Длиннее для длинных названий"
+ },
+ "Make a style from it...": {
+  "de": "Daraus einen Stil erstellen...",
+  "pl": "Utwórz styl na jego podstawie...",
+  "ru": "Создать стиль на его основе..."
+ },
+ "Make the models only": {
+  "de": "Nur die Modelle erstellen",
+  "pl": "Utwórz tylko modele",
+  "ru": "Создать только модели"
+ },
+ "Makes a style of your own, starting from the chosen one. It is kept in the library as a kit and can be shared.": {
+  "de": "Erstellt einen eigenen Stil auf Grundlage des gewählten. Er liegt als Kit in der Bibliothek und kann geteilt werden.",
+  "pl": "Tworzy własny styl na podstawie wybranego. Trafia do biblioteki jako kit i można go udostępnić innym.",
+  "ru": "Создаёт свой стиль на основе выбранного. Он хранится в библиотеке как набор, и им можно поделиться."
+ },
+ "Makes the signs without placing them and shows them in the Content Browser, to place them by hand.": {
+  "de": "Erstellt die Schilder, ohne sie zu setzen, und zeigt sie im Content Browser, um sie von Hand zu setzen.",
+  "pl": "Tworzy znaki bez stawiania ich na mapie i pokazuje je w Content Browserze, żeby postawić je ręcznie.",
+  "ru": "Создаёт знаки, не ставя их на карту, и показывает их в Content Browser, чтобы поставить вручную."
+ },
+ "Models of its signs only": {
+  "de": "Nur die Modelle seiner Schilder",
+  "pl": "Tylko modele jej znaków",
+  "ru": "Только модели его знаков"
+ },
+ "Models of {0} signs were made. Drag them from the Content Browser onto the map.": {
+  "de": "Modelle von {0} Schildern wurden erstellt. Ziehe sie aus dem Content Browser auf die Karte.",
+  "pl": "Utworzono modele znaków: {0}. Przeciągnij je z Content Browsera na mapę.",
+  "ru": "Созданы модели знаков: {0}. Перетащите их из Content Browser на карту."
+ },
+ "My signs": {
+  "de": "Meine Schilder",
+  "pl": "Moje znaki",
+  "ru": "Мои знаки"
+ },
+ "New sign style...": {
+  "de": "Neuer Schildstil...",
+  "pl": "Nowy styl znaków...",
+  "ru": "Новый стиль знаков..."
+ },
+ "New...": {
+  "de": "Neu...",
+  "pl": "Nowy...",
+  "ru": "Новый..."
+ },
+ "No road leads out of: {0}": {
+  "de": "Keine Straße führt hinaus aus: {0}",
+  "pl": "Żadna droga nie wychodzi z: {0}",
+  "ru": "Нет дорог, ведущих из: {0}"
+ },
+ "No signs were made: there are no key points of the chosen kinds, or their roads have signs of the map already.": {
+  "de": "Es wurden keine Schilder erstellt: Es gibt keine Keypoints der gewählten Arten, oder an ihren Straßen stehen schon Schilder der Karte.",
+  "pl": "Nie powstały żadne znaki: nie ma keypointów wybranych typów albo ich drogi mają już znaki z mapy.",
+  "ru": "Знаки не созданы: нет ключевых точек выбранных типов или на их дорогах уже стоят знаки карты."
+ },
+ "Normal map of the front": {
+  "de": "Normalmap der Vorderseite",
+  "pl": "Mapa normalnych przodu",
+  "ru": "Карта нормалей лицевой стороны"
+ },
+ "Off, dirt and gravel roads get signs only where no paved road leads out of the place.": {
+  "de": "Wenn aus, bekommen Feld- und Schotterwege nur dort Schilder, wo keine befestigte Straße aus dem Ort führt.",
+  "pl": "Gdy wyłączone, drogi gruntowe i żwirowe dostają znaki tylko tam, gdzie z miejscowości nie wychodzi żadna droga utwardzona.",
+  "ru": "Если выключено, грунтовые и гравийные дороги получают знаки только там, где из места не ведёт ни одна дорога с покрытием."
+ },
+ "Off, long names are written in narrower letters.": {
+  "de": "Wenn aus, werden lange Namen mit schmaleren Buchstaben geschrieben.",
+  "pl": "Gdy wyłączone, długie nazwy są pisane węższymi literami.",
+  "ru": "Если выключено, длинные названия пишутся более узкими буквами."
+ },
+ "On dirt roads too": {
+  "de": "Auch an Feldwegen",
+  "pl": "Także na drogach gruntowych",
+  "ru": "Также на грунтовых дорогах"
+ },
+ "Own style": {
+  "de": "Eigener Stil",
+  "pl": "Własny styl",
+  "ru": "Свой стиль"
+ },
+ "Place-name sign": {
+  "de": "Ortsschild",
+  "pl": "Znak miejscowości",
+  "ru": "Знак населённого пункта"
+ },
+ "Place-name signs": {
+  "de": "Ortsschilder",
+  "pl": "Znaki miejscowości",
+  "ru": "Знаки населённых пунктов"
+ },
+ "Place-name signs will look like this: {0}": {
+  "de": "Aussehen der Ortsschilder: {0}",
+  "pl": "Wygląd znaków miejscowości: {0}",
+  "ru": "Вид знаков населённых пунктов: {0}"
+ },
+ "Poland, green": {
+  "de": "Polen, grün",
+  "pl": "Polska, zielone",
+  "ru": "Польша, зелёные"
+ },
+ "Poland, white (until 2005)": {
+  "de": "Polen, weiß (bis 2005)",
+  "pl": "Polska, białe (do 2005)",
+  "ru": "Польша, белые (до 2005)"
+ },
+ "Posts": {
+  "de": "Pfosten",
+  "pl": "Słupki",
+  "ru": "Стойки"
+ },
+ "Puts signs with the names of cities and villages at the roads into them, as on Chernarus and Livonia, and signs with the name struck through for those who leave. The text of the key point is what they say.": {
+  "de": "Stellt an den Zufahrtsstraßen Schilder mit den Namen der Städte und Dörfer auf, wie auf Chernarus und Livonia, und Schilder mit durchgestrichenem Namen für die Ausfahrt. Auf ihnen steht der Text des Keypoints.",
+  "pl": "Stawia przy drogach wjazdowych znaki z nazwami miast i wsi, tak jak na Chernarusie i Livonii, oraz znaki z przekreśloną nazwą dla wyjeżdżających. Na znaku jest tekst z keypointu.",
+  "ru": "Ставит у въездных дорог знаки с названиями городов и деревень, как на Чернаруси и Ливонии, и знаки с перечёркнутым названием для выезжающих. На знаке пишется текст ключевой точки."
+ },
+ "Puts the signs with its name at the roads into this place. Those it had are replaced.": {
+  "de": "Stellt die Schilder mit seinem Namen an den Straßen in diesen Ort auf. Vorhandene werden ersetzt.",
+  "pl": "Stawia znaki z jej nazwą przy drogach do tej miejscowości. Dotychczasowe zostaną zastąpione.",
+  "ru": "Ставит знаки с его названием у дорог в это место. Прежние будут заменены."
+ },
+ "Remove generated signs": {
+  "de": "Generierte Schilder entfernen",
+  "pl": "Usuń wygenerowane znaki",
+  "ru": "Удалить созданные знаки"
+ },
  "Remove modifiers from selection": {
   "de": "Modifikatoren der Auswahl entfernen",
   "pl": "Usuń modyfikatory zaznaczenia",
   "ru": "Удалить модификаторы выделения"
+ },
+ "Remove place-name signs": {
+  "de": "Ortsschilder entfernen",
+  "pl": "Usunięcie znaków miejscowości",
+  "ru": "Удалить знаки населённых пунктов"
+ },
+ "Remove the picture": {
+  "de": "Bild entfernen",
+  "pl": "Usuń obrazek",
+  "ru": "Убрать картинку"
+ },
+ "Round corners": {
+  "de": "Runde Ecken",
+  "pl": "Zaokrąglenie rogów",
+  "ru": "Скругление углов"
+ },
+ "Russia, blue": {
+  "de": "Russland, blau",
+  "pl": "Rosja, niebieskie",
+  "ru": "Россия, синие"
+ },
+ "Russia, white": {
+  "de": "Russland, weiß",
+  "pl": "Rosja, białe",
+  "ru": "Россия, белые"
+ },
+ "Shown with": {
+  "de": "Vorschau mit",
+  "pl": "Podgląd z nazwą",
+  "ru": "Показать с названием"
+ },
+ "Signs for those who leave": {
+  "de": "Schilder für die Ausfahrt",
+  "pl": "Znaki dla wyjeżdżających",
+  "ru": "Знаки для выезжающих"
+ },
+ "Signs generated before are replaced. Those placed by hand stay, and a road that has them gets no more.": {
+  "de": "Zuvor generierte Schilder werden ersetzt. Von Hand gesetzte bleiben, und ihre Straße bekommt keine weiteren.",
+  "pl": "Znaki wygenerowane wcześniej zostaną zastąpione. Postawione ręcznie zostają, a droga, przy której stoją, nie dostanie kolejnych.",
+  "ru": "Созданные ранее знаки будут заменены. Поставленные вручную останутся, и их дорога не получит новых."
+ },
+ "Signs of this place": {
+  "de": "Schilder dieses Ortes",
+  "pl": "Znaki tej miejscowości",
+  "ru": "Знаки этого места"
+ },
+ "Square posts": {
+  "de": "Eckige Pfosten",
+  "pl": "Kwadratowe słupki",
+  "ru": "Квадратные стойки"
+ },
+ "Start from": {
+  "de": "Ausgehen von",
+  "pl": "Zacznij od",
+  "ru": "Начать с"
+ },
+ "Style of place-name signs": {
+  "de": "Stil der Ortsschilder",
+  "pl": "Styl znaków miejscowości",
+  "ru": "Стиль знаков населённых пунктов"
  },
  "The ground under the selected objects goes back to how it was.": {
   "de": "Der Boden unter den ausgewählten Objekten wird wieder, wie er war.",
@@ -7922,6 +8237,11 @@
   "pl": "Generator Śnieg na budynkach nie kładzie śniegu na tych modelach. Nadal osłaniają przed śniegiem to, co jest pod nimi.",
   "ru": "Генератор «Снег на зданиях» не кладёт снег на эти модели. Они по-прежнему укрывают от снега то, что под ними."
  },
+ "The key points changed while the signs were made. Generate them again.": {
+  "de": "Die Keypoints haben sich geändert, während die Schilder erstellt wurden. Bitte erneut generieren.",
+  "pl": "Keypointy zmieniły się w trakcie tworzenia znaków. Wygeneruj je jeszcze raz.",
+  "ru": "Ключевые точки изменились, пока создавались знаки. Сгенерируйте их ещё раз."
+ },
  "The map has changed since its last build.": {
   "de": "Die Karte hat sich seit dem letzten Build geändert.",
   "pl": "Mapa zmieniła się od ostatniego buildu.",
@@ -7946,6 +8266,11 @@
   "de": "Die Mod {0} enthält den Schnee, die Geländelöcher und die gepackten Ordner des Projekts. Server und Spieler laden sie neben der Karte des Spiels.",
   "pl": "Mod {0} zawiera śnieg, dziury w terenie i spakowane foldery projektu. Serwer i gracze wczytują go obok mapy gry.",
   "ru": "Мод {0} содержит снег, отверстия в рельефе и упакованные папки проекта. Сервер и игроки загружают его вместе с картой игры."
+ },
+ "The name is written over the picture of the front. Without pictures the sign is painted in the colours above.": {
+  "de": "Der Name wird auf das Bild der Vorderseite geschrieben. Ohne Bilder wird das Schild in den Farben oben gemalt.",
+  "pl": "Nazwa jest pisana na obrazku przodu. Bez obrazków znak jest malowany kolorami powyżej.",
+  "ru": "Название пишется поверх картинки лицевой стороны. Без картинок знак раскрашивается цветами выше."
  },
  "The number on the right is the ground under the cursor.": {
   "de": "Die Zahl rechts gilt für den Boden unter dem Mauszeiger.",
@@ -7977,10 +8302,35 @@
   "pl": "Serwer stawia obiekty przez Object Spawner gry, z pliku {0} wpisanego do cfggameplay.json. Tym sposobem nie da się ukryć obiektów gry.",
   "ru": "Сервер ставит объекты через Object Spawner игры из файла {0}, указанного в cfggameplay.json. Так скрыть объекты игры нельзя."
  },
+ "The style was saved to the library.": {
+  "de": "Der Stil wurde in der Bibliothek gespeichert.",
+  "pl": "Styl zapisano w bibliotece.",
+  "ru": "Стиль сохранён в библиотеке."
+ },
  "The surface above goes under the trees without a floor of their own.": {
   "de": "Die Oberfläche oben kommt unter die Bäume ohne eigenen Boden.",
   "pl": "Powierzchnia powyżej trafia pod drzewa bez własnego podłoża.",
   "ru": "Поверхность выше кладётся под деревья без своей подстилки."
+ },
+ "The unused sign models were deleted": {
+  "de": "Die unbenutzten Schildmodelle wurden gelöscht",
+  "pl": "Usunięto nieużywane modele znaków",
+  "ru": "Неиспользуемые модели знаков удалены"
+ },
+ "There are no generated signs to remove": {
+  "de": "Es gibt keine generierten Schilder zum Entfernen",
+  "pl": "Nie ma wygenerowanych znaków do usunięcia",
+  "ru": "Нет созданных знаков для удаления"
+ },
+ "There are no key points of the chosen kinds.": {
+  "de": "Es gibt keine Keypoints der gewählten Arten.",
+  "pl": "Nie ma keypointów wybranych typów.",
+  "ru": "Нет ключевых точек выбранных типов."
+ },
+ "Thickness of the posts": {
+  "de": "Dicke der Pfosten",
+  "pl": "Grubość słupków",
+  "ru": "Толщина стоек"
  },
  "This generator only changes the ground or its surfaces, which a map of the game keeps as the game has them.": {
   "de": "Dieser Generator ändert nur das Gelände oder seine Oberflächen, und eine Karte des Spiels behält sie so, wie das Spiel sie hat.",
@@ -8026,6 +8376,41 @@
   "de": "Ausschalten, damit der Generator Schnee auf Gebäuden keinen Schnee auf die Objekte dieser Ebene legt. Was unter ihnen ist, halten sie trotzdem schneefrei.",
   "pl": "Wyłącz, aby generator Śnieg na budynkach nie kładł śniegu na obiektach tej warstwy. Nadal osłaniają przed śniegiem to, co jest pod nimi.",
   "ru": "Выключите, чтобы генератор «Снег на зданиях» не клал снег на объекты этого слоя. Они по-прежнему укрывают от снега то, что под ними."
+ },
+ "Two posts": {
+  "de": "Zwei Pfosten",
+  "pl": "Dwa słupki",
+  "ru": "Две стойки"
+ },
+ "Use for the signs of the map": {
+  "de": "Für die Schilder der Karte verwenden",
+  "pl": "Użyj do znaków mapy",
+  "ru": "Использовать для знаков карты"
+ },
+ "Wear": {
+  "de": "Abnutzung",
+  "pl": "Zużycie",
+  "ru": "Износ"
+ },
+ "Width of the border": {
+  "de": "Breite des Rands",
+  "pl": "Grubość obwódki",
+  "ru": "Толщина каймы"
+ },
+ "Your own style of place-name signs": {
+  "de": "Eigener Stil der Ortsschilder",
+  "pl": "Własny styl znaków miejscowości",
+  "ru": "Свой стиль знаков населённых пунктов"
+ },
+ "{0} signs placed at {1} places": {
+  "de": "{0} Schilder an {1} Orten aufgestellt",
+  "pl": "Postawiono znaki: {0}, miejscowości: {1}",
+  "ru": "Поставлено знаков: {0}, населённых пунктов: {1}"
+ },
+ "{0} signs removed": {
+  "de": "{0} Schilder entfernt",
+  "pl": "Usunięto znaki: {0}",
+  "ru": "Удалено знаков: {0}"
  },
  "{0} waits for its turn": {
   "de": "{0} wartet, bis es an der Reihe ist",

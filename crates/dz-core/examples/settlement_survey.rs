@@ -9,7 +9,9 @@
 //! how far apart they lie, how long a row is and which wrecks stand between them), `blocks`
 //! (terraced houses that touch: how many stand in one row and on how many sides of a block),
 //! `sides` (which side of a fence looks to the road, and which of a goal to the other goal),
-//! `wires` (where wires end at the poles of a map, in the axes of the pole).
+//! `wires` (where wires end at the poles of a map, in the axes of the pole), `town_signs`
+//! (where the signs with the names of places stand: how far from the road, on which side for
+//! the driver who comes in, which way they face and how far from the first houses).
 use dayz_road_tool::roads::{self, PlacedPart};
 use dz_core::model_info::ModelDb;
 use dz_core::*;
@@ -648,6 +650,52 @@ fn beside(maps: &[Map], db: &ModelDb) {
     }
 }
 
+/// The signs with the names of places at their roads. The way out of a place is told from its
+/// homes: the end of the road with fewer of them round it lies outside.
+fn town_signs(maps: &[Map]) {
+    for m in maps {
+        println!("== {}", m.name);
+        let homes: Vec<[f32; 2]> = m.things.iter().filter(|t| is_home(&m.models[t.model])).map(|t| [t.x, t.z]).collect();
+        let round = |p: [f32; 2], r: f32| homes.iter().filter(|h| (h[0] - p[0]).hypot(h[1] - p[1]) < r).count();
+        let signs: Vec<(&Thing, String)> = m.things.iter().filter(|t| m.models[t.model].contains("\\signs\\settlements\\")).map(|t| (t, m.models[t.model].rsplit('\\').next().unwrap_or("").replace(".p3d", ""))).collect();
+        let mut per: BTreeMap<String, [usize; 2]> = BTreeMap::new();
+        let mut roads: BTreeMap<(String, bool), usize> = BTreeMap::new();
+        let mut sum: BTreeMap<&str, Vec<f32>> = BTreeMap::new();
+        println!("{:<32} {:>8} {:>8} {:>6} {:<12} right-of-leaving faces-out first-home pair(along,across)", "sign", "x", "z", "road", "family");
+        for (t, name) in &signs {
+            let end = name.ends_with("_end");
+            let place = name.trim_end_matches("_end").trim_end().trim_end_matches("_start").to_string();
+            per.entry(place.clone()).or_default()[end as usize] += 1;
+            let Some((d, q, fam)) = m.road_near([t.x, t.z], 1) else { println!("{name:<32} {:>8.0} {:>8.0} no road", t.x, t.z); continue };
+            // The road runs across the way from the sign to it.
+            let away = [(t.x - q[0]) / d.max(0.01), (t.z - q[1]) / d.max(0.01)];
+            let mut u = [-away[1], away[0]];
+            if round([t.x + u[0] * 120.0, t.z + u[1] * 120.0], 150.0) > round([t.x - u[0] * 120.0, t.z - u[1] * 120.0], 150.0) { u = [-u[0], -u[1]]; }
+            let right = away[0] * u[1] - away[1] * u[0] > 0.0;
+            // Which way local -Z looks, against the way out.
+            let (s, c) = t.yaw.to_radians().sin_cos();
+            let out = -s * u[0] - c * u[1];
+            let toward_road = -s * -away[0] - c * -away[1];
+            let first = homes.iter().map(|h| (h[0] - t.x).hypot(h[1] - t.z)).fold(f32::MAX, f32::min);
+            let pair = signs.iter().filter(|(_, n)| n != name && n.starts_with(&place) && n.ends_with("_end") != end).map(|(o, _)| [o.x - t.x, o.z - t.z]).min_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])));
+            let pair = pair.map(|p| [p[0] * u[0] + p[1] * u[1], p[0] * away[0] + p[1] * away[1]]).filter(|p| p[0].hypot(p[1]) < 200.0);
+            println!("{name:<32} {:>8.0} {:>8.0} {d:>6.1} {:<12} {} {out:>5.2} {toward_road:>5.2} {first:>6.0} {:?}", t.x, t.z, m.families[fam], if right { "R" } else { "L" }, pair.map(|p| p.map(|v| v.round())));
+            *roads.entry((m.families[fam].clone(), end)).or_default() += 1;
+            sum.entry(if end { "end off" } else { "start off" }).or_default().push(d);
+            sum.entry(if end { "end right" } else { "start right" }).or_default().push(right as u8 as f32);
+            sum.entry(if end { "end out" } else { "start out" }).or_default().push(out);
+            sum.entry(if end { "end home" } else { "start home" }).or_default().push(first);
+            if let Some(p) = pair { sum.entry(if end { "end pair along" } else { "start pair along" }).or_default().push(p[0]); }
+        }
+        println!("{per:?}\n{roads:?}");
+        for (k, v) in &mut sum {
+            v.sort_by(f32::total_cmp);
+            let q = |f: f32| v[((v.len() - 1) as f32 * f) as usize];
+            println!("{k:<18} n {} | 10% {:.2} 25% {:.2} 50% {:.2} 75% {:.2} 90% {:.2} mean {:.2}", v.len(), q(0.1), q(0.25), q(0.5), q(0.75), q(0.9), v.iter().sum::<f32>() / v.len() as f32);
+        }
+    }
+}
+
 /// What the things in yards lean on: the gap from each to the nearest wall of a house, to the
 /// nearest shed and to the nearest fence, and how often it stands square to the nearest of them.
 fn yards(maps: &[Map], db: &ModelDb) {
@@ -961,6 +1009,7 @@ fn main() -> anyhow::Result<()> {
         "beside" => beside(&maps, &db),
         "yards" => yards(&maps, &db),
         "services" => services(&maps, &db),
+        "town_signs" => town_signs(&maps),
         "parking" => parking(&maps, &db),
         _ => anyhow::bail!("Unknown mode {mode}"),
     }
