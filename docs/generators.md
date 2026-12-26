@@ -726,6 +726,16 @@ Some generators with their settings in the Details, as they stand on a real map:
   files with the snow, so the map needs no other mod. Run the generator again after a change. Steps on the snow sound like steps on snow and
   leave the same puffs of snow as on Sakhal, on any map and with either texture. No stash can be
   dug in the snow on a roof. Run the generator again after you add buildings.
+  **Icicles at the eaves** hangs icicles from the low edges of roofs: houses, sheds, shelters and
+  porches. They hang in groups with gaps between them, many short ones and a few long ones.
+  **Longest icicle m** and **Amount of icicles** set how they look. There are none on tanks,
+  containers, pallets, walls, bridges or wrecks, none at gables, and none where the roof does not
+  come out over the wall, is too steep for snow or is less than about 2 m over the ground. They
+  end above the head of a player who walks under them, and nobody bumps into them. They are part
+  of the snow model of the building, so the map gets no more objects. Off unless you turn it on.
+
+  ![Icicles at the eaves of a house and of a shelter, none at its gable](screenshots/icicles.jpg)
+
   Glass gets snow only when it is nearly flat (a sunroof, a glass roof), and then it is seen
   from inside too; windscreens and side windows stay clear. Parts that open (the doors,
   boot lid or bonnet of a wreck, as the game's config of the thing names them) get no snow, and

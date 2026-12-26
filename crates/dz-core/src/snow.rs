@@ -68,6 +68,8 @@
 //! entitlement, not content: Steam installs `sakhal\Addons` for everyone in the one depot of the
 //! game, and the game checks the DLC only for the world of a server (`ContentDLC`). Even so the
 //! class names only things of the base game.
+pub mod icicles;
+
 use crate::model_info::ModelDb;
 use crate::objects::Obj;
 use crate::shapes::PolygonIndex;
@@ -1299,18 +1301,32 @@ pub struct SnowGen {
     pub walls: bool,
     /// Rocks and stones.
     pub rocks: bool,
+    /// Icicles at the eaves of roofs (`icicles`), the longest of this many metres, few (0) to
+    /// many (1).
+    pub icicles: bool,
+    pub icicle_length: f32,
+    pub icicle_amount: f32,
 }
 
 impl Default for SnowGen {
     fn default() -> SnowGen {
         let s = SnowSettings::default();
-        SnowGen { depth: s.depth, max_slope: s.max_slope, edge: s.edge, sakhal: false, texture: String::new(), material: String::new(), finish: Default::default(), repeat: REPEAT, smooth: true, buildings: true, props: true, wrecks: true, walls: false, rocks: false }
+        SnowGen { depth: s.depth, max_slope: s.max_slope, edge: s.edge, sakhal: false, texture: String::new(), material: String::new(), finish: Default::default(), repeat: REPEAT, smooth: true, buildings: true, props: true, wrecks: true, walls: false, rocks: false, icicles: false, icicle_length: 0.5, icicle_amount: 0.5 }
     }
 }
 
 impl SnowGen {
     pub fn settings(&self) -> SnowSettings {
         SnowSettings { depth: self.depth.clamp(0.01, 2.0), max_slope: self.max_slope.clamp(1.0, 85.0), edge: self.edge.clamp(0.0, 5.0) }
+    }
+    /// How icicles hang on `building`, when it gets any. Each kind of building has its own.
+    fn icicles_on(&self, building: &str) -> Option<icicles::IcicleSettings> {
+        (self.icicles && icicles::has_roof(building)).then(|| icicles::IcicleSettings {
+            length: self.icicle_length.clamp(0.05, 2.0),
+            amount: self.icicle_amount.clamp(0.0, 1.0),
+            max_slope: self.settings().max_slope,
+            seed: fnv(crate::objects::ObjectStore::normalize_path(building).as_bytes()),
+        })
     }
     /// Whether things of `group` get snow.
     pub fn takes(&self, group: Group) -> bool {
@@ -1385,6 +1401,9 @@ pub fn model_name(map_id: &str, building: &str, g: &SnowGen) -> String {
     let own = (crate::snow_look::texture(map_id, g), crate::snow_look::material(map_id, g));
     if own != (None, None) || g.repeat != REPEAT {
         key += &format!("|{}|{}|{}", own.0.unwrap_or_default(), own.1.unwrap_or_default(), g.repeat);
+    }
+    if let Some(i) = g.icicles_on(&building) {
+        key += &format!("|ice{}|{}|{}", icicles::VERSION, i.length, i.amount);
     }
     format!("{}\\{FOLDER}\\{stem}_{:08x}.p3d", map_id.to_ascii_lowercase(), fnv(key.as_bytes()) as u32)
 }
@@ -1612,10 +1631,12 @@ fn write_look(dir: &Path, map_id: &str) -> Result<()> {
     std::fs::create_dir_all(&data)?;
     let flat = "#(argb,8,8,3)color(0.5,0.5,1,1,NOHQ)";
     let roadway = format!("{}_ext.paa", surface_of(map_id));
-    let files: [(&str, Box<dyn Fn() -> Vec<u8>>); 4] = [
+    let files: [(&str, Box<dyn Fn() -> Vec<u8>>); 6] = [
         ("snow_co.paa", Box::new(|| crate::paa_write::encode(&snow_picture(256), 256, 256, crate::paa_write::Format::Dxt1))),
         ("snow.rvmat", Box::new(move || crate::road_net::structure::snow_material(flat).into_bytes())),
         ("snow_sakhal.rvmat", Box::new(|| crate::road_net::structure::snow_material(SAKHAL_SNOW_NORMAL).into_bytes())),
+        ("ice_co.paa", Box::new(|| crate::paa_write::encode(&icicles::picture(64, 128), 64, 128, crate::paa_write::Format::Dxt1))),
+        ("ice.rvmat", Box::new(move || crate::road_net::structure::snow_material_with(flat, "#(argb,8,8,3)color(1,0.8,0.9,1,SMDI)", 0.9, 150, (1.3, 0.7)).into_bytes())),
         // Never drawn, only its name counts: a small white picture.
         (&roadway, Box::new(|| crate::paa_write::encode(&[255u8; 8 * 8 * 4], 8, 8, crate::paa_write::Format::Dxt1))),
     ];
@@ -1651,10 +1672,10 @@ fn write_look(dir: &Path, map_id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Makes the snow model `name` from `triangles` (with `over` keeping snow off parts of it) on the
+/// Makes the snow model `name` of `building` from its `surfaces` (with `over` keeping snow off parts of it) on the
 /// work drive `root`, unless it is there. Returns whether there is one: a thing no snow can lie
 /// on gets none.
-fn make_model(db: &ModelDb, root: &Path, map_id: &str, name: &str, surfaces: &Surfaces, over: &[Tri], g: &SnowGen) -> Result<bool> {
+fn make_model(db: &ModelDb, root: &Path, map_id: &str, name: &str, building: &str, surfaces: &Surfaces, over: &[Tri], g: &SnowGen) -> Result<bool> {
     let file = root.join(name.replace('\\', "/"));
     if file.is_file() {
         return Ok(true);
@@ -1663,7 +1684,15 @@ fn make_model(db: &ModelDb, root: &Path, map_id: &str, name: &str, surfaces: &Su
     if lods.is_empty() {
         return Ok(false);
     }
-    let bytes = snow_model(&lods, &look(map_id, g)).write();
+    let mut model = snow_model(&lods, &look(map_id, g));
+    if let Some(i) = g.icicles_on(building) {
+        let list = icicles::icicles(surfaces, over, &i);
+        let data = format!("{}\\{FOLDER}\\data", map_id.to_ascii_lowercase());
+        for (level, lod) in model.lods.iter_mut().take(lods.len()).enumerate() {
+            icicles::add_to(lod, &list, level, &format!("{data}\\ice_co.paa"), &format!("{data}\\ice.rvmat"));
+        }
+    }
+    let bytes = model.write();
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -1702,7 +1731,7 @@ pub fn snow_objects(w: &mut World, db: &ModelDb, g: &SnowGen, things: &[(u32, Ob
             .map(|&(name, path, over)| -> Result<(String, bool)> {
                 job.check()?;
                 let has = match scene.surfaces(path) {
-                    Some(tris) => make_model(db, root, &map_id, name, &tris, over, g)?,
+                    Some(tris) => make_model(db, root, &map_id, name, path, &tris, over, g)?,
                     None => false,
                 };
                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
@@ -1777,7 +1806,7 @@ pub fn write_models(w: &World, db: &ModelDb, root: &Path) -> Result<usize> {
                 let (plan, over) = scene.plan(g, id, thing, path);
                 if plan == name {
                     let Some(tris) = scene.surfaces(path) else { return Ok(false) };
-                    return make_model(db, root, map_id, name, &tris, &over, g);
+                    return make_model(db, root, map_id, name, path, &tris, &over, g);
                 }
             }
             Ok(false)
@@ -2238,6 +2267,40 @@ mod tests {
     }
 
     #[test]
+    fn icicles_are_a_part_of_the_snow_model_and_off_in_older_projects() {
+        let old: SnowGen = serde_json::from_str(r#"{"depth":0.2,"props":false}"#).unwrap();
+        assert!(!old.icicles && old.icicle_length == 0.5);
+        let (house, tank) = (r"dz\structures\residential\houses\shelter_house.p3d", r"dz\structures\industrial\tanks\tank_small.p3d");
+        let on = SnowGen { icicles: true, ..old.clone() };
+        // The models there are keep their names while icicles are off, and those with no roof always.
+        assert_eq!(model_name("Test", house, &old), model_name("Test", house, &SnowGen { icicle_length: 1.0, ..old.clone() }));
+        assert_ne!(model_name("Test", house, &old), model_name("Test", house, &on));
+        assert_ne!(model_name("Test", house, &on), model_name("Test", house, &SnowGen { icicle_length: 1.0, ..on.clone() }));
+        assert_eq!(model_name("Test", tank, &old), model_name("Test", tank, &on));
+
+        // A flat roof over a smaller house.
+        let root = tempfile::tempdir().unwrap();
+        let tris = [cuboid([-3.0, 0.0, -3.0], [3.0, 3.0, 3.0]), cuboid([-3.5, 3.0, -3.5], [3.5, 3.2, 3.5])].concat();
+        let db = ModelDb::new(root.path());
+        let read = |g: &SnowGen| {
+            let name = model_name("Test", house, g);
+            assert!(make_model(&db, root.path(), "Test", &name, house, &Surfaces::fixed(&tris), &[], g).unwrap());
+            forest_core::mlod::Model::read(&std::fs::read(root.path().join(name.replace('\\', "/"))).unwrap()).unwrap()
+        };
+        let (plain, iced) = (read(&old), read(&on));
+        let ice = |m: &forest_core::mlod::Model, n: usize| m.lods[n].faces.iter().filter(|f| f.material == r"test\generated_snow\data\ice.rvmat").count();
+        assert_eq!(plain.lods.len(), iced.lods.len());
+        assert_eq!(ice(&plain, 0), 0);
+        // Fewer further away, none in the last LOD to see nor to walk on.
+        assert!(ice(&iced, 0) > 500 && ice(&iced, 1) < ice(&iced, 0) && ice(&iced, 2) < ice(&iced, 1), "{} {} {}", ice(&iced, 0), ice(&iced, 1), ice(&iced, 2));
+        assert!((3..iced.lods.len()).all(|n| ice(&iced, n) == 0));
+        write_look(&root.path().join("Test").join(FOLDER), "Test").unwrap();
+        for f in ["ice_co.paa", "ice.rvmat"] {
+            assert!(root.path().join("Test").join(FOLDER).join("data").join(f).is_file(), "{f}");
+        }
+    }
+
+    #[test]
     fn the_generator_writes_snow_into_the_map_and_the_export_keeps_it_as_the_objects_need() {
         let root = tempfile::tempdir().unwrap();
         // A house of 6 by 8 m with a flat roof, as a source model on the work drive.
@@ -2378,7 +2441,7 @@ mod tests {
         assert!(text.contains(r"test\generated_snow\data\s") && !text.contains("\"mymod") && text.contains(r"dz\data\a_dt.paa"), "{text}");
         // Back to the plain snow: the copies go from the map.
         run(&g);
-        assert_eq!(std::fs::read_dir(dir.join("data")).unwrap().count(), 4);
+        assert_eq!(std::fs::read_dir(dir.join("data")).unwrap().count(), 6);
         // A texture kept in the project, and one that is nowhere.
         std::fs::write(own.join("red.png"), { let mut b = std::io::Cursor::new(Vec::new()); image::RgbaImage::from_pixel(10, 10, image::Rgba([200, 0, 0, 255])).write_to(&mut b, image::ImageFormat::Png).unwrap(); b.into_inner() }).unwrap();
         let kind = crate::pictures::import(&mut w.pictures, &own.join("red.png")).unwrap();
