@@ -123,7 +123,7 @@ pub fn endpoint(parts: &[PlacedPart], catalog: &[CatalogPart]) -> Result<Port> {
         .model;
     placed_endpoint(p, m)
 }
-fn placed_endpoint(p: &PlacedPart, m: &Model) -> Result<Port> {
+pub(crate) fn placed_endpoint(p: &PlacedPart, m: &Model) -> Result<Port> {
     let port = m.ports[1 - usize::from(p.reverse)].context("Brak wyjścia modelu")?;
     let angle = -p.rotation.to_radians();
     Ok(Port {
@@ -255,7 +255,7 @@ pub fn widen(points: &[Point], min_radius: f64, miss: f64) -> Result<Vec<Point>>
 /// Nearest point of `line` within the progress window `[lo, hi]`, as (distance, progress),
 /// looking only at the segments of the window, found from the
 /// distance walked to each point of `line`.
-fn nearest_progress_within(p: Point, line: &[Point], cumulative: &[f64], lo: f64, hi: f64) -> (f64, f64) {
+pub(crate) fn nearest_progress_within(p: Point, line: &[Point], cumulative: &[f64], lo: f64, hi: f64) -> (f64, f64) {
     let mut best = (f64::INFINITY, 0.);
     let first = cumulative.partition_point(|c| *c < lo).saturating_sub(1);
     for i in first..line.len().saturating_sub(1) {
@@ -281,7 +281,7 @@ fn nearest_progress_within(p: Point, line: &[Point], cumulative: &[f64], lo: f64
     }
     best
 }
-fn direction_at(line: &[Point], progress: f64) -> Point {
+pub(crate) fn direction_at(line: &[Point], progress: f64) -> Point {
     let mut walked = 0.;
     let mut direction = [0., 1.];
     for w in line.windows(2) {

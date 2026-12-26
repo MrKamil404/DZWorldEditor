@@ -10,6 +10,8 @@ mod camera;
 mod commands;
 mod crash;
 mod crossroads;
+mod history_ui;
+mod joining;
 mod deleting;
 mod details_search;
 mod drawing;

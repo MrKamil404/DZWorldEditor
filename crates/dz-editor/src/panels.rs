@@ -3096,10 +3096,12 @@ fn route_details(app: &mut App, ui: &mut egui::Ui) {
                 let w0 = c[0].available_width();
                 if c[0].add(egui::Button::new(RichText::new(icons::with(icons::ARROW_LINE_LEFT, &t("Extend start"))).color(if start_on { theme::pal().on_accent } else { theme::pal().text })).fill(if start_on { theme::pal().accent } else { theme::pal().section }).min_size(vec2(w0, 24.0))).clicked() {
                     app.line.extend = if start_on { None } else { Some(true) };
+                    app.line.join_armed = false;
                 }
                 let w1 = c[1].available_width();
                 if c[1].add(egui::Button::new(RichText::new(icons::with(icons::ARROW_LINE_RIGHT, &t("Extend end"))).color(if end_on { theme::pal().on_accent } else { theme::pal().text })).fill(if end_on { theme::pal().accent } else { theme::pal().section }).min_size(vec2(w1, 24.0))).clicked() {
                     app.line.extend = if end_on { None } else { Some(false) };
+                    app.line.join_armed = false;
                 }
             });
             ui.add_space(2.0);
@@ -3151,6 +3153,8 @@ fn route_details(app: &mut App, ui: &mut egui::Ui) {
         if typed && app.line.typed.as_ref().is_none_or(|t| t.0 != index) { app.line.typed = Some((index, before.clone())); }
         section(ui, &icons::with(icons::GIT_FORK, &t("Crossroad")), false, |ui| crossroad_fields(app, ui, index));
     }
+    let track = app.doc.as_ref().is_some_and(|d| dayz_road_tool::rails::is_track_family(&d.world.routes[index].family));
+    if !track { section(ui, &icons::with(icons::GIT_MERGE, &t("Join with another road")), true, |ui| join_fields(app, ui)); }
     section(ui, &icons::with(icons::MOUNTAINS, &t("Terrain under the road")), false, |ui| {
         let road_width = {
             let d = app.doc.as_ref().unwrap();
@@ -3191,6 +3195,29 @@ fn route_details(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// Joining the selected route to another one with a click on its end.
+fn join_fields(app: &mut App, ui: &mut egui::Ui) {
+    let armed = app.line.join_armed;
+    let w = ui.available_width();
+    let btn = egui::Button::new(RichText::new(icons::with(icons::GIT_MERGE, &t("Join to a road"))).color(if armed { theme::pal().on_accent } else { theme::pal().text }))
+        .fill(if armed { theme::pal().accent } else { theme::pal().section })
+        .min_size(vec2(w, 24.0));
+    if ui.add(btn).on_hover_text(t("The two roads become one, without end pieces between them. A few pieces next to the gap may be laid again so that it closes. Both roads must be of the same type.")).clicked() {
+        app.line.join_armed = !armed;
+        app.line.extend = None;
+        app.line.crossroad_armed = false;
+    }
+    if armed {
+        ui.add_space(4.0);
+        theme::card(ui, theme::pal().warn.gamma_multiply(0.75), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(theme::pal().warn, icons::GIT_MERGE);
+                ui.add(egui::Label::new(RichText::new(t("Click the end of the other road, marked with a blue ring (Esc cancels).")).small().color(theme::pal().warn)).wrap());
+            });
+        });
+    }
+}
+
 /// Choosing a crossroad and putting it into the selected route with a click on it.
 fn crossroad_fields(app: &mut App, ui: &mut egui::Ui, index: usize) {
     let Some(family) = app.doc.as_ref().and_then(|d| d.world.routes.get(index)).map(|r| r.family.clone()) else { return };
@@ -3222,6 +3249,7 @@ fn crossroad_fields(app: &mut App, ui: &mut egui::Ui, index: usize) {
     if ui.add(btn).on_hover_text(t("Click on the route where the crossroad goes; its side arm faces the side you click. The route is laid again as two roads leaving the crossroad.")).clicked() {
         app.line.crossroad_armed = !armed;
         app.line.extend = None;
+        app.line.join_armed = false;
     }
     if armed {
         ui.add_space(4.0);
@@ -3484,7 +3512,17 @@ pub(crate) fn content_tab(app: &mut App, ui: &mut egui::Ui) {
 
 pub(crate) fn right_panel(app: &mut App, ui: &mut egui::Ui) {
     let h = ui.available_height();
-    egui::TopBottomPanel::top("outliner").resizable(true).default_height(h * 0.42).height_range(120.0..=(h - 160.0).max(120.0)).frame(egui::Frame::new()).show_inside(ui, |ui| outliner(app, ui));
+    egui::TopBottomPanel::top("outliner").resizable(true).default_height(h * 0.42).height_range(120.0..=(h - 160.0).max(120.0)).frame(egui::Frame::new()).show_inside(ui, |ui| {
+        // The Outliner and the History share the place, as their tabs do outside full screen.
+        let key = egui::Id::new("edge_history");
+        let mut history = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut history, false, icons::with(icons::TREE_STRUCTURE, &t("Outliner")));
+            ui.selectable_value(&mut history, true, icons::with(icons::CLOCK_COUNTER_CLOCKWISE, &t("History")));
+        });
+        ui.data_mut(|d| d.insert_temp(key, history));
+        if history && app.doc.is_some() { crate::history_ui::ui(app, ui); } else { outliner(app, ui); }
+    });
     egui::CentralPanel::default().frame(egui::Frame::new()).show_inside(ui, |ui| details(app, ui));
 }
 

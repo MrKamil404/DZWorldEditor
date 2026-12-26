@@ -3553,6 +3553,25 @@ fn route_hit(world: &dz_core::world::World, v: &View, selected: Option<usize>, m
     RouteHit::Nothing
 }
 
+/// The route under the pointer the selected one can be joined to, and which of its ends: the one
+/// pointed at, or the nearer one of a road pointed at elsewhere.
+fn join_target(app: &App, v: &View, mouse: Pos2, hit: Option<V3>) -> Option<(usize, bool)> {
+    let world = &app.doc.as_ref()?.world;
+    let others = || world.routes.iter().enumerate().filter(|(i, _)| app.line.selected_route != Some(*i));
+    let ends = others().flat_map(|(i, r)| [false, true].map(|e| (i, e, crate::joining::end_of(r, e))));
+    let near = ends.filter_map(|(i, e, p)| Some((i, e, (shape_screen(world, v, p?)? - mouse).length()))).filter(|n| n.2 < 16.0).min_by(|a, b| a.2.total_cmp(&b.2));
+    if let Some((i, e, _)) = near { return Some((i, e)); }
+    let RouteHit::Route(i) = route_hit(world, v, None, mouse) else { return None };
+    let at = hit?;
+    (app.line.selected_route != Some(i)).then(|| (i, crate::joining::nearer_end(&world.routes[i], [at[0], at[2]])))
+}
+
+/// The end of route `a` that is joined to `target`: the nearer one.
+fn join_end(world: &dz_core::world::World, a: usize, target: (usize, bool)) -> bool {
+    let at = world.routes.get(target.0).and_then(|r| crate::joining::end_of(r, target.1));
+    world.routes.get(a).zip(at).is_none_or(|(r, p)| crate::joining::nearer_end(r, p))
+}
+
 fn routes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &View, hit: Option<V3>, mouse: Pos2) {
     let (del, esc) = ctx.input(|i| (i.key_pressed(Key::Delete), i.key_pressed(Key::Escape)));
     let typing = ctx.wants_keyboard_input();
@@ -3608,6 +3627,21 @@ fn routes_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &V
             app.line.selected_point = Some(i);
             app.line.point_drag = Some(world.routes[r].points.clone());
             remember_fit(app, r);
+        }
+        return;
+    }
+    // The end of another road is clicked to join the selected one to it.
+    if app.line.join_armed {
+        if esc || selected.is_none() {
+            app.line.join_armed = false;
+            return;
+        }
+        if resp.clicked() && !busy {
+            if let (Some(a), Some(target)) = (selected, join_target(app, v, mouse, hit)) {
+                let (b, b_end) = target;
+                let own = join_end(world, a, target);
+                crate::joining::join_routes(app, a, own, b, b_end);
+            }
         }
         return;
     }
@@ -4386,6 +4420,30 @@ fn end_marker(painter: &egui::Painter, v: &View, world: &dz_core::world::World, 
     painter.text(at, egui::Align2::LEFT_TOP, text, font, Color32::WHITE);
 }
 
+/// The ends the selected road can be joined to, and the join the pointer would make.
+fn draw_join(app: &App, painter: &egui::Painter, v: &View, world: &dz_core::world::World, mouse: Option<Pos2>) {
+    let Some(a) = app.line.selected_route.filter(|i| *i < world.routes.len()) else { return };
+    let family = &world.routes[a].family;
+    let target = mouse.and_then(|m| join_target(app, v, m, app.cursor_ground));
+    let col = Color32::from_rgb(90, 200, 255);
+    for (i, r) in world.routes.iter().enumerate().filter(|(i, r)| *i != a && r.family == *family) {
+        for at_end in [false, true] {
+            let Some(s) = crate::joining::end_of(r, at_end).filter(|_| crate::joining::is_free(r, at_end, &app.road_catalog)).and_then(|p| shape_screen(world, v, p)) else { continue };
+            if !v.rect.contains(s) { continue; }
+            let lit = target == Some((i, at_end));
+            painter.circle_filled(s, if lit { 7.0 } else { 4.0 }, col);
+            painter.circle_stroke(s, if lit { 13.0 } else { 10.0 }, Stroke::new(2.0_f32, if lit { Color32::WHITE } else { col }));
+        }
+    }
+    let Some((b, b_end)) = target else { return };
+    let from = crate::joining::end_of(&world.routes[a], join_end(world, a, (b, b_end)));
+    let to = crate::joining::end_of(&world.routes[b], b_end);
+    if let (Some(p), Some(q)) = (from.and_then(|p| shape_screen(world, v, p)), to.and_then(|p| shape_screen(world, v, p))) {
+        let ok = world.routes[b].family == *family;
+        painter.extend(egui::Shape::dashed_line(&[p, q], Stroke::new(2.5_f32, if ok { Color32::WHITE } else { Color32::from_rgb(235, 70, 60) }), 7.0, 5.0));
+    }
+}
+
 /// The measuring tool: a click adds a point, Backspace takes the last back, Esc or a right
 /// click ends.
 fn measure_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &View) {
@@ -4534,7 +4592,8 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
                 if (a[0] - b[0]).hypot(a[1] - b[1]) > 0.5 { end_marker(&painter, v, world, *b, false); }
             }
         }
-        if let Some(r) = app.line.selected_route.and_then(|i| world.routes.get(i)).filter(|r| r.method != RoadDraw::Parts) {
+        if app.line.join_armed { draw_join(app, &painter, v, world, resp.hover_pos()); }
+        if let Some(r) = app.line.selected_route.and_then(|i| world.routes.get(i)).filter(|r| r.method != RoadDraw::Parts && !app.line.join_armed) {
             let col = Color32::from_rgb(255, 170, 40);
             draw_polyline(&painter, v, world, &r.points, Stroke::new(1.0_f32, col));
             for (i, p) in r.points.iter().enumerate() {
@@ -7835,6 +7894,13 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         // The scale range of the Place tool: `placescale 0.8 1.4`.
         "placescale" if nums.len() >= 2 => (app.place.scale_min, app.place.scale_max) = (nums[0], nums[1]),
         "undo" => app.undo(),
+        // Goes to the step of that number in the history, 0 for before the first.
+        "historygo" => app.go_to_step(nums.first().map_or(0, |v| *v as usize)),
+        "historytab" => crate::layout::show_history(app),
+        "history" => if let Some(d) = &app.doc {
+            let (done, all) = d.history.steps();
+            eprintln!("HISTORY done={done} of={all} {:?}", (0..all).filter_map(|i| d.history.step(i)).map(|s| s.0).collect::<Vec<_>>());
+        },
         "redo" => app.redo(),
         "undoinfo" => eprintln!("UNDOINFO shape={} line={} parts={} labels={:?}", app.shape.points.len(), app.line.points.len(), app.road_parts.parts.len(), crate::drawing::labels(app)),
         "pad" => { let f = app.place.pad_falloff; app.add_pads_for_selection(f); }
@@ -8333,6 +8399,9 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 app.refit_route(r, before);
             }
         }
+        // `routejoin <route> <0 start|1 end> <route> <0|1>` joins two roads at those ends.
+        "routejoin" if nums.len() >= 4 => crate::joining::join_routes(app, nums[0] as usize, nums[1] > 0.0, nums[2] as usize, nums[3] > 0.0),
+        "routejoinarm" => { app.mode = Mode::Lines; app.line.action = LineAction::Edit; app.line.selected_route = nums.first().map(|v| *v as usize); app.line.join_armed = true; }
         "routedelete" => app.delete_route(nums.first().map(|v| *v as usize).unwrap_or(0)),
         "routeroad" if nums.len() >= 4 => {
             app.mode = Mode::Lines;

@@ -54,6 +54,9 @@ A notice closes by itself once what it tells about is there, also when you mount
   The search at the top of the Details leaves only the settings and groups whose names hold the
   words you type, also those in folded groups. The name, **Generate** and the buttons at the bottom
   stay. The search keeps its words when you select something else; the cross clears it.
+* **History** (a tab beside the Outliner): every change since the project was opened, oldest at the
+  top. Click a step to go back to it. The later steps are undone but stay in the list, dimmed; click
+  one to bring them back up to it. A new change takes the place of the undone ones.
 * **Content Browser**, **Output Log** and **Build** under the view. The Content Browser holds the
   models of the work drive, the generators, presets and prefabs. Its search takes words in any order
   and everyday words in any language of the editor (`tree`, `sosna`), and looks through the whole

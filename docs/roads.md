@@ -16,6 +16,11 @@
   level crossing.
 * **Objects** places objects along a line (fences, walls), **Line** draws a plain line, and **Edit
   routes** moves the points of existing roads.
+* **Join to a road** (Edit routes, with a road selected) makes one road of two. Click it, then the end
+  of the other road, marked with a blue ring. The end pieces between them go and the gap is laid with
+  pieces of the road; a few pieces next to it may be laid again so that it closes. Both roads must be
+  of the same type, and their ends should point roughly towards each other. Railways cannot be joined
+  this way.
 
 ![A stone bridge over a river, selected: its model, position and layer in the Details](screenshots/bridge-selected.jpg)
 
