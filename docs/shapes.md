@@ -45,6 +45,8 @@ on Chernarus and Livonia. Drivers who come in see the name, and those who leave 
 through in red. The signs say the **Text** of the key point, with Polish and Cyrillic letters too. Each sign stands on the right of the driver who reads it, a little outside the last
 houses.
 
+![Place-name signs: a green sign of Poland, an older white one for those who leave, and one made of a kit with the texture of planks](screenshots/town-signs.jpg)
+
 * **Look**: the signs of Livonia or of Chernarus, painted boards as in Poland (green, or the white
   ones used until 2005), Czechia, Germany, France or Russia, or a style of your own. By default the
   letters of the name decide: names in Cyrillic get the signs of Chernarus, others those of Livonia.

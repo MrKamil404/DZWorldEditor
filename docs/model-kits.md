@@ -290,7 +290,7 @@ board stretches it. Sides are changed to the nearest powers of two, up to 1024. 
 **Wear** takes only the paint of the name and the border off a board with a picture; the dirt and
 rust of the board itself belong in the picture.
 
-There is a sample in [`samples/kits/sign`](../samples/kits/sign): a village sign of old planks. Add
+There is a sample in [`samples/kits/sign`](https://github.com/MrKamil404/DZWorldEditor/tree/main/samples/kits/sign): a village sign of old planks. Add
 `village-sign-of-planks.dzkit` with **Make a kit > Import kits...** or drop it on the editor's window,
 then choose it as the **Look** of the signs. Its pictures lie beside it, to paint over and to choose
 in a style of your own.

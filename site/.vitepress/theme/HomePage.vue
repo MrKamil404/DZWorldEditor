@@ -286,7 +286,7 @@ const gallery: GalleryItem[] = [
   { img: forestBrushImg, title: 'Forest Brush', desc: 'A forest painted by hand, with an edge of birches' },
   { img: snapImg, title: 'Snap by Faces', desc: 'A wall turned flat against the next one, the side it meets in red' },
   { img: satelliteImg, title: 'Satellite Image Tools', desc: 'Baking objects, realistic water and clone brush' },
-  { img: keypointsImg, title: 'Key Points', desc: 'Named places compatible with Terrain Builder' },
+  { img: keypointsImg, title: 'Key Points', desc: 'Named places compatible with Terrain Builder, with road signs that carry their names' },
   { img: missionImg, title: 'Mission Editor', desc: 'Central Economy loot tables and server mission tools' },
 ]
 

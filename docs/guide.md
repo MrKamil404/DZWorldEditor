@@ -216,7 +216,8 @@ Polygons, polylines and points, from files or drawn, for generators and masks. S
 
 ![The Key points panel](screenshots/keypoints-panel.jpg)
 
-Named places of the map. See [Shapes and key points](shapes.md#key-points).
+Named places of the map, and the signs with their names at the roads into them. See
+[Key points](shapes.md#key-points) and [Place-name signs](shapes.md#place-name-signs).
 
 ### 9 Satellite
 
