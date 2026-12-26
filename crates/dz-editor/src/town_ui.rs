@@ -1,7 +1,7 @@
 //! The generator of villages, towns and cities in the editor: its settings, the outline of the
 //! place on the map, and running it. The work itself is in [`dz_core::town`].
 use super::*;
-use dz_core::town::{self, Area, TownBuilding, TownFence, TownFront, TownGen, TownLayout, TownPavement, TownRegion, TownRole, TownSize};
+use dz_core::town::{self, Area, TownBridgeKind, TownBuilding, TownFence, TownFront, TownGen, TownLayout, TownPavement, TownRegion, TownRole, TownSize};
 
 /// What the panel needs to know besides the settings.
 pub(super) struct PanelContext {
@@ -9,12 +9,17 @@ pub(super) struct PanelContext {
     families: Vec<String>,
     /// The place is given by a point, so its size is a radius.
     by_point: bool,
+    /// Whether bridges can be generated ones, which are experimental still.
+    generated: bool,
+    /// The kits of the user's own models for bridges: file, name, and whether the project has it.
+    kits: Vec<(String, String, bool)>,
 }
 
 pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) -> Option<PanelContext> {
     if !matches!(kind, GeneratorKind::Town(_)) { return None; }
     let target = id.and_then(|id| app.doc.as_ref()?.world.generators.iter().find(|g| g.id == id)).map(|g| &g.target);
-    Some(PanelContext { families: app.road_families.clone(), by_point: target.is_none_or(|t| matches!(t, GenTarget::Point(_) | GenTarget::Map)) })
+    let kits = crate::kits_ui::choices(app).into_iter().filter(|(_, m, _)| m.kind() == "bridge").map(|(file, m, kept)| (file, m.name, kept)).collect();
+    Some(PanelContext { families: app.road_families.clone(), by_point: target.is_none_or(|t| matches!(t, GenTarget::Point(_) | GenTarget::Map)), generated: app.settings.experimental, kits })
 }
 
 /// The ground a generator builds on: a circle round its point, or its polygons.
@@ -35,7 +40,21 @@ pub fn outlines(app: &App) -> Vec<(Vec<[f32; 2]>, f32)> {
     vec![(ring(t.radius), 1.0), (ring(t.radius * t.outer.max(t.middle)), 0.45), (ring(t.radius * t.middle), 0.45)]
 }
 
+/// Copies the kits its bridges are made of into the project; false where one is gone.
+fn take_kits(app: &mut App, id: u64) -> bool {
+    use dz_core::road_net::kit;
+    let Some(d) = app.doc.as_mut() else { return true };
+    let Some(GeneratorKind::Town(g)) = d.world.generators.iter().find(|g| g.id == id).map(|g| &g.kind) else { return true };
+    let b = &g.streets.bridges;
+    let files: Vec<String> = b.roads.iter().filter(|r| b.on && r.kind == TownBridgeKind::Generated).filter_map(|r| kit::name_in(&r.style).map(str::to_string)).collect();
+    files.iter().all(|f| kit::take_from_library(&mut d.world.pictures, &crate::kits_ui::library_dir(), f).is_ok())
+}
+
 pub(super) fn run(app: &mut App, id: u64) {
+    if !take_kits(app, id) {
+        app.warn(t("The kit chosen for the bridges could not be loaded"));
+        return;
+    }
     // Prefabs changed in the library since they were added are taken as they are now.
     if let Some(GeneratorKind::Town(g)) = app.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)).map(|g| &mut g.kind) {
         g.take_newer_prefabs(&app.library.prefabs);
@@ -70,7 +89,7 @@ pub(super) fn run(app: &mut App, id: u64) {
         town::KeptSurfaces::of(&copy, &g).unpaint(&copy, &mut tiles);
         let dropped = dz_core::maskmod::keep_tile_limit(&copy, &mut tiles);
         made.paint.clear();
-        let (homes, others, streets) = (made.homes, made.others, made.roads.len());
+        let (homes, others, streets, bridges) = (made.homes, made.others, made.roads.len(), made.bridges);
         Ok(Box::new(move |a: &mut App| {
             let Some(d) = a.doc.as_mut() else { return };
             if !d.world.generators.iter().any(|g| g.id == id) { return; }
@@ -82,6 +101,10 @@ pub(super) fn run(app: &mut App, id: u64) {
             a.selection_rev += 1;
             // The roads are counted anew.
             (a.line.selected_route, a.line.selected_point) = (None, None);
+            if a.net.selected_edge.is_some_and(|e| d.world.road_net.edge(e).is_none()) {
+                a.net.selected_edge = None;
+                a.net.mark(None);
+            }
             if let Some(r) = put.area { a.height_changed(r); }
             let earlier = a.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).and_then(|g| g.mask_modifier);
             let painted = if tiles.is_empty() {
@@ -93,6 +116,8 @@ pub(super) fn run(app: &mut App, id: u64) {
             if let Some(d) = a.doc.as_mut().filter(|_| painted) { d.history.group_last(2, label.clone()); }
             if homes + others == 0 {
                 a.warn(t("No building fits here. Try flatter ground, a larger area or a higher slope limit."));
+            } else if bridges > 0 {
+                a.info(tf("{0}: {1} homes, {2} other buildings, {3} streets, {4} bridges", &[&label, &homes.to_string(), &others.to_string(), &streets.to_string(), &bridges.to_string()]));
             } else {
                 a.info(tf("{0}: {1} homes, {2} other buildings, {3} streets", &[&label, &homes.to_string(), &others.to_string(), &streets.to_string()]));
             }
@@ -154,6 +179,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
     share(ui, t("Edge starts at"), &mut g.outer);
     if g.outer < g.middle { g.outer = g.middle; }
     group(ui, "town_streets", t("Streets"), true, |ui| streets(ui, g, p));
+    group(ui, "town_bridges", t("Bridges"), false, |ui| bridges(ui, &mut g.streets.bridges, p, &cx.thumbs));
     group(ui, "town_services", format!("{} ({})", t("Shops, services and farms"), g.counted()), false, |ui| {
         ui.weak(t("How many there are of each kind. Which models and prefabs they are is set under Prefabs and Buildings."));
         for role in TownRole::COUNTED {
@@ -357,6 +383,59 @@ fn streets(ui: &mut egui::Ui, g: &mut TownGen, p: &PanelContext) {
         number(ui, t("Side of the square m"), &mut s.square, 20.0..=120.0);
         ui.scope(|ui| share(ui, t("Town hall on the square"), &mut s.town_hall)).response.on_hover_text(t("How often one of the offices, a town hall if there is one, stands at the end of the square away from the street. The square gets longer by it."));
     }
+}
+
+/// How the streets get over rivers: which bridge on which kind of street.
+fn bridges(ui: &mut egui::Ui, b: &mut town::TownBridges, p: &PanelContext, thumbs: &crate::models::ThumbPeek) {
+    crate::theme::check(ui, &mut b.on, t("Bridges over rivers")).on_hover_text(t("Streets go over rivers and other water, and the place is built on both banks. Without bridges the streets end at the water."));
+    if !b.on { return; }
+    count_row(ui, t("Most bridges"), &mut b.most, 1..=12);
+    ui.scope(|ui| number(ui, t("Longest bridge m"), &mut b.longest, 15.0..=300.0)).response.on_hover_text(t("Where the water is wider, the streets end at it."));
+    number(ui, t("Apart at least m"), &mut b.apart, 40.0..=600.0);
+    for (k, name) in road_names().into_iter().enumerate() {
+        let r = &mut b.roads[k];
+        ui.push_id(("town_bridge", k), |ui| {
+            let kinds: Vec<TownBridgeKind> = TownBridgeKind::ALL.into_iter().filter(|x| *x != TownBridgeKind::Generated || p.generated || r.kind == *x).collect();
+            row(ui, &name, |ui| { choice(ui, "kind", &mut r.kind, &kinds, TownBridgeKind::name); });
+            match r.kind {
+                TownBridgeKind::None => {}
+                TownBridgeKind::Game => { crate::panels::bridge_model_slot(ui, &mut r.model, thumbs); }
+                TownBridgeKind::Generated => bridge_style(ui, &mut r.style, &p.kits),
+            }
+        });
+    }
+    if b.roads.iter().any(|r| r.kind == TownBridgeKind::Generated) {
+        ui.scope(|ui| number(ui, t("Walkways m"), &mut b.walk, 0.0..=5.0)).response.on_hover_text(t("How wide the walkways on both sides of generated bridges are; 0 for none."));
+    }
+    if p.generated {
+        ui.weak(t("A bridge of the game comes in pieces of one length and is part of the street. A generated bridge is a short generated road between two streets: it is as long as it has to be, and can be changed like any other generated road."));
+    } else {
+        ui.weak(t("Bridges can also be generated ones, as long as they have to be. Turn on the experimental features in the settings to choose them."));
+    }
+}
+
+/// The kind of a generated bridge: one of the built-in ones or a kit of the user's own models.
+fn bridge_style(ui: &mut egui::Ui, style: &mut String, kits: &[(String, String, bool)]) {
+    use dz_core::road_net::{bridge, kit};
+    let own = kit::name_in(style).map(str::to_string);
+    let shown = match &own {
+        Some(f) => kits.iter().find(|k| k.0 == *f).map_or_else(|| dz_core::pictures::shown_name(f), |k| k.1.clone()),
+        None => t(bridge::kind(style).name),
+    };
+    row(ui, &t("Kind"), |ui| {
+        let w = ui.available_width();
+        egui::ComboBox::from_id_salt("style").selected_text(shown).width(w).truncate().show_ui(ui, |ui| {
+            for k in bridge::KINDS { ui.selectable_value(style, k.id.to_string(), t(k.name)); }
+            if !kits.is_empty() {
+                ui.separator();
+                ui.weak(t("Kits of your own models"));
+                for (file, name, kept) in kits {
+                    let label = if *kept { name.clone() } else { tf("{0} (library)", &[name]) };
+                    ui.selectable_value(style, format!("{}{file}", kit::PREFIX), label);
+                }
+            }
+        });
+    });
 }
 
 /// Which kind of building a list shows: one of the kinds there are, or one of the user.

@@ -1606,6 +1606,10 @@ pub fn road_catalog_from_project(project: &Path, folder: &Path) -> Result<Vec<da
 
 pub fn road_model_path(model: &str, models_prefix: &str) -> String {
     let lower = crate::objects::ObjectStore::normalize_path(model);
+    // The work drive can also be a folder.
+    if let Some(rest) = under_folder(&lower, &dayz_road_tool::drive::work_drive().to_string_lossy()) {
+        return rest.to_string();
+    }
     let rest = crate::objects::ObjectStore::strip_drive(&lower);
     // A path with a drive letter lies on the work drive, whichever letter that has.
     if rest.len() != lower.len() {
@@ -1616,6 +1620,16 @@ pub fn road_model_path(model: &str, models_prefix: &str) -> String {
     } else {
         format!("{models_prefix}\\{}", lower.rsplit('\\').next().unwrap_or(&lower))
     }
+}
+
+/// How far the deck of a bridge of the game lies over the end of its road, so the ground levelled
+/// for the road does not show through it: the same as for generated bridges.
+pub const BRIDGE_LIFT: f32 = crate::road_net::structure::LIFT as f32;
+
+/// A lower-case path as it is inside `folder`, when it lies in there.
+fn under_folder<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+    let folder = folder.replace('/', "\\").to_ascii_lowercase();
+    path.strip_prefix(folder.trim_end_matches('\\')).and_then(|r| r.strip_prefix('\\'))
 }
 
 /// The bed under a track lies this far below its sleepers, so the ground cannot show through.
@@ -1738,6 +1752,8 @@ pub struct RouteRequest {
     pub start: Option<dayz_road_tool::geometry::Port>,
     /// Pieces laid by hand, built as they are instead of fitted.
     pub laid: Vec<dayz_road_tool::roads::PlacedPart>,
+    /// The bridges between them, each with the height of its deck.
+    pub decks: Vec<(dayz_road_tool::document::Bridge, f32)>,
 }
 
 /// Track pieces, which are not part of a road project.
@@ -1803,7 +1819,7 @@ pub fn build_route(w: &mut World, db: &crate::model_info::ModelDb, req: &RouteRe
         Crossings::none()
     };
     let planned = if !req.laid.is_empty() {
-        Planned { parts: req.laid.clone(), ..Default::default() }
+        Planned { parts: req.laid.clone(), bridges: req.decks.iter().map(|d| d.0.clone()).collect(), ..Default::default() }
     } else if req.terrain_route {
         let water = InlandWater::of(w, db);
         on_terrain(w, req, &water, job, |terrain, obstacles, cancel| {
@@ -1871,6 +1887,7 @@ pub fn build_route(w: &mut World, db: &crate::model_info::ModelDb, req: &RouteRe
         // Between the banks, raised as the settings say, or at the height they give.
         let between = (w.height.sample(from[0], from[1]) + w.height.sample(to[0], to[1])) * 0.5 + req.settings.deck_raise as f32;
         let height = if req.settings.deck_fixed { req.settings.deck_height as f32 } else { between }.max(w.meta.sea_level + 1.0);
+        let height = req.decks.get(deck_of.len()).map_or(height, |d| d.1);
         decks.push(crate::world::BridgeDeck { from, to, height, free: false });
         deck_of.push(height);
     }
@@ -1917,7 +1934,7 @@ pub fn build_route(w: &mut World, db: &crate::model_info::ModelDb, req: &RouteRe
             let c = db.get(&w.objects.models[model as usize].path).center;
             let m = crate::objects::rotation(yaw, 0.0, 0.0, 1.0);
             let off = |k: usize| m[0][k] * c[0] + m[2][k] * c[2];
-            objects.push(Obj { x: p.position[0] as f32 - off(0), z: p.position[1] as f32 - off(2), elevation: height - deck - c[1], yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: crate::objects::FLAG_ABSOLUTE });
+            objects.push(Obj { x: p.position[0] as f32 - off(0), z: p.position[1] as f32 - off(2), elevation: height + BRIDGE_LIFT - deck - c[1], yaw, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: crate::objects::FLAG_ABSOLUTE });
             continue;
         }
         let obj = match poses.get(i).copied().flatten() {
@@ -4234,7 +4251,7 @@ mod tests {
         for (model, fixed, height, raise) in [(String::new(), false, 0.0, 0.0), (metal.clone(), false, 0.0, 4.0), (metal, true, 106.0, 0.0)] {
         let mut w = base.clone();
         let settings = dayz_road_tool::document::RoutingSettings { bridge_model: model.clone(), deck_fixed: fixed, deck_height: height, deck_raise: raise, ..Default::default() };
-        let req = RouteRequest { family: "asf2".into(), points: vec![[200.0, 500.0], [800.0, 500.0]], terrain_route: false, settings, forbidden: vec![], roads: vec![], start: None, laid: vec![] };
+        let req = RouteRequest { family: "asf2".into(), points: vec![[200.0, 500.0], [800.0, 500.0]], terrain_route: false, settings, forbidden: vec![], roads: vec![], start: None, laid: vec![], decks: Vec::new() };
         let r = build_route(&mut w, &db, &req, &catalog, &Job::default()).unwrap();
         let d = r.decks[0];
         let bridges: Vec<&str> = r.objects.iter().map(|o| w.objects.models[o.model as usize].path.as_str()).filter(|p| p.contains("bridges")).collect();
@@ -4253,7 +4270,7 @@ mod tests {
         };
         for (o, q, end) in [(spans[0], kit.start, d.from), (*spans.last().unwrap(), kit.end, d.to)] {
             let (p, h) = at(o, q);
-            assert!((p[0] - end[0]).hypot(p[1] - end[1]) < 0.05 && (h - d.height).abs() < 0.02, "deck end {p:?} at {h}, road at {end:?} and {}", d.height);
+            assert!((p[0] - end[0]).hypot(p[1] - end[1]) < 0.05 && (h - d.height - BRIDGE_LIFT).abs() < 0.02, "deck end {p:?} at {h}, road at {end:?} and {}", d.height);
         }
         let caps: Vec<f32> = r.objects.iter().filter(|o| w.objects.models[o.model as usize].path.contains("konec")).map(|o| o.x).collect();
         assert!(caps.iter().all(|x| (x - d.from[0]).abs() > 20.0 && (x - d.to[0]).abs() > 20.0), "end pieces at the bridge: {caps:?} {d:?}");
@@ -4285,7 +4302,7 @@ mod tests {
         w.recompose(None);
         for (cut, fill) in [(0.0, 0.0), (5.0, 6.0)] {
             let settings = dayz_road_tool::document::RoutingSettings { max_cut: cut, max_fill: fill, ..Default::default() };
-            let req = RouteRequest { family: family.clone(), points: vec![[200.0, 500.0], [800.0, 500.0]], terrain_route: false, settings, forbidden: vec![], roads: vec![], start: None, laid: vec![] };
+            let req = RouteRequest { family: family.clone(), points: vec![[200.0, 500.0], [800.0, 500.0]], terrain_route: false, settings, forbidden: vec![], roads: vec![], start: None, laid: vec![], decks: Vec::new() };
             let r = build_route(&mut w, &crate::model_info::ModelDb::new("Z:/none"), &req, &catalog, &Job::default()).unwrap();
             assert!(!r.decks.is_empty(), "no bridge with cut {cut} and fill {fill}");
             let d = r.decks[0];
@@ -4295,6 +4312,15 @@ mod tests {
 
     /// A shallow river laid as water models gets a bridge, not an embankment through it,
     /// when P: is mounted.
+    #[test]
+    fn models_on_the_work_drive_are_named_from_its_root() {
+        let bridge = r"dz\structures\roads\bridges\bridge_stone_25.p3d";
+        assert_eq!(under_folder(&format!(r"c:\my games\work\{bridge}"), "C:/My Games/Work/"), Some(bridge));
+        assert_eq!(under_folder(&format!(r"p:\{bridge}"), r"P:\"), Some(bridge));
+        assert_eq!(under_folder(&format!(r"c:\my games\workshop\{bridge}"), r"C:\My Games\Work"), None);
+        assert_eq!(road_model_path(&format!(r"P:\{bridge}"), "parts"), bridge);
+    }
+
     #[test]
     fn a_straight_road_bridges_a_river() {
         let parts = Path::new("P:/dz/structures/roads/parts");
@@ -4320,7 +4346,7 @@ mod tests {
         // The polygon is the same rectangle.
         let poly = &inland.polygons()[1];
         assert!(poly.iter().all(|p| (p[0] - 500.0).abs() <= 12.01 && (p[1] - 500.0).abs() <= 12.01), "{poly:?}");
-        let req = RouteRequest { family, points: vec![[200.0, 500.0], [800.0, 500.0]], terrain_route: false, settings: Default::default(), forbidden: vec![], roads: vec![], start: None, laid: vec![] };
+        let req = RouteRequest { family, points: vec![[200.0, 500.0], [800.0, 500.0]], terrain_route: false, settings: Default::default(), forbidden: vec![], roads: vec![], start: None, laid: vec![], decks: Vec::new() };
         let r = build_route(&mut w, &db, &req, &catalog, &Job::default()).unwrap();
         assert!(!r.decks.is_empty(), "no bridge over the river");
         // The deck runs between the road on either bank, which meets it to within the fitting
@@ -4340,7 +4366,7 @@ mod tests {
         let family = if road_families(&catalog).iter().any(|f| f == "asf2") { "asf2".to_string() } else { road_families(&catalog)[0].clone() };
         let mut w = World::new(crate::world::WorldMeta::new("E", 128, 8.0), 100.0);
         let db = crate::model_info::ModelDb::new("Z:/none");
-        let req = |points: Vec<[f32; 2]>, start| RouteRequest { family: family.clone(), points, terrain_route: false, settings: Default::default(), forbidden: vec![], roads: vec![], start, laid: vec![] };
+        let req = |points: Vec<[f32; 2]>, start| RouteRequest { family: family.clone(), points, terrain_route: false, settings: Default::default(), forbidden: vec![], roads: vec![], start, laid: vec![], decks: Vec::new() };
         let first = build_route(&mut w, &db, &req(vec![[300.0, 500.0], [500.0, 500.0]], None), &catalog, &Job::default()).unwrap();
         assert!(is_cap(first.parts.last().unwrap(), &catalog) && is_cap(&first.parts[0], &catalog));
         let joined = |chain: &[dayz_road_tool::roads::PlacedPart]| {
@@ -4382,7 +4408,7 @@ mod tests {
         w.base = g.map;
         w.recompose(None);
         let t0 = std::time::Instant::now();
-        let mut req = RouteRequest { family: "asf2".into(), points: vec![[2200.0, 6500.0], [2500.0, 6300.0]], terrain_route: true, settings: Default::default(), forbidden: vec![], roads: vec![], start: None, laid: vec![] };
+        let mut req = RouteRequest { family: "asf2".into(), points: vec![[2200.0, 6500.0], [2500.0, 6300.0]], terrain_route: true, settings: Default::default(), forbidden: vec![], roads: vec![], start: None, laid: vec![], decks: Vec::new() };
         let r = build_route(&mut w, &crate::model_info::ModelDb::new("Z:/none"), &req, &catalog, &Job::default()).unwrap();
         println!("catalog {} parts {} in {:?}, line {}", catalog.len(), r.objects.len(), t0.elapsed(), r.centerline.len());
         assert!(!r.objects.is_empty());
@@ -4750,7 +4776,7 @@ mod vanilla_roads {
                 forbidden: Vec::new(),
                 roads: Vec::new(),
                 start: None,
-                laid: Vec::new(),
+                decks: Vec::new(), laid: Vec::new(),
             };
             let res = build_route(&mut w, &db, &req, &catalog, &Job::default()).unwrap();
             assert!(res.parts.len() >= 4, "{family}: too few parts");

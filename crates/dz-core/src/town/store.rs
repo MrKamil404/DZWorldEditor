@@ -9,18 +9,19 @@ use crate::world::{RoadGrading, RoadRoute, World};
 use std::collections::{HashMap, HashSet};
 
 /// What the last run of a generator put on the map: its objects with the parts of its streets,
-/// and the ids of the streets.
+/// and the ids of the streets and of the generated bridges.
 #[derive(Clone, Debug, Default)]
 pub struct Own {
     pub objects: Vec<u32>,
     pub routes: Vec<u64>,
+    pub net_roads: Vec<u64>,
 }
 
 pub fn own(w: &World, id: u64) -> Own {
     let Some(g) = w.generators.iter().find(|g| g.id == id) else { return Own::default() };
     let mut objects = g.objects.clone();
     objects.extend(w.routes.iter().filter(|r| g.routes.contains(&r.id)).flat_map(|r| r.objects.iter().copied()));
-    Own { objects, routes: g.routes.clone() }
+    Own { objects, routes: g.routes.clone(), net_roads: g.net_roads.clone() }
 }
 
 /// A light copy of the map for [`super::build`]: the land, surfaces, roads and the objects round
@@ -40,11 +41,16 @@ pub fn copy_for(w: &World, id: u64, area: &super::Area) -> World {
     }
     c.routes = w.routes.iter().filter(|r| !old.routes.contains(&r.id)).cloned().collect();
     c.road_net = w.road_net.clone();
+    old.net_roads.iter().for_each(|e| c.road_net.remove_edge(*e));
     c.road_cache = w.road_cache.clone();
+    // Rivers and lakes are known better by their outlines than by their models.
+    let waters = |g: &&crate::library::GeneratorInstance| !g.courses.is_empty() || !g.ponds.is_empty();
+    let known: HashSet<u32> = w.generators.iter().filter(waters).flat_map(|g| g.objects.iter().copied()).filter(|i| w.objects.get(*i).is_some_and(|o| crate::objects::is_water_model(w.objects.model_path(o)))).collect();
+    c.generators = w.generators.iter().filter(waters).map(|g| crate::library::GeneratorInstance { objects: Vec::new(), removed: Vec::new(), ..g.clone() }).collect();
     let r = area.radius + 80.0;
     let mut near = Vec::new();
     w.objects.for_each_in(area.centre[0] - r, area.centre[1] - r, area.centre[0] + r, area.centre[1] + r, |i, o| {
-        if !mine.contains(&i) {
+        if !mine.contains(&i) && !known.contains(&i) {
             near.push(*o);
         }
     });
@@ -81,6 +87,7 @@ fn clear(w: &mut World, id: u64, change: &mut Vec<(u32, Option<crate::objects::O
     let Some(g) = w.generators.iter_mut().find(|g| g.id == id) else { return area };
     g.objects.clear();
     g.routes.clear();
+    std::mem::take(&mut g.net_roads).iter().for_each(|e| w.road_net.remove_edge(*e));
     let removed = std::mem::take(&mut g.removed);
     let back: Vec<crate::objects::Obj> = removed.iter().map(|r| { let m = w.objects.intern(&r.model); r.object(m) }).collect();
     let count = back.len();
@@ -91,7 +98,7 @@ fn clear(w: &mut World, id: u64, change: &mut Vec<(u32, Option<crate::objects::O
 /// Puts `town` on the map as what generator `id` made. `models` are the model paths its objects
 /// count in.
 pub fn put(w: &mut World, db: &ModelDb, id: u64, town: Town, models: &[String]) -> Put {
-    let before = (w.generators.clone(), w.modifiers.clone(), w.routes.clone());
+    let before = (w.generators.clone(), w.modifiers.clone(), w.routes.clone(), w.road_net.clone());
     let layer = own(w, id).objects.first().and_then(|i| w.objects.get(*i)).map(|o| o.layer()).unwrap_or_else(|| w.target_layer());
     let mut change = Vec::new();
     let mut area = clear(w, id, &mut change);
@@ -162,6 +169,12 @@ pub fn put(w: &mut World, db: &ModelDb, id: u64, town: Town, models: &[String]) 
         routes.push(route.id);
         w.routes.push(route);
     }
+    let net_roads: Vec<u64> = town.spans.iter().filter_map(|s| {
+        let (a, b) = (w.road_net.add_node(s.from), w.road_net.add_node(s.to));
+        let edge = w.road_net.connect(a, b, &s.family)?;
+        w.road_net.set_built(edge, Some(s.bridge.clone()), None);
+        Some(edge)
+    }).collect();
     // What generators and roads own is theirs to take away.
     keep.extend(w.generators.iter().flat_map(|g| g.objects.iter().copied()));
     keep.extend(w.routes.iter().flat_map(|r| r.objects.iter().copied()));
@@ -191,11 +204,36 @@ pub fn put(w: &mut World, db: &ModelDb, id: u64, town: Town, models: &[String]) 
         }
     }
     if let Some(g) = w.generators.iter_mut().find(|g| g.id == id) {
-        (g.objects, g.routes, g.removed) = (ids, routes, removed);
+        (g.objects, g.routes, g.removed, g.net_roads) = (ids, routes, removed, net_roads);
     }
     let mut changes = vec![Change::Objects(change), Change::Generators(before.0), Change::Routes(before.2)];
+    if w.road_net != before.3 {
+        changes.push(Change::RoadNet(before.3));
+    }
     if area.is_some() {
         changes.push(Change::Modifiers(before.1));
     }
     Put { changes, area }
+}
+
+/// Copies generated roads with their ends, for a copy of the generator that laid them. Gives the
+/// copies.
+pub fn copy_net_roads(w: &mut World, roads: &[u64]) -> Vec<u64> {
+    roads.iter().filter_map(|id| {
+        let e = w.road_net.edge(*id)?.clone();
+        let [a, b] = [w.road_net.node(e.a)?.pos, w.road_net.node(e.b)?.pos];
+        let (a, b) = (w.road_net.add_node(a), w.road_net.add_node(b));
+        let new = w.road_net.connect(a, b, &e.family)?;
+        let copy = w.road_net.edges.iter_mut().find(|x| x.id == new)?;
+        *copy = crate::road_net::NetEdge { id: new, a, b, part_of: None, ..e };
+        Some(new)
+    }).collect()
+}
+
+/// Moves generated roads with what the generator that laid them made.
+pub fn move_net_roads(w: &mut World, roads: &[u64], m: &crate::world::Motion) {
+    let ends: HashSet<u64> = w.road_net.edges.iter().filter(|e| roads.contains(&e.id)).flat_map(|e| [e.a, e.b]).collect();
+    for n in w.road_net.nodes.iter_mut().filter(|n| ends.contains(&n.id)) {
+        n.pos = m.apply(n.pos);
+    }
 }

@@ -6,6 +6,8 @@
 //! to list where the models with that in their name stand, `prefabs` to put in a plot, a town
 //! hall and a playground laid out as prefabs, `homes=W0,W1,D0,D1`, `terraces=...` and
 //! `services=...` for the width and depth of plots, `regular=R` and `exits=N` for the streets,
+//! `river=W` for a river of that width, `off=M` metres from the middle, with `bridges=N`,
+//! `longest=M` and `generated` or `nobridge` for the bridges over it,
 //! `scattered=S` for the share of estates whose blocks stand freely, `slits` to list where city
 //! houses stand next to one another without touching (at a slant they are further apart than it
 //! says), and those that stand on their own.
@@ -44,6 +46,11 @@ fn main() -> anyhow::Result<()> {
     if let Some(s) = args.iter().find_map(|a| a.strip_prefix("regular=")?.parse().ok()) { g.streets.regular = s; }
     if let Some(s) = args.iter().find_map(|a| a.strip_prefix("exits=")?.parse().ok()) { g.streets.exits = s; }
     if let Some(s) = args.iter().find_map(|a| a.strip_prefix("scattered=")?.parse().ok()) { g.estates.scattered = s; }
+    let number = |key: &str| args.iter().find_map(|a| a.strip_prefix(key)?.parse::<f32>().ok());
+    if let Some(n) = number("bridges=") { g.streets.bridges.most = n as u32; }
+    if let Some(n) = number("longest=") { g.streets.bridges.longest = n; }
+    if has("generated") { g.streets.bridges.roads.iter_mut().for_each(|b| b.kind = town::TownBridgeKind::Generated); }
+    if has("nobridge") { g.streets.bridges.on = false; }
     let zoom: f32 = args.iter().find_map(|a| a.strip_prefix("zoom=")?.parse().ok()).unwrap_or(2.0);
 
     let root = Path::new("P:\\");
@@ -59,19 +66,31 @@ fn main() -> anyhow::Result<()> {
             }
         }
     }
-    w.recompose(None);
     let middle = w.meta.size_m() * 0.5;
+    if let Some(wide) = number("river=") {
+        let course = river(&mut w, middle + number("off=").unwrap_or(90.0), wide * 0.5);
+        // Pieces of water of the game, to see it in the editor.
+        let water = w.objects.intern(r"dz\water\streams\river_24_24.p3d");
+        let top = db.get(r"dz\water\streams\river_24_24.p3d").max[1];
+        let mut objects = vec![];
+        for (s, l) in course.points.windows(2).zip(&course.level) {
+            let yaw = (s[1][0] - s[0][0]).atan2(s[1][1] - s[0][1]).to_degrees();
+            objects.push(w.objects.insert(dz_core::objects::Obj { x: s[0][0], z: s[0][1], elevation: l - top, yaw, pitch: 0.0, roll: 0.0, scale: wide / 24.0, model: water, flags: dz_core::objects::FLAG_ABSOLUTE }));
+        }
+        w.generators.push(dz_core::library::GeneratorInstance { id: 5, name: "River".into(), kind: dz_core::library::GeneratorKind::Pond(Default::default()), target: dz_core::library::GenTarget::Map, objects, modifier: None, removed: vec![], mask_modifier: None, sat_modifier: None, holes: vec![], courses: vec![course], river_modifier: None, ponds: vec![], net_roads: vec![], routes: vec![] });
+    }
+    w.recompose(None);
     if has("road") {
         let points: Vec<[f32; 2]> = (0..12).map(|k| { let x = 200.0 + k as f32 * 150.0; [x, middle + 40.0 + (x / 260.0).sin() * 60.0] }).collect();
         let settings = dayz_road_tool::document::RoutingSettings::default();
-        let req = gen::RouteRequest { family: "asf2".into(), points: points.clone(), terrain_route: false, settings: settings.clone(), forbidden: vec![], roads: vec![], start: None, laid: vec![] };
+        let req = gen::RouteRequest { family: "asf2".into(), points: points.clone(), terrain_route: false, settings: settings.clone(), forbidden: vec![], roads: vec![], start: None, laid: vec![], decks: Vec::new() };
         let r = gen::build_route(&mut w, &db, &req, &catalog, &job)?;
         let objects = r.objects.iter().map(|o| w.objects.insert(*o)).collect();
         w.routes.push(RoadRoute { name: "Old road".into(), family: "asf2".into(), points: points.clone(), centerline: r.centerline, objects, id: 7, decks: vec![], terrain_route: false, settings, grade: false, grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), profile: vec![], modifier: None, parts: r.parts, fitted: points, method: Default::default() });
     }
     let area = Area::round([middle, middle], g.radius);
     let id = 77;
-    w.generators.push(dz_core::library::GeneratorInstance { id, name: "Town".into(), kind: dz_core::library::GeneratorKind::Town(Box::new(g.clone())), target: dz_core::library::GenTarget::Point([middle, middle]), objects: vec![], modifier: None, removed: vec![], mask_modifier: None, sat_modifier: None, holes: vec![], courses: vec![], river_modifier: None, ponds: vec![], routes: vec![] });
+    w.generators.push(dz_core::library::GeneratorInstance { id, name: "Town".into(), kind: dz_core::library::GeneratorKind::Town(Box::new(g.clone())), target: dz_core::library::GenTarget::Point([middle, middle]), objects: vec![], modifier: None, removed: vec![], mask_modifier: None, sat_modifier: None, holes: vec![], courses: vec![], river_modifier: None, ponds: vec![], routes: vec![], net_roads: Vec::new() });
 
     if let Some(dir) = args.iter().find_map(|a| a.strip_prefix("project=")) {
         for (name, color) in [("cp_grass", [90, 130, 60]), ("cp_dirt", [120, 90, 60]), ("cp_gravel", [150, 145, 135]), ("cp_concrete1", [170, 170, 165])] {
@@ -82,10 +101,16 @@ fn main() -> anyhow::Result<()> {
     }
     let start = std::time::Instant::now();
     let made = town::build(&mut w, &db, &catalog, &area, &g, &job)?;
-    println!("made in {:.2} s: {} homes, {} others, {} objects, {} streets with {} parts, {} pads, {} of {} corners with a corner house", start.elapsed().as_secs_f32(), made.homes, made.others, made.objects.len(), made.roads.len(), made.roads.iter().map(|r| r.road.objects.len()).sum::<usize>(), made.pads.len(), made.corners[1], made.corners[0]);
+    println!("made in {:.2} s: {} homes, {} others, {} objects, {} streets with {} parts, {} pads, {} of {} corners with a corner house, {} bridges", start.elapsed().as_secs_f32(), made.homes, made.others, made.objects.len(), made.roads.len(), made.roads.iter().map(|r| r.road.objects.len()).sum::<usize>(), made.pads.len(), made.corners[1], made.corners[0], made.bridges);
     for r in &made.roads {
         let climb = r.profile.windows(2).map(|s| (s[1][2] - s[0][2]).abs() / (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]).max(0.1) * 100.0).fold(0.0, f32::max);
         println!("  {:<16} {:<10} {:>5.0} m, steepest {:.0} %", r.name, r.family, r.road.centerline.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum::<f32>(), climb);
+    }
+    for d in made.roads.iter().flat_map(|r| &r.road.decks) {
+        println!("  bridge of the game, {:.0} m at {:.0},{:.0}, deck at {:.1} m, ground {:.1} and {:.1}", (d.to[0] - d.from[0]).hypot(d.to[1] - d.from[1]), d.from[0], d.from[1], d.height, w.height.sample(d.from[0], d.from[1]), w.height.sample(d.to[0], d.to[1]));
+    }
+    for d in &made.spans {
+        println!("  generated bridge {}, {:.0} m at {:.0},{:.0}", d.bridge.kind, (d.to[0] - d.from[0]).hypot(d.to[1] - d.from[1]), d.from[0], d.from[1]);
     }
     let paint: Vec<Vec<Vec<[f32; 2]>>> = made.paint.iter().map(|p| p.polygons.clone()).collect();
     let models: Vec<String> = w.objects.models.iter().map(|m| m.path.clone()).collect();
@@ -129,6 +154,26 @@ fn main() -> anyhow::Result<()> {
     draw(&w, &db, &paint, &view, zoom, Path::new(&out))
 }
 
+/// Digs a winding river into the land, `half` metres from its middle to its edge, in a shallow
+/// valley.
+fn river(w: &mut World, z: f32, half: f32) -> dz_core::rivers::Course {
+    let size = w.meta.size_m();
+    let n = (size / 6.0) as usize;
+    let points: Vec<[f32; 2]> = (0..=n).map(|k| { let x = k as f32 / n as f32 * size; [x, z + (x / 130.0).sin() * 34.0 + (x / 47.0).sin() * 7.0] }).collect();
+    let level: Vec<f32> = points.iter().map(|p| 52.0 - p[0] * 0.002).collect();
+    for j in 0..w.base.rows {
+        for i in 0..w.base.cols {
+            let p = [i as f32 * w.base.cell, j as f32 * w.base.cell];
+            let (d, y) = points.windows(2).zip(&level).map(|(s, l)| (dz_core::footprint::to_segment(p, s[0], s[1]).0, *l)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            let k = j * w.base.cols + i;
+            let land = w.base.data[k];
+            // The bed, the bank up to two metres over the water, and the valley up to the land.
+            w.base.data[k] = if d < half { y - 1.6 } else if d < half + 7.0 { y - 1.6 + (d - half) / 7.0 * 3.6 } else { let t = ((d - half - 7.0) / 90.0).min(1.0); (y + 2.0) + (land - y - 2.0) * t * t * (3.0 - 2.0 * t) };
+        }
+    }
+    dz_core::rivers::Course { half: vec![half; points.len()], points, level, ..Default::default() }
+}
+
 /// Half of what a footprint covers along a direction.
 fn reach(f: &dz_core::footprint::Footprint, d: [f32; 2]) -> f32 {
     (0..2).map(|k| f.half[k] * (f.axes[k][0] * d[0] + f.axes[k][1] * d[1]).abs()).sum()
@@ -153,6 +198,19 @@ fn draw(w: &World, db: &ModelDb, paint: &[Vec<Vec<[f32; 2]>>], view: &[f32], zoo
     const GROUND: [[u8; 3]; 4] = [[134, 158, 88], [150, 128, 92], [150, 128, 92], [158, 156, 150]];
     for (k, p) in paint.iter().enumerate() {
         for o in p { fill(o, GROUND[if k > 3 { 2 } else { k }], 0.8); }
+    }
+    for c in w.generators.iter().flat_map(|g| &g.courses) {
+        for (s, h) in c.points.windows(2).zip(&c.half) {
+            let (dx, dz) = (s[1][0] - s[0][0], s[1][1] - s[0][1]);
+            let l = dx.hypot(dz) / h;
+            fill(&[[s[0][0] + dz / l, s[0][1] - dx / l], [s[1][0] + dz / l, s[1][1] - dx / l], [s[1][0] - dz / l, s[1][1] + dx / l], [s[0][0] - dz / l, s[0][1] + dx / l]], [70, 110, 160], 1.0);
+        }
+    }
+    for e in &w.road_net.edges {
+        let (Some(a), Some(b)) = (w.road_net.node(e.a), w.road_net.node(e.b)) else { continue };
+        let (dx, dz) = (b.pos[0] - a.pos[0], b.pos[1] - a.pos[1]);
+        let l = dx.hypot(dz) / 4.0;
+        fill(&[[a.pos[0] + dz / l, a.pos[1] - dx / l], [b.pos[0] + dz / l, b.pos[1] - dx / l], [b.pos[0] - dz / l, b.pos[1] + dx / l], [a.pos[0] - dz / l, a.pos[1] + dx / l]], [200, 60, 160], 1.0);
     }
     let mut late = Vec::new();
     for (_, o) in w.objects.iter() {

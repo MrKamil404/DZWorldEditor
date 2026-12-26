@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 
 mod backyards;
 mod blocks;
+mod bridges;
 mod corners;
 pub mod data;
 mod estates;
@@ -44,11 +45,12 @@ mod store;
 mod streets;
 mod street_side;
 mod surroundings;
+mod water;
 #[cfg(test)]
 mod tests;
 mod yards;
 
-pub use store::{copy_for, own, put, Own, Put};
+pub use store::{copy_for, copy_net_roads, move_net_roads, own, put, Own, Put};
 
 /// The map whose buildings, roads and fences a preset takes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -298,6 +300,65 @@ impl Default for TownGroup {
     }
 }
 
+/// What carries a street over a river.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TownBridgeKind {
+    /// The street ends on the bank.
+    None,
+    /// A stretch of generated road on a bridge.
+    Generated,
+    /// Pieces of a bridge of the game.
+    #[default]
+    #[serde(other)]
+    Game,
+}
+
+impl TownBridgeKind {
+    pub const ALL: [TownBridgeKind; 3] = [TownBridgeKind::Game, TownBridgeKind::Generated, TownBridgeKind::None];
+    pub fn name(self) -> &'static str {
+        match self {
+            TownBridgeKind::None => "No bridges",
+            TownBridgeKind::Generated => "Generated bridge",
+            TownBridgeKind::Game => "Bridge of the game",
+        }
+    }
+}
+
+/// The bridges of one kind of street.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownBridge {
+    pub kind: TownBridgeKind,
+    /// The bridge of the game, from the work drive; empty takes one as wide as the road.
+    pub model: String,
+    /// The kind of generated bridge, one of [`crate::road_net::bridge::KINDS`] or a kit.
+    pub style: String,
+}
+
+/// Bridges, which take the place to the other bank of a river.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownBridges {
+    pub on: bool,
+    /// Those of main streets, side streets, and lanes.
+    pub roads: [TownBridge; 3],
+    /// Most bridges in the whole place.
+    pub most: u32,
+    /// The longest one, in metres.
+    pub longest: f32,
+    /// Metres between two of them at least.
+    pub apart: f32,
+    /// Metres of walkway on both sides of generated ones.
+    pub walk: f32,
+}
+
+impl Default for TownBridges {
+    fn default() -> Self {
+        let road = |style: &str| TownBridge { style: style.into(), ..Default::default() };
+        Self { on: true, roads: [road("beams"), road("arches"), road("timber")], most: 3, longest: 80.0, apart: 140.0, walk: 1.2 }
+    }
+}
+
 /// How the streets are laid.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -338,13 +399,14 @@ pub struct TownStreets {
     pub square: f32,
     /// How often the town hall stands on it, 0..1. The square gets longer by its depth.
     pub town_hall: f32,
+    pub bridges: TownBridges,
 }
 
 impl Default for TownStreets {
     fn default() -> Self {
         Self {
             layout: TownLayout::Branching, use_roads: true, link: 250.0, heading: None, main_road: "asf2".into(), side_road: "asf3".into(), lane_road: "mud".into(),
-            block: 85.0, length: 190.0, curves: 0.5, regular: 1.0, exits: 2, branches: 0.7, lanes: 0.45, dead_ends: 0.6, max_grade: 12.0, grade: true, square: 0.0, town_hall: 0.85,
+            block: 85.0, length: 190.0, curves: 0.5, regular: 1.0, exits: 2, branches: 0.7, lanes: 0.45, dead_ends: 0.6, max_grade: 12.0, grade: true, square: 0.0, town_hall: 0.85, bridges: TownBridges::default(),
         }
     }
 }
@@ -780,16 +842,19 @@ impl TownGen {
                 g.radius = 120.0;
                 g.streets = TownStreets { layout: TownLayout::Linear, branches: 0.4, lanes: 1.0, dead_ends: 1.0, length: 80.0, ..g.streets };
                 g.services = TownServices { farms: 1, ..Default::default() };
+                g.streets.bridges.most = 1;
                 g.street_side.bus_stops = 0;
                 g.car_parks = TownCarParks { share: 0.3, bays: [2, 5], ..g.car_parks };
                 g.yards.sheds = 0.9;
             }
             TownSize::Village => {
+                g.streets.bridges.most = 1;
                 g.car_parks = TownCarParks { share: 0.6, bays: [3, 8], ..g.car_parks };
                 g.streets = TownStreets { block: 76.0, length: 210.0, exits: 3, branches: 0.8, lanes: 0.4, dead_ends: 0.35, ..g.streets };
             }
             TownSize::SmallTown => {
                 g.radius = 330.0;
+                g.streets.bridges.most = 2;
                 g.streets = TownStreets { block: 80.0, length: 260.0, curves: 0.45, exits: 3, branches: 0.9, lanes: 0.25, dead_ends: 0.6, square: 34.0, ..g.streets };
                 g.zones = [zone([1.0, 4.0], [2.0, 12.0], 0.03, 0.85, 0.0), zone([2.0, 7.0], [5.0, 34.0], 0.16, 0.45, 0.0), zone([3.0, 10.0], [8.0, 46.0], 0.24, 0.05, 0.0)];
                 g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, garages: 2, petrol_stations: 1, farms: 1, works: 1, parks: 1, ..Default::default() };
@@ -799,6 +864,7 @@ impl TownGen {
             }
             TownSize::City => {
                 g.radius = 480.0;
+                g.streets.bridges.most = 4;
                 g.car_parks = TownCarParks { share: 0.85, bays: [4, 18], ..g.car_parks };
                 g.streets = TownStreets { layout: TownLayout::Grid, block: 140.0, length: 700.0, curves: 0.45, exits: 4, branches: 0.78, lanes: 0.1, dead_ends: 0.7, square: 48.0, ..g.streets };
                 // Measured on real towns: those of Poland and Bohemia grew by themselves, those of
@@ -1018,6 +1084,14 @@ pub struct TownRoad {
     pub width: f32,
 }
 
+/// A generated bridge between two streets.
+pub struct TownSpan {
+    pub from: Point,
+    pub to: Point,
+    pub family: String,
+    pub bridge: crate::road_net::bridge::Bridge,
+}
+
 /// Polygons and the surface painted in them.
 pub struct TownPaint {
     pub layer: u8,
@@ -1136,6 +1210,9 @@ impl Wire {
 #[derive(Default)]
 pub struct Town {
     pub roads: Vec<TownRoad>,
+    pub spans: Vec<TownSpan>,
+    /// How many bridges there are, generated ones and those of the game.
+    pub bridges: usize,
     pub objects: Vec<Obj>,
     pub wires: Vec<Wire>,
     /// (index in `objects`, half length and half width of the ground levelled under it).
@@ -1161,9 +1238,14 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[dayz_road_tool::roads::Cata
     }
     let mut rng = rand::rngs::StdRng::seed_from_u64(g.seed);
     job.stage("Laying out the streets");
-    let site = plots::Site::read(w, db, area, g);
+    let mut site = plots::Site::read(w, db, area, g);
     let mut net = streets::plan(w, area, g, catalog, &site, &mut rng)?;
-    let roads = streets::lay(w, db, catalog, &mut net, g, job)?;
+    let (roads, spans) = streets::lay(w, db, catalog, &mut net, g, job)?;
+    // Nothing is built or grows where a bridge stands.
+    for d in &net.decks {
+        site.solids.push(bridges::ground(&d.span, net.streets[d.a].half));
+    }
+    let count = net.decks.len();
     job.check()?;
     job.stage("Placing the buildings");
     let mut town = plots::Builder::new(w, db, area, g, site, net);
@@ -1178,6 +1260,6 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[dayz_road_tool::roads::Cata
     town.lift_on_walks();
     job.check()?;
     let mut out = town.finish();
-    out.roads = roads;
+    (out.roads, out.spans, out.bridges) = (roads, spans, count);
     Ok(out)
 }

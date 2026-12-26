@@ -57,6 +57,13 @@ pub struct Kind {
     pub(super) under: f64,
 }
 
+impl Kind {
+    /// Metres from the road down to the underside of the bridge.
+    pub fn depth(&self) -> f32 {
+        (self.slab + self.under) as f32
+    }
+}
+
 pub const KINDS: &[Kind] = &[
     Kind { id: "beams", name: "Beams", material: "concrete", rail: "wall", span: 18.0, bare: false, slab: 0.28, under: 0.92 },
     Kind { id: "arches", name: "Arches", material: "stone", rail: "wall", span: 12.0, bare: false, slab: 0.55, under: 0.0 },

@@ -2970,16 +2970,19 @@ fn bridge_models() -> &'static [String] {
     cached.as_ref().unwrap().1
 }
 
+/// The bridge of the game a road goes over: one from the work drive, or by the width of the road.
+pub(crate) fn bridge_model_slot(ui: &mut egui::Ui, model: &mut String, thumbs: &crate::models::ThumbPeek) -> bool {
+    use crate::asset_browser::Pick;
+    let name = |m: &str| m.rsplit(['\\', '/']).next().unwrap_or(m).trim_end_matches(".p3d").to_string();
+    let items: Vec<crate::theme::PickItem<String>> = bridge_models().iter().map(|m| crate::theme::PickItem { key: m.clone(), name: name(m), note: m.clone(), model: Some(m.clone()), picture: None }).collect();
+    let known = |m: &str| bridge_models().iter().any(|b| b.eq_ignore_ascii_case(m));
+    crate::slots::preset_slot(ui, &t("Bridge model"), "bridge_model", model, Some((String::new(), t("By road width"))), &items, thumbs, &|p| if let Pick::Model(m) = p { known(m).then(|| m.clone()) } else { None }, &|m| (!m.is_empty()).then(|| Pick::Model(m.clone())), None, None)
+}
+
 fn routing_fields(ui: &mut egui::Ui, r: &mut dayz_road_tool::document::RoutingSettings, thumbs: &crate::models::ThumbPeek) -> bool {
     let mut changed = routing_search_fields(ui, r);
     changed |= routing_bridge_fields(ui, r);
-    {
-        use crate::asset_browser::Pick;
-        let name = |m: &str| m.rsplit(['\\', '/']).next().unwrap_or(m).trim_end_matches(".p3d").to_string();
-        let items: Vec<crate::theme::PickItem<String>> = bridge_models().iter().map(|m| crate::theme::PickItem { key: m.clone(), name: name(m), note: m.clone(), model: Some(m.clone()), picture: None }).collect();
-        let known = |m: &str| bridge_models().iter().any(|b| b.eq_ignore_ascii_case(m));
-        changed |= crate::slots::preset_slot(ui, &t("Bridge model"), "bridge_model", &mut r.bridge_model, Some((String::new(), t("By road width"))), &items, thumbs, &|p| if let Pick::Model(m) = p { known(m).then(|| m.clone()) } else { None }, &|m| (!m.is_empty()).then(|| Pick::Model(m.clone())), None, None);
-    }
+    changed |= bridge_model_slot(ui, &mut r.bridge_model, thumbs);
     row(ui, &t("Deck height"), |ui| {
         let shown = t(if r.deck_fixed { "Fixed" } else { "Between the banks" });
         egui::ComboBox::from_id_salt("deck_height").selected_text(shown).width(ui.available_width()).show_ui(ui, |ui| {

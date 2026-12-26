@@ -1227,7 +1227,7 @@ impl App {
         let world = self.doc.as_ref().map(|d| &d.world);
         let forbidden = self.line.forbidden.and_then(|i| world?.shape_layers.get(i)).map(|l| l.shapes.iter().filter(|s| s.kind == ShapeKind::Polygon).map(|s| s.points.clone()).collect()).unwrap_or_default();
         let roads = world.map(|w| w.routes.iter().filter(|r| !dayz_road_tool::rails::is_track_family(&r.family)).map(|r| r.centerline.clone()).collect()).unwrap_or_default();
-        gen::RouteRequest { family, points, terrain_route, settings, forbidden, roads, start: None, laid: Vec::new() }
+        gen::RouteRequest { family, points, terrain_route, settings, forbidden, roads, start: None, laid: Vec::new(), decks: Vec::new() }
     }
 
     /// Makes the terrain modifier of a route match its line and options. Returns what to undo.
@@ -3899,6 +3899,8 @@ impl App {
             doc.world.routes.push(copy);
             map.extend(m);
         }
+        let before_net = (!g.net_roads.is_empty()).then(|| doc.world.road_net.clone());
+        n.net_roads = dz_core::town::copy_net_roads(&mut doc.world, &g.net_roads);
         let new_id = n.id;
         doc.world.generators.push(n);
         for i in first_street..first_street + before_routes.iter().filter(|r| g.routes.contains(&r.id)).count() { self.sync_route_modifier(i); }
@@ -3907,6 +3909,7 @@ impl App {
         if doc.world.routes.len() != before_routes.len() {
             steps.push(Change::Routes(before_routes));
         }
+        steps.extend(before_net.map(Change::RoadNet));
         if doc.world.modifiers.len() != before_mods.len() {
             steps.push(Change::Modifiers(before_mods));
         }
@@ -3970,6 +3973,10 @@ impl App {
                     if changed > 0 && !steps.iter().any(|s| matches!(s, Change::Modifiers(_))) { steps.push(Change::Modifiers(mods)); }
                 }
                 let Some(doc) = &mut self.doc else { return steps };
+                if !g.net_roads.is_empty() {
+                    steps.push(Change::RoadNet(doc.world.road_net.clone()));
+                    dz_core::town::move_net_roads(&mut doc.world, &g.net_roads, m);
+                }
                 match &g.target {
                     GenTarget::Shape { layer, index } => {
                         if let Some(s) = doc.world.shape_layers.iter().position(|l| l.name == *layer).filter(|l| doc.world.shape_layers[*l].shapes.len() > *index) {

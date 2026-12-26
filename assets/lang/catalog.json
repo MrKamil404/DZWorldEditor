@@ -25387,5 +25387,80 @@
     "pl": "Modele",
     "de": "Modelle",
     "ru": "Модели"
-  }
+  },
+ "Bridges over rivers": {
+  "de": "Brücken über Flüsse",
+  "pl": "Mosty nad rzekami",
+  "ru": "Мосты через реки"
+ },
+ "Streets go over rivers and other water, and the place is built on both banks. Without bridges the streets end at the water.": {
+  "de": "Straßen führen über Flüsse und andere Gewässer, und der Ort entsteht an beiden Ufern. Ohne Brücken enden die Straßen am Wasser.",
+  "pl": "Ulice przechodzą nad rzekami i inną wodą, a miejscowość powstaje na obu brzegach. Bez mostów ulice kończą się przy wodzie.",
+  "ru": "Улицы проходят над реками и другой водой, и посёлок строится на обоих берегах. Без мостов улицы заканчиваются у воды."
+ },
+ "Most bridges": {
+  "de": "Höchstens Brücken",
+  "pl": "Najwięcej mostów",
+  "ru": "Больше всего мостов"
+ },
+ "Longest bridge m": {
+  "de": "Längste Brücke m",
+  "pl": "Najdłuższy most m",
+  "ru": "Самый длинный мост, м"
+ },
+ "Where the water is wider, the streets end at it.": {
+  "de": "Wo das Wasser breiter ist, enden die Straßen daran.",
+  "pl": "Gdzie woda jest szersza, ulice kończą się przy niej.",
+  "ru": "Где вода шире, улицы заканчиваются у неё."
+ },
+ "Apart at least m": {
+  "de": "Abstand mindestens m",
+  "pl": "Odstęp co najmniej m",
+  "ru": "Расстояние не меньше, м"
+ },
+ "No bridges": {
+  "de": "Keine Brücken",
+  "pl": "Bez mostów",
+  "ru": "Без мостов"
+ },
+ "Generated bridge": {
+  "de": "Generierte Brücke",
+  "pl": "Most generowany",
+  "ru": "Сгенерированный мост"
+ },
+ "Bridge of the game": {
+  "de": "Brücke aus dem Spiel",
+  "pl": "Most z gry",
+  "ru": "Мост из игры"
+ },
+ "Walkways m": {
+  "de": "Gehwege m",
+  "pl": "Chodniki m",
+  "ru": "Тротуары, м"
+ },
+ "How wide the walkways on both sides of generated bridges are; 0 for none.": {
+  "de": "Wie breit die Gehwege auf beiden Seiten generierter Brücken sind; 0 für keine.",
+  "pl": "Szerokość chodników po obu stronach generowanych mostów; 0 oznacza ich brak.",
+  "ru": "Ширина тротуаров по обеим сторонам сгенерированных мостов; 0 — без них."
+ },
+ "A bridge of the game comes in pieces of one length and is part of the street. A generated bridge is a short generated road between two streets: it is as long as it has to be, and can be changed like any other generated road.": {
+  "de": "Eine Brücke aus dem Spiel besteht aus Teilen einer festen Länge und gehört zur Straße. Eine generierte Brücke ist eine kurze generierte Straße zwischen zwei Straßen: Sie ist so lang wie nötig und lässt sich wie jede andere generierte Straße ändern.",
+  "pl": "Most z gry składa się z części o jednej długości i należy do ulicy. Most generowany to krótka droga generowana między dwiema ulicami: ma dokładnie potrzebną długość i można go zmieniać jak każdą inną drogę generowaną.",
+  "ru": "Мост из игры собирается из частей одной длины и относится к улице. Сгенерированный мост — это короткая сгенерированная дорога между двумя улицами: он ровно такой длины, как нужно, и его можно менять, как любую другую сгенерированную дорогу."
+ },
+ "Bridges can also be generated ones, as long as they have to be. Turn on the experimental features in the settings to choose them.": {
+  "de": "Brücken können auch generiert werden, genau so lang wie nötig. Schalte in den Einstellungen die experimentellen Funktionen ein, um sie zu wählen.",
+  "pl": "Mosty mogą być też generowane, dokładnie takiej długości, jaka jest potrzebna. Aby je wybrać, włącz w ustawieniach funkcje eksperymentalne.",
+  "ru": "Мосты могут быть и сгенерированными, ровно нужной длины. Чтобы их выбрать, включите в настройках экспериментальные функции."
+ },
+ "The kit chosen for the bridges could not be loaded": {
+  "de": "Der für die Brücken gewählte Bausatz konnte nicht geladen werden",
+  "pl": "Nie udało się wczytać zestawu wybranego dla mostów",
+  "ru": "Не удалось загрузить набор, выбранный для мостов"
+ },
+ "{0}: {1} homes, {2} other buildings, {3} streets, {4} bridges": {
+  "de": "{0}: {1} Wohnhäuser, {2} andere Gebäude, {3} Straßen, {4} Brücken",
+  "pl": "{0}: domy: {1}, inne budynki: {2}, ulice: {3}, mosty: {4}",
+  "ru": "{0}: домов: {1}, других зданий: {2}, улиц: {3}, мостов: {4}"
+ }
 }

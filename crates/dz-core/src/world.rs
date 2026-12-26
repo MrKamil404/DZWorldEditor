@@ -1366,7 +1366,7 @@ pub struct RoadLine {
 
 impl From<&RoadRoute> for RoadLine {
     fn from(r: &RoadRoute) -> RoadLine {
-        RoadLine { id: r.id, name: r.name.clone(), family: r.family.clone(), line: r.centerline.clone(), on_ground: vec![r.centerline.clone()] }
+        RoadLine { id: r.id, name: r.name.clone(), family: r.family.clone(), line: r.centerline.clone(), on_ground: r.on_ground() }
     }
 }
 
@@ -1423,6 +1423,21 @@ impl Motion {
 }
 
 impl RoadRoute {
+    /// The stretches of its line between its bridges.
+    pub fn on_ground(&self) -> Vec<Vec<[f32; 2]>> {
+        let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.5;
+        let mut out: Vec<Vec<[f32; 2]>> = vec![Vec::new()];
+        for (k, p) in self.centerline.iter().enumerate() {
+            let before = k.checked_sub(1).map(|j| self.centerline[j]);
+            if before.is_some_and(|q| self.decks.iter().any(|d| near(d.from, q) && near(d.to, *p))) {
+                out.push(Vec::new());
+            }
+            out.last_mut().unwrap().push(*p);
+        }
+        out.retain(|l| l.len() > 1);
+        out
+    }
+
     /// Moves the line of the route with its parts, which are objects moved on their own.
     pub fn moved(&mut self, m: &Motion) {
         for p in self.points.iter_mut().chain(self.centerline.iter_mut()).chain(self.fitted.iter_mut()) {

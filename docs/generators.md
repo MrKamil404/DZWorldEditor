@@ -255,6 +255,24 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
     one, stands at its far end and looks at the street across it.
   * With **Build along roads that are already there**, a road through the place becomes its main
     street. With **Join a road nearby**, the main street is led on to the nearest road outside.
+* **Bridges** take the streets over a river, so the place is built on both of its banks. A street
+  that comes to water looks for a short way over it with even ground on both sides, and goes on
+  beyond. Where no street gets over by itself, one is led to the other bank. Bridges are level, as
+  high as the higher bank, and the street climbs to them.
+  * Choose the bridge for main streets, side streets and lanes on their own. **Bridge of the game**
+    is part of the street and comes in pieces of one length; it is as wide as the road, or the
+    model you choose. The wooden bridge for narrow roads is one piece long, so lanes only cross
+    small rivers with it. With **No bridges** such streets end at the water.
+  * **Generated bridge** is a short [generated road](roads.md) between two streets, exactly as long
+    as it has to be. Choose what it is built of, or a kit of your own models, and how wide its
+    walkways are. It can be changed like any other generated road. Generated roads are experimental:
+    turn on **Edit > Settings > General > Show experimental features** to choose it.
+  * **Most bridges**, **Longest bridge m** and **Apart at least m** say how many there are. Where the
+    water is wider than the longest bridge, the place ends at it, as it does with **Bridges over
+    rivers** off.
+  * Rivers and lakes made by the generators of the editor are known by their exact outline. Of water
+    built from the models of the game only the box round each model is known, so houses stay
+    further away from it.
 * **Middle, round it, edge**: houses stand closer to each other and to the road in the middle.
   Each of the three parts has its own distances, share of empty plots and terraced houses.
   * **Overgrown empty plots** says how many of the empty plots have bushes and young trees on them.

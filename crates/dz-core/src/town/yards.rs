@@ -152,7 +152,7 @@ impl Builder<'_> {
     pub fn plant(&mut self, name: &str, at: Point, crown: f32, outline: Option<&[Point]>, rng: &mut StdRng) -> bool {
         let Some(m) = self.model(self.local(name)) else { return false };
         let trunk = Footprint::new(at, 0.0, [0.4, 0.4]);
-        if outline.is_some_and(|o| !trunk.grown(0.3).corners().iter().all(|c| crate::shapes::point_in_polygon(o, c[0], c[1]))) || self.site.solids.hit(&trunk, crown) || self.free.hit(&trunk, 0.2) || !self.off_roads(&trunk, 0.8) {
+        if outline.is_some_and(|o| !trunk.grown(0.3).corners().iter().all(|c| crate::shapes::point_in_polygon(o, c[0], c[1]))) || self.site.solids.hit(&trunk, crown) || self.free.hit(&trunk, 0.2) || !self.off_roads(&trunk, 0.8) || !self.site.dry(self.w, at) {
             return false;
         }
         let (mut o, _) = self.pose(&m, 0, at, 0.0, rng.gen_range(0.0..360.0));

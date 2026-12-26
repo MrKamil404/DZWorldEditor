@@ -283,7 +283,7 @@ mod tests {
     }
 
     fn request(points: &[[f32; 2]], terrain_route: bool) -> RouteRequest {
-        RouteRequest { family: "asf2".into(), points: points.to_vec(), terrain_route, settings: Default::default(), forbidden: Vec::new(), roads: Vec::new(), start: None, laid: Vec::new() }
+        RouteRequest { family: "asf2".into(), points: points.to_vec(), terrain_route, settings: Default::default(), forbidden: Vec::new(), roads: Vec::new(), start: None, laid: Vec::new(), decks: Vec::new() }
     }
 
     fn new_road() -> NewRoad<'static> {

@@ -270,7 +270,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     let mut drop_masks: Vec<u32> = Vec::new();
     let mut drop_gens: Vec<u64> = Vec::new();
     let mut drop_routes: Vec<u64> = Vec::new();
-    let net_before = matches!(plan.target, Target::NetRoad(_)).then(|| w.road_net.clone());
+    let net_before = (matches!(plan.target, Target::NetRoad(_)) || w.generators.iter().any(|g| !g.net_roads.is_empty())).then(|| w.road_net.clone());
     let shapes_before = matches!(plan.target, Target::Shapes(_)).then(|| w.shape_layers.clone());
     let mut shapes_changed = false;
     // A generator with everything it made, as far as the plan lets it go.
@@ -422,7 +422,10 @@ pub fn execute(app: &mut App, plan: &Plan) {
     }
     // The streets of a town that goes; when they are kept, they stay as roads of their own.
     if !matches!(plan.target, Target::Generator(_)) || plan.removes(Kind::Streets) {
-        drop_routes.extend(gens_before.iter().filter(|g| drop_gens.contains(&g.id)).flat_map(|g| g.routes.iter().copied()));
+        for g in gens_before.iter().filter(|g| drop_gens.contains(&g.id)) {
+            drop_routes.extend(&g.routes);
+            g.net_roads.iter().for_each(|e| w.road_net.remove_edge(*e));
+        }
     }
     w.routes.retain(|r| !drop_routes.contains(&r.id));
     for r in &mut w.routes {
@@ -443,7 +446,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     if objects_changed { group.push(Change::Objects(change)); doc.dirty.objects = true; }
     group.push(Change::Generators(gens_before));
     group.push(Change::Routes(routes_before));
-    if let Some(before) = net_before {
+    if let Some(before) = net_before.filter(|n| *n != w.road_net) {
         group.push(Change::RoadNet(before));
         app.net.selected_edge = None;
         app.net.mark(None);
