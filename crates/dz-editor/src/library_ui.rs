@@ -1717,6 +1717,12 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Max roof slope °"), &mut g.max_slope, 5.0..=80.0);
             number(ui, t("Soft edge m"), &mut g.edge, 0.0..=2.0);
             ui.weak(t("Over this distance from an eave or the end of a ledge the snow comes down to nothing."));
+            crate::theme::check(ui, &mut g.icicles, t("Icicles at the eaves"));
+            if g.icicles {
+                number(ui, t("Longest icicle m"), &mut g.icicle_length, 0.1..=1.5);
+                number(ui, t("Amount of icicles"), &mut g.icicle_amount, 0.0..=1.0);
+            }
+            ui.weak(t("Icicles hang in groups from the low edges of roofs: houses, sheds, shelters, porches. None on tanks, containers, pallets, walls or wrecks, nor at gables and on roofs too steep for snow."));
             crate::theme::check(ui, &mut g.smooth, t("Smooth edges"));
             ui.weak(t("Smooth shading over gentle bends of the snow, like Shade Auto Smooth in Blender; sharp edges stay sharp. Off, every face is flat."));
             crate::theme::check(ui, &mut g.sakhal, t("Snow textures of Sakhal"));

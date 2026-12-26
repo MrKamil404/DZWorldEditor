@@ -2662,6 +2662,11 @@
   "pl": "Same wielkie litery",
   "ru": "Только заглавные"
  },
+ "Amount of icicles": {
+  "de": "Menge der Eiszapfen",
+  "pl": "Ilość sopli",
+  "ru": "Количество сосулек"
+ },
  "Bar across the name": {
   "de": "Strich durch den Namen",
   "pl": "Przekreślenie nazwy",
@@ -6392,6 +6397,16 @@
   "pl": "Erozja wodna",
   "ru": "Гидравлическая эрозия"
  },
+ "Icicles at the eaves": {
+  "de": "Eiszapfen an den Traufen",
+  "pl": "Sople na okapach",
+  "ru": "Сосульки на карнизах"
+ },
+ "Icicles hang in groups from the low edges of roofs: houses, sheds, shelters, porches. None on tanks, containers, pallets, walls or wrecks, nor at gables and on roofs too steep for snow.": {
+  "de": "Eiszapfen hängen in Gruppen an den unteren Dachkanten: an Häusern, Schuppen, Unterständen, Vordächern. Keine an Tanks, Containern, Paletten, Mauern oder Wracks, auch nicht an Giebeln und an Dächern, die zu steil für Schnee sind.",
+  "pl": "Sople wiszą grupami z niskich krawędzi dachów: domów, szop, wiat, ganków. Nie ma ich na zbiornikach, kontenerach, paletach, murach i wrakach, ani na szczytach dachów i dachach zbyt stromych na śnieg.",
+  "ru": "Сосульки висят группами на нижних краях крыш: домов, сараев, навесов, крылец. Их нет на баках, контейнерах, поддонах, стенах и обломках, а также на фронтонах и на слишком крутых для снега крышах."
+ },
  "Ignored type {0} is not in the type files": {
   "de": "Ignorierter Typ {0} ist nicht in den Typendateien",
   "pl": "Ignorowanego typu {0} nie ma w plikach typów",
@@ -6861,6 +6876,11 @@
   "de": "Länger bei langen Namen",
   "pl": "Dłuższa dla długich nazw",
   "ru": "Длиннее для длинных названий"
+ },
+ "Longest icicle m": {
+  "de": "Längster Eiszapfen m",
+  "pl": "Najdłuższy sopel m",
+  "ru": "Самая длинная сосулька м"
  },
  "Make a style from it...": {
   "de": "Daraus einen Stil erstellen...",

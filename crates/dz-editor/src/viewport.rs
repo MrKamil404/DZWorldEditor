@@ -8569,6 +8569,13 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                             if let Ok(v) = serde_json::from_value(now) { *x = v; }
                         }
                     }
+                    // `{"icicles":true}`: any of its settings, as JSON.
+                    K::Snow(x) if arg.trim().starts_with('{') => {
+                        if let (Ok(mut now), Ok(serde_json::Value::Object(new))) = (serde_json::to_value(&*x), serde_json::from_str::<serde_json::Value>(&arg)) {
+                            for (k, v) in new { now[k] = v; }
+                            if let Ok(v) = serde_json::from_value(now) { *x = v; }
+                        }
+                    }
                     // Its texture, material, normal map and shine; or the snow of Sakhal.
                     K::Snow(x) => {
                         x.sakhal = arg == "sakhal";

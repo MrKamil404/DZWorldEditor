@@ -109,7 +109,7 @@ Generators are in the Content Browser at the bottom of the window. Drop one on a
 | Surfaces and clean-up | Rule-based surface painting (with biome presets), removing objects by category or name |
 | Landscape | Coast, cliffs and rocks, fields, wetland and marsh |
 | Along roads | Road verges with bushes and signs, railway surroundings, wrecks and road decals, road damage zones, roadblocks and checkpoints, tree alleys, objects on bends (guardrails), tourist trails |
-| Round buildings | Things round the buildings already on the map, snow and ivy on buildings |
+| Round buildings | Things round the buildings already on the map, snow with icicles and ivy on buildings |
 | Under the ground | Cave, mine adit, underground bunker |
 
 ## Importing
