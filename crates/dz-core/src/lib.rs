@@ -72,6 +72,7 @@ pub mod snow_look;
 pub mod surfaces;
 pub mod team;
 pub mod terrain;
+pub mod terrain_level;
 pub mod terrain_stamps;
 pub mod town;
 pub mod town_signs;

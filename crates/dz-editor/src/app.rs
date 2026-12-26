@@ -208,6 +208,8 @@ pub struct SculptSettings {
     pub resize_size: u32,
     pub resize_smooth: bool,
     pub resize_confirm: bool,
+    /// Metres the whole terrain is raised or lowered by.
+    pub level_by: f32,
 }
 
 pub struct PaintSettings {
@@ -1028,7 +1030,7 @@ impl App {
             mode: Mode::Select, gizmo: Gizmo::Move, gizmo_local: false, view_mode: ViewMode::Perspective,
             shading3: Shading::Lit, shading2: Shading::Lit, show_objects: true, show_grass: true, show_proxies: false, proxies: Default::default(), show_shadows: true, surface_catalog, step_sounds, surface_edit: None, material_edit: None, last_click: None, clutter_layers: Vec::new(), clutter_models: Vec::new(), show_water: true, show_lines: true, show_road_markers: true, show_modifier_markers: true,
             show_land_grid: false, show_tile_grid: false, show_contours: false, synthetic_modifiers: Default::default(), view_hovered: false, view_hovered_last: false, brushes: crate::brushes::load_all(), contour_interval: 10.0, camera_under: false, select_whole: true, whole: None, road_guard: (u64::MAX, 0), hole_tool: false, hole_radius: 2.0, hole_before: None, holes_seen: 0, ground_parts: Default::default(), bottom: BottomTab::Content,
-            sculpt: SculptSettings { tool: SculptTool::Raise, radius: 60.0, falloff: 0.6, strength: 10.0, shape: Default::default(), noise: 0.0, picture: None, spray: false, spray_density: 0.08, height: None, erode: 0.3, deposit: 0.3, talus: 35.0, resize_size: 2048, resize_smooth: true, resize_confirm: false },
+            sculpt: SculptSettings { tool: SculptTool::Raise, radius: 60.0, falloff: 0.6, strength: 10.0, shape: Default::default(), noise: 0.0, picture: None, spray: false, spray_density: 0.08, height: None, erode: 0.3, deposit: 0.3, talus: 35.0, resize_size: 2048, resize_smooth: true, resize_confirm: false, level_by: 10.0 },
             ground: Default::default(),
             paint: PaintSettings { layer: 0, radius: 15.0, scatter: 0.3, shape: Default::default(), picture: None, spray: false, spray_density: 0.08, only_on: None, conditions: Default::default(), picking: false, into_modifier: true, target: None, tile_debug: false, tile_debug_cache: None },
             place: PlaceSettings { model: None, random_yaw: true, scale_min: 1.0, scale_max: 1.0, align: false, brush: false, brush_radius: 20.0, brush_spacing: 4.0, brush_density: 2.0, brush_avoid: false, preset: None, prefab: None, pool: Vec::new(), auto_pad: false, pad_falloff: 8.0, pad_margin: 1.0, pad_follow: false, snap_surface: false, yaw: 0.0, turned: false, brush_max_slope: 90.0, eraser: Default::default() }, forest_tool: Default::default(),
@@ -2573,6 +2575,20 @@ impl App {
         self.open_world(world, dir);
     }
 
+    /// Raises the whole terrain by `by` metres, or lowers it when below 0, as one step to undo.
+    pub fn shift_terrain(&mut self, by: f32) {
+        if self.task.is_some() { return; }
+        let Some(doc) = &mut self.doc else { return };
+        let Some(step) = dz_core::terrain_level::shift(&mut doc.world, by) else { return };
+        let metres = format!("{}", (by.abs() * 100.0).round() / 100.0);
+        let label = if by > 0.0 { tf("Terrain raised by {0} m", &[&metres]) } else { tf("Terrain lowered by {0} m", &[&metres]) };
+        doc.history.push(label.clone(), step);
+        doc.dirty.objects = true;
+        self.net.forget_beds();
+        self.whole_height_changed();
+        self.info(label);
+    }
+
     /// Resamples the open world's heightmap grid to `new_size × new_size`, keeping the world size
     /// in metres and re-applying all terrain modifiers on a background thread.
     pub fn resize_terrain(&mut self, new_size: u32, smooth: bool) {
@@ -2791,7 +2807,13 @@ impl App {
 
     pub fn apply_touched(&mut self, t: Touched) {
         if let Some(r) = t.height {
-            self.height_changed(r);
+            // The lowest and highest point may be others then, and the view leaves out what lies
+            // beyond them.
+            if self.doc.as_ref().is_some_and(|d| d.world.height.full_rect() == r) {
+                self.whole_height_changed();
+            } else {
+                self.height_changed(r);
+            }
         }
         if let Some(r) = t.mask {
             self.mask_changed(r);
