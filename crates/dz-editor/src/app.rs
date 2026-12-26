@@ -364,6 +364,8 @@ pub struct LineSettings {
     pub crossroad_model: String,
     /// The next click on the selected route puts the crossroad there.
     pub crossroad_armed: bool,
+    /// The next click on the end of another road joins the selected route to it.
+    pub join_armed: bool,
     /// Diameter of the centre line of roundabouts, in metres.
     pub roundabout_diameter: f32,
     /// Clicks place roundabouts instead of drawing roads.
@@ -1030,7 +1032,7 @@ impl App {
             ground: Default::default(),
             paint: PaintSettings { layer: 0, radius: 15.0, scatter: 0.3, shape: Default::default(), picture: None, spray: false, spray_density: 0.08, only_on: None, conditions: Default::default(), picking: false, into_modifier: true, target: None, tile_debug: false, tile_debug_cache: None },
             place: PlaceSettings { model: None, random_yaw: true, scale_min: 1.0, scale_max: 1.0, align: false, brush: false, brush_radius: 20.0, brush_spacing: 4.0, brush_density: 2.0, brush_avoid: false, preset: None, prefab: None, pool: Vec::new(), auto_pad: false, pad_falloff: 8.0, pad_margin: 1.0, pad_follow: false, snap_surface: false, yaw: 0.0, turned: false, brush_max_slope: 90.0, eraser: Default::default() }, forest_tool: Default::default(),
-            line: LineSettings { points: Vec::new(), action: LineAction::Road, family: "asf2".into(), grade: true, fence_model: String::new(), fence_spacing: 4.0, route: true, routing: Default::default(), rail_routing: dayz_road_tool::document::RoutingSettings::rail(), grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), extend: None, extend_only: true, selected_route: None, selected_point: None, point_drag: None, typed: None, forbidden: None, draw: Default::default(), crossroad_model: String::new(), crossroad_armed: false, roundabout_diameter: 40.0, roundabout_armed: false, roundabout: None, live_keep: true }, live: Default::default(), road_parts: Default::default(), net: Default::default(),
+            line: LineSettings { points: Vec::new(), action: LineAction::Road, family: "asf2".into(), grade: true, fence_model: String::new(), fence_spacing: 4.0, route: true, routing: Default::default(), rail_routing: dayz_road_tool::document::RoutingSettings::rail(), grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), extend: None, extend_only: true, selected_route: None, selected_point: None, point_drag: None, typed: None, forbidden: None, draw: Default::default(), crossroad_model: String::new(), crossroad_armed: false, join_armed: false, roundabout_diameter: 40.0, roundabout_armed: false, roundabout: None, live_keep: true }, live: Default::default(), road_parts: Default::default(), net: Default::default(),
             stroke: None, mask_stroke: None, mask_mod_stroke: None,
             camera: Camera { pos: [0.0, 300.0, 0.0], yaw: 0.8, pitch: -0.4, fov: settings.fov.clamp(20.0, 120.0).to_radians(), speed: camera_speed },
             top_center: [0.0, 0.0], top_mpp: 8.0, view3: Default::default(), view2: Default::default(), view_mini: Default::default(), road_joins: Default::default(),
@@ -1271,7 +1273,7 @@ impl App {
     }
 
     /// Also makes the roads that cross route `i` meet it, and keeps tracks over road banks.
-    fn sync_route_and_crossings(&mut self, i: usize) -> Option<Vec<dz_core::world::TerrainModifier>> {
+    pub(crate) fn sync_route_and_crossings(&mut self, i: usize) -> Option<Vec<dz_core::world::TerrainModifier>> {
         use dayz_road_tool::rails::is_track_family as track;
         let mut before = self.sync_route_modifier(i);
         let doc = self.doc.as_ref()?;
@@ -1582,7 +1584,7 @@ impl App {
     /// Joins a stretch fitted from one end of route `i` to it: its end piece goes, the new
     /// models come, and everything else stays as it was.
     /// The object of an end piece the route keeps among its pieces.
-    fn cap_object(&self, r: &dz_core::world::RoadRoute, cap: &dayz_road_tool::roads::PlacedPart) -> Option<u32> {
+    pub(crate) fn cap_object(&self, r: &dz_core::world::RoadRoute, cap: &dayz_road_tool::roads::PlacedPart) -> Option<u32> {
         let w = &self.doc.as_ref()?.world;
         // Where the piece stands as an object, opening or closing the road, set as the editor
         // sets it or as road tools do.
@@ -1603,7 +1605,7 @@ impl App {
 
     /// The open end of a route that keeps no pieces, from the model at that end of its centre
     /// line: where the road goes on and which way, and the end piece to take off there.
-    fn open_end_from_objects(&self, r: &dz_core::world::RoadRoute, at_end: bool) -> Option<(dayz_road_tool::geometry::Port, Option<u32>)> {
+    pub(crate) fn open_end_from_objects(&self, r: &dz_core::world::RoadRoute, at_end: bool) -> Option<(dayz_road_tool::geometry::Port, Option<u32>)> {
         use dayz_road_tool::geometry::Port;
         use dayz_road_tool::roads::{endpoint, startpoint, PlacedPart};
         let w = &self.doc.as_ref()?.world;
@@ -2773,6 +2775,16 @@ impl App {
         crate::mission_ui::flush(self);
         let Some(doc) = &mut self.doc else { return };
         if let Some(t) = doc.history.redo(&mut doc.world) {
+            self.apply_touched(t);
+        }
+    }
+
+    /// Goes back or forward to the state with the first `done` steps of the history done.
+    pub fn go_to_step(&mut self, done: usize) {
+        self.ensure_mod_layers();
+        crate::mission_ui::flush(self);
+        let Some(doc) = &mut self.doc else { return };
+        if let Some(t) = doc.history.go_to(done, &mut doc.world) {
             self.apply_touched(t);
         }
     }

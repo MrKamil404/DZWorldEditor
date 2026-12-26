@@ -4,6 +4,7 @@ pub mod geometry;
 pub mod grading;
 pub mod i18n;
 pub mod odol;
+pub mod join;
 pub mod mesh3d;
 pub mod paa;
 pub mod rails;

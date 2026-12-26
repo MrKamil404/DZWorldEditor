@@ -33,10 +33,11 @@ pub enum Tab {
     Content,
     Output,
     Build,
+    History,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [Tab::Viewport, Tab::Tools, Tab::Outliner, Tab::Details, Tab::Content, Tab::Output, Tab::Build];
+    pub const ALL: [Tab; 8] = [Tab::Viewport, Tab::Tools, Tab::Outliner, Tab::History, Tab::Details, Tab::Content, Tab::Output, Tab::Build];
     pub fn name(self) -> &'static str {
         match self {
             Tab::Viewport => "Viewport",
@@ -46,6 +47,7 @@ impl Tab {
             Tab::Content => "Content Browser",
             Tab::Output => "Output Log",
             Tab::Build => "Build",
+            Tab::History => "History",
         }
     }
     fn icon(self) -> &'static str {
@@ -57,11 +59,12 @@ impl Tab {
             Tab::Content => icons::SQUARES_FOUR,
             Tab::Output => icons::TERMINAL_WINDOW,
             Tab::Build => icons::HAMMER,
+            Tab::History => icons::CLOCK_COUNTER_CLOCKWISE,
         }
     }
     /// Panels without a project have nothing to show, except the view and the content browser.
     fn needs_project(self) -> bool {
-        matches!(self, Tab::Tools | Tab::Outliner | Tab::Details)
+        matches!(self, Tab::Tools | Tab::Outliner | Tab::History | Tab::Details)
     }
     fn bottom(self) -> Option<BottomTab> {
         match self {
@@ -106,6 +109,9 @@ pub struct Layout {
     /// version with tabs it does not know) is dropped for the default one, never the settings.
     #[serde(deserialize_with = "lenient_dock", serialize_with = "save_dock", skip_serializing_if = "Option::is_none")]
     pub dock: Option<DockState<Tab>>,
+    /// The History tab was put beside the Outliner once in a layout saved before there was one;
+    /// closed after that, it stays closed.
+    pub history_added: bool,
 }
 
 impl Default for Layout {
@@ -119,6 +125,7 @@ impl Default for Layout {
             edge_sizes: default_edge_sizes(),
             generation: 0,
             dock: None,
+            history_added: false,
         }
     }
 }
@@ -166,8 +173,9 @@ pub fn default_dock(old: &Layout) -> DockState<Tab> {
     let mut windows = Vec::new();
     let tree = s.main_surface_mut();
     let mut centre = NodeIndex::root();
-    let mut side = |dock: Dock, tabs: Vec<Tab>, stacked: bool| {
-        let (first, rest) = if stacked { (vec![tabs[0]], tabs[1..].to_vec()) } else { (tabs.clone(), Vec::new()) };
+    // `below` tabs stand under the others, or beside them where there is no room for both.
+    let mut side = |dock: Dock, first: Vec<Tab>, below: Vec<Tab>| {
+        let tabs = [first.clone(), below.clone()].concat();
         let node = match dock {
             Dock::Left => { let [c, n] = tree.split_left(centre, 0.19, first); centre = c; n }
             Dock::Right => { let [c, n] = tree.split_right(centre, 0.74, first); centre = c; n }
@@ -175,11 +183,11 @@ pub fn default_dock(old: &Layout) -> DockState<Tab> {
             Dock::Window => { windows.push(tabs); return; }
             Dock::Hidden => return,
         };
-        if !rest.is_empty() { tree.split_below(node, 0.42, rest); }
+        if !below.is_empty() { tree.split_below(node, 0.42, below); }
     };
-    side(old.tools, vec![Tab::Tools], false);
-    side(old.scene, vec![Tab::Outliner, Tab::Details], true);
-    side(old.content, vec![Tab::Content, Tab::Output, Tab::Build], false);
+    side(old.tools, vec![Tab::Tools], vec![]);
+    side(old.scene, vec![Tab::Outliner, Tab::History], vec![Tab::Details]);
+    side(old.content, vec![Tab::Content, Tab::Output, Tab::Build], vec![]);
     if !bottom.is_empty() { tree.split_below(centre, 0.70, bottom); }
     for w in windows { s.add_window(w); }
     s
@@ -193,7 +201,9 @@ fn show_tab(s: &mut DockState<Tab>, tab: Tab) {
     }
     let neighbours: &[Tab] = match tab {
         Tab::Content | Tab::Output | Tab::Build => &[Tab::Content, Tab::Output, Tab::Build],
-        Tab::Outliner | Tab::Details => &[Tab::Details, Tab::Outliner],
+        Tab::Outliner => &[Tab::History, Tab::Details],
+        Tab::History => &[Tab::Outliner, Tab::Details],
+        Tab::Details => &[Tab::Outliner, Tab::History],
         _ => &[],
     };
     let tree = s.main_surface_mut();
@@ -206,9 +216,22 @@ fn show_tab(s: &mut DockState<Tab>, tab: Tab) {
     let Some((view, _)) = tree.find_tab(&Tab::Viewport) else { return };
     match tab {
         Tab::Tools => { tree.split_left(view, 0.22, vec![tab]); }
-        Tab::Outliner | Tab::Details => { tree.split_right(view, 0.72, vec![tab]); }
+        Tab::Outliner | Tab::History | Tab::Details => { tree.split_right(view, 0.72, vec![tab]); }
         _ => { tree.split_below(view, 0.70, vec![tab]); }
     }
+}
+
+/// Puts the History tab beside the Outliner of a layout from before there was one, behind the
+/// tab that is in front there. Without an Outliner on screen it is left to the Window layout menu.
+fn add_history(s: &mut DockState<Tab>) {
+    if s.find_tab(&Tab::History).is_some() { return; }
+    let Some((surface, node, _)) = s.find_tab(&Tab::Outliner) else { return };
+    if let egui_dock::Node::Leaf { tabs, .. } = &mut s[surface][node] { tabs.push(Tab::History); }
+}
+
+/// Brings the History tab to the front, for scripts.
+pub fn show_history(app: &mut App) {
+    if let Some(s) = &mut app.settings.layout.dock { show_tab(s, Tab::History); }
 }
 
 struct Viewer<'a> {
@@ -266,7 +289,7 @@ impl egui_dock::TabViewer for Viewer<'_> {
         // tools run their bars from edge to edge.
         let margin = match tab {
             Tab::Viewport | Tab::Tools => return None,
-            Tab::Outliner => egui::Margin::symmetric(4, 2),
+            Tab::Outliner | Tab::History => egui::Margin::symmetric(4, 2),
             Tab::Details => egui::Margin::symmetric(6, 4),
             _ => egui::Margin::same(4),
         };
@@ -296,6 +319,7 @@ fn tab_ui(app: &mut App, ui: &mut egui::Ui, tab: Tab) {
         Tab::Tools => crate::panels::modes_panel(app, ui),
         Tab::Outliner => crate::panels::outliner_tab(app, ui),
         Tab::Details => crate::panels::details_tab(app, ui),
+        Tab::History => crate::history_ui::ui(app, ui),
         Tab::Content => crate::panels::content_tab(app, ui),
         Tab::Output => {
             app.log_seen = app.log.len();
@@ -310,6 +334,10 @@ fn tab_ui(app: &mut App, ui: &mut egui::Ui, tab: Tab) {
 pub fn docked(app: &mut App, ctx: &egui::Context) {
     // A copy, so that the settings saved by a panel while it is drawn still hold the layout.
     let mut state = app.settings.layout.dock.clone().unwrap_or_else(|| default_dock(&app.settings.layout));
+    if !app.settings.layout.history_added {
+        add_history(&mut state);
+        app.settings.layout.history_added = true;
+    }
     // A tab of the bottom asked for elsewhere (a build shows the Build tab) comes to the front.
     let asked = egui::Id::new("dock_bottom_asked");
     if ctx.data(|d| d.get_temp::<BottomTab>(asked)) != Some(app.bottom) {
@@ -929,7 +957,7 @@ mod tests {
     fn panels_an_older_version_had_elsewhere_start_there() {
         let old = Layout { tools: Dock::Right, scene: Dock::Window, content: Dock::Hidden, ..Default::default() };
         let s = default_dock(&old);
-        assert_eq!(tabs(&s), vec![Tab::Viewport, Tab::Tools, Tab::Outliner, Tab::Details]);
+        assert_eq!(tabs(&s), vec![Tab::Viewport, Tab::Tools, Tab::Outliner, Tab::History, Tab::Details]);
         assert_eq!(s.surfaces_count(), 2, "the outliner and details float in a window");
     }
 
@@ -954,6 +982,19 @@ mod tests {
         let back: Layout = serde_json::from_value(saved).unwrap();
         assert!(back.dock.is_none());
         assert_eq!(back.generation, 5);
+    }
+
+    #[test]
+    fn a_layout_from_before_the_history_gets_it_beside_the_outliner() {
+        let mut s = default_dock(&Layout::default());
+        let at = s.find_tab(&Tab::History).unwrap();
+        s.remove_tab(at);
+        let (surface, node, _) = s.find_tab(&Tab::Outliner).unwrap();
+        add_history(&mut s);
+        add_history(&mut s);
+        assert_eq!(tabs(&s), Tab::ALL.to_vec());
+        assert_eq!(s.find_tab(&Tab::History).map(|(a, b, _)| (a, b)), Some((surface, node)));
+        assert!(matches!(&s[surface][node], egui_dock::Node::Leaf { active, .. } if active.0 == 0), "the outliner stays in front");
     }
 
     #[test]

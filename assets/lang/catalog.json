@@ -6672,6 +6672,101 @@
   "pl": "Poszarpanie granicy m",
   "ru": "Рваная граница, м"
  },
+ "History": {
+  "de": "Verlauf",
+  "pl": "Historia",
+  "ru": "История"
+ },
+ "Nothing was changed yet. Every change you make is listed here.": {
+  "de": "Es wurde noch nichts geändert. Jede Änderung wird hier aufgelistet.",
+  "pl": "Nic jeszcze nie zmieniono. Każda zmiana pojawi się na tej liście.",
+  "ru": "Пока ничего не изменено. Здесь появится каждое изменение."
+ },
+ "{0} steps": {
+  "de": "Schritte: {0}",
+  "pl": "Kroki: {0}",
+  "ru": "Шагов: {0}"
+ },
+ "{0} steps, {1} undone": {
+  "de": "Schritte: {0}, rückgängig: {1}",
+  "pl": "Kroki: {0}, cofnięte: {1}",
+  "ru": "Шагов: {0}, отменено: {1}"
+ },
+ "Before the first step": {
+  "de": "Vor dem ersten Schritt",
+  "pl": "Przed pierwszym krokiem",
+  "ru": "До первого шага"
+ },
+ "Undone. Click to do the steps again up to this one; a new change takes their place.": {
+  "de": "Rückgängig gemacht. Klicken, um die Schritte bis zu diesem wiederherzustellen; eine neue Änderung tritt an ihre Stelle.",
+  "pl": "Cofnięte. Kliknij, aby przywrócić kroki aż do tego; nowa zmiana zajmie ich miejsce.",
+  "ru": "Отменено. Щёлкните, чтобы вернуть шаги до этого включительно; новое изменение займёт их место."
+ },
+ "The project is at this step.": {
+  "de": "Das Projekt steht bei diesem Schritt.",
+  "pl": "Projekt jest teraz w tym kroku.",
+  "ru": "Проект сейчас на этом шаге."
+ },
+ "Click to go back to right after this step. The later ones stay listed until you change something.": {
+  "de": "Klicken, um zum Stand direkt nach diesem Schritt zurückzukehren. Die späteren bleiben in der Liste, bis du etwas änderst.",
+  "pl": "Kliknij, aby wrócić do stanu zaraz po tym kroku. Późniejsze kroki zostają na liście, dopóki czegoś nie zmienisz.",
+  "ru": "Щёлкните, чтобы вернуться к состоянию сразу после этого шага. Более поздние останутся в списке, пока вы что-нибудь не измените."
+ },
+ "Join with another road": {
+  "de": "Mit anderer Straße verbinden",
+  "pl": "Połącz z inną drogą",
+  "ru": "Соединить с другой дорогой"
+ },
+ "Join to a road": {
+  "de": "Mit einer Straße verbinden",
+  "pl": "Połącz z drogą",
+  "ru": "Соединить с дорогой"
+ },
+ "The two roads become one, without end pieces between them. A few pieces next to the gap may be laid again so that it closes. Both roads must be of the same type.": {
+  "de": "Die zwei Straßen werden zu einer, ohne Endstücke dazwischen. Einige Teile neben der Lücke können neu verlegt werden, damit sie sich schließt. Beide Straßen müssen vom selben Typ sein.",
+  "pl": "Dwie drogi stają się jedną, bez końcówek pomiędzy nimi. Kilka segmentów przy przerwie może zostać ułożonych na nowo, żeby się domknęła. Obie drogi muszą być tego samego typu.",
+  "ru": "Две дороги становятся одной, без концевых частей между ними. Несколько частей у разрыва могут быть уложены заново, чтобы он закрылся. Обе дороги должны быть одного типа."
+ },
+ "Click the end of the other road, marked with a blue ring (Esc cancels).": {
+  "de": "Klicke auf das Ende der anderen Straße, markiert mit einem blauen Ring (Esc bricht ab).",
+  "pl": "Kliknij koniec drugiej drogi, oznaczony niebieskim kółkiem (Esc anuluje).",
+  "ru": "Щёлкните конец другой дороги, отмеченный синим кольцом (Esc — отмена)."
+ },
+ "Railway tracks cannot be joined this way": {
+  "de": "Bahngleise lassen sich so nicht verbinden",
+  "pl": "Torów kolejowych nie można tak połączyć",
+  "ru": "Железнодорожные пути так соединить нельзя"
+ },
+ "Only roads of the same type can be joined; these are {0} and {1}": {
+  "de": "Nur Straßen desselben Typs lassen sich verbinden; diese sind {0} und {1}",
+  "pl": "Można łączyć tylko drogi tego samego typu, a te to {0} i {1}",
+  "ru": "Можно соединять только дороги одного типа, а эти — {0} и {1}"
+ },
+ "This end of the road already meets a crossroad or another road": {
+  "de": "Dieses Ende der Straße trifft schon auf eine Kreuzung oder eine andere Straße",
+  "pl": "Ten koniec drogi już łączy się ze skrzyżowaniem albo inną drogą",
+  "ru": "Этот конец дороги уже примыкает к перекрёстку или другой дороге"
+ },
+ "The open end of the road was not found among its models. Use Fit again on it first": {
+  "de": "Das offene Ende der Straße wurde unter ihren Modellen nicht gefunden. Passe sie zuerst neu an",
+  "pl": "Nie znaleziono otwartego końca drogi wśród jej modeli. Najpierw użyj na niej Dopasuj ponownie",
+  "ru": "Открытый конец дороги не найден среди её моделей. Сначала подгоните её заново"
+ },
+ "The pieces of this road type cannot close the gap between these ends. Move the ends apart, or turn them towards each other": {
+  "de": "Die Teile dieses Straßentyps können die Lücke zwischen diesen Enden nicht schließen. Rücke die Enden auseinander oder richte sie aufeinander aus",
+  "pl": "Segmenty tego typu drogi nie domkną przerwy między tymi końcami. Odsuń końce od siebie albo skieruj je ku sobie",
+  "ru": "Части этого типа дороги не могут закрыть разрыв между этими концами. Раздвиньте концы или поверните их друг к другу"
+ },
+ "Joining roads": {
+  "de": "Straßen werden verbunden",
+  "pl": "Łączenie dróg",
+  "ru": "Соединение дорог"
+ },
+ "Join roads": {
+  "de": "Straßen verbinden",
+  "pl": "Połącz drogi",
+  "ru": "Соединить дороги"
+ },
  "Join the pieces at corners": {
   "de": "Teile an Ecken verbinden",
   "pl": "Łącz elementy na załamaniach",

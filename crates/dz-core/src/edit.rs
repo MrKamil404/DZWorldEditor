@@ -547,6 +547,29 @@ impl History {
     pub fn labels(&self) -> Vec<String> {
         self.undo.iter().map(|(l, _)| l.clone()).collect()
     }
+    /// How many steps are done now, and how many there are with those undone.
+    pub fn steps(&self) -> (usize, usize) {
+        (self.undo.len(), self.undo.len() + self.redo.len())
+    }
+    /// Step `i` in the order the steps were made, the undone ones after those done.
+    pub fn step(&self, i: usize) -> Option<(&str, &Change)> {
+        let n = self.undo.len();
+        let (l, c) = if i < n { &self.undo[i] } else { self.redo.get((self.redo.len() + n).checked_sub(i + 1)?)? };
+        Some((l, c))
+    }
+    /// Undoes or redoes until the first `done` steps are done. None when they already are.
+    pub fn go_to(&mut self, done: usize, w: &mut World) -> Option<Touched> {
+        let mut all: Option<Touched> = None;
+        loop {
+            let step = match self.undo.len().cmp(&done) {
+                std::cmp::Ordering::Greater => self.undo(w),
+                std::cmp::Ordering::Less => self.redo(w),
+                std::cmp::Ordering::Equal => None,
+            };
+            let Some(t) = step else { return all };
+            all.get_or_insert_with(Touched::default).merge(t);
+        }
+    }
 }
 
 /// State of a sculpt stroke between mouse press and release.
@@ -1055,6 +1078,34 @@ mod tests {
         h.push("paint", m.finish().unwrap());
         h.undo(&mut w).unwrap();
         assert_eq!(w.mask.sample(1000.0, 1000.0, size), 0);
+    }
+    #[test]
+    fn going_to_a_step_undoes_and_redoes_all_between() {
+        let mut w = world();
+        let mut h = History::default();
+        let model = w.objects.intern("a.p3d");
+        for k in 0..4 {
+            let o = Obj { x: k as f32, z: 0.0, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model, flags: 0 };
+            let id = w.objects.insert(o);
+            h.push(format!("{k}"), Change::Objects(vec![(id, None, Some(o))]));
+        }
+        let names = |h: &History| (0..h.steps().1).map(|i| h.step(i).unwrap().0.to_string()).collect::<Vec<_>>();
+        assert!(h.go_to(4, &mut w).is_none());
+        assert!(h.go_to(1, &mut w).unwrap().objects);
+        assert_eq!((h.steps(), w.objects.len()), ((1, 4), 1));
+        assert_eq!(names(&h), ["0", "1", "2", "3"], "the undone steps keep their order");
+        h.go_to(3, &mut w);
+        assert_eq!((h.steps(), w.objects.len()), ((3, 4), 3));
+        assert_eq!(names(&h), ["0", "1", "2", "3"]);
+        // Past the last step, as far as it goes.
+        h.go_to(9, &mut w);
+        assert_eq!((h.steps(), w.objects.len()), ((4, 4), 4));
+        h.go_to(0, &mut w);
+        assert_eq!((h.steps(), w.objects.len()), ((0, 4), 0));
+        assert!(h.step(4).is_none());
+        // A new step takes the place of the undone ones.
+        h.push("new", Change::Objects(Vec::new()));
+        assert_eq!(names(&h), ["new"]);
     }
     #[test]
     fn grouped_changes_undo_together() {
