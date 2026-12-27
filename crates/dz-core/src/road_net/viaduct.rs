@@ -148,6 +148,28 @@ impl crate::world::World {
         }
         out
     }
+
+    /// Lays a road of the network. Where it crosses a motorway it goes over it on a viaduct, with
+    /// slip roads of the road type `slips` when there is one. Gives a part of the road.
+    pub fn lay_over(&mut self, styles: &HashMap<String, RoadStyle>, mut path: Path, road: &NewRoad, slips: Option<&str>) -> Option<u64> {
+        let under = self.motorways();
+        let mut over = path.go_over(&under);
+        let made = self.road_net.lay_road(styles, path, road);
+        if over.is_empty() {
+            return made;
+        }
+        if let Some(family) = slips {
+            let grade = road.grade.or(Some(super::bed::RoadGrade { width: 12.0, ..Default::default() }));
+            let slip = NewRoad { family, bridge: road.bridge.clone(), tunnel: road.tunnel.clone(), grade, motorway: None };
+            for o in &mut over {
+                self.road_net.interchange(styles, &under, o, &slip);
+            }
+        }
+        // Motorways of game parts have shaped this ground already.
+        let land = self.land_without(&[]);
+        self.road_net.raise_over(&self.custom_roads, &over, &land, &|_| None);
+        made
+    }
 }
 
 impl Path {
@@ -487,6 +509,25 @@ mod tests {
             let ahead = if right { ends[m][0] > 1000.0 } else { ends[m][0] < 1000.0 };
             assert_eq!(m == 1, ahead, "{ends:?}");
         }
+    }
+
+    #[test]
+    fn a_road_drawn_across_a_motorway_goes_over_it() {
+        let mut w = crate::world::World::new(crate::world::WorldMeta::new("test", 256, 8.0), 50.0);
+        w.road_net.lay_motorway(&HashMap::new(), Path::along(vec![[100.0, 1000.0], [1000.0, 1000.0], [1900.0, 1000.0]]), &road("asf1"), &Make::default()).unwrap();
+        w.lay_road_beds();
+        let drawn = || Path { joins: true, ..Path::along(vec![[1000.0, 500.0], [1000.0, 1500.0]]) };
+        let mut plain = w.clone();
+        plain.lay_over(&HashMap::new(), drawn(), &road("asf2"), None).unwrap();
+        plain.lay_road_beds();
+        let bridge = plain.road_net.edges.iter().find(|e| e.bridge.is_some()).unwrap();
+        for n in [bridge.a, bridge.b] {
+            let p = plain.road_net.node(n).unwrap().pos;
+            assert!((plain.height.sample(p[0], p[1]) - 50.0 - CLEAR - 1.2).abs() < 0.6);
+        }
+        assert!((plain.height.sample(1000.0, 1000.0) - 50.0).abs() < 0.1);
+        w.lay_over(&HashMap::new(), drawn(), &road("asf2"), Some("asf3")).unwrap();
+        assert_eq!(w.road_net.whole_roads().iter().filter(|r| r.family == "asf3").count(), 4);
     }
 
     #[test]

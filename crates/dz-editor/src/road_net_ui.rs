@@ -77,6 +77,8 @@ pub struct NetTool {
     /// New roads are laid through the clicked points when they are all there (and may be searched
     /// across the terrain), instead of being shown while they are drawn.
     pub by_points: bool,
+    /// A new road that crosses a motorway gets slip roads there, besides the viaduct.
+    pub interchange: bool,
     /// The kind of bridges such a road gets over gaps and water.
     pub new_bridge: String,
     /// The selected node and road.
@@ -865,7 +867,7 @@ fn lay(app: &mut App, path: road_net::route::Path) {
     let before = doc.world.road_net.clone();
     let made = match &make {
         Some(m) => doc.world.road_net.lay_motorway(&app.net.styles, path, &road, m),
-        None => doc.world.road_net.lay_road(&app.net.styles, path, &road),
+        None => doc.world.lay_over(&app.net.styles, path, &road, app.net.interchange.then_some("asf3")),
     };
     if before != doc.world.road_net {
         doc.history.push(if make.is_some() { t("New motorway") } else { t("New road") }, Change::RoadNet(before));
@@ -1388,6 +1390,10 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                 crate::panels::motorway_fields(ui, &mut app.line.motorway_make);
             } else {
                 app.net.family = current;
+                let crossed = app.doc.as_ref().is_some_and(|d| d.world.road_net.edges.iter().any(|e| e.motorway.is_some()) || d.world.routes.iter().any(|r| r.motorway.is_some()));
+                if crossed {
+                    crate::theme::check_row(ui, &mut app.net.interchange, t("Interchange at motorways")).on_hover_text(t("A road that crosses a motorway goes over it on a viaduct. With this it also gets four slip roads that join it to the motorway."));
+                }
             }
             let methods = [
                 (true, crate::tool_icons::Glyph::DrawPoints, "By points", "Click the points of the road; Enter lays it through them."),

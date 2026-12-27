@@ -8175,6 +8175,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 app.line.motorway_make = m;
             }
         }
+        "netslips" => app.net.interchange = arg.starts_with('1'),
         "netroute" => {
             app.net.family = arg.split_whitespace().next().unwrap_or("asf2").to_string();
             app.net.by_points = true;
