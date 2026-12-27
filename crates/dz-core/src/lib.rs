@@ -59,6 +59,7 @@ pub mod maskmod;
 pub mod mesh_simplify;
 pub mod mission;
 pub mod project;
+pub mod projects;
 pub mod real_terrain;
 pub mod repair;
 pub mod road_net;

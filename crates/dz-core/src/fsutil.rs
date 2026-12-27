@@ -108,17 +108,41 @@ pub fn digest(parts: &[&[u8]]) -> String {
 
 /// Copies a directory tree.
 pub fn copy_tree(from: &Path, to: &Path, overwrite: bool) -> Result<()> {
+    copy_files(from, to, overwrite, &mut |_| Ok(()))
+}
+
+/// Copies a directory tree over what is there, telling the job how far it is. The job can stop
+/// it between files.
+pub fn copy_tree_with(from: &Path, to: &Path, job: &crate::Job) -> Result<()> {
+    let (total, mut done) = (tree_size(from).max(1), 0);
+    copy_files(from, to, true, &mut |bytes| {
+        done += bytes;
+        job.set_progress(done as f32 / total as f32);
+        job.check()
+    })
+}
+
+fn copy_files(from: &Path, to: &Path, overwrite: bool, copied: &mut dyn FnMut(u64) -> Result<()>) -> Result<()> {
     std::fs::create_dir_all(to)?;
     for e in std::fs::read_dir(from).with_context(|| format!("{}", from.display()))? {
         let e = e?;
         let target = to.join(e.file_name());
         if e.file_type()?.is_dir() {
-            copy_tree(&e.path(), &target, overwrite)?;
+            copy_files(&e.path(), &target, overwrite, copied)?;
         } else if overwrite || !target.exists() {
-            std::fs::copy(e.path(), &target)?;
+            copied(std::fs::copy(e.path(), &target).with_context(|| format!("{}", target.display()))?)?;
         }
     }
     Ok(())
+}
+
+/// Bytes in all files of a folder and the folders in it.
+fn tree_size(dir: &Path) -> u64 {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| match e.metadata() {
+        Ok(m) if m.is_dir() => tree_size(&e.path()),
+        Ok(m) => m.len(),
+        Err(_) => 0,
+    }).sum()
 }
 
 #[cfg(test)]
