@@ -1998,12 +1998,12 @@ impl App {
                 Ok(f) => {
                     f(self);
                     if self.status.is_empty() {
-                        self.status = title;
+                        self.status = title.clone();
                     }
                 }
                 Err(e) => self.error(format!("{title}: {e}")),
             }
-            crate::library_ui::planner_ui::task_ended(self, well, pushed);
+            crate::library_ui::planner_ui::task_ended(self, &title, well, pushed);
         }
         if self.task.is_none() {
             if let Some((family, points)) = self.route_queue.pop_front() {

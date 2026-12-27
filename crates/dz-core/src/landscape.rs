@@ -813,8 +813,9 @@ pub fn field_mask(w: &World, g: &FieldGen, fields: &[Vec<[f32; 2]>]) -> Vec<u8> 
     let balk = find_layer(w, &g.balk, &["grass", "meadow"]);
     let multi = g.multi_surface && layers.len() > 1 && g.multi_surface_amount > 0.0;
     let noise = multi.then(|| crate::satgen::field_noise(g.seed as u32));
+    let index = PolygonIndex::of_rings(strips.iter().map(|s| &s.ring));
     paint_mask(w, |x, z| {
-        let s = strips.iter().find(|s| crate::shapes::point_in_polygon(&s.ring, x, z)).filter(|s| s.made(x, z))?;
+        let s = index.first(x, z).map(|k| &strips[k]).filter(|s| s.made(x, z))?;
         let p = s.plot(x, z);
         if p.border_m < g.balk_width * 0.5 {
             balk
@@ -838,11 +839,9 @@ pub fn field_mask(w: &World, g: &FieldGen, fields: &[Vec<[f32; 2]>]) -> Vec<u8> 
 pub fn field_satellite(w: &World, root: &std::path::Path, g: &FieldGen, fields: &[Vec<[f32; 2]>], width: usize, height: usize, job: &crate::Job) -> (HashMap<crate::satmod::Key, crate::satmod::Tile>, usize) {
     let strips = field_strips(w, g, fields);
     let bounds: Vec<[f32; 4]> = strips.iter().map(|s| bounds_of(&s.ring)).collect();
+    let index = PolygonIndex::of_rings(strips.iter().map(|s| &s.ring));
     let plot = |x: f32, z: f32| {
-        let k = (0..strips.len()).find(|k| {
-            let b = bounds[*k];
-            x >= b[0] && z >= b[1] && x <= b[2] && z <= b[3] && crate::shapes::point_in_polygon(&strips[*k].ring, x, z)
-        })?;
+        let k = index.first(x, z)?;
         strips[k].made(x, z).then(|| strips[k].plot_to_edge(x, z))
     };
     let paint = crate::satgen::FieldPaint { brightness: g.brightness.max(0.0), look: g.look, rows: g.rows.max(0.0), variety: g.variety.max(0.0), turned: g.turned, hedges: g.hedges.clamp(0.0, 1.0), tracks: g.tracks.clamp(0.0, 1.0), balk_m: g.balk_width, seed: g.seed as u32 };

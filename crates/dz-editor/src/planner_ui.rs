@@ -192,7 +192,9 @@ pub fn stop(app: &mut App) {
 }
 
 /// Said by the editor when a task ended. `pushed` are the steps to undo there were before.
-pub fn task_ended(app: &mut App, well: bool, pushed: u64) {
+pub fn task_ended(app: &mut App, title: &str, well: bool, pushed: u64) {
+    // Scripted runs write how long each piece of the work took.
+    if app.autoscript.is_some() && at_work(app) { eprintln!("PLANTASK {title} well={well} at {:.0} s", app.ctx.input(|i| i.time)); }
     let started = app.planner.started.take();
     (app.planner.ended, app.planner.failed) = (app.planner.ended + u64::from(well), !well);
     // A generator run by its own button is noted in the plan too.
