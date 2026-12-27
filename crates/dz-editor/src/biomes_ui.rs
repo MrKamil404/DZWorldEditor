@@ -1031,7 +1031,7 @@ fn water_at(shown: &Shown, v: &View, at: [f32; 3]) -> Option<Pick> {
 
 /// Whether a click may switch a river or lake: with the tools that pick things on the map, but
 /// not with a brush or while something is drawn, placed or moved.
-fn takes_clicks(app: &App) -> bool {
+pub(super) fn takes_clicks(app: &App) -> bool {
     use crate::app::{LineAction, ShapeTool};
     match app.mode {
         Mode::Generate => true,
@@ -1388,15 +1388,7 @@ pub fn script(app: &mut App, arg: &str) {
         }
         "set" => {
             let Some(g) = gen_mut(app, Owner::Map(id)) else { return };
-            let (Ok(mut now), Ok(serde_json::Value::Object(new))) = (serde_json::to_value(&*g), serde_json::from_str(rest)) else {
-                eprintln!("BIOMES bad settings");
-                return;
-            };
-            for (k, v) in new { now[k] = v; }
-            match serde_json::from_value(now) {
-                Ok(v) => *g = v,
-                Err(e) => eprintln!("BIOMES {e}"),
-            }
+            set_json(g, rest, "BIOMES");
         }
         "show" => app.biomes.show = rest != "0",
         "water" => match rest.split_once(' ') {

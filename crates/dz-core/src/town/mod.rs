@@ -18,7 +18,6 @@
 //!   about 2 m from the edge of the road. Lamps stand 30 m apart, poles 28 to 32 m.
 //! * Yards are mown grass, the roadside is dirt or gravel, and the middle of a city concrete.
 use crate::footprint::Point;
-use crate::gen::RoadResult;
 use crate::model_info::ModelDb;
 use crate::objects::Obj;
 use crate::world::World;
@@ -50,7 +49,8 @@ mod water;
 mod tests;
 mod yards;
 
-pub use store::{copy_for, copy_net_roads, move_net_roads, own, put, Own, Put};
+pub use crate::owned::LaidRoad as TownRoad;
+pub use store::{copy_for, put, Put};
 
 /// The map whose buildings, roads and fences a preset takes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1078,19 +1078,6 @@ impl Area {
         let edge = self.outlines.iter().flat_map(|o| (0..o.len()).map(move |k| (o[k], o[(k + 1) % o.len()]))).map(|(a, b)| crate::footprint::to_segment(p, a, b).0).fold(f32::MAX, f32::min);
         d / (d + edge).max(0.1)
     }
-}
-
-/// A street laid from road parts.
-pub struct TownRoad {
-    pub name: String,
-    pub family: String,
-    /// What the road is drawn through, for changing it later.
-    pub points: Vec<Point>,
-    pub road: RoadResult,
-    pub settings: dayz_road_tool::document::RoutingSettings,
-    /// Heights of the levelled road bed along its line; empty when the ground is left alone.
-    pub profile: Vec<[f32; 3]>,
-    pub width: f32,
 }
 
 /// A generated bridge between two streets.

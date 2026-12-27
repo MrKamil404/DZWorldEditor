@@ -39,6 +39,8 @@ pub enum Kind {
     Owner,
     /// The generators that follow a route.
     Followers,
+    /// The places of a settlement network, with their names in the key points.
+    Places,
     /// The shape the deleted terrain modifiers gave the ground stays, written into the
     /// sculpted terrain (the heightmap exported as ASC).
     KeepTerrain,
@@ -95,6 +97,8 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
             }
             if g.mask_modifier.is_some_and(|m| w.mask_mods.position(m).is_some()) { part(Kind::Surface, t("The surface it painted"), true); }
             if g.sat_modifier.is_some_and(|m| w.sat.position(m).is_some()) { part(Kind::Satellite, t("Its part of the satellite image"), true); }
+            let places = places_of(w, g).len();
+            if places > 0 { part(Kind::Places, tf("Its places with all that stands there ({0})", &[&places.to_string()]), true); }
             tf("Delete generator {0}", &[&g.name])
         }
         Target::Route(id) => {
@@ -184,6 +188,12 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
     Some(Plan { target, title, parts, owner, note })
 }
 
+/// The generators of the places of a settlement network that are on the map.
+fn places_of(w: &dz_core::world::World, g: &dz_core::library::GeneratorInstance) -> Vec<u64> {
+    let dz_core::library::GeneratorKind::Places(p) = &g.kind else { return Vec::new() };
+    p.places.iter().chain(&p.gone).filter_map(|p| p.town).filter(|t| w.generators.iter().any(|x| x.id == *t)).collect()
+}
+
 /// Whether a generator targets one of `shapes` directly.
 fn on_shapes(target: &GenTarget, w: &dz_core::world::World, shapes: &[(usize, usize)]) -> bool {
     matches!(target, GenTarget::Shape { layer, index } if shapes.iter().any(|(l, s)| *s == *index && w.shape_layers.get(*l).is_some_and(|sl| sl.name == *layer)))
@@ -271,6 +281,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     let mut drop_gens: Vec<u64> = Vec::new();
     let mut drop_routes: Vec<u64> = Vec::new();
     let net_before = (matches!(plan.target, Target::NetRoad(_)) || w.generators.iter().any(|g| !g.net_roads.is_empty())).then(|| w.road_net.clone());
+    let points_before = plan.removes(Kind::Places).then(|| w.keypoints.clone());
     let shapes_before = matches!(plan.target, Target::Shapes(_)).then(|| w.shape_layers.clone());
     let mut shapes_changed = false;
     // A generator with everything it made, as far as the plan lets it go.
@@ -289,7 +300,14 @@ pub fn execute(app: &mut App, plan: &Plan) {
         }
     };
     match &plan.target {
-        Target::Generator(id) => take_generator(w, *id, false, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens),
+        Target::Generator(id) => {
+            take_generator(w, *id, false, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens);
+            if plan.removes(Kind::Places) {
+                let network = w.generators.iter().find(|g| g.id == *id).cloned();
+                for town in network.iter().flat_map(|g| places_of(w, g)) { take_generator(w, town, true, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens); }
+                if let Some(dz_core::library::GeneratorKind::Places(p)) = network.map(|g| g.kind) { p.take_labels(&mut w.keypoints); }
+            }
+        }
         Target::Route(id) => {
             if let Some(r) = w.routes.iter().find(|r| r.id == *id) {
                 drop_routes.push(*id);
@@ -400,6 +418,10 @@ pub fn execute(app: &mut App, plan: &Plan) {
         .any(|g| drop_gens.contains(&g.id) && matches!(g.kind, dz_core::library::GeneratorKind::Pond(_) | dz_core::library::GeneratorKind::Dam(_) | dz_core::library::GeneratorKind::Biomes(_)));
     // What stays forgets what was deleted, so that running it again starts afresh.
     w.generators.retain(|g| !drop_gens.contains(&g.id));
+    // A place deleted by hand is left out of its settlement network, and does not come back.
+    for g in &mut w.generators {
+        if let dz_core::library::GeneratorKind::Places(p) = &mut g.kind { p.leave_out(&drop_gens); }
+    }
     let mut holes_changed = false;
     if !drop_holes.is_empty() {
         let kept_holes: std::collections::HashSet<[u32; 2]> = w.generators.iter().flat_map(|g| g.holes.iter().copied()).collect();
@@ -414,18 +436,17 @@ pub fn execute(app: &mut App, plan: &Plan) {
         }
     }
     // The satellite image of the generators that go, unless it is to stay.
-    let drop_sats: Vec<u32> = gens_before.iter().filter(|g| drop_gens.contains(&g.id) && (!matches!(plan.target, Target::Generator(_)) || plan.removes(Kind::Satellite))).filter_map(|g| g.sat_modifier).collect();
+    let asked = |id: u64| plan.target == Target::Generator(id);
+    let drop_sats: Vec<u32> = gens_before.iter().filter(|g| drop_gens.contains(&g.id) && (!asked(g.id) || plan.removes(Kind::Satellite))).filter_map(|g| g.sat_modifier).collect();
     for g in &mut w.generators {
         if g.modifier.is_some_and(|m| drop_mods.contains(&m)) { g.modifier = None; }
         if g.river_modifier.is_some_and(|m| drop_mods.contains(&m)) { g.river_modifier = None; }
         if g.mask_modifier.is_some_and(|m| drop_masks.contains(&m)) { g.mask_modifier = None; }
     }
     // The streets of a town that goes; when they are kept, they stay as roads of their own.
-    if !matches!(plan.target, Target::Generator(_)) || plan.removes(Kind::Streets) {
-        for g in gens_before.iter().filter(|g| drop_gens.contains(&g.id)) {
-            drop_routes.extend(&g.routes);
-            g.net_roads.iter().for_each(|e| w.road_net.remove_edge(*e));
-        }
+    for g in gens_before.iter().filter(|g| drop_gens.contains(&g.id) && (!asked(g.id) || plan.removes(Kind::Streets))) {
+        drop_routes.extend(&g.routes);
+        g.net_roads.iter().for_each(|e| w.road_net.remove_edge(*e));
     }
     w.routes.retain(|r| !drop_routes.contains(&r.id));
     for r in &mut w.routes {
@@ -460,6 +481,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
             group.push(Change::Shapes(before));
         }
     }
+    if let Some(before) = points_before { group.push(Change::KeyPoints(before)); }
     if terrain { group.push(Change::Modifiers(mods_before)); }
     if !drop_masks.is_empty() { group.push(Change::MaskMods(masks_before)); }
     if !drop_sats.is_empty() { group.push(Change::Satellite(sats_before)); }

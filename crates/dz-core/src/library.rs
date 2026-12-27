@@ -799,6 +799,8 @@ pub enum GeneratorKind {
     Lakes(crate::lakes::LakeGen),
     /// Villages, small towns and cities with streets of road parts: see [`crate::town`].
     Town(Box<crate::town::TownGen>),
+    /// Where the towns and villages of a map lie, and their names: see [`crate::places`].
+    Places(Box<crate::places::PlacesGen>),
 }
 
 /// What a generator needs to be pointed at.
@@ -823,6 +825,7 @@ impl GeneratorKind {
             GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) | GeneratorKind::Ivy(_) => TargetKind::Area,
             GeneratorKind::Settlement(_) => TargetKind::Point,
             GeneratorKind::Town(_) => TargetKind::Place,
+            GeneratorKind::Places(_) => TargetKind::Map,
             // A river with water of its own also finds its streams in an area or on the map.
             GeneratorKind::River(g) if g.mesh => TargetKind::Any,
             GeneratorKind::Fence(_) | GeneratorKind::Dam(_) | GeneratorKind::PowerLine(_) | GeneratorKind::River(_) | GeneratorKind::Line(_) | GeneratorKind::LineTerrain(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::Underground(_) | GeneratorKind::Cableway(_) => TargetKind::Line,
@@ -869,6 +872,7 @@ impl GeneratorKind {
                 | GeneratorKind::Dam(_)
                 | GeneratorKind::Lakes(_)
                 | GeneratorKind::Town(_)
+                | GeneratorKind::Places(_)
         )
     }
     /// Variants of 0.4.4 to 0.6.1 that projects keep in `extra_generators`.
@@ -891,6 +895,7 @@ impl GeneratorKind {
             GeneratorKind::SurfacePaint { .. } => "Surface painting",
             GeneratorKind::Settlement(_) => "Group of buildings",
             GeneratorKind::Town(_) => "Village, town, city",
+            GeneratorKind::Places(_) => "Settlement network",
             GeneratorKind::Fence(_) => "Fence",
             GeneratorKind::PowerLine(_) => "Power line",
             GeneratorKind::Scatter(_) => "Area: Random",
@@ -1958,6 +1963,7 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(58, "Village", town(TownSize::Village)),
         make(59, "Small town", town(TownSize::SmallTown)),
         make(60, "City", town(TownSize::City)),
+        make(61, "Settlement network", GeneratorKind::Places(Box::default())),
         make(3, "Group of buildings", GeneratorKind::Settlement(SettlementRule::default())),
         make(4, "Fence", GeneratorKind::Fence(FenceGen::default())),
         make(5, "Power line", GeneratorKind::PowerLine(PowerGen::default())),
@@ -2620,6 +2626,13 @@ pub struct GeneratorInstance {
     /// The generated roads it laid: the bridges of a town, by their ids in the network of roads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub net_roads: Vec<u64>,
+}
+
+impl GeneratorInstance {
+    /// A generator that has not run yet.
+    pub fn new(id: u64, name: String, kind: GeneratorKind, target: GenTarget) -> Self {
+        Self { id, name, kind, target, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new(), net_roads: Vec::new() }
+    }
 }
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);

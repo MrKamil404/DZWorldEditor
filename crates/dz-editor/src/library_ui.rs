@@ -19,6 +19,8 @@ pub mod biomes_ui;
 pub mod landform_ui;
 #[path = "town_ui.rs"]
 pub mod town_ui;
+#[path = "places_ui.rs"]
+pub mod places_ui;
 
 /// What is being dragged out of a library.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +89,8 @@ struct KindContext {
     landform: Option<landform_ui::PanelContext>,
     /// For the panel of a village, town or city only.
     town: Option<town_ui::PanelContext>,
+    /// For the panel of a settlement network only.
+    places: Option<places_ui::PanelContext>,
 }
 
 impl std::ops::Deref for KindContext {
@@ -192,6 +196,7 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
         biomes: None,
         landform: None,
         town: None,
+        places: None,
     }
 }
 
@@ -825,6 +830,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         GeneratorKind::Biomes(g) => biomes_ui::panel(ui, g, cx),
         GeneratorKind::Landform(g) => landform_ui::panel(ui, g, cx),
         GeneratorKind::Town(g) => town_ui::panel(ui, g, cx),
+        GeneratorKind::Places(g) => places_ui::panel(ui, g, cx),
         GeneratorKind::Settlement(s) => {
             details_search::item(ui, &[&t("Buildings"), &t("Models"), &t("Add selected model")], |ui| {
             ui.weak(t("Buildings"));
@@ -2040,6 +2046,7 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::Biomes(_) => ("B", Color32::from_rgb(104, 114, 62)),
         GeneratorKind::Landform(_) => ("R", Color32::from_rgb(118, 100, 72)),
         GeneratorKind::Town(_) => ("T", Color32::from_rgb(140, 78, 62)),
+        GeneratorKind::Places(_) => ("N", Color32::from_rgb(156, 104, 58)),
     }
 }
 
@@ -2584,6 +2591,7 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     cx.biomes = app.library.generators.iter().find(|g| g.id == id).and_then(|g| biomes_ui::panel_context(app, &g.kind, None));
     cx.landform = app.library.generators.iter().find(|g| g.id == id).and_then(|g| landform_ui::panel_context(app, &g.kind, None));
     cx.town = app.library.generators.iter().find(|g| g.id == id).and_then(|g| town_ui::panel_context(app, &g.kind, None));
+    cx.places = app.library.generators.iter().find(|g| g.id == id).and_then(|g| places_ui::panel_context(app, &g.kind, None));
     let Some(g) = app.library.generators.iter_mut().find(|g| g.id == id) else { app.edit_generator = None; return };
     details_search::keep(ui, |ui| {
         row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut g.name).desired_width((ui.available_width() - 6.0).max(40.0))); });
@@ -2615,6 +2623,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     cx.biomes = biomes_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.landform = landform_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.town = town_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
+    cx.places = places_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     let shape_layers: Vec<String> = doc.world.shape_layers.iter().map(|l| l.name.clone()).collect();
     let selected_shape = app.shape.selection.iter().next().copied().and_then(|(l, s)| Some((doc.world.shape_layers.get(l)?.name.clone(), s)));
     let routes: Vec<(u64, String)> = doc.world.routes.iter().map(|r| (r.id, r.name.clone())).chain(app.net.roads.iter().map(|r| (r.id, r.name.clone()))).collect();
@@ -2720,6 +2729,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     }
     biomes_ui::apply(app, biomes_ui::Owner::Map(id), &cx);
     landform_ui::apply(app, &cx);
+    places_ui::apply(app, id, &cx);
     if let Some(k) = cx.pick.take() {
         app.pick_opening = Some((id, k));
         app.mode = crate::app::Mode::Select;
@@ -2848,9 +2858,23 @@ pub fn outliner_rows(app: &mut App, ui: &mut egui::Ui, rows: &[(u64, String, &'s
 
 fn select_objects(app: &mut App, id: u64) {
     let Some(d) = app.doc.as_ref() else { return };
-    app.selection = dz_core::town::own(&d.world, id).objects.into_iter().collect();
+    app.selection = dz_core::owned::own(&d.world, id).objects.into_iter().collect();
     app.selection_rev += 1;
     app.mode = Mode::Select;
+}
+
+/// Changes the settings `now` by those in `text`, a JSON object, for scripted runs. What is
+/// wrong with them is written under `name`.
+fn set_json<T: serde::Serialize + serde::de::DeserializeOwned>(now: &mut T, text: &str, name: &str) {
+    let (Ok(mut all), Ok(serde_json::Value::Object(new))) = (serde_json::to_value(&*now), serde_json::from_str(text)) else {
+        eprintln!("{name} bad settings");
+        return;
+    };
+    for (k, v) in new { all[k] = v; }
+    match serde_json::from_value(all) {
+        Ok(v) => *now = v,
+        Err(e) => eprintln!("{name} {e}"),
+    }
 }
 
 fn save_as_preset(app: &mut App, id: u64) {
@@ -2858,6 +2882,7 @@ fn save_as_preset(app: &mut App, id: u64) {
     let new = new_id();
     let mut kind = g.kind;
     if let GeneratorKind::Biomes(b) = &mut kind { b.leave_map(); }
+    if let GeneratorKind::Places(p) = &mut kind { (p.places, p.gone, p.chosen) = Default::default(); }
     app.library.generators.push(GeneratorPreset { id: new, name: g.name, folder: String::new(), kind });
     app.lib_dirty = true;
     app.info(t("Saved in the generator library"));
@@ -2875,6 +2900,7 @@ fn duplicate_instance(app: &mut App, id: u64) {
     g.holes.clear();
     g.routes.clear();
     g.net_roads.clear();
+    if let GeneratorKind::Places(p) = &mut g.kind { p.forget_made(); }
     (g.modifier, g.mask_modifier, g.sat_modifier, g.river_modifier) = (None, None, None, None);
     app.selected_generator = Some(g.id);
     doc.world.generators.push(g);
@@ -3071,6 +3097,12 @@ fn add_kind(app: &mut App, kind: GeneratorKind, name: String, drop: Option<Dropp
         }
     };
     let Some(doc) = &mut app.doc else { return };
+    let mut kind = kind;
+    if let GeneratorKind::Places(p) = &mut kind {
+        // The built-in one has as many places as suit the map.
+        let usual = dz_core::places::PlacesGen::default();
+        if (p.cities, p.towns, p.villages, p.hamlets) == (usual.cities, usual.towns, usual.villages, usual.hamlets) { p.fit_counts(&doc.world); }
+    }
     let before = doc.world.generators.clone();
     let id = new_id();
     let run = target != GenTarget::Map && match &kind {
@@ -3082,7 +3114,7 @@ fn add_kind(app: &mut App, kind: GeneratorKind, name: String, drop: Option<Dropp
         GeneratorKind::BendLine(g) => !g.model.is_empty() || g.preset.is_some(),
         _ => true,
     };
-    doc.world.generators.push(GeneratorInstance { id, name, kind, target, objects: Vec::new(), modifier: None, mask_modifier: None, sat_modifier: None, removed: Vec::new(), holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new(), net_roads: Vec::new() });
+    doc.world.generators.push(GeneratorInstance::new(id, name, kind, target));
     doc.history.push(t("Add generator"), Change::Generators(before));
     app.selected_generator = Some(id);
     app.selected_modifier = None;
@@ -3163,6 +3195,7 @@ fn start_generator(app: &mut App, id: u64) {
     if matches!(g.kind, GeneratorKind::Biomes(_)) { return biomes_ui::run(app, id); }
     if matches!(g.kind, GeneratorKind::Landform(_)) { return landform_ui::run(app, id); }
     if matches!(g.kind, GeneratorKind::Town(_)) { return town_ui::run(app, id); }
+    if matches!(g.kind, GeneratorKind::Places(_)) { return places_ui::run(app, id); }
     let label = g.name.clone();
     let mut lite = doc.world.lite();
     let db = app.db.clone();
@@ -3268,7 +3301,7 @@ fn start_generator(app: &mut App, id: u64) {
             });
         }
         // Left for their own modules above.
-        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) | GeneratorKind::Town(_) => {}
+        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) | GeneratorKind::Town(_) | GeneratorKind::Places(_) => {}
         GeneratorKind::SurfacePaint { rules, seed } => {
             let index = (!polygons.is_empty()).then(|| dz_core::shapes::PolygonIndex::new(&ShapeLayer { name: String::new(), visible: true, shapes: polygons }));
             let name = label.clone();

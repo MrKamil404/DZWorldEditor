@@ -34,13 +34,17 @@ fn area_of(w: &World, target: &GenTarget, g: &TownGen) -> Option<Area> {
     }
 }
 
+/// A circle on the ground, as a closed line.
+pub(super) fn ring(p: [f32; 2], r: f32) -> Vec<[f32; 2]> {
+    (0..=72).map(|k| { let (s, c) = (k as f32 / 72.0 * std::f32::consts::TAU).sin_cos(); [p[0] + s * r, p[1] + c * r] }).collect()
+}
+
 /// The outline of the selected place and of its parts, to draw over the map: each line with how
 /// strong it is drawn.
 pub fn outlines(app: &App) -> Vec<(Vec<[f32; 2]>, f32)> {
     let Some(g) = app.selected_generator.and_then(|id| app.doc.as_ref()?.world.generators.iter().find(|g| g.id == id)) else { return Vec::new() };
     let (GeneratorKind::Town(t), GenTarget::Point(p)) = (&g.kind, &g.target) else { return Vec::new() };
-    let ring = |r: f32| (0..=72).map(|k| { let (s, c) = (k as f32 / 72.0 * std::f32::consts::TAU).sin_cos(); [p[0] + s * r, p[1] + c * r] }).collect();
-    vec![(ring(t.radius), 1.0), (ring(t.radius * t.outer.max(t.middle)), 0.45), (ring(t.radius * t.middle), 0.45)]
+    vec![(ring(*p, t.radius), 1.0), (ring(*p, t.radius * t.outer.max(t.middle)), 0.45), (ring(*p, t.radius * t.middle), 0.45)]
 }
 
 /// Copies the kits its bridges are made of into the project; false where one is gone.
@@ -131,12 +135,12 @@ pub(super) fn run(app: &mut App, id: u64) {
 // ---------------------------------------------------------------- settings
 
 /// A share shown in percent.
-fn share(ui: &mut egui::Ui, label: String, v: &mut f32) {
+pub(super) fn share(ui: &mut egui::Ui, label: String, v: &mut f32) {
     let mut p = (*v * 100.0).round();
     row(ui, &label, |ui| { if ui.add(crate::theme::ValueField::new(&mut p, 0.0..=100.0).suffix(" %")).changed() { *v = p / 100.0; } });
 }
 
-fn choice<T: PartialEq + Copy>(ui: &mut egui::Ui, salt: impl std::hash::Hash, value: &mut T, all: &[T], name: impl Fn(T) -> &'static str) -> bool {
+pub(super) fn choice<T: PartialEq + Copy>(ui: &mut egui::Ui, salt: impl std::hash::Hash, value: &mut T, all: &[T], name: impl Fn(T) -> &'static str) -> bool {
     let before = *value;
     egui::ComboBox::from_id_salt(salt).selected_text(t(name(*value))).show_ui(ui, |ui| {
         for v in all { ui.selectable_value(value, *v, t(name(*v))); }

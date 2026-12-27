@@ -1672,7 +1672,7 @@ fn generated_bridges_come_and_go_with_the_place() {
     }
     // A copy of the place has bridges of its own, and they move with it.
     let own = w.generators.iter().find(|g| g.id == 5).unwrap().net_roads.clone();
-    let copies = copy_net_roads(&mut w, &own);
+    let copies = crate::owned::copy_net_roads(&mut w, &own);
     assert!(copies.len() == own.len() && copies.iter().all(|c| !own.contains(c)));
     let ends = |w: &World, ids: &[u64]| ids.iter().filter_map(|e| w.road_net.edge(*e)).flat_map(|e| [e.a, e.b]).filter_map(|n| Some(w.road_net.node(n)?.pos)).collect::<Vec<_>>();
     assert_eq!(ends(&w, &own), ends(&w, &copies));

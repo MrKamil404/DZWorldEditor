@@ -2788,6 +2788,10 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
     if crate::library_ui::biomes_ui::water_input(app, ctx, resp, v, hit, mouse) {
         return;
     }
+    // The places of a settlement network, moved, left out and added.
+    if crate::library_ui::places_ui::map_input(app, ctx, resp, v, hit, mouse) {
+        return;
+    }
     // Generators and presets dropped from their libraries.
     if let Some(p) = crate::theme::take::<crate::library_ui::LibDrag>(&resp) {
         if let Some(h) = hit {
@@ -3150,7 +3154,7 @@ pub(crate) fn on_selection(app: &App, v: &View, mouse: Pos2) -> bool {
 fn owner_of(world: &dz_core::world::World, id: u32) -> Option<(SelectedWhole, Vec<u32>)> {
     if let Some(g) = world.generators.iter().find(|g| g.objects.contains(&id)) {
         // The streets of a town go with its houses.
-        return Some((SelectedWhole::Generator(g.id), dz_core::town::own(world, g.id).objects));
+        return Some((SelectedWhole::Generator(g.id), dz_core::owned::own(world, g.id).objects));
     }
     world.routes.iter().find(|r| r.objects.contains(&id)).map(|r| (SelectedWhole::Route(r.id), r.objects.clone()))
 }
@@ -4512,6 +4516,7 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
     let Some(doc) = &app.doc else { return };
     let world = &doc.world;
     crate::library_ui::biomes_ui::draw_water(app, &painter, v, hover);
+    crate::library_ui::places_ui::draw(app, &painter, v);
     // How far the selected village or town reaches, and where its middle and edge are.
     for (line, strong) in crate::library_ui::town_ui::outlines(app) {
         for (width, col) in [(3.0f32, Color32::from_black_alpha(150)), (1.6, Color32::from_rgb(255, 170, 90))] {
@@ -7892,6 +7897,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "biomes" => crate::library_ui::biomes_ui::script(app, &arg),
         "landform" => crate::library_ui::landform_ui::script(app, &arg),
+        "places" => crate::library_ui::places_ui::script(app, &arg),
         "maskmods" => eprintln!("MASKMODS {}", app.doc.as_ref().map_or(0, |d| d.world.mask_mods.modifiers.len())),
         "avoidroads" if !nums.is_empty() => app.forest_tool.gen.avoid_roads = (nums[0] >= 0.0).then_some(nums[0]),
         "placestate" => {
@@ -7987,7 +7993,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "selgen" => {
             if let Some(g) = app.doc.as_ref().and_then(|d| d.world.generators.get(nums.first().map(|v| *v as usize).unwrap_or(0))) {
-                app.selection = app.doc.as_ref().map(|d| dz_core::town::own(&d.world, g.id).objects.into_iter().collect()).unwrap_or_default();
+                app.selection = app.doc.as_ref().map(|d| dz_core::owned::own(&d.world, g.id).objects.into_iter().collect()).unwrap_or_default();
                 app.whole = Some(SelectedWhole::Generator(g.id));
                 app.selected_generator = Some(g.id);
                 app.selection_rev += 1;

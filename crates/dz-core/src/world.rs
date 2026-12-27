@@ -1792,11 +1792,18 @@ impl World {
         if !self.modifiers.iter().any(|m| m.enabled && ids.contains(&m.id)) {
             return self.height.clone();
         }
+        let mut h = self.land_without(ids);
+        let area = h.full_rect();
+        crate::road_net::bed::apply(&mut h, &self.road_beds, area);
+        h
+    }
+
+    /// [`Self::height_without`], without the beds of the generated roads too.
+    pub fn land_without(&self, ids: &[u64]) -> Heightmap {
         let mut h = self.base.clone();
         let area = h.full_rect();
         let left: Vec<TerrainModifier> = self.modifiers.iter().filter(|m| !ids.contains(&m.id)).cloned().collect();
         apply_all_modifiers(&mut h, &self.base, &left, area);
-        crate::road_net::bed::apply(&mut h, &self.road_beds, area);
         h
     }
 
