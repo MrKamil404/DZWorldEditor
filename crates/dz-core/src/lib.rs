@@ -60,6 +60,7 @@ pub mod maskmod;
 pub mod mesh_simplify;
 pub mod mission;
 pub mod places;
+pub mod planner;
 pub mod project;
 pub mod real_terrain;
 pub mod repair;

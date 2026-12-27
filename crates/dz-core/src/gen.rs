@@ -776,6 +776,8 @@ pub struct KeepOut {
     /// (x, z, yaw, half x, half z)
     pub buildings: Vec<[f32; 5]>,
     pub building_margin: f32,
+    /// Areas that are off limits whole, as the fields.
+    pub areas: Vec<Vec<[f32; 2]>>,
 }
 
 impl KeepOut {
@@ -808,6 +810,10 @@ impl KeepOut {
                     (a[0] + dx * t - x).powi(2) + (a[1] + dz * t - z).powi(2) <= reach * reach
                 });
             }
+        }
+        for ring in self.areas.iter().filter(|r| r.len() > 2) {
+            let b = ring.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+            fill(b[0], b[1], b[2], b[3], &|x, z| crate::shapes::point_in_polygon(ring, x, z));
         }
         for b in &self.buildings {
             let (hx, hz) = (b[3] + self.building_margin, b[4] + self.building_margin);

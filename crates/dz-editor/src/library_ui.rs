@@ -23,6 +23,8 @@ pub mod town_ui;
 pub mod places_ui;
 #[path = "road_plan_ui.rs"]
 pub mod road_plan_ui;
+#[path = "planner_ui.rs"]
+pub mod planner_ui;
 
 /// What is being dragged out of a library.
 #[derive(Clone, Debug, PartialEq)]
@@ -2618,16 +2620,22 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
 }
 
 pub(crate) fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
-    ui.push_id(("gen_inst", id), |ui| instance_details_inner(app, ui, id));
+    ui.push_id(("gen_inst", id), |ui| instance_details_inner(app, ui, id, None));
 }
 
-fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
+/// The settings of a generator alone, for a step of the planner.
+fn step_details(app: &mut App, ui: &mut egui::Ui, id: u64, step: dz_core::planner::Step) {
+    ui.push_id(("gen_step", id), |ui| instance_details_inner(app, ui, id, Some(step)));
+}
+
+fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Option<dz_core::planner::Step>) {
     let Some(doc) = &app.doc else { return };
     let Some(index) = doc.world.generators.iter().position(|g| g.id == id) else { app.selected_generator = None; return };
     let user = if let GeneratorKind::Forest(f) = &doc.world.generators[index].kind { f.user_presets.clone() } else { Vec::new() };
     let mut cx = context(app, &user);
     cx.can_pick = true;
     cx.biomes = biomes_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
+    if let Some(b) = &mut cx.biomes { b.only_water = step == Some(dz_core::planner::Step::Water); }
     cx.landform = landform_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.town = town_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.places = places_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
@@ -2646,7 +2654,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let g = &mut doc.world.generators[index];
     let mut generate = false;
     // The name, the main action and the buttons at the bottom stay in sight during a search.
-    details_search::keep(ui, |ui| {
+    if step.is_none() { details_search::keep(ui, |ui| {
     row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut g.name).desired_width((ui.available_width() - 6.0).max(40.0))); });
     let mut made = format!("{} · {}", t(g.kind.type_name()), tf("{0} objects", &[&g.objects.len().to_string()]));
     if !g.removed.is_empty() { made = format!("{made} · {}", tf("{0} objects removed", &[&g.removed.len().to_string()])); }
@@ -2654,8 +2662,9 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     // The main action first, where it is found without scrolling.
     if ui.add(egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::PLAY, &t("Generate"))).color(crate::theme::pal().on_accent)).fill(crate::theme::pal().accent)).on_hover_text(t("Replaces what this generator made before.")).clicked() { generate = true; }
     if app.gen_queue.contains(&id) { ui.weak(crate::icons::with(crate::icons::CLOCK, &t("Waits for its turn"))); }
-    });
+    }); }
     match g.kind.target_kind() {
+        _ if step.is_some() => {}
         TargetKind::Point => {
             if let GenTarget::Point(p) = &mut g.target {
                 row(ui, "X", |ui| { ui.add(egui::DragValue::new(&mut p[0]).speed(1.0)); });
@@ -2695,7 +2704,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
             }
         }
     }
-    ui.separator();
+    if step.is_none() { ui.separator(); }
     let snow = matches!(g.kind, GeneratorKind::Snow(_));
     let ivy = matches!(g.kind, GeneratorKind::Ivy(_));
     let biome_names = biomes_ui::names(&g.kind);
@@ -2749,6 +2758,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     }
     keep_forest_presets(&mut app.library, &mut app.lib_dirty, cx.loaded.take());
     if let Some(d) = &mut app.doc { d.history.revision += ui.ctx().input(|i| u64::from(i.pointer.any_released())); }
+    if step.is_some() { return; }
     details_search::keep(ui, |ui| {
         ui.separator();
         ui.horizontal_wrapped(|ui| instance_buttons(app, ui, id));
@@ -2979,6 +2989,7 @@ pub fn finish_biome_apply(app: &mut App, target: crate::app::BiomeApplyTarget, t
     }
     let biome_index = match target {
         crate::app::BiomeApplyTarget::Run(id) => return biomes_ui::go_on(app, id),
+        crate::app::BiomeApplyTarget::Plan(id) => return biomes_ui::decline_rest(app, id),
         crate::app::BiomeApplyTarget::PlantFloors => return crate::maskmods::plant_floors_go_on(app),
         crate::app::BiomeApplyTarget::Instance(_, b) | crate::app::BiomeApplyTarget::LibraryGenerator(_, b) => b,
     };
@@ -2994,7 +3005,7 @@ pub fn finish_biome_apply(app: &mut App, target: crate::app::BiomeApplyTarget, t
         tf("Applied {0} ({1} rules; no matching layer for: {2})", &[&name, &count, &skipped])
     };
     match target {
-        crate::app::BiomeApplyTarget::Run(_) | crate::app::BiomeApplyTarget::PlantFloors => {}
+        crate::app::BiomeApplyTarget::Run(_) | crate::app::BiomeApplyTarget::Plan(_) | crate::app::BiomeApplyTarget::PlantFloors => {}
         crate::app::BiomeApplyTarget::Instance(id, _) => {
             if let Some(doc) = &mut app.doc {
                 if let Some(g) = doc.world.generators.iter_mut().find(|g| g.id == id) {
@@ -3182,7 +3193,10 @@ pub fn run_generator(app: &mut App, id: u64) {
     let busy = app.task.is_some();
     let writes = app.doc.as_ref().and_then(|d| d.world.generators.iter().find(|g| g.id == id)).is_some_and(|g| g.kind.writes_files());
     start_generator(app, id);
-    if !busy { app.task_is_generator(writes); }
+    if !busy {
+        app.task_is_generator(writes);
+        app.planner.started = app.task.is_some().then_some(id);
+    }
 }
 
 fn start_generator(app: &mut App, id: u64) {
@@ -3262,7 +3276,7 @@ fn start_generator(app: &mut App, id: u64) {
             app.spawn(label, move |job| {
                 if let Some((roads, road_margin, buildings, building_margin)) = keep_out_raw {
                     let buildings = buildings.map(|b| resolve_buildings(&b, &db)).unwrap_or_default();
-                    req.keep_out = Some(gen::KeepOut { roads, road_margin, buildings, building_margin });
+                    req.keep_out = Some(gen::KeepOut { roads, road_margin, buildings, building_margin, ..Default::default() });
                 }
                 let (objects, notes) = gen::generate_forest_layers(&mut lite, &assets, req, layer_shapes, &layers, job)?;
                 let models = model_list(&lite);
@@ -4169,12 +4183,17 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
 type RawBuildings = (Vec<String>, Vec<(f32, f32, f32, f32, u32)>);
 
 fn buildings_raw(w: &World) -> RawBuildings {
+    buildings_raw_without(w, &std::collections::HashSet::new())
+}
+
+/// The same without some of the objects, as those a generator is about to replace.
+fn buildings_raw_without(w: &World, skip: &std::collections::HashSet<u32>) -> RawBuildings {
     let models = model_list(w);
     let is_building: Vec<bool> = models.iter().map(|path| {
         path.contains("\\structures") && !path.contains("\\roads\\") && !path.contains("\\walls\\") && !path.contains("\\rail\\")
     }).collect();
-    let placed = w.objects.iter().filter_map(|(_, o)| {
-        if !is_building.get(o.model as usize).copied().unwrap_or(false) { return None; }
+    let placed = w.objects.iter().filter_map(|(id, o)| {
+        if !is_building.get(o.model as usize).copied().unwrap_or(false) || skip.contains(&id) { return None; }
         Some((o.x, o.z, o.yaw, o.scale, o.model))
     }).collect();
     (models, placed)

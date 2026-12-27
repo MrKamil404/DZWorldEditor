@@ -403,6 +403,7 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
     crate::map_check::window(app, ctx);
     crate::goto::window(app, ctx);
     crate::find_ui::window(app, ctx);
+    crate::library_ui::planner_ui::window(app, ctx);
     crate::commands::window(app, ctx);
     crate::team_ui::window(app, ctx);
     app.updater.window(ctx);
@@ -834,6 +835,7 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui) {
                 if ui.add(egui::Button::new(icons::with(icons::TRASH, &t("Delete"))).shortcut_text(keys.text(Action::Delete))).clicked() { app.delete_selection(); ui.close_menu(); }
                 ui.separator();
                 if ui.add_enabled(has, egui::Button::new(icons::with(icons::BINOCULARS, &t("Find objects..."))).shortcut_text(keys.text(Action::FindObjects))).on_hover_text(t("Select objects by model, layer, ground, size and more.")).clicked() { crate::find_ui::open(app, None); ui.close_menu(); }
+                if ui.add_enabled(has, egui::Button::new(icons::with(icons::MAP_TRIFOLD, &t("Planner...")))).on_hover_text(t("Makes a whole map step by step: terrain, water, settlements, roads, buildings, fields and forests.")).clicked() { crate::library_ui::planner_ui::open(app); ui.close_menu(); }
                 ui.separator();
                 if ui.add(egui::Button::new(icons::with(icons::GEAR, &t("Settings..."))).shortcut_text(keys.text(Action::Settings))).clicked() { app.dialog = Dialog::Settings; ui.close_menu(); }
                 if ui.add(egui::Button::new(icons::with(icons::KEYBOARD, &t("Keyboard shortcuts..."))).shortcut_text(keys.text(Action::Shortcuts))).clicked() { app.dialog = Dialog::Shortcuts; ui.close_menu(); }

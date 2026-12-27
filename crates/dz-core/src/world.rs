@@ -89,6 +89,9 @@ pub struct WorldMeta {
     /// What the signs with the names of places were made from (see `town_signs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub signs: Vec<crate::town_signs::SignModel>,
+    /// The steps of the planner and how far they are (see `planner`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planner: Option<crate::planner::Planner>,
     /// The real place the map was made from, when it was (see `real_terrain`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geo: Option<crate::real_terrain::GeoArea>,
@@ -302,7 +305,7 @@ impl WorldMeta {
         let map_id = if map_id.is_empty() { "NewMap".to_string() } else { map_id };
         let side = size as f32 * cell;
         Self {
-            max_tile_surfaces: 6, project_id: new_project_id(), geo: None, game_map: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), snow_skip: Vec::new(), ivy_skip: Vec::new(), signs: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
+            max_tile_surfaces: 6, project_id: new_project_id(), geo: None, game_map: None, planner: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), snow_skip: Vec::new(), ivy_skip: Vec::new(), signs: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
             sea_level: 0.0, easting: 200000.0, northing: 0.0, tile_px: 512, cells_per_tile: 8, tile_cells: 0,
             spawn: [side / 2.0, side / 2.0], latitude: 54.0, longitude: 23.0, write_underground_flag: true, config: MapConfig::default(),
         }

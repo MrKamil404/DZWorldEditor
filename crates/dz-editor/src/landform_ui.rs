@@ -148,7 +148,8 @@ pub(super) fn run(app: &mut App, id: u64) {
             }
             a.landform.inputs.insert(id, Started { made, made_sample, input });
             // The streams, forests and surfaces of the biomes follow the new valleys.
-            if g.rerun_biomes {
+            // Not when the planner does: it runs them after all that lies between.
+            if g.rerun_biomes && !super::planner_ui::at_work(a) {
                 for b in biomes {
                     a.queue_generator(b);
                 }

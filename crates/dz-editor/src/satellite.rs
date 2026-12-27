@@ -1371,13 +1371,8 @@ pub(crate) fn missing_textures(n: usize) -> String {
 /// held when it is still there. A project without an image gets one of `size` first. One step to
 /// undo; returns the modifier.
 pub(crate) fn store_tiles(app: &mut App, known: Option<u32>, label: &str, name: String, tiles: HashMap<dz_core::satmod::Key, dz_core::satmod::Tile>, size: (usize, usize)) -> Option<u32> {
+    let created = make_image(app, size);
     let d = app.doc.as_mut()?;
-    let created = d.world.satellite.is_none();
-    if created {
-        d.world.satellite = Some(RgbImage::new(size.0, size.1, [110, 110, 100]));
-        d.dirty.satellite = true;
-        app.renderer.lock().unwrap().set_satellite(d.world.satellite.as_ref());
-    }
     let before = d.world.sat.modifiers.clone();
     let id = known.filter(|k| d.world.sat.position(*k).is_some()).unwrap_or_else(|| d.world.sat.add(SatKind::Generated, name));
     let touched = d.world.sat_replace_tiles(id, tiles);
@@ -1386,6 +1381,21 @@ pub(crate) fn store_tiles(app: &mut App, known: Option<u32>, label: &str, name: 
     if let Some(r) = touched { app.satellite_changed(r); }
     if created { app.info(tf("A satellite image of {0} × {1} pixels was made for the project", &[&size.0.to_string(), &size.1.to_string()])); }
     Some(id)
+}
+
+/// Gives the project a plain satellite image when it has none. True when it did.
+fn make_image(app: &mut App, size: (usize, usize)) -> bool {
+    let Some(d) = app.doc.as_mut().filter(|d| d.world.satellite.is_none()) else { return false };
+    d.world.satellite = Some(RgbImage::new(size.0, size.1, [110, 110, 100]));
+    d.dirty.satellite = true;
+    app.renderer.lock().unwrap().set_satellite(d.world.satellite.as_ref());
+    true
+}
+
+/// [`make_image`] with the size set in the Satellite tool, for what is painted before the rest.
+pub(crate) fn ensure_image(app: &mut App) {
+    if app.ground_locked() { return; }
+    if let Some(size) = image_size(app) { make_image(app, size); }
 }
 
 /// Takes a satellite modifier away, as one step to undo; false when it is gone already.

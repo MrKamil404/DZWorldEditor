@@ -7231,8 +7231,10 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 None => eprintln!("no game world {arg}"),
             }
         }
+        // `flat [POINTS CELL]`: a flat map, of 1 km unless said otherwise.
         "flat" => {
-            let w = dz_core::world::World::new(dz_core::world::WorldMeta::new("Flat", 256, 4.0), 20.0);
+            let (points, cell) = (nums.first().map_or(256, |n| *n as u32), nums.get(1).copied().unwrap_or(4.0));
+            let w = dz_core::world::World::new(dz_core::world::WorldMeta::new("Flat", points, cell), 20.0);
             app.open_world(w, None);
         }
         // `bumpy`: as `flat`, with gentle slopes and bumps, to see how things lie on uneven ground.
@@ -7909,6 +7911,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "biomes" => crate::library_ui::biomes_ui::script(app, &arg),
         "landform" => crate::library_ui::landform_ui::script(app, &arg),
+        "planner" => crate::library_ui::planner_ui::script(app, &arg),
         "places" => crate::library_ui::places_ui::script(app, &arg),
         "roads" => crate::library_ui::road_plan_ui::script(app, &arg),
         "maskmods" => eprintln!("MASKMODS {}", app.doc.as_ref().map_or(0, |d| d.world.mask_mods.modifiers.len())),

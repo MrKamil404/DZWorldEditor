@@ -146,7 +146,7 @@ pub(super) fn run(app: &mut App, id: u64) {
             if let Some(r) = put.mask { a.mask_recomposed(r); }
             let n = put.towns.len().to_string();
             if missing > 0 { a.warn(no_room(missing)); }
-            if g.build && !put.empty.is_empty() {
+            if g.build && !super::planner_ui::at_work(a) && !put.empty.is_empty() {
                 put.empty.iter().for_each(|t| a.queue_generator(*t));
                 a.info(tf("{0}: {1} places. Building them one after another.", &[&label, &n]));
             } else {

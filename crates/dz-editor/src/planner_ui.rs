@@ -1,0 +1,509 @@
+//! The window of the planner: the steps of a whole map, each done by a generator of the project.
+//!
+//! The settings of a step are the panel of its generator, the same as in the Details, and the
+//! pictures over the map are those of the chosen generator, so choosing a step chooses its
+//! generator. The steps to make run one after another: a step starts when nothing else is at
+//! work, so the queue of generators, their progress and Cancel are those of the editor.
+use super::town_ui::share;
+use super::*;
+use dz_core::biomes::BiomeGen;
+use dz_core::planner::{fields, plan_of, put_fields, Planner, State, Step};
+use std::collections::VecDeque;
+
+#[derive(Default)]
+pub struct PlannerView {
+    pub open: bool,
+    chosen: Option<Step>,
+    run: Option<Run>,
+    /// How the steps stand at this revision of the project.
+    seen: Option<(u64, Planner, Vec<State>)>,
+    /// How many tasks ended well, and whether the last one did not.
+    ended: u64,
+    failed: bool,
+    /// The generator whose task runs.
+    pub started: Option<u64>,
+}
+
+impl PlannerView {
+    /// Another project was opened: only the window stays.
+    pub fn forget(&mut self) {
+        *self = Self { open: self.open, ..Default::default() };
+    }
+}
+
+/// Steps being made.
+struct Run {
+    left: VecDeque<Step>,
+    /// The step at work, and the tasks that had ended when it began.
+    now: Option<(Step, u64)>,
+    /// What these steps made before is still to be cleared away.
+    clear: bool,
+}
+
+pub fn open(app: &mut App) {
+    app.planner.open = true;
+}
+
+fn icon(s: Step) -> &'static str {
+    use crate::icons::*;
+    match s {
+        Step::Terrain => MOUNTAINS,
+        Step::Water => WAVES,
+        Step::Places => MAP_PIN,
+        Step::Roads => ROAD_HORIZON,
+        Step::Buildings => HOUSE,
+        Step::Fields => GRAINS,
+        Step::Biomes => TREE_EVERGREEN,
+    }
+}
+
+fn about_step(s: Step) -> &'static str {
+    match s {
+        Step::Terrain => "Shapes the land with mountains, valleys and coasts. Leave it off on a map that has its terrain.",
+        Step::Water => "Finds where rivers run and lakes stand, so that towns and roads know the water. The biomes decide how much of it there is.",
+        Step::Places => "Chooses where cities, towns, villages and hamlets lie and names them. Move, rename or leave them out on the map before you go on.",
+        Step::Roads => "Joins the settlements with motorways, main roads, local roads and tracks. They are drawn on the map before they are made.",
+        Step::Buildings => "Builds every settlement along the roads that lead through it.",
+        Step::Fields => "Lays fields round the settlements, off roads, water, buildings and steep ground.",
+        Step::Biomes => "Plants forests, places rocks and paints the ground and the satellite image round all that was built.",
+    }
+}
+
+fn state_name(s: State) -> (&'static str, &'static str, egui::Color32) {
+    let p = crate::theme::pal();
+    match s {
+        State::Off => (crate::icons::MINUS, "Left out", p.text_dim),
+        State::New => (crate::icons::CIRCLE, "Not made yet", p.text_dim),
+        State::Done => (crate::icons::CHECK_CIRCLE, "Made", p.accent),
+        State::Old => (crate::icons::WARNING, "Out of date: its settings or an earlier step changed", p.warn),
+    }
+}
+
+fn world(app: &App) -> Option<&World> {
+    app.doc.as_ref().map(|d| &d.world)
+}
+
+/// Whether the ground can be shaped, painted and laid with roads: a map of the game keeps its own.
+fn allowed(app: &App, s: Step) -> bool {
+    !(app.ground_locked() && matches!(s, Step::Terrain | Step::Water | Step::Fields))
+}
+
+/// The steps with how they stand, worked out again when the project changed.
+fn look(app: &mut App) -> Option<(Planner, Vec<State>)> {
+    let d = app.doc.as_ref()?;
+    let revision = d.history.revision;
+    if let Some((_, p, s)) = app.planner.seen.as_ref().filter(|s| s.0 == revision) {
+        return Some((p.clone(), s.clone()));
+    }
+    let p = plan_of(&d.world);
+    let states: Vec<State> = Step::ALL.iter().map(|s| if allowed(app, *s) { p.state(&d.world, *s) } else { State::Off }).collect();
+    app.planner.seen = Some((revision, p.clone(), states.clone()));
+    Some((p, states))
+}
+
+/// Changes the plan, as a step to undo when it has a label.
+fn change(app: &mut App, label: Option<String>, f: impl FnOnce(&mut Planner, &mut World)) {
+    let Some(d) = &mut app.doc else { return };
+    let mut p = plan_of(&d.world);
+    f(&mut p, &mut d.world);
+    let before = d.world.meta.planner.replace(p);
+    match label {
+        Some(l) => d.history.push(l, Change::Planner(before.map(Box::new))),
+        None => d.history.revision += 1,
+    }
+}
+
+/// Makes sure a step has its generator, and gives it.
+fn generator(app: &mut App, s: Step) -> Option<u64> {
+    let name = t(match s {
+        Step::Terrain => "Realistic terrain",
+        Step::Water | Step::Biomes => "Biomes",
+        Step::Places => "Settlement network",
+        Step::Roads => "Road network",
+        Step::Fields => "Fields",
+        Step::Buildings => return None,
+    });
+    let p = plan_of(world(app)?);
+    if p.generator(s).is_none() {
+        let before = world(app)?.generators.clone();
+        change(app, Some(t("Add generator")), |p, w| { p.ensure(w, s, &name); });
+        let d = app.doc.as_mut()?;
+        d.history.push(t("Add generator"), Change::Generators(before));
+        d.history.group_last(2, t("Add generator"));
+    }
+    plan_of(world(app)?).generator(s)
+}
+
+/// Shows a step: its settings in the window and what it would make on the map.
+fn choose(app: &mut App, s: Step) {
+    app.planner.chosen = Some(s);
+    if let Some(id) = generator(app, s) {
+        app.selected_generator = Some(id);
+        app.selected_modifier = None;
+    }
+    (app.biomes.show, app.biomes.show_water) = (s == Step::Biomes, s == Step::Water);
+    app.roads.show = s == Step::Roads;
+}
+
+// ---------------------------------------------------------------- making the steps
+
+/// Whether the planner lets the generators run now, one after another.
+pub fn at_work(app: &App) -> bool {
+    app.planner.run.is_some()
+}
+
+/// The step generator `id` is run for.
+pub(super) fn step_of(app: &App, id: u64) -> Option<Step> {
+    let s = app.planner.run.as_ref()?.now?.0;
+    (plan_of(world(app)?).generator(s) == Some(id)).then_some(s)
+}
+
+/// How the biomes run for a step: for their water alone, or for the rest round it.
+pub(super) fn biomes_for(app: &App, id: u64, g: BiomeGen) -> BiomeGen {
+    match step_of(app, id) {
+        Some(Step::Water) => g.only_water(),
+        Some(Step::Biomes) => {
+            let water = world(app).is_some_and(|w| plan_of(w).water.on);
+            BiomeGen { keep_water: g.keep_water || water, ..g }
+        }
+        _ => g,
+    }
+}
+
+/// Makes these steps, after asking about the surfaces the biomes lack: at the end of a long run
+/// nobody may be there to answer.
+fn start(app: &mut App, steps: Vec<Step>) {
+    let steps: VecDeque<Step> = steps.into_iter().filter(|s| allowed(app, *s)).collect();
+    if steps.is_empty() || at_work(app) { return; }
+    app.planner.run = Some(Run { clear: steps.len() > 1, left: steps, now: None });
+    if app.planner.run.as_ref().is_some_and(|r| r.left.contains(&Step::Biomes)) {
+        if let Some(id) = generator(app, Step::Biomes) { biomes_ui::ask_surfaces(app, id, crate::app::BiomeApplyTarget::Plan(id)); }
+    }
+}
+
+/// Lets go of the steps still to be made. What is made stays.
+pub fn stop(app: &mut App) {
+    if let Some(Run { now: Some((s, _)), .. }) = app.planner.run.take() {
+        if let Some(d) = &mut app.doc { d.history.end_group(t(s.name())); }
+    }
+}
+
+/// Said by the editor when a task ended. `pushed` are the steps to undo there were before.
+pub fn task_ended(app: &mut App, well: bool, pushed: u64) {
+    let started = app.planner.started.take();
+    (app.planner.ended, app.planner.failed) = (app.planner.ended + u64::from(well), !well);
+    // A generator run by its own button is noted in the plan too.
+    let planned = world(app).is_some_and(|w| w.meta.planner.is_some());
+    let Some(id) = started.filter(|_| well && planned && !at_work(app)) else { return };
+    let new = app.doc.as_ref().is_some_and(|d| d.history.pushed > pushed);
+    let label = app.doc.as_ref().and_then(|d| d.history.undo_label()).map(str::to_string).filter(|_| new);
+    change(app, label.clone(), |p, w| p.ran(w, id));
+    if let (Some(l), Some(d)) = (label, &mut app.doc) { d.history.group_last(2, l); }
+}
+
+/// Goes on with the next step once the one before it is made.
+pub fn keep(app: &mut App) {
+    let Some(run) = &app.planner.run else { return };
+    let busy = app.task.is_some() || !app.gen_queue.is_empty() || !matches!(app.dialog, Dialog::None) || app.assets_rx.is_some() || app.road_rx.is_some();
+    if app.doc.is_none() { app.planner.run = None; return; }
+    if let Some((s, ended)) = run.now {
+        if app.planner.failed {
+            stop(app);
+            app.warn(tf("The planner stopped at the step {0}", &[&t(s.name())]));
+            return;
+        }
+        if busy { return; }
+        if app.planner.ended == ended {
+            // Nothing was started: what is wrong has been said.
+            return stop(app);
+        }
+        finish(app, s);
+    }
+    if busy { return; }
+    let Some(next) = app.planner.run.as_mut().and_then(|r| r.left.pop_front()) else {
+        app.planner.run = None;
+        app.info(t("The planner made all its steps"));
+        return;
+    };
+    let ended = app.planner.ended;
+    app.planner.failed = false;
+    if let Some(r) = &mut app.planner.run { r.now = Some((next, ended)); }
+    choose(app, next);
+    if let Some(d) = &mut app.doc { d.history.begin_group(); }
+    if app.planner.run.as_mut().is_some_and(|r| std::mem::take(&mut r.clear)) { clear(app, next); }
+    make(app, next);
+    app.ctx.request_repaint();
+}
+
+/// Clears away what the steps of this run made before, so that the first of them do not go
+/// round what the later ones are about to replace. The same settings then give the same map.
+fn clear(app: &mut App, first: Step) {
+    let (Some(w), Some(run)) = (world(app), &app.planner.run) else { return };
+    let p = plan_of(w);
+    let again: Vec<Step> = std::iter::once(first).chain(run.left.iter().copied()).collect();
+    let (forests, others): (Vec<Step>, Vec<Step>) = again.iter().partition(|s| **s == Step::Biomes && !again.contains(&Step::Water));
+    let mut ids: Vec<u64> = others.iter().filter_map(|s| p.generator(*s)).collect();
+    // Their water belongs to a step that is not made again.
+    let but_water: Vec<u64> = forests.iter().filter_map(|s| p.generator(*s)).collect();
+    if again.contains(&Step::Buildings) { ids.extend(p.towns(w)); }
+    ids.dedup();
+    if let Some(plan) = crate::deleting::plan(app, crate::deleting::Target::Results(ids, but_water)) { crate::deleting::execute(app, &plan); }
+    if again.contains(&Step::Fields) && !p.farmland.keep {
+        let Some(d) = app.doc.as_mut() else { return };
+        let before = d.world.shape_layers.clone();
+        if let Some(l) = d.world.shape_layers.iter_mut().find(|l| l.name == p.farmland.layer && !l.shapes.is_empty()) {
+            l.shapes.clear();
+            d.history.push(t("Fields"), Change::Shapes(before));
+            app.shape.selection.clear();
+            app.shape.vertices.clear();
+        }
+    }
+}
+
+fn finish(app: &mut App, s: Step) {
+    change(app, Some(t(s.name())), |p, w| p.done(w, s));
+    if let Some(d) = &mut app.doc { d.history.end_group(t(s.name())); }
+    if let Some(r) = &mut app.planner.run { r.now = None; }
+}
+
+fn make(app: &mut App, s: Step) {
+    match s {
+        Step::Buildings => {
+            let towns = world(app).map(|w| plan_of(w).towns(w)).unwrap_or_default();
+            if towns.is_empty() {
+                app.info(t("There are no settlements to build"));
+                app.planner.ended += 1;
+            }
+            towns.into_iter().for_each(|id| app.queue_generator(id));
+        }
+        Step::Fields => make_fields(app),
+        _ => if let Some(id) = generator(app, s) { super::run_generator(app, id); },
+    }
+}
+
+/// Finds land for the fields and lets their generator sow it.
+fn make_fields(app: &mut App) {
+    let Some(id) = generator(app, Step::Fields) else { return };
+    // Fields are painted on an image that is there; the biomes paint the rest of it later.
+    if world(app).is_some_and(|w| plan_of(w).biomes.on) { crate::satellite::ensure_image(app); }
+    let Some(w) = world(app) else { return };
+    let p = plan_of(w);
+    if p.farmland.keep && w.shape_layers.iter().any(|l| l.name == p.farmland.layer && !l.shapes.is_empty()) {
+        return super::run_generator(app, id);
+    }
+    // The bales of the fields and the rocks of the biomes make way: they come later.
+    let later: std::collections::HashSet<u32> = w.generators.iter().filter(|g| g.id == id || p.generator(Step::Biomes) == Some(g.id)).flat_map(|g| g.objects.iter().copied()).collect();
+    let (land, raw, db) = (fields::Survey::of(w, &app.db), buildings_raw_without(w, &later), app.db.clone());
+    app.spawn(t("Fields"), move |job| {
+        let mut land = land;
+        land.keep_out.buildings = resolve_buildings(&raw, &db);
+        let shapes = fields::outlines(&land, &p.farmland, job)?;
+        Ok(Box::new(move |a: &mut App| {
+            let Some(d) = &mut a.doc else { return };
+            let n = shapes.len();
+            let (layers, generators) = (d.world.shape_layers.clone(), d.world.generators.clone());
+            let p = plan_of(&d.world);
+            put_fields(&mut d.world, &p, shapes);
+            d.history.push(t("Fields"), Change::Group(vec![Change::Shapes(layers), Change::Generators(generators)]));
+            a.shape.selection.clear();
+            a.shape.vertices.clear();
+            if n == 0 {
+                a.warn(t("There is no land for fields round the settlements"));
+            } else {
+                a.queue_generator(id);
+            }
+        }) as Finish)
+    });
+}
+
+// ---------------------------------------------------------------- the window
+
+enum Act {
+    Choose(Step),
+    Switch(Step),
+    Make(Vec<Step>),
+    Stop,
+    Open(u64),
+}
+
+pub fn window(app: &mut App, ctx: &egui::Context) {
+    if !app.planner.open || app.doc.is_none() { return; }
+    let mut open = true;
+    let title = crate::icons::with(crate::icons::MAP_TRIFOLD, &t("Planner"));
+    crate::theme::PopupWindow::new(egui::Id::new("planner"), &title).default_size([780.0, 600.0]).min_size([560.0, 360.0]).vscroll(false).show(ctx, &mut open, |ui| content(app, ui));
+    app.planner.open = open;
+}
+
+fn content(app: &mut App, ui: &mut egui::Ui) {
+    let Some((plan, states)) = look(app) else { return };
+    let mut act = None;
+    let left = 270.0f32.min(ui.available_width() * 0.45);
+    let height = ui.available_height();
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(egui::vec2(left, height), egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_width(left);
+            egui::ScrollArea::vertical().id_salt("planner_steps").auto_shrink([false, false]).show(ui, |ui| steps(app, ui, &states, &mut act));
+        });
+        ui.separator();
+        ui.vertical(|ui| {
+            egui::ScrollArea::vertical().id_salt("planner_settings").auto_shrink([false, false]).show(ui, |ui| {
+                match app.planner.chosen {
+                    None => {
+                        ui.add(egui::Label::new(t("Makes a whole map step by step with the generators of the editor. Choose a step on the left to see its settings and, on the map, what it will make. Steps you make again give the same result until you change something.")).wrap());
+                        ui.add_space(6.0);
+                        ui.weak(t("What every step made is a generator in the project and can be changed there as always."));
+                    }
+                    Some(s) => settings(app, ui, s, &plan, &mut act),
+                }
+            });
+        });
+    });
+    match act {
+        Some(Act::Choose(s)) => choose(app, s),
+        Some(Act::Switch(s)) => change(app, Some(t("Planner")), |p, _| { let on = &mut p.step_mut(s).on; *on = !*on; }),
+        Some(Act::Make(steps)) => start(app, steps),
+        Some(Act::Stop) => app.cancel_task(),
+        Some(Act::Open(id)) => app.selected_generator = Some(id),
+        None => {}
+    }
+}
+
+/// The list of steps and the buttons for all of them.
+fn steps(app: &App, ui: &mut egui::Ui, states: &[State], act: &mut Option<Act>) {
+    let running = app.planner.run.as_ref();
+    for (k, s) in Step::ALL.into_iter().enumerate() {
+        let state = states[k];
+        ui.horizontal(|ui| {
+            let mut on = state != State::Off;
+            let hint = if allowed(app, s) { t("Whether this step is made") } else { t("A map of the game keeps its ground, so this step is not made") };
+            if ui.add_enabled(running.is_none() && allowed(app, s), egui::Checkbox::without_text(&mut on)).on_hover_text(&hint).on_disabled_hover_text(&hint).changed() { *act = Some(Act::Switch(s)); }
+            let now = running.is_some_and(|r| r.now.is_some_and(|n| n.0 == s));
+            let waits = running.is_some_and(|r| r.left.contains(&s));
+            let (mark, tip, tint) = if now { (crate::icons::PLAY, "Being made", crate::theme::pal().accent) } else if waits { (crate::icons::CLOCK, "Waits for its turn", crate::theme::pal().text_dim) } else { state_name(state) };
+            ui.label(egui::RichText::new(mark).color(tint)).on_hover_text(t(tip));
+            let text = egui::RichText::new(t(s.name()));
+            let (text, color) = if on { (text, crate::theme::pal().kind_generator) } else { (text.color(crate::theme::pal().text_dim), crate::theme::pal().text_dim) };
+            if crate::theme::list_row(ui, app.planner.chosen == Some(s), icon(s), color, text, "").clicked() { *act = Some(Act::Choose(s)); }
+        });
+    }
+    ui.add_space(8.0);
+    if running.is_some() {
+        if let Some(task) = &app.task {
+            ui.add(egui::ProgressBar::new(task.job.progress()).text(task.job.current_stage()));
+        }
+        if ui.add_sized([ui.available_width(), 28.0], egui::Button::new(crate::icons::with(crate::icons::X, &t("Cancel")))).on_hover_text(t("Stops this step and those after it. The steps already made stay.")).clicked() { *act = Some(Act::Stop); }
+        return;
+    }
+    let left = (0..states.len()).skip_while(|k| matches!(states[*k], State::Off | State::Done)).filter(|k| states[*k] != State::Off).map(|k| Step::ALL[k]).collect::<Vec<_>>();
+    let all: Vec<Step> = (0..states.len()).filter(|k| states[*k] != State::Off).map(|k| Step::ALL[k]).collect();
+    let free = app.task.is_none();
+    let main = egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::PLAY, &t(if left.len() == all.len() { "Generate all" } else { "Generate the rest" }))).color(crate::theme::pal().on_accent)).fill(crate::theme::pal().accent).min_size(egui::vec2(ui.available_width(), 28.0));
+    let tip = if left.is_empty() { t("Every step is made and up to date") } else { left.iter().map(|s| t(s.name())).collect::<Vec<_>>().join("\n") };
+    if ui.add_enabled(free && !left.is_empty(), main).on_hover_text(&tip).on_disabled_hover_text(if free { tip.clone() } else { t("Another task is still running") }).clicked() { *act = Some(Act::Make(left.clone())); }
+    if left.len() < all.len() && ui.add_enabled(free, egui::Button::new(crate::icons::with(crate::icons::ARROWS_CLOCKWISE, &t("Generate all again"))).min_size(egui::vec2(ui.available_width(), 24.0))).clicked() { *act = Some(Act::Make(all)); }
+}
+
+fn settings(app: &mut App, ui: &mut egui::Ui, s: Step, plan: &Planner, act: &mut Option<Act>) {
+    ui.strong(crate::icons::with(icon(s), &t(s.name())));
+    ui.add(egui::Label::new(egui::RichText::new(t(about_step(s))).color(crate::theme::pal().text_dim)).wrap());
+    ui.add_space(4.0);
+    let ready = plan.step(s).on && app.task.is_none() && !at_work(app) && allowed(app, s);
+    if ui.add_enabled(ready, egui::Button::new(crate::icons::with(crate::icons::PLAY, &t("Generate this step")))).on_hover_text(t("Replaces what this step made before. The steps after it are then out of date.")).clicked() { *act = Some(Act::Make(vec![s])); }
+    ui.separator();
+    match s {
+        Step::Buildings => {
+            let Some(w) = world(app) else { return };
+            let towns = plan.towns(w);
+            if towns.is_empty() { ui.weak(t("Make the settlements first.")); return; }
+            ui.weak(t("Click a settlement to see its settings in the Details."));
+            for g in w.generators.iter().filter(|g| towns.contains(&g.id)) {
+                let GeneratorKind::Town(town) = &g.kind else { continue };
+                let built = if g.objects.is_empty() { String::new() } else { g.objects.len().to_string() };
+                if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::HOUSE, crate::theme::pal().kind_generator, format!("{}  ·  {}", g.name, t(town.size.name())), &built).clicked() { *act = Some(Act::Open(g.id)); }
+            }
+        }
+        _ => {
+            if s == Step::Fields { farmland(app, ui, plan); }
+            let Some(id) = plan.generator(s) else { return };
+            super::step_details(app, ui, id, s);
+        }
+    }
+}
+
+/// Where the fields go; how they look is up to their generator.
+fn farmland(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
+    let mut f = plan.farmland.clone();
+    group(ui, "farmland", t("Where they lie"), true, |ui| {
+        number(ui, t("How far from the settlements m"), &mut f.reach, 50.0..=2000.0);
+        share(ui, t("Share of the good land"), &mut f.amount);
+        number(ui, t("Max slope"), &mut f.max_slope, 1.0..=30.0);
+        number(ui, t("Distance from roads m"), &mut f.road_gap, 0.0..=60.0);
+        number(ui, t("Distance from buildings m"), &mut f.building_gap, 0.0..=100.0);
+        row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut f.seed)); });
+        crate::theme::check(ui, &mut f.keep, t("Keep the outlines there are")).on_hover_text(t("The fields are shapes of a layer of their own. After you changed them by hand, switch this on, so that they are sown again as they are."));
+    });
+    if f != plan.farmland { change(app, None, |p, _| p.farmland = f); }
+}
+
+// ---------------------------------------------------------------- scripted runs
+
+/// The command `planner` of scripted runs: `open`, `close`, `step NAME`, `switch NAME`, `run` or
+/// `run NAME ...`, `farmland {...}`, `set NAME {...}` for the settings of the generator of a
+/// step, `state` writes how the steps stand once they are made.
+pub fn script(app: &mut App, arg: &str) {
+    let (what, rest) = arg.split_once(' ').unwrap_or((arg, ""));
+    let step = |n: &str| Step::ALL.into_iter().find(|s| format!("{s:?}").eq_ignore_ascii_case(n));
+    match what {
+        "open" => open(app),
+        "close" => app.planner.open = false,
+        "step" => if let Some(s) = step(rest) { choose(app, s) },
+        "switch" => if let Some(s) = step(rest) { change(app, Some(t("Planner")), |p, _| { let on = &mut p.step_mut(s).on; *on = !*on; }) },
+        "farmland" => {
+            let mut f = world(app).map(|w| plan_of(w).farmland).unwrap_or_default();
+            set_json(&mut f, rest, "FARMLAND");
+            change(app, None, |p, _| p.farmland = f);
+        }
+        "set" => {
+            let Some((s, text)) = rest.split_once(' ').and_then(|(n, text)| Some((step(n)?, text))) else { return };
+            let Some(id) = generator(app, s) else { return };
+            let Some(g) = app.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)) else { return };
+            match &mut g.kind {
+                GeneratorKind::Biomes(g) => set_json(&mut **g, text, "BIOMES"),
+                GeneratorKind::Places(g) => set_json(&mut **g, text, "PLACES"),
+                GeneratorKind::Roads(g) => set_json(&mut **g, text, "ROADS"),
+                GeneratorKind::Landform(g) => set_json(&mut **g, text, "LANDFORM"),
+                GeneratorKind::Fields(g) => set_json(g, text, "FIELDS"),
+                _ => {}
+            }
+            if let Some(d) = &mut app.doc { d.history.revision += 1; }
+        }
+        "run" => {
+            if app.assets_rx.is_some() || app.road_rx.is_some() || app.task.is_some() {
+                if let Some(s) = app.autoscript.as_mut() { s.steps.insert(0, format!("planner {arg}")); }
+                return;
+            }
+            let steps: Vec<Step> = rest.split_whitespace().filter_map(step).collect();
+            let left = world(app).map(|w| plan_of(w).left(w)).unwrap_or_default();
+            start(app, if steps.is_empty() { left } else { steps });
+            if let Dialog::BiomeLayers(d) = &app.dialog {
+                let (target, add) = (d.target.clone(), d.items.iter().filter(|i| i.2).map(|i| i.0.clone()).collect());
+                app.dialog = Dialog::None;
+                finish_biome_apply(app, target, add);
+            }
+        }
+        _ => {
+            if at_work(app) {
+                if let Some(s) = app.autoscript.as_mut() { s.steps.insert(0, "planner state".into()); }
+                return;
+            }
+            let Some((_, states)) = look(app) else { return };
+            let Some(d) = &app.doc else { return };
+            for (s, state) in Step::ALL.iter().zip(states) { eprintln!("PLAN {s:?} {state:?}"); }
+            for g in &d.world.generators {
+                let sum: f64 = g.objects.iter().filter_map(|o| d.world.objects.get(*o)).map(|o| f64::from(o.x) + f64::from(o.z) * 0.37).sum();
+                eprintln!("PLANNED {} objects={} sum={sum:.1} roads={} routes={}", g.name, g.objects.len(), g.net_roads.len(), g.routes.len());
+            }
+            eprintln!("PLANNER objects={} generators={} fields={} undo={:?} steps={:?}", d.world.objects.len(), d.world.generators.len(), d.world.shape_layers.iter().map(|l| l.shapes.len()).sum::<usize>(), d.history.undo_label(), d.history.steps());
+        }
+    }
+}

@@ -57,6 +57,11 @@ pub struct Input {
     /// with its bed and shore painted like those of the ponds. The dams make its water.
     pub reservoirs: Vec<crate::ponds::KeptPond>,
     pub satellite: Option<SatelliteInput>,
+    /// The water made before, laid again as it was instead of looking for new.
+    pub kept: Option<super::waters::Kept>,
+    /// Mask modifiers of the world that lie over what the generator paints: those of towns and
+    /// fields. The satellite is made of the ground as it is seen.
+    pub over: Vec<u32>,
     /// The work drive, where the models of the ponds are written; `None` only names them.
     pub work_drive: Option<PathBuf>,
     /// The surfaces chosen for models in the library (`Library::model_surfaces`): a tree of such
@@ -451,7 +456,10 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     job.check()?;
     let ground = !input.ground_locked;
     let bounds = bounds_of(w, input);
-    let super::waters::Laid { rivers, ponds, every_pond, every_river, .. } = super::waters::lay_out(w, g, &map, input, bounds, job)?;
+    let super::waters::Laid { rivers, ponds, every_pond, every_river, .. } = match &input.kept {
+        Some(k) => k.laid(g, &map),
+        None => super::waters::lay_out(w, g, &map, input, bounds, job)?,
+    };
     let in_river = crate::rivers::Footprint::new(&rivers, w.meta.size_m(), 1.5);
     job.check()?;
     // Shallow marshy wetlands using vanilla `pond_50x50.p3d` (no custom generated water meshes).
@@ -602,6 +610,7 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
     if let (true, true, Some(s)) = (g.satellite, ground, &input.satellite) {
         if let Some(m) = &out.mask {
             w.mask.data.clone_from(m);
+            w.mask_lay(&input.over);
         }
         job.stage("Reading the surface textures");
         let styles = styles_of(g);

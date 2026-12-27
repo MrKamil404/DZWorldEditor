@@ -528,6 +528,8 @@ pub enum BiomeApplyTarget {
     LibraryGenerator(u64, usize),
     /// A biome generator on the map runs.
     Run(u64),
+    /// The same generator, asked before the planner begins.
+    Plan(u64),
     /// Plants get the forest floor of their kind ([`crate::maskmods::plant_floors`]).
     PlantFloors,
 }
@@ -684,7 +686,7 @@ pub struct App {
     pub layer_thumbs: Vec<Option<egui::TextureHandle>>,
     pub road_catalog: Arc<Vec<dayz_road_tool::roads::CatalogPart>>,
     pub road_families: Vec<String>,
-    road_rx: Option<Receiver<Vec<dayz_road_tool::roads::CatalogPart>>>,
+    pub(crate) road_rx: Option<Receiver<Vec<dayz_road_tool::roads::CatalogPart>>>,
 
     pub mode: Mode,
     pub gizmo: Gizmo,
@@ -755,6 +757,7 @@ pub struct App {
     pub biomes: crate::library_ui::biomes_ui::Biomes,
     pub landform: crate::library_ui::landform_ui::Landform,
     pub places: crate::library_ui::places_ui::Places,
+    pub planner: crate::library_ui::planner_ui::PlannerView,
     pub roads: crate::library_ui::road_plan_ui::Roads,
     /// Outlines of the hollows the selected Lakes generator will fill, worked out in the background.
     pub lakes_preview: crate::library_ui::LakesPreview,
@@ -1045,7 +1048,7 @@ impl App {
             stroke: None, mask_stroke: None, mask_mod_stroke: None,
             camera: Camera { pos: [0.0, 300.0, 0.0], yaw: 0.8, pitch: -0.4, fov: settings.fov.clamp(20.0, 120.0).to_radians(), speed: camera_speed },
             top_center: [0.0, 0.0], top_mpp: 8.0, view3: Default::default(), view2: Default::default(), view_mini: Default::default(), road_joins: Default::default(),
-            impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), places: Default::default(), roads: Default::default(), lakes_preview: Default::default(), mask_tool: Default::default(), mask_details: Default::default(), pads_read: u64::MAX, applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
+            impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), places: Default::default(), planner: Default::default(), roads: Default::default(), lakes_preview: Default::default(), mask_tool: Default::default(), mask_details: Default::default(), pads_read: u64::MAX, applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
             selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), brush_select_moved: false, modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], fullscreen_clean: false, fullscreen_clean_at: None, edge_timers: [(None, None); 4], fullscreen_insets: [0.0; 4], fullscreen_top_h: 78.0, fullscreen_was_maximized: false, fullscreen_step: None, detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, details_filter: String::new(), pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, shape_item_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, edit_biome: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), plant_floor_style: dz_core::plant_ground::PlantFloorStyle::Project, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(), shape_item_open: BTreeSet::new(), layer_open: BTreeSet::new(), layer_objects: HashMap::new(),
             last_autosave: Instant::now(), saved_at: None, pending_save: None, save_job: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, deferred_load: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
@@ -1888,6 +1891,7 @@ impl App {
         }
         self.gen_queue.clear();
         self.route_queue.clear();
+        crate::library_ui::planner_ui::stop(self);
     }
 
     /// The next generator of the queue that can start now: none while the list of models is
@@ -1988,6 +1992,7 @@ impl App {
         }
         if let Some((r, title)) = finished {
             self.task = None;
+            let (well, pushed) = (r.is_ok() && !stopped, self.doc.as_ref().map_or(0, |d| d.history.pushed));
             match r {
                 _ if stopped => self.info(tf("{0}: stopped", &[&title])),
                 Ok(f) => {
@@ -1998,6 +2003,7 @@ impl App {
                 }
                 Err(e) => self.error(format!("{title}: {e}")),
             }
+            crate::library_ui::planner_ui::task_ended(self, well, pushed);
         }
         if self.task.is_none() {
             if let Some((family, points)) = self.route_queue.pop_front() {
@@ -2018,6 +2024,7 @@ impl App {
                 crate::library_ui::run_generator(self, id);
             }
         }
+        crate::library_ui::planner_ui::keep(self);
         if self.assets_rx.as_ref().is_some_and(|r| {
             if let Ok(a) = r.try_recv() {
                 self.assets = Arc::new(a);
@@ -2485,6 +2492,7 @@ impl App {
         self.line.points.clear();
         self.mask_details.last = None;
         // What waited belongs to the project that was open before.
+        self.planner.forget();
         self.gen_queue.clear();
         self.route_queue.clear();
         self.net.reset_for_world();

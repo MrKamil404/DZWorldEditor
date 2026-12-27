@@ -1430,6 +1430,14 @@ pub fn merge(base: &World, patch: &Patch, mine: &mut World, dirs: Dirs, choices:
         for side in [&mut bv, &mut mv, &mut t] {
             if signs.is_empty() { side.as_object_mut().map(|o| o.remove("signs")); } else { side["signs"] = serde_json::to_value(&signs)?; }
         }
+        // The plan is a note of what was made last: mine stays when both sides went on.
+        let plan = if mv.get("planner") == bv.get("planner") { t.get("planner") } else { mv.get("planner") }.cloned();
+        for side in [&mut bv, &mut mv, &mut t] {
+            match &plan {
+                Some(p) => side["planner"] = p.clone(),
+                None => { side.as_object_mut().map(|o| o.remove("planner")); }
+            }
+        }
         merge_value("", &bv, &mut mv, &t, choices, &mut out);
         for k in FIXED_SETTINGS {
             mv[k] = before[k].clone();
