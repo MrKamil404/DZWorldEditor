@@ -94,6 +94,17 @@ pub struct Settings {
     pub own_title_bar: bool,
     pub tools: ToolPaths,
     pub recent: Vec<PathBuf>,
+    /// Where new projects are made and the start window looks for projects; empty is
+    /// `DZ World Editor` in the documents.
+    pub projects_folder: String,
+    /// More folders the start window looks for projects in.
+    pub project_folders: Vec<PathBuf>,
+    /// Projects kept at the top of the start window.
+    pub pinned_projects: Vec<PathBuf>,
+    /// What the projects of the start window are put in order by.
+    pub project_order: ProjectOrder,
+    /// The editor opens the project used last at once, without the start window.
+    pub open_last_project: bool,
     pub terrain_quality: f32,
     pub draw_distance: f32,
     /// How far from the camera mission markers and event-group previews are drawn in the 3D view, in metres.
@@ -250,6 +261,17 @@ pub struct Settings {
     pub export: crate::exporting::ExportSettings,
 }
 
+/// What the projects of the start window are put in order by.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum ProjectOrder {
+    /// The one saved last first.
+    #[default]
+    Saved,
+    Name,
+    /// The largest map first.
+    Size,
+}
+
 /// Source of preview values in the 3D view: the editor's own sliders or the map's `CfgWorlds` config.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub enum PreviewSource {
@@ -359,7 +381,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            language: String::new(), ui_scale: 1.0, theme: Default::default(), own_title_bar: true, tools: ToolPaths::default(), recent: Vec::new(),
+            language: String::new(), ui_scale: 1.0, theme: Default::default(), own_title_bar: true, tools: ToolPaths::default(), recent: Vec::new(), projects_folder: String::new(), project_folders: Vec::new(), pinned_projects: Vec::new(), project_order: ProjectOrder::default(), open_last_project: false,
             terrain_quality: 1.0, draw_distance: 2500.0, mission_draw_distance: 800.0, shape_draw_distance: SHAPE_DISTANCE_MAX, near_detail: 180.0, autosave_minutes: 10, backup_enabled: true, backup_minutes: 30, backup_keep: 10, backup_folder: String::new(),
             check_updates: true, regenerate_thumbnails_on_start: false, experimental: false, team_name: String::new(), extra_mods: String::new(), with_client: true, use_player_start: true, check_before_build: true, rebuild_roads_on_build: false, asset_roots: Vec::new(), fov: 75.0, library_tile: 96.0, library_hide_proxy: false, surface_range: 190.0, surface_parallax: 4.0, surface_blend: 0.45, game_surfaces: true, surface_pixels: false, row_gap: 0.0, row_angle: 0.0, row_flip: false, row_turn: 0.0, row_preset: None, town_signs: Default::default(), sea_waves: 0.25, sea_tide: 0.0, tide_cycle: false, drag_by_body: false, pivot_mode: PivotMode::default(), turn_about_press: false, lasso: false, select_brush: false, select_brush_radius: 10.0, layout: Default::default(), occlusion: false, show_fps: true, angle_step: 15.0, grid_snap: false, grid_step: 1.0, align_to_ground: false, object_snap: false, snap_faces: false, show_hints: true, split_ratio: 0.5, split_stacked: false, split_swapped: false, top_follow: false, top_models: true, minimap: true, minimap_size: 200.0, camera_speed: 60.0, lighting: Lighting::default(),
             texture_size: 2048, model_memory: 0, fps_limit: 0, anisotropy: 8, shadow_map: 4096, edge_smoothing: 2, ambient_occlusion: 12, grass_ground_color: 0.6, grass_range_source: GrassRangeSource::Editor, grass_range: 110.0, terrain_look_source: PreviewSource::Editor, sea_source: PreviewSource::Editor, sky_source: PreviewSource::Editor, show_outside_terrain: true, top_config_grid: false, keys: Default::default(), recent_commands: Vec::new(), export: Default::default(),
@@ -379,6 +401,46 @@ pub fn timestamp() -> String {
     // SAFETY: the structure has the layout of SYSTEMTIME and the call only fills it in.
     unsafe { GetLocalTime(&mut t) };
     format!("{:04}-{:02}-{:02}_{:02}-{:02}-{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second)
+}
+
+/// The folder of the user's documents, wherever Windows keeps it.
+fn documents() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    #[repr(C)]
+    struct Guid(u32, u16, u16, [u8; 8]);
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHGetKnownFolderPath(id: *const Guid, flags: u32, token: *mut std::ffi::c_void, path: *mut *mut u16) -> i32;
+    }
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoTaskMemFree(memory: *mut std::ffi::c_void);
+    }
+    const DOCUMENTS: Guid = Guid(0xFDD39AD0, 0x238F, 0x46AF, [0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7]);
+    let mut path: *mut u16 = std::ptr::null_mut();
+    // SAFETY: the call sets `path` to a string that ends with 0, or leaves it null. The string is
+    // read before it is freed, which has to be done also when the call fails.
+    unsafe {
+        let ok = SHGetKnownFolderPath(&DOCUMENTS, 0, std::ptr::null_mut(), &mut path) >= 0 && !path.is_null();
+        let found = ok.then(|| {
+            let len = (0..).take_while(|i| *path.add(*i) != 0).count();
+            PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(path, len)))
+        });
+        CoTaskMemFree(path.cast());
+        found
+    }
+}
+
+/// Where projects go unless the user chose a folder. A project takes gigabytes, so when the
+/// documents are kept in OneDrive it goes beside them, where nothing is sent to the internet.
+fn default_projects_dir(documents: Option<PathBuf>, home: PathBuf) -> PathBuf {
+    let synced = |p: &PathBuf| p.components().any(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase().starts_with("onedrive"));
+    documents.filter(|d| !synced(d)).unwrap_or(home).join("DZ World Editor")
+}
+
+/// A folder written in one way, to tell whether two paths are the same one.
+pub fn folder_key(dir: &std::path::Path) -> String {
+    dir.components().collect::<PathBuf>().to_string_lossy().to_lowercase()
 }
 
 pub fn data_dir() -> PathBuf {
@@ -401,6 +463,37 @@ impl Settings {
         self.recent.retain(|p| *p != dir);
         self.recent.insert(0, dir);
         self.recent.truncate(12);
+    }
+    /// Where new projects are made.
+    pub fn projects_dir(&self) -> PathBuf {
+        let chosen = self.projects_folder.trim();
+        if chosen.is_empty() {
+            let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+            default_projects_dir(documents(), home)
+        } else {
+            PathBuf::from(chosen)
+        }
+    }
+    /// All folders projects are looked for in, the one for new projects first.
+    pub fn all_project_dirs(&self) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = Vec::new();
+        for dir in std::iter::once(self.projects_dir()).chain(self.project_folders.iter().cloned()) {
+            if !out.iter().any(|o| folder_key(o) == folder_key(&dir)) {
+                out.push(dir);
+            }
+        }
+        out
+    }
+    pub fn is_pinned(&self, dir: &std::path::Path) -> bool {
+        self.pinned_projects.iter().any(|p| folder_key(p) == folder_key(dir))
+    }
+    /// Keeps a project at the top of the start window, or no longer.
+    pub fn pin(&mut self, dir: &std::path::Path, on: bool) {
+        self.pinned_projects.retain(|p| folder_key(p) != folder_key(dir));
+        if on {
+            self.pinned_projects.push(dir.to_path_buf());
+        }
+        self.save();
     }
     pub fn forget_recent(&mut self, dir: &std::path::Path) {
         let before = self.recent.len();
@@ -431,6 +524,25 @@ mod tests {
         let evening = Lighting::at(18.5, 0.0, 54.0, 237);
         assert!(evening.elevation < 15.0 && evening.azimuth > 250.0 && evening.azimuth < 300.0, "{} {}", evening.elevation, evening.azimuth);
         assert!(Lighting::at(12.0, 1.0, 54.0, 237).strength < noon.strength * 0.5);
+    }
+
+    #[test]
+    fn projects_go_to_the_documents_but_not_into_onedrive() {
+        let home = PathBuf::from("C:/Users/me");
+        let at = |d: Option<&str>| default_projects_dir(d.map(PathBuf::from), home.clone());
+        assert_eq!(at(Some("D:/My documents")), PathBuf::from("D:/My documents/DZ World Editor"));
+        assert_eq!(at(Some("C:/Users/me/OneDrive - Work/Documents")), PathBuf::from("C:/Users/me/DZ World Editor"));
+        assert_eq!(at(None), PathBuf::from("C:/Users/me/DZ World Editor"));
+        assert!(documents().is_some_and(|d| d.is_absolute()));
+    }
+
+    #[test]
+    fn settings_of_older_versions_open_and_folders_are_told_apart() {
+        let mut s: Settings = serde_json::from_str(r#"{"recent":["P:/Isle"],"backup_folder":"D:/copies"}"#).unwrap();
+        assert_eq!((s.recent.len(), s.open_last_project, s.project_order), (1, false, ProjectOrder::Saved));
+        s.projects_folder = r"D:\Maps".into();
+        s.project_folders = vec!["d:/maps/".into(), "E:/Old".into()];
+        assert_eq!(s.all_project_dirs(), vec![PathBuf::from("D:/Maps"), PathBuf::from("E:/Old")]);
     }
 
     #[test]

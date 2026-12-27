@@ -182,7 +182,7 @@ fn main() -> eframe::Result<()> {
             r.card_memory = render::card_memory(&ws.adapter);
         }
         if let Ok(s) = std::env::var("DZWE_AUTO") {
-            app.autoscript = Some(viewport::AutoScript { steps: s.split(';').map(str::to_string).collect(), wait: 3, spin: (0, 0.0) });
+            app.autoscript = Some(viewport::AutoScript { steps: s.split(';').map(str::to_string).collect(), wait: 3, spin: (0, 0.0), asks: false });
         }
         Ok(Box::new(Host { app, last: std::time::Instant::now(), due: std::time::Instant::now() }))
     }))

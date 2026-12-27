@@ -389,10 +389,33 @@ pub struct NewProject {
     pub place: Box<crate::real_terrain_ui::RealPlace>,
 }
 
+impl NewProject {
+    /// The name of the map in the game, which is that of the folder of the project too.
+    pub fn map_id(&self) -> String {
+        WorldMeta::new(&self.name, 1, 1.0).map_id
+    }
+    /// The folder the project will be in; none when it is not saved at once.
+    pub fn dir(&self) -> Option<PathBuf> {
+        let parent = self.folder.trim();
+        (!parent.is_empty()).then(|| PathBuf::from(parent).join(self.map_id()))
+    }
+    /// Whether another project is in that folder, which the new one would write over.
+    pub fn taken(&self) -> bool {
+        self.dir().is_some_and(|d| project::is_project(&d))
+    }
+    /// The name nearest to the one chosen whose folder is free.
+    pub fn free_name(&self) -> String {
+        let free = dz_core::projects::free_dir(std::path::Path::new(self.folder.trim()), &self.map_id());
+        free.file_name().unwrap_or_default().to_string_lossy().into_owned()
+    }
+}
+
 /// (terrain vertices, cell size in metres)
 pub const SIZE_PRESETS: [(u32, f32); 11] = [(1024, 5.0), (1024, 10.0), (2048, 2.5), (2048, 5.0), (2048, 6.25), (2048, 7.5), (4096, 2.5), (4096, 3.75), (8192, 1.875), (4096, 5.0), (8192, 2.5)];
 
 pub type Finish = Box<dyn FnOnce(&mut App) + Send>;
+/// What is done once the open project may go.
+pub type Then = Box<dyn FnOnce(&mut App)>;
 
 pub struct Task {
     pub title: String,
@@ -555,6 +578,10 @@ pub enum Dialog {
     /// Choose the map style of forest floors before assigning them to plants.
     PlantFloorStyle,
     Confirm { text: String, action: fn(&mut App) },
+    /// The open project has changes that are not saved: save them, let them go or stay.
+    Unsaved(Option<Then>),
+    /// Saving as over another project: into which folder.
+    ReplaceProject(PathBuf),
     /// Play when the map changed since its last build (or it is not known whether it did):
     /// build first, play the last build, or neither.
     BuildBeforePlay { unknown: bool },
@@ -623,6 +650,8 @@ pub struct SaveJob {
     pub dir: PathBuf,
     pub revision: u64,
     pub autosave: bool,
+    /// The project it saves is not the open one any more.
+    pub left: bool,
     pub rx: std::sync::mpsc::Receiver<Result<(), String>>,
 }
 
@@ -961,6 +990,8 @@ pub struct App {
     pub pending_save: Option<PendingSave>,
     /// Background project save currently writing to disk.
     pub save_job: Option<SaveJob>,
+    /// What waits for the project to be saved.
+    after_save: Option<Then>,
     pub last_backup: Instant,
     /// Edit count of the project when the last backup was made.
     pub backup_revision: u64,
@@ -1041,7 +1072,7 @@ impl App {
             impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), lakes_preview: Default::default(), mask_tool: Default::default(), mask_details: Default::default(), pads_read: u64::MAX, applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
             selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), brush_select_moved: false, modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], fullscreen_clean: false, fullscreen_clean_at: None, edge_timers: [(None, None); 4], fullscreen_insets: [0.0; 4], fullscreen_top_h: 78.0, fullscreen_was_maximized: false, fullscreen_step: None, detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, details_filter: String::new(), pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, shape_item_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, edit_biome: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), plant_floor_style: dz_core::plant_ground::PlantFloorStyle::Project, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(), shape_item_open: BTreeSet::new(), layer_open: BTreeSet::new(), layer_objects: HashMap::new(),
-            last_autosave: Instant::now(), saved_at: None, pending_save: None, save_job: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, deferred_load: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
+            last_autosave: Instant::now(), saved_at: None, pending_save: None, save_job: None, after_save: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, deferred_load: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
             settings,
         };
         app.rescan_assets();
@@ -2104,7 +2135,7 @@ impl App {
             match job.rx.try_recv() {
                 Ok(Ok(())) => {
                     let job = self.save_job.take().unwrap();
-                    if let Some(doc) = &mut self.doc {
+                    if let Some(doc) = self.doc.as_mut().filter(|_| !job.left) {
                         doc.dir = Some(job.dir.clone());
                         if doc.history.revision == job.revision {
                             doc.dirty = Dirty::default();
@@ -2123,14 +2154,25 @@ impl App {
                     self.settings.remember(job.dir.clone());
                     self.settings.save();
                     self.info(tf("Saved {0}", &[&job.dir.display().to_string()]));
+                    if let Some(then) = self.after_save.take() {
+                        self.leave(then);
+                    }
                 }
                 Ok(Err(e)) => {
                     self.save_job = None;
+                    self.after_save = None;
                     self.error(e);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
-                Err(_) => self.save_job = None,
+                Err(_) => {
+                    self.save_job = None;
+                    self.after_save = None;
+                }
             }
+        }
+        // The user was asked where to save it and did not say: nothing waits for a later save.
+        if self.pending_save.is_none() && self.save_job.is_none() && !matches!(self.dialog, Dialog::ReplaceProject(_)) {
+            self.after_save = None;
         }
         let every = self.settings.autosave_minutes;
         // Not while team work reads or writes the project, or while a save is already queued/running.
@@ -2388,13 +2430,119 @@ impl App {
         }
     }
 
+    /// Whether something of the open project would be lost if it was closed now.
+    pub fn unsaved(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| d.history.dirty() || d.dir.is_none())
+    }
+
+    /// Does `then`, which closes the open project or opens another one in its place. Changes that
+    /// are not saved are asked about first.
+    pub fn leave_project(&mut self, then: impl FnOnce(&mut App) + 'static) {
+        self.leave(Box::new(then));
+    }
+
+    fn leave(&mut self, then: Then) {
+        // What runs now would end in the project opened next.
+        if self.doc.is_some() && (self.task.is_some() || self.team.busy()) {
+            self.warn(t("Another task is still running"));
+            return;
+        }
+        if self.pending_save.is_some() || self.save_job.is_some() {
+            self.after_save = Some(then);
+            return;
+        }
+        crate::mission_ui::flush(self);
+        if self.unsaved() && self.autoscript.as_ref().is_none_or(|s| s.asks) {
+            self.dialog = Dialog::Unsaved(Some(then));
+        } else {
+            then(self);
+        }
+    }
+
+    /// Saves the open project and then does `then`; nothing is done when it was not saved.
+    pub fn save_and(&mut self, then: Then) {
+        self.after_save = Some(then);
+        self.request_save(None, false);
+    }
+
+    /// Closes the project and goes back to the start window.
+    pub fn close_project(&mut self) {
+        if self.doc.is_none() {
+            return;
+        }
+        self.leave_project(|app| {
+            app.forget_project();
+            if let Some(old) = app.doc.take() {
+                std::thread::spawn(move || drop(old));
+            }
+            app.renderer.lock().unwrap().clear_models();
+            app.detached = false;
+            app.saved_at = None;
+            app.status.clear();
+        });
+    }
+
+    /// Lets go of everything that belongs to the project that was open.
+    fn forget_project(&mut self) {
+        self.deferred_load = None;
+        if let Some(job) = &mut self.save_job {
+            job.left = true;
+        }
+        // The surfaces as the game shows them go over the painted mask once the world is open.
+        self.shown_game_surfaces = false;
+        self.loader.reset();
+        self.impostor_fits.clear();
+        self.layer_averages.clear();
+        self.map_cfg_assets_key = Default::default();
+        self.map_cfg_assets_rx = None;
+        self.map_cfg_asset_status = Default::default();
+        self.map_cfg_ocean_nice = None;
+        self.map_cfg_preview = None;
+        self.map_cfg_ocean_storm = None;
+        self.detail_center = [f32::MIN, f32::MIN];
+        self.selection.clear();
+        self.hidden_objects.clear();
+        self.density_rev = u64::MAX;
+        self.selected_modifier = None;
+        self.selection_rev += 1;
+        self.line.points.clear();
+        self.mask_details.last = None;
+        // What waited belongs to the project that was open before.
+        self.gen_queue.clear();
+        self.route_queue.clear();
+        self.net.reset_for_world();
+        self.shape.selection.clear();
+        self.shape.vertices.clear();
+        self.shape.points.clear();
+        self.shape.draw_heights.clear();
+        self.shape.gizmo_drag = None;
+        self.shape.handle_drag = None;
+        self.shape.move_from = None;
+        self.shape.drag_before = None;
+        self.line.selected_route = None;
+        self.line.selected_point = None;
+        self.line.point_drag = None;
+        let old_pick = std::mem::take(&mut self.pick_meshes);
+        if !old_pick.is_empty() {
+            std::thread::spawn(move || drop(old_pick));
+        }
+        self.tile_limit = TileLimitState::default();
+        self.selected_generator = None;
+        self.sampling = None;
+        self.sculpt.resize_confirm = false;
+        self.paint.layer = 0;
+        self.view3 = Default::default();
+        self.view2 = Default::default();
+        self.road_joins = Default::default();
+    }
+
     /// Makes `world` the open document.
     pub fn open_world(&mut self, world: World, dir: Option<PathBuf>) {
         self.open_world_prepared(world, dir, None);
     }
 
     fn open_world_prepared(&mut self, world: World, dir: Option<PathBuf>, prepared: Option<PreparedWorld>) {
-        self.deferred_load = None;
+        self.forget_project();
         let (lod, (lo, hi), mask_upload, sat_upload) = match prepared {
             Some(p) => {
                 let range = p.lod.min_max();
@@ -2424,53 +2572,12 @@ impl App {
                 r.set_satellite(world.satellite.as_ref().filter(|s| !s.data.is_empty()));
             }
         }
-        // The surfaces as the game shows them go over the painted mask once the world is open.
-        self.shown_game_surfaces = false;
-        self.loader.reset();
-        self.impostor_fits.clear();
-        self.layer_averages.clear();
-        self.map_cfg_assets_key = Default::default();
-        self.map_cfg_assets_rx = None;
-        self.map_cfg_asset_status = Default::default();
-        self.map_cfg_ocean_nice = None;
-        self.map_cfg_preview = None;
-        self.map_cfg_ocean_storm = None;
-        self.detail_center = [f32::MIN, f32::MIN];
-        self.selection.clear();
-        self.hidden_objects.clear();
-        self.density_rev = u64::MAX;
-        self.selected_modifier = None;
-        self.selection_rev += 1;
         let center = resolved.center;
         self.top_center = center;
         self.top_mpp = side / 900.0;
         let ground = world.height.sample(center[0], center[1]).max(0.0);
         self.camera.pos = [(center[0] - side * 0.15).clamp(0.0, side), ground + side * 0.09, (center[1] - side * 0.2).clamp(0.0, side)];
         self.camera.look_at([center[0], ground, center[1]]);
-        self.line.points.clear();
-        self.mask_details.last = None;
-        // What waited belongs to the project that was open before.
-        self.gen_queue.clear();
-        self.route_queue.clear();
-        self.net.reset_for_world();
-        self.shape.selection.clear();
-        self.shape.vertices.clear();
-        self.shape.points.clear();
-        self.shape.draw_heights.clear();
-        self.shape.gizmo_drag = None;
-        self.shape.handle_drag = None;
-        self.shape.move_from = None;
-        self.shape.drag_before = None;
-        self.line.selected_route = None;
-        self.line.selected_point = None;
-        self.line.point_drag = None;
-        let old_pick = std::mem::take(&mut self.pick_meshes);
-        if !old_pick.is_empty() {
-            std::thread::spawn(move || drop(old_pick));
-        }
-        self.tile_limit = TileLimitState::default();
-        self.selected_generator = None;
-        self.sampling = None;
         let road_project = world.road_project.clone().filter(|p| p.is_file());
         if let Some(d) = &dir {
             self.settings.remember(d.clone());
@@ -2478,8 +2585,6 @@ impl App {
         }
         let name = world.meta.name.clone();
         self.sculpt.resize_size = world.meta.terrain_size;
-        self.sculpt.resize_confirm = false;
-        self.paint.layer = 0;
         let pending_sat = dir.as_ref().and_then(|_| {
             world.satellite.as_ref().filter(|s| s.data.is_empty() && s.width > 0 && s.height > 0).map(|s| [s.width, s.height])
         });
@@ -2538,9 +2643,6 @@ impl App {
                 rx,
             });
         }
-        self.view3 = Default::default();
-        self.view2 = Default::default();
-        self.road_joins = Default::default();
         self.push_palette();
         self.reload_layer_textures();
         self.sync_map_config_assets();
@@ -2561,18 +2663,17 @@ impl App {
     }
 
     pub fn create_project(&mut self, p: &NewProject) {
-        let (n, cell) = SIZE_PRESETS[p.preset];
-        let mut meta = WorldMeta::new(&p.name, n, cell);
-        meta.author = String::new();
-        let world = World::new(meta, p.base);
-        let dir = (!p.folder.trim().is_empty()).then(|| PathBuf::from(p.folder.trim()).join(&world.meta.map_id));
-        if let Some(d) = &dir {
-            if let Err(e) = project::save(&world, d, SaveParts::ALL) {
-                self.error(format!("{e:#}"));
-                return;
+        let ((n, cell), name, base, dir) = (SIZE_PRESETS[p.preset], p.name.clone(), p.base, p.dir());
+        self.leave_project(move |app| {
+            let world = World::new(WorldMeta::new(&name, n, cell), base);
+            if let Some(d) = &dir {
+                if let Err(e) = project::save(&world, d, SaveParts::ALL) {
+                    app.error(format!("{e:#}"));
+                    return;
+                }
             }
-        }
-        self.open_world(world, dir);
+            app.open_world(world, dir);
+        });
     }
 
     /// Raises the whole terrain by `by` metres, or lowers it when below 0, as one step to undo.
@@ -2634,7 +2735,10 @@ impl App {
     }
 
     pub fn open_project(&mut self, dir: PathBuf) {
-        let d2 = dir.clone();
+        self.leave_project(move |app| app.load_project(dir));
+    }
+
+    fn load_project(&mut self, d2: PathBuf) {
         let db = self.db.clone();
         let cache_path = data_dir().join("model_info_cache.bin");
         self.spawn(t("Opening project"), move |_| {
@@ -2737,7 +2841,7 @@ impl App {
         let save_dir = dir.clone();
         let ctx = self.ctx.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        self.save_job = Some(SaveJob { dir, revision, autosave, rx });
+        self.save_job = Some(SaveJob { dir, revision, autosave, left: false, rx });
         std::thread::spawn(move || {
             let result = project::save(&copy, &save_dir, parts)
                 .and_then(|_| project::save_mission(&mut copy, &save_dir))
@@ -2763,14 +2867,39 @@ impl App {
         self.ctx.request_repaint();
     }
 
+    /// Asks for a folder and saves the project there. The dialog starts in the folder of projects.
     pub fn save_as(&mut self) {
-        if let Some(d) = rfd::FileDialog::new().set_title(t("Choose a folder for the project")).pick_folder() {
-            self.request_save(Some(d), false);
+        let Some(doc) = &self.doc else { return };
+        let (map, now) = (doc.world.meta.map_id.clone(), doc.dir.clone());
+        let projects = self.settings.projects_dir();
+        let made = !projects.is_dir() && std::fs::create_dir_all(&projects).is_ok();
+        let picked = rfd::FileDialog::new().set_title(t("Choose a folder for the project")).set_directory(&projects).pick_folder();
+        let Some(mut dir) = picked else {
+            if made {
+                // Goes only while it is empty.
+                let _ = std::fs::remove_dir(&projects);
+            }
+            return;
+        };
+        // In a folder of projects each has a folder of its own.
+        let key = crate::settings::folder_key;
+        if self.settings.all_project_dirs().iter().any(|d| key(d) == key(&dir)) {
+            dir = dz_core::projects::free_dir(&dir, &map);
+        }
+        if project::is_project(&dir) && now.is_none_or(|n| key(&n) != key(&dir)) {
+            self.dialog = Dialog::ReplaceProject(dir);
+        } else {
+            self.request_save(Some(dir), false);
         }
     }
 
     pub fn pick_and_open(&mut self) {
-        if let Some(f) = rfd::FileDialog::new().add_filter("DZ World Editor", &["dzwe"]).pick_file() {
+        let mut pick = rfd::FileDialog::new().add_filter("DZ World Editor", &["dzwe"]);
+        let projects = self.settings.projects_dir();
+        if projects.is_dir() {
+            pick = pick.set_directory(projects);
+        }
+        if let Some(f) = pick.pick_file() {
             self.open_project(project::project_dir_of(&f));
         }
     }
@@ -4206,6 +4335,10 @@ impl App {
     }
 
     pub fn run_import(&mut self, plan: dz_core::import::ImportPlan) {
+        self.leave_project(move |app| app.start_import(plan));
+    }
+
+    fn start_import(&mut self, plan: dz_core::import::ImportPlan) {
         let (assets, db) = (self.assets.clone(), self.db.clone());
         self.spawn(t("Importing map"), move |job| {
             let mut w = dz_core::import::import_plan(&plan, &assets, &db, job)?;
@@ -4827,6 +4960,10 @@ impl App {
     }
 
     pub fn import_wrp_file(&mut self, f: PathBuf) {
+        self.leave_project(move |app| app.start_wrp_import(f));
+    }
+
+    fn start_wrp_import(&mut self, f: PathBuf) {
         let db = self.db.clone();
         self.spawn(t("Importing WRP"), move |job| {
             let mut w = dz_core::import::import_wrp(&f, None, &db, job)?;
@@ -4849,6 +4986,10 @@ impl App {
     /// Opens a world of the game (Chernarus, Livonia...) as a new project to place objects for
     /// the server on.
     pub fn open_game_world(&mut self, game: dz_core::game_map::GameWorld) {
+        self.leave_project(move |app| app.load_game_world(game));
+    }
+
+    fn load_game_world(&mut self, game: dz_core::game_map::GameWorld) {
         let (db, drive) = (self.db.clone(), self.settings.tools.work_drive.clone());
         let title = game.title();
         self.spawn(tf("Opening {0}", &[&title]), move |job| {
@@ -4868,24 +5009,9 @@ impl App {
     }
 
     pub fn import_wrp(&mut self) {
-        let Some(f) = rfd::FileDialog::new().add_filter("WRP", &["wrp"]).pick_file() else { return };
-        let db = self.db.clone();
-        self.spawn(t("Importing WRP"), move |job| {
-            let mut w = dz_core::import::import_wrp(&f, None, &db, job)?;
-            translate_object_groups(&mut w);
-            // The map's own surfaces, from its folder (the one holding `world`).
-            if let Some(cfg) = f.parent().and_then(|p| p.parent()).filter(|m| m.parent().is_some()).and_then(|m| dz_core::import::find_surfaces_cfg(m).into_iter().next()) {
-                match dz_core::import::read_surfaces_cfg(&mut w, &cfg, db.root()) {
-                    Ok(n) => job.log(format!("{}: {n} surfaces of the map", cfg.display())),
-                    Err(e) => job.log(format!("{}: {e:#}", cfg.display())),
-                }
-            }
-            let missing = dz_core::import::layers_without_surface(&w, db.root());
-            Ok(Box::new(move |app: &mut App| {
-                app.open_world(w, None);
-                app.warn_layers_without_surface(&missing);
-            }) as Finish)
-        });
+        if let Some(f) = rfd::FileDialog::new().add_filter("WRP", &["wrp"]).pick_file() {
+            self.import_wrp_file(f);
+        }
     }
 
     pub fn import_heightmap(&mut self) {

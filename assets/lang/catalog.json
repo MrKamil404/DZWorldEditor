@@ -14332,11 +14332,6 @@
   "pl": "Projekt nie ma kształtów.",
   "ru": "У проекта нет фигур."
  },
- "The project has unsaved changes. Close without saving?": {
-  "de": "Das Projekt hat ungespeicherte Änderungen. Ohne Speichern schließen?",
-  "pl": "Projekt ma niezapisane zmiany. Zamknąć bez zapisywania?",
-  "ru": "В проекте есть несохранённые изменения. Закрыть без сохранения?"
- },
  "The release has no .exe to download": {
   "de": "Das Release enthält keine .exe zum Herunterladen",
   "pl": "Wydanie nie zawiera pliku .exe do pobrania",
@@ -25463,5 +25458,115 @@
   "de": "{0}: {1} Wohnhäuser, {2} andere Gebäude, {3} Straßen, {4} Brücken",
   "pl": "{0}: domy: {1}, inne budynki: {2}, ulice: {3}, mosty: {4}",
   "ru": "{0}: домов: {1}, других зданий: {2}, улиц: {3}, мостов: {4}"
+ },
+ "Projects": {
+  "de": "Projekte",
+  "pl": "Projekty",
+  "ru": "Проекты"
+ },
+ "New projects in": {
+  "de": "Neue Projekte in",
+  "pl": "Nowe projekty w",
+  "ru": "Новые проекты в"
+ },
+ "Use the default folder": {
+  "de": "Standardordner verwenden",
+  "pl": "Użyj domyślnego folderu",
+  "ru": "Использовать папку по умолчанию"
+ },
+ "The start window lists the projects of this folder and of the folders below it.": {
+  "de": "Das Startfenster zeigt die Projekte dieses Ordners und der Ordner darunter.",
+  "pl": "Okno startowe pokazuje projekty z tego folderu i z folderów pod nim.",
+  "ru": "Стартовое окно показывает проекты этой папки и папок ниже."
+ },
+ "Also look in": {
+  "de": "Auch suchen in",
+  "pl": "Szukaj też w",
+  "ru": "Искать также в"
+ },
+ "Take this folder off the list; its files stay.": {
+  "de": "Nimmt diesen Ordner von der Liste; seine Dateien bleiben.",
+  "pl": "Zdejmuje ten folder z listy; jego pliki zostają.",
+  "ru": "Убирает эту папку из списка; её файлы остаются."
+ },
+ "Add a folder...": {
+  "de": "Ordner hinzufügen...",
+  "pl": "Dodaj folder...",
+  "ru": "Добавить папку..."
+ },
+ "Open the last project at start": {
+  "de": "Beim Start das letzte Projekt öffnen",
+  "pl": "Otwieraj ostatni projekt przy starcie",
+  "ru": "Открывать последний проект при запуске"
+ },
+ "The editor opens the project you worked on last at once. File > Close project shows the start window.": {
+  "de": "Der Editor öffnet sofort das Projekt, an dem du zuletzt gearbeitet hast. Datei > Projekt schließen zeigt das Startfenster.",
+  "pl": "Edytor od razu otwiera projekt, nad którym ostatnio pracowałeś. Plik > Zamknij projekt pokazuje okno startowe.",
+  "ru": "Редактор сразу открывает проект, над которым вы работали последним. Файл > Закрыть проект показывает стартовое окно."
+ },
+ "Close project": {
+  "de": "Projekt schließen",
+  "pl": "Zamknij projekt",
+  "ru": "Закрыть проект"
+ },
+ "Goes back to the start window with your projects.": {
+  "de": "Geht zurück zum Startfenster mit deinen Projekten.",
+  "pl": "Wraca do okna startowego z projektami.",
+  "ru": "Возвращает в стартовое окно с вашими проектами."
+ },
+ "Save the project?": {
+  "de": "Projekt speichern?",
+  "pl": "Zapisać projekt?",
+  "ru": "Сохранить проект?"
+ },
+ "{0} has changes that are not saved.": {
+  "de": "{0} hat Änderungen, die nicht gespeichert sind.",
+  "pl": "Projekt {0} ma niezapisane zmiany.",
+  "ru": "В проекте {0} есть несохранённые изменения."
+ },
+ "{0} was never saved.": {
+  "de": "{0} wurde noch nie gespeichert.",
+  "pl": "Projekt {0} nie był jeszcze zapisany.",
+  "ru": "Проект {0} ещё ни разу не сохранялся."
+ },
+ "Without saving they are lost.": {
+  "de": "Ohne Speichern gehen sie verloren.",
+  "pl": "Bez zapisania przepadną.",
+  "ru": "Без сохранения они пропадут."
+ },
+ "Without saving it is lost.": {
+  "de": "Ohne Speichern geht es verloren.",
+  "pl": "Bez zapisania przepadnie.",
+  "ru": "Без сохранения он пропадёт."
+ },
+ "Don't save": {
+  "de": "Nicht speichern",
+  "pl": "Nie zapisuj",
+  "ru": "Не сохранять"
+ },
+ "Another project is in this folder:": {
+  "de": "In diesem Ordner ist ein anderes Projekt:",
+  "pl": "W tym folderze jest inny projekt:",
+  "ru": "В этой папке другой проект:"
+ },
+ "Saving here replaces it, and it cannot be brought back.": {
+  "de": "Speichern hier ersetzt es, und es lässt sich nicht zurückholen.",
+  "pl": "Zapis tutaj go zastąpi i nie da się go odzyskać.",
+  "ru": "Сохранение сюда заменит его, и вернуть его нельзя."
+ },
+ "Replace it": {
+  "de": "Ersetzen",
+  "pl": "Zastąp",
+  "ru": "Заменить"
+ },
+ "There is already a project in this folder.": {
+  "de": "In diesem Ordner ist schon ein Projekt.",
+  "pl": "W tym folderze jest już projekt.",
+  "ru": "В этой папке уже есть проект."
+ },
+ "Without a folder the project is not saved until you save it.": {
+  "de": "Ohne Ordner wird das Projekt erst gespeichert, wenn du es selbst speicherst.",
+  "pl": "Bez folderu projekt nie jest zapisany, dopóki sam go nie zapiszesz.",
+  "ru": "Без папки проект не сохраняется, пока вы сами его не сохраните."
  }
 }

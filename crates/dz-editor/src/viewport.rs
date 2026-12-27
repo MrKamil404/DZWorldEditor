@@ -113,6 +113,8 @@ pub struct AutoScript {
     pub spin: (u32, f32),
     pub steps: Vec<String>,
     pub wait: u32,
+    /// Changes that are not saved are asked about, as they are for a user.
+    pub asks: bool,
 }
 
 /// The point of the terrain a ray hits.
@@ -6616,7 +6618,7 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     if k(Action::Save) { app.request_save(None, false); }
     if k(Action::SaveAs) { app.save_as(); }
     if k(Action::Open) { app.pick_and_open(); }
-    if k(Action::NewProject) { app.dialog = crate::panels::new_project_dialog(); }
+    if k(Action::NewProject) { app.dialog = crate::panels::new_project_dialog(&app.settings); }
     if k(Action::Settings) { app.dialog = crate::app::Dialog::Settings; }
     if k(Action::Shortcuts) { app.dialog = crate::app::Dialog::Shortcuts; }
     if k(Action::Build) && app.doc.is_some() && app.task.is_none() { app.build(false); }
@@ -6757,10 +6759,10 @@ fn welcome(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(18.0);
         let size = vec2(280.0, 30.0);
         if ui.add_sized(size, egui::Button::new(t("New project..."))).clicked() {
-            app.dialog = crate::panels::new_project_dialog();
+            app.dialog = crate::panels::new_project_dialog(&app.settings);
         }
         if ui.add_sized(size, egui::Button::new(t("New project from a real place..."))).clicked() {
-            app.dialog = crate::panels::real_place_dialog();
+            app.dialog = crate::panels::real_place_dialog(&app.settings);
         }
         let game = ui.add_sized(size, egui::Button::new(t("New project on a game map")));
         let list = ui.make_persistent_id("game_worlds");
@@ -7404,7 +7406,9 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         // The New project window for a real place, optionally at "lat lon [source]".
         "realplace" => {
-            app.dialog = crate::panels::real_place_dialog();
+            app.dialog = crate::panels::real_place_dialog(&app.settings);
+            // Scripts make their maps without files, not among the projects of the user.
+            if let crate::app::Dialog::NewProject(p) = &mut app.dialog { p.folder.clear(); }
             if let (crate::app::Dialog::NewProject(p), [lat, lon, rest @ ..]) = (&mut app.dialog, &nums[..]) {
                 (p.place.lat, p.place.lon) = (*lat as f64, *lon as f64);
                 if let Some(s) = rest.first() { p.place.source = *s as usize; }

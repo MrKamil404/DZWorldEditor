@@ -359,7 +359,8 @@ fn send_full(app: &mut App) {
     });
 }
 
-fn take_full(app: &mut App) {
+/// Copies a full copy of a project from the team folder to this computer and opens it.
+pub fn take_full(app: &mut App) {
     let start = Path::new(&app.team.state.folder).join("full");
     let mut pick = rfd::FileDialog::new().set_title(t("Choose the full copy in the team folder"));
     if start.is_dir() {
@@ -370,9 +371,14 @@ fn take_full(app: &mut App) {
         app.warn(t("This folder holds no project"));
         return;
     }
-    let Some(parent) = rfd::FileDialog::new().set_title(t("Choose where to keep your copy")).pick_folder() else { return };
+    let mut place = rfd::FileDialog::new().set_title(t("Choose where to keep your copy"));
+    let projects = app.settings.projects_dir();
+    if projects.is_dir() {
+        place = place.set_directory(projects);
+    }
+    let Some(parent) = place.pick_folder() else { return };
     let to = parent.join(from.file_name().unwrap_or_default());
-    app.spawn(t("Copying the project"), move |_| {
+    app.leave_project(move |app| app.spawn(t("Copying the project"), move |_| {
         team::take_full(&from, &to)?;
         let w = project::load(&to)?;
         Ok(Box::new(move |app: &mut App| {
@@ -381,7 +387,7 @@ fn take_full(app: &mut App) {
             app.team.open = true;
             app.info(t("Your copy is ready. The team folder is the one it came from."));
         }) as Finish)
-    });
+    }));
 }
 
 pub fn begin_merge(app: &mut App, file: PathBuf) {
