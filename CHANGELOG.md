@@ -43,6 +43,8 @@
 
 ### Fixed
 
+- **An opened project is not shown as changed.** A project that takes its road types from Terrain Builder counted as having unsaved changes as soon as it was opened.
+- **The buttons of the toolbar no longer cover each other in a small window.** When room is short, some buttons show only their icon; rest the pointer on one to read its name. In the smallest window snapping is under one button with a magnet.
 - **Unsaved changes are not lost without a question.** Opening another project, making a new one or importing a map now asks whether to save the open one first. A new project or **Save as** no longer replaces another project without asking.
 - **Rivers and lakes of the Biomes generator answer the pointer again.** With the generator chosen in the Outliner while the Select tool was on, or while editing shapes or roads, a click on a river or lake drawn on the map picked an object or shape there instead, and pointing at the water said nothing. Now it switches the water, whatever stands on it. Hold **Shift** or draw a box to select what is there.
 - **Nothing vanishes after undoing a change of the whole terrain.** After Undo of an imported heightmap or a generated terrain, ground and objects could be missing from the view until the project was opened again.

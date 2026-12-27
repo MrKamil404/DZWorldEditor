@@ -1819,7 +1819,8 @@ impl App {
                     gen::apply_catalog_edits(&mut catalog, &d.world.road_removed, &d.world.road_added, &dayz_road_tool::drive::roads_folder());
                 }
                 app.road_catalog = Arc::new(catalog);
-                if let Some(d) = &mut app.doc { d.world.road_project = Some(project); d.history.revision += 1; }
+                // Read again when the project opens, which changes nothing in it.
+                if let Some(d) = app.doc.as_mut().filter(|d| d.world.road_project.as_ref() != Some(&project)) { d.world.road_project = Some(project); d.history.revision += 1; }
                 app.sync_road_families();
             }) as Finish)
         });
