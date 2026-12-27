@@ -1,0 +1,692 @@
+//! Phase 2A MCP tools: user library folders, forest & object presets, and creating/editing
+//! custom generators from built-in generators.
+use crate::protocol::{CallToolResult, ToolAnnotations, ToolDef};
+use dz_core::forest_core::user_presets::UserPreset;
+use dz_core::library::{built_in_generators, new_id, GeneratorPreset, Library, ObjectPreset};
+use serde_json::{json, Value};
+
+fn tool(name: &str, description: &str, read_only: bool, destructive: bool, input_schema: Value) -> ToolDef {
+    ToolDef {
+        name: name.into(),
+        description: description.into(),
+        input_schema,
+        annotations: Some(ToolAnnotations {
+            read_only_hint: Some(read_only),
+            destructive_hint: Some(destructive),
+        }),
+    }
+}
+
+pub fn tool_definitions() -> Vec<ToolDef> {
+    vec![
+        tool(
+            "library_list",
+            "Lists the user's library folders, custom generators, forest presets, object presets, prefabs, and all 60 built-in generator templates.",
+            true,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "include_builtins": { "type": "boolean", "default": true }
+                }
+            }),
+        ),
+        tool(
+            "library_builtin_inspect",
+            "Returns the full JSON definition of a built-in generator (by name or index) so its exact parameters can be inspected and patched when creating a custom generator.",
+            true,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Built-in generator name (case-insensitive substring or exact match)." },
+                    "index": { "type": "integer", "minimum": 0 }
+                }
+            }),
+        ),
+        tool(
+            "library_folder_manage",
+            "Creates, renames, or deletes a folder in the user's Content Browser library (supports nested paths with '/', e.g. 'Forests/Clearings').",
+            false,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["create", "rename", "delete"] },
+                    "folder": { "type": "string", "description": "Folder path, e.g. 'My Forests/Clearings'." },
+                    "new_folder": { "type": "string", "description": "New folder path (required for 'rename')." }
+                },
+                "required": ["action", "folder"]
+            }),
+        ),
+        tool(
+            "library_forest_preset_upsert",
+            "Creates or updates a custom forest preset (species/models with weights, density per hectare) in the user's library, optionally placing it in a library folder.",
+            false,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "group": { "type": "string", "default": "Custom" },
+                    "density_per_ha": { "type": "number", "default": 400.0 },
+                    "weights": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "model": { "type": "string", "description": "Model name or P3D path, e.g. 't_piceaabies_2s'." },
+                                "weight": { "type": "number", "minimum": 0.01 }
+                            },
+                            "required": ["model", "weight"]
+                        }
+                    },
+                    "folder": { "type": "string", "description": "Optional library folder path to place the forest preset in." }
+                },
+                "required": ["name", "weights"]
+            }),
+        ),
+        tool(
+            "library_object_preset_upsert",
+            "Creates or updates a custom object preset (weighted set of P3D models with scale/rotation settings) in the user's library folder.",
+            false,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "folder": { "type": "string", "default": "" },
+                    "items": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "model": { "type": "string" },
+                                "weight": { "type": "number", "default": 1.0 }
+                            },
+                            "required": ["model"]
+                        }
+                    },
+                    "scale_min": { "type": "number", "default": 1.0 },
+                    "scale_max": { "type": "number", "default": 1.0 },
+                    "random_yaw": { "type": "boolean", "default": true },
+                    "align": { "type": "boolean", "default": false }
+                },
+                "required": ["name", "items"]
+            }),
+        ),
+        tool(
+            "library_generator_create",
+            "Creates a new custom generator in the user's library by cloning a built-in generator (by name or index), optionally deep-merging a JSON patch into its parameters, and placing it in the chosen library folder (auto-creating the folder if needed).",
+            false,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Name of the new generator in your library." },
+                    "builtin": { "type": "string", "description": "Built-in generator name (e.g. 'Forest', 'Village', 'Fence')." },
+                    "builtin_index": { "type": "integer", "minimum": 0, "description": "Alternative to 'builtin': index from library_list." },
+                    "folder": { "type": "string", "default": "", "description": "Target library folder path (e.g. 'My Forests/Clearings')." },
+                    "patch": { "type": "object", "description": "Optional JSON object deep-merged into the generator's `kind` configuration." }
+                },
+                "required": ["name"]
+            }),
+        ),
+        tool(
+            "library_generator_update",
+            "Updates an existing custom generator in the user's library: rename it, move it to another folder, or deep-merge a JSON patch into its parameters.",
+            false,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "integer", "minimum": 0 },
+                    "name": { "type": "string", "description": "Lookup by current name if 'id' is omitted." },
+                    "new_name": { "type": "string" },
+                    "folder": { "type": "string", "description": "New folder path (empty string moves to root)." },
+                    "patch": { "type": "object", "description": "JSON object deep-merged into the generator's `kind`." }
+                }
+            }),
+        ),
+        tool(
+            "library_generator_delete",
+            "Deletes a custom generator from the user's library by ID or name.",
+            false,
+            true,
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "integer", "minimum": 0 },
+                    "name": { "type": "string" }
+                }
+            }),
+        ),
+    ]
+}
+
+/// Deep-merges `patch` into `target` (objects merge recursively; arrays and scalars replace).
+pub fn json_merge(target: &mut Value, patch: &Value) {
+    match (target, patch) {
+        (Value::Object(t), Value::Object(p)) => {
+            for (k, v) in p {
+                if let Some(existing) = t.get_mut(k) {
+                    json_merge(existing, v);
+                } else {
+                    t.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        (t, p) => *t = p.clone(),
+    }
+}
+
+fn clean_folder(s: &str) -> String {
+    s.trim()
+        .replace('\\', "/")
+        .trim_matches('/')
+        .split('/')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn ensure_folder(lib: &mut Library, folder: &str) {
+    let f = clean_folder(folder);
+    if f.is_empty() {
+        return;
+    }
+    // Add all parent prefixes so nested folders appear cleanly in the tree.
+    let mut prefix = String::new();
+    for part in f.split('/') {
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(part);
+        if !lib.library_folders.iter().any(|x| x.eq_ignore_ascii_case(&prefix)) {
+            lib.library_folders.push(prefix.clone());
+        }
+    }
+}
+
+fn find_builtin<'a>(builtins: &'a [GeneratorPreset], args: &Value) -> Result<&'a GeneratorPreset, String> {
+    if let Some(idx) = args.get("builtin_index").or_else(|| args.get("index")).and_then(|v| v.as_u64()) {
+        return builtins
+            .get(idx as usize)
+            .ok_or_else(|| format!("Built-in generator index {idx} out of range (0..{})", builtins.len()));
+    }
+    let Some(name) = args
+        .get("builtin")
+        .or_else(|| args.get("name"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return Err("Provide 'builtin' (name) or 'builtin_index'".into());
+    };
+    let lower = name.to_ascii_lowercase();
+    builtins
+        .iter()
+        .find(|g| g.name.eq_ignore_ascii_case(name))
+        .or_else(|| builtins.iter().find(|g| g.kind.type_name().eq_ignore_ascii_case(name)))
+        .or_else(|| builtins.iter().find(|g| g.name.to_ascii_lowercase().contains(&lower)))
+        .ok_or_else(|| format!("No built-in generator matching '{name}'"))
+}
+
+/// Runs a library tool against `Library` and `built_in_generators()`.
+/// Returns `Some((result, dirty))` if the tool name belongs to the library module.
+pub fn run_library_tool(
+    name: &str,
+    args: &Value,
+    lib: &mut Library,
+    builtins: &[GeneratorPreset],
+) -> Option<(CallToolResult, bool)> {
+    match name {
+        "library_list" => {
+            let include_builtins = args.get("include_builtins").and_then(|v| v.as_bool()).unwrap_or(true);
+            let user_gens: Vec<Value> = lib
+                .generators
+                .iter()
+                .map(|g| {
+                    json!({
+                        "id": g.id,
+                        "name": g.name,
+                        "folder": g.folder,
+                        "type": g.kind.type_name(),
+                    })
+                })
+                .collect();
+            let forests: Vec<Value> = lib
+                .forest_presets
+                .iter()
+                .map(|p| {
+                    let home = lib.homes.get(&format!("forest:{}", p.name)).cloned().unwrap_or_default();
+                    json!({
+                        "name": p.name,
+                        "group": p.group,
+                        "folder": home,
+                        "density_per_ha": p.density_per_ha,
+                        "species_count": p.weights.len(),
+                        "weights": p.weights,
+                    })
+                })
+                .collect();
+            let objects: Vec<Value> = lib
+                .objects
+                .iter()
+                .map(|o| {
+                    json!({
+                        "id": o.id,
+                        "name": o.name,
+                        "folder": o.folder,
+                        "item_count": o.items.len(),
+                    })
+                })
+                .collect();
+            let prefabs: Vec<Value> = lib
+                .prefabs
+                .iter()
+                .map(|p| json!({ "id": p.id, "name": p.name, "folder": p.folder, "item_count": p.items.len() }))
+                .collect();
+            let bi: Vec<Value> = if include_builtins {
+                builtins
+                    .iter()
+                    .enumerate()
+                    .map(|(i, g)| {
+                        json!({
+                            "index": i,
+                            "name": g.name,
+                            "folder": g.folder,
+                            "type": g.kind.type_name(),
+                        })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Some((
+                CallToolResult::json(&json!({
+                    "library_folders": lib.library_folders,
+                    "generators": user_gens,
+                    "forest_presets": forests,
+                    "object_presets": objects,
+                    "prefabs": prefabs,
+                    "built_in_generators": bi,
+                })),
+                false,
+            ))
+        }
+        "library_builtin_inspect" => match find_builtin(builtins, args) {
+            Ok(g) => Some((
+                CallToolResult::json(&json!({
+                    "name": g.name,
+                    "folder": g.folder,
+                    "type": g.kind.type_name(),
+                    "kind": g.kind,
+                })),
+                false,
+            )),
+            Err(e) => Some((CallToolResult::error(e), false)),
+        },
+        "library_folder_manage" => {
+            let Some(action) = args.get("action").and_then(|v| v.as_str()) else {
+                return Some((CallToolResult::error("Missing 'action'"), false));
+            };
+            let folder = clean_folder(args.get("folder").and_then(|v| v.as_str()).unwrap_or(""));
+            if folder.is_empty() {
+                return Some((CallToolResult::error("'folder' must be non-empty"), false));
+            }
+            match action {
+                "create" => {
+                    ensure_folder(lib, &folder);
+                    Some((CallToolResult::json(&json!({ "created": folder, "folders": lib.library_folders })), true))
+                }
+                "rename" => {
+                    let new_folder = clean_folder(args.get("new_folder").and_then(|v| v.as_str()).unwrap_or(""));
+                    if new_folder.is_empty() {
+                        return Some((CallToolResult::error("Missing 'new_folder'"), false));
+                    }
+                    let remap = |s: &str| -> String {
+                        if s.eq_ignore_ascii_case(&folder) {
+                            new_folder.clone()
+                        } else if let Some(rest) = s
+                            .to_ascii_lowercase()
+                            .strip_prefix(&format!("{}/", folder.to_ascii_lowercase()))
+                        {
+                            let suffix = &s[s.len() - rest.len()..];
+                            format!("{new_folder}/{suffix}")
+                        } else {
+                            s.to_string()
+                        }
+                    };
+                    for f in &mut lib.library_folders {
+                        *f = remap(f);
+                    }
+                    ensure_folder(lib, &new_folder);
+                    for g in &mut lib.generators {
+                        g.folder = remap(&g.folder);
+                    }
+                    for o in &mut lib.objects {
+                        o.folder = remap(&o.folder);
+                    }
+                    for p in &mut lib.prefabs {
+                        p.folder = remap(&p.folder);
+                    }
+                    for v in lib.homes.values_mut() {
+                        *v = remap(v);
+                    }
+                    Some((CallToolResult::json(&json!({ "renamed_from": folder, "to": new_folder })), true))
+                }
+                "delete" => {
+                    let prefix = format!("{}/", folder.to_ascii_lowercase());
+                    let matches = |s: &str| {
+                        s.eq_ignore_ascii_case(&folder) || s.to_ascii_lowercase().starts_with(&prefix)
+                    };
+                    let before = lib.library_folders.len();
+                    lib.library_folders.retain(|f| !matches(f));
+                    for g in &mut lib.generators {
+                        if matches(&g.folder) {
+                            g.folder.clear();
+                        }
+                    }
+                    for o in &mut lib.objects {
+                        if matches(&o.folder) {
+                            o.folder.clear();
+                        }
+                    }
+                    for p in &mut lib.prefabs {
+                        if matches(&p.folder) {
+                            p.folder.clear();
+                        }
+                    }
+                    lib.homes.retain(|_, v| !matches(v));
+                    Some((
+                        CallToolResult::json(&json!({
+                            "deleted": folder,
+                            "removed_entries": before.saturating_sub(lib.library_folders.len()),
+                        })),
+                        true,
+                    ))
+                }
+                other => Some((CallToolResult::error(format!("Unknown action '{other}'")), false)),
+            }
+        }
+        "library_forest_preset_upsert" => {
+            let Some(preset_name) = args.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+                return Some((CallToolResult::error("Missing 'name'"), false));
+            };
+            let Some(w_arr) = args.get("weights").and_then(|v| v.as_array()).filter(|a| !a.is_empty()) else {
+                return Some((CallToolResult::error("Missing non-empty 'weights' array"), false));
+            };
+            let mut weights = Vec::with_capacity(w_arr.len());
+            for item in w_arr {
+                let Some(m) = item.get("model").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+                    return Some((CallToolResult::error("Each weight entry needs a 'model' string"), false));
+                };
+                let w = item.get("weight").and_then(|v| v.as_f64()).unwrap_or(1.0).max(0.01) as f32;
+                weights.push((m.to_string(), w));
+            }
+            let group = args
+                .get("group")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Custom")
+                .to_string();
+            let density_per_ha = args.get("density_per_ha").and_then(|v| v.as_f64()).unwrap_or(400.0).max(1.0) as f32;
+            let preset = UserPreset {
+                group,
+                name: preset_name.into(),
+                density_per_ha,
+                weights,
+            };
+            let updated = if let Some(existing) = lib.forest_presets.iter_mut().find(|p| p.name.eq_ignore_ascii_case(preset_name)) {
+                *existing = preset.clone();
+                true
+            } else {
+                lib.forest_presets.push(preset.clone());
+                false
+            };
+            let folder = clean_folder(args.get("folder").and_then(|v| v.as_str()).unwrap_or(""));
+            if !folder.is_empty() {
+                ensure_folder(lib, &folder);
+                lib.homes.insert(format!("forest:{preset_name}"), folder.clone());
+            }
+            Some((
+                CallToolResult::json(&json!({
+                    "updated": updated,
+                    "folder": folder,
+                    "preset": preset,
+                })),
+                true,
+            ))
+        }
+        "library_object_preset_upsert" => {
+            let Some(preset_name) = args.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+                return Some((CallToolResult::error("Missing 'name'"), false));
+            };
+            let Some(items_arr) = args.get("items").and_then(|v| v.as_array()).filter(|a| !a.is_empty()) else {
+                return Some((CallToolResult::error("Missing non-empty 'items' array"), false));
+            };
+            let mut items = Vec::with_capacity(items_arr.len());
+            for it in items_arr {
+                let Some(m) = it.get("model").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+                    return Some((CallToolResult::error("Each item needs a 'model' path"), false));
+                };
+                let w = it.get("weight").and_then(|v| v.as_f64()).unwrap_or(1.0).max(0.01) as f32;
+                items.push((dz_core::objects::ObjectStore::normalize_path(m), w));
+            }
+            let folder = clean_folder(args.get("folder").and_then(|v| v.as_str()).unwrap_or(""));
+            ensure_folder(lib, &folder);
+            let scale_min = args.get("scale_min").and_then(|v| v.as_f64()).unwrap_or(1.0).clamp(0.05, 50.0) as f32;
+            let scale_max = args.get("scale_max").and_then(|v| v.as_f64()).unwrap_or(1.0).clamp(scale_min as f64, 50.0) as f32;
+            let random_yaw = args.get("random_yaw").and_then(|v| v.as_bool()).unwrap_or(true);
+            let align = args.get("align").and_then(|v| v.as_bool()).unwrap_or(false);
+
+            let (id, updated) = if let Some(existing) = lib.objects.iter_mut().find(|o| o.name.eq_ignore_ascii_case(preset_name)) {
+                existing.folder = folder.clone();
+                existing.items = items;
+                existing.scale_min = scale_min;
+                existing.scale_max = scale_max;
+                existing.random_yaw = random_yaw;
+                existing.align = align;
+                (existing.id, true)
+            } else {
+                let id = new_id();
+                lib.objects.push(ObjectPreset {
+                    id,
+                    name: preset_name.into(),
+                    folder: folder.clone(),
+                    items,
+                    scale_min,
+                    scale_max,
+                    random_yaw,
+                    align,
+                });
+                (id, false)
+            };
+            Some((
+                CallToolResult::json(&json!({ "id": id, "name": preset_name, "folder": folder, "updated": updated })),
+                true,
+            ))
+        }
+        "library_generator_create" => {
+            let Some(new_name) = args.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+                return Some((CallToolResult::error("Missing 'name'"), false));
+            };
+            let base = match find_builtin(builtins, args) {
+                Ok(b) => b,
+                Err(e) => return Some((CallToolResult::error(e), false)),
+            };
+            let mut kind = base.kind.clone();
+            if let Some(patch) = args.get("patch") {
+                let mut kind_val = match serde_json::to_value(&kind) {
+                    Ok(v) => v,
+                    Err(e) => return Some((CallToolResult::error(format!("Serialize kind failed: {e}")), false)),
+                };
+                json_merge(&mut kind_val, patch);
+                kind = match serde_json::from_value(kind_val) {
+                    Ok(k) => k,
+                    Err(e) => return Some((CallToolResult::error(format!("Invalid 'patch' for generator kind: {e}")), false)),
+                };
+            }
+            let folder = clean_folder(args.get("folder").and_then(|v| v.as_str()).unwrap_or(""));
+            ensure_folder(lib, &folder);
+            let id = new_id();
+            let preset = GeneratorPreset {
+                id,
+                name: new_name.into(),
+                folder: folder.clone(),
+                kind,
+            };
+            let summary = json!({
+                "id": preset.id,
+                "name": preset.name,
+                "folder": preset.folder,
+                "type": preset.kind.type_name(),
+                "based_on": base.name,
+            });
+            lib.generators.push(preset);
+            Some((CallToolResult::json(&summary), true))
+        }
+        "library_generator_update" => {
+            let idx = if let Some(id) = args.get("id").and_then(|v| v.as_u64()) {
+                lib.generators.iter().position(|g| g.id == id)
+            } else if let Some(name) = args.get("name").and_then(|v| v.as_str()) {
+                lib.generators.iter().position(|g| g.name.eq_ignore_ascii_case(name))
+            } else {
+                return Some((CallToolResult::error("Provide 'id' or 'name'"), false));
+            };
+            let Some(i) = idx else {
+                return Some((CallToolResult::error("Generator not found in user library"), false));
+            };
+            if let Some(new_name) = args.get("new_name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                lib.generators[i].name = new_name.into();
+            }
+            if let Some(folder_raw) = args.get("folder").and_then(|v| v.as_str()) {
+                let folder = clean_folder(folder_raw);
+                ensure_folder(lib, &folder);
+                lib.generators[i].folder = folder;
+            }
+            if let Some(patch) = args.get("patch") {
+                let mut kind_val = match serde_json::to_value(&lib.generators[i].kind) {
+                    Ok(v) => v,
+                    Err(e) => return Some((CallToolResult::error(format!("Serialize kind failed: {e}")), false)),
+                };
+                json_merge(&mut kind_val, patch);
+                match serde_json::from_value(kind_val) {
+                    Ok(k) => lib.generators[i].kind = k,
+                    Err(e) => return Some((CallToolResult::error(format!("Invalid 'patch': {e}")), false)),
+                }
+            }
+            let g = &lib.generators[i];
+            Some((
+                CallToolResult::json(&json!({
+                    "id": g.id,
+                    "name": g.name,
+                    "folder": g.folder,
+                    "type": g.kind.type_name(),
+                })),
+                true,
+            ))
+        }
+        "library_generator_delete" => {
+            let idx = if let Some(id) = args.get("id").and_then(|v| v.as_u64()) {
+                lib.generators.iter().position(|g| g.id == id)
+            } else if let Some(name) = args.get("name").and_then(|v| v.as_str()) {
+                lib.generators.iter().position(|g| g.name.eq_ignore_ascii_case(name))
+            } else {
+                return Some((CallToolResult::error("Provide 'id' or 'name'"), false));
+            };
+            let Some(i) = idx else {
+                return Some((CallToolResult::error("Generator not found in user library"), false));
+            };
+            let removed = lib.generators.remove(i);
+            Some((CallToolResult::json(&json!({ "deleted_id": removed.id, "name": removed.name })), true))
+        }
+        _ => None,
+    }
+}
+
+/// Helper to return built-in generators (used in tests and fallback paths).
+pub fn default_builtins() -> Vec<GeneratorPreset> {
+    built_in_generators()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creates_folder_forest_preset_and_custom_generator_from_builtin() {
+        let mut lib = Library::default();
+        let builtins = built_in_generators();
+
+        // 1. Create a nested folder
+        let (res, dirty) = run_library_tool(
+            "library_folder_manage",
+            &json!({ "action": "create", "folder": "My Forests/Clearings" }),
+            &mut lib,
+            &builtins,
+        )
+        .unwrap();
+        assert!(dirty && res.is_error.is_none());
+        assert!(lib.library_folders.contains(&"My Forests".to_string()));
+        assert!(lib.library_folders.contains(&"My Forests/Clearings".to_string()));
+
+        // 2. Create a custom forest preset for clearings
+        let (res, dirty) = run_library_tool(
+            "library_forest_preset_upsert",
+            &json!({
+                "name": "Stump Clearing",
+                "density_per_ha": 180.0,
+                "folder": "My Forests/Clearings",
+                "weights": [
+                    { "model": "t_piceaabies_stump", "weight": 60.0 },
+                    { "model": "b_corylusavellana_1f", "weight": 40.0 }
+                ]
+            }),
+            &mut lib,
+            &builtins,
+        )
+        .unwrap();
+        assert!(dirty && res.is_error.is_none());
+        assert_eq!(lib.forest_presets.len(), 1);
+        assert_eq!(lib.homes.get("forest:Stump Clearing").map(String::as_str), Some("My Forests/Clearings"));
+
+        // 3. Create a custom Forest generator from built-in using the new preset
+        let (res, dirty) = run_library_tool(
+            "library_generator_create",
+            &json!({
+                "name": "Spruce Clearing Generator",
+                "builtin": "Forest",
+                "folder": "My Forests/Clearings",
+                "patch": {
+                    "Forest": {
+                        "preset": "Stump Clearing"
+                    }
+                }
+            }),
+            &mut lib,
+            &builtins,
+        )
+        .unwrap();
+        assert!(dirty && res.is_error.is_none());
+        assert_eq!(lib.generators.len(), 1);
+        assert_eq!(lib.generators[0].folder, "My Forests/Clearings");
+
+        // 4. Rename folder and verify generator moved with it
+        let (res, dirty) = run_library_tool(
+            "library_folder_manage",
+            &json!({ "action": "rename", "folder": "My Forests", "new_folder": "Biomes Custom" }),
+            &mut lib,
+            &builtins,
+        )
+        .unwrap();
+        assert!(dirty && res.is_error.is_none());
+        assert_eq!(lib.generators[0].folder, "Biomes Custom/Clearings");
+        assert_eq!(lib.homes.get("forest:Stump Clearing").map(String::as_str), Some("Biomes Custom/Clearings"));
+    }
+}

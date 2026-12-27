@@ -1459,6 +1459,14 @@ pub(crate) fn status_bar(app: &mut App, ctx: &egui::Context) {
                 if app.loader.pending() > 0 {
                     ui.label(RichText::new(tf("Loading models: {0}", &[&app.loader.pending().to_string()])).small().color(theme::pal().warn));
                 }
+                if let Some(port) = app.mcp.port() {
+                    let badge = icons::with(icons::PLUGS_CONNECTED, &tf("MCP: 127.0.0.1:{0}", &[&port.to_string()]));
+                    let tip = tf("AI / MCP server is running on 127.0.0.1:{0}. Click to open MCP settings.", &[&port.to_string()]);
+                    if ui.add(egui::Button::new(RichText::new(badge).small().color(theme::pal().ok)).frame(false)).on_hover_text(tip).clicked() {
+                        open_settings(app, ctx, "mcp");
+                    }
+                    ui.add_space(8.0);
+                }
             });
         });
     });
@@ -5876,16 +5884,18 @@ enum SettingsPage {
     General,
     Backups,
     Shortcuts,
+    Mcp,
 }
 
 impl SettingsPage {
-    const ALL: [SettingsPage; 6] = [
+    const ALL: [SettingsPage; 7] = [
         SettingsPage::Paths,
         SettingsPage::Display,
         SettingsPage::Graphics,
         SettingsPage::General,
         SettingsPage::Backups,
         SettingsPage::Shortcuts,
+        SettingsPage::Mcp,
     ];
     fn title(self) -> (&'static str, &'static str) {
         match self {
@@ -5895,6 +5905,7 @@ impl SettingsPage {
             SettingsPage::General => (icons::GEAR, "General"),
             SettingsPage::Backups => (icons::CLOCK, "Backups"),
             SettingsPage::Shortcuts => (icons::KEYBOARD, "Shortcuts"),
+            SettingsPage::Mcp => (icons::PLUGS_CONNECTED, "AI / MCP"),
         }
     }
 }
@@ -5907,6 +5918,7 @@ pub(crate) fn open_settings(app: &mut App, ctx: &egui::Context, page: &str) {
         "general" => SettingsPage::General,
         "backups" => SettingsPage::Backups,
         "shortcuts" => SettingsPage::Shortcuts,
+        "mcp" => SettingsPage::Mcp,
         _ => SettingsPage::Paths,
     };
     ctx.data_mut(|d| d.insert_persisted(egui::Id::new("settings_page"), p));
@@ -5959,6 +5971,7 @@ fn settings_window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                             SettingsPage::General => settings_general(app, ui),
                             SettingsPage::Backups => settings_backups(app, ui),
                             SettingsPage::Shortcuts => {}
+                            SettingsPage::Mcp => settings_mcp(app, ui, ctx),
                         }
                     });
                 }
@@ -6296,6 +6309,71 @@ fn settings_backups(app: &mut App, ui: &mut egui::Ui) {
         });
         ui.add_space(4.0);
         about(ui, &t("To restore a backup, open the project.dzwe inside it and use Save as."));
+    });
+}
+
+fn settings_mcp(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
+    let mut changed = false;
+    section(ui, &icons::with(icons::PLUGS_CONNECTED, &t("AI / MCP")), true, |ui| {
+        about(ui, &t("Connect an AI assistant (Claude, Cursor, Antigravity, VS Code) to the live editor over the Model Context Protocol. Listens only on 127.0.0.1 with a per-session token."));
+        if theme::check_row(ui, &mut app.settings.mcp.enabled, t("Enable MCP server")).changed() {
+            changed = true;
+        }
+        row(ui, &t("Access level"), |ui| {
+            let label = match app.settings.mcp.permission {
+                dz_mcp::McpPermission::ReadOnly => t("Read-only"),
+                dz_mcp::McpPermission::Edit => t("Edit (with Undo)"),
+                dz_mcp::McpPermission::Full => t("Full (includes Save)"),
+            };
+            egui::ComboBox::from_id_salt("mcp_permission")
+                .selected_text(label)
+                .width(180.0)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_value(&mut app.settings.mcp.permission, dz_mcp::McpPermission::ReadOnly, t("Read-only")).changed() {
+                        changed = true;
+                    }
+                    if ui.selectable_value(&mut app.settings.mcp.permission, dz_mcp::McpPermission::Edit, t("Edit (with Undo)")).changed() {
+                        changed = true;
+                    }
+                    if ui.selectable_value(&mut app.settings.mcp.permission, dz_mcp::McpPermission::Full, t("Full (includes Save)")).changed() {
+                        changed = true;
+                    }
+                });
+        });
+        row(ui, &t("Port"), |ui| {
+            let mut port = app.settings.mcp.port as u32;
+            if ui.add(egui::DragValue::new(&mut port).range(1024..=65535)).changed() {
+                app.settings.mcp.port = port as u16;
+                changed = true;
+            }
+        });
+        ui.add_space(4.0);
+        if let Some(port) = app.mcp.port() {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(icons::with(icons::CHECK_CIRCLE, &tf("Running on 127.0.0.1:{0}", &[&port.to_string()]))).color(theme::pal().ok));
+                ui.add_space(12.0);
+                ui.weak(tf("Requests handled: {0}", &[&app.mcp.requests_handled.to_string()]));
+            });
+        } else if let Some(err) = &app.mcp.last_error {
+            ui.colored_label(theme::pal().danger, err);
+        } else {
+            ui.weak(t("Stopped"));
+        }
+    });
+    if changed {
+        app.mcp.sync_with_settings(ctx, app.settings.mcp.enabled, app.settings.mcp.port);
+        app.settings.save();
+    }
+    section(ui, &t("Client setup"), true, |ui| {
+        about(ui, &t("Paste this into your AI client's MCP configuration file (uses dzwe-mcp.exe to talk to the running editor)."));
+        let snippet = app.mcp.client_config_snippet();
+        let mut preview = snippet.clone();
+        ui.add(egui::TextEdit::multiline(&mut preview).code_editor().desired_rows(7).desired_width(f32::INFINITY).interactive(false));
+        ui.add_space(4.0);
+        if ui.button(icons::with(icons::COPY, &t("Copy MCP config"))).clicked() {
+            ctx.copy_text(snippet);
+            app.info(t("MCP configuration copied to clipboard"));
+        }
     });
 }
 
