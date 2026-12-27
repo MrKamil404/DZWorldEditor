@@ -1088,6 +1088,12 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
         let keys = app.settings.keys.clone();
         let has = app.doc.is_some();
         let wide = ui.available_width();
+        // How much is left out so that everything fits, from the widths the steps took when they
+        // were last drawn with the same words in them.
+        let words = (crate::i18n::current(), app.settings.snap_faces, app.gizmo_local, app.session.is_some(), short_number(app.settings.grid_step as f64), short_number(app.settings.angle_step as f64), keys.text(Action::Build), MODES.iter().filter(|m| app.mode_locked(m.0).is_some() || app.mode_enabled(m.0)).count());
+        let step_key = |step: usize| egui::Id::new(("toolbar_needs", step, &words));
+        let step = toolbar_step(wide, |step| ui.data(|d| d.get_temp::<f32>(step_key(step))));
+        let start = ui.cursor().left();
         // The file: plain icons, no plate.
         centred(ui, "file", |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
@@ -1102,7 +1108,7 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
         });
         centred(ui, "divider", tool_divider);
         // The modes on a plate, their names under them while there is room.
-        let named = wide > 1700.0;
+        let named = step == 0;
         centred(ui, "modes", |ui| theme::tool_group(ui, |ui| {
             for (m, icon, name, action) in MODES {
                 // Modes a map of the game cannot use stay in sight, greyed, with the reason.
@@ -1123,63 +1129,25 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
                     if flat_tool(ui, app.gizmo == g, icon, None, keys.tip(action)).clicked() { app.gizmo = g; }
                 }
                 let (icon, name) = if app.gizmo_local { (icons::CUBE_FOCUS, t("Local")) } else { (icons::GLOBE_SIMPLE, t("World")) };
-                if flat_tool(ui, false, icon, (wide > 1100.0).then_some(name.as_str()), format!("{}\n{}", keys.tip(Action::GizmoSpace), t("World: the gizmo follows the axes of the map. Local: those of the selected object."))).clicked() { app.gizmo_local = !app.gizmo_local; }
+                if flat_tool(ui, false, icon, (step < 3 && wide > 1100.0).then_some(name.as_str()), format!("{}\n{}", keys.tip(Action::GizmoSpace), t("World: the gizmo follows the axes of the map. Local: those of the selected object."))).clicked() { app.gizmo_local = !app.gizmo_local; }
             });
         }));
         // Snapping, each a pill with its switch and its value.
-        centred(ui, "snapping", |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let mut changed = false;
-            let grid = app.settings.grid_snap;
-            let tip = format!("{}\n{}", t("Snap to the grid"), t("Moving along an arrow or over the ground goes by whole steps of the grid. Without it, Ctrl does the same while held."));
-            if snap_pill(ui, grid, icons::GRID_FOUR, tip, |ui| {
-                changed |= ui.add(egui::DragValue::new(&mut app.settings.grid_step).range(0.05..=100.0).speed(0.05).custom_formatter(|v, _| format!("{} m", short_number(v))).custom_parser(|s| s.trim().trim_end_matches('m').trim().replace(',', ".").parse().ok())).changed();
-            }) { app.settings.grid_snap = !grid; changed = true; }
-            let key = app.settings.keys.hold(Hold::AngleSnap).name().to_string();
-            if snap_pill(ui, true, icons::ANGLE, tf("Angle step with {0}", &[&key]), |ui| {
-                changed |= ui.add(egui::DragValue::new(&mut app.settings.angle_step).range(1.0..=90.0).speed(0.5).custom_formatter(|v, _| format!("{}°", short_number(v))).custom_parser(|s| s.trim().trim_end_matches('°').trim().replace(',', ".").parse().ok())).on_hover_text(tf("Angle step with {0}", &[&key])).changed();
-            }) {}
-            let ground = app.settings.align_to_ground;
-            let tip = format!("{}\n{}", t("Stick to the ground"), t("Moved and turned objects tilt with the ground under them."));
-            if snap_pill(ui, ground, icons::ALIGN_BOTTOM, tip.clone(), |ui| {
-                if ui.add(egui::Label::new(RichText::new(t("Ground")).color(if ground { theme::pal().text } else { theme::pal().text_dim })).sense(egui::Sense::click())).on_hover_text(tip).clicked() { app.settings.align_to_ground = !ground; changed = true; }
-            }) { app.settings.align_to_ground = !ground; changed = true; }
-            let surface = app.place.snap_surface;
-            let tip = format!("{}\n{}", keys.tip(Action::TogglePlaceOnSurface), t("Clicks in the 3D view place the object on the roof, floor or deck under the cursor instead of on the terrain."));
-            if snap_pill(ui, surface, icons::STACK, tip.clone(), |ui| {
-                if ui.add(egui::Label::new(RichText::new(t("Surface")).color(if surface { theme::pal().text } else { theme::pal().text_dim })).sense(egui::Sense::click())).on_hover_text(tip).clicked() { app.place.snap_surface = !surface; }
-            }) { app.place.snap_surface = !surface; }
-            let snap = app.settings.object_snap;
-            let tip = format!("{}
-{}", keys.tip(Action::ToggleObjectSnap), t("Moved and placed objects are pulled against the corners and sides of the objects next to them, so walls, fences and buildings meet without a gap."));
-            if snap_pill(ui, snap, icons::MAGNET, tip.clone(), |ui| {
-                // The way it snaps is its value, as the grid shows its step: a menu of the two.
-                let faces = app.settings.snap_faces;
-                let name = if faces { t("Faces") } else { t("Corners") };
-                let mut text = egui::text::LayoutJob::default();
-                text.append(&name, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: if snap { theme::pal().text } else { theme::pal().text_dim }, ..Default::default() });
-                text.append(icons::CARET_DOWN, 4.0, egui::TextFormat { font_id: egui::FontId::proportional(10.0), color: theme::pal().text_dim, valign: egui::Align::Center, ..Default::default() });
-                let mode_tip = format!("{}
-{}", keys.tip(Action::ToggleSnapFaces), t("Corners: a corner of the object meets a corner or a side of the next one. Faces: the object turns so its side lies flat against the side of the next one, wall against wall, and slides along it."));
-                ui.menu_button(text, |ui| {
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                    for (value, icon, label, about) in [(false, icons::CORNERS_IN, t("Corners"), t("Corners meet corners or sides")), (true, icons::ALIGN_RIGHT, t("Faces"), t("Sides lie flat against sides"))] {
-                        let mut job = egui::text::LayoutJob::default();
-                        job.append(&format!("{icon}  {label}"), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: theme::pal().text_bright, ..Default::default() });
-                        job.append(&about, 10.0, egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: theme::pal().text_dim, ..Default::default() });
-                        if ui.add(egui::SelectableLabel::new(faces == value, job)).clicked() {
-                            app.settings.snap_faces = value;
-                            app.settings.object_snap = true;
-                            changed = true;
-                            ui.close_menu();
-                        }
-                    }
-                }).response.on_hover_text(mode_tip);
-            }) { app.settings.object_snap = !snap; changed = true; }
-            if changed { app.settings.save(); }
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+        if step < 5 {
+            centred(ui, "snapping", |ui| snapping(app, ui, &keys, step));
+        } else {
+            // No room for the switches: they are in a menu, blue while one of them is on.
+            let on = app.settings.grid_snap || app.settings.align_to_ground || app.place.snap_surface || app.settings.object_snap;
+            let text = RichText::new(format!("{} {}", icons::MAGNET, icons::CARET_DOWN)).size(14.0).color(if on { theme::pal().accent } else { theme::pal().text });
+            centred(ui, "snapping", |ui| ui.menu_button(text, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                snapping(app, ui, &keys, 0);
+            }).response.on_hover_text(t("Snapping")));
+        }
+        let left = ui.cursor().left() - start;
+        let right = ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
+            let word = |icon: &str, name: String| if step >= 4 { icon.to_string() } else { format!("{icon}  {name}") };
             let free = has && app.task.is_none();
             let game = app.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some());
             let (build_tip, play_tip) = if game {
@@ -1189,21 +1157,88 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
             };
             let size = vec2(0.0, 32.0);
             centred(ui, "play", |ui| if app.session.is_some() {
-                if ui.add(egui::Button::new(RichText::new(format!("{}  {}", icons::STOP, t("Stop"))).size(13.5).color(Color32::WHITE)).fill(theme::pal().error).stroke(egui::Stroke::NONE).min_size(size).corner_radius(4)).clicked() { app.stop_session(); }
-            } else if ui.add_enabled(free, egui::Button::new(RichText::new(format!("{}  {}", icons::PLAY, t("Play"))).size(13.5).strong().color(Color32::WHITE)).fill(theme::pal().play).stroke(egui::Stroke::NONE).min_size(size).corner_radius(4)).on_hover_text(format!("{}\n{}", keys.tip(Action::Play), play_tip)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(word(icons::STOP, t("Stop"))).size(13.5).color(Color32::WHITE)).fill(theme::pal().error).stroke(egui::Stroke::NONE).min_size(size).corner_radius(4)).clicked() { app.stop_session(); }
+            } else if ui.add_enabled(free, egui::Button::new(RichText::new(word(icons::PLAY, t("Play"))).size(13.5).strong().color(Color32::WHITE)).fill(theme::pal().play).stroke(egui::Stroke::NONE).min_size(size).corner_radius(4)).on_hover_text(format!("{}\n{}", keys.tip(Action::Play), play_tip)).clicked() {
                 app.build(true);
             });
             // The key of Build, faint after its name.
             let mut text = egui::text::LayoutJob::default();
-            text.append(&format!("{}  {}", icons::HAMMER, t("Build")), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.5), color: theme::pal().text_bright, ..Default::default() });
+            text.append(&word(icons::HAMMER, t("Build")), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.5), color: theme::pal().text_bright, ..Default::default() });
             let key = keys.text(Action::Build);
-            if !key.is_empty() { text.append(&key, 8.0, egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: theme::pal().text_dim, valign: egui::Align::Center, ..Default::default() }); }
+            if !key.is_empty() && step < 4 { text.append(&key, 8.0, egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: theme::pal().text_dim, valign: egui::Align::Center, ..Default::default() }); }
             let build = egui::Button::new(text).fill(theme::pal().control_fill).stroke(egui::Stroke::new(1.0_f32, theme::pal().control)).min_size(size).corner_radius(4);
             centred(ui, "build", |ui| if ui.add_enabled(free, build).on_hover_text(format!("{}\n{}", keys.tip(Action::Build), build_tip)).clicked() { app.build(false); });
             // The views: words on a plate, the chosen one grey.
             centred(ui, "views", |ui| view_switch(app, ui, &keys));
-        });
+        }).response.rect.width();
+        let needs = left + right;
+        if ui.data(|d| d.get_temp::<f32>(step_key(step))).is_none_or(|n| (n - needs).abs() > 0.5) {
+            ui.data_mut(|d| d.insert_temp(step_key(step), needs));
+            ui.ctx().request_repaint();
+        }
     });
+}
+
+/// The snapping switches: the grid, the angle step, the ground, other objects under and beside.
+/// `step` is how much of their words is left out, see [`toolbar_step`].
+fn snapping(app: &mut App, ui: &mut egui::Ui, keys: &crate::keys::KeyMap, step: usize) {
+    ui.spacing_mut().item_spacing.x = 6.0;
+    let mut changed = false;
+    let grid = app.settings.grid_snap;
+    let tip = format!("{}\n{}", t("Snap to the grid"), t("Moving along an arrow or over the ground goes by whole steps of the grid. Without it, Ctrl does the same while held."));
+    if snap_pill(ui, grid, false, icons::GRID_FOUR, tip, |ui| {
+        changed |= ui.add(egui::DragValue::new(&mut app.settings.grid_step).range(0.05..=100.0).speed(0.05).custom_formatter(|v, _| format!("{} m", short_number(v))).custom_parser(|s| s.trim().trim_end_matches('m').trim().replace(',', ".").parse().ok())).changed();
+    }) { app.settings.grid_snap = !grid; changed = true; }
+    let key = app.settings.keys.hold(Hold::AngleSnap).name().to_string();
+    if snap_pill(ui, true, false, icons::ANGLE, tf("Angle step with {0}", &[&key]), |ui| {
+        changed |= ui.add(egui::DragValue::new(&mut app.settings.angle_step).range(1.0..=90.0).speed(0.5).custom_formatter(|v, _| format!("{}°", short_number(v))).custom_parser(|s| s.trim().trim_end_matches('°').trim().replace(',', ".").parse().ok())).on_hover_text(tf("Angle step with {0}", &[&key])).changed();
+    }) {}
+    let ground = app.settings.align_to_ground;
+    let tip = format!("{}\n{}", t("Stick to the ground"), t("Moved and turned objects tilt with the ground under them."));
+    if snap_pill(ui, ground, step >= 2, icons::ALIGN_BOTTOM, tip.clone(), |ui| {
+        if ui.add(egui::Label::new(RichText::new(t("Ground")).color(if ground { theme::pal().text } else { theme::pal().text_dim })).sense(egui::Sense::click())).on_hover_text(tip).clicked() { app.settings.align_to_ground = !ground; changed = true; }
+    }) { app.settings.align_to_ground = !ground; changed = true; }
+    let surface = app.place.snap_surface;
+    let tip = format!("{}\n{}", keys.tip(Action::TogglePlaceOnSurface), t("Clicks in the 3D view place the object on the roof, floor or deck under the cursor instead of on the terrain."));
+    if snap_pill(ui, surface, step >= 2, icons::STACK, tip.clone(), |ui| {
+        if ui.add(egui::Label::new(RichText::new(t("Surface")).color(if surface { theme::pal().text } else { theme::pal().text_dim })).sense(egui::Sense::click())).on_hover_text(tip).clicked() { app.place.snap_surface = !surface; }
+    }) { app.place.snap_surface = !surface; }
+    let snap = app.settings.object_snap;
+    let tip = format!("{}
+{}", keys.tip(Action::ToggleObjectSnap), t("Moved and placed objects are pulled against the corners and sides of the objects next to them, so walls, fences and buildings meet without a gap."));
+    if snap_pill(ui, snap, false, icons::MAGNET, tip.clone(), |ui| {
+        // The way it snaps is its value, as the grid shows its step: a menu of the two.
+        let faces = app.settings.snap_faces;
+        let name = if faces { t("Faces") } else { t("Corners") };
+        let mut text = egui::text::LayoutJob::default();
+        if step < 3 { text.append(&name, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: if snap { theme::pal().text } else { theme::pal().text_dim }, ..Default::default() }); }
+        text.append(icons::CARET_DOWN, 4.0, egui::TextFormat { font_id: egui::FontId::proportional(10.0), color: theme::pal().text_dim, valign: egui::Align::Center, ..Default::default() });
+        let mode_tip = format!("{}
+{}", keys.tip(Action::ToggleSnapFaces), t("Corners: a corner of the object meets a corner or a side of the next one. Faces: the object turns so its side lies flat against the side of the next one, wall against wall, and slides along it."));
+        ui.menu_button(text, |ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            for (value, icon, label, about) in [(false, icons::CORNERS_IN, t("Corners"), t("Corners meet corners or sides")), (true, icons::ALIGN_RIGHT, t("Faces"), t("Sides lie flat against sides"))] {
+                let mut job = egui::text::LayoutJob::default();
+                job.append(&format!("{icon}  {label}"), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: theme::pal().text_bright, ..Default::default() });
+                job.append(&about, 10.0, egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: theme::pal().text_dim, ..Default::default() });
+                if ui.add(egui::SelectableLabel::new(faces == value, job)).clicked() {
+                    app.settings.snap_faces = value;
+                    app.settings.object_snap = true;
+                    changed = true;
+                    ui.close_menu();
+                }
+            }
+        }).response.on_hover_text(mode_tip);
+    }) { app.settings.object_snap = !snap; changed = true; }
+    if changed { app.settings.save(); }
+}
+
+/// How much the toolbar leaves out in a window `wide` wide: 0 nothing, 1 the names of the modes,
+/// 2 also the words of the snapping switches, 3 also those of the axes and of the magnet, 4 also
+/// those of Build and Play, 5 also the snapping switches, which go into a menu. `needs` tells how wide a step is, once it was drawn.
+fn toolbar_step(wide: f32, needs: impl Fn(usize) -> Option<f32>) -> usize {
+    let first = if wide > 1700.0 { 0 } else { 1 };
+    (first..5).find(|s| needs(*s).is_none_or(|n| n <= wide)).unwrap_or(5)
 }
 
 /// A number with no zeros at its end: 1, 1.5, 0.25.
@@ -1244,8 +1279,8 @@ fn tool_divider(ui: &mut egui::Ui) {
 }
 
 /// A snapping setting as a pill: its switch (an icon, tinted while on) and its value, in one
-/// outline. True when the switch was clicked.
-fn snap_pill(ui: &mut egui::Ui, on: bool, icon: &str, tip: String, value: impl FnOnce(&mut egui::Ui)) -> bool {
+/// outline; `bare` leaves the switch alone. True when the switch was clicked.
+fn snap_pill(ui: &mut egui::Ui, on: bool, bare: bool, icon: &str, tip: String, value: impl FnOnce(&mut egui::Ui)) -> bool {
     let mut clicked = false;
     egui::Frame::new().stroke(egui::Stroke::new(1.0_f32, theme::pal().plate_edge)).corner_radius(4).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -1254,9 +1289,11 @@ fn snap_pill(ui: &mut egui::Ui, on: bool, icon: &str, tip: String, value: impl F
             let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 26.0), egui::Sense::click());
             let p = ui.painter();
             let fill = if on { theme::pal().toggle_on } else if resp.hovered() { theme::pal().hover } else { Color32::TRANSPARENT };
-            p.rect_filled(rect, egui::CornerRadius { nw: 4, sw: 4, ne: 0, se: 0 }, fill);
+            let far = if bare { 4 } else { 0 };
+            p.rect_filled(rect, egui::CornerRadius { nw: 4, sw: 4, ne: far, se: far }, fill);
             p.text(rect.center(), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(14.0), if on { theme::pal().toggle_on_text } else { theme::pal().text_dim });
             clicked = resp.on_hover_text(tip).clicked();
+            if bare { return; }
             ui.add_space(6.0);
             // The value without a box of its own: the pill is its box.
             let w = &mut ui.visuals_mut().widgets;
@@ -7219,5 +7256,23 @@ fn project_window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
         } else {
             app.info(tf("Fixed {0} tiles ({1} pixels changed), {2} tiles still over the limit.", &[&report.tiles_fixed.to_string(), &report.pixels_changed.to_string(), &report.remaining_over.to_string()]));
         }
+    }
+}
+
+#[cfg(test)]
+mod toolbar_tests {
+    use super::toolbar_step;
+
+    #[test]
+    fn the_toolbar_leaves_out_only_what_does_not_fit() {
+        let needs = |s: usize| Some([1800.0, 1500.0, 1350.0, 1250.0, 1100.0, 900.0][s]);
+        assert_eq!(toolbar_step(1900.0, needs), 0);
+        assert_eq!(toolbar_step(1750.0, needs), 1, "names that do not fit are left out");
+        assert_eq!(toolbar_step(1500.0, needs), 1);
+        assert_eq!(toolbar_step(1400.0, needs), 2);
+        assert_eq!(toolbar_step(1300.0, needs), 3);
+        assert_eq!(toolbar_step(1150.0, needs), 4);
+        assert_eq!(toolbar_step(800.0, needs), 5);
+        assert_eq!(toolbar_step(900.0, |s| (s < 2).then_some(1500.0)), 2, "a step not drawn yet is tried");
     }
 }
