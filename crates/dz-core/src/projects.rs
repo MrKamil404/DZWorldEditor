@@ -42,7 +42,12 @@ fn look_in(dir: &Path, depth: usize, left: &mut usize, job: &Job, out: &mut Vec<
     if depth == 0 {
         return;
     }
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+    let inside: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().collect();
+    // The full copies in the folder of a team are there to be taken, not to be worked on.
+    if inside.iter().any(|e| Path::new(&e.file_name()).extension().is_some_and(|x| x.eq_ignore_ascii_case(crate::team::PATCH_EXT))) {
+        return;
+    }
+    for e in inside {
         let name = e.file_name().to_string_lossy().to_string();
         if name.starts_with(['.', '$']) || name.to_ascii_lowercase().ends_with(".tmp") || is_backup_name(&name) {
             continue;
@@ -292,6 +297,9 @@ mod tests {
         // Backups kept outside of the project, one of them half written.
         write_backup(&w, &root.join("copies/Isle"), "2026-11-09_18-30-05", 5, None).unwrap();
         save(&w, &root.join("copies/Isle/2026-11-10_18-30-05.tmp"), SaveParts::ALL).unwrap();
+        // A full copy for the others of a team.
+        save(&w, &root.join("Team/full/Isle_2026-11-09_18-30-05"), SaveParts::ALL).unwrap();
+        std::fs::write(root.join("Team/2026-11-09_18-30-05_Ann_1.dzpatch"), "").unwrap();
         let found = find_in(root, &Job::default());
         assert_eq!(found, vec![root.join("Isle"), root.join("Old maps/2025/Hills")]);
         // A folder that is a project itself is one.

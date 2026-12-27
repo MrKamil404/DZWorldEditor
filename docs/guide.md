@@ -22,7 +22,8 @@ since 0.9.0; OpenGL alone is no longer enough. If the editor does not start, or 
 project, update the drivers of the graphics card first. Models, the sky of the game and building a map
 need DayZ Tools and the `P:\` work drive.
 
-When the editor starts without them, notices in the lower right corner say what is missing:
+The start window shows at its side whether they were found. With a project open, notices in the lower
+right corner say what is missing:
 
 * **DayZ Tools or DayZ were not found**: install them from Steam, or choose their folders in
   **Settings**.
@@ -31,6 +32,22 @@ When the editor starts without them, notices in the lower right corner say what 
   restarts. Mounting needs DayZ Tools.
 
 A notice closes by itself once what it tells about is there, also when you mount the drive in DayZ Tools.
+
+## The start window
+
+The editor starts in a small window with your projects. It fills the screen once a project is open, and
+**File > Close project** brings the start window back.
+
+* **Projects**: the pinned and recent projects first, then the others found in your folders of projects.
+  Each has a picture of its map; rest the pointer on it to see the 3D view from the last save. Click a
+  project to open it. Its menu (three dots or the right button) pins it, opens its folder, lists its
+  **Backups** and takes it off the recent ones; it never deletes files. A backup opens as a project of
+  its own.
+* **New project**: flat ground, a real place, a map of the game, an import or the full copy of a team.
+* **What's new**: the changes of this version, the guides and a link to report a problem.
+
+New projects go to `Documents\DZ World Editor`. Choose another folder, add more folders to look in, or
+turn on **Open the last project at start** in `Edit > Settings > General > Projects`.
 
 ## The window
 
@@ -243,7 +260,8 @@ Generators for forests, water, fields, settlements, fences and more, and the Con
 
 ### File
 
-* **New project**, **Open project**, **Recent projects**, **Save** and **Save as**.
+* **New project**, **Open project**, **Recent projects**, **Save**, **Save as** and **Close project**.
+  The editor asks before changes that are not saved are lost.
 * **New project from a real place**: a map of a real square of the Earth, with its satellite
   picture, heights, OpenStreetMap shapes, a surface mask, buildings, roads and generators. See
   [Maps of real places](real-places.md).
@@ -352,7 +370,7 @@ gameplay settings and Object Spawner files work in the test as they do on a serv
 
 ## Maps of the game
 
-**File > New project on a game map** (also on the start screen) opens one of the game's own worlds
+**File > New project on a game map** (also in the start window) opens one of the game's own worlds
 from `P:\DZ\worlds` as a new project: Chernarus, Livonia and any other world unpacked there. The
 editor reads the game's binarised world file, so you see the real ground, satellite image, surfaces,
 place names and every object of the map (Chernarus has almost 3 million).

@@ -70,7 +70,7 @@ The [editor guide](docs/guide.md) describes the window, the views and the menus,
 1. Install [DayZ](https://store.steampowered.com/app/221100/DayZ/) and DayZ Tools, and mount the `P:\` work drive. If the drive is not mounted when the editor starts, a notice offers to mount it.
 2. Download `DZWorldEditor.exe` from the [latest release](https://github.com/MrKamil404/DZWorldEditor/releases/latest) and run it.
 3. Check the DayZ and DayZ Tools folders in `Edit > Settings`.
-4. Create a new map with `File > New project` (flat ground or a real place), or use `File > Import` to bring in a Terrain Builder project.
+4. In the start window choose **New project**: flat ground, a real place, or an import of a Terrain Builder project. Your projects are listed there with pictures of their maps.
 
 You need Windows 10 or 11 and a graphics card with Vulkan and up-to-date drivers. The model library and building a map need DayZ Tools and the `P:\` drive.
 
@@ -158,7 +158,7 @@ Besides autosave, the editor keeps complete copies of a saved project in the bac
 something has changed, and keeps the newest 10 in a `backups` folder inside the project. Files that did not change are shared between copies, so a backup of
 a large map usually takes very little space.
 
-The interval, the number of copies and the folder are in `Edit > Settings > Backups`. To restore a backup, open the `project.dzwe` inside it and use **Save as**.
+The interval, the number of copies and the folder are in `Edit > Settings > Backups`. To restore a backup, choose **Backups...** in the menu of the project in the start window. It opens as a project of its own.
 
 ## Experimental features
 
