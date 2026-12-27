@@ -282,7 +282,7 @@ fn of_kit(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, text
         }
     }
     let nearby = nearby_roads(run, lay, half);
-    let free = |t: f64| clear_of_roads(run, lay, half, t, &nearby);
+    let free = |t: f64| clear_of_roads(run, lay, ground, half, t, &nearby);
     let sink = if b.bare { 0.0 } else { LIFT };
     // A kit with towers hangs from cables between them.
     let share = (b.towers as f64 / 100.0).clamp(0.02, 0.45);
@@ -355,13 +355,10 @@ fn nearby_roads<'a>(run: &Run, lay: &'a Layout, half: f64) -> Vec<EdgeBox<'a>> {
 }
 
 /// Whether something as wide as the bridge standing under it at `t` keeps off every other road.
-fn clear_of_roads(run: &Run, lay: &Layout, half: f64, t: f64, nearby: &[EdgeBox]) -> bool {
-    if nearby.is_empty() {
-        return true;
-    }
+fn clear_of_roads(run: &Run, lay: &Layout, ground: &Ground, half: f64, t: f64, nearby: &[EdgeBox]) -> bool {
     (-2..=2).all(|i| {
         let p = run.beside(lay, t, half * i as f64 * 0.5);
-        nearby.iter().all(|eb| {
+        !ground.on_classic_road(p, 1.0) && nearby.iter().all(|eb| {
             p[0] < eb.lo[0] || p[0] > eb.hi[0] || p[1] < eb.lo[1] || p[1] > eb.hi[1]
                 || super::structure::nearest(&eb.edge.curve, p).1 > eb.edge.half + 1.0
         })
@@ -481,7 +478,7 @@ fn supports(s: &Site, b: &Bridge, (a, z): (f64, f64)) -> Vec<f64> {
     let step = (z - a) / n as f64;
     // The whole pier clear of every road it could stand on.
     let nearby = nearby_roads(s.run, s.lay, s.half);
-    let free = |t: f64| clear_of_roads(s.run, s.lay, s.half, t, &nearby);
+    let free = |t: f64| clear_of_roads(s.run, s.lay, s.ground, s.half, t, &nearby);
     let mut out = vec![a];
     for k in 1..n {
         let t = a + step * k as f64;

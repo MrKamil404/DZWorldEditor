@@ -587,12 +587,16 @@ fn connect(p: Point, heading: f64, target: Point, min_radius: f64) -> Option<(f6
 /// grade, which is the minimum road length any shape of climb (serpentines, a spiral,
 /// a detour) needs. This steers the search towards gentle ground and long enough climbs;
 /// values are scaled down to stay close to a lower bound of the arc search.
+///
+/// Each leg is worked out only as far from its target as its start asks for, and a good deal
+/// further; whatever lies beyond costs at least that much (`beyond`).
 struct CostField {
     origin: Point,
     resolution: f64,
     cols: usize,
     rows: usize,
     legs: Vec<Vec<f64>>,
+    beyond: Vec<f64>,
 }
 impl CostField {
     fn new(
@@ -602,6 +606,7 @@ impl CostField {
         forbidden: &Obstacles,
         clearance: f64,
         cancel: &AtomicBool,
+        effort: Effort,
     ) -> Result<Self> {
         let m = &terrain.meta;
         let relaxed = RoutingSettings {
@@ -623,6 +628,7 @@ impl CostField {
             cols,
             rows,
             legs: Vec::new(),
+            beyond: Vec::new(),
         };
         let center = |i: usize| {
             [
@@ -631,9 +637,11 @@ impl CostField {
             ]
         };
         use rayon::prelude::*;
-        field.legs = waypoints[1..]
-            .par_iter()
-            .map(|target| -> Result<Vec<f64>> {
+        let legs = waypoints
+            .par_windows(2)
+            .map(|leg| -> Result<(Vec<f64>, f64)> {
+                let (start, target) = (field.cell(leg[0]), &leg[1]);
+                let mut beyond = f64::INFINITY;
                 let mut cost = vec![f64::INFINITY; cols * rows];
                 let mut heap = BinaryHeap::new();
                 if let Some(i) = field.cell(*target) {
@@ -649,6 +657,12 @@ impl CostField {
                     if g > cost[index] {
                         continue;
                     }
+                    if g > beyond {
+                        break;
+                    }
+                    if Some(index) == start {
+                        beyond = g * 1.4 + 1000.;
+                    }
                     let (x, y) = ((index % cols) as i64, (index / cols) as i64);
                     for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
                         let (nx, ny) = (x + dx, y + dy);
@@ -658,7 +672,7 @@ impl CostField {
                         let next = ny as usize * cols + nx as usize;
                         let (a, b) = (center(index), center(next));
                         if let Some(climb) = profile(&[b, a], terrain, &relaxed, forbidden, clearance) {
-                            let ng = g + if s.max_cut + s.max_fill > 0. {
+                            let ng = g + if s.max_cut + s.max_fill > 0. && effort == Effort::Best {
                                 norm(sub(b, a))
                             } else {
                                 norm(sub(b, a)).max(climb / (s.max_grade / 100.)) + s.slope_weight * climb
@@ -670,9 +684,10 @@ impl CostField {
                         }
                     }
                 }
-                Ok(cost)
+                Ok((cost, beyond))
             })
             .collect::<Result<Vec<_>>>()?;
+        (field.legs, field.beyond) = legs.into_iter().unzip();
         Ok(field)
     }
     fn cell(&self, p: Point) -> Option<usize> {
@@ -683,11 +698,24 @@ impl CostField {
     }
     /// Estimated cost from `p` to the end of leg `stage`; 0 where the grid has no answer.
     fn estimate(&self, stage: usize, p: Point) -> f64 {
+        let Some(i) = self.cell(p) else { return 0. };
+        let leg = &self.legs[stage];
+        let v = if leg[i].is_finite() {
+            leg[i]
+        } else {
+            // No answer beside cells that have one: an obstacle covers this one. Further out the
+            // field was not worked out.
+            let (x, y) = ((i % self.cols) as i64, (i / self.cols) as i64);
+            let known = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (x + dx, y + dy))).any(|(x, y)| {
+                x >= 0 && y >= 0 && x < self.cols as i64 && y < self.rows as i64 && leg[y as usize * self.cols + x as usize].is_finite()
+            });
+            if known || !self.beyond[stage].is_finite() {
+                return 0.;
+            }
+            self.beyond[stage]
+        };
         // Octile paths are up to ~8 % longer than straight ones; the cell offset is subtracted.
-        self.cell(p)
-            .map(|i| self.legs[stage][i])
-            .filter(|v| v.is_finite())
-            .map_or(0., |v| (v / 1.0824 - self.resolution).max(0.))
+        (v / 1.0824 - self.resolution).max(0.)
     }
 }
 
@@ -808,9 +836,9 @@ pub fn plan_track(
         // A bridge can cross what the terrain estimate would treat as a wall.
         let open = RoutingSettings { max_fill: s.max_fill + 1e-6, ..s.clone() };
         let none = Obstacles::none();
-        CostField::new(terrain, waypoints, &open, if s.bridge_over_forbidden { &none } else { forbidden }, s.tolerance, cancel)?
+        CostField::new(terrain, waypoints, &open, if s.bridge_over_forbidden { &none } else { forbidden }, s.tolerance, cancel, Effort::Best)?
     } else {
-        CostField::new(terrain, waypoints, s, forbidden, s.tolerance, cancel)?
+        CostField::new(terrain, waypoints, s, forbidden, s.tolerance, cancel, Effort::Best)?
     };
     let shortest = all.iter().map(|p| p.item.model.length).fold(f64::INFINITY, f64::min);
     let mut routes: Vec<Vec<(usize, Point, f64)>> = vec![vec![]];
@@ -1315,6 +1343,16 @@ pub fn find(
 ) -> Result<Vec<Point>> {
     find_spans(terrain, waypoints, s, forbidden, None, cancel).map(|f| f.0)
 }
+/// How hard the search looks for the best line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effort {
+    /// The cheapest line, for a road drawn on its own.
+    Best,
+    /// A good line many times faster, for the roads of a whole map: the search hurries towards
+    /// its target round steep ground instead of weighing every other way. The line keeps to the
+    /// settings just the same.
+    Quick,
+}
 /// [`find`] that may bridge gaps: also returns each bridge's ends and number of pieces.
 #[allow(clippy::type_complexity)]
 pub fn find_spans(
@@ -1324,6 +1362,19 @@ pub fn find_spans(
     forbidden: &Obstacles,
     kit: Option<&crate::rails::BridgeKit>,
     cancel: &AtomicBool,
+) -> Result<(Vec<Point>, Vec<(Point, Point, usize)>)> {
+    find_spans_with(terrain, waypoints, s, forbidden, kit, cancel, Effort::Best)
+}
+/// [`find_spans`] with a choice of [`Effort`].
+#[allow(clippy::type_complexity)]
+pub fn find_spans_with(
+    terrain: &Terrain,
+    waypoints: &[Point],
+    s: &RoutingSettings,
+    forbidden: &Obstacles,
+    kit: Option<&crate::rails::BridgeKit>,
+    cancel: &AtomicBool,
+    effort: Effort,
 ) -> Result<(Vec<Point>, Vec<(Point, Point, usize)>)> {
     ensure!(waypoints.len() >= 2, "Wskaż przynajmniej dwa punkty");
     ensure!(
@@ -1353,9 +1404,9 @@ pub fn find_spans(
         // A bridge can cross what the terrain estimate would treat as a wall.
         let open = RoutingSettings { max_fill: s.max_fill + 1e-6, ..s.clone() };
         let none = Obstacles::none();
-        CostField::new(terrain, waypoints, &open, if s.bridge_over_forbidden { &none } else { forbidden }, clearance, cancel)?
+        CostField::new(terrain, waypoints, &open, if s.bridge_over_forbidden { &none } else { forbidden }, clearance, cancel, effort)?
     } else {
-        CostField::new(terrain, waypoints, s, forbidden, clearance, cancel)?
+        CostField::new(terrain, waypoints, s, forbidden, clearance, cancel, effort)?
     };
     // Legs are searched one after another. Each leg keeps several ways of arriving at its
     // target (different headings); the next leg starts from all of them with their costs,
@@ -1364,7 +1415,7 @@ pub fn find_spans(
     let mut paths = vec![(vec![waypoints[0]], Vec::new())];
     let mut starts: Vec<Start> = Vec::new();
     for stage in 0..waypoints.len() - 1 {
-        let arrivals = leg(terrain, waypoints, stage, &starts, s, forbidden, &field, kit, cancel)?;
+        let arrivals = leg(terrain, waypoints, stage, &starts, s, forbidden, &field, kit, cancel, effort)?;
         starts = arrivals
             .iter()
             .enumerate()
@@ -1416,10 +1467,15 @@ fn leg(
     field: &CostField,
     kit: Option<&crate::rails::BridgeKit>,
     cancel: &AtomicBool,
+    effort: Effort,
 ) -> Result<Vec<Arrival>> {
     let mut closest = f64::INFINITY;
     let length = norm(sub(waypoints[stage + 1], waypoints[stage]));
-    for (weight, budget) in [(1., 500_000), (1.5, 1_000_000), (3., 1_500_000)] {
+    let tries: &[(f64, usize)] = match effort {
+        Effort::Best => &[(1., 500_000), (1.5, 1_000_000), (3., 1_500_000)],
+        Effort::Quick => &[(1.5, 60_000), (3., 400_000)],
+    };
+    for &(weight, budget) in tries {
         match leg_search(
             terrain, waypoints, stage, starts, s, forbidden, field, kit, cancel, weight, budget,
         )? {
