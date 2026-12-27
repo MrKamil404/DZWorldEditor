@@ -655,6 +655,36 @@ pub struct SaveJob {
     pub rx: std::sync::mpsc::Receiver<Result<(), String>>,
 }
 
+/// The 3D view kept with a project when it is saved, shown by the start window.
+pub struct SavedView {
+    /// Goes with the next frame of the 3D view.
+    to: Option<std::sync::mpsc::Sender<image::RgbImage>>,
+    rx: Receiver<image::RgbImage>,
+    /// The project, once it is saved.
+    dir: Option<PathBuf>,
+    written: Option<Receiver<()>>,
+    frames: u32,
+}
+
+impl SavedView {
+    fn new(dir: Option<PathBuf>) -> Self {
+        let (tx, rx) = std::sync::mpsc::channel();
+        Self { to: Some(tx), rx, dir, written: None, frames: 0 }
+    }
+    /// Where the picture of the frame being drawn goes; only one frame is asked for.
+    pub fn take_frame(&mut self) -> Option<std::sync::mpsc::Sender<image::RgbImage>> {
+        self.to.take()
+    }
+}
+
+/// Writes the picture of the view into the folder of a project.
+fn write_view(img: &image::RgbImage, dir: &Path) -> image::ImageResult<()> {
+    const WIDTH: u32 = 960;
+    let small = (img.width() > WIDTH).then(|| image::imageops::resize(img, WIDTH, (img.height() * WIDTH / img.width()).max(1), image::imageops::FilterType::Triangle));
+    let file = std::io::BufWriter::new(std::fs::File::create(dir.join(dz_core::projects::VIEW_FILE))?);
+    image::codecs::jpeg::JpegEncoder::new_with_quality(file, 86).encode_image(small.as_ref().unwrap_or(img))
+}
+
 pub struct App {
     pub ctx: egui::Context,
     pub settings: Settings,
@@ -666,6 +696,8 @@ pub struct App {
     pub updater: Updater,
     /// What the editor needs and did not find when it started.
     pub path_notices: crate::path_notices::PathNotices,
+    /// The start window, shown while no project is open.
+    pub launcher: crate::launcher::Launcher,
     /// The error report of the last run, while its window is open.
     pub crash_report: Option<String>,
     pub assets: Arc<AssetIndex>,
@@ -988,6 +1020,7 @@ pub struct App {
     pub saved_at: Option<Instant>,
     /// Deferred project save: paints a visible saving banner before writing files.
     pub pending_save: Option<PendingSave>,
+    pub view_picture: Option<SavedView>,
     /// Background project save currently writing to disk.
     pub save_job: Option<SaveJob>,
     /// What waits for the project to be saved.
@@ -1054,7 +1087,7 @@ impl App {
         let surface_catalog = Arc::new(dz_core::surfaces::SurfaceCatalog::load(&root));
         let step_sounds = read_step_sounds(&root);
         let mut app = Self {
-            ctx, db, loader, thumbs, updater, path_notices, crash_report: crate::crash::take(&data_dir()), surfaces,
+            ctx, db, loader, thumbs, updater, path_notices, launcher: Default::default(), crash_report: crate::crash::take(&data_dir()), surfaces,
             assets: Arc::new(AssetIndex::default()), assets_rx: None,
             doc: None, renderer: Default::default(), layer_rx: None, layer_averages: Vec::new(), map_cfg_assets_key: Default::default(), map_cfg_assets_rx: None, map_cfg_asset_status: Default::default(), map_cfg_ocean_nice: None, map_cfg_ocean_storm: None, map_cfg_preview: None, check: Default::default(), shown_game_surfaces: false, goto: Default::default(), find: Default::default(), bulk: Default::default(), palette: Default::default(), asked_action: None, drawn_taken: Default::default(), measure: Default::default(), stamps: Default::default(), time_of_day: 10.0, sky: Default::default(), overcast: 0.2, flow_key: 0, flow_at: None, density_rev: u64::MAX, layer_thumbs: Vec::new(),
             road_catalog: Arc::new(Vec::new()), road_families: Vec::new(), road_rx: None,
@@ -1072,7 +1105,7 @@ impl App {
             impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), lakes_preview: Default::default(), mask_tool: Default::default(), mask_details: Default::default(), pads_read: u64::MAX, applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
             selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), brush_select_moved: false, modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], fullscreen_clean: false, fullscreen_clean_at: None, edge_timers: [(None, None); 4], fullscreen_insets: [0.0; 4], fullscreen_top_h: 78.0, fullscreen_was_maximized: false, fullscreen_step: None, detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, details_filter: String::new(), pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, shape_item_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, edit_biome: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), plant_floor_style: dz_core::plant_ground::PlantFloorStyle::Project, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(), shape_item_open: BTreeSet::new(), layer_open: BTreeSet::new(), layer_objects: HashMap::new(),
-            last_autosave: Instant::now(), saved_at: None, pending_save: None, save_job: None, after_save: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, deferred_load: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
+            last_autosave: Instant::now(), saved_at: None, pending_save: None, view_picture: None, save_job: None, after_save: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, deferred_load: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
             settings,
         };
         app.rescan_assets();
@@ -2121,6 +2154,7 @@ impl App {
                 self.info(t("Test session ended"));
             }
         }
+        self.keep_view_picture();
         if let Some(p) = &mut self.pending_save {
             if p.frames_left > 0 {
                 p.frames_left -= 1;
@@ -2154,6 +2188,9 @@ impl App {
                     self.settings.remember(job.dir.clone());
                     self.settings.save();
                     self.info(tf("Saved {0}", &[&job.dir.display().to_string()]));
+                    if let Some(v) = &mut self.view_picture {
+                        v.dir = Some(job.dir);
+                    }
                     if let Some(then) = self.after_save.take() {
                         self.leave(then);
                     }
@@ -2161,6 +2198,7 @@ impl App {
                 Ok(Err(e)) => {
                     self.save_job = None;
                     self.after_save = None;
+                    self.view_picture = None;
                     self.error(e);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -2207,12 +2245,16 @@ impl App {
 
     /// Where the backups of the open project go.
     pub fn backup_root(&self) -> Option<PathBuf> {
-        let dir = self.doc.as_ref()?.dir.clone()?;
-        Some(if self.settings.backup_folder.is_empty() {
+        Some(self.backup_root_of(self.doc.as_ref()?.dir.as_ref()?))
+    }
+
+    /// Where the backups of the project in `dir` are.
+    pub fn backup_root_of(&self, dir: &Path) -> PathBuf {
+        if self.settings.backup_folder.is_empty() {
             dir.join("backups")
         } else {
             PathBuf::from(&self.settings.backup_folder).join(dir.file_name().unwrap_or_default())
-        })
+        }
     }
 
     /// Opens the folder of the backups of the open project in Explorer.
@@ -2479,6 +2521,7 @@ impl App {
             app.detached = false;
             app.saved_at = None;
             app.status.clear();
+            app.launcher.page = crate::launcher::Page::Projects;
         });
     }
 
@@ -2543,6 +2586,7 @@ impl App {
 
     fn open_world_prepared(&mut self, world: World, dir: Option<PathBuf>, prepared: Option<PreparedWorld>) {
         self.forget_project();
+        self.launcher.put_away();
         let (lod, (lo, hi), mask_upload, sat_upload) = match prepared {
             Some(p) => {
                 let range = p.lod.min_max();
@@ -2741,8 +2785,10 @@ impl App {
     fn load_project(&mut self, d2: PathBuf) {
         let db = self.db.clone();
         let cache_path = data_dir().join("model_info_cache.bin");
-        self.spawn(t("Opening project"), move |_| {
+        self.spawn(t("Opening project"), move |job| {
             let mut w = project::load_options(&d2, project::LoadOptions { satellite: false, mod_layers: false })?;
+            job.set_progress(0.35);
+            job.check()?;
             let mut sat_preview: Option<dz_core::terrain::RgbImage> = None;
             if let Some(stub) = &w.satellite {
                 let dims = [stub.width, stub.height];
@@ -2752,6 +2798,8 @@ impl App {
                     sat_preview = project::load_satellite_preview(&d2, dims);
                 }
             }
+            job.set_progress(0.6);
+            job.check()?;
             let model_paths: Vec<String> = w.objects.models.iter().map(|m| m.path.clone()).collect();
             let (prepared, cache_dirty) = rayon::join(
                 || prepare_world(&w, sat_preview.as_ref()),
@@ -2763,6 +2811,7 @@ impl App {
                     let _ = db_save.save_disk_cache(&cache_path);
                 });
             }
+            job.check()?;
             Ok(Box::new(move |app: &mut App| app.open_world_prepared(w, Some(d2), Some(prepared))) as Finish)
         });
     }
@@ -2799,12 +2848,44 @@ impl App {
                 self.settings.remember(dir.clone());
                 self.settings.save();
                 self.info(tf("Saved {0}", &[&dir.display().to_string()]));
+                self.view_picture = Some(SavedView::new(Some(dir)));
                 true
             }
             Err(e) => {
                 self.error(format!("{e:#}"));
                 false
             }
+        }
+    }
+
+    /// Brings the picture of the 3D view from the card into the folder of the saved project. With
+    /// only the top view on the screen there is none, and the one from before stays.
+    fn keep_view_picture(&mut self) {
+        let Some(v) = &mut self.view_picture else { return };
+        self.renderer.lock().unwrap().read_picture();
+        self.ctx.request_repaint();
+        if let Some(done) = &v.written {
+            if !matches!(done.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
+                self.view_picture = None;
+                self.launcher.refresh();
+            }
+            return;
+        }
+        if v.dir.is_none() {
+            return;
+        }
+        v.frames += 1;
+        match v.rx.try_recv() {
+            Ok(img) => {
+                let (dir, (tx, rx)) = (v.dir.clone().unwrap(), std::sync::mpsc::channel());
+                v.written = Some(rx);
+                std::thread::spawn(move || {
+                    let _ = write_view(&img, &dir);
+                    let _ = tx.send(());
+                });
+            }
+            Err(_) if v.frames > 120 || (v.to.is_some() && v.frames > 3) => self.view_picture = None,
+            Err(_) => {}
         }
     }
 
@@ -2864,6 +2945,7 @@ impl App {
             return;
         }
         self.pending_save = Some(PendingSave { target, autosave, frames_left: 1 });
+        self.view_picture = Some(SavedView::new(None));
         self.ctx.request_repaint();
     }
 

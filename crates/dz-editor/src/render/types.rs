@@ -426,6 +426,8 @@ pub struct Frame {
     pub map_config: MapConfigGpu,
     /// Overlay the mission loot distribution heatmap over the terrain.
     pub loot_heat: bool,
+    /// Where a small picture of this frame goes, for the start window.
+    pub picture: Option<std::sync::mpsc::Sender<image::RgbImage>>,
 }
 
 /// Parameters for rendering an isolated 3D building (and its visual proxies) inside a preview window.

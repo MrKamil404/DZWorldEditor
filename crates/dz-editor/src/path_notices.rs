@@ -19,6 +19,8 @@ pub struct PathNotices {
     drive: bool,
     has_tools: bool,
     has_game: bool,
+    /// The work drive is there.
+    mounted: bool,
     /// What would be mounted as the work drive.
     folder: Option<PathBuf>,
     looked: Instant,
@@ -30,7 +32,8 @@ pub struct PathNotices {
 
 impl PathNotices {
     pub fn at_start(tools: &ToolPaths) -> Self {
-        let mut n = Self { programs: true, drive: !tools.work_drive_mounted(), has_tools: false, has_game: false, folder: None, looked: Instant::now(), mounting: None, chosen: None, failed: false };
+        let mounted = tools.work_drive_mounted();
+        let mut n = Self { programs: true, drive: !mounted, has_tools: false, has_game: false, mounted, folder: None, looked: Instant::now(), mounting: None, chosen: None, failed: false };
         n.look(tools);
         n
     }
@@ -39,13 +42,15 @@ impl PathNotices {
         self.looked = Instant::now();
         self.has_tools = tools.has_tools();
         self.has_game = tools.has_game();
+        self.mounted = tools.work_drive_mounted();
         self.programs &= !(self.has_tools && self.has_game);
-        self.folder = if self.drive && self.has_tools && tools.can_mount() { tools.mount_folder() } else { None };
+        self.folder = if !self.mounted && self.has_tools && tools.can_mount() { tools.mount_folder() } else { None };
     }
 }
 
-pub fn show(app: &mut App, ctx: &egui::Context) {
-    if !app.path_notices.programs && !app.path_notices.drive && app.path_notices.mounting.is_none() {
+/// Looks now and then whether what was missing is there; `always` also when no notice is open.
+pub fn keep(app: &mut App, ctx: &egui::Context, always: bool) {
+    if !always && !app.path_notices.programs && !app.path_notices.drive && app.path_notices.mounting.is_none() {
         return;
     }
     let mounted = app.path_notices.mounting.as_ref().and_then(|rx| rx.try_recv().ok());
@@ -58,10 +63,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         }
     }
     if mounted.is_some() || app.path_notices.looked.elapsed() >= LOOK_EVERY {
-        let tools = &app.settings.tools;
+        let (tools, missing) = (&app.settings.tools, !app.path_notices.mounted);
         app.path_notices.look(tools);
         // Mounted from here or in DayZ Tools: what is read from the drive is read now.
-        if (app.path_notices.drive || mounted == Some(true)) && tools.work_drive_mounted() {
+        if missing && app.path_notices.mounted {
             app.path_notices.drive = false;
             let drive = tools.work_drive.display().to_string();
             app.work_drive_changed();
@@ -69,7 +74,15 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         }
     }
     ctx.request_repaint_after(LOOK_EVERY);
-    let (mut settings, mut mount) = (false, None);
+}
+
+/// The notices over the corner of the editor.
+pub fn show(app: &mut App, ctx: &egui::Context) {
+    keep(app, ctx, false);
+    if !app.path_notices.programs && !app.path_notices.drive {
+        return;
+    }
+    let (mut settings, mut folder) = (false, None);
     egui::Area::new(egui::Id::new("path_notices"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::RIGHT_BOTTOM, vec2(-12.0, -36.0))
@@ -79,21 +92,81 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 programs(&mut app.path_notices, ui, &mut settings);
             }
             if app.path_notices.drive {
-                drive(&mut app.path_notices, &app.settings.tools, ui, &mut settings, &mut mount);
+                drive(&mut app.path_notices, &app.settings.tools, ui, &mut settings, &mut folder);
             }
         });
     if settings {
         crate::panels::open_settings(app, ctx, "paths");
     }
-    if let Some(folder) = mount {
-        let (tx, rx) = channel();
-        let (tools, ctx) = (app.settings.tools.clone(), ctx.clone());
-        std::thread::spawn(move || {
-            let _ = tx.send(tools.mount(&folder).is_ok());
-            ctx.request_repaint();
+    if let Some(folder) = folder {
+        mount(app, ctx, folder);
+    }
+}
+
+/// Mounts the folder as the work drive, in the background.
+fn mount(app: &mut App, ctx: &egui::Context, folder: PathBuf) {
+    let (tx, rx) = channel();
+    let (tools, ctx) = (app.settings.tools.clone(), ctx.clone());
+    std::thread::spawn(move || {
+        let _ = tx.send(tools.mount(&folder).is_ok());
+        ctx.request_repaint();
+    });
+    app.path_notices.failed = false;
+    app.path_notices.mounting = Some(rx);
+}
+
+/// A folder the user picks for the work drive, kept for the next start once it is mounted.
+fn choose_folder(n: &mut PathNotices) -> Option<PathBuf> {
+    n.chosen = rfd::FileDialog::new().pick_folder();
+    n.chosen.clone()
+}
+
+/// What the editor needs from the game, one short row each: found or not. A click on what is
+/// missing leads to the settings, and the work drive is mounted by its button.
+pub fn rows(app: &mut App, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    let n = &app.path_notices;
+    let letter = app.settings.tools.work_drive.display().to_string();
+    let letter = letter.trim_end_matches(['\\', '/']);
+    let drive = if n.mounted { tf("Work drive {0}", &[letter]) } else { tf("No work drive {0}", &[letter]) };
+    let (busy, folder, can_mount) = (n.mounting.is_some(), n.folder.clone(), !n.mounted && n.has_tools && app.settings.tools.can_mount());
+    let without_drive = if n.failed { t("Windows could not mount this folder. Another drive may have this letter.") } else { t("Without it the editor has no models and textures of the game and cannot build the map.") };
+    let list = [
+        (n.has_tools, if n.has_tools { "DayZ Tools".into() } else { t("No DayZ Tools") }, t("Without DayZ Tools the editor cannot build the map.")),
+        (n.has_game, if n.has_game { "DayZ".into() } else { t("No DayZ") }, t("Without DayZ the editor cannot start the map in the game.")),
+        (n.mounted, drive, without_drive),
+    ];
+    let (mut settings, mut press) = (false, false);
+    for (k, (there, name, missing)) in list.into_iter().enumerate() {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            let (icon, color) = if there { (icons::CHECK_CIRCLE, theme::pal().ok) } else { (icons::WARNING, theme::pal().warn) };
+            ui.add_space(4.0);
+            ui.label(RichText::new(icon).color(color).size(16.0));
+            if there {
+                ui.label(RichText::new(name).color(theme::pal().text_dim));
+            } else {
+                let tip = format!("{missing}\n{}", t("Click to choose its folder in the settings."));
+                settings |= ui.add(egui::Button::new(RichText::new(name).color(theme::pal().text_bright)).frame(false)).on_hover_text(tip).clicked();
+            }
+            if k == 2 && (busy || can_mount) {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if busy {
+                        ui.spinner();
+                        return;
+                    }
+                    let tip = folder.as_ref().map_or_else(|| t("Choose a folder and mount..."), |f| tf("Folder to mount: {0}", &[&f.display().to_string()]));
+                    press = ui.add(main_button(t("Mount")).small()).on_hover_text(tip).clicked();
+                });
+            }
         });
-        app.path_notices.failed = false;
-        app.path_notices.mounting = Some(rx);
+    }
+    if press {
+        if let Some(f) = folder.or_else(|| choose_folder(&mut app.path_notices)) {
+            mount(app, &ctx, f);
+        }
+    }
+    if settings {
+        crate::panels::open_settings(app, &ctx, "paths");
     }
 }
 
@@ -178,7 +251,6 @@ fn drive(n: &mut PathNotices, tools: &ToolPaths, ui: &mut egui::Ui, settings: &m
         });
     });
     if choose {
-        *mount = rfd::FileDialog::new().pick_folder();
-        n.chosen = mount.clone();
+        *mount = choose_folder(n);
     }
 }

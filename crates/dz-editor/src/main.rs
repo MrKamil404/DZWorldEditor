@@ -21,6 +21,7 @@ mod i18n;
 mod kits_ui;
 mod icons;
 mod keys;
+mod launcher;
 mod layout;
 mod library_ui;
 mod loot_proto_ui;
@@ -129,9 +130,17 @@ impl eframe::App for Host {
 
 fn main() -> eframe::Result<()> {
     crash::install();
+    let start = settings::Settings::load();
+    // Scripted runs keep the size they ask for. Otherwise the window follows what it shows: small
+    // with the list of projects, all of the screen with a project open.
+    let scripted = std::env::var_os("DZWE_AUTO").is_some();
+    let last = start.recent.first().filter(|_| start.open_last_project && !scripted).cloned();
+    let editor = scripted || last.is_some();
+    let scaled = |s: [f32; 2]| s.map(|v| v * start.ui_scale);
     let options = eframe::NativeOptions {
+        centered: !editor,
         // Without the Windows title bar when the editor draws its own.
-        viewport: egui::ViewportBuilder::default().with_title(format!("DZ World Editor {}", updater::version())).with_inner_size(window_size()).with_min_inner_size([1000.0, 600.0]).with_decorations(!settings::Settings::load().own_title_bar).with_icon(icons::window_icon()),
+        viewport: egui::ViewportBuilder::default().with_title(format!("DZ World Editor {}", updater::version())).with_inner_size(if editor { window_size() } else { scaled(launcher::SIZE) }).with_min_inner_size(if editor && !scripted { launcher::EDITOR_MIN_SIZE } else { scaled(launcher::MIN_SIZE) }).with_decorations(!start.own_title_bar).with_icon(icons::window_icon()),
         depth_buffer: 0,
         multisampling: 0,
         renderer: eframe::Renderer::Wgpu,
@@ -166,7 +175,7 @@ fn main() -> eframe::Result<()> {
         vsync: true,
         ..Default::default()
     };
-    eframe::run_native("DZ World Editor", options, Box::new(|cc| {
+    eframe::run_native("DZ World Editor", options, Box::new(move |cc| {
         if let Some(ws) = &cc.wgpu_render_state {
             let card = ws.adapter.get_info();
             let _ = crash::CARD.set(format!("{}, driver {} {}", card.name, card.driver, card.driver_info));
@@ -174,7 +183,7 @@ fn main() -> eframe::Result<()> {
         }
         // Maximised only now, with the first frame: a window made maximised is shown empty for a
         // moment before eframe hides it until there is something to see.
-        if std::env::var_os("DZWE_AUTO").is_none() {
+        if last.is_some() {
             cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
         }
         let mut app = app::App::new(cc.egui_ctx.clone());
@@ -182,7 +191,12 @@ fn main() -> eframe::Result<()> {
             r.card_memory = render::card_memory(&ws.adapter);
         }
         if let Ok(s) = std::env::var("DZWE_AUTO") {
+            app.launcher.window.follows = false;
             app.autoscript = Some(viewport::AutoScript { steps: s.split(';').map(str::to_string).collect(), wait: 3, spin: (0, 0.0), asks: false });
+        }
+        if let Some(dir) = last {
+            app.launcher.open_last();
+            app.open_project(dir);
         }
         Ok(Box::new(Host { app, last: std::time::Instant::now(), due: std::time::Instant::now() }))
     }))
@@ -221,7 +235,7 @@ mod tests {
 fn window_size() -> [f32; 2] {
     let asked: Vec<f32> = std::env::var("DZWE_SIZE").unwrap_or_default().split_whitespace().filter_map(|v| v.parse().ok()).collect();
     match asked[..] {
-        [w, h] if w >= 1000.0 && h >= 600.0 => [w, h],
-        _ => [1600.0, 950.0],
+        [w, h] if w >= launcher::MIN_SIZE[0] && h >= launcher::MIN_SIZE[1] => [w, h],
+        _ => launcher::EDITOR_SIZE,
     }
 }

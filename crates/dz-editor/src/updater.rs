@@ -187,6 +187,83 @@ fn replace(exe: &Path, new: &Path) -> Result<()> {
     Ok(())
 }
 
+/// `[text](address)` with the text alone; the addresses lead to files of the repository.
+fn without_links(line: &str) -> String {
+    let (mut out, mut rest) = (String::new(), line);
+    while let Some((before, text, after)) = rest.split_once('[').and_then(|(before, r)| {
+        let (text, r) = r.split_once("](")?;
+        Some((before, text, r.split_once(')')?.1))
+    }) {
+        out.push_str(before);
+        out.push_str(text);
+        rest = after;
+    }
+    out + rest
+}
+
+/// A line of the notes without its marks, with the parts in `**` and backticks standing out.
+fn marked(line: &str) -> egui::text::LayoutJob {
+    let line = without_links(line);
+    let pal = crate::theme::pal();
+    let mut job = egui::text::LayoutJob::default();
+    let size = 13.5;
+    for (k, bold) in line.split("**").enumerate() {
+        for (n, part) in bold.split('`').enumerate() {
+            let (font, color) = match (k % 2 == 1, n % 2 == 1) {
+                (true, _) => (crate::icons::strong(size), pal.text_bright),
+                (_, true) => (egui::FontId::proportional(size), pal.text_bright),
+                _ => (egui::FontId::proportional(size), pal.text),
+            };
+            job.append(part, 0.0, egui::TextFormat { font_id: font, color, line_height: Some(19.0), ..Default::default() });
+        }
+    }
+    job
+}
+
+/// What is new in a version, as `CHANGELOG.md` and the page of a release write it: headings,
+/// bullets that may go on in the next lines, and paragraphs.
+pub fn notes(ui: &mut egui::Ui, text: &str) {
+    // The lines of one bullet or paragraph are one text, which the window breaks where it needs.
+    let mut blocks: Vec<String> = Vec::new();
+    let mut joins = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let starts = trimmed.starts_with('#') || trimmed.starts_with("- ") || trimmed.starts_with("* ");
+        if trimmed.is_empty() {
+            joins = false;
+        } else if joins && !starts {
+            let last = blocks.last_mut().unwrap();
+            last.push(' ');
+            last.push_str(trimmed);
+        } else {
+            let depth = if line.starts_with("  ") { "  " } else { "" };
+            blocks.push(format!("{depth}{trimmed}"));
+            joins = !trimmed.starts_with('#');
+        }
+    }
+    ui.spacing_mut().item_spacing.y = 5.0;
+    for b in blocks {
+        let inner = b.trim_start();
+        if inner.starts_with('#') {
+            ui.add_space(8.0);
+            let title = inner.trim_start_matches('#').trim().replace("**", "");
+            ui.label(egui::RichText::new(title).font(crate::icons::strong(16.0)).color(crate::theme::pal().text_bright));
+        } else if let Some(item) = inner.strip_prefix("- ").or_else(|| inner.strip_prefix("* ")) {
+            ui.horizontal_top(|ui| {
+                ui.add_space(if b.starts_with(' ') { 18.0 } else { 2.0 });
+                ui.label(egui::RichText::new("•").color(crate::theme::pal().accent));
+                ui.add(egui::Label::new(marked(item)).wrap());
+            });
+        } else {
+            ui.horizontal_top(|ui| {
+                // More about the bullet above it.
+                if b.starts_with(' ') { ui.add_space(12.0); }
+                ui.add(egui::Label::new(marked(inner)).wrap());
+            });
+        }
+    }
+}
+
 enum State {
     Idle,
     Checking(Receiver<Result<Release>>),
@@ -409,16 +486,11 @@ impl Updater {
                 }
                 ui.separator();
                 egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
-                    let notes = release
-                        .body
-                        .as_deref()
-                        .unwrap_or("")
-                        .replace("**", "")
-                        .replace('\r', "");
-                    if notes.trim().is_empty() {
+                    let text = release.body.as_deref().unwrap_or("");
+                    if text.trim().is_empty() {
                         ui.weak(t("No release notes"));
                     } else {
-                        ui.label(notes);
+                        notes(ui, text);
                     }
                 });
                 ui.separator();
@@ -500,6 +572,13 @@ impl Updater {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_in_the_notes_show_their_text() {
+        assert_eq!(without_links("See [Search](docs/a.md#b) and [Keys](k.md)."), "See Search and Keys.");
+        assert_eq!(without_links("An [odd] one (here)"), "An [odd] one (here)");
+        assert_eq!(marked("**A** `b` c").text, "A b c");
+    }
 
     /// Minimal release server: one JSON document and one file.
     fn serve(requests: usize, json: String, file: Vec<u8>) -> String {

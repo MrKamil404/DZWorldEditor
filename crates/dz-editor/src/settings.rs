@@ -389,11 +389,39 @@ impl Default for Settings {
     }
 }
 
+/// A moment by the clock of this computer, laid out as SYSTEMTIME of Windows.
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct Time { year: u16, month: u16, weekday: u16, day: u16, hour: u16, minute: u16, second: u16, ms: u16 }
+
+impl Time {
+    /// `2026-11-09`.
+    pub fn date(&self) -> String { format!("{:04}-{:02}-{:02}", self.year, self.month, self.day) }
+    /// `18:30`.
+    pub fn clock(&self) -> String { format!("{:02}:{:02}", self.hour, self.minute) }
+}
+
+/// The time of a file by the clock of this computer, summer time counted as it was then.
+pub fn local_time(at: std::time::SystemTime) -> Time {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn FileTimeToSystemTime(file: *const u64, time: *mut Time) -> i32;
+        fn SystemTimeToTzSpecificLocalTime(zone: *const std::ffi::c_void, utc: *const Time, local: *mut Time) -> i32;
+    }
+    // Windows counts in steps of 100 ns from 1601.
+    let ticks = at.duration_since(std::time::SystemTime::UNIX_EPOCH).map_or(0, |d| (d.as_nanos() / 100) as u64) + 116_444_736_000_000_000;
+    let (mut utc, mut local) = (Time::default(), Time::default());
+    // SAFETY: a FILETIME is the two halves of `ticks`, low half first, and the calls only fill in
+    // the structures; without a zone the one set in Windows is used.
+    unsafe {
+        FileTimeToSystemTime(&ticks, &mut utc);
+        SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local);
+    }
+    local
+}
+
 /// The local time as a folder name, `2026-11-09_18-30-05`.
 pub fn timestamp() -> String {
-    #[repr(C)]
-    #[derive(Default)]
-    struct Time { year: u16, month: u16, weekday: u16, day: u16, hour: u16, minute: u16, second: u16, ms: u16 }
     extern "system" {
         fn GetLocalTime(time: *mut Time);
     }
@@ -497,7 +525,8 @@ impl Settings {
     }
     pub fn forget_recent(&mut self, dir: &std::path::Path) {
         let before = self.recent.len();
-        self.recent.retain(|p| p != dir);
+        let key = folder_key(dir);
+        self.recent.retain(|p| folder_key(p) != key);
         if self.recent.len() != before {
             self.save();
         }
@@ -524,6 +553,17 @@ mod tests {
         let evening = Lighting::at(18.5, 0.0, 54.0, 237);
         assert!(evening.elevation < 15.0 && evening.azimuth > 250.0 && evening.azimuth < 300.0, "{} {}", evening.elevation, evening.azimuth);
         assert!(Lighting::at(12.0, 1.0, 54.0, 237).strength < noon.strength * 0.5);
+    }
+
+    #[test]
+    fn times_of_files_are_told_by_the_clock_of_this_computer() {
+        let now = timestamp();
+        let t = local_time(std::time::SystemTime::now());
+        assert_eq!(&now[..10], t.date());
+        // The minute may turn between the two readings.
+        let minutes = |h: &str, m: &str| h.parse::<i32>().unwrap() * 60 + m.parse::<i32>().unwrap();
+        let (a, b) = (minutes(&now[11..13], &now[14..16]), minutes(&t.clock()[..2], &t.clock()[3..]));
+        assert!((a - b).abs() <= 1, "{now} and {}", t.clock());
     }
 
     #[test]

@@ -342,6 +342,7 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
     app.finish_grading_edit(ctx);
     app.finish_layer_colour_edit(ctx);
     crate::library_ui::handle_file_drop(app, ctx);
+    crate::launcher::keep_window(app, ctx);
     if app.lib_dirty && !ctx.input(|i| i.pointer.any_down()) {
         app.lib_dirty = false;
         if let Err(e) = app.library.save(&crate::library_ui::library_path()) { app.error(format!("{e:#}")); }
@@ -384,7 +385,17 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
             set_fullscreen_clean(app, false);
         }
     }
-    if app.fullscreen && app.doc.is_some() && !app.detached {
+    if app.doc.is_none() {
+        crate::launcher::show(app, ctx);
+        dialogs(app, ctx);
+        crate::commands::window(app, ctx);
+        crate::team_ui::window(app, ctx);
+        app.updater.window(ctx);
+        crate::crash::window(app, ctx);
+        saving_overlay(app, ctx);
+        return;
+    }
+    if app.fullscreen && !app.detached {
         // Compute insets before drawing the viewport so view_header and minimap shift out of the way.
         app.fullscreen_insets = crate::layout::fullscreen_insets(app, ctx);
         // The view takes the whole screen; the panels slide in over it at the edges.
@@ -673,9 +684,29 @@ pub(crate) fn own_title_bar(app: &App) -> bool {
     app.settings.own_title_bar && !app.fullscreen
 }
 
-/// The menu bar; with the editor's own title bar it is the title bar too: the window is moved
-/// by dragging it, a double click fills the screen, and its buttons are at the right.
+/// The title bar of the start window: the name of the program and the buttons of the window.
+/// With the title bar of Windows there is nothing to add to it.
+pub(crate) fn start_title_bar(app: &mut App, ctx: &egui::Context) {
+    if !own_title_bar(app) { return; }
+    top_bar(app, ctx, |_, ui| {
+        title_icon(ui);
+        ui.label(RichText::new(format!("DZ World Editor {}", crate::updater::version())).color(theme::pal().text));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), window_buttons);
+    });
+    // The window has no frame of its own and would melt into what is under it.
+    if !ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+        let edge = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("window_edge")));
+        edge.rect_stroke(ctx.screen_rect(), 0.0, egui::Stroke::new(1.0_f32, theme::pal().border), egui::StrokeKind::Inside);
+    }
+}
+
 fn menu_bar(app: &mut App, ctx: &egui::Context) {
+    top_bar(app, ctx, menu_contents);
+}
+
+/// The bar at the top of the window. As the editor's own title bar it also moves the window when
+/// dragged, and a double click fills the screen.
+fn top_bar(app: &mut App, ctx: &egui::Context, contents: impl FnOnce(&mut App, &mut egui::Ui)) {
     let own = own_title_bar(app);
     let panel = egui::TopBottomPanel::top("menu").frame(egui::Frame::new().fill(theme::pal().strip).inner_margin(egui::Margin::symmetric(6, if own { 0 } else { 3 })));
     let panel = if own { panel.exact_height(34.0) } else { panel };
@@ -693,7 +724,7 @@ fn menu_bar(app: &mut App, ctx: &egui::Context) {
             ui.add_space(5.0);
         }
         // Everything of the bar in the middle of its height.
-        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| menu_contents(app, ui));
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| contents(app, ui));
     });
     if own { resize_edges(ctx); }
 }
@@ -981,7 +1012,7 @@ const NOTICE_URL: &str = "https://github.com/MrKamil404/DZWorldEditor/blob/main/
 pub const BUY_ME_A_COFFEE: &str = "https://buymeacoffee.com/mrkamil404";
 
 /// A small button that opens the Buy Me a Coffee page.
-fn coffee_button(ui: &mut egui::Ui) {
+pub(crate) fn coffee_button(ui: &mut egui::Ui) {
     // Yellow text on the dark bar: easy to find, but not louder than the tools.
     let text = egui::RichText::new(icons::with(icons::COFFEE, &t("Buy me a coffee"))).color(egui::Color32::from_rgb(240, 200, 70));
     let b = egui::Button::new(text).fill(egui::Color32::from_rgb(43, 36, 16)).stroke(egui::Stroke::NONE).small();
@@ -1339,7 +1370,7 @@ fn waiting_generators(app: &mut App, ui: &mut egui::Ui) {
     }).response.on_hover_text(t("Generators that start by themselves once the current task is done. Click for the list."));
 }
 
-fn status_bar(app: &mut App, ctx: &egui::Context) {
+pub(crate) fn status_bar(app: &mut App, ctx: &egui::Context) {
     egui::TopBottomPanel::bottom("status").exact_height(24.0).frame(egui::Frame::new().fill(theme::pal().strip).inner_margin(egui::Margin::symmetric(8, 0))).show(ctx, |ui| {
         ui.horizontal_centered(|ui| {
             let mut cancel = false;
@@ -1357,14 +1388,20 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
             } else {
                 // One line: the first of the message, cut to the room left; all of it under the pointer.
                 let first = app.status.lines().next().unwrap_or_default();
-                let room = ui.available_width() * 0.5;
+                let start = app.doc.is_none();
+                let room = ui.available_width() * if start { 1.0 } else { 0.5 };
+                // The start window has no Output Log, so what went wrong stands out here.
+                let level = app.log.last().filter(|l| start && l.text == app.status).map_or(0, |l| l.level);
+                let text = RichText::new(first).small();
+                let text = match level { 0 => text, 1 => text.color(theme::pal().warn), _ => text.color(theme::pal().danger) };
                 ui.scope(|ui| {
                     ui.set_max_width(room);
-                    ui.add(egui::Label::new(RichText::new(first).small()).truncate()).on_hover_text(&app.status);
+                    ui.add(egui::Label::new(text).truncate()).on_hover_text(&app.status);
                 });
             }
             if cancel { app.cancel_task(); }
             waiting_generators(app, ui);
+            if app.doc.is_none() { return; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // The figures of the main view: the 3D one, or the top view when it is alone; the
                 // minimap is drawn last and would otherwise stand in for them.
