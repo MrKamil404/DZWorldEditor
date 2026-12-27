@@ -44,6 +44,8 @@ The [editor guide](docs/guide.md) describes the window, the views and the menus,
 
 ## Screenshots
 
+![The start window with the projects](docs/screenshots/start.jpg)
+
 | | |
 | --- | --- |
 | ![Top-down map view](docs/screenshots/map2d.jpg) | ![The split view](docs/screenshots/split.jpg) |

@@ -38,6 +38,8 @@ A notice closes by itself once what it tells about is there, also when you mount
 The editor starts in a small window with your projects. It fills the screen once a project is open, and
 **File > Close project** brings the start window back.
 
+![The start window with the projects](screenshots/start.jpg)
+
 * **Projects**: the pinned and recent projects first, then the others found in your folders of projects.
   Each has a picture of its map; rest the pointer on it to see the 3D view from the last save. Click a
   project to open it. Its menu (three dots or the right button) pins it, opens its folder, lists its
