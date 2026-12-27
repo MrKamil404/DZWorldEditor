@@ -7983,13 +7983,14 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 }
             }
         }
-        // Asks to delete the first terrain modifier, mask modifier, generator or route.
+        // Asks to delete the first terrain modifier, mask modifier, generator, route or generated road.
         "askdelete" => {
             use crate::deleting::Target;
             let target = app.doc.as_ref().and_then(|d| match arg.as_str() {
                 "mask" => d.world.mask_mods.modifiers.first().map(|m| Target::MaskModifier(m.id)),
                 "generator" => d.world.generators.first().map(|g| Target::Generator(g.id)),
                 "route" => d.world.routes.first().map(|r| Target::Route(r.id)),
+                "net" => d.world.road_net.edges.first().map(|e| Target::NetRoad(vec![e.id])),
                 _ => d.world.modifiers.first().map(|m| Target::Modifier(m.id)),
             });
             if let Some(t) = target { crate::deleting::request(app, t); }
