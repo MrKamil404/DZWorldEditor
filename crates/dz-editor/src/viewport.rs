@@ -8473,9 +8473,11 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             let name = dz_core::gen::forest_preset_names().into_iter().nth(nums.first().map_or(1, |v| *v as usize)).unwrap_or_default();
             if let Some(dz_core::library::GeneratorKind::Forest(x)) = app.doc.as_mut().and_then(|d| d.world.generators.last_mut()).map(|g| &mut g.kind) { x.layers = vec![dz_core::library::ForestLayer { preset: name, density_per_ha: nums.get(1).copied().unwrap_or(0.0), ..Default::default() }]; }
         }
-        "exportto" => {
+        // `exportto FOLDER`: only the configs; `exportall FOLDER`: the whole map.
+        "exportto" | "exportall" => {
             if let Some(d) = &app.doc {
-                let opts = dz_core::export::ExportOptions { root: std::path::PathBuf::from(arg.trim()), layers: false, world: false, config: true, source: false, rebuild_roads: false };
+                let all = cmd == "exportall";
+                let opts = dz_core::export::ExportOptions { root: std::path::PathBuf::from(arg.trim()), layers: all, world: all, config: true, source: false, rebuild_roads: false };
                 match dz_core::export::run(&d.world, &app.db, &opts, &dz_core::Job::default()) {
                     Ok(r) => eprintln!("GENSTATS export tiles={} rvmats={}", r.tiles, r.rvmats),
                     Err(e) => eprintln!("GENSTATS export failed {e:#}"),

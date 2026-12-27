@@ -2635,6 +2635,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Optio
     let mut cx = context(app, &user);
     cx.can_pick = true;
     cx.biomes = biomes_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
+    if let Some(p) = &mut cx.places { p.in_plan = step.is_some(); }
     if let Some(b) = &mut cx.biomes { b.only_water = step == Some(dz_core::planner::Step::Water); }
     cx.landform = landform_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.town = town_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));

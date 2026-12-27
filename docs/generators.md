@@ -171,6 +171,7 @@ the generator fills that polygon and leaves the rest of the map as it is.
 | Settings | |
 | --- | --- |
 | What to make | Surface mask, forests and bushes, rocks and stones, satellite image, ponds and lakes, streams and rivers. Switch off what you do not want; what an earlier run made of it goes |
+| Keep the water that was made | Running the generator again leaves its rivers and lakes where they are, whatever was built since. The planner switches it on |
 | Ponds and lakes | How many in a square kilometre, their length from and to, how many of them are large lakes, how much longer than wide they may be and how uneven the shore is. They go only where the ground under them slopes less than **Steepest ground °**, low places first, and keep **Distance m** from each other and from roads and buildings. **In hollows** sets what share of them fill the natural hollows of the ground first, shaped by where the water would stand; streams run into them and out again, and the rest go on flat, low land. The water is the model of the **Pond** generator and **Modify the terrain** digs the basin, so they reach the game on Build. Each biome sets how many ponds it has and the look of their water in **Edit the biome**: the Swamp has three times as many, the Desert almost none, and the cold biomes have ice. The satellite shows their water, and no tree or rock stands in them. **Bed and shore**, **Stones along the water** and **Reeds and bushes at the water** work as in the Pond generator |
 | Streams and rivers | Streams where water gathers on the terrain, found as the **River** generator finds them on an area (see below), with its water, bed and banks. Only streams that reach the sea or run into another stream that does are made. Each biome sets how wide its streams are in **Edit the biome**: 0 for none (the Desert has none), 2 twice as wide. In the cold biomes whose ponds are ice the streams are frozen too. No tree or rock stands in them |
 | Biomes | Which biomes there are and the share of each. **Edit the biome** changes its climate, surfaces, forests and stones |
@@ -178,7 +179,7 @@ the generator fills that polygon and leaves the rest of the map as it is.
 | Regions and borders | Size of the regions, the smallest one, and how wide, ragged and patchy the borders are. A stray patch of one biome in another that would bring more surfaces to a texture tile than the game allows goes to the biome round it, whole, so the limit does not cut it along the edge of the tile. Patches larger than the smallest region, and shapes you gave a biome, stay |
 | Forests, rocks | How much forest and how many rocks, size of woods and clearings, bushes along the edge. Under each tree the mask gets the surface you chose for its model in the asset browser, else the **Ground under the trees** of its forest, which fits the climate of the biome (snowy forest floor in winter, the birch floor of Sakhal). The floor under trees is kept first when a tile has more surfaces than the game allows, so the satellite draws the forest there too. A forest without ground under the trees gets only the surfaces you chose |
 | Coast and beaches | **Paint beaches** paints a beach surface along the sea, up to **Beach height above sea m** and only where the ground is not steeper than **Steepest beach °**, with a ragged upper edge (**Ragged edge m**). **Beach surface** picks the layer; else each biome uses its own. No plants grow on the beach, and **Keep trees from sea m** keeps trees and bushes away from the water. **Place beach objects** adds small coastal stones, driftwood, reeds or sea ice, coastal shrubs, and optional rare boats and buoys in natural height bands along the shore: choose **By biome** (with per-biome **Beach style** in **Edit the biome**), a map style (**Chernarus**, **Livonia**, **Sakhal**, **Sakhal (volcanic)**, **Takistan (Nasdara)**), or **Custom** to pick your own presets. Thirteen ready coastal presets are in **Content Browser > Built-in > Presets > Beaches and coast** |
-| What is there already | Distance from roads, buildings and other objects. Your own trees and rocks stay; **Replace the trees and bushes there** and **Replace the rocks there** take them away until the generator is deleted |
+| What is there already | Distance from roads, buildings and other objects. Your own trees and rocks stay; **Replace the trees and bushes there** and **Replace the rocks there** take them away until the generator is deleted. **Nothing grows on** keeps trees, rocks and ponds off the polygons of the shape layers you choose, such as fields |
 | Satellite | The same settings as [Satellite from the mask](satellite.md). Each biome can have a **Satellite style** of its own in **Edit the biome**; the others take the style chosen here. Central Europe comes with Chernarus, Summer countryside with Livonia, and Arctic and volcanic, Winter forest, Taiga and First snow with Sakhal. **Dry grass** in **Edit the biome** turns the grass of these styles to straw. Where two styles meet, they mix in a narrow, ragged band. On shapes the satellite fades into the image round them over half the **Width of the border m**, as one biome into another |
 
 **See the water first.** **Show the rivers and lakes on the map**, under **Rivers and lakes on the
@@ -415,6 +416,70 @@ Good to know:
 * On maps of the game the ground and surfaces stay as they are; only streets and buildings are
   placed.
 * The generator needs the game's road and building models on the work drive.
+
+## Settlement network
+
+Chooses where the cities, small towns, villages and hamlets of a map lie, and names them. It is in
+**Built-in > Generators**. A place gets flat and dry land, near water and in valleys if you like,
+with open land between it and the next one.
+
+* **Built like on** is the map of the game the places look like. The names are made up in the
+  style of that region; they are not names from the maps of the game.
+* **How many** cities, towns, villages and hamlets there are. **As many as suit the map** counts them
+  from the land of your map and how close places lie on the maps of the game.
+* The places are drawn on the map before anything is made. Drag one to move it, click it to leave
+  it out. The list of **Places** has the name and the size of each, a lock, and a menu with
+  **Another name** and **Delete**. **Add** puts a place where you click. Places you changed or locked
+  stay when you choose others with another **Seed**.
+* Towns that stand on the map already stay, and new places keep away from them.
+
+**Generate** makes a town generator for each place (see
+[Villages, towns and cities](#villages-towns-and-cities)) and writes its name into the key points,
+from which the map in the game, the place-name signs and the mission know it. The town generators
+are ordinary ones: change or run each by itself. With **Build the places right away** they all run
+one after another. Leave it off to lay roads first, so that the houses stand along them.
+
+When you delete the network, you can keep its places.
+
+## Road network
+
+Joins the places of a map with roads: see [Roads](roads.md#a-network-of-roads).
+
+## Planner
+
+**Edit > Planner...** makes a whole map step by step with the generators of the editor:
+
+| Step | What it runs |
+| --- | --- |
+| Terrain | [Realistic terrain](#realistic-terrain); off when the map has its terrain |
+| Rivers and lakes | [Biomes](#biomes), only their water |
+| Settlements | [Settlement network](#settlement-network) |
+| Roads and motorways | [Road network](roads.md#a-network-of-roads) |
+| Buildings | the towns, villages and hamlets of the settlement network |
+| Fields | the field generator, on outlines laid round the settlements |
+| Forests, ground and satellite | [Biomes](#biomes), round all that was built |
+
+* Click a step to see its settings and, on the map, what it will make. They are the same settings
+  as in the Details of its generator.
+* The tick before a step says whether it is made. The mark after it says how it stands: not made
+  yet, made, or out of date, when its settings or an earlier step changed.
+* **Generate this step** makes one step. **Generate all** makes every ticked step, **Generate the
+  rest** the first one that is not up to date and those after it. **Cancel** stops the step at work
+  and those after it; what is made stays.
+* A run of several steps first clears away what these steps made before, so the same settings give
+  the same map again. What you placed yourself stays.
+* Each step is one step to undo.
+* If the biomes need surfaces that the project does not have, the planner asks about them before it
+  begins, not in the middle.
+
+The outlines of the fields go into a shape layer of their own. After you changed them by hand, switch
+on **Keep the outlines there are**, and the fields are sown on them as they are. **Reach from places
+m** and **Share of the good land** say how much land is farmed.
+
+Everything a step makes is an ordinary generator of the project. You can go on with it in the
+Details without the planner.
+
+On maps of the game the ground stays as it is, so the terrain, the water and the fields are left out.
 
 ## Realistic terrain
 

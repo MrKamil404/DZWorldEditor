@@ -25576,7 +25576,7 @@
   "Generate the rest": {"pl": "Generuj resztę", "de": "Den Rest erzeugen", "ru": "Создать остальное"},
   "Generate all again": {"pl": "Generuj wszystko od nowa", "de": "Alles neu erzeugen", "ru": "Создать всё заново"},
   "Generate this step": {"pl": "Generuj ten krok", "de": "Diesen Schritt erzeugen", "ru": "Создать этот шаг"},
-  "How far from the settlements m": {"pl": "Jak daleko od miejscowości m", "de": "Wie weit von den Ortschaften m", "ru": "Как далеко от населённых пунктов, м"},
+  "Reach from places m": {"pl": "Zasięg od miejscowości m", "de": "Weite ab den Ortschaften m", "ru": "Дальность от посёлков, м"},
   "Keep the outlines there are": {"pl": "Zachowaj obecne obrysy", "de": "Vorhandene Umrisse behalten", "ru": "Сохранить имеющиеся контуры"},
   "Keep the water that was made": {"pl": "Zachowaj wodę, która już powstała", "de": "Bereits gemachtes Wasser behalten", "ru": "Сохранить уже созданную воду"},
   "Make the settlements first.": {"pl": "Najpierw wygeneruj miejscowości.", "de": "Erzeuge zuerst die Ortschaften.", "ru": "Сначала создайте населённые пункты."},

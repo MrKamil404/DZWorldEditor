@@ -24,6 +24,49 @@
 
 ![A stone bridge over a river, selected: its model, position and layer in the Details](screenshots/bridge-selected.jpg)
 
+## A network of roads
+
+The **Road network** generator (in **Built-in > Generators**) joins the cities, towns, villages and
+hamlets of a map with roads. It knows the places of the
+[settlement network](generators.md#settlement-network), the towns you put on the map yourself and
+the roads that are there already.
+
+* **Main roads** run between towns, **local roads** go to villages and **tracks** to hamlets. Each
+  kind has its own road type, steepest climb, tightest curve, earthworks, and longest bridge and
+  tunnel.
+* **Made as** says for each kind whether it is a generated road or made of the parts of the game.
+  Generated roads need the experimental features; without them all roads are made of game parts.
+  With them, roads of game parts cross valleys on generated bridges and go through hills in
+  generated tunnels too, unless you tick **Bridges of the game on roads of game parts**.
+* **Longest way round** says when two places get a road of their own although they are joined
+  already. **Shared roads** makes roads run together and branch, or go straight. **Roads out of the
+  map** run on to its edge.
+* The network is drawn on the map before it is made. Click a road, there or in the list, to leave it
+  out or bring it back; the list also changes its kind. **Add** joins two places you click.
+
+Generate lays all the roads at once and levels the ground under them, at least 12 m wide. Run the
+towns afterwards, or again: their houses then stand along these roads.
+
+### Motorways
+
+Switch on **Lay a motorway** in the **Motorways** group of a road network. The motorway crosses the
+map past the biggest towns. It has two carriageways of two lanes, each one way, with a green strip
+between them and crash barriers in the middle and on high banks.
+
+* Other roads go over it on viaducts. Nothing crosses it on the level.
+* Towns of the size set in **Interchanges at**, and bigger ones, get an interchange: a viaduct with
+  four slip roads. Elsewhere roads only go over the motorway.
+* **Made as** parts of the game lays the carriageways of game parts. What the game has no parts for,
+  the viaducts and slip roads, is generated.
+
+Motorways need the experimental features.
+
+To draw a motorway yourself, choose **Motorway** in the Roads panel. It is there for classic and for
+generated roads. Click its points as for any road; both carriageways are laid at once, and are
+edited and deleted together. A generated road drawn across a motorway goes over it on a viaduct.
+Tick **Interchange at motorways** and it gets the four slip roads too. Classic roads drawn by hand
+across a motorway, and motorways drawn across roads that are there, get no viaduct.
+
 ## Generated roads (experimental)
 
 ![Generated roads of a test island seen from above: the Generated roads panel, and the points of the roads](screenshots/generated-roads.jpg)

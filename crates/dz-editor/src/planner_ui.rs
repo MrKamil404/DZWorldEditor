@@ -22,6 +22,8 @@ pub struct PlannerView {
     failed: bool,
     /// The generator whose task runs.
     pub started: Option<u64>,
+    /// When a scripted run presses Cancel: scripts stand still while a task runs.
+    cancel_at: Option<std::time::Instant>,
 }
 
 impl PlannerView {
@@ -142,7 +144,8 @@ fn choose(app: &mut App, s: Step) {
         app.selected_modifier = None;
     }
     (app.biomes.show, app.biomes.show_water) = (s == Step::Biomes, s == Step::Water);
-    app.roads.show = s == Step::Roads;
+    // Beside roads that are there, those the preview would lay round the houses only confuse.
+    app.roads.show = s == Step::Roads && look(app).is_some_and(|(_, states)| states[Step::ALL.iter().position(|x| *x == s).unwrap_or(0)] != State::Done);
 }
 
 // ---------------------------------------------------------------- making the steps
@@ -203,6 +206,10 @@ pub fn task_ended(app: &mut App, well: bool, pushed: u64) {
 
 /// Goes on with the next step once the one before it is made.
 pub fn keep(app: &mut App) {
+    if app.planner.cancel_at.is_some_and(|t| t <= std::time::Instant::now()) {
+        app.planner.cancel_at = None;
+        app.cancel_task();
+    }
     let Some(run) = &app.planner.run else { return };
     let busy = app.task.is_some() || !app.gen_queue.is_empty() || !matches!(app.dialog, Dialog::None) || app.assets_rx.is_some() || app.road_rx.is_some();
     if app.doc.is_none() { app.planner.run = None; return; }
@@ -235,6 +242,11 @@ pub fn keep(app: &mut App) {
     app.ctx.request_repaint();
 }
 
+/// Whether a generator has made anything that is on the map.
+fn has_run(w: &World, id: u64) -> bool {
+    w.generators.iter().any(|g| g.id == id && !(g.objects.is_empty() && g.routes.is_empty() && g.net_roads.is_empty() && g.modifier.is_none() && g.river_modifier.is_none() && g.mask_modifier.is_none() && g.sat_modifier.is_none()))
+}
+
 /// Clears away what the steps of this run made before, so that the first of them do not go
 /// round what the later ones are about to replace. The same settings then give the same map.
 fn clear(app: &mut App, first: Step) {
@@ -244,8 +256,9 @@ fn clear(app: &mut App, first: Step) {
     let (forests, others): (Vec<Step>, Vec<Step>) = again.iter().partition(|s| **s == Step::Biomes && !again.contains(&Step::Water));
     let mut ids: Vec<u64> = others.iter().filter_map(|s| p.generator(*s)).collect();
     // Their water belongs to a step that is not made again.
-    let but_water: Vec<u64> = forests.iter().filter_map(|s| p.generator(*s)).collect();
+    let but_water: Vec<u64> = forests.iter().filter_map(|s| p.generator(*s)).filter(|id| has_run(w, *id)).collect();
     if again.contains(&Step::Buildings) { ids.extend(p.towns(w)); }
+    ids.retain(|id| has_run(w, *id));
     ids.dedup();
     if let Some(plan) = crate::deleting::plan(app, crate::deleting::Target::Results(ids, but_water)) { crate::deleting::execute(app, &plan); }
     if again.contains(&Step::Fields) && !p.farmland.keep {
@@ -264,6 +277,8 @@ fn finish(app: &mut App, s: Step) {
     change(app, Some(t(s.name())), |p, w| p.done(w, s));
     if let Some(d) = &mut app.doc { d.history.end_group(t(s.name())); }
     if let Some(r) = &mut app.planner.run { r.now = None; }
+    // The roads themselves are there now.
+    if s == Step::Roads { app.roads.show = false; }
 }
 
 fn make(app: &mut App, s: Step) {
@@ -434,7 +449,7 @@ fn settings(app: &mut App, ui: &mut egui::Ui, s: Step, plan: &Planner, act: &mut
 fn farmland(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
     let mut f = plan.farmland.clone();
     group(ui, "farmland", t("Where they lie"), true, |ui| {
-        number(ui, t("How far from the settlements m"), &mut f.reach, 50.0..=2000.0);
+        number(ui, t("Reach from places m"), &mut f.reach, 50.0..=2000.0);
         share(ui, t("Share of the good land"), &mut f.amount);
         number(ui, t("Max slope"), &mut f.max_slope, 1.0..=30.0);
         number(ui, t("Distance from roads m"), &mut f.road_gap, 0.0..=60.0);
@@ -448,7 +463,7 @@ fn farmland(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
 // ---------------------------------------------------------------- scripted runs
 
 /// The command `planner` of scripted runs: `open`, `close`, `step NAME`, `switch NAME`, `run` or
-/// `run NAME ...`, `farmland {...}`, `set NAME {...}` for the settings of the generator of a
+/// `run NAME ...`, `cancel SECONDS` for the run after it, `farmland {...}`, `set NAME {...}` for the settings of the generator of a
 /// step, `state` writes how the steps stand once they are made.
 pub fn script(app: &mut App, arg: &str) {
     let (what, rest) = arg.split_once(' ').unwrap_or((arg, ""));
@@ -456,6 +471,7 @@ pub fn script(app: &mut App, arg: &str) {
     match what {
         "open" => open(app),
         "close" => app.planner.open = false,
+        "cancel" => app.planner.cancel_at = rest.parse().ok().map(|s| std::time::Instant::now() + std::time::Duration::from_secs_f32(s)),
         "step" => if let Some(s) = step(rest) { choose(app, s) },
         "switch" => if let Some(s) = step(rest) { change(app, Some(t("Planner")), |p, _| { let on = &mut p.step_mut(s).on; *on = !*on; }) },
         "farmland" => {

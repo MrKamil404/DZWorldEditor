@@ -44,6 +44,8 @@ pub(super) struct PanelContext {
     adding: bool,
     note: Option<String>,
     acts: RefCell<Vec<Act>>,
+    /// Shown as a step of the planner, which has the buildings as a step of their own.
+    pub(super) in_plan: bool,
 }
 
 enum Act {
@@ -58,7 +60,7 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
     let GeneratorKind::Places(g) = kind else { return None };
     let key = g.settings_key();
     let note = app.places.failed.as_ref().filter(|f| f.0 == key).map(|f| f.1.clone()).or_else(|| app.places.missing.as_ref().filter(|m| m.0 == key && m.1 > 0).map(|m| no_room(m.1)));
-    Some(PanelContext { placed: id.is_some(), choosing: app.places.waiting.is_some(), adding: app.places.adding, note, acts: Default::default() })
+    Some(PanelContext { placed: id.is_some(), choosing: app.places.waiting.is_some(), adding: app.places.adding, note, acts: Default::default(), in_plan: false })
 }
 
 fn no_room(n: u32) -> String {
@@ -182,7 +184,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut PlacesGen, cx: &KindContext) {
         share(ui, t("In valleys"), &mut g.valleys);
     });
     crate::theme::check(ui, &mut g.key_points, t("Names on the map of the game")).on_hover_text(t("Writes each place into the key points, from which the map in the game, the place-name signs and the mission know it."));
-    crate::theme::check(ui, &mut g.build, t("Build the places right away")).on_hover_text(t("Generate makes a generator for each place. With this they all run one after another; without it you can lay roads first."));
+    if !p.in_plan { crate::theme::check(ui, &mut g.build, t("Build the places right away")).on_hover_text(t("Generate makes a generator for each place. With this they all run one after another; without it you can lay roads first.")); }
     if p.placed { list(ui, g, p); }
 }
 
