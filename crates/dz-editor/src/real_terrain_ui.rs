@@ -555,8 +555,8 @@ pub fn create(app: &mut App, p: &NewProject) {
     let db = app.db.clone();
     let level = m.buildings && p.place.level;
     let roads = m.roads.clone();
-    let dir = (!p.folder.trim().is_empty()).then(|| std::path::PathBuf::from(p.folder.trim()).join(dz_core::world::WorldMeta::new(&p.name, 1, 1.0).map_id));
-    app.spawn(t("Making the map of a real place"), move |job| {
+    let dir = p.dir();
+    app.leave_project(move |app| app.spawn(t("Making the map of a real place"), move |job| {
         let f = fetcher()?;
         if let Some((src, _)) = &m.satellite {
             if !src.attribution.is_empty() {
@@ -595,5 +595,5 @@ pub fn create(app: &mut App, p: &NewProject) {
             // The satellite tool reads surfaces the same way the mask was made.
             app.sat.classify = classify;
         }) as Finish)
-    });
+    }));
 }

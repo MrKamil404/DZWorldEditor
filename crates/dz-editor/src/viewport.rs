@@ -113,6 +113,8 @@ pub struct AutoScript {
     pub spin: (u32, f32),
     pub steps: Vec<String>,
     pub wait: u32,
+    /// Changes that are not saved are asked about, as they are for a user.
+    pub asks: bool,
 }
 
 /// The point of the terrain a ray hits.
@@ -6247,7 +6249,14 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         }
     }
     let mut objects = prepare_objects(app, &v, top);
-    append_place_preview(app, &ctx, &v, &resp, hover, &mut objects);
+    // The picture of a saved project has no brush, grid or boxes of what is selected. The frame it
+    // is taken of has none either, which is too short to notice.
+    let picture = app.view_picture.as_mut().filter(|_| !top).and_then(|p| p.take_frame());
+    if picture.is_some() {
+        objects.boxes = Default::default();
+    } else {
+        append_place_preview(app, &ctx, &v, &resp, hover, &mut objects);
+    }
     let Some(doc) = &app.doc else { return };
     let quality = app.settings.terrain_quality;
     let patches = doc.lod.select(&v, quality);
@@ -6269,8 +6278,8 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         ranges,
         shading: if top { app.shading2 } else { app.shading3 }.drawn(),
         wireframe: !top && app.shading3 == Shading::Wireframe,
-        brush: brush_of(app, hover),
-        grid: [land_grid, if app.show_tile_grid { meta.tile_step() } else { 0.0 }, if app.show_contours { app.contour_interval } else { 0.0 }],
+        brush: if picture.is_some() { None } else { brush_of(app, hover) },
+        grid: if picture.is_some() { [0.0; 3] } else { [land_grid, if app.show_tile_grid { meta.tile_step() } else { 0.0 }, if app.show_contours { app.contour_interval } else { 0.0 }] },
         sea: meta.sea_level,
         height_range: doc.height_range,
         objects,
@@ -6290,6 +6299,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         smoothing: app.settings.edge_smoothing,
         map_config,
         loot_heat: app.mode == Mode::Mission && app.mission.dist_overlay && app.mission.dist_heatmap && app.mission.dist_report.is_some(),
+        picture,
     };
     // The sea moves on its own, also when nothing else makes the window redraw.
     if !top && show_water && (sea_waves > 0.0 || app.settings.tide_cycle) && doc.height_range[0] < meta.sea_level + resolved.max_tide + sea_waves {
@@ -6585,6 +6595,27 @@ pub fn brush_wheel(app: &App, m: egui::Modifiers) -> bool {
     active_brush(app).is_some() && [Hold::WheelSize, Hold::WheelStrength, Hold::WheelNoise].iter().any(|h| k.held(*h, m))
 }
 
+/// The keys that work with a project open and in the start window.
+fn program_shortcuts(app: &mut App, k: &dyn Fn(Action) -> bool) {
+    if k(Action::Open) { app.pick_and_open(); }
+    if k(Action::NewProject) { app.dialog = crate::panels::new_project_dialog(&app.settings); }
+    if k(Action::Settings) { app.dialog = crate::app::Dialog::Settings; }
+    if k(Action::Shortcuts) { app.dialog = crate::app::Dialog::Shortcuts; }
+    if k(Action::Commands) { crate::commands::open(app, ""); }
+}
+
+/// The keys of the start window, where no project is open.
+pub fn start_shortcuts(app: &mut App, ctx: &egui::Context) {
+    crate::panels::HINTS.store(app.settings.show_hints, std::sync::atomic::Ordering::Relaxed);
+    app.modifiers_now = ctx.input(|i| i.modifiers);
+    app.view_hovered = false;
+    if ctx.wants_keyboard_input() || app.key_capture.is_some() {
+        return;
+    }
+    let (asked, keys) = (app.asked_action.take(), app.settings.keys.clone());
+    program_shortcuts(app, &|a| asked == Some(a) || keys.pressed(ctx, a));
+}
+
 fn shortcuts(app: &mut App, ctx: &egui::Context) {
     crate::drawing::keep_up(app);
     // Experimental features turned off take their tools with them.
@@ -6615,15 +6646,11 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     if k(Action::Redo) && !app.loot_proto.open { app.redo(); }
     if k(Action::Save) { app.request_save(None, false); }
     if k(Action::SaveAs) { app.save_as(); }
-    if k(Action::Open) { app.pick_and_open(); }
-    if k(Action::NewProject) { app.dialog = crate::panels::new_project_dialog(); }
-    if k(Action::Settings) { app.dialog = crate::app::Dialog::Settings; }
-    if k(Action::Shortcuts) { app.dialog = crate::app::Dialog::Shortcuts; }
+    program_shortcuts(app, &k);
     if k(Action::Build) && app.doc.is_some() && app.task.is_none() { app.build(false); }
     if k(Action::Play) && app.doc.is_some() && app.task.is_none() { app.build(true); }
     if k(Action::GoTo) && app.doc.is_some() { crate::goto::open(app); }
     if k(Action::FindObjects) && app.doc.is_some() { crate::find_ui::open(app, None); }
-    if k(Action::Commands) { crate::commands::open(app, ""); }
     if k(Action::SearchAssets) {
         app.bottom = crate::app::BottomTab::Content;
         app.focus_search = true;
@@ -6749,60 +6776,6 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-fn welcome(app: &mut App, ui: &mut egui::Ui) {
-    ui.vertical_centered(|ui| {
-        ui.add_space(ui.available_height() * 0.22);
-        ui.heading(egui::RichText::new("DZ World Editor").size(30.0).color(theme::pal().text_bright));
-        ui.label(t("DayZ terrain editor"));
-        ui.add_space(18.0);
-        let size = vec2(280.0, 30.0);
-        if ui.add_sized(size, egui::Button::new(t("New project..."))).clicked() {
-            app.dialog = crate::panels::new_project_dialog();
-        }
-        if ui.add_sized(size, egui::Button::new(t("New project from a real place..."))).clicked() {
-            app.dialog = crate::panels::real_place_dialog();
-        }
-        let game = ui.add_sized(size, egui::Button::new(t("New project on a game map")));
-        let list = ui.make_persistent_id("game_worlds");
-        if game.clicked() {
-            ui.memory_mut(|m| m.toggle_popup(list));
-        }
-        egui::popup::popup_below_widget(ui, list, &game, egui::PopupCloseBehavior::CloseOnClick, |ui| {
-            ui.set_min_width(size.x);
-            crate::panels::game_world_items(app, ui);
-        });
-        if ui.add_sized(size, egui::Button::new(t("Open project..."))).clicked() {
-            app.pick_and_open();
-        }
-        if ui.add_sized(size, egui::Button::new(t("Import Terrain Builder or built map..."))).clicked() {
-            app.import_folder();
-        }
-        if !app.settings.recent.is_empty() {
-            ui.add_space(14.0);
-            ui.weak(t("Recent projects"));
-            ui.add_space(4.0);
-            ui.allocate_ui(vec2(size.x, 0.0), |ui| {
-                for d in app.settings.recent.clone().into_iter().take(8) {
-                    let name = d.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                    ui.horizontal(|ui| {
-                        if ui.link(name).on_hover_text(d.display().to_string()).clicked() {
-                            app.open_project(d.clone());
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.add(egui::Button::new(egui::RichText::new(crate::icons::X).small().color(theme::pal().text_dim)).frame(false))
-                                .on_hover_text(t("Remove from recent projects"))
-                                .clicked()
-                            {
-                                app.settings.forget_recent(&d);
-                            }
-                        });
-                    });
-                }
-            });
-        }
-    });
-}
-
 pub fn central(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     app.modifiers_now = ctx.input(|i| i.modifiers);
@@ -6818,7 +6791,6 @@ pub fn central(app: &mut App, ui: &mut egui::Ui) {
     // The views of this frame say again whether the pointer is over one of them.
     app.view_hovered = false;
     if app.doc.is_none() {
-        welcome(app, ui);
         return;
     }
     crate::mission_ui::prepare(app, &ctx);
@@ -6971,6 +6943,7 @@ fn minimap(app: &mut App, ui: &mut egui::Ui, view: Rect) {
             smoothing: app.settings.edge_smoothing,
             map_config,
             loot_heat: app.mode == Mode::Mission && app.mission.dist_overlay && app.mission.dist_heatmap && app.mission.dist_report.is_some(),
+            picture: None,
         };
         ui.painter_at(rect).add(render::callback(app.renderer.clone(), frame));
     }
@@ -7131,6 +7104,13 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
     match cmd {
         "wait" => app.autoscript.as_mut().unwrap().wait = arg.parse().unwrap_or(10),
         "open" => app.open_project(arg.into()),
+        "closeproject" => app.close_project(),
+        // A page of the start window: projects, new or news.
+        "launcher" => app.launcher.page = match arg.as_str() { "new" => crate::launcher::Page::New, "news" => crate::launcher::Page::News, _ => crate::launcher::Page::Projects },
+        // The window takes the size of what it shows, as it does outside scripts.
+        "windowfollows" => app.launcher.window.follows = true,
+        // Scripts lose unsaved changes without a word; from here on they are asked about.
+        "asks" => app.autoscript.as_mut().unwrap().asks = true,
         // The list of all commands with a text typed, or the first command that fits it run.
         "commands" => crate::commands::open(app, &arg),
         "command" => crate::commands::run_first(app, &arg),
@@ -7404,7 +7384,9 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         // The New project window for a real place, optionally at "lat lon [source]".
         "realplace" => {
-            app.dialog = crate::panels::real_place_dialog();
+            app.dialog = crate::panels::real_place_dialog(&app.settings);
+            // Scripts make their maps without files, not among the projects of the user.
+            if let crate::app::Dialog::NewProject(p) = &mut app.dialog { p.folder.clear(); }
             if let (crate::app::Dialog::NewProject(p), [lat, lon, rest @ ..]) = (&mut app.dialog, &nums[..]) {
                 (p.place.lat, p.place.lon) = (*lat as f64, *lon as f64);
                 if let Some(s) = rest.first() { p.place.source = *s as usize; }

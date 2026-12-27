@@ -96,6 +96,7 @@ camera, and laying road pieces.
 | Group | Command | What it does |
 | --- | --- | --- |
 | File | New project from a real place... | Makes a map from a real place on Earth. See [Real places](real-places.md). |
+| File | Close project | Goes back to the start window with your projects. |
 | File | Project settings... | Size, name and other settings of the map. |
 | File | Map config... | The `CfgWorlds` settings of the map: sky, sea, lighting and more. |
 | File | Open project folder | Opens the project folder in Explorer. |

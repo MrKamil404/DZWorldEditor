@@ -13,8 +13,10 @@ use dz_core::objects::{FLAG_ABSOLUTE, FLAG_UNDERGROUND};
 use dz_core::world::{ModMode, ModShape};
 use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText};
 
-pub fn new_project_dialog() -> Dialog {
-    Dialog::NewProject(NewProject { name: "NewMap".into(), preset: 4, base: 60.0, folder: String::new(), real: false, place: Default::default() })
+pub fn new_project_dialog(settings: &crate::settings::Settings) -> Dialog {
+    let mut p = NewProject { name: "NewMap".into(), preset: 4, base: 60.0, folder: settings.projects_dir().display().to_string(), real: false, place: Default::default() };
+    p.name = p.free_name();
+    Dialog::NewProject(p)
 }
 
 /// The worlds of the game on the work drive, looked for again when the drive changes or none
@@ -324,11 +326,12 @@ pub fn game_world_items(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// The New project window set to make the map of a real place.
-pub fn real_place_dialog() -> Dialog {
-    let mut d = new_project_dialog();
+pub fn real_place_dialog(settings: &crate::settings::Settings) -> Dialog {
+    let mut d = new_project_dialog(settings);
     if let Dialog::NewProject(p) = &mut d {
         p.real = true;
         p.name = "RealMap".into();
+        p.name = p.free_name();
     }
     d
 }
@@ -339,6 +342,7 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
     app.finish_grading_edit(ctx);
     app.finish_layer_colour_edit(ctx);
     crate::library_ui::handle_file_drop(app, ctx);
+    crate::launcher::keep_window(app, ctx);
     if app.lib_dirty && !ctx.input(|i| i.pointer.any_down()) {
         app.lib_dirty = false;
         if let Err(e) = app.library.save(&crate::library_ui::library_path()) { app.error(format!("{e:#}")); }
@@ -381,7 +385,17 @@ pub fn ui(app: &mut App, ctx: &egui::Context) {
             set_fullscreen_clean(app, false);
         }
     }
-    if app.fullscreen && app.doc.is_some() && !app.detached {
+    if app.doc.is_none() {
+        crate::launcher::show(app, ctx);
+        dialogs(app, ctx);
+        crate::commands::window(app, ctx);
+        crate::team_ui::window(app, ctx);
+        app.updater.window(ctx);
+        crate::crash::window(app, ctx);
+        saving_overlay(app, ctx);
+        return;
+    }
+    if app.fullscreen && !app.detached {
         // Compute insets before drawing the viewport so view_header and minimap shift out of the way.
         app.fullscreen_insets = crate::layout::fullscreen_insets(app, ctx);
         // The view takes the whole screen; the panels slide in over it at the edges.
@@ -643,17 +657,21 @@ fn guard_close(app: &mut App, ctx: &egui::Context) {
             Some(t("A save or backup is still in progress. Close anyway?"))
         } else if app.is_busy() {
             Some(t("A background task is still running. Close anyway?"))
-        } else if app.doc.as_ref().is_some_and(|d| d.history.dirty()) {
-            Some(t("The project has unsaved changes. Close without saving?"))
         } else {
             None
         };
+        let close = |a: &mut App| {
+            a.close_confirmed = true;
+            a.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        };
         if let Some(text) = prompt {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            app.dialog = Dialog::Confirm { text, action: |a| {
-                a.close_confirmed = true;
-                a.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }};
+            app.dialog = Dialog::Confirm { text, action: close };
+            return;
+        }
+        if app.unsaved() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            app.leave_project(close);
             return;
         }
     }
@@ -666,9 +684,29 @@ pub(crate) fn own_title_bar(app: &App) -> bool {
     app.settings.own_title_bar && !app.fullscreen
 }
 
-/// The menu bar; with the editor's own title bar it is the title bar too: the window is moved
-/// by dragging it, a double click fills the screen, and its buttons are at the right.
+/// The title bar of the start window: the name of the program and the buttons of the window.
+/// With the title bar of Windows there is nothing to add to it.
+pub(crate) fn start_title_bar(app: &mut App, ctx: &egui::Context) {
+    if !own_title_bar(app) { return; }
+    top_bar(app, ctx, |_, ui| {
+        title_icon(ui);
+        ui.label(RichText::new(format!("DZ World Editor {}", crate::updater::version())).color(theme::pal().text));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), window_buttons);
+    });
+    // The window has no frame of its own and would melt into what is under it.
+    if !ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+        let edge = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("window_edge")));
+        edge.rect_stroke(ctx.screen_rect(), 0.0, egui::Stroke::new(1.0_f32, theme::pal().border), egui::StrokeKind::Inside);
+    }
+}
+
 fn menu_bar(app: &mut App, ctx: &egui::Context) {
+    top_bar(app, ctx, menu_contents);
+}
+
+/// The bar at the top of the window. As the editor's own title bar it also moves the window when
+/// dragged, and a double click fills the screen.
+fn top_bar(app: &mut App, ctx: &egui::Context, contents: impl FnOnce(&mut App, &mut egui::Ui)) {
     let own = own_title_bar(app);
     let panel = egui::TopBottomPanel::top("menu").frame(egui::Frame::new().fill(theme::pal().strip).inner_margin(egui::Margin::symmetric(6, if own { 0 } else { 3 })));
     let panel = if own { panel.exact_height(34.0) } else { panel };
@@ -686,7 +724,7 @@ fn menu_bar(app: &mut App, ctx: &egui::Context) {
             ui.add_space(5.0);
         }
         // Everything of the bar in the middle of its height.
-        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| menu_contents(app, ui));
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| contents(app, ui));
     });
     if own { resize_edges(ctx); }
 }
@@ -771,8 +809,8 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui) {
             let has = app.doc.is_some();
             let keys = app.settings.keys.clone();
             ui.menu_button(t("File"), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); 
-                if ui.add(egui::Button::new(icons::with(icons::FILE_PLUS, &t("New project..."))).shortcut_text(keys.text(Action::NewProject))).clicked() { app.dialog = new_project_dialog(); ui.close_menu(); }
-                if ui.button(icons::with(icons::GLOBE_HEMISPHERE_EAST, &t("New project from a real place..."))).clicked() { app.dialog = real_place_dialog(); ui.close_menu(); }
+                if ui.add(egui::Button::new(icons::with(icons::FILE_PLUS, &t("New project..."))).shortcut_text(keys.text(Action::NewProject))).clicked() { app.dialog = new_project_dialog(&app.settings); ui.close_menu(); }
+                if ui.button(icons::with(icons::GLOBE_HEMISPHERE_EAST, &t("New project from a real place..."))).clicked() { app.dialog = real_place_dialog(&app.settings); ui.close_menu(); }
                 ui.menu_button(icons::with(icons::MAP_TRIFOLD, &t("New project on a game map")), |ui| game_world_items(app, ui));
                 if ui.add(egui::Button::new(icons::with(icons::FOLDER_OPEN, &t("Open project..."))).shortcut_text(keys.text(Action::Open))).clicked() { ui.close_menu(); app.pick_and_open(); }
                 ui.menu_button(icons::with(icons::CLOCK, &t("Recent projects")), |ui| {
@@ -805,6 +843,7 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui) {
                 if ui.add_enabled(has, egui::Button::new(icons::with(icons::FLOPPY_DISK_BACK, &t("Save as..."))).shortcut_text(keys.text(Action::SaveAs))).clicked() { ui.close_menu(); app.save_as(); }
                 let has_dir = app.doc.as_ref().is_some_and(|d| d.dir.is_some());
                 if ui.add_enabled(has_dir, egui::Button::new(icons::with(icons::FOLDER_OPEN, &t("Open project folder")))).clicked() { ui.close_menu(); app.open_project_folder(); }
+                if ui.add_enabled(has, egui::Button::new(icons::with(icons::X_SQUARE, &t("Close project")))).on_hover_text(t("Goes back to the start window with your projects.")).clicked() { ui.close_menu(); app.close_project(); }
                 ui.separator();
                 ui.menu_button(icons::with(icons::DOWNLOAD_SIMPLE, &t("Import")), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); 
                     if ui.button(t("Terrain Builder or built map folder...")).clicked() { ui.close_menu(); app.import_folder(); }
@@ -973,7 +1012,7 @@ const NOTICE_URL: &str = "https://github.com/MrKamil404/DZWorldEditor/blob/main/
 pub const BUY_ME_A_COFFEE: &str = "https://buymeacoffee.com/mrkamil404";
 
 /// A small button that opens the Buy Me a Coffee page.
-fn coffee_button(ui: &mut egui::Ui) {
+pub(crate) fn coffee_button(ui: &mut egui::Ui) {
     // Yellow text on the dark bar: easy to find, but not louder than the tools.
     let text = egui::RichText::new(icons::with(icons::COFFEE, &t("Buy me a coffee"))).color(egui::Color32::from_rgb(240, 200, 70));
     let b = egui::Button::new(text).fill(egui::Color32::from_rgb(43, 36, 16)).stroke(egui::Stroke::NONE).small();
@@ -1331,7 +1370,7 @@ fn waiting_generators(app: &mut App, ui: &mut egui::Ui) {
     }).response.on_hover_text(t("Generators that start by themselves once the current task is done. Click for the list."));
 }
 
-fn status_bar(app: &mut App, ctx: &egui::Context) {
+pub(crate) fn status_bar(app: &mut App, ctx: &egui::Context) {
     egui::TopBottomPanel::bottom("status").exact_height(24.0).frame(egui::Frame::new().fill(theme::pal().strip).inner_margin(egui::Margin::symmetric(8, 0))).show(ctx, |ui| {
         ui.horizontal_centered(|ui| {
             let mut cancel = false;
@@ -1349,14 +1388,20 @@ fn status_bar(app: &mut App, ctx: &egui::Context) {
             } else {
                 // One line: the first of the message, cut to the room left; all of it under the pointer.
                 let first = app.status.lines().next().unwrap_or_default();
-                let room = ui.available_width() * 0.5;
+                let start = app.doc.is_none();
+                let room = ui.available_width() * if start { 1.0 } else { 0.5 };
+                // The start window has no Output Log, so what went wrong stands out here.
+                let level = app.log.last().filter(|l| start && l.text == app.status).map_or(0, |l| l.level);
+                let text = RichText::new(first).small();
+                let text = match level { 0 => text, 1 => text.color(theme::pal().warn), _ => text.color(theme::pal().danger) };
                 ui.scope(|ui| {
                     ui.set_max_width(room);
-                    ui.add(egui::Label::new(RichText::new(first).small()).truncate()).on_hover_text(&app.status);
+                    ui.add(egui::Label::new(text).truncate()).on_hover_text(&app.status);
                 });
             }
             if cancel { app.cancel_task(); }
             waiting_generators(app, ui);
+            if app.doc.is_none() { return; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // The figures of the main view: the 3D one, or the top view when it is alone; the
                 // minimap is drawn last and would otherwise stand in for them.
@@ -5339,6 +5384,38 @@ fn import_window(app: &mut App, ui: &mut egui::Ui, d: &mut ImportDialog, close: 
     });
 }
 
+/// The folder of a new project and what will be in it; false while another project is there.
+fn new_project_folder(ui: &mut egui::Ui, p: &mut NewProject) -> bool {
+    row(ui, &t("Folder"), |ui| {
+        ui.add(egui::TextEdit::singleline(&mut p.folder).desired_width(260.0));
+        if ui.button("…").clicked() {
+            let now = std::path::PathBuf::from(p.folder.trim());
+            let mut pick = rfd::FileDialog::new();
+            if now.is_dir() { pick = pick.set_directory(now); }
+            if let Some(d) = pick.pick_folder() { p.folder = d.display().to_string(); }
+        }
+    });
+    let taken = p.taken();
+    row(ui, "", |ui| {
+        ui.vertical(|ui| {
+            ui.set_max_width(300.0);
+            let Some(dir) = p.dir() else {
+                ui.weak(t("Without a folder the project is not saved until you save it."));
+                return;
+            };
+            ui.add(egui::Label::new(RichText::new(dir.display().to_string()).small().color(if taken { theme::pal().warn } else { theme::pal().text_dim })).truncate());
+            if taken {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(theme::pal().warn, t("There is already a project in this folder."));
+                    let free = p.free_name();
+                    if ui.small_button(tf("Use {0}", &[&free])).clicked() { p.name = free; }
+                });
+            }
+        });
+    });
+    !taken
+}
+
 fn dialogs(app: &mut App, ctx: &egui::Context) {
     crate::material_ui::window(app, ctx);
     let mut dialog = std::mem::replace(&mut app.dialog, Dialog::None);
@@ -5355,18 +5432,13 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                 ui.add_space(4.0);
                 if p.real {
                     row(ui, &t("Name"), |ui| { ui.text_edit_singleline(&mut p.name); });
-                    row(ui, &t("Folder"), |ui| {
-                        ui.add(egui::TextEdit::singleline(&mut p.folder).desired_width(200.0));
-                        if ui.button("…").clicked() {
-                            if let Some(d) = rfd::FileDialog::new().pick_folder() { p.folder = d.display().to_string(); }
-                        }
-                    });
+                    let free = new_project_folder(ui, p);
                     ui.add_space(4.0);
                     let families = app.road_families.clone();
                     crate::real_terrain_ui::ui(ui, p, &families);
                     ui.add_space(6.0);
                     let ready = crate::real_terrain_ui::ready(p);
-                    let r = ui.add_enabled(ready.is_ok() && app.task.is_none(), egui::Button::new(crate::icons::with(crate::icons::DOWNLOAD_SIMPLE, &t("Download and create"))));
+                    let r = ui.add_enabled(ready.is_ok() && free && app.task.is_none(), egui::Button::new(crate::icons::with(crate::icons::DOWNLOAD_SIMPLE, &t("Download and create"))));
                     let r = match &ready { Err(e) => r.on_disabled_hover_text(e), Ok(()) => r };
                     if r.clicked() {
                         crate::real_terrain_ui::create(app, p);
@@ -5382,14 +5454,9 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                     });
                 });
                 row(ui, &t("Base height"), |ui| { ui.add(egui::DragValue::new(&mut p.base).speed(1.0).suffix(" m")); });
-                row(ui, &t("Folder"), |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut p.folder).desired_width(200.0));
-                    if ui.button("…").clicked() {
-                        if let Some(d) = rfd::FileDialog::new().pick_folder() { p.folder = d.display().to_string(); }
-                    }
-                });
+                let free = new_project_folder(ui, p);
                 ui.add_space(6.0);
-                if ui.button(t("Create")).clicked() {
+                if ui.add_enabled(free && app.task.is_none(), egui::Button::new(t("Create"))).clicked() {
                     app.create_project(p);
                     close = true;
                 }
@@ -5449,6 +5516,52 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                     if ui.button(t("No")).clicked() { close = true; }
                 });
             });
+        }
+        Dialog::Unsaved(then) => {
+            let name = app.doc.as_ref().map(|d| d.world.meta.name.clone()).unwrap_or_default();
+            let never = app.doc.as_ref().is_some_and(|d| d.dir.is_none());
+            let mut choice = None;
+            egui::Window::new(icons::with(icons::FLOPPY_DISK, &t("Save the project?")))
+                .collapsible(false)
+                .resizable(false)
+                .min_width(360.0)
+                .max_width(420.0)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.label(RichText::new(if never { tf("{0} was never saved.", &[&name]) } else { tf("{0} has changes that are not saved.", &[&name]) }).strong());
+                    ui.add_space(4.0);
+                    ui.label(if never { t("Without saving it is lost.") } else { t("Without saving they are lost.") });
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let save = egui::Button::new(RichText::new(icons::with(icons::FLOPPY_DISK, &t("Save"))).color(theme::pal().on_accent)).fill(theme::pal().accent);
+                        if ui.add(save).clicked() { choice = Some(true); }
+                        if ui.button(t("Don't save")).clicked() { choice = Some(false); }
+                        if ui.button(t("Cancel")).clicked() { close = true; }
+                    });
+                });
+            if let (Some(save), Some(then)) = (choice, choice.and_then(|_| then.take())) {
+                close = true;
+                if save { app.save_and(then); } else { then(app); }
+            }
+        }
+        Dialog::ReplaceProject(dir) => {
+            let mut replace = false;
+            egui::Window::new(icons::with(icons::FLOPPY_DISK_BACK, &t("Save as"))).collapsible(false).resizable(false).min_width(360.0).max_width(420.0).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).open(&mut open).show(ctx, |ui| {
+                ui.label(RichText::new(t("Another project is in this folder:")).strong());
+                ui.add(egui::Label::new(RichText::new(dir.display().to_string()).monospace()).wrap());
+                ui.add_space(4.0);
+                ui.label(t("Saving here replaces it, and it cannot be brought back."));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(t("Replace it")).clicked() { replace = true; }
+                    if ui.button(t("Cancel")).clicked() { close = true; }
+                });
+            });
+            if replace {
+                close = true;
+                app.request_save(Some(dir.clone()), false);
+            }
         }
         Dialog::BuildBeforePlay { unknown } => {
             let unknown = *unknown;
@@ -6036,7 +6149,49 @@ fn settings_graphics(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
+/// Where projects are kept and looked for.
+fn settings_projects(app: &mut App, ui: &mut egui::Ui) {
+    section(ui, &icons::with(icons::FOLDERS, &t("Projects")), true, |ui| {
+        let default = app.settings.projects_folder.trim().is_empty();
+        row(ui, &t("New projects in"), |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add(egui::Button::new(icons::FOLDER_OPEN).min_size(egui::vec2(26.0, 22.0))).on_hover_text(t("Choose...")).clicked() {
+                    if let Some(d) = rfd::FileDialog::new().pick_folder() { app.settings.projects_folder = d.display().to_string(); }
+                }
+                if !default && ui.add(egui::Button::new(icons::ARROW_COUNTER_CLOCKWISE).min_size(egui::vec2(26.0, 22.0))).on_hover_text(t("Use the default folder")).clicked() {
+                    app.settings.projects_folder.clear();
+                }
+                let hint = app.settings.projects_dir().display().to_string();
+                ui.add(egui::TextEdit::singleline(&mut app.settings.projects_folder).hint_text(if default { hint } else { String::new() }).desired_width(f32::INFINITY));
+            });
+        });
+        about(ui, &t("The start window lists the projects of this folder and of the folders below it."));
+        ui.add_space(4.0);
+        let mut gone = None;
+        for (k, d) in app.settings.project_folders.iter().enumerate() {
+            row(ui, &if k == 0 { t("Also look in") } else { String::new() }, |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(egui::Button::new(icons::X).min_size(egui::vec2(26.0, 22.0))).on_hover_text(t("Take this folder off the list; its files stay.")).clicked() { gone = Some(k); }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(egui::Label::new(RichText::new(d.display().to_string()).color(theme::pal().text_bright)).truncate());
+                    });
+                });
+            });
+        }
+        if let Some(k) = gone { app.settings.project_folders.remove(k); }
+        if ui.add(egui::Button::new(icons::with(icons::FOLDER_PLUS, &t("Add a folder..."))).min_size(egui::vec2(0.0, 24.0))).clicked() {
+            if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                if !app.settings.project_folders.contains(&d) { app.settings.project_folders.push(d); }
+            }
+        }
+        ui.add_space(4.0);
+        theme::check_row(ui, &mut app.settings.open_last_project, t("Open the last project at start"))
+            .on_hover_text(t("The editor opens the project you worked on last at once. File > Close project shows the start window."));
+    });
+}
+
 fn settings_general(app: &mut App, ui: &mut egui::Ui) {
+    settings_projects(app, ui);
     section(ui, &icons::with(icons::FLOPPY_DISK, &t("Saving")), true, |ui| {
         row(ui, &t("Autosave every"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.settings.autosave_minutes, 0..=60).suffix(" min")); });
         about(ui, &t("0 turns autosave off."));

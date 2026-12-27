@@ -3957,11 +3957,6 @@
   "pl": "Znaleziono DayZ Tools, grę i dysk roboczy",
   "ru": "Найдены DayZ Tools, игра и рабочий диск"
  },
- "DayZ terrain editor": {
-  "de": "DayZ-Karteneditor",
-  "pl": "Edytor map do DayZ",
-  "ru": "Редактор карт DayZ"
- },
  "DayZForests project": {
   "de": "DayZForests-Projekt",
   "pl": "Projekt DayZForests",
@@ -14331,11 +14326,6 @@
   "de": "Das Projekt hat keine Shapes.",
   "pl": "Projekt nie ma kształtów.",
   "ru": "У проекта нет фигур."
- },
- "The project has unsaved changes. Close without saving?": {
-  "de": "Das Projekt hat ungespeicherte Änderungen. Ohne Speichern schließen?",
-  "pl": "Projekt ma niezapisane zmiany. Zamknąć bez zapisywania?",
-  "ru": "В проекте есть несохранённые изменения. Закрыть без сохранения?"
  },
  "The release has no .exe to download": {
   "de": "Das Release enthält keine .exe zum Herunterladen",
@@ -25463,5 +25453,340 @@
   "de": "{0}: {1} Wohnhäuser, {2} andere Gebäude, {3} Straßen, {4} Brücken",
   "pl": "{0}: domy: {1}, inne budynki: {2}, ulice: {3}, mosty: {4}",
   "ru": "{0}: домов: {1}, других зданий: {2}, улиц: {3}, мостов: {4}"
+ },
+ "Projects": {
+  "de": "Projekte",
+  "pl": "Projekty",
+  "ru": "Проекты"
+ },
+ "New projects in": {
+  "de": "Neue Projekte in",
+  "pl": "Nowe projekty w",
+  "ru": "Новые проекты в"
+ },
+ "Use the default folder": {
+  "de": "Standardordner verwenden",
+  "pl": "Użyj domyślnego folderu",
+  "ru": "Использовать папку по умолчанию"
+ },
+ "The start window lists the projects of this folder and of the folders below it.": {
+  "de": "Das Startfenster zeigt die Projekte dieses Ordners und der Ordner darunter.",
+  "pl": "Okno startowe pokazuje projekty z tego folderu i z folderów pod nim.",
+  "ru": "Стартовое окно показывает проекты этой папки и папок ниже."
+ },
+ "Also look in": {
+  "de": "Auch suchen in",
+  "pl": "Szukaj też w",
+  "ru": "Искать также в"
+ },
+ "Take this folder off the list; its files stay.": {
+  "de": "Nimmt diesen Ordner von der Liste; seine Dateien bleiben.",
+  "pl": "Zdejmuje ten folder z listy; jego pliki zostają.",
+  "ru": "Убирает эту папку из списка; её файлы остаются."
+ },
+ "Add a folder...": {
+  "de": "Ordner hinzufügen...",
+  "pl": "Dodaj folder...",
+  "ru": "Добавить папку..."
+ },
+ "Open the last project at start": {
+  "de": "Beim Start das letzte Projekt öffnen",
+  "pl": "Otwieraj ostatni projekt przy starcie",
+  "ru": "Открывать последний проект при запуске"
+ },
+ "The editor opens the project you worked on last at once. File > Close project shows the start window.": {
+  "de": "Der Editor öffnet sofort das Projekt, an dem du zuletzt gearbeitet hast. Datei > Projekt schließen zeigt das Startfenster.",
+  "pl": "Edytor od razu otwiera projekt, nad którym ostatnio pracowałeś. Plik > Zamknij projekt pokazuje okno startowe.",
+  "ru": "Редактор сразу открывает проект, над которым вы работали последним. Файл > Закрыть проект показывает стартовое окно."
+ },
+ "Close project": {
+  "de": "Projekt schließen",
+  "pl": "Zamknij projekt",
+  "ru": "Закрыть проект"
+ },
+ "Goes back to the start window with your projects.": {
+  "de": "Geht zurück zum Startfenster mit deinen Projekten.",
+  "pl": "Wraca do okna startowego z projektami.",
+  "ru": "Возвращает в стартовое окно с вашими проектами."
+ },
+ "Save the project?": {
+  "de": "Projekt speichern?",
+  "pl": "Zapisać projekt?",
+  "ru": "Сохранить проект?"
+ },
+ "{0} has changes that are not saved.": {
+  "de": "{0} hat Änderungen, die nicht gespeichert sind.",
+  "pl": "Projekt {0} ma niezapisane zmiany.",
+  "ru": "В проекте {0} есть несохранённые изменения."
+ },
+ "{0} was never saved.": {
+  "de": "{0} wurde noch nie gespeichert.",
+  "pl": "Projekt {0} nie był jeszcze zapisany.",
+  "ru": "Проект {0} ещё ни разу не сохранялся."
+ },
+ "Without saving they are lost.": {
+  "de": "Ohne Speichern gehen sie verloren.",
+  "pl": "Bez zapisania przepadną.",
+  "ru": "Без сохранения они пропадут."
+ },
+ "Without saving it is lost.": {
+  "de": "Ohne Speichern geht es verloren.",
+  "pl": "Bez zapisania przepadnie.",
+  "ru": "Без сохранения он пропадёт."
+ },
+ "Don't save": {
+  "de": "Nicht speichern",
+  "pl": "Nie zapisuj",
+  "ru": "Не сохранять"
+ },
+ "Another project is in this folder:": {
+  "de": "In diesem Ordner ist ein anderes Projekt:",
+  "pl": "W tym folderze jest inny projekt:",
+  "ru": "В этой папке другой проект:"
+ },
+ "Saving here replaces it, and it cannot be brought back.": {
+  "de": "Speichern hier ersetzt es, und es lässt sich nicht zurückholen.",
+  "pl": "Zapis tutaj go zastąpi i nie da się go odzyskać.",
+  "ru": "Сохранение сюда заменит его, и вернуть его нельзя."
+ },
+ "Replace it": {
+  "de": "Ersetzen",
+  "pl": "Zastąp",
+  "ru": "Заменить"
+ },
+ "There is already a project in this folder.": {
+  "de": "In diesem Ordner ist schon ein Projekt.",
+  "pl": "W tym folderze jest już projekt.",
+  "ru": "В этой папке уже есть проект."
+ },
+ "Without a folder the project is not saved until you save it.": {
+  "de": "Ohne Ordner wird das Projekt erst gespeichert, wenn du es selbst speicherst.",
+  "pl": "Bez folderu projekt nie jest zapisany, dopóki sam go nie zapiszesz.",
+  "ru": "Без папки проект не сохраняется, пока вы сами его не сохраните."
+ },
+ "A Terrain Builder project or the folder of a built map.": {
+  "de": "Ein Terrain-Builder-Projekt oder der Ordner einer gebauten Karte.",
+  "pl": "Projekt Terrain Buildera albo folder zbudowanej mapy.",
+  "ru": "Проект Terrain Builder или папка собранной карты."
+ },
+ "A backup opens as a copy, a project of its own. The project and its backups stay as they are.": {
+  "de": "Eine Sicherung wird als eigenes Projekt geöffnet. Das Projekt und seine Sicherungen bleiben unverändert.",
+  "pl": "Kopia zapasowa otwiera się jako osobny projekt. Projekt i jego kopie zostają bez zmian.",
+  "ru": "Резервная копия открывается как отдельный проект. Проект и его копии остаются без изменений."
+ },
+ "An empty map at one height, in the size you choose.": {
+  "de": "Eine leere Karte auf einer Höhe, in der Größe deiner Wahl.",
+  "pl": "Pusta mapa na jednej wysokości, w wybranym rozmiarze.",
+  "ru": "Пустая карта на одной высоте, выбранного размера."
+ },
+ "Backups of {0}": {
+  "de": "Sicherungen: {0}",
+  "pl": "Kopie zapasowe: {0}",
+  "ru": "Резервные копии: {0}"
+ },
+ "Backups...": {
+  "de": "Sicherungen...",
+  "pl": "Kopie zapasowe...",
+  "ru": "Резервные копии..."
+ },
+ "Click to choose its folder in the settings.": {
+  "de": "Klicke, um den Ordner in den Einstellungen zu wählen.",
+  "pl": "Kliknij, aby wskazać folder w ustawieniach.",
+  "ru": "Нажмите, чтобы указать папку в настройках."
+ },
+ "Copying the backup": {
+  "de": "Sicherung wird kopiert",
+  "pl": "Kopiowanie kopii zapasowej",
+  "ru": "Копирование резервной копии"
+ },
+ "Do not keep at the top": {
+  "de": "Nicht mehr oben halten",
+  "pl": "Odepnij",
+  "ru": "Открепить"
+ },
+ "Drive {0} is not mounted": {
+  "de": "Laufwerk {0} ist nicht eingebunden",
+  "pl": "Dysk {0} nie jest zamontowany",
+  "ru": "Диск {0} не подключён"
+ },
+ "Found: {0}": {
+  "de": "Gefunden: {0}",
+  "pl": "Znaleziono: {0}",
+  "ru": "Найдено: {0}"
+ },
+ "Guides": {
+  "de": "Anleitungen",
+  "pl": "Poradniki",
+  "ru": "Руководства"
+ },
+ "Import a WRP": {
+  "de": "WRP importieren",
+  "pl": "Importuj WRP",
+  "ru": "Импорт WRP"
+ },
+ "Import a map": {
+  "de": "Karte importieren",
+  "pl": "Importuj mapę",
+  "ru": "Импорт карты"
+ },
+ "It was moved, renamed or deleted.": {
+  "de": "Er wurde verschoben, umbenannt oder gelöscht.",
+  "pl": "Został przeniesiony, nazwany inaczej albo usunięty.",
+  "ru": "Её переместили, переименовали или удалили."
+ },
+ "Join a team": {
+  "de": "Einem Team beitreten",
+  "pl": "Dołącz do zespołu",
+  "ru": "Присоединиться к команде"
+ },
+ "Keep at the top": {
+  "de": "Oben anheften",
+  "pl": "Przypnij na górze",
+  "ru": "Закрепить вверху"
+ },
+ "Last saved": {
+  "de": "Zuletzt gespeichert",
+  "pl": "Ostatni zapis",
+  "ru": "Последнее сохранение"
+ },
+ "Look for projects again": {
+  "de": "Erneut nach Projekten suchen",
+  "pl": "Szukaj projektów od nowa",
+  "ru": "Искать проекты заново"
+ },
+ "Map of the game": {
+  "de": "Karte des Spiels",
+  "pl": "Mapa z gry",
+  "ru": "Карта игры"
+ },
+ "Mount the drive and the project opens again.": {
+  "de": "Binde das Laufwerk ein, dann lässt sich das Projekt wieder öffnen.",
+  "pl": "Zamontuj dysk, a projekt znów się otworzy.",
+  "ru": "Подключите диск, и проект снова откроется."
+ },
+ "No DayZ": {
+  "de": "DayZ fehlt",
+  "pl": "Brak DayZ",
+  "ru": "DayZ не найден"
+ },
+ "No DayZ Tools": {
+  "de": "DayZ Tools fehlen",
+  "pl": "Brak DayZ Tools",
+  "ru": "DayZ Tools не найдены"
+ },
+ "No work drive {0}": {
+  "de": "Laufwerk {0} fehlt",
+  "pl": "Brak dysku {0}",
+  "ru": "Нет диска {0}"
+ },
+ "Work drive {0}": {
+  "de": "Arbeitslaufwerk {0}",
+  "pl": "Dysk roboczy {0}",
+  "ru": "Рабочий диск {0}"
+ },
+ "No project has this in its name or folder.": {
+  "de": "Kein Projekt hat das im Namen oder Ordner.",
+  "pl": "Żaden projekt nie ma tego w nazwie ani w ścieżce folderu.",
+  "ru": "Ни у одного проекта этого нет в названии или папке."
+ },
+ "No projects yet": {
+  "de": "Noch keine Projekte",
+  "pl": "Nie ma jeszcze projektów",
+  "ru": "Проектов пока нет"
+ },
+ "Open a copy": {
+  "de": "Als eigenes Projekt öffnen",
+  "pl": "Otwórz jako osobny projekt",
+  "ru": "Открыть как отдельный проект"
+ },
+ "Open from disk...": {
+  "de": "Von der Festplatte öffnen...",
+  "pl": "Otwórz z dysku...",
+  "ru": "Открыть с диска..."
+ },
+ "Other projects": {
+  "de": "Weitere Projekte",
+  "pl": "Pozostałe projekty",
+  "ru": "Другие проекты"
+ },
+ "Projects on this computer": {
+  "de": "Projekte auf diesem Computer",
+  "pl": "Projekty na tym komputerze",
+  "ru": "Проекты на этом компьютере"
+ },
+ "Pinned": {
+  "de": "Angeheftet",
+  "pl": "Przypięte",
+  "ru": "Закреплённые"
+ },
+ "Place objects for a server on Chernarus, Livonia or another map of the game.": {
+  "de": "Platziere Objekte für einen Server auf Chernarus, Livonia oder einer anderen Karte des Spiels.",
+  "pl": "Ustawiaj obiekty na serwer na Czarnorusi, Livonii lub innej mapie z gry.",
+  "ru": "Расставляйте объекты для сервера на Черноруси, Ливонии или другой карте игры."
+ },
+ "Projects in {0} show here by themselves.": {
+  "de": "Projekte in {0} erscheinen hier von selbst.",
+  "pl": "Projekty z folderu {0} pojawią się tu same.",
+  "ru": "Проекты из папки {0} появятся здесь сами."
+ },
+ "Report a problem": {
+  "de": "Problem melden",
+  "pl": "Zgłoś problem",
+  "ru": "Сообщить о проблеме"
+ },
+ "Search projects": {
+  "de": "Projekte suchen",
+  "pl": "Szukaj projektów",
+  "ru": "Поиск проектов"
+ },
+ "Take the full copy of a project from the team folder.": {
+  "de": "Übernimm die vollständige Kopie eines Projekts aus dem Teamordner.",
+  "pl": "Weź pełną kopię projektu z folderu zespołu.",
+  "ru": "Возьмите полную копию проекта из папки команды."
+ },
+ "The folder is not there": {
+  "de": "Der Ordner ist nicht da",
+  "pl": "Nie ma tego folderu",
+  "ru": "Папки нет на месте"
+ },
+ "The project file cannot be read": {
+  "de": "Die Projektdatei ist nicht lesbar",
+  "pl": "Nie da się odczytać pliku projektu",
+  "ru": "Не удаётся прочитать файл проекта"
+ },
+ "The terrain and objects of a WRP file.": {
+  "de": "Gelände und Objekte einer WRP-Datei.",
+  "pl": "Teren i obiekty z pliku WRP.",
+  "ru": "Рельеф и объекты из файла WRP."
+ },
+ "This project has no backups.": {
+  "de": "Dieses Projekt hat keine Sicherungen.",
+  "pl": "Ten projekt nie ma kopii zapasowych.",
+  "ru": "У этого проекта нет резервных копий."
+ },
+ "What's new": {
+  "de": "Neuigkeiten",
+  "pl": "Co nowego",
+  "ru": "Что нового"
+ },
+ "What's new in {0}": {
+  "de": "Neu in {0}",
+  "pl": "Co nowego w {0}",
+  "ru": "Что нового в {0}"
+ },
+ "You can also drop a project, a Terrain Builder file (TV4P), a WRP or a map folder on this window.": {
+  "de": "Du kannst auch ein Projekt, eine Terrain-Builder-Datei (TV4P), eine WRP oder einen Kartenordner auf dieses Fenster ziehen.",
+  "pl": "Możesz też upuścić na to okno projekt, plik Terrain Buildera (TV4P), WRP albo folder mapy.",
+  "ru": "Можно также перетащить в это окно проект, файл Terrain Builder (TV4P), WRP или папку карты."
+ },
+ "today at {0}": {
+  "de": "heute um {0}",
+  "pl": "dziś o {0}",
+  "ru": "сегодня в {0}"
+ },
+ "yesterday at {0}": {
+  "de": "gestern um {0}",
+  "pl": "wczoraj o {0}",
+  "ru": "вчера в {0}"
  }
 }

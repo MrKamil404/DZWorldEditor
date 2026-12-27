@@ -262,7 +262,7 @@ fn share_or_write(earlier: Option<PathBuf>, to: &Path, bytes: &[u8]) -> Result<(
 }
 
 /// Whether a folder name is one this program gave a backup: `2026-11-09_18-30-05`.
-fn is_backup_name(name: &str) -> bool {
+pub fn is_backup_name(name: &str) -> bool {
     let b = name.as_bytes();
     b.len() == 19 && b.iter().enumerate().all(|(i, c)| match i {
         4 | 7 | 13 | 16 => *c == b'-',

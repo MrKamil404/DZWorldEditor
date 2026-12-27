@@ -51,12 +51,13 @@ pub const IMPORTS: &[Command] = &[
 
 /// The other commands of the menus and panels.
 pub const MENUS: &[Command] = &[
-    command("File", icons::GLOBE_HEMISPHERE_EAST, "New project from a real place...", always, |a| a.dialog = crate::panels::real_place_dialog()),
+    command("File", icons::GLOBE_HEMISPHERE_EAST, "New project from a real place...", always, |a| a.dialog = crate::panels::real_place_dialog(&a.settings)),
     command("File", icons::SLIDERS_HORIZONTAL, "Project settings...", project, |a| a.dialog = Dialog::ProjectSettings),
     command("File", icons::FILE_CODE, "Map config...", project, |a| a.dialog = Dialog::MapConfig),
     command("File", icons::FOLDER_OPEN, "Open project folder", saved, |a| a.open_project_folder()),
     command("File", icons::FLOPPY_DISK, "Back up now", |a| saved(a) && a.backup_job.is_none(), |a| a.start_backup(true)),
     command("File", icons::FOLDER_OPEN, "Open backups folder", saved, |a| a.open_backups_folder()),
+    command("File", icons::X_SQUARE, "Close project", project, |a| a.close_project()),
     command("File", icons::SIGN_OUT, "Exit", always, |a| a.ctx.send_viewport_cmd(egui::ViewportCommand::Close)),
     command("Import", icons::DOWNLOAD_SIMPLE, "Terrain Builder or built map folder...", always, |a| a.import_folder()),
     command("Import", icons::DOWNLOAD_SIMPLE, "WRP world...", always, |a| a.import_wrp()),

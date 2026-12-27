@@ -571,9 +571,45 @@ pub struct Renderer {
     pub anisotropy: f32,
     pub shadow_size: i32,
     clock: Option<std::time::Instant>,
+    /// A picture of the view on its way from the card.
+    picture: Option<ViewPicture>,
+}
+
+/// Width of the pictures of the view, at most, in pixels.
+const PICTURE_WIDTH: u32 = 1280;
+
+struct ViewPicture {
+    buffer: wgpu::Buffer,
+    size: [u32; 2],
+    /// Bytes from one row to the next.
+    stride: u32,
+    bgra: bool,
+    to: std::sync::mpsc::Sender<image::RgbImage>,
 }
 
 impl Renderer {
+    /// Asks the card for the picture taken in the frame before, once that frame was sent to it. It
+    /// comes to the sender of [`Frame::picture`] a frame or two later.
+    pub fn read_picture(&mut self) {
+        let Some(ViewPicture { buffer, size: [w, h], stride, bgra, to }) = self.picture.take() else { return };
+        let mapped = buffer.clone();
+        buffer.slice(..).map_async(wgpu::MapMode::Read, move |ready| {
+            if ready.is_err() {
+                return;
+            }
+            let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+            for row in mapped.slice(..).get_mapped_range().chunks(stride as usize).take(h as usize) {
+                for p in row[..(w * 4) as usize].chunks_exact(4) {
+                    rgb.extend(if bgra { [p[2], p[1], p[0]] } else { [p[0], p[1], p[2]] });
+                }
+            }
+            mapped.unmap();
+            if let Some(img) = image::RgbImage::from_raw(w, h, rgb) {
+                let _ = to.send(img);
+            }
+        });
+    }
+
     pub fn drop_models(&mut self, keys: Vec<(u32, u8)>) {
         if !keys.is_empty() {
             self.uploads.push(Upload::DropModels(keys));
@@ -871,6 +907,19 @@ impl Renderer {
             self.model_tris.clone(),
             self.occluders.iter().map(|(&k, (_, tris))| (k, Arc::clone(tris))).collect(),
         )
+    }
+
+    /// Lets go of the models and the large pictures of a project that was closed, once.
+    fn let_go(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, target_format: wgpu::TextureFormat) {
+        if self.gpu.as_ref().is_none_or(|g| g.height.is_none()) {
+            return;
+        }
+        self.process_uploads(device, queue, encoder, target_format);
+        if let Some(gpu) = &mut self.gpu {
+            (gpu.height, gpu.mask, gpu.sat, gpu.detail) = (None, None, None, None);
+            gpu.has_sat = false;
+            gpu.terrain_tex_bg = None;
+        }
     }
 
     pub fn clear_models(&mut self) {
@@ -2497,6 +2546,51 @@ impl Renderer {
 
         let post_bg = view_gpu.post_bg.clone()?;
         let post_pipe = gpu.pipelines.post.clone();
+
+        // The finished view once more, small, without anything the editor draws over it.
+        if let Some(to) = &f.picture {
+            let small = (PICTURE_WIDTH as f32 / vp_size[0].max(1) as f32).min(1.0);
+            let size = vp_size.map(|v| ((v as f32 * small) as u32).max(1));
+            let extent = wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 };
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("view_picture"),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: target_format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            {
+                let view = tex.create_view(&Default::default());
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("view_picture_pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&post_pipe);
+                pass.set_bind_group(0, &post_bg, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            let stride = (size[0] * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("view_picture"),
+                size: stride as u64 * size[1] as u64,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: Some(size[1]) };
+            encoder.copy_texture_to_buffer(tex.as_image_copy(), wgpu::TexelCopyBufferInfo { buffer: &buffer, layout }, extent);
+            let bgra = matches!(target_format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+            self.picture = Some(ViewPicture { buffer, size, stride, bgra, to: to.clone() });
+        }
 
         self.stats = stats;
         if let Some(slot) = self.view_stats.get_mut(f.viewport_key as usize) {
@@ -4299,6 +4393,25 @@ pub fn preview_callback(r: Arc<Mutex<Renderer>>, frame: ModelPreviewFrame) -> eg
             prepared: Mutex::new(None),
         },
     )
+}
+
+/// Draws nothing: gives back the memory of the card that a closed project used.
+struct LetGoCallback(Arc<Mutex<Renderer>>);
+
+impl egui_wgpu::CallbackTrait for LetGoCallback {
+    fn prepare(&self, device: &wgpu::Device, queue: &wgpu::Queue, _screen: &egui_wgpu::ScreenDescriptor, encoder: &mut wgpu::CommandEncoder, resources: &mut egui_wgpu::CallbackResources) -> Vec<wgpu::CommandBuffer> {
+        let format = resources.get::<TargetFormat>().map_or(wgpu::TextureFormat::Bgra8Unorm, |t| t.0);
+        if let Ok(mut r) = self.0.lock() {
+            r.let_go(device, queue, encoder, format);
+        }
+        Vec::new()
+    }
+    fn paint(&self, _info: egui::PaintCallbackInfo, _pass: &mut wgpu::RenderPass<'static>, _resources: &egui_wgpu::CallbackResources) {}
+}
+
+/// For a window without a project; see [`Renderer::let_go`].
+pub fn let_go_callback(r: Arc<Mutex<Renderer>>, rect: egui::Rect) -> egui::PaintCallback {
+    egui_wgpu::Callback::new_paint_callback(rect, LetGoCallback(r))
 }
 
 pub fn callback(r: Arc<Mutex<Renderer>>, frame: Frame) -> egui::PaintCallback {
