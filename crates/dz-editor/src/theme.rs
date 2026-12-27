@@ -189,11 +189,29 @@ fn section_bar(ui: &mut egui::Ui, title: &str, is_open: bool) -> egui::Response 
     resp
 }
 
+/// Height of a row of a list.
+const LIST_ROW: f32 = 22.0;
+
+/// Leaves the room of one row in a `horizontal` when that row is scrolled out of sight, and says
+/// so. Lists of thousands of rows ask this first, as making the text of each costs time every
+/// frame. While something is dragged every row is made, so that the dragged one is not lost.
+pub fn row_out_of_sight(ui: &mut egui::Ui) -> bool {
+    if egui::DragAndDrop::has_any_payload(ui.ctx()) {
+        return false;
+    }
+    let size = egui::vec2(ui.available_width(), LIST_ROW.max(ui.spacing().interact_size.y));
+    let hidden = !ui.is_rect_visible(egui::Rect::from_min_size(ui.cursor().min, size));
+    if hidden {
+        ui.allocate_space(size);
+    }
+    hidden
+}
+
 /// A row of a list as wide as the list, as in the Unreal outliner: an icon in the colour of
 /// its kind, the name cut to fit, and a figure in a column at the right. Every other row is a
 /// shade lighter; the selected one is blue.
 pub fn list_row(ui: &mut egui::Ui, selected: bool, icon: &str, tint: Color32, name: impl Into<egui::WidgetText>, right: &str) -> egui::Response {
-    const H: f32 = 22.0;
+    const H: f32 = LIST_ROW;
     let top = ui.min_rect().top();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), H), egui::Sense::click());
     if !ui.is_rect_visible(rect) {

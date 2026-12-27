@@ -4397,7 +4397,9 @@ fn eye_distance(v: &View, a: [f32; 2], b: [f32; 2]) -> f32 {
     (v.eye[0] - (a[0] + dx * t)).hypot(v.eye[2] - (a[1] + dz * t))
 }
 
-/// `draw_polyline` leaving out the sides farther than `max_dist` metres from the eye.
+/// `draw_polyline` leaving out the sides farther than `max_dist` metres from the eye. Points
+/// closer than a point and a half of the screen to the last one drawn are passed over: seen
+/// from far, that is most of a road.
 pub(crate) fn draw_polyline_within(painter: &egui::Painter, v: &View, world: &dz_core::world::World, points: &[[f32; 2]], stroke: Stroke, max_dist: f32) {
     let ground = |x: f32, z: f32| [x, world.height.sample(x, z) + 0.3, z];
     let area = v.rect.expand(stroke.width + 2.0);
@@ -4408,10 +4410,17 @@ pub(crate) fn draw_polyline_within(painter: &egui::Painter, v: &View, world: &dz
             }
         }
     };
-    for w in points.windows(2) {
-        let (a, b) = (w[0], w[1]);
+    let Some((first, rest)) = points.split_first() else { return };
+    let mut from = *first;
+    for (i, &b) in rest.iter().enumerate() {
+        let a = from;
         let len = (b[0] - a[0]).hypot(b[1] - a[1]);
         let near = eye_distance(v, a, b);
+        let screen_point = if v.ortho { v.mpp } else { near * 2.0 * v.tan_half_fov / v.rect.height().max(1.0) };
+        if len < screen_point * 1.5 && i + 1 < rest.len() {
+            continue;
+        }
+        from = b;
         if near > max_dist {
             continue;
         }

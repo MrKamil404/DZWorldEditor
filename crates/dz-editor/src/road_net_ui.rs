@@ -1277,13 +1277,14 @@ pub fn outliner(app: &mut App, ui: &mut egui::Ui, filter: &str, terrain: bool) -
         if terrain && grade.is_none() {
             continue;
         }
-        let (id, name) = (app.net.roads[k].id, &app.net.roads[k].name);
-        let name = if terrain { tf("Under the road {0}", &[name]) } else { name.clone() };
-        if !name.to_ascii_lowercase().contains(filter) {
+        let id = app.net.roads[k].id;
+        let author = app.doc.as_ref().map_or("", |d| d.world.net_road_author(id));
+        if !crate::team_ui::shown(app, author) || (filter.is_empty() && theme::row_out_of_sight(ui)) {
             continue;
         }
-        let author = app.doc.as_ref().map_or("", |d| d.world.net_road_author(id));
-        if !crate::team_ui::shown(app, author) {
+        let name = &app.net.roads[k].name;
+        let name = if terrain { tf("Under the road {0}", &[name]) } else { name.clone() };
+        if !filter.is_empty() && (!name.to_ascii_lowercase().contains(filter) || theme::row_out_of_sight(ui)) {
             continue;
         }
         let name = crate::team_ui::with_author(team, &name, author);

@@ -3765,6 +3765,8 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
             if let Some(s) = crate::road_net_ui::outliner(app, ui, &filter, true) { fly = Some(s); }
             // Top of the list is the top of the stack (applied last, on top of modifiers below).
             for (vec_idx, id, name, enabled) in mods.iter().rev().filter(|(_, _, n, _)| n.to_ascii_lowercase().contains(&filter)) {
+                let renamed = app.outliner_rename.as_ref().is_some_and(|(t, _)| *t == crate::app::OutlinerRenameTarget::TerrainMod(*id));
+                if !renamed && theme::row_out_of_sight(ui) { continue; }
                 let vec_idx = *vec_idx;
                 let disp_idx = total_mods.saturating_sub(1).saturating_sub(vec_idx);
                 let row_resp = ui.horizontal(|ui| {
