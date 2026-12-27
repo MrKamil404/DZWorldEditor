@@ -21,6 +21,8 @@ pub mod landform_ui;
 pub mod town_ui;
 #[path = "places_ui.rs"]
 pub mod places_ui;
+#[path = "road_plan_ui.rs"]
+pub mod road_plan_ui;
 
 /// What is being dragged out of a library.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +93,8 @@ struct KindContext {
     town: Option<town_ui::PanelContext>,
     /// For the panel of a settlement network only.
     places: Option<places_ui::PanelContext>,
+    /// For the panel of a road network only.
+    roads: Option<road_plan_ui::PanelContext>,
 }
 
 impl std::ops::Deref for KindContext {
@@ -196,7 +200,7 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
         biomes: None,
         landform: None,
         town: None,
-        places: None,
+        places: None, roads: None,
     }
 }
 
@@ -831,6 +835,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         GeneratorKind::Landform(g) => landform_ui::panel(ui, g, cx),
         GeneratorKind::Town(g) => town_ui::panel(ui, g, cx),
         GeneratorKind::Places(g) => places_ui::panel(ui, g, cx),
+        GeneratorKind::Roads(g) => road_plan_ui::panel(ui, g, cx),
         GeneratorKind::Settlement(s) => {
             details_search::item(ui, &[&t("Buildings"), &t("Models"), &t("Add selected model")], |ui| {
             ui.weak(t("Buildings"));
@@ -2047,6 +2052,7 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::Landform(_) => ("R", Color32::from_rgb(118, 100, 72)),
         GeneratorKind::Town(_) => ("T", Color32::from_rgb(140, 78, 62)),
         GeneratorKind::Places(_) => ("N", Color32::from_rgb(156, 104, 58)),
+        GeneratorKind::Roads(_) => ("R", Color32::from_rgb(96, 98, 104)),
     }
 }
 
@@ -2592,6 +2598,7 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     cx.landform = app.library.generators.iter().find(|g| g.id == id).and_then(|g| landform_ui::panel_context(app, &g.kind, None));
     cx.town = app.library.generators.iter().find(|g| g.id == id).and_then(|g| town_ui::panel_context(app, &g.kind, None));
     cx.places = app.library.generators.iter().find(|g| g.id == id).and_then(|g| places_ui::panel_context(app, &g.kind, None));
+    cx.roads = app.library.generators.iter().find(|g| g.id == id).and_then(|g| road_plan_ui::panel_context(app, &g.kind, None));
     let Some(g) = app.library.generators.iter_mut().find(|g| g.id == id) else { app.edit_generator = None; return };
     details_search::keep(ui, |ui| {
         row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut g.name).desired_width((ui.available_width() - 6.0).max(40.0))); });
@@ -2624,6 +2631,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     cx.landform = landform_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.town = town_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.places = places_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
+    cx.roads = road_plan_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     let shape_layers: Vec<String> = doc.world.shape_layers.iter().map(|l| l.name.clone()).collect();
     let selected_shape = app.shape.selection.iter().next().copied().and_then(|(l, s)| Some((doc.world.shape_layers.get(l)?.name.clone(), s)));
     let routes: Vec<(u64, String)> = doc.world.routes.iter().map(|r| (r.id, r.name.clone())).chain(app.net.roads.iter().map(|r| (r.id, r.name.clone()))).collect();
@@ -2730,6 +2738,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     biomes_ui::apply(app, biomes_ui::Owner::Map(id), &cx);
     landform_ui::apply(app, &cx);
     places_ui::apply(app, id, &cx);
+    road_plan_ui::apply(app, id, &cx);
     if let Some(k) = cx.pick.take() {
         app.pick_opening = Some((id, k));
         app.mode = crate::app::Mode::Select;
@@ -2883,6 +2892,7 @@ fn save_as_preset(app: &mut App, id: u64) {
     let mut kind = g.kind;
     if let GeneratorKind::Biomes(b) = &mut kind { b.leave_map(); }
     if let GeneratorKind::Places(p) = &mut kind { (p.places, p.gone, p.chosen) = Default::default(); }
+    if let GeneratorKind::Roads(r) = &mut kind { (r.edits, r.added) = Default::default(); }
     app.library.generators.push(GeneratorPreset { id: new, name: g.name, folder: String::new(), kind });
     app.lib_dirty = true;
     app.info(t("Saved in the generator library"));
@@ -3120,6 +3130,7 @@ fn add_kind(app: &mut App, kind: GeneratorKind, name: String, drop: Option<Dropp
     app.selected_modifier = None;
     // A new biome generator first shows what it would lay out.
     (app.biomes.show, app.biomes.show_water) = (true, true);
+    app.roads.show = true;
     if run { run_generator(app, id); }
 }
 
@@ -3196,6 +3207,7 @@ fn start_generator(app: &mut App, id: u64) {
     if matches!(g.kind, GeneratorKind::Landform(_)) { return landform_ui::run(app, id); }
     if matches!(g.kind, GeneratorKind::Town(_)) { return town_ui::run(app, id); }
     if matches!(g.kind, GeneratorKind::Places(_)) { return places_ui::run(app, id); }
+    if matches!(g.kind, GeneratorKind::Roads(_)) { return road_plan_ui::run(app, id); }
     let label = g.name.clone();
     let mut lite = doc.world.lite();
     let db = app.db.clone();
@@ -3301,7 +3313,7 @@ fn start_generator(app: &mut App, id: u64) {
             });
         }
         // Left for their own modules above.
-        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) | GeneratorKind::Town(_) | GeneratorKind::Places(_) => {}
+        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) | GeneratorKind::Town(_) | GeneratorKind::Places(_) | GeneratorKind::Roads(_) => {}
         GeneratorKind::SurfacePaint { rules, seed } => {
             let index = (!polygons.is_empty()).then(|| dz_core::shapes::PolygonIndex::new(&ShapeLayer { name: String::new(), visible: true, shapes: polygons }));
             let name = label.clone();

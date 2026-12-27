@@ -893,7 +893,7 @@ fn a_road_through_the_place_is_its_main_street() {
     let (_d, db) = drive();
     let mut w = land(0.0);
     let line: Vec<Point> = (0..=16).map(|k| [100.0 + k as f32 * 50.0, 520.0]).collect();
-    w.routes.push(RoadRoute { name: "Old".into(), family: "asf2".into(), points: vec![line[0], line[16]], centerline: line.clone(), objects: Vec::new(), id: 9, decks: Vec::new(), terrain_route: false, settings: Default::default(), grade: false, grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), profile: Vec::new(), modifier: None, parts: Vec::new(), fitted: Vec::new(), method: Default::default() });
+    w.routes.push(RoadRoute { motorway: None, name: "Old".into(), family: "asf2".into(), points: vec![line[0], line[16]], centerline: line.clone(), objects: Vec::new(), id: 9, decks: Vec::new(), terrain_route: false, settings: Default::default(), grade: false, grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), profile: Vec::new(), modifier: None, parts: Vec::new(), fitted: Vec::new(), method: Default::default() });
     let (w, town) = make(&w, &db, &settings(TownSize::Village));
     assert!(town.roads.iter().all(|r| !r.name.starts_with("Main")), "a second main street was laid");
     let on_it = named(&w, &town, &db, HOUSE).iter().filter(|(_, f)| (f.centre[1] - 520.0).abs() < 25.0).count();

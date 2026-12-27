@@ -123,8 +123,22 @@ pub struct Standing {
 
 /// The towns and named places of the map that generator `id` did not make.
 pub fn standing(w: &World, id: Option<u64>) -> Vec<Standing> {
+    let network = id.and_then(|id| w.generators.iter().find(|g| g.id == id)).and_then(|g| if let GeneratorKind::Places(g) = &g.kind { Some(&**g) } else { None });
+    outside(w, &network.into_iter().collect::<Vec<_>>())
+}
+
+/// Every place of the map: those of its settlement networks, built or not, and all others.
+pub fn everywhere(w: &World) -> Vec<Standing> {
+    let networks: Vec<&PlacesGen> = w.generators.iter().filter_map(|g| if let GeneratorKind::Places(g) = &g.kind { Some(&**g) } else { None }).collect();
+    let mut out: Vec<Standing> = networks.iter().flat_map(|g| g.on()).map(|p| Standing { name: p.name.clone(), pos: p.pos, radius: radius(p.size), size: p.size }).collect();
+    out.extend(outside(w, &networks));
+    out
+}
+
+/// The towns and named places that none of `networks` made.
+fn outside(w: &World, networks: &[&PlacesGen]) -> Vec<Standing> {
     let (mut mine, mut labels) = (HashSet::new(), Vec::new());
-    if let Some(GeneratorKind::Places(g)) = id.and_then(|id| w.generators.iter().find(|g| g.id == id)).map(|g| &g.kind) {
+    for g in networks {
         for p in g.places.iter().chain(&g.gone) {
             mine.extend(p.town);
             labels.extend(p.label.clone());

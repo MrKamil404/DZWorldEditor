@@ -30,6 +30,7 @@ mod girders;
 pub mod junction;
 pub mod kit;
 pub mod marks;
+pub mod motorway;
 pub mod packing;
 pub mod rail;
 pub mod route;
@@ -38,6 +39,7 @@ pub mod structure;
 mod timber;
 mod truss;
 pub mod tunnel;
+pub mod viaduct;
 pub(crate) mod tunnel_detail;
 
 use structure::Ground;
@@ -133,6 +135,10 @@ pub struct NetNode {
     /// Metres the road, and the terrain under it, is raised here; it comes down to the next nodes.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub raise: f32,
+    /// The place and the height the road is held at here, for a road of game parts that ends at
+    /// it: the ground under both would move each other else. Of no use once the point is moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<[f32; 3]>,
 }
 
 /// The radius of one corner of a junction: the one between roads `a` and `b`.
@@ -156,6 +162,11 @@ fn is_zero(v: &f32) -> bool {
 }
 
 impl NetNode {
+    /// The height it is held at, while it is where it was then.
+    pub fn held(&self) -> Option<f32> {
+        self.held.filter(|h| (h[0] - self.pos[0]).hypot(h[1] - self.pos[1]) < 0.5).map(|h| h[2])
+    }
+
     /// The radius of the corner between roads `a` and `b`.
     pub fn corner_of(&self, a: u64, b: u64) -> f32 {
         self.corners.iter().find(|c| (c.a, c.b) == (a, b) || (c.b, c.a) == (a, b)).map_or(self.corner, |c| c.radius)
@@ -238,6 +249,9 @@ pub struct NetEdge {
     /// `signs::crossing_signs`). Older versions ignore it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_crossing_signs: bool,
+    /// The road is a carriageway of a motorway, see [`motorway`]. Older versions ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motorway: Option<motorway::Motorway>,
 }
 
 /// A marking painted on a road: one of the kinds the editor knows (`marks::KINDS`), or a
@@ -402,7 +416,7 @@ impl RoadNet {
 
     pub fn add_node(&mut self, pos: [f32; 2]) -> u64 {
         let id = self.new_id();
-        self.nodes.push(NetNode { id, pos, corner: DEFAULT_CORNER, corners: Vec::new(), bend: 1.0, raise: 0.0 });
+        self.nodes.push(NetNode { id, pos, corner: DEFAULT_CORNER, corners: Vec::new(), bend: 1.0, raise: 0.0, held: None });
         id
     }
 
@@ -412,7 +426,7 @@ impl RoadNet {
             return None;
         }
         let id = self.new_id();
-        self.edges.push(NetEdge { id, a, b, part_of: None, family: family.to_string(), mark_a: Marking::None, mark_b: Marking::None, custom_mark_a: String::new(), custom_mark_b: String::new(), place_a: MarkPlace::default(), place_b: MarkPlace::default(), marks: Vec::new(), signs_a: Vec::new(), signs_b: Vec::new(), bridge: None, tunnel: None, grade: None, rail: None, concrete_approach: None, no_crossing_signs: false });
+        self.edges.push(NetEdge { id, a, b, part_of: None, family: family.to_string(), mark_a: Marking::None, mark_b: Marking::None, custom_mark_a: String::new(), custom_mark_b: String::new(), place_a: MarkPlace::default(), place_b: MarkPlace::default(), marks: Vec::new(), signs_a: Vec::new(), signs_b: Vec::new(), bridge: None, tunnel: None, grade: None, rail: None, concrete_approach: None, no_crossing_signs: false, motorway: None });
         Some(id)
     }
 
@@ -535,7 +549,7 @@ impl RoadNet {
         let marks_2 = marks_2.into_iter().map(|m| RoadMark { along: m.along - at, ..m }).collect();
         self.edges.retain(|x| x.id != id);
         // The first part stays the road it was, for what follows it.
-        self.edges.push(NetEdge { id, a: e.a, b: n, part_of: e.part_of, family: e.family.clone(), mark_a: e.mark_a, mark_b: Marking::None, custom_mark_a: e.custom_mark_a.clone(), custom_mark_b: String::new(), place_a: e.place_a, place_b: MarkPlace::default(), marks: marks_1, signs_a: e.signs_a.clone(), signs_b: Vec::new(), bridge: e.bridge.clone(), tunnel: e.tunnel.clone(), grade: e.grade, rail: e.rail.clone(), concrete_approach: e.concrete_approach, no_crossing_signs: e.no_crossing_signs });
+        self.edges.push(NetEdge { id, a: e.a, b: n, part_of: e.part_of, family: e.family.clone(), mark_a: e.mark_a, mark_b: Marking::None, custom_mark_a: e.custom_mark_a.clone(), custom_mark_b: String::new(), place_a: e.place_a, place_b: MarkPlace::default(), marks: marks_1, signs_a: e.signs_a.clone(), signs_b: Vec::new(), bridge: e.bridge.clone(), tunnel: e.tunnel.clone(), grade: e.grade, rail: e.rail.clone(), concrete_approach: e.concrete_approach, no_crossing_signs: e.no_crossing_signs, motorway: e.motorway.clone() });
         for c in self.nodes.iter_mut().filter(|n| n.id == e.b).flat_map(|n| &mut n.corners) {
             for k in [&mut c.a, &mut c.b] {
                 if *k == id {
@@ -543,7 +557,7 @@ impl RoadNet {
                 }
             }
         }
-        self.edges.push(NetEdge { id: second, a: n, b: e.b, part_of: e.part_of.or(Some(id)), family: e.family, mark_a: Marking::None, mark_b: e.mark_b, custom_mark_a: String::new(), custom_mark_b: e.custom_mark_b, place_a: MarkPlace::default(), place_b: e.place_b, marks: marks_2, signs_a: Vec::new(), signs_b: e.signs_b, bridge: e.bridge, tunnel: e.tunnel, grade: e.grade, rail: e.rail, concrete_approach: e.concrete_approach, no_crossing_signs: e.no_crossing_signs });
+        self.edges.push(NetEdge { id: second, a: n, b: e.b, part_of: e.part_of.or(Some(id)), family: e.family, mark_a: Marking::None, mark_b: e.mark_b, custom_mark_a: String::new(), custom_mark_b: e.custom_mark_b, place_a: MarkPlace::default(), place_b: e.place_b, marks: marks_2, signs_a: Vec::new(), signs_b: e.signs_b, bridge: e.bridge, tunnel: e.tunnel, grade: e.grade, rail: e.rail, concrete_approach: e.concrete_approach, no_crossing_signs: e.no_crossing_signs, motorway: e.motorway });
         Some(())
     }
 

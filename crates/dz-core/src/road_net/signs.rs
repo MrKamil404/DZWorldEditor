@@ -594,14 +594,16 @@ fn along_road(net: &RoadNet, lay: &Layout, shape_of: &HashMap<u64, usize>, adj: 
 /// bridges and tunnels, and the railway crossing signs that stand by themselves.
 pub fn placed(net: &RoadNet, lay: &Layout, ground: &Ground) -> Vec<PlacedSign> {
     let styles = super::styles(None, net);
-    placed_with_styles(net, lay, &styles, ground)
+    placed_with_styles(net, lay, &styles, ground, None)
 }
 
-/// The same, using `styles` so custom road types keep their paved / unpaved crossing signs.
-pub fn placed_with_styles(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, ground: &Ground) -> Vec<PlacedSign> {
+/// The same, using `styles` so custom road types keep their paved / unpaved crossing signs, with
+/// the crash barriers of motorways, which stand on embankments of `land`.
+pub fn placed_with_styles(net: &RoadNet, lay: &Layout, styles: &HashMap<String, RoadStyle>, ground: &Ground, land: Option<&crate::terrain::Heightmap>) -> Vec<PlacedSign> {
     let mut out = placed_by_hand(net, lay, ground);
     let crossing = crossing_signs(net, lay, styles, &out);
     out.extend(crossing);
+    out.extend(super::motorway::barriers(net, lay, land));
     out
 }
 
@@ -786,7 +788,7 @@ mod tests {
         styles.insert("custom_dirt_lane".into(), RoadStyle { paved: false, ..RoadStyle::builtin("mud") });
         let lay = layout(&n, &styles);
         let ground = Ground::around(&n, &lay, &crate::terrain::Heightmap::new(64, 64, 8.0, 20.0));
-        let crosses: Vec<_> = placed_with_styles(&n, &lay, &styles, &ground).into_iter().filter(|s| s.model.to_ascii_lowercase().contains("sign_rail_crossing")).collect();
+        let crosses: Vec<_> = placed_with_styles(&n, &lay, &styles, &ground, None).into_iter().filter(|s| s.model.to_ascii_lowercase().contains("sign_rail_crossing")).collect();
         assert_eq!(crosses.len(), 2, "{crosses:?}");
         assert!(crosses.iter().all(|s| s.model.contains("crossing_minor")), "{crosses:?}");
     }

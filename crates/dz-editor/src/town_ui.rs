@@ -49,11 +49,17 @@ pub fn outlines(app: &App) -> Vec<(Vec<[f32; 2]>, f32)> {
 
 /// Copies the kits its bridges are made of into the project; false where one is gone.
 fn take_kits(app: &mut App, id: u64) -> bool {
-    use dz_core::road_net::kit;
     let Some(d) = app.doc.as_mut() else { return true };
     let Some(GeneratorKind::Town(g)) = d.world.generators.iter().find(|g| g.id == id).map(|g| &g.kind) else { return true };
     let b = &g.streets.bridges;
-    let files: Vec<String> = b.roads.iter().filter(|r| b.on && r.kind == TownBridgeKind::Generated).filter_map(|r| kit::name_in(&r.style).map(str::to_string)).collect();
+    let kinds: Vec<String> = b.roads.iter().filter(|r| b.on && r.kind == TownBridgeKind::Generated).map(|r| r.style.clone()).collect();
+    copy_kits(d, &kinds)
+}
+
+/// Copies the kits among `kinds` of bridges and tunnels into the project; false where one is gone.
+pub(super) fn copy_kits(d: &mut crate::app::Doc, kinds: &[String]) -> bool {
+    use dz_core::road_net::kit;
+    let files: Vec<String> = kinds.iter().filter_map(|k| kit::name_in(k).map(str::to_string)).collect();
     files.iter().all(|f| kit::take_from_library(&mut d.world.pictures, &crate::kits_ui::library_dir(), f).is_ok())
 }
 
@@ -148,7 +154,7 @@ pub(super) fn choice<T: PartialEq + Copy>(ui: &mut egui::Ui, salt: impl std::has
     *value != before
 }
 
-fn road_type(ui: &mut egui::Ui, label: String, value: &mut String, families: &[String]) {
+pub(super) fn road_type(ui: &mut egui::Ui, label: String, value: &mut String, families: &[String]) {
     row(ui, &label, |ui| {
         egui::ComboBox::from_id_salt(("town_road", &label)).selected_text(value.clone()).truncate().show_ui(ui, |ui| {
             for f in families { ui.selectable_value(value, f.clone(), f); }
@@ -423,7 +429,7 @@ fn bridges(ui: &mut egui::Ui, b: &mut town::TownBridges, p: &PanelContext, thumb
             match r.kind {
                 TownBridgeKind::None => {}
                 TownBridgeKind::Game => { crate::panels::bridge_model_slot(ui, &mut r.model, thumbs); }
-                TownBridgeKind::Generated => bridge_style(ui, &mut r.style, &p.kits),
+                TownBridgeKind::Generated => kind_of(ui, &mut r.style, &dz_core::road_net::bridge::KINDS.iter().map(|k| (k.id, k.name)).collect::<Vec<_>>(), &p.kits),
             }
         });
     }
@@ -437,24 +443,28 @@ fn bridges(ui: &mut egui::Ui, b: &mut town::TownBridges, p: &PanelContext, thumb
     }
 }
 
-/// The kind of a generated bridge: one of the built-in ones or a kit of the user's own models.
-fn bridge_style(ui: &mut egui::Ui, style: &mut String, kits: &[(String, String, bool)]) {
-    use dz_core::road_net::{bridge, kit};
-    let own = kit::name_in(style).map(str::to_string);
+/// Kits of the user's own models to choose from: file, name, and whether the project has it.
+pub(super) type Kits = Vec<(String, String, bool)>;
+
+/// The kind of a generated bridge or tunnel: one of the built-in ones (`kinds`, by id and name)
+/// or a kit of the user's own models.
+pub(super) fn kind_of(ui: &mut egui::Ui, kind: &mut String, kinds: &[(&str, &str)], kits: &[(String, String, bool)]) {
+    use dz_core::road_net::kit;
+    let own = kit::name_in(kind).map(str::to_string);
     let shown = match &own {
         Some(f) => kits.iter().find(|k| k.0 == *f).map_or_else(|| dz_core::pictures::shown_name(f), |k| k.1.clone()),
-        None => t(bridge::kind(style).name),
+        None => t(kinds.iter().find(|k| k.0 == *kind).unwrap_or(&kinds[0]).1),
     };
     row(ui, &t("Kind"), |ui| {
         let w = ui.available_width();
         egui::ComboBox::from_id_salt("style").selected_text(shown).width(w).truncate().show_ui(ui, |ui| {
-            for k in bridge::KINDS { ui.selectable_value(style, k.id.to_string(), t(k.name)); }
+            for (id, name) in kinds { ui.selectable_value(kind, id.to_string(), t(name)); }
             if !kits.is_empty() {
                 ui.separator();
                 ui.weak(t("Kits of your own models"));
                 for (file, name, kept) in kits {
                     let label = if *kept { name.clone() } else { tf("{0} (library)", &[name]) };
-                    ui.selectable_value(style, format!("{}{file}", kit::PREFIX), label);
+                    ui.selectable_value(kind, format!("{}{file}", kit::PREFIX), label);
                 }
             }
         });

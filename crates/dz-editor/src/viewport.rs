@@ -1972,6 +1972,7 @@ fn finish_line(app: &mut App) {
         LineAction::Edit => {}
         LineAction::Road => {
             let settings = if dayz_road_tool::rails::is_track_family(&family) { app.line.rail_routing.clone() } else { app.line.routing.clone() };
+            let (family, settings) = if app.line.motorway { (app.line.motorway_family.clone(), app.line.motorway_routing.clone()) } else { (family, settings) };
             // A live road is built as it was shown, along the clicked line.
             let terrain_route = app.line.route && app.line.draw == RoadDraw::Points;
             // Drawn live with pieces kept, it is built as shown: kept pieces and the new stretch.
@@ -1980,6 +1981,12 @@ fn finish_line(app: &mut App) {
             app.live.kept.clear();
             app.live.marks.clear();
             let mut req = app.route_request(family, points, terrain_route, settings);
+            if app.line.motorway {
+                let width = dz_core::road_net::RoadStyle::builtin(&req.family).width;
+                req.motorway = Some(app.line.motorway_make.motorway(0, width));
+                app.start_route(req, None, None, grade);
+                return;
+            }
             match kept {
                 Some(Ok(parts)) => req.laid = parts,
                 Some(Err(e)) => {
@@ -2790,6 +2797,10 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
     }
     // The places of a settlement network, moved, left out and added.
     if crate::library_ui::places_ui::map_input(app, ctx, resp, v, hit, mouse) {
+        return;
+    }
+    // The roads of a road network, left out and added.
+    if crate::library_ui::road_plan_ui::map_input(app, ctx, resp, v, hit, mouse) {
         return;
     }
     // Generators and presets dropped from their libraries.
@@ -4517,6 +4528,7 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
     let world = &doc.world;
     crate::library_ui::biomes_ui::draw_water(app, &painter, v, hover);
     crate::library_ui::places_ui::draw(app, &painter, v);
+    crate::library_ui::road_plan_ui::draw(app, &painter, v);
     // How far the selected village or town reaches, and where its middle and edge are.
     for (line, strong) in crate::library_ui::town_ui::outlines(app) {
         for (width, col) in [(3.0f32, Color32::from_black_alpha(150)), (1.6, Color32::from_rgb(255, 170, 90))] {
@@ -7898,6 +7910,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "biomes" => crate::library_ui::biomes_ui::script(app, &arg),
         "landform" => crate::library_ui::landform_ui::script(app, &arg),
         "places" => crate::library_ui::places_ui::script(app, &arg),
+        "roads" => crate::library_ui::road_plan_ui::script(app, &arg),
         "maskmods" => eprintln!("MASKMODS {}", app.doc.as_ref().map_or(0, |d| d.world.mask_mods.modifiers.len())),
         "avoidroads" if !nums.is_empty() => app.forest_tool.gen.avoid_roads = (nums[0] >= 0.0).then_some(nums[0]),
         "placestate" => {
@@ -8155,6 +8168,13 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         // `netroute <type> x z x z ...` lays one by points as Enter does, across the terrain when
         // `netacross 1`; `netgrade x z {json}` shapes the terrain under the road nearest to (x, z).
         "netacross" => app.line.route = arg == "1",
+        // `motorway 1|0 [{json}]`: whether new roads are motorways, and how they are made.
+        "motorway" => {
+            app.line.motorway = arg.starts_with('1');
+            if let Some(m) = arg.find('{').and_then(|k| serde_json::from_str(&arg[k..]).ok()) {
+                app.line.motorway_make = m;
+            }
+        }
         "netroute" => {
             app.net.family = arg.split_whitespace().next().unwrap_or("asf2").to_string();
             app.net.by_points = true;

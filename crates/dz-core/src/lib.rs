@@ -64,6 +64,7 @@ pub mod project;
 pub mod real_terrain;
 pub mod repair;
 pub mod road_net;
+pub mod road_plan;
 pub mod satgen;
 pub mod satmod;
 pub mod shapes;

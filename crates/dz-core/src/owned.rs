@@ -71,6 +71,8 @@ pub struct LaidRoad {
     /// Heights of the levelled road bed along its line; empty when the ground is left alone.
     pub profile: Vec<[f32; 3]>,
     pub width: f32,
+    /// It is a motorway; the width is that of both carriageways.
+    pub motorway: Option<crate::road_net::motorway::Motorway>,
 }
 
 /// How the ground beside a road is levelled.
@@ -91,10 +93,11 @@ pub fn widen(area: &mut Option<Rect>, r: Option<Rect>) {
 /// Puts `roads` on the map with the ground under them levelled. The models of their objects
 /// count in `models`, which gives those of the map. Gives the ids of the roads; the ground is
 /// not worked out anew yet, only noted in `area`.
-pub fn put_roads(w: &mut World, roads: Vec<LaidRoad>, models: &[u32], layer: u16, bank: Bank, change: &mut Vec<Moved>, area: &mut Option<Rect>) -> Vec<u64> {
+pub fn put_roads(w: &mut World, roads: Vec<LaidRoad>, models: &[u32], layer: u16, bank: impl Fn(f32) -> Bank, change: &mut Vec<Moved>, area: &mut Option<Rect>) -> Vec<u64> {
     let ground = roads.iter().any(|r| !r.profile.is_empty()).then(|| w.ground().into_owned());
     let mut routes = Vec::with_capacity(roads.len());
     for r in roads {
+        let bank = bank(r.width);
         let count = r.road.objects.len();
         let parts: Vec<Obj> = r.road.objects.iter().map(|o| { let mut o = *o; o.model = models[o.model as usize]; o.set_layer(layer); o }).collect();
         let mut objects = Vec::with_capacity(count);
@@ -102,7 +105,7 @@ pub fn put_roads(w: &mut World, roads: Vec<LaidRoad>, models: &[u32], layer: u16
             objects.push(i);
             change.push((i, None, Some(o)));
         }
-        let mut route = RoadRoute {
+        let mut route = RoadRoute { motorway: r.motorway,
             name: r.name, family: r.family, points: r.points.clone(), centerline: r.road.centerline, objects, id: crate::library::new_id(), decks: r.road.decks, terrain_route: false,
             settings: r.settings, grade: !r.profile.is_empty(), grade_width: r.width + 1.0, grade_falloff: bank.falloff, grading: bank.grading, profile: r.profile, modifier: None, parts: r.road.parts, fitted: r.points, method: Default::default(),
         };

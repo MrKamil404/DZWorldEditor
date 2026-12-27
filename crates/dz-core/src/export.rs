@@ -665,7 +665,7 @@ pub fn generated_road_objects_with_cache(w: &World, db: &ModelDb, root: &Path, f
         })
         .collect();
     let mut missing = BTreeSet::new();
-    for s in crate::road_net::signs::placed_with_styles(&w.road_net, &lay, &styles, &ground) {
+    for s in crate::road_net::signs::placed_with_styles(&w.road_net, &lay, &styles, &ground, Some(&w.height)) {
         let info = db.get(&s.model);
         if !info.known {
             missing.insert(s.model.clone());
@@ -743,7 +743,7 @@ pub fn export_tb_generated_roads(w: &World, db: &ModelDb, model_root: &Path, ful
         );
         count += 1;
     }
-    for s in crate::road_net::signs::placed_with_styles(&w.road_net, &lay, &styles, &ground) {
+    for s in crate::road_net::signs::placed_with_styles(&w.road_net, &lay, &styles, &ground, Some(&w.height)) {
         let name = if full_path {
             s.model.as_str()
         } else {

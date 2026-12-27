@@ -96,7 +96,7 @@ pub fn put(w: &mut World, db: &ModelDb, id: u64, town: Town, models: &[String]) 
         }
     }
     let laid = change.len();
-    let bank = Bank { grading: RoadGrading { shoulder: 1.2, max_bank: 14.0, ..Default::default() }, falloff: 8.0 };
+    let bank = |_: f32| Bank { grading: RoadGrading { shoulder: 1.2, max_bank: 14.0, ..Default::default() }, falloff: 8.0 };
     let routes = put_roads(w, town.roads, &map, layer, bank, &mut change, &mut area);
     keep.extend(change[laid..].iter().map(|c| c.0));
     let net_roads: Vec<u64> = town.spans.iter().filter_map(|s| {

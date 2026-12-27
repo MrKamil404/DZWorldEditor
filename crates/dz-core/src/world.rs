@@ -1351,6 +1351,11 @@ pub struct RoadRoute {
     /// How the route was laid, and so how it is edited.
     #[serde(default)]
     pub method: RouteMethod,
+    /// The route is a motorway: its line is the middle between two carriageways, and its models
+    /// are those of both with their crash barriers. Older versions show it, and lay one road when
+    /// its line is changed there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motorway: Option<crate::road_net::motorway::Motorway>,
 }
 
 /// The centre line of a road, classic or generated.
@@ -1423,6 +1428,20 @@ impl Motion {
 }
 
 impl RoadRoute {
+    /// The roads of the route: itself, or the two carriageways of a motorway, each running the way
+    /// its traffic goes.
+    pub fn lines(&self) -> Vec<RoadLine> {
+        let Some(m) = &self.motorway else { return vec![self.into()] };
+        [m.gap * 0.5, -m.gap * 0.5].map(|by| {
+            let side = |l: &Vec<[f32; 2]>| {
+                let mut l = crate::road_net::motorway::beside(l, by);
+                if by < 0.0 { l.reverse(); }
+                l
+            };
+            RoadLine { line: side(&self.centerline), on_ground: self.on_ground().iter().map(side).collect(), ..self.into() }
+        }).into()
+    }
+
     /// The stretches of its line between its bridges.
     pub fn on_ground(&self) -> Vec<Vec<[f32; 2]>> {
         let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.5;
@@ -1766,7 +1785,7 @@ impl World {
     }
     /// Every road and track of the map, whichever way it was made.
     pub fn road_lines(&self) -> Vec<RoadLine> {
-        let classic = self.routes.iter().map(RoadLine::from);
+        let classic = self.routes.iter().flat_map(RoadRoute::lines);
         let made = self.road_net.whole_roads().into_iter().map(RoadLine::from);
         classic.chain(made).filter(|r| r.line.len() > 1).collect()
     }

@@ -85,7 +85,10 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
             let n = alive(&g.objects);
             if n > 0 { part(Kind::Objects, tf("The objects it placed ({0})", &[&n.to_string()]), true); }
             let streets: Vec<&dz_core::world::RoadRoute> = w.routes.iter().filter(|r| g.routes.contains(&r.id)).collect();
-            if !streets.is_empty() { part(Kind::Streets, tf("Its streets ({0})", &[&streets.len().to_string()]), true); }
+            let made: std::collections::HashSet<u64> = g.net_roads.iter().copied().collect();
+            let made = w.road_net.whole_roads().iter().filter(|r| r.edges.iter().any(|e| made.contains(e))).count();
+            let network = matches!(g.kind, dz_core::library::GeneratorKind::Roads(_));
+            if streets.len() + made > 0 { part(Kind::Streets, tf(if network { "Its roads ({0})" } else { "Its streets ({0})" }, &[&(streets.len() + made).to_string()]), true); }
             if !g.removed.is_empty() { part(Kind::Restore, tf("Put back the objects it removed ({0})", &[&g.removed.len().to_string()]), true); }
             if [g.modifier, g.river_modifier].into_iter().flatten().any(|m| w.modifiers.iter().any(|x| x.id == m)) {
                 part(Kind::Terrain, t("Its change of the terrain"), true);
@@ -205,8 +208,12 @@ fn on_parts(target: &GenTarget, parts: &[u64]) -> bool {
 }
 
 /// Deletes `target`; when anything else hangs on it, a window first asks what to keep.
-pub fn request(app: &mut App, target: Target) {
+pub fn request(app: &mut App, mut target: Target) {
     app.ensure_mod_layers();
+    // A motorway goes with both its carriageways.
+    if let (Target::NetRoad(parts), Some(doc)) = (&mut target, &app.doc) {
+        parts.extend(doc.world.road_net.other_carriageway(parts));
+    }
     let Some(plan) = plan(app, target) else { return };
     // Only what a modifier belongs to is a real question; the effects of a generator or a
     // route are asked about too, as they may be worth keeping.

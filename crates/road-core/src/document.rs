@@ -125,6 +125,13 @@ pub struct RoutingSettings {
     /// Raises (or lowers) decks that stand between their banks, m.
     #[serde(default)]
     pub deck_raise: f64,
+    /// Longest tunnel the routing may run through a hill, m; 0 turns tunnels off. Only for
+    /// roads whose tunnels are generated: the parts of the game have none.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tunnel_max: f64,
+}
+fn is_zero(v: &f64) -> bool {
+    *v == 0.
 }
 fn default_earth_weight() -> f64 {
     0.5
@@ -148,6 +155,7 @@ impl Default for RoutingSettings {
             deck_fixed: false,
             deck_height: 0.,
             deck_raise: 0.,
+            tunnel_max: 0.,
         }
     }
 }
@@ -171,6 +179,7 @@ impl RoutingSettings {
             deck_fixed: false,
             deck_height: 0.,
             deck_raise: 0.,
+            tunnel_max: 0.,
         }
     }
     fn valid(&self) -> bool {

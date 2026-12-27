@@ -169,12 +169,101 @@ impl Grid {
 pub struct Obstacles {
     polygons: Vec<Vec<Point>>,
     lines: Vec<ForbiddenLine>,
-    grid: Option<Grid>,
+    grid: Option<std::sync::Arc<Grid>>,
+    /// The only ground a road may use.
+    within: Option<Strip>,
+}
+/// The ground beside a line, as cells of a coarse grid.
+#[derive(Clone)]
+struct Strip {
+    origin: Point,
+    cols: usize,
+    cells: Vec<bool>,
+}
+impl Strip {
+    const CELL: f64 = 20.;
+    fn new(line: &[Point], half: f64) -> Self {
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for p in line {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k] - half - Self::CELL);
+                hi[k] = hi[k].max(p[k] + half + Self::CELL);
+            }
+        }
+        let size = |k: usize| ((hi[k] - lo[k]) / Self::CELL).ceil().max(1.) as usize;
+        let (cols, rows) = (size(0), size(1));
+        let mut cells = vec![false; cols * rows];
+        for w in line.windows(2) {
+            let range = |k: usize, n: usize| {
+                let at = |v: f64| ((v - lo[k]) / Self::CELL).floor().max(0.) as usize;
+                at(w[0][k].min(w[1][k]) - half)..(at(w[0][k].max(w[1][k]) + half) + 1).min(n)
+            };
+            for j in range(1, rows) {
+                for i in range(0, cols) {
+                    let p = [lo[0] + (i as f64 + 0.5) * Self::CELL, lo[1] + (j as f64 + 0.5) * Self::CELL];
+                    if !cells[j * cols + i] && point_segment(p, w[0], w[1]) <= half {
+                        cells[j * cols + i] = true;
+                    }
+                }
+            }
+        }
+        Self { origin: lo, cols, cells }
+    }
+    fn keep_off(&mut self, lines: &[(Vec<Point>, f64)], areas: &[Vec<Point>]) {
+        let rows = self.cells.len() / self.cols.max(1);
+        let range = |lo: f64, hi: f64, k: usize, n: usize| {
+            let at = |v: f64| ((v - self.origin[k]) / Self::CELL).floor().max(0.) as usize;
+            at(lo)..(at(hi) + 1).min(n)
+        };
+        let mut shut = Vec::new();
+        let middle = |i: usize, j: usize| [self.origin[0] + (i as f64 + 0.5) * Self::CELL, self.origin[1] + (j as f64 + 0.5) * Self::CELL];
+        for (line, half) in lines {
+            for w in line.windows(2) {
+                let (lo, hi) = ([0, 1].map(|k| w[0][k].min(w[1][k]) - half), [0, 1].map(|k| w[0][k].max(w[1][k]) + half));
+                if hi[0] < self.origin[0] || hi[1] < self.origin[1] {
+                    continue;
+                }
+                for j in range(lo[1], hi[1], 1, rows) {
+                    shut.extend(range(lo[0], hi[0], 0, self.cols).filter(|i| point_segment(middle(*i, j), w[0], w[1]) <= *half).map(|i| j * self.cols + i));
+                }
+            }
+        }
+        for area in areas {
+            let (lo, hi) = area.iter().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]));
+            if !(hi[0] >= self.origin[0] && hi[1] >= self.origin[1]) {
+                continue;
+            }
+            for j in range(lo[1], hi[1], 1, rows) {
+                shut.extend(range(lo[0], hi[0], 0, self.cols).filter(|i| inside(middle(*i, j), area)).map(|i| j * self.cols + i));
+            }
+        }
+        shut.into_iter().for_each(|k| self.cells[k] = false);
+    }
+    fn has(&self, p: Point) -> bool {
+        let (x, y) = (((p[0] - self.origin[0]) / Self::CELL).floor(), ((p[1] - self.origin[1]) / Self::CELL).floor());
+        x >= 0. && y >= 0. && (x as usize) < self.cols && self.cells.get(y as usize * self.cols + x as usize) == Some(&true)
+    }
 }
 impl Obstacles {
     /// No obstacles at all.
     pub fn none() -> Self {
-        Self { polygons: vec![], lines: vec![], grid: None }
+        Self { polygons: vec![], lines: vec![], grid: None, within: None }
+    }
+    /// The same obstacles for a road that has to stay within `half` metres of `line`.
+    pub fn beside(&self, line: &[Point], half: f64) -> Self {
+        Self { polygons: self.polygons.clone(), lines: self.lines.clone(), grid: self.grid.clone(), within: Some(Strip::new(line, half)) }
+    }
+    /// The same for a road that has to keep out of `areas` and `half` metres away from each of
+    /// `lines`, without a bridge or tunnel past them either. Only after [`Self::beside`].
+    pub fn keep_off(mut self, lines: &[(Vec<Point>, f64)], areas: &[Vec<Point>]) -> Self {
+        if let Some(s) = &mut self.within {
+            s.keep_off(lines, areas);
+        }
+        self
+    }
+    /// Without obstacles, but on the same ground.
+    fn cleared(&self) -> Self {
+        Self { within: self.within.clone(), ..Self::none() }
     }
     pub fn new(
         polygons: &[Vec<Point>],
@@ -185,7 +274,7 @@ impl Obstacles {
     ) -> Result<Self> {
         let polygons: Vec<_> = polygons.iter().filter(|p| p.len() >= 3).cloned().collect();
         let lines: Vec<_> = lines.iter().filter(|l| l.points.len() >= 2).cloned().collect();
-        let mut obstacles = Self { polygons, lines, grid: None };
+        let mut obstacles = Self { polygons, lines, grid: None, within: None };
         let Some(terrain) = terrain else {
             return Ok(obstacles);
         };
@@ -334,13 +423,16 @@ impl Obstacles {
                 }
             }
         }
-        obstacles.grid = Some(grid);
+        obstacles.grid = Some(grid.into());
         Ok(obstacles)
     }
     /// Whether the segment touches an obstacle or comes closer to one than `clearance`.
     /// On the raster a positive clearance is enlarged by the cell size and the chamfer error
     /// (≤ 8.3 %), so a segment that passes keeps at least `clearance` from the real area.
     pub fn segment_blocked(&self, a: Point, b: Point, clearance: f64) -> bool {
+        if self.within.as_ref().is_some_and(|s| !s.has(a) || !s.has(b)) {
+            return true;
+        }
         if let Some(g) = &self.grid {
             let limit = if clearance > 0. {
                 ((clearance + g.resolution) * 1.0824 + g.resolution * std::f64::consts::SQRT_2) * 10.
@@ -440,6 +532,11 @@ pub fn permitted(
 ) -> bool {
     profile(&[a, b], terrain, settings, obstacles, 0.).is_some()
 }
+/// Whether a road can go through point `p`, `tolerance` metres away from everything it has to
+/// keep off.
+pub fn passable(p: Point, terrain: &Terrain, settings: &RoutingSettings, obstacles: &Obstacles) -> bool {
+    profile(&[p, p], terrain, settings, obstacles, settings.tolerance).is_some()
+}
 #[derive(Clone, Copy)]
 struct Node {
     cost: f64,
@@ -529,6 +626,68 @@ fn bridge_span(
     }
     None
 }
+/// Stands in place of the number of bridge pieces for a stretch that is a tunnel.
+pub const TUNNEL: usize = usize::MAX;
+/// Earth over the road a tunnel needs somewhere: the height of its tube and a few metres.
+const COVER: f64 = 10.;
+/// Costs of a tunnel in metres of road: of each metre, and of its portals.
+const TUNNEL_METRE: f64 = 5.;
+const PORTALS: f64 = 250.;
+/// A straight tunnel from `from` along `heading` to the first place the road can go on: it keeps
+/// the maximum grade between two spots on the surface, lies under the ground all the way, and
+/// deep under it for half of the way at least. None runs under water or forbidden areas.
+#[allow(clippy::too_many_arguments)]
+fn tunnel_span(
+    from: Point,
+    heading: f64,
+    band: Option<(f64, f64)>,
+    terrain: &Terrain,
+    s: &RoutingSettings,
+    forbidden: &Obstacles,
+    clearance: f64,
+    ahead: f64,
+) -> Option<Span> {
+    const PIECE: f64 = 20.;
+    let dir = [heading.cos(), heading.sin()];
+    let ground = terrain.sample(from)?;
+    let start = band.map_or(ground, |(lo, hi)| ground.clamp(lo, hi.max(lo)));
+    let grade = s.max_grade / 100.;
+    // Not where the hill does not rise at once.
+    if terrain.sample(add(from, mul(dir, PIECE)))? < start + grade * PIECE {
+        return None;
+    }
+    for count in 2..=(s.tunnel_max / PIECE).floor() as usize {
+        let length = count as f64 * PIECE;
+        let end = add(from, mul(dir, length));
+        let landing = terrain.sample(end)?;
+        if forbidden.segment_blocked(from, end, clearance) {
+            return None;
+        }
+        if (landing - start).abs() > grade * length {
+            continue;
+        }
+        let steps = (length / 5.).ceil() as usize;
+        let (mut deep, mut most) = (0, 0f64);
+        let under = (1..steps).all(|i| {
+            let f = i as f64 / steps as f64;
+            terrain.sample(add(from, mul(dir, length * f))).is_some_and(|z| {
+                let over = z - (start + (landing - start) * f);
+                deep += usize::from(over > COVER * 0.6);
+                most = most.max(over);
+                over > -0.5
+            })
+        });
+        if !under {
+            return None;
+        }
+        let onward = add(end, mul(dir, ahead));
+        if most < COVER || deep * 2 < steps || profile_band(&[end, onward], terrain, s, forbidden, clearance, Some((landing, landing))).is_none() {
+            continue;
+        }
+        return Some(Span { count: TUNNEL, end, deck: landing, length });
+    }
+    None
+}
 #[derive(Clone, Copy)]
 struct State {
     p: Point,
@@ -543,7 +702,7 @@ struct State {
     origin: usize,
     /// Reachable road heights here (embankments and cuts); `None` at a free start.
     band: Option<(f64, f64)>,
-    /// Bridge pieces of the step from the parent; 0 for road.
+    /// Bridge pieces of the step from the parent; 0 for road, [`TUNNEL`] for a tunnel.
     bridge: usize,
 }
 /// Sample a circular arc (a straight line when `delta` is zero) starting at `p`.
@@ -1130,7 +1289,7 @@ pub struct Planned {
     pub bridges: Vec<crate::document::Bridge>,
 }
 /// Fits models to each stretch of a road between its bridges and lays the bridges between.
-fn fit_bridged(
+pub fn fit_bridged(
     path: &[Point],
     spans: &[(Point, Point, usize)],
     kit: &crate::rails::BridgeKit,
@@ -1288,35 +1447,40 @@ pub fn plan(
     crossings: &crate::rails::Crossings,
     cancel: &AtomicBool,
 ) -> Result<Planned> {
+    plan_with(terrain, waypoints, family, catalog, s, forbidden, crossings, cancel, Effort::Best)
+}
+/// [`plan`] with a choice of [`Effort`].
+#[allow(clippy::too_many_arguments)]
+pub fn plan_with(
+    terrain: &Terrain,
+    waypoints: &[Point],
+    family: &str,
+    catalog: &[crate::roads::CatalogPart],
+    s: &RoutingSettings,
+    forbidden: &Obstacles,
+    crossings: &crate::rails::Crossings,
+    cancel: &AtomicBool,
+    effort: Effort,
+) -> Result<Planned> {
     // Tracks are built from their pieces directly; there is nothing to fit afterwards.
     if crate::rails::is_track_family(family) {
         return plan_track(terrain, waypoints, family, catalog, s, forbidden, crossings, cancel);
     }
     let allowed = |a, b| !cancel.load(AO::Relaxed) && permitted(a, b, terrain, s, forbidden);
-    // A line tighter than the tightest usable curve model cannot be followed; search with
-    // that radius (and a small margin) instead of the bare minimum.
-    let tightest = catalog
-        .iter()
-        .filter(|m| m.family == family && m.category == 4)
-        .filter_map(|m| {
-            let (a, b) = (m.model.ports[0]?.outward, m.model.ports[1]?.outward);
-            let turn = (-a[0] * b[1] + a[1] * b[0]).atan2(-a[0] * b[0] - a[1] * b[1]).abs();
-            (turn > 1e-5).then(|| m.model.length / turn)
-        })
-        .filter(|r| *r >= s.min_radius - 1e-6)
-        .fold(f64::INFINITY, f64::min);
-    let radius = if tightest.is_finite() { tightest.max(s.min_radius) * 1.05 } else { s.min_radius };
+    let radius = curve_radius(family, catalog, s);
     let mut error = None;
     let kit = crossings.bridge().filter(|_| s.bridge_max > 0.);
     // Bridges first; a road that cannot be fitted around them is tried without.
-    for bridges in if kit.is_some() { vec![kit, None] } else { vec![None] } {
-        for margin in [0.9, 1.] {
+    let quick = effort == Effort::Quick;
+    for bridges in if kit.is_some() && !quick { vec![kit, None] } else { vec![kit] } {
+        for &margin in if quick { &[0.93][..] } else { &[0.9, 1.] } {
             let search = RoutingSettings {
                 max_grade: s.max_grade * margin,
                 min_radius: radius,
+                tunnel_max: 0.,
                 ..s.clone()
             };
-            let attempt = find_spans(terrain, waypoints, &search, forbidden, bridges, cancel).and_then(|(path, spans)| match bridges {
+            let attempt = find_spans_with(terrain, waypoints, &search, forbidden, bridges, cancel, effort).and_then(|(path, spans)| match bridges {
                 Some(k) if !spans.is_empty() => fit_bridged(&path, &spans, k, family, catalog, s, allowed),
                 _ => Ok(Planned { parts: crate::roads::fit_path(&path, family, catalog, s, allowed)?, ..Default::default() }),
             });
@@ -1328,6 +1492,78 @@ pub fn plan(
         }
     }
     Err(error.unwrap())
+}
+
+/// The tightest curve a road of `family` is searched with: a line tighter than the tightest usable
+/// curve model cannot be followed, so it is that radius (and a small margin) instead of the bare
+/// minimum. A type whose next curves are much gentler makes such a bend of tighter curves with
+/// straights between them ([`crate::roads::tightest_curve`]), so there the minimum holds.
+fn curve_radius(family: &str, catalog: &[crate::roads::CatalogPart], s: &RoutingSettings) -> f64 {
+    let tightest = catalog
+        .iter()
+        .filter(|m| m.family == family && m.category == 4)
+        .filter_map(|m| {
+            let (a, b) = (m.model.ports[0]?.outward, m.model.ports[1]?.outward);
+            let turn = (-a[0] * b[1] + a[1] * b[0]).atan2(-a[0] * b[0] - a[1] * b[1]).abs();
+            (turn > 1e-5).then(|| m.model.length / turn)
+        })
+        .filter(|r| *r >= s.min_radius * 0.99 && *r <= s.min_radius * 2.)
+        .fold(f64::INFINITY, f64::min);
+    if tightest.is_finite() { tightest.max(s.min_radius) * 1.05 } else { s.min_radius }
+}
+
+/// A road of parts with bridges and tunnels that are no parts: the stretches between them, and
+/// from where to where each of those runs, with [`TUNNEL`] for a tunnel. There is one stretch
+/// more than there are spans.
+#[derive(Debug, Default)]
+pub struct Stretches {
+    pub parts: Vec<Vec<crate::roads::PlacedPart>>,
+    pub spans: Vec<(Point, Point, usize)>,
+}
+
+/// [`plan_with`] for a road whose bridges and tunnels are generated. `kit` says how high and how
+/// long its bridges may be; `None` for a road without any.
+#[allow(clippy::too_many_arguments)]
+pub fn plan_stretches(
+    terrain: &Terrain,
+    waypoints: &[Point],
+    family: &str,
+    catalog: &[crate::roads::CatalogPart],
+    s: &RoutingSettings,
+    forbidden: &Obstacles,
+    kit: Option<&crate::rails::BridgeKit>,
+    cancel: &AtomicBool,
+    effort: Effort,
+) -> Result<Stretches> {
+    let allowed = |a, b| !cancel.load(AO::Relaxed) && permitted(a, b, terrain, s, forbidden);
+    let search = RoutingSettings { max_grade: s.max_grade * 0.93, min_radius: curve_radius(family, catalog, s), ..s.clone() };
+    let (path, spans) = find_spans_with(terrain, waypoints, &search, forbidden, kit, cancel, effort)?;
+    let mut out = Stretches::default();
+    let (mut from, mut start): (usize, Option<crate::geometry::Port>) = (0, None);
+    for &(a, b, count) in &spans {
+        let at = |p: Point| path[from..].iter().position(|q| norm(sub(*q, p)) < 1e-6).map(|i| i + from).context("Most poza trasą");
+        let (ia, ib) = (at(a)?, at(b)?);
+        let mut stretch = path[from..=ia].to_vec();
+        if let Some(p) = start {
+            stretch[0] = p.p;
+        }
+        let parts = crate::roads::fit_path_stretch(start, &stretch, false, family, catalog, s, allowed)?;
+        // It begins right where the parts end, and the road goes on from it straight ahead.
+        let end = crate::roads::endpoint(&parts, catalog)?.p;
+        let along = sub(b, end);
+        let long = norm(along);
+        ensure!(long > 1., "Most poza trasą");
+        out.parts.push(parts);
+        out.spans.push((end, b, count));
+        start = Some(crate::geometry::Port { p: b, outward: mul(along, 1. / long) });
+        from = ib;
+    }
+    let mut stretch = path[from..].to_vec();
+    if let Some(p) = start {
+        stretch[0] = p.p;
+    }
+    out.parts.push(crate::roads::fit_path_stretch(start, &stretch, true, family, catalog, s, allowed)?);
+    Ok(out)
 }
 
 /// Hybrid A* over the terrain. The road is a chain of arcs with a radius never below
@@ -1403,7 +1639,7 @@ pub fn find_spans_with(
     let field = if kit.is_some() {
         // A bridge can cross what the terrain estimate would treat as a wall.
         let open = RoutingSettings { max_fill: s.max_fill + 1e-6, ..s.clone() };
-        let none = Obstacles::none();
+        let none = forbidden.cleared();
         CostField::new(terrain, waypoints, &open, if s.bridge_over_forbidden { &none } else { forbidden }, clearance, cancel, effort)?
     } else {
         CostField::new(terrain, waypoints, s, forbidden, clearance, cancel, effort)?
@@ -1473,7 +1709,7 @@ fn leg(
     let length = norm(sub(waypoints[stage + 1], waypoints[stage]));
     let tries: &[(f64, usize)] = match effort {
         Effort::Best => &[(1., 500_000), (1.5, 1_000_000), (3., 1_500_000)],
-        Effort::Quick => &[(1.5, 60_000), (3., 400_000)],
+        Effort::Quick => &[(1.5, 60_000), (3., 250_000)],
     };
     for &(weight, budget) in tries {
         match leg_search(
@@ -1667,19 +1903,28 @@ fn leg_search(
         for delta in turns {
             expand(delta, step, 0, None);
         }
-        // Where the road cannot simply go on straight, it may bridge the gap.
-        if let Some(kit) = kit
+        // Where the road cannot simply go on straight, it may bridge the gap or go through the hill.
+        let stuck = (kit.is_some() || s.tunnel_max > 0.)
             && n.parent != usize::MAX
             && n.bridge == 0
-            && profile_band(&arc(n.p, n.heading, 0., step), terrain, s, forbidden, clearance, n.band).is_none()
-            && let Some(span) = bridge_span(n.p, n.heading, n.band, kit, terrain, s, forbidden, clearance, step)
-        {
+            && profile_band(&arc(n.p, n.heading, 0., step), terrain, s, forbidden, clearance, n.band).is_none();
+        let bridge = kit.filter(|_| stuck).and_then(|kit| {
+            let span = bridge_span(n.p, n.heading, n.band, kit, terrain, s, forbidden, clearance, step)?;
+            let cost = span.length * s.bridge_weight + 2. * kit.length();
+            Some((span, cost))
+        });
+        let tunnel = Some(()).filter(|_| stuck && s.tunnel_max > 0.).and_then(|_| {
+            let span = tunnel_span(n.p, n.heading, n.band, terrain, s, forbidden, clearance, step)?;
+            let cost = span.length * TUNNEL_METRE + PORTALS;
+            Some((span, cost))
+        });
+        for (span, cost) in bridge.into_iter().chain(tunnel) {
             push(
                 State {
                     p: span.end,
                     heading: n.heading,
                     stage: 0,
-                    g: n.g + span.length * s.bridge_weight + 2. * kit.length(),
+                    g: n.g + cost,
                     parent: index,
                     delta: 0.,
                     length: span.length,
@@ -1731,6 +1976,40 @@ fn leg_search(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Flat land of 1 km with a steep ridge across it from edge to edge.
+    fn ridge(name: &str) -> Terrain {
+        let dir = std::env::temp_dir().join(format!("road-tunnel-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut text = "ncols 101\nnrows 101\nxllcorner 0\nyllcorner 0\ncellsize 10\n".to_owned();
+        for _ in 0..101 {
+            for i in 0..101 {
+                let x = (i as f64 * 10. - 500.).abs();
+                text.push_str(&format!("{} ", 100. + (60. - (x - 60.).max(0.)).clamp(0., 60.)));
+            }
+            text.push('\n');
+        }
+        let source = dir.join("ridge.asc");
+        std::fs::write(&source, text).unwrap();
+        crate::terrain::import(&source, &dir, &AtomicBool::new(false)).unwrap()
+    }
+    #[test]
+    fn a_tunnel_runs_through_a_ridge_only_where_it_may() {
+        let t = ridge("through");
+        let (a, b, cancel) = ([100., 500.], [900., 500.], AtomicBool::new(false));
+        let mut s = RoutingSettings { max_grade: 8., min_radius: 40., tunnel_max: 0., ..Default::default() };
+        assert!(find_spans(&t, &[a, b], &s, &Obstacles::none(), None, &cancel).is_err(), "too steep to go over");
+        s.tunnel_max = 150.;
+        assert!(find_spans(&t, &[a, b], &s, &Obstacles::none(), None, &cancel).is_err(), "too long");
+        s.tunnel_max = 400.;
+        let (_, spans) = find_spans(&t, &[a, b], &s, &Obstacles::none(), None, &cancel).unwrap();
+        let [(p, q, TUNNEL)] = spans[..] else { panic!("one tunnel: {spans:?}") };
+        assert!((200. ..=400.).contains(&norm(sub(q, p))));
+        // Both ends on the ground in front of the ridge.
+        assert!([p, q].iter().all(|p| (t.sample(*p).unwrap() - 100.).abs() < 25.));
+        // Not under a lake.
+        let lake = Obstacles::new(&[vec![[480., 5.], [520., 5.], [520., 995.], [480., 995.]]], &[], &WaterSettings::default(), Some(&t), &cancel).unwrap();
+        assert!(find_spans(&t, &[a, b], &s, &lake, None, &cancel).is_err());
+    }
     #[test]
     fn routes_around_polygon_and_rejects_grade_and_nodata() {
         let dir = std::env::temp_dir().join(format!("road-routing-{}", std::process::id()));

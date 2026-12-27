@@ -3004,7 +3004,7 @@ pub(crate) fn routing_search_fields(ui: &mut egui::Ui, r: &mut dayz_road_tool::d
     let mut field = |ui: &mut egui::Ui, label: String, v: &mut f64, range: std::ops::RangeInclusive<f64>| {
         row(ui, &label, |ui| { changed |= ui.add(crate::theme::ValueField::new(v, range)).changed(); });
     };
-    field(ui, t("Minimum radius"), &mut r.min_radius, 5.0..=300.0);
+    field(ui, t("Minimum radius"), &mut r.min_radius, 5.0..=1000.0);
     field(ui, t("Max. grade %"), &mut r.max_grade, 1.0..=30.0);
     field(ui, t("Slope weight"), &mut r.slope_weight, 0.0..=20.0);
     field(ui, t("Search step m"), &mut r.cell, 5.0..=60.0);
@@ -3057,21 +3057,32 @@ fn route_details(app: &mut App, ui: &mut egui::Ui) {
             });
         });
         let mut method = route.method;
+        let motorway = route.motorway.is_some();
+        if let Some(m) = &mut route.motorway {
+            // Laid anew with Fit again, as the type and settings are.
+            let width = dz_core::road_net::RoadStyle::builtin(&route.family).width;
+            let mut make = dz_core::road_net::motorway::Make::of(m, width);
+            if motorway_fields(ui, &mut make) {
+                let gap = m.gap;
+                *m = make.motorway(m.pair, width);
+                route.grade_width += m.gap - gap;
+            }
+        }
         ui.add_space(2.0);
-        ui.label(RichText::new(t("Edit as")).small().color(theme::pal().text_dim));
-        ui.horizontal_wrapped(|ui| {
+        if !motorway { ui.label(RichText::new(t("Edit as")).small().color(theme::pal().text_dim)); }
+        if !motorway { ui.horizontal_wrapped(|ui| {
             for (m, g, n, tip) in draw_methods() {
                 ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
                 if crate::tool_icons::tile(ui, method == m, g, &t(n), t(tip)).clicked() { method = m; }
             }
-        });
+        }); }
         if method != route.method {
             route.method = method;
             // Live editing shows the fit along the points, which the route then keeps.
             if method == RoadDraw::Live { route.terrain_route = false; }
         }
         if method == RoadDraw::Points { theme::check_row(ui, &mut route.terrain_route, t("Route across terrain")); }
-        if method != RoadDraw::Parts {
+        if method != RoadDraw::Parts && !motorway {
             theme::check_row(ui, &mut app.line.live_keep, t("Keep the pieces already laid")).on_hover_text(t("On: changing a point fits the route again only from that point on; the pieces before it stay as they are. Off: the whole route is fitted again."));
         }
         let route = &mut app.doc.as_mut().unwrap().world.routes[index];
@@ -3182,9 +3193,11 @@ fn route_details(app: &mut App, ui: &mut egui::Ui) {
             return;
         }
         if typed && app.line.typed.as_ref().is_none_or(|t| t.0 != index) { app.line.typed = Some((index, before.clone())); }
-        section(ui, &icons::with(icons::GIT_FORK, &t("Crossroad")), false, |ui| crossroad_fields(app, ui, index));
+        if app.doc.as_ref().is_some_and(|d| d.world.routes[index].motorway.is_none()) {
+            section(ui, &icons::with(icons::GIT_FORK, &t("Crossroad")), false, |ui| crossroad_fields(app, ui, index));
+        }
     }
-    let track = app.doc.as_ref().is_some_and(|d| dayz_road_tool::rails::is_track_family(&d.world.routes[index].family));
+    let track = app.doc.as_ref().is_some_and(|d| dayz_road_tool::rails::is_track_family(&d.world.routes[index].family) || d.world.routes[index].motorway.is_some());
     if !track { section(ui, &icons::with(icons::GIT_MERGE, &t("Join with another road")), true, |ui| join_fields(app, ui)); }
     section(ui, &icons::with(icons::MOUNTAINS, &t("Terrain under the road")), false, |ui| {
         let road_width = {
@@ -3196,7 +3209,7 @@ fn route_details(app: &mut App, ui: &mut egui::Ui) {
         theme::check_row(ui, &mut route.grade, t("Grade the terrain under the road"));
         ui.add_enabled_ui(route.grade, |ui| {
             let w = ui.available_width();
-            if ui.add_enabled(road_width > 0.5, egui::Button::new(icons::with(icons::RULER, &t("Take the width from the road model"))).min_size(vec2(w, 24.0))).clicked() { route.grade_width = road_width; }
+            if ui.add_enabled(road_width > 0.5, egui::Button::new(icons::with(icons::RULER, &t("Take the width from the road model"))).min_size(vec2(w, 24.0))).clicked() { route.grade_width = road_width + route.motorway.as_ref().map_or(0.0, |m| m.gap); }
             ui.add_space(2.0);
             grading_ui(ui, &mut route.grading, &mut route.grade_width, &mut route.grade_falloff, !route.profile.is_empty());
         });
@@ -3382,14 +3395,43 @@ fn parts_panel(app: &mut App, ui: &mut egui::Ui) {
     if ui.add_enabled(laid > 0, finish_btn).clicked() { crate::road_draw::parts_finish(app, app.line.grade); }
 }
 
+/// What the road tool does: a new road, a new motorway, or changing those there are. True when
+/// another one was picked.
+pub(crate) fn road_action_tiles(app: &mut App, ui: &mut egui::Ui) -> bool {
+    use crate::tool_icons::Glyph as G;
+    let now = (app.line.action, app.line.motorway && app.line.action == LineAction::Road);
+    let mut next = now;
+    for (a, motorway, glyph, n, tip) in [
+        (LineAction::Road, false, G::RoadNew, "New road", "New road"),
+        (LineAction::Road, true, G::Motorway, "Motorway", "Two carriageways with a strip of grass and crash barriers between them, along the line you draw."),
+        (LineAction::Edit, false, G::RoadEdit, "Edit routes", "Edit routes"),
+    ] {
+        ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
+        if crate::tool_icons::tile(ui, now == (a, motorway), glyph, &t(n), t(tip)).clicked() { next = (a, motorway); }
+    }
+    if next.0 == LineAction::Road { app.line.motorway = next.1; }
+    app.line.action = next.0;
+    next != now
+}
+
+/// How the two carriageways of a motorway stand.
+pub(crate) fn motorway_fields(ui: &mut egui::Ui, m: &mut dz_core::road_net::motorway::Make) -> bool {
+    use dz_core::road_net::motorway::Make;
+    let before = m.clone();
+    slider(ui, &t("Grass strip m"), &mut m.strip, Make::LEAST..=30.0, false);
+    theme::check_row(ui, &mut m.middle, t("Barriers in the middle"));
+    theme::check_row(ui, &mut m.sides, t("Barriers at the sides"));
+    if m.sides {
+        slider(ui, &t("Barrier at drops m"), &mut m.bank, 0.0..=6.0, false);
+    }
+    *m != before
+}
+
 fn lines_tool_panel(app: &mut App, ui: &mut egui::Ui) {
     section(ui, &icons::with(icons::PATH, &t("Draw")), true, |ui| {
         // Roads are what this tool is for; the two plain line tools wait in a menu.
         ui.horizontal_wrapped(|ui| {
-            for (a, glyph, n) in [(LineAction::Road, crate::tool_icons::Glyph::RoadNew, "New road"), (LineAction::Edit, crate::tool_icons::Glyph::RoadEdit, "Edit routes")] {
-                ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
-                if crate::tool_icons::tile(ui, app.line.action == a, glyph, &t(n), t(n)).clicked() { app.line.action = a; }
-            }
+            road_action_tiles(app, ui);
             let other = matches!(app.line.action, LineAction::Fence | LineAction::Plain);
             let label = match app.line.action {
                 LineAction::Fence => t("Objects along a line"),
@@ -3418,7 +3460,7 @@ fn lines_tool_panel(app: &mut App, ui: &mut egui::Ui) {
             LineAction::Plain => drawing_status(app, ui),
         }
     });
-    if app.line.action == LineAction::Road && app.line.draw != RoadDraw::Parts {
+    if app.line.action == LineAction::Road && app.line.draw != RoadDraw::Parts && !app.line.motorway {
         section(ui, &icons::with(icons::CIRCLE_DASHED, &t("Roundabout")), false, |ui| crate::roundabouts::fields(app, ui));
     }
     if app.line.action == LineAction::Road {
@@ -3480,17 +3522,31 @@ fn draw_methods() -> [(RoadDraw, crate::tool_icons::Glyph, &'static str, &'stati
 /// A new road: its type, how it is laid, and how it is fitted.
 fn road_draw_fields(app: &mut App, ui: &mut egui::Ui) {
     let families = app.road_families.clone();
+    let motorway = app.line.motorway;
+    // Both carriageways are fitted along the points at once.
+    if motorway { app.line.draw = RoadDraw::Points; }
     row(ui, &t("Road type"), |ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.add(egui::Button::new(icons::FOLDER_OPEN).min_size(vec2(26.0, 22.0))).on_hover_text(t("Road types from TV4P...")).clicked() {
                 if let Some(p) = rfd::FileDialog::new().add_filter("Terrain Builder", &["tv4p"]).pick_file() { app.load_road_types(p); }
             }
             let w = ui.available_width();
-            egui::ComboBox::from_id_salt("family").selected_text(app.line.family.clone()).width(w).truncate().show_ui(ui, |ui| {
-                for f in families { ui.selectable_value(&mut app.line.family, f.clone(), f); }
+            let family = if motorway { &mut app.line.motorway_family } else { &mut app.line.family };
+            egui::ComboBox::from_id_salt("family").selected_text(family.clone()).width(w).truncate().show_ui(ui, |ui| {
+                for f in families.into_iter().filter(|f| !motorway || !dayz_road_tool::rails::is_track_family(f)) { ui.selectable_value(family, f.clone(), f); }
             });
         });
     });
+    if motorway {
+        motorway_fields(ui, &mut app.line.motorway_make);
+        ui.add_space(4.0);
+        drawing_status(app, ui);
+        route_across_fields(app, ui);
+        let thumbs = app.thumbs.handle();
+        let name = t(if app.line.route { "Route settings" } else { "Fit settings" });
+        theme::subsection(ui, &name, false, |ui| { routing_fields(ui, &mut app.line.motorway_routing, &thumbs); });
+        return;
+    }
     // Wrapped, so a narrow panel is not held wide by the three buttons.
     ui.horizontal_wrapped(|ui| {
         for (d, g, n, tip) in draw_methods() {

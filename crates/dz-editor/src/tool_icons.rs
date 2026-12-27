@@ -25,6 +25,7 @@ pub enum Glyph {
     ShapePolyline,
     ShapePoint,
     RoadNew,
+    Motorway,
     RoadEdit,
     DrawPoints,
     DrawLive,
@@ -199,6 +200,15 @@ pub fn draw(painter: &egui::Painter, rect: Rect, glyph: Glyph, active: bool) {
             painter.circle_filled(c, 5.0, hot);
             line(vec![c - vec2(2.6, 0.0), c + vec2(2.6, 0.0)], Color32::from_gray(30), 1.4);
             line(vec![c - vec2(0.0, 2.6), c + vec2(0.0, 2.6)], Color32::from_gray(30), 1.4);
+        }
+        Glyph::Motorway => {
+            // Two carriageways, the strip between them.
+            for (x, w) in [(0.02, 0.24), (0.98, -0.24)] {
+                line(vec![at(x, 0.95), at(0.5 - (0.5 - x) * 0.42, 0.05)], fg, 1.6);
+                line(vec![at(x + w * 1.55, 0.95), at(0.5 - (0.5 - x - w * 1.55) * 0.42, 0.05)], fg, 1.6);
+                dashed(vec![at(x + w * 0.78, 0.95), at(0.5 - (0.5 - x - w * 0.78) * 0.42, 0.05)]);
+            }
+            line(vec![at(0.5, 0.95), at(0.5, 0.05)], hot, 1.8);
         }
         Glyph::RoadEdit => {
             let pts: Vec<Pos2> = [(0.05, 0.8), (0.35, 0.35), (0.65, 0.65), (0.95, 0.2)].into_iter().map(|(x, y)| at(x, y)).collect();

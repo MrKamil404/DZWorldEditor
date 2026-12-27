@@ -559,7 +559,7 @@ mod tests {
         let old = vec![[0.0f32, 0.0], [0.0, 100.0], [0.0, 200.0], [40.0, 300.0]];
         let line: Vec<[f64; 2]> = old.iter().map(|p| [p[0] as f64, p[1] as f64]).collect();
         let parts = roads::fit(&line, "asf2", &cat, &s, |_, _| true).unwrap();
-        let mut r = dz_core::world::RoadRoute { name: String::new(), family: "asf2".into(), points: old.clone(), centerline: vec![], objects: vec![], id: 1, decks: vec![], terrain_route: false, settings: s.clone(), grade: false, grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), profile: vec![], modifier: None, parts: parts.clone(), fitted: old.clone(), method: RoadDraw::Live };
+        let mut r = dz_core::world::RoadRoute { motorway: None, name: String::new(), family: "asf2".into(), points: old.clone(), centerline: vec![], objects: vec![], id: 1, decks: vec![], terrain_route: false, settings: s.clone(), grade: false, grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), profile: vec![], modifier: None, parts: parts.clone(), fitted: old.clone(), method: RoadDraw::Live };
         let mut moved = old.clone();
         moved[3] = [-40.0, 300.0];
         let (kept, covered) = route_kept(&r, &old, &moved, &cat).unwrap();

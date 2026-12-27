@@ -522,6 +522,19 @@ pub fn is_cap(part: &PlacedPart, catalog: &[CatalogPart]) -> bool {
     catalog.iter().any(|m| m.path == part.model && m.category == 6)
 }
 
+/// The least radius a curve may have on a road whose bends are no tighter than `wanted`. Where a
+/// type has no curve about as wide as that, only much gentler ones, such a bend is made of the
+/// widest curves below it with straights between them.
+pub(crate) fn tightest_curve(radii: impl Iterator<Item = f64> + Clone, wanted: f64) -> f64 {
+    // Lengths are measured along a few points, so a curve of 100 m may come out a little less.
+    let wanted = wanted * 0.99;
+    if radii.clone().any(|r| r >= wanted && r <= wanted / 0.99 * 2.) {
+        return wanted;
+    }
+    let below = radii.filter(|r| *r < wanted).fold(0., f64::max);
+    if below > 0. { below - 1e-6 } else { wanted }
+}
+
 fn fit_path_inner(
     points: &[Point],
     family: &str,
@@ -559,6 +572,16 @@ fn fit_path_inner(
     ensure!(
         !choices.is_empty(),
         "Brak prostych i zakrętów MLOD dla tej rodziny"
+    );
+    let turn_of = |model: &Model| -> Option<f64> {
+        let (a, b) = (model.ports[0]?, model.ports[1]?);
+        Some((-a.outward[0] * b.outward[1] + a.outward[1] * b.outward[0])
+            .atan2(-a.outward[0] * b.outward[0] - a.outward[1] * b.outward[1])
+            .abs())
+    };
+    let least = tightest_curve(
+        choices.iter().filter_map(|m| turn_of(&m.model).filter(|t| *t > 1e-5).map(|t| m.model.length / t)),
+        s.min_radius,
     );
     // An end that runs onto a bridge is fitted as if it had an end piece, so it ends exactly
     // there, and gets a straight of the same length in its place.
@@ -684,12 +707,8 @@ fn fit_path_inner(
                     continue;
                 }
                 let model = &item.model;
-                let a = model.ports[0].context("Brak początku")?;
-                let b = model.ports[1].context("Brak końca")?;
-                let own = (-a.outward[0] * b.outward[1] + a.outward[1] * b.outward[0])
-                    .atan2(-a.outward[0] * b.outward[0] - a.outward[1] * b.outward[1]);
-                let turn = own.abs();
-                if turn > 1e-5 && model.length / turn < s.min_radius - 1e-6 {
+                let turn = turn_of(model).context("Brak początku lub końca")?;
+                if turn > 1e-5 && model.length / turn < least {
                     continue;
                 }
                 let p = place(item, at, reverse)?;
@@ -804,6 +823,17 @@ fn fit_path_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_bend_wider_than_the_curves_there_are_takes_the_widest_below_it() {
+        let least = |wanted| tightest_curve([25., 50., 75., 99.98, 1000., 2000.].into_iter(), wanted);
+        // One about as wide: nothing tighter, as before.
+        assert!(least(60.) > 50. && least(60.) < 75.);
+        assert!(least(100.) < 99.98 && least(100.) > 75.);
+        // Only much gentler ones.
+        assert!(least(250.) < 99.98 && least(250.) > 75.);
+        assert!(tightest_curve([1000.].into_iter(), 250.) <= 1000.);
+        assert!(tightest_curve(std::iter::empty(), 250.) > 0.);
+    }
     #[test]
     fn nearly_straight_routes_do_not_weave_with_available_curves() {
         let c: Vec<_> = [
