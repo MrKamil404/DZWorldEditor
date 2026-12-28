@@ -178,17 +178,6 @@ impl RoadsGen {
         }
     }
 
-    /// Without anything generated: roads and bridges of game parts, no tunnels, and no motorway,
-    /// whose viaducts and slip roads are always generated.
-    pub fn only_game_parts(&mut self) {
-        self.game_bridges = true;
-        self.motorway.on = false;
-        for c in RoadClass::ALL {
-            let k = self.kind_mut(c);
-            (k.game_parts, k.tunnel) = (true, 0.0);
-        }
-    }
-
     /// The edit that means the road `line`.
     pub fn edit_of(&self, line: &[[f32; 2]]) -> Option<usize> {
         self.edits.iter().enumerate().filter_map(|(k, e)| Some((k, crate::gen::nearest_along(line, e.at)?.0))).filter(|e| e.1 <= NEAR).min_by(|a, b| a.1.total_cmp(&b.1)).map(|e| e.0)

@@ -3309,7 +3309,7 @@ fn crossroad_fields(app: &mut App, ui: &mut egui::Ui, index: usize) {
 }
 
 fn lines_mode(app: &mut App, ui: &mut egui::Ui) {
-    if app.settings.experimental {
+    if crate::road_net_ui::offered(app) {
         crate::road_net_ui::system_switch(app, ui);
         if crate::road_net_ui::active(app) {
             crate::road_net_ui::panel(app, ui);

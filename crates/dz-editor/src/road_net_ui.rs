@@ -348,9 +348,15 @@ pub fn road_at(app: &App, v: &View, mouse: Pos2, hit: [f32; 3]) -> Option<u64> {
     app.net.road_of(edge).map(|r| r.id)
 }
 
+/// Whether generated roads can be drawn and changed: with the experimental features, and on every
+/// map that has some, as the road network of the planner makes them.
+pub fn offered(app: &App) -> bool {
+    app.settings.experimental || app.doc.as_ref().is_some_and(|d| !d.world.road_net.edges.is_empty())
+}
+
 /// The whole generated road under a click of the Select tool.
 pub fn pick(app: &App, v: &View, mouse: Pos2) -> Option<u64> {
-    if !app.settings.experimental {
+    if !offered(app) {
         return None;
     }
     let (o, d) = v.ray(mouse);
@@ -365,7 +371,7 @@ pub fn building(app: &App) -> Option<(f32, String)> {
 
 /// The generated roads tool is in use.
 pub fn active(app: &App) -> bool {
-    app.mode == crate::app::Mode::Lines && app.settings.experimental && app.net.system == RoadSystem::Generated
+    app.mode == crate::app::Mode::Lines && app.net.system == RoadSystem::Generated && offered(app)
 }
 
 fn family(app: &App) -> String {

@@ -9,8 +9,6 @@ pub(super) struct PanelContext {
     families: Vec<String>,
     /// The place is given by a point, so its size is a radius.
     by_point: bool,
-    /// Whether bridges can be generated ones, which are experimental still.
-    generated: bool,
     /// The kits of the user's own models for bridges: file, name, and whether the project has it.
     kits: Vec<(String, String, bool)>,
     /// Metres from the middle to a kerb at the edge of main streets, side streets, and lanes.
@@ -22,7 +20,7 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
     let kerbs = [&g.streets.main_road, &g.streets.side_road, &g.streets.lane_road].map(|f| town::kerb_at_edge(&app.road_catalog, f));
     let target = id.and_then(|id| app.doc.as_ref()?.world.generators.iter().find(|g| g.id == id)).map(|g| &g.target);
     let kits = crate::kits_ui::choices(app).into_iter().filter(|(_, m, _)| m.kind() == "bridge").map(|(file, m, kept)| (file, m.name, kept)).collect();
-    Some(PanelContext { families: app.road_families.clone(), by_point: target.is_none_or(|t| matches!(t, GenTarget::Point(_) | GenTarget::Map)), generated: app.settings.experimental, kits, kerbs })
+    Some(PanelContext { families: app.road_families.clone(), by_point: target.is_none_or(|t| matches!(t, GenTarget::Point(_) | GenTarget::Map)), kits, kerbs })
 }
 
 /// The ground a generator builds on: a circle round its point, or its polygons.
@@ -424,8 +422,7 @@ fn bridges(ui: &mut egui::Ui, b: &mut town::TownBridges, p: &PanelContext, thumb
     for (k, name) in road_names().into_iter().enumerate() {
         let r = &mut b.roads[k];
         ui.push_id(("town_bridge", k), |ui| {
-            let kinds: Vec<TownBridgeKind> = TownBridgeKind::ALL.into_iter().filter(|x| *x != TownBridgeKind::Generated || p.generated || r.kind == *x).collect();
-            row(ui, &name, |ui| { choice(ui, "kind", &mut r.kind, &kinds, TownBridgeKind::name); });
+            row(ui, &name, |ui| { choice(ui, "kind", &mut r.kind, &TownBridgeKind::ALL, TownBridgeKind::name); });
             match r.kind {
                 TownBridgeKind::None => {}
                 TownBridgeKind::Game => { crate::panels::bridge_model_slot(ui, &mut r.model, thumbs); }
@@ -436,11 +433,7 @@ fn bridges(ui: &mut egui::Ui, b: &mut town::TownBridges, p: &PanelContext, thumb
     if b.roads.iter().any(|r| r.kind == TownBridgeKind::Generated) {
         ui.scope(|ui| number(ui, t("Walkways m"), &mut b.walk, 0.0..=5.0)).response.on_hover_text(t("How wide the walkways on both sides of generated bridges are; 0 for none."));
     }
-    if p.generated {
-        ui.weak(t("A bridge of the game comes in pieces of one length and is part of the street. A generated bridge is a short generated road between two streets: it is as long as it has to be, and can be changed like any other generated road."));
-    } else {
-        ui.weak(t("Bridges can also be generated ones, as long as they have to be. Turn on the experimental features in the settings to choose them."));
-    }
+    ui.weak(t("A bridge of the game comes in pieces of one length and is part of the street. A generated bridge is a short generated road between two streets: it is as long as it has to be, and can be changed like any other generated road."));
 }
 
 /// Kits of the user's own models to choose from: file, name, and whether the project has it.

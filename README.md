@@ -164,8 +164,8 @@ The interval, the number of copies and the folder are in `Edit > Settings > Back
 
 ## Experimental features
 
-The mission editor, generated roads (with motorways) and model kits are turned on with `Edit > Settings > General > Show experimental features`.
-They work, but may still change.
+The mission editor, drawing generated roads by hand and model kits are turned on with `Edit > Settings > General > Show experimental features`.
+They work, but may still change. The planner and the road network, with their generated roads and motorways, need no setting.
 
 ## Building from source
 

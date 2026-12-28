@@ -35,8 +35,7 @@ the roads that are there already.
   kind has its own road type, steepest climb, tightest curve, earthworks, and longest bridge and
   tunnel.
 * **Made as** says for each kind whether it is a generated road or made of the parts of the game.
-  Generated roads need the experimental features; without them all roads are made of game parts.
-  With them, roads of game parts cross valleys on generated bridges and go through hills in
+  Roads of game parts cross valleys on generated bridges and go through hills in
   generated tunnels too, unless you tick **Bridges of the game on roads of game parts**.
 * **Longest way round** says when two places get a road of their own although they are joined
   already. **Shared roads** makes roads run together and branch, or go straight. **Roads out of the
@@ -58,8 +57,6 @@ between them and crash barriers in the middle and on high banks.
   four slip roads. Elsewhere roads only go over the motorway.
 * **Made as** parts of the game lays the carriageways of game parts. What the game has no parts for,
   the viaducts and slip roads, is generated.
-
-Motorways need the experimental features.
 
 To draw a motorway yourself, choose **Motorway** in the Roads panel. It is there for classic and for
 generated roads. Click its points as for any road; both carriageways are laid at once, and are
@@ -87,7 +84,8 @@ across a motorway, and motorways drawn across roads that are there, get no viadu
 
 With **Edit > Settings > General > Show experimental features** on, the top of the Roads panel has
 two choices: **Classic roads** (everything above) and **Generated roads**. Both can be used on the
-same map.
+same map. The choice is also there without that setting on a map that has generated roads, such as
+those of a road network or the planner, so that you can change them.
 
 Generated roads are not made of the game's fixed parts. The editor makes its own road models, so a
 road follows any curve and roads meet at any angle.

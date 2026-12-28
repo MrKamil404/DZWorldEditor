@@ -25449,11 +25449,6 @@
   "pl": "Most z gry składa się z części o jednej długości i należy do ulicy. Most generowany to krótka droga generowana między dwiema ulicami: ma dokładnie potrzebną długość i można go zmieniać jak każdą inną drogę generowaną.",
   "ru": "Мост из игры собирается из частей одной длины и относится к улице. Сгенерированный мост — это короткая сгенерированная дорога между двумя улицами: он ровно такой длины, как нужно, и его можно менять, как любую другую сгенерированную дорогу."
  },
- "Bridges can also be generated ones, as long as they have to be. Turn on the experimental features in the settings to choose them.": {
-  "de": "Brücken können auch generiert werden, genau so lang wie nötig. Schalte in den Einstellungen die experimentellen Funktionen ein, um sie zu wählen.",
-  "pl": "Mosty mogą być też generowane, dokładnie takiej długości, jaka jest potrzebna. Aby je wybrać, włącz w ustawieniach funkcje eksperymentalne.",
-  "ru": "Мосты могут быть и сгенерированными, ровно нужной длины. Чтобы их выбрать, включите в настройках экспериментальные функции."
- },
  "The kit chosen for the bridges could not be loaded": {
   "de": "Der für die Brücken gewählte Bausatz konnte nicht geladen werden",
   "pl": "Nie udało się wczytać zestawu wybranego dla mostów",
@@ -25524,7 +25519,6 @@
   "Parts of the game": {"pl": "Części z gry", "de": "Teile des Spiels", "ru": "Части из игры"},
   "Places": {"pl": "Miejscowości", "de": "Orte", "ru": "Населённые пункты"},
   "Road network": {"pl": "Sieć dróg", "de": "Straßennetz", "ru": "Сеть дорог"},
-  "Roads are laid of the parts of the game. Generated roads, bridges and tunnels need the experimental features, switched on in the settings.": {"pl": "Drogi są układane z części gry. Drogi, mosty i tunele generowane wymagają funkcji eksperymentalnych, włączanych w ustawieniach.", "de": "Straßen werden aus Teilen des Spiels gelegt. Generierte Straßen, Brücken und Tunnel brauchen die experimentellen Funktionen, die in den Einstellungen eingeschaltet werden.", "ru": "Дороги укладываются из частей игры. Генерируемым дорогам, мостам и туннелям нужны экспериментальные функции, которые включаются в настройках."},
   "Roads of game parts need the game's road models from the work drive": {"pl": "Drogi z części gry potrzebują modeli dróg z dysku roboczego", "de": "Straßen aus Spielteilen brauchen die Straßenmodelle des Spiels vom Arbeitslaufwerk", "ru": "Дорогам из частей игры нужны модели дорог с рабочего диска"},
   "Roads of the kind {0} are switched off in the settings of the network.": {"pl": "Drogi rodzaju {0} są wyłączone w ustawieniach sieci.", "de": "Straßen der Art {0} sind in den Einstellungen des Netzes ausgeschaltet.", "ru": "Дороги вида {0} выключены в настройках сети."},
   "Roads out of the map": {"pl": "Wyjazdy z mapy", "de": "Straßen aus der Karte hinaus", "ru": "Выезды с карты"},

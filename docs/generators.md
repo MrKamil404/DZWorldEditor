@@ -266,8 +266,7 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
     small rivers with it. With **No bridges** such streets end at the water.
   * **Generated bridge** is a short [generated road](roads.md) between two streets, exactly as long
     as it has to be. Choose what it is built of, or a kit of your own models, and how wide its
-    walkways are. It can be changed like any other generated road. Generated roads are experimental:
-    turn on **Edit > Settings > General > Show experimental features** to choose it.
+    walkways are. It can be changed like any other generated road.
   * **Most bridges**, **Longest bridge m** and **Apart at least m** say how many there are. Where the
     water is wider than the longest bridge, the place ends at it, as it does with **Bridges over
     rivers** off.

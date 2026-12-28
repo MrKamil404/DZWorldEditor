@@ -45,8 +45,6 @@ struct Laid {
 #[derive(Default)]
 pub(super) struct PanelContext {
     placed: bool,
-    /// Whether roads can be generated ones, which are experimental still.
-    generated: bool,
     families: Vec<String>,
     /// The kits of the user's own models for bridges and for tunnels.
     bridges: Kits,
@@ -78,7 +76,6 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
     let kits = |of: &str| all.iter().filter(|k| k.1.kind() == of).map(|(file, m, kept)| (file.clone(), m.name.clone(), *kept)).collect();
     Some(PanelContext {
         placed: id.is_some(),
-        generated: app.settings.experimental,
         families: app.road_families.iter().filter(|f| !dz_core::road_net::rail::is_rail(f)).cloned().collect(),
         bridges: kits("bridge"),
         tunnels: kits("tunnel"),
@@ -194,7 +191,6 @@ pub(super) fn run(app: &mut App, id: u64) {
         app.warn(t("The kit chosen for the bridges could not be loaded"));
         return;
     }
-    if !app.settings.experimental { g.only_game_parts(); }
     if RoadClass::ALL.iter().any(|c| g.kind(*c).on && g.kind(*c).game_parts) && app.road_catalog.is_empty() {
         app.warn(t("Roads of game parts need the game's road models from the work drive"));
         return;
@@ -259,14 +255,11 @@ fn many(class: RoadClass) -> String {
 pub(super) fn panel(ui: &mut egui::Ui, g: &mut RoadsGen, cx: &KindContext) {
     let Some(p) = &cx.roads else { return };
     ui.weak(t("Joins the places of the map with roads: main roads between towns, local roads to villages and tracks to hamlets."));
-    if !p.generated { ui.weak(t("Roads are laid of the parts of the game. Generated roads, bridges and tunnels need the experimental features, switched on in the settings.")); }
     if p.placed {
         let mut show = p.show;
         if crate::theme::check(ui, &mut show, t("Show the roads on the map")).on_hover_text(t("Draws the network over the map as it would be laid out, before anything is made.")).changed() { p.acts.borrow_mut().push(Act::Show(show)); }
     }
     for (n, class) in RoadClass::ALL.into_iter().enumerate() {
-        // Its viaducts and slip roads are always generated.
-        if class == RoadClass::Motorway && !p.generated { continue; }
         let title = if p.lengths[n] > 0.0 { format!("{} ({} km)", many(class), format_args!("{:.1}", p.lengths[n])) } else { many(class) };
         group(ui, ["roads_motorway", "roads_main", "roads_local", "roads_field"][n], title, class != RoadClass::Motorway || g.motorway.on, |ui| ui.push_id(n, |ui| kind_rows(ui, g, class, p)).inner);
     }
@@ -275,43 +268,41 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut RoadsGen, cx: &KindContext) {
         ui.scope(|ui| share(ui, t("Shared roads"), &mut g.together)).response.on_hover_text(t("How far roads go out of their way to run along one another. Little makes many straight roads, much makes few that branch."));
         ui.scope(|ui| count_row(ui, t("Roads out of the map"), &mut g.exits, 0..=12)).response.on_hover_text(t("How many main roads run on to the edge of the map."));
     });
-    if p.generated {
-        let kinds = |c: &dyn Fn(&road_plan::RoadKind) -> bool| RoadClass::ALL.into_iter().any(|k| g.kind(k).on && c(g.kind(k)));
-        let (bridges, tunnels, classic) = (kinds(&|k| k.bridge > 0.0 && !(k.game_parts && g.game_bridges)), kinds(&|k| k.tunnel > 0.0), kinds(&|k| k.game_parts && k.bridge > 0.0));
-        if bridges || tunnels || classic {
-            group(ui, "roads_built", t("Bridges and tunnels"), true, |ui| {
-                if classic {
-                    crate::theme::check(ui, &mut g.game_bridges, t("Bridges of the game on roads of game parts")).on_hover_text(t("Off: those roads cross on generated bridges too, which are as long as they have to be. A bridge of the game comes in pieces of one length."));
-                }
-                if bridges {
-                    ui.weak(t("Bridges"));
-                    let builtin: Vec<(&str, &str)> = bridge::KINDS.iter().map(|k| (k.id, k.name)).collect();
-                    let mut kind = g.bridge.kind.clone();
-                    ui.push_id("bridge", |ui| kind_of(ui, &mut kind, &builtin, &p.bridges));
-                    if kind != g.bridge.kind { g.bridge = bridge::Bridge { walk: g.bridge.walk, ..bridge::Bridge::new(&kind) }; }
-                    ui.push_id("walk_b", |ui| number(ui, t("Walkways m"), &mut g.bridge.walk, 0.0..=8.0));
-                }
-                if tunnels {
-                    ui.weak(t("Tunnels"));
-                    let builtin: Vec<(&str, &str)> = tunnel::KINDS.iter().map(|k| (k.id, k.name)).collect();
-                    let mut kind = g.tunnel.kind.clone();
-                    ui.push_id("tunnel", |ui| kind_of(ui, &mut kind, &builtin, &p.tunnels));
-                    if kind != g.tunnel.kind {
-                        match kit::name_in(&kind).and_then(|f| p.manifests.iter().find(|m| m.0 == f)) {
-                            Some((f, m)) => g.tunnel.take_kit(f, m),
-                            None => (g.tunnel.kind, g.tunnel.shape) = (kind, Vec::new()),
-                        }
+    let kinds = |c: &dyn Fn(&road_plan::RoadKind) -> bool| RoadClass::ALL.into_iter().any(|k| g.kind(k).on && c(g.kind(k)));
+    let (bridges, tunnels, classic) = (kinds(&|k| k.bridge > 0.0 && !(k.game_parts && g.game_bridges)), kinds(&|k| k.tunnel > 0.0), kinds(&|k| k.game_parts && k.bridge > 0.0));
+    if bridges || tunnels || classic {
+        group(ui, "roads_built", t("Bridges and tunnels"), true, |ui| {
+            if classic {
+                crate::theme::check(ui, &mut g.game_bridges, t("Bridges of the game on roads of game parts")).on_hover_text(t("Off: those roads cross on generated bridges too, which are as long as they have to be. A bridge of the game comes in pieces of one length."));
+            }
+            if bridges {
+                ui.weak(t("Bridges"));
+                let builtin: Vec<(&str, &str)> = bridge::KINDS.iter().map(|k| (k.id, k.name)).collect();
+                let mut kind = g.bridge.kind.clone();
+                ui.push_id("bridge", |ui| kind_of(ui, &mut kind, &builtin, &p.bridges));
+                if kind != g.bridge.kind { g.bridge = bridge::Bridge { walk: g.bridge.walk, ..bridge::Bridge::new(&kind) }; }
+                ui.push_id("walk_b", |ui| number(ui, t("Walkways m"), &mut g.bridge.walk, 0.0..=8.0));
+            }
+            if tunnels {
+                ui.weak(t("Tunnels"));
+                let builtin: Vec<(&str, &str)> = tunnel::KINDS.iter().map(|k| (k.id, k.name)).collect();
+                let mut kind = g.tunnel.kind.clone();
+                ui.push_id("tunnel", |ui| kind_of(ui, &mut kind, &builtin, &p.tunnels));
+                if kind != g.tunnel.kind {
+                    match kit::name_in(&kind).and_then(|f| p.manifests.iter().find(|m| m.0 == f)) {
+                        Some((f, m)) => g.tunnel.take_kit(f, m),
+                        None => (g.tunnel.kind, g.tunnel.shape) = (kind, Vec::new()),
                     }
-                    let portal = tunnel::PORTALS.iter().find(|x| x.0 == g.tunnel.portal).unwrap_or(&tunnel::PORTALS[0]);
-                    row(ui, &t("Entrance"), |ui| {
-                        egui::ComboBox::from_id_salt("portal").selected_text(t(portal.1)).width(ui.available_width()).truncate().show_ui(ui, |ui| {
-                            for (id, name) in tunnel::PORTALS { ui.selectable_value(&mut g.tunnel.portal, id.to_string(), t(name)); }
-                        });
-                    });
-                    number(ui, t("Lamps every"), &mut g.tunnel.lamps, 0.0..=100.0);
                 }
-            });
-        }
+                let portal = tunnel::PORTALS.iter().find(|x| x.0 == g.tunnel.portal).unwrap_or(&tunnel::PORTALS[0]);
+                row(ui, &t("Entrance"), |ui| {
+                    egui::ComboBox::from_id_salt("portal").selected_text(t(portal.1)).width(ui.available_width()).truncate().show_ui(ui, |ui| {
+                        for (id, name) in tunnel::PORTALS { ui.selectable_value(&mut g.tunnel.portal, id.to_string(), t(name)); }
+                    });
+                });
+                number(ui, t("Lamps every"), &mut g.tunnel.lamps, 0.0..=100.0);
+            }
+        });
     }
     if p.placed { list(ui, p); }
 }
@@ -323,20 +314,18 @@ fn kind_rows(ui: &mut egui::Ui, g: &mut RoadsGen, class: RoadClass, p: &PanelCon
     let lay = crate::theme::check(ui, &mut k.on, if fast { t("Lay a motorway") } else { t("Lay these roads") });
     if fast { lay.on_hover_text(t("It crosses the map past the biggest towns. Other roads go over it on viaducts, and interchanges with slip roads join them to it.")); }
     if !k.on { return; }
-    if p.generated {
-        row(ui, &t("Made as"), |ui| {
-            let name = |game: bool| if game { t("Parts of the game") } else { t("Generated road") };
-            egui::ComboBox::from_id_salt("made").selected_text(name(k.game_parts)).show_ui(ui, |ui| {
-                for game in [false, true] { ui.selectable_value(&mut k.game_parts, game, name(game)); }
-            });
+    row(ui, &t("Made as"), |ui| {
+        let name = |game: bool| if game { t("Parts of the game") } else { t("Generated road") };
+        egui::ComboBox::from_id_salt("made").selected_text(name(k.game_parts)).show_ui(ui, |ui| {
+            for game in [false, true] { ui.selectable_value(&mut k.game_parts, game, name(game)); }
         });
-    }
+    });
     if !fast { road_type(ui, t("Road type"), &mut k.family, &p.families); }
     number(ui, t("Steepest %"), &mut k.max_grade, 2.0..=25.0);
     number(ui, t("Tightest curve m"), &mut k.min_radius, 8.0..=500.0);
     ui.scope(|ui| number(ui, t("Earthworks m"), &mut k.earthworks, 0.0..=15.0)).response.on_hover_text(t("How deep the road may be cut into the land and how high it may be built up."));
     ui.scope(|ui| number(ui, t("Longest bridge m"), &mut k.bridge, 0.0..=600.0)).response.on_hover_text(if k.game_parts && game_bridges { t("0 for no bridges. Bridges of the game may be shorter than this.") } else { t("0 for no bridges.") });
-    if p.generated { ui.scope(|ui| number(ui, t("Longest tunnel m"), &mut k.tunnel, 0.0..=1500.0)).response.on_hover_text(t("0 for no tunnels. A road goes through a hill only where the way over or round it is much longer. Roads of game parts can have them too.")); }
+    ui.scope(|ui| number(ui, t("Longest tunnel m"), &mut k.tunnel, 0.0..=1500.0)).response.on_hover_text(t("0 for no tunnels. A road goes through a hill only where the way over or round it is much longer. Roads of game parts can have them too."));
     if fast {
         crate::panels::motorway_fields(ui, &mut g.carriageways);
         row(ui, &t("Interchanges at"), |ui| {
