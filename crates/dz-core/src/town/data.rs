@@ -25,22 +25,30 @@ const MODELS: &[(&str, &[&str])] = &[
     (MISC, &["garbage_bin", "garbage_container", "garbage_container_glass", "garbage_container_paper", "garbage_container_plastic", "garbage_pile1", "garbage_pile3", "garbage_pile5", "garbage_pile6", "garbage_ground_6m", "garbage_groundsq_3m", "lamp_city1", "lamp_city2", "lamp_city3", "misc_advertcolumn", "misc_bench1", "misc_bench2", "misc_bench3", "misc_bench4", "misc_carousel_small", "misc_chair_plastic", "misc_chickencoop", "misc_doghouse", "misc_fountain", "misc_greenhouse", "misc_haystack", "misc_hutch", "misc_noticeboard1", "misc_noticeboard2", "misc_polytunnel", "misc_postbox1", "misc_sandbox", "misc_seesaw", "misc_sunshade", "misc_table", "misc_toilet_dry", "misc_tree_pavement1", "misc_tree_pavement2", "misc_well", "misc_well_pump_blue", "misc_well_pump_yellow", "misc_woodblock", "misc_woodpile1", "misc_woodreserve", "misc_woodtable_outdoor", "misc_boogieman", "misc_boxwooden", "misc_football_line", "misc_football_line_hcircle", "misc_football_gate", "misc_tree_protector", "misc_stadiumbenches"]),
     (L_MISC, &["misc_woodencrate", "garbage_bin2", "garbage_container2_closed", "garbage_container2_open", "misc_bench6", "misc_bench7", "misc_gasmetercabinet", "misc_table_large", "lamp_decorative"]),
     (SHEDS, &["shed_m1", "shed_m2", "shed_m3", "shed_m4", "shed_w1", "shed_w2", "shed_w3", "shed_w4", "shed_w5", "shed_w6"]),
-    (r"dz\structures\industrial\containers", &["container_1a", "container_1b", "container_1c", "container_1d", "container_1bo"]),
-    (r"dz\structures\industrial\houses", &["repair_center", "guardhouse", "workshop1"]),
+    (r"dz\structures\industrial\containers", &["container_1a", "container_1b", "container_1c", "container_1d", "container_1bo", "container_2a", "container_2b", "container_2c", "container_2d", "container_2e"]),
+    (r"dz\structures\industrial\houses", &["factory_lathes", "factory_small", "repair_center", "guardhouse", "water_station", "workshop1", "workshop2", "workshop3", "workshop4", "workshop5", "workshop_box"]),
+    (r"dz\structures\industrial\cementworks", &["cementworks_hall1", "cementworks_hall2_brick", "cementworks_hall2_grey"]),
+    (r"dz\structures\industrial\sheds", &["shed_closed", "shed_open_sawmill"]),
+    (r"dz\structures_bliss\industrial\sheds", &["shed_closed2", "shed_open_big_complete", "shed_open_small_complete"]),
+    (r"dz\structures\industrial\sawmills", &["sawmill_building", "sawmill_illuminanttower"]),
+    (r"dz\structures\industrial\smokestacks", &["smokestack_big", "smokestack_brick", "smokestack_medium", "smokestack_metal"]),
+    (r"dz\structures\industrial\construction", &["construction_crane"]),
+    (r"dz\structures\industrial\pipes", &["pipe_big_18m", "pipe_big_9m", "pipe_med_9m", "pipe_small_20m"]),
+    (r"dz\structures_bliss\industrial\pipes", &["pipe_small2_8m", "pipe_small2_24m"]),
     (r"dz\structures\military\houses", &["mil_guardhouse1"]),
     (r"dz\structures\residential\medical", &["medical_tent_big", "medical_tent_shower"]),
     (r"dz\structures\roads\sidewalks", &["sidewalk3_border", "sidewalk3_wideb_4m", "sidewalk3_wide_12m", "sidewalk3_narrow_12m"]),
-    (r"dz\structures\roads\decals", &["decal_crosswalk", "decal_damage_long1", "decal_manhole"]),
+    (r"dz\structures\roads\decals", &["decal_crosswalk", "decal_damage_long1", "decal_manhole", "decal_concrete_panels", "decal_concrete_panel"]),
     (r"dz\structures_bliss\roads\decals", &["decal_damage_long6"]),
     (r"dz\structures\roads\panels", &["path_panels_damaged"]),
     (r"dz\structures\ruins", &["rubble_glass", "rubble_bricks1"]),
-    (r"dz\structures\industrial\garages", &["garage_small", "garage_row_small", "garage_row_big"]),
-    (r"dz\structures\industrial\tanks", &["tank_small_gas", "tank_small_rusty", "tank_medium", "tank_medium_stairs"]),
-    (r"dz\structures\industrial\misc", &["misc_haybale", "misc_pallets1", "misc_timbers1", "misc_through_static", "misc_pallet", "misc_pallets3", "misc_gcontainer_big", "misc_boardspack1", "misc_concretepanels", "misc_pipes", "misc_tirepile"]),
+    (r"dz\structures\industrial\garages", &["garage_small", "garage_row_small", "garage_row_big", "garage_big", "garage_office"]),
+    (r"dz\structures\industrial\tanks", &["tank_small_gas", "tank_small_rusty", "tank_small_white", "tank_medium", "tank_medium_stairs", "tank_big"]),
+    (r"dz\structures\industrial\misc", &["lamp_ind", "lamp_rail", "misc_haybale", "misc_pallets1", "misc_pallets2", "misc_timbers1", "misc_timbers2", "misc_timbers3", "misc_timbers4", "misc_timbers_log1", "misc_timbers_log2", "misc_timbers_log3", "misc_through_static", "misc_pallet", "misc_pallets3", "misc_gcontainer_big", "misc_boardspack1", "misc_boardspack2", "misc_boardspack3", "misc_concretepanels", "misc_concretepipe", "misc_coil", "misc_pipes", "misc_pipes_2", "misc_tirepile", "misc_weldingtrolley_01"]),
     (r"dz\structures_bliss\industrial\misc", &["misc_tire", "misc_tirepile_large"]),
     (r"dz\structures\military\improvised", &["roadblock_bags_long", "roadblock_bags_curve", "roadblock_bags_endl", "roadblock_bags_endr", "roadblock_cncblock", "roadblock_cncblocks_long", "roadblock_table", "roadblock_pillbox"]),
     (r"dz\structures\military\misc", &["misc_concreteblock1", "misc_flagpole", "misc_barbedwire"]),
-    (POWER, &["power_pole_wood1", "power_pole_wood1_lamp", "power_pole_conc4", "power_pole_conc4_lamp", "power_transformer_small"]),
+    (POWER, &["power_pole_wood1", "power_pole_wood1_lamp", "power_pole_conc4", "power_pole_conc4_lamp", "power_station", "power_transformer_build", "power_transformer_small"]),
     (L_POWER, &["power_pole_wood4", "power_pole_wood4_end", "power_pole_wood4_a_j", "power_pole_wood4_lamp", "power_pole_wood5", "power_pole_wood5_end", "power_pole_wood5_j", "power_pole_wood5_rus", "power_pole_wood5_end_rus", "power_pole_wood5_j_rus", "power_pole_wood6_h", "power_pole_wood6_end", "power_pole_wood6_j"]),
     (r"dz\structures\residential\bus", &["busstop_village", "busstop_village_sign", "busstop_city", "busstop_city_sign"]),
     (r"dz\structures_bliss\residential\bus", &["busstop_village2", "busstop_village2_sign"]),
@@ -55,11 +63,11 @@ const MODELS: &[(&str, &[&str])] = &[
     (r"dz\structures_bliss\industrial\farms", &["farm_manurepile", "farm_hopper2"]),
     (FLATS, &["tenement_big", "tenement_big_entry", "tenement_small", "tenement_small_entry"]),
     (r"dz\structures\signs\misc", &["sign_pub_village", "sign_roadblock_stop"]),
-    (WALLS, &["wall_garbcont", "wall_cgry_5", "wall_gate_cgry", "wall_gate_feng", "wall_gate_feng_big", "wall_railing_1", "wall_railing_2", "wall_railing_2_slope", "wall_railing_endl", "wall_railing_endr", "wall_cncsmall_8", "wall_tincom_3", "wall_cbrk_5", "wall_indcnc_4", "wall_fen1_5"]),
-    (L_WALLS, &["wall_indvar3_5"]),
+    (WALLS, &["wall_garbcont", "wall_cgry_5", "wall_gate_cgry", "wall_gate_feng", "wall_gate_feng_big", "wall_gate_ind2a_l", "wall_gate_ind2a_r", "wall_gate_ind2b_l", "wall_gate_ind2b_r", "wall_railing_1", "wall_railing_2", "wall_railing_2_slope", "wall_railing_endl", "wall_railing_endr", "wall_cncsmall_8", "wall_tincom_3", "wall_tin_4", "wall_cbrk_5", "wall_indcnc_4", "wall_indvar1_5", "wall_indfnc_9", "wall_fen1_5"]),
+    (L_WALLS, &["wall_indvar3_5", "wall_indcnc4_4", "wall_indfnc2_9", "wall_gate_indcnc4"]),
     (r"dz\structures\specific\fuelstation", &["fuelstation_build", "fuelstation_shed", "fuelstation_feed", "fuelstation_sign"]),
     (r"dz\structures_bliss\specific\fuelstation", &["fuelstation_build_enoch", "fuelstation_shed_enoch", "fuelstation_feed_enoch", "fuelstation_sign_enoch"]),
-    (r"dz\structures\wrecks\vehicles", &["wreck_sed01_aban1_white", "wreck_sed01_aban1_wine", "wreck_sed01_aban2_black", "wreck_sed02_aban1_red", "wreck_sed02_aban2_grey", "wreck_hb01_aban1_blue", "wreck_hb01_aban2_green", "wreck_hb02_aban1_red", "wreck_hb02_aban2_blue", "wreck_uaz", "wreck_trailer_flat", "wreck_sed02_aban1_yellow", "wreck_hb01_aban2_white", "wreck_hb02_aban1_black", "wreck_volha_blue", "wreck_lada_red", "wreck_s1023_beige", "wreck_s1023_medic", "wreck_volha_police", "wreck_sed01_aban1_police", "wreck_sed01_aban2_police", "wreck_hb01_aban1_police", "wreck_truck01_aban1_firetruck", "wreck_truck01_aban2_firetruck", "wreck_truck01_aban1_blue", "wreck_truck01_aban2_orange", "wreck_truck01_aban1_green", "wreck_decal_small1", "wreck_decal_small2"]),
+    (r"dz\structures\wrecks\vehicles", &["wreck_sed01_aban1_white", "wreck_sed01_aban1_wine", "wreck_sed01_aban2_black", "wreck_sed02_aban1_red", "wreck_sed02_aban2_grey", "wreck_hb01_aban1_blue", "wreck_hb01_aban2_green", "wreck_hb02_aban1_red", "wreck_hb02_aban2_blue", "wreck_uaz", "wreck_trailer_flat", "wreck_trailer_cistern", "wreck_sed02_aban1_yellow", "wreck_hb01_aban2_white", "wreck_hb02_aban1_black", "wreck_volha_blue", "wreck_lada_red", "wreck_s1023_beige", "wreck_s1023_medic", "wreck_volha_police", "wreck_sed01_aban1_police", "wreck_sed01_aban2_police", "wreck_hb01_aban1_police", "wreck_truck01_aban1_firetruck", "wreck_truck01_aban2_firetruck", "wreck_truck01_aban1_blue", "wreck_truck01_aban2_orange", "wreck_truck01_aban1_green", "wreck_decal_small1", "wreck_decal_small2", "wreck_decal_big", "wreck_v3s", "wreck_bulldozer", "wreck_digger"]),
     (r"dz\structures_bliss\wrecks\vehicles", &["wreck_tractor"]),
     (r"dz\structures\wrecks\vehicles", &["wreck_ikarus", "wreck_hmmwv", "wreck_ural", "wreck_bmp1"]),
     (r"dz\structures\specific\deadbodies", &["dead_massgrave_8m", "dead_massgrave_15m", "dead_pile2"]),
@@ -109,7 +117,7 @@ const FRONTS: &[(&str, [u8; 4])] = &[
     ("barn_brick1", [0, 50, 0, 28]), ("barn_brick2", [0, 50, 0, 0]), ("barn_wood1", [0, 0, 0, 40]), ("barn_wood2", [0, 25, 0, 25]), ("farm_cowsheda", [0, 65, 0, 0]), ("farm_cowshedb", [0, 0, 0, 41]), ("farm_cowshedc", [37, 0, 0, 0]),
     // By the street.
     ("busstop_city", [0, 0, 90, 0]), ("busstop_village", [0, 0, 92, 0]), ("busstop_village2", [0, 0, 90, 0]), ("busstop_village_sign", [0, 0, 0, 95]), ("busstop_village2_sign", [0, 0, 0, 84]), ("busstop_city_sign", [0, 0, 0, 52]),
-    ("lamp_city1", [0, 0, 0, 80]), ("lamp_city2", [0, 0, 0, 47]), ("power_pole_wood1", [34, 0, 53, 0]), ("power_pole_wood1_lamp", [73, 0, 0, 0]), ("power_pole_wood4", [0, 45, 0, 47]), ("power_pole_wood5", [0, 45, 0, 47]), ("power_pole_wood6", [0, 49, 0, 42]), ("power_pole_conc4", [0, 57, 0, 0]), ("power_pole_conc4_lamp", [0, 0, 0, 82]),
+    ("lamp_city1", [0, 0, 0, 80]), ("lamp_city2", [0, 0, 0, 47]), ("lamp_ind", [0, 0, 0, 80]), ("lamp_rail", [0, 0, 0, 80]), ("guardhouse", [0, 0, 80, 0]), ("repair_center", [0, 0, 80, 0]), ("garage_big", [0, 0, 80, 0]), ("garage_office", [0, 80, 0, 0]), ("shed_closed", [0, 0, 80, 0]), ("shed_closed2", [0, 0, 80, 0]), ("shed_open_big_complete", [0, 0, 80, 0]), ("shed_open_small_complete", [0, 0, 80, 0]), ("power_pole_wood1", [34, 0, 53, 0]), ("power_pole_wood1_lamp", [73, 0, 0, 0]), ("power_pole_wood4", [0, 45, 0, 47]), ("power_pole_wood5", [0, 45, 0, 47]), ("power_pole_wood6", [0, 49, 0, 42]), ("power_pole_conc4", [0, 57, 0, 0]), ("power_pole_conc4_lamp", [0, 0, 0, 82]),
     ("misc_postbox1", [0, 0, 0, 86]), ("misc_noticeboard1", [0, 0, 74, 0]), ("misc_noticeboard2", [0, 0, 66, 0]), ("sign", [0, 0, 0, 90]), ("misc_calvary1", [0, 0, 82, 0]), ("misc_calvary2", [0, 0, 85, 0]),
     // In yards, by the side that faces the house.
     ("shed_m1", [0, 0, 60, 0]), ("shed_m2", [0, 0, 0, 60]), ("shed_m3", [0, 60, 0, 0]), ("shed_m4", [0, 0, 60, 0]), ("shed_w1", [0, 0, 60, 0]), ("shed_w2", [0, 0, 0, 60]),
@@ -423,10 +431,13 @@ pub fn buildings(region: TownRegion) -> Vec<TownBuilding> {
         add(r"dz\structures\specific\fuelstation", &[("fuelstation_build", 1.0)], PetrolStation, ALL);
     }
     add(r"dz\structures\industrial\garages", &[("garage_row_small", 1.0), ("garage_row_big", 0.3)], Garage, OUT);
-    add(r"dz\structures\industrial\houses", &[("factory_lathes", 1.1), ("factory_small", 0.7), ("workshop1", 0.4), ("workshop2", 0.4), ("workshop3", 0.4), ("workshop4", 0.4)], Works, OUT);
+    add(r"dz\structures\industrial\houses", &[("factory_lathes", 1.1), ("factory_small", 0.7), ("repair_center", 0.6), ("workshop1", 0.4), ("workshop2", 0.4), ("workshop3", 0.4), ("workshop4", 0.4), ("workshop5", 0.4)], Works, OUT);
     add(r"dz\structures\industrial\cementworks", &[("cementworks_hall2_grey", 0.7), ("cementworks_hall2_brick", 0.7), ("cementworks_hall1", 0.6)], Works, OUT);
-    add(r"dz\structures\industrial\garages", &[("garage_big", 1.0)], Works, OUT);
+    add(r"dz\structures\industrial\garages", &[("garage_big", 1.0), ("garage_office", 0.5)], Works, OUT);
     add(r"dz\structures\industrial\sheds", &[("shed_closed", 1.2)], Works, OUT);
+    if region == TownRegion::Livonia {
+        add(r"dz\structures_bliss\industrial\sheds", &[("shed_closed2", 1.0), ("shed_open_big_complete", 0.8), ("shed_open_small_complete", 0.7)], Works, OUT);
+    }
     add(FARMS, &[("barn_brick1", 0.8), ("barn_brick2", 1.4), ("barn_wood2", 1.2), ("barn_wood1", 0.6), ("farm_cowsheda", 0.8), ("farm_cowshedb", 0.9), ("farm_cowshedc", 0.7)], Farm, OUT);
     out
 }

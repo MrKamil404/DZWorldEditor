@@ -31,6 +31,7 @@ mod bridges;
 mod corners;
 pub mod data;
 mod estates;
+mod industrial;
 mod market;
 mod parks;
 mod pavements;
@@ -504,6 +505,71 @@ impl Default for TownEstates {
     }
 }
 
+/// The main profile of an industrial district.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TownIndustrialKind {
+    /// Heavy factory halls, smokestack, silos/tanks, overhead pipes and power station.
+    Factory,
+    /// Warehouses, garages, parallel container lanes and truck parking yard.
+    Logistics,
+    /// Sawmill halls, open timber sheds, illuminant tower, lumber and board stacks.
+    Sawmill,
+    /// Picks a coherent profile per district or mixes halls, storage, tanks and containers.
+    #[default]
+    #[serde(other)]
+    Mixed,
+}
+
+impl TownIndustrialKind {
+    pub const ALL: [TownIndustrialKind; 4] = [TownIndustrialKind::Mixed, TownIndustrialKind::Factory, TownIndustrialKind::Logistics, TownIndustrialKind::Sawmill];
+    pub fn name(self) -> &'static str {
+        match self {
+            TownIndustrialKind::Mixed => "Mixed",
+            TownIndustrialKind::Factory => "Heavy factory",
+            TownIndustrialKind::Logistics => "Logistics and containers",
+            TownIndustrialKind::Sawmill => "Sawmill and timber yard",
+        }
+    }
+}
+
+/// Industrial districts on the edge of the place: fenced yards of aligned factory halls,
+/// warehouses, smokestacks, tanks, container lanes, guardhouses and industrial details.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TownIndustrial {
+    /// How many industrial districts to build.
+    pub count: u32,
+    /// Profile of the districts.
+    pub kind: TownIndustrialKind,
+    /// Fewest and most main buildings (halls, workshops, garages, sheds) in each district.
+    pub buildings: [u32; 2],
+    /// Share of districts enclosed by an industrial wall with wide gates and a guardhouse.
+    pub fenced: f32,
+    /// Share of districts with smokestacks, large tanks, pipes or a transformer station.
+    pub landmarks: f32,
+    /// Density of organized shipping container yards, 0..1.
+    pub containers: f32,
+    /// Density of industrial yard details (pallets, boards, pipes, coils, lamps, grime), 0..1.
+    pub details: f32,
+    /// Density of trucks, trailers and heavy machinery wrecks, 0..1.
+    pub trucks: f32,
+}
+
+impl Default for TownIndustrial {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            kind: TownIndustrialKind::Mixed,
+            buildings: [4, 7],
+            fenced: 0.95,
+            landmarks: 0.85,
+            containers: 0.75,
+            details: 0.85,
+            trucks: 0.75,
+        }
+    }
+}
+
 impl TownServices {
     pub fn count_mut(&mut self, role: TownRole) -> Option<&mut u32> {
         Some(match role {
@@ -891,6 +957,9 @@ pub struct TownGen {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<TownGroup>,
     pub estates: TownEstates,
+    /// Industrial districts on the edge of the place.
+    #[serde(default)]
+    pub industrial: TownIndustrial,
     pub plots: TownPlots,
     pub yards: TownYards,
     pub car_parks: TownCarParks,
@@ -929,6 +998,7 @@ impl TownGen {
             services: TownServices { shops: 1, pubs: 1, churches: 1, farms: 1, ..Default::default() },
             groups: Vec::new(),
             estates: TownEstates::default(),
+            industrial: TownIndustrial::default(),
             plots: TownPlots { fences: data::fences(region), service_fences: data::service_fences(region), ..Default::default() },
             yards: TownYards::default(),
             car_parks: TownCarParks::default(),
@@ -961,9 +1031,10 @@ impl TownGen {
                 g.streets.bridges.most = 2;
                 g.streets = TownStreets { block: 80.0, length: 260.0, curves: 0.45, exits: 3, branches: 0.9, lanes: 0.25, dead_ends: 0.25, square: 34.0, ..g.streets };
                 g.zones = [zone([1.0, 4.0], [2.0, 12.0], 0.03, 0.85, 0.0), zone([2.0, 7.0], [5.0, 34.0], 0.16, 0.45, 0.0), zone([3.0, 10.0], [8.0, 46.0], 0.24, 0.05, 0.0)];
-                g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, fire_stations: 1, schools: 1, offices: 1, garages: 2, petrol_stations: 1, farms: 1, works: 1, parks: 1, cemeteries: 1, ..Default::default() };
+                g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, fire_stations: 1, schools: 1, offices: 1, garages: 2, petrol_stations: 1, farms: 1, works: 0, parks: 1, cemeteries: 1, ..Default::default() };
                 (g.turn, g.askew, g.plots.second_row) = (2.5, 0.25, 0.5);
                 g.estates = TownEstates { count: 1, blocks: [2, 4], ..g.estates };
+                g.industrial = TownIndustrial { count: 1, buildings: [3, 5], ..g.industrial };
                 g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true, true, false], bus_stops: 2, pumps: 2, tree_spacing: 16.0, benches: 0.6, parked: 1.0, street_parking: 0.45, street_parking_lines: true, street_parking_railings: 0.45, ..g.street_side };
             }
             TownSize::City => {
@@ -976,8 +1047,9 @@ impl TownGen {
                 g.streets.regular = match region { TownRegion::Livonia => 0.15, TownRegion::Chernarus => 0.3, TownRegion::ChernarusSakhal => 0.45, TownRegion::Sakhal => 0.6 };
                 g.streets.curves *= 1.2 - g.streets.regular;
                 g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.03, 0.95, 0.0), zone([2.0, 7.0], [6.0, 42.0], 0.28, 0.6, 0.0), zone([3.0, 9.0], [8.0, 56.0], 0.36, 0.08, 0.0)];
-                g.services = TownServices { others: 0, shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 2, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0, works: 4, parks: 3, cemeteries: 1, ..Default::default() };
+                g.services = TownServices { others: 0, shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 2, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0, works: 2, parks: 3, cemeteries: 1, ..Default::default() };
                 g.estates = TownEstates { count: match region { TownRegion::Sakhal => 6, TownRegion::ChernarusSakhal => 5, _ => 4 }, blocks: [4, 9], ..g.estates };
+                g.industrial = TownIndustrial { count: 1, buildings: [5, 9], ..g.industrial };
                 g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true; 3], bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, parked: 1.8, street_parking: 0.6, street_parking_lines: true, street_parking_railings: 0.5, ..g.street_side };
                 g.zones[0].closed = 0.3;
                 (g.middle, g.outer) = (0.38, 0.78);

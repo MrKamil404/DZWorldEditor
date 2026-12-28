@@ -1,7 +1,7 @@
 //! The generator of villages, towns and cities in the editor: its settings, the outline of the
 //! place on the map, and running it. The work itself is in [`dz_core::town`].
 use super::*;
-use dz_core::town::{self, Area, TownBridgeKind, TownBuilding, TownFence, TownFront, TownGen, TownLayout, TownPavement, TownRegion, TownRole, TownSize};
+use dz_core::town::{self, Area, TownBridgeKind, TownBuilding, TownFence, TownFront, TownGen, TownIndustrialKind, TownLayout, TownPavement, TownRegion, TownRole, TownSize};
 
 /// What the panel needs to know besides the settings.
 pub(super) struct PanelContext {
@@ -219,6 +219,25 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             share(ui, t("Rows of garages"), &mut e.garages);
             share(ui, t("Playgrounds"), &mut e.playgrounds);
             share(ui, t("Trees on the lawns"), &mut e.trees);
+        }
+    });
+    group(ui, "town_industrial", format!("{} ({})", t("Industrial districts"), g.industrial.count), false, |ui| {
+        let ind = &mut g.industrial;
+        ui.weak(t("Fenced industrial zones on the edge of the place: aligned factory halls, warehouses, smokestacks, tanks, container lanes and guardhouses."));
+        count_row(ui, t("Industrial districts"), &mut ind.count, 0..=10);
+        if ind.count > 0 {
+            row(ui, &t("District style"), |ui| { choice(ui, "town_ind_kind", &mut ind.kind, &TownIndustrialKind::ALL, TownIndustrialKind::name); });
+            let had = ind.buildings;
+            count_row(ui, t("Fewest buildings"), &mut ind.buildings[0], 1..=14);
+            count_row(ui, t("Most buildings"), &mut ind.buildings[1], 1..=14);
+            if ind.buildings[1] < ind.buildings[0] {
+                if had[0] != ind.buildings[0] { ind.buildings[1] = ind.buildings[0]; } else { ind.buildings[0] = ind.buildings[1]; }
+            }
+            ui.scope(|ui| share(ui, t("Perimeter wall and gate"), &mut ind.fenced)).response.on_hover_text(t("Share of industrial districts enclosed by a concrete or mesh wall with a wide industrial gate and guardhouse."));
+            ui.scope(|ui| share(ui, t("Smokestacks, tanks and pipes"), &mut ind.landmarks)).response.on_hover_text(t("Share of industrial districts with smokestacks, large tank batteries, pipe runs and transformer stations."));
+            share(ui, t("Container yards"), &mut ind.containers);
+            ui.scope(|ui| share(ui, t("Industrial details"), &mut ind.details)).response.on_hover_text(t("Material stockpiles (boards, timber, pipes, concrete panels, cable coils, pallets), industrial floodlights and oil stains."));
+            share(ui, t("Trucks and machinery"), &mut ind.trucks);
         }
     });
     group(ui, "town_parks", t("Car parks and details"), false, |ui| {

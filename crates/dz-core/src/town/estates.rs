@@ -243,7 +243,7 @@ impl Builder<'_> {
     }
 
     /// Whether the `x` of a ground runs along the street or against it.
-    fn runs(&self, street: usize, t: f32, g: &Ground) -> f32 {
+    pub(super) fn runs(&self, street: usize, t: f32, g: &Ground) -> f32 {
         let d = along(&self.net.streets[street].points, t).1;
         (g.foot.axes[0][0] * d[0] + g.foot.axes[0][1] * d[1]).signum()
     }

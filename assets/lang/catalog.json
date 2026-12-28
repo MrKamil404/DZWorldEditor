@@ -26193,5 +26193,37 @@
     "pl": "Łagodne przejście skarpy poza płaskim marginesem. Ograniczane automatycznie, aby sąsiednie płyty i drogi na siebie nie nachodziły.",
     "de": "Sanfter Übergang außerhalb des flachen Randes. Automatisch begrenzt, damit sich benachbarte Platten und Straßen nicht einschneiden.",
     "ru": "Плавный переход склона за пределами площадки. Автоматически ограничивается, чтобы соседние площадки и дороги не накладывались."
-  }
+  },
+  "Industrial districts": {"pl": "Dzielnice przemysłowe", "de": "Industriegebiete", "ru": "Промышленные районы"},
+  "Fenced industrial zones on the edge of the place: aligned factory halls, warehouses, smokestacks, tanks, container lanes and guardhouses.": {
+    "pl": "Ogrodzone strefy przemysłowe na skraju miejscowości: równe hale fabryczne, magazyny, kominy, zbiorniki, aleje kontenerów i portiernie.",
+    "de": "Eingezäunte Industriezonen am Ortsrand: ausgerichtete Fabrikhallen, Lager, Schornsteine, Tanks, Containerreihen und Wachhäuser.",
+    "ru": "Огороженные промзоны на окраине поселения: ровные цеха, склады, дымовые трубы, резервуары, ряды контейнеров и проходные."
+  },
+  "District style": {"pl": "Styl dzielnicy", "de": "Gebietsstil", "ru": "Стиль района"},
+  "Heavy factory": {"pl": "Ciężka fabryka", "de": "Schwerindustrie", "ru": "Тяжёлый завод"},
+  "Logistics and containers": {"pl": "Logistyka i kontenery", "de": "Logistik und Container", "ru": "Логистика и контейнеры"},
+  "Sawmill and timber yard": {"pl": "Tartak i skład drewna", "de": "Sägewerk und Holzlager", "ru": "Лесопилка и склад пиломатериалов"},
+  "Fewest buildings": {"pl": "Najmniej budynków", "de": "Mindestens Gebäude", "ru": "Минимум зданий"},
+  "Most buildings": {"pl": "Najwięcej budynków", "de": "Höchstens Gebäude", "ru": "Максимум зданий"},
+  "Perimeter wall and gate": {"pl": "Ogrodzenie i brama", "de": "Umfassungsmauer und Tor", "ru": "Ограждение и ворота"},
+  "Share of industrial districts enclosed by a concrete or mesh wall with a wide industrial gate and guardhouse.": {
+    "pl": "Udział dzielnic przemysłowych otoczonych murem betonowym lub siatką z szeroką bramą przemysłową i portiernią.",
+    "de": "Anteil der Industriegebiete mit Beton- oder Maschendrahtzaun, breitem Industrietor und Wachhaus.",
+    "ru": "Доля промзон, огороженных бетонным забором или сеткой с широкими воротами и проходной."
+  },
+  "Smokestacks, tanks and pipes": {"pl": "Kominy, zbiorniki i rury", "de": "Schornsteine, Tanks und Rohre", "ru": "Трубы, резервуары и трубопроводы"},
+  "Share of industrial districts with smokestacks, large tank batteries, pipe runs and transformer stations.": {
+    "pl": "Udział dzielnic przemysłowych z kominami, bateriami dużych zbiorników, ciągami rur i stacjami transformatorowymi.",
+    "de": "Anteil der Industriegebiete mit Schornsteinen, großen Tankbatterien, Rohrleitungen und Trafostationen.",
+    "ru": "Доля промзон с дымовыми трубами, рядами больших резервуаров, трубопроводами и трансформаторными подстанциями."
+  },
+  "Container yards": {"pl": "Place kontenerowe", "de": "Containerplätze", "ru": "Контейнерные площадки"},
+  "Industrial details": {"pl": "Detale przemysłowe", "de": "Industriedetails", "ru": "Промышленные детали"},
+  "Material stockpiles (boards, timber, pipes, concrete panels, cable coils, pallets), industrial floodlights and oil stains.": {
+    "pl": "Składy materiałów (deski, bale, rury, płyty betonowe, cewki kablowe, palety), lampy przemysłowe i plamy oleju.",
+    "de": "Materiallager (Bretter, Balken, Rohre, Betonplatten, Kabeltrommeln, Paletten), Industrielampen und Ölflecken.",
+    "ru": "Склады материалов (доски, брус, трубы, бетонные плиты, кабельные катушки, поддоны), промышленные фонари и масляные пятна."
+  },
+  "Trucks and machinery": {"pl": "Ciężarówki i maszyny", "de": "LKW und Maschinen", "ru": "Грузовики и спецтехника"}
 }
