@@ -414,9 +414,9 @@ fn make_fields(app: &mut App) {
     }
     // The bales of the fields and the rocks of the biomes make way: they come later.
     let later: std::collections::HashSet<u32> = w.generators.iter().filter(|g| g.id == id || p.generator(Step::Biomes) == Some(g.id)).flat_map(|g| g.objects.iter().copied()).collect();
-    let ((land, raw), db) = (survey(app, w, &later), app.db.clone());
+    let ((mut land, raw), db) = (survey(app, w, &later), app.db.clone());
+    land.keep_out.areas.extend(digs::mouths(w, &p.digs));
     app.spawn(t("Fields"), move |job| {
-        let mut land = land;
         land.keep_out.buildings = resolve_buildings(&raw, &db);
         let shapes = fields::outlines(&land, &p.farmland, job)?;
         Ok(Box::new(move |a: &mut App| {
@@ -452,7 +452,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
     if !app.planner.open || app.doc.is_none() { return; }
     let mut open = true;
     let title = crate::icons::with(crate::icons::MAP_TRIFOLD, &t("Planner"));
-    crate::theme::PopupWindow::new(egui::Id::new("planner"), &title).default_size([780.0, 600.0]).min_size([560.0, 360.0]).vscroll(false).show(ctx, &mut open, |ui| content(app, ui));
+    crate::theme::PopupWindow::new(egui::Id::new("planner"), &title).default_size([800.0, 720.0]).min_size([560.0, 360.0]).vscroll(false).show(ctx, &mut open, |ui| content(app, ui));
     app.planner.open = open;
 }
 

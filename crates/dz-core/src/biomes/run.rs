@@ -49,6 +49,9 @@ pub struct Input {
     pub keep_out: KeepOut,
     /// Places of the objects that stay, which new ones keep away from.
     pub existing: Vec<[f32; 2]>,
+    /// All the ground those objects cover, for trunks and rocks to keep out of long walls,
+    /// fences and barriers, whose origin alone says little.
+    pub standing: crate::footprint::Taken,
     /// The ground cannot be painted, as on a map of the game: only objects are made.
     pub ground_locked: bool,
     /// The dams of the world, which the streams go through.
@@ -526,7 +529,11 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
                         return false;
                     }
                     let y = crate::objects::ObjectStore::origin_y(o, &w.height);
-                    bodies.push(f, [y + i.min[1] * o.scale, y + i.max[1] * o.scale]);
+                    let high = [y + i.min[1] * o.scale, y + i.max[1] * o.scale];
+                    if input.standing.hit(&f, high, 0.2) {
+                        return false;
+                    }
+                    bodies.push(f, high);
                     true
                 });
             }
@@ -540,7 +547,10 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             plants.retain(|o| free(o) && !near_sea(w, o.x, o.z, sea_margin) && !on_beach(w, g, o.x, o.z, &beach_noise));
             let places = |l: &[Obj]| l.iter().map(|o| [o.x, o.z]).collect::<Vec<_>>();
             // No tree grows out of a rock, but one may stand on ground higher than its top.
-            plants.retain(|o| { let y = w.height.sample(o.x, o.z); !bodies.hit(&crate::footprint::Footprint::new([o.x, o.z], 0.0, [0.3; 2]), [y - 0.5, y + 3.0], 0.2) });
+            plants.retain(|o| {
+                let (y, trunk) = (w.height.sample(o.x, o.z), crate::footprint::Footprint::new([o.x, o.z], 0.0, [0.3; 2]));
+                !bodies.hit(&trunk, [y - 0.5, y + 3.0], 0.2) && !input.standing.hit(&trunk, [y - 0.5, y + 3.0], 0.2)
+            });
             // Boulders take more room than stones.
             plants = gen::keep_apart(places(&rocks.0).into_iter(), plants, 4.0);
             plants = gen::keep_apart(places(&rocks.1).into_iter(), plants, 1.2);
@@ -1765,12 +1775,15 @@ mod tests {
         let mut w = world(&g);
         let road = vec![[0.0, 400.0], [900.0, 400.0]];
         let existing: Vec<[f32; 2]> = (0..50).map(|k| [200.0 + k as f32 * 10.0, 700.0]).collect();
-        let input = Input { marks: Landmarks { roads: vec![road.clone()], ..Default::default() }, keep_out: KeepOut { roads: vec![road], ..Default::default() }, existing: existing.clone(), ..whole(&w) };
+        let mut input = Input { marks: Landmarks { roads: vec![road.clone()], ..Default::default() }, keep_out: KeepOut { roads: vec![road], ..Default::default() }, existing: existing.clone(), ..whole(&w) };
+        // A long wall, whose middle alone would keep few trees away.
+        input.standing.push(crate::footprint::Footprint::new([400.0, 600.0], 0.0, [100.0, 0.2]), [-100.0, 2000.0]);
         g.object_gap = 3.0;
         let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
         assert!(out.plants > 5000);
         assert!(out.objects.iter().all(|o| o.x > 900.0 || (o.z - 400.0).abs() > 6.5));
         assert!(out.objects.iter().all(|o| existing.iter().all(|e| (e[0] - o.x).hypot(e[1] - o.z) >= 3.0)));
+        assert!(out.objects.iter().all(|o| (o.x - 400.0).abs() > 100.0 || (o.z - 600.0).abs() > 0.6), "a tree stands in the wall");
         // The estimate of the panel is near what comes out.
         let p = preview(&w, &g, &input, 64, &Job::default()).unwrap();
         assert!((p.plants as f32 / out.plants as f32 - 1.0).abs() < 0.3, "{} {}", p.plants, out.plants);

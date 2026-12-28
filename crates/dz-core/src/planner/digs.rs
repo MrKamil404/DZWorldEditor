@@ -141,6 +141,12 @@ pub fn sites(land: &Survey, d: &Digs, job: &Job) -> Result<Vec<Dig>> {
 /// Metres between the spots looked at.
 const STEP: f32 = 12.0;
 
+/// The ground before the mouths there are, which is no land for fields. New places are looked
+/// for without it, so that the same settings find the same ones again.
+pub fn mouths(w: &World, d: &Digs) -> Vec<Vec<P>> {
+    w.shape_layers.iter().filter(|l| !d.layer.is_empty() && l.name == d.layer).flat_map(|l| &l.shapes).filter(|s| s.kind == ShapeKind::Polygon).map(|s| s.points.clone()).collect()
+}
+
 /// Puts the lines on their layer and a generator on each, instead of those of `d` before. The
 /// ground before the mouths is marked for the forests to keep off. Gives the new generators.
 pub fn put(w: &mut World, d: &mut Digs, digs: &[Dig], name: impl Fn(bool, usize) -> String) -> Vec<u64> {

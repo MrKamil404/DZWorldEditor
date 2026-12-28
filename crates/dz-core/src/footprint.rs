@@ -207,6 +207,13 @@ impl Taken {
         !takes_room(path, &info) || !self.hit(&Footprint::of(o, &info), reach_of(o, &info, w.height.sample(o.x, o.z) + o.elevation), room)
     }
 
+    /// Like [`Taken::free`], but an object that is free counts from now on.
+    pub fn claim(&mut self, w: &World, db: &ModelDb, o: &Obj, room: f32) -> bool {
+        let path = w.objects.model_path(o);
+        let info = crate::model_info::shown_box(db, path);
+        !takes_room(path, &info) || self.stand(o, &info, w.height.sample(o.x, o.z), room)
+    }
+
     /// Whether an object would stand in something, or closer to it than `room`. When it would
     /// not, it counts as standing there from now on.
     pub fn stand(&mut self, o: &Obj, info: &ModelInfo, ground: f32, room: f32) -> bool {

@@ -1,5 +1,5 @@
 //! Which objects of a project stand in one another, by the generators that placed them, and
-//! which stand on roads. `overlaps PROJECT [METRES]`: only those deeper in one another than so
+//! which stand on roads. With SHOW=name also where those with that name are. `overlaps PROJECT [METRES]`: only those deeper in one another than so
 //! many metres (0.5). Walls, pavements and other flat things are left out.
 use dz_core::footprint::Footprint;
 use dz_core::model_info::ModelDb;
@@ -21,11 +21,11 @@ fn main() -> anyhow::Result<()> {
         let path = w.objects.model_path(o).to_string();
         let name = path.rsplit('\\').next().unwrap_or("").trim_end_matches(".p3d").to_string();
         let i = boxes.entry(o.model).or_insert_with(|| model_info::shown_box(&db, &path)).to_owned();
-        if !i.known || ["\\roads\\", "decal", "sidewalk", "pavement", "garbage_ground", "\\water\\", "wire", "\\proxy", "clutter", "platform", "sidewalks", "rubble", "pole_sign", "trail"].iter().any(|k| path.contains(k)) { continue; }
+        if !i.known || !path.contains("crashbarrier") && ["\\roads\\", "decal", "sidewalk", "pavement", "garbage_ground", "\\water\\", "wire", "\\proxy", "clutter", "platform", "sidewalks", "rubble", "pole_sign", "trail"].iter().any(|k| path.contains(k)) { continue; }
         let plant = check::is_plant(&path);
         if i.max[1] - i.min[1] < 0.25 && !plant { continue; }
         // A trunk, not the crown.
-        let f = if plant { if !name.starts_with("t_") { continue; } Footprint::new([o.x, o.z], 0.0, [0.3; 2]) } else { Footprint::of(o, &i) };
+        let f = if plant { if !name.starts_with("t_") { continue; } Footprint::new([o.x, o.z], 0.0, [0.3; 2]) } else if name.starts_with("power_pole") { Footprint::new([o.x, o.z], 0.0, [0.15; 2]) } else { Footprint::of(o, &i) };
         let y = objects::ObjectStore::origin_y(o, &w.height);
         things.push(T { id, f, y: [y + i.min[1] * o.scale, y + i.max[1] * o.scale], name, plant });
     }
@@ -66,7 +66,8 @@ fn main() -> anyhow::Result<()> {
     for t in &things {
         let c = ((t.f.centre[0] / C).floor() as i32, (t.f.centre[1] / C).floor() as i32);
         let hit = (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))).filter_map(|d| by.get(&(c.0 + d.0, c.1 + d.1))).flatten().any(|k| t.f.distance_to(lines[*k].0, lines[*k].1) < 1.5);
-        if hit { if std::env::var("SHOW").is_ok_and(|s| t.name.contains(&s)) { println!("ON {} at {:.0?}", t.name, t.f.centre); } *on.entry((owner.get(&t.id).copied().unwrap_or("by hand").to_string(), t.name.clone())).or_default() += 1; }
+        if std::env::var("SHOW").is_ok_and(|s| !s.is_empty() && t.name.contains(&s)) { println!("{} {} at {:.0?}", if hit { "ON" } else { "AT" }, t.name, t.f.centre); }
+        if hit { *on.entry((owner.get(&t.id).copied().unwrap_or("by hand").to_string(), t.name.clone())).or_default() += 1; }
     }
     let mut on: Vec<_> = on.into_iter().collect();
     on.sort_by_key(|x| std::cmp::Reverse(x.1));

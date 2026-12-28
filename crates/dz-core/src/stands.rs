@@ -113,7 +113,7 @@ pub fn stand_objects(w: &mut World, db: &ModelDb, g: &StandGen, area: Option<(&P
     let mut houses: HashMap<(i32, i32), Vec<P>> = HashMap::new();
     let room = g.from_houses.max(1.0);
     for (_, o) in w.objects.iter() {
-        if *known.entry(o.model).or_insert_with(|| { let p = w.objects.model_path(o); crate::check::is_house(p, &db.get(p)) }) {
+        if *known.entry(o.model).or_insert_with(|| { let p = w.objects.model_path(o); crate::world::object_group(p) == Some(1) && crate::check::is_house(p, &db.get(p)) }) {
             houses.entry(((o.x / room).floor() as i32, (o.z / room).floor() as i32)).or_default().push([o.x, o.z]);
         }
     }
@@ -206,10 +206,12 @@ mod tests {
     use super::*;
     use crate::world::WorldMeta;
 
+    const TREE: &str = r"dz\plants\tree\t_piceaabies_2s.p3d";
+
     /// A forest in the west of the map, open land in the east.
     fn half_wooded() -> World {
         let mut w = World::new(WorldMeta::new("wood", 256, 8.0), 60.0);
-        let tree = w.objects.intern(r"dz\plants\tree\t_piceaabies_2s.p3d");
+        let tree = w.objects.intern(TREE);
         let mut rng = StdRng::seed_from_u64(5);
         for i in 0..150 {
             for j in 0..300 {
@@ -226,7 +228,10 @@ mod tests {
         let mut w = half_wooded();
         let g = StandGen { per_km2: 3.0, ..Default::default() };
         let road = vec![vec![[0.0, 1000.0], [2040.0, 1000.0]]];
-        let run = |w: &World, g: &StandGen| { let mut c = w.lite_land(); c.objects = w.objects.clone(); let o = stand_objects(&mut c, &ModelDb::new("nowhere"), g, None, &road, &crate::gen::InlandWater::of(w, &ModelDb::new("nowhere")), &Job::default()).unwrap(); (c, o) };
+        // As wide and high as a house, which it is not.
+        let db = ModelDb::new("nowhere");
+        db.know(TREE, ModelInfo { min: [-3.0, 0.0, -3.0], max: [3.0, 18.0, 3.0], known: true, ..Default::default() });
+        let run = |w: &World, g: &StandGen| { let mut c = w.lite_land(); c.objects = w.objects.clone(); let o = stand_objects(&mut c, &db, g, None, &road, &crate::gen::InlandWater::of(w, &ModelDb::new("nowhere")), &Job::default()).unwrap(); (c, o) };
         let (c, made) = run(&w, &g);
         let (stands, feeders): (Vec<&Obj>, Vec<&Obj>) = made.iter().partition(|o| c.objects.model_path(o).contains("deerstand"));
         assert!((3..=6).contains(&stands.len()), "{}", stands.len());

@@ -369,10 +369,12 @@ pub fn wreck_objects(w: &mut World, db: &ModelDb, g: &WreckGen, work: &RoadWork,
     Ok(out)
 }
 
-/// Of `objects` those that do not stand in anything on the map `w`. What lies flat stays.
+/// Of `objects` those that do not stand in anything on the map `w` nor in one another; the cars
+/// of a crash may touch. What lies flat stays.
 pub fn off_standing(w: &World, db: &ModelDb, mut objects: Vec<Obj>) -> Vec<Obj> {
     let taken = crate::footprint::Taken::of(w, db, true, |_| false);
-    objects.retain(|o| taken.free(w, db, o, 0.1));
+    let mut new = crate::footprint::Taken::default();
+    objects.retain(|o| taken.free(w, db, o, 0.1) && new.claim(w, db, o, -0.3));
     objects
 }
 

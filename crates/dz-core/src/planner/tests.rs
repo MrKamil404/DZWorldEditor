@@ -91,7 +91,10 @@ fn caves_go_into_the_foot_of_a_hill() {
     }
     let Some(GeneratorKind::Biomes(b)) = w.generators.iter().find(|g| Some(g.id) == p.biomes.generator).map(|g| &g.kind) else { panic!() };
     assert_eq!(b.keep_off_areas(&w).len(), 5, "forests keep off the mouths");
-    // Made again they replace those before.
+    assert_eq!(digs::mouths(&w, &p.digs).len(), 5);
+    // Made again they are in the same places and replace those before.
+    let land = fields::Survey::of(&w, &crate::model_info::ModelDb::new(std::path::PathBuf::new()));
+    assert_eq!(found, digs::sites(&land, &p.digs, &Job::default()).unwrap());
     let again = put_digs(&mut w, &mut p, &found[..2], |_, k| k.to_string());
     assert_eq!(w.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Underground(_))).count(), 2);
     assert!(again.iter().all(|i| !made.contains(i)));

@@ -94,7 +94,7 @@ impl Step {
             RoadDamage => &[Places, Roads, Buildings, Barriers],
             Stands => &[Terrain, Water, Roads, Buildings, Biomes],
             Snow | Ivy => &[Buildings],
-            Bake => &[Terrain, Water, Roads, Buildings, Power, Barriers, Fields, Biomes, TownDamage, VillageDamage, RoadDamage, Stands],
+            Bake => &[Terrain, Water, Roads, Buildings, Power, Barriers, Fields, Biomes, TownDamage, VillageDamage, RoadDamage, Stands, Snow],
         }
     }
 
