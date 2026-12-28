@@ -4540,8 +4540,8 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
     crate::library_ui::biomes_ui::draw_water(app, &painter, v, hover);
     crate::library_ui::places_ui::draw(app, &painter, v);
     crate::library_ui::road_plan_ui::draw(app, &painter, v);
-    // How far the selected village or town reaches, and where its middle and edge are.
-    for (line, strong) in crate::library_ui::town_ui::outlines(app) {
+    // How far the selected village, town or summer camp reaches, and where its middle and edge are.
+    for (line, strong) in crate::library_ui::town_ui::outlines(app).into_iter().chain(crate::library_ui::camp_ui::outlines(app)) {
         for (width, col) in [(3.0f32, Color32::from_black_alpha(150)), (1.6, Color32::from_rgb(255, 170, 90))] {
             draw_polyline(&painter, v, world, &line, Stroke::new(width, col.gamma_multiply(strong)));
         }

@@ -119,7 +119,7 @@ fn generator_category(kind: &dz_core::library::GeneratorKind) -> usize {
         K::Wrecks(g) if g.zone => 2,
         K::Terrain(_) | K::Erosion(_) | K::ThermalErosion { .. } | K::Terraces { .. } | K::LineTerrain(_) | K::Landform(_) => 0,
         K::Forest(_) | K::SurfacePaint { .. } | K::Biomes(_) => 1,
-        K::Settlement(_) | K::Town(_) | K::Places(_) | K::Scatter(_) | K::Area(_) | K::Remove(_) | K::GridArea(_) => 2,
+        K::Settlement(_) | K::Town(_) | K::SummerCamp(_) | K::Places(_) | K::Scatter(_) | K::Area(_) | K::Remove(_) | K::GridArea(_) => 2,
         K::Fence(_) | K::PowerLine(_) | K::Line(_) | K::Roadside(_) | K::Wrecks(_) | K::TreeAlley(_) | K::Roadblock(_) | K::Trench(_) | K::Trail(_) | K::BendLine(_) | K::Underground(_) | K::Cableway(_) | K::Roads(_) | K::PowerNet(_) => 3,
         K::Dressing(_) | K::Snow(_) | K::Ivy(_) | K::Stands(_) => 2,
         K::River(_) | K::Pond(_) | K::Dam(_) | K::Lakes(_) => 4,

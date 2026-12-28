@@ -9,6 +9,7 @@ pub mod assets;
 pub mod biomes;
 pub mod build;
 pub mod bulk;
+pub mod camp;
 pub mod check;
 pub mod climate;
 pub mod clutter;

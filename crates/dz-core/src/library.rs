@@ -807,6 +807,8 @@ pub enum GeneratorKind {
     PowerNet(Box<crate::power_net::PowerNetGen>),
     /// Deer stands and feeders at the forests: see [`crate::stands`].
     Stands(crate::stands::StandGen),
+    /// Pioneer and woodland summer camps: see [`crate::camp`].
+    SummerCamp(Box<crate::camp::CampGen>),
 }
 
 /// What a generator needs to be pointed at.
@@ -830,7 +832,7 @@ impl GeneratorKind {
             GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Roadblock(_) | GeneratorKind::BendLine(_) => TargetKind::Line,
             GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) | GeneratorKind::Ivy(_) | GeneratorKind::Stands(_) => TargetKind::Area,
             GeneratorKind::Settlement(_) => TargetKind::Point,
-            GeneratorKind::Town(_) => TargetKind::Place,
+            GeneratorKind::Town(_) | GeneratorKind::SummerCamp(_) => TargetKind::Place,
             GeneratorKind::Places(_) | GeneratorKind::Roads(_) | GeneratorKind::PowerNet(_) => TargetKind::Map,
             // A river with water of its own also finds its streams in an area or on the map.
             GeneratorKind::River(g) if g.mesh => TargetKind::Any,
@@ -882,6 +884,7 @@ impl GeneratorKind {
                 | GeneratorKind::Roads(_)
                 | GeneratorKind::PowerNet(_)
                 | GeneratorKind::Stands(_)
+                | GeneratorKind::SummerCamp(_)
         )
     }
     /// Variants of 0.4.4 to 0.6.1 that projects keep in `extra_generators`.
@@ -908,6 +911,7 @@ impl GeneratorKind {
             GeneratorKind::Roads(_) => "Road network",
             GeneratorKind::PowerNet(_) => "High voltage network",
             GeneratorKind::Stands(_) => "Deer stands",
+            GeneratorKind::SummerCamp(_) => "Summer camp",
             GeneratorKind::Fence(_) => "Fence",
             GeneratorKind::PowerLine(_) => "Power line",
             GeneratorKind::Scatter(_) => "Area: Random",
@@ -1979,6 +1983,8 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(62, "Road network", GeneratorKind::Roads(Box::default())),
         make(63, "High voltage network", GeneratorKind::PowerNet(Box::default())),
         make(64, "Deer stands", GeneratorKind::Stands(Default::default())),
+        make(66, "Summer camp (Chernarus)", GeneratorKind::SummerCamp(Box::new(crate::camp::CampGen::preset(crate::camp::CampStyle::Chernarus)))),
+        make(67, "Summer camp (Livonia)", GeneratorKind::SummerCamp(Box::new(crate::camp::CampGen::preset(crate::camp::CampStyle::Livonia)))),
         make(3, "Group of buildings", GeneratorKind::Settlement(SettlementRule::default())),
         make(4, "Fence", GeneratorKind::Fence(FenceGen::default())),
         make(5, "Power line", GeneratorKind::PowerLine(PowerGen::default())),
@@ -2903,8 +2909,8 @@ mod tests {
     #[test]
     fn built_ins_cover_every_kind() {
         let names: Vec<&str> = built_in_generators().iter().map(|g| g.kind.type_name()).collect();
-        assert_eq!(names.len(), 65);
-        assert!(names.contains(&"Village, town, city") && names.contains(&"Group of buildings"));
+        assert_eq!(names.len(), 67);
+        assert!(names.contains(&"Village, town, city") && names.contains(&"Group of buildings") && names.contains(&"Summer camp"));
         assert!(names.contains(&"Biomes") && names.contains(&"Realistic terrain") && names.contains(&"Dam") && names.contains(&"Lakes in hollows") && names.contains(&"Ivy on buildings"));
         assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings") && names.contains(&"Underground passage") && names.contains(&"Cableway and ski lift"));
     }

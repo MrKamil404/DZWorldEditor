@@ -1156,7 +1156,7 @@ pub struct Clearing {
 }
 
 impl Clearing {
-    fn new(areas: Vec<Vec<Point>>, lines: Vec<(Vec<Point>, f32)>, keep: KeptSurfaces) -> Self {
+    pub(crate) fn new(areas: Vec<Vec<Point>>, lines: Vec<(Vec<Point>, f32)>, keep: KeptSurfaces) -> Self {
         let bounds = |a: &[Point]| a.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
         Self { areas: areas.into_iter().map(|a| { let b = bounds(&a); (a, b) }).collect(), lines, keep }
     }

@@ -740,6 +740,7 @@ mod tests {
             GeneratorInstance { routes: vec![90], net_roads: vec![8, 9], ..mk(13, GeneratorKind::Roads(Box::new(crate::road_plan::RoadsGen { exits: 4, edits: vec![crate::road_plan::RoadEdit { at: [5.0, 6.0], off: true, class: None }], ..Default::default() }))) },
             mk(14, GeneratorKind::PowerNet(Box::new(crate::power_net::PowerNetGen { style: crate::power_net::PowerStyle::Livonia, corridors: vec![vec![[0.0, 0.0], [9.0, 0.0], [9.0, 9.0]]], ..Default::default() }))),
             mk(15, GeneratorKind::Stands(crate::stands::StandGen { per_km2: 2.5, ..Default::default() })),
+            GeneratorInstance { routes: vec![81], ..mk(16, GeneratorKind::SummerCamp(Box::new(crate::camp::CampGen::preset(crate::camp::CampStyle::Livonia)))) },
         ];
         let ids = |g: &[GeneratorInstance]| g.iter().map(|g| g.id).collect::<Vec<_>>();
         save(&w, d.path(), SaveParts::ALL).unwrap();
@@ -757,6 +758,7 @@ mod tests {
             assert!(!file[list].to_string().contains("Places"), "{list} is read by 0.9.3");
             assert!(!file[list].to_string().contains("Roads"), "{list} is read by 0.9.3");
             assert!(!file[list].to_string().contains("PowerNet") && !file[list].to_string().contains("Stands"), "{list} is read by 0.9.3");
+            assert!(!file[list].to_string().contains("SummerCamp"), "{list} is read by 0.9.4");
             assert!(!file[list].to_string().contains("sat_modifier"));
         }
         // 0.6.1 puts its two lists together in the order the generators were in.
@@ -765,7 +767,9 @@ mod tests {
         let extra: Vec<(usize, GeneratorInstance)> = serde_json::from_value(list("extra_generators")).unwrap();
         assert_eq!(ids(&crate::apart::join(classic, extra)), vec![1, 3, 5]);
         let back = load(d.path()).unwrap().generators;
-        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+        let GeneratorKind::SummerCamp(camp) = &back[15].kind else { panic!("kind changed") };
+        assert!(camp.style == crate::camp::CampStyle::Livonia && back[15].routes == vec![81]);
         let (GeneratorKind::PowerNet(a), GeneratorKind::PowerNet(b)) = (&back[13].kind, &w.generators[13].kind) else { panic!("kind changed") };
         assert_eq!(a, b);
         assert!(matches!(&back[14].kind, GeneratorKind::Stands(s) if s.per_km2 == 2.5));
@@ -790,7 +794,7 @@ mod tests {
         let mut file = read();
         file["newer_generators"][0][1]["kind"] = serde_json::json!({ "FromTheFuture": {} });
         std::fs::write(d.path().join(PROJECT_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
-        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
     }
 
     #[test]
