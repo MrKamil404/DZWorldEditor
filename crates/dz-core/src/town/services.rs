@@ -395,7 +395,9 @@ impl Builder<'_> {
                 }
                 let nose = if rng.gen_bool(0.75) { right } else { right + PI } + if s < 0.0 { PI } else { 0.0 };
                 let at = foot.at(x + rng.gen_range(-0.35..0.2) * s, y(k as f32 + 0.5) + rng.gen_range(-0.2..0.2));
-                self.car(Self::car_for(role, rng), at, nose, rng.gen_range(-4.0..4.0), None);
+                if self.car(Self::car_for(role, rng), at, nose, rng.gen_range(-4.0..4.0), None) && rng.gen_bool(0.4) {
+                    self.litter("wreck_decal_small1", at, nose);
+                }
             }
         }
         if rng.gen_bool(0.65) {
@@ -421,6 +423,10 @@ impl Builder<'_> {
                     self.litter("garbage_groundsq_3m", foot.at(rng.gen_range(-wide + 1.8..wide - 1.8), rng.gen_range(-deep + 1.8..(deep - 1.8).max(-deep + 1.9))), rng.gen_range(0.0..PI));
                 }
             }
+        }
+        if self.road_kind(street) < 2 && want.details > 0.0 && rng.gen::<f32>() < want.details * 0.7 {
+            let dec = super::data::like_on(self.g.region, "decal_damage_long6");
+            self.litter(dec, foot.at(rng.gen_range(-wide * 0.5..wide * 0.5), rng.gen_range(-deep * 0.5..deep * 0.5)), out + rng.gen_range(-0.2..0.2));
         }
     }
 

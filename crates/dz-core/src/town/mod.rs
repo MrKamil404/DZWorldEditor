@@ -435,8 +435,10 @@ impl Default for TownZone {
     }
 }
 
+fn default_church_cemetery() -> f32 { 0.65 }
+
 /// How many buildings of each kind there are besides homes.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TownServices {
     pub shops: u32,
@@ -455,8 +457,24 @@ pub struct TownServices {
     pub works: u32,
     /// Parks with paths, benches and old trees.
     pub parks: u32,
+    /// Standalone walled cemeteries laid out in rows with aisles and benches.
+    #[serde(default)]
+    pub cemeteries: u32,
+    /// Share of churches that get a churchyard cemetery beside or behind them (0..1).
+    #[serde(default = "default_church_cemetery")]
+    pub church_cemetery: f32,
     /// Places of the kind [`TownRole::Other`].
     pub others: u32,
+}
+
+impl Default for TownServices {
+    fn default() -> Self {
+        Self {
+            shops: 0, kiosks: 0, pubs: 0, churches: 0, clinics: 0, police: 0, fire_stations: 0, schools: 0,
+            offices: 0, garages: 0, petrol_stations: 0, farms: 0, works: 0, parks: 0, cemeteries: 0,
+            church_cemetery: default_church_cemetery(), others: 0,
+        }
+    }
 }
 
 /// Housing estates: blocks of flats on a lawn, with paths, a car park and a playground.
@@ -525,6 +543,12 @@ pub struct TownFence {
     pub wide_gate: String,
 }
 
+fn default_fence_damage() -> f32 { 0.12 }
+fn default_open_gates() -> f32 { 0.35 }
+fn default_true() -> bool { true }
+fn default_weeds() -> f32 { 0.5 }
+fn default_driveways() -> f32 { 0.65 }
+
 /// The plots round houses.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -550,6 +574,16 @@ pub struct TownPlots {
     /// Share of the houses with another one behind them, at the end of a way of its own, where
     /// the land allows it.
     pub second_row: f32,
+    /// Share of fence panels replaced by their damaged variant (`_d`, `_hole`).
+    #[serde(default = "default_fence_damage")]
+    pub fence_damage: f32,
+    /// Share of plot gates and wickets left swung open.
+    #[serde(default = "default_open_gates")]
+    pub open_gates: f32,
+    /// Use a decorative street-facing fence in front and a simpler wood/mesh fence on the sides
+    /// and back of home plots.
+    #[serde(default = "default_true")]
+    pub dual_fence: bool,
 }
 
 /// How big the plots of one kind of building are, in metres, each from and to.
@@ -597,7 +631,11 @@ impl TownPlots {
 impl Default for TownPlots {
     fn default() -> Self {
         let terraces = TownPlotSize { width: [22.0, 34.0], depth: [44.0, 74.0] };
-        Self { depth: [26.0, 48.0], width: [0.0; 2], terraces, flats: Default::default(), services: Default::default(), fenced: 0.8, front_fence: 0.75, fences: Vec::new(), service_fences: Vec::new(), verge: 1.8, second_row: 0.0 }
+        Self {
+            depth: [26.0, 48.0], width: [0.0; 2], terraces, flats: Default::default(), services: Default::default(),
+            fenced: 0.95, front_fence: 0.85, fences: Vec::new(), service_fences: Vec::new(), verge: 1.8, second_row: 0.0,
+            fence_damage: default_fence_damage(), open_gates: default_open_gates(), dual_fence: true,
+        }
     }
 }
 
@@ -626,11 +664,25 @@ pub struct TownYards {
     /// Share of the plots left empty that are grown over with bushes and trees.
     #[serde(default)]
     pub overgrown: f32,
+    /// Weeds and tall herbs (`p_heracleum`, `p_urtica`) tucked along fences and kerbs.
+    #[serde(default = "default_weeds")]
+    pub weeds: f32,
+    /// Footpath panels from the wicket to the door and kerbs along residential driveways.
+    #[serde(default = "default_driveways")]
+    pub driveways: f32,
+    /// Optional building ivy density (0..1). Defaults to 0 so it does not double up with the
+    /// dedicated Ivy generator when building a map with the planner.
+    #[serde(default)]
+    pub ivy: f32,
 }
 
 impl Default for TownYards {
     fn default() -> Self {
-        Self { sheds: 0.75, toilets: 0.3, animals: 0.4, gardens: 0.35, trees: 0.7, bushes: 0.45, wood: 0.5, seats: 0.45, tanks: 0.2, bins: 0.5, rubbish: 0.12, wrecks: 0.12, courts: 0.75, back_gardens: 0.55, overgrown: 0.6 }
+        Self {
+            sheds: 0.75, toilets: 0.3, animals: 0.4, gardens: 0.35, trees: 0.7, bushes: 0.45, wood: 0.5, seats: 0.45,
+            tanks: 0.2, bins: 0.5, rubbish: 0.12, wrecks: 0.12, courts: 0.75, back_gardens: 0.55, overgrown: 0.6,
+            weeds: default_weeds(), driveways: default_driveways(), ivy: 0.0,
+        }
     }
 }
 
@@ -694,6 +746,9 @@ pub fn kerb_at_edge(catalog: &[dayz_road_tool::roads::CatalogPart], family: &str
     streets::half_width(catalog, family) - pavements::OVER
 }
 
+fn default_street_parking_angles() -> [f32; 3] { [0.55, 0.25, 0.20] }
+fn default_crossings() -> f32 { 0.8 }
+
 /// What stands along the streets.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -730,6 +785,24 @@ pub struct TownStreetSide {
     /// Cars parked at the kerb on every 100 m of the paved streets in the middle. Round it there
     /// are half as many.
     pub parked: f32,
+    /// Share of paved central streets lined with a dedicated parking strip (parallel 0°,
+    /// angled 45°, or perpendicular 90°) with the sidewalk smoothly stepped behind it.
+    #[serde(default)]
+    pub street_parking: f32,
+    /// Relative weights for parallel (0°), angled (45°) and perpendicular (90°) street parking.
+    #[serde(default = "default_street_parking_angles")]
+    pub street_parking_angles: [f32; 3],
+    /// Paints white bay divider lines inside roadside parking strips.
+    #[serde(default)]
+    pub street_parking_lines: bool,
+    /// Share of roadside parking strips separated from the pavement by pedestrian railings instead
+    /// of kerb borders.
+    #[serde(default)]
+    pub street_parking_railings: f32,
+    /// Share of eligible sidewalk street locations (junctions, bus stops, schools, shops,
+    /// hospitals, offices) that get a zebra crossing (`decal_crosswalk` + `sign_pedcrossing`).
+    #[serde(default = "default_crossings")]
+    pub crossings: f32,
     pub signs: bool,
 }
 
@@ -738,9 +811,21 @@ impl Default for TownStreetSide {
         Self {
             pole_spacing: 30.0, pole: data::POLES[0].into(), pole_lamp: data::POLES[1].into(), lamp_spacing: 0.0, lamp: data::path("lamp_city1").into(),
             pavements: [true, false, false], road_pavements: [TownPavement::Auto, TownPavement::Auto, TownPavement::None], pavement_from_middle: [0.0; 3], pavement: data::pavements(TownRegion::Chernarus)[0].clone(), pavement_narrow: data::pavements(TownRegion::Chernarus)[1].clone(), wires: true,
-            bus_stops: 1, pumps: 1, tree_spacing: 0.0, benches: 0.4, parked: 0.0, signs: true,
+            bus_stops: 1, pumps: 1, tree_spacing: 0.0, benches: 0.4, parked: 0.0,
+            street_parking: 0.0, street_parking_angles: default_street_parking_angles(), street_parking_lines: false, street_parking_railings: 0.0, crossings: default_crossings(), signs: true,
         }
     }
+}
+
+pub const DEFAULT_PAD_MARGIN: f32 = 0.2;
+pub const DEFAULT_PAD_FALLOFF: f32 = 1.4;
+
+fn default_pad_margin() -> f32 {
+    DEFAULT_PAD_MARGIN
+}
+
+fn default_pad_falloff() -> f32 {
+    DEFAULT_PAD_FALLOFF
 }
 
 /// What happens to the ground.
@@ -751,6 +836,13 @@ pub struct TownGround {
     pub max_slope: f32,
     /// Levels the ground under buildings that would not stand level.
     pub flatten: bool,
+    /// Extra flat margin around levelled building pads, in metres.
+    #[serde(default = "default_pad_margin")]
+    pub pad_margin: f32,
+    /// Blend distance outside levelled building pads, in metres. Automatically clamped when
+    /// another building or a road stands closer.
+    #[serde(default = "default_pad_falloff")]
+    pub pad_falloff: f32,
     /// Trees, bushes and grass models in the way of streets, buildings and yards are taken away.
     pub clear: bool,
     /// Paints the surfaces below.
@@ -770,7 +862,10 @@ pub struct TownGround {
 
 impl Default for TownGround {
     fn default() -> Self {
-        Self { max_slope: 14.0, flatten: true, clear: true, paint: true, yard: String::new(), roadside: String::new(), middle: String::new(), past_road: 0.0, skip: Vec::new() }
+        Self {
+            max_slope: 14.0, flatten: true, pad_margin: DEFAULT_PAD_MARGIN, pad_falloff: DEFAULT_PAD_FALLOFF,
+            clear: true, paint: true, yard: String::new(), roadside: String::new(), middle: String::new(), past_road: 0.0, skip: Vec::new(),
+        }
     }
 }
 
@@ -864,26 +959,26 @@ impl TownGen {
             TownSize::SmallTown => {
                 g.radius = 330.0;
                 g.streets.bridges.most = 2;
-                g.streets = TownStreets { block: 80.0, length: 260.0, curves: 0.45, exits: 3, branches: 0.9, lanes: 0.25, dead_ends: 0.6, square: 34.0, ..g.streets };
+                g.streets = TownStreets { block: 80.0, length: 260.0, curves: 0.45, exits: 3, branches: 0.9, lanes: 0.25, dead_ends: 0.25, square: 34.0, ..g.streets };
                 g.zones = [zone([1.0, 4.0], [2.0, 12.0], 0.03, 0.85, 0.0), zone([2.0, 7.0], [5.0, 34.0], 0.16, 0.45, 0.0), zone([3.0, 10.0], [8.0, 46.0], 0.24, 0.05, 0.0)];
-                g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, garages: 2, petrol_stations: 1, farms: 1, works: 1, parks: 1, ..Default::default() };
+                g.services = TownServices { shops: 2, kiosks: 1, pubs: 1, churches: 1, clinics: 1, police: 1, fire_stations: 1, schools: 1, offices: 1, garages: 2, petrol_stations: 1, farms: 1, works: 1, parks: 1, cemeteries: 1, ..Default::default() };
                 (g.turn, g.askew, g.plots.second_row) = (2.5, 0.25, 0.5);
                 g.estates = TownEstates { count: 1, blocks: [2, 4], ..g.estates };
-                g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true, true, false], bus_stops: 2, pumps: 2, tree_spacing: 16.0, benches: 0.6, parked: 1.0, ..g.street_side };
+                g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true, true, false], bus_stops: 2, pumps: 2, tree_spacing: 16.0, benches: 0.6, parked: 1.0, street_parking: 0.45, street_parking_lines: true, street_parking_railings: 0.45, ..g.street_side };
             }
             TownSize::City => {
                 g.radius = 480.0;
                 g.streets.bridges.most = 4;
                 g.car_parks = TownCarParks { share: 0.85, bays: [4, 18], ..g.car_parks };
-                g.streets = TownStreets { layout: TownLayout::Grid, block: 140.0, length: 700.0, curves: 0.45, exits: 4, branches: 0.78, lanes: 0.1, dead_ends: 0.7, square: 48.0, ..g.streets };
+                g.streets = TownStreets { layout: TownLayout::Grid, block: 140.0, length: 700.0, curves: 0.45, exits: 4, branches: 0.78, lanes: 0.1, dead_ends: 0.28, square: 48.0, ..g.streets };
                 // Measured on real towns: those of Poland and Bohemia grew by themselves, those of
                 // Russia have more straight streets and even blocks.
                 g.streets.regular = match region { TownRegion::Livonia => 0.15, TownRegion::Chernarus => 0.3, TownRegion::ChernarusSakhal => 0.45, TownRegion::Sakhal => 0.6 };
                 g.streets.curves *= 1.2 - g.streets.regular;
                 g.zones = [zone([1.0, 3.0], [1.0, 8.0], 0.03, 0.95, 0.0), zone([2.0, 7.0], [6.0, 42.0], 0.28, 0.6, 0.0), zone([3.0, 9.0], [8.0, 56.0], 0.36, 0.08, 0.0)];
-                g.services = TownServices { others: 0, shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 2, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0, works: 4, parks: 3 };
+                g.services = TownServices { others: 0, shops: 4, kiosks: 4, pubs: 2, churches: 1, clinics: 2, police: 1, fire_stations: 1, schools: 1, offices: 2, garages: 6, petrol_stations: 2, farms: 0, works: 4, parks: 3, cemeteries: 1, ..Default::default() };
                 g.estates = TownEstates { count: match region { TownRegion::Sakhal => 6, TownRegion::ChernarusSakhal => 5, _ => 4 }, blocks: [4, 9], ..g.estates };
-                g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true; 3], bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, parked: 1.8, ..g.street_side };
+                g.street_side = TownStreetSide { lamp_spacing: 30.0, pavements: [true; 3], bus_stops: 4, pumps: 3, tree_spacing: 14.0, benches: 0.7, parked: 1.8, street_parking: 0.6, street_parking_lines: true, street_parking_railings: 0.5, ..g.street_side };
                 g.zones[0].closed = 0.3;
                 (g.middle, g.outer) = (0.38, 0.78);
                 g.turn = 1.0;
@@ -987,7 +1082,7 @@ impl TownGen {
 
     /// How many buildings and places are placed by number.
     pub fn counted(&self) -> u32 {
-        TownRole::COUNTED.iter().map(|r| self.services.count(*r)).sum::<u32>() + self.services.parks + self.groups.iter().map(|g| g.count).sum::<u32>()
+        TownRole::COUNTED.iter().map(|r| self.services.count(*r)).sum::<u32>() + self.services.parks + self.services.cemeteries + self.groups.iter().map(|g| g.count).sum::<u32>()
     }
 
     pub fn remove_prefab(&mut self, id: u64) {
@@ -1215,6 +1310,9 @@ pub struct Town {
     pub pads: Vec<(usize, [f32; 2])>,
     /// Level ground under a whole prefab, held by one of its objects.
     pub plates: Vec<(usize, crate::footprint::Footprint)>,
+    /// Requested building-pad margin and falloff, carried from [`TownGround`].
+    pub pad_margin: f32,
+    pub pad_falloff: f32,
     pub paint: Vec<TownPaint>,
     /// Where plants are taken away.
     pub cleared: Clearing,
@@ -1256,6 +1354,26 @@ pub fn build(w: &mut World, db: &ModelDb, catalog: &[dayz_road_tool::roads::Cata
     town.lift_on_walks();
     job.check()?;
     let mut out = town.finish();
+    if g.yards.ivy > 0.01 {
+        let ivy_cfg = crate::ivy::IvyGen {
+            building_chance: g.yards.ivy.clamp(0.0, 1.0),
+            coverage: 0.5,
+            walls: false,
+            seed: g.seed as u32,
+            ..Default::default()
+        };
+        let things: Vec<(u32, Obj, String)> = out.objects.iter().enumerate().filter_map(|(i, o)| {
+            let path = w.objects.models.get(o.model as usize)?.path.clone();
+            let info = db.get(&path);
+            let grp = crate::snow::group_of(&path, &info);
+            (grp == Some(crate::snow::Group::Buildings)).then_some((i as u32, *o, path))
+        }).collect();
+        if !things.is_empty() {
+            if let Ok(ivy_objs) = crate::ivy::ivy_objects(w, db, &ivy_cfg, &things, job) {
+                out.objects.extend(ivy_objs);
+            }
+        }
+    }
     (out.roads, out.spans, out.bridges) = (roads, spans, count);
     Ok(out)
 }

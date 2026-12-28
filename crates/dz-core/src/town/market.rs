@@ -56,12 +56,19 @@ impl Builder<'_> {
                 if !self.fits(&f, &Room { others: 1.0, road: 0.2, behind: 0.0 }) {
                     continue;
                 }
+                let hall_pose = hall.as_ref().filter(|_| long > size).map(|h| {
+                    let back = long * 0.5 - BEHIND;
+                    self.pose(&h.model, h.face, f.at(0.0, back - h.deep), (-out[0]).atan2(-out[1]), 0.0)
+                });
+                if let Some((_, ref foot)) = hall_pose {
+                    if !self.off_walks(foot, 1.0) || !self.off_roads(foot, 1.5) {
+                        continue;
+                    }
+                }
                 self.square = Some(f);
                 self.kept.push(f);
                 self.free.push(f);
-                if let Some(h) = hall.as_ref().filter(|_| long > size) {
-                    let back = long * 0.5 - BEHIND;
-                    let (o, foot) = self.pose(&h.model, h.face, f.at(0.0, back - h.deep), (-out[0]).atan2(-out[1]), 0.0);
+                if let (Some(h), Some((o, foot))) = (hall.as_ref().filter(|_| long > size), hall_pose) {
                     self.put_building(o, foot, &h.path, rng);
                     let behind = self.edge(street, t) + 0.5 + long;
                     self.hall = Some(self.placed.len());

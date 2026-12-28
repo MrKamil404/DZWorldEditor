@@ -1,6 +1,7 @@
 //! Putting a finished place on the map in place of the one its generator made before.
-use super::Town;
+use super::{Town, DEFAULT_PAD_FALLOFF, DEFAULT_PAD_MARGIN};
 use crate::edit::Change;
+use crate::footprint::{Footprint, Solids};
 use crate::library::RemovedObject;
 use crate::model_info::ModelDb;
 use crate::objects::FLAG_ABSOLUTE;
@@ -81,16 +82,76 @@ pub fn put(w: &mut World, db: &ModelDb, id: u64, town: Town, models: &[String]) 
         change.push((i, None, Some(o)));
     }
     // The level ground under buildings first: where it reaches a street, the street wins.
-    for (k, f) in &town.plates {
-        if let Some(mut m) = crate::gen::pad_modifier(w, ids[*k], f.half[0], f.half[1], 0.3, 5.0) {
+    // Use minimal default margin/falloff and clamp each pad against neighbouring pads and roads so
+    // slopes do not pull adjacent buildings or carriageways out of level.
+    let base_margin = if town.pad_falloff > 0.0 { town.pad_margin } else { DEFAULT_PAD_MARGIN }.clamp(0.0, 2.0);
+    let base_falloff = if town.pad_falloff > 0.0 { town.pad_falloff } else { DEFAULT_PAD_FALLOFF }.clamp(0.3, 6.0);
+    let mut pad_solids = Solids::default();
+    let plate_foots: Vec<Footprint> = town.plates.iter().map(|(_, f)| *f).collect();
+    for f in &plate_foots {
+        pad_solids.push(*f);
+    }
+    let pad_foots: Vec<Option<Footprint>> = town.pads.iter().map(|(k, [hx, hz])| {
+        let o = w.objects.get(ids[*k])?;
+        let f = Footprint::new([o.x, o.z], o.yaw, [*hx, *hz]);
+        pad_solids.push(f);
+        Some(f)
+    }).collect();
+    let road_lines: Vec<(&[[f32; 2]], f32)> = town.roads.iter()
+        .map(|r| (r.road.centerline.as_slice(), r.width * 0.5))
+        .chain(w.routes.iter().map(|r| (r.points.as_slice(), 4.0)))
+        .collect();
+    let clamp_pad = |foot: &Footprint, self_idx: usize, want_margin: f32, want_falloff: f32| -> (f32, f32) {
+        let search = want_margin + want_falloff + 4.0;
+        let mut clearance = f32::MAX;
+        for (i, other) in pad_solids.near_numbered(foot, search) {
+            if i == self_idx {
+                continue;
+            }
+            let g = foot.gap(other);
+            if g > -0.1 {
+                clearance = clearance.min(g.max(0.0));
+            }
+        }
+        for &(pts, half_w) in &road_lines {
+            for seg in pts.windows(2) {
+                let d = foot.distance_to(seg[0], seg[1]) - half_w;
+                if d < clearance {
+                    clearance = d.max(0.0);
+                }
+            }
+        }
+        if !clearance.is_finite() {
+            return (want_margin, want_falloff);
+        }
+        let margin = want_margin.min((clearance * 0.2).max(0.0));
+        let falloff = want_falloff.min((clearance * 0.45 - margin).max(0.3));
+        (margin, falloff)
+    };
+    let mut solid_idx = 0usize;
+    let plate_bounds: Vec<(f32, f32)> = plate_foots.iter().map(|foot| {
+        let b = clamp_pad(foot, solid_idx, (base_margin * 0.75).min(0.3), (base_falloff * 0.85).max(0.3));
+        solid_idx += 1;
+        b
+    }).collect();
+    let pad_bounds: Vec<Option<(f32, f32)>> = pad_foots.iter().map(|foot| {
+        let foot = foot.as_ref()?;
+        let b = clamp_pad(foot, solid_idx, base_margin, base_falloff);
+        solid_idx += 1;
+        Some(b)
+    }).collect();
+    drop(road_lines);
+    for ((k, f), &(margin, falloff)) in town.plates.iter().zip(&plate_bounds) {
+        if let Some(mut m) = crate::gen::pad_modifier(w, ids[*k], f.half[0], f.half[1], margin, falloff) {
             // It lies where the prefab does, not round the object that holds it.
             (m.x, m.z, m.yaw) = (f.centre[0], f.centre[1], f.axes[1][0].atan2(f.axes[1][1]).to_degrees());
             widen(&mut area, w.modifier_rect(&m));
             w.modifiers.push(m);
         }
     }
-    for (k, [hx, hz]) in &town.pads {
-        if let Some(m) = crate::gen::pad_modifier(w, ids[*k], *hx, *hz, 0.8, 5.0) {
+    for ((k, [hx, hz]), bounds) in town.pads.iter().zip(&pad_bounds) {
+        let Some((margin, falloff)) = *bounds else { continue };
+        if let Some(m) = crate::gen::pad_modifier(w, ids[*k], *hx, *hz, margin, falloff) {
             widen(&mut area, w.modifier_rect(&m));
             w.modifiers.push(m);
         }

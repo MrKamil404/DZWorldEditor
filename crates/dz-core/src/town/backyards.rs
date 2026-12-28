@@ -135,7 +135,13 @@ impl Builder<'_> {
                 if to + 1 < row.len() && wide(to + 1, row.len() - 1) < 12.0 {
                     to = row.len() - 1;
                 }
-                let gardens = back.gardens != rng.gen_bool(0.15);
+                let gardens = if self.g.yards.back_gardens <= 0.0 {
+                    false
+                } else if self.g.yards.back_gardens >= 1.0 {
+                    true
+                } else {
+                    back.gardens != rng.gen_bool(0.15)
+                };
                 self.back_yard_of(&row[from..=to], [f32::MIN, f32::MAX], deep, &waits, Back { gardens, ..back.clone() }, rng);
                 from = to + 1;
             }
@@ -366,7 +372,7 @@ impl Builder<'_> {
                 self.set("garage_row_small", yard, yard.at(x, deep - 3.6), yard.away() + PI, 0.0, 0.4, rng);
                 self.plazas.push(vec![yard.at(x - 9.4, 0.0), yard.at(x + 9.4, 0.0), yard.at(x + 9.4, deep - 6.4), yard.at(x - 9.4, deep - 6.4)]);
                 for k in 0..3 {
-                    if rng.gen_bool(0.35) {
+                    if self.g.yards.wrecks > 0.0 && rng.gen_bool(0.35) {
                         self.car(CARS.choose(rng).unwrap(), yard.at(x + (k as f32 - 1.0) * 6.0, deep - 10.0), yard.away(), rng.gen_range(-20.0..20.0), Some(&yard.outline));
                     }
                 }

@@ -26117,5 +26117,81 @@
     "pl": "{0}: {1} domków, {2} innych budynków, {3} obiektów",
     "de": "{0}: {1} Hütten, {2} andere Gebäude, {3} Objekte",
     "ru": "{0}: {1} домиков, {2} других зданий, {3} объектов"
+  },
+  "Cemeteries": {"pl": "Cmentarze", "de": "Friedhöfe", "ru": "Кладбища"},
+  "Walled graveyards with rows of graves, crosses, tombstones, a chapel and old trees.": {
+    "pl": "Ogrodzone cmentarze z rzędami grobów, krzyżami, nagrobkami, kapliczką i starymi drzewami.",
+    "de": "Ummauerte Friedhöfe mit Gräberreihen, Kreuzen, Grabsteinen, einer Kapelle und alten Bäumen.",
+    "ru": "Огороженные кладбища с рядами могил, крестами, надгробиями, часовней и старыми деревьями."
+  },
+  "Churchyard cemeteries": {"pl": "Cmentarze przykościelne", "de": "Kirchhöfe", "ru": "Прицерковные кладбища"},
+  "Share of churches that have a small graveyard on the plot beside them.": {
+    "pl": "Udział kościołów, które mają na działce obok mały cmentarz.",
+    "de": "Anteil der Kirchen, neben denen ein kleiner Friedhof auf dem Grundstück liegt.",
+    "ru": "Доля церквей, рядом с которыми на участке есть небольшое кладбище."
+  },
+  "Different fence at the front": {"pl": "Inny płot od ulicy", "de": "Anderer Zaun zur Straße", "ru": "Другой забор со стороны улицы"},
+  "Uses a neater fence along the street and a simpler wire or wooden fence on the sides and back.": {
+    "pl": "Daje ładniejszy płot od strony ulicy, a prostszy siatkowy lub drewniany po bokach i z tyłu działki.",
+    "de": "Verwendet zur Straße hin einen ordentlicheren Zaun und an den Seiten und hinten einen einfacheren Draht- oder Holzzaun.",
+    "ru": "Ставит более аккуратный забор вдоль улицы и более простой сетчатый или деревянный по бокам и сзади."
+  },
+  "Damaged fence panels": {"pl": "Uszkodzone przęsła płotu", "de": "Beschädigte Zaunfelder", "ru": "Повреждённые секции забора"},
+  "Share of fence sections that use broken or sagging panels where the game has them.": {
+    "pl": "Udział przęseł płotu, które używają połamanych lub przechylonych wariantów, jeśli gra je posiada.",
+    "de": "Anteil der Zaunabschnitte, die zerbrochene oder schiefe Varianten nutzen, sofern im Spiel vorhanden.",
+    "ru": "Доля секций забора, использующих сломанные или покосившиеся варианты, если они есть в игре."
+  },
+  "Open gates": {"pl": "Uchylone bramy i furtki", "de": "Offene Tore", "ru": "Приоткрытые ворота и калитки"},
+  "Share of yard gates left standing ajar.": {
+    "pl": "Udział bram i furtek na działkach pozostawionych uchylonymi.",
+    "de": "Anteil der Gartentore, die einen Spalt offen stehen.",
+    "ru": "Доля ворот и калиток на участках, оставленных приоткрытыми."
+  },
+  "Weeds along fences": {"pl": "Chwasty przy płotach", "de": "Unkraut an Zäunen", "ru": "Сорняки вдоль заборов"},
+  "Footpaths and driveways": {"pl": "Ścieżki i podjazdy", "de": "Fußwege und Einfahrten", "ru": "Дорожки и подъезды"},
+  "Share of buildings with vanilla ivy. Off by default so it does not double up with the Ivy on buildings generator.": {
+    "pl": "Udział budynków z waniliowym bluszczem. Domyślnie wyłączone, aby nie nakładało się na generator Bluszcz na budynkach.",
+    "de": "Anteil der Gebäude mit Spiel-Efeu. Standardmäßig aus, damit es sich nicht mit dem Generator Efeu an Gebäuden doppelt.",
+    "ru": "Доля зданий с ванильным плющом. По умолчанию выключено, чтобы не дублировать генератор «Плющ на зданиях»."
+  },
+  "Roadside parking strips": {"pl": "Pasy parkingowe przy ulicy", "de": "Parkstreifen an der Straße", "ru": "Парковочные полосы вдоль улиц"},
+  "Share of paved central streets with a continuous parking strip between the road and the stepped pavement.": {
+    "pl": "Udział utwardzonych ulic w centrum z ciągłym pasem parkingowym między jezdnią a odsuniętym chodnikiem.",
+    "de": "Anteil befestigter Straßen im Zentrum mit einem durchgehenden Parkstreifen zwischen Fahrbahn und zurückgesetztem Gehweg.",
+    "ru": "Доля центральных улиц с твёрдым покрытием со сплошной парковочной полосой между дорогой и смещённым тротуаром."
+  },
+  "Parallel 0°": {"pl": "Równoległe 0°", "de": "Längs 0°", "ru": "Параллельно 0°"},
+  "Angled 45°": {"pl": "Skośne 45°", "de": "Schräg 45°", "ru": "Под углом 45°"},
+  "Perpendicular 90°": {"pl": "Prostopadłe 90°", "de": "Quer 90°", "ru": "Перпендикулярно 90°"},
+  "Parking bay lines": {"pl": "Linie miejsc parkingowych", "de": "Parkplatzlinien", "ru": "Разметка парковочных мест"},
+  "Paints white stall lines inside roadside parking strips.": {
+    "pl": "Maluje białe linie miejsc postojowych w pasach parkingowych przy ulicy.",
+    "de": "Malt weiße Stellplatzlinien in den Parkstreifen an der Straße.",
+    "ru": "Рисует белые линии разметки внутри придорожных парковочных полос."
+  },
+  "Railings along parking": {"pl": "Barierki przy parkingu", "de": "Geländer am Parkstreifen", "ru": "Ограждения вдоль парковки"},
+  "Share of roadside parking strips separated from the pavement by pedestrian railings instead of kerbs.": {
+    "pl": "Udział pasów parkingowych przy ulicy oddzielonych od chodnika barierkami dla pieszych zamiast krawężników.",
+    "de": "Anteil der Parkstreifen an der Straße, die durch Fußgängergeländer statt Bordsteinen vom Gehweg getrennt sind.",
+    "ru": "Доля придорожных парковочных полос, отделённых от тротуара пешеходными ограждениями вместо бордюров."
+  },
+  "Pedestrian crossings": {"pl": "Przejścia dla pieszych", "de": "Fußgängerüberwege", "ru": "Пешеходные переходы"},
+  "Share of junctions, bus stops and public buildings on paved streets that get a zebra crossing and signs.": {
+    "pl": "Udział skrzyżowań, przystanków i budynków publicznych przy utwardzonych ulicach z pasami i znakami przejścia.",
+    "de": "Anteil der Kreuzungen, Haltestellen und öffentlichen Gebäude an befestigten Straßen mit Zebrastreifen und Schildern.",
+    "ru": "Доля перекрёстков, остановок и общественных зданий на асфальтированных улицах с «зеброй» и знаками."
+  },
+  "Building pad margin m": {"pl": "Margines płyty pod budynkiem m", "de": "Rand der Gebäudeplatte m", "ru": "Отступ площадки под зданием м"},
+  "Flat rim around each building's footprint. Kept tight and clamped automatically against nearby roads and buildings.": {
+    "pl": "Płaski margines wokół obrysu budynku. Utrzymywany ciasno i automatycznie ograniczany względem dróg oraz sąsiednich budynków.",
+    "de": "Flacher Rand um den Grundriss jedes Gebäudes. Eng gehalten und automatisch gegen nahe Straßen und Gebäude begrenzt.",
+    "ru": "Ровный отступ вокруг контура здания. Держится минимальным и автоматически ограничивается рядом с дорогами и соседними зданиями."
+  },
+  "Building pad falloff m": {"pl": "Zanik płyty pod budynkiem m", "de": "Übergang der Gebäudeplatte m", "ru": "Спад площадки под зданием м"},
+  "Slope blend outside the flat rim. Clamped automatically so neighbouring pads and roads do not cut into each other.": {
+    "pl": "Łagodne przejście skarpy poza płaskim marginesem. Ograniczane automatycznie, aby sąsiednie płyty i drogi na siebie nie nachodziły.",
+    "de": "Sanfter Übergang außerhalb des flachen Randes. Automatisch begrenzt, damit sich benachbarte Platten und Straßen nicht einschneiden.",
+    "ru": "Плавный переход склона за пределами площадки. Автоматически ограничивается, чтобы соседние площадки и дороги не накладывались."
   }
 }

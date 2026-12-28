@@ -354,8 +354,8 @@ impl Grower<'_> {
                     let here = t;
                     t += rng.gen_range(50.0..130.0);
                     let zone = self.g.zone(self.area.out(at));
-                    // The yards behind the terraced houses in the middle stay whole.
-                    if rng.gen::<f32>() > s.dead_ends * self.free() * [0.3, 1.0, 0.8][zone] || !self.area.contains(at) || self.by_bridge(i, here) || self.meetings(i).iter().any(|(_, j, _)| (j - here).abs() < 26.0) {
+                    // Keep the centre and inner ring free of short dead-end alleys so blocks stay connected.
+                    if rng.gen::<f32>() > s.dead_ends * self.free() * [0.0, 0.25, 0.75][zone] || !self.area.contains(at) || self.by_bridge(i, here) || self.meetings(i).iter().any(|(_, j, _)| (j - here).abs() < 26.0) {
                         continue;
                     }
                     let aim = bearing(d) + std::f32::consts::FRAC_PI_2 * side + rng.gen_range(-0.25..0.25);
@@ -467,8 +467,12 @@ impl Grower<'_> {
         // The last ones grown first: a street is cut back once what met it is settled.
         for i in (0..self.streets.len()).rev() {
             let s = &self.streets[i];
-            // One that goes on over a bridge ends at that.
-            if s.there || s.level == 0 || s.to.is_some() || self.decks.iter().any(|d| d.a == i && !gone[d.b]) || rng.gen::<f32>() < share {
+            // One that goes on over a bridge ends at that. Keep dead ends rare in the centre and
+            // inner ring so town streets form connected blocks rather than stubby cul-de-sacs.
+            let end_pt = *s.points.last().unwrap_or(&self.area.centre);
+            let zone = self.g.zone(self.area.out(end_pt));
+            let keep_share = share * [0.08, 0.30, 1.0][zone];
+            if s.there || s.level == 0 || s.to.is_some() || self.decks.iter().any(|d| d.a == i && !gone[d.b]) || rng.gen::<f32>() < keep_share {
                 continue;
             }
             let last = self.meetings(i).into_iter().filter(|(k, _, _)| !gone[*k] && Some(*k) != self.streets[i].from).map(|(_, t, _)| t).fold(0.0, f32::max);
@@ -496,7 +500,7 @@ impl Grower<'_> {
         let found = self.streets.iter().enumerate().filter(|(i, _)| *i != from).filter_map(|(i, s)| {
             let (d, t, at) = nearest(&s.points, p);
             let to = bearing([at[0] - p[0], at[1] - p[1]]);
-            (d > 12.0 && d < self.g.streets.block * 0.9 && turn(to, dir) < 50f32.to_radians() && self.can_join(i, t, to) && self.way_open(p, at)).then_some((d, i, at))
+            (d > 12.0 && d < self.g.streets.block * 1.2 && turn(to, dir) < 65f32.to_radians() && self.can_join(i, t, to) && self.way_open(p, at)).then_some((d, i, at))
         }).min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((_, i, at)) = found {
             grown.points.push(at);

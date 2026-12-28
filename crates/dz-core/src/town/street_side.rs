@@ -112,13 +112,16 @@ impl Builder<'_> {
                         continue;
                     }
                     let model = if bus { path(stop) } else if livonia || rng.gen_bool(0.5) { path("misc_well_pump_yellow") } else { path("misc_well_pump_blue") };
-                    if let Some(f) = self.roadside(model, i, side, t, if bus { 0.4 } else { 1.4 }, 0.0, 1.5, rng) {
+                    if let Some(f) = self.roadside(model, i, side, t, if bus { 0.4 + self.walk(i, t).map_or(0.0, |w| w.gap.max(0.0)) } else { 1.4 }, 0.0, 1.5, rng) {
                         self.kept.push(f.grown(0.8));
                         taken.push(f.centre);
                         if bus {
-                            let ahead = t - side * (f.half[0].max(f.half[1]) + 1.6);
-                            if let Some(f) = self.roadside(path(sign), i, side, ahead, 0.5, 0.0, 0.2, rng) {
-                                self.kept.push(f.grown(0.3));
+                            let span = f.half[0].max(f.half[1]);
+                            self.stops.push((i, side, t, span));
+                            let gap_off = self.walk(i, t).map_or(0.0, |w| w.gap.max(0.0));
+                            let ahead = t - side * (span + 1.6);
+                            if let Some(sf) = self.roadside(path(sign), i, side, ahead, 0.5 + gap_off, 0.0, 0.2, rng) {
+                                self.kept.push(sf.grown(0.3));
                             }
                         }
                         break;
@@ -163,8 +166,11 @@ impl Builder<'_> {
             self.lamps(i, &want, rng);
         }
         self.raise_poles(&want);
+        self.dress_stops(&want, rng);
         self.street_trees(&want, rng);
+        self.roadside_parking(&want, rng);
         self.kerb_cars(want.parked, rng);
+        self.pedestrian_crossings(&want, rng);
         self.post_boxes(&want, rng);
         if want.signs {
             self.signs(rng);
@@ -404,6 +410,10 @@ impl Builder<'_> {
             if self.road_kind(i) == 2 {
                 continue;
             }
+            // Streets with a dedicated parking strip already hold cars cleanly off the lane.
+            if self.walks[i].as_ref().is_some_and(|w| w.parking.is_some()) {
+                continue;
+            }
             // At the kerb where that stands on the road.
             let half = self.net.streets[i].half.min(self.walks[i].as_ref().map_or(f32::MAX, |w| w.line + super::pavements::OVER));
             if half < 3.0 {
@@ -434,6 +444,353 @@ impl Builder<'_> {
                     }
                     t += every * rng.gen_range(0.4..1.6);
                 }
+            }
+        }
+    }
+
+    /// Enriches placed bus stops with a bin, bench and street lamp after buildings are in place
+    /// so street furniture never splits a terraced row.
+    fn dress_stops(&mut self, want: &super::TownStreetSide, rng: &mut StdRng) {
+        let stops = self.stops.clone();
+        for (i, side, t, span) in stops {
+            let gap_off = self.walk(i, t).map_or(0.0, |w| w.gap.max(0.0));
+            let ahead = t - side * (span + 1.6);
+            let after = t + side * (span + 1.3);
+            if rng.gen_bool(0.7) {
+                let _ = self.roadside(self.local("garbage_bin2"), i, side, after, 0.5 + gap_off, 0.0, 0.1, rng);
+            }
+            if rng.gen_bool(0.45) {
+                let _ = self.roadside(self.local("misc_bench4"), i, side, after + side * 1.8, 0.6 + gap_off, 0.0, 0.15, rng);
+            }
+            if want.lamp_spacing >= 8.0 && rng.gen_bool(0.65) {
+                let _ = self.roadside(&want.lamp.clone(), i, side, ahead - side * 1.4, 0.5 + gap_off, 0.0, 0.15, rng);
+            }
+        }
+    }
+
+    /// Fills continuous roadside parking strips (0° parallel, 45° angled, 90° perpendicular)
+    /// between the carriageway edge and the stepped sidewalk with:
+    /// - curb-extension sidewalk islands (`sidewalk3_wideb_4m` + `sidewalk3_border` + lamp/tree)
+    ///   every ~36 m and at strip ends, feeding [`Builder::parking_crossings`] for zebra crossings,
+    /// - scaled white bay lines (`misc_football_line`) when `street_parking_lines` is enabled,
+    /// - optional pedestrian railings (`wall_railing_2_slope`) along the sidewalk edge when rolled
+    ///   by `street_parking_railings`, or kerb borders (`sidewalk3_border`) otherwise,
+    /// - parking signs, angled/parallel parked wrecks, oil decals, and paved asphalt strips.
+    fn roadside_parking(&mut self, want: &super::TownStreetSide, rng: &mut StdRng) {
+        if want.street_parking <= 0.01 {
+            return;
+        }
+        let fill = if want.parked > 0.0 { (want.parked * 0.45).clamp(0.45, 0.78) } else { 0.0 };
+        let line_m = want.street_parking_lines.then(|| self.model(path("misc_football_line"))).flatten();
+        let slab_m = self.model(path("sidewalk3_wideb_4m")).or_else(|| self.model(path("sidewalk3_wide_12m")));
+        let kerb_m = self.model(path("sidewalk3_border"));
+        let has_rail = self.model(path("wall_railing_2")).is_some();
+        let has_rail_ends = self.model(path("wall_railing_endl")).is_some() && self.model(path("wall_railing_endr")).is_some();
+        let lamp_m = (want.lamp_spacing >= 8.0).then(|| self.model(&want.lamp.clone())).flatten();
+
+        for i in 0..self.net.streets.len() {
+            let Some(walk) = self.walks[i].clone() else { continue };
+            let Some(sp) = walk.parking else { continue };
+            let half = self.net.streets[i].half;
+            let bay_mid = half + sp.depth * 0.5;
+            let junctions: Vec<f32> = self.corners.iter().flat_map(|c| c.arms()).filter(|a| a.0 == i).map(|a| a.2).collect();
+            let pitch = if sp.angle_deg < 10.0 { 6.2 } else if sp.angle_deg < 60.0 { 3.6 } else { 3.1 };
+            let with_railings = has_rail && want.street_parking_railings > 0.01 && rng.gen::<f32>() < want.street_parking_railings.clamp(0.0, 1.0);
+            let mut street_islands: Vec<f32> = Vec::new();
+
+            for side in [1.0f32, -1.0] {
+                let entries = self.entries(i, side);
+                let mut t = (walk.from + 8.0).max(8.0);
+                let end = (walk.to - 8.0).min(self.lengths[i] - 8.0);
+                let mut signed = false;
+                let mut strip_from: Option<f32> = None;
+                let mut strip_to = t;
+                let mut run_since_island = 0.0f32;
+                let mut bay_idx = 0usize;
+                // Continuous sub-runs between islands/entries/junctions for seamless railing/kerb chains.
+                let mut runs: Vec<(f32, f32)> = Vec::new();
+                let mut cur_run: Option<(f32, f32)> = None;
+
+                while t < end {
+                    let near_j = junctions.iter().any(|j| (j - t).abs() < 10.0);
+                    let in_entry = entries.iter().any(|e| t >= e[0] - 1.8 && t <= e[1] + 1.8);
+                    let near_stop = self.stops.iter().any(|&(si, _, st, _)| si == i && (st - t).abs() < 9.0);
+                    if near_j || in_entry || near_stop {
+                        if let Some(r) = cur_run.take() { runs.push(r); }
+                        t += 2.0;
+                        continue;
+                    }
+                    // Every ~34 m of continuous parking, build a curb-extension sidewalk island
+                    // reaching out to the carriageway so pedestrians cross safely at a clear bulb.
+                    let make_island = (run_since_island >= 32.0 && t + 12.0 < end)
+                        || (side < 0.0 && street_islands.iter().any(|&it| (it - t).abs() < 3.5));
+                    if make_island {
+                        if let Some(r) = cur_run.take() { runs.push(r); }
+                        let island_t = if side < 0.0 {
+                            street_islands.iter().copied().find(|&it| (it - t).abs() < 3.5).unwrap_or(t)
+                        } else {
+                            t
+                        };
+                        let (ic, iout) = self.at(i, side, island_t, bay_mid);
+                        let iahead = (-iout[1] * side).atan2(iout[0] * side);
+                        let ibox = Footprint::new(ic, iahead.to_degrees(), [sp.depth * 0.48, 3.0]);
+                        if self.area.contains(ic) && !self.site.solids.hit(&ibox, 0.15) && self.off_roads_of(&ibox, 0.3, |k| k != i) {
+                            // Paving slabs spanning from road edge to the stepped sidewalk.
+                            if let Some(m) = &slab_m {
+                                let (sx, sz) = m.info.footprint();
+                                let step_d = sx.min(sz).max(2.2);
+                                let mut d = half + step_d * 0.45;
+                                while d < half + sp.depth + 0.4 {
+                                    let (p, _) = self.at(i, side, island_t, d);
+                                    let (mut o, _) = self.pose(m, usize::from(sx > sz), p, iahead, 0.0);
+                                    o.elevation = 0.02;
+                                    self.out.objects.push(o);
+                                    d += step_d * 0.85;
+                                }
+                            }
+                            // Kerb borders framing both ends of the island.
+                            if let Some(km) = &kerb_m {
+                                for end_s in [-2.8f32, 2.8] {
+                                    let (kp, kout) = self.at(i, side, island_t + end_s, bay_mid);
+                                    let kdir = kout[0].atan2(kout[1]);
+                                    let (kx, kz) = km.info.footprint();
+                                    let (mut o, _) = self.pose(km, usize::from(kx > kz), kp, kdir, 0.0);
+                                    o.scale = (sp.depth / (kx.max(kz) * 2.0).max(1.0)).clamp(0.55, 1.15);
+                                    self.out.objects.push(o);
+                                }
+                            }
+                            // Lamp + pavement tree on the island (matches simulator curb extension).
+                            if let Some(lm) = &lamp_m {
+                                let (lp, lout) = self.at(i, side, island_t - side * 1.4, half + sp.depth * 0.72);
+                                let lface = self.front_of(lm, super::TownFront::Auto, rng);
+                                let (o, lf) = self.pose(lm, lface, lp, (-lout[0]).atan2(-lout[1]), 0.0);
+                                if !self.site.solids.hit(&lf, 0.2) {
+                                    self.put(o, lf);
+                                }
+                            }
+                            if sp.depth >= 3.6 && rng.gen_bool(0.55) {
+                                let (tp, _) = self.at(i, side, island_t + side * 1.4, half + sp.depth * 0.65);
+                                self.pavement_tree(tp, 0.6, rng);
+                            }
+                            self.free.push(ibox);
+                            if side > 0.0 {
+                                street_islands.push(island_t);
+                                self.parking_crossings.push((i, island_t));
+                            }
+                            run_since_island = 0.0;
+                            t += 7.0;
+                            continue;
+                        }
+                    }
+
+                    let (centre, out) = self.at(i, side, t, bay_mid);
+                    let ahead = (-out[1] * side).atan2(out[0] * side);
+                    let stall_rad = sp.angle_deg.to_radians();
+                    let car_dir = if sp.angle_deg < 10.0 {
+                        ahead + if (side > 0.0) == rng.gen_bool(0.85) { 0.0 } else { PI }
+                    } else if sp.angle_deg < 60.0 {
+                        ahead + side * stall_rad + if rng.gen_bool(0.7) { 0.0 } else { PI }
+                    } else {
+                        out[0].atan2(out[1]) + if rng.gen_bool(0.65) { PI } else { 0.0 }
+                    };
+                    let check = Footprint::new(centre, ahead.to_degrees(), [sp.depth * 0.42, pitch * 0.45]);
+                    if !self.area.contains(centre) || self.site.solids.hit(&check, 0.2) || self.free.hit(&check, 0.1) || self.kept.iter().any(|k| k.gap(&check) < 0.8) || !self.off_roads_of(&check, 0.4, |k| k != i) {
+                        if let Some(r) = cur_run.take() { runs.push(r); }
+                        t += pitch;
+                        continue;
+                    }
+                    let (bay_a, bay_b) = (t - pitch * 0.5, t + pitch * 0.5);
+                    cur_run = Some(match cur_run {
+                        Some((a, _)) => (a, bay_b),
+                        None => (bay_a, bay_b),
+                    });
+                    if strip_from.is_none() {
+                        strip_from = Some(bay_a);
+                        // Pair a crossing right before the start of the parking strip too.
+                        if side > 0.0 && t > walk.from + 10.0 {
+                            self.parking_crossings.push((i, (t - 4.5).max(walk.from + 4.5)));
+                        }
+                    }
+                    strip_to = bay_b;
+                    if !signed {
+                        let _ = self.roadside(path("sign_parking"), i, side, t - pitch * 0.6, walk.gap + 0.4, 0.0, 0.15, rng);
+                        signed = true;
+                    }
+                    // Scaled white bay lines (never protruding onto the carriageway).
+                    if let Some(lm) = &line_m {
+                        let (lx, lz) = lm.info.footprint();
+                        let line_len = (lx.max(lz) * 2.0).max(1.0);
+                        if sp.angle_deg >= 10.0 || bay_idx > 0 {
+                            let (lp, lout) = self.at(i, side, t - pitch * 0.5, bay_mid);
+                            let lahead = (-lout[1] * side).atan2(lout[0] * side);
+                            let line_dir = if sp.angle_deg < 10.0 {
+                                lout[0].atan2(lout[1])
+                            } else if sp.angle_deg < 60.0 {
+                                lahead + side * stall_rad
+                            } else {
+                                lout[0].atan2(lout[1])
+                            };
+                            let want_len = if sp.angle_deg < 10.0 {
+                                (sp.depth - 0.35).max(1.6)
+                            } else if sp.angle_deg < 60.0 {
+                                (sp.depth * 1.25 - 0.3).max(3.2)
+                            } else {
+                                (sp.depth - 0.35).max(3.4)
+                            };
+                            let (mut o, _) = self.pose(lm, usize::from(lx > lz), lp, line_dir, 0.0);
+                            o.scale = (want_len / line_len).clamp(0.22, 0.92);
+                            o.elevation = 0.028;
+                            self.out.objects.push(o);
+                        }
+                    }
+                    if rng.gen::<f32>() < fill {
+                        let car = super::services::CARS.choose(rng).unwrap();
+                        if self.car(car, centre, car_dir, rng.gen_range(-3.5..3.5), None) && rng.gen_bool(0.35) {
+                            self.litter("wreck_decal_small1", centre, car_dir);
+                        }
+                    }
+                    bay_idx += 1;
+                    run_since_island += pitch;
+                    t += pitch;
+                }
+                if let Some(r) = cur_run.take() { runs.push(r); }
+                // Lay continuous, joined pedestrian railings (`wall_railing_2` + end caps via
+                // `fence_objects` with `follow_slope`) or kerb borders along each parking run,
+                // leaving clean walk-through gaps at islands, crossings and driveways.
+                let border_d = half + sp.depth + if with_railings { 0.16 } else { 0.06 };
+                for (ra, rb) in runs {
+                    let span = rb - ra;
+                    if span < 3.8 {
+                        continue;
+                    }
+                    // Trim ends slightly so pedestrians step cleanly onto the pavement at islands/entries.
+                    let (fa, fb) = (ra + 0.6, rb - 0.6);
+                    if fb - fa < 2.6 {
+                        continue;
+                    }
+                    let steps = ((fb - fa) / 3.0).ceil().max(1.0) as usize;
+                    let line: Vec<Point> = (0..=steps).map(|k| self.at(i, side, fa + (fb - fa) * k as f32 / steps as f32, border_d).0).collect();
+                    if with_railings {
+                        let fg = crate::library::FenceGen {
+                            model: path("wall_railing_2").into(),
+                            start_model: if has_rail_ends && fb - fa >= 6.0 { path("wall_railing_endl").into() } else { String::new() },
+                            end_model: if has_rail_ends && fb - fa >= 6.0 { path("wall_railing_endr").into() } else { String::new() },
+                            ends_inside: true,
+                            join_corners: false,
+                            follow_slope: true,
+                            seed: rng.gen(),
+                            ..Default::default()
+                        };
+                        let mut placed_rails = Vec::new();
+                        for o in crate::gen::fence_objects(self.w, self.db, &line, &fg) {
+                            let mpath = self.w.objects.models[o.model as usize].path.clone();
+                            let info = self.db.get(&mpath);
+                            let rf = Footprint::of(&o, &info);
+                            if !self.site.solids.hit(&rf, 0.05) && !self.free.hit(&rf, 0.0) {
+                                placed_rails.push((o, rf));
+                            }
+                        }
+                        for (o, rf) in placed_rails {
+                            self.put(o, rf);
+                        }
+                    } else if kerb_m.is_some() {
+                        let fg = crate::library::FenceGen {
+                            model: path("sidewalk3_border").into(),
+                            join_corners: false,
+                            follow_slope: true,
+                            seed: rng.gen(),
+                            ..Default::default()
+                        };
+                        for o in crate::gen::fence_objects(self.w, self.db, &line, &fg) {
+                            self.out.objects.push(o);
+                        }
+                    }
+                }
+                // Paint hard surface under the parking strip so bays read cleanly as paved asphalt.
+                if let Some(a) = strip_from.filter(|a| strip_to - *a > 4.0) {
+                    let steps = ((strip_to - a) / 6.0).ceil().max(1.0) as usize;
+                    let mut poly = Vec::with_capacity((steps + 1) * 2);
+                    for k in 0..=steps {
+                        let s = a + (strip_to - a) * k as f32 / steps as f32;
+                        poly.push(self.at(i, side, s, half - 0.1).0);
+                    }
+                    for k in (0..=steps).rev() {
+                        let s = a + (strip_to - a) * k as f32 / steps as f32;
+                        poly.push(self.at(i, side, s, half + sp.depth + 0.2).0);
+                    }
+                    self.plazas.push(poly);
+                }
+            }
+        }
+    }
+
+    /// Places vanilla pedestrian crossings (`decal_crosswalk` + pair of `sign_pedcrossing`) on
+    /// streets with pavements, matching ChernarusPlus (99% on sidewalk streets near junctions,
+    /// bus stops, schools, shops, hospitals and offices).
+    fn pedestrian_crossings(&mut self, want: &super::TownStreetSide, rng: &mut StdRng) {
+        if want.crossings <= 0.01 {
+            return;
+        }
+        let Some(cross_m) = self.model(path("decal_crosswalk")) else { return };
+        let mut placed_pts: Vec<Point> = Vec::new();
+        let mut candidates: Vec<(usize, f32, bool)> = Vec::new();
+
+        // 0. Roadside parking curb-extension islands (priority: every island pairs with a crossing!).
+        for &(street, t) in &self.parking_crossings {
+            candidates.push((street, t, true));
+        }
+        // 1. Bus stops.
+        for &(street, _, t, _) in &self.stops {
+            candidates.push((street, t + 6.5, false));
+        }
+        // 2. Public buildings (schools, hospitals/clinics, shops, offices).
+        for p in &self.placed {
+            if matches!(p.role, TownRole::School | TownRole::Clinic | TownRole::Shop | TownRole::Office) {
+                candidates.push((p.street, p.t, false));
+            }
+        }
+        // 3. Major junctions on sidewalk streets.
+        for c in &self.corners {
+            for (street, _, t, way) in c.arms() {
+                if self.lengths[street] > 28.0 {
+                    candidates.push((street, t + way * 9.0, false));
+                }
+            }
+        }
+
+        for (street, t, from_parking) in candidates {
+            let Some(walk) = self.walks.get(street).and_then(|w| w.as_ref()) else { continue };
+            if t < walk.from + 4.0 || t > walk.to - 4.0 || t < 6.0 || t > self.lengths[street] - 6.0 {
+                continue;
+            }
+            let (mid, dir) = along(&self.net.streets[street].points, t);
+            if !self.area.contains(mid) || !self.site.dry(self.w, mid) {
+                continue;
+            }
+            let min_apart = if from_parking { 26.0 } else { 36.0 };
+            if placed_pts.iter().any(|q| (q[0] - mid[0]).hypot(q[1] - mid[1]) < min_apart) {
+                continue;
+            }
+            if !from_parking && rng.gen::<f32>() >= want.crossings.clamp(0.0, 1.0) {
+                continue;
+            }
+            let yaw_rad = dir[0].atan2(dir[1]);
+            // Align the crosswalk's long axis across the carriageway so the zebra stripes run
+            // along the traffic direction.
+            let (cx, cz) = cross_m.info.footprint();
+            let face = usize::from(cz > cx);
+            let (mut o, _) = self.pose(&cross_m, face, mid, yaw_rad, 0.0);
+            o.elevation = 0.025;
+            let ground = |x: f32, z: f32| self.w.height.sample(mid[0] + x, mid[1] + z);
+            let (rise_x, rise_z) = ((ground(1.5, 0.0) - ground(-1.5, 0.0)) / 3.0, (ground(0.0, 1.5) - ground(0.0, -1.5)) / 3.0);
+            let (s, c) = o.yaw.to_radians().sin_cos();
+            o.pitch = -(rise_x * s + rise_z * c).atan().to_degrees();
+            o.roll = (rise_x * c - rise_z * s).atan().to_degrees();
+            self.out.objects.push(o);
+            placed_pts.push(mid);
+            if want.signs {
+                self.sign("sign_pedcrossing", street, (t - 2.2).max(2.0), true, rng);
+                self.sign("sign_pedcrossing", street, (t + 2.2).min(self.lengths[street] - 2.0), false, rng);
             }
         }
     }
