@@ -2,7 +2,7 @@
 //! with the search classic roads are found with. Either way the road becomes points of the
 //! network, as few as keep it on its line, so it is edited like any other.
 
-use super::{add, bed::RoadGrade, bridge::Bridge, cross, len, mul, sub, EdgeShape, RoadNet, RoadStyle, P};
+use super::{add, bed::RoadGrade, bridge::Bridge, cross, len, mul, sub, tunnel::Tunnel, EdgeShape, RoadNet, RoadStyle, P};
 use crate::{
     gen::{self, InlandWater, RouteRequest},
     world::World,
@@ -19,6 +19,8 @@ pub struct Path {
     pub fixed: BTreeSet<usize>,
     /// Where it runs on a bridge, from which point to which.
     pub bridges: Vec<[usize; 2]>,
+    /// The same where it runs through a tunnel.
+    pub tunnels: Vec<[usize; 2]>,
     /// It joins the roads on the ground it crosses.
     pub joins: bool,
     /// How far the road may leave the line, m.
@@ -31,8 +33,15 @@ impl Path {
         Path { fixed: (0..points.len()).collect(), points, ..Default::default() }
     }
 
-    /// A searched line through the clicked points, with the ends of its bridges.
-    fn found(line: &[P], clicked: &[[f32; 2]], spans: &[(P, P, usize)], s: &dayz_road_tool::document::RoutingSettings) -> Path {
+    /// Straight from `a` to `b`, all of it on a bridge or, with `tunnel`, through a hill.
+    pub(crate) fn built(a: [f32; 2], b: [f32; 2], tunnel: bool) -> Path {
+        let all = vec![[0, 1]];
+        let (bridges, tunnels) = if tunnel { (Vec::new(), all) } else { (all, Vec::new()) };
+        Path { points: vec![a, b], fixed: [0, 1].into(), bridges, tunnels, joins: false, tolerance: 1.0 }
+    }
+
+    /// A searched line through the clicked points, with the ends of its bridges and tunnels.
+    pub(crate) fn found(line: &[P], clicked: &[[f32; 2]], spans: &[(P, P, usize)], s: &dayz_road_tool::document::RoutingSettings) -> Path {
         // Half of what the search left free beside the line.
         let mut out = Path { joins: true, tolerance: (s.tolerance * 0.5).clamp(0.4, 4.0), ..Default::default() };
         let marks: Vec<P> = clicked.iter().map(|p| [p[0] as f64, p[1] as f64]).chain(spans.iter().flat_map(|s| [s.0, s.1])).collect();
@@ -52,26 +61,35 @@ impl Path {
             let d = |k: &usize| len(sub([out.points[*k][0] as f64, out.points[*k][1] as f64], p));
             d(a).total_cmp(&d(b))
         });
-        out.bridges = spans.iter().filter_map(|s| Some([at(s.0)?, at(s.1)?])).filter(|s| s[0] < s[1]).collect();
+        let built = |tunnel: bool| spans.iter().filter(|s| (s.2 == dayz_road_tool::routing::TUNNEL) == tunnel).filter_map(|s| Some([at(s.0)?, at(s.1)?])).filter(|s| s[0] < s[1]).collect::<Vec<_>>();
+        (out.bridges, out.tunnels) = (built(false), built(true));
         // And a point a few metres before and after, so the road comes onto a bridge straight and
         // does not bend on it.
         let last = out.points.len() - 1;
-        out.fixed.extend(out.bridges.iter().flat_map(|b| [b[0].saturating_sub(2), b[0], b[1], (b[1] + 2).min(last)]).collect::<Vec<_>>());
+        out.fixed.extend(out.bridges.iter().chain(&out.tunnels).flat_map(|b| [b[0].saturating_sub(2), b[0], b[1], (b[1] + 2).min(last)]).collect::<Vec<_>>());
         out
     }
 
     fn on_bridge(&self, from: usize, to: usize) -> bool {
         self.bridges.iter().any(|b| from >= b[0] && to <= b[1])
     }
+
+    fn in_tunnel(&self, from: usize, to: usize) -> bool {
+        self.tunnels.iter().any(|b| from >= b[0] && to <= b[1])
+    }
+}
+
+/// A bridge of any length can be made, as high as the settings let it be.
+pub(crate) fn any_bridge() -> dayz_road_tool::rails::BridgeKit {
+    dayz_road_tool::rails::BridgeKit { model: String::new(), start: [0.0, 0.0], end: [0.0, 6.0], deck: 0.0, pier: 200.0, max_pieces: usize::MAX }
 }
 
 /// The line of a road through the points of `req`: searched across the terrain within its
 /// settings when it says so, or else along them, with bridges over the gaps and the `water` it
 /// meets. `w` need hold no objects.
 pub fn find(w: &World, req: &RouteRequest, water: &InlandWater, job: &Job) -> Result<Path> {
-    use dayz_road_tool::{rails::BridgeKit, routing};
-    // A bridge of any length can be made, as high as the settings let it be.
-    let kit = BridgeKit { model: String::new(), start: [0.0, 0.0], end: [0.0, 6.0], deck: 0.0, pier: 200.0, max_pieces: usize::MAX };
+    use dayz_road_tool::routing;
+    let kit = any_bridge();
     let line: Vec<P> = req.points.iter().map(|p| [p[0] as f64, p[1] as f64]).collect();
     let s = &req.settings;
     if req.terrain_route {
@@ -100,10 +118,14 @@ pub fn find(w: &World, req: &RouteRequest, water: &InlandWater, job: &Job) -> Re
 }
 
 /// What new roads are made as.
+#[derive(Clone)]
 pub struct NewRoad<'a> {
     pub family: &'a str,
     pub bridge: Bridge,
+    pub tunnel: Tunnel,
     pub grade: Option<RoadGrade>,
+    /// Set for the carriageways of a motorway, by [`RoadNet::lay_motorway`].
+    pub motorway: Option<super::motorway::Motorway>,
 }
 
 impl RoadNet {
@@ -122,7 +144,13 @@ impl RoadNet {
             let id = match self.nearest_node(p, 0.75) {
                 Some(id) => id,
                 None => match self.road_at(styles, p, 0.75).and_then(|(e, q)| self.split_edge(e, q)) {
-                    Some(id) => id,
+                    Some(id) => {
+                        // Both carriageways of a motorway keep the same points.
+                        if let Some(at) = self.beside_motorway(id) {
+                            self.add_beside(id, at);
+                        }
+                        id
+                    }
                     None => self.add_node(p),
                 },
             };
@@ -130,7 +158,9 @@ impl RoadNet {
                 if let Some(e) = self.connect(l, id, road.family) {
                     let new = self.edges.iter_mut().find(|x| x.id == e)?;
                     new.grade = road.grade;
+                    new.motorway = road.motorway.clone();
                     new.bridge = path.on_bridge(from, k).then(|| road.bridge.clone());
+                    new.tunnel = path.in_tunnel(from, k).then(|| road.tunnel.clone());
                     made = Some(e);
                 }
             }
@@ -140,7 +170,7 @@ impl RoadNet {
     }
 
     /// The road nearest `p` within `max` metres of its middle, and the point of it nearest `p`.
-    fn road_at(&self, styles: &HashMap<String, RoadStyle>, p: [f32; 2], max: f64) -> Option<(u64, [f32; 2])> {
+    pub(crate) fn road_at(&self, styles: &HashMap<String, RoadStyle>, p: [f32; 2], max: f64) -> Option<(u64, [f32; 2])> {
         let p = [p[0] as f64, p[1] as f64];
         // Only roads that can reach it: laying out the whole network for every point would take long.
         let near = self.near(p, p, 60.0);
@@ -187,7 +217,7 @@ impl RoadNet {
         let ground: Vec<&EdgeShape> = lines.shapes.iter().filter(|s| near.edge(s.edge).is_some_and(|e| e.bridge.is_none() && e.tunnel.is_none())).collect();
         let mut hits: Vec<(usize, f64, P)> = Vec::new();
         for k in 1..path.points.len() {
-            if path.on_bridge(k - 1, k) {
+            if path.on_bridge(k - 1, k) || path.in_tunnel(k - 1, k) {
                 continue;
             }
             let (a, b) = (path.points[k - 1], path.points[k]);
@@ -220,7 +250,7 @@ impl RoadNet {
             path.points.insert(k, p);
             let moved = |i: usize| if i >= k { i + 1 } else { i };
             path.fixed = path.fixed.iter().map(|i| moved(*i)).chain([k]).collect();
-            path.bridges.iter_mut().for_each(|b| *b = [moved(b[0]), moved(b[1])]);
+            path.bridges.iter_mut().chain(&mut path.tunnels).for_each(|b| *b = [moved(b[0]), moved(b[1])]);
             added += 1;
         }
     }
@@ -233,7 +263,7 @@ impl RoadNet {
 
 impl Path {
     /// Takes in more of the line's points, until the road through them stays on the line.
-    fn keep_to_line(&mut self, family: &str) {
+    pub(super) fn keep_to_line(&mut self, family: &str) {
         for _ in 0..24 {
             let keep: Vec<usize> = self.fixed.iter().copied().collect();
             let mut net = RoadNet::default();
@@ -283,11 +313,11 @@ mod tests {
     }
 
     fn request(points: &[[f32; 2]], terrain_route: bool) -> RouteRequest {
-        RouteRequest { family: "asf2".into(), points: points.to_vec(), terrain_route, settings: Default::default(), forbidden: Vec::new(), roads: Vec::new(), start: None, laid: Vec::new(), decks: Vec::new() }
+        RouteRequest { motorway: None, family: "asf2".into(), points: points.to_vec(), terrain_route, settings: Default::default(), forbidden: Vec::new(), roads: Vec::new(), start: None, laid: Vec::new(), decks: Vec::new(), ..Default::default() }
     }
 
     fn new_road() -> NewRoad<'static> {
-        NewRoad { family: "asf2", bridge: Default::default(), grade: Some(Default::default()) }
+        NewRoad { family: "asf2", bridge: Default::default(), tunnel: Default::default(), grade: Some(Default::default()), motorway: None }
     }
 
     #[test]

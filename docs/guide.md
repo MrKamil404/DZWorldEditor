@@ -322,6 +322,9 @@ keep those selected, delete them, or give them the model chosen in the Content B
 
 Everything the list can do is in [All commands](commands.md).
 
+**Planner...** makes a whole map step by step with the generators of the editor; see
+[Planner](generators.md#planner).
+
 **Find objects** (Ctrl+Shift+F) selects many objects at once; see [Objects](objects.md#find-objects).
 
 The colours of the editor are in **Settings > Display**. **Theme** is *Dark* (the default),

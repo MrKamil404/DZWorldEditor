@@ -871,7 +871,7 @@ pub(super) fn lay(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], net: &mu
                 (settings.bridge_max, settings.bridge_model) = (g.streets.bridges.longest as f64, g.streets.bridges.roads[way].model.clone());
                 settings.deck_raise = (*h - (height.sample(span.from[0], span.from[1]) + height.sample(span.to[0], span.to[1])) * 0.5) as f64;
             }
-            let req = gen::RouteRequest { family: family.clone(), points: drawn.clone(), terrain_route: false, settings: settings.clone(), forbidden: Vec::new(), roads: Vec::new(), start: None, laid: parts, decks };
+            let req = gen::RouteRequest { motorway: None, family: family.clone(), points: drawn.clone(), terrain_route: false, settings: settings.clone(), forbidden: Vec::new(), roads: Vec::new(), start: None, laid: parts, decks, ..Default::default() };
             let (profile, k) = (if g.streets.grade { beds[from..=upto].concat() } else { Vec::new() }, chain.streets[from]);
             roads.push((req, drawn, settings, profile, k));
             let generated = best.bridges.get(upto).and_then(|(span, _)| match &ways[net.decks[chain.decks[upto]].way] { Some(Way::Generated(style)) => Some((span, style)), _ => None });
@@ -888,7 +888,7 @@ pub(super) fn lay(w: &mut World, db: &ModelDb, catalog: &[CatalogPart], net: &mu
             let kind = net.streets[k].level.min(2) as usize;
             names[kind] += 1;
             let name = format!("{} {}", ["Main street", "Street", "Lane"][kind], names[kind]);
-            out.push(TownRoad { name, family: family.clone(), points, road, settings, profile, width: net.streets[k].half * 2.0 });
+            out.push(TownRoad { name, family: family.clone(), points, road, settings, profile, width: net.streets[k].half * 2.0, motorway: None });
         }
     }
     // Streets that were not laid carry no houses.

@@ -80,6 +80,8 @@ pub struct PanelContext {
     acts: std::cell::RefCell<Vec<Act>>,
     /// True when editing a saved user biome in the library rather than one inside a generator.
     library_biome: bool,
+    /// Only what says where the water goes is shown, for that step of the planner.
+    pub(super) only_water: bool,
 }
 
 enum Act {
@@ -134,6 +136,7 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
         absent,
         acts: Default::default(),
         library_biome: false,
+        only_water: false,
     })
 }
 
@@ -141,14 +144,15 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
 
 pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
     let Some(p) = &cx.biomes else { return };
-    ui.weak(t("Divides the map, or the shapes it is put on, between biomes and makes the ground, forests, rocks and satellite of each. A shape with a biome of its own always gets that one."));
-    if p.placed {
+    let whole = !p.only_water;
+    if whole { ui.weak(t("Divides the map, or the shapes it is put on, between biomes and makes the ground, forests, rocks and satellite of each. A shape with a biome of its own always gets that one.")); }
+    if p.placed && whole {
         let mut show = p.show;
         if crate::theme::check(ui, &mut show, t("Show the biomes on the map")).on_hover_text(t("Colours the map with the biomes as they would be laid out, before anything is made.")).changed() {
             p.acts.borrow_mut().push(Act::Show(show));
         }
     }
-    if let Some((_, plants)) = p.layout.as_ref().filter(|_| g.forests) {
+    if let Some((_, plants)) = p.layout.as_ref().filter(|_| g.forests && whole) {
         ui.weak(tf("About {0} trees and bushes", &[&grouped(*plants)]));
         if *plants > biomes::run::MAX_PLANTS {
             ui.colored_label(crate::theme::pal().warn, tf("That is more than {0}, the most one generator can plant: the forests will be made thinner everywhere.", &[&grouped(biomes::run::MAX_PLANTS)]));
@@ -158,8 +162,8 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
         ui.colored_label(crate::theme::pal().warn, tf("These biomes use files of {0}, which are not on the work drive: what is missing is left out.", &[&p.absent.join(", ")]));
     }
     group(ui, "biome_parts", t("What to make"), true, |ui| {
-        ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.mask, t("Surface mask")));
-        if g.mask && !p.locked {
+        if whole { ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.mask, t("Surface mask"))); }
+        if whole && g.mask && !p.locked {
             let max_res = p.max_tile_surfaces.saturating_sub(1);
             g.tile_reserve = g.tile_reserve.min(max_res);
             let budget = g.tile_budget(p.max_tile_surfaces);
@@ -171,12 +175,19 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
                 ui.weak(tf("max {0} of {1}", &[&budget.to_string(), &p.max_tile_surfaces.to_string()]));
             });
         }
-        crate::theme::check(ui, &mut g.forests, t("Forests and bushes"));
-        crate::theme::check(ui, &mut g.rocks, t("Rocks and stones"));
-        ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.satellite, t("Satellite image")));
+        if whole {
+            crate::theme::check(ui, &mut g.forests, t("Forests and bushes"));
+            crate::theme::check(ui, &mut g.rocks, t("Rocks and stones"));
+            ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.satellite, t("Satellite image")));
+        }
         ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.water, t("Ponds and lakes")));
         ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.streams, t("Streams and rivers")));
-        ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.wetlands, t("Wetlands")));
+        if whole {
+            ui.add_enabled_ui(!p.locked, |ui| crate::theme::check(ui, &mut g.wetlands, t("Wetlands")));
+            if p.placed && (g.water || g.streams) && !p.locked {
+                crate::theme::check(ui, &mut g.keep_water, t("Keep the water that was made")).on_hover_text(t("Running the generator again leaves its rivers and lakes where they are, whatever was built since. Switch it off to have new ones."));
+            }
+        }
         if p.locked { ui.weak(t("A map of the game keeps its ground and satellite, so only the forests and rocks are made.")); }
     });
     if p.placed && !p.locked && (g.water || g.streams) {
@@ -237,6 +248,12 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
             pond_shore_ui(ui, "biome_river", &mut g.river.shore, cx, g.mask);
         });
     }
+    if whole { panel_land(ui, g, cx, p); }
+    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+}
+
+/// The settings of all but the water.
+fn panel_land(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext, p: &PanelContext) {
     group(ui, "biome_beach", t("Coast and beaches"), false, |ui| {
         if g.mask && !p.locked {
             crate::theme::check(ui, &mut g.beach.paint, t("Paint beaches"));
@@ -285,6 +302,20 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
             number(ui, t("Distance from roads m"), &mut g.road_gap, 0.0..=60.0);
             number(ui, t("Distance from buildings m"), &mut g.building_gap, 0.0..=100.0);
             number(ui, t("Distance from other objects m"), &mut g.object_gap, 0.0..=30.0);
+            if !p.shape_layers.is_empty() || !g.keep_off.is_empty() {
+                row(ui, &t("Nothing grows on"), |ui| {
+                    let shown = if g.keep_off.is_empty() { t("Choose layers of shapes...") } else { g.keep_off.join(", ") };
+                    egui::ComboBox::from_id_salt("biome_keep_off").width(ui.available_width()).selected_text(shown).truncate().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show_ui(ui, |ui| {
+                        let gone: Vec<String> = g.keep_off.iter().filter(|l| !p.shape_layers.contains(l)).cloned().collect();
+                        for l in p.shape_layers.iter().chain(&gone) {
+                            let mut on = g.keep_off.contains(l);
+                            if ui.checkbox(&mut on, l).changed() {
+                                if on { g.keep_off.push(l.clone()) } else { g.keep_off.retain(|k| k != l) }
+                            }
+                        }
+                    }).response.on_hover_text(t("Trees, rocks and ponds stay off the polygons of these layers, as the planner has it with the fields."));
+                });
+            }
             let back = t("They come back when the generator is deleted. Locked objects and those of other generators and roads stay.");
             crate::theme::check(ui, &mut g.replace_plants, t("Replace the trees and bushes there")).on_hover_text(&back);
             crate::theme::check(ui, &mut g.replace_rocks, t("Replace the rocks there")).on_hover_text(&back);
@@ -297,7 +328,6 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
             if !p.has_satellite { ui.weak(t("The project has no satellite image yet: a new one is made, with the metres a pixel set in the Satellite tool.")); }
         });
     }
-    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
 }
 
 /// A number with a space between the thousands.
@@ -846,6 +876,7 @@ fn layout_key(w: &World, inst: &GeneratorInstance, g: &BiomeGen, locked: bool) -
         i.hash(&mut h);
         s.points.iter().chain(s.holes.iter().flatten()).for_each(|p| (p[0].to_bits(), p[1].to_bits()).hash(&mut h));
     }
+    for ring in g.keep_off_areas(w) { ring.iter().for_each(|p| (p[0].to_bits(), p[1].to_bits()).hash(&mut h)); }
     w.meta.sea_level.to_bits().hash(&mut h);
     w.meta.max_tile_surfaces.hash(&mut h);
     locked.hash(&mut h);
@@ -957,7 +988,7 @@ fn own_digs(inst: &GeneratorInstance) -> Vec<u64> {
 /// What new water, plants and rocks keep away from: roads, the objects that stay, and buildings,
 /// which are returned to be measured on another thread.
 fn stands_in_the_way(w: &World, inst: &GeneratorInstance, g: &BiomeGen, polygons: &[MapShape], input: &mut biomes::run::Input) -> RawBuildings {
-    input.keep_out = gen::KeepOut { roads: w.road_lines().into_iter().map(|r| r.line).collect(), buildings: Vec::new(), road_margin: 0.0, building_margin: 0.0 };
+    input.keep_out = gen::KeepOut { roads: w.road_lines().into_iter().map(|r| r.line).collect(), areas: g.keep_off_areas(w), ..Default::default() };
     input.existing = staying(w, inst, &takes_of(g), polygons);
     buildings_raw(w)
 }
@@ -1031,7 +1062,7 @@ fn water_at(shown: &Shown, v: &View, at: [f32; 3]) -> Option<Pick> {
 
 /// Whether a click may switch a river or lake: with the tools that pick things on the map, but
 /// not with a brush or while something is drawn, placed or moved.
-fn takes_clicks(app: &App) -> bool {
+pub(super) fn takes_clicks(app: &App) -> bool {
     use crate::app::{LineAction, ShapeTool};
     match app.mode {
         Mode::Generate => true,
@@ -1174,7 +1205,15 @@ fn water_spot(w: &Waters, pick: Pick) -> Option<dz_core::goto::Spot> {
 /// Runs a biome generator; asks first about surfaces the project does not have.
 pub(super) fn run(app: &mut App, id: u64) {
     let Some(g) = gen_mut(app, Owner::Map(id)).map(|g| g.clone()) else { return };
-    let Some(d) = &app.doc else { return };
+    let g = super::planner_ui::biomes_for(app, id, g);
+    if g.mask && ask_surfaces(app, id, BiomeApplyTarget::Run(id)) { return; }
+    start(app, id, g);
+}
+
+/// Asks about the surfaces a generator lacks, unless there are none or it was asked before.
+pub(super) fn ask_surfaces(app: &mut App, id: u64, target: BiomeApplyTarget) -> bool {
+    let Some(g) = gen_mut(app, Owner::Map(id)).map(|g| g.clone()) else { return false };
+    let Some(d) = &app.doc else { return false };
     if g.mask && !app.ground_locked() {
         let missing = g.missing_surfaces(&d.world.layers);
         if missing.iter().any(|(m, _)| !app.biomes.declined.contains(&(id, m.material.clone()))) {
@@ -1184,18 +1223,23 @@ pub(super) fn run(app: &mut App, id: u64) {
                 (m, exists, exists)
             }).collect();
             let name = d.world.generators.iter().find(|g| g.id == id).map(|g| g.name.clone()).unwrap_or_default();
-            app.dialog = Dialog::BiomeLayers(BiomeLayersDialog { name, target: BiomeApplyTarget::Run(id), items });
-            return;
+            app.dialog = Dialog::BiomeLayers(BiomeLayersDialog { name, target, items });
+            return true;
         }
     }
-    start(app, id, g);
+    false
+}
+
+/// The question about missing surfaces is not asked about these again.
+pub(super) fn decline_rest(app: &mut App, id: u64) {
+    let Some(g) = gen_mut(app, Owner::Map(id)).map(|g| g.clone()) else { return };
+    let missing = app.doc.as_ref().map(|d| g.missing_surfaces(&d.world.layers)).unwrap_or_default();
+    app.biomes.declined.extend(missing.into_iter().map(|(m, _)| (id, m.material)));
 }
 
 /// Goes on after the question about missing surfaces, which is not asked about these again.
 pub(super) fn go_on(app: &mut App, id: u64) {
-    let Some(g) = gen_mut(app, Owner::Map(id)).map(|g| g.clone()) else { return };
-    let missing = app.doc.as_ref().map(|d| g.missing_surfaces(&d.world.layers)).unwrap_or_default();
-    app.biomes.declined.extend(missing.into_iter().map(|(m, _)| (id, m.material)));
+    decline_rest(app, id);
     // Something else may have started while the question was open: then it waits its turn.
     super::run_generator(app, id);
 }
@@ -1226,6 +1270,7 @@ fn start(app: &mut App, id: u64, mut g: BiomeGen) {
     input.ground_locked = locked;
     input.work_drive = Some(root.clone());
     input.model_surfaces = app.library.model_surfaces.clone();
+    input.kept = g.keep_water.then(|| biomes::waters::Kept::of(inst)).flatten();
     let raw_buildings = if g.forests || g.rocks || g.water || g.streams {
         Some(stands_in_the_way(w, inst, &g, &polygons, &mut input))
     } else {
@@ -1241,7 +1286,8 @@ fn start(app: &mut App, id: u64, mut g: BiomeGen) {
     if g.streams && !locked { lite.road_net = w.road_net.clone(); }
     let roads_before = w.road_net.clone();
     let earlier = inst.mask_modifier.filter(|m| w.mask_mods.position(*m).is_some());
-    if earlier.is_some() { lite.mask_mods = w.mask_mods.clone(); }
+    input.over = if inst.target == GenTarget::Map { w.local_masks() } else { Vec::new() };
+    if earlier.is_some() || !input.over.is_empty() { lite.mask_mods = w.mask_mods.clone(); }
     let start_rev = d.history.revision;
     let label = inst.name.clone();
     let assets = app.assets.clone();
@@ -1259,7 +1305,10 @@ fn start(app: &mut App, id: u64, mut g: BiomeGen) {
         let (mw, mh) = (lite.mask.width, lite.mask.height);
         let tiles = under.zip(out.mask.take()).map(|(a, b)| {
             let mut t = dz_core::maskmod::diff_tiles(&a, &b, mw, mh, |_, _| false);
+            // What lies under towns and fields is not seen and takes no place on its tile.
+            let hidden = dz_core::maskmod::split_hidden(&lite, &mut t, &input.over);
             let dropped = dz_core::maskmod::keep_tile_limit(&lite, &mut t);
+            dz_core::maskmod::join_tiles(&mut t, hidden);
             (t, dropped)
         });
         let models = model_list(&lite);
@@ -1356,7 +1405,14 @@ fn finish(app: &mut App, id: u64, made: Made) {
     };
     if let Some(d) = &mut app.doc {
         if let Some(g) = d.world.generators.iter_mut().find(|g| g.id == id) { g.sat_modifier = sat; }
+        // The ground of towns, fields and the like stays on top of that of the whole map.
+        let (masks, sats) = (d.world.mask_mods.modifiers.clone(), d.world.sat.modifiers.clone());
+        let (mask, satellite) = d.world.under_local(id);
+        if mask.is_some() { d.history.push(label.clone(), Change::MaskMods(masks)); }
+        if satellite.is_some() { d.history.push(label.clone(), Change::Satellite(sats)); }
         d.history.end_group(label.clone());
+        if let Some(r) = mask { app.mask_recomposed(r); }
+        if let Some(r) = satellite { app.satellite_changed(r); }
     }
     // What was made can be seen now.
     (app.biomes.show, app.biomes.show_water) = (false, false);
@@ -1388,15 +1444,7 @@ pub fn script(app: &mut App, arg: &str) {
         }
         "set" => {
             let Some(g) = gen_mut(app, Owner::Map(id)) else { return };
-            let (Ok(mut now), Ok(serde_json::Value::Object(new))) = (serde_json::to_value(&*g), serde_json::from_str(rest)) else {
-                eprintln!("BIOMES bad settings");
-                return;
-            };
-            for (k, v) in new { now[k] = v; }
-            match serde_json::from_value(now) {
-                Ok(v) => *g = v,
-                Err(e) => eprintln!("BIOMES {e}"),
-            }
+            set_json(g, rest, "BIOMES");
         }
         "show" => app.biomes.show = rest != "0",
         "water" => match rest.split_once(' ') {

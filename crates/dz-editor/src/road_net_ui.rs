@@ -77,6 +77,8 @@ pub struct NetTool {
     /// New roads are laid through the clicked points when they are all there (and may be searched
     /// across the terrain), instead of being shown while they are drawn.
     pub by_points: bool,
+    /// A new road that crosses a motorway gets slip roads there, besides the viaduct.
+    pub interchange: bool,
     /// The kind of bridges such a road gets over gaps and water.
     pub new_bridge: String,
     /// The selected node and road.
@@ -130,6 +132,8 @@ pub struct NetTool {
     pub decks: Vec<(u64, Vec<[f32; 3]>)>,
     /// The network's roads from junction to junction, for what follows or lists them.
     pub roads: Vec<dz_core::world::RoadLine>,
+    /// The part of the other carriageway beside each part of a motorway.
+    beside: HashMap<u64, u64>,
     /// The parts of each of them.
     parts: Vec<Vec<u64>>,
     /// How the terrain under each of them is shaped, if it is.
@@ -344,9 +348,15 @@ pub fn road_at(app: &App, v: &View, mouse: Pos2, hit: [f32; 3]) -> Option<u64> {
     app.net.road_of(edge).map(|r| r.id)
 }
 
+/// Whether generated roads can be drawn and changed: with the experimental features, and on every
+/// map that has some, as the road network of the planner makes them.
+pub fn offered(app: &App) -> bool {
+    app.settings.experimental || app.doc.as_ref().is_some_and(|d| !d.world.road_net.edges.is_empty())
+}
+
 /// The whole generated road under a click of the Select tool.
 pub fn pick(app: &App, v: &View, mouse: Pos2) -> Option<u64> {
-    if !app.settings.experimental {
+    if !offered(app) {
         return None;
     }
     let (o, d) = v.ray(mouse);
@@ -361,10 +371,13 @@ pub fn building(app: &App) -> Option<(f32, String)> {
 
 /// The generated roads tool is in use.
 pub fn active(app: &App) -> bool {
-    app.mode == crate::app::Mode::Lines && app.settings.experimental && app.net.system == RoadSystem::Generated
+    app.mode == crate::app::Mode::Lines && app.net.system == RoadSystem::Generated && offered(app)
 }
 
 fn family(app: &App) -> String {
+    if app.line.motorway {
+        return app.line.motorway_family.clone();
+    }
     if !app.net.family.is_empty() {
         return app.net.family.clone();
     }
@@ -487,9 +500,9 @@ fn make_from_cache(cache: &road_net::cache::RoadCache) -> Vec<Made> {
 }
 
 /// Finds where the signs stand.
-fn place_signs(tool: &mut NetTool, net: &RoadNet, ground: &structure::Ground, db: &dz_core::model_info::ModelDb) {
+fn place_signs(tool: &mut NetTool, net: &RoadNet, ground: &structure::Ground, land: &dz_core::terrain::Heightmap, db: &dz_core::model_info::ModelDb) {
     tool.signs.clear();
-    for s in road_net::signs::placed_with_styles(net, &tool.layout, &tool.styles, ground) {
+    for s in road_net::signs::placed_with_styles(net, &tool.layout, &tool.styles, ground, Some(land)) {
         let k = match tool.sign_models.iter().position(|m| m.eq_ignore_ascii_case(&s.model)) {
             Some(k) => k,
             None => {
@@ -511,6 +524,10 @@ pub fn refresh(app: &mut App) {
         }
         return;
     };
+    // What was changed on one carriageway of a motorway comes to the other.
+    if let Some(before) = app.net.laid_for.as_ref().filter(|b| **b != doc.world.road_net) {
+        doc.world.road_net.follow_motorways(before);
+    }
     // The terrain under the roads follows them and the ground. While a point or slider is dragged it waits.
     let now = doc.history.revision;
     if !app.net.editing_live() && app.net.bedded.as_ref().is_none_or(|(r, n)| *r != now || *n != doc.world.road_net) {
@@ -539,10 +556,11 @@ pub fn refresh(app: &mut App) {
         tool.rebuild_ground_grid();
         let whole = net.whole_roads();
         tool.parts = whole.iter().map(|r| r.edges.clone()).collect();
+        tool.beside = net.motorway_pairs();
         let grades: HashMap<u64, RoadGrade> = net.edges.iter().filter_map(|e| Some((e.id, e.grade?))).collect();
         tool.grades = tool.parts.iter().map(|p| p.iter().find_map(|e| grades.get(e).copied())).collect();
         tool.roads = whole.into_iter().map(Into::into).collect();
-        place_signs(tool, net, &structure::Ground::around(net, &tool.layout, &doc.world.height), &app.db);
+        place_signs(tool, net, &structure::Ground::around(net, &tool.layout, &doc.world.height), &doc.world.height, &app.db);
         tool.laid_for = Some(net.clone());
         tool.rev += 1;
     }
@@ -671,7 +689,7 @@ pub fn refresh(app: &mut App) {
     let ground = structure::Ground::of(&doc.world, &tool.layout);
     if changed || tool.made_on != ground {
         tool.force_rebuild = false;
-        place_signs(tool, net, &ground, &app.db);
+        place_signs(tool, net, &ground, &doc.world.height, &app.db);
         let textures = tool.textures.get_or_insert_with(|| Arc::new(road_net::junction::Textures::new(root))).clone();
         textures.set_pictures(&doc.world.pictures);
         let (tx, rx) = std::sync::mpsc::channel();
@@ -805,13 +823,14 @@ pub fn finish(app: &mut App) {
         return;
     }
     let points = std::mem::take(&mut app.line.points);
+    let motorway = app.line.motorway;
     if !app.net.by_points {
         lay(app, road_net::route::Path::along(points));
         return;
     }
-    let req = app.route_request(family(app), points, app.line.route, app.line.routing.clone());
+    let req = app.route_request(family(app), points, app.line.route, if motorway { app.line.motorway_routing.clone() } else { app.line.routing.clone() });
     let Some(doc) = &app.doc else { return };
-    let water = dz_core::gen::InlandWater::of(&doc.world, &app.db);
+    let water = req.water.clone();
     let lite = doc.world.lite();
     app.spawn(t("Building road"), move |job| {
         let found = road_net::route::find(&lite, &req, &water, job);
@@ -836,23 +855,28 @@ fn shaped_as_new(app: &App) -> RoadGrade {
 /// How the terrain under new roads is shaped, if it is.
 fn new_grade(app: &App) -> Option<RoadGrade> {
     let l = &app.line;
+    let routing = if l.motorway { &l.motorway_routing } else { &l.routing };
     let mut g = shaped_as_new(app);
     // A road searched with cuttings and embankments needs them to keep to its grade.
-    let earthworks = app.net.by_points && l.route && l.routing.max_cut + l.routing.max_fill > 0.0;
-    if earthworks && (g.grading.max_grade <= 0.0 || g.grading.max_grade > l.routing.max_grade as f32) {
-        g.grading.max_grade = l.routing.max_grade as f32;
+    let earthworks = app.net.by_points && l.route && routing.max_cut + routing.max_fill > 0.0;
+    if earthworks && (g.grading.max_grade <= 0.0 || g.grading.max_grade > routing.max_grade as f32) {
+        g.grading.max_grade = routing.max_grade as f32;
     }
     (l.grade || earthworks).then_some(g)
 }
 
 fn lay(app: &mut App, path: road_net::route::Path) {
     let (fam, grade) = (family(app), new_grade(app));
-    let road = road_net::route::NewRoad { family: &fam, bridge: road_net::bridge::Bridge::new(&app.net.new_bridge), grade };
+    let road = road_net::route::NewRoad { family: &fam, bridge: road_net::bridge::Bridge::new(&app.net.new_bridge), tunnel: Default::default(), grade, motorway: None };
+    let make = app.line.motorway.then(|| app.line.motorway_make.clone());
     let Some(doc) = &mut app.doc else { return };
     let before = doc.world.road_net.clone();
-    let made = doc.world.road_net.lay_road(&app.net.styles, path, &road);
+    let made = match &make {
+        Some(m) => doc.world.road_net.lay_motorway(&app.net.styles, path, &road, m),
+        None => doc.world.lay_over(&app.net.styles, path, &road, app.net.interchange.then_some("asf3")),
+    };
     if before != doc.world.road_net {
-        doc.history.push(t("New road"), Change::RoadNet(before));
+        doc.history.push(if make.is_some() { t("New motorway") } else { t("New road") }, Change::RoadNet(before));
     }
     app.net.selected_edge = made;
     app.net.mark(None);
@@ -903,6 +927,7 @@ pub fn edit_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: 
         let by = (from - mouse.y) * per_point;
         doc.world.road_net = before.clone();
         doc.world.road_net.raise_nodes(&tool.marked(), by, grade);
+        doc.world.road_net.follow_motorways(&before);
         if down {
             tool.lift = Some((from, per_point, before));
             ctx.request_repaint();
@@ -1107,7 +1132,9 @@ pub fn draw(app: &App, painter: &egui::Painter, v: &View, world: &dz_core::world
     let tool = &app.net;
     let net = &world.road_net;
     let editing = app.line.action == crate::app::LineAction::Edit;
-    let (marked, parts) = if editing { (tool.marked(), tool.parts_marked()) } else { Default::default() };
+    let (marked, mut parts) = if editing { (tool.marked(), tool.parts_marked()) } else { Default::default() };
+    // The other carriageway of a motorway changes with the selected one.
+    parts.extend(parts.clone().iter().filter_map(|e| tool.beside.get(e)));
     let edge_colour = Color32::from_rgba_unmultiplied(255, 190, 90, 110);
     let draw_planes = (!v.ortho).then(|| v.widened(0.15).planes());
     let draw_reach = if v.ortho { (v.rect.width().max(v.rect.height()) * v.mpp * 0.85).max(50.0) } else { 2500.0 };
@@ -1172,11 +1199,16 @@ pub fn draw(app: &App, painter: &egui::Painter, v: &View, world: &dz_core::world
         }
         let fam = family(app);
         let mut preview = RoadNet::default();
-        let ids: Vec<u64> = pts.iter().map(|p| preview.add_node(*p)).collect();
-        for w in ids.windows(2) {
-            preview.connect(w[0], w[1], &fam);
-        }
         let styles: HashMap<String, RoadStyle> = [(fam.clone(), tool.styles.get(&fam).cloned().unwrap_or_else(|| RoadStyle::builtin(&fam)))].into();
+        if app.line.motorway {
+            let road = road_net::route::NewRoad { family: &fam, bridge: Default::default(), tunnel: Default::default(), grade: None, motorway: None };
+            preview.lay_motorway(&styles, road_net::route::Path::along(pts), &road, &app.line.motorway_make);
+        } else {
+            let ids: Vec<u64> = pts.iter().map(|p| preview.add_node(*p)).collect();
+            for w in ids.windows(2) {
+                preview.connect(w[0], w[1], &fam);
+            }
+        }
         for e in road_net::layout(&preview, &styles).edges {
             let mut outline = e.outline();
             if let Some(first) = outline.first().copied() {
@@ -1251,13 +1283,14 @@ pub fn outliner(app: &mut App, ui: &mut egui::Ui, filter: &str, terrain: bool) -
         if terrain && grade.is_none() {
             continue;
         }
-        let (id, name) = (app.net.roads[k].id, &app.net.roads[k].name);
-        let name = if terrain { tf("Under the road {0}", &[name]) } else { name.clone() };
-        if !name.to_ascii_lowercase().contains(filter) {
+        let id = app.net.roads[k].id;
+        let author = app.doc.as_ref().map_or("", |d| d.world.net_road_author(id));
+        if !crate::team_ui::shown(app, author) || (filter.is_empty() && theme::row_out_of_sight(ui)) {
             continue;
         }
-        let author = app.doc.as_ref().map_or("", |d| d.world.net_road_author(id));
-        if !crate::team_ui::shown(app, author) {
+        let name = &app.net.roads[k].name;
+        let name = if terrain { tf("Under the road {0}", &[name]) } else { name.clone() };
+        if !filter.is_empty() && (!name.to_ascii_lowercase().contains(filter) || theme::row_out_of_sight(ui)) {
             continue;
         }
         let name = crate::team_ui::with_author(team, &name, author);
@@ -1341,12 +1374,8 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
     }
     section(ui, &crate::icons::with(crate::icons::PATH, &t("Draw")), true, |ui| {
         ui.horizontal_wrapped(|ui| {
-            for (a, glyph, n) in [(LineAction::Road, crate::tool_icons::Glyph::RoadNew, "New road"), (LineAction::Edit, crate::tool_icons::Glyph::RoadEdit, "Edit routes")] {
-                ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
-                if crate::tool_icons::tile(ui, app.line.action == a, glyph, &t(n), t(n)).clicked() {
-                    app.line.action = a;
-                    app.line.points.clear();
-                }
+            if crate::panels::road_action_tiles(app, ui) {
+                app.line.points.clear();
             }
         });
         ui.add_space(4.0);
@@ -1363,7 +1392,16 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                     }
                 });
             });
-            app.net.family = current;
+            if app.line.motorway {
+                app.line.motorway_family = current;
+                crate::panels::motorway_fields(ui, &mut app.line.motorway_make);
+            } else {
+                app.net.family = current;
+                let crossed = app.doc.as_ref().is_some_and(|d| d.world.road_net.edges.iter().any(|e| e.motorway.is_some()) || d.world.routes.iter().any(|r| r.motorway.is_some()));
+                if crossed {
+                    crate::theme::check_row(ui, &mut app.net.interchange, t("Interchange at motorways")).on_hover_text(t("A road that crosses a motorway goes over it on a viaduct. With this it also gets four slip roads that join it to the motorway."));
+                }
+            }
             let methods = [
                 (true, crate::tool_icons::Glyph::DrawPoints, "By points", "Click the points of the road; Enter lays it through them."),
                 (false, crate::tool_icons::Glyph::DrawLive, "Live", "The road is shown as it will be while you draw it; Enter finishes it."),
@@ -1384,10 +1422,11 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                 crate::panels::route_across_fields(app, ui);
                 let searched = app.line.route;
                 crate::theme::subsection(ui, &t(if searched { "Route settings" } else { "Bridge settings" }), false, |ui| {
+                    let routing = if app.line.motorway { &mut app.line.motorway_routing } else { &mut app.line.routing };
                     if searched {
-                        crate::panels::routing_search_fields(ui, &mut app.line.routing);
+                        crate::panels::routing_search_fields(ui, routing);
                     }
-                    crate::panels::routing_bridge_fields(ui, &mut app.line.routing);
+                    crate::panels::routing_bridge_fields(ui, routing);
                     let mut kind = road_net::bridge::kind(&app.net.new_bridge).id.to_string();
                     choice(ui, "net_new_bridge", &t("Bridges"), &mut kind, false, &road_net::bridge::KINDS.iter().map(|k| (k.id, k.name)).collect::<Vec<_>>());
                     app.net.new_bridge = kind;
@@ -1436,6 +1475,20 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                     let before = doc.world.road_net.clone();
                     doc.world.road_net.edges.iter_mut().filter(|x| parts.contains(&x.id)).for_each(|x| x.family = current.clone());
                     doc.history.push(t("Road type"), Change::RoadNet(before));
+                }
+                if let Some(m) = &e.motorway {
+                    let width = app.net.styles.get(&e.family).map_or(12.0, |s| s.width);
+                    let was = road_net::motorway::Make::of(m, width);
+                    let mut make = was.clone();
+                    if crate::panels::motorway_fields(ui, &mut make) {
+                        app.net.edit_before.get_or_insert_with(|| doc.world.road_net.clone());
+                        doc.world.road_net.set_motorway(edge, &make.motorway(m.pair, width));
+                    }
+                    if !ui.ctx().is_using_pointer() && !ui.ctx().wants_keyboard_input() {
+                        if let Some(before) = app.net.edit_before.take().filter(|b| *b != doc.world.road_net) {
+                            doc.history.push(t("Motorway"), Change::RoadNet(before));
+                        }
+                    }
                 }
                 tunnel_sync = built_rows(ui, &mut doc.world.road_net, &mut doc.history, &mut app.net.mark_before, edge, &kits, &mut doc.world.pictures, &mut open_kit);
                 if road_net::rail::is_rail(&e.family) {

@@ -81,6 +81,7 @@ pub const MENUS: &[Command] = &[
     command("Selection", icons::SQUARES_FOUR, "Create preset", selected, |a| { a.create_preset(); }),
     command("Selection", icons::TREE_EVERGREEN, "Create forest preset", selected, |a| { a.create_forest_preset(); }),
     command("Selection", icons::SHUFFLE, "Randomize", selected, crate::find_ui::randomize_selection),
+    command("Edit", icons::MAP_TRIFOLD, "Planner...", project, crate::library_ui::planner_ui::open),
     command("Shapes", icons::WAVES, "Find water courses", idle, |a| a.find_water_courses()),
     command("View", icons::RULER, "Measure", project, |a| a.measure = crate::app::Measure { active: !a.measure.active, points: Vec::new() }),
     command("View", icons::CORNERS_OUT, "Full screen", |a| a.fullscreen || (a.doc.is_some() && !a.detached), |a| {

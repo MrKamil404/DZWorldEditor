@@ -154,7 +154,7 @@ fn roads_follow_their_objects() {
     }
     let am = ania.objects.intern("dz\\x.p3d");
     let road = ania.objects.insert(Obj { x: 700.0, z: 700.0, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: am, flags: 0 });
-    ania.routes.push(crate::world::RoadRoute { name: "r".into(), family: "asf2".into(), points: vec![[700.0, 700.0]], centerline: vec![], objects: vec![road], id: 77, grading: Default::default(), profile: Vec::new(), decks: vec![], terrain_route: true, settings: Default::default(), grade: false, grade_width: 9.0, grade_falloff: 12.0, modifier: None, parts: Vec::new(), fitted: Vec::new(), method: Default::default() });
+    ania.routes.push(crate::world::RoadRoute { motorway: None, name: "r".into(), family: "asf2".into(), points: vec![[700.0, 700.0]], centerline: vec![], objects: vec![road], id: 77, grading: Default::default(), profile: Vec::new(), decks: vec![], terrain_route: true, settings: Default::default(), grade: false, grade_width: 9.0, grade_falloff: 12.0, modifier: None, parts: Vec::new(), fitted: Vec::new(), method: Default::default() });
     merge_into(&base, &ania, &mut bartek, &HashMap::new());
     assert_eq!(bartek.routes.len(), 1);
     assert_eq!(bartek.objects.get(bartek.routes[0].objects[0]).unwrap().x, 700.0);

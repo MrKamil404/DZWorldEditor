@@ -5,24 +5,9 @@ use crate::library::RemovedObject;
 use crate::model_info::ModelDb;
 use crate::objects::FLAG_ABSOLUTE;
 use crate::terrain::Rect;
-use crate::world::{RoadGrading, RoadRoute, World};
+use crate::owned::{clear, own, put_roads, widen, Bank};
+use crate::world::{RoadGrading, World};
 use std::collections::{HashMap, HashSet};
-
-/// What the last run of a generator put on the map: its objects with the parts of its streets,
-/// and the ids of the streets and of the generated bridges.
-#[derive(Clone, Debug, Default)]
-pub struct Own {
-    pub objects: Vec<u32>,
-    pub routes: Vec<u64>,
-    pub net_roads: Vec<u64>,
-}
-
-pub fn own(w: &World, id: u64) -> Own {
-    let Some(g) = w.generators.iter().find(|g| g.id == id) else { return Own::default() };
-    let mut objects = g.objects.clone();
-    objects.extend(w.routes.iter().filter(|r| g.routes.contains(&r.id)).flat_map(|r| r.objects.iter().copied()));
-    Own { objects, routes: g.routes.clone(), net_roads: g.net_roads.clone() }
-}
 
 /// A light copy of the map for [`super::build`]: the land, surfaces, roads and the objects round
 /// `area`, all without what generator `id` made before.
@@ -30,7 +15,7 @@ pub fn copy_for(w: &World, id: u64, area: &super::Area) -> World {
     let old = own(w, id);
     let mine: HashSet<u32> = old.objects.iter().copied().collect();
     let mut c = w.lite();
-    let own_mods: Vec<u64> = w.modifiers.iter().filter(|m| m.attached.is_some_and(|a| mine.contains(&a)) || w.routes.iter().any(|r| old.routes.contains(&r.id) && r.modifier == Some(m.id))).map(|m| m.id).collect();
+    let own_mods = crate::owned::own_modifiers(w, id);
     if !own_mods.is_empty() {
         c.height = w.height_without(&own_mods);
     }
@@ -68,33 +53,6 @@ pub struct Put {
     pub area: Option<Rect>,
 }
 
-/// Takes the last run of generator `id` off the map: its objects, streets and levelled ground,
-/// and puts back the plants it cleared. Gives the changed ground.
-fn clear(w: &mut World, id: u64, change: &mut Vec<(u32, Option<crate::objects::Obj>, Option<crate::objects::Obj>)>) -> Option<Rect> {
-    let old = own(w, id);
-    let gone: HashSet<u32> = old.objects.iter().copied().collect();
-    change.extend(w.objects.remove_many(&old.objects).into_iter().map(|(i, o)| (i, Some(o), None)));
-    let mut drop: HashSet<u64> = w.routes.iter().filter(|r| old.routes.contains(&r.id)).filter_map(|r| r.modifier).collect();
-    drop.extend(w.modifiers.iter().filter(|m| m.attached.is_some_and(|a| gone.contains(&a))).map(|m| m.id));
-    let mut area: Option<Rect> = None;
-    for m in w.modifiers.iter().filter(|m| drop.contains(&m.id)) {
-        if let Some(r) = w.modifier_rect(m) {
-            area = Some(area.map_or(r, |a| a.union(r)));
-        }
-    }
-    w.modifiers.retain(|m| !drop.contains(&m.id));
-    w.routes.retain(|r| !old.routes.contains(&r.id));
-    let Some(g) = w.generators.iter_mut().find(|g| g.id == id) else { return area };
-    g.objects.clear();
-    g.routes.clear();
-    std::mem::take(&mut g.net_roads).iter().for_each(|e| w.road_net.remove_edge(*e));
-    let removed = std::mem::take(&mut g.removed);
-    let back: Vec<crate::objects::Obj> = removed.iter().map(|r| { let m = w.objects.intern(&r.model); r.object(m) }).collect();
-    let count = back.len();
-    change.extend(w.objects.insert_many(back, count).into_iter().map(|(i, o)| (i, None, Some(o))));
-    area
-}
-
 /// Puts `town` on the map as what generator `id` made. `models` are the model paths its objects
 /// count in.
 pub fn put(w: &mut World, db: &ModelDb, id: u64, town: Town, models: &[String]) -> Put {
@@ -122,53 +80,25 @@ pub fn put(w: &mut World, db: &ModelDb, id: u64, town: Town, models: &[String]) 
         ids.push(i);
         change.push((i, None, Some(o)));
     }
-    let mut touched = |w: &World, m: &crate::world::TerrainModifier| {
-        if let Some(r) = w.modifier_rect(m) {
-            area = Some(area.map_or(r, |a| a.union(r)));
-        }
-    };
     // The level ground under buildings first: where it reaches a street, the street wins.
     for (k, f) in &town.plates {
         if let Some(mut m) = crate::gen::pad_modifier(w, ids[*k], f.half[0], f.half[1], 0.3, 5.0) {
             // It lies where the prefab does, not round the object that holds it.
             (m.x, m.z, m.yaw) = (f.centre[0], f.centre[1], f.axes[1][0].atan2(f.axes[1][1]).to_degrees());
-            touched(w, &m);
+            widen(&mut area, w.modifier_rect(&m));
             w.modifiers.push(m);
         }
     }
     for (k, [hx, hz]) in &town.pads {
         if let Some(m) = crate::gen::pad_modifier(w, ids[*k], *hx, *hz, 0.8, 5.0) {
-            touched(w, &m);
+            widen(&mut area, w.modifier_rect(&m));
             w.modifiers.push(m);
         }
     }
-    let ground = town.roads.iter().any(|r| !r.profile.is_empty()).then(|| w.ground().into_owned());
-    let mut routes = Vec::new();
-    for r in town.roads {
-        let count = r.road.objects.len();
-        let parts: Vec<crate::objects::Obj> = r.road.objects.iter().map(|o| { let mut o = *o; o.model = map[o.model as usize]; o.set_layer(layer); o }).collect();
-        let mut objects = Vec::with_capacity(count);
-        for (i, o) in w.objects.insert_many(parts, count) {
-            keep.insert(i);
-            objects.push(i);
-            change.push((i, None, Some(o)));
-        }
-        let grading = RoadGrading { shoulder: 1.2, max_bank: 14.0, ..Default::default() };
-        let mut route = RoadRoute {
-            name: r.name, family: r.family, points: r.points.clone(), centerline: r.road.centerline, objects, id: crate::library::new_id(), decks: r.road.decks, terrain_route: false,
-            settings: r.settings, grade: !r.profile.is_empty(), grade_width: r.width + 1.0, grade_falloff: 8.0, grading, profile: r.profile, modifier: None, parts: r.road.parts, fitted: r.points, method: Default::default(),
-        };
-        if let Some(ground) = ground.as_ref().filter(|_| route.grade) {
-            let mid = w.new_modifier_id();
-            if let Some(m) = crate::gen::road_modifier(ground, mid, &route.name, &route.centerline, route.grade_width, route.grade_falloff, &route.decks, &route.grading, &route.profile) {
-                touched(w, &m);
-                w.modifiers.push(m);
-                route.modifier = Some(mid);
-            }
-        }
-        routes.push(route.id);
-        w.routes.push(route);
-    }
+    let laid = change.len();
+    let bank = |_: f32| Bank { grading: RoadGrading { shoulder: 1.2, max_bank: 14.0, ..Default::default() }, falloff: 8.0 };
+    let routes = put_roads(w, town.roads, &map, layer, bank, &mut change, &mut area);
+    keep.extend(change[laid..].iter().map(|c| c.0));
     let net_roads: Vec<u64> = town.spans.iter().filter_map(|s| {
         let (a, b) = (w.road_net.add_node(s.from), w.road_net.add_node(s.to));
         let edge = w.road_net.connect(a, b, &s.family)?;
@@ -214,26 +144,4 @@ pub fn put(w: &mut World, db: &ModelDb, id: u64, town: Town, models: &[String]) 
         changes.push(Change::Modifiers(before.1));
     }
     Put { changes, area }
-}
-
-/// Copies generated roads with their ends, for a copy of the generator that laid them. Gives the
-/// copies.
-pub fn copy_net_roads(w: &mut World, roads: &[u64]) -> Vec<u64> {
-    roads.iter().filter_map(|id| {
-        let e = w.road_net.edge(*id)?.clone();
-        let [a, b] = [w.road_net.node(e.a)?.pos, w.road_net.node(e.b)?.pos];
-        let (a, b) = (w.road_net.add_node(a), w.road_net.add_node(b));
-        let new = w.road_net.connect(a, b, &e.family)?;
-        let copy = w.road_net.edges.iter_mut().find(|x| x.id == new)?;
-        *copy = crate::road_net::NetEdge { id: new, a, b, part_of: None, ..e };
-        Some(new)
-    }).collect()
-}
-
-/// Moves generated roads with what the generator that laid them made.
-pub fn move_net_roads(w: &mut World, roads: &[u64], m: &crate::world::Motion) {
-    let ends: HashSet<u64> = w.road_net.edges.iter().filter(|e| roads.contains(&e.id)).flat_map(|e| [e.a, e.b]).collect();
-    for n in w.road_net.nodes.iter_mut().filter(|n| ends.contains(&n.id)) {
-        n.pos = m.apply(n.pos);
-    }
 }

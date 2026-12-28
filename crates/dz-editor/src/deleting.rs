@@ -10,6 +10,9 @@ use eframe::egui;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     Generator(u64),
+    /// What these generators made; they stay with their settings, as if they had not run yet.
+    /// The last ones keep their rivers and ponds.
+    Results(Vec<u64>, Vec<u64>),
     /// A road or track, by its id.
     Route(u64),
     /// A generated road, or some of its parts.
@@ -39,6 +42,8 @@ pub enum Kind {
     Owner,
     /// The generators that follow a route.
     Followers,
+    /// The places of a settlement network, with their names in the key points.
+    Places,
     /// The shape the deleted terrain modifiers gave the ground stays, written into the
     /// sculpted terrain (the heightmap exported as ASC).
     KeepTerrain,
@@ -71,7 +76,7 @@ impl Plan {
     }
 }
 
-fn plan(app: &App, target: Target) -> Option<Plan> {
+pub fn plan(app: &App, target: Target) -> Option<Plan> {
     let w = &app.doc.as_ref()?.world;
     let alive = |ids: &[u32]| ids.iter().filter(|id| w.objects.get(**id).is_some()).count();
     let mut parts = Vec::new();
@@ -83,7 +88,10 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
             let n = alive(&g.objects);
             if n > 0 { part(Kind::Objects, tf("The objects it placed ({0})", &[&n.to_string()]), true); }
             let streets: Vec<&dz_core::world::RoadRoute> = w.routes.iter().filter(|r| g.routes.contains(&r.id)).collect();
-            if !streets.is_empty() { part(Kind::Streets, tf("Its streets ({0})", &[&streets.len().to_string()]), true); }
+            let made: std::collections::HashSet<u64> = g.net_roads.iter().copied().collect();
+            let made = w.road_net.whole_roads().iter().filter(|r| r.edges.iter().any(|e| made.contains(e))).count();
+            let network = matches!(g.kind, dz_core::library::GeneratorKind::Roads(_));
+            if streets.len() + made > 0 { part(Kind::Streets, tf(if network { "Its roads ({0})" } else { "Its streets ({0})" }, &[&(streets.len() + made).to_string()]), true); }
             if !g.removed.is_empty() { part(Kind::Restore, tf("Put back the objects it removed ({0})", &[&g.removed.len().to_string()]), true); }
             if [g.modifier, g.river_modifier].into_iter().flatten().any(|m| w.modifiers.iter().any(|x| x.id == m)) {
                 part(Kind::Terrain, t("Its change of the terrain"), true);
@@ -95,7 +103,13 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
             }
             if g.mask_modifier.is_some_and(|m| w.mask_mods.position(m).is_some()) { part(Kind::Surface, t("The surface it painted"), true); }
             if g.sat_modifier.is_some_and(|m| w.sat.position(m).is_some()) { part(Kind::Satellite, t("Its part of the satellite image"), true); }
+            let places = places_of(w, g).len();
+            if places > 0 { part(Kind::Places, tf("Its places with all that stands there ({0})", &[&places.to_string()]), true); }
             tf("Delete generator {0}", &[&g.name])
+        }
+        Target::Results(ids, but_water) => {
+            if !w.generators.iter().any(|g| ids.contains(&g.id) || but_water.contains(&g.id)) { return None; }
+            t("Clear what was made before")
         }
         Target::Route(id) => {
             let r = w.routes.iter().find(|r| r.id == *id)?;
@@ -178,10 +192,16 @@ fn plan(app: &App, target: Target) -> Option<Plan> {
         }
         Target::Generator(id) | Target::Route(id) | Target::Modifier(id) => (format!("id:{id}"), w.author(*id)),
         Target::MaskModifier(id) => (format!("mask:{id}"), w.mask_mod_author(*id)),
-        Target::Shapes(_) => (String::new(), ""),
+        Target::Shapes(_) | Target::Results(..) => (String::new(), ""),
     };
     let owner = (!w.team_me.is_empty() && !author.is_empty() && author != w.team_me).then(|| (key, author.to_string()));
     Some(Plan { target, title, parts, owner, note })
+}
+
+/// The generators of the places of a settlement network that are on the map.
+fn places_of(w: &dz_core::world::World, g: &dz_core::library::GeneratorInstance) -> Vec<u64> {
+    let dz_core::library::GeneratorKind::Places(p) = &g.kind else { return Vec::new() };
+    p.places.iter().chain(&p.gone).filter_map(|p| p.town).filter(|t| w.generators.iter().any(|x| x.id == *t)).collect()
 }
 
 /// Whether a generator targets one of `shapes` directly.
@@ -195,8 +215,12 @@ fn on_parts(target: &GenTarget, parts: &[u64]) -> bool {
 }
 
 /// Deletes `target`; when anything else hangs on it, a window first asks what to keep.
-pub fn request(app: &mut App, target: Target) {
+pub fn request(app: &mut App, mut target: Target) {
     app.ensure_mod_layers();
+    // A motorway goes with both its carriageways.
+    if let (Target::NetRoad(parts), Some(doc)) = (&mut target, &app.doc) {
+        parts.extend(doc.world.road_net.other_carriageway(parts));
+    }
     let Some(plan) = plan(app, target) else { return };
     // Only what a modifier belongs to is a real question; the effects of a generator or a
     // route are asked about too, as they may be worth keeping.
@@ -271,6 +295,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     let mut drop_gens: Vec<u64> = Vec::new();
     let mut drop_routes: Vec<u64> = Vec::new();
     let net_before = (matches!(plan.target, Target::NetRoad(_)) || w.generators.iter().any(|g| !g.net_roads.is_empty())).then(|| w.road_net.clone());
+    let points_before = plan.removes(Kind::Places).then(|| w.keypoints.clone());
     let shapes_before = matches!(plan.target, Target::Shapes(_)).then(|| w.shape_layers.clone());
     let mut shapes_changed = false;
     // A generator with everything it made, as far as the plan lets it go.
@@ -289,7 +314,22 @@ pub fn execute(app: &mut App, plan: &Plan) {
         }
     };
     match &plan.target {
-        Target::Generator(id) => take_generator(w, *id, false, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens),
+        Target::Generator(id) => {
+            take_generator(w, *id, false, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens);
+            if plan.removes(Kind::Places) {
+                let network = w.generators.iter().find(|g| g.id == *id).cloned();
+                for town in network.iter().flat_map(|g| places_of(w, g)) { take_generator(w, town, true, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens); }
+                if let Some(dz_core::library::GeneratorKind::Places(p)) = network.map(|g| g.kind) { p.take_labels(&mut w.keypoints); }
+            }
+        }
+        Target::Results(ids, but_water) => {
+            ids.iter().for_each(|id| take_generator(w, *id, true, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens));
+            for g in w.generators.iter().filter(|g| but_water.contains(&g.id)) {
+                let water = |id: &u32| w.objects.get(*id).is_some_and(|o| dz_core::objects::is_water_model(w.objects.model_path(o)));
+                objects.extend(g.objects.iter().filter(|o| !water(o)));
+                drop_masks.extend(g.mask_modifier);
+            }
+        }
         Target::Route(id) => {
             if let Some(r) = w.routes.iter().find(|r| r.id == *id) {
                 drop_routes.push(*id);
@@ -399,7 +439,18 @@ pub fn execute(app: &mut App, plan: &Plan) {
         .iter()
         .any(|g| drop_gens.contains(&g.id) && matches!(g.kind, dz_core::library::GeneratorKind::Pond(_) | dz_core::library::GeneratorKind::Dam(_) | dz_core::library::GeneratorKind::Biomes(_)));
     // What stays forgets what was deleted, so that running it again starts afresh.
-    w.generators.retain(|g| !drop_gens.contains(&g.id));
+    let emptied = matches!(plan.target, Target::Results(..));
+    if emptied {
+        for g in w.generators.iter_mut().filter(|g| drop_gens.contains(&g.id)) {
+            *g = dz_core::library::GeneratorInstance::new(g.id, g.name.clone(), g.kind.clone(), g.target.clone());
+        }
+    } else {
+        w.generators.retain(|g| !drop_gens.contains(&g.id));
+        // A place deleted by hand is left out of its settlement network, and does not come back.
+        for g in &mut w.generators {
+            if let dz_core::library::GeneratorKind::Places(p) = &mut g.kind { p.leave_out(&drop_gens); }
+        }
+    }
     let mut holes_changed = false;
     if !drop_holes.is_empty() {
         let kept_holes: std::collections::HashSet<[u32; 2]> = w.generators.iter().flat_map(|g| g.holes.iter().copied()).collect();
@@ -414,18 +465,23 @@ pub fn execute(app: &mut App, plan: &Plan) {
         }
     }
     // The satellite image of the generators that go, unless it is to stay.
-    let drop_sats: Vec<u32> = gens_before.iter().filter(|g| drop_gens.contains(&g.id) && (!matches!(plan.target, Target::Generator(_)) || plan.removes(Kind::Satellite))).filter_map(|g| g.sat_modifier).collect();
+    let asked = |id: u64| plan.target == Target::Generator(id);
+    let mut drop_sats: Vec<u32> = gens_before.iter().filter(|g| drop_gens.contains(&g.id) && (!asked(g.id) || plan.removes(Kind::Satellite))).filter_map(|g| g.sat_modifier).collect();
+    if let Target::Results(_, but_water) = &plan.target {
+        for g in w.generators.iter_mut().filter(|g| but_water.contains(&g.id)) {
+            drop_sats.extend(g.sat_modifier.take());
+            g.objects.retain(|o| w.objects.get(*o).is_some());
+        }
+    }
     for g in &mut w.generators {
         if g.modifier.is_some_and(|m| drop_mods.contains(&m)) { g.modifier = None; }
         if g.river_modifier.is_some_and(|m| drop_mods.contains(&m)) { g.river_modifier = None; }
         if g.mask_modifier.is_some_and(|m| drop_masks.contains(&m)) { g.mask_modifier = None; }
     }
     // The streets of a town that goes; when they are kept, they stay as roads of their own.
-    if !matches!(plan.target, Target::Generator(_)) || plan.removes(Kind::Streets) {
-        for g in gens_before.iter().filter(|g| drop_gens.contains(&g.id)) {
-            drop_routes.extend(&g.routes);
-            g.net_roads.iter().for_each(|e| w.road_net.remove_edge(*e));
-        }
+    for g in gens_before.iter().filter(|g| drop_gens.contains(&g.id) && (!asked(g.id) || plan.removes(Kind::Streets))) {
+        drop_routes.extend(&g.routes);
+        g.net_roads.iter().for_each(|e| w.road_net.remove_edge(*e));
     }
     w.routes.retain(|r| !drop_routes.contains(&r.id));
     for r in &mut w.routes {
@@ -460,6 +516,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
             group.push(Change::Shapes(before));
         }
     }
+    if let Some(before) = points_before { group.push(Change::KeyPoints(before)); }
     if terrain { group.push(Change::Modifiers(mods_before)); }
     if !drop_masks.is_empty() { group.push(Change::MaskMods(masks_before)); }
     if !drop_sats.is_empty() { group.push(Change::Satellite(sats_before)); }
@@ -494,7 +551,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
         app.selection.retain(|i| d.world.objects.get(*i).is_some());
     }
     app.selection_rev += 1;
-    if app.selected_generator.is_some_and(|id| drop_gens.contains(&id)) { app.selected_generator = None; }
+    if !emptied && app.selected_generator.is_some_and(|id| drop_gens.contains(&id)) { app.selected_generator = None; }
     if app.selected_modifier.is_some_and(|id| drop_mods.contains(&id)) { app.selected_modifier = None; }
     if matches!(plan.target, Target::Shapes(_)) {
         app.shape.selection.clear();

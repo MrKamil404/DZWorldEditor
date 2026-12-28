@@ -594,6 +594,27 @@ pub struct BiomeGen {
     /// Streams, rivers, ponds and lakes switched off by hand, see [`waters`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waters_off: Vec<waters::WaterOff>,
+    /// Running it again lays the rivers and lakes it made where they were, whatever was built
+    /// or changed since. Off in generators made before there was any.
+    #[serde(default)]
+    pub keep_water: bool,
+    /// Shape layers whose polygons get no plants, rocks or ponds: the fields.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keep_off: Vec<String>,
+}
+
+impl BiomeGen {
+    /// The polygons of the layers in `keep_off`.
+    pub fn keep_off_areas(&self, w: &World) -> Vec<Vec<[f32; 2]>> {
+        w.shape_layers.iter().filter(|l| self.keep_off.contains(&l.name)).flat_map(|l| &l.shapes).filter(|s| s.kind == crate::shapes::ShapeKind::Polygon).map(|s| s.points.clone()).collect()
+    }
+
+    /// The same generator making its rivers, ponds and lakes and nothing else.
+    pub fn only_water(mut self) -> Self {
+        (self.mask, self.forests, self.rocks, self.satellite, self.wetlands, self.beach.objects) = (false, false, false, false, false, false);
+        (self.replace_plants, self.replace_rocks, self.keep_water) = (false, false, false);
+        self
+    }
 }
 
 impl Default for BiomeGen {
@@ -645,6 +666,8 @@ impl Default for BiomeGen {
             seed: 1,
             regions: None,
             waters_off: Vec::new(),
+            keep_water: false,
+            keep_off: Vec::new(),
         }
     }
 }

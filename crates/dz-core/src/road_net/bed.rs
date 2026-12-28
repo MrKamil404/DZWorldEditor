@@ -129,6 +129,11 @@ pub fn beds_with(net: &RoadNet, custom: &[crate::world::CustomRoad], ground: &He
         }
     }
     let mut h: Vec<f64> = at.iter().zip(&raised).map(|(p, r)| ground.sample(p[0], p[1]) as f64 + r).collect();
+    for (id, i) in &nodes {
+        if let Some(y) = net.node(*id).and_then(|n| n.held()) {
+            (h[*i], kept[*i]) = (y as f64, true);
+        }
+    }
     smooth(&mut h, &kept, &roads.iter().map(|(_, g, _, c)| (g.grading.smooth as f64, c.as_slice())).collect::<Vec<_>>());
     let links: Vec<(usize, usize, f64)> = roads
         .iter()

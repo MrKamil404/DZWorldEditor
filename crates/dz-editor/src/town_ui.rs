@@ -9,8 +9,6 @@ pub(super) struct PanelContext {
     families: Vec<String>,
     /// The place is given by a point, so its size is a radius.
     by_point: bool,
-    /// Whether bridges can be generated ones, which are experimental still.
-    generated: bool,
     /// The kits of the user's own models for bridges: file, name, and whether the project has it.
     kits: Vec<(String, String, bool)>,
     /// Metres from the middle to a kerb at the edge of main streets, side streets, and lanes.
@@ -22,7 +20,7 @@ pub(super) fn panel_context(app: &App, kind: &GeneratorKind, id: Option<u64>) ->
     let kerbs = [&g.streets.main_road, &g.streets.side_road, &g.streets.lane_road].map(|f| town::kerb_at_edge(&app.road_catalog, f));
     let target = id.and_then(|id| app.doc.as_ref()?.world.generators.iter().find(|g| g.id == id)).map(|g| &g.target);
     let kits = crate::kits_ui::choices(app).into_iter().filter(|(_, m, _)| m.kind() == "bridge").map(|(file, m, kept)| (file, m.name, kept)).collect();
-    Some(PanelContext { families: app.road_families.clone(), by_point: target.is_none_or(|t| matches!(t, GenTarget::Point(_) | GenTarget::Map)), generated: app.settings.experimental, kits, kerbs })
+    Some(PanelContext { families: app.road_families.clone(), by_point: target.is_none_or(|t| matches!(t, GenTarget::Point(_) | GenTarget::Map)), kits, kerbs })
 }
 
 /// The ground a generator builds on: a circle round its point, or its polygons.
@@ -34,22 +32,32 @@ fn area_of(w: &World, target: &GenTarget, g: &TownGen) -> Option<Area> {
     }
 }
 
+/// A circle on the ground, as a closed line.
+pub(super) fn ring(p: [f32; 2], r: f32) -> Vec<[f32; 2]> {
+    (0..=72).map(|k| { let (s, c) = (k as f32 / 72.0 * std::f32::consts::TAU).sin_cos(); [p[0] + s * r, p[1] + c * r] }).collect()
+}
+
 /// The outline of the selected place and of its parts, to draw over the map: each line with how
 /// strong it is drawn.
 pub fn outlines(app: &App) -> Vec<(Vec<[f32; 2]>, f32)> {
     let Some(g) = app.selected_generator.and_then(|id| app.doc.as_ref()?.world.generators.iter().find(|g| g.id == id)) else { return Vec::new() };
     let (GeneratorKind::Town(t), GenTarget::Point(p)) = (&g.kind, &g.target) else { return Vec::new() };
-    let ring = |r: f32| (0..=72).map(|k| { let (s, c) = (k as f32 / 72.0 * std::f32::consts::TAU).sin_cos(); [p[0] + s * r, p[1] + c * r] }).collect();
-    vec![(ring(t.radius), 1.0), (ring(t.radius * t.outer.max(t.middle)), 0.45), (ring(t.radius * t.middle), 0.45)]
+    vec![(ring(*p, t.radius), 1.0), (ring(*p, t.radius * t.outer.max(t.middle)), 0.45), (ring(*p, t.radius * t.middle), 0.45)]
 }
 
 /// Copies the kits its bridges are made of into the project; false where one is gone.
 fn take_kits(app: &mut App, id: u64) -> bool {
-    use dz_core::road_net::kit;
     let Some(d) = app.doc.as_mut() else { return true };
     let Some(GeneratorKind::Town(g)) = d.world.generators.iter().find(|g| g.id == id).map(|g| &g.kind) else { return true };
     let b = &g.streets.bridges;
-    let files: Vec<String> = b.roads.iter().filter(|r| b.on && r.kind == TownBridgeKind::Generated).filter_map(|r| kit::name_in(&r.style).map(str::to_string)).collect();
+    let kinds: Vec<String> = b.roads.iter().filter(|r| b.on && r.kind == TownBridgeKind::Generated).map(|r| r.style.clone()).collect();
+    copy_kits(d, &kinds)
+}
+
+/// Copies the kits among `kinds` of bridges and tunnels into the project; false where one is gone.
+pub(super) fn copy_kits(d: &mut crate::app::Doc, kinds: &[String]) -> bool {
+    use dz_core::road_net::kit;
+    let files: Vec<String> = kinds.iter().filter_map(|k| kit::name_in(k).map(str::to_string)).collect();
     files.iter().all(|f| kit::take_from_library(&mut d.world.pictures, &crate::kits_ui::library_dir(), f).is_ok())
 }
 
@@ -131,12 +139,12 @@ pub(super) fn run(app: &mut App, id: u64) {
 // ---------------------------------------------------------------- settings
 
 /// A share shown in percent.
-fn share(ui: &mut egui::Ui, label: String, v: &mut f32) {
+pub(super) fn share(ui: &mut egui::Ui, label: String, v: &mut f32) {
     let mut p = (*v * 100.0).round();
     row(ui, &label, |ui| { if ui.add(crate::theme::ValueField::new(&mut p, 0.0..=100.0).suffix(" %")).changed() { *v = p / 100.0; } });
 }
 
-fn choice<T: PartialEq + Copy>(ui: &mut egui::Ui, salt: impl std::hash::Hash, value: &mut T, all: &[T], name: impl Fn(T) -> &'static str) -> bool {
+pub(super) fn choice<T: PartialEq + Copy>(ui: &mut egui::Ui, salt: impl std::hash::Hash, value: &mut T, all: &[T], name: impl Fn(T) -> &'static str) -> bool {
     let before = *value;
     egui::ComboBox::from_id_salt(salt).selected_text(t(name(*value))).show_ui(ui, |ui| {
         for v in all { ui.selectable_value(value, *v, t(name(*v))); }
@@ -144,7 +152,7 @@ fn choice<T: PartialEq + Copy>(ui: &mut egui::Ui, salt: impl std::hash::Hash, va
     *value != before
 }
 
-fn road_type(ui: &mut egui::Ui, label: String, value: &mut String, families: &[String]) {
+pub(super) fn road_type(ui: &mut egui::Ui, label: String, value: &mut String, families: &[String]) {
     row(ui, &label, |ui| {
         egui::ComboBox::from_id_salt(("town_road", &label)).selected_text(value.clone()).truncate().show_ui(ui, |ui| {
             for f in families { ui.selectable_value(value, f.clone(), f); }
@@ -414,43 +422,42 @@ fn bridges(ui: &mut egui::Ui, b: &mut town::TownBridges, p: &PanelContext, thumb
     for (k, name) in road_names().into_iter().enumerate() {
         let r = &mut b.roads[k];
         ui.push_id(("town_bridge", k), |ui| {
-            let kinds: Vec<TownBridgeKind> = TownBridgeKind::ALL.into_iter().filter(|x| *x != TownBridgeKind::Generated || p.generated || r.kind == *x).collect();
-            row(ui, &name, |ui| { choice(ui, "kind", &mut r.kind, &kinds, TownBridgeKind::name); });
+            row(ui, &name, |ui| { choice(ui, "kind", &mut r.kind, &TownBridgeKind::ALL, TownBridgeKind::name); });
             match r.kind {
                 TownBridgeKind::None => {}
                 TownBridgeKind::Game => { crate::panels::bridge_model_slot(ui, &mut r.model, thumbs); }
-                TownBridgeKind::Generated => bridge_style(ui, &mut r.style, &p.kits),
+                TownBridgeKind::Generated => kind_of(ui, &mut r.style, &dz_core::road_net::bridge::KINDS.iter().map(|k| (k.id, k.name)).collect::<Vec<_>>(), &p.kits),
             }
         });
     }
     if b.roads.iter().any(|r| r.kind == TownBridgeKind::Generated) {
         ui.scope(|ui| number(ui, t("Walkways m"), &mut b.walk, 0.0..=5.0)).response.on_hover_text(t("How wide the walkways on both sides of generated bridges are; 0 for none."));
     }
-    if p.generated {
-        ui.weak(t("A bridge of the game comes in pieces of one length and is part of the street. A generated bridge is a short generated road between two streets: it is as long as it has to be, and can be changed like any other generated road."));
-    } else {
-        ui.weak(t("Bridges can also be generated ones, as long as they have to be. Turn on the experimental features in the settings to choose them."));
-    }
+    ui.weak(t("A bridge of the game comes in pieces of one length and is part of the street. A generated bridge is a short generated road between two streets: it is as long as it has to be, and can be changed like any other generated road."));
 }
 
-/// The kind of a generated bridge: one of the built-in ones or a kit of the user's own models.
-fn bridge_style(ui: &mut egui::Ui, style: &mut String, kits: &[(String, String, bool)]) {
-    use dz_core::road_net::{bridge, kit};
-    let own = kit::name_in(style).map(str::to_string);
+/// Kits of the user's own models to choose from: file, name, and whether the project has it.
+pub(super) type Kits = Vec<(String, String, bool)>;
+
+/// The kind of a generated bridge or tunnel: one of the built-in ones (`kinds`, by id and name)
+/// or a kit of the user's own models.
+pub(super) fn kind_of(ui: &mut egui::Ui, kind: &mut String, kinds: &[(&str, &str)], kits: &[(String, String, bool)]) {
+    use dz_core::road_net::kit;
+    let own = kit::name_in(kind).map(str::to_string);
     let shown = match &own {
         Some(f) => kits.iter().find(|k| k.0 == *f).map_or_else(|| dz_core::pictures::shown_name(f), |k| k.1.clone()),
-        None => t(bridge::kind(style).name),
+        None => t(kinds.iter().find(|k| k.0 == *kind).unwrap_or(&kinds[0]).1),
     };
     row(ui, &t("Kind"), |ui| {
         let w = ui.available_width();
         egui::ComboBox::from_id_salt("style").selected_text(shown).width(w).truncate().show_ui(ui, |ui| {
-            for k in bridge::KINDS { ui.selectable_value(style, k.id.to_string(), t(k.name)); }
+            for (id, name) in kinds { ui.selectable_value(kind, id.to_string(), t(name)); }
             if !kits.is_empty() {
                 ui.separator();
                 ui.weak(t("Kits of your own models"));
                 for (file, name, kept) in kits {
                     let label = if *kept { name.clone() } else { tf("{0} (library)", &[name]) };
-                    ui.selectable_value(style, format!("{}{file}", kit::PREFIX), label);
+                    ui.selectable_value(kind, format!("{}{file}", kit::PREFIX), label);
                 }
             }
         });

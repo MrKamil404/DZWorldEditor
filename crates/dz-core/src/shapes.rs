@@ -590,32 +590,42 @@ pub struct PolygonIndex {
 impl PolygonIndex {
     pub fn new(layer: &ShapeLayer) -> Self {
         let mut out = Self::default();
-        let cell = |v: f32| (v / INDEX_CELL).floor() as i32;
         for s in layer.shapes.iter().filter(|s| s.kind == ShapeKind::Polygon && s.points.len() >= 3) {
-            let id = out.rings.len() as u32;
-            let (mut x0, mut z0, mut x1, mut z1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-            for p in &s.points {
-                (x0, z0, x1, z1) = (x0.min(p[0]), z0.min(p[1]), x1.max(p[0]), z1.max(p[1]));
-            }
-            for gz in cell(z0)..=cell(z1) {
-                for gx in cell(x0)..=cell(x1) {
-                    out.grid.entry((gx, gz)).or_default().push(id);
-                }
-            }
-            out.rings.push(s.points.clone());
-            out.holes.push(s.holes.clone());
+            out.add(s.points.clone(), s.holes.clone());
         }
         out
+    }
+    /// An index of plain rings, for [`Self::first`].
+    pub fn of_rings<'a>(rings: impl IntoIterator<Item = &'a Vec<[f32; 2]>>) -> Self {
+        let mut out = Self::default();
+        rings.into_iter().for_each(|r| out.add(r.clone(), Vec::new()));
+        out
+    }
+    fn add(&mut self, ring: Vec<[f32; 2]>, holes: Vec<Vec<[f32; 2]>>) {
+        let cell = |v: f32| (v / INDEX_CELL).floor() as i32;
+        let id = self.rings.len() as u32;
+        let (mut x0, mut z0, mut x1, mut z1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for p in &ring {
+            (x0, z0, x1, z1) = (x0.min(p[0]), z0.min(p[1]), x1.max(p[0]), z1.max(p[1]));
+        }
+        for gz in cell(z0)..=cell(z1) {
+            for gx in cell(x0)..=cell(x1) {
+                self.grid.entry((gx, gz)).or_default().push(id);
+            }
+        }
+        self.rings.push(ring);
+        self.holes.push(holes);
     }
     pub fn is_empty(&self) -> bool {
         self.rings.is_empty()
     }
     pub fn contains(&self, x: f32, z: f32) -> bool {
+        self.first(x, z).is_some()
+    }
+    /// The first of the polygons that has the point in it, by its place among them.
+    pub fn first(&self, x: f32, z: f32) -> Option<usize> {
         let key = ((x / INDEX_CELL).floor() as i32, (z / INDEX_CELL).floor() as i32);
-        self.grid.get(&key).is_some_and(|l| l.iter().any(|i| {
-            let i = *i as usize;
-            point_in_polygon(&self.rings[i], x, z) && !self.holes[i].iter().any(|h| point_in_polygon(h, x, z))
-        }))
+        self.grid.get(&key)?.iter().map(|i| *i as usize).find(|i| point_in_polygon(&self.rings[*i], x, z) && !self.holes[*i].iter().any(|h| point_in_polygon(h, x, z)))
     }
 }
 
@@ -1008,6 +1018,21 @@ mod tests {
 
     fn square(x: f32) -> MapShape {
         MapShape { holes: Vec::new(), heights: Vec::new(), spline: None, kind: ShapeKind::Polygon, points: vec![[x, 0.0], [x + 10.0, 0.0], [x + 10.0, 10.0], [x, 10.0]], attributes: vec![("KIND".into(), "wood".into())] }
+    }
+
+    #[test]
+    fn the_index_finds_the_same_first_ring_as_looking_through_all() {
+        let ring = |x: f32, z: f32, r: f32| (0..9).map(|k| { let a = k as f32 * 0.698; [x + r * a.cos(), z + r * a.sin() * 0.6] }).collect::<Vec<[f32; 2]>>();
+        let rings: Vec<_> = (0..60).map(|k| ring((k * 137 % 1500) as f32 - 100.0, (k * 251 % 1300) as f32, 40.0 + (k % 7) as f32 * 45.0)).collect();
+        let index = PolygonIndex::of_rings(&rings);
+        let mut twice = 0;
+        for k in 0..20_000 {
+            let (x, z) = ((k * 97 % 1700) as f32 - 150.5, (k * 61 % 1500) as f32 - 100.25);
+            let all: Vec<usize> = (0..rings.len()).filter(|i| point_in_polygon(&rings[*i], x, z)).collect();
+            assert_eq!(index.first(x, z), all.first().copied(), "{x}, {z}");
+            twice += usize::from(all.len() > 1);
+        }
+        assert!(twice > 100, "rings lie on each other: {twice}");
     }
 
     #[test]

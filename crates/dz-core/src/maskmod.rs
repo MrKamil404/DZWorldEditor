@@ -822,6 +822,84 @@ fn leave_out(w: &World, tiles: &mut HashMap<Key, Tile>, after: &mut [u8], over: 
     dropped
 }
 
+/// Takes the pixels under the modifiers `over` out of `tiles` and gives them back as tiles of
+/// their own.
+pub fn split_hidden(w: &World, tiles: &mut HashMap<Key, Tile>, over: &[u32]) -> HashMap<Key, Tile> {
+    let mut hidden = HashMap::new();
+    let above: Vec<&MaskModifier> = w.mask_mods.modifiers.iter().filter(|m| m.enabled && over.contains(&m.id)).collect();
+    for (key, tile) in tiles.iter_mut() {
+        let covers: Vec<&Tile> = above.iter().filter_map(|m| m.tiles.get(key)).collect();
+        if covers.is_empty() {
+            continue;
+        }
+        let mut under = vec![NONE; TILE * TILE];
+        let t = Arc::make_mut(tile);
+        for i in 0..t.len() {
+            if t[i] != NONE && covers.iter().any(|c| c[i] != NONE) {
+                under[i] = std::mem::replace(&mut t[i], NONE);
+            }
+        }
+        if under.iter().any(|v| *v != NONE) {
+            hidden.insert(*key, Arc::new(under));
+        }
+    }
+    tiles.retain(|_, t| t.iter().any(|v| *v != NONE));
+    hidden
+}
+
+/// Adds the pixels of `more` to `tiles`.
+pub fn join_tiles(tiles: &mut HashMap<Key, Tile>, more: HashMap<Key, Tile>) {
+    for (key, tile) in more {
+        match tiles.get_mut(&key) {
+            Some(t) => Arc::make_mut(t).iter_mut().zip(tile.iter()).filter(|(_, v)| **v != NONE).for_each(|(a, v)| *a = *v),
+            None => {
+                tiles.insert(key, tile);
+            }
+        }
+    }
+}
+
+impl World {
+    /// The mask modifiers of generators that work on a place, a shape or a road and not on the
+    /// whole map, in their order.
+    pub fn local_masks(&self) -> Vec<u32> {
+        self.mask_mods.modifiers.iter().map(|m| m.id).filter(|id| self.generators.iter().any(|g| g.mask_modifier == Some(*id) && g.target != crate::library::GenTarget::Map)).collect()
+    }
+
+    /// Lays the modifiers `ids` over the mask as it is.
+    pub fn mask_lay(&mut self, ids: &[u32]) {
+        let (width, height) = (self.mask.width, self.mask.height);
+        for m in self.mask_mods.modifiers.iter().filter(|m| m.enabled && ids.contains(&m.id)) {
+            for (key, tile) in &m.tiles {
+                let Some(r) = tile_rect(*key, width, height) else { continue };
+                for y in r.y0..=r.y1 {
+                    for x in r.x0..=r.x1 {
+                        let v = tile[(y - r.y0) * TILE + (x - r.x0)];
+                        if v != NONE {
+                            self.mask.data[y * width + x] = v;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Puts what generator `id` of the whole map painted under what those of a place, a shape or
+    /// a road did. Gives what changed on the mask and the satellite.
+    pub fn under_local(&mut self, id: u64) -> (Option<Rect>, Option<crate::satmod::PixelRect>) {
+        let map = crate::library::GenTarget::Map;
+        let Some(g) = self.generators.iter().find(|g| g.id == id && g.target == map) else { return (None, None) };
+        let (mask, sat) = (g.mask_modifier, g.sat_modifier);
+        let masks = self.local_masks();
+        let sats: Vec<u32> = self.generators.iter().filter(|g| g.target != map).filter_map(|g| g.sat_modifier).collect();
+        let first = self.mask_mods.modifiers.iter().position(|m| masks.contains(&m.id));
+        let a = mask.zip(first).filter(|(m, f)| self.mask_mods.position(*m).is_some_and(|p| p > *f)).and_then(|(m, f)| self.mask_move(m, f));
+        let first = self.sat.modifiers.iter().position(|m| sats.contains(&m.id));
+        let b = sat.zip(first).filter(|(m, f)| self.sat.position(*m).is_some_and(|p| p > *f)).and_then(|(m, f)| self.sat_move(m, f));
+        (a, b)
+    }
+}
+
 /// The pixels where `after` differs from `before`, or that `keep` names, as tiles of a modifier.
 pub fn diff_tiles(before: &[u8], after: &[u8], width: usize, height: usize, keep: impl Fn(usize, usize) -> bool + Sync) -> HashMap<Key, Tile> {
     use rayon::prelude::*;

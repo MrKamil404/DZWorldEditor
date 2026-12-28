@@ -799,6 +799,10 @@ pub enum GeneratorKind {
     Lakes(crate::lakes::LakeGen),
     /// Villages, small towns and cities with streets of road parts: see [`crate::town`].
     Town(Box<crate::town::TownGen>),
+    /// Where the towns and villages of a map lie, and their names: see [`crate::places`].
+    Places(Box<crate::places::PlacesGen>),
+    /// Joins the places of the map with roads: see [`crate::road_plan`].
+    Roads(Box<crate::road_plan::RoadsGen>),
 }
 
 /// What a generator needs to be pointed at.
@@ -823,6 +827,7 @@ impl GeneratorKind {
             GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) | GeneratorKind::Ivy(_) => TargetKind::Area,
             GeneratorKind::Settlement(_) => TargetKind::Point,
             GeneratorKind::Town(_) => TargetKind::Place,
+            GeneratorKind::Places(_) | GeneratorKind::Roads(_) => TargetKind::Map,
             // A river with water of its own also finds its streams in an area or on the map.
             GeneratorKind::River(g) if g.mesh => TargetKind::Any,
             GeneratorKind::Fence(_) | GeneratorKind::Dam(_) | GeneratorKind::PowerLine(_) | GeneratorKind::River(_) | GeneratorKind::Line(_) | GeneratorKind::LineTerrain(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::Underground(_) | GeneratorKind::Cableway(_) => TargetKind::Line,
@@ -869,6 +874,8 @@ impl GeneratorKind {
                 | GeneratorKind::Dam(_)
                 | GeneratorKind::Lakes(_)
                 | GeneratorKind::Town(_)
+                | GeneratorKind::Places(_)
+                | GeneratorKind::Roads(_)
         )
     }
     /// Variants of 0.4.4 to 0.6.1 that projects keep in `extra_generators`.
@@ -891,6 +898,8 @@ impl GeneratorKind {
             GeneratorKind::SurfacePaint { .. } => "Surface painting",
             GeneratorKind::Settlement(_) => "Group of buildings",
             GeneratorKind::Town(_) => "Village, town, city",
+            GeneratorKind::Places(_) => "Settlement network",
+            GeneratorKind::Roads(_) => "Road network",
             GeneratorKind::Fence(_) => "Fence",
             GeneratorKind::PowerLine(_) => "Power line",
             GeneratorKind::Scatter(_) => "Area: Random",
@@ -1958,6 +1967,8 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(58, "Village", town(TownSize::Village)),
         make(59, "Small town", town(TownSize::SmallTown)),
         make(60, "City", town(TownSize::City)),
+        make(61, "Settlement network", GeneratorKind::Places(Box::default())),
+        make(62, "Road network", GeneratorKind::Roads(Box::default())),
         make(3, "Group of buildings", GeneratorKind::Settlement(SettlementRule::default())),
         make(4, "Fence", GeneratorKind::Fence(FenceGen::default())),
         make(5, "Power line", GeneratorKind::PowerLine(PowerGen::default())),
@@ -2622,6 +2633,13 @@ pub struct GeneratorInstance {
     pub net_roads: Vec<u64>,
 }
 
+impl GeneratorInstance {
+    /// A generator that has not run yet.
+    pub fn new(id: u64, name: String, kind: GeneratorKind, target: GenTarget) -> Self {
+        Self { id, name, kind, target, objects: Vec::new(), modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new(), net_roads: Vec::new() }
+    }
+}
+
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// An id unlikely to meet another one, also across sessions.
@@ -2874,7 +2892,7 @@ mod tests {
     #[test]
     fn built_ins_cover_every_kind() {
         let names: Vec<&str> = built_in_generators().iter().map(|g| g.kind.type_name()).collect();
-        assert_eq!(names.len(), 60);
+        assert_eq!(names.len(), 62);
         assert!(names.contains(&"Village, town, city") && names.contains(&"Group of buildings"));
         assert!(names.contains(&"Biomes") && names.contains(&"Realistic terrain") && names.contains(&"Dam") && names.contains(&"Lakes in hollows") && names.contains(&"Ivy on buildings"));
         assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings") && names.contains(&"Underground passage") && names.contains(&"Cableway and ski lift"));

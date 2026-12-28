@@ -85,10 +85,10 @@ fn main() -> anyhow::Result<()> {
     if has("road") {
         let points: Vec<[f32; 2]> = (0..12).map(|k| { let x = 200.0 + k as f32 * 150.0; [x, middle + 40.0 + (x / 260.0).sin() * 60.0] }).collect();
         let settings = dayz_road_tool::document::RoutingSettings::default();
-        let req = gen::RouteRequest { family: "asf2".into(), points: points.clone(), terrain_route: false, settings: settings.clone(), forbidden: vec![], roads: vec![], start: None, laid: vec![], decks: Vec::new() };
+        let req = gen::RouteRequest { motorway: None, family: "asf2".into(), points: points.clone(), terrain_route: false, settings: settings.clone(), forbidden: vec![], roads: vec![], start: None, laid: vec![], decks: Vec::new(), ..Default::default() };
         let r = gen::build_route(&mut w, &db, &req, &catalog, &job)?;
         let objects = r.objects.iter().map(|o| w.objects.insert(*o)).collect();
-        w.routes.push(RoadRoute { name: "Old road".into(), family: "asf2".into(), points: points.clone(), centerline: r.centerline, objects, id: 7, decks: vec![], terrain_route: false, settings, grade: false, grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), profile: vec![], modifier: None, parts: r.parts, fitted: points, method: Default::default() });
+        w.routes.push(RoadRoute { motorway: None, name: "Old road".into(), family: "asf2".into(), points: points.clone(), centerline: r.centerline, objects, id: 7, decks: vec![], terrain_route: false, settings, grade: false, grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), profile: vec![], modifier: None, parts: r.parts, fitted: points, method: Default::default() });
     }
     let area = Area::round([middle, middle], g.radius);
     let id = 77;

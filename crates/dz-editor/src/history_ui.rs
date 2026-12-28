@@ -21,7 +21,7 @@ fn icon(c: &Change) -> &'static str {
         Change::Routes(_) | Change::RoadNet(_) => icons::ROAD_HORIZON,
         Change::KeyPoints(_) => icons::MAP_PIN,
         Change::Mission(_) => icons::HARD_DRIVES,
-        Change::Generators(_) => icons::MAGIC_WAND,
+        Change::Generators(_) | Change::Planner(_) => icons::MAGIC_WAND,
         Change::Satellite(_) => icons::GLOBE_HEMISPHERE_WEST,
         Change::Holes(_) => icons::SELECTION_SLASH,
         Change::Authors(_) => icons::USERS,

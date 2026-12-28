@@ -89,6 +89,9 @@ pub struct WorldMeta {
     /// What the signs with the names of places were made from (see `town_signs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub signs: Vec<crate::town_signs::SignModel>,
+    /// The steps of the planner and how far they are (see `planner`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planner: Option<crate::planner::Planner>,
     /// The real place the map was made from, when it was (see `real_terrain`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geo: Option<crate::real_terrain::GeoArea>,
@@ -302,7 +305,7 @@ impl WorldMeta {
         let map_id = if map_id.is_empty() { "NewMap".to_string() } else { map_id };
         let side = size as f32 * cell;
         Self {
-            max_tile_surfaces: 6, project_id: new_project_id(), geo: None, game_map: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), snow_skip: Vec::new(), ivy_skip: Vec::new(), signs: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
+            max_tile_surfaces: 6, project_id: new_project_id(), geo: None, game_map: None, planner: None, build_folders: Vec::new(), views: Vec::new(), bake_skip: Vec::new(), snow_skip: Vec::new(), ivy_skip: Vec::new(), signs: Vec::new(), name: name.to_string(), map_id, author: String::new(), terrain_size: size, terrain_cell: cell,
             sea_level: 0.0, easting: 200000.0, northing: 0.0, tile_px: 512, cells_per_tile: 8, tile_cells: 0,
             spawn: [side / 2.0, side / 2.0], latitude: 54.0, longitude: 23.0, write_underground_flag: true, config: MapConfig::default(),
         }
@@ -1351,6 +1354,11 @@ pub struct RoadRoute {
     /// How the route was laid, and so how it is edited.
     #[serde(default)]
     pub method: RouteMethod,
+    /// The route is a motorway: its line is the middle between two carriageways, and its models
+    /// are those of both with their crash barriers. Older versions show it, and lay one road when
+    /// its line is changed there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motorway: Option<crate::road_net::motorway::Motorway>,
 }
 
 /// The centre line of a road, classic or generated.
@@ -1423,6 +1431,20 @@ impl Motion {
 }
 
 impl RoadRoute {
+    /// The roads of the route: itself, or the two carriageways of a motorway, each running the way
+    /// its traffic goes.
+    pub fn lines(&self) -> Vec<RoadLine> {
+        let Some(m) = &self.motorway else { return vec![self.into()] };
+        [m.gap * 0.5, -m.gap * 0.5].map(|by| {
+            let side = |l: &Vec<[f32; 2]>| {
+                let mut l = crate::road_net::motorway::beside(l, by);
+                if by < 0.0 { l.reverse(); }
+                l
+            };
+            RoadLine { line: side(&self.centerline), on_ground: self.on_ground().iter().map(side).collect(), ..self.into() }
+        }).into()
+    }
+
     /// The stretches of its line between its bridges.
     pub fn on_ground(&self) -> Vec<Vec<[f32; 2]>> {
         let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.5;
@@ -1766,7 +1788,7 @@ impl World {
     }
     /// Every road and track of the map, whichever way it was made.
     pub fn road_lines(&self) -> Vec<RoadLine> {
-        let classic = self.routes.iter().map(RoadLine::from);
+        let classic = self.routes.iter().flat_map(RoadRoute::lines);
         let made = self.road_net.whole_roads().into_iter().map(RoadLine::from);
         classic.chain(made).filter(|r| r.line.len() > 1).collect()
     }
@@ -1792,11 +1814,18 @@ impl World {
         if !self.modifiers.iter().any(|m| m.enabled && ids.contains(&m.id)) {
             return self.height.clone();
         }
+        let mut h = self.land_without(ids);
+        let area = h.full_rect();
+        crate::road_net::bed::apply(&mut h, &self.road_beds, area);
+        h
+    }
+
+    /// [`Self::height_without`], without the beds of the generated roads too.
+    pub fn land_without(&self, ids: &[u64]) -> Heightmap {
         let mut h = self.base.clone();
         let area = h.full_rect();
         let left: Vec<TerrainModifier> = self.modifiers.iter().filter(|m| !ids.contains(&m.id)).cloned().collect();
         apply_all_modifiers(&mut h, &self.base, &left, area);
-        crate::road_net::bed::apply(&mut h, &self.road_beds, area);
         h
     }
 

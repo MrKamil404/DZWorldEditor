@@ -742,7 +742,7 @@ mod tests {
                 w.height.set(i, j, i as f32 * 1.2);
             }
         }
-        w.routes.push(RoadRoute {
+        w.routes.push(RoadRoute { motorway: None,
             name: "Main".into(),
             family: "asf1".into(),
             points: vec![[100.0, 100.0], [400.0, 400.0]],

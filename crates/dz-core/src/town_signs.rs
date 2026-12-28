@@ -1000,7 +1000,7 @@ mod tests {
     use forest_core::mlod::{LOD_FIRE, LOD_GEOMETRY, LOD_VIEW};
 
     fn road(id: u64, family: &str, points: &[P]) -> RoadRoute {
-        RoadRoute { id, name: format!("r{id}"), family: family.into(), points: points.to_vec(), centerline: points.to_vec(), objects: Vec::new(), decks: Vec::new(), terrain_route: false, settings: Default::default(), grade: false, grade_width: 8.0, grade_falloff: 4.0, grading: Default::default(), profile: Vec::new(), modifier: None, parts: Vec::new(), fitted: Vec::new(), method: Default::default() }
+        RoadRoute { motorway: None, id, name: format!("r{id}"), family: family.into(), points: points.to_vec(), centerline: points.to_vec(), objects: Vec::new(), decks: Vec::new(), terrain_route: false, settings: Default::default(), grade: false, grade_width: 8.0, grade_falloff: 4.0, grading: Default::default(), profile: Vec::new(), modifier: None, parts: Vec::new(), fitted: Vec::new(), method: Default::default() }
     }
 
     fn point(name: &str, kind: &str, x: f32, z: f32) -> KeyPoint {

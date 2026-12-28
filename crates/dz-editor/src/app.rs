@@ -375,6 +375,11 @@ pub struct LineSettings {
     /// Drawing live, the pieces laid up to the clicked points stay as they are while the road
     /// goes on; otherwise the whole road is fitted again with every new point.
     pub live_keep: bool,
+    /// New roads are motorways: two carriageways along the drawn line.
+    pub motorway: bool,
+    pub motorway_family: String,
+    pub motorway_make: dz_core::road_net::motorway::Make,
+    pub motorway_routing: dayz_road_tool::document::RoutingSettings,
     /// The ring last worked out, round the origin: (road type, diameter, ring or why none).
     pub roundabout: Option<(String, f32, Result<dayz_road_tool::roundabout::Ring, String>)>,
 }
@@ -546,6 +551,8 @@ pub enum BiomeApplyTarget {
     LibraryGenerator(u64, usize),
     /// A biome generator on the map runs.
     Run(u64),
+    /// The same generator, asked before the planner begins.
+    Plan(u64),
     /// Plants get the forest floor of their kind ([`crate::maskmods::plant_floors`]).
     PlantFloors,
 }
@@ -740,7 +747,7 @@ pub struct App {
     pub layer_thumbs: Vec<Option<egui::TextureHandle>>,
     pub road_catalog: Arc<Vec<dayz_road_tool::roads::CatalogPart>>,
     pub road_families: Vec<String>,
-    road_rx: Option<Receiver<Vec<dayz_road_tool::roads::CatalogPart>>>,
+    pub(crate) road_rx: Option<Receiver<Vec<dayz_road_tool::roads::CatalogPart>>>,
 
     pub mode: Mode,
     pub gizmo: Gizmo,
@@ -810,6 +817,9 @@ pub struct App {
     pub sat: crate::satellite::SatTool,
     pub biomes: crate::library_ui::biomes_ui::Biomes,
     pub landform: crate::library_ui::landform_ui::Landform,
+    pub places: crate::library_ui::places_ui::Places,
+    pub planner: crate::library_ui::planner_ui::PlannerView,
+    pub roads: crate::library_ui::road_plan_ui::Roads,
     /// Outlines of the hollows the selected Lakes generator will fill, worked out in the background.
     pub lakes_preview: crate::library_ui::LakesPreview,
     /// The tool that stamps a surface under objects.
@@ -1098,11 +1108,11 @@ impl App {
             ground: Default::default(),
             paint: PaintSettings { layer: 0, radius: 15.0, scatter: 0.3, shape: Default::default(), picture: None, spray: false, spray_density: 0.08, only_on: None, conditions: Default::default(), picking: false, into_modifier: true, target: None, tile_debug: false, tile_debug_cache: None },
             place: PlaceSettings { model: None, random_yaw: true, scale_min: 1.0, scale_max: 1.0, align: false, brush: false, brush_radius: 20.0, brush_spacing: 4.0, brush_density: 2.0, brush_avoid: false, preset: None, prefab: None, pool: Vec::new(), auto_pad: false, pad_falloff: 8.0, pad_margin: 1.0, pad_follow: false, snap_surface: false, yaw: 0.0, turned: false, brush_max_slope: 90.0, eraser: Default::default() }, forest_tool: Default::default(),
-            line: LineSettings { points: Vec::new(), action: LineAction::Road, family: "asf2".into(), grade: true, fence_model: String::new(), fence_spacing: 4.0, route: true, routing: Default::default(), rail_routing: dayz_road_tool::document::RoutingSettings::rail(), grade_width: 9.0, grade_falloff: 12.0, grading: Default::default(), extend: None, extend_only: true, selected_route: None, selected_point: None, point_drag: None, typed: None, forbidden: None, draw: Default::default(), crossroad_model: String::new(), crossroad_armed: false, join_armed: false, roundabout_diameter: 40.0, roundabout_armed: false, roundabout: None, live_keep: true }, live: Default::default(), road_parts: Default::default(), net: Default::default(),
+            line: LineSettings { points: Vec::new(), action: LineAction::Road, family: "asf2".into(), grade: true, fence_model: String::new(), fence_spacing: 4.0, route: true, routing: Default::default(), rail_routing: dayz_road_tool::document::RoutingSettings::rail(), grade_width: 12.0, grade_falloff: 12.0, grading: Default::default(), extend: None, extend_only: true, selected_route: None, selected_point: None, point_drag: None, typed: None, forbidden: None, draw: Default::default(), crossroad_model: String::new(), crossroad_armed: false, join_armed: false, roundabout_diameter: 40.0, roundabout_armed: false, roundabout: None, live_keep: true, motorway: false, motorway_family: dz_core::road_net::motorway::FAMILY.into(), motorway_make: Default::default(), motorway_routing: dz_core::road_net::motorway::routing() }, live: Default::default(), road_parts: Default::default(), net: Default::default(),
             stroke: None, mask_stroke: None, mask_mod_stroke: None,
             camera: Camera { pos: [0.0, 300.0, 0.0], yaw: 0.8, pitch: -0.4, fov: settings.fov.clamp(20.0, 120.0).to_radians(), speed: camera_speed },
             top_center: [0.0, 0.0], top_mpp: 8.0, view3: Default::default(), view2: Default::default(), view_mini: Default::default(), road_joins: Default::default(),
-            impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), lakes_preview: Default::default(), mask_tool: Default::default(), mask_details: Default::default(), pads_read: u64::MAX, applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
+            impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), places: Default::default(), planner: Default::default(), roads: Default::default(), lakes_preview: Default::default(), mask_tool: Default::default(), mask_details: Default::default(), pads_read: u64::MAX, applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
             selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), brush_select_moved: false, modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], fullscreen_clean: false, fullscreen_clean_at: None, edge_timers: [(None, None); 4], fullscreen_insets: [0.0; 4], fullscreen_top_h: 78.0, fullscreen_was_maximized: false, fullscreen_step: None, detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, details_filter: String::new(), pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, shape_item_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, edit_biome: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), plant_floor_style: dz_core::plant_ground::PlantFloorStyle::Project, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(), shape_item_open: BTreeSet::new(), layer_open: BTreeSet::new(), layer_objects: HashMap::new(),
             last_autosave: Instant::now(), saved_at: None, pending_save: None, view_picture: None, save_job: None, after_save: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, deferred_load: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(),
@@ -1129,6 +1139,7 @@ impl App {
             || self.task.is_some()
             || !self.gen_queue.is_empty()
             || !self.route_queue.is_empty()
+            || crate::library_ui::planner_ui::at_work(self)
     }
 
     /// True when the editor is idle and can exit directly without tearing down memory one block at a time.
@@ -1291,7 +1302,7 @@ impl App {
         let world = self.doc.as_ref().map(|d| &d.world);
         let forbidden = self.line.forbidden.and_then(|i| world?.shape_layers.get(i)).map(|l| l.shapes.iter().filter(|s| s.kind == ShapeKind::Polygon).map(|s| s.points.clone()).collect()).unwrap_or_default();
         let roads = world.map(|w| w.routes.iter().filter(|r| !dayz_road_tool::rails::is_track_family(&r.family)).map(|r| r.centerline.clone()).collect()).unwrap_or_default();
-        gen::RouteRequest { family, points, terrain_route, settings, forbidden, roads, start: None, laid: Vec::new(), decks: Vec::new() }
+        gen::RouteRequest { motorway: None, family, points, terrain_route, settings, forbidden, roads, start: None, laid: Vec::new(), decks: Vec::new(), water: world.map(|w| gen::InlandWater::of(w, &self.db)).unwrap_or_default() }
     }
 
     /// Makes the terrain modifier of a route match its line and options. Returns what to undo.
@@ -1468,9 +1479,13 @@ impl App {
         }
         // A road drawn over a track that is already there gets its deck here.
         let mut no_deck = 0;
-        if !dayz_road_tool::rails::is_track_family(&req.family) {
-            let (decks, skipped) = gen::decks_over_tracks(&doc.world, &self.db, &road.centerline, &road.decks);
-            no_deck = skipped;
+        let lines = match &req.motorway {
+            Some(m) => [m.gap * 0.5, -m.gap * 0.5].map(|by| dz_core::road_net::motorway::beside(&road.centerline, by)).to_vec(),
+            None => vec![road.centerline.clone()],
+        };
+        for line in lines.iter().filter(|_| !dayz_road_tool::rails::is_track_family(&req.family)) {
+            let (decks, skipped) = gen::decks_over_tracks(&doc.world, &self.db, line, &road.decks);
+            no_deck += skipped;
             for (path, mut o) in decks {
                 o.model = doc.world.objects.intern(&path);
                 o.set_layer(layer);
@@ -1489,15 +1504,16 @@ impl App {
                 r.decks = road.decks;
                 r.profile = road.profile;
                 r.parts = road.parts;
+                r.motorway = req.motorway;
                 i
             }
             None => {
                 let n = doc.world.routes.len() + 1;
-                let kind = if dayz_road_tool::rails::is_track_family(&req.family) { "Track" } else { "Road" };
+                let kind = if req.motorway.is_some() { "Motorway" } else if dayz_road_tool::rails::is_track_family(&req.family) { "Track" } else { "Road" };
                 // Pieces kept while drawing live stay a live road; laid by hand or a ring, they
                 // are changed piece by piece.
                 let method = if req.laid.is_empty() || (self.line.draw == crate::road_draw::RoadDraw::Live && !self.line.roundabout_armed) { self.line.draw } else { crate::road_draw::RoadDraw::Parts };
-                doc.world.routes.push(dz_core::world::RoadRoute { name: format!("{kind} {n}"), family: req.family, points: req.points, centerline: center.clone(), objects: ids, id: dz_core::library::new_id(), grading: self.line.grading, profile: road.profile, decks: road.decks.clone(), terrain_route: req.terrain_route, settings: req.settings, grade: grade || !road.decks.is_empty(), grade_width: self.line.grade_width, grade_falloff: self.line.grade_falloff, modifier: None, parts: road.parts.clone(), fitted: Vec::new(), method });
+                doc.world.routes.push(dz_core::world::RoadRoute { name: format!("{kind} {n}"), family: req.family, points: req.points, centerline: center.clone(), objects: ids, id: dz_core::library::new_id(), grading: self.line.grading, profile: road.profile, decks: road.decks.clone(), terrain_route: req.terrain_route, settings: req.settings, grade: grade || !road.decks.is_empty(), grade_width: self.line.grade_width + req.motorway.as_ref().map_or(0.0, |m| m.gap + 3.0), grade_falloff: self.line.grade_falloff, modifier: None, parts: road.parts.clone(), fitted: Vec::new(), method, motorway: req.motorway });
                 doc.world.routes.len() - 1
             }
         };
@@ -1516,7 +1532,22 @@ impl App {
             }
             None => 2,
         };
-        self.doc.as_mut().unwrap().history.group_last(parts, label);
+        // The barriers of a motorway stand on the ground shaped for it.
+        let doc = self.doc.as_mut().unwrap();
+        let barriers = dz_core::road_net::motorway::route_barriers(&doc.world, &doc.world.routes[index]);
+        let parts = if barriers.is_empty() { parts } else {
+            let mut change = Vec::with_capacity(barriers.len());
+            for (path, mut o) in barriers {
+                o.model = doc.world.objects.intern(&path);
+                o.set_layer(layer);
+                let id = doc.world.objects.insert(o);
+                change.push((id, None, Some(o)));
+            }
+            doc.world.routes[index].objects.extend(change.iter().map(|c| c.0));
+            doc.history.push(label.clone(), Change::Objects(change));
+            parts + 1
+        };
+        doc.history.group_last(parts, label);
         if no_deck > 0 {
             self.warn(t("The road crosses a track on a bend or too obliquely, so no level crossing was laid there"));
         }
@@ -1531,7 +1562,7 @@ impl App {
             self.warn(t("Another task is still running"));
             return;
         }
-        let req = self.route_request(r.family, r.points, r.terrain_route, r.settings);
+        let req = gen::RouteRequest { motorway: r.motorway, ..self.route_request(r.family, r.points, r.terrain_route, r.settings) };
         self.start_route(req, Some(i), Some(before), false);
     }
 
@@ -1541,6 +1572,12 @@ impl App {
         if self.task.is_some() {
             if let Some(d) = &mut self.doc { d.world.routes[i].points = before; }
             self.warn(t("Another task is still running"));
+            return;
+        }
+        // Both carriageways of a motorway are laid anew.
+        if r.motorway.is_some() {
+            let req = gen::RouteRequest { motorway: r.motorway, ..self.route_request(r.family, r.points, r.terrain_route, r.settings) };
+            self.start_route(req, Some(i), Some(before), false);
             return;
         }
         // A route edited live is built as its preview showed it: all of it fitted again.
@@ -1561,7 +1598,7 @@ impl App {
                 }
             }
         }
-        let req = self.route_request(r.family, r.points, r.terrain_route, r.settings);
+        let req = gen::RouteRequest { motorway: r.motorway, ..self.route_request(r.family, r.points, r.terrain_route, r.settings) };
         self.start_route(req, Some(i), Some(before), false);
     }
 
@@ -1609,7 +1646,7 @@ impl App {
         };
         let Some((port, cap)) = found else {
             self.warn(t("The open end of the route was not found among its models, so the whole route is fitted again"));
-            let req = self.route_request(r.family, r.points, r.terrain_route, r.settings);
+            let req = gen::RouteRequest { motorway: r.motorway, ..self.route_request(r.family, r.points, r.terrain_route, r.settings) };
             self.start_route(req, Some(i), Some(before), false);
             return;
         };
@@ -1920,6 +1957,7 @@ impl App {
         }
         self.gen_queue.clear();
         self.route_queue.clear();
+        crate::library_ui::planner_ui::stop(self);
     }
 
     /// The next generator of the queue that can start now: none while the list of models is
@@ -1991,6 +2029,8 @@ impl App {
         self.keep_density();
         crate::library_ui::biomes_ui::keep(self);
         crate::library_ui::landform_ui::keep(self);
+        crate::library_ui::places_ui::keep(self);
+        crate::library_ui::road_plan_ui::keep(self);
         crate::library_ui::keep_lakes_preview(self);
         crate::brush_ground::keep(self);
         self.sync_game_surfaces();
@@ -2018,16 +2058,18 @@ impl App {
         }
         if let Some((r, title)) = finished {
             self.task = None;
+            let (well, pushed) = (r.is_ok() && !stopped, self.doc.as_ref().map_or(0, |d| d.history.pushed));
             match r {
                 _ if stopped => self.info(tf("{0}: stopped", &[&title])),
                 Ok(f) => {
                     f(self);
                     if self.status.is_empty() {
-                        self.status = title;
+                        self.status = title.clone();
                     }
                 }
                 Err(e) => self.error(format!("{title}: {e}")),
             }
+            crate::library_ui::planner_ui::task_ended(self, &title, well, pushed);
         }
         if self.task.is_none() {
             if let Some((family, points)) = self.route_queue.pop_front() {
@@ -2048,6 +2090,7 @@ impl App {
                 crate::library_ui::run_generator(self, id);
             }
         }
+        crate::library_ui::planner_ui::keep(self);
         if self.assets_rx.as_ref().is_some_and(|r| {
             if let Ok(a) = r.try_recv() {
                 self.assets = Arc::new(a);
@@ -2552,6 +2595,7 @@ impl App {
         self.line.points.clear();
         self.mask_details.last = None;
         // What waited belongs to the project that was open before.
+        self.planner.forget();
         self.gen_queue.clear();
         self.route_queue.clear();
         self.net.reset_for_world();
@@ -4112,7 +4156,7 @@ impl App {
             map.extend(m);
         }
         let before_net = (!g.net_roads.is_empty()).then(|| doc.world.road_net.clone());
-        n.net_roads = dz_core::town::copy_net_roads(&mut doc.world, &g.net_roads);
+        n.net_roads = dz_core::owned::copy_net_roads(&mut doc.world, &g.net_roads);
         let new_id = n.id;
         doc.world.generators.push(n);
         for i in first_street..first_street + before_routes.iter().filter(|r| g.routes.contains(&r.id)).count() { self.sync_route_modifier(i); }
@@ -4187,7 +4231,7 @@ impl App {
                 let Some(doc) = &mut self.doc else { return steps };
                 if !g.net_roads.is_empty() {
                     steps.push(Change::RoadNet(doc.world.road_net.clone()));
-                    dz_core::town::move_net_roads(&mut doc.world, &g.net_roads, m);
+                    dz_core::owned::move_net_roads(&mut doc.world, &g.net_roads, m);
                 }
                 match &g.target {
                     GenTarget::Shape { layer, index } => {

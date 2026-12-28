@@ -110,6 +110,9 @@ struct Site {
     /// Round tunnels, where the ground is put back as a model.
     tunnel: bool,
     look: Option<Look>,
+    /// Classic roads and tracks here, which are not in the network: their lines and half their
+    /// widths. The piers of a bridge over them keep off them.
+    classic: Vec<(Vec<P>, f64)>,
 }
 
 impl Site {
@@ -126,7 +129,7 @@ impl Site {
             let n = cut.cols;
             cut.data[to..to + n].copy_from_slice(&h.data[row + x0..row + x0 + n]);
         }
-        Site { at: [x0, z0], heights: cut, tunnel, look: None }
+        Site { at: [x0, z0], heights: cut, tunnel, look: None, classic: Vec::new() }
     }
 }
 
@@ -188,7 +191,7 @@ pub fn ground_picture(w: &World, root: Option<&std::path::Path>, lo: P, hi: P) -
 
 impl PartialEq for Ground {
     fn eq(&self, o: &Ground) -> bool {
-        self.sites.len() == o.sites.len() && self.sites.iter().zip(&o.sites).all(|(a, b)| a.at == b.at && a.heights.cell == b.heights.cell && a.heights.cols == b.heights.cols && a.heights.data == b.heights.data && a.look == b.look)
+        self.sites.len() == o.sites.len() && self.sites.iter().zip(&o.sites).all(|(a, b)| a.at == b.at && a.heights.cell == b.heights.cell && a.heights.cols == b.heights.cols && a.heights.data == b.heights.data && a.look == b.look && a.classic == b.classic)
     }
 }
 
@@ -213,9 +216,28 @@ impl Ground {
         Ground { sites }
     }
 
-    /// The same for a whole map, with what its ground looks like round the tunnels.
+    /// The same for a whole map, with its classic roads and what its ground looks like round the
+    /// tunnels.
     pub fn of(w: &World, lay: &Layout) -> Ground {
         let mut g = Ground::around(&w.road_net, lay, &w.height);
+        for s in &mut g.sites {
+            let c = s.heights.cell as f64;
+            let (lo, hi) = (s.at.map(|v| v as f64 * c), [(s.at[0] + s.heights.cols) as f64 * c, (s.at[1] + s.heights.rows) as f64 * c]);
+            let near = |a: P, b: P| (0..2).all(|k| a[k].min(b[k]) <= hi[k] && a[k].max(b[k]) >= lo[k]);
+            for r in &w.routes {
+                let line: Vec<P> = r.centerline.iter().map(|p| [p[0] as f64, p[1] as f64]).collect();
+                let half = RoadStyle::builtin(&r.family).width as f64 * 0.5;
+                // Its stretches that come through here.
+                let mut from = None;
+                for k in 1..=line.len() {
+                    match (from, k < line.len() && near(line[k - 1], line[k])) {
+                        (None, true) => from = Some(k - 1),
+                        (Some(f), false) => { s.classic.push((line[f..k].to_vec(), half)); from = None; }
+                        _ => {}
+                    }
+                }
+            }
+        }
         for s in g.sites.iter_mut().filter(|s| s.tunnel) {
             let c = s.heights.cell as f64;
             let lo = s.at.map(|v| v as f64 * c);
@@ -258,6 +280,17 @@ impl Ground {
         0.0
     }
 
+    /// Whether `p` lies on a classic road or no further than `gap` from its edge.
+    pub(super) fn on_classic_road(&self, p: P, gap: f64) -> bool {
+        self.sites.iter().flat_map(|s| &s.classic).any(|(line, half)| {
+            line.windows(2).any(|w| {
+                let (ab, ap) = ([w[1][0] - w[0][0], w[1][1] - w[0][1]], [p[0] - w[0][0], p[1] - w[0][1]]);
+                let t = ((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-12)).clamp(0.0, 1.0);
+                (ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t) <= half + gap
+            })
+        })
+    }
+
     /// Hashes only the ground sites overlapping `run`'s bounding box, for incremental piece caching.
     pub(super) fn hash_for_run(&self, lay: &Layout, run: &Run, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
@@ -283,6 +316,10 @@ impl Ground {
             s.heights.rows.hash(h);
             for v in &s.heights.data {
                 v.to_bits().hash(h);
+            }
+            for (line, half) in &s.classic {
+                half.to_bits().hash(h);
+                line.iter().for_each(|p| p.map(f64::to_bits).hash(h));
             }
             if let Some(look) = &s.look {
                 look.layers.hash(h);

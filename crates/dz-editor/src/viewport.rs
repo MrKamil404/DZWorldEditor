@@ -1974,6 +1974,7 @@ fn finish_line(app: &mut App) {
         LineAction::Edit => {}
         LineAction::Road => {
             let settings = if dayz_road_tool::rails::is_track_family(&family) { app.line.rail_routing.clone() } else { app.line.routing.clone() };
+            let (family, settings) = if app.line.motorway { (app.line.motorway_family.clone(), app.line.motorway_routing.clone()) } else { (family, settings) };
             // A live road is built as it was shown, along the clicked line.
             let terrain_route = app.line.route && app.line.draw == RoadDraw::Points;
             // Drawn live with pieces kept, it is built as shown: kept pieces and the new stretch.
@@ -1982,6 +1983,12 @@ fn finish_line(app: &mut App) {
             app.live.kept.clear();
             app.live.marks.clear();
             let mut req = app.route_request(family, points, terrain_route, settings);
+            if app.line.motorway {
+                let width = dz_core::road_net::RoadStyle::builtin(&req.family).width;
+                req.motorway = Some(app.line.motorway_make.motorway(0, width));
+                app.start_route(req, None, None, grade);
+                return;
+            }
             match kept {
                 Some(Ok(parts)) => req.laid = parts,
                 Some(Err(e)) => {
@@ -2790,6 +2797,14 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
     if crate::library_ui::biomes_ui::water_input(app, ctx, resp, v, hit, mouse) {
         return;
     }
+    // The places of a settlement network, moved, left out and added.
+    if crate::library_ui::places_ui::map_input(app, ctx, resp, v, hit, mouse) {
+        return;
+    }
+    // The roads of a road network, left out and added.
+    if crate::library_ui::road_plan_ui::map_input(app, ctx, resp, v, hit, mouse) {
+        return;
+    }
     // Generators and presets dropped from their libraries.
     if let Some(p) = crate::theme::take::<crate::library_ui::LibDrag>(&resp) {
         if let Some(h) = hit {
@@ -3152,7 +3167,7 @@ pub(crate) fn on_selection(app: &App, v: &View, mouse: Pos2) -> bool {
 fn owner_of(world: &dz_core::world::World, id: u32) -> Option<(SelectedWhole, Vec<u32>)> {
     if let Some(g) = world.generators.iter().find(|g| g.objects.contains(&id)) {
         // The streets of a town go with its houses.
-        return Some((SelectedWhole::Generator(g.id), dz_core::town::own(world, g.id).objects));
+        return Some((SelectedWhole::Generator(g.id), dz_core::owned::own(world, g.id).objects));
     }
     world.routes.iter().find(|r| r.objects.contains(&id)).map(|r| (SelectedWhole::Route(r.id), r.objects.clone()))
 }
@@ -4384,7 +4399,9 @@ fn eye_distance(v: &View, a: [f32; 2], b: [f32; 2]) -> f32 {
     (v.eye[0] - (a[0] + dx * t)).hypot(v.eye[2] - (a[1] + dz * t))
 }
 
-/// `draw_polyline` leaving out the sides farther than `max_dist` metres from the eye.
+/// `draw_polyline` leaving out the sides farther than `max_dist` metres from the eye. Points
+/// closer than a point and a half of the screen to the last one drawn are passed over: seen
+/// from far, that is most of a road.
 pub(crate) fn draw_polyline_within(painter: &egui::Painter, v: &View, world: &dz_core::world::World, points: &[[f32; 2]], stroke: Stroke, max_dist: f32) {
     let ground = |x: f32, z: f32| [x, world.height.sample(x, z) + 0.3, z];
     let area = v.rect.expand(stroke.width + 2.0);
@@ -4395,10 +4412,17 @@ pub(crate) fn draw_polyline_within(painter: &egui::Painter, v: &View, world: &dz
             }
         }
     };
-    for w in points.windows(2) {
-        let (a, b) = (w[0], w[1]);
+    let Some((first, rest)) = points.split_first() else { return };
+    let mut from = *first;
+    for (i, &b) in rest.iter().enumerate() {
+        let a = from;
         let len = (b[0] - a[0]).hypot(b[1] - a[1]);
         let near = eye_distance(v, a, b);
+        let screen_point = if v.ortho { v.mpp } else { near * 2.0 * v.tan_half_fov / v.rect.height().max(1.0) };
+        if len < screen_point * 1.5 && i + 1 < rest.len() {
+            continue;
+        }
+        from = b;
         if near > max_dist {
             continue;
         }
@@ -4514,6 +4538,8 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
     let Some(doc) = &app.doc else { return };
     let world = &doc.world;
     crate::library_ui::biomes_ui::draw_water(app, &painter, v, hover);
+    crate::library_ui::places_ui::draw(app, &painter, v);
+    crate::library_ui::road_plan_ui::draw(app, &painter, v);
     // How far the selected village or town reaches, and where its middle and edge are.
     for (line, strong) in crate::library_ui::town_ui::outlines(app) {
         for (width, col) in [(3.0f32, Color32::from_black_alpha(150)), (1.6, Color32::from_rgb(255, 170, 90))] {
@@ -7194,8 +7220,10 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 None => eprintln!("no game world {arg}"),
             }
         }
+        // `flat [POINTS CELL]`: a flat map, of 1 km unless said otherwise.
         "flat" => {
-            let w = dz_core::world::World::new(dz_core::world::WorldMeta::new("Flat", 256, 4.0), 20.0);
+            let (points, cell) = (nums.first().map_or(256, |n| *n as u32), nums.get(1).copied().unwrap_or(4.0));
+            let w = dz_core::world::World::new(dz_core::world::WorldMeta::new("Flat", points, cell), 20.0);
             app.open_world(w, None);
         }
         // `bumpy`: as `flat`, with gentle slopes and bumps, to see how things lie on uneven ground.
@@ -7874,6 +7902,9 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "biomes" => crate::library_ui::biomes_ui::script(app, &arg),
         "landform" => crate::library_ui::landform_ui::script(app, &arg),
+        "planner" => crate::library_ui::planner_ui::script(app, &arg),
+        "places" => crate::library_ui::places_ui::script(app, &arg),
+        "roads" => crate::library_ui::road_plan_ui::script(app, &arg),
         "maskmods" => eprintln!("MASKMODS {}", app.doc.as_ref().map_or(0, |d| d.world.mask_mods.modifiers.len())),
         "avoidroads" if !nums.is_empty() => app.forest_tool.gen.avoid_roads = (nums[0] >= 0.0).then_some(nums[0]),
         "placestate" => {
@@ -7943,13 +7974,14 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 }
             }
         }
-        // Asks to delete the first terrain modifier, mask modifier, generator or route.
+        // Asks to delete the first terrain modifier, mask modifier, generator, route or generated road.
         "askdelete" => {
             use crate::deleting::Target;
             let target = app.doc.as_ref().and_then(|d| match arg.as_str() {
                 "mask" => d.world.mask_mods.modifiers.first().map(|m| Target::MaskModifier(m.id)),
                 "generator" => d.world.generators.first().map(|g| Target::Generator(g.id)),
                 "route" => d.world.routes.first().map(|r| Target::Route(r.id)),
+                "net" => d.world.road_net.edges.first().map(|e| Target::NetRoad(vec![e.id])),
                 _ => d.world.modifiers.first().map(|m| Target::Modifier(m.id)),
             });
             if let Some(t) = target { crate::deleting::request(app, t); }
@@ -7969,7 +8001,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         }
         "selgen" => {
             if let Some(g) = app.doc.as_ref().and_then(|d| d.world.generators.get(nums.first().map(|v| *v as usize).unwrap_or(0))) {
-                app.selection = app.doc.as_ref().map(|d| dz_core::town::own(&d.world, g.id).objects.into_iter().collect()).unwrap_or_default();
+                app.selection = app.doc.as_ref().map(|d| dz_core::owned::own(&d.world, g.id).objects.into_iter().collect()).unwrap_or_default();
                 app.whole = Some(SelectedWhole::Generator(g.id));
                 app.selected_generator = Some(g.id);
                 app.selection_rev += 1;
@@ -8131,6 +8163,14 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         // `netroute <type> x z x z ...` lays one by points as Enter does, across the terrain when
         // `netacross 1`; `netgrade x z {json}` shapes the terrain under the road nearest to (x, z).
         "netacross" => app.line.route = arg == "1",
+        // `motorway 1|0 [{json}]`: whether new roads are motorways, and how they are made.
+        "motorway" => {
+            app.line.motorway = arg.starts_with('1');
+            if let Some(m) = arg.find('{').and_then(|k| serde_json::from_str(&arg[k..]).ok()) {
+                app.line.motorway_make = m;
+            }
+        }
+        "netslips" => app.net.interchange = arg.starts_with('1'),
         "netroute" => {
             app.net.family = arg.split_whitespace().next().unwrap_or("asf2").to_string();
             app.net.by_points = true;
@@ -8425,9 +8465,11 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
             let name = dz_core::gen::forest_preset_names().into_iter().nth(nums.first().map_or(1, |v| *v as usize)).unwrap_or_default();
             if let Some(dz_core::library::GeneratorKind::Forest(x)) = app.doc.as_mut().and_then(|d| d.world.generators.last_mut()).map(|g| &mut g.kind) { x.layers = vec![dz_core::library::ForestLayer { preset: name, density_per_ha: nums.get(1).copied().unwrap_or(0.0), ..Default::default() }]; }
         }
-        "exportto" => {
+        // `exportto FOLDER`: only the configs; `exportall FOLDER`: the whole map.
+        "exportto" | "exportall" => {
             if let Some(d) = &app.doc {
-                let opts = dz_core::export::ExportOptions { root: std::path::PathBuf::from(arg.trim()), layers: false, world: false, config: true, source: false, rebuild_roads: false };
+                let all = cmd == "exportall";
+                let opts = dz_core::export::ExportOptions { root: std::path::PathBuf::from(arg.trim()), layers: all, world: all, config: true, source: false, rebuild_roads: false };
                 match dz_core::export::run(&d.world, &app.db, &opts, &dz_core::Job::default()) {
                     Ok(r) => eprintln!("GENSTATS export tiles={} rvmats={}", r.tiles, r.rvmats),
                     Err(e) => eprintln!("GENSTATS export failed {e:#}"),

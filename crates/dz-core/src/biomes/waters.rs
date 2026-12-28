@@ -274,6 +274,34 @@ pub fn lay_out(w: &World, g: &BiomeGen, map: &BiomeMap, input: &Input, bounds: [
     Ok(Laid { rivers, ponds, every_pond, every_river, seen })
 }
 
+/// The water a generator made before.
+#[derive(Clone, Debug, Default)]
+pub struct Kept {
+    pub rivers: Vec<Course>,
+    pub ponds: Vec<crate::ponds::KeptPond>,
+}
+
+impl Kept {
+    /// The water of `inst`, if it has any.
+    pub fn of(inst: &crate::library::GeneratorInstance) -> Option<Self> {
+        (!inst.courses.is_empty() || !inst.ponds.is_empty()).then(|| Self { rivers: inst.courses.clone(), ponds: inst.ponds.clone() })
+    }
+
+    /// The same water, laid out.
+    pub(super) fn laid(&self, g: &BiomeGen, map: &BiomeMap) -> Laid {
+        let rivers = if g.streams { self.rivers.clone() } else { Vec::new() };
+        let ponds = || -> Vec<Pond> {
+            self.ponds.iter().filter(|p| g.water && p.points.len() > 2).map(|p| {
+                let n = p.points.len() as f32;
+                let c = p.points.iter().fold([0.0; 2], |a, q| [a[0] + q[0] / n, a[1] + q[1] / n]);
+                let shape = crate::shapes::MapShape { holes: p.holes.clone(), heights: Vec::new(), spline: None, kind: crate::shapes::ShapeKind::Polygon, points: p.points.clone(), attributes: Vec::new() };
+                Pond { shape, style: p.style, biome: map.at(c[0], c[1]).unwrap_or(0) }
+            }).collect()
+        };
+        Laid { every_river: rivers.clone(), rivers, ponds: ponds(), every_pond: ponds(), seen: Waters::default() }
+    }
+}
+
 /// The roads and buildings the ponds and wetlands keep clear of.
 pub fn pond_keep_out(g: &BiomeGen, input: &Input) -> KeepOut {
     KeepOut { road_margin: g.road_gap.max(g.ponds.gap_m), building_margin: g.building_gap.max(g.ponds.gap_m), ..input.keep_out.clone() }
