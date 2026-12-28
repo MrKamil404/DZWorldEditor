@@ -19,6 +19,8 @@ pub mod biomes_ui;
 pub mod landform_ui;
 #[path = "town_ui.rs"]
 pub mod town_ui;
+#[path = "camp_ui.rs"]
+pub mod camp_ui;
 
 /// What is being dragged out of a library.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +89,8 @@ struct KindContext {
     landform: Option<landform_ui::PanelContext>,
     /// For the panel of a village, town or city only.
     town: Option<town_ui::PanelContext>,
+    /// For the panel of a summer camp only.
+    camp: Option<camp_ui::PanelContext>,
 }
 
 impl std::ops::Deref for KindContext {
@@ -192,6 +196,7 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
         biomes: None,
         landform: None,
         town: None,
+        camp: None,
     }
 }
 
@@ -825,6 +830,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         GeneratorKind::Biomes(g) => biomes_ui::panel(ui, g, cx),
         GeneratorKind::Landform(g) => landform_ui::panel(ui, g, cx),
         GeneratorKind::Town(g) => town_ui::panel(ui, g, cx),
+        GeneratorKind::SummerCamp(g) => camp_ui::panel(ui, g, cx),
         GeneratorKind::Settlement(s) => {
             details_search::item(ui, &[&t("Buildings"), &t("Models"), &t("Add selected model")], |ui| {
             ui.weak(t("Buildings"));
@@ -2040,6 +2046,7 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::Biomes(_) => ("B", Color32::from_rgb(104, 114, 62)),
         GeneratorKind::Landform(_) => ("R", Color32::from_rgb(118, 100, 72)),
         GeneratorKind::Town(_) => ("T", Color32::from_rgb(140, 78, 62)),
+        GeneratorKind::SummerCamp(_) => ("C", Color32::from_rgb(156, 98, 52)),
     }
 }
 
@@ -2078,6 +2085,7 @@ pub(crate) fn preview_of(app: &App, kind: &GeneratorKind) -> Preview {
         GeneratorKind::Line(g) => first_of(&g.objects),
         GeneratorKind::Settlement(s) => s.buildings.first().cloned(),
         GeneratorKind::Town(g) => g.preview_model(),
+        GeneratorKind::SummerCamp(g) => g.preview_model(),
         GeneratorKind::Fence(g) => g.preset.and_then(|id| app.object_preset(id)).and_then(|p| p.items.first().map(|m| m.0.clone())).or_else(|| Some(g.model.clone()).filter(|m| !m.is_empty())),
         GeneratorKind::PowerLine(g) => g.poles.first().and_then(|p| app.assets.resolve(&p.name).map(str::to_string)),
         GeneratorKind::Cliffs(g) => first_of(&g.objects),
@@ -2584,6 +2592,7 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     cx.biomes = app.library.generators.iter().find(|g| g.id == id).and_then(|g| biomes_ui::panel_context(app, &g.kind, None));
     cx.landform = app.library.generators.iter().find(|g| g.id == id).and_then(|g| landform_ui::panel_context(app, &g.kind, None));
     cx.town = app.library.generators.iter().find(|g| g.id == id).and_then(|g| town_ui::panel_context(app, &g.kind, None));
+    cx.camp = app.library.generators.iter().find(|g| g.id == id).and_then(|g| camp_ui::panel_context(app, &g.kind, None));
     let Some(g) = app.library.generators.iter_mut().find(|g| g.id == id) else { app.edit_generator = None; return };
     details_search::keep(ui, |ui| {
         row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut g.name).desired_width((ui.available_width() - 6.0).max(40.0))); });
@@ -2615,6 +2624,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64) {
     cx.biomes = biomes_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.landform = landform_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.town = town_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
+    cx.camp = camp_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     let shape_layers: Vec<String> = doc.world.shape_layers.iter().map(|l| l.name.clone()).collect();
     let selected_shape = app.shape.selection.iter().next().copied().and_then(|(l, s)| Some((doc.world.shape_layers.get(l)?.name.clone(), s)));
     let routes: Vec<(u64, String)> = doc.world.routes.iter().map(|r| (r.id, r.name.clone())).chain(app.net.roads.iter().map(|r| (r.id, r.name.clone()))).collect();
@@ -3163,6 +3173,7 @@ fn start_generator(app: &mut App, id: u64) {
     if matches!(g.kind, GeneratorKind::Biomes(_)) { return biomes_ui::run(app, id); }
     if matches!(g.kind, GeneratorKind::Landform(_)) { return landform_ui::run(app, id); }
     if matches!(g.kind, GeneratorKind::Town(_)) { return town_ui::run(app, id); }
+    if matches!(g.kind, GeneratorKind::SummerCamp(_)) { return camp_ui::run(app, id); }
     let label = g.name.clone();
     let mut lite = doc.world.lite();
     let db = app.db.clone();
@@ -3268,7 +3279,7 @@ fn start_generator(app: &mut App, id: u64) {
             });
         }
         // Left for their own modules above.
-        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) | GeneratorKind::Town(_) => {}
+        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) | GeneratorKind::Town(_) | GeneratorKind::SummerCamp(_) => {}
         GeneratorKind::SurfacePaint { rules, seed } => {
             let index = (!polygons.is_empty()).then(|| dz_core::shapes::PolygonIndex::new(&ShapeLayer { name: String::new(), visible: true, shapes: polygons }));
             let name = label.clone();

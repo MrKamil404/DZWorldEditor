@@ -416,6 +416,30 @@ Good to know:
   placed.
 * The generator needs the game's road and building models on the work drive.
 
+## Summer camps
+
+The **Summer camp** generator builds holiday camps modelled after the ones on Chernarus and
+Livonia. Drop **Summer camp (Chernarus)** or **Summer camp (Livonia)** from the Content Browser
+onto a point on the map or onto a polygon shape, then press **Generate**.
+
+* **Camp style**: **Chernarus pioneer** mixes brown, red and white cabins with a canteen pub,
+  medical clinic, camp archway gate, name sign, picnic tables under sunshades, panel walkways and
+  mesh fencing. **Livonia woodland** uses one cabin colour across the camp, timber shelters, large
+  tables with benches on both sides, wooden fences partly open to the forest and dirt tracks.
+* **Layout & organicness**: leave **Layout** on **Automatic** so each seed picks a different camp
+  plan (cluster pattern, zone placement, mirror, and sports area), or choose **Forest clearing**,
+  **Curved promenade**, **Organic horseshoe**, **L-shape by pitch** or **Twin glades**. **Organic
+  layout** controls curves, cluster spacing, slight angle variation and open pockets with shade
+  trees.
+* **Zones & details**: toggle the canteen, medical clinic, **Sports area** (volleyball court with
+  net posts or mini-football pitch with goals), **Campfire ring**, **Outdoor picnic terrace**,
+  **Perimeter fence and gate**, **Access road** (automatically aimed at and joined to a nearby
+  road), **Internal walkways**, **Camp details** (cabin lamps, benches, water pump, noticeboards
+  with camp schedule, toilets, shed, dumpster bay, woodpiles and entrance wrecks) and **Trees
+  inside camp**.
+* **Ground**: levels terrain pads under cabins, buildings and the sports court, clears existing
+  trees and bushes (returned on undo) and paints grass yards, dirt paths and entrance gravel.
+
 ## Realistic terrain
 
 The **Realistic terrain** generator shapes the ground the way the Earth does. Rock is pushed up
