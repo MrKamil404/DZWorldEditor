@@ -949,6 +949,98 @@ impl Follow {
     }
 }
 
+/// Which part of the roads a generator on the whole map follows, by the places they run through.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum RoadPlace {
+    /// In small towns and cities.
+    Towns,
+    /// In villages and hamlets.
+    Villages,
+    /// Outside every place.
+    Outside,
+    #[default]
+    #[serde(other)]
+    All,
+}
+
+impl RoadPlace {
+    pub const ALL: [RoadPlace; 4] = [RoadPlace::All, RoadPlace::Towns, RoadPlace::Villages, RoadPlace::Outside];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            RoadPlace::All => "Everywhere",
+            RoadPlace::Towns => "In towns and cities",
+            RoadPlace::Villages => "In villages",
+            RoadPlace::Outside => "Outside settlements",
+        }
+    }
+
+    pub fn is_all(&self) -> bool {
+        *self == RoadPlace::All
+    }
+
+    /// The stretches of a line that lie there. A line that lies there whole stays as it is.
+    pub fn cut(self, places: &[crate::places::Standing], line: Vec<[f32; 2]>) -> Vec<Vec<[f32; 2]>> {
+        use crate::town::TownSize;
+        if self.is_all() {
+            return vec![line];
+        }
+        // A town counts before the village it reaches into.
+        let at = |p: [f32; 2]| {
+            let mut found = RoadPlace::Outside;
+            for s in places.iter().filter(|s| (s.pos[0] - p[0]).hypot(s.pos[1] - p[1]) <= s.radius) {
+                if matches!(s.size, TownSize::SmallTown | TownSize::City) {
+                    return RoadPlace::Towns;
+                }
+                found = RoadPlace::Villages;
+            }
+            found
+        };
+        let mut out: Vec<Vec<[f32; 2]>> = Vec::new();
+        let mut now: Vec<[f32; 2]> = Vec::new();
+        let mut inside = line.first().is_some_and(|p| at(*p) == self);
+        if inside {
+            now.push(line[0]);
+        }
+        for s in line.windows(2) {
+            let n = ((s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1]) / 5.0).ceil().max(1.0) as usize;
+            for k in 1..=n {
+                let t = k as f32 / n as f32;
+                let p = if k == n { s[1] } else { [s[0][0] + (s[1][0] - s[0][0]) * t, s[0][1] + (s[1][1] - s[0][1]) * t] };
+                let here = at(p) == self;
+                if here != inside {
+                    now.push(p);
+                    if inside { out.push(std::mem::take(&mut now)); }
+                    inside = here;
+                } else if inside && k == n {
+                    now.push(p);
+                }
+            }
+        }
+        out.push(now);
+        out.retain(|l| l.len() > 1);
+        out
+    }
+}
+
+/// The roads a generator with [`BendLineGen`]'s settings follows on the whole map, with half
+/// their width.
+pub fn bend_roads(w: &World, g: &BendLineGen) -> Vec<(f32, Vec<[f32; 2]>)> {
+    // The two roads of a motorway have barriers of their own.
+    let own: std::collections::HashSet<u64> = if g.outdoors() { w.routes.iter().filter(|r| r.motorway.is_some()).map(|r| r.id).chain(w.road_net.edges.iter().filter(|e| e.motorway.is_some()).map(|e| e.id)).collect() } else { Default::default() };
+    let made: std::collections::HashSet<u64> = if own.is_empty() { Default::default() } else { w.road_net.whole_roads().into_iter().filter(|r| r.edges.iter().any(|e| own.contains(e))).map(|r| r.id).collect() };
+    let places = if g.place.is_all() { Vec::new() } else { crate::places::everywhere(w) };
+    let mut out = Vec::new();
+    for r in w.road_lines() {
+        if !g.follow.takes(&r.family) || own.contains(&r.id) || made.contains(&r.id) || g.paved_only && !crate::dressing::is_paved(&r.family) {
+            continue;
+        }
+        let half = crate::road_net::RoadStyle::builtin(&r.family).width * 0.5;
+        out.extend(r.on_ground.into_iter().filter(|l| l.len() > 1).flat_map(|l| g.place.cut(&places, l)).map(|l| (half, l)));
+    }
+    out
+}
+
 impl Default for RoadsideGen {
     fn default() -> Self {
         let bushes = ["b_corylusavellana_1f", "b_prunusspinosa_1s", "b_rosacanina_1s", "b_sambucusnigra_1s", "b_crataeguslaevigata_1s"].iter().map(|s| (format!("dz\\plants\\bush\\{s}.p3d"), 1.0)).collect();
@@ -1045,7 +1137,7 @@ pub fn roadside_mask(w: &World, g: &RoadsideGen, lines: &[Vec<[f32; 2]>]) -> Vec
 /// Bushes and signs along the lines; nothing is put where another road runs closer than the
 /// verge.
 /// Uniform spatial grid indexing 2D polyline segments so proximity checks are O(1) instead of O(N).
-struct SegmentGrid {
+pub(crate) struct SegmentGrid {
     inv_cell: f32,
     segs: Vec<([f32; 2], [f32; 2])>,
     cells: std::collections::HashMap<(i32, i32), Vec<u32>>,
@@ -1053,7 +1145,7 @@ struct SegmentGrid {
 }
 
 impl SegmentGrid {
-    fn new(lines: &[Vec<[f32; 2]>], cell: f32) -> Self {
+    pub(crate) fn new(lines: &[Vec<[f32; 2]>], cell: f32) -> Self {
         let inv_cell = 1.0 / cell.max(1.0);
         let mut segs = Vec::new();
         let mut cells: std::collections::HashMap<(i32, i32), Vec<u32>> = std::collections::HashMap::new();
@@ -1081,7 +1173,7 @@ impl SegmentGrid {
         Self { inv_cell, segs, cells, bounds }
     }
 
-    fn within(&self, x: f32, z: f32, dist: f32, inclusive: bool) -> bool {
+    pub(crate) fn within(&self, x: f32, z: f32, dist: f32, inclusive: bool) -> bool {
         if self.segs.is_empty() || dist <= 0.0 {
             return false;
         }
@@ -2333,7 +2425,36 @@ pub struct BendLineGen {
     pub sink: f32,
     /// Which routes to follow when dropped on the whole map.
     pub follow: Follow,
+    /// The part of them, by the places they run through.
+    #[serde(skip_serializing_if = "RoadPlace::is_all")]
+    pub place: RoadPlace,
+    /// On the whole map: metres from the edge of each road, wide or narrow, instead of `offset`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_edge: Option<f32>,
+    /// On the whole map only roads with a hard surface.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub paved_only: bool,
     pub seed: u64,
+}
+
+impl BendLineGen {
+    /// Crash barriers on the bends of the roads between the places of the map.
+    pub fn crash_barriers() -> Self {
+        let model = |n: &str| format!(r"dz\structures_takistan\roads\misc\misc_crashbarrier_01_{n}_lc.p3d");
+        Self {
+            model: model("4m"), start_model: model("end_r"), end_model: model("end_l"), spacing: -0.1, follow_slope: false,
+            place: RoadPlace::Outside, from_edge: Some(0.5), paved_only: true, ..Self::default()
+        }
+    }
+
+    /// The same of the older barrier, which needs no other part of the game than the first map.
+    pub fn plain_barriers() -> Self {
+        Self { model: r"dz\structures\residential\misc\misc_crashbarrier.p3d".into(), start_model: String::new(), end_model: String::new(), follow_slope: true, ..Self::crash_barriers() }
+    }
+
+    fn outdoors(&self) -> bool {
+        self.place == RoadPlace::Outside
+    }
 }
 
 impl Default for BendLineGen {
@@ -2357,9 +2478,32 @@ impl Default for BendLineGen {
             follow_slope: true,
             sink: 0.0,
             follow: Follow::Roads,
+            place: RoadPlace::All,
+            from_edge: None,
+            paved_only: false,
             seed: 1,
         }
     }
+}
+
+/// [`bend_line_objects`] along the roads of the map (see [`bend_roads`]), off what stands there.
+/// `w` has the objects of the map but those the generator made before.
+pub fn bend_road_objects(w: &mut World, db: &crate::model_info::ModelDb, g: &BendLineGen, lines: &[(f32, Vec<[f32; 2]>)], roads: &[Vec<[f32; 2]>]) -> Result<Vec<Obj>> {
+    let mut out = Vec::new();
+    let mut halves: Vec<f32> = lines.iter().map(|l| l.0).collect();
+    halves.sort_by(f32::total_cmp);
+    halves.dedup();
+    if g.from_edge.is_none() {
+        let all: Vec<_> = lines.iter().map(|l| l.1.clone()).collect();
+        out = bend_line_objects(w, db, g, &all, roads)?;
+    }
+    for h in halves.into_iter().filter(|_| g.from_edge.is_some()) {
+        let mine: Vec<_> = lines.iter().filter(|l| l.0 == h).map(|l| l.1.clone()).collect();
+        out.extend(bend_line_objects(w, db, &BendLineGen { offset: h + g.from_edge.unwrap_or(0.0), ..g.clone() }, &mine, roads)?);
+    }
+    let taken = crate::footprint::Taken::of(w, db, true, |_| false);
+    out.retain(|o| taken.free(w, db, o, 0.05));
+    Ok(out)
 }
 
 /// Resamples a polyline at roughly uniform step `ds` and returns `(points, arc_lengths)`.
@@ -3037,5 +3181,23 @@ mod tests {
         let g_both = BendLineGen { side: BendSide::Both, ..g_outer };
         let both = bend_line_objects(&mut w, &db, &g_both, std::slice::from_ref(&line), &[]).unwrap();
         assert_eq!(both.len(), outer.len() + inner.len());
+    }
+
+    #[test]
+    fn roads_are_cut_where_they_come_into_a_place() {
+        use crate::town::TownSize;
+        let place = |x: f32, radius: f32, size| crate::places::Standing { name: String::new(), pos: [x, 0.0], radius, size };
+        let places = [place(300.0, 100.0, TownSize::Village), place(1000.0, 200.0, TownSize::City)];
+        let line = vec![[0.0, 0.0], [250.0, 0.0], [260.0, 0.0], [2000.0, 0.0]];
+        let ends = |p: RoadPlace| p.cut(&places, line.clone()).iter().map(|l| (l[0][0].round() as i32, l.last().unwrap()[0].round() as i32)).collect::<Vec<_>>();
+        let near = |a: &[(i32, i32)], b: &[(i32, i32)]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a.0 - b.0).abs() <= 6 && (a.1 - b.1).abs() <= 6);
+        assert_eq!(ends(RoadPlace::All), [(0, 2000)]);
+        assert!(near(&ends(RoadPlace::Villages), &[(200, 400)]), "{:?}", ends(RoadPlace::Villages));
+        assert!(near(&ends(RoadPlace::Towns), &[(800, 1200)]), "{:?}", ends(RoadPlace::Towns));
+        assert!(near(&ends(RoadPlace::Outside), &[(0, 200), (400, 800), (1200, 2000)]), "{:?}", ends(RoadPlace::Outside));
+        // Settings of older versions follow all of it, and theirs do not see the choice.
+        let old: BendLineGen = serde_json::from_str("{}").unwrap();
+        assert!(old.place.is_all() && old.from_edge.is_none());
+        assert!(!serde_json::to_string(&old).unwrap().contains("place"));
     }
 }

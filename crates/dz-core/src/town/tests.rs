@@ -1262,6 +1262,31 @@ fn petrol_stations_stand_on_the_main_road_with_two_ways_in() {
     }
 }
 
+/// A city gets a hospital even where nearly every clinic of its list is a health centre.
+#[test]
+fn a_city_has_a_hospital_among_its_clinics() {
+    const HOSPITAL: &str = "test\\city_hospital.p3d";
+    let (d, db) = drive();
+    let corners: Vec<[f32; 3]> = (0..8).map(|k| [if k & 1 == 0 { -17.0 } else { 17.0 }, if k & 2 == 0 { 0.0 } else { 12.0 }, if k & 4 == 0 { -10.0 } else { 10.0 }]).collect();
+    std::fs::write(d.path().join(HOSPITAL.replace('\\', "/")), crate::model_info::tests::mlod(&[&corners], Some("0"))).unwrap();
+    for seed in 1..7 {
+        let mut g = settings(TownSize::City);
+        g.seed = seed;
+        g.buildings.retain(|b| b.role != TownRole::Shop);
+        for (model, weight) in [(SHOP, 50.0), (HOSPITAL, 0.1)] {
+            g.buildings.push(TownBuilding { model: model.into(), role: TownRole::Clinic, front: TownFront::South, weight, ..Default::default() });
+        }
+        g.services = TownServices { clinics: 2, ..Default::default() };
+        let (w, town) = make(&with_layers(), &db, &g);
+        assert!(!named(&w, &town, &db, HOSPITAL).is_empty(), "seed {seed}: no hospital");
+        assert_eq!(named(&w, &town, &db, HOSPITAL).len() + named(&w, &town, &db, SHOP).len(), 2, "seed {seed}");
+        g.size = TownSize::SmallTown;
+        g.services.clinics = 1;
+        let (w, town) = make(&with_layers(), &db, &g);
+        assert_eq!(named(&w, &town, &db, HOSPITAL).len() + named(&w, &town, &db, SHOP).len(), 1, "seed {seed}");
+    }
+}
+
 #[test]
 fn public_buildings_have_their_ground_behind_them_and_a_clear_front() {
     let (_d, db) = drive();

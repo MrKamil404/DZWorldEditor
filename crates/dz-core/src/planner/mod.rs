@@ -1,18 +1,23 @@
 //! The planner: a whole map made step by step with the generators there are.
 //!
 //! It makes nothing itself. It knows the order of the steps, which generator of the project does
-//! each, and whether what a step made still fits its settings and the steps before it. The one
-//! thing of its own are the outlines of the fields round the places ([`fields`]), which the
-//! Fields generator then sows.
+//! each, and whether what a step made still fits its settings and the steps it goes by
+//! ([`Step::goes_by`]). The only things of its own are the outlines of the fields round the
+//! places ([`fields`]), which the Fields generator then sows, and the lines of caves and adits
+//! ([`digs`]), which the Underground generator digs out.
 //!
 //! The rivers and lakes come from the Biomes generator, which runs twice: first for its water
 //! alone, so that places and roads know it, and at the end for all the rest, round what was
 //! built. The second time it keeps the water ([`crate::biomes::BiomeGen::keep_water`]).
+pub mod digs;
 pub mod fields;
 #[cfg(test)]
 mod tests;
 
 use crate::biomes::BiomeGen;
+use crate::dressing::{Damage, WreckGen};
+use crate::landscape::{BendLineGen, RoadPlace};
+use crate::power_net::{PowerNetGen, PowerStyle};
 use crate::library::{new_id, GenTarget, GeneratorInstance, GeneratorKind};
 use crate::places::PlacesGen;
 use crate::shapes::ShapeLayer;
@@ -27,12 +32,91 @@ pub enum Step {
     Places,
     Roads,
     Buildings,
+    Power,
+    Caves,
+    Signs,
+    Barriers,
     Fields,
     Biomes,
+    TownDamage,
+    VillageDamage,
+    RoadDamage,
+    Stands,
+    Snow,
+    Ivy,
+    Bake,
+}
+
+/// Where a step is listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Land,
+    Settlements,
+    Nature,
+    Details,
+    Satellite,
+}
+
+impl Part {
+    pub fn name(self) -> &'static str {
+        match self {
+            Part::Land => "Land",
+            Part::Settlements => "Settlements and roads",
+            Part::Nature => "Nature",
+            Part::Details => "Details",
+            Part::Satellite => "Satellite image",
+        }
+    }
 }
 
 impl Step {
-    pub const ALL: [Step; 7] = [Step::Terrain, Step::Water, Step::Places, Step::Roads, Step::Buildings, Step::Fields, Step::Biomes];
+    pub const ALL: [Step; 18] = [
+        Step::Terrain, Step::Water, Step::Places, Step::Roads, Step::Buildings, Step::Power, Step::Caves, Step::Signs, Step::Barriers, Step::Fields, Step::Biomes,
+        Step::TownDamage, Step::VillageDamage, Step::RoadDamage, Step::Stands, Step::Snow, Step::Ivy, Step::Bake,
+    ];
+
+    /// The steps whose result this one looks at: made again after it, they make it out of date.
+    pub fn goes_by(self) -> &'static [Step] {
+        use Step::*;
+        match self {
+            Terrain => &[],
+            Water => &[Terrain],
+            Places => &[Terrain, Water],
+            Roads => &[Terrain, Water, Places],
+            Buildings => &[Terrain, Water, Places, Roads],
+            Power => &[Terrain, Water, Places, Roads, Buildings],
+            Caves => &[Terrain, Water, Places, Roads, Buildings, Power],
+            Signs => &[Places, Roads, Buildings],
+            Barriers => &[Terrain, Places, Roads, Buildings, Power],
+            Fields => &[Terrain, Water, Places, Roads, Buildings, Power, Caves],
+            Biomes => &[Terrain, Water, Places, Roads, Buildings, Power, Caves, Signs, Barriers, Fields],
+            TownDamage | VillageDamage => &[Places, Roads, Buildings],
+            RoadDamage => &[Places, Roads, Buildings, Barriers],
+            Stands => &[Terrain, Water, Roads, Buildings, Biomes],
+            Snow | Ivy => &[Buildings],
+            Bake => &[Terrain, Water, Roads, Buildings, Power, Barriers, Fields, Biomes, TownDamage, VillageDamage, RoadDamage, Stands, Snow],
+        }
+    }
+
+    pub fn part(self) -> Part {
+        match self {
+            Step::Terrain | Step::Water => Part::Land,
+            Step::Places | Step::Roads | Step::Buildings | Step::Power | Step::Signs | Step::Barriers | Step::Caves => Part::Settlements,
+            Step::Fields | Step::Biomes => Part::Nature,
+            Step::Bake => Part::Satellite,
+            _ => Part::Details,
+        }
+    }
+
+    /// Not every map wants these, so a new plan has them off.
+    fn is_extra(self) -> bool {
+        matches!(self, Step::Caves | Step::Snow | Step::Ivy)
+    }
+
+    /// Whether one generator of the project does this step.
+    pub fn has_generator(self) -> bool {
+        !matches!(self, Step::Buildings | Step::Caves | Step::Signs | Step::Bake)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -43,6 +127,17 @@ impl Step {
             Step::Buildings => "Buildings",
             Step::Fields => "Fields",
             Step::Biomes => "Forests, ground and satellite",
+            Step::Power => "High voltage lines",
+            Step::Caves => "Caves and mine adits",
+            Step::Signs => "Place-name signs",
+            Step::Barriers => "Barriers on bends",
+            Step::TownDamage => "Road damage in towns",
+            Step::VillageDamage => "Road damage in villages",
+            Step::RoadDamage => "Road damage outside settlements",
+            Step::Stands => "Deer stands",
+            Step::Snow => "Snow on roofs",
+            Step::Ivy => "Ivy on buildings",
+            Step::Bake => "Bake into the satellite",
         }
     }
 
@@ -55,8 +150,99 @@ impl Step {
             Step::Places => matches!(k, GeneratorKind::Places(_)),
             Step::Roads => matches!(k, GeneratorKind::Roads(_)),
             Step::Fields => matches!(k, GeneratorKind::Fields(_)),
-            Step::Buildings => false,
+            Step::Power => matches!(k, GeneratorKind::PowerNet(_)),
+            Step::Barriers => matches!(k, GeneratorKind::BendLine(b) if b.place == RoadPlace::Outside),
+            Step::TownDamage => matches!(k, GeneratorKind::Wrecks(g) if g.place == RoadPlace::Towns),
+            Step::VillageDamage => matches!(k, GeneratorKind::Wrecks(g) if g.place == RoadPlace::Villages),
+            Step::RoadDamage => matches!(k, GeneratorKind::Wrecks(g) if g.place == RoadPlace::Outside),
+            Step::Stands => matches!(k, GeneratorKind::Stands(_)),
+            Step::Snow => matches!(k, GeneratorKind::Snow(_)),
+            Step::Ivy => matches!(k, GeneratorKind::Ivy(_)),
+            Step::Buildings | Step::Caves | Step::Signs | Step::Bake => false,
         }
+    }
+}
+
+/// What can be baked into the satellite image, each a layer of its own so that one can be made
+/// again, faded or hidden without the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BakePart {
+    Water,
+    Roads,
+    Damage,
+    Buildings,
+    Trees,
+}
+
+impl BakePart {
+    /// From the lowest layer up.
+    pub const ALL: [BakePart; 5] = [BakePart::Water, BakePart::Roads, BakePart::Damage, BakePart::Buildings, BakePart::Trees];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            BakePart::Water => "Sea, rivers and lakes",
+            BakePart::Roads => "Roads",
+            BakePart::Damage => "Road damage and markings",
+            BakePart::Buildings => "Buildings and other objects",
+            BakePart::Trees => "Trees and bushes",
+        }
+    }
+
+    /// Its name in the project.
+    pub fn key(self) -> &'static str {
+        match self {
+            BakePart::Water => "water",
+            BakePart::Roads => "roads",
+            BakePart::Damage => "damage",
+            BakePart::Buildings => "buildings",
+            BakePart::Trees => "trees",
+        }
+    }
+}
+
+/// Which parts are baked, and the satellite layer of each.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Bakes {
+    pub water: bool,
+    pub roads: bool,
+    pub damage: bool,
+    pub buildings: bool,
+    pub trees: bool,
+    pub made: Vec<(String, u32)>,
+}
+
+impl Default for Bakes {
+    fn default() -> Self {
+        // The biomes paint the ground of forests and the water already.
+        Self { water: false, roads: true, damage: true, buildings: true, trees: false, made: Vec::new() }
+    }
+}
+
+impl Bakes {
+    pub fn on(&mut self, p: BakePart) -> &mut bool {
+        match p {
+            BakePart::Water => &mut self.water,
+            BakePart::Roads => &mut self.roads,
+            BakePart::Damage => &mut self.damage,
+            BakePart::Buildings => &mut self.buildings,
+            BakePart::Trees => &mut self.trees,
+        }
+    }
+
+    pub fn chosen(&self) -> Vec<BakePart> {
+        let mut me = self.clone();
+        BakePart::ALL.into_iter().filter(|p| *me.on(*p)).collect()
+    }
+
+    /// The satellite layer a part was baked into.
+    pub fn layer(&self, p: BakePart) -> Option<u32> {
+        self.made.iter().find(|m| m.0 == p.key()).map(|m| m.1)
+    }
+
+    pub fn set_layer(&mut self, p: BakePart, id: Option<u32>) {
+        self.made.retain(|m| m.0 != p.key());
+        self.made.extend(id.map(|id| (p.key().to_string(), id)));
     }
 }
 
@@ -67,7 +253,7 @@ pub enum State {
     /// Not made yet.
     New,
     Done,
-    /// Its settings, or a step before it, changed since it was made.
+    /// Its settings, or a step it goes by, changed since it was made.
     Old,
 }
 
@@ -95,7 +281,20 @@ pub struct Planner {
     pub buildings: StepState,
     pub fields: StepState,
     pub biomes: StepState,
+    pub power: StepState,
+    pub caves: StepState,
+    pub signs: StepState,
+    pub barriers: StepState,
+    pub town_damage: StepState,
+    pub village_damage: StepState,
+    pub road_damage: StepState,
+    pub stands: StepState,
+    pub snow: StepState,
+    pub ivy: StepState,
+    pub bake: StepState,
     pub farmland: fields::Farmland,
+    pub digs: digs::Digs,
+    pub bakes: Bakes,
     /// How many steps were made so far.
     clock: u32,
 }
@@ -129,20 +328,22 @@ impl Planner {
     pub fn of(w: &World) -> Self {
         let mut p = Self::default();
         for s in Step::ALL {
-            p.step_mut(s).on = true;
+            p.step_mut(s).on = !s.is_extra();
         }
         let (lo, hi) = w.base.data.iter().fold((f32::MAX, f32::MIN), |(a, b), h| (a.min(*h), b.max(*h)));
         p.terrain.on = hi - lo < FLAT;
         p.adopt(w);
         for s in Step::ALL {
             let made = match s {
-                Step::Terrain => false,
+                Step::Terrain | Step::Caves | Step::Bake => false,
+                Step::Signs => w.objects.iter().any(|(_, o)| crate::town_signs::is_town_sign(w.objects.model_path(o))),
                 Step::Buildings => p.towns(w).iter().any(|t| find(w, Some(*t)).is_some_and(has_made)),
                 Step::Water => find(w, p.generator(s)).is_some_and(|g| !g.courses.is_empty() || !g.ponds.is_empty()),
                 Step::Biomes => find(w, p.generator(s)).is_some_and(|g| g.mask_modifier.is_some() || g.sat_modifier.is_some()),
                 _ => find(w, p.generator(s)).is_some_and(has_made),
             };
             if made {
+                p.step_mut(s).on = true;
                 p.done(w, s);
             }
         }
@@ -158,6 +359,17 @@ impl Planner {
             Step::Buildings => &self.buildings,
             Step::Fields => &self.fields,
             Step::Biomes => &self.biomes,
+            Step::Power => &self.power,
+            Step::Caves => &self.caves,
+            Step::Signs => &self.signs,
+            Step::Barriers => &self.barriers,
+            Step::TownDamage => &self.town_damage,
+            Step::VillageDamage => &self.village_damage,
+            Step::RoadDamage => &self.road_damage,
+            Step::Stands => &self.stands,
+            Step::Snow => &self.snow,
+            Step::Ivy => &self.ivy,
+            Step::Bake => &self.bake,
         }
     }
 
@@ -170,6 +382,17 @@ impl Planner {
             Step::Buildings => &mut self.buildings,
             Step::Fields => &mut self.fields,
             Step::Biomes => &mut self.biomes,
+            Step::Power => &mut self.power,
+            Step::Caves => &mut self.caves,
+            Step::Signs => &mut self.signs,
+            Step::Barriers => &mut self.barriers,
+            Step::TownDamage => &mut self.town_damage,
+            Step::VillageDamage => &mut self.village_damage,
+            Step::RoadDamage => &mut self.road_damage,
+            Step::Stands => &mut self.stands,
+            Step::Snow => &mut self.snow,
+            Step::Ivy => &mut self.ivy,
+            Step::Bake => &mut self.bake,
         }
     }
 
@@ -189,7 +412,7 @@ impl Planner {
     /// Takes generators of the map for steps that have none, or whose own was deleted. Those
     /// that work on a part of the map stay out of it.
     pub fn adopt(&mut self, w: &World) {
-        for s in Step::ALL.into_iter().filter(|s| !matches!(s, Step::Water | Step::Buildings)) {
+        for s in Step::ALL.into_iter().filter(|s| *s != Step::Water && s.has_generator()) {
             if find(w, self.step(s).generator).is_none_or(|g| !s.is_kind(&g.kind)) {
                 let layer = GenTarget::Layer(self.farmland.layer.clone());
                 let target = if s == Step::Fields { layer } else { GenTarget::Map };
@@ -201,7 +424,7 @@ impl Planner {
     /// Makes the generator of a step where there is none, called `name`. True when it did.
     pub fn ensure(&mut self, w: &mut World, s: Step, name: &str) -> bool {
         self.adopt(w);
-        if s == Step::Buildings || self.generator(s).is_some() {
+        if !s.has_generator() || self.generator(s).is_some() {
             return false;
         }
         let mut target = GenTarget::Map;
@@ -215,7 +438,18 @@ impl Planner {
                 target = GenTarget::Layer(self.farmland.layer_in(w));
                 GeneratorKind::Fields(Default::default())
             }
-            Step::Buildings => return false,
+            Step::Power => {
+                let region = w.generators.iter().find_map(|g| if let GeneratorKind::Places(p) = &g.kind { Some(p.region) } else { None }).unwrap_or_default();
+                GeneratorKind::PowerNet(Box::new(PowerNetGen { style: PowerStyle::of(region), ..Default::default() }))
+            }
+            Step::Barriers => GeneratorKind::BendLine(BendLineGen::crash_barriers()),
+            Step::TownDamage => GeneratorKind::Wrecks(WreckGen::damage_in(RoadPlace::Towns, Damage::Medium)),
+            Step::VillageDamage => GeneratorKind::Wrecks(WreckGen::damage_in(RoadPlace::Villages, Damage::Light)),
+            Step::RoadDamage => GeneratorKind::Wrecks(WreckGen::damage_in(RoadPlace::Outside, Damage::Light)),
+            Step::Stands => GeneratorKind::Stands(Default::default()),
+            Step::Snow => GeneratorKind::Snow(Default::default()),
+            Step::Ivy => GeneratorKind::Ivy(Default::default()),
+            Step::Buildings | Step::Caves | Step::Signs | Step::Bake => return false,
         };
         let id = new_id();
         w.generators.push(GeneratorInstance::new(id, name.to_string(), kind, target));
@@ -225,6 +459,15 @@ impl Planner {
 
     /// A number that changes with the settings of a step.
     pub fn settings(&self, w: &World, s: Step) -> u64 {
+        let own = match s {
+            Step::Caves => Some(json(&digs::Digs { made: Vec::new(), layer: String::new(), ..self.digs.clone() })),
+            Step::Signs => Some(json(&w.keypoints.iter().filter(|k| crate::keypoints::is_town(&k.kind)).map(|k| (&k.name, &k.text, &k.kind, k.x, k.z)).collect::<Vec<_>>())),
+            Step::Bake => Some(json(&self.bakes.chosen().iter().map(|p| p.key()).collect::<Vec<_>>())),
+            _ => None,
+        };
+        if let Some(own) = own {
+            return number(&own);
+        }
         let Some(g) = find(w, self.generator(s)) else {
             let towns = self.towns(w);
             let kinds: Vec<_> = w.generators.iter().filter(|g| s == Step::Buildings && towns.contains(&g.id)).map(|g| (g.id, &g.kind, &g.target)).collect();
@@ -241,6 +484,8 @@ impl Planner {
             // What a place got when it was made does not count.
             (GeneratorKind::Places(p), _) => json(&(p.settings_key(), p.key_points, p.places.iter().map(|p| (&p.name, p.pos, p.size, p.off)).collect::<Vec<_>>())),
             (GeneratorKind::Fields(f), _) => json(&(f, &self.farmland)),
+            // Where the lines ran does not count.
+            (GeneratorKind::PowerNet(p), _) => json(&PowerNetGen { corridors: Vec::new(), ..(**p).clone() }),
             (k, _) => json(k),
         })
     }
@@ -250,12 +495,17 @@ impl Planner {
         if !me.on {
             return State::Off;
         }
-        let gone = if s == Step::Buildings { self.towns(w).is_empty() } else { find(w, self.generator(s)).is_none() };
+        let gone = match s {
+            Step::Buildings => self.towns(w).is_empty(),
+            Step::Caves => !self.digs.made.is_empty() && self.digs.made.iter().all(|d| find(w, Some(*d)).is_none()),
+            Step::Signs => false,
+            Step::Bake => !self.bakes.made.is_empty() && !w.sat.modifiers.iter().any(|m| self.bakes.made.iter().any(|b| b.1 == m.id)),
+            _ => find(w, self.generator(s)).is_none(),
+        };
         if me.at == 0 || gone {
             return State::New;
         }
-        let before = Step::ALL.iter().take_while(|b| **b != s);
-        if before.map(|b| self.step(*b)).any(|b| b.on && b.at > me.at) || self.settings(w, s) != me.key {
+        if s.goes_by().iter().map(|b| self.step(*b)).any(|b| b.on && b.at > me.at) || self.settings(w, s) != me.key {
             return State::Old;
         }
         State::Done
@@ -294,17 +544,22 @@ impl Planner {
         }
     }
 
-    /// The steps to make so that all that are on are done, from the first one that is not.
+    /// The steps to make so that all that are on are done.
     pub fn left(&self, w: &World) -> Vec<Step> {
-        let mut out: Vec<Step> = Vec::new();
-        for s in Step::ALL {
-            let state = self.state(w, s);
-            if state != State::Off && (!out.is_empty() || state != State::Done) {
-                out.push(s);
-            }
-        }
-        out
+        left(&Step::ALL.map(|s| self.state(w, s)))
     }
+}
+
+/// The steps to make when they stand like `states`, one for each of [`Step::ALL`]: those that
+/// are not made or out of date, and those that go by one of them.
+pub fn left(states: &[State]) -> Vec<Step> {
+    let mut out: Vec<Step> = Vec::new();
+    for (s, state) in Step::ALL.into_iter().zip(states) {
+        if *state != State::Off && (*state != State::Done || s.goes_by().iter().any(|b| out.contains(b))) {
+            out.push(s);
+        }
+    }
+    out
 }
 
 /// The plan of a map, begun when it has none.
@@ -312,6 +567,20 @@ pub fn plan_of(w: &World) -> Planner {
     let mut p = w.meta.planner.clone().unwrap_or_else(|| Planner::of(w));
     p.adopt(w);
     p
+}
+
+/// Puts the caves and adits on their layer with a generator each, see [`digs::put`], and has the
+/// biomes keep off their mouths.
+pub fn put_digs(w: &mut World, p: &mut Planner, sites: &[digs::Dig], name: impl Fn(bool, usize) -> String) -> Vec<u64> {
+    let made = digs::put(w, &mut p.digs, sites, name);
+    for g in &mut w.generators {
+        if let (true, GeneratorKind::Biomes(b)) = (Some(g.id) == p.biomes.generator, &mut g.kind) {
+            if !b.keep_off.contains(&p.digs.layer) {
+                b.keep_off.push(p.digs.layer.clone());
+            }
+        }
+    }
+    made
 }
 
 /// Puts the outlines of the fields into their shape layer, instead of those there, and has the

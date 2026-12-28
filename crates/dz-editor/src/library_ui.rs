@@ -1656,6 +1656,11 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             crate::theme::check(ui, &mut g.face_road, t("Face the road on both sides"));
             crate::theme::check(ui, &mut g.follow_slope, t("Follow the slope"));
             follow_row(ui, &mut g.follow);
+            road_place_row(ui, &mut g.place);
+            let mut by_edge = g.from_edge.is_some();
+            if crate::theme::check(ui, &mut by_edge, t("On the map, measure from the edge of the road")).on_hover_text(t("Narrow and wide roads then have them equally close.")).changed() { g.from_edge = by_edge.then_some(0.5); }
+            if let Some(m) = &mut g.from_edge { number(ui, t("From the edge m"), m, -5.0..=20.0); }
+            crate::theme::check(ui, &mut g.paved_only, t("Only on paved roads"));
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
         }
         GeneratorKind::Wrecks(g) => {
@@ -1697,6 +1702,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 objects_ui(ui, &mut g.debris, cx);
             });
             follow_row(ui, &mut g.follow);
+            road_place_row(ui, &mut g.place);
             row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
         }
         GeneratorKind::Dressing(g) => {
@@ -1772,6 +1778,42 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 });
             }
             number(ui, t("Texture repeat m"), &mut g.repeat, 0.25..=100.0);
+        }
+        GeneratorKind::PowerNet(g) => {
+            use dz_core::power_net::PowerStyle;
+            ui.weak(t("Joins the towns of the map with high voltage lines, from one transformer station to the next. The spans, turns and stations are those of the maps of the game. The lines go round houses, lakes and steep ground, and later forests leave a strip free under them."));
+            row(ui, &t("Kind of line"), |ui| {
+                for s in PowerStyle::ALL { ui.selectable_value(&mut g.style, s, t(s.name())); }
+            });
+            row(ui, &t("Leads to places from"), |ui| {
+                egui::ComboBox::from_id_salt("power_least").selected_text(t(g.least.name())).show_ui(ui, |ui| {
+                    for s in dz_core::town::TownSize::ALL { ui.selectable_value(&mut g.least, s, t(s.name())); }
+                });
+            });
+            crate::theme::check(ui, &mut g.from_edge, t("One line comes from beyond the map"));
+            number(ui, t("Distance from buildings m"), &mut g.house_gap, 2.0..=100.0);
+            number(ui, t("Distance from roads m"), &mut g.road_gap, 0.0..=60.0);
+            number(ui, t("Max slope"), &mut g.max_slope, 5.0..=60.0);
+            if g.style == PowerStyle::Chernarus { number(ui, t("Share of torn wires"), &mut g.torn, 0.0..=1.0); }
+            number(ui, t("Free of trees to each side m"), &mut g.clear, 0.0..=40.0);
+            group(ui, "power_station", t("Transformer stations"), false, |ui| {
+                model_field(ui, t("Fence"), &mut g.fence, cx);
+                model_field(ui, t("Gate"), &mut g.gate, cx);
+            });
+            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+        }
+        GeneratorKind::Stands(g) => {
+            ui.weak(t("Puts deer stands at the edges of the forests on the map, looking over open land, and feeders for the game inside the forests. They keep away from houses, roads and each other as on the maps of the game."));
+            number(ui, t("Stands per km²"), &mut g.per_km2, 0.0..=10.0);
+            number(ui, t("Feeders per km²"), &mut g.feeders_per_km2, 0.0..=10.0);
+            number(ui, t("Distance between them m"), &mut g.apart, 20.0..=2000.0);
+            number(ui, t("Distance from buildings m"), &mut g.from_houses, 0.0..=1000.0);
+            number(ui, t("Distance from roads m"), &mut g.from_roads, 0.0..=500.0);
+            number(ui, t("Open view m"), &mut g.view, 20.0..=150.0);
+            number(ui, t("Max slope"), &mut g.max_slope, 1.0..=45.0);
+            group(ui, "stand_models", t("Deer stands"), false, |ui| models_list(ui, &mut g.stands, cx));
+            group(ui, "feeder_models", t("Feeders"), false, |ui| models_list(ui, &mut g.feeders, cx));
+            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
         }
         GeneratorKind::Ivy(g) => {
             ui.weak(t("Grows vanilla ivy and climbing vines from the game on buildings already on the map. Plants take root where a wall meets the ground and climb up it, leaving windows and doors free. Works on the whole map or inside shapes, using only game models."));
@@ -1892,6 +1934,16 @@ fn follow_row(ui: &mut egui::Ui, follow: &mut dz_core::landscape::Follow) {
         ui.selectable_value(follow, Follow::Roads, t("Roads"));
         ui.selectable_value(follow, Follow::Rails, t("Railways"));
         ui.selectable_value(follow, Follow::All, t("Both"));
+    });
+}
+
+/// The part of the roads of the whole map a generator follows.
+fn road_place_row(ui: &mut egui::Ui, place: &mut dz_core::landscape::RoadPlace) {
+    use dz_core::landscape::RoadPlace;
+    row(ui, &t("Which roads of the map"), |ui| {
+        egui::ComboBox::from_id_salt("road_place").selected_text(t(place.name())).show_ui(ui, |ui| {
+            for p in RoadPlace::ALL { ui.selectable_value(place, p, t(p.name())); }
+        });
     });
 }
 
@@ -2055,6 +2107,8 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::Town(_) => ("T", Color32::from_rgb(140, 78, 62)),
         GeneratorKind::Places(_) => ("N", Color32::from_rgb(156, 104, 58)),
         GeneratorKind::Roads(_) => ("R", Color32::from_rgb(96, 98, 104)),
+        GeneratorKind::PowerNet(_) => ("H", Color32::from_rgb(134, 112, 60)),
+        GeneratorKind::Stands(_) => ("D", Color32::from_rgb(98, 112, 60)),
     }
 }
 
@@ -2111,6 +2165,8 @@ pub(crate) fn preview_of(app: &App, kind: &GeneratorKind) -> Preview {
         GeneratorKind::BendLine(g) => g.preset.and_then(|id| app.object_preset(id)).and_then(|p| p.items.first().map(|m| m.0.clone())).or_else(|| Some(g.model.clone()).filter(|m| !m.is_empty())),
         GeneratorKind::Cableway(_) => Some(r"dz\structures\specific\skilift\skilift_tower_middle.p3d".to_string()),
         GeneratorKind::Ivy(_) => Some(dz_core::ivy::PREVIEW_MODEL.to_string()),
+        GeneratorKind::PowerNet(g) => Some(g.style.tower().to_string()),
+        GeneratorKind::Stands(g) => g.stands.first().or(g.feeders.first()).map(|m| m.0.clone()),
         _ => None,
     };
     match model {
@@ -3223,6 +3279,7 @@ fn start_generator(app: &mut App, id: u64) {
     if matches!(g.kind, GeneratorKind::Town(_)) { return town_ui::run(app, id); }
     if matches!(g.kind, GeneratorKind::Places(_)) { return places_ui::run(app, id); }
     if matches!(g.kind, GeneratorKind::Roads(_)) { return road_plan_ui::run(app, id); }
+    if let GeneratorKind::PowerNet(p) = &g.kind { return run_power_net(app, id, g.name.clone(), (**p).clone()); }
     let label = g.name.clone();
     let mut lite = doc.world.lite();
     let db = app.db.clone();
@@ -3328,7 +3385,8 @@ fn start_generator(app: &mut App, id: u64) {
             });
         }
         // Left for their own modules above.
-        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) | GeneratorKind::Town(_) | GeneratorKind::Places(_) | GeneratorKind::Roads(_) => {}
+        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) | GeneratorKind::Town(_) | GeneratorKind::Places(_) | GeneratorKind::Roads(_) | GeneratorKind::PowerNet(_) => {}
+        GeneratorKind::Stands(g) => run_stands(app, id, label, g, polygons),
         GeneratorKind::SurfacePaint { rules, seed } => {
             let index = (!polygons.is_empty()).then(|| dz_core::shapes::PolygonIndex::new(&ShapeLayer { name: String::new(), visible: true, shapes: polygons }));
             let name = label.clone();
@@ -4035,14 +4093,18 @@ fn start_generator(app: &mut App, id: u64) {
                 app.warn(t("Choose at least one model"));
                 return;
             }
-            let lines = if g_target_is_map(&g_target) { roads_of(world, g.follow) } else { lines };
-            if lines.is_empty() {
+            let on_map = g_target_is_map(&g_target).then(|| dz_core::landscape::bend_roads(world, &g));
+            if on_map.as_ref().map_or(lines.is_empty(), |l| l.is_empty()) {
                 app.warn(t("There are no roads to follow"));
                 return;
             }
             let roads: Vec<Vec<[f32; 2]>> = world.road_lines().into_iter().flat_map(|r| r.on_ground).collect();
+            if on_map.is_some() { lite.objects = objects_but(world, id); }
             app.spawn(label.clone(), move |_| {
-                let objects = dz_core::landscape::bend_line_objects(&mut lite, &db, &g, &lines, &roads)?;
+                let objects = match &on_map {
+                    Some(l) => dz_core::landscape::bend_road_objects(&mut lite, &db, &g, l, &roads)?,
+                    None => dz_core::landscape::bend_line_objects(&mut lite, &db, &g, &lines, &roads)?,
+                };
                 let models = model_list(&lite);
                 prewarm_models(&db, &models);
                 Ok(Box::new(move |a: &mut App| {
@@ -4051,6 +4113,62 @@ fn start_generator(app: &mut App, id: u64) {
             });
         }
     }
+}
+
+/// The objects of the map without those generator `id` made.
+fn objects_but(world: &World, id: u64) -> ObjectStore {
+    let mut objects = world.objects.clone();
+    if let Some(g) = world.generators.iter().find(|g| g.id == id) { objects.remove_many(&g.objects); }
+    objects
+}
+
+/// Lays high voltage lines between the places of the map.
+fn run_power_net(app: &mut App, id: u64, label: String, g: dz_core::power_net::PowerNetGen) {
+    let Some(doc) = &app.doc else { return };
+    let (mut land, db, assets) = (dz_core::power_net::Survey::of(&doc.world, &app.db, id), app.db.clone(), app.assets.clone());
+    if land.places.is_empty() {
+        app.warn(t("There are no settlements to lead power lines to"));
+        return;
+    }
+    app.spawn(label, move |job| {
+        let net = dz_core::power_net::build(&mut land, &db, &assets, &g, job)?;
+        let models = model_list(&land.land);
+        prewarm_models(&db, &models);
+        Ok(Box::new(move |a: &mut App| {
+            let km: f32 = net.lines.iter().flat_map(|l| l.windows(2)).map(|s| (s[0][0] - s[1][0]).hypot(s[0][1] - s[1][1])).sum::<f32>() / 1000.0;
+            store_generated(a, id, models, net.objects);
+            // Part of the same step to undo: it was taken before the generator changed.
+            if let Some(GeneratorKind::PowerNet(g)) = a.doc.as_mut().and_then(|d| d.world.generators.iter_mut().find(|g| g.id == id)).map(|g| &mut g.kind) { g.corridors = net.corridors; }
+            if net.lines.is_empty() {
+                a.warn(t("No way for a power line was found"));
+            } else {
+                a.info(tf("{0} km of power lines and {1} transformer stations", &[&format!("{km:.1}"), &net.stations.to_string()]));
+            }
+            if !net.left_out.is_empty() { a.warn(tf("No power line could be led to: {0}", &[&net.left_out.join(", ")])); }
+        }) as Finish)
+    });
+}
+
+/// Puts deer stands and feeders at the forests of the map, or of an area.
+fn run_stands(app: &mut App, id: u64, label: String, g: dz_core::stands::StandGen, polygons: Vec<MapShape>) {
+    let Some(doc) = &app.doc else { return };
+    let (world, db) = (&doc.world, app.db.clone());
+    let mut land = world.lite_land();
+    land.objects = objects_but(world, id);
+    let roads: Vec<Vec<[f32; 2]>> = world.road_lines().into_iter().map(|r| r.line).collect();
+    let water = gen::InlandWater::of(world, &db);
+    let square = polygons.iter().map(|s| dz_core::shapes::ring_area(&s.points) - s.holes.iter().map(|h| dz_core::shapes::ring_area(h)).sum::<f32>()).sum::<f32>();
+    let (area, _) = area_bounds(&polygons, world.meta.size_m());
+    app.spawn(label, move |job| {
+        let objects = dz_core::stands::stand_objects(&mut land, &db, &g, area.as_ref().map(|a| (a, square)), &roads, &water, job)?;
+        let models = model_list(&land);
+        prewarm_models(&db, &models);
+        Ok(Box::new(move |a: &mut App| {
+            let n = objects.len();
+            store_generated(a, id, models, objects);
+            if n == 0 { a.warn(t("No edge of a forest here is fit for a deer stand")); }
+        }) as Finish)
+    });
 }
 
 /// The centre lines of the roads of `follow`'s kind.
@@ -4075,7 +4193,8 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
             g.decals = g.decals.resolved(&presets);
             g.debris = g.debris.resolved(&presets);
             // On polygons it is a damage zone of the roads inside them.
-            let work = dz_core::dressing::road_work(world, id, target, g.follow);
+            let work = dz_core::dressing::road_work(world, id, target, g.follow, g.place);
+            lite.objects = objects_but(world, id);
             if work.lines.is_empty() {
                 app.warn(t("There are no roads to follow"));
                 return;
@@ -4085,6 +4204,7 @@ fn run_dressing(app: &mut App, id: u64, label: String, kind: GeneratorKind, targ
             }
             app.spawn(label, move |job| {
                 let objects = dz_core::dressing::wreck_objects(&mut lite, &db, &g, &work, job)?;
+                let objects = dz_core::dressing::off_standing(&lite, &db, objects);
                 let models = model_list(&lite);
                 prewarm_models(&db, &models);
                 let empty_zone = work.zone.is_some() && objects.is_empty();
@@ -4191,7 +4311,7 @@ fn buildings_raw(w: &World) -> RawBuildings {
 fn buildings_raw_without(w: &World, skip: &std::collections::HashSet<u32>) -> RawBuildings {
     let models = model_list(w);
     let is_building: Vec<bool> = models.iter().map(|path| {
-        path.contains("\\structures") && !path.contains("\\roads\\") && !path.contains("\\walls\\") && !path.contains("\\rail\\")
+        path.contains("\\structures") && !path.contains("\\roads\\") && !path.contains("\\walls\\") && !path.contains("\\rail\\") && !dz_core::power_net::is_line(path)
     }).collect();
     let placed = w.objects.iter().filter_map(|(id, o)| {
         if !is_building.get(o.model as usize).copied().unwrap_or(false) || skip.contains(&id) { return None; }
@@ -4203,13 +4323,15 @@ fn buildings_raw_without(w: &World, skip: &std::collections::HashSet<u32>) -> Ra
 /// Resolves raw structure placements to `(x, z, yaw, half_x, half_z)` on a background thread.
 fn resolve_buildings(raw: &RawBuildings, db: &dz_core::model_info::ModelDb) -> Vec<[f32; 5]> {
     let (models, placed) = raw;
-    let mut footprints: Vec<Option<(f32, f32)>> = vec![None; models.len()];
+    let mut infos: Vec<Option<dz_core::model_info::ModelInfo>> = vec![None; models.len()];
     placed.iter().map(|&(x, z, yaw, scale, model)| {
-        let (hx, hz) = *footprints[model as usize].get_or_insert_with(|| {
+        let info = infos[model as usize].get_or_insert_with(|| {
             let info = db.get(&models[model as usize]);
-            if info.known { info.footprint() } else { (4.0, 4.0) }
+            if info.known { info } else { dz_core::model_info::ModelInfo { min: [-4.0, 0.0, -4.0], max: [4.0; 3], ..Default::default() } }
         });
-        [x, z, yaw, hx * scale, hz * scale]
+        // The middle of a long barn can be far from where its model begins.
+        let f = dz_core::footprint::Footprint::of(&Obj { x, z, yaw, scale, elevation: 0.0, pitch: 0.0, roll: 0.0, model: 0, flags: 0 }, info);
+        [f.centre[0], f.centre[1], yaw, f.half[0], f.half[1]]
     }).collect()
 }
 

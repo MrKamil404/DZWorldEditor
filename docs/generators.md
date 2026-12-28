@@ -455,15 +455,25 @@ Joins the places of a map with roads: see [Roads](roads.md#a-network-of-roads).
 | Settlements | [Settlement network](#settlement-network) |
 | Roads and motorways | [Road network](roads.md#a-network-of-roads) |
 | Buildings | the towns, villages and hamlets of the settlement network |
-| Fields | the field generator, on outlines laid round the settlements |
+| High voltage lines | [High voltage network](#high-voltage-network) |
+| Caves and mine adits | the Cave and Mine adit generators, on hillsides the planner finds; off to begin with |
+| Place-name signs | the signs of the **Key points** tab |
+| Barriers on bends | Crash barriers on bends, on paved roads between the settlements |
+| Fields | the field generator, on outlines laid round the settlements, above the beach |
 | Forests, ground and satellite | [Biomes](#biomes), round all that was built |
+| Road damage in towns, in villages, outside settlements | three generators of wrecks and road decals, each with settings of its own |
+| Deer stands | [Deer stands](#deer-stands) |
+| Snow on roofs | Snow on buildings; off to begin with |
+| Ivy on buildings | Ivy on buildings; off to begin with |
+| Bake into the satellite | draws roads, road damage, buildings, trees and water into the satellite image |
 
 * Click a step to see its settings and, on the map, what it will make. They are the same settings
   as in the Details of its generator.
 * The tick before a step says whether it is made. The mark after it says how it stands: not made
-  yet, made, or out of date, when its settings or an earlier step changed.
+  yet, made, or out of date, when its settings or a step it builds on changed. New road damage in
+  villages makes only the satellite out of date, new roads nearly everything after them.
 * **Generate this step** makes one step. **Generate all** makes every ticked step, **Generate the
-  rest** the first one that is not up to date and those after it. **Cancel** stops the step at work
+  rest** those that are not up to date and those that build on them. **Cancel** stops the step at work
   and those after it; what is made stays.
 * A run of several steps first clears away what these steps made before, so the same settings give
   the same map again. What you placed yourself stays.
@@ -475,10 +485,46 @@ The outlines of the fields go into a shape layer of their own. After you changed
 on **Keep the outlines there are**, and the fields are sown on them as they are. **Reach from places
 m** and **Share of the good land** say how much land is farmed.
 
+Every cave and adit is a line of the layer **Caves and adits** with a generator of its own. Move a
+line or change its generator as you like; with **Keep those there are** the planner digs them again
+where they are. Forests and fields keep off their mouths. The work drive has to be set.
+
+**Bake into the satellite** makes a layer for each ticked part: **Sea, rivers and lakes**, **Roads**,
+**Road damage and markings**, **Buildings and other objects**, **Trees and bushes**. **Bake** beside
+a part bakes it alone, for example the roads before the buildings are there. A part baked again
+replaces its own layer and keeps its opacity. The layers are in the list of the Satellite tool, where
+you can fade or hide them.
+
+A step that finds nothing to work on, such as damage in villages on a map without villages, is passed
+over and the others go on.
+
 Everything a step makes is an ordinary generator of the project. You can go on with it in the
 Details without the planner.
 
-On maps of the game the ground stays as it is, so the terrain, the water and the fields are left out.
+On maps of the game the ground stays as it is, so the terrain, the water, the caves, the fields and the
+baking are left out.
+
+## High voltage network
+
+**High voltage network** joins the towns of the map with high voltage lines. Drop it on the map. It is
+in **Built-in > Generators > Lines and roads**, and a step of the [planner](#planner).
+
+* **Kind of line** takes the towers, wires and lengths of Chernarus (100 m between towers, turns of
+  10°), Livonia (tall towers 239 m apart, corners of 30°) or Sakhal.
+* Every line runs between two transformer stations at the edge of the towns, with their fence, gate
+  and house. **One line comes from beyond the map** brings the power in from the edge.
+* **Leads to places from** says how big a place has to be. Without a place of that size the biggest
+  ones are used.
+* The lines go round houses, lakes and steep ground. **Free of trees to each side m** is the strip that
+  forests of the Biomes generator leave under them. Make the lines before the forests: trees that
+  stand already are not cut down.
+
+## Deer stands
+
+**Deer stands** puts deer stands at the edges of the forests on the map, looking over open land, and
+feeders inside the forests. Drop it on the map or on a polygon after the forests are made. The
+distances from houses, roads and each other are those measured on Chernarus and Livonia; change them
+in the Details, as well as the models and how many there are for a square kilometre.
 
 ## Realistic terrain
 
@@ -768,6 +814,10 @@ Some generators with their settings in the Details, as they stand on a real map:
   metal highway guardrails with sloped end pieces on the outer side of bends). Set **Max curve radius**,
   **Min bend angle**, **Side of the bend** (outer, inner or both), **From the middle**, **Extend ends**,
   **Merge gaps** and **Spacing**. Drop it on a road (classic or generated), a drawn line, or the whole map.
+  On the whole map, **Which roads of the map** keeps to roads in towns and cities, in villages or
+  outside settlements, and **On the map, measure from the edge of the road** puts the objects equally
+  close to narrow and wide roads. **Crash barriers on bends** is set up that way for the roads between
+  the settlements.
 * **Road verges** follows roads or lines: a verge surface, bushes beyond it and now and then a
   sign, a row of posts (poles, lamps) and stops with a platform. Dropped on the map, it follows
   every road, every railway or both.
@@ -780,7 +830,9 @@ Some generators with their settings in the Details, as they stand on a real map:
   jam and on the verge can be set. **Most metres from the middle** limits how far decals lie from
   the middle of the road, and **Keep decals inside the road** keeps wide ones nearer the middle so
   their edges stay on the road. **Debris** throws rubble and other models beside the road: how many
-  **Per km**, **Nearest to the middle m** and **Furthest from the middle m**.
+  **Per km**, **Nearest to the middle m** and **Furthest from the middle m**. On the whole map, **Which
+  roads of the map** keeps to roads in towns and cities, in villages or outside settlements, so each
+  can have damage of its own.
 * **Things round buildings** dresses the buildings already on the map by their kind: woodpiles,
   bins and kennels at houses, pallets, barrels and tyres at works, sandbags and crates at military
   buildings, hay and logs at farms. Some stand against the walls, along them, the others free

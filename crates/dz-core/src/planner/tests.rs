@@ -20,11 +20,84 @@ fn hills() -> World {
 #[test]
 fn a_plan_starts_with_the_terrain_only_on_flat_land() {
     let p = Planner::of(&flat());
-    assert!(Step::ALL.iter().all(|s| p.state(&flat(), *s) == State::New));
+    assert!(Step::ALL.iter().all(|s| p.state(&flat(), *s) == if s.is_extra() { State::Off } else { State::New }));
     let w = hills();
     let p = Planner::of(&w);
     assert_eq!(p.state(&w, Step::Terrain), State::Off);
-    assert_eq!(p.left(&w), Step::ALL[1..]);
+    assert!(p.left(&w).starts_with(&[Step::Water, Step::Places, Step::Roads, Step::Buildings, Step::Power, Step::Signs]));
+    assert!([Step::Caves, Step::Snow, Step::Ivy].iter().all(|s| p.state(&w, *s) == State::Off), "not every map wants them");
+}
+
+#[test]
+fn every_step_goes_by_steps_before_it() {
+    for (k, s) in Step::ALL.into_iter().enumerate() {
+        assert!(s.goes_by().iter().all(|b| Step::ALL[..k].contains(b)), "{s:?}");
+    }
+}
+
+#[test]
+fn a_change_makes_only_what_goes_by_it_again() {
+    let mut w = hills();
+    let mut p = Planner::of(&w);
+    for s in &Step::ALL[1..] {
+        p.step_mut(*s).on = true;
+        p.ensure(&mut w, *s, s.name());
+    }
+    crate::places::put(&mut w, p.places.generator.unwrap(), Some(crate::places::Chosen { places: vec![crate::places::Place { id: 1, name: "Lipno".into(), pos: [900.0, 900.0], size: crate::town::TownSize::Village, ..Default::default() }], ..Default::default() }));
+    Step::ALL[1..].iter().for_each(|s| p.done(&w, *s));
+    assert!(p.left(&w).is_empty());
+    let set = |w: &mut World, id: Option<u64>, f: &dyn Fn(&mut GeneratorKind)| w.generators.iter_mut().filter(|g| Some(g.id) == id).for_each(|g| f(&mut g.kind));
+    set(&mut w, p.village_damage.generator, &|k| if let GeneratorKind::Wrecks(g) = k { g.decals_per_km = 99.0 });
+    assert_eq!(p.left(&w), [Step::VillageDamage, Step::Bake]);
+    p.bakes.trees = true;
+    p.done(&w, Step::VillageDamage);
+    assert_eq!(p.left(&w), [Step::Bake]);
+    p.done(&w, Step::Bake);
+    // The strips a run of the lines leaves are no change of their settings.
+    set(&mut w, p.power.generator, &|k| if let GeneratorKind::PowerNet(g) = k { g.corridors.push(vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]) });
+    assert!(p.left(&w).is_empty());
+    // The three kinds of damage are generators of their own.
+    let ids = [p.town_damage.generator, p.village_damage.generator, p.road_damage.generator];
+    assert!(ids.iter().all(|i| i.is_some()) && ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
+}
+
+#[test]
+fn caves_go_into_the_foot_of_a_hill() {
+    let mut w = flat();
+    let side = w.base.cols;
+    // A long ridge from north to south, with a plain on both sides.
+    for (i, h) in w.base.data.iter_mut().enumerate() {
+        let x = (i % side) as f32 * 8.0;
+        *h = 60.0 + ((400.0 - (x - 2000.0).abs()) * 0.55).clamp(0.0, 90.0);
+    }
+    w.recompose(None);
+    let land = fields::Survey::of(&w, &crate::model_info::ModelDb::new(std::path::PathBuf::new()));
+    let mut p = Planner::of(&w);
+    p.ensure(&mut w, Step::Biomes, "Biomes");
+    let found = digs::sites(&land, &p.digs, &Job::default()).unwrap();
+    assert_eq!((found.iter().filter(|d| !d.mine).count(), found.iter().filter(|d| d.mine).count()), (3, 2));
+    for d in &found {
+        assert!((1550.0..2450.0).contains(&d.line[0][0]) && (d.line[0][0] - 2000.0).abs() > 360.0, "{:?}", d.line[0]);
+        let floor = w.height.sample(d.line[0][0], d.line[0][1]);
+        assert!(d.line[1..].iter().all(|q| w.height.sample(q[0], q[1]) > floor + 5.5));
+    }
+    assert_eq!(found, digs::sites(&land, &p.digs, &Job::default()).unwrap());
+    let made = put_digs(&mut w, &mut p, &found, |mine, k| format!("{} {k}", if mine { "Adit" } else { "Cave" }));
+    assert_eq!(made.len(), 5);
+    let layer = w.shape_layers.iter().find(|l| l.name == p.digs.layer).unwrap();
+    for g in w.generators.iter().filter(|g| made.contains(&g.id)) {
+        let GenTarget::Shape { index, .. } = &g.target else { panic!() };
+        assert_eq!(layer.shapes[*index].kind, crate::shapes::ShapeKind::Polyline);
+    }
+    let Some(GeneratorKind::Biomes(b)) = w.generators.iter().find(|g| Some(g.id) == p.biomes.generator).map(|g| &g.kind) else { panic!() };
+    assert_eq!(b.keep_off_areas(&w).len(), 5, "forests keep off the mouths");
+    assert_eq!(digs::mouths(&w, &p.digs).len(), 5);
+    // Made again they are in the same places and replace those before.
+    let land = fields::Survey::of(&w, &crate::model_info::ModelDb::new(std::path::PathBuf::new()));
+    assert_eq!(found, digs::sites(&land, &p.digs, &Job::default()).unwrap());
+    let again = put_digs(&mut w, &mut p, &found[..2], |_, k| k.to_string());
+    assert_eq!(w.generators.iter().filter(|g| matches!(g.kind, GeneratorKind::Underground(_))).count(), 2);
+    assert!(again.iter().all(|i| !made.contains(i)));
 }
 
 #[test]
@@ -32,7 +105,8 @@ fn steps_grow_old_with_their_settings_and_the_steps_before_them() {
     let mut w = hills();
     let mut p = Planner::of(&w);
     for s in &Step::ALL[1..] {
-        assert_eq!(p.ensure(&mut w, *s, s.name()), !matches!(s, Step::Buildings | Step::Biomes), "{s:?}");
+        p.step_mut(*s).on = true;
+        assert_eq!(p.ensure(&mut w, *s, s.name()), s.has_generator() && *s != Step::Biomes, "{s:?}");
     }
     assert_eq!(p.generator(Step::Water), p.generator(Step::Biomes));
     // A place, so that there is something to build.
@@ -46,18 +120,19 @@ fn steps_grow_old_with_their_settings_and_the_steps_before_them() {
     // New forests leave the water as it is.
     let biomes = |w: &mut World, f: &dyn Fn(&mut BiomeGen)| w.generators.iter_mut().for_each(|g| if let GeneratorKind::Biomes(b) = &mut g.kind { f(b) });
     biomes(&mut w, &|b| b.forest_cover = 0.4);
-    assert_eq!(p.left(&w), [Step::Biomes]);
-    p.done(&w, Step::Biomes);
+    assert_eq!(p.left(&w), [Step::Biomes, Step::Stands, Step::Bake]);
+    [Step::Biomes, Step::Stands, Step::Bake].iter().for_each(|s| p.done(&w, *s));
     // New rivers make all that comes after them old.
     biomes(&mut w, &|b| b.river.width = 12.0);
     assert_eq!(p.state(&w, Step::Water), State::Old);
     assert_eq!(p.left(&w), Step::ALL[1..]);
+    [Step::Signs, Step::Snow, Step::Ivy, Step::Power, Step::Caves].iter().for_each(|s| p.step_mut(*s).on = false);
     p.done(&w, Step::Water);
     assert_eq!(p.state(&w, Step::Water), State::Done);
     assert_eq!(p.state(&w, Step::Roads), State::Old);
     // A step that is off is passed over.
     p.roads.on = false;
-    assert_eq!(p.left(&w), [Step::Places, Step::Buildings, Step::Fields, Step::Biomes]);
+    assert_eq!(p.left(&w)[..4], [Step::Places, Step::Buildings, Step::Barriers, Step::Fields]);
     // The generator of a step made by its own button.
     p.ran(&w, places);
     assert_eq!(p.state(&w, Step::Places), State::Done);
@@ -113,6 +188,18 @@ fn fields_lie_round_a_place_off_its_roads_water_and_slopes() {
         assert!(!inside(p[0], p[1]), "{p:?}");
     }
     assert!(made.iter().all(|s| s.holes.is_empty() && s.points.iter().all(|p| p[0] < 2450.0)));
+    // Next to the sea they end above the beach the biomes paint.
+    let mut coast = fields::Survey::of(&w, &crate::model_info::ModelDb::new(std::path::PathBuf::new()));
+    (coast.places, coast.sea) = (land.places.clone(), 0.0);
+    for (i, h) in coast.height.data.iter_mut().enumerate() {
+        *h = ((i % side) as f32 * 8.0 - 1900.0) * 0.03;
+    }
+    let top = crate::biomes::BeachSettings::default().top();
+    assert!(top >= 4.0 && coast.beach == top);
+    let dry = fields::outlines(&coast, &f, &Job::default()).unwrap();
+    assert!(!dry.is_empty());
+    let lowest = dry.iter().flat_map(|s| &s.points).map(|p| coast.height.sample(p[0], p[1])).fold(f32::MAX, f32::min);
+    assert!((top..top + 3.0).contains(&lowest), "{lowest}");
     // The same settings give the same fields, and less of them when less is sown.
     assert_eq!(made, fields::outlines(&land, &f, &Job::default()).unwrap());
     assert!(fields::outlines(&land, &fields::Farmland { amount: 0.0, ..f }, &Job::default()).unwrap().is_empty());

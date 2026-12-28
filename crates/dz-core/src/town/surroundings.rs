@@ -30,7 +30,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 const POLICE_CARS: [&str; 3] = ["wreck_sed01_aban1_police", "wreck_sed01_aban2_police", "wreck_hb01_aban1_police"];
 
 /// From how many square metres on a clinic is a hospital, and a shop a supermarket.
-const HOSPITAL: f32 = 600.0;
+pub(super) const HOSPITAL: f32 = 600.0;
 pub(super) const MARKET: f32 = 250.0;
 
 /// How far behind a building of a kind its ground reaches where there is room.

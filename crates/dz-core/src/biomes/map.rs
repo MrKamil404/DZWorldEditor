@@ -2,7 +2,7 @@
 use super::{BiomeGen, Climate, SHAPE_ATTRIBUTE};
 use crate::analysis::{self, Landmarks, Needs, TerrainMaps};
 use crate::noise::Perlin;
-use crate::shapes::{MapShape, PolygonIndex, ShapeKind};
+use crate::shapes::{ring_area, MapShape, PolygonIndex, ShapeKind};
 use crate::terrain::Heightmap;
 use crate::world::World;
 use crate::Job;
@@ -542,12 +542,6 @@ fn follow_the_land(w: &World, g: &BiomeGen, ids: Vec<u8>, side: usize, cell: f32
     best.into_iter().map(|b| b.1).collect()
 }
 
-fn ring_area(ring: &[[f32; 2]]) -> f32 {
-    (0..ring.len()).map(|i| {
-        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-        a[0] * b[1] - b[0] * a[1]
-    }).sum::<f32>().abs() * 0.5
-}
 
 /// Regions of fewer than `least` cells go to the neighbour they share the most border with.
 fn drop_small(ids: &mut [u8], side: usize, least: usize) {

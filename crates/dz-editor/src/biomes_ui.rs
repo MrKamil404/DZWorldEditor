@@ -1272,6 +1272,8 @@ fn start(app: &mut App, id: u64, mut g: BiomeGen) {
     input.model_surfaces = app.library.model_surfaces.clone();
     input.kept = g.keep_water.then(|| biomes::waters::Kept::of(inst)).flatten();
     let raw_buildings = if g.forests || g.rocks || g.water || g.streams {
+        let goes = going(w, inst, &takes_of(&g), &polygons);
+        input.standing = dz_core::footprint::Taken::of(w, &app.db, false, |i| goes.contains(&i));
         Some(stands_in_the_way(w, inst, &g, &polygons, &mut input))
     } else {
         None
@@ -1296,6 +1298,7 @@ fn start(app: &mut App, id: u64, mut g: BiomeGen) {
         if let Some(raw) = raw_buildings {
             input.keep_out.buildings = resolve_buildings(&raw, &db);
         }
+        input.models = Some(db.clone());
         if let Some(m) = earlier {
             lite.mask_remove(m);
             lite.mask_mods = Default::default();
@@ -1318,12 +1321,16 @@ fn start(app: &mut App, id: u64, mut g: BiomeGen) {
     });
 }
 
+/// The objects a run of the generator takes off the map: those it made and those it clears.
+fn going(w: &World, inst: &GeneratorInstance, takes: &RemoveGen, polygons: &[MapShape]) -> HashSet<u32> {
+    inst.objects.iter().copied().chain(removable(w, takes, polygons, &[])).collect()
+}
+
 /// Places of the objects that stay when the generator runs again: all but what it made before
 /// and what it takes away, with those it took earlier and gives back now.
 fn staying(w: &World, inst: &GeneratorInstance, takes: &RemoveGen, polygons: &[MapShape]) -> Vec<[f32; 2]> {
-    let own: HashSet<u32> = inst.objects.iter().copied().collect();
-    let gone: HashSet<u32> = removable(w, takes, polygons, &[]).into_iter().collect();
-    let mut out: Vec<[f32; 2]> = w.objects.iter().filter(|(i, _)| !own.contains(i) && !gone.contains(i)).map(|(_, o)| [o.x, o.z]).collect();
+    let goes = going(w, inst, takes, polygons);
+    let mut out: Vec<[f32; 2]> = w.objects.iter().filter(|(i, _)| !goes.contains(i)).map(|(_, o)| [o.x, o.z]).collect();
     if !inst.removed.is_empty() {
         let mut models: Vec<String> = Vec::new();
         let mut known: HashMap<&str, u32> = HashMap::new();
