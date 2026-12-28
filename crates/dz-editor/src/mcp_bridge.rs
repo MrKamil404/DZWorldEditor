@@ -424,10 +424,124 @@ fn dispatch_tool(app: &mut App, name: &str, args: &Value) -> CallToolResult {
             app.queue_generator(id);
             return CallToolResult::json(&json!({ "queued": true, "id": id }));
         }
+        "road_create" => {
+            if app.doc.is_none() {
+                return CallToolResult::error("No project is currently open");
+            }
+            if app.task.is_some() {
+                return CallToolResult::error("Another background task is still running in the editor");
+            }
+            let Some(pts_arr) = args.get("points").and_then(|v| v.as_array()).filter(|a| a.len() >= 2) else {
+                return CallToolResult::error("'points' must contain at least 2 [x, z] waypoints");
+            };
+            let mut points = Vec::with_capacity(pts_arr.len());
+            for pt in pts_arr {
+                let Some(a) = pt.as_array().filter(|a| a.len() == 2) else {
+                    return CallToolResult::error("Each point must be [x, z]");
+                };
+                points.push([a[0].as_f64().unwrap_or(0.0) as f32, a[1].as_f64().unwrap_or(0.0) as f32]);
+            }
+            let family = args
+                .get("family")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("asf2")
+                .to_string();
+            let terrain_route = args.get("terrain_route").and_then(|v| v.as_bool()).unwrap_or(true);
+            let grade = args.get("grade").and_then(|v| v.as_bool()).unwrap_or(true);
+            let routing = app.line.routing.clone();
+            let req = app.route_request(family.clone(), points.clone(), terrain_route, routing);
+            app.start_route(req, None, None, grade);
+            return CallToolResult::json(&json!({
+                "started": true,
+                "family": family,
+                "waypoints": points.len(),
+                "grade": grade,
+            }));
+        }
+        "road_update" => {
+            let Some(id) = args.get("id").and_then(|v| v.as_u64()) else {
+                return CallToolResult::error("Missing 'id'");
+            };
+            if app.task.is_some() {
+                return CallToolResult::error("Another background task is still running in the editor");
+            }
+            let Some(doc) = &mut app.doc else {
+                return CallToolResult::error("No project is currently open");
+            };
+            let Some(idx) = doc.world.routes.iter().position(|r| r.id == id) else {
+                return CallToolResult::error(format!("Road route {id} not found"));
+            };
+            let before_pts = doc.world.routes[idx].points.clone();
+            let mut needs_refit = false;
+            if let Some(pts_arr) = args.get("points").and_then(|v| v.as_array()) {
+                if pts_arr.len() < 2 {
+                    return CallToolResult::error("'points' must contain at least 2 [x, z] waypoints");
+                }
+                let mut points = Vec::with_capacity(pts_arr.len());
+                for pt in pts_arr {
+                    let Some(a) = pt.as_array().filter(|a| a.len() == 2) else {
+                        return CallToolResult::error("Each point must be [x, z]");
+                    };
+                    points.push([a[0].as_f64().unwrap_or(0.0) as f32, a[1].as_f64().unwrap_or(0.0) as f32]);
+                }
+                doc.world.routes[idx].points = points;
+                needs_refit = true;
+            }
+            if let Some(fam) = args.get("family").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                doc.world.routes[idx].family = fam.to_string();
+                needs_refit = true;
+            }
+            if let Some(name) = args.get("name").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                doc.world.routes[idx].name = name.to_string();
+            }
+            if needs_refit {
+                app.fit_route_again(idx, before_pts);
+            }
+            return CallToolResult::json(&json!({ "updated": true, "id": id, "refitting": needs_refit }));
+        }
+        "road_flatten_terrain" => {
+            let Some(id) = args.get("id").and_then(|v| v.as_u64()) else {
+                return CallToolResult::error("Missing 'id'");
+            };
+            let idx = {
+                let Some(doc) = &mut app.doc else {
+                    return CallToolResult::error("No project is currently open");
+                };
+                let Some(idx) = doc.world.routes.iter().position(|r| r.id == id) else {
+                    return CallToolResult::error(format!("Road route {id} not found"));
+                };
+                doc.world.routes[idx].grade = true;
+                if let Some(w) = args.get("grade_width").and_then(|v| v.as_f64()) {
+                    doc.world.routes[idx].grade_width = (w as f32).max(1.0);
+                }
+                if let Some(f) = args.get("grade_falloff").and_then(|v| v.as_f64()) {
+                    doc.world.routes[idx].grade_falloff = (f as f32).max(0.0);
+                }
+                idx
+            };
+            app.route_grading_changed(idx);
+            return CallToolResult::json(&json!({ "flattened": true, "id": id }));
+        }
         _ => {}
     }
 
     // Phase 2A: User Library tools (work even without an open project!).
+    if name == "library_prefab_place" {
+        let Some(doc) = &mut app.doc else {
+            return CallToolResult::error("No project is currently open in DZ World Editor");
+        };
+        let outcome = dz_mcp::library_tools::handle_prefab_place(args, &app.library, &mut doc.world);
+        if let Some((label, change)) = outcome.undo {
+            doc.history.push(label, change);
+        }
+        if outcome.dirty.objects {
+            doc.dirty.objects = true;
+            app.selection_rev += 1;
+            app.outliner_rev += 1;
+        }
+        return outcome.result;
+    }
     if name == "library_prefab_upsert" {
         let world_ref = app.doc.as_ref().map(|d| &d.world);
         let (result, dirty) = dz_mcp::library_tools::handle_prefab_upsert(args, &mut app.library, world_ref);
@@ -538,6 +652,14 @@ fn dispatch_tool(app: &mut App, name: &str, args: &Value) -> CallToolResult {
                 app.mask_changed(r);
             }
         }
+        if p2.satellite_changed {
+            if let Some((w, h)) = app.doc.as_ref().and_then(|d| d.world.satellite.as_ref().map(|s| (s.width, s.height))) {
+                app.satellite_changed(dz_core::satmod::PixelRect { x0: 0, y0: 0, x1: w, y1: h });
+            }
+        }
+        if p2.layers_changed {
+            app.push_palette();
+        }
         if let Some(gid) = p2.queue_generator {
             app.queue_generator(gid);
         }
@@ -558,7 +680,7 @@ fn dispatch_tool(app: &mut App, name: &str, args: &Value) -> CallToolResult {
         &assets,
         wd_opt,
     )
-    .or_else(|| dz_mcp::mission_tools::run_mission_tool(name, args, &mut doc.world));
+    .or_else(|| dz_mcp::mission_tools::run_mission_tool(name, args, &mut doc.world, &db));
 
     let Some(outcome) = outcome_opt else {
         return CallToolResult::error(format!("Unknown tool: {name}"));

@@ -241,6 +241,65 @@ pub fn tool_definitions() -> Vec<ToolDef> {
             }),
         ),
         tool(
+            "library_generator_inspect",
+            "Returns the full JSON configuration of a custom generator in your user library (by ID or name).",
+            true,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "integer", "minimum": 0 },
+                    "name": { "type": "string" }
+                }
+            }),
+        ),
+        tool(
+            "library_preset_inspect",
+            "Returns full details (all models, weights, density/scale settings) of an object preset or forest preset in your user library.",
+            true,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "kind": { "type": "string", "enum": ["object", "forest"], "default": "object" },
+                    "id": { "type": "integer", "minimum": 0, "description": "Object preset ID." },
+                    "name": { "type": "string", "description": "Preset name (works for both object and forest presets)." }
+                }
+            }),
+        ),
+        tool(
+            "library_preset_delete",
+            "Deletes an object preset or forest preset from your user library.",
+            false,
+            true,
+            json!({
+                "type": "object",
+                "properties": {
+                    "kind": { "type": "string", "enum": ["object", "forest"], "default": "object" },
+                    "id": { "type": "integer", "minimum": 0 },
+                    "name": { "type": "string" }
+                }
+            }),
+        ),
+        tool(
+            "library_prefab_place",
+            "Places a prefab from your library onto the open map at (x, z) rotated by 'yaw' degrees, snapped to the terrain, in a single undoable step.",
+            false,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "prefab_id": { "type": "integer", "minimum": 0 },
+                    "prefab_name": { "type": "string" },
+                    "x": { "type": "number" },
+                    "z": { "type": "number" },
+                    "yaw": { "type": "number", "default": 0.0, "description": "Rotation in degrees." },
+                    "layer": { "type": "integer", "minimum": 0, "description": "Target object layer (defaults to active layer)." }
+                },
+                "required": ["x", "z"]
+            }),
+        ),
+        tool(
             "library_generator_add_prefab",
             "Adds a prefab from your library into a Village/Town/City (Town) generator's buildings list (either in your user library or on the open map). Optionally overrides its TownRole, weight, or removes non-prefab .p3d buildings of that role.",
             false,
@@ -742,6 +801,82 @@ pub fn run_library_tool(
             let removed = lib.prefabs.remove(i);
             Some((CallToolResult::json(&json!({ "deleted_id": removed.id, "name": removed.name })), true))
         }
+        "library_generator_inspect" => {
+            let found = if let Some(id) = args.get("id").and_then(|v| v.as_u64()) {
+                lib.generators.iter().find(|g| g.id == id)
+            } else if let Some(name) = args.get("name").and_then(|v| v.as_str()) {
+                lib.generators.iter().find(|g| g.name.eq_ignore_ascii_case(name))
+            } else {
+                return Some((CallToolResult::error("Provide 'id' or 'name'"), false));
+            };
+            match found {
+                Some(g) => Some((
+                    CallToolResult::json(&json!({
+                        "id": g.id,
+                        "name": g.name,
+                        "folder": g.folder,
+                        "type": g.kind.type_name(),
+                        "kind": g.kind,
+                    })),
+                    false,
+                )),
+                None => Some((CallToolResult::error("Generator not found in user library"), false)),
+            }
+        }
+        "library_preset_inspect" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).unwrap_or("object");
+            if kind == "forest" {
+                let Some(name) = args.get("name").and_then(|v| v.as_str()) else {
+                    return Some((CallToolResult::error("Provide 'name' for forest preset"), false));
+                };
+                match lib.forest_presets.iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
+                    Some(p) => {
+                        let folder = lib.homes.get(&format!("forest:{}", p.name)).cloned().unwrap_or_default();
+                        Some((CallToolResult::json(&json!({ "kind": "forest", "folder": folder, "preset": p })), false))
+                    }
+                    None => Some((CallToolResult::error(format!("Forest preset '{name}' not found")), false)),
+                }
+            } else {
+                let found = if let Some(id) = args.get("id").and_then(|v| v.as_u64()) {
+                    lib.objects.iter().find(|o| o.id == id)
+                } else if let Some(name) = args.get("name").and_then(|v| v.as_str()) {
+                    lib.objects.iter().find(|o| o.name.eq_ignore_ascii_case(name))
+                } else {
+                    return Some((CallToolResult::error("Provide 'id' or 'name'"), false));
+                };
+                match found {
+                    Some(o) => Some((CallToolResult::json(&json!({ "kind": "object", "preset": o })), false)),
+                    None => Some((CallToolResult::error("Object preset not found in user library"), false)),
+                }
+            }
+        }
+        "library_preset_delete" => {
+            let kind = args.get("kind").and_then(|v| v.as_str()).unwrap_or("object");
+            if kind == "forest" {
+                let Some(name) = args.get("name").and_then(|v| v.as_str()) else {
+                    return Some((CallToolResult::error("Provide 'name' for forest preset"), false));
+                };
+                let Some(i) = lib.forest_presets.iter().position(|p| p.name.eq_ignore_ascii_case(name)) else {
+                    return Some((CallToolResult::error(format!("Forest preset '{name}' not found")), false));
+                };
+                let removed = lib.forest_presets.remove(i);
+                lib.homes.remove(&format!("forest:{}", removed.name));
+                Some((CallToolResult::json(&json!({ "deleted": removed.name, "kind": "forest" })), true))
+            } else {
+                let idx = if let Some(id) = args.get("id").and_then(|v| v.as_u64()) {
+                    lib.objects.iter().position(|o| o.id == id)
+                } else if let Some(name) = args.get("name").and_then(|v| v.as_str()) {
+                    lib.objects.iter().position(|o| o.name.eq_ignore_ascii_case(name))
+                } else {
+                    return Some((CallToolResult::error("Provide 'id' or 'name'"), false));
+                };
+                let Some(i) = idx else {
+                    return Some((CallToolResult::error("Object preset not found in user library"), false));
+                };
+                let removed = lib.objects.remove(i);
+                Some((CallToolResult::json(&json!({ "deleted_id": removed.id, "name": removed.name, "kind": "object" })), true))
+            }
+        }
         "library_generator_add_prefab" => {
             if args.get("map_generator_id").is_some() {
                 // Handled by mcp_bridge when targeting an open map generator instance.
@@ -931,6 +1066,59 @@ pub fn handle_prefab_upsert(
         })),
         true,
     )
+}
+
+/// Places a prefab from `lib.prefabs` onto `w` at `(x, z)` rotated by `yaw` degrees.
+pub fn handle_prefab_place(
+    args: &Value,
+    lib: &Library,
+    w: &mut dz_core::world::World,
+) -> crate::tools::CoreToolOutcome {
+    let Some(prefab) = find_prefab(lib, args) else {
+        return crate::tools::CoreToolOutcome::err(
+            "Prefab not found in user library (provide 'prefab_id' or 'prefab_name')",
+        );
+    };
+    let Some(x) = args.get("x").and_then(|v| v.as_f64()).map(|n| n as f32) else {
+        return crate::tools::CoreToolOutcome::err("Missing numeric 'x'");
+    };
+    let Some(z) = args.get("z").and_then(|v| v.as_f64()).map(|n| n as f32) else {
+        return crate::tools::CoreToolOutcome::err("Missing numeric 'z'");
+    };
+    let yaw = args.get("yaw").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+    let max_layer = w.object_layers.len().saturating_sub(1) as u16;
+    let layer = args
+        .get("layer")
+        .and_then(|v| v.as_u64())
+        .map(|l| (l as u16).min(max_layer))
+        .unwrap_or(w.active_layer);
+
+    let placed_pairs = prefab.objects_at(x, z, yaw, &w.height);
+    let mut ids = Vec::with_capacity(placed_pairs.len());
+    let mut changes = Vec::with_capacity(placed_pairs.len());
+    for (model_path, mut obj) in placed_pairs {
+        obj.model = w.objects.intern(&model_path);
+        obj.set_layer(layer);
+        let id = w.objects.insert(obj);
+        ids.push(id);
+        changes.push((id, None, Some(obj)));
+    }
+    crate::tools::CoreToolOutcome {
+        result: CallToolResult::json(&json!({
+            "prefab": prefab.name,
+            "placed": ids.len(),
+            "ids": ids,
+            "x": x,
+            "z": z,
+            "yaw": yaw,
+            "layer": layer,
+        })),
+        undo: Some((
+            format!("MCP: Place prefab '{}'", prefab.name),
+            dz_core::edit::Change::Objects(changes),
+        )),
+        dirty: crate::tools::CoreDirty { objects: !ids.is_empty(), ..Default::default() },
+    }
 }
 
 /// Helper to return built-in generators (used in tests and fallback paths).

@@ -295,7 +295,7 @@ Generators for forests, water, fields, settlements, fences and more, and the Con
 
 Undo and Redo name what they undo. While you draw a road, line or shape, they take back and
 return its points (or road pieces) one by one; the map changes only once no points are left. **Settings** (Ctrl+,) has the paths of DayZ and DayZ Tools, the
-display and graphics, backups, experimental features and **Shortcuts**. **Keyboard shortcuts** (Shift+F1)
+display and graphics, backups, experimental features, **Shortcuts** and **AI / MCP** (a local server for connecting AI assistants to the running editor; see [AI / MCP](mcp.md)). **Keyboard shortcuts** (Shift+F1)
 opens the shortcuts window directly; both let you search, spot conflicts, change every key and set
 which modifier keys the brushes use. **Frame limit (FPS)** in the graphics settings caps how many frames
 a second the editor draws, so the graphics card runs cooler and quieter. **Memory for models** set to

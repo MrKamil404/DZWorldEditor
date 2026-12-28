@@ -5,10 +5,13 @@ use crate::tools::{CoreDirty, CoreToolOutcome};
 use dz_core::edit::Change;
 use dz_core::mission::ce::{self, TypeRow, TYPE_FLAGS};
 use dz_core::mission::dist;
+use dz_core::mission::gen as mission_gen;
+use dz_core::mission::places::{self, PlaceKind};
 use dz_core::mission::spawnables;
 use dz_core::mission::validate;
 use dz_core::mission::xml::Node;
 use dz_core::mission::{FileData, Mission, MissionEdit};
+use dz_core::model_info::ModelDb;
 use dz_core::world::World;
 use image::{ColorType, ImageEncoder};
 use serde_json::{json, Value};
@@ -130,6 +133,101 @@ pub fn tool_definitions() -> Vec<ToolDef> {
                     "type_name": { "type": "string", "description": "Item class name from types.xml, e.g. 'AKM' or 'BandageDressing'." }
                 },
                 "required": ["type_name"]
+            }),
+        ),
+        tool(
+            "mission_mapgrouppos_generate",
+            "Generates/updates mapgrouppos.xml (and optional mapgroupcluster files) from all buildings currently placed on the map so new villages/prefabs spawn loot, with Undo.",
+            false,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "clusters": { "type": "boolean", "default": false, "description": "Also generate mapgroupcluster XML files." }
+                }
+            }),
+        ),
+        tool(
+            "mission_playerspawns_get",
+            "Lists all player spawn points from cfgplayerspawnpoints.xml (index, group, x, z).",
+            true,
+            false,
+            json!({ "type": "object", "properties": {}, "additionalProperties": false }),
+        ),
+        tool(
+            "mission_playerspawns_patch",
+            "Adds new player spawn points and/or removes existing ones by index in cfgplayerspawnpoints.xml, with Undo.",
+            false,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "add": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "x": { "type": "number" },
+                                "z": { "type": "number" },
+                                "section": { "type": "string", "default": "fresh" },
+                                "group": { "type": "string", "default": "spawnpoints" }
+                            },
+                            "required": ["x", "z"]
+                        }
+                    },
+                    "remove_indices": {
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 0 },
+                        "description": "Indices returned by mission_playerspawns_get to remove."
+                    }
+                }
+            }),
+        ),
+        tool(
+            "mission_environment_get",
+            "Lists all animal and infected territory zones from env/*_territories.xml and cfgenvironment.xml.",
+            true,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "filter": { "type": "string", "description": "Optional case-insensitive substring filter on file/group/zone name." }
+                }
+            }),
+        ),
+        tool(
+            "mission_environment_patch",
+            "Adds new animal/infected territory zones or removes existing ones by index in env/*_territories.xml, with Undo.",
+            false,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "add": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "file": { "type": "string", "default": "env/zombie_territories.xml", "description": "Territory file path inside mission, e.g. 'env/zombie_territories.xml'." },
+                                "territory": { "type": "integer", "minimum": 0, "default": 0 },
+                                "name": { "type": "string", "default": "InfectedVillage" },
+                                "x": { "type": "number" },
+                                "z": { "type": "number" },
+                                "radius": { "type": "number", "default": 80.0 },
+                                "smin": { "type": "integer", "default": 0 },
+                                "smax": { "type": "integer", "default": 0 },
+                                "dmin": { "type": "integer", "default": 5 },
+                                "dmax": { "type": "integer", "default": 12 }
+                            },
+                            "required": ["x", "z"]
+                        }
+                    },
+                    "remove_indices": {
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 0 },
+                        "description": "Indices returned by mission_environment_get to remove."
+                    }
+                }
             }),
         ),
     ]
@@ -367,7 +465,7 @@ fn patch_mission_types(m: &mut Mission, args: &Value) -> Result<(usize, Vec<Miss
 }
 
 /// Runs Phase 3 mission/CE tools against `World.mission`.
-pub fn run_mission_tool(name: &str, args: &Value, w: &mut World) -> Option<CoreToolOutcome> {
+pub fn run_mission_tool(name: &str, args: &Value, w: &mut World, db: &ModelDb) -> Option<CoreToolOutcome> {
     let is_mission_tool = matches!(
         name,
         "mission_info"
@@ -377,9 +475,35 @@ pub fn run_mission_tool(name: &str, args: &Value, w: &mut World) -> Option<CoreT
             | "mission_events_list"
             | "mission_spawnables_get"
             | "mission_loot_heatmap"
+            | "mission_mapgrouppos_generate"
+            | "mission_playerspawns_get"
+            | "mission_playerspawns_patch"
+            | "mission_environment_get"
+            | "mission_environment_patch"
     );
     if !is_mission_tool {
         return None;
+    }
+    if name == "mission_mapgrouppos_generate" {
+        if w.mission.is_none() {
+            return Some(CoreToolOutcome::err(
+                "This project has no server mission attached yet. Add or import a mission in the Mission tab first.",
+            ));
+        }
+        let clusters = args.get("clusters").and_then(|v| v.as_bool()).unwrap_or(false);
+        let (objects, _) = dz_core::export::wrp_objects(w, db);
+        let m = w.mission.as_mut().unwrap();
+        let (edits, report) = mission_gen::map_groups(m, &objects, clusters);
+        let undo = (!edits.is_empty()).then(|| ("MCP: Generate mapgrouppos.xml".into(), Change::Mission(edits)));
+        return Some(CoreToolOutcome {
+            result: CallToolResult::json(&json!({
+                "groups": report.groups,
+                "clusters": report.clusters,
+                "missing_prototypes": report.without_proto.len(),
+            })),
+            undo,
+            dirty: CoreDirty { meta: true, ..Default::default() },
+        });
     }
     let world_size = w.height.width_m();
     let Some(m) = w.mission.as_mut() else {
@@ -552,6 +676,128 @@ pub fn run_mission_tool(name: &str, args: &Value, w: &mut World) -> Option<CoreT
                 Err(e) => Some(CoreToolOutcome::err(e)),
             }
         }
+        "mission_playerspawns_get" => {
+            let list = places::collect(m, &[PlaceKind::PlayerSpawn]);
+            let items: Vec<Value> = list
+                .iter()
+                .enumerate()
+                .map(|(i, p)| json!({ "index": i, "group": p.group, "label": p.label, "x": p.x, "z": p.z }))
+                .collect();
+            Some(CoreToolOutcome::ok(CallToolResult::json(&json!({
+                "count": items.len(),
+                "spawns": items,
+            }))))
+        }
+        "mission_playerspawns_patch" => {
+            let mut edits = Vec::new();
+            let mut removed = 0usize;
+            let mut added = 0usize;
+            if let Some(rm) = args.get("remove_indices").and_then(|v| v.as_array()) {
+                let list = places::collect(m, &[PlaceKind::PlayerSpawn]);
+                let mut idxs: Vec<usize> = rm.iter().filter_map(|v| v.as_u64().map(|n| n as usize)).collect();
+                idxs.sort_unstable();
+                idxs.dedup();
+                for i in idxs.into_iter().rev() {
+                    if let Some(p) = list.get(i) {
+                        if let Some(e) = places::remove(m, &p.at) {
+                            edits.push(e);
+                            removed += 1;
+                        }
+                    }
+                }
+            }
+            if let Some(add_arr) = args.get("add").and_then(|v| v.as_array()) {
+                for item in add_arr {
+                    let Some(x) = item.get("x").and_then(|v| v.as_f64()).map(|n| n as f32) else { continue };
+                    let Some(z) = item.get("z").and_then(|v| v.as_f64()).map(|n| n as f32) else { continue };
+                    let section = item.get("section").and_then(|v| v.as_str()).unwrap_or("fresh");
+                    let group = item.get("group").and_then(|v| v.as_str()).unwrap_or("spawnpoints");
+                    let e = places::add_player_spawn(m, section, group, x, z);
+                    if !e.is_empty() {
+                        edits.extend(e);
+                        added += 1;
+                    }
+                }
+            }
+            let undo = (!edits.is_empty()).then(|| ("MCP: Patch player spawns".into(), Change::Mission(edits)));
+            Some(CoreToolOutcome {
+                result: CallToolResult::json(&json!({ "added": added, "removed": removed })),
+                undo,
+                dirty: CoreDirty { meta: added > 0 || removed > 0, ..Default::default() },
+            })
+        }
+        "mission_environment_get" => {
+            let filter = args.get("filter").and_then(|v| v.as_str()).unwrap_or("").to_ascii_lowercase();
+            let list = places::collect(m, &[PlaceKind::Territory]);
+            let items: Vec<Value> = list
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| {
+                    filter.is_empty()
+                        || p.group.to_ascii_lowercase().contains(&filter)
+                        || p.label.to_ascii_lowercase().contains(&filter)
+                })
+                .map(|(i, p)| {
+                    json!({
+                        "index": i,
+                        "group": p.group,
+                        "label": p.label,
+                        "x": p.x,
+                        "z": p.z,
+                        "radius": p.radius,
+                    })
+                })
+                .collect();
+            Some(CoreToolOutcome::ok(CallToolResult::json(&json!({
+                "count": items.len(),
+                "zones": items,
+            }))))
+        }
+        "mission_environment_patch" => {
+            let mut edits = Vec::new();
+            let mut removed = 0usize;
+            let mut added = 0usize;
+            if let Some(rm) = args.get("remove_indices").and_then(|v| v.as_array()) {
+                let list = places::collect(m, &[PlaceKind::Territory]);
+                let mut idxs: Vec<usize> = rm.iter().filter_map(|v| v.as_u64().map(|n| n as usize)).collect();
+                idxs.sort_unstable();
+                idxs.dedup();
+                for i in idxs.into_iter().rev() {
+                    if let Some(p) = list.get(i) {
+                        if let Some(e) = places::remove(m, &p.at) {
+                            edits.push(e);
+                            removed += 1;
+                        }
+                    }
+                }
+            }
+            if let Some(add_arr) = args.get("add").and_then(|v| v.as_array()) {
+                for item in add_arr {
+                    let Some(x) = item.get("x").and_then(|v| v.as_f64()).map(|n| n as f32) else { continue };
+                    let Some(z) = item.get("z").and_then(|v| v.as_f64()).map(|n| n as f32) else { continue };
+                    let file = item.get("file").and_then(|v| v.as_str()).unwrap_or("env/zombie_territories.xml");
+                    let territory = item.get("territory").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                    let zname = item.get("name").and_then(|v| v.as_str()).unwrap_or("InfectedVillage");
+                    let radius = item.get("radius").and_then(|v| v.as_f64()).unwrap_or(80.0).max(5.0) as f32;
+                    let smin = item.get("smin").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let smax = item.get("smax").and_then(|v| v.as_i64()).unwrap_or(0);
+                    let dmin = item.get("dmin").and_then(|v| v.as_i64()).unwrap_or(5);
+                    let dmax = item.get("dmax").and_then(|v| v.as_i64()).unwrap_or(12);
+                    let el = places::zone(zname, x, z, radius, smin, smax, dmin, dmax);
+                    let e = places::add_zone(m, file, territory, el);
+                    if !e.is_empty() {
+                        edits.extend(e);
+                        added += 1;
+                    }
+                }
+            }
+            let undo = (!edits.is_empty()).then(|| ("MCP: Patch environment zones".into(), Change::Mission(edits)));
+            Some(CoreToolOutcome {
+                result: CallToolResult::json(&json!({ "added": added, "removed": removed })),
+                undo,
+                dirty: CoreDirty { meta: added > 0 || removed > 0, ..Default::default() },
+            })
+        }
         _ => None,
     }
 }
@@ -597,9 +843,10 @@ mod tests {
     #[test]
     fn queries_and_patches_mission_types() {
         let mut w = world_with_mission();
+        let db = ModelDb::new(std::path::PathBuf::new());
 
         // Query military weapons
-        let q = run_mission_tool("mission_types_query", &json!({ "usage": "Military" }), &mut w).unwrap();
+        let q = run_mission_tool("mission_types_query", &json!({ "usage": "Military" }), &mut w, &db).unwrap();
         assert!(q.result.is_error.is_none());
         let v: Value = match &q.result.content[0] {
             crate::protocol::ContentBlock::Text { text } => serde_json::from_str(text).unwrap(),
@@ -613,6 +860,7 @@ mod tests {
             "mission_types_patch",
             &json!({ "usage": "Military", "nominal_mul": 1.5, "add_value": "Tier4" }),
             &mut w,
+            &db,
         )
         .unwrap();
         assert!(p.result.is_error.is_none());
