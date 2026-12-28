@@ -129,7 +129,7 @@ pub struct NetTool {
     /// so clutter blocking only inspects triangles near the camera.
     ground_grid: HashMap<(i32, i32), Vec<usize>>,
     /// The middle of every road on a bridge or in a tunnel, with its height.
-    pub decks: Vec<(u64, Vec<[f32; 3]>)>,
+    pub decks: DeckLines,
     /// The network's roads from junction to junction, for what follows or lists them.
     pub roads: Vec<dz_core::world::RoadLine>,
     /// The part of the other carriageway beside each part of a motorway.
@@ -183,7 +183,7 @@ impl NetTool {
         self.holes.clear();
         self.under.clear();
         self.ground_grid.clear();
-        self.decks.clear();
+        self.decks = Default::default();
         self.roads.clear();
         self.parts.clear();
         self.grades.clear();
@@ -597,7 +597,7 @@ pub fn refresh(app: &mut App) {
             tool.made_on = job.ground;
             tool.under = under;
             tool.rebuild_ground_grid();
-            tool.decks = decks;
+            tool.decks = DeckLines::of(decks);
             tool.holes = holes;
             tool.rev += 1;
             if let Some(cache) = cache {
@@ -618,7 +618,7 @@ pub fn refresh(app: &mut App) {
                 tool.holes.clear();
                 tool.under.clear();
                 tool.rebuild_ground_grid();
-                tool.decks.clear();
+                tool.decks = Default::default();
                 tool.signs.clear();
                 tool.rev += 1;
             }
@@ -643,7 +643,7 @@ pub fn refresh(app: &mut App) {
                 band(&road.outline_at(&stations), &mut tool.under);
             }
             tool.rebuild_ground_grid();
-            tool.decks = structure::Decks::of(&doc.world.road_net, &tool.layout, &ground).lines();
+            tool.decks = DeckLines::of(structure::Decks::of(&doc.world.road_net, &tool.layout, &ground).lines());
             tool.made_for = Some(doc.world.road_net.clone());
             tool.made_on = ground;
             tool.rev += 1;
@@ -746,13 +746,59 @@ fn ground_triangles(net: &RoadNet, lay: &road_net::Layout) -> Vec<[[f32; 2]; 3]>
     out
 }
 
+/// The lines of the bridges and tunnels with their heights, found by road and by place: every
+/// point of the network asks for them in every frame.
+#[derive(Default)]
+pub struct DeckLines {
+    of_edge: HashMap<u64, Vec<[f32; 3]>>,
+    /// The points in squares of [`Self::CELL`] metres.
+    near: HashMap<(i32, i32), Vec<[f32; 3]>>,
+}
+
+impl DeckLines {
+    /// As far as a point counts as lying on a deck of any road; also the size of a square.
+    const CELL: f32 = 1.0;
+
+    fn cell(x: f32, z: f32) -> (i32, i32) {
+        ((x / Self::CELL).floor() as i32, (z / Self::CELL).floor() as i32)
+    }
+
+    fn of(lines: Vec<(u64, Vec<[f32; 3]>)>) -> Self {
+        let mut out = Self::default();
+        for (edge, line) in lines {
+            for q in &line {
+                out.near.entry(Self::cell(q[0], q[2])).or_default().push(*q);
+            }
+            out.of_edge.entry(edge).or_default().extend(line);
+        }
+        out
+    }
+
+    /// Whether a road has a bridge or a tunnel.
+    fn has(&self, edge: u64) -> bool {
+        self.of_edge.contains_key(&edge)
+    }
+
+    /// The height at `p` of the deck of road `edge`, or of any road without one.
+    fn height(&self, edge: Option<u64>, p: [f32; 2]) -> Option<f32> {
+        let far = |q: &[f32; 3]| (q[0] - p[0]).hypot(q[2] - p[1]);
+        let nearest = |a: &&[f32; 3], b: &&[f32; 3]| far(a).total_cmp(&far(b));
+        let (found, reach) = match edge {
+            Some(e) => (self.of_edge.get(&e)?.iter().min_by(nearest), 30.0),
+            None => {
+                let (x, z) = Self::cell(p[0], p[1]);
+                let cells = (x - 1..=x + 1).flat_map(|x| (z - 1..=z + 1).map(move |z| (x, z)));
+                (cells.filter_map(|c| self.near.get(&c)).flatten().min_by(nearest), Self::CELL)
+            }
+        };
+        found.filter(|q| far(q) < reach).map(|q| q[1])
+    }
+}
+
 /// Height of road `edge` at `p` (of any road there without one): of its bridge or tunnel, or else
 /// of the ground.
 fn level(tool: &NetTool, world: &dz_core::world::World, edge: Option<u64>, p: [f32; 2]) -> f32 {
-    let far = |q: &[f32; 3]| (q[0] - p[0]).hypot(q[2] - p[1]);
-    let near = tool.decks.iter().filter(|d| edge.is_none_or(|e| e == d.0)).flat_map(|d| &d.1).min_by(|a, b| far(a).total_cmp(&far(b)));
-    let reach = if edge.is_some() { 30.0 } else { 1.0 };
-    near.filter(|q| far(q) < reach).map_or_else(|| world.height.sample(p[0], p[1]), |q| q[1])
+    tool.decks.height(edge, p).unwrap_or_else(|| world.height.sample(p[0], p[1]))
 }
 
 /// The node under the mouse, within a few points of it.
@@ -792,7 +838,7 @@ fn edge_at(tool: &NetTool, world: &dz_core::world::World, v: &View, mouse: Pos2,
             let (_, p) = line.windows(2).map(|w| nearest(w[0], w[1], at)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|(d, _)| *d < e.half as f32)?;
             Some((e.edge, p))
         };
-        tool.layout.edges.iter().filter(|e| !tool.decks.iter().any(|d| d.0 == e.edge)).find_map(on)
+        tool.layout.edges.iter().filter(|e| !tool.decks.has(e.edge)).find_map(on)
     })
 }
 
@@ -1088,7 +1134,7 @@ fn picked_stroke() -> Stroke {
 fn draw_outline(tool: &NetTool, painter: &egui::Painter, v: &View, world: &dz_core::world::World, e: &road_net::EdgeShape, stroke: Stroke) {
     let mut outline = e.outline();
     outline.extend(outline.first().copied());
-    if !tool.decks.iter().any(|d| d.0 == e.edge) {
+    if !tool.decks.has(e.edge) {
         return crate::viewport::draw_polyline(painter, v, world, &outline, stroke);
     }
     let line: Vec<Option<Pos2>> = outline.iter().map(|p| screen(tool, world, v, Some(e.edge), *p)).collect();
@@ -2655,4 +2701,36 @@ pub fn system_switch(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     ui.add_space(4.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn heights_of_decks_are_the_same_as_when_all_points_are_looked_through() {
+        let lines: Vec<(u64, Vec<[f32; 3]>)> = (0..12u64).map(|e| (e, (0..40).map(|k| {
+            let (e, k) = (e as f32, k as f32);
+            [e * 3.1 - 9.0 + k * 0.7, 10.0 * e + k, k * 0.9 - 15.0 + e * 0.3]
+        }).collect())).collect();
+        let decks = DeckLines::of(lines.clone());
+        let mut hits = 0;
+        for k in 0..6000 {
+            let p = [(k % 100) as f32 * 0.61 - 15.0, (k / 100) as f32 * 0.83 - 20.0];
+            for edge in [None, Some(k as u64 % 14)] {
+                let far = |q: &[f32; 3]| (q[0] - p[0]).hypot(q[2] - p[1]);
+                let near = lines.iter().filter(|d| edge.is_none_or(|e| e == d.0)).flat_map(|d| &d.1).min_by(|a, b| far(a).total_cmp(&far(b)));
+                let all = near.filter(|q| far(q) < if edge.is_some() { 30.0 } else { 1.0 });
+                let found = decks.height(edge, p);
+                assert_eq!(found.is_some(), all.is_some(), "{edge:?} {p:?}");
+                // Of two points as near as each other either will do.
+                if let (Some(h), Some(q)) = (found, all) {
+                    hits += 1;
+                    assert!(h == q[1] || lines.iter().flat_map(|d| &d.1).any(|x| x[1] == h && (far(x) - far(q)).abs() < 1e-4));
+                }
+            }
+        }
+        assert!(hits > 1000);
+        assert!(decks.has(3) && !decks.has(12));
+    }
 }
