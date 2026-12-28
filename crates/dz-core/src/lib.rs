@@ -45,6 +45,7 @@ pub mod landform;
 pub mod landscape;
 pub mod map2d;
 pub mod mask_limit;
+pub mod military;
 pub mod model_import;
 pub mod model_info;
 pub mod noise;

@@ -550,6 +550,28 @@ feeders inside the forests. Drop it on the map or on a polygon after the forests
 distances from houses, roads and each other are those measured on Chernarus and Livonia; change them
 in the Details, as well as the models and how many there are for a square kilometre.
 
+## Military bases
+
+**Military base**, **Military outpost** and **Military complex** (in **Built-in > Generators**)
+build complete military installations of different sizes and roles, based on Chernarus, Livonia and
+Sakhal patterns:
+
+* **Base role:** *Barracks garrison* (HQ, flagpole apron, L/U barracks courtyards, garages, irregular
+  walled perimeter and watchtowers), *Field tent camp* (military and medical tents tucked into L/U
+  Hesco bastion bays with camouflage nets, broken wire/Hesco edges and camp gear), *Roadblock
+  checkpoint* (open roadside guardhouse, chicane concrete blocks, pillbox, sandbag arcs and convoy
+  wrecks), *Command and radar* (tall/mobile radars, antennas, bunkers and spotlights), and *Motor
+  pool and training* (heavy garages, parked armoured wrecks, obstacle course and firing range).
+* **Base size and layout:** choose *Small outpost*, *Medium base* or *Large complex* and an
+  *Automatic* or explicit spatial layout (*Walled compound*, *Twin zones*, *Defensive perimeter*,
+  *Roadside linear*). Each **Seed** produces a distinct irregular polygon, road network, building
+  cluster angles and detail mix.
+* **Natural woodland and ground:** bases keep natural grass across most of the compound, painting
+  dirt/gravel locally under roads and building yards and concrete only on small HQ or garage aprons.
+  **Trees and bushes** weaves vanilla trees, bushes and weeds into open pockets and along perimeter
+  flanks, while selective clearing leaves surrounding forests intact. **Access road** links the
+  curved internal roads out through the gate to the nearest road on the map.
+
 ## Summer camps
 
 The **Summer camp** generator builds holiday camps modelled after the ones on Chernarus and

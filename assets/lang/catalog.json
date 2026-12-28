@@ -26225,5 +26225,59 @@
     "de": "Materiallager (Bretter, Balken, Rohre, Betonplatten, Kabeltrommeln, Paletten), Industrielampen und Ölflecken.",
     "ru": "Склады материалов (доски, брус, трубы, бетонные плиты, кабельные катушки, поддоны), промышленные фонари и масляные пятна."
   },
-  "Trucks and machinery": {"pl": "Ciężarówki i maszyny", "de": "LKW und Maschinen", "ru": "Грузовики и спецтехника"}
+  "Trucks and machinery": {"pl": "Ciężarówki i maszyny", "de": "LKW und Maschinen", "ru": "Грузовики и спецтехника"},
+  "Military base": {"pl": "Baza wojskowa", "de": "Militärbasis", "ru": "Военная база"},
+  "Military outpost": {"pl": "Posterunek wojskowy", "de": "Militärposten", "ru": "Военный аванпост"},
+  "Military complex": {"pl": "Kompleks wojskowy", "de": "Militärkomplex", "ru": "Военный комплекс"},
+  "Small outpost": {"pl": "Mały posterunek", "de": "Kleiner Außenposten", "ru": "Малый аванпост"},
+  "Medium base": {"pl": "Średnia baza", "de": "Mittlere Basis", "ru": "Средняя база"},
+  "Large complex": {"pl": "Duży kompleks", "de": "Großer Komplex", "ru": "Крупный комплекс"},
+  "Barracks garrison": {"pl": "Garnizon koszarowy", "de": "Kasernengarnison", "ru": "Казарменный гарнизон"},
+  "Field tent camp": {"pl": "Obóz namiotowy", "de": "Feldzeltlager", "ru": "Полевой палаточный лагерь"},
+  "Roadblock checkpoint": {"pl": "Posterunek i blokada", "de": "Straßensperre und Kontrollpunkt", "ru": "Блокпост и КПП"},
+  "Command and radar": {"pl": "Dowodzenie i radar", "de": "Kommando und Radar", "ru": "Командование и радар"},
+  "Motor pool and training": {"pl": "Park maszynowy i poligon", "de": "Fuhrpark und Übungsplatz", "ru": "Автопарк и полигон"},
+  "Walled compound": {"pl": "Ogrodzony kompleks", "de": "Umzäunter Komplex", "ru": "Огороженный комплекс"},
+  "Twin zones": {"pl": "Dwie strefy", "de": "Zwei Zonen", "ru": "Две зоны"},
+  "Defensive perimeter": {"pl": "Ufortyfikowany pierścień", "de": "Befestigter Ring", "ru": "Укреплённый периметр"},
+  "Roadside linear": {"pl": "Układ liniowy (drogowy)", "de": "Lineare Anlage", "ru": "Линейная схема"},
+  "Base role": {"pl": "Zastosowanie bazy", "de": "Aufgabe der Basis", "ru": "Назначение базы"},
+  "Base size": {"pl": "Rozmiar bazy", "de": "Größe der Basis", "ru": "Размер базы"},
+  "Fills in all settings below as for a new military base of this role and size.": {
+    "pl": "Wypełnia wszystkie poniższe ustawienia jak dla nowej bazy wojskowej tego rodzaju i rozmiaru.",
+    "de": "Füllt alle Einstellungen unten wie für eine neue Militärbasis dieser Aufgabe und Größe aus.",
+    "ru": "Заполняет все настройки ниже как для новой военной базы этого типа и размера."
+  },
+  "Main buildings": {"pl": "Główne budynki", "de": "Hauptgebäude", "ru": "Основные здания"},
+  "Perimeter and defences": {"pl": "Ogrodzenie i umocnienia", "de": "Umzäunung und Befestigungen", "ru": "Периметр и укрепления"},
+  "Perimeter wall or Hesco ring": {"pl": "Mur lub pierścień Hesco", "de": "Mauer oder Hesco-Ring", "ru": "Стена или кольцо Hesco"},
+  "Corner watchtowers": {"pl": "Wieże wartownicze w rogach", "de": "Wachtürme in den Ecken", "ru": "Вышки по углам"},
+  "Fortifications": {"pl": "Umocnienia", "de": "Befestigungen", "ru": "Укрепления"},
+  "Hesco barriers, sandbag nests, razorwire, dragon's teeth, concrete blocks and hedgehogs.": {
+    "pl": "Bariery Hesco, stanowiska z worków z piaskiem, drut ostrzowy, zęby smoka, bloki betonowe i jeże.",
+    "de": "Hesco-Barrieren, Sandsackstellungen, Stacheldraht, Drachenzähne, Betonblöcke und Panzersperren.",
+    "ru": "Барьеры Hesco, огневые точки из мешков с песком, колючая проволока, надолбы, бетонные блоки и ежи."
+  },
+  "Tents and camo nets": {"pl": "Namioty i siatki maskujące", "de": "Zelte und Tarnnetze", "ru": "Палатки и масксети"},
+  "Military tents, field medical tents and camouflage netting.": {
+    "pl": "Namioty wojskowe, namioty medyczne i siatki maskujące.",
+    "de": "Militärzelte, Feldlazarettzelte und Tarnnetze.",
+    "ru": "Военные палатки, полевые медпалатки и маскировочные сети."
+  },
+  "Vehicles, containers and details": {"pl": "Pojazdy, kontenery i detale", "de": "Fahrzeuge, Container und Details", "ru": "Техника, контейнеры и детали"},
+  "Military vehicles": {"pl": "Pojazdy wojskowe", "de": "Militärfahrzeuge", "ru": "Военная техника"},
+  "Supply containers": {"pl": "Kontenery zaopatrzeniowe", "de": "Versorgungscontainer", "ru": "Складские контейнеры"},
+  "Base details": {"pl": "Detale bazy", "de": "Basisdetails", "ru": "Детали базы"},
+  "Supply crates, pallets, gun racks, portable toilets, fuel tanks, floodlights, oil stains and weeds.": {
+    "pl": "Skrzynie zaopatrzeniowe, palety, stojaki na broń, toalety przenośne, zbiorniki paliwa, lampy, plamy oleju i chwasty.",
+    "de": "Versorgungskisten, Paletten, Waffenständer, mobile Toiletten, Kraftstofftanks, Flutlichter, Ölflecken und Unkraut.",
+    "ru": "Ящики снабжения, поддоны, оружейные стойки, биотуалеты, топливные баки, прожекторы, масляные пятна и сорняки."
+  },
+  "Concrete and aprons": {"pl": "Beton i place", "de": "Beton und Plätze", "ru": "Бетон и площадки"},
+  "Dirt and gravel": {"pl": "Ziemia i żwir", "de": "Erde und Kies", "ru": "Грунт и гравий"},
+  "{0}: {1} military buildings, {2} fortifications, {3} objects": {
+    "pl": "{0}: {1} budynków wojskowych, {2} umocnień, {3} obiektów",
+    "de": "{0}: {1} Militärgebäude, {2} Befestigungen, {3} Objekte",
+    "ru": "{0}: {1} военных зданий, {2} укреплений, {3} объектов"
+  }
 }
