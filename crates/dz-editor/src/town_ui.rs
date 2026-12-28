@@ -179,12 +179,14 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         g.renew(region, size);
     }
     ui.weak(t("Choosing another kind of place or map fills in all settings below."));
-    row(ui, &t("Seed"), |ui| {
-        ui.add(egui::DragValue::new(&mut g.seed));
-        if ui.small_button(crate::icons::DICE_FIVE).on_hover_text(t("Another seed")).clicked() {
-            g.seed = g.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 16;
-        }
-    });
+    if !cx.hide_seed {
+        row(ui, &t("Seed"), |ui| {
+            ui.add(egui::DragValue::new(&mut g.seed));
+            if ui.small_button(crate::icons::DICE_FIVE).on_hover_text(t("Another seed")).clicked() {
+                g.seed = g.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 16;
+            }
+        });
+    }
     if p.by_point { number(ui, t("Radius"), &mut g.radius, 60.0..=1500.0); }
     share(ui, t("Middle reaches"), &mut g.middle);
     share(ui, t("Edge starts at"), &mut g.outer);

@@ -163,12 +163,14 @@ pub(super) fn run(app: &mut App, id: u64) {
 pub(super) fn panel(ui: &mut egui::Ui, g: &mut PlacesGen, cx: &KindContext) {
     let Some(p) = &cx.places else { return };
     row(ui, &t("Built like on"), |ui| { choice(ui, "places_region", &mut g.region, &TownRegion::ALL, TownRegion::name); });
-    row(ui, &t("Seed"), |ui| {
-        ui.add(egui::DragValue::new(&mut g.seed));
-        if ui.small_button(crate::icons::DICE_FIVE).on_hover_text(t("Other places. Those you changed or locked stay.")).clicked() {
-            g.seed = g.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 16;
-        }
-    });
+    if !cx.hide_seed {
+        row(ui, &t("Seed"), |ui| {
+            ui.add(egui::DragValue::new(&mut g.seed));
+            if ui.small_button(crate::icons::DICE_FIVE).on_hover_text(t("Other places. Those you changed or locked stay.")).clicked() {
+                g.seed = g.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 16;
+            }
+        });
+    }
     group(ui, "places_counts", t("How many"), true, |ui| {
         count_row(ui, t("Cities"), &mut g.cities, 0..=20);
         count_row(ui, t("Small towns"), &mut g.towns, 0..=60);

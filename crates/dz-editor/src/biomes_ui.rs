@@ -237,19 +237,21 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext) {
                 number(ui, t("Bank width m"), &mut s.bank, 0.0..=100.0);
             });
             ui.weak(t("Each biome sets how many ponds it has and the look of their water in Edit the biome. The water is a model of the Pond generator, packed into the map by Build."));
-            pond_shore_ui(ui, "biome_pond", &mut s.shore, cx, g.mask);
+            pond_shore_ui(ui, "biome_pond", &mut s.shore, cx, g.mask, false);
         });
     }
     if g.streams && !p.locked {
         group(ui, "biome_streams", t("Streams and rivers"), false, |ui| {
             find_fields(ui, &mut g.river.find);
-            river_fields(ui, "biome_river", &mut g.river, false);
+            river_fields(ui, "biome_river", &mut g.river, false, false);
             ui.weak(t("Streams run where water gathers on the terrain and widen as they go. Each biome sets how wide its streams are in Edit the biome, 0 for none."));
-            pond_shore_ui(ui, "biome_river", &mut g.river.shore, cx, g.mask);
+            pond_shore_ui(ui, "biome_river", &mut g.river.shore, cx, g.mask, false);
         });
     }
     if whole { panel_land(ui, g, cx, p); }
-    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+    if !cx.hide_seed {
+        crate::library_ui::seed_row(ui, false, dz_core::library::SeedMut::U32(&mut g.seed));
+    }
 }
 
 /// The settings of all but the water.

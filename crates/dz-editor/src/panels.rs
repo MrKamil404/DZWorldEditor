@@ -4442,6 +4442,11 @@ fn details(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(2.0);
         wanted.clone_from(&app.details_filter);
     }
+    if app.selected_modifier.is_none() {
+        if let Some(id) = app.selected_generator {
+            crate::library_ui::instance_pinned_bar(app, ui, id);
+        }
+    }
     egui::ScrollArea::vertical().id_salt("det").auto_shrink([false, false]).show(ui, |ui| {
         if !details_search::scope(ui, &wanted, |ui| details_body(app, ui)) {
             ui.add_space(4.0);

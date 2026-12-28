@@ -570,12 +570,14 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut LandformGen, cx: &KindContext) {
         }
         _ => {}
     }
-    row(ui, &t("Seed"), |ui| {
-        ui.add(egui::DragValue::new(&mut g.seed));
-        if ui.small_button(crate::icons::DICE_FIVE).on_hover_text(t("Another seed")).clicked() {
-            g.seed = g.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 16;
-        }
-    });
+    if !cx.hide_seed {
+        row(ui, &t("Seed"), |ui| {
+            ui.add(egui::DragValue::new(&mut g.seed));
+            if ui.small_button(crate::icons::DICE_FIVE).on_hover_text(t("Another seed")).clicked() {
+                g.seed = g.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 16;
+            }
+        });
+    }
     group(ui, "lf_steps", t("Steps"), true, |ui| steps(ui, g, p));
     group(ui, "lf_guides", t("Ridges and areas"), false, |ui| {
         row(ui, &t("Shape layer"), |ui| {

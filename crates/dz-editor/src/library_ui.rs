@@ -91,6 +91,8 @@ struct KindContext {
     picked_biome: std::cell::Cell<Option<usize>>,
     /// Drawn for the forest brush of the Forest tab: what only shapes and masks have is left out.
     brush: bool,
+    /// True when the generator's Seed is already shown in the pinned header above the scroll area.
+    hide_seed: bool,
     /// For the panel of a biome generator only.
     biomes: Option<biomes_ui::PanelContext>,
     /// For the panel of a Realistic terrain generator only.
@@ -206,6 +208,7 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
         work_drive: app.settings.tools.work_drive.clone(),
         picked_biome: Default::default(),
         brush: false,
+        hide_seed: false,
         biomes: None,
         landform: None,
         town: None,
@@ -583,7 +586,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     p.max_altitude = (hi < HEIGHTS[1]).then_some(f64::from(hi));
                 }
                 number64(ui, t("Edge padding m"), &mut p.edge_padding_m, 0.0..=200.0);
-                row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut p.seed)); });
+                seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut p.seed));
                 conditions_ui(ui, &mut g.conditions);
             });
             // The ground under the trees, with the settings DayZ Forests has for its tree layer.
@@ -638,7 +641,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                                 number64(ui, t("Clearing size m"), &mut l.clearing_scale_m, 0.0..=1500.0);
                                 number64(ui, t("Max slope"), &mut l.max_slope_deg, 5.0..=90.0);
                                 number64(ui, t("Edge padding m"), &mut l.edge_padding_m, 0.0..=200.0);
-                                row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut l.seed)); });
+                                seed_row(ui, false, dz_core::library::SeedMut::U64(&mut l.seed));
                             });
                         }); });
                     });
@@ -818,7 +821,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                         });
                 });
             }
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U32(seed));
             let mut remove = None;
             ui.weak(t("Each rule paints its surface where the height and slope fit; later rules paint over earlier ones."));
             for (i, r) in rules.iter_mut().enumerate() {
@@ -875,7 +878,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Plot size"), &mut s.plot, 10.0..=80.0);
             number(ui, t("Distance from street"), &mut s.setback, 2.0..=40.0);
             number(ui, t("Max slope"), &mut s.max_slope, 2.0..=45.0);
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut s.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut s.seed));
             crate::theme::check(ui, &mut s.flatten, t("Level the ground under buildings"));
             details_search::item(ui, &[&t("Buildings of the game")], |ui| {
             ui.label(t("Buildings of the game"));
@@ -1023,7 +1026,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             if g.method == AreaMethod::LowDensityStrip { number(ui, t("Strip width"), &mut g.strip_width, 0.5..=60.0); }
             number(ui, t("Minimum distance"), &mut g.min_distance, 0.25..=60.0);
             number(ui, t("Max slope"), &mut g.max_slope, 0.0..=90.0);
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Line(g) => {
             objects_ui(ui, &mut g.objects, cx);
@@ -1045,7 +1048,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             }
             if g.method != LineMethod::SparseCluster { number(ui, t("Turn"), &mut g.rotation, -180.0..=180.0); }
             number(ui, t("Minimum distance"), &mut g.min_distance, 0.25..=60.0);
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
             line_ui(ui, &mut g.line);
         }
         GeneratorKind::PowerLine(g) => {
@@ -1086,7 +1089,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             range_row(ui, t("Slope °"), &mut s.min_slope, &mut s.max_slope, 0.0..=90.0, 0.5);
             range_row(ui, t("Height m"), &mut s.min_height, &mut s.max_height, -200.0..=9000.0, 1.0);
             crate::theme::check(ui, &mut s.align_to_slope, t("Align to slope"));
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut s.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut s.seed));
             crate::theme::fold(ui, "Only on surfaces", &t("Only on surfaces"), false, false, |ui| {
                 for n in &cx.layers {
                     let mut on = s.layers.contains(n);
@@ -1099,12 +1102,12 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         }
         GeneratorKind::River(g) if g.mesh => {
             crate::theme::check(ui, &mut g.mesh, t("Water mesh of its own"));
-            river_fields(ui, "river", g, true);
+            river_fields(ui, "river", g, true, cx.hide_seed);
             group(ui, "river_find", t("Streams found on the terrain"), false, |ui| {
                 ui.weak(t("On an area or the whole map the generator finds where water runs and lays a stream there. On a line it follows the line."));
                 find_fields(ui, &mut g.find);
             });
-            pond_shore_ui(ui, "river", &mut g.shore, cx, true);
+            pond_shore_ui(ui, "river", &mut g.shore, cx, true, false);
             ui.weak(t("The water runs downhill and never rises. The models of the water are made for this river and packed into the map on Build."));
             line_ui(ui, &mut g.line);
         }
@@ -1150,7 +1153,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 number(ui, t("Bank width m"), &mut g.bank, 0.0..=100.0);
             });
             ui.weak(t("Generates a custom water mesh fitted to each polygon."));
-            pond_shore_ui(ui, "pond", &mut g.shore, cx, true);
+            pond_shore_ui(ui, "pond", &mut g.shore, cx, true, false);
         }
         GeneratorKind::Dam(g) => {
             ui.weak(t("Draw the dam as a line across a valley, from one side to the other. The valley behind it fills with water up to a little under its top."));
@@ -1210,7 +1213,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 });
             });
             line_ui(ui, &mut g.line);
-            pond_shore_ui(ui, "dam", &mut g.shore, cx, true);
+            pond_shore_ui(ui, "dam", &mut g.shore, cx, true, cx.hide_seed);
         }
         GeneratorKind::Lakes(g) => {
             ui.weak(t("Finds the hollows of the ground that water cannot run out of and fills them with lakes. Without a shape it works on the whole map."));
@@ -1231,7 +1234,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             row(ui, &t("Most lakes"), |ui| { ui.add(egui::DragValue::new(&mut g.most).range(1..=2000)); });
             number(ui, t("Keep from roads m"), &mut g.road_gap, 0.0..=100.0);
             ui.weak(t("The realistic terrain generator fills every hollow, so streams reach the sea. Tick Keep lakes in it to leave them for this generator."));
-            pond_shore_ui(ui, "lakes", &mut g.shore, cx, true);
+            pond_shore_ui(ui, "lakes", &mut g.shore, cx, true, cx.hide_seed);
         }
         GeneratorKind::Remove(g) => {
             ui.strong(t("What to remove"));
@@ -1246,7 +1249,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Margin m"), &mut g.margin, 0.0..=500.0);
             ui.weak(t("How far beyond a polygon, or to each side of a line."));
             number(ui, t("Part removed"), &mut g.share, 0.0..=1.0);
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U32(&mut g.seed));
             ui.weak(t("Objects of roads and generators stay. Running again or deleting this generator with its objects brings the removed ones back."));
         }
         GeneratorKind::Terrain(g) => {
@@ -1255,7 +1258,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     for k in gen::TerrainKind::ALL { ui.selectable_value(&mut g.kind, k, t(k.name())); }
                 });
             });
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
             number(ui, t("Base height"), &mut g.base, 0.0..=800.0);
             number(ui, t("Height range"), &mut g.amplitude, 1.0..=1500.0);
             number(ui, t("Feature size"), &mut g.feature, 100.0..=15000.0);
@@ -1293,7 +1296,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 number(ui, t("Per hectare"), &mut g.density, 0.0..=80.0);
                 objects_ui(ui, &mut g.objects, cx);
             });
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Cliffs(g) => {
             ui.weak(t("Rocks on steep slopes, facing down the slope and sunk into it, with a rock surface under them."));
@@ -1305,7 +1308,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Random tilt ±°"), &mut g.random_tilt, 0.0..=30.0);
             layer_pick(ui, "cliff_surface", t("Surface"), &mut g.surface, &cx.layers, &cx.layer_pics);
             objects_ui(ui, &mut g.objects, cx);
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Fields(g) => {
             ui.weak(t("Cuts polygons into fields with balks between them, paints them into the surface mask and the satellite image, and lays hay bales along them."));
@@ -1398,7 +1401,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 number(ui, t("Per hectare"), &mut g.density, 0.0..=20.0);
                 objects_ui(ui, &mut g.objects, cx);
             });
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Roadside(g) => {
             ui.weak(t("A verge along roads and lines, bushes beyond it, and now and then a sign. Drop it on a road or a line."));
@@ -1434,7 +1437,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 number(ui, t("Platform length m"), &mut g.platform_length, 0.0..=400.0);
             });
             follow_row(ui, &mut g.follow);
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Orchard(g) => {
             ui.weak(t("Regular rows of fruit trees or vineyard trellises inside polygons, with optional ground surface."));
@@ -1459,7 +1462,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             group(ui, "orchard_objects", t("Trees or vines"), false, |ui| {
                 objects_ui(ui, &mut g.objects, cx);
             });
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::TreeAlley(g) => {
             use dz_core::landscape::AlleySide;
@@ -1489,7 +1492,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 objects_ui(ui, &mut g.objects, cx);
             });
             follow_row(ui, &mut g.follow);
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Wetland(g) => {
             ui.weak(t("Paints mud, peat or moss in wet hollows or polygons, and plants clumped reedbeds, swamp willows and fallen logs."));
@@ -1513,7 +1516,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 number(ui, t("Per hectare"), &mut g.log_density, 0.0..=200.0);
                 objects_ui(ui, &mut g.logs, cx);
             });
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Roadblock(g) => {
             use dz_core::dressing::RoadblockStyle;
@@ -1540,7 +1543,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             crate::theme::check(ui, &mut g.add_wire, t("Barbed wire and hedgehogs"));
             crate::theme::check(ui, &mut g.add_wrecks, t("Abandoned vehicles"));
             follow_row(ui, &mut g.follow);
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::GridArea(g) => {
             ui.weak(t("Fills polygons with a grid and aisles (cemetery, parking lot, container yard), with jitter and clustered gaps so it looks natural."));
@@ -1579,7 +1582,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 number(ui, t("Spacing m"), &mut g.aisle_spacing, 0.0..=120.0);
                 objects_ui(ui, &mut g.aisle_objects, cx);
             });
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Trench(g) => {
             ui.weak(t("Carves a zigzag trench along a line, paints dirt, and adds sandbags, timbers and barbed wire."));
@@ -1595,7 +1598,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             }
             crate::theme::check(ui, &mut g.add_timbers, t("Timbers and crates"));
             layer_pick(ui, "trench_surface", t("Ground surface"), &mut g.surface, &cx.layers, &cx.layer_pics);
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Trail(g) => {
             use dz_core::landscape::TrailColor;
@@ -1626,7 +1629,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Marker every m"), &mut g.marker_spacing, 0.0..=1000.0);
             number(ui, t("Bench every m"), &mut g.bench_spacing, 0.0..=2000.0);
             crate::theme::check(ui, &mut g.add_map_board, t("Start map board"));
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::BendLine(g) => {
             use dz_core::landscape::BendSide;
@@ -1672,7 +1675,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             if crate::theme::check(ui, &mut by_edge, t("On the map, measure from the edge of the road")).on_hover_text(t("Narrow and wide roads then have them equally close.")).changed() { g.from_edge = by_edge.then_some(0.5); }
             if let Some(m) = &mut g.from_edge { number(ui, t("From the edge m"), m, -5.0..=20.0); }
             crate::theme::check(ui, &mut g.paved_only, t("Only on paved roads"));
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Wrecks(g) => {
             ui.weak(t("Places with wrecks along roads: a jam of cars in a lane, a crash, or a car left on the verge, with stains under them; cracks, patches and tyre marks on the road; and debris round it. Drop it on a road, on the map for all roads, or on a polygon to make a damage zone of the roads inside it."));
@@ -1714,7 +1717,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             });
             follow_row(ui, &mut g.follow);
             road_place_row(ui, &mut g.place);
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Dressing(g) => {
             ui.weak(t("Things round the buildings already on the map, chosen by the kind of building: woodpiles and bins at houses, pallets and barrels at works, sandbags and crates at military buildings, hay and logs at farms. Against the walls or standing free, never inside another building or on a road."));
@@ -1731,7 +1734,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             group(ui, "dressing_industrial", t("Works and sheds"), false, |ui| objects_ui(ui, &mut g.industrial, cx));
             group(ui, "dressing_military", t("Military buildings"), false, |ui| objects_ui(ui, &mut g.military, cx));
             group(ui, "dressing_farms", t("Farms"), false, |ui| objects_ui(ui, &mut g.farm, cx));
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Snow(g) => {
             ui.weak(t("A layer of snow on the roofs, sills and ledges of the buildings and other things already on the map, made from each one's own model. Nothing gets snow where a roof, a shelter or another thing is over it; trees and bushes are left out. Each kind of thing gets one snow model, packed with the map at Build."));
@@ -1811,7 +1814,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                 model_field(ui, t("Fence"), &mut g.fence, cx);
                 model_field(ui, t("Gate"), &mut g.gate, cx);
             });
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Stands(g) => {
             ui.weak(t("Puts deer stands at the edges of the forests on the map, looking over open land, and feeders for the game inside the forests. They keep away from houses, roads and each other as on the maps of the game."));
@@ -1824,7 +1827,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Max slope"), &mut g.max_slope, 1.0..=45.0);
             group(ui, "stand_models", t("Deer stands"), false, |ui| models_list(ui, &mut g.stands, cx));
             group(ui, "feeder_models", t("Feeders"), false, |ui| models_list(ui, &mut g.feeders, cx));
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
         }
         GeneratorKind::Ivy(g) => {
             ui.weak(t("Grows vanilla ivy and climbing vines from the game on buildings already on the map. Plants take root where a wall meets the ground and climb up it, leaving windows and doors free. Works on the whole map or inside shapes, using only game models."));
@@ -1850,7 +1853,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Max scale"), &mut g.scale_max, g.scale_min..=2.5);
             if g.scale_max < g.scale_min { g.scale_max = g.scale_min; }
             number(ui, t("Surface offset m"), &mut g.offset, 0.0..=0.25);
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U32(&mut g.seed));
         }
         GeneratorKind::Underground(g) => {
             use dz_core::road_net::kit;
@@ -1907,7 +1910,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     }
                     crate::theme::check(ui, &mut g.mine_rails, t("Mine rails"));
                     crate::theme::check(ui, &mut g.lamps, t("Lamps"));
-                    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+                    seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U32(&mut g.seed));
                 });
             }
             crate::theme::check(ui, &mut g.underground_trigger, t("Underground lighting trigger"))
@@ -1932,7 +1935,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
                     number(ui, t("Cart spacing m"), &mut g.cart_spacing, 10.0..=80.0);
                 }
             }
-            row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+            seed_row(ui, cx.hide_seed, dz_core::library::SeedMut::U32(&mut g.seed));
         }
     }
     sample
@@ -1963,7 +1966,7 @@ fn road_place_row(ui: &mut egui::Ui, place: &mut dz_core::landscape::RoadPlace) 
 /// of the ponds of the Biomes generator. `salt` keeps the ids of the two apart.
 /// The water and bed of a river with water of its own, as the River and Biomes generators show
 /// them; `drawn` adds what only matters along a drawn line.
-fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGen, drawn: bool) {
+fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGen, drawn: bool, hide_seed: bool) {
     row(ui, &t("Water style"), |ui| {
         let name = |s: dz_core::rivers::RiverStyle| if s.flowing() { t(s.name()) } else { tf("{0}, still", &[&t(s.name())]) };
         egui::ComboBox::from_id_salt((salt, "river_style")).selected_text(name(g.style)).show_ui(ui, |ui| {
@@ -1992,7 +1995,7 @@ fn river_fields(ui: &mut egui::Ui, salt: &str, g: &mut dz_core::library::RiverGe
     });
     number(ui, t("Water height m"), &mut g.water_offset, -5.0..=5.0);
     if drawn { crate::theme::check(ui, &mut g.reverse_flow, t("Current runs the other way")); }
-    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut g.seed)); });
+    seed_row(ui, hide_seed, dz_core::library::SeedMut::U64(&mut g.seed));
     group(ui, &format!("{salt}_cross"), t("Where it crosses a road"), false, |ui| {
         let c = &mut g.cross;
         ui.add_enabled_ui(g.modify_terrain, |ui| crate::theme::check(ui, &mut c.on, t("Bridges and fords on generated roads")));
@@ -2039,7 +2042,7 @@ fn find_fields(ui: &mut egui::Ui, f: &mut dz_core::rivers::CourseFind) {
     });
 }
 
-fn pond_shore_ui(ui: &mut egui::Ui, salt: &str, s: &mut dz_core::pond_shore::PondShore, cx: &KindContext, paint: bool) {
+fn pond_shore_ui(ui: &mut egui::Ui, salt: &str, s: &mut dz_core::pond_shore::PondShore, cx: &KindContext, paint: bool, hide_seed: bool) {
     group(ui, &format!("{salt}_ground"), t("Bed and shore"), false, |ui| {
         ui.add_enabled_ui(paint, |ui| {
             crate::theme::check(ui, &mut s.paint, t("Paint the bed and the shore")).on_hover_text(t("Paints a surface under the water and a strip of another round it into the mask."));
@@ -2065,7 +2068,7 @@ fn pond_shore_ui(ui: &mut egui::Ui, salt: &str, s: &mut dz_core::pond_shore::Pon
         ui.weak(&own);
         objects_ui(ui, &mut s.plants, cx);
     });
-    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut s.seed)); });
+    seed_row(ui, hide_seed, dz_core::library::SeedMut::U64(&mut s.seed));
 }
 
 fn layer_pick(ui: &mut egui::Ui, salt: &str, label: String, value: &mut String, layers: &[String], pics: &[Option<egui::TextureId>]) {
@@ -2337,7 +2340,7 @@ pub fn details(app: &mut App, ui: &mut egui::Ui) -> bool {
         return true;
     }
     if let Some(id) = app.selected_generator {
-        instance_details(app, ui, id);
+        instance_details_in_panel(app, ui, id);
         return true;
     }
     if let Some(id) = app.edit_prefab {
@@ -2692,21 +2695,80 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     if details_search::keep(ui, |ui| ui.button(t("Add to the project"))).clicked() { add_instance(app, id, None); }
 }
 
+fn seed_drag_value(ui: &mut egui::Ui, seed: &mut dz_core::library::SeedMut<'_>) {
+    match seed {
+        dz_core::library::SeedMut::U32(s) => { ui.add(egui::DragValue::new(*s)); }
+        dz_core::library::SeedMut::U64(s) => { ui.add(egui::DragValue::new(*s)); }
+    }
+}
+
+pub(super) fn seed_row(ui: &mut egui::Ui, hide: bool, mut seed: dz_core::library::SeedMut<'_>) {
+    if hide { return; }
+    row(ui, &t("Seed"), |ui| {
+        seed_drag_value(ui, &mut seed);
+        if ui.small_button(crate::icons::DICE_FIVE).on_hover_text(t("Another seed")).clicked() {
+            seed.randomize();
+        }
+    });
+}
+
+/// Pinned header bar for a selected generator: Generate button and Seed with randomize button.
+pub(crate) fn instance_pinned_bar(app: &mut App, ui: &mut egui::Ui, id: u64) {
+    let Some(doc) = &mut app.doc else { return };
+    let Some(g) = doc.world.generators.iter_mut().find(|g| g.id == id) else { return };
+    let mut generate = false;
+    ui.push_id(("gen_pinned", id), |ui| {
+        ui.horizontal(|ui| {
+            if ui.add(
+                egui::Button::new(
+                    egui::RichText::new(crate::icons::with(crate::icons::PLAY, &t("Generate")))
+                        .color(crate::theme::pal().on_accent),
+                )
+                .fill(crate::theme::pal().accent),
+            )
+            .on_hover_text(t("Replaces what this generator made before."))
+            .clicked()
+            {
+                generate = true;
+            }
+            if let Some(mut seed) = g.kind.seed_mut() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button(crate::icons::DICE_FIVE).on_hover_text(t("Another seed")).clicked() {
+                        seed.randomize();
+                    }
+                    seed_drag_value(ui, &mut seed);
+                    ui.label(egui::RichText::new(t("Seed")).color(crate::theme::pal().label));
+                });
+            }
+        });
+        if app.gen_queue.contains(&id) {
+            ui.weak(crate::icons::with(crate::icons::CLOCK, &t("Waits for its turn")));
+        }
+        ui.separator();
+    });
+    if generate { run_generator(app, id); }
+}
+
 pub(crate) fn instance_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
-    ui.push_id(("gen_inst", id), |ui| instance_details_inner(app, ui, id, None));
+    ui.push_id(("gen_inst", id), |ui| instance_details_inner(app, ui, id, None, false));
+}
+
+fn instance_details_in_panel(app: &mut App, ui: &mut egui::Ui, id: u64) {
+    ui.push_id(("gen_inst", id), |ui| instance_details_inner(app, ui, id, None, true));
 }
 
 /// The settings of a generator alone, for a step of the planner.
 fn step_details(app: &mut App, ui: &mut egui::Ui, id: u64, step: dz_core::planner::Step) {
-    ui.push_id(("gen_step", id), |ui| instance_details_inner(app, ui, id, Some(step)));
+    ui.push_id(("gen_step", id), |ui| instance_details_inner(app, ui, id, Some(step), false));
 }
 
-fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Option<dz_core::planner::Step>) {
+fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Option<dz_core::planner::Step>, pinned_top: bool) {
     let Some(doc) = &app.doc else { return };
     let Some(index) = doc.world.generators.iter().position(|g| g.id == id) else { app.selected_generator = None; return };
     let user = if let GeneratorKind::Forest(f) = &doc.world.generators[index].kind { f.user_presets.clone() } else { Vec::new() };
     let mut cx = context(app, &user);
     cx.can_pick = true;
+    cx.hide_seed = pinned_top;
     cx.biomes = biomes_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     if let Some(p) = &mut cx.places { p.in_plan = step.is_some(); }
     if let Some(b) = &mut cx.biomes { b.only_water = step == Some(dz_core::planner::Step::Water); }
@@ -2736,8 +2798,10 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Optio
     if !g.removed.is_empty() { made = format!("{made} · {}", tf("{0} objects removed", &[&g.removed.len().to_string()])); }
     ui.weak(made);
     // The main action first, where it is found without scrolling.
-    if ui.add(egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::PLAY, &t("Generate"))).color(crate::theme::pal().on_accent)).fill(crate::theme::pal().accent)).on_hover_text(t("Replaces what this generator made before.")).clicked() { generate = true; }
-    if app.gen_queue.contains(&id) { ui.weak(crate::icons::with(crate::icons::CLOCK, &t("Waits for its turn"))); }
+    if !pinned_top {
+        if ui.add(egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::PLAY, &t("Generate"))).color(crate::theme::pal().on_accent)).fill(crate::theme::pal().accent)).on_hover_text(t("Replaces what this generator made before.")).clicked() { generate = true; }
+        if app.gen_queue.contains(&id) { ui.weak(crate::icons::with(crate::icons::CLOCK, &t("Waits for its turn"))); }
+    }
     }); }
     match g.kind.target_kind() {
         _ if step.is_some() => {}
