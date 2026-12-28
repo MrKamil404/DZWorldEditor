@@ -963,6 +963,84 @@ impl GeneratorKind {
             GeneratorKind::Landform(_) => "Realistic terrain",
         }
     }
+
+    /// The generator's random seed, when it has one.
+    pub fn seed_mut(&mut self) -> Option<SeedMut<'_>> {
+        match self {
+            GeneratorKind::Forest(g) => Some(SeedMut::U64(&mut g.project.seed)),
+            GeneratorKind::SurfacePaint { seed, .. } => Some(SeedMut::U32(seed)),
+            GeneratorKind::Settlement(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Scatter(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Area(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Line(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::River(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Remove(g) => Some(SeedMut::U32(&mut g.seed)),
+            GeneratorKind::Terrain(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Coast(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Cliffs(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Fields(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Roadside(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Wrecks(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Dressing(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Orchard(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::TreeAlley(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Wetland(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Roadblock(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::GridArea(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Trench(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Trail(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::BendLine(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Ivy(g) => Some(SeedMut::U32(&mut g.seed)),
+            GeneratorKind::Underground(g) => Some(SeedMut::U32(&mut g.seed)),
+            GeneratorKind::Cableway(g) => Some(SeedMut::U32(&mut g.seed)),
+            GeneratorKind::Biomes(g) => Some(SeedMut::U32(&mut g.seed)),
+            GeneratorKind::Landform(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Dam(g) => Some(SeedMut::U64(&mut g.shore.seed)),
+            GeneratorKind::Lakes(g) => Some(SeedMut::U64(&mut g.shore.seed)),
+            GeneratorKind::Town(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Places(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::PowerNet(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Stands(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::SummerCamp(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Military(g) => Some(SeedMut::U64(&mut g.seed)),
+            GeneratorKind::Fence(_)
+            | GeneratorKind::PowerLine(_)
+            | GeneratorKind::LineTerrain(_)
+            | GeneratorKind::Pond(_)
+            | GeneratorKind::Erosion(_)
+            | GeneratorKind::ThermalErosion { .. }
+            | GeneratorKind::Terraces { .. }
+            | GeneratorKind::Snow(_)
+            | GeneratorKind::Roads(_) => None,
+        }
+    }
+}
+
+/// Mutable handle to a generator's random seed, whether stored as `u32` or `u64`.
+pub enum SeedMut<'a> {
+    U32(&'a mut u32),
+    U64(&'a mut u64),
+}
+
+impl SeedMut<'_> {
+    /// Picks a new seed derived from the current one, guaranteed to differ from the previous value.
+    pub fn randomize(&mut self) {
+        let next = |v: u64| v.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 16;
+        match self {
+            SeedMut::U32(s) => {
+                let prev = **s;
+                let mut v = next(u64::from(prev)) as u32;
+                if v == prev { v = prev.wrapping_add(1); }
+                **s = v;
+            }
+            SeedMut::U64(s) => {
+                let prev = **s;
+                let mut v = next(prev);
+                if v == prev { v = prev.wrapping_add(1); }
+                **s = v;
+            }
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -3049,5 +3127,26 @@ mod from_selection_tests {
         // By file name, as forest presets name their plants.
         assert_eq!(p.weights, vec![("t_piceaabies_3f".to_string(), 75.0), ("t_betulapendula_2f".to_string(), 25.0)]);
         assert!(forest_preset_from_objects("Two".into(), &trees[..2]).is_none());
+    }
+
+    #[test]
+    fn seed_mut_and_randomize_work_for_u32_and_u64() {
+        let mut paint = GeneratorKind::SurfacePaint { rules: Vec::new(), seed: 3 };
+        let mut seed = paint.seed_mut().expect("SurfacePaint has a seed");
+        seed.randomize();
+        let GeneratorKind::SurfacePaint { seed: s32, .. } = paint else { unreachable!() };
+        assert_ne!(s32, 3);
+
+        let mut settlement = GeneratorKind::Settlement(Default::default());
+        let before = match &settlement { GeneratorKind::Settlement(g) => g.seed, _ => unreachable!() };
+        settlement.seed_mut().expect("Settlement has a seed").randomize();
+        let after = match &settlement { GeneratorKind::Settlement(g) => g.seed, _ => unreachable!() };
+        assert_ne!(after, before);
+
+        let mut remove = GeneratorKind::Remove(Default::default());
+        assert!(remove.seed_mut().is_some());
+
+        let mut erosion = GeneratorKind::Erosion(Default::default());
+        assert!(erosion.seed_mut().is_none());
     }
 }

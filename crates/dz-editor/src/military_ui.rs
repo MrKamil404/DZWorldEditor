@@ -147,12 +147,14 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut MilitaryGen, cx: &KindContext) {
     row(ui, &t("Layout"), |ui| {
         choice(ui, "mil_layout", &mut g.layout, &MilitaryLayout::ALL, MilitaryLayout::name);
     });
-    row(ui, &t("Seed"), |ui| {
-        ui.add(egui::DragValue::new(&mut g.seed));
-        if ui.small_button(crate::icons::DICE_FIVE).on_hover_text(t("Another seed")).clicked() {
-            g.seed = g.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 16;
-        }
-    });
+    if !cx.hide_seed {
+        row(ui, &t("Seed"), |ui| {
+            ui.add(egui::DragValue::new(&mut g.seed));
+            if ui.small_button(crate::icons::DICE_FIVE).on_hover_text(t("Another seed")).clicked() {
+                g.seed = g.seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 16;
+            }
+        });
+    }
     if p.by_point {
         number(ui, t("Radius"), &mut g.radius, 36.0..=260.0);
     }
