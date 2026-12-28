@@ -15,43 +15,7 @@ use rand::seq::SliceRandom;
 use rand::Rng;
 use std::collections::{HashMap, HashSet};
 
-const CELL: f32 = 32.0;
-
-/// Footprints that can be asked for by place.
-#[derive(Default)]
-pub(super) struct Solids {
-    pub items: Vec<Footprint>,
-    cells: HashMap<(i32, i32), Vec<u32>>,
-}
-
-impl Solids {
-    fn span(f: &Footprint, by: f32) -> [i32; 4] {
-        let r = f.reach() + by;
-        [((f.centre[0] - r) / CELL).floor() as i32, ((f.centre[1] - r) / CELL).floor() as i32, ((f.centre[0] + r) / CELL).floor() as i32, ((f.centre[1] + r) / CELL).floor() as i32]
-    }
-    pub fn push(&mut self, f: Footprint) {
-        let i = self.items.len() as u32;
-        let [x0, z0, x1, z1] = Self::span(&f, 0.0);
-        for x in x0..=x1 {
-            for z in z0..=z1 {
-                self.cells.entry((x, z)).or_default().push(i);
-            }
-        }
-        self.items.push(f);
-    }
-    pub fn near(&self, f: &Footprint, by: f32) -> impl Iterator<Item = &Footprint> + '_ {
-        let [x0, z0, x1, z1] = Self::span(f, by);
-        (x0..=x1).flat_map(move |x| (z0..=z1).map(move |z| (x, z))).filter_map(|c| self.cells.get(&c)).flatten().map(|i| &self.items[*i as usize])
-    }
-    /// Whether one of the first `count` footprints stands there.
-    pub fn hit_first(&self, f: &Footprint, count: usize) -> bool {
-        self.items[..count.min(self.items.len())].iter().any(|o| o.gap(f) < 0.0)
-    }
-    /// Whether anything stands closer than `room` metres.
-    pub fn hit(&self, f: &Footprint, room: f32) -> bool {
-        self.near(f, room.max(0.0)).any(|o| o.gap(f) < room)
-    }
-}
+pub(super) use crate::footprint::Solids;
 
 /// The land the place is built on, and what is on it already.
 pub(super) struct Site {
@@ -286,21 +250,6 @@ pub(super) struct Room {
     pub behind: f32,
 }
 
-/// The box of a model as far as it can be seen: the one in the file of a building reaches up to
-/// seven metres past its walls.
-pub(super) fn shown_box(db: &ModelDb, key: &str) -> ModelInfo {
-    let mut info = db.get(key);
-    let size = [0, 1, 2].map(|k| info.max[k] - info.min[k]);
-    if info.known && size[0].min(size[2]) > 3.0 && size[1] > 2.2 && !key.contains("sidewalk") && !crate::check::is_plant(key) {
-        if let Some((min, max)) = db.visual_box(key) {
-            for k in [0, 2] {
-                (info.min[k], info.max[k]) = (info.min[k].max(min[k]), info.max[k].min(max[k]));
-            }
-        }
-    }
-    info
-}
-
 /// Shares of the sides of a model that face the road: north, east, south, west.
 pub(super) fn fronts(db: &ModelDb, path: &str, key: &str, info: &ModelInfo) -> [f32; 4] {
     data::fronts(path).map(|f| f.map(|v| v as f32)).unwrap_or_else(|| guess_front(db, key, info))
@@ -353,7 +302,7 @@ impl<'a> Builder<'a> {
             return m.clone();
         }
         let key = ObjectStore::normalize_path(path);
-        let info = shown_box(self.db, &key);
+        let info = crate::model_info::shown_box(self.db, &key);
         let m = info.known.then(|| {
             let fronts = fronts(self.db, path, &key, &info);
             Model { index: self.w.objects.intern(&key), info, fronts }
@@ -600,6 +549,8 @@ impl<'a> Builder<'a> {
     /// Shops, a church and other buildings there are only a few of, each where it suits best.
     fn place_services(&mut self, rng: &mut StdRng) {
         // The biggest first, while there is the most room.
+        // A city has a hospital: without this its clinics could all come out as health centres.
+        let hospital = self.g.size == super::TownSize::City && self.g.services.count(TownRole::Clinic) > 0 && self.place_hospital(rng);
         const ORDER: [TownRole; 11] = [TownRole::School, TownRole::FireStation, TownRole::Church, TownRole::Office, TownRole::Police, TownRole::Clinic, TownRole::Shop, TownRole::Pub, TownRole::Kiosk, TownRole::Garage, TownRole::Other];
         for role in ORDER {
             for g in self.g.groups.iter().filter(|g| g.like == role) {
@@ -608,11 +559,33 @@ impl<'a> Builder<'a> {
                 }
             }
             // The one on the square is there already.
-            let there = u32::from(role == TownRole::Office && self.hall.is_some());
+            let there = u32::from(role == TownRole::Office && self.hall.is_some() || role == TownRole::Clinic && hospital);
             for _ in there..self.g.services.count(role) {
                 self.place_service(role, None, rng);
             }
         }
+    }
+
+    /// Stands one of the hospitals among the clinics of the list. False where there is none or
+    /// it fits nowhere.
+    fn place_hospital(&mut self, rng: &mut StdRng) -> bool {
+        let big: Vec<usize> = (0..self.g.buildings.len()).filter(|b| {
+            let b = &self.g.buildings[*b];
+            b.role == TownRole::Clinic && b.weight > 0.0 && b.group.is_none()
+        }).collect();
+        let big: Vec<usize> = big.into_iter().filter(|b| self.model(&self.g.buildings[*b].model.clone()).is_some_and(|m| m.area() > super::surroundings::HOSPITAL)).collect();
+        if big.is_empty() {
+            return false;
+        }
+        // Only they are there to be chosen for this one.
+        let all = self.lists.clone();
+        for (_, list) in self.lists.iter_mut().filter(|(k, _)| k.0 == TownRole::Clinic) {
+            list.retain(|(b, _)| big.contains(b));
+        }
+        let before = self.placed.len();
+        self.place_service(TownRole::Clinic, None, rng);
+        self.lists = all;
+        self.placed[before..].iter().any(|p| p.role == TownRole::Clinic)
     }
 
     fn place_service(&mut self, role: TownRole, group: Option<u32>, rng: &mut StdRng) {

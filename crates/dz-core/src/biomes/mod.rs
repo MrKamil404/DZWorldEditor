@@ -504,6 +504,13 @@ pub struct BeachSettings {
     pub custom: BeachPresets,
 }
 
+impl BeachSettings {
+    /// Metres over the sea from which on no ground is a beach.
+    pub fn top(&self) -> f32 {
+        if self.paint && self.height_m > 0.0 { self.height_m + self.ragged_m.max(0.0) } else { 0.0 }
+    }
+}
+
 impl Default for BeachSettings {
     fn default() -> Self {
         Self {

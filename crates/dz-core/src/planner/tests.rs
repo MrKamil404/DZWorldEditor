@@ -113,6 +113,18 @@ fn fields_lie_round_a_place_off_its_roads_water_and_slopes() {
         assert!(!inside(p[0], p[1]), "{p:?}");
     }
     assert!(made.iter().all(|s| s.holes.is_empty() && s.points.iter().all(|p| p[0] < 2450.0)));
+    // Next to the sea they end above the beach the biomes paint.
+    let mut coast = fields::Survey::of(&w, &crate::model_info::ModelDb::new(std::path::PathBuf::new()));
+    (coast.places, coast.sea) = (land.places.clone(), 0.0);
+    for (i, h) in coast.height.data.iter_mut().enumerate() {
+        *h = ((i % side) as f32 * 8.0 - 1900.0) * 0.03;
+    }
+    let top = crate::biomes::BeachSettings::default().top();
+    assert!(top >= 4.0 && coast.beach == top);
+    let dry = fields::outlines(&coast, &f, &Job::default()).unwrap();
+    assert!(!dry.is_empty());
+    let lowest = dry.iter().flat_map(|s| &s.points).map(|p| coast.height.sample(p[0], p[1])).fold(f32::MAX, f32::min);
+    assert!((top..top + 3.0).contains(&lowest), "{lowest}");
     // The same settings give the same fields, and less of them when less is sown.
     assert_eq!(made, fields::outlines(&land, &f, &Job::default()).unwrap());
     assert!(fields::outlines(&land, &fields::Farmland { amount: 0.0, ..f }, &Job::default()).unwrap().is_empty());

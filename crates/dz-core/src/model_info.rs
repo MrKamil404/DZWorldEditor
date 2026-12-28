@@ -130,6 +130,21 @@ fn parse_mlod(b: &[u8]) -> Option<ModelInfo> {
     Some(info)
 }
 
+/// The box of a model as far as it can be seen: the one in the file of a building reaches up to
+/// seven metres past its walls.
+pub fn shown_box(db: &ModelDb, key: &str) -> ModelInfo {
+    let mut info = db.get(key);
+    let size = [0, 1, 2].map(|k| info.max[k] - info.min[k]);
+    if info.known && size[0].min(size[2]) > 3.0 && size[1] > 2.2 && !key.contains("sidewalk") && !crate::check::is_plant(key) {
+        if let Some((min, max)) = db.visual_box(key) {
+            for k in [0, 2] {
+                (info.min[k], info.max[k]) = (info.min[k].max(min[k]), info.max[k].min(max[k]));
+            }
+        }
+    }
+    info
+}
+
 /// Value of a named property, in the bytes of an ODOL or MLOD file, where the name and value
 /// are plain text whatever else is compressed.
 fn named_property(file: &[u8], name: &[u8]) -> Option<Vec<u8>> {

@@ -4203,13 +4203,15 @@ fn buildings_raw_without(w: &World, skip: &std::collections::HashSet<u32>) -> Ra
 /// Resolves raw structure placements to `(x, z, yaw, half_x, half_z)` on a background thread.
 fn resolve_buildings(raw: &RawBuildings, db: &dz_core::model_info::ModelDb) -> Vec<[f32; 5]> {
     let (models, placed) = raw;
-    let mut footprints: Vec<Option<(f32, f32)>> = vec![None; models.len()];
+    let mut infos: Vec<Option<dz_core::model_info::ModelInfo>> = vec![None; models.len()];
     placed.iter().map(|&(x, z, yaw, scale, model)| {
-        let (hx, hz) = *footprints[model as usize].get_or_insert_with(|| {
+        let info = infos[model as usize].get_or_insert_with(|| {
             let info = db.get(&models[model as usize]);
-            if info.known { info.footprint() } else { (4.0, 4.0) }
+            if info.known { info } else { dz_core::model_info::ModelInfo { min: [-4.0, 0.0, -4.0], max: [4.0; 3], ..Default::default() } }
         });
-        [x, z, yaw, hx * scale, hz * scale]
+        // The middle of a long barn can be far from where its model begins.
+        let f = dz_core::footprint::Footprint::of(&Obj { x, z, yaw, scale, elevation: 0.0, pitch: 0.0, roll: 0.0, model: 0, flags: 0 }, info);
+        [f.centre[0], f.centre[1], yaw, f.half[0], f.half[1]]
     }).collect()
 }
 

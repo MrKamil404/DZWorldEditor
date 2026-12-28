@@ -62,6 +62,9 @@ pub struct Input {
     /// Mask modifiers of the world that lie over what the generator paints: those of towns and
     /// fields. The satellite is made of the ground as it is seen.
     pub over: Vec<u32>,
+    /// The sizes of models, so that trees keep off all of a rock and rocks off roads and houses
+    /// with all they cover; without them only their middles do.
+    pub models: Option<crate::model_info::ModelDb>,
     /// The work drive, where the models of the ponds are written; `None` only names them.
     pub work_drive: Option<PathBuf>,
     /// The surfaces chosen for models in the library (`Library::model_surfaces`): a tree of such
@@ -503,6 +506,31 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
                 *list = gen::keep_apart(input.existing.iter().copied(), std::mem::take(list), g.object_gap);
             }
         }
+        // Some of the rocks are walls of stone thirty metres long.
+        let mut bodies = crate::footprint::Taken::default();
+        if let Some(db) = &input.models {
+            let mut known: std::collections::HashMap<u32, crate::model_info::ModelInfo> = Default::default();
+            for list in [&mut rocks.0, &mut rocks.1] {
+                list.retain(|o| {
+                    let i = *known.entry(o.model).or_insert_with(|| db.get(w.objects.model_path(o)));
+                    if !i.known {
+                        return true;
+                    }
+                    // The corners of the box are empty.
+                    let f = crate::footprint::Footprint::of(o, &i).grown(-0.15 * i.footprint().0.min(i.footprint().1) * o.scale);
+                    // The ground kept clear beside a road is no road.
+                    let lies = f.grown(-g.road_gap.min(g.building_gap).max(0.0));
+                    let n = lies.half.map(|h| (h / 2.0).ceil().max(1.0));
+                    let across = |k: usize| (0..=n[k] as i32).map(move |i| i as f32 / n[k] * 2.0 - 1.0);
+                    if across(0).any(|a| across(1).any(|b| { let p = lies.at(a * lies.half[0], b * lies.half[1]); !open(p[0], p[1]) })) {
+                        return false;
+                    }
+                    let y = crate::objects::ObjectStore::origin_y(o, &w.height);
+                    bodies.push(f, [y + i.min[1] * o.scale, y + i.max[1] * o.scale]);
+                    true
+                });
+            }
+        }
         out.rocks = rocks.0.len() + rocks.1.len();
         if let Some(woods) = &woods {
             job.stage("Planting the forests");
@@ -511,6 +539,8 @@ pub fn run(w: &mut World, assets: &AssetIndex, g: &BiomeGen, input: &Input, job:
             let beach_noise = Perlin::new((g.seed as u64) ^ 0xbeac);
             plants.retain(|o| free(o) && !near_sea(w, o.x, o.z, sea_margin) && !on_beach(w, g, o.x, o.z, &beach_noise));
             let places = |l: &[Obj]| l.iter().map(|o| [o.x, o.z]).collect::<Vec<_>>();
+            // No tree grows out of a rock, but one may stand on ground higher than its top.
+            plants.retain(|o| { let y = w.height.sample(o.x, o.z); !bodies.hit(&crate::footprint::Footprint::new([o.x, o.z], 0.0, [0.3; 2]), [y - 0.5, y + 3.0], 0.2) });
             // Boulders take more room than stones.
             plants = gen::keep_apart(places(&rocks.0).into_iter(), plants, 4.0);
             plants = gen::keep_apart(places(&rocks.1).into_iter(), plants, 1.2);
@@ -1543,6 +1573,36 @@ mod tests {
         // The world given keeps its mask and layers, and the forest did not write its own there.
         assert!(w.mask.data.iter().all(|v| *v == 0));
         assert!(w.layers.len() > 8 && w.layers[0].name == "grass1");
+    }
+
+    /// Trees keep off the whole of a rock and rocks off roads, not only their middles.
+    #[test]
+    fn nothing_grows_out_of_a_rock_and_no_rock_lies_on_a_road() {
+        use crate::footprint::Footprint;
+        let g = two();
+        let road: Vec<[f32; 2]> = (0..12).map(|k| [k as f32 * 100.0, 700.0]).collect();
+        let info = crate::model_info::ModelInfo { min: [-14.0, -1.0, -5.0], max: [14.0, 9.0, 5.0], known: true, ..Default::default() };
+        let hits = |known: bool| {
+            let mut w = world(&g);
+            let db = crate::model_info::ModelDb::new("nowhere");
+            for b in &g.biomes {
+                let cliffs = b.biome.cliffs.iter().flat_map(|c| &c.objects.models);
+                for (m, _) in cliffs.chain(b.biome.stones.iter().flat_map(|s| &s.rule.models)) {
+                    db.know(&crate::objects::ObjectStore::normalize_path(m), info);
+                }
+            }
+            let input = Input { models: known.then(|| db.clone()), keep_out: KeepOut { roads: vec![road.clone()], ..Default::default() }, ..whole(&w) };
+            let out = run(&mut w, &assets(&g), &g, &input, &Job::default()).unwrap();
+            assert!(out.rocks > 5 && out.plants > 500, "{} rocks, {} plants", out.rocks, out.plants);
+            let (rocks, plants): (Vec<&Obj>, Vec<&Obj>) = out.objects.iter().partition(|o| db.get(w.objects.model_path(o)).known || !crate::check::is_plant(w.objects.model_path(o)));
+            let bodies: Vec<Footprint> = rocks.iter().map(|o| Footprint::of(o, &info).grown(-1.0)).collect();
+            let grown = plants.iter().filter(|p| bodies.iter().any(|b| b.contains([p.x, p.z]))).count();
+            (grown, bodies.iter().filter(|b| road.windows(2).any(|s| b.distance_to(s[0], s[1]) < 0.5)).count())
+        };
+        let (before, after) = (hits(false), hits(true));
+        assert!(before.0 > 0, "the test has no rocks among trees");
+        // A few stand on a slope that is higher than the top of the rock below them.
+        assert!(after.0 * 50 < before.0 && after.1 == 0, "{after:?}, {before:?} without the sizes");
     }
 
     #[test]

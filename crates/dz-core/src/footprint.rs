@@ -1,6 +1,8 @@
 //! The turned rectangle an object covers on the ground, seen from above.
-use crate::model_info::ModelInfo;
-use crate::objects::Obj;
+use crate::model_info::{ModelDb, ModelInfo};
+use crate::objects::{Obj, ObjectStore};
+use crate::world::World;
+use std::collections::HashMap;
 
 pub type Point = [f32; 2];
 
@@ -99,9 +101,138 @@ pub fn to_segment(p: Point, a: Point, b: Point) -> (f32, f32) {
     ((a[0] + dx * t - p[0]).hypot(a[1] + dz * t - p[1]), t)
 }
 
+/// Metres to a side of the squares [`Solids`] are kept by.
+const CELL: f32 = 32.0;
+
+/// Footprints that can be asked for by place.
+#[derive(Clone, Default)]
+pub struct Solids {
+    pub items: Vec<Footprint>,
+    cells: HashMap<(i32, i32), Vec<u32>>,
+}
+
+impl Solids {
+    fn span(f: &Footprint, by: f32) -> [i32; 4] {
+        let r = f.reach() + by;
+        [((f.centre[0] - r) / CELL).floor() as i32, ((f.centre[1] - r) / CELL).floor() as i32, ((f.centre[0] + r) / CELL).floor() as i32, ((f.centre[1] + r) / CELL).floor() as i32]
+    }
+    pub fn push(&mut self, f: Footprint) {
+        let i = self.items.len() as u32;
+        let [x0, z0, x1, z1] = Self::span(&f, 0.0);
+        for x in x0..=x1 {
+            for z in z0..=z1 {
+                self.cells.entry((x, z)).or_default().push(i);
+            }
+        }
+        self.items.push(f);
+    }
+    pub fn near(&self, f: &Footprint, by: f32) -> impl Iterator<Item = &Footprint> + '_ {
+        self.near_numbered(f, by).map(|x| x.1)
+    }
+    /// The same with their places among `items`.
+    pub fn near_numbered(&self, f: &Footprint, by: f32) -> impl Iterator<Item = (usize, &Footprint)> + '_ {
+        let [x0, z0, x1, z1] = Self::span(f, by);
+        (x0..=x1).flat_map(move |x| (z0..=z1).map(move |z| (x, z))).filter_map(|c| self.cells.get(&c)).flatten().map(|i| (*i as usize, &self.items[*i as usize]))
+    }
+    /// Whether one of the first `count` footprints stands there.
+    pub fn hit_first(&self, f: &Footprint, count: usize) -> bool {
+        self.items[..count.min(self.items.len())].iter().any(|o| o.gap(f) < 0.0)
+    }
+    /// Whether anything stands closer than `room` metres.
+    pub fn hit(&self, f: &Footprint, room: f32) -> bool {
+        self.near(f, room.max(0.0)).any(|o| o.gap(f) < room)
+    }
+}
+
+/// Whether a model takes up room on the ground: not the parts of roads and pavements, what lies
+/// flat, wires in the air and plants of the ground. Of a tree only the trunk counts, so trees
+/// are asked for apart ([`crate::check::is_plant`]).
+pub fn takes_room(path: &str, info: &ModelInfo) -> bool {
+    const FLAT: [&str; 11] = ["\\roads\\", "decal", "sidewalk", "pavement", "garbage_ground", "\\water\\", "wire", "_hv_line", "\\proxy", "clutter", "underground"];
+    let p = path.to_ascii_lowercase();
+    info.known && info.max[1] - info.min[1] >= 0.25 && !crate::check::is_plant(&p) && !FLAT.iter().any(|k| p.contains(k))
+}
+
+/// What stands on a map, with how high it reaches, for new objects to keep off.
+#[derive(Clone, Default)]
+pub struct Taken {
+    solids: Solids,
+    heights: Vec<[f32; 2]>,
+}
+
+impl Taken {
+    /// Everything on the map that takes up room, without the objects `but` names. Trunks of
+    /// trees are among it with `trees`.
+    pub fn of(w: &World, db: &ModelDb, trees: bool, but: impl Fn(u32) -> bool) -> Self {
+        let mut out = Self::default();
+        let mut known: HashMap<u32, Option<(ModelInfo, bool)>> = HashMap::new();
+        for (_, o) in w.objects.iter().filter(|(id, _)| !but(*id)) {
+            let what = known.entry(o.model).or_insert_with(|| {
+                let path = w.objects.model_path(o);
+                if crate::check::is_plant(path) {
+                    let name = path.rsplit('\\').next().unwrap_or("").to_ascii_lowercase();
+                    return (trees && name.starts_with("t_")).then(|| (db.get(path), true));
+                }
+                let info = crate::model_info::shown_box(db, path);
+                takes_room(path, &info).then_some((info, false))
+            });
+            let Some((info, tree)) = what else { continue };
+            if o.flags & crate::objects::FLAG_UNDERGROUND != 0 {
+                continue;
+            }
+            let f = if *tree { Footprint::new([o.x, o.z], 0.0, [TRUNK; 2]) } else { Footprint::of(o, info) };
+            out.push(f, reach_of(o, info, ObjectStore::origin_y(o, &w.height)));
+        }
+        out
+    }
+
+    pub fn push(&mut self, f: Footprint, heights: [f32; 2]) {
+        self.solids.push(f);
+        self.heights.push(heights);
+    }
+
+    /// Whether something stands closer than `room` metres at one of these heights.
+    pub fn hit(&self, f: &Footprint, heights: [f32; 2], room: f32) -> bool {
+        self.solids.near_numbered(f, room.max(0.0)).any(|(k, o)| {
+            let h = self.heights[k];
+            h[1] > heights[0] + 0.05 && h[0] < heights[1] - 0.05 && o.gap(f) < room
+        })
+    }
+
+    /// Whether an object would stand in something, or closer to it than `room`. When it would
+    /// not, it counts as standing there from now on.
+    pub fn stand(&mut self, o: &Obj, info: &ModelInfo, ground: f32, room: f32) -> bool {
+        let (f, h) = (Footprint::of(o, info), reach_of(o, info, ground + o.elevation));
+        let free = !self.hit(&f, h, room);
+        if free {
+            self.push(f, h);
+        }
+        free
+    }
+}
+
+/// Half the side of the square a trunk takes.
+const TRUNK: f32 = 0.3;
+
+/// From how low to how high an object reaches when its origin is at height `y`.
+fn reach_of(o: &Obj, info: &ModelInfo, y: f32) -> [f32; 2] {
+    [y + info.min[1] * o.scale, y + info.max[1] * o.scale]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_stands_is_in_the_way_at_its_own_height() {
+        let mut t = Taken::default();
+        let info = ModelInfo { min: [-2.0, 0.0, -1.0], max: [2.0, 3.0, 1.0], known: true, ..Default::default() };
+        let o = |x: f32, y: f32| Obj { x, z: 50.0, elevation: y, yaw: 90.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: 0, flags: 0 };
+        assert!(t.stand(&o(50.0, 0.0), &info, 10.0, 0.5));
+        assert!(!t.stand(&o(52.2, 0.0), &info, 10.0, 0.5));
+        assert!(t.stand(&o(52.2, 3.2), &info, 10.0, 0.5), "it stands over the first one");
+        assert!(t.stand(&o(52.6, 0.0), &info, 10.0, 0.5));
+    }
 
     #[test]
     fn rectangles_know_the_room_between_them() {

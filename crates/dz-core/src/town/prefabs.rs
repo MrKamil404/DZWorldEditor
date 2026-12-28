@@ -12,7 +12,8 @@
 //!
 //! A prefab without a fence is copied as it is, and the generator adds nothing to it: neither a
 //! fence nor things of its own.
-use super::plots::{shown_box, Builder, Placed, Plot, Room, Solids};
+use crate::model_info::shown_box;
+use super::plots::{Builder, Placed, Plot, Room, Solids};
 use super::streets::{along, length, nearest};
 use super::yards::{Front, Openings};
 use super::{TownFront, TownRole};

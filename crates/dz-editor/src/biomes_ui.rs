@@ -1296,6 +1296,7 @@ fn start(app: &mut App, id: u64, mut g: BiomeGen) {
         if let Some(raw) = raw_buildings {
             input.keep_out.buildings = resolve_buildings(&raw, &db);
         }
+        input.models = Some(db.clone());
         if let Some(m) = earlier {
             lite.mask_remove(m);
             lite.mask_mods = Default::default();

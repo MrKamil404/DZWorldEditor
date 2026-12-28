@@ -59,6 +59,8 @@ impl Farmland {
 pub struct Survey {
     pub height: Heightmap,
     pub sea: f32,
+    /// How high over the sea the beaches reach that the biomes paint.
+    pub beach: f32,
     pub places: Vec<Standing>,
     /// Roads, buildings and water.
     pub keep_out: KeepOut,
@@ -70,7 +72,10 @@ impl Survey {
     pub fn of(w: &World, db: &crate::model_info::ModelDb) -> Self {
         let water = crate::gen::InlandWater::of(w, db).polygons().into_iter().map(|a| a.iter().map(|p| [p[0] as f32, p[1] as f32]).collect()).collect();
         let roads = w.road_lines().into_iter().map(|r| r.line).collect();
-        Self { height: w.height.clone(), sea: w.meta.sea_level, places: crate::places::everywhere(w), keep_out: KeepOut { roads, areas: water, ..Default::default() } }
+        // Without biomes yet it is what they come with.
+        let biomes = w.generators.iter().filter_map(|g| if let crate::library::GeneratorKind::Biomes(b) = &g.kind { Some(b.beach.top()) } else { None });
+        let beach = biomes.reduce(f32::max).unwrap_or_else(|| crate::biomes::BeachSettings::default().top());
+        Self { height: w.height.clone(), sea: w.meta.sea_level, beach, places: crate::places::everywhere(w), keep_out: KeepOut { roads, areas: water, ..Default::default() } }
     }
 }
 
@@ -96,6 +101,8 @@ pub fn outlines(land: &Survey, f: &Farmland, job: &Job) -> Result<Vec<MapShape>>
         !blocked[at(z) * fine + at(x)]
     };
     let steep = f.max_slope.clamp(0.5, 60.0).to_radians().tan();
+    // A field ends a little over the beach, never on it.
+    let shore = land.sea + (land.beach + 0.5).max(1.0);
     let good = |x: f32, z: f32| {
         let h = |x: f32, z: f32| land.height.sample(x, z);
         // The lie of the land counts, not the furrows in it.
@@ -103,7 +110,7 @@ pub fn outlines(land: &Survey, f: &Farmland, job: &Job) -> Result<Vec<MapShape>>
         let slope = ((h(x + d, z) - h(x - d, z)) / (2.0 * d)).hypot((h(x, z + d) - h(x, z - d)) / (2.0 * d));
         let e = cell * 0.5;
         // The second one says whether nothing stands or flows there, however steep it is.
-        let open = h(x, z) > land.sea + 1.0 && [[0.0, 0.0], [-e, -e], [e, -e], [e, e], [-e, e]].iter().all(|o| free(x + o[0], z + o[1]));
+        let open = [[0.0, 0.0], [-e, -e], [e, -e], [e, e], [-e, e]].iter().all(|o| h(x + o[0] * 2.0, z + o[1] * 2.0) > shore && free(x + o[0], z + o[1]));
         (open && slope <= steep, open)
     };
     let mut taken = vec![true; side * side];
