@@ -12,7 +12,7 @@
 //! they dress are handed to them.
 use crate::check::{contains, is_house};
 use crate::gen::slope_angles;
-use crate::landscape::Follow;
+use crate::landscape::{Follow, RoadPlace};
 use crate::library::{GenTarget, ObjectSet};
 use crate::model_info::{ModelDb, ModelInfo};
 use crate::modules::{Picker, Spacing};
@@ -105,6 +105,9 @@ pub struct WreckGen {
     pub zone: bool,
     /// Which roads it follows when it works on the whole map.
     pub follow: Follow,
+    /// The part of them, by the places they run through.
+    #[serde(skip_serializing_if = "RoadPlace::is_all")]
+    pub place: RoadPlace,
     pub seed: u64,
 }
 
@@ -124,7 +127,7 @@ impl Default for WreckGen {
             decals: ObjectSet { models: decals, random_yaw: false, scale_min: 0.9, scale_max: 1.1, align: true, ..Default::default() },
             decals_per_km: 12.0, decal_reach: 2.5, decals_inside: true, decals_paved_only: true,
             debris: ObjectSet { random_yaw: true, scale_min: 0.9, scale_max: 1.1, align: true, ..Default::default() }, debris_per_km: 0.0, debris_from: 3.0, debris_to: 8.0, zone: false,
-            follow: Follow::Roads, seed: 1,
+            follow: Follow::Roads, place: RoadPlace::All, seed: 1,
         }
     }
 }
@@ -141,6 +144,11 @@ pub enum Damage {
 }
 
 impl WreckGen {
+    /// The damage of the roads in one kind of place, for the whole map.
+    pub fn damage_in(place: RoadPlace, level: Damage) -> WreckGen {
+        WreckGen { zone: false, place, seed: 1 + RoadPlace::ALL.iter().position(|p| *p == place).unwrap_or(0) as u64, ..WreckGen::damage(level) }
+    }
+
     /// The settings of a road damage zone.
     pub fn damage(level: Damage) -> WreckGen {
         let mixed = |folder: &str, items: &[(&str, f32)]| items.iter().map(|(n, k)| (format!("{folder}\\{n}.p3d"), *k)).collect::<Vec<_>>();
@@ -202,13 +210,19 @@ pub struct RoadWork {
 /// What the wrecks and decals generator `id` of `w` works on when applied to `target`: every
 /// road of the kind it follows on the map; one road; the drawn lines of shapes; or, when the
 /// shapes have polygons, the roads of the map (and those lines) inside them.
-pub fn road_work(w: &World, id: u64, target: &GenTarget, follow: Follow) -> RoadWork {
+pub fn road_work(w: &World, id: u64, target: &GenTarget, follow: Follow, place: RoadPlace) -> RoadWork {
     let roads = |list: Vec<crate::world::RoadLine>| -> (Vec<Vec<[f32; 2]>>, Vec<bool>) {
         list.into_iter().flat_map(|r| { let paved = is_paved(&r.family); r.on_ground.into_iter().filter(|l| l.len() > 1).map(move |l| (l, paved)) }).unzip()
     };
     let all = || roads(w.road_lines().into_iter().filter(|r| follow.takes(&r.family)).collect());
     match target {
-        GenTarget::Map => { let (lines, paved) = all(); RoadWork { lines, paved, ..Default::default() } }
+        GenTarget::Map if place.is_all() => { let (lines, paved) = all(); RoadWork { lines, paved, ..Default::default() } }
+        GenTarget::Map => {
+            let places = crate::places::everywhere(w);
+            let (lines, paved) = all();
+            let (lines, paved) = lines.into_iter().zip(paved).flat_map(|(l, p)| place.cut(&places, l).into_iter().map(move |l| (l, p))).unzip();
+            RoadWork { lines, paved, ..Default::default() }
+        }
         GenTarget::Route(road) => { let (lines, paved) = roads(w.road_line(*road).into_iter().collect()); RoadWork { lines, paved, ..Default::default() } }
         _ => {
             let drawn: Vec<Vec<[f32; 2]>> = target.shapes(w, ShapeKind::Polyline).into_iter().map(|s| s.points).filter(|l| l.len() > 1).collect();
@@ -353,6 +367,13 @@ pub fn wreck_objects(w: &mut World, db: &ModelDb, g: &WreckGen, work: &RoadWork,
         }
     }
     Ok(out)
+}
+
+/// Of `objects` those that do not stand in anything on the map `w`. What lies flat stays.
+pub fn off_standing(w: &World, db: &ModelDb, mut objects: Vec<Obj>) -> Vec<Obj> {
+    let taken = crate::footprint::Taken::of(w, db, true, |_| false);
+    objects.retain(|o| taken.free(w, db, o, 0.1));
+    objects
 }
 
 // ---------------------------------------------------------------- round buildings
@@ -699,7 +720,7 @@ mod tests {
         let zone = |index| GenTarget::Shape { layer: "zones".into(), index };
         let db = ModelDb::new("Z:/none");
         let g = WreckGen::damage(Damage::Heavy);
-        let work = road_work(&w, 1, &zone(0), g.follow);
+        let work = road_work(&w, 1, &zone(0), g.follow, g.place);
         assert_eq!(work.lines.len(), 2, "both roads are looked at");
         let outer = wreck_objects(&mut w, &db, &g, &work, &Job::default()).unwrap();
         assert!(outer.len() > 30, "{}", outer.len());
@@ -707,14 +728,14 @@ mod tests {
         // A zone inside it adds its damage where the first has nothing.
         let ids: Vec<u32> = outer.iter().map(|o| w.objects.insert(*o)).collect();
         w.generators = vec![GeneratorInstance { id: 1, name: "town".into(), kind: GeneratorKind::Wrecks(g.clone()), target: zone(0), objects: ids, modifier: None, removed: Vec::new(), mask_modifier: None, sat_modifier: None, holes: Vec::new(), courses: Vec::new(), river_modifier: None, ponds: Vec::new(), routes: Vec::new(), net_roads: Vec::new() }];
-        let work = road_work(&w, 2, &zone(1), g.follow);
+        let work = road_work(&w, 2, &zone(1), g.follow, g.place);
         assert_eq!(work.taken.len(), outer.len());
         let inner = wreck_objects(&mut w, &db, &WreckGen { seed: 9, ..g.clone() }, &work, &Job::default()).unwrap();
         assert!(!inner.is_empty() && inner.iter().all(|o| (80.0..=120.0).contains(&o.x) && (200.0..=300.0).contains(&o.z)));
         assert!(inner.iter().all(|o| outer.iter().all(|p| (p.x - o.x).hypot(p.z - o.z) >= 2.5)), "not on top of the outer zone's");
         // Its own earlier run is not in its way, and without a polygon nothing is a zone.
-        assert_eq!(road_work(&w, 1, &zone(0), g.follow).taken.len(), 0);
-        assert!(road_work(&w, 1, &GenTarget::Map, g.follow).zone.is_none());
+        assert_eq!(road_work(&w, 1, &zone(0), g.follow, g.place).taken.len(), 0);
+        assert!(road_work(&w, 1, &GenTarget::Map, g.follow, g.place).zone.is_none());
     }
 
     #[test]

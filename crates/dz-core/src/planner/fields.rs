@@ -70,7 +70,10 @@ impl Survey {
     /// The map as it is. The buildings are left to be put in, as they are measured by reading
     /// their models.
     pub fn of(w: &World, db: &crate::model_info::ModelDb) -> Self {
-        let water = crate::gen::InlandWater::of(w, db).polygons().into_iter().map(|a| a.iter().map(|p| [p[0] as f32, p[1] as f32]).collect()).collect();
+        let mut water: Vec<Vec<[f32; 2]>> = crate::gen::InlandWater::of(w, db).polygons().into_iter().map(|a| a.iter().map(|p| [p[0] as f32, p[1] as f32]).collect()).collect();
+        // The ground before the mouths of caves and adits is no land for fields either.
+        let mouths = w.meta.planner.as_ref().map(|p| &p.digs.layer).and_then(|n| w.shape_layers.iter().find(|l| !n.is_empty() && l.name == *n));
+        water.extend(mouths.into_iter().flat_map(|l| &l.shapes).filter(|s| s.kind == ShapeKind::Polygon).map(|s| s.points.clone()));
         let roads = w.road_lines().into_iter().map(|r| r.line).collect();
         // Without biomes yet it is what they come with.
         let biomes = w.generators.iter().filter_map(|g| if let crate::library::GeneratorKind::Biomes(b) = &g.kind { Some(b.beach.top()) } else { None });

@@ -7,7 +7,8 @@
 use super::town_ui::share;
 use super::*;
 use dz_core::biomes::BiomeGen;
-use dz_core::planner::{fields, plan_of, put_fields, Planner, State, Step};
+use dz_core::landscape::BendLineGen;
+use dz_core::planner::{digs, fields, plan_of, put_digs, put_fields, BakePart, Planner, State, Step};
 use std::collections::VecDeque;
 
 #[derive(Default)]
@@ -56,6 +57,15 @@ fn icon(s: Step) -> &'static str {
         Step::Buildings => HOUSE,
         Step::Fields => GRAINS,
         Step::Biomes => TREE_EVERGREEN,
+        Step::Power => LIGHTNING,
+        Step::Caves => SHOVEL,
+        Step::Signs => SIGNPOST,
+        Step::Barriers => BARRICADE,
+        Step::TownDamage | Step::VillageDamage | Step::RoadDamage => CAR,
+        Step::Stands => BINOCULARS,
+        Step::Snow => SNOWFLAKE,
+        Step::Ivy => LEAF,
+        Step::Bake => IMAGE,
     }
 }
 
@@ -68,6 +78,17 @@ fn about_step(s: Step) -> &'static str {
         Step::Buildings => "Builds every settlement along the roads that lead through it.",
         Step::Fields => "Lays fields round the settlements, off roads, water, buildings and steep ground.",
         Step::Biomes => "Plants forests, places rocks and paints the ground and the satellite image round all that was built.",
+        Step::Power => "Joins the towns with high voltage lines and transformer stations. Forests later leave a strip free under them.",
+        Step::Caves => "Finds hillsides for caves and mine adits and digs them out. Each becomes a generator with a line you can change.",
+        Step::Signs => "Puts signs with the names of the places at the roads into them.",
+        Step::Barriers => "Puts crash barriers on the outer side of sharp bends of paved roads between the settlements.",
+        Step::TownDamage => "Cracks, wrecks and rubble on the streets of small towns and cities.",
+        Step::VillageDamage => "Cracks, wrecks and rubble on the roads through villages and hamlets.",
+        Step::RoadDamage => "Cracks, wrecks and rubble on the roads between the settlements.",
+        Step::Stands => "Puts deer stands at the edges of the forests and feeders inside them.",
+        Step::Snow => "Lays snow on the roofs of the buildings.",
+        Step::Ivy => "Grows ivy on the walls of the buildings.",
+        Step::Bake => "Draws what stands on the map into the satellite image as seen from above. Each part is a layer of its own, so one can be made again, faded or hidden without the others.",
     }
 }
 
@@ -87,7 +108,7 @@ fn world(app: &App) -> Option<&World> {
 
 /// Whether the ground can be shaped, painted and laid with roads: a map of the game keeps its own.
 fn allowed(app: &App, s: Step) -> bool {
-    !(app.ground_locked() && matches!(s, Step::Terrain | Step::Water | Step::Fields))
+    !(app.ground_locked() && matches!(s, Step::Terrain | Step::Water | Step::Fields | Step::Caves | Step::Bake))
 }
 
 /// The steps with how they stand, worked out again when the project changed.
@@ -123,12 +144,19 @@ fn generator(app: &mut App, s: Step) -> Option<u64> {
         Step::Places => "Settlement network",
         Step::Roads => "Road network",
         Step::Fields => "Fields",
-        Step::Buildings => return None,
+        s if s.has_generator() => s.name(),
+        _ => return None,
     });
     let p = plan_of(world(app)?);
     if p.generator(s).is_none() {
         let before = world(app)?.generators.clone();
-        change(app, Some(t("Add generator")), |p, w| { p.ensure(w, s, &name); });
+        // Not everyone has the barriers of the newest map unpacked on the work drive.
+        let plain = s == Step::Barriers && app.assets.resolve(&BendLineGen::crash_barriers().model).is_none();
+        change(app, Some(t("Add generator")), |p, w| {
+            p.ensure(w, s, &name);
+            let id = p.generator(s);
+            if let Some(g) = w.generators.iter_mut().find(|g| plain && Some(g.id) == id) { g.kind = GeneratorKind::BendLine(BendLineGen::plain_barriers()); }
+        });
         let d = app.doc.as_mut()?;
         d.history.push(t("Add generator"), Change::Generators(before));
         d.history.group_last(2, t("Add generator"));
@@ -223,10 +251,14 @@ pub fn keep(app: &mut App) {
         }
         if busy { return; }
         if app.planner.ended == ended {
-            // Nothing was started: what is wrong has been said.
-            return stop(app);
+            // Nothing was started: what is wrong has been said. What later steps are built on
+            // has to be there; the others are passed over.
+            if matches!(s, Step::Terrain | Step::Water | Step::Places | Step::Roads | Step::Buildings | Step::Fields | Step::Biomes) { return stop(app); }
+            if let Some(d) = &mut app.doc { d.history.end_group(t(s.name())); }
+            if let Some(r) = &mut app.planner.run { r.now = None; }
+        } else {
+            finish(app, s);
         }
-        finish(app, s);
     }
     if busy { return; }
     let Some(next) = app.planner.run.as_mut().and_then(|r| r.left.pop_front()) else {
@@ -260,9 +292,21 @@ fn clear(app: &mut App, first: Step) {
     // Their water belongs to a step that is not made again.
     let but_water: Vec<u64> = forests.iter().filter_map(|s| p.generator(*s)).filter(|id| has_run(w, *id)).collect();
     if again.contains(&Step::Buildings) { ids.extend(p.towns(w)); }
+    if again.contains(&Step::Caves) { ids.extend(&p.digs.made); }
     ids.retain(|id| has_run(w, *id));
     ids.dedup();
     if let Some(plan) = crate::deleting::plan(app, crate::deleting::Target::Results(ids, but_water)) { crate::deleting::execute(app, &plan); }
+    if again.contains(&Step::Bake) { crate::satellite::drop_bakes(app); }
+    if again.contains(&Step::Signs) {
+        let settings = app.settings.town_signs.clone();
+        if let Some(d) = &mut app.doc {
+            let gone = dz_core::town_signs::place(&mut d.world, &settings, &Default::default(), None);
+            if !gone.is_empty() {
+                d.history.push(t("Remove place-name signs"), Change::Objects(gone));
+                d.dirty.objects = true;
+            }
+        }
+    }
     if again.contains(&Step::Fields) && !p.farmland.keep {
         let Some(d) = app.doc.as_mut() else { return };
         let before = d.world.shape_layers.clone();
@@ -294,8 +338,68 @@ fn make(app: &mut App, s: Step) {
             towns.into_iter().for_each(|id| app.queue_generator(id));
         }
         Step::Fields => make_fields(app),
+        Step::Caves => make_digs(app),
+        Step::Signs => app.make_town_signs(None),
+        Step::Bake => {
+            crate::satellite::ensure_image(app);
+            let parts = world(app).map(|w| plan_of(w).bakes.chosen()).unwrap_or_default();
+            if parts.is_empty() { app.warn(t("Nothing chosen to paint")); } else { crate::satellite::bake_parts(app, parts); }
+        }
+        _ if no_roads_for(app, s) => {
+            app.info(tf("{0}: there are no such roads on the map", &[&t(s.name())]));
+            app.planner.ended += 1;
+        }
         _ => if let Some(id) = generator(app, s) { super::run_generator(app, id); },
     }
+}
+
+/// Whether a step follows a kind of road that the map does not have, as a map without villages.
+fn no_roads_for(app: &App, s: Step) -> bool {
+    let Some(w) = world(app) else { return false };
+    let id = plan_of(w).generator(s);
+    match w.generators.iter().find(|g| Some(g.id) == id).map(|g| &g.kind) {
+        Some(GeneratorKind::Wrecks(g)) => dz_core::dressing::road_work(w, 0, &GenTarget::Map, g.follow, g.place).lines.is_empty(),
+        Some(GeneratorKind::BendLine(g)) => dz_core::landscape::bend_roads(w, g).is_empty(),
+        _ => false,
+    }
+}
+
+/// The land with its roads, water and buildings, but without what `later` steps made.
+fn survey(app: &App, w: &World, later: &std::collections::HashSet<u32>) -> (fields::Survey, RawBuildings) {
+    (fields::Survey::of(w, &app.db), buildings_raw_without(w, later))
+}
+
+/// Finds hillsides for the caves and adits and lets a generator dig each of them.
+fn make_digs(app: &mut App) {
+    if !app.settings.tools.work_drive.is_dir() { return app.warn(t("Set the work drive in the settings first")); }
+    let Some(w) = world(app) else { return };
+    let p = plan_of(w);
+    let there: Vec<u64> = p.digs.made.iter().copied().filter(|id| w.generators.iter().any(|g| g.id == *id)).collect();
+    if p.digs.keep && !there.is_empty() { return there.into_iter().for_each(|id| app.queue_generator(id)); }
+    if let Some(plan) = crate::deleting::plan(app, crate::deleting::Target::Results(there, Vec::new())) { crate::deleting::execute(app, &plan); }
+    let Some(w) = world(app) else { return };
+    let later: std::collections::HashSet<u32> = w.generators.iter().filter(|g| p.generator(Step::Biomes) == Some(g.id)).flat_map(|g| g.objects.iter().copied()).collect();
+    let ((mut land, raw), db, corridors) = (survey(app, w, &later), app.db.clone(), dz_core::power_net::corridors(w).cloned().collect::<Vec<_>>());
+    app.spawn(t(Step::Caves.name()), move |job| {
+        land.keep_out.buildings = resolve_buildings(&raw, &db);
+        (land.keep_out.road_margin, land.keep_out.building_margin) = (12.0, 15.0);
+        land.keep_out.areas.extend(corridors);
+        let found = digs::sites(&land, &p.digs, job)?;
+        Ok(Box::new(move |a: &mut App| {
+            let Some(d) = &a.doc else { return };
+            let (shapes, generators) = (d.world.shape_layers.clone(), d.world.generators.clone());
+            let mut made = Vec::new();
+            change(a, Some(t(Step::Caves.name())), |p, w| made = put_digs(w, p, &found, |mine, k| tf(if mine { "Mine adit {0}" } else { "Cave {0}" }, &[&k.to_string()])));
+            if let Some(d) = &mut a.doc {
+                d.history.push(t(Step::Caves.name()), Change::Group(vec![Change::Shapes(shapes), Change::Generators(generators)]));
+                d.history.group_last(2, t(Step::Caves.name()));
+            }
+            a.shape.selection.clear();
+            a.shape.vertices.clear();
+            if made.is_empty() { a.warn(t("No hillside here is fit for a cave or an adit")); }
+            made.into_iter().for_each(|id| a.queue_generator(id));
+        }) as Finish)
+    });
 }
 
 /// Finds land for the fields and lets their generator sow it.
@@ -310,7 +414,7 @@ fn make_fields(app: &mut App) {
     }
     // The bales of the fields and the rocks of the biomes make way: they come later.
     let later: std::collections::HashSet<u32> = w.generators.iter().filter(|g| g.id == id || p.generator(Step::Biomes) == Some(g.id)).flat_map(|g| g.objects.iter().copied()).collect();
-    let (land, raw, db) = (fields::Survey::of(w, &app.db), buildings_raw_without(w, &later), app.db.clone());
+    let ((land, raw), db) = (survey(app, w, &later), app.db.clone());
     app.spawn(t("Fields"), move |job| {
         let mut land = land;
         land.keep_out.buildings = resolve_buildings(&raw, &db);
@@ -339,6 +443,7 @@ enum Act {
     Choose(Step),
     Switch(Step),
     Make(Vec<Step>),
+    Bake(BakePart),
     Stop,
     Open(u64),
 }
@@ -379,6 +484,7 @@ fn content(app: &mut App, ui: &mut egui::Ui) {
         Some(Act::Choose(s)) => choose(app, s),
         Some(Act::Switch(s)) => change(app, Some(t("Planner")), |p, _| { let on = &mut p.step_mut(s).on; *on = !*on; }),
         Some(Act::Make(steps)) => start(app, steps),
+        Some(Act::Bake(p)) => { crate::satellite::ensure_image(app); crate::satellite::bake_parts(app, vec![p]); }
         Some(Act::Stop) => app.cancel_task(),
         Some(Act::Open(id)) => app.selected_generator = Some(id),
         None => {}
@@ -388,8 +494,13 @@ fn content(app: &mut App, ui: &mut egui::Ui) {
 /// The list of steps and the buttons for all of them.
 fn steps(app: &App, ui: &mut egui::Ui, states: &[State], act: &mut Option<Act>) {
     let running = app.planner.run.as_ref();
+    let mut part = None;
     for (k, s) in Step::ALL.into_iter().enumerate() {
         let state = states[k];
+        if part.replace(s.part()) != Some(s.part()) {
+            if k > 0 { ui.add_space(6.0); }
+            ui.label(egui::RichText::new(t(s.part().name())).small().strong().color(crate::theme::pal().text_dim));
+        }
         ui.horizontal(|ui| {
             let mut on = state != State::Off;
             let hint = if allowed(app, s) { t("Whether this step is made") } else { t("A map of the game keeps its ground, so this step is not made") };
@@ -411,7 +522,7 @@ fn steps(app: &App, ui: &mut egui::Ui, states: &[State], act: &mut Option<Act>) 
         if ui.add_sized([ui.available_width(), 28.0], egui::Button::new(crate::icons::with(crate::icons::X, &t("Cancel")))).on_hover_text(t("Stops this step and those after it. The steps already made stay.")).clicked() { *act = Some(Act::Stop); }
         return;
     }
-    let left = (0..states.len()).skip_while(|k| matches!(states[*k], State::Off | State::Done)).filter(|k| states[*k] != State::Off).map(|k| Step::ALL[k]).collect::<Vec<_>>();
+    let left = dz_core::planner::left(states);
     let all: Vec<Step> = (0..states.len()).filter(|k| states[*k] != State::Off).map(|k| Step::ALL[k]).collect();
     let free = app.task.is_none();
     let main = egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::PLAY, &t(if left.len() == all.len() { "Generate all" } else { "Generate the rest" }))).color(crate::theme::pal().on_accent)).fill(crate::theme::pal().accent).min_size(egui::vec2(ui.available_width(), 28.0));
@@ -439,6 +550,31 @@ fn settings(app: &mut App, ui: &mut egui::Ui, s: Step, plan: &Planner, act: &mut
                 if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::HOUSE, crate::theme::pal().kind_generator, format!("{}  ·  {}", g.name, t(town.size.name())), &built).clicked() { *act = Some(Act::Open(g.id)); }
             }
         }
+        Step::Caves => {
+            dig_settings(app, ui, plan);
+            let Some(w) = world(app) else { return };
+            for g in w.generators.iter().filter(|g| plan.digs.made.contains(&g.id)) {
+                if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::SHOVEL, crate::theme::pal().kind_generator, g.name.clone(), "").clicked() { *act = Some(Act::Open(g.id)); }
+            }
+        }
+        Step::Signs => crate::panels::town_sign_settings(app, ui),
+        Step::Bake => {
+            let mut b = plan.bakes.clone();
+            for part in BakePart::ALL {
+                ui.horizontal(|ui| {
+                    crate::theme::check(ui, b.on(part), t(part.name()));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let free = app.task.is_none() && !at_work(app) && allowed(app, s);
+                        if ui.add_enabled(free, egui::Button::new(crate::icons::with(crate::icons::PLAY, &t("Bake"))).small()).on_hover_text(t("Bakes this part alone, now. It replaces the layer it had.")).clicked() { *act = Some(Act::Bake(part)); }
+                        let there = plan.bakes.layer(part).is_some_and(|id| world(app).is_some_and(|w| w.sat.position(id).is_some()));
+                        if there { ui.label(egui::RichText::new(crate::icons::CHECK_CIRCLE).color(crate::theme::pal().accent)).on_hover_text(t("Baked. Its layer is in the list of the Satellite tool.")); }
+                    });
+                });
+            }
+            ui.add_space(4.0);
+            ui.weak(t("The biomes already paint the ground of forests, rivers and lakes, so trees and water are off to begin with."));
+            if b != plan.bakes { change(app, None, |p, _| p.bakes = b); }
+        }
         _ => {
             if s == Step::Fields { farmland(app, ui, plan); }
             let Some(id) = plan.generator(s) else { return };
@@ -462,6 +598,19 @@ fn farmland(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
     if f != plan.farmland { change(app, None, |p, _| p.farmland = f); }
 }
 
+/// How many caves and adits there are; how each looks is up to its generator.
+fn dig_settings(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
+    let mut d = plan.digs.clone();
+    row(ui, &t("Caves"), |ui| { ui.add(crate::theme::ValueField::new(&mut d.caves, 0..=30)); });
+    row(ui, &t("Mine adits"), |ui| { ui.add(crate::theme::ValueField::new(&mut d.mines, 0..=30)); });
+    number(ui, t("Shortest m"), &mut d.length[0], 25.0..=300.0);
+    number(ui, t("Longest m"), &mut d.length[1], 25.0..=300.0);
+    number(ui, t("Distance between them m"), &mut d.apart, 50.0..=5000.0);
+    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut d.seed)); });
+    crate::theme::check(ui, &mut d.keep, t("Keep those there are")).on_hover_text(t("Every cave and adit is a line of a shape layer. After you moved them by hand, switch this on, so that they are dug again where they are."));
+    if d != plan.digs { change(app, None, |p, _| p.digs = d); }
+}
+
 // ---------------------------------------------------------------- scripted runs
 
 /// The command `planner` of scripted runs: `open`, `close`, `step NAME`, `switch NAME`, `run` or
@@ -481,6 +630,17 @@ pub fn script(app: &mut App, arg: &str) {
             set_json(&mut f, rest, "FARMLAND");
             change(app, None, |p, _| p.farmland = f);
         }
+        // `digs {...}` and `bakes {...}` for the two steps without a generator of their own.
+        "digs" => {
+            let mut d = world(app).map(|w| plan_of(w).digs).unwrap_or_default();
+            set_json(&mut d, rest, "DIGS");
+            change(app, None, |p, _| p.digs = d);
+        }
+        "bakes" => {
+            let mut b = world(app).map(|w| plan_of(w).bakes).unwrap_or_default();
+            set_json(&mut b, rest, "BAKES");
+            change(app, None, |p, _| p.bakes = b);
+        }
         "set" => {
             let Some((s, text)) = rest.split_once(' ').and_then(|(n, text)| Some((step(n)?, text))) else { return };
             let Some(id) = generator(app, s) else { return };
@@ -491,6 +651,10 @@ pub fn script(app: &mut App, arg: &str) {
                 GeneratorKind::Roads(g) => set_json(&mut **g, text, "ROADS"),
                 GeneratorKind::Landform(g) => set_json(&mut **g, text, "LANDFORM"),
                 GeneratorKind::Fields(g) => set_json(g, text, "FIELDS"),
+                GeneratorKind::PowerNet(g) => set_json(&mut **g, text, "POWER"),
+                GeneratorKind::Stands(g) => set_json(g, text, "STANDS"),
+                GeneratorKind::BendLine(g) => set_json(g, text, "BENDS"),
+                GeneratorKind::Wrecks(g) => set_json(g, text, "WRECKS"),
                 _ => {}
             }
             if let Some(d) = &mut app.doc { d.history.revision += 1; }

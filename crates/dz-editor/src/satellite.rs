@@ -4,6 +4,7 @@ use crate::app::{App, Finish};
 use crate::i18n::{t, tf};
 use crate::theme::{row, section};
 use dz_core::edit::Change;
+use dz_core::planner::BakePart;
 use dz_core::satgen::SatGenStyle;
 use dz_core::satmod::{Adjust, BakeObject, BlendMode, CloneBrush, PaintOp, PixelRect, SatKind, SatModifier, SourceMap};
 use std::collections::HashMap;
@@ -465,23 +466,114 @@ pub fn bake(app: &mut App) {
     });
 }
 
-/// Paints realistic ocean, river, and pond water into the satellite as a modifier layer.
-pub fn bake_water_layer(app: &mut App) {
+/// The part of a baked map an object belongs to.
+fn bake_part_of(app: &App, path: &str) -> BakePart {
+    if path.contains("\\roads\\parts\\") {
+        BakePart::Roads
+    } else if crate::models::is_water_model(path) {
+        BakePart::Water
+    } else if crate::models::is_decal_model(path, &app.db.get(path)) {
+        BakePart::Damage
+    } else if crate::viewport::is_plant(path) {
+        BakePart::Trees
+    } else {
+        BakePart::Buildings
+    }
+}
+
+/// Bakes parts of the whole map, each into a layer of its own that the planner knows: made
+/// again, a part replaces its layer and leaves the others as they are. False when there is
+/// nothing to bake them into.
+pub fn bake_parts(app: &mut App, parts: Vec<BakePart>) -> bool {
     app.ensure_mod_layers();
-    let Some(d) = &app.doc else { return };
+    let Some(d) = &app.doc else { return false };
     let Some((width, height)) = d.world.satellite.as_ref().map(|s| (s.width, s.height)) else {
         app.warn(t("The project has no satellite image"));
-        return;
+        return false;
     };
-    if !app.sat.water_ocean && !app.sat.water_parts {
-        app.warn(t("Nothing chosen to paint"));
-        return;
-    }
     let w = &d.world;
+    let skip = w.meta.bake_skip.clone();
+    let mut kinds: HashMap<u32, Option<BakePart>> = HashMap::new();
+    let mut objects: HashMap<BakePart, Vec<BakeObject>> = HashMap::new();
+    for (_, o) in w.objects.iter() {
+        let underground = o.flags & dz_core::objects::FLAG_UNDERGROUND != 0;
+        if underground || !w.object_visible(o) || !w.object_in_satellite(o) {
+            continue;
+        }
+        let path = w.objects.model_path(o);
+        let part = *kinds.entry(o.model).or_insert_with(|| (!dz_core::satmod::bake_skipped(&skip, path)).then(|| bake_part_of(app, path)));
+        // The water has a painter of its own.
+        let Some(part) = part.filter(|p| *p != BakePart::Water && parts.contains(p)) else { continue };
+        objects.entry(part).or_default().push(BakeObject { object: *o, origin_y: dz_core::objects::ObjectStore::origin_y(o, &w.height), model: path.to_string() });
+    }
+    let roads = parts.contains(&BakePart::Roads).then(|| dz_core::satmod::Roads::of(w, app.db.root())).flatten();
+    let water = parts.contains(&BakePart::Water).then(|| water_input(app, w, true, true));
+    let ground = Arc::new(w.height.clone());
+    let (db, size) = (app.db.clone(), w.meta.size_m());
+    let opacity = ((1.0 - app.sat.bake_blend.clamp(0.0, 1.0)) * 255.0).round() as u8;
+    let water_opacity = ((1.0 - app.sat.water_blend) * 255.0).round() as u8;
+    app.spawn(t("Baking objects into the satellite"), move |job| {
+        let mut made = Vec::new();
+        for part in BakePart::ALL.into_iter().filter(|p| parts.contains(p)) {
+            job.check()?;
+            job.stage(part.name());
+            let tiles = match (&water, part) {
+                (Some((water, above, opts)), BakePart::Water) => dz_core::satmod::bake_water(water, above, &ground, &db, width, height, size, opts, job),
+                _ => {
+                    let opts = dz_core::satmod::BakeOptions { water: false, decals: part == BakePart::Damage, roads: roads.clone().filter(|_| part == BakePart::Roads), ground: Some(ground.clone()) };
+                    dz_core::satmod::bake_objects_with(objects.get(&part).map_or(&[], |l| l), &db, width, height, size, crate::viewport::is_plant, &opts, job)
+                }
+            };
+            made.push((part, tiles));
+        }
+        Ok(Box::new(move |app: &mut App| {
+            let Some(d) = app.doc.as_mut() else { return };
+            let before = d.world.sat.modifiers.clone();
+            let mut plan = dz_core::planner::plan_of(&d.world);
+            let mut touched = Vec::new();
+            for (part, tiles) in made {
+                let old = plan.bakes.layer(part).filter(|id| d.world.sat.position(*id).is_some());
+                if tiles.is_empty() {
+                    touched.extend(old.and_then(|id| d.world.sat_remove(id)));
+                    plan.bakes.set_layer(part, None);
+                    continue;
+                }
+                let id = old.unwrap_or_else(|| {
+                    let id = d.world.sat.add(SatKind::Bake, t(part.name()));
+                    if let Some(m) = d.world.sat.modifiers.last_mut() { m.opacity = if part == BakePart::Water { water_opacity } else { opacity }; }
+                    id
+                });
+                plan.bakes.set_layer(part, Some(id));
+                touched.extend(d.world.sat_replace_tiles(id, tiles));
+                // Whichever is made first, trees lie over roofs and roofs over roads.
+                let over = BakePart::ALL.into_iter().skip_while(|p| *p != part).skip(1).filter_map(|p| plan.bakes.layer(p)).filter_map(|id| d.world.sat.position(id)).min();
+                if let (Some(at), Some(me)) = (over, d.world.sat.position(id)) {
+                    if me > at { touched.extend(d.world.sat_move(id, at)); }
+                }
+            }
+            let plan_before = d.world.meta.planner.replace(plan);
+            d.history.push(t("Bake objects"), Change::Group(vec![Change::Satellite(before), Change::Planner(plan_before.map(Box::new))]));
+            for r in touched { app.satellite_changed(r); }
+            app.info(t("The map was baked into the satellite image"));
+        }) as Finish)
+    });
+    true
+}
+
+/// Takes the layers of the baked parts away, before the planner makes the map again.
+pub fn drop_bakes(app: &mut App) {
+    let Some(d) = &app.doc else { return };
+    let ids: Vec<u32> = dz_core::planner::plan_of(&d.world).bakes.made.iter().map(|m| m.1).collect();
+    for id in ids { remove_tiles(app, id, &t("Bake objects")); }
+}
+
+/// The water of the map for painting it from above: its models, what stands over them, and the
+/// settings of the Satellite tool.
+fn water_input(app: &App, w: &dz_core::world::World, ocean: bool, parts: bool) -> (Vec<BakeObject>, Vec<BakeObject>, dz_core::satmod::WaterBakeOptions) {
     let sea_level = w.meta.sea_level;
     let mut water_objects = Vec::new();
     let mut occluders = Vec::new();
-    let collect_water = app.sat.water_parts;
+    let collect_water = parts;
     let collect_occ = app.sat.water_keep_above;
     for (_, o) in w.objects.iter() {
         let underground = o.flags & dz_core::objects::FLAG_UNDERGROUND != 0;
@@ -500,31 +592,47 @@ pub fn bake_water_layer(app: &mut App) {
         } else if collect_occ && !crate::viewport::is_plant(path) && !crate::models::is_decal_model(path, &app.db.get(path)) {
             let oy = dz_core::objects::ObjectStore::origin_y(o, &w.height);
             let gy = w.height.sample(o.x, o.z);
-            let near_ocean = app.sat.water_ocean && (gy < sea_level + 15.0 || oy < sea_level + 15.0);
+            let near_ocean = ocean && (gy < sea_level + 15.0 || oy < sea_level + 15.0);
             if near_ocean || collect_water {
                 occluders.push(BakeObject { object: *o, origin_y: oy, model: path.to_string() });
             }
         }
     }
     // When only rivers/ponds are painted (no ocean), keep only occluders close to a water object.
-    if collect_occ && !app.sat.water_ocean && collect_water {
+    if collect_occ && !ocean && collect_water {
         let water_pts: Vec<(f32, f32)> = water_objects.iter().map(|b| (b.object.x, b.object.z)).collect();
         occluders.retain(|occ| {
             let (ox, oz) = (occ.object.x, occ.object.z);
             water_pts.iter().any(|&(wx, wz)| (ox - wx).hypot(oz - wz) < 80.0)
         });
     }
-    let size = w.meta.size_m();
-    let db = app.db.clone();
-    let ground = Arc::new(w.height.clone());
     let opts = dz_core::satmod::WaterBakeOptions {
-        ocean: app.sat.water_ocean,
-        rivers_and_ponds: app.sat.water_parts,
+        ocean,
+        rivers_and_ponds: parts,
         style: app.sat.water_style,
         shoreline_foam: app.sat.water_foam,
         above_ground: app.sat.water_above_ground,
         sea_level,
     };
+    (water_objects, occluders, opts)
+}
+
+/// Paints realistic ocean, river, and pond water into the satellite as a modifier layer.
+pub fn bake_water_layer(app: &mut App) {
+    app.ensure_mod_layers();
+    let Some(d) = &app.doc else { return };
+    let Some((width, height)) = d.world.satellite.as_ref().map(|s| (s.width, s.height)) else {
+        app.warn(t("The project has no satellite image"));
+        return;
+    };
+    if !app.sat.water_ocean && !app.sat.water_parts {
+        app.warn(t("Nothing chosen to paint"));
+        return;
+    }
+    let (water_objects, occluders, opts) = water_input(app, &d.world, app.sat.water_ocean, app.sat.water_parts);
+    let size = d.world.meta.size_m();
+    let db = app.db.clone();
+    let ground = Arc::new(d.world.height.clone());
     let opacity = ((1.0 - app.sat.water_blend) * 255.0).round() as u8;
     app.spawn(t("Painting water into the satellite"), move |job| {
         let tiles = dz_core::satmod::bake_water(&water_objects, &occluders, &ground, &db, width, height, size, &opts, job);

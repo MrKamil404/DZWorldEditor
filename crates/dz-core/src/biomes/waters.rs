@@ -14,7 +14,7 @@ use super::run::Input;
 use super::BiomeGen;
 use crate::gen::KeepOut;
 use crate::rivers::{Course, Footprint};
-use crate::shapes::point_in_polygon;
+use crate::shapes::{point_in_polygon, ring_area};
 use crate::world::World;
 use crate::Job;
 use anyhow::Result;
@@ -106,10 +106,6 @@ fn half_way(line: &[[f32; 2]]) -> [f32; 2] {
         left -= l;
     }
     line.last().copied().unwrap_or_default()
-}
-
-fn ring_area(r: &[[f32; 2]]) -> f32 {
-    (0..r.len()).map(|k| { let (a, b) = (r[k], r[(k + 1) % r.len()]); a[0] * b[1] - b[0] * a[1] }).sum::<f32>().abs() * 0.5
 }
 
 impl Lake {

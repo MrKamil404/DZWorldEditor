@@ -611,9 +611,9 @@ pub struct BiomeGen {
 }
 
 impl BiomeGen {
-    /// The polygons of the layers in `keep_off`.
+    /// The polygons of the layers in `keep_off`, and the strips under high voltage lines.
     pub fn keep_off_areas(&self, w: &World) -> Vec<Vec<[f32; 2]>> {
-        w.shape_layers.iter().filter(|l| self.keep_off.contains(&l.name)).flat_map(|l| &l.shapes).filter(|s| s.kind == crate::shapes::ShapeKind::Polygon).map(|s| s.points.clone()).collect()
+        crate::power_net::corridors(w).cloned().chain(w.shape_layers.iter().filter(|l| self.keep_off.contains(&l.name)).flat_map(|l| &l.shapes).filter(|s| s.kind == crate::shapes::ShapeKind::Polygon).map(|s| s.points.clone())).collect()
     }
 
     /// The same generator making its rivers, ponds and lakes and nothing else.

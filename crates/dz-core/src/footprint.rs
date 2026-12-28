@@ -150,7 +150,7 @@ impl Solids {
 pub fn takes_room(path: &str, info: &ModelInfo) -> bool {
     const FLAT: [&str; 11] = ["\\roads\\", "decal", "sidewalk", "pavement", "garbage_ground", "\\water\\", "wire", "_hv_line", "\\proxy", "clutter", "underground"];
     let p = path.to_ascii_lowercase();
-    info.known && info.max[1] - info.min[1] >= 0.25 && !crate::check::is_plant(&p) && !FLAT.iter().any(|k| p.contains(k))
+    info.known && info.max[1] - info.min[1] >= 0.25 && !crate::check::is_plant(&p) && (p.contains("barrier") || !FLAT.iter().any(|k| p.contains(k)))
 }
 
 /// What stands on a map, with how high it reaches, for new objects to keep off.
@@ -197,6 +197,14 @@ impl Taken {
             let h = self.heights[k];
             h[1] > heights[0] + 0.05 && h[0] < heights[1] - 0.05 && o.gap(f) < room
         })
+    }
+
+    /// Whether an object of `w` would stand clear of all this, without counting it from now on.
+    /// What takes up no room itself always does.
+    pub fn free(&self, w: &World, db: &ModelDb, o: &Obj, room: f32) -> bool {
+        let path = w.objects.model_path(o);
+        let info = crate::model_info::shown_box(db, path);
+        !takes_room(path, &info) || !self.hit(&Footprint::of(o, &info), reach_of(o, &info, w.height.sample(o.x, o.z) + o.elevation), room)
     }
 
     /// Whether an object would stand in something, or closer to it than `room`. When it would

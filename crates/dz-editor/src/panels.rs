@@ -2618,8 +2618,8 @@ fn keypoints_mode(app: &mut App, ui: &mut egui::Ui) {
     section(ui, &icons::with(icons::SIGNPOST, &t("Place-name signs")), true, |ui| town_signs_ui(app, ui));
 }
 
-/// The signs with the names of places at the roads into them.
-fn town_signs_ui(app: &mut App, ui: &mut egui::Ui) {
+/// How the place-name signs look and which places get them; the planner shows it too.
+pub(crate) fn town_sign_settings(app: &mut App, ui: &mut egui::Ui) {
     about(ui, &t("Puts signs with the names of cities and villages at the roads into them, as on Chernarus and Livonia, and signs with the name struck through for those who leave. The text of the key point is what they say."));
     let mut s = app.settings.town_signs.clone();
     s.style = crate::sign_ui::style_now(app);
@@ -2642,9 +2642,15 @@ fn town_signs_ui(app: &mut App, ui: &mut egui::Ui) {
     theme::check_row(ui, &mut s.leaving, t("Signs for those who leave"));
     theme::check_row(ui, &mut s.dirt_roads, t("On dirt roads too")).on_hover_text(t("Off, dirt and gravel roads get signs only where no paved road leads out of the place."));
     if s != app.settings.town_signs {
-        app.settings.town_signs = s.clone();
+        app.settings.town_signs = s;
         app.settings.save();
     }
+}
+
+/// The signs with the names of places at the roads into them.
+fn town_signs_ui(app: &mut App, ui: &mut egui::Ui) {
+    town_sign_settings(app, ui);
+    let s = app.settings.town_signs.clone();
     ui.add_space(4.0);
     let any = app.doc.as_ref().is_some_and(|d| d.world.keypoints.iter().any(|k| s.takes(k)));
     let w = ui.available_width();

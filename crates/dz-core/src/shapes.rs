@@ -564,6 +564,14 @@ pub struct RawLayer {
     pub shapes: Vec<RawShape>,
 }
 
+/// The area inside a ring, whichever way it runs.
+pub fn ring_area(ring: &[[f32; 2]]) -> f32 {
+    (0..ring.len()).map(|i| {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        a[0] * b[1] - b[0] * a[1]
+    }).sum::<f32>().abs() * 0.5
+}
+
 pub fn point_in_polygon(ring: &[[f32; 2]], x: f32, z: f32) -> bool {
     let mut inside = false;
     let mut j = ring.len().wrapping_sub(1);

@@ -803,6 +803,10 @@ pub enum GeneratorKind {
     Places(Box<crate::places::PlacesGen>),
     /// Joins the places of the map with roads: see [`crate::road_plan`].
     Roads(Box<crate::road_plan::RoadsGen>),
+    /// High voltage lines between the places of the map: see [`crate::power_net`].
+    PowerNet(Box<crate::power_net::PowerNetGen>),
+    /// Deer stands and feeders at the forests: see [`crate::stands`].
+    Stands(crate::stands::StandGen),
 }
 
 /// What a generator needs to be pointed at.
@@ -824,10 +828,10 @@ impl GeneratorKind {
         match self {
             GeneratorKind::Forest(_) | GeneratorKind::SurfacePaint { .. } | GeneratorKind::Scatter(_) | GeneratorKind::Area(_) | GeneratorKind::Pond(_) | GeneratorKind::Coast(_) | GeneratorKind::Cliffs(_) | GeneratorKind::Fields(_) | GeneratorKind::Orchard(_) | GeneratorKind::Wetland(_) | GeneratorKind::GridArea(_) | GeneratorKind::Biomes(_) | GeneratorKind::Lakes(_) => TargetKind::Area,
             GeneratorKind::Roadside(_) | GeneratorKind::Wrecks(_) | GeneratorKind::TreeAlley(_) | GeneratorKind::Roadblock(_) | GeneratorKind::BendLine(_) => TargetKind::Line,
-            GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) | GeneratorKind::Ivy(_) => TargetKind::Area,
+            GeneratorKind::Dressing(_) | GeneratorKind::Snow(_) | GeneratorKind::Ivy(_) | GeneratorKind::Stands(_) => TargetKind::Area,
             GeneratorKind::Settlement(_) => TargetKind::Point,
             GeneratorKind::Town(_) => TargetKind::Place,
-            GeneratorKind::Places(_) | GeneratorKind::Roads(_) => TargetKind::Map,
+            GeneratorKind::Places(_) | GeneratorKind::Roads(_) | GeneratorKind::PowerNet(_) => TargetKind::Map,
             // A river with water of its own also finds its streams in an area or on the map.
             GeneratorKind::River(g) if g.mesh => TargetKind::Any,
             GeneratorKind::Fence(_) | GeneratorKind::Dam(_) | GeneratorKind::PowerLine(_) | GeneratorKind::River(_) | GeneratorKind::Line(_) | GeneratorKind::LineTerrain(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::Underground(_) | GeneratorKind::Cableway(_) => TargetKind::Line,
@@ -876,6 +880,8 @@ impl GeneratorKind {
                 | GeneratorKind::Town(_)
                 | GeneratorKind::Places(_)
                 | GeneratorKind::Roads(_)
+                | GeneratorKind::PowerNet(_)
+                | GeneratorKind::Stands(_)
         )
     }
     /// Variants of 0.4.4 to 0.6.1 that projects keep in `extra_generators`.
@@ -900,6 +906,8 @@ impl GeneratorKind {
             GeneratorKind::Town(_) => "Village, town, city",
             GeneratorKind::Places(_) => "Settlement network",
             GeneratorKind::Roads(_) => "Road network",
+            GeneratorKind::PowerNet(_) => "High voltage network",
+            GeneratorKind::Stands(_) => "Deer stands",
             GeneratorKind::Fence(_) => "Fence",
             GeneratorKind::PowerLine(_) => "Power line",
             GeneratorKind::Scatter(_) => "Area: Random",
@@ -1969,6 +1977,8 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(60, "City", town(TownSize::City)),
         make(61, "Settlement network", GeneratorKind::Places(Box::default())),
         make(62, "Road network", GeneratorKind::Roads(Box::default())),
+        make(63, "High voltage network", GeneratorKind::PowerNet(Box::default())),
+        make(64, "Deer stands", GeneratorKind::Stands(Default::default())),
         make(3, "Group of buildings", GeneratorKind::Settlement(SettlementRule::default())),
         make(4, "Fence", GeneratorKind::Fence(FenceGen::default())),
         make(5, "Power line", GeneratorKind::PowerLine(PowerGen::default())),
@@ -2010,6 +2020,7 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(41, "Trenches", GeneratorKind::Trench(Default::default())),
         make(42, "Tourist trail", GeneratorKind::Trail(Default::default())),
         make(43, "Objects on bends", GeneratorKind::BendLine(Default::default())),
+        make(65, "Crash barriers on bends", GeneratorKind::BendLine(crate::landscape::BendLineGen::crash_barriers())),
         make(44, "Road damage zone: light", GeneratorKind::Wrecks(crate::dressing::WreckGen::damage(crate::dressing::Damage::Light))),
         make(45, "Road damage zone: medium", GeneratorKind::Wrecks(crate::dressing::WreckGen::damage(crate::dressing::Damage::Medium))),
         make(46, "Road damage zone: heavy", GeneratorKind::Wrecks(crate::dressing::WreckGen::damage(crate::dressing::Damage::Heavy))),
@@ -2892,7 +2903,7 @@ mod tests {
     #[test]
     fn built_ins_cover_every_kind() {
         let names: Vec<&str> = built_in_generators().iter().map(|g| g.kind.type_name()).collect();
-        assert_eq!(names.len(), 62);
+        assert_eq!(names.len(), 65);
         assert!(names.contains(&"Village, town, city") && names.contains(&"Group of buildings"));
         assert!(names.contains(&"Biomes") && names.contains(&"Realistic terrain") && names.contains(&"Dam") && names.contains(&"Lakes in hollows") && names.contains(&"Ivy on buildings"));
         assert!(names.contains(&"River") && names.contains(&"Area: Random") && names.contains(&"Terrain shape") && names.contains(&"Line: Nodes Objects") && names.contains(&"Orchard") && names.contains(&"Tree alley") && names.contains(&"Wetland and marsh") && names.contains(&"Roadblock and checkpoint") && names.contains(&"Grid area") && names.contains(&"Trenches") && names.contains(&"Tourist trail") && names.contains(&"Objects on bends") && names.contains(&"Snow on buildings") && names.contains(&"Underground passage") && names.contains(&"Cableway and ski lift"));
