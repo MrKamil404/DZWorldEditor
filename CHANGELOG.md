@@ -35,6 +35,7 @@
 
 ### Changed
 
+- **Generate and Seed stay pinned at the top of a generator's Details.** The **Generate** button and the **Seed** field with a dice button to pick another seed stay in a bar above the scrolling list of settings, so you do not have to scroll back to run the generator or try another seed. Every generator with a seed now has the dice button too.
 - **Wider ground under roads.** Roads level the ground 12 m wide at first instead of 9 m. You can still change it.
 - **Painted ground goes with its generator.** When you move everything a generator made, or copy the generator and move the copy, the surface it painted under its objects goes along. Before, it stayed where it was.
 - **Terrain resolution is always there.** The section at the bottom of the **Sculpt** tab that changes the grid of the terrain no longer needs **Show experimental features**.
