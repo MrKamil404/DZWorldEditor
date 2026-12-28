@@ -69,6 +69,7 @@ pub fn required_permission(name: &str) -> McpPermission {
         | "selection_set"
         | "library_list"
         | "library_builtin_inspect"
+        | "library_prefab_inspect"
         | "generators_list"
         | "roads_list"
         | "mission_info"

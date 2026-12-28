@@ -14,7 +14,7 @@ DZ World Editor includes a built-in **Model Context Protocol (MCP)** server so A
 
 The server listens only on `127.0.0.1` (default port `37920`) and requires a random per-session token written to `%LOCALAPPDATA%\DZWorldEditor\mcp-live.json`. The companion `dzwe-mcp.exe` binary bridges standard `stdio` MCP clients to the running editor automatically.
 
-## Available tools (58 tools across Phases 1–3)
+## Available tools (62 tools across Phases 1–3)
 
 ### Phase 1 — Project, Views, Terrain, Objects, Shapes, Key Points & Checks
 - **Project**: `project_info`, `project_save`
@@ -25,7 +25,7 @@ The server listens only on `127.0.0.1` (default port `37920`) and requires a ran
 - **Quality & history**: `map_check`, `map_repair`, `selection_get`, `selection_set`, `undo`, `redo`
 
 ### Phase 2 — User Library, Generators, Terrain Modifiers, Roads & Build
-- **User library & folders**: `library_list`, `library_builtin_inspect`, `library_folder_manage`, `library_forest_preset_upsert`, `library_object_preset_upsert`, `library_generator_create`, `library_generator_update`, `library_generator_delete`
+- **User library & folders**: `library_list`, `library_builtin_inspect`, `library_folder_manage`, `library_forest_preset_upsert`, `library_object_preset_upsert`, `library_prefab_inspect`, `library_prefab_upsert`, `library_prefab_delete`, `library_generator_create`, `library_generator_update`, `library_generator_delete`, `library_generator_add_prefab`
 - **Map generators**: `generators_list`, `generator_attach`, `generator_run`, `generator_delete`
 - **Terrain & surfaces**: `terrain_modifier_add`, `surface_auto_paint`
 - **Roads**: `roads_list`, `road_delete`

@@ -428,6 +428,44 @@ fn dispatch_tool(app: &mut App, name: &str, args: &Value) -> CallToolResult {
     }
 
     // Phase 2A: User Library tools (work even without an open project!).
+    if name == "library_prefab_upsert" {
+        let world_ref = app.doc.as_ref().map(|d| &d.world);
+        let (result, dirty) = dz_mcp::library_tools::handle_prefab_upsert(args, &mut app.library, world_ref);
+        if dirty {
+            app.lib_dirty = true;
+            let _ = app.library.save(&crate::library_ui::library_path());
+        }
+        return result;
+    }
+    if name == "library_generator_add_prefab" && args.get("map_generator_id").is_some() {
+        let Some(gid) = args.get("map_generator_id").and_then(|v| v.as_u64()) else {
+            return CallToolResult::error("Invalid 'map_generator_id'");
+        };
+        let Some(prefab) = dz_mcp::library_tools::find_prefab(&app.library, args).cloned() else {
+            return CallToolResult::error("Prefab not found in user library (provide 'prefab_id' or 'prefab_name')");
+        };
+        let Some(doc) = &mut app.doc else {
+            return CallToolResult::error("No project is currently open");
+        };
+        let Some(gi) = doc.world.generators.iter().position(|g| g.id == gid) else {
+            return CallToolResult::error(format!("Map generator {gid} not found"));
+        };
+        let before = doc.world.generators.clone();
+        let dz_core::library::GeneratorKind::Town(town) = &mut doc.world.generators[gi].kind else {
+            return CallToolResult::error("Target map generator is not a Village/Town/City (Town) generator");
+        };
+        return match dz_mcp::library_tools::apply_prefab_to_town(town, &prefab, args) {
+            Ok(summary) => {
+                doc.history.push(
+                    format!("MCP: Add prefab '{}' to Town generator", prefab.name),
+                    dz_core::edit::Change::Generators(before),
+                );
+                app.outliner_rev += 1;
+                CallToolResult::json(&summary)
+            }
+            Err(e) => CallToolResult::error(e),
+        };
+    }
     if let Some((result, dirty)) =
         dz_mcp::library_tools::run_library_tool(name, args, &mut app.library, &app.built_in)
     {
