@@ -178,6 +178,7 @@ fn city_houses_touch_or_leave_a_way_between_them() {
     for seed in 1..=4 {
         let mut g = settings(TownSize::City);
         g.seed = seed;
+        g.street_side.street_parking = 0.0;
         // Whole blocks, and blocks with rows on a part of them.
         g.zones.iter_mut().for_each(|z| (z.terraces, z.closed) = (1.0, (seed % 2) as f32));
         g.buildings.push(TownBuilding { model: ANGLE.into(), role: TownRole::TerraceCorner, ..Default::default() });
@@ -237,6 +238,7 @@ fn corner_houses_join_the_rows_of_both_streets() {
         let mut g = settings(TownSize::City);
         g.seed = seed;
         g.zones[0].terraces = 1.0;
+        g.street_side.street_parking = 0.0;
         // Streets that grew freely leave room for one of the rows on many corners.
         g.streets.regular = 1.0;
         g.buildings.push(TownBuilding { model: ANGLE.into(), role: TownRole::TerraceCorner, ..Default::default() });
@@ -420,6 +422,7 @@ fn pavements_turn_every_corner_and_run_on_opposite_side_streets() {
         let mut g = settings(size);
         g.seed = seed;
         g.street_side.pavements = [true; 3];
+        g.street_side.street_parking = 0.0;
         g.street_side.road_pavements = [TownPavement::Narrow, TownPavement::Narrow, TownPavement::None];
         g.street_side.pavement_from_middle = [from_middle[0], from_middle[1], 0.0];
         let kerb = |r: &TownRoad| {
@@ -537,8 +540,9 @@ fn the_surface_under_a_street_is_as_wide_as_the_street() {
     g.buildings.retain(|b| !matches!(b.role, TownRole::Farm | TownRole::Works | TownRole::Garage | TownRole::FireStation));
     (g.streets.square, g.plots.second_row) = (0.0, 0.0);
     g.street_side.pavements = [false; 3];
-    // So do the forecourts of shops.
+    // So do the forecourts of shops and concrete driveways inside yards.
     g.car_parks.details = 0.0;
+    g.yards.driveways = 0.0;
     (g.ground.yard, g.ground.roadside, g.ground.middle) = ("cp_grass".into(), "cp_dirt".into(), "cp_dirt".into());
     let widest = |g: &TownGen| {
         let (w, town) = make(&with_layers(), &db, g);
@@ -560,6 +564,7 @@ fn shops_have_car_parks_with_a_way_in() {
     let mut g = settings(TownSize::SmallTown);
     g.services = TownServices { shops: 5, ..Default::default() };
     g.street_side.pavements = [true; 3];
+    g.street_side.street_parking = 0.0;
     g.car_parks = TownCarParks { share: 1.0, bays: [4, 10], cars: 1.0, details: 1.0, surface: "cp_dirt".into(), ..Default::default() };
     // Only one of the many cars has a model here, so not every place has one.
     let mut parked = 0;
@@ -598,6 +603,7 @@ fn shops_have_car_parks_with_a_way_in() {
 fn big_shops_stand_behind_their_car_park_with_a_way_past_them() {
     let (_d, db) = drive();
     let mut g = settings(TownSize::City);
+    g.street_side.street_parking = 0.0;
     g.buildings.retain(|b| b.role != TownRole::Shop);
     g.buildings.push(TownBuilding { model: MARKET.into(), role: TownRole::Shop, front: TownFront::South, ..Default::default() });
     g.services = TownServices { shops: 2, ..Default::default() };
@@ -667,6 +673,7 @@ fn cars_park_at_the_kerb_and_leave_junctions_free() {
     let mut g = settings(TownSize::City);
     g.yards = TownYards { wrecks: 0.0, courts: 0.0, ..g.yards };
     g.services = Default::default();
+    g.street_side.street_parking = 0.0;
     g.street_side.parked = 8.0;
     let mut count = 0;
     for seed in 1..=3 {
@@ -693,6 +700,7 @@ fn long_yards_behind_terraced_houses_end_in_small_gardens() {
     let (_d, db) = drive();
     let mut g = settings(TownSize::City);
     (g.zones[0].terraces, g.zones[1].terraces, g.estates.count) = (0.9, 0.7, 0);
+    g.street_side.street_parking = 0.0;
     g.yards = TownYards { gardens: 0.0, back_gardens: 1.0, ..g.yards };
     let (w, town) = make(&with_layers(), &db, &g);
     let glass = named(&w, &town, &db, data::path("misc_greenhouse"));
@@ -1786,4 +1794,88 @@ fn bridges_of_the_game_are_part_of_their_street() {
         }
     }
     assert!(found > 1, "{found} bridges in 6 towns");
+}
+
+#[test]
+fn building_pads_use_minimal_defaults_and_clamp_against_neighbours() {
+    let (_d, db) = drive();
+    let base = land(8.0);
+    let g = settings(TownSize::SmallTown);
+    let (copy, town) = make(&base, &db, &g);
+    assert!(!town.pads.is_empty(), "sloped town should level buildings");
+    let models: Vec<String> = copy.objects.models.iter().map(|m| m.path.clone()).collect();
+    let map = with_town(&base, &db, g, town, &models);
+    let pads: Vec<_> = map.modifiers.iter().filter(|m| m.name.starts_with("Pad:")).collect();
+    assert!(!pads.is_empty());
+    for m in &pads {
+        assert!(m.falloff <= DEFAULT_PAD_FALLOFF + 1e-4, "{} has oversized falloff {}", m.name, m.falloff);
+        assert!(m.falloff >= 0.3 - 1e-4, "{} has too small falloff {}", m.name, m.falloff);
+    }
+}
+
+#[test]
+fn old_town_ground_json_gets_minimal_pad_defaults() {
+    let old = r#"{"max_slope":14.0,"flatten":true,"clear":true,"paint":true,"yard":"","roadside":"","middle":"","past_road":0.0,"skip":[]}"#;
+    let ground: TownGround = serde_json::from_str(old).unwrap();
+    assert!((ground.pad_margin - DEFAULT_PAD_MARGIN).abs() < 1e-5);
+    assert!((ground.pad_falloff - DEFAULT_PAD_FALLOFF).abs() < 1e-5);
+}
+
+#[test]
+fn old_town_plots_and_yards_json_keep_defaults_and_ivy_off() {
+    let plots: TownPlots = serde_json::from_str(r#"{"fenced":0.8,"front_fence":0.75}"#).unwrap();
+    assert!(plots.dual_fence);
+    assert!(plots.fence_damage > 0.05 && plots.open_gates > 0.2);
+    let yards: TownYards = serde_json::from_str(r#"{"sheds":0.75}"#).unwrap();
+    assert_eq!(yards.ivy, 0.0, "building ivy must default to 0 so it does not double up with the planner IvyGen");
+    assert!(yards.weeds > 0.3 && yards.driveways > 0.4);
+    let svc: TownServices = serde_json::from_str(r#"{"shops":2}"#).unwrap();
+    assert_eq!(svc.cemeteries, 0);
+    assert!(svc.church_cemetery > 0.5);
+    let side: TownStreetSide = serde_json::from_str(r#"{"benches":0.5}"#).unwrap();
+    assert_eq!(side.street_parking, 0.0);
+    assert!(!side.street_parking_lines);
+    assert_eq!(side.street_parking_railings, 0.0);
+    assert!(side.crossings > 0.5);
+}
+
+#[test]
+fn standalone_cemetery_and_crossings_and_street_parking_build_cleanly() {
+    let (d, _) = drive();
+    // Add cemetery, crosswalk and crossing sign models to the temporary work drive.
+    for (path, [x0, x1], [z0, z1], h) in [
+        (data::path("cemetery_grave1"), [-0.5, 0.5], [-1.0, 1.0], 0.4f32),
+        (data::path("cemetery_tombstone1"), [-0.4, 0.4], [-0.2, 0.2], 1.2),
+        (data::path("cemetery_smallcross"), [-0.2, 0.2], [-0.2, 0.2], 1.1),
+        (data::path("wall_cgry_5"), [-2.5, 2.5], [-0.2, 0.2], 1.8),
+        (data::path("wall_gate_cgry"), [-1.6, 1.6], [-0.2, 0.2], 1.8),
+        (data::path("decal_crosswalk"), [-1.7, 1.7], [-3.2, 3.2], 0.05),
+        (data::path("sign_pedcrossing"), [-0.3, 0.3], [-0.1, 0.1], 2.4),
+        (data::path("sign_parking"), [-0.3, 0.3], [-0.1, 0.1], 2.4),
+        (data::path("wall_railing_2"), [-1.0, 1.0], [-0.1, 0.1], 1.1),
+        (data::path("sidewalk3_wideb_4m"), [-2.0, 2.0], [-1.5, 1.5], 0.2),
+    ] {
+        let file = d.path().join(path.replace('\\', "/"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let corners: Vec<[f32; 3]> = (0..8).map(|k| [if k & 1 == 0 { x0 } else { x1 }, if k & 2 == 0 { 0.0 } else { h }, if k & 4 == 0 { z0 } else { z1 }]).collect();
+        std::fs::write(file, crate::model_info::tests::mlod(&[&corners], Some("0"))).unwrap();
+    }
+    let db = ModelDb::new(d.path());
+    let mut g = settings(TownSize::City);
+    g.services.cemeteries = 1;
+    g.street_side.street_parking = 1.0;
+    g.street_side.street_parking_lines = true;
+    g.street_side.street_parking_railings = 1.0;
+    g.street_side.crossings = 1.0;
+    g.street_side.pavement = PAVEMENT.into();
+    g.street_side.pavement_narrow = PAVEMENT.into();
+    let (w, town) = make(&land(2.0), &db, &g);
+    let graves = town.objects.iter().filter(|o| w.objects.model_path(o).contains("cemetery_")).count();
+    let crosswalks = town.objects.iter().filter(|o| w.objects.model_path(o).contains("decal_crosswalk")).count();
+    let bay_lines = town.objects.iter().filter(|o| w.objects.model_path(o).contains("misc_football_line")).count();
+    let railings = town.objects.iter().filter(|o| w.objects.model_path(o).contains("wall_railing_2")).count();
+    assert!(graves >= 8, "expected standalone cemetery graves, got {graves}");
+    assert!(crosswalks >= 1, "expected pedestrian crossings on sidewalk streets, got {crosswalks}");
+    assert!(bay_lines >= 4, "expected roadside parking bay lines, got {bay_lines}");
+    assert!(railings >= 2, "expected pedestrian railings along roadside parking, got {railings}");
 }

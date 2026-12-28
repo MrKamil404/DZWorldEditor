@@ -197,6 +197,8 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             if let Some(n) = g.services.count_mut(role) { count_row(ui, t(role.name()), n, 0..=20); }
         }
         ui.scope(|ui| count_row(ui, t("Parks"), &mut g.services.parks, 0..=20)).response.on_hover_text(t("Lawns by a street with paths, benches, old trees and a monument."));
+        ui.scope(|ui| count_row(ui, t("Cemeteries"), &mut g.services.cemeteries, 0..=10)).response.on_hover_text(t("Walled graveyards with rows of graves, crosses, tombstones, a chapel and old trees."));
+        ui.scope(|ui| share(ui, t("Churchyard cemeteries"), &mut g.services.church_cemetery)).response.on_hover_text(t("Share of churches that have a small graveyard on the plot beside them."));
         for k in &mut g.groups { ui.push_id(k.id, |ui| count_row(ui, k.name.clone(), &mut k.count, 0..=20)); }
     });
     group(ui, "town_estates", format!("{} ({})", t("Housing estates"), g.estates.count), false, |ui| {
@@ -270,6 +272,9 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         number(ui, t("Verge by the road m"), &mut g.plots.verge, 0.0..=10.0);
         share(ui, t("Fenced plots"), &mut g.plots.fenced);
         share(ui, t("Fence by the road"), &mut g.plots.front_fence);
+        crate::theme::check(ui, &mut g.plots.dual_fence, t("Different fence at the front")).on_hover_text(t("Uses a neater fence along the street and a simpler wire or wooden fence on the sides and back."));
+        ui.scope(|ui| share(ui, t("Damaged fence panels"), &mut g.plots.fence_damage)).response.on_hover_text(t("Share of fence sections that use broken or sagging panels where the game has them."));
+        ui.scope(|ui| share(ui, t("Open gates"), &mut g.plots.open_gates)).response.on_hover_text(t("Share of yard gates left standing ajar."));
         fences(ui, &mut g.plots.fences, cx);
         ui.separator();
         ui.label(t("Fences of shops, clinics and stations")).on_hover_text(t("With none in the list they get the fences above."));
@@ -282,9 +287,11 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             (t("Sheds and garages"), &mut y.sheds), (t("Outdoor toilet"), &mut y.toilets), (t("Coops and kennels"), &mut y.animals), (t("Greenhouse"), &mut y.gardens),
             (t("Fruit trees"), &mut y.trees), (t("Bushes"), &mut y.bushes), (t("Firewood"), &mut y.wood), (t("Benches and tables"), &mut y.seats),
             (t("Gas tank"), &mut y.tanks), (t("Rubbish bin"), &mut y.bins), (t("Rubbish and pallets"), &mut y.rubbish), (t("Wrecked car"), &mut y.wrecks),
+            (t("Weeds along fences"), &mut y.weeds), (t("Footpaths and driveways"), &mut y.driveways),
         ] {
             share(ui, label, v);
         }
+        ui.scope(|ui| share(ui, t("Ivy on buildings"), &mut y.ivy)).response.on_hover_text(t("Share of buildings with vanilla ivy. Off by default so it does not double up with the Ivy on buildings generator."));
         if g.zones.iter().any(|z| z.terraces > 0.0) {
             ui.scope(|ui| share(ui, t("Shared courtyards"), &mut y.courts)).response.on_hover_text(t("Yards behind terraced houses that all neighbours use: bins, a row of sheds, parked cars, garages and a sandbox. The others look like the yard of one house."));
             ui.scope(|ui| share(ui, t("Small gardens at the back"), &mut y.back_gardens)).response.on_hover_text(t("Share of the rows of terraced houses with small fenced gardens at the far end of their yards: greenhouses, firewood, sheds and hutches. They need deep plots."));
@@ -321,12 +328,29 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
         count_row(ui, t("Water pumps"), &mut s.pumps, 0..=20);
         share(ui, t("Benches and bins"), &mut s.benches);
         ui.scope(|ui| number(ui, t("Cars at the kerb per 100 m"), &mut s.parked, 0.0..=10.0)).response.on_hover_text(t("Wrecks parked along the paved streets in the middle. Round it there are half as many."));
+        ui.scope(|ui| share(ui, t("Roadside parking strips"), &mut s.street_parking)).response.on_hover_text(t("Share of paved central streets with a continuous parking strip between the road and the stepped pavement."));
+        if s.street_parking > 0.0 {
+            ui.indent("town_street_parking_angles", |ui| {
+                share(ui, t("Parallel 0°"), &mut s.street_parking_angles[0]);
+                share(ui, t("Angled 45°"), &mut s.street_parking_angles[1]);
+                share(ui, t("Perpendicular 90°"), &mut s.street_parking_angles[2]);
+                crate::theme::check(ui, &mut s.street_parking_lines, t("Parking bay lines")).on_hover_text(t("Paints white stall lines inside roadside parking strips."));
+                ui.scope(|ui| share(ui, t("Railings along parking"), &mut s.street_parking_railings)).response.on_hover_text(t("Share of roadside parking strips separated from the pavement by pedestrian railings instead of kerbs."));
+            });
+        }
+        ui.scope(|ui| share(ui, t("Pedestrian crossings"), &mut s.crossings)).response.on_hover_text(t("Share of junctions, bus stops and public buildings on paved streets that get a zebra crossing and signs."));
         crate::theme::check(ui, &mut s.signs, t("Road signs at junctions"));
     });
     group(ui, "town_ground", t("Ground"), false, |ui| {
         let s = &mut g.ground;
         number(ui, t("Max slope"), &mut s.max_slope, 2.0..=45.0);
         crate::theme::check(ui, &mut s.flatten, t("Level the ground under buildings"));
+        if s.flatten {
+            ui.indent("town_ground_pad", |ui| {
+                ui.scope(|ui| number(ui, t("Building pad margin m"), &mut s.pad_margin, 0.0..=2.0)).response.on_hover_text(t("Flat rim around each building's footprint. Kept tight and clamped automatically against nearby roads and buildings."));
+                ui.scope(|ui| number(ui, t("Building pad falloff m"), &mut s.pad_falloff, 0.3..=6.0)).response.on_hover_text(t("Slope blend outside the flat rim. Clamped automatically so neighbouring pads and roads do not cut into each other."));
+            });
+        }
         crate::theme::check(ui, &mut s.clear, t("Clear trees and bushes")).on_hover_text(t("Takes away the plants in the way of streets, buildings and yards. They come back when the place is deleted."));
         skipped(ui, &mut s.skip, cx);
         crate::theme::check(ui, &mut s.paint, t("Paint surfaces"));

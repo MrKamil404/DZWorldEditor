@@ -16,6 +16,15 @@ const CORNER: f32 = 2.45;
 /// How far the kerb stands inside the edge of the road, whose texture fades out there.
 pub(super) const OVER: f32 = 0.15;
 
+/// Continuous parking strip running along a street between the road edge and the stepped sidewalk.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct StreetParking {
+    /// Stall angle relative to the road: 0° (parallel), 45° (angled), or 90° (perpendicular).
+    pub angle_deg: f32,
+    /// Depth of the parking strip from the road edge to the sidewalk kerb, in metres.
+    pub depth: f32,
+}
+
 /// The pavement on both sides of a street.
 #[derive(Clone)]
 pub(super) struct Walk {
@@ -28,6 +37,8 @@ pub(super) struct Walk {
     pub gap: f32,
     /// From the middle of the road to its kerb.
     pub line: f32,
+    /// Optional continuous roadside parking strip between the carriageway and this pavement.
+    pub parking: Option<StreetParking>,
     row: Row,
 }
 
@@ -103,6 +114,7 @@ impl Builder<'_> {
         }
         // Only places with city houses have broad pavements.
         let city = self.g.zones[0].terraces > 0.0 || self.g.zones[0].flats > 0.0;
+        let mut guaranteed_parking = false;
         for i in 0..self.net.streets.len() {
             let road = self.road_kind(i);
             let kind = want.road_pavements[road];
@@ -129,9 +141,47 @@ impl Builder<'_> {
             let Some(row) = names.into_iter().filter(|n| !n.trim().is_empty()).find_map(|n| self.pavement_row(n)) else { continue };
             let half = self.net.streets[i].half;
             let [least, most] = super::KERB_FROM_MIDDLE;
-            let line = match want.pavement_from_middle[road] { d if d > 0.0 => d.clamp(least, most), _ => half - OVER };
+            // Continuous roadside parking strip in town centres (0° / 45° / 90°), stepping the
+            // whole sidewalk cleanly behind the strip so corners and junctions stay seamless.
+            // Keep main through-roads (`road == 0`) clear unless parking share is very high (>75%)
+            // so petrol stations and big-shop car parks stay directly on the main kerb.
+            let parking_street = road == 1 || (road == 0 && want.street_parking > 0.75);
+            let parking = if parking_street
+                && want.pavement_from_middle[road] <= 0.0
+                && want.street_parking > 0.01
+                && last.0 - first.0 >= 28.0
+                && on.iter().filter(|o| o.1 == 0).count() * 2 >= on.len()
+            {
+                let h = self.g.seed.wrapping_mul(0x9e3779b97f4a7c15) ^ ((i as u64).wrapping_mul(0xbf58476d1ce4e5b9));
+                let roll = ((h >> 16) as u32 % 10000) as f32 / 10000.0;
+                let force_one = !guaranteed_parking && want.street_parking >= 0.3;
+                if force_one || roll < want.street_parking.clamp(0.0, 1.0) {
+                    guaranteed_parking = true;
+                    let w0 = want.street_parking_angles[0].max(0.0);
+                    let w1 = want.street_parking_angles[1].max(0.0);
+                    let w2 = want.street_parking_angles[2].max(0.0);
+                    let sum = w0 + w1 + w2;
+                    let pick = if sum > 1e-4 { (((h >> 32) as u32 % 10000) as f32 / 10000.0) * sum } else { 0.0 };
+                    let (angle_deg, depth) = if pick < w0 {
+                        (0.0, 2.6)
+                    } else if pick < w0 + w1 {
+                        (45.0, 4.0)
+                    } else {
+                        (90.0, 4.8)
+                    };
+                    Some(StreetParking { angle_deg, depth })
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let line = match want.pavement_from_middle[road] {
+                d if d > 0.0 => d.clamp(least, most),
+                _ => (half - OVER + parking.map_or(0.0, |p| p.depth)).clamp(least, most),
+            };
             // Nothing is built on the road, even where the whole pavement lies on it.
-            self.walks[i] = Some(Walk { from: first.0, to: last.0, width: (line + row.back - half).max(0.0), gap: line + OVER - half, line, row });
+            self.walks[i] = Some(Walk { from: first.0, to: last.0, width: (line + row.back - half).max(0.0), gap: line + OVER - half, line, parking, row });
         }
     }
 

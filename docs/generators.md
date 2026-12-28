@@ -316,6 +316,8 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
   * A **Factory** is two or three halls and workshops round a fenced yard, away from the middle.
   * **Parks** are lawns by a street with paths, benches, old trees and a monument, each in another
     part of the place.
+  * **Cemeteries** are walled graveyards with rows of graves, crosses, tombstones, a chapel and old
+    trees. **Churchyard cemeteries** sets how often a church also gets a small graveyard beside it.
 * **Car parks and details** is about shops, pubs, offices, clinics, stations and schools. A car park
   lies beside the building with its own way in from the road, painted bays and wrecks in some of
   them. Big shops stand back from the street behind theirs, with a way past the shop to a yard for
@@ -358,13 +360,27 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
     wide that is. Set a larger distance to leave a strip between the road and the pavement, or a
     smaller one to bring the pavement on to a wide shoulder. The arrow beside it goes back to
     *Auto*.
+  * **Different fence at the front** uses a neater fence along the street and a simpler wire or
+    wooden fence on the sides and back. **Damaged fence panels** and **Open gates** break up uniform
+    fences with broken sections and ajar gates.
+  * **Weeds along fences** and **Footpaths and driveways** add nettles, walkways and driveway kerbs
+    inside residential yards. **Ivy on buildings** defaults to 0% so it does not double up with the
+    dedicated Ivy on buildings generator.
+  * **Roadside parking strips** line paved central streets with continuous parallel (0°), angled
+    (45°) or perpendicular (90°) parking bays, white bay lines (**Parking bay lines**), optional
+    pedestrian railings (**Railings along parking**), and curb-extension sidewalk islands paired
+    with zebra crossings, while stepping the whole pavement cleanly behind them.
+  * **Pedestrian crossings** add zebra crossings and signs near bus stops, junctions and public
+    buildings on paved streets.
   * **Trees by the pavement** stand behind it, in a grate, and never in the pavement itself.
   * **Wires between poles** hang the wires on the wooden poles of the game. Poles stand behind the
     pavement. At the end of a line and where lines meet stand the poles made for that, and the lines
     of side streets join the one of the street they leave.
 * **Ground**: no building stands on ground steeper than **Max slope**, in water or on another
   building. The ground under buildings and streets is levelled, plants in the way are taken away
-  and the yards, roadsides and the middle get their surfaces.
+  and the yards, roadsides and the middle get their surfaces. **Building pad margin m** and
+  **Building pad falloff m** stay tight by default (0.2 m and 1.4 m) and clamp automatically against
+  nearby roads and neighbouring buildings.
   * The surface under a street is as wide as the street with its pavements. **Past the road's edge
     m** makes it wider, or narrower below 0.
   * **Skipped surfaces** are left alone: nothing is built or painted on them and their trees stay.
