@@ -69,15 +69,20 @@ pub fn required_permission(name: &str) -> McpPermission {
         | "selection_set"
         | "library_list"
         | "library_builtin_inspect"
+        | "library_generator_inspect"
+        | "library_preset_inspect"
         | "library_prefab_inspect"
         | "generators_list"
+        | "generator_inspect"
         | "roads_list"
         | "mission_info"
         | "mission_validate"
         | "mission_types_query"
         | "mission_events_list"
         | "mission_spawnables_get"
-        | "mission_loot_heatmap" => McpPermission::ReadOnly,
+        | "mission_loot_heatmap"
+        | "mission_playerspawns_get"
+        | "mission_environment_get" => McpPermission::ReadOnly,
 
         "project_save" | "map_export" | "map_build_pbo" => McpPermission::Full,
 
@@ -441,6 +446,48 @@ pub fn tool_definitions() -> Vec<ToolDef> {
             }),
         ),
         tool(
+            "shape_update",
+            "Updates vertices, name, or polygon holes of an existing shape in a single undoable step.",
+            false,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "layer": { "type": "integer", "minimum": 0 },
+                    "index": { "type": "integer", "minimum": 0 },
+                    "points": {
+                        "type": "array",
+                        "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+                    },
+                    "name": { "type": "string" },
+                    "holes": {
+                        "type": "array",
+                        "items": {
+                            "type": "array",
+                            "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+                        }
+                    }
+                },
+                "required": ["layer", "index"]
+            }),
+        ),
+        tool(
+            "shape_layer_manage",
+            "Creates, renames, toggles visibility, sets active, or deletes a shape layer with Undo.",
+            false,
+            false,
+            json!({
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["create", "rename", "set_visible", "set_active", "delete"] },
+                    "layer": { "type": "integer", "minimum": 0 },
+                    "name": { "type": "string" },
+                    "value": { "type": "boolean" }
+                },
+                "required": ["action"]
+            }),
+        ),
+        tool(
             "keypoints_list",
             "Lists all named key points (cities, villages, hills, landmarks) on the map.",
             true,
@@ -689,7 +736,9 @@ pub fn run_core_tool(
         "object_layer_manage" => Some(tool_object_layer_manage(args, w)),
         "shapes_list" => Some(tool_shapes_list(args, w)),
         "shape_create" => Some(tool_shape_create(args, w)),
+        "shape_update" => Some(tool_shape_update(args, w)),
         "shape_delete" => Some(tool_shape_delete(args, w)),
+        "shape_layer_manage" => Some(tool_shape_layer_manage(args, w)),
         "keypoints_list" => Some(CoreToolOutcome::ok(CallToolResult::json(&json!({
             "keypoints": w.keypoints
         })))),
@@ -1421,6 +1470,156 @@ fn tool_shape_delete(args: &Value, w: &mut World) -> CoreToolOutcome {
         result: CallToolResult::json(&json!({ "deleted": true, "layer": layer, "index": index })),
         undo: Some(("MCP: Delete shape".into(), Change::Shapes(before))),
         dirty: CoreDirty { shapes: true, ..Default::default() },
+    }
+}
+
+fn tool_shape_update(args: &Value, w: &mut World) -> CoreToolOutcome {
+    let Some(layer) = args.get("layer").and_then(|v| v.as_u64()).map(|n| n as usize) else {
+        return CoreToolOutcome::err("Missing 'layer'");
+    };
+    let Some(index) = args.get("index").and_then(|v| v.as_u64()).map(|n| n as usize) else {
+        return CoreToolOutcome::err("Missing 'index'");
+    };
+    if layer >= w.shape_layers.len() || index >= w.shape_layers[layer].shapes.len() {
+        return CoreToolOutcome::err("Shape index out of range");
+    }
+    let before = w.shape_layers.clone();
+    let shape = &mut w.shape_layers[layer].shapes[index];
+    if let Some(pts_arr) = args.get("points").and_then(|v| v.as_array()) {
+        let mut points = Vec::with_capacity(pts_arr.len());
+        for pt in pts_arr {
+            let Some(a) = pt.as_array().filter(|a| a.len() == 2) else {
+                return CoreToolOutcome::err("Each point must be [x, z]");
+            };
+            points.push([
+                a[0].as_f64().unwrap_or(0.0) as f32,
+                a[1].as_f64().unwrap_or(0.0) as f32,
+            ]);
+        }
+        if points.len() < shape.kind.min_points() {
+            return CoreToolOutcome::err(format!("{:?} requires at least {} points", shape.kind, shape.kind.min_points()));
+        }
+        shape.points = points;
+        shape.spline = None;
+    }
+    if let Some(name) = args.get("name").and_then(|v| v.as_str()) {
+        shape.set_name(name.to_string());
+    }
+    if let Some(holes_arr) = args.get("holes").and_then(|v| v.as_array()) {
+        let mut holes = Vec::with_capacity(holes_arr.len());
+        for ring_v in holes_arr {
+            let Some(r_arr) = ring_v.as_array() else {
+                return CoreToolOutcome::err("Each hole must be an array of [x, z] points");
+            };
+            let mut ring = Vec::with_capacity(r_arr.len());
+            for pt in r_arr {
+                let Some(a) = pt.as_array().filter(|a| a.len() == 2) else {
+                    return CoreToolOutcome::err("Each hole point must be [x, z]");
+                };
+                ring.push([
+                    a[0].as_f64().unwrap_or(0.0) as f32,
+                    a[1].as_f64().unwrap_or(0.0) as f32,
+                ]);
+            }
+            if ring.len() >= 3 {
+                holes.push(ring);
+            }
+        }
+        shape.holes = holes;
+    }
+    let pt_count = shape.points.len();
+    CoreToolOutcome {
+        result: CallToolResult::json(&json!({ "updated": true, "layer": layer, "index": index, "point_count": pt_count })),
+        undo: Some(("MCP: Update shape".into(), Change::Shapes(before))),
+        dirty: CoreDirty { shapes: true, ..Default::default() },
+    }
+}
+
+fn tool_shape_layer_manage(args: &Value, w: &mut World) -> CoreToolOutcome {
+    let Some(action) = args.get("action").and_then(|v| v.as_str()) else {
+        return CoreToolOutcome::err("Missing 'action'");
+    };
+    let before = w.shape_layers.clone();
+    match action {
+        "create" => {
+            let name = args
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Shapes");
+            let idx = w.shape_layers.len();
+            w.shape_layers.push(ShapeLayer { name: name.into(), visible: true, shapes: Vec::new() });
+            CoreToolOutcome {
+                result: CallToolResult::json(&json!({ "created": idx, "name": name })),
+                undo: Some(("MCP: Create shape layer".into(), Change::Shapes(before))),
+                dirty: CoreDirty { shapes: true, ..Default::default() },
+            }
+        }
+        "rename" => {
+            let Some(idx) = args.get("layer").and_then(|v| v.as_u64()).map(|n| n as usize) else {
+                return CoreToolOutcome::err("Missing 'layer'");
+            };
+            let Some(name) = args.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+                return CoreToolOutcome::err("Missing 'name'");
+            };
+            let Some(l) = w.shape_layers.get_mut(idx) else {
+                return CoreToolOutcome::err(format!("Shape layer {idx} out of range"));
+            };
+            l.name = name.into();
+            CoreToolOutcome {
+                result: CallToolResult::json(&json!({ "layer": idx, "name": name })),
+                undo: Some(("MCP: Rename shape layer".into(), Change::Shapes(before))),
+                dirty: CoreDirty { shapes: true, ..Default::default() },
+            }
+        }
+        "set_visible" => {
+            let Some(idx) = args.get("layer").and_then(|v| v.as_u64()).map(|n| n as usize) else {
+                return CoreToolOutcome::err("Missing 'layer'");
+            };
+            let val = args.get("value").and_then(|v| v.as_bool()).unwrap_or(true);
+            let Some(l) = w.shape_layers.get_mut(idx) else {
+                return CoreToolOutcome::err(format!("Shape layer {idx} out of range"));
+            };
+            l.visible = val;
+            CoreToolOutcome {
+                result: CallToolResult::json(&json!({ "layer": idx, "visible": val })),
+                undo: Some(("MCP: Toggle shape layer visibility".into(), Change::Shapes(before))),
+                dirty: CoreDirty { shapes: true, ..Default::default() },
+            }
+        }
+        "set_active" => {
+            let Some(idx) = args.get("layer").and_then(|v| v.as_u64()).map(|n| n as usize) else {
+                return CoreToolOutcome::err("Missing 'layer'");
+            };
+            if idx >= w.shape_layers.len() {
+                return CoreToolOutcome::err(format!("Shape layer {idx} out of range"));
+            }
+            w.active_shape_layer = idx;
+            CoreToolOutcome {
+                result: CallToolResult::json(&json!({ "active_shape_layer": idx })),
+                undo: None,
+                dirty: CoreDirty { meta: true, ..Default::default() },
+            }
+        }
+        "delete" => {
+            let Some(idx) = args.get("layer").and_then(|v| v.as_u64()).map(|n| n as usize) else {
+                return CoreToolOutcome::err("Missing 'layer'");
+            };
+            if idx >= w.shape_layers.len() {
+                return CoreToolOutcome::err(format!("Shape layer {idx} out of range"));
+            }
+            let removed = w.shape_layers.remove(idx);
+            if w.active_shape_layer >= w.shape_layers.len() && !w.shape_layers.is_empty() {
+                w.active_shape_layer = w.shape_layers.len() - 1;
+            }
+            CoreToolOutcome {
+                result: CallToolResult::json(&json!({ "deleted": removed.name, "shapes_removed": removed.shapes.len() })),
+                undo: Some(("MCP: Delete shape layer".into(), Change::Shapes(before))),
+                dirty: CoreDirty { shapes: true, ..Default::default() },
+            }
+        }
+        other => CoreToolOutcome::err(format!("Unknown action '{other}'")),
     }
 }
 
