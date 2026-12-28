@@ -301,6 +301,14 @@ radius, its middle and its edge. Dropped on a polygon it fills that shape instea
     estates have rows, at 100 % none has.
   * **Between the blocks m** says how far apart they stand; each estate takes a value between the
     two. Where streets leave too little room they stand closer.
+* **Industrial districts** build fenced industrial zones on the edge of a town beside a main or
+  side street, with a concrete yard, a central driving lane of concrete panels, a wide industrial
+  gate with a guardhouse, aligned factory halls and workshops, smokestacks, tank batteries, pipe
+  runs, transformer stations, parallel shipping container lanes, material stockpiles, floodlights
+  and parked trucks.
+  * **District style** picks *Mixed* (a coherent profile per district), *Heavy factory*, *Logistics
+    and containers*, or *Sawmill and timber yard*. Small towns and cities start with one industrial
+    district; hamlets and villages start with none.
 * **Buildings** are listed by what they are for. Choose where each may stand and how often it
   comes. **Front** is the side that looks at the road. *Automatic* takes the side the game's maps
   turn to the road; for your own models it takes the side with the most doors. If a model of yours

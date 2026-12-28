@@ -86,6 +86,7 @@ fn settings(size: TownSize) -> TownGen {
     g.plots.service_fences.clear();
     g.radius = g.radius.min(300.0);
     g.car_parks.share = 0.0;
+    g.industrial.count = 0;
     g
 }
 
@@ -1878,4 +1879,99 @@ fn standalone_cemetery_and_crossings_and_street_parking_build_cleanly() {
     assert!(crosswalks >= 1, "expected pedestrian crossings on sidewalk streets, got {crosswalks}");
     assert!(bay_lines >= 4, "expected roadside parking bay lines, got {bay_lines}");
     assert!(railings >= 2, "expected pedestrian railings along roadside parking, got {railings}");
+}
+
+#[test]
+fn industrial_district_places_aligned_halls_landmarks_containers_and_perimeter_wall() {
+    let (d, _) = drive();
+    for (p, [x0, x1], [z0, z1], h) in [
+        (data::path("factory_small"), [-13.0, 13.0], [-10.0, 10.0], 14.0f32),
+        (data::path("workshop1"), [-4.1, 4.1], [-4.2, 4.2], 4.8),
+        (data::path("workshop2"), [-4.2, 4.2], [-5.4, 5.4], 5.4),
+        (data::path("garage_big"), [-15.0, 15.0], [-12.0, 12.0], 11.0),
+        (data::path("garage_office"), [-4.0, 4.0], [-9.0, 9.0], 10.0),
+        (data::path("shed_closed"), [-6.2, 6.2], [-14.5, 14.5], 13.0),
+        (data::path("sawmill_building"), [-13.0, 13.0], [-17.0, 17.0], 15.0),
+        (data::path("sawmill_illuminanttower"), [-2.5, 2.5], [-3.0, 3.0], 22.0),
+        (data::path("guardhouse"), [-3.3, 3.3], [-1.9, 1.9], 4.5),
+        (data::path("smokestack_medium"), [-4.0, 4.0], [-4.5, 4.5], 48.0),
+        (data::path("smokestack_brick"), [-2.5, 2.5], [-3.8, 3.8], 31.0),
+        (data::path("tank_big"), [-7.5, 7.5], [-7.5, 7.5], 11.5),
+        (data::path("tank_medium_stairs"), [-4.5, 4.5], [-1.2, 1.2], 3.3),
+        (data::path("tank_small_rusty"), [-1.0, 1.0], [-1.5, 1.5], 1.8),
+        (data::path("pipe_med_9m"), [-4.4, 4.4], [-1.2, 1.2], 6.5),
+        (data::path("power_transformer_build"), [-1.8, 1.8], [-2.2, 2.2], 11.0),
+        (data::path("container_1a"), [-1.3, 1.3], [-3.2, 3.2], 2.7),
+        (data::path("container_2a"), [-1.3, 1.3], [-3.2, 3.2], 5.2),
+        (data::path("lamp_ind"), [-1.2, 0.1], [-0.3, 0.2], 9.3),
+        (data::path("misc_pallets3"), [-1.0, 1.0], [-1.0, 1.0], 1.2),
+        (data::path("misc_boardspack1"), [-1.2, 1.2], [-2.5, 2.5], 1.4),
+        (data::path("misc_concretepanels"), [-1.4, 1.4], [-2.2, 2.2], 1.1),
+        (data::path("wreck_ural"), [-1.8, 1.8], [-3.6, 3.6], 3.6),
+        (data::path("decal_concrete_panels"), [-2.25, 2.25], [0.0, 12.5], 0.05),
+        (data::path("wall_indcnc_4"), [-2.0, 4.0], [-0.15, 0.15], 3.5),
+        (data::path("wall_gate_ind2a_l"), [-4.1, 4.1], [-1.4, 1.4], 2.5),
+        (data::path("wall_gate_ind2a_r"), [-4.1, 4.1], [-1.4, 1.4], 2.5),
+    ] {
+        let file = d.path().join(p.replace('\\', "/"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let corners: Vec<[f32; 3]> = (0..8).map(|k| [if k & 1 == 0 { x0 } else { x1 }, if k & 2 == 0 { 0.0 } else { h }, if k & 4 == 0 { z0 } else { z1 }]).collect();
+        std::fs::write(file, crate::model_info::tests::mlod(&[&corners], Some("0"))).unwrap();
+    }
+    let db = ModelDb::new(d.path());
+    for kind in TownIndustrialKind::ALL {
+        let mut g = settings(TownSize::City);
+        g.seed = 7;
+        g.estates.count = 0;
+        g.services = TownServices::default();
+        g.industrial = TownIndustrial {
+            count: 1,
+            kind,
+            buildings: [4, 6],
+            fenced: 1.0,
+            landmarks: 1.0,
+            containers: 1.0,
+            details: 1.0,
+            trucks: 1.0,
+        };
+        let (w, town) = make(&land(1.5), &db, &g);
+        let halls: Vec<(&Obj, Footprint)> = [
+            "factory_small", "workshop1", "workshop2", "garage_big", "garage_office", "shed_closed", "sawmill_building",
+        ].iter().flat_map(|n| named(&w, &town, &db, data::path(n))).collect();
+        assert!(halls.len() >= 3, "{kind:?}: expected >=3 industrial halls, got {}", halls.len());
+        // No two industrial halls overlap, and none touches a road or a house.
+        let houses = named(&w, &town, &db, HOUSE);
+        for (i, (_, a)) in halls.iter().enumerate() {
+            for (_, b) in &halls[i + 1..] {
+                assert!(a.gap(b) > 0.5, "{kind:?}: two industrial halls overlap");
+            }
+            for (_, h) in &houses {
+                assert!(a.gap(h) > 0.5, "{kind:?}: house overlaps an industrial hall");
+            }
+            for r in &town.roads {
+                assert!(r.road.centerline.windows(2).all(|s| a.distance_to(s[0], s[1]) > r.width * 0.5), "{kind:?}: hall sits on road {}", r.name);
+            }
+        }
+        let walls = named(&w, &town, &db, data::path("wall_indcnc_4")).len();
+        let gates = named(&w, &town, &db, data::path("wall_gate_ind2a_l")).len();
+        let lamps = named(&w, &town, &db, data::path("lamp_ind")).len();
+        let containers = named(&w, &town, &db, data::path("container_1a")).len() + named(&w, &town, &db, data::path("container_2a")).len();
+        assert!(walls >= 25, "{kind:?}: expected industrial perimeter wall, got {walls} panels");
+        assert!(gates >= 1, "{kind:?}: expected wide industrial gate");
+        assert!(lamps >= 2, "{kind:?}: expected industrial lamps, got {lamps}");
+        assert!(containers >= 2, "{kind:?}: expected container yard, got {containers}");
+    }
+}
+
+#[test]
+fn industrial_district_serde_compatibility() {
+    // Older projects without `industrial` open with 0 industrial districts.
+    let old: TownGen = serde_json::from_str(r#"{"size":"City"}"#).unwrap();
+    assert_eq!(old.industrial.count, 0);
+    assert_eq!(old.industrial.kind, TownIndustrialKind::Mixed);
+    // Unknown future district style falls back cleanly to Mixed.
+    let future: TownIndustrial = serde_json::from_str(r#"{"count":2,"kind":"Shipyard","buildings":[3,6]}"#).unwrap();
+    assert_eq!(future.count, 2);
+    assert_eq!(future.kind, TownIndustrialKind::Mixed);
+    assert_eq!(future.buildings, [3, 6]);
 }

@@ -534,6 +534,7 @@ impl<'a> Builder<'a> {
         self.open_square(rng);
         self.place_petrol(rng);
         self.place_estates(rng);
+        self.place_industrial(rng);
         self.place_yards(TownRole::Works, rng);
         self.place_parks(rng);
         self.place_cemeteries(rng);
