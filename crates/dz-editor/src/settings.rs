@@ -259,6 +259,27 @@ pub struct Settings {
     pub recent_commands: Vec<String>,
     /// The choices of the export window.
     pub export: crate::exporting::ExportSettings,
+    /// Built-in MCP server for connecting AI assistants to the live editor.
+    pub mcp: McpSettings,
+}
+
+/// Settings for the built-in AI / MCP server.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpSettings {
+    pub enabled: bool,
+    pub port: u16,
+    pub permission: dz_mcp::McpPermission,
+}
+
+impl Default for McpSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: dz_mcp::DEFAULT_PORT,
+            permission: dz_mcp::McpPermission::Edit,
+        }
+    }
 }
 
 /// What the projects of the start window are put in order by.
@@ -384,7 +405,7 @@ impl Default for Settings {
             language: String::new(), ui_scale: 1.0, theme: Default::default(), own_title_bar: true, tools: ToolPaths::default(), recent: Vec::new(), projects_folder: String::new(), project_folders: Vec::new(), pinned_projects: Vec::new(), project_order: ProjectOrder::default(), open_last_project: false,
             terrain_quality: 1.0, draw_distance: 2500.0, mission_draw_distance: 800.0, shape_draw_distance: SHAPE_DISTANCE_MAX, near_detail: 180.0, autosave_minutes: 10, backup_enabled: true, backup_minutes: 30, backup_keep: 10, backup_folder: String::new(),
             check_updates: true, regenerate_thumbnails_on_start: false, experimental: false, team_name: String::new(), extra_mods: String::new(), with_client: true, use_player_start: true, check_before_build: true, rebuild_roads_on_build: false, asset_roots: Vec::new(), fov: 75.0, library_tile: 96.0, library_hide_proxy: false, surface_range: 190.0, surface_parallax: 4.0, surface_blend: 0.45, game_surfaces: true, surface_pixels: false, row_gap: 0.0, row_angle: 0.0, row_flip: false, row_turn: 0.0, row_preset: None, town_signs: Default::default(), sea_waves: 0.25, sea_tide: 0.0, tide_cycle: false, drag_by_body: false, pivot_mode: PivotMode::default(), turn_about_press: false, lasso: false, select_brush: false, select_brush_radius: 10.0, layout: Default::default(), occlusion: false, show_fps: true, angle_step: 15.0, grid_snap: false, grid_step: 1.0, align_to_ground: false, object_snap: false, snap_faces: false, show_hints: true, split_ratio: 0.5, split_stacked: false, split_swapped: false, top_follow: false, top_models: true, minimap: true, minimap_size: 200.0, camera_speed: 60.0, lighting: Lighting::default(),
-            texture_size: 2048, model_memory: 0, fps_limit: 0, anisotropy: 8, shadow_map: 4096, edge_smoothing: 2, ambient_occlusion: 12, grass_ground_color: 0.6, grass_range_source: GrassRangeSource::Editor, grass_range: 110.0, terrain_look_source: PreviewSource::Editor, sea_source: PreviewSource::Editor, sky_source: PreviewSource::Editor, show_outside_terrain: true, top_config_grid: false, keys: Default::default(), recent_commands: Vec::new(), export: Default::default(),
+            texture_size: 2048, model_memory: 0, fps_limit: 0, anisotropy: 8, shadow_map: 4096, edge_smoothing: 2, ambient_occlusion: 12, grass_ground_color: 0.6, grass_range_source: GrassRangeSource::Editor, grass_range: 110.0, terrain_look_source: PreviewSource::Editor, sea_source: PreviewSource::Editor, sky_source: PreviewSource::Editor, show_outside_terrain: true, top_config_grid: false, keys: Default::default(), recent_commands: Vec::new(), export: Default::default(), mcp: Default::default(),
         }
     }
 }

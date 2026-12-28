@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 dz-core = { path = "../dz-core" }
+dz-mcp = { path = "../dz-mcp" }
 forest-core = { path = "../forest-core" }
 road-core = { path = "../road-core" }
 eframe = { version = "0.31.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }

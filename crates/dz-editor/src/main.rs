@@ -32,6 +32,7 @@ mod tool_icons;
 mod map_check;
 mod maskmods;
 mod material_ui;
+mod mcp_bridge;
 mod mission_ui;
 mod models;
 mod occlusion;
@@ -116,6 +117,7 @@ impl eframe::App for Host {
             let _ = self.app.library.save(&crate::library_ui::library_path());
         }
         self.app.updater.on_exit();
+        self.app.mcp.stop();
         // When the editor is idle, exit right away instead of spending seconds
         // dropping project tiles and Vulkan resources one by one on the UI thread;
         // the OS reclaims all process memory and GPU handles on process exit.

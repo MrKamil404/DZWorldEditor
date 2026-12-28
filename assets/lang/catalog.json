@@ -26001,5 +26001,34 @@
   "Builds every settlement along the roads that lead through it.": {"pl": "Buduje każdą miejscowość wzdłuż dróg, które przez nią prowadzą.", "de": "Baut jede Ortschaft entlang der Straßen, die durch sie führen.", "ru": "Застраивает каждый населённый пункт вдоль проходящих через него дорог."},
   "Lays fields round the settlements, off roads, water, buildings and steep ground.": {"pl": "Układa pola wokół miejscowości, z dala od dróg, wody, budynków i stromizn.", "de": "Legt Felder um die Ortschaften, abseits von Straßen, Wasser, Gebäuden und steilem Boden.", "ru": "Раскладывает поля вокруг населённых пунктов, вдали от дорог, воды, зданий и крутых склонов."},
   "Plants forests, places rocks and paints the ground and the satellite image round all that was built.": {"pl": "Sadzi lasy, układa skały oraz maluje podłoże i zdjęcie satelitarne wokół tego, co zbudowano.", "de": "Pflanzt Wälder, setzt Felsen und malt Boden und Satellitenbild um alles Gebaute.", "ru": "Сажает леса, размещает камни и рисует поверхность и спутниковый снимок вокруг всего построенного."},
-  "Clear what was made before": {"pl": "Usuń to, co powstało wcześniej", "de": "Entfernen, was vorher gemacht wurde", "ru": "Убрать созданное раньше"}
+  "Clear what was made before": {"pl": "Usuń to, co powstało wcześniej", "de": "Entfernen, was vorher gemacht wurde", "ru": "Убрать созданное раньше"},
+  "AI / MCP": {"pl": "AI / MCP", "de": "KI / MCP", "ru": "ИИ / MCP"},
+  "Connect an AI assistant (Claude, Cursor, Antigravity, VS Code) to the live editor over the Model Context Protocol. Listens only on 127.0.0.1 with a per-session token.": {
+    "pl": "Podłącz asystenta AI (Claude, Cursor, Antigravity, VS Code) do działającego edytora przez Model Context Protocol. Nasłuchuje tylko na 127.0.0.1 z tokenem sesji.",
+    "de": "Verbindet einen KI-Assistenten (Claude, Cursor, Antigravity, VS Code) über das Model Context Protocol mit dem laufenden Editor. Lauscht nur auf 127.0.0.1 mit Sitzungs-Token.",
+    "ru": "Подключает ИИ-ассистента (Claude, Cursor, Antigravity, VS Code) к запущенному редактору по протоколу Model Context Protocol. Слушает только 127.0.0.1 с токеном сессии."
+  },
+  "Enable MCP server": {"pl": "Włącz serwer MCP", "de": "MCP-Server aktivieren", "ru": "Включить сервер MCP"},
+  "Access level": {"pl": "Poziom dostępu", "de": "Zugriffsebene", "ru": "Уровень доступа"},
+  "Read-only": {"pl": "Tylko odczyt", "de": "Nur lesen", "ru": "Только чтение"},
+  "Edit (with Undo)": {"pl": "Edycja (z Cofnij)", "de": "Bearbeiten (mit Rückgängig)", "ru": "Редактирование (с отменой)"},
+  "Full (includes Save)": {"pl": "Pełny (w tym Zapisz)", "de": "Voll (inkl. Speichern)", "ru": "Полный (включая сохранение)"},
+  "Port": {"pl": "Port", "de": "Port", "ru": "Порт"},
+  "Running on 127.0.0.1:{0}": {"pl": "Działa na 127.0.0.1:{0}", "de": "Läuft auf 127.0.0.1:{0}", "ru": "Работает на 127.0.0.1:{0}"},
+  "Stopped": {"pl": "Zatrzymany", "de": "Gestoppt", "ru": "Остановлен"},
+  "Requests handled: {0}": {"pl": "Obsłużone żądania: {0}", "de": "Bearbeitete Anfragen: {0}", "ru": "Обработано запросов: {0}"},
+  "Client setup": {"pl": "Konfiguracja klienta", "de": "Client-Einrichtung", "ru": "Настройка клиента"},
+  "Paste this into your AI client's MCP configuration file (uses dzwe-mcp.exe to talk to the running editor).": {
+    "pl": "Wklej to do pliku konfiguracji MCP swojego klienta AI (używa dzwe-mcp.exe do komunikacji z otwartym edytorem).",
+    "de": "Füge dies in die MCP-Konfigurationsdatei deines KI-Clients ein (nutzt dzwe-mcp.exe für die Verbindung zum laufenden Editor).",
+    "ru": "Вставьте это в файл конфигурации MCP вашего ИИ-клиента (использует dzwe-mcp.exe для связи с открытым редактором)."
+  },
+  "Copy MCP config": {"pl": "Kopiuj konfigurację MCP", "de": "MCP-Konfiguration kopieren", "ru": "Копировать конфигурацию MCP"},
+  "MCP configuration copied to clipboard": {"pl": "Skopiowano konfigurację MCP do schowka", "de": "MCP-Konfiguration in die Zwischenablage kopiert", "ru": "Конфигурация MCP скопирована в буфер обмена"},
+  "MCP: 127.0.0.1:{0}": {"pl": "MCP: 127.0.0.1:{0}", "de": "MCP: 127.0.0.1:{0}", "ru": "MCP: 127.0.0.1:{0}"},
+  "AI / MCP server is running on 127.0.0.1:{0}. Click to open MCP settings.": {
+    "pl": "Serwer AI / MCP działa na 127.0.0.1:{0}. Kliknij, aby otworzyć ustawienia MCP.",
+    "de": "Der KI-/MCP-Server läuft auf 127.0.0.1:{0}. Klicken, um die MCP-Einstellungen zu öffnen.",
+    "ru": "Сервер ИИ / MCP работает на 127.0.0.1:{0}. Нажмите, чтобы открыть настройки MCP."
+  }
 }

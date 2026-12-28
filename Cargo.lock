@@ -902,6 +902,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "dz-core",
+ "dz-mcp",
  "eframe",
  "egui-phosphor",
  "egui_dock",
@@ -912,6 +913,20 @@ dependencies = [
  "rayon",
  "rfd",
  "road-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
+name = "dz-mcp"
+version = "0.9.3"
+dependencies = [
+ "anyhow",
+ "dz-core",
+ "image",
+ "rand 0.8.8",
  "serde",
  "serde_json",
  "tempfile",
