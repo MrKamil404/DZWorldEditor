@@ -438,33 +438,15 @@ fn last_project(app: &App, ui: &mut egui::Ui) {
     });
 }
 
-/// A row of the side of the window: an icon and a name over its whole width.
-fn side_row(ui: &mut egui::Ui, on: bool, icon: &str, name: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
-    let pal = theme::pal();
-    let p = ui.painter();
-    if on {
-        p.rect_filled(rect, 4.0, pal.accent_soft);
-        p.rect_filled(Rect::from_min_size(rect.min + vec2(0.0, 7.0), vec2(3.0, 18.0)), 1.5, pal.accent);
-    } else if resp.hovered() || resp.has_focus() {
-        p.rect_filled(rect, 4.0, pal.hover);
-    }
-    let color = if on { pal.selected_text } else { pal.text };
-    p.text(rect.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, icon, FontId::proportional(17.0), if on { pal.accent } else { pal.text_dim });
-    p.text(rect.left_center() + vec2(38.0, 0.0), Align2::LEFT_CENTER, name, FontId::proportional(14.0), color);
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, name));
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
 fn side(app: &mut App, ui: &mut egui::Ui) {
     ui.spacing_mut().item_spacing.y = 4.0;
     for (page, icon, name) in [(Page::Projects, icons::FOLDERS, t("Projects")), (Page::New, icons::FILE_PLUS, t("New project")), (Page::News, icons::MEGAPHONE, t("What's new"))] {
-        if side_row(ui, app.launcher.page == page, icon, &name).clicked() {
+        if theme::SideRow::new(app.launcher.page == page, icon, &name).show(ui).clicked() {
             app.launcher.page = page;
         }
     }
     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-        if side_row(ui, false, icons::GEAR, &t("Settings")).clicked() {
+        if theme::SideRow::new(false, icons::GEAR, &t("Settings")).show(ui).clicked() {
             app.dialog = crate::app::Dialog::Settings;
         }
         ui.add_space(4.0);
@@ -701,9 +683,12 @@ fn tile(app: &mut App, ui: &mut egui::Ui, e: &Entry, side: f32, did: &mut Option
     let menu_open = ui.memory(|m| m.is_popup_open(menu));
     let over = ui.rect_contains_pointer(rect) || resp.has_focus() || menu_open;
     let p = ui.painter().clone();
-    p.rect_filled(rect, 5.0, if over && ok { pal.hover } else { pal.card });
+    let cr = theme::round();
+    let card_r = cr.card as f32;
+    p.rect_filled(rect, card_r, if over && ok { pal.hover } else { pal.card });
     let image = Rect::from_min_size(rect.min, Vec2::splat(side)).shrink(1.0);
-    let round = egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 };
+    let img_r = cr.card.saturating_sub(1);
+    let round = egui::CornerRadius { nw: img_r, ne: img_r, sw: 0, se: 0 };
     p.rect_filled(image, round, pal.field);
 
     let picture = app.launcher.pictures.get(&e.key);
@@ -733,7 +718,7 @@ fn tile(app: &mut App, ui: &mut egui::Ui, e: &Entry, side: f32, did: &mut Option
     if let Some(world) = e.card.as_ref().ok().and_then(|c| c.game_world.as_ref()) {
         let text = p.layout_no_wrap(dz_core::game_map::title(world), FontId::proportional(11.5), Color32::WHITE);
         let plate = Rect::from_min_size(pos2(image.left() + 6.0, image.bottom() - 24.0), text.size() + vec2(12.0, 4.0));
-        p.rect_filled(plate, 3.0, Color32::from_black_alpha(170));
+        p.rect_filled(plate, cr.widget as f32, Color32::from_black_alpha(170));
         p.galley(plate.min + vec2(6.0, 2.0), text, Color32::WHITE);
     }
 
@@ -754,13 +739,13 @@ fn tile(app: &mut App, ui: &mut egui::Ui, e: &Entry, side: f32, did: &mut Option
     let folder = tail(ui, &shown(&e.dir), &small, width);
     p.text(pos2(left, image.bottom() + 40.0), Align2::LEFT_TOP, folder, small, pal.text_dim);
     let edge = if over { pal.accent } else { pal.border };
-    p.rect_stroke(rect, 5.0, Stroke::new(if over { 1.5_f32 } else { 1.0 }, edge), StrokeKind::Inside);
+    p.rect_stroke(rect, card_r, Stroke::new(if over { 1.5_f32 } else { 1.0 }, edge), StrokeKind::Inside);
 
     // The pin and the menu, over the picture.
     let pinned = app.settings.is_pinned(&e.dir);
     let corner = |ui: &mut egui::Ui, at: Rect, id: &str, icon: &str, color: Color32, tip: String| -> egui::Response {
         let r = ui.interact(at, resp.id.with(id), Sense::click()).on_hover_text(tip);
-        ui.painter().rect_filled(at, 4.0, Color32::from_black_alpha(if r.hovered() { 220 } else { 150 }));
+        ui.painter().rect_filled(at, cr.window as f32, Color32::from_black_alpha(if r.hovered() { 220 } else { 150 }));
         ui.painter().text(at.center(), Align2::CENTER_CENTER, icon, FontId::proportional(15.0), color);
         r
     };
@@ -888,7 +873,7 @@ fn way(ui: &mut egui::Ui, size: Vec2, icon: &str, name: &str, about: &str) -> eg
     let on = ui.is_enabled();
     let over = on && (resp.hovered() || resp.has_focus());
     let p = ui.painter();
-    p.rect(rect, 5.0, if over { pal.hover } else { pal.card }, Stroke::new(if over { 1.5_f32 } else { 1.0 }, if over { pal.accent } else { pal.border }), StrokeKind::Inside);
+    p.rect(rect, theme::round().card as f32, if over { pal.hover } else { pal.card }, Stroke::new(if over { 1.5_f32 } else { 1.0 }, if over { pal.accent } else { pal.border }), StrokeKind::Inside);
     p.text(rect.min + vec2(14.0, 12.0), Align2::LEFT_TOP, icon, FontId::proportional(28.0), if on { pal.accent } else { pal.disabled });
     p.text(rect.min + vec2(14.0, 50.0), Align2::LEFT_TOP, name, icons::strong(15.0), if on { pal.text_bright } else { pal.disabled });
     let text = p.layout(about.to_string(), FontId::proportional(12.5), pal.text_dim, size.x - 28.0);

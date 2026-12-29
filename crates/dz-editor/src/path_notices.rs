@@ -176,7 +176,7 @@ fn notice(ui: &mut egui::Ui, open: &mut bool, title: &str, add: impl FnOnce(&mut
         .fill(theme::pal().panel)
         .stroke(egui::Stroke::new(1.5_f32, theme::pal().warn))
         .inner_margin(egui::Margin::symmetric(14, 10))
-        .corner_radius(6.0)
+        .corner_radius(theme::round().card)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {

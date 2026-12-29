@@ -1879,7 +1879,7 @@ fn dark_box<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::new()
         .fill(theme::pal().card)
         .stroke(Stroke::new(1.0_f32, theme::pal().border))
-        .corner_radius(4)
+        .corner_radius(theme::round().window)
         .inner_margin(egui::Margin::same(4))
         .show(ui, add)
         .inner
@@ -2295,10 +2295,10 @@ fn window_body(app: &mut App, ui: &mut egui::Ui) {
 
     let nav_h = ui.available_height().max(240.0);
     ui.horizontal_top(|ui| {
-        ui.allocate_ui_with_layout(vec2(182.0, nav_h), egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+        ui.allocate_ui_with_layout(vec2(190.0, nav_h), egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
             dark_box(ui, |ui| {
                 egui::ScrollArea::vertical().id_salt("mission_nav").max_height((nav_h - 10.0).max(160.0)).auto_shrink([false, false]).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.spacing_mut().item_spacing.y = 2.0;
                     for (gi, group) in nav_groups.iter().enumerate() {
                         if gi > 0 {
                             ui.add_space(4.0);
@@ -2316,7 +2316,12 @@ fn window_body(app: &mut App, ui: &mut egui::Ui) {
                                 (tab.tint(), String::new())
                             };
                             let clicked = ui.add_enabled_ui(enabled, |ui| {
-                                theme::list_row(ui, active, tab.icon(), tint, tab.title(), &badge).clicked()
+                                theme::SideRow::new(active, tab.icon(), &tab.title())
+                                    .icon_color(tint)
+                                    .badge(&badge)
+                                    .height(28.0)
+                                    .show(ui)
+                                    .clicked()
                             }).inner;
                             if clicked {
                                 app.mission.tab = tab;
@@ -2504,10 +2509,11 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
         ui.columns(4, |cols| {
             for (ci, (icon, label, val, tint, tab)) in chunk.iter().enumerate() {
                 let ui = &mut cols[ci];
+                let wr = theme::round().window;
                 let r = egui::Frame::new()
                     .fill(theme::pal().card)
                     .stroke(Stroke::new(1.0_f32, theme::pal().border))
-                    .corner_radius(4)
+                    .corner_radius(wr)
                     .inner_margin(egui::Margin::symmetric(8, 6))
                     .show(ui, |ui| {
                         ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
@@ -2519,7 +2525,7 @@ fn overview_tab(app: &mut App, ui: &mut egui::Ui) {
                         });
                     }).response.interact(egui::Sense::click());
                 if r.hovered() {
-                    ui.painter().rect_stroke(r.rect, 4.0, Stroke::new(1.0_f32, theme::pal().accent.gamma_multiply(0.8)), egui::StrokeKind::Inside);
+                    ui.painter().rect_stroke(r.rect, wr as f32, Stroke::new(1.0_f32, theme::pal().accent.gamma_multiply(0.8)), egui::StrokeKind::Inside);
                 }
                 if r.clicked() {
                     app.mission.tab = *tab;

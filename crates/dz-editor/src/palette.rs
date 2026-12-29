@@ -327,6 +327,43 @@ impl Palette {
 /// The themes to choose from: the name kept in the settings, and the name shown (in English).
 pub const THEMES: [(&str, &str); 6] = [("dark", "Dark"), ("light", "Light"), ("midnight", "Midnight"), ("olive", "Olive"), ("windows", "Like Windows"), ("custom", "Own colours")];
 
+/// The corner rounding presets to choose from: the name kept in settings, and the name shown.
+pub const ROUNDINGS: [(&str, &str); 4] = [
+    ("none", "None"),
+    ("small", "Small"),
+    ("medium", "Medium"),
+    ("large", "Large"),
+];
+
+/// Corner radii used across the interface, in points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rounding {
+    /// Small elements like list rows and progress fills.
+    pub row: u8,
+    /// Standard widgets: buttons, fields, tabs, chips.
+    pub widget: u8,
+    /// Windows, popups, menus, sidebar buttons, cards.
+    pub window: u8,
+    /// Larger plates and containers: toolbar groups, project tiles.
+    pub card: u8,
+}
+
+impl Rounding {
+    pub const NONE: Self = Self { row: 0, widget: 0, window: 0, card: 0 };
+    pub const SMALL: Self = Self { row: 2, widget: 3, window: 4, card: 6 };
+    pub const MEDIUM: Self = Self { row: 4, widget: 6, window: 7, card: 9 };
+    pub const LARGE: Self = Self { row: 6, widget: 9, window: 10, card: 12 };
+
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "none" => Self::NONE,
+            "medium" => Self::MEDIUM,
+            "large" => Self::LARGE,
+            _ => Self::SMALL,
+        }
+    }
+}
+
 /// The look of the interface, as kept in the settings. Names are text, not enums, so that
 /// settings saved by a newer version still load: an unknown name is the dark theme.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -341,11 +378,13 @@ pub struct ThemeSettings {
     /// The own colours.
     pub background: [u8; 3],
     pub text: [u8; 3],
+    /// Corner rounding of the interface: one of [`ROUNDINGS`].
+    pub rounding: String,
 }
 
 impl Default for ThemeSettings {
     fn default() -> Self {
-        Self { name: "dark".into(), accent_from: "theme".into(), accent: [10, 116, 224], background: [36, 36, 36], text: [200, 200, 200] }
+        Self { name: "dark".into(), accent_from: "theme".into(), accent: [10, 116, 224], background: [36, 36, 36], text: [200, 200, 200], rounding: "small".into() }
     }
 }
 
@@ -358,6 +397,11 @@ pub struct WindowsLook {
 }
 
 impl ThemeSettings {
+    /// Corner rounding for these settings.
+    pub fn rounding(&self) -> Rounding {
+        Rounding::from_name(&self.rounding)
+    }
+
     /// Whether anything here changes with the settings of Windows.
     pub fn follows_windows(&self) -> bool {
         self.name == "windows" || self.accent_from == "windows"
@@ -429,6 +473,7 @@ fn registry_dword(key: &str, value: &str) -> Option<u32> {
 }
 
 static CURRENT: RwLock<Palette> = RwLock::new(DARK);
+static CURRENT_ROUNDING: RwLock<Rounding> = RwLock::new(Rounding::SMALL);
 
 /// The colours in use.
 pub fn current() -> Palette {
@@ -437,6 +482,15 @@ pub fn current() -> Palette {
 
 pub fn set_current(p: Palette) {
     *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = p;
+}
+
+/// The corner radii in use.
+pub fn current_rounding() -> Rounding {
+    *CURRENT_ROUNDING.read().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn set_current_rounding(r: Rounding) {
+    *CURRENT_ROUNDING.write().unwrap_or_else(|e| e.into_inner()) = r;
 }
 
 #[cfg(test)]
@@ -515,5 +569,15 @@ mod tests {
     fn settings_without_a_theme_load() {
         let s: ThemeSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(s, ThemeSettings::default());
+        assert_eq!(s.rounding(), Rounding::SMALL);
+    }
+
+    #[test]
+    fn rounding_presets_resolve_and_unknown_falls_back() {
+        assert_eq!(Rounding::from_name("none"), Rounding::NONE);
+        assert_eq!(Rounding::from_name("small"), Rounding::SMALL);
+        assert_eq!(Rounding::from_name("medium"), Rounding::MEDIUM);
+        assert_eq!(Rounding::from_name("large"), Rounding::LARGE);
+        assert_eq!(Rounding::from_name("future_value"), Rounding::SMALL);
     }
 }

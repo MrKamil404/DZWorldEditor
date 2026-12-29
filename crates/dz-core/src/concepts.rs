@@ -111,6 +111,11 @@ pub fn fold(word: &str) -> String {
 /// What a typed word may also be found as in a path, beside itself.
 pub fn patterns(word: &str) -> Vec<&'static str> {
     let w = fold(word);
+    // Specific model identifiers (e.g. `house_1w05`, `wall_ind`, `rock2`) contain digits or
+    // separators; expanding them to a broad concept would match every model of that kind.
+    if w.is_empty() || !w.chars().all(char::is_alphabetic) {
+        return Vec::new();
+    }
     let chars = w.chars().count();
     let mut out: Vec<&'static str> = Vec::new();
     for concept in CONCEPTS {
@@ -240,6 +245,12 @@ mod tests {
         assert!(patterns("kief").contains(&"pinus"));
         assert!(patterns("zzz").is_empty());
         assert!(patterns("first").is_empty() && patterns("cargo").is_empty());
+        // Specific model names with digits or underscores must not expand to the whole category.
+        assert!(patterns("house_1w05").is_empty());
+        assert!(patterns("house1").is_empty());
+        assert!(patterns("wall_ind").is_empty());
+        assert!(patterns("house").contains(&"house"));
+        assert!(patterns("houses").contains(&"house"));
         assert!(found("\\t_", r"dz\plants\tree\t_pinussylvestris_3f.p3d"));
         assert!(!found("\\t_", r"dz\structures\houses\boat_t_1.p3d"));
     }
