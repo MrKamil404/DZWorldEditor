@@ -6857,7 +6857,7 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                             line(ui, t("Generators"), report.generators_with_objects, report.generators_total);
                             if report.has_broken_links() {
                                 ui.add_space(4.0);
-                                ui.colored_label(pal.warn, t("Missing links detected. Auto-repair restores most road and modifier links from geometry, but cannot restore everything (generator links stay unlinked)."));
+                                ui.colored_label(pal.warn, t("Missing links detected. Auto-repair restores most road, modifier and shape/route generator links from geometry, but cannot guarantee every object."));
                             } else {
                                 ui.add_space(4.0);
                                 ui.colored_label(pal.ok, t("No missing object links detected."));
@@ -6873,10 +6873,12 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                             .show(ui, |ui| {
                                 ui.colored_label(
                                     pal.ok,
-                                    tf("Auto-repair restored {0} modifier link(s) and {1} road(s) ({2} road objects). Save the project to keep these changes.", &[
+                                    tf("Auto-repair restored {0} modifier link(s), {1} road(s) ({2} objects) and {3} generator(s) ({4} objects). Save the project to keep these changes.", &[
                                         &res.modifiers_linked.to_string(),
                                         &res.routes_linked.to_string(),
                                         &res.route_objects_linked.to_string(),
+                                        &res.generators_linked.to_string(),
+                                        &res.generator_objects_linked.to_string(),
                                     ]),
                                 );
                             });

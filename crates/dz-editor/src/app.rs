@@ -2432,15 +2432,18 @@ impl App {
             let Some(doc) = &mut self.doc else { return };
             let res = dz_core::repair::repair_links(&mut doc.world);
             let report = dz_core::repair::inspect_links(&doc.world);
-            if res.modifiers_linked > 0 || res.routes_linked > 0 {
+            if res.modifiers_linked > 0 || res.routes_linked > 0 || res.generators_linked > 0 {
                 doc.history.revision += 1;
             }
             (res, report, doc.dir.clone())
         };
         let backups = dir.as_deref().map(|d| dz_core::repair::scan_backup_links(&self.backup_root_of(d))).unwrap_or_default();
-        if res.modifiers_linked > 0 || res.routes_linked > 0 {
+        if res.modifiers_linked > 0 || res.routes_linked > 0 || res.generators_linked > 0 {
             self.outliner_rev += 1;
-            self.info(tf("Repaired {0} modifier link(s) and {1} road(s).", &[&res.modifiers_linked.to_string(), &res.routes_linked.to_string()]));
+            self.info(tf(
+                "Repaired {0} modifier link(s), {1} road(s) and {2} generator(s).",
+                &[&res.modifiers_linked.to_string(), &res.routes_linked.to_string(), &res.generators_linked.to_string()],
+            ));
         }
         self.dialog = Dialog::LinkRepair { report, backups, result: Some(res) };
     }

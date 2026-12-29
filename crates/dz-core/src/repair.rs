@@ -102,6 +102,8 @@ pub struct LinkRepairResult {
     pub routes_linked: usize,
     pub route_objects_linked: usize,
     pub road_parts_total: usize,
+    pub generators_linked: usize,
+    pub generator_objects_linked: usize,
 }
 
 /// Link health status of one project backup folder.
@@ -174,8 +176,8 @@ fn pt_seg_dist(px: f32, pz: f32, ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
     (px - (ax + t * vx)).hypot(pz - (az + t * vz))
 }
 
-/// Rebuilds lost `attached` links on terrain modifiers and `objects` lists on classic roads from
-/// object positions and route geometry. Does not guess generator object ownership.
+/// Rebuilds lost `attached` links on terrain modifiers, `objects` lists on classic roads, and
+/// `objects` lists on generators with a shape or route target from object positions and models.
 pub fn repair_links(w: &mut World) -> LinkRepairResult {
     let mut out = LinkRepairResult::default();
     let mut gen_mods: HashSet<u64> = HashSet::new();
@@ -314,7 +316,146 @@ pub fn repair_links(w: &mut World) -> LinkRepairResult {
             w.routes[ri].objects = ids;
         }
     }
+
+    // 3. Relink generators that have a concrete Shape or Route target using the models referenced by `kind`.
+    let mut used_gen: HashSet<u32> = HashSet::new();
+    for g in &w.generators {
+        for &id in &g.objects {
+            used_gen.insert(id);
+        }
+    }
+    let gen_count = w.generators.len();
+    for gi in 0..gen_count {
+        if !w.generators[gi].objects.is_empty() {
+            continue;
+        }
+        let is_forest = matches!(w.generators[gi].kind, crate::library::GeneratorKind::Forest(_));
+        let is_fence = matches!(w.generators[gi].kind, crate::library::GeneratorKind::Fence(_));
+        let mut model_set: HashSet<String> = HashSet::new();
+        if let Ok(val) = serde_json::to_value(&w.generators[gi].kind) {
+            collect_p3d_paths(&val, &mut model_set);
+        }
+        if model_set.is_empty() && !is_forest {
+            continue;
+        }
+        let target = w.generators[gi].target.clone();
+        let mut found: Vec<u32> = Vec::new();
+        let matches_model = |path: &str| -> bool {
+            if !model_set.is_empty() {
+                model_set.contains(&ObjectStore::normalize_path(path))
+            } else {
+                is_forest && crate::check::is_plant(path)
+            }
+        };
+        match target {
+            crate::library::GenTarget::Shape { layer, index } => {
+                let Some(sh) = w.shape_layers.iter().find(|l| l.name == layer).and_then(|l| l.shapes.get(index)) else { continue };
+                let pts = &sh.points;
+                if pts.is_empty() { continue; }
+                let (mut min_x, mut max_x, mut min_z, mut max_z) = (f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY);
+                for p in pts {
+                    min_x = min_x.min(p[0]);
+                    max_x = max_x.max(p[0]);
+                    min_z = min_z.min(p[1]);
+                    max_z = max_z.max(p[1]);
+                }
+                let is_poly = sh.kind == crate::shapes::ShapeKind::Polygon;
+                let pad = if is_fence { 4.0 } else if is_poly { 2.0 } else { 6.0 };
+                w.objects.for_each_in(min_x - pad, min_z - pad, max_x + pad, max_z + pad, |id, o| {
+                    if used_gen.contains(&id) || used_road.contains(&id) {
+                        return;
+                    }
+                    let path = w.objects.model_path(o);
+                    if !matches_model(path) {
+                        return;
+                    }
+                    let inside = if is_fence {
+                        let n_edges = if is_poly { pts.len() } else { pts.len().saturating_sub(1) };
+                        (0..n_edges).any(|i| {
+                            let a = pts[i];
+                            let b = pts[(i + 1) % pts.len()];
+                            pt_seg_dist(o.x, o.z, a[0], a[1], b[0], b[1]) <= 4.0
+                        })
+                    } else if is_poly {
+                        pt_in_polygon(o.x, o.z, pts)
+                    } else {
+                        pts.windows(2).any(|w2| pt_seg_dist(o.x, o.z, w2[0][0], w2[0][1], w2[1][0], w2[1][1]) <= 6.0)
+                    };
+                    if inside {
+                        found.push(id);
+                    }
+                });
+            }
+            crate::library::GenTarget::Route(route_id) => {
+                let Some(rt) = w.routes.iter().find(|r| r.id == route_id) else { continue };
+                if rt.centerline.len() < 2 { continue; }
+                let mut seen: HashSet<u32> = HashSet::new();
+                for seg in rt.centerline.windows(2) {
+                    let (ax, az) = (seg[0][0], seg[0][1]);
+                    let (bx, bz) = (seg[1][0], seg[1][1]);
+                    w.objects.for_each_in(ax.min(bx) - 14.0, az.min(bz) - 14.0, ax.max(bx) + 14.0, az.max(bz) + 14.0, |id, o| {
+                        if seen.contains(&id) || used_gen.contains(&id) || used_road.contains(&id) {
+                            return;
+                        }
+                        if !matches_model(w.objects.model_path(o)) {
+                            return;
+                        }
+                        if pt_seg_dist(o.x, o.z, ax, az, bx, bz) <= 14.0 {
+                            seen.insert(id);
+                        }
+                    });
+                }
+                found.extend(seen);
+            }
+            _ => {}
+        }
+        if !found.is_empty() {
+            found.sort_unstable();
+            found.dedup();
+            for &id in &found {
+                used_gen.insert(id);
+            }
+            out.generators_linked += 1;
+            out.generator_objects_linked += found.len();
+            w.generators[gi].objects = found;
+        }
+    }
     out
+}
+
+fn collect_p3d_paths(v: &serde_json::Value, out: &mut HashSet<String>) {
+    match v {
+        serde_json::Value::String(s) => {
+            if s.to_ascii_lowercase().ends_with(".p3d") {
+                out.insert(ObjectStore::normalize_path(s));
+            }
+        }
+        serde_json::Value::Array(arr) => {
+            for x in arr {
+                collect_p3d_paths(x, out);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for val in map.values() {
+                collect_p3d_paths(val, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn pt_in_polygon(px: f32, pz: f32, pts: &[[f32; 2]]) -> bool {
+    let mut inside = false;
+    let mut j = pts.len() - 1;
+    for i in 0..pts.len() {
+        let (xi, zi) = (pts[i][0], pts[i][1]);
+        let (xj, zj) = (pts[j][0], pts[j][1]);
+        if ((zi > pz) != (zj > pz)) && (px < (xj - xi) * (pz - zi) / (zj - zi + 1e-12) + xi) {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
 }
 
 /// Lightly inspects `project.dzwe` inside each backup folder in `backup_root` (newest first, up to 20).

@@ -29024,25 +29024,10 @@
     "de": "{0}: {1} / {2} verknüpft",
     "ru": "{0}: {1} / {2} связано"
   },
-  "Missing links detected. Auto-repair restores most road and modifier links from geometry, but cannot restore everything (generator links stay unlinked).": {
-    "pl": "Wykryto brakujące powiązania. Autonaprawa przywraca większość powiązań dróg i modyfikatorów na podstawie geometrii, ale nie wszystko (powiązania generatorów pozostaną odpięte).",
-    "de": "Fehlende Verknüpfungen erkannt. Die automatische Reparatur stellt die meisten Straßen- und Modifikatorverknüpfungen anhand der Geometrie wieder her, aber nicht alles (Generatorverknüpfungen bleiben getrennt).",
-    "ru": "Обнаружены отсутствующие связи. Автовосстановление вернёт большинство связей дорог и модификаторов по геометрии, но не всё (связи генераторов останутся отсоединёнными)."
-  },
   "No missing object links detected.": {
     "pl": "Nie wykryto brakujących powiązań obiektów.",
     "de": "Keine fehlenden Objektverknüpfungen erkannt.",
     "ru": "Отсутствующих связей объектов не обнаружено."
-  },
-  "Auto-repair restored {0} modifier link(s) and {1} road(s) ({2} road objects). Save the project to keep these changes.": {
-    "pl": "Autonaprawa przywróciła {0} powiązań modyfikatorów i {1} dróg ({2} obiektów dróg). Zapisz projekt, aby zachować zmiany.",
-    "de": "Die automatische Reparatur hat {0} Modifikatorverknüpfung(en) und {1} Straße(n) ({2} Straßenobjekte) wiederhergestellt. Speichere das Projekt, um die Änderungen zu behalten.",
-    "ru": "Автовосстановление вернуло {0} связей модификаторов и {1} дорог ({2} объектов дорог). Сохраните проект, чтобы сохранить изменения."
-  },
-  "Repaired {0} modifier link(s) and {1} road(s).": {
-    "pl": "Naprawiono {0} powiązań modyfikatorów i {1} dróg.",
-    "de": "{0} Modifikatorverknüpfung(en) und {1} Straße(n) repariert.",
-    "ru": "Восстановлено {0} связей модификаторов и {1} дорог."
   },
   "Backups check": {
     "pl": "Sprawdzenie kopii zapasowych",
@@ -29083,5 +29068,20 @@
     "pl": "Najpierw otwórz projekt.",
     "de": "Öffne zuerst ein Projekt.",
     "ru": "Сначала откройте проект."
+  },
+  "Missing links detected. Auto-repair restores most road, modifier and shape/route generator links from geometry, but cannot guarantee every object.": {
+    "pl": "Wykryto brakujące powiązania. Autonaprawa przywraca większość powiązań dróg, modyfikatorów i generatorów (na kształtach/drogach) na podstawie geometrii, ale nie gwarantuje każdego obiektu.",
+    "de": "Fehlende Verknüpfungen erkannt. Die automatische Reparatur stellt die meisten Straßen-, Modifikator- und Generatorverknüpfungen (Form/Straße) anhand der Geometrie wieder her, garantiert jedoch nicht jedes Objekt.",
+    "ru": "Обнаружены отсутствующие связи. Автовосстановление вернёт большинство связей дорог, модификаторов и генераторов (по формам/дорогам) по геометрии, но не гарантирует каждый объект."
+  },
+  "Auto-repair restored {0} modifier link(s), {1} road(s) ({2} objects) and {3} generator(s) ({4} objects). Save the project to keep these changes.": {
+    "pl": "Autonaprawa przywróciła {0} powiązań modyfikatorów, {1} dróg ({2} obiektów) i {3} generatorów ({4} obiektów). Zapisz projekt, aby zachować zmiany.",
+    "de": "Die automatische Reparatur hat {0} Modifikatorverknüpfung(en), {1} Straße(n) ({2} Objekte) und {3} Generator(en) ({4} Objekte) wiederhergestellt. Speichere das Projekt, um die Änderungen zu behalten.",
+    "ru": "Автовосстановление вернуло {0} связей модификаторов, {1} дорог ({2} объектов) и {3} генераторов ({4} объектов). Сохраните проект, чтобы сохранить изменения."
+  },
+  "Repaired {0} modifier link(s), {1} road(s) and {2} generator(s).": {
+    "pl": "Naprawiono {0} powiązań modyfikatorów, {1} dróg i {2} generatorów.",
+    "de": "{0} Modifikatorverknüpfung(en), {1} Straße(n) und {2} Generator(en) repariert.",
+    "ru": "Восстановлено {0} связей модификаторов, {1} дорог и {2} генераторов."
   }
 }
