@@ -123,6 +123,14 @@ pub fn warn_nothing(app: &mut App) {
     app.warn(t("Nothing was painted: no ground here meets the conditions of the brush"));
 }
 
+/// How many ground conditions are currently switched on.
+pub fn active_count(c: &Conditions) -> usize {
+    [c.height.is_some(), c.slope.is_some(), c.hollow.is_some(), c.wetness.is_some(), c.water_dist.is_some(), c.road_dist.is_some()]
+        .into_iter()
+        .filter(|&b| b)
+        .count()
+}
+
 /// The conditions of the brush in its panel.
 pub fn panel(app: &App, ui: &mut egui::Ui, c: &mut Conditions) {
     // The tick shows that the brush has conditions while they are folded away.
@@ -130,7 +138,7 @@ pub fn panel(app: &App, ui: &mut egui::Ui, c: &mut Conditions) {
     crate::theme::subsection(ui, &title, !c.is_empty(), |ui| {
         conditions(app, ui, c);
         if !c.is_empty() {
-            row(ui, &t("Ragged edges"), |ui| { ui.add(ValueField::new(&mut c.edge_noise, 0.0..=50.0).suffix(" m")); });
+            crate::theme::slider_field(ui, &t("Ragged edges"), ValueField::new(&mut c.edge_noise, 0.0..=50.0).suffix(" m"));
         }
     });
 }

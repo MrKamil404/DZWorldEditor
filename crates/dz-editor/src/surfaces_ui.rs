@@ -3,7 +3,7 @@
 use crate::app::App;
 use crate::i18n::{t, tf};
 use crate::icons;
-use crate::theme::{self, row, section};
+use crate::theme::{self, row};
 use dz_core::surfaces::{surface_of, ClutterPick, MapSurface, SurfaceCatalog};
 use eframe::egui::{self, RichText};
 
@@ -59,6 +59,10 @@ fn surface_pick(ui: &mut egui::Ui, id: &str, cat: &SurfaceCatalog, value: &mut S
     changed
 }
 
+pub(crate) fn new_for_layer(texture: &str, base: &str) -> MapSurface {
+    new_for(texture, base)
+}
+
 /// The panel in the paint mode, under the surface layers.
 pub fn panel(app: &mut App, ui: &mut egui::Ui) {
     let cat = app.surface_catalog.clone();
@@ -67,12 +71,26 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
     let mut changed = false;
     let mut open_editor = None;
     let mut read_cfg: Option<std::path::PathBuf> = None;
-    section(ui, &icons::with(icons::FOOTPRINTS, &t("Surfaces in the game")), true, |ui| {
+    let pal = theme::pal();
+    let (badge_text, badge_col) = {
+        let own = &doc.world.meta.config.surfaces;
+        let unmapped = layer.as_ref().is_some_and(|l| {
+            let (m, g) = surface_of(&l.texture, own, &cat);
+            m.is_none() && g.is_none()
+        });
+        if unmapped {
+            let name = layer.as_ref().map(|l| l.name.as_str()).unwrap_or("");
+            (tf("none for {0}", &[name]), pal.warn)
+        } else {
+            (tf("{0} custom", &[&own.len().to_string()]), pal.text_dim)
+        }
+    };
+    theme::section_badge(ui, &icons::with(icons::FOOTPRINTS, &t("Surfaces in the game")), false, Some((&badge_text, badge_col)), |ui| {
         if cat.surfaces.is_empty() {
-            theme::card(ui, theme::pal().warn.gamma_multiply(0.75), |ui| {
+            theme::card(ui, pal.warn.gamma_multiply(0.75), |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(theme::pal().warn, icons::WARNING);
-                    ui.colored_label(theme::pal().warn, t("No surfaces of the game were found on the work drive"));
+                    ui.colored_label(pal.warn, icons::WARNING);
+                    ui.colored_label(pal.warn, t("No surfaces of the game were found on the work drive"));
                 });
             });
             ui.add_space(4.0);
@@ -82,47 +100,62 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
             let (mine, game) = surface_of(&l.texture, own, &cat);
             let mine = mine.and_then(|m| own.iter().position(|o| std::ptr::eq(o, m)));
             let stroke = match (mine, game) {
-                (Some(_), _) => theme::pal().accent.gamma_multiply(0.7),
-                (None, Some(_)) => theme::pal().border,
-                (None, None) => theme::pal().warn.gamma_multiply(0.75),
+                (Some(_), _) => pal.accent.gamma_multiply(0.7),
+                (None, Some(_)) => pal.border,
+                (None, None) => pal.warn.gamma_multiply(0.75),
             };
             theme::card(ui, stroke, |ui| {
-                ui.label(RichText::new(tf("Layer {0}", &[&l.name])).font(icons::strong(13.0)).color(theme::pal().text_bright));
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tf("Layer {0}", &[&l.name])).font(icons::strong(12.5)).color(pal.text_bright));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        match (mine, game) {
+                            (Some(i), _) => {
+                                let s = &own[i];
+                                let lbl = if s.replaces { format!("{} ({})", s.base, t("changed")) } else { s.name.clone() };
+                                ui.label(RichText::new(lbl).size(11.0).color(pal.toggle_on_text));
+                            }
+                            (None, Some(g)) => {
+                                ui.label(RichText::new(&g.class).size(11.0).color(pal.text_dim));
+                            }
+                            (None, None) => {
+                                ui.label(RichText::new(t("none")).size(11.0).color(pal.warn));
+                            }
+                        }
+                    });
+                });
+                ui.add_space(4.0);
                 match (mine, game) {
                     (Some(i), _) => {
-                        let s = &own[i];
-                        let desc = if s.replaces {
-                            tf("{0} of the game, changed for this map", &[&s.base])
-                        } else {
-                            tf("Surface of the map {0}, based on {1}", &[&s.name, &s.base])
-                        };
-                        ui.add(egui::Label::new(RichText::new(desc).small().color(theme::pal().toggle_on_text)).wrap());
-                        ui.add_space(4.0);
-                        if ui.add(egui::Button::new(icons::with(icons::PENCIL_SIMPLE, &t("Edit"))).min_size(egui::vec2(0.0, 24.0))).clicked() {
+                        let w = ui.available_width();
+                        if ui.add(egui::Button::new(icons::with(icons::PENCIL_SIMPLE, &t("Edit"))).min_size(egui::vec2(w, 24.0))).clicked() {
                             open_editor = Some(i);
                         }
                     }
                     (None, Some(g)) => {
-                        ui.add(egui::Label::new(RichText::new(tf("Surface of the game {0}", &[&g.class])).small().color(theme::pal().text_dim)).wrap());
-                        ui.add_space(4.0);
-                        if ui.add(egui::Button::new(icons::with(icons::SLIDERS_HORIZONTAL, &t("Change it for this map"))).min_size(egui::vec2(0.0, 24.0))).on_hover_text(t("Writes the class of the game again in the map's config, with the changes: everywhere the mod is loaded.")).clicked() {
-                            own.push(MapSurface { base: g.class.clone(), replaces: true, ..Default::default() });
-                            open_editor = Some(own.len() - 1);
-                            changed = true;
-                        }
-                        if ui.add(egui::Button::new(icons::with(icons::PLUS, &t("A new surface for this texture"))).min_size(egui::vec2(0.0, 24.0))).clicked() {
-                            own.push(new_for(&l.texture, &g.class));
-                            open_editor = Some(own.len() - 1);
-                            changed = true;
-                        }
+                        theme::button_columns(ui, 2, |c| {
+                            let w0 = c[0].available_width();
+                            if c[0].add(egui::Button::new(RichText::new(t("Change for map")).size(11.5)).min_size(egui::vec2(w0, 24.0)))
+                                .on_hover_text(t("Writes the class of the game again in the map's config, with the changes: everywhere the mod is loaded."))
+                                .clicked()
+                            {
+                                own.push(MapSurface { base: g.class.clone(), replaces: true, ..Default::default() });
+                                open_editor = Some(own.len() - 1);
+                                changed = true;
+                            }
+                            let w1 = c[1].available_width();
+                            if c[1].add(egui::Button::new(RichText::new(format!("{} {}", icons::PLUS, t("New for this"))).size(11.5)).min_size(egui::vec2(w1, 24.0))).clicked() {
+                                own.push(new_for(&l.texture, &g.class));
+                                open_editor = Some(own.len() - 1);
+                                changed = true;
+                            }
+                        });
                     }
                     (None, None) => {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.colored_label(theme::pal().warn, icons::WARNING);
-                            ui.add(egui::Label::new(RichText::new(t("No surface of the game is named like this texture: in the game it has no grass, and the sounds and physics of the default ground.")).small().color(theme::pal().warn)).wrap());
-                        });
-                        ui.add_space(4.0);
-                        if ui.add(egui::Button::new(RichText::new(icons::with(icons::PLUS, &t("Make a surface for this layer"))).color(theme::pal().on_accent)).fill(theme::pal().accent).stroke(egui::Stroke::NONE).min_size(egui::vec2(0.0, 24.0))).clicked() {
+                        let w = ui.available_width();
+                        if ui.add(egui::Button::new(RichText::new(icons::with(icons::PLUS, &t("Make a surface for this layer"))).size(11.5).color(pal.on_accent)).fill(pal.accent).stroke(egui::Stroke::NONE).min_size(egui::vec2(w, 24.0)))
+                            .on_hover_text(t("No surface of the game is named like this texture: in the game it has no grass, and the sounds and physics of the default ground."))
+                            .clicked()
+                        {
                             own.push(new_for(&l.texture, "en_grass1"));
                             open_editor = Some(own.len() - 1);
                             changed = true;
@@ -133,14 +166,10 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(6.0);
         }
         let mut remove = None;
-        if own.is_empty() {
-            theme::card(ui, theme::pal().border, |ui| {
-                ui.label(RichText::new(t("The map has no surfaces of its own.")).small().color(theme::pal().text_dim));
-            });
-        } else {
+        if !own.is_empty() {
             egui::Frame::new()
-                .fill(theme::pal().card)
-                .stroke(egui::Stroke::new(1.0_f32, theme::pal().border))
+                .fill(pal.card)
+                .stroke(egui::Stroke::new(1.0_f32, pal.border))
                 .corner_radius(4)
                 .inner_margin(egui::Margin::same(4))
                 .show(ui, |ui| {
@@ -149,7 +178,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                         let name = if s.replaces { format!("{} ({})", s.base, t("changed")) } else { s.name.clone() };
                         let selected = app.surface_edit == Some(i);
                         let tip = if s.replaces { String::new() } else { format!("{}*  ← {}", s.files, s.base) };
-                        let row_bg = if selected { theme::pal().accent_soft } else if i % 2 == 1 { theme::pal().row_alt } else { egui::Color32::TRANSPARENT };
+                        let row_bg = if selected { pal.accent_soft } else if i % 2 == 1 { pal.row_alt } else { egui::Color32::TRANSPARENT };
                         egui::Frame::new().fill(row_bg).corner_radius(3).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -164,55 +193,63 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
                         });
                     }
                 });
+            ui.add_space(6.0);
         }
         if let Some(i) = remove {
             own.remove(i);
             changed = true;
             app.surface_edit = None;
         }
-        ui.add_space(6.0);
-        let w = ui.available_width();
-        if ui.add(egui::Button::new(icons::with(icons::PLUS, &t("New surface"))).min_size(egui::vec2(w, 24.0))).clicked() {
-            let n = own.len() + 1;
-            own.push(MapSurface { name: format!("{}_surface{n}", doc.world.meta.map_id.to_ascii_lowercase()), files: String::new(), base: "en_grass1".into(), ..Default::default() });
-            open_editor = Some(own.len() - 1);
-            changed = true;
-        }
-        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
-            ui.spacing_mut().interact_size.y = 24.0;
-            ui.menu_button(icons::with(icons::SLIDERS_HORIZONTAL, &t("Change a surface of the game")), |ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                let sid = ui.make_persistent_id("replace_search");
-                let mut search: String = ui.data_mut(|d| d.get_temp(sid).unwrap_or_default());
-                ui.add(egui::TextEdit::singleline(&mut search).hint_text(t("Search...")).desired_width(200.0));
-                ui.data_mut(|d| d.insert_temp(sid, search.clone()));
-                let needle = search.to_ascii_lowercase();
-                let mut picked = None;
-                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-                    for g in cat.terrain_surfaces().filter(|g| needle.is_empty() || g.class.to_ascii_lowercase().contains(&needle)) {
-                        if ui.button(format!("{}   ({})", g.class, g.addon)).clicked() { picked = Some(g.class.clone()); }
-                    }
-                });
-                if let Some(pick) = picked {
-                    if let Some(i) = own.iter().position(|s| s.replaces && s.base.eq_ignore_ascii_case(&pick)) {
-                        open_editor = Some(i);
-                    } else {
-                        own.push(MapSurface { base: pick, replaces: true, ..Default::default() });
-                        open_editor = Some(own.len() - 1);
-                        changed = true;
-                    }
-                    ui.close_menu();
-                }
-            });
-        });
-        if ui.add(egui::Button::new(icons::with(icons::FILE_ARROW_DOWN, &t("Read the map's CfgSurfaces..."))).min_size(egui::vec2(w, 24.0))).on_hover_text(t("Takes the surfaces a config of the map defines (CfgSurfaces) into the project; they are written again on export.")).clicked() {
-            let root = app.settings.tools.work_drive.clone();
-            if let Some(f) = rfd::FileDialog::new().add_filter("Config", &["cpp", "hpp"]).set_directory(&root).pick_file() {
-                read_cfg = Some(f);
+        // Compact 3-button action bar (New / Override game / Read CfgSurfaces)
+        theme::button_columns(ui, 3, |c| {
+            let w0 = c[0].available_width();
+            if c[0].add(egui::Button::new(RichText::new(format!("{} {}", icons::PLUS, t("New"))).size(11.5)).min_size(egui::vec2(w0, 24.0)))
+                .on_hover_text(t("New surface"))
+                .clicked()
+            {
+                let n = own.len() + 1;
+                own.push(MapSurface { name: format!("{}_surface{n}", doc.world.meta.map_id.to_ascii_lowercase()), files: String::new(), base: "en_grass1".into(), ..Default::default() });
+                open_editor = Some(own.len() - 1);
+                changed = true;
             }
-        }
-        ui.add_space(2.0);
-        crate::panels::about(ui, &t("New surfaces are written to surfaces/config.cpp of the map on export, with the footsteps of the surface they sound like."));
+            c[1].with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                ui.spacing_mut().interact_size.y = 24.0;
+                ui.menu_button(RichText::new(t("From game")).size(11.5), |ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    let sid = ui.make_persistent_id("replace_search");
+                    let mut search: String = ui.data_mut(|d| d.get_temp(sid).unwrap_or_default());
+                    ui.add(egui::TextEdit::singleline(&mut search).hint_text(t("Search...")).desired_width(200.0));
+                    ui.data_mut(|d| d.insert_temp(sid, search.clone()));
+                    let needle = search.to_ascii_lowercase();
+                    let mut picked = None;
+                    egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                        for g in cat.terrain_surfaces().filter(|g| needle.is_empty() || g.class.to_ascii_lowercase().contains(&needle)) {
+                            if ui.button(format!("{}   ({})", g.class, g.addon)).clicked() { picked = Some(g.class.clone()); }
+                        }
+                    });
+                    if let Some(pick) = picked {
+                        if let Some(i) = own.iter().position(|s| s.replaces && s.base.eq_ignore_ascii_case(&pick)) {
+                            open_editor = Some(i);
+                        } else {
+                            own.push(MapSurface { base: pick, replaces: true, ..Default::default() });
+                            open_editor = Some(own.len() - 1);
+                            changed = true;
+                        }
+                        ui.close_menu();
+                    }
+                }).response.on_hover_text(t("Change a surface of the game"));
+            });
+            let w2 = c[2].available_width();
+            if c[2].add(egui::Button::new(RichText::new(t("Load...")).size(11.5)).min_size(egui::vec2(w2, 24.0)))
+                .on_hover_text(t("Takes the surfaces a config of the map defines (CfgSurfaces) into the project; they are written again on export."))
+                .clicked()
+            {
+                let root = app.settings.tools.work_drive.clone();
+                if let Some(f) = rfd::FileDialog::new().add_filter("Config", &["cpp", "hpp"]).set_directory(&root).pick_file() {
+                    read_cfg = Some(f);
+                }
+            }
+        });
     });
     if let Some(i) = open_editor {
         app.surface_edit = Some(i);

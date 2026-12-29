@@ -379,7 +379,7 @@ pub(super) fn panel(ui: &mut egui::Ui, g: &mut TownGen, cx: &KindContext) {
             layer_pick(ui, "town_yard", t("Yards"), &mut s.yard, &cx.layers, &cx.layer_pics);
             layer_pick(ui, "town_roadside", t("Roadside"), &mut s.roadside, &cx.layers, &cx.layer_pics);
             layer_pick(ui, "town_middle", t("In the middle"), &mut s.middle, &cx.layers, &cx.layer_pics);
-            row(ui, &t("Past the road's edge m"), |ui| { ui.add(crate::theme::ValueField::new(&mut s.past_road, -5.0..=15.0)).on_hover_text(t("How far the surface under a street reaches past its edge on each side. 0 is as wide as the street with its pavements, below 0 is narrower.")); });
+            crate::theme::slider_field(ui, &t("Past the road's edge m"), crate::theme::ValueField::new(&mut s.past_road, -5.0..=15.0)).on_hover_text(t("How far the surface under a street reaches past its edge on each side. 0 is as wide as the street with its pavements, below 0 is narrower."));
         }
     });
 }

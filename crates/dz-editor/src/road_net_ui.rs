@@ -2688,19 +2688,34 @@ fn compass(dx: f32, dz: f32) -> String {
 
 /// The switch between the classic roads of game parts and generated roads.
 pub fn system_switch(app: &mut App, ui: &mut egui::Ui) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
-        for (s, name, tip) in [
-            (RoadSystem::Classic, "Classic roads", "Roads laid from the game's road parts, as Terrain Builder lays them."),
-            (RoadSystem::Generated, "Generated roads", "Roads made of models the editor generates: any curve, junctions at any angle. Experimental."),
-        ] {
-            if ui.selectable_label(app.net.system == s, t(name)).on_hover_text(t(tip)).clicked() {
-                app.net.system = s;
-                app.line.points.clear();
-            }
-        }
+    let pal = theme::pal();
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 4 }).show(ui, |ui| {
+        egui::Frame::new()
+            .fill(pal.plate)
+            .stroke(egui::Stroke::new(1.0_f32, pal.plate_edge))
+            .corner_radius(theme::round().widget)
+            .inner_margin(egui::Margin::same(2))
+            .show(ui, |ui| {
+                ui.columns(2, |cols| {
+                    for (idx, (s, name, tip)) in [
+                        (RoadSystem::Classic, "Classic roads", "Roads laid from the game's road parts, as Terrain Builder lays them."),
+                        (RoadSystem::Generated, "Generated roads", "Roads made of models the editor generates: any curve, junctions at any angle. Experimental."),
+                    ].into_iter().enumerate() {
+                        let on = app.net.system == s;
+                        let w = cols[idx].available_width();
+                        let b = egui::Button::new(egui::RichText::new(t(name)).size(11.5).color(if on { pal.toggle_on_text } else { pal.text }))
+                            .fill(if on { pal.toggle_on } else { Color32::TRANSPARENT })
+                            .stroke(egui::Stroke::NONE)
+                            .corner_radius(theme::round().row)
+                            .min_size(vec2(w, 22.0));
+                        if cols[idx].add(b).on_hover_text(t(tip)).clicked() {
+                            app.net.system = s;
+                            app.line.points.clear();
+                        }
+                    }
+                });
+            });
     });
-    ui.add_space(4.0);
 }
 
 #[cfg(test)]

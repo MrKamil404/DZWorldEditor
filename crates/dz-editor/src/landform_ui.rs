@@ -719,7 +719,7 @@ fn steps(ui: &mut egui::Ui, g: &mut LandformGen, p: &PanelContext) {
 
 /// A number with a hint.
 fn hinted(ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeInclusive<f32>, hint: String) {
-    row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, range)).on_hover_text(hint); });
+    crate::theme::slider_field(ui, &label, crate::theme::ValueField::new(v, range)).on_hover_text(hint);
 }
 
 fn step_fields(ui: &mut egui::Ui, kind: &mut StepKind, index: usize, p: &PanelContext) {
@@ -775,7 +775,7 @@ fn step_fields(ui: &mut egui::Ui, kind: &mut StepKind, index: usize, p: &PanelCo
         }
         StepKind::Scree(r) => {
             hinted(ui, t("Scree slope °"), &mut r.talus, 5.0..=80.0, t("Slopes steeper than this slide down into scree."));
-            row(ui, &t("Passes"), |ui| { ui.add(crate::theme::ValueField::new(&mut r.passes, 1..=300)); });
+            crate::theme::slider_field(ui, &t("Passes"), crate::theme::ValueField::new(&mut r.passes, 1..=300));
         }
         StepKind::Base(b) => {
             crate::theme::check(ui, &mut b.new_shape, t("Start from a new shape")).on_hover_text(t("Off: the terrain there now is worn into valleys. On: a new shape of the Terrain shape generator is made first."));
@@ -804,7 +804,7 @@ fn step_fields(ui: &mut egui::Ui, kind: &mut StepKind, index: usize, p: &PanelCo
         }
         StepKind::Rivers(r) => {
             hinted(ui, t("Strength"), &mut r.strength, 0.0..=1.0, t("How hard the rivers cut."));
-            row(ui, &t("Time"), |ui| { ui.add(crate::theme::ValueField::new(&mut r.time, 10..=600)).on_hover_text(t("How long the rivers work. Longer gives deeper valleys and takes longer.")); });
+            crate::theme::slider_field(ui, &t("Time"), crate::theme::ValueField::new(&mut r.time, 10..=600)).on_hover_text(t("How long the rivers work. Longer gives deeper valleys and takes longer."));
             hinted(ui, t("Keeps rising"), &mut r.uplift, 0.0..=1.0, t("How much the ground keeps rising while it is worn: high for young, sharp ranges, low for worn ones."));
             hinted(ui, t("Rock layers"), &mut r.rock, 0.0..=1.0, t("How much harder and softer layers of rock differ. They make benches and cliffs."));
             number(ui, t("Thickness of a layer m"), &mut r.rock_layer, 5.0..=300.0);

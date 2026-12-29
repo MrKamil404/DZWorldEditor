@@ -5844,8 +5844,8 @@ fn lighting_menu(app: &mut App, ui: &mut egui::Ui) {
             .map(|r| (r.latitude, r.start_day, r.start_date_str.clone(), r.start_time_str.clone()))
             .unwrap_or_else(|| (50.0, 237, "25/8/2015".into(), "9:00".into()));
         let mut changed = false;
-        theme::row(ui, &t("Time of day"), |ui| { changed |= ui.add(crate::theme::ValueField::new(&mut app.time_of_day, 0.0..=24.0).custom_formatter(|v, _| format!("{}:{:02}", (v as u32) % 24, ((v.fract()) * 60.0) as u32))).changed(); });
-        theme::row(ui, &t("Overcast"), |ui| { changed |= ui.add(crate::theme::ValueField::new(&mut app.overcast, 0.0..=1.0)).changed(); });
+        changed |= crate::theme::slider_field(ui, &t("Time of day"), crate::theme::ValueField::new(&mut app.time_of_day, 0.0..=24.0).custom_formatter(|v, _| format!("{}:{:02}", (v as u32) % 24, ((v.fract()) * 60.0) as u32))).changed();
+        changed |= crate::theme::slider_field(ui, &t("Overcast"), crate::theme::ValueField::new(&mut app.overcast, 0.0..=1.0)).changed();
         if changed {
             let shadow_range = app.settings.lighting.shadow_range;
             let exposure = app.settings.lighting.exposure;
@@ -5881,15 +5881,15 @@ fn lighting_menu(app: &mut App, ui: &mut egui::Ui) {
 
         ui.separator();
         let l = &mut app.settings.lighting;
-        theme::row(ui, &t("Sun azimuth"), |ui| { ui.add(crate::theme::ValueField::new(&mut l.azimuth, 0.0..=360.0).suffix("°")); });
-        theme::row(ui, &t("Sun elevation"), |ui| { ui.add(crate::theme::ValueField::new(&mut l.elevation, -20.0..=90.0).suffix("°")); });
-        theme::row(ui, &t("Sun strength"), |ui| { ui.add(crate::theme::ValueField::new(&mut l.strength, 0.0..=2.0)); });
+        crate::theme::slider_field(ui, &t("Sun azimuth"), crate::theme::ValueField::new(&mut l.azimuth, 0.0..=360.0).suffix("°"));
+        crate::theme::slider_field(ui, &t("Sun elevation"), crate::theme::ValueField::new(&mut l.elevation, -20.0..=90.0).suffix("°"));
+        crate::theme::slider_field(ui, &t("Sun strength"), crate::theme::ValueField::new(&mut l.strength, 0.0..=2.0));
         theme::row(ui, &t("Sun colour"), |ui| { ui.color_edit_button_rgb(&mut l.color); });
-        theme::row(ui, &t("Ambient"), |ui| { ui.add(crate::theme::ValueField::new(&mut l.ambient, 0.0..=2.0)); });
-        theme::row(ui, &t("Exposure"), |ui| { ui.add(crate::theme::ValueField::new(&mut l.exposure, 0.25..=2.5)); });
-        theme::row(ui, &t("Fog"), |ui| { ui.add(crate::theme::ValueField::new(&mut l.fog, 0.0..=6.0)); });
+        crate::theme::slider_field(ui, &t("Ambient"), crate::theme::ValueField::new(&mut l.ambient, 0.0..=2.0));
+        crate::theme::slider_field(ui, &t("Exposure"), crate::theme::ValueField::new(&mut l.exposure, 0.25..=2.5));
+        crate::theme::slider_field(ui, &t("Fog"), crate::theme::ValueField::new(&mut l.fog, 0.0..=6.0));
         ui.checkbox(&mut app.show_shadows, t("Shadows"));
-        theme::row(ui, &t("Shadow range"), |ui| { ui.add(crate::theme::ValueField::new(&mut l.shadow_range, 60.0..=2000.0).logarithmic(true).suffix(" m")); });
+        crate::theme::slider_field(ui, &t("Shadow range"), crate::theme::ValueField::new(&mut l.shadow_range, 60.0..=2000.0).logarithmic(true).suffix(" m"));
         if ui.button(t("Reset")).clicked() {
             app.settings.lighting = Lighting::default();
         }

@@ -3484,42 +3484,127 @@ fn edit_menu(ui: &mut egui::Ui, pick: &Pick, locked: bool, acts: &mut Vec<Act>) 
     if locked { locked_note(ui); }
 }
 
-/// The forest presets as the Content Browser shows them, the library's own first: the same
-/// tiles and pictures, dragged onto a shape to make a forest generator there, with the same
-/// menu. A click takes one to the forest brush.
-pub fn forest_tiles(app: &mut App, ui: &mut egui::Ui) {
+/// Forest presets in the Forest sidebar: compact list (default, matching Paint's layers list)
+/// or 4-column tile grid, with search filtering, click-to-paint and drag-onto-shape.
+pub fn forest_presets_view(app: &mut App, ui: &mut egui::Ui, filter: &str, grid: bool) -> usize {
     let own: Vec<String> = app.library.forest_presets.iter().map(|p| p.name.clone()).collect();
-    let picks: Vec<Pick> = own.iter().cloned().chain(dz_core::gen::forest_preset_names().into_iter().filter(|n| !own.contains(n))).map(Pick::Forest).collect();
+    let needle = filter.trim().to_ascii_lowercase();
+    let picks: Vec<Pick> = own
+        .iter()
+        .cloned()
+        .chain(dz_core::gen::forest_preset_names().into_iter().filter(|n| !own.contains(n)))
+        .filter(|n| needle.is_empty() || n.to_ascii_lowercase().contains(&needle))
+        .map(Pick::Forest)
+        .collect();
+    let shown = picks.len();
     let layers: Vec<SurfaceLayer> = app.doc.as_ref().map(|d| d.world.layers.clone()).unwrap_or_default();
-    let side = (app.settings.library_tile * 0.75).clamp(48.0, 96.0);
-    let cell = vec2(side + 8.0, side + 26.0);
+    let pal = theme::pal();
     let mut acts = Vec::new();
     let mut chosen = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
-        for pick in &picks {
-            let (rect, resp) = ui.allocate_exact_size(cell, egui::Sense::click_and_drag());
-            if !ui.is_rect_visible(rect) { continue; }
-            let Pick::Forest(name) = pick else { continue };
-            let look = look_of(app, ui.ctx(), pick, &layers);
-            let selected = app.forest_tool.preset() == Some(name.as_str());
-            draw_tile(ui, rect, side, &look, selected, resp.hovered(), false);
-            let resp = resp.on_hover_text(&look.tooltip);
-            if resp.double_clicked() { acts.push(Act::Open(pick.clone())); }
-            else if resp.clicked() { chosen = Some(name.clone()); }
-            resp.dnd_set_drag_payload(LibDrag::ForestPreset(name.clone()));
-            if resp.drag_started() {
-                app.browser.ghost = Some((look.images.iter().take(1).copied().collect(), look.name.clone(), look.color, look.letter));
+
+    egui::ScrollArea::vertical().id_salt("forest_presets_scroll").max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
+        if !grid {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for (idx, pick) in picks.iter().enumerate() {
+                let Pick::Forest(name) = pick else { continue };
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), egui::Sense::click_and_drag());
+                if !ui.is_rect_visible(rect) { continue; }
+                let look = look_of(app, ui.ctx(), pick, &layers);
+                let selected = app.forest_tool.preset() == Some(name.as_str());
+                let p = ui.painter();
+                let bg = if selected {
+                    pal.accent_soft
+                } else if resp.hovered() {
+                    pal.row_hover
+                } else if idx % 2 == 1 {
+                    pal.row_alt
+                } else {
+                    Color32::TRANSPARENT
+                };
+                if bg != Color32::TRANSPARENT {
+                    p.rect_filled(rect, theme::round().widget as f32, bg);
+                }
+                if selected {
+                    let bar = Rect::from_min_size(pos2(rect.left(), rect.top() + 4.0), vec2(3.0, rect.height() - 8.0));
+                    p.rect_filled(bar, 1.5, pal.accent);
+                }
+                // 20x20 rounded preview thumbnail
+                let thumb = Rect::from_min_size(pos2(rect.left() + 7.0, rect.center().y - 10.0), vec2(20.0, 20.0));
+                if let Some(&tex) = look.images.first() {
+                    p.image(tex, thumb, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                } else {
+                    p.rect_filled(thumb, 3.0, look.color);
+                }
+                p.rect_stroke(thumb, 3.0, egui::Stroke::new(1.0f32, pal.border), egui::StrokeKind::Inside);
+
+                // Right side: species count badge + optional lock icon
+                let mut right_x = rect.right() - 6.0;
+                if let Some(count) = look.count {
+                    let col = if selected { pal.selected_note } else { pal.text_dim };
+                    let g = p.layout_no_wrap(count.to_string(), egui::FontId::monospace(10.5), col);
+                    right_x -= g.size().x;
+                    p.galley(pos2(right_x, rect.center().y - g.size().y * 0.5), g, col);
+                    right_x -= 6.0;
+                }
+                if look.locked {
+                    let g = p.layout_no_wrap(crate::icons::LOCK_SIMPLE.to_string(), egui::FontId::proportional(11.0), pal.text_dim);
+                    right_x -= g.size().x;
+                    p.galley(pos2(right_x, rect.center().y - g.size().y * 0.5), g, pal.text_dim);
+                    right_x -= 6.0;
+                }
+                let name_x = thumb.right() + 7.0;
+                let avail = (right_x - name_x).max(24.0);
+                let font = if selected { crate::icons::strong(12.5) } else { egui::FontId::proportional(12.5) };
+                let col = if selected { pal.selected_text } else { pal.text_bright };
+                let mut job = egui::text::LayoutJob::simple_singleline(look.name.clone(), font, col);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(avail);
+                let g = p.layout_job(job);
+                p.galley(pos2(name_x, rect.center().y - g.size().y * 0.5), g, col);
+
+                let resp = resp.on_hover_text(&look.tooltip);
+                if resp.double_clicked() { acts.push(Act::Open(pick.clone())); }
+                else if resp.clicked() { chosen = Some(name.clone()); }
+                resp.dnd_set_drag_payload(LibDrag::ForestPreset(name.clone()));
+                if resp.drag_started() {
+                    app.browser.ghost = Some((look.images.iter().take(1).copied().collect(), look.name.clone(), look.color, look.letter));
+                }
+                let locked = look.locked;
+                resp.context_menu(|ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    edit_menu(ui, pick, locked, &mut acts);
+                });
             }
-            let locked = look.locked;
-            resp.context_menu(|ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                edit_menu(ui, pick, locked, &mut acts);
+        } else {
+            let side = (app.settings.library_tile * 0.75).clamp(48.0, 84.0);
+            let cell = vec2(side + 8.0, side + 26.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
+                for pick in &picks {
+                    let (rect, resp) = ui.allocate_exact_size(cell, egui::Sense::click_and_drag());
+                    if !ui.is_rect_visible(rect) { continue; }
+                    let Pick::Forest(name) = pick else { continue };
+                    let look = look_of(app, ui.ctx(), pick, &layers);
+                    let selected = app.forest_tool.preset() == Some(name.as_str());
+                    draw_tile(ui, rect, side, &look, selected, resp.hovered(), false);
+                    let resp = resp.on_hover_text(&look.tooltip);
+                    if resp.double_clicked() { acts.push(Act::Open(pick.clone())); }
+                    else if resp.clicked() { chosen = Some(name.clone()); }
+                    resp.dnd_set_drag_payload(LibDrag::ForestPreset(name.clone()));
+                    if resp.drag_started() {
+                        app.browser.ghost = Some((look.images.iter().take(1).copied().collect(), look.name.clone(), look.color, look.letter));
+                    }
+                    let locked = look.locked;
+                    resp.context_menu(|ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                        edit_menu(ui, pick, locked, &mut acts);
+                    });
+                }
             });
         }
     });
     if let Some(n) = chosen { crate::library_ui::use_forest(app, &n); }
     apply(app, acts, &picks);
+    shown
 }
 
 fn locked_note(ui: &mut egui::Ui) {

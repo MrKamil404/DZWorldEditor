@@ -2,7 +2,7 @@
 //! all kept as satellite modifiers so that removing one brings back what was under it.
 use crate::app::{App, Finish};
 use crate::i18n::{t, tf};
-use crate::theme::{row, section};
+use crate::theme::row;
 use dz_core::edit::Change;
 use dz_core::planner::BakePart;
 use dz_core::satgen::SatGenStyle;
@@ -869,21 +869,32 @@ pub fn outliner(app: &mut App, ui: &mut egui::Ui, filter: &str, fold: Option<boo
 
 /// The picture the brush copies from, zoomed and moved by the user; a click sets the source point.
 fn preview(app: &mut App, ui: &mut egui::Ui) {
-    let side = ui.available_width().clamp(160.0, 420.0);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click_and_drag());
+    let pal = crate::theme::pal();
+    let big_id = ui.id().with("sat_clone_preview_big");
+    let mut big = ui.ctx().data(|d| d.get_temp::<bool>(big_id).unwrap_or(false));
+    let w_avail = ui.available_width().clamp(160.0, 420.0);
+    let h_box = if big { w_avail } else { 136.0 };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w_avail, h_box), egui::Sense::click_and_drag());
     let file = app.sat.file.as_ref().filter(|_| app.sat.from_file).map(|f| f.1.clone());
     let current = app.doc.as_ref().and_then(|d| d.world.satellite.as_ref());
     let Some(img) = file.as_deref().or(current) else {
-        ui.painter().rect_filled(rect, 2.0, crate::theme::pal().well);
-        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, t("No picture"), egui::FontId::proportional(13.0), crate::theme::pal().text_dim);
+        ui.painter().rect_filled(rect, 4.0, pal.well);
+        ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.0_f32, pal.border), egui::StrokeKind::Inside);
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, t("No picture"), egui::FontId::proportional(13.0), pal.text_dim);
         return;
     };
     let (w, h) = (img.width as f32, img.height as f32);
     if app.sat.view_scale <= 0.0 {
-        app.sat.view_scale = w.max(h) / side;
+        app.sat.view_scale = (w / w_avail).max(h / h_box);
         app.sat.view_center = [w * 0.5, h * 0.5];
     }
     let to_source = |tool: &SatTool, p: egui::Pos2| [tool.view_center[0] + (p.x - rect.center().x) * tool.view_scale, tool.view_center[1] + (p.y - rect.center().y) * tool.view_scale];
+    let exp_rect = egui::Rect::from_min_size(egui::pos2(rect.right() - 26.0, rect.top() + 4.0), egui::vec2(22.0, 22.0));
+    let exp_resp = ui.interact(exp_rect, ui.id().with("sat_clone_exp"), egui::Sense::click()).on_hover_text(t("Resize preview"));
+    if exp_resp.clicked() {
+        big = !big;
+        ui.ctx().data_mut(|d| d.insert_temp(big_id, big));
+    }
     // The wheel zooms about the cursor and must not scroll the panel under it.
     if let Some(p) = resp.hover_pos() {
         let wheel = ui.input_mut(|i| {
@@ -893,7 +904,7 @@ fn preview(app: &mut App, ui: &mut egui::Ui) {
         });
         if wheel != 0.0 {
             let at = to_source(&app.sat, p);
-            app.sat.view_scale = (app.sat.view_scale * (-wheel * 0.004).exp()).clamp(0.05, w.max(h) / side * 1.5);
+            app.sat.view_scale = (app.sat.view_scale * (-wheel * 0.004).exp()).clamp(0.05, (w / w_avail).max(h / h_box) * 1.5);
             app.sat.view_center = [at[0] - (p.x - rect.center().x) * app.sat.view_scale, at[1] - (p.y - rect.center().y) * app.sat.view_scale];
         }
     }
@@ -901,7 +912,7 @@ fn preview(app: &mut App, ui: &mut egui::Ui) {
         let d = resp.drag_delta();
         app.sat.view_center = [app.sat.view_center[0] - d.x * app.sat.view_scale, app.sat.view_center[1] - d.y * app.sat.view_scale];
     }
-    if resp.clicked() {
+    if resp.clicked() && !exp_resp.clicked() {
         if let Some(p) = resp.interact_pointer_pos() {
             let s = to_source(&app.sat, p);
             if s[0] >= 0.0 && s[1] >= 0.0 && s[0] < w && s[1] < h {
@@ -912,16 +923,19 @@ fn preview(app: &mut App, ui: &mut egui::Ui) {
     }
     app.sat.view_center = [app.sat.view_center[0].clamp(0.0, w), app.sat.view_center[1].clamp(0.0, h)];
     // The visible part is sampled anew whenever the view or the picture changes.
-    let n = (side * ui.ctx().pixels_per_point()).round().max(16.0) as usize;
-    let key = [file.as_ref().map_or(0, |f| Arc::as_ptr(f) as u64), app.sat.view_center[0].to_bits() as u64, app.sat.view_center[1].to_bits() as u64, app.sat.view_scale.to_bits() as u64, n as u64, if file.is_some() { 0 } else { app.sat.revision }];
+    let nw = (w_avail * ui.ctx().pixels_per_point()).round().max(16.0) as usize;
+    let nh = (h_box * ui.ctx().pixels_per_point()).round().max(16.0) as usize;
+    let dims_key = ((nw as u64) << 32) | (nh as u64);
+    let key = [file.as_ref().map_or(0, |f| Arc::as_ptr(f) as u64), app.sat.view_center[0].to_bits() as u64, app.sat.view_center[1].to_bits() as u64, app.sat.view_scale.to_bits() as u64, dims_key, if file.is_some() { 0 } else { app.sat.revision }];
     if app.sat.preview.as_ref().map(|p| p.1) != Some(key) {
-        let step = app.sat.view_scale * side / n as f32;
-        let (x0, y0) = (app.sat.view_center[0] - step * n as f32 * 0.5, app.sat.view_center[1] - step * n as f32 * 0.5);
-        let mut pixels = Vec::with_capacity(n * n);
-        for y in 0..n {
-            let sy = y0 + (y as f32 + 0.5) * step;
-            for x in 0..n {
-                let sx = x0 + (x as f32 + 0.5) * step;
+        let step_x = app.sat.view_scale * w_avail / nw as f32;
+        let step_y = app.sat.view_scale * h_box / nh as f32;
+        let (x0, y0) = (app.sat.view_center[0] - step_x * nw as f32 * 0.5, app.sat.view_center[1] - step_y * nh as f32 * 0.5);
+        let mut pixels = Vec::with_capacity(nw * nh);
+        for y in 0..nh {
+            let sy = y0 + (y as f32 + 0.5) * step_y;
+            for x in 0..nw {
+                let sx = x0 + (x as f32 + 0.5) * step_x;
                 pixels.push(if sx >= 0.0 && sy >= 0.0 && sx < w && sy < h {
                     let o = (sy as usize * img.width + sx as usize) * 3;
                     egui::Color32::from_rgb(img.data[o], img.data[o + 1], img.data[o + 2])
@@ -930,7 +944,7 @@ fn preview(app: &mut App, ui: &mut egui::Ui) {
                 });
             }
         }
-        let image = egui::ColorImage { size: [n, n], pixels };
+        let image = egui::ColorImage { size: [nw, nh], pixels };
         let texture = ui.ctx().load_texture("satellite-source", image, egui::TextureOptions::NEAREST);
         app.sat.preview = Some((texture, key));
     }
@@ -951,19 +965,29 @@ fn preview(app: &mut App, ui: &mut egui::Ui) {
             painter.line_segment([at - egui::vec2(0.0, 6.0), at + egui::vec2(0.0, 6.0)], egui::Stroke::new(width, color));
         }
     }
-    painter.rect_stroke(rect, 2.0, egui::Stroke::new(1.0f32, crate::theme::pal().outline), egui::StrokeKind::Inside);
+    // Expand toggle overlay
+    painter.rect_filled(exp_rect, 3.0, egui::Color32::from_black_alpha(if exp_resp.hovered() { 210 } else { 165 }));
+    let exp_ic = if big { crate::icons::ARROWS_IN_SIMPLE } else { crate::icons::ARROWS_OUT_SIMPLE };
+    painter.text(exp_rect.center(), egui::Align2::CENTER_CENTER, exp_ic, egui::FontId::proportional(12.0), egui::Color32::WHITE);
+    // Source status pill overlay in bottom-left
+    let (status_txt, status_col) = match app.sat.source {
+        Some(s) => (tf("Source: {0}, {1}", &[&(s[0] as i64).to_string(), &(s[1] as i64).to_string()]), egui::Color32::WHITE),
+        None => (t("No source point yet"), pal.warn),
+    };
+    let galley = painter.layout_no_wrap(status_txt, egui::FontId::proportional(10.5), status_col);
+    let pill_w = (galley.size().x + 12.0).min(rect.width() - 8.0);
+    let pill_rect = egui::Rect::from_min_size(egui::pos2(rect.left() + 4.0, rect.bottom() - 22.0), egui::vec2(pill_w, 18.0));
+    painter.rect_filled(pill_rect, 3.0, egui::Color32::from_black_alpha(180));
+    painter.galley(egui::pos2(pill_rect.left() + 6.0, pill_rect.center().y - galley.size().y * 0.5), galley, status_col);
+    painter.rect_stroke(rect, 4.0, egui::Stroke::new(1.0_f32, pal.border), egui::StrokeKind::Inside);
 }
 
 /// Size, softness and strength of the brush and where it paints, shared by all the brushes.
 fn brush_size_rows(app: &mut App, ui: &mut egui::Ui) {
-    row(ui, &t("Radius"), |ui| {
-        ui.add(crate::theme::ValueField::new(&mut app.sat.radius, 0.5..=500.0).logarithmic(true).suffix(" m"));
-    });
-    row(ui, &t("Hardness"), |ui| {
-        ui.add(crate::theme::ValueField::new(&mut app.sat.hardness, 0.0..=1.0));
-    });
-    row(ui, &t("Opacity"), |ui| {
-        ui.add(crate::theme::ValueField::new(&mut app.sat.opacity, 0.05..=1.0));
+    crate::theme::slider_field(ui, &t("Radius"), crate::theme::ValueField::new(&mut app.sat.radius, 0.5..=500.0).logarithmic(true).suffix(" m"));
+    ui.columns(2, |cols| {
+        cols[0].add(crate::theme::ValueField::new(&mut app.sat.hardness, 0.0..=1.0).inline_label(t("Hardness")));
+        cols[1].add(crate::theme::ValueField::new(&mut app.sat.opacity, 0.05..=1.0).inline_label(t("Opacity")));
     });
     let mut conditions = std::mem::take(&mut app.sat.conditions);
     crate::brush_ground::panel(app, ui, &mut conditions);
@@ -1021,18 +1045,8 @@ fn legacy_box(ui: &mut egui::Ui, legacy: &mut bool) -> bool {
 }
 
 fn adjust_panel(app: &mut App, ui: &mut egui::Ui) {
-    crate::panels::about(ui, &t("Paint on the map to make the satellite image there lighter or darker, or change its colours. Going over a place again in one stroke does not add up; a new stroke does."));
-    let a = &mut app.sat.adjust;
-    let legacy = a.legacy;
-    row(ui, &t("Brightness"), |ui| { ui.add(bc_slider(&mut a.brightness, legacy, 150.0)); });
-    row(ui, &t("Contrast"), |ui| { ui.add(bc_slider(&mut a.contrast, legacy, 100.0)); });
-    legacy_box(ui, &mut a.legacy);
-    row(ui, &t("Saturation"), |ui| { ui.add(crate::theme::ValueField::new(&mut a.saturation, -1.0..=1.0)); });
-    row(ui, &t("Warmth"), |ui| { ui.add(crate::theme::ValueField::new(&mut a.warmth, -1.0..=1.0)).on_hover_text(t("Towards yellow to the right, towards blue to the left.")); });
-    row(ui, &t("Hue"), |ui| { ui.add(crate::theme::ValueField::new(&mut a.hue, -180.0..=180.0).suffix("°")); });
-    row(ui, &t("Blur"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.sat.blur, 0.0..=30.0).suffix(" m")).on_hover_text(t("Softens the image under the brush over this distance: seams of cloning, hard edges of baked objects.")); });
     ui.horizontal_wrapped(|ui| {
-        // Ready settings for what is done most often.
+        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
         for (label, preset) in [
             ("Darken", Adjust { brightness: -0.15, ..Default::default() }),
             ("Lighten", Adjust { brightness: 0.12, ..Default::default() }),
@@ -1046,38 +1060,63 @@ fn adjust_panel(app: &mut App, ui: &mut egui::Ui) {
             app.sat.blur = 0.0;
         }
     });
+    ui.add_space(2.0);
+    let a = &mut app.sat.adjust;
+    let legacy = a.legacy;
+    ui.columns(2, |cols| {
+        cols[0].add(bc_slider(&mut a.brightness, legacy, 150.0).inline_label(t("Brightness")));
+        cols[1].add(bc_slider(&mut a.contrast, legacy, 100.0).inline_label(t("Contrast")));
+    });
+    ui.columns(2, |cols| {
+        cols[0].add(crate::theme::ValueField::new(&mut a.saturation, -1.0..=1.0).inline_label(t("Saturation")));
+        cols[1].add(crate::theme::ValueField::new(&mut a.warmth, -1.0..=1.0).inline_label(t("Warmth")))
+            .on_hover_text(t("Towards yellow to the right, towards blue to the left."));
+    });
+    ui.columns(2, |cols| {
+        cols[0].add(crate::theme::ValueField::new(&mut a.hue, -180.0..=180.0).suffix("°").inline_label(t("Hue")));
+        cols[1].add(crate::theme::ValueField::new(&mut app.sat.blur, 0.0..=30.0).suffix(" m").inline_label(t("Blur")))
+            .on_hover_text(t("Softens the image under the brush over this distance: seams of cloning, hard edges of baked objects."));
+    });
+    legacy_box(ui, &mut app.sat.adjust.legacy);
     adjust_swatch(app, ui);
 }
 
 fn colour_panel(app: &mut App, ui: &mut egui::Ui) {
     let k = app.settings.keys.hold(crate::keys::Hold::Pick).name();
-    crate::panels::about(ui, &tf("Paints a colour on the map: tracks, bare earth, patches. A click with {0} held takes the colour from the map.", &[k]));
-    row(ui, &t("Colour"), |ui| { ui.color_edit_button_srgb(&mut app.sat.colour); });
-    row(ui, &t("Laid as"), |ui| {
+    let blend_tip = t(match app.sat.blend {
+        BlendMode::Tint => "The colour over the light and shade of the image: the pattern stays.",
+        BlendMode::Normal => "The colour itself, covering what is under it.",
+        BlendMode::Multiply => "The image darkened by the colour.",
+        BlendMode::Screen => "The image lightened by the colour.",
+    });
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.color_edit_button_srgb(&mut app.sat.colour)
+            .on_hover_text(tf("Paints a colour on the map: tracks, bare earth, patches. A click with {0} held takes the colour from the map.", &[k]));
         let name = |m: BlendMode| t(match m { BlendMode::Normal => "Plain colour", BlendMode::Tint => "Tint", BlendMode::Multiply => "Darken (multiply)", BlendMode::Screen => "Lighten (screen)" });
         egui::ComboBox::from_id_salt("sat_blend").selected_text(name(app.sat.blend)).width(ui.available_width()).show_ui(ui, |ui| {
             for m in [BlendMode::Tint, BlendMode::Normal, BlendMode::Multiply, BlendMode::Screen] {
                 ui.selectable_value(&mut app.sat.blend, m, name(m));
             }
-        });
+        }).response.on_hover_text(blend_tip);
     });
-    ui.weak(t(match app.sat.blend {
-        BlendMode::Tint => "The colour over the light and shade of the image: the pattern stays.",
-        BlendMode::Normal => "The colour itself, covering what is under it.",
-        BlendMode::Multiply => "The image darkened by the colour.",
-        BlendMode::Screen => "The image lightened by the colour.",
-    }));
 }
 
 /// Fills the selected shapes, or those of a layer, with the current brush: polygons inside,
 /// lines as a band along them.
 fn fill_section(app: &mut App, ui: &mut egui::Ui) {
     crate::theme::subsection(ui, &t("Fill shapes"), false, |ui| {
-        ui.weak(t("Lays the brush over whole shapes at once: inside polygons, along lines as a band. Fields, clearings, field tracks."));
         shapes_row(app, ui, "sat_fill_layer");
-        row(ui, &t("Soft edge m"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.sat.feather, 0.0..=40.0)); });
-        row(ui, &t("Line width m"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.sat.line_width, 0.5..=40.0).logarithmic(true)); });
-        if ui.button(crate::icons::with(crate::icons::PAINT_BRUSH, &t("Fill"))).on_hover_text(t("Uses the brush's settings and its opacity, into the modifier its strokes go to.")).clicked() {
+        ui.columns(2, |cols| {
+            cols[0].add(crate::theme::ValueField::new(&mut app.sat.feather, 0.0..=40.0).inline_label(t("Soft edge m")));
+            cols[1].add(crate::theme::ValueField::new(&mut app.sat.line_width, 0.5..=40.0).logarithmic(true).inline_label(t("Line width m")));
+        });
+        ui.add_space(4.0);
+        let w = ui.available_width();
+        if ui.add(egui::Button::new(crate::icons::with(crate::icons::PAINT_BRUSH, &t("Fill"))).min_size(egui::vec2(w, 24.0)))
+            .on_hover_text(t("Uses the brush's settings and its opacity, into the modifier its strokes go to."))
+            .clicked()
+        {
             fill_shapes(app);
         }
     });
@@ -1130,28 +1169,32 @@ fn shapes_row(app: &mut App, ui: &mut egui::Ui, salt: &str) {
 /// Colour correction over the whole image or an area: kept as its settings, worked out from
 /// what is under it whenever the image is composed, so it can be changed at any time.
 fn correction_section(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &crate::icons::with(crate::icons::SLIDERS, &t("Colour correction")), false, |ui| {
-        let chosen = app.doc.as_ref().and_then(|d| app.sat.active.and_then(|id| d.world.sat.modifiers.iter().find(|m| m.id == id && m.kind == SatKind::Correct)).map(|m| (m.id, m.name.clone(), m.correction.clone().unwrap_or_default())));
+    let pal = crate::theme::pal();
+    let chosen = app.doc.as_ref().and_then(|d| app.sat.active.and_then(|id| d.world.sat.modifiers.iter().find(|m| m.id == id && m.kind == SatKind::Correct)).map(|m| (m.id, m.name.clone(), m.correction.clone().unwrap_or_default())));
+    let badge = match &chosen {
+        Some((_, name, _)) => name.clone(),
+        None => if app.sat.correct_whole { t("Whole image") } else { t("Shapes") },
+    };
+    crate::theme::section_badge(ui, &crate::icons::with(crate::icons::SLIDERS, &t("Colour correction")), false, Some((&badge, pal.text_dim)), |ui| {
         match chosen {
             Some((id, name, c)) => {
                 ui.label(egui::RichText::new(&name).strong());
-                ui.weak(t(if c.whole { "Over the whole image." } else { "Over the area of the shapes it was made from." }));
-                // The settings shown are those being changed; they reach the image when a slider is let go.
                 if app.sat.correcting.map(|e| e.0) != Some(id) { app.sat.correcting = Some((id, c.adjust)); }
                 let mut a = app.sat.correcting.map(|e| e.1).unwrap_or_default();
                 let mut apply = false;
-                let mut slider = |ui: &mut egui::Ui, label: String, s: crate::theme::ValueField| {
-                    row(ui, &label, |ui| {
-                        let r = ui.add(s);
-                        apply |= r.drag_stopped() || (r.changed() && !r.dragged());
-                    });
-                };
                 let legacy = a.legacy;
-                slider(ui, t("Brightness"), bc_slider(&mut a.brightness, legacy, 150.0));
-                slider(ui, t("Contrast"), bc_slider(&mut a.contrast, legacy, 100.0));
-                slider(ui, t("Saturation"), crate::theme::ValueField::new(&mut a.saturation, -1.0..=1.0));
-                slider(ui, t("Warmth"), crate::theme::ValueField::new(&mut a.warmth, -1.0..=1.0));
-                slider(ui, t("Hue"), crate::theme::ValueField::new(&mut a.hue, -180.0..=180.0).suffix("°"));
+                ui.columns(2, |cols| {
+                    let r0 = cols[0].add(bc_slider(&mut a.brightness, legacy, 150.0).inline_label(t("Brightness")));
+                    let r1 = cols[1].add(bc_slider(&mut a.contrast, legacy, 100.0).inline_label(t("Contrast")));
+                    apply |= r0.drag_stopped() || (r0.changed() && !r0.dragged()) || r1.drag_stopped() || (r1.changed() && !r1.dragged());
+                });
+                ui.columns(2, |cols| {
+                    let r0 = cols[0].add(crate::theme::ValueField::new(&mut a.saturation, -1.0..=1.0).inline_label(t("Saturation")));
+                    let r1 = cols[1].add(crate::theme::ValueField::new(&mut a.warmth, -1.0..=1.0).inline_label(t("Warmth")));
+                    apply |= r0.drag_stopped() || (r0.changed() && !r0.dragged()) || r1.drag_stopped() || (r1.changed() && !r1.dragged());
+                });
+                let r_hue = crate::theme::slider_field(ui, &t("Hue"), crate::theme::ValueField::new(&mut a.hue, -180.0..=180.0).suffix("°"));
+                apply |= r_hue.drag_stopped() || (r_hue.changed() && !r_hue.dragged());
                 apply |= legacy_box(ui, &mut a.legacy);
                 app.sat.correcting = Some((id, a));
                 ui.horizontal(|ui| {
@@ -1164,7 +1207,6 @@ fn correction_section(app: &mut App, ui: &mut egui::Ui) {
                         app.sat.correcting = None;
                     }
                 });
-                ui.weak(t("Changes show when a slider is let go. Opacity and visibility are in the outliner, as for the other modifiers."));
                 if apply && a != c.adjust {
                     let a = app.sat.correcting.map(|e| e.1).unwrap_or(a);
                     if let Some(d) = app.doc.as_mut() {
@@ -1174,18 +1216,20 @@ fn correction_section(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
             None => {
-                ui.weak(t("Changes the colours of the whole satellite image, or of an area, and can be changed or taken away at any time. Choose a correction in the outliner to change it."));
-                row(ui, &t("Over"), |ui| {
-                    ui.selectable_value(&mut app.sat.correct_whole, true, t("Whole image"));
-                    ui.selectable_value(&mut app.sat.correct_whole, false, t("Shapes"));
-                });
+                crate::theme::segmented(ui, &mut app.sat.correct_whole, &[
+                    (true, t("Whole image"), t("Over the whole image the original is kept in memory, which takes about as much again as the image.")),
+                    (false, t("Shapes"), String::new()),
+                ]);
                 if !app.sat.correct_whole {
                     shapes_row(app, ui, "correct_shapes");
-                    row(ui, &t("Soft edge m"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.sat.feather, 0.0..=40.0)); });
-                } else {
-                    ui.weak(t("Over the whole image the original is kept in memory, which takes about as much again as the image."));
+                    crate::theme::slider_field(ui, &t("Soft edge m"), crate::theme::ValueField::new(&mut app.sat.feather, 0.0..=40.0));
                 }
-                if ui.button(crate::icons::with(crate::icons::PLUS, &t("Add correction"))).clicked() {
+                ui.add_space(4.0);
+                let w = ui.available_width();
+                if ui.add(egui::Button::new(crate::icons::with(crate::icons::PLUS, &t("Add correction"))).min_size(egui::vec2(w, 24.0)))
+                    .on_hover_text(t("Changes the colours of the whole satellite image, or of an area, and can be changed or taken away at any time. Choose a correction in the outliner to change it."))
+                    .clicked()
+                {
                     add_correction(app);
                 }
             }
@@ -1298,8 +1342,9 @@ fn area_row(app: &mut App, ui: &mut egui::Ui, whole: bool, salt: &str) -> bool {
 
 /// The settings of a satellite made from the surface mask, and the button that makes it.
 fn generate_section(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &crate::icons::with(crate::icons::MAGIC_WAND, &t("Satellite from the mask")), false, |ui| {
-        ui.weak(t("Paints the satellite image from the surfaces of the mask, in their colours or with their textures, with soft edges between them and the shading of the hills. It is a modifier, so it can be hidden, blended or deleted."));
+    let pal = crate::theme::pal();
+    let style_badge = styles().into_iter().find(|s| s.0 == app.sat.gen.style).map(|s| s.1).unwrap_or_default();
+    crate::theme::section_badge(ui, &crate::icons::with(crate::icons::MAGIC_WAND, &t("Satellite from the mask")), false, Some((&style_badge, pal.text_dim)), |ui| {
         app.sat.gen_whole = area_row(app, ui, app.sat.gen_whole, "gen_shapes");
         if !app.sat.gen_whole {
             edge_fields(ui, &mut app.sat.gen.edge);
@@ -1308,9 +1353,18 @@ fn generate_section(app: &mut App, ui: &mut egui::Ui) {
         surface_colours(app, ui);
         let has = app.doc.as_ref().is_some_and(|d| d.world.satellite.is_some());
         if !has {
-            row(ui, &t("Metres a pixel"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.sat.gen_mpp, 0.25..=4.0).logarithmic(true)).on_hover_text(t("The project has no satellite image yet: a new one is made at this resolution.")); });
+            crate::theme::slider_field(ui, &t("Metres a pixel"), crate::theme::ValueField::new(&mut app.sat.gen_mpp, 0.25..=4.0).logarithmic(true)).on_hover_text(t("The project has no satellite image yet: a new one is made at this resolution."));
         }
-        if ui.button(crate::icons::with(crate::icons::MAGIC_WAND, &t("Make the satellite"))).clicked() {
+        ui.add_space(4.0);
+        let w = ui.available_width();
+        let btn = egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::MAGIC_WAND, &t("Make the satellite"))).color(pal.on_accent))
+            .fill(pal.accent)
+            .stroke(egui::Stroke::NONE)
+            .min_size(egui::vec2(w, 24.0));
+        if ui.add(btn)
+            .on_hover_text(t("Paints the satellite image from the surfaces of the mask, in their colours or with their textures, with soft edges between them and the shading of the hills. It is a modifier, so it can be hidden, blended or deleted."))
+            .clicked()
+        {
             generate_from_mask(app);
         }
     });
@@ -1330,8 +1384,8 @@ pub(crate) fn styles() -> [(SatGenStyle, String, String); 5] {
 /// How a satellite made on shapes fades into the image round them, with the names of the
 /// border of the Biomes generator.
 pub(crate) fn edge_fields(ui: &mut egui::Ui, e: &mut dz_core::satgen::SoftEdge) {
-    row(ui, &t("Width of the border m"), |ui| { ui.add(crate::theme::ValueField::new(&mut e.width_m, 0.0..=600.0)).on_hover_text(t("How wide the band is in which the new satellite fades into the image round the shapes.")); });
-    row(ui, &t("Ragged border m"), |ui| { ui.add(crate::theme::ValueField::new(&mut e.ragged_m, 0.0..=300.0)).on_hover_text(t("How far the image round the shapes reaches into the new satellite in uneven tongues.")); });
+    crate::theme::slider_field(ui, &t("Width of the border m"), crate::theme::ValueField::new(&mut e.width_m, 0.0..=600.0)).on_hover_text(t("How wide the band is in which the new satellite fades into the image round the shapes."));
+    crate::theme::slider_field(ui, &t("Ragged border m"), crate::theme::ValueField::new(&mut e.ragged_m, 0.0..=300.0)).on_hover_text(t("How far the image round the shapes reaches into the new satellite in uneven tongues."));
 }
 
 /// The settings of a satellite made from surfaces, for the Satellite tool and the biome generator.
@@ -1347,17 +1401,17 @@ pub(crate) fn gen_fields(ui: &mut egui::Ui, g: &mut dz_core::satgen::SatGenSetti
             if style != g.style { g.set_style(style); }
         });
         if g.style == SatGenStyle::Textures {
-            row(ui, &t("Colour of the texture"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.texture_colour, 0.0..=1.0)).on_hover_text(t("0 keeps the colour chosen for each surface, 1 takes the colour of its texture. The textures of the game are dark and brown, so a little is enough.")); });
+            crate::theme::slider_field(ui, &t("Colour of the texture"), crate::theme::ValueField::new(&mut g.texture_colour, 0.0..=1.0)).on_hover_text(t("0 keeps the colour chosen for each surface, 1 takes the colour of its texture. The textures of the game are dark and brown, so a little is enough."));
         }
         if !g.style.is_map() {
-            row(ui, &t("Texture size m"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.texture_m, 1.0..=64.0).logarithmic(true)).on_hover_text(t("Metres one repeat of a surface texture covers.")); });
+            crate::theme::slider_field(ui, &t("Texture size m"), crate::theme::ValueField::new(&mut g.texture_m, 1.0..=64.0).logarithmic(true)).on_hover_text(t("Metres one repeat of a surface texture covers."));
         }
-        row(ui, &t("Texture pattern"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.detail, 0.0..=1.0)).on_hover_text(t("How much of the light and dark pattern of the surface texture shows.")); });
-        row(ui, &t("Edge between surfaces m"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.blend_m, 0.0..=20.0)).on_hover_text(t("Width of the ragged, soft edge where one surface meets another.")); });
-        row(ui, &t("Patches"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.variation, 0.0..=0.6)).on_hover_text(t("Larger areas a little lighter or darker, as real ground is.")); });
-        row(ui, &t("Patch size m"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.variation_m, 10.0..=1000.0).logarithmic(true)); });
-        row(ui, &t("Hill shading"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.hillshade, 0.0..=1.0)); });
-        row(ui, &t("Sun from"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.sun_deg, 0.0..=360.0).suffix("°")).on_hover_text(t("Where the sun stands that shades the hills: 0 north, 90 east.")); });
+        crate::theme::slider_field(ui, &t("Texture pattern"), crate::theme::ValueField::new(&mut g.detail, 0.0..=1.0)).on_hover_text(t("How much of the light and dark pattern of the surface texture shows."));
+        crate::theme::slider_field(ui, &t("Edge between surfaces m"), crate::theme::ValueField::new(&mut g.blend_m, 0.0..=20.0)).on_hover_text(t("Width of the ragged, soft edge where one surface meets another."));
+        crate::theme::slider_field(ui, &t("Patches"), crate::theme::ValueField::new(&mut g.variation, 0.0..=0.6)).on_hover_text(t("Larger areas a little lighter or darker, as real ground is."));
+        crate::theme::slider_field(ui, &t("Patch size m"), crate::theme::ValueField::new(&mut g.variation_m, 10.0..=1000.0).logarithmic(true));
+        crate::theme::slider_field(ui, &t("Hill shading"), crate::theme::ValueField::new(&mut g.hillshade, 0.0..=1.0));
+        crate::theme::slider_field(ui, &t("Sun from"), crate::theme::ValueField::new(&mut g.sun_deg, 0.0..=360.0).suffix("°")).on_hover_text(t("Where the sun stands that shades the hills: 0 north, 90 east."));
         ui.horizontal(|ui| {
             crate::theme::check(ui, &mut g.water, t("Water under the sea level"));
             if g.water { ui.color_edit_button_srgb(&mut g.water_colour); }
@@ -1529,11 +1583,13 @@ pub struct ClassifyView {
     find: usize,
     /// The preview of picked colours shows the picture itself, to pick from.
     picture: bool,
+    /// Expanded square preview vs compact 145px preview.
+    big_preview: bool,
 }
 
 impl Default for ClassifyView {
     fn default() -> Self {
-        Self { preview: None, share: [0.0; dz_core::satgen::MAX_PICKED], find: 4, picture: false }
+        Self { preview: None, share: [0.0; dz_core::satgen::MAX_PICKED], find: 4, picture: false, big_preview: false }
     }
 }
 
@@ -1543,11 +1599,12 @@ impl Default for ClassifyView {
 /// Satellite tool and by a new project of a real place.
 pub fn classify_fields(ui: &mut egui::Ui, c: &mut dz_core::satgen::SatClassify, small: &RgbImage, revision: u64, layers: &[dz_core::world::SurfaceLayer], pictures: &[Option<egui::TextureId>], view: &mut ClassifyView, salt: &str) {
     use dz_core::satgen::{ClassifyMode, PickedColour, SatClassify, MAX_PICKED};
+    let pal = crate::theme::pal();
     let mut mode = c.mode;
     let changed = crate::theme::segmented(ui, &mut mode, &[
-        (ClassifyMode::Colours, t("Colour groups"), t("Pushes the image to eight strong colours. Good for pictures made of flat colours.")),
-        (ClassifyMode::Natural, t("Natural colours"), t("Tells forest, grass, fields, soil, rock and roads apart in a real satellite photo.")),
-        (ClassifyMode::Picked, t("Picked colours"), t("Your own list of colours: each pixel takes the nearest one.")),
+        (ClassifyMode::Colours, t("Groups"), t("Pushes the image to eight strong colours. Good for pictures made of flat colours.")),
+        (ClassifyMode::Natural, t("Natural"), t("Tells forest, grass, fields, soil, rock and roads apart in a real satellite photo.")),
+        (ClassifyMode::Picked, t("Picked"), t("Your own list of colours: each pixel takes the nearest one.")),
     ]);
     if changed {
         *c = match mode {
@@ -1556,30 +1613,45 @@ pub fn classify_fields(ui: &mut egui::Ui, c: &mut dz_core::satgen::SatClassify, 
             ClassifyMode::Picked => SatClassify::picked(small, view.find, layers),
         };
     }
-    crate::panels::about(ui, &match mode {
-        ClassifyMode::Colours => t("Brightness and contrast push the satellite image to a few strong colours, as Photoshop's legacy brightness and contrast does. Each colour that comes out can become a surface of the mask."),
-        ClassifyMode::Natural => t("Each pixel gets the kind of ground its colour looks like. Lighter makes less forest and more grass and rock. Each kind can become a surface of the mask."),
-        ClassifyMode::Picked => t("Each pixel takes the nearest of the colours below, so four colours make a mask of four surfaces. Click the picture to add the colour of that place."),
-    });
     if c.mode != ClassifyMode::Picked {
         let legacy = c.adjust.legacy;
-        row(ui, &t("Brightness"), |ui| { ui.add(bc_slider(&mut c.adjust.brightness, legacy, 150.0)); });
-        row(ui, &t("Contrast"), |ui| { ui.add(bc_slider(&mut c.adjust.contrast, legacy, 100.0)); });
-        if c.mode == ClassifyMode::Colours {
-            legacy_box(ui, &mut c.adjust.legacy);
-        }
+        ui.columns(2, |cols| {
+            cols[0].add(bc_slider(&mut c.adjust.brightness, legacy, 150.0).inline_label(t("Brightness")));
+            cols[1].add(bc_slider(&mut c.adjust.contrast, legacy, 100.0).inline_label(t("Contrast")));
+        });
     }
-    row(ui, &t("Smoothing"), |ui| { ui.add(crate::theme::ValueField::new(&mut c.smooth, 0..=6).suffix(" px")).on_hover_text(t("Takes away specks: each pixel of the mask takes the colour most pixels round it have.")); });
-    if c.mode == ClassifyMode::Picked {
-        ui.horizontal(|ui| {
-            if ui.add(egui::Button::new(crate::icons::with(crate::icons::MAGIC_WAND, &t("Find colours"))).min_size(egui::vec2(0.0, 24.0))).on_hover_text(t("Finds this many colours that stand for the picture best, each with the surface of the nearest colour.")).clicked() {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let right_w = if c.mode == ClassifyMode::Colours {
+            68.0
+        } else if c.mode == ClassifyMode::Picked {
+            110.0
+        } else {
+            0.0
+        };
+        let smooth_w = (ui.available_width() - if right_w > 0.0 { right_w + 6.0 } else { 0.0 }).max(80.0);
+        ui.allocate_ui(egui::vec2(smooth_w, 23.0), |ui| {
+            ui.add(crate::theme::ValueField::new(&mut c.smooth, 0..=6).suffix(" px").inline_label(t("Smoothing")))
+                .on_hover_text(t("Takes away specks: each pixel of the mask takes the colour most pixels round it have."));
+        });
+        if c.mode == ClassifyMode::Colours {
+            let icon = c.adjust.legacy.then_some(crate::icons::CHECK);
+            if crate::theme::pill_toggle(ui, c.adjust.legacy, icon, &t("Legacy"), egui::vec2(right_w, 23.0))
+                .on_hover_text(t("Uses Photoshop's legacy brightness and contrast, which pushes colours strongly apart."))
+                .clicked()
+            {
+                c.adjust.legacy = !c.adjust.legacy;
+            }
+        } else if c.mode == ClassifyMode::Picked {
+            if ui.add(egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::MAGIC_WAND, &t("Find"))).size(11.5)).min_size(egui::vec2(64.0, 23.0)))
+                .on_hover_text(t("Finds this many colours that stand for the picture best, each with the surface of the nearest colour."))
+                .clicked()
+            {
                 *c = SatClassify { smooth: c.smooth, ..SatClassify::picked(small, view.find, layers) };
             }
-            ui.add(crate::theme::ValueField::new(&mut view.find, 2..=MAX_PICKED));
-        });
-        crate::theme::check_row(ui, &mut view.picture, t("Show the picture")).on_hover_text(t("Shows the satellite instead of the colours, to pick from."));
-    }
-    // The preview follows the settings.
+            ui.add_sized([40.0, 23.0], crate::theme::ValueField::new(&mut view.find, 2..=MAX_PICKED));
+        }
+    });
     let (pw, ph) = (small.width.max(1), small.height.max(1));
     let picture = c.mode == ClassifyMode::Picked && view.picture;
     let key = {
@@ -1604,14 +1676,35 @@ pub fn classify_fields(ui: &mut egui::Ui, c: &mut dz_core::satgen::SatClassify, 
         view.preview = Some((ui.ctx().load_texture(format!("sat_classes_{salt}"), image, egui::TextureOptions::NEAREST), key));
     }
     if let Some((tex, _)) = &view.preview {
-        let side = ui.available_width().clamp(160.0, 320.0);
-        let size = egui::vec2(side, side * ph as f32 / pw as f32);
+        let full_w = ui.available_width().clamp(160.0, 320.0);
+        let full_h = full_w * ph as f32 / pw as f32;
+        let size = if view.big_preview { egui::vec2(full_w, full_h) } else { egui::vec2(full_w, full_h.min(145.0)) };
         let picking = c.mode == ClassifyMode::Picked && c.picked.len() < MAX_PICKED;
-        let r = ui.add(egui::Image::new((tex.id(), size)).sense(if picking { egui::Sense::click() } else { egui::Sense::hover() }));
-        if picking {
+        let (rect, r) = ui.allocate_exact_size(size, if picking { egui::Sense::click() } else { egui::Sense::hover() });
+        if ui.is_rect_visible(rect) {
+            let p = ui.painter();
+            p.image(tex.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+            p.rect_stroke(rect, 4.0, egui::Stroke::new(1.0_f32, pal.border), egui::StrokeKind::Inside);
+        }
+        let exp_rect = egui::Rect::from_min_size(egui::pos2(rect.right() - 26.0, rect.top() + 4.0), egui::vec2(22.0, 22.0));
+        let exp_resp = ui.interact(exp_rect, ui.id().with(("sat_exp", salt)), egui::Sense::click()).on_hover_text(t("Resize preview"));
+        ui.painter().rect_filled(exp_rect, 3.0, egui::Color32::from_black_alpha(if exp_resp.hovered() { 210 } else { 165 }));
+        let exp_ic = if view.big_preview { crate::icons::ARROWS_IN_SIMPLE } else { crate::icons::ARROWS_OUT_SIMPLE };
+        ui.painter().text(exp_rect.center(), egui::Align2::CENTER_CENTER, exp_ic, egui::FontId::proportional(12.0), egui::Color32::WHITE);
+        if exp_resp.clicked() { view.big_preview = !view.big_preview; }
+
+        let mut overlay_clicked = exp_resp.clicked();
+        if c.mode == ClassifyMode::Picked {
+            let pic_lbl = if view.picture { t("Picture") } else { t("Classes") };
+            let pic_rect = egui::Rect::from_min_size(egui::pos2(rect.left() + 4.0, rect.top() + 4.0), egui::vec2(62.0, 20.0));
+            let pic_resp = ui.interact(pic_rect, ui.id().with(("sat_pic", salt)), egui::Sense::click()).on_hover_text(t("Shows the satellite instead of the colours, to pick from."));
+            ui.painter().rect_filled(pic_rect, 3.0, egui::Color32::from_black_alpha(if pic_resp.hovered() { 210 } else { 165 }));
+            ui.painter().text(pic_rect.center(), egui::Align2::CENTER_CENTER, pic_lbl, egui::FontId::proportional(10.5), egui::Color32::WHITE);
+            if pic_resp.clicked() { view.picture = !view.picture; overlay_clicked = true; }
+        }
+        if picking && !overlay_clicked {
             let r = r.on_hover_cursor(egui::CursorIcon::Crosshair).on_hover_text(t("Click to add the colour of this place"));
             if let Some(p) = r.interact_pointer_pos().filter(|_| r.clicked()) {
-                // The average of the pixels round the click, so one odd pixel does not count.
                 let at = |v: f32, lo: f32, len: f32, n: usize| (((v - lo) / len * n as f32) as i64).clamp(0, n as i64 - 1);
                 let (x, y) = (at(p.x, r.rect.left(), size.x, pw), at(p.y, r.rect.top(), size.y, ph));
                 let mut sum = [0u32; 4];
@@ -1619,9 +1712,7 @@ pub fn classify_fields(ui: &mut egui::Ui, c: &mut dz_core::satgen::SatClassify, 
                     for dx in -1..=1i64 {
                         let (xx, yy) = ((x + dx).clamp(0, pw as i64 - 1) as usize, (y + dy).clamp(0, ph as i64 - 1) as usize);
                         let q = (yy * pw + xx) * 3;
-                        for k in 0..3 {
-                            sum[k] += small.data[q + k] as u32;
-                        }
+                        for k in 0..3 { sum[k] += small.data[q + k] as u32; }
                         sum[3] += 1;
                     }
                 }
@@ -1639,20 +1730,27 @@ pub fn classify_fields(ui: &mut egui::Ui, c: &mut dz_core::satgen::SatClassify, 
             continue;
         }
         ui.horizontal(|ui| {
-            if picked {
-                ui.color_edit_button_srgb(&mut c.picked[k].colour);
-                ui.label(format!("{:.0}%", view.share[k] * 100.0));
-            } else {
-                let col = c.colour(k);
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                ui.painter().rect_filled(rect, 2.0, egui::Color32::from_rgb(col[0], col[1], col[2]));
-                ui.painter().rect_stroke(rect, 2.0, egui::Stroke::new(1.0_f32, egui::Color32::GRAY), egui::StrokeKind::Inside);
-                ui.label(format!("{} {:.0}%", t(c.names()[k]), view.share[k] * 100.0));
-            }
-            let width = ui.available_width() - if picked { 26.0 } else { 0.0 };
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let left_w = 94.0;
+            ui.allocate_ui_with_layout(egui::vec2(left_w, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                if picked {
+                    ui.color_edit_button_srgb(&mut c.picked[k].colour);
+                } else {
+                    let col = c.colour(k);
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                    ui.painter().rect_filled(rect, 2.0, egui::Color32::from_rgb(col[0], col[1], col[2]));
+                    ui.painter().rect_stroke(rect, 2.0, egui::Stroke::new(1.0_f32, pal.border), egui::StrokeKind::Inside);
+                    ui.add(egui::Label::new(egui::RichText::new(t(c.names()[k])).size(11.5)).truncate());
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(egui::RichText::new(format!("{:.0}%", view.share[k] * 100.0)).font(egui::FontId::monospace(10.5)).color(pal.text_dim));
+                });
+            });
+            let width = (ui.available_width() - if picked { 24.0 } else { 0.0 }).max(60.0);
             let target = if picked { &mut c.picked[k].surface } else { &mut c.surfaces[k] };
             crate::theme::surface_pick(ui, ("sat_class", salt, k), target, Some((None, leave.clone())), &names, pictures, |i, _| Some(i), width);
-            if picked && ui.small_button(crate::icons::X).on_hover_text(t("Remove the colour")).clicked() {
+            if picked && ui.add(egui::Button::new(crate::icons::X).frame(false).min_size(egui::vec2(18.0, 20.0))).on_hover_text(t("Remove the colour")).clicked() {
                 remove = Some(k);
             }
         });
@@ -1667,17 +1765,22 @@ pub fn classify_fields(ui: &mut egui::Ui, c: &mut dz_core::satgen::SatClassify, 
 
 /// The settings of surfaces read from the satellite, with a preview of its colour classes.
 pub fn classify_section(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &crate::icons::with(crate::icons::PALETTE, &t("Surfaces from the satellite")), false, |ui| {
+    let pal = crate::theme::pal();
+    let mode_badge = match app.sat.classify.mode {
+        dz_core::satgen::ClassifyMode::Colours => t("Groups"),
+        dz_core::satgen::ClassifyMode::Natural => t("Natural"),
+        dz_core::satgen::ClassifyMode::Picked => t("Picked"),
+    };
+    crate::theme::section_badge(ui, &crate::icons::with(crate::icons::PALETTE, &t("Surfaces from the satellite")), false, Some((&mode_badge, pal.text_dim)), |ui| {
         let Some(sat) = app.doc.as_ref().and_then(|d| d.world.satellite.as_ref()) else {
-            crate::theme::card(ui, crate::theme::pal().warn.gamma_multiply(0.75), |ui| {
+            crate::theme::card(ui, pal.warn.gamma_multiply(0.75), |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(crate::theme::pal().warn, crate::icons::WARNING);
-                    ui.colored_label(crate::theme::pal().warn, t("The project has no satellite image"));
+                    ui.colored_label(pal.warn, crate::icons::WARNING);
+                    ui.colored_label(pal.warn, t("The project has no satellite image"));
                 });
             });
             return;
         };
-        // A small copy of the image, made again when the image changes.
         if app.sat.class_small.as_ref().map(|s| s.0) != Some(app.sat.revision) {
             app.sat.class_small = Some((app.sat.revision, Arc::new(sat.resized(CLASS_PREVIEW, CLASS_PREVIEW))));
         }
@@ -1685,10 +1788,27 @@ pub fn classify_section(app: &mut App, ui: &mut egui::Ui) {
         let layers = app.doc.as_ref().map(|d| d.world.layers.clone()).unwrap_or_default();
         let pics: Vec<_> = app.layer_thumbs.iter().map(|t| t.as_ref().map(|t| t.id())).collect();
         classify_fields(ui, &mut app.sat.classify, &small, app.sat.revision, &layers, &pics, &mut app.sat.class_view, "tool");
-        app.sat.classify_whole = area_row(app, ui, app.sat.classify_whole, "classify_shapes");
         ui.add_space(4.0);
-        let w = ui.available_width();
-        if ui.add(egui::Button::new(crate::icons::with(crate::icons::PALETTE, &t("Paint the surfaces"))).min_size(egui::vec2(w, 24.0))).clicked() {
+        if !app.sat.classify_whole {
+            shapes_row(app, ui, "classify_shapes");
+        }
+        let mut paint_now = false;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            crate::theme::segmented(ui, &mut app.sat.classify_whole, &[
+                (true, t("Whole map"), String::new()),
+                (false, t("Shapes"), String::new()),
+            ]);
+            let w = ui.available_width().max(64.0);
+            let btn = egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::PALETTE, &t("Paint"))).size(11.5).color(pal.on_accent))
+                .fill(pal.accent)
+                .stroke(egui::Stroke::NONE)
+                .min_size(egui::vec2(w, 24.0));
+            if ui.add(btn).on_hover_text(t("Paint the surfaces")).clicked() {
+                paint_now = true;
+            }
+        });
+        if paint_now {
             classify_to_mask(app);
         }
     });
@@ -1745,150 +1865,169 @@ pub fn classify_to_mask(app: &mut App) {
 }
 
 pub fn panel(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &crate::icons::with(crate::icons::PAINT_BRUSH, &t("Brush")), true, |ui| {
-        row(ui, &t("Paints"), |ui| {
-            let before = app.sat.brush;
-            crate::theme::segmented(ui, &mut app.sat.brush, &[
-                (SatBrush::Clone, t("Clone"), t("Copies another part of the image, or of a picture, onto the map.")),
-                (SatBrush::Adjust, t("Adjust"), t("Makes the image lighter or darker, or changes its colours, where you paint.")),
-                (SatBrush::Colour, t("Colour"), t("Paints a colour, plain or as a tint that keeps the pattern of the image.")),
-            ]);
-            // Strokes go on into a modifier of the brush's own kind.
-            if before != app.sat.brush { app.sat.active = None; }
-        });
-        if app.sat.brush != SatBrush::Clone {
-            if app.sat.brush == SatBrush::Adjust { adjust_panel(app, ui); } else { colour_panel(app, ui); }
-            brush_rows(app, ui, app.sat.brush.kind());
-            fill_section(app, ui);
-            return;
-        }
-        let k = &app.settings.keys;
-        crate::panels::about(ui, &tf("Click in the preview, or on the map with {0} held, to choose where to copy from, then paint on the map. Wheel zooms the preview, dragging moves it.", &[k.hold(crate::keys::Hold::Pick).name()]));
-        row(ui, &t("Copy from"), |ui| {
-            let before = app.sat.from_file;
-            crate::theme::segmented(ui, &mut app.sat.from_file, &[(false, t("Satellite"), String::new()), (true, t("Picture"), String::new())]);
-            if before != app.sat.from_file {
-                // Another picture: its own point and view.
-                app.sat.source = None;
-                app.sat.anchor = None;
-                app.sat.view_scale = 0.0;
-            }
-        });
-        if app.sat.from_file {
-            ui.horizontal(|ui| {
-                if ui.button(t("Load picture…")).clicked() {
-                    if let Some(f) = rfd::FileDialog::new().add_filter("Image", &["png", "bmp", "tga", "jpg", "jpeg", "tif"]).pick_file() {
-                        match RgbImage::load(&f) {
-                            Ok(img) => {
-                                app.sat.file = Some((f, Arc::new(img)));
-                                app.sat.source = None;
-                                app.sat.anchor = None;
-                                app.sat.view_scale = 0.0;
-                            }
-                            Err(e) => app.warn(format!("{e:#}")),
+    let pal = crate::theme::pal();
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 6 }).show(ui, |ui| {
+        let before = app.sat.brush;
+        egui::Frame::new()
+            .fill(pal.plate)
+            .stroke(egui::Stroke::new(1.0_f32, pal.border))
+            .corner_radius(4)
+            .inner_margin(egui::Margin::same(2))
+            .show(ui, |ui| {
+                ui.columns(3, |cols| {
+                    for (idx, (mode, label, tip)) in [
+                        (SatBrush::Clone, t("Clone"), "Copies another part of the image, or of a picture, onto the map."),
+                        (SatBrush::Adjust, t("Adjust"), "Makes the image lighter or darker, or changes its colours, where you paint."),
+                        (SatBrush::Colour, t("Colour"), "Paints a colour, plain or as a tint that keeps the pattern of the image."),
+                    ].into_iter().enumerate() {
+                        let on = app.sat.brush == mode;
+                        let btn = egui::Button::new(egui::RichText::new(label).size(11.5).color(if on { pal.on_accent } else { pal.text }))
+                            .fill(if on { pal.accent } else { egui::Color32::TRANSPARENT })
+                            .stroke(egui::Stroke::NONE)
+                            .min_size(egui::vec2(cols[idx].available_width(), 22.0));
+                        if cols[idx].add(btn).on_hover_text(t(tip)).clicked() {
+                            app.sat.brush = mode;
                         }
                     }
-                }
-                if let Some((path, img)) = &app.sat.file {
-                    ui.weak(format!("{}  {} × {}", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), img.width, img.height));
-                }
+                });
             });
-        }
-        preview(app, ui);
-        ui.horizontal(|ui| {
-            if ui.small_button(t("Whole picture")).clicked() {
-                app.sat.view_scale = 0.0;
-            }
-            if !app.sat.from_file && ui.small_button(t("At the camera")).clicked() {
-                if let Some((p, _)) = pixel_of(app, app.camera.pos[0], app.camera.pos[2]) {
-                    app.sat.view_center = p;
-                    app.sat.view_scale = app.sat.view_scale.min(1.0).max(0.25);
+        if before != app.sat.brush { app.sat.active = None; }
+        ui.add_space(4.0);
+
+        if app.sat.brush != SatBrush::Clone {
+            if app.sat.brush == SatBrush::Adjust { adjust_panel(app, ui); } else { colour_panel(app, ui); }
+            ui.add_space(2.0);
+            brush_rows(app, ui, app.sat.brush.kind());
+            fill_section(app, ui);
+        } else {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let before = app.sat.from_file;
+                crate::theme::segmented(ui, &mut app.sat.from_file, &[(false, t("Satellite"), String::new()), (true, t("Picture"), String::new())]);
+                if before != app.sat.from_file {
+                    app.sat.source = None;
+                    app.sat.anchor = None;
+                    app.sat.view_scale = 0.0;
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    if !app.sat.from_file && ui.small_button(t("At cam")).on_hover_text(t("At the camera")).clicked() {
+                        if let Some((p, _)) = pixel_of(app, app.camera.pos[0], app.camera.pos[2]) {
+                            app.sat.view_center = p;
+                            app.sat.view_scale = app.sat.view_scale.min(1.0).max(0.25);
+                        }
+                    }
+                    if ui.small_button(t("Whole")).on_hover_text(t("Whole picture")).clicked() {
+                        app.sat.view_scale = 0.0;
+                    }
+                });
+            });
+            if app.sat.from_file {
+                ui.horizontal(|ui| {
+                    if ui.button(t("Load picture…")).clicked() {
+                        if let Some(f) = rfd::FileDialog::new().add_filter("Image", &["png", "bmp", "tga", "jpg", "jpeg", "tif"]).pick_file() {
+                            match RgbImage::load(&f) {
+                                Ok(img) => {
+                                    app.sat.file = Some((f, Arc::new(img)));
+                                    app.sat.source = None;
+                                    app.sat.anchor = None;
+                                    app.sat.view_scale = 0.0;
+                                }
+                                Err(e) => app.warn(format!("{e:#}")),
+                            }
+                        }
+                    }
+                    if let Some((path, img)) = &app.sat.file {
+                        ui.weak(format!("{}  {} × {}", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), img.width, img.height));
+                    }
+                });
             }
-            match app.sat.source {
-                Some(s) => ui.weak(tf("Source: {0}, {1}", &[&(s[0] as i64).to_string(), &(s[1] as i64).to_string()])),
-                None => ui.colored_label(crate::theme::pal().warn, t("No source point yet")),
-            };
-        });
-        brush_size_rows(app, ui);
-        crate::theme::check_row(ui, &mut app.sat.aligned, t("Aligned")).on_hover_text(t("The source keeps its distance from the brush from one stroke to the next. Off: every stroke starts copying from the source point again."));
-        crate::theme::check_row(ui, &mut app.sat.match_colour, t("Match the colour")).on_hover_text(t("The copy takes on the average colour of where it is painted, so a patch from elsewhere blends in. The pattern of the source stays."));
-        row(ui, &t("Turn"), |ui| {
-            ui.add(crate::theme::ValueField::new(&mut app.sat.turn, -180.0..=180.0).suffix("°")).on_hover_text(t("Turns what is copied about the source point, to lay fields or rows another way."));
-        });
-        row(ui, &t("Size of the copy"), |ui| {
-            ui.add(crate::theme::ValueField::new(&mut app.sat.scale, 0.25..=4.0).logarithmic(true).custom_formatter(|v, _| format!("{:.0}%", v * 100.0))).on_hover_text(t("How large the copy comes out against the source: to fit a picture of another resolution, or to make fields larger or smaller."));
-        });
-        if (app.sat.turn != 0.0 || app.sat.scale != 1.0) && ui.small_button(t("Straight and at full size")).clicked() {
-            app.sat.turn = 0.0;
-            app.sat.scale = 1.0;
+            preview(app, ui);
+            ui.add_space(2.0);
+            brush_size_rows(app, ui);
+            ui.columns(2, |cols| {
+                cols[0].add(crate::theme::ValueField::new(&mut app.sat.turn, -180.0..=180.0).suffix("°").inline_label(t("Turn")))
+                    .on_hover_text(t("Turns what is copied about the source point, to lay fields or rows another way."));
+                cols[1].add(crate::theme::ValueField::new(&mut app.sat.scale, 0.25..=4.0).logarithmic(true).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).inline_label(t("Size of the copy")))
+                    .on_hover_text(t("How large the copy comes out against the source: to fit a picture of another resolution, or to make fields larger or smaller."));
+            });
+            if (app.sat.turn != 0.0 || app.sat.scale != 1.0) && ui.small_button(t("Straight and at full size")).clicked() {
+                app.sat.turn = 0.0;
+                app.sat.scale = 1.0;
+            }
+            crate::theme::check_row(ui, &mut app.sat.aligned, t("Aligned")).on_hover_text(t("The source keeps its distance from the brush from one stroke to the next. Off: every stroke starts copying from the source point again."));
+            crate::theme::check_row(ui, &mut app.sat.match_colour, t("Match the colour")).on_hover_text(t("The copy takes on the average colour of where it is painted, so a patch from elsewhere blends in. The pattern of the source stays."));
+            strokes_go_to(app, ui, SatKind::Clone);
         }
-        strokes_go_to(app, ui, SatKind::Clone);
     });
+
     correction_section(app, ui);
     generate_section(app, ui);
-    section(ui, &crate::icons::with(crate::icons::STAMP, &t("Bake objects")), false, |ui| {
-        ui.weak(t("Draws the objects as seen from above into the satellite image, as a modifier that can be hidden or deleted."));
-        ui.add_space(4.0);
-        crate::theme::subsection(ui, &t("What to bake"), true, |ui| {
-            let selected = app.selection.len();
-            crate::theme::check_row(ui, &mut app.sat.bake_selection, tf("Only the selected objects ({0})", &[&selected.to_string()]));
-            crate::theme::check_row(ui, &mut app.sat.bake_plants, t("Trees and bushes too"));
-            crate::theme::check_row(ui, &mut app.sat.bake_roads, t("Road parts too")).on_hover_text(t("Paints the asphalt and verges of the road models into the image, as they look from above."));
-            crate::theme::check_row(ui, &mut app.sat.bake_water, t("Water parts too")).on_hover_text(t("Paints river and pond parts into the image, their water in the colour of water."));
-            crate::theme::check_row(ui, &mut app.sat.bake_decals, t("Decals too")).on_hover_text(t("Paints road damage, manholes, crossings and the marks under wrecks into the image, with their see-through parts, over the roads under them."));
-        });
+
+    let selected = app.selection.len();
+    let bake_badge = if app.sat.bake_selection { tf("Sel ({0})", &[&selected.to_string()]) } else { t("Whole map") };
+    crate::theme::section_badge(ui, &crate::icons::with(crate::icons::STAMP, &t("Bake objects")), false, Some((&bake_badge, pal.text_dim)), |ui| {
+        crate::theme::check_row(ui, &mut app.sat.bake_selection, tf("Only the selected objects ({0})", &[&selected.to_string()]));
+        crate::theme::check_row(ui, &mut app.sat.bake_plants, t("Trees and bushes too"));
+        crate::theme::check_row(ui, &mut app.sat.bake_roads, t("Road parts too")).on_hover_text(t("Paints the asphalt and verges of the road models into the image, as they look from above."));
+        crate::theme::check_row(ui, &mut app.sat.bake_water, t("Water parts too")).on_hover_text(t("Paints river and pond parts into the image, their water in the colour of water."));
+        crate::theme::check_row(ui, &mut app.sat.bake_decals, t("Decals too")).on_hover_text(t("Paints road damage, manholes, crossings and the marks under wrecks into the image, with their see-through parts, over the roads under them."));
         crate::skip_lists::list_ui(app, ui, crate::skip_lists::SkipList::Bake);
-        crate::theme::subsection(ui, &t("Appearance"), true, |ui| {
-            crate::theme::check_row(ui, &mut app.sat.bake_above_ground, t("Only what is above the ground")).on_hover_text(t("Leaves out the parts of an object sunk into the terrain, so a pier half in the ground shows only its part above it."));
-            // The slider sets the blending of the next bake, and of the baked modifier chosen in the outliner.
-            let chosen = app.doc.as_ref().and_then(|d| app.sat.active.and_then(|id| d.world.sat.modifiers.iter().find(|m| m.id == id && m.kind == SatKind::Bake)).map(|m| (m.id, m.name.clone(), 1.0 - m.opacity as f32 / 255.0)));
-            if let Some((_, _, blend)) = &chosen {
-                if !ui.ctx().is_using_pointer() {
-                    app.sat.bake_blend = *blend;
-                }
-            }
-            let mut changed = None;
-            row(ui, &t("Blending"), |ui| {
-                let resp = ui.add(crate::theme::ValueField::new(&mut app.sat.bake_blend, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0}%", v * 100.0))).on_hover_text(t("How far the baked objects fade into the satellite image under them."));
-                if resp.changed() {
-                    changed = Some(resp.drag_started() || !resp.dragged());
-                }
-            });
-            if let (Some(first), Some((id, _, _))) = (changed, &chosen) {
-                let opacity = ((1.0 - app.sat.bake_blend) * 255.0).round() as u8;
-                let touched = app.doc.as_mut().and_then(|d| {
-                    // One undo step for a whole drag of the slider.
-                    if first || !app.sat.blending {
-                        d.history.push(t("Satellite modifier"), Change::Satellite(d.world.sat.modifiers.clone()));
-                    }
-                    d.world.sat_set_opacity(*id, opacity)
-                });
-                app.sat.blending = true;
-                if let Some(r) = touched {
-                    app.satellite_changed(r);
-                }
-            }
+        crate::theme::check_row(ui, &mut app.sat.bake_above_ground, t("Only what is above the ground")).on_hover_text(t("Leaves out the parts of an object sunk into the terrain, so a pier half in the ground shows only its part above it."));
+        // The slider sets the blending of the next bake, and of the baked modifier chosen in the outliner.
+        let chosen = app.doc.as_ref().and_then(|d| app.sat.active.and_then(|id| d.world.sat.modifiers.iter().find(|m| m.id == id && m.kind == SatKind::Bake)).map(|m| (m.id, m.name.clone(), 1.0 - m.opacity as f32 / 255.0)));
+        if let Some((_, _, blend)) = &chosen {
             if !ui.ctx().is_using_pointer() {
-                app.sat.blending = false;
+                app.sat.bake_blend = *blend;
             }
-            match &chosen {
-                Some((_, name, _)) => ui.weak(tf("Changes: {0}", &[name])),
-                None => ui.weak(t("Applies to the next bake. Choose a baked modifier in the outliner to change it.")),
-            };
-        });
+        }
+        let mut changed = None;
+        let resp = crate::theme::slider_field(ui, &t("Blending"), crate::theme::ValueField::new(&mut app.sat.bake_blend, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)))
+            .on_hover_text(t("How far the baked objects fade into the satellite image under them."));
+        if resp.changed() {
+            changed = Some(resp.drag_started() || !resp.dragged());
+        }
+        if let (Some(first), Some((id, _, _))) = (changed, &chosen) {
+            let opacity = ((1.0 - app.sat.bake_blend) * 255.0).round() as u8;
+            let touched = app.doc.as_mut().and_then(|d| {
+                // One undo step for a whole drag of the slider.
+                if first || !app.sat.blending {
+                    d.history.push(t("Satellite modifier"), Change::Satellite(d.world.sat.modifiers.clone()));
+                }
+                d.world.sat_set_opacity(*id, opacity)
+            });
+            app.sat.blending = true;
+            if let Some(r) = touched {
+                app.satellite_changed(r);
+            }
+        }
+        if !ui.ctx().is_using_pointer() {
+            app.sat.blending = false;
+        }
+        if let Some((_, name, _)) = &chosen {
+            ui.weak(tf("Changes: {0}", &[name]));
+        }
         ui.add_space(4.0);
-        let bake_btn = egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::STAMP, &t("Bake"))).color(crate::theme::pal().on_accent))
-            .fill(crate::theme::pal().accent)
-            .min_size(egui::vec2(ui.available_width(), 26.0));
-        if ui.add(bake_btn).clicked() {
+        let bake_btn = egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::STAMP, &t("Bake"))).color(pal.on_accent))
+            .fill(pal.accent)
+            .stroke(egui::Stroke::NONE)
+            .min_size(egui::vec2(ui.available_width(), 24.0));
+        if ui.add(bake_btn)
+            .on_hover_text(t("Draws the objects as seen from above into the satellite image, as a modifier that can be hidden or deleted."))
+            .clicked()
+        {
             bake(app);
         }
     });
-    section(ui, &crate::icons::with(crate::icons::WAVES, &t("Water")), false, |ui| {
+
+    let water_style_name = |s: dz_core::satmod::WaterStyle| t(match s {
+        dz_core::satmod::WaterStyle::Natural => "Natural",
+        dz_core::satmod::WaterStyle::Coastal => "Coastal",
+        dz_core::satmod::WaterStyle::Murky => "Murky",
+    });
+    let water_badge = water_style_name(app.sat.water_style);
+    crate::theme::section_badge(ui, &crate::icons::with(crate::icons::WAVES, &t("Water")), false, Some((&water_badge, pal.text_dim)), |ui| {
         use dz_core::satmod::WaterStyle;
-        ui.weak(t("Paints realistic ocean, river and pond water into the satellite image as a modifier, with depth shading and ripples."));
-        ui.add_space(4.0);
         crate::theme::check_row(ui, &mut app.sat.water_ocean, t("Ocean / sea"))
             .on_hover_text(t("Paints depth-graded water everywhere below sea level."));
         crate::theme::check_row(ui, &mut app.sat.water_parts, t("Rivers and ponds"))
@@ -1901,24 +2040,30 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
             crate::theme::check_row(ui, &mut app.sat.water_foam, t("Shoreline foam"));
         }
         row(ui, &t("Water style"), |ui| {
-            crate::theme::segmented(ui, &mut app.sat.water_style, &[
-                (WaterStyle::Natural, t("Natural"), String::new()),
-                (WaterStyle::Coastal, t("Coastal"), String::new()),
-                (WaterStyle::Murky, t("Murky"), String::new()),
-            ]);
+            egui::ComboBox::from_id_salt("sat_water_style")
+                .width(ui.available_width())
+                .selected_text(water_style_name(app.sat.water_style))
+                .show_ui(ui, |ui| {
+                    for s in [WaterStyle::Natural, WaterStyle::Coastal, WaterStyle::Murky] {
+                        ui.selectable_value(&mut app.sat.water_style, s, water_style_name(s));
+                    }
+                });
         });
-        row(ui, &t("Blending"), |ui| {
-            ui.add(crate::theme::ValueField::new(&mut app.sat.water_blend, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)));
-        });
+        crate::theme::slider_field(ui, &t("Blending"), crate::theme::ValueField::new(&mut app.sat.water_blend, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)));
         ui.add_space(4.0);
         let ready = app.sat.water_ocean || app.sat.water_parts;
-        let btn = egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::WAVES, &t("Paint water"))).color(crate::theme::pal().on_accent))
-            .fill(crate::theme::pal().accent)
-            .min_size(egui::vec2(ui.available_width(), 26.0));
-        if ui.add_enabled(ready, btn).clicked() {
+        let btn = egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::WAVES, &t("Paint water"))).color(if ready { pal.on_accent } else { pal.text_dim }))
+            .fill(if ready { pal.accent } else { pal.well })
+            .stroke(egui::Stroke::NONE)
+            .min_size(egui::vec2(ui.available_width(), 24.0));
+        if ui.add_enabled(ready, btn)
+            .on_hover_text(t("Paints realistic ocean, river and pond water into the satellite image as a modifier, with depth shading and ripples."))
+            .clicked()
+        {
             bake_water_layer(app);
         }
     });
+
     crate::panels::shortcuts(ui, |ui| {
         crate::panels::brush_hints(app, ui, Some("Erase from the chosen modifier"), false, true, true);
         let pick = app.settings.keys.hold(crate::keys::Hold::Pick).name().to_string();

@@ -147,6 +147,7 @@ pub enum TipAction {
 }
 
 /// The built-in outlines and the user's pictures, with a button to add pictures.
+#[allow(dead_code)]
 pub fn tip_row(ui: &mut egui::Ui, brushes: &mut Vec<CustomBrush>, shape: &mut BrushShape, picture: &mut Option<String>) -> TipAction {
     use dz_core::edit::BrushShape as B;
     let mut action = TipAction::None;
@@ -207,6 +208,7 @@ pub fn tip_row(ui: &mut egui::Ui, brushes: &mut Vec<CustomBrush>, shape: &mut Br
 }
 
 /// The spray switch and its density.
+#[allow(dead_code)]
 pub fn spray_row(ui: &mut egui::Ui, on: &mut bool, density: &mut f32) {
     // A switch named Spray; while on, its density fills the rest of the row.
     crate::theme::row(ui, &t("Spray"), |ui| {
@@ -216,6 +218,108 @@ pub fn spray_row(ui: &mut egui::Ui, on: &mut bool, density: &mut f32) {
             ui.add(crate::theme::ValueField::new(density, 0.01..=0.6).logarithmic(true).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).custom_parser(|s| s.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0))).on_hover_text(t("Density"));
         }
     });
+}
+
+/// Compact single-row brush tip strip + spray toggle (+ inline density slider on the same row when spray is on).
+pub fn tip_and_spray_bar(ui: &mut egui::Ui, brushes: &mut Vec<CustomBrush>, shape: &mut BrushShape, picture: &mut Option<String>, spray: &mut bool, density: &mut f32) -> TipAction {
+    use dz_core::edit::BrushShape as B;
+    let mut action = TipAction::None;
+    let pal = crate::theme::pal();
+    let plate = || egui::Frame::new()
+        .fill(pal.plate)
+        .stroke(egui::Stroke::new(1.0_f32, pal.plate_edge))
+        .corner_radius(crate::theme::round().widget)
+        .inner_margin(egui::Margin::same(2));
+    let seg_btn = |ui: &mut egui::Ui, w: f32, active: bool, tip: String, draw: &dyn Fn(&egui::Painter, egui::Rect, bool)| -> egui::Response {
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 22.0), egui::Sense::click());
+        if ui.is_rect_visible(rect) {
+            let p = ui.painter();
+            let fill = if active { pal.accent } else if resp.hovered() { pal.hover } else { egui::Color32::TRANSPARENT };
+            if fill != egui::Color32::TRANSPARENT {
+                p.rect_filled(rect, crate::theme::round().row as f32, fill);
+            }
+            draw(p, rect.shrink2(egui::vec2(5.0, 3.0)), active);
+        }
+        resp.on_hover_text(tip)
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        plate().show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.horizontal(|ui| {
+                for (s, icon, name) in [(B::Circle, crate::tool_icons::Glyph::Circle, "Round"), (B::Square, crate::tool_icons::Glyph::Square, "Square"), (B::Diamond, crate::tool_icons::Glyph::Diamond, "Diamond")] {
+                    let active = picture.is_none() && *shape == s;
+                    if seg_btn(ui, 26.0, active, t(name), &|p, r, on| crate::tool_icons::draw(p, r, icon, on)).clicked() {
+                        *shape = s;
+                        *picture = None;
+                    }
+                }
+                let add_tip = tf("Add your own brushes: grey pictures, white works fully, black not at all. They are copied to {0}", &[&folder().display().to_string()]);
+                if seg_btn(ui, 22.0, false, add_tip, &|p, r, _| {
+                    p.text(r.center(), egui::Align2::CENTER_CENTER, crate::icons::PLUS, egui::FontId::proportional(13.0), pal.text_dim);
+                }).clicked() {
+                    if let Some(files) = rfd::FileDialog::new().set_title(t("Choose brush pictures")).add_filter(t("Pictures"), &EXTENSIONS).pick_files() {
+                        let (last, problems) = add(brushes, files);
+                        if last.is_some() { *picture = last; }
+                        if !problems.is_empty() { action = TipAction::Problems(problems); }
+                    }
+                }
+            });
+        });
+        // Vertical separator matching prototype
+        let (sep, _) = ui.allocate_exact_size(egui::vec2(1.0, 16.0), egui::Sense::hover());
+        ui.painter().vline(sep.center().x, sep.y_range(), egui::Stroke::new(1.0_f32, pal.border));
+        plate().show(ui, |ui| {
+            let tip = t("Sprays scattered dots that fill in while the button is held, instead of covering the whole brush.");
+            if seg_btn(ui, 26.0, *spray, tip, &|p, r, on| crate::tool_icons::draw(p, r, crate::tool_icons::Glyph::Spray, on)).clicked() {
+                *spray = !*spray;
+            }
+        });
+        if *spray {
+            ui.spacing_mut().interact_size.y = 26.0;
+            ui.add(
+                crate::theme::ValueField::new(density, 0.01..=0.6)
+                    .logarithmic(true)
+                    .inline_label(t("Density"))
+                    .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))
+                    .custom_parser(|s| s.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)),
+            ).on_hover_text(t("Density"));
+        }
+    });
+    // Custom brush pictures appear in a neat strip below only when the user has added any.
+    if !brushes.is_empty() {
+        let mut remove = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
+            for (i, b) in brushes.iter_mut().enumerate() {
+                let tex = b.thumb.get_or_insert_with(|| {
+                    let size = [b.preview.width() as usize, b.preview.height() as usize];
+                    ui.ctx().load_texture(format!("brush-{}", b.path.display()), egui::ColorImage::from_rgba_unmultiplied(size, b.preview.as_raw()), egui::TextureOptions::LINEAR)
+                });
+                let id = tex.id();
+                let chosen = picture.as_deref() == Some(b.name.as_str());
+                let r = crate::theme::choice(ui, chosen, b.name.as_str(), |p, r, _| {
+                    let side = r.height() + 2.0;
+                    p.image(id, egui::Rect::from_center_size(r.center(), egui::vec2(side, side)), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                });
+                if r.clicked() { *picture = Some(b.name.clone()); }
+                r.context_menu(|ui| {
+                    if ui.button(t("Remove brush")).on_hover_text(b.path.display().to_string()).clicked() {
+                        remove = Some(i);
+                        ui.close_menu();
+                    }
+                });
+            }
+        });
+        if let Some(i) = remove {
+            let b = brushes.remove(i);
+            if picture.as_deref() == Some(b.name.as_str()) { *picture = None; }
+            if let Err(e) = std::fs::remove_file(&b.path) {
+                action = TipAction::Problems(vec![format!("{}: {e}", b.path.display())]);
+            }
+        }
+    }
+    action
 }
 
 #[cfg(test)]

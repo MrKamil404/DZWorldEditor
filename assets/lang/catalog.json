@@ -1,4 +1,26 @@
 {
+  "No game surface — create": {"pl": "Brak powierzchni gry — utwórz", "de": "Keine Spieloberfläche — erstellen", "ru": "Нет поверхности игры — создать"},
+  "Conditions": {"pl": "Warunki", "de": "Bedingungen", "ru": "Условия"},
+  "On: Any": {"pl": "Na: Dowolna", "de": "Auf: Beliebig", "ru": "На: Любой"},
+  "Directly on mask": {"pl": "Bezpośrednio na masce", "de": "Direkt auf der Maske", "ru": "Напрямую на маске"},
+  "Filter layers": {"pl": "Filtruj warstwy", "de": "Ebenen filtern", "ru": "Фильтр слоёв"},
+  "Switch between list and tiles": {"pl": "Przełącz widok: lista / kafelki", "de": "Zwischen Liste und Kacheln wechseln", "ru": "Переключить список и плитки"},
+  "none": {"pl": "brak", "de": "keine", "ru": "нет"},
+  "none for {0}": {"pl": "brak dla {0}", "de": "keine für {0}", "ru": "нет для {0}"},
+  "Change for map": {"pl": "Zmień dla mapy", "de": "Für Karte ändern", "ru": "Изменить для карты"},
+  "New for this": {"pl": "Nowa dla tej", "de": "Neu dafür", "ru": "Новая для этой"},
+  "From game": {"pl": "Z gry", "de": "Aus dem Spiel", "ru": "Из игры"},
+  "Load...": {"pl": "Wczytaj...", "de": "Laden...", "ru": "Загрузить..."},
+  "Picked": {"pl": "Wybrane", "de": "Gewählt", "ru": "Выбранные"},
+  "Legacy": {"pl": "Legacy", "de": "Legacy", "ru": "Legacy"},
+  "Uses Photoshop's legacy brightness and contrast, which pushes colours strongly apart.": {"pl": "Używa klasycznego algorytmu jasności i kontrastu (Photoshop Legacy), który mocno rozdziela kolory.", "de": "Verwendet die klassische Helligkeit und den Kontrast aus Photoshop, die Farben stark trennen.", "ru": "Использует классическую яркость и контраст Photoshop, сильно разделяющие цвета."},
+  "Resize preview": {"pl": "Powiększ / zmniejsz podgląd", "de": "Vorschaugröße ändern", "ru": "Размер предпросмотра"},
+  "Classes": {"pl": "Klasy", "de": "Klassen", "ru": "Классы"},
+  "Footprint": {"pl": "Obrys bud.", "de": "Grundriss", "ru": "Контур"},
+  "Above ground": {"pl": "Nad ziemią", "de": "Über dem Boden", "ru": "Над землёй"},
+  "Variation": {"pl": "Losowość", "de": "Variation", "ru": "Разброс"},
+  "Random turn": {"pl": "Losowy obrót", "de": "Zufällige Drehung", "ru": "Случ. поворот"},
+  "Object scale": {"pl": "Skala obiektu", "de": "Objektgröße", "ru": "Масштаб объекта"},
   "Summer camp": {"pl": "Obóz letniskowy", "de": "Ferienlager", "ru": "Летний лагерь"},
   "Summer camp (Chernarus)": {"pl": "Obóz letniskowy (Chernarus)", "de": "Ferienlager (Chernarus)", "ru": "Летний лагерь (Чернарусь)"},
   "Summer camp (Livonia)": {"pl": "Obóz letniskowy (Livonia)", "de": "Ferienlager (Livonia)", "ru": "Летний лагерь (Ливония)"},
@@ -26399,5 +26421,100 @@
     "pl": "Usuń modyfikatory",
     "de": "Modifikatoren entfernen",
     "ru": "Удалить модификаторы"
+  },
+  "As road line": {
+    "pl": "Jako linia drogi",
+    "de": "Als Straßenlinie",
+    "ru": "Как линия дороги"
+  },
+  "At cam": {
+    "pl": "Przy kamerze",
+    "de": "Bei Kamera",
+    "ru": "У камеры"
+  },
+  "Choose a forest preset below": {
+    "pl": "Wybierz preset lasu poniżej",
+    "de": "Waldvoreinstellung unten wählen",
+    "ru": "Выберите пресет леса ниже"
+  },
+  "Direction": {
+    "pl": "Kierunek",
+    "de": "Richtung",
+    "ru": "Направление"
+  },
+  "Eraser": {
+    "pl": "Gumka",
+    "de": "Radierer",
+    "ru": "Ластик"
+  },
+  "Filter presets": {
+    "pl": "Filtruj presety",
+    "de": "Voreinstellungen filtern",
+    "ru": "Фильтровать пресеты"
+  },
+  "Forest settings": {
+    "pl": "Ustawienia lasu",
+    "de": "Waldeinstellungen",
+    "ru": "Настройки леса"
+  },
+  "Mod.": {
+    "pl": "Mod.",
+    "de": "Mod.",
+    "ru": "Мод."
+  },
+  "New random seed": {
+    "pl": "Nowe losowe ziarno",
+    "de": "Neuer Zufalls-Seed",
+    "ru": "Новое случайное зерно"
+  },
+  "Pivot": {
+    "pl": "Oś",
+    "de": "Pivot",
+    "ru": "Опорная точка"
+  },
+  "Random": {
+    "pl": "Losowo",
+    "de": "Zufällig",
+    "ru": "Случайно"
+  },
+  "Scale from": {
+    "pl": "Skala od",
+    "de": "Skalierung von",
+    "ru": "Масштаб от"
+  },
+  "Scale to": {
+    "pl": "Skala do",
+    "de": "Skalierung bis",
+    "ru": "Масштаб до"
+  },
+  "Sel ({0})": {
+    "pl": "Zazn. ({0})",
+    "de": "Ausw. ({0})",
+    "ru": "Выбр. ({0})"
+  },
+  "Single": {
+    "pl": "Jeden",
+    "de": "Einzeln",
+    "ru": "Один"
+  },
+  "Turn ±": {
+    "pl": "Obrót ±",
+    "de": "Drehung ±",
+    "ru": "Поворот ±"
+  },
+  "Whole": {
+    "pl": "Cały",
+    "de": "Ganz",
+    "ru": "Весь"
+  },
+  "Yours": {
+    "pl": "Własne",
+    "de": "Eigene",
+    "ru": "Свои"
+  },
+  "{0} pts": {
+    "pl": "{0} pkt",
+    "de": "{0} Pkt.",
+    "ru": "{0} тчк"
   }
 }
