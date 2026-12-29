@@ -26566,5 +26566,135 @@
     "pl": "Rzutuje siatki dróg i nakładek bezpośrednio na głębię terenu, dzięki czemu wzgórza nigdy nie przenikają przez nawierzchnię.",
     "de": "Projiziert Straßen- und Boden-Decal-Meshes direkt auf die Geländetiefe, sodass Hügel niemals durchstoßen.",
     "ru": "Проецирует меши дорог и наземных декалей прямо на глубину рельефа, чтобы холмы никогда не просвечивали."
+  },
+  "Collapse all folders": {
+    "pl": "Zwiń wszystkie foldery",
+    "de": "Alle Ordner zuklappen",
+    "ru": "Свернуть все папки"
+  },
+  "Filter folders...": {
+    "pl": "Filtruj foldery...",
+    "de": "Ordner filtern...",
+    "ru": "Фильтр папок..."
+  },
+  "Filter models by DayZ map origin (Chernarus, Livonia, Sakhal, Nasdara, Mods)": {
+    "pl": "Filtruj modele według mapy DayZ (Chernarus, Livonia, Sakhal, Nasdara, Mody)",
+    "de": "Modelle nach DayZ-Karte filtern (Chernarus, Livonia, Sakhal, Nasdara, Mods)",
+    "ru": "Фильтр моделей по карте DayZ (Chernarus, Livonia, Sakhal, Nasdara, Моды)"
+  },
+  "Filters": {
+    "pl": "Filtry",
+    "de": "Filter",
+    "ru": "Фильтры"
+  },
+  "Filters ({0})": {
+    "pl": "Filtry ({0})",
+    "de": "Filter ({0})",
+    "ru": "Фильтры ({0})"
+  },
+  "Lib.": {
+    "pl": "Bibl.",
+    "de": "Bibl.",
+    "ru": "Библ."
+  },
+  "Locate current folder": {
+    "pl": "Pokaż bieżący folder w drzewie",
+    "de": "Aktuellen Ordner im Baum zeigen",
+    "ru": "Показать текущую папку в дереве"
+  },
+  "Maps": {
+    "pl": "Mapy",
+    "de": "Karten",
+    "ru": "Карты"
+  },
+  "Maps: none": {
+    "pl": "Mapy: brak",
+    "de": "Karten: keine",
+    "ru": "Карты: нет"
+  },
+  "Mine": {
+    "pl": "Moje",
+    "de": "Eigene",
+    "ru": "Мои"
+  },
+  "Model origin": {
+    "pl": "Pochodzenie modeli",
+    "de": "Herkunft der Modelle",
+    "ru": "Происхождение моделей"
+  },
+  "Model type": {
+    "pl": "Typ modeli",
+    "de": "Modelltyp",
+    "ru": "Тип моделей"
+  },
+  "On map": {
+    "pl": "Na mapie",
+    "de": "Auf der Karte",
+    "ru": "На карте"
+  },
+  "Only models currently placed on the map": {
+    "pl": "Tylko modele postawione obecnie na mapie",
+    "de": "Nur Modelle, die derzeit auf der Karte stehen",
+    "ru": "Только модели, размещённые сейчас на карте"
+  },
+  "Show proxy folders": {
+    "pl": "Pokaż foldery proxy",
+    "de": "Proxy-Ordner anzeigen",
+    "ru": "Показывать папки proxy"
+  },
+  "only": {
+    "pl": "tylko",
+    "de": "nur",
+    "ru": "только"
+  },
+  "{0} items · {1}": {
+    "pl": "{0} elem. · {1}",
+    "de": "{0} Einträge · {1}",
+    "ru": "{0} элем. · {1}"
+  },
+  "{0} items · {1} selected": {
+    "pl": "{0} elem. · zazn. {1}",
+    "de": "{0} Einträge · {1} ausgewählt",
+    "ru": "{0} элем. · выбр. {1}"
+  },
+  "Nasdara": {
+    "pl": "Nasdara",
+    "de": "Nasdara",
+    "ru": "Nasdara"
+  },
+  "Mods": {
+    "pl": "Mody",
+    "de": "Mods",
+    "ru": "Моды"
+  },
+  "Whole drive": {
+    "pl": "Cały dysk",
+    "de": "Ganzes Laufwerk",
+    "ru": "Весь диск"
+  },
+  "This folder": {
+    "pl": "Tylko ten folder",
+    "de": "Nur dieser Ordner",
+    "ru": "Только эта папка"
+  },
+  "Tile view": {
+    "pl": "Widok kafelków",
+    "de": "Kachelansicht",
+    "ru": "Вид плиток"
+  },
+  "List view": {
+    "pl": "Widok listy",
+    "de": "Listenansicht",
+    "ru": "Вид списка"
+  },
+  "Show all sections": {
+    "pl": "Pokaż wszystkie sekcje",
+    "de": "Alle Bereiche anzeigen",
+    "ru": "Показать все разделы"
+  },
+  "Built-in and My library": {
+    "pl": "Wbudowane i Moja biblioteka",
+    "de": "Eingebaut und Meine Bibliothek",
+    "ru": "Встроенные и Моя библиотека"
   }
 }
