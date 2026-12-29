@@ -795,9 +795,12 @@ fn shortcut_badge(p: &egui::Painter, art: Rect) {
 
 fn draw_tile(ui: &egui::Ui, rect: Rect, side: f32, look: &Look, selected: bool, hovered: bool, folder: bool) {
     let p = ui.painter();
-    p.rect_filled(rect, 3.0, if selected { theme::pal().accent_soft } else if hovered { theme::pal().hover } else if folder { Color32::TRANSPARENT } else { theme::pal().tile_deep });
+    let cr = theme::round();
+    let wr = cr.widget as f32;
+    let rr = cr.row as f32;
+    p.rect_filled(rect, wr, if selected { theme::pal().accent_soft } else if hovered { theme::pal().hover } else if folder { Color32::TRANSPARENT } else { theme::pal().tile_deep });
     if selected {
-        p.rect_stroke(rect, 3.0, Stroke::new(1.0f32, theme::pal().accent), egui::StrokeKind::Inside);
+        p.rect_stroke(rect, wr, Stroke::new(1.0f32, theme::pal().accent), egui::StrokeKind::Inside);
     }
     let art = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2(side, side));
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
@@ -807,16 +810,16 @@ fn draw_tile(ui: &egui::Ui, rect: Rect, side: f32, look: &Look, selected: bool, 
         match look.images.len() {
             _ if look.profile.is_some() => draw_profile(p, art, look.profile.unwrap()),
             0 => {
-                p.rect_filled(art, 2.0, look.color);
+                p.rect_filled(art, rr, look.color);
                 p.text(art.center(), egui::Align2::CENTER_CENTER, look.letter, egui::FontId::proportional(side * 0.42), Color32::from_white_alpha(210));
             }
             1 => {
-                p.rect_filled(art, 2.0, theme::pal().tile_art);
+                p.rect_filled(art, rr, theme::pal().tile_art);
                 p.image(look.images[0], art, uv, Color32::WHITE);
             }
             n => {
                 // A preset shows the models in it.
-                p.rect_filled(art, 2.0, theme::pal().tile_art);
+                p.rect_filled(art, rr, theme::pal().tile_art);
                 let half = side * 0.5;
                 for (k, img) in look.images.iter().take(4).enumerate() {
                     let cell = Rect::from_min_size(art.min + vec2((k % 2) as f32 * half, (k / 2) as f32 * half), vec2(half, half)).shrink(1.0);

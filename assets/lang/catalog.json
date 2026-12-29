@@ -9379,7 +9379,7 @@
  },
  "None": {
   "de": "Keine",
-  "pl": "Żadne",
+  "pl": "Brak",
   "ru": "Нет"
  },
  "None chosen: layers named like fields are used.": {
@@ -16689,13 +16689,13 @@
  },
  "Small": {
   "de": "Klein",
-  "pl": "Mała",
-  "ru": "Маленький"
+  "pl": "Małe",
+  "ru": "Малое"
  },
  "Large": {
   "de": "Groß",
-  "pl": "Duża",
-  "ru": "Большой"
+  "pl": "Duże",
+  "ru": "Большое"
  },
  "Draw building outlines on top of the map; turn off to keep only what is baked into the satellite.": {
   "de": "Zeichnet Gebäudeumrisse auf die Karte; ausschalten, um nur Eingebackenes im Satellitenbild zu behalten.",
@@ -19761,6 +19761,11 @@
   "de": "Akzentfarbe",
   "pl": "Kolor akcentu",
   "ru": "Цвет акцента"
+ },
+ "Corner rounding": {
+  "de": "Abrundung",
+  "pl": "Zaokrąglenie rogów",
+  "ru": "Скругление углов"
  },
  "Of the theme": {
   "de": "Vom Design",

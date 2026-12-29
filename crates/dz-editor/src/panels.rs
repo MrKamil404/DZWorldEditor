@@ -1158,9 +1158,10 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
                 (t("Export and binarise the PBO"), t("Start the map in DayZ. It is built first when it was never built, and you are asked when it changed since its last build."))
             };
             let size = vec2(0.0, 32.0);
+            let wr = theme::round().window;
             centred(ui, "play", |ui| if app.session.is_some() {
-                if ui.add(egui::Button::new(RichText::new(word(icons::STOP, t("Stop"))).size(13.5).color(Color32::WHITE)).fill(theme::pal().error).stroke(egui::Stroke::NONE).min_size(size).corner_radius(4)).clicked() { app.stop_session(); }
-            } else if ui.add_enabled(free, egui::Button::new(RichText::new(word(icons::PLAY, t("Play"))).size(13.5).strong().color(Color32::WHITE)).fill(theme::pal().play).stroke(egui::Stroke::NONE).min_size(size).corner_radius(4)).on_hover_text(format!("{}\n{}", keys.tip(Action::Play), play_tip)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(word(icons::STOP, t("Stop"))).size(13.5).color(Color32::WHITE)).fill(theme::pal().error).stroke(egui::Stroke::NONE).min_size(size).corner_radius(wr)).clicked() { app.stop_session(); }
+            } else if ui.add_enabled(free, egui::Button::new(RichText::new(word(icons::PLAY, t("Play"))).size(13.5).strong().color(Color32::WHITE)).fill(theme::pal().play).stroke(egui::Stroke::NONE).min_size(size).corner_radius(wr)).on_hover_text(format!("{}\n{}", keys.tip(Action::Play), play_tip)).clicked() {
                 app.build(true);
             });
             // The key of Build, faint after its name.
@@ -1168,7 +1169,7 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
             text.append(&word(icons::HAMMER, t("Build")), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.5), color: theme::pal().text_bright, ..Default::default() });
             let key = keys.text(Action::Build);
             if !key.is_empty() && step < 4 { text.append(&key, 8.0, egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: theme::pal().text_dim, valign: egui::Align::Center, ..Default::default() }); }
-            let build = egui::Button::new(text).fill(theme::pal().control_fill).stroke(egui::Stroke::new(1.0_f32, theme::pal().control)).min_size(size).corner_radius(4);
+            let build = egui::Button::new(text).fill(theme::pal().control_fill).stroke(egui::Stroke::new(1.0_f32, theme::pal().control)).min_size(size).corner_radius(wr);
             centred(ui, "build", |ui| if ui.add_enabled(free, build).on_hover_text(format!("{}\n{}", keys.tip(Action::Build), build_tip)).clicked() { app.build(false); });
             // The views: words on a plate, the chosen one grey.
             centred(ui, "views", |ui| view_switch(app, ui, &keys));
@@ -1284,15 +1285,16 @@ fn tool_divider(ui: &mut egui::Ui) {
 /// outline; `bare` leaves the switch alone. True when the switch was clicked.
 fn snap_pill(ui: &mut egui::Ui, on: bool, bare: bool, icon: &str, tip: String, value: impl FnOnce(&mut egui::Ui)) -> bool {
     let mut clicked = false;
-    egui::Frame::new().stroke(egui::Stroke::new(1.0_f32, theme::pal().plate_edge)).corner_radius(4).show(ui, |ui| {
+    let wr = theme::round().window;
+    egui::Frame::new().stroke(egui::Stroke::new(1.0_f32, theme::pal().plate_edge)).corner_radius(wr).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.allocate_ui_with_layout(vec2(0.0, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.set_min_height(26.0);
             let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 26.0), egui::Sense::click());
             let p = ui.painter();
             let fill = if on { theme::pal().toggle_on } else if resp.hovered() { theme::pal().hover } else { Color32::TRANSPARENT };
-            let far = if bare { 4 } else { 0 };
-            p.rect_filled(rect, egui::CornerRadius { nw: 4, sw: 4, ne: far, se: far }, fill);
+            let far = if bare { wr } else { 0 };
+            p.rect_filled(rect, egui::CornerRadius { nw: wr, sw: wr, ne: far, se: far }, fill);
             p.text(rect.center(), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(14.0), if on { theme::pal().toggle_on_text } else { theme::pal().text_dim });
             clicked = resp.on_hover_text(tip).clicked();
             if bare { return; }
@@ -1310,13 +1312,14 @@ fn snap_pill(ui: &mut egui::Ui, on: bool, bare: bool, icon: &str, tip: String, v
 
 /// The views as words on a plate: 3D, 2D and both, the chosen one on grey.
 fn view_switch(app: &mut App, ui: &mut egui::Ui, keys: &crate::keys::KeyMap) {
-    egui::Frame::new().fill(theme::pal().plate).stroke(egui::Stroke::new(1.0_f32, theme::pal().plate_edge)).corner_radius(6).inner_margin(egui::Margin::same(2)).show(ui, |ui| {
+    let cr = theme::round();
+    egui::Frame::new().fill(theme::pal().plate).stroke(egui::Stroke::new(1.0_f32, theme::pal().plate_edge)).corner_radius(cr.card).inner_margin(egui::Margin::same(2)).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 1.0;
         // As tight as its buttons; laid out right to left, so the last first.
         ui.allocate_ui_with_layout(vec2(0.0, 26.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
             for (v, name, action) in [(ViewMode::Split, "3D | 2D", Action::ViewSplit), (ViewMode::Top, "2D", Action::View2d), (ViewMode::Perspective, "3D", Action::View3d)] {
                 let on = app.view_mode == v;
-                let b = egui::Button::new(RichText::new(name).color(if on { theme::pal().text_bright } else { theme::pal().text_dim })).fill(if on { theme::pal().control } else { Color32::TRANSPARENT }).stroke(egui::Stroke::NONE).min_size(vec2(0.0, 26.0)).corner_radius(4);
+                let b = egui::Button::new(RichText::new(name).color(if on { theme::pal().text_bright } else { theme::pal().text_dim })).fill(if on { theme::pal().control } else { Color32::TRANSPARENT }).stroke(egui::Stroke::NONE).min_size(vec2(0.0, 26.0)).corner_radius(cr.window);
                 if ui.add(b).on_hover_text(keys.tip(action)).clicked() { app.view_mode = v; }
             }
         });
@@ -1355,7 +1358,7 @@ pub fn key_hints(ui: &mut egui::Ui, rows: &[(String, String)]) {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 for (n, k) in keys.split(" / ").enumerate() {
                     if n > 0 { ui.weak("/"); }
-                    egui::Frame::new().fill(theme::pal().keycap).stroke(egui::Stroke::new(1.0f32, theme::pal().keycap_edge)).corner_radius(3).inner_margin(egui::Margin::symmetric(4, 1)).show(ui, |ui| {
+                    egui::Frame::new().fill(theme::pal().keycap).stroke(egui::Stroke::new(1.0f32, theme::pal().keycap_edge)).corner_radius(theme::round().widget).inner_margin(egui::Margin::symmetric(4, 1)).show(ui, |ui| {
                         ui.label(RichText::new(k).monospace().size(11.0).color(theme::pal().keycap_text));
                     });
                 }
@@ -6316,18 +6319,22 @@ fn settings_window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
         let path_warn = !app.settings.tools.check().is_empty();
         let key_warn = !app.settings.keys.clashes().is_empty();
         ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(vec2(160.0, 0.0), egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+            ui.allocate_ui_with_layout(vec2(176.0, 0.0), egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
                 for p in SettingsPage::ALL {
                     let (icon, name) = p.title();
                     let warn = (p == SettingsPage::Paths && path_warn) || (p == SettingsPage::Shortcuts && key_warn);
-                    let text = RichText::new(icons::with(icon, &t(name))).color(if warn { theme::pal().warn } else if page == p { theme::pal().selected_text } else { theme::pal().text });
-                    if ui.add(egui::SelectableLabel::new(page == p, text)).clicked() {
+                    let label = t(name);
+                    let mut row = theme::SideRow::new(page == p, icon, &label);
+                    if warn {
+                        row = row.icon_color(theme::pal().warn).text_color(theme::pal().warn);
+                    }
+                    if row.show(ui).clicked() {
                         if page == SettingsPage::Shortcuts && p != SettingsPage::Shortcuts {
                             app.key_capture = None;
                         }
                         page = p;
                     }
-                    ui.add_space(2.0);
                 }
             });
             ui.separator();
@@ -6408,7 +6415,7 @@ fn settings_paths(app: &mut App, ui: &mut egui::Ui) {
             egui::Frame::new()
                 .fill(theme::pal().card)
                 .stroke(Stroke::new(1.0_f32, col.gamma_multiply(0.7)))
-                .corner_radius(4)
+                .corner_radius(theme::round().window)
                 .inner_margin(egui::Margin::symmetric(8, 6)),
             |ui| {
                 if problems.is_empty() {
@@ -6502,6 +6509,13 @@ fn theme_rows(look: &mut crate::palette::ThemeSettings, ui: &mut egui::Ui) {
         if look.accent_from == "own" {
             ui.color_edit_button_srgb(&mut look.accent);
         }
+    });
+    row(ui, &t("Corner rounding"), |ui| {
+        let choices: Vec<(String, String, String)> = crate::palette::ROUNDINGS
+            .iter()
+            .map(|(key, name)| ((*key).to_string(), t(name), String::new()))
+            .collect();
+        theme::segmented(ui, &mut look.rounding, &choices);
     });
 }
 

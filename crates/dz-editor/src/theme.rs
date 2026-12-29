@@ -5,7 +5,8 @@ use crate::details_search;
 use eframe::egui::{self, Color32, CornerRadius, FontId, Margin, Stroke, TextStyle};
 
 pub use crate::palette::current as pal;
-use crate::palette::{tint, windows_look, Palette, ThemeSettings};
+pub use crate::palette::current_rounding as round;
+use crate::palette::{tint, windows_look, Palette, Rounding, ThemeSettings};
 
 /// The colours of the X, Y and Z axes, as on the gizmo.
 pub const AXIS: [Color32; 3] = [Color32::from_rgb(229, 72, 77), Color32::from_rgb(70, 167, 88), Color32::from_rgb(59, 130, 246)];
@@ -13,7 +14,7 @@ pub const AXIS: [Color32; 3] = [Color32::from_rgb(229, 72, 77), Color32::from_rg
 /// Gives the interface its scale and the colours of the theme.
 pub fn apply(ctx: &egui::Context, scale: f32, theme: &ThemeSettings) {
     ctx.set_pixels_per_point(scale);
-    restyle(ctx, theme.palette(windows_look()));
+    restyle(ctx, theme.palette(windows_look()), theme.rounding());
 }
 
 /// Takes a change of the colours of Windows, when the theme follows them: as soon as the window
@@ -30,13 +31,14 @@ pub fn follow_windows(ctx: &egui::Context, theme: &ThemeSettings) {
     ctx.data_mut(|d| d.insert_temp(id, now));
     let colours = theme.palette(windows_look());
     if colours != pal() {
-        restyle(ctx, colours);
+        restyle(ctx, colours, theme.rounding());
     }
 }
 
-/// Puts `colours` in use and styles egui with them.
-fn restyle(ctx: &egui::Context, colours: Palette) {
+/// Puts `colours` and `rounding` in use and styles egui with them.
+fn restyle(ctx: &egui::Context, colours: Palette, rounding: Rounding) {
     crate::palette::set_current(colours);
+    crate::palette::set_current_rounding(rounding);
     let (theme, window, shadow) = if colours.dark { (egui::Theme::Dark, egui::SystemTheme::Dark, 1.0) } else { (egui::Theme::Light, egui::SystemTheme::Light, 0.45) };
     ctx.set_theme(theme);
     let mut style = (*ctx.style()).clone();
@@ -48,8 +50,8 @@ fn restyle(ctx: &egui::Context, colours: Palette) {
     v.faint_bg_color = pal().row_alt;
     v.code_bg_color = pal().card;
     v.window_stroke = Stroke::new(1.0_f32, pal().window_edge);
-    v.window_corner_radius = CornerRadius::same(4);
-    v.menu_corner_radius = CornerRadius::same(4);
+    v.window_corner_radius = CornerRadius::same(rounding.window);
+    v.menu_corner_radius = CornerRadius::same(rounding.window);
     v.window_shadow = egui::epaint::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha((140.0 * shadow) as u8) };
     v.popup_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 10, spread: 0, color: Color32::from_black_alpha((120.0 * shadow) as u8) };
     v.warn_fg_color = pal().warn;
@@ -60,7 +62,7 @@ fn restyle(ctx: &egui::Context, colours: Palette) {
     v.override_text_color = Some(pal().text);
     v.slider_trailing_fill = true;
     let w = &mut v.widgets;
-    let r = CornerRadius::same(3);
+    let r = CornerRadius::same(rounding.widget);
     w.noninteractive.bg_fill = pal().bg;
     w.noninteractive.weak_bg_fill = pal().bg;
     w.noninteractive.bg_stroke = Stroke::new(1.0_f32, pal().strip);
@@ -118,9 +120,10 @@ pub fn dock_style(style: &egui::Style) -> egui_dock::Style {
     d.tab_bar.bg_fill = pal().strip;
     d.tab_bar.height = 28.0;
     d.tab_bar.hline_color = pal().strip;
-    d.tab_bar.corner_radius = CornerRadius { nw: 3, ne: 3, sw: 0, se: 0 };
+    let tr = round().widget;
+    d.tab_bar.corner_radius = CornerRadius { nw: tr, ne: tr, sw: 0, se: 0 };
     d.tab_bar.fill_tab_bar = false;
-    let tab = |bg: Color32, text: Color32| egui_dock::TabInteractionStyle { outline_color: Color32::TRANSPARENT, corner_radius: CornerRadius { nw: 3, ne: 3, sw: 0, se: 0 }, bg_fill: bg, text_color: text };
+    let tab = |bg: Color32, text: Color32| egui_dock::TabInteractionStyle { outline_color: Color32::TRANSPARENT, corner_radius: CornerRadius { nw: tr, ne: tr, sw: 0, se: 0 }, bg_fill: bg, text_color: text };
     d.tab.active = tab(pal().bg, pal().text_bright);
     d.tab.focused = tab(pal().bg, pal().text_bright);
     d.tab.active_with_kb_focus = tab(pal().bg, pal().text_bright);
@@ -128,7 +131,7 @@ pub fn dock_style(style: &egui::Style) -> egui_dock::Style {
     d.tab.inactive = tab(pal().strip, pal().text_dim);
     d.tab.inactive_with_kb_focus = tab(pal().strip, pal().text_dim);
     d.tab.hovered = tab(pal().tab_hover, pal().text);
-    d.tab.tab_body = egui_dock::TabBodyStyle { inner_margin: Margin::ZERO, stroke: Stroke::NONE, corner_radius: CornerRadius { nw: 0, ne: 0, sw: 3, se: 3 }, bg_fill: pal().bg };
+    d.tab.tab_body = egui_dock::TabBodyStyle { inner_margin: Margin::ZERO, stroke: Stroke::NONE, corner_radius: CornerRadius { nw: 0, ne: 0, sw: tr, se: tr }, bg_fill: pal().bg };
     d.tab.hline_below_active_tab_name = false;
     d.tab.minimum_width = Some(60.0);
     d.buttons.close_tab_color = pal().text_dim;
@@ -146,7 +149,7 @@ pub const TOOL_H: f32 = 32.0;
 /// A group of toolbar buttons on a darker plate, so that tools that belong together read as one.
 /// Every plate is as high as the others, with its contents in the middle.
 pub fn tool_group<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    egui::Frame::new().fill(pal().plate).stroke(Stroke::new(1.0_f32, pal().plate_edge)).corner_radius(6).inner_margin(Margin::same(2)).show(ui, |ui| {
+    egui::Frame::new().fill(pal().plate).stroke(Stroke::new(1.0_f32, pal().plate_edge)).corner_radius(round().card).inner_margin(Margin::same(2)).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 1.0;
         ui.allocate_ui_with_layout(egui::vec2(0.0, TOOL_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.set_min_height(TOOL_H);
@@ -220,7 +223,7 @@ pub fn list_row(ui: &mut egui::Ui, selected: bool, icon: &str, tint: Color32, na
     let odd = (((rect.top() - top) / H).round() as i64).rem_euclid(2) == 1;
     let p = ui.painter();
     let bg = if selected { pal().accent_soft } else if resp.hovered() { pal().row_hover } else if odd { pal().row_alt } else { Color32::TRANSPARENT };
-    p.rect_filled(rect, 2.0, bg);
+    p.rect_filled(rect, round().row as f32, bg);
     let enabled = ui.is_enabled();
     let mut x = rect.left() + 5.0;
     if !icon.is_empty() {
@@ -238,6 +241,89 @@ pub fn list_row(ui: &mut egui::Ui, selected: bool, icon: &str, tint: Color32, na
     let color = if selected { pal().selected_text } else if resp.hovered() { pal().text_bright } else { pal().text };
     ui.painter().galley(egui::pos2(x, rect.center().y - galley.size().y * 0.5), galley, color);
     resp
+}
+
+/// A row of a sidebar: an icon and a name over its whole width, with a vertical accent bar on the
+/// left when active. Used in the start window, Settings and the Mission editor.
+pub struct SideRow<'a> {
+    active: bool,
+    icon: &'a str,
+    name: &'a str,
+    icon_color: Option<Color32>,
+    text_color: Option<Color32>,
+    badge: &'a str,
+    height: f32,
+}
+
+impl<'a> SideRow<'a> {
+    pub fn new(active: bool, icon: &'a str, name: &'a str) -> Self {
+        Self { active, icon, name, icon_color: None, text_color: None, badge: "", height: 32.0 }
+    }
+
+    pub fn icon_color(mut self, color: Color32) -> Self {
+        self.icon_color = Some(color);
+        self
+    }
+
+    pub fn text_color(mut self, color: Color32) -> Self {
+        self.text_color = Some(color);
+        self
+    }
+
+    pub fn badge(mut self, badge: &'a str) -> Self {
+        self.badge = badge;
+        self
+    }
+
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
+    }
+
+    pub fn show(self, ui: &mut egui::Ui) -> egui::Response {
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), self.height), egui::Sense::click());
+        if ui.is_rect_visible(rect) {
+            let pal = pal();
+            let r = round().window as f32;
+            let enabled = ui.is_enabled();
+            let p = ui.painter();
+            if self.active {
+                p.rect_filled(rect, r, pal.accent_soft);
+                let bar_h = (self.height - 14.0).max(10.0);
+                let bar = egui::Rect::from_min_size(egui::pos2(rect.left(), rect.center().y - bar_h * 0.5), egui::vec2(3.0, bar_h));
+                p.rect_filled(bar, r.min(1.5), pal.accent);
+            } else if enabled && (resp.hovered() || resp.has_focus()) {
+                p.rect_filled(rect, r, pal.hover);
+            }
+            let (icon_sz, text_sz, icon_x, text_x) = if self.height >= 30.0 {
+                (17.0, 14.0, 12.0, 38.0)
+            } else {
+                (15.0, 13.0, 11.0, 33.0)
+            };
+            let mut icon_col = self.icon_color.unwrap_or(if self.active { pal.accent } else { pal.text_dim });
+            let mut text_col = self.text_color.unwrap_or(if self.active { pal.selected_text } else { pal.text });
+            if !enabled {
+                icon_col = icon_col.gamma_multiply(0.5);
+                text_col = pal.disabled;
+            }
+            p.text(rect.left_center() + egui::vec2(icon_x, 0.0), egui::Align2::LEFT_CENTER, self.icon, FontId::proportional(icon_sz), icon_col);
+            let mut right_w = 8.0;
+            if !self.badge.is_empty() {
+                let badge_col = if !enabled { pal.disabled } else if self.active { pal.selected_note } else { pal.text_dim };
+                let g = p.layout_no_wrap(self.badge.to_string(), FontId::monospace(11.0), badge_col);
+                right_w = g.size().x + 14.0;
+                p.galley(egui::pos2(rect.right() - g.size().x - 8.0, rect.center().y - g.size().y * 0.5), g, badge_col);
+            }
+            let avail = (rect.width() - text_x - right_w).max(10.0);
+            let mut job = egui::text::LayoutJob::simple_singleline(self.name.to_string(), FontId::proportional(text_sz), text_col);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(avail);
+            let galley = p.layout_job(job);
+            p.galley(egui::pos2(rect.left() + text_x, rect.center().y - galley.size().y * 0.5), galley, text_col);
+        }
+        let enabled = ui.is_enabled();
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, enabled, self.active, self.name));
+        if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
+    }
 }
 
 /// A small icon switch of a list row (seen, editable, locked): bright when on, faint when off.
@@ -336,7 +422,7 @@ pub fn inline_icon_button(ui: &mut egui::Ui, icon: &str, active: bool, bright: b
             Color32::TRANSPARENT
         };
         if fill != Color32::TRANSPARENT {
-            ui.painter().rect_filled(rect.shrink(1.0), 2.0, fill);
+            ui.painter().rect_filled(rect.shrink(1.0), round().row as f32, fill);
         }
         let col = if active {
             pal().on_accent
@@ -379,7 +465,8 @@ pub fn vector_row(ui: &mut egui::Ui, label: &str, fields: &mut [(&mut f32, f64, 
                 // Shown with up to three decimals, and without a minus for what rounds to zero.
                 let r = cell.add_sized([width, 22.0], egui::DragValue::new(&mut **v).speed(*speed).custom_formatter(|n, _| format_axis_number(n)));
                 let bar = egui::Rect::from_min_size(cell_rect.min, egui::vec2(3.0, cell_rect.height()));
-                ui.painter().rect_filled(bar, CornerRadius { nw: 3, sw: 3, ne: 0, se: 0 }, *color);
+                let wr = round().widget;
+                ui.painter().rect_filled(bar, CornerRadius { nw: wr, sw: wr, ne: 0, se: 0 }, *color);
                 done |= r.drag_stopped() || r.lost_focus();
                 if !tip.is_empty() { r.on_hover_text(tip.as_str()); }
             }
@@ -397,7 +484,7 @@ pub fn scalar_row_with_action(ui: &mut egui::Ui, label: &str, value: &mut f32, s
         let total_w = ui.available_width().max(52.0);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(total_w, 22.0), egui::Sense::hover());
         if ui.is_rect_visible(rect) {
-            ui.painter().rect(rect, CornerRadius::same(3), pal().section, Stroke::new(1.0_f32, pal().border), egui::StrokeKind::Inside);
+            ui.painter().rect(rect, CornerRadius::same(round().widget), pal().section, Stroke::new(1.0_f32, pal().border), egui::StrokeKind::Inside);
         }
         let inner = rect.shrink(1.0);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Center)));
@@ -417,7 +504,8 @@ pub fn scalar_row_with_action(ui: &mut egui::Ui, label: &str, value: &mut f32, s
         clicked = inline_icon_button(&mut child, icon, false, bright, tip);
         if ui.is_rect_visible(rect) {
             let bar = egui::Rect::from_min_size(rect.min, egui::vec2(3.0, rect.height()));
-            ui.painter().rect_filled(bar, CornerRadius { nw: 3, sw: 3, ne: 0, se: 0 }, color);
+            let wr = round().widget;
+            ui.painter().rect_filled(bar, CornerRadius { nw: wr, sw: wr, ne: 0, se: 0 }, color);
         }
     }));
     (changed, done, clicked)
@@ -427,7 +515,7 @@ pub fn scalar_row_with_action(ui: &mut egui::Ui, label: &str, value: &mut f32, s
 pub fn details_head(ui: &mut egui::Ui, icon: &str, tint: Color32, name: &str, under: &str) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
-        ui.painter().rect_filled(rect, 4.0, pal().section);
+        ui.painter().rect_filled(rect, round().window as f32, pal().section);
         ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, icon, FontId::proportional(19.0), tint);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
@@ -565,14 +653,15 @@ impl egui::Widget for ValueField<'_> {
         if ui.is_rect_visible(rect) {
             let p = ui.painter();
             let active = resp.dragged() || resp.has_focus();
-            p.rect_filled(rect, 3.0, pal().field);
+            let wr = round().widget as f32;
+            p.rect_filled(rect, wr, pal().field);
             let fill_w = (rect.width() - 2.0) * self.fraction(v) as f32;
             if fill_w > 0.5 {
                 let fill = egui::Rect::from_min_size(rect.min + egui::vec2(1.0, 1.0), egui::vec2(fill_w, rect.height() - 2.0));
-                p.rect_filled(fill, 2.0, if active { pal().value_active } else if resp.hovered() { pal().value_hover } else { pal().value });
+                p.rect_filled(fill, round().row as f32, if active { pal().value_active } else if resp.hovered() { pal().value_hover } else { pal().value });
             }
             let border = if active { pal().accent } else if resp.hovered() { pal().outline_hover } else { pal().control };
-            p.rect_stroke(rect, 3.0, Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+            p.rect_stroke(rect, wr, Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
             if self.show_value {
                 let text = format!("{}{}", self.format(v, width), self.suffix);
                 p.text(egui::pos2(rect.right() - 7.0, rect.center().y), egui::Align2::RIGHT_CENTER, text, FontId::proportional(12.5), if ui.is_enabled() { pal().text_bright } else { pal().text_dim });
@@ -619,7 +708,7 @@ pub fn tool_tile(ui: &mut egui::Ui, active: bool, name: &str, tip: String, draw:
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         let fill = if active { pal().accent } else if resp.hovered() { pal().hover } else { pal().section };
-        p.rect_filled(rect, 4.0, fill);
+        p.rect_filled(rect, round().window as f32, fill);
         let art = egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + 17.0), egui::vec2(30.0, 22.0));
         draw(p, art, active);
         let mut job = egui::text::LayoutJob::simple_singleline(name.to_string(), FontId::proportional(11.0), if active { pal().on_accent } else { pal().text });
@@ -633,7 +722,7 @@ pub fn tool_tile(ui: &mut egui::Ui, active: bool, name: &str, tip: String, draw:
 /// Choices side by side on one plate, the chosen one blue, as the mode switcher of the toolbar.
 pub fn segmented<T: PartialEq + Clone>(ui: &mut egui::Ui, value: &mut T, choices: &[(T, String, String)]) -> bool {
     let mut changed = false;
-    egui::Frame::new().fill(pal().plate).stroke(Stroke::new(1.0_f32, pal().plate_edge)).corner_radius(4).inner_margin(Margin::same(2)).show(ui, |ui| {
+    egui::Frame::new().fill(pal().plate).stroke(Stroke::new(1.0_f32, pal().plate_edge)).corner_radius(round().window).inner_margin(Margin::same(2)).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         ui.horizontal(|ui| {
             for (v, name, tip) in choices {
@@ -651,7 +740,7 @@ pub fn segmented<T: PartialEq + Clone>(ui: &mut egui::Ui, value: &mut T, choices
 /// Icon choices side by side on one dark plate, matching `segmented`.
 pub fn icon_segmented<T: PartialEq + Clone>(ui: &mut egui::Ui, value: &mut T, choices: &[(T, &str, String)]) -> bool {
     let mut changed = false;
-    egui::Frame::new().fill(pal().plate).stroke(Stroke::new(1.0_f32, pal().plate_edge)).corner_radius(4).inner_margin(Margin::same(2)).show(ui, |ui| {
+    egui::Frame::new().fill(pal().plate).stroke(Stroke::new(1.0_f32, pal().plate_edge)).corner_radius(round().window).inner_margin(Margin::same(2)).show(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         ui.horizontal(|ui| {
             for (v, icon, tip) in choices {
@@ -671,7 +760,7 @@ pub fn card(ui: &mut egui::Ui, stroke_color: Color32, add: impl FnOnce(&mut egui
     egui::Frame::new()
         .fill(pal().card)
         .stroke(Stroke::new(1.0_f32, stroke_color))
-        .corner_radius(4)
+        .corner_radius(round().window)
         .inner_margin(Margin::symmetric(8, 6))
         .show(ui, |ui| {
             ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), add);
@@ -703,7 +792,7 @@ pub fn subsection(ui: &mut egui::Ui, title: &str, open: bool, add: impl FnOnce(&
 fn subsection_bar(ui: &mut egui::Ui, title: &str, is_open: bool) -> egui::Response {
     let (bar, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::click());
     let p = ui.painter();
-    if resp.hovered() { p.rect_filled(bar, 3.0, pal().fold_hover); }
+    if resp.hovered() { p.rect_filled(bar, round().widget as f32, pal().fold_hover); }
     let c = egui::pos2(bar.left() + 7.0, bar.center().y);
     let arrow = if is_open { vec![c + egui::vec2(-3.5, -2.0), c + egui::vec2(3.5, -2.0), c + egui::vec2(0.0, 2.5)] } else { vec![c + egui::vec2(-2.0, -3.5), c + egui::vec2(2.5, 0.0), c + egui::vec2(-2.0, 3.5)] };
     p.add(egui::Shape::convex_polygon(arrow, pal().text_dim, Stroke::NONE));
@@ -738,7 +827,7 @@ pub fn choice(ui: &mut egui::Ui, chosen: bool, tip: impl Into<egui::WidgetText>,
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 26.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        p.rect_filled(rect, 4.0, if chosen { pal().accent } else if resp.hovered() { pal().hover } else { pal().section });
+        p.rect_filled(rect, round().window as f32, if chosen { pal().accent } else if resp.hovered() { pal().hover } else { pal().section });
         draw(p, rect.shrink2(egui::vec2(6.0, 4.0)), chosen);
     }
     resp.on_hover_text(tip)
@@ -819,11 +908,12 @@ pub fn drop_zone(resp: &egui::Response, takes: bool) {
     let over = resp.contains_pointer();
     let p = resp.ctx.layer_painter(resp.layer_id).with_clip_rect(visible.expand(1.0));
     let r = resp.rect.shrink(1.0);
+    let wr = round().widget as f32;
     if over {
-        p.rect_filled(r, 3.0, tint(pal().accent, 40));
-        p.rect_stroke(r, 3.0, Stroke::new(2.0_f32, pal().accent), egui::StrokeKind::Inside);
+        p.rect_filled(r, wr, tint(pal().accent, 40));
+        p.rect_stroke(r, wr, Stroke::new(2.0_f32, pal().accent), egui::StrokeKind::Inside);
     } else {
-        p.rect_stroke(r, 3.0, Stroke::new(1.0_f32, tint(pal().accent, 150)), egui::StrokeKind::Inside);
+        p.rect_stroke(r, wr, Stroke::new(1.0_f32, tint(pal().accent, 150)), egui::StrokeKind::Inside);
     }
 }
 
@@ -835,7 +925,7 @@ pub fn model_drop_box(ui: &mut egui::Ui, size: egui::Vec2, idle: &str, active: &
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::hover());
     if ui.is_rect_visible(rect) {
         let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        p.rect_stroke(rect, 4.0, Stroke::new(1.0_f32, if dragging { pal().accent } else { pal().outline }), egui::StrokeKind::Inside);
+        p.rect_stroke(rect, round().window as f32, Stroke::new(1.0_f32, if dragging { pal().accent } else { pal().outline }), egui::StrokeKind::Inside);
         let (text, color) = if dragging { (active, pal().text_bright) } else { (idle, pal().text_dim) };
         let galley = p.layout(text.to_string(), FontId::proportional(12.0), color, (rect.width() - 12.0).max(10.0));
         let at = rect.center() - galley.size() * 0.5;
@@ -877,7 +967,7 @@ pub fn take<T: std::any::Any + Send + Sync>(resp: &egui::Response) -> Option<std
 
 /// A field to search with, `width` wide: a magnifying glass before it, and a cross that empties it.
 pub fn search_field(ui: &mut egui::Ui, text: &mut String, hint: &str, width: f32) -> egui::Response {
-    egui::Frame::new().fill(pal().field).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(3).inner_margin(Margin::symmetric(6, 2)).show(ui, |ui| {
+    egui::Frame::new().fill(pal().field).stroke(Stroke::new(1.0_f32, pal().border)).corner_radius(round().widget).inner_margin(Margin::symmetric(6, 2)).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(crate::icons::MAGNIFYING_GLASS).color(pal().text_dim));
             // Room for the cross is kept, so the field does not jump once something is typed.
@@ -945,7 +1035,8 @@ pub fn search_pick<K: PartialEq + Clone>(ui: &mut egui::Ui, id: impl std::hash::
         // Rows across the whole width of the list, not only as wide as their text.
         egui::ScrollArea::vertical().max_height(340.0).auto_shrink([false, true]).show(ui, |ui| {
             let full = ui.available_width();
-            let mark = |ui: &egui::Ui, rect: egui::Rect, on: bool, hovered: bool| (on || hovered).then(|| egui::Shape::rect_filled(rect, 3.0, if on { tint(pal().accent, 50) } else { pal().veil })).map(|s| ui.painter().add(s));
+            let wr = round().widget as f32;
+            let mark = |ui: &egui::Ui, rect: egui::Rect, on: bool, hovered: bool| (on || hovered).then(|| egui::Shape::rect_filled(rect, wr, if on { tint(pal().accent, 50) } else { pal().veil })).map(|s| ui.painter().add(s));
             if let Some((k, name)) = &none {
                 if words.is_empty() {
                     let (rect, r) = ui.allocate_exact_size(egui::vec2(full, 22.0), egui::Sense::click());
@@ -965,7 +1056,7 @@ pub fn search_pick<K: PartialEq + Clone>(ui: &mut egui::Ui, id: impl std::hash::
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::hover());
                     match item.picture.or_else(|| item.model.as_deref().and_then(thumb)) {
                         Some(tex) => { ui.painter().image(tex, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE); }
-                        None => { ui.painter().rect_filled(rect, 3.0, pal().blank); }
+                        None => { ui.painter().rect_filled(rect, wr, pal().blank); }
                     }
                     ui.vertical(|ui| {
                         ui.add(egui::Label::new(egui::RichText::new(&item.name).color(if on { pal().selected_text } else { pal().text })).truncate());
@@ -975,7 +1066,7 @@ pub fn search_pick<K: PartialEq + Clone>(ui: &mut egui::Ui, id: impl std::hash::
                 let row = egui::Rect::from_min_size(r.rect.min, egui::vec2(full, r.rect.height()));
                 let r = ui.interact(row, id.with(("row", shown)), egui::Sense::click());
                 if on || r.hovered() {
-                    ui.painter().set(bg, egui::Shape::rect_filled(r.rect.expand(1.0), 3.0, if on { tint(pal().accent, 50) } else { pal().veil }));
+                    ui.painter().set(bg, egui::Shape::rect_filled(r.rect.expand(1.0), wr, if on { tint(pal().accent, 50) } else { pal().veil }));
                 }
                 if let Some(tex) = item.picture.or_else(|| item.model.as_deref().and_then(thumb)) {
                     r.clone().on_hover_ui_at_pointer(|ui| { ui.image((tex, egui::vec2(160.0, 160.0))); ui.label(&item.name); });
@@ -1197,10 +1288,11 @@ impl<'a> PopupWindow<'a> {
             // Allocated without a drag widget so egui::Window's native zero-lag drag moves it.
             let bar_w = ui.available_width().max(220.0);
             let (bar_rect, _) = ui.allocate_exact_size(egui::vec2(bar_w, TITLE_H), egui::Sense::hover());
+            let win_r = round().window;
             let rounding = if state.minimized {
-                CornerRadius::same(4)
+                CornerRadius::same(win_r)
             } else {
-                CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }
+                CornerRadius { nw: win_r, ne: win_r, sw: 0, se: 0 }
             };
             ui.painter().rect_filled(bar_rect, rounding, pal().strip);
             if !state.minimized {
@@ -1221,7 +1313,7 @@ impl<'a> PopupWindow<'a> {
                 let resp = ui.interact(r, self.id.with(id_salt), egui::Sense::click());
                 if resp.hovered() {
                     let fill = if danger { Color32::from_rgb(196, 43, 28) } else { pal().hover };
-                    ui.painter().rect_filled(r, CornerRadius::same(3), fill);
+                    ui.painter().rect_filled(r, CornerRadius::same(round().widget), fill);
                 }
                 let col = if resp.hovered() && danger { Color32::WHITE } else if resp.hovered() { pal().text_bright } else { pal().text };
                 ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, glyph, FontId::proportional(13.0), col);

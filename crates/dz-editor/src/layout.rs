@@ -789,7 +789,7 @@ pub fn edge_panels(app: &mut App, ctx: &egui::Context) {
         .fill(theme::pal().panel)
         .stroke(Stroke::new(1.0_f32, theme::pal().edge))
         .inner_margin(egui::Margin::same(6))
-        .corner_radius(4.0)
+        .corner_radius(theme::round().window)
         .shadow(shadow);
     let top_frame = egui::Frame::new()
         .fill(theme::pal().panel)

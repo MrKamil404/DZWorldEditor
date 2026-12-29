@@ -4,6 +4,7 @@
 
 ### New
 
+- **Corner rounding in the interface.** Choose between **None**, **Small**, **Medium** and **Large** corner rounding for buttons, fields, cards, windows and sidebars in **Settings > Display > Corner rounding**.
 - **Radial context menu in the viewport with object variants.** Right-clicking in the 3D or 2D view now opens an animated circular menu with icons and nested submenus (**Create** for prefabs, presets and forest presets; **Variants** for sibling models). When the selected object has variants on the work drive (such as damaged or holed fences, other lengths, corners, poles, house colours or numbered rock/wreck pieces), **Variants** shows them in a ring with 3D thumbnails so you can swap them in one click with full Undo. Adjust the ring size in **Settings > Display > Radial menu size**, or switch back to the classic list menu in **Settings > General**.
 - **A start window with your projects.** The editor starts in a small window that lists the projects on this computer with pictures of their maps; rest the pointer on one to see its last 3D view. Pin projects, search them, open a backup as a project of its own, or make a new project there. It also shows what is new and whether DayZ Tools, DayZ and the work drive were found. The window fills the screen once a project is open, and **File > Close project** brings the list back. New projects go to `Documents\DZ World Editor`; change the folder, add others, or turn on **Open the last project at start** in **Settings > General**.
 - **A planner for whole maps.** **Edit > Planner...** makes a map step by step with the generators of the editor: terrain, rivers and lakes, settlements, roads, buildings, fields, then forests, ground and satellite. Leave out the steps you do not want, see on the map what the settlements, roads and water will be before they are made, and undo each step on its own. It works on new maps and on those you already have.
@@ -36,6 +37,7 @@
 
 ### Changed
 
+- **Unified sidebar buttons in Settings and the Mission editor.** The navigation sidebars in **Settings** and the **Mission editor** now share the launcher's sidebar button style with an active accent bar on the left.
 - **Generate and Seed stay pinned at the top of a generator's Details.** The **Generate** button and the **Seed** field with a dice button to pick another seed stay in a bar above the scrolling list of settings, so you do not have to scroll back to run the generator or try another seed. Every generator with a seed now has the dice button too.
 - **Wider ground under roads.** Roads level the ground 12 m wide at first instead of 9 m. You can still change it.
 - **Painted ground goes with its generator.** When you move everything a generator made, or copy the generator and move the copy, the surface it painted under its objects goes along. Before, it stayed where it was.
@@ -53,6 +55,7 @@
 
 ### Fixed
 
+- **Model search matches specific model names again.** Typing a specific model name with underscores or digits (such as `house_1w05`) no longer expands to every model of that broad category (such as all houses). Everyday words like `house` or `dom` still find the whole category.
 - **No more stray triangles inside buildings where furniture proxies sit.** Some buildings (such as the police station) showed flat triangles in place of their interior proxies even when proxies were hidden, because those placeholder triangles had a texture or material in the model file. They are now always skipped.
 - **An opened project is not shown as changed.** A project that takes its road types from Terrain Builder counted as having unsaved changes as soon as it was opened.
 - **The buttons of the toolbar no longer cover each other in a small window.** When room is short, some buttons show only their icon; rest the pointer on one to read its name. In the smallest window snapping is under one button with a magnet.
