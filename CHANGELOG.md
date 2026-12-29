@@ -53,6 +53,7 @@
 
 ### Fixed
 
+- **No more stray triangles inside buildings where furniture proxies sit.** Some buildings (such as the police station) showed flat triangles in place of their interior proxies even when proxies were hidden, because those placeholder triangles had a texture or material in the model file. They are now always skipped.
 - **An opened project is not shown as changed.** A project that takes its road types from Terrain Builder counted as having unsaved changes as soon as it was opened.
 - **The buttons of the toolbar no longer cover each other in a small window.** When room is short, some buttons show only their icon; rest the pointer on one to read its name. In the smallest window snapping is under one button with a magnet.
 - **Unsaved changes are not lost without a question.** Opening another project, making a new one or importing a map now asks whether to save the open one first. A new project or **Save as** no longer replaces another project without asking.
