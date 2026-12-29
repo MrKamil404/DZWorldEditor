@@ -173,6 +173,9 @@ switches and direct **Edit in Map config...** links:
 * **Lighting and Atmosphere (Map config)**: **Lighting** has a **Map config** preset button that
   sets the sun from `startTime`, `startDate` and `latitude`, and **Atmosphere and sky** applies
   `hazeDistCoef`, `hazeFogCoef`, `volFogOffset`, night `starsIntensity`, `atmosphereTexture` and `envTexture`.
+  **DayZ game lighting (HDR)** reads DayZ's lighting table and applies filmic tonemapping,
+  **Auto exposure**, **Bloom**, and **Sun shafts** so the 3D view closely matches the game.
+  Shadows use 3 cascaded shadow maps with terrain self-shadowing.
 * **Top view**: can draw the zoom-adaptive **Map config grid (Zoom 1–3)** from `grid_steps` and jump
   to the map's `centerPosition`.
 ![The Lighting menu: presets, time of day, overcast and the sun](screenshots/lighting-menu.jpg)
@@ -307,7 +310,10 @@ which modifier keys the brushes use. **Frame limit (FPS)** in the graphics setti
 a second the editor draws, so the graphics card runs cooler and quieter. **Memory for models** set to
 **Auto** takes all the memory of the graphics card but 4 GB (from 1.5 to 12 GB); choose a lower limit
 if the editor takes too much memory next to other programs. **Ambient occlusion** (**Low**, **Medium**,
-**High**) shades corners, eaves and the ground along walls, each level wider and darker.
+**High**) shades corners, eaves and the ground along walls, each level wider and darker. In the same
+**Shadows and effects** section you can toggle **DayZ game lighting (HDR)**, **Auto exposure**,
+**Bloom**, **Sun shafts**, and **Project roads onto terrain** (which projects road and ground decal
+meshes directly onto the terrain depth buffer so uneven hills never poke through).
 
 ![The Settings window, on the paths of the game and DayZ Tools](screenshots/settings.jpg)
 

@@ -284,14 +284,37 @@ pub struct ObjectDraw {
     pub preview_boxes: Vec<f32>,
 }
 
-/// Lighting values the shaders use.
+/// Lighting values the shaders use (linear HDR radiance).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LightGpu {
     pub sun: [f32; 3],
+    /// Direct sun/moon linear HDR radiance.
     pub sun_color: [f32; 3],
+    /// Sky hemisphere ambient linear HDR radiance.
     pub ambient: [f32; 3],
+    /// Back-side bounce coefficient (`bidirect`, opposite sun direction).
+    pub bidirect: [f32; 3],
+    /// Ground bounce linear HDR radiance (illuminates downward normals).
+    pub ground_reflection: [f32; 3],
+    /// Sun-halo sky radiance (drives directional haze in-scattering and god rays).
+    pub sky_around_sun: [f32; 3],
     pub fog: f32,
     pub exposure: f32,
+    /// Target middle-grey luminance (`TargetBrightness * desiredLuminanceCoef`).
+    pub desired_luminance: f32,
+    /// Auto-exposure EV clamp bounds.
+    pub ev_min: f32,
+    pub ev_max: f32,
+    /// True to apply DayZ's Hable filmic tonemapping curve in the HDR post pass.
+    pub filmic: bool,
+}
+
+/// Three cascaded orthographic sun-view shadow matrices (near, mid, far) with split distances and biases.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShadowCascades {
+    pub matrices: [[f32; 16]; 3],
+    pub splits: [f32; 3],
+    pub biases: [f32; 3],
 }
 
 /// Map config visual parameters forwarded to the GPU renderer.
@@ -351,6 +374,7 @@ pub struct SkyFrame {
     pub light: dz_core::sky::SkyLight,
     pub haze: [f32; 3],
     pub through: f32,
+    pub godray_strength: f32,
 }
 
 impl Default for MapConfigGpu {
@@ -414,14 +438,22 @@ pub struct Frame {
     pub lighting: LightGpu,
     /// Seconds, drives the water ripples.
     pub time: f32,
-    /// Sun view for the shadow map.
-    pub light: Option<[f32; 16]>,
-    /// Depth offset against shadow acne, in shadow map depth units.
-    pub shadow_bias: f32,
+    /// Frame delta time in seconds (drives smooth auto-exposure eye adaptation).
+    pub dt: f32,
+    /// Cascaded sun shadow maps (near, mid, far).
+    pub shadows: Option<ShadowCascades>,
     /// Samples of ambient occlusion per pixel; 0 turns it off.
     pub ao: u32,
     /// Edge smoothing: 0 off, 1 FXAA, 2 with the view drawn at 1.5 times its size, 3 at twice.
     pub smoothing: u32,
+    /// HDR Bloom (`glow.emat`).
+    pub bloom: bool,
+    /// Screen-space sun shafts (`godrayssun.emat`).
+    pub godrays: bool,
+    /// Dynamic eye-adaptation auto-exposure (`EVMin`/`EVMax`).
+    pub auto_exposure: bool,
+    /// C1 terrain-depth projection for roads and ground decals.
+    pub project_roads: bool,
     /// Map config preview overrides (detail distances, blending, waves, ocean, atmosphere, outside terrain).
     pub map_config: MapConfigGpu,
     /// Overlay the mission loot distribution heatmap over the terrain.
@@ -673,17 +705,29 @@ mod tests {
 }
 
 impl MapConfigGpu {
-    /// What far things fade into: the haze of the game's sky, or the plain one. The last number is
-    /// 1 when it has the light of the time of day in it, as the game's sky has.
+    /// What far things fade into (linear HDR): the haze of the game's sky, or the plain one.
+    /// The last component is `1.0` when it already carries the game's time-of-day sky light.
     pub(super) fn fog_color(&self) -> [f32; 4] {
         match &self.sky {
             Some(s) => {
-                let c = |i: usize| dz_core::sky::tone(s.light.sky[i] * s.haze[i]);
+                // Linear HDR radiance matching the sky dome horizon haze (`s.light.sky * s.haze * 0.48`).
+                let c = |i: usize| (s.light.sky[i] * s.haze[i] * 0.48).max(0.0);
                 [c(0), c(1), c(2), 1.0]
             }
             None => PLAIN_FOG,
         }
     }
+
+    /// Sun-direction atmospheric fog tint (linear HDR) for Mie in-scattering toward the sun.
+    pub(super) fn fog_sun_color(&self) -> [f32; 4] {
+        match &self.sky {
+            Some(s) => {
+                let c = |i: usize| (s.light.around_sun[i] * s.haze[i] * 0.48).max(0.0);
+                [c(0), c(1), c(2), s.godray_strength]
+            }
+            None => [0.65, 0.52, 0.38, 0.05],
+        }
+    }
 }
 
-pub(super) const PLAIN_FOG: [f32; 4] = [0.73, 0.79, 0.86, 0.0];
+pub(super) const PLAIN_FOG: [f32; 4] = [0.46, 0.56, 0.68, 0.0];

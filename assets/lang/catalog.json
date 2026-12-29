@@ -26516,5 +26516,55 @@
     "pl": "{0} pkt",
     "de": "{0} Pkt.",
     "ru": "{0} тчк"
+  },
+  "DayZ game lighting (HDR)": {
+    "pl": "Oświetlenie gry DayZ (HDR)",
+    "de": "DayZ-Spielbeleuchtung (HDR)",
+    "ru": "Игровое освещение DayZ (HDR)"
+  },
+  "Uses DayZ's lighting table and filmic tonemapping for a match with the game.": {
+    "pl": "Używa tabeli oświetlenia DayZ i filmowego tonemappingu dla zgodności z grą.",
+    "de": "Verwendet die Beleuchtungstabelle und das filmische Tonemapping von DayZ für eine genaue Übereinstimmung mit dem Spiel.",
+    "ru": "Использует таблицу освещения DayZ и кинематографичный тонмаппинг для соответствия игре."
+  },
+  "Auto exposure": {
+    "pl": "Automatyczna ekspozycja",
+    "de": "Automatische Belichtung",
+    "ru": "Автоэкспозиция"
+  },
+  "Adapts brightness to bright sky and dark shadow areas like the game.": {
+    "pl": "Dostosowuje jasność do jasnego nieba i ciemnych cieni tak jak w grze.",
+    "de": "Passt die Helligkeit wie im Spiel an hellen Himmel und dunkle Schatten an.",
+    "ru": "Адаптирует яркость к яркому небу и тёмным теням, как в игре."
+  },
+  "Bloom": {
+    "pl": "Poświata (Bloom)",
+    "de": "Bloom",
+    "ru": "Свечение (Bloom)"
+  },
+  "Adds soft HDR glow around the sun, bright sky and water highlights.": {
+    "pl": "Dodaje miękką poświatę HDR wokół słońca, jasnego nieba i refleksów na wodzie.",
+    "de": "Fügt weiches HDR-Leuchten um Sonne, hellen Himmel und Wasserreflexionen hinzu.",
+    "ru": "Добавляет мягкое HDR-свечение вокруг солнца, яркого неба и бликов на воде."
+  },
+  "Sun shafts": {
+    "pl": "Promienie słońca",
+    "de": "Sonnenstrahlen",
+    "ru": "Солнечные лучи"
+  },
+  "Draws volumetric light shafts streaming past terrain and trees when facing the sun.": {
+    "pl": "Rysuje wolumetryczne smugi światła przebijające się przez teren i drzewa patrząc pod słońce.",
+    "de": "Zeichnet volumetrische Lichtstrahlen an Gelände und Bäumen vorbei beim Blick zur Sonne.",
+    "ru": "Рисует объёмные лучи света, проходящие сквозь рельеф и деревья при взгляде на солнце."
+  },
+  "Project roads onto terrain": {
+    "pl": "Projekcja dróg na teren",
+    "de": "Straßen auf das Gelände projizieren",
+    "ru": "Проекция дорог на рельеф"
+  },
+  "Projects road and ground decal meshes directly onto terrain depth so hills never poke through.": {
+    "pl": "Rzutuje siatki dróg i nakładek bezpośrednio na głębię terenu, dzięki czemu wzgórza nigdy nie przenikają przez nawierzchnię.",
+    "de": "Projiziert Straßen- und Boden-Decal-Meshes direkt auf die Geländetiefe, sodass Hügel niemals durchstoßen.",
+    "ru": "Проецирует меши дорог и наземных декалей прямо на глубину рельефа, чтобы холмы никогда не просвечивали."
   }
 }
