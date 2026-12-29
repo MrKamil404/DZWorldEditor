@@ -166,6 +166,9 @@ impl ToolPaths {
     pub fn addon_builder(&self) -> PathBuf {
         self.dayz_tools.join("Bin/AddonBuilder/AddonBuilder.exe")
     }
+    pub fn cfg_convert(&self) -> PathBuf {
+        self.dayz_tools.join("Bin/CfgConvert/CfgConvert.exe")
+    }
     pub fn navmesh_generator(&self) -> PathBuf {
         self.dayz_tools.join("Bin/NavMeshGenerator/NavMeshGenerator_x64.exe")
     }
@@ -518,6 +521,210 @@ fn build_mod(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, jo
 const STAGING: &str = ".dzwe_build";
 /// Where the PBOs replaced by a build wait until the new ones are all in place.
 const REPLACED: &str = ".dzwe_replaced";
+/// Per-PBO incremental build cache, kept next to `last_build.json` in `P:\temp\dzwe_<id>`.
+const PBO_CACHE: &str = "pbo_cache.json";
+/// Maximum number of PBOs built or signed concurrently.
+const MAX_PARALLEL_PBOS: usize = 4;
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+struct PboCache {
+    version: String,
+    entries: std::collections::BTreeMap<String, PboCacheEntry>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+struct PboCacheEntry {
+    source_digest: String,
+    prefix: String,
+    binarize: bool,
+    pbo_len: u64,
+    pbo_mtime_nanos: u128,
+    sign_key: PathBuf,
+    bisign_name: String,
+    bisign_len: u64,
+    bisign_mtime_nanos: u128,
+}
+
+fn file_meta_stamp(path: &Path) -> Option<(u64, u128)> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mtime = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    Some((meta.len(), mtime))
+}
+
+fn find_bisign(dir: &Path, pbo_file_name: &str) -> Option<(String, u64, u128)> {
+    let prefix = format!("{}.", pbo_file_name.to_ascii_lowercase());
+    let rd = std::fs::read_dir(dir).ok()?;
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let lower = name.to_ascii_lowercase();
+        if lower.starts_with(&prefix) && lower.ends_with(".bisign") {
+            if let Some((len, mtime)) = file_meta_stamp(&e.path()) {
+                return Some((name, len, mtime));
+            }
+        }
+    }
+    None
+}
+
+fn pbo_cache_path(temp: &Path) -> PathBuf {
+    temp.join(PBO_CACHE)
+}
+
+fn load_pbo_cache(temp: &Path) -> PboCache {
+    std::fs::read(pbo_cache_path(temp))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<PboCache>(&b).ok())
+        .filter(|c| c.version == env!("CARGO_PKG_VERSION"))
+        .unwrap_or_else(|| PboCache { version: env!("CARGO_PKG_VERSION").to_string(), entries: Default::default() })
+}
+
+fn save_pbo_cache(temp: &Path, cache: &PboCache) {
+    if let Ok(bytes) = serde_json::to_vec_pretty(cache) {
+        let _ = crate::fsutil::atomic_write(&pbo_cache_path(temp), &bytes);
+    }
+}
+
+fn pbo_is_current(
+    cache: &PboCache,
+    live: &Path,
+    mod_dir: &Path,
+    pbo_name: &str,
+    source_digest: &str,
+    prefix: &str,
+    binarize: bool,
+    sign_key: &Path,
+) -> bool {
+    let Some(entry) = cache.entries.get(&pbo_name.to_ascii_lowercase()) else {
+        return false;
+    };
+    if entry.source_digest != source_digest || !entry.prefix.eq_ignore_ascii_case(prefix) || entry.binarize != binarize || entry.sign_key != sign_key {
+        return false;
+    }
+    let pbo_path = live.join(pbo_name);
+    let Some((len, mtime)) = file_meta_stamp(&pbo_path) else {
+        return false;
+    };
+    if len == 0 || len != entry.pbo_len || mtime != entry.pbo_mtime_nanos {
+        return false;
+    }
+    if !sign_key.as_os_str().is_empty() {
+        if entry.bisign_name.is_empty() {
+            return false;
+        }
+        let Some((slen, smtime)) = file_meta_stamp(&live.join(&entry.bisign_name)) else {
+            return false;
+        };
+        if slen != entry.bisign_len || smtime != entry.bisign_mtime_nanos {
+            return false;
+        }
+        let pub_key = public_key(sign_key);
+        if pub_key.is_file() {
+            let dst_key = mod_dir.join("Keys").join(pub_key.file_name().unwrap_or_default());
+            if !dst_key.is_file() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Returns `true` when `dir` only contains plain data files plus an optional top-level
+/// `config.cpp` (no `.p3d`, `.wrp`, `.rvmat`, `.rtm`, `.fsm`, `.bikb`, `.ext`, or nested configs),
+/// so it can be packed directly with `CfgConvert` + streaming `pbo::pack` instead of copying
+/// everything through `AddonBuilder`.
+fn can_pack_fast(dir: &Path) -> bool {
+    fn walk(dir: &Path, depth: usize) -> bool {
+        let Ok(rd) = std::fs::read_dir(dir) else { return false };
+        for e in rd.flatten() {
+            let Ok(ft) = e.file_type() else { return false };
+            if ft.is_dir() {
+                if !walk(&e.path(), depth + 1) {
+                    return false;
+                }
+            } else {
+                let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+                if depth > 0 && name == "config.cpp" {
+                    return false;
+                }
+                let ext = name.rsplit_once('.').map(|(_, x)| x).unwrap_or("");
+                if matches!(ext, "p3d" | "wrp" | "rvmat" | "rtm" | "fsm" | "bikb" | "ext") {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+    walk(dir, 0)
+}
+
+/// Compiles `src_cpp` into `dst_bin` using DayZ Tools `CfgConvert.exe`. Returns `Ok(true)` if
+/// compiled, `Ok(false)` if `CfgConvert.exe` is unavailable or failed (caller should fall back to
+/// `AddonBuilder`).
+fn rapify_config(paths: &ToolPaths, src_cpp: &Path, dst_bin: &Path, job: &Job) -> Result<bool> {
+    let tool = paths.cfg_convert();
+    if !tool.is_file() {
+        return Ok(false);
+    }
+    if let Some(parent) = dst_bin.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut c = Command::new(tool);
+    c.current_dir(&paths.work_drive)
+        .arg("-bin")
+        .arg("-dst")
+        .arg(dst_bin)
+        .arg(src_cpp);
+    let code = stream(c, job)?;
+    Ok(code == 0 && dst_bin.metadata().is_ok_and(|m| m.is_file() && m.len() > 0))
+}
+
+/// Packs `source` directly using streaming `pbo::pack_with_overrides`, compiling a top-level
+/// `config.cpp` with `CfgConvert.exe` when present. Returns `Ok(false)` to fall back to
+/// `AddonBuilder`.
+fn try_fast_pack(paths: &ToolPaths, source: &Path, pbo: &Path, prefix: &str, work_temp: &Path, job: &Job) -> Result<bool> {
+    if !can_pack_fast(source) {
+        return Ok(false);
+    }
+    let top_cfg = source.join("config.cpp");
+    if top_cfg.is_file() {
+        let compiled = work_temp.join("config.bin");
+        if !rapify_config(paths, &top_cfg, &compiled, job)? {
+            return Ok(false);
+        }
+        crate::pbo::pack_with_overrides(source, pbo, prefix, &["config.cpp"], &[("config.bin", &compiled)])?;
+    } else {
+        crate::pbo::pack(source, pbo, prefix)?;
+    }
+    Ok(true)
+}
+
+fn dir_total_bytes(dir: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    rd.flatten()
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() => dir_total_bytes(&e.path()),
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+struct BuildTask {
+    name: String,
+    pbo_file: String,
+    prefix: String,
+    source: PathBuf,
+    source_digest: String,
+    binarize: bool,
+    allow_fast_pack: bool,
+    /// Relative scheduling weight (heavier parts start first to avoid tail latency).
+    weight: u64,
+}
 
 #[allow(clippy::too_many_arguments)]
 fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, root: &Path, live: &Path, target: &Path, job: &Job) -> Result<PathBuf> {
@@ -525,11 +732,13 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, r
     std::fs::create_dir_all(&temp)?;
     // AddonBuilder only copies listed extensions.
     let include = temp.join("include.lst");
-    std::fs::write(&include, "*.paa;*.rvmat;*.wrp;*.nm;*.xml;*.bin;*.cfg;*.hpp;*.csv;*.json;*.txt;*.layout;*.emat;*.edds;*.ptc;*.bisurf;*.ogg;*.wss;*.lip;*.c;*.map")?;
+    crate::fsutil::atomic_write_if_changed(
+        &include,
+        b"*.paa;*.rvmat;*.wrp;*.nm;*.xml;*.bin;*.cfg;*.hpp;*.csv;*.json;*.txt;*.layout;*.emat;*.edds;*.ptc;*.bisurf;*.ogg;*.wss;*.lip;*.c;*.map",
+    )?;
     // PBOs of the mod that go when the build is put in place, with their signatures.
     // Earlier versions packed the whole map into one PBO, which would now load twice.
     let mut obsolete = vec![format!("{id}.pbo")];
-    let mut built: Vec<PathBuf> = Vec::new();
     let roads = if whole { packing::folders(root) } else { Vec::new() };
     // Roads taken out of the map, or packed into fewer PBOs, must not stay in the mod.
     for e in std::fs::read_dir(live)?.flatten() {
@@ -541,29 +750,37 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, r
     }
     let own: &[&str] = if whole { &MAP_PARTS } else { &[crate::snow::FOLDER, crate::underground::FOLDER, crate::ponds::FOLDER, crate::holes::FOLDER, crate::hydro_dam::FOLDER, crate::town_signs::FOLDER] };
     let parts: Vec<&str> = own.iter().copied().chain(roads.iter().map(|r| r.as_str())).collect();
-    // AddonBuilder leaves here what it binarised. Roads left by the last build break binarising
-    // the world ("can't resize AutoArray to negative size"), and it only clears the folder it
-    // is packing.
-    for part in &parts {
-        let _ = std::fs::remove_dir_all(temp.join(id).join(part));
-    }
+
+    let mut cache = load_pbo_cache(&temp);
+    let mod_dir = mod_folder(paths, id);
+    let mut tasks: Vec<BuildTask> = Vec::new();
+    let mut active_pbos: Vec<String> = Vec::new();
+    let mut skipped_count = 0usize;
+
     for &part in &parts {
         let source = root.join(part);
-        let pbo = target.join(format!("{part}.pbo"));
+        let pbo_file = format!("{part}.pbo");
         if !has_files(&source) {
             // Surfaces or a mission removed from the project must not stay in the mod.
             if part == "surfaces" || part == "ce" || part == crate::snow::FOLDER || part == crate::underground::FOLDER || part == crate::ponds::FOLDER || part == crate::holes::FOLDER || part == crate::hydro_dam::FOLDER || part == crate::town_signs::FOLDER {
-                obsolete.push(format!("{part}.pbo"));
+                obsolete.push(pbo_file);
             }
             continue;
         }
-        job.stage(format!("Binarising {part} with AddonBuilder"));
-        let code = addon_builder(paths, &source, target, &format!("{id}\\{part}"), &temp, &include, job)?;
-        // The staging folder starts empty, so a PBO there is a new one.
-        ensure!(pbo.metadata().is_ok_and(|m| m.is_file() && m.len() > 0), "AddonBuilder finished with code {code} and produced no new {part}.pbo; see the log above");
-        job.log(format!("{} ({:.1} MB)", pbo.display(), pbo.metadata()?.len() as f64 / 1_048_576.0));
-        built.push(pbo);
+        active_pbos.push(pbo_file.clone());
+        let prefix = format!("{id}\\{part}");
+        let source_digest = files_digest(&[source.clone()]);
+        if pbo_is_current(&cache, live, &mod_dir, &pbo_file, &source_digest, &prefix, true, &paths.sign_key) {
+            job.log(format!("Skipped {pbo_file} (unchanged)"));
+            skipped_count += 1;
+            continue;
+        }
+        // `navmesh` and `ce` contain no models, WRPs or rvmats; pack them directly when possible.
+        let allow_fast_pack = part == "navmesh" || part == "ce";
+        let weight = dir_total_bytes(&source) + if part == "world" { 256 * 1024 * 1024 } else { 0 };
+        tasks.push(BuildTask { name: part.to_string(), pbo_file, prefix, source, source_digest, binarize: true, allow_fast_pack, weight });
     }
+
     let mut names: Vec<String> = parts.iter().map(|p| p.to_string()).collect();
     for f in extra.iter().filter(|f| f.enabled && !normalize(&f.folder).is_empty()) {
         let prefix = normalize(&f.folder);
@@ -575,38 +792,179 @@ fn build_into(paths: &ToolPaths, id: &str, extra: &[BuildFolder], whole: bool, r
         let name = f.pbo_name(id);
         ensure!(!names.iter().any(|n| n.eq_ignore_ascii_case(&name)), "Two folders would both be packed as {name}.pbo; rename one of them");
         names.push(name.clone());
-        let pbo = target.join(format!("{name}.pbo"));
-        if f.binarize {
-            // Built apart, so a folder named like a part of the map cannot overwrite it.
-            let out = temp.join("out");
-            let _ = std::fs::remove_dir_all(&out);
-            std::fs::create_dir_all(&out)?;
-            job.stage(format!("Binarising {prefix} with AddonBuilder"));
-            let code = addon_builder(paths, &source, &out, &prefix, &temp, &include, job)?;
-            let made = std::fs::read_dir(&out)?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pbo")));
-            let made = made.with_context(|| format!("AddonBuilder finished with code {code} and produced no PBO of {prefix}; see the log above"))?;
-            std::fs::copy(&made, &pbo)?;
-            let _ = std::fs::remove_dir_all(&out);
-        } else {
-            job.stage(format!("Packing {prefix}"));
-            crate::pbo::pack(&source, &pbo, &prefix)?;
+        let pbo_file = format!("{name}.pbo");
+        active_pbos.push(pbo_file.clone());
+        let source_digest = files_digest(&[source.clone()]);
+        if pbo_is_current(&cache, live, &mod_dir, &pbo_file, &source_digest, &prefix, f.binarize, &paths.sign_key) {
+            job.log(format!("Skipped {pbo_file} (unchanged)"));
+            skipped_count += 1;
+            continue;
         }
-        job.log(format!("{} ({:.1} MB)", pbo.display(), pbo.metadata()?.len() as f64 / 1_048_576.0));
-        built.push(pbo);
+        let weight = dir_total_bytes(&source);
+        tasks.push(BuildTask { name, pbo_file, prefix, source, source_digest, binarize: f.binarize, allow_fast_pack: false, weight });
     }
+
+    let first_name = active_pbos.first().cloned().context("Nothing to pack")?;
+
+    // Start the heaviest PBOs first so parallel workers finish closer together.
+    tasks.sort_by(|a, b| b.weight.cmp(&a.weight).then_with(|| a.name.cmp(&b.name)));
+
+    let mut built_tasks: Vec<(BuildTask, PathBuf)> = Vec::new();
+    if !tasks.is_empty() {
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(MAX_PARALLEL_PBOS)
+            .clamp(1, MAX_PARALLEL_PBOS)
+            .min(tasks.len());
+        if workers > 1 {
+            job.stage(format!("Building {} PBOs ({workers} in parallel)", tasks.len()));
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let first_err: std::sync::Mutex<Option<anyhow::Error>> = std::sync::Mutex::new(None);
+        let built_paths: std::sync::Mutex<Vec<(usize, PathBuf)>> = std::sync::Mutex::new(Vec::with_capacity(tasks.len()));
+
+        std::thread::scope(|s| {
+            for _ in 0..workers {
+                let next = &next;
+                let first_err = &first_err;
+                let built_paths = &built_paths;
+                let tasks = &tasks;
+                let temp = &temp;
+                let include = &include;
+                s.spawn(move || {
+                    loop {
+                        if job.cancelled() || first_err.lock().unwrap().is_some() {
+                            break;
+                        }
+                        let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(task) = tasks.get(idx) else { break };
+                        let res = build_one_pbo(paths, task, target, temp, include, workers == 1, job);
+                        match res {
+                            Ok(pbo) => {
+                                built_paths.lock().unwrap().push((idx, pbo));
+                            }
+                            Err(e) => {
+                                let mut slot = first_err.lock().unwrap();
+                                if slot.is_none() {
+                                    *slot = Some(e);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        if let Some(e) = first_err.into_inner().unwrap() {
+            return Err(e);
+        }
+        let mut by_idx: std::collections::HashMap<usize, PathBuf> = built_paths.into_inner().unwrap().into_iter().collect();
+        for (idx, task) in tasks.into_iter().enumerate() {
+            if let Some(pbo) = by_idx.remove(&idx) {
+                built_tasks.push((task, pbo));
+            }
+        }
+    }
+
+    let built: Vec<PathBuf> = built_tasks.iter().map(|(_, p)| p.clone()).collect();
     for pbo in &built {
         if pbo.metadata()?.len() > PBO_LIMIT {
             job.log(format!("WARNING: {} is over 2 GB, which is more than the game can use", pbo.display()));
         }
     }
-    if !paths.sign_key.as_os_str().is_empty() {
+    if !paths.sign_key.as_os_str().is_empty() && !built.is_empty() {
         sign(paths, id, &built, job)?;
     }
-    let first = built.first().cloned().context("Nothing to pack")?;
     ensure!(!job.cancelled(), "Cancelled");
     publish(target, live, &obsolete)?;
-    job.log(format!("The new PBOs are in {}", live.display()));
-    Ok(live.join(first.file_name().unwrap_or_default()))
+
+    // Update the per-PBO cache with the newly published files and drop obsolete entries.
+    cache.version = env!("CARGO_PKG_VERSION").to_string();
+    for obs in &obsolete {
+        cache.entries.remove(&obs.to_ascii_lowercase());
+    }
+    for (task, _) in &built_tasks {
+        let live_pbo = live.join(&task.pbo_file);
+        if let Some((pbo_len, pbo_mtime_nanos)) = file_meta_stamp(&live_pbo) {
+            let (bisign_name, bisign_len, bisign_mtime_nanos) = if !paths.sign_key.as_os_str().is_empty() {
+                find_bisign(live, &task.pbo_file).unwrap_or_default()
+            } else {
+                Default::default()
+            };
+            cache.entries.insert(
+                task.pbo_file.to_ascii_lowercase(),
+                PboCacheEntry {
+                    source_digest: task.source_digest.clone(),
+                    prefix: task.prefix.clone(),
+                    binarize: task.binarize,
+                    pbo_len,
+                    pbo_mtime_nanos,
+                    sign_key: paths.sign_key.clone(),
+                    bisign_name,
+                    bisign_len,
+                    bisign_mtime_nanos,
+                },
+            );
+        }
+    }
+    save_pbo_cache(&temp, &cache);
+
+    if built.is_empty() && skipped_count > 0 {
+        job.log(format!("All {skipped_count} PBOs in {} are already up to date", live.display()));
+    } else {
+        job.log(format!("The new PBOs are in {}", live.display()));
+    }
+    Ok(live.join(first_name))
+}
+
+/// Builds a single PBO into `target/<task.pbo_file>` using an isolated working directory under
+/// `temp` so multiple PBOs can be built concurrently without interfering with one another.
+fn build_one_pbo(paths: &ToolPaths, task: &BuildTask, target: &Path, temp: &Path, include: &Path, single: bool, job: &Job) -> Result<PathBuf> {
+    let pbo = target.join(&task.pbo_file);
+    let work_temp = temp.join("work").join(&task.name);
+    let _ = std::fs::remove_dir_all(&work_temp);
+    std::fs::create_dir_all(&work_temp)?;
+
+    let res = (|| -> Result<()> {
+        if !task.binarize {
+            if single {
+                job.stage(format!("Packing {}", task.prefix));
+            }
+            crate::pbo::pack(&task.source, &pbo, &task.prefix)?;
+            return Ok(());
+        }
+        if task.allow_fast_pack {
+            if single {
+                job.stage(format!("Packing {}", task.name));
+            }
+            if try_fast_pack(paths, &task.source, &pbo, &task.prefix, &work_temp, job)? {
+                return Ok(());
+            }
+        }
+        if single {
+            job.stage(format!("Binarising {} with AddonBuilder", task.name));
+        }
+        let out_dir = temp.join("out").join(&task.name);
+        let _ = std::fs::remove_dir_all(&out_dir);
+        std::fs::create_dir_all(&out_dir)?;
+        let code = addon_builder(paths, &task.source, &out_dir, &task.prefix, &work_temp, include, job)?;
+        let made = std::fs::read_dir(&out_dir)?
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pbo")));
+        let made = made.with_context(|| format!("AddonBuilder finished with code {code} and produced no PBO of {}; see the log above", task.prefix))?;
+        if std::fs::rename(&made, &pbo).is_err() {
+            std::fs::copy(&made, &pbo)?;
+        }
+        let _ = std::fs::remove_dir_all(&out_dir);
+        ensure!(pbo.metadata().is_ok_and(|m| m.is_file() && m.len() > 0), "AddonBuilder finished with code {code} and produced no new {}; see the log above", task.pbo_file);
+        Ok(())
+    })();
+
+    let _ = std::fs::remove_dir_all(&work_temp);
+    res?;
+    job.log(format!("{} ({:.1} MB)", pbo.display(), pbo.metadata()?.len() as f64 / 1_048_576.0));
+    Ok(pbo)
 }
 
 /// Puts the files of `staged` into `live`. The PBOs they replace, those named in `obsolete` and
@@ -686,19 +1044,55 @@ pub fn sign(paths: &ToolPaths, id: &str, pbos: &[PathBuf], job: &Job) -> Result<
     let key = &paths.sign_key;
     ensure!(key.extension().is_some_and(|e| e.eq_ignore_ascii_case("biprivatekey")) && key.is_file(), "The signing key {} is not a .biprivatekey file", key.display());
     ensure!(paths.sign_tool().is_file(), "DSSignFile.exe not found in DayZ Tools (Bin\\DsUtils)");
+    if pbos.is_empty() {
+        return Ok(());
+    }
     job.stage(format!("Signing {} PBOs", pbos.len()));
-    for pbo in pbos {
-        remove_signatures(pbo);
-        let mut c = Command::new(paths.sign_tool());
-        c.current_dir(pbo.parent().unwrap_or(Path::new("."))).arg(key).arg(pbo);
-        let code = stream(c, job)?;
-        // Named after the authority inside the key, which is usually the key's file name.
-        let file = pbo.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-        let signed = pbo.parent().and_then(|d| std::fs::read_dir(d).ok()).is_some_and(|rd| rd.flatten().any(|e| {
-            let f = e.file_name().to_string_lossy().to_ascii_lowercase();
-            f.starts_with(&format!("{file}.")) && f.ends_with(".bisign")
-        }));
-        ensure!(code == 0 && signed, "DSSignFile finished with code {code} and wrote no signature for {}", pbo.display());
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(MAX_PARALLEL_PBOS)
+        .clamp(1, MAX_PARALLEL_PBOS)
+        .min(pbos.len());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let first_err: std::sync::Mutex<Option<anyhow::Error>> = std::sync::Mutex::new(None);
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            let next = &next;
+            let first_err = &first_err;
+            s.spawn(move || {
+                loop {
+                    if job.cancelled() || first_err.lock().unwrap().is_some() {
+                        break;
+                    }
+                    let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(pbo) = pbos.get(idx) else { break };
+                    let res = (|| -> Result<()> {
+                        remove_signatures(pbo);
+                        let mut c = Command::new(paths.sign_tool());
+                        c.current_dir(pbo.parent().unwrap_or(Path::new("."))).arg(key).arg(pbo);
+                        let code = stream(c, job)?;
+                        // Named after the authority inside the key, which is usually the key's file name.
+                        let file = pbo.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+                        let signed = pbo.parent().and_then(|d| std::fs::read_dir(d).ok()).is_some_and(|rd| rd.flatten().any(|e| {
+                            let f = e.file_name().to_string_lossy().to_ascii_lowercase();
+                            f.starts_with(&format!("{file}.")) && f.ends_with(".bisign")
+                        }));
+                        ensure!(code == 0 && signed, "DSSignFile finished with code {code} and wrote no signature for {}", pbo.display());
+                        Ok(())
+                    })();
+                    if let Err(e) = res {
+                        let mut slot = first_err.lock().unwrap();
+                        if slot.is_none() {
+                            *slot = Some(e);
+                        }
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    if let Some(e) = first_err.into_inner().unwrap() {
+        return Err(e);
     }
     let public = public_key(key);
     if public.is_file() {
@@ -1072,5 +1466,70 @@ mod tests {
         assert!(t.contains("template = \"dayzOffline.Foo\";"));
         // The Object Spawner files of the mission are read.
         assert!(t.contains("enableCfgGameplayFile = 1;"));
+    }
+
+    #[test]
+    fn fast_pack_allows_plain_data_and_rejects_models_or_rvmats() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("navmesh.nm"), b"TESM").unwrap();
+        std::fs::write(d.path().join("config.cpp"), b"class CfgPatches {};").unwrap();
+        std::fs::create_dir(d.path().join("db")).unwrap();
+        std::fs::write(d.path().join("db/types.xml"), b"<types/>").unwrap();
+        assert!(can_pack_fast(d.path()));
+
+        // Nested config.cpp forces AddonBuilder.
+        std::fs::write(d.path().join("db/config.cpp"), b"class X {};").unwrap();
+        assert!(!can_pack_fast(d.path()));
+        std::fs::remove_file(d.path().join("db/config.cpp")).unwrap();
+        assert!(can_pack_fast(d.path()));
+
+        // Models, WRPs, and rvmats force AddonBuilder.
+        for ext in ["p3d", "wrp", "rvmat"] {
+            let p = d.path().join(format!("item.{ext}"));
+            std::fs::write(&p, b"x").unwrap();
+            assert!(!can_pack_fast(d.path()), "expected {ext} to require AddonBuilder");
+            std::fs::remove_file(&p).unwrap();
+        }
+    }
+
+    #[test]
+    fn per_pbo_cache_detects_source_pbo_and_key_changes() {
+        let d = tempfile::tempdir().unwrap();
+        let live = d.path().join("Mods/@Map/Addons");
+        let mod_dir = d.path().join("Mods/@Map");
+        let src = d.path().join("Map/navmesh");
+        std::fs::create_dir_all(&live).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("navmesh.nm"), b"TESM1234").unwrap();
+        let pbo = live.join("navmesh.pbo");
+        std::fs::write(&pbo, b"pbo-bytes").unwrap();
+        let (pbo_len, pbo_mtime_nanos) = file_meta_stamp(&pbo).unwrap();
+        let digest = files_digest(&[src.clone()]);
+
+        let mut cache = PboCache { version: env!("CARGO_PKG_VERSION").to_string(), entries: Default::default() };
+        cache.entries.insert(
+            "navmesh.pbo".to_string(),
+            PboCacheEntry {
+                source_digest: digest.clone(),
+                prefix: "Map\\navmesh".to_string(),
+                binarize: true,
+                pbo_len,
+                pbo_mtime_nanos,
+                sign_key: PathBuf::new(),
+                ..Default::default()
+            },
+        );
+
+        assert!(pbo_is_current(&cache, &live, &mod_dir, "navmesh.pbo", &digest, "Map\\navmesh", true, Path::new("")));
+        // Changing source invalidates.
+        assert!(!pbo_is_current(&cache, &live, &mod_dir, "navmesh.pbo", "other-digest", "Map\\navmesh", true, Path::new("")));
+        // Changing binarize flag or prefix invalidates.
+        assert!(!pbo_is_current(&cache, &live, &mod_dir, "navmesh.pbo", &digest, "Map\\navmesh", false, Path::new("")));
+        assert!(!pbo_is_current(&cache, &live, &mod_dir, "navmesh.pbo", &digest, "Other\\navmesh", true, Path::new("")));
+        // Enabling a signing key invalidates an unsigned entry.
+        assert!(!pbo_is_current(&cache, &live, &mod_dir, "navmesh.pbo", &digest, "Map\\navmesh", true, Path::new("k.biprivatekey")));
+        // Deleting the live PBO invalidates.
+        std::fs::remove_file(&pbo).unwrap();
+        assert!(!pbo_is_current(&cache, &live, &mod_dir, "navmesh.pbo", &digest, "Map\\navmesh", true, Path::new("")));
     }
 }

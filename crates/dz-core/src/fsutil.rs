@@ -53,6 +53,22 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Writes `bytes` to `path` only when the file does not yet exist or its contents differ,
+/// preserving the file's modification time when nothing changed. Returns `true` if written.
+pub fn atomic_write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool> {
+    if let Ok(meta) = std::fs::metadata(path) {
+        if meta.is_file() && meta.len() == bytes.len() as u64 {
+            if let Ok(existing) = std::fs::read(path) {
+                if existing == bytes {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    atomic_write(path, bytes)?;
+    Ok(true)
+}
+
 /// Streams a slice of little-endian `f32`s to disk through a temp file without allocating a full byte copy.
 pub fn atomic_write_f32s(path: &Path, values: &[f32]) -> Result<()> {
     use std::io::Write;
