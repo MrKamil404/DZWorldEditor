@@ -438,7 +438,7 @@ fn pick_modifier(app: &App, v: &View, s: Pos2, inside: bool) -> Option<u64> {
     let world = &app.doc.as_ref()?.world;
     if !inside {
         let markers = ModifierMarkers::of(app, world);
-        return world.modifiers.iter().filter(|m| m.enabled && (app.selected_modifier == Some(m.id) || markers.shown(m.id))).filter_map(|m| {
+        return world.modifiers.iter().filter(|m| m.enabled && (app.selected_modifiers.contains(&m.id) || markers.shown(m.id))).filter_map(|m| {
             let c = v.project([m.x, world.height.sample(m.x, m.z) + 0.5, m.z])?;
             let d = (c - s).length();
             (d <= 9.0).then_some((d, m.id))
@@ -2706,8 +2706,18 @@ fn camera_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &V
     }
 }
 
+fn modifiers_pivot(app: &App) -> Option<V3> {
+    let doc = app.doc.as_ref()?;
+    let (mut s, mut n) = ([0.0f32; 3], 0.0);
+    for m in doc.world.modifiers.iter().filter(|m| app.selected_modifiers.contains(&m.id)) {
+        s = add(s, [m.x, doc.world.height.sample(m.x, m.z) + 0.5, m.z]);
+        n += 1.0;
+    }
+    (n > 0.0).then(|| mul(s, 1.0 / n))
+}
+
 fn focus_selection(app: &mut App) {
-    let Some(p) = selection_pivot(app) else { return };
+    let Some(p) = selection_pivot(app).or_else(|| modifiers_pivot(app)) else { return };
     let f = app.camera.forward();
     app.camera.pos = sub(p, mul(f, 40.0));
     app.top_center = [p[0], p[2]];
@@ -3211,7 +3221,7 @@ fn brush_select(app: &mut App, v: &View, mouse: Pos2, hit: Option<V3>, primary_d
         app.leave_browser();
         if op == BoxOp::Replace {
             app.selection.clear();
-            app.selected_modifier = None;
+            app.selected_modifiers.clear();
             app.selected_generator = None;
             app.whole = None;
         }
@@ -3225,13 +3235,15 @@ fn brush_select(app: &mut App, v: &View, mouse: Pos2, hit: Option<V3>, primary_d
                     found.push(id);
                 }
             });
-            let before = app.selection.len();
-            if op == BoxOp::Remove {
-                for id in found { app.selection.remove(&id); }
-            } else {
-                app.selection.extend(found);
-            }
-            if app.selection.len() != before {
+            let markers = ModifierMarkers::of(app, world);
+            let found_mods: Vec<u64> = world.modifiers.iter()
+                .filter(|m| m.enabled && (app.selected_modifiers.contains(&m.id) || markers.shown(m.id)))
+                .filter(|m| (m.x - h[0]).powi(2) + (m.z - h[2]).powi(2) <= r * r)
+                .map(|m| m.id)
+                .collect();
+            let before = (app.selection.len(), app.selected_modifiers.len());
+            apply_box_selection(app, op, found, found_mods);
+            if (app.selection.len(), app.selected_modifiers.len()) != before {
                 app.selection_rev += 1;
             }
         }
@@ -3259,6 +3271,35 @@ fn finish_selection(app: &mut App, v: &View, a: Pos2, b: Pos2, add_mode: bool) {
     finish_selection_in(app, v, a, b, if add_mode { BoxOp::Add } else { BoxOp::Replace }, None);
 }
 
+fn apply_box_selection(app: &mut App, op: BoxOp, found_objects: Vec<u32>, found_mods: Vec<u64>) {
+    match op {
+        BoxOp::Remove => {
+            if !app.selection.is_empty() {
+                for id in found_objects { app.selection.remove(&id); }
+            }
+            if !app.selected_modifiers.is_empty() {
+                for id in found_mods { app.selected_modifiers.remove(&id); }
+            }
+        }
+        BoxOp::Add => {
+            if app.selection.is_empty() && !app.selected_modifiers.is_empty() {
+                app.selected_modifiers.extend(found_mods);
+            } else if !found_objects.is_empty() {
+                app.selection.extend(found_objects);
+            } else if app.selection.is_empty() {
+                app.selected_modifiers.extend(found_mods);
+            }
+        }
+        BoxOp::Replace => {
+            if !found_objects.is_empty() {
+                app.selection.extend(found_objects);
+            } else {
+                app.selected_modifiers.extend(found_mods);
+            }
+        }
+    }
+}
+
 /// Selects what is in the box from `a` to `b`, or within `outline` when one is drawn. A click
 /// (a box too small to count) with Shift or Ctrl turns the object under it on or off.
 fn finish_selection_in(app: &mut App, v: &View, a: Pos2, b: Pos2, op: BoxOp, outline: Option<&[Pos2]>) {
@@ -3269,7 +3310,7 @@ fn finish_selection_in(app: &mut App, v: &View, a: Pos2, b: Pos2, op: BoxOp, out
     let again = app.last_click.take().is_some_and(|p| (p - b).length() < 6.0);
     if !add_mode {
         app.selection.clear();
-        app.selected_modifier = None;
+        app.selected_modifiers.clear();
         // Whatever the outliner had chosen gives way to what is picked here.
         app.selected_generator = None;
         app.whole = None;
@@ -3292,11 +3333,15 @@ fn finish_selection_in(app: &mut App, v: &View, a: Pos2, b: Pos2, op: BoxOp, out
         };
         app.last_click = Some(b);
         // The dot of a terrain modifier is picked before what stands round it.
-        if !add_mode {
-            if let Some(id) = pick_modifier(app, v, b, false) {
-                app.selected_modifier = Some(id);
-                return;
+        if let Some(id) = pick_modifier(app, v, b, false) {
+            if add_mode && app.selected_modifiers.contains(&id) {
+                app.selected_modifiers.remove(&id);
+            } else {
+                if !add_mode { app.selected_modifiers.clear(); }
+                app.selected_modifiers.insert(id);
             }
+            app.selected_generator = None;
+            return;
         }
         let whole = if app.select_whole && !add_mode { whole_at(app, v, b, picked) } else { None };
         if let Some((target, ids)) = whole {
@@ -3305,7 +3350,7 @@ fn finish_selection_in(app: &mut App, v: &View, a: Pos2, b: Pos2, op: BoxOp, out
             app.selected_generator = if let SelectedWhole::Generator(id) = target { Some(id) } else { None };
         } else if let Some(id) = picked {
             app.selected_generator = None;
-            app.selected_modifier = None;
+            if !add_mode { app.selected_modifiers.clear(); }
             if add_mode && app.selection.contains(&id) {
                 app.selection.remove(&id);
             } else {
@@ -3313,9 +3358,13 @@ fn finish_selection_in(app: &mut App, v: &View, a: Pos2, b: Pos2, op: BoxOp, out
             }
         } else if let Some(id) = (!add_mode).then(|| crate::road_net_ui::pick(app, v, b)).flatten() {
             app.whole = Some(SelectedWhole::NetRoad(id));
-        } else if let Some(id) = (!add_mode).then(|| pick_modifier(app, v, b, true)).flatten() {
+        } else if let Some(id) = pick_modifier(app, v, b, true) {
             // Nothing solid under the cursor, but inside a terrain stamp.
-            app.selected_modifier = Some(id);
+            if add_mode && app.selected_modifiers.contains(&id) {
+                app.selected_modifiers.remove(&id);
+            } else {
+                app.selected_modifiers.insert(id);
+            }
         } else if app.show_shapes {
             // Nothing solid under the cursor: shapes can be picked from this tool as well.
             if let Some(doc) = &app.doc {
@@ -3353,13 +3402,16 @@ fn finish_selection_in(app: &mut App, v: &View, a: Pos2, b: Pos2, op: BoxOp, out
                 }
             }
         });
-        if op == BoxOp::Remove {
-            for id in found {
-                app.selection.remove(&id);
+        let markers = ModifierMarkers::of(app, world);
+        let mut found_mods = Vec::new();
+        for m in world.modifiers.iter().filter(|m| m.enabled && (app.selected_modifiers.contains(&m.id) || markers.shown(m.id))) {
+            if let Some(s) = v.project([m.x, world.height.sample(m.x, m.z) + 0.5, m.z]) {
+                if r.contains(s) && outline.is_none_or(|l| inside_outline(l, s)) {
+                    found_mods.push(m.id);
+                }
             }
-        } else {
-            app.selection.extend(found);
         }
+        apply_box_selection(app, op, found, found_mods);
     }
     app.selection_rev += 1;
 }
@@ -4948,7 +5000,7 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
     // Hidden markers stay hidden, but a selected one still shows.
     let markers = ModifierMarkers::of(app, world);
     for m in world.modifiers.iter().filter(|m| m.enabled) {
-        let selected = app.selected_modifier == Some(m.id);
+        let selected = app.selected_modifiers.contains(&m.id);
         if !selected && (!markers.shown(m.id) || eye_distance(v, [m.x, m.z], [m.x, m.z]) > reach) {
             continue;
         }
@@ -4958,7 +5010,7 @@ fn draw_overlays(app: &App, ui: &egui::Ui, v: &View, resp: &egui::Response, hove
             }
         }
         // The square a selected stamp covers, turned with it.
-        if let (true, dz_core::world::ModShape::Stamp { size, .. }) = (app.selected_modifier == Some(m.id), &m.shape) {
+        if let (true, dz_core::world::ModShape::Stamp { size, .. }) = (selected, &m.shape) {
             let (s, c) = m.yaw.to_radians().sin_cos();
             let h = size * 0.5;
             let corner = |u: f32, w: f32| [m.x + u * c + w * s, m.z - u * s + w * c];
@@ -6440,7 +6492,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
                     app.selection.clear();
                     app.selection.insert(id);
                     app.selected_generator = None;
-                    app.selected_modifier = None;
+                    app.selected_modifiers.clear();
                     app.whole = None;
                     app.selection_rev += 1;
                 }
@@ -6707,7 +6759,7 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     // The road tool deletes the selected point of a route itself, and the shape tools their own.
     let route_point = app.mode == Mode::Lines && app.line.action == LineAction::Edit && app.line.selected_point.is_some();
     if !matches!(app.mode, Mode::Shapes | Mode::KeyPoints | Mode::Mission) && !route_point && k(Action::Delete) {
-        if !app.selection.is_empty() || app.whole.is_some() {
+        if !app.selection.is_empty() || !app.selected_modifiers.is_empty() || app.whole.is_some() {
             app.delete_selection();
         } else if !app.shape.selection.is_empty() {
             app.delete_shape_part();
@@ -6742,6 +6794,7 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     // Only checked in the Select tool, so Esc reaches the other tools (it cancels a line).
     if app.mode == Mode::Select && k(Action::Deselect) {
         app.selection.clear();
+        app.selected_modifiers.clear();
         app.selection_rev += 1;
     }
     if k(Action::SelectAll) {
@@ -7568,7 +7621,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         // moddel <index>: asks to delete a terrain modifier.
         "moddel" => {
             if let Some(id) = app.doc.as_ref().and_then(|d| d.world.modifiers.get(nums.first().map_or(0, |v| *v as usize))).map(|m| m.id) {
-                crate::deleting::request(app, crate::deleting::Target::Modifier(id));
+                crate::deleting::request(app, crate::deleting::Target::Modifiers(vec![id]));
             }
         }
         // stamp <form> x z: lays a terrain stamp of a form that comes with the editor.
@@ -7986,7 +8039,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
                 "generator" => d.world.generators.first().map(|g| Target::Generator(g.id)),
                 "route" => d.world.routes.first().map(|r| Target::Route(r.id)),
                 "net" => d.world.road_net.edges.first().map(|e| Target::NetRoad(vec![e.id])),
-                _ => d.world.modifiers.first().map(|m| Target::Modifier(m.id)),
+                _ => d.world.modifiers.first().map(|m| Target::Modifiers(vec![m.id])),
             });
             if let Some(t) = target { crate::deleting::request(app, t); }
             eprintln!("GENSTATS modifiers={} objects={}", app.doc.as_ref().map_or(0, |d| d.world.modifiers.len()), app.doc.as_ref().map_or(0, |d| d.world.objects.len()));
@@ -9089,5 +9142,53 @@ mod picking_tests {
         assert!((hit[1] - 10.0).abs() < 0.01);
         assert!(pick_terrain(&h, [100.0, 5.0, 100.0], down, false).is_none());
         assert!(pick_terrain(&h, [100.0, 5.0, 100.0], [0.0, 1.0, 0.0], false).is_none());
+    }
+
+    #[test]
+    fn box_selection_and_delete_work_on_multiple_terrain_modifiers() {
+        let mut app = App::new(egui::Context::default());
+        // Replace on empty ground picks all modifiers in the box.
+        apply_box_selection(&mut app, BoxOp::Replace, Vec::new(), vec![10, 20]);
+        assert_eq!(app.selected_modifiers.iter().copied().collect::<Vec<_>>(), vec![10, 20]);
+        assert!(app.selection.is_empty());
+
+        // Shift-box while modifiers are selected adds more modifiers without mixing in nearby objects.
+        apply_box_selection(&mut app, BoxOp::Add, vec![1, 2], vec![30]);
+        assert_eq!(app.selected_modifiers.iter().copied().collect::<Vec<_>>(), vec![10, 20, 30]);
+        assert!(app.selection.is_empty());
+
+        // Ctrl-box removes modifiers from the selection.
+        apply_box_selection(&mut app, BoxOp::Remove, Vec::new(), vec![20]);
+        assert_eq!(app.selected_modifiers.iter().copied().collect::<Vec<_>>(), vec![10, 30]);
+
+        // Deleting selected modifiers opens a multi-modifier plan and removes them all on execute.
+        let mut w = dz_core::world::World::new(dz_core::world::WorldMeta::new("T", 64, 4.0), 10.0);
+        let mk = |id: u64, x: f32| dz_core::world::TerrainModifier {
+            id,
+            name: format!("Mod {id}"),
+            enabled: true,
+            x,
+            z: 100.0,
+            yaw: 0.0,
+            shape: dz_core::world::ModShape::Circle { radius: 10.0 },
+            mode: dz_core::world::ModMode::Flatten,
+            target: None,
+            amount: 0.0,
+            falloff: 5.0,
+            attached: None,
+            follow: false,
+        };
+        w.modifiers.extend([mk(10, 40.0), mk(20, 80.0), mk(30, 120.0)]);
+        app.open_world(w, None);
+        app.selected_modifiers = [10, 30].into_iter().collect();
+        app.delete_selection();
+        let crate::app::Dialog::Delete(plan) = std::mem::replace(&mut app.dialog, crate::app::Dialog::None) else {
+            panic!("expected delete dialog for selected terrain modifiers");
+        };
+        assert_eq!(plan.target, crate::deleting::Target::Modifiers(vec![10, 30]));
+        crate::deleting::execute(&mut app, &plan);
+        let remaining: Vec<u64> = app.doc.as_ref().unwrap().world.modifiers.iter().map(|m| m.id).collect();
+        assert_eq!(remaining, vec![20]);
+        assert!(app.selected_modifiers.is_empty());
     }
 }

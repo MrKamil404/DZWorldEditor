@@ -862,7 +862,7 @@ pub struct App {
     pub hidden_objects: std::collections::HashSet<u32>,
     /// The object of the game a right click found, on a map of the game.
     pub game_pick: Option<u32>,
-    pub selected_modifier: Option<u64>,
+    pub selected_modifiers: BTreeSet<u64>,
     pub selection_rev: u64,
     /// The selection the outliner last scrolled to.
     pub outliner_rev: u64,
@@ -1115,7 +1115,7 @@ impl App {
             camera: Camera { pos: [0.0, 300.0, 0.0], yaw: 0.8, pitch: -0.4, fov: settings.fov.clamp(20.0, 120.0).to_radians(), speed: camera_speed },
             top_center: [0.0, 0.0], top_mpp: 8.0, view3: Default::default(), view2: Default::default(), view_mini: Default::default(), road_joins: Default::default(),
             impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), places: Default::default(), planner: Default::default(), roads: Default::default(), lakes_preview: Default::default(), mask_tool: Default::default(), mask_details: Default::default(), pads_read: u64::MAX, applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
-            selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifier: None, selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), brush_select_moved: false, modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], fullscreen_clean: false, fullscreen_clean_at: None, edge_timers: [(None, None); 4], fullscreen_insets: [0.0; 4], fullscreen_top_h: 78.0, fullscreen_was_maximized: false, fullscreen_step: None, detached: false,
+            selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifiers: BTreeSet::new(), selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), brush_select_moved: false, modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], fullscreen_clean: false, fullscreen_clean_at: None, edge_timers: [(None, None); 4], fullscreen_insets: [0.0; 4], fullscreen_top_h: 78.0, fullscreen_was_maximized: false, fullscreen_step: None, detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, details_filter: String::new(), pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, shape_item_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, edit_biome: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), plant_floor_style: dz_core::plant_ground::PlantFloorStyle::Project, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(), shape_item_open: BTreeSet::new(), layer_open: BTreeSet::new(), layer_objects: HashMap::new(),
             last_autosave: Instant::now(), saved_at: None, pending_save: None, view_picture: None, save_job: None, after_save: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, deferred_load: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(), mcp: Default::default(),
             settings,
@@ -2594,7 +2594,7 @@ impl App {
         self.selection.clear();
         self.hidden_objects.clear();
         self.density_rev = u64::MAX;
-        self.selected_modifier = None;
+        self.selected_modifiers.clear();
         self.selection_rev += 1;
         self.line.points.clear();
         self.mask_details.last = None;
@@ -3391,6 +3391,11 @@ impl App {
             }
             None => {}
         }
+        if self.selection.is_empty() && !self.selected_modifiers.is_empty() {
+            let mods: Vec<u64> = self.selected_modifiers.iter().copied().collect();
+            crate::deleting::request(self, crate::deleting::Target::Modifiers(mods));
+            return;
+        }
         let Some(doc) = &mut self.doc else { return };
         let mut change = Vec::new();
         let mut area: Option<Rect> = None;
@@ -3420,6 +3425,10 @@ impl App {
             self.height_changed(r);
         }
         self.selection_rev += 1;
+        if !self.selected_modifiers.is_empty() {
+            let mods: Vec<u64> = self.selected_modifiers.iter().copied().collect();
+            crate::deleting::request(self, crate::deleting::Target::Modifiers(mods));
+        }
     }
 
     /// Saves the selected objects as a prefab of the library, to be placed again as one.
@@ -3588,8 +3597,19 @@ impl App {
     /// A pick in the asset browser takes the details over from the generator, route or modifier chosen in the view.
     pub fn leave_world_details(&mut self) {
         self.selected_generator = None;
-        self.selected_modifier = None;
+        self.selected_modifiers.clear();
         self.whole = None;
+    }
+
+    /// The single selected terrain modifier, when exactly one is selected.
+    pub fn selected_modifier(&self) -> Option<u64> {
+        (self.selected_modifiers.len() == 1).then(|| *self.selected_modifiers.iter().next().unwrap())
+    }
+
+    /// Replaces the modifier selection with a single terrain modifier.
+    pub fn select_one_modifier(&mut self, id: u64) {
+        self.selected_modifiers.clear();
+        self.selected_modifiers.insert(id);
     }
 
     /// Keeps a copy of what is selected, for V to place again once something else is.

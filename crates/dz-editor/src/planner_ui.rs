@@ -169,7 +169,7 @@ fn choose(app: &mut App, s: Step) {
     app.planner.chosen = Some(s);
     if let Some(id) = generator(app, s) {
         app.selected_generator = Some(id);
-        app.selected_modifier = None;
+        app.selected_modifiers.clear();
     }
     (app.biomes.show, app.biomes.show_water) = (s == Step::Biomes, s == Step::Water);
     // Beside roads that are there, those the preview would lay round the houses only confuse.

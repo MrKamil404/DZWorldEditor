@@ -26279,5 +26279,35 @@
     "pl": "{0}: {1} budynków wojskowych, {2} umocnień, {3} obiektów",
     "de": "{0}: {1} Militärgebäude, {2} Befestigungen, {3} Objekte",
     "ru": "{0}: {1} военных зданий, {2} укреплений, {3} объектов"
+  },
+  "Delete {0} terrain modifiers": {
+    "pl": "Usuń {0} modyfikatorów terenu",
+    "de": "{0} Geländemodifikatoren löschen",
+    "ru": "Удалить модификаторы рельефа ({0})"
+  },
+  "Delete what they belong to ({0})": {
+    "pl": "Usuń też to, do czego należą ({0})",
+    "de": "Auch löschen, wozu sie gehören ({0})",
+    "ru": "Удалить также то, к чему они относятся ({0})"
+  },
+  "{0} terrain modifiers selected": {
+    "pl": "Zaznaczone modyfikatory terenu: {0}",
+    "de": "{0} Geländemodifikatoren ausgewählt",
+    "ru": "Выбрано модификаторов рельефа: {0}"
+  },
+  "1 terrain modifier selected": {
+    "pl": "Zaznaczony 1 modyfikator terenu",
+    "de": "1 Geländemodifikator ausgewählt",
+    "ru": "Выбран 1 модификатор рельефа"
+  },
+  "Mixed shapes; shared settings below apply to all.": {
+    "pl": "Różne kształty; ustawienia poniżej działają na wszystkie.",
+    "de": "Gemischte Formen; gemeinsame Einstellungen unten gelten für alle.",
+    "ru": "Разные формы; общие настройки ниже применяются ко всем."
+  },
+  "Remove modifiers": {
+    "pl": "Usuń modyfikatory",
+    "de": "Modifikatoren entfernen",
+    "ru": "Удалить модификаторы"
   }
 }
