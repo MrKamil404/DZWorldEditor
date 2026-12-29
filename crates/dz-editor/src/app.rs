@@ -2337,7 +2337,7 @@ impl App {
                             && doc.world.objects.dead_slots() > doc.world.objects.len()
                             && !doc.history.references_object_slots()
                         {
-                            let remap = doc.world.objects.compact();
+                            let remap = doc.world.compact_objects();
                             self.selection = self.selection.iter().filter_map(|&id| remap.get(id as usize).copied().flatten()).collect();
                             self.selection_rev += 1;
                         }
@@ -3078,6 +3078,7 @@ impl App {
             dz_core::road_net::tunnel::sync_mission_triggers(&doc.world, root.is_dir().then_some(root.as_path()), &mut m);
             doc.world.mission = Some(m);
         }
+        let ordinal = (!parts.objects && doc.world.has_object_refs()).then(|| doc.world.object_ordinal());
         let mut copy = doc.world.clone_for_save(parts);
         let revision = doc.history.revision;
         let save_dir = dir.clone();
@@ -3085,7 +3086,7 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         self.save_job = Some(SaveJob { dir, revision, autosave, left: false, rx });
         std::thread::spawn(move || {
-            let result = project::save(&copy, &save_dir, parts)
+            let result = project::save_with(&copy, &save_dir, parts, ordinal.as_ref())
                 .and_then(|_| project::save_mission(&mut copy, &save_dir))
                 .map_err(|e| format!("{e:#}"));
             let _ = tx.send(result);

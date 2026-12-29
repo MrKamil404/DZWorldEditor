@@ -1690,11 +1690,45 @@ pub fn default_layers() -> Vec<SurfaceLayer> {
 }
 
 impl World {
+    /// Whether any generator, road route, or modifier references placed objects by slot id.
+    pub fn has_object_refs(&self) -> bool {
+        !self.routes.is_empty() || self.generators.iter().any(|g| !g.objects.is_empty()) || self.modifiers.iter().any(|m| m.attached.is_some())
+    }
+
+    /// Maps each live object's slot id to its dense position in the saved `objects.dzob` file.
+    pub fn object_ordinal(&self) -> std::collections::HashMap<u32, u32> {
+        let mut map = std::collections::HashMap::with_capacity(self.objects.len());
+        for (n, (id, _)) in self.objects.iter().enumerate() {
+            map.insert(id, n as u32);
+        }
+        map
+    }
+
+    /// Compacts removed object slots and updates all object id references stored in the world.
+    pub fn compact_objects(&mut self) -> Vec<Option<u32>> {
+        let remap = self.objects.compact();
+        let map_id = |id: u32| remap.get(id as usize).copied().flatten();
+        for m in &mut self.modifiers {
+            m.attached = m.attached.and_then(map_id);
+        }
+        for g in &mut self.generators {
+            g.objects = g.objects.iter().filter_map(|&id| map_id(id)).collect();
+        }
+        for r in &mut self.routes {
+            r.objects = r.objects.iter().filter_map(|&id| map_id(id)).collect();
+        }
+        remap
+    }
+
     /// Clones only the parts of the world needed for saving or backing up `parts`.
     /// Skips derived runtime buffers (`height`, `road_beds`, `tunnel_holes`) and any large
     /// arrays (`base`, `mask`, `satellite`, `sat`, `mask_mods`, `objects`, `road_cache`)
     /// whose corresponding flag in `parts` is false, while preserving dimensions needed by
     /// `project.dzwe` metadata.
+    ///
+    /// When `parts.objects` is false, callers saving `project.dzwe` must pass
+    /// [`World::object_ordinal`] to [`crate::project::save_with`] so generator, route, and
+    /// attached modifier references stay intact.
     pub fn clone_for_save(&self, parts: crate::project::SaveParts) -> Self {
         Self {
             meta: self.meta.clone(),

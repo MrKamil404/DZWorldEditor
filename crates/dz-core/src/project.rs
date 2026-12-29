@@ -104,6 +104,15 @@ impl SaveParts {
 }
 
 pub fn save(w: &World, dir: &Path, parts: SaveParts) -> Result<()> {
+    save_with(w, dir, parts, None)
+}
+
+/// Saves the project using a precomputed object slot-to-file-ordinal map when `parts.objects` is
+/// false and `w.objects` was omitted from a lightweight save clone.
+pub fn save_with(w: &World, dir: &Path, parts: SaveParts, ordinal: Option<&std::collections::HashMap<u32, u32>>) -> Result<()> {
+    if !parts.objects && ordinal.is_none() && w.objects.is_empty() && w.has_object_refs() {
+        anyhow::bail!("Cannot save project references without objects or an object ordinal map");
+    }
     std::fs::create_dir_all(dir)?;
     if parts.height {
         crate::fsutil::atomic_write_f32s(&dir.join("height.f32"), &w.base.data)?;
@@ -152,7 +161,7 @@ pub fn save(w: &World, dir: &Path, parts: SaveParts) -> Result<()> {
             cache.save(dir)?;
         }
     }
-    let file = project_file(w);
+    let file = project_file_with(w, ordinal);
     // The pictures the road markings and custom roads use, beside the project file.
     crate::pictures::save(&w.pictures, &crate::pictures::used_in_world(w), dir)?;
     atomic_write(&dir.join(PROJECT_FILE), &serde_json::to_vec_pretty(&file)?)
@@ -187,11 +196,18 @@ pub fn build_fingerprint(w: &World) -> String {
 
 /// The project file of a world, as `save` writes it.
 fn project_file(w: &World) -> ProjectFile {
+    project_file_with(w, None)
+}
+
+fn project_file_with(w: &World, provided: Option<&std::collections::HashMap<u32, u32>>) -> ProjectFile {
     // Loading numbers objects in file order, so references are written in that numbering.
-    let ordinal: std::collections::HashMap<u32, u32> = if w.routes.is_empty() && w.generators.is_empty() && w.modifiers.iter().all(|m| m.attached.is_none()) {
-        Default::default()
-    } else {
-        w.objects.iter().enumerate().map(|(n, (id, _))| (id, n as u32)).collect()
+    let owned;
+    let ordinal = match provided {
+        Some(map) => map,
+        None => {
+            owned = if w.has_object_refs() { w.object_ordinal() } else { Default::default() };
+            &owned
+        }
     };
     let mut modifiers = w.modifiers.clone();
     for m in &mut modifiers {
@@ -875,6 +891,73 @@ mod tests {
         let before = std::fs::metadata(d.path().join("mask.u8")).unwrap().modified().unwrap();
         save(&w, d.path(), SaveParts { height: true, mask: false, satellite: false, sat_mods: false, mask_mods: false, objects: false, road_cache: false }).unwrap();
         assert_eq!(std::fs::metadata(d.path().join("mask.u8")).unwrap().modified().unwrap(), before);
+    }
+
+    #[test]
+    fn partial_save_and_compact_keep_object_references() {
+        let d = tempfile::tempdir().unwrap();
+        let mut w = World::new(WorldMeta::new("Refs", 64, 8.0), 1.0);
+        let m = w.objects.intern("dz\\x.p3d");
+        let add = |w: &mut World, x: f32| w.objects.insert(Obj { x, z: 20.0, elevation: 0.0, yaw: 0.0, pitch: 0.0, roll: 0.0, scale: 1.0, model: m, flags: 0 });
+        let dropped = add(&mut w, 10.0);
+        let gen_obj = add(&mut w, 20.0);
+        let road_obj = add(&mut w, 30.0);
+        let mod_obj = add(&mut w, 40.0);
+        // Remove an earlier object so slot ids differ from file ordinals.
+        w.objects.remove(dropped);
+        w.generators.push(crate::library::GeneratorInstance {
+            id: 7,
+            name: "Forest".into(),
+            kind: crate::library::GeneratorKind::BendLine(Default::default()),
+            target: crate::library::GenTarget::Map,
+            objects: vec![gen_obj],
+            modifier: None,
+            mask_modifier: None,
+            sat_modifier: None,
+            removed: Vec::new(),
+            holes: Vec::new(),
+            courses: Vec::new(),
+            river_modifier: None,
+            ponds: Vec::new(),
+            routes: Vec::new(),
+            net_roads: Vec::new(),
+        });
+        w.routes.push(crate::world::RoadRoute {
+            motorway: None, name: "Main".into(), family: "asf2".into(), points: vec![], centerline: vec![],
+            objects: vec![road_obj], id: 9, grading: Default::default(), profile: Vec::new(), decks: vec![],
+            terrain_route: true, settings: Default::default(), grade: false, grade_width: 9.0,
+            grade_falloff: 12.0, modifier: None, parts: Vec::new(), fitted: Vec::new(), method: Default::default(),
+        });
+        w.modifiers.push(TerrainModifier {
+            id: 11, name: "pad".into(), enabled: true, x: 40.0, z: 20.0, yaw: 0.0,
+            shape: ModShape::Circle { radius: 8.0 }, mode: ModMode::Flatten, target: None,
+            amount: 0.0, falloff: 4.0, attached: Some(mod_obj), follow: true,
+        });
+        save(&w, d.path(), SaveParts::ALL).unwrap();
+
+        let partial = SaveParts { height: true, mask: false, satellite: false, sat_mods: false, mask_mods: false, objects: false, road_cache: false };
+        let copy = w.clone_for_save(partial);
+        // Saving a clone without objects and without an ordinal map must fail instead of wiping links.
+        assert!(save(&copy, d.path(), partial).is_err());
+
+        let ordinal = w.has_object_refs().then(|| w.object_ordinal());
+        save_with(&copy, d.path(), partial, ordinal.as_ref()).unwrap();
+        let reloaded = load(d.path()).unwrap();
+        let obj_x = |w: &World, id: u32| w.objects.get(id).unwrap().x;
+        assert_eq!(reloaded.generators[0].objects.iter().map(|&id| obj_x(&reloaded, id)).collect::<Vec<_>>(), vec![20.0]);
+        assert_eq!(reloaded.routes[0].objects.iter().map(|&id| obj_x(&reloaded, id)).collect::<Vec<_>>(), vec![30.0]);
+        assert_eq!(reloaded.modifiers[0].attached.map(|id| obj_x(&reloaded, id)), Some(40.0));
+
+        // Compacting slots must also keep generator, route, and modifier references pointing at the same objects.
+        let _remap = w.compact_objects();
+        assert_eq!(w.generators[0].objects.iter().map(|&id| obj_x(&w, id)).collect::<Vec<_>>(), vec![20.0]);
+        assert_eq!(w.routes[0].objects.iter().map(|&id| obj_x(&w, id)).collect::<Vec<_>>(), vec![30.0]);
+        assert_eq!(w.modifiers[0].attached.map(|id| obj_x(&w, id)), Some(40.0));
+        save(&w, d.path(), SaveParts::ALL).unwrap();
+        let after_compact = load(d.path()).unwrap();
+        assert_eq!(after_compact.generators[0].objects.iter().map(|&id| obj_x(&after_compact, id)).collect::<Vec<_>>(), vec![20.0]);
+        assert_eq!(after_compact.routes[0].objects.iter().map(|&id| obj_x(&after_compact, id)).collect::<Vec<_>>(), vec![30.0]);
+        assert_eq!(after_compact.modifiers[0].attached.map(|id| obj_x(&after_compact, id)), Some(40.0));
     }
 
     #[test]
