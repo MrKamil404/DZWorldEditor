@@ -6820,6 +6820,131 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                 });
             });
         }
+        Dialog::LinkRepair { report, backups, result } => {
+            let report = report.clone();
+            let backups = backups.clone();
+            let result = result.clone();
+            let mut run = false;
+            let mut open_backups = false;
+            let pal = theme::pal();
+            egui::Window::new(icons::with(icons::WRENCH, &t("Repair object links")))
+                .collapsible(false)
+                .resizable(false)
+                .min_width(440.0)
+                .max_width(520.0)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.label(RichText::new(t("Earlier versions had a background-save bug.")).strong());
+                    ui.add_space(2.0);
+                    ui.label(t("Saving without changing objects could disconnect generators, classic roads and attached modifiers from their objects. The objects stay on the map, but their links were cleared."));
+                    ui.add_space(6.0);
+                    egui::Frame::new()
+                        .fill(pal.card)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                        .corner_radius(4)
+                        .inner_margin(egui::Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(t("Current project")).strong());
+                            ui.add_space(2.0);
+                            let line = |ui: &mut egui::Ui, label: String, ok: usize, total: usize| {
+                                let color = if total > 0 && ok < total { pal.warn } else { pal.text };
+                                ui.colored_label(color, tf("{0}: {1} / {2} linked", &[&label, &ok.to_string(), &total.to_string()]));
+                            };
+                            line(ui, t("Classic roads"), report.routes_with_objects, report.routes_total);
+                            let mod_ok = report.modifiers_attached + report.modifiers_owned;
+                            line(ui, t("Terrain modifiers"), mod_ok, report.modifiers_total);
+                            line(ui, t("Generators"), report.generators_with_objects, report.generators_total);
+                            if report.has_broken_links() {
+                                ui.add_space(4.0);
+                                ui.colored_label(pal.warn, t("Missing links detected. Auto-repair restores most road and modifier links from geometry, but cannot restore everything (generator links stay unlinked)."));
+                            } else {
+                                ui.add_space(4.0);
+                                ui.colored_label(pal.ok, t("No missing object links detected."));
+                            }
+                        });
+                    if let Some(res) = &result {
+                        ui.add_space(6.0);
+                        egui::Frame::new()
+                            .fill(pal.plate)
+                            .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                            .corner_radius(4)
+                            .inner_margin(egui::Margin::same(8))
+                            .show(ui, |ui| {
+                                ui.colored_label(
+                                    pal.ok,
+                                    tf("Auto-repair restored {0} modifier link(s) and {1} road(s) ({2} road objects). Save the project to keep these changes.", &[
+                                        &res.modifiers_linked.to_string(),
+                                        &res.routes_linked.to_string(),
+                                        &res.route_objects_linked.to_string(),
+                                    ]),
+                                );
+                            });
+                    }
+                    ui.add_space(6.0);
+                    egui::Frame::new()
+                        .fill(pal.card)
+                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                        .corner_radius(4)
+                        .inner_margin(egui::Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(t("Backups check")).strong());
+                            ui.add_space(2.0);
+                            if backups.is_empty() {
+                                ui.label(RichText::new(t("No backups found for this project.")).color(pal.text_dim));
+                            } else {
+                                let healthy = backups.iter().find(|b| b.report.is_healthy());
+                                if let Some(h) = healthy {
+                                    ui.colored_label(pal.ok, tf("Healthy backup found: {0}", &[&h.name]));
+                                } else {
+                                    ui.colored_label(pal.warn, t("No backup with all links intact was found."));
+                                }
+                                ui.add_space(2.0);
+                                egui::ScrollArea::vertical().id_salt("link_repair_backups").max_height(110.0).show(ui, |ui| {
+                                    for b in backups.iter().take(10) {
+                                        let r = &b.report;
+                                        let color = if r.is_healthy() { pal.ok } else { pal.text_dim };
+                                        let mod_ok = r.modifiers_attached + r.modifiers_owned;
+                                        ui.colored_label(
+                                            color,
+                                            tf("{0}: roads {1}/{2}, mods {3}/{4}, gens {5}/{6}", &[
+                                                &b.name,
+                                                &r.routes_with_objects.to_string(),
+                                                &r.routes_total.to_string(),
+                                                &mod_ok.to_string(),
+                                                &r.modifiers_total.to_string(),
+                                                &r.generators_with_objects.to_string(),
+                                                &r.generators_total.to_string(),
+                                            ]),
+                                        );
+                                    }
+                                });
+                            }
+                        });
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let can_repair = report.has_broken_links() && result.is_none();
+                        let btn = egui::Button::new(RichText::new(icons::with(icons::WRENCH, &t("Auto-repair links"))).color(if can_repair { pal.on_accent } else { pal.text_dim }))
+                            .fill(if can_repair { pal.accent } else { pal.plate })
+                            .min_size(egui::vec2(0.0, 24.0));
+                        if ui.add_enabled(can_repair, btn).clicked() {
+                            run = true;
+                        }
+                        if ui.add_enabled(!backups.is_empty(), egui::Button::new(icons::with(icons::FOLDER_OPEN, &t("Open backups folder"))).min_size(egui::vec2(0.0, 24.0))).clicked() {
+                            open_backups = true;
+                        }
+                        if ui.add(egui::Button::new(t("Close")).min_size(egui::vec2(0.0, 24.0))).clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            if open_backups {
+                app.open_backups_folder();
+            }
+            if run {
+                app.run_link_repair();
+            }
+        }
         Dialog::Confirm { text, action } => {
             let action = *action;
             let text = text.clone();
@@ -7542,6 +7667,11 @@ fn settings_general(app: &mut App, ui: &mut egui::Ui) {
     section(ui, &icons::with(icons::FLOPPY_DISK, &t("Saving")), true, |ui| {
         crate::theme::slider_field(ui, &t("Autosave every"), crate::theme::ValueField::new(&mut app.settings.autosave_minutes, 0..=60).suffix(" min"));
         about(ui, &t("0 turns autosave off."));
+        ui.add_space(4.0);
+        let has_doc = app.doc.is_some();
+        if ui.add_enabled(has_doc, egui::Button::new(icons::with(icons::WRENCH, &t("Check and repair object links..."))).min_size(egui::vec2(0.0, 24.0))).clicked() {
+            app.open_link_repair();
+        }
     });
     section(ui, &icons::with(icons::GEAR, &t("Application")), true, |ui| {
         theme::check_row(ui, &mut app.settings.check_updates, t("Check for updates at start"));

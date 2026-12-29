@@ -70,6 +70,326 @@ pub fn removable(w: &World, ids: &[u32]) -> Vec<u32> {
     ids.iter().copied().filter(|id| !roads.contains(id) && w.objects.get(*id).is_some_and(|o| w.object_interactive(o))).collect()
 }
 
+/// Summary of object link health for a project (modifiers, classic roads, and generators).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkReport {
+    pub modifiers_total: usize,
+    pub modifiers_attached: usize,
+    pub modifiers_owned: usize,
+    pub modifiers_missing: usize,
+    pub routes_total: usize,
+    pub routes_with_objects: usize,
+    pub routes_missing: usize,
+    pub generators_total: usize,
+    pub generators_with_objects: usize,
+    pub generators_missing: usize,
+}
+
+impl LinkReport {
+    pub fn has_broken_links(&self) -> bool {
+        self.routes_missing > 0 || self.generators_missing > 0 || self.modifiers_missing > 0
+    }
+
+    pub fn is_healthy(&self) -> bool {
+        !self.has_broken_links()
+    }
+}
+
+/// Result of running [`repair_links`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkRepairResult {
+    pub modifiers_linked: usize,
+    pub routes_linked: usize,
+    pub route_objects_linked: usize,
+    pub road_parts_total: usize,
+}
+
+/// Link health status of one project backup folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackupLinkStatus {
+    pub name: String,
+    pub path: std::path::PathBuf,
+    pub report: LinkReport,
+}
+
+/// Checks how many modifiers, classic roads, and generators still have linked objects.
+pub fn inspect_links(w: &World) -> LinkReport {
+    let mut gen_mods: HashSet<u64> = HashSet::new();
+    for g in &w.generators {
+        if let Some(m) = g.modifier { gen_mods.insert(m); }
+        if let Some(m) = g.river_modifier { gen_mods.insert(m); }
+    }
+    let route_mods: HashSet<u64> = w.routes.iter().filter_map(|r| r.modifier).collect();
+    let mut r = LinkReport {
+        modifiers_total: w.modifiers.len(),
+        routes_total: w.routes.len(),
+        generators_total: w.generators.len(),
+        ..Default::default()
+    };
+    for m in &w.modifiers {
+        if m.attached.is_some() {
+            r.modifiers_attached += 1;
+        } else if gen_mods.contains(&m.id) || route_mods.contains(&m.id) {
+            r.modifiers_owned += 1;
+        } else {
+            r.modifiers_missing += 1;
+        }
+    }
+    for rt in &w.routes {
+        if rt.objects.is_empty() {
+            r.routes_missing += 1;
+        } else {
+            r.routes_with_objects += 1;
+        }
+    }
+    for g in &w.generators {
+        if g.objects.is_empty() {
+            r.generators_missing += 1;
+        } else {
+            r.generators_with_objects += 1;
+        }
+    }
+    r
+}
+
+fn is_road_part_path(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    p.contains("\\roads\\parts\\") || p.contains("/roads/parts/")
+}
+
+fn fam_matches_model(family: &str, path: &str) -> bool {
+    let fam = family.trim().to_ascii_lowercase();
+    if fam.is_empty() { return false; }
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path).to_ascii_lowercase();
+    file.starts_with(&format!("{fam}_")) || file.starts_with(&format!("{fam}-")) || file.contains(&fam)
+}
+
+fn pt_seg_dist(px: f32, pz: f32, ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
+    let (vx, vz) = (bx - ax, bz - az);
+    let l2 = vx * vx + vz * vz;
+    if l2 < 1e-6 {
+        return (px - ax).hypot(pz - az);
+    }
+    let t = (((px - ax) * vx + (pz - az) * vz) / l2).clamp(0.0, 1.0);
+    (px - (ax + t * vx)).hypot(pz - (az + t * vz))
+}
+
+/// Rebuilds lost `attached` links on terrain modifiers and `objects` lists on classic roads from
+/// object positions and route geometry. Does not guess generator object ownership.
+pub fn repair_links(w: &mut World) -> LinkRepairResult {
+    let mut out = LinkRepairResult::default();
+    let mut gen_mods: HashSet<u64> = HashSet::new();
+    for g in &w.generators {
+        if let Some(m) = g.modifier { gen_mods.insert(m); }
+        if let Some(m) = g.river_modifier { gen_mods.insert(m); }
+    }
+    let route_mods: HashSet<u64> = w.routes.iter().filter_map(|r| r.modifier).collect();
+
+    // 1. Reattach unowned modifiers that sit directly on a single non-road object (<= 0.1 m).
+    for m in &mut w.modifiers {
+        if m.attached.is_some() || gen_mods.contains(&m.id) || route_mods.contains(&m.id) {
+            continue;
+        }
+        let mut cands: Vec<(f32, u8, u32)> = Vec::new();
+        w.objects.for_each_in(m.x - 0.15, m.z - 0.15, m.x + 0.15, m.z + 0.15, |id, o| {
+            let path = w.objects.model_path(o);
+            if is_road_part_path(path) {
+                return;
+            }
+            let d = (o.x - m.x).hypot(o.z - m.z);
+            if d <= 0.1 {
+                let is_plant = if path.to_ascii_lowercase().contains("\\plants\\") { 1 } else { 0 };
+                cands.push((d, is_plant, id));
+            }
+        });
+        if cands.is_empty() {
+            continue;
+        }
+        cands.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        if cands.len() > 1 && cands[0].1 == cands[1].1 && (cands[1].0 - cands[0].0).abs() < 0.02 {
+            continue;
+        }
+        m.attached = Some(cands[0].2);
+        out.modifiers_linked += 1;
+    }
+
+    // 2. Relink classic roads: exact `parts` first, then nearest `centerline` preferring family match.
+    let mut used_road: HashSet<u32> = HashSet::new();
+    for r in &w.routes {
+        for &id in &r.objects {
+            used_road.insert(id);
+        }
+    }
+    let mut new_objs: Vec<Vec<u32>> = vec![Vec::new(); w.routes.len()];
+    for (ri, r) in w.routes.iter().enumerate() {
+        if !r.objects.is_empty() {
+            continue;
+        }
+        for pt in &r.parts {
+            let [px, pz] = [pt.position[0] as f32, pt.position[1] as f32];
+            let model_lc = pt.model.to_ascii_lowercase();
+            let mut best: Option<(f32, u32)> = None;
+            w.objects.for_each_in(px - 0.3, pz - 0.3, px + 0.3, pz + 0.3, |id, o| {
+                if used_road.contains(&id) {
+                    return;
+                }
+                let path = w.objects.model_path(o);
+                if !is_road_part_path(path) {
+                    return;
+                }
+                if !model_lc.is_empty() && !path.eq_ignore_ascii_case(&model_lc) {
+                    return;
+                }
+                let d = (o.x - px).hypot(o.z - pz);
+                if d <= 0.25 && best.is_none_or(|(bd, _)| d < bd) {
+                    best = Some((d, id));
+                }
+            });
+            if let Some((_, id)) = best {
+                used_road.insert(id);
+                new_objs[ri].push(id);
+            }
+        }
+    }
+
+    let mut seg_grid: std::collections::HashMap<(i32, i32), Vec<(usize, f32, f32, f32, f32)>> = std::collections::HashMap::new();
+    let skey = |x: f32, z: f32| ((x / 64.0).floor() as i32, (z / 64.0).floor() as i32);
+    let families: Vec<String> = w.routes.iter().map(|r| r.family.clone()).collect();
+    for (ri, r) in w.routes.iter().enumerate() {
+        if !r.objects.is_empty() || r.centerline.len() < 2 {
+            continue;
+        }
+        for seg in r.centerline.windows(2) {
+            let (ax, az) = (seg[0][0], seg[0][1]);
+            let (bx, bz) = (seg[1][0], seg[1][1]);
+            let (x0, z0) = skey(ax.min(bx) - 10.0, az.min(bz) - 10.0);
+            let (x1, z1) = skey(ax.max(bx) + 10.0, az.max(bz) + 10.0);
+            for gz in z0..=z1 {
+                for gx in x0..=x1 {
+                    seg_grid.entry((gx, gz)).or_default().push((ri, ax, az, bx, bz));
+                }
+            }
+        }
+    }
+
+    let mut road_ids: Vec<(u32, f32, f32, String)> = Vec::new();
+    for (id, o) in w.objects.iter() {
+        let path = w.objects.model_path(o);
+        if is_road_part_path(path) {
+            out.road_parts_total += 1;
+            if !used_road.contains(&id) {
+                road_ids.push((id, o.x, o.z, path.to_string()));
+            }
+        }
+    }
+    for (id, ox, oz, path) in road_ids {
+        let key = skey(ox, oz);
+        let Some(segs) = seg_grid.get(&key) else { continue };
+        let mut best_fam: Option<(f32, usize)> = None;
+        let mut best_any: Option<(f32, usize)> = None;
+        for &(ri, ax, az, bx, bz) in segs {
+            let d = pt_seg_dist(ox, oz, ax, az, bx, bz);
+            if d <= 8.0 {
+                if best_any.is_none_or(|(bd, _)| d < bd) {
+                    best_any = Some((d, ri));
+                }
+                if fam_matches_model(&families[ri], &path) && best_fam.is_none_or(|(bd, _)| d < bd) {
+                    best_fam = Some((d, ri));
+                }
+            }
+        }
+        let chosen = best_fam.or_else(|| best_any.filter(|(d, _)| *d <= 4.0));
+        if let Some((_, ri)) = chosen {
+            used_road.insert(id);
+            new_objs[ri].push(id);
+        }
+    }
+
+    for (ri, mut ids) in new_objs.into_iter().enumerate() {
+        if w.routes[ri].objects.is_empty() && !ids.is_empty() {
+            ids.sort_unstable();
+            ids.dedup();
+            out.routes_linked += 1;
+            out.route_objects_linked += ids.len();
+            w.routes[ri].objects = ids;
+        }
+    }
+    out
+}
+
+/// Lightly inspects `project.dzwe` inside each backup folder in `backup_root` (newest first, up to 20).
+pub fn scan_backup_links(backup_root: &std::path::Path) -> Vec<BackupLinkStatus> {
+    let mut dirs = crate::project::backups_in(backup_root);
+    dirs.sort_by(|a, b| b.file_name().cmp(&a.file_name()));
+    dirs.truncate(20);
+    let mut out = Vec::new();
+    for dir in dirs {
+        let p = dir.join(crate::project::PROJECT_FILE);
+        let Ok(bytes) = std::fs::read(&p) else { continue };
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) else { continue };
+        let report = inspect_links_json(&v);
+        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        out.push(BackupLinkStatus { name, path: dir, report });
+    }
+    out
+}
+
+fn unwrap_json_items<'a>(v: Option<&'a serde_json::Value>) -> Vec<&'a serde_json::Value> {
+    let mut out = Vec::new();
+    let Some(arr) = v.and_then(|x| x.as_array()) else { return out };
+    for item in arr {
+        if item.is_object() {
+            out.push(item);
+        } else if let Some(pair) = item.as_array().filter(|p| p.len() == 2 && p[1].is_object()) {
+            out.push(&pair[1]);
+        }
+    }
+    out
+}
+
+fn inspect_links_json(v: &serde_json::Value) -> LinkReport {
+    let mut gens = unwrap_json_items(v.get("generators"));
+    gens.extend(unwrap_json_items(v.get("extra_generators")));
+    gens.extend(unwrap_json_items(v.get("newer_generators")));
+    let routes = unwrap_json_items(v.get("routes"));
+    let mut mods = unwrap_json_items(v.get("modifiers"));
+    mods.extend(unwrap_json_items(v.get("terrain_stamps")));
+
+    let mut gen_mods: HashSet<u64> = HashSet::new();
+    for g in &gens {
+        if let Some(m) = g.get("modifier").and_then(|x| x.as_u64()) { gen_mods.insert(m); }
+        if let Some(m) = g.get("river_modifier").and_then(|x| x.as_u64()) { gen_mods.insert(m); }
+    }
+    let route_mods: HashSet<u64> = routes.iter().filter_map(|r| r.get("modifier").and_then(|x| x.as_u64())).collect();
+
+    let mut r = LinkReport {
+        modifiers_total: mods.len(),
+        routes_total: routes.len(),
+        generators_total: gens.len(),
+        ..Default::default()
+    };
+    for m in mods {
+        let attached = m.get("attached").is_some_and(|x| !x.is_null());
+        let id = m.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
+        if attached {
+            r.modifiers_attached += 1;
+        } else if gen_mods.contains(&id) || route_mods.contains(&id) {
+            r.modifiers_owned += 1;
+        } else {
+            r.modifiers_missing += 1;
+        }
+    }
+    for rt in routes {
+        let has = rt.get("objects").and_then(|x| x.as_array()).is_some_and(|a| !a.is_empty());
+        if has { r.routes_with_objects += 1; } else { r.routes_missing += 1; }
+    }
+    for g in gens {
+        let has = g.get("objects").and_then(|x| x.as_array()).is_some_and(|a| !a.is_empty());
+        if has { r.generators_with_objects += 1; } else { r.generators_missing += 1; }
+    }
+    r
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,5 +437,35 @@ mod tests {
         assert_eq!((drop_to_ground(&w, &db, &[id]).len(), removable(&w, &[id])), (1, vec![id]));
         w.object_layers[0].editable = false;
         assert!(drop_to_ground(&w, &db, &[id]).is_empty() && removable(&w, &[id]).is_empty());
+    }
+
+    #[test]
+    fn repair_links_reattaches_modifiers_and_routes() {
+        let mut w = World::new(WorldMeta::new("t", 64, 4.0), 10.0);
+        let house = put(&mut w, r"dz\structures\house.p3d", [50.0, 50.0], 0.0, 0);
+        let road = put(&mut w, r"dz\structures\roads\parts\asf2_25.p3d", [100.0, 100.0], 0.0, 0);
+        w.modifiers.push(crate::world::TerrainModifier {
+            id: 1, name: "pad".into(), enabled: true, x: 50.0, z: 50.0, yaw: 0.0,
+            shape: crate::world::ModShape::Circle { radius: 6.0 },
+            mode: crate::world::ModMode::Flatten, target: None, amount: 0.0, falloff: 2.0,
+            attached: None, follow: true,
+        });
+        w.routes.push(crate::world::RoadRoute {
+            motorway: None, name: "Main".into(), family: "asf2".into(), points: vec![],
+            centerline: vec![[90.0, 100.0], [110.0, 100.0]], objects: vec![], id: 2,
+            grading: Default::default(), profile: vec![], decks: vec![], terrain_route: true,
+            settings: Default::default(), grade: false, grade_width: 9.0, grade_falloff: 12.0,
+            modifier: None, parts: vec![], fitted: vec![], method: Default::default(),
+        });
+        let before = inspect_links(&w);
+        assert!(before.has_broken_links());
+        assert_eq!((before.modifiers_missing, before.routes_missing), (1, 1));
+        let res = repair_links(&mut w);
+        assert_eq!(res.modifiers_linked, 1);
+        assert_eq!(res.routes_linked, 1);
+        assert_eq!(res.route_objects_linked, 1);
+        assert_eq!(w.modifiers[0].attached, Some(house));
+        assert_eq!(w.routes[0].objects, vec![road]);
+        assert!(inspect_links(&w).is_healthy());
     }
 }

@@ -616,6 +616,12 @@ pub enum Dialog {
     DeleteLayer { layer: usize, into: usize },
     /// Confirming conversion of a generated/baked modifier into a hand-editable brush layer.
     ConvertToBrush { kind: ConvertKind, id: u32, name: String },
+    /// One-time notice and on-demand tool for recovering object links cleared by an older background save bug.
+    LinkRepair {
+        report: dz_core::repair::LinkReport,
+        backups: Vec<dz_core::repair::BackupLinkStatus>,
+        result: Option<dz_core::repair::LinkRepairResult>,
+    },
 }
 
 pub struct LogLine {
@@ -2379,6 +2385,11 @@ impl App {
             }
         }
         self.poll_deferred_load();
+        if !self.settings.link_repair_notice_seen && self.doc.is_some() && matches!(self.dialog, Dialog::None) && self.task.is_none() {
+            self.settings.link_repair_notice_seen = true;
+            self.settings.save();
+            self.open_link_repair();
+        }
         if let Some(rx) = &self.backup_job {
             match rx.try_recv() {
                 Ok(Ok(path)) => {
@@ -2404,6 +2415,34 @@ impl App {
     /// Where the backups of the open project go.
     pub fn backup_root(&self) -> Option<PathBuf> {
         Some(self.backup_root_of(self.doc.as_ref()?.dir.as_ref()?))
+    }
+
+    pub fn open_link_repair(&mut self) {
+        let Some(doc) = &self.doc else {
+            self.warn(t("Open a project first."));
+            return;
+        };
+        let report = dz_core::repair::inspect_links(&doc.world);
+        let backups = doc.dir.as_deref().map(|d| dz_core::repair::scan_backup_links(&self.backup_root_of(d))).unwrap_or_default();
+        self.dialog = Dialog::LinkRepair { report, backups, result: None };
+    }
+
+    pub fn run_link_repair(&mut self) {
+        let (res, report, dir) = {
+            let Some(doc) = &mut self.doc else { return };
+            let res = dz_core::repair::repair_links(&mut doc.world);
+            let report = dz_core::repair::inspect_links(&doc.world);
+            if res.modifiers_linked > 0 || res.routes_linked > 0 {
+                doc.history.revision += 1;
+            }
+            (res, report, doc.dir.clone())
+        };
+        let backups = dir.as_deref().map(|d| dz_core::repair::scan_backup_links(&self.backup_root_of(d))).unwrap_or_default();
+        if res.modifiers_linked > 0 || res.routes_linked > 0 {
+            self.outliner_rev += 1;
+            self.info(tf("Repaired {0} modifier link(s) and {1} road(s).", &[&res.modifiers_linked.to_string(), &res.routes_linked.to_string()]));
+        }
+        self.dialog = Dialog::LinkRepair { report, backups, result: Some(res) };
     }
 
     /// Where the backups of the project in `dir` are.
