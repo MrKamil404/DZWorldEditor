@@ -241,9 +241,10 @@ pub struct Settings {
     pub align_to_ground: bool,
     /// Moved and placed objects are pulled against the outlines of the objects next to them.
     pub object_snap: bool,
-    /// Snap turns an object so its side lies flat against a neighbour's side, instead of
-    /// pulling corners together.
+    /// Legacy flag kept for backwards compatibility; mirrors `snap.align_rotation`.
     pub snap_faces: bool,
+    /// Full 3D snapping configuration (presets, targets, rotation align, base point, reach).
+    pub snap: dz_core::snap::SnapConfig,
     /// Key help in the panels: the key tables and the lines telling what clicks and keys do.
     pub show_hints: bool,
     /// Share of the split view the 3D view takes, 0.15 to 0.85.
@@ -458,7 +459,7 @@ impl Default for Settings {
         Self {
             language: String::new(), ui_scale: 1.0, theme: Default::default(), own_title_bar: true, tools: ToolPaths::default(), recent: Vec::new(), projects_folder: String::new(), project_folders: Vec::new(), pinned_projects: Vec::new(), project_order: ProjectOrder::default(), open_last_project: false,
             terrain_quality: 1.0, draw_distance: 2500.0, mission_draw_distance: 800.0, shape_draw_distance: SHAPE_DISTANCE_MAX, near_detail: 180.0, autosave_minutes: 10, backup_enabled: true, backup_minutes: 30, backup_keep: 10, backup_folder: String::new(),
-            check_updates: true, regenerate_thumbnails_on_start: false, experimental: false, radial_context_menu: true, radial_menu_scale: 1.0, team_name: String::new(), extra_mods: String::new(), with_client: true, use_player_start: true, check_before_build: true, rebuild_roads_on_build: false, asset_roots: Vec::new(), fov: 75.0, library_tile: 96.0, library_hide_proxy: false, surface_range: 190.0, surface_parallax: 4.0, surface_blend: 0.45, game_surfaces: true, surface_pixels: false, row_gap: 0.0, row_angle: 0.0, row_flip: false, row_turn: 0.0, row_preset: None, town_signs: Default::default(), sea_waves: 0.25, sea_tide: 0.0, tide_cycle: false, drag_by_body: false, pivot_mode: PivotMode::default(), turn_about_press: false, lasso: false, select_brush: false, select_brush_radius: 10.0, layout: Default::default(), occlusion: false, show_fps: true, angle_step: 15.0, grid_snap: false, grid_step: 1.0, align_to_ground: false, object_snap: false, snap_faces: false, show_hints: true, split_ratio: 0.5, split_stacked: false, split_swapped: false, top_follow: false, top_models: true, minimap: true, minimap_size: 200.0, camera_speed: 60.0, lighting: Lighting::default(),
+            check_updates: true, regenerate_thumbnails_on_start: false, experimental: false, radial_context_menu: true, radial_menu_scale: 1.0, team_name: String::new(), extra_mods: String::new(), with_client: true, use_player_start: true, check_before_build: true, rebuild_roads_on_build: false, asset_roots: Vec::new(), fov: 75.0, library_tile: 96.0, library_hide_proxy: false, surface_range: 190.0, surface_parallax: 4.0, surface_blend: 0.45, game_surfaces: true, surface_pixels: false, row_gap: 0.0, row_angle: 0.0, row_flip: false, row_turn: 0.0, row_preset: None, town_signs: Default::default(), sea_waves: 0.25, sea_tide: 0.0, tide_cycle: false, drag_by_body: false, pivot_mode: PivotMode::default(), turn_about_press: false, lasso: false, select_brush: false, select_brush_radius: 10.0, layout: Default::default(), occlusion: false, show_fps: true, angle_step: 15.0, grid_snap: false, grid_step: 1.0, align_to_ground: false, object_snap: false, snap_faces: false, snap: Default::default(), show_hints: true, split_ratio: 0.5, split_stacked: false, split_swapped: false, top_follow: false, top_models: true, minimap: true, minimap_size: 200.0, camera_speed: 60.0, lighting: Lighting::default(),
             texture_size: 2048, model_memory: 0, fps_limit: 0, anisotropy: 8, shadow_map: 4096, edge_smoothing: 2, ambient_occlusion: 12, grass_ground_color: 0.6, grass_range_source: GrassRangeSource::Editor, grass_range: 110.0, terrain_look_source: PreviewSource::Editor, sea_source: PreviewSource::Editor, sky_source: PreviewSource::Editor, show_outside_terrain: true, top_config_grid: false, keys: Default::default(), recent_commands: Vec::new(), export: Default::default(), mcp: Default::default(), paint_layers_grid: false, forest_presets_grid: false, library_list_view: false, game_lighting: true, bloom: true, godrays: true, auto_exposure: true, project_roads: true,
         }
     }
@@ -554,6 +555,9 @@ pub fn data_dir() -> PathBuf {
 impl Settings {
     pub fn load() -> Self {
         let mut s: Settings = std::fs::read(data_dir().join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        if s.snap_faces && !s.snap.align_rotation && s.snap.preset == dz_core::snap::SnapPreset::Auto {
+            s.snap.align_rotation = true;
+        }
         s.tools.find_missing();
         s
     }

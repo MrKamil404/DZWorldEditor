@@ -326,6 +326,21 @@ pub struct PlaceSettings {
     pub eraser: ObjectEraser,
 }
 
+/// Interactive Base Point snapping state (`Shift+B` or Radial Menu).
+#[derive(Clone, Debug)]
+pub enum SnapBasePick {
+    /// Step 1: user hovers over vertices/midpoints of the current selection to pick a source point.
+    Picking {
+        before: Vec<(u32, Obj)>,
+        hover: Option<[f32; 3]>,
+    },
+    /// Step 2: user leads the chosen `base_pt` directly to any 3D snap target on the map.
+    Moving {
+        before: Vec<(u32, Obj)>,
+        base_pt: [f32; 3],
+    },
+}
+
 /// A turn of the object about to be placed, Shift held and the mouse moved sideways.
 #[derive(Clone, Copy)]
 pub struct PlaceTurn {
@@ -1011,9 +1026,12 @@ pub struct App {
     pub place_counter: u32,
     /// The object about to be placed being turned with Shift held.
     pub place_turn: Option<PlaceTurn>,
-    /// The side of a neighbour a moved or placed object lies against, snapped by faces, and the
-    /// pass it was found in: drawn in the view while it holds.
-    pub snap_face: Option<([[f32; 2]; 2], u64)>,
+    /// Stateful snapping session (hysteresis & Tab-cycling across candidates).
+    pub snap_session: dz_core::snap::SnapSession,
+    /// Active 3D snap candidate and the frame pass it was found in: drawn as 3D markers & HUD.
+    pub snap_hit: Option<(dz_core::snap::SnapCandidate, u64)>,
+    /// Interactive base-point snapping workflow (`Shift+B`).
+    pub snap_base_pick: Option<SnapBasePick>,
     /// Virtual cursor `(seen, last real)` of the Place tool while the key for precise work is
     /// held: the object to place follows the mouse five times slower.
     pub place_slow: Option<(egui::Pos2, egui::Pos2)>,
@@ -1123,7 +1141,7 @@ impl App {
             top_center: [0.0, 0.0], top_mpp: 8.0, view3: Default::default(), view2: Default::default(), view_mini: Default::default(), road_joins: Default::default(),
             impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), places: Default::default(), planner: Default::default(), roads: Default::default(), lakes_preview: Default::default(), mask_tool: Default::default(), mask_details: Default::default(), pads_read: u64::MAX, applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
             selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifiers: BTreeSet::new(), selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), brush_select_moved: false, modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, radial_menu: Default::default(), shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], fullscreen_clean: false, fullscreen_clean_at: None, edge_timers: [(None, None); 4], fullscreen_insets: [0.0; 4], fullscreen_top_h: 78.0, fullscreen_was_maximized: false, fullscreen_step: None, detached: false,
-            task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, details_filter: String::new(), pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, shape_item_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, edit_biome: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), plant_floor_style: dz_core::plant_ground::PlantFloorStyle::Project, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_face: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(), shape_item_open: BTreeSet::new(), layer_open: BTreeSet::new(), layer_objects: HashMap::new(),
+            task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, details_filter: String::new(), pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, shape_item_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, edit_biome: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), plant_floor_style: dz_core::plant_ground::PlantFloorStyle::Project, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_session: Default::default(), snap_hit: None, snap_base_pick: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(), shape_item_open: BTreeSet::new(), layer_open: BTreeSet::new(), layer_objects: HashMap::new(),
             last_autosave: Instant::now(), saved_at: None, pending_save: None, view_picture: None, save_job: None, after_save: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, deferred_load: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(), mcp: Default::default(),
             settings,
         };
@@ -3557,6 +3575,25 @@ impl App {
         // Turned by hand, the prefab turns whole.
         let yaw = if self.place.turned { self.place.yaw } else { 0.0 };
         self.place_layout(&prefab, x, z, yaw, label)
+    }
+
+    /// Starts interactive Base Point snapping (`Shift+B` or Radial Menu) for the current selection.
+    pub fn start_snap_base_pick(&mut self) {
+        if self.selection.is_empty() || self.whole.is_some() {
+            return;
+        }
+        let Some(doc) = self.doc.as_ref() else { return };
+        let before: Vec<(u32, Obj)> = self.selection.iter().take(200).filter_map(|id| {
+            let o = doc.world.objects.get(*id).copied()?;
+            doc.world.object_interactive(&o).then_some((*id, o))
+        }).collect();
+        if before.is_empty() {
+            return;
+        }
+        self.mode = Mode::Select;
+        self.drag = None;
+        self.snap_session.reset();
+        self.snap_base_pick = Some(SnapBasePick::Picking { before, hover: None });
     }
 
     /// The selected objects laid out round their middle, as a prefab is.

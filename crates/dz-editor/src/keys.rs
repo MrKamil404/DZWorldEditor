@@ -175,14 +175,16 @@ pub enum Action {
     FindObjects,
     /// The object eraser of the Place tab, on or off.
     ObjectEraser,
+    /// Interactive base-point snapping: pick a vertex/midpoint on the selection and move it to a 3D target.
+    SnapBasePoint,
 }
 
 impl Action {
-    pub const ALL: [Action; 70] = [
+    pub const ALL: [Action; 71] = [
         Action::NewProject, Action::Open, Action::Save, Action::SaveAs, Action::Undo, Action::Redo, Action::Settings, Action::Commands, Action::Shortcuts, Action::Build, Action::Play,
         Action::SelectAll, Action::FindObjects, Action::Deselect, Action::Duplicate, Action::CopyAhead, Action::CopyBehind, Action::JoinNeighbour, Action::DropOnSurface, Action::HideSelected, Action::ShowHidden, Action::IsolateSelection, Action::PasteHere, Action::PasteLast, Action::Delete, Action::Focus, Action::GoTo, Action::Underground,
         Action::ModeSelect, Action::ModeSculpt, Action::ModePaint, Action::ModePlace, Action::ModeForest, Action::ModeRoads, Action::ModeShapes, Action::ModeKeyPoints, Action::ModeSatellite, Action::ModeMission, Action::ObjectEraser,
-        Action::GizmoMove, Action::GizmoRotate, Action::GizmoScale, Action::GizmoCopy, Action::GizmoSpace, Action::TogglePlaceOnSurface, Action::ToggleObjectSnap, Action::ToggleSnapFaces,
+        Action::GizmoMove, Action::GizmoRotate, Action::GizmoScale, Action::GizmoCopy, Action::GizmoSpace, Action::TogglePlaceOnSurface, Action::ToggleObjectSnap, Action::ToggleSnapFaces, Action::SnapBasePoint,
         Action::View3d, Action::View2d, Action::ViewSplit, Action::CameraBelow, Action::ToggleGrass, Action::ToggleObjects, Action::ToggleShapes,
         Action::BrushSmaller, Action::BrushBigger, Action::BrushWeaker, Action::BrushStronger, Action::SearchAssets, Action::ToggleHints,
         Action::RoadPieceAdd, Action::RoadPiecePrev, Action::RoadPieceNext, Action::RoadPieceSide,
@@ -241,6 +243,7 @@ impl Action {
             Action::TogglePlaceOnSurface => "Place on top of objects",
             Action::ToggleObjectSnap => "Snap to objects",
             Action::ToggleSnapFaces => "Snap by corners or by faces",
+            Action::SnapBasePoint => "Snap from base point",
             Action::View3d => "3D view",
             Action::View2d => "2D view",
             Action::ViewSplit => "3D and 2D side by side",
@@ -271,7 +274,7 @@ impl Action {
         match self {
             NewProject | Open | Save | SaveAs | Undo | Redo | Settings | Commands | Shortcuts | Build | Play => "General",
             SelectAll | FindObjects | Deselect | Duplicate | CopyAhead | CopyBehind | JoinNeighbour | DropOnSurface | HideSelected | ShowHidden | IsolateSelection | PasteHere | PasteLast | Delete | Focus | Underground => "Selection",
-            ModeSelect | ModeSculpt | ModePaint | ModePlace | ModeForest | ModeRoads | ModeShapes | ModeKeyPoints | ModeSatellite | ModeMission | ObjectEraser | GizmoMove | GizmoRotate | GizmoScale | GizmoCopy | GizmoSpace | TogglePlaceOnSurface | ToggleObjectSnap | ToggleSnapFaces => "Tools",
+            ModeSelect | ModeSculpt | ModePaint | ModePlace | ModeForest | ModeRoads | ModeShapes | ModeKeyPoints | ModeSatellite | ModeMission | ObjectEraser | GizmoMove | GizmoRotate | GizmoScale | GizmoCopy | GizmoSpace | TogglePlaceOnSurface | ToggleObjectSnap | ToggleSnapFaces | SnapBasePoint => "Tools",
             GoTo | View3d | View2d | ViewSplit | CameraBelow | ToggleGrass | ToggleObjects | ToggleShapes | SearchAssets | ToggleHints => "View",
             RoadPieceAdd | RoadPiecePrev | RoadPieceNext | RoadPieceSide => "Roads piece by piece",
             BrushSmaller | BrushBigger | BrushWeaker | BrushStronger => "Brushes",
@@ -329,6 +332,7 @@ impl Action {
             TogglePlaceOnSurface => Shortcut::shift(Key::End),
             ToggleObjectSnap => Shortcut::new(Key::K),
             ToggleSnapFaces => Shortcut::shift(Key::K),
+            SnapBasePoint => Shortcut::shift(Key::B),
             View3d => Shortcut::ctrl(Key::Num1),
             View2d => Shortcut::ctrl(Key::Num2),
             ViewSplit => Shortcut::ctrl(Key::Num3),
