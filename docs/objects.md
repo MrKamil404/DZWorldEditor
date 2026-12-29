@@ -154,20 +154,22 @@ slower, as objects do when you move them with `Alt`; a small ring shows where th
 Click with `Alt` held to place the object where the ghost is. Let `Alt` go and the cursor jumps to
 the ghost, so nothing moves.
 
-**Snap** (the magnet button next to **Surface** in the toolbar, or `K`) pulls a moved or placed
-object against the objects next to it. The editor uses the outline of each model seen from above
-(its mesh, or its box until the mesh has loaded) and brings a corner of the object onto a corner of
-its neighbour, or onto a side, so walls, fences and buildings meet without a gap. Ends that fit
-together whole win over a single corner. Trees, bushes, road pieces and decals are not snapped to.
-The magnet button shows how it snaps, **Corners** or **Faces**; click that to choose, or press `Shift+K`:
+**Snap** (the magnet button in the toolbar, or `K`) pulls moved and placed objects against nearby
+objects in 3D, with live visual markers showing the matched vertex (diamond), edge midpoint
+(triangle), edge, 3D face quad, or alignment guide. Click the magnet icon to toggle snapping, or
+click its label to open the **Snap** menu with presets (**Auto**, **Walls**, **Props**, **Grid**),
+individual targets (**Vertices and corners**, **Edges and midpoints**, **Faces and surfaces**,
+**Smart guides**, **Grid**), **Align rotation to target**, **Snap base** (**Closest**, **Origin**,
+**Center**), **Snap reach**, **Stick to the ground** and **Place on top of objects**.
 
-* **Corners**: a corner of the object meets a corner or a side of its neighbour, as above.
-* **Faces**: the object turns (by up to 45 degrees) so one of its sides lies flat against the
-  nearest side of its neighbour, wall against wall, and stays free to slide along it; near an end
-  of that side the ends line up. The side it lies against shows in red. When you move several
-  objects at once they snap by corners.
-
-Snap works when you drag objects over the ground and for the ghost and the click in **Places one** mode.
+* **Hold `Ctrl`** while moving or placing to temporarily invert snapping without changing the toggle.
+* **Press `Tab`** when several targets are in reach to cycle through them cleanly.
+* **Press `Shift+B`** with objects selected to pick any vertex or edge midpoint on your selection as
+  an interactive base point, then click where that exact point should land in 3D (right-click or
+  `Esc` cancels).
+* Snapping works when dragging over the ground, along single gizmo axes (`X`, `Y`, `Z`), in
+  **Places one** mode, for prefabs, and when dragging models or prefabs from the Content Browser.
+  Trees, bushes, road pieces and decals are not snapped to.
 
 ![A wall turned flat against the next one by Snap in Faces mode; the side it lies against in red](screenshots/snap.jpg)
 

@@ -26279,5 +26279,51 @@
     "pl": "{0}: {1} budynków wojskowych, {2} umocnień, {3} obiektów",
     "de": "{0}: {1} Militärgebäude, {2} Befestigungen, {3} Objekte",
     "ru": "{0}: {1} военных зданий, {2} укреплений, {3} объектов"
-  }
+  },
+  "Vertex": {"pl": "Wierzchołek", "de": "Eckpunkt", "ru": "Вершина"},
+  "Midpoint": {"pl": "Środek", "de": "Mittelpunkt", "ru": "Середина"},
+  "Face": {"pl": "Ściana", "de": "Fläche", "ru": "Грань"},
+  "Grid": {"pl": "Siatka", "de": "Raster", "ru": "Сетка"},
+  "Guide": {"pl": "Linia", "de": "Hilfslinie", "ru": "Направляющая"},
+  "Auto": {"pl": "Auto", "de": "Auto", "ru": "Авто"},
+  "Walls": {"pl": "Mury", "de": "Wände", "ru": "Стены"},
+  "Props": {"pl": "Detale", "de": "Objekte", "ru": "Предметы"},
+  "Custom": {"pl": "Własne", "de": "Benutzerdef.", "ru": "Свои"},
+  "Snap": {"pl": "Przyciąganie", "de": "Einrasten", "ru": "Привязка"},
+  "Toggle 3D snapping. Hold Ctrl while moving or placing to temporarily invert snap; press Tab to cycle targets.": {
+    "pl": "Przełącz przyciąganie 3D. Przytrzymaj Ctrl podczas przesuwania lub stawiania, aby chwilowo odwrócić przyciąganie; Tab przełącza cele.",
+    "de": "3D-Einrasten umschalten. Strg beim Bewegen oder Platzieren halten, um Einrasten vorübergehend umzukehren; Tab wechselt Ziele.",
+    "ru": "Переключить 3D-привязку. Удерживайте Ctrl при перемещении или размещении для временного переключения; Tab меняет цель."
+  },
+  "Presets": {"pl": "Presety", "de": "Voreinstellungen", "ru": "Пресеты"},
+  "Snap to": {"pl": "Przyciągaj do", "de": "Einrasten an", "ru": "Привязка к"},
+  "Vertices and corners": {"pl": "Wierzchołki i narożniki", "de": "Eckpunkte und Ecken", "ru": "Вершины и углы"},
+  "Edges and midpoints": {"pl": "Krawędzie i środki", "de": "Kanten und Mittelpunkte", "ru": "Рёбра и середины"},
+  "Faces and surfaces": {"pl": "Ściany i powierzchnie", "de": "Flächen und Oberflächen", "ru": "Грани и поверхности"},
+  "Smart guides": {"pl": "Linie pomocnicze", "de": "Hilfslinien", "ru": "Направляющие"},
+  "Options": {"pl": "Opcje", "de": "Optionen", "ru": "Параметры"},
+  "Align rotation to target": {"pl": "Obracaj do powierzchni celu", "de": "Drehung an Ziel ausrichten", "ru": "Выравнивать поворот по цели"},
+  "Angle step ({0})": {"pl": "Krok kąta ({0})", "de": "Winkelschritt ({0})", "ru": "Шаг угла ({0})"},
+  "Snap base": {"pl": "Punkt bazowy", "de": "Basispunkt", "ru": "Базовая точка"},
+  "Closest": {"pl": "Najbliższy", "de": "Nächster", "ru": "Ближайший"},
+  "Origin": {"pl": "Początek", "de": "Ursprung", "ru": "Центр осей"},
+  "Center": {"pl": "Środek", "de": "Mitte", "ru": "Центр"},
+  "Snap reach": {"pl": "Zasięg przyciągania", "de": "Einrastbereich", "ru": "Радиус привязки"},
+  "Ctrl: hold to toggle · Tab: next target · Shift+B: pick base point": {
+    "pl": "Ctrl: chwilowe przełączenie · Tab: kolejny cel · Shift+B: wybierz punkt bazowy",
+    "de": "Strg: kurz umschalten · Tab: nächstes Ziel · Umschalt+B: Basispunkt wählen",
+    "ru": "Ctrl: временно перекл. · Tab: след. цель · Shift+B: выбрать базовую точку"
+  },
+  "Snap from base point": {"pl": "Przyciągnij od punktu bazowego", "de": "Von Basispunkt einrasten", "ru": "Привязка от базовой точки"},
+  "Click base point · Esc / Right-click: cancel": {
+    "pl": "Kliknij punkt bazowy · Esc / PPM: anuluj",
+    "de": "Basispunkt klicken · Esc / Rechtsklick: abbrechen",
+    "ru": "Выберите базовую точку · Esc / ПКМ: отмена"
+  },
+  "Click target · Tab: next · Esc / Right-click: cancel": {
+    "pl": "Kliknij cel · Tab: kolejny · Esc / PPM: anuluj",
+    "de": "Ziel klicken · Tab: nächstes · Esc / Rechtsklick: abbrechen",
+    "ru": "Выберите цель · Tab: далее · Esc / ПКМ: отмена"
+  },
+  "Move objects": {"pl": "Przesuń obiekty", "de": "Objekte verschieben", "ru": "Переместить объекты"}
 }

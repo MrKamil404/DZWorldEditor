@@ -1092,7 +1092,7 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
         let wide = ui.available_width();
         // How much is left out so that everything fits, from the widths the steps took when they
         // were last drawn with the same words in them.
-        let words = (crate::i18n::current(), app.settings.snap_faces, app.gizmo_local, app.session.is_some(), short_number(app.settings.grid_step as f64), short_number(app.settings.angle_step as f64), keys.text(Action::Build), MODES.iter().filter(|m| app.mode_locked(m.0).is_some() || app.mode_enabled(m.0)).count());
+        let words = (crate::i18n::current(), app.settings.snap.preset as u8, app.gizmo_local, app.session.is_some(), keys.text(Action::Build), MODES.iter().filter(|m| app.mode_locked(m.0).is_some() || app.mode_enabled(m.0)).count());
         let step_key = |step: usize| egui::Id::new(("toolbar_needs", step, &words));
         let step = toolbar_step(wide, |step| ui.data(|d| d.get_temp::<f32>(step_key(step))));
         let start = ui.cursor().left();
@@ -1134,18 +1134,8 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
                 if flat_tool(ui, false, icon, (step < 3 && wide > 1100.0).then_some(name.as_str()), format!("{}\n{}", keys.tip(Action::GizmoSpace), t("World: the gizmo follows the axes of the map. Local: those of the selected object."))).clicked() { app.gizmo_local = !app.gizmo_local; }
             });
         }));
-        // Snapping, each a pill with its switch and its value.
-        if step < 5 {
-            centred(ui, "snapping", |ui| snapping(app, ui, &keys, step));
-        } else {
-            // No room for the switches: they are in a menu, blue while one of them is on.
-            let on = app.settings.grid_snap || app.settings.align_to_ground || app.place.snap_surface || app.settings.object_snap;
-            let text = RichText::new(format!("{} {}", icons::MAGNET, icons::CARET_DOWN)).size(14.0).color(if on { theme::pal().accent } else { theme::pal().text });
-            centred(ui, "snapping", |ui| ui.menu_button(text, |ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                snapping(app, ui, &keys, 0);
-            }).response.on_hover_text(t("Snapping")));
-        }
+        // Unified snapping pill (magnet toggle + full Snap Popover).
+        centred(ui, "snapping", |ui| snapping(app, ui, &keys, step));
         let left = ui.cursor().left() - start;
         let right = ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -1181,57 +1171,159 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
-/// The snapping switches: the grid, the angle step, the ground, other objects under and beside.
-/// `step` is how much of their words is left out, see [`toolbar_step`].
+/// Unified snapping pill: one magnet toggle (`K`) plus a popover holding presets, composable 3D
+/// targets, grid/angle steps, ground/surface placement and base-point options.
 fn snapping(app: &mut App, ui: &mut egui::Ui, keys: &crate::keys::KeyMap, step: usize) {
-    ui.spacing_mut().item_spacing.x = 6.0;
+    use dz_core::snap::{SnapBase, SnapPreset};
     let mut changed = false;
-    let grid = app.settings.grid_snap;
-    let tip = format!("{}\n{}", t("Snap to the grid"), t("Moving along an arrow or over the ground goes by whole steps of the grid. Without it, Ctrl does the same while held."));
-    if snap_pill(ui, grid, false, icons::GRID_FOUR, tip, |ui| {
-        changed |= ui.add(egui::DragValue::new(&mut app.settings.grid_step).range(0.05..=100.0).speed(0.05).custom_formatter(|v, _| format!("{} m", short_number(v))).custom_parser(|s| s.trim().trim_end_matches('m').trim().replace(',', ".").parse().ok())).changed();
-    }) { app.settings.grid_snap = !grid; changed = true; }
-    let key = app.settings.keys.hold(Hold::AngleSnap).name().to_string();
-    if snap_pill(ui, true, false, icons::ANGLE, tf("Angle step with {0}", &[&key]), |ui| {
-        changed |= ui.add(egui::DragValue::new(&mut app.settings.angle_step).range(1.0..=90.0).speed(0.5).custom_formatter(|v, _| format!("{}°", short_number(v))).custom_parser(|s| s.trim().trim_end_matches('°').trim().replace(',', ".").parse().ok())).on_hover_text(tf("Angle step with {0}", &[&key])).changed();
-    }) {}
-    let ground = app.settings.align_to_ground;
-    let tip = format!("{}\n{}", t("Stick to the ground"), t("Moved and turned objects tilt with the ground under them."));
-    if snap_pill(ui, ground, step >= 2, icons::ALIGN_BOTTOM, tip.clone(), |ui| {
-        if ui.add(egui::Label::new(RichText::new(t("Ground")).color(if ground { theme::pal().text } else { theme::pal().text_dim })).sense(egui::Sense::click())).on_hover_text(tip).clicked() { app.settings.align_to_ground = !ground; changed = true; }
-    }) { app.settings.align_to_ground = !ground; changed = true; }
-    let surface = app.place.snap_surface;
-    let tip = format!("{}\n{}", keys.tip(Action::TogglePlaceOnSurface), t("Clicks in the 3D view place the object on the roof, floor or deck under the cursor instead of on the terrain."));
-    if snap_pill(ui, surface, step >= 2, icons::STACK, tip.clone(), |ui| {
-        if ui.add(egui::Label::new(RichText::new(t("Surface")).color(if surface { theme::pal().text } else { theme::pal().text_dim })).sense(egui::Sense::click())).on_hover_text(tip).clicked() { app.place.snap_surface = !surface; }
-    }) { app.place.snap_surface = !surface; }
-    let snap = app.settings.object_snap;
-    let tip = format!("{}
-{}", keys.tip(Action::ToggleObjectSnap), t("Moved and placed objects are pulled against the corners and sides of the objects next to them, so walls, fences and buildings meet without a gap."));
-    if snap_pill(ui, snap, false, icons::MAGNET, tip.clone(), |ui| {
-        // The way it snaps is its value, as the grid shows its step: a menu of the two.
-        let faces = app.settings.snap_faces;
-        let name = if faces { t("Faces") } else { t("Corners") };
-        let mut text = egui::text::LayoutJob::default();
-        if step < 3 { text.append(&name, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: if snap { theme::pal().text } else { theme::pal().text_dim }, ..Default::default() }); }
-        text.append(icons::CARET_DOWN, 4.0, egui::TextFormat { font_id: egui::FontId::proportional(10.0), color: theme::pal().text_dim, valign: egui::Align::Center, ..Default::default() });
-        let mode_tip = format!("{}
-{}", keys.tip(Action::ToggleSnapFaces), t("Corners: a corner of the object meets a corner or a side of the next one. Faces: the object turns so its side lies flat against the side of the next one, wall against wall, and slides along it."));
-        ui.menu_button(text, |ui| {
+    let obj_snap = app.settings.object_snap;
+    let any_on = obj_snap || app.settings.grid_snap || app.settings.align_to_ground || app.place.snap_surface;
+    let preset_name = match app.settings.snap.preset {
+        SnapPreset::Auto => t("Auto"),
+        SnapPreset::Walls => t("Walls"),
+        SnapPreset::Props => t("Props"),
+        SnapPreset::Grid => t("Grid"),
+        SnapPreset::Custom => t("Custom"),
+    };
+    let tip = format!(
+        "{}\n{}",
+        keys.tip(Action::ToggleObjectSnap),
+        t("Toggle 3D snapping. Hold Ctrl while moving or placing to temporarily invert snap; press Tab to cycle targets.")
+    );
+    if snap_pill(ui, any_on, false, icons::MAGNET, tip, |ui| {
+        let mut label_job = egui::text::LayoutJob::default();
+        if step < 3 {
+            let summary = if obj_snap {
+                preset_name.clone()
+            } else if app.settings.grid_snap {
+                format!("{} m", short_number(app.settings.grid_step as f64))
+            } else {
+                t("Snap")
+            };
+            label_job.append(&summary, 0.0, egui::TextFormat {
+                font_id: egui::FontId::proportional(13.0),
+                color: if any_on { theme::pal().text } else { theme::pal().text_dim },
+                ..Default::default()
+            });
+        }
+        label_job.append(icons::CARET_DOWN, 4.0, egui::TextFormat {
+            font_id: egui::FontId::proportional(10.0),
+            color: theme::pal().text_dim,
+            valign: egui::Align::Center,
+            ..Default::default()
+        });
+        ui.menu_button(label_job, |ui| {
+            ui.set_min_width(250.0);
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            for (value, icon, label, about) in [(false, icons::CORNERS_IN, t("Corners"), t("Corners meet corners or sides")), (true, icons::ALIGN_RIGHT, t("Faces"), t("Sides lie flat against sides"))] {
-                let mut job = egui::text::LayoutJob::default();
-                job.append(&format!("{icon}  {label}"), 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: theme::pal().text_bright, ..Default::default() });
-                job.append(&about, 10.0, egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: theme::pal().text_dim, ..Default::default() });
-                if ui.add(egui::SelectableLabel::new(faces == value, job)).clicked() {
-                    app.settings.snap_faces = value;
-                    app.settings.object_snap = true;
+
+            // 1. Quick presets bar
+            ui.label(RichText::new(t("Presets")).small().color(theme::pal().text_dim));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (preset, name) in [
+                    (SnapPreset::Auto, t("Auto")),
+                    (SnapPreset::Walls, t("Walls")),
+                    (SnapPreset::Props, t("Props")),
+                    (SnapPreset::Grid, t("Grid")),
+                ] {
+                    let active = app.settings.snap.preset == preset && (if preset == SnapPreset::Grid { app.settings.grid_snap } else { app.settings.object_snap });
+                    if ui.selectable_label(active, name).clicked() {
+                        app.settings.snap.apply_preset(preset);
+                        app.settings.snap_faces = app.settings.snap.align_rotation;
+                        if preset == SnapPreset::Grid {
+                            app.settings.grid_snap = true;
+                            app.settings.object_snap = false;
+                        } else {
+                            app.settings.object_snap = true;
+                            app.settings.grid_snap = app.settings.snap.targets.grid;
+                        }
+                        changed = true;
+                    }
+                }
+            });
+
+            ui.separator();
+            // 2. Composable targets
+            ui.label(RichText::new(t("Snap to")).small().color(theme::pal().text_dim));
+            let before_targets = app.settings.snap.targets;
+            if ui.checkbox(&mut app.settings.snap.targets.vertices, t("Vertices and corners")).changed() { changed = true; }
+            if ui.checkbox(&mut app.settings.snap.targets.edges, t("Edges and midpoints")).changed() { changed = true; }
+            if ui.checkbox(&mut app.settings.snap.targets.faces, t("Faces and surfaces")).changed() { changed = true; }
+            if ui.checkbox(&mut app.settings.snap.targets.guides, t("Smart guides")).changed() { changed = true; }
+            ui.horizontal(|ui| {
+                if ui.checkbox(&mut app.settings.grid_snap, t("Grid")).changed() {
+                    app.settings.snap.targets.grid = app.settings.grid_snap;
                     changed = true;
-                    ui.close_menu();
+                }
+                changed |= ui.add(
+                    egui::DragValue::new(&mut app.settings.grid_step)
+                        .range(0.05..=100.0)
+                        .speed(0.05)
+                        .custom_formatter(|v, _| format!("{} m", short_number(v)))
+                        .custom_parser(|s| s.trim().trim_end_matches('m').trim().replace(',', ".").parse().ok()),
+                ).changed();
+            });
+            if app.settings.snap.targets != before_targets {
+                app.settings.snap.preset = SnapPreset::Custom;
+                if app.settings.snap.targets.vertices || app.settings.snap.targets.edges || app.settings.snap.targets.faces || app.settings.snap.targets.guides {
+                    app.settings.object_snap = true;
                 }
             }
-        }).response.on_hover_text(mode_tip);
-    }) { app.settings.object_snap = !snap; changed = true; }
+
+            ui.separator();
+            // 3. Options: Align rotation, Angle step, Snap Base, Reach
+            ui.label(RichText::new(t("Options")).small().color(theme::pal().text_dim));
+            if ui.checkbox(&mut app.settings.snap.align_rotation, t("Align rotation to target")).changed() {
+                app.settings.snap_faces = app.settings.snap.align_rotation;
+                app.settings.snap.preset = SnapPreset::Custom;
+                changed = true;
+            }
+            ui.horizontal(|ui| {
+                let key = app.settings.keys.hold(Hold::AngleSnap).name().to_string();
+                ui.label(tf("Angle step ({0})", &[&key]));
+                changed |= ui.add(
+                    egui::DragValue::new(&mut app.settings.angle_step)
+                        .range(1.0..=90.0)
+                        .speed(0.5)
+                        .custom_formatter(|v, _| format!("{}°", short_number(v)))
+                        .custom_parser(|s| s.trim().trim_end_matches('°').trim().replace(',', ".").parse().ok()),
+                ).changed();
+            });
+            ui.horizontal(|ui| {
+                ui.label(t("Snap base"));
+                for (base, name) in [
+                    (SnapBase::Closest, t("Closest")),
+                    (SnapBase::Origin, t("Origin")),
+                    (SnapBase::Center, t("Center")),
+                ] {
+                    if ui.selectable_label(app.settings.snap.base == base, name).clicked() {
+                        app.settings.snap.base = base;
+                        changed = true;
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label(t("Snap reach"));
+                changed |= ui.add(
+                    egui::DragValue::new(&mut app.settings.snap.reach_px)
+                        .range(6.0..=36.0)
+                        .speed(0.5)
+                        .suffix(" px"),
+                ).changed();
+            });
+
+            ui.separator();
+            // 4. Ground tilt & 3D surface placement
+            if ui.checkbox(&mut app.settings.align_to_ground, t("Stick to the ground")).changed() { changed = true; }
+            ui.checkbox(&mut app.place.snap_surface, t("Place on top of objects"));
+
+            ui.separator();
+            ui.label(RichText::new(t("Ctrl: hold to toggle · Tab: next target · Shift+B: pick base point")).small().color(theme::pal().text_dim));
+        }).response.on_hover_text(t("Snapping"));
+    }) {
+        app.settings.object_snap = !obj_snap;
+        changed = true;
+    }
     if changed { app.settings.save(); }
 }
 

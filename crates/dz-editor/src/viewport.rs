@@ -184,14 +184,14 @@ fn ray_box(o: &V3, d: &V3, ob: &Obj, ground: f32, info: &ModelInfo) -> Option<f3
     (t0 <= t1 && t1 > 0.0).then_some(t0.max(0.0))
 }
 
-/// Positions and triangles of a model, for picking.
+/// Positions and triangles of a model, for picking and 3D snapping.
 pub struct PickMesh {
     positions: Vec<[f32; 3]>,
     triangles: Vec<u32>,
     /// Where the model stands, for keeping grass out from under it.
     pub footprint: Footprint,
-    /// The model seen from above: the convex hull of its mesh, for snapping to it.
-    pub outline: Vec<[f32; 2]>,
+    /// Precomputed 3D snapping features (sharp vertices, key edges, dominant faces, base outline).
+    pub snap: dz_core::snap::SnapGeometry,
 }
 
 impl PickMesh {
@@ -356,8 +356,8 @@ pub fn build_pick_mesh(m: &crate::render::MeshData) -> Option<std::sync::Arc<Pic
     }
     let positions: Vec<[f32; 3]> = m.vertices.chunks_exact(10).map(|v| [v[0], v[1], v[2]]).collect();
     let footprint = Footprint::of(&positions, &m.indices);
-    let outline = dz_core::snap::hull(&positions.iter().map(|p| [p[0], p[2]]).collect::<Vec<_>>());
-    Some(std::sync::Arc::new(PickMesh { positions, triangles: m.indices.clone(), footprint, outline }))
+    let snap = dz_core::snap::SnapGeometry::from_mesh(&positions, &m.indices);
+    Some(std::sync::Arc::new(PickMesh { positions, triangles: m.indices.clone(), footprint, snap }))
 }
 
 /// Keeps the finest geometry seen of each model.
@@ -369,9 +369,9 @@ pub fn remember_pick_mesh(meshes: &mut HashMap<u32, std::sync::Arc<PickMesh>>, k
     meshes.insert(key.0, pick);
 }
 
-/// Ray parameter of the nearest triangle hit, in the units of `d`.
-fn ray_mesh(mesh: &PickMesh, o: V3, d: V3) -> Option<f32> {
-    let mut best: Option<f32> = None;
+/// Ray parameter and outward local triangle normal of the nearest hit, in the units of `d`.
+fn ray_mesh_normal(mesh: &PickMesh, o: V3, d: V3) -> Option<(f32, V3)> {
+    let mut best: Option<(f32, V3)> = None;
     for t in mesh.triangles.chunks_exact(3) {
         let (a, b, c) = (mesh.positions[t[0] as usize], mesh.positions[t[1] as usize], mesh.positions[t[2] as usize]);
         let (e1, e2) = (sub(b, a), sub(c, a));
@@ -392,11 +392,20 @@ fn ray_mesh(mesh: &PickMesh, o: V3, d: V3) -> Option<f32> {
             continue;
         }
         let hit = f * dot(e2, q);
-        if hit > 0.0 && best.is_none_or(|b| hit < b) {
-            best = Some(hit);
+        if hit > 0.0 && best.is_none_or(|b| hit < b.0) {
+            let mut n = norm(cross(e1, e2));
+            if dot(n, d) > 0.0 {
+                n = [-n[0], -n[1], -n[2]];
+            }
+            best = Some((hit, n));
         }
     }
     best
+}
+
+/// Ray parameter of the nearest triangle hit, in the units of `d`.
+fn ray_mesh(mesh: &PickMesh, o: V3, d: V3) -> Option<f32> {
+    ray_mesh_normal(mesh, o, d).map(|(t, _)| t)
 }
 
 fn cross(a: V3, b: V3) -> V3 {
@@ -561,9 +570,9 @@ fn pick_hits_where(app: &App, v: &View, s: Pos2, all: bool, keep: &dyn Fn(&dz_co
     ids
 }
 
-/// Intersects a world-space ray against visible object meshes (falling back to bounding boxes
-/// for models whose pick mesh has not loaded yet), skipping any object id in `skip`.
-fn raycast_objects(app: &App, o: V3, d: V3, max_t: f32, skip: &std::collections::BTreeSet<u32>) -> Option<(f32, V3)> {
+/// Intersects a world-space ray against visible object meshes and also returns the world-space
+/// outward normal of the hit triangle (or `[0, 1, 0]` for bounding-box fallback).
+fn raycast_objects_normal(app: &App, o: V3, d: V3, max_t: f32, skip: &std::collections::BTreeSet<u32>) -> Option<(f32, V3, V3)> {
     let doc = app.doc.as_ref()?;
     let world = &doc.world;
     let mut seen = std::collections::HashSet::new();
@@ -607,26 +616,40 @@ fn raycast_objects(app: &App, o: V3, d: V3, max_t: f32, skip: &std::collections:
         t += step;
     }
     candidates.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-    let mut best: Option<f32> = None;
+    let mut best: Option<(f32, V3)> = None;
     for (h, id) in candidates.into_iter().take(200) {
-        if best.is_some_and(|b| h >= b) {
+        if best.is_some_and(|b| h >= b.0) {
             break;
         }
         let Some(ob) = world.objects.get(id) else { continue };
         let hit = match app.pick_meshes.get(&ob.model) {
             Some(mesh) => {
                 let (lo, ld) = ray_in_model(&o, &d, ob, ObjectStore::origin_y(ob, &world.height));
-                ray_mesh(mesh, lo, ld)
+                ray_mesh_normal(mesh, lo, ld).map(|(ht, ln)| {
+                    let r = rotation(ob.yaw, ob.pitch, ob.roll, 1.0);
+                    let wn = norm([
+                        ln[0] * r[0][0] + ln[1] * r[1][0] + ln[2] * r[2][0],
+                        ln[0] * r[0][1] + ln[1] * r[1][1] + ln[2] * r[2][1],
+                        ln[0] * r[0][2] + ln[1] * r[1][2] + ln[2] * r[2][2],
+                    ]);
+                    (ht, wn)
+                })
             }
-            None => Some(h),
+            None => Some((h, [0.0, 1.0, 0.0])),
         };
-        if let Some(ht) = hit.filter(|&ht| ht <= max_t) {
-            if best.is_none_or(|b| ht < b) {
-                best = Some(ht);
+        if let Some((ht, wn)) = hit.filter(|(ht, _)| *ht <= max_t) {
+            if best.is_none_or(|b| ht < b.0) {
+                best = Some((ht, wn));
             }
         }
     }
-    best.map(|ht| (ht, add(o, mul(d, ht))))
+    best.map(|(ht, wn)| (ht, add(o, mul(d, ht)), wn))
+}
+
+/// Intersects a world-space ray against visible object meshes (falling back to bounding boxes
+/// for models whose pick mesh has not loaded yet), skipping any object id in `skip`.
+fn raycast_objects(app: &App, o: V3, d: V3, max_t: f32, skip: &std::collections::BTreeSet<u32>) -> Option<(f32, V3)> {
+    raycast_objects_normal(app, o, d, max_t, skip).map(|(t, p, _)| (t, p))
 }
 
 /// Drops the selected objects onto the highest object surface or terrain underneath them.
@@ -2353,12 +2376,13 @@ fn apply_object_drag(app: &mut App, v: &View, mouse: Pos2, snap: bool) {
         drag.started = true;
     }
     let pass = v_pass(app);
-    let mut snap_face = None;
+    let obj_snap = effective_object_snap(app);
+    let mut snap_hit: Option<dz_core::snap::SnapCandidate> = None;
     let Some(doc) = &mut app.doc else { return };
     let world = &mut doc.world;
     let mut area: Option<dz_core::terrain::Rect> = None;
     let (mut dx, mut dy, mut dz, mut dyaw, mut factor) = (0.0, 0.0, 0.0, 0.0, 1.0);
-    // A turn of each object about its own origin, from a snap by faces.
+    // A turn of each object about its own origin, from a face snap with Align rotation.
     let mut own_turn = 0.0;
     match drag.handle {
         Handle::Plane => {
@@ -2374,31 +2398,34 @@ fn apply_object_drag(app: &mut App, v: &View, mouse: Pos2, snap: bool) {
                     dx = ((drag.pivot[0] + dx) / g).round() * g - drag.pivot[0];
                     dz = ((drag.pivot[2] + dz) / g).round() * g - drag.pivot[2];
                 }
-                // Pulled against the objects next to it; that wins over the grid when near.
-                if app.settings.object_snap && drag.before.len() <= 200 && app.whole.is_none() {
-                    let reach = snap_reach(v, [drag.pivot[0] + dx, drag.pivot[1], drag.pivot[2] + dz]);
+                // Pulled against the objects next to it in 3D; Ctrl temporarily inverts snap.
+                if obj_snap && drag.before.len() <= 200 && app.whole.is_none() {
+                    let reach = snap_reach(v, [drag.pivot[0] + dx, drag.pivot[1], drag.pivot[2] + dz], app.settings.snap.reach_px);
                     let ids: std::collections::HashSet<u32> = drag.before.iter().map(|(id, _)| *id).collect();
-                    if let ([(_, b)], true) = (drag.before.as_slice(), app.settings.snap_faces) {
-                        // One object snapped by faces: turned flat against the side next to it.
-                        let info = app.db.get(world.objects.model_path(b));
-                        let local = model_outline(&app.pick_meshes, Some(b.model), &info);
-                        let area = dz_core::snap::bounds(&dz_core::snap::placed(&local, b.x + dx, b.z + dz, b.yaw, b.scale));
-                        let others = neighbour_outlines(world, &app.db, &app.pick_meshes, &app.hidden_objects, area, reach * 1.5, &|id| ids.contains(&id));
-                        let snapped = snap_outline(true, &local, b.x + dx, b.z + dz, b.yaw, b.scale, &others, reach);
-                        (dx, dz) = (snapped.at[0] - b.x, snapped.at[1] - b.z);
-                        own_turn = snapped.yaw - b.yaw;
-                        snap_face = snapped.face;
-                    } else {
-                        let corners: Vec<[f32; 2]> = drag.before.iter().flat_map(|(_, b)| {
-                            let info = app.db.get(world.objects.model_path(b));
-                            dz_core::snap::placed(&model_outline(&app.pick_meshes, Some(b.model), &info), b.x + dx, b.z + dz, b.yaw, b.scale)
-                        }).collect();
-                        let moving = dz_core::snap::hull(&corners);
-                        let others = neighbour_outlines(world, &app.db, &app.pick_meshes, &app.hidden_objects, dz_core::snap::bounds(&moving), reach, &|id| ids.contains(&id));
-                        if let Some(d) = dz_core::snap::snap_shift(&moving, &others, reach) {
-                            dx += d[0];
-                            dz += d[1];
+                    let moving_objs: Vec<(u32, Obj)> = drag.before.iter().map(|(id, b)| {
+                        let mut o = *b;
+                        o.x += dx;
+                        o.z += dz;
+                        (*id, o)
+                    }).collect();
+                    if let Some(cand) = solve_drag_snap(
+                        world,
+                        &app.db,
+                        &app.pick_meshes,
+                        &app.hidden_objects,
+                        &moving_objs,
+                        &ids,
+                        dz_core::snap::MoveConstraint::PlaneXZ,
+                        &app.settings.snap,
+                        &mut app.snap_session,
+                        reach,
+                    ) {
+                        dx += cand.shift[0];
+                        dz += cand.shift[2];
+                        if drag.before.len() == 1 {
+                            own_turn = cand.turn_yaw;
                         }
+                        snap_hit = Some(cand);
                     }
                 }
             }
@@ -2431,6 +2458,37 @@ fn apply_object_drag(app: &mut App, v: &View, mouse: Pos2, snap: bool) {
             dx = drag.axis.1[0] * along;
             dy = drag.axis.1[1] * along;
             dz = drag.axis.1[2] * along;
+            // 3D axis snap: align along X, Y or Z to nearby objects' vertices/edges (Ctrl inverts).
+            if obj_snap && drag.before.len() <= 200 && app.whole.is_none() {
+                let pivot_now = [drag.pivot[0] + dx, drag.pivot[1] + dy, drag.pivot[2] + dz];
+                let reach = snap_reach(v, pivot_now, app.settings.snap.reach_px);
+                let ids: std::collections::HashSet<u32> = drag.before.iter().map(|(id, _)| *id).collect();
+                let moving_objs: Vec<(u32, Obj)> = drag.before.iter().map(|(id, b)| {
+                    let mut o = *b;
+                    o.x += dx;
+                    o.elevation += dy;
+                    o.z += dz;
+                    (*id, o)
+                }).collect();
+                let dir = norm(drag.axis.1);
+                if let Some(cand) = solve_drag_snap(
+                    world,
+                    &app.db,
+                    &app.pick_meshes,
+                    &app.hidden_objects,
+                    &moving_objs,
+                    &ids,
+                    dz_core::snap::MoveConstraint::Axis { origin: pivot_now, dir },
+                    &app.settings.snap,
+                    &mut app.snap_session,
+                    reach,
+                ) {
+                    dx += cand.shift[0];
+                    dy += cand.shift[1];
+                    dz += cand.shift[2];
+                    snap_hit = Some(cand);
+                }
+            }
         }
         Handle::RotX | Handle::RotY | Handle::RotZ => {
             let axis = norm(drag.axis.1);
@@ -2534,21 +2592,22 @@ fn apply_object_drag(app: &mut App, v: &View, mouse: Pos2, snap: bool) {
     }
     doc.dirty.objects = true;
     app.drag = Some(drag);
-    if let Some(face) = snap_face {
-        app.snap_face = Some((face, pass));
+    if let Some(hit) = snap_hit {
+        app.snap_hit = Some((hit, pass));
     }
     if let Some(r) = area {
         app.height_changed(r);
     }
 }
 
-/// The pass of the frame being drawn, to tell a snap face of this frame from an old one.
+/// The pass of the frame being drawn, to tell a snap hit of this frame from an old one.
 fn v_pass(app: &App) -> u64 {
     app.ctx.cumulative_pass_nr()
 }
 
 /// Ends a drag; a release before the mouse moved gives back the click it was.
 fn end_object_drag(app: &mut App) -> Option<(Pos2, bool)> {
+    app.snap_session.reset();
     let Some(drag) = app.drag.take() else { return None };
     if matches!(drag.handle, Handle::RowAhead | Handle::RowBehind) {
         app.copy_selection_row(drag.handle == Handle::RowAhead, drag.row.0, drag.row.1);
@@ -2719,6 +2778,12 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
         measure_input(app, ctx, resp, v);
         return;
     }
+    // Interactive Base Point snapping (`Shift+B`): Step 1 picks a source vertex/midpoint on the
+    // selection, Step 2 moves the selection by leading that point to any 3D snap target.
+    if app.snap_base_pick.is_some() {
+        snap_base_pick_input(app, ctx, resp, v, hover);
+        return;
+    }
     // A terrain stamp waiting for its place.
     if app.stamps.armed.is_some() && app.mode == Mode::Landscape && !app.ground_locked() {
         if ctx.input(|i| i.key_pressed(Key::Escape)) || resp.secondary_clicked() {
@@ -2823,7 +2888,11 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
                     crate::library_ui::biomes_ui::add(app, i, Some(crate::library_ui::Dropped { shape, route, at: [h[0], h[2]] }));
                 }
                 L::ObjectPreset(id) => crate::library_ui::place_preset(app, id, h[0], h[2]),
-                L::Prefab(id) => { app.place_prefab(id, h[0], h[2]); }
+                L::Prefab(id) => {
+                    let yaw = if app.place.turned { app.place.yaw } else { 0.0 };
+                    let (sx, sz) = snap_prefab_pos(app, v, id, h, None, yaw);
+                    app.place_prefab(id, sx, sz);
+                }
             }
         }
         return;
@@ -2832,7 +2901,25 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
     if let Some(p) = crate::theme::take::<crate::asset_browser::Dragged>(&resp) {
         let (target, surface_y) = place_target(app, v, mouse, hit);
         if let Some(h) = target {
-            crate::asset_browser::drop_many(app, &p.0, h[0], h[2], surface_y);
+            use crate::asset_browser::Pick;
+            match p.0.as_slice() {
+                [Pick::Model(m)] => {
+                    let yaw = if app.place.turned { app.place.yaw } else if app.place.random_yaw {
+                        let seed = next_seed(app);
+                        (seed >> 7) as f32 / (u32::MAX >> 7) as f32 * 360.0
+                    } else { app.place.yaw };
+                    let scale = (app.place.scale_min + app.place.scale_max) * 0.5;
+                    let snapped = snap_new(app, v, m, h[0], h[2], surface_y, yaw, scale);
+                    let n = NextPlace { model: m.clone(), yaw: snapped.yaw, scale, align: app.place.align };
+                    place_next(app, &n, snapped.at[0], snapped.at[2], snapped.surface_y.or(surface_y));
+                }
+                [Pick::Prefab(id)] => {
+                    let yaw = if app.place.turned { app.place.yaw } else { 0.0 };
+                    let (sx, sz) = snap_prefab_pos(app, v, *id, h, surface_y, yaw);
+                    app.place_prefab(*id, sx, sz);
+                }
+                _ => crate::asset_browser::drop_many(app, &p.0, h[0], h[2], surface_y),
+            }
         }
         return;
     }
@@ -2841,7 +2928,11 @@ fn tool_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &Vie
         let (target, surface_y) = place_target(app, v, mouse, hit);
         if let Some(h) = target {
             let m = (*p).clone();
-            place_model_at(app, &m, h[0], h[2], surface_y);
+            let yaw = if app.place.turned { app.place.yaw } else { app.place.yaw };
+            let scale = (app.place.scale_min + app.place.scale_max) * 0.5;
+            let snapped = snap_new(app, v, &m, h[0], h[2], surface_y, yaw, scale);
+            let n = NextPlace { model: m, yaw: snapped.yaw, scale, align: app.place.align };
+            place_next(app, &n, snapped.at[0], snapped.at[2], snapped.surface_y.or(surface_y));
         }
         return;
     }
@@ -5799,16 +5890,23 @@ pub fn surface_relief_ui(ui: &mut egui::Ui, s: &mut crate::settings::Settings) {
 const PLACE_PREVIEW_BASE: u32 = 0x8800_0000;
 
 /// Resolves the placement point under `mouse`: on top of another object when `snap_surface` is on
-/// in 3D view, otherwise on the terrain.
-fn place_target(app: &App, v: &View, mouse: Pos2, terrain_hit: Option<V3>) -> (Option<V3>, Option<f32>) {
+/// in 3D view (returning also its surface normal for 3D normal alignment), otherwise on the terrain.
+fn place_target_normal(app: &App, v: &View, mouse: Pos2, terrain_hit: Option<V3>) -> (Option<V3>, Option<f32>, Option<V3>) {
     let surface = if !v.ortho && app.place.snap_surface {
         let (ro, rd) = v.ray(mouse);
         let max_t = terrain_hit.map(|p| dot(sub(p, ro), rd)).unwrap_or(2000.0).min(2000.0);
-        raycast_objects(app, ro, rd, max_t, &std::collections::BTreeSet::new()).map(|(_, p)| p)
+        raycast_objects_normal(app, ro, rd, max_t, &std::collections::BTreeSet::new()).map(|(_, p, n)| (p, n))
     } else {
         None
     };
-    (surface.or(terrain_hit), surface.map(|p| p[1]))
+    (surface.map(|s| s.0).or(terrain_hit), surface.map(|s| s.0[1]), surface.map(|s| s.1))
+}
+
+/// Resolves the placement point under `mouse`: on top of another object when `snap_surface` is on
+/// in 3D view, otherwise on the terrain.
+fn place_target(app: &App, v: &View, mouse: Pos2, terrain_hit: Option<V3>) -> (Option<V3>, Option<f32>) {
+    let (p, sy, _) = place_target_normal(app, v, mouse, terrain_hit);
+    (p, sy)
 }
 
 /// What one click of the Place tool puts down next, the same the ghost shows.
@@ -5867,87 +5965,391 @@ fn next_seed(app: &App) -> u32 {
 }
 
 /// The outline of a model seen from above, in its own coordinates: the hull of its mesh once
-/// loaded, its box until then. Empty for a model not known.
-fn model_outline(meshes: &HashMap<u32, std::sync::Arc<PickMesh>>, model: Option<u32>, info: &dz_core::model_info::ModelInfo) -> Vec<[f32; 2]> {
-    match model.and_then(|m| meshes.get(&m)).filter(|m| m.outline.len() >= 2) {
-        Some(m) => m.outline.clone(),
-        None if info.known => dz_core::snap::box_outline(info.min, info.max),
-        None => Vec::new(),
+/// Precomputed 3D snapping geometry for a model: from its loaded `PickMesh`, or its bounding box
+/// until the mesh finishes loading.
+fn model_snap_geom<'a>(
+    meshes: &'a HashMap<u32, std::sync::Arc<PickMesh>>,
+    model: Option<u32>,
+    info: &dz_core::model_info::ModelInfo,
+) -> std::borrow::Cow<'a, dz_core::snap::SnapGeometry> {
+    match model.and_then(|m| meshes.get(&m)).filter(|m| !m.snap.vertices.is_empty()) {
+        Some(m) => std::borrow::Cow::Borrowed(&m.snap),
+        None if info.known => std::borrow::Cow::Owned(dz_core::snap::SnapGeometry::from_box(info.min, info.max)),
+        None => std::borrow::Cow::Owned(dz_core::snap::SnapGeometry::default()),
     }
 }
 
-/// How far, in metres, an object is pulled onto its neighbours near `p`: about 14 pixels.
-fn snap_reach(v: &View, p: V3) -> f32 {
-    (gizmo_size(v, p) * 0.16).clamp(0.02, 25.0)
+/// How far, in metres, an object is pulled onto its neighbours near `p`, scaled by `reach_px`.
+fn snap_reach(v: &View, p: V3, reach_px: f32) -> f32 {
+    let scale = (reach_px.clamp(4.0, 48.0) / 14.0) * 0.16;
+    (gizmo_size(v, p) * scale).clamp(0.02, 25.0)
 }
 
-/// The outlines on the map of the objects whose outlines come within `reach` of the box
-/// `area`, leaving out those `skip` names. Plants, road parts and decals are not snapped to.
-fn neighbour_outlines(world: &dz_core::world::World, db: &dz_core::model_info::ModelDb, meshes: &HashMap<u32, std::sync::Arc<PickMesh>>, hidden: &std::collections::HashSet<u32>, area: [f32; 4], reach: f32, skip: &dyn Fn(u32) -> bool) -> Vec<Vec<[f32; 2]>> {
-    // Origins this far out may still have a side in reach: large buildings.
-    const MARGIN: f32 = 40.0;
-    let mut found: Vec<Obj> = Vec::new();
-    world.objects.for_each_in(area[0] - reach - MARGIN, area[1] - reach - MARGIN, area[2] + reach + MARGIN, area[3] + reach + MARGIN, |id, o| {
-        if found.len() < 600 && !skip(id) && !hidden.contains(&id) && world.object_visible(o) {
-            let path = world.objects.model_path(o);
-            if !path.contains(r"\roads\parts\") && !is_plant(path) {
-                found.push(*o);
+/// Owned neighbour snapshot prepared for `dz_core::snap::solve_snap`.
+struct NeighbourSnap<'a> {
+    id: u32,
+    pos: [f32; 3],
+    yaw: f32,
+    pitch: f32,
+    roll: f32,
+    scale: f32,
+    geom: std::borrow::Cow<'a, dz_core::snap::SnapGeometry>,
+}
+
+/// Gathers up to 48 nearest visible non-plant, non-road-part, non-decal neighbour objects around
+/// `center` within `search_r` metres, skipping ids for which `skip(id)` is true.
+fn collect_neighbours<'a>(
+    world: &dz_core::world::World,
+    db: &dz_core::model_info::ModelDb,
+    meshes: &'a HashMap<u32, std::sync::Arc<PickMesh>>,
+    hidden: &std::collections::HashSet<u32>,
+    area_xz: [f32; 4],
+    search_r: f32,
+    skip: &dyn Fn(u32) -> bool,
+) -> Vec<NeighbourSnap<'a>> {
+    let cx = (area_xz[0] + area_xz[2]) * 0.5;
+    let cz = (area_xz[1] + area_xz[3]) * 0.5;
+    let mut found: Vec<(f32, u32, Obj)> = Vec::new();
+    world.objects.for_each_in(
+        area_xz[0] - search_r,
+        area_xz[1] - search_r,
+        area_xz[2] + search_r,
+        area_xz[3] + search_r,
+        |id, o| {
+            if !skip(id) && !hidden.contains(&id) && world.object_visible(o) {
+                let path = world.objects.model_path(o);
+                if !path.contains(r"\roads\parts\") && !is_plant(path) {
+                    let d2 = (o.x - cx) * (o.x - cx) + (o.z - cz) * (o.z - cz);
+                    found.push((d2, id, *o));
+                }
             }
-        }
-    });
-    let mut out = Vec::new();
-    for o in found {
+        },
+    );
+    if found.len() > 36 {
+        found.select_nth_unstable_by(35, |a, b| a.0.total_cmp(&b.0));
+        found.truncate(36);
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = Vec::with_capacity(found.len().min(24));
+    for (_, id, o) in found {
         let path = world.objects.model_path(&o);
         let info = db.get(path);
         if crate::models::is_decal_model(path, &info) {
             continue;
         }
-        let outline = dz_core::snap::placed(&model_outline(meshes, Some(o.model), &info), o.x, o.z, o.yaw, o.scale);
-        let b = dz_core::snap::bounds(&outline);
-        if !outline.is_empty() && b[0] <= area[2] + reach && b[2] >= area[0] - reach && b[1] <= area[3] + reach && b[3] >= area[1] - reach {
-            out.push(outline);
+        let geom = model_snap_geom(meshes, Some(o.model), &info);
+        if geom.vertices.is_empty() {
+            continue;
+        }
+        let y = ObjectStore::origin_y(&o, &world.height);
+        out.push(NeighbourSnap { id, pos: [o.x, y, o.z], yaw: o.yaw, pitch: o.pitch, roll: o.roll, scale: o.scale, geom });
+        if out.len() >= 24 {
+            break;
         }
     }
     out
 }
 
-/// Where an object lands after Snap to objects: its place, its turn, and the side of a
-/// neighbour it lies against when it snaps by faces.
+/// Solves 3D snapping for a set of dragged world objects with session hysteresis.
+fn solve_drag_snap(
+    world: &dz_core::world::World,
+    db: &dz_core::model_info::ModelDb,
+    meshes: &HashMap<u32, std::sync::Arc<PickMesh>>,
+    hidden: &std::collections::HashSet<u32>,
+    moving_objs: &[(u32, Obj)],
+    skip_ids: &std::collections::HashSet<u32>,
+    constraint: dz_core::snap::MoveConstraint,
+    config: &dz_core::snap::SnapConfig,
+    session: &mut dz_core::snap::SnapSession,
+    reach: f32,
+) -> Option<dz_core::snap::SnapCandidate> {
+    if moving_objs.is_empty() {
+        return None;
+    }
+    let owned_moving: Vec<NeighbourSnap<'_>> = moving_objs.iter().filter_map(|(id, o)| {
+        let info = db.get(world.objects.model_path(o));
+        let geom = model_snap_geom(meshes, Some(o.model), &info);
+        (!geom.vertices.is_empty()).then(|| {
+            let y = ObjectStore::origin_y(o, &world.height);
+            NeighbourSnap { id: *id, pos: [o.x, y, o.z], yaw: o.yaw, pitch: o.pitch, roll: o.roll, scale: o.scale, geom }
+        })
+    }).collect();
+    if owned_moving.is_empty() {
+        return None;
+    }
+    let moving: Vec<dz_core::snap::PlacedSnapObj<'_>> = owned_moving.iter().map(|m| dz_core::snap::PlacedSnapObj {
+        id: m.id, pos: m.pos, yaw: m.yaw, pitch: m.pitch, roll: m.roll, scale: m.scale, geom: &m.geom,
+    }).collect();
+    let (mut ax0, mut az0, mut ax1, mut az1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for m in &moving {
+        let (a, b) = m.world_bounds();
+        ax0 = ax0.min(a[0]);
+        az0 = az0.min(a[2]);
+        ax1 = ax1.max(b[0]);
+        az1 = az1.max(b[2]);
+    }
+    let search_r = match constraint {
+        dz_core::snap::MoveConstraint::Axis { .. } => (reach + 45.0).max(45.0),
+        _ => reach * 1.5 + 35.0,
+    };
+    let owned_others = collect_neighbours(world, db, meshes, hidden, [ax0, az0, ax1, az1], search_r, &|id| skip_ids.contains(&id));
+    let others: Vec<dz_core::snap::PlacedSnapObj<'_>> = owned_others.iter().map(|o| dz_core::snap::PlacedSnapObj {
+        id: o.id, pos: o.pos, yaw: o.yaw, pitch: o.pitch, roll: o.roll, scale: o.scale, geom: &o.geom,
+    }).collect();
+    let cands = dz_core::snap::solve_snap(&moving, &others, constraint, config, reach);
+    session.resolve(&cands, reach)
+}
+
+/// Where an object lands after 3D snapping: its 3D position, its turn, optional surface height,
+/// and the winning snap candidate for 3D visual markers.
 pub(crate) struct Snapped {
-    pub at: [f32; 2],
+    pub at: [f32; 3],
     pub yaw: f32,
-    pub face: Option<[[f32; 2]; 2]>,
+    pub surface_y: Option<f32>,
+    pub hit: Option<dz_core::snap::SnapCandidate>,
 }
 
-/// How an object with the outline `local` (its model's), standing at (x, z) turned and sized as
-/// given, is pulled against its neighbours `others`: by corners, or turned flat against a side.
-fn snap_outline(faces: bool, local: &[[f32; 2]], x: f32, z: f32, yaw: f32, scale: f32, others: &[Vec<[f32; 2]>], reach: f32) -> Snapped {
-    let moving = dz_core::snap::placed(local, x, z, yaw, scale);
-    if faces {
-        // Sides are caught a little further off than corners.
-        if let Some(f) = dz_core::snap::face_snap(&moving, [x, z], others, reach * 1.5) {
-            return Snapped { at: [x + f.shift[0], z + f.shift[1]], yaw: (yaw + f.turn).rem_euclid(360.0), face: Some(f.face) };
-        }
-        return Snapped { at: [x, z], yaw, face: None };
-    }
-    match dz_core::snap::snap_shift(&moving, others, reach) {
-        Some(d) => Snapped { at: [x + d[0], z + d[1]], yaw, face: None },
-        None => Snapped { at: [x, z], yaw, face: None },
-    }
+/// Effective 3D object-snapping state: holding Ctrl temporarily inverts `settings.object_snap`
+/// (except while Shift-turning in Place mode, where Ctrl snaps rotation angles).
+fn effective_object_snap(app: &App) -> bool {
+    let ctrl = (app.modifiers_now.ctrl || app.modifiers_now.command) && app.place_turn.is_none();
+    app.settings.object_snap ^ ctrl
 }
 
-/// Where an object of `model` turned and sized as given lands near (x, z) with Snap to objects
-/// on: pulled against the objects next to it.
-fn snap_new(app: &App, v: &View, model: &str, x: f32, z: f32, yaw: f32, scale: f32) -> Snapped {
-    let Some(doc) = app.doc.as_ref().filter(|_| app.settings.object_snap) else { return Snapped { at: [x, z], yaw, face: None } };
+/// Where a newly placed object of `model` lands near `(x, z)` with 3D Snap to objects enabled.
+fn snap_new(app: &mut App, v: &View, model: &str, x: f32, z: f32, surface_y: Option<f32>, yaw: f32, scale: f32) -> Snapped {
+    let base_y = surface_y.unwrap_or_else(|| app.doc.as_ref().map_or(0.0, |d| d.world.height.sample(x, z)));
+    let snap_on = effective_object_snap(app);
+    let Some(doc) = app.doc.as_ref().filter(|_| snap_on) else {
+        return Snapped { at: [x, base_y, z], yaw, surface_y, hit: None };
+    };
     let world = &doc.world;
     let info = app.db.get(model);
     let id = world.objects.models.iter().position(|p| p.path.eq_ignore_ascii_case(model)).map(|i| i as u32);
-    let local = model_outline(&app.pick_meshes, id, &info);
-    let reach = snap_reach(v, [x, world.height.sample(x, z), z]);
-    let area = dz_core::snap::bounds(&dz_core::snap::placed(&local, x, z, yaw, scale));
-    let others = neighbour_outlines(world, &app.db, &app.pick_meshes, &app.hidden_objects, area, reach * 1.5, &|_| false);
-    snap_outline(app.settings.snap_faces, &local, x, z, yaw, scale, &others, reach)
+    let geom = model_snap_geom(&app.pick_meshes, id, &info);
+    if geom.vertices.is_empty() {
+        return Snapped { at: [x, base_y, z], yaw, surface_y, hit: None };
+    }
+    let y = match surface_y {
+        Some(sy) => sy - info.bottom() * scale,
+        None => world.height.sample(x, z),
+    };
+    let reach = snap_reach(v, [x, y, z], app.settings.snap.reach_px);
+    let moving = [dz_core::snap::PlacedSnapObj {
+        id: u32::MAX, pos: [x, y, z], yaw, pitch: 0.0, roll: 0.0, scale, geom: &geom,
+    }];
+    let (a, b) = moving[0].world_bounds();
+    let owned_others = collect_neighbours(world, &app.db, &app.pick_meshes, &app.hidden_objects, [a[0], a[2], b[0], b[2]], reach * 1.5 + 35.0, &|_| false);
+    let others: Vec<dz_core::snap::PlacedSnapObj<'_>> = owned_others.iter().map(|o| dz_core::snap::PlacedSnapObj {
+        id: o.id, pos: o.pos, yaw: o.yaw, pitch: o.pitch, roll: o.roll, scale: o.scale, geom: &o.geom,
+    }).collect();
+    let constraint = if surface_y.is_some() { dz_core::snap::MoveConstraint::Free3D } else { dz_core::snap::MoveConstraint::PlaneXZ };
+    let cands = dz_core::snap::solve_snap(&moving, &others, constraint, &app.settings.snap, reach);
+    match app.snap_session.resolve(&cands, reach) {
+        Some(c) => Snapped {
+            at: [x + c.shift[0], y + c.shift[1], z + c.shift[2]],
+            yaw: (yaw + c.turn_yaw).rem_euclid(360.0),
+            surface_y: surface_y.map(|sy| sy + c.shift[1]),
+            hit: Some(c),
+        },
+        None => Snapped { at: [x, y, z], yaw, surface_y, hit: None },
+    }
+}
+
+/// Computes the snapped `(x, z)` placement shift for a prefab placed at `target`.
+fn snap_prefab_items(
+    app: &mut App,
+    v: &View,
+    items: &[(String, f32, f32, f32, f32, f32, f32, Option<f32>)],
+    target: V3,
+) -> ([f32; 3], Option<dz_core::snap::SnapCandidate>) {
+    let snap_on = effective_object_snap(app);
+    let Some(doc) = app.doc.as_ref().filter(|_| snap_on && !items.is_empty() && items.len() <= 200) else {
+        return ([0.0; 3], None);
+    };
+    let world = &doc.world;
+    let reach = snap_reach(v, target, app.settings.snap.reach_px);
+    let owned_moving: Vec<NeighbourSnap<'_>> = items.iter().enumerate().filter_map(|(idx, (m, x, z, yaw, pitch, roll, scale, sy))| {
+        let info = app.db.get(m);
+        let id = world.objects.models.iter().position(|p| p.path.eq_ignore_ascii_case(m)).map(|i| i as u32);
+        let geom = model_snap_geom(&app.pick_meshes, id, &info);
+        (!geom.vertices.is_empty()).then(|| {
+            let y = match sy {
+                Some(h) => h - info.bottom() * *scale,
+                None => world.height.sample(*x, *z),
+            };
+            NeighbourSnap { id: u32::MAX - idx as u32, pos: [*x, y, *z], yaw: *yaw, pitch: *pitch, roll: *roll, scale: *scale, geom }
+        })
+    }).collect();
+    if owned_moving.is_empty() {
+        return ([0.0; 3], None);
+    }
+    let moving: Vec<dz_core::snap::PlacedSnapObj<'_>> = owned_moving.iter().map(|m| dz_core::snap::PlacedSnapObj {
+        id: m.id, pos: m.pos, yaw: m.yaw, pitch: m.pitch, roll: m.roll, scale: m.scale, geom: &m.geom,
+    }).collect();
+    let (mut ax0, mut az0, mut ax1, mut az1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for m in &moving {
+        let (a, b) = m.world_bounds();
+        ax0 = ax0.min(a[0]);
+        az0 = az0.min(a[2]);
+        ax1 = ax1.max(b[0]);
+        az1 = az1.max(b[2]);
+    }
+    let owned_others = collect_neighbours(world, &app.db, &app.pick_meshes, &app.hidden_objects, [ax0, az0, ax1, az1], reach * 1.5 + 35.0, &|_| false);
+    let others: Vec<dz_core::snap::PlacedSnapObj<'_>> = owned_others.iter().map(|o| dz_core::snap::PlacedSnapObj {
+        id: o.id, pos: o.pos, yaw: o.yaw, pitch: o.pitch, roll: o.roll, scale: o.scale, geom: &o.geom,
+    }).collect();
+    let mut cfg = app.settings.snap;
+    cfg.align_rotation = false; // Whole prefabs translate cleanly without per-item rotation skew.
+    let cands = dz_core::snap::solve_snap(&moving, &others, dz_core::snap::MoveConstraint::PlaneXZ, &cfg, reach);
+    match app.snap_session.resolve(&cands, reach) {
+        Some(c) => (c.shift, Some(c)),
+        None => ([0.0; 3], None),
+    }
+}
+
+/// Snapped `(x, z)` for placing prefab `id` at `target`.
+fn snap_prefab_pos(app: &mut App, v: &View, id: u64, target: V3, surface_y: Option<f32>, yaw: f32) -> (f32, f32) {
+    let Some(pf) = app.prefab(id).cloned() else { return (target[0], target[2]) };
+    let items = prefab_ghost(&pf, target, surface_y, yaw);
+    let (shift, _) = snap_prefab_items(app, v, &items, target);
+    (target[0] + shift[0], target[2] + shift[2])
+}
+
+/// Draws 3D visual feedback for the active snap candidate: target face quad + normal, highlighted
+/// 3D edge, shape-coded marker (diamond = vertex, triangle = midpoint, circle = edge, cross = face),
+/// source-to-target connection line, and a compact HUD badge.
+fn draw_snap_overlay(painter: &egui::Painter, v: &View, cand: &dz_core::snap::SnapCandidate, active_idx: usize, cand_count: usize) {
+    use dz_core::snap::SnapKind;
+    let dark_outline = Color32::from_rgba_unmultiplied(15, 18, 24, 220);
+
+    // 1. Target 3D face quad + outward normal arrow.
+    if let Some(quad) = cand.face_quad {
+        let pts: Vec<Pos2> = quad.iter().filter_map(|p| v.project(*p)).collect();
+        if pts.len() == 4 {
+            let fill = Color32::from_rgba_unmultiplied(245, 95, 55, 42);
+            let edge_col = Color32::from_rgb(245, 95, 55);
+            painter.add(egui::Shape::convex_polygon(pts.clone(), fill, Stroke::new(2.0_f32, edge_col)));
+            if let Some(n) = cand.face_normal {
+                let c3 = [
+                    (quad[0][0] + quad[1][0] + quad[2][0] + quad[3][0]) * 0.25,
+                    (quad[0][1] + quad[1][1] + quad[2][1] + quad[3][1]) * 0.25,
+                    (quad[0][2] + quad[1][2] + quad[2][2] + quad[3][2]) * 0.25,
+                ];
+                let arrow_len = (gizmo_size(v, c3) * 0.35).clamp(0.15, 2.5);
+                let tip3 = add(c3, mul(n, arrow_len));
+                if let (Some(a), Some(b)) = (v.project(c3), v.project(tip3)) {
+                    painter.line_segment([a, b], Stroke::new(2.2_f32, edge_col));
+                    painter.circle_filled(b, 3.0, edge_col);
+                }
+            }
+        }
+    }
+
+    // 2. Highlighted 3D edge for Edge / Midpoint snaps, or dashed Smart Guide line.
+    if let Some([ea, eb]) = cand.edge {
+        if let (Some(a), Some(b)) = (v.project(ea), v.project(eb)) {
+            if cand.kind == SnapKind::Guide {
+                let dir = b - a;
+                let px_len = dir.length();
+                if px_len > 4.0 {
+                    let u = dir / px_len;
+                    let mut d = 0.0;
+                    let col = Color32::from_rgb(195, 135, 255);
+                    while d < px_len {
+                        let e = (d + 7.0).min(px_len);
+                        painter.line_segment([a + u * d, a + u * e], Stroke::new(1.8_f32, col));
+                        d += 12.0;
+                    }
+                }
+            } else {
+                painter.line_segment([a, b], Stroke::new(4.0_f32, dark_outline));
+                painter.line_segment([a, b], Stroke::new(2.2_f32, Color32::from_rgb(65, 215, 245)));
+            }
+        }
+    }
+
+    // 3. Connection line between source and target when they are separated (e.g. axis snap).
+    let sep = sub(cand.target_pt, cand.source_pt);
+    let sep_len = (sep[0] * sep[0] + sep[1] * sep[1] + sep[2] * sep[2]).sqrt();
+    if sep_len > 0.08 {
+        if let (Some(sa), Some(tb)) = (v.project(cand.source_pt), v.project(cand.target_pt)) {
+            let dir = tb - sa;
+            let px_len = dir.length();
+            if px_len > 6.0 {
+                let u = dir / px_len;
+                let mut d = 0.0;
+                let dash = 6.0;
+                let gap = 4.0;
+                let line_col = Color32::from_rgba_unmultiplied(120, 200, 255, 210);
+                while d < px_len {
+                    let e = (d + dash).min(px_len);
+                    painter.line_segment([sa + u * d, sa + u * e], Stroke::new(1.5_f32, line_col));
+                    d += dash + gap;
+                }
+                painter.circle_filled(sa, 3.5, Color32::from_rgb(90, 170, 255));
+                painter.circle_stroke(sa, 4.0, Stroke::new(1.2_f32, dark_outline));
+            }
+        }
+    }
+
+    // 4. Shape-coded marker at target_pt + compact HUD badge.
+    let Some(tp) = v.project(cand.target_pt) else { return };
+    let (accent, label) = match cand.kind {
+        SnapKind::Vertex => (Color32::from_rgb(255, 175, 45), t("Vertex")),
+        SnapKind::Midpoint => (Color32::from_rgb(65, 225, 245), t("Midpoint")),
+        SnapKind::Edge => (Color32::from_rgb(80, 210, 240), t("Edge")),
+        SnapKind::Face => (Color32::from_rgb(245, 95, 55), t("Face")),
+        SnapKind::Grid => (Color32::from_rgb(180, 210, 255), t("Grid")),
+        SnapKind::Guide => (Color32::from_rgb(190, 130, 255), t("Guide")),
+    };
+    match cand.kind {
+        SnapKind::Vertex => {
+            let r = 6.5;
+            let pts = vec![tp + vec2(0.0, -r), tp + vec2(r, 0.0), tp + vec2(0.0, r), tp + vec2(-r, 0.0)];
+            painter.add(egui::Shape::convex_polygon(pts.clone(), Color32::from_rgba_unmultiplied(255, 175, 45, 70), Stroke::new(3.5_f32, dark_outline)));
+            painter.add(egui::Shape::convex_polygon(pts, Color32::TRANSPARENT, Stroke::new(2.0_f32, accent)));
+        }
+        SnapKind::Midpoint => {
+            let r = 7.0;
+            let pts = vec![tp + vec2(0.0, -r), tp + vec2(r * 0.88, r * 0.65), tp + vec2(-r * 0.88, r * 0.65)];
+            painter.add(egui::Shape::convex_polygon(pts.clone(), Color32::from_rgba_unmultiplied(65, 225, 245, 70), Stroke::new(3.5_f32, dark_outline)));
+            painter.add(egui::Shape::convex_polygon(pts, Color32::TRANSPARENT, Stroke::new(2.0_f32, accent)));
+        }
+        SnapKind::Edge | SnapKind::Grid | SnapKind::Guide => {
+            painter.circle_stroke(tp, 6.0, Stroke::new(3.5_f32, dark_outline));
+            painter.circle_stroke(tp, 6.0, Stroke::new(2.0_f32, accent));
+            painter.circle_filled(tp, 2.2, accent);
+        }
+        SnapKind::Face => {
+            let r = 5.5;
+            painter.circle_stroke(tp, r, Stroke::new(3.2_f32, dark_outline));
+            painter.circle_stroke(tp, r, Stroke::new(1.8_f32, accent));
+            painter.line_segment([tp + vec2(-r, 0.0), tp + vec2(r, 0.0)], Stroke::new(1.5_f32, accent));
+            painter.line_segment([tp + vec2(0.0, -r), tp + vec2(0.0, r)], Stroke::new(1.5_f32, accent));
+        }
+    }
+
+    // Compact badge slightly offset from the marker.
+    let mut badge = if cand.kind == SnapKind::Guide {
+        let d = sub(cand.target_pt, cand.source_pt);
+        let dist = (d[0] * d[0] + d[2] * d[2]).sqrt();
+        format!("{label} · {dist:.1} m")
+    } else if cand.turn_yaw.abs() >= 0.1 {
+        format!("{label} · {:+.1}°", cand.turn_yaw)
+    } else {
+        label
+    };
+    if cand_count > 1 {
+        badge.push_str(&format!(" · Tab {}/{}", active_idx + 1, cand_count));
+    }
+    let font = egui::FontId::proportional(11.5);
+    let galley = painter.layout_no_wrap(badge, font, Color32::WHITE);
+    let pos = tp + vec2(12.0, -galley.size().y - 8.0);
+    let bg = egui::Rect::from_min_size(pos - vec2(5.0, 2.0), galley.size() + vec2(10.0, 4.0));
+    painter.rect_filled(bg, 4.0, Color32::from_rgba_unmultiplied(18, 22, 30, 210));
+    painter.rect_stroke(bg, 4.0, Stroke::new(1.0_f32, accent.gamma_multiply(0.85)), egui::StrokeKind::Outside);
+    painter.galley(pos, galley, Color32::WHITE);
 }
 
 /// Held over the view, the key for precise work (Alt) makes the object about to be placed
@@ -6046,21 +6448,261 @@ fn place_turn_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v
     true
 }
 
+/// Handles input for Interactive Base Point snapping (`Shift+B`).
+fn snap_base_pick_input(app: &mut App, ctx: &egui::Context, resp: &egui::Response, v: &View, hover: Option<V3>) {
+    use crate::app::SnapBasePick;
+    let esc = ctx.input(|i| i.key_pressed(Key::Escape));
+    let cancel = esc || resp.secondary_clicked();
+    let Some(mut state) = app.snap_base_pick.take() else { return };
+    if cancel {
+        // Restore original transforms if we already moved the selection in Step 2.
+        if let SnapBasePick::Moving { before, .. } = state {
+            if let Some(doc) = &mut app.doc {
+                let mut area: Option<dz_core::terrain::Rect> = None;
+                for (id, o) in before {
+                    doc.world.objects.update(id, o);
+                    if let Some(r) = doc.world.sync_attached(id) {
+                        area = Some(area.map_or(r, |a| a.union(r)));
+                    }
+                }
+                doc.dirty.objects = true;
+                if let Some(r) = area { app.height_changed(r); }
+            }
+        }
+        app.snap_session.reset();
+        app.snap_hit = None;
+        return;
+    }
+
+    let mouse = resp.hover_pos().or_else(|| ctx.pointer_latest_pos());
+    match &mut state {
+        SnapBasePick::Picking { before, hover: hovered_pt } => {
+            *hovered_pt = None;
+            if let (Some(m), Some(doc)) = (mouse, app.doc.as_ref()) {
+                let mut best: Option<(f32, [f32; 3])> = None;
+                for (_, o) in before.iter() {
+                    let info = app.db.get(doc.world.objects.model_path(o));
+                    let geom = model_snap_geom(&app.pick_meshes, Some(o.model), &info);
+                    let y = ObjectStore::origin_y(o, &doc.world.height);
+                    let placed = dz_core::snap::PlacedSnapObj {
+                        id: 0, pos: [o.x, y, o.z], yaw: o.yaw, pitch: o.pitch, roll: o.roll, scale: o.scale, geom: &geom,
+                    };
+                    for &lv in &geom.vertices {
+                        let wp = placed.to_world(lv);
+                        if let Some(sp) = v.project(wp) {
+                            let d = (sp - m).length();
+                            if d < 28.0 && best.is_none_or(|b| d < b.0) {
+                                best = Some((d, wp));
+                            }
+                        }
+                    }
+                    for le in &geom.edges {
+                        let wp = placed.to_world(le.mid());
+                        if let Some(sp) = v.project(wp) {
+                            let d = (sp - m).length();
+                            if d < 28.0 && best.is_none_or(|b| d < b.0) {
+                                best = Some((d, wp));
+                            }
+                        }
+                    }
+                }
+                *hovered_pt = best.map(|b| b.1);
+            }
+            if resp.clicked() {
+                if let Some(base_pt) = *hovered_pt {
+                    let before = std::mem::take(before);
+                    app.snap_session.reset();
+                    app.snap_base_pick = Some(SnapBasePick::Moving { before, base_pt });
+                    ctx.request_repaint();
+                    return;
+                }
+            }
+            app.snap_base_pick = Some(state);
+            ctx.request_repaint();
+        }
+        SnapBasePick::Moving { before, base_pt } => {
+            if let Some(m) = mouse {
+                let (o, d) = v.ray(m);
+                let skip: std::collections::BTreeSet<u32> = before.iter().map(|(id, _)| *id).collect();
+                let target_3d = if !v.ortho && app.place.snap_surface {
+                    raycast_objects(app, o, d, 2000.0, &skip).map(|(_, p)| p)
+                } else {
+                    None
+                }.or_else(|| {
+                    let on_level = (d[1].abs() > 1e-4).then(|| (base_pt[1] - o[1]) / d[1]).filter(|t| *t > 0.0).map(|t| add(o, mul(d, t)));
+                    on_level.or(hover)
+                });
+                if let Some(tgt) = target_3d {
+                    let mut shift = [tgt[0] - base_pt[0], tgt[1] - base_pt[1], tgt[2] - base_pt[2]];
+                    if !app.place.snap_surface {
+                        shift[1] = 0.0;
+                    }
+                    let pass = v_pass(app);
+                    let mut hit: Option<dz_core::snap::SnapCandidate> = None;
+                    if let Some(doc) = &mut app.doc {
+                        let world = &mut doc.world;
+                        let ids: std::collections::HashSet<u32> = before.iter().map(|(id, _)| *id).collect();
+                        let moved_base = [base_pt[0] + shift[0], base_pt[1] + shift[1], base_pt[2] + shift[2]];
+                        let reach = snap_reach(v, moved_base, app.settings.snap.reach_px);
+                        let moving_objs: Vec<(u32, Obj)> = before.iter().map(|(id, b)| {
+                            let mut obj = *b;
+                            obj.x += shift[0];
+                            obj.elevation += shift[1];
+                            obj.z += shift[2];
+                            (*id, obj)
+                        }).collect();
+                        let owned_moving: Vec<NeighbourSnap<'_>> = moving_objs.iter().filter_map(|(id, obj)| {
+                            let info = app.db.get(world.objects.model_path(obj));
+                            let geom = model_snap_geom(&app.pick_meshes, Some(obj.model), &info);
+                            (!geom.vertices.is_empty()).then(|| {
+                                let y = ObjectStore::origin_y(obj, &world.height);
+                                NeighbourSnap { id: *id, pos: [obj.x, y, obj.z], yaw: obj.yaw, pitch: obj.pitch, roll: obj.roll, scale: obj.scale, geom }
+                            })
+                        }).collect();
+                        let moving: Vec<dz_core::snap::PlacedSnapObj<'_>> = owned_moving.iter().map(|x| dz_core::snap::PlacedSnapObj {
+                            id: x.id, pos: x.pos, yaw: x.yaw, pitch: x.pitch, roll: x.roll, scale: x.scale, geom: &x.geom,
+                        }).collect();
+                        let owned_others = collect_neighbours(
+                            world, &app.db, &app.pick_meshes, &app.hidden_objects,
+                            [moved_base[0] - reach, moved_base[2] - reach, moved_base[0] + reach, moved_base[2] + reach],
+                            reach * 1.5 + 35.0,
+                            &|id| ids.contains(&id),
+                        );
+                        let others: Vec<dz_core::snap::PlacedSnapObj<'_>> = owned_others.iter().map(|x| dz_core::snap::PlacedSnapObj {
+                            id: x.id, pos: x.pos, yaw: x.yaw, pitch: x.pitch, roll: x.roll, scale: x.scale, geom: &x.geom,
+                        }).collect();
+                        let constraint = if app.place.snap_surface { dz_core::snap::MoveConstraint::Free3D } else { dz_core::snap::MoveConstraint::PlaneXZ };
+                        let cands = dz_core::snap::solve_snap_with_base(&moving, &others, constraint, &app.settings.snap, reach, Some(moved_base));
+                        if let Some(c) = app.snap_session.resolve(&cands, reach) {
+                            shift[0] += c.shift[0];
+                            shift[1] += c.shift[1];
+                            shift[2] += c.shift[2];
+                            hit = Some(c);
+                        }
+                        let mut area: Option<dz_core::terrain::Rect> = None;
+                        for (id, b) in before.iter() {
+                            let mut obj = *b;
+                            obj.x += shift[0];
+                            obj.elevation += shift[1];
+                            obj.z += shift[2];
+                            world.objects.update(*id, obj);
+                            if let Some(r) = world.sync_attached(*id) {
+                                area = Some(area.map_or(r, |a| a.union(r)));
+                            }
+                        }
+                        doc.dirty.objects = true;
+                        if let Some(r) = area { app.height_changed(r); }
+                    }
+                    if let Some(h) = hit {
+                        app.snap_hit = Some((h, pass));
+                    }
+                }
+            }
+            if resp.clicked() {
+                if let Some(doc) = &mut app.doc {
+                    let change: Vec<_> = before.iter().filter_map(|(id, b)| {
+                        let now = doc.world.objects.get(*id).copied()?;
+                        (now != *b).then_some((*id, Some(*b), Some(now)))
+                    }).collect();
+                    if !change.is_empty() {
+                        doc.history.push(t("Move objects"), Change::Objects(change));
+                        doc.dirty.objects = true;
+                    }
+                }
+                app.snap_session.reset();
+                app.snap_hit = None;
+                return;
+            }
+            app.snap_base_pick = Some(state);
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// Draws visual markers for Interactive Base Point snapping (`Shift+B`).
+fn draw_snap_base_pick_overlay(app: &App, painter: &egui::Painter, v: &View) {
+    use crate::app::SnapBasePick;
+    let Some(state) = app.snap_base_pick.as_ref() else { return };
+    let Some(doc) = app.doc.as_ref() else { return };
+    let dark = Color32::from_rgba_unmultiplied(15, 18, 24, 220);
+    let blue = Color32::from_rgb(80, 175, 255);
+    match state {
+        SnapBasePick::Picking { before, hover } => {
+            for (_, o) in before {
+                let info = app.db.get(doc.world.objects.model_path(o));
+                let geom = model_snap_geom(&app.pick_meshes, Some(o.model), &info);
+                let y = ObjectStore::origin_y(o, &doc.world.height);
+                let placed = dz_core::snap::PlacedSnapObj {
+                    id: 0, pos: [o.x, y, o.z], yaw: o.yaw, pitch: o.pitch, roll: o.roll, scale: o.scale, geom: &geom,
+                };
+                for &lv in &geom.vertices {
+                    if let Some(sp) = v.project(placed.to_world(lv)) {
+                        painter.circle_filled(sp, 3.0, Color32::from_rgba_unmultiplied(80, 175, 255, 160));
+                    }
+                }
+            }
+            if let Some(hp) = hover {
+                if let Some(sp) = v.project(*hp) {
+                    painter.circle_stroke(sp, 7.5, Stroke::new(3.5_f32, dark));
+                    painter.circle_stroke(sp, 7.5, Stroke::new(2.2_f32, blue));
+                    painter.circle_filled(sp, 2.8, Color32::WHITE);
+                    let text = t("Click base point · Esc / Right-click: cancel");
+                    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.0), Color32::WHITE);
+                    let pos = sp + vec2(12.0, -galley.size().y - 8.0);
+                    let bg = egui::Rect::from_min_size(pos - vec2(5.0, 2.0), galley.size() + vec2(10.0, 4.0));
+                    painter.rect_filled(bg, 4.0, Color32::from_rgba_unmultiplied(18, 22, 30, 215));
+                    painter.rect_stroke(bg, 4.0, Stroke::new(1.0_f32, blue), egui::StrokeKind::Outside);
+                    painter.galley(pos, galley, Color32::WHITE);
+                }
+            }
+        }
+        SnapBasePick::Moving { .. } => {
+            if let Some(m) = painter.ctx().pointer_latest_pos() {
+                let text = t("Click target · Tab: next · Esc / Right-click: cancel");
+                let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.0), Color32::WHITE);
+                let pos = m + vec2(14.0, 14.0);
+                let bg = egui::Rect::from_min_size(pos - vec2(5.0, 2.0), galley.size() + vec2(10.0, 4.0));
+                painter.rect_filled(bg, 4.0, Color32::from_rgba_unmultiplied(18, 22, 30, 210));
+                painter.galley(pos, galley, Color32::WHITE);
+            }
+        }
+    }
+}
+
 /// A click of the Place tool (not the brush) at `mouse`.
 fn place_click(app: &mut App, v: &View, mouse: Pos2, hit: Option<V3>) {
-    let (target, surface_y) = place_target(app, v, mouse, hit);
+    let (target, surface_y, surface_normal) = place_target_normal(app, v, mouse, hit);
     let Some(h) = target else { return };
     if let Some(id) = app.place.prefab {
-        app.place_prefab(id, h[0], h[2]);
+        let yaw = if app.place.turned { app.place.yaw } else { 0.0 };
+        let (sx, sz) = snap_prefab_pos(app, v, id, h, surface_y, yaw);
+        app.place_prefab(id, sx, sz);
         return;
     }
     app.place_counter = app.place_counter.wrapping_add(1);
     let seed = app.place_counter.wrapping_mul(2654435761);
     match next_place(app, seed) {
         Some(mut n) => {
-            let snapped = snap_new(app, v, &n.model, h[0], h[2], n.yaw, n.scale);
+            let snapped = snap_new(app, v, &n.model, h[0], h[2], surface_y, n.yaw, n.scale);
             n.yaw = snapped.yaw;
-            place_next(app, &n, snapped.at[0], snapped.at[1], surface_y);
+            let sy = snapped.surface_y.or(surface_y);
+            let (auto_pad, falloff) = (app.place.auto_pad, app.place.pad_falloff);
+            let Some((id, mut o)) = insert_posed(app, &n.model, snapped.at[0], snapped.at[2], sy, n.yaw, n.scale, n.align) else { return };
+            // 3D Surface Normal Align: tilt the placed object onto vertical walls or sloped roofs.
+            if let Some(sn) = surface_normal.filter(|_| app.settings.snap.align_rotation && sy.is_some()) {
+                let (pitch, roll) = dz_core::snap::angles_from_surface_normal(sn, o.yaw);
+                o.pitch = pitch;
+                o.roll = roll;
+                if let Some(doc) = &mut app.doc {
+                    doc.world.objects.update(id, o);
+                }
+            }
+            let Some(doc) = &mut app.doc else { return };
+            doc.history.push(t("Place object"), Change::Objects(vec![(id, None, Some(o))]));
+            doc.dirty.objects = true;
+            if auto_pad && sy.is_none() {
+                app.add_pads(&[id], falloff);
+            }
         }
         None => {
             let why = nothing_to_place(app);
@@ -6101,7 +6743,7 @@ fn append_place_preview(app: &mut App, ctx: &egui::Context, v: &View, resp: &egu
     } else {
         hover
     };
-    let (target, surface_y) = place_target(app, v, mouse, terrain_hit);
+    let (target, surface_y, surface_normal) = place_target_normal(app, v, mouse, terrain_hit);
     let Some(target) = target else { return };
 
     // Collect (model_path, world_x, world_z, yaw, pitch, roll, scale, surface_y) items to ghost.
@@ -6161,12 +6803,23 @@ fn append_place_preview(app: &mut App, ctx: &egui::Context, v: &View, resp: &egu
     if items.is_empty() {
         return;
     }
-    // A single object is pulled against its neighbours as the click will pull it.
+    // Single object or prefab is pulled against its neighbours in 3D as the click/drop will pull it.
     if let ([item], false) = (items.as_mut_slice(), from_prefab) {
-        let snapped = snap_new(app, v, &item.0, item.1, item.2, item.3, item.6);
-        ([item.1, item.2], item.3) = (snapped.at, snapped.yaw);
-        if let Some(face) = snapped.face {
-            app.snap_face = Some((face, ctx.cumulative_pass_nr()));
+        let snapped = snap_new(app, v, &item.0, item.1, item.2, item.7, item.3, item.6);
+        (item.1, item.2, item.3, item.7) = (snapped.at[0], snapped.at[2], snapped.yaw, snapped.surface_y);
+        if let Some(hit) = snapped.hit {
+            app.snap_hit = Some((hit, ctx.cumulative_pass_nr()));
+        }
+    } else if from_prefab {
+        let (shift, hit) = snap_prefab_items(app, v, &items, target);
+        if shift[0] != 0.0 || shift[2] != 0.0 {
+            for item in &mut items {
+                item.1 += shift[0];
+                item.2 += shift[2];
+            }
+        }
+        if let Some(hit) = hit {
+            app.snap_hit = Some((hit, ctx.cumulative_pass_nr()));
         }
     }
 
@@ -6182,6 +6835,8 @@ fn append_place_preview(app: &mut App, ctx: &egui::Context, v: &View, resp: &egu
         let mut o = posed_object(&world.height, &info, x, z, sy, yaw, scale, align && !from_prefab);
         if from_prefab {
             (o.pitch, o.roll) = (pitch, roll);
+        } else if let Some(sn) = surface_normal.filter(|_| app.settings.snap.align_rotation && sy.is_some()) {
+            (o.pitch, o.roll) = dz_core::snap::angles_from_surface_normal(sn, o.yaw);
         }
         let y = ObjectStore::origin_y(&o, &world.height);
         let (placed_m, placed_y) = placed_matrix(&o, &info, &world.height, y);
@@ -6383,17 +7038,21 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
             ui.painter_at(rect).text(m + vec2(16.0, -16.0), egui::Align2::LEFT_BOTTOM, text, egui::FontId::proportional(13.0), Color32::WHITE);
         }
     }
-    // The side an object snapped by faces lies against, in red, while it holds.
-    if let Some((face, pass)) = app.snap_face {
+    // Interactive Base Point markers (`Shift+B`).
+    draw_snap_base_pick_overlay(app, &ui.painter_at(rect), &v);
+    // Tab cycles through competing snap candidates while dragging, placing, or base-point moving.
+    if !typing && (app.drag.is_some() || app.mode == Mode::Place || app.snap_base_pick.is_some()) && app.snap_session.candidate_count() > 1 {
+        if ctx.input(|i| i.key_pressed(Key::Tab)) {
+            app.snap_session.cycle_next();
+            ctx.request_repaint();
+        }
+    }
+    // 3D snap markers, face highlight, connection line and HUD badge while a snap holds.
+    if let Some((cand, pass)) = app.snap_hit {
         if pass + 1 >= ctx.cumulative_pass_nr() {
-            if let Some(d) = app.doc.as_ref() {
-                let at = |p: [f32; 2]| v.project([p[0], d.world.height.sample(p[0], p[1]) + 0.3, p[1]]);
-                if let (Some(a), Some(b)) = (at(face[0]), at(face[1])) {
-                    ui.painter_at(rect).line_segment([a, b], Stroke::new(3.0_f32, Color32::from_rgb(230, 40, 40)));
-                }
-            }
+            draw_snap_overlay(&ui.painter_at(rect), &v, &cand, app.snap_session.active_index(), app.snap_session.candidate_count());
         } else {
-            app.snap_face = None;
+            app.snap_hit = None;
         }
     }
     // The turn of the object about to be placed, while Shift and a drag turn it.
@@ -6773,6 +7432,7 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     if k(Action::TogglePlaceOnSurface) { app.place.snap_surface = !app.place.snap_surface; }
     if k(Action::ToggleSnapFaces) {
         app.settings.snap_faces = !app.settings.snap_faces;
+        app.settings.snap.align_rotation = app.settings.snap_faces;
         app.settings.save();
         app.info(if app.settings.snap_faces { t("Snap by faces") } else { t("Snap by corners") });
     }
@@ -6780,6 +7440,9 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
         app.settings.object_snap = !app.settings.object_snap;
         app.settings.save();
         app.info(if app.settings.object_snap { t("Snap to objects on") } else { t("Snap to objects off") });
+    }
+    if k(Action::SnapBasePoint) {
+        app.start_snap_base_pick();
     }
     for (a, v) in [(Action::View3d, ViewMode::Perspective), (Action::View2d, ViewMode::Top), (Action::ViewSplit, ViewMode::Split)] {
         if k(a) { app.view_mode = v; }
@@ -7850,7 +8513,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         // `forest <preset>`: the Place brush plants that forest; `forest` alone stops it.
         "forest" => if arg.is_empty() { app.forest_tool.gen.preset.clear() } else { crate::library_ui::use_forest(app, &arg) },
         "objsnap" => app.settings.object_snap = arg != "0",
-        "snapfaces" => app.settings.snap_faces = arg != "0",
+        "snapfaces" => { app.settings.snap_faces = arg != "0"; app.settings.snap.align_rotation = app.settings.snap_faces; },
         // `placeyaw 30`: objects are placed turned 30 degrees, as after a turn by hand.
         "placeyaw" if !nums.is_empty() => (app.place.turned, app.place.yaw) = (true, nums[0]),
         "bodydrag" => app.settings.drag_by_body = arg != "0",
