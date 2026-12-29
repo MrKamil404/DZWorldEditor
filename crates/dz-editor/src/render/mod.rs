@@ -26,7 +26,8 @@ use types::{
 
 pub use types::{
     BrushView, Frame, IMPOSTOR_LAYERS, IMPOSTOR_SIZE, LightGpu, MapConfigGpu, MeshData,
-    ModelMap, ModelPreviewFrame, ObjectDraw, PATCH, RenderSnapshot, Shading, SkyFrame, SkyPicture, Stats, TerrainLod,
+    ModelMap, ModelPreviewFrame, ObjectDraw, PATCH, PreviewCylinder, RenderSnapshot, Shading,
+    SkyFrame, SkyPicture, Stats, TerrainLod,
 };
 
 /// Render target format stored in `egui_wgpu::CallbackResources` by `main.rs`.
@@ -476,6 +477,10 @@ struct GpuState {
     outside_index_count: u32,
     box_vbo: wgpu::Buffer,
     box_ebo: wgpu::Buffer,
+    cyl_vbo: wgpu::Buffer,
+    cyl_ebo: wgpu::Buffer,
+    cyl_side_index_count: u32,
+    cyl_index_count: u32,
     quad_vbo: wgpu::Buffer,
 
     // Fallbacks & shared terrain/atmosphere textures.
@@ -2660,10 +2665,11 @@ impl Renderer {
         };
         queue.write_buffer(&view_gpu.mesh_frame_u, 0, bytemuck::bytes_of(&mesh_frame_u));
 
-        // Pack ground slab at instance 0, then building instances from index 1.
+        // Pack ground slab at instance 0, building instances at 1..=len, then preview cylinders.
         let [fx, fy, fz, half] = f.floor;
         let sx = (half * 2.5).max(8.0);
-        let mut flat: Vec<f32> = Vec::with_capacity((1 + f.instances.len()) * 16);
+        let cyl_base = 1 + f.instances.len();
+        let mut flat: Vec<f32> = Vec::with_capacity((cyl_base + f.cylinders.len()) * 16);
         flat.extend_from_slice(&[
             sx, 0.0, 0.0, fx,
             0.0, 0.04, 0.0, fy - 0.025,
@@ -2672,6 +2678,14 @@ impl Renderer {
         ]);
         for (_, mat) in &f.instances {
             flat.extend_from_slice(mat);
+        }
+        for cyl in &f.cylinders {
+            flat.extend_from_slice(&[
+                cyl.radius, 0.0, 0.0, cyl.pos[0],
+                0.0, cyl.height, 0.0, cyl.pos[1],
+                0.0, 0.0, cyl.radius, cyl.pos[2],
+                cyl.color[0], cyl.color[1], cyl.color[2], 0.95,
+            ]);
         }
         grow_buffer(
             device,
@@ -2720,6 +2734,33 @@ impl Renderer {
                     water_slot.push((idx, slot));
                 }
             }
+        }
+        // Uniform slots for preview cylinders grouped by quantized alpha so consecutive batches draw instanced.
+        let mut cyl_alpha_slots: Vec<(u8, u32)> = Vec::new();
+        let mut cyl_batches: Vec<(u32, u32, bool, u32)> = Vec::new(); // (start_inst, end_inst, hollow, u_slot)
+        for (idx, cyl) in f.cylinders.iter().enumerate() {
+            let a_u8 = (cyl.color[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+            let u_slot = if let Some(&(_, slot)) = cyl_alpha_slots.iter().find(|&&(k, _)| k == a_u8) {
+                slot
+            } else {
+                let slot = draw_uniforms.len() as u32;
+                draw_uniforms.push(MeshDrawUniforms {
+                    pond_body: [0.0; 4],
+                    pond_fx_alpha_clip: [0.0, 0.0, a_u8 as f32 / 255.0, clip_y],
+                    flags: [0.0, 0.0, 0.0, 0.0],
+                    _pad: [0.0; 52],
+                });
+                cyl_alpha_slots.push((a_u8, slot));
+                slot
+            };
+            let inst_i = (cyl_base + idx) as u32;
+            if let Some(last) = cyl_batches.last_mut() {
+                if last.1 == inst_i && last.2 == cyl.hollow && last.3 == u_slot {
+                    last.1 = inst_i + 1;
+                    continue;
+                }
+            }
+            cyl_batches.push((inst_i, inst_i + 1, cyl.hollow, u_slot));
         }
 
         if grow_buffer(
@@ -2851,6 +2892,22 @@ impl Renderer {
                             pass.draw_indexed(*start..(*start + *n), 0, inst_i..(inst_i + 1));
                         }
                     }
+                }
+            }
+
+            // Depth-tested translucent cylinders / range rings drawn over the building depth buffer.
+            if !cyl_batches.is_empty() {
+                pass.set_pipeline(&gpu.pipelines.mesh_blend_alpha);
+                pass.set_bind_group(0, mesh_frame_bg, &[]);
+                pass.set_bind_group(1, mesh_tex_bg, &[]);
+                pass.set_bind_group(3, &gpu.default_mat_bg, &[]);
+                pass.set_vertex_buffer(0, gpu.cyl_vbo.slice(..));
+                pass.set_vertex_buffer(1, inst_buf.slice(..));
+                pass.set_index_buffer(gpu.cyl_ebo.slice(..), wgpu::IndexFormat::Uint32);
+                for (start_inst, end_inst, hollow, u_slot) in cyl_batches {
+                    pass.set_bind_group(2, draw_u_bg, &[u_slot * 256]);
+                    let idx_end = if hollow { gpu.cyl_side_index_count } else { gpu.cyl_index_count };
+                    pass.draw_indexed(0..idx_end, 0, start_inst..end_inst);
                 }
             }
         }
@@ -3950,6 +4007,55 @@ impl GpuState {
         let box_vbo = make_static("box_vbo", wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&box_v));
         let box_ebo = make_static("box_ebo", wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&box_i));
 
+        // Unit cylinder (radius 1, y in 0..=1): side wall first so hollow rings draw `0..cyl_side_index_count`,
+        // followed by top and bottom caps for solid/translucent volumes (`0..cyl_index_count`).
+        const CYL_SEG: u32 = 32;
+        let mut cyl_v: Vec<f32> = Vec::new();
+        let mut cyl_i: Vec<u32> = Vec::new();
+        for k in 0..=CYL_SEG {
+            let a = k as f32 * std::f32::consts::TAU / CYL_SEG as f32;
+            let (s, c) = a.sin_cos();
+            cyl_v.extend_from_slice(&[c, 0.0, s, c, 0.0, s, 0.0, 0.0, 0.0, 0.0]);
+            cyl_v.extend_from_slice(&[c, 1.0, s, c, 0.0, s, 0.0, 0.0, 0.0, 0.0]);
+        }
+        for k in 0..CYL_SEG {
+            let b0 = k * 2;
+            let t0 = b0 + 1;
+            let b1 = b0 + 2;
+            let t1 = b0 + 3;
+            cyl_i.extend_from_slice(&[b0, t0, b1, b1, t0, t1]);
+        }
+        let cyl_side_index_count = cyl_i.len() as u32;
+        // Top cap (y = 1, normal +Y)
+        let top_center = (cyl_v.len() / 10) as u32;
+        cyl_v.extend_from_slice(&[0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        let top_ring = (cyl_v.len() / 10) as u32;
+        for k in 0..CYL_SEG {
+            let a = k as f32 * std::f32::consts::TAU / CYL_SEG as f32;
+            let (s, c) = a.sin_cos();
+            cyl_v.extend_from_slice(&[c, 1.0, s, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        }
+        for k in 0..CYL_SEG {
+            let kn = (k + 1) % CYL_SEG;
+            cyl_i.extend_from_slice(&[top_center, top_ring + k, top_ring + kn]);
+        }
+        // Bottom cap (y = 0, normal -Y)
+        let bot_center = (cyl_v.len() / 10) as u32;
+        cyl_v.extend_from_slice(&[0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        let bot_ring = (cyl_v.len() / 10) as u32;
+        for k in 0..CYL_SEG {
+            let a = k as f32 * std::f32::consts::TAU / CYL_SEG as f32;
+            let (s, c) = a.sin_cos();
+            cyl_v.extend_from_slice(&[c, 0.0, s, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        }
+        for k in 0..CYL_SEG {
+            let kn = (k + 1) % CYL_SEG;
+            cyl_i.extend_from_slice(&[bot_center, bot_ring + kn, bot_ring + k]);
+        }
+        let cyl_index_count = cyl_i.len() as u32;
+        let cyl_vbo = make_static("cyl_vbo", wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&cyl_v));
+        let cyl_ebo = make_static("cyl_ebo", wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&cyl_i));
+
         // Fallback textures.
         let fallback_white = Tex2d::from_rgba8(device, queue, &mipgen, encoder, "fb_white", 1, 1, &[255, 255, 255, 255], false);
         let ripples_tex = Tex2d::from_rgba8(device, queue, &mipgen, encoder, "ripples", 256, 256, &ripples::picture(256), true);
@@ -4127,6 +4233,10 @@ impl GpuState {
             outside_index_count,
             box_vbo,
             box_ebo,
+            cyl_vbo,
+            cyl_ebo,
+            cyl_side_index_count,
+            cyl_index_count,
             quad_vbo,
             fallback_white,
             fallback_gray,

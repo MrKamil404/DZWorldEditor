@@ -251,6 +251,73 @@ impl PickMesh {
         }
         best
     }
+
+    /// Returns true if ray `(ro, rd)` hits any triangle of this mesh closer than `max_t`,
+    /// ignoring hits above `clip_y`. Stops on the first occluding triangle.
+    pub fn raycast_any(&self, ro: [f32; 3], rd: [f32; 3], max_t: f32, clip_y: Option<f32>) -> bool {
+        self.raycast_any_transformed(ro, rd, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [0.0; 3], max_t, clip_y)
+    }
+
+    /// Returns true if ray `(ro, rd)` hits any triangle of this transformed mesh closer than `max_t`,
+    /// ignoring hits above `clip_y`. Stops on the first occluding triangle.
+    pub fn raycast_any_transformed(
+        &self,
+        ro: [f32; 3],
+        rd: [f32; 3],
+        axes: [[f32; 3]; 3],
+        at: [f32; 3],
+        max_t: f32,
+        clip_y: Option<f32>,
+    ) -> bool {
+        if max_t <= 0.01 {
+            return false;
+        }
+        let xform = |p: [f32; 3]| -> [f32; 3] {
+            [
+                axes[0][0] * p[0] + axes[1][0] * p[1] + axes[2][0] * p[2] + at[0],
+                axes[0][1] * p[0] + axes[1][1] * p[1] + axes[2][1] * p[2] + at[1],
+                axes[0][2] * p[0] + axes[1][2] * p[1] + axes[2][2] * p[2] + at[2],
+            ]
+        };
+        for tri in self.triangles.chunks_exact(3) {
+            let a = xform(self.positions[tri[0] as usize]);
+            let b = xform(self.positions[tri[1] as usize]);
+            let c = xform(self.positions[tri[2] as usize]);
+            if let Some(cy) = clip_y {
+                if a[1] > cy && b[1] > cy && c[1] > cy {
+                    continue;
+                }
+            }
+            let e1 = sub(b, a);
+            let e2 = sub(c, a);
+            let h = cross(rd, e2);
+            let det = dot(e1, h);
+            if det.abs() < 1e-7 {
+                continue;
+            }
+            let inv = 1.0 / det;
+            let s = sub(ro, a);
+            let u = inv * dot(s, h);
+            if !(0.0..=1.0).contains(&u) {
+                continue;
+            }
+            let q = cross(s, e1);
+            let v = inv * dot(rd, q);
+            if v < 0.0 || u + v > 1.0 {
+                continue;
+            }
+            let t = inv * dot(e2, q);
+            if t <= 0.01 || t >= max_t {
+                continue;
+            }
+            let hit_y = ro[1] + rd[1] * t;
+            if clip_y.is_some_and(|cy| hit_y > cy) {
+                continue;
+            }
+            return true;
+        }
+        false
+    }
 }
 
 /// What of a model is over each cell of the ground, seen from above, in the model's own
@@ -347,7 +414,7 @@ impl Footprint {
 /// Builds the CPU picking mesh, ground footprint and 2D hull for a loaded model.
 /// Runs on `ModelLoader` worker threads so the UI thread does not stall on model arrival.
 pub fn build_pick_mesh(m: &crate::render::MeshData) -> Option<std::sync::Arc<PickMesh>> {
-    if m.key.0 >= crate::road_net_ui::GEN_BASE {
+    if m.key.0 >= crate::road_net_ui::GEN_BASE && m.key.0 < crate::loot_proto_ui::PREVIEW_ID_BASE {
         return None;
     }
     let is_mission_marker = m.key.0 >= MISSION_BASE && m.key.0 < PROXY_BASE;
@@ -7298,6 +7365,7 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "shapeimport" => app.load_shape_files(vec![arg.into()]),
         "grassunder" => app.grass_under_objects = arg == "1",
         "mission" => crate::mission_ui::script(app, &arg),
+        "lootproto" => crate::loot_proto_ui::script(app, &arg),
         "layer" => {
             use crate::app::LayerAction as A;
             let mut it = arg.split_whitespace();
@@ -9239,5 +9307,31 @@ mod picking_tests {
         let remaining: Vec<u64> = app.doc.as_ref().unwrap().world.modifiers.iter().map(|m| m.id).collect();
         assert_eq!(remaining, vec![20]);
         assert!(app.selected_modifiers.is_empty());
+    }
+
+    #[test]
+    fn pick_mesh_raycast_any_respects_distance_and_clip_y() {
+        // Vertical wall quad at z = 0, x in [-2, 2], y in [0, 3].
+        let wall = PickMesh {
+            positions: vec![
+                [-2.0, 0.0, 0.0],
+                [2.0, 0.0, 0.0],
+                [2.0, 3.0, 0.0],
+                [-2.0, 3.0, 0.0],
+            ],
+            triangles: vec![0, 1, 2, 0, 2, 3],
+            footprint: Footprint { x0: -2.0, z0: 0.0, cell: 1.0, w: 1, h: 1, low: vec![0.0] },
+            outline: Vec::new(),
+        };
+        let eye = [0.0, 1.0, -5.0];
+        let dir = [0.0, 0.0, 1.0];
+        // Point behind the wall (at z = +2, dist = 7) is occluded by wall at t = 5.
+        assert!(wall.raycast_any(eye, dir, 6.9, None));
+        // Point in front of the wall (at z = -1, dist = 4) is not occluded.
+        assert!(!wall.raycast_any(eye, dir, 3.9, None));
+        // When clip_y cuts below the ray's hit height (y = 1.0 > 0.5), the wall is clipped away.
+        assert!(!wall.raycast_any(eye, dir, 6.9, Some(0.5)));
+        // When clip_y is above the hit height (y = 1.0 <= 2.0), the wall still occludes.
+        assert!(wall.raycast_any(eye, dir, 6.9, Some(2.0)));
     }
 }
