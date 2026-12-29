@@ -5323,34 +5323,59 @@ fn draw_tile_debug(app: &App, painter: &egui::Painter, v: &View, hud: Rect) {
     painter.galley(pos2(x, y), painter.layout_job(job), col);
 }
 
-/// Orthographic sun view over the area in front of the camera, snapped to shadow map texels
-/// so edges do not shimmer while moving.
+/// Orthographic sun cascade depth covering hills, tall buildings, and distant ridges.
 fn shadow_depth(range: f32) -> f32 {
-    (range * 2.0).max(600.0)
+    (range * 2.4).max(700.0)
 }
 
-/// Offset that grows with the size of a shadow map texel.
-fn shadow_bias(range: f32) -> f32 {
-    let texel = range * 2.0 / 4096.0;
-    (0.3 + texel * 2.0) / (2.0 * shadow_depth(range))
-}
+/// Builds 3 texel-snapped orthographic Cascaded Shadow Map views (`near`, `mid`, `far`).
+fn sun_cascades(v: &View, sun: V3, range: f32, tex_size: u32) -> render::ShadowCascades {
+    let range = range.max(60.0);
+    let r0 = (range * 0.14).clamp(24.0, 48.0).min(range * 0.35);
+    let r1 = (range * 0.44).clamp(r0 * 2.2, 180.0).min(range * 0.72);
+    let r2 = range.max(r1 * 1.5);
+    let radii = [r0, r1, r2];
+    let splits = [r0 * 1.35, r1 * 1.35, r2 * 1.45];
+    let side = (tex_size / 2).clamp(1024, 2048) as f32;
 
-fn sun_matrix(v: &View, sun: V3, range: f32) -> [f32; 16] {
-    let depth = shadow_depth(range);
     let l = norm(sun);
-    let r = norm(crate::camera::cross([0.0, 1.0, 0.0], l));
-    let u = crate::camera::cross(l, r);
-    // Moves in steps so the map is redrawn rarely and its edges stay still.
-    let c = add(v.eye, mul(norm([v.forward[0], 0.0, v.forward[2]]), range * 0.5));
-    let c = [(c[0] / 16.0).round() * 16.0, c[1], (c[2] / 16.0).round() * 16.0];
-    let texel = range * 2.0 / 4096.0;
-    let (rc, uc) = ((dot(r, c) / texel).round() * texel, (dot(u, c) / texel).round() * texel);
-    [
-        r[0] / range, u[0] / range, -l[0] / depth, 0.0,
-        r[1] / range, u[1] / range, -l[1] / depth, 0.0,
-        r[2] / range, u[2] / range, -l[2] / depth, 0.0,
-        -rc / range, -uc / range, dot(l, c) / depth, 1.0,
-    ]
+    let up = if l[1].abs() > 0.98 { [0.0, 0.0, 1.0] } else { [0.0, 1.0, 0.0] };
+    let r_axis = norm(crate::camera::cross(up, l));
+    let u_axis = crate::camera::cross(l, r_axis);
+    let horiz = norm([v.forward[0], 0.0, v.forward[2]]);
+
+    let mut matrices = [[0.0f32; 16]; 3];
+    let mut biases = [0.0f32; 3];
+    for i in 0..3 {
+        let r = radii[i];
+        let depth = shadow_depth(r);
+        let texel = r * 2.0 / side;
+        let snap_world = (r * 0.05).max(texel * 4.0);
+        let c = add(v.eye, mul(horiz, r * 0.55));
+        let c = [
+            (c[0] / snap_world).round() * snap_world,
+            c[1],
+            (c[2] / snap_world).round() * snap_world,
+        ];
+        let rc = (dot(r_axis, c) / texel).round() * texel;
+        let uc = (dot(u_axis, c) / texel).round() * texel;
+        matrices[i] = [
+            r_axis[0] / r, u_axis[0] / r, -l[0] / depth, 0.0,
+            r_axis[1] / r, u_axis[1] / r, -l[1] / depth, 0.0,
+            r_axis[2] / r, u_axis[2] / r, -l[2] / depth, 0.0,
+            -rc / r, -uc / r, dot(l, c) / depth, 1.0,
+        ];
+        biases[i] = (0.35 + texel * 1.8) / (2.0 * depth);
+    }
+    render::ShadowCascades { matrices, splits, biases }
+}
+
+fn frame_lighting(app: &App) -> render::LightGpu {
+    if app.settings.game_lighting {
+        app.settings.lighting.gpu_game(crate::sky::game_light(app), app.overcast)
+    } else {
+        app.settings.lighting.gpu()
+    }
 }
 
 fn brush_of(app: &App, hit: Option<V3>) -> Option<BrushView> {
@@ -5880,12 +5905,31 @@ fn lighting_menu(app: &mut App, ui: &mut egui::Ui) {
         }
 
         ui.separator();
+        save |= theme::check_row(ui, &mut app.settings.game_lighting, t("DayZ game lighting (HDR)"))
+            .on_hover_text(t("Uses DayZ's lighting table and filmic tonemapping for a match with the game."))
+            .changed();
+        if app.settings.game_lighting {
+            save |= theme::check_row(ui, &mut app.settings.auto_exposure, t("Auto exposure"))
+                .on_hover_text(t("Adapts brightness to bright sky and dark shadow areas like the game."))
+                .changed();
+        }
+        save |= theme::check_row(ui, &mut app.settings.bloom, t("Bloom"))
+            .on_hover_text(t("Adds soft HDR glow around the sun, bright sky and water highlights."))
+            .changed();
+        save |= theme::check_row(ui, &mut app.settings.godrays, t("Sun shafts"))
+            .on_hover_text(t("Draws volumetric light shafts streaming past terrain and trees when facing the sun."))
+            .changed();
+
+        ui.separator();
+        let game_light = app.settings.game_lighting;
         let l = &mut app.settings.lighting;
         crate::theme::slider_field(ui, &t("Sun azimuth"), crate::theme::ValueField::new(&mut l.azimuth, 0.0..=360.0).suffix("°"));
         crate::theme::slider_field(ui, &t("Sun elevation"), crate::theme::ValueField::new(&mut l.elevation, -20.0..=90.0).suffix("°"));
-        crate::theme::slider_field(ui, &t("Sun strength"), crate::theme::ValueField::new(&mut l.strength, 0.0..=2.0));
-        theme::row(ui, &t("Sun colour"), |ui| { ui.color_edit_button_rgb(&mut l.color); });
-        crate::theme::slider_field(ui, &t("Ambient"), crate::theme::ValueField::new(&mut l.ambient, 0.0..=2.0));
+        if !game_light {
+            crate::theme::slider_field(ui, &t("Sun strength"), crate::theme::ValueField::new(&mut l.strength, 0.0..=2.0));
+            theme::row(ui, &t("Sun colour"), |ui| { ui.color_edit_button_rgb(&mut l.color); });
+            crate::theme::slider_field(ui, &t("Ambient"), crate::theme::ValueField::new(&mut l.ambient, 0.0..=2.0));
+        }
         crate::theme::slider_field(ui, &t("Exposure"), crate::theme::ValueField::new(&mut l.exposure, 0.25..=2.5));
         crate::theme::slider_field(ui, &t("Fog"), crate::theme::ValueField::new(&mut l.fog, 0.0..=6.0));
         ui.checkbox(&mut app.show_shadows, t("Shadows"));
@@ -6440,12 +6484,18 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         tide: tide(app, &ctx),
         world: meta.size_m(),
         tile: 10.0 / meta.land_cell(),
-        lighting: app.settings.lighting.gpu(),
+        lighting: frame_lighting(app),
         time: ctx.input(|i| i.time) as f32,
-        light: (!top && app.show_shadows && app.settings.lighting.elevation > 1.0).then(|| sun_matrix(&v, app.settings.lighting.sun_direction(), app.settings.lighting.shadow_range)),
-        shadow_bias: shadow_bias(app.settings.lighting.shadow_range),
+        dt: ctx.input(|i| i.unstable_dt).clamp(0.001, 0.25),
+        shadows: (!top && app.show_shadows && app.settings.lighting.elevation > 1.0).then(|| {
+            sun_cascades(&v, app.settings.lighting.sun_direction(), app.settings.lighting.shadow_range, app.settings.shadow_map)
+        }),
         ao: if top || (if top { app.shading2 } else { app.shading3 }).drawn() != Shading::Lit { 0 } else { app.settings.ambient_occlusion },
         smoothing: app.settings.edge_smoothing,
+        bloom: !top && app.settings.bloom,
+        godrays: !top && app.settings.godrays,
+        auto_exposure: !top && app.settings.auto_exposure,
+        project_roads: app.settings.project_roads,
         map_config,
         loot_heat: app.mode == Mode::Mission && app.mission.dist_overlay && app.mission.dist_heatmap && app.mission.dist_report.is_some(),
         picture,
@@ -7134,12 +7184,16 @@ fn minimap(app: &mut App, ui: &mut egui::Ui, view: Rect) {
             tide: tide(app, &ctx),
             world: meta.size_m(),
             tile: 10.0 / meta.land_cell(),
-            lighting: app.settings.lighting.gpu(),
+            lighting: frame_lighting(app),
             time: ctx.input(|i| i.time) as f32,
-            light: None,
-            shadow_bias: shadow_bias(app.settings.lighting.shadow_range),
+            dt: ctx.input(|i| i.unstable_dt).clamp(0.001, 0.25),
+            shadows: None,
             ao: 0,
             smoothing: app.settings.edge_smoothing,
+            bloom: false,
+            godrays: false,
+            auto_exposure: false,
+            project_roads: app.settings.project_roads,
             map_config,
             loot_heat: app.mode == Mode::Mission && app.mission.dist_overlay && app.mission.dist_heatmap && app.mission.dist_report.is_some(),
             picture: None,
@@ -7479,6 +7533,21 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
         "ao" if nums.len() == 1 => app.settings.ambient_occlusion = nums[0] as u32,
         "overcast" if nums.len() == 1 => app.overcast = nums[0],
         "shadowrange" if nums.len() == 1 => app.settings.lighting.shadow_range = nums[0],
+        "gamelight" if nums.len() == 1 => app.settings.game_lighting = nums[0] > 0.5,
+        "bloom" if nums.len() == 1 => app.settings.bloom = nums[0] > 0.5,
+        "godrays" if nums.len() == 1 => app.settings.godrays = nums[0] > 0.5,
+        "autoexp" if nums.len() == 1 => app.settings.auto_exposure = nums[0] > 0.5,
+        "projroads" if nums.len() == 1 => app.settings.project_roads = nums[0] > 0.5,
+        "time" if nums.len() == 1 => {
+            app.time_of_day = nums[0].rem_euclid(24.0);
+            let (lat, day) = resolved_config(app).map(|r| (r.latitude, r.start_day)).unwrap_or((50.0, 237));
+            let shadow_range = app.settings.lighting.shadow_range;
+            let exposure = app.settings.lighting.exposure;
+            let mut nl = crate::settings::Lighting::at(app.time_of_day, app.overcast, lat, day);
+            nl.shadow_range = shadow_range;
+            nl.exposure = exposure;
+            app.settings.lighting = nl;
+        }
         "lang" => app.sync_language(&arg),
         // theme name: dark, light, midnight, olive, windows or custom; accent r g b.
         "theme" => {

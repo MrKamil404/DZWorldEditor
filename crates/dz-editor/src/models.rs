@@ -422,18 +422,22 @@ fn load(db: &ModelDb, path: &str, key: (u32, u8), cache: &dayz_road_tool::mesh3d
         mesh.water_look = look;
     }
     // Road parts and decals bend to the ground and are drawn from the side they lie on.
-    if path.contains("\\roads\\parts\\") || is_decal_model(path, &info) {
+    let path_l = path.to_ascii_lowercase().replace('/', "\\");
+    let is_road_part = path_l.contains("\\roads\\parts\\") || info.on_surface_road;
+    if is_road_part || is_decal_model(path, &info) {
         mesh.shadings.iter_mut().for_each(|s| s.one_sided = false);
     }
-    // The game fits road parts to the terrain; give them vertices to follow it with.
-    if path.contains("\\roads\\parts\\") {
-        tessellate(&mut mesh, 2.0);
+    // The game fits road parts to the terrain; lightly split very long spans so vertical
+    // projection prisms hug rolling hills tightly without excessive geometry.
+    if is_road_part {
+        tessellate(&mut mesh, 8.0);
         mesh.conform = true;
         mesh.road = true;
+        mesh.decal = true;
     }
     // Decals are drawn flat on what is under them, with their edges faded out.
     if is_decal_model(path, &info) {
-        tessellate(&mut mesh, 2.0);
+        tessellate(&mut mesh, 8.0);
         mesh.conform = true;
         mesh.decal = true;
         mesh.impostor = None;

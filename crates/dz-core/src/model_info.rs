@@ -58,6 +58,8 @@ pub struct ModelInfo {
     pub contact_count: u8,
     /// Height of those points above the ground origin.
     pub contact_y: f32,
+    /// Flat `class=road` model that DayZ conforms to the terrain surface.
+    pub on_surface_road: bool,
 }
 
 impl ModelInfo {
@@ -162,6 +164,8 @@ pub fn read_file(path: &Path) -> Option<ModelInfo> {
     let file = std::fs::read(path).ok()?;
     let mut info = parse_odol_header(&file).or_else(|| parse_mlod(&file))?;
     info.placement = Placement::find(&file);
+    let dy = info.max[1] - info.min[1];
+    info.on_surface_road = dy <= 0.35 && named_property(&file, b"class").as_deref() == Some(b"road");
     read_land_contact(&file, &mut info);
     Some(info)
 }
@@ -286,7 +290,7 @@ pub fn skew(o: &crate::objects::Obj, info: &ModelInfo, height: &crate::terrain::
 
 /// Cached model information, keyed by WRP path.
 type DiskEntry = (u64, u64, u32, ModelInfo);
-const DISK_CACHE_MAGIC: &[u8; 5] = b"DZMI1";
+const DISK_CACHE_MAGIC: &[u8; 5] = b"DZMI2";
 
 fn file_stamp(path: &Path) -> Option<(u64, u64, u32)> {
     let meta = std::fs::metadata(path).ok()?;
@@ -322,7 +326,7 @@ fn write_model_info(out: &mut Vec<u8>, info: &ModelInfo) {
     for v in info.center.iter().chain(&info.min).chain(&info.max) {
         out.extend_from_slice(&v.to_le_bytes());
     }
-    out.push(info.known as u8);
+    out.push((info.known as u8) | ((info.on_surface_road as u8) << 1));
     out.push(placement_to_u8(info.placement));
     for c in &info.contact {
         out.extend_from_slice(&c[0].to_le_bytes());
@@ -341,7 +345,7 @@ fn read_model_info(b: &[u8]) -> Option<ModelInfo> {
         center: [f32_at(0), f32_at(4), f32_at(8)],
         min: [f32_at(12), f32_at(16), f32_at(20)],
         max: [f32_at(24), f32_at(28), f32_at(32)],
-        known: b[36] != 0,
+        known: b[36] & 1 != 0,
         placement: placement_from_u8(b[37]),
         contact: [
             [f32_at(38), f32_at(42)],
@@ -350,6 +354,7 @@ fn read_model_info(b: &[u8]) -> Option<ModelInfo> {
         ],
         contact_count: b[62],
         contact_y: f32_at(63),
+        on_surface_road: b[36] & 2 != 0,
     })
 }
 

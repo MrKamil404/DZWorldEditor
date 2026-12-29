@@ -1,7 +1,7 @@
 //! Keeps the pictures of the game's sky for the current share of cloud loaded.
 use crate::app::App;
 use crate::render::{SkyFrame, SkyPicture};
-use dz_core::sky::WeatherSky;
+use dz_core::sky::{GameLight, LightingTable, WeatherSky};
 use dz_core::world::BaseWorld;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -14,8 +14,9 @@ type Key = (PathBuf, BaseWorld, String);
 #[derive(Default)]
 pub struct Sky {
     key: Option<Key>,
-    weather_rx: Option<Receiver<Option<WeatherSky>>>,
+    weather_rx: Option<Receiver<(Option<WeatherSky>, LightingTable)>>,
     weather: Option<WeatherSky>,
+    lighting_table: Option<LightingTable>,
     /// The two stages on show; the last ones stay until the next are loaded.
     shown: Option<(usize, usize)>,
     /// Pictures asked for already, readable or not.
@@ -56,14 +57,17 @@ pub fn update(app: &mut App) {
         let (tx, rx) = channel();
         let (root, base, ctx) = (key.0.clone(), key.1.clone(), app.ctx.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(WeatherSky::load(&root, &base));
+            let weather = WeatherSky::load(&root, &base);
+            let table = LightingTable::load(&root, &base);
+            let _ = tx.send((weather, table));
             ctx.request_repaint();
         });
         *sky = Sky { key: Some(key), weather_rx: Some(rx), ..Default::default() };
         return;
     }
-    if let Some(loaded) = sky.weather_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+    if let Some((loaded, table)) = sky.weather_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
         sky.weather = loaded;
+        sky.lighting_table = Some(table);
         sky.weather_rx = None;
     }
     let Some(weather) = &sky.weather else { return };
@@ -99,6 +103,24 @@ pub fn update(app: &mut App) {
     sky.pictures_rx = Some(rx);
 }
 
+/// Evaluates the map's DayZ `LightingNew` table (`lighting_default.txt`, `lighting_sakhal.txt`, ...)
+/// at the current sun elevation and weather overcast.
+pub fn game_light(app: &App) -> GameLight {
+    let lighting_overcast = match &app.sky.weather {
+        Some(w) => {
+            let (a, b, mix) = w.at(app.overcast);
+            let (sa, sb) = (&w.stages[a], &w.stages[b]);
+            sa.lighting_overcast + (sb.lighting_overcast - sa.lighting_overcast) * mix
+        }
+        None => app.overcast,
+    };
+    if let Some(table) = &app.sky.lighting_table {
+        table.evaluate(app.settings.lighting.elevation, lighting_overcast)
+    } else {
+        LightingTable::builtin_default().evaluate(app.settings.lighting.elevation, lighting_overcast)
+    }
+}
+
 /// The sky of this frame, or none while the game's one cannot be drawn.
 pub fn frame(app: &App) -> Option<SkyFrame> {
     let sky = &app.sky;
@@ -119,5 +141,6 @@ pub fn frame(app: &App) -> Option<SkyFrame> {
         light: dz_core::sky::light(app.settings.lighting.elevation, between(sa.lighting_overcast, sb.lighting_overcast)),
         haze: std::array::from_fn(|i| between(sa.haze[i], sb.haze[i])),
         through: between(sa.through, sb.through),
+        godray_strength: between(sa.godray_strength, sb.godray_strength),
     })
 }

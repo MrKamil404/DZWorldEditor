@@ -7261,6 +7261,18 @@ fn settings_graphics(app: &mut App, ui: &mut egui::Ui) {
         slider(ui, &t("Shadow range"), &mut app.settings.lighting.shadow_range, 60.0..=2000.0, true);
         seg_u32(ui, &t("Antialiasing"), &mut app.settings.edge_smoothing, &[(0, t("Off")), (1, "FXAA".into()), (2, "FXAA + 1.5x".into()), (3, "FXAA + 2x".into())]);
         seg_u32(ui, &t("Ambient occlusion"), &mut app.settings.ambient_occlusion, &[(0, t("Off")), (8, t("Low")), (12, t("Medium")), (20, t("High"))]);
+        theme::check_row(ui, &mut app.settings.game_lighting, t("DayZ game lighting (HDR)"))
+            .on_hover_text(t("Uses DayZ's lighting table and filmic tonemapping for a match with the game."));
+        if app.settings.game_lighting {
+            theme::check_row(ui, &mut app.settings.auto_exposure, t("Auto exposure"))
+                .on_hover_text(t("Adapts brightness to bright sky and dark shadow areas like the game."));
+        }
+        theme::check_row(ui, &mut app.settings.bloom, t("Bloom"))
+            .on_hover_text(t("Adds soft HDR glow around the sun, bright sky and water highlights."));
+        theme::check_row(ui, &mut app.settings.godrays, t("Sun shafts"))
+            .on_hover_text(t("Draws volumetric light shafts streaming past terrain and trees when facing the sun."));
+        theme::check_row(ui, &mut app.settings.project_roads, t("Project roads onto terrain"))
+            .on_hover_text(t("Projects road and ground decal meshes directly onto terrain depth so hills never poke through."));
     });
 }
 

@@ -67,12 +67,46 @@ impl Lighting {
         let a = self.ambient;
         // Darkens with the sun below the horizon, so night settings read correctly.
         let day = ((self.elevation + 6.0) / 12.0).clamp(0.0, 1.0);
+        let amb = [0.56 * a * (0.25 + 0.75 * day), 0.60 * a * (0.25 + 0.75 * day), 0.68 * a * (0.3 + 0.7 * day)];
+        let lin = |c: f32| c.max(0.0).powf(2.2);
+        let amb_lin = [lin(amb[0]), lin(amb[1]), lin(amb[2])];
+        let sun_lin = [
+            lin(amb[0] + self.color[0] * k * day) - amb_lin[0],
+            lin(amb[1] + self.color[1] * k * day) - amb_lin[1],
+            lin(amb[2] + self.color[2] * k * day) - amb_lin[2],
+        ];
         crate::render::LightGpu {
             sun: self.sun_direction(),
-            sun_color: [self.color[0] * k * day, self.color[1] * k * day, self.color[2] * k * day],
-            ambient: [0.56 * a * (0.25 + 0.75 * day), 0.60 * a * (0.25 + 0.75 * day), 0.68 * a * (0.3 + 0.7 * day)],
+            sun_color: sun_lin,
+            ambient: amb_lin,
+            bidirect: [0.06, 0.06, 0.06],
+            ground_reflection: [amb_lin[0] * 0.14, amb_lin[1] * 0.14, amb_lin[2] * 0.12],
+            sky_around_sun: [1.0, 0.85, 0.65],
             fog: 0.00016 * self.fog,
             exposure: self.exposure,
+            desired_luminance: 0.175,
+            ev_min: -2.0,
+            ev_max: 0.2,
+            filmic: false,
+        }
+    }
+
+    /// DayZ HDR lighting evaluated 1:1 from `lighting_*.txt` for the active sun elevation and
+    /// overcast; `exposure` and `fog` sliders still let the user fine-tune the viewport.
+    pub fn gpu_game(&self, gl: dz_core::sky::GameLight, _overcast: f32) -> crate::render::LightGpu {
+        crate::render::LightGpu {
+            sun: self.sun_direction(),
+            sun_color: gl.diffuse,
+            ambient: gl.ambient,
+            bidirect: gl.bidirect,
+            ground_reflection: gl.ground_reflection,
+            sky_around_sun: gl.sky_around_sun,
+            fog: 0.00016 * self.fog,
+            exposure: self.exposure,
+            desired_luminance: dz_core::sky::FilmicParams::default().target_brightness * gl.desired_luminance_coef,
+            ev_min: gl.ev_min,
+            ev_max: gl.ev_max,
+            filmic: true,
         }
     }
 }
@@ -269,6 +303,16 @@ pub struct Settings {
     pub paint_layers_grid: bool,
     /// Show forest presets in the Forest panel as a tile grid instead of the default compact list.
     pub forest_presets_grid: bool,
+    /// Use DayZ's `lighting_*.txt` HDR lighting tables and Hable filmic tonemapping (`glow.emat`).
+    pub game_lighting: bool,
+    /// HDR bloom post-process (`glow.emat`).
+    pub bloom: bool,
+    /// Screen-space sun shafts (`godrayssun.emat`).
+    pub godrays: bool,
+    /// Dynamic eye-adaptation auto-exposure (`EVMin`/`EVMax`, `desiredLuminanceCoef`).
+    pub auto_exposure: bool,
+    /// Project roads and ground decals directly onto the terrain depth buffer (C1) so terrain never pokes through.
+    pub project_roads: bool,
 }
 
 /// Settings for the built-in AI / MCP server.
@@ -413,7 +457,7 @@ impl Default for Settings {
             language: String::new(), ui_scale: 1.0, theme: Default::default(), own_title_bar: true, tools: ToolPaths::default(), recent: Vec::new(), projects_folder: String::new(), project_folders: Vec::new(), pinned_projects: Vec::new(), project_order: ProjectOrder::default(), open_last_project: false,
             terrain_quality: 1.0, draw_distance: 2500.0, mission_draw_distance: 800.0, shape_draw_distance: SHAPE_DISTANCE_MAX, near_detail: 180.0, autosave_minutes: 10, backup_enabled: true, backup_minutes: 30, backup_keep: 10, backup_folder: String::new(),
             check_updates: true, regenerate_thumbnails_on_start: false, experimental: false, radial_context_menu: true, radial_menu_scale: 1.0, team_name: String::new(), extra_mods: String::new(), with_client: true, use_player_start: true, check_before_build: true, rebuild_roads_on_build: false, asset_roots: Vec::new(), fov: 75.0, library_tile: 96.0, library_hide_proxy: false, surface_range: 190.0, surface_parallax: 4.0, surface_blend: 0.45, game_surfaces: true, surface_pixels: false, row_gap: 0.0, row_angle: 0.0, row_flip: false, row_turn: 0.0, row_preset: None, town_signs: Default::default(), sea_waves: 0.25, sea_tide: 0.0, tide_cycle: false, drag_by_body: false, pivot_mode: PivotMode::default(), turn_about_press: false, lasso: false, select_brush: false, select_brush_radius: 10.0, layout: Default::default(), occlusion: false, show_fps: true, angle_step: 15.0, grid_snap: false, grid_step: 1.0, align_to_ground: false, object_snap: false, snap_faces: false, show_hints: true, split_ratio: 0.5, split_stacked: false, split_swapped: false, top_follow: false, top_models: true, minimap: true, minimap_size: 200.0, camera_speed: 60.0, lighting: Lighting::default(),
-            texture_size: 2048, model_memory: 0, fps_limit: 0, anisotropy: 8, shadow_map: 4096, edge_smoothing: 2, ambient_occlusion: 12, grass_ground_color: 0.6, grass_range_source: GrassRangeSource::Editor, grass_range: 110.0, terrain_look_source: PreviewSource::Editor, sea_source: PreviewSource::Editor, sky_source: PreviewSource::Editor, show_outside_terrain: true, top_config_grid: false, keys: Default::default(), recent_commands: Vec::new(), export: Default::default(), mcp: Default::default(), paint_layers_grid: false, forest_presets_grid: false,
+            texture_size: 2048, model_memory: 0, fps_limit: 0, anisotropy: 8, shadow_map: 4096, edge_smoothing: 2, ambient_occlusion: 12, grass_ground_color: 0.6, grass_range_source: GrassRangeSource::Editor, grass_range: 110.0, terrain_look_source: PreviewSource::Editor, sea_source: PreviewSource::Editor, sky_source: PreviewSource::Editor, show_outside_terrain: true, top_config_grid: false, keys: Default::default(), recent_commands: Vec::new(), export: Default::default(), mcp: Default::default(), paint_layers_grid: false, forest_presets_grid: false, game_lighting: true, bloom: true, godrays: true, auto_exposure: true, project_roads: true,
         }
     }
 }
