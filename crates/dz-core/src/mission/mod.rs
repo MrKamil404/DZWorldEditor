@@ -387,6 +387,55 @@ impl Mission {
         Ok(written)
     }
 
+    /// Synchronises the non-storage mission files into `dir` without rewriting unchanged files,
+    /// preserving modification times for incremental PBO builds. Files whose relative path matches
+    /// `skip` are omitted; stale files not in `keep_extra` are removed.
+    pub fn sync_into(&mut self, dir: &Path, skip: &[&str], keep_extra: &[&str]) -> Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let mut expected: std::collections::HashSet<String> = keep_extra
+            .iter()
+            .map(|s| s.replace('\\', "/").to_ascii_lowercase())
+            .collect();
+        for (rel, f) in self.files.iter_mut() {
+            if is_storage(rel) {
+                continue;
+            }
+            let norm = rel.replace('\\', "/").to_ascii_lowercase();
+            if skip.iter().any(|s| norm == s.replace('\\', "/").to_ascii_lowercase()) {
+                continue;
+            }
+            expected.insert(norm);
+            let to = dir.join(rel);
+            let bytes = f.bytes()?;
+            crate::fsutil::atomic_write_if_changed(&to, &bytes)?;
+        }
+        fn prune(root: &Path, dir: &Path, expected: &std::collections::HashSet<String>) -> Result<bool> {
+            let mut has_any = false;
+            let Ok(rd) = std::fs::read_dir(dir) else { return Ok(false) };
+            for e in rd {
+                let e = e?;
+                let p = e.path();
+                if e.file_type()?.is_dir() {
+                    if prune(root, &p, expected)? {
+                        has_any = true;
+                    } else {
+                        let _ = std::fs::remove_dir(&p);
+                    }
+                } else {
+                    let rel = p.strip_prefix(root).ok().map(|r| r.to_string_lossy().replace('\\', "/").to_ascii_lowercase()).unwrap_or_default();
+                    if expected.contains(&rel) {
+                        has_any = true;
+                    } else {
+                        let _ = std::fs::remove_file(&p);
+                    }
+                }
+            }
+            Ok(has_any)
+        }
+        prune(dir, dir, &expected)?;
+        Ok(())
+    }
+
     /// Saves only these files of the mission into `dir`, where it lives (the project's mission
     /// folder): those changed are written, those removed are deleted.
     pub fn write_files(&mut self, dir: &Path, rels: &[&str]) -> Result<Vec<PathBuf>> {

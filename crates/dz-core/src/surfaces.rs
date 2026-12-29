@@ -628,7 +628,7 @@ pub fn write_config(map_id: &str, own: &[MapSurface], root: &Path, target: &Path
     let sounds = if own.iter().any(|s| !s.replaces) { StepSounds::load(root) } else { StepSounds::default() };
     match config_text(map_id, own, &cat, &sounds) {
         Some(text) => {
-            crate::fsutil::atomic_write(&file, text.as_bytes())?;
+            crate::fsutil::atomic_write_if_changed(&file, text.as_bytes())?;
             Ok(true)
         }
         None => {

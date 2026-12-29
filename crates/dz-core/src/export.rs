@@ -1090,18 +1090,12 @@ pub fn write_ce(w: &World, target: &Path) -> Result<bool> {
         return Ok(false);
     };
     anyhow::ensure!(ours, "{} is not one this editor wrote; move it away to have the mission written there", dir.display());
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
     let mut copy = (**m).clone();
     crate::road_net::tunnel::sync_mission_triggers(w, target.parent(), &mut copy);
-    copy.write(&dir, false, false)?;
-    for rel in ["init.c"] {
-        let _ = std::fs::remove_file(dir.join(rel));
-    }
+    copy.sync_into(&dir, &["init.c"], &["config.cpp"])?;
     let id = &w.meta.map_id;
     let text = format!("{CE_MARK}\nclass CfgPatches\n{{\n\tclass {id}_CE\n\t{{\n\t\tunits[]={{}};\n\t\tweapons[]={{}};\n\t\trequiredVersion=0.1;\n\t\trequiredAddons[]={{\"DZ_Data\"}};\n\t}};\n}};\n");
-    atomic_write(&config, text.as_bytes())?;
+    crate::fsutil::atomic_write_if_changed(&config, text.as_bytes())?;
     Ok(true)
 }
 
@@ -1144,15 +1138,15 @@ pub fn adopt_navmesh(dir: &Path) -> Result<Option<String>> {
 pub fn write_configs(w: &World, target: &Path, has_navmesh: bool) -> Result<()> {
     let id = &w.meta.map_id;
     let world = world_config_text(w, target.parent(), has_navmesh);
-    atomic_write(&target.join("world").join("config.cpp"), world.as_bytes())?;
+    crate::fsutil::atomic_write_if_changed(&target.join("world").join("config.cpp"), world.as_bytes())?;
     let data = format!(
         "class CfgPatches\n{{\n\tclass {id}_data\n\t{{\n\t\tunits[]={{}};\n\t\tweapons[]={{}};\n\t\trequiredVersion=0.1;\n\t\trequiredAddons[]={{}};\n\t}};\n}};\n"
     );
-    atomic_write(&target.join("data").join("config.cpp"), data.as_bytes())?;
-    atomic_write(&target.join("$PBOPREFIX$"), id.as_bytes())?;
+    crate::fsutil::atomic_write_if_changed(&target.join("data").join("config.cpp"), data.as_bytes())?;
+    crate::fsutil::atomic_write_if_changed(&target.join("$PBOPREFIX$"), id.as_bytes())?;
     if has_navmesh {
         let nav = format!("class CfgPatches\n{{\n\tclass {id}_navmesh\n\t{{\n\t\trequiredAddons[] = {{}};\n\t}};\n}};\n");
-        atomic_write(&target.join("navmesh").join("config.cpp"), nav.as_bytes())?;
+        crate::fsutil::atomic_write_if_changed(&target.join("navmesh").join("config.cpp"), nav.as_bytes())?;
     }
     Ok(())
 }
