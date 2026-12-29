@@ -729,6 +729,256 @@ impl ModelDb {
     pub fn length_variants(&self, model: &str) -> Vec<String> {
         length_variants(&self.root, model)
     }
+    /// All sibling variants of `model` in its folder on the work drive (damaged, holed, intact,
+    /// colour/look, other lengths, poles/corners/ends). See [`model_variants`].
+    pub fn variants(&self, model: &str) -> Vec<ModelVariant> {
+        model_variants(&self.root, model)
+    }
+}
+
+/// How a sibling model in the same folder relates to the selected one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum VariantKind {
+    /// The intact/base piece (shown when the current model is damaged, holed, or a part).
+    Intact,
+    /// Damaged copy (`_d`, `d`, `_crashed`, `_damaged`, `_ruins`).
+    Damaged,
+    /// Copy with a hole or breach (`_hole`).
+    Hole,
+    /// Another colour or paint finish (`_yellow`, `_brown`, ...).
+    Color,
+    /// Another look or numbered sibling (`_2`, `_s`, `rock_monolith2`, ...).
+    Look,
+    /// Same wall/fence in another length (`_3` vs `_9`).
+    Length,
+    /// Structural companion piece (`_pole`, `_corner`, `_end`, `_open`, `_slope`, ...).
+    Part,
+}
+
+/// One sibling variant of a model found next to it on the work drive.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelVariant {
+    /// Path spelled in the same folder style as the input model.
+    pub path: String,
+    pub kind: VariantKind,
+    /// Short English label describing how this variant differs (e.g. `"Damaged"`, `"Hole"`, `"9m"`, `"Corner"`).
+    pub label: String,
+}
+
+const COLOR_TOKENS: &[&str] = &[
+    "yellow", "brown", "red", "blue", "green", "white", "grey", "gray", "black", "orange", "pink", "beige", "dark", "light",
+];
+
+const PART_TOKENS: &[&str] = &[
+    "pole", "corner", "end", "end1", "end2", "endl", "endr", "slope", "open", "opendam", "l", "r", "big", "gate",
+];
+
+const DAMAGE_TOKENS: &[&str] = &["d", "dam", "damaged", "crashed", "ruins", "broken", "destr", "destroyed"];
+
+/// Splits a lower-case stem (without `.p3d` or `_nolc`) into its canonical family key and the
+/// modifier tokens that distinguish variants within that family.
+fn variant_family(stem: &str) -> (String, Vec<String>) {
+    let raw: Vec<&str> = stem.split('_').collect();
+    if raw.is_empty() {
+        return (String::new(), Vec::new());
+    }
+    let mut base: Vec<String> = raw.iter().map(|s| (*s).to_string()).collect();
+    let mut mods: Vec<String> = Vec::new();
+
+    // Strip known trailing modifier tokens (damage, hole, colour, part, single look letter/number).
+    while base.len() > 1 {
+        let last = base.last().unwrap().as_str();
+        let is_num = {
+            let d = last.strip_suffix('m').unwrap_or(last);
+            !d.is_empty() && d.chars().all(|c| c.is_ascii_digit())
+        };
+        let is_mod = last == "hole"
+            || DAMAGE_TOKENS.contains(&last)
+            || COLOR_TOKENS.contains(&last)
+            || PART_TOKENS.contains(&last)
+            || last == "s"
+            || is_num;
+        if is_mod {
+            mods.push(base.pop().unwrap());
+        } else {
+            break;
+        }
+    }
+    mods.reverse();
+
+    // Handle fused `d` damage suffix on the last base token:
+    // e.g. `wall_wood1d` -> `wall_wood1` + `"d"`, `wall_stoned` -> `wall_stone` + `"d"`.
+    if let Some(last) = base.last_mut() {
+        if last.len() >= 4 && last.ends_with('d') {
+            let without_d = &last[..last.len() - 1];
+            let prev_char = without_d.chars().last().unwrap_or(' ');
+            // `wood1d` (digit + 'd') or `stoned` (specifically matches BI's `wall_stoned`).
+            if prev_char.is_ascii_digit() || without_d == "stone" {
+                *last = without_d.to_string();
+                mods.insert(0, "d".to_string());
+            }
+        }
+    }
+
+    (base.join("_"), mods)
+}
+
+/// Checks if two stems belong to a simple numbered series differing only in trailing digits
+/// after at least 3 ASCII letters (e.g. `rock_monolith1` vs `rock_monolith2`, `boat_small1` vs `boat_small3`),
+/// avoiding unrelated house codes like `house_1w05` vs `house_1w06`.
+fn trailing_series_prefix(stem: &str) -> Option<(&str, &str)> {
+    let split = stem.rfind(|c: char| !c.is_ascii_digit()).map(|i| i + 1)?;
+    if split == 0 || split == stem.len() {
+        return None;
+    }
+    let prefix = &stem[..split];
+    let digits = &stem[split..];
+    let tail = prefix.rsplit('_').next().unwrap_or(prefix);
+    if tail.len() >= 3 && tail.chars().all(|c| c.is_ascii_alphabetic()) {
+        Some((prefix, digits))
+    } else {
+        None
+    }
+}
+
+fn classify_variant(cur_mods: &[String], cand_mods: &[String], cand_stem: &str) -> (VariantKind, String) {
+    let has = |list: &[String], tok: &str| list.iter().any(|m| m == tok);
+    let is_num = |s: &str| {
+        let d = s.strip_suffix('m').unwrap_or(s);
+        !d.is_empty() && d.chars().all(|c| c.is_ascii_digit())
+    };
+
+    if has(cand_mods, "hole") && !has(cur_mods, "hole") {
+        return (VariantKind::Hole, "Hole".to_string());
+    }
+    if cand_mods.iter().any(|m| DAMAGE_TOKENS.contains(&m.as_str())) {
+        let label = if has(cand_mods, "crashed") {
+            "Crashed".to_string()
+        } else if has(cand_mods, "ruins") {
+            "Ruins".to_string()
+        } else if let Some(extra) = cand_mods.iter().find(|m| is_num(m) && !cur_mods.contains(m)) {
+            format!("Damaged #{extra}")
+        } else {
+            "Damaged".to_string()
+        };
+        return (VariantKind::Damaged, label);
+    }
+    if let Some(c) = cand_mods.iter().find(|m| COLOR_TOKENS.contains(&m.as_str())) {
+        let mut chars = c.chars();
+        let cap = chars.next().map(|ch| ch.to_ascii_uppercase().to_string() + chars.as_str()).unwrap_or_default();
+        return (VariantKind::Color, cap);
+    }
+    if let Some(p) = cand_mods.iter().find(|m| PART_TOKENS.contains(&m.as_str())) {
+        let label = match p.as_str() {
+            "pole" => "Pole".to_string(),
+            "corner" => "Corner".to_string(),
+            "end" | "end1" | "end2" => format!("End{}", p.trim_start_matches("end")),
+            "endl" => "End L".to_string(),
+            "endr" => "End R".to_string(),
+            "slope" => "Slope".to_string(),
+            "open" => "Open".to_string(),
+            "opendam" => "Open damaged".to_string(),
+            "l" => "Left".to_string(),
+            "r" => "Right".to_string(),
+            "big" => "Big".to_string(),
+            _ => p.clone(),
+        };
+        return (VariantKind::Part, label);
+    }
+
+    // If current is damaged/holed/part/coloured and candidate has none of those, candidate is intact.
+    let cur_special = cur_mods.iter().any(|m| {
+        m == "hole" || DAMAGE_TOKENS.contains(&m.as_str()) || PART_TOKENS.contains(&m.as_str()) || COLOR_TOKENS.contains(&m.as_str())
+    });
+    if cur_special {
+        let label = if let Some(extra) = cand_mods.iter().skip(1).find(|m| is_num(m)) {
+            format!("Intact #{extra}")
+        } else {
+            "Intact".to_string()
+        };
+        return (VariantKind::Intact, label);
+    }
+
+    // Different length vs look number.
+    let cur_nums: Vec<&String> = cur_mods.iter().filter(|m| is_num(m)).collect();
+    let cand_nums: Vec<&String> = cand_mods.iter().filter(|m| is_num(m)).collect();
+    if !cand_nums.is_empty() && cand_nums != cur_nums {
+        if cand_nums.len() == 1 && cur_nums.len() == 1 {
+            return (VariantKind::Length, format!("{}m", cand_nums[0].trim_end_matches('m')));
+        }
+        if let Some(last) = cand_nums.last() {
+            return (VariantKind::Look, format!("#{last}"));
+        }
+    }
+
+    if let Some(s) = cand_mods.iter().find(|m| !cur_mods.contains(m)) {
+        return (VariantKind::Look, s.to_ascii_uppercase());
+    }
+
+    let tail = cand_stem.rsplit('_').next().unwrap_or(cand_stem);
+    (VariantKind::Look, tail.to_string())
+}
+
+/// Finds all sibling variants of `model` in the same folder on the work drive.
+/// Works bidirectionally (intact ↔ damaged/holed, lengths, colours, looks, poles/corners/ends,
+/// and numbered series like `rock_monolith1..4`). Prefers matching `_nolc` state to avoid duplicates.
+pub fn model_variants(root: &Path, model: &str) -> Vec<ModelVariant> {
+    let (folder, file) = split_model(model);
+    let lower = file.to_ascii_lowercase();
+    let Some(raw_stem) = lower.strip_suffix(".p3d") else { return Vec::new() };
+    let (cur_stem, cur_nolc) = raw_stem.strip_suffix("_nolc").map_or((raw_stem, false), |s| (s, true));
+    let (cur_fam, cur_mods) = variant_family(cur_stem);
+    let cur_series = trailing_series_prefix(cur_stem);
+
+    let Ok(dir) = std::fs::read_dir(root.join(folder.replace('\\', "/"))) else { return Vec::new() };
+    let files: Vec<String> = dir.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+
+    // Group candidates by stem without `_nolc` so we can pick the matching `_nolc` version cleanly.
+    let mut by_stem: std::collections::BTreeMap<String, (Option<String>, Option<String>)> = std::collections::BTreeMap::new();
+    for name in files {
+        let l = name.to_ascii_lowercase();
+        let Some(s) = l.strip_suffix(".p3d") else { continue };
+        let (base_s, is_nolc) = s.strip_suffix("_nolc").map_or((s, false), |b| (b, true));
+        if base_s == cur_stem {
+            continue;
+        }
+        let entry = by_stem.entry(base_s.to_string()).or_insert((None, None));
+        if is_nolc {
+            entry.1 = Some(name);
+        } else {
+            entry.0 = Some(name);
+        }
+    }
+
+    let mut out: Vec<ModelVariant> = Vec::new();
+    for (cand_stem, (normal, nolc)) in by_stem {
+        let chosen_name = if cur_nolc { nolc.or(normal) } else { normal };
+        let Some(chosen_name) = chosen_name else { continue };
+
+        let (cand_fam, cand_mods) = variant_family(&cand_stem);
+        let same_family = !cur_fam.is_empty() && cand_fam == cur_fam;
+        let same_series = cur_series.is_some_and(|(p, _)| trailing_series_prefix(&cand_stem).is_some_and(|(cp, _)| cp == p));
+
+        if !same_family && !same_series {
+            continue;
+        }
+
+        let (kind, label) = if same_family {
+            classify_variant(&cur_mods, &cand_mods, &cand_stem)
+        } else {
+            let digits = trailing_series_prefix(&cand_stem).map(|(_, d)| d).unwrap_or("");
+            (VariantKind::Look, format!("#{digits}"))
+        };
+
+        out.push(ModelVariant {
+            path: format!("{folder}{chosen_name}"),
+            kind,
+            label,
+        });
+    }
+
+    out.sort_by(|a, b| a.kind.cmp(&b.kind).then_with(|| a.label.cmp(&b.label)).then_with(|| a.path.cmp(&b.path)));
+    out
 }
 
 /// The damaged copies of a wall or fence that BI ships next to it, spelled as on the disk. They
@@ -1029,5 +1279,82 @@ pub(crate) mod tests {
         let db3 = ModelDb::new(d.path());
         db3.load_disk_cache(&cache_file);
         assert!(db3.preload(&["prop.p3d".to_string()]));
+    }
+
+    #[test]
+    fn model_variants_finds_bidirectional_fence_house_wreck_and_rock_variants() {
+        let root = tempfile::tempdir().unwrap();
+        let walls = root.path().join("dz/structures/walls");
+        std::fs::create_dir_all(&walls).unwrap();
+        for f in [
+            "Wall_IndFnc_3.p3d",
+            "Wall_IndFnc_3_D.p3d",
+            "Wall_IndFnc_3_Hole.p3d",
+            "Wall_IndFnc_9.p3d",
+            "Wall_IndFnc_Corner.p3d",
+            "Wall_IndFnc_Pole.p3d",
+            "Wall_Fen1_5.p3d",
+            "Wall_Fen1_5_2.p3d",
+            "Wall_Fen1_5_Hole.p3d",
+            "Wall_Fen1_5_nolc.p3d",
+            "Wall_Fen1_5_Hole_nolc.p3d",
+            "Wall_Wood1_5.p3d",
+            "Wall_Wood1D_5.p3d",
+            "Wall_Wood2_5.p3d",
+            "Wall_Stone.p3d",
+            "Wall_StoneD.p3d",
+        ] {
+            std::fs::write(walls.join(f), b"").unwrap();
+        }
+
+        // Fence: intact -> damaged, hole, other length, corner, pole (and not unrelated fences).
+        let ind = model_variants(root.path(), r"dz\structures\walls\Wall_IndFnc_3.p3d");
+        let names: Vec<&str> = ind.iter().map(|v| v.path.rsplit('\\').next().unwrap()).collect();
+        assert_eq!(
+            names,
+            vec!["Wall_IndFnc_3_D.p3d", "Wall_IndFnc_3_Hole.p3d", "Wall_IndFnc_9.p3d", "Wall_IndFnc_Corner.p3d", "Wall_IndFnc_Pole.p3d"]
+        );
+        assert_eq!(ind[0].kind, VariantKind::Damaged);
+        assert_eq!(ind[1].kind, VariantKind::Hole);
+
+        // Bidirectional: holed fence finds the intact ones and skips duplicate `_nolc`.
+        let from_hole = model_variants(root.path(), r"dz\structures\walls\Wall_Fen1_5_Hole.p3d");
+        let hole_names: Vec<&str> = from_hole.iter().map(|v| v.path.rsplit('\\').next().unwrap()).collect();
+        assert_eq!(hole_names, vec!["Wall_Fen1_5.p3d", "Wall_Fen1_5_2.p3d"]);
+        assert_eq!(from_hole[0].kind, VariantKind::Intact);
+
+        // `_nolc` model prefers `_nolc` variants.
+        let from_nolc = model_variants(root.path(), r"dz\structures\walls\Wall_Fen1_5_nolc.p3d");
+        assert!(from_nolc.iter().any(|v| v.path.ends_with("Wall_Fen1_5_Hole_nolc.p3d")));
+
+        // Fused `D` suffix works both ways without mixing Wood1 with Wood2.
+        let wood1 = model_variants(root.path(), r"dz\structures\walls\Wall_Wood1_5.p3d");
+        assert_eq!(wood1.len(), 1);
+        assert!(wood1[0].path.ends_with("Wall_Wood1D_5.p3d"));
+        let stone_d = model_variants(root.path(), r"dz\structures\walls\Wall_StoneD.p3d");
+        assert_eq!(stone_d.len(), 1);
+        assert!(stone_d[0].path.ends_with("Wall_Stone.p3d"));
+
+        // Houses: colour variant found, different house codes not mixed.
+        let houses = root.path().join("dz/structures/houses");
+        std::fs::create_dir_all(&houses).unwrap();
+        for f in ["House_1W05.p3d", "House_1W05_Yellow.p3d", "House_1W06.p3d"] {
+            std::fs::write(houses.join(f), b"").unwrap();
+        }
+        let h = model_variants(root.path(), r"dz\structures\houses\House_1W05.p3d");
+        assert_eq!(h.len(), 1);
+        assert!(h[0].path.ends_with("House_1W05_Yellow.p3d"));
+        assert_eq!(h[0].kind, VariantKind::Color);
+        assert_eq!(h[0].label, "Yellow");
+
+        // Numbered rock series.
+        let rocks = root.path().join("dz/rocks");
+        std::fs::create_dir_all(&rocks).unwrap();
+        for f in ["rock_monolith1.p3d", "rock_monolith2.p3d", "rock_monolith3.p3d", "rock_spike1.p3d"] {
+            std::fs::write(rocks.join(f), b"").unwrap();
+        }
+        let r = model_variants(root.path(), r"dz\rocks\rock_monolith1.p3d");
+        let rnames: Vec<&str> = r.iter().map(|v| v.path.rsplit('\\').next().unwrap()).collect();
+        assert_eq!(rnames, vec!["rock_monolith2.p3d", "rock_monolith3.p3d"]);
     }
 }

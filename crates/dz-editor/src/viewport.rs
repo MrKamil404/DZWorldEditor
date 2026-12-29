@@ -6418,6 +6418,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     } else if clean_view {
         app.minimap_hover = false;
     }
+    let mut open_radial_at: Option<egui::Pos2> = None;
     if resp.secondary_clicked() {
         app.game_pick = None;
         if let Some(m) = ctx.input(|i| i.pointer.interact_pos()) {
@@ -6445,6 +6446,9 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
                     app.selection_rev += 1;
                 }
             }
+            if app.settings.radial_context_menu {
+                open_radial_at = Some(m);
+            }
         }
     }
     let shown_model = app.selected_model();
@@ -6452,6 +6456,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     let mut make_prefab = false;
     let mut make_preset = false;
     let mut make_forest = false;
+    let mut replace_variant: Option<String> = None;
     let areas = if app.mode == Mode::Shapes { app.selected_areas() } else { 0 };
     let mut select_inside = None;
     let mut hide_game = None;
@@ -6460,68 +6465,112 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         let o = w.objects.get(id)?;
         Some((id, w.objects.model_path(o).to_string(), w.object_layer(o).is_some_and(|l| l.hidden)))
     });
-    resp.context_menu(|ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-        if let Some((id, model, hidden)) = &game_pick {
-            ui.label(egui::RichText::new(model.rsplit('\\').next().unwrap_or(model)).weak()).on_hover_text(model.as_str());
-            let (icon, label, tip) = if *hidden {
-                (crate::icons::EYE, t("Show on the server again"), t("The server leaves this object of the game where it is again."))
-            } else {
-                (crate::icons::EYE_SLASH, t("Hide on the server"), t("The server hides this object of the game, with the DayZ Editor Loader (Build > Server objects). It goes to the layer of hidden objects of the game."))
-            };
-            if ui.button(crate::icons::with(icon, &label)).on_hover_text(tip).clicked() {
-                hide_game = Some((*id, !*hidden));
+    if app.settings.radial_context_menu {
+        if let Some(at) = open_radial_at {
+            let variants = shown_model.as_deref().map(|m| app.db.variants(m)).unwrap_or_default();
+            let now = ctx.input(|i| i.time);
+            let target = app.context_ground.or(hover);
+            app.radial_menu.open_at(at, now, shown_model.clone(), variants, target, game_pick.clone(), areas, app.place.model.is_some());
+        }
+        if app.radial_menu.open && rect.contains(app.radial_menu.center) {
+            if let Some(act) = crate::radial_menu::show(&ctx, rect, &mut app.radial_menu, &mut app.thumbs, app.settings.radial_menu_scale) {
+                use crate::radial_menu::RadialAction as A;
+                match act {
+                    A::ReplaceVariant(path) => replace_variant = Some(path),
+                    A::CreatePrefab => make_prefab = true,
+                    A::CreatePreset => make_preset = true,
+                    A::CreateForestPreset => make_forest = true,
+                    A::ShowInBrowser(m) => reveal = Some(m),
+                    A::SetPlayerStart(h) => {
+                        if let Some(d) = app.doc.as_mut() {
+                            d.world.meta.spawn = [h[0], h[2]];
+                            d.history.revision += 1;
+                        }
+                    }
+                    A::PlaceSelectedModel(h) => {
+                        if let Some(m) = app.place.model.clone() {
+                            place_model(app, &m, h[0], h[2]);
+                        }
+                    }
+                    A::MoveCamera(h) => {
+                        app.camera.pos = [h[0], h[1] + 25.0, h[2]];
+                        app.top_center = [h[0], h[2]];
+                    }
+                    A::HideGameObject(id, hide) => hide_game = Some((id, hide)),
+                    A::SelectInside(add) => select_inside = Some(add),
+                }
+            }
+        }
+    } else {
+        if app.radial_menu.open {
+            app.radial_menu.close();
+        }
+        resp.context_menu(|ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            if let Some((id, model, hidden)) = &game_pick {
+                ui.label(egui::RichText::new(model.rsplit('\\').next().unwrap_or(model)).weak()).on_hover_text(model.as_str());
+                let (icon, label, tip) = if *hidden {
+                    (crate::icons::EYE, t("Show on the server again"), t("The server leaves this object of the game where it is again."))
+                } else {
+                    (crate::icons::EYE_SLASH, t("Hide on the server"), t("The server hides this object of the game, with the DayZ Editor Loader (Build > Server objects). It goes to the layer of hidden objects of the game."))
+                };
+                if ui.button(crate::icons::with(icon, &label)).on_hover_text(tip).clicked() {
+                    hide_game = Some((*id, !*hidden));
+                    ui.close_menu();
+                }
+                ui.separator();
+            }
+            if areas > 0 {
+                if ui.button(crate::icons::with(crate::icons::SELECTION_ALL, &t("Select objects inside"))).on_hover_text(t("Selects the objects inside the selected areas and opens the Select tool. Hold Shift to add them to what is already selected.")).clicked() {
+                    select_inside = Some(ui.input(|i| i.modifiers.shift));
+                    ui.close_menu();
+                }
+                ui.separator();
+            }
+            if let Some(m) = &shown_model {
+                if ui.button(crate::icons::with(crate::icons::PACKAGE, &t("Create prefab from the selection"))).clicked() {
+                    make_prefab = true;
+                    ui.close_menu();
+                }
+                if ui.button(crate::icons::with(crate::icons::SQUARES_FOUR, &t("Create preset from the selection"))).clicked() {
+                    make_preset = true;
+                    ui.close_menu();
+                }
+                if ui.button(crate::icons::with(crate::icons::TREE_EVERGREEN, &t("Create forest preset from the selection"))).clicked() {
+                    make_forest = true;
+                    ui.close_menu();
+                }
+                if ui.button(crate::icons::with(crate::icons::FOLDER_OPEN, &t("Show in asset browser"))).on_hover_text(m.as_str()).clicked() {
+                    reveal = Some(m.clone());
+                    ui.close_menu();
+                }
+                ui.separator();
+            }
+            let target = app.context_ground.or(hover);
+            if ui.button(t("Set player start here")).clicked() {
+                if let (Some(h), Some(d)) = (target, app.doc.as_mut()) {
+                    d.world.meta.spawn = [h[0], h[2]];
+                    d.history.revision += 1;
+                }
                 ui.close_menu();
             }
-            ui.separator();
-        }
-        if areas > 0 {
-            if ui.button(crate::icons::with(crate::icons::SELECTION_ALL, &t("Select objects inside"))).on_hover_text(t("Selects the objects inside the selected areas and opens the Select tool. Hold Shift to add them to what is already selected.")).clicked() {
-                select_inside = Some(ui.input(|i| i.modifiers.shift));
+            if ui.button(t("Place selected model here")).clicked() {
+                if let (Some(h), Some(m)) = (target, app.place.model.clone()) {
+                    place_model(app, &m, h[0], h[2]);
+                }
                 ui.close_menu();
             }
-            ui.separator();
-        }
-        if let Some(m) = &shown_model {
-            if ui.button(crate::icons::with(crate::icons::PACKAGE, &t("Create prefab from the selection"))).clicked() {
-                make_prefab = true;
+            if ui.button(t("Move camera here")).clicked() {
+                if let Some(h) = target {
+                    app.camera.pos = [h[0], h[1] + 25.0, h[2]];
+                    app.top_center = [h[0], h[2]];
+                }
                 ui.close_menu();
             }
-            if ui.button(crate::icons::with(crate::icons::SQUARES_FOUR, &t("Create preset from the selection"))).clicked() {
-                make_preset = true;
-                ui.close_menu();
-            }
-            if ui.button(crate::icons::with(crate::icons::TREE_EVERGREEN, &t("Create forest preset from the selection"))).clicked() {
-                make_forest = true;
-                ui.close_menu();
-            }
-            if ui.button(crate::icons::with(crate::icons::FOLDER_OPEN, &t("Show in asset browser"))).on_hover_text(m.as_str()).clicked() {
-                reveal = Some(m.clone());
-                ui.close_menu();
-            }
-            ui.separator();
-        }
-        let target = app.context_ground.or(hover);
-        if ui.button(t("Set player start here")).clicked() {
-            if let (Some(h), Some(d)) = (target, app.doc.as_mut()) {
-                d.world.meta.spawn = [h[0], h[2]];
-                d.history.revision += 1;
-            }
-            ui.close_menu();
-        }
-        if ui.button(t("Place selected model here")).clicked() {
-            if let (Some(h), Some(m)) = (target, app.place.model.clone()) {
-                place_model(app, &m, h[0], h[2]);
-            }
-            ui.close_menu();
-        }
-        if ui.button(t("Move camera here")).clicked() {
-            if let Some(h) = target {
-                app.camera.pos = [h[0], h[1] + 25.0, h[2]];
-                app.top_center = [h[0], h[2]];
-            }
-            ui.close_menu();
-        }
-    });
+        });
+    }
+    if let Some(path) = replace_variant {
+        app.replace_selection(&[path]);
+    }
     if let Some(m) = reveal {
         app.show_in_browser(&m);
     }

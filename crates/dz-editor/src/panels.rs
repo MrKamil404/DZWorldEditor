@@ -6158,6 +6158,11 @@ fn settings_display(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
         {
             app.settings.save();
         }
+        row(ui, &t("Radial menu size"), |ui| {
+            if ui.add_enabled(app.settings.radial_context_menu, crate::theme::ValueField::new(&mut app.settings.radial_menu_scale, 0.7..=1.5)).changed() {
+                app.settings.save();
+            }
+        });
     });
     section(ui, &icons::with(icons::LAYOUT, &t("Layout")), true, |ui| {
         about(ui, &t("Puts every panel back where it was at first, at its first size."));
@@ -6319,6 +6324,8 @@ fn settings_general(app: &mut App, ui: &mut egui::Ui) {
     });
     section(ui, &icons::with(icons::GEAR, &t("Application")), true, |ui| {
         theme::check_row(ui, &mut app.settings.check_updates, t("Check for updates at start"));
+        theme::check_row(ui, &mut app.settings.radial_context_menu, t("Use radial context menu in viewport"))
+            .on_hover_text(t("Right-clicking in the 3D or top view opens a circular radial menu with quick actions and object variants. Turn off for the classic list menu."));
         theme::check_row(ui, &mut app.settings.experimental, t("Show experimental features"))
             .on_hover_text(t("Features still being worked on, which may change or not work fully yet."));
         about(ui, &t("For now: the mission editor, generated roads and model kits."));

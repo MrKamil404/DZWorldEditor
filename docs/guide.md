@@ -64,7 +64,13 @@ turn on **Open the last project at start** in `Edit > Settings > General > Proje
   by; **Ground**, objects that stick to the ground; **Surface**, placing objects on top of other
   objects, `Shift+End`; and **Snap**, objects pulled against the objects next to them, `K`), the views (3D, 2D, 3D | 2D) and **Build** and **Play**.
 * **Tools** (left): the settings of the current tab. The panel is named after the tab.
-* **Viewport**: the map in 3D, in 2D, or both side by side, with a thin yellow frame.
+* **Viewport**: the map in 3D, in 2D, or both side by side, with a thin yellow frame. Right-click in
+  the view to open the radial context menu: swap the selected object for a sibling variant (such as
+  a damaged, holed, corner or pole fence piece, shown with 3D thumbnails), create a prefab, preset
+  or forest preset from the selection, reveal the model in the Content Browser, place the selected
+  model, move the camera or set the player start. Change its size in **Settings > Display > Radial
+  menu size**, or switch back to the classic list in **Settings > General > Use radial context menu
+  in viewport**.
 * **Outliner** (right): terrain, mask and satellite modifiers, generators, roads and object
   layers. Click one to select it; the **Details** below it shows and changes what is selected.
   The arrow beside an object layer lists its objects: click one to select it, double-click to move
