@@ -59,6 +59,7 @@ mod roundabouts;
 mod team_ui;
 mod updater;
 mod viewport;
+mod walk_mode;
 
 use eframe::egui;
 
@@ -100,6 +101,9 @@ impl eframe::App for Host {
         dayz_road_tool::drive::set(&self.app.settings.tools.work_drive);
         self.app.tick();
         panels::ui(&mut self.app, ctx);
+        if self.app.walk_drop_drag && !ctx.input(|i| i.pointer.primary_down()) {
+            self.app.walk_drop_drag = false;
+        }
         theme::follow_windows(ctx, &self.app.settings.theme);
         viewport::run_script(&mut self.app, ctx);
         self.app.handle_screenshots(ctx);
@@ -111,6 +115,9 @@ impl eframe::App for Host {
         }
     }
     fn on_exit(&mut self) {
+        if self.app.walk.is_some() {
+            crate::walk_mode::release_cursor(&self.app.ctx);
+        }
         self.app.settings.camera_speed = self.app.camera.speed;
         self.app.settings.save();
         if self.app.lib_dirty {

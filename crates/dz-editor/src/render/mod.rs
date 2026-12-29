@@ -1001,6 +1001,20 @@ impl Renderer {
         self.uploads.push(Upload::Mesh(Box::new(m)));
     }
 
+    pub fn update_mesh_vertices(&mut self, key: (u32, u8), vertices: Vec<f32>) {
+        // Coalesce multiple updates for the same dynamic mesh key within one frame.
+        if let Some(Upload::UpdateMeshVertices { vertices: prev, .. }) = self
+            .uploads
+            .iter_mut()
+            .rev()
+            .find(|u| matches!(u, Upload::UpdateMeshVertices { key: k, .. } if *k == key))
+        {
+            *prev = vertices;
+            return;
+        }
+        self.uploads.push(Upload::UpdateMeshVertices { key, vertices });
+    }
+
     fn keep_occluder(&mut self, m: &MeshData) {
         const MAX_TRIANGLES: usize = 40_000;
         if m.water || m.decal || m.conform || m.key.0 >= crate::viewport::MISSION_BASE {
@@ -1084,7 +1098,7 @@ impl Renderer {
     }
 
     pub fn clear_models(&mut self) {
-        self.uploads.retain(|u| !matches!(u, Upload::Mesh(_)));
+        self.uploads.retain(|u| !matches!(u, Upload::Mesh(_) | Upload::UpdateMeshVertices { .. }));
         self.uploads.push(Upload::ClearModels);
     }
 
@@ -1539,12 +1553,25 @@ impl Renderer {
                     }
                 }
                 Upload::Mesh(m) => {
-                    if meshes_this_frame >= 1 && started.elapsed().as_secs_f32() > 0.004 {
+                    let priority = m.key.0 >= crate::walk_mode::WALK_CHAR_BASE;
+                    if !priority && meshes_this_frame >= 1 && started.elapsed().as_secs_f32() > 0.004 {
                         rest.push(Upload::Mesh(m));
                         continue;
                     }
-                    meshes_this_frame += 1;
+                    if !priority {
+                        meshes_this_frame += 1;
+                    }
                     self.upload_mesh(device, queue, encoder, *m, now);
+                }
+                Upload::UpdateMeshVertices { key, vertices } => {
+                    if let Some(gpu) = self.gpu.as_ref() {
+                        if let Some(mesh) = gpu.models.get(&key) {
+                            let bytes = bytemuck::cast_slice::<f32, u8>(&vertices);
+                            if bytes.len() as u64 <= mesh.vbo.size() {
+                                queue.write_buffer(&mesh.vbo, 0, bytes);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2053,6 +2080,23 @@ impl Renderer {
         );
 
         // Draw 3-cascade CSM shadow passes (terrain + shadow-casting objects).
+        let has_walk_shadows = f
+            .objects
+            .preview_groups
+            .iter()
+            .any(|&(key, _, count)| count > 0 && key.0 >= crate::walk_mode::WALK_CHAR_BASE);
+        if !f.objects.preview_groups.is_empty() {
+            grow_buffer(
+                device,
+                queue,
+                &mut view_gpu.preview_instances,
+                "preview_instances",
+                wgpu::BufferUsages::VERTEX,
+                bytemuck::cast_slice(&f.objects.preview_instances),
+                64,
+            );
+        }
+
         let mut csm_lights_wgpu = [[0.0f32; 16]; 3];
         let mut csm_splits = [0.0f32; 4];
         let mut csm_biases = [0.0f32; 4];
@@ -2064,7 +2108,7 @@ impl Renderer {
             csm_biases = [csm.biases[0], csm.biases[1], csm.biases[2], 0.0];
 
             let ptr = Arc::as_ptr(&f.objects.shadow_instances) as usize;
-            if shadow_realloc || gpu.shadow_drawn != Some(ptr) || gpu.shadow_light != Some(csm.matrices) {
+            if shadow_realloc || has_walk_shadows || gpu.shadow_drawn != Some(ptr) || gpu.shadow_light != Some(csm.matrices) {
                 gpu.shadow_light = Some(csm.matrices);
                 gpu.shadow_drawn = Some(ptr);
                 if !f.objects.shadow_instances.is_empty() {
@@ -2147,6 +2191,36 @@ impl Renderer {
                                 pass.set_vertex_buffer(1, inst_buf.slice(..));
                                 for &(key, first, count) in f.objects.shadow_groups.iter() {
                                     if count == 0 {
+                                        continue;
+                                    }
+                                    let Some(m) = gpu.models.get(&key).filter(|m| {
+                                        !m.water && !m.conform && !m.decal && (m.passes & (PASS_OPAQUE | PASS_DECAL)) != 0
+                                    }) else {
+                                        continue;
+                                    };
+                                    pass.set_vertex_buffer(0, m.vbo.slice(..));
+                                    pass.set_index_buffer(m.ebo.slice(..), wgpu::IndexFormat::Uint32);
+                                    for ((start, n, _has_tex, _def_bg, def_shadow_bg, mat), bpass) in
+                                        m.batches.iter().zip(&m.batch_pass)
+                                    {
+                                        if *bpass != PASS_OPAQUE && *bpass != PASS_DECAL || *n == 0 {
+                                            continue;
+                                        }
+                                        let sbg = mat.as_ref().map_or(def_shadow_bg, |mt| &mt.shadow_bind_group);
+                                        pass.set_bind_group(1, sbg, &[]);
+                                        pass.draw_indexed(*start..(*start + *n), 0, first..(first + count));
+                                    }
+                                }
+                            }
+                        }
+                        // Dynamic walk-mode character & open door shadows into CSM cascade.
+                        if !f.objects.preview_groups.is_empty() {
+                            if let Some(inst_buf) = &view_gpu.preview_instances {
+                                pass.set_pipeline(&gpu.pipelines.shadow);
+                                pass.set_bind_group(0, &view_gpu.shadow_frame_bgs[ci], &[]);
+                                pass.set_vertex_buffer(1, inst_buf.slice(..));
+                                for &(key, first, count) in f.objects.preview_groups.iter() {
+                                    if count == 0 || key.0 < crate::walk_mode::WALK_CHAR_BASE {
                                         continue;
                                     }
                                     let Some(m) = gpu.models.get(&key).filter(|m| {
@@ -2353,17 +2427,6 @@ impl Renderer {
                 );
             }
             view_gpu.instances_uploaded = Some(ptr);
-        }
-        if !f.objects.preview_groups.is_empty() {
-            grow_buffer(
-                device,
-                queue,
-                &mut view_gpu.preview_instances,
-                "preview_instances",
-                wgpu::BufferUsages::VERTEX,
-                bytemuck::cast_slice(&f.objects.preview_instances),
-                64,
-            );
         }
 
         // Combined boxes buffer (`boxes` followed by `preview_boxes`).

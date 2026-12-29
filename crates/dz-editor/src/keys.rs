@@ -177,10 +177,25 @@ pub enum Action {
     ObjectEraser,
     /// Interactive base-point snapping: pick a vertex/midpoint on the selection and move it to a 3D target.
     SnapBasePoint,
+    /// Toggle in-editor character walk mode near the camera.
+    WalkMode,
+    /// Start or exit in-editor Quick preview at Player start.
+    WalkQuickPreview,
+    /// Walk mode movement and actions (only active while walking).
+    WalkForward,
+    WalkBack,
+    WalkLeft,
+    WalkRight,
+    WalkJump,
+    WalkCrouch,
+    WalkProne,
+    WalkInteract,
+    WalkToggleView,
+    WalkTeleport,
 }
 
 impl Action {
-    pub const ALL: [Action; 71] = [
+    pub const ALL: [Action; 83] = [
         Action::NewProject, Action::Open, Action::Save, Action::SaveAs, Action::Undo, Action::Redo, Action::Settings, Action::Commands, Action::Shortcuts, Action::Build, Action::Play,
         Action::SelectAll, Action::FindObjects, Action::Deselect, Action::Duplicate, Action::CopyAhead, Action::CopyBehind, Action::JoinNeighbour, Action::DropOnSurface, Action::HideSelected, Action::ShowHidden, Action::IsolateSelection, Action::PasteHere, Action::PasteLast, Action::Delete, Action::Focus, Action::GoTo, Action::Underground,
         Action::ModeSelect, Action::ModeSculpt, Action::ModePaint, Action::ModePlace, Action::ModeForest, Action::ModeRoads, Action::ModeShapes, Action::ModeKeyPoints, Action::ModeSatellite, Action::ModeMission, Action::ObjectEraser,
@@ -189,6 +204,7 @@ impl Action {
         Action::BrushSmaller, Action::BrushBigger, Action::BrushWeaker, Action::BrushStronger, Action::SearchAssets, Action::ToggleHints,
         Action::RoadPieceAdd, Action::RoadPiecePrev, Action::RoadPieceNext, Action::RoadPieceSide,
         Action::CameraForward, Action::CameraBack, Action::CameraLeft, Action::CameraRight, Action::CameraUp, Action::CameraDown,
+        Action::WalkMode, Action::WalkQuickPreview, Action::WalkForward, Action::WalkBack, Action::WalkLeft, Action::WalkRight, Action::WalkJump, Action::WalkCrouch, Action::WalkProne, Action::WalkInteract, Action::WalkToggleView, Action::WalkTeleport,
     ];
     /// Whether version 0.6.1 has this action. Its settings cannot hold any other.
     fn in_0_6_1(self) -> bool {
@@ -267,6 +283,18 @@ impl Action {
             Action::CameraRight => "Fly right",
             Action::CameraUp => "Fly up",
             Action::CameraDown => "Fly down",
+            Action::WalkMode => "Walk on the map",
+            Action::WalkQuickPreview => "Quick preview",
+            Action::WalkForward => "Walk forward",
+            Action::WalkBack => "Walk back",
+            Action::WalkLeft => "Walk left",
+            Action::WalkRight => "Walk right",
+            Action::WalkJump => "Jump / climb / vault",
+            Action::WalkCrouch => "Crouch",
+            Action::WalkProne => "Prone",
+            Action::WalkInteract => "Interact (door / ladder)",
+            Action::WalkToggleView => "Switch 1PP / 3PP",
+            Action::WalkTeleport => "Teleport to aim",
         }
     }
     pub fn group(self) -> &'static str {
@@ -279,6 +307,7 @@ impl Action {
             RoadPieceAdd | RoadPiecePrev | RoadPieceNext | RoadPieceSide => "Roads piece by piece",
             BrushSmaller | BrushBigger | BrushWeaker | BrushStronger => "Brushes",
             CameraForward | CameraBack | CameraLeft | CameraRight | CameraUp | CameraDown => "Camera (with the right mouse button held)",
+            WalkMode | WalkQuickPreview | WalkForward | WalkBack | WalkLeft | WalkRight | WalkJump | WalkCrouch | WalkProne | WalkInteract | WalkToggleView | WalkTeleport => "Walk mode",
         }
     }
     pub fn default_key(self) -> Option<Shortcut> {
@@ -356,11 +385,39 @@ impl Action {
             CameraRight => Shortcut::new(Key::D),
             CameraUp => Shortcut::new(Key::E),
             CameraDown => Shortcut::new(Key::Q),
+            WalkMode => Shortcut::alt(Key::W),
+            WalkQuickPreview => Shortcut::shift(Key::F5),
+            WalkForward => Shortcut::new(Key::W),
+            WalkBack => Shortcut::new(Key::S),
+            WalkLeft => Shortcut::new(Key::A),
+            WalkRight => Shortcut::new(Key::D),
+            WalkJump => Shortcut::new(Key::Space),
+            WalkCrouch => Shortcut::new(Key::C),
+            WalkProne => Shortcut::new(Key::Z),
+            WalkInteract => Shortcut::new(Key::F),
+            WalkToggleView => Shortcut::new(Key::V),
+            WalkTeleport => Shortcut::new(Key::H),
         })
     }
     /// Fly keys are held while the right mouse button is, so they may share keys with the rest.
     fn while_flying(self) -> bool {
         self.group().starts_with("Camera")
+    }
+    /// Walk controls are only active while walking on the map, so they may share keys with editor tools.
+    fn while_walking(self) -> bool {
+        matches!(
+            self,
+            Action::WalkForward
+                | Action::WalkBack
+                | Action::WalkLeft
+                | Action::WalkRight
+                | Action::WalkJump
+                | Action::WalkCrouch
+                | Action::WalkProne
+                | Action::WalkInteract
+                | Action::WalkToggleView
+                | Action::WalkTeleport
+        )
     }
     /// Pressed again and again while the key is held.
     fn repeats(self) -> bool {
@@ -528,12 +585,17 @@ impl KeyMap {
     pub fn down(&self, i: &egui::InputState, a: Action) -> bool {
         self.get(a).is_some_and(|s| i.key_down(s.key))
     }
+    /// True once when the action's key was pressed, ignoring Shift/Ctrl modifiers (used in walk
+    /// mode where Shift sprints and Ctrl walks while pressing Space/C/F/V).
+    pub fn pressed_any_mod(&self, i: &egui::InputState, a: Action) -> bool {
+        self.get(a).is_some_and(|s| i.key_pressed(s.key))
+    }
     /// Actions that share a key with another one they could clash with.
     pub fn clashes(&self) -> Vec<(Action, Action)> {
         let mut out = Vec::new();
         for (n, a) in Action::ALL.iter().enumerate() {
             for b in &Action::ALL[n + 1..] {
-                if a.while_flying() != b.while_flying() {
+                if a.while_flying() != b.while_flying() || a.while_walking() != b.while_walking() {
                     continue;
                 }
                 if let (Some(x), Some(y)) = (self.get(*a), self.get(*b)) {
@@ -555,6 +617,7 @@ pub(crate) fn group_icon(group: &str) -> &'static str {
         "View" => crate::icons::EYE,
         "Roads piece by piece" => crate::icons::PATH,
         "Brushes" => crate::icons::PAINT_BRUSH,
+        "Walk mode" => crate::icons::PERSON_SIMPLE_WALK,
         _ => crate::icons::CAMERA,
     }
 }

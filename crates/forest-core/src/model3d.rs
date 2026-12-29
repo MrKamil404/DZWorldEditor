@@ -539,6 +539,167 @@ pub fn load_model_detail(path: &Path, root: &Path, max_texture: u32, gpu_texture
 }
 
 fn build_mesh(lod: &odol::Lod, root: &Path, max_texture: u32, gpu_texture: u32) -> Result<ModelMesh, String> {
+    build_mesh_filtered(lod, root, max_texture, gpu_texture, None, None)
+}
+
+/// Skinned character or clothing part loaded from a DayZ ODOL `.p3d` in skeleton world space.
+pub struct SkinnedPart {
+    pub mesh: ModelMesh,
+    pub weights: Vec<crate::anm::SkinWeights>,
+}
+
+/// Loads visual LOD 0 of a character or clothing ODOL model, shifts its vertices by its ODOL
+/// `bounding_center` into skeleton bind-pose space, applies an optional texture override for
+/// `personality` / untextured faces, and binds per-vertex bone weights against `skeleton`.
+pub fn load_skinned_part(
+    path: &Path,
+    root: &Path,
+    max_texture: u32,
+    gpu_texture: u32,
+    skeleton: &crate::anm::Skeleton,
+    skin_texture: Option<&str>,
+) -> Result<SkinnedPart, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if let Some(msg) = describe_format_error(&bytes) {
+        return Err(msg);
+    }
+    let center = odol::bounding_center(&bytes).unwrap_or([0.0; 3]);
+    let anims = odol::read_animations(&bytes).unwrap_or_default();
+    let resolutions = odol::resolutions(&bytes).map_err(|e| format!("{}: {e:#}", path.display()))?;
+    let first = resolutions
+        .iter()
+        .position(|r| *r < 1000.0)
+        .ok_or_else(|| "The model has no visual LOD".to_string())?;
+    let mut lods = odol::read(&bytes, |i, _| i == first).map_err(|e| format!("{}: {e:#}", path.display()))?;
+    let lod = lods.pop().ok_or_else(|| "The model has no LODs".to_string())?;
+    let weights = crate::anm::build_lod_skin_weights(&lod, &anims.bones, skeleton);
+    let mut mesh = build_mesh_filtered(&lod, root, max_texture, gpu_texture, None, skin_texture)?;
+    for v in &mut mesh.vertices {
+        v.pos[0] += center[0];
+        v.pos[1] += center[1];
+        v.pos[2] += center[2];
+    }
+    for k in 0..3 {
+        mesh.min[k] += center[k];
+        mesh.max[k] += center[k];
+    }
+    Ok(SkinnedPart { mesh, weights })
+}
+
+/// A building visual LOD 0 split into its static hull (without door leaves) and one mesh per
+/// door selection, so open/animating doors can be drawn with independent hinge transforms.
+pub struct SplitDoorMeshes {
+    pub body: Option<ModelMesh>,
+    pub leaves: Vec<(String, ModelMesh)>,
+    pub center: [f32; 3],
+}
+
+/// Loads visual LOD 0 of an ODOL or MLOD building split into a doorless hull and individual door leaves.
+pub fn load_split_door_meshes(
+    path: &Path,
+    root: &Path,
+    max_texture: u32,
+    gpu_texture: u32,
+    door_bones: &[String],
+) -> Result<SplitDoorMeshes, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.starts_with(b"MLOD") {
+        let model = crate::mlod::Model::read(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        let lod = model.visual().ok_or_else(|| "The MLOD model has no visual LOD".to_string())?;
+        let nv = lod.points.len();
+        let mut all_door_faces = std::collections::HashSet::new();
+        let mut per_door: Vec<(String, std::collections::HashSet<usize>)> = Vec::new();
+        for bone in door_bones {
+            let mut set = std::collections::HashSet::new();
+            for (name, data) in lod.selections() {
+                if name.eq_ignore_ascii_case(bone) {
+                    for (fi, &w) in data[nv..].iter().enumerate() {
+                        if w != 0 {
+                            set.insert(fi);
+                        }
+                    }
+                }
+            }
+            if !set.is_empty() {
+                all_door_faces.extend(set.iter().copied());
+                per_door.push((bone.clone(), set));
+            }
+        }
+        let body = build_mlod_mesh_filtered(
+            lod,
+            root,
+            max_texture,
+            gpu_texture,
+            Some(&|fi| !all_door_faces.contains(&fi)),
+        )
+        .ok();
+        let mut leaves = Vec::new();
+        for (bone, set) in per_door {
+            if let Ok(leaf_mesh) = build_mlod_mesh_filtered(
+                lod,
+                root,
+                max_texture,
+                gpu_texture,
+                Some(&|fi| set.contains(&fi)),
+            ) {
+                leaves.push((bone, leaf_mesh));
+            }
+        }
+        return Ok(SplitDoorMeshes { body, leaves, center: [0.0; 3] });
+    }
+    if let Some(msg) = describe_format_error(&bytes) {
+        return Err(msg);
+    }
+    let center = odol::bounding_center(&bytes).unwrap_or([0.0; 3]);
+    let resolutions = odol::resolutions(&bytes).map_err(|e| format!("{}: {e:#}", path.display()))?;
+    let first = resolutions
+        .iter()
+        .position(|r| *r < 1000.0)
+        .ok_or_else(|| "The model has no visual LOD".to_string())?;
+    let mut lods = odol::read(&bytes, |i, _| i == first).map_err(|e| format!("{}: {e:#}", path.display()))?;
+    let lod = lods.pop().ok_or_else(|| "The model has no LODs".to_string())?;
+    let mut all_door_faces = std::collections::HashSet::new();
+    let mut per_door: Vec<(String, std::collections::HashSet<usize>)> = Vec::new();
+    for bone in door_bones {
+        let set: std::collections::HashSet<usize> = lod.faces_of(bone).iter().map(|&f| f as usize).collect();
+        if !set.is_empty() {
+            all_door_faces.extend(set.iter().copied());
+            per_door.push((bone.clone(), set));
+        }
+    }
+    let body = build_mesh_filtered(
+        &lod,
+        root,
+        max_texture,
+        gpu_texture,
+        Some(&|fi| !all_door_faces.contains(&fi)),
+        None,
+    )
+    .ok();
+    let mut leaves = Vec::new();
+    for (bone, set) in per_door {
+        if let Ok(leaf_mesh) = build_mesh_filtered(
+            &lod,
+            root,
+            max_texture,
+            gpu_texture,
+            Some(&|fi| set.contains(&fi)),
+            None,
+        ) {
+            leaves.push((bone, leaf_mesh));
+        }
+    }
+    Ok(SplitDoorMeshes { body, leaves, center })
+}
+
+fn build_mesh_filtered(
+    lod: &odol::Lod,
+    root: &Path,
+    max_texture: u32,
+    gpu_texture: u32,
+    face_keep: Option<&dyn Fn(usize) -> bool>,
+    fallback_texture: Option<&str>,
+) -> Result<ModelMesh, String> {
     if lod.vertices.is_empty() || lod.faces.is_empty() {
         return Err("The model LOD is empty".into());
     }
@@ -546,6 +707,24 @@ fn build_mesh(lod: &odol::Lod, root: &Path, max_texture: u32, gpu_texture: u32) 
     let mut mesh = ModelMesh::default();
     // kolejność tekstur z modelu → miejsce w `mesh.textures`; błąd odczytu = kolor zastępczy
     let mut texture_slots: HashMap<u16, Option<usize>> = HashMap::new();
+    let fallback_slot = fallback_texture.and_then(|name| {
+        let bytes = texture_path(root, name).and_then(|p| std::fs::read(p).ok())?;
+        let raw = (gpu_texture > 0).then(|| paa::read_raw(&bytes, gpu_texture).ok()).flatten().map(std::sync::Arc::new);
+        let t = paa::decode(&bytes, max_texture).ok()?;
+        mesh.textures.push(TextureImage { width: t.width, height: t.height, rgba: t.rgba, raw });
+        mesh.texture_names.push(name.to_ascii_lowercase());
+        Some(mesh.textures.len() - 1)
+    });
+    // When building a filtered sub-mesh (e.g. an individual door leaf), only load textures
+    // referenced by the kept faces instead of re-decoding every texture in the entire building.
+    let used_textures: Option<std::collections::HashSet<u16>> = face_keep.map(|keep| {
+        lod.faces
+            .iter()
+            .enumerate()
+            .filter(|&(fi, _)| keep(fi))
+            .filter_map(|(fi, _)| lod.face_textures.get(fi).copied())
+            .collect()
+    });
     // Only the tree shaders lift their dark colour textures; fences and windows keep theirs.
     let foliage: std::collections::HashSet<u16> = lod
         .face_textures
@@ -555,6 +734,16 @@ fn build_mesh(lod: &odol::Lod, root: &Path, max_texture: u32, gpu_texture: u32) 
         .map(|(t, _)| *t)
         .collect();
     for (i, name) in lod.textures.iter().enumerate() {
+        if used_textures.as_ref().is_some_and(|u| !u.contains(&(i as u16))) {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        if fallback_slot.is_some()
+            && (lower.trim().is_empty() || lower.starts_with("#(") || lower.contains("dummy"))
+        {
+            texture_slots.insert(i as u16, fallback_slot);
+            continue;
+        }
         let leaves = foliage.contains(&(i as u16));
         let bytes = texture_path(root, name).and_then(|p| std::fs::read(p).ok());
         // Leaves are brightened pixel by pixel, so they are decoded; the rest stays compressed.
@@ -631,7 +820,7 @@ fn build_mesh(lod: &odol::Lod, root: &Path, max_texture: u32, gpu_texture: u32) 
                 && face.iter().any(|v| lod.vertices.get(*v as usize).is_some_and(|p| proxy_points.iter().any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 0.01)))))
     };
     for (face_index, face) in lod.faces.iter().enumerate() {
-        if !valid(face) || proxy_triangle(face_index, face) {
+        if !valid(face) || proxy_triangle(face_index, face) || face_keep.is_some_and(|f| !f(face_index)) {
             continue;
         }
         let key = (lod.face_textures.get(face_index).copied().unwrap_or(u16::MAX), lod.face_materials.get(face_index).copied().unwrap_or(-1));
@@ -661,13 +850,127 @@ fn build_mesh(lod: &odol::Lod, root: &Path, max_texture: u32, gpu_texture: u32) 
         mesh.batches.push(Batch {
             first_index: mesh.indices.len() as u32,
             index_count: group.len() as u32,
-            texture: texture_slots.get(&key.0).copied().flatten(),
+            texture: texture_slots.get(&key.0).copied().flatten().or(fallback_slot),
             shading,
         });
         mesh.indices.extend_from_slice(group);
     }
     if mesh.indices.is_empty() {
         return Err("The model LOD has no triangles".into());
+    }
+
+    mesh.min = [f32::MAX; 3];
+    mesh.max = [f32::MIN; 3];
+    for &i in &mesh.indices {
+        let p = mesh.vertices[i as usize].pos;
+        for a in 0..3 {
+            mesh.min[a] = mesh.min[a].min(p[a]);
+            mesh.max[a] = mesh.max[a].max(p[a]);
+        }
+    }
+    Ok(mesh)
+}
+
+/// Builds a renderable [`ModelMesh`] from an unbinarized MLOD visual LOD (optionally filtering faces).
+fn build_mlod_mesh_filtered(
+    lod: &crate::mlod::Lod,
+    root: &Path,
+    max_texture: u32,
+    gpu_texture: u32,
+    face_keep: Option<&dyn Fn(usize) -> bool>,
+) -> Result<ModelMesh, String> {
+    if lod.points.is_empty() || lod.faces.is_empty() {
+        return Err("The MLOD LOD is empty".into());
+    }
+    let nv = lod.points.len();
+    let mut proxy_faces = vec![false; lod.faces.len()];
+    for (name, data) in lod.selections() {
+        if name.len() >= 6 && name[..6].eq_ignore_ascii_case("proxy:") {
+            for (fi, &w) in data[nv..].iter().enumerate() {
+                if w != 0 {
+                    proxy_faces[fi] = true;
+                }
+            }
+        }
+    }
+
+    let mut mesh = ModelMesh::default();
+    let mut tex_cache: HashMap<String, Option<usize>> = HashMap::new();
+    let mut order: Vec<(String, String)> = Vec::new();
+    let mut groups: HashMap<(String, String), Vec<u32>> = HashMap::new();
+
+    for (fi, face) in lod.faces.iter().enumerate() {
+        if proxy_faces[fi] || face_keep.is_some_and(|f| !f(fi)) {
+            continue;
+        }
+        let corners = face.corners();
+        if corners.len() < 3 {
+            continue;
+        }
+        let p0 = lod.points[corners[0].point as usize].0;
+        let p1 = lod.points[corners[1].point as usize].0;
+        let p2 = lod.points[corners[2].point as usize].0;
+        let face_n = normalize(cross(sub(p1, p0), sub(p2, p0)));
+        let base = mesh.vertices.len() as u32;
+        for c in corners {
+            let pos = lod.points[c.point as usize].0;
+            let raw_n = lod.normals.get(c.normal as usize).copied().unwrap_or(face_n);
+            // MLOD stores inward-pointing normals on some models; align with face winding.
+            let n = if dot(raw_n, raw_n) > 0.25 {
+                if dot(raw_n, face_n) < 0.0 {
+                    normalize([-raw_n[0], -raw_n[1], -raw_n[2]])
+                } else {
+                    normalize(raw_n)
+                }
+            } else {
+                face_n
+            };
+            mesh.vertices.push(Vertex { pos, normal: n, uv: c.uv, uv2: c.uv });
+        }
+        let key = (face.texture.to_ascii_lowercase(), face.material.to_ascii_lowercase());
+        let group = groups.entry(key.clone()).or_insert_with(|| {
+            order.push(key);
+            Vec::new()
+        });
+        for k in 1..corners.len() - 1 {
+            group.extend([base, base + k as u32, base + k as u32 + 1]);
+        }
+    }
+
+    if order.is_empty() {
+        return Err("The MLOD LOD has no triangles".into());
+    }
+
+    for (tex_name, _mat_name) in order {
+        let group = &groups[&(tex_name.clone(), _mat_name)];
+        let texture = if let Some(&slot) = tex_cache.get(&tex_name) {
+            slot
+        } else {
+            let bytes = texture_path(root, &tex_name).and_then(|p| std::fs::read(p).ok());
+            let raw = bytes
+                .as_ref()
+                .filter(|_| gpu_texture > 0)
+                .and_then(|b| paa::read_raw(b, gpu_texture).ok())
+                .map(std::sync::Arc::new);
+            let image = bytes
+                .and_then(|b| paa::decode(&b, max_texture).ok())
+                .map(|t| TextureImage { width: t.width, height: t.height, rgba: t.rgba, raw })
+                .or_else(|| procedural_color(&tex_name));
+            let slot = image.map(|img| {
+                mesh.textures.push(img);
+                mesh.texture_names.push(tex_name.clone());
+                mesh.textures.len() - 1
+            });
+            tex_cache.insert(tex_name, slot);
+            slot
+        };
+        mesh.batches.push(Batch {
+            first_index: mesh.indices.len() as u32,
+            index_count: group.len() as u32,
+            texture,
+            shading: None,
+        });
+        mesh.indices.extend_from_slice(group);
     }
 
     mesh.min = [f32::MAX; 3];

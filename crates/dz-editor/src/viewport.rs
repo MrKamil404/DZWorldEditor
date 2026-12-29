@@ -39,7 +39,7 @@ pub struct ViewCache {
     /// only turns keeps it.
     bare: Option<(BareKey, Vec<bool>)>,
     frames_since: u32,
-    toggles: Option<(bool, bool, Shading, i32, bool, u32, i32, u64, bool, (u64, u64), bool)>,
+    toggles: Option<(bool, bool, Shading, i32, bool, u32, i32, u64, bool, (u64, u64), bool, u64)>,
     /// Objects left out of the last view because terrain or other objects hide them.
     pub occluded: usize,
     /// Objects whose geometry hid others in the last view.
@@ -832,6 +832,8 @@ struct Listed<'a> {
     tint: [f32; 4],
     /// In the view; otherwise it may only cast a shadow into it.
     seen: bool,
+    /// Building is rendered dynamically with split moving doors in walk mode (keep its proxies!).
+    walk_split: bool,
 }
 
 fn write_box(out: &mut Vec<f32>, o: &Obj, y: f32, info: &ModelInfo, tint: [f32; 4], min_size: f32) {
@@ -887,7 +889,35 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
     let shift = dot(sub(cache.eye, v.eye), sub(cache.eye, v.eye)).sqrt();
     let shadow_range = app.settings.lighting.shadow_range;
     let ghost_version = crate::mission_ui::ghosts_of(&app.mission, app.mode).map_or(0, |g| g.version() | 1);
-    let toggles = (app.show_grass, app.show_shadows, if top { app.shading2 } else { app.shading3 }, shadow_range as i32, app.grass_under_objects, world.holes_rev, (app.settings.grass_ground_color * 100.0) as i32, ghost_version, app.show_proxies, (app.proxies.rev, app.net.rev), app.settings.occlusion && !app.camera_under);
+    let walk_door_objs: std::collections::HashSet<u32> = if !top {
+        app.walk
+            .as_ref()
+            .filter(|w| w.ctrl.doors.values().any(|st| st.phase > 1e-4 || st.target > 0.5))
+            .map(|w| {
+                let r = app.renderer.lock().unwrap();
+                w.ctrl
+                    .doors
+                    .iter()
+                    .filter(|(_, st)| st.phase > 1e-4 || st.target > 0.5)
+                    .filter(|(&(oid, _), _)| {
+                        world
+                            .objects
+                            .get(oid)
+                            .and_then(|o| w.door_meshes.body_key(o.model))
+                            .is_some_and(|bk| r.has_model(bk))
+                    })
+                    .map(|(&(oid, _), _)| oid)
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        std::collections::HashSet::new()
+    };
+    let mut walk_door_sig = 0u64;
+    for &oid in &walk_door_objs {
+        walk_door_sig ^= (oid as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(13);
+    }
+    let toggles = (app.show_grass, app.show_shadows, if top { app.shading2 } else { app.shading3 }, shadow_range as i32, app.grass_under_objects, world.holes_rev, (app.settings.grass_ground_color * 100.0) as i32, ghost_version, app.show_proxies, (app.proxies.rev, app.net.rev), app.settings.occlusion && !app.camera_under, walk_door_sig);
     let toggled = cache.toggles != Some(toggles);
     let moved = toggled || if v.ortho {
         let margin = v.rect.width().min(v.rect.height()) * v.mpp * 0.2;
@@ -1055,6 +1085,7 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                     if !world.object_visible(o) || hidden.contains(&id) {
                         return None;
                     }
+                    let walk_split = walk_door_objs.contains(&id);
                     let info = &infos[o.model as usize];
                     let y = ObjectStore::origin_y(o, &world.height);
                     let (dx, dy, dz) = (o.x - eye[0], y - eye[1], o.z - eye[2]);
@@ -1075,14 +1106,36 @@ fn prepare_objects_for(app: &mut App, v: &View, top: bool, which: u8) -> ObjectD
                         (at, 3.0)
                     };
                     let seen = !planes.iter().any(|p| p[0] * centre[0] + p[1] * centre[1] + p[2] * centre[2] + p[3] < -reach * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt());
-                    (seen || d < shadow_range).then_some(Listed { o, y, at, placed_m, d, size, sel, tint, seen })
+                    (seen || d < shadow_range).then_some(Listed { o, y, at, placed_m, d, size, sel, tint, seen, walk_split })
             }).collect()
         }).collect();
         {
             {
-                for Listed { o, y, at, placed_m, d, size, sel, tint, seen } in found.into_iter().flatten() {
+                for Listed { o, y, at, placed_m, d, size, sel, tint, seen, walk_split } in found.into_iter().flatten() {
                     let info = &infos[o.model as usize];
                     let (m0, m1) = (o.model, renderer.impostor_layers.get(&o.model));
+                    // Buildings with open/animating doors are drawn dynamically by `append_walk_objects`,
+                    // but we still emit their interior/exterior proxies here so furniture never disappears.
+                    if walk_split {
+                        if seen && show_proxies && d < PROXY_RANGE {
+                            if let Some(list) = app.proxies.get(&world.objects.models[m0 as usize].path, &app.db, &app.ctx) {
+                                for p in list.iter() {
+                                    let (axes, pat) = crate::proxies::place(&placed_m, at, p);
+                                    let id = PROXY_BASE + p.model;
+                                    let want = if d < 40.0 { 0 } else if d < 90.0 { 1 } else { 2 }.min(renderer.lod_count(id).map_or(u8::MAX, |c| c.saturating_sub(1)));
+                                    match renderer.best_lod(id, want).filter(|_| triangles_left > 0) {
+                                        Some((plod, pn)) => {
+                                            triangles_left -= pn as i64;
+                                            write_instance(instances.entry((id, plod)).or_default(), &axes, pat, tint);
+                                            if plod != want { proxy_requests.push((p.model, want)); }
+                                        }
+                                        None => proxy_requests.push((p.model, want)),
+                                    }
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     // Out of the view, it only casts its shadow into it.
                     if !seen {
                         if d < shadow_range && app.show_shadows {
@@ -7033,13 +7086,95 @@ fn append_place_preview(app: &mut App, ctx: &egui::Context, v: &View, resp: &egu
     }
 }
 
+/// Appends the animated DayZ character and any buildings with open/swinging doors into the
+/// frame's dynamic preview draw list so they render smoothly every frame without rebuilding
+/// the static scene draw list.
+fn append_walk_objects(app: &mut App, objects: &mut ObjectDraw) {
+    let Some(doc) = &app.doc else { return };
+    let Some(walk) = &mut app.walk else { return };
+    let world = &doc.world;
+    let neutral = [1.0, 1.0, 1.0, 0.0];
+
+    // 1. Character parts (head hidden in 1PP).
+    let (c_axes, c_at) = walk.character_transform();
+    let keys = walk.rig.visible_keys(walk.ctrl.first_person);
+    let mut r = app.renderer.lock().unwrap();
+    for key in keys {
+        if r.has_model(key) {
+            let first = (objects.preview_instances.len() / 16) as u32;
+            write_instance(&mut objects.preview_instances, &c_axes, c_at, neutral);
+            objects.preview_groups.push((key, first, 1));
+        }
+    }
+
+    // 2. Poll async split-door mesh loads and pre-warm any building whose door is in reach so
+    // pressing F opens it immediately with zero UI freeze.
+    if walk.door_meshes.poll(&mut r) {
+        app.view3.invalidate();
+    }
+    if let Some(dz_core::walk::InteractPrompt::Door { obj_id, .. }) = walk.ctrl.prompt {
+        if let Some(o) = world.objects.get(obj_id) {
+            let path = world.objects.model_path(o);
+            walk.door_meshes.request_load(o.model, path, &app.db, &mut walk.coll_cache, &app.ctx);
+        }
+    }
+
+    // 3. Buildings with active/open doors: draw doorless hull + hinged/sliding leaves.
+    let active_oids: Vec<u32> = {
+        let mut set = std::collections::BTreeSet::new();
+        for (&(oid, _), st) in &walk.ctrl.doors {
+            if st.phase > 1e-4 || st.target > 0.5 {
+                set.insert(oid);
+            }
+        }
+        set.into_iter().collect()
+    };
+    for oid in active_oids {
+        let Some(o) = world.objects.get(oid) else { continue };
+        let path = world.objects.model_path(o);
+        let info = app.db.get(path);
+        let y = ObjectStore::origin_y(o, &world.height);
+        let (placed_m, placed_y) = placed_matrix(o, &info, &world.height, y);
+        let at = [o.x, placed_y, o.z];
+        let coll = walk.coll_cache.get(path, &app.db);
+        if let Some(split) = walk.door_meshes.get_or_request(o.model, path, &app.db, &mut walk.coll_cache, &app.ctx) {
+            if let Some(bkey) = split.body_key {
+                if r.has_model(bkey) {
+                    let first = (objects.preview_instances.len() / 16) as u32;
+                    write_instance(&mut objects.preview_instances, &placed_m, at, neutral);
+                    objects.preview_groups.push((bkey, first, 1));
+                } else {
+                    // Wait for GPU upload of the split body before hiding the static building.
+                    app.view3.invalidate();
+                    continue;
+                }
+            }
+            for &(di, lkey) in &split.leaf_keys {
+                if !r.has_model(lkey) {
+                    continue;
+                }
+                let Some(door) = coll.doors.get(di) else { continue };
+                let phase = walk.ctrl.doors.get(&(oid, di)).map_or(0.0, |s| s.phase);
+                let (l_axes, l_at) = crate::walk_mode::WalkSession::compose_door_transform(&placed_m, at, door, phase);
+                let first = (objects.preview_instances.len() / 16) as u32;
+                write_instance(&mut objects.preview_instances, &l_axes, l_at, neutral);
+                objects.preview_groups.push((lkey, first, 1));
+            }
+        }
+    }
+}
+
 fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     let id = ui.id().with(if top { "top" } else { "persp" });
     let resp = ui.interact(rect, id, Sense::click_and_drag());
+    let walking = !top && app.walk.is_some();
+    let walk_near = if app.walk.as_ref().is_some_and(|w| w.ctrl.first_person) { 0.04 } else { 0.08 };
     let v = {
         let Some(doc) = &app.doc else { return };
         if top {
             View::top(app.top_center, app.top_mpp, rect)
+        } else if walking {
+            View::perspective_near(&app.camera, rect, walk_near, 80_000.0)
         } else {
             let g = doc.world.height.sample(app.camera.pos[0], app.camera.pos[2]);
             View::perspective(&app.camera, rect, (app.camera.pos[1] - g).max(0.5))
@@ -7047,11 +7182,50 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     };
     let ctx = ui.ctx().clone();
     let typing = ctx.wants_keyboard_input();
-    camera_input(app, &ctx, &resp, &v, top, typing);
+    if walking {
+        let mut exit_walk = false;
+        let scripted = app.autoscript.is_some();
+        let sea = app.doc.as_ref().map(|doc| {
+            let resolved = dz_core::world_preview::ResolvedMapConfig::of(&doc.world.meta);
+            let (_, show_water, sea_waves, _) = frame_map_config(app, &resolved, false);
+            dz_core::walk::SeaState {
+                enabled: show_water,
+                sea: doc.world.meta.sea_level,
+                tide: tide(app, &ctx),
+                waves: sea_waves,
+                time: ctx.input(|i| i.time) as f32,
+            }
+        }).unwrap_or(dz_core::walk::SeaState { enabled: false, sea: 0.0, tide: 0.0, waves: 0.0, time: 0.0 });
+        if let (Some(doc), Some(walk)) = (&app.doc, &mut app.walk) {
+            let mut r = app.renderer.lock().unwrap();
+            exit_walk = crate::walk_mode::tick_walk(
+                walk,
+                &ctx,
+                &resp,
+                &doc.world,
+                sea,
+                &app.db,
+                &mut r,
+                &mut app.camera,
+                &app.hidden_objects,
+                &app.settings.keys,
+                scripted,
+            );
+        }
+        if exit_walk {
+            app.stop_walk();
+        }
+    } else {
+        camera_input(app, &ctx, &resp, &v, top, typing);
+    }
+    let walking = !top && app.walk.is_some();
+    let walk_near = if app.walk.as_ref().is_some_and(|w| w.ctrl.first_person) { 0.04 } else { 0.08 };
     let v = {
         let Some(doc) = &app.doc else { return };
         if top {
             View::top(app.top_center, app.top_mpp, rect)
+        } else if walking {
+            View::perspective_near(&app.camera, rect, walk_near, 80_000.0)
         } else {
             let g = doc.world.height.sample(app.camera.pos[0], app.camera.pos[2]);
             View::perspective(&app.camera, rect, (app.camera.pos[1] - g).max(0.5))
@@ -7062,7 +7236,9 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         let (o, dir) = v.ray(m);
         pick_terrain(&d.world.height, o, dir, v.ortho)
     });
-    tool_input(app, &ctx, &resp, &v, hover);
+    if !walking && !app.walk_drop_drag {
+        tool_input(app, &ctx, &resp, &v, hover);
+    }
     // Re-pick only if an active sculpt stroke may have altered terrain heights under the cursor.
     if app.stroke.is_some() {
         hover = resp.hover_pos().and_then(|m| {
@@ -7075,7 +7251,7 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
         app.cursor_ground = hover;
     }
     if let Some(h) = hover {
-        if resp.hovered() {
+        if resp.hovered() && !walking {
             let d = app.doc.as_ref().unwrap();
             let slope = d.world.height.slope(h[0], h[2]);
             let layer = d.world.mask.sample(h[0], h[2], d.world.meta.size_m()) as usize;
@@ -7102,6 +7278,9 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     let picture = app.view_picture.as_mut().filter(|_| !top).and_then(|p| p.take_frame());
     if picture.is_some() {
         objects.boxes = Default::default();
+    } else if walking {
+        objects.boxes = Default::default();
+        append_walk_objects(app, &mut objects);
     } else {
         append_place_preview(app, &ctx, &v, &resp, hover, &mut objects);
     }
@@ -7161,8 +7340,49 @@ fn draw_view(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: bool) {
     }
     ui.painter_at(rect).add(render::callback(app.renderer.clone(), frame));
     refresh_tile_debug(app, hover);
+    if walking {
+        let mut exit_walk = false;
+        if let Some(walk) = &mut app.walk {
+            exit_walk = crate::walk_mode::draw_walk_hud(walk, ui, &v, &app.settings.keys);
+        }
+        if exit_walk {
+            app.stop_walk();
+        }
+        return;
+    }
     draw_overlays(app, ui, &v, &resp, hover);
     fence_openings(app, &ui.painter_at(rect), &v, &ctx, &resp);
+    // Drag-to-spawn character drop preview from the Walk toolbar button.
+    if app.walk_drop_drag {
+        let pointer = ctx.pointer_latest_pos();
+        let over = pointer.is_some_and(|p| rect.contains(p));
+        let painter = ui.painter_at(rect);
+        painter.rect_stroke(
+            rect.shrink(1.0),
+            0.0,
+            Stroke::new(if over { 3.0_f32 } else { 1.5 }, if over { theme::pal().accent } else { crate::palette::tint(theme::pal().accent, 150) }),
+            egui::StrokeKind::Inside,
+        );
+        let drop_pos = pointer.filter(|_| over).and_then(|m| {
+            let d = app.doc.as_ref()?;
+            let (o, dir) = v.ray(m);
+            let ground = pick_terrain(&d.world.height, o, dir, v.ortho);
+            let reach = ground.map(|p| dot(sub(p, o), dir)).unwrap_or(2000.0);
+            let none = std::collections::BTreeSet::new();
+            let hit = raycast_objects(app, o, dir, reach, &none)
+                .map(|(_, p)| p)
+                .or(ground)?;
+            Some([hit[0], hit[1].max(d.world.meta.sea_level), hit[2]])
+        });
+        if let Some(at) = drop_pos {
+            crate::walk_mode::draw_drop_preview(ui, &v, at);
+            if !ctx.input(|i| i.pointer.primary_down()) {
+                app.walk_drop_drag = false;
+                app.start_walk_at(at, app.camera.yaw);
+            }
+        }
+        ctx.request_repaint();
+    }
     if egui::DragAndDrop::has_any_payload(&ctx) {
         let painter = ui.painter_at(rect);
         let over = resp.contains_pointer();
@@ -7530,7 +7750,7 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     if app.mode == Mode::Landscape && app.ground_locked() { app.hole_tool = true; }
     if !app.settings.experimental { app.mission.open = false; }
     crate::panels::HINTS.store(app.settings.show_hints, std::sync::atomic::Ordering::Relaxed);
-    if ctx.wants_keyboard_input() || app.key_capture.is_some() || app.team.merging() {
+    if ctx.wants_keyboard_input() || app.key_capture.is_some() || app.team.merging() || app.walk.is_some() {
         return;
     }
     let looking = ctx.input(|i| i.pointer.secondary_down());
@@ -7556,6 +7776,8 @@ fn shortcuts(app: &mut App, ctx: &egui::Context) {
     program_shortcuts(app, &k);
     if k(Action::Build) && app.doc.is_some() && app.task.is_none() { app.build(false); }
     if k(Action::Play) && app.doc.is_some() && app.task.is_none() { app.build(true); }
+    if k(Action::WalkMode) && app.doc.is_some() { app.start_walk_near_camera(); }
+    if k(Action::WalkQuickPreview) && app.doc.is_some() { app.start_walk_at_player_start(); }
     if k(Action::GoTo) && app.doc.is_some() { crate::goto::open(app); }
     if k(Action::FindObjects) && app.doc.is_some() { crate::find_ui::open(app, None); }
     if k(Action::SearchAssets) {
@@ -8019,6 +8241,68 @@ pub fn run_script(app: &mut App, ctx: &egui::Context) {
     let nums: Vec<f32> = arg.split_whitespace().filter_map(|v| v.parse().ok()).collect();
     match cmd {
         "wait" => app.autoscript.as_mut().unwrap().wait = arg.parse().unwrap_or(10),
+        "walk" => {
+            if nums.len() >= 2 {
+                let y = app.doc.as_ref().map_or(0.0, |d| d.world.height.sample(nums[0], nums[1]).max(d.world.meta.sea_level));
+                let yaw = nums.get(2).copied().unwrap_or(0.0).to_radians();
+                app.start_walk_at([nums[0], y, nums[1]], yaw);
+            } else {
+                app.start_walk_at_player_start();
+            }
+        }
+        "walk_fp" => {
+            if let Some(w) = &mut app.walk {
+                w.ctrl.first_person = !w.ctrl.first_person;
+            }
+        }
+        "walk_door" => {
+            // Position character facing the nearest building door and swing it open for automated UI checks.
+            if let (Some(doc), Some(w)) = (&app.doc, &mut app.walk) {
+                let mut best: Option<(f32, u32, usize, [f32; 3], [f32; 3])> = None;
+                for (oid, o) in doc.world.objects.iter() {
+                    let path = doc.world.objects.model_path(o);
+                    if !path.contains("house") && !path.contains("building") && !path.contains("barn") {
+                        continue;
+                    }
+                    let d2 = (o.x - w.ctrl.pos[0]).powi(2) + (o.z - w.ctrl.pos[2]).powi(2);
+                    if d2 > 60.0 * 60.0 {
+                        continue;
+                    }
+                    let coll = w.coll_cache.get(path, &app.db);
+                    if coll.doors.is_empty() {
+                        continue;
+                    }
+                    let info = app.db.get(path);
+                    let (axes, at) = dz_core::walk::obj_world_transform(o, &info, &doc.world);
+                    let door = &coll.doors[0];
+                    let wp = [
+                        at[0] + axes[0][0] * door.action_pos[0] + axes[1][0] * door.action_pos[1] + axes[2][0] * door.action_pos[2],
+                        at[1] + axes[0][1] * door.action_pos[0] + axes[1][1] * door.action_pos[1] + axes[2][1] * door.action_pos[2],
+                        at[2] + axes[0][2] * door.action_pos[0] + axes[1][2] * door.action_pos[1] + axes[2][2] * door.action_pos[2],
+                    ];
+                    let dist = (wp[0] - w.ctrl.pos[0]).hypot(wp[2] - w.ctrl.pos[2]);
+                    if best.is_none_or(|b| dist < b.0) {
+                        best = Some((dist, oid, 0, wp, [o.x, at[1], o.z]));
+                    }
+                }
+                if let Some((_, oid, di, dp, bcenter)) = best {
+                    // Stand 2.4 m outside the door facing the building door.
+                    let dx = dp[0] - bcenter[0];
+                    let dz = dp[2] - bcenter[2];
+                    let l = dx.hypot(dz).max(0.01);
+                    let sx = dp[0] + (dx / l) * 2.4;
+                    let sz = dp[2] + (dz / l) * 2.4;
+                    let sy = doc.world.height.sample(sx, sz);
+                    let yaw = (-dx).atan2(-dz);
+                    w.ctrl.pos = [sx, sy, sz];
+                    w.ctrl.yaw = yaw;
+                    w.ctrl.cam_yaw = yaw;
+                    w.ctrl.cam_pitch = -0.05;
+                    w.ctrl.doors.insert((oid, di), dz_core::walk::DoorState { phase: 1.0, target: 1.0 });
+                }
+            }
+        }
+        "walk_stop" => app.stop_walk(),
         "open" => app.open_project(arg.into()),
         "closeproject" => app.close_project(),
         // A page of the start window: projects, new or news.

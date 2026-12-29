@@ -1083,6 +1083,12 @@ pub struct App {
     pub team: crate::team_ui::TeamUi,
     /// Built-in live MCP server bridge for AI assistants.
     pub mcp: crate::mcp_bridge::McpBridge,
+    /// Active in-editor DayZ character walk / playtest session.
+    pub walk: Option<crate::walk_mode::WalkSession>,
+    /// Selected character preset for walk mode.
+    pub walk_preset: crate::walk_mode::CharacterPreset,
+    /// True while the user is dragging the Walk toolbar button onto a viewport to drop the character.
+    pub walk_drop_drag: bool,
 }
 
 /// The sounds of steps on the surfaces of the game, read in the background.
@@ -1142,7 +1148,7 @@ impl App {
             impostor_fits: HashMap::new(), sat: Default::default(), biomes: Default::default(), landform: Default::default(), places: Default::default(), planner: Default::default(), roads: Default::default(), lakes_preview: Default::default(), mask_tool: Default::default(), mask_details: Default::default(), pads_read: u64::MAX, applied_graphics: (0, 0), detail_center: [f32::MIN, f32::MIN],
             selection: BTreeSet::new(), hidden_objects: std::collections::HashSet::new(), game_pick: None, selected_modifiers: BTreeSet::new(), selection_rev: 0, outliner_rev: 0, drag: None, box_select: None, lasso_points: Vec::new(), brush_select_moved: false, modifiers_now: egui::Modifiers::NONE, cursor_ground: None, context_ground: None, radial_menu: Default::default(), shot_during_task: None, last_copy: None, minimap_zoom: 1.0, minimap_center: [f32::NAN, f32::NAN], minimap_hover: false, minimap_camera: [0.0; 3], minimap_panned: false, grading_edit: None, layer_colour_edit: None, replace_keep_ground: true, fullscreen: false, edge_open: [false; 4], fullscreen_clean: false, fullscreen_clean_at: None, edge_timers: [(None, None); 4], fullscreen_insets: [0.0; 4], fullscreen_top_h: 78.0, fullscreen_was_maximized: false, fullscreen_step: None, detached: false,
             task: None, gen_queue: Default::default(), route_queue: Default::default(), route_tally: None, log: Vec::new(), log_seen: 0, status: String::new(), dialog: Dialog::None, filter: String::new(), browser: Default::default(), kits: Default::default(), key_capture: None, focus_search: false, details_filter: String::new(), pick_opening: None, pick_direction: false, team_seen: 0, team_warned: Default::default(), row_seed: 1, outliner_filter: String::new(), outliner_fold: None, outliner_unfolded: true, outliner_cache: None, layer_rename: None, shape_rename: None, shape_item_rename: None, outliner_rename: None, tile_limit: TileLimitState::default(), pick_meshes: HashMap::new(), shape: ShapePanel::default(), show_shapes: true, show_keypoints: true, grass_under_objects: false, library: dz_core::library::Library::load(&crate::library_ui::library_path()), built_in: dz_core::library::built_in_generators(), built_in_objects: dz_core::library::built_in_objects(), built_in_prefabs: dz_core::library::built_in_prefabs(), selected_generator: None, edit_generator: None, edit_object: None, edit_prefab: None, edit_forest: None, edit_biome: None, preset_folder: None, sampling: None, lib_dirty: false, plant_floor_models: Vec::new(), plant_floor_style: dz_core::plant_ground::PlantFloorStyle::Project, lib_thumbs: HashMap::new(), place_stroke: Vec::new(), place_counter: 0, place_turn: None, snap_session: Default::default(), snap_hit: None, snap_base_pick: None, place_slow: None, forest_brushes: Vec::new(), place_zone: Vec::new(), place_carry: 0.0, shape_open: BTreeSet::new(), shape_item_open: BTreeSet::new(), layer_open: BTreeSet::new(), layer_objects: HashMap::new(),
-            last_autosave: Instant::now(), saved_at: None, pending_save: None, view_picture: None, save_job: None, after_save: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, deferred_load: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(), mcp: Default::default(),
+            last_autosave: Instant::now(), saved_at: None, pending_save: None, view_picture: None, save_job: None, after_save: None, last_backup: Instant::now(), backup_revision: 0, backup_job: None, deferred_load: None, session: None, close_confirmed: false, frame_ms: 0.0, autoscript: None, shot_path: None, synthetic: Vec::new(), perf: None, mission: Default::default(), loot_proto: Default::default(), team: Default::default(), mcp: Default::default(), walk: None, walk_preset: crate::walk_mode::CharacterPreset::SurvivorMale, walk_drop_drag: false,
             settings,
         };
         app.mcp.sync_with_settings(&app.ctx, app.settings.mcp.enabled, app.settings.mcp.port);
@@ -1150,6 +1156,85 @@ impl App {
         app.scan_roads();
         app.ask_about_plant_floors();
         app
+    }
+
+    /// Starts in-editor DayZ character walk mode at world position `pos` (feet) facing `yaw`.
+    pub fn start_walk_at(&mut self, pos: [f32; 3], yaw: f32) {
+        if self.doc.is_none() {
+            return;
+        }
+        if let Some(mut prev) = self.walk.take() {
+            let mut r = self.renderer.lock().unwrap();
+            prev.release(&mut r);
+        }
+        let saved_cam = self.camera;
+        let saved_vm = self.view_mode;
+        // Switch to 3D perspective view so the character is visible immediately.
+        if self.view_mode == ViewMode::Top {
+            self.view_mode = ViewMode::Perspective;
+        }
+        let lock_cursor = self.autoscript.is_none();
+        let mut session = crate::walk_mode::WalkSession::start(pos, yaw, saved_cam, saved_vm, self.walk_preset, lock_cursor);
+        // Set initial DayZ 3PP camera right away so the very first frame shows the character cleanly.
+        if let Some(doc) = &self.doc {
+            let (eye, cyaw, cpitch) = session.ctrl.camera_pose(&doc.world, &self.db, &mut session.coll_cache, &self.hidden_objects, None);
+            self.camera.pos = eye;
+            self.camera.yaw = cyaw;
+            self.camera.pitch = cpitch;
+        }
+        if lock_cursor {
+            session.apply_cursor_lock(&self.ctx, true);
+        }
+        self.walk = Some(session);
+        self.view3.invalidate();
+        self.ctx.request_repaint();
+    }
+
+    /// Starts walk mode at the map's Player start point (`world.meta.spawn`).
+    pub fn start_walk_at_player_start(&mut self) {
+        let Some(doc) = &self.doc else { return };
+        let [sx, sz] = doc.world.meta.spawn;
+        let max_m = doc.world.meta.size_m();
+        let (x, z) = if sx > 0.0 && sx < max_m && sz > 0.0 && sz < max_m {
+            (sx, sz)
+        } else {
+            (max_m * 0.5, max_m * 0.5)
+        };
+        let y = doc.world.height.sample(x, z).max(doc.world.meta.sea_level);
+        self.start_walk_at([x, y, z], 0.0);
+    }
+
+    /// Starts walk mode on the ground in front of the current 3D camera.
+    pub fn start_walk_near_camera(&mut self) {
+        let Some(doc) = &self.doc else { return };
+        let f = self.camera.forward();
+        let dir = if f[0].hypot(f[2]) > 0.05 {
+            let l = f[0].hypot(f[2]);
+            [f[0] / l, f[2] / l]
+        } else {
+            let (sy, cy) = self.camera.yaw.sin_cos();
+            [sy, cy]
+        };
+        let x = (self.camera.pos[0] + dir[0] * 4.0).clamp(2.0, doc.world.meta.size_m() - 2.0);
+        let z = (self.camera.pos[2] + dir[1] * 4.0).clamp(2.0, doc.world.meta.size_m() - 2.0);
+        let y = doc.world.height.sample(x, z).max(doc.world.meta.sea_level);
+        self.start_walk_at([x, y, z], self.camera.yaw);
+    }
+
+    /// Exits walk mode, restores cursor, releases temporary character/door GPU meshes, and restores the editor camera.
+    pub fn stop_walk(&mut self) {
+        if let Some(mut session) = self.walk.take() {
+            crate::walk_mode::release_cursor(&self.ctx);
+            self.walk_preset = session.preset;
+            {
+                let mut r = self.renderer.lock().unwrap();
+                session.release(&mut r);
+            }
+            self.camera = session.saved_camera;
+            self.view_mode = session.saved_view_mode;
+            self.view3.invalidate();
+            self.ctx.request_repaint();
+        }
     }
 
     /// True while a project save, backup, team operation, or update installation is writing files.
@@ -2600,6 +2685,8 @@ impl App {
 
     /// Lets go of everything that belongs to the project that was open.
     fn forget_project(&mut self) {
+        self.stop_walk();
+        self.walk_drop_drag = false;
         self.deferred_load = None;
         if let Some(job) = &mut self.save_job {
             job.left = true;

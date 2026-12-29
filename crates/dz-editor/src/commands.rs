@@ -117,6 +117,7 @@ fn offered(app: &App, a: Action) -> Option<bool> {
     Some(match a {
         Commands | PasteHere | PasteLast | BrushSmaller | BrushBigger | BrushWeaker | BrushStronger | RoadPieceAdd | RoadPiecePrev | RoadPieceNext | RoadPieceSide => return None,
         CameraForward | CameraBack | CameraLeft | CameraRight | CameraUp | CameraDown => return None,
+        WalkForward | WalkBack | WalkLeft | WalkRight | WalkJump | WalkCrouch | WalkProne | WalkInteract | WalkToggleView | WalkTeleport => return None,
         ModeMission if !app.mode_enabled(Mode::Mission) => return None,
         NewProject | Open | Settings | Shortcuts | SearchAssets | ToggleHints => true,
         Build | Play => idle(app),

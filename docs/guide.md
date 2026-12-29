@@ -62,7 +62,12 @@ turn on **Open the last project at start** in `Edit > Settings > General > Proje
   a row, and World or Local axes), snapping (the grid: when on, moving along an arrow or over the
   ground goes by its step, 1 m at first, as Ctrl does while held; the angle step that Ctrl turns
   by; **Ground**, objects that stick to the ground; **Surface**, placing objects on top of other
-  objects, `Shift+End`; and **Snap**, objects pulled against the objects next to them, `K`), the views (3D, 2D, 3D | 2D) and **Build** and **Play**.
+  objects, `Shift+End`; and **Snap**, objects pulled against the objects next to them, `K`), the
+  **Walk** character button (click to walk on the map near the camera, or drag it onto the viewport
+  to drop the character at a chosen spot — with DayZ character models and animations, 3PP/1PP
+  under `V`, collisions, jumping, climbing/vaulting over obstacles, ladders, swimming, and opening
+  building doors with `F`), the views (3D, 2D, 3D | 2D) and **Build** and **Play** (whose dropdown
+  also offers **Quick preview** starting at Player start).
 * **Tools** (left): the settings of the current tab. The panel is named after the tab.
 * **Viewport**: the map in 3D, in 2D, or both side by side, with a thin yellow frame. Right-click in
   the view to open the radial context menu: swap the selected object for a sibling variant (such as

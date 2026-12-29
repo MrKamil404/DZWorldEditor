@@ -87,6 +87,7 @@ pub mod town;
 pub mod town_signs;
 pub mod tv4l;
 pub mod underground;
+pub mod walk;
 pub mod world;
 pub mod world_preview;
 pub mod wrp;

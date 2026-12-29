@@ -33,6 +33,14 @@ pub struct Lod {
     /// faces and from the sections it names: a part moved by an animation (`doors1`) is often
     /// held by sections only, with no points listed.
     pub selection_faces: Vec<Vec<u32>>,
+    /// Per-vertex weights (0..=255) for each named selection, in the same order as
+    /// `selections`. Empty for a selection when all of its listed vertices have weight 1.0.
+    pub selection_weights: Vec<Vec<u8>>,
+    /// Mapping from LOD sub-skeleton bone index to model skeleton bone index.
+    pub sub_skeleton_to_skeleton: Vec<i32>,
+    /// Per-vertex skeletal skinning weights from ODOL `VertexBoneRef` (`AnimationRTWeight`):
+    /// up to 4 `(model_skeleton_bone_idx, weight_0_255)` pairs per vertex. Empty for rigid models.
+    pub vertex_bones: Vec<[(u16, u8); 4]>,
     /// One flag per face: true when the face is a proxy placeholder triangle (from a proxy's
     /// section/selection or a `proxy:` named selection). The game never draws these even when
     /// a texture or material was accidentally assigned to them in Object Builder.
@@ -56,8 +64,16 @@ impl Lod {
             .and_then(|&i| self.vertices.get(i as usize).copied())
     }
 }
+/// Resolution of the geometry (collision) LOD.
+pub const GEOMETRY: f32 = 1e13;
 /// Resolution of the memory LOD.
 pub const MEMORY: f32 = 1e15;
+/// Resolution of the roadway (walkable floors & stairs) LOD.
+pub const ROADWAY: f32 = 3e15;
+/// Resolution of the view geometry LOD.
+pub const VIEW_GEOMETRY: f32 = 6e15;
+/// Resolution of the fire geometry LOD.
+pub const FIRE_GEOMETRY: f32 = 7e15;
 
 struct Reader<'a> {
     b: &'a [u8],
@@ -307,7 +323,10 @@ fn read_lod(b: &[u8], start: usize, resolution: f32) -> Result<Lod> {
         proxy_refs.push((selection_idx, section_idx));
     }
     let n = r.count()?;
-    r.skip(n * 4)?;
+    let sub_raw = r.bytes(n * 4)?;
+    let sub_skeleton_to_skeleton: Vec<i32> = (0..n)
+        .map(|i| i32::from_le_bytes(sub_raw[i * 4..i * 4 + 4].try_into().unwrap()))
+        .collect();
     for _ in 0..r.count()? {
         let n = r.count()?;
         r.skip(n * 4)?;
@@ -376,6 +395,7 @@ fn read_lod(b: &[u8], start: usize, resolution: f32) -> Result<Lod> {
     }
     let mut selections = Vec::new();
     let mut selection_faces = Vec::new();
+    let mut selection_weights = Vec::new();
     for _ in 0..r.count()? {
         let name = r.cstring()?;
         let (count, data) = r.compressed_array(2)?;
@@ -396,10 +416,11 @@ fn read_lod(b: &[u8], start: usize, resolution: f32) -> Result<Lod> {
         let indices = (0..count)
             .map(|i| u16::from_le_bytes([data[i * 2], data[i * 2 + 1]]))
             .collect();
-        let weights = r.count()?;
-        r.compressed(weights)?;
+        let weights_len = r.count()?;
+        let weights = r.compressed(weights_len)?;
         selections.push((name, indices));
         selection_faces.push(own);
+        selection_weights.push(weights);
     }
     let mut proxy_faces = vec![false; faces.len()];
     for &(selection_idx, section_idx) in &proxy_refs {
@@ -469,7 +490,59 @@ fn read_lod(b: &[u8], start: usize, resolution: f32) -> Result<Lod> {
     let f = |o: usize| f32::from_le_bytes(data[o..o + 4].try_into().unwrap());
     let vertices: Vec<[f32; 3]> = (0..count).map(|i| [f(i * 12), f(i * 12 + 4), f(i * 12 + 8)]).collect();
     let normals = read_normals(&mut r, vertices.len()).unwrap_or_default();
-    Ok(Lod { resolution, vertices, selections, textures, faces, face_textures, face_materials, materials, uvs, uvs2, normals, proxies, selection_faces, proxy_faces })
+    let vertex_bones = if !normals.is_empty() && !sub_skeleton_to_skeleton.is_empty() {
+        read_vertex_bones(&mut r, vertices.len(), &sub_skeleton_to_skeleton).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    Ok(Lod { resolution, vertices, selections, textures, faces, face_textures, face_materials, materials, uvs, uvs2, normals, proxies, selection_faces, selection_weights, sub_skeleton_to_skeleton, vertex_bones, proxy_faces })
+}
+
+/// Reads STCoords (skipped) and `VertexBoneRef` (`AnimationRTWeight`, 12 bytes per vertex)
+/// following the vertex normals in a skinned ODOL LOD.
+fn read_vertex_bones(r: &mut Reader, vertices: usize, sub_to_skel: &[i32]) -> Result<Vec<[(u16, u8); 4]>> {
+    // 1. STCoords: count + compressed array of either 24 bytes (6 floats) or 8 bytes (2 packed normals).
+    let st_count = r.count()?;
+    if st_count > 0 {
+        let st_start = r.p;
+        let mut ok = false;
+        for elem in [8usize, 24usize] {
+            r.p = st_start;
+            if r.compressed(st_count.checked_mul(elem).context("STCoords size")?).is_ok() {
+                // Verify the next word looks like VertexBoneRef count (0 or == vertices).
+                let peek = r.p;
+                if let Ok(vb_n) = r.count() {
+                    if vb_n == 0 || vb_n == vertices {
+                        r.p = peek;
+                        ok = true;
+                        break;
+                    }
+                }
+            }
+        }
+        ensure!(ok, "Could not skip ODOL STCoords");
+    }
+    // 2. VertexBoneRef: count (0 or vertices) * 12 bytes (`u32 pair_count` + 4 * `(u8 sub_bone, u8 weight)`).
+    let vb_count = r.count()?;
+    if vb_count == 0 {
+        return Ok(Vec::new());
+    }
+    ensure!(vb_count == vertices, "ODOL VertexBoneRef count mismatch ({vb_count} != {vertices})");
+    let data = r.compressed(vb_count * 12)?;
+    let mut out = Vec::with_capacity(vb_count);
+    for i in 0..vb_count {
+        let o = i * 12;
+        let pair_count = u32::from_le_bytes(data[o..o + 4].try_into().unwrap()).min(4) as usize;
+        let mut entry = [(0u16, 0u8); 4];
+        for k in 0..pair_count {
+            let sub_idx = data[o + 4 + k * 2] as usize;
+            let weight = data[o + 4 + k * 2 + 1];
+            let skel_idx = sub_to_skel.get(sub_idx).copied().unwrap_or(0).max(0) as u16;
+            entry[k] = (skel_idx, weight);
+        }
+        out.push(entry);
+    }
+    Ok(out)
 }
 
 /// Normals follow the positions: either three floats each or packed ten bits to a component.
@@ -694,6 +767,185 @@ pub fn bounding_center(b: &[u8]) -> Option<[f32; 3]> {
     Some(center)
 }
 
+/// Transform kind of a `model.cfg` animation compiled into an ODOL header.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AnimKind {
+    /// Hinge rotation around `axis_pos` + `axis_dir` (radians).
+    Rotation { angle0: f32, angle1: f32 },
+    /// Sliding translation along `axis_dir` (metres).
+    Translation { offset0: f32, offset1: f32 },
+    /// Direct axis transform (rotation + translation).
+    Direct { axis_pos: [f32; 3], axis_dir: [f32; 3], angle: f32, axis_offset: f32 },
+    /// Visibility hide animation.
+    Hide { hide_value: f32, unhide_value: f32 },
+}
+
+/// One animation entry compiled into an ODOL model's `ModelInfo`.
+#[derive(Debug, Clone)]
+pub struct AnimClass {
+    pub name: String,
+    pub source: String,
+    pub min_phase: f32,
+    pub max_phase: f32,
+    pub min_value: f32,
+    pub max_value: f32,
+    pub kind: AnimKind,
+    /// Bone name in the model's skeleton (matches the named selection in Visual/Geometry LODs).
+    pub bone: String,
+    /// Axis origin in ODOL-centred model coordinates (same space as LOD vertices).
+    pub axis_pos: [f32; 3],
+    /// Unit axis direction in model coordinates.
+    pub axis_dir: [f32; 3],
+}
+
+/// Skeleton and compiled `model.cfg` animations (doors, gates, hatches, ...) read from an ODOL header.
+#[derive(Debug, Clone, Default)]
+pub struct ModelAnimations {
+    pub skeleton_name: String,
+    /// `(bone_name, parent_name)` pairs from the ODOL skeleton.
+    pub bones: Vec<(String, String)>,
+    pub animations: Vec<AnimClass>,
+}
+
+/// Reads the skeleton and compiled `model.cfg` animations (such as building doors) from an ODOL v53–60 header.
+pub fn read_animations(b: &[u8]) -> Result<ModelAnimations> {
+    let (_, table) = lod_table(b)?;
+    let n_lods = table.len();
+    let skel_off = 12 + n_lods * 4 + 216;
+    ensure!(skel_off < b.len(), "ODOL header too short for skeleton");
+    let mut r = Reader { b, p: skel_off };
+    let skeleton_name = r.cstring()?;
+    let mut bones = Vec::new();
+    if !skeleton_name.is_empty() {
+        let _is_inherited = r.u8()?;
+        let bone_count = r.count()?;
+        ensure!(bone_count <= 4096, "Invalid ODOL bone count");
+        for _ in 0..bone_count {
+            let name = r.cstring()?;
+            let parent = r.cstring()?;
+            bones.push((name, parent));
+        }
+    }
+    if bones.is_empty() {
+        return Ok(ModelAnimations { skeleton_name, bones, animations: Vec::new() });
+    }
+    // Skip model-level metadata between Skeleton and Animations:
+    // unknown(1), property/version flag (count + byte), mass/armor floats (16),
+    // 14 special LOD indices (14), unknown array/word (4), class + mapType cstrings, 6 bytes.
+    let _u0 = r.u8()?;
+    let _sub_n = r.count()?;
+    if _sub_n > 0 {
+        let fill = r.u8()?;
+        if fill == 0 {
+            // Single zero byte or compressed blob depending on sub_n; DayZ v56 writes `4, 0` (5 bytes total).
+            // Verify by checking whether the following 16+14+4 bytes lead to valid ASCII class strings.
+            let _ = fill;
+        }
+    }
+    r.skip(16 + 14 + 4)?;
+    let _class_name = r.cstring()?;
+    let _map_type = r.cstring()?;
+    r.skip(6)?;
+    let has_anims = r.u8()?;
+    if has_anims == 0 {
+        return Ok(ModelAnimations { skeleton_name, bones, animations: Vec::new() });
+    }
+    let anim_count = r.count()?;
+    ensure!(anim_count <= 2048, "Invalid ODOL animation count");
+    let mut raw_anims: Vec<(u32, String, String, f32, f32, f32, f32, AnimKind)> = Vec::with_capacity(anim_count);
+    for _ in 0..anim_count {
+        let anim_type = r.u32()?;
+        let name = r.cstring()?;
+        let source = r.cstring()?;
+        let min_phase = r.f32()?;
+        let max_phase = r.f32()?;
+        let min_value = r.f32()?;
+        let max_value = r.f32()?;
+        let _source_address = r.u32()?;
+        let kind = match anim_type {
+            0..=3 => {
+                let angle0 = r.f32()?;
+                let angle1 = r.f32()?;
+                AnimKind::Rotation { angle0, angle1 }
+            }
+            4..=7 => {
+                let offset0 = r.f32()?;
+                let offset1 = r.f32()?;
+                AnimKind::Translation { offset0, offset1 }
+            }
+            8 => {
+                let axis_pos = [r.f32()?, r.f32()?, r.f32()?];
+                let axis_dir = [r.f32()?, r.f32()?, r.f32()?];
+                let angle = r.f32()?;
+                let axis_offset = r.f32()?;
+                AnimKind::Direct { axis_pos, axis_dir, angle, axis_offset }
+            }
+            9 => {
+                let hide_value = r.f32()?;
+                let unhide_value = r.f32()?;
+                AnimKind::Hide { hide_value, unhide_value }
+            }
+            _ => bail!("Unknown ODOL animation type {anim_type}"),
+        };
+        raw_anims.push((anim_type, name, source, min_phase, max_phase, min_value, max_value, kind));
+    }
+    // Bones2Anims: n_lods entries
+    let lods_b2a = r.count()?;
+    ensure!(lods_b2a == n_lods, "ODOL Bones2Anims LOD count mismatch");
+    for _ in 0..lods_b2a {
+        let nb = r.count()?;
+        for _ in 0..nb {
+            let na = r.count()?;
+            r.skip(na * 4)?;
+        }
+    }
+    // Anims2Bones: for each LOD, for each anim -> bone_idx + optional axis (pos, dir).
+    // Capture the first valid (bone_idx >= 0) mapping across LODs (typically LOD 0).
+    let mut anim_axes: Vec<Option<(usize, [f32; 3], [f32; 3])>> = vec![None; anim_count];
+    for _ in 0..n_lods {
+        for (ai, raw) in raw_anims.iter().enumerate() {
+            let bone_idx = r.i32()?;
+            if bone_idx >= 0 && raw.0 != 8 && raw.0 != 9 {
+                let axis_pos = [r.f32()?, r.f32()?, r.f32()?];
+                let axis_dir = [r.f32()?, r.f32()?, r.f32()?];
+                if anim_axes[ai].is_none() {
+                    anim_axes[ai] = Some((bone_idx as usize, axis_pos, axis_dir));
+                }
+            } else if bone_idx >= 0 && anim_axes[ai].is_none() {
+                let (pos, dir) = match raw.7 {
+                    AnimKind::Direct { axis_pos, axis_dir, .. } => (axis_pos, axis_dir),
+                    _ => ([0.0; 3], [0.0, 1.0, 0.0]),
+                };
+                anim_axes[ai] = Some((bone_idx as usize, pos, dir));
+            }
+        }
+    }
+    let mut animations = Vec::with_capacity(anim_count);
+    for (ai, (_, name, source, min_phase, max_phase, min_value, max_value, kind)) in raw_anims.into_iter().enumerate() {
+        let (bone, axis_pos, axis_dir) = match anim_axes[ai] {
+            Some((bi, pos, dir)) => (
+                bones.get(bi).map(|(n, _)| n.clone()).unwrap_or_default(),
+                pos,
+                dir,
+            ),
+            None => (String::new(), [0.0; 3], [0.0, 1.0, 0.0]),
+        };
+        animations.push(AnimClass {
+            name,
+            source,
+            min_phase,
+            max_phase,
+            min_value,
+            max_value,
+            kind,
+            bone,
+            axis_pos,
+            axis_dir,
+        });
+    }
+    Ok(ModelAnimations { skeleton_name, bones, animations })
+}
+
 /// The LODs whose resolution `want` accepts, read from an ODOL file.
 pub fn read(b: &[u8], want: impl Fn(usize, f32) -> bool) -> Result<Vec<Lod>> {
     let (_, table) = lod_table(b)?;
@@ -760,5 +1012,56 @@ mod tests {
         let memory = &lods[1];
         let (a, b) = (memory.point("map1").unwrap(), memory.point("map2").unwrap());
         assert!((a[2] - 12.497).abs() < 0.01 && (b[2] + 12.4825).abs() < 0.01, "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn reads_building_doors_and_character_weights_from_dayz_odol() {
+        // 1. Building doors (single & multi-door)
+        let bus = std::path::Path::new("P:/DZ/structures/Residential/Bus/BusStation_building.p3d");
+        if let Ok(bytes) = std::fs::read(bus) {
+            let anims = read_animations(&bytes).unwrap();
+            assert_eq!(anims.skeleton_name, "Skeleton1Doors");
+            assert_eq!(anims.animations.len(), 1);
+            let d = &anims.animations[0];
+            assert!(d.bone.eq_ignore_ascii_case("doors1"));
+            match d.kind {
+                AnimKind::Rotation { angle0, angle1 } => {
+                    assert!(angle0.abs() < 1e-4);
+                    assert!((angle1 + 1.6406).abs() < 0.02, "angle1={angle1}");
+                }
+                other => panic!("expected Rotation, got {other:?}"),
+            }
+            assert!((d.axis_dir[1] - 1.0).abs() < 0.01, "axis_dir={:?}", d.axis_dir);
+        }
+        let house = std::path::Path::new("P:/DZ/structures/Residential/Houses/House_1W01.p3d");
+        if let Ok(bytes) = std::fs::read(house) {
+            let anims = read_animations(&bytes).unwrap();
+            assert_eq!(anims.animations.len(), 3);
+            let lods = read(&bytes, |i, r| i == 0 || r == GEOMETRY || r == ROADWAY || r == MEMORY).unwrap();
+            assert!(lods.iter().any(|l| l.resolution == GEOMETRY));
+            assert!(lods.iter().any(|l| l.resolution == ROADWAY));
+            assert!(lods.iter().any(|l| l.resolution == MEMORY));
+            let bones: Vec<String> = anims.animations.iter().map(|a| a.bone.clone()).collect();
+            let split = crate::model3d::load_split_door_meshes(house, std::path::Path::new("P:/"), 256, 0, &bones).unwrap();
+            let body = split.body.expect("house body mesh");
+            assert!(body.triangles() > 500, "house body tris={}", body.triangles());
+            assert_eq!(split.leaves.len(), 3, "expected 3 door leaves");
+            for (b, lm) in &split.leaves {
+                assert!(lm.triangles() >= 6, "door leaf {b} tris={}", lm.triangles());
+            }
+        }
+        // 2. Character clothing ODOL skinning weights (`VertexBoneRef`)
+        let jacket = std::path::Path::new("P:/DZ/characters/tops/BDU_Jacket_m.p3d");
+        if let Ok(bytes) = std::fs::read(jacket) {
+            let anims = read_animations(&bytes).unwrap();
+            let lods = read(&bytes, |i, _| i == 0).unwrap();
+            let lod = &lods[0];
+            assert_eq!(lod.vertex_bones.len(), lod.vertices.len(), "expected VertexBoneRef on skinned jacket");
+            let nonzero = lod.vertex_bones.iter().filter(|b| b.iter().any(|&(_, w)| w > 0)).count();
+            assert_eq!(nonzero, lod.vertices.len(), "every jacket vertex should have bone weights");
+            // Verify mapped skeleton bone names match real character bones
+            let first_bone = lod.vertex_bones[0][0].0 as usize;
+            assert!(first_bone < anims.bones.len(), "bone idx {first_bone} out of range {}", anims.bones.len());
+        }
     }
 }

@@ -129,7 +129,7 @@ pub fn lod_texture_limit(limit: u32, lod: u8) -> u32 {
     (limit >> lod.min(3)).max(limit.min(256))
 }
 
-fn from_model3d(mesh: &model3d::ModelMesh, center: [f32; 3], key: (u32, u8), with_impostor: bool) -> MeshData {
+pub(crate) fn from_model3d(mesh: &model3d::ModelMesh, center: [f32; 3], key: (u32, u8), with_impostor: bool) -> MeshData {
     let mut vertices = Vec::with_capacity(mesh.vertices.len() * 10);
     for v in &mesh.vertices {
         vertices.extend_from_slice(&[v.pos[0] + center[0], v.pos[1] + center[1], v.pos[2] + center[2], v.normal[0], v.normal[1], v.normal[2], v.uv[0], v.uv[1], v.uv2[0], v.uv2[1]]);

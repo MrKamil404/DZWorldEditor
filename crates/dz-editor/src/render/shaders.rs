@@ -2888,9 +2888,12 @@ fn shadeColor(uv: vec2<f32>, exp_mul: f32, ao_val: f32, add_fx: vec3<f32>) -> ve
     let raw = textureSampleLevel(u_color, s_linear, uv, 0.0);
     var col = raw.rgb;
     if (u.tone_params.w > 0.5) {
-        // Ambient-only HBAO+: modulates only the ambient share stored in alpha.
+        // HBAO+: full strength in ambient/shadow, plus 50% contact occlusion in direct sunlight
+        // so sunlit corners, wall bases, and curbs stay grounded (sky keeps raw.a == 0.0).
         if (u.params.x > 0.5) {
-            col *= 1.0 - ao_val * clamp(raw.a, 0.0, 1.0);
+            let occ = clamp(raw.a, 0.0, 1.0);
+            let ao_mask = select(0.0, mix(0.50, 1.0, occ), occ > 0.001);
+            col *= 1.0 - ao_val * ao_mask;
         }
         col += add_fx;
     }
@@ -2907,7 +2910,9 @@ fn fastNeighborLuma(uv: vec2<f32>, exp_mul: f32, ao_val: f32, fx_luma: f32) -> f
     var y = max(dot(raw.rgb, vec3<f32>(0.299, 0.587, 0.114)), 0.0);
     if (u.tone_params.w > 0.5) {
         if (u.params.x > 0.5) {
-            y *= 1.0 - ao_val * clamp(raw.a, 0.0, 1.0);
+            let occ = clamp(raw.a, 0.0, 1.0);
+            let ao_mask = select(0.0, mix(0.50, 1.0, occ), occ > 0.001);
+            y *= 1.0 - ao_val * ao_mask;
         }
         y = (y + fx_luma) * exp_mul;
         // Fast monotonic approximation of Filmic + gamma 1/2.2 for edge contrast.

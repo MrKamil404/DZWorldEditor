@@ -26742,5 +26742,57 @@
     "de": "Ziel klicken · Tab: nächstes · Esc / Rechtsklick: abbrechen",
     "ru": "Выберите цель · Tab: далее · Esc / ПКМ: отмена"
   },
-  "Move objects": {"pl": "Przesuń obiekty", "de": "Objekte verschieben", "ru": "Переместить объекты"}
+  "Move objects": {"pl": "Przesuń obiekty", "de": "Objekte verschieben", "ru": "Переместить объекты"},
+  "Survivor (BDU)": {"pl": "Ocalały (BDU)", "de": "Überlebender (BDU)", "ru": "Выживший (BDU)"},
+  "Survivor (Female)": {"pl": "Ocalała (BDU)", "de": "Überlebende (BDU)", "ru": "Выжившая (BDU)"},
+  "Open door": {"pl": "Otwórz drzwi", "de": "Tür öffnen", "ru": "Открыть дверь"},
+  "Close door": {"pl": "Zamknij drzwi", "de": "Tür schließen", "ru": "Закрыть дверь"},
+  "Climb up": {"pl": "Wejdź po drabinie", "de": "Hinaufklettern", "ru": "Подняться по лестнице"},
+  "Climb down": {"pl": "Zejdź po drabinie", "de": "Hinabklettern", "ru": "Спуститься по лестнице"},
+  "Climbing": {"pl": "Wspinanie", "de": "Klettern", "ru": "Карабканье"},
+  "Swimming": {"pl": "Pływanie", "de": "Schwimmen", "ru": "Плавание"},
+  "Ladder": {"pl": "Drabina", "de": "Leiter", "ru": "Лестница"},
+  "Airborne": {"pl": "W powietrzu", "de": "In der Luft", "ru": "В воздухе"},
+  "Crouch": {"pl": "Kucanie", "de": "Ducken", "ru": "Присед"},
+  "Prone": {"pl": "Czołganie", "de": "Liegen", "ru": "Лёжа"},
+  "Walk mode": {"pl": "Tryb spaceru", "de": "Gehmodus", "ru": "Режим ходьбы"},
+  "Walk on the map": {"pl": "Spaceruj po mapie", "de": "Auf der Karte laufen", "ru": "Ходьба по карте"},
+  "Walk forward": {"pl": "Idź naprzód", "de": "Vorwärts gehen", "ru": "Идти вперёд"},
+  "Walk back": {"pl": "Idź do tyłu", "de": "Rückwärts gehen", "ru": "Идти назад"},
+  "Walk left": {"pl": "Idź w lewo", "de": "Nach links gehen", "ru": "Идти влево"},
+  "Walk right": {"pl": "Idź w prawo", "de": "Nach rechts gehen", "ru": "Идти вправо"},
+  "Jump / climb / vault": {"pl": "Skok / wspinanie / przeskok", "de": "Springen / Klettern / Überspringen", "ru": "Прыжок / залезть / перелезть"},
+  "Interact (door / ladder)": {"pl": "Interakcja (drzwi / drabina)", "de": "Interagieren (Tür / Leiter)", "ru": "Взаимодействие (дверь / лестница)"},
+  "Switch 1PP / 3PP": {"pl": "Przełącz widok 1PP / 3PP", "de": "1PP / 3PP umschalten", "ru": "Переключить вид 1PP / 3PP"},
+  "Teleport to aim": {"pl": "Teleportuj w punkt patrzenia", "de": "Zum Blickpunkt teleportieren", "ru": "Телепорт в точку взгляда"},
+  "Walk controls": {"pl": "Sterowanie spacerem", "de": "Steuerung im Gehmodus", "ru": "Управление ходьбой"},
+  "Exit walk mode (Esc)": {"pl": "Wyjdź z trybu spaceru (Esc)", "de": "Gehmodus verlassen (Esc)", "ru": "Выйти из режима ходьбы (Esc)"},
+  "{0}: move · Shift: sprint · Ctrl: walk · Mouse: look · Hold Alt: cursor": {
+    "pl": "{0}: ruch · Shift: sprint · Ctrl: chód · Mysz: rozglądanie · Przytrzymaj Alt: kursor",
+    "de": "{0}: Bewegen · Umschalt: Sprinten · Strg: Gehen · Maus: Umsehen · Alt halten: Cursor",
+    "ru": "{0}: движение · Shift: спринт · Ctrl: шаг · Мышь: обзор · Удерживать Alt: курсор"
+  },
+  "{0}: jump / climb · {1}: crouch · {2}: prone · {3}: door / ladder · {4}: 1PP/3PP · {5}: teleport · Esc: exit": {
+    "pl": "{0}: skok / wspinanie · {1}: kucanie · {2}: czołganie · {3}: drzwi / drabina · {4}: 1PP/3PP · {5}: teleport · Esc: wyjście",
+    "de": "{0}: Springen / Klettern · {1}: Ducken · {2}: Liegen · {3}: Tür / Leiter · {4}: 1PP/3PP · {5}: Teleport · Esc: Beenden",
+    "ru": "{0}: прыжок / залезть · {1}: присесть · {2}: лечь · {3}: дверь / лестница · {4}: 1PP/3PP · {5}: телепорт · Esc: выход"
+  },
+  "Drop character here ({0}, {1})": {
+    "pl": "Upuść postać tutaj ({0}, {1})",
+    "de": "Charakter hier absetzen ({0}, {1})",
+    "ru": "Поместить персонажа здесь ({0}, {1})"
+  },
+  "Quick preview": {"pl": "Szybki podgląd", "de": "Schnellvorschau", "ru": "Быстрый просмотр"},
+  "Exit quick preview": {"pl": "Zakończ szybki podgląd", "de": "Schnellvorschau beenden", "ru": "Завершить просмотр"},
+  "Walk on the map in the editor, starting at Player start.": {
+    "pl": "Spaceruj postacią po mapie w edytorze, zaczynając w punkcie Player start.",
+    "de": "Laufe im Editor über die Karte, beginnend am Spielerstart.",
+    "ru": "Пройтись персонажем по карте в редакторе, начав в точке старта игрока."
+  },
+  "Walk on the map: click to walk here, or drag onto the viewport to drop the character at a chosen spot.": {
+    "pl": "Chodzenie po mapie: kliknij, aby zacząć tutaj, lub przeciągnij na widok, aby upuścić postać w wybranym miejscu.",
+    "de": "Auf der Karte laufen: klicken, um hier zu starten, oder auf die Ansicht ziehen, um den Charakter abzusetzen.",
+    "ru": "Ходьба по карте: нажмите, чтобы начать здесь, или перетащите на вид, чтобы поставить персонажа в нужном месте."
+  },
+  "Play options": {"pl": "Opcje uruchamiania", "de": "Startoptionen", "ru": "Параметры запуска"}
 }

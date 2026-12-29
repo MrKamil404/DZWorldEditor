@@ -521,6 +521,7 @@ pub(super) enum Upload {
     /// New pictures of the sky, and the names of all that stay.
     SkyPictures(Vec<SkyPicture>, std::collections::HashSet<String>),
     Mesh(Box<MeshData>),
+    UpdateMeshVertices { key: (u32, u8), vertices: Vec<f32> },
     ClearModels,
     DropModels(Vec<(u32, u8)>),
 }

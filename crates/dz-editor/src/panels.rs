@@ -934,6 +934,7 @@ pub(crate) fn menu_contents(app: &mut App, ui: &mut egui::Ui) {
                     let (build, play) = if game { (t("Write the server mission"), t("Write the mission and play")) } else { (t("Build PBO"), t("Build and play")) };
                     if ui.add(egui::Button::new(icons::with(icons::HAMMER, &build)).shortcut_text(keys.text(Action::Build))).clicked() { ui.close_menu(); app.build(false); }
                     if ui.add(egui::Button::new(icons::with(icons::PLAY, &play)).shortcut_text(keys.text(Action::Play))).clicked() { ui.close_menu(); app.build(true); }
+                    if ui.add(egui::Button::new(icons::with(icons::PERSON_SIMPLE_WALK, &t("Quick preview"))).shortcut_text(keys.text(Action::WalkQuickPreview))).on_hover_text(t("Walk on the map in the editor, starting at Player start.")).clicked() { ui.close_menu(); app.start_walk_at_player_start(); }
                     if game {
                         ui.menu_button(icons::with(icons::CUBE, &t("Server objects")), |ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); server_objects_choice(app, ui); });
                     }
@@ -1136,6 +1137,8 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
         }));
         // Unified snapping pill (magnet toggle + full Snap Popover).
         centred(ui, "snapping", |ui| snapping(app, ui, &keys, step));
+        // Walk-mode character button right of snapping: click to walk near camera or drag onto viewport to drop.
+        centred(ui, "walk", |ui| walk_drop_button(app, ui, has));
         let left = ui.cursor().left() - start;
         let right = ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
@@ -1151,8 +1154,8 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
             let wr = theme::round().window;
             centred(ui, "play", |ui| if app.session.is_some() {
                 if ui.add(egui::Button::new(RichText::new(word(icons::STOP, t("Stop"))).size(13.5).color(Color32::WHITE)).fill(theme::pal().error).stroke(egui::Stroke::NONE).min_size(size).corner_radius(wr)).clicked() { app.stop_session(); }
-            } else if ui.add_enabled(free, egui::Button::new(RichText::new(word(icons::PLAY, t("Play"))).size(13.5).strong().color(Color32::WHITE)).fill(theme::pal().play).stroke(egui::Stroke::NONE).min_size(size).corner_radius(wr)).on_hover_text(format!("{}\n{}", keys.tip(Action::Play), play_tip)).clicked() {
-                app.build(true);
+            } else {
+                play_split_button(app, ui, free, game, &word(icons::PLAY, t("Play")), format!("{}\n{}", keys.tip(Action::Play), play_tip), wr);
             });
             // The key of Build, faint after its name.
             let mut text = egui::text::LayoutJob::default();
@@ -1170,6 +1173,131 @@ pub(crate) fn toolbar_contents(app: &mut App, ui: &mut egui::Ui) {
             ui.ctx().request_repaint();
         }
     });
+}
+
+/// Walk-mode button to the right of the snapping pill: click to walk near the camera
+/// (or exit if already walking), or drag directly onto a viewport to drop the character there.
+fn walk_drop_button(app: &mut App, ui: &mut egui::Ui, enabled: bool) {
+    let active = app.walk.is_some() || app.walk_drop_drag;
+    let wr = theme::round().window;
+    let tip = format!(
+        "{}\n{}",
+        app.settings.keys.tip(Action::WalkMode),
+        t("Walk on the map: click to walk here, or drag onto the viewport to drop the character at a chosen spot."),
+    );
+    ui.add_enabled_ui(enabled, |ui| {
+        let (rect, resp) = ui.allocate_exact_size(vec2(30.0, 28.0), egui::Sense::click_and_drag());
+        if ui.is_rect_visible(rect) {
+            let p = ui.painter();
+            let fill = if active {
+                theme::pal().toggle_on
+            } else if resp.hovered() && enabled {
+                theme::pal().hover
+            } else {
+                Color32::TRANSPARENT
+            };
+            let stroke = if active {
+                egui::Stroke::new(1.0_f32, theme::pal().accent)
+            } else {
+                egui::Stroke::new(1.0_f32, theme::pal().plate_edge)
+            };
+            p.rect(rect, egui::CornerRadius::same(wr), fill, stroke, egui::StrokeKind::Inside);
+            let col = if !enabled {
+                theme::pal().disabled
+            } else if active {
+                theme::pal().toggle_on_text
+            } else if resp.hovered() {
+                theme::pal().text_bright
+            } else {
+                theme::pal().text
+            };
+            p.text(rect.center(), egui::Align2::CENTER_CENTER, icons::PERSON_SIMPLE_WALK, egui::FontId::proportional(15.5), col);
+        }
+        if resp.drag_started() {
+            app.walk_drop_drag = true;
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if resp.clicked() {
+            if app.walk.is_some() {
+                app.stop_walk();
+            } else {
+                app.start_walk_near_camera();
+            }
+        }
+        resp.on_hover_text(tip);
+    });
+}
+
+/// Split Play button: left side runs DayZ as before, right caret opens a menu with DayZ launch
+/// options and in-editor Quick preview (spawning at Player start).
+fn play_split_button(app: &mut App, ui: &mut egui::Ui, free: bool, game: bool, label: &str, tip: String, wr: u8) {
+    let pal = theme::pal();
+    let fill = if free { pal.play } else { pal.control_fill };
+    let text_col = if free { Color32::WHITE } else { pal.disabled };
+    egui::Frame::new()
+        .fill(fill)
+        .corner_radius(egui::CornerRadius::same(wr))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            // Laid out right-to-left so it fits cleanly inside the toolbar's right-to-left strip:
+            // caret menu on the right, thin divider, then the main Play button on the left.
+            ui.allocate_ui_with_layout(vec2(0.0, 32.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.set_min_height(32.0);
+                // Dropdown caret for Play modes + Quick preview (right side)
+                ui.scope(|ui| {
+                    let w = &mut ui.visuals_mut().widgets;
+                    for s in [&mut w.inactive, &mut w.hovered, &mut w.active] {
+                        s.weak_bg_fill = Color32::TRANSPARENT;
+                        s.bg_fill = Color32::TRANSPARENT;
+                        s.bg_stroke = egui::Stroke::NONE;
+                    }
+                    ui.spacing_mut().button_padding = vec2(7.0, 0.0);
+                    ui.add_enabled_ui(app.doc.is_some(), |ui| {
+                        let caret = RichText::new(icons::CARET_DOWN).size(11.0).color(text_col);
+                        ui.menu_button(caret, |ui| {
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                            let play_lbl = if game { t("Write the mission and play") } else { t("Build and play") };
+                            if ui.add_enabled(free, egui::Button::new(icons::with(icons::PLAY, &play_lbl))).clicked() {
+                                ui.close_menu();
+                                app.build(true);
+                            }
+                            if !game {
+                                if ui.add_enabled(free, egui::Button::new(icons::with(icons::PLAY_CIRCLE, &t("Play without building")))).clicked() {
+                                    ui.close_menu();
+                                    app.play_without_build();
+                                }
+                            }
+                            ui.separator();
+                            let active = app.walk.is_some();
+                            let qp_lbl = if active { t("Exit quick preview") } else { t("Quick preview") };
+                            if ui
+                                .add(egui::Button::new(icons::with(icons::PERSON_SIMPLE_WALK, &qp_lbl)).shortcut_text(app.settings.keys.text(Action::WalkQuickPreview)))
+                                .on_hover_text(t("Walk on the map in the editor, starting at Player start."))
+                                .clicked()
+                            {
+                                ui.close_menu();
+                                if active {
+                                    app.stop_walk();
+                                } else {
+                                    app.start_walk_at_player_start();
+                                }
+                            }
+                        }).response.on_hover_text(t("Play options"));
+                    });
+                });
+                // Subtle vertical divider
+                let (div, _) = ui.allocate_exact_size(vec2(1.0, 18.0), egui::Sense::hover());
+                ui.painter().rect_filled(div, 0.0, Color32::from_white_alpha(if free { 55 } else { 20 }));
+                // Main Play action (left side)
+                let main = egui::Button::new(RichText::new(label).size(13.5).strong().color(text_col))
+                    .fill(Color32::TRANSPARENT)
+                    .stroke(egui::Stroke::NONE)
+                    .min_size(vec2(0.0, 32.0))
+                    .corner_radius(egui::CornerRadius { nw: wr, sw: wr, ne: 0, se: 0 });
+                if ui.add_enabled(free, main).on_hover_text(tip).clicked() {
+                    app.build(true);
+                }
+            });
+        });
 }
 
 /// Unified snapping pill: one magnet toggle (`K`) plus a popover holding presets, composable 3D
