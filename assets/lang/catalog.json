@@ -26279,5 +26279,90 @@
     "pl": "{0}: {1} budynków wojskowych, {2} umocnień, {3} obiektów",
     "de": "{0}: {1} Militärgebäude, {2} Befestigungen, {3} Objekte",
     "ru": "{0}: {1} военных зданий, {2} укреплений, {3} объектов"
+  },
+  "Use radial context menu in viewport": {
+    "pl": "Użyj radialnego menu kontekstowego w podglądzie",
+    "de": "Radiales Kontextmenü in der Ansicht verwenden",
+    "ru": "Использовать радиальное контекстное меню во вьюпорте"
+  },
+  "Right-clicking in the 3D or top view opens a circular radial menu with quick actions and object variants. Turn off for the classic list menu.": {
+    "pl": "Kliknięcie PPM w widoku 3D lub z góry otwiera okrągłe menu radialne z szybkimi akcjami i wariantami obiektu. Wyłącz, aby używać klasycznej listy.",
+    "de": "Rechtsklick in der 3D- oder Draufsicht öffnet ein rundes Radialmenü mit Schnellaktionen und Objektvarianten. Ausschalten für die klassische Liste.",
+    "ru": "Щелчок ПКМ в 3D-виде или виде сверху открывает круговое радиальное меню с быстрыми действиями и вариантами объекта. Выключите для классического списка."
+  },
+  "Hide": {
+    "pl": "Ukryj",
+    "de": "Verbergen",
+    "ru": "Скрыть"
+  },
+  "Select inside": {
+    "pl": "Zaznacz wewnątrz",
+    "de": "Innen auswählen",
+    "ru": "Выбрать внутри"
+  },
+  "Variants ({0})": {
+    "pl": "Warianty ({0})",
+    "de": "Varianten ({0})",
+    "ru": "Варианты ({0})"
+  },
+  "Replace with a variant of this object": {
+    "pl": "Podmień na wariant tego obiektu",
+    "de": "Durch eine Variante dieses Objekts ersetzen",
+    "ru": "Заменить вариантом этого объекта"
+  },
+  "Create prefab, preset or forest preset": {
+    "pl": "Utwórz prefab, preset lub preset lasu",
+    "de": "Prefab, Preset oder Wald-Preset erstellen",
+    "ru": "Создать префаб, пресет или пресет леса"
+  },
+  "Browser": {
+    "pl": "Przeglądarka",
+    "de": "Browser",
+    "ru": "Браузер"
+  },
+  "Page {0} of {1}": {
+    "pl": "Strona {0} z {1}",
+    "de": "Seite {0} von {1}",
+    "ru": "Страница {0} из {1}"
+  },
+  "Intact": {
+    "pl": "Cały",
+    "de": "Intakt",
+    "ru": "Целый"
+  },
+  "Damaged": {
+    "pl": "Uszkodzony",
+    "de": "Beschädigt",
+    "ru": "Повреждённый"
+  },
+  "Crashed": {
+    "pl": "Rozbity",
+    "de": "Abgestürzt",
+    "ru": "Разбитый"
+  },
+  "Ruins": {
+    "pl": "Ruiny",
+    "de": "Ruinen",
+    "ru": "Руины"
+  },
+  "Hole": {
+    "pl": "Z dziurą",
+    "de": "Mit Loch",
+    "ru": "С проёмом"
+  },
+  "Corner": {
+    "pl": "Narożnik",
+    "de": "Ecke",
+    "ru": "Угол"
+  },
+  "Place model": {
+    "pl": "Postaw model",
+    "de": "Modell setzen",
+    "ru": "Поставить"
+  },
+  "Radial menu size": {
+    "pl": "Rozmiar menu radialnego",
+    "de": "Größe des Radialmenüs",
+    "ru": "Размер радиального меню"
   }
 }
