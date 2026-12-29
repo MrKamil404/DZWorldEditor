@@ -5,7 +5,6 @@
 use crate::app::App;
 use crate::i18n::{t, tf};
 use crate::icons;
-use crate::theme::{row, section};
 use dz_core::edit::Stamp;
 use dz_core::terrain_stamps::{self, StampForm, StampInfo};
 use dz_core::world::{ModMode, ModShape, TerrainModifier};
@@ -160,156 +159,198 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) {
         app.stamps.own = load_all();
         app.stamps.loaded = true;
     }
-    section(ui, &icons::with(icons::STAMP, &t("Terrain stamps")), true, |ui| {
-        let mut as_brush = app.stamps.as_brush;
-        crate::theme::segmented(ui, &mut as_brush, &[
-            (false, t("Modifier"), t("Click a stamp, then on the map, to lay it as a movable terrain modifier.")),
-            (true, t("Brush"), t("Click a stamp to use it as the sculpt brush tip.")),
-        ]);
-        if as_brush != app.stamps.as_brush {
-            app.stamps.as_brush = as_brush;
-            if as_brush {
-                if let Some(armed) = app.stamps.armed.take() {
-                    app.sculpt.picture = match armed {
+    let pal = theme::pal();
+    let own_count = app.stamps.own.len();
+    let tab_id = ui.make_persistent_id("stamps_active_tab");
+    let mut show_own: bool = ui.data(|d| d.get_temp(tab_id).unwrap_or(false));
+    let fold_id = ui.make_persistent_id("stamps_section_open");
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), fold_id, true);
+
+    // Custom header bar with inline icon actions (+ Add pictures, Open folder, Keep polygon terrain)
+    {
+        let rect = ui.available_rect_before_wrap();
+        let (bar, _) = ui.allocate_exact_size(egui::vec2(rect.width(), 26.0), egui::Sense::hover());
+        let clip = ui.clip_rect();
+        let wide = if bar.left() - clip.left() <= 10.0 && clip.right() - bar.right() <= 10.0 { egui::Rect::from_x_y_ranges(clip.x_range(), bar.y_range()) } else { bar };
+        let p = ui.painter();
+        p.rect_filled(wide, 0.0, pal.section);
+        p.hline(wide.x_range(), bar.top(), egui::Stroke::new(1.0_f32, pal.strip));
+        p.hline(wide.x_range(), bar.bottom() - 0.5, egui::Stroke::new(1.0_f32, pal.strip));
+
+        let left_rect = egui::Rect::from_min_max(bar.min, egui::pos2(bar.right() - 78.0, bar.bottom()));
+        let fold_resp = ui.interact(left_rect, fold_id.with("bar"), egui::Sense::click());
+        let c = egui::pos2(bar.left() + 11.0, bar.center().y);
+        let arrow = if state.is_open() { vec![c + egui::vec2(-4.0, -2.0), c + egui::vec2(4.0, -2.0), c + egui::vec2(0.0, 3.0)] } else { vec![c + egui::vec2(-2.0, -4.0), c + egui::vec2(3.0, 0.0), c + egui::vec2(-2.0, 4.0)] };
+        p.add(egui::Shape::convex_polygon(arrow, pal.text_dim, egui::Stroke::NONE));
+        p.text(egui::pos2(bar.left() + 21.0, bar.center().y), egui::Align2::LEFT_CENTER, icons::with(icons::STAMP, &t("Terrain stamps")), icons::strong(13.0), pal.text_bright);
+        if fold_resp.clicked() { state.toggle(ui); }
+
+        let mut right_ui = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(egui::vec2(6.0, 0.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        right_ui.spacing_mut().item_spacing.x = 2.0;
+        let icon_btn = |ui: &mut egui::Ui, ic: &str, tip: String| -> bool {
+            let b = egui::Button::new(egui::RichText::new(ic).size(12.5).color(pal.text_dim))
+                .fill(egui::Color32::TRANSPARENT)
+                .stroke(egui::Stroke::NONE)
+                .min_size(egui::vec2(22.0, 20.0));
+            ui.add(b).on_hover_text(tip).clicked()
+        };
+        if icon_btn(&mut right_ui, icons::FLOPPY_DISK, format!("{}\n{}", t("Keep the terrain of the selected polygon"), t("Saves the ground inside the square round the selected polygon as a stamp of your own."))) {
+            keep_terrain(app);
+        }
+        if icon_btn(&mut right_ui, icons::FOLDER_OPEN, t("Open folder")) {
+            let _ = std::fs::create_dir_all(folder());
+            app.open_folder(&folder());
+        }
+        if icon_btn(&mut right_ui, icons::PLUS, t("Add pictures…")) {
+            add_pictures(app);
+        }
+    }
+
+    state.show_body_unindented(ui, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 6, bottom: 8 }).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
+            // Compact row: [Forms (14) | Yours (N)] on left + [Mod. | Brush] on right
+            ui.horizontal(|ui| {
+                egui::Frame::new().fill(pal.plate).stroke(egui::Stroke::new(1.0_f32, pal.plate_edge)).corner_radius(theme::round().widget).inner_margin(egui::Margin::same(2)).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.horizontal(|ui| {
+                        let f_lbl = format!("{} ({})", t("Forms"), StampForm::ALL.len());
+                        let fb = egui::Button::new(egui::RichText::new(f_lbl).size(11.0).color(if !show_own { pal.toggle_on_text } else { pal.text }))
+                            .fill(if !show_own { pal.toggle_on } else { egui::Color32::TRANSPARENT })
+                            .stroke(egui::Stroke::NONE)
+                            .min_size(egui::vec2(0.0, 20.0));
+                        if ui.add(fb).clicked() { show_own = false; }
+                        let o_lbl = format!("{} ({own_count})", t("Yours"));
+                        let ob = egui::Button::new(egui::RichText::new(o_lbl).size(11.0).color(if show_own { pal.toggle_on_text } else { pal.text }))
+                            .fill(if show_own { pal.toggle_on } else { egui::Color32::TRANSPARENT })
+                            .stroke(egui::Stroke::NONE)
+                            .min_size(egui::vec2(0.0, 20.0));
+                        if ui.add(ob).clicked() { show_own = true; }
+                    });
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let mut as_brush = app.stamps.as_brush;
+                    egui::Frame::new().fill(pal.plate).stroke(egui::Stroke::new(1.0_f32, pal.plate_edge)).corner_radius(theme::round().widget).inner_margin(egui::Margin::same(2)).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        ui.horizontal(|ui| {
+                            let mb = egui::Button::new(egui::RichText::new(t("Mod.")).size(10.5).color(if !as_brush { pal.on_accent } else { pal.text }))
+                                .fill(if !as_brush { pal.accent } else { egui::Color32::TRANSPARENT })
+                                .stroke(egui::Stroke::NONE)
+                                .min_size(egui::vec2(0.0, 20.0));
+                            if ui.add(mb).on_hover_text(t("Click a stamp, then on the map, to lay it as a movable terrain modifier.")).clicked() { as_brush = false; }
+                            let bb = egui::Button::new(egui::RichText::new(t("Brush")).size(10.5).color(if as_brush { pal.on_accent } else { pal.text }))
+                                .fill(if as_brush { pal.accent } else { egui::Color32::TRANSPARENT })
+                                .stroke(egui::Stroke::NONE)
+                                .min_size(egui::vec2(0.0, 20.0));
+                            if ui.add(bb).on_hover_text(t("Click a stamp to use it as the sculpt brush tip.")).clicked() { as_brush = true; }
+                        });
+                    });
+                    if as_brush != app.stamps.as_brush {
+                        app.stamps.as_brush = as_brush;
+                        if as_brush {
+                            if let Some(armed) = app.stamps.armed.take() {
+                                app.sculpt.picture = match armed {
+                                    StampPick::Form(f) => Some(crate::brushes::builtin_stamp_key(f)),
+                                    StampPick::Own(k) => app.stamps.own.get(k).map(|u| crate::brushes::user_stamp_key(&u.name)),
+                                };
+                            }
+                        }
+                    }
+                });
+            });
+            ui.data_mut(|d| d.insert_temp(tab_id, show_own));
+
+            let ctx = ui.ctx().clone();
+            let mut chosen = None;
+            if !show_own {
+                let side = responsive_tile_side(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                    for form in StampForm::ALL {
+                        let tex = thumb(&ctx, &mut app.stamps.thumbs, form.name(), terrain_stamps::builtin(form));
+                        let (sz, h) = form.defaults();
+                        let label = t(form.name());
+                        let tip = format!("{label}\n{sz:.0} m · {h:+.0} m");
+                        let active = if app.stamps.as_brush {
+                            app.sculpt.picture.as_deref() == Some(crate::brushes::builtin_stamp_key(form).as_str())
+                        } else {
+                            app.stamps.armed == Some(StampPick::Form(form))
+                        };
+                        if stamp_tile(ui, &tex, &label, tip, side, active) {
+                            chosen = Some(StampPick::Form(form));
+                        }
+                    }
+                });
+            } else {
+                let search_id = ui.make_persistent_id("stamps_search");
+                let mut query: String = ui.data(|d| d.get_temp(search_id)).unwrap_or_default();
+                if own_count > 8 {
+                    let w = ui.available_width();
+                    theme::search_field(ui, &mut query, &t("Search..."), w);
+                    ui.data_mut(|d| d.insert_temp(search_id, query.clone()));
+                } else if !query.is_empty() {
+                    query.clear();
+                    ui.data_mut(|d| d.insert_temp(search_id, query.clone()));
+                }
+                if own_count == 0 {
+                    theme::card(ui, pal.border, |ui| {
+                        ui.add(egui::Label::new(egui::RichText::new(t("None yet: add grey pictures (white high, black low), or keep a piece of the terrain.")).small().color(pal.text_dim)).wrap());
+                    });
+                } else {
+                    let needle = query.trim().to_ascii_lowercase();
+                    let own_side = responsive_tile_side((ui.available_width() - 12.0).max(64.0));
+                    egui::ScrollArea::vertical().id_salt("user_stamps").max_height(210.0).auto_shrink([false, true]).show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                            for k in 0..app.stamps.own.len() {
+                                let name = app.stamps.own[k].name.clone();
+                                if !needle.is_empty() && !name.to_ascii_lowercase().contains(&needle) {
+                                    continue;
+                                }
+                                let key = format!("own_{}", app.stamps.own[k].path.display());
+                                let (sz, h) = (app.stamps.own[k].info.size, app.stamps.own[k].info.height);
+                                let tex = thumb(&ctx, &mut app.stamps.thumbs, &key, &app.stamps.own[k].stamp);
+                                let tip = format!("{name}\n{sz:.0} m · {h:+.0} m");
+                                let active = if app.stamps.as_brush {
+                                    app.sculpt.picture.as_deref() == Some(crate::brushes::user_stamp_key(&name).as_str())
+                                } else {
+                                    app.stamps.armed == Some(StampPick::Own(k))
+                                };
+                                if stamp_tile(ui, &tex, &name, tip, own_side, active) {
+                                    chosen = Some(StampPick::Own(k));
+                                }
+                            }
+                        });
+                    });
+                }
+            }
+
+            if let Some(c) = chosen {
+                if app.stamps.as_brush {
+                    let key = match c {
                         StampPick::Form(f) => Some(crate::brushes::builtin_stamp_key(f)),
                         StampPick::Own(k) => app.stamps.own.get(k).map(|u| crate::brushes::user_stamp_key(&u.name)),
                     };
-                }
-            }
-        }
-        if app.stamps.as_brush {
-            crate::panels::about(ui, &t("Click a stamp to sculpt with it as a brush tip. Raise follows the stamp's relief; Lower inverts it."));
-        } else {
-            crate::panels::about(ui, &t("Click a stamp, then on the map, to lay a form of the ground there. It is a terrain modifier: move, turn and scale it, change its height, or take it away again."));
-        }
-        let ctx = ui.ctx().clone();
-        let mut chosen = None;
-        let side = responsive_tile_side(ui.available_width());
-
-        ui.add_space(4.0);
-        ui.label(egui::RichText::new(t("Forms")).font(icons::strong(12.5)).color(theme::pal().text_bright));
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-            for form in StampForm::ALL {
-                let tex = thumb(&ctx, &mut app.stamps.thumbs, form.name(), terrain_stamps::builtin(form));
-                let (sz, h) = form.defaults();
-                let label = t(form.name());
-                let tip = format!("{label}\n{sz:.0} m · {h:+.0} m");
-                let active = if app.stamps.as_brush {
-                    app.sculpt.picture.as_deref() == Some(crate::brushes::builtin_stamp_key(form).as_str())
+                    app.sculpt.picture = if app.sculpt.picture == key { None } else { key };
+                    app.stamps.armed = None;
                 } else {
-                    app.stamps.armed == Some(StampPick::Form(form))
-                };
-                if stamp_tile(ui, &tex, &label, tip, side, active) {
-                    chosen = Some(StampPick::Form(form));
+                    app.stamps.armed = if app.stamps.armed == Some(c) { None } else { Some(c) };
                 }
             }
-        });
-
-        ui.add_space(6.0);
-        let own_count = app.stamps.own.len();
-        let search_id = ui.make_persistent_id("stamps_search");
-        let mut query: String = ui.data(|d| d.get_temp(search_id)).unwrap_or_default();
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(t("Your stamps")).font(icons::strong(12.5)).color(theme::pal().text_bright));
-            if own_count > 0 {
-                ui.label(egui::RichText::new(format!("({own_count})")).small().color(theme::pal().text_dim));
-            }
-        });
-        if own_count > 8 {
-            ui.horizontal(|ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !query.is_empty() && ui.add(egui::Button::new(icons::X).min_size(egui::vec2(22.0, 22.0))).clicked() {
-                        query.clear();
-                    }
-                    ui.add(
-                        egui::TextEdit::singleline(&mut query)
-                            .hint_text(format!("{} {}", icons::MAGNIFYING_GLASS, t("Search...")))
-                            .desired_width(f32::INFINITY),
-                    );
-                });
-            });
-            ui.data_mut(|d| d.insert_temp(search_id, query.clone()));
-        } else if !query.is_empty() {
-            query.clear();
-            ui.data_mut(|d| d.insert_temp(search_id, query.clone()));
-        }
-
-        if own_count == 0 {
-            theme::card(ui, theme::pal().border, |ui| {
-                ui.add(egui::Label::new(egui::RichText::new(t("None yet: add grey pictures (white high, black low), or keep a piece of the terrain.")).small().color(theme::pal().text_dim)).wrap());
-            });
-        } else {
-            let needle = query.trim().to_ascii_lowercase();
-            let own_side = responsive_tile_side((ui.available_width() - 12.0).max(64.0));
-            egui::ScrollArea::vertical().id_salt("user_stamps").max_height(240.0).auto_shrink([false, true]).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-                    for k in 0..app.stamps.own.len() {
-                        let name = app.stamps.own[k].name.clone();
-                        if !needle.is_empty() && !name.to_ascii_lowercase().contains(&needle) {
-                            continue;
-                        }
-                        let key = format!("own_{}", app.stamps.own[k].path.display());
-                        let (sz, h) = (app.stamps.own[k].info.size, app.stamps.own[k].info.height);
-                        let tex = thumb(&ctx, &mut app.stamps.thumbs, &key, &app.stamps.own[k].stamp);
-                        let tip = format!("{name}\n{sz:.0} m · {h:+.0} m");
-                        let active = if app.stamps.as_brush {
-                            app.sculpt.picture.as_deref() == Some(crate::brushes::user_stamp_key(&name).as_str())
-                        } else {
-                            app.stamps.armed == Some(StampPick::Own(k))
-                        };
-                        if stamp_tile(ui, &tex, &name, tip, own_side, active) {
-                            chosen = Some(StampPick::Own(k));
-                        }
-                    }
-                });
-            });
-        }
-
-        if let Some(c) = chosen {
-            if app.stamps.as_brush {
-                let key = match c {
-                    StampPick::Form(f) => Some(crate::brushes::builtin_stamp_key(f)),
-                    StampPick::Own(k) => app.stamps.own.get(k).map(|u| crate::brushes::user_stamp_key(&u.name)),
-                };
-                app.sculpt.picture = if app.sculpt.picture == key { None } else { key };
-                app.stamps.armed = None;
-            } else {
-                app.stamps.armed = if app.stamps.armed == Some(c) { None } else { Some(c) };
-            }
-        }
-        if app.stamps.armed.is_some() {
-            ui.add_space(4.0);
-            theme::card(ui, theme::pal().warn.gamma_multiply(0.75), |ui| {
-                ui.horizontal(|ui| {
-                    ui.colored_label(theme::pal().warn, icons::STAMP);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new(icons::X).min_size(egui::vec2(22.0, 22.0))).on_hover_text(t("Cancel")).clicked() {
-                            app.stamps.armed = None;
-                        }
-                        ui.add(egui::Label::new(egui::RichText::new(t("Click on the map to lay the stamp; Esc cancels.")).small().color(theme::pal().warn)).wrap());
+            if app.stamps.armed.is_some() {
+                theme::card(ui, pal.warn.gamma_multiply(0.75), |ui| {
+                    ui.horizontal(|ui| {
+                        ui.colored_label(pal.warn, icons::STAMP);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.add(egui::Button::new(icons::X).frame(false).min_size(egui::vec2(20.0, 20.0))).on_hover_text(t("Cancel")).clicked() {
+                                app.stamps.armed = None;
+                            }
+                            ui.add(egui::Label::new(egui::RichText::new(t("Click on the map to lay the stamp; Esc cancels.")).small().color(pal.warn)).wrap());
+                        });
                     });
                 });
-            });
-        }
-
-        ui.add_space(6.0);
-        theme::button_columns(ui, 2, |c| {
-            let w0 = c[0].available_width();
-            if c[0].add(egui::Button::new(icons::with(icons::PLUS, &t("Add pictures…"))).min_size(egui::vec2(w0, 24.0))).clicked() {
-                add_pictures(app);
-            }
-            let w1 = c[1].available_width();
-            if c[1].add(egui::Button::new(icons::with(icons::FOLDER_OPEN, &t("Open folder"))).min_size(egui::vec2(w1, 24.0))).clicked() {
-                let _ = std::fs::create_dir_all(folder());
-                app.open_folder(&folder());
             }
         });
-        let w = ui.available_width();
-        if ui.add(egui::Button::new(icons::with(icons::FLOPPY_DISK, &t("Keep the terrain of the selected polygon"))).min_size(egui::vec2(w, 24.0))).on_hover_text(t("Saves the ground inside the square round the selected polygon as a stamp of your own.")).clicked() {
-            keep_terrain(app);
-        }
     });
 }
 
@@ -394,7 +435,7 @@ pub fn lay(app: &mut App, x: f32, z: f32) {
 
 /// The size, height and turn of a stamp, in the details of its modifier.
 pub fn details(ui: &mut egui::Ui, size: &mut f32, height: &mut f32, yaw: &mut f32) {
-    row(ui, &t("Size m"), |ui| { ui.add(crate::theme::ValueField::new(size, 4.0..=4000.0).logarithmic(true)); });
-    row(ui, &t("Height m"), |ui| { ui.add(crate::theme::ValueField::new(height, -300.0..=300.0)).on_hover_text(t("How high the highest part of the stamp rises; less than 0 turns it upside down.")); });
-    row(ui, &t("Turn"), |ui| { ui.add(crate::theme::ValueField::new(yaw, -180.0..=180.0).suffix("°")); });
+    crate::theme::slider_field(ui, &t("Size m"), crate::theme::ValueField::new(size, 4.0..=4000.0).logarithmic(true));
+    crate::theme::slider_field(ui, &t("Height m"), crate::theme::ValueField::new(height, -300.0..=300.0)).on_hover_text(t("How high the highest part of the stamp rises; less than 0 turns it upside down."));
+    crate::theme::slider_field(ui, &t("Turn"), crate::theme::ValueField::new(yaw, -180.0..=180.0).suffix("°"));
 }

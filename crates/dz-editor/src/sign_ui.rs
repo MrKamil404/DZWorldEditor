@@ -203,14 +203,14 @@ fn picture_rows(ui: &mut egui::Ui, ed: &mut Editor) {
 
 fn look_rows(ui: &mut egui::Ui, l: &mut SignLook) {
     let metres = |ui: &mut egui::Ui, label: String, v: &mut f32, r: std::ops::RangeInclusive<f32>, step: f64| {
-        row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, r).step_by(step).suffix(" m")); });
+        crate::theme::slider_field(ui, &label, crate::theme::ValueField::new(v, r).step_by(step).suffix(" m"));
     };
     crate::theme::subsection(ui, &t("Colours"), true, |ui| {
         row(ui, &t("Board"), |ui| { ui.color_edit_button_srgb(&mut l.board); });
         row(ui, &t("Letters"), |ui| { ui.color_edit_button_srgb(&mut l.letters); });
         row(ui, &t("Border"), |ui| { ui.color_edit_button_srgb(&mut l.border); });
         row(ui, &t("Bar across the name"), |ui| { ui.color_edit_button_srgb(&mut l.bar); });
-        row(ui, &t("Wear"), |ui| { ui.add(crate::theme::ValueField::new(&mut l.wear, 0.0..=1.0).step_by(0.05)); });
+        crate::theme::slider_field(ui, &t("Wear"), crate::theme::ValueField::new(&mut l.wear, 0.0..=1.0).step_by(0.05));
     });
     crate::theme::subsection(ui, &t("Letters"), true, |ui| {
         row(ui, &t("Font"), |ui| {
@@ -218,7 +218,7 @@ fn look_rows(ui: &mut egui::Ui, l: &mut SignLook) {
                 for (name, _) in dz_core::map2d::system_fonts() { ui.selectable_value(&mut l.font, name.clone(), name); }
             });
         });
-        row(ui, &t("Size"), |ui| { ui.add(crate::theme::ValueField::new(&mut l.size, 0.1..=0.8).step_by(0.02)).on_hover_text(t("Height of the capitals as a share of the height of the board.")); });
+        crate::theme::slider_field(ui, &t("Size"), crate::theme::ValueField::new(&mut l.size, 0.1..=0.8).step_by(0.02)).on_hover_text(t("Height of the capitals as a share of the height of the board."));
         crate::theme::check_row(ui, &mut l.capitals, t("All in capitals"));
     });
     crate::theme::subsection(ui, &t("Board"), true, |ui| {

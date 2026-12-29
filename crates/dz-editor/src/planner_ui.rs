@@ -601,8 +601,8 @@ fn farmland(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
 /// How many caves and adits there are; how each looks is up to its generator.
 fn dig_settings(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
     let mut d = plan.digs.clone();
-    row(ui, &t("Caves"), |ui| { ui.add(crate::theme::ValueField::new(&mut d.caves, 0..=30)); });
-    row(ui, &t("Mine adits"), |ui| { ui.add(crate::theme::ValueField::new(&mut d.mines, 0..=30)); });
+    crate::theme::slider_field(ui, &t("Caves"), crate::theme::ValueField::new(&mut d.caves, 0..=30));
+    crate::theme::slider_field(ui, &t("Mine adits"), crate::theme::ValueField::new(&mut d.mines, 0..=30));
     number(ui, t("Shortest m"), &mut d.length[0], 25.0..=300.0);
     number(ui, t("Longest m"), &mut d.length[1], 25.0..=300.0);
     number(ui, t("Distance between them m"), &mut d.apart, 50.0..=5000.0);

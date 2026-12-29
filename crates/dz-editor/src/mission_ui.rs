@@ -874,7 +874,7 @@ fn tool_settings(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(2.0);
             ai_usage_ui(ui, &mut app.mission.zone_name, "tool_ai_usage");
             ui.add_space(2.0);
-            row(ui, &t("Radius"), |ui| { ui.add(theme::ValueField::new(&mut app.mission.zone_radius, 1.0..=5000.0).logarithmic(true).suffix(" m")); });
+            crate::theme::slider_field(ui, &t("Radius"), theme::ValueField::new(&mut app.mission.zone_radius, 1.0..=5000.0).logarithmic(true).suffix(" m"));
             row(ui, "smin / smax", |ui| { ui.add(egui::DragValue::new(&mut app.mission.zone_static[0])); ui.add(egui::DragValue::new(&mut app.mission.zone_static[1])); });
             row(ui, "dmin / dmax", |ui| { ui.add(egui::DragValue::new(&mut app.mission.zone_dynamic[0])); ui.add(egui::DragValue::new(&mut app.mission.zone_dynamic[1])); });
             ui.add_space(2.0);
@@ -882,7 +882,7 @@ fn tool_settings(app: &mut App, ui: &mut egui::Ui) {
         }
         MapTool::Area => {
             row(ui, &t("Name"), |ui| { ui.add(egui::TextEdit::singleline(&mut app.mission.area_name).desired_width(f32::INFINITY)); });
-            row(ui, &t("Radius"), |ui| { ui.add(theme::ValueField::new(&mut app.mission.area_radius, 1.0..=5000.0).logarithmic(true).suffix(" m")); });
+            crate::theme::slider_field(ui, &t("Radius"), theme::ValueField::new(&mut app.mission.area_radius, 1.0..=5000.0).logarithmic(true).suffix(" m"));
             ui.add_space(2.0);
             crate::panels::about(ui, &t("Click on the map adds a contaminated area."));
         }
@@ -972,7 +972,7 @@ fn flag_tool_ui(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     ui.add_space(4.0);
-    row(ui, &t("Radius"), |ui| { ui.add(theme::ValueField::new(&mut app.mission.flag_radius, 1.0..=2000.0).logarithmic(true).suffix(" m")); });
+    crate::theme::slider_field(ui, &t("Radius"), theme::ValueField::new(&mut app.mission.flag_radius, 1.0..=2000.0).logarithmic(true).suffix(" m"));
     theme::check_row(ui, &mut app.mission.flag_erase, t("Erase"));
     ui.add_space(2.0);
     crate::panels::about(ui, &t("The map shows every flag of the layer; the chosen one is the one painted and stands out."));
@@ -1038,8 +1038,7 @@ fn selected_ui(app: &mut App, ui: &mut egui::Ui) {
     }
     if matches!(p.kind, PlaceKind::Territory | PlaceKind::EffectArea | PlaceKind::Breadcrumb) || (p.kind == PlaceKind::EventSpawn && p.radius > 0.0) {
         if p.kind != PlaceKind::EventSpawn {
-            let mut rc = false;
-            row(ui, &t("Radius"), |ui| { rc = ui.add(theme::ValueField::new(&mut r, 0.0..=10000.0).logarithmic(true).suffix(" m")).changed(); });
+            let rc = crate::theme::slider_field(ui, &t("Radius"), theme::ValueField::new(&mut r, 0.0..=10000.0).logarithmic(true).suffix(" m")).changed();
             if rc {
                 if let Some(e) = mission_mut(app).and_then(|m| places::set_radius(m, &at, r)) { pend(app, &t("Radius"), e); }
             }
@@ -2677,9 +2676,9 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(4.0);
             theme::check_row(ui, &mut s.player_spawns, icons::with(icons::PERSON_SIMPLE_WALK, &t("Player spawns")));
             if s.player_spawns {
-                row(ui, &t("Groups"), |ui| { ui.add(theme::ValueField::new(&mut s.spawn_groups, 1..=40)); });
-                row(ui, &t("Spawns per group"), |ui| { ui.add(theme::ValueField::new(&mut s.spawns_per_group, 1..=12)); });
-                row(ui, &t("Between groups"), |ui| { ui.add(theme::ValueField::new(&mut s.group_spacing, 300.0..=5000.0).suffix(" m")); });
+                crate::theme::slider_field(ui, &t("Groups"), theme::ValueField::new(&mut s.spawn_groups, 1..=40));
+                crate::theme::slider_field(ui, &t("Spawns per group"), theme::ValueField::new(&mut s.spawns_per_group, 1..=12));
+                crate::theme::slider_field(ui, &t("Between groups"), theme::ValueField::new(&mut s.group_spacing, 300.0..=5000.0).suffix(" m"));
             }
             ui.add_space(4.0);
             ui.label(RichText::new(icons::with(icons::PAW_PRINT, &t("Animals"))).color(theme::pal().text_dim));
@@ -2722,8 +2721,8 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
                     }
                 });
             }
-            row(ui, &t("Density"), |ui| { ui.add(theme::ValueField::new(&mut s.density, 0.1..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
-            row(ui, &t("Wolves and bears"), |ui| { ui.add(theme::ValueField::new(&mut s.predators, 0.0..=3.0).suffix(" ×")).on_hover_text(t("Against the other animals: 1 is as on Chernarus.")); });
+            crate::theme::slider_field(ui, &t("Density"), theme::ValueField::new(&mut s.density, 0.1..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map."));
+            crate::theme::slider_field(ui, &t("Wolves and bears"), theme::ValueField::new(&mut s.predators, 0.0..=3.0).suffix(" ×")).on_hover_text(t("Against the other animals: 1 is as on Chernarus."));
             ui.add_space(4.0);
             ui.label(RichText::new(icons::with(icons::LIGHTNING, &t("Events"))).color(theme::pal().text_dim));
             ui.horizontal_wrapped(|ui| {
@@ -2761,8 +2760,8 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
                     }
                 });
             }
-            row(ui, &t("Crashes and convoys"), |ui| { ui.add(theme::ValueField::new(&mut s.event_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
-            row(ui, &t("Vehicles"), |ui| { ui.add(theme::ValueField::new(&mut s.vehicle_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map.")); });
+            crate::theme::slider_field(ui, &t("Crashes and convoys"), theme::ValueField::new(&mut s.event_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map."));
+            crate::theme::slider_field(ui, &t("Vehicles"), theme::ValueField::new(&mut s.vehicle_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("1 is as many as on Chernarus for the land of the map."));
             ui.add_space(4.0);
             ui.label(RichText::new(icons::with(icons::SKULL, &t("Infected"))).color(theme::pal().text_dim));
             ui.horizontal_wrapped(|ui| {
@@ -2774,7 +2773,7 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
             });
-            row(ui, &t("Infected in a zone"), |ui| { ui.add(theme::ValueField::new(&mut s.infected_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("dmin and dmax of each zone: 1 is as on Chernarus.")); });
+            crate::theme::slider_field(ui, &t("Infected in a zone"), theme::ValueField::new(&mut s.infected_density, 0.0..=3.0).suffix(" ×")).on_hover_text(t("dmin and dmax of each zone: 1 is as on Chernarus."));
             ui.add_space(4.0);
             ui.label(RichText::new(icons::with(icons::STACK, &t("Tiers"))).color(theme::pal().text_dim));
             let tiers = s.tiers.names.len();
@@ -2794,7 +2793,7 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
                             s.tiers.reset_shares(tiers);
                         }
                         if s.tiers.bases {
-                            row(ui, &t("Round the base"), |ui| { ui.add(theme::ValueField::new(&mut s.tiers.base_radius, 50.0..=2000.0).suffix(" m")); });
+                            crate::theme::slider_field(ui, &t("Round the base"), theme::ValueField::new(&mut s.tiers.base_radius, 50.0..=2000.0).suffix(" m"));
                         }
                     }
                     let bands = s.tiers.bands(tiers);
@@ -2804,7 +2803,7 @@ fn zones_from_map_ui(app: &mut App, ui: &mut egui::Ui) {
                     for (i, name) in names.iter().take(bands).enumerate() {
                         row(ui, name, |ui| { ui.add(theme::ValueField::new(&mut s.tiers.shares[i], 0.0..=100.0).suffix(" %")).on_hover_text(t("Share of the land, from the start outwards. The shares are taken against their sum.")); });
                     }
-                    row(ui, &t("Smooth edges"), |ui| { ui.add(theme::ValueField::new(&mut s.tiers.smooth, 0.0..=5000.0).suffix(" m")).on_hover_text(t("How far the edges between the tiers are smoothed, so that they are soft curves and not the line of the coast.")); });
+                    crate::theme::slider_field(ui, &t("Smooth edges"), theme::ValueField::new(&mut s.tiers.smooth, 0.0..=5000.0).suffix(" m")).on_hover_text(t("How far the edges between the tiers are smoothed, so that they are soft curves and not the line of the coast."));
                 }
             }
             if !missing.is_empty() {

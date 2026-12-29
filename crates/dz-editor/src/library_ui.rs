@@ -219,11 +219,11 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
 }
 
 fn number(ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeInclusive<f32>) {
-    row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, range)); });
+    crate::theme::slider_field(ui, &label, crate::theme::ValueField::new(v, range));
 }
 
 fn number64(ui: &mut egui::Ui, label: String, v: &mut f64, range: std::ops::RangeInclusive<f64>) {
-    row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, range)); });
+    crate::theme::slider_field(ui, &label, crate::theme::ValueField::new(v, range));
 }
 
 /// A model field: takes the model chosen in the browser, or one dropped on it.
@@ -360,7 +360,7 @@ fn objects_ui(ui: &mut egui::Ui, set: &mut ObjectSet, cx: &KindContext) {
 }
 
 fn count_row(ui: &mut egui::Ui, label: String, v: &mut u32, range: std::ops::RangeInclusive<u32>) {
-    row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, range)); });
+    crate::theme::slider_field(ui, &label, crate::theme::ValueField::new(v, range));
 }
 
 fn powerlines() -> PathBuf {
@@ -874,7 +874,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             }
             });
             number(ui, t("Radius"), &mut s.radius, 40.0..=1500.0);
-            row(ui, &t("Streets"), |ui| { ui.add(crate::theme::ValueField::new(&mut s.streets, 1..=12)); });
+            crate::theme::slider_field(ui, &t("Streets"), crate::theme::ValueField::new(&mut s.streets, 1..=12));
             number(ui, t("Plot size"), &mut s.plot, 10.0..=80.0);
             number(ui, t("Distance from street"), &mut s.setback, 2.0..=40.0);
             number(ui, t("Max slope"), &mut s.max_slope, 2.0..=45.0);
@@ -1262,7 +1262,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Base height"), &mut g.base, 0.0..=800.0);
             number(ui, t("Height range"), &mut g.amplitude, 1.0..=1500.0);
             number(ui, t("Feature size"), &mut g.feature, 100.0..=15000.0);
-            row(ui, &t("Detail"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.octaves, 1..=12)); });
+            crate::theme::slider_field(ui, &t("Detail"), crate::theme::ValueField::new(&mut g.octaves, 1..=12));
             number(ui, t("Roughness"), &mut g.roughness, 0.2..=0.8);
             number(ui, t("Warp"), &mut g.warp, 0.0..=2000.0);
             number(ui, t("Worn slopes"), &mut g.erosion, 0.0..=1.5);
@@ -1270,12 +1270,12 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Edge blend in a shape"), &mut g.edge, 0.0..=1000.0);
         }
         GeneratorKind::Erosion(e) => {
-            row(ui, &t("Droplets"), |ui| { ui.add(crate::theme::ValueField::new(&mut e.droplets, 10_000..=4_000_000).logarithmic(true)); });
+            crate::theme::slider_field(ui, &t("Droplets"), crate::theme::ValueField::new(&mut e.droplets, 10_000..=4_000_000).logarithmic(true));
             number(ui, t("Erosion rate"), &mut e.erode, 0.05..=0.9);
             number(ui, t("Deposition"), &mut e.deposit, 0.05..=0.9);
         }
         GeneratorKind::ThermalErosion { iterations, talus } => {
-            row(ui, &t("Passes"), |ui| { ui.add(crate::theme::ValueField::new(iterations, 1..=200)); });
+            crate::theme::slider_field(ui, &t("Passes"), crate::theme::ValueField::new(iterations, 1..=200));
             number(ui, t("Slope limit"), talus, 10.0..=70.0);
         }
         GeneratorKind::Terraces { step, sharpness } => {
@@ -1313,7 +1313,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         GeneratorKind::Fields(g) => {
             ui.weak(t("Cuts polygons into fields with balks between them, paints them into the surface mask and the satellite image, and lays hay bales along them."));
             let hinted = |ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeInclusive<f32>, hint: String| {
-                row(ui, &label, |ui| { ui.add(crate::theme::ValueField::new(v, range)).on_hover_text(hint); });
+                crate::theme::slider_field(ui, &label, crate::theme::ValueField::new(v, range)).on_hover_text(hint);
             };
             group(ui, "field_parts", t("What to make"), true, |ui| {
                 crate::theme::check(ui, &mut g.mask, t("Surface mask"));
@@ -1554,7 +1554,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             });
             number(ui, t("Row spacing m"), &mut g.row_spacing, 1.0..=40.0);
             number(ui, t("Column spacing m"), &mut g.col_spacing, 1.0..=40.0);
-            row(ui, &t("Aisle every N rows"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.aisle_every, 0..=20)); });
+            crate::theme::slider_field(ui, &t("Aisle every N rows"), crate::theme::ValueField::new(&mut g.aisle_every, 0..=20));
             if g.aisle_every > 0 {
                 number(ui, t("Aisle extra width m"), &mut g.aisle_width, 0.0..=25.0);
             }
@@ -1682,7 +1682,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
             number(ui, t("Places per km"), &mut g.scenes_per_km, 0.0..=20.0);
             number(ui, t("Share of jams"), &mut g.jam_share, 0.0..=1.0);
             number(ui, t("Share of crashes"), &mut g.crash_share, 0.0..=1.0);
-            row(ui, &t("Most cars in a jam"), |ui| { ui.add(crate::theme::ValueField::new(&mut g.jam_max, 3..=20)); });
+            crate::theme::slider_field(ui, &t("Most cars in a jam"), crate::theme::ValueField::new(&mut g.jam_max, 3..=20));
             number(ui, t("Lane from the middle m"), &mut g.lane, 0.0..=10.0);
             number(ui, t("Half the road width m"), &mut g.road_half, 1.0..=15.0);
             group(ui, "wrecks", t("Wrecks"), false, |ui| {

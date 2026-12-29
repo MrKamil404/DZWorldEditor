@@ -1331,9 +1331,11 @@ fn view_switch(app: &mut App, ui: &mut egui::Ui, keys: &crate::keys::KeyMap) {
 fn angle_snap_ui(app: &mut App, ui: &mut egui::Ui) {
     let key = app.settings.keys.hold(Hold::AngleSnap).name().to_string();
     let before = app.settings.angle_step;
-    row(ui, &tf("Angle step with {0}", &[&key]), |ui| {
-        ui.add(crate::theme::ValueField::new(&mut app.settings.angle_step, 1.0..=90.0).suffix("°").step_by(1.0));
-    });
+    theme::slider_field(
+        ui,
+        &tf("Angle step with {0}", &[&key]),
+        crate::theme::ValueField::new(&mut app.settings.angle_step, 1.0..=90.0).suffix("°").step_by(1.0),
+    );
     if app.settings.angle_step != before { app.settings.save(); }
 }
 
@@ -1477,48 +1479,12 @@ pub(crate) fn status_bar(app: &mut App, ctx: &egui::Context) {
     });
 }
 
-/// The object eraser of the Place tab: while it is on, the brush takes objects off the map.
-fn object_eraser_section(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &icons::with(icons::ERASER, &t("Object eraser")), true, |ui| {
-        let w = ui.available_width();
-        let tip = format!("{}\n{}", app.settings.keys.tip(Action::ObjectEraser), t("While it is on, the button takes objects off the map instead of placing objects."));
-        let on = app.place.eraser.on;
-        if ui.add(egui::Button::new(icons::with(icons::ERASER, &t("Erase objects"))).selected(on).min_size(vec2(w, 24.0))).on_hover_text(tip).clicked() {
-            app.place.eraser.on = !on;
-        }
-        let e = &mut app.place.eraser;
-        slider(ui, &t("Radius"), &mut e.radius, 0.5..=500.0, true);
-        row(ui, &t("Share taken away"), |ui| {
-            let mut pct = e.share * 100.0;
-            if ui.add(crate::theme::ValueField::new(&mut pct, 2.0..=100.0).suffix(" %")).on_hover_text(t("100 % takes away everything under the brush. Less thins the objects out: each object is weighed once a stroke.")).changed() {
-                e.share = pct / 100.0;
-            }
-        });
-        theme::check_row(ui, &mut e.same_model, t("Only the model under the brush")).on_hover_text(t("The stroke takes away only objects of the model nearest the middle of the brush where it began."));
-        let game_map = app.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some());
-        let e = &mut app.place.eraser;
-        if game_map {
-            theme::check_row(ui, &mut e.game, t("Hide objects of the game")).on_hover_text(t("The brush hides the objects of the game under it on the server, with the DayZ Editor Loader, instead of taking your own objects away. With the invert key it shows hidden ones again: turn on the layer of hidden objects first."));
-        }
-        let game = game_map && e.game;
-        if !game {
-            theme::check_row(ui, &mut e.keep_owned, t("Keep objects of roads and generators")).on_hover_text(t("Objects made by a road or a generator stay. They would come back when it is made again."));
-        }
-        ui.add_space(2.0);
-        brush_hints(app, ui, game.then_some("Show on the server again"), false, true, false);
-    });
-}
-
 fn slider(ui: &mut egui::Ui, label: &str, v: &mut f32, r: std::ops::RangeInclusive<f32>, log: bool) {
-    row(ui, label, |ui| { ui.add(crate::theme::ValueField::new(v, r).logarithmic(log)); });
+    crate::theme::slider_field(ui, label, crate::theme::ValueField::new(v, r).logarithmic(log));
 }
 
 fn slider_changed(ui: &mut egui::Ui, label: &str, v: &mut f32, r: std::ops::RangeInclusive<f32>, log: bool) -> bool {
-    let mut changed = false;
-    row(ui, label, |ui| {
-        changed = ui.add(crate::theme::ValueField::new(v, r).logarithmic(log)).changed();
-    });
-    changed
+    crate::theme::slider_field(ui, label, crate::theme::ValueField::new(v, r).logarithmic(log)).changed()
 }
 
 pub(crate) fn modes_panel(app: &mut App, ui: &mut egui::Ui) {
@@ -1556,35 +1522,70 @@ pub(crate) fn shortcuts(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 }
 
 fn select_mode(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &icons::with(icons::CURSOR_CLICK, &t("Selection")), true, |ui| {
-        let n = app.selection.len();
-        let mods_n = app.selected_modifiers.len();
-        let has_any = n > 0 || mods_n > 0;
-        let (badge_icon, badge_col, badge_stroke) = if has_any {
-            (icons::CHECK_CIRCLE, theme::pal().text_bright, theme::pal().accent.gamma_multiply(0.75))
-        } else {
-            (icons::CURSOR_CLICK, theme::pal().text_dim, theme::pal().border)
-        };
-        theme::card(ui, badge_stroke, |ui| {
-            let mut job = egui::text::LayoutJob::default();
-            job.append(badge_icon, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.5), color: if has_any { theme::pal().accent } else { theme::pal().text_dim }, ..Default::default() });
-            let text = if n > 0 {
-                selected_text(n)
-            } else if mods_n == 1 {
-                t("1 terrain modifier selected")
-            } else if mods_n > 1 {
-                tf("{0} terrain modifiers selected", &[&mods_n.to_string()])
-            } else {
-                t("Nothing selected")
-            };
-            job.append(&text, 6.0, egui::TextFormat { font_id: icons::strong(13.0), color: badge_col, ..Default::default() });
-            ui.add(egui::Label::new(job).truncate());
-        });
-        ui.add_space(2.0);
-        about(ui, &t("Click selects, a drag selects all inside. Shift+click adds, Shift+Alt+drag adds all inside, Ctrl+drag takes it out."));
-        ui.add_space(2.0);
-        row(ui, &t("Drag selects"), |ui| {
-            // 0 box, 1 lasso, 2 brush; the brush is kept apart so older versions read the lasso.
+    let pal = theme::pal();
+    let n = app.selection.len();
+    let mods_n = app.selected_modifiers.len();
+    let has_any = n > 0 || mods_n > 0;
+
+    // 1. HERO CARD: selection status + quick Align to ground button
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 6 }).show(ui, |ui| {
+        let stroke = if has_any { pal.accent.gamma_multiply(0.75) } else { pal.border };
+        egui::Frame::new()
+            .fill(pal.card)
+            .stroke(egui::Stroke::new(1.0f32, stroke))
+            .corner_radius(theme::round().window)
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let (icon_rect, _) = ui.allocate_exact_size(vec2(28.0, 28.0), egui::Sense::hover());
+                    if ui.is_rect_visible(icon_rect) {
+                        let p = ui.painter();
+                        p.rect_filled(icon_rect, theme::round().widget as f32, if has_any { pal.toggle_on } else { pal.section });
+                        p.text(
+                            icon_rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            if has_any { icons::CHECK_CIRCLE } else { icons::CURSOR_CLICK },
+                            egui::FontId::proportional(15.0),
+                            if has_any { pal.toggle_on_text } else { pal.text_dim },
+                        );
+                    }
+                    let title = if n > 0 {
+                        selected_text(n)
+                    } else if mods_n == 1 {
+                        t("1 terrain modifier selected")
+                    } else if mods_n > 1 {
+                        tf("{0} terrain modifiers selected", &[&mods_n.to_string()])
+                    } else {
+                        t("Nothing selected")
+                    };
+                    let center_w = (ui.available_width() - 34.0).max(60.0);
+                    ui.allocate_ui_with_layout(vec2(center_w, 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(egui::Label::new(RichText::new(title).font(icons::strong(13.0)).color(if has_any { pal.text_bright } else { pal.text_dim })).truncate())
+                            .on_hover_text(t("Click selects, a drag selects all inside. Shift+click adds, Shift+Alt+drag adds all inside, Ctrl+drag takes it out."));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let align_btn = egui::Button::new(RichText::new(icons::ARROW_LINE_DOWN).size(14.0).color(if n > 0 { pal.text } else { pal.disabled }))
+                            .fill(pal.section)
+                            .stroke(egui::Stroke::new(1.0f32, pal.border))
+                            .min_size(vec2(28.0, 28.0));
+                        if ui.add_enabled(n > 0, align_btn)
+                            .on_hover_text(format!("{}\n{}", t("Align to the ground"), t("Tilts the selected objects to the ground under them now.")))
+                            .clicked()
+                        {
+                            app.align_selection_to_ground();
+                        }
+                    });
+                });
+            });
+    });
+
+    // 2. CORE SELECTION & TRANSFORM CONTROLS
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 8 }).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
+        // Row 1: Selection mode plate | Pivot mode plate
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
             let mut how = if app.settings.select_brush { 2u8 } else if app.settings.lasso { 1 } else { 0 };
             if theme::icon_segmented(ui, &mut how, &[
                 (0, icons::SELECTION, t("Box")),
@@ -1594,35 +1595,36 @@ fn select_mode(app: &mut App, ui: &mut egui::Ui) {
                 (app.settings.lasso, app.settings.select_brush) = (how == 1, how == 2);
                 app.settings.save();
             }
+            let (sep, _) = ui.allocate_exact_size(vec2(1.0, 16.0), egui::Sense::hover());
+            ui.painter().vline(sep.center().x, sep.y_range(), egui::Stroke::new(1.0f32, pal.border));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                use crate::settings::PivotMode;
+                if theme::icon_segmented(ui, &mut app.settings.pivot_mode, &[
+                    (PivotMode::Middle, icons::ARROWS_IN_CARDINAL, format!("{}\n{}", t("Average"), t("The average of the positions of the selected objects."))),
+                    (PivotMode::Bounds, icons::BOUNDING_BOX, format!("{}\n{}", t("Box centre"), t("The middle of the box that holds the positions of the selected objects."))),
+                    (PivotMode::First, icons::NUMBER_ONE, format!("{}\n{}", t("First object"), t("The position of the first selected object."))),
+                ]) {
+                    app.settings.save();
+                }
+                ui.label(RichText::new(t("Pivot")).size(11.0).color(pal.text_dim))
+                    .on_hover_text(t("Gizmo and turn centre"));
+            });
         });
         if app.settings.select_brush {
             let before = app.settings.select_brush_radius;
-            slider(ui, &t("Radius"), &mut app.settings.select_brush_radius, 0.5..=500.0, true);
+            theme::slider_field(ui, &t("Radius"), theme::ValueField::new(&mut app.settings.select_brush_radius, 0.5..=500.0).logarithmic(true).suffix(" m"));
             if app.settings.select_brush_radius != before { app.settings.save(); }
         }
-    });
-    rows_section(app, ui);
-    section(ui, &icons::with(icons::SLIDERS_HORIZONTAL, &t("Options")), true, |ui| {
+        angle_snap_ui(app, ui);
         theme::check_row(ui, &mut app.select_whole, t("Select whole roads and generators"));
         if theme::check_row(ui, &mut app.settings.drag_by_body, t("Move objects by dragging them")).on_hover_text(t("An object held by its shape slides over the ground, as with the dot of the gizmo.")).changed() { app.settings.save(); }
         if theme::check_row(ui, &mut app.settings.align_to_ground, t("Stick to the ground")).on_hover_text(t("Moved and turned objects tilt with the ground under them.")).changed() { app.settings.save(); }
         if theme::check_row(ui, &mut app.settings.turn_about_press, t("Shift and drag turns about the press")).on_hover_text(t("The selection turns about the spot of the ground where the button went down, not about its own centre.")).changed() { app.settings.save(); }
-        angle_snap_ui(app, ui);
-        row(ui, &t("Gizmo and turn centre"), |ui| {
-            use crate::settings::PivotMode;
-            if theme::icon_segmented(ui, &mut app.settings.pivot_mode, &[
-                (PivotMode::Middle, icons::ARROWS_IN_CARDINAL, format!("{}\n{}", t("Average"), t("The average of the positions of the selected objects."))),
-                (PivotMode::Bounds, icons::BOUNDING_BOX, format!("{}\n{}", t("Box centre"), t("The middle of the box that holds the positions of the selected objects."))),
-                (PivotMode::First, icons::NUMBER_ONE, format!("{}\n{}", t("First object"), t("The position of the first selected object."))),
-            ]) {
-                app.settings.save();
-            }
-        });
-        ui.add_space(4.0);
-        let w = ui.available_width();
-        if ui.add_enabled(!app.selection.is_empty(), egui::Button::new(icons::with(icons::ARROW_LINE_DOWN, &t("Align to the ground"))).min_size(vec2(w, 24.0))).on_hover_text(t("Tilts the selected objects to the ground under them now.")).clicked() { app.align_selection_to_ground(); }
     });
-    // The ground of a map of the game stays as the game has it.
+
+    // 3. COLLAPSIBLE SECONDARY SECTIONS
+    rows_section(app, ui);
     if !app.ground_locked() { terrain_under_section(app, ui); }
     shortcuts(ui, |ui| {
         let k = &app.settings.keys;
@@ -1651,26 +1653,29 @@ fn select_mode(app: &mut App, ui: &mut egui::Ui) {
 /// Walls and fences laid end to end: copies of the selection in a row, joining it to the
 /// object next to it, taking a direction, and the gap between them.
 fn rows_section(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &icons::with(icons::ARROW_FAT_LINES_RIGHT, &t("Rows of walls and fences")), true, |ui| {
-        about(ui, &t("Copies of the selection laid end to end along its long side, as walls and fences are."));
-        ui.add_space(2.0);
+    let pal = theme::pal();
+    let copy_on = app.gizmo == Gizmo::Copy;
+    let badge = if copy_on { t("Active") } else { format!("{:.0}°", app.settings.row_angle) };
+    let badge_col = if copy_on { pal.toggle_on_text } else { pal.text_dim };
+    theme::section_badge(ui, &icons::with(icons::ARROW_FAT_LINES_RIGHT, &t("Rows of walls and fences")), true, Some((&badge, badge_col)), |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
         let objects = !app.selection.is_empty() && app.whole.is_none();
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
                 let (back, ahead) = (app.settings.keys.tip(Action::CopyBehind), app.settings.keys.tip(Action::CopyAhead));
                 if ui.add_enabled(objects, egui::Button::new(icons::ARROW_LINE_RIGHT).min_size(vec2(28.0, 24.0))).on_hover_text(format!("{ahead}\n{}", t("A copy of the selection goes right ahead of it, along its long side, and is selected, so pressing again lays a row."))).clicked() { app.copy_selection_along(true); }
                 if ui.add_enabled(objects, egui::Button::new(icons::ARROW_LINE_LEFT).min_size(vec2(28.0, 24.0))).on_hover_text(format!("{back}\n{}", t("A copy of the selection goes right behind it, along its long side, and is selected, so pressing again lays a row."))).clicked() { app.copy_selection_along(false); }
-                let on = app.gizmo == Gizmo::Copy;
-                let (fill, col) = if on { (theme::pal().accent, theme::pal().on_accent) } else { (theme::pal().section, theme::pal().text) };
+                let (fill, col) = if copy_on { (pal.accent, pal.on_accent) } else { (pal.section, pal.text) };
                 let w = ui.available_width();
                 if ui.add(egui::Button::new(RichText::new(icons::with(icons::ARROW_FAT_LINES_RIGHT, &t("Copy in a row"))).color(col)).fill(fill).min_size(vec2(w, 24.0))).on_hover_text(format!("{}\n{}", app.settings.keys.tip(Action::GizmoCopy), t("The gizmo shows arrows at the ends of the selection: drag one out to lay copies, aside to turn the row. The green ring turns the selection about where it joins its neighbour."))).clicked() {
-                    app.gizmo = if on { Gizmo::Move } else { Gizmo::Copy };
+                    app.gizmo = if copy_on { Gizmo::Move } else { Gizmo::Copy };
                 }
             });
         });
         let w = ui.available_width();
         if ui.add_enabled(objects, egui::Button::new(icons::with(icons::LINK_SIMPLE, &t("Join to the neighbour"))).min_size(vec2(w, 24.0))).on_hover_text(format!("{}\n{}", app.settings.keys.tip(Action::JoinNeighbour), t("Moves the selection so its end meets the end of the wall or fence next to it, as after turning it."))).clicked() { app.join_selection_to_neighbour(); }
-        ui.add_space(2.0);
         let items = crate::library_ui::preset_items(app);
         let mut preset = app.settings.row_preset;
         let (thumbs, selected) = (app.thumbs.handle(), app.browser.presets().first().copied());
@@ -1683,31 +1688,35 @@ fn rows_section(app: &mut App, ui: &mut egui::Ui) {
             app.settings.save();
             app.intern_row_preset();
         }
-        if preset.is_some() {
-            about(ui, &t("Each copy takes a model of the preset, drawn by its weights: give a broken fence a small weight for one now and then. The copies are as long as the selection."));
-        }
         let before = (app.settings.row_gap, app.settings.row_angle, app.settings.row_flip, app.settings.row_turn);
-        slider(ui, &t("Gap"), &mut app.settings.row_gap, -3.0..=3.0, false);
-        about(ui, &t("Metres between copies and between joined neighbours. Negative values overlap them."));
-        row(ui, &t("Row direction"), |ui| {
-            ui.add(crate::theme::ValueField::new(&mut app.settings.row_angle, -180.0..=180.0).suffix("°").step_by(1.0)).on_hover_text(t("The way the row goes, turned from the long side of the first object. For models whose copies belong another way, such as posts or gates."));
+        ui.columns(2, |cols| {
+            cols[0].add(theme::ValueField::new(&mut app.settings.row_gap, -3.0..=3.0).suffix(" m").inline_label(t("Gap")))
+                .on_hover_text(t("Metres between copies and between joined neighbours. Negative values overlap them."));
+            cols[1].add(theme::ValueField::new(&mut app.settings.row_turn, 0.0..=45.0).suffix("°").inline_label(t("Turn ±")));
         });
-        // The usual turns, under the value they set.
-        theme::row_with(ui, |ui, w| {
-            ui.add_space(w);
+        // Row direction inline slider + 0°/90°/180°/-90° quick plate on the SAME row
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            let plate_w = 132.0;
+            let field_w = (ui.available_width() - plate_w - 5.0).max(70.0);
+            ui.allocate_ui(vec2(field_w, 24.0), |ui| {
+                ui.add(theme::ValueField::new(&mut app.settings.row_angle, -180.0..=180.0).suffix("°").step_by(1.0).inline_label(t("Direction")))
+                    .on_hover_text(t("The way the row goes, turned from the long side of the first object. For models whose copies belong another way, such as posts or gates."));
+            });
             egui::Frame::new()
-                .fill(theme::pal().plate)
-                .stroke(egui::Stroke::new(1.0_f32, theme::pal().plate_edge))
-                .corner_radius(4)
+                .fill(pal.plate)
+                .stroke(egui::Stroke::new(1.0_f32, pal.plate_edge))
+                .corner_radius(theme::round().widget)
                 .inner_margin(egui::Margin::same(2))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().button_padding = vec2(4.0, 2.0);
                     ui.horizontal(|ui| {
                         for a in [0.0f32, 90.0, 180.0, -90.0] {
                             let on = (app.settings.row_angle - a).abs() < 0.5
                                 || (a == 180.0 && (app.settings.row_angle + 180.0).abs() < 0.5);
-                            let b = egui::Button::new(RichText::new(format!("{a:.0}°")).small().color(if on { theme::pal().on_accent } else { theme::pal().text }))
-                                .fill(if on { theme::pal().accent } else { Color32::TRANSPARENT })
+                            let b = egui::Button::new(RichText::new(format!("{a:.0}°")).size(10.5).color(if on { pal.on_accent } else { pal.text }))
+                                .fill(if on { pal.accent } else { Color32::TRANSPARENT })
                                 .stroke(egui::Stroke::NONE)
                                 .min_size(vec2(0.0, 20.0));
                             if ui.add(b).clicked() { app.settings.row_angle = a; }
@@ -1716,34 +1725,38 @@ fn rows_section(app: &mut App, ui: &mut egui::Ui) {
                 });
         });
         theme::check_row(ui, &mut app.settings.row_flip, t("Turn copies by 180° at random")).on_hover_text(t("About half of the copies face the other way, so both sides of a wall or fence show along it."));
-        slider(ui, &t("Random turn ±°"), &mut app.settings.row_turn, 0.0..=45.0, false);
         if (app.settings.row_gap, app.settings.row_angle, app.settings.row_flip, app.settings.row_turn) != before { app.settings.save(); }
     });
 }
 
 /// The terrain modifiers under the selected objects, in the Select tool and in the Details.
 fn terrain_under_section(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &icons::with(icons::STACK, &t("Terrain under objects")), false, |ui| {
-        about(ui, &t("A modifier levels the ground under the object and follows it. The sculpted terrain stays untouched."));
-        app.read_selected_pads();
-        let (with, all) = (app.selected_pads(), app.selection.len());
-        if with > 0 { ui.weak(tf("Levelled under {0} of {1} objects", &[&with.to_string(), &all.to_string()])); }
+    let pal = theme::pal();
+    app.read_selected_pads();
+    let (with, all) = (app.selected_pads(), app.selection.len());
+    let badge = format!("{with} / {all}");
+    let badge_col = if with > 0 { pal.toggle_on_text } else { pal.text_dim };
+    theme::section_badge(ui, &icons::with(icons::STACK, &t("Terrain under objects")), false, Some((&badge, badge_col)), |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
         let mut changed = pad_sliders(app, ui);
         if theme::check_row(ui, &mut app.place.pad_follow, t("The ground follows the height of the object")).on_hover_text(t("The ground is levelled to the height the object stands at and comes up or down with it. The object keeps a height of its own, so lifting the ground does not lift it again.")).changed() {
             let (ids, on): (Vec<u32>, bool) = (app.selection.iter().copied().collect(), app.place.pad_follow);
             app.set_pad_follow(&ids, on);
         }
-        ui.add_space(4.0);
-        let w = ui.available_width();
-        if details_search::widget(ui, icons::with(icons::PLUS, &t("Add modifier to selection")), |ui, name| ui.add_enabled(with < all, egui::Button::new(name).min_size(vec2(w, 24.0)))).clicked() {
-            let f = app.place.pad_falloff;
-            app.add_pads_for_selection(f);
-            changed = false;
-        }
-        if with > 0 && details_search::widget(ui, icons::with(icons::TRASH, &t("Remove modifiers from selection")), |ui, name| ui.add(egui::Button::new(name).min_size(vec2(w, 24.0)))).on_hover_text(t("The ground under the selected objects goes back to how it was.")).clicked() {
-            app.remove_selected_pads();
-            changed = false;
-        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let del_w = if with > 0 { 28.0 + 4.0 } else { 0.0 };
+            let add_w = (ui.available_width() - del_w).max(60.0);
+            if details_search::widget(ui, icons::with(icons::PLUS, &t("Add modifier to selection")), |ui, name| ui.add_enabled(with < all, egui::Button::new(name).min_size(vec2(add_w, 24.0)))).clicked() {
+                let f = app.place.pad_falloff;
+                app.add_pads_for_selection(f);
+                changed = false;
+            }
+            if with > 0 && details_search::widget(ui, icons::with(icons::TRASH, &t("Remove modifiers from selection")), |ui, _| ui.add(egui::Button::new(RichText::new(icons::TRASH).color(pal.danger)).min_size(vec2(28.0, 24.0)))).on_hover_text(t("The ground under the selected objects goes back to how it was.")).clicked() {
+                app.remove_selected_pads();
+                changed = false;
+            }
+        });
         if changed { app.update_selected_pads(); }
     });
 }
@@ -1751,82 +1764,79 @@ fn terrain_under_section(app: &mut App, ui: &mut egui::Ui) {
 /// Width and blend of the ground levelled under objects.
 fn pad_sliders(app: &mut App, ui: &mut egui::Ui) -> bool {
     let before = (app.place.pad_margin, app.place.pad_falloff);
-    slider(ui, &t("Margin"), &mut app.place.pad_margin, 0.0..=40.0, false);
-    slider(ui, &t("Blend"), &mut app.place.pad_falloff, 0.0..=60.0, false);
+    ui.columns(2, |cols| {
+        cols[0].add(theme::ValueField::new(&mut app.place.pad_margin, 0.0..=40.0).suffix(" m").inline_label(t("Margin")));
+        cols[1].add(theme::ValueField::new(&mut app.place.pad_falloff, 0.0..=60.0).suffix(" m").inline_label(t("Blend")));
+    });
     before != (app.place.pad_margin, app.place.pad_falloff)
-}
-
-/// Built-in outlines, the user's pictures and the spray, for the sculpt or the paint brush.
-fn brush_tip(app: &mut App, ui: &mut egui::Ui, paint: bool) {
-    let (shape, picture, spray, density) = if paint {
-        (&mut app.paint.shape, &mut app.paint.picture, &mut app.paint.spray, &mut app.paint.spray_density)
-    } else {
-        (&mut app.sculpt.shape, &mut app.sculpt.picture, &mut app.sculpt.spray, &mut app.sculpt.spray_density)
-    };
-    let action = crate::brushes::tip_row(ui, &mut app.brushes, shape, picture);
-    crate::brushes::spray_row(ui, spray, density);
-    if let crate::brushes::TipAction::Problems(p) = action {
-        for e in p { app.error(e); }
-    }
 }
 
 /// The sides, level and height profile of the ground under a road.
 pub(crate) fn grading_ui(ui: &mut egui::Ui, g: &mut dz_core::world::RoadGrading, width: &mut f32, blend: &mut f32, designed: bool) {
-    slider(ui, &t("Width"), width, 1.0..=80.0, false);
-    slider(ui, &t("Shoulder"), &mut g.shoulder, 0.0..=12.0, false);
+    ui.columns(2, |cols| {
+        cols[0].add(theme::ValueField::new(width, 1.0..=80.0).suffix(" m").inline_label(t("Width")));
+        cols[1].add(theme::ValueField::new(&mut g.shoulder, 0.0..=12.0).suffix(" m").inline_label(t("Shoulder")));
+    });
     theme::check_row(ui, &mut g.embankment, t("Embankments and cuttings"));
     if g.embankment {
-        slider(ui, &t("Embankment slope"), &mut g.fill_slope, 10.0..=70.0, false);
-        slider(ui, &t("Cutting slope"), &mut g.cut_slope, 10.0..=80.0, false);
-        slider(ui, &t("Bank reach"), &mut g.max_bank, 2.0..=200.0, false);
-        slider(ui, &t("Ditch depth"), &mut g.ditch_depth, 0.0..=4.0, false);
-        if g.ditch_depth > 0.0 { slider(ui, &t("Ditch width"), &mut g.ditch_width, 0.5..=8.0, false); }
+        ui.columns(2, |cols| {
+            cols[0].add(theme::ValueField::new(&mut g.fill_slope, 10.0..=70.0).suffix("°").inline_label(t("Embankment slope")));
+            cols[1].add(theme::ValueField::new(&mut g.cut_slope, 10.0..=80.0).suffix("°").inline_label(t("Cutting slope")));
+        });
+        ui.columns(2, |cols| {
+            cols[0].add(theme::ValueField::new(&mut g.max_bank, 2.0..=200.0).suffix(" m").inline_label(t("Bank reach")));
+            cols[1].add(theme::ValueField::new(&mut g.ditch_depth, 0.0..=4.0).suffix(" m").inline_label(t("Ditch depth")));
+        });
+        if g.ditch_depth > 0.0 {
+            theme::slider_field(ui, &t("Ditch width"), theme::ValueField::new(&mut g.ditch_width, 0.5..=8.0).suffix(" m"));
+        }
     } else {
-        slider(ui, &t("Blend"), blend, 0.0..=120.0, false);
+        theme::slider_field(ui, &t("Blend"), theme::ValueField::new(blend, 0.0..=120.0).suffix(" m"));
     }
     if designed {
         about(ui, &t("Heights along this route follow its grade, cut and fill limits. Change them in the route settings and fit again."));
     } else {
-        slider(ui, &t("Height smoothing"), &mut g.smooth, 0.0..=200.0, false);
-        slider(ui, &t("Max. climb %"), &mut g.max_grade, 0.0..=30.0, false);
+        ui.columns(2, |cols| {
+            cols[0].add(theme::ValueField::new(&mut g.smooth, 0.0..=200.0).inline_label(t("Height smoothing")));
+            cols[1].add(theme::ValueField::new(&mut g.max_grade, 0.0..=30.0).suffix("%").inline_label(t("Max. climb %")));
+        });
     }
-    slider(ui, &t("Raise the bed"), &mut g.raise, -6.0..=12.0, false);
+    theme::slider_field(ui, &t("Raise the bed"), theme::ValueField::new(&mut g.raise, -6.0..=12.0).suffix(" m"));
 }
 
 /// Raises or lowers the whole map.
 fn terrain_level(app: &mut App, ui: &mut egui::Ui) {
     let Some([low, high]) = app.doc.as_ref().map(|d| d.height_range) else { return };
-    section(ui, &icons::with(icons::MOUNTAINS, &t("Raise or lower the terrain")), false, |ui| {
-        theme::card(ui, theme::pal().accent.gamma_multiply(0.7), |ui| {
-            ui.label(RichText::new(icons::with(icons::INFO, &t("This is a permanent change"))).strong());
-            ui.label(RichText::new(t("It is written into the terrain itself, not laid over it like a terrain modifier. You can undo it only until the project is closed.")).small());
+    let pal = theme::pal();
+    let badge = format!("{low:.0}..{high:.0} m");
+    theme::section_badge(ui, &icons::with(icons::MOUNTAINS, &t("Raise or lower the terrain")), false, Some((&badge, pal.text_dim)), |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
+        theme::card(ui, pal.warn.gamma_multiply(0.6), |ui| {
+            ui.label(RichText::new(t("It is written into the terrain itself, not laid over it like a terrain modifier. You can undo it only until the project is closed.")).small().color(pal.warn));
         });
-        ui.add_space(2.0);
-        ui.label(tf("Lowest point: {0} m, highest: {1} m", &[&format!("{low:.1}"), &format!("{high:.1}")]));
-        row(ui, &t("Change by"), |ui| {
-            ui.add(crate::theme::ValueField::new(&mut app.sculpt.level_by, 0.1..=2000.0).suffix(" m"));
-        });
+        theme::slider_field(ui, &t("Change by"), crate::theme::ValueField::new(&mut app.sculpt.level_by, 0.1..=2000.0).suffix(" m"));
         let by = app.sculpt.level_by;
         let tip = |by: f32| tf("The lowest point will be at {0} m and the highest at {1} m.", &[&format!("{:.1}", low + by), &format!("{:.1}", high + by)]);
         let mut go = None;
         ui.add_enabled_ui(app.task.is_none(), |ui| {
             ui.columns(2, |c| {
-                if c[0].add_sized([c[0].available_width(), 24.0], egui::Button::new(t("Raise"))).on_hover_text(tip(by)).clicked() { go = Some(by); }
-                if c[1].add_sized([c[1].available_width(), 24.0], egui::Button::new(t("Lower"))).on_hover_text(tip(-by)).clicked() { go = Some(-by); }
+                if c[0].add_sized([c[0].available_width(), 24.0], egui::Button::new(icons::with(icons::ARROW_UP, &t("Raise")))).on_hover_text(tip(by)).clicked() { go = Some(by); }
+                if c[1].add_sized([c[1].available_width(), 24.0], egui::Button::new(icons::with(icons::ARROW_DOWN, &t("Lower")))).on_hover_text(tip(-by)).clicked() { go = Some(-by); }
             });
         });
-        about(ui, &t("Moves the whole map, with its roads, water, bridges and objects at a fixed height. The sea stays at its level."));
         if let Some(by) = go { app.shift_terrain(by); }
     });
 }
 
 fn sculpt_mode(app: &mut App, ui: &mut egui::Ui) {
+    let pal = theme::pal();
     let ground_locked = app.ground_locked();
     if ground_locked {
         app.hole_tool = true;
     }
-    section(ui, &icons::with(icons::MOUNTAINS, &t("Sculpt tool")), true, |ui| {
-        // The tools as icons; the tip says what each one does.
+    // 1. COMPACT 5x2 SCULPT TOOL GRID + CONTEXTUAL TOOL PARAMS (no redundant top section header!)
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 6 }).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
         use crate::tool_icons::Glyph as G;
         let tools = [
             (SculptTool::Raise, G::Raise, "Raise", "Raises the ground under the brush."),
@@ -1841,8 +1851,6 @@ fn sculpt_mode(app: &mut App, ui: &mut egui::Ui) {
         ];
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
-            // Faded rather than put in a disabled part of their own: that part would be one block
-            // of the row, and Holes would land under it with a gap.
             let opacity = ui.opacity();
             if ground_locked { ui.set_opacity(opacity * 0.4); }
             for (tool, icon, name, what) in tools {
@@ -1851,71 +1859,74 @@ fn sculpt_mode(app: &mut App, ui: &mut egui::Ui) {
             ui.set_opacity(opacity);
             if crate::tool_icons::tile(ui, app.hole_tool, G::Holes, &t("Holes"), t("Paints the cells the game does not draw, for entrances under the ground.")).clicked() && !ground_locked { app.hole_tool = !app.hole_tool; }
         });
-        let what = if app.hole_tool {
-            "Paints the cells the game does not draw, for entrances under the ground."
-        } else {
-            tools.iter().find(|t| t.0 == app.sculpt.tool).map_or("", |t| t.3)
-        };
-        about(ui, &t(what));
         if !app.hole_tool && app.sculpt.tool == SculptTool::HydraulicErosion {
-            ui.add_space(2.0);
-            slider(ui, &t("Erosion rate"), &mut app.sculpt.erode, 0.05..=0.9, false);
-            slider(ui, &t("Deposition"), &mut app.sculpt.deposit, 0.05..=0.9, false);
+            ui.columns(2, |cols| {
+                cols[0].add(theme::ValueField::new(&mut app.sculpt.erode, 0.05..=0.9).inline_label(t("Erosion rate")));
+                cols[1].add(theme::ValueField::new(&mut app.sculpt.deposit, 0.05..=0.9).inline_label(t("Deposition")));
+            });
         }
         if !app.hole_tool && app.sculpt.tool == SculptTool::ThermalErosion {
-            ui.add_space(2.0);
-            slider(ui, &t("Slope limit"), &mut app.sculpt.talus, 10.0..=70.0, false);
+            theme::slider_field(ui, &t("Slope limit"), theme::ValueField::new(&mut app.sculpt.talus, 10.0..=70.0).suffix("°"));
         }
         if !app.hole_tool && app.sculpt.tool == SculptTool::SetHeight {
-            ui.add_space(2.0);
             let mut height = app.sculpt.height.unwrap_or(0.0);
-            row(ui, &t("Copied height"), |ui| {
-                if ui.add(crate::theme::ValueField::new(&mut height, -500.0..=5000.0).suffix(" m")).changed() { app.sculpt.height = Some(height); }
-            });
+            if theme::slider_field(ui, &t("Copied height"), crate::theme::ValueField::new(&mut height, -500.0..=5000.0).suffix(" m")).changed() {
+                app.sculpt.height = Some(height);
+            }
             if app.sculpt.height.is_none() {
-                theme::card(ui, theme::pal().border, |ui| {
-                    ui.label(RichText::new(icons::with(icons::EYEDROPPER, &t("Nothing copied yet"))).small().color(theme::pal().text_dim));
+                theme::card(ui, pal.border, |ui| {
+                    ui.label(RichText::new(icons::with(icons::EYEDROPPER, &t("Nothing copied yet"))).small().color(pal.text_dim));
                 });
             }
         }
     });
     if app.hole_tool {
-        section(ui, &icons::with(icons::PAINT_BRUSH_BROAD, &t("Brush")), true, |ui| {
+        egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 8 }).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
             if let Some(d) = &app.doc {
                 let any = !d.world.holes.is_empty();
-                theme::card(ui, if any { theme::pal().accent.gamma_multiply(0.7) } else { theme::pal().border }, |ui| {
+                theme::card(ui, if any { pal.accent.gamma_multiply(0.7) } else { pal.border }, |ui| {
                     let mut job = egui::text::LayoutJob::default();
-                    job.append(icons::GRID_FOUR, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.5), color: if any { theme::pal().accent } else { theme::pal().text_dim }, ..Default::default() });
-                    job.append(&tf("{0} cells", &[&d.world.holes.len().to_string()]), 6.0, egui::TextFormat { font_id: icons::strong(12.5), color: if any { theme::pal().text_bright } else { theme::pal().text_dim }, ..Default::default() });
+                    job.append(icons::GRID_FOUR, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.5), color: if any { pal.accent } else { pal.text_dim }, ..Default::default() });
+                    job.append(&tf("{0} cells", &[&d.world.holes.len().to_string()]), 6.0, egui::TextFormat { font_id: icons::strong(12.5), color: if any { pal.text_bright } else { pal.text_dim }, ..Default::default() });
                     ui.label(job);
                 });
-                ui.add_space(2.0);
             }
-            slider(ui, &t("Radius"), &mut app.hole_radius, 0.5..=100.0, true);
-            about(ui, &t("Objects under the terrain need the underground flag, and holes cost performance."));
+            theme::slider_field(ui, &t("Radius"), theme::ValueField::new(&mut app.hole_radius, 0.5..=100.0).logarithmic(true).suffix(" m"))
+                .on_hover_text(t("Objects under the terrain need the underground flag, and holes cost performance."));
         });
         crate::ground_ui::panel(app, ui);
         shortcuts(ui, |ui| brush_hints(app, ui, Some("Remove the holes"), false, false, false));
         return;
     }
-    section(ui, &icons::with(icons::PAINT_BRUSH_BROAD, &t("Brush")), true, |ui| {
-        brush_tip(app, ui, false);
-        slider(ui, &t("Radius"), &mut app.sculpt.radius, 2.0..=3000.0, true);
+
+    // 2. COMPACT BRUSH CONTROLS (exact same tip+spray strip as Paint + 1-col inline sliders)
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 8 }).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
+        let tip_act = crate::brushes::tip_and_spray_bar(ui, &mut app.brushes, &mut app.sculpt.shape, &mut app.sculpt.picture, &mut app.sculpt.spray, &mut app.sculpt.spray_density);
+        if let crate::brushes::TipAction::Problems(p) = tip_act {
+            for e in p { app.error(e); }
+        }
+        theme::slider_field(ui, &t("Radius"), theme::ValueField::new(&mut app.sculpt.radius, 2.0..=3000.0).logarithmic(true).suffix(" m"));
         slider(ui, &t("Strength"), &mut app.sculpt.strength, 0.5..=200.0, true);
         slider(ui, &t("Falloff"), &mut app.sculpt.falloff, 0.0..=1.0, false);
         slider(ui, &t("Edge noise"), &mut app.sculpt.noise, 0.0..=1.0, false);
     });
+
+    // 3. STAMPS + COLLAPSIBLE TERRAIN LEVEL & RESOLUTION
     crate::stamps_ui::panel(app, ui);
     terrain_level(app, ui);
     let cur = app.doc.as_ref().map(|d| (d.world.meta.terrain_size, d.world.meta.terrain_cell, d.world.meta.size_m()));
     if let Some((cur_size, cur_cell, size_m)) = cur {
-        section(ui, &icons::with(icons::GRID_FOUR, &t("Terrain resolution")), false, |ui| {
-            ui.label(tf("Current: {0} × {0} ({1} m/cell)", &[&cur_size.to_string(), &format!("{cur_cell:.2}")]));
+        let badge = format!("{cur_size} · {cur_cell:.2} m");
+        theme::section_badge(ui, &icons::with(icons::GRID_FOUR, &t("Terrain resolution")), false, Some((&badge, pal.text_dim)), |ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
             if !matches!(app.sculpt.resize_size, 512 | 1024 | 2048 | 4096) {
                 app.sculpt.resize_size = cur_size;
             }
             let target_cell = size_m / app.sculpt.resize_size as f32;
             egui::ComboBox::from_id_salt("terrain_resize_target")
+                .width(ui.available_width())
                 .selected_text(format!("{} × {} ({:.2} m)", app.sculpt.resize_size, app.sculpt.resize_size, target_cell))
                 .show_ui(ui, |ui| {
                     for n in [512u32, 1024, 2048, 4096] {
@@ -1925,75 +1936,158 @@ fn sculpt_mode(app: &mut App, ui: &mut egui::Ui) {
                         }
                     }
                 });
-            ui.checkbox(&mut app.sculpt.resize_smooth, t("Smooth (bicubic)")).on_hover_text(t("Uses cubic interpolation when resampling; turn off for linear sampling of the existing triangles."));
-            about(ui, &t("Keeps the map size in metres and reapplies terrain modifiers. Clears undo history — make a backup first."));
+            theme::check_row(ui, &mut app.sculpt.resize_smooth, t("Smooth (bicubic)")).on_hover_text(t("Uses cubic interpolation when resampling; turn off for linear sampling of the existing triangles."));
             let same = app.sculpt.resize_size == cur_size;
             if app.sculpt.resize_confirm && !same {
-                ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(RichText::new(t("Confirm resize")).color(theme::pal().on_accent)).fill(theme::pal().accent)).clicked() {
+                ui.columns(2, |c| {
+                    if c[0].add_sized([c[0].available_width(), 24.0], egui::Button::new(RichText::new(t("Confirm resize")).color(pal.on_accent)).fill(pal.accent)).clicked() {
                         let (n, sm) = (app.sculpt.resize_size, app.sculpt.resize_smooth);
                         app.resize_terrain(n, sm);
                     }
-                    if ui.button(t("Cancel")).clicked() {
+                    if c[1].add_sized([c[1].available_width(), 24.0], egui::Button::new(t("Cancel"))).clicked() {
                         app.sculpt.resize_confirm = false;
                     }
                 });
-            } else if ui.add_enabled(!same, egui::Button::new(t("Resize terrain grid"))).clicked() {
-                app.sculpt.resize_confirm = true;
+            } else {
+                let w = ui.available_width();
+                if ui.add_enabled(!same, egui::Button::new(t("Resize terrain grid")).min_size(vec2(w, 24.0)))
+                    .on_hover_text(t("Keeps the map size in metres and reapplies terrain modifiers. Clears undo history — make a backup first."))
+                    .clicked()
+                {
+                    app.sculpt.resize_confirm = true;
+                }
             }
         });
     }
-    // Erosion has no opposite to hold a key for.
     let invert = (!matches!(app.sculpt.tool, SculptTool::HydraulicErosion | SculptTool::ThermalErosion)).then_some("Lower instead of raise");
     shortcuts(ui, |ui| brush_hints(app, ui, invert, true, true, true));
 }
 
-/// The surface layers as tiles: the texture of the surface, its mask colour in the corner and
-/// its name, as the Content Browser shows assets with a surface.
+/// The surface layers in the Paint panel: compact list (default) or 4-column tile grid,
+/// with quick search, game surface status, inline mask colour picker and hover material button.
 fn layer_list(app: &mut App, ui: &mut egui::Ui) {
     let root = app.settings.tools.work_drive.clone();
+    let grid_mode = app.settings.paint_layers_grid;
+    let needle = app.paint.layer_search.trim().to_ascii_lowercase();
+    let cat = app.surface_catalog.clone();
     let mut copy_in = None;
     let mut material = None;
     let mut delete = None;
     let Some(doc) = &mut app.doc else { return };
     let id = doc.world.meta.map_id.clone();
-    let layers = doc.world.layers.len();
-    let avail = (ui.available_width() - 10.0).max(64.0);
-    let per_row = ((avail + 4.0) / 72.0).floor().max(1.0);
-    let side = (((avail + 4.0) / per_row - 4.0).floor() - 8.0).clamp(48.0, 74.0);
+    let layers_len = doc.world.layers.len();
     let mut changed = false;
     let mut chosen = None;
     let mut recolour = None;
-    egui::ScrollArea::vertical().id_salt("surface_tiles").max_height(330.0).auto_shrink([false, true]).show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+    let pal = theme::pal();
+    let own_surfaces = &doc.world.meta.config.surfaces;
+    let game_names: Vec<Option<String>> = doc.world.layers.iter().map(|l| {
+        let (mine, game) = dz_core::surfaces::surface_of(&l.texture, own_surfaces, &cat);
+        match (mine, game) {
+            (Some(m), _) => Some(if m.replaces { m.base.clone() } else { m.name.clone() }),
+            (None, Some(g)) => Some(g.class.clone()),
+            (None, None) => None,
+        }
+    }).collect();
+
+    egui::ScrollArea::vertical().id_salt("surface_tiles").max_height(280.0).auto_shrink([false, true]).show(ui, |ui| {
+        if !grid_mode {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let mut shown_idx = 0usize;
             for (i, l) in doc.world.layers.iter_mut().enumerate() {
-                let (rect, resp) = ui.allocate_exact_size(vec2(side + 8.0, side + 22.0), egui::Sense::click());
+                let gname = game_names[i].as_deref();
+                if !needle.is_empty()
+                    && !l.name.to_ascii_lowercase().contains(&needle)
+                    && !gname.is_some_and(|g| g.to_ascii_lowercase().contains(&needle))
+                {
+                    continue;
+                }
                 let selected = app.paint.layer == i;
-                let p = ui.painter();
-                p.rect_filled(rect, 3.0, if selected { theme::pal().accent_soft } else if resp.hovered() { theme::pal().hover } else { theme::pal().tile });
-                if selected {
-                    p.rect_stroke(rect, 3.0, egui::Stroke::new(1.0f32, theme::pal().accent), egui::StrokeKind::Inside);
-                }
-                let art = Rect::from_min_size(rect.min + vec2(4.0, 4.0), vec2(side, side));
-                match app.layer_thumbs.get(i).and_then(|t| t.as_ref()) {
-                    Some(tex) => { p.image(tex.id(), art, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE); }
-                    None => {
-                        let a = app.layer_averages.get(i).copied().unwrap_or([70, 70, 70]);
-                        p.rect_filled(art, 2.0, Color32::from_rgb(a[0], a[1], a[2]));
+                let row_h = 30.0;
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), egui::Sense::click());
+                let row_hovered = resp.hovered() || ui.rect_contains_pointer(rect);
+                if ui.is_rect_visible(rect) {
+                    let p = ui.painter();
+                    let bg = if selected {
+                        pal.accent_soft
+                    } else if row_hovered {
+                        pal.row_hover
+                    } else if shown_idx % 2 == 1 {
+                        pal.row_alt
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let r = theme::round().widget as f32;
+                    if bg != Color32::TRANSPARENT {
+                        p.rect_filled(rect, r, bg);
                     }
+                    if selected {
+                        let bar = Rect::from_min_size(pos2(rect.left(), rect.top() + 4.0), vec2(3.0, rect.height() - 8.0));
+                        p.rect_filled(bar, 1.5, pal.accent);
+                    }
+                    let thumb = Rect::from_min_size(pos2(rect.left() + 7.0, rect.center().y - 10.0), vec2(20.0, 20.0));
+                    match app.layer_thumbs.get(i).and_then(|t| t.as_ref()) {
+                        Some(tex) => { p.image(tex.id(), thumb, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE); }
+                        None => {
+                            let a = app.layer_averages.get(i).copied().unwrap_or([70, 70, 70]);
+                            p.rect_filled(thumb, 3.0, Color32::from_rgb(a[0], a[1], a[2]));
+                        }
+                    }
+                    p.rect_stroke(thumb, 3.0, egui::Stroke::new(1.0f32, pal.border), egui::StrokeKind::Inside);
+                    let swatch = Rect::from_min_size(pos2(thumb.right() + 7.0, rect.center().y - 5.0), vec2(10.0, 10.0));
+                    p.rect_filled(swatch, 2.0, Color32::from_rgb(l.color[0], l.color[1], l.color[2]));
+                    p.rect_stroke(swatch, 2.0, egui::Stroke::new(1.0f32, Color32::from_black_alpha(200)), egui::StrokeKind::Outside);
+
+                    let right_edge = rect.right() - 6.0;
+                    let code_w = 24.0;
+                    let mat_rect = Rect::from_center_size(pos2(right_edge - 10.0, rect.center().y), vec2(20.0, 20.0));
+                    if row_hovered {
+                        let mat_resp = ui.interact(mat_rect, ui.id().with(("layer_mat", i)), egui::Sense::click());
+                        if mat_resp.hovered() {
+                            p.rect_filled(mat_rect, theme::round().row as f32, pal.hover);
+                        }
+                        p.text(mat_rect.center(), egui::Align2::CENTER_CENTER, icons::SLIDERS_HORIZONTAL, egui::FontId::proportional(13.0), pal.text_bright);
+                        if mat_resp.on_hover_text(t("Material...")).clicked() {
+                            material = Some(i);
+                        }
+                    } else {
+                        let code_col = if selected { pal.selected_note } else { pal.text_dim };
+                        p.text(pos2(right_edge, rect.center().y), egui::Align2::RIGHT_CENTER, format!("L{i:02}"), egui::FontId::monospace(10.0), code_col);
+                    }
+                    let (g_text, g_col) = match gname {
+                        Some(g) => (g.to_string(), if selected { pal.selected_note } else { pal.text_dim }),
+                        None => (t("none"), pal.warn),
+                    };
+                    let mut g_job = egui::text::LayoutJob::simple_singleline(g_text, egui::FontId::proportional(10.5), g_col);
+                    g_job.wrap = egui::text::TextWrapping::truncate_at_width(82.0);
+                    let g_galley = p.layout_job(g_job);
+                    let g_x = right_edge - code_w - 6.0 - g_galley.size().x;
+                    p.galley(pos2(g_x, rect.center().y - g_galley.size().y * 0.5), g_galley, g_col);
+
+                    let name_x = swatch.right() + 7.0;
+                    let name_avail = (g_x - 6.0 - name_x).max(24.0);
+                    let name_font = if selected { icons::strong(12.5) } else { egui::FontId::proportional(12.5) };
+                    let name_col = if selected { pal.selected_text } else { pal.text_bright };
+                    let mut n_job = egui::text::LayoutJob::simple_singleline(l.name.clone(), name_font, name_col);
+                    n_job.wrap = egui::text::TextWrapping::truncate_at_width(name_avail);
+                    let n_galley = p.layout_job(n_job);
+                    p.galley(pos2(name_x, rect.center().y - n_galley.size().y * 0.5), n_galley, name_col);
                 }
-                // The mask colour of the surface, as the browser marks models with one.
-                let mark = Rect::from_min_size(pos2(art.right() - 15.0, art.top() + 2.0), vec2(13.0, 13.0));
-                p.rect_filled(mark, 2.0, Color32::from_rgb(l.color[0], l.color[1], l.color[2]));
-                p.rect_stroke(mark, 2.0, egui::Stroke::new(1.0f32, Color32::BLACK), egui::StrokeKind::Outside);
-                let badge = Rect::from_min_size(pos2(art.left() + 2.0, art.bottom() - 15.0), vec2(26.0, 13.0));
-                p.rect_filled(badge, 3.0, Color32::from_black_alpha(170));
-                p.text(badge.center(), egui::Align2::CENTER_CENTER, format!("L{i:02}"), egui::FontId::proportional(10.0), Color32::WHITE);
-                let short: String = if l.name.chars().count() > 11 { l.name.chars().take(10).chain(['…']).collect() } else { l.name.clone() };
-                p.text(pos2(rect.center().x, rect.bottom() - 9.0), egui::Align2::CENTER_CENTER, short, egui::FontId::proportional(11.0), theme::pal().text);
+                let swatch = Rect::from_min_size(pos2(rect.left() + 34.0, rect.center().y - 5.0), vec2(10.0, 10.0));
+                let swatch_id = ui.id().with(("layer_swatch", i));
+                let swatch_resp = ui.interact(swatch.expand(2.0), swatch_id, egui::Sense::click()).on_hover_text(t("Mask colour"));
+                if swatch_resp.clicked() {
+                    ui.memory_mut(|m| m.toggle_popup(swatch_id));
+                }
+                egui::popup_below_widget(ui, swatch_id, &swatch_resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+                    let mut c = Color32::from_rgb(l.color[0], l.color[1], l.color[2]);
+                    if egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::Opaque) {
+                        recolour = Some((i, [c.r(), c.g(), c.b()]));
+                    }
+                });
+
                 let resp = resp.on_hover_text(format!("{}\n{}\n{}\n{}", l.name, l.texture, l.material, t("Right click: colour and material of the surface")));
-                if resp.clicked() {
+                if resp.clicked() && !swatch_resp.clicked() && material != Some(i) {
                     chosen = Some(i);
                 }
                 resp.context_menu(|ui| {
@@ -2002,7 +2096,7 @@ fn layer_list(app: &mut App, ui: &mut egui::Ui) {
                         material = Some(i);
                         ui.close_menu();
                     }
-                    if ui.add_enabled(layers > 1, egui::Button::new(icons::with(icons::TRASH, &t("Delete layer...")))).clicked() {
+                    if ui.add_enabled(layers_len > 1, egui::Button::new(icons::with(icons::TRASH, &t("Delete layer...")))).clicked() {
                         delete = Some(i);
                         ui.close_menu();
                     }
@@ -2011,11 +2105,9 @@ fn layer_list(app: &mut App, ui: &mut egui::Ui) {
                         copy_in = Some(i);
                         ui.close_menu();
                     }
-                    // The picker sits in a submenu of its own: a colour button would open it as a
-                    // popup outside the menu, and the first click in it would close both.
                     let mut title = egui::text::LayoutJob::default();
                     title.append("\u{25a0}", 0.0, egui::TextFormat { font_id: egui::FontId::proportional(14.0), color: Color32::from_rgb(l.color[0], l.color[1], l.color[2]), ..Default::default() });
-                    title.append(&t("Mask colour"), 6.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: theme::pal().text, ..Default::default() });
+                    title.append(&t("Mask colour"), 6.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: pal.text, ..Default::default() });
                     ui.menu_button(title, |ui| {
                         let mut c = Color32::from_rgb(l.color[0], l.color[1], l.color[2]);
                         if egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::Opaque) {
@@ -2023,8 +2115,86 @@ fn layer_list(app: &mut App, ui: &mut egui::Ui) {
                         }
                     });
                 });
+                shown_idx += 1;
             }
-        });
+        } else {
+            let avail = (ui.available_width() - 4.0).max(64.0);
+            let per_row = ((avail + 6.0) / 68.0).floor().max(1.0);
+            let side = ((avail + 6.0) / per_row - 6.0).floor().clamp(48.0, 78.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for (i, l) in doc.world.layers.iter_mut().enumerate() {
+                    let gname = game_names[i].as_deref();
+                    if !needle.is_empty()
+                        && !l.name.to_ascii_lowercase().contains(&needle)
+                        && !gname.is_some_and(|g| g.to_ascii_lowercase().contains(&needle))
+                    {
+                        continue;
+                    }
+                    let (rect, resp) = ui.allocate_exact_size(vec2(side, side), egui::Sense::click());
+                    let selected = app.paint.layer == i;
+                    let p = ui.painter();
+                    let r = 4.0;
+                    match app.layer_thumbs.get(i).and_then(|t| t.as_ref()) {
+                        Some(tex) => { p.image(tex.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE); }
+                        None => {
+                            let a = app.layer_averages.get(i).copied().unwrap_or([70, 70, 70]);
+                            p.rect_filled(rect, r, Color32::from_rgb(a[0], a[1], a[2]));
+                        }
+                    }
+                    let scrim = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 18.0), rect.max);
+                    p.rect_filled(scrim, egui::CornerRadius { nw: 0, ne: 0, sw: 4, se: 4 }, Color32::from_black_alpha(175));
+                    let mut n_job = egui::text::LayoutJob::simple_singleline(l.name.clone(), egui::FontId::proportional(10.5), Color32::WHITE);
+                    n_job.wrap = egui::text::TextWrapping::truncate_at_width(side - 6.0);
+                    let n_galley = p.layout_job(n_job);
+                    p.galley(pos2(rect.center().x - n_galley.size().x * 0.5, scrim.center().y - n_galley.size().y * 0.5), n_galley, Color32::WHITE);
+                    let mark = Rect::from_min_size(pos2(rect.right() - 13.0, rect.top() + 3.0), vec2(10.0, 10.0));
+                    p.rect_filled(mark, 2.0, Color32::from_rgb(l.color[0], l.color[1], l.color[2]));
+                    p.rect_stroke(mark, 2.0, egui::Stroke::new(1.0f32, Color32::BLACK), egui::StrokeKind::Outside);
+                    if selected || resp.hovered() {
+                        let badge = Rect::from_min_size(pos2(rect.left() + 3.0, rect.top() + 3.0), vec2(23.0, 12.0));
+                        p.rect_filled(badge, 2.0, Color32::from_black_alpha(165));
+                        p.text(badge.center(), egui::Align2::CENTER_CENTER, format!("L{i:02}"), egui::FontId::proportional(9.5), Color32::WHITE);
+                    }
+                    let stroke = if selected {
+                        egui::Stroke::new(2.0f32, pal.accent)
+                    } else if resp.hovered() {
+                        egui::Stroke::new(1.0f32, pal.hover_edge)
+                    } else {
+                        egui::Stroke::new(1.0f32, pal.border)
+                    };
+                    p.rect_stroke(rect, r, stroke, egui::StrokeKind::Inside);
+
+                    let resp = resp.on_hover_text(format!("{}\n{}\n{}\n{}", l.name, l.texture, l.material, t("Right click: colour and material of the surface")));
+                    if resp.clicked() { chosen = Some(i); }
+                    resp.context_menu(|ui| {
+                        ui.label(RichText::new(&l.name).strong());
+                        if ui.button(icons::with(icons::PAINT_BRUSH, &t("Material..."))).on_hover_text(t("Its textures, relief, repeats and lighting (.rvmat)")).clicked() {
+                            material = Some(i);
+                            ui.close_menu();
+                        }
+                        if ui.add_enabled(layers_len > 1, egui::Button::new(icons::with(icons::TRASH, &t("Delete layer...")))).clicked() {
+                            delete = Some(i);
+                            ui.close_menu();
+                        }
+                        let lower = l.texture.to_ascii_lowercase();
+                        if !lower.starts_with("dz\\") && !lower.starts_with(&format!("{}\\", id.to_ascii_lowercase())) && ui.button(t("Copy the textures into the map")).on_hover_text(t("Into the map's folder of surfaces, which the build packs")).clicked() {
+                            copy_in = Some(i);
+                            ui.close_menu();
+                        }
+                        let mut title = egui::text::LayoutJob::default();
+                        title.append("\u{25a0}", 0.0, egui::TextFormat { font_id: egui::FontId::proportional(14.0), color: Color32::from_rgb(l.color[0], l.color[1], l.color[2]), ..Default::default() });
+                        title.append(&t("Mask colour"), 6.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: pal.text, ..Default::default() });
+                        ui.menu_button(title, |ui| {
+                            let mut c = Color32::from_rgb(l.color[0], l.color[1], l.color[2]);
+                            if egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::Opaque) {
+                                recolour = Some((i, [c.r(), c.g(), c.b()]));
+                            }
+                        });
+                    });
+                }
+            });
+        }
     });
     if let Some(i) = chosen { app.paint.layer = i; }
     if let Some((i, c)) = recolour { app.set_layer_colour(i, c); }
@@ -2055,10 +2225,9 @@ fn layer_list(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// Menu of the surfaces of the game, with a search, that adds one as a layer.
-fn add_layer_menu(app: &mut App, ui: &mut egui::Ui) {
+fn add_layer_menu(app: &mut App, ui: &mut egui::Ui, label: &str) {
     let surfaces = app.surfaces.clone();
-    ui.spacing_mut().interact_size.y = 24.0;
-    ui.menu_button(icons::with(icons::PLUS, &t("Add layer")), |ui| {
+    ui.menu_button(label, |ui| {
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         let id = ui.make_persistent_id("surface_search");
         let mut search: String = ui.data_mut(|d| d.get_temp(id).unwrap_or_default());
@@ -2164,87 +2333,305 @@ pub(crate) fn add_surface_layer(app: &mut App, name: String, texture: String, ma
 }
 
 fn paint_mode(app: &mut App, ui: &mut egui::Ui) {
+    let pal = theme::pal();
     let names: Vec<String> = app.doc.as_ref().map(|d| d.world.layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default();
-    section(ui, &icons::with(icons::PAINT_BRUSH_BROAD, &t("Brush")), true, |ui| {
-        // What the brush paints: the colour of the layer on the mask, its name and number, and
-        // the eyedropper that takes another from the map.
-        let layer = app.paint.layer;
-        let mut colour = app.doc.as_ref().and_then(|d| d.world.layers.get(layer)).map(|l| l.color);
-        let before = colour;
-        // Another layer with the same colour cannot be told apart on the mask of the map.
-        let shared = colour.is_some_and(|c| app.doc.as_ref().is_some_and(|d| d.world.layers.iter().enumerate().any(|(i, l)| i != layer && l.color == c)));
-        // Another layer with the same texture is the same surface in the game.
-        let twin = app.doc.as_ref().and_then(|d| dz_core::world::shared_textures(&d.world.layers).into_iter().find(|g| g.contains(&layer)))
-            .map(|g| g.iter().filter(|i| **i != layer).filter_map(|i| names.get(*i).cloned()).collect::<Vec<_>>().join(", "));
-        theme::card(ui, if shared { theme::pal().warn.gamma_multiply(0.8) } else { theme::pal().border }, |ui| {
-            ui.horizontal(|ui| {
-                // The colour of the layer on the mask: click it to change it.
-                match colour.as_mut() {
-                    Some(c) => ui.scope(|ui| {
-                        ui.spacing_mut().interact_size = vec2(32.0, 32.0);
-                        ui.color_edit_button_srgb(c).on_hover_text(t("Mask colour"));
-                    }).response,
-                    None => ui.allocate_exact_size(vec2(32.0, 32.0), egui::Sense::hover()).1,
-                };
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    match names.get(app.paint.layer) {
-                        Some(n) => {
-                            ui.add(egui::Label::new(RichText::new(n).font(icons::strong(14.0)).color(theme::pal().text_bright)).truncate());
-                            ui.label(RichText::new(tf("Surface layer L{0}", &[&format!("{:02}", app.paint.layer)])).small().color(theme::pal().text_dim));
-                            if shared { ui.label(RichText::new(t("Another layer has this colour")).small().color(theme::pal().warn)).on_hover_text(t("The mask of the map tells the surfaces apart by their colours. Give each layer a colour of its own.")); }
-                            if let Some(twin) = &twin { ui.label(RichText::new(tf("Same texture as {0}", &[twin])).small().color(theme::pal().warn)).on_hover_text(t("The game knows a surface by its texture, so it sees these layers as one surface. Generators and forests take the first of them.")); }
-                        }
-                        None => { ui.label(RichText::new(t("Choose a surface below")).color(theme::pal().text_dim)); }
-                    }
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if flat_tool(ui, app.paint.picking, icons::EYEDROPPER, None, format!("{}\n{}", t("Eyedropper"), t("Takes the surface under the cursor."))).clicked() { app.paint.picking = !app.paint.picking; }
-                });
-            });
-        });
-        if colour != before {
-            if let Some(c) = colour { app.set_layer_colour(layer, c); }
-        }
-        ui.add_space(4.0);
-        brush_tip(app, ui, true);
-        slider(ui, &t("Radius"), &mut app.paint.radius, 0.5..=2000.0, true);
-        slider(ui, &t("Edge noise"), &mut app.paint.scatter, 0.0..=0.8, false);
-        row(ui, &t("Paint only on"), |ui| {
-            let pics: Vec<_> = app.layer_thumbs.iter().map(|t| t.as_ref().map(|t| t.id())).collect();
-            let w = ui.available_width();
-            theme::surface_pick(ui, "only_on", &mut app.paint.only_on, Some((None, t("(any surface)"))), &names, &pics, |i, _| Some(i), w);
-        });
-        let mut conditions = std::mem::take(&mut app.paint.conditions);
-        crate::brush_ground::panel(app, ui, &mut conditions);
-        app.paint.conditions = conditions;
-        theme::check_row(ui, &mut app.paint.into_modifier, t("Paint into a modifier")).on_hover_text(t("Strokes go into a mask modifier, which can be hidden, erased from or deleted, and which merges cleanly in team work when each person paints in their own. Off: strokes go straight onto the mask, under the modifiers."));
-        if app.paint.into_modifier {
-            let target = app.doc.as_ref().and_then(|d| app.paint.target.and_then(|id| d.world.mask_mods.modifiers.iter().find(|m| m.id == id && m.kind == dz_core::maskmod::MaskKind::Strokes)).map(|m| m.name.clone()));
-            if theme::strokes_target_row(ui, target.as_deref()) { app.paint.target = None; }
-        }
+    let layer = app.paint.layer;
+    let has_layer = layer < names.len();
+
+    // 1. HERO CARD: active layer texture + mask colour + game surface status + Material & Eyedropper
+    let mut colour = app.doc.as_ref().and_then(|d| d.world.layers.get(layer)).map(|l| l.color);
+    let before = colour;
+    let shared = colour.is_some_and(|c| app.doc.as_ref().is_some_and(|d| d.world.layers.iter().enumerate().any(|(i, l)| i != layer && l.color == c)));
+    let twin = app.doc.as_ref().and_then(|d| dz_core::world::shared_textures(&d.world.layers).into_iter().find(|g| g.contains(&layer)))
+        .map(|g| g.iter().filter(|i| **i != layer).filter_map(|i| names.get(*i).cloned()).collect::<Vec<_>>().join(", "));
+    let game_info: Option<(Option<usize>, Option<String>)> = app.doc.as_ref().and_then(|d| {
+        let l = d.world.layers.get(layer)?;
+        let own = &d.world.meta.config.surfaces;
+        let (mine, game) = dz_core::surfaces::surface_of(&l.texture, own, &app.surface_catalog);
+        let mine_idx = mine.and_then(|m| own.iter().position(|o| std::ptr::eq(o, m)));
+        let label = match (mine, game) {
+            (Some(m), _) => Some(if m.replaces { m.base.clone() } else { m.name.clone() }),
+            (None, Some(g)) => Some(g.class.clone()),
+            (None, None) => None,
+        };
+        Some((mine_idx, label))
     });
-    section(ui, &icons::with(icons::STACK, &t("Surface layers")), true, |ui| {
-        layer_list(app, ui);
-        layer_warnings(app, ui);
-        ui.add_space(4.0);
-        theme::button_columns(ui, 2, |c| {
-            c[0].with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
-                add_layer_menu(app, ui);
+    let unmapped_surface = matches!(game_info, Some((None, None)));
+    let mut click_surface_link = false;
+
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 6 }).show(ui, |ui| {
+        let border = if shared || unmapped_surface { pal.warn.gamma_multiply(0.75) } else { pal.border };
+        egui::Frame::new()
+            .fill(pal.card)
+            .stroke(egui::Stroke::new(1.0f32, border))
+            .corner_radius(theme::round().window)
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), 44.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let (thumb, _) = ui.allocate_exact_size(vec2(44.0, 44.0), egui::Sense::hover());
+                    if ui.is_rect_visible(thumb) {
+                        let p = ui.painter();
+                        match app.layer_thumbs.get(layer).and_then(|t| t.as_ref()) {
+                            Some(tex) => { p.image(tex.id(), thumb, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE); }
+                            None => {
+                                let a = app.layer_averages.get(layer).copied().unwrap_or([70, 70, 70]);
+                                p.rect_filled(thumb, 4.0, Color32::from_rgb(a[0], a[1], a[2]));
+                            }
+                        }
+                        p.rect_stroke(thumb, 4.0, egui::Stroke::new(1.0f32, pal.border), egui::StrokeKind::Inside);
+                        if let Some(c) = colour {
+                            let dot = Rect::from_min_size(pos2(thumb.right() - 14.0, thumb.top() + 3.0), vec2(11.0, 11.0));
+                            p.rect_filled(dot, 2.0, Color32::from_rgb(c[0], c[1], c[2]));
+                            p.rect_stroke(dot, 2.0, egui::Stroke::new(1.0f32, Color32::BLACK), egui::StrokeKind::Outside);
+                        }
+                        if has_layer {
+                            let badge = Rect::from_min_size(pos2(thumb.left() + 2.0, thumb.bottom() - 14.0), vec2(24.0, 12.0));
+                            p.rect_filled(badge, 2.0, Color32::from_black_alpha(180));
+                            p.text(badge.center(), egui::Align2::CENTER_CENTER, format!("L{layer:02}"), egui::FontId::proportional(9.5), Color32::WHITE);
+                        }
+                    }
+                    if let Some(c) = colour.as_mut() {
+                        let dot = Rect::from_min_size(pos2(thumb.right() - 15.0, thumb.top() + 2.0), vec2(13.0, 13.0));
+                        let pid = ui.id().with("hero_mask_color");
+                        let dr = ui.interact(dot, pid, egui::Sense::click()).on_hover_text(t("Mask colour"));
+                        if dr.clicked() { ui.memory_mut(|m| m.toggle_popup(pid)); }
+                        egui::popup_below_widget(ui, pid, &dr, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+                            let mut col = Color32::from_rgb(c[0], c[1], c[2]);
+                            if egui::color_picker::color_picker_color32(ui, &mut col, egui::color_picker::Alpha::Opaque) {
+                                *c = [col.r(), col.g(), col.b()];
+                            }
+                        });
+                    }
+
+                    let actions_w = 60.0;
+                    let center_w = (ui.available_width() - actions_w - 8.0).max(60.0);
+                    ui.allocate_ui_with_layout(vec2(center_w, 36.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        match names.get(layer) {
+                            Some(n) => {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    ui.add(egui::Label::new(RichText::new(n).font(icons::strong(13.5)).color(pal.text_bright)).truncate());
+                                    if shared {
+                                        ui.colored_label(pal.warn, icons::WARNING)
+                                            .on_hover_text(t("Another layer has this colour"));
+                                    } else if let Some(tw) = &twin {
+                                        ui.colored_label(pal.warn, icons::WARNING)
+                                            .on_hover_text(tf("Same texture as {0}", &[tw]));
+                                    }
+                                });
+                                let (s_text, s_col) = match &game_info {
+                                    Some((_, Some(cls))) => (format!("{}  {cls} ↗", icons::FOOTPRINTS), pal.text_dim),
+                                    Some((_, None)) => (format!("{}  {}", icons::FOOTPRINTS, t("No game surface — create")), pal.warn),
+                                    None => (String::new(), pal.text_dim),
+                                };
+                                if !s_text.is_empty() {
+                                    let link = ui.add(
+                                        egui::Label::new(RichText::new(s_text).size(11.0).color(s_col))
+                                            .truncate()
+                                            .sense(egui::Sense::click()),
+                                    ).on_hover_cursor(egui::CursorIcon::PointingHand)
+                                     .on_hover_text(t("Surfaces in the game"));
+                                    if link.clicked() { click_surface_link = true; }
+                                }
+                            }
+                            None => { ui.label(RichText::new(t("Choose a surface below")).color(pal.text_dim)); }
+                        }
+                    });
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let eye_btn = egui::Button::new(RichText::new(icons::EYEDROPPER).size(14.0).color(if app.paint.picking { pal.on_accent } else { pal.text }))
+                            .fill(if app.paint.picking { pal.accent } else { pal.section })
+                            .stroke(egui::Stroke::new(1.0f32, if app.paint.picking { pal.accent } else { pal.border }))
+                            .min_size(vec2(28.0, 28.0));
+                        if ui.add(eye_btn).on_hover_text(format!("{}\n{}", t("Eyedropper"), t("Takes the surface under the cursor."))).clicked() {
+                            app.paint.picking = !app.paint.picking;
+                        }
+                        let mat_btn = egui::Button::new(RichText::new(icons::SLIDERS_HORIZONTAL).size(14.0).color(pal.text))
+                            .fill(pal.section)
+                            .stroke(egui::Stroke::new(1.0f32, pal.border))
+                            .min_size(vec2(28.0, 28.0));
+                        if ui.add_enabled(has_layer, mat_btn).on_hover_text(t("Its textures, relief, repeats and lighting (.rvmat)")).clicked() {
+                            crate::material_ui::open(app, layer);
+                        }
+                    });
+                });
             });
-            let w1 = c[1].available_width();
-            let has_layer = app.doc.as_ref().is_some_and(|d| app.paint.layer < d.world.layers.len());
-            if c[1].add_enabled(has_layer, egui::Button::new(icons::with(icons::PAINT_BRUSH, &t("Material..."))).min_size(vec2(w1, 24.0))).on_hover_text(t("Its textures, relief, repeats and lighting (.rvmat)")).clicked() {
-                crate::material_ui::open(app, app.paint.layer);
+    });
+    if colour != before {
+        if let Some(c) = colour { app.set_layer_colour(layer, c); }
+    }
+    if click_surface_link {
+        if let Some((Some(idx), _)) = game_info {
+            app.surface_edit = Some(idx);
+        } else if let Some((None, None)) = game_info {
+            if let Some(d) = &mut app.doc {
+                if let Some(l) = d.world.layers.get(layer) {
+                    let s = crate::surfaces_ui::new_for_layer(&l.texture, "en_grass1");
+                    d.world.meta.config.surfaces.push(s);
+                    app.surface_edit = Some(d.world.meta.config.surfaces.len() - 1);
+                    d.history.revision += 1;
+                }
+            }
+        } else {
+            let id = ui.make_persistent_id(icons::with(icons::FOOTPRINTS, &t("Surfaces in the game")));
+            let mut st = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+            st.set_open(true);
+            st.store(ui.ctx());
+        }
+    }
+
+    // 2. COMPACT BRUSH CONTROLS (1-column inline sliders by default, matching prototype)
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 8 }).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
+        let tip_act = crate::brushes::tip_and_spray_bar(ui, &mut app.brushes, &mut app.paint.shape, &mut app.paint.picture, &mut app.paint.spray, &mut app.paint.spray_density);
+        if let crate::brushes::TipAction::Problems(p) = tip_act {
+            for e in p { app.error(e); }
+        }
+        theme::slider_field(ui, &t("Radius"), theme::ValueField::new(&mut app.paint.radius, 0.5..=2000.0).logarithmic(true).suffix(" m"));
+        theme::slider_field(ui, &t("Edge noise"), theme::ValueField::new(&mut app.paint.scatter, 0.0..=0.8));
+
+        let cond_count = crate::brush_ground::active_count(&app.paint.conditions);
+        let cond_label = if cond_count > 0 { format!("{} · {cond_count}", t("Conditions")) } else { t("Conditions") };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let cond_w = ui.fonts(|f| f.layout_no_wrap(format!("{}  {cond_label}", icons::FUNNEL), egui::FontId::proportional(11.5), pal.text).size().x) + 18.0;
+            let pick_w = (ui.available_width() - cond_w - 6.0).max(80.0);
+            let pics: Vec<_> = app.layer_thumbs.iter().map(|t| t.as_ref().map(|t| t.id())).collect();
+            theme::surface_pick(ui, "only_on", &mut app.paint.only_on, Some((None, t("On: Any"))), &names, &pics, |i, _| Some(i), pick_w);
+            let cond_active = cond_count > 0 || app.paint.conditions_open;
+            if theme::pill_toggle(ui, cond_active, Some(icons::FUNNEL), &cond_label, vec2(cond_w, 24.0))
+                .on_hover_text(t("Paint only where"))
+                .clicked()
+            {
+                app.paint.conditions_open = !app.paint.conditions_open;
             }
         });
-        ui.add_space(2.0);
-        about(ui, &t("The brush will not add a surface to a tile that already has as many as the project allows."));
-        theme::check_row(ui, &mut app.paint.tile_debug, t("Show the texture tile under the brush"))
-            .on_hover_text(t("Outlines the texture tile under the brush and lists its surfaces in the corner of the view."));
+        if app.paint.conditions_open {
+            theme::card(ui, pal.border, |ui| {
+                let mut conditions = std::mem::take(&mut app.paint.conditions);
+                crate::brush_ground::conditions(app, ui, &mut conditions);
+                if !conditions.is_empty() {
+                    theme::slider_field(ui, &t("Ragged edges"), theme::ValueField::new(&mut conditions.edge_noise, 0.0..=50.0).suffix(" m"));
+                }
+                app.paint.conditions = conditions;
+            });
+        }
+
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let mod_on = app.paint.into_modifier;
+            let mut mod_job = egui::text::LayoutJob::default();
+            mod_job.append("●", 0.0, egui::TextFormat { font_id: egui::FontId::proportional(9.0), color: if mod_on { pal.accent } else { pal.text_dim }, valign: egui::Align::Center, ..Default::default() });
+            mod_job.append(&t("Modifier"), 5.0, egui::TextFormat { font_id: egui::FontId::proportional(11.5), color: if mod_on { pal.toggle_on_text } else { pal.text }, valign: egui::Align::Center, ..Default::default() });
+            let mod_btn = egui::Button::new(mod_job)
+                .fill(if mod_on { pal.toggle_on } else { pal.section })
+                .stroke(egui::Stroke::new(1.0f32, if mod_on { pal.accent.gamma_multiply(0.55) } else { pal.border }))
+                .corner_radius(theme::round().widget)
+                .min_size(vec2(0.0, 24.0));
+            if ui.add(mod_btn)
+                .on_hover_text(t("Strokes go into a mask modifier, which can be hidden, erased from or deleted, and which merges cleanly in team work when each person paints in their own. Off: strokes go straight onto the mask, under the modifiers."))
+                .clicked()
+            {
+                app.paint.into_modifier = !app.paint.into_modifier;
+            }
+            let target_name = app.doc.as_ref().and_then(|d| app.paint.target.and_then(|id| d.world.mask_mods.modifiers.iter().find(|m| m.id == id && m.kind == dz_core::maskmod::MaskKind::Strokes)).map(|m| m.name.clone()));
+            let box_w = ui.available_width().max(40.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(box_w, 24.0), egui::Sense::hover());
+            if ui.is_rect_visible(rect) {
+                ui.painter().rect(rect, theme::round().widget, pal.card, egui::Stroke::new(1.0f32, pal.border), egui::StrokeKind::Inside);
+            }
+            let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(7.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            let shown = if !app.paint.into_modifier {
+                t("Directly on mask")
+            } else {
+                target_name.clone().unwrap_or_else(|| t("A new modifier"))
+            };
+            let col = if app.paint.into_modifier && target_name.is_some() { pal.text_bright } else { pal.text_dim };
+            let has_new_btn = app.paint.into_modifier && target_name.is_some();
+            inner.add(egui::Label::new(RichText::new(shown).size(11.5).color(col)).truncate());
+            if has_new_btn {
+                inner.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(egui::Button::new(RichText::new(icons::PLUS).size(11.0).color(pal.text_dim)).frame(false).min_size(vec2(16.0, 16.0)))
+                        .on_hover_text(t("The next stroke starts a new modifier"))
+                        .clicked()
+                    {
+                        app.paint.target = None;
+                    }
+                });
+            }
+        });
     });
+
+    // 3. SURFACE LAYERS HEADER BAR WITH INLINE ACTIONS + LIST / GRID
+    {
+        let rect = ui.available_rect_before_wrap();
+        let (bar, _) = ui.allocate_exact_size(vec2(rect.width(), 26.0), egui::Sense::hover());
+        let clip = ui.clip_rect();
+        let wide = if bar.left() - clip.left() <= 10.0 && clip.right() - bar.right() <= 10.0 { Rect::from_x_y_ranges(clip.x_range(), bar.y_range()) } else { bar };
+        let p = ui.painter();
+        p.rect_filled(wide, 0.0, pal.section);
+        p.hline(wide.x_range(), bar.top(), egui::Stroke::new(1.0f32, pal.strip));
+        p.hline(wide.x_range(), bar.bottom() - 0.5, egui::Stroke::new(1.0f32, pal.strip));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        child.spacing_mut().item_spacing.x = 4.0;
+        let mut title_job = egui::text::LayoutJob::default();
+        title_job.append(icons::STACK, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: pal.text_dim, ..Default::default() });
+        title_job.append(&t("Layers"), 5.0, egui::TextFormat { font_id: icons::strong(12.5), color: pal.text_bright, ..Default::default() });
+        title_job.append(&format!("({})", names.len()), 5.0, egui::TextFormat { font_id: egui::FontId::proportional(11.0), color: pal.text_dim, ..Default::default() });
+        child.label(title_job);
+        child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            ui.scope(|ui| {
+                ui.spacing_mut().interact_size.y = 20.0;
+                ui.spacing_mut().button_padding = vec2(5.0, 1.0);
+                add_layer_menu(app, ui, &format!("{} {}", icons::PLUS, t("Add")));
+            });
+            let tile_on = app.paint.tile_debug;
+            let tile_btn = egui::Button::new(RichText::new(icons::GRID_FOUR).size(12.5).color(if tile_on { pal.on_accent } else { pal.text_dim }))
+                .fill(if tile_on { pal.accent } else { Color32::TRANSPARENT })
+                .stroke(egui::Stroke::NONE)
+                .min_size(vec2(22.0, 20.0));
+            if ui.add(tile_btn)
+                .on_hover_text(format!("{}\n{}", t("Show the texture tile under the brush"), t("The brush will not add a surface to a tile that already has as many as the project allows.")))
+                .clicked()
+            {
+                app.paint.tile_debug = !app.paint.tile_debug;
+            }
+            let search_on = app.paint.layer_search_open || !app.paint.layer_search.is_empty();
+            let search_btn = egui::Button::new(RichText::new(icons::MAGNIFYING_GLASS).size(12.5).color(if search_on { pal.toggle_on_text } else { pal.text_dim }))
+                .fill(if search_on { pal.accent_soft } else { Color32::TRANSPARENT })
+                .stroke(egui::Stroke::NONE)
+                .min_size(vec2(22.0, 20.0));
+            if ui.add(search_btn).on_hover_text(t("Filter layers")).clicked() {
+                app.paint.layer_search_open = !app.paint.layer_search_open;
+                if !app.paint.layer_search_open { app.paint.layer_search.clear(); }
+            }
+            let view_icon = if app.settings.paint_layers_grid { icons::LIST } else { icons::SQUARES_FOUR };
+            let view_btn = egui::Button::new(RichText::new(view_icon).size(12.5).color(pal.text_dim))
+                .fill(Color32::TRANSPARENT)
+                .stroke(egui::Stroke::NONE)
+                .min_size(vec2(22.0, 20.0));
+            if ui.add(view_btn).on_hover_text(t("Switch between list and tiles")).clicked() {
+                app.settings.paint_layers_grid = !app.settings.paint_layers_grid;
+                app.settings.save();
+            }
+        });
+    }
+    egui::Frame::new().inner_margin(egui::Margin { left: 6, right: 6, top: 6, bottom: 8 }).show(ui, |ui| {
+        if app.paint.layer_search_open {
+            let w = ui.available_width();
+            theme::search_field(ui, &mut app.paint.layer_search, &t("Search..."), w);
+            ui.add_space(4.0);
+        }
+        layer_list(app, ui);
+        layer_warnings(app, ui);
+    });
+
+    // 4. COLLAPSIBLE SECONDARY SECTIONS
     crate::surfaces_ui::panel(app, ui);
-    // The mask read from the satellite is painting of surfaces, so it is here with the brush.
     crate::satellite::classify_section(app, ui);
     crate::maskmods::panel(app, ui);
     shortcuts(ui, |ui| {
@@ -2255,45 +2642,125 @@ fn paint_mode(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn place_mode(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &icons::with(icons::TREE_EVERGREEN, &t("Place objects")), true, |ui| {
-        let preset = app.place.preset.and_then(|id| app.object_preset(id)).map(|p| app.object_preset_name(p));
-        let (badge_icon, badge_text, active) = match (&preset, &app.place.model) {
-            (Some(p), _) => (icons::PACKAGE, tf("Places the preset {0}", &[p]), true),
-            (None, Some(m)) => (icons::CUBE, tf("Places {0}", &[m.rsplit('\\').next().unwrap_or(m)]), true),
+    let pal = theme::pal();
+    let eraser_on = app.place.eraser.on;
+    let preset = app.place.preset.and_then(|id| app.object_preset(id)).map(|p| app.object_preset_name(p));
+    let (badge_icon, badge_text, active) = if eraser_on {
+        (icons::ERASER, t("Object eraser"), true)
+    } else {
+        match (&preset, &app.place.model) {
+            (Some(p), _) => (icons::PACKAGE, p.clone(), true),
+            (None, Some(m)) => (icons::CUBE, m.rsplit('\\').next().unwrap_or(m).to_string(), true),
             (None, None) => (icons::TREE_EVERGREEN, t("Choose a model in the Content Browser"), false),
-        };
-        theme::card(ui, if active { theme::pal().accent.gamma_multiply(0.75) } else { theme::pal().border }, |ui| {
-            let mut job = egui::text::LayoutJob::default();
-            job.append(badge_icon, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.5), color: if active { theme::pal().accent } else { theme::pal().text_dim }, ..Default::default() });
-            job.append(&badge_text, 6.0, egui::TextFormat { font_id: icons::strong(13.0), color: if active { theme::pal().text_bright } else { theme::pal().text_dim }, ..Default::default() });
-            ui.add(egui::Label::new(job).truncate());
-        });
-        ui.add_space(2.0);
-        about(ui, &t("Click on the terrain to place it; models can also be dragged onto the map."));
-        ui.add_space(2.0);
+        }
+    };
+
+    // 1. HERO CARD
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 6 }).show(ui, |ui| {
+        let stroke = if eraser_on { pal.warn.gamma_multiply(0.75) } else if active { pal.accent.gamma_multiply(0.75) } else { pal.border };
+        egui::Frame::new()
+            .fill(pal.card)
+            .stroke(egui::Stroke::new(1.0f32, stroke))
+            .corner_radius(theme::round().window)
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let (icon_rect, _) = ui.allocate_exact_size(vec2(28.0, 28.0), egui::Sense::hover());
+                    if ui.is_rect_visible(icon_rect) {
+                        let p = ui.painter();
+                        let (bg, col) = if eraser_on {
+                            (pal.warn_soft, pal.warn)
+                        } else if active {
+                            (pal.toggle_on, pal.toggle_on_text)
+                        } else {
+                            (pal.section, pal.text_dim)
+                        };
+                        p.rect_filled(icon_rect, theme::round().widget as f32, bg);
+                        p.text(icon_rect.center(), egui::Align2::CENTER_CENTER, badge_icon, egui::FontId::proportional(15.0), col);
+                    }
+                    ui.add(egui::Label::new(RichText::new(&badge_text).font(icons::strong(13.0)).color(if active { pal.text_bright } else { pal.text_dim })).truncate())
+                        .on_hover_text(t("Click on the terrain to place it; models can also be dragged onto the map."));
+                });
+            });
+    });
+
+    // 2. UNIFIED 3-MODE PLATE: One | Brush | Eraser + contextual controls
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 8 }).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
+        let cur_mode = if app.place.eraser.on { 2u8 } else if app.place.brush { 1 } else { 0 };
+        egui::Frame::new()
+            .fill(pal.plate)
+            .stroke(egui::Stroke::new(1.0f32, pal.plate_edge))
+            .corner_radius(theme::round().widget)
+            .inner_margin(egui::Margin::same(2))
+            .show(ui, |ui| {
+                ui.columns(3, |cols| {
+                    let mode_btn = |ui: &mut egui::Ui, on: bool, icon: &str, text: &str, tip: &str| -> bool {
+                        let w = ui.available_width();
+                        let b = egui::Button::new(RichText::new(icons::with(icon, text)).size(11.5).color(if on { pal.on_accent } else { pal.text }))
+                            .fill(if on { pal.accent } else { Color32::TRANSPARENT })
+                            .stroke(egui::Stroke::NONE)
+                            .corner_radius(theme::round().row)
+                            .min_size(vec2(w, 22.0));
+                        ui.add(b).on_hover_text(tip).clicked()
+                    };
+                    if mode_btn(&mut cols[0], cur_mode == 0, icons::CURSOR_CLICK, &t("Single"), &t("Places one")) {
+                        app.place.eraser.on = false;
+                        app.place.brush = false;
+                    }
+                    if mode_btn(&mut cols[1], cur_mode == 1, icons::PAINT_BRUSH, &t("Brush"), &t("Hold the button to paint objects.")) {
+                        app.place.eraser.on = false;
+                        app.place.brush = true;
+                    }
+                    let eraser_tip = format!("{}\n{}", app.settings.keys.tip(Action::ObjectEraser), t("While it is on, the button takes objects off the map instead of placing objects."));
+                    if mode_btn(&mut cols[2], cur_mode == 2, icons::ERASER, &t("Eraser"), &eraser_tip) {
+                        app.place.eraser.on = true;
+                    }
+                });
+            });
+
+        if app.place.eraser.on {
+            // Mode C: Object Eraser
+            let e = &mut app.place.eraser;
+            theme::slider_field(ui, &t("Radius"), theme::ValueField::new(&mut e.radius, 0.5..=500.0).logarithmic(true).suffix(" m"));
+            let mut pct = e.share * 100.0;
+            if theme::slider_field(ui, &t("Share taken away"), theme::ValueField::new(&mut pct, 2.0..=100.0).suffix(" %"))
+                .on_hover_text(t("100 % takes away everything under the brush. Less thins the objects out: each object is weighed once a stroke."))
+                .changed()
+            {
+                e.share = pct / 100.0;
+            }
+            theme::check_row(ui, &mut e.same_model, t("Only the model under the brush")).on_hover_text(t("The stroke takes away only objects of the model nearest the middle of the brush where it began."));
+            let game_map = app.doc.as_ref().is_some_and(|d| d.world.meta.game_map.is_some());
+            let e = &mut app.place.eraser;
+            if game_map {
+                theme::check_row(ui, &mut e.game, t("Hide objects of the game")).on_hover_text(t("The brush hides the objects of the game under it on the server, with the DayZ Editor Loader, instead of taking your own objects away. With the invert key it shows hidden ones again: turn on the layer of hidden objects first."));
+            }
+            let game = game_map && e.game;
+            if !game {
+                theme::check_row(ui, &mut e.keep_owned, t("Keep objects of roads and generators")).on_hover_text(t("Objects made by a road or a generator stay. They would come back when it is made again."));
+            }
+            shortcuts(ui, |ui| brush_hints(app, ui, game.then_some("Show on the server again"), false, true, false));
+            return;
+        }
+
+        // Preset slot + multi-model pool notice
         let items = crate::library_ui::preset_items(app);
         let (thumbs, selected) = (app.thumbs.handle(), app.browser.presets().first().copied());
         crate::library_ui::object_preset_slot(ui, &t("Object preset"), "place_preset", &mut app.place.preset, &items, &thumbs, selected);
         let pool = app.place.pool.len();
         if app.place.preset.is_none() && pool > 1 && app.place.model.as_ref().is_some_and(|m| app.place.pool.contains(m)) {
-            ui.add_space(2.0);
-            theme::card(ui, theme::pal().border, |ui| {
+            theme::card(ui, pal.border, |ui| {
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.add(egui::Button::new(t("Only one")).min_size(vec2(0.0, 22.0))).clicked() { app.place.pool.clear(); }
-                        ui.add(egui::Label::new(RichText::new(tf("One of the {0} models selected in the Content Browser is placed at random.", &[&pool.to_string()])).small().color(theme::pal().text_dim)).wrap());
+                        ui.add(egui::Label::new(RichText::new(tf("One of the {0} models selected in the Content Browser is placed at random.", &[&pool.to_string()])).small().color(pal.text_dim)).wrap());
                     });
                 });
             });
-            ui.add_space(2.0);
         }
-        row(ui, &t("A click"), |ui| {
-            use crate::tool_icons::Glyph as G;
-            crate::tool_icons::segmented(ui, &mut app.place.brush, &[
-                (false, G::PlaceOne, t("Places one")),
-                (true, G::PlacePaint, format!("{}\n{}", t("Paints"), t("Hold the button to paint objects."))),
-            ]);
-        });
+
         if !app.place.brush {
             let snap_key = app.settings.keys.text(Action::TogglePlaceOnSurface);
             let mut tip = t("Clicks in the 3D view place the object on the roof, floor or deck under the cursor instead of on the terrain.");
@@ -2302,97 +2769,73 @@ fn place_mode(app: &mut App, ui: &mut egui::Ui) {
             }
             theme::check_row(ui, &mut app.place.snap_surface, t("Place on top of objects"))
                 .on_hover_text(tip);
-        }
-        if app.place.brush {
-            slider(ui, &t("Radius"), &mut app.place.brush_radius, 1.0..=300.0, true);
-            slider(ui, &t("Spacing"), &mut app.place.brush_spacing, 0.3..=60.0, true);
-            row(ui, &t("Density"), |ui| {
-                ui.add(crate::theme::ValueField::new(&mut app.place.brush_density, 0.0..=40.0).custom_formatter(|v, _| if v <= 0.0 { t("no limit") } else { format!("{v:.1}") }).custom_parser(|s| s.trim().parse::<f64>().ok()))
-                    .on_hover_text(t("Objects put in 100 m² of the zone you paint while the button is held. Holding still adds nothing."));
+        } else {
+            ui.columns(2, |cols| {
+                cols[0].add(theme::ValueField::new(&mut app.place.brush_radius, 1.0..=300.0).logarithmic(true).suffix(" m").inline_label(t("Radius")));
+                cols[1].add(theme::ValueField::new(&mut app.place.brush_spacing, 0.3..=60.0).logarithmic(true).suffix(" m").inline_label(t("Spacing")));
             });
-            // Objects this close fit in 100 m² at most; a density above that cannot be reached.
-            let room = 115.0 / (app.place.brush_spacing * app.place.brush_spacing).max(0.09);
-            if app.place.brush_density > room {
-                ui.add_space(2.0);
-                theme::card(ui, theme::pal().warn.gamma_multiply(0.75), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.colored_label(theme::pal().warn, icons::WARNING);
-                        ui.add(egui::Label::new(RichText::new(tf("The spacing leaves room for about {0} per 100 m²", &[&format!("{room:.1}")])).small().color(theme::pal().warn)).wrap());
-                    });
-                });
-                ui.add_space(2.0);
-            }
-            theme::check_row(ui, &mut app.place.brush_avoid, t("Skip spots taken by other objects")).on_hover_text(t("Leaves out the places where buildings and other larger objects stand, so nothing is put inside them."));
-            row(ui, &t("Max slope"), |ui| {
-                ui.add(theme::ValueField::new(&mut app.place.brush_max_slope, 5.0..=90.0).custom_formatter(|v, _| if v >= 90.0 { t("any") } else { format!("{v:.0}°") }).custom_parser(|s| s.trim().trim_end_matches('°').trim().replace(',', ".").parse::<f64>().ok()))
+            ui.columns(2, |cols| {
+                cols[0].add(theme::ValueField::new(&mut app.place.brush_density, 0.0..=40.0).inline_label(t("Density"))
+                    .custom_formatter(|v, _| if v <= 0.0 { t("no limit") } else { format!("{v:.1}") })
+                    .custom_parser(|s| s.trim().parse::<f64>().ok()))
+                    .on_hover_text(t("Objects put in 100 m² of the zone you paint while the button is held. Holding still adds nothing."));
+                cols[1].add(theme::ValueField::new(&mut app.place.brush_max_slope, 5.0..=90.0).inline_label(t("Max slope"))
+                    .custom_formatter(|v, _| if v >= 90.0 { t("any") } else { format!("{v:.0}°") })
+                    .custom_parser(|s| s.trim().trim_end_matches('°').trim().replace(',', ".").parse::<f64>().ok()))
                     .on_hover_text(t("The brush leaves out ground steeper than this, as the forest generator does. 90 places on any slope."));
             });
+            let room = 115.0 / (app.place.brush_spacing * app.place.brush_spacing).max(0.09);
+            if app.place.brush_density > room {
+                theme::card(ui, pal.warn.gamma_multiply(0.75), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.colored_label(pal.warn, icons::WARNING);
+                        ui.add(egui::Label::new(RichText::new(tf("The spacing leaves room for about {0} per 100 m²", &[&format!("{room:.1}")])).small().color(pal.warn)).wrap());
+                    });
+                });
+            }
+            theme::check_row(ui, &mut app.place.brush_avoid, t("Skip spots taken by other objects")).on_hover_text(t("Leaves out the places where buildings and other larger objects stand, so nothing is put inside them."));
         }
     });
-    object_eraser_section(app, ui);
-    section(ui, &icons::with(icons::ARROWS_CLOCKWISE, &t("Rotation and size")), true, |ui| {
-        // A preset places its models with its own options, so those are the ones shown here.
-        let own_preset = app.place.preset.and_then(|id| app.library.objects.iter().position(|p| p.id == id));
-        let built_in_preset = if own_preset.is_none() {
-            app.place.preset.and_then(|id| app.built_in_objects.iter().find(|p| p.id == id)).cloned()
-        } else {
-            None
-        };
-        let (mut random, mut align, mut lo, mut hi) = match (own_preset, &built_in_preset) {
-            (Some(i), _) => { let p = &app.library.objects[i]; (p.random_yaw, p.align, p.scale_min, p.scale_max) }
-            (None, Some(p)) => (p.random_yaw, p.align, p.scale_min, p.scale_max),
-            (None, None) => (app.place.random_yaw, app.place.align, app.place.scale_min, app.place.scale_max),
-        };
-        if let Some(i) = own_preset {
-            about(ui, &tf("Saved with the preset {0}.", &[&app.library.objects[i].name]));
-        } else if built_in_preset.is_some() {
-            about(ui, &t("A built-in preset. Duplicate it to make your own version."));
-        }
-        // Turned by hand, the turn is used instead of a random one until this is ticked again.
+
+    // 3. ROTATION AND SIZE
+    let own_preset = app.place.preset.and_then(|id| app.library.objects.iter().position(|p| p.id == id));
+    let built_in_preset = if own_preset.is_none() {
+        app.place.preset.and_then(|id| app.built_in_objects.iter().find(|p| p.id == id)).cloned()
+    } else {
+        None
+    };
+    let (mut random, mut align, mut lo, mut hi) = match (own_preset, &built_in_preset) {
+        (Some(i), _) => { let p = &app.library.objects[i]; (p.random_yaw, p.align, p.scale_min, p.scale_max) }
+        (None, Some(p)) => (p.random_yaw, p.align, p.scale_min, p.scale_max),
+        (None, None) => (app.place.random_yaw, app.place.align, app.place.scale_min, app.place.scale_max),
+    };
+    let rot_badge = if random && !app.place.turned { format!("{} · {lo:.2}", t("Random")) } else { format!("{:.0}° · {lo:.2}", app.place.yaw) };
+    theme::section_badge(ui, &icons::with(icons::ARROWS_CLOCKWISE, &t("Rotation and size")), true, Some((&rot_badge, pal.text_dim)), |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
         let random_now = random && !app.place.turned;
         let mut ticked = random_now;
         ui.add_enabled_ui(built_in_preset.is_none() || app.place.turned, |ui| {
             theme::check_row(ui, &mut ticked, t("Random rotation"));
         });
         if ticked != random_now {
-            if ticked {
-                app.place.turned = false;
-            }
+            if ticked { app.place.turned = false; }
             random = ticked;
         }
         if !(random && !app.place.turned) {
-            row(ui, &t("Rotation"), |ui| {
-                let mut yaw = app.place.yaw;
-                let field = theme::ValueField::new(&mut yaw, 0.0..=360.0).step_by(0.1)
-                    .custom_formatter(|v, _| format!("{v:.1}°"))
-                    .custom_parser(|s| s.trim().trim_end_matches('°').trim().replace(',', ".").parse::<f64>().ok());
-                if ui.add(field).on_hover_text(tf("The turn objects are placed with. Hold Shift and move the mouse in the view to turn the object before placing it; {0} as well turns it slowly.", &[app.settings.keys.hold(Hold::Precise).name()])).changed() {
-                    app.place.yaw = yaw.rem_euclid(360.0);
-                }
-            });
+            let mut yaw = app.place.yaw;
+            let field = theme::ValueField::new(&mut yaw, 0.0..=360.0).step_by(0.1).inline_label(t("Rotation"))
+                .custom_formatter(|v, _| format!("{v:.1}°"))
+                .custom_parser(|s| s.trim().trim_end_matches('°').trim().replace(',', ".").parse::<f64>().ok());
+            if ui.add(field).on_hover_text(tf("The turn objects are placed with. Hold Shift and move the mouse in the view to turn the object before placing it; {0} as well turns it slowly.", &[app.settings.keys.hold(Hold::Precise).name()])).changed() {
+                app.place.yaw = yaw.rem_euclid(360.0);
+            }
         }
         ui.add_enabled_ui(built_in_preset.is_none(), |ui| {
             theme::check_row(ui, &mut align, t("Align to slope"));
-            row(ui, &t("Scale"), |ui| {
-                let tip = t("Each placed object gets a random size in this range.");
-                let from_lbl = t("from");
-                let to_lbl = t("to");
-                ui.columns(2, |c| {
-                    c[0].spacing_mut().slider_width = c[0].available_width();
-                    let fl = from_lbl.clone();
-                    let fl2 = from_lbl.clone();
-                    c[0].add(theme::ValueField::new(&mut lo, 0.1..=4.0).step_by(0.01)
-                        .custom_formatter(move |v, _| format!("{fl} {v:.2}"))
-                        .custom_parser(move |s| s.trim().strip_prefix(&fl2).unwrap_or(s).trim().parse::<f64>().ok()))
-                        .on_hover_text(&tip);
-                    c[1].spacing_mut().slider_width = c[1].available_width();
-                    let tl = to_lbl.clone();
-                    let tl2 = to_lbl.clone();
-                    c[1].add(theme::ValueField::new(&mut hi, 0.1..=4.0).step_by(0.01)
-                        .custom_formatter(move |v, _| format!("{tl} {v:.2}"))
-                        .custom_parser(move |s| s.trim().strip_prefix(&tl2).unwrap_or(s).trim().parse::<f64>().ok()))
-                        .on_hover_text(&tip);
-                });
+            let tip = t("Each placed object gets a random size in this range.");
+            ui.columns(2, |c| {
+                c[0].add(theme::ValueField::new(&mut lo, 0.1..=4.0).step_by(0.01).inline_label(t("Scale from"))).on_hover_text(&tip);
+                c[1].add(theme::ValueField::new(&mut hi, 0.1..=4.0).step_by(0.01).inline_label(t("Scale to"))).on_hover_text(&tip);
             });
         });
         if hi < lo { hi = lo; }
@@ -2408,10 +2851,17 @@ fn place_mode(app: &mut App, ui: &mut egui::Ui) {
             (None, false) => (app.place.random_yaw, app.place.align, app.place.scale_min, app.place.scale_max) = (random, align, lo, hi),
         }
     });
-    if !app.ground_locked() { section(ui, &icons::with(icons::STACK, &t("Terrain under objects")), false, |ui| {
-        theme::check_row(ui, &mut app.place.auto_pad, t("Level the ground when placing"));
-        slider(ui, &t("Blend"), &mut app.place.pad_falloff, 0.0..=60.0, false);
-    }); }
+
+    // 4. TERRAIN UNDER OBJECTS (collapsed with On/Off badge)
+    if !app.ground_locked() {
+        let pad_badge = if app.place.auto_pad { format!("{} · {:.1} m", t("On"), app.place.pad_falloff) } else { t("Off") };
+        let pad_col = if app.place.auto_pad { pal.toggle_on_text } else { pal.text_dim };
+        theme::section_badge(ui, &icons::with(icons::STACK, &t("Terrain under objects")), false, Some((&pad_badge, pad_col)), |ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
+            theme::check_row(ui, &mut app.place.auto_pad, t("Level the ground when placing"));
+            theme::slider_field(ui, &t("Blend"), theme::ValueField::new(&mut app.place.pad_falloff, 0.0..=60.0).suffix(" m"));
+        });
+    }
     if app.place.brush {
         shortcuts(ui, |ui| brush_hints(app, ui, Some("Remove objects"), false, true, false));
     } else {
@@ -2428,39 +2878,144 @@ fn place_mode(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// The Forest tab: a brush that plants the trees of a forest preset, and the forest generators
-/// of the map.
+/// The Forest tab: active preset Hero Card, compact brush, Forest Presets (List/Grid) right
+/// below the brush, and collapsible accordions for On the map & advanced generator options.
 fn forest_mode(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &icons::with(icons::TREE_EVERGREEN, &t("Forest brush")), true, |ui| {
-        about(ui, &t("Paint where the trees should grow. Each tree is chosen by the weights of the forest preset and gets the sizes of its species, as the forest generator plants them."));
-        ui.add_space(2.0);
+    let pal = theme::pal();
+    let active_preset = app.forest_tool.preset().map(str::to_string);
+    let seed = app.forest_tool.gen.project.seed;
+
+    // 1. HERO CARD: Active forest preset + Seed reroll
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 6 }).show(ui, |ui| {
+        let has = active_preset.is_some();
+        egui::Frame::new()
+            .fill(pal.card)
+            .stroke(egui::Stroke::new(1.0f32, if has { pal.accent.gamma_multiply(0.7) } else { pal.border }))
+            .corner_radius(theme::round().window)
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let (icon_rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), egui::Sense::hover());
+                    if ui.is_rect_visible(icon_rect) {
+                        let p = ui.painter();
+                        p.rect_filled(icon_rect, theme::round().widget as f32, if has { pal.toggle_on } else { pal.section });
+                        p.text(icon_rect.center(), egui::Align2::CENTER_CENTER, icons::TREE_EVERGREEN, egui::FontId::proportional(16.0), if has { pal.toggle_on_text } else { pal.text_dim });
+                    }
+                    let center_w = (ui.available_width() - 34.0).max(60.0);
+                    ui.allocate_ui_with_layout(vec2(center_w, 34.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        let title = active_preset.as_deref().map(str::to_string).unwrap_or_else(|| t("Choose a forest preset below"));
+                        ui.add(egui::Label::new(RichText::new(title).font(icons::strong(13.0)).color(if has { pal.text_bright } else { pal.text_dim })).truncate());
+                        ui.label(RichText::new(format!("{} {seed}", t("Seed"))).size(11.0).color(pal.text_dim));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let dice_btn = egui::Button::new(RichText::new(icons::DICE_FIVE).size(14.0).color(pal.text))
+                            .fill(pal.section)
+                            .stroke(egui::Stroke::new(1.0f32, pal.border))
+                            .min_size(vec2(28.0, 28.0));
+                        if ui.add(dice_btn).on_hover_text(t("New random seed")).clicked() {
+                            app.forest_tool.gen.project.seed = app.forest_tool.gen.project.seed.wrapping_mul(1664525).wrapping_add(1013904223) % 100_000;
+                        }
+                    });
+                });
+            });
+    });
+
+    // 2. COMPACT FOREST BRUSH CONTROLS
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 8 }).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
         let f = &mut app.forest_tool;
-        slider(ui, &t("Radius"), &mut f.radius, 1.0..=300.0, true);
-        slider(ui, &t("Spacing"), &mut f.spacing, 0.3..=60.0, true);
-        row(ui, &t("Density"), |ui| {
-            ui.add(crate::theme::ValueField::new(&mut f.density, 0.0..=40.0).custom_formatter(|v, _| if v <= 0.0 { t("no limit") } else { format!("{v:.1}") }).custom_parser(|s| s.trim().parse::<f64>().ok()))
+        theme::slider_field(ui, &t("Radius"), theme::ValueField::new(&mut f.radius, 1.0..=300.0).logarithmic(true).suffix(" m"));
+        ui.columns(2, |cols| {
+            cols[0].add(theme::ValueField::new(&mut f.spacing, 0.3..=60.0).logarithmic(true).suffix(" m").inline_label(t("Spacing")));
+            cols[1].add(theme::ValueField::new(&mut f.density, 0.0..=40.0).inline_label(t("Density"))
+                .custom_formatter(|v, _| if v <= 0.0 { t("no limit") } else { format!("{v:.1}") })
+                .custom_parser(|s| s.trim().parse::<f64>().ok()))
                 .on_hover_text(t("Trees put in 100 m² of the zone you paint while the button is held. Choosing a forest sets it from the trees per hectare of its preset."));
         });
-        theme::check_row(ui, &mut f.avoid, t("Skip spots taken by other objects")).on_hover_text(t("Leaves out the places where buildings and other larger objects stand, so nothing is put inside them."));
+        theme::check_row(ui, &mut f.avoid, t("Skip spots taken by other objects"))
+            .on_hover_text(t("Leaves out the places where buildings and other larger objects stand, so nothing is put inside them."));
         if let Some(missing) = crate::forest_tool::forest_brush(app).map(|b| b.missing.len()).filter(|n| *n > 0) {
-            about(ui, &tf("{0} trees of this forest were not found on the work drive and are left out.", &[&missing.to_string()]));
+            theme::card(ui, pal.warn.gamma_multiply(0.75), |ui| {
+                ui.label(RichText::new(tf("{0} trees of this forest were not found on the work drive and are left out.", &[&missing.to_string()])).small().color(pal.warn));
+            });
         }
-        about(ui, &t("Strokes painted one after another are one forest: its edge follows the outline of all of them, and trees standing there already count towards the density."));
-        ui.add_space(2.0);
-        crate::library_ui::forest_brush_options(app, ui);
     });
-    // The forest generators of the map, and the forest presets to drag onto a shape for a new one.
+
+    // 3. FOREST PRESETS (MOVED UP! List/Grid toggle + quick filter, matching Paint Layers!)
+    let search_open_id = ui.make_persistent_id("forest_search_open");
+    let search_text_id = ui.make_persistent_id("forest_search_text");
+    let mut search_open: bool = ui.data(|d| d.get_temp(search_open_id).unwrap_or(false));
+    let mut search_text: String = ui.data(|d| d.get_temp(search_text_id).unwrap_or_default());
+    let total_presets = {
+        let own: Vec<&str> = app.library.forest_presets.iter().map(|p| p.name.as_str()).collect();
+        own.len() + dz_core::gen::forest_preset_names().into_iter().filter(|n| !own.contains(&n.as_str())).count()
+    };
+    {
+        let rect = ui.available_rect_before_wrap();
+        let (bar, _) = ui.allocate_exact_size(vec2(rect.width(), 26.0), egui::Sense::hover());
+        let clip = ui.clip_rect();
+        let wide = if bar.left() - clip.left() <= 10.0 && clip.right() - bar.right() <= 10.0 { Rect::from_x_y_ranges(clip.x_range(), bar.y_range()) } else { bar };
+        let p = ui.painter();
+        p.rect_filled(wide, 0.0, pal.section);
+        p.hline(wide.x_range(), bar.top(), egui::Stroke::new(1.0f32, pal.strip));
+        p.hline(wide.x_range(), bar.bottom() - 0.5, egui::Stroke::new(1.0f32, pal.strip));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(8.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        let mut title_job = egui::text::LayoutJob::default();
+        title_job.append(icons::TREE, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: pal.text_dim, ..Default::default() });
+        title_job.append(&t("Forest presets"), 5.0, egui::TextFormat { font_id: icons::strong(12.5), color: pal.text_bright, ..Default::default() });
+        title_job.append(&format!("({total_presets})"), 5.0, egui::TextFormat { font_id: egui::FontId::proportional(11.0), color: pal.text_dim, ..Default::default() });
+        child.label(title_job).on_hover_text(t("Drag one onto a shape to grow a forest generator there; click one to paint with it."));
+        child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            let search_on = search_open || !search_text.is_empty();
+            let search_btn = egui::Button::new(RichText::new(icons::MAGNIFYING_GLASS).size(12.5).color(if search_on { pal.toggle_on_text } else { pal.text_dim }))
+                .fill(if search_on { pal.accent_soft } else { Color32::TRANSPARENT })
+                .stroke(egui::Stroke::NONE)
+                .min_size(vec2(22.0, 20.0));
+            if ui.add(search_btn).on_hover_text(t("Filter presets")).clicked() {
+                search_open = !search_open;
+                if !search_open { search_text.clear(); }
+            }
+            let view_icon = if app.settings.forest_presets_grid { icons::LIST } else { icons::SQUARES_FOUR };
+            let view_btn = egui::Button::new(RichText::new(view_icon).size(12.5).color(pal.text_dim))
+                .fill(Color32::TRANSPARENT)
+                .stroke(egui::Stroke::NONE)
+                .min_size(vec2(22.0, 20.0));
+            if ui.add(view_btn).on_hover_text(t("Switch between list and tiles")).clicked() {
+                app.settings.forest_presets_grid = !app.settings.forest_presets_grid;
+                app.settings.save();
+            }
+        });
+    }
+    egui::Frame::new().inner_margin(egui::Margin { left: 6, right: 6, top: 6, bottom: 8 }).show(ui, |ui| {
+        if search_open {
+            let w = ui.available_width();
+            theme::search_field(ui, &mut search_text, &t("Search..."), w);
+            ui.add_space(4.0);
+        }
+        crate::asset_browser::forest_presets_view(app, ui, &search_text, app.settings.forest_presets_grid);
+    });
+    ui.data_mut(|d| {
+        d.insert_temp(search_open_id, search_open);
+        d.insert_temp(search_text_id, search_text);
+    });
+
+    // 4. COLLAPSIBLE ACCORDIONS: On the map + Forest brush advanced options
     let forests: Vec<(u64, String, &'static str, usize)> = app.doc.as_ref().map(|d| d.world.generators.iter().filter(|g| matches!(g.kind, dz_core::library::GeneratorKind::Forest(_))).map(|g| (g.id, g.name.clone(), g.kind.type_name(), g.objects.len())).collect()).unwrap_or_default();
-    section(ui, &icons::with(icons::MAGIC_WAND, &tf("On the map ({0})", &[&forests.len().to_string()])), true, |ui| {
+    let total_trees: usize = forests.iter().map(|f| f.3).sum();
+    let map_badge = if forests.is_empty() { t("none") } else { total_trees.to_string() };
+    theme::section_badge(ui, &icons::with(icons::MAGIC_WAND, &tf("On the map ({0})", &[&forests.len().to_string()])), false, Some((&map_badge, pal.text_dim)), |ui| {
         if forests.is_empty() {
             about(ui, &t("No forest generators on the map yet."));
         } else {
             crate::library_ui::outliner_rows(app, ui, &forests, "");
         }
     });
-    section(ui, &icons::with(icons::TREE, &t("Forest presets")), true, |ui| {
-        about(ui, &t("Drag one onto a shape to grow a forest generator there; click one to paint with it."));
-        crate::asset_browser::forest_tiles(app, ui);
+    let opts_badge = app.forest_tool.gen.project.max_slope_deg.map(|s| format!("≤ {s:.0}°"));
+    theme::section_badge(ui, &icons::with(icons::SLIDERS_HORIZONTAL, &t("Forest settings")), false, opts_badge.as_deref().map(|b| (b, pal.text_dim)), |ui| {
+        crate::library_ui::forest_brush_options(app, ui);
     });
     shortcuts(ui, |ui| brush_hints(app, ui, Some("Remove trees"), false, true, false));
 }
@@ -2514,26 +3069,25 @@ fn saved_views_menu(app: &mut App, ui: &mut egui::Ui) {
 /// with the settings at once.
 fn shape_distance_row(app: &mut App, ui: &mut egui::Ui) {
     let before = app.settings.shape_draw_distance;
-    row(ui, &t("3D view distance"), |ui| {
-        ui.add(theme::ValueField::new(&mut app.settings.shape_draw_distance, 100.0..=crate::settings::SHAPE_DISTANCE_MAX).logarithmic(true).suffix(" m"))
-            .on_hover_text(t("How far from the camera shapes, road lines and terrain modifier markers are drawn in the 3D view. Selected ones always show; at the largest value everything is drawn."));
-    });
+    theme::slider_field(ui, &t("3D view distance"), theme::ValueField::new(&mut app.settings.shape_draw_distance, 100.0..=crate::settings::SHAPE_DISTANCE_MAX).logarithmic(true).suffix(" m"))
+        .on_hover_text(t("How far from the camera shapes, road lines and terrain modifier markers are drawn in the 3D view. Selected ones always show; at the largest value everything is drawn."));
     if app.settings.shape_draw_distance != before {
         app.settings.save();
     }
 }
 
 fn shapes_mode(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &icons::with(icons::PATH, &t("Draw")), true, |ui| {
+    let pal = theme::pal();
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 6 }).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             use crate::tool_icons::Glyph as G;
+            ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
             for (tool, glyph, name, what) in [
                 (ShapeTool::Edit, G::ShapeEdit, "Edit", "Click selects a shape. Drag a dot to move a point, a + to add one, the square to move the whole shape; right click or Delete removes a point."),
                 (ShapeTool::Polygon, G::ShapePolygon, "Polygon", "A closed area, for forests, fields or places to keep free."),
                 (ShapeTool::Polyline, G::ShapePolyline, "Polyline", "An open line, for roads, rivers, fences and power lines to follow."),
                 (ShapeTool::Point, G::ShapePoint, "Point", "A single point; a click places it."),
             ] {
-                ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
                 if crate::tool_icons::tile(ui, app.shape.tool == tool, glyph, &t(name), t(what)).clicked() {
                     app.shape.tool = tool;
                     app.shape.points.clear();
@@ -2541,58 +3095,65 @@ fn shapes_mode(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         });
-        let what = match app.shape.tool {
-            ShapeTool::Edit => "Click selects a shape. Drag a dot to move a point, a + to add one, the square to move the whole shape; right click or Delete removes a point.",
-            ShapeTool::Polygon => "A closed area, for forests, fields or places to keep free.",
-            ShapeTool::Polyline => "An open line, for roads, rivers, fences and power lines to follow.",
-            ShapeTool::Point => "A single point; a click places it.",
-        };
-        about(ui, &t(what));
         if !matches!(app.shape.tool, ShapeTool::Edit | ShapeTool::Point) {
             ui.add_space(4.0);
             let n = app.shape.points.len();
             let text = if n == 0 { t("Click on the map where the shape starts.") } else { tf("{0} points · Enter or a double click finishes · Backspace takes the last back · Esc cancels", &[&n.to_string()]) };
-            theme::card(ui, if n > 0 { theme::pal().accent.gamma_multiply(0.75) } else { theme::pal().border }, |ui| {
+            theme::card(ui, if n > 0 { pal.accent.gamma_multiply(0.75) } else { pal.border }, |ui| {
                 let mut job = egui::text::LayoutJob::default();
-                job.append(icons::POLYGON, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.5), color: if n > 0 { theme::pal().accent } else { theme::pal().text_dim }, ..Default::default() });
-                job.append(&text, 6.0, egui::TextFormat { font_id: egui::FontId::proportional(12.5), color: if n > 0 { theme::pal().text_bright } else { theme::pal().text }, ..Default::default() });
+                job.append(icons::POLYGON, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.0), color: if n > 0 { pal.accent } else { pal.text_dim }, ..Default::default() });
+                job.append(&text, 6.0, egui::TextFormat { font_id: egui::FontId::proportional(12.0), color: if n > 0 { pal.text_bright } else { pal.text }, ..Default::default() });
                 ui.add(egui::Label::new(job).wrap());
             });
             ui.add_space(2.0);
-            ui.checkbox(&mut app.shape.draw_spline, t("Smooth curve (spline)"))
+            theme::check_row(ui, &mut app.shape.draw_spline, t("Smooth curve (spline)"))
                 .on_hover_text(t("Draws a rounded Catmull-Rom curve through the points you place; edit only the control points afterwards."));
             if app.shape.draw_spline {
-                row(ui, &t("Curve detail"), |ui| {
-                    ui.add(crate::theme::ValueField::new(&mut app.shape.spline_steps, 2..=24));
-                });
+                theme::slider_field(ui, &t("Curve detail"), crate::theme::ValueField::new(&mut app.shape.spline_steps, 2..=24));
             }
             angle_snap_ui(app, ui);
         }
-        ui.add_space(4.0);
-        ui.checkbox(&mut app.shape.snap_to_ground, t("Place on ground"))
+        ui.add_space(2.0);
+        theme::check_row(ui, &mut app.shape.snap_to_ground, t("Place on ground"))
             .on_hover_text(t("When off, points keep a 3D height and can be sunk below the terrain for underground passages."));
         if !app.shape.snap_to_ground {
-            row(ui, &t("Height offset m"), |ui| {
-                ui.add(crate::theme::ValueField::new(&mut app.shape.draw_offset, -50.0..=50.0).suffix(" m"))
-                    .on_hover_text(t("Offset from the ground when placing new points (negative sinks below ground)."));
-            });
+            theme::slider_field(ui, &t("Height offset m"), crate::theme::ValueField::new(&mut app.shape.draw_offset, -50.0..=50.0).suffix(" m"))
+                .on_hover_text(t("Offset from the ground when placing new points (negative sinks below ground)."));
         }
-        ui.add_space(4.0);
         shape_distance_row(app, ui);
     });
-    section(ui, &icons::with(icons::POLYGON, &t("Selected shape")), true, |ui| shape_details(app, ui));
-    section(ui, &icons::with(icons::WAVES, &t("Water courses from the terrain")), false, |ui| {
-        about(ui, &t("Lines along which water runs down the terrain, in a new shape layer: drop the River or Stream generator on them. The Water flow shading of the view shows the same."));
-        ui.add_space(2.0);
-        row(ui, &t("Wetness"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.shape.course_wetness, 0.3..=0.95)).on_hover_text(t("How much water must gather for a course to start: higher gives fewer, larger ones.")); });
-        row(ui, &t("Shortest m"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.shape.course_length, 20.0..=5000.0).logarithmic(true)); });
+    let sel_badge = match app.shape.selection.len() {
+        0 => None,
+        1 => app.doc.as_ref().and_then(|d| {
+            let first = *app.shape.selection.iter().next()?;
+            let s = d.world.shape_layers.get(first.0)?.shapes.get(first.1)?;
+            let pts = s.edit_points().len();
+            Some(tf("{0} pts", &[&pts.to_string()]))
+        }),
+        n => Some(n.to_string()),
+    };
+    theme::section_badge(ui, &icons::with(icons::POLYGON, &t("Selected shape")), true, sel_badge.as_deref().map(|b| (b, pal.text_dim)), |ui| shape_details(app, ui));
+    let water_badge = format!("{:.2} · {:.0} m", app.shape.course_wetness, app.shape.course_length);
+    theme::section_badge(ui, &icons::with(icons::WAVES, &t("Water courses from the terrain")), false, Some((&water_badge, pal.text_dim)), |ui| {
+        ui.columns(2, |cols| {
+            cols[0].add(crate::theme::ValueField::new(&mut app.shape.course_wetness, 0.3..=0.95).inline_label(t("Wetness")))
+                .on_hover_text(t("How much water must gather for a course to start: higher gives fewer, larger ones."));
+            cols[1].add(crate::theme::ValueField::new(&mut app.shape.course_length, 20.0..=5000.0).logarithmic(true).suffix(" m").inline_label(t("Shortest m")));
+        });
         ui.add_space(4.0);
         let w = ui.available_width();
-        if ui.add(egui::Button::new(icons::with(icons::WAVES, &t("Find water courses"))).min_size(vec2(w, 24.0))).clicked() {
+        let btn = egui::Button::new(RichText::new(icons::with(icons::WAVES, &t("Find water courses"))).color(pal.on_accent))
+            .fill(pal.accent)
+            .stroke(egui::Stroke::NONE)
+            .min_size(vec2(w, 24.0));
+        if ui.add(btn)
+            .on_hover_text(t("Lines along which water runs down the terrain, in a new shape layer: drop the River or Stream generator on them. The Water flow shading of the view shows the same."))
+            .clicked()
+        {
             app.find_water_courses();
         }
     });
-    section(ui, &icons::with(icons::FOLDER_OPEN, &t("Files")), false, |ui| {
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 6, bottom: 6 }).show(ui, |ui| {
         theme::button_columns(ui, 2, |c| {
             let w0 = c[0].available_width();
             if c[0].add(egui::Button::new(icons::with(icons::DOWNLOAD_SIMPLE, &t("Import..."))).min_size(vec2(w0, 24.0))).on_hover_text("SHP, TV4S").clicked() { app.import_shapes(); }
@@ -2603,47 +3164,104 @@ fn shapes_mode(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn keypoints_mode(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &icons::with(icons::MAP_PIN, &t("Key points tool")), true, |ui| {
+    let pal = theme::pal();
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 8, bottom: 6 }).show(ui, |ui| {
         ui.horizontal(|ui| {
-            use crate::tool_icons::{tile, Glyph as G};
-            ui.spacing_mut().item_spacing.x = 3.0;
-            if tile(ui, !app.shape.keypoint_adding, G::ShapeEdit, &t("Edit"), t("Click selects a key point. Drag moves it, Delete removes it.")).clicked() { app.shape.keypoint_adding = false; }
-            if tile(ui, app.shape.keypoint_adding, G::Add, &t("Add"), t("A click on the map adds a key point.")).clicked() { app.shape.keypoint_adding = true; }
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let import_w = 88.0;
+            let plate_w = (ui.available_width() - import_w - 6.0).max(110.0);
+            egui::Frame::new()
+                .fill(pal.plate)
+                .stroke(egui::Stroke::new(1.0_f32, pal.border))
+                .corner_radius(4)
+                .inner_margin(egui::Margin::same(2))
+                .show(ui, |ui| {
+                    ui.set_width((plate_w - 6.0).max(100.0));
+                    ui.columns(2, |cols| {
+                        for (idx, (adding, label, tip)) in [
+                            (false, icons::with(icons::CURSOR, &t("Edit")), "Click selects a key point. Drag moves it, Delete removes it."),
+                            (true, icons::with(icons::PLUS, &t("Add")), "A click on the map adds a key point."),
+                        ].into_iter().enumerate() {
+                            let on = app.shape.keypoint_adding == adding;
+                            let btn = egui::Button::new(RichText::new(label).size(11.5).color(if on { pal.on_accent } else { pal.text }))
+                                .fill(if on { pal.accent } else { Color32::TRANSPARENT })
+                                .stroke(egui::Stroke::NONE)
+                                .min_size(vec2(cols[idx].available_width(), 20.0));
+                            if cols[idx].add(btn).on_hover_text(t(tip)).clicked() {
+                                app.shape.keypoint_adding = adding;
+                            }
+                        }
+                    });
+                });
+            if ui.add(egui::Button::new(icons::with(icons::DOWNLOAD_SIMPLE, &t("Import..."))).min_size(vec2(import_w, 26.0)))
+                .on_hover_text("TV4P, HPP")
+                .clicked()
+            {
+                app.import_keypoints();
+            }
         });
-        about(ui, &if app.shape.keypoint_adding { t("A click on the map adds a key point.") } else { t("Click selects a key point. Drag moves it, Delete removes it.") });
     });
     let total = app.doc.as_ref().map(|d| d.world.keypoints.len()).unwrap_or(0);
-    let list_title = if total > 0 {
-        format!("{} ({total})", icons::with(icons::LIST_BULLETS, &t("Key points")))
-    } else {
-        icons::with(icons::LIST_BULLETS, &t("Key points"))
-    };
-    section(ui, &list_title, true, |ui| keypoints_list_ui(app, ui));
-    section(ui, &icons::with(icons::CROSSHAIR, &t("Selected key point")), true, |ui| keypoint_details_ui(app, ui));
-    section(ui, &icons::with(icons::SIGNPOST, &t("Place-name signs")), true, |ui| town_signs_ui(app, ui));
+    let total_badge = total.to_string();
+    theme::section_badge(ui, &icons::with(icons::LIST_BULLETS, &t("Key points")), true, Some((&total_badge, pal.text_dim)), |ui| keypoints_list_ui(app, ui));
+    let sel_badge = app.shape.keypoint.and_then(|i| app.doc.as_ref()?.world.keypoints.get(i).map(|k| k.kind.clone()));
+    theme::section_badge(ui, &icons::with(icons::CROSSHAIR, &t("Selected key point")), true, sel_badge.as_deref().map(|b| (b, pal.text_dim)), |ui| keypoint_details_ui(app, ui));
+    let style_now = crate::sign_ui::style_now(app);
+    let style_badge = crate::sign_ui::style_name(app, &style_now);
+    theme::section_badge(ui, &icons::with(icons::SIGNPOST, &t("Place-name signs")), false, Some((&style_badge, pal.text_dim)), |ui| town_signs_ui(app, ui));
 }
 
 /// How the place-name signs look and which places get them; the planner shows it too.
 pub(crate) fn town_sign_settings(app: &mut App, ui: &mut egui::Ui) {
-    about(ui, &t("Puts signs with the names of cities and villages at the roads into them, as on Chernarus and Livonia, and signs with the name struck through for those who leave. The text of the key point is what they say."));
+    let pal = theme::pal();
     let mut s = app.settings.town_signs.clone();
     s.style = crate::sign_ui::style_now(app);
-    row(ui, &t("Look"), |ui| {
-        egui::ComboBox::from_id_salt("town sign style").width(ui.available_width()).selected_text(crate::sign_ui::style_name(app, &s.style)).show_ui(ui, |ui| {
+    let own = dz_core::road_net::kit::name_in(&s.style).map(str::to_string);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let btn_w = if own.is_some() { 104.0 } else { 58.0 };
+        let combo_w = (ui.available_width() - btn_w - 4.0).max(80.0);
+        egui::ComboBox::from_id_salt("town sign style").width(combo_w).selected_text(crate::sign_ui::style_name(app, &s.style)).show_ui(ui, |ui| {
             for (id, name) in dz_core::town_signs::styles() { ui.selectable_value(&mut s.style, id.to_string(), t(name)); }
-            let own: Vec<String> = crate::kits_ui::kinds(app, "sign").into_iter().filter(|k| dz_core::road_net::kit::name_in(k).is_some()).collect();
-            if !own.is_empty() { ui.separator(); }
-            for k in own { let name = crate::kits_ui::kind_name(app, &k); ui.selectable_value(&mut s.style, k, name); }
+            let own_list: Vec<String> = crate::kits_ui::kinds(app, "sign").into_iter().filter(|k| dz_core::road_net::kit::name_in(k).is_some()).collect();
+            if !own_list.is_empty() { ui.separator(); }
+            for k in own_list { let name = crate::kits_ui::kind_name(app, &k); ui.selectable_value(&mut s.style, k, name); }
         }).response.on_hover_text(t("By the letters: names in Latin letters get the signs of Livonia, names in Cyrillic those of Chernarus."));
+        if own.is_some() && ui.add(egui::Button::new(t("Edit")).min_size(vec2(42.0, 22.0))).clicked() {
+            crate::sign_ui::open_window(app, own.as_deref(), "");
+        }
+        if ui.add(egui::Button::new(icons::with(icons::PLUS, &t("New..."))).min_size(vec2(58.0, 22.0)))
+            .on_hover_text(t("Makes a style of your own, starting from the chosen one. It is kept in the library as a kit and can be shared."))
+            .clicked()
+        {
+            crate::sign_ui::open_window(app, None, &s.style);
+        }
     });
-    row(ui, &t("Own style"), |ui| {
-        let own = dz_core::road_net::kit::name_in(&s.style).map(str::to_string);
-        if own.is_some() && ui.button(t("Edit")).clicked() { crate::sign_ui::open_window(app, own.as_deref(), ""); }
-        if ui.button(t("New...")).on_hover_text(t("Makes a style of your own, starting from the chosen one. It is kept in the library as a kit and can be shared.")).clicked() { crate::sign_ui::open_window(app, None, &s.style); }
-    });
-    theme::check_row(ui, &mut s.cities, t("Cities")).on_hover_text("NameCityCapital, NameCity");
-    theme::check_row(ui, &mut s.villages, t("Villages")).on_hover_text("NameVillage");
-    theme::check_row(ui, &mut s.local, t("Local places")).on_hover_text("NameLocal");
+    ui.add_space(2.0);
+    egui::Frame::new()
+        .fill(pal.plate)
+        .stroke(egui::Stroke::new(1.0_f32, pal.border))
+        .corner_radius(4)
+        .inner_margin(egui::Margin::same(2))
+        .show(ui, |ui| {
+            ui.columns(3, |cols| {
+                for (idx, (val, label, tip)) in [
+                    (&mut s.cities, t("Cities"), "NameCityCapital, NameCity"),
+                    (&mut s.villages, t("Villages"), "NameVillage"),
+                    (&mut s.local, t("Local places"), "NameLocal"),
+                ].into_iter().enumerate() {
+                    let on = *val;
+                    let btn = egui::Button::new(RichText::new(label).size(11.0).color(if on { pal.text_bright } else { pal.text_dim }))
+                        .fill(if on { pal.toggle_on } else { Color32::TRANSPARENT })
+                        .stroke(egui::Stroke::NONE)
+                        .min_size(vec2(cols[idx].available_width(), 22.0));
+                    if cols[idx].add(btn).on_hover_text(tip).clicked() {
+                        *val = !*val;
+                    }
+                }
+            });
+        });
+    ui.add_space(2.0);
     theme::check_row(ui, &mut s.leaving, t("Signs for those who leave"));
     theme::check_row(ui, &mut s.dirt_roads, t("On dirt roads too")).on_hover_text(t("Off, dirt and gravel roads get signs only where no paved road leads out of the place."));
     if s != app.settings.town_signs {
@@ -2654,47 +3272,59 @@ pub(crate) fn town_sign_settings(app: &mut App, ui: &mut egui::Ui) {
 
 /// The signs with the names of places at the roads into them.
 fn town_signs_ui(app: &mut App, ui: &mut egui::Ui) {
+    let pal = theme::pal();
     town_sign_settings(app, ui);
     let s = app.settings.town_signs.clone();
     ui.add_space(4.0);
     let any = app.doc.as_ref().is_some_and(|d| d.world.keypoints.iter().any(|k| s.takes(k)));
-    let w = ui.available_width();
-    if ui.add_enabled(any, egui::Button::new(icons::with(icons::SIGNPOST, &t("Generate signs"))).min_size(vec2(w, 24.0)))
-        .on_hover_text(t("Signs generated before are replaced. Those placed by hand stay, and a road that has them gets no more."))
-        .on_disabled_hover_text(t("There are no key points of the chosen kinds."))
-        .clicked()
-    {
-        app.make_town_signs(None);
-    }
-    if ui.add_enabled(any, egui::Button::new(icons::with(icons::CUBE, &t("Make the models only"))).min_size(vec2(w, 24.0)))
-        .on_hover_text(t("Makes the signs without placing them and shows them in the Content Browser, to place them by hand."))
-        .on_disabled_hover_text(t("There are no key points of the chosen kinds."))
-        .clicked()
-    {
-        app.make_sign_models(None);
-    }
-    if ui.add(egui::Button::new(icons::with(icons::TRASH, &t("Remove generated signs"))).min_size(vec2(w, 24.0))).clicked() {
-        app.remove_town_signs(None);
-    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let right_w = 28.0 + 4.0 + 28.0;
+        let gen_w = (ui.available_width() - right_w - 4.0).max(90.0);
+        let gen_btn = egui::Button::new(RichText::new(icons::with(icons::SIGNPOST, &t("Generate signs"))).color(if any { pal.on_accent } else { pal.text_dim }))
+            .fill(if any { pal.accent } else { pal.well })
+            .stroke(egui::Stroke::NONE)
+            .min_size(vec2(gen_w, 24.0));
+        if ui.add_enabled(any, gen_btn)
+            .on_hover_text(t("Signs generated before are replaced. Those placed by hand stay, and a road that has them gets no more."))
+            .on_disabled_hover_text(t("There are no key points of the chosen kinds."))
+            .clicked()
+        {
+            app.make_town_signs(None);
+        }
+        if ui.add_enabled(any, egui::Button::new(icons::CUBE).min_size(vec2(28.0, 24.0)))
+            .on_hover_text(t("Makes the signs without placing them and shows them in the Content Browser, to place them by hand."))
+            .on_disabled_hover_text(t("There are no key points of the chosen kinds."))
+            .clicked()
+        {
+            app.make_sign_models(None);
+        }
+        if ui.add(egui::Button::new(RichText::new(icons::TRASH).color(pal.danger)).min_size(vec2(28.0, 24.0)))
+            .on_hover_text(t("Remove generated signs"))
+            .clicked()
+        {
+            app.remove_town_signs(None);
+        }
+    });
     let unused = app.doc.as_ref().map_or(0, |d| dz_core::town_signs::unused(&d.world));
-    if unused > 0 && ui.add(egui::Button::new(icons::with(icons::BROOM, &t("Delete unused sign models"))).min_size(vec2(w, 24.0)))
-        .on_hover_text(t("Deletes the models made without placing them that nothing on the map uses."))
-        .clicked()
-    {
-        app.drop_sign_models();
+    if unused > 0 {
+        ui.add_space(2.0);
+        let w = ui.available_width();
+        if ui.add(egui::Button::new(icons::with(icons::BROOM, &t("Delete unused sign models"))).min_size(vec2(w, 24.0)))
+            .on_hover_text(t("Deletes the models made without placing them that nothing on the map uses."))
+            .clicked()
+        {
+            app.drop_sign_models();
+        }
     }
 }
 
 /// Filterable list of map key points styled with native `theme::list_row` widgets.
 fn keypoints_list_ui(app: &mut App, ui: &mut egui::Ui) {
-    ui.horizontal(|ui| {
-        if ui.button(icons::with(icons::DOWNLOAD_SIMPLE, &t("Import..."))).on_hover_text("TV4P, HPP").clicked() {
-            app.import_keypoints();
-        }
-        ui.add(egui::TextEdit::singleline(&mut app.shape.keypoint_filter)
-            .hint_text(format!("{} {}", icons::MAGNIFYING_GLASS, t("Search...")))
-            .desired_width(f32::INFINITY));
-    });
+    ui.add(egui::TextEdit::singleline(&mut app.shape.keypoint_filter)
+        .hint_text(format!("{} {}", icons::MAGNIFYING_GLASS, t("Search...")))
+        .desired_width(f32::INFINITY));
+    ui.add_space(2.0);
     let filter = app.shape.keypoint_filter.to_lowercase();
     let Some(doc) = &app.doc else { return };
     let items: Vec<(usize, String, String, bool, f32, f32)> = doc.world.keypoints.iter().enumerate()
@@ -2702,7 +3332,7 @@ fn keypoints_list_ui(app: &mut App, ui: &mut egui::Ui) {
         .map(|(i, k)| (i, k.name.clone(), k.kind.clone(), k.show, k.x, k.z))
         .collect();
     let has_selected = app.shape.keypoint.is_some_and(|i| i < doc.world.keypoints.len());
-    let max_h = if has_selected { 220.0 } else { (ui.available_height() - 120.0).clamp(180.0, 420.0) };
+    let max_h = if has_selected { 170.0 } else { (ui.available_height() - 120.0).clamp(160.0, 380.0) };
     let mut jump: Option<(f32, f32)> = None;
     egui::ScrollArea::vertical().id_salt("keypoints").max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
         for (i, name, kind, show, x, z) in items {
@@ -2723,6 +3353,7 @@ fn keypoints_list_ui(app: &mut App, ui: &mut egui::Ui) {
 /// Selected key point inspector styled with native `theme` rows, `ValueField`, and `vector_row`.
 fn keypoint_details_ui(app: &mut App, ui: &mut egui::Ui) {
     use dz_core::keypoints::TYPES;
+    let pal = theme::pal();
     let Some(i) = app.shape.keypoint.filter(|i| app.doc.as_ref().is_some_and(|d| *i < d.world.keypoints.len())) else {
         app.shape.keypoint = None;
         ui.weak(t("Nothing selected"));
@@ -2734,54 +3365,57 @@ fn keypoint_details_ui(app: &mut App, ui: &mut egui::Ui) {
     {
         let doc = app.doc.as_mut().unwrap();
         let mut k = doc.world.keypoints[i].clone();
-        theme::details_head(ui, icons::MAP_PIN, theme::pal().kind_point, &k.name, &k.kind);
-        ui.add_space(4.0);
-        row(ui, &t("Name"), |ui| {
-            ui.add_sized([ui.available_width(), 22.0], egui::TextEdit::singleline(&mut k.name));
+        let (kx, kz) = (k.x, k.z);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let name_w = (ui.available_width() - 56.0).max(90.0);
+            ui.add_sized([name_w, 22.0], egui::TextEdit::singleline(&mut k.name).hint_text(t("Name")));
+            if ui.add(egui::Button::new(icons::CROSSHAIR).min_size(vec2(24.0, 22.0))).on_hover_text(t("Go to")).clicked() {
+                jump = Some((kx, kz));
+            }
+            if ui.add(egui::Button::new(RichText::new(icons::TRASH).color(pal.danger)).min_size(vec2(24.0, 22.0))).on_hover_text(t("Delete")).clicked() {
+                delete = true;
+            }
         });
-        row(ui, &t("Type"), |ui| {
-            egui::ComboBox::from_id_salt("keypoint type").width(ui.available_width()).selected_text(k.kind.clone()).show_ui(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let half = ((ui.available_width() - 32.0) * 0.5).max(70.0);
+            egui::ComboBox::from_id_salt("keypoint type").width(half).selected_text(k.kind.clone()).show_ui(ui, |ui| {
                 for n in TYPES { ui.selectable_value(&mut k.kind, n.to_string(), n); }
             });
+            ui.add_sized([half, 22.0], egui::TextEdit::singleline(&mut k.text).hint_text(t("Text")));
+            let eye_ic = if k.show { icons::EYE } else { icons::EYE_SLASH };
+            let eye_btn = egui::Button::new(RichText::new(eye_ic).color(if k.show { pal.text_bright } else { pal.text_dim }))
+                .fill(if k.show { pal.toggle_on } else { pal.well })
+                .min_size(vec2(24.0, 22.0));
+            if ui.add(eye_btn).on_hover_text(t("Show on map")).clicked() {
+                k.show = !k.show;
+            }
         });
-        row(ui, &t("Text"), |ui| {
-            ui.add_sized([ui.available_width(), 22.0], egui::TextEdit::singleline(&mut k.text));
-        });
-        theme::check_row(ui, &mut k.show, t("Show on map"));
         theme::vector_row(ui, &t("Position"), &mut [
             (&mut k.x, 1.0, theme::AXIS[0], "X".into()),
             (&mut k.z, 1.0, theme::AXIS[2], "Y".into()),
         ]);
-        row(ui, &t("Angle"), |ui| {
-            ui.add(theme::ValueField::new(&mut k.angle, -360.0..=360.0).step_by(0.5).suffix("°"));
-        });
-        row(ui, &t("Width"), |ui| {
-            ui.add(theme::ValueField::new(&mut k.width, 0.0..=5000.0).step_by(1.0).suffix(" m"));
-        });
-        row(ui, &t("Height"), |ui| {
-            ui.add(theme::ValueField::new(&mut k.height, 0.0..=5000.0).step_by(1.0).suffix(" m"));
+        theme::slider_field(ui, &t("Angle"), theme::ValueField::new(&mut k.angle, -360.0..=360.0).step_by(0.5).suffix("°"));
+        ui.columns(2, |cols| {
+            cols[0].add(theme::ValueField::new(&mut k.width, 0.0..=5000.0).step_by(1.0).suffix(" m").inline_label(t("Width")));
+            cols[1].add(theme::ValueField::new(&mut k.height, 0.0..=5000.0).step_by(1.0).suffix(" m").inline_label(t("Height")));
         });
         theme::subsection(ui, &t("Properties"), !k.properties.trim().is_empty(), |ui| {
             ui.add(egui::TextEdit::multiline(&mut k.properties).desired_rows(3).desired_width(f32::INFINITY));
         });
-        ui.add_space(4.0);
-        let (kx, kz) = (k.x, k.z);
-        theme::button_columns(ui, 2, |cols| {
-            if cols[0].add_sized([cols[0].available_width(), 24.0], egui::Button::new(icons::with(icons::CROSSHAIR, &t("Go to")))).clicked() {
-                jump = Some((kx, kz));
-            }
-            if cols[1].add_sized([cols[1].available_width(), 24.0], egui::Button::new(icons::with(icons::TRASH, &t("Delete")))).clicked() {
-                delete = true;
-            }
-        });
         if dz_core::keypoints::is_town(&k.kind) || dz_core::keypoints::tb_kind(&k.kind) == "NameLocal" {
-            let w = ui.available_width();
-            signs = ui.add(egui::Button::new(icons::with(icons::SIGNPOST, &t("Signs of this place"))).min_size(vec2(w, 24.0)))
-                .on_hover_text(t("Puts the signs with its name at the roads into this place. Those it had are replaced."))
-                .clicked();
-            models = ui.add(egui::Button::new(icons::with(icons::CUBE, &t("Models of its signs only"))).min_size(vec2(w, 24.0)))
-                .on_hover_text(t("Makes the signs without placing them and shows them in the Content Browser, to place them by hand."))
-                .clicked();
+            ui.add_space(4.0);
+            theme::button_columns(ui, 2, |cols| {
+                let w0 = cols[0].available_width();
+                signs = cols[0].add(egui::Button::new(icons::with(icons::SIGNPOST, &t("Signs of this place"))).min_size(vec2(w0, 24.0)))
+                    .on_hover_text(t("Puts the signs with its name at the roads into this place. Those it had are replaced."))
+                    .clicked();
+                let w1 = cols[1].available_width();
+                models = cols[1].add(egui::Button::new(icons::with(icons::CUBE, &t("Models of its signs only"))).min_size(vec2(w1, 24.0)))
+                    .on_hover_text(t("Makes the signs without placing them and shows them in the Content Browser, to place them by hand."))
+                    .clicked();
+            });
         }
         let edited = k != doc.world.keypoints[i];
         if edited {
@@ -2840,31 +3474,50 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
     let mut changed = false;
     let mut remove = false;
     let mut to_line = None;
+    let pal = theme::pal();
     if count > 1 {
-        details_search::keep(ui, |ui| theme::details_head(ui, icons::POLYGON, theme::pal().kind_shape, &tf("{0} shapes selected", &[&count.to_string()]), names.get(target).map(String::as_str).unwrap_or("")));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let w = (ui.available_width() - 28.0).max(100.0);
+            ui.allocate_ui(vec2(w, 24.0), |ui| {
+                details_search::keep(ui, |ui| theme::details_head(ui, icons::POLYGON, pal.kind_shape, &tf("{0} shapes selected", &[&count.to_string()]), names.get(target).map(String::as_str).unwrap_or("")));
+            });
+            if details_search::keep(ui, |ui| ui.add(egui::Button::new(RichText::new(icons::TRASH).color(pal.danger)).min_size(vec2(24.0, 24.0)))).on_hover_text(t("Delete shape")).clicked() {
+                remove = true;
+            }
+        });
+        row(ui, &t("Layer"), |ui| {
+            let w = ui.available_width();
+            egui::ComboBox::from_id_salt("shape_layer").width(w).selected_text(names.get(target).cloned().unwrap_or_default()).show_ui(ui, |ui| {
+                for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut target, i, n); }
+            });
+        });
     } else {
         let kind_name = match shape.kind { ShapeKind::Point => t("Point"), ShapeKind::Polyline => t("Polyline"), ShapeKind::Polygon => t("Polygon") };
-        let title = if shape.name().is_empty() { kind_name.clone() } else { shape.name().to_string() };
-        let subtitle = if shape.is_spline() {
-            tf("{0} control points", &[&shape.edit_points().len().to_string()])
-        } else {
-            tf("{0} points", &[&shape.points.len().to_string()])
-        };
-        details_search::keep(ui, |ui| theme::details_head(ui, icons::POLYGON, theme::pal().kind_shape, &title, &subtitle));
         let mut sname = shape.name().to_string();
-        row(ui, &t("Name"), |ui| {
-            if ui.add(egui::TextEdit::singleline(&mut sname).hint_text(&kind_name).desired_width(f32::INFINITY)).changed() {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let name_w = (ui.available_width() - 28.0).max(90.0);
+            if ui.add_sized([name_w, 22.0], egui::TextEdit::singleline(&mut sname).hint_text(&kind_name)).changed() {
                 shape.set_name(sname.clone());
                 changed = true;
+            }
+            if details_search::keep(ui, |ui| ui.add(egui::Button::new(RichText::new(icons::TRASH).color(pal.danger)).min_size(vec2(24.0, 22.0)))).on_hover_text(t("Delete shape")).clicked() {
+                remove = true;
             }
         });
         if shape.kind != ShapeKind::Point {
             let mut kind = shape.kind;
-            row(ui, &t("Type"), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
                 theme::segmented(ui, &mut kind, &[
                     (ShapeKind::Polygon, t("Polygon"), String::new()),
                     (ShapeKind::Polyline, t("Polyline"), String::new()),
                 ]);
+                let w = ui.available_width().max(64.0);
+                egui::ComboBox::from_id_salt("shape_layer").width(w).selected_text(names.get(target).cloned().unwrap_or_default()).show_ui(ui, |ui| {
+                    for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut target, i, n); }
+                });
             });
             if kind != shape.kind && shape.edit_points().len() >= kind.min_points() {
                 shape.kind = kind;
@@ -2873,24 +3526,23 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
             }
             if let Some(sp) = &mut shape.spline {
                 let mut steps = sp.steps;
-                row(ui, &t("Curve detail"), |ui| {
-                    if ui.add(crate::theme::ValueField::new(&mut steps, 2..=24)).changed() {
-                        sp.steps = steps;
-                        changed = true;
-                    }
-                });
+                if theme::slider_field(ui, &t("Curve detail"), crate::theme::ValueField::new(&mut steps, 2..=24)).changed() {
+                    sp.steps = steps;
+                    changed = true;
+                }
                 if changed {
                     shape.rebuild_spline();
                 }
             }
+        } else {
+            row(ui, &t("Layer"), |ui| {
+                let w = ui.available_width();
+                egui::ComboBox::from_id_salt("shape_layer").width(w).selected_text(names.get(target).cloned().unwrap_or_default()).show_ui(ui, |ui| {
+                    for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut target, i, n); }
+                });
+            });
         }
     }
-    row(ui, &t("Layer"), |ui| {
-        let w = ui.available_width();
-        egui::ComboBox::from_id_salt("shape_layer").width(w).selected_text(names.get(target).cloned().unwrap_or_default()).show_ui(ui, |ui| {
-            for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut target, i, n); }
-        });
-    });
     if count == 1 {
         let height_ref = &doc.world.height;
         let names = [t("All points"), t("Whole shape"), t("Reset handles"), t("Bake to vertices"), t("Smooth (spline)"), t("Snap to ground")];
@@ -2932,7 +3584,7 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
         } else {
             tf("{0} points", &[&edit_count.to_string()])
         };
-        theme::subsection(ui, &list_title, edit_count <= 12, |ui| {
+        theme::subsection(ui, &list_title, false, |ui| {
             egui::Frame::new()
                 .fill(theme::pal().card)
                 .stroke(egui::Stroke::new(1.0_f32, theme::pal().border))
@@ -2982,22 +3634,33 @@ fn shape_details(app: &mut App, ui: &mut egui::Ui) {
         for (k, v) in shape.attributes.iter_mut().filter(|(k, _)| !k.eq_ignore_ascii_case(dz_core::biomes::SHAPE_ATTRIBUTE)) {
             row(ui, k, |ui| { changed |= ui.add(egui::TextEdit::singleline(v).desired_width(f32::INFINITY)).changed(); });
         }
-        if shape.kind != ShapeKind::Point {
-            ui.add_space(4.0);
-            let w = ui.available_width();
-            if details_search::keep(ui, |ui| ui.add(egui::Button::new(icons::with(icons::PATH, &t("Use as a road or object line"))).min_size(vec2(w, 24.0)))).on_hover_text(t("Opens the Roads tool with these points.")).clicked() {
-                to_line = Some(shape.points.clone());
-            }
-        }
     }
     let mut select_inside = None;
-    if app.selected_areas() > 0 {
+    let show_line = count == 1 && shape.kind != ShapeKind::Point;
+    let show_inside = app.selected_areas() > 0;
+    if show_line && show_inside {
+        ui.add_space(4.0);
+        theme::button_columns(ui, 2, |c| {
+            let w0 = c[0].available_width();
+            if details_search::keep(&mut c[0], |ui| ui.add(egui::Button::new(icons::with(icons::PATH, &t("As road line"))).min_size(vec2(w0, 24.0)))).on_hover_text(t("Opens the Roads tool with these points.")).clicked() {
+                to_line = Some(shape.points.clone());
+            }
+            let w1 = c[1].available_width();
+            let r = details_search::keep(&mut c[1], |ui| ui.add(egui::Button::new(icons::with(icons::SELECTION_ALL, &t("Select inside"))).min_size(vec2(w1, 24.0)))).on_hover_text(t("Selects the objects inside the selected areas and opens the Select tool. Hold Shift to add them to what is already selected."));
+            if r.clicked() { select_inside = Some(c[1].input(|i| i.modifiers.shift)); }
+        });
+    } else if show_line {
+        ui.add_space(4.0);
+        let w = ui.available_width();
+        if details_search::keep(ui, |ui| ui.add(egui::Button::new(icons::with(icons::PATH, &t("Use as a road or object line"))).min_size(vec2(w, 24.0)))).on_hover_text(t("Opens the Roads tool with these points.")).clicked() {
+            to_line = Some(shape.points.clone());
+        }
+    } else if show_inside {
+        ui.add_space(4.0);
         let w = ui.available_width();
         let r = details_search::keep(ui, |ui| ui.add(egui::Button::new(icons::with(icons::SELECTION_ALL, &t("Select objects inside"))).min_size(vec2(w, 24.0)))).on_hover_text(t("Selects the objects inside the selected areas and opens the Select tool. Hold Shift to add them to what is already selected."));
         if r.clicked() { select_inside = Some(ui.input(|i| i.modifiers.shift)); }
     }
-    let w = ui.available_width();
-    if details_search::keep(ui, |ui| ui.add(egui::Button::new(RichText::new(icons::with(icons::TRASH, &t("Delete shape"))).color(theme::pal().danger)).min_size(vec2(w, 24.0)))).clicked() { remove = true; }
     if changed {
         layers[first.0].shapes[first.1] = shape;
         let doc = app.doc.as_mut().unwrap();
@@ -3086,9 +3749,9 @@ fn routing_fields(ui: &mut egui::Ui, r: &mut dayz_road_tool::document::RoutingSe
         });
     });
     if r.deck_fixed {
-        row(ui, &t("Deck at m"), |ui| { changed |= ui.add(crate::theme::ValueField::new(&mut r.deck_height, -50.0..=2000.0).suffix(" m")).on_hover_text(t("Height of the driving surface above sea level. The road on both banks rises or falls to it.")).changed(); });
+        changed |= crate::theme::slider_field(ui, &t("Deck at m"), crate::theme::ValueField::new(&mut r.deck_height, -50.0..=2000.0).suffix(" m")).on_hover_text(t("Height of the driving surface above sea level. The road on both banks rises or falls to it.")).changed();
     } else {
-        row(ui, &t("Raise deck m"), |ui| { changed |= ui.add(crate::theme::ValueField::new(&mut r.deck_raise, -5.0..=20.0)).on_hover_text(t("Lifts the deck above the middle of its two banks; the road on both banks rises to it.")).changed(); });
+        changed |= crate::theme::slider_field(ui, &t("Raise deck m"), crate::theme::ValueField::new(&mut r.deck_raise, -5.0..=20.0)).on_hover_text(t("Lifts the deck above the middle of its two banks; the road on both banks rises to it.")).changed();
     }
     changed
 }
@@ -3097,7 +3760,7 @@ fn routing_fields(ui: &mut egui::Ui, r: &mut dayz_road_tool::document::RoutingSe
 pub(crate) fn routing_search_fields(ui: &mut egui::Ui, r: &mut dayz_road_tool::document::RoutingSettings) -> bool {
     let mut changed = false;
     let mut field = |ui: &mut egui::Ui, label: String, v: &mut f64, range: std::ops::RangeInclusive<f64>| {
-        row(ui, &label, |ui| { changed |= ui.add(crate::theme::ValueField::new(v, range)).changed(); });
+        changed |= crate::theme::slider_field(ui, &label, crate::theme::ValueField::new(v, range)).changed();
     };
     field(ui, t("Minimum radius"), &mut r.min_radius, 5.0..=1000.0);
     field(ui, t("Max. grade %"), &mut r.max_grade, 1.0..=30.0);
@@ -3114,11 +3777,11 @@ pub(crate) fn routing_search_fields(ui: &mut egui::Ui, r: &mut dayz_road_tool::d
 pub(crate) fn routing_bridge_fields(ui: &mut egui::Ui, r: &mut dayz_road_tool::document::RoutingSettings) -> bool {
     let mut changed = false;
     let mut field = |ui: &mut egui::Ui, label: String, v: &mut f64, range: std::ops::RangeInclusive<f64>| {
-        row(ui, &label, |ui| { changed |= ui.add(crate::theme::ValueField::new(v, range)).changed(); });
+        changed |= crate::theme::slider_field(ui, &label, crate::theme::ValueField::new(v, range)).changed();
     };
     field(ui, t("Max. bridge height m"), &mut r.bridge_height, 0.0..=60.0);
     field(ui, t("Max. bridge length m"), &mut r.bridge_max, 0.0..=600.0);
-    row(ui, &t("Bridge cost"), |ui| { changed |= ui.add(crate::theme::ValueField::new(&mut r.bridge_weight, 0.5..=10.0)).on_hover_text(t("A metre of bridge counts as this many metres of road. Lower it when cheap earthworks lead the road down into valleys instead of over them.")).changed(); });
+    changed |= crate::theme::slider_field(ui, &t("Bridge cost"), crate::theme::ValueField::new(&mut r.bridge_weight, 0.5..=10.0)).on_hover_text(t("A metre of bridge counts as this many metres of road. Lower it when cheap earthworks lead the road down into valleys instead of over them.")).changed();
     changed |= theme::check_row(ui, &mut r.bridge_over_forbidden, t("Bridges may cross forbidden areas and water")).changed();
     changed
 }
@@ -3523,8 +4186,9 @@ pub(crate) fn motorway_fields(ui: &mut egui::Ui, m: &mut dz_core::road_net::moto
 }
 
 fn lines_tool_panel(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &icons::with(icons::PATH, &t("Draw")), true, |ui| {
-        // Roads are what this tool is for; the two plain line tools wait in a menu.
+    let pal = theme::pal();
+    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 4, bottom: 8 }).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
         ui.horizontal_wrapped(|ui| {
             road_action_tiles(app, ui);
             let other = matches!(app.line.action, LineAction::Fence | LineAction::Plain);
@@ -3533,14 +4197,13 @@ fn lines_tool_panel(app: &mut App, ui: &mut egui::Ui) {
                 LineAction::Plain => t("Line to shapes"),
                 _ => t("More"),
             };
-            let button = egui::Button::new(egui::RichText::new(format!("{label} ⏷")).color(if other { theme::pal().on_accent } else { theme::pal().text })).fill(if other { theme::pal().accent } else { theme::pal().section }).min_size(vec2(56.0, 50.0)).corner_radius(4);
+            let button = egui::Button::new(egui::RichText::new(format!("{label} ⏷")).color(if other { pal.on_accent } else { pal.text })).fill(if other { pal.accent } else { pal.section }).min_size(vec2(56.0, 50.0)).corner_radius(4);
             egui::menu::menu_custom_button(ui, button, |ui| {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 if ui.selectable_label(app.line.action == LineAction::Fence, t("Objects along a line")).on_hover_text(t("Places one model at even spacing along a clicked line, once. The Line generators do the same with more options and can be run again.")).clicked() { app.line.action = LineAction::Fence; ui.close_menu(); }
                 if ui.selectable_label(app.line.action == LineAction::Plain, t("Line to shapes")).on_hover_text(t("A clicked line becomes a polyline on the active shape layer, as the Shapes tool draws it.")).clicked() { app.line.action = LineAction::Plain; ui.close_menu(); }
             });
         });
-        ui.add_space(4.0);
         match app.line.action {
             LineAction::Road => road_draw_fields(app, ui),
             LineAction::Edit => {
@@ -3556,7 +4219,8 @@ fn lines_tool_panel(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     if app.line.action == LineAction::Road && app.line.draw != RoadDraw::Parts && !app.line.motorway {
-        section(ui, &icons::with(icons::CIRCLE_DASHED, &t("Roundabout")), false, |ui| crate::roundabouts::fields(app, ui));
+        let rb_badge = format!("Ø {:.0} m", app.line.roundabout_diameter);
+        theme::section_badge(ui, &icons::with(icons::CIRCLE_DASHED, &t("Roundabout")), false, Some((&rb_badge, pal.text_dim)), |ui| crate::roundabouts::fields(app, ui));
     }
     if app.line.action == LineAction::Road {
         new_road_grading(app, ui);
@@ -3565,11 +4229,15 @@ fn lines_tool_panel(app: &mut App, ui: &mut egui::Ui) {
 
 /// How the terrain under new roads is shaped.
 pub(crate) fn new_road_grading(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &icons::with(icons::MOUNTAINS, &t("Terrain under the road")), false, |ui| {
+    let pal = theme::pal();
+    let badge = if app.line.grade { format!("{} · {:.0} m", t("On"), app.line.grade_width) } else { t("Off") };
+    let badge_col = if app.line.grade { pal.toggle_on_text } else { pal.text_dim };
+    theme::section_badge(ui, &icons::with(icons::MOUNTAINS, &t("Terrain under the road")), false, Some((&badge, badge_col)), |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
         theme::check_row(ui, &mut app.line.grade, t("Grade the terrain under the road"));
-        ui.add_enabled_ui(app.line.grade, |ui| {
+        if app.line.grade {
             grading_ui(ui, &mut app.line.grading, &mut app.line.grade_width, &mut app.line.grade_falloff, false);
-        });
+        }
     });
 }
 
@@ -3642,20 +4310,29 @@ fn road_draw_fields(app: &mut App, ui: &mut egui::Ui) {
         theme::subsection(ui, &name, false, |ui| { routing_fields(ui, &mut app.line.motorway_routing, &thumbs); });
         return;
     }
-    // Wrapped, so a narrow panel is not held wide by the three buttons.
-    ui.horizontal_wrapped(|ui| {
-        for (d, g, n, tip) in draw_methods() {
-            ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
-            if crate::tool_icons::tile(ui, app.line.draw == d, g, &t(n), t(tip)).clicked() { app.line.draw = d; }
-        }
-    });
-    let about_text = match app.line.draw {
-        RoadDraw::Points => "Click the points of the road; Enter fits the models along them.",
-        RoadDraw::Live => "The models follow the mouse: green where they fit, red where they cannot. A click keeps the road up to there.",
-        RoadDraw::Parts => "Lay the road one chosen piece after another, as Terrain Builder's Road Tool does.",
-    };
-    about(ui, &t(about_text));
-    ui.add_space(4.0);
+    // Compact 3-segment plate for drawing method (no truncated tile labels!)
+    let pal = theme::pal();
+    egui::Frame::new()
+        .fill(pal.plate)
+        .stroke(egui::Stroke::new(1.0f32, pal.plate_edge))
+        .corner_radius(theme::round().widget)
+        .inner_margin(egui::Margin::same(2))
+        .show(ui, |ui| {
+            ui.columns(3, |cols| {
+                for (idx, (d, _, n, tip)) in draw_methods().into_iter().enumerate() {
+                    let on = app.line.draw == d;
+                    let w = cols[idx].available_width();
+                    let b = egui::Button::new(RichText::new(t(n)).size(11.0).color(if on { pal.on_accent } else { pal.text }))
+                        .fill(if on { pal.accent } else { Color32::TRANSPARENT })
+                        .stroke(egui::Stroke::NONE)
+                        .corner_radius(theme::round().row)
+                        .min_size(vec2(w, 22.0));
+                    if cols[idx].add(b).on_hover_text(t(tip)).clicked() {
+                        app.line.draw = d;
+                    }
+                }
+            });
+        });
     if app.line.draw == RoadDraw::Parts {
         parts_panel(app, ui);
         return;
@@ -5154,12 +5831,9 @@ fn modifiers_details(app: &mut App, ui: &mut egui::Ui) {
             if slider_changed(ui, "X", &mut rect_x, 0.5..=300.0, true) { set_rect_x = Some(rect_x); }
             if slider_changed(ui, "Z", &mut rect_z, 0.5..=300.0, true) { set_rect_z = Some(rect_z); }
         } else if all_stamp {
-            let mut changed_size = false;
-            let mut changed_h = false;
-            let mut changed_yaw = false;
-            row(ui, &t("Size m"), |ui| { changed_size = ui.add(crate::theme::ValueField::new(&mut stamp_size, 4.0..=4000.0).logarithmic(true)).changed(); });
-            row(ui, &t("Height m"), |ui| { changed_h = ui.add(crate::theme::ValueField::new(&mut stamp_height, -300.0..=300.0)).changed(); });
-            row(ui, &t("Turn"), |ui| { changed_yaw = ui.add(crate::theme::ValueField::new(&mut stamp_yaw, -180.0..=180.0).suffix("°")).changed(); });
+            let changed_size = crate::theme::slider_field(ui, &t("Size m"), crate::theme::ValueField::new(&mut stamp_size, 4.0..=4000.0).logarithmic(true)).changed();
+            let changed_h = crate::theme::slider_field(ui, &t("Height m"), crate::theme::ValueField::new(&mut stamp_height, -300.0..=300.0)).changed();
+            let changed_yaw = crate::theme::slider_field(ui, &t("Turn"), crate::theme::ValueField::new(&mut stamp_yaw, -180.0..=180.0).suffix("°")).changed();
             if changed_size { set_stamp_size = Some(stamp_size); }
             if changed_h { set_stamp_height = Some(stamp_height); }
             if changed_yaw { set_stamp_yaw = Some(stamp_yaw); }
@@ -5736,7 +6410,7 @@ fn import_window(app: &mut App, ui: &mut egui::Ui, d: &mut ImportDialog, close: 
     }
     path_choice(ui, &t("Roads (TV4P)"), &mut plan.tv4p, &scan.tv4p, file("Terrain Builder", &["tv4p"]));
     ui.weak(if plan.asc.is_some() { t("Terrain comes from the heightmap.") } else if plan.wrp.is_some() { t("Terrain comes from the WRP.") } else { t("Choose a heightmap or a WRP.") });
-    row(ui, &t("Surfaces per tile"), |ui| { ui.add(crate::theme::ValueField::new(&mut plan.max_tile_surfaces, 1..=6)); });
+    crate::theme::slider_field(ui, &t("Surfaces per tile"), crate::theme::ValueField::new(&mut plan.max_tile_surfaces, 1..=6));
     ui.separator();
     ui.add_enabled(plan.wrp.is_some(), egui::Checkbox::new(&mut plan.objects_from_wrp, t("Objects from the WRP")));
     ui.horizontal(|ui| {
@@ -6449,7 +7123,7 @@ fn settings_display(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
             if let Some(c) = pick { app.sync_language(&c); }
         });
         let before = (app.settings.ui_scale, app.settings.theme.clone());
-        row(ui, &t("Interface scale"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.settings.ui_scale, 0.75..=2.0)); });
+        crate::theme::slider_field(ui, &t("Interface scale"), crate::theme::ValueField::new(&mut app.settings.ui_scale, 0.75..=2.0));
         theme_rows(&mut app.settings.theme, ui);
         if before != (app.settings.ui_scale, app.settings.theme.clone()) { theme::apply(ctx, app.settings.ui_scale, &app.settings.theme); }
         let hints = format!("{} ({})", t("Show key help"), app.settings.keys.text(crate::keys::Action::ToggleHints));
@@ -6634,7 +7308,7 @@ fn settings_projects(app: &mut App, ui: &mut egui::Ui) {
 fn settings_general(app: &mut App, ui: &mut egui::Ui) {
     settings_projects(app, ui);
     section(ui, &icons::with(icons::FLOPPY_DISK, &t("Saving")), true, |ui| {
-        row(ui, &t("Autosave every"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.settings.autosave_minutes, 0..=60).suffix(" min")); });
+        crate::theme::slider_field(ui, &t("Autosave every"), crate::theme::ValueField::new(&mut app.settings.autosave_minutes, 0..=60).suffix(" min"));
         about(ui, &t("0 turns autosave off."));
     });
     section(ui, &icons::with(icons::GEAR, &t("Application")), true, |ui| {
@@ -6662,8 +7336,8 @@ fn settings_backups(app: &mut App, ui: &mut egui::Ui) {
     section(ui, &icons::with(icons::CLOCK_COUNTER_CLOCKWISE, &t("Automatic backups")), true, |ui| {
         theme::check_row(ui, &mut app.settings.backup_enabled, t("Make backups automatically"));
         ui.add_enabled_ui(app.settings.backup_enabled, |ui| {
-            row(ui, &t("Back up every"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.settings.backup_minutes, 5..=240).suffix(" min")); });
-            row(ui, &t("Backups to keep"), |ui| { ui.add(crate::theme::ValueField::new(&mut app.settings.backup_keep, 1..=100)); });
+            crate::theme::slider_field(ui, &t("Back up every"), crate::theme::ValueField::new(&mut app.settings.backup_minutes, 5..=240).suffix(" min"));
+            crate::theme::slider_field(ui, &t("Backups to keep"), crate::theme::ValueField::new(&mut app.settings.backup_keep, 1..=100));
         });
         about(ui, &t("A backup is only made when the project has changed. Files that did not change are shared between backups, so they take no extra space."));
     });
@@ -6951,9 +7625,9 @@ fn map_config_window(app: &mut App, ctx: &egui::Context, open: &mut bool) {
                                 ui.label(":");
                                 ui.add(egui::DragValue::new(&mut s.date[4]).range(0..=59));
                             });
-                            row(ui, &t("Overcast"), |ui| { ui.add(crate::theme::ValueField::new(&mut s.overcast, 0.0..=1.0)); });
-                            row(ui, &t("Rain"), |ui| { ui.add(crate::theme::ValueField::new(&mut s.rain, 0.0..=1.0)); });
-                            row(ui, &t("Fog"), |ui| { ui.add(crate::theme::ValueField::new(&mut s.fog, 0.0..=1.0)); });
+                            crate::theme::slider_field(ui, &t("Overcast"), crate::theme::ValueField::new(&mut s.overcast, 0.0..=1.0));
+                            crate::theme::slider_field(ui, &t("Rain"), crate::theme::ValueField::new(&mut s.rain, 0.0..=1.0));
+                            crate::theme::slider_field(ui, &t("Fog"), crate::theme::ValueField::new(&mut s.fog, 0.0..=1.0));
                             ui.horizontal(|ui| {
                                 if ui.button(icons::with(icons::CAMERA, &t("From the camera"))).on_hover_text(t("Where the 3D camera stands and what it looks at.")).clicked() { from_camera(s); }
                                 if ui.button(icons::with(icons::EYE, &t("Look from here"))).on_hover_text(t("Takes the 3D camera to this scene and applies its FOV, date/time, overcast and fog.")).clicked() { go_to = Some(s.clone()); }

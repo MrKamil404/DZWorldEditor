@@ -407,41 +407,104 @@ pub fn stamp_ui(ui: &mut egui::Ui, s: &mut StampSettings, salt: &str, geometry: 
     if s.shape == StampShape::Geometry {
         crate::panels::about(ui, &t("The patch then follows the outline of each model seen from above, and its size is the margin round it."));
     }
-    row(ui, &t("Patch size"), |ui| {
-        ui.add(crate::theme::ValueField::new(&mut s.size_m, 0.5..=30.0).logarithmic(true).suffix(" m"));
-    });
-    row(ui, &t("Size variation"), |ui| {
-        ui.add(crate::theme::ValueField::new(&mut s.randomize_size, 0.0..=0.9));
-    });
+    crate::theme::slider_field(ui, &t("Patch size"), crate::theme::ValueField::new(&mut s.size_m, 0.5..=30.0).logarithmic(true).suffix(" m"));
+    crate::theme::slider_field(ui, &t("Size variation"), crate::theme::ValueField::new(&mut s.randomize_size, 0.0..=0.9));
     crate::theme::check_row(ui, &mut s.randomize_rotation, t("Random rotation of patches"));
     crate::theme::check_row(ui, &mut s.follow_scale, t("Patch grows with the object"));
 }
 
 /// The section of the paint panel that stamps a surface under objects.
 pub fn panel(app: &mut App, ui: &mut egui::Ui) {
-    section(ui, &crate::icons::with(crate::icons::STAMP, &t("Surface under objects")), false, |ui| {
-        crate::panels::about(ui, &t("Paints a surface under objects as a mask modifier, which can be hidden or deleted in the outliner."));
-        ui.add_space(2.0);
+    let pal = crate::theme::pal();
+    let cats: Vec<String> = [
+        app.mask_tool.plants.then(|| t("Plants")),
+        app.mask_tool.buildings.then(|| t("Buildings")),
+        app.mask_tool.roads.then(|| t("Roads")),
+    ].into_iter().flatten().collect();
+    let badge = if cats.is_empty() { t("none") } else { cats.join(", ") };
+    crate::theme::section_badge(ui, &crate::icons::with(crate::icons::STAMP, &t("Surface under objects")), false, Some((&badge, pal.text_dim)), |ui| {
+        ui.spacing_mut().item_spacing.y = 5.0;
         let names: Vec<String> = app.doc.as_ref().map(|d| d.world.layers.iter().map(|l| l.name.clone()).collect()).unwrap_or_default();
-        row(ui, &t("Surface"), |ui| {
-            // With none, only the models with a surface of their own are painted under.
+        // Group 1: Surface picker + Auto plant floors button + per-model checkbox
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let auto_w = 60.0;
+            let pick_w = (ui.available_width() - auto_w - 6.0).max(80.0);
             let pics: Vec<_> = app.layer_thumbs.iter().map(|t| t.as_ref().map(|t| t.id())).collect();
-            let w = ui.available_width();
-            crate::theme::surface_pick(ui, "under_surface", &mut app.mask_tool.surface, Some((usize::MAX, t("(none)"))), &names, &pics, |i, _| i, w);
+            crate::theme::surface_pick(ui, "under_surface", &mut app.mask_tool.surface, Some((usize::MAX, t("(none)"))), &names, &pics, |i, _| i, pick_w);
+            if ui.add_enabled(app.doc.is_some(), egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::TREE_EVERGREEN, &t("Auto"))).size(11.5)).min_size(egui::vec2(auto_w, 24.0)))
+                .on_hover_text(t("Every tree, bush, stump and fallen trunk gets a forest floor in the asset browser: one for all conifers and one for all other plants, of those the mask uses most, so a tile holds few of them. A floor the project does not have is offered to add. Grass and small plants are left out."))
+                .clicked()
+            {
+                plant_floors(app, None);
+            }
         });
+        crate::theme::check_row(ui, &mut app.mask_tool.own_surfaces, t("Use the surface assigned to each model"))
+            .on_hover_text(t("Assigned in the asset browser, with the right mouse button on a model or a folder. The surface above is for the other models."));
+
+        // Group 2: Object category toggles on one dark plate (matching Shape / Whole map plates)
+        egui::Frame::new()
+            .fill(pal.plate)
+            .stroke(egui::Stroke::new(1.0_f32, pal.plate_edge))
+            .corner_radius(crate::theme::round().widget)
+            .inner_margin(egui::Margin::same(2))
+            .show(ui, |ui| {
+                ui.columns(3, |cols| {
+                    let cat_btn = |ui: &mut egui::Ui, on: bool, icon: &str, text: &str, tip: &str| -> bool {
+                        let w = ui.available_width();
+                        let b = egui::Button::new(egui::RichText::new(crate::icons::with(icon, text)).size(11.5).color(if on { pal.toggle_on_text } else { pal.text }))
+                            .fill(if on { pal.toggle_on } else { egui::Color32::TRANSPARENT })
+                            .stroke(egui::Stroke::NONE)
+                            .corner_radius(crate::theme::round().row)
+                            .min_size(egui::vec2(w, 22.0));
+                        ui.add(b).on_hover_text(tip).clicked()
+                    };
+                    if cat_btn(&mut cols[0], app.mask_tool.plants, crate::icons::TREE_EVERGREEN, &t("Plants"), &t("Under trees and bushes")) {
+                        app.mask_tool.plants = !app.mask_tool.plants;
+                    }
+                    if cat_btn(&mut cols[1], app.mask_tool.buildings, crate::icons::HOUSE, &t("Buildings"), &t("Under buildings and other objects")) {
+                        app.mask_tool.buildings = !app.mask_tool.buildings;
+                    }
+                    if cat_btn(&mut cols[2], app.mask_tool.roads, crate::icons::ROAD_HORIZON, &t("Roads"), &t("The whole of each road part takes the surface; the patch size is the margin round it.")) {
+                        app.mask_tool.roads = !app.mask_tool.roads;
+                    }
+                });
+            });
         let selected = app.selection.len();
         crate::theme::check_row(ui, &mut app.mask_tool.selection_only, tf("Only the selected objects ({0})", &[&selected.to_string()]));
-        crate::theme::check_row(ui, &mut app.mask_tool.own_surfaces, t("Use the surface assigned to each model")).on_hover_text(t("Assigned in the asset browser, with the right mouse button on a model or a folder. The surface above is for the other models."));
-        if ui.add_enabled(app.doc.is_some(), egui::Button::new(t("Give plants the floor of their kind..."))).on_hover_text(t("Every tree, bush, stump and fallen trunk gets a forest floor in the asset browser: one for all conifers and one for all other plants, of those the mask uses most, so a tile holds few of them. A floor the project does not have is offered to add. Grass and small plants are left out.")).clicked() {
-            plant_floors(app, None);
+        let show_footprint = app.mask_tool.buildings && app.mask_tool.stamp.shape != StampShape::Geometry;
+        if show_footprint {
+            crate::theme::check_row(ui, &mut app.mask_tool.footprint, t("Fill the footprint of buildings"))
+                .on_hover_text(t("The patch size is then the margin round the footprint."));
         }
-        crate::theme::check_row(ui, &mut app.mask_tool.plants, t("Under trees and bushes"));
-        crate::theme::check_row(ui, &mut app.mask_tool.buildings, t("Under buildings and other objects"));
-        crate::theme::check_row(ui, &mut app.mask_tool.roads, t("Under road parts")).on_hover_text(t("The whole of each road part takes the surface; the patch size is the margin round it."));
-        patch_ui(ui, &mut app.mask_tool, "under_shape");
-        ui.add_space(4.0);
+
+        ui.separator();
+
+        // Group 3: Patch shape + 2-col inline sliders + consistent checkboxes
+        let is_geom = app.mask_tool.stamp.shape == StampShape::Geometry;
+        let combo_w = ui.available_width();
+        egui::ComboBox::from_id_salt("under_shape").width(combo_w).selected_text(t(app.mask_tool.stamp.shape.name())).show_ui(ui, |ui| {
+            for k in StampShape::ALL {
+                ui.selectable_value(&mut app.mask_tool.stamp.shape, k, t(k.name()));
+            }
+        });
+        ui.columns(2, |cols| {
+            cols[0].add(crate::theme::ValueField::new(&mut app.mask_tool.stamp.size_m, 0.5..=30.0).logarithmic(true).suffix(" m").inline_label(t("Size")));
+            cols[1].add(crate::theme::ValueField::new(&mut app.mask_tool.stamp.randomize_size, 0.0..=0.9).inline_label(t("Variation")));
+        });
+        if is_geom {
+            crate::theme::check_row(ui, &mut app.mask_tool.above_ground, t("Only what is above the ground"))
+                .on_hover_text(t("With the outline of the model: the parts of an object sunk into the terrain leave no surface, so a rock half in the ground paints only round what shows of it, as baking into the satellite does."));
+        }
+        crate::theme::check_row(ui, &mut app.mask_tool.stamp.randomize_rotation, t("Random rotation of patches"));
+        crate::theme::check_row(ui, &mut app.mask_tool.stamp.follow_scale, t("Patch grows with the object"));
+        ui.add_space(2.0);
         let w = ui.available_width();
-        if ui.add(egui::Button::new(crate::icons::with(crate::icons::STAMP, &t("Paint under objects"))).min_size(egui::vec2(w, 24.0))).clicked() {
+        let cta = egui::Button::new(egui::RichText::new(crate::icons::with(crate::icons::STAMP, &t("Paint under objects"))).size(11.5).color(pal.on_accent))
+            .fill(pal.accent)
+            .stroke(egui::Stroke::NONE)
+            .min_size(egui::vec2(w, 24.0));
+        if ui.add(cta).clicked() {
             stamp_under_objects(app);
         }
     });

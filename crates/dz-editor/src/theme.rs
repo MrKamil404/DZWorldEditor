@@ -160,10 +160,15 @@ pub fn tool_group<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) ->
 
 /// Section header used in the side panels, like the Details panel of the Unreal editor.
 pub fn section(ui: &mut egui::Ui, title: &str, open: bool, add: impl FnOnce(&mut egui::Ui)) {
-    details_search::fold(ui, &[title], 26.0, 8.0, |ui| { section_bar(ui, title, true); }, |ui, found, add| {
+    section_badge(ui, title, open, None, add);
+}
+
+/// Section header with an optional right-aligned status badge on its bar.
+pub fn section_badge(ui: &mut egui::Ui, title: &str, open: bool, badge: Option<(&str, Color32)>, add: impl FnOnce(&mut egui::Ui)) {
+    details_search::fold(ui, &[title], 26.0, 8.0, |ui| { section_bar(ui, title, true, badge); }, |ui, found, add| {
         let id = ui.make_persistent_id(title);
         let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open || found);
-        if section_bar(ui, title, state.is_open()).clicked() {
+        if section_bar(ui, title, state.is_open(), badge).clicked() {
             state.toggle(ui);
         }
         state.show_body_unindented(ui, |ui| {
@@ -173,7 +178,7 @@ pub fn section(ui: &mut egui::Ui, title: &str, open: bool, add: impl FnOnce(&mut
 }
 
 /// The bar of a [`section`].
-fn section_bar(ui: &mut egui::Ui, title: &str, is_open: bool) -> egui::Response {
+fn section_bar(ui: &mut egui::Ui, title: &str, is_open: bool, badge: Option<(&str, Color32)>) -> egui::Response {
     let rect = ui.available_rect_before_wrap();
     let height = 26.0;
     let (bar, resp) = ui.allocate_exact_size(egui::vec2(rect.width(), height), egui::Sense::click());
@@ -188,7 +193,17 @@ fn section_bar(ui: &mut egui::Ui, title: &str, is_open: bool) -> egui::Response 
     let c = egui::pos2(bar.left() + 11.0, bar.center().y);
     let arrow = if is_open { vec![c + egui::vec2(-4.0, -2.0), c + egui::vec2(4.0, -2.0), c + egui::vec2(0.0, 3.0)] } else { vec![c + egui::vec2(-2.0, -4.0), c + egui::vec2(3.0, 0.0), c + egui::vec2(-2.0, 4.0)] };
     p.add(egui::Shape::convex_polygon(arrow, pal().text_dim, Stroke::NONE));
-    p.text(egui::pos2(bar.left() + 21.0, bar.center().y), egui::Align2::LEFT_CENTER, title, crate::icons::strong(13.0), pal().text_bright);
+    let mut right_used = 8.0;
+    if let Some((text, color)) = badge.filter(|(t, _)| !t.is_empty()) {
+        let g = p.layout_no_wrap(text.to_string(), FontId::proportional(11.0), color);
+        right_used = g.size().x + 14.0;
+        p.galley(egui::pos2(bar.right() - g.size().x - 8.0, bar.center().y - g.size().y * 0.5), g, color);
+    }
+    let avail = (bar.width() - 21.0 - right_used).max(20.0);
+    let mut job = egui::text::LayoutJob::simple_singleline(title.to_string(), crate::icons::strong(13.0), pal().text_bright);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(avail);
+    let g = p.layout_job(job);
+    p.galley(egui::pos2(bar.left() + 21.0, bar.center().y - g.size().y * 0.5), g, pal().text_bright);
     resp
 }
 
@@ -536,6 +551,7 @@ pub struct ValueField<'a> {
     log: bool,
     suffix: String,
     text: Option<egui::WidgetText>,
+    inline_label: Option<String>,
     show_value: bool,
     step: Option<f64>,
     integer: bool,
@@ -555,6 +571,7 @@ impl<'a> ValueField<'a> {
             log: false,
             suffix: String::new(),
             text: None,
+            inline_label: None,
             show_value: true,
             step: None,
             integer: N::INTEGRAL,
@@ -566,6 +583,12 @@ impl<'a> ValueField<'a> {
     pub fn suffix(mut self, s: impl ToString) -> Self { self.suffix = s.to_string(); self }
     /// A label after the field, as `egui::Slider::text`.
     pub fn text(mut self, text: impl Into<egui::WidgetText>) -> Self { self.text = Some(text.into()); self }
+    /// A label drawn inside the field on the left, while the value sits on the right.
+    pub fn inline_label(mut self, label: impl Into<String>) -> Self {
+        let s = label.into();
+        self.inline_label = (!s.is_empty()).then_some(s);
+        self
+    }
     pub fn show_value(mut self, show: bool) -> Self { self.show_value = show; self }
     pub fn step_by(mut self, step: f64) -> Self { self.step = (step > 0.0).then_some(step); self }
     pub fn custom_formatter(mut self, f: impl 'a + Fn(f64, std::ops::RangeInclusive<usize>) -> String) -> Self { self.formatter = Some(Box::new(f)); self }
@@ -608,10 +631,14 @@ impl<'a> ValueField<'a> {
 impl egui::Widget for ValueField<'_> {
     fn ui(mut self, ui: &mut egui::Ui) -> egui::Response {
         let label_w = self.text.as_ref().map(|t| t.clone().into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, TextStyle::Body).size().x + ui.spacing().item_spacing.x).unwrap_or(0.0);
-        // In a row of a panel it fills the value column (the row sets the slider width to it);
-        // elsewhere it is as wide as a slider with its number.
-        let wide = ui.spacing().slider_width + if self.show_value { 40.0 } else { 0.0 };
-        let width = (ui.available_width() - label_w).min(wide).clamp(56.0, 260.0);
+        // Inline-label sliders fill the full available width (for 1-col or 2-col layouts);
+        // plain fields keep the standard slider width.
+        let width = if self.inline_label.is_some() && self.text.is_none() {
+            ui.available_width().max(56.0)
+        } else {
+            let wide = ui.spacing().slider_width + if self.show_value { 40.0 } else { 0.0 };
+            (ui.available_width() - label_w).min(wide).clamp(56.0, 260.0)
+        };
         // As high as the other fields of its row.
         let height = ui.spacing().interact_size.y.max(22.0);
         let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click_and_drag());
@@ -662,15 +689,53 @@ impl egui::Widget for ValueField<'_> {
             }
             let border = if active { pal().accent } else if resp.hovered() { pal().outline_hover } else { pal().control };
             p.rect_stroke(rect, wr, Stroke::new(1.0_f32, border), egui::StrokeKind::Inside);
+            let mut val_w = 0.0;
             if self.show_value {
                 let text = format!("{}{}", self.format(v, width), self.suffix);
-                p.text(egui::pos2(rect.right() - 7.0, rect.center().y), egui::Align2::RIGHT_CENTER, text, FontId::proportional(12.5), if ui.is_enabled() { pal().text_bright } else { pal().text_dim });
+                let col = if ui.is_enabled() { pal().text_bright } else { pal().text_dim };
+                let g = p.layout_no_wrap(text, FontId::proportional(12.5), col);
+                val_w = g.size().x + 12.0;
+                p.galley(egui::pos2(rect.right() - 7.0 - g.size().x, rect.center().y - g.size().y * 0.5), g, col);
+            }
+            if let Some(lbl) = &self.inline_label {
+                let avail = (rect.width() - 14.0 - val_w).max(16.0);
+                let col = if ui.is_enabled() { pal().label } else { pal().text_dim };
+                let mut job = egui::text::LayoutJob::simple_singleline(lbl.clone(), FontId::proportional(12.0), col);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(avail);
+                let g = p.layout_job(job);
+                p.galley(egui::pos2(rect.left() + 8.0, rect.center().y - g.size().y * 0.5), g, col);
             }
         }
         if resp.hovered() || resp.dragged() { ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal); }
         if let Some(text) = self.text.take() { ui.label(text); }
         resp
     }
+}
+
+/// Full-width slider with its label drawn inside the bar on the left and value on the right.
+/// Registered with Details search so searching by label still finds it.
+pub fn slider_field(ui: &mut egui::Ui, label: &str, field: ValueField<'_>) -> egui::Response {
+    details_search::widget(ui, label, |ui, _| ui.add(field.inline_label(label)))
+}
+
+/// Compact pill toggle button: calm blue tint (`toggle_on`) matching toolbar toggles when active.
+pub fn pill_toggle(ui: &mut egui::Ui, active: bool, icon: Option<&str>, text: &str, size: egui::Vec2) -> egui::Response {
+    let label = match icon {
+        Some(ic) if !text.is_empty() => format!("{ic}  {text}"),
+        Some(ic) => ic.to_string(),
+        None => text.to_string(),
+    };
+    let (fill, stroke, col) = if active {
+        (pal().toggle_on, Stroke::new(1.0_f32, pal().accent.gamma_multiply(0.55)), pal().toggle_on_text)
+    } else {
+        (pal().section, Stroke::new(1.0_f32, pal().border), pal().text)
+    };
+    let b = egui::Button::new(egui::RichText::new(label).size(11.5).color(col))
+        .fill(fill)
+        .stroke(stroke)
+        .corner_radius(round().widget)
+        .min_size(size);
+    ui.add(b)
 }
 
 /// A switch in the column of values with its name in the column of names, as the Unreal

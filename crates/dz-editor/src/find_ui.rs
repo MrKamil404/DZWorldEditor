@@ -240,10 +240,10 @@ pub fn bulk_section(app: &mut App, ui: &mut egui::Ui) {
     section(ui, &icons::with(icons::STACK_SIMPLE, &t("Change together")), false, |ui| {
         let b = &mut app.bulk;
         subsection(ui, &t("At random"), true, |ui| {
-            row(ui, &t("Turn ±°"), |ui| { ui.add(ValueField::new(&mut b.random.turn, 0.0..=180.0)); });
+            crate::theme::slider_field(ui, &t("Turn ±°"), ValueField::new(&mut b.random.turn, 0.0..=180.0));
             row(ui, &t("Size × from – to"), |ui| brush_ground::range_fields(ui, &mut b.random.size, 0.1..=3.0, false));
-            row(ui, &t("Move ±m"), |ui| { ui.add(ValueField::new(&mut b.random.shift, 0.0..=50.0).logarithmic(true)); });
-            row(ui, &t("Raise or lower ±m"), |ui| { ui.add(ValueField::new(&mut b.random.raise, 0.0..=10.0).logarithmic(true)); });
+            crate::theme::slider_field(ui, &t("Move ±m"), ValueField::new(&mut b.random.shift, 0.0..=50.0).logarithmic(true));
+            crate::theme::slider_field(ui, &t("Raise or lower ±m"), ValueField::new(&mut b.random.raise, 0.0..=10.0).logarithmic(true));
             randomize = wide(ui, icons::SHUFFLE, t("Randomize")).on_hover_text(t("Each object changes by an amount of its own. Click again to change them further; Undo takes it back.")).clicked();
         });
         subsection(ui, &t("The same for all"), true, |ui| {
@@ -268,14 +268,14 @@ pub fn bulk_section(app: &mut App, ui: &mut egui::Ui) {
                 ]);
             });
             if b.every {
-                row(ui, &t("Every"), |ui| { ui.add(ValueField::new(&mut b.every_n, 2..=100).step_by(1.0)); });
+                crate::theme::slider_field(ui, &t("Every"), ValueField::new(&mut b.every_n, 2..=100).step_by(1.0));
                 let last = b.every_n.saturating_sub(1);
                 b.every_start = b.every_start.min(last);
                 row(ui, &t("Start at"), |ui| {
                     ui.add(ValueField::new(&mut b.every_start, 0..=last).step_by(1.0)).on_hover_text(t("Which object of each group is taken: 0 is the first, from the end of the line."));
                 });
             } else {
-                row(ui, &t("How many"), |ui| { ui.add(ValueField::new(&mut b.part, 1.0..=99.0).step_by(1.0).suffix(" %")); });
+                crate::theme::slider_field(ui, &t("How many"), ValueField::new(&mut b.part, 1.0..=99.0).step_by(1.0).suffix(" %"));
             }
             crate::details_search::item(ui, &[&t("Keep selected"), &t("Delete")], |ui| theme::button_columns(ui, 2, |c| {
                 let w = c[0].available_width();

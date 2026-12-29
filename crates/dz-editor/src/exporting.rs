@@ -235,8 +235,8 @@ pub fn window(app: &mut App, ctx: &egui::Context, only: Option<Part>, open: &mut
                         let side = w.height.cols as f32 * w.height.cell;
                         let n = if h.cell > 0.0 { (side / h.cell).round() as usize } else { w.height.cols };
                         ui.weak(tf("{0} × {0} samples", &[&n.to_string()]));
-                        row(ui, &t("Decimals"), |ui| { ui.add(ValueField::new(&mut h.decimals, 0..=6)); });
-                        row(ui, &t("Raise by"), |ui| { ui.add(ValueField::new(&mut h.raise, -1000.0..=1000.0).step_by(0.1).suffix(" m")); });
+                        crate::theme::slider_field(ui, &t("Decimals"), ValueField::new(&mut h.decimals, 0..=6));
+                        crate::theme::slider_field(ui, &t("Raise by"), ValueField::new(&mut h.raise, -1000.0..=1000.0).step_by(0.1).suffix(" m"));
                         check_row(ui, &mut h.offset, t("With easting and northing"))
                             .on_hover_text(t("The corner of the grid in map coordinates, as Terrain Builder expects; off places it at 0, 0."));
                     });

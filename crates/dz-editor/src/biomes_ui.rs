@@ -335,9 +335,7 @@ fn panel_land(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext, p: &PanelCo
 /// A number with a space between the thousands.
 /// A number with a hint; true when it changed.
 fn hinted(ui: &mut egui::Ui, label: String, v: &mut f32, range: std::ops::RangeInclusive<f32>, hint: String) -> bool {
-    let mut changed = false;
-    row(ui, &label, |ui| { changed = ui.add(crate::theme::ValueField::new(v, range)).on_hover_text(hint).changed(); });
-    changed
+    crate::theme::slider_field(ui, &label, crate::theme::ValueField::new(v, range)).on_hover_text(hint).changed()
 }
 
 fn grouped(n: usize) -> String {
@@ -368,7 +366,7 @@ fn list(ui: &mut egui::Ui, g: &mut BiomeGen, cx: &KindContext, p: &PanelContext)
                     });
                 });
                 if several {
-                    row(ui, &t("Share"), |ui| { ui.add(crate::theme::ValueField::new(&mut e.share, 0.0..=100.0)).on_hover_text(t("How much of the land it gets against the other biomes. 0 only inside its shapes.")); });
+                    crate::theme::slider_field(ui, &t("Share"), crate::theme::ValueField::new(&mut e.share, 0.0..=100.0)).on_hover_text(t("How much of the land it gets against the other biomes. 0 only inside its shapes."));
                     row(ui, &t("Shape layer"), |ui| {
                         let now = if e.shape_layer.is_empty() { t("(none)") } else { e.shape_layer.clone() };
                         egui::ComboBox::from_id_salt("biome_layer").selected_text(now).show_ui(ui, |ui| {
@@ -413,13 +411,13 @@ pub fn climate_fields(ui: &mut egui::Ui, c: &mut dz_core::climate::Climate) {
     number(ui, t("Temperature at the sea °C"), &mut c.temperature, -20.0..=35.0);
     number(ui, t("Colder every 100 m up °C"), &mut c.drop_per_100m, 0.0..=5.0);
     number(ui, t("Colder on one side °C"), &mut c.north_south, 0.0..=40.0);
-    row(ui, &t("Cold side °"), |ui| { ui.add(crate::theme::ValueField::new(&mut c.cold_side, 0.0..=360.0)).on_hover_text(t("0 north, 90 east, 180 south, 270 west.")); });
-    row(ui, &t("Moisture"), |ui| { ui.add(crate::theme::ValueField::new(&mut c.moisture, 0.0..=1.0)).on_hover_text(t("0 desert, 1 swamp.")); });
+    crate::theme::slider_field(ui, &t("Cold side °"), crate::theme::ValueField::new(&mut c.cold_side, 0.0..=360.0)).on_hover_text(t("0 north, 90 east, 180 south, 270 west."));
+    crate::theme::slider_field(ui, &t("Moisture"), crate::theme::ValueField::new(&mut c.moisture, 0.0..=1.0)).on_hover_text(t("0 desert, 1 swamp."));
     number(ui, t("Wetter near water"), &mut c.water, 0.0..=1.0);
     number(ui, t("Wetter in valleys"), &mut c.valleys, 0.0..=1.0);
-    row(ui, &t("Rain shadow"), |ui| { ui.add(crate::theme::ValueField::new(&mut c.rain_shadow, 0.0..=1.0)).on_hover_text(t("How much the wind and the hills share out the rain: wet slopes facing the wind, dry land behind the ranges. 0 for even rain.")); });
+    crate::theme::slider_field(ui, &t("Rain shadow"), crate::theme::ValueField::new(&mut c.rain_shadow, 0.0..=1.0)).on_hover_text(t("How much the wind and the hills share out the rain: wet slopes facing the wind, dry land behind the ranges. 0 for even rain."));
     ui.add_enabled_ui(c.rain_shadow > 0.0, |ui| {
-        row(ui, &t("Wind from °"), |ui| { ui.add(crate::theme::ValueField::new(&mut c.wind_from, 0.0..=360.0)).on_hover_text(t("Where the rainy wind comes from: 0 north, 90 east, 180 south, 270 west.")); });
+        crate::theme::slider_field(ui, &t("Wind from °"), crate::theme::ValueField::new(&mut c.wind_from, 0.0..=360.0)).on_hover_text(t("Where the rainy wind comes from: 0 north, 90 east, 180 south, 270 west."));
     });
 }
 
@@ -625,7 +623,7 @@ fn forests(ui: &mut egui::Ui, index: usize, b: &mut Biome, cx: &KindContext, p: 
                     ui.strong(&name);
                     if bin(ui) { remove = Some(i); }
                 });
-                row(ui, &t("Covers"), |ui| { ui.add(crate::theme::ValueField::new(&mut f.cover, 0.0..=1.0)).on_hover_text(t("Part of the land of the biome under this forest, 0 to 1.")); });
+                crate::theme::slider_field(ui, &t("Covers"), crate::theme::ValueField::new(&mut f.cover, 0.0..=1.0)).on_hover_text(t("Part of the land of the biome under this forest, 0 to 1."));
                 number(ui, t("Per hectare"), &mut f.density, 1.0..=2000.0);
                 range_row(ui, t("Height m"), &mut f.min_height, &mut f.max_height, -200.0..=9000.0, 1.0);
                 number(ui, t("Max slope"), &mut f.max_slope, 0.0..=90.0);
