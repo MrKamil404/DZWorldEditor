@@ -113,6 +113,7 @@ fn offered(app: &App, a: Action) -> Option<bool> {
     use crate::app::Mode;
     use Action::*;
     let selection = !app.selection.is_empty();
+    let any_selection = selection || !app.selected_modifiers.is_empty();
     Some(match a {
         Commands | PasteHere | PasteLast | BrushSmaller | BrushBigger | BrushWeaker | BrushStronger | RoadPieceAdd | RoadPiecePrev | RoadPieceNext | RoadPieceSide => return None,
         CameraForward | CameraBack | CameraLeft | CameraRight | CameraUp | CameraDown => return None,
@@ -121,8 +122,8 @@ fn offered(app: &App, a: Action) -> Option<bool> {
         Build | Play => idle(app),
         Undo => crate::drawing::labels(app).0.is_some(),
         Redo => crate::drawing::labels(app).1.is_some(),
-        Deselect => selection && app.mode == Mode::Select,
-        Delete => selection && !matches!(app.mode, Mode::Shapes | Mode::KeyPoints | Mode::Mission),
+        Deselect => any_selection && app.mode == Mode::Select,
+        Delete => any_selection && !matches!(app.mode, Mode::Shapes | Mode::KeyPoints | Mode::Mission),
         CopyAhead | CopyBehind | JoinNeighbour | DropOnSurface => selection && matches!(app.mode, Mode::Select | Mode::Place),
         Duplicate | HideSelected | Underground => selection,
         IsolateSelection => selection || !app.hidden_objects.is_empty(),

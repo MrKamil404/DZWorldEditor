@@ -1510,6 +1510,14 @@ fn slider(ui: &mut egui::Ui, label: &str, v: &mut f32, r: std::ops::RangeInclusi
     row(ui, label, |ui| { ui.add(crate::theme::ValueField::new(v, r).logarithmic(log)); });
 }
 
+fn slider_changed(ui: &mut egui::Ui, label: &str, v: &mut f32, r: std::ops::RangeInclusive<f32>, log: bool) -> bool {
+    let mut changed = false;
+    row(ui, label, |ui| {
+        changed = ui.add(crate::theme::ValueField::new(v, r).logarithmic(log)).changed();
+    });
+    changed
+}
+
 pub(crate) fn modes_panel(app: &mut App, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match app.mode {
         Mode::Select => select_mode(app, ui),
@@ -1547,44 +1555,30 @@ pub(crate) fn shortcuts(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 fn select_mode(app: &mut App, ui: &mut egui::Ui) {
     section(ui, &icons::with(icons::CURSOR_CLICK, &t("Selection")), true, |ui| {
         let n = app.selection.len();
-        let (badge_icon, badge_col, badge_stroke) = if n > 0 {
+        let mods_n = app.selected_modifiers.len();
+        let has_any = n > 0 || mods_n > 0;
+        let (badge_icon, badge_col, badge_stroke) = if has_any {
             (icons::CHECK_CIRCLE, theme::pal().text_bright, theme::pal().accent.gamma_multiply(0.75))
         } else {
             (icons::CURSOR_CLICK, theme::pal().text_dim, theme::pal().border)
         };
         theme::card(ui, badge_stroke, |ui| {
             let mut job = egui::text::LayoutJob::default();
-            job.append(badge_icon, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.5), color: if n > 0 { theme::pal().accent } else { theme::pal().text_dim }, ..Default::default() });
-            let text = if n == 0 { t("Nothing selected") } else { selected_text(n) };
+            job.append(badge_icon, 0.0, egui::TextFormat { font_id: egui::FontId::proportional(13.5), color: if has_any { theme::pal().accent } else { theme::pal().text_dim }, ..Default::default() });
+            let text = if n > 0 {
+                selected_text(n)
+            } else if mods_n == 1 {
+                t("1 terrain modifier selected")
+            } else if mods_n > 1 {
+                tf("{0} terrain modifiers selected", &[&mods_n.to_string()])
+            } else {
+                t("Nothing selected")
+            };
             job.append(&text, 6.0, egui::TextFormat { font_id: icons::strong(13.0), color: badge_col, ..Default::default() });
             ui.add(egui::Label::new(job).truncate());
         });
         ui.add_space(2.0);
         about(ui, &t("Click selects, a drag selects all inside. Shift+click adds, Shift+Alt+drag adds all inside, Ctrl+drag takes it out."));
-        ui.add_space(2.0);
-        theme::button_columns(ui, 3, |c| {
-            let w = c[0].available_width();
-            let wide = |b: egui::Button<'static>| b.min_size(vec2(w, 24.0));
-            if c[0].add_enabled(n > 0, wide(egui::Button::new(icons::with(icons::COPY, &t("Duplicate"))))).on_hover_text(t("Duplicate")).clicked() { app.duplicate_selection(); }
-            if c[1].add_enabled(n > 0, wide(egui::Button::new(icons::with(icons::TRASH, &t("Delete"))))).on_hover_text(t("Delete")).clicked() { app.delete_selection(); }
-            if c[2].add_enabled(n > 0, wide(egui::Button::new(icons::with(icons::PACKAGE, &t("Create prefab"))))).on_hover_text(t("Saves the selected objects as a prefab of the library, to be placed again anywhere as one.")).clicked() { app.create_prefab(); }
-        });
-        let objects = n > 0 && app.whole.is_none();
-        theme::button_columns(ui, 2, |c| {
-            let w = c[0].available_width();
-            if c[0].add_enabled(objects, egui::Button::new(icons::with(icons::SQUARES_FOUR, &t("Create preset"))).min_size(vec2(w, 24.0))).on_hover_text(t("Saves the models of the selected objects as an object preset of the library: each as often as it comes, with their sizes and how they are turned.")).clicked() { app.create_preset(); }
-            if c[1].add_enabled(objects, egui::Button::new(icons::with(icons::TREE_EVERGREEN, &t("Create forest preset"))).min_size(vec2(w, 24.0))).on_hover_text(t("Saves the trees and bushes of the selection as a forest preset: each kind as often as it comes, as densely as they stand. Paint it with the Forest tool.")).clicked() { app.create_forest_preset(); }
-        });
-        theme::button_columns(ui, 2, |c| {
-            let picking = app.pick_direction;
-            let w = c[0].available_width();
-            if c[0].add_enabled(objects, egui::Button::new(icons::with(icons::EYEDROPPER, &t("Copy direction"))).selected(picking).min_size(vec2(w, 24.0))).on_hover_text(t("Click another object afterwards: the selection turns the way it faces.")).clicked() {
-                app.pick_direction = !picking;
-                app.status = if app.pick_direction { t("Click an object to take its direction, Esc cancels") } else { String::new() };
-            }
-            let w = c[1].available_width();
-            if c[1].add_enabled(objects, egui::Button::new(icons::with(icons::ARROWS_IN, &t("Reset scale"))).min_size(vec2(w, 24.0))).on_hover_text(t("Sets the selected objects back to their own size.")).clicked() { app.reset_selection_scale(); }
-        });
         ui.add_space(2.0);
         row(ui, &t("Drag selects"), |ui| {
             // 0 box, 1 lasso, 2 brush; the brush is kept apart so older versions read the lasso.
@@ -3838,7 +3832,7 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
     let mut start_shape_rename = None;
     let mut select_model = None;
     let mut start_rename = None;
-    let mut select_modifier = None;
+    let mut select_modifier: Option<(u64, bool)> = None;
     let mut toggle_modifier: Option<(u64, bool)> = None;
     let mut move_modifier: Option<(u64, usize)> = None;
     let mut delete_modifier: Option<u64> = None;
@@ -3884,8 +3878,8 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
                         return;
                     }
                     let label = if *enabled { RichText::new(name.as_str()) } else { RichText::new(name.as_str()).weak() };
-                    let row = theme::list_row(ui, app.selected_modifier == Some(*id), icons::MOUNTAINS, if *enabled { theme::pal().kind_terrain } else { theme::pal().text_dim }, label, "");
-                    if row.clicked() { select_modifier = Some(*id); }
+                    let row = theme::list_row(ui, app.selected_modifiers.contains(id), icons::MOUNTAINS, if *enabled { theme::pal().kind_terrain } else { theme::pal().text_dim }, label, "");
+                    if row.clicked() { select_modifier = Some((*id, ui.input(|i| i.modifiers.shift || i.modifiers.command))); }
                     row.context_menu(|ui| {
                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                         let spot = app.doc.as_ref().and_then(|d| d.world.modifiers.iter().find(|m| m.id == *id)).map(dz_core::goto::modifier_spot);
@@ -4338,18 +4332,31 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
     }
     if start_shape_item_rename.is_some() { app.shape_item_rename = start_shape_item_rename; }
     if let Some(id) = select_linked_gen {
-        app.selected_modifier = None;
+        app.selected_modifiers.clear();
         app.selected_generator = Some(id);
     }
     if let Some(kind) = select_linked_mod {
         app.selected_generator = None;
         match kind {
-            LinkedModKind::Terrain(id) | LinkedModKind::StreamBed(id) => app.selected_modifier = Some(id),
-            LinkedModKind::Mask(_) => { app.selected_modifier = None; app.mode = Mode::Paint; }
-            LinkedModKind::Satellite(_) => { app.selected_modifier = None; app.mode = Mode::Satellite; }
+            LinkedModKind::Terrain(id) | LinkedModKind::StreamBed(id) => {
+                app.selection.clear();
+                app.whole = None;
+                app.select_one_modifier(id);
+            }
+            LinkedModKind::Mask(_) => { app.selected_modifiers.clear(); app.mode = Mode::Paint; }
+            LinkedModKind::Satellite(_) => { app.selected_modifiers.clear(); app.mode = Mode::Satellite; }
         }
     }
-    if select_modifier.is_some() { app.selected_modifier = select_modifier; }
+    if let Some((id, add)) = select_modifier {
+        app.selection.clear();
+        app.whole = None;
+        app.selected_generator = None;
+        if add {
+            if !app.selected_modifiers.remove(&id) { app.selected_modifiers.insert(id); }
+        } else {
+            app.select_one_modifier(id);
+        }
+    }
     if let Some((id, on)) = toggle_modifier {
         if let Some(d) = &mut app.doc {
             let before = d.world.modifiers.clone();
@@ -4379,7 +4386,12 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     if let Some(id) = delete_modifier {
-        crate::deleting::request(app, crate::deleting::Target::Modifier(id));
+        let targets = if app.selected_modifiers.contains(&id) && app.selected_modifiers.len() > 1 {
+            app.selected_modifiers.iter().copied().collect()
+        } else {
+            vec![id]
+        };
+        crate::deleting::request(app, crate::deleting::Target::Modifiers(targets));
     }
     if let Some((from, to)) = move_shape_layer {
         if let Some(d) = &mut app.doc {
@@ -4431,7 +4443,7 @@ fn outliner(app: &mut App, ui: &mut egui::Ui) {
 
 /// Whether the Details show something with settings, not just the summary of the map.
 fn has_details(app: &App) -> bool {
-    app.selected_modifier.is_some() || crate::library_ui::searchable(app).unwrap_or(!app.selection.is_empty() || (app.mode != Mode::Shapes && !app.shape.selection.is_empty()))
+    !app.selected_modifiers.is_empty() || crate::library_ui::searchable(app).unwrap_or(!app.selection.is_empty() || (app.mode != Mode::Shapes && !app.shape.selection.is_empty()))
 }
 
 fn details(app: &mut App, ui: &mut egui::Ui) {
@@ -4442,7 +4454,7 @@ fn details(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(2.0);
         wanted.clone_from(&app.details_filter);
     }
-    if app.selected_modifier.is_none() {
+    if !(app.selection.is_empty() && !app.selected_modifiers.is_empty()) {
         if let Some(id) = app.selected_generator {
             crate::library_ui::instance_pinned_bar(app, ui, id);
         }
@@ -4456,7 +4468,14 @@ fn details(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn details_body(app: &mut App, ui: &mut egui::Ui) {
-    if let Some(id) = app.selected_modifier { modifier_details(app, ui, id); return; }
+    if app.selection.is_empty() && !app.selected_modifiers.is_empty() {
+        if let Some(id) = app.selected_modifier() {
+            modifier_details(app, ui, id);
+        } else {
+            modifiers_details(app, ui);
+        }
+        return;
+    }
     if crate::library_ui::details(app, ui) { return; }
     if app.mode != Mode::Shapes && app.selection.is_empty() && !app.shape.selection.is_empty() { shape_details(app, ui); return; }
     if app.selection.len() == 1 {
@@ -4469,6 +4488,7 @@ fn details_body(app: &mut App, ui: &mut egui::Ui) {
         linked_section(app, ui, &links);
     } else if app.selection.len() > 1 {
         details_search::keep(ui, |ui| theme::details_head(ui, icons::SELECTION, theme::pal().kind_model, &selected_text(app.selection.len()), ""));
+        if app.whole.is_none() { multi_transform_section(app, ui); }
         placement_section(app, ui, true);
         ground_sections(app, ui);
         crate::find_ui::bulk_section(app, ui);
@@ -4709,7 +4729,7 @@ fn toggle_linked_mod(app: &mut App, kind: &LinkedModKind, on: bool) {
 fn delete_linked_mod(app: &mut App, kind: &LinkedModKind) {
     match *kind {
         LinkedModKind::Terrain(id) | LinkedModKind::StreamBed(id) => {
-            crate::deleting::request(app, crate::deleting::Target::Modifier(id));
+            crate::deleting::request(app, crate::deleting::Target::Modifiers(vec![id]));
         }
         LinkedModKind::Mask(id) => {
             crate::deleting::request(app, crate::deleting::Target::MaskModifier(id));
@@ -4831,6 +4851,61 @@ fn linked_section(app: &mut App, ui: &mut egui::Ui, links: &[LinkedGen]) {
     });
 }
 
+fn multi_transform_section(app: &mut App, ui: &mut egui::Ui) {
+    let Some(doc) = &app.doc else { return };
+    let Some(first) = app.selection.iter().find_map(|id| doc.world.objects.get(*id)).copied() else { return };
+    let (mut yaw, mut pitch, mut roll, mut scale) = (first.yaw, first.pitch, first.roll, first.scale);
+    let (y0, p0, r0, s0) = (yaw, pitch, roll, scale);
+    let (mut done, mut scale_changed, mut reset_scale) = (false, false, false);
+    let has_scale = (scale - 1.0).abs() > 1e-4;
+    section(ui, &icons::with(icons::ARROWS_OUT_CARDINAL, &t("Transform")), true, |ui| {
+        let [x, y, z] = theme::AXIS;
+        done |= theme::vector_row(ui, &t("Rotation"), &mut [(&mut yaw, 0.5, y, t("Yaw")), (&mut pitch, 0.25, x, t("Pitch")), (&mut roll, 0.25, z, t("Roll"))]);
+        let scale_tip = format!("{}\n{}", t("Reset scale"), t("Sets the selected objects back to their own size."));
+        let (sc, sd, sr) = theme::scalar_row_with_action(ui, &t("Scale"), &mut scale, 0.01, theme::pal().text_dim, icons::ARROW_COUNTER_CLOCKWISE, &scale_tip, has_scale);
+        scale_changed = sc;
+        done |= sd;
+        reset_scale = sr;
+    });
+    if reset_scale { app.reset_selection_scale(); return; }
+
+    let (dy, dp, dr, ds) = ((yaw - y0).abs() > 1e-5, (pitch - p0).abs() > 1e-5, (roll - r0).abs() > 1e-5, scale_changed || (scale - s0).abs() > 1e-5);
+    let drag_id = ui.id().with("multi_xform_before");
+    if dy || dp || dr || ds {
+        let Some(doc) = &mut app.doc else { return };
+        if ui.data(|d| d.get_temp::<Vec<(u32, dz_core::objects::Obj)>>(drag_id)).is_none() {
+            let before: Vec<_> = app.selection.iter().filter_map(|id| doc.world.objects.get(*id).map(|o| (*id, *o))).collect();
+            ui.data_mut(|d| d.insert_temp(drag_id, before));
+        }
+        let mut area: Option<dz_core::terrain::Rect> = None;
+        for id in app.selection.iter().copied() {
+            let Some(mut o) = doc.world.objects.get(id).copied() else { continue };
+            if dy { o.yaw = yaw; }
+            if dp { o.pitch = pitch; }
+            if dr { o.roll = roll; }
+            if ds { o.scale = scale; }
+            doc.world.objects.update(id, o);
+            if let Some(r) = doc.world.sync_attached(id) {
+                area = Some(area.map_or(r, |a| a.union(r)));
+            }
+        }
+        doc.dirty.objects = true;
+        if let Some(r) = area { app.height_changed(r); }
+        app.selection_rev += 1;
+    }
+    if done {
+        if let (Some(before), Some(doc)) = (ui.data_mut(|d| d.remove_temp::<Vec<(u32, dz_core::objects::Obj)>>(drag_id)), &mut app.doc) {
+            let change: Vec<_> = before.into_iter().filter_map(|(id, b)| {
+                let n = doc.world.objects.get(id).copied()?;
+                (n != b).then_some((id, Some(b), Some(n)))
+            }).collect();
+            if !change.is_empty() {
+                doc.history.push(t("Transform objects"), dz_core::edit::Change::Objects(change));
+            }
+        }
+    }
+}
+
 fn object_details(app: &mut App, ui: &mut egui::Ui) {
     let id = *app.selection.iter().next().unwrap();
     let Some(doc) = &mut app.doc else { return };
@@ -4846,7 +4921,14 @@ fn object_details(app: &mut App, ui: &mut egui::Ui) {
         let [x, y, z] = theme::AXIS;
         done |= theme::vector_row(ui, &t("Location"), &mut [(&mut o.x, 0.1, x, "X".into()), (&mut o.elevation, 0.02, y, t("Elevation")), (&mut o.z, 0.1, z, "Z".into())]);
         done |= theme::vector_row(ui, &t("Rotation"), &mut [(&mut o.yaw, 0.5, y, t("Yaw")), (&mut o.pitch, 0.25, x, t("Pitch")), (&mut o.roll, 0.25, z, t("Roll"))]);
-        done |= theme::vector_row(ui, &t("Scale"), &mut [(&mut o.scale, 0.01, theme::pal().text_dim, String::new())]);
+        let has_scale = (o.scale - 1.0).abs() > 1e-4;
+        let scale_tip = format!("{}\n{}", t("Reset scale"), t("Sets the selected objects back to their own size."));
+        let (_, scale_done, reset_scale) = theme::scalar_row_with_action(ui, &t("Scale"), &mut o.scale, 0.01, theme::pal().text_dim, icons::ARROW_COUNTER_CLOCKWISE, &scale_tip, has_scale);
+        done |= scale_done;
+        if reset_scale {
+            o.scale = 1.0;
+            done = true;
+        }
         ui.add_space(2.0);
         let mut under = o.flags & FLAG_UNDERGROUND != 0;
         if theme::check(ui, &mut under, t("Underground")).changed() { o.flags ^= FLAG_UNDERGROUND; done = true; }
@@ -4884,14 +4966,16 @@ fn object_details(app: &mut App, ui: &mut egui::Ui) {
     if done {
         let d = app.doc.as_mut().unwrap();
         if let Some(now) = d.world.objects.get(id).copied() {
-            d.history.push(t("Transform objects"), dz_core::edit::Change::Objects(vec![(id, Some(before), Some(now))]));
+            if now != before {
+                d.history.push(t("Transform objects"), dz_core::edit::Change::Objects(vec![(id, Some(before), Some(now))]));
+            }
         }
     }
 }
 
 fn modifier_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     let Some(doc) = &mut app.doc else { return };
-    let Some(index) = doc.world.modifiers.iter().position(|m| m.id == id) else { app.selected_modifier = None; return };
+    let Some(index) = doc.world.modifiers.iter().position(|m| m.id == id) else { app.selected_modifiers.remove(&id); return };
     let mut m = doc.world.modifiers[index].clone();
     let mut remove = false;
     let mut follow: Option<(u32, bool)> = None;
@@ -4944,7 +5028,7 @@ fn modifier_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
         remove = details_search::keep(ui, |ui| ui.button(t("Remove modifier"))).clicked();
     });
     if remove {
-        crate::deleting::request(app, crate::deleting::Target::Modifier(id));
+        crate::deleting::request(app, crate::deleting::Target::Modifiers(vec![id]));
         return;
     }
     if let Some((object, on)) = follow {
@@ -4966,6 +5050,223 @@ fn modifier_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
             let square = |m: &dz_core::world::TerrainModifier| { let r = m.reach(); [m.x - r, m.z - r, m.x + r, m.z + r] };
             let (a, b) = (square(&old), square(&new));
             app.regrade_routes_in([a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+        }
+    }
+}
+
+fn modifiers_details(app: &mut App, ui: &mut egui::Ui) {
+    let Some(doc) = &app.doc else { return };
+    let selected: Vec<dz_core::world::TerrainModifier> = doc.world.modifiers.iter().filter(|m| app.selected_modifiers.contains(&m.id)).cloned().collect();
+    if selected.is_empty() {
+        app.selected_modifiers.clear();
+        return;
+    }
+    let ids: Vec<u64> = selected.iter().map(|m| m.id).collect();
+    let mode_name = |m: ModMode| match m {
+        ModMode::Flatten => t("Flatten"),
+        ModMode::Offset => t("Offset"),
+        ModMode::Fill => t("Fill"),
+        ModMode::Cut => t("Cut"),
+    };
+    let first_f32 = |iter: &mut dyn Iterator<Item = f32>| -> f32 { iter.next().unwrap_or(0.0) };
+    let on = selected.iter().filter(|m| m.enabled).count();
+    let (all_enabled, mixed_enabled) = (on == selected.len(), on > 0 && on < selected.len());
+    let first_mode = selected[0].mode;
+    let same_mode = selected.iter().all(|m| m.mode == first_mode);
+
+    let all_circle = selected.iter().all(|m| matches!(m.shape, ModShape::Circle { .. }));
+    let all_pond = selected.iter().all(|m| matches!(m.shape, ModShape::Pond { .. }));
+    let all_line = selected.iter().all(|m| matches!(m.shape, ModShape::Line { .. }));
+    let all_rect = selected.iter().all(|m| matches!(m.shape, ModShape::Rect { .. }));
+    let all_stamp = selected.iter().all(|m| matches!(m.shape, ModShape::Stamp { .. }));
+
+    let mut circle_r = first_f32(&mut selected.iter().filter_map(|m| match m.shape { ModShape::Circle { radius } => Some(radius), _ => None }));
+    let mut pond_d = first_f32(&mut selected.iter().filter_map(|m| match m.shape { ModShape::Pond { depth, .. } => Some(depth), _ => None }));
+    let mut pond_b = first_f32(&mut selected.iter().filter_map(|m| match m.shape { ModShape::Pond { blend, .. } => Some(blend), _ => None }));
+    let mut pond_bank = first_f32(&mut selected.iter().filter_map(|m| match m.shape { ModShape::Pond { bank, .. } => Some(bank), _ => None }));
+    let mut line_w = first_f32(&mut selected.iter().filter_map(|m| match m.shape { ModShape::Line { half_width, .. } => Some(half_width * 2.0), _ => None }));
+    let mut rect_x = first_f32(&mut selected.iter().filter_map(|m| match m.shape { ModShape::Rect { half_x, .. } => Some(half_x), _ => None }));
+    let mut rect_z = first_f32(&mut selected.iter().filter_map(|m| match m.shape { ModShape::Rect { half_z, .. } => Some(half_z), _ => None }));
+    let mut stamp_size = first_f32(&mut selected.iter().filter_map(|m| match m.shape { ModShape::Stamp { size, .. } => Some(size), _ => None }));
+    let mut stamp_height = first_f32(&mut selected.iter().filter_map(|m| match m.shape { ModShape::Stamp { height, .. } => Some(height), _ => None }));
+    let mut stamp_yaw = selected[0].yaw;
+
+    let mut falloff = selected[0].falloff;
+    let mut amount = selected[0].amount;
+    let attached_objs: Vec<u32> = selected.iter().filter_map(|m| m.attached).collect();
+    let follow_on = selected.iter().filter(|m| m.attached.is_some() && m.follow).count();
+    let (all_follow, mixed_follow) = (!attached_objs.is_empty() && follow_on == attached_objs.len(), follow_on > 0 && follow_on < attached_objs.len());
+    let non_follow: Vec<&dz_core::world::TerrainModifier> = selected.iter().filter(|m| !m.follow).collect();
+    let fixed_on = non_follow.iter().filter(|m| m.target.is_some()).count();
+    let (all_fixed, mixed_fixed) = (!non_follow.is_empty() && fixed_on == non_follow.len(), fixed_on > 0 && fixed_on < non_follow.len());
+    let mut target_h = non_follow.iter().find_map(|m| m.target).unwrap_or(0.0);
+
+    details_search::keep(ui, |ui| theme::details_head(ui, icons::MOUNTAINS, theme::pal().kind_terrain, &tf("{0} terrain modifiers selected", &[&selected.len().to_string()]), ""));
+
+    let mut toggle: Option<bool> = None;
+    let mut set_mode: Option<ModMode> = None;
+    let mut set_circle_r = None;
+    let mut set_pond_d = None;
+    let mut set_pond_b = None;
+    let mut set_pond_bank = None;
+    let mut set_line_w = None;
+    let mut set_rect_x = None;
+    let mut set_rect_z = None;
+    let mut set_stamp_size = None;
+    let mut set_stamp_height = None;
+    let mut set_stamp_yaw = None;
+    let mut set_falloff = None;
+    let mut set_amount = None;
+    let mut set_follow: Option<bool> = None;
+    let mut set_fixed: Option<bool> = None;
+    let mut set_target_h: Option<f32> = None;
+    let mut remove = false;
+
+    section(ui, &icons::with(icons::MOUNTAINS, &t("Terrain modifiers")), true, |ui| {
+        let mut shown = all_enabled;
+        let label = t("Enabled");
+        if details_search::widget(ui, &label, |ui, label| ui.add(egui::Checkbox::new(&mut shown, label).indeterminate(mixed_enabled))).clicked() {
+            toggle = Some(!all_enabled);
+        }
+        let mode_label = if same_mode { mode_name(first_mode) } else { t("Mixed") };
+        row(ui, &t("Effect"), |ui| {
+            let mut chosen = if same_mode { Some(first_mode) } else { None };
+            egui::ComboBox::from_id_salt("mm_multi").selected_text(mode_label).show_ui(ui, |ui| {
+                for m in [ModMode::Flatten, ModMode::Offset, ModMode::Fill, ModMode::Cut] {
+                    if ui.selectable_value(&mut chosen, Some(m), mode_name(m)).clicked() {
+                        set_mode = Some(m);
+                    }
+                }
+            });
+        });
+        if all_circle {
+            if slider_changed(ui, &t("Radius"), &mut circle_r, 1.0..=500.0, true) { set_circle_r = Some(circle_r); }
+        } else if all_pond {
+            if slider_changed(ui, &t("Depth"), &mut pond_d, 0.3..=30.0, false) { set_pond_d = Some(pond_d); }
+            if slider_changed(ui, &t("Blend"), &mut pond_b, 0.0..=80.0, false) { set_pond_b = Some(pond_b); }
+            if slider_changed(ui, &t("Bank width m"), &mut pond_bank, 0.0..=100.0, false) { set_pond_bank = Some(pond_bank); }
+        } else if all_line {
+            if slider_changed(ui, &t("Width"), &mut line_w, 1.0..=80.0, false) { set_line_w = Some(line_w * 0.5); }
+        } else if all_rect {
+            if slider_changed(ui, "X", &mut rect_x, 0.5..=300.0, true) { set_rect_x = Some(rect_x); }
+            if slider_changed(ui, "Z", &mut rect_z, 0.5..=300.0, true) { set_rect_z = Some(rect_z); }
+        } else if all_stamp {
+            let mut changed_size = false;
+            let mut changed_h = false;
+            let mut changed_yaw = false;
+            row(ui, &t("Size m"), |ui| { changed_size = ui.add(crate::theme::ValueField::new(&mut stamp_size, 4.0..=4000.0).logarithmic(true)).changed(); });
+            row(ui, &t("Height m"), |ui| { changed_h = ui.add(crate::theme::ValueField::new(&mut stamp_height, -300.0..=300.0)).changed(); });
+            row(ui, &t("Turn"), |ui| { changed_yaw = ui.add(crate::theme::ValueField::new(&mut stamp_yaw, -180.0..=180.0).suffix("°")).changed(); });
+            if changed_size { set_stamp_size = Some(stamp_size); }
+            if changed_h { set_stamp_height = Some(stamp_height); }
+            if changed_yaw { set_stamp_yaw = Some(stamp_yaw); }
+        } else {
+            ui.weak(t("Mixed shapes; shared settings below apply to all."));
+        }
+        if slider_changed(ui, &t("Blend"), &mut falloff, 0.0..=120.0, false) { set_falloff = Some(falloff); }
+        if slider_changed(ui, &t("Height offset"), &mut amount, -50.0..=50.0, false) { set_amount = Some(amount); }
+        if !attached_objs.is_empty() {
+            let mut on = all_follow;
+            let flabel = t("The ground follows the height of the object");
+            if details_search::widget(ui, &flabel, |ui, label| ui.add(egui::Checkbox::new(&mut on, label).indeterminate(mixed_follow))).clicked() {
+                set_follow = Some(!all_follow);
+            }
+        }
+        if !non_follow.is_empty() {
+            let mut fixed = all_fixed;
+            let hlabel = t("Fixed target height");
+            if details_search::widget(ui, &hlabel, |ui, label| ui.add(egui::Checkbox::new(&mut fixed, label).indeterminate(mixed_fixed))).clicked() {
+                set_fixed = Some(!all_fixed);
+            }
+            if fixed_on > 0 {
+                row(ui, &t("Height"), |ui| {
+                    if ui.add(egui::DragValue::new(&mut target_h).speed(0.1)).changed() {
+                        set_target_h = Some(target_h);
+                    }
+                });
+            }
+        }
+        remove = details_search::keep(ui, |ui| ui.button(t("Remove modifiers"))).clicked();
+    });
+    if remove {
+        crate::deleting::request(app, crate::deleting::Target::Modifiers(ids));
+        return;
+    }
+    if let Some(on) = set_follow {
+        app.set_pad_follow(&attached_objs, on);
+        return;
+    }
+    let any_discrete = toggle.is_some() || set_mode.is_some() || set_fixed.is_some();
+    let any_change = any_discrete
+        || set_circle_r.is_some() || set_pond_d.is_some() || set_pond_b.is_some() || set_pond_bank.is_some()
+        || set_line_w.is_some() || set_rect_x.is_some() || set_rect_z.is_some()
+        || set_stamp_size.is_some() || set_stamp_height.is_some() || set_stamp_yaw.is_some()
+        || set_falloff.is_some() || set_amount.is_some() || set_target_h.is_some();
+    if !any_change { return; }
+
+    if let Some(doc) = &mut app.doc {
+        let before = doc.world.modifiers.clone();
+        let mut area: Option<dz_core::terrain::Rect> = None;
+        let mut form_bounds: Option<[f32; 4]> = None;
+        let mut grow_bounds = |m: &dz_core::world::TerrainModifier| {
+            if m.is_form() {
+                let reach = m.reach();
+                let b = [m.x - reach, m.z - reach, m.x + reach, m.z + reach];
+                form_bounds = Some(match form_bounds {
+                    Some(a) => [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])],
+                    None => b,
+                });
+            }
+        };
+        for i in 0..doc.world.modifiers.len() {
+            if !app.selected_modifiers.contains(&doc.world.modifiers[i].id) { continue; }
+            let old = doc.world.modifiers[i].clone();
+            let m = &mut doc.world.modifiers[i];
+            if let Some(v) = toggle { m.enabled = v; }
+            if let Some(v) = set_mode { m.mode = v; }
+            if let (Some(v), ModShape::Circle { radius }) = (set_circle_r, &mut m.shape) { *radius = v; }
+            if let (Some(v), ModShape::Pond { depth, .. }) = (set_pond_d, &mut m.shape) { *depth = v; }
+            if let (Some(v), ModShape::Pond { blend, .. }) = (set_pond_b, &mut m.shape) { *blend = v; }
+            if let (Some(v), ModShape::Pond { bank, .. }) = (set_pond_bank, &mut m.shape) { *bank = v; }
+            if let (Some(v), ModShape::Line { half_width, .. }) = (set_line_w, &mut m.shape) { *half_width = v; }
+            if let (Some(v), ModShape::Rect { half_x, .. }) = (set_rect_x, &mut m.shape) { *half_x = v; }
+            if let (Some(v), ModShape::Rect { half_z, .. }) = (set_rect_z, &mut m.shape) { *half_z = v; }
+            if let (Some(v), ModShape::Stamp { size, .. }) = (set_stamp_size, &mut m.shape) { *size = v; }
+            if let (Some(v), ModShape::Stamp { height, .. }) = (set_stamp_height, &mut m.shape) { *height = v; }
+            if let Some(v) = set_stamp_yaw { m.yaw = v; }
+            if let Some(v) = set_falloff { m.falloff = v; }
+            if let Some(v) = set_amount { m.amount = v; }
+            if !m.follow {
+                if let Some(fixed) = set_fixed {
+                    m.target = if fixed { Some(m.target.unwrap_or(0.0)) } else { None };
+                }
+                if let Some(v) = set_target_h {
+                    if m.target.is_some() { m.target = Some(v); }
+                }
+            }
+            if *m != old {
+                let new_m = m.clone();
+                if let Some(r) = [doc.world.modifier_rect(&old), doc.world.modifier_rect(&new_m)].into_iter().flatten().reduce(|a, b| a.union(b)) {
+                    area = Some(area.map_or(r, |a| a.union(r)));
+                }
+                grow_bounds(&old);
+                grow_bounds(&new_m);
+            }
+        }
+        if doc.world.modifiers != before {
+            if any_discrete {
+                doc.history.push(t("Terrain modifier"), dz_core::edit::Change::Modifiers(before));
+            } else {
+                doc.history.revision += 1;
+            }
+            doc.dirty.objects = true;
+            if let Some(r) = area {
+                doc.world.recompose(Some(r));
+                app.height_changed(r);
+            }
+            if let Some(b) = form_bounds {
+                app.regrade_routes_in(b);
+            }
         }
     }
 }

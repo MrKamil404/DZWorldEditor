@@ -17,8 +17,8 @@ pub enum Target {
     Route(u64),
     /// A generated road, or some of its parts.
     NetRoad(Vec<u64>),
-    /// A terrain modifier.
-    Modifier(u64),
+    /// One or more terrain modifiers.
+    Modifiers(Vec<u64>),
     MaskModifier(u32),
     /// One or more shapes `(layer_index, shape_index)`.
     Shapes(Vec<(usize, usize)>),
@@ -129,18 +129,37 @@ pub fn plan(app: &App, target: Target) -> Option<Plan> {
             if followers > 0 { part(Kind::Followers, tf("The generators along it and what they made ({0})", &[&followers.to_string()]), true); }
             tf("Delete route {0}", &[&dz_core::team::road_name(&first.family, first.id)])
         }
-        Target::Modifier(id) => {
-            let m = w.modifiers.iter().find(|m| m.id == *id)?;
-            if let Some(r) = w.routes.iter().find(|r| r.modifier == Some(*id)) {
-                part(Kind::Owner, tf("Delete the route {0} too", &[&r.name]), false);
-            } else if let Some(g) = w.generators.iter().find(|g| g.modifier == Some(*id) || g.river_modifier == Some(*id)) {
-                part(Kind::Owner, tf("Delete the generator {0} too", &[&g.name]), false);
-            } else if let Some(o) = m.attached.and_then(|a| w.objects.get(a)) {
-                let name = w.objects.model_path(o).rsplit('\\').next().unwrap_or("").to_string();
-                part(Kind::Owner, tf("Delete the object {0} too", &[&name]), false);
+        Target::Modifiers(ids) => {
+            let mut valid: Vec<u64> = ids.iter().copied().filter(|id| w.modifiers.iter().any(|m| m.id == *id)).collect();
+            valid.sort_unstable();
+            valid.dedup();
+            if valid.is_empty() { return None; }
+            if valid.len() == 1 {
+                let id = valid[0];
+                let m = w.modifiers.iter().find(|m| m.id == id)?;
+                if let Some(r) = w.routes.iter().find(|r| r.modifier == Some(id)) {
+                    part(Kind::Owner, tf("Delete the route {0} too", &[&r.name]), false);
+                } else if let Some(g) = w.generators.iter().find(|g| g.modifier == Some(id) || g.river_modifier == Some(id)) {
+                    part(Kind::Owner, tf("Delete the generator {0} too", &[&g.name]), false);
+                } else if let Some(o) = m.attached.and_then(|a| w.objects.get(a)) {
+                    let name = w.objects.model_path(o).rsplit('\\').next().unwrap_or("").to_string();
+                    part(Kind::Owner, tf("Delete the object {0} too", &[&name]), false);
+                }
+                part(Kind::KeepTerrain, t("Keep the terrain as it is for good (written into the heightmap)"), false);
+                tf("Delete terrain modifier {0}", &[&m.name])
+            } else {
+                let owners = valid.iter().filter(|&&id| {
+                    let m = w.modifiers.iter().find(|m| m.id == id);
+                    w.routes.iter().any(|r| r.modifier == Some(id))
+                        || w.generators.iter().any(|g| g.modifier == Some(id) || g.river_modifier == Some(id))
+                        || m.and_then(|m| m.attached).is_some_and(|a| w.objects.get(a).is_some())
+                }).count();
+                if owners > 0 {
+                    part(Kind::Owner, tf("Delete what they belong to ({0})", &[&owners.to_string()]), false);
+                }
+                part(Kind::KeepTerrain, t("Keep the terrain as it is for good (written into the heightmap)"), false);
+                tf("Delete {0} terrain modifiers", &[&valid.len().to_string()])
             }
-            part(Kind::KeepTerrain, t("Keep the terrain as it is for good (written into the heightmap)"), false);
-            tf("Delete terrain modifier {0}", &[&m.name])
         }
         Target::MaskModifier(id) => {
             let at = w.mask_mods.position(*id)?;
@@ -190,7 +209,14 @@ pub fn plan(app: &App, target: Target) -> Option<Plan> {
             let mine = |e: &&u64| [w.team_me.as_str(), ""].contains(&w.net_road_author(**e));
             (String::new(), parts.iter().find(|e| !mine(e)).map_or("", |e| w.net_road_author(*e)))
         }
-        Target::Generator(id) | Target::Route(id) | Target::Modifier(id) => (format!("id:{id}"), w.author(*id)),
+        Target::Generator(id) | Target::Route(id) => (format!("id:{id}"), w.author(*id)),
+        Target::Modifiers(ids) => {
+            let mine = |id: &&u64| [w.team_me.as_str(), ""].contains(&w.author(**id));
+            match ids.iter().find(|id| !mine(id)) {
+                Some(id) => (format!("id:{id}"), w.author(*id)),
+                None => (String::new(), ""),
+            }
+        }
         Target::MaskModifier(id) => (format!("mask:{id}"), w.mask_mod_author(*id)),
         Target::Shapes(_) | Target::Results(..) => (String::new(), ""),
     };
@@ -250,7 +276,7 @@ pub fn window(app: &mut App, ctx: &egui::Context, plan: &mut Plan, open: &mut bo
             ui.checkbox(&mut p.remove, &p.label);
         }
         // Keeping the ground only means something when the terrain change goes.
-        let terrain_goes = matches!(plan.target, Target::Modifier(_))
+        let terrain_goes = matches!(plan.target, Target::Modifiers(_))
             || plan.parts.iter().any(|p| matches!(p.kind, Kind::Terrain | Kind::Streets) && p.remove)
             || (matches!(plan.target, Target::Shapes(_)) && plan.removes(Kind::Followers));
         if let Some(p) = plan.parts.iter_mut().find(|p| p.kind == Kind::KeepTerrain) {
@@ -348,16 +374,20 @@ pub fn execute(app: &mut App, plan: &Plan) {
                 for g in followers { take_generator(w, g, true, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens); }
             }
         }
-        Target::Modifier(id) => {
-            drop_mods.push(*id);
+        Target::Modifiers(ids) => {
+            drop_mods.extend(ids.iter().copied());
             if plan.removes(Kind::Owner) {
-                if let Some(r) = w.routes.iter().find(|r| r.modifier == Some(*id)) {
-                    drop_routes.push(r.id);
-                    objects.extend(&r.objects);
-                } else if let Some(g) = w.generators.iter().find(|g| g.modifier == Some(*id) || g.river_modifier == Some(*id)).map(|g| g.id) {
-                    take_generator(w, g, true, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens);
-                } else if let Some(a) = w.modifiers.iter().find(|m| m.id == *id).and_then(|m| m.attached) {
-                    objects.push(a);
+                for &id in ids {
+                    if let Some(r) = w.routes.iter().find(|r| r.modifier == Some(id)) {
+                        drop_routes.push(r.id);
+                        objects.extend(&r.objects);
+                    } else if let Some(g) = w.generators.iter().find(|g| g.modifier == Some(id) || g.river_modifier == Some(id)).map(|g| g.id) {
+                        if !drop_gens.contains(&g) {
+                            take_generator(w, g, true, &mut objects, &mut restore, &mut drop_mods, &mut drop_masks, &mut drop_gens);
+                        }
+                    } else if let Some(a) = w.modifiers.iter().find(|m| m.id == id).and_then(|m| m.attached) {
+                        objects.push(a);
+                    }
                 }
             }
         }
@@ -552,7 +582,7 @@ pub fn execute(app: &mut App, plan: &Plan) {
     }
     app.selection_rev += 1;
     if !emptied && app.selected_generator.is_some_and(|id| drop_gens.contains(&id)) { app.selected_generator = None; }
-    if app.selected_modifier.is_some_and(|id| drop_mods.contains(&id)) { app.selected_modifier = None; }
+    app.selected_modifiers.retain(|id| !drop_mods.contains(id));
     if matches!(plan.target, Target::Shapes(_)) {
         app.shape.selection.clear();
         app.shape.vertices.clear();

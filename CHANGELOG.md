@@ -72,6 +72,8 @@
 - **No grass on the ends of bridges of the game.** The ground could show through the road where a classic road goes onto its bridge. New bridges, and those of roads you change, lie 3 cm higher, as generated ones do.
 - **Nothing is put on the bridges of classic roads.** Generators that work along a road, such as verges, wrecks and fences, leave out its bridges.
 - **Biomes and beach presets are in their own folders.** In the Content Browser, the built-in presets folder **Biomes** showed the beach objects, **Bridges** the biomes, and **Beaches and coast** nothing. Each folder has its own again.
+- **Select and delete several terrain modifiers at once.** With the **Select** tool you can now add or remove terrain modifiers with **Shift+click**, **Ctrl+click**, a box, lasso, or the selection brush, and pick several in the Outliner as well. Pressing **Delete** (or the **Delete** buttons) now removes the selected terrain modifiers too, and you can edit their shared settings together in the Details.
+- **Scale reset in Details.** The **Transform** section in the Details now has an inline scale reset button for one or more selected objects, while the **Select** panel keeps only the selection mode and drag shape switcher.
 
 ### Good to know
 

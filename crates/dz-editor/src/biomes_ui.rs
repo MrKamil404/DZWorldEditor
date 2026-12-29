@@ -853,7 +853,7 @@ pub fn add(app: &mut App, index: usize, drop: Option<Dropped>) {
         d.history.group_last(2, t("Biome of the shape"));
     }
     app.selected_generator = Some(id);
-    app.selected_modifier = None;
+    app.selected_modifiers.clear();
     (app.biomes.show, app.biomes.show_water) = (true, true);
     app.info(tf("The shape has the biome {0}. Press Generate to make it.", &[&shown(&name)]));
 }

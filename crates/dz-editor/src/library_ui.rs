@@ -3004,7 +3004,7 @@ pub fn outliner_rows(app: &mut App, ui: &mut egui::Ui, rows: &[(u64, String, &'s
         match code {
             0 => {
                 app.selected_generator = Some(id);
-                app.selected_modifier = None;
+                app.selected_modifiers.clear();
             }
             1 => run_generator(app, id),
             2 => select_objects(app, id),
@@ -3278,7 +3278,7 @@ fn add_kind(app: &mut App, kind: GeneratorKind, name: String, drop: Option<Dropp
     doc.world.generators.push(GeneratorInstance::new(id, name, kind, target));
     doc.history.push(t("Add generator"), Change::Generators(before));
     app.selected_generator = Some(id);
-    app.selected_modifier = None;
+    app.selected_modifiers.clear();
     // A new biome generator first shows what it would lay out.
     (app.biomes.show, app.biomes.show_water) = (true, true);
     app.roads.show = true;

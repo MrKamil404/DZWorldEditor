@@ -387,7 +387,7 @@ pub fn lay(app: &mut App, x: f32, z: f32) {
     let m = TerrainModifier { id, name, enabled: true, x, z, yaw: 0.0, shape: ModShape::Stamp { stamp, size, height }, mode: ModMode::Offset, target: None, amount: 0.0, falloff: 0.0, attached: None, follow: false };
     let reach = m.reach();
     app.set_modifiers(&t("Lay a terrain stamp"), |list| list.push(m));
-    app.selected_modifier = Some(id);
+    app.select_one_modifier(id);
     // Roads over it follow the new ground.
     app.regrade_routes_in([x - reach, z - reach, x + reach, z + reach]);
 }

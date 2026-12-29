@@ -324,6 +324,42 @@ pub fn reorder_target(from_disp: usize, target_disp: usize, after: bool, len: us
 /// A row of numbers side by side under one label, as Location and Rotation in the Unreal
 /// details: each number is marked at its left with the colour of its axis. True once an edit
 /// is over (a drag let go or typing left), for the undo step.
+/// Compact icon button meant to sit inside or flush with a field box on its right side.
+pub fn inline_icon_button(ui: &mut egui::Ui, icon: &str, active: bool, bright: bool, tip: &str) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let fill = if active {
+            pal().accent
+        } else if resp.hovered() {
+            pal().hover
+        } else {
+            Color32::TRANSPARENT
+        };
+        if fill != Color32::TRANSPARENT {
+            ui.painter().rect_filled(rect.shrink(1.0), 2.0, fill);
+        }
+        let col = if active {
+            pal().on_accent
+        } else if resp.hovered() || bright {
+            pal().text
+        } else {
+            pal().text_dim
+        };
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, icon, FontId::proportional(13.0), col);
+    }
+    resp.on_hover_text(tip).clicked()
+}
+
+/// Format a numeric value with up to three decimals and no "-0".
+fn format_axis_number(n: f64) -> String {
+    let s = format!("{n:.3}");
+    let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
+    if s == "-0" { "0".to_string() } else { s }
+}
+
+/// A row of numbers side by side under one label, as Location and Rotation in the Unreal
+/// details: each number is marked at its left with the colour of its axis. True once an edit
+/// is over (a drag let go or typing left), for the undo step.
 pub fn vector_row(ui: &mut egui::Ui, label: &str, fields: &mut [(&mut f32, f64, Color32, String)]) -> bool {
     let mut done = false;
     // Found by the name of a field too, such as the pitch in the rotation.
@@ -332,18 +368,17 @@ pub fn vector_row(ui: &mut egui::Ui, label: &str, fields: &mut [(&mut f32, f64, 
     details_search::item(ui, &names, |ui| row(ui, label, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
-            let n = fields.len() as f32;
-            let width = ((ui.available_width() - 3.0 * (n - 1.0)) / n).max(30.0);
+            let n = fields.len();
+            let avail = ui.available_width();
+            let width = ((avail - 3.0 * (n.saturating_sub(1) as f32)) / n.max(1) as f32).max(28.0);
             for (v, speed, color, tip) in fields.iter_mut() {
                 // A turned and turned back value may be -0, shown as "-0.0"; it is the same as 0.
                 if **v == 0.0 { **v = 0.0; }
+                let (cell_rect, _) = ui.allocate_exact_size(egui::vec2(width, 22.0), egui::Sense::hover());
+                let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(cell_rect).layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)));
                 // Shown with up to three decimals, and without a minus for what rounds to zero.
-                let r = ui.add_sized([width, 22.0], egui::DragValue::new(&mut **v).speed(*speed).custom_formatter(|n, _| {
-                    let s = format!("{n:.3}");
-                    let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
-                    if s == "-0" { "0".to_string() } else { s }
-                }));
-                let bar = egui::Rect::from_min_size(r.rect.min, egui::vec2(3.0, r.rect.height()));
+                let r = cell.add_sized([width, 22.0], egui::DragValue::new(&mut **v).speed(*speed).custom_formatter(|n, _| format_axis_number(n)));
+                let bar = egui::Rect::from_min_size(cell_rect.min, egui::vec2(3.0, cell_rect.height()));
                 ui.painter().rect_filled(bar, CornerRadius { nw: 3, sw: 3, ne: 0, se: 0 }, *color);
                 done |= r.drag_stopped() || r.lost_focus();
                 if !tip.is_empty() { r.on_hover_text(tip.as_str()); }
@@ -351,6 +386,41 @@ pub fn vector_row(ui: &mut egui::Ui, label: &str, fields: &mut [(&mut f32, f64, 
         });
     }));
     done
+}
+
+/// Single numeric field row with an icon button composed inside the right edge of the field box.
+/// Returns `(changed_during_frame, edit_finished, action_clicked)`.
+pub fn scalar_row_with_action(ui: &mut egui::Ui, label: &str, value: &mut f32, speed: f64, color: Color32, icon: &str, tip: &str, bright: bool) -> (bool, bool, bool) {
+    let (mut changed, mut done, mut clicked) = (false, false, false);
+    details_search::item(ui, &[label], |ui| row(ui, label, |ui| {
+        if *value == 0.0 { *value = 0.0; }
+        let total_w = ui.available_width().max(52.0);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(total_w, 22.0), egui::Sense::hover());
+        if ui.is_rect_visible(rect) {
+            ui.painter().rect(rect, CornerRadius::same(3), pal().section, Stroke::new(1.0_f32, pal().border), egui::StrokeKind::Inside);
+        }
+        let inner = rect.shrink(1.0);
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        child.spacing_mut().item_spacing.x = 0.0;
+        let num_w = (inner.width() - 20.0).max(28.0);
+        let r = child.scope(|ui| {
+            let wv = &mut ui.visuals_mut().widgets;
+            wv.inactive.bg_fill = Color32::TRANSPARENT;
+            wv.inactive.weak_bg_fill = Color32::TRANSPARENT;
+            wv.inactive.bg_stroke = Stroke::NONE;
+            wv.hovered.bg_stroke = Stroke::NONE;
+            wv.active.bg_stroke = Stroke::NONE;
+            ui.add_sized([num_w, 20.0], egui::DragValue::new(value).speed(speed).custom_formatter(|n, _| format_axis_number(n)))
+        }).inner;
+        changed = r.changed();
+        done = r.drag_stopped() || r.lost_focus();
+        clicked = inline_icon_button(&mut child, icon, false, bright, tip);
+        if ui.is_rect_visible(rect) {
+            let bar = egui::Rect::from_min_size(rect.min, egui::vec2(3.0, rect.height()));
+            ui.painter().rect_filled(bar, CornerRadius { nw: 3, sw: 3, ne: 0, se: 0 }, color);
+        }
+    }));
+    (changed, done, clicked)
 }
 
 /// The head of the details: an icon in the colour of the kind, the name, and a line under it.
