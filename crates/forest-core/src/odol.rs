@@ -33,6 +33,10 @@ pub struct Lod {
     /// faces and from the sections it names: a part moved by an animation (`doors1`) is often
     /// held by sections only, with no points listed.
     pub selection_faces: Vec<Vec<u32>>,
+    /// One flag per face: true when the face is a proxy placeholder triangle (from a proxy's
+    /// section/selection or a `proxy:` named selection). The game never draws these even when
+    /// a texture or material was accidentally assigned to them in Object Builder.
+    pub proxy_faces: Vec<bool>,
 }
 impl Lod {
     /// The faces of the named selection `name` (case-insensitive); empty when there is none.
@@ -289,13 +293,18 @@ fn lod_table(b: &[u8]) -> Result<LodTable> {
 fn read_lod(b: &[u8], start: usize, resolution: f32) -> Result<Lod> {
     let mut r = Reader { b, p: start };
     let mut proxies = Vec::new();
+    let mut proxy_refs: Vec<(i32, i32)> = Vec::new();
     for _ in 0..r.count()? {
-        // Proxy: model name, 4×3 matrix, four indices.
+        // Proxy: model name, 4×3 matrix, sequence ID, named selection index, bone index, section index.
         let name = r.cstring()?;
         let m = r.bytes(48)?;
         let matrix: [f32; 12] = std::array::from_fn(|k| f32::from_le_bytes([m[k * 4], m[k * 4 + 1], m[k * 4 + 2], m[k * 4 + 3]]));
         proxies.push((name, matrix));
-        r.skip(16)?;
+        let _sequence_id = r.i32()?;
+        let selection_idx = r.i32()?;
+        let _bone_idx = r.i32()?;
+        let section_idx = r.i32()?;
+        proxy_refs.push((selection_idx, section_idx));
     }
     let n = r.count()?;
     r.skip(n * 4)?;
@@ -392,6 +401,32 @@ fn read_lod(b: &[u8], start: usize, resolution: f32) -> Result<Lod> {
         selections.push((name, indices));
         selection_faces.push(own);
     }
+    let mut proxy_faces = vec![false; faces.len()];
+    for &(selection_idx, section_idx) in &proxy_refs {
+        if let Some(&(lower, upper)) = usize::try_from(section_idx).ok().and_then(|s| sections.get(s)) {
+            for (fi, &o) in offsets.iter().enumerate() {
+                if o >= lower && o < upper {
+                    proxy_faces[fi] = true;
+                }
+            }
+        }
+        if let Some(sel_faces) = usize::try_from(selection_idx).ok().and_then(|s| selection_faces.get(s)) {
+            for &fi in sel_faces {
+                if let Some(flag) = proxy_faces.get_mut(fi as usize) {
+                    *flag = true;
+                }
+            }
+        }
+    }
+    for ((name, _), sel_faces) in selections.iter().zip(&selection_faces) {
+        if name.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("proxy:")) {
+            for &fi in sel_faces {
+                if let Some(flag) = proxy_faces.get_mut(fi as usize) {
+                    *flag = true;
+                }
+            }
+        }
+    }
     for _ in 0..r.count()? {
         r.cstring()?;
         r.cstring()?;
@@ -434,7 +469,7 @@ fn read_lod(b: &[u8], start: usize, resolution: f32) -> Result<Lod> {
     let f = |o: usize| f32::from_le_bytes(data[o..o + 4].try_into().unwrap());
     let vertices: Vec<[f32; 3]> = (0..count).map(|i| [f(i * 12), f(i * 12 + 4), f(i * 12 + 8)]).collect();
     let normals = read_normals(&mut r, vertices.len()).unwrap_or_default();
-    Ok(Lod { resolution, vertices, selections, textures, faces, face_textures, face_materials, materials, uvs, uvs2, normals, proxies, selection_faces })
+    Ok(Lod { resolution, vertices, selections, textures, faces, face_textures, face_materials, materials, uvs, uvs2, normals, proxies, selection_faces, proxy_faces })
 }
 
 /// Normals follow the positions: either three floats each or packed ten bits to a component.

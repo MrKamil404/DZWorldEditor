@@ -80,14 +80,27 @@ fn mlod_parts(model: &forest_core::mlod::Model, part: &dyn Fn(&str) -> bool) -> 
     let vertices: Vec<[f32; 3]> = lod.points.iter().map(|p| p.0).collect();
     // Selection weights: one byte per point, then one per face.
     let mut chosen = vec![false; lod.faces.len()];
-    for (_, data) in lod.selections().filter(|(n, _)| part(n)) {
-        for (f, c) in chosen.iter_mut().enumerate() {
-            *c |= data.get(vertices.len() + f).is_some_and(|w| *w != 0);
+    let mut proxy = vec![false; lod.faces.len()];
+    for (name, data) in lod.selections() {
+        let is_proxy = name.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("proxy:"));
+        let is_part = part(name);
+        if !is_proxy && !is_part {
+            continue;
+        }
+        for f in 0..lod.faces.len() {
+            if data.get(vertices.len() + f).is_some_and(|w| *w != 0) {
+                if is_proxy {
+                    proxy[f] = true;
+                }
+                if is_part {
+                    chosen[f] = true;
+                }
+            }
         }
     }
     let face = |f: &forest_core::mlod::Face| -> MlodFace { (f.corners().iter().map(|v| (v.point as usize, v.uv)).collect(), f.texture.clone(), f.material.clone()) };
-    let rest = ModelMesh::from_faces(&vertices, lod.faces.iter().zip(&chosen).filter(|(_, c)| !**c).map(|(f, _)| face(f)))?;
-    let moved = ModelMesh::from_faces(&vertices, lod.faces.iter().zip(&chosen).filter(|(_, c)| **c).map(|(f, _)| face(f)))?;
+    let rest = ModelMesh::from_faces(&vertices, lod.faces.iter().enumerate().filter(|(i, _)| !proxy[*i] && !chosen[*i]).map(|(_, f)| face(f)))?;
+    let moved = ModelMesh::from_faces(&vertices, lod.faces.iter().enumerate().filter(|(i, _)| !proxy[*i] && chosen[*i]).map(|(_, f)| face(f)))?;
     Ok((rest, moved))
 }
 
@@ -136,7 +149,10 @@ fn odol_parts(b: &[u8], part: &dyn Fn(&str) -> bool) -> Result<(ModelMesh, Model
         )
     });
     let (mut rest, mut moved) = (Vec::new(), Vec::new());
-    for (face, c) in faces.zip(&chosen) {
+    for (i, (face, c)) in faces.zip(&chosen).enumerate() {
+        if lod.proxy_faces.get(i).copied().unwrap_or(false) {
+            continue;
+        }
         if *c { moved.push(face) } else { rest.push(face) }
     }
     Ok((ModelMesh::from_faces(&lod.vertices, rest.into_iter())?, ModelMesh::from_faces(&lod.vertices, moved.into_iter())?))
@@ -252,6 +268,33 @@ mod tests {
         let t = procedural("#(argb,8,8,3)color(0.5,0.25,1,1,co)").unwrap();
         assert_eq!(t.rgba, vec![127, 63, 255, 255]);
         assert!(procedural("dz\\x_co.paa").is_none());
+    }
+
+    #[test]
+    fn mlod_proxy_triangles_are_excluded() {
+        let mut lod = forest_core::mlod::Lod::new(1.0);
+        lod.add_triangles(
+            &[
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [2.0, 0.0, 0.0],
+                [2.0, 2.0, 0.0],
+                [2.0, 0.0, 1.0],
+            ],
+            &[[0.0, 0.0]; 6],
+            &[[0, 1, 2], [3, 4, 5]],
+            0,
+            "dz\\concrete_co.paa",
+            "dz\\concrete.rvmat",
+        );
+        // Selection weights: 6 points + 2 faces; mark face 1 as a proxy triangle.
+        let mut weights = vec![0u8; 6 + 2];
+        weights[6 + 1] = 1;
+        lod.tags.push(("proxy:\\dz\\chair.001".into(), weights));
+        let model = forest_core::mlod::Model { lods: vec![lod] };
+        let mesh = from_mlod(&model).unwrap();
+        assert_eq!(mesh.triangles(), 1);
     }
 
     /// Real DayZ models when the P: drive is mounted; skipped otherwise.

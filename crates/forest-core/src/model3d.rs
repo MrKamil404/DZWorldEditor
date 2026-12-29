@@ -619,14 +619,16 @@ fn build_mesh(lod: &odol::Lod, root: &Path, max_texture: u32, gpu_texture: u32) 
     let mut shading_of: HashMap<i32, Option<usize>> = HashMap::new();
     let mut order: Vec<(u16, i32)> = Vec::new();
     let mut groups: HashMap<(u16, i32), Vec<u32>> = HashMap::new();
-    // Each proxy also stands in the LOD as a bare triangle (no texture, no material) with a
-    // corner where the proxy goes; the game never draws those.
+    // Each proxy also stands in the LOD as a placeholder triangle that the game never draws.
+    // Most are identified directly via `lod.proxy_faces` (even when a texture or material was
+    // accidentally assigned in Object Builder); the bare-triangle check stays as a fallback.
     let proxy_points: Vec<[f32; 3]> = lod.proxies.iter().map(|(_, m)| [m[9], m[10], m[11]]).collect();
     let proxy_triangle = |face_index: usize, face: &[u16]| {
-        !proxy_points.is_empty()
-            && lod.face_textures.get(face_index).is_none_or(|t| *t == u16::MAX)
-            && lod.face_materials.get(face_index).is_none_or(|m| *m < 0)
-            && face.iter().any(|v| lod.vertices.get(*v as usize).is_some_and(|p| proxy_points.iter().any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 0.01))))
+        lod.proxy_faces.get(face_index).copied().unwrap_or(false)
+            || (!proxy_points.is_empty()
+                && lod.face_textures.get(face_index).is_none_or(|t| *t == u16::MAX)
+                && lod.face_materials.get(face_index).is_none_or(|m| *m < 0)
+                && face.iter().any(|v| lod.vertices.get(*v as usize).is_some_and(|p| proxy_points.iter().any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 0.01)))))
     };
     for (face_index, face) in lod.faces.iter().enumerate() {
         if !valid(face) || proxy_triangle(face_index, face) {
@@ -1481,6 +1483,58 @@ mod tests {
         assert!(mesh.triangles() > 100, "tris={}", mesh.triangles());
         assert!(mesh.height() > 3.0, "h={}", mesh.height());
         assert!(!mesh.textures.is_empty());
+    }
+
+    #[test]
+    fn textured_proxy_faces_are_excluded_from_mesh() {
+        let lod = odol::Lod {
+            resolution: 1.0,
+            vertices: vec![
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [2.0, 0.0, 0.0],
+                [3.0, 0.0, 0.0],
+                [2.0, 1.0, 0.0],
+            ],
+            faces: vec![vec![0, 1, 2], vec![3, 4, 5]],
+            textures: vec!["#(argb,8,8,3)color(0.5,0.5,0.5,1,co)".into()],
+            face_textures: vec![0, 0],
+            face_materials: vec![0, 0],
+            materials: vec![odol::Material::default()],
+            uvs: vec![[0.0, 0.0]; 6],
+            proxy_faces: vec![false, true],
+            ..Default::default()
+        };
+        let mesh = build_mesh(&lod, Path::new("."), 16, 0).unwrap();
+        assert_eq!(mesh.triangles(), 1);
+        assert_eq!(mesh.indices, vec![0, 1, 2]);
+    }
+
+    /// Real DayZ buildings when P: is mounted: proxy triangles are dropped even when a texture
+    /// and material were assigned to them (as in `City_PoliceStation.p3d`).
+    #[test]
+    fn dayz_building_proxy_triangles_are_excluded() {
+        let root = Path::new("P:/");
+        for rel in [
+            "DZ/structures/residential/Police/City_PoliceStation.p3d",
+            "DZ/structures/residential/Stores/City_Store.p3d",
+        ] {
+            let path = root.join(rel);
+            let Ok(bytes) = std::fs::read(&path) else { continue };
+            let lod = odol::read(&bytes, |i, _| i == 0).unwrap().pop().unwrap();
+            let flagged = lod.proxy_faces.iter().filter(|&&f| f).count();
+            assert_eq!(flagged, lod.proxies.len(), "{rel}: expected one flagged face per proxy");
+            let expected_tris: usize = lod
+                .faces
+                .iter()
+                .enumerate()
+                .filter(|(i, f)| f.len() >= 3 && !lod.proxy_faces[*i])
+                .map(|(_, f)| f.len() - 2)
+                .sum();
+            let mesh = load_model_lod(&path, root, 16, 0).unwrap();
+            assert_eq!(mesh.triangles(), expected_tris, "{rel}");
+        }
     }
 
     #[test]
