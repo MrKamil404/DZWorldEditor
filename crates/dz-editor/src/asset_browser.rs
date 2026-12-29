@@ -281,7 +281,7 @@ impl Source {
             Source::Drive(p) if !p.is_empty() => Some(Source::Drive(p.rsplit_once('\\').map_or("", |x| x.0).to_string())),
             Source::Folder(n) if !n.is_empty() => Some(Source::Folder(parent_folder(n).to_string())),
             Source::Group(Group::BuiltInGenerators | Group::BuiltInPresets | Group::BuiltInPrefabs | Group::BuiltInModifiers) => Some(Source::Group(Group::BuiltIn)),
-            Source::Group(Group::LibraryGenerators | Group::LibraryPresets | Group::LibraryPrefabs) | Source::Templates(None) => Some(Source::Group(Group::Library)),
+            Source::Group(Group::LibraryGenerators | Group::LibraryPresets | Group::LibraryPrefabs) | Source::Templates(None) | Source::Surfaced => Some(Source::Group(Group::Library)),
             Source::Templates(Some(_)) => Some(Source::Templates(None)),
             Source::LibFolder(n) => Some(library_source(parent_folder(n))),
             Source::Category(g, _) => Some(Source::Group(*g)),
@@ -2405,8 +2405,11 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                                 }
                             });
                     }
+                    ui.horizontal(|ui| {
+                        ui.add_space(18.0);
+                        source_row(ui, &app.browser.source, Source::Surfaced, t("Models with a surface"), acts).context_menu(|ui| favourite_menu(ui, app, &Source::Surfaced, acts));
+                    });
                 });
-                source_row(ui, &app.browser.source, Source::Surfaced, t("Models with a surface"), &mut acts).context_menu(|ui| favourite_menu(ui, app, &Source::Surfaced, &mut acts));
             }
             if scope == 0 || scope == 1 {
                 let id = ui.make_persistent_id("work_drive");
@@ -2709,8 +2712,9 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
             Source::LibFolder(f) => Some(f.clone()),
             _ => None,
         };
-        if let Some(f) = library_here {
-            if !f.is_empty() { take_library_drop(app, &bg, &f, &mut acts); }
+        let library_drop_bg = library_here.as_ref().filter(|f| !f.is_empty()).cloned();
+        if let Some(f) = &library_here {
+            let f = f.clone();
             bg.context_menu(|ui| library_new_menu(ui, app, &f, &mut acts));
         }
         if matches!(source, Source::Group(Group::BuiltInPresets) | Source::Category(Group::BuiltInPresets, 1)) {
@@ -2726,11 +2730,13 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
         if source == Source::Category(Group::BuiltInPresets, SIGNS) {
             bg.context_menu(|ui| sign_menu(ui, &mut acts));
         }
-        if let Source::Templates(which) = &source {
+        let template_drop_bg = if let Source::Templates(which) = &source {
             let which = *which;
-            if let Some(i) = which { take_template_drop(&bg, i, &mut acts); }
             bg.context_menu(|ui| { if ui.button(t("New template library...")).clicked() { acts.push(Act::NewTemplateLibrary(Vec::new())); ui.close_menu(); } });
-        }
+            which
+        } else {
+            None
+        };
         // Only the rows on screen are laid out, so a model shown from the map is scrolled to
         // by its row.
         let mut grid = egui::ScrollArea::vertical().id_salt("asset_grid").auto_shrink([false, false]);
@@ -2979,6 +2985,14 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui) {
                 });
             }
         });
+        // Run background drop handlers AFTER the tiles so folder/preset tiles inside the grid
+        // receive drops first instead of `bg` consuming the payload underneath them.
+        if let Some(f) = library_drop_bg {
+            take_library_drop(app, &bg, &f, &mut acts);
+        }
+        if let Some(i) = template_drop_bg {
+            take_template_drop(&bg, i, &mut acts);
+        }
     }
     if ui.rect_contains_pointer(area) && !ui.ctx().wants_keyboard_input() {
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::A)) { acts.push(Act::SelectAll); }

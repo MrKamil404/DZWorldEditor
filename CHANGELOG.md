@@ -59,6 +59,7 @@
 
 ### Fixed
 
+- **Dragging library items onto folder tiles in the Content Browser moves them into that folder.** Dropping a preset, generator, prefab or biome onto a folder tile in the grid or list view now moves it into that folder instead of being caught by the background of the open folder. **Models with a surface** also sits neatly inside **My library** in the tree.
 - **Loot points in the loot point editor no longer show through walls, with translucent spawn cylinders.** Points, range rings, height stalks and the gizmo inside a building are now hidden behind walls, roofs and furniture instead of showing through them. Each loot point also shows a translucent 3D cylinder matching its range and height, clipped against walls, furniture and ceilings so it is easy to see when a point clips into an object or is too tall.
 - **Model search matches specific model names again.** Typing a specific model name with underscores or digits (such as `house_1w05`) no longer expands to every model of that broad category (such as all houses). Everyday words like `house` or `dom` still find the whole category.
 - **No more stray triangles inside buildings where furniture proxies sit.** Some buildings (such as the police station) showed flat triangles in place of their interior proxies even when proxies were hidden, because those placeholder triangles had a texture or material in the model file. They are now always skipped.
