@@ -430,6 +430,22 @@ pub struct Frame {
     pub picture: Option<std::sync::mpsc::Sender<image::RgbImage>>,
 }
 
+/// Translucent 3D cylinder (filled volume or hollow ring band) drawn with depth testing in the
+/// isolated model preview, e.g. for DayZ loot spawn volumes and range rings.
+#[derive(Clone, Copy)]
+pub struct PreviewCylinder {
+    /// Bottom centre in model/world space (`y` = base of the cylinder).
+    pub pos: [f32; 3],
+    /// Radius in metres.
+    pub radius: f32,
+    /// Height in metres.
+    pub height: f32,
+    /// sRGB colour `[r, g, b]` and opacity `a` in `0..=1`.
+    pub color: [f32; 4],
+    /// When true, renders only the open side wall (no top/bottom caps), e.g. for range rings.
+    pub hollow: bool,
+}
+
 /// Parameters for rendering an isolated 3D building (and its visual proxies) inside a preview window.
 pub struct ModelPreviewFrame {
     pub view: View,
@@ -438,6 +454,8 @@ pub struct ModelPreviewFrame {
     pub clip_y: Option<f32>,
     /// Ground/floor plane under the building: `(center_x, floor_y, center_z, half_extent)`.
     pub floor: [f32; 4],
+    /// Translucent cylinders/rings drawn depth-tested against the building and its proxies.
+    pub cylinders: Vec<PreviewCylinder>,
 }
 
 pub(super) struct MapConfigTexturesUpload {

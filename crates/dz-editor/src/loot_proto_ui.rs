@@ -12,7 +12,7 @@ use crate::i18n::{t, tf};
 use crate::icons;
 use crate::keys::{Action, Hold};
 use crate::proxies::ProxyPlace;
-use crate::render::{self, ModelPreviewFrame};
+use crate::render::{self, ModelPreviewFrame, PreviewCylinder};
 use crate::theme::{self, check_row, details_head, list_row, row, section, subsection, tool_button, vector_row, ValueField};
 use crate::viewport::{PickMesh, PROXY_BASE};
 use dz_core::mission::proto::{self, ContainerProto, DispatchProxy, GroupProto, LootPoint};
@@ -570,6 +570,46 @@ fn pick_scene_surface(
     best.map(|(_, h)| h)
 }
 
+/// Returns true if `world_pos` is hidden from the camera `eye` by the building, any visible
+/// proxy mesh, or the active horizontal roof-cut plane (`clip_y`).
+fn is_point_occluded(
+    eye: [f32; 3],
+    world_pos: [f32; 3],
+    clip_y: Option<f32>,
+    building: Option<&PickMesh>,
+    proxies: Option<&[ProxyPlace]>,
+    proxy_picks: &HashMap<u32, Arc<PickMesh>>,
+) -> bool {
+    if clip_y.is_some_and(|cy| world_pos[1] > cy) {
+        return true;
+    }
+    // Probe slightly above the foot so a point resting flush on a floor or shelf is never
+    // self-occluded by the surface it stands on.
+    let target = [world_pos[0], world_pos[1] + 0.04, world_pos[2]];
+    let delta = sub(target, eye);
+    let dist = dot(delta, delta).sqrt();
+    if dist <= 0.06 {
+        return false;
+    }
+    let rd = mul(delta, 1.0 / dist);
+    let max_t = dist - 0.05;
+    if let Some(m) = building {
+        if m.raycast_any(eye, rd, max_t, clip_y) {
+            return true;
+        }
+    }
+    if let Some(list) = proxies {
+        for p in list {
+            if let Some(pm) = proxy_picks.get(&p.model) {
+                if pm.raycast_any_transformed(eye, rd, p.axes, p.at, max_t, clip_y) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Parameter `t` of the closest point on axis line `origin + t * dir` to camera ray `(ro, rd)`.
 fn axis_param(origin: [f32; 3], dir: [f32; 3], ro: [f32; 3], rd: [f32; 3]) -> Option<f32> {
     let w0 = sub(origin, ro);
@@ -965,10 +1005,19 @@ fn draw_preview_panel(
                 }
             };
 
+            let selected_visible = match selected_info {
+                Some((origin, _, _, _)) => {
+                    st.gizmo_drag.is_some()
+                        || (model_ready
+                            && !is_point_occluded(v.eye, origin, st.clip_param(), building_pick, proxy_list, proxy_picks))
+                }
+                None => false,
+            };
+
             let hover_pos = resp.hover_pos();
             let hover_handle = match (&st.gizmo_drag, selected_info, hover_pos) {
                 (Some(drag), _, _) => Some(drag.handle),
-                (None, Some(info), Some(ptr)) => hit_for(info, ptr),
+                (None, Some(info), Some(ptr)) if selected_visible => hit_for(info, ptr),
                 _ => None,
             };
 
@@ -976,7 +1025,7 @@ fn draw_preview_panel(
             let precise_now = keys.held(Hold::Precise, mods_now) || mods_now.alt;
             let angle_snap_now = keys.held(Hold::AngleSnap, mods_now);
 
-            if resp.drag_started_by(PointerButton::Primary) {
+            if resp.drag_started_by(PointerButton::Primary) && selected_visible {
                 if let (Some(info), Some(ptr)) = (selected_info, resp.interact_pointer_pos()) {
                     let (origin, range, height, dispatch_rpy) = info;
                     if let Some(handle) = hit_for(info, ptr) {
@@ -1139,7 +1188,92 @@ fn draw_preview_panel(
 
             let painter = ui.painter_at(rect);
 
-            // GPU 3D render callback (building + visual proxies + sky lighting + depth-tested ground slab)
+            // Live 3D surface placement preview raycast (computed before GPU draw so the preview
+            // cylinder is also depth-tested against walls and furniture).
+            let mut hover_hit: Option<[f32; 3]> = None;
+            if st.add_mode && st.gizmo_drag.is_none() && hover_handle.is_none() {
+                if let Some(ptr) = hover_pos {
+                    let (ro, rd) = v.ray(ptr);
+                    hover_hit = pick_scene_surface(ro, rd, st.clip_param(), building_pick, proxy_list, proxy_picks);
+                }
+            }
+
+            // Build depth-tested 3D cylinders (translucent spawn volumes, range rings, height stalks).
+            // Volumes are emitted first so translucent fills blend cleanly under crisp rings/stalks.
+            let mut cylinders: Vec<PreviewCylinder> = Vec::new();
+            let mut ring_cylinders: Vec<PreviewCylinder> = Vec::new();
+            let mut stalk_cylinders: Vec<PreviewCylinder> = Vec::new();
+            for (ci, container) in st.group.containers.iter().enumerate() {
+                let base_col = CONTAINER_COLORS[ci % CONTAINER_COLORS.len()];
+                for (pi, pt) in container.points.iter().enumerate() {
+                    let selected = ci == st.selected_container && st.selected_point == Some(pi);
+                    let col = if selected { Color32::from_rgb(255, 240, 80) } else { base_col };
+                    let rgb = [col.r() as f32 / 255.0, col.g() as f32 / 255.0, col.b() as f32 / 255.0];
+                    let w_foot = st.proto_to_world(pt.pos);
+
+                    if st.show_ranges && pt.range > 0.01 {
+                        if pt.height > 0.01 {
+                            cylinders.push(PreviewCylinder {
+                                pos: [w_foot[0], w_foot[1] + 0.004, w_foot[2]],
+                                radius: pt.range,
+                                height: pt.height,
+                                color: [rgb[0], rgb[1], rgb[2], if selected { 0.22 } else { 0.13 }],
+                                hollow: false,
+                            });
+                        }
+                        ring_cylinders.push(PreviewCylinder {
+                            pos: [w_foot[0], w_foot[1] + 0.004, w_foot[2]],
+                            radius: pt.range,
+                            height: if selected { 0.028 } else { 0.018 },
+                            color: [rgb[0], rgb[1], rgb[2], if selected { 0.85 } else { 0.60 }],
+                            hollow: true,
+                        });
+                        if pt.height > 0.05 {
+                            let top_band = if selected { 0.022 } else { 0.014 };
+                            ring_cylinders.push(PreviewCylinder {
+                                pos: [w_foot[0], w_foot[1] + pt.height - top_band, w_foot[2]],
+                                radius: pt.range,
+                                height: top_band,
+                                color: [rgb[0], rgb[1], rgb[2], if selected { 0.65 } else { 0.38 }],
+                                hollow: true,
+                            });
+                        }
+                    }
+
+                    if pt.height > 0.01 {
+                        stalk_cylinders.push(PreviewCylinder {
+                            pos: [w_foot[0], w_foot[1] + 0.004, w_foot[2]],
+                            radius: if selected { 0.014 } else { 0.009 },
+                            height: pt.height,
+                            color: [rgb[0], rgb[1], rgb[2], if selected { 0.85 } else { 0.60 }],
+                            hollow: false,
+                        });
+                    }
+                }
+            }
+            if let Some(hit) = hover_hit {
+                let def = LootPoint::default();
+                if st.show_ranges && def.range > 0.01 && def.height > 0.01 {
+                    cylinders.push(PreviewCylinder {
+                        pos: [hit[0], hit[1] + 0.004, hit[2]],
+                        radius: def.range,
+                        height: def.height,
+                        color: [0.39, 0.96, 0.51, 0.16],
+                        hollow: false,
+                    });
+                    ring_cylinders.push(PreviewCylinder {
+                        pos: [hit[0], hit[1] + 0.004, hit[2]],
+                        radius: def.range,
+                        height: 0.02,
+                        color: [0.39, 0.96, 0.51, 0.80],
+                        hollow: true,
+                    });
+                }
+            }
+            cylinders.extend(ring_cylinders);
+            cylinders.extend(stalk_cylinders);
+
+            // GPU 3D render callback (building + visual proxies + sky lighting + depth-tested ground slab + cylinders)
             let c = st.box_center();
             painter.add(render::preview_callback(
                 renderer.clone(),
@@ -1148,6 +1282,7 @@ fn draw_preview_panel(
                     instances,
                     clip_y: st.clip_param(),
                     floor: [c[0], st.bounds_min[1], c[2], st.box_radius()],
+                    cylinders,
                 },
             ));
             painter.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, Color32::from_gray(55)), egui::StrokeKind::Inside);
@@ -1157,110 +1292,49 @@ fn draw_preview_panel(
                 ctx.request_repaint();
             }
 
-            // Draw 3D loot points, range rings, and height stalks
-            for (ci, container) in st.group.containers.iter().enumerate() {
-                let base_col = CONTAINER_COLORS[ci % CONTAINER_COLORS.len()];
-                for (pi, pt) in container.points.iter().enumerate() {
-                    let selected = ci == st.selected_container && st.selected_point == Some(pi);
-                    let col = if selected { Color32::from_rgb(255, 240, 80) } else { base_col };
-                    let w_foot = st.proto_to_world(pt.pos);
-                    let w_top = [w_foot[0], w_foot[1] + pt.height, w_foot[2]];
-
-                    if st.show_ranges && pt.range > 0.01 {
-                        let stroke_w = if selected { 2.0_f32 } else { 1.2_f32 };
-                        let ring_col = Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), if selected { 235 } else { 155 });
-                        let mut prev = [w_foot[0] + pt.range, w_foot[1], w_foot[2]];
-                        for k in 1..=20 {
-                            let a = k as f32 * std::f32::consts::TAU / 20.0;
-                            let cur = [w_foot[0] + pt.range * a.cos(), w_foot[1], w_foot[2] + pt.range * a.sin()];
-                            if let Some((p0, p1)) = v.segment(prev, cur) {
-                                painter.line_segment([p0, p1], Stroke::new(stroke_w, ring_col));
-                            }
-                            prev = cur;
+            // Draw 2D foot markers for unoccluded loot points (hidden behind walls/roof/proxies)
+            if model_ready {
+                for (ci, container) in st.group.containers.iter().enumerate() {
+                    let base_col = CONTAINER_COLORS[ci % CONTAINER_COLORS.len()];
+                    for (pi, pt) in container.points.iter().enumerate() {
+                        let selected = ci == st.selected_container && st.selected_point == Some(pi);
+                        let col = if selected { Color32::from_rgb(255, 240, 80) } else { base_col };
+                        let w_foot = st.proto_to_world(pt.pos);
+                        let Some(foot) = v.project(w_foot) else { continue };
+                        if !rect.contains(foot) {
+                            continue;
                         }
-                    }
-
-                    if let Some((p0, p1)) = v.segment(w_foot, w_top) {
-                        painter.line_segment(
-                            [p0, p1],
-                            Stroke::new(if selected { 2.2_f32 } else { 1.3_f32 }, Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 200)),
-                        );
-                    }
-
-                    if let Some(foot) = v.project(w_foot) {
-                        if rect.contains(foot) {
-                            let r = if selected { 6.0_f32 } else { 4.2_f32 };
-                            painter.circle_filled(foot, r, col);
-                            painter.circle_stroke(foot, r, Stroke::new(1.2_f32, Color32::BLACK));
-                            if pt.flags & 32 != 0 {
-                                painter.circle_stroke(foot, r + 2.5, Stroke::new(1.2_f32, Color32::from_rgb(255, 210, 90)));
-                            }
+                        if is_point_occluded(v.eye, w_foot, st.clip_param(), building_pick, proxy_list, proxy_picks) {
+                            continue;
+                        }
+                        let r = if selected { 6.0_f32 } else { 4.2_f32 };
+                        painter.circle_filled(foot, r, col);
+                        painter.circle_stroke(foot, r, Stroke::new(1.2_f32, Color32::BLACK));
+                        if pt.flags & 32 != 0 {
+                            painter.circle_stroke(foot, r + 2.5, Stroke::new(1.2_f32, Color32::from_rgb(255, 210, 90)));
                         }
                     }
                 }
             }
 
-            // Draw 3D XYZ translation + range + height gizmo on the currently selected point
-            if let Some(pi) = st.selected_point {
-                if let Some(pt) = st.group.containers.get(st.selected_container).and_then(|c| c.points.get(pi)) {
-                    draw_gizmo(&painter, &v, st.proto_to_world(pt.pos), pt.range, pt.height, true, hover_handle);
-                    if let (Some(drag), Some(ptr)) = (st.gizmo_drag, hover_pos) {
-                        let live = match drag.handle {
-                            GizmoHandle::Range => Some(format!("r = {:.2} m", pt.range)),
-                            GizmoHandle::Height => Some(format!("h = {:.2} m", pt.height)),
-                            GizmoHandle::Axis(_) | GizmoHandle::Rotate(_) => None,
-                        };
-                        if let Some(text) = live {
-                            painter.text(
-                                ptr + Vec2::new(14.0, -14.0),
-                                egui::Align2::LEFT_BOTTOM,
-                                text,
-                                egui::FontId::proportional(12.0),
-                                Color32::from_rgb(120, 245, 255),
-                            );
-                        }
-                    }
-                }
-            }
-
-            // Draw `<dispatch><proxy>` 3D markers and gizmo when selected
-            if st.show_dispatch {
-                for (di, pr) in st.group.dispatch.iter().enumerate() {
-                    let selected = st.selected_dispatch == Some(di);
-                    let wpos = st.proto_to_world(pr.pos);
-                    if let Some(sp) = v.project(wpos) {
-                        let d = if selected { 6.5_f32 } else { 4.5_f32 };
-                        let col = if selected { Color32::from_rgb(255, 225, 90) } else { Color32::from_rgb(235, 130, 60) };
-                        let diamond = vec![
-                            Pos2::new(sp.x, sp.y - d),
-                            Pos2::new(sp.x + d, sp.y),
-                            Pos2::new(sp.x, sp.y + d),
-                            Pos2::new(sp.x - d, sp.y),
-                        ];
-                        painter.add(egui::Shape::convex_polygon(diamond, col, Stroke::new(1.2_f32, Color32::BLACK)));
-                        if selected && !pr.kind.is_empty() {
-                            painter.text(sp + Vec2::new(10.0, -10.0), egui::Align2::LEFT_BOTTOM, &pr.kind, egui::FontId::proportional(11.0), col);
-                        }
-                    }
-                }
-                if let Some(di) = st.selected_dispatch {
-                    if let Some(pr) = st.group.dispatch.get(di) {
-                        let wpos = st.proto_to_world(pr.pos);
-                        if st.gizmo_mode == GizmoMode::Rotate {
-                            draw_rot_gizmo(&painter, &v, wpos, pr.rpy, hover_handle);
-                        } else {
-                            draw_gizmo(&painter, &v, wpos, 0.0, 0.0, false, hover_handle);
-                        }
+            // Draw 3D XYZ translation + range + height gizmo on the currently selected point (when visible)
+            if selected_visible {
+                if let Some(pi) = st.selected_point {
+                    if let Some(pt) = st.group.containers.get(st.selected_container).and_then(|c| c.points.get(pi)) {
+                        draw_gizmo(&painter, &v, st.proto_to_world(pt.pos), pt.range, pt.height, true, hover_handle);
                         if let (Some(drag), Some(ptr)) = (st.gizmo_drag, hover_pos) {
-                            if let GizmoHandle::Rotate(axis) = drag.handle {
-                                let name = ["Pitch", "Yaw", "Roll"][axis];
-                                let suffix = if precise_now { "  (Alt)" } else { "" };
+                            let live = match drag.handle {
+                                GizmoHandle::Range => Some(format!("r = {:.2} m", pt.range)),
+                                GizmoHandle::Height => Some(format!("h = {:.2} m", pt.height)),
+                                GizmoHandle::Axis(_) | GizmoHandle::Rotate(_) => None,
+                            };
+                            if let Some(text) = live {
                                 painter.text(
                                     ptr + Vec2::new(14.0, -14.0),
                                     egui::Align2::LEFT_BOTTOM,
-                                    format!("{name} = {:.1}°{suffix}", pr.rpy[axis]),
+                                    text,
                                     egui::FontId::proportional(12.0),
-                                    Color32::from_rgb(255, 240, 100),
+                                    Color32::from_rgb(120, 245, 255),
                                 );
                             }
                         }
@@ -1268,28 +1342,64 @@ fn draw_preview_panel(
                 }
             }
 
-            // Live 3D surface placement preview cursor when `Click 3D to add` is on
-            let mut hover_hit: Option<[f32; 3]> = None;
-            if st.add_mode && st.gizmo_drag.is_none() && hover_handle.is_none() {
-                if let Some(ptr) = hover_pos {
-                    let (ro, rd) = v.ray(ptr);
-                    hover_hit = pick_scene_surface(ro, rd, st.clip_param(), building_pick, proxy_list, proxy_picks);
-                    if let Some(hit) = hover_hit {
-                        let col = Color32::from_rgb(100, 245, 130);
-                        let mut prev = [hit[0] + 0.3, hit[1], hit[2]];
-                        for k in 1..=16 {
-                            let a = k as f32 * std::f32::consts::TAU / 16.0;
-                            let cur = [hit[0] + 0.3 * a.cos(), hit[1], hit[2] + 0.3 * a.sin()];
-                            if let Some((p0, p1)) = v.segment(prev, cur) {
-                                painter.line_segment([p0, p1], Stroke::new(1.5_f32, col));
+            // Draw `<dispatch><proxy>` 3D markers and gizmo when visible
+            if st.show_dispatch && model_ready {
+                for (di, pr) in st.group.dispatch.iter().enumerate() {
+                    let selected = st.selected_dispatch == Some(di);
+                    let wpos = st.proto_to_world(pr.pos);
+                    let Some(sp) = v.project(wpos) else { continue };
+                    if !rect.contains(sp) {
+                        continue;
+                    }
+                    if is_point_occluded(v.eye, wpos, st.clip_param(), building_pick, proxy_list, proxy_picks) {
+                        continue;
+                    }
+                    let d = if selected { 6.5_f32 } else { 4.5_f32 };
+                    let col = if selected { Color32::from_rgb(255, 225, 90) } else { Color32::from_rgb(235, 130, 60) };
+                    let diamond = vec![
+                        Pos2::new(sp.x, sp.y - d),
+                        Pos2::new(sp.x + d, sp.y),
+                        Pos2::new(sp.x, sp.y + d),
+                        Pos2::new(sp.x - d, sp.y),
+                    ];
+                    painter.add(egui::Shape::convex_polygon(diamond, col, Stroke::new(1.2_f32, Color32::BLACK)));
+                    if selected && !pr.kind.is_empty() {
+                        painter.text(sp + Vec2::new(10.0, -10.0), egui::Align2::LEFT_BOTTOM, &pr.kind, egui::FontId::proportional(11.0), col);
+                    }
+                }
+                if selected_visible {
+                    if let Some(di) = st.selected_dispatch {
+                        if let Some(pr) = st.group.dispatch.get(di) {
+                            let wpos = st.proto_to_world(pr.pos);
+                            if st.gizmo_mode == GizmoMode::Rotate {
+                                draw_rot_gizmo(&painter, &v, wpos, pr.rpy, hover_handle);
+                            } else {
+                                draw_gizmo(&painter, &v, wpos, 0.0, 0.0, false, hover_handle);
                             }
-                            prev = cur;
-                        }
-                        if let Some(s) = v.project(hit) {
-                            painter.circle_filled(s, 4.0, col);
-                            painter.circle_stroke(s, 4.0, Stroke::new(1.0_f32, Color32::BLACK));
+                            if let (Some(drag), Some(ptr)) = (st.gizmo_drag, hover_pos) {
+                                if let GizmoHandle::Rotate(axis) = drag.handle {
+                                    let name = ["Pitch", "Yaw", "Roll"][axis];
+                                    let suffix = if precise_now { "  (Alt)" } else { "" };
+                                    painter.text(
+                                        ptr + Vec2::new(14.0, -14.0),
+                                        egui::Align2::LEFT_BOTTOM,
+                                        format!("{name} = {:.1}°{suffix}", pr.rpy[axis]),
+                                        egui::FontId::proportional(12.0),
+                                        Color32::from_rgb(255, 240, 100),
+                                    );
+                                }
+                            }
                         }
                     }
+                }
+            }
+
+            // Live 2D foot dot for `Click 3D to add` placement preview
+            if let Some(hit) = hover_hit {
+                let col = Color32::from_rgb(100, 245, 130);
+                if let Some(s) = v.project(hit) {
+                    painter.circle_filled(s, 4.0, col);
+                    painter.circle_stroke(s, 4.0, Stroke::new(1.0_f32, Color32::BLACK));
                 }
             }
 
@@ -1316,13 +1426,17 @@ fn draw_preview_panel(
                             st.selected_point = Some(c.points.len() - 1);
                             st.dirty = true;
                         }
-                    } else {
+                    } else if model_ready {
                         let mut best_pt: Option<(f32, usize, usize)> = None;
                         for (ci, container) in st.group.containers.iter().enumerate() {
                             for (pi, pt) in container.points.iter().enumerate() {
-                                if let Some(s) = v.project(st.proto_to_world(pt.pos)) {
+                                let wpos = st.proto_to_world(pt.pos);
+                                if let Some(s) = v.project(wpos) {
                                     let d = s.distance(ptr);
-                                    if d <= 14.0 && best_pt.is_none_or(|b| d < b.0) {
+                                    if d <= 14.0
+                                        && best_pt.is_none_or(|b| d < b.0)
+                                        && !is_point_occluded(v.eye, wpos, st.clip_param(), building_pick, proxy_list, proxy_picks)
+                                    {
                                         best_pt = Some((d, ci, pi));
                                     }
                                 }
@@ -1331,9 +1445,13 @@ fn draw_preview_panel(
                         let mut best_disp: Option<(f32, usize)> = None;
                         if st.show_dispatch {
                             for (di, pr) in st.group.dispatch.iter().enumerate() {
-                                if let Some(s) = v.project(st.proto_to_world(pr.pos)) {
+                                let wpos = st.proto_to_world(pr.pos);
+                                if let Some(s) = v.project(wpos) {
                                     let d = s.distance(ptr);
-                                    if d <= 14.0 && best_disp.is_none_or(|b| d < b.0) {
+                                    if d <= 14.0
+                                        && best_disp.is_none_or(|b| d < b.0)
+                                        && !is_point_occluded(v.eye, wpos, st.clip_param(), building_pick, proxy_list, proxy_picks)
+                                    {
                                         best_disp = Some((d, di));
                                     }
                                 }
@@ -1851,5 +1969,58 @@ fn remove_from_mission(app: &mut App) {
         app.loot_proto.original_class = None;
         app.loot_proto.dirty = false;
         app.info(tf("Removed {0} from mapgroupproto.xml.", &[&name]));
+    }
+}
+
+/// `lootproto <command>` for `DZWE_AUTO` scripts: `open <model>`, `preset iso|top|front|side|inside`,
+/// `clip <y|off>`, `addpoint <x> <y> <z> <range> <height>`.
+pub fn script(app: &mut App, arg: &str) {
+    let mut it = arg.splitn(2, ' ');
+    let (cmd, rest) = (it.next().unwrap_or(""), it.next().unwrap_or("").trim());
+    match cmd {
+        "open" => open(app, rest.to_string()),
+        "preset" => {
+            let p = match rest {
+                "top" => CameraPreset::Top,
+                "front" => CameraPreset::Front,
+                "side" => CameraPreset::Side,
+                "inside" => CameraPreset::Inside,
+                _ => CameraPreset::Iso,
+            };
+            app.loot_proto.set_camera_preset(p);
+        }
+        "cam" => {
+            let nums: Vec<f32> = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+            if nums.len() >= 6 {
+                app.loot_proto.camera.pos = [nums[0], nums[1], nums[2]];
+                app.loot_proto.camera.look_at([nums[3], nums[4], nums[5]]);
+            }
+        }
+        "clip" => {
+            if rest == "off" {
+                app.loot_proto.clip_enabled = false;
+            } else if let Ok(y) = rest.parse::<f32>() {
+                app.loot_proto.clip_enabled = true;
+                app.loot_proto.clip_y = y;
+            }
+        }
+        "addpoint" => {
+            let nums: Vec<f32> = rest.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+            if nums.len() >= 3 {
+                if app.loot_proto.group.containers.is_empty() {
+                    app.loot_proto.group.containers.push(ContainerProto::default());
+                    app.loot_proto.selected_container = 0;
+                }
+                let ci = app.loot_proto.selected_container.min(app.loot_proto.group.containers.len() - 1);
+                let mut pt = LootPoint::default();
+                pt.pos = [nums[0], nums[1], nums[2]];
+                if let Some(&r) = nums.get(3) { pt.range = r; }
+                if let Some(&h) = nums.get(4) { pt.height = h; }
+                let c = &mut app.loot_proto.group.containers[ci];
+                c.points.push(pt);
+                app.loot_proto.selected_point = Some(c.points.len() - 1);
+            }
+        }
+        _ => {}
     }
 }
