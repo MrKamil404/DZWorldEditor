@@ -223,6 +223,7 @@ mod tests {
             .chain(dz_core::town::TownRegion::ALL.iter().map(|v| v.name()))
             .chain(dz_core::town::TownSize::ALL.iter().map(|v| v.name()))
             .chain(dz_core::road_plan::RoadClass::ALL.iter().map(|v| v.name()))
+            .chain(dz_core::rail_plan::RailStopMode::ALL.iter().map(|v| v.name()))
             .chain(dz_core::town::TownLayout::ALL.iter().map(|v| v.name()))
             .chain(dz_core::town::TownFront::ALL.iter().map(|v| v.name()))
             .chain(dz_core::town::TownRole::ALL.iter().map(|v| v.name()))

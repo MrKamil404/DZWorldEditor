@@ -803,6 +803,8 @@ pub enum GeneratorKind {
     Places(Box<crate::places::PlacesGen>),
     /// Joins the places of the map with roads: see [`crate::road_plan`].
     Roads(Box<crate::road_plan::RoadsGen>),
+    /// Joins chosen settlements and reachable map edges with railways and stations: see [`crate::rail_plan`].
+    Railways(Box<crate::rail_plan::RailwaysGen>),
     /// High voltage lines between the places of the map: see [`crate::power_net`].
     PowerNet(Box<crate::power_net::PowerNetGen>),
     /// Deer stands and feeders at the forests: see [`crate::stands`].
@@ -846,7 +848,7 @@ impl GeneratorKind {
             GeneratorKind::Settlement(_) => TargetKind::Point,
             GeneratorKind::Runway(_) => TargetKind::PointOrLine,
             GeneratorKind::Town(_) | GeneratorKind::SummerCamp(_) | GeneratorKind::Military(_) | GeneratorKind::Airfield(_) | GeneratorKind::Castle(_) => TargetKind::Place,
-            GeneratorKind::Places(_) | GeneratorKind::Roads(_) | GeneratorKind::PowerNet(_) => TargetKind::Map,
+            GeneratorKind::Places(_) | GeneratorKind::Roads(_) | GeneratorKind::Railways(_) | GeneratorKind::PowerNet(_) => TargetKind::Map,
             // A river with water of its own also finds its streams in an area or on the map.
             GeneratorKind::River(g) if g.mesh => TargetKind::Any,
             GeneratorKind::Fence(_) | GeneratorKind::Dam(_) | GeneratorKind::PowerLine(_) | GeneratorKind::River(_) | GeneratorKind::Line(_) | GeneratorKind::LineTerrain(_) | GeneratorKind::Trench(_) | GeneratorKind::Trail(_) | GeneratorKind::Underground(_) | GeneratorKind::Cableway(_) => TargetKind::Line,
@@ -895,6 +897,7 @@ impl GeneratorKind {
                 | GeneratorKind::Town(_)
                 | GeneratorKind::Places(_)
                 | GeneratorKind::Roads(_)
+                | GeneratorKind::Railways(_)
                 | GeneratorKind::PowerNet(_)
                 | GeneratorKind::Stands(_)
                 | GeneratorKind::SummerCamp(_)
@@ -927,6 +930,7 @@ impl GeneratorKind {
             GeneratorKind::Town(_) => "Village, town, city",
             GeneratorKind::Places(_) => "Settlement network",
             GeneratorKind::Roads(_) => "Road network",
+            GeneratorKind::Railways(_) => "Railway network",
             GeneratorKind::PowerNet(_) => "High voltage network",
             GeneratorKind::Stands(_) => "Deer stands",
             GeneratorKind::SummerCamp(_) => "Summer camp",
@@ -1034,7 +1038,8 @@ impl GeneratorKind {
             | GeneratorKind::ThermalErosion { .. }
             | GeneratorKind::Terraces { .. }
             | GeneratorKind::Snow(_)
-            | GeneratorKind::Roads(_) => None,
+            | GeneratorKind::Roads(_)
+            | GeneratorKind::Railways(_) => None,
         }
     }
 }
@@ -2086,6 +2091,7 @@ pub fn built_in_generators() -> Vec<GeneratorPreset> {
         make(60, "City", town(TownSize::City)),
         make(61, "Settlement network", GeneratorKind::Places(Box::default())),
         make(62, "Road network", GeneratorKind::Roads(Box::default())),
+        make(82, "Railway network", GeneratorKind::Railways(Box::default())),
         make(63, "High voltage network", GeneratorKind::PowerNet(Box::default())),
         make(64, "Deer stands", GeneratorKind::Stands(Default::default())),
         make(66, "Summer camp (Chernarus)", GeneratorKind::SummerCamp(Box::new(crate::camp::CampGen::preset(crate::camp::CampStyle::Chernarus)))),

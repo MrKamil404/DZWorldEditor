@@ -23,6 +23,8 @@ pub mod town_ui;
 pub mod places_ui;
 #[path = "road_plan_ui.rs"]
 pub mod road_plan_ui;
+#[path = "rail_plan_ui.rs"]
+pub mod rail_plan_ui;
 #[path = "planner_ui.rs"]
 pub mod planner_ui;
 #[path = "camp_ui.rs"]
@@ -114,6 +116,8 @@ struct KindContext {
     places: Option<places_ui::PanelContext>,
     /// For the panel of a road network only.
     roads: Option<road_plan_ui::PanelContext>,
+    /// For the panel of a railway network only.
+    rails: Option<rail_plan_ui::PanelContext>,
     /// For the panel of a summer camp only.
     camp: Option<camp_ui::PanelContext>,
     military: Option<military_ui::PanelContext>,
@@ -228,7 +232,7 @@ fn context(app: &App, user: &[forest_core::user_presets::UserPreset]) -> KindCon
         biomes: None,
         landform: None,
         town: None,
-        places: None, roads: None,
+        places: None, roads: None, rails: None,
         camp: None,
         military: None,
         airfield: None,
@@ -894,6 +898,7 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GeneratorKind, cx: &KindContext) -> boo
         GeneratorKind::Town(g) => town_ui::panel(ui, g, cx),
         GeneratorKind::Places(g) => places_ui::panel(ui, g, cx),
         GeneratorKind::Roads(g) => road_plan_ui::panel(ui, g, cx),
+        GeneratorKind::Railways(g) => rail_plan_ui::panel(ui, g, cx),
         GeneratorKind::SummerCamp(g) => camp_ui::panel(ui, g, cx),
         GeneratorKind::Military(g) => military_ui::panel(ui, g, cx),
         GeneratorKind::Airfield(g) => airfield_ui::panel(ui, g, cx),
@@ -2169,6 +2174,7 @@ pub(crate) fn kind_look(kind: &GeneratorKind) -> (&'static str, Color32) {
         GeneratorKind::Town(_) => ("T", Color32::from_rgb(140, 78, 62)),
         GeneratorKind::Places(_) => ("N", Color32::from_rgb(156, 104, 58)),
         GeneratorKind::Roads(_) => ("R", Color32::from_rgb(96, 98, 104)),
+        GeneratorKind::Railways(_) => ("T", Color32::from_rgb(76, 114, 152)),
         GeneratorKind::PowerNet(_) => ("H", Color32::from_rgb(134, 112, 60)),
         GeneratorKind::Stands(_) => ("D", Color32::from_rgb(98, 112, 60)),
         GeneratorKind::SummerCamp(_) => ("C", Color32::from_rgb(156, 98, 52)),
@@ -2731,6 +2737,7 @@ fn generator_preset_details(app: &mut App, ui: &mut egui::Ui, id: u64) {
     cx.town = app.library.generators.iter().find(|g| g.id == id).and_then(|g| town_ui::panel_context(app, &g.kind, None));
     cx.places = app.library.generators.iter().find(|g| g.id == id).and_then(|g| places_ui::panel_context(app, &g.kind, None));
     cx.roads = app.library.generators.iter().find(|g| g.id == id).and_then(|g| road_plan_ui::panel_context(app, &g.kind, None));
+    cx.rails = app.library.generators.iter().find(|g| g.id == id).and_then(|g| rail_plan_ui::panel_context(app, &g.kind, None));
     cx.camp = app.library.generators.iter().find(|g| g.id == id).and_then(|g| camp_ui::panel_context(app, &g.kind, None));
     cx.military = app.library.generators.iter().find(|g| g.id == id).and_then(|g| military_ui::panel_context(app, &g.kind, None));
     cx.airfield = app.library.generators.iter().find(|g| g.id == id).and_then(|g| airfield_ui::panel_context(app, &g.kind, None));
@@ -2835,6 +2842,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Optio
     cx.town = town_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.places = places_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.roads = road_plan_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
+    cx.rails = rail_plan_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.camp = camp_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.military = military_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
     cx.airfield = airfield_ui::panel_context(app, &doc.world.generators[index].kind, Some(id));
@@ -2950,6 +2958,7 @@ fn instance_details_inner(app: &mut App, ui: &mut egui::Ui, id: u64, step: Optio
     landform_ui::apply(app, &cx);
     places_ui::apply(app, id, &cx);
     road_plan_ui::apply(app, id, &cx);
+    rail_plan_ui::apply(app, id, &cx);
     if let Some(k) = cx.pick.take() {
         app.pick_opening = Some((id, k));
         app.mode = crate::app::Mode::Select;
@@ -3105,6 +3114,7 @@ fn save_as_preset(app: &mut App, id: u64) {
     if let GeneratorKind::Biomes(b) = &mut kind { b.leave_map(); }
     if let GeneratorKind::Places(p) = &mut kind { (p.places, p.gone, p.chosen) = Default::default(); }
     if let GeneratorKind::Roads(r) = &mut kind { (r.edits, r.added) = Default::default(); }
+    if let GeneratorKind::Railways(r) = &mut kind { (r.edits, r.added, r.selected_places, r.stop_moves) = Default::default(); }
     app.library.generators.push(GeneratorPreset { id: new, name: g.name, folder: String::new(), kind });
     app.lib_dirty = true;
     app.info(t("Saved in the generator library"));
@@ -3344,6 +3354,7 @@ fn add_kind(app: &mut App, kind: GeneratorKind, name: String, drop: Option<Dropp
     // A new biome generator first shows what it would lay out.
     (app.biomes.show, app.biomes.show_water) = (true, true);
     app.roads.show = true;
+    app.rails.show = true;
     if run { run_generator(app, id); }
 }
 
@@ -3424,6 +3435,7 @@ fn start_generator(app: &mut App, id: u64) {
     if matches!(g.kind, GeneratorKind::Town(_)) { return town_ui::run(app, id); }
     if matches!(g.kind, GeneratorKind::Places(_)) { return places_ui::run(app, id); }
     if matches!(g.kind, GeneratorKind::Roads(_)) { return road_plan_ui::run(app, id); }
+    if matches!(g.kind, GeneratorKind::Railways(_)) { return rail_plan_ui::run(app, id); }
     if let GeneratorKind::PowerNet(p) = &g.kind { return run_power_net(app, id, g.name.clone(), (**p).clone()); }
     if matches!(g.kind, GeneratorKind::SummerCamp(_)) { return camp_ui::run(app, id); }
     if matches!(g.kind, GeneratorKind::Military(_)) { return military_ui::run(app, id); }
@@ -3535,7 +3547,7 @@ fn start_generator(app: &mut App, id: u64) {
             });
         }
         // Left for their own modules above.
-        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) | GeneratorKind::Town(_) | GeneratorKind::Places(_) | GeneratorKind::Roads(_) | GeneratorKind::PowerNet(_) | GeneratorKind::SummerCamp(_) | GeneratorKind::Military(_) | GeneratorKind::Airfield(_) | GeneratorKind::Runway(_) | GeneratorKind::Castle(_) => {}
+        GeneratorKind::Biomes(_) | GeneratorKind::Landform(_) | GeneratorKind::Town(_) | GeneratorKind::Places(_) | GeneratorKind::Roads(_) | GeneratorKind::Railways(_) | GeneratorKind::PowerNet(_) | GeneratorKind::SummerCamp(_) | GeneratorKind::Military(_) | GeneratorKind::Airfield(_) | GeneratorKind::Runway(_) | GeneratorKind::Castle(_) => {}
         GeneratorKind::SeaIce(g) => sea_ice_ui::run(app, id, label, *g, polygons),
         GeneratorKind::Stands(g) => run_stands(app, id, label, g, polygons),
         GeneratorKind::SurfacePaint { rules, seed } => {

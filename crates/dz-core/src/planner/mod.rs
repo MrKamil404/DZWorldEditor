@@ -10,11 +10,53 @@
 //! alone, so that places and roads know it, and at the end for all the rest, round what was
 //! built. The second time it keeps the water ([`crate::biomes::BiomeGen::keep_water`]).
 pub mod airfields;
+pub mod camps;
 pub mod castles;
 pub mod digs;
 pub mod fields;
+pub mod military;
 #[cfg(test)]
 mod tests;
+
+/// A manual edit (move and/or switch off) of a planned site identified by its original position.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SiteEdit {
+    pub orig: [f32; 2],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved: Option<[f32; 2]>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+}
+
+/// Applies the nearest matching [`SiteEdit`] (within 80 m) to `orig`.
+pub fn apply_edit(edits: &[SiteEdit], orig: [f32; 2]) -> ([f32; 2], bool) {
+    if let Some(e) = edits
+        .iter()
+        .filter(|e| (e.orig[0] - orig[0]).hypot(e.orig[1] - orig[1]) <= 80.0)
+        .min_by(|a, b| {
+            (a.orig[0] - orig[0])
+                .hypot(a.orig[1] - orig[1])
+                .total_cmp(&(b.orig[0] - orig[0]).hypot(b.orig[1] - orig[1]))
+        })
+    {
+        (e.moved.unwrap_or(orig), e.off)
+    } else {
+        (orig, false)
+    }
+}
+
+/// Updates or inserts a [`SiteEdit`] matching `orig`.
+pub fn set_edit(edits: &mut Vec<SiteEdit>, orig: [f32; 2], f: impl FnOnce(&mut SiteEdit)) {
+    let idx = edits
+        .iter()
+        .position(|e| (e.orig[0] - orig[0]).hypot(e.orig[1] - orig[1]) <= 80.0);
+    let mut e = idx.map(|i| edits.remove(i)).unwrap_or(SiteEdit { orig, ..Default::default() });
+    f(&mut e);
+    if e.moved.is_some() || e.off {
+        edits.push(e);
+    }
+}
 
 use crate::biomes::BiomeGen;
 use crate::dressing::{Damage, WreckGen};
@@ -33,9 +75,12 @@ pub enum Step {
     Water,
     Places,
     Roads,
+    Railways,
     Buildings,
     Airfields,
     Castles,
+    Military,
+    Camps,
     Power,
     Caves,
     Signs,
@@ -75,8 +120,8 @@ impl Part {
 }
 
 impl Step {
-    pub const ALL: [Step; 21] = [
-        Step::Terrain, Step::Water, Step::Places, Step::Roads, Step::Buildings, Step::Airfields, Step::Castles, Step::Power, Step::Caves, Step::Signs, Step::Barriers, Step::Fields, Step::Biomes, Step::SeaIce,
+    pub const ALL: [Step; 24] = [
+        Step::Terrain, Step::Water, Step::Places, Step::Roads, Step::Railways, Step::Buildings, Step::Airfields, Step::Castles, Step::Military, Step::Camps, Step::Power, Step::Caves, Step::Signs, Step::Barriers, Step::Fields, Step::Biomes, Step::SeaIce,
         Step::TownDamage, Step::VillageDamage, Step::RoadDamage, Step::Stands, Step::Snow, Step::Ivy, Step::Bake,
     ];
 
@@ -88,28 +133,31 @@ impl Step {
             Water => &[Terrain],
             Places => &[Terrain, Water],
             Roads => &[Terrain, Water, Places],
-            Buildings => &[Terrain, Water, Places, Roads],
-            Airfields => &[Terrain, Water, Places, Roads, Buildings],
-            Castles => &[Terrain, Water, Places, Roads, Buildings, Airfields],
-            Power => &[Terrain, Water, Places, Roads, Buildings, Airfields, Castles],
-            Caves => &[Terrain, Water, Places, Roads, Buildings, Airfields, Castles, Power],
+            Railways => &[Terrain, Water, Places, Roads],
+            Buildings => &[Terrain, Water, Places, Roads, Railways],
+            Airfields => &[Terrain, Water, Places, Roads, Railways, Buildings],
+            Castles => &[Terrain, Water, Places, Roads, Railways, Buildings, Airfields],
+            Military => &[Terrain, Water, Places, Roads, Railways, Buildings, Airfields, Castles],
+            Camps => &[Terrain, Water, Places, Roads, Railways, Buildings, Airfields, Castles, Military],
+            Power => &[Terrain, Water, Places, Roads, Railways, Buildings, Airfields, Castles, Military, Camps],
+            Caves => &[Terrain, Water, Places, Roads, Railways, Buildings, Airfields, Castles, Military, Camps, Power],
             Signs => &[Places, Roads, Buildings],
             Barriers => &[Terrain, Places, Roads, Buildings, Power],
-            Fields => &[Terrain, Water, Places, Roads, Buildings, Airfields, Castles, Power, Caves],
-            Biomes => &[Terrain, Water, Places, Roads, Buildings, Airfields, Castles, Power, Caves, Signs, Barriers, Fields],
+            Fields => &[Terrain, Water, Places, Roads, Railways, Buildings, Airfields, Castles, Military, Camps, Power, Caves],
+            Biomes => &[Terrain, Water, Places, Roads, Railways, Buildings, Airfields, Castles, Military, Camps, Power, Caves, Signs, Barriers, Fields],
             SeaIce => &[Terrain, Water, Buildings, Biomes],
             TownDamage | VillageDamage => &[Places, Roads, Buildings],
             RoadDamage => &[Places, Roads, Buildings, Barriers],
-            Stands => &[Terrain, Water, Roads, Buildings, Biomes],
-            Snow | Ivy => &[Buildings, Airfields, Castles],
-            Bake => &[Terrain, Water, Roads, Buildings, Airfields, Castles, Power, Barriers, Fields, Biomes, SeaIce, TownDamage, VillageDamage, RoadDamage, Stands, Snow],
+            Stands => &[Terrain, Water, Roads, Railways, Buildings, Biomes],
+            Snow | Ivy => &[Buildings, Airfields, Castles, Military, Camps],
+            Bake => &[Terrain, Water, Roads, Railways, Buildings, Airfields, Castles, Military, Camps, Power, Barriers, Fields, Biomes, SeaIce, TownDamage, VillageDamage, RoadDamage, Stands, Snow],
         }
     }
 
     pub fn part(self) -> Part {
         match self {
             Step::Terrain | Step::Water => Part::Land,
-            Step::Places | Step::Roads | Step::Buildings | Step::Airfields | Step::Castles | Step::Power | Step::Signs | Step::Barriers | Step::Caves => Part::Settlements,
+            Step::Places | Step::Roads | Step::Railways | Step::Buildings | Step::Airfields | Step::Castles | Step::Military | Step::Camps | Step::Power | Step::Signs | Step::Barriers | Step::Caves => Part::Settlements,
             Step::Fields | Step::Biomes | Step::SeaIce => Part::Nature,
             Step::Bake => Part::Satellite,
             _ => Part::Details,
@@ -118,12 +166,12 @@ impl Step {
 
     /// Not every map wants these, so a new plan has them off.
     fn is_extra(self) -> bool {
-        matches!(self, Step::Airfields | Step::Castles | Step::Caves | Step::SeaIce | Step::Snow | Step::Ivy)
+        matches!(self, Step::Airfields | Step::Castles | Step::Military | Step::Camps | Step::Caves | Step::SeaIce | Step::Snow | Step::Ivy)
     }
 
     /// Whether one generator of the project does this step.
     pub fn has_generator(self) -> bool {
-        !matches!(self, Step::Buildings | Step::Airfields | Step::Castles | Step::Caves | Step::Signs | Step::Bake)
+        !matches!(self, Step::Buildings | Step::Airfields | Step::Castles | Step::Military | Step::Camps | Step::Caves | Step::Signs | Step::Bake)
     }
 
     pub fn name(self) -> &'static str {
@@ -132,9 +180,12 @@ impl Step {
             Step::Water => "Rivers and lakes",
             Step::Places => "Settlements",
             Step::Roads => "Roads and motorways",
+            Step::Railways => "Railways and stations",
             Step::Buildings => "Buildings",
             Step::Airfields => "Airfields",
             Step::Castles => "Castles and ruins",
+            Step::Military => "Military bases",
+            Step::Camps => "Summer camps",
             Step::Fields => "Fields",
             Step::Biomes => "Forests, ground and satellite",
             Step::SeaIce => "Sea ice",
@@ -160,6 +211,7 @@ impl Step {
             Step::Water | Step::Biomes => matches!(k, GeneratorKind::Biomes(_)),
             Step::Places => matches!(k, GeneratorKind::Places(_)),
             Step::Roads => matches!(k, GeneratorKind::Roads(_)),
+            Step::Railways => matches!(k, GeneratorKind::Railways(_)),
             Step::Fields => matches!(k, GeneratorKind::Fields(_)),
             Step::SeaIce => matches!(k, GeneratorKind::SeaIce(_)),
             Step::Power => matches!(k, GeneratorKind::PowerNet(_)),
@@ -170,7 +222,7 @@ impl Step {
             Step::Stands => matches!(k, GeneratorKind::Stands(_)),
             Step::Snow => matches!(k, GeneratorKind::Snow(_)),
             Step::Ivy => matches!(k, GeneratorKind::Ivy(_)),
-            Step::Buildings | Step::Airfields | Step::Castles | Step::Caves | Step::Signs | Step::Bake => false,
+            Step::Buildings | Step::Airfields | Step::Castles | Step::Military | Step::Camps | Step::Caves | Step::Signs | Step::Bake => false,
         }
     }
 }
@@ -290,9 +342,12 @@ pub struct Planner {
     pub water: StepState,
     pub places: StepState,
     pub roads: StepState,
+    pub railways: StepState,
     pub buildings: StepState,
     pub airfields: StepState,
     pub castles: StepState,
+    pub military: StepState,
+    pub camps: StepState,
     pub fields: StepState,
     pub biomes: StepState,
     pub sea_ice: StepState,
@@ -309,6 +364,8 @@ pub struct Planner {
     pub bake: StepState,
     pub airfield_plan: airfields::Airfields,
     pub castle_plan: castles::Castles,
+    pub military_plan: military::MilitaryPlan,
+    pub camps_plan: camps::CampsPlan,
     pub farmland: fields::Farmland,
     pub digs: digs::Digs,
     pub bakes: Bakes,
@@ -352,7 +409,7 @@ impl Planner {
         p.adopt(w);
         for s in Step::ALL {
             let made = match s {
-                Step::Terrain | Step::Airfields | Step::Castles | Step::Caves | Step::Bake => false,
+                Step::Terrain | Step::Airfields | Step::Castles | Step::Military | Step::Camps | Step::Caves | Step::Bake => false,
                 Step::Signs => w.objects.iter().any(|(_, o)| crate::town_signs::is_town_sign(w.objects.model_path(o))),
                 Step::Buildings => p.towns(w).iter().any(|t| find(w, Some(*t)).is_some_and(has_made)),
                 Step::Water => find(w, p.generator(s)).is_some_and(|g| !g.courses.is_empty() || !g.ponds.is_empty()),
@@ -373,9 +430,12 @@ impl Planner {
             Step::Water => &self.water,
             Step::Places => &self.places,
             Step::Roads => &self.roads,
+            Step::Railways => &self.railways,
             Step::Buildings => &self.buildings,
             Step::Airfields => &self.airfields,
             Step::Castles => &self.castles,
+            Step::Military => &self.military,
+            Step::Camps => &self.camps,
             Step::Fields => &self.fields,
             Step::Biomes => &self.biomes,
             Step::SeaIce => &self.sea_ice,
@@ -399,9 +459,12 @@ impl Planner {
             Step::Water => &mut self.water,
             Step::Places => &mut self.places,
             Step::Roads => &mut self.roads,
+            Step::Railways => &mut self.railways,
             Step::Buildings => &mut self.buildings,
             Step::Airfields => &mut self.airfields,
             Step::Castles => &mut self.castles,
+            Step::Military => &mut self.military,
+            Step::Camps => &mut self.camps,
             Step::Fields => &mut self.fields,
             Step::Biomes => &mut self.biomes,
             Step::SeaIce => &mut self.sea_ice,
@@ -457,6 +520,7 @@ impl Planner {
             // The roads come first: the planner lets the places build after them.
             Step::Places => GeneratorKind::Places(Box::new(PlacesGen { build: false, ..PlacesGen::for_world(w, TownRegion::Chernarus) })),
             Step::Roads => GeneratorKind::Roads(Default::default()),
+            Step::Railways => GeneratorKind::Railways(Default::default()),
             Step::Fields => {
                 target = GenTarget::Layer(self.farmland.layer_in(w));
                 GeneratorKind::Fields(Default::default())
@@ -473,7 +537,7 @@ impl Planner {
             Step::SeaIce => GeneratorKind::SeaIce(Box::default()),
             Step::Snow => GeneratorKind::Snow(Default::default()),
             Step::Ivy => GeneratorKind::Ivy(Default::default()),
-            Step::Buildings | Step::Airfields | Step::Castles | Step::Caves | Step::Signs | Step::Bake => return false,
+            Step::Buildings | Step::Airfields | Step::Castles | Step::Military | Step::Camps | Step::Caves | Step::Signs | Step::Bake => return false,
         };
         let id = new_id();
         w.generators.push(GeneratorInstance::new(id, name.to_string(), kind, target));
@@ -486,6 +550,8 @@ impl Planner {
         let own = match s {
             Step::Airfields => Some(json(&airfields::Airfields { made: Vec::new(), layer: String::new(), ..self.airfield_plan.clone() })),
             Step::Castles => Some(json(&castles::Castles { made: Vec::new(), layer: String::new(), ..self.castle_plan.clone() })),
+            Step::Military => Some(json(&military::MilitaryPlan { made: Vec::new(), layer: String::new(), ..self.military_plan.clone() })),
+            Step::Camps => Some(json(&camps::CampsPlan { made: Vec::new(), layer: String::new(), ..self.camps_plan.clone() })),
             Step::Caves => Some(json(&digs::Digs { made: Vec::new(), layer: String::new(), ..self.digs.clone() })),
             Step::Signs => Some(json(&w.keypoints.iter().filter(|k| crate::keypoints::is_town(&k.kind)).map(|k| (&k.name, &k.text, &k.kind, k.x, k.z)).collect::<Vec<_>>())),
             Step::Bake => Some(json(&self.bakes.chosen().iter().map(|p| p.key()).collect::<Vec<_>>())),
@@ -525,6 +591,8 @@ impl Planner {
             Step::Buildings => self.towns(w).is_empty(),
             Step::Airfields => !self.airfield_plan.made.is_empty() && self.airfield_plan.made.iter().all(|d| find(w, Some(*d)).is_none()),
             Step::Castles => !self.castle_plan.made.is_empty() && self.castle_plan.made.iter().all(|d| find(w, Some(*d)).is_none()),
+            Step::Military => !self.military_plan.made.is_empty() && self.military_plan.made.iter().all(|d| find(w, Some(*d)).is_none()),
+            Step::Camps => !self.camps_plan.made.is_empty() && self.camps_plan.made.iter().all(|d| find(w, Some(*d)).is_none()),
             Step::Caves => !self.digs.made.is_empty() && self.digs.made.iter().all(|d| find(w, Some(*d)).is_none()),
             Step::Signs => false,
             Step::Bake => !self.bakes.made.is_empty() && !w.sat.modifiers.iter().any(|m| self.bakes.made.iter().any(|b| b.1 == m.id)),
@@ -576,6 +644,12 @@ impl Planner {
         if self.castles.at > 0 && self.castle_plan.made.contains(&id) {
             self.castles.key = self.settings(w, Step::Castles);
         }
+        if self.military.at > 0 && self.military_plan.made.contains(&id) {
+            self.military.key = self.settings(w, Step::Military);
+        }
+        if self.camps.at > 0 && self.camps_plan.made.contains(&id) {
+            self.camps.key = self.settings(w, Step::Camps);
+        }
     }
 
     /// The steps to make so that all that are on are done.
@@ -623,6 +697,32 @@ pub fn put_castles(w: &mut World, p: &mut Planner, sites: &[castles::CastleSite]
         if let (true, GeneratorKind::Biomes(b)) = (Some(g.id) == p.biomes.generator, &mut g.kind) {
             if !b.keep_off.contains(&p.castle_plan.layer) {
                 b.keep_off.push(p.castle_plan.layer.clone());
+            }
+        }
+    }
+    made
+}
+
+/// Puts the military bases on their layer with a generator each, and has the biomes keep off them.
+pub fn put_military(w: &mut World, p: &mut Planner, sites: &[military::MilitarySite], name: impl Fn(crate::military::MilitarySize, usize) -> String) -> Vec<u64> {
+    let made = military::put(w, &mut p.military_plan, sites, name);
+    for g in &mut w.generators {
+        if let (true, GeneratorKind::Biomes(b)) = (Some(g.id) == p.biomes.generator, &mut g.kind) {
+            if !b.keep_off.contains(&p.military_plan.layer) {
+                b.keep_off.push(p.military_plan.layer.clone());
+            }
+        }
+    }
+    made
+}
+
+/// Puts the summer camps on their layer with a generator each, and has the biomes keep off them.
+pub fn put_camps(w: &mut World, p: &mut Planner, sites: &[camps::CampSite], name: impl Fn(usize) -> String) -> Vec<u64> {
+    let made = camps::put(w, &mut p.camps_plan, sites, name);
+    for g in &mut w.generators {
+        if let (true, GeneratorKind::Biomes(b)) = (Some(g.id) == p.biomes.generator, &mut g.kind) {
+            if !b.keep_off.contains(&p.camps_plan.layer) {
+                b.keep_off.push(p.camps_plan.layer.clone());
             }
         }
     }

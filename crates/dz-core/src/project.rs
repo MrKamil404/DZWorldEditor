@@ -762,6 +762,7 @@ mod tests {
             mk(19, GeneratorKind::Castle(Box::new(crate::castle::CastleGen::preset(crate::castle::CastleStyle::Livonia, crate::castle::CastleSize::Keep)))),
             mk(20, GeneratorKind::SeaIce(Box::new(crate::sea_ice::SeaIceGen::preset(crate::sea_ice::SeaIcePreset::CoastalShelf)))),
             mk(21, GeneratorKind::Runway(Box::new(crate::runway::RunwayGen::preset_asphalt()))),
+            GeneratorInstance { routes: vec![91], net_roads: vec![10], ..mk(22, GeneratorKind::Railways(Box::new(crate::rail_plan::RailwaysGen { villages: true, exits: 3, ..Default::default() }))) },
         ];
         let ids = |g: &[GeneratorInstance]| g.iter().map(|g| g.id).collect::<Vec<_>>();
         save(&w, d.path(), SaveParts::ALL).unwrap();
@@ -785,6 +786,7 @@ mod tests {
             assert!(!file[list].to_string().contains("Runway"), "{list} is read by older versions");
             assert!(!file[list].to_string().contains("Castle"), "{list} is read by older versions");
             assert!(!file[list].to_string().contains("SeaIce"), "{list} is read by older versions");
+            assert!(!file[list].to_string().contains("Railways"), "{list} is read by older versions");
             assert!(!file[list].to_string().contains("sat_modifier"));
         }
         // 0.6.1 puts its two lists together in the order the generators were in.
@@ -793,7 +795,9 @@ mod tests {
         let extra: Vec<(usize, GeneratorInstance)> = serde_json::from_value(list("extra_generators")).unwrap();
         assert_eq!(ids(&crate::apart::join(classic, extra)), vec![1, 3, 5]);
         let back = load(d.path()).unwrap().generators;
-        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+        assert_eq!(ids(&back), vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+        let (GeneratorKind::Railways(ra), GeneratorKind::Railways(rb)) = (&back[21].kind, &w.generators[21].kind) else { panic!("kind changed") };
+        assert!(ra == rb && back[21].routes == vec![91] && back[21].net_roads == vec![10]);
         assert!(matches!(&back[17].kind, GeneratorKind::Airfield(a) if a.kind == crate::airfield::AirfieldKind::Military && back[17].routes == vec![83]));
         assert!(matches!(&back[18].kind, GeneratorKind::Castle(c) if c.style == crate::castle::CastleStyle::Livonia));
         assert!(matches!(&back[19].kind, GeneratorKind::SeaIce(i) if i.preset == crate::sea_ice::SeaIcePreset::CoastalShelf));
@@ -826,7 +830,7 @@ mod tests {
         let mut file = read();
         file["newer_generators"][0][1]["kind"] = serde_json::json!({ "FromTheFuture": {} });
         std::fs::write(d.path().join(PROJECT_FILE), serde_json::to_vec(&file).unwrap()).unwrap();
-        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+        assert_eq!(ids(&load(d.path()).unwrap().generators), vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
     }
 
     #[test]

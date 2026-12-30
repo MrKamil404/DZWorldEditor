@@ -29898,5 +29898,440 @@
     "pl": "Bazowa klasa świata (CfgWorlds), po której ta mapa dziedziczy pogodę, oświetlenie, dźwięki i domyślne ustawienia Central Economy.",
     "de": "Basis-Weltklasse (CfgWorlds), von der diese Karte Wetter, Beleuchtung, Sounds und Central-Economy-Standardwerte erbt.",
     "ru": "Базовый класс мира (CfgWorlds), от которого эта карта наследует погоду, освещение, звуки и настройки Central Economy."
+  },
+  "By settlement type": {
+    "pl": "Wg typu miejscowości",
+    "de": "Nach Siedlungstyp",
+    "ru": "По типу поселений"
+  },
+  "Selected from list": {
+    "pl": "Wybrane z listy",
+    "de": "Aus Liste gewählt",
+    "ru": "Выбрано из списка"
+  },
+  "Railways and stations": {
+    "pl": "Torowiska i stacje",
+    "de": "Eisenbahn und Bahnhöfe",
+    "ru": "Железные дороги и станции"
+  },
+  "Railway network": {
+    "pl": "Sieć kolejowa",
+    "de": "Eisenbahnnetz",
+    "ru": "Железнодорожная сеть"
+  },
+  "Joins chosen settlements (by type or from a list) and reachable map edges with railways, size-dependent stations, sidings, signals and crossing barriers.": {
+    "pl": "Łączy wybrane miejscowości (wg typu lub z listy) oraz dostępne krańce mapy torowiskami ze stacjami dobranymi do wielkości miejscowości, bocznicami, semaforami i rogatkami.",
+    "de": "Verbindet gewählte Siedlungen (nach Typ oder Liste) und erreichbare Kartenränder mit Gleisen, größenabhängigen Bahnhöfen, Abstellgleisen, Signalen und Schranken.",
+    "ru": "Соединяет выбранные поселения (по типу или из списка) и доступные края карты железными дорогами со станциями по размеру поселений, путями, сигналами и шлагбаумами."
+  },
+  "No settlements match the railway settings": {
+    "pl": "Żadna miejscowość nie pasuje do ustawień torowisk",
+    "de": "Keine Siedlung entspricht den Eisenbahneinstellungen",
+    "ru": "Ни одно поселение не подходит под настройки железных дорог"
+  },
+  "Show railways on the map": {
+    "pl": "Pokaż torowiska na mapie",
+    "de": "Gleise auf der Karte anzeigen",
+    "ru": "Показать железные дороги на карте"
+  },
+  "Draws the planned railway lines and stations over the map before building.": {
+    "pl": "Rysuje planowane linie kolejowe i stacje na mapie przed ich wygenerowaniem.",
+    "de": "Zeichnet die geplanten Bahnstrecken und Bahnhöfe vor dem Bau über die Karte.",
+    "ru": "Рисует планируемые железнодорожные линии и станции на карте до генерации."
+  },
+  "No settlements on the map yet.": {
+    "pl": "Na mapie nie ma jeszcze żadnych miejscowości.",
+    "de": "Es gibt noch keine Siedlungen auf der Karte.",
+    "ru": "На карте пока нет поселений."
+  },
+  "Cities & towns": {
+    "pl": "Miasta i miasteczka",
+    "de": "Städte & Kleinstädte",
+    "ru": "Города и городки"
+  },
+  "Route through town center": {
+    "pl": "Prowadź przez centrum",
+    "de": "Durch das Zentrum führen",
+    "ru": "Через центр города"
+  },
+  "Off: tracks skirt the edge of each settlement on flat ground so stations fit cleanly.": {
+    "pl": "Wył.: tory omijają skraj każdej miejscowości po równym terenie, aby stacje dobrze się mieściły.",
+    "de": "Aus: Gleise verlaufen auf flachem Boden am Rand jeder Siedlung, damit Bahnhöfe sauber passen.",
+    "ru": "Выкл.: пути проходят по ровному краю каждого поселения, чтобы станции размещались аккуратно."
+  },
+  "Extend to map edges": {
+    "pl": "Prowadź do krańców mapy",
+    "de": "Bis zum Kartenrand führen",
+    "ru": "Вести к краям карты"
+  },
+  "Runs tracks out to dry, gently sloped borders when the map allows it. Skipped on islands.": {
+    "pl": "Wyprowadza tory do suchych, łagodnych brzegów mapy, jeśli ukształtowanie na to pozwala. Pomijane na wyspach.",
+    "de": "Führt Gleise zu trockenen, flachen Kartenrändern, wenn das Gelände es zulässt. Auf Inseln übersprungen.",
+    "ru": "Выводит пути к сухим пологим краям карты, если рельеф позволяет. На островах пропускается."
+  },
+  "Rail exits": {
+    "pl": "Wyjazdy kolejowe",
+    "de": "Bahnanschlüsse am Rand",
+    "ru": "Выходы путей"
+  },
+  "Game parts": {
+    "pl": "Elementy gry",
+    "de": "Spielteile",
+    "ru": "Детали игры"
+  },
+  "Track and routing": {
+    "pl": "Tor i trasowanie",
+    "de": "Gleis und Streckenführung",
+    "ru": "Путь и трассировка"
+  },
+  "Generated track": {
+    "pl": "Generowane torowisko",
+    "de": "Generiertes Gleis",
+    "ru": "Сгенерированный путь"
+  },
+  "Track type": {
+    "pl": "Typ toru",
+    "de": "Gleistyp",
+    "ru": "Тип пути"
+  },
+  "Max grade %": {
+    "pl": "Maks. nachylenie %",
+    "de": "Max. Steigung %",
+    "ru": "Макс. уклон %"
+  },
+  "Min radius m": {
+    "pl": "Min. promień łuku m",
+    "de": "Min. Radius m",
+    "ru": "Мин. радиус м"
+  },
+  "Max bridge m": {
+    "pl": "Maks. most m",
+    "de": "Max. Brücke m",
+    "ru": "Макс. мост м"
+  },
+  "Max tunnel m": {
+    "pl": "Maks. tunel m",
+    "de": "Max. Tunnel m",
+    "ru": "Макс. тоннель м"
+  },
+  "Shared corridors": {
+    "pl": "Wspólne korytarze",
+    "de": "Gemeinsame Korridore",
+    "ru": "Общие коридоры"
+  },
+  "Avoid roads": {
+    "pl": "Omijaj drogi",
+    "de": "Straßen meiden",
+    "ru": "Избегать дорог"
+  },
+  "Track appearance": {
+    "pl": "Wygląd torowiska",
+    "de": "Gleisoptik",
+    "ru": "Внешний вид пути"
+  },
+  "Rail steel": {
+    "pl": "Stal szyn",
+    "de": "Schienenstahl",
+    "ru": "Сталь рельсов"
+  },
+  "Gauge m": {
+    "pl": "Rozstaw szyn m",
+    "de": "Spurweite m",
+    "ru": "Колея м"
+  },
+  "Sleeper spacing m": {
+    "pl": "Odstęp podkładów m",
+    "de": "Schwellenabstand m",
+    "ru": "Шаг шпал м"
+  },
+  "Ballast height m": {
+    "pl": "Wysokość nasypu m",
+    "de": "Schotterhöhe m",
+    "ru": "Высота балласта м"
+  },
+  "Ballast width m": {
+    "pl": "Szerokość nasypu m",
+    "de": "Schotterbreite m",
+    "ru": "Ширина балласта м"
+  },
+  "Buffer stops at dead ends": {
+    "pl": "Kozły oporowe na końcach",
+    "de": "Prellböcke an Gleisenden",
+    "ru": "Тупиковые упоры на концах"
+  },
+  "Stations and details": {
+    "pl": "Stacje i detale",
+    "de": "Bahnhöfe und Details",
+    "ru": "Станции и детали"
+  },
+  "Build stations": {
+    "pl": "Buduj stacje",
+    "de": "Bahnhöfe bauen",
+    "ru": "Строить станции"
+  },
+  "Village platform m": {
+    "pl": "Peron (wieś) m",
+    "de": "Bahnsteig (Dorf) m",
+    "ru": "Платформа (село) м"
+  },
+  "Town platform m": {
+    "pl": "Peron (miasteczko) m",
+    "de": "Bahnsteig (Kleinstadt) m",
+    "ru": "Платформа (городок) м"
+  },
+  "City platform m": {
+    "pl": "Peron (miasto) m",
+    "de": "Bahnsteig (Stadt) m",
+    "ru": "Платформа (город) м"
+  },
+  "Station offset m": {
+    "pl": "Odsunięcie stacji m",
+    "de": "Bahnhofsabsatz m",
+    "ru": "Отступ станции м"
+  },
+  "Platform offset m": {
+    "pl": "Odsunięcie peronu m",
+    "de": "Bahnsteigabsatz m",
+    "ru": "Отступ платформы м"
+  },
+  "Hamlet halts": {
+    "pl": "Przystanki w przysiółkach",
+    "de": "Haltepunkte in Weilern",
+    "ru": "Остановки в хуторах"
+  },
+  "Warehouses and ramps": {
+    "pl": "Magazyny i rampy",
+    "de": "Lagerhäuser und Rampen",
+    "ru": "Склады и рампы"
+  },
+  "City sidings": {
+    "pl": "Bocznice w miastach",
+    "de": "Abstellgleise in Städten",
+    "ru": "Боковые пути в городах"
+  },
+  "Flatten station ground": {
+    "pl": "Wyrównaj teren pod stacją",
+    "de": "Bahnhofsgelände ebnen",
+    "ru": "Выровнять землю под станцией"
+  },
+  "Railway signals": {
+    "pl": "Semafory",
+    "de": "Eisenbahnsignale",
+    "ru": "Семафоры"
+  },
+  "Signal spacing m": {
+    "pl": "Odstęp semaforów m",
+    "de": "Signalabstand m",
+    "ru": "Шаг сигналов м"
+  },
+  "Telegraph poles": {
+    "pl": "Słupy telegraficzne",
+    "de": "Telegrafenmasten",
+    "ru": "Телеграфные столбы"
+  },
+  "Pole spacing m": {
+    "pl": "Odstęp słupów m",
+    "de": "Mastenabstand m",
+    "ru": "Шаг столбов м"
+  },
+  "Road crossing barriers": {
+    "pl": "Rogatki na przejazdach",
+    "de": "Bahnschranken an Übergängen",
+    "ru": "Шлагбаумы на переездах"
+  },
+  "Station models": {
+    "pl": "Modele stacji",
+    "de": "Bahnhofsmodelle",
+    "ru": "Модели станций"
+  },
+  "Big station": {
+    "pl": "Duża stacja",
+    "de": "Großer Bahnhof",
+    "ru": "Большая станция"
+  },
+  "Small station": {
+    "pl": "Mała stacja",
+    "de": "Kleiner Bahnhof",
+    "ru": "Малая станция"
+  },
+  "Warehouse": {
+    "pl": "Magazyn",
+    "de": "Lagerhaus",
+    "ru": "Склад"
+  },
+  "Loading ramp": {
+    "pl": "Rampa załadunkowa",
+    "de": "Laderampe",
+    "ru": "Погрузочная рампа"
+  },
+  "Platform start": {
+    "pl": "Koniec peronu",
+    "de": "Bahnsteiganfang",
+    "ru": "Начало платформы"
+  },
+  "Platform segment": {
+    "pl": "Segment peronu",
+    "de": "Bahnsteigsegment",
+    "ru": "Сегмент платформы"
+  },
+  "Platform cross": {
+    "pl": "Przejście na peronie",
+    "de": "Bahnsteigübergang",
+    "ru": "Переход на платформе"
+  },
+  "Signal": {
+    "pl": "Semafor",
+    "de": "Signal",
+    "ru": "Сигнал"
+  },
+  "Telegraph pole": {
+    "pl": "Słup telegraficzny",
+    "de": "Telegrafenmast",
+    "ru": "Телеграфный столб"
+  },
+  "Bridges of the game on tracks of game parts": {
+    "pl": "Mosty z gry na torach z elementów gry",
+    "de": "Spielbrücken auf Gleisen aus Spielteilen",
+    "ru": "Игровые мосты на путях из деталей игры"
+  },
+  "Rail lines": {
+    "pl": "Linie kolejowe",
+    "de": "Bahnstrecken",
+    "ru": "Железнодорожные линии"
+  },
+  "edge exits": {
+    "pl": "wyjazdów na skraj",
+    "de": "Randanschlüsse",
+    "ru": "выходов к краю"
+  },
+  "Two clicks on the map add a railway line from the first to the second.": {
+    "pl": "Dwa kliknięcia na mapie dodają linię kolejową od pierwszego do drugiego punktu.",
+    "de": "Zwei Klicks auf die Karte fügen eine Bahnstrecke zwischen den Punkten hinzu.",
+    "ru": "Два клика по карте добавляют железнодорожную линию между точками."
+  },
+  "Laying out the railways...": {
+    "pl": "Wytyczanie torowisk...",
+    "de": "Bahnstrecken werden geplant...",
+    "ru": "Прокладка железных дорог..."
+  },
+  "No railway can reach: {0}": {
+    "pl": "Brak dojazdu koleją do: {0}",
+    "de": "Nicht per Bahn erreichbar: {0}",
+    "ru": "Железная дорога не доходит до: {0}"
+  },
+  "Leave a track out": {
+    "pl": "Pomiń linię kolejową",
+    "de": "Strecke auslassen",
+    "ru": "Исключить линию"
+  },
+  "Add a track": {
+    "pl": "Dodaj linię kolejową",
+    "de": "Strecke hinzufügen",
+    "ru": "Добавить линию"
+  },
+  "Delete a track": {
+    "pl": "Usuń linię kolejową",
+    "de": "Strecke löschen",
+    "ru": "Удалить линию"
+  },
+  "Tracks of game parts need the game's rail models from the work drive": {
+    "pl": "Tory z elementów gry wymagają modeli torów z dysku roboczego",
+    "de": "Gleise aus Spielteilen benötigen die Bahnmodelle vom Arbeitslaufwerk",
+    "ru": "Пути из деталей игры требуют модели путей с рабочего диска"
+  },
+  "The game has no parts of the track type {0}": {
+    "pl": "Gra nie zawiera elementów toru typu {0}",
+    "de": "Das Spiel hat keine Teile für den Gleistyp {0}",
+    "ru": "В игре нет деталей для типа пути {0}"
+  },
+  "{0}: {1} km of railway, {2} stations": {
+    "pl": "{0}: {1} km torowisk, {2} stacji",
+    "de": "{0}: {1} km Gleis, {2} Bahnhöfe",
+    "ru": "{0}: {1} км путей, {2} станций"
+  },
+  "{0} tracks found no way within their slope and curves, the first near {1}, {2}. Allow steeper tracks, tighter curves or longer bridges.": {
+    "pl": "{0} linii nie znalazło drogi przy obecnym nachyleniu i promieniu łuków, pierwsza w pobliżu {1}, {2}. Pozwól na większe nachylenie, ciaśniejsze łuki lub dłuższe mosty.",
+    "de": "{0} Strecken fanden keinen Weg mit diesen Steigungen und Kurven, die erste nahe {1}, {2}. Erlaube steilere Gleise, engere Kurven oder längere Brücken.",
+    "ru": "{0} линий не нашли путь при текущем уклоне и кривых, первая около {1}, {2}. Разрешите больший уклон, меньший радиус или более длинные мосты."
+  },
+  "Military bases": {
+    "pl": "Bazy wojskowe",
+    "de": "Militärbasen",
+    "ru": "Военные базы"
+  },
+  "Summer camps": {
+    "pl": "Obozy letniskowe",
+    "de": "Sommerlager",
+    "ru": "Летние лагеря"
+  },
+  "Finds flat ground outside settlements for military bases, outposts and radar complexes, each as a generator you can move or edit.": {
+    "pl": "Wyszukuje płaski teren poza miejscowościami pod bazy wojskowe, posterunki i kompleksy radarowe; każda staje się generatorem do przesunięcia lub edycji.",
+    "de": "Sucht flaches Gelände außerhalb von Siedlungen für Militärbasen, Außenposten und Radarkomplexe, jeweils als verschieb- und bearbeitbarer Generator.",
+    "ru": "Ищет ровные площадки вне поселений для военных баз, аванпостов и радарных комплексов; каждая создаётся как отдельный генератор."
+  },
+  "Finds flat clearings outside settlements for pioneer and woodland summer camps, each as a generator you can move or edit.": {
+    "pl": "Wyszukuje płaskie polany poza miejscowościami pod obozy letniskowe i leśne; każdy staje się generatorem do przesunięcia lub edycji.",
+    "de": "Sucht flache Lichtungen außerhalb von Siedlungen für Pionier- und Waldsommerlager, jeweils als verschieb- und bearbeitbarer Generator.",
+    "ru": "Ищет ровные поляны вне поселений для пионерских и лесных летних лагерей; каждый создаётся как отдельный генератор."
+  },
+  "Military outpost {0}": {
+    "pl": "Posterunek wojskowy {0}",
+    "de": "Militärposten {0}",
+    "ru": "Военный пост {0}"
+  },
+  "Military base {0}": {
+    "pl": "Baza wojskowa {0}",
+    "de": "Militärbasis {0}",
+    "ru": "Военная база {0}"
+  },
+  "Military complex {0}": {
+    "pl": "Kompleks wojskowy {0}",
+    "de": "Militärkomplex {0}",
+    "ru": "Военный комплекс {0}"
+  },
+  "Summer camp {0}": {
+    "pl": "Obóz letniskowy {0}",
+    "de": "Sommerlager {0}",
+    "ru": "Летний лагерь {0}"
+  },
+  "No ground here is flat and clear enough for a military base": {
+    "pl": "Brak tu wystarczająco płaskiego i wolnego terenu pod bazę wojskową",
+    "de": "Hier gibt es kein ausreichend flaches und freies Gelände für eine Militärbasis",
+    "ru": "Здесь нет достаточно ровной и свободной площадки для военной базы"
+  },
+  "No clearing here is fit for a summer camp": {
+    "pl": "Brak tu polany odpowiedniej pod obóz letniskowy",
+    "de": "Hier gibt es keine geeignete Lichtung für ein Sommerlager",
+    "ru": "Здесь нет поляны, подходящей для летнего лагеря"
+  },
+  "Reset map edits": {
+    "pl": "Cofnij zmiany na mapie",
+    "de": "Kartenänderungen zurücksetzen",
+    "ru": "Сбросить правки на карте"
+  },
+  "Drag markers on the map to move them or click to switch them off.": {
+    "pl": "Przeciągnij znaczniki na mapie, aby je przesunąć, lub kliknij, aby je wyłączyć.",
+    "de": "Markierungen auf der Karte ziehen zum Verschieben oder anklicken zum Ausschalten.",
+    "ru": "Перетащите метки на карте для перемещения или нажмите, чтобы отключить."
+  },
+  "Military outposts": {
+    "pl": "Posterunki wojskowe",
+    "de": "Militärposten",
+    "ru": "Военные посты"
+  },
+  "Military complexes": {
+    "pl": "Kompleksy wojskowe",
+    "de": "Militärkomplexe",
+    "ru": "Военные комплексы"
+  },
+  "Rebuild": {
+    "pl": "Przebuduj",
+    "de": "Neu berechnen",
+    "ru": "Перестроить"
+  },
+  "Recomputes the preview layout from scratch.": {
+    "pl": "Przelicza podgląd układu od nowa.",
+    "de": "Berechnet die Vorschau von Grund auf neu.",
+    "ru": "Пересчитывает предпросмотр схемы заново."
   }
 }

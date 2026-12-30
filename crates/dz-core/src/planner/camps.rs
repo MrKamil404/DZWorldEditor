@@ -1,0 +1,230 @@
+//! Places for summer camps (pioneer resorts and woodland camps) found by the planner.
+//!
+//! Each chosen site becomes an independent [`GeneratorKind::SummerCamp`] generator with a
+//! [`GenTarget::Point`] target and a protective keep-out polygon on its shape layer.
+
+use super::fields::Survey;
+use super::{apply_edit, SiteEdit};
+use crate::camp::{CampGen, CampStyle};
+use crate::library::{new_id, GenTarget, GeneratorInstance, GeneratorKind};
+use crate::shapes::{MapShape, ShapeKind, ShapeLayer};
+use crate::world::World;
+use crate::Job;
+use anyhow::Result;
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::f32::consts::TAU;
+
+type P = [f32; 2];
+
+fn default_two() -> u32 { 2 }
+fn default_apart() -> f32 { 1400.0 }
+fn default_slope() -> f32 { 7.5 }
+fn default_seed() -> u64 { 1 }
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct CampsPlan {
+    #[serde(default = "default_two")]
+    pub count: u32,
+    pub style: CampStyle,
+    #[serde(default = "default_apart")]
+    pub apart: f32,
+    #[serde(default = "default_slope")]
+    pub max_slope: f32,
+    #[serde(default = "default_seed")]
+    pub seed: u64,
+    pub keep: bool,
+    pub layer: String,
+    pub made: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<SiteEdit>,
+}
+
+impl Default for CampsPlan {
+    fn default() -> Self {
+        Self {
+            count: 2,
+            style: CampStyle::Chernarus,
+            apart: 1400.0,
+            max_slope: 7.5,
+            seed: 1,
+            keep: false,
+            layer: String::new(),
+            made: Vec::new(),
+            edits: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CampSite {
+    pub pos: P,
+    pub orig: P,
+    pub radius: f32,
+    pub seed: u64,
+    pub off: bool,
+}
+
+impl CampSite {
+    pub fn outline(&self) -> Vec<P> {
+        let r = self.radius;
+        (0..12)
+            .map(|i| {
+                let (s, c) = (i as f32 / 12.0 * TAU).sin_cos();
+                [self.pos[0] + s * r, self.pos[1] + c * r]
+            })
+            .collect()
+    }
+}
+
+pub fn sites(land: &Survey, cfg: &CampsPlan, job: &Job) -> Result<Vec<CampSite>> {
+    job.stage("Looking for woodland clearings for summer camps");
+    if cfg.count == 0 {
+        return Ok(Vec::new());
+    }
+    let size_m = land.height.cols as f32 * land.height.cell;
+    let margin = 80.0f32.min(size_m * 0.06);
+    let step = (size_m / 48.0).clamp(55.0, 160.0);
+    let n = (size_m / step) as usize;
+    let (rside, barred) = land.keep_out.raster(size_m);
+    let free = |p: P| {
+        if p[0] < margin || p[1] < margin || p[0] > size_m - margin || p[1] > size_m - margin {
+            return false;
+        }
+        let i = ((p[0] / 2.0).round().max(0.0) as usize).min(rside - 1);
+        let j = ((p[1] / 2.0).round().max(0.0) as usize).min(rside - 1);
+        !barred[j * rside + i]
+    };
+    let radius = CampGen::preset(cfg.style).radius.max(55.0);
+
+    let mut cands: Vec<(f32, P)> = (0..n * n)
+        .into_par_iter()
+        .filter_map(|k| {
+            let mut rng = StdRng::seed_from_u64(cfg.seed.wrapping_mul(0x94D0_49BB_1331_11EB) ^ k as u64);
+            let p = [
+                ((k % n) as f32 + rng.gen_range(0.2..0.8)) * step,
+                ((k / n) as f32 + rng.gen_range(0.2..0.8)) * step,
+            ];
+            if !free(p) {
+                return None;
+            }
+            let hc = land.height.sample(p[0], p[1]);
+            if hc < land.sea + 3.0 {
+                return None;
+            }
+            if land.places.iter().any(|s| (s.pos[0] - p[0]).hypot(s.pos[1] - p[1]) < s.radius + 160.0) {
+                return None;
+            }
+            let mut max_s = land.height.slope(p[0], p[1]);
+            for a in 0..8 {
+                let (sn, cs) = (a as f32 / 8.0 * TAU).sin_cos();
+                let q = [p[0] + sn * 52.0, p[1] + cs * 52.0];
+                if !free(q) || land.height.sample(q[0], q[1]) < land.sea + 1.5 {
+                    return None;
+                }
+                max_s = max_s.max(land.height.slope(q[0], q[1]));
+            }
+            if max_s > cfg.max_slope {
+                return None;
+            }
+            let road_d = land
+                .keep_out
+                .roads
+                .iter()
+                .flatten()
+                .map(|q| (q[0] - p[0]).hypot(q[1] - p[1]))
+                .fold(size_m, f32::min);
+            let score = (cfg.max_slope - max_s) * 2.0 + (1.0 - (road_d / 900.0).min(1.0)) * 3.0 + rng.gen::<f32>() * 2.5;
+            Some((score, p))
+        })
+        .collect();
+
+    job.check()?;
+    cands.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+    let mut out: Vec<CampSite> = Vec::new();
+    for &(_, p) in &cands {
+        if out.len() >= cfg.count as usize {
+            break;
+        }
+        if out.iter().any(|o| (o.orig[0] - p[0]).hypot(o.orig[1] - p[1]) < cfg.apart) {
+            continue;
+        }
+        let site_seed = cfg.seed.wrapping_mul(53).wrapping_add(out.len() as u64 + 1);
+        let (pos, off) = apply_edit(&cfg.edits, p);
+        out.push(CampSite {
+            pos,
+            orig: p,
+            radius,
+            seed: site_seed,
+            off,
+        });
+    }
+    Ok(out)
+}
+
+pub fn keep_out_areas(w: &World, cfg: &CampsPlan) -> Vec<Vec<P>> {
+    w.shape_layers
+        .iter()
+        .filter(|l| !cfg.layer.is_empty() && l.name == cfg.layer)
+        .flat_map(|l| &l.shapes)
+        .filter(|s| s.kind == ShapeKind::Polygon)
+        .map(|s| s.points.clone())
+        .collect()
+}
+
+pub fn put(
+    w: &mut World,
+    cfg: &mut CampsPlan,
+    found: &[CampSite],
+    name: impl Fn(usize) -> String,
+) -> Vec<u64> {
+    if cfg.layer.is_empty() {
+        let taken = |n: &str| w.shape_layers.iter().any(|l| l.name == n);
+        cfg.layer = std::iter::once("Summer camps".to_string())
+            .chain((2..).map(|k| format!("Summer camps {k}")))
+            .find(|n| !taken(n))
+            .unwrap_or_default();
+    }
+    w.generators.retain(|g| !cfg.made.contains(&g.id));
+    let active: Vec<&CampSite> = found.iter().filter(|s| !s.off).collect();
+    let shapes: Vec<MapShape> = active
+        .iter()
+        .map(|s| MapShape {
+            kind: ShapeKind::Polygon,
+            points: s.outline(),
+            attributes: Vec::new(),
+            holes: Vec::new(),
+            heights: Vec::new(),
+            spline: None,
+        })
+        .collect();
+    match w.shape_layers.iter_mut().find(|l| l.name == cfg.layer) {
+        Some(l) => l.shapes = shapes,
+        None => w.shape_layers.push(ShapeLayer {
+            name: cfg.layer.clone(),
+            visible: true,
+            shapes,
+        }),
+    }
+    cfg.made = active
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let mut gen = CampGen::preset(cfg.style);
+            gen.seed = s.seed;
+            let id = new_id();
+            w.generators.push(GeneratorInstance::new(
+                id,
+                name(i + 1),
+                GeneratorKind::SummerCamp(Box::new(gen)),
+                GenTarget::Point(s.pos),
+            ));
+            id
+        })
+        .collect();
+    cfg.made.clone()
+}

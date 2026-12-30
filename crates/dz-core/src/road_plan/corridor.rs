@@ -611,11 +611,20 @@ impl Net<'_> {
     }
 
     /// Joins the places `stops` to the network, the nearest one first.
+    /// When a landmass is separated by water too wide to bridge, a new component is seeded on the
+    /// largest remaining disconnected stop so every landmass gets its own road network.
     fn join(&mut self, stops: &[usize], class: RoadClass, job: &Job) -> Result<()> {
         let s = self.search(class);
         let mut left: HashSet<usize> = stops.iter().copied().filter(|n| !self.joined[*n]).map(|n| self.grid.cell_at(self.plan.stops[n].pos)).collect();
+        let ranks: Vec<u8> = self.plan.stops.iter().map(|st| match st.size {
+            Some(TownSize::City) => 0,
+            Some(TownSize::SmallTown) => 1,
+            Some(TownSize::Village) => 2,
+            Some(TownSize::Hamlet) => 3,
+            None => 4,
+        }).collect();
         if self.cells.is_empty() {
-            let Some(first) = stops.iter().map(|n| self.grid.cell_at(self.plan.stops[*n].pos)).next() else { return Ok(()) };
+            let Some(first) = stops.iter().copied().min_by_key(|n| (ranks[*n], *n)).map(|n| self.grid.cell_at(self.plan.stops[n].pos)) else { return Ok(()) };
             self.add(&[first], class, None);
         }
         left.retain(|k| !self.in_net.contains(k));
@@ -624,7 +633,23 @@ impl Net<'_> {
             // Roads rather begin in a place than half way between two.
             let begin = match class { RoadClass::Main | RoadClass::Motorway => 500.0, RoadClass::Local => 120.0, RoadClass::Field => 0.0 };
             let from: Vec<(usize, f32)> = self.cells.iter().map(|k| (*k, if self.grid.stop[*k].is_some() { 0.0 } else { begin })).collect();
-            let Some((cells, _)) = self.grid.way(&from, |k| left.contains(&k), None, &s) else { break };
+            let Some((cells, _)) = self.grid.way(&from, |k| left.contains(&k), None, &s) else {
+                // Start a separate network on the next disconnected landmass.
+                let Some(next) = stops
+                    .iter()
+                    .copied()
+                    .filter(|n| left.contains(&self.grid.cell_at(self.plan.stops[*n].pos)))
+                    .min_by_key(|n| (ranks[*n], *n))
+                    .map(|n| self.grid.cell_at(self.plan.stops[n].pos))
+                else {
+                    break;
+                };
+                if self.in_net.insert(next) {
+                    self.cells.push(next);
+                }
+                left.remove(&next);
+                continue;
+            };
             let cells = self.through_places(cells, &s);
             self.add(&cells, class, None);
             left.retain(|k| !self.in_net.contains(k));

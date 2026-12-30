@@ -8,8 +8,27 @@ use super::town_ui::share;
 use super::*;
 use dz_core::biomes::BiomeGen;
 use dz_core::landscape::BendLineGen;
-use dz_core::planner::{airfields, castles, digs, fields, plan_of, put_airfields, put_castles, put_digs, put_fields, BakePart, Planner, State, Step};
+use dz_core::planner::{airfields, camps, castles, digs, fields, military, plan_of, put_airfields, put_camps, put_castles, put_digs, put_fields, put_military, set_edit, BakePart, Planner, SiteEdit, State, Step};
 use std::collections::VecDeque;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug)]
+struct PreviewSite {
+    label: String,
+    pos: [f32; 2],
+    orig: [f32; 2],
+    outline: Vec<[f32; 2]>,
+    line: Option<Vec<[f32; 2]>>,
+    off: bool,
+    color: egui::Color32,
+}
+
+#[derive(Clone, Debug)]
+enum SitePreview {
+    Sites(Step, Vec<PreviewSite>),
+    Power(Vec<(Vec<[f32; 2]>, bool)>, Vec<[f32; 2]>),
+}
 
 #[derive(Default)]
 pub struct PlannerView {
@@ -25,6 +44,15 @@ pub struct PlannerView {
     pub started: Option<u64>,
     /// When a scripted run presses Cancel: scripts stand still while a task runs.
     cancel_at: Option<std::time::Instant>,
+    /// Background preview for Airfields, Castles, Military, Camps, Caves and Power.
+    preview_waiting: Option<(Step, u64, Receiver<SitePreview>)>,
+    preview_key: Option<(Step, u64)>,
+    preview_looked: Option<Instant>,
+    preview: Option<SitePreview>,
+    /// Site currently being dragged on the map: `(step, orig_pos)`.
+    drag_site: Option<(Step, [f32; 2])>,
+    /// Pending click to distinguish click (toggle off/on) from drag (move).
+    pressed_site: Option<(Step, [f32; 2], egui::Pos2)>,
 }
 
 impl PlannerView {
@@ -54,9 +82,12 @@ fn icon(s: Step) -> &'static str {
         Step::Water => WAVES,
         Step::Places => MAP_PIN,
         Step::Roads => ROAD_HORIZON,
+        Step::Railways => TRAIN,
         Step::Buildings => HOUSE,
         Step::Airfields => AIRPLANE,
         Step::Castles => SHIELD,
+        Step::Military => CROSSHAIR,
+        Step::Camps => TENT,
         Step::Fields => GRAINS,
         Step::Biomes => TREE_EVERGREEN,
         Step::SeaIce => SNOWFLAKE,
@@ -78,9 +109,12 @@ fn about_step(s: Step) -> &'static str {
         Step::Water => "Finds where rivers run and lakes stand, so that towns and roads know the water. The biomes decide how much of it there is.",
         Step::Places => "Chooses where cities, towns, villages and hamlets lie and names them. Move, rename or leave them out on the map before you go on.",
         Step::Roads => "Joins the settlements with motorways, main roads, local roads and tracks. They are drawn on the map before they are made.",
+        Step::Railways => "Joins chosen settlements (by type or from a list) and reachable map edges with railways, size-dependent stations, sidings, signals and crossing barriers.",
         Step::Buildings => "Builds every settlement along the roads that lead through it.",
         Step::Airfields => "Finds flat ground clear of water, settlements and roads for military and civilian airfields, each as a generator you can move or edit.",
         Step::Castles => "Finds prominent hilltops clear of settlements and airfields for castles and ruins, each as a generator you can move or edit.",
+        Step::Military => "Finds flat ground outside settlements for military bases, outposts and radar complexes, each as a generator you can move or edit.",
+        Step::Camps => "Finds flat clearings outside settlements for pioneer and woodland summer camps, each as a generator you can move or edit.",
         Step::Fields => "Lays fields round the settlements, off roads, water, buildings and steep ground.",
         Step::Biomes => "Plants forests, places rocks and paints the ground and the satellite image round all that was built.",
         Step::SeaIce => "Lays Sakhal sea-ice shelves, pack ice with open water leads, and optional navigable bridges off the coast.",
@@ -149,6 +183,7 @@ fn generator(app: &mut App, s: Step) -> Option<u64> {
         Step::Water | Step::Biomes => "Biomes",
         Step::Places => "Settlement network",
         Step::Roads => "Road network",
+        Step::Railways => "Railway network",
         Step::Fields => "Fields",
         s if s.has_generator() => s.name(),
         _ => return None,
@@ -180,6 +215,7 @@ fn choose(app: &mut App, s: Step) {
     (app.biomes.show, app.biomes.show_water) = (s == Step::Biomes, s == Step::Water);
     // Beside roads that are there, those the preview would lay round the houses only confuse.
     app.roads.show = s == Step::Roads && look(app).is_some_and(|(_, states)| states[Step::ALL.iter().position(|x| *x == s).unwrap_or(0)] != State::Done);
+    app.rails.show = s == Step::Railways && look(app).is_some_and(|(_, states)| states[Step::ALL.iter().position(|x| *x == s).unwrap_or(0)] != State::Done);
 }
 
 // ---------------------------------------------------------------- making the steps
@@ -300,6 +336,8 @@ fn clear(app: &mut App, first: Step) {
     if again.contains(&Step::Buildings) { ids.extend(p.towns(w)); }
     if again.contains(&Step::Airfields) { ids.extend(&p.airfield_plan.made); }
     if again.contains(&Step::Castles) { ids.extend(&p.castle_plan.made); }
+    if again.contains(&Step::Military) { ids.extend(&p.military_plan.made); }
+    if again.contains(&Step::Camps) { ids.extend(&p.camps_plan.made); }
     if again.contains(&Step::Caves) { ids.extend(&p.digs.made); }
     ids.retain(|id| has_run(w, *id));
     ids.dedup();
@@ -333,6 +371,7 @@ fn finish(app: &mut App, s: Step) {
     if let Some(r) = &mut app.planner.run { r.now = None; }
     // The roads themselves are there now.
     if s == Step::Roads { app.roads.show = false; }
+    if s == Step::Railways { app.rails.show = false; }
 }
 
 fn make(app: &mut App, s: Step) {
@@ -347,6 +386,8 @@ fn make(app: &mut App, s: Step) {
         }
         Step::Airfields => make_airfields(app),
         Step::Castles => make_castles(app),
+        Step::Military => make_military(app),
+        Step::Camps => make_camps(app),
         Step::Fields => make_fields(app),
         Step::Caves => make_digs(app),
         Step::Signs => app.make_town_signs(None),
@@ -474,6 +515,77 @@ fn make_castles(app: &mut App) {
                 d.history.group_last(2, t(Step::Castles.name()));
             }
             if made.is_empty() { a.warn(t("No hilltop here is high enough for a castle")); }
+            made.into_iter().for_each(|id| a.queue_generator(id));
+        }) as Finish)
+    });
+}
+
+/// Finds flat land for military bases, outposts and radar complexes.
+fn make_military(app: &mut App) {
+    let Some(w) = world(app) else { return };
+    let p = plan_of(w);
+    let there: Vec<u64> = p.military_plan.made.iter().copied().filter(|id| w.generators.iter().any(|g| g.id == *id)).collect();
+    if p.military_plan.keep && !there.is_empty() { return there.into_iter().for_each(|id| app.queue_generator(id)); }
+    if let Some(plan) = crate::deleting::plan(app, crate::deleting::Target::Results(there, Vec::new())) { crate::deleting::execute(app, &plan); }
+    let Some(w) = world(app) else { return };
+    let later: std::collections::HashSet<u32> = w.generators.iter().filter(|g| p.generator(Step::Biomes) == Some(g.id)).flat_map(|g| g.objects.iter().copied()).collect();
+    let ((mut land, raw), db) = (survey(app, w, &later), app.db.clone());
+    land.keep_out.areas.extend(airfields::keep_out_areas(w, &p.airfield_plan));
+    land.keep_out.areas.extend(castles::keep_out_areas(w, &p.castle_plan));
+    app.spawn(t(Step::Military.name()), move |job| {
+        land.keep_out.buildings = resolve_buildings(&raw, &db);
+        (land.keep_out.road_margin, land.keep_out.building_margin) = (25.0, 45.0);
+        let found = military::sites(&land, &p.military_plan, job)?;
+        Ok(Box::new(move |a: &mut App| {
+            let Some(d) = &a.doc else { return };
+            let (shapes, generators) = (d.world.shape_layers.clone(), d.world.generators.clone());
+            let mut made = Vec::new();
+            change(a, Some(t(Step::Military.name())), |p, w| {
+                made = put_military(w, p, &found, |sz, n| tf(match sz {
+                    dz_core::military::MilitarySize::Outpost => "Military outpost {0}",
+                    dz_core::military::MilitarySize::Base => "Military base {0}",
+                    dz_core::military::MilitarySize::Complex => "Military complex {0}",
+                }, &[&n.to_string()]));
+            });
+            if let Some(d) = &mut a.doc {
+                d.history.push(t(Step::Military.name()), Change::Group(vec![Change::Shapes(shapes), Change::Generators(generators)]));
+                d.history.group_last(2, t(Step::Military.name()));
+            }
+            if made.is_empty() { a.warn(t("No ground here is flat and clear enough for a military base")); }
+            made.into_iter().for_each(|id| a.queue_generator(id));
+        }) as Finish)
+    });
+}
+
+/// Finds flat clearings for summer camps.
+fn make_camps(app: &mut App) {
+    let Some(w) = world(app) else { return };
+    let p = plan_of(w);
+    let there: Vec<u64> = p.camps_plan.made.iter().copied().filter(|id| w.generators.iter().any(|g| g.id == *id)).collect();
+    if p.camps_plan.keep && !there.is_empty() { return there.into_iter().for_each(|id| app.queue_generator(id)); }
+    if let Some(plan) = crate::deleting::plan(app, crate::deleting::Target::Results(there, Vec::new())) { crate::deleting::execute(app, &plan); }
+    let Some(w) = world(app) else { return };
+    let later: std::collections::HashSet<u32> = w.generators.iter().filter(|g| p.generator(Step::Biomes) == Some(g.id)).flat_map(|g| g.objects.iter().copied()).collect();
+    let ((mut land, raw), db) = (survey(app, w, &later), app.db.clone());
+    land.keep_out.areas.extend(airfields::keep_out_areas(w, &p.airfield_plan));
+    land.keep_out.areas.extend(castles::keep_out_areas(w, &p.castle_plan));
+    land.keep_out.areas.extend(military::keep_out_areas(w, &p.military_plan));
+    app.spawn(t(Step::Camps.name()), move |job| {
+        land.keep_out.buildings = resolve_buildings(&raw, &db);
+        (land.keep_out.road_margin, land.keep_out.building_margin) = (25.0, 45.0);
+        let found = camps::sites(&land, &p.camps_plan, job)?;
+        Ok(Box::new(move |a: &mut App| {
+            let Some(d) = &a.doc else { return };
+            let (shapes, generators) = (d.world.shape_layers.clone(), d.world.generators.clone());
+            let mut made = Vec::new();
+            change(a, Some(t(Step::Camps.name())), |p, w| {
+                made = put_camps(w, p, &found, |n| tf("Summer camp {0}", &[&n.to_string()]));
+            });
+            if let Some(d) = &mut a.doc {
+                d.history.push(t(Step::Camps.name()), Change::Group(vec![Change::Shapes(shapes), Change::Generators(generators)]));
+                d.history.group_last(2, t(Step::Camps.name()));
+            }
+            if made.is_empty() { a.warn(t("No clearing here is fit for a summer camp")); }
             made.into_iter().for_each(|id| a.queue_generator(id));
         }) as Finish)
     });
@@ -643,6 +755,20 @@ fn settings(app: &mut App, ui: &mut egui::Ui, s: Step, plan: &Planner, act: &mut
                 if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::SHIELD, crate::theme::pal().kind_generator, g.name.clone(), "").clicked() { *act = Some(Act::Open(g.id)); }
             }
         }
+        Step::Military => {
+            military_plan_settings(app, ui, plan);
+            let Some(w) = world(app) else { return };
+            for g in w.generators.iter().filter(|g| plan.military_plan.made.contains(&g.id)) {
+                if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::CROSSHAIR, crate::theme::pal().kind_generator, g.name.clone(), "").clicked() { *act = Some(Act::Open(g.id)); }
+            }
+        }
+        Step::Camps => {
+            camps_plan_settings(app, ui, plan);
+            let Some(w) = world(app) else { return };
+            for g in w.generators.iter().filter(|g| plan.camps_plan.made.contains(&g.id)) {
+                if crate::theme::list_row(ui, app.selected_generator == Some(g.id), crate::icons::TENT, crate::theme::pal().kind_generator, g.name.clone(), "").clicked() { *act = Some(Act::Open(g.id)); }
+            }
+        }
         Step::Caves => {
             dig_settings(app, ui, plan);
             let Some(w) = world(app) else { return };
@@ -704,6 +830,7 @@ fn airfield_plan_settings(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
     number(ui, t("Max slope"), &mut cfg.max_slope, 1.0..=12.0);
     row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut cfg.seed)); });
     crate::theme::check_row(ui, &mut cfg.keep, &t("Keep those there are"));
+    if !cfg.edits.is_empty() && ui.button(t("Reset map edits")).on_hover_text(t("Drag markers on the map to move them or click to switch them off.")).clicked() { cfg.edits.clear(); }
     if cfg != plan.airfield_plan { change(app, None, |p, _| p.airfield_plan = cfg); }
 }
 
@@ -721,7 +848,42 @@ fn castle_plan_settings(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
     number(ui, t("Distance between them m"), &mut cfg.apart, 400.0..=5000.0);
     row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut cfg.seed)); });
     crate::theme::check_row(ui, &mut cfg.keep, &t("Keep those there are"));
+    if !cfg.edits.is_empty() && ui.button(t("Reset map edits")).on_hover_text(t("Drag markers on the map to move them or click to switch them off.")).clicked() { cfg.edits.clear(); }
     if cfg != plan.castle_plan { change(app, None, |p, _| p.castle_plan = cfg); }
+}
+
+fn military_plan_settings(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
+    let mut cfg = plan.military_plan.clone();
+    crate::theme::slider_field(ui, &t("Military bases"), crate::theme::ValueField::new(&mut cfg.bases, 0..=6));
+    crate::theme::slider_field(ui, &t("Military outposts"), crate::theme::ValueField::new(&mut cfg.outposts, 0..=10));
+    crate::theme::slider_field(ui, &t("Military complexes"), crate::theme::ValueField::new(&mut cfg.complexes, 0..=4));
+    row(ui, &t("Built like on"), |ui| {
+        egui::ComboBox::from_id_salt("plan_mil_style").selected_text(t(cfg.style.name())).show_ui(ui, |ui| {
+            for s in dz_core::military::MilitaryStyle::ALL { ui.selectable_value(&mut cfg.style, s, t(s.name())); }
+        });
+    });
+    number(ui, t("Distance between them m"), &mut cfg.apart, 600.0..=6000.0);
+    number(ui, t("Max slope"), &mut cfg.max_slope, 1.0..=15.0);
+    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut cfg.seed)); });
+    crate::theme::check_row(ui, &mut cfg.keep, &t("Keep those there are"));
+    if !cfg.edits.is_empty() && ui.button(t("Reset map edits")).on_hover_text(t("Drag markers on the map to move them or click to switch them off.")).clicked() { cfg.edits.clear(); }
+    if cfg != plan.military_plan { change(app, None, |p, _| p.military_plan = cfg); }
+}
+
+fn camps_plan_settings(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
+    let mut cfg = plan.camps_plan.clone();
+    crate::theme::slider_field(ui, &t("Summer camps"), crate::theme::ValueField::new(&mut cfg.count, 0..=12));
+    row(ui, &t("Built like on"), |ui| {
+        egui::ComboBox::from_id_salt("plan_camp_style").selected_text(t(cfg.style.name())).show_ui(ui, |ui| {
+            for s in dz_core::camp::CampStyle::ALL { ui.selectable_value(&mut cfg.style, s, t(s.name())); }
+        });
+    });
+    number(ui, t("Distance between them m"), &mut cfg.apart, 500.0..=5000.0);
+    number(ui, t("Max slope"), &mut cfg.max_slope, 1.0..=15.0);
+    row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut cfg.seed)); });
+    crate::theme::check_row(ui, &mut cfg.keep, &t("Keep those there are"));
+    if !cfg.edits.is_empty() && ui.button(t("Reset map edits")).on_hover_text(t("Drag markers on the map to move them or click to switch them off.")).clicked() { cfg.edits.clear(); }
+    if cfg != plan.camps_plan { change(app, None, |p, _| p.camps_plan = cfg); }
 }
 
 /// How many caves and adits there are; how each looks is up to its generator.
@@ -729,11 +891,12 @@ fn dig_settings(app: &mut App, ui: &mut egui::Ui, plan: &Planner) {
     let mut d = plan.digs.clone();
     crate::theme::slider_field(ui, &t("Caves"), crate::theme::ValueField::new(&mut d.caves, 0..=30));
     crate::theme::slider_field(ui, &t("Mine adits"), crate::theme::ValueField::new(&mut d.mines, 0..=30));
-    number(ui, t("Shortest m"), &mut d.length[0], 25.0..=300.0);
-    number(ui, t("Longest m"), &mut d.length[1], 25.0..=300.0);
+    number(ui, t("Shortest m"), &mut d.length[0], 25.0..=1500.0);
+    number(ui, t("Longest m"), &mut d.length[1], 25.0..=1500.0);
     number(ui, t("Distance between them m"), &mut d.apart, 50.0..=5000.0);
     row(ui, &t("Seed"), |ui| { ui.add(egui::DragValue::new(&mut d.seed)); });
     crate::theme::check(ui, &mut d.keep, t("Keep those there are")).on_hover_text(t("Every cave and adit is a line of a shape layer. After you moved them by hand, switch this on, so that they are dug again where they are."));
+    if !d.edits.is_empty() && ui.button(t("Reset map edits")).on_hover_text(t("Drag markers on the map to move them or click to switch them off.")).clicked() { d.edits.clear(); }
     if d != plan.digs { change(app, None, |p, _| p.digs = d); }
 }
 
@@ -767,6 +930,16 @@ pub fn script(app: &mut App, arg: &str) {
             set_json(&mut f, rest, "CASTLES");
             change(app, None, |p, _| p.castle_plan = f);
         }
+        "military" => {
+            let mut f = world(app).map(|w| plan_of(w).military_plan).unwrap_or_default();
+            set_json(&mut f, rest, "MILITARY");
+            change(app, None, |p, _| p.military_plan = f);
+        }
+        "camps" => {
+            let mut f = world(app).map(|w| plan_of(w).camps_plan).unwrap_or_default();
+            set_json(&mut f, rest, "CAMPS");
+            change(app, None, |p, _| p.camps_plan = f);
+        }
         "digs" => {
             let mut d = world(app).map(|w| plan_of(w).digs).unwrap_or_default();
             set_json(&mut d, rest, "DIGS");
@@ -785,6 +958,7 @@ pub fn script(app: &mut App, arg: &str) {
                 GeneratorKind::Biomes(g) => set_json(&mut **g, text, "BIOMES"),
                 GeneratorKind::Places(g) => set_json(&mut **g, text, "PLACES"),
                 GeneratorKind::Roads(g) => set_json(&mut **g, text, "ROADS"),
+                GeneratorKind::Railways(g) => set_json(&mut **g, text, "RAILS"),
                 GeneratorKind::Landform(g) => set_json(&mut **g, text, "LANDFORM"),
                 GeneratorKind::Fields(g) => set_json(g, text, "FIELDS"),
                 GeneratorKind::PowerNet(g) => set_json(&mut **g, text, "POWER"),
@@ -824,5 +998,398 @@ pub fn script(app: &mut App, arg: &str) {
             }
             eprintln!("PLANNER objects={} generators={} fields={} undo={:?} steps={:?}", d.world.objects.len(), d.world.generators.len(), d.world.shape_layers.iter().map(|l| l.shapes.len()).sum::<usize>(), d.history.undo_label(), d.history.steps());
         }
+    }
+}
+
+// ---------------------------------------------------------------- live map preview & editing
+
+fn preview_step(app: &App) -> Option<Step> {
+    if !app.planner.open || app.mode == Mode::Mission {
+        return None;
+    }
+    let s = app.planner.chosen?;
+    matches!(
+        s,
+        Step::Airfields | Step::Castles | Step::Military | Step::Camps | Step::Caves | Step::Power
+    )
+    .then_some(s)
+}
+
+fn preview_key_of(w: &World, p: &Planner, s: Step) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (s as u8).hash(&mut h);
+    p.settings(w, s).hash(&mut h);
+    w.meta.terrain_size.hash(&mut h);
+    w.meta.sea_level.to_bits().hash(&mut h);
+    if s == Step::Power {
+        if let Some(GeneratorKind::PowerNet(pn)) = p.generator(s).and_then(|id| w.generators.iter().find(|g| g.id == id)).map(|g| &g.kind) {
+            serde_json::to_string(&(&pn.least, pn.from_edge, pn.seed, &pn.off_lines)).unwrap_or_default().hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+fn edits_of_mut(p: &mut Planner, s: Step) -> Option<&mut Vec<SiteEdit>> {
+    match s {
+        Step::Airfields => Some(&mut p.airfield_plan.edits),
+        Step::Castles => Some(&mut p.castle_plan.edits),
+        Step::Military => Some(&mut p.military_plan.edits),
+        Step::Camps => Some(&mut p.camps_plan.edits),
+        Step::Caves => Some(&mut p.digs.edits),
+        _ => None,
+    }
+}
+
+/// Polls and updates background previews for multi-site Planner steps and high-voltage power lines.
+pub fn keep_preview(app: &mut App) {
+    let ready = app.planner.preview_waiting.as_ref().and_then(|w| match w.2.try_recv() {
+        Ok(p) => Some(p),
+        Err(TryRecvError::Empty) => None,
+        Err(_) => None,
+    });
+    if let Some(pv) = ready {
+        if let Some((s, k, _)) = app.planner.preview_waiting.take() {
+            app.planner.preview_key = Some((s, k));
+            app.planner.preview = Some(pv);
+        }
+    }
+    let Some(s) = preview_step(app) else {
+        app.planner.drag_site = None;
+        app.planner.pressed_site = None;
+        return;
+    };
+    if app.planner.preview_waiting.is_some()
+        || app.task.is_some()
+        || app.planner.drag_site.is_some()
+        || app.ctx.input(|i| i.pointer.any_down())
+    {
+        return;
+    }
+    let Some(d) = &app.doc else { return };
+    let p = plan_of(&d.world);
+    let key = preview_key_of(&d.world, &p, s);
+    if app.planner.preview_key == Some((s, key)) {
+        return;
+    }
+    const PAUSE: Duration = Duration::from_millis(280);
+    if app.planner.preview_looked.is_some_and(|l| l.elapsed() < PAUSE) {
+        app.ctx.request_repaint_after(PAUSE);
+        return;
+    }
+    app.planner.preview_looked = Some(Instant::now());
+
+    if s == Step::Power {
+        let Some(GeneratorKind::PowerNet(pn)) = p
+            .generator(s)
+            .and_then(|id| d.world.generators.iter().find(|g| g.id == id))
+            .map(|g| &g.kind)
+        else {
+            return;
+        };
+        let places = dz_core::places::everywhere(&d.world);
+        let size_m = d.world.meta.size_m();
+        let (lines, stations) = dz_core::power_net::preview(&places, size_m, pn);
+        app.planner.preview_key = Some((s, key));
+        app.planner.preview = Some(SitePreview::Power(lines, stations));
+        return;
+    }
+
+    let w = &d.world;
+    let later: std::collections::HashSet<u32> = w
+        .generators
+        .iter()
+        .filter(|g| p.generator(Step::Biomes) == Some(g.id))
+        .flat_map(|g| g.objects.iter().copied())
+        .collect();
+    let ((mut land, raw), db) = (survey(app, w, &later), app.db.clone());
+    if matches!(s, Step::Castles | Step::Military | Step::Camps | Step::Caves) {
+        land.keep_out.areas.extend(airfields::keep_out_areas(w, &p.airfield_plan));
+    }
+    if matches!(s, Step::Military | Step::Camps | Step::Caves) {
+        land.keep_out.areas.extend(castles::keep_out_areas(w, &p.castle_plan));
+    }
+    if matches!(s, Step::Camps | Step::Caves) {
+        land.keep_out.areas.extend(military::keep_out_areas(w, &p.military_plan));
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let ctx = app.ctx.clone();
+    std::thread::spawn(move || {
+        land.keep_out.buildings = resolve_buildings(&raw, &db);
+        (land.keep_out.road_margin, land.keep_out.building_margin) = match s {
+            Step::Airfields => (35.0, 60.0),
+            Step::Castles => (25.0, 40.0),
+            Step::Caves => (12.0, 15.0),
+            _ => (25.0, 45.0),
+        };
+        let job = dz_core::Job::default();
+        let items: Vec<PreviewSite> = match s {
+            Step::Airfields => airfields::sites(&land, &p.airfield_plan, &job)
+                .unwrap_or_default()
+                .into_iter()
+                .enumerate()
+                .map(|(i, st)| PreviewSite {
+                    label: format!(
+                        "{} {}",
+                        if st.kind == dz_core::airfield::AirfieldKind::Military { "Mil. airfield" } else { "Airfield" },
+                        i + 1
+                    ),
+                    pos: st.pos,
+                    orig: st.orig,
+                    outline: st.outline(95.0, 28.0),
+                    line: None,
+                    off: st.off,
+                    color: egui::Color32::from_rgb(95, 200, 255),
+                })
+                .collect(),
+            Step::Castles => castles::sites(&land, &p.castle_plan, &job)
+                .unwrap_or_default()
+                .into_iter()
+                .enumerate()
+                .map(|(i, st)| PreviewSite {
+                    label: format!(
+                        "{} {}",
+                        match st.size {
+                            dz_core::castle::CastleSize::Citadel => "Citadel",
+                            dz_core::castle::CastleSize::Keep => "Castle",
+                            dz_core::castle::CastleSize::Ruin => "Ruin",
+                        },
+                        i + 1
+                    ),
+                    pos: st.pos,
+                    orig: st.orig,
+                    outline: st.outline(),
+                    line: None,
+                    off: st.off,
+                    color: egui::Color32::from_rgb(235, 190, 95),
+                })
+                .collect(),
+            Step::Military => military::sites(&land, &p.military_plan, &job)
+                .unwrap_or_default()
+                .into_iter()
+                .enumerate()
+                .map(|(i, st)| PreviewSite {
+                    label: format!(
+                        "{} {}",
+                        match st.size {
+                            dz_core::military::MilitarySize::Complex => "Mil. complex",
+                            dz_core::military::MilitarySize::Base => "Mil. base",
+                            dz_core::military::MilitarySize::Outpost => "Outpost",
+                        },
+                        i + 1
+                    ),
+                    pos: st.pos,
+                    orig: st.orig,
+                    outline: st.outline(),
+                    line: None,
+                    off: st.off,
+                    color: egui::Color32::from_rgb(130, 210, 120),
+                })
+                .collect(),
+            Step::Camps => camps::sites(&land, &p.camps_plan, &job)
+                .unwrap_or_default()
+                .into_iter()
+                .enumerate()
+                .map(|(i, st)| PreviewSite {
+                    label: format!("Camp {}", i + 1),
+                    pos: st.pos,
+                    orig: st.orig,
+                    outline: st.outline(),
+                    line: None,
+                    off: st.off,
+                    color: egui::Color32::from_rgb(255, 155, 85),
+                })
+                .collect(),
+            Step::Caves => digs::sites(&land, &p.digs, &job)
+                .unwrap_or_default()
+                .into_iter()
+                .enumerate()
+                .map(|(i, st)| PreviewSite {
+                    label: format!("{} {}", if st.mine { "Mine" } else { "Cave" }, i + 1),
+                    pos: st.line[0],
+                    orig: st.orig,
+                    outline: Vec::new(),
+                    line: Some(st.line),
+                    off: st.off,
+                    color: egui::Color32::from_rgb(195, 155, 255),
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let _ = tx.send(SitePreview::Sites(s, items));
+        ctx.request_repaint();
+    });
+    app.planner.preview_waiting = Some((s, key, rx));
+}
+
+/// Interactive drag-to-move and click-to-toggle-off on Planner preview markers and power lines.
+pub fn map_input(
+    app: &mut App,
+    ctx: &egui::Context,
+    resp: &egui::Response,
+    v: &crate::camera::View,
+    hit: Option<[f32; 3]>,
+    mouse: egui::Pos2,
+) -> bool {
+    let Some(active_step) = preview_step(app) else { return false };
+    let Some(w) = app.doc.as_ref().map(|d| &d.world) else { return false };
+
+    // Continue dragging a site handle.
+    if let Some((s, orig)) = app.planner.drag_site {
+        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        if let Some(h) = hit {
+            let new_pos = [h[0], h[2]];
+            change(app, None, |p, _| {
+                if let Some(edits) = edits_of_mut(p, s) {
+                    set_edit(edits, orig, |e| e.moved = Some(new_pos));
+                }
+            });
+            if let Some(SitePreview::Sites(ps, items)) = &mut app.planner.preview {
+                if *ps == s {
+                    if let Some(it) = items.iter_mut().find(|it| (it.orig[0] - orig[0]).hypot(it.orig[1] - orig[1]) <= 80.0) {
+                        let dx = new_pos[0] - it.pos[0];
+                        let dz = new_pos[1] - it.pos[1];
+                        it.pos = new_pos;
+                        for q in &mut it.outline {
+                            q[0] += dx;
+                            q[1] += dz;
+                        }
+                        if let Some(line) = &mut it.line {
+                            for q in line {
+                                q[0] += dx;
+                                q[1] += dz;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if ctx.input(|i| i.pointer.primary_released()) {
+            app.planner.drag_site = None;
+            app.planner.preview_key = None;
+        }
+        return true;
+    }
+
+    if ctx.input(|i| i.modifiers.any()) {
+        return false;
+    }
+
+    match app.planner.preview.clone() {
+        Some(SitePreview::Sites(ps, items)) if ps == active_step => {
+            if let Some(it) = items.iter().find(|it| {
+                v.project([it.pos[0], w.height.sample(it.pos[0], it.pos[1]) + 3.0, it.pos[1]])
+                    .is_some_and(|p| p.distance(mouse) < 14.0)
+            }) {
+                let orig = it.orig;
+                if ctx.input(|i| i.pointer.primary_pressed()) && resp.is_pointer_button_down_on() {
+                    app.planner.pressed_site = Some((ps, orig, mouse));
+                    return true;
+                }
+                if let Some((rs, rorig, start)) = app.planner.pressed_site {
+                    if rs == ps && (rorig[0] - orig[0]).hypot(rorig[1] - orig[1]) < 1.0 {
+                        if ctx.input(|i| i.pointer.primary_down()) && start.distance(mouse) > 5.0 {
+                            app.planner.pressed_site = None;
+                            app.planner.drag_site = Some((ps, orig));
+                            return true;
+                        }
+                        if ctx.input(|i| i.pointer.primary_released()) {
+                            app.planner.pressed_site = None;
+                            change(app, Some(t("Planner")), |p, _| {
+                                if let Some(edits) = edits_of_mut(p, ps) {
+                                    set_edit(edits, orig, |e| e.off = !e.off);
+                                }
+                            });
+                            app.planner.preview_key = None;
+                            return true;
+                        }
+                    }
+                }
+                ctx.set_cursor_icon(egui::CursorIcon::Grab);
+                return true;
+            }
+            if ctx.input(|i| i.pointer.primary_released()) {
+                app.planner.pressed_site = None;
+            }
+        }
+        Some(SitePreview::Power(lines, _)) if active_step == Step::Power => {
+            let Some(h) = hit else { return false };
+            let found = lines.iter().enumerate().find_map(|(idx, (l, _))| {
+                let (d, ..) = dz_core::gen::nearest_along(l, [h[0], h[2]])?;
+                let p = dz_core::gen::point_along(l, l.windows(2).map(|s| (s[1][0] - s[0][0]).hypot(s[1][1] - s[0][1])).sum::<f32>() * 0.5);
+                (d < 60.0).then_some((idx, p))
+            });
+            if let Some((_, mid)) = found {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                if resp.clicked() {
+                    if let Some(id) = plan_of(w).generator(Step::Power) {
+                        if let Some(d) = &mut app.doc {
+                            let before = d.world.generators.clone();
+                            if let Some(GeneratorKind::PowerNet(pn)) = d.world.generators.iter_mut().find(|g| g.id == id).map(|g| &mut g.kind) {
+                                if let Some(k) = pn.off_lines.iter().position(|o| (o[0] - mid[0]).hypot(o[1] - mid[1]) < 180.0) {
+                                    pn.off_lines.remove(k);
+                                } else {
+                                    pn.off_lines.push(mid);
+                                }
+                                d.history.push(t("High voltage lines"), Change::Generators(before));
+                                app.planner.preview_key = None;
+                            }
+                        }
+                    }
+                }
+                return true;
+            }
+        }
+        _ => {}
+    }
+    false
+}
+
+/// Draws live previews of Planner multi-site steps and high-voltage lines over the viewport.
+pub fn draw(app: &App, painter: &egui::Painter, v: &crate::camera::View) {
+    let Some(active_step) = preview_step(app) else { return };
+    let Some(w) = app.doc.as_ref().map(|d| &d.world) else { return };
+    match &app.planner.preview {
+        Some(SitePreview::Sites(ps, items)) if *ps == active_step => {
+            for it in items {
+                let alpha = if it.off { 90 } else { 235 };
+                let col = egui::Color32::from_rgba_unmultiplied(it.color.r(), it.color.g(), it.color.b(), alpha);
+                if it.outline.len() >= 3 {
+                    let mut closed = it.outline.clone();
+                    closed.push(it.outline[0]);
+                    crate::viewport::draw_polyline(painter, v, w, &closed, egui::Stroke::new(if it.off { 1.4_f32 } else { 2.4_f32 }, col));
+                }
+                if let Some(line) = &it.line {
+                    crate::viewport::draw_polyline(painter, v, w, line, egui::Stroke::new(if it.off { 1.6_f32 } else { 3.0_f32 }, col));
+                }
+                if let Some(p) = v.project([it.pos[0], w.height.sample(it.pos[0], it.pos[1]) + 3.0, it.pos[1]]) {
+                    let fill = if it.off { egui::Color32::from_gray(110) } else { col };
+                    painter.circle(p, 7.0, fill, egui::Stroke::new(1.5_f32, egui::Color32::BLACK));
+                    painter.text(
+                        p + egui::vec2(10.0, -7.0),
+                        egui::Align2::LEFT_TOP,
+                        &it.label,
+                        egui::FontId::proportional(12.0),
+                        fill,
+                    );
+                }
+            }
+        }
+        Some(SitePreview::Power(lines, stations)) if active_step == Step::Power => {
+            for (l, off) in lines {
+                let col = if *off {
+                    egui::Color32::from_rgba_unmultiplied(150, 150, 150, 110)
+                } else {
+                    egui::Color32::from_rgb(255, 210, 80)
+                };
+                crate::viewport::draw_polyline(painter, v, w, l, egui::Stroke::new(if *off { 1.5_f32 } else { 3.2_f32 }, col));
+            }
+            for st in stations {
+                if let Some(p) = v.project([st[0], w.height.sample(st[0], st[1]) + 3.0, st[1]]) {
+                    painter.circle(p, 5.5, egui::Color32::from_rgb(255, 210, 80), egui::Stroke::new(1.2_f32, egui::Color32::BLACK));
+                }
+            }
+        }
+        _ => {}
     }
 }

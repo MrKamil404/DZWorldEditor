@@ -48,7 +48,7 @@ pub struct NetRoad {
 impl NetRoad {
     /// Lays the road in a network.
     pub fn lay(&self, net: &mut RoadNet, g: &RoadsGen) {
-        let road = NewRoad { family: &self.family, bridge: g.bridge.clone(), tunnel: g.tunnel.clone(), grade: self.grade, motorway: None };
+        let road = NewRoad { family: &self.family, bridge: g.bridge.clone(), tunnel: g.tunnel.clone(), grade: self.grade, motorway: None, rail: None };
         match &self.motorway {
             Some(make) => net.lay_motorway(&HashMap::new(), self.path.clone(), &road, make),
             None => net.lay_road(&HashMap::new(), self.path.clone(), &road),
@@ -464,7 +464,7 @@ pub fn build(mut w: World, s: &Survey, plan: &Plan, g: &RoadsGen, db: &ModelDb, 
                     lay(path, &kind.family, &mut net);
                     if interchange {
                         shut.areas.push(diamond(p, left).iter().map(|q| wide(&[p[0] + (q[0] - p[0]) * 0.86, p[1] + (q[1] - p[1]) * 0.86])).collect());
-                        let road = NewRoad { family: SLIPS, bridge: g.bridge.clone(), tunnel: g.tunnel.clone(), grade: Some(bed), motorway: None };
+                        let road = NewRoad { family: SLIPS, bridge: g.bridge.clone(), tunnel: g.tunnel.clone(), grade: Some(bed), motorway: None, rail: None };
                         for path in net.interchange(&styles, &under, &mut over, &road) {
                             made.net.push(NetRoad { class: RoadClass::Local, path, grade: Some(bed), family: SLIPS.into(), motorway: None });
                         }

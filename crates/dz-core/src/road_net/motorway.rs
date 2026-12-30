@@ -531,7 +531,7 @@ mod tests {
     use super::*;
 
     fn road(family: &str) -> NewRoad<'_> {
-        NewRoad { family, bridge: Default::default(), tunnel: Default::default(), grade: Some(Default::default()), motorway: None }
+        NewRoad { family, bridge: Default::default(), tunnel: Default::default(), grade: Some(Default::default()), motorway: None, rail: None }
     }
 
     /// A motorway with a gentle bend and a bridge.
