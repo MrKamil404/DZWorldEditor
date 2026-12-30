@@ -2389,10 +2389,17 @@ impl App {
             }
         }
         self.poll_deferred_load();
-        if !self.settings.link_repair_notice_seen && self.doc.is_some() && matches!(self.dialog, Dialog::None) && self.task.is_none() {
-            self.settings.link_repair_notice_seen = true;
-            self.settings.save();
-            self.open_link_repair();
+        if !self.settings.link_repair_notice_seen && matches!(self.dialog, Dialog::None) && self.task.is_none() {
+            if let Some(doc) = self.doc.as_ref().filter(|d| d.dir.is_some()) {
+                let w = &doc.world;
+                if (!w.routes.is_empty() || !w.generators.is_empty() || !w.modifiers.is_empty())
+                    && dz_core::repair::inspect_links(w).has_broken_links()
+                {
+                    self.settings.link_repair_notice_seen = true;
+                    self.settings.save();
+                    self.open_link_repair();
+                }
+            }
         }
         if let Some(rx) = &self.backup_job {
             match rx.try_recv() {
